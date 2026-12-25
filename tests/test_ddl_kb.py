@@ -37,6 +37,8 @@ from test_map_kb import CLOCK, run  # noqa: E402
 from test_map_write import commit, git  # noqa: E402
 from test_table_access import needs_parsers  # noqa: E402
 from tests.hashes import sha_of  # noqa: E402
+from tests.test_lookups_use_an_index import Watch  # noqa: E402
+from tests.test_what_breaks import Near  # noqa: E402
 
 DDL = """CREATE TABLE orders (
   id BIGINT NOT NULL AUTO_INCREMENT,
@@ -90,10 +92,24 @@ class TestReach(unittest.TestCase):
             ("adapter", "overrides", "port"), ("adapter", "reads", "a"), ("other", "calls", "handler"), ("other", "writes", "b"),
             ("port", "calls", "handler"), ("a", "references", "c"),
         ]
-        found, visited = reach(["screen"], edges)
+        found, visited = reach(["screen"], Near(edges))
         self.assertEqual({k: [h.dst for h in v] for k, v in found.items()}, {
             ("reads", "a"): ["route", "handler", "port", "adapter", "a"]})
         self.assertNotIn("other", visited)
+
+    def test_it_does_not_ask_who_else_uses_a_table(self) -> None:
+        near = Near([("a", "calls", "b"), ("b", "reads", "t"), *((f"other_{n}", "reads", "t") for n in range(50))])
+        self.assertEqual([hop.dst for hop in reach(["a"], near)[0]["reads", "t"]], ["b", "t"])
+        self.assertEqual(near.asked, [["a"], ["b"]])
+
+    def test_of_two_paths_the_shorter_one_and_then_the_surer_one(self) -> None:
+        edges = [("a", "calls", "b"), ("a", "calls", "c"), ("b", "reads", "t"), ("c", "reads", "t"), ("c", "calls", "d"), ("d", "creates", "t"), ("a", "creates", "t")]
+        found, _ = reach(["a"], Near(edges, {edges[0]: ("heuristic", "")}))
+        self.assertEqual({use: [hop.dst for hop in way] for use, way in found.items()}, {("reads", "t"): ["c", "t"], ("creates", "t"): ["t"]})
+
+    def test_a_circle_ends(self) -> None:
+        found, visited = reach(["a"], Near([("a", "calls", "b"), ("b", "calls", "a"), ("b", "calls", "b"), ("b", "updates", "t")]))
+        self.assertEqual((list(found), visited), ([("updates", "t")], {"a", "b"}))
 
 
 @needs_parsers
@@ -611,7 +627,10 @@ COMMENT ON TABLE orders IS 'what was sold';
 
     def test_a_screen_reaches_its_table_with_a_citation_at_each_step(self) -> None:
         controller, load = self.join_screen_and_table()
-        found = json.loads(self.ddl("--touched-by", "showOrder", "--json"))
+        found, watch = json.loads(self.ddl("--touched-by", "showOrder", "--json")), Watch()
+        with watch.on():
+            self.assertEqual(json.loads(self.ddl("--touched-by", "showOrder", "--json")), found)
+        self.assertEqual(watch.found, {})  # no table is read whole
         self.assertEqual([(t["rel"], t["table"]) for t in found["touches"]], [("reads", ORDERS)])
         self.assertEqual([(s["rel"], s["at"], s["current"]) for s in found["touches"][0]["steps"]], [
             ("requests", "web:src/order.ts:2", True),

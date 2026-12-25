@@ -31,6 +31,7 @@ from scripts import map as map_cli  # noqa: E402
 from test_map_kb import PINNED, StandIn, run  # noqa: E402
 from test_map_write import commit, git  # noqa: E402
 from tests.test_lsp import HAS_PARSERS, NEEDS_TS  # noqa: E402
+from tests.test_what_breaks import Near  # noqa: E402
 
 USES = "uses_component"
 NOT_HERE = "no such name in this source"  # counted as of a library, never open
@@ -384,9 +385,9 @@ class WithTheWaysAndTheDesigns(unittest.TestCase):
     def test_a_way_from_a_page_goes_through_its_components(self) -> None:
         edges = [("page", USES, "list"), ("list", "calls", "load"), ("load", "requests", "route"),
                  ("route", "routes", "handler"), ("handler", "reads", "table")]
-        found, visited = reach(["page"], edges)
+        found, visited = reach(["page"], Near(edges))
         self.assertEqual([h.rel for h in found["reads", "table"]], [USES, "calls", "requests", "routes", "reads"])
-        self.assertEqual(reach(["table"], edges)[1], {"table"})  # one way: from the user to what is used
+        self.assertEqual(reach(["table"], Near(edges))[1], {"table"})  # one way: from the user to what is used
 
     def test_a_screen_takes_a_component_by_hand_and_code_takes_none(self) -> None:
         loader = TomlPackLoader()

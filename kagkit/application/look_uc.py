@@ -31,7 +31,7 @@ def places_to_look(
     out: list[dict[str, Any]] = []
     with getattr(view.full, "reading", nullcontext)():
         for one in [one for one in asked if "look" in one][:OPENED]:
-            starts = _starts(view, shown, pack, one)
+            starts = starts_of(view, shown, pack, one)
             found = direct_relations(view, shown, pack, "", {nid: nid for nid in starts}, outcome, dates, look=True)
             listed, every = edges_in([one]), {str(one["id"]), *starts}
             linked = [{**only_its_own(pack, other, every, listed), "inside": one["id"], "as": starts[other["id"]]} for other in found]
@@ -44,7 +44,7 @@ def places_to_look(
     return out
 
 
-def _starts(view: CheckedView, shown: KnowledgeStore, pack: Pack, one: Mapping[str, Any]) -> dict[str, str]:
+def starts_of(view: CheckedView, shown: KnowledgeStore, pack: Pack, one: Mapping[str, Any]) -> dict[str, str]:
     """What is in a module, a class or a table, down to the last part; of a column its table: code is linked to tables, never to a column."""
     spec = pack.node_types.get(str(one["type"]))
     part, starts = spec.part if spec else "", dict[str, str]()
@@ -110,4 +110,4 @@ def _called(pack: Pack, rel: str, way: str) -> dict[str, str]:
     return {"name": names[0].ko, "name_en": names[0].en} if names else {}
 
 
-__all__ = ["places_to_look"]
+__all__ = ["places_to_look", "starts_of"]

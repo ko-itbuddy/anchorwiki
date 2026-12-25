@@ -75,6 +75,9 @@ class Reading(unittest.TestCase):
             (('en = "held up by"', 'en = "holds up"'), "nobody can tell who acts"),
             (('[["work", "work"]]', '[["work", "wrok"]]'), "unknown role 'wrok'"),
             ((', en = "held up by"', ""), "at_dst needs a name in ko and in en"),
+            (('waits = "dst"', 'once = "yes"'), "once = 'yes' is neither true nor false"),
+            (('waits = "dst"', 'stands_in = 1'), "stands_in = 1 is neither true nor false"),
+            (('waits = "dst"', 'stands_in = true'), "stands_in and once need follows"),
         ):
             with self.subTest(said), self.assertRaises(ValueError) as caught:
                 read(WAITING.replace(*change))
@@ -129,6 +132,10 @@ class InAPack(unittest.TestCase):
     def test_a_pack_cannot_turn_a_shared_relation_round(self) -> None:
         with self.assertRaisesRegex(ValueError, "'holds_up', errand -> errand: way = 'two', but packs/relations.toml says 'one'"):
             self.with_relation('[rels.holds_up]\nsrc = ["errand"]\ndst = ["errand"]\nway = "two"\n')
+
+    def test_a_pack_cannot_let_a_shared_relation_go_further(self) -> None:
+        with self.assertRaisesRegex(ValueError, "stands_in = True, but packs/relations.toml says 'none'"):
+            self.with_relation('[rels.holds_up]\nsrc = ["errand"]\ndst = ["errand"]\nfollows = "src"\nstands_in = true\n')
 
     def test_a_wrong_word_of_its_own_is_refused(self) -> None:
         with self.assertRaisesRegex(ValueError, "'carries': way = 'sideways' is none of"):

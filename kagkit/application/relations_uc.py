@@ -126,7 +126,7 @@ def _state(view: CheckedView, key: str) -> dict[str, str]:
     return {"status": "superseded", "superseded_by": newer[max(newer, key=int)]} if newer else {}
 
 
-def _where(pack: Pack, proof: Mapping[str, Any]) -> str:
+def where_of(pack: Pack, proof: Mapping[str, Any]) -> str:
     """Source and place of this evidence, as a person reads it."""
     spec = pack.evidence_kinds.get(str(proof["kind"]))
     adapter = spec.adapter if spec else str(proof["kind"])
@@ -176,7 +176,7 @@ class RelationLines:
     def place(self, key: str, first: Mapping[str, Any] | None = None) -> str:
         if not (rows_of := self.cited(key)):
             return ""
-        return _where(self.pack, first or rows_of[0])
+        return where_of(self.pack, first or rows_of[0])
 
     def item(self, edge: Mapping[str, Any], other: str, proof: Mapping[str, Any] | None = None, what: Mapping[str, Any] = {}) -> dict[str, Any]:
         """The thing at the end `other` of this relation, as a list names it."""
@@ -193,7 +193,7 @@ class RelationLines:
             marks["source"] = str(proofs[0]["source"])  # in whose code the place of this item is
         cited = self.cited(key)
         if not proof and (also := {str(p["source"]): p for p in reversed(cited) if p["source"] != cited[0]["source"]}):
-            marks["also"] = [_where(self.pack, also[source]) for source in sorted(also)]  # what the other field says of it
+            marks["also"] = [where_of(self.pack, also[source]) for source in sorted(also)]  # what the other field says of it
         if (meant := self.pack.meaning(str(edge["rel"]), *(str(self.nodes.get(str(edge[end]), {}).get("type", "")) for end in ("src", "dst")))) and meant.weak:
             marks["no_reason"] = True
         if tool := imported_from(cited):
@@ -295,4 +295,4 @@ def _worst(states: list[str]) -> str:
     return next((s for s in ("changed", "gone", "unchecked") if s in states), "changed")
 
 
-__all__ = ["Dates", "RelationLines", "direct_relations", "edge_key", "why_left_out"]
+__all__ = ["Dates", "RelationLines", "direct_relations", "edge_key", "where_of", "why_left_out"]

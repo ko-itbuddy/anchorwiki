@@ -27,6 +27,7 @@ from kagkit.domain.source_state import ENDED_MARK, of_ended_only, said_of_rows
 from kagkit.domain.redaction import mask_tree, mask_values
 from kagkit.domain.relation_values import in_words
 from kagkit.domain.signatures import signature_of
+from kagkit.domain.reach_text import lines_of_breaks, with_ended_ends
 from kagkit.domain.relations import edges_in, ids_in, ids_on_lines, items_in, kind_was_found, lines_of_relations, with_ended
 from kagkit.domain.source_date import CHANGED, SourceDate, day_of, describe_korean
 from kagkit.domain.shown_groups import Beside, lines_beside
@@ -176,6 +177,7 @@ class AnswerPacket:
     leads_left_out: int = 0
     edges_left_out: int = 0  # relations beyond the limit of the pack
     relations: tuple[Mapping[str, Any], ...] = ()  # of what the question calls by name: all of them, in no other count
+    breaks: tuple[Mapping[str, Any], ...] = ()  # of a question about a change: see domain/reach_text.py
     found: frozenset[str] = frozenset()  # the facts that the question itself found; the others stand beside one of them
     filter: tuple[Mapping[str, Any], ...] = ()  # the conditions of a filtered search, what matched them, and where the next page starts
     beside: Beside = Beside()  # calculated groups that rows of the answer are in: no evidence, and nothing to cite
@@ -227,6 +229,7 @@ class AnswerPacket:
             "leads_left_out": self.leads_left_out,
             "edges_left_out": self.edges_left_out,
             "relations": [dict(r) for r in self.relations],
+            **({"breaks": [dict(one) for one in self.breaks]} if self.breaks else {}),
             **({"filter": [dict(f) for f in self.filter]} if self.filter else {}),
             **self.beside.to_dict(),
             "links": [{**x, "url": web_address(str(x.get("url") or ""))} for x in self.links],
@@ -759,7 +762,7 @@ def with_ended_callers(packet: AnswerPacket) -> AnswerPacket:
     facts = tuple(sorted(packet.facts, key=lambda f: (f.weak, place(f.decision), of_ended_only((ev.source for ev in f.evidence), ended))))
 
     edges = tuple(sorted(({**e, "ended": ended[e["source"]]} if e.get("source") in ended else e for e in packet.edges), key=lambda e: "ended" in e))
-    return replace(packet, facts=facts, relations=with_ended(packet.relations, ended), edges=edges)
+    return replace(packet, facts=facts, relations=with_ended(packet.relations, ended), breaks=with_ended_ends(packet.breaks, ended), edges=edges)
 
 
 def not_covered(packet: AnswerPacket) -> tuple[str, ...] | None:
@@ -901,6 +904,8 @@ class _Page:
         ]
         if packet.relations:
             out += ["", "## 1a. 물은 이름의 관계 (Direct relations of the name asked for: all of them)", *lines_of_relations(packet.relations, self.badge, korean=True)]
+        if packet.breaks:
+            out += ["", "## 1b. 지우거나 바꾸면 깨질 수 있는 곳, 몇 단계 떨어져 있든 (What may break, however many steps away)", *lines_of_breaks(packet.breaks, self.badge, korean=True)]
         return out
 
     def table(self) -> list[str]:
@@ -1018,7 +1023,7 @@ class _Page:
             if not packet.warnings:
                 out.append(f"- 검색 결과가 없어 본 질문의 답은 **{packet.unverified_badge}** 상태입니다.")
             return out
-        relations = [*packet.edges, *items_in(packet.relations)]
+        relations = [*packet.edges, *items_in(packet.relations), *(end for one in packet.breaks for end in one["ends"])]
         grades = {f.confidence for f in packet.facts} | {e.get("confidence", "heuristic") for e in relations}
         if TOOL_CHECKED in grades:
             out.append(f"- `[{TOOL_CHECKED}]` 행은 분석 도구가 코드에서 찾은 것입니다. 같은 커밋에서 다시 돌리면 같은 결과가 나오지만, 독립 검토를 거친 것은 아닙니다.")
@@ -1158,7 +1163,8 @@ def validate_ai_response_against_packet(
     for nid in re.findall(r"`\[[^\]`]+\]`\s*\|\s*`((?:cluster|grouping)\.[^`]+)`", md_text):
         if nid.strip() not in facts_by_id:
             errors.append(f"{nid!r} is a calculated group and no evidence; cite its members")
-    related = {(str(i["id"]), str(i["confidence"])) for i in items_in(packet_data.get("relations") or [])}
+    ends = [end for one in packet_data.get("breaks") or [] for end in one["ends"]]
+    related = {(str(i["id"]), str(i["confidence"])) for i in (*items_in(packet_data.get("relations") or []), *ends)}
     listed = {str(e.get(end)) for e in packet_data.get("edges") or [] for end in ("src", "dst")} | set(facts_by_id) | {nid for nid, _ in related}
     grouped = {str(m) for g in packet_data.get("groups") or [] for m in g.get("members") or []} - listed
     for nid in re.findall(r"`\[[^\]`]+\]`\s*\|\s*`([^`]+)`", md_text):

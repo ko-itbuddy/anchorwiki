@@ -53,17 +53,22 @@ def _excerpts(lines: list[str]) -> tuple[dict[str, list[str]], dict[str, int]]:
     return found, begins
 
 
+def _shortened(line: str) -> str:
+    short = line.encode("utf-8", "surrogateescape")[:HEAD_LINE].decode("utf-8", "ignore")
+    return line if short == line else f"{short}…"
+
+
 def _head(lines: list[str], room: float) -> list[str]:
     """What must be known before the rows. The line that sends to the originals comes first, because the next step hangs on it."""
     kept: list[str] = []
     cut = False
     for line in sorted(lines, key=lambda line: (not line.startswith(("# ", ">")), "look in the originals" not in line)):
-        short = line.encode("utf-8", "surrogateescape")[:HEAD_LINE].decode("utf-8", "ignore")
+        short = _shortened(line)
         if _size([*kept, short]) > room:
             cut = True
             continue
         cut |= short != line
-        kept.append(short if short == line else f"{short}…")
+        kept.append(short)
     return [*kept, "- 여기 줄인 것은 1 에 모두 있습니다 (cut here, whole in 1)"] if cut else kept
 
 
@@ -115,6 +120,19 @@ def _cut(block: list[str], room: int) -> list[str]:
     return [*kept, "  (발췌를 줄였습니다. 나머지는 4 에 있습니다, cut: the rest stands in 4)"]
 
 
+def _of_breaks(lines: list[str], room: int) -> list[str]:
+    """What may break: how far it was looked and the numbers of each thing always, of the ends as many as fit beside them."""
+    if _size([*lines, ""]) <= room:
+        return lines
+    kept = [_shortened(line) for line in lines if not line.startswith("  - ") and not line.endswith("개**")]  # without the names of the repositories
+    ends = [line for line in lines if line.startswith("  - ")]
+    note = "깨질 수 있는 곳 {}개 가운데 {}개만 여기 있습니다. 나머지는 1b 를 읽으세요 (the rest stands in 1b)."
+    fitting = 0
+    while fitting < len(ends) and _size([*kept, *ends[:fitting + 1], note, ""]) <= room / 2:
+        fitting += 1
+    return [*kept, *ends[:fitting], note.format(len(ends), fitting)]
+
+
 def fit(whole: str, path: str, most: int) -> str:
     """`whole` when it is short enough, otherwise its best rows and where the rest stands in the file at `path`."""
     if len(whole.encode("utf-8", "surrogateescape")) <= most:
@@ -129,6 +147,10 @@ def fit(whole: str, path: str, most: int) -> str:
     rest = [f"전체 답은 {len(lines)}줄입니다 (the whole answer): `{path}`", f"더 필요한 절만 그 줄로 읽으세요 (read only these lines): {places}"]
     out = [*_head(head, most * HEAD_SHARE), ""]
     room = most - _size(out) - _size(["", "", "", *_told_briefly(999, 999), _more(999), *rest])
+    if breaks := part.get("1b"):
+        kept = _of_breaks(breaks, room)
+        out += [*kept, ""]
+        room -= _size([*kept, ""])
     if related := part.get("1a"):
         if _size([*related, ""]) <= room:
             out += [*related, ""]

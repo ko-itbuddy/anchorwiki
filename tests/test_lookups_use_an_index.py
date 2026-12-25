@@ -15,6 +15,7 @@ import unittest
 from collections.abc import Iterator
 from contextlib import contextmanager, redirect_stderr, redirect_stdout
 from pathlib import Path
+from typing import Any
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -26,10 +27,13 @@ import tests  # noqa: E402, F401 - settings of its own
 from hosted import accept_places  # noqa: E402
 from kagkit.adapters.store.built_tables import FINDING  # noqa: E402
 from kagkit.adapters.store.rows import Writing, make_tables  # noqa: E402
+from kagkit.application import view_uc  # noqa: E402
+from kagkit.application.breaks_uc import breaks_of  # noqa: E402
 from kagkit.application.query_uc import path_between  # noqa: E402
 from kagkit.domain.found_rows import shortest_path  # noqa: E402
-from scripts import answer, build, fetch, query  # noqa: E402
+from scripts import answer, build, ddl, fetch, query  # noqa: E402
 from scripts._filters import NodesByKey  # noqa: E402
+from tests.old_form import git  # noqa: E402
 
 LIBRARY = ROOT / "examples" / "town-library"
 # As large as the pack and its settings, however much is written down. `dump_file` has one row for each SQL file, never for an item, and
@@ -141,10 +145,15 @@ class Watch:
             self.found.setdefault((table, f"{who} > {in_store[0] if in_store else '?'}"), " ".join(sql.split())[:300])
 
 
-class LookupsTest(unittest.TestCase):
+class OfAnExample(unittest.TestCase):
+    example = LIBRARY
+
     def setUp(self) -> None:
-        home = Path(self.enterContext(tempfile.TemporaryDirectory())) / "town-library"
-        shutil.copytree(LIBRARY, home, ignore=shutil.ignore_patterns("kb.db*", ".state"))
+        home = Path(self.enterContext(tempfile.TemporaryDirectory())) / self.example.name
+        shutil.copytree(self.example, home, ignore=shutil.ignore_patterns("kb.db*", ".state"))
+        if (home / "code").is_dir():  # code is read from a repository
+            for told in (("init", "-q", "-b", "main"), ("add", "-A"), ("commit", "-q", "-m", "example")):
+                git(home, *told)
         self.kb = home / "kb"
         accept_places(self, self.kb, home)
         for command, *more in ((fetch,), (build,)):
@@ -157,6 +166,33 @@ class LookupsTest(unittest.TestCase):
             code = command.main([*args, "--kb", str(self.kb)])
         return code, out.getvalue()
 
+
+class WhatBreaksTest(OfAnExample):
+    example = ROOT / "examples" / "shop"
+
+    def test_the_walk_to_the_last_step_reads_no_table_whole(self) -> None:
+        self.assertEqual(self.run_command(query, "쿠폰")[0], 0)  # makes the two views from all rows
+        found, watch = [], Watch()
+
+        def kept(*given: Any, **more: Any) -> Any:
+            found.append(breaks_of(*given, **more))
+            return found[-1]
+
+        with mock.patch.object(view_uc, "breaks_of", kept), watch.on():
+            code, said = self.run_command(query, "get_coupon_discount 지우면 어디가 깨져?")
+        self.assertEqual((code, len(found)), (0, 1), said)
+        self.assertEqual([(end.id.partition("::")[2], end.steps) for end in found[0].ends], [("request_refund", 3)])
+        self.assertIn("calls", {link.rel for link in found[0].links})
+        self.assertFalse(found[0].looked_everywhere)  # map.py has not read this example
+        self.assertEqual(watch.found, {})
+
+        with self.subTest("the tables that a function reaches"), watch.on():
+            self.assertEqual(self.run_command(ddl, "--touched-by", "request_refund"), (0, "no table was found\n"))
+            self.assertEqual(self.run_command(ddl, "--touched-by", "nobody")[0], 1)
+            self.assertEqual(watch.found, {})
+
+
+class LookupsTest(OfAnExample):
     def read_in_parts(self, question: str) -> None:
         code, said = self.run_command(answer, question, "--in-parts", "--format", "json")
         self.assertEqual(code, 0, said)

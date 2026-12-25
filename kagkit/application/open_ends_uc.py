@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable, Collection, Mapping, Sequence
+from dataclasses import dataclass
+from functools import cache
 from typing import Any, TypedDict
 
 from kagkit.application.index_uc import INDEX
@@ -11,10 +13,12 @@ from kagkit.application.sources import own_sources, resolve_source
 from kagkit.domain.code_files import counted, without_reader
 from kagkit.domain.crud_table import NOT_KNOWN, in_table
 from kagkit.domain.filters import Condition, Where
+from kagkit.domain.look_at import leads_on, meanings
 from kagkit.domain.model import Rows, SourceUnreachableError
 from kagkit.domain.node_id import source_of
 from kagkit.domain.code_facts import USES_COMPONENT
 from kagkit.domain.pack_schema import Pack
+from kagkit.domain.reach import COUNTED, Thing
 from kagkit.domain.redaction import mask_tree
 from kagkit.domain.relations import IN, OPENED, OUT
 from kagkit.domain.table_access import EITHER, READ, UNBOUND, WRITE, WRITES, asks_for
@@ -29,6 +33,9 @@ _CODE = (*_PARTS_OF_CODE, "module")  # what relations are drawn from
 _FILES_WITH_TAGS = (".ts", ".tsx", ".js", ".jsx", ".mts", ".cts", ".mjs", ".cjs", ".vue")  # what a `<X/>` can name is in one
 # The name or the address is only known when the program runs, or the file was not read: it may be any.
 _MAY_BE_ANY = frozenset({"table-dynamic", "base-unbound", "base-ambiguous", "url-dynamic", "path-not-literal", "parse-error", "library-unread"})
+# The code names a handler or a queue, and nothing says which one it is.
+_NAMES_NONE = frozenset({"handler-unresolved", "queue-dynamic"})
+_PER_SOURCE = frozenset({"call-unresolved", "component-unresolved"})  # one row stands for all of a source
 _NAMED = 3  # places that are written out
 # Type of the rows of a list -> the relation of an open place that could have given more of them.
 _LISTS = {"route": "route", "queue": "publishes", "schedule": "schedule", "table": EITHER}
@@ -53,6 +60,11 @@ def _place(store: KnowledgeStore, gap: str) -> str:
     return f"{rows[0]['source']}:{where.get('path', '')}{f':{line}' if line else ''}"
 
 
+def _may_mean(attrs: Mapping[str, Any], candidates: Collection[str], nodes: Collection[str]) -> bool:
+    """Whether an open place that asks for things such as `nodes` may mean one of them."""
+    return any(one in nodes for one in candidates) or not candidates and attrs.get("reason") in _MAY_BE_ANY or attrs.get("kind") == "db"
+
+
 def _open_places(store: KnowledgeStore, rel: str, node: str, direction: str = IN) -> list[str]:
     """`in`: open places that may mean `node`. `out`: open places that stand in it."""
     rels = tuple(asked for asked in (READ, WRITE, EITHER) if asks_for(asked, rel)) or (rel,)
@@ -65,21 +77,34 @@ def _open_places(store: KnowledgeStore, rel: str, node: str, direction: str = IN
         if direction == OUT:
             meant = attrs.get("from") == node
         else:
-            meant = node in candidates or not candidates and attrs.get("reason") in _MAY_BE_ANY or attrs.get("kind") == "db"
+            meant = _may_mean(attrs, candidates, (node,))
         if meant:
             places.add(_place(store, str(gap["id"])))
     return sorted(places)
 
 
-def _declared_at(store: KnowledgeStore, route: str, candidate: str) -> bool:
-    """Whether `source:file:line`, as a call names the routes that fit it, stands in the lines that declare `route`."""
-    where, _, line = candidate.rpartition(":")
-    for row in store.evidence(f"node:{route}"):
-        at = json.loads(row["locator_json"])
-        start = at.get("line_start") or at.get("line") or 0
-        if where == f"{row['source']}:{at.get('path', '')}" and line.isdigit() and start <= int(line) <= (at.get("line_end") or start):
-            return True
-    return False
+class _Declared:
+    """The lines that declare these routes; `in` asks for `source:file:line`, as a call names the routes that fit it."""
+
+    def __init__(self, store: KnowledgeStore, routes: Collection[str]) -> None:
+        self._lines: dict[str, list[tuple[int, int]]] = {}
+        for rows in store.evidence_of([f"node:{route}" for route in routes]).values() if routes else ():
+            for row in rows:
+                at = json.loads(row["locator_json"])
+                start = at.get("line_start") or at.get("line") or 0
+                self._lines.setdefault(f"{row['source']}:{at.get('path', '')}", []).append((start, at.get("line_end") or start))
+
+    def __contains__(self, candidate: str) -> bool:
+        where, _, line = candidate.rpartition(":")
+        return line.isdigit() and any(start <= int(line) <= end for start, end in self._lines.get(where, ()))
+
+
+def _schema_of(table: str) -> str:
+    return "schema." + table.removeprefix("table.").rpartition("/")[0]
+
+
+def _rules_nothing_out(candidates: Collection[str]) -> bool:
+    return not candidates or len(candidates) >= MAX_CANDIDATES  # a list that was cut
 
 
 def _untied_places(store: KnowledgeStore, rel: str, one: Mapping[str, Any], direction: str) -> tuple[str, list[str]]:
@@ -94,7 +119,8 @@ def _untied_places(store: KnowledgeStore, rel: str, one: Mapping[str, Any], dire
         of = "database of source" if database else "address of source"
     else:
         return "", []
-    meant = "schema." + node.removeprefix("table.").rpartition("/")[0] if of == "table" else node
+    meant = _schema_of(node) if of == "table" else node
+    declared = _Declared(store, [node] if of == "route" else ())
     where = Where(types=(GAP,), conditions=(Condition("rel", "in", ("binding",), (GAP,)), Condition("state", "=", (OPEN,), (GAP,))))
     found = store.matching(where)
     places = []
@@ -107,8 +133,7 @@ def _untied_places(store: KnowledgeStore, rel: str, one: Mapping[str, Any], dire
             holds = source_of(str(gap["id"])) == source_of(node)
         else:
             candidates = json.loads(attrs.get("candidates") or "[]")
-            holds = (not candidates or meant in candidates or len(candidates) >= MAX_CANDIDATES  # a list that was cut rules nothing out
-                     or of == "route" and any(_declared_at(store, node, c) for c in candidates))
+            holds = _rules_nothing_out(candidates) or meant in candidates or any(c in declared for c in candidates)
         if holds:
             places.append(_place(store, str(gap["id"])))
     return of, sorted(places)
@@ -155,6 +180,63 @@ def code_not_read(rows: Rows, pack: Pack, vcs: VersionControl, fs: WorkspaceFS, 
             continue  # that it was not checked is said elsewhere
         found |= {f"{src.name}:{path}": language for path, language in without_reader(files).items()}
     return found
+
+
+@dataclass(frozen=True)
+class LeftOpen:
+    """Why more may lead to some things than the map has."""
+
+    places: list[str]  # open places that may mean one of them
+    untied: list[str]  # connections and addresses that nobody has tied and that may lead to one
+    unresolved: dict[str, int]  # source -> its calls and uses of components of which no tool could tell what they mean
+
+
+def left_open(store: KnowledgeStore, pack: Pack, things: Mapping[str, Thing]) -> LeftOpen:
+    """Of all these things at once. What stands in one of them is told only when it leads on from there: the thing itself is known."""
+    of_role: dict[str, set[str]] = {}
+    for one, thing in things.items():
+        of_role.setdefault(thing.role, set()).add(one)
+    types, code = {thing.type for thing in things.values()}, of_role.get("code", set())
+    declared = _Declared(store, of_role.get("door", ()))
+    schemas = {_schema_of(table) for table in of_role.get("data", ())}
+    read_in = {source_of(one) for one in code}
+
+    @cache
+    def asked_for(rel: str, way: str) -> bool:
+        """Whether an open place with this relation could be one that leads to a thing of these types (IN), or on from it (OUT)."""
+        return any(not types.isdisjoint(spec.dst if way == IN else spec.src) for name, spec in pack.rels.items()
+                   if asks_for(rel, name) and any(leads_on(meant, way) for meant in meanings(pack, name)))
+
+    def leads_here(attrs: Mapping[str, Any], candidates: Collection[str]) -> bool:
+        rel, inside = str(attrs.get("rel")), attrs.get("from") in things
+        if inside:
+            return asked_for(rel, OUT)
+        if rel in pack.node_types:  # an address or a schedule of which it is not known what it starts
+            return bool(code) and pack.node_types[rel].part in COUNTED
+        return asked_for(rel, IN) and (_may_mean(attrs, candidates, things) or not candidates and attrs.get("reason") in _NAMES_NONE
+                                       or any(one in declared for one in candidates))
+
+    def ties_here(base: str, candidates: Collection[str]) -> bool:
+        if base.startswith("db:"):
+            return bool(schemas) and (_rules_nothing_out(candidates) or not schemas.isdisjoint(candidates))
+        if base.startswith("mq:"):
+            return "queue" in of_role
+        return "door" in of_role and (_rules_nothing_out(candidates) or _may_mean({}, candidates, things) or any(one in declared for one in candidates))
+
+    found = store.matching(Where(types=(GAP,), conditions=(Condition("state", "=", (OPEN,), (GAP,)),)))
+    places, untied, unresolved = set[str](), set[str](), dict[str, int]()
+    for gap in store.neighbours(sorted(found), depth=0)[0] if found else []:
+        one, attrs = str(gap["id"]), json.loads(gap.get("attrs_json") or "{}")
+        candidates = json.loads(attrs.get("candidates") or "[]")
+        if attrs.get("reason") in _PER_SOURCE:
+            if (source := source_of(one)) in read_in:
+                unresolved[source] = unresolved.get(source, 0) + int(attrs.get("waits", 1))
+        elif attrs.get("rel") == "binding":
+            if ties_here(str(attrs.get("base") or ""), candidates):
+                untied.add(one)
+        elif leads_here(attrs, candidates):
+            places.add(one)
+    return LeftOpen(sorted(_place(store, one) for one in places), sorted(_place(store, one) for one in untied), unresolved)
 
 
 def _open_in(store: KnowledgeStore, table: str, functions: Collection[str]) -> dict[str, str]:
@@ -233,4 +315,4 @@ def add_open_ends(relations: Sequence[dict[str, Any]], store: KnowledgeStore, pa
             one["also_open"] = said
 
 
-__all__ = ["add_open_ends", "code_not_read"]
+__all__ = ["LeftOpen", "add_open_ends", "code_not_read", "left_open"]

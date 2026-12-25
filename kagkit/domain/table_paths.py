@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
-from collections import deque
-from collections.abc import Iterable, Mapping
+import sys
+from collections.abc import Iterable
 from dataclasses import dataclass
 
+from kagkit.domain.reach import Link, Near, State, Thing, rings, weakest
+from kagkit.domain.relations import IN, OUT
 from kagkit.domain.table_access import READ, WRITES
 
 _FORWARD = frozenset({"requests", "routes", "calls", "uses_component"})
@@ -20,32 +22,24 @@ class Hop:
     edge: Edge  # the stored row: `overrides` is walked from the interface to its implementation
 
 
-def reach(start: Iterable[str], edges: Iterable[Edge]) -> tuple[dict[tuple[str, str], tuple[Hop, ...]], set[str]]:
-    """((relation, table) -> one shortest path to it, everything that was visited)."""
-    after: dict[str, list[Hop]] = {}
-    for edge in sorted(edges):
-        src, rel, dst = edge
-        if rel in _FORWARD or rel == READ or rel in WRITES:
-            after.setdefault(src, []).append(Hop(src, rel, dst, edge))
-        elif rel == "overrides":
-            after.setdefault(dst, []).append(Hop(dst, "implemented by", src, edge))
-    first: dict[str, Hop | None] = dict.fromkeys(start)
-    queue = deque(first)
-    found: dict[tuple[str, str], tuple[Hop, ...]] = {}
-    while queue:
-        node = queue.popleft()
-        for hop in after.get(node, ()):
-            if hop.rel == READ or hop.rel in WRITES:
-                found.setdefault((hop.rel, hop.dst), (*_way(first, node), hop))
-            elif hop.dst not in first:
-                first[hop.dst] = hop
-                queue.append(hop.dst)
-    return found, set(first)
+def reach(start: Iterable[str], near: Near) -> tuple[dict[tuple[str, str], tuple[Hop, ...]], frozenset[str]]:
+    """((relation, table) -> one shortest path to it, everything that was visited). Of two paths of one length the one with the
+    surer links. Nothing is read of a table, however many use it."""
+    uses: dict[str, Link] = {}
+
+    def leads(link: Link, way: str, _src: Thing, _dst: Thing, _state: State, _first: bool) -> str | None:
+        if way == OUT and (link.rel == READ or link.rel in WRITES):
+            uses[link.row] = link
+        return "" if link.rel == "overrides" and way == IN or link.rel in _FORWARD and way == OUT else None
+
+    walked = rings(start, near, leads, sys.maxsize)
+    ways: dict[tuple[str, str], list[tuple[Link, ...]]] = {}
+    for link in uses.values():
+        ways.setdefault((link.rel, link.dst), []).append((*walked.chain(link.src), link))
+    best = {use: min(chains, key=lambda chain: (len(chain), weakest(chain), [link.row for link in chain])) for use, chains in ways.items()}
+    return {use: tuple(map(_hop, chain)) for use, chain in best.items()}, frozenset(walked.entered)
 
 
-def _way(first: Mapping[str, Hop | None], node: str) -> tuple[Hop, ...]:
-    hops: list[Hop] = []
-    while (hop := first[node]) is not None:
-        hops.append(hop)
-        node = hop.src
-    return tuple(reversed(hops))
+def _hop(link: Link) -> Hop:
+    edge = (link.src, link.rel, link.dst)
+    return Hop(link.dst, "implemented by", link.src, edge) if link.rel == "overrides" else Hop(*edge, edge)

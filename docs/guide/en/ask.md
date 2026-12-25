@@ -57,6 +57,10 @@ When you ask with an exact name, you can rely on the number of relations.
 - `who writes order_daily_info?` lists every writer and says `30개 중 30개` (30 of 30). Ask for readers and callers in the same way.
 - The name alone lists all relations by kind.
 - `order_daily_info 테이블 바꾸면 뭐 봐야 해?` ("what should I look at before I change the table order_daily_info?") lists all code, rules and tickets that are directly linked, and what is linked to the columns and functions in it. Of what is one step further it gives the number of each kind and shows some. They are places to look at because they are linked; nobody has verified that the change affects them.
+- The same question also gives `1b`. You may ask `이 함수 지우면 어디가 깨져?` ("what breaks if I remove this function?") too. From a function, an API or a table it follows the links to the last step, however many there are, and lists by repository every screen, API, schedule and queue that it reaches. Each has its distance, the chain that leads to it, and the file and line.
+  - The first line says how far it could look. When a repository was not read, a connection is not decided or a linked wiki was not asked, it says `여기까지만 확인했습니다` (checked only up to here) and names them. A repository that is not registered cannot be known.
+  - One link in a chain that is unconfirmed (`미확인`), or whose original has changed, makes the whole chain unconfirmed. When a longer chain without such a link exists, that is said.
+  - A link that review refuted is not followed. Rules, tickets and documents stand in `1a` only.
 - `30개 중 28개, 2개는 원본이 바뀜` means that 28 of 30 hold now and that the original of 2 has changed. `--include-stale` lists those too, marked.
 - If the name is an everyday word such as `order`, add its type (`the order table`) or ask with the name alone.
 

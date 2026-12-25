@@ -4,6 +4,8 @@
 # `at_src` is the name of the list seen from the source, `at_dst` seen from the destination.
 # `between` holds pairs of roles. A pair of types gets the meaning only when its roles stand there.
 # `follows` is the end to look at when the other one changes, `waits` the end that cannot go on.
+# Two words for "what breaks, however many steps away". `stands_in`: what comes to dst gets src, so whoever uses dst may break
+# with src, and the others that stand in for dst do not. `once`: it leads from the thing that is asked about and no further.
 
 # `asked` holds the words with which a question asks for the relation: `ko` how a Korean word begins, `en` whole words,
 # `done` participles ("is blocked", "blocked by"), `unless` phrases that ask for nothing, `not_first` orders such as "show",
@@ -81,6 +83,7 @@ at_dst = { ko = "이것을 가져다 쓰는 곳", en = "imported by" }
 between = [["code", "code"]]
 writer = "tool"
 follows = "src"
+once = true
 
 [overrides]
 purpose = "execution"
@@ -92,6 +95,7 @@ at_dst = { ko = "이것을 구현한 하위 메서드", en = "overridden by" }
 between = [["code", "code"]]
 writer = "tool"
 follows = "src"
+stands_in = true
 
 [runs_at]
 purpose = "execution"
@@ -102,6 +106,7 @@ at_src = { ko = "이것이 시작되는 시각", en = "runs at" }
 at_dst = { ko = "이 시각에 시작되는 것", en = "starts" }
 between = [["code", "clock"]]
 follows = "src"
+stands_in = true
 
 [requests]
 purpose = "execution"

@@ -3,17 +3,23 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Iterable, Sequence
+from contextlib import nullcontext
 from dataclasses import dataclass
+from typing import Any
 
 from kagkit.application.sources import own_sources, resolve_source
-from kagkit.domain.addresses import addresses, rests_on
-from kagkit.domain.model import Anchor, DriftStatus, Locator, Rows, Source
-from kagkit.domain.node_id import evidence_by_key
-from kagkit.domain.row_hash import checked_by_person, format_row_key
+from kagkit.application.view_uc import CheckedView
+from kagkit.domain.addresses import rests_on
+from kagkit.domain.filters import Condition, Where
+from kagkit.domain.model import Anchor, DriftStatus, Locator, Source
+from kagkit.domain.names import keys_of_name
+from kagkit.domain.reach import Link, Thing
+from kagkit.domain.row_hash import format_row_key
 from kagkit.domain.table_access import READ, WRITES, apart
 from kagkit.domain.table_paths import Hop, reach
 from kagkit.domain.writer_rules import GAP, OPEN, attrs_of
-from kagkit.ports.protocols import EvidenceAdapter, WorkspaceFS
+from kagkit.ports.protocols import EvidenceAdapter, KnowledgeStore, WorkspaceFS
 
 _STARTS = ("function", "class", "module", "route")
 
@@ -55,20 +61,40 @@ class TouchReport:
     error: str = ""
 
 
-def touched_by(rows: Rows, name: str, fs: WorkspaceFS, adapter: EvidenceAdapter, kb_dir: str) -> TouchReport:
-    nodes = {str(n["id"]): n for n in rows.table("node")}
-    places = [i for i, n in nodes.items() if n["type"] in _STARTS]
-    start = [name] if name in places else sorted(
-        i for i in places if nodes[i]["label"] == name or str(nodes[i]["label"]).endswith(f".{name}"))
+def touched_by(view: CheckedView, name: str, registered: Iterable[dict[str, Any]], fs: WorkspaceFS, adapter: EvidenceAdapter, kb_dir: str) -> TouchReport:
+    """`registered`: the sources of this wiki. The rows are looked up by name, by id and by what they are linked to: none is read for nothing."""
+    store = view.full
+    with getattr(store, "reading", nullcontext)():
+        return _touched_by(view, store, name, registered, fs, adapter, kb_dir)
+
+
+def _places_called(store: KnowledgeStore, name: str) -> list[str]:
+    """The place with this id, or those with this name: the whole one, or what follows a dot in it."""
+    if any(node["type"] in _STARTS for node in store.neighbours([name], depth=0)[0]):
+        return [name]
+    return sorted(str(node["id"]) for node in store.under_names(keys_of_name(name.lower()))
+                  if node["type"] in _STARTS and (node["label"] == name or str(node["label"]).endswith(f".{name}")))
+
+
+def _touched_by(
+    view: CheckedView, store: KnowledgeStore, name: str, registered: Iterable[dict[str, Any]], fs: WorkspaceFS, adapter: EvidenceAdapter, kb_dir: str,
+) -> TouchReport:
+    start = _places_called(store, name)
     if not start:
         return TouchReport(error=f"no function, class, module or route named {name!r} is in the KB")
     if len(start) > 1:
         return TouchReport(error=f"{name!r} is not one place; use an id: {', '.join(start[:10])}")
-    sources = {str(raw["name"]): resolve_source(raw, kb_dir, fs) for raw in own_sources(rows.table("source"))}
-    evidence = evidence_by_key(rows)
-    edges = {(str(e["src"]), str(e["rel"]), str(e["dst"])): e for e in rows.table("edge")}
-    found, visited = reach(start, edges)
-    known = addresses(rows, checked_by_person(rows))
+    sources = {str(raw["name"]): resolve_source(raw, kb_dir, fs) for raw in own_sources(registered)}
+    edges: dict[tuple[str, str, str], dict[str, Any]] = {}
+
+    def near(ring: Sequence[str]) -> tuple[list[Thing], list[Link]]:
+        """What these use, and what implements them; not who uses them, which may be very many."""
+        here = [*store.neighbours(list(ring), direction="out")[1], *store.neighbours(list(ring), "overrides", "in")[1]]
+        edges.update({(str(e["src"]), str(e["rel"]), str(e["dst"])): e for e in here})
+        return [], [Link(str(e["src"]), str(e["rel"]), str(e["dst"]), str(e["confidence"])) for e in here]
+
+    found, visited = reach(start, near)
+    evidence = store.evidence_of([format_row_key("edge", hop.edge) for hops in found.values() for hop in hops])
 
     def step(hop: Hop) -> Step:
         proof = evidence.get(format_row_key("edge", hop.edge), [])
@@ -81,16 +107,17 @@ def touched_by(rows: Rows, name: str, fs: WorkspaceFS, adapter: EvidenceAdapter,
             bool(proof) and all(_is_current(e, sources, adapter) for e in proof),
             _place(proof[1]) if named else "", str(named.get("symbol", "")) if named else "",
             ", ".join(kinds) or str(own.get("why", "")),
-            tuple(rests_on(edges[hop.edge], known)))
+            tuple(rests_on(edges[hop.edge], view.addresses)))
 
     touches = tuple(Touch(rel, table, tuple(map(step, hops))) for (rel, table), hops in sorted(found.items()))
     # The gap of a missing binding has no function of its own: it stands for all uses of its source.
-    passed = {str(e["source"]) for i in visited for e in evidence.get(format_row_key("node", (i,)), [])[:1]}
+    passed = {str(rows[0]["source"]) for rows in store.evidence_of([format_row_key("node", (one,)) for one in visited]).values() if rows}
+    is_open = store.matching(Where(types=(GAP,), conditions=(Condition("state", "=", (OPEN,), (GAP,)),)))
+    proofs = store.evidence_of([format_row_key("node", (one,)) for one in is_open])
     gaps = []
-    for node_id, node in sorted(nodes.items()):
-        if node["type"] != GAP or (attrs := attrs_of(node))["state"] != OPEN:
-            continue
-        proof = evidence.get(format_row_key("node", (node_id,)), [])
+    for node in store.neighbours(sorted(is_open), depth=0)[0] if is_open else []:
+        node_id, attrs = str(node["id"]), attrs_of(node)
+        proof = proofs[format_row_key("node", (node_id,))]
         # The one row for the open uses of components of a source stands for all of them, though it starts at one file.
         whole = ("from" not in attrs and attrs["rel"] in ("binding", "calls") or attrs["reason"] == "component-unresolved") \
             and proof and proof[0]["source"] in passed

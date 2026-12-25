@@ -31,7 +31,10 @@ In a command, put every id and every name in single quotes. One that itself hold
    - Give each file to a `kb-part-reader` of its own, at most four at a time: its path, nothing else. No such agent in your tool, or no files can be written: read the parts yourself with `--part N --of ID`, one after the other.
    - Then the same command with `--of ID` and `--read 'N: MARKS'` for each part, the marks as they came back. Never add or guess one. This deletes the files. A part that is not read: `--of ID --as-files` once more, one new reader for it, then `--read` for all parts; after that it stays unread.
    - It prints what was chosen. Read each, drop what does not answer, and cite the rest as printed. Say in the answer how much was given to a reader ("조각 12개 중 12개를 빠짐없이 읽혔습니다. 하나하나 바르게 골랐다는 뜻은 아닙니다"), which part was not, and that text without a word of the question was not looked at.
-   **Before a change** ("이 테이블 바꾸면 뭐 봐야 해?"): the same command, the question with the exact name or id. Give every line of `1a` and its numbers as places to look at, never as "affected".
+   **Before a change** ("이 테이블 바꾸면 뭐 봐야 해?", "이 함수 지우면 어디가 깨져?", "what breaks if I remove this API?"): the same command, the question with the exact name or id.
+   - Section `1b` (`breaks` in JSON) follows the links to the last step. Say its first line first, every reason and name in it. `여기까지만 확인했습니다` / `checked only up to here`: never say that this is all, and name what would close the gap (the `map` skill for sources that were not read, `refresh` for those that changed since).
+   - Then the numbers and every end, by repository: badge as printed, distance, chain, file and line. A chain that is `미확인` is that as a whole. Say "깨질 수 있음", never "깨짐". A short answer that leaves ends out names the lines of `1b`: read them.
+   - Give every line of `1a` and its numbers too, as places to look at, never as "affected": rules, tickets and decisions stand only there.
    **Several wikis** ("다른 위키에도 물어봐", "어느 위키에 있어?", "ask all my wikis"): `--kb` once for each, or `--every-kb` for all on the user's list, in place of `--kb <dir>`:
    ```bash
    anc answer --every-kb --max-bytes 3800 '<question>'

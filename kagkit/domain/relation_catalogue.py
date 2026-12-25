@@ -69,6 +69,11 @@ def _values(r: RelationMeaning) -> Iterable[str]:
     ):
         if value not in allowed:
             yield f"{name} = {value!r} is none of {', '.join(a for a in allowed if a)}"
+    for name, said in (("stands_in", r.stands_in), ("once", r.once)):
+        if not isinstance(said, bool):
+            yield f"{name} = {said!r} is neither true nor false"
+    if (r.stands_in or r.once) and not r.follows:
+        yield "stands_in and once need follows"
     for spec in r.fields.values():
         if spec.field_type not in VALID_FIELD_TYPES:
             yield f"field {spec.name!r} has the unknown type {spec.field_type!r}"
@@ -117,7 +122,7 @@ def read_catalogue(raw: Mapping[str, Any]) -> Catalogue:
 
 
 # What a pack may not say otherwise: two meanings under one name could not be told apart in an answer.
-_FIXED = ("way", "purpose", "waits", "follows")
+_FIXED = ("way", "purpose", "waits", "follows", "stands_in", "once")
 
 
 def _pairs(pack: Pack, name: str) -> tuple[dict[str, RelationMeaning], list[str]]:
