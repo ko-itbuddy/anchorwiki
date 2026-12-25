@@ -99,6 +99,8 @@ class RelationMeaning:
     proof: str = ""  # "both": a quote for each end
     waits: str = ""  # the end that waits while the other one is not done
     follows: str = ""  # the end to look at when the other one changes
+    stands_in: bool = False  # what comes to dst gets src: whoever uses dst breaks with src, the others that stand in for dst do not
+    once: bool = False  # it leads from the thing that is asked about and no further
     under: str = ""  # the wider relation it belongs to
     asked: Asked = Asked()  # the words with which a question asks for it
     weak: bool = False  # says only that there is something
