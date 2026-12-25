@@ -46,6 +46,8 @@ OPEN: tuple[tuple[str, dict[str, str], set[str]], ...] = (
     ("TypeScript, a variable", {"src/w.ts": IN_TS % "await pool.query(process.env.SQL);"}, {"shop:src/w.ts:2"}),
     ("Java, a definition", {"src/T.java": IN_JAVA % f'j.execute("{FREE}");'}, {"shop:src/T.java:4"}),
     ("PHP, a definition", {"src/T.php": IN_PHP % f'$db->exec("{FREE}");'}, {"shop:src/T.php:3"}),
+    ("PHP, a variable", {"src/T.php": IN_PHP % "$db->exec($q);"}, {"shop:src/T.php:3"}),
+    ("Java, a variable", {"src/T.java": IN_JAVA % "s.connection().prepareStatement(s);"}, {"shop:src/T.java:4"}),
     ("a folder that the map skips", {"build/b.py": f'db.execute("{WIPE}")\n'}, {"shop:build/b.py:1"}),
     ("a shell script", {"wipe.sh": f'# daily\npsql -c "{WIPE}"\n'}, {"shop:wipe.sh:2"}),
     ("a file without an ending", {"bin/wipe": f"#!/bin/sh\npsql -c '{WIPE}'\n"}, {"shop:bin/wipe:2"}),
