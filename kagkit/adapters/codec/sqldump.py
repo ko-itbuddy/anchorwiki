@@ -25,6 +25,7 @@ from kagkit.domain import former_names, tsid
 from kagkit.domain.disclosure import KIND_COLUMNS, RESERVED, Guard, RowKey, needs_newer
 from kagkit.domain.joined_lines import each_once
 from kagkit.domain.model import (
+    DEFAULT_FORMAT,
     TABLE_ORDER,
     DUMP_FORMATS,
     OPTIONAL_COLUMNS,
@@ -367,7 +368,7 @@ class _Reading:
 
 def _parse_files(
     files: dict[str, bytes], known: tuple[str, ...], *, strict: bool, apart: bool = False,
-    uids: dict[str, list[int]] | None = None, forget: bool = False, dump_format: str = "sqldump-4", merging: bool = False,
+    uids: dict[str, list[int]] | None = None, forget: bool = False, dump_format: str = DEFAULT_FORMAT, merging: bool = False,
 ) -> tuple[dict[str, list[dict[str, Any]]], list[str]]:
     """Rows per table and the format errors. `strict` raises on a line that is not a row, and on a table that is not whole.
 
@@ -497,7 +498,7 @@ def files_apart(kb_dir: Path) -> Apart:
     return _without_lock(base)
 
 
-def rows_in(files: dict[str, bytes], known: tuple[str, ...], dump_format: str = "sqldump-4") -> dict[str, list[dict[str, Any]]]:
+def rows_in(files: dict[str, bytes], known: tuple[str, ...], dump_format: str = DEFAULT_FORMAT) -> dict[str, list[dict[str, Any]]]:
     """The rows of another KB that these files hold, without their numbers, or ValueError for anything a write of this program
     would not have left."""
     tables, errors = _parse_files(files, known, strict=True, forget=True, dump_format=dump_format)  # the formats that `known` can be of differ in numbers
@@ -506,7 +507,7 @@ def rows_in(files: dict[str, bytes], known: tuple[str, ...], dump_format: str = 
     return tables
 
 
-def state_in(base: Path, files: dict[str, bytes], known: tuple[str, ...], dump_format: str = "sqldump-4") -> DumpState:
+def state_in(base: Path, files: dict[str, bytes], known: tuple[str, ...], dump_format: str = DEFAULT_FORMAT) -> DumpState:
     """What all files of the folder `base` say together, read under one lock. A row that a deletion hides stands beside the others."""
     numbers: dict[str, list[int]] = {}
     tables, errors = _parse_files(files, known, strict=True, uids=numbers, dump_format=dump_format, merging=merge_is_open(base))
@@ -520,7 +521,7 @@ class SqlDumpCodec:
     name = "sqldump"
 
     def __init__(
-        self, dump_format: str = "sqldump-4", guard: Guard | None = None, clock: Clock | None = None,
+        self, dump_format: str = DEFAULT_FORMAT, guard: Guard | None = None, clock: Clock | None = None,
         first: RowsFirst | None = None, attach: Attach | None = None, session: str = "",
     ) -> None:
         """`guard` names the rows that would tell of another KB what this one may not say; `clock` gives the

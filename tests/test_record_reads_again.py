@@ -6,6 +6,7 @@ import json
 import unittest
 
 from scripts import record
+from tests.living_codec import said_by_files  # noqa: E402
 from tests.test_committed_only import Folder, run_script
 from tests.test_fresh_read import DOC_V1, GitKBCase, commit_push, git
 
@@ -75,6 +76,10 @@ class ALocalFolder(Folder):
 
 
 class ASourceWithAnOrigin(GitKBCase):
+    def sections(self) -> set[str]:
+        """The places of the passages that the files name."""
+        return {json.loads(c["locator_json"])["section"] for c in said_by_files(str(self.kb / "dumps")).rows.table("chunk")}
+
     def record(self):
         row = {**ROW, "attrs_json": json.dumps({"doc_id": "guide.md"})}
         return self.cli("record", "node", "--json", json.dumps(row), "--evidence", "guide:guide.md:Returns")
@@ -84,7 +89,7 @@ class ASourceWithAnOrigin(GitKBCase):
         commit_push(self.author, {"docs/guide.md": DOC_V1 + "\n## Returns\n\nReturns take a week.\n"}, "v2")
         cp = self.record()
         self.assertEqual(cp.returncode, 0, cp.stdout + cp.stderr)
-        self.assertIn("Returns take a week.", self.dumps())
+        self.assertIn("Returns", self.sections())
 
     def test_what_is_not_pushed_is_refused_with_what_to_do(self) -> None:
         self.register()
@@ -93,7 +98,7 @@ class ASourceWithAnOrigin(GitKBCase):
         cp = self.record()
         self.assertEqual(cp.returncode, 2, cp.stdout + cp.stderr)
         self.assertIn("commit it, push it", cp.stderr)
-        self.assertNotIn("Returns take a week.", self.dumps())
+        self.assertNotIn("Returns", self.sections())
 
 
 if __name__ == "__main__":

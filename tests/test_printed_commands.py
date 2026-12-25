@@ -400,7 +400,7 @@ class TestAStrangersId(PeersCase):
     def setUp(self) -> None:
         super().setUp()
         self.enterContext(mock.patch.object(shell_words, "on_windows", False))
-        self.kb = self.new_kb("kb", "--name", "kb", "--visibility", "private", "--codec", "sqldump-4")
+        self.kb = self.new_kb("kb", "--name", "kb", "--visibility", "private")
         self.dumps = self.kb / "dumps"
 
     def forge(self, *nodes: dict, edges: tuple[dict, ...] = (), source: str = "") -> None:

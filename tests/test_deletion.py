@@ -65,7 +65,7 @@ class _KB(unittest.TestCase):
         self.codec = WikiCodec(clock=self.clock)
         init_kb(
             LocalFS(ROOT), TomlPackLoader(), self.codec, FixedClock(START), kb_dir=str(self.kb), pack_rel="packs/code-repo",
-            pack_abs=str(ROOT / "packs" / "code-repo"), codec_name="sqldump-4")
+            pack_abs=str(ROOT / "packs" / "code-repo"))
         self.dumps = str(self.kb / "dumps")
 
     def start(self, nodes: str = "a g m x z", edges: str = "", **more: list[dict[str, Any]]) -> None:

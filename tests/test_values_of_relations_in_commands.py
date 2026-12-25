@@ -14,8 +14,9 @@ for folder in (ROOT, ROOT / "tests"):
 
 import tests  # noqa: E402, F401 - settings of its own
 from kagkit.domain.model import canonical_json  # noqa: E402
-from scripts import answer, build, delete, migrate, query, record, restore  # noqa: E402
+from scripts import add_source, answer, build, delete, init, migrate, query, record, restore  # noqa: E402
 from tests import sourced  # noqa: E402
+from tests.living_codec import of_the_format_before  # noqa: E402
 from tests.test_map_kb import run as run_script  # noqa: E402
 from tests.test_ticket_relations import Wiki, out  # noqa: E402
 
@@ -26,6 +27,12 @@ SAID = "reason: API not ready; since: 2026-12-01; state: open"
 
 
 class ValuesInCommandsTest(Wiki):
+    def start(self) -> None:
+        self.script(init, "--pack", "packs/jira-tickets")
+        of_the_format_before(Path(self.kb))
+        self.script(add_source, "tickets", str(self.units), "--kind", "design")
+        self.take_in()
+
     def edges(self) -> dict[str, dict]:
         return {f"{e['src']} {e['rel']} {e['dst']}": e for e in self.rows().table("edge")}
 

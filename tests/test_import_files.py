@@ -23,7 +23,7 @@ from kagkit.adapters.store import dump_lines, import_files, living, stamps  # no
 from kagkit.adapters.store.import_files import Aside, FileImport, ShortWay  # noqa: E402
 from kagkit.adapters.store.living import SAME, LivingDatabase, rows_in  # noqa: E402
 from kagkit.domain import tsid  # noqa: E402
-from kagkit.domain.model import Rows  # noqa: E402
+from kagkit.domain.model import DEFAULT_FORMAT, Rows  # noqa: E402
 from kagkit.domain.stale_note import note_lines, note_number, subject_of  # noqa: E402
 from tests.test_file_tables import linked  # noqa: E402
 from tests.test_living_database import PACK  # noqa: E402
@@ -55,7 +55,7 @@ class ImportFilesTest(unittest.TestCase):
         self.way = self.importer(self.database)
 
     def importer(self, database: LivingDatabase) -> FileImport:
-        return FileImport(database, self.files, lambda: state_lock(self.kb, shared=True))
+        return FileImport(database, self.files, lambda: state_lock(self.kb, shared=True), DEFAULT_FORMAT)
 
     def old(self) -> None:
         """Every file that was written since is a second younger than all before."""
@@ -167,7 +167,7 @@ class ImportFilesTest(unittest.TestCase):
             conn = db.connection()
             found = stamps.look(self.files, stamps.kept(conn), lambda: THEN + 10**16, stamps.migrations(self.files))
             try:
-                ShortWay(db, self.database).go(found)
+                ShortWay(db, self.database, DEFAULT_FORMAT).go(found)
             except Aside as exc:
                 why = str(exc)
             raise TakenBack  # takes everything back

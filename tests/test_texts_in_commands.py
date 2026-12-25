@@ -29,7 +29,7 @@ from kagkit.domain.chunking import chunk_markdown_sections  # noqa: E402
 from kagkit.domain.model import TABLE_ORDER, Rows  # noqa: E402
 from kagkit.domain.personal_data import Settings  # noqa: E402
 from scripts import _wiring, answer, fetch, query  # noqa: E402
-from tests.living_codec import WikiCodec, said_by_files  # noqa: E402
+from tests.living_codec import example_rows, WikiCodec  # noqa: E402
 from tests.test_fresh_read import git  # noqa: E402
 from tests.test_map_kb import run  # noqa: E402
 from tests.test_view_reuse import timeless  # noqa: E402
@@ -46,10 +46,9 @@ class TwoComputersCase(unittest.TestCase):
         here = self.home / "a" / "library"
         shutil.copytree(LIBRARY / "regulations", here / "regulations")
         (here / "kb" / "dumps").mkdir(parents=True)
-        settings = (LIBRARY / "kb" / "kb.toml").read_text(encoding="utf-8")
-        (here / "kb" / "kb.toml").write_text(settings.replace("sqldump-4", "sqldump-5"), encoding="utf-8", newline="\n")
+        shutil.copy(LIBRARY / "kb" / "kb.toml", here / "kb")
         (here / "kb" / ".gitignore").write_text(".state/\nkb.db*\n", encoding="utf-8", newline="\n")
-        self.rows = said_by_files(str(LIBRARY / "kb" / "dumps")).rows
+        self.rows = example_rows("town-library")
         WikiCodec().write(str(here / "kb" / "dumps"), self.rows)
         git(here, "init", "-q", "-b", "main")
         git(here, "add", "-A")

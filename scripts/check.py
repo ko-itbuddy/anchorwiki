@@ -35,6 +35,7 @@ from kagkit.application.sources import own_sources, resolve_source  # noqa: E402
 from kagkit.domain.checks import pack_valid  # noqa: E402
 from kagkit.domain.model import Rows, local_columns  # noqa: E402
 from kagkit.domain.redaction import mask_values  # noqa: E402
+from kagkit.domain.shell_words import quoted  # noqa: E402
 from kagkit.domain.told import one_line  # noqa: E402
 from kagkit.domain.personal_data import looks_like  # noqa: E402
 from scripts._wiring import (  # noqa: E402
@@ -114,6 +115,9 @@ def print_checks(ctx: KBContext, results: Collection[CheckResult]) -> tuple[bool
         print(f"WARN {missing.sentence(str(ctx.kb_dir))}")
     for said in ctx.cfg.unread:
         print(f"WARN {one_line(mask_values(f'{ctx.kb_dir}{os.sep}kb.toml: {said}'))}")
+    if not local_columns(ctx.cfg.codec, "chunk"):
+        print(f"NOTE the SQL files of this wiki hold the text of its passages ({ctx.cfg.codec}). It works on as it is; to take the text out: "
+              f"uv run scripts/migrate.py --format --kb {quoted(str(ctx.kb_dir))}")
     for path, names in idle.items():
         print(f"WARN {one_line(path)} holds settings that change nothing: {one_line(', '.join(names))}. Take them out; the models of the agents "
               "stand in agent-src/models.toml")

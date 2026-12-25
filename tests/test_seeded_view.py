@@ -12,6 +12,7 @@ import sys
 import tempfile
 import unittest
 from contextlib import closing
+from dataclasses import replace
 from pathlib import Path
 from unittest import mock
 
@@ -20,7 +21,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402,F401
-from tests.living_codec import WikiCodec  # noqa: E402
+from tests.living_codec import example_rows, WikiCodec  # noqa: E402
 from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
 from kagkit.adapters.store import following  # noqa: E402
 from kagkit.adapters.store.following import seeded_view  # noqa: E402
@@ -32,7 +33,9 @@ from kagkit.domain.row_hash import row_key_for_row  # noqa: E402
 from scripts import answer, build, record  # noqa: E402
 from tests.test_living_database import node, one_file, with_a_changed_letter  # noqa: E402
 from tests.test_peers import run  # noqa: E402
-from tests.test_sync_of_rows import SHOP, told  # noqa: E402
+from tests.test_sync_of_rows import told  # noqa: E402
+
+SHOP = ROOT / "examples" / "shop" / "kb" / "dumps"
 
 PACK = TomlPackLoader().load(str(ROOT / "packs" / "code-repo"))
 AT = "2026-12-01T00:00:00+00:00"
@@ -48,7 +51,7 @@ def without_clock(answered: str) -> dict:
 class SeededView(unittest.TestCase):
     def setUp(self) -> None:
         self.home = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        self.state = WikiCodec().load(str(SHOP))
+        self.state = replace(WikiCodec().load(str(SHOP)), rows=example_rows("shop"))
         self.living = LivingDatabase(self.home / "rows", PACK)
         self.living.bring_up(self.state.fingerprint, lambda: (self.state.rows, self.state.fingerprint, self.state.uids, RowTimes(None, {})))
         (self.home / "work").mkdir()

@@ -24,7 +24,7 @@ from kagkit.adapters.store.opened import among, ask, numbered, told
 from kagkit.adapters.store.read_models import NOTE, VIEW
 from kagkit.adapters.store.refused import any_refused, refused_in, with_refused
 from kagkit.adapters.store.stamps import Stamp, blob_of, kept, migrations, state_of, unchanged
-from kagkit.domain.model import SIDE_SPECS, TABLE_ORDER, TABLE_SPECS, DumpState, Rows, row_pk_tuple
+from kagkit.domain.model import DEFAULT_FORMAT, SIDE_SPECS, TABLE_ORDER, TABLE_SPECS, DumpState, Rows, row_pk_tuple
 from kagkit.domain.record_date import all_times
 from kagkit.domain.removal import Deletions
 from kagkit.domain.row_time import by_key
@@ -43,7 +43,7 @@ ALL: Where = {}
 class LivingUnit(Asked):
     """`conn`: a transaction that sees one state of the rows, also those of links to other wikis."""
 
-    def __init__(self, conn: sqlite3.Connection, files: Path, clock: Clock, only: tuple[str, ...] = (), dump_format: str = "sqldump-4") -> None:
+    def __init__(self, conn: sqlite3.Connection, files: Path, clock: Clock, only: tuple[str, ...] = (), dump_format: str = DEFAULT_FORMAT) -> None:
         super().__init__(only)
         self._format = dump_format
         self._opened, self._files, self._clock = conn, files, clock
@@ -194,7 +194,7 @@ def _asked(view: Any, name: str, values: Collection[Any]) -> Any:
 
 @contextmanager
 def look(
-    opened: AbstractContextManager[sqlite3.Connection], files: Path, clock: Clock, tables: tuple[str, ...], dump_format: str = "sqldump-4",
+    opened: AbstractContextManager[sqlite3.Connection], files: Path, clock: Clock, tables: tuple[str, ...], dump_format: str = DEFAULT_FORMAT,
 ) -> Iterator[LivingUnit]:
     """`opened`: `LivingDatabase.up_to_date`."""
     with looking(str(files)), opened as conn:

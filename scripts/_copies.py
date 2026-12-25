@@ -10,6 +10,7 @@ from kagkit.adapters.cache.kept_copies import KeptCopies
 from kagkit.adapters.state_lock import state_lock
 from kagkit.adapters.store.sqlite_store import remove_unfinished
 from kagkit.domain.derived import compute_fingerprint
+from kagkit.domain.model import local_columns
 from kagkit.domain.told import one_line
 from scripts._wiring import KBContext
 
@@ -35,8 +36,8 @@ def tell_cleared(ctx: KBContext, command: str, gone: int = 0, held: Sequence[str
 
     `gone`: texts that left the rows. `held`: passages that stay, because somebody reviewed them, although no original has them any more.
     """
-    # A passage that stays although no original has it is in the rows: no copy of the rows is spared.
-    _, left = clear_copies(ctx, always, building, spare=not held)
+    # A passage that stays although no original has it is in the rows. Where the files hold no text, the database has the only one.
+    _, left = clear_copies(ctx, always, building, spare=not held or "text" in local_columns(ctx.cfg.codec, "chunk"))
     if left:
         print(f"WARN {command} an old text may still be in {' and '.join(left)} on this computer; the next {command} tries again", file=sys.stderr)
     if held:

@@ -19,19 +19,12 @@ import tests  # noqa: E402,F401 - settings of its own
 from kagkit.adapters.store import living  # noqa: E402
 from kagkit.adapters.store.living import LivingDatabase  # noqa: E402
 from kagkit.domain.model import DumpFormatError, Rows  # noqa: E402
-from tests.living_codec import WikiCodec, said_by_files  # noqa: E402
+from tests.living_codec import example_rows, WikiCodec, WITH_TEXT, without_texts  # noqa: E402
 from tests.test_living_database import PACK, invented, one_file, parts_of, with_a_changed_letter  # noqa: E402
-from tests.test_sync_of_rows import SHOP, Changes, told  # noqa: E402
+from tests.test_sync_of_rows import Changes, told  # noqa: E402
 
 NODES = {"a": ("apply_coupon", "one"), "b": ("refund", "two")}
 PASSAGES = {f"p{n}": (f"f{n}.py", f"{word} apply_coupon") for n, word in enumerate(("elephantine", "crocodilian", "hippopotamus", "rhinocerotic"))}
-
-
-def without_texts(rows: Rows) -> Rows:
-    """The rows as files say them that hold no text."""
-    bare = rows.copy()
-    bare.set_table("chunk", [{**c, "text": None} for c in rows.table("chunk")])
-    return bare
 
 
 class LocalTextCase(unittest.TestCase):
@@ -134,7 +127,7 @@ class RandomChanges(LocalTextCase):
         done = set()
         for seed in seeds:
             self.database = LivingDatabase(self.home / f"cache{seed}", PACK)
-            rows, r = said_by_files(str(SHOP)).rows, random.Random(seed)
+            rows, r = example_rows("shop"), random.Random(seed)
             changes, version = Changes(rows, seed), 0
             self.bring(rows)
             known: dict[str, str | None] = {c["chunk_id"]: c["text"] for c in rows.table("chunk")}
@@ -165,12 +158,12 @@ class RandomChanges(LocalTextCase):
         self.any_changes(range(2, 3))
 
 
-class PresentFormatTest(unittest.TestCase):
+class FormatWithTextTest(unittest.TestCase):
     def test_a_line_without_the_text_is_refused(self) -> None:
         from kagkit.adapters.store import dump_lines
 
         with tempfile.TemporaryDirectory() as home:
-            codec, rows = WikiCodec(), invented(NODES, PASSAGES)
+            codec, rows = WikiCodec(dump_format=WITH_TEXT), invented(NODES, PASSAGES)
             codec.write(home, rows)
             place = Path(home) / "chunk.sql"
             place.write_text(place.read_text(encoding="utf-8").replace("'elephantine apply_coupon'", "NULL"), encoding="utf-8")

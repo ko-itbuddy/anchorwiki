@@ -95,7 +95,7 @@ class RenamedCase(unittest.TestCase):
         self.fs, self.clock = LocalFS(ROOT), FixedClock(EARLY)
         self.codec = WikiCodec(clock=self.clock)
         init_kb(self.fs, TomlPackLoader(), self.codec, self.clock, kb_dir=str(self.kb), pack_rel="packs/code-repo",
-                pack_abs=str(ROOT / "packs" / "code-repo"), codec_name="sqldump-4")
+                pack_abs=str(ROOT / "packs" / "code-repo"))
         self.record("source", {"name": "web", "kind": "code", "location": "../web", "main_branch": "main", "settings_json": "{}"})
         self.write(BEFORE, {("web", FILE): (SAVE, OPEN_, PAY)})
 

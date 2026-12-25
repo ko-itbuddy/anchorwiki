@@ -74,7 +74,7 @@ class TestRowsReachTheFiles(unittest.TestCase):
         kb = Path(self.enterContext(tempfile.TemporaryDirectory())) / "kb"
         self.codec, self.dumps = _Codec(clock=CLOCK), str(kb / "dumps")
         init_kb(LocalFS(ROOT), TomlPackLoader(), self.codec, CLOCK, kb_dir=str(kb), pack_rel="packs/code-repo",
-                pack_abs=str(ROOT / "packs" / "code-repo"), codec_name="sqldump-4")
+                pack_abs=str(ROOT / "packs" / "code-repo"))
         self.record("source", rows_of().table("source")[0])
 
     def files(self) -> dict[str, str]:

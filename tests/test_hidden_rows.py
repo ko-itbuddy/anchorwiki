@@ -18,13 +18,12 @@ from kagkit.adapters.store.sqlite_store import SqliteStore  # noqa: E402
 from kagkit.application.view_uc import without_stale  # noqa: E402
 from kagkit.domain.row_hash import format_row_key  # noqa: E402
 from kagkit.domain.stored_tables import REFERENCES  # noqa: E402
-from tests.living_codec import WikiCodec  # noqa: E402
-from tests.test_sync_of_rows import SHOP  # noqa: E402
+from tests.living_codec import example_rows  # noqa: E402
 
 
 class HiddenRows(unittest.TestCase):
     def test_whatever_refers_to_a_hidden_item_or_passage(self) -> None:
-        rows = WikiCodec().read(str(SHOP))
+        rows = example_rows("shop")
         node, passages = rows.table("node")[0]["id"], rows.table("chunk")
         rows.upsert("former_name", {"name": "fn.before", "node": node})
         rows.upsert("chunk", {**passages[1], "parent_id": passages[0]["chunk_id"]})

@@ -35,7 +35,7 @@ from kagkit.application.ingest_uc import ingest_sources  # noqa: E402
 from kagkit.application.gateway import init_kb, record_row  # noqa: E402
 from kagkit.application.migrate_uc import IdMigration, listed_held, migrate_ids  # noqa: E402
 from kagkit.application.review_uc import add_review_verdict, promote_row  # noqa: E402
-from kagkit.domain.model import TABLE_ORDER, Rows, row_pk_tuple  # noqa: E402
+from kagkit.domain.model import DEFAULT_FORMAT, TABLE_ORDER, Rows, row_pk_tuple  # noqa: E402
 from kagkit.domain.node_id import pending_old_ids  # noqa: E402
 from kagkit.domain.rekey import History, Rekey, UnaccountedError  # noqa: E402
 from kagkit.domain.row_hash import compute_row_sha256, confirmed_problems, parse_row_key  # noqa: E402
@@ -66,7 +66,7 @@ class _KB:
         self.clock = FixedClock(datetime(2026, 12, 1, tzinfo=timezone.utc))
         init_kb(
             self.fs, TomlPackLoader(), self.codec, self.clock, kb_dir=str(self.dir),
-            pack_rel=f"packs/{pack_name}", pack_abs=str(ROOT / "packs" / pack_name), codec_name="sqldump-4",
+            pack_rel=f"packs/{pack_name}", pack_abs=str(ROOT / "packs" / pack_name),
         )
         self.dumps = str(self.dir / "dumps")
 
@@ -172,7 +172,7 @@ class _Case(unittest.TestCase):
         second = kb.migrate(**{k: v for k, v in options.items() if k == "hold_unreadable"})
         self.assertTrue(second.ok, second.errors)
         self.assertEqual((second.applied, snapshot(kb.rows())), (0, after))
-        self.assertIn('codec = "sqldump-4"', (kb.dir / "kb.toml").read_text(encoding="utf-8"))
+        self.assertIn(f'codec = "{DEFAULT_FORMAT}"', (kb.dir / "kb.toml").read_text(encoding="utf-8"))
         return first
 
     def reused_ids(self) -> _KB:

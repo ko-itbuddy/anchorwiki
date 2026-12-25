@@ -26,6 +26,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from kagkit.adapters.peers import read_identity, write_identity  # noqa: E402
+from kagkit.domain.model import DEFAULT_FORMAT  # noqa: E402
 from kagkit.domain.shell_words import quoted  # noqa: E402
 
 URL = "https://github.com/ko-itbuddy/anchorwiki-examples"
@@ -157,6 +158,8 @@ def _make_wiki(folder: Path, wiki: str, source: Path, made: dict[str, tuple[str,
             file.write_bytes(_git(source, "cat-file", "blob", blob))
     if who is not None and (who.id or who.name or who.visibility):
         write_identity(folder / wiki, who)  # the same knowledge base as before, declared once
+    if (codec := tomllib.loads((folder / wiki / "kb.toml").read_text(encoding="utf-8")).get("codec")) != DEFAULT_FORMAT:
+        raise Stop(f"the wiki {wiki} has the format {codec}, not {DEFAULT_FORMAT}: move it here first with migrate.py --format, and commit it")
     if code := _program("update.py", "--kb", str(folder / wiki)):
         raise Stop(f"update.py ended with {code} for {wiki}; what it said stands above")
 

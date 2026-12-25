@@ -32,7 +32,7 @@ from kagkit.adapters.store.living_codec import LivingCodec  # noqa: E402
 from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.application.follow_renames_uc import write_renamed  # noqa: E402
 from kagkit.application.removal_uc import delete_rows  # noqa: E402
-from kagkit.domain.model import TABLE_ORDER  # noqa: E402
+from kagkit.domain.model import DEFAULT_FORMAT, TABLE_ORDER  # noqa: E402
 from kagkit.domain.record_date import record_dates  # noqa: E402
 from kagkit.domain.pack_schema import NO_PACK  # noqa: E402
 from kagkit.domain.peers import Identity, ListedKB  # noqa: E402
@@ -54,21 +54,24 @@ class _Wiki(unittest.TestCase):
 
     def codec(self, folder: Path | None) -> LivingCodec:
         first = RowsFirst(lambda: folder, PACK)
-        return LivingCodec(SqlDumpCodec("sqldump-4", clock=CLOCK, first=first), first, CLOCK)
+        return LivingCodec(SqlDumpCodec(DEFAULT_FORMAT, clock=CLOCK, first=first), first, CLOCK)
 
     def trace(self) -> dict[str, tuple[int, int]]:
         return {str(p.relative_to(self.kb)): (p.stat().st_mtime_ns, p.stat().st_size) for p in self.kb.rglob("*")}
 
 
 class TestWithoutItsDatabase(_Wiki):
-    def the_same(self, folder: Path | None) -> None:
-        """What the codec says with this folder is what the parser of the files reads, after each of its changes."""
+    def the_same(self, folder: Path | None, text: str | None = None) -> None:
+        """What the codec says with this folder is what the parser of the files reads, after each of its changes. `text`: what this
+        computer has of each passage beside them."""
         codec = self.codec(folder)
         for label in ("one", "two"):
             with codec.change(self.dir) as unit:
                 unit.put("node", [node(A, label=label)])
                 self.assertEqual(unit.keep(), ())
             wanted = said_by_files(self.dir)
+            self.assertEqual([c["text"] for c in wanted.rows.table("chunk")], [None, None])
+            wanted.rows.set_table("chunk", [{**c, "text": text} for c in wanted.rows.table("chunk")])
             with codec.look(self.dir) as unit:
                 self.assertEqual(unit.get("node", (A,))["label"], label)
                 self.assertEqual(
@@ -79,7 +82,7 @@ class TestWithoutItsDatabase(_Wiki):
             self.assertEqual(codec.record_dates(self.dir, keys, CLOCK.now()), record_dates(keys, wanted.rows, wanted.times, CLOCK.now()))
 
     def test_with_it(self) -> None:
-        self.the_same(self.cache)
+        self.the_same(self.cache, "it runs")
 
     def test_nothing_may_be_kept(self) -> None:
         self.the_same(None)
@@ -108,7 +111,7 @@ class TestWithoutItsDatabase(_Wiki):
     def test_another_version_of_the_program(self) -> None:
         with closing(sqlite3.connect(self.cache / NAME)) as conn, conn:
             conn.execute("UPDATE build_info SET value = 'another' WHERE key = 'made_by'")
-        self.the_same(self.cache)
+        self.the_same(self.cache, "it runs")
 
     def test_files_that_go_back_after_a_write_of_another_place(self) -> None:
         with self.codec(self.cache).look(self.dir) as unit:
@@ -136,7 +139,7 @@ class TestWithoutItsDatabase(_Wiki):
         with self.codec(self.cache).look(self.dir) as unit:
             sources, mark = unit.find("source"), unit.mark()
         before, first = self.trace(), RowsFirst(lambda: None, NO_PACK)
-        with LivingCodec(SqlDumpCodec("sqldump-4", clock=CLOCK), first, CLOCK).look_at_some(self.dir, "source") as unit:
+        with LivingCodec(SqlDumpCodec(DEFAULT_FORMAT, clock=CLOCK), first, CLOCK).look_at_some(self.dir, "source") as unit:
             self.assertEqual((unit.find("source"), unit.mark(), unit.deletions().keys()), (sources, mark, {f"node:{D}"}))
             with self.assertRaises(ValueError):
                 unit.find("node")
@@ -302,8 +305,10 @@ class TestAnotherWiki(_Wiki):
         self.assertIsInstance(found, kind)
         self.assertEqual(found.mark(), files.mark())
         for only in ((), ("source",), ("node", "edge")):
-            told, wanted = ({t: sorted(map(repr, rows)) for t, rows in one.rows(*only).items() if rows} for one in (found, files))
-            self.assertEqual(told, wanted)
+            told, wanted = ({t: [dict(row) for row in rows] for t, rows in one.rows(*only).items() if rows} for one in (found, files))
+            if "chunk" in wanted:
+                self.assertEqual({c.pop("text", None) for c in told["chunk"]}, {"it runs"} if kind is StoredApart else {None})
+            self.assertEqual(*({t: sorted(map(repr, rows)) for t, rows in one.items()} for one in (told, wanted)))
         return found
 
     def test_its_database_says_what_its_files_say(self) -> None:

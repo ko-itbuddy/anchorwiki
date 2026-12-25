@@ -26,7 +26,7 @@ from kagkit.domain.pack_schema import ChunkerRule  # noqa: E402
 from scripts import answer, build, check, fetch, ingest, init, promote, query, record, review  # noqa: E402
 from scripts._wiring import load_kb_context, make_evidence_adapters, make_vcs_by_kind  # noqa: E402
 from tests.hashes import read_of  # noqa: E402
-from tests.living_codec import WikiCodec  # noqa: E402
+from tests.living_codec import rows_here  # noqa: E402
 
 BARE = ("---", "***", "___", "- - -", "|---|:--:|", "...", "—", "```", "> \n>", "• • •")
 GUIDE = "# Crawler\n\n---\n\nThe crawler reads one page.\n\n***\n\n## Speed\n\n|---|---|\n\nThe crawler needs one minute.\n\n---\n"
@@ -63,7 +63,7 @@ class EmptyPiecesTest(unittest.TestCase):
             self.run_ok(ingest)
 
     def rows(self) -> Rows:
-        return WikiCodec().read(str(self.kb / "dumps"))
+        return rows_here(self.kb)
 
     def cite(self, name: str, section: str, paragraph: int) -> None:
         text = next(c.text for c in chunk_markdown_sections("docs", "crawler.md", GUIDE)

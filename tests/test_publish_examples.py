@@ -20,6 +20,7 @@ import publish_examples as publisher  # noqa: E402
 import tests  # noqa: E402, F401 - settings of its own
 
 from kagkit.adapters.peers import read_identity, write_identity  # noqa: E402
+from tests.living_codec import passages_here  # noqa: E402
 
 WHO = {f"GIT_{role}_{what}": value for role in ("AUTHOR", "COMMITTER")
        for what, value in (("NAME", "Ada"), ("EMAIL", "ada@users.noreply.github.com"))}
@@ -144,7 +145,7 @@ class TestPublishExamples(unittest.TestCase):
         with contextlib.redirect_stdout(io.StringIO()):
             publisher.publish(folder, source)
         self.assertEqual(publisher.differences(folder, "HEAD", source), [])
-        self.assertIn("three minutes", (folder / WIKI / "dumps" / "chunk.sql").read_text(encoding="utf-8"))
+        self.assertIn("three minutes", passages_here(folder / WIKI))
 
     def test_a_folder_that_holds_something_else_is_left_alone(self) -> None:
         folder = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()

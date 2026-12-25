@@ -154,7 +154,8 @@ class DoctorTest(_Settings):
         self.kb("a/kb", "shop")
         code, found = self.asked()
         self.assertEqual((code, found["kb shop"]["state"]), (0, "ok"), found)
-        self.assertEqual({name for name, one in found.items() if one["state"] == NOTE}, {"anc", "guard"})
+        notes = {name for name, one in found.items() if one["state"] == NOTE}
+        self.assertEqual(notes, {"anc", "guard", "text shop"})  # the copy of the wiki lies here without its originals
         code, out, _ = run(anc, "doctor")
         self.assertEqual(code, 0)
         self.assertTrue(out.endswith("ok doctor everything fits\n"), out)

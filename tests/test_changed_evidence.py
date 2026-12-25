@@ -22,7 +22,7 @@ from tests import in_program  # noqa: E402
 from invented_keys import github_token  # noqa: E402
 from kagkit.adapters.evidence.code_adapter import CodeEvidenceAdapter  # noqa: E402
 from kagkit.adapters.evidence.doc_adapter import DocEvidenceAdapter  # noqa: E402
-from kagkit.domain.model import Anchor, Locator, Rows, Source  # noqa: E402
+from kagkit.domain.model import DEFAULT_FORMAT, Anchor, Locator, Rows, Source  # noqa: E402
 from kagkit.domain.redaction import MASK  # noqa: E402
 from scripts import review  # noqa: E402
 from scripts._wiring import load_kb_context  # noqa: E402
@@ -57,7 +57,7 @@ class WikiCase(GitKBCase):
         self.register()
 
     def _write_kb_toml(self, pack: Path) -> None:  # the format of a new KB, which keeps deletions
-        (self.kb / "kb.toml").write_text(f'pack = "{pack.as_posix()}"\nstore = "sqlite"\ncodec = "sqldump-4"\ncache = "null"\n', encoding="utf-8")
+        (self.kb / "kb.toml").write_text(f'pack = "{pack.as_posix()}"\nstore = "sqlite"\ncodec = "{DEFAULT_FORMAT}"\ncache = "null"\n', encoding="utf-8")
 
     def publish(self, files: dict[str, str]) -> None:
         commit_push(self.author, files, "change")

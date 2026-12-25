@@ -19,6 +19,7 @@ import tests  # noqa: E402, F401 - settings of its own
 from tests import in_program  # noqa: E402
 
 from kagkit.application.snapshot_uc import age_of_read, age_of_unread  # noqa: E402
+from kagkit.domain.model import DEFAULT_FORMAT  # noqa: E402
 
 
 class WordsTest(unittest.TestCase):
@@ -43,7 +44,7 @@ class MovedAwayTest(unittest.TestCase):
         cls.top = Path(tmp.name).resolve()
         cls.kb = cls.top / "kb"
         (cls.kb / "dumps").mkdir(parents=True)
-        (cls.kb / "kb.toml").write_text(f'pack = "{(ROOT / "packs" / "code-repo").as_posix()}"\nstore = "sqlite"\ncodec = "sqldump-4"\ncache = "null"\n', encoding="utf-8")
+        (cls.kb / "kb.toml").write_text(f'pack = "{(ROOT / "packs" / "code-repo").as_posix()}"\nstore = "sqlite"\ncodec = "{DEFAULT_FORMAT}"\ncache = "null"\n', encoding="utf-8")
         for name, file, text in (("code", "app.py", "def apply_refund(amount):\n    return amount\n"), ("notes", "refund.md", "# Refund\n\nA refund is possible for thirty days.\n")):
             (cls.top / name).mkdir()
             (cls.top / name / file).write_text(text, encoding="utf-8", newline="\n")

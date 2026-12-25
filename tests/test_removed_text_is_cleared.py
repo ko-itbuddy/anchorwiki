@@ -16,6 +16,7 @@ import tests  # noqa: F401 - settings of its own
 from kagkit.adapters.cache.sqlite_cache import SqliteSourceCache
 from kagkit.adapters.vcs.git_env import git_env
 from scripts import add_source, answer, build, delete, fetch, ingest, init, sync, update
+from tests.living_codec import passages_here
 from tests.test_peers import run
 
 WORD = "zirkonquark"
@@ -85,7 +86,7 @@ class TestRemovedTextIsCleared(unittest.TestCase):
 
     def test_the_word_is_there_before(self) -> None:
         where = " ".join(self.holding())
-        for place in ("cache/views/", "cache/cache.db", "kb/kb.db", "kb/dumps/"):
+        for place in ("cache/views/", "cache/cache.db", "kb/kb.db", "/rows.db"):
             self.assertIn(place, where)
 
     def test_ingest_and_build_leave_it_nowhere(self) -> None:
@@ -194,7 +195,7 @@ class TestRemovedTextIsCleared(unittest.TestCase):
                 _, said = run(script, "--kb", str(self.kb))
                 self.assertNotIn("must be changed", said)
                 self.assertEqual(self.views(), before)
-                self.assertIn("kb/dumps/chunk.sql", self.holding(self.kb))
+                self.assertIn(WORD, passages_here(self.kb))
 
     def test_dropping_an_excerpt_overwrites_it(self) -> None:
         for way in ("purge", "prune", "replaced", "trimmed"):
@@ -224,8 +225,8 @@ class TestRemovedTextIsCleared(unittest.TestCase):
         with mock.patch("kagkit.application.ingest_uc._reviewed_chunk_ids", lambda rows: {c["chunk_id"] for c in rows.table("chunk")}):
             said = self.ok(ingest)
         self.assertIn("1 reviewed passage(s) are in no original any more and stay in this knowledge base", said)
-        self.assertEqual(self.holding(self.cache), [])
-        self.assertIn("kb/dumps/chunk.sql", self.holding(self.kb))
+        self.assertEqual({Path(f).name for f in self.holding(self.cache)}, {"rows.db"})  # the one place that has its text
+        self.assertIn(WORD, passages_here(self.kb))
 
     def test_delete_uses_the_same_step(self) -> None:
         self.assertIs(delete.clear_copies, build.tell_cleared.__globals__["clear_copies"])

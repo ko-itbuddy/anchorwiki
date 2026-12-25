@@ -10,12 +10,13 @@ import os
 import unittest
 from unittest import mock
 
+from kagkit.domain.model import DEFAULT_FORMAT
 from tests.test_guard import guard
 from tests.test_plugin_guard import OURS as SCRIPTS, _Folders, plugin_guard
 from tests.effort import must_end  # noqa: E402
 
 OURS = SCRIPTS.replace("\\", "/")
-PRIVATE = 'pack = "packs/code-repo"\ncodec = "sqldump-4"\n\n[kb]\nname = "wiki"\nvisibility = "private"\nnote = "a (b)"\n'
+PRIVATE = f'pack = "packs/code-repo"\ncodec = "{DEFAULT_FORMAT}"\n\n[kb]\nname = "wiki"\nvisibility = "private"\nnote = "a (b)"\n'
 
 
 class _Both(_Folders):

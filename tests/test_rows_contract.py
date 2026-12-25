@@ -33,7 +33,7 @@ class TestRowsInMemory(RowsContract, unittest.TestCase):
     def new_kb(self) -> str:
         kb = Path(self.enterContext(tempfile.TemporaryDirectory())) / "kb"
         pack = "packs/code-repo"
-        init_kb(LocalFS(ROOT), TomlPackLoader(), self.codec(), CLOCK, kb_dir=str(kb), pack_rel=pack, pack_abs=str(ROOT / pack), codec_name="sqldump-4")
+        init_kb(LocalFS(ROOT), TomlPackLoader(), self.codec(), CLOCK, kb_dir=str(kb), pack_rel=pack, pack_abs=str(ROOT / pack))
         for path in (kb / "dumps").glob("*.sql"):  # what a pack brings along: the contract begins with nothing
             path.unlink()
         return str(kb / "dumps")

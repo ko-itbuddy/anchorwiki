@@ -25,10 +25,10 @@ from kagkit.domain.stale_note import note_problem
 from kagkit.domain.table_files import NO_LINE, path_of
 
 Row = dict[str, Any]
-PRESENT = "sqldump-4"
-# The columns of a line of `PRESENT`: all but `row_time` end with the number of the row. `columns_of` has those of the other formats.
+WITH_TEXT = "sqldump-4"  # the format whose lines hold every column, the text of a passage too
+# The columns of a line of `WITH_TEXT`: all but `row_time` end with the number of the row. `columns_of` has those of the other formats.
 COLUMNS: dict[str, tuple[str, ...]] = {
-    table: ({**TABLE_SPECS, **SIDE_SPECS}[table][0] + (() if table == "row_time" else (UID,))) for table in DUMP_FORMATS[PRESENT]
+    table: ({**TABLE_SPECS, **SIDE_SPECS}[table][0] + (() if table == "row_time" else (UID,))) for table in DUMP_FORMATS[WITH_TEXT]
 }
 _NO_NUMBER = f"the line has no number ({UID}): a merge or a hand put it there"
 NO_TEXT = "the text of the passage is missing"
@@ -58,7 +58,7 @@ class File:
     errors: list[str]
 
 
-def columns_of(table: str, dump_format: str = PRESENT, row: Mapping[str, Any] | None = None) -> tuple[str, ...]:
+def columns_of(table: str, dump_format: str = WITH_TEXT, row: Mapping[str, Any] | None = None) -> tuple[str, ...]:
     """The columns of a line, or of the line of this row: an optional column stands there only when the row has it."""
     if table not in COLUMNS:
         raise ValueError(f"unknown dump table file: {path_of(table)} (written by a newer version? update AnchorWiki; the file stays as it is)")
@@ -248,7 +248,7 @@ def _problem(table: str, row: Row) -> str:
     return line_problem(table, row) or own(row)
 
 
-def take(table: str, lines: Iterable[tuple[int, str]], refused: list[str] | None = None, dump_format: str = PRESENT) -> Iterator[Taken]:
+def take(table: str, lines: Iterable[tuple[int, str]], refused: list[str] | None = None, dump_format: str = WITH_TEXT) -> Iterator[Taken]:
     """The rows of these lines, each with its number in the file. DumpFormatError names the file and the line of the first that is
     none; with `refused` its reason goes there and the next one is read.
 
@@ -284,7 +284,7 @@ def lines_in(table: str, data: bytes) -> list[str]:
     return lines if lines[-1] else lines[:-1]
 
 
-def read(table: str, data: bytes, strict: bool = True, dump_format: str = PRESENT) -> File:
+def read(table: str, data: bytes, strict: bool = True, dump_format: str = WITH_TEXT) -> File:
     """The rows of a whole file. `strict` stops at a line that is none; else it stands in `errors` and is left out.
 
     Lines out of order, as after git has joined two branches, are an error that stops nobody: a row that stands there twice
@@ -314,7 +314,7 @@ def read(table: str, data: bytes, strict: bool = True, dump_format: str = PRESEN
     return File(rows, uids, errors)
 
 
-def lines_of(table: str, rows: Iterable[Mapping[str, Any]], dump_format: str = PRESENT) -> list[str]:
+def lines_of(table: str, rows: Iterable[Mapping[str, Any]], dump_format: str = WITH_TEXT) -> list[str]:
     """The lines of these rows, in their order. A row brings all of `columns_of`, its number as `tsid.to_text` gives it.
 
     ValueError for a value that the column cannot hold: read again, it would be another one."""

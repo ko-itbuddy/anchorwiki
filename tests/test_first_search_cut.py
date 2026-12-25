@@ -23,7 +23,7 @@ from kagkit.adapters.store.following import FollowingStore, SeededStore  # noqa:
 from kagkit.adapters.store.sqlite_store import SqliteStore  # noqa: E402
 from kagkit.application import view_uc  # noqa: E402
 from kagkit.domain.faults import RowsRefused  # noqa: E402
-from kagkit.domain.model import Rows  # noqa: E402
+from kagkit.domain.model import DEFAULT_FORMAT, Rows  # noqa: E402
 from kagkit.domain.row_hash import row_key_for_row  # noqa: E402
 from scripts import _wiring  # noqa: E402
 from test_fresh_read import git  # noqa: E402
@@ -37,7 +37,7 @@ class CutCase(FirstSearchCase):
     def _write_kb_toml(self, pack: Path) -> None:
         super()._write_kb_toml(pack)
         toml = self.kb / "kb.toml"
-        toml.write_text(toml.read_text(encoding="utf-8").replace('"sqldump"', '"sqldump-4"'), encoding="utf-8")
+        toml.write_text(toml.read_text(encoding="utf-8").replace('"sqldump"', f'"{DEFAULT_FORMAT}"'), encoding="utf-8")
 
     def index(self) -> None:
         if not any(s["name"] == "guide" for s in WikiCodec().read(str(self.kb / "dumps")).table("source")):

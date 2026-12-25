@@ -116,7 +116,7 @@ class ScanCase(PeersCase):
 
     def new_kb(self, folder: str, *args: str) -> Path:
         kb = self.tmp / folder
-        self.ok(init, "--pack", "packs/jira-tickets", "--kb", str(kb), "--codec", "sqldump-4", *args)
+        self.ok(init, "--pack", "packs/jira-tickets", "--kb", str(kb), *args)
         return kb
 
     def ticket(self, kb: Path, name: str, key: str, site: str = SITE, label: str = "환불 기능", **more: str) -> None:

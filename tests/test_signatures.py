@@ -19,7 +19,7 @@ from kagkit.adapters.analyzer.python_ast import PythonAstAnalyzer  # noqa: E402
 from kagkit.adapters.call_graph.reader import _Given  # noqa: E402
 from kagkit.domain.model import Source  # noqa: E402
 from kagkit.adapters.call_graph.sites import parse_code  # noqa: E402
-from tests.living_codec import WikiCodec  # noqa: E402
+from tests.living_codec import passages_here, WikiCodec  # noqa: E402
 from kagkit.adapters.store.sqlite_store import faults_of  # noqa: E402
 from kagkit.application import map_kb_uc  # noqa: E402
 from kagkit.application.gateway import record_row  # noqa: E402
@@ -181,7 +181,7 @@ class Stored(KbCase):
         return json.loads(said) if said else None
 
     def dumped(self) -> str:
-        return "".join(p.read_text(encoding="utf-8") for p in sorted(Path(self.dumps).rglob("*.sql")))
+        return "".join(p.read_text(encoding="utf-8") for p in sorted(Path(self.dumps).rglob("*.sql"))) + passages_here(Path(self.dumps).parent)
 
     def map_without_the_field(self) -> None:
         """The wiki as a program that knows no signature leaves it."""

@@ -22,13 +22,13 @@ if str(ROOT) not in sys.path:
 import tests  # noqa: E402, F401 - settings of its own
 from tests import in_program  # noqa: E402
 from kagkit.adapters.clock import SystemClock  # noqa: E402
-from tests.living_codec import WikiCodec, plant_rows  # noqa: E402
+from tests.living_codec import WikiCodec, passages_here, plant_rows  # noqa: E402
 from kagkit.adapters.store.unit import LivingChange  # noqa: E402
 from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.application.ingest_uc import chunk_rows  # noqa: E402
 from kagkit.application.migrate_uc import MigrationStatus, apply_pending_migrations  # noqa: E402
 from kagkit.application.sync_uc import sync_kb  # noqa: E402
-from kagkit.domain.model import Rows  # noqa: E402
+from kagkit.domain.model import DEFAULT_FORMAT, Rows  # noqa: E402
 from kagkit.domain.redaction import MASK, RefusedContent, Refusal, find_values, mask_tree, mask_values  # noqa: E402
 from scripts import connect as connect_cli  # noqa: E402
 from scripts import extract as extract_cli  # noqa: E402
@@ -107,7 +107,8 @@ class TestWritePaths(unittest.TestCase):
         self.kb = self.base / "kb"
 
     def _dumps(self) -> str:
-        return "".join(p.read_text(encoding="utf-8") for p in (self.kb / "dumps").glob("*.sql"))
+        """What the SQL files say, and the passages with the texts that this computer has beside them."""
+        return "".join(p.read_text(encoding="utf-8") for p in (self.kb / "dumps").glob("*.sql")) + passages_here(self.kb)
 
     def _init(self, kind: str) -> None:
         _git(self.src, "init", "-q")
@@ -305,7 +306,7 @@ class TestWritePaths(unittest.TestCase):
         rows.upsert("node", dict(node, summary=ASSIGN))
         plant_rows(str(dump), rows)
         (self.kb / "kb.toml").write_text(
-            'pack = "packs/code-repo"\nstore = "sqlite"\ncodec = "sqldump-4"\ncache = "sqlite-cache"\n',
+            f'pack = "packs/code-repo"\nstore = "sqlite"\ncodec = "{DEFAULT_FORMAT}"\ncache = "sqlite-cache"\n',
             encoding="utf-8",
         )
         done = _run("check.py", "--kb", str(self.kb))

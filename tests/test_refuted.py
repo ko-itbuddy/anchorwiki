@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from tests.living_codec import WikiCodec  # noqa: E402
+from tests.living_codec import rows_here, WikiCodec  # noqa: E402
 from kagkit.application import wiki_reads  # noqa: E402
 from kagkit.domain.model import REVIEWABLE_TABLES, Rows  # noqa: E402
 from kagkit.domain.refuted import refuted_rows, without_refuted  # noqa: E402
@@ -31,7 +31,7 @@ CANCEL = FN + "orders.py::cancel_order"
 
 
 def stored(kb: Path) -> Rows:
-    return WikiCodec().read(str(kb / "dumps"))
+    return rows_here(kb)
 
 
 class TestRefutedRows(unittest.TestCase):

@@ -20,15 +20,15 @@ import tests  # noqa: E402, F401 - settings of its own
 from tests.folders import keep_dumps_in_git  # noqa: E402
 from kagkit.adapters.clock import FixedClock  # noqa: E402
 from kagkit.adapters.codec.sqldump import state_in  # noqa: E402
-from tests.living_codec import WikiCodec, said_by_files  # noqa: E402
+from tests.living_codec import WITH_TEXT, WikiCodec, said_by_files  # noqa: E402
 from kagkit.domain import model, redaction, row_uids  # noqa: E402
 from kagkit.domain.model import DUMP_FORMATS, TABLE_SPECS, Rows, local_columns  # noqa: E402
 from scripts._wiring import make_codec  # noqa: E402
 
 
 def _codec() -> WikiCodec:
-    """With a clock that stands still: every row is kept with the time of its write."""
-    return WikiCodec(clock=FixedClock(datetime(2026, 1, 1, tzinfo=timezone.utc)))
+    """With a clock that stands still: every row is kept with the time of its write. Its files hold every column."""
+    return WikiCodec(dump_format=WITH_TEXT, clock=FixedClock(datetime(2026, 1, 1, tzinfo=timezone.utc)))
 
 
 def rows_of(dumps: Path, form: str) -> dict[str, list[dict[str, Any]]]:

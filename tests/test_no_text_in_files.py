@@ -20,11 +20,11 @@ from kagkit.adapters.store import dump_lines, living  # noqa: E402
 from kagkit.adapters.store.first import RowsFirst  # noqa: E402
 from kagkit.adapters.store.living_codec import LivingCodec  # noqa: E402
 from kagkit.domain.model import DumpFormatError, Rows  # noqa: E402
-from tests.living_codec import WikiCodec, said_by_files  # noqa: E402
+from tests.living_codec import example_rows, said_by_files, WikiCodec  # noqa: E402
 from tests.rows_contract import CLOCK  # noqa: E402
 from tests.test_living_database import PACK, invented, one_file, with_a_changed_letter  # noqa: E402
 from tests.test_local_text import NODES, PASSAGES  # noqa: E402
-from tests.test_sync_of_rows import SHOP, Changes  # noqa: E402
+from tests.test_sync_of_rows import Changes  # noqa: E402
 
 FORM = "sqldump-5"
 KNOWN: dict[str, str | None] = {name: text for name, (_, text) in PASSAGES.items()}
@@ -147,7 +147,7 @@ class RandomFiles(_Files):
     """Two computers change one wiki. Each has the text of every passage that it had it of, for as long as the row stands."""
 
     def any_changes(self, seed: int) -> None:
-        r, rows = random.Random(seed), said_by_files(str(SHOP)).rows
+        r, rows = random.Random(seed), example_rows("shop")
         self.here.become(rows)
         known: list[dict[str, str | None]] = [{c["chunk_id"]: c["text"] for c in rows.table("chunk")}, dict.fromkeys(c["chunk_id"] for c in rows.table("chunk"))]
         computers, version = [self.here, self.there], 0

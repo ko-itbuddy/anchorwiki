@@ -16,7 +16,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402,F401
-from tests.living_codec import WikiCodec  # noqa: E402
+from tests.living_codec import example_rows  # noqa: E402
 from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
 from kagkit.adapters.store.sqlite_store import SqliteStore  # noqa: E402
 from kagkit.adapters.store.rows import Writing  # noqa: E402
@@ -27,7 +27,6 @@ from kagkit.domain.row_hash import row_key_for_row  # noqa: E402
 from kagkit.domain.row_time import TIMED_TABLES  # noqa: E402
 from kagkit.domain.stored_tables import numbers_for  # noqa: E402
 
-SHOP = ROOT / "examples" / "shop" / "kb" / "dumps"
 PACK = TomlPackLoader().load(str(ROOT / "packs" / "code-repo"))
 WORDS = "주문 환불 쿠폰 order refund Coupon checkRefund 가격 apply_coupon É x".split()
 SAME_LINES = ("term_rule", "chunk_node_rule", "node_name", "concept_name", "node_attr", "node_source", "node_review", "item", "row_time", "syncing")
@@ -140,7 +139,7 @@ class SyncOfRows(unittest.TestCase):
     def setUp(self) -> None:
         self.maxDiff = 2000
         self.folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        self.rows = WikiCodec().read(str(SHOP))
+        self.rows = example_rows("shop")
         self.uids = numbers_for(self.rows, {})
 
     def build(self, name: str, dates: RowTimes) -> Path:

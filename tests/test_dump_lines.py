@@ -15,10 +15,11 @@ import tests  # noqa: E402, F401 - settings of its own
 from kagkit.adapters.codec import sqldump  # noqa: E402
 from kagkit.adapters.store import dump_lines  # noqa: E402
 from kagkit.domain import tsid  # noqa: E402
-from kagkit.domain.model import DUMP_FORMATS, TABLE_SPECS, DumpFormatError  # noqa: E402
+from kagkit.domain.model import DEFAULT_FORMAT, DUMP_FORMATS, TABLE_SPECS, DumpFormatError  # noqa: E402
+from tests.living_codec import example_rows  # noqa: E402
 
 EXAMPLES = sorted(path for path in (ROOT / "examples").rglob("*.sql") if path.parent.name == "dumps")
-TABLES = DUMP_FORMATS["sqldump-4"]
+TABLES = DUMP_FORMATS[dump_lines.WITH_TEXT]
 A, B = tsid.to_text(1), tsid.to_text(2)
 HEAD = 'INSERT INTO "former_name" ("name", "node", "uid") VALUES ('
 GOOD = f"{HEAD}'a', 'x', '{A}');"
@@ -122,14 +123,14 @@ TAKEN_BY_SQLDUMP: dict[str, tuple[str, str]] = {
 }
 
 
-def _old(table: str, data: bytes, strict: bool = True) -> tuple[list[dict[str, Any]], list[int], list[str]]:
+def _old(table: str, data: bytes, strict: bool = True, dump_format: str = dump_lines.WITH_TEXT) -> tuple[list[dict[str, Any]], list[int], list[str]]:
     uids: dict[str, list[int]] = {}
-    tables, errors = sqldump._parse_files({table: data}, TABLES, strict=strict, uids=uids)
+    tables, errors = sqldump._parse_files({table: data}, TABLES, strict=strict, uids=uids, dump_format=dump_format)
     return tables[table], uids.get(table, []), [] if errors == ["empty input"] else errors
 
 
-def _new(table: str, data: bytes, strict: bool = True) -> tuple[list[dict[str, Any]], list[int], list[str]]:
-    said = dump_lines.read(table, data, strict)
+def _new(table: str, data: bytes, strict: bool = True, dump_format: str = dump_lines.WITH_TEXT) -> tuple[list[dict[str, Any]], list[int], list[str]]:
+    said = dump_lines.read(table, data, strict, dump_format)
     return said.rows, said.uids, said.errors
 
 
@@ -144,14 +145,22 @@ class SameAsSqldumpTest(unittest.TestCase):
         self.assertGreaterEqual(len({path.parent for path in EXAMPLES}), 2)
         for path in EXAMPLES:
             with self.subTest(path=path.relative_to(ROOT).as_posix()):
-                table, data = path.stem, path.read_bytes().replace(b"\r\n", b"\n")
-                said = _new(table, data)
-                rows, uids, errors = _old(table, data)
-                self.assertEqual((said[0], said[1]), (rows, uids))
-                self.assertEqual(said[2], errors)
-                if table != "note":  # the numbers of notes are worked out, not kept
-                    whole = [{**row, "uid": tsid.to_text(uid)} for row, uid in zip(rows, uids, strict=True)] if uids else rows
-                    self.assertEqual(dump_lines.file_of(dump_lines.lines_of(table, whole)), data)
+                whole = self.the_same(path.stem, path.read_bytes().replace(b"\r\n", b"\n"), DEFAULT_FORMAT)
+                if path.stem == "chunk":
+                    texts = {c["chunk_id"]: c["text"] for c in example_rows(path.parents[2].name).table("chunk")}
+                    lines = dump_lines.lines_of("chunk", [{**row, "text": texts[row["chunk_id"]]} for row in whole])
+                    self.the_same("chunk", dump_lines.file_of(lines), dump_lines.WITH_TEXT)
+
+    def the_same(self, table: str, data: bytes, form: str) -> list[dict[str, Any]]:
+        """Both readers say the same of this file, and its rows give the same bytes. Returns them with their numbers."""
+        said = _new(table, data, dump_format=form)
+        rows, uids, errors = _old(table, data, dump_format=form)
+        self.assertEqual((said[0], said[1]), (rows, uids))
+        self.assertEqual(said[2], errors)
+        whole = [{**row, "uid": tsid.to_text(uid)} for row, uid in zip(rows, uids, strict=True)] if uids else rows
+        if table != "note":  # the numbers of notes are worked out, not kept
+            self.assertEqual(dump_lines.file_of(dump_lines.lines_of(table, whole, form)), data)
+        return whole
 
     def test_every_table_is_written_as_before(self) -> None:
         text = "a'b\n\n''\r\nc\0 || 'd"

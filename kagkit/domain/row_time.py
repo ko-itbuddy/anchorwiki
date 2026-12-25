@@ -8,7 +8,7 @@ from datetime import datetime, timezone, tzinfo
 from functools import lru_cache
 from typing import Any
 
-from kagkit.domain.model import INT_COLUMNS, SIDE_SPECS, Rows
+from kagkit.domain.model import DEFAULT_FORMAT, INT_COLUMNS, SIDE_SPECS, Rows
 from kagkit.domain.passage_time import passage_lines
 from kagkit.domain.row_hash import content_key, key_as_said, row_key_for_row
 from kagkit.domain.signs import is_hex, is_number
@@ -45,7 +45,7 @@ def merge_lines(dump_format: str) -> list[str]:
 SINCE = "kb:times_since"
 
 
-def with_merge_attributes(text: str, dump_format: str = "sqldump-4") -> str:
+def with_merge_attributes(text: str, dump_format: str = DEFAULT_FORMAT) -> str:
     """The content of a `.gitattributes` with what is missing of ours."""
     lines = text.splitlines()
     return "\n".join([*lines, *(line for line in merge_lines(dump_format) if line not in lines)]) + "\n"

@@ -18,7 +18,7 @@ for entry in (str(ROOT), str(ROOT / "tests")):
         sys.path.insert(0, entry)
 
 import tests  # noqa: E402, F401 - settings of its own
-from tests.living_codec import WikiCodec  # noqa: E402
+from tests.living_codec import WikiCodec, rows_here  # noqa: E402
 from kagkit.application.documents_uc import follow_documents  # noqa: E402
 from kagkit.application.ingest_uc import ingest_sources  # noqa: E402
 from kagkit.application.migrate_uc import apply_pending_migrations  # noqa: E402
@@ -81,7 +81,7 @@ class WhileTheOriginalsAreAsked(Wiki):
                               kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir), source_filter="docs")
         self.assertTrue(done.ok and done.chunks_written, done)
         self.assertGreater(asked.times, 1, "what was read belongs to rows that are no longer the stored ones")
-        texts = "".join(str(c["text"]) for c in self.rows("chunk"))
+        texts = "".join(str(c["text"]) for c in rows_here(Path(self.kb)).table("chunk"))
         self.assertIn("4,000원", texts)
         self.assertNotIn("3,000원", texts)
         self.assertLessEqual({"policy_rule.food", "policy_rule.other"}, self.nodes())

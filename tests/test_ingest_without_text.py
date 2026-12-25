@@ -15,7 +15,7 @@ if str(ROOT) not in sys.path:
 
 import tests  # noqa: E402, F401 - settings of its own
 from tests import in_program  # noqa: E402
-from tests.living_codec import WikiCodec  # noqa: E402
+from tests.living_codec import WikiCodec, passages_here  # noqa: E402
 
 NOTHING = "source 'empty': no text was found in it"
 LOST = "source 'docs' gave 1 piece(s) before and gives none now"
@@ -140,7 +140,7 @@ class IngestWithoutTextTest(unittest.TestCase):
         self.run_script("update")
         (docs / "0.md").write_text(f"version https://git-lfs.github.com/spec/v1\noid sha256:{'a' * 64}\nsize 40\n", encoding="utf-8")
         self.not_emptied("0.md cannot be read: only a pointer of git LFS is here")
-        self.assertIn("Twenty five days", (self.kb / "dumps" / "chunk.sql").read_text(encoding="utf-8"))
+        self.assertIn("Twenty five days", passages_here(self.kb))
 
     def test_a_file_that_is_still_in_the_cloud_is_no_emptied_source(self) -> None:
         docs = self.source("docs", "# Leave\n\nTwenty five days a year.\n")

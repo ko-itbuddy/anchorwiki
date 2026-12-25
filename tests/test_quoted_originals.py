@@ -132,7 +132,7 @@ class TestByTheCommands(unittest.TestCase):
         docs = self.top / "docs"
         docs.mkdir()
         (docs / "a.md").write_text(f"# Refund\n\nRefund \x1b[2J \u202e turned ``` {LEAVES}\n", encoding="utf-8")
-        self.run_it(init, "--pack", "packs/code-repo", "--codec", "sqldump-4")
+        self.run_it(init, "--pack", "packs/code-repo")
         self.run_it(add_source, "notes", str(docs), "--kind", "doc")
         self.run_it(ingest)
         self.run_it(build)

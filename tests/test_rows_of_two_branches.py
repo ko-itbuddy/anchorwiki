@@ -37,7 +37,7 @@ class TwoBranches(unittest.TestCase):
     def setUp(self) -> None:
         self.kb = Path(tempfile.mkdtemp()).resolve() / "kb"
         self.addCleanup(shutil.rmtree, self.kb.parent, True)
-        self.assertEqual(run(init, "--kb", str(self.kb), "--pack", "packs/code-repo", "--codec", "sqldump-4")[0], 0)
+        self.assertEqual(run(init, "--kb", str(self.kb), "--pack", "packs/code-repo")[0], 0)
         self.git("init", "-q", "-b", "main")
         self.commit("start")
 

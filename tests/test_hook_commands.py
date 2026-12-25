@@ -13,6 +13,7 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import tests  # noqa: F401 - settings of its own
+from kagkit.domain.model import DEFAULT_FORMAT  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 WINDOWS = sys.platform == "win32"
@@ -249,7 +250,7 @@ class TestPluginCommands(unittest.TestCase):
         shutil.copytree(ROOT / "agent-src", self.plugin / "agent-src", ignore=shutil.ignore_patterns("__pycache__"))
         self.kb = self.top / "팀 위키"
         (self.kb / "dumps").mkdir(parents=True)
-        (self.kb / "kb.toml").write_text('pack = "packs/code-repo"\ncodec = "sqldump-4"\n', encoding="utf-8")
+        (self.kb / "kb.toml").write_text(f'pack = "packs/code-repo"\ncodec = "{DEFAULT_FORMAT}"\n', encoding="utf-8")
         self.work = _planted(self.top)
 
     def lines(self, kind: int, root: Path) -> Iterator[tuple[str, Line, Path]]:

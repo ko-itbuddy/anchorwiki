@@ -10,6 +10,7 @@ from pathlib import Path
 
 import tests  # noqa: F401 - settings of its own
 from scripts import add_source, answer, init, query, update
+from tests.living_codec import passages_here  # noqa: E402
 from tests.test_map_kb import run as run_script
 
 
@@ -58,7 +59,7 @@ class Folder(unittest.TestCase):
         return out + err
 
     def stored(self) -> str:
-        return "".join(p.read_text(encoding="utf-8") for p in sorted((Path(self.kb) / "dumps").glob("*.sql")))
+        return "".join(p.read_text(encoding="utf-8") for p in sorted((Path(self.kb) / "dumps").glob("*.sql"))) + passages_here(Path(self.kb))
 
     def only_committed_is_stored(self) -> None:
         stored = self.stored()
