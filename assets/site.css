@@ -395,6 +395,8 @@ details.mobile-toc a.lvl-3 { padding-left: 12px; font-size: 12.5px; }
 .arch-mobile-cta p { margin: 0 0 12px; font-size: 13.5px; color: var(--muted); }
 
 .role-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.diataxis-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+@media (max-width: 720px) { .diataxis-grid { grid-template-columns: 1fr; } }
 .role-card {
   display: flex; flex-direction: column; gap: 10px; padding: 20px;
   border: 1px solid var(--border); border-radius: 16px; background: var(--surface);

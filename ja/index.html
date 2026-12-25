@@ -1,0 +1,327 @@
+<!doctype html>
+<html lang="ja" data-base="../">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AnchorWiki · すべての回答に根拠を付ける · AnchorWiki</title>
+  <meta name="description" content="Every answer, pinned to its source. Zero vector DB, zero API key local KAG knowledge base.">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="AnchorWiki · すべての回答に根拠を付ける · AnchorWiki">
+  <meta property="og:description" content="Every answer, pinned to its source. Zero vector DB, zero API key local KAG knowledge base.">
+  <meta property="og:image" content="https://ko-itbuddy.github.io/anchorwiki/docs/assets/banner.svg">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:image" content="https://ko-itbuddy.github.io/anchorwiki/docs/assets/banner.svg">
+  <link rel="icon" type="image/svg+xml" href="../docs/assets/logo.svg">
+  <link rel="stylesheet" href="../assets/site.css">
+</head>
+<body class="is-landing">
+  <header class="topbar"><button class="menu-btn" id="menu-btn" type="button" aria-label="Menu">☰</button><a class="brand" href="index.html"><svg class="brand-icon" viewBox="0 0 36 36" width="24" height="24" aria-hidden="true"><path d="M10 6H4V30H10M26 6H32V30H26" fill="none" stroke="#2B7A9B" stroke-width="3.2" stroke-linecap="square"/><circle cx="18" cy="10" r="3" fill="none" stroke="#D95D2E" stroke-width="2.6"/><line x1="18" y1="13" x2="18" y2="27" stroke="#D95D2E" stroke-width="2.8" stroke-linecap="round"/><line x1="12.5" y1="17" x2="23.5" y2="17" stroke="#D95D2E" stroke-width="2.5" stroke-linecap="round"/><path d="M11 23L18 28.5L25 23" fill="none" stroke="#D95D2E" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span>AnchorWiki</span></a><nav class="topbar-nav" aria-label="Primary"><a class="active" href="index.html">Home</a><a class="" href="../docs/guide/en/start-a-team-kb.html">Guides</a><a class="" href="../docs/guide/en/work-log.html">Work Log</a><a class="" href="../docs/reference.html">Reference (KO)</a></nav><div class="topbar-spacer"></div><button class="search-trigger" id="search-trigger" type="button" aria-label="Search docs..."><span class="search-icon" aria-hidden="true">⌕</span><span class="search-label">Search docs...</span><kbd>/</kbd></button><a class="lang-quick" href="../en/index.html" aria-label="Switch language">EN</a><select class="lang-select" aria-label="Language"><option value="../index.html">한국어</option><option value="../en/index.html">English</option><option value="index.html" selected>日本語</option><option value="../zh-CN/index.html">简体中文</option><option value="../es/index.html">Español</option><option value="../de/index.html">Deutsch</option></select><button class="theme-btn" id="theme-toggle" type="button" aria-label="Toggle theme"><span class="theme-label-desktop">Dark</span><span class="theme-icon-mobile" aria-hidden="true">☾</span></button><a class="gh-link" href="https://github.com/ko-itbuddy/anchorwiki" target="_blank" rel="noopener noreferrer">GitHub</a></header>
+  <div class="sidebar-backdrop" id="sidebar-backdrop"></div>
+  <nav class="sidebar" id="sidebar" aria-label="Navigation"><div class="sidebar-mobile-head"><select class="lang-select" aria-label="Language"><option value="../index.html">한국어</option><option value="../en/index.html">English</option><option value="index.html" selected>日本語</option><option value="../zh-CN/index.html">简体中文</option><option value="../es/index.html">Español</option><option value="../de/index.html">Deutsch</option></select><a class="gh-link" href="https://github.com/ko-itbuddy/anchorwiki" target="_blank" rel="noopener noreferrer">GitHub ↗</a></div>
+<div class="nav-group"><div class="nav-title">Start Here</div>
+<a class="nav-link active" href="index.html">Home · Showcase</a>
+<a class="nav-link" href="../docs/i18n/README.ja.html">Overview (README)</a>
+<a class="nav-link" href="../docs/guide/en/install.html">Install (AI Plugin &amp; CLI)</a>
+</div>
+<div class="nav-group"><div class="nav-title">Step-by-Step Guide (1–5)</div>
+<a class="nav-link" href="../docs/guide/en/start-a-team-kb.html">1. Start or join a team KB</a>
+<a class="nav-link" href="../docs/guide/en/connect-repositories.html">2. Connect repos &amp; map</a>
+<a class="nav-link" href="../docs/guide/en/fill-gaps.html">3. Fill the gaps</a>
+<a class="nav-link" href="../docs/guide/en/ask.html">4. Ask &amp; trace impact</a>
+<a class="nav-link" href="../docs/guide/en/update.html">5. Catch up after changes</a>
+</div>
+<div class="nav-group"><div class="nav-title">Go Further</div>
+<a class="nav-link" href="../docs/guide/en/badges.html">Read answer marks (badges)</a>
+<a class="nav-link" href="../docs/guide/en/work-log.html">Work log &amp; lessons</a>
+<a class="nav-link" href="../docs/guide/en/one-wiki-or-many.html">One wiki or many</a>
+<a class="nav-link" href="../docs/guide/en/company-security.html">Company security by Git host</a>
+<a class="nav-link" href="../docs/guide/en/large-files.html">Large files (git-annex, S3, NCP, Drive)</a>
+<a class="nav-link" href="../docs/guide/en/import-items.html">Import from another tool</a>
+</div>
+<div class="nav-group"><div class="nav-title">How It Works &amp; Reference</div>
+<a class="nav-link" href="../docs/rag-vs-cag-vs-kag.html">RAG vs CAG vs KAG (KO)</a>
+<a class="nav-link" href="../docs/architecture.html">Architecture (KO)</a>
+<a class="nav-link" href="../docs/diagrams/kag-architecture.html">Interactive diagram (KO)</a>
+<a class="nav-link" href="../docs/reference.html">Reference &amp; connectors (KO)</a>
+<a class="nav-link" href="../CHANGELOG.html">Changelog</a>
+<a class="nav-link" href="../docs/i18n/CONTRIBUTING.en.html">Contributing guide</a>
+</div></nav><div class="landing-main">
+<section class="hero">
+  <div>
+    <div class="hero-badge">v0.8.2 · ローカル KAG ナレッジベース · プラグイン優先</div>
+    <h1>すべての回答に <br>根拠を付ける</h1>
+    <p class="hero-sub">サーバー・ベクトル DB・API キー不要。複数リポジトリのコード・文書・チケット・自己改善ログ（<code>anc log</code>）を <code>ファイル:行・コミット</code> でつなぎます。</p>
+    <div class="hero-actions">
+      <a class="btn btn-primary" href="../docs/guide/en/install.html#install-as-an-ai-plugin">AI プラグインで始める →</a>
+      <a class="btn" href="../docs/i18n/README.ja.html">日本語 README</a>
+    </div>
+  </div>
+  <div class="install-box" data-tab-group="install">
+    <div class="tab-bar">
+      <button class="tab-btn active" type="button" data-tab="plugin">AI プラグイン（推奨）</button>
+      <button class="tab-btn" type="button" data-tab="one-line">1 行 CLI</button>
+      <button class="tab-btn" type="button" data-tab="clone">Clone・サンプル</button>
+    </div>
+    <div class="tab-panel active" data-panel="plugin">
+      <div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-sh">claude plugin marketplace add ko-itbuddy/anchorwiki
+claude plugin install anchorwiki@anchorwiki-marketplace
+codex plugin marketplace add ko-itbuddy/anchorwiki
+codex plugin add anchorwiki@anchorwiki-marketplace
+agy plugin install &lt;plugin-folder&gt;
+anc install parsers --yes</code></pre></div>
+      <p class="tab-note">Claude Code / Codex / Antigravity / Gemini CLI でどのフォルダーからでも質問できます。<a href="../docs/guide/en/install.html#install-as-an-ai-plugin">プラグイン案内 (EN) →</a></p>
+    </div>
+    <div class="tab-panel" data-panel="one-line">
+      <div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-sh">curl -fsSL https://raw.githubusercontent.com/ko-itbuddy/anchorwiki/main/install.sh | sh</code></pre></div>
+      <p class="tab-note">macOS / Linux 用 CLI。Windows は git clone + uv。<a href="../docs/guide/en/install.html">インストール (EN) →</a></p>
+    </div>
+    <div class="tab-panel" data-panel="clone">
+      <div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-sh">git clone https://github.com/ko-itbuddy/anchorwiki.git
+cd anchorwiki
+uv run scripts/install.py --verify
+uv run scripts/answer.py --kb examples/shop/kb &quot;check_refund_window&quot; </code></pre></div>
+      <p class="tab-note">AI なしで内蔵ショップサンプルを 5 分で試せます。<a href="../docs/i18n/README.ja.html">日本語 README →</a></p>
+    </div>
+  </div>
+</section>
+
+<div class="banner-wrap"><img src="../docs/assets/banner.svg" alt="AnchorWiki" width="100%"></div>
+
+<section class="section">
+  <div class="section-head"><span class="section-kicker">Screen to Table Provenance</span><h2>画面ボタンから DB テーブルまで各段階に根拠を固定</h2></div>
+  <div class="diagram-card"><svg class="only-desktop" viewBox="0 0 980 230" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Screen to DB table provenance flow">
+  <defs>
+    <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="#2B7A9B"/></marker>
+    <marker id="arr-rust" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="#D95D2E"/></marker>
+  </defs>
+  <rect x="8" y="34" width="170" height="110" rx="14" fill="var(--bg-alt)" stroke="#2B7A9B" stroke-width="2"/>
+  <text x="93" y="60" text-anchor="middle" font-size="11" font-weight="800" fill="#2B7A9B">SCREEN · TS/REACT</text>
+  <text x="93" y="88" text-anchor="middle" font-size="15" font-weight="800" fill="var(--text)">placeOrder()</text>
+  <text x="93" y="110" text-anchor="middle" font-size="11.5" font-family="ui-monospace,monospace" fill="var(--muted)">web/src/api.ts:10</text>
+  <rect x="46" y="122" width="94" height="16" rx="4" fill="#E6F2F7"/><text x="93" y="134" text-anchor="middle" font-size="9.5" font-weight="700" fill="#2B7A9B">tool-checked</text>
+  <line x1="178" y1="89" x2="218" y2="89" stroke="#2B7A9B" stroke-width="2.5" marker-end="url(#arr)"/>
+  <text x="198" y="79" text-anchor="middle" font-size="10" font-weight="700" fill="var(--muted)">requests</text>
+  <rect x="220" y="34" width="170" height="110" rx="14" fill="var(--bg-alt)" stroke="#2B7A9B" stroke-width="2"/>
+  <text x="305" y="60" text-anchor="middle" font-size="11" font-weight="800" fill="#2B7A9B">API ROUTE</text>
+  <text x="305" y="88" text-anchor="middle" font-size="14" font-weight="800" fill="var(--text)">POST /api/orders</text>
+  <text x="305" y="110" text-anchor="middle" font-size="11.5" font-family="ui-monospace,monospace" fill="var(--muted)">OrderController:18</text>
+  <rect x="252" y="122" width="106" height="16" rx="4" fill="#E6F6EA"/><text x="305" y="134" text-anchor="middle" font-size="9.5" font-weight="700" fill="#1A7F37">confirmed:model</text>
+  <line x1="390" y1="89" x2="430" y2="89" stroke="#2B7A9B" stroke-width="2.5" marker-end="url(#arr)"/>
+  <text x="410" y="79" text-anchor="middle" font-size="10" font-weight="700" fill="var(--muted)">routes</text>
+  <rect x="432" y="34" width="170" height="110" rx="14" fill="var(--bg-alt)" stroke="#2B7A9B" stroke-width="2"/>
+  <text x="517" y="60" text-anchor="middle" font-size="11" font-weight="800" fill="#2B7A9B">SERVICE · JAVA</text>
+  <text x="517" y="88" text-anchor="middle" font-size="14.5" font-weight="800" fill="var(--text)">OrderStore.save()</text>
+  <text x="517" y="110" text-anchor="middle" font-size="11.5" font-family="ui-monospace,monospace" fill="var(--muted)">OrderStore.java:14</text>
+  <rect x="470" y="122" width="94" height="16" rx="4" fill="#E6F2F7"/><text x="517" y="134" text-anchor="middle" font-size="9.5" font-weight="700" fill="#2B7A9B">tool-checked</text>
+  <line x1="602" y1="89" x2="642" y2="89" stroke="#D95D2E" stroke-width="2.5" marker-end="url(#arr-rust)"/>
+  <text x="622" y="79" text-anchor="middle" font-size="10" font-weight="700" fill="#D95D2E">creates</text>
+  <rect x="644" y="34" width="160" height="110" rx="14" fill="var(--bg-alt)" stroke="#D95D2E" stroke-width="2.5"/>
+  <text x="724" y="60" text-anchor="middle" font-size="11" font-weight="800" fill="#D95D2E">DB TABLE</text>
+  <text x="724" y="88" text-anchor="middle" font-size="16" font-weight="800" fill="var(--text)">orders</text>
+  <text x="724" y="110" text-anchor="middle" font-size="11" font-family="ui-monospace,monospace" fill="var(--muted)">CREATE · READ</text>
+  <rect x="668" y="122" width="112" height="16" rx="4" fill="#FDEEE8"/><text x="724" y="134" text-anchor="middle" font-size="9.5" font-weight="700" fill="#D95D2E">SHA-256 pinned</text>
+  <line x1="804" y1="89" x2="824" y2="89" stroke="#9A6700" stroke-width="2" stroke-dasharray="4 3"/>
+  <rect x="826" y="34" width="146" height="110" rx="14" fill="var(--bg-alt)" stroke="#9A6700" stroke-width="2" stroke-dasharray="5 4"/>
+  <text x="899" y="60" text-anchor="middle" font-size="11" font-weight="800" fill="#9A6700">POLICY DOC</text>
+  <text x="899" y="88" text-anchor="middle" font-size="12.5" font-weight="700" fill="var(--text)">返金期間 7 日</text>
+  <text x="899" y="110" text-anchor="middle" font-size="11" font-family="ui-monospace,monospace" fill="var(--muted)">refund-policy.md:1</text>
+  <rect x="844" y="122" width="110" height="16" rx="4" fill="#FFF5D8"/><text x="899" y="134" text-anchor="middle" font-size="9.5" font-weight="700" fill="#9A6700">heuristic:unverified</text>
+  <rect x="8" y="168" width="964" height="44" rx="10" fill="var(--surface)" stroke="var(--border)" stroke-width="1"/>
+  <text x="26" y="195" font-size="12.5" font-weight="700" fill="var(--text)">原則: <tspan font-weight="500" fill="var(--muted)">似た名前で推測接続しません。未接続の箇所は理由付きで gap に残します。</tspan></text>
+</svg><div class="only-mobile mflow">
+  <div class="mflow-step"><div class="mflow-head"><span class="badge badge-tool">SCREEN · TS</span><span class="badge badge-tool">tool-checked</span></div><strong>placeOrder()</strong><code>web/src/api.ts:10</code></div>
+  <div class="mflow-arrow">↓ requests</div>
+  <div class="mflow-step"><div class="mflow-head"><span class="badge badge-tool">API ROUTE</span><span class="badge badge-ok">confirmed:model</span></div><strong>POST /api/orders</strong><code>OrderController.java:18</code></div>
+  <div class="mflow-arrow">↓ routes</div>
+  <div class="mflow-step"><div class="mflow-head"><span class="badge badge-tool">SERVICE · JAVA</span><span class="badge badge-tool">tool-checked</span></div><strong>OrderStore.save()</strong><code>OrderStore.java:14</code></div>
+  <div class="mflow-arrow is-rust">↓ creates</div>
+  <div class="mflow-step is-rust"><div class="mflow-head"><span class="badge badge-rust">DB TABLE</span><span class="badge badge-rust">SHA-256</span></div><strong>orders</strong><code>CREATE · READ</code></div>
+  <div class="mflow-arrow">⋯ doc link</div>
+  <div class="mflow-step is-warn"><div class="mflow-head"><span class="badge badge-warn">POLICY DOC</span><span class="badge badge-warn">heuristic:unverified</span></div><strong>返金期間 7 日</strong><code>refund-policy.md:1</code></div>
+  <div class="mflow-note"><strong>原則:</strong> 似た名前で推測接続しません。未接続の箇所は理由付きで gap に残します。</div>
+</div></div>
+</section>
+
+<section class="section">
+  <div class="section-head"><span class="section-kicker">Interactive Explorer</span><h2>質問 1 つ、教訓 3 行でここまで変わります</h2></div>
+  <div class="explorer-card" data-tab-group="features">
+    <div class="tab-bar">
+      <button class="tab-btn active" type="button" data-tab="log">1. 自己改善 (anc log)</button>
+      <button class="tab-btn" type="button" data-tab="impact">2. 影響追跡</button>
+      <button class="tab-btn" type="button" data-tab="crud">3. CRUD・NULL</button>
+      <button class="tab-btn" type="button" data-tab="multi">4. Wiki 間リンク</button>
+    </div>
+    <div class="tab-panel active" data-panel="log">
+      <div class="explorer-grid">
+        <div><div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-sh">anc log learn &quot;Duplicate webhook&quot; &quot;Check idempotency key first&quot; --files src/pay/webhook.py
+anc log lessons --files src/pay/webhook.py
+anc log add done &quot;[pay] Timeout retry rules&quot;
+anc log ask --when 7d</code></pre></div><p class="tab-note">間違った方向で一晩 10 万トークンを溶かす前に、作業前 0.5 秒で対象ファイルの教訓だけ引き出します。<a href="../docs/guide/en/work-log.html">Work Log (EN) →</a></p></div>
+        <div><svg viewBox="0 0 460 214" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Self-improving anc log loop">
+  <rect x="16" y="20" width="186" height="62" rx="12" fill="var(--bg-alt)" stroke="#D95D2E" stroke-width="2.2"/>
+  <text x="109" y="45" text-anchor="middle" font-size="11" font-weight="800" fill="#D95D2E">1. AUTO-CAPTURE</text>
+  <text x="109" y="66" text-anchor="middle" font-size="12" font-weight="700" fill="var(--text)">anc log learn --files</text>
+  <line x1="202" y1="51" x2="250" y2="51" stroke="#D95D2E" stroke-width="2.4"/><polygon points="250,45 262,51 250,57" fill="#D95D2E"/>
+  <rect x="262" y="20" width="182" height="62" rx="12" fill="var(--bg-alt)" stroke="#2B7A9B" stroke-width="2.2"/>
+  <text x="353" y="45" text-anchor="middle" font-size="11" font-weight="800" fill="#2B7A9B">2. VERIFY</text>
+  <text x="353" y="66" text-anchor="middle" font-size="12" font-weight="700" fill="var(--text)">review / confirm</text>
+  <line x1="353" y1="82" x2="353" y2="114" stroke="#2B7A9B" stroke-width="2.4"/><polygon points="347,114 353,126 359,114" fill="#2B7A9B"/>
+  <rect x="262" y="126" width="182" height="64" rx="12" fill="var(--surface)" stroke="#1A7F37" stroke-width="2.4"/>
+  <text x="353" y="151" text-anchor="middle" font-size="11" font-weight="800" fill="#1A7F37">3. 0.5s RECALL</text>
+  <text x="353" y="172" text-anchor="middle" font-size="12" font-weight="700" fill="var(--text)">anc log lessons --files</text>
+  <line x1="262" y1="158" x2="214" y2="158" stroke="#1A7F37" stroke-width="2.4"/><polygon points="214,152 202,158 214,164" fill="#1A7F37"/>
+  <rect x="16" y="126" width="186" height="64" rx="12" fill="var(--surface)" stroke="#9A6700" stroke-width="2"/>
+  <text x="109" y="151" text-anchor="middle" font-size="11" font-weight="800" fill="#9A6700">4. DRIFT &amp; SHARE</text>
+  <text x="109" y="172" text-anchor="middle" font-size="12" font-weight="700" fill="var(--text)">--corrects · log share</text>
+  <line x1="109" y1="126" x2="109" y2="88" stroke="#9A6700" stroke-width="2" stroke-dasharray="4 3"/>
+</svg></div>
+      </div>
+    </div>
+    <div class="tab-panel" data-panel="impact">
+      <div class="explorer-grid">
+        <div><div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-sh">anc answer &quot;what breaks if check_refund_window is removed?&quot;
+anc answer &quot;orders&quot; </code></pre></div><p class="tab-note">変更前に影響する画面・API・ジョブ・キューを複数リポジトリ横断で特定します。<a href="../docs/guide/en/ask.html">4. Ask (EN) →</a></p></div>
+        <div><svg viewBox="0 0 460 220" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Blast radius multi-hop graph">
+  <rect x="16" y="84" width="118" height="52" rx="10" fill="#FDEEE8" stroke="#D95D2E" stroke-width="2.5"/>
+  <text x="75" y="106" text-anchor="middle" font-size="10" font-weight="800" fill="#D95D2E">TARGET</text>
+  <text x="75" y="124" text-anchor="middle" font-size="12" font-weight="800" fill="var(--text)">orders table</text>
+  <line x1="134" y1="110" x2="182" y2="48" stroke="#2B7A9B" stroke-width="2"/>
+  <line x1="134" y1="110" x2="182" y2="110" stroke="#2B7A9B" stroke-width="2"/>
+  <line x1="134" y1="110" x2="182" y2="172" stroke="#D95D2E" stroke-width="2"/>
+  <rect x="182" y="24" width="118" height="46" rx="9" fill="var(--bg-alt)" stroke="#2B7A9B" stroke-width="1.8"/>
+  <text x="241" y="43" text-anchor="middle" font-size="9.5" font-weight="700" fill="#2B7A9B">HOP 1 · API</text>
+  <text x="241" y="60" text-anchor="middle" font-size="11.5" font-weight="700" fill="var(--text)">POST /orders</text>
+  <rect x="182" y="87" width="118" height="46" rx="9" fill="var(--bg-alt)" stroke="#2B7A9B" stroke-width="1.8"/>
+  <text x="241" y="106" text-anchor="middle" font-size="9.5" font-weight="700" fill="#2B7A9B">HOP 1 · JOB</text>
+  <text x="241" y="123" text-anchor="middle" font-size="11.5" font-weight="700" fill="var(--text)">SettlementCron</text>
+  <rect x="182" y="150" width="118" height="46" rx="9" fill="var(--bg-alt)" stroke="#D95D2E" stroke-width="1.8"/>
+  <text x="241" y="169" text-anchor="middle" font-size="9.5" font-weight="700" fill="#D95D2E">HOP 1 · QUEUE</text>
+  <text x="241" y="186" text-anchor="middle" font-size="11.5" font-weight="700" fill="var(--text)">order.created</text>
+  <line x1="300" y1="47" x2="334" y2="47" stroke="#2B7A9B" stroke-width="2"/>
+  <line x1="300" y1="173" x2="334" y2="173" stroke="#9A6700" stroke-width="2" stroke-dasharray="4 3"/>
+  <rect x="334" y="24" width="110" height="46" rx="9" fill="var(--surface)" stroke="#1A7F37" stroke-width="1.8"/>
+  <text x="389" y="43" text-anchor="middle" font-size="9.5" font-weight="700" fill="#1A7F37">HOP 2 · UI</text>
+  <text x="389" y="60" text-anchor="middle" font-size="11.5" font-weight="700" fill="var(--text)">Checkout.tsx</text>
+  <rect x="334" y="150" width="110" height="46" rx="9" fill="#FFF5D8" stroke="#9A6700" stroke-width="1.8"/>
+  <text x="389" y="169" text-anchor="middle" font-size="9.5" font-weight="700" fill="#9A6700">HOP 2 · UNVERIFIED</text>
+  <text x="389" y="186" text-anchor="middle" font-size="11.5" font-weight="700" fill="var(--text)">InvoiceWorker</text>
+</svg></div>
+      </div>
+    </div>
+    <div class="tab-panel" data-panel="crud">
+      <div class="explorer-grid">
+        <div><div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-sh">anc answer &quot;orders&quot;
+anc map --follow orders.receiver_name
+anc answer &quot;what if orders.receiver_name is NULL?&quot; </code></pre></div><p class="tab-note">関数ごとの C/R/U/D 行表と NULL 伝播を本番 DB 接続なしで判定します。<a href="../docs/guide/en/ask.html">4. Ask (EN) →</a></p></div>
+        <div class="diagram-card" style="padding:14px;">
+          <table style="width:100%;border-collapse:collapse;font-size:13px;">
+            <thead><tr style="border-bottom:2px solid var(--border);text-align:left;"><th style="padding:6px;">Function</th><th style="padding:6px;">C</th><th style="padding:6px;">R</th><th style="padding:6px;">U</th><th style="padding:6px;">D</th></tr></thead>
+            <tbody>
+              <tr style="border-bottom:1px solid var(--border);"><td style="padding:6px;"><code>OrderStore.save</code></td><td style="padding:6px;color:var(--rust);font-weight:700;">:14</td><td style="padding:6px;"></td><td style="padding:6px;"></td><td style="padding:6px;"></td></tr>
+              <tr style="border-bottom:1px solid var(--border);"><td style="padding:6px;"><code>OrderStore.find</code></td><td style="padding:6px;"></td><td style="padding:6px;color:var(--teal);font-weight:700;">:28</td><td style="padding:6px;"></td><td style="padding:6px;"></td></tr>
+              <tr><td style="padding:6px;"><code>DynamicRepo.run</code></td><td style="padding:6px;">?</td><td style="padding:6px;">?</td><td style="padding:6px;">?</td><td style="padding:6px;">?</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+    <div class="tab-panel" data-panel="multi">
+      <div class="explorer-grid">
+        <div><div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-sh">anc answer --every-kb &quot;refund policy&quot;
+anc link add rule.refund_api team-docs rule.refund_policy --rel refers_to
+anc link scan team-docs --apply
+anc link list</code></pre></div><p class="tab-note">GitHub・GitLab 混在でも kb.id で安全に参照し、C20_links で変化を検知します。<a href="../docs/reference.html">Reference (KO) →</a></p></div>
+        <div><svg viewBox="0 0 460 226" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Cross-wiki links and multi-source hub">
+  <defs>
+    <marker id="hub-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="#D95D2E"/></marker>
+  </defs>
+  <rect x="18" y="18" width="166" height="82" rx="13" fill="var(--bg-alt)" stroke="#2B7A9B" stroke-width="2.2"/>
+  <text x="101" y="42" text-anchor="middle" font-size="10.5" font-weight="800" fill="#2B7A9B">TEAM-CODE KB</text>
+  <text x="101" y="63" text-anchor="middle" font-size="12" font-weight="700" fill="var(--text)">rule.refund_api</text>
+  <text x="101" y="83" text-anchor="middle" font-size="10" fill="var(--muted)">code · DDL · git</text>
+  <rect x="276" y="18" width="166" height="82" rx="13" fill="var(--bg-alt)" stroke="#1A7F37" stroke-width="2.2"/>
+  <text x="359" y="42" text-anchor="middle" font-size="10.5" font-weight="800" fill="#1A7F37">TEAM-DOCS KB</text>
+  <text x="359" y="63" text-anchor="middle" font-size="12" font-weight="700" fill="var(--text)">rule.refund_policy</text>
+  <text x="359" y="83" text-anchor="middle" font-size="10" fill="var(--muted)">read-only · zero copy</text>
+  <line x1="184" y1="59" x2="274" y2="59" stroke="#D95D2E" stroke-width="2.4" marker-end="url(#hub-arr)"/>
+  <rect x="192" y="34" width="76" height="19" rx="5" fill="#FDEEE8"/>
+  <text x="230" y="47" text-anchor="middle" font-size="9.5" font-weight="800" fill="#D95D2E">refers_to</text>
+  <text x="230" y="76" text-anchor="middle" font-size="9.5" font-weight="700" fill="var(--muted)">same | changed | gone</text>
+  <rect x="18" y="124" width="424" height="36" rx="10" fill="#16202E" stroke="#D95D2E" stroke-width="2"/>
+  <text x="230" y="146" text-anchor="middle" font-size="11.5" font-weight="700" fill="#FFFFFF">anc answer --every-kb · anc link scan (Jira / Confluence / Figma)</text>
+  <rect x="18" y="174" width="134" height="36" rx="8" fill="var(--surface)" stroke="var(--border)" stroke-width="1.5"/>
+  <text x="85" y="196" text-anchor="middle" font-size="10.5" font-weight="700" fill="var(--teal)">same_as (key match)</text>
+  <rect x="163" y="174" width="134" height="36" rx="8" fill="var(--surface)" stroke="var(--border)" stroke-width="1.5"/>
+  <text x="230" y="196" text-anchor="middle" font-size="10.5" font-weight="700" fill="var(--green)">C20_links check</text>
+  <rect x="308" y="174" width="134" height="36" rx="8" fill="var(--surface)" stroke="var(--border)" stroke-width="1.5"/>
+  <text x="375" y="196" text-anchor="middle" font-size="10.5" font-weight="700" fill="var(--amber)">kb.id · --as alias</text>
+</svg></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="section">
+  <div class="section-head"><span class="section-kicker">Why KAG?</span><h2>他の Wiki・コード検索ツールとの比較</h2></div>
+  <div class="compare-matrix-wrap">
+    <table class="compare-matrix">
+      <thead><tr><th>項目</th><th>手動 Wiki</th><th>クラウド AI</th><th>ベクトル RAG</th><th>ローカル MD</th><th class="col-aw">AnchorWiki</th></tr></thead>
+      <tbody><tr><th>実行場所</th><td>クラウド</td><td>外部送信要</td><td>API + DB</td><td>ローカル</td><td class="col-aw"><strong>100% ローカル</strong></td></tr><tr><th>UI→API→DB</th><td>手描き</td><td>AI 要約</td><td>類似断片</td><td>なし</td><td class="col-aw"><strong>静的マルチホップ</strong></td></tr><tr><th>根拠・幻覚対策</th><td>手動リンク</td><td>推測混在</td><td>付近断片</td><td>プロンプト</td><td class="col-aw"><strong>ファイル:行・gap</strong></td></tr><tr><th>鮮度検知</th><td>陳腐化</td><td>再索引待ち</td><td>新旧混在</td><td>手動更新</td><td class="col-aw"><strong>AI 0 回 SHA-256</strong></td></tr><tr><th>教訓ループ</th><td>手動</td><td>なし</td><td>なし</td><td>肥大化</td><td class="col-aw"><strong>3 行呼び出し</strong></td></tr></tbody>
+    </table>
+  </div>
+</section>
+
+<section class="section">
+  <div class="section-head"><span class="section-kicker">Zero Server Architecture</span><h2>原文を入れずにチーム共有する保存構造</h2></div>
+  <div class="diagram-card"><svg class="only-desktop" viewBox="0 0 980 185" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Storage architecture diagram">
+  <rect x="12" y="28" width="210" height="122" rx="14" fill="var(--bg-alt)" stroke="#2B7A9B" stroke-width="2"/>
+  <text x="117" y="58" text-anchor="middle" font-size="11.5" font-weight="800" fill="#2B7A9B">1. SOURCES</text>
+  <text x="117" y="88" text-anchor="middle" font-size="13.5" font-weight="700" fill="var(--text)">Git · Docs · Design</text>
+  <text x="117" y="114" text-anchor="middle" font-size="11.5" fill="var(--muted)">Code · Figma · Confluence · Jira</text>
+  <line x1="222" y1="89" x2="262" y2="89" stroke="#2B7A9B" stroke-width="2.5"/><polygon points="262,83 274,89 262,95" fill="#2B7A9B"/>
+  <rect x="274" y="28" width="210" height="122" rx="14" fill="var(--bg-alt)" stroke="#1A7F37" stroke-width="2"/>
+  <text x="379" y="58" text-anchor="middle" font-size="11.5" font-weight="800" fill="#1A7F37">2. STATIC ENGINE</text>
+  <text x="379" y="88" text-anchor="middle" font-size="13.5" font-weight="700" fill="var(--text)">LSP · SQL Parser</text>
+  <text x="379" y="114" text-anchor="middle" font-size="11.5" fill="var(--muted)">Zero-AI static extraction</text>
+  <line x1="484" y1="89" x2="524" y2="89" stroke="#1A7F37" stroke-width="2.5"/><polygon points="524,83 536,89 524,95" fill="#1A7F37"/>
+  <rect x="536" y="28" width="206" height="122" rx="14" fill="var(--bg-alt)" stroke="#D95D2E" stroke-width="2.2"/>
+  <text x="639" y="58" text-anchor="middle" font-size="11.5" font-weight="800" fill="#D95D2E">3. GIT TEXT SOT</text>
+  <text x="639" y="88" text-anchor="middle" font-size="13.5" font-weight="700" fill="var(--text)">dumps/*.sql</text>
+  <text x="639" y="114" text-anchor="middle" font-size="11.5" fill="var(--muted)">Locations, hashes &amp; summaries</text>
+  <line x1="742" y1="89" x2="778" y2="89" stroke="#D95D2E" stroke-width="2.5"/><polygon points="778,83 790,89 778,95" fill="#D95D2E"/>
+  <rect x="790" y="28" width="178" height="122" rx="14" fill="#16202E" stroke="#D95D2E" stroke-width="2"/>
+  <text x="879" y="58" text-anchor="middle" font-size="11.5" font-weight="800" fill="#F07B4E">4. LOCAL INDEX</text>
+  <text x="879" y="88" text-anchor="middle" font-size="13.5" font-weight="700" fill="#FFFFFF">kb.db (SQLite)</text>
+  <text x="879" y="114" text-anchor="middle" font-size="11" fill="#A9B8CC">Fast local FTS5 search</text>
+</svg><div class="only-mobile mflow"><div class="mflow-step"><div class="mflow-head"><span class="badge badge-tool">1. SOURCES</span></div><strong>Git · Docs · Design</strong><code>Code · Figma · Confluence · Jira</code></div><div class="mflow-arrow">↓</div><div class="mflow-step"><div class="mflow-head"><span class="badge badge-tool">2. STATIC ENGINE</span></div><strong>LSP · SQL Parser</strong><code>Zero-AI static extraction</code></div><div class="mflow-arrow">↓</div><div class="mflow-step"><div class="mflow-head"><span class="badge badge-tool">3. GIT TEXT SOT</span></div><strong>dumps/*.sql</strong><code>Locations, hashes &amp; summaries</code></div><div class="mflow-arrow">↓</div><div class="mflow-step"><div class="mflow-head"><span class="badge badge-tool">4. LOCAL INDEX</span></div><strong>kb.db (SQLite)</strong><code>Fast local FTS5 search</code></div></div></div>
+  <div class="arch-embed-wrap">
+    <iframe class="arch-frame" src="../docs/diagrams/kag-architecture.html?embed=1" title="AnchorWiki Architecture" loading="lazy"></iframe>
+    <div class="arch-mobile-cta"><p>モバイルでは全画面で拡大・移動して確認できます。</p><a class="btn btn-teal" href="../docs/diagrams/kag-architecture.html" target="_blank" rel="noopener noreferrer">構成図を開く ↗</a></div>
+  </div>
+</section>
+
+<section class="section">
+  <div class="section-head"><span class="section-kicker">Documentation Hub</span><h2>目的に合わせたガイドから始めましょう</h2></div>
+  <div class="diataxis-grid"><div class="role-card"><span class="badge badge-tool">チュートリアル</span><h3>学習</h3><p>プラグイン導入と 1〜5 ステップの案内です。</p><div class="role-links"><a href="../docs/guide/en/install.html#install-as-an-ai-plugin">AI プラグイン導入 (EN) →</a><a href="../docs/guide/en/start-a-team-kb.html">1. チーム KB 開始 (EN) →</a></div></div><div class="role-card"><span class="badge badge-tool">ガイド</span><h3>実践</h3><p>影響追跡・自己改善ログ・セキュリティ・大容量ファイル。</p><div class="role-links"><a href="../docs/guide/en/work-log.html">Work Log (EN) →</a><a href="../docs/guide/en/company-security.html">セキュリティ (EN) →</a><a href="../docs/guide/en/large-files.html">大容量ファイル (EN) →</a></div></div><div class="role-card"><span class="badge badge-tool">リファレンス</span><h3>参照</h3><p>バッジ・設定・変更履歴。</p><div class="role-links"><a href="../docs/guide/en/badges.html">バッジ (EN) →</a><a href="../CHANGELOG.html">Changelog →</a></div></div><div class="role-card"><span class="badge badge-tool">解説</span><h3>理解</h3><p>設計思想と Wiki 分割の考え方。</p><div class="role-links"><a href="../docs/guide/en/one-wiki-or-many.html">分割か統合か (EN) →</a><a href="../docs/architecture.html">Architecture (KO) →</a></div></div></div>
+</section>
+</div>
+  <footer class="site-footer">
+    AnchorWiki · Elastic License 2.0 · <a href="https://github.com/ko-itbuddy/anchorwiki" target="_blank" rel="noopener noreferrer">github.com/ko-itbuddy/anchorwiki</a>
+  </footer>
+  <div class="modal-backdrop" id="search-modal-backdrop" role="dialog" aria-modal="true" aria-label="Search">
+    <div class="search-modal">
+      <input class="search-input" id="search-input" type="search" placeholder="문서 검색..." autocomplete="off">
+      <div class="search-results" id="search-results"></div>
+    </div>
+  </div>
+  <script src="../assets/site.js"></script>
+  <script type="module">
+  if (document.querySelector('pre.mermaid')) {
+    import('https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs').then(({ default: mermaid }) => {
+      const dark = document.documentElement.getAttribute('data-theme') === 'dark';
+      mermaid.initialize({ startOnLoad: true, theme: dark ? 'dark' : 'default' });
+    }).catch(() => {});
+  }
+</script>
+</body>
+</html>
