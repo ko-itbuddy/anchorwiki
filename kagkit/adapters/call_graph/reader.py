@@ -144,7 +144,7 @@ def _holds(outer: Node, inner: Node) -> bool:
 def _call(site: Site, target: Target | None, reason: str = "", among: Iterable[Target] = ()) -> RefFact:
     return RefFact(
         site.rel, site.caller, target, site.line, site.line_end, "" if target else reason, site.name,
-        () if target else tuple(sorted(among)))
+        () if target else tuple(sorted(among)), site.nameless)
 
 
 def _by_definitions(read: _Read, site: Site, found: RefFact) -> RefFact:
@@ -403,7 +403,7 @@ class JavaCallReader(_Reader):
 
 class PhpCallReader(_Reader):
     name = "php-calls"
-    version = f"5+{grammar_version('tree-sitter-php')}"
+    version = f"6+{grammar_version('tree-sitter-php')}"
     server = "php"
     asks_types = True
 
@@ -419,7 +419,7 @@ class PhpCallReader(_Reader):
 
 class TsFunctionCallReader(_Reader):
     name = "ts-function-calls"
-    version = f"10+{grammar_version('tree-sitter-typescript')}+{grammar_version('tree-sitter-html')}"
+    version = f"11+{grammar_version('tree-sitter-typescript')}+{grammar_version('tree-sitter-html')}"
     server = "typescript"
     asks_types = True
     asks_implementations = True
@@ -437,6 +437,7 @@ class TsFunctionCallReader(_Reader):
         if name.endswith(".vue"):
             script, grammar = ts_calls.script_of(source)
             code.sites += vue_sites(source, parse(grammar, script), code)
+            code.sites = [replace(site, nameless=()) for site in code.sites]  # the file is the component: it starts what it hands on
 
     def _project(self, read: _Read, files: dict[str, str]) -> ts_calls.Project:
         project = ts_calls.Project()
@@ -530,7 +531,7 @@ _NO_SOURCE = Source(name="", kind="", location="")  # for the analyzer on `ast`,
 
 class PythonCallReader(_Reader):
     name = "python-calls"
-    version = "3"
+    version = "4"
     server = "python"
 
     def language(self, rel_path: str) -> str | None:

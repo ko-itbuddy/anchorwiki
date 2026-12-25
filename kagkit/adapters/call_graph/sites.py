@@ -12,7 +12,7 @@ from kagkit.adapters.call_graph.java_parameters import java_types
 from kagkit.adapters.call_graph.signatures import signature
 from kagkit.adapters.call_graph.comments import comment_of, described, first_line, joined
 from kagkit.adapters.route_map.react import ReactNames, react_names, wrapped
-from kagkit.adapters.route_map.syntax import Node, ParseFailed, lines, named, parse, required, text, walk
+from kagkit.adapters.route_map.syntax import Node, ParseFailed, lines, named, parse, point, required, text, walk
 from kagkit.adapters.route_map.syntax import field as child
 from kagkit.domain.code_facts import USES_COMPONENT, SymbolFact
 from kagkit.domain.qualified_name import parts
@@ -47,6 +47,7 @@ class Site:
     rel: str = "calls"  # or USES_COMPONENT
     holder: str = ""  # `<a.b.C/>`: the object the component is taken from, `a.b`
     written: tuple[int, int] | None = None  # row and column where a template writes the name
+    nameless: tuple[tuple[int, int], ...] = ()  # as in `RefFact`
 
 
 @dataclass(frozen=True)
@@ -75,6 +76,7 @@ class _Around:
     names: tuple[str, ...] = ()
     owner: str = ""
     rebound: bool = False  # inside a plain `function`, whose `this` is another one
+    nameless: tuple[tuple[int, int], ...] = ()  # where the functions without a name begin, since the last definition
 
     @property
     def caller(self) -> str:
@@ -86,6 +88,7 @@ class _Around:
 
 
 _FUNCTION_VALUES = ("arrow_function", "function_expression", "generator_function")
+_NAMELESS = (*_FUNCTION_VALUES, "anonymous_function", "anonymous_function_creation_expression")  # the last two of PHP
 _TYPES = frozenset(
     "class_declaration abstract_class_declaration interface_declaration enum_declaration record_declaration "
     "annotation_type_declaration trait_declaration".split())
@@ -101,6 +104,14 @@ def _unwrap(node: Node) -> Node:
                         "as_expression", "satisfies_expression") and named(node):
         node = named(node)[0]
     return node
+
+
+def _runs_here(node: Node) -> bool:
+    """`(() => { .. })()`: it runs where it is written."""
+    inner, outer = node, node.parent
+    while outer is not None and outer.type == "parenthesized_expression":
+        inner, outer = outer, outer.parent
+    return outer is not None and outer.type in ("call_expression", "function_call_expression") and child(outer, "function") == inner
 
 
 def _definition(
@@ -292,13 +303,13 @@ def syntax_code(root: Node, types: Callable[[Node], str] | None = None, grammar:
             first, last = lines(node)
             code.sites.append(Site(
                 text(name), name.start_point.row, name.start_point.column, first, last, around.caller, around.owner,
-                "other" if form == "self" and around.rebound else form))
+                "other" if form == "self" and around.rebound else form, nameless=around.nameless))
         if (used := _component(node)) is not None:
             code.sites.append(replace(used, caller=around.caller, owner=around.owner))
         for name, form, unsure in _handlers(node, react):
             code.sites.append(Site(
                 text(name), name.start_point.row, name.start_point.column, name.start_point.row + 1, name.end_point.row + 1, around.caller,
-                around.owner, "other" if form == "self" and around.rebound else form, unsure))
+                around.owner, "other" if form == "self" and around.rebound else form, unsure, nameless=around.nameless))
         if (found := _definition(node, around, types, grammar) or _assigned(node, around)) is not None:
             code.definitions.append(found[0])
             around = found[1]
@@ -314,7 +325,9 @@ def syntax_code(root: Node, types: Callable[[Node], str] | None = None, grammar:
             if _unwrap(value).type == "object" and label.type in ("identifier", "property_identifier"):
                 around = around.inside(text(label), is_class=True)
         if node.type in ("function_expression", "function_declaration") and around.owner:
-            around = _Around(around.names, around.owner, True)
+            around = replace(around, rebound=True)
+        if node.type in _NAMELESS and not _runs_here(node):
+            around = replace(around, nameless=(*around.nameless, point(node)))
         stack.extend((part, around) for part in reversed(node.named_children))
     return code
 
@@ -349,6 +362,8 @@ def python_code(source: str) -> FileCode:
             code.definitions.append(Definition(symbol, node.lineno - 1, column, top=_python_top(node, rows)))
             parts: Iterable[ast.AST] = node.body
         else:
+            if isinstance(node, ast.Lambda):
+                around = replace(around, nameless=(*around.nameless, (node.lineno - 1, node.col_offset)))
             parts = ast.iter_child_nodes(node)
         for part in parts:
             visit(part, around)
@@ -387,7 +402,7 @@ def _python_site(call: ast.Call, around: _Around) -> Site | None:
         place = function.attr, function.end_lineno - 1, function.end_col_offset - size, "other"
     else:
         return None
-    return Site(place[0], place[1], place[2], call.lineno, end, around.caller, around.owner, place[3])
+    return Site(place[0], place[1], place[2], call.lineno, end, around.caller, around.owner, place[3], nameless=around.nameless)
 
 
 def parse_code(name: str, source: str, grammar: str) -> FileCode:

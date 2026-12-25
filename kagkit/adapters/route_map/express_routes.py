@@ -7,19 +7,20 @@ app takes in, and a part that is not a plain text, gives a gap and never a short
 from __future__ import annotations
 
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from kagkit.adapters.route_map.backend import with_server
 from kagkit.adapters.route_map.colon_address import colon_segments
-from kagkit.adapters.route_map.syntax import Node, ParseFailed, grammar_version, lines, named, parse, parse_loosely, text, walk, required
+from kagkit.adapters.route_map.syntax import Node, ParseFailed, grammar_version, lines, named, outermost, parse, parse_loosely, point, registration, text, walk, required
 from kagkit.adapters.route_map.syntax import field as child
 from kagkit.adapters.route_map.ts_calls import (
     _FUNCTIONS, Project, Ref, Symbol, TsCallReader, _arguments, _callee, _function, _site_line, _string, _unwrap,
     enclosing_function, grammar_of,
 )
 from kagkit.adapters.route_map.ts_values import literal_text
+from kagkit.domain.nameless import name_of, numbered
 from kagkit.domain.now_reading import one_by_one
-from kagkit.domain.route_map import ANY_VERB, Gap, Lines, MapConfig, Registration, Route, Unread
+from kagkit.domain.route_map import ANY_VERB, Gap, Lines, MapConfig, Nameless, Registration, Route, Unread
 from kagkit.ports.lsp import LanguageServer, Servers
 from kagkit.ports.route_map import ReadResult
 
@@ -47,9 +48,20 @@ class _Joined:
     prefix: str | None
 
 
+@dataclass(frozen=True)
+class _Handler:
+    """`name` is "closure" for a function without a name; it has no file then."""
+
+    name: str
+    made: tuple[str, int, int]  # where the function begins
+    itself: Lines  # the lines of the function alone
+    file: str = ""
+    lines: Lines = (0, 0)
+
+
 class ExpressRouteReader:
     name = "express-routes"
-    version = f"2+{grammar_version('tree-sitter-typescript')}"
+    version = f"3+{grammar_version('tree-sitter-typescript')}"
     side = "route"
     servers: tuple[str, ...] = ("typescript",)
 
@@ -230,6 +242,7 @@ class _Reading:
             function = _function(call.node)
             if function is not None and function.type == "member_expression" and text(child(function, "property")) in _VERBS:
                 self._route(call, call.at(child(function, "object")), text(child(function, "property")))
+        self.result.nameless = numbered(self.result.nameless)
 
     # which app or router an expression means
 
@@ -424,12 +437,17 @@ class _Reading:
         if len(given) < 2:
             return  # `app.get('name')` reads a setting
         paths = self._texts(given[0])
+        # Whatever stands around them, such as `asyncHandler(..)` or a list, is a part of the route.
+        inline = [found for one in given[1:] for found in outermost(one.node, _FUNCTIONS)]
+        nameless = tuple((call.file, *point(found)) for found in inline)
         if made is None:
             name = text(_unwrap(holder.node)).rpartition(".")[2]
             if name.lower().endswith(_NAMED_SO) and paths and all(p.startswith("/") for p in paths):
                 self._register(call, verb)
                 self._gap("unknown_router", call, verb, paths[0], name)
+                self._name(call, inline)
             return
+        self._name(call, inline)
         if paths is None:
             self._gap("path_not_literal", call, verb)
             return
@@ -437,7 +455,11 @@ class _Reading:
         if handler is None:
             self._gap("handler_unresolved", call, verb, paths[0])
             return
-        name, file, where = handler
+        name = handler.name
+        if handler.made not in nameless:  # it is written elsewhere
+            named = handler.name if handler.file else name_of(registration(call.node, None, _FUNCTIONS))
+            self.result.nameless.append(Nameless(self.repo, *handler.made, named, handler.lines if handler.file else handler.itself, bool(handler.file)))
+            nameless = nameless if handler.file else (*nameless, handler.made)
         at = self._lines(call, chain)
         for front in sorted(self._fronts(made), key=str):
             for written in paths:
@@ -445,9 +467,13 @@ class _Reading:
                 if path is None:
                     self._gap("unmapped_route_prefix" if front is None else "path_parameter_not_one_part", call, verb, written, name)
                     continue
-                route = Route(self.repo, call.file, at[0], verb, path, name, ordered=True, lines=at, handler_file=file, handler_lines=where)
+                route = Route(self.repo, call.file, at[0], verb, path, name, ordered=True, lines=at, handler_file=handler.file,
+                              handler_lines=handler.lines, nameless=nameless)
                 if route not in self.result.routes:
                     self.result.routes.append(route)
+
+    def _name(self, call: Ref, functions: list[Node]) -> None:
+        self.result.nameless += [Nameless(self.repo, call.file, *point(one), name_of(registration(call.node, one, _FUNCTIONS)), lines(one)) for one in functions]
 
     def _register(self, call: Ref, verb: str) -> None:
         holder = text(child(_function(call.node), "object"))
@@ -473,13 +499,12 @@ class _Reading:
         first, last = lines(call.node)
         return (required(_unwrap(required(call.node, "function")), "property").start_point[0] + 1, last) if chain is not None else (first, last)
 
-    def _handler(self, at: Ref, depth: int = 0) -> tuple[str, str, Lines] | None:
-        """(name, file, lines); a function written on the spot has no name."""
+    def _handler(self, at: Ref, depth: int = 0) -> _Handler | None:
         node = _unwrap(at.node)
         if node.type == "array" and named(node):
             return self._handler(at.at(named(node)[-1]), depth)
         if node.type in _FUNCTIONS:
-            return "closure", "", (0, 0)
+            return _Handler("closure", (at.file, *point(node)), lines(node))
         if node.type == "call_expression" and depth < 3:
             function, given = _unwrap(required(node, "function")), _arguments(node)
             if function.type == "member_expression" and text(child(function, "property")) == "bind":
@@ -490,15 +515,16 @@ class _Reading:
         found = self._function(at.at(node))
         if found is None:
             return self._wrapped(at.at(node), depth)
+        made = (found.file, *point(found.node))
         name, where = enclosing_function(found.at(child(found.node, "body") or found.node))
         if not name:  # `exports.list = (request, response) => ..`
             holder = found.node.parent
             if holder is None or holder.type != "assignment_expression":
-                return "closure", "", (0, 0)
+                return _Handler("closure", made, lines(found.node))
             name, where = text(child(holder, "left")).rpartition(".")[2], lines(holder)
-        return name, found.file, where
+        return _Handler(name, made, lines(found.node), found.file, where)
 
-    def _wrapped(self, at: Ref, depth: int) -> tuple[str, str, Lines] | None:
+    def _wrapped(self, at: Ref, depth: int) -> _Handler | None:
         """`const list = catchAsync(async (request, response) => ..)`"""
         if at.node.type == "member_expression":
             found = self.project.given_by(at.at(child(at.node, "object")), text(child(at.node, "property")))
@@ -507,11 +533,11 @@ class _Reading:
         if found is None or found.kind != "var" or found.ref is None or depth > 3:
             return None
         inner = self._handler(found.ref, depth + 1)
-        if inner is None or inner[1]:
+        if inner is None or inner.file:
             return inner
         holder = found.ref.node.parent
         label = child(holder, "name") or child(holder, "left") if holder is not None else None
-        return (text(label).rpartition(".")[2], found.ref.file, lines(holder)) if label is not None else inner
+        return replace(inner, name=text(label).rpartition(".")[2], file=found.ref.file, lines=lines(holder)) if label is not None else inner
 
     def _gap(self, reason: str, call: Ref, verb: str, path: str = "", detail: str = "") -> None:
         first, last = lines(call.node)

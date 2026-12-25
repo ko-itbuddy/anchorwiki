@@ -102,6 +102,25 @@ class Route:
     settings: tuple[tuple[str, int], ...] = ()  # file and line of the settings in the path
     read_by: str = ""  # the program that is not ours and read it; empty: a reader of this program
     left: bool = False  # found by it in an earlier run and not looked at again: its rows stay as they are
+    # The functions without a name that are given to it, as `Nameless.at`, in their order; the last one is the handler when that is "closure".
+    nameless: tuple[tuple[str, int, int], ...] = ()
+
+
+@dataclass(frozen=True)
+class Nameless:
+    """A function that handles requests and that the reader of the calls knows no name for."""
+
+    repo: str
+    file: str
+    row: int  # where it begins, from 0; the column in UTF-8 bytes
+    column: int
+    name: str
+    lines: Lines
+    named: bool = False  # the code has this name for it, in another way than a definition: `exports.list = () => ..`
+
+    @property
+    def at(self) -> tuple[str, int, int]:
+        return self.file, self.row, self.column
 
 
 @dataclass(frozen=True)

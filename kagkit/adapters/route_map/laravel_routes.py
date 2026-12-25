@@ -7,10 +7,11 @@ from collections.abc import Iterator
 from dataclasses import dataclass, field, replace
 
 from kagkit.adapters.route_map.backend import with_server
-from kagkit.adapters.route_map.syntax import Node, ParseFailed, grammar_version, line, lines, named, parse, parse_loosely, text, walk
+from kagkit.adapters.route_map.syntax import Node, ParseFailed, grammar_version, line, lines, named, outermost, parse, parse_loosely, point, registration, text, walk
 from kagkit.adapters.route_map.syntax import field as child
+from kagkit.domain.nameless import name_of, numbered
 from kagkit.domain.now_reading import one_by_one
-from kagkit.domain.route_map import ANY_VERB, PARAM, Gap, Lines, MapConfig, Prefix, Route, Unread, split_path
+from kagkit.domain.route_map import ANY_VERB, PARAM, Gap, Lines, MapConfig, Nameless, Prefix, Route, Unread, split_path
 from kagkit.domain.signs import is_word
 from kagkit.ports.lsp import LanguageServer, Servers
 from kagkit.ports.route_map import ReadResult
@@ -384,8 +385,11 @@ class _Walker:
                 if self.bootstrap:
                     self.walk(part, context)
             return
+        functions = [found for arg in terminal[1] for found in outermost(arg, _BODIES)]
+        if self.result is not None:
+            self.result.nameless += [Nameless(self.repo, self.file, *point(one), name_of(registration(node, one, _BODIES)), lines(one)) for one in functions]
         try:
-            self.register(chain, terminal, context)
+            self.register(chain, terminal, context, tuple((self.file, *point(one)) for one in functions))
         except _Unreadable as reason:
             self.gap(str(reason), terminal[2], f"Route::{terminal[0]}")
 
@@ -427,7 +431,7 @@ class _Walker:
         joined = None if value is None or context.namespace is None else f"{context.namespace}\\{value}".strip("\\")
         return replace(context, namespace=joined)
 
-    def register(self, chain: list[_Link], terminal: _Link, context: _Context) -> None:
+    def register(self, chain: list[_Link], terminal: _Link, context: _Context, nameless: tuple[tuple[str, int, int], ...] = ()) -> None:
         name, args, number = terminal
         if context.broken:
             raise _Unreadable(context.broken)
@@ -442,7 +446,7 @@ class _Walker:
             named_by = _class_node(args[offset + 1], context) if len(args) > offset + 1 else None
             for segments in _variants(path):
                 for verb in verbs:
-                    self.add((number, lines(args[-1])[1]), verb, segments, handler, written, named_by)
+                    self.add((number, lines(args[-1])[1]), verb, segments, handler, written, named_by, nameless)
         elif name in ("resource", "apiResource"):
             self.resource(chain, name, args, number, context)
         else:
@@ -477,20 +481,20 @@ class _Walker:
                          _class_node(args[1], context) if _string(args[1]) is None else None)
 
     def add(self, at: Lines, verb: str, path: tuple[str, ...], handler: str, written: str,
-            named_by: Node | None = None) -> None:
+            named_by: Node | None = None, nameless: tuple[tuple[str, int, int], ...] = ()) -> None:
         path = self.root + path
         method = handler.rpartition(".")[2]
         asked = self.controllers.asked(self.file, named_by, method) if named_by is not None else None
         file, where = asked or self.controllers.locate(self.file, written, method)
         route = Route(self.repo, self.file, at[0], verb, path, handler, ordered=True, lines=at,
-                      handler_file=file, handler_lines=where)
+                      handler_file=file, handler_lines=where, nameless=nameless)
         if self.result is not None and route not in self.result.routes:
             self.result.routes.append(route)
 
 
 class LaravelRouteReader:
     name = "laravel-routes"
-    version = f"2+{grammar_version('tree-sitter-php')}"
+    version = f"3+{grammar_version('tree-sitter-php')}"
     side = "route"
     servers: tuple[str, ...] = ("php",)
 
@@ -562,4 +566,5 @@ class LaravelRouteReader:
         for name in trees:
             if _is_route_file(name) and name not in walked:
                 read_file(name, _Context(broken="unmapped_route_prefix"))
+        result.nameless = numbered(result.nameless)
         return result
