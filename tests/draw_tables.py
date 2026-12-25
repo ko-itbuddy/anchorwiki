@@ -20,11 +20,11 @@ if str(ROOT) not in sys.path:
 
 from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
 from kagkit.domain.stored_tables import REFERENCES  # noqa: E402
-from kagkit.domain.model import INT_COLUMNS, REVIEWABLE_TABLES, SIDE_SPECS, TABLE_SPECS  # noqa: E402
+from kagkit.domain.model import INT_COLUMNS, OPTIONAL_COLUMNS, REVIEWABLE_TABLES, SIDE_SPECS, TABLE_SPECS  # noqa: E402
 from kagkit.domain.row_time import TIMED_TABLES  # noqa: E402
 from tests.made_tables import statements  # noqa: E402
 
-SPECS = {**TABLE_SPECS, **SIDE_SPECS}
+SPECS = {table: ((*columns, *OPTIONAL_COLUMNS.get(table, ())), key) for table, (columns, key) in {**TABLE_SPECS, **SIDE_SPECS}.items()}
 ANY_ROW = "any_row"  # no table: what a `row_key` points at
 
 # Table -> column -> what it holds, for a person. The same column means the same thing nearly everywhere.
@@ -44,7 +44,7 @@ WORDS: dict[str, dict[str, str]] = {
         "origin": _WHO, "confidence": _SURE},
     "former_name": {"name": "이름이 바뀌기 전의 이름", "node": "지금은 어느 항목인가"},
     "edge": {
-        "src": "어느 항목에서", "rel": "무슨 관계로", "dst": "어느 항목으로", "origin": _WHO, "confidence": _SURE},
+        "src": "어느 항목에서", "rel": "무슨 관계로", "dst": "어느 항목으로", "origin": _WHO, "confidence": _SURE, "attrs_json": "까닭, 상태처럼 관계가 말하는 값. 없으면 빈칸"},
     "evidence": {
         "row_key": _ROW, "seq": "그 행의 몇 번째 근거", "kind": "근거의 종류", "source": "어느 소스에서",
         "locator_json": "파일과 줄, 또는 문단", "anchor_json": "커밋이나 버전, 원문 해시"},

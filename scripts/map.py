@@ -433,7 +433,7 @@ def print_gaps(ctx: KBContext, reason: str | None, as_json: bool) -> int:
         at = f"{proof['source']}:{where.get('path')}:{where.get('line')}" if proof else "?"
         closer = ctx.pack.gap_reasons.get(attrs["reason"], "tool")
         gaps.append({"id": node["id"], "at": at, "closed_by": closer, **attrs,
-                     **({"to_read_it": _to_read_submodule(ctx, rows, str(proof["source"]), attrs["raw"])} if proof and attrs["kind"] == SUBMODULE else {}),
+                     **({"to_read_it": _to_read_submodule(ctx, rows, str(proof["source"]), attrs["raw"])} if proof and attrs.get("kind") == SUBMODULE else {}),
                      **({"answered_before": told_before} if (told_before := earlier(node["id"])) else {})})
     if as_json:
         print(json.dumps(gaps, ensure_ascii=False, indent=2))

@@ -8,7 +8,7 @@ from pathlib import Path
 from unittest import mock
 
 import tests  # noqa: F401 - settings of its own
-from kagkit.domain.model import SIDE_SPECS, TABLE_SPECS
+from kagkit.domain.model import SIDE_SPECS
 from tests import draw_tables
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -23,7 +23,7 @@ class TestDrawTables(unittest.TestCase):
 
     def test_each_table_and_column_is_drawn(self) -> None:
         full = draw_tables.draw_full()
-        for table, (columns, key) in {**TABLE_SPECS, **SIDE_SPECS}.items():
+        for table, (columns, key) in draw_tables.SPECS.items():
             boxes = re.findall(rf"^  {table} \{{\n(.*?)^  \}}", full, re.MULTILINE | re.DOTALL)
             drawn = [line.split()[1:3] for line in max(boxes, key=len).splitlines()]
             self.assertEqual([name for name, _ in drawn], list(columns), table)
