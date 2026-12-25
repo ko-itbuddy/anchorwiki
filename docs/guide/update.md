@@ -167,9 +167,16 @@ git -C ../team-wiki commit -m "Move the knowledge base to the new format"
 
 0.5.0으로 만든 위키는 모두 이전 형식입니다. 위키를 함께 쓰는 사람이 모두 AnchorWiki를 올린 뒤, 한 사람이 위키마다 한 번 실행합니다. 첫 줄은 `git clone`으로 받았을 때이고, 플러그인은 AI 도구에서 새 버전을 받습니다.
 
-첫 줄이 실패하면 `release/0.8.0`처럼 버전 하나를 만들던 브랜치를 받은 것일 수 있습니다. 그 브랜치는 버전을 공개할 때 지웁니다. AnchorWiki 폴더에서 `git fetch`, `git checkout main`, `git pull`을 차례로 실행하세요. 그다음부터는 `git pull`만 하면 됩니다.
+첫 줄이 실패하면 `release/0.8.0`처럼 버전 하나를 만들던 브랜치를 받은 것일 수 있습니다. 그 브랜치는 버전을 공개할 때 지웁니다. AnchorWiki 폴더에서 아래를 차례로 실행하세요. 그다음부터는 `git pull`만 하면 됩니다.
 
-회사 보안 프로그램이 인터넷 통신을 검사하는 곳에서는 첫 명령이 `invalid peer certificate`로 끝날 수 있습니다. 필요한 패키지를 받지 못한 것입니다. AnchorWiki 폴더에서 `sh scripts/anc install parsers --yes --system-certificates`를 한 번 실행하세요. Windows에서는 `scripts\anc.cmd install parsers --yes --system-certificates`입니다. 이번에 받을 때만 이 컴퓨터가 믿는 인증서를 씁니다.
+```bash
+git remote set-branches origin "*"
+git fetch origin
+git checkout main
+git pull
+```
+
+회사 보안 프로그램이 인터넷 통신을 검사하는 곳에서는 `git pull` 다음에 실행하는 `migrate.py`가 `invalid peer certificate`로 끝날 수 있습니다. 필요한 패키지를 받지 못한 것입니다. AnchorWiki 폴더에서 `sh scripts/anc install parsers --yes --system-certificates`를 한 번 실행하세요. Windows에서는 `scripts\anc.cmd install parsers --yes --system-certificates`입니다. 이번에 받을 때만 이 컴퓨터가 믿는 인증서를 씁니다.
 
 ```bash
 git pull
@@ -197,8 +204,10 @@ AnchorWiki의 Python 코드를 불러 쓰는 스크립트는 0.8.0에서 고쳐�
 
 | 0.5.0 | 0.8.0부터 |
 |---|---|
-| `rows = codec.read(dump_dir)` | `with codec.look(dump_dir) as look:` 안에서 `rows = look.everything()` |
-| `codec.write(dump_dir, rows)` | `with codec.change(dump_dir) as unit:` 안에서 `unit.become(rows, of=unit.mark())`, 이어서 `unit.keep(Why(whole=True))` |
+| `rows = codec.read(dump_dir)` | `with codec.look(dump_dir) as look:` 안에서 `rows, mark = look.everything(), look.mark()` |
+| `codec.write(dump_dir, rows)` | `with codec.change(dump_dir) as unit:` 안에서 `unit.become(rows, of=mark)`, 이어서 `unit.keep(Why(whole=True))` |
+
+`mark`는 읽은 때의 상태입니다. 읽고 나서 쓰기 전에 다른 사람이 위키를 고쳤으면 `ChangedMeanwhile`이 나고 아무것도 저장되지 않습니다. 그때는 처음부터 다시 읽으세요.
 
 모두 읽어 모두 다시 쓰는 것보다 필요한 행만 읽고 고치는 편이 빠릅니다. 아래는 규칙의 수를 세고 행 하나를 고치는 스크립트입니다.
 

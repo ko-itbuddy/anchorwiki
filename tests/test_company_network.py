@@ -86,6 +86,17 @@ class TrustTest(unittest.TestCase):
             self.assertEqual(command[-len(words):], words)
         self.assertNotIn("--system-certs", parser_packages.fetch(ROOT, "uv")[0])
 
+    def test_what_is_fetched_is_what_the_lock_names(self) -> None:
+        for system in (False, True):
+            with mock.patch.object(subprocess, "run", return_value=mock.Mock(stdout="--native-tls")):
+                self.assertEqual(parser_packages.fetch(ROOT, "uv", system)[0].count("--frozen"), 1)
+
+    def test_a_network_that_does_not_answer_is_not_waited_for(self) -> None:
+        with mock.patch.object(parser_packages, "_are_there", return_value=False), \
+                mock.patch.object(subprocess, "run", side_effect=subprocess.TimeoutExpired("uv", 10)) as asked:
+            self.assertEqual(parser_packages.certificate_advice(ROOT, "uv"), "")
+        self.assertIsNotNone(asked.call_args.kwargs["timeout"])
+
     def test_nothing_is_asked_when_the_packages_are_there(self) -> None:
         with mock.patch.object(parser_packages, "_are_there", return_value=True), mock.patch.object(subprocess, "run") as asked:
             self.assertEqual(parser_packages.certificate_advice(ROOT, "uv"), "")

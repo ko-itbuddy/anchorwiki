@@ -167,9 +167,16 @@ git -C ../team-wiki commit -m "Move the knowledge base to the new format"
 
 Every wiki made with 0.5.0 has an older format. When everybody who shares the wiki has updated AnchorWiki, one person runs this once for each wiki. The first line is for a `git clone`; a plugin gets the new version in your AI tool.
 
-If the first line fails, your clone may be on a branch such as `release/0.8.0`, which was used to make one version. That branch is deleted when the version is published. In the folder of AnchorWiki run `git fetch`, `git checkout main` and `git pull`. From then on `git pull` is enough.
+If the first line fails, your clone may be on a branch such as `release/0.8.0`, which was used to make one version. That branch is deleted when the version is published. In the folder of AnchorWiki run the lines below, one after the other. From then on `git pull` is enough.
 
-Where a security program of your company inspects internet traffic, the first command may end with `invalid peer certificate`: the packages it needs could not be fetched. In the folder of AnchorWiki run `sh scripts/anc install parsers --yes --system-certificates` once. On Windows it is `scripts\anc.cmd install parsers --yes --system-certificates`. For this one download it uses the certificates that your computer trusts.
+```bash
+git remote set-branches origin "*"
+git fetch origin
+git checkout main
+git pull
+```
+
+Where a security program of your company inspects internet traffic, `migrate.py`, which you run after `git pull`, may end with `invalid peer certificate`: the packages it needs could not be fetched. In the folder of AnchorWiki run `sh scripts/anc install parsers --yes --system-certificates` once. On Windows it is `scripts\anc.cmd install parsers --yes --system-certificates`. For this one download it uses the certificates that your computer trusts.
 
 ```bash
 git pull
@@ -197,8 +204,10 @@ A script that imports the Python code of AnchorWiki has to be changed for 0.8.0.
 
 | 0.5.0 | From 0.8.0 |
 |---|---|
-| `rows = codec.read(dump_dir)` | `rows = look.everything()` inside `with codec.look(dump_dir) as look:` |
-| `codec.write(dump_dir, rows)` | `unit.become(rows, of=unit.mark())` and then `unit.keep(Why(whole=True))`, inside `with codec.change(dump_dir) as unit:` |
+| `rows = codec.read(dump_dir)` | `rows, mark = look.everything(), look.mark()` inside `with codec.look(dump_dir) as look:` |
+| `codec.write(dump_dir, rows)` | `unit.become(rows, of=mark)` and then `unit.keep(Why(whole=True))`, inside `with codec.change(dump_dir) as unit:` |
+
+`mark` is the state that you read. When somebody changed the wiki between your reading and your writing, you get `ChangedMeanwhile` and nothing is stored. Read again from the start then.
 
 Reading and changing only the rows you need is faster than reading and writing all of them. This script counts the rules and changes one row.
 
