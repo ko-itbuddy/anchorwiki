@@ -11,8 +11,8 @@ import tests  # noqa: F401 - settings of its own
 from kagkit.domain.alignment import OWN_WORDS
 from kagkit.domain.model import Rows, row_pk_tuple
 from kagkit.domain.removal import Deletions, take_out
-from kagkit.domain.row_hash import key_as_said
-from kagkit.domain.row_merge import GONE, Joined, Side, join, unknown_answers
+from kagkit.domain.row_hash import compute_row_sha256, deciding, key_as_said
+from kagkit.domain.row_merge import GONE, TIME, Joined, Side, join, unknown_answers
 from kagkit.domain.row_uids import NUMBERED
 from kagkit.domain.stored_tables import REFERENCES
 from tests import test_row_merge
@@ -150,6 +150,19 @@ class EveryKind(Case):
                             if chosen.get(own) == "theirs" and chosen[key] == "ours":
                                 self.assertTrue(found.left, "the answer to keep it has no effect, and nobody is told")
 
+    def test_what_names_a_row_that_both_changed_stays_and_what_belongs_to_it_follows(self) -> None:
+        """An own row that only names it is of no side. The evidence is a part of it."""
+        for (table, column), (key, row, _) in HANGS.items():
+            if key != F:
+                continue
+            for side, wrote in product(("ours", "theirs"), repeat=2):
+                with self.subTest(table=table, column=column, side=side, wrote=wrote):
+                    more = {"ours": [], "theirs": [], wrote: [plus(table, row)]}
+                    found = self.answered(self.side(says(F, "one"), *more["ours"]), self.side(says(F, "two"), *more["theirs"]), {F: side})
+                    self.assertEqual(self.said(found)["f"], {"ours": "one", "theirs": "two"}[side])
+                    follows = table == "evidence" and side != wrote
+                    self.assertEqual((self.shows(found, table, row), bool(found.left)), (not follows, follows))
+
     def test_a_relation_between_two_rows_that_are_deleted(self) -> None:
         """One comes back and the other does not: each answer holds, though the relation cannot be there."""
         ends = ("node:fn.x", "node:fn.y")
@@ -182,6 +195,75 @@ class EveryKind(Case):
     def test_what_nobody_changed_is_no_question(self) -> None:
         for gone in ((), (F,)):
             self.assertEqual(self.answered(self.side(drop(F), gone=gone), self.side(says(H, "two")), {}).left, [])
+
+
+class TakenWhole(Case):
+    """Both sides have the row, and a side is chosen for it."""
+
+    base = {**MORE, "review": []}
+
+    def passed(self, text: str, path: str, reason: str, round_: int = 1, verdict: str = "pass") -> dict[str, Any]:
+        sha = compute_row_sha256("node", node(F, text), [proof(F, 1, path)])
+        return {**review(F, reason, round_), "verdict": verdict, "row_sha256": sha}
+
+    def rewrites(self, text: str, path: str) -> tuple[Edit, Edit]:
+        return says(F, text), test_row_merge.cites(F, path)
+
+    def reviews(self, joined: Joined) -> list[tuple[int, str]]:
+        return [(row["round"], row["reason"]) for row in self.rows(joined, "review")]
+
+    def decides(self, joined: Joined) -> str:
+        """The review that counts for the row as it is joined."""
+        row = next(row for row in self.rows(joined, "node") if row["id"] == F[5:])
+        sha = compute_row_sha256("node", row, [row for row in self.rows(joined, "evidence") if row["row_key"] == F])
+        last = deciding(self.rows(joined, "review"), sha)
+        assert last is not None
+        return str(last["reason"]) if last["row_sha256"] == sha else "of another text"
+
+    def test_the_evidence_of_the_other_text_goes_and_is_told(self) -> None:
+        one, two = self.side(says(F, "one"), plus("evidence", proof(F, 2, "b.py"))), self.side(says(F, "two"))
+        (first, second) = join([self.side()], one, two, {}).open[F]
+        self.assertEqual((first.what, second.what, second.theirs), ("node", "evidence 2", None))
+        found = self.answered(one, two, {F: "theirs"})
+        self.assertEqual([seq for key, seq in self.proofs(found) if key == "f"], [1])
+        self.assertEqual(found.left, [f"evidence 2 of {F}, which ours wrote"])
+        found = self.answered(one, two, {F: "ours"})
+        self.assertEqual(([seq for key, seq in self.proofs(found) if key == "f"], found.left), ([1, 2], []))
+
+    def test_the_text_comes_along_where_only_the_evidence_was_in_question(self) -> None:
+        one, two = self.side(*self.rewrites("one", "b.py")), self.side(test_row_merge.cites(F, "c.py"))
+        self.assertEqual([part.what for part in join([self.side()], one, two, {}).open[F]], ["evidence 1", "node"])
+        for side, text, path in (("ours", "one", "b.py"), ("theirs", "before", "c.py")):
+            found = self.answered(one, two, {F: side})
+            self.assertEqual((self.said(found)["f"], path in self.rows(found, "evidence")[0]["locator_json"]), (text, True))
+
+    def test_the_review_of_the_text_that_was_taken_counts(self) -> None:
+        """No review is lost, and that of the other text does not come behind it, however many there are."""
+        for more in (1, 2, 3):
+            one = self.side(*self.rewrites("one", "b.py"), plus("review", self.passed("one", "b.py", "of one")))
+            two = self.side(*self.rewrites("two", "c.py"), plus("review", *(self.passed("two", "c.py", f"of two {n}", n) for n in range(1, more + 1))))
+            for side, last in (("ours", "of one"), ("theirs", f"of two {more}")):
+                with self.subTest(more=more, side=side):
+                    found = self.both_ways(one, two, f=side)
+                    self.assertEqual((self.decides(found), len(self.reviews(found))), (last, more + 1))
+                    self.assertEqual([round_ for round_, _ in self.reviews(found)], list(range(1, more + 2)))
+
+    def test_a_review_of_the_same_text_keeps_its_place(self) -> None:
+        """The other side refuted what is taken, before it wrote another text: that stands."""
+        one = self.side(*self.rewrites("one", "b.py"), plus("review", self.passed("one", "b.py", "fine")))
+        two = self.side(*self.rewrites("two", "c.py"), plus("review", self.passed("one", "b.py", "wrong", 2, "refuted"), self.passed("two", "c.py", "new", 3)))
+        self.assertEqual(self.decides(self.both_ways(one, two, f="ours")), "wrong")
+
+    def test_the_time_and_who_wrote_it_are_of_the_text_that_was_taken(self) -> None:
+        first, at, late, wrote, other = "2026-12-01T00:00:00Z", "2026-12-02T00:00:00Z", "2026-12-03T00:00:00Z", "." + "a" * 12, "." + "b" * 12
+        sides = {}
+        for name, text, path, when, who in (("ours", "one", "b.py", at, wrote), ("theirs", "two", "c.py", late, other)):
+            side = self.side(*self.rewrites(text, path), plus("evidence", proof(F, 2, f"{name}.py")), times=((F, when),))
+            line = {**side.lines[TIME][0], "created_at": first}
+            sides[name] = test_row_merge.replace(side, lines={**side.lines, TIME: [{**line, "said": line["said"] + who}]})
+        for name, when, who in (("ours", at, wrote), ("theirs", late, other)):
+            (line,) = self.answered(sides["ours"], sides["theirs"], {F: name}).lines[TIME]
+            self.assertEqual((line["updated_at"], line["said"].endswith(who)), (when, True))
 
 
 if __name__ == "__main__":

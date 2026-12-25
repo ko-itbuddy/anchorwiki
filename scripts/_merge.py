@@ -49,6 +49,7 @@ def _say_open(kb: str, parts: Mapping[str, Sequence[Part]], chosen: Mapping[str,
     print(f"nothing written: {len(parts)} open. Both sides changed these rows differently, or one deleted what the other changed or still names.")
     if len(parts) > 1:
         print(f"Every row is answered by itself: in the command below, write {OURS} or {THEIRS} behind its name.")
+    print("A row is taken whole, with its evidence; the reviews of both sides stay.")
     for side in SIDES:
         print(f"to take {side}, {_command(kb, {**chosen, **dict.fromkeys(parts, side)})}")
 
@@ -80,7 +81,7 @@ def merge(ctx: _wiring.KBContext, take: Sequence[str], apply: bool) -> int:
         return 1
     stopped.refuse_written(files)
     if joined.left:
-        print(f"{len(joined.left)} rows that one side wrote are not among the joined ones:")
+        print(f"written on one side and not among the joined rows ({len(joined.left)}):")
         for line in joined.left:
             print(f"  {mask_values(one_line(line))}")
     for table, count, new, changed, gone in differences(ours, joined):

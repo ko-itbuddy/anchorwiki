@@ -244,6 +244,14 @@ class RowByRow(TwoClones):
         state = self.joined("--take", f"{F}=ours")
         self.assertEqual([row["locator_json"] for row in state.rows.table("evidence") if row["row_key"] == F], ['{"path":"c.py"}'])
 
+    def test_the_evidence_goes_with_the_text(self) -> None:
+        """What goes is shown in the question and told before it is written."""
+        self.stopped([summary(F, "of one"), plus("evidence", {**proof(F, "b.py"), "seq": 2})], [summary(F, "of two"), plus("evidence", {**proof(F, "c.py"), "seq": 2})])
+        self.assertOpen(f"open: {F}", '{"path":"b.py"}', '{"path":"c.py"}', "A row is taken whole")
+        self.assertIn(f"evidence 2 of {F}, which ours wrote", self.merge("--take", f"{F}=theirs")[1])
+        state = self.joined("--take", f"{F}=theirs")
+        self.assertEqual([row["locator_json"] for row in state.rows.table("evidence") if row["row_key"] == F], ['{"path":"a.py"}', '{"path":"b.py"}'])
+
     def test_a_deletion_by_command_can_be_taken_back_later(self) -> None:
         self.assertEqual(run(delete, F, "--reason", "gone", "--apply", "--kb", str(self.one))[0], 0)
         self.store(self.two, summary(F, "of two"))

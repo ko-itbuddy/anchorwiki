@@ -1,7 +1,9 @@
 """Two branches of one knowledge base joined row by row: what one side changed is taken, what both changed differently is asked.
 
 A row is the same one by its name; a piece of evidence and a review by its number, for two branches give one count to different ones.
-A question is about a row with its evidence and reviews, by the key of that row, and the answer to it names a side.
+A question is about a row with its evidence, by the key of that row, and the answer to it names a side: the row is taken whole, as that side
+has it. A row that only names it, such as a relation or the link of a passage, is a row of its own. Reviews of both sides stay, for each says
+by its hash which text it is about.
 """
 
 from __future__ import annotations
@@ -14,7 +16,7 @@ from kagkit.domain.alignment import OWN_WORDS
 from kagkit.domain.model import SIDE_SPECS, TABLE_ORDER, DumpState, Rows, canonical_json, local_columns, row_pk_tuple
 from kagkit.domain.removal import Deletions, take_out
 from kagkit.domain.passage_time import passage_lines
-from kagkit.domain.row_hash import content_key, key_as_said
+from kagkit.domain.row_hash import compute_row_sha256, content_key, key_as_said
 from kagkit.domain.row_time import SINCE, TIMED_TABLES, by_key, settle, times_of
 from kagkit.domain.row_uids import NUMBERED, key_of, older, settle_lines, told_as
 from kagkit.domain.stale_note import note_lines
@@ -163,6 +165,54 @@ class _Join:
         if side and held:
             self.put(table, held)
 
+    # A row that both sides have is taken whole
+
+    def in_both(self, keys: Iterable[str]) -> set[str]:
+        return {key for key in keys if key in self.known[OURS] and key in self.known[THEIRS] and key not in self.hidden}
+
+    def show_whole(self) -> None:
+        """What else the two sides have differently of an open row: the answer is about that too."""
+        keys = self.in_both(self.open)
+        for table in TABLE_ORDER if keys else ():
+            if table == "review":
+                continue
+            ours, theirs = (self.sides[side].rows[table] for side in SIDES)
+            for ident in {**ours, **theirs}:
+                one, two = (held and held[0] for held in (ours.get(ident), theirs.get(ident)))
+                key = _owner(table, one or two or {})
+                if key in keys and one != two and not any((part.ours, part.theirs) == (one, two) for part in self.open[key]):
+                    count = f" {(one or two or {})[NUMBERED[table]]}" if table in NUMBERED else ""
+                    self.open[key].append(Part(table + count, one, two))
+
+    def take_whole(self) -> None:
+        keys = {key: self.chosen[key] for key in self.in_both(self.asked & self.chosen.keys())}
+        for table in TABLE_ORDER if keys else ():
+            if table == "review":
+                continue
+            self.rows[table] = {ident: held for ident, held in self.rows[table].items() if _owner(table, held[0]) not in keys}
+            for side in SIDES:
+                for held in self.sides[side].rows[table].values():
+                    if keys.get(_owner(table, held[0])) == side:
+                        self.put(table, held)
+        for key, side in keys.items():
+            self.order_reviews(key, side)
+
+    def order_reviews(self, key: str, side: str) -> None:
+        """The last review is the one that counts. Those that the other side wrote about another text go before the last one of this side."""
+        table = key.partition(":")[0]
+        own = {_says("review", row) for row in _rows_in(self.sides[side].rows["review"]) if row["row_key"] == key}
+        held = [review for review in self.rows["review"].values() if review[0]["row_key"] == key]
+        if not own or len(held) == len(own):
+            return
+        row = next(row for row in _rows_in(self.rows[table]) if key_as_said(table, row) == key)
+        said = compute_row_sha256(table, row, [proof for proof in _rows_in(self.rows["evidence"]) if proof["row_key"] == key])
+        settled = list(zip(*settle_lines("review", [row for row, _ in held], [uid for _, uid in held]), strict=True))
+        other = [review for review in settled if _says("review", review[0]) not in own and review[0]["row_sha256"] != said]
+        rest = [review for review in settled if review not in other]
+        last = max(at for at, (review, _) in enumerate(rest) if _says("review", review) in own)
+        for (review, uid), (at_place, _) in zip((*rest[:last], *other, *rest[last:]), settled, strict=True):
+            self.put("review", ({**review, "round": at_place["round"]}, uid))
+
     # What is named and not there
 
     def missing(self) -> list[tuple[str, Row, str]]:
@@ -182,7 +232,7 @@ class _Join:
                 ident = next(ident for ident, (held, _) in self.rows[table].items() if held == row)
                 alive, other = (OURS, THEIRS) if key in self.known[OURS] else (THEIRS, OURS)
                 along = (table, ident) in self.back or key in self.left
-                answers.append((table, ident, key, alive, other if along else self.ask(key, _part_of_missing(alive, table, row))))
+                answers.append((table, ident, key, alive, other if along else self.ask(key, _part_of_missing(alive, table, row, key))))
             for table, ident, key, alive, side in answers:
                 if side == alive and key not in brought:
                     done = True
@@ -218,7 +268,7 @@ class _Join:
             return
         if key not in self.chosen and self.chosen.get(_owner(table, row), alive) != alive:  # it goes itself, so nothing is open about the other one
             self.asked.add(key)
-        elif self.ask(key, _part(alive, table, row) if own else _part_of_missing(alive, table, row)) == alive:
+        elif self.ask(key, _part(alive, table, row) if own else _part_of_missing(alive, table, row, key)) == alive:
             self.again.append((key, alive))
 
     def bring_back(self, key: str, alive: str) -> None:
@@ -265,8 +315,11 @@ def _part(alive: str, what: str, row: Row) -> Part:
     return Part(what, row if alive == OURS else None, row if alive == THEIRS else None)
 
 
-def _part_of_missing(alive: str, table: str, row: Row) -> Part:
-    return _part(alive, f"{table} {row[NUMBERED[table]]}, which hangs on it" if table in NUMBERED else f"{key_as_said(table, row)}, which names it", row)
+def _part_of_missing(alive: str, table: str, row: Row, key: str) -> Part:
+    if table not in NUMBERED:
+        return _part(alive, f"{key_as_said(table, row)}, which names it", row)
+    of = "" if row["row_key"] == key else f" of {row['row_key']}"
+    return _part(alive, f"{table} {row[NUMBERED[table]]}{of}, which hangs on it", row)
 
 
 def _says(table: str, row: Row) -> Ident:
@@ -351,10 +404,12 @@ def join(bases: Sequence[Side], ours: Side, theirs: Side, chosen: Mapping[str, s
     work = _Join(bases, sides, chosen, hidden=Deletions(lines[GONE], moves).keys())
     for table in TABLE_ORDER:
         work.table(table)
+    work.take_whole()
     work.ask_deleted(Deletions(_three_way(bases, ours, theirs, GONE), moves).keys())
     for key, side in work.again:
         work.bring_back(key, side)
     work.settle_missing()
+    work.show_whole()
     rows = {}
     for table, held in work.rows.items():
         settled = settle_lines(table, [row for row, _ in held.values()], [uid for _, uid in held.values()])
