@@ -1,0 +1,102 @@
+# 대용량 파일·클라우드 저장소 연동 (git-annex · S3 · NCP · Google Drive)
+
+Git 저장소에 큰 바이너리·영상·디자인 원본·데이터셋을 직접 커밋하면 복제와 push가 느려지고 저장소 호스트의 용량 한도에 걸립니다. AnchorWiki의 `dumps/` 디렉터리도 Git 한도(100MB)를 피하려고 테이블별로 자동 분할 저장됩니다.
+
+대용량 파일은 **Git 바깥의 클라우드 저장소**에 두고, Git에는 작은 포인터 파일과 메타데이터 문서만 남기세요.
+
+## 1. 어떤 도구를 고를까?
+
+| 도구 | Git에 올라가는 것 | Google Drive | AWS S3 / NCP Object Storage | 잘 맞는 상황 |
+|---|---|---|---|---|
+| **git-annex** | 작은 심볼릭 링크·포인터 | `type=rclone`으로 **네이티브 지원** | `type=S3`로 **네이티브 지원** | 여러 클라우드·로컬 디스크를 섞어 쓰거나, 필요한 파일만 선택 다운로드(`get`/`drop`), LFS 요금을 피하고 싶을 때 |
+| **Git LFS** | 130B 텍스트 포인터 | 직접 미지원 | 커스텀 transfer 필요 | GitHub/GitLab 팀 협업, Windows 포함 바이너리 관리(단, 호스트 무료 LFS 용량·대역폭 확인) |
+| **DVC** | `.dvc` 포인터 파일 | `gdrive://` 네이티브 | `s3://` + NCP endpoint | ML 데이터셋·모델 버전 관리 |
+
+> **Windows 참고:** `git-annex`는 Windows 네이티브 지원이 제한적입니다. Windows 사용자가 함께 작업한다면 `WSL` 안에서 쓰거나 `DVC` · `Git LFS`를 우선 검토하세요.
+
+## 2. AnchorWiki와 함께 쓸 때 꼭 지킬 규칙
+
+- **`kb/dumps/*.sql`, `kb.db*`는 절대 `git-annex`나 `Git LFS`로 감싸지 마세요.** AnchorWiki는 무결성을 위해 `dumps/` 안의 심볼릭 링크를 거부합니다.
+- **DDL·코드 소스**도 심볼릭 링크는 건너뛰므로 일반 Git 파일로 두고, 영상·이미지·원본 데이터 등 **대용량 자산 폴더(`assets/` 등)**에만 `git-annex`를 적용하세요.
+- AnchorWiki에는 대용량 파일 자체가 아니라 요약·목적·경로·원본 링크를 담은 문서만 등록해 검색하세요. (외부 드라이브/영상 주소 링크 근거는 이슈 `#127`, 로컬 미보유 `git-annex` 포인터 감지는 이슈 `#364`에서 다룹니다.)
+- **자격 증명은 Git에 넣지 마세요.** 액세스 키·비밀 키·`rclone.conf`는 환경 변수나 로컬 설정에만 둡니다.
+
+## 3. `git-annex` 설정 예시 (AWS S3 · NCP Object Storage · Google Drive)
+
+기본 준비:
+
+```sh
+git annex init "<이 머신 이름>"
+git annex add assets/demo-video.mp4
+git commit -m "chore: track demo-video.mp4 with git-annex"
+```
+
+### AWS S3 (`type=S3`)
+
+```sh
+export AWS_ACCESS_KEY_ID="<액세스 키>"
+export AWS_SECRET_ACCESS_KEY="<시크릿 키>"
+
+git annex initremote s3-assets type=S3 \
+  bucket=<버킷명> \
+  region=ap-northeast-2 \
+  fileprefix=annex/ \
+  chunk=50MiB \
+  encryption=none
+```
+
+### NCP Object Storage (`type=S3` + 호환 endpoint)
+
+Naver Cloud Platform Object Storage는 S3 호환 API를 쓰므로 `host`와 `requeststyle=path`를 함께 적습니다.
+
+```sh
+export AWS_ACCESS_KEY_ID="<NCP Access Key>"
+export AWS_SECRET_ACCESS_KEY="<NCP Secret Key>"
+
+git annex initremote ncp-assets type=S3 \
+  host=kr.object.ncloudstorage.com \
+  protocol=https \
+  requeststyle=path \
+  bucket=<버킷명> \
+  region=kr-standard \
+  fileprefix=annex/ \
+  chunk=50MiB \
+  encryption=none
+```
+
+### Google Drive (`type=rclone` 네이티브)
+
+먼저 `rclone config`로 `gdrive` 리모트를 만들어 둔 뒤 연결합니다(`git-annex 10+` · `rclone ≥ 1.67`).
+
+```sh
+git annex initremote gdrive-assets type=rclone \
+  rcloneremotename=gdrive \
+  rcloneprefix=git-annex/<프로젝트명> \
+  rclonelayout=lower \
+  chunk=50MiB \
+  encryption=none
+```
+
+*(구형 `git-annex-remote-rclone` 래퍼는 `type=external externaltype=rclone target=gdrive prefix=... rclone_layout=lower` 옵션을 씁니다. 민감한 파일이면 `encryption=hybrid`(GPG)나 `rclone` crypt 리모트를 사용하세요.)*
+
+### 일상 명령
+
+```sh
+git annex copy --to <리모트> assets/demo-video.mp4   # 클라우드에 업로드
+git annex get assets/demo-video.mp4                  # 필요한 파일만 받기
+git annex whereis assets/demo-video.mp4              # 원격 사본 확인
+git annex drop assets/demo-video.mp4                 # 사본 확인 후 로컬 비우기
+```
+
+`git annex drop`을 실행하기 전에 반드시 `git annex whereis`로 다른 원격에 사본이 남아 있는지 확인하세요.
+
+## 4. `Git LFS`와 `push_check` 훅 함께 쓰기
+
+AnchorWiki KB 저장소에서 나중에 `git-lfs`를 켜면 `pre-push` 훅이 겹칠 수 있습니다.
+
+1. `anc push_check --off --kb <KB경로>`
+2. `git lfs install`
+3. `anc push_check --on --kb <KB경로>` → 기존 `git-lfs` `pre-push` 훅에 넣을 한 줄이 출력됩니다.
+4. 안내된 한 줄을 `.git/hooks/pre-push` 상단에 덧붙이세요.
+
+`push_check`와 Git 호스트별 공개 범위 설정은 [회사 환경·Git 서비스별 보안 설정](company-security.md)을 함께 보세요.

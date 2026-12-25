@@ -200,6 +200,7 @@ Pages 1 to 5 follow on from each other and use a made-up bookshop as the example
 8. [One wiki in each project, or one for all](../guide/en/one-wiki-or-many.md)
 9. [Keep a work log and lessons](../work-log.md) (Korean)
 10. [Company security settings by Git host](../guide/en/company-security.md)
+11. [Large files and cloud storage (git-annex, S3, NCP, Drive)](../guide/en/large-files.md)
 
 ## What You Need
 

@@ -1,0 +1,102 @@
+# Large Files and Cloud Storage (git-annex · S3 · NCP · Google Drive)
+
+Committing large binaries, videos, design masters, or datasets directly into Git slows down clones and pushes and hits repository size limits. AnchorWiki's own `dumps/` directory is automatically sharded per table to stay below Git's 100 MB file limit.
+
+Keep large assets in **external cloud storage** and commit only lightweight pointers and metadata documents to Git.
+
+## 1. Which Tool Fits Best?
+
+| Tool | Stored in Git | Google Drive | AWS S3 / NCP Object Storage | Best for |
+|---|---|---|---|---|
+| **git-annex** | Small symlink / pointer | **Native** via `type=rclone` | **Native** via `type=S3` | Mixing multiple clouds/disks, selective download (`get`/`drop`), avoiding LFS billing |
+| **Git LFS** | 130B text pointer | Not built-in | Custom transfer required | GitHub/GitLab team repos including Windows (watch free LFS storage/bandwidth caps) |
+| **DVC** | `.dvc` pointer file | Native (`gdrive://`) | `s3://` + NCP endpoint | ML datasets and model versioning |
+
+> **Windows note:** Native `git-annex` support on Windows is limited. When Windows teammates collaborate on large files, run `git-annex` inside `WSL` or prefer `DVC` / `Git LFS`.
+
+## 2. Rules When Using Together with AnchorWiki
+
+- **Never track `kb/dumps/*.sql` or `kb.db*` with `git-annex` or `Git LFS`.** AnchorWiki rejects symlinks inside `dumps/` for integrity.
+- **Keep DDL and code sources as regular Git files.** Symlinks are skipped during DDL scanning; apply `git-annex` only to separate heavy asset directories such as `assets/`.
+- Index lightweight summaries, purposes, paths, and links in AnchorWiki instead of raw binaries. (See issue `#127` for external Drive/video URL citations and issue `#364` for `git-annex` pointer detection.)
+- **Never commit credentials.** Keep access keys, secret keys, and `rclone.conf` in environment variables or local config only.
+
+## 3. `git-annex` Examples (AWS S3 · NCP Object Storage · Google Drive)
+
+Basic setup:
+
+```sh
+git annex init "<machine-name>"
+git annex add assets/demo-video.mp4
+git commit -m "chore: track demo-video.mp4 with git-annex"
+```
+
+### AWS S3 (`type=S3`)
+
+```sh
+export AWS_ACCESS_KEY_ID="<access-key>"
+export AWS_SECRET_ACCESS_KEY="<secret-key>"
+
+git annex initremote s3-assets type=S3 \
+  bucket=<bucket-name> \
+  region=ap-northeast-2 \
+  fileprefix=annex/ \
+  chunk=50MiB \
+  encryption=none
+```
+
+### NCP Object Storage (`type=S3` + compatible endpoint)
+
+Naver Cloud Platform Object Storage uses an S3-compatible API, so pass `host` and `requeststyle=path`.
+
+```sh
+export AWS_ACCESS_KEY_ID="<ncp-access-key>"
+export AWS_SECRET_ACCESS_KEY="<ncp-secret-key>"
+
+git annex initremote ncp-assets type=S3 \
+  host=kr.object.ncloudstorage.com \
+  protocol=https \
+  requeststyle=path \
+  bucket=<bucket-name> \
+  region=kr-standard \
+  fileprefix=annex/ \
+  chunk=50MiB \
+  encryption=none
+```
+
+### Google Drive (native `type=rclone`)
+
+Configure a `gdrive` remote with `rclone config` first (`git-annex 10+`, `rclone >= 1.67`).
+
+```sh
+git annex initremote gdrive-assets type=rclone \
+  rcloneremotename=gdrive \
+  rcloneprefix=git-annex/<project-name> \
+  rclonelayout=lower \
+  chunk=50MiB \
+  encryption=none
+```
+
+*(The legacy `git-annex-remote-rclone` wrapper uses `type=external externaltype=rclone target=gdrive prefix=... rclone_layout=lower`. For sensitive data, use `encryption=hybrid` with GPG or an `rclone` crypt remote.)*
+
+### Everyday Commands
+
+```sh
+git annex copy --to <remote> assets/demo-video.mp4   # upload to cloud
+git annex get assets/demo-video.mp4                  # fetch only what you need
+git annex whereis assets/demo-video.mp4              # verify remote copies
+git annex drop assets/demo-video.mp4                 # free local disk after verifying
+```
+
+Always check `git annex whereis` before running `git annex drop` so you never delete the last copy.
+
+## 4. Using `Git LFS` Alongside AnchorWiki's `push_check` Hook
+
+If you turn on `git-lfs` inside an AnchorWiki KB repo later, both tools touch `.git/hooks/pre-push`:
+
+1. `anc push_check --off --kb <kb-dir>`
+2. `git lfs install`
+3. `anc push_check --on --kb <kb-dir>` — prints the single line to add to the `git-lfs` `pre-push` hook.
+4. Paste that line near the top of `.git/hooks/pre-push`.
+
+See [Company security settings by Git host](company-security.md) for Git host visibility and certificate setup.
