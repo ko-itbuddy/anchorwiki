@@ -120,6 +120,7 @@ class ServerSession:
         self._symbols: dict[str, tuple[Symbol, ...]] = {}
         self.values = values
         self._versions: dict[str, int] = {}
+        self.marks = 0  # how many texts were marked, so that no mark comes twice
         self._errors: dict[str, list[Finding]] = {}  # of the files as they are
 
     def definition(self, file: str, row: int, column: int) -> list[Place]:
@@ -436,7 +437,7 @@ class LocalServers:
                 shutil.rmtree(folder, ignore_errors=True)
                 return None  # the reader is asked again without them
             space = self._space(folder, language, wanted, libraries(framework) if framework else (), values)
-            client, can = self._start(server, space, folder, bundles=bundles(framework) if framework else ())
+            client, can = self._start(server, space, folder, bundles=bundles(framework) if framework else (), values=values)
             session = ServerSession(client, space, language, can, shown, note, values)
             _ask_the_known(session)
             if framework is not None:

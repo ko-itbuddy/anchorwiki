@@ -38,6 +38,7 @@ class LspClient:
         self.requests = 0
         self.relay: Callable[[str, Any], Any] | None = None  # answers what this client cannot
         self.notes: list[tuple[str, Any]] = []  # notifications the server sent
+        self.errors: dict[str, list[dict[str, Any]]] | None = None  # address -> the last list it sent; None: not kept
         self._settings = dict(settings or {})
         self._ids = 0
         self._answers: dict[int, queue.Queue[dict[str, Any]]] = {}
@@ -134,10 +135,14 @@ class LspClient:
 
     def wait_note(self, wanted: Callable[[str, Any], bool], missing: str) -> None:
         """Wait until the server has sent a notification that `wanted` accepts."""
+        self.wait_until(lambda: any(wanted(method, params) for method, params in self.notes), missing)
+
+    def wait_until(self, heard: Callable[[], bool], missing: str) -> None:
+        """Wait until something the server sent makes `heard` true."""
         watch = self.watch(missing)
         while True:
             with self._changed:
-                if any(wanted(method, params) for method, params in self.notes):
+                if heard():
                     return
                 if not self._dead:
                     self._changed.wait(watch.pause())
@@ -199,6 +204,8 @@ class LspClient:
         else:
             with self._changed:
                 self.heard += message["method"] not in ("window/logMessage", "telemetry/event")
+                if message["method"] == "textDocument/publishDiagnostics" and self.errors is not None:
+                    self.errors[message["params"]["uri"]] = message["params"]["diagnostics"]
                 if message["method"] not in ("textDocument/publishDiagnostics", "window/logMessage"):
                     self.notes.append((message["method"], message.get("params")))
                 self._changed.notify_all()

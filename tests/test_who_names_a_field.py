@@ -9,7 +9,7 @@ from unittest import mock
 import tests  # noqa: F401 - settings of its own
 from kagkit.adapters.lsp.pool import LocalServers, ServerSession
 from kagkit.ports.lsp import FieldUse, ServerFailed
-from tests.test_lsp import NEEDS_TS
+from tests.test_lsp import NEEDS_JAVA, NEEDS_TS, _ready
 
 ORDER = "export interface Order { id: number; receiverName: string; weight: number }\n"
 USES = """import { Order } from "./order";
@@ -84,6 +84,106 @@ class TestTypeScript(unittest.TestCase):
 
 class TestStrictTypeScript(TestTypeScript):
     strict = "true"
+
+
+PY_ORDER = "from dataclasses import dataclass\n\n\n@dataclass\nclass Order:\n    id: int\n    receiver_name: str\n    weight: int\n"
+PY_USES = """from dataclasses import asdict
+from typing import Any
+from order import Order
+def label(o: Order): return o.receiver_name.upper()
+def shown(o: Order) -> str: return o.receiver_name or "-"
+def passed(o: Order): return {"id": o.id, "receiver_name": o.receiver_name}
+def whole(o: Order): return asdict(o)
+def scores(every: list[Order]): return [o.weight * 2 for o in every if o.receiver_name]
+def guard(o: Order):
+    if not o.receiver_name:
+        raise ValueError("no name")
+    return len(o.receiver_name)
+def loose(o: Any): return o.receiver_name.strip()
+def by_key(row: dict[str, Any]): return row["receiver_name"].strip()
+def typed(o: Order) -> str: return o.receiver_name
+def made(name: str): return [Order(1, name, 2)]
+def by_text(o: Order): return getattr(o, "receiver_name").strip()
+"""
+PY_EXPECTED = {
+    "label": ["uses fails null-error"],
+    "shown": ["uses replaced default"],
+    "passed": ["uses passed-on handed-out"],
+    "whole": ["open whole-object"],
+    "scores": ["uses row-left-out test"],
+    "guard": ["uses refused test", "uses refused behind-a-test"],
+    "loose": ["open same-name"],
+    "by_key": ["open same-name"],
+    "typed": ["uses passed-on type-error"],
+    "made": ["open built-by-position", "open whole-object"],
+    "by_text": ["open whole-object", "open same-name"],
+}
+JAVA_ORDER = """package demo;
+public class Order {
+    private String receiverName;
+    public String getReceiverName() { return receiverName; }
+    public void setReceiverName(String receiverName) { this.receiverName = receiverName; }
+}
+"""
+JAVA_USES = """package demo;
+import java.util.*;
+class Uses {
+    String label(Order o) { return o.getReceiverName().toUpperCase(); }
+    String shown(Order o) { return o.getReceiverName() == null ? "-" : o.getReceiverName(); }
+    Object scores(List<Order> all) { return all.stream().filter(o -> o.getReceiverName() != null); }
+    String guard(Order o) { if (o.getReceiverName() == null) { throw new RuntimeException(); } return o.getReceiverName().trim(); }
+    void copy(Order from, Order to) { to.setReceiverName(from.getReceiverName()); }
+    String local(Order o) { String n = o.getReceiverName(); if (n == null) { return "-"; } return n.trim(); }
+    String part(Order o) { String n = o.getReceiverName(); return n.trim(); }
+    Object whole(Order o) { Object x = o; return x; }
+}
+"""
+JAVA_EXPECTED = {
+    "label": ["uses fails null-error"],
+    "shown": ["uses replaced test", "uses replaced behind-a-test"],
+    "scores": ["uses row-left-out test"],
+    "guard": ["uses refused test", "uses unconfirmed error-behind-a-test"],
+    "copy": ["sets unconfirmed sets-the-field", "uses unconfirmed looked-at-before"],
+    "local": ["uses replaced test"],
+    "part": ["uses fails null-error"],
+    "whole": ["open whole-object"],
+}
+
+
+def py_name(lines: list[str], row: int) -> str:
+    return next(line for line in reversed(lines[:row + 1]) if line.startswith("def "))[4:].split("(")[0]
+
+
+def java_name(lines: list[str], row: int) -> str:
+    return lines[row].split("(")[0].split()[-1]
+
+
+class OneServer(unittest.TestCase):
+    def ask(self, language: str, files: dict[str, str], declared: str, name: str) -> FieldUse:
+        servers = LocalServers()
+        self.addCleanup(servers.close)
+        server = servers.open("s", language, files, routes=False, values=True)
+        assert server is not None, servers.uses()
+        row, line = next((n, one) for n, one in enumerate(files[declared].splitlines()) if name in one)
+        first = server.if_empty(declared, row, line.index(name))
+        self.assertEqual(first.unread, ())
+        self.assertEqual(server.if_empty(declared, row, line.index(name)), first)  # the text was put back
+        return first
+
+
+@unittest.skipUnless(_ready("python"), "Python language server or parsers missing")
+class TestPython(OneServer):
+    def test_each_function_gets_its_word(self) -> None:
+        use = self.ask("python", {"order.py": PY_ORDER, "uses.py": PY_USES}, "order.py", "receiver_name")
+        self.assertEqual(by_function(use, "uses.py", PY_USES, py_name), PY_EXPECTED)
+
+
+@NEEDS_JAVA
+class TestJava(OneServer):
+    def test_each_method_gets_its_word(self) -> None:
+        files = {"src/demo/Order.java": JAVA_ORDER, "src/demo/Uses.java": JAVA_USES}
+        use = self.ask("java", files, "src/demo/Order.java", "receiverName")
+        self.assertEqual(by_function(use, "src/demo/Uses.java", JAVA_USES, java_name), JAVA_EXPECTED)
 
 
 class TestSilence(unittest.TestCase):

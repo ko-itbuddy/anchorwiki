@@ -15,8 +15,9 @@ from kagkit.adapters.lsp.value_tree import Piece, Spot, leaf_at
 UNKNOWN = "unconfirmed"
 _CHOOSING = frozenset(  # these leave out members of a list, so what follows may never see an empty value
     "filter find findLast findFirst findAny reject takeWhile dropWhile flatMap reduce partition removeIf filterfalse".split())
-_EACH = frozenset("map forEach flatMap filter some every".split())  # call the function they get for each member, at once
-_CONDITIONS = ("if", "choice", "while", "and", "or")
+_EACH = frozenset(
+    "map forEach flatMap filter some every mapToInt mapToLong mapToDouble mapToObj peek anyMatch allMatch noneMatch".split())  # call the function they get for each member, at once
+_CONDITIONS = ("if", "choice", "while", "sieve")
 _HARMLESS = ("null-error", "default", "handed-out", "type-error")  # the code goes on to the next place
 
 
@@ -43,24 +44,31 @@ class Fate:
 class Reader:
     """The places of one field in one file."""
 
-    def __init__(self, root: Piece, field_name: str, faults: Sequence[Fault]) -> None:
-        self._root, self._field, self._faults = root, field_name, list(faults)
+    def __init__(
+        self, root: Piece, names: Collection[str], faults: Sequence[Fault], getters: Collection[str] | None = None,
+    ) -> None:
+        """`names`: how the field is written, with the methods that read and set it. `getters`: only in a language with
+        such methods, the ones that give back the field as it is."""
+        self._root, self._names, self._faults, self._getters = root, frozenset(names), list(faults), getters
         self._matched: set[Fault] = set()
 
     def read(self, places: Collection[tuple[Spot, Spot]]) -> list[Fate]:
         fates: list[Fate] = []
-        values: dict[tuple[int, str], list[tuple[Piece, tuple[Spot, Spot]]]] = {}
+        values: dict[tuple[int, int, str], list[tuple[Piece, tuple[Spot, Spot]]]] = {}
         for start, end in sorted(places):
             leaf = leaf_at(self._root, start, end)
-            does, value, why = _role(leaf) if leaf is not None else ("uses", None, "shape-not-known")
+            if leaf is not None and leaf.kind == "call":  # a server of Java marks the call of a setter as a whole
+                leaf = leaf_at(self._root, start, (start[0], start[1] + 1))
+            does, value, why = _role(leaf, self._getters) if leaf is not None else ("uses", None, "shape-not-known")
             if does == "declares":
                 continue
             home = _home(leaf) if leaf is not None else self._root
             if value is None:
                 fates.append(Fate(start, end, does, UNKNOWN, why, start[0], self._rows(home)))
             else:
-                values.setdefault((id(home), value.text), []).append((value, (start, end)))
+                values.setdefault((id(home), id(_origin(value)), value.text), []).append((value, (start, end)))
         for group in values.values():
+            group.sort(key=lambda one: one[0].turn)
             home = _home(group[0][0])
             said = self._decide([value for value, _ in group], home)
             fates += [Fate(start, end, "uses", word, why, row, self._rows(home))
@@ -80,12 +88,15 @@ class Reader:
         """(word, reason, row) for each place of the same value, in the order of the code. `source`: the field it was taken from."""
         found: list[tuple[str, str, int]] = []
         settled: list[Piece] = [source] if source is not None else []
-        shields: list[tuple[Piece, Spot, tuple[str, str, int]]] = []  # (block, from here on, what the test before it does)
+        shields: list[tuple[Piece, int, tuple[str, str, int]]] = []  # (block, after this turn, what the test before it does)
         for value in values:
             self._match(value)
-            shield = next((s for s in shields if value.start >= s[1] and s[0] in value.above()), None)
+            shield = next((s for s in shields if value.turn > s[1] and s[0] in (value, *value.above())), None)
             if shield is not None and not self._changed(value, home):
                 word, _, row = shield[2]
+                if any(fault.kind == "null" and _at(fault, value) for fault in self._faults):
+                    found.append((UNKNOWN, "error-behind-a-test", value.start[0]))  # the server and the code say different things
+                    continue
                 found.append((word, "behind-a-test", row))
                 settled.append(value)
                 continue
@@ -96,7 +107,7 @@ class Reader:
                 settled.append(value)
         return found
 
-    def _word(self, value: Piece, home: Piece, shields: list[tuple[Piece, Spot, tuple[str, str, int]]]) -> tuple[str, str, int]:
+    def _word(self, value: Piece, home: Piece, shields: list[tuple[Piece, int, tuple[str, str, int]]]) -> tuple[str, str, int]:
         row = value.start[0]
         if value.is_the("value", "let") and (carried := self._carried(value, home)) is not None:
             return carried
@@ -118,7 +129,7 @@ class Reader:
         for fault in self._faults:
             if fault.kind == "type" and _handed(value) and _at(fault, value):
                 return "passed-on", "type-error", row
-        return ("passed-on", "handed-out", row) if _handed_out(value, home) else (UNKNOWN, "not-decided", row)
+        return ("passed-on", "handed-out", row) if _handed_out(value, home, self._getters is None) else (UNKNOWN, "not-decided", row)
 
     def _match(self, value: Piece) -> None:
         self._matched |= {fault for fault in self._faults if _at(fault, value)}
@@ -130,7 +141,7 @@ class Reader:
         if name is None or name.kind != "name" or "type" in value.parent.at:
             return None
         same = [p for p in home.below() if p.kind == "name" and p.text == name.text and p is not name]
-        if not same or any(_declares(p) or p.is_the("left", "assign") or p.start < name.start for p in same):
+        if not same or any(_declares(p) or p.is_the("left", "assign") or p.turn < name.turn for p in same):
             return UNKNOWN, "carried-on", value.start[0]
         said = self._decide(same, home, value)
         words = {word for word, _, _ in said}
@@ -139,7 +150,7 @@ class Reader:
         return ("differs", "carried-on", said[0][2]) if UNKNOWN not in words else (UNKNOWN, "carried-on", value.start[0])
 
     def _test(
-        self, value: Piece, home: Piece, whole: Piece, truth: bool | None, shields: list[tuple[Piece, Spot, tuple[str, str, int]]],
+        self, value: Piece, home: Piece, whole: Piece, truth: bool | None, shields: list[tuple[Piece, int, tuple[str, str, int]]],
     ) -> tuple[str, str, int]:
         row, up = value.start[0], whole.parent
         if truth is None or up is None:
@@ -150,7 +161,7 @@ class Reader:
                 return UNKNOWN, "not-decided", row
             one = ("replaced", "test", row)
             other = up.at["no" if truth else "yes"]
-            shields.append((other, other.start, one))
+            shields.append((other, other.turn - 1, one))
             return one
         if whole.is_the("test", "if") and taken is not None:
             word = _way_out(taken)
@@ -162,8 +173,13 @@ class Reader:
                 return UNKNOWN, "inside-try", row
             assert up.parent is not None
             one = (word, "test", row)
-            shields.append((up.parent, up.end, one))
-            shields.append((whole, value.end, one))
+            shields.append((up.parent, up.last, one))
+            shields.append((whole, value.last, one))
+            return one
+        if not truth and whole.is_the("test", "sieve"):
+            one = ("row-left-out", "test", row)
+            around = next(p for p in up.above() if p.kind == "listed")
+            shields.append((around, value.last, one))
             return one
         if not truth and _in_a_filter(whole):
             return "row-left-out", "test", row
@@ -178,13 +194,15 @@ class Reader:
         roots = {_first_name(one) for one in (value, *settled)}
         if None in roots:
             return "shape-not-known"
+        if any(one.kind == "name" and one.text in self._names for one in (value, *settled)):
+            roots.add("this")  # a field of the object the code stands in
         own = {id(p) for one in (value, *settled) for p in one.below()}
         for piece in home.below():
             if id(piece) in own:
                 continue
-            if piece.start >= value.start and not (nested and inner not in (piece, *piece.above())):
+            if piece.turn >= value.turn and not (nested and inner not in (piece, *piece.above())):
                 continue  # it comes later; a function inside this one may run at a time nobody knows
-            if piece.kind == "prop" and piece.text == self._field and not piece.is_the("key", "pair") \
+            if piece.kind == "prop" and piece.text in self._names and not piece.is_the("key", "pair") \
                     and not (piece.parent is not None and piece.parent.kind == "declares"):
                 return "looked-at-before"
             if piece.kind == "name" and piece.text in roots and not _plain_look(piece):
@@ -197,7 +215,7 @@ class Reader:
         """The value or its object is given anew, or the object is handed to somebody, before this place."""
         root = _first_name(value)
         for piece in home.below():
-            if piece.start < value.start and piece.kind == "name" and root == piece.text and piece not in value.below():
+            if piece.turn < value.turn and piece.kind == "name" and root == piece.text and piece not in value.below():
                 target = piece
                 while target.is_the("object", "member", "index", "member?", "index?"):
                     assert target.parent is not None
@@ -221,7 +239,7 @@ def _at(fault: Fault, value: Piece) -> bool:
     return whole.start <= fault.start and fault.end <= whole.end
 
 
-def _role(leaf: Piece) -> tuple[str, Piece | None, str]:
+def _role(leaf: Piece, getters: Collection[str] | None) -> tuple[str, Piece | None, str]:
     """(uses, sets or declares; the expression that has the value; why there is none)."""
     up = leaf.parent
     if up is None or leaf.kind not in ("prop", "name"):
@@ -232,8 +250,16 @@ def _role(leaf: Piece) -> tuple[str, Piece | None, str]:
         return "sets", None, "sets-the-field"
     if leaf.is_the("key", "take"):
         return "uses", None, "taken-apart"
+    if leaf.kind == "name" and getters is not None and not _declares(leaf):  # a field of the object the code stands in
+        return ("sets", None, "sets-the-field") if leaf.is_the("left", "assign") else ("uses", leaf, "")
     if not leaf.is_the("property", "member", "member?"):
         return "uses", None, "shape-not-known"
+    if getters is not None and up.is_the("function", "call"):
+        call = up.parent
+        assert call is not None
+        if call.at["arguments"].parts:
+            return "sets", None, "sets-the-field"
+        return ("uses", call, "") if leaf.text in getters else ("uses", None, "getter-does-more")
     return ("sets", None, "sets-the-field") if up.is_the("left", "assign") else ("uses", up, "")
 
 
@@ -248,14 +274,33 @@ def _home(piece: Piece) -> Piece:
 
 def _first_name(value: Piece) -> str | None:
     """`o` of `o.receiver.name`; None when it begins with anything else, as a call."""
-    while value.kind in ("member", "nonnull"):
-        value = value.at["object"] if value.kind == "member" else value.parts[0]
+    while value.kind in ("member", "nonnull", "call"):
+        if value.kind == "call" and value.at["arguments"].parts:
+            return None
+        value = value.at["object"] if value.kind == "member" else value.at["function"] if value.kind == "call" else value.parts[0]
     return value.text if value.kind == "name" else None
 
 
 def _declares(name: Piece) -> bool:
-    return name.is_the("name", "let", "param", "loop") or name.is_the("value", "take") or name.is_the("parameter", "function") \
+    return name.is_the("name", "let", "param", "loop", "each") or name.is_the("value", "take") or name.is_the("parameter", "function") or name.is_the("parameters", "function") \
         or name.parent is not None and name.parent.kind in ("params", "rest", "pattern")
+
+
+def _origin(value: Piece) -> Piece | None:
+    """Where the name at the beginning of the value comes from: the function, loop or block that gives it."""
+    root = _first_name(value)
+    for up in value.above():
+        if up.kind == "each":
+            continue  # its name is good for the whole list around it
+        if up.kind == "block":
+            given = [let for step in up.parts if step.kind == "declaration" for let in step.parts]
+        else:
+            given = [part for role in ("parameters", "parameter", "name") if (part := up.at.get(role)) is not None] \
+                + [each for each in up.parts if each.kind == "each"]
+        if any(one.kind == "name" and one.text == root and (_declares(one) or one.parent is up)
+               for part in given for one in part.below()):
+            return up
+    return None
 
 
 def _plain_look(name: Piece) -> bool:
@@ -292,7 +337,7 @@ def _tested(value: Piece) -> tuple[Piece, bool | None] | None:
     whole = value
     while whole.parent is not None and whole.parent.kind in ("is", "is_not", "not", "and", "or"):
         whole = whole.parent
-    stands = whole.is_the("test", "if", "choice", "while") or _in_a_filter(whole)
+    stands = whole.is_the("test", *_CONDITIONS) or _in_a_filter(whole)
     return (whole, _holds(whole, value.text)) if stands else None
 
 
@@ -355,7 +400,7 @@ def _always_reached(step: Piece, home: Piece) -> bool:
             around = call
             while around.parent is not None and around.parent.kind in ("say", "return", "let", "await", "member", "call", "declaration"):
                 around = around.parent
-        elif around.kind != "loop":
+        elif around.kind != "loop" or around.at.get("body") is not block:
             return False
         step = around
     return False
@@ -401,14 +446,17 @@ def _handed(value: Piece) -> bool:
         or value.parent is not None and value.parent.is_the("arguments", "call")
 
 
-def _handed_out(value: Piece, home: Piece) -> bool:
-    """The function gives the value back as it is, alone or as a part of what it gives back."""
+def _handed_out(value: Piece, home: Piece, lists: bool) -> bool:
+    """The function gives the value back as it is, alone or as a part of what it gives back.
+
+    `lists`: `map` is asked of lists only. An `Optional` of Java leaves an empty value out there.
+    """
     current = value
     while True:
         up = current.parent
         if up is None:
             return False
-        if current.is_the("value", "pair") or up.kind in ("object", "array", "cast"):
+        if current.is_the("value", "pair") or up.kind in ("object", "array", "cast", "listed"):
             current = up
             continue
         if current.is_the("value", "return"):
@@ -419,7 +467,7 @@ def _handed_out(value: Piece, home: Piece) -> bool:
             return False
         if function is None or function is home:
             return function is home
-        call = _given_to(function, "map")
+        call = _given_to(function, "map") if lists else None
         if call is None:
             return False
         current = call
@@ -457,7 +505,7 @@ def handed_on_whole(root: Piece) -> Iterator[Piece]:
 def _by_name(call: Piece | None) -> bool:
     """`all.map(send)`: a function that is only named here is given each member."""
     given = call.at.get("arguments") if call is not None else None
-    return given is not None and any(p.kind in ("name", "member") for p in (given, *given.parts))
+    return given is not None and any(p.kind in ("name", "member", "reference") for p in given.parts)
 
 
 def _name_of(piece: Piece) -> Piece | None:
@@ -467,6 +515,35 @@ def _name_of(piece: Piece) -> Piece | None:
             return None
         piece = inner
     return piece
+
+
+def built_by_position(root: Piece, start: Spot, end: Spot) -> bool:
+    """A new object is made here with values that stand there without their names."""
+    leaf = leaf_at(root, start, end)
+    while leaf is not None and leaf.is_the("property", "member"):
+        leaf = leaf.parent
+    if leaf is None or not leaf.is_the("function", "call") or leaf.parent is None:
+        return False
+    given = leaf.parent.at.get("arguments")
+    return given is not None and any(one.kind != "pair" for one in given.parts)
+
+
+def plain_getters(holder: Piece, field: str) -> set[str]:
+    """The methods of the type that only give the field back."""
+    found, written = set(), set()
+    for method in holder.below():
+        if method.kind != "function" or "parameters" not in method.at or next((up for up in method.above() if up.kind == "holder"), None) is not holder:
+            continue
+        name = next((one for one in method.parts if one.kind == "name"), None)
+        body = method.at.get("body")
+        if name is None or body is None or method.at["parameters"].parts:
+            continue
+        written.add(name.text)
+        if len(body.parts) == 1 and body.parts[0].kind == "return" and "value" in body.parts[0].at:
+            given = body.parts[0].at["value"]
+            if given.text in (field, f"this.{field}"):
+                found.add(name.text)
+    return found | ({field} if "components" in holder.at and field not in written else set())
 
 
 def holder_of(root: Piece, start: Spot, end: Spot) -> Piece | None:

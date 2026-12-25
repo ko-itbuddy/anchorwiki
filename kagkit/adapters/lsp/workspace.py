@@ -201,6 +201,10 @@ class Workspace:
             if self._libraries and "cloud" not in stub.parts:
                 continue
             self._write(f"{STUB_DIR}/{stub.relative_to(_STUBS / 'java').as_posix()}", stub.read_text(encoding="utf-8"))
+        for name in ("Nullable", "NonNull") if self._values else ():
+            self._write(f"{STUB_DIR}/anchorwiki/values/{name}.java", (
+                "package anchorwiki.values;\nimport java.lang.annotation.*;\n@Target({ElementType.TYPE_USE}) "
+                f"@Retention(RetentionPolicy.CLASS) public @interface {name} {{}}\n"))
         roots = {STUB_DIR}
         for name, content in self.files.items():
             if not name.endswith(".java") or not _inside(posixpath.normpath(name)):

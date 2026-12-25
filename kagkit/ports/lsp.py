@@ -81,7 +81,7 @@ class OpenPlace:
     file: str
     row: int
     column: int
-    why: str  # whole-object | same-name | claimed-not-null
+    why: str  # whole-object | same-name | claimed-not-null | built-by-position
 
 
 @dataclass(frozen=True)
