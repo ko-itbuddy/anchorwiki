@@ -26,8 +26,9 @@ from kagkit.adapters.store.import_files import (
 )
 from kagkit.adapters.store.living import SAME, WRITTEN, NotLiving, end_rows, put_sum
 from kagkit.adapters.store.look import ALL, LivingUnit, Where, rows_about
-from kagkit.adapters.store.rows import Writing
+from kagkit.adapters.store.opened import told
 from kagkit.adapters.store.refused import any_refused
+from kagkit.adapters.store.rows import Writing
 from kagkit.adapters.store.stamps import Stamp, blob_of, kept, migrations, placed, staged, untouched
 from kagkit.adapters.store.stored_text import unquoted
 from kagkit.adapters.store.sync import apply, difference
@@ -120,7 +121,7 @@ class LivingChange(Ending, LivingUnit):
             self.end()
 
     def _keep(self, why: Why) -> tuple[Refusal, ...]:
-        self._known, self._tidy = kept(self._conn), self._told(SAME) == WRITTEN
+        self._known, self._tidy = kept(self._conn), told(self._conn, SAME) == [WRITTEN]
         around, new = self._around()
         self._codec.look_at_new(around.rows, new)
         if not self._moves_are(self._known):  # a table of moved ids has come: the deletions follow it
@@ -165,7 +166,7 @@ class LivingChange(Ending, LivingUnit):
         self._unit, self._db = self._way.begin()
         self._opened = self._db.connection()
         refuse_other(self._mark, self.mark())
-        self._known, self._tidy = kept(self._conn), self._told(SAME) == WRITTEN
+        self._known, self._tidy = kept(self._conn), told(self._conn, SAME) == [WRITTEN]
         self.__dict__.pop("_all", None)  # the rows that this has read before
 
     def _anew(self, ways: Sequence[FileImport], why: Why) -> tuple[Refusal, ...]:

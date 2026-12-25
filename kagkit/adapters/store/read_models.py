@@ -10,7 +10,7 @@ from typing import Any
 import peewee as pw
 
 from kagkit.adapters.store import built_tables as built
-from kagkit.domain.model import INT_COLUMNS, TABLE_ORDER, TABLE_SPECS
+from kagkit.domain.model import INT_COLUMNS, SIDE_SPECS, TABLE_ORDER, TABLE_SPECS
 
 _NUMBERS = frozenset({"uid", "elsewhere", *INT_COLUMNS})
 
@@ -25,6 +25,10 @@ VIEW: dict[str, Any] = {table: _seen(table, "uid", *TABLE_SPECS[table][0]) for t
 NODE, CHUNK = VIEW["node"], VIEW["chunk"]
 ITEM: Any = _seen("item", "uid", "row_key")
 ROW_TIME: Any = _seen("row_time", "uid", "created_at", "updated_at", "elsewhere")
+NOTE: Any = _seen("note", *SIDE_SPECS["note"][0])
+DUMP_FILE: Any = _seen("dump_file", "name", "size", "mtime_ns", "ctime_ns", "inode", "blob", "seen_ns")
+REFUSED_ROW: Any = _seen("refused_row", "tbl", "held", "uid", "reason")
+SCHEMA: Any = _seen("sqlite_schema", "type", "name", "sql")  # what SQLite itself says of a file
 
 # The models that a build writes through, as any type: the stubs of Peewee know no column of them.
 BUILD_INFO: Any = built.BUILD_INFO

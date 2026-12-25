@@ -30,6 +30,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from kagkit.adapters.state_lock import state_lock
+from kagkit.adapters.store.opened import ask, numbered, told, things
+from kagkit.adapters.store.read_models import ITEM, NODE, ROW_TIME, SCHEMA, VIEW
 from kagkit.adapters.store.refused import Refused, any_refused, parted, put_refused, refused_in, refused_texts, with_refused
 from kagkit.adapters.store.sqlite_store import SqliteStore, content_hash
 from kagkit.adapters.store.stamps import kept, migrations, still
@@ -38,7 +40,7 @@ from kagkit.domain.derived import INDEX_VERSION
 from kagkit.domain.disclosure import PEER_ITEM, PEER_KIND
 from kagkit.domain.faults import RowsRefused
 from kagkit.domain.links import without_links
-from kagkit.domain.model import TABLE_ORDER, TABLE_SPECS, Rows
+from kagkit.domain.model import TABLE_ORDER, Rows
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.record_date import RowTimes
 from kagkit.domain.row_uids import key_of
@@ -169,10 +171,10 @@ class LivingDatabase:
 
     def says(self, conn: sqlite3.Connection) -> tuple[str, str]:
         """(by what it was made, which state of the files it holds)."""
-        if conn.execute("SELECT 1 FROM sqlite_schema WHERE name = 'build_info'").fetchone() is None:
+        if not things(conn, "table", SCHEMA.name == "build_info"):
             return "", ""
-        said = dict(conn.execute("SELECT key, value FROM build_info WHERE key IN ('made_by', 'fingerprint')").fetchall())
-        return said.get("made_by", ""), said.get("fingerprint", "")
+        made_by, fingerprint = told(conn, "made_by", "fingerprint")
+        return made_by or "", fingerprint or ""
 
     def bring_up(self, fingerprint: str, load: Callable[[], Loaded], anew: bool = False) -> str:
         """Up to the state of the files; `load` reads them and is asked only when they say something else. Returns what was done:
@@ -288,7 +290,7 @@ class LivingDatabase:
         with ExitStack() as unit:
             db = self.begin(unit, checks=False)
             conn = db.connection()
-            had = conn.execute("SELECT 1 FROM sqlite_schema LIMIT 1").fetchone() is not None
+            had = bool(things(conn, "table"))
             refused: list[Refused] = []
             if held := held_texts(conn, rows.table("chunk")) | refused_texts(conn, rows.table("chunk")):
                 if not fits(conn.serialize()):  # a page that something else changed can hold another text
@@ -337,9 +339,7 @@ class LivingDatabase:
         if len(change) * WHOLE > sum(len(rows.table(t)) for t in TABLE_ORDER):
             return False
         apply(db, self.pack, change)
-        # SQLite looks at references when it commits. That is too late here: files are written before.
-        if conn.execute("SELECT 1 FROM pragma_foreign_key_check LIMIT 1").fetchone():
-            raise sqlite3.IntegrityError("a reference to nothing")
+        _refuse_references_to_nothing(conn)
         drop_old_words(db)
         if change.takes_out:
             note_taken_out(db)
@@ -403,7 +403,9 @@ class LivingDatabase:
 
 
 def _has_links(conn: sqlite3.Connection) -> bool:
-    return bool(conn.execute("SELECT EXISTS (SELECT 1 FROM node WHERE type = ?) OR EXISTS (SELECT 1 FROM source WHERE kind = ?)", (PEER_ITEM, PEER_KIND)).fetchone()[0])
+    source = VIEW["source"]
+    asked = (NODE.select(NODE.uid).where(NODE.type == PEER_ITEM), source.select(source.uid).where(source.kind == PEER_KIND))
+    return any(ask(conn, query.limit(1)).fetchone() for query in asked)
 
 
 def drop_old_words(db: Writing) -> None:
@@ -415,13 +417,18 @@ def drop_old_words(db: Writing) -> None:
         optimize(db, model)
 
 
+def _refuse_references_to_nothing(conn: sqlite3.Connection) -> None:
+    """SQLite looks at references when it commits, which is too late for who writes files before."""
+    if conn.execute("PRAGMA foreign_key_check").fetchone():
+        raise sqlite3.IntegrityError("a reference to nothing")
+
+
 def end_rows(db: Writing, takes_out: bool) -> None:
-    """After `apply`, in its transaction. SQLite looks at references when it commits, which is too late for who writes files before."""
+    """After `apply`, in its transaction."""
     from kagkit.adapters.store.rows import note
 
     conn = db.connection()
-    if conn.execute("SELECT 1 FROM pragma_foreign_key_check LIMIT 1").fetchone():
-        raise sqlite3.IntegrityError("a reference to nothing")
+    _refuse_references_to_nothing(conn)
     if takes_out:
         drop_old_words(db)
         note_taken_out(db)
@@ -436,7 +443,7 @@ def note_taken_out(db: Writing) -> None:
 
 
 def _not_clean(conn: sqlite3.Connection) -> bool:
-    return conn.execute("SELECT 1 FROM build_info WHERE key = ?", (NOT_CLEAN,)).fetchone() is not None
+    return told(conn, NOT_CLEAN) != [None]
 
 
 def clean_up(conn: sqlite3.Connection, folder: Path) -> None:
@@ -492,8 +499,7 @@ def unharmed(place: Path) -> bool:
 
 
 def _as_put_in(conn: sqlite3.Connection) -> bool:
-    said = conn.execute("SELECT value FROM build_info WHERE key = 'content_hash'").fetchone()
-    return conn.execute("PRAGMA integrity_check(1)").fetchall() == [("ok",)] and said == (content_hash(conn),)
+    return conn.execute("PRAGMA integrity_check(1)").fetchall() == [("ok",)] and told(conn, "content_hash") == [content_hash(conn)]
 
 
 def sound(place: Path) -> bool:
@@ -511,8 +517,7 @@ def holds_only(folder: Path, fingerprint: str) -> bool:
     """The database in this folder has this state and no text of an earlier one, its side file included."""
     try:
         with closing(sqlite3.connect(f"{(folder / NAME).as_uri()}?mode=rw", uri=True, timeout=1.0, isolation_level=None)) as conn:
-            said = conn.execute("SELECT value FROM build_info WHERE key = 'fingerprint'").fetchone()
-            return said == (fingerprint,) and not _not_clean(conn) and conn.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()[0] == 0
+            return told(conn, "fingerprint") == [fingerprint] and not _not_clean(conn) and conn.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()[0] == 0
     except (sqlite3.Error, ValueError):
         return False
 
@@ -522,11 +527,9 @@ def rows_in(conn: sqlite3.Connection) -> tuple[Rows, dict[Any, int]]:
     tables: dict[str, list[dict[str, Any]]] = {}
     uids: dict[Any, int] = {}
     for table in TABLE_ORDER:
-        cols, key = TABLE_SPECS[table]
-        found = conn.execute(f"SELECT uid, {', '.join(cols)} FROM {table} ORDER BY {', '.join(key)}").fetchall()
-        tables[table] = [dict(zip(cols, r[1:])) for r in found]
-        at = [cols.index(c) + 1 for c in key]
-        uids |= {(table, tuple(r[i] for i in at)): r[0] for r in found}
+        found = numbered(conn, table, in_order=True)
+        tables[table] = list(found.values())
+        uids |= {key_of(table, row): uid for uid, row in found.items()}
     for table, of_it in groupby(refused_in(conn), key=lambda r: r.table):
         those = list(of_it)
         tables[table] = with_refused(table, tables[table], those)
@@ -535,23 +538,21 @@ def rows_in(conn: sqlite3.Connection) -> tuple[Rows, dict[Any, int]]:
 
 
 def says_same(conn: sqlite3.Connection) -> bool:
-    return conn.execute("SELECT 1 FROM build_info WHERE key = ?", (SAME,)).fetchone() is not None
+    return told(conn, SAME) != [None]
 
 
 def times_in(conn: sqlite3.Connection) -> RowTimes | None:
     """The times of all rows, None where nothing is said of them."""
-    since = conn.execute("SELECT value FROM build_info WHERE key = 'times_since'").fetchone()
-    return None if since is None else RowTimes(json.loads(since[0]), {
-        r[0]: [r[1], r[2], bool(r[3])] for r in conn.execute(
-            "SELECT i.row_key, t.created_at, t.updated_at, t.elsewhere FROM row_time t JOIN item i ON i.uid = t.uid")})
+    [since] = told(conn, "times_since")
+    query = ROW_TIME.select(ITEM.row_key, ROW_TIME.created_at, ROW_TIME.updated_at, ROW_TIME.elsewhere).join(ITEM, on=ITEM.uid == ROW_TIME.uid)
+    return None if since is None else RowTimes(json.loads(since), {key: [made, changed, bool(said)] for key, made, changed, said in ask(conn, query)})
 
 
 def _empty(conn: sqlite3.Connection) -> None:
     """Takes everything out, inside the transaction: a file with a write-ahead log must not be exchanged while others have it open."""
     for kind in ("trigger", "view"):
-        for (name,) in conn.execute("SELECT name FROM sqlite_schema WHERE type = ?", (kind,)).fetchall():
+        for name in things(conn, kind):
             conn.execute(f'DROP {kind} "{name}"')
-    for (name,) in conn.execute("SELECT name FROM sqlite_schema WHERE type = 'table' AND sql LIKE 'CREATE VIRTUAL TABLE%'").fetchall():
-        conn.execute(f'DROP TABLE "{name}"')
-    for (name,) in conn.execute("SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").fetchall():
-        conn.execute(f'DROP TABLE "{name}"')
+    for those in (SCHEMA.sql.startswith("CREATE VIRTUAL TABLE"), ~SCHEMA.name.startswith("sqlite_")):  # a search table takes its own along
+        for name in things(conn, "table", those):
+            conn.execute(f'DROP TABLE "{name}"')

@@ -5,7 +5,6 @@ the same id: the id is made of the text, so it is that one. What nobody holds is
 
 from __future__ import annotations
 
-import json
 import sqlite3
 from collections.abc import Mapping
 from typing import Any
@@ -40,5 +39,4 @@ def held_texts(conn: sqlite3.Connection, rows: list[Row]) -> dict[str, str]:
 
 
 def has_columns(conn: sqlite3.Connection, table: str, *columns: str) -> bool:
-    there = conn.execute("SELECT count(*) FROM pragma_table_info(?) WHERE name IN (SELECT value FROM json_each(?))", (table, json.dumps(columns)))
-    return bool(there.fetchone()[0] == len(columns))
+    return {*columns} <= {name for _, name, *_ in conn.execute(f'PRAGMA table_info("{table}")')}

@@ -20,8 +20,8 @@ from kagkit.adapters.codec.deletions import TABLE as DELETED, moved_in
 from kagkit.adapters.codec.sqldump import state_in
 from kagkit.adapters.codec.units import Asked, looking
 from kagkit.adapters.store.living import FORM_ERRORS, rows_in, says_same, times_in
-from kagkit.adapters.store.opened import among, ask
-from kagkit.adapters.store.read_models import BUILD_INFO, VIEW, cols
+from kagkit.adapters.store.opened import among, ask, numbered, told
+from kagkit.adapters.store.read_models import NOTE, VIEW
 from kagkit.adapters.store.refused import any_refused, refused_in, with_refused
 from kagkit.adapters.store.stamps import Stamp, blob_of, kept, migrations, state_of, unchanged
 from kagkit.domain.model import SIDE_SPECS, TABLE_ORDER, TABLE_SPECS, DumpState, Rows, row_pk_tuple
@@ -53,17 +53,11 @@ class LivingUnit(Asked):
 
     def _stored(self, table: str, where: Where = ALL) -> list[Row]:
         """Copies, in the order of the key. Rows that are refused are among them: the wiki has them, and a person has to see and repair them."""
-        view, (names, key) = VIEW[table], TABLE_SPECS[table]
-        query = view.select(view.uid, *cols(table)).order_by(*(getattr(view, c) for c in key))
-        if where:
-            query = query.where(*(_asked(view, c, values) for c, values in where.items()))
-        found = []
-        for uid, *line in ask(self._conn, query):
-            found.append(row := dict(zip(names, line)))
-            self._numbers[key_of(table, row)] = uid
+        found = numbered(self._conn, table, *(_asked(VIEW[table], c, values) for c, values in where.items()), in_order=True)
+        self._numbers |= {key_of(table, row): uid for uid, row in found.items()}
         beside = [r for r in refused_in(self._conn, [table]) if all(r.row[c] in values for c, values in where.items())]
         self._numbers |= {key_of(table, r.row): r.uid for r in beside}
-        return with_refused(table, found, beside) if beside else found
+        return with_refused(table, list(found.values()), beside) if beside else list(found.values())
 
     def _rows(self, table: str, where: Where = ALL) -> list[Row]:
         """What a caller sees."""
@@ -107,8 +101,8 @@ class LivingUnit(Asked):
 
     def format_errors(self) -> list[str]:
         self._whole()
-        if (told := self._told(FORM_ERRORS)) is not None:
-            return list(json.loads(told))
+        if (said := told(self._conn, FORM_ERRORS)[0]) is not None:
+            return list(json.loads(said))
         there = any_refused(self._conn) or any(ask(self._conn, VIEW[table].select(pw.SQL("1")).limit(1)).fetchone() for table in TABLE_ORDER)
         return [] if there or not says_same(self._conn) else ["empty input"]  # not the same: all rows there are are hidden
 
@@ -126,8 +120,7 @@ class LivingUnit(Asked):
 
     def notes(self) -> dict[str, str]:
         self._whole()
-        columns = SIDE_SPECS["note"][0]
-        return noticed(dict(zip(columns, line)) for line in self._conn.execute(f"SELECT {', '.join(columns)} FROM note"))
+        return noticed(dict(zip(SIDE_SPECS["note"][0], line)) for line in ask(self._conn, NOTE.select()))
 
     def state(self) -> DumpState:
         """All at once, with the settled times of the rows. Of deletions, lines of times and format errors it says nothing."""
@@ -138,11 +131,6 @@ class LivingUnit(Asked):
     def whole(self) -> DumpState:
         held = self._in_files()
         return DumpState(self.everything(), self.mark(), self.format_errors(), self.times(), self.notes(), held.deletions, held.beside, self.uids())
-
-    def _told(self, name: str) -> str | None:
-        """What the database says of itself."""
-        found = ask(self._conn, BUILD_INFO.select(BUILD_INFO.value).where(BUILD_INFO.key == name)).fetchone()
-        return None if found is None else str(found[0])
 
     def deletions(self) -> Deletions:
         """The stored ones, with what a merge has brought beside them."""

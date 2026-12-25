@@ -26,12 +26,13 @@ def unquoted(path: Path) -> Iterator[None]:
 
 def _holder(path: Path) -> str:
     """`: table T, column=value` of the first row with such a text. The file is read through, only after that error."""
+    from kagkit.adapters.store.opened import things  # that module asks this one
+    from kagkit.adapters.store.read_models import SCHEMA
+
     try:
         with closing(sqlite3.connect(path)) as conn:
-            tables = conn.execute("SELECT name FROM sqlite_schema WHERE type = 'table' AND sql NOT LIKE 'CREATE VIRTUAL%'")
-            for (table,) in tables.fetchall():
-                found = _in_table(conn, str(table))
-                if found:
+            for table in things(conn, "table", ~SCHEMA.sql.startswith("CREATE VIRTUAL")):
+                if found := _in_table(conn, table):
                     return f": table {table}, {found}"
     except sqlite3.Error:
         pass  # the first error is the one to tell
