@@ -302,6 +302,22 @@ def _what_may_be_missing(group: Mapping[str, Any], korean: bool) -> list[str]:
     return lines
 
 
+NAMED = 3  # things that are written out on one line
+
+
+def _through_the_method_above(group: Mapping[str, Any], korean: bool) -> list[str]:
+    """Who calls what this one implements, on one line: the program may arrive here, though the code names the other method."""
+    if not (above := group.get("above")):
+        return []
+    def names(ids: Sequence[str]) -> str:
+        more = len(ids) - NAMED
+        cut = "" if more <= 0 else f" 외 {more}개" if korean else f" and {more} more"
+        return ", ".join(f"`{_code(one)}`" if korean else in_text(one) for one in ids[:NAMED]) + cut
+    methods, callers = names(above["of"]), names(above["items"])
+    return [f"    - 이것이 구현하는 상위 메서드({methods})를 부르는 곳이 {above['total']}곳 더 있고, 실행할 때 이것으로 이어질 수 있습니다: {callers}" if korean
+            else f"      {above['total']} more call {methods}, which this implements, and may arrive here when the program runs: {callers}"]
+
+
 def number_of(one: Mapping[str, Any]) -> int:
     """How many relations it has. One relation can stand in two lists: a function that changes rows and marks others as deleted."""
     twice = [(g["rel"], g["direction"], item["id"]) for g in one["groups"] for item in g["items"]]
@@ -486,6 +502,7 @@ def _lines_of(one: Mapping[str, Any], badge: Callable[[Mapping[str, Any]], str],
             name = f"`{badge(item)}` `{_code(item['id'])}`" if korean else f"{badge(item)} {in_text(item['id'])}"
             lines.append(f"    - {name}{_arrow(one, group, item, code, korean)} {', '.join(map(code, (item['place'] or '미확인', *item.get('also', ()))))}{_word(group, item, code)}{_marks(item, code, korean)}{'' if once else f' · {inert(date)}'}")
         lines += _kind_not_recorded(group, korean)
+        lines += _through_the_method_above(group, korean)
         lines += _what_may_be_missing(group, korean)
     if others:
         lines.append("  - 다른 관계 (이름만 물으면 모두 나옴): " + ", ".join(f"{g['arrow']} {_cell(_name(g))} {g['total']}개" for g in others) if korean

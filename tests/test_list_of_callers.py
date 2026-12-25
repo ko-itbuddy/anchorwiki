@@ -1,4 +1,4 @@
-"""A list of callers says what it does not hold: calls that no tool could tie."""
+"""A list of callers says what it does not hold: calls that no tool could tie, callers of the method that this one implements."""
 
 from __future__ import annotations
 
@@ -12,7 +12,8 @@ from tests.test_how_far_it_looked import Wiki
 from tests.test_look_before_a_change import PACK, ask
 
 JAVA = "function.shop/a.java::"
-FIND, PAGE = f"{JAVA}Orders.find", f"{JAVA}Page.show"
+FIND, IMPL, OTHER = f"{JAVA}Orders.find", f"{JAVA}OrdersImpl.find", f"{JAVA}OrdersMock.find"
+PAGE, LISTENER = f"{JAVA}Page.show", f"{JAVA}Listener.on"
 LOST = {"source": "shop", "rel": "calls", "reason": "call-unresolved", "waits": 3, "candidates": "[]"}
 
 
@@ -53,6 +54,31 @@ class CallsThatNoToolCouldTie(unittest.TestCase):
         one = asked("what does Orders.find call", FIND, [(FIND, "calls", PAGE)], (LOST,))
         self.assertFalse(any("open" in group for group in one["groups"] if group["direction"] == "out"))
         self.assertNotIn("open", callers(asked("who calls shop/GET find", "route.shop/GET find", [], (LOST,))))
+
+
+class CallersOfTheMethodAbove(unittest.TestCase):
+    LINKS = [(PAGE, "calls", FIND), (LISTENER, "calls", FIND), (IMPL, "overrides", FIND), (OTHER, "overrides", FIND)]
+
+    def test_who_calls_an_implementation_through_what_it_implements_is_named_on_one_line(self) -> None:
+        one = asked("who calls OrdersImpl.find", IMPL, self.LINKS)
+        self.assertEqual(callers(one)["above"], {"of": [FIND], "total": 2, "items": [LISTENER, PAGE]})
+        for korean, words in ((True, "실행할 때 이것으로 이어질"), (False, "which this implements")):
+            line, = [line for line in said(one, korean) if words in line]
+            for name in (FIND, PAGE, LISTENER):
+                self.assertIn(name, line)
+
+    def test_only_those_that_the_list_does_not_have_already(self) -> None:
+        one = asked("who calls OrdersImpl.find", IMPL, [*self.LINKS, (PAGE, "calls", IMPL), (IMPL, "calls", FIND)])
+        self.assertEqual(callers(one)["above"]["items"], [LISTENER])
+
+    def test_through_an_interface_of_an_interface(self) -> None:
+        base = f"{JAVA}Base.find"
+        one = asked("who calls OrdersImpl.find", IMPL, [(IMPL, "overrides", FIND), (FIND, "overrides", base), (PAGE, "calls", base), (base, "overrides", IMPL)])
+        self.assertEqual(callers(one)["above"], {"of": [FIND, base], "total": 1, "items": [PAGE]})
+
+    def test_nothing_is_said_where_there_is_none(self) -> None:
+        self.assertNotIn("above", callers(asked("who calls Orders.find", FIND, self.LINKS)))
+        self.assertNotIn("above", callers(asked("who calls OrdersImpl.find", IMPL, [(IMPL, "overrides", FIND)])))
 
 
 if __name__ == "__main__":
