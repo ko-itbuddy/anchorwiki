@@ -163,6 +163,28 @@ git -C ../team-wiki commit -m "Move the knowledge base to the new format"
 - **A knowledge base outside Git** has nothing to commit: leave out the `git` lines. `--format` keeps the old files in `kb/.state/backup/`, and a copy of the whole knowledge base folder made before the move is enough as a second safety.
 - **With a pack of your own**, a line that begins with `note:` names the types and relations that this version can draw and your pack lacks, with the lines to copy. The knowledge base works without them.
 
+### From 0.5.0 to 0.8.0
+
+Every wiki made with 0.5.0 has an older format. When everybody who shares the wiki has updated AnchorWiki, one person runs this once for each wiki. The first line is for a `git clone`; a plugin gets the new version in your AI tool.
+
+```bash
+git pull
+git -C ../team-wiki pull
+uv run scripts/migrate.py --format --kb ../team-wiki/kb
+uv run scripts/build.py --kb ../team-wiki/kb
+uv run --extra map --extra ddl scripts/update.py --kb ../team-wiki/kb
+git -C ../team-wiki add -A
+git -C ../team-wiki commit -m "Move the wiki to AnchorWiki 0.8.0"
+git -C ../team-wiki push
+```
+
+- **When `migrate.py` is done,** its last line says `all N rows moved`. Until then the other commands say `older format (sqldump-3)` and end with exit code 1. They change nothing.
+- **`build.py`** says once that it copied the old database to `kb.db-legacy-...`. When nothing is missing, you can delete that copy and the folder in `kb/.state/backup/`. Both hold text copied from your originals.
+- **`update.py`** reads every source once more. If the wiki has a map, it is drawn again, which takes as long as the first time.
+- **When you see `holds personal data and was not stored`,** the document holds a value that looks like a mobile number or a resident registration number, for example. If it may be stored, write the four lines from the message into `kb.toml` and run the command again.
+- **What came from Confluence, Jira or Figma** has to be fetched once more with `connect.py ... sync`.
+- **Everybody else** only needs `git -C ../team-wiki pull`. Each computer reads the text of the passages from the registered originals, so these repositories have to be in their places too.
+
 ## Common messages
 
 | Message | Meaning |
