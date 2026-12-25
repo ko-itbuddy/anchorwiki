@@ -13,6 +13,7 @@ from __future__ import annotations
 import argparse
 import sys
 import uuid
+from collections.abc import Iterable
 from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
@@ -68,16 +69,22 @@ def _add(args: argparse.Namespace) -> str:
     who = read_identity(kb)
     if not (who.id and who.name):
         raise ValueError(f"{kb} has no id or no name yet; run{in_powershell(str(kb))}: uv run scripts/peers.py name --name <name> --kb {quoted(str(kb))}")
-    listed = {entry.name: entry for entry in read_list()}
-    there = listed.get(who.name)
-    if there and there.id != who.id:
-        raise ValueError(f"another KB is listed as {who.name}: {there.path}; rename one, or remove it from the list")
-    if twin := next((e.name for e in listed.values() if e.id == who.id and e.name != who.name), ""):
-        raise ValueError(f"this KB is listed as {twin}, its earlier name or a copy of it; run: uv run scripts/peers.py remove {twin}")
-    # Anyone can copy an id and a name, so trust given to one folder does not go over to another.
-    trust = args.trust or bool(there and there.trust and there.path == str(kb))
-    listed[who.name] = ListedKB(who.name, str(kb), who.id, trust)
-    write_list(listed.values())
+    trust = args.trust
+
+    def with_it(now: tuple[ListedKB, ...]) -> Iterable[ListedKB]:
+        nonlocal trust
+        listed = {entry.name: entry for entry in now}
+        there = listed.get(who.name)
+        if there and there.id != who.id:
+            raise ValueError(f"another KB is listed as {who.name}: {there.path}; rename one, or remove it from the list")
+        if twin := next((e.name for e in now if e.id == who.id and e.name != who.name), ""):
+            raise ValueError(f"this KB is listed as {twin}, its earlier name or a copy of it; run: uv run scripts/peers.py remove {twin}")
+        # Anyone can copy an id and a name, so trust given to one folder does not go over to another.
+        same = there if there and there.path == str(kb) else None
+        trust = args.trust or bool(same and same.trust)
+        return {**listed, who.name: ListedKB(who.name, str(kb), who.id, trust, same.split_from if same else "")}.values()
+
+    write_list(with_it)
     note(kb)
     return f"{who.name} {kb} trust={'yes' if trust else 'no'} visibility={who.visibility or 'not stated, so treated as private'}"
 
@@ -195,11 +202,13 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"no KB is listed in {list_file()}")
             return 0 if all(fine for _, fine, _ in states) else 1
         if args.command == "remove":
-            listed = read_list()
-            left = [entry for entry in listed if entry.name != args.name]
-            if len(left) == len(listed):
-                raise ValueError(f"no KB is listed as {shown(args.name)}")
-            write_list(left)
+            def without_it(now: tuple[ListedKB, ...]) -> list[ListedKB]:
+                left = [entry for entry in now if entry.name != args.name]
+                if len(left) == len(now):
+                    raise ValueError(f"no KB is listed as {shown(args.name)}")
+                return left
+
+            write_list(without_it)
             done = args.name
         else:
             if args.command == "name" and args.visibility == PUBLIC != read_identity(kb := Path(args.kb).resolve()).visibility:

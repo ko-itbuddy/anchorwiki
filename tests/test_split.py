@@ -20,9 +20,9 @@ from kagkit.domain.chunking import chunk_markdown_sections
 from kagkit.domain.model import SIDE_SPECS, TABLE_SPECS, Rows
 from kagkit.domain.pack_schema import lint_pack
 from kagkit.domain.peers import Identity
-from kagkit.domain.row_hash import row_key_for_row
+from kagkit.domain.row_hash import compute_row_sha256, row_key_for_row
 from kagkit.domain.row_time import TIMED_TABLES, said_by
-from scripts import delete, split
+from scripts import delete, fetch, split
 from scripts import peers as split_peers
 from tests.living_codec import WikiCodec, plant_rows, read_rows
 from tests.test_peers import PeersCase, run
@@ -74,6 +74,8 @@ class SplitCase(PeersCase):
         rows.upsert("source", {"name": "papers", "kind": "doc", "location": "../papers", "main_branch": None, "settings_json": "{}"})
         for row in (row_of("rule.b", "policy_rule", "Cakes stay sold", "", {"doc_id": "x.md"}), row_of("rule.a", "policy_rule", "Bread comes back", "", {"doc_id": "x.md"}), *more):
             rows.upsert("node", row)
+            if row["type"] == "route":  # its place is one of code
+                continue
             rows.upsert("evidence", {"row_key": f"node:{row['id']}", "seq": 1, "kind": "doc", "source": "papers",
                                      "locator_json": '{"doc_id":"x.md","paragraph":1,"section":"X"}', "anchor_json": json.dumps({"sha256": "0" * 64})})
         (self.tmp / "papers").mkdir()
@@ -179,14 +181,15 @@ class MarksTest(SplitCase):
         self.assertEqual((new / "documents" / FILE).read_bytes(), file.read_bytes())  # nothing was corrected: it is what was read
 
     def test_the_marks_are_seen_when_one_gets_through(self) -> None:
-        old, attributes = self.marked(), split_uc._attributes
+        old, attributes = self.simple(row_of("rule.c", "policy_rule", "Refund in a day", "", {"doc_id": "x.md", "section": "zzsection1"})), split_uc._attributes
 
         def all_of_them(spec, attrs, also):  # noqa: ANN001, ANN202
             return attributes(spec, attrs, [*also, "section"])
 
-        with mock.patch.object(split_uc, "_attributes", all_of_them):
+        self.ids = {"policy": "rule.c"}
+        with mock.patch.object(split_uc, "_attributes", all_of_them), mock.patch.object(split_uc, "of_the_place", return_value=set()):
             _, new = self.new_wiki(old)
-        self.assertEqual(len([word for word in self.strange(new) if word.startswith("zzsection")]), 1)
+        self.assertEqual({word for word in words_in(new) - self.approved() if word.startswith("zz")}, {"zzsection1"})
 
 
 class ReadableTest(unittest.TestCase):
@@ -202,6 +205,83 @@ class WayTest(SplitCase):
 
     def apply(self, old: Path, file: Path, to: str = "new", *more: str) -> tuple[int, str]:
         return run(split, "--apply", str(file), "--to", str(self.tmp / to), "--kb", str(old), *more)
+
+    def changed(self, file: Path, old: str, new: str) -> None:
+        text = file.read_text(encoding="utf-8")
+        self.assertIn(old, text)
+        file.write_text(text.replace(old, new), encoding="utf-8")
+
+    def two_decisions(self, rel: str, **more: str) -> Path:
+        said = {"state": "valid", "decided_on": "2026-01-02", "decided_by": "founder"}
+        old = self.simple(row_of("dec.1", "decision", "One oven", "", said), row_of("dec.2", "decision", "Two ovens", "", {**said, **more}))
+        rows = read_rows(WikiCodec(), str(old / "dumps"))
+        rows.upsert("edge", {"src": "dec.2", "rel": rel, "dst": "dec.1", "origin": "agent", "confidence": "heuristic"})
+        rows.upsert("evidence", {**rows.table("evidence")[0], "row_key": f"edge:dec.2|{rel}|dec.1", "seq": 1})
+        plant_rows(str(old / "dumps"), rows)
+        return old
+
+    def without(self, file: Path, *words: str) -> None:
+        """The file after a person deleted the sections that hold these words."""
+        first, *sections = file.read_text(encoding="utf-8").split("## ")
+        file.write_text("## ".join([first, *(one for one in sections if not any(word in one for word in words))]), encoding="utf-8")
+
+    def test_the_older_item_does_not_go_when_the_newer_one_is_taken_out(self) -> None:
+        old = self.two_decisions("replaces")
+        file = self.file(old, "--row", "dec.1", "--row", "dec.2")
+        self.assertIn("--apply cannot see that the older one was replaced", self.said)
+        self.without(file, "Two ovens")
+        code, said = self.apply(old, file)
+        self.assertEqual((code, "decision.1 (One oven): the item that replaces it was taken out" in said, (self.tmp / "new").exists()), (1, True, False), said)
+
+    def test_an_item_changed_in_part_goes_with_a_word(self) -> None:
+        old = self.two_decisions("amends", changed="the number")
+        file = self.file(old, "--row", "dec.1", "--row", "dec.2")
+        self.without(file, "Two ovens")
+        code, said = self.apply(old, file)
+        self.assertEqual((code, "'One oven' was changed in part by an item that you left out" in said), (0, True), said)
+        self.assertIn("1 item(s) were changed in part by an item that you left out", self.file(old, "--row", "dec.1", name="b.md") and self.said)
+
+    def test_the_older_item_stays_when_the_newer_one_may_not_go(self) -> None:
+        old = self.two_decisions("replaces", owner="kim@bakery.kr")
+        self.assertIn("a decision that does not go", run(split, "--row", "dec.1", "--row", "dec.2", "--out", str(self.tmp / "b.md"), "--kb", str(old))[1])
+
+    def test_every_item_may_be_corrected(self) -> None:
+        old = self.simple()
+        file = self.file(old, "--row", "rule.a")
+        self.changed(file, "Bread comes back", "Bread returns")
+        code, said = self.apply(old, file)
+        self.assertEqual((code, "you corrected every one" in said), (0, True), said)
+
+    def test_the_patterns_of_the_wiki_count_for_the_corrected_file_too(self) -> None:
+        old = self.simple()
+        with (old / "kb.toml").open("a", encoding="utf-8") as out:
+            out.write('\n[personal_data]\npatterns = { customer = "KD-[0-9]{4}" }\n')
+        file = self.file(old, "--row", "rule.a")
+        self.changed(file, "- summary:", "- summary: KD-1234")
+        self.assertIn("personal data", self.apply(old, file)[1])
+        self.changed(file, "- summary: KD-1234", "- summary:")
+        code, said = self.apply(old, file)
+        self.assertEqual((code, "1 pattern(s) of its own" in said), (0, True), said)
+        self.assertNotIn("KD-", (self.tmp / "new" / "kb.toml").read_text(encoding="utf-8") + said)
+
+    def test_a_person_is_told_which_items_to_look_at(self) -> None:
+        old = self.simple()
+        rows = read_rows(WikiCodec(), str(old / "dumps"))
+        row = rows.get("node", ("rule.a",))
+        cited = [e for e in rows.table("evidence") if e["row_key"] == "node:rule.a"]
+        rows.upsert("review", {"row_key": "node:rule.a", "round": 1, "verdict": "refuted", "row_sha256": compute_row_sha256("node", row, cited),
+                               "reason": "x", "reviewer_checklist_version": "1", "reviewed_at": "2026-01-01T00:00:00+00:00"})
+        plant_rows(str(old / "dumps"), rows)
+        self.file(old, "--row", "rule.a", "--row", "rule.b")
+        self.assertIn("look at policy_rule.1: a review refuted it", self.said)
+        self.assertIn("look at policy_rule.1, policy_rule.2: the original could not be checked", self.said)
+
+    def test_what_a_filter_leaves_out_is_counted(self) -> None:
+        old = self.simple()
+        (self.tmp / "papers" / "x.md").write_text("# X\n\nx\n", encoding="utf-8")
+        self.ok(fetch, "--kb", str(old))
+        code, said = run(split, "--type", "policy_rule", "--out", str(self.tmp / "c.md"), "--kb", str(old))
+        self.assertEqual((code, "2 item(s) that the filter finds stay: the original says something else now" in said), (1, True), said)
 
     def test_the_file_as_corrected_becomes_the_wiki(self) -> None:
         old = self.simple(row_of("dec.x", "decision", "One oven", "", {"state": "valid", "decided_on": "2026-01-02", "decided_by": "founder"}))
@@ -241,11 +321,15 @@ class WayTest(SplitCase):
         asked = [x for one in ("route.a/GET x", "fn.a", "rule.m", "rule.a") for x in ("--row", one)]
         file = self.file(old, *asked)
         self.assertEqual([item.label for item in read(file.read_text(encoding="utf-8")).items], ["Bread comes back"])
-        for words in ("route is written by tools alone", "function needs path, symbol", "--attribute", "personal data"):
+        for words in ("route is written by tools alone", "function is known by the place of its original (path, symbol)", "personal data"):
             self.assertIn(words, self.said)
         self.assertNotIn("kim@", self.said + file.read_text(encoding="utf-8"))
-        file = self.file(old, "--row", "fn.a", "--attribute", "path", "--attribute", "symbol", name="b.md")
-        self.assertIn("- path: a.py", file.read_text(encoding="utf-8"))
+        for name in ("path", "doc_id", "section"):
+            code, said = run(split, "--row", "rule.a", "--attribute", name, "--out", str(self.tmp / "b.md"), "--kb", str(old))
+            self.assertEqual((code, "that can go over" in said), (2, True), said)
+            self.changed(file, "- summary:", f"- summary:\n- {name}: x")
+            self.assertEqual(self.apply(old, file)[0], 1)
+            self.changed(file, f"- summary:\n- {name}: x", "- summary:")
 
     def test_a_replaced_decision_does_not_go_alone(self) -> None:
         old = self.simple(*(row_of(f"dec.{n}", "decision", f"Oven {n}", "", {"state": "valid", "decided_on": "2026-01-02", "decided_by": "founder"}) for n in (1, 2, 3)))
@@ -269,6 +353,11 @@ class WayTest(SplitCase):
         self.assertIn("repository of the old wiki", self.apply(old, file, "old/part")[1])
         with mock.patch.object(split, "shared_git_folder", return_value=self.tmp / ".git"):  # another worktree of the same repository
             self.assertIn("repository of the old wiki", self.apply(old, file, "beside")[1])
+        (self.tmp / "code" / ".git").mkdir(parents=True)
+        self.assertIn("git repository", self.refused(split, "--row", "rule.a", "--out", str(self.tmp / "code" / "c.md"), "--kb", str(old)))
+        code, said = self.apply(old, file, "code/wiki")
+        self.assertEqual((code, "lies in another git repository" in said), (0, True), said)
+        self.assertIn("lies in another wiki", self.apply(old, file, "code/wiki/part")[1])
         (self.tmp / "used").mkdir()
         (self.tmp / "used" / ".hidden").touch()
         self.assertIn("in use", self.apply(old, file, "used")[1])
@@ -281,7 +370,8 @@ class WayTest(SplitCase):
         with mock.patch.object(split, "write_list", side_effect=OSError("stopped")):
             self.assertEqual(self.apply(old, file)[0], 1)
         self.assertEqual(read_list(), ())
-        code, said = self.apply(old, file)
+        code, said = self.apply(old, file, "new", "--visibility", "public")
+        self.assertIn("it stays private", said)
         self.assertEqual((code, [kb.name for kb in read_list()]), (0, ["new"]), said)
         self.assertIn("in use", self.apply(old, file, "new", "--name", "again")[1])
 
@@ -292,6 +382,11 @@ class WayTest(SplitCase):
         for to in ("one", "two"):
             code, said = self.apply(old, file, to)
             self.assertEqual(code, 0, said)
+
+    def test_a_split_wiki_can_be_split_again(self) -> None:
+        old = self.simple()
+        file = self.file(old, "--row", "rule.a")
+        self.assertEqual(self.apply(old, file, "one")[0], 0)
         again = self.file(self.tmp / "one", "--row", "policy_rule.1", name="again.md")
         self.assertEqual(again.read_text(encoding="utf-8"), file.read_text(encoding="utf-8"))
 

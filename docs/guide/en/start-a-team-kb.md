@@ -72,19 +72,19 @@ uv run scripts/move_wiki.py --kb <kb folder now> --to <new kb folder> --apply
 For a part that goes to another team or to a public wiki. First every text that would go over is written into one file. After you have read it, the new wiki is made from that file.
 
 ```bash
-uv run scripts/split.py --type policy_rule --out chosen.md --kb <kb folder now>
-uv run scripts/split.py --apply chosen.md --to <new kb folder> --kb <kb folder now>
+uv run scripts/split.py --type policy_rule --out ~/chosen.md --kb <kb folder now>
+uv run scripts/split.py --apply ~/chosen.md --to <new kb folder> --kb <kb folder now>
 ```
 
 1. Choose, with the filters of `query.py` such as `--type`, `--state` and `--where`, or with `--row <id or name>`. Relations between chosen items come along.
-2. Read `chosen.md` to the end, as plain text. Correct a text, or delete an item whole, from its `## ` heading on. Keep the file outside of any wiki.
+2. Read `chosen.md` to the end, as plain text. Correct a text, or delete an item whole, from its `## ` heading on. With a decision that replaces an older one, delete the older one too. Keep the file outside of any wiki and any git repository.
 3. Make the wiki with `--apply`. What is not in the file does not go: no old id, evidence, review, source name, path or time.
 4. Commit the new folder yourself. The command prints the lines to run, and pushes nothing.
 5. Run `update.py`, then ask a question.
 
 - Every item of the new wiki is unconfirmed, and its source is that file, headed `From another wiki, not checked here`.
-- Attributes that are no text for a reader stay, and are told by name. Add `--attribute <name>` for one that you need.
-- Items that tools took from code, items with personal data such as an e-mail address or with a password, and an old decision chosen without the one that replaced it do not go. The command tells why.
+- Attributes that are no text for a reader stay, and are told by name. Add `--attribute <name>` for one that you need. Those that say where the original lies, such as `doc_id`, `section` and `path`, do not go even then.
+- Items known by the place of their original, such as functions and screens, items that tools wrote, items with personal data such as an e-mail address or with a password, and an old decision chosen without the one that replaced it do not go. The command tells why. An item whose original has changed, or that a review refuted, goes, and the command names it.
 - The new wiki starts private. `--visibility public` has to be answered by a person in a terminal.
 - Only your own list of wikis on this computer says which wiki it came from. The new wiki is not told when an original changes.
 

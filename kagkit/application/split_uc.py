@@ -13,7 +13,7 @@ from kagkit.application.gateway import Batch
 from kagkit.domain.chosen_items import FILE, FIXED, Chosen, Item, Relation, language_of, numbered_anew, relation_heading, section_of, visible
 from kagkit.domain.disclosure import RESERVED
 from kagkit.domain.model import Rows, canonical_json
-from kagkit.domain.pack_schema import REPLACES, NodeTypeSpec, Pack
+from kagkit.domain.pack_schema import AMENDS, REPLACES, NodeTypeSpec, Pack
 from kagkit.domain.personal_data import find_personal
 from kagkit.domain.redaction import mask_values
 from kagkit.domain.writer_rules import attrs_of
@@ -30,6 +30,7 @@ class Picked:
 
     chosen: Chosen
     was: dict[str, str]  # new id -> the row it is made of; for the screen of this person alone
+    changed_in_part: int = 0  # items that go without the one that changes a part of them
     stays: Counter[str] = field(default_factory=Counter)  # reason -> items
     without: Counter[tuple[str, str]] = field(default_factory=Counter)  # (type, attribute that is left out) -> items
     relations_stay: Counter[str] = field(default_factory=Counter)  # reason -> relations
@@ -51,6 +52,12 @@ def _type_stays(pack: Pack, name: str) -> str:
     if kind is None or kind.node_types and not {"*", name} & set(kind.node_types):
         return f"{name} cannot be cited from a document in this pack"
     return ""
+
+
+def of_the_place(pack: Pack, spec: NodeTypeSpec) -> set[str]:
+    """The fields of a type that say where its original lies, which a program fills: they go over in no way."""
+    parts = {_DOCUMENT, *(part for kind in pack.evidence_kinds.values() for part in kind.locator_schema)}
+    return (parts & set(spec.fields)) - (set(spec.readable) - {_DOCUMENT})
 
 
 def _attributes(spec: NodeTypeSpec, attrs: Mapping[str, Any], also: Collection[str]) -> tuple[dict[str, str], list[str]]:
@@ -78,10 +85,21 @@ def _may_not_be_told(texts: Iterable[str], own: tuple[tuple[str, str], ...] = ()
     return ""
 
 
+def without_the_newer(chosen: Chosen, pack: Pack, role: str) -> list[Item]:
+    """The items of the file that another one replaces or changes in part (`role`), by a relation that still stands there without that one."""
+    there = {item.id for item in chosen.items}
+    left = {one.dst for one in chosen.relations if one.src not in there and (rel := pack.rels.get(one.rel)) and rel.role == role}
+    return [item for item in chosen.items if item.id in left]
+
+
+def _pairs(rows: Rows, pack: Pack, role: str) -> list[tuple[str, str]]:
+    rels = {key for key, spec in pack.rels.items() if spec.role == role}
+    return [(str(e["src"]), str(e["dst"])) for e in rows.table("edge") if e["rel"] in rels]
+
+
 def _replaced_alone(rows: Rows, pack: Pack, ids: Collection[str]) -> set[str]:
-    """Chosen decisions whose newer one is not chosen: alone they would look as if they still held."""
-    rels = {key for key, spec in pack.rels.items() if spec.role == REPLACES}
-    newer = [(str(e["src"]), str(e["dst"])) for e in rows.table("edge") if e["rel"] in rels]
+    """The decisions among these whose newer one is not: alone they would look as if they still held."""
+    newer = _pairs(rows, pack, REPLACES)
     alone: set[str] = set()
     while more := {old for new, old in newer if old in ids and old not in alone and (new not in ids or new in alone)}:
         alone |= more
@@ -93,7 +111,8 @@ def chosen_from(
 ) -> Picked:
     """`ids` are the rows asked for, `also` the attributes that the person names, `own` the patterns of personal data in kb.toml."""
     picked = Picked(Chosen("en", packs, ()), {})
-    alone, items = _replaced_alone(rows, pack, ids), []
+    items: list[Item] = []
+    left: dict[str, list[str]] = {}
     for node in rows.table("node"):
         if (old := str(node["id"])) not in ids:
             continue
@@ -101,10 +120,11 @@ def chosen_from(
         if (why := _type_stays(pack, kind)) or spec is None:
             picked.stays[why] += 1
             continue
-        attrs, left = _attributes(spec, attrs_of(node), also)
+        place = of_the_place(pack, spec)
+        attrs, left[old] = _attributes(spec, attrs_of(node), set(also) - place)
         item = Item(old, kind, visible(str(node["label"])), visible(str(node["summary"] or "")), attrs)
-        if old in alone:
-            why = "it was replaced by a decision that is not chosen, and alone it would look valid"
+        if at := sorted({*_missing(spec, ())} & place):
+            why = f"{kind} is known by the place of its original ({', '.join(at)}), which goes over in no way"
         elif missing := _missing(spec, attrs):
             why = f"{kind} needs {', '.join(missing)}, which may tell of the original: name each with --attribute to take it over"
         elif not item.label:
@@ -115,8 +135,12 @@ def chosen_from(
             picked.stays[why] += 1
             continue
         items.append(item)
-        picked.without.update((kind, name) for name in left)
+    if alone := _replaced_alone(rows, pack, {item.id for item in items}):
+        picked.stays["it was replaced by a decision that does not go, and alone it would look valid"] += len(alone)
+        items = [item for item in items if item.id not in alone]
+    picked.without.update((item.type, name) for item in items for name in left[item.id])
     there = {item.id: item.type for item in items}
+    picked.changed_in_part = len({old for new, old in _pairs(rows, pack, AMENDS) if old in there and new not in there})
     relations = []
     for edge in rows.table("edge"):
         src, rel, dst = str(edge["src"]), str(edge["rel"]), str(edge["dst"])
@@ -135,17 +159,20 @@ def chosen_from(
     return picked
 
 
-def problems_in(chosen: Chosen, pack: Pack) -> list[str]:
-    """What a person has to repair in the file before it can become a wiki."""
-    problems = []
+def problems_in(chosen: Chosen, pack: Pack, own: tuple[tuple[str, str], ...] = ()) -> list[str]:
+    """What a person has to repair in the file before it can become a wiki. `own` as in `chosen_from`."""
+    problems = [f"{item.id} ({item.label}): the item that replaces it was taken out of the file, and alone it would look valid; take it out too, or "
+                "bring the other one back" for item in without_the_newer(chosen, pack, REPLACES)]
     for item in chosen.items:
         spec = pack.node_types.get(item.type)
         if (why := _type_stays(pack, item.type)) or spec is None:
             problems.append(f"{item.id}: {why}")
             continue
-        problems += [f"{item.id}: {item.type} has no attribute {name!r}" for name in item.attrs if name not in spec.fields or name == _DOCUMENT]
+        place = of_the_place(pack, spec)
+        problems += [f"{item.id}: {item.type} has no attribute {name!r}" for name in item.attrs if name not in spec.fields]
+        problems += [f"{item.id}: the attribute {name!r} says where an original lies and goes over in no way" for name in item.attrs if name in place]
         problems += [f"{item.id}: {item.type} needs a line '- {name}:'" for name in _missing(spec, item.attrs)]
-        if why := _may_not_be_told(item.texts()):
+        if why := _may_not_be_told(item.texts(), own):
             problems.append(f"{item.id}: {why}")
     return problems
 

@@ -168,6 +168,7 @@ class TestGuard(unittest.TestCase):
             "uv run scripts/peers.py name --vis 'public'",
             "uv run scripts/init.py --pack p --visibility \\\n public",
             "uv run scripts/split.py --apply f.md --to ../part --visibility public",
+            'uv run scripts/peers.py name --visibility "$(echo public)"', "uv run scripts/init.py --pack p --visibility=pub\\lic",
             "cd x && python -m scripts.peers name --visibility public",
             "anc peers name --visibility public",
             "uv run scripts\\peers.py name --visibility public",

@@ -59,7 +59,7 @@ _BY_HAND = "{} belongs to the knowledge base {}. Its rows are written by the com
 _CHOSEN = "{} holds what the user of this computer has chosen; it is changed with a command (anc peers, anc default; anc log init by the user alone), never by hand"
 _TRUST = "what a knowledge base may read on this computer is accepted by a person: ask the user to run this command in their own terminal window"
 _PERSON = "--by-person records a person's verdict: ask the user to run this command in their own terminal window"
-_PUBLIC = "only a person declares a knowledge base public, because it cannot be taken back: ask the user to run the command in their own terminal window"
+_PUBLIC = "only a person declares a knowledge base public, because it cannot be taken back: ask the user to run the command in their own terminal window. For a private one write the word private itself"
 _PUSH = "this would leave out the check that keeps a knowledge base out of a public repository; only a person decides that. Show the user what the check said"
 _TOO_MUCH = "this changes a kb.toml in more steps, or makes it longer, than is followed here, so it is not let through; change it in a few plain steps"
 _TOO_LATE = "this call names something of a knowledge base or a file of keys and was not judged in time, so it is not let through; write it shorter or in parts"
@@ -941,7 +941,7 @@ def _answers(command: str, given: list[str]) -> str | None:
         return _PERSON
     if command == "peers" and given[:1] == ["add"] and _option(given, "--trust", 3):
         return _TRUST
-    if command in ("peers", "init", "split") and "public" in _option(given, "--visibility", 3):
+    if command in ("peers", "init", "split") and set(_option(given, "--visibility", 3)) - {"private"}:
         return _PUBLIC
     if command == "log" and (given[:1] in (["init"], ["confirm"], ["share"]) or given[:2] in (["auto", "on"], ["repos", "add"])):
         return _LOG_PERSON

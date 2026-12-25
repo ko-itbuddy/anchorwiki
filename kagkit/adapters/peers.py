@@ -9,8 +9,9 @@ from __future__ import annotations
 import json
 import os
 import re
+import tempfile
 import tomllib
-from collections.abc import Collection, Iterable, Mapping
+from collections.abc import Callable, Collection, Iterable, Mapping
 from functools import cached_property
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -20,6 +21,7 @@ from kagkit.adapters.cache.kept_facts import KeptFacts
 from kagkit.adapters.cache.view_cache import FolderViewCache
 from kagkit.adapters.codec.deletions import TABLE as DELETIONS
 from kagkit.adapters.codec.sqldump import Apart, parse_line
+from kagkit.adapters.file_lock import take_lock
 from kagkit.adapters.own_source import OwnSource, address_marks, addresses_of, folders_of
 from kagkit.adapters.vcs.git_env import run_git, stream_git
 from kagkit.adapters.vcs.inside import refuse_kb_link
@@ -415,24 +417,29 @@ def _as_it_is(entry: ListedKB) -> Peer:
     return Peer(entry.name, entry.id, who.visibility, path=entry.path)
 
 
-def write_list(listed: Iterable[ListedKB]) -> None:
-    text = "# KBs of this machine, written by scripts/peers.py. Yours alone: it belongs in no KB.\n" + "".join(
-        f"\n[{kb.name}]\npath = {json.dumps(kb.path, ensure_ascii=False)}\nid = \"{kb.id}\"\ntrust = {str(kb.trust).lower()}\n"
-        + (f"split_from = {json.dumps(kb.split_from, ensure_ascii=False)}\n" if kb.split_from else "")
-        for kb in sorted(listed, key=lambda kb: kb.name)
-    )
-    file = list_file()
+def write_list(change: Callable[[tuple[ListedKB, ...]], Iterable[ListedKB]]) -> None:
+    """Writes what `change` makes of the list as it is now. One command at a time, so that none loses the entry of another."""
     make_settings_dir()
-    replace_file(file, text, mode=0o600)
+    file = list_file()
+    with file.with_name(f"{file.name}.lock").open("a+b") as lock:
+        take_lock(lock)
+        replace_file(file, "# KBs of this machine, written by scripts/peers.py. Yours alone: it belongs in no KB.\n" + "".join(
+            f"\n[{kb.name}]\npath = {json.dumps(kb.path, ensure_ascii=False)}\nid = \"{kb.id}\"\ntrust = {str(kb.trust).lower()}\n"
+            + (f"split_from = {json.dumps(kb.split_from, ensure_ascii=False)}\n" if kb.split_from else "")
+            for kb in sorted(change(read_list()), key=lambda kb: kb.name)), mode=0o600)
 
 
 def replace_file(path: Path, text: str, mode: int | None = None) -> None:
     """The old content or the new, never half; a link the user made stays a link."""
     path = path.resolve()
-    temporary = path.with_name(f"{path.name}.tmp")
-    temporary.unlink(missing_ok=True)
     if mode is None:
         mode = path.stat().st_mode & 0o777
-    with os.fdopen(os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, mode), "w", encoding="utf-8", newline="\n") as out:
-        out.write(text)
-    os.replace(temporary, path)
+    handle, temporary = tempfile.mkstemp(prefix=f"{path.name}.", suffix=".tmp", dir=path.parent)  # of this command alone
+    try:
+        with os.fdopen(handle, "w", encoding="utf-8", newline="\n") as out:
+            out.write(text)
+        os.chmod(temporary, mode)
+        os.replace(temporary, path)
+    except BaseException:
+        os.unlink(temporary)
+        raise

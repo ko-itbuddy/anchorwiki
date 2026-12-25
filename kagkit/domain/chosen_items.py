@@ -56,16 +56,28 @@ class Chosen:
     relations: tuple[Relation, ...] = ()
 
 
-# Letters and marks without a shape that Unicode does not count among the hidden ones: fillers, and the selectors of a variant.
-_NO_SHAPE = frozenset("\u115f\u1160\u2800\u3164\uffa0") | {chr(n) for n in (*range(0xFE00, 0xFE10), *range(0xE0100, 0xE01F0))}
+# Default_Ignorable_Code_Point of Unicode 16.0.0, 4174 code points: https://www.unicode.org/Public/16.0.0/ucd/DerivedCoreProperties.txt
+IGNORABLE = (
+    (0x00AD, 0x00AD), (0x034F, 0x034F), (0x061C, 0x061C), (0x115F, 0x1160), (0x17B4, 0x17B5), (0x180B, 0x180F), (0x200B, 0x200F), (0x202A, 0x202E),
+    (0x2060, 0x206F), (0x3164, 0x3164), (0xFE00, 0xFE0F), (0xFEFF, 0xFEFF), (0xFFA0, 0xFFA0), (0xFFF0, 0xFFF8), (0x1BCA0, 0x1BCA3),
+    (0x1D173, 0x1D17A), (0xE0000, 0xE0FFF),
+)
+_HIDDEN = frozenset(chr(n) for first, last in IGNORABLE for n in range(first, last + 1)) | {"\u2800"}  # and the Braille sign without a dot
+_LINE_ENDS = dict.fromkeys(map(ord, "\u2028\u2029\u0085\v\f"), "\n")
+
+
+def _shown(sign: str) -> str:
+    """The sign as a reader sees it: every kind of space is a space, and what has no shape or no meaning is nothing."""
+    kind = unicodedata.category(sign)
+    if kind == "Zs":
+        return " "
+    return sign if sign in "\n\t" or kind not in ("Cc", "Cf", "Co", "Cs", "Cn") and sign not in _HIDDEN else ""
 
 
 def visible(text: str) -> str:
-    """The text without what a reader would not see: characters without a shape, and spaces at the end of a line."""
-    text = "".join(
-        "\n" if c in "\u2028\u2029\u0085\v\f" else c for c in text.replace("\r\n", "\n").replace("\r", "\n")
-        if c in "\n\t\u2028\u2029\u0085\v\f" or c not in _NO_SHAPE and unicodedata.category(c) not in ("Cc", "Cf", "Co", "Cs"))
-    return "\n".join(line.rstrip() for line in text.split("\n")).strip()
+    """The text as a reader sees it, without spaces at the end of a line."""
+    text = text.replace("\r\n", "\n").replace("\r", "\n").translate(_LINE_ENDS)
+    return "\n".join(line.rstrip() for line in "".join(map(_shown, text)).split("\n")).strip()
 
 
 def language_of(texts: Iterable[str]) -> str:
