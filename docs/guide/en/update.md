@@ -30,6 +30,15 @@ If a repository or file cannot be read, the rest is still updated. What could no
 
 When an original cited as evidence changes, a confirmed answer drops to `미확인` (unverified). The same goes for answers a person confirmed. Hand it to the AI again with the words in [Fill the gaps](fill-gaps.md), and leave the person's confirmation again too.
 
+## Turn the rules and decisions in documents into items
+
+When an update ends with a line `to read: ... document(s) ...`, there are documents that nobody has read for their meaning yet. Tell the AI to go on: a light model reads them part by part and writes each rule, duty and decision down as an item of one sentence. The text is not copied; the item points to the passage it rests on.
+
+- A document is read once, and again only when its passages change. The wiki remembers it, so a teammate does not have the same document read again.
+- Say "stop" at any time. The items written so far stay, and the other documents are read next time.
+- A new item is `미확인` (unverified). It becomes a confirmed fact when another AI or a person has reviewed it.
+- `uv run scripts/read_documents.py --kb ../team-wiki/kb` says how many are left. To have one read again, add `--document '<source>:<path>'`.
+
 ## Delete something wrong, and bring it back
 
 Ask the agent in your own words.

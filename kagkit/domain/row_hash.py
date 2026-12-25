@@ -25,7 +25,9 @@ OMITTED_HASH_FIELDS: frozenset[str] = frozenset({"confidence", "origin"})
 SIGNATURE = "signature"
 # The tables whose rows state a fact, which a source has to back. A word or a concept only leads to such a row.
 FACT_TABLES: tuple[str, ...] = ("node", "edge")
-_VOLATILE_ANCHOR_KEYS: frozenset[str] = frozenset({"revision", "commit", "blob_sha", "changed_at"})
+# In the anchor of the row of a document: which passages of it a model has read for items. It says nothing of the row.
+ITEMS_READ = "items_read"
+_VOLATILE_ANCHOR_KEYS: frozenset[str] = frozenset({"revision", "commit", "blob_sha", "changed_at", ITEMS_READ})
 _VOLATILE_LOCATOR_KEYS: frozenset[str] = frozenset({"line", "line_end", "paragraph", "said"})
 
 

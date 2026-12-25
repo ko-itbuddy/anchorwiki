@@ -69,6 +69,7 @@ from kagkit.application.read_from_uc import fill_read_from  # noqa: E402
 from kagkit.application.sources import own_sources, resolve_source  # noqa: E402
 from kagkit.application.build_uc import build_kb  # noqa: E402
 from kagkit.application.changed_evidence_uc import changed_rows  # noqa: E402
+from kagkit.application.document_items_uc import what_waits  # noqa: E402
 from kagkit.application.documents_uc import Followed, document_report, file_hashes, folders_moved, follow_documents  # noqa: E402
 from kagkit.application.extract_uc import extract_sources  # noqa: E402
 from kagkit.application.fetch_uc import fetch_sources  # noqa: E402
@@ -557,6 +558,8 @@ class Update:
         if said := document_report(self.hashes, file_hashes(rows), self.followed):
             yield said
             yield from self._to_look_at(rows)
+        if said := what_waits(rows, ctx.pack).said:
+            yield f"to read: {said} -> skill add-source"
         statuses = source_status(rows, ctx.pack, self.vcs["code"], ctx.fs, self.kb_dir, self.out)
         gaps, _ = fillable_gaps(rows, ctx.pack, load_open_calls(ctx.fs, self.kb_dir), statuses)
         left = what_is_left(rows, statuses, len(gaps), self.stale)
