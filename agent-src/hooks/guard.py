@@ -10,7 +10,7 @@ Blocks:
 3. Answers that only a person gives: declaring a knowledge base public, saying that the user trusts one,
    and leaving out or taking away the check of a push (see `_said_by_a_person`); and writes by hand to
    the user's own lists.
-4. The work log: making it, confirming its lines, and changing the file of a day by hand (see `_of_the_work_log`).
+4. The work log: making it, confirming its lines, and changing the file of a day by hand (see `_as_the_plugin`).
 
 Reports, never blocks (see `judge_agent_start`):
 5. Starting a knowledge-base agent that is told to read code without naming the gaps it is for.

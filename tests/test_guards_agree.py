@@ -92,7 +92,7 @@ class AgreeTest(_Both):
         for verb, wanted in (("init", True), ("confirm k3f9", True), ("auto on", True), ("share k3f9 --to @team", False), ("repos add ../shop", False), ("index", False)):
             given = {"command": f"uv run {OURS}/log.py {verb}"}
             with self.subTest(verb):
-                self.assertEqual([bool(guard._of_the_work_log("Bash", given, str(self.kb))), bool(plugin_guard.judge("Bash", given, str(self.kb)))], [wanted, wanted])
+                self.assertEqual([bool(guard._as_the_plugin("Bash", given, str(self.kb))), bool(plugin_guard.judge("Bash", given, str(self.kb)))], [wanted, wanted])
 
     def test_no_line_holds_the_guard_up(self) -> None:
         """A hook that takes longer than its 10 seconds is ended, and the call goes on unguarded."""
