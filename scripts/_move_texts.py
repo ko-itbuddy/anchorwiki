@@ -96,7 +96,7 @@ class OriginalsHere:
                                   kb_dir=str(kb_dir), dump_dir=str(dumps), closed=closed)
             with codec.look(str(dumps)) as look:
                 texts = {str(row["chunk_id"]): row["text"] for row in look.find("chunk")}
-        return texts, {one.source: one.reason for one in outcome.tried}
+        return texts, dict(outcome.why)
 
     def _not_accepted(self, sources: Collection[Mapping[str, Any]], named: Collection[str]) -> dict[str, str]:
         """The named sources that stay closed. UntrustedRepositoryError for any other that the user has not accepted, all at once."""

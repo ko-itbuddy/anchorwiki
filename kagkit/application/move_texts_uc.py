@@ -12,7 +12,7 @@ from collections.abc import Collection, Mapping, Sequence
 from dataclasses import asdict, dataclass, replace
 from typing import Any, Protocol
 
-from kagkit.domain.not_seen import OTHER_TEXT, closed_passage
+from kagkit.domain.not_seen import OTHER_TEXT, closed_passage, counted
 from kagkit.domain.redaction import mask_values
 
 NOTE = "texts.json"  # in `.state/move/`: what to say of the texts, for the run after one that was stopped before kb.toml was written
@@ -31,7 +31,7 @@ class Originals(Protocol):
         afterwards; nothing where no database outlives the command."""
 
     def read_again(self, files: Files, named: Collection[str]) -> tuple[dict[str, str | None], dict[str, str]]:
-        """(passage -> its text, read from the original and proved, source -> why some of its texts are not there). `files` hold no text.
+        """(passage -> its text, read from the original and proved, passage -> why its text is not there). `files` hold no text.
         A source in `named` that the user has not accepted stays closed; any other such one stops everything."""
 
 
@@ -75,12 +75,12 @@ def settle_texts(originals: Originals, passages: Sequence[Row], old: Files, new:
     for row in passages:
         if found.get(str(row["chunk_id"])) != row["text"]:
             rows.setdefault(str(row["source"]), []).append(row)
-    left = [Left(source, len(rows[source]), of[source], _why(rows[source], found, why.get(source, _NOT_READ))) for source in sorted(rows)]
+    left = [Left(source, len(rows[source]), of[source], _why(rows[source], found, why)) for source in sorted(rows)]
     if missed := [one for one in left if one.source not in named]:
         shut = {one.source: [row for row in rows[one.source] if closed_passage(row)] for one in missed}
         others = {one.source: [row for row in rows[one.source] if not closed_passage(row)] for one in missed}
         raise TextsLeft(
-            [line for one in missed if others[one.source] for line in _listed(one, others[one.source])],
+            [line for one in missed if (away := others[one.source]) for line in _listed(replace(one, reason=_why(away, found, why)), away)],
             [line for one in missed if shut[one.source] for line in _listed(replace(one, reason=_BY_NAME), shut[one.source])],
             [one.source for one in missed])
     if any(here.get(str(row["chunk_id"])) != row["text"] for one in left for row in rows[one.source]):
@@ -91,10 +91,12 @@ def settle_texts(originals: Originals, passages: Sequence[Row], old: Files, new:
     return Texts(len(passages) - sum(one.count for one in left), tuple(left))
 
 
-def _why(rows: Sequence[Row], found: Mapping[str, str | None], why: str) -> str:
-    if all(map(closed_passage, rows)):
-        return _BY_NAME
-    return OTHER_TEXT if any(found.get(str(row["chunk_id"])) is not None for row in rows) else why
+def _why(rows: Sequence[Row], found: Mapping[str, str | None], why: Mapping[str, str]) -> str:
+    def of(row: Row) -> str:
+        key = str(row["chunk_id"])
+        return _BY_NAME if closed_passage(row) else OTHER_TEXT if found.get(key) is not None else why.get(key, _NOT_READ)
+
+    return counted(Counter(map(of, rows)))
 
 
 def _listed(left: Left, rows: Sequence[Row]) -> list[str]:
@@ -107,7 +109,9 @@ def _listed(left: Left, rows: Sequence[Row]) -> list[str]:
 
 def _file(row: Row) -> str:
     place = json.loads(str(row["locator_json"]))
-    return next((str(place[part]) for part in _NAMES_A_FILE if place.get(part)), "a place that names no file")
+    file = next((str(place[part]) for part in _NAMES_A_FILE if place.get(part)), "a place that names no file")
+    part = closed_passage(row)
+    return f"{file} (because of {part!r})" if part and part != file.rpartition("/")[2] else file
 
 
 def texts_said(texts: Texts) -> list[str]:

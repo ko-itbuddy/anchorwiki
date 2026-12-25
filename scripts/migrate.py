@@ -131,8 +131,8 @@ def _move_format(kb: str, answers_file: str | None = None, without: Sequence[str
                   "may stand where they were:", file=sys.stderr)
             for line in left.closed:
                 print(one_line(line), file=sys.stderr)
-            print("Move without their texts first, as said below. Then give each of these documents another name in its repository, commit "
-                  "and push it, and run update.py: the text is read under the new name", file=sys.stderr)
+            print("Move without their texts first, as said below. Then give each of these files, or the folder that is named beside it, another "
+                  "name in its repository, commit and push it, and run update.py: the text is read under the new name", file=sys.stderr)
         print(f"{'Or let' if left.said else 'Let'} these texts leave the files: they stay in the database and the backup of this computer, and other "
               f"computers will not have them. For that run this{command(answers_file, [*without, *left.sources])}", file=sys.stderr)
         print(HISTORY, file=sys.stderr)

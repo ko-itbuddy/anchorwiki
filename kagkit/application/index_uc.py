@@ -9,7 +9,7 @@ from dataclasses import dataclass, field, replace
 from typing import Any
 
 from kagkit.application.sources import own_sources, resolve_source
-from kagkit.domain.code_files import without_reader
+from kagkit.domain.code_files import map_reads, without_reader
 from kagkit.domain.index_type import INDEX
 from kagkit.domain.model import TOOL_CHECKED, Rows, Source, SourceUnreachableError, canonical_json
 from kagkit.domain.node_id import new_id
@@ -166,7 +166,8 @@ class SourceStatus:
     mixed: tuple[str, ...] = ()  # kinds that were read from the wrong files
     not_read: dict[str, str] = field(default_factory=dict)  # code file -> its language, which no reader understands
     own_reader: str = ""  # the program of the user that reads it, in the words of kb.toml
-    cited: bool = False  # some row has its evidence there
+    left_out: int = 0  # files that AnchorWiki could read, of a source that a program of the user reads
+    cited: bool = False  # some row that is not refuted has its evidence there
 
     @property
     def problem(self) -> str:
@@ -177,7 +178,7 @@ class SourceStatus:
             return f"{self.source}: kb.toml [own_reader] says that it is read by {self.own_reader!r}, and no row cites it"
         if not self.indexed and not self.own_reader:
             return f"{self.source}: not indexed"
-        if self.mixed:
+        if self.mixed and not self.own_reader:
             return (
                 f"{self.source}: {', '.join(self.mixed)} read by a version that mixed up files whose path"
                 " repeats the name of the source folder"
@@ -243,7 +244,7 @@ def source_status(
         Counter(first.get(f"edge:{e['src']}|{e['rel']}|{e['dst']}") for e in sound if e["rel"] in rels)
         for rels in (("requests",), ("calls", "overrides"), ("uses_component",))
     )
-    cited = {str(e["source"]) for e in rows.table("evidence")}
+    cited = {str(e["source"]) for e in without_refuted(rows).table("evidence")} if own_reader else set()
     indexes: dict[str, dict[str, Any]] = {}
     gaps: dict[str, Counter[str]] = {}
     unreviewed: Counter[str] = Counter()
@@ -278,30 +279,33 @@ def source_status(
             continue
         name = str(raw["name"])
         found.append(replace(
-            _state_now(raw, indexes.get(name, {}), vcs, fs, kb_dir, (unreached or {}).get(name, "")),
+            _state_now(raw, indexes.get(name, {}), vcs, fs, kb_dir, (unreached or {}).get(name, ""), own := (own_reader or {}).get(name, "")),
             links=links[name],
             calls=calls[name],
             components=components[name],
             open_gaps={k: n for k, n in sorted(gaps.get(name, Counter()).items()) if n > 0},
             drawn_by={k: drawn.get(name, Counter())[k] for k in ("tool", "model", "person")},
             unreviewed=unreviewed[name],
-            own_reader=(own_reader or {}).get(name, ""),
+            own_reader=own,
             cited=name in cited,
         ))
     return found
 
 
-def _state_now(raw: Mapping[str, Any], index: Mapping[str, Any], vcs: VersionControl, fs: WorkspaceFS, kb_dir: str, error: str = "") -> SourceStatus:
+def _state_now(raw: Mapping[str, Any], index: Mapping[str, Any], vcs: VersionControl, fs: WorkspaceFS, kb_dir: str, error: str = "", own_reader: str = "") -> SourceStatus:
     """Of one code source: its index (empty: never read) beside its latest commit, without what is counted over all rows."""
     src = resolve_source(raw, kb_dir, fs)
     tip = tree = ""
     mixed: list[str] = []
     not_read: dict[str, str] = {}
+    left_out = 0
     try:
         if not error:
             tip = vcs.head(src)
             tree = vcs.blob_sha(src, tip, "")
-            not_read = without_reader(vcs.list_files(src, tip))
+            files = vcs.list_files(src, tip)
+            not_read = without_reader(files)
+            left_out = sum(map(map_reads, files)) if own_reader else 0
     except (RuntimeError, OSError) as exc:
         error = str(exc)
     if index and not error and (kinds := mixed_up(index)):
@@ -321,6 +325,7 @@ def _state_now(raw: Mapping[str, Any], index: Mapping[str, Any], vcs: VersionCon
         error=error,
         mixed=tuple(mixed),
         not_read=not_read,
+        left_out=left_out,
     )
 
 

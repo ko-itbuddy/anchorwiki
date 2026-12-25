@@ -19,6 +19,7 @@ from kagkit.domain.model import Rows
 from kagkit.domain.not_seen import (
     closed_because,
     closed_name,
+    closed_passage,
     FILE_GONE,
     FOLDER_AWAY,
     NO_RULE,
@@ -48,6 +49,7 @@ VERSIONS, AT_ONCE = 100, 10  # how many versions of a document are looked throug
 class TextsOutcome:
     kept: int = 0
     tried: tuple[Tried, ...] = ()  # one for each source that misses a text now
+    why: Mapping[str, str] = field(default_factory=dict)  # id of a passage that misses its text -> why
 
 
 @dataclass
@@ -66,7 +68,7 @@ class _Reading:
         return max(Counter(str(row["locator_json"]) for row in self.stored.rows.table("chunk")).values(), default=1)
 
     def blobs(self) -> set[str]:
-        return {_blob(row) for row in self.rows}
+        return {_blob(row) for row in self.rows if not closed_passage(row)}
 
     def by_file(self, part: str) -> dict[str, list[Row]]:
         """The passages of each file; `part` of a locator names it, or of an anchor. "" for those that name none."""
@@ -210,13 +212,16 @@ def bring_texts(
         before = {one.source: one for one in look.texts_tried()}
         settings = fs.read_kb_config(kb_dir).personal if fs.exists(fs.join_path(kb_dir, "kb.toml")) else Settings()
         tried: list[Tried] = []
+        why: dict[str, str] = {}
         readings: list[_Reading] = []
         for name, rows in sorted(missing.items()):
             opened = _open(look, name, rows, fs, pack, vcs_by_kind, adapters, settings, kb_dir, closed)
             if isinstance(opened, str):
                 tried.append(Tried(name, "", opened, len(rows)))
+                why.update({str(row["chunk_id"]): opened for row in rows})
             elif not again and (last := before.get(name)) and (last.state, last.count) == (_state(opened, rows), len(rows)):
                 tried.append(last)
+                why.update({str(row["chunk_id"]): last.reason for row in rows})
             else:
                 readings.append(opened)
         _read_code([one for one in readings if one.at.kind == "code"], git)
@@ -225,11 +230,12 @@ def bring_texts(
                 one.cut_files(git)
     for one in readings:
         if left := [row for row in one.rows if row["chunk_id"] not in one.texts]:
-            reasons = Counter(one.why[row["chunk_id"]] for row in left)
-            tried.append(Tried(one.at.src.name, _state(one, left), counted(reasons), len(left)))
+            reasons = {str(row["chunk_id"]): one.why[row["chunk_id"]] for row in left}
+            tried.append(Tried(one.at.src.name, _state(one, left), counted(Counter(reasons.values())), len(left)))
+            why.update(reasons)
     texts = {key: text for one in readings for key, text in one.texts.items()}
     kept = keeper.keep_texts(dump_dir, texts, tried) if texts or any(before.get(one.source) != one for one in tried) else 0
-    return TextsOutcome(kept, tuple(sorted(tried, key=lambda one: one.source)))
+    return TextsOutcome(kept, tuple(sorted(tried, key=lambda one: one.source)), why)
 
 
 def _open(
