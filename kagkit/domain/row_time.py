@@ -12,7 +12,7 @@ from kagkit.domain.model import INT_COLUMNS, SIDE_SPECS, Rows
 from kagkit.domain.row_hash import content_key, key_as_said, row_key_for_row
 from kagkit.domain.signs import is_hex, is_number
 from kagkit.domain.source_date import EXACT, UNKNOWN
-from kagkit.domain.table_files import path_of
+from kagkit.domain.table_files import IN_PARTS, path_of
 
 _FORMAT = "%Y-%m-%dT%H:%M:%SZ"  # UTC, whole seconds: the order of the texts is the order of the times
 
@@ -26,7 +26,14 @@ def _is_said(value: str) -> bool:
 # Git keeps the lines of both sides of a merge. A bare repository, as a server has, does not read this file.
 # Reviews are only ever added, so git may keep the lines of both sides by itself. Not those of evidence: a line that a person has
 # taken out would come back.
-MERGE_ATTRIBUTES = "".join(f"{path_of(table)} merge=union\n" for table in (*SIDE_SPECS, "review"))
+_JOINED = (*SIDE_SPECS, "review")
+MERGE_ATTRIBUTES = "".join(f"{path_of(table)} merge=union\n" for table in _JOINED)
+
+
+def merge_lines(dump_format: str) -> list[str]:
+    """The lines that `dumps/.gitattributes` needs. A table that lies in parts is joined as one that does not."""
+    in_parts = [f"{path_of(f'{table}/*')} merge=union" for table in _JOINED] if dump_format in IN_PARTS else []
+    return [*MERGE_ATTRIBUTES.splitlines(), *in_parts]
 
 
 # Not the key of a row. That this line is there says that git has nothing more to tell about the rows: their
@@ -35,10 +42,10 @@ MERGE_ATTRIBUTES = "".join(f"{path_of(table)} merge=union\n" for table in (*SIDE
 SINCE = "kb:times_since"
 
 
-def with_merge_attributes(text: str) -> str:
+def with_merge_attributes(text: str, dump_format: str = "sqldump-4") -> str:
     """The content of a `.gitattributes` with what is missing of ours."""
     lines = text.splitlines()
-    return "\n".join([*lines, *(line for line in MERGE_ATTRIBUTES.splitlines() if line not in lines)]) + "\n"
+    return "\n".join([*lines, *(line for line in merge_lines(dump_format) if line not in lines)]) + "\n"
 
 
 def as_text(moment: datetime) -> str:

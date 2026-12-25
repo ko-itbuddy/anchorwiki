@@ -25,7 +25,7 @@ from kagkit.domain import tsid
 from kagkit.domain.redaction import mask_values
 from kagkit.domain.model import TABLE_ORDER, DumpLine, Rows, canonical_json, local_columns, normalize_row
 from kagkit.domain.row_hash import latest_verdicts
-from kagkit.domain.row_time import MERGE_ATTRIBUTES, with_merge_attributes
+from kagkit.domain.row_time import merge_lines, with_merge_attributes
 from kagkit.domain.row_uids import COLUMN as UID
 from kagkit.domain.row_uids import Maker, first_key, key_of
 from kagkit.domain.shell_words import in_powershell, quoted
@@ -239,13 +239,13 @@ def _moved(
     ]
 
 
-def fill_in_merge_lines(fs: WorkspaceFS, kb_dir: str) -> bool:
+def fill_in_merge_lines(fs: WorkspaceFS, kb_dir: str, dump_format: str) -> bool:
     """Without them git stops at these files in every merge. Whether one was missing."""
     path = fs.join_path(kb_dir, "dumps", ".gitattributes")
     there = fs.read_text(path) if fs.exists(path) else ""
-    missing = not set(MERGE_ATTRIBUTES.splitlines()) <= set(there.splitlines())
+    missing = not set(merge_lines(dump_format)) <= set(there.splitlines())
     if missing:
-        fs.write_text(path, with_merge_attributes(there))
+        fs.write_text(path, with_merge_attributes(there, dump_format))
     return missing
 
 
@@ -261,11 +261,11 @@ def move_format(
 
     if stored_as == NEW_FORMAT:
         with wiki.locked():
-            filled = fill_in_merge_lines(fs, kb_dir)
+            filled = fill_in_merge_lines(fs, kb_dir, NEW_FORMAT)
         return ["ok migrate --format filled in dumps/.gitattributes: commit it" if filled else "ok migrate --format nothing to do"]
 
     def switch() -> None:
-        fill_in_merge_lines(fs, kb_dir)
+        fill_in_merge_lines(fs, kb_dir, NEW_FORMAT)
         set_codec(fs, kb_dir, NEW_FORMAT)  # last: until here every other command says that the KB has to be moved
 
     with wiki.locked():

@@ -32,6 +32,7 @@ from kagkit.application.removal_uc import delete_rows, purge_rows, restore_rows 
 from kagkit.domain.model import DumpFormatError, Rows  # noqa: E402
 from kagkit.domain.peers import ListedKB  # noqa: E402
 from kagkit.domain.redaction import stored_values  # noqa: E402
+from kagkit.domain.row_time import with_merge_attributes  # noqa: E402
 from kagkit.domain.table_files import digits_of, name_of, names_of, path_of, table_of  # noqa: E402
 from kagkit.domain.table_parts import divided, laid_out  # noqa: E402
 from tests.living_codec import said_by_files  # noqa: E402
@@ -109,6 +110,11 @@ class PartsCase(unittest.TestCase):
     def there(self) -> Computer:
         """Another computer, which has not seen these files."""
         return Computer(Path(tempfile.mkdtemp(dir=self.home)), self.files)
+
+    def change(self, name: str = "a", summary: str = "another") -> None:
+        with self.here.codec.change(str(self.files)) as unit:
+            unit.put("node", [{**unit.get("node", (f"fn.{name}",)), "summary": summary}])
+            self.assertEqual(unit.keep(), ())
 
     def errors(self) -> list[str]:
         return SqlDumpCodec(FORM).check_format(str(self.files))
@@ -266,11 +272,6 @@ class WritingTest(PartsCase):
     def hash(self) -> str:
         with self.here.database.reading() as conn:
             return content_hash(conn)
-
-    def change(self, name: str = "a", summary: str = "another") -> None:
-        with self.here.codec.change(str(self.files)) as unit:
-            unit.put("node", [{**unit.get("node", (f"fn.{name}",)), "summary": summary}])
-            self.assertEqual(unit.keep(), ())
 
     def test_one_file_becomes_many_and_the_other_way_round(self) -> None:
         self.change()
@@ -436,6 +437,28 @@ class HistoryTest(PartsCase):
     def commit(self, who: str) -> None:
         git(self.files.parent, "add", "-A", "dumps")
         subprocess.check_call(["git", "-c", f"user.name={who}", "-c", "user.email=x@example.invalid", "commit", "-qm", who], cwd=self.files.parent)
+
+    def test_git_joins_the_parts_that_two_branches_added_to(self) -> None:
+        folder = self.files.parent
+        (self.files / ".gitattributes").write_text(with_merge_attributes("", FORM), encoding="utf-8")
+        git(folder, "init", "-q", "-b", "main")
+        with limit(SMALL):
+            self.change("b", "")
+            self.commit("first")
+            for branch, name in (("other", "b"), ("main", "n1")):
+                git(folder, "checkout", "-q", *(["-b"] if branch == "other" else []), branch)
+                self.change(name, branch)
+                self.commit(branch)
+            git(folder, "-c", "user.name=a", "-c", "user.email=a@example.invalid", "merge", "-q", "--no-edit", "other")
+            nodes = self.here.rows()
+            self.assertEqual([nodes.get("node", (f"fn.{name}",))["summary"] for name in ("b", "n1")], ["other", "main"])
+            self.assertEqual(self.errors(), [])
+
+    def test_the_lines_that_git_joins_by_are_those_of_the_format(self) -> None:
+        said = with_merge_attributes("*.sql text\n", FORM).splitlines()
+        self.assertIn("review/*.sql merge=union", said)
+        self.assertNotIn("evidence/*.sql merge=union", said)
+        self.assertEqual([line for line in with_merge_attributes("").splitlines() if "/" in line], [])
 
     def test_who_and_when_before_and_after_the_division(self) -> None:
         git(self.files.parent, "init", "-q", "-b", "main")

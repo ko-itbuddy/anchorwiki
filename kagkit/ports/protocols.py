@@ -43,6 +43,7 @@ class DumpCodec(Protocol):
     name: str
     tables: tuple[str, ...]
     """The tables of the format of this KB. Rows of another one cannot be written to it."""
+    dump_format: str
 
     def locked(self, dump_dir: str) -> AbstractContextManager[bool]: ...
     def look(self, dump_dir: str, *tables: str) -> AbstractContextManager[Look]:

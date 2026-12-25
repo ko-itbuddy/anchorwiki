@@ -73,7 +73,7 @@ The originals are the SQL files in `kb/dumps/`. `kb.db` can be rebuilt from thos
 
 These SQL files hold where each passage stands, its checksum and a summary. A summary can be the first sentence of the original (up to 200 letters). Whether the text itself goes in depends on `codec` in `kb.toml`.
 
-- `sqldump-5`: the text of passages does not go in. Each computer reads it from the original, so whoever takes this wiki needs the originals too. When they cannot be read, the answer and `check.py` say that passages have no text here, with the sources and the reason.
+- `sqldump-5`: the text of passages does not go in. Each computer reads it from the original, so whoever takes this wiki needs the originals too. When they cannot be read, the answer and `check.py` say that passages have no text here, with the sources and the reason. A table of more than 8 MiB is divided into several files in `dumps/<table>/`; commit the whole folder.
 - `sqldump-4`: the text of passages goes in as well. `uv run scripts/migrate.py --format --kb <dir>` moves the wiki to `sqldump-5` and takes it out.
 
 Text that was committed once stays in the git history.

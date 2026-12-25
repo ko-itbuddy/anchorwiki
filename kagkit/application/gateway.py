@@ -230,7 +230,7 @@ def init_kb(
     keep_out_of_git(fs, kb_dir)
 
     attributes = fs.join_path(dump_dir, ".gitattributes")
-    fs.write_text(attributes, with_merge_attributes(fs.read_text(attributes) if fs.exists(attributes) else ""))
+    fs.write_text(attributes, with_merge_attributes(fs.read_text(attributes) if fs.exists(attributes) else "", codec_name))
 
 
 def same_place(item: Mapping[str, Any]) -> tuple[str, str]:

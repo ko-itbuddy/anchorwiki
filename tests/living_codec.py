@@ -32,7 +32,7 @@ from kagkit.ports.rows import Change, Key, Look, Why
 from tests.rows_contract import CLOCK, PACK, ROOT
 
 _FIELD_TYPES = {str: "text", bool: "bool", int: "int", float: "float"}
-_OF_THE_FILES = ("name", "tables", "attaches", "screen", "settled", "parse_table")  # asked without a folder
+_OF_THE_FILES = ("name", "tables", "dump_format", "attaches", "screen", "settled", "parse_table")  # asked without a folder
 
 
 def format_of(dump_dir: str) -> str:

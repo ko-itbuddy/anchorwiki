@@ -77,7 +77,7 @@ _TOO_MUCH = "this changes a kb.toml in more steps, or makes it longer, than is f
 _TOO_LATE = "this call was not judged in time, so it is not let through; write it shorter or in parts"
 
 _PROTECTED_WRITE_RE = re.compile(
-    r"(?:^|/)(?:dumps/[^/\s'\";]+|kb\.db[^\s'\";]*|\.state/jsonstore\.json|packs/[^/\s'\";]+/migrations/[^/\s'\";]+)$"
+    r"(?:^|/)(?:dumps/(?:[^/\s'\";]+/)*[^/\s'\";]+|kb\.db[^\s'\";]*|\.state/jsonstore\.json|packs/[^/\s'\";]+/migrations/[^/\s'\";]+)$"
 )
 _PROTECTED_WRITE_IN_CMD_RE = re.compile(
     r"(?:^|[\s/'\"=])(?:dumps/|kb\.db[^\s'\";]*|\.state/jsonstore\.json|packs/[^/\s'\";]+/migrations/[^\s'\";]+)"
