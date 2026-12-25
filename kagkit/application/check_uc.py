@@ -281,9 +281,10 @@ def _sources_indexed(
     if code_vcs is None:
         return CheckResult("C15_sources_indexed", False, "empty input (no version control)")
     statuses = source_status(rows, pack, code_vcs, fs, kb_dir, unreached, own_reader)
-    parsed = [s.source for s in statuses if s.parsed]
+    read_by_us = [s for s in statuses if not s.own_reader]
+    parsed = [s.source for s in read_by_us if s.parsed]
     missing = [s.problem for s in statuses if s.problem]
-    missing += [text for s in statuses for text in s.other_versions(server_versions)]
+    missing += [text for s in read_by_us for text in s.other_versions(server_versions)]
     missing += [
         f"{name}: read by parsing without its language server, and kb.toml [fallback_ok] gives no reason for it"
         for name in parsed
@@ -300,13 +301,14 @@ def _sources_indexed(
     found = missing + behind
     counts = f"open gaps={n_gaps}" + (f", read without a language server={len(parsed)}" if parsed else "")
     detail = "; ".join([*found[:5], fix]) if found else f"{len(statuses)} ({counts})"
-    read_by_us = [s for s in statuses if not s.own_reader]
+    look = [f"kb.toml [own_reader] names {name!r}, which is no registered code source" for name in sorted(own_reader.keys() - {s.source for s in statuses})]
+    look += [f"{s.source}: AnchorWiki can read {s.left_out} of its files, and [own_reader] leaves them out" for s in statuses if s.left_out]
     if not found:
         detail += "".join(f"; {s.source} is read by {s.own_reader!r}" for s in statuses if s.own_reader)
     if not found and read_by_us and not any(rule.source_kind == "code" for rule in pack.extractors):
         detail += f"; pack {pack.name!r} has no extractor for code, so no function is known unless map.py read it"
     red = bool(missing) or (merge_gate and bool(behind))
-    return CheckResult("C15_sources_indexed", not red, detail, warning=bool(behind or parsed))
+    return CheckResult("C15_sources_indexed", not red, "; ".join([*look[:5], detail]), warning=bool(behind or parsed or look))
 
 
 def _hand_relations(

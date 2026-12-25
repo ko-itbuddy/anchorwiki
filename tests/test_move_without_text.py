@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import contextlib
 import io
+import json
 import os
 import re
 import shutil
@@ -23,9 +24,9 @@ for entry in (str(ROOT), str(ROOT / "tests")):
 import tests  # noqa: E402,F401 - settings of its own
 from kagkit.adapters.codec import journal  # noqa: E402
 from kagkit.application import move_format_uc, move_texts_uc  # noqa: E402
-from kagkit.application.move_texts_uc import HISTORY  # noqa: E402
+from kagkit.application.move_texts_uc import HISTORY, TextsLeft, settle_texts  # noqa: E402
 from kagkit.domain.model import TABLE_ORDER  # noqa: E402
-from kagkit.domain.not_seen import OTHER_TEXT  # noqa: E402
+from kagkit.domain.not_seen import FILE_GONE, OTHER_TEXT  # noqa: E402
 from kagkit.domain.pack_schema import EvidenceKindSpec  # noqa: E402
 from kagkit.domain.shell_words import quoted  # noqa: E402
 from scripts import _move_texts, _wiring, migrate  # noqa: E402
@@ -262,6 +263,17 @@ class NamesThatStayClosedTest(_Wiki):
         self.assertIn("Put the originals back", away)
         self.assertIn("source 't'", closed)
         self.assertNotIn("source 's'", closed)
+
+    def test_each_list_counts_only_the_reasons_of_its_own(self) -> None:
+        here = [{"chunk_id": name, "source": "t", "text": name, "locator_json": json.dumps({"path": path}), "anchor_json": "{}"}
+                for name, path in (("a", NOTE), ("b", "guide/gone.md"), ("c", "conf/" + Path(NOTE).stem + "/notes.md"), ("d", "guide/there.md"))]
+        originals = mock.Mock()
+        originals.read_again.return_value = ({"d": "d"}, {"a": "its name", "b": FILE_GONE, "c": "its name"})
+        with self.assertRaises(TextsLeft) as left:
+            settle_texts(originals, here, {}, {}, ())
+        self.assertEqual(left.exception.said, [f"source 't': 1 of 4 did not come back: {FILE_GONE}", "  guide/gone.md: 1"])
+        self.assertIn("source 't': 2 of 4 did not come back", left.exception.closed[0])
+        self.assertIn(f"(because of '{Path(NOTE).stem}')", "\n".join(left.exception.closed))
 
     def test_without_its_text_the_wiki_moves(self) -> None:
         code, out, err = self.move("--without-text-of", "t")

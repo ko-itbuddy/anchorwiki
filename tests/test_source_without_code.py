@@ -10,6 +10,7 @@ import sys
 import tempfile
 import tomllib
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from unittest import mock
 
@@ -19,6 +20,8 @@ for folder in (ROOT, ROOT / "tests"):
         sys.path.insert(0, str(folder))
 
 import tests  # noqa: E402, F401 - settings of its own
+from kagkit.application import check_uc  # noqa: E402
+from kagkit.application.index_uc import SourceStatus  # noqa: E402
 from tests.living_codec import WikiCodec  # noqa: E402
 from folders import remove_tree  # noqa: E402
 from old_form import commit  # noqa: E402
@@ -136,6 +139,23 @@ class TestSourceWithoutCode(unittest.TestCase):
         self.source("other", {"tax.cob": "       PROGRAM-ID. TAX.\n"})
         self.assertRegex(self.c15(), r"^FAIL .*other: not indexed")
         self.assertNotIn("ledger", self.c15())
+
+    def test_what_our_readers_could_read_is_named(self) -> None:
+        self.source("ledger", {"pay.cob": "       PROGRAM-ID. PAY.\n", "pay.py": "def pay():\n    return 1\n"})
+        self.settle('ledger = "tools/read_ledger.py"\nleger = "tools/read_ledger.py"')
+        said = self.c15()
+        self.assertIn("ledger: AnchorWiki can read 1 of its files, and [own_reader] leaves them out", said)
+        self.assertIn("[own_reader] names 'leger', which is no registered code source", said)
+
+    def test_how_a_reader_of_ours_read_it_does_not_count_any_more(self) -> None:
+        self.source("tool", {"load.py": "def load():\n    return 1\n"})
+        old = SourceStatus("tool", "main", tip="a", indexed="a", methods={"calls": "parse"}, mixed=("calls",), cited=True)
+        own = replace(old, own_reader="tools/read.py")
+        self.assertIn("mixed up files", old.problem)
+        self.assertEqual(own.problem, "")
+        for status, ok in ((old, False), (own, True)):
+            with mock.patch.object(check_uc, "source_status", return_value=[status]):
+                self.assertEqual(self.c15().startswith("ok"), ok)
 
     def test_a_program_of_the_user_needs_its_name(self) -> None:
         self.settle('ledger = " "')
