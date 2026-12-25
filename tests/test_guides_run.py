@@ -34,6 +34,7 @@ NOT_RUN = {
     "origin/main": "needs a server", " switch ": "names a branch of the reader", "<": "holds a value of the reader",
     "scripts/anc.py": "installs programs", "scripts/ddl.py": "needs the language servers", "scripts/map.py": "needs the language servers",
     "bookshop/": "needs the language servers", "bind.web//api": "a gap of that map", "--row-key": "a person answers", "scripts/eval.py --kb ../": "the questions of the reader", "scripts/review.py next --filled": "needs the map",
+    "git remote set-branches": "tests/test_doctor.py runs these four", "git checkout main": "the same", "git pull": "needs a server",
 }
 
 

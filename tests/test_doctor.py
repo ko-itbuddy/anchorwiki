@@ -25,6 +25,8 @@ import tests  # noqa: E402, F401 - settings of its own
 from kagkit import __version__  # noqa: E402
 from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.adapters.program import shim_target, starter, version_in  # noqa: E402
+from kagkit.adapters.vcs.git_env import run_git  # noqa: E402
+from kagkit.domain.model import UntrustedRepositoryError  # noqa: E402
 from kagkit.domain.versions_fit import NOTE, TO_PUBLISHED, WRONG, Finding, Shim, is_older, judge_guard, judge_kb, judge_manifests, judge_shim  # noqa: E402
 from scripts import add_source, anc, check, default, doctor, extract, fetch, init, lsp, push_check  # noqa: E402
 from scripts._python import python_too_old  # noqa: E402
@@ -133,6 +135,15 @@ class BranchTest(unittest.TestCase):
             self.assertEqual(git(top / "clone", "rev-parse", "HEAD"), git(server, "rev-parse", "main"))
         for guide in ("docs/guide/update.md", "docs/guide/en/update.md"):
             self.assertIn("\n".join(TO_PUBLISHED), (ROOT / guide).read_text(encoding="utf-8"), guide)
+
+    def test_a_clone_whose_settings_wait_for_the_user_ends_nothing(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            for words in (("init", "-q", "-b", "release/0.8.0"), ("config", "core.sshCommand", "ssh -i x")):
+                subprocess.run(["git", *words], cwd=folder, check=True, capture_output=True)
+            with mock.patch.object(doctor, "ROOT", Path(folder)):
+                with self.assertRaises(UntrustedRepositoryError):
+                    run_git(folder, ["symbolic-ref", "--quiet", "--short", "HEAD"])
+                self.assertEqual(doctor._git_says("symbolic-ref", "--quiet", "--short", "HEAD"), "")
 
     def test_nothing_is_said_of_other_branches(self) -> None:
         for kind, branch in (("clone", "main"), ("clone", ""), ("plugin", "release/0.8.0")):
