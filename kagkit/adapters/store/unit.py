@@ -30,12 +30,14 @@ from kagkit.adapters.store.opened import told
 from kagkit.adapters.store.refused import any_refused
 from kagkit.adapters.store.rows import Writing
 from kagkit.adapters.store.stamps import Stamp, blob_of, kept, migrations, placed, staged, untouched
+from kagkit.adapters.store.stored import passages_beside
 from kagkit.adapters.store.stored_text import unquoted
 from kagkit.adapters.store.sync import apply, difference
 from kagkit.domain import former_names
 from kagkit.domain.disclosure import KIND_COLUMNS
 from kagkit.domain.faults import ChangedMeanwhile
 from kagkit.domain.model import TABLE_ORDER, DumpState, Rows, row_pk_tuple
+from kagkit.domain.passage_time import DATES_OF_PASSAGES, document_of_passage, keys_of
 from kagkit.domain.redaction import Refusal
 from kagkit.domain.removal import Deletions
 from kagkit.domain.row_hash import parse_row_key, row_key_for_row
@@ -203,6 +205,11 @@ class LivingChange(Ending, LivingUnit):
         keys |= {key_of("source", row) for row in self._rows("source")}  # they say which other wikis may be named
         if nodes := {key[0] for key in self._new["node"]}:
             keys |= {key_of(former_names.TABLE, row) for row in self._stored(former_names.TABLE, {"node": nodes})}
+        dated = self._way.dump_format in DATES_OF_PASSAGES and bool(self._new["chunk"])
+        if dated:  # the others of their documents say whether the line of the document is true of the new ones
+            ids = {key[0] for key in self._new["chunk"]}
+            changed = [*self._stored("chunk", {"chunk_id": ids}), *(row for row in self._new["chunk"].values() if row is not None)]
+            keys |= {key_of("chunk", row) for row in passages_beside(self._conn, set(map(document_of_passage, changed)))}
         stored, seen = rows_about(self._stored, keys), rows_about(self._rows, keys)
         before, after = {}, {}
         for table, new in self._new.items():
@@ -211,10 +218,11 @@ class LivingChange(Ending, LivingUnit):
             before[table] = _sorted(table, [*others, *(had[key] for key in new if key in had)])
             after[table] = _sorted(table, [*others, *(row for row in new.values() if row is not None)])
         was, now = Rows.in_order(before), Rows.in_order(after)
-        names = set()
+        names = set[str]()
         for table, row in ((table, row) for rows in (was, now) for table in TIMED_TABLES for row in rows.table(table)):
             with suppress(ValueError):  # a name that no row can have: the rules say so
                 names.add(row_key_for_row(table, row))
+        names |= keys_of([*was.table("chunk"), *now.table("chunk")]) if dated else set()
         uids = {key: self._numbers[key] for table in TABLE_ORDER for key in (key_of(table, row) for row in was.table(table))}
         return self._state(was, uids, self.times({*names, SINCE})), now
 
