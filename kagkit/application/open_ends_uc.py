@@ -22,7 +22,7 @@ from kagkit.domain.reach import COUNTED, Thing
 from kagkit.domain.redaction import mask_tree
 from kagkit.domain.relations import IN, OPENED, OUT
 from kagkit.domain.table_access import EITHER, READ, UNBOUND, WRITE, WRITES, asks_for
-from kagkit.domain.writer_rules import GAP, MAX_CANDIDATES, OPEN
+from kagkit.domain.writer_rules import FILLED, GAP, MAX_CANDIDATES, NONE, OPEN
 from kagkit.ports.protocols import KnowledgeStore, VersionControl, WorkspaceFS
 
 FROM_CODE = frozenset({READ, *WRITES, "requests", "calls", USES_COMPONENT})  # what the map draws from code to another thing
@@ -149,6 +149,22 @@ def _open_tags(store: KnowledgeStore) -> tuple[int, list[str]]:
         waits += int(json.loads(gap.get("attrs_json") or "{}").get("waits", 1))
         places.add(_place(store, str(gap["id"])))
     return waits, sorted(places)
+
+
+def _open_calls(store: KnowledgeStore, node: str) -> tuple[int, list[str]]:
+    """(how many calls in the source of `node` could not be tied to what they call, where the first of them stands). One row stands for
+    all of a source; a call that somebody tied, or of which it was said that it calls nothing here, has a row of its own."""
+    where = Where(types=(GAP,), conditions=(Condition("rel", "in", ("calls",), (GAP,)), Condition("reason", "in", ("call-unresolved", "call-ambiguous"), (GAP,))))
+    found = [one for one in store.matching(where) if source_of(one) == source_of(node)]
+    waits, places = 0, []
+    for gap in store.neighbours(sorted(found), depth=0)[0] if found else []:
+        attrs = json.loads(gap.get("attrs_json") or "{}")
+        if attrs.get("reason") == "call-unresolved":
+            waits += int(attrs.get("waits", 1))
+            places.append(_place(store, str(gap["id"])))
+        elif attrs.get("state") in (FILLED, NONE):
+            waits -= int(attrs.get("waits", 1))
+    return (waits, sorted(places)) if waits > 0 else (0, [])
 
 
 def unread_libraries(store: KnowledgeStore, types: Collection[str], sources: Collection[str]) -> tuple[str, ...]:
@@ -292,6 +308,9 @@ def add_open_ends(relations: Sequence[dict[str, Any]], store: KnowledgeStore, pa
                 tags_told = True
                 waits, tags = _open_tags(store)
                 total, places = total + waits, sorted({*places, *tags})
+            if direction == IN and group["rel"] == "calls" and in_code:
+                waits, calls = _open_calls(store, str(one["id"]))
+                total, places = total + waits, sorted({*places, *calls})
             if places:
                 group["open"] = {"total": total, "places": places[:_NAMED]}
             of, untied = _untied_places(store, group["rel"], one, direction)
