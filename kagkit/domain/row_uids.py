@@ -122,13 +122,15 @@ def assign(
     other_row_now = {format_row_key(*key) for key, uid in result.items() if uids.get(key, uid) != uid} if moved else set()
     for table, number in NUMBERED.items():
         was, now = _by_owner(table, stored), _by_owner(table, rows)
-        for owner in sorted(now):
+        # First those that nothing happened to: a renamed row may have come from one that is still here.
+        same = {owner for owner, items in now.items() if owner not in other_row_now and was.get(owner) == items
+                and all((table, (owner, r[number])) in uids for r in items)}
+        for owner in sorted(same):
+            for r in now[owner]:
+                give((table, (owner, r[number])), uids[table, (owner, r[number])])
+        for owner in sorted(now.keys() - same):
             items = now[owner]
             earlier_owners = [o for o in (owner, *moved.get(owner, ())) if o not in other_row_now or o != owner]
-            if owner in earlier_owners and was.get(owner) == items and all((table, (owner, r[number])) in uids for r in items):
-                for r in items:
-                    give((table, (owner, r[number])), uids[table, (owner, r[number])])
-                continue
             pool = [(r, uids.get((table, (o, r[number])))) for o in earlier_owners for r in was.get(o, ())]
             returning = back_items.get((table, owner), [])
             rest = []

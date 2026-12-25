@@ -23,7 +23,7 @@ from old_form import commit, git, old_extract  # noqa: E402
 
 from kagkit.adapters.store.sqlite_store import faults_of  # noqa: E402
 from kagkit.adapters.clock import FixedClock  # noqa: E402
-from tests.living_codec import WikiCodec, write_rows  # noqa: E402
+from tests.living_codec import WikiCodec, plant_rows, write_rows  # noqa: E402
 from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
 from kagkit.adapters.store.unit import LivingChange  # noqa: E402
@@ -288,7 +288,7 @@ class MigrationTest(_Case):
         rows = kb.rows()
         refused_value = "pass" + 'word = "' + "q7Lm2Zr9" + "Tx4Vb8" + '"'
         rows.upsert("node", dict(rows.get("node", ("fn.tools.purge",)), summary=refused_value, origin="agent"))
-        kb.codec._write_locked(Path(kb.dumps), rows)
+        plant_rows(kb.dumps, rows)
         files = kb.files()
         result = kb.migrate()
         self.assertFalse(result.ok)
