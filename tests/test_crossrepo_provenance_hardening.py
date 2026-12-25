@@ -335,6 +335,8 @@ class TestCrossRepoProvenanceHardening(unittest.TestCase):
 
         # Bounded download cap
         class _FakeResp:
+            length = None  # the service announced none
+
             def read(self, n: int = -1) -> bytes:
                 return b"x" * n
 

@@ -45,7 +45,7 @@ class Wiki(unittest.TestCase):
 
         def get(url: str, headers: dict) -> dict:
             wanted = urllib.parse.parse_qs(urllib.parse.urlsplit(url).query)["fields"][0].split(",")
-            return {"key": key, "fields": {name: value for name, value in fields.items() if name in wanted}}
+            return {"key": key, "fields": {name: value for name, value in fields.items() if name in wanted or "*all" in wanted}}
 
         JiraConnector(base_url=SITE, token="fake", http_get_json=get).sync_unit(
             {"ticket_key": key}, source_name="tickets", source_dir=str(self.units))
