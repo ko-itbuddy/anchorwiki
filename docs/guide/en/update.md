@@ -183,6 +183,8 @@ git -C ../team-wiki push
 - **`update.py`** reads every source once more. If the wiki has a map, it is drawn again, which takes as long as the first time.
 - **When you see `holds personal data and was not stored`,** the document holds a value that looks like a mobile number or a resident registration number, for example. If it may be stored, write the four lines from the message into `kb.toml` and run the command again.
 - **What came from Confluence, Jira or Figma** has to be fetched once more with `connect.py ... sync`.
+- **Do not keep two versions on one computer.** 0.5.0 cannot open a wiki that was moved (`unknown codec adapter: 'sqldump-5'`), and with such a wiki on your list it cannot register a source in any other wiki either. Update a clone and a plugin together.
+- **If you installed the language server for PHP,** take it out before `update.py` with `uv run scripts/anc.py uninstall php` and get the new one with `uv run scripts/anc.py install php --yes`.
 - **Everybody else** only needs `git -C ../team-wiki pull`. Each computer reads the text of the passages from the registered originals, so these repositories have to be in their places too.
 
 ## Common messages
