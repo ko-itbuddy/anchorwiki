@@ -118,9 +118,10 @@ class ServerDefinitions:
             # Asked a second time it leaves out the files that kept the server from answering.
             server = self._servers.open(source, language, texts, routes=False) or self._servers.open(source, language, texts, routes=False)
             left_out = self._servers.left_out(source)
+            unnamed: list[str] = []
             if server is not None:
                 try:
-                    self._ask(server, {n: p for n, p in paths.items() if n not in left_out}, texts, result, differ)
+                    self._ask(server, {n: p for n, p in paths.items() if n not in left_out}, texts, result, differ, unnamed)
                 except ServerFailed:
                     pass  # its account says so; the files that are left stay as the parser read them
                 finally:
@@ -128,14 +129,22 @@ class ServerDefinitions:
             told += [f"{source}: the {u.server} language server is {u.state} ({u.reason}); its files were read by the parser alone"
                      for u in self._servers.uses()[asked:] if u.state != "used"]
             told += [f"{source}: {paths.get(n, n)} was read by the parser alone: {why}" for n, why in left_out.items() if n in paths]
+            if unnamed:
+                told.append(f"{source}: the {language} language server names nothing in {len(unnamed)} file(s) that declare something; "
+                            f"read by the parser alone: {', '.join(unnamed[:_MOST_TOLD])}{', ...' if len(unnamed) > _MOST_TOLD else ''}")
         told += differ[:_MOST_TOLD]
         if len(differ) > _MOST_TOLD:
             told.append(f"{source}: {len(differ) - _MOST_TOLD} more file(s) in which the language server and the parser differ")
         return result, told
 
-    def _ask(self, server: LanguageServer, paths: Mapping[str, str], texts: Mapping[str, str], result: dict[str, tuple[Defined, ...] | None], differ: list[str]) -> None:
+    def _ask(self, server: LanguageServer, paths: Mapping[str, str], texts: Mapping[str, str],
+             result: dict[str, tuple[Defined, ...] | None], differ: list[str], unnamed: list[str]) -> None:
         for name, path in paths.items():
-            result[path], refused, more = agreed(name, texts[name], result[path] or (), server.symbols(name))
+            defined, symbols = result[path] or (), server.symbols(name)
+            if not symbols and any(d.piece for d in defined):  # it is not ready, or leaves the file out for its size
+                unnamed.append(path)
+                continue
+            result[path], refused, more = agreed(name, texts[name], defined, symbols)
             if refused or more:
                 words = [f"only the parser finds {', '.join(refused)}"] if refused else []
                 words += [f"only the language server knows {', '.join(more)}"] if more else []

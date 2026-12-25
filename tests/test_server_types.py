@@ -24,10 +24,12 @@ from kagkit.adapters.lsp.catalog import load_catalog  # noqa: E402
 from kagkit.adapters.lsp.pool import ServerSession  # noqa: E402
 from kagkit.adapters.lsp.workspace import Workspace  # noqa: E402
 from kagkit.adapters.route_map.syntax import MissingParsers, require_parsers  # noqa: E402
-from kagkit.application.map_uc import _one_each  # noqa: E402
+from kagkit.application.map_kb_uc import MapPlan, translate  # noqa: E402
+from kagkit.application.map_uc import RouteMap, _one_each  # noqa: E402
 from kagkit.domain import signatures  # noqa: E402
-from kagkit.domain.code_facts import FileFacts  # noqa: E402
-from kagkit.domain.model import Rows, canonical_json  # noqa: E402
+from kagkit.domain.code_facts import FileFacts, SymbolFact  # noqa: E402
+from kagkit.domain.model import Rows, Source, canonical_json  # noqa: E402
+from kagkit.domain.route_map import MapConfig  # noqa: E402
 from kagkit.domain.signatures import encode, param, with_signatures  # noqa: E402
 from kagkit.ports.lsp import ServerFailed, ServerUse  # noqa: E402
 
@@ -130,6 +132,14 @@ class ServerTypes(unittest.TestCase):
         self.assertEqual([name for name in whole if whole[name] != found[name]], ["Price.of"])
         self.assertIn("refused to give some types", session.note)
 
+    def test_of_a_server_that_stops_halfway_no_type_is_kept(self) -> None:
+        for language in ("typescript", "php"):
+            with self.subTest(language):
+                alone = self.read(language, server=False)[2]
+                self.assertNotEqual(self.read(language)[2], alone)
+                _, session, facts = self.read(language, {3: "stopped by itself"})
+                self.assertEqual((facts, session.failure), (alone, "stopped by itself"))
+
     def test_a_private_value_in_a_type_of_the_server_is_not_kept(self) -> None:
         own = encode([param("a")])
         with mock.patch("kagkit.domain.signatures.find_values", return_value=["x"]):
@@ -157,6 +167,21 @@ class StoredTypes(unittest.TestCase):
 
             self.assertEqual(after([], [file]), {"f": by_server, "g": by_text})
             self.assertEqual(after([file], [file]), {"f": by_text, "g": by_text})
+
+
+    def test_a_map_that_may_not_count_on_parsing_hands_nothing_on(self) -> None:
+        """Without the server the types are missing; the rows it wrote keep them until the source is read whole again."""
+        facts = [FileFacts("a.ts", (SymbolFact("function", "f", 1, 1, signature=encode([])),))]
+        source = Source(name="s", kind="code", location="", main_branch="main", settings_json="{}")
+        plan = MapPlan({"s": (source, "c")}, MapConfig({}), frozenset(), {})
+        reader = next(r for r in READERS if r.server == "typescript")()
+        for reason, files in (("", []), ("no server in this place", [("s", "a.ts")])):
+            for state, expected in (("missing", files), ("used", [("s", "a.ts")])):
+                with self.subTest(reason=reason, state=state):
+                    found = RouteMap(facts={"s": {reader.name: facts}}, read_by={"s": {reader.name: 1}},
+                                     servers=[ServerUse("s", "typescript", "typescript", "1", state, "why")])
+                    drawn = translate(found, plan, (), {"s": reason}, {"typescript": "1"}, (reader,))
+                    self.assertEqual(list(drawn.map.defined), expected)
 
 
 if __name__ == "__main__":
