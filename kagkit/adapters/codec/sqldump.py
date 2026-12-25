@@ -42,7 +42,7 @@ from kagkit.domain.row_uids import COLUMN as UID, assign, drop_old_places, key_o
 from kagkit.domain.passage_time import DATES_OF_PASSAGES
 from kagkit.domain.row_time import as_text, by_key, line_problem, stamp
 from kagkit.domain.stale_note import Seen, note_lines, note_number, note_problem, noticed, notes_after
-from kagkit.domain.table_files import by_table, digits_of, fault, path_of, refuse_faults, table_of
+from kagkit.domain.table_files import NO_LINE, by_table, digits_of, fault, path_of, refuse_faults, table_of
 from kagkit.domain.table_parts import file_of_row, in_order
 from kagkit.ports.protocols import Attach, Clock, RowsFirst
 
@@ -160,7 +160,7 @@ def parse_line(line: str, expected_table: str) -> dict[str, Any]:
 def _parsed_line(line: str, expected_table: str) -> dict[str, Any]:
     m = _INSERT_RE.match(line)
     if not m:
-        raise ValueError("line is not canonical single-line INSERT")
+        raise ValueError(NO_LINE)
     table, cols_raw, vals_raw = m.group(1), m.group(2), m.group(3)
     if table != expected_table:
         raise ValueError(f"the row is not one of table {expected_table!r}")
@@ -403,13 +403,17 @@ def _parse_apart(files: dict[str, bytes]) -> dict[str, list[dict[str, Any]]]:
 
 def _waiting(journal: Path) -> dict[str, bytes]:
     """The files of a committed write that are not in place yet. Without the lock they can go while they are read."""
-    for _ in range(_LOOKS):
+    for left in reversed(range(_LOOKS)):
         try:
             if not _is_plain(journal / "COMMIT") or journal.is_symlink():
                 return {}
             return {name: _read_dump(path) for name, path in staged_in(journal).items() if path.is_file()}
         except FileNotFoundError:
-            time.sleep(0.05)
+            pass
+        except PermissionError:  # Windows says so of a file that is just being deleted
+            if not left:
+                raise
+        time.sleep(0.05)
     raise ValueError(f"another session is writing into {journal.parent.parent}; run this again")
 
 

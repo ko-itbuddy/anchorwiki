@@ -21,7 +21,7 @@ from kagkit.domain.model import DUMP_FORMATS, INT_COLUMNS, SIDE_SPECS, TABLE_SPE
 from kagkit.domain.row_time import line_problem
 from kagkit.domain.row_uids import COLUMN as UID, settle_lines
 from kagkit.domain.stale_note import note_problem
-from kagkit.domain.table_files import path_of
+from kagkit.domain.table_files import NO_LINE, path_of
 
 Row = dict[str, Any]
 PRESENT = "sqldump-4"
@@ -29,7 +29,6 @@ PRESENT = "sqldump-4"
 COLUMNS: dict[str, tuple[str, ...]] = {
     table: ({**TABLE_SPECS, **SIDE_SPECS}[table][0] + (() if table == "row_time" else (UID,))) for table in DUMP_FORMATS[PRESENT]
 }
-_NOT_OURS = "line is not canonical single-line INSERT"
 _NO_NUMBER = f"the line has no number ({UID}): a merge or a hand put it there"
 NO_TEXT = "the text of the passage is missing"
 HOLDS_TEXT = "the line holds the text of a passage, which this format keeps out of the files: an older program or a hand put it there"
@@ -111,7 +110,7 @@ def _end_of_text(text: str, start: int) -> int:
     while end >= 0 and text.startswith("''", end):
         end = text.find("'", end + 2)
     if end < 0:
-        raise ValueError(_NOT_OURS)
+        raise ValueError(NO_LINE)
     return end
 
 
@@ -127,7 +126,7 @@ def _text(said: str, at: int) -> tuple[str, int]:
             parts.append(line_end)
             at += 8
         else:
-            raise ValueError(_NOT_OURS)
+            raise ValueError(NO_LINE)
         if not said.startswith(" || ", at):
             return "".join(parts), at
         at += 4
@@ -148,13 +147,13 @@ def _values(said: str) -> list[Any]:
             raw = said[at:end if end >= 0 else len(said)]
             digits = raw.removeprefix("-")
             if not (digits.isascii() and digits.isdigit() and len(digits) < 20):  # SQLite holds numbers of 19 digits
-                raise ValueError(_NOT_OURS)
+                raise ValueError(NO_LINE)
             value, at = int(raw), at + len(raw)
         values.append(value)
         if at == len(said):
             return values
         if not said.startswith(", ", at):
-            raise ValueError(_NOT_OURS)
+            raise ValueError(NO_LINE)
         at += 2
 
 
@@ -163,12 +162,12 @@ def _said(table: str, line: str, columns: tuple[str, ...]) -> list[Any]:
     if not line:
         raise ValueError("blank line not allowed in dump")
     if not line.endswith(");"):
-        raise ValueError(_NOT_OURS)
+        raise ValueError(NO_LINE)
     if not line.startswith(head := _head(table, columns)):
         if any(line.startswith(f'INSERT INTO "{other}" (') for other in COLUMNS if other != table):
             raise ValueError(f"the row is not one of table {table!r}")
         if not line.startswith(f'INSERT INTO "{table}" ('):
-            raise ValueError(_NOT_OURS)
+            raise ValueError(NO_LINE)
         if columns[-1] == UID and line.startswith(_head(table, columns[:-1])):
             raise ValueError(_NO_NUMBER)
         if columns != COLUMNS[table] and line.startswith(_head(table, COLUMNS[table])):
@@ -191,7 +190,7 @@ def _number(said: Any) -> int:
 def _taken(table: str, number: int, line: str, writer: _Writer) -> Taken:
     values = _said(table, line, writer.columns)
     if writer.line(values) != line:
-        raise ValueError(_NOT_OURS)
+        raise ValueError(NO_LINE)
     held = dict(zip(writer.columns, values, strict=True))
     row = {c: held.get(c) for c in COLUMNS[table]}  # None: the file does not say it
     if table == "row_time":

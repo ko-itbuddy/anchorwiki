@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Any
 
 from kagkit.adapters.codec.deletions import TABLE as DELETIONS, nodes_of
+from kagkit.adapters.codec.on_disk import leads_away
 from kagkit.adapters.codec.sqldump import rows_in
 from kagkit.adapters.peers import read_list
 from kagkit.adapters.seen_kbs import seen
@@ -202,7 +203,7 @@ def _names(dumps: Path, known: tuple[str, ...]) -> list[str]:
     """The names of all files with rows. A folder of parts that is a link is refused; another one is none of ours."""
     paths = [path.name for path in _listed(dumps)]
     for folder in sorted(name for name in paths if name_of(name) is None and isdir(dumps / name)):
-        if folder in known or (dumps / folder).resolve() == dumps / folder:
+        if folder in known or not leads_away(dumps / folder):
             paths += [f"{folder}/{path.name}" for path in _listed(_folder_of(dumps, folder))]
     return sorted(name for path in paths if (name := name_of(path)) is not None)
 
@@ -221,7 +222,7 @@ def _marks(folder: Path, names: list[str]) -> list[tuple[int, int, int] | None]:
 
 def _folder_of(kb: Path, name: str, needed: bool = True) -> Path:
     folder = kb / name
-    if folder.resolve() != folder:  # `kb` is resolved, so a link, or a junction of Windows, is what differs
+    if leads_away(folder):
         raise _NotRead(f"its folder {name} is a link, and links are not followed in a KB of someone else")
     if needed and not isdir(folder):
         raise _NotRead(f"its folder {name} is not there")

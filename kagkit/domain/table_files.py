@@ -8,6 +8,8 @@ from __future__ import annotations
 from collections.abc import Collection, Iterable
 from itertools import product
 
+NO_LINE = ("line is not canonical single-line INSERT; after a merge that git has stopped, run this: "
+           "uv run scripts/migrate.py --merge --kb <dir>")
 ENDING = ".sql"
 IN_PARTS = frozenset({"sqldump-5"})  # the formats whose large tables lie in parts
 DEEPEST = 2  # hex digits in the name of a part: 16 parts or 256
@@ -76,7 +78,7 @@ def fault(table: str, names: Collection[str], dump_format: str = "") -> str:
     if other:
         return (f"the table {table} is there twice, in {path_of(other[0])} and divided otherwise in {path_of(next(n for n in parts if digits_of(n) == finest))}, "
                 "as after a merge of a branch that has the table in parts and one that has not. Delete neither: each can hold rows that the other lacks. "
-                "Undo the merge (git merge --abort while it is not committed), then make the changes of the smaller side again on the other branch")
+                "While the merge is not committed, uv run scripts/migrate.py --merge --kb <dir> joins the rows of both")
     if missing := [name for name in names_of(table, finest) if name not in set(parts)]:
         more = f" and {len(missing) - 1} more" if len(missing) > 1 else ""
         return f"{path_of(missing[0])}{more} is not there, a part of the table {table}: bring it back with git restore or from a copy"

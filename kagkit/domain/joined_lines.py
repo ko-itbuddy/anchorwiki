@@ -19,7 +19,8 @@ def say_differently(file: str, what: str, before: int, at: int, *, count: str = 
     both = f", or give one of them another number ({count}) to keep both" if count else ""
     return (
         f"{path_of(file)}: lines {before + 1} and {at + 1} are both {what} and say different things, "
-        f"as after a merge that kept both sides. Take out the wrong one{both}")
+        f"as after a merge that kept both sides. While the merge is not committed, uv run scripts/migrate.py --merge --kb <dir> shows both; "
+        f"else take out the wrong one{both}")
 
 
 def each_once(table: str, rows: list[dict[str, Any]], file: str = "") -> list[dict[str, Any]]:
