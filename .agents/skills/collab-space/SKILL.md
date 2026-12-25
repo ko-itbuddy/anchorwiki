@@ -24,7 +24,7 @@ Separate spaces/tabs keep each context window small.
 4. Open a dedicated space/tab (`<role>·<cli>`, `--no-focus` / `--focus false` by default):
    ```bash
    uv run scripts/collab.py --runtime auto open-space \
-     --name <space> --folder <path> --cli claude|codex|agy \
+     --name <space> --folder <path> --cli claude|codex|agy|gemini \
      --role kb-reader|kb-writer|kb-reviewer --task '<bounded brief>'
    ```
 5. Send follow-up instructions or inspect status:

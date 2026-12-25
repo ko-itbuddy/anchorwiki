@@ -7,20 +7,16 @@ from typing import Any
 from kagkit.domain.model import row_pk_tuple
 from kagkit.domain.table_files import path_of
 
-_NUMBERED = {"evidence": "seq", "review": "round"}
-
-
 def _from_a_pack(table: str, row: dict[str, Any]) -> bool:
     return table == "term" and str(row["evidence"]).startswith("pack:")
 
 
-def say_differently(file: str, what: str, before: int, at: int, *, count: str = "") -> str:
+def say_differently(file: str, what: str, before: int, at: int) -> str:
     """`file`: its name (`domain/table_files.py`). `before`, `at`: two lines, counted from 0."""
-    both = f", or give one of them another number ({count}) to keep both" if count else ""
     return (
         f"{path_of(file)}: lines {before + 1} and {at + 1} are both {what} and say different things, "
-        f"as after a merge that kept both sides. While the merge is not committed, uv run scripts/migrate.py --merge --kb <dir> shows both; "
-        f"else take out the wrong one{both}")
+        "as after a merge that kept both sides. While the merge is not committed, uv run scripts/migrate.py --merge --kb <dir> shows both; "
+        "else merge again with git merge --no-commit, on a new branch from the commit before it, and run that")
 
 
 def each_once(table: str, rows: list[dict[str, Any]], file: str = "") -> list[dict[str, Any]]:
@@ -38,5 +34,5 @@ def each_once(table: str, rows: list[dict[str, Any]], file: str = "") -> list[di
         if _from_a_pack(table, rows[before]) and _from_a_pack(table, row):
             first[key] = min(before, at, key=lambda n: str(rows[n]["evidence"]))
             continue
-        raise ValueError(say_differently(file or table, repr("|".join(map(str, key))), before, at, count=_NUMBERED.get(table, "")))
+        raise ValueError(say_differently(file or table, repr("|".join(map(str, key))), before, at))
     return [rows[at] for at in first.values()]

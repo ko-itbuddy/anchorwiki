@@ -27,8 +27,8 @@ C1, C3, C4 = "C1_pack_valid", "C3_inputs_present", "C4_store_fresh"
 C5, C6 = "C5_rows_match_pack", "C6_referential_integrity"
 C7, C8 = "C7_evidence_current", "C8_evidence_servable"
 C9, C10 = "C9_confirmed_reviewed", "C10_no_isa_cycles"
-NOTHING_YET = "empty input (expected on a new KB — clear with: add_source.py + ingest.py + extract.py or record.py)"
-NO_EVIDENCE_YET = "empty input (expected on a new KB until evidence is added via extract.py or record.py --evidence)"
+NOTHING_YET = "empty input (expected on a new KB — clear with: add_source.py, then update.py)"
+NO_EVIDENCE_YET = "empty input (expected on a new KB until update.py or record.py --evidence adds some)"
 
 
 @dataclass(frozen=True)
@@ -94,8 +94,7 @@ def inputs_present(own: Rows, rows: Rows, pack: Pack, n_term_rules: int, unreada
         elif n_nodes:
             fix = SOURCE_FIRST
         else:
-            fix = ("expected on a new KB — clear with: "
-                   "add_source.py for sources, ingest.py for chunks, extract.py or record.py node --evidence + build.py for nodes/evidence/term_rules")
+            fix = "expected on a new KB — clear with: add_source.py, then update.py"
         why = "; ".join(missing) or "no fact with evidence is recorded yet"
         return CheckResult(C3, False, f"empty input ({why}; {fix})", empty=not missing)
     detail = f"{n_sources}/{n_nodes}/{n_chunks}/{n_ev}/{n_term_rules}"

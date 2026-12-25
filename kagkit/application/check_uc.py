@@ -230,7 +230,7 @@ def _evidence(
             0,
             f"{len(wrong)} row(s) hold the text of another file with a similar path, e.g. {', '.join(wrong[:3])}; "
             "run ingest.py, map.py (if this KB has a map), extract.py and build.py; "
-            "what is still listed: record it again from the right file (record.py with --evidence and --instead-of 1) or refute it (review.py)",
+            "what is still listed: record it again from the right file (record.py with --evidence and --instead-of <the number of its evidence>) or refute it (review.py)",
         )
     if found.moved_on:
         current = CheckResult(C7, False, "; ".join(found.moved_on[:5]), stale=found.stale, unchecked=found.unchecked)

@@ -81,7 +81,7 @@ class TestCheckEmpty(unittest.TestCase):
             # New-KB empty failures explain that they are expected and name the clearing step.
             self.assertIn("expected on a new KB", by_name["C3_inputs_present"].detail)
             self.assertIn("add_source.py", by_name["C3_inputs_present"].detail)
-            self.assertIn("ingest.py", by_name["C3_inputs_present"].detail)
+            self.assertIn("update.py", by_name["C3_inputs_present"].detail)
             self.assertIn("expected on a new KB", by_name["C7_evidence_current"].detail)
             self.assertIn("record.py", by_name["C7_evidence_current"].detail)
             self.assertIn("expected on a new KB", by_name["C8_evidence_servable"].detail)

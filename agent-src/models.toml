@@ -1,5 +1,5 @@
-# Default model configuration for kag-harness-universal.
-# Override reader backend at runtime via `KAG_READER_BACKEND=ollama` (or haiku/codex/agy/rule).
+# Default model configuration for AnchorWiki.
+# Override reader backend at runtime via `KAG_READER_BACKEND=ollama` (or haiku/codex/agy/gemini/rule).
 
 [reader]
 backend = "haiku"

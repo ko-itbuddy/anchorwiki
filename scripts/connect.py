@@ -138,7 +138,7 @@ def main(argv: list[str] | None = None) -> int:
         return _account(argv)
     parser = argparse.ArgumentParser(
         description="Sync unit-level image+document bundles with mandatory origin_url from Figma, Confluence, or Jira.",
-        epilog="Sign in to Jira and Confluence in the browser: login atlassian. End it: logout atlassian.",
+        epilog="login atlassian signs in to Jira and Confluence in the browser, logout atlassian ends it. list, check, status and sync do not use that sign-in: they need the token.",
     )
     parser.add_argument("connector", choices=["figma", "confluence", "jira"])
     sub = parser.add_subparsers(dest="cmd", required=True)
