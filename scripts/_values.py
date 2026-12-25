@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from kagkit.adapters.ddl.check_query import check_query
 from kagkit.adapters.vcs.trust import quoted
 from kagkit.application.ask_value_uc import AskedValues
 from kagkit.application.can_it_be_uc import SqlReading
@@ -31,4 +32,5 @@ def asked_values(ctx: KBContext) -> AskedValues:
         to_read=f"uv run --extra map --extra ddl scripts/map.py --kb {quoted(kb)}",
         to_close=f"uv run scripts/map.py --kb {quoted(kb)} --gaps --fillable",
         to_judge=lambda question: f"uv run --extra ddl scripts/answer.py --kb {quoted(kb)} {quoted(question)}",
+        to_check=check_query,
     )

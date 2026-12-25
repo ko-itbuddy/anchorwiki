@@ -14,7 +14,6 @@ import traceback
 import unittest
 from collections.abc import Iterator
 from contextlib import contextmanager, redirect_stderr, redirect_stdout
-from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -27,6 +26,7 @@ for entry in (str(ROOT), str(ROOT / "tests")):
 
 import tests  # noqa: E402, F401 - settings of its own
 from hosted import accept_places  # noqa: E402
+from kagkit.adapters.ddl.check_query import check_query  # noqa: E402
 from kagkit.adapters.store.built_tables import FINDING  # noqa: E402
 from kagkit.adapters.store.rows import Writing, make_tables  # noqa: E402
 from kagkit.adapters.store.sqlite_store import SqliteStore  # noqa: E402
@@ -209,7 +209,6 @@ class StepsOfAValueTest(unittest.TestCase):
         view = value_steps.view_of(told, gaps=[gap, unread])
         nodes, edges = view.full.neighbours([one for one, node in view.full.nodes.items() if node["type"] != "ticket"])
         pack = value_steps.PACK
-        pack = replace(pack, rels={**pack.rels, "same_value": pack.rels.get("same_value") or replace(pack.rels["sets_value"], src=("field",), dst=("field",), pairs=None)})
 
         def whole(node: dict[str, Any]) -> str:
             needs = {name: "x" for name, kind in pack.node_types[node["type"]].fields.items() if kind.required}
@@ -218,7 +217,7 @@ class StepsOfAValueTest(unittest.TestCase):
         rows = Rows.empty()
         rows.set_table("source", [{"name": name, "kind": "code", "location": name, "main_branch": "main", "settings_json": "{}"} for name in value_steps.NAMES])
         rows.set_table("node", [{"summary": "", **n, **held, "attrs_json": whole(n)} for n in nodes])
-        rows.set_table("edge", [{**e, **held} for e in edges])
+        rows.set_table("edge", [{**e, **held, **({"attrs_json": "{}"} if e["rel"] == "same_value" else {})} for e in edges])
         rows.set_table("evidence", [{**proof, "row_key": key, "seq": n} for key in keys for n, proof in enumerate(view.full.evidence(key), 1)])
         path = str(Path(self.enterContext(tempfile.TemporaryDirectory())) / "steps.db")
         SqliteStore(path).rebuild(rows, pack, "x")
@@ -228,7 +227,7 @@ class StepsOfAValueTest(unittest.TestCase):
             found = value_steps.look(view=view)
             before = watch.statements
             view.refuted_at = view.downgraded = value_steps.Known({})
-            asked = AskedValues(value_steps.ALL, None, str, "", "", str)
+            asked = AskedValues(value_steps.ALL, None, str, "", "", str, check_query)
             writers = writers_in(pack, view, value_steps.SCORE, [value_steps.FILL])
             named = [{"id": value_steps.SCORE, "type": "column", "label": "score.name"}]
             sources = [{"name": name, "kind": "code", "location": name, "main_branch": "main", "settings_json": "{}"} for name in value_steps.NAMES]

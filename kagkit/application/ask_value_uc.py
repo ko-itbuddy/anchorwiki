@@ -17,7 +17,7 @@ from kagkit.application.value_uc import steps_of_value
 from kagkit.domain.asked_value import asks_can_be_empty, asks_if_empty
 from kagkit.domain.can_it_be import NOT_NAMED, UNKNOWN, Calculated, Chain, Entrance, Facts, Verdict, Writer
 from kagkit.domain.can_it_be import Step as ChainStep
-from kagkit.domain.can_it_be_text import check_query, verdict_as_dict
+from kagkit.domain.can_it_be_text import verdict_as_dict
 from kagkit.domain.filters import Condition, Where
 from kagkit.domain.model import TOOL_CHECKED
 from kagkit.domain.pack_schema import Pack
@@ -27,6 +27,7 @@ from kagkit.domain.value_steps import BEFORE, COLUMN, NOT_FOLLOWED, VALUE_TYPES,
 from kagkit.domain.value_steps_text import value_as_dict
 from kagkit.domain.value_use import NOT_NAMED_AT, PASSED_ON, SETS_VALUE, UNCONFIRMED
 from kagkit.domain.writer_rules import GAP
+from kagkit.ports.ddl import CheckQuery
 from kagkit.ports.protocols import VersionControl, WorkspaceFS
 
 if TYPE_CHECKING:
@@ -47,6 +48,7 @@ class AskedValues:
     to_read: str  # reads the sources again
     to_close: str  # lists the open places
     to_judge: Callable[[str], str]  # the question -> the same one with the reader of definition files
+    to_check: CheckQuery
 
 
 def values_asked(
@@ -79,7 +81,7 @@ def _of_one(
     if question and one["type"] == COLUMN:
         verdict = _judged(view, pack, column, steps, asked.sql, sources, vcs, fs, kb_dir)
         if verdict is not None:
-            query = _check(view, pack, column, sources, kb_dir, fs)
+            query = _check(view, pack, column, asked.to_check, sources, kb_dir, fs)
             out["can_be"] = verdict_as_dict(verdict, query, _begins(view, pack, steps), _again(view, pack, steps),
                                             {"read": asked.to_read, "close": asked.to_close, "judge": asked.to_judge(question)})
     return out
@@ -221,7 +223,7 @@ def _started_by(view: CheckedView, pack: Pack, functions: Sequence[str]) -> dict
     return {one: sorted(set(names)) for one, names in out.items()}
 
 
-def _check(view: CheckedView, pack: Pack, column: str, sources: Sequence[Mapping[str, Any]], kb_dir: str, fs: WorkspaceFS) -> str:
+def _check(view: CheckedView, pack: Pack, column: str, to_check: CheckQuery, sources: Sequence[Mapping[str, Any]], kb_dir: str, fs: WorkspaceFS) -> str:
     nodes, edges = view.full.neighbours([column], rel="has", direction=IN)
     here = {str(n["id"]): n for n in nodes}
     table = next((here[str(e["src"])] for e in edges if e["rel"] == "has" and e["dst"] == column and str(e["src"]) in here), None)
@@ -231,7 +233,7 @@ def _check(view: CheckedView, pack: Pack, column: str, sources: Sequence[Mapping
     raw = next((s for s in sources if proofs and s["name"] == proofs[0]["source"]), None)
     setting = ddl_setting(resolve_source(raw, kb_dir, fs)) if raw is not None else None
     schema = str(json.loads(table.get("attrs_json") or "{}").get("schema") or "")
-    return check_query(schema, str(table["label"]), str(here[column]["label"]).rpartition(".")[2], setting.dialect if setting else "")
+    return to_check(schema, str(table["label"]), str(here[column]["label"]).rpartition(".")[2], setting.dialect if setting else "")
 
 
 __all__ = ["AskedValues", "values_asked", "ways_back", "writers_in"]

@@ -24,3 +24,9 @@ class DdlReader(Protocol):
     def read(self, source: str, file: str, text: str, dialect: str = "") -> FileDdl:
         """Never raises for bad SQL: what cannot be read carries a gap. An empty dialect: not known."""
         ...
+
+
+class CheckQuery(Protocol):
+    def __call__(self, schema: str, table: str, column: str, dialect: str) -> str:
+        """The text of a query that counts the rows in which the column is empty, for a person to run. `schema`, `dialect`: "" when not known."""
+        ...
