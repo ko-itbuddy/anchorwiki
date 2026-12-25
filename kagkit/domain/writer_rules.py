@@ -10,11 +10,12 @@ import json
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+from kagkit.domain.imported import imported_from
 from kagkit.domain.model import Rows
 from kagkit.domain.node_id import new_id, place_of, source_of
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.qualified_name import without_types
-from kagkit.domain.row_hash import latest_verdicts, row_key_for_row
+from kagkit.domain.row_hash import latest_verdicts, parse_row_key, row_key_for_row
 from kagkit.domain.table_access import asks_for, direction
 
 GAP = "gap"
@@ -202,6 +203,34 @@ def hand_write_problem(
     return ""
 
 
+def unchecked_imports(rows: Rows, pack: Pack) -> dict[str, str]:
+    """Row key -> the tool it was taken over from, for what only a tool draws, came by import, fills no gap and nobody confirmed."""
+    tools: dict[str, list[dict[str, Any]]] = {}
+    for item in rows.table("evidence"):
+        if imported_from([item]):
+            tools.setdefault(str(item["row_key"]), []).append(item)
+    filled = {attrs_of(n).get("filled_by") for n in rows.table("node") if n["type"] == GAP} if tools else set()
+    return {
+        key: imported_from(tools[key]) for table in STATEMENTS for row in (rows.table(table) if tools else ())
+        if (key := row_key_for_row(table, row)) in tools and key not in filled and row["origin"] == "agent"
+        and row["confidence"] != "confirmed" and writer_of(rows, pack, table, row)}
+
+
+def import_problem(rows: Rows, pack: Pack, key: str) -> str:
+    """Why no model writes, cites or confirms the row with this key; "" for a row that did not come by import, or that a model may write."""
+    if not (tool := imported_from(e for e in rows.table("evidence") if e["row_key"] == key)):
+        return ""
+    table, pk = parse_row_key(key)
+    if table not in STATEMENTS or (row := rows.get(table, pk)) is None:
+        return ""
+    if row["origin"] != "agent" or not writer_of(rows, pack, table, row):
+        return ""
+    if any(attrs_of(n).get("filled_by") == key for n in rows.table("node") if n["type"] == GAP):
+        return ""
+    return (f"{key} was taken over from {tool!r}, and tools draw what is of this kind: map.py draws it where the code shows it, the open gap takes it "
+            "with --gap, or a person confirms it with review.py add --by-person")
+
+
 def unpaired_hand_rows(rows: Rows, pack: Pack) -> tuple[list[str], int]:
     """(problems, number of hand rows) among the rows the pack leaves to tools (check C16)."""
     gaps = [attrs_of(n) for n in rows.table("node") if n["type"] == GAP]
@@ -224,6 +253,8 @@ def unpaired_hand_rows(rows: Rows, pack: Pack) -> tuple[list[str], int]:
             key = row_key_for_row(table, row)
             if row.get("type") == GAP and row["origin"] == "agent" and attrs_of(row)["state"] == NONE:
                 continue  # written by `record_none` only, in place of the row a tool would draw
+            if writer != "tool-only" and imported_from(evidence.get(key, [])):
+                continue  # only import_items.py writes that mark; `unchecked_imports` tells of those that nobody confirmed
             if writer == "tool-only":
                 problems.append(f"{key}: written by hand")
             elif key in refuted or table == "edge" and row["confidence"] == "heuristic" and (row["src"], direction(row["rel"])) in refilled:

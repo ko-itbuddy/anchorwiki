@@ -13,11 +13,12 @@ from kagkit.domain.code_facts import USES_COMPONENT
 from kagkit.domain.found_rows import QueryOutcome, graded
 from kagkit.domain.answer_schema import extract_version_and_locator
 from kagkit.domain.decision import describe, is_open, stands_beside
+from kagkit.domain.imported import imported_from
 from kagkit.domain.row_hash import format_row_key
 from kagkit.domain.look_at import asks_what_to_look_at, in_order, marked
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.record_date import RecordDate
-from kagkit.domain.redaction import mask_tree
+from kagkit.domain.redaction import mask_tree, mask_values
 from kagkit.domain.relation_values import WORD, in_words
 from kagkit.domain.relations import IN, OUT, RESTORE_WORDS, TABLE_WORDS, asked_for, beside_its_type, grouped, names_of, titles_in, without_the_wider
 from kagkit.domain.table_access import RESTORES, UPDATE, WRITE, WRITES, apart
@@ -195,6 +196,8 @@ class RelationLines:
             marks["also"] = [_where(self.pack, also[source]) for source in sorted(also)]  # what the other field says of it
         if (meant := self.pack.meaning(str(edge["rel"]), *(str(self.nodes.get(str(edge[end]), {}).get("type", "")) for end in ("src", "dst")))) and meant.weak:
             marks["no_reason"] = True
+        if tool := imported_from(cited):
+            marks["imported_from"] = mask_values(tool)
         if linked := _link_of(cited):
             marks["link"] = linked
         if values := in_words(edge, WORD if linked else ""):  # the list is called by the word of a link already

@@ -1,0 +1,428 @@
+"""Takes over the items and relations that another tool wrote down (scripts/import_items.py), all in one unit of work.
+
+What rests on a line of code cites it where it stands now. What rests on none cites its own place in the imported file. No
+row is confirmed by the file alone: its whole reviews, whose lines are still the same, count only when a person took them."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from collections import Counter
+from collections.abc import Collection, Iterable, Mapping
+from dataclasses import dataclass, field, replace
+from typing import Any
+
+from kagkit.application.gateway import apply_gateway_changes, one_way_round
+from kagkit.application.proof_uc import CitedCode, kept_without_call
+from kagkit.application.sources import own_sources, resolve_source
+from kagkit.domain.decision import write_problem as decision_problem
+from kagkit.domain.faults import in_words
+from kagkit.domain.imported import ImportFile, Item, NotTaken, Place, Relation, Review, find_lines, imported_from, lines_of, marked, passage_lines, told_apart
+from kagkit.domain.model import Change, Locator, Rows, Source, canonical_json, normalize_row, row_pk_tuple, unsafe_relpath
+from kagkit.domain.node_id import evidence_by_key, new_id
+from kagkit.domain.not_seen import why_unreadable
+from kagkit.domain.pack_schema import Pack
+from kagkit.domain.proof import plain_path
+from kagkit.domain.redaction import mask_values
+from kagkit.domain.row_hash import compute_row_sha256, row_key_for_row
+from kagkit.domain.signatures import hand_problem as signature_problem
+from kagkit.domain.stale_note import Seen, subject_of
+from kagkit.domain.stored_tables import with_parents
+from kagkit.domain.writer_rules import writer_of
+from kagkit.ports.protocols import DumpCodec, EvidenceAdapter, RowChecker, VersionControl, WorkspaceFS, of_code
+from kagkit.ports.rows import Change as Unit, Why
+
+ONLY_LISTED = "only in the imported list"
+_BY_TOOL = "tool-only"
+
+
+@dataclass(frozen=True)
+class Left:
+    """An item or a relation of the file, and why it is not taken over, or not as confirmed."""
+
+    line: int
+    what: str
+    why: str
+
+
+@dataclass
+class Outcome:
+    new: Counter[str] = field(default_factory=Counter)  # node | edge -> how many
+    there: Counter[str] = field(default_factory=Counter)
+    confirmed: int = 0
+    listed_only: int = 0
+    not_taken: list[Left] = field(default_factory=list)
+    unconfirmed: list[Left] = field(default_factory=list)  # a review came with it and does not hold
+    reviewers: Counter[str] = field(default_factory=Counter)  # who gave the reviews that hold -> how many
+
+
+@dataclass(frozen=True)
+class _File:
+    lines: list[str]
+    anchor: dict[str, Any]
+    defined: dict[tuple[str, str], tuple[int, ...]] | None  # None: no parser looked
+
+
+class CodeNow:
+    """The files of the registered code sources, as their last commit holds them."""
+
+    def __init__(self, fs: WorkspaceFS, rows: Rows, pack: Pack, vcs: VersionControl, adapter: EvidenceAdapter, kb_dir: str) -> None:
+        self.cited = CitedCode(fs, rows, pack, adapter, kb_dir)
+        self.sources: dict[str, Source] = {
+            str(raw["name"]): resolve_source(raw, kb_dir, fs)
+            for raw in own_sources(rows.table("source")) if pack.adapter_of(str(raw["kind"])) == "code"}
+        self._vcs, self._adapter = vcs, adapter
+        self._files: dict[tuple[str, str], _File | str] = {}
+
+    def read(self, places: Iterable[tuple[str, str]]) -> None:
+        """Reads these files in one go. What is wrong with one is said by `file`."""
+        wanted: dict[str, set[str]] = {}
+        for source, path in places:
+            if source in self.sources and (source, path) not in self._files:
+                wanted.setdefault(source, set()).add(path)
+        for source, paths in wanted.items():
+            src = self.sources[source]
+            try:
+                commit = self._vcs.head(src)
+                self._vcs.prefetch(src, commit, sorted(paths))
+                defined = of_code(self._adapter).definitions(src, commit, sorted(paths))
+            except (RuntimeError, OSError) as exc:
+                self._files |= {(source, path): f"source {source!r} cannot be read: {why_unreadable(exc)}" for path in paths}
+                continue
+            for path in paths:
+                self._files[source, path] = self._one(src, commit, path, defined.get(path))
+
+    def _one(self, src: Source, commit: str, path: str, defined: dict[tuple[str, str], tuple[int, ...]] | None) -> _File | str:
+        try:
+            lines = lines_of(self._vcs.show(src, commit, path))
+            anchor = self._adapter.anchor(src, Locator("code", {"path": path, "line": 1}))
+        except FileNotFoundError:
+            return f"{path} is no longer in {src.name}"
+        except (RuntimeError, OSError, ValueError) as exc:
+            return f"{path} of {src.name} cannot be read: {why_unreadable(exc)}"
+        return _File(lines, anchor.data, defined)
+
+    def file(self, source: str, path: str) -> _File:
+        if source not in self.sources:
+            raise NotTaken(f"no code source {source!r} is registered; say under names.repositories what it is called here")
+        self.read([(source, path)])
+        if isinstance(found := self._files[source, path], str):
+            raise NotTaken(found)
+        return found
+
+
+class _ByKey(Rows):
+    """Nodes and relations that are asked for one by one, some thousand times."""
+
+    def __init__(self, rows: Rows) -> None:
+        super().__init__()
+        self._at = {table: rows.by_key(table) for table in ("node", "edge")}
+
+    def get(self, table: str, pk: tuple[Any, ...]) -> dict[str, Any] | None:
+        return self._at[table].get(pk)
+
+
+@dataclass
+class _Row:
+    """A row that is taken over, with what it rests on and the review that came with it."""
+
+    table: str
+    row: dict[str, Any]
+    evidence: dict[str, Any]
+    said: Item | Relation
+    review: dict[str, Any] | None = None
+    stored: bool = False  # it is there as the file says it, unconfirmed: only its review can be new
+
+    def changes(self) -> list[Change]:
+        if self.stored and not self.review:
+            return []
+        rows = [(self.table, self.row), *([] if self.stored else [("evidence", self.evidence)]), *([("review", self.review)] if self.review else [])]
+        return [Change("upsert", table, row) for table, row in rows]
+
+
+def _what(said: Item | Relation) -> str:
+    return f"{said.kind} {said.name}" if isinstance(said, Item) else f"{said.start} {said.kind} {said.end}"
+
+
+class _Import:
+    def __init__(self, unit: Unit, pack: Pack, given: ImportFile, code: CodeNow, own: tuple[str, str] | str) -> None:
+        self.unit, self.pack, self.given, self.code, self.own = unit, pack, given, code, own
+        self.before = unit.everything()
+        self.there = _ByKey(self.before)
+        self.cited = evidence_by_key(self.before)
+        self.reviewed = {str(review["row_key"]) for review in self.before.table("review")}
+        self.deleted = unit.deletions().keys()
+        self.done = Outcome()
+        self.ids: dict[str, str] = {}  # what the file calls an item -> its id here
+        self.taken: dict[str, _Row] = {}  # row key -> the row
+        self.symbols = {rule.node_type for rule in pack.extractors if rule.source_kind == "code" and rule.kind == "symbol"}
+
+    def leave(self, said: Item | Relation, why: str) -> None:
+        self.done.not_taken.append(Left(said.lines[0], _what(said), why))
+
+    # -- where it rests -----------------------------------------------------------------------------------------------
+
+    def _in_code(self, at: Place) -> tuple[str, str] | None:
+        """(source, path); None: it names no line of code."""
+        if not at.file:
+            if at.line or at.passage:
+                raise NotTaken("it names lines but no file")
+            return None
+        if not at.passage.strip():
+            raise NotTaken("it names a file but not the text of its lines (passage)")
+        if unsafe_relpath(at.file):
+            raise NotTaken("its file leaves the source folder")
+        return self.given.names.repositories.get(at.repository, at.repository), plain_path(at.file)
+
+    def _evidence(self, source: str, path: str, lines: tuple[int, int], anchor: Mapping[str, Any], text: list[str], symbol: str = "") -> dict[str, Any]:
+        where = {"path": path, "line": lines[0], "line_end": lines[1], **({"symbol": symbol} if symbol else {})}
+        sha = hashlib.sha256("\n".join(text).encode("utf-8")).hexdigest()
+        return {"seq": 1, "kind": self.code.sources[source].kind, "source": source, "locator_json": canonical_json(where),
+                "anchor_json": canonical_json(marked({**anchor, "sha256": sha}, self.given.tool))}
+
+    def _cites_lines(self, place: tuple[str, str], at: Place, starts: Collection[int] = (), symbol: str = "") -> dict[str, Any]:
+        file = self.code.file(*place)
+        first, text = find_lines(file.lines, at, starts), passage_lines(at.passage)
+        return self._evidence(*place, (first, first + len(text) - 1), file.anchor, text, symbol)
+
+    def _cites_list(self, said: Item | Relation) -> dict[str, Any]:
+        if isinstance(self.own, str):
+            raise NotTaken(self.own)
+        file, (first, last) = self.code.file(*self.own), said.lines
+        return self._evidence(*self.own, said.lines, file.anchor, file.lines[first - 1:last])
+
+    # -- items --------------------------------------------------------------------------------------------------------
+
+    def _named(self, item: Item, kind: str, file: _File) -> tuple[str, tuple[int, ...]]:
+        """The name of a function or class in its file, and the lines it begins at."""
+        if file.defined is None:
+            raise NotTaken(f"no parser read {item.at.file}, so nobody knows what it defines; run the command with uv run --extra map")
+        known = {name: starts for (of, name), starts in file.defined.items() if of == kind}
+        name = told_apart(item, known if file.defined else ())
+        return name, known.get(name, ())
+
+    def _node(self, item: Item) -> _Row | str:
+        """The row, or the id of one that is there already."""
+        names, kind = self.given.names, self.given.names.kinds.get(item.kind, item.kind)
+        if (spec := self.pack.node_types.get(kind)) is None:
+            raise NotTaken(f"the packs of this wiki have no type {kind!r}; say under names.kinds what it is here")
+        if spec.writer == _BY_TOOL:
+            raise NotTaken(f"rows of the type {kind!r} are written by tools only")
+        attrs = {names.values.get(name, name): value for name, value in item.values.items()}
+        name, place = item.name, self._in_code(item.at)
+        starts: tuple[int, ...] = ()
+        if place is not None:
+            if kind in self.symbols:
+                name, starts = self._named(item, kind, self.code.file(*place))
+            attrs = {**{key: value for key, value in (("path", place[1]), ("symbol", name)) if key in spec.fields and kind != "route"}, **attrs}
+        holder = place or (self.own if not isinstance(self.own, str) else None)
+        if holder is None:
+            raise NotTaken(str(self.own))
+        if kind == "route" and {"method", "path"} <= attrs.keys():
+            name = f"{attrs['method']} {attrs['path']}"  # as the map names it
+        node_id = new_id(kind, *holder, "" if kind == "module" and place else name)
+        there = self.there.get("node", (node_id,))
+        if there is not None and not self._open_for(f"node:{node_id}", there, item):
+            return node_id
+        summary = item.summary if place else f"{item.summary} ({ONLY_LISTED} of {self.given.tool})".strip()
+        row = normalize_row("node", {
+            "id": node_id, "type": kind, "label": item.title or item.name, "summary": summary, "attrs_json": canonical_json(attrs),
+            "origin": "agent", "confidence": "heuristic"})
+        cited = self._cites_lines(place, item.at, starts, name if kind in self.symbols else "") if place else self._cites_list(item)
+        if problem := signature_problem(row, None) or decision_problem(self.before, self.pack, "node", row, True):
+            raise NotTaken(problem)
+        return self._row("node", row, cited, item) if there is None else self._again(there, self._row("node", row, cited, item)) or node_id
+
+    def _open_for(self, key: str, there: Mapping[str, Any], said: Item | Relation) -> bool:
+        """A stored row came by import, nobody has judged it, and the file holds a whole review of it."""
+        return (there["confidence"] == "heuristic" and key not in self.reviewed and said.review is not None and not said.review.missing()
+                and bool(said.at.file) and bool(imported_from(self.cited.get(key, ()))))
+
+    def _again(self, there: dict[str, Any], new: _Row) -> _Row | None:
+        """The stored row, if it still says and cites what the file says."""
+        cited = self.cited[str(new.evidence["row_key"])]
+        said, now = ([(e["source"], e["locator_json"], json.loads(e["anchor_json"])["sha256"]) for e in part] for part in (cited, [new.evidence]))
+        return replace(new, row=there, evidence=cited[0], stored=True) if there == new.row and said == now else None
+
+    def _row(self, table: str, row: dict[str, Any], cited: dict[str, Any], said: Item | Relation) -> _Row:
+        key = row_key_for_row(table, row)
+        if key in self.deleted:
+            raise NotTaken("it was deleted in this wiki; restore.py brings it back")
+        return _Row(table, row, normalize_row("evidence", {"row_key": key, **cited}), said)
+
+    def items(self) -> None:
+        found: dict[str, list[tuple[Item, _Row | str]]] = {}
+        for item in self.given.items:
+            try:
+                made = self._node(item)
+            except (NotTaken, ValueError) as exc:
+                self.leave(item, str(exc))
+                continue
+            found.setdefault(made if isinstance(made, str) else str(made.row["id"]), []).append((item, made))
+        for node_id, same in found.items():
+            if len(same) > 1:
+                at = ", ".join(str(item.lines[0]) for item, _ in same)
+                for item, _ in same:
+                    self.leave(item, f"the items at the lines {at} cannot be told apart: same kind, repository, file and name; a signature tells functions apart")
+                continue
+            item, made = same[0]
+            self.ids[item.ref] = node_id
+            if isinstance(made, str) or made.stored:
+                self.done.there["node"] += 1
+            if not isinstance(made, str):
+                self.taken[f"node:{node_id}"] = made
+
+    # -- relations ----------------------------------------------------------------------------------------------------
+
+    def _edge(self, said: Relation, rows: Rows) -> _Row | str:
+        ends = []
+        for ref in (said.start, said.end):
+            if (node := rows.get("node", (self.ids.get(ref, ""),))) is None:
+                raise NotTaken(f"the item {ref!r} was not taken over, or is not in the file")
+            ends.append(node)
+        name = self.given.names.relations.get(said.kind, said.kind)
+        if (spec := self.pack.rels.get(name)) is None:
+            raise NotTaken(f"the packs of this wiki have no relation {name!r}; say under names.relations what it is here")
+        if not spec.allows(ends[0]["type"], ends[1]["type"]):
+            raise NotTaken(f"{name!r} does not lead from {ends[0]['type']} to {ends[1]['type']}")
+        row = one_way_round(rows, self.pack, normalize_row("edge", {
+            "src": ends[0]["id"], "rel": name, "dst": ends[1]["id"], "origin": "agent", "confidence": "heuristic"}))
+        if writer_of(rows, self.pack, "edge", row) == _BY_TOOL:
+            raise NotTaken(f"the relation {name!r} is written by tools only")
+        key = row_key_for_row("edge", row)
+        there = rows.get("edge", (row["src"], name, row["dst"]))
+        if key in self.taken or there is not None and not self._open_for(key, there, said):
+            return key
+        place = self._in_code(said.at)
+        new = self._row("edge", row, self._cites_lines(place, said.at) if place else self._cites_list(said), said)
+        return new if there is None else self._again(there, new) or key
+
+    def relations(self) -> None:
+        rows = self.before.copy()
+        rows.set_table("node", [*rows.table("node"), *(new.row for new in self.taken.values() if not new.stored)])
+        known = _ByKey(rows)
+        for said in self.given.relations:
+            try:
+                made = self._edge(said, known)
+            except (NotTaken, ValueError) as exc:
+                self.leave(said, str(exc))
+                continue
+            if isinstance(made, str) or made.stored:
+                self.done.there["edge"] += 1
+            if not isinstance(made, str):
+                self.taken[row_key_for_row("edge", made.row)] = made
+
+    # -- reviews ------------------------------------------------------------------------------------------------------
+
+    def _unsure(self, new: _Row, why: str) -> None:
+        new.review, new.row = None, {**new.row, "confidence": "heuristic"}
+        self.done.unconfirmed.append(Left(new.said.lines[0], _what(new.said), why))
+
+    def _judge(self, key: str, new: _Row, review: Review) -> None:
+        """Takes the review if it is whole and somebody looked at the lines that stand there now."""
+        if missing := review.missing():
+            return self._unsure(new, f"its review lacks {', '.join(missing)}")
+        if not new.said.at.file:
+            return self._unsure(new, f"no line of code shows it: {ONLY_LISTED}")
+        if passage_lines(review.saw) != passage_lines(new.said.at.passage):  # these are the lines whose hash is stored
+            return self._unsure(new, "the lines that its review looked at are not those that stand there now")
+        new.review = normalize_row("review", {
+            "row_key": key, "round": 1, "verdict": review.verdict, "row_sha256": compute_row_sha256(new.table, new.row, [new.evidence]),
+            "reason": review.reason, "reviewer_checklist_version": f"imported:{review.by}", "reviewed_at": f"{review.on}T00:00:00+00:00"})
+        if review.verdict == "pass":
+            new.row = {**new.row, "confidence": "confirmed"}
+
+    def reviews(self, take: bool) -> None:
+        """Which reviews hold; they stay only when a person takes them."""
+        for key, new in self.taken.items():
+            if new.said.review is not None:
+                self._judge(key, new, new.said.review)
+        calls = {key for key, new in self.taken.items() if new.table == "edge" and new.row["confidence"] == "confirmed"}
+        if calls:  # the same rule as for a call that a model wrote
+            for said in kept_without_call(self.after(), self.code.cited):
+                if key := next((key for key in calls if said.startswith(f"{key}: ")), ""):
+                    self._unsure(self.taken[key], said.removeprefix(f"{key}: "))
+        for new in self.taken.values():
+            if new.review and new.said.review:
+                self.done.reviewers[new.said.review.by] += 1
+                if not take:
+                    new.review, new.row = None, {**new.row, "confidence": "heuristic"}
+
+    # -- all of it ----------------------------------------------------------------------------------------------------
+
+    def after(self) -> Rows:
+        rows, changes = self.before.copy(), self.changes()
+        for table in {change.table for change in changes}:
+            new = {row_pk_tuple(table, change.row): change.row for change in changes if change.table == table}
+            rows.set_table(table, [*{**rows.by_key(table), **new}.values()])
+        return rows
+
+    def changes(self) -> list[Change]:
+        return [change for new in self.taken.values() for change in new.changes()]
+
+    def by_hand(self) -> list[tuple[str, tuple[Any, ...]]]:
+        return [(change.table, row_pk_tuple(change.table, change.row)) for change in self.changes()]
+
+    def refused(self, codec: DumpCodec, check_rows: RowChecker) -> dict[str, str]:
+        """Row key -> why the wiki would not take it."""
+        whose = {in_words(c.table, c.row): key for key, new in self.taken.items() for c in new.changes()}
+        ids = {mask_values(f"{c.table}:{'|'.join(str(p) for p in row_pk_tuple(c.table, c.row))}"): key
+               for key, new in self.taken.items() for c in new.changes()}
+        after = self.after()
+        found: dict[str, str] = {}
+        for fault in check_rows(with_parents(after, self.by_hand()), self.pack):
+            parts = fault.split(": ")
+            if key := next((whose[start] for n in range(1, len(parts)) if (start := ": ".join(parts[:n])) in whose), ""):
+                found.setdefault(key, fault)
+        for refusal in codec.screen(after, self.before, self.by_hand())[1]:
+            if key := ids.get(refusal.item, ""):
+                found.setdefault(key, f"it holds a value that is not stored ({refusal.kind})")
+        return found
+
+    def drop(self, refused: Mapping[str, str]) -> None:
+        for key, why in refused.items():
+            self.leave(self.taken.pop(key).said, why)
+        gone = {key.removeprefix("node:") for key in refused if key.startswith("node:")}
+        for key, new in list(self.taken.items()):
+            if new.table == "edge" and gone & {new.row["src"], new.row["dst"]}:
+                self.leave(self.taken.pop(key).said, "one of its items was not taken over")
+
+    def outcome(self) -> Outcome:
+        left = {(one.line, one.what) for one in self.done.not_taken}
+        return replace(
+            self.done, new=Counter(new.table for new in self.taken.values() if not new.stored),
+            confirmed=sum(new.row["confidence"] == "confirmed" for new in self.taken.values()),
+            listed_only=sum(not new.said.at.file for new in self.taken.values()),
+            not_taken=sorted(self.done.not_taken, key=lambda one: one.line),
+            unconfirmed=sorted((one for one in self.done.unconfirmed if (one.line, one.what) not in left), key=lambda one: one.line))
+
+
+def import_items(
+    codec: DumpCodec, dump_dir: str, pack: Pack, check_rows: RowChecker, code: CodeNow, given: ImportFile, own: tuple[str, str] | str,
+    *, write: bool, with_reviews: bool = False,
+) -> Outcome:
+    """What comes of the file; with `write` it is stored. `own`: source and path of the file itself, or why it cannot be cited.
+    `with_reviews`: a person took the reviews that hold, in a terminal.
+
+    ValueError: nothing was written."""
+    named = [*(item.at for item in given.items), *(relation.at for relation in given.relations)]
+    places = [(given.names.repositories.get(at.repository, at.repository), plain_path(at.file)) for at in named if at.file]
+    code.read([*places, *([] if isinstance(own, str) else [own])])
+    with codec.change(dump_dir) as unit:
+        work = _Import(unit, pack, given, code, own)
+        work.items()
+        work.relations()
+        work.reviews(with_reviews)
+        while refused := work.refused(codec, check_rows):
+            work.drop(refused)
+        changes = work.changes()
+        if write and changes:
+            updated, done = apply_gateway_changes(work.before, changes, pack, check_rows, allow_confirmed=with_reviews)
+            if not done.ok:
+                raise ValueError(done.error)
+            unit.become(updated, of=unit.mark())
+            cited = frozenset(subject_of(c.row) for c in changes if c.table == "evidence")
+            if problems := unit.keep(Why(by_hand=work.by_hand(), seen=Seen(holds=cited), whole=True)):
+                raise ValueError("; ".join(problem.format() for problem in problems))
+        return work.outcome()
+

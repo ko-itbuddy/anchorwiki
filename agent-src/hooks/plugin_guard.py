@@ -58,6 +58,7 @@ _SAME_NAME = os.name == "nt" or sys.platform == "darwin"  # `DUMPS/` is `dumps/`
 _BY_HAND = "{} belongs to the knowledge base {}. Its rows are written by the commands only (anc record, review, promote, delete, build), never by hand"
 _CHOSEN = "{} holds what the user of this computer has chosen; it is changed with a command (anc peers, anc default; anc log init by the user alone), never by hand"
 _TRUST = "what a knowledge base may read on this computer is accepted by a person: ask the user to run this command in their own terminal window"
+_FILE_REVIEWS = "--with-reviews confirms rows on the word of a file: ask the user to run this command in their own terminal window"
 _PERSON = "--by-person records a person's verdict: ask the user to run this command in their own terminal window"
 _PUBLIC = "only a person declares a knowledge base public, because it cannot be taken back: ask the user to run the command in their own terminal window. For a private one write the word private itself"
 _WRITE_IT_OUT = (
@@ -948,6 +949,8 @@ def _answers(command: str, given: list[str]) -> str | None:
         return _TRUST
     if command == "review" and given[:1] == ["add"] and _option(given, "--by-person", 4):
         return _PERSON
+    if command == "import_items" and _option(given, "--with-reviews", 3):
+        return _FILE_REVIEWS
     if command == "peers" and given[:1] == ["add"] and _option(given, "--trust", 3):
         return _TRUST
     if command in ("peers", "init", "split") and set(_option(given, "--visibility", 3)) - {"private"}:

@@ -23,6 +23,7 @@ from kagkit.domain.redaction import is_code_path, mask_tree, mask_values  # noqa
 from kagkit.domain import shell_words  # noqa: E402
 from kagkit.domain.shell_words import in_powershell, quoted  # noqa: E402
 from kagkit.domain.told import one_line  # noqa: E402
+from kagkit.domain.writer_rules import unchecked_imports  # noqa: E402
 from kagkit.application.changed_evidence_uc import ChangedFacts, ChangedRow, Piece, changed_rows  # noqa: E402
 from kagkit.application.evidence_gate_uc import stale_evidence  # noqa: E402
 from kagkit.application.links_uc import look  # noqa: E402
@@ -185,7 +186,7 @@ def _next(ctx: KBContext, args: argparse.Namespace, rows: Rows, cut: frozenset[s
         print(json.dumps(draw_sample(rows), ensure_ascii=False, indent=2))
         return 0
     only = gap_fillers(rows) if args.filled else {args.row_key} if args.row_key else None
-    item = next_review_item(rows, only, also_confirmed=bool(args.row_key), but=cut)
+    item = next_review_item(rows, only, also_confirmed=bool(args.row_key), but=cut if args.row_key else cut | unchecked_imports(rows, ctx.pack).keys())
     if item is None:
         print("ok review next none")
         if waiting := len(cut if only is None else cut.intersection(only)):

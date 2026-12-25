@@ -14,7 +14,7 @@ from kagkit.adapters.pack_toml import TomlPackLoader
 from kagkit.adapters.peers import read_identity
 from kagkit.application.pack_service import lint_pack_at
 from scripts import (
-    add_source, answer, build, cache, check, connect, ddl, delete, design_unit, extract, fetch, group, ingest, init, link, log, migrate, move_wiki, pack, peers, promote, push_check, query,
+    add_source, answer, build, cache, check, connect, ddl, delete, design_unit, extract, fetch, group, import_items, ingest, init, link, log, migrate, move_wiki, pack, peers, promote, push_check, query,
     read_documents, record, refresh, restore, review, split, sync, trust, update, words,
 )
 from scripts import eval as evaluate
@@ -60,6 +60,7 @@ class TestReserved(PeersCase):
             (connect, "figma", "status", url, *unit), (connect, "jira", "sync", "https://jira.example.com/browse/TEAM-1", "--source", "docs"),
             (design_unit, "status", *unit), (design_unit, "import-dir", docs, "--source", "docs"), (design_unit, "lint", "--source", "docs"),
             (design_unit, "export-bundle", "--source", "docs", "--out", str(self.tmp / "out")), (trust,),
+            (import_items, str(self.tmp / "items.json")), (import_items, str(self.tmp / "items.json"), "--apply"),
             (move_wiki, "--to", str(self.tmp / "moved")), (move_wiki, "--to", str(self.tmp / "moved"), "--apply"),
             (split, "--row", "rule.a", "--out", str(self.tmp / "chosen.md")), (split, "--apply", str(self.tmp / "chosen.md"), "--to", str(self.tmp / "part")),
         ]
@@ -67,6 +68,7 @@ class TestReserved(PeersCase):
     def test_every_command_says_it_and_changes_nothing(self) -> None:
         (self.tmp / "docs" / "u-1").mkdir(parents=True)
         (self.tmp / "docs" / "u-1" / "doc.md").write_text("# a\n", encoding="utf-8")
+        (self.tmp / "items.json").write_text('{"format": 1, "tool": "old", "items": []}', encoding="utf-8")
         for table in ("source", "evidence"):
             kb = self.kb_with(table)
             before = files(self.tmp)
@@ -156,6 +158,7 @@ class TestReserved(PeersCase):
         shutil.copytree(ROOT / "packs" / "code-repo", folder)
         (self.tmp / "docs" / "u-1").mkdir(parents=True)
         (self.tmp / "docs" / "u-1" / "doc.md").write_text("# a\n", encoding="utf-8")
+        (self.tmp / "items.json").write_text('{"format": 1, "tool": "old", "items": []}', encoding="utf-8")
         kb = self.new_kb("home")
         with (folder / "types.toml").open("a", encoding="utf-8") as out:
             out.write('\n[types."ext.item"]\nlabel_ko = "x"\nwriter = "tool"\n')

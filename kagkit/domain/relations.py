@@ -340,6 +340,8 @@ def _marks(item: Mapping[str, Any], code: Callable[[object], str], korean: bool)
             out += f" [{code(as_wider['rel'])} 관계로는 {'사람이' if by_person else '모델의 검토로'} 확인함]"
         else:
             out += f" [confirmed as {code(as_wider['rel'])} by {'a person' if by_person else 'the review of a model'}]"
+    if tool := item.get("imported_from"):
+        out += f" [옮겨 옴: {code(tool)}]" if korean else f" [imported from {code(tool)}]"
     if item.get("undecided"):
         out += f" [undecided: {code(', '.join(item['undecided']))}]"
     if item.get("several_definitions"):

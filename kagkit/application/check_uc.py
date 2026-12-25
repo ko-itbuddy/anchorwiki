@@ -41,7 +41,7 @@ from kagkit.domain.refuted import without_refuted
 from kagkit.domain.row_hash import parse_row_key
 from kagkit.domain.shell_words import quoted
 from kagkit.domain.table_files import digits_of, name_of, table_of
-from kagkit.domain.writer_rules import FILLS_NO_GAP, unpaired_hand_rows
+from kagkit.domain.writer_rules import FILLS_NO_GAP, unchecked_imports, unpaired_hand_rows
 from kagkit.ports.protocols import (
     DumpCodec,
     DumpState,
@@ -320,7 +320,10 @@ def _hand_relations(
         detail += f"; {len(unproven)} row(s) do not cite the line they rest on, write them again with it: " + "; ".join(unproven[:5])
     if lost := unaccounted_calls(own):
         detail = "; ".join([*lost[:5], "a mistake of this program: report it, then draw the map again with a corrected version", detail])
-    return CheckResult("C16_hand_relations", not (unpaired or lost), detail, warning=bool(unproven))
+    if waiting := unchecked_imports(own, pack):
+        detail += (f"; {len(waiting)} came by import and nobody has checked them: {', '.join([*waiting][:5])}; map.py draws those that the code shows, "
+                   "and a person confirms one with review.py add --by-person")
+    return CheckResult("C16_hand_relations", not (unpaired or lost), detail, warning=bool(unproven or waiting))
 
 
 def _decisions(own: Rows, pack: Pack, gone: Mapping[str, str]) -> CheckResult:

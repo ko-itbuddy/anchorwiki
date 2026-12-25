@@ -244,7 +244,7 @@ def _inner_texts(words: list[str]) -> list[str]:
 def _judged(tool_name: str, cmd: str) -> str | None:
     """Why this command is refused, as it stands."""
     if _PERSON_VERDICT_RE.search(cmd.replace("\\\n", " ")):
-        return "--by-person records a person's verdict; ask the user to run it in their own terminal"
+        return "--by-person records a person's verdict, and import_items.py --with-reviews takes those of a file; ask the user to run it in their own terminal"
     if _answers_for_the_user(cmd):
         return (
             "scripts/trust.py asks the user what a knowledge base may read on their machine; "
@@ -679,7 +679,8 @@ def _written_for_a_person(paths: list[str], tool_input: dict[str, Any], told: bo
 
 
 # A person's verdict is typed by a person; argparse also accepts the shortened option.
-_PERSON_VERDICT_RE = re.compile(r"\breview(?:\.py)?['\"]?\s+add\b.*\s--by?(?:-[\w-]*)?(?=[\s;&|)]|$)", re.DOTALL)
+_PERSON_VERDICT_RE = re.compile(
+    r"\b(?:review(?:\.py)?['\"]?\s+add\b.*\s--by?(?:-[\w-]*)?|import_items(?:\.py)?\b.*\s--w[\w-]*)(?=[\s=;&|)]|$)", re.DOTALL)
 
 
 # --- Report-only rule: a knowledge-base agent reads code only for named gaps -----------------

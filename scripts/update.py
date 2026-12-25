@@ -79,7 +79,7 @@ from kagkit.application.group_uc import is_current, run_grouping  # noqa: E402
 from kagkit.application.index_uc import source_status  # noqa: E402
 from kagkit.domain.keyword_choice import Limits  # noqa: E402
 from kagkit.domain.redaction import mask_values  # noqa: E402
-from kagkit.domain.writer_rules import SOURCE_FIRST  # noqa: E402
+from kagkit.domain.writer_rules import SOURCE_FIRST, unchecked_imports  # noqa: E402
 from kagkit.application.ingest_uc import ingest_sources  # noqa: E402
 from kagkit.application.keywords_uc import waiting_line  # noqa: E402
 from kagkit.application.refresh_uc import refresh_evidence  # noqa: E402
@@ -562,7 +562,7 @@ class Update:
             yield f"to read: {said} -> skill add-source"
         statuses = source_status(rows, ctx.pack, self.vcs["code"], ctx.fs, self.kb_dir, self.out)
         gaps, _ = fillable_gaps(rows, ctx.pack, load_open_calls(ctx.fs, self.kb_dir), statuses)
-        left = what_is_left(rows, statuses, len(gaps), self.stale)
+        left = what_is_left(rows, statuses, len(gaps), self.stale, unchecked_imports(rows, ctx.pack))
         yield (
             f"left for a person or a model: open gaps {left.open_gaps} ({left.for_model} a model may fill),"
             f" unreviewed rows {left.unreviewed}, stale evidence {left.stale}"
