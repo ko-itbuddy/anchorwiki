@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import copy
 import re
-import time
 from collections.abc import Collection, Iterator, Mapping
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass
@@ -16,7 +15,8 @@ from kagkit.adapters.clock import SystemClock
 from kagkit.adapters.codec import deletions as deleted
 from kagkit.adapters.codec.journal import _is_plain, _journal_dir, _recover
 from kagkit.adapters.codec.on_disk import files_in, staged_in
-from kagkit.adapters.codec.with_git import refuse_gone
+from kagkit.adapters.codec.settled import Moment, Unsettled, settled
+from kagkit.adapters.codec.with_git import merge_is_open, refuse_gone
 from kagkit.adapters.row_ids import RowIds
 from kagkit.adapters.state_lock import state_lock
 from kagkit.adapters.store.stamps import blob_of, state_of_blobs
@@ -44,7 +44,7 @@ from kagkit.domain import relation_values
 from kagkit.domain.passage_time import DATES_OF_PASSAGES
 from kagkit.domain.row_time import as_text, by_key, line_problem, stamp
 from kagkit.domain.stale_note import Seen, note_lines, note_number, note_problem, noticed, notes_after
-from kagkit.domain.table_files import NO_LINE, by_table, digits_of, fault, path_of, refuse_faults, table_of
+from kagkit.domain.table_files import NO_LINE, NotWhole, by_table, digits_of, fault, path_of, refuse_faults, table_of
 from kagkit.domain.table_parts import file_of_row, in_order
 from kagkit.domain.who_wrote import SESSIONS, agreed, who_of
 from kagkit.ports.protocols import Attach, Clock, RowsFirst
@@ -367,7 +367,7 @@ class _Reading:
 
 def _parse_files(
     files: dict[str, bytes], known: tuple[str, ...], *, strict: bool, apart: bool = False,
-    uids: dict[str, list[int]] | None = None, forget: bool = False, dump_format: str = "sqldump-4",
+    uids: dict[str, list[int]] | None = None, forget: bool = False, dump_format: str = "sqldump-4", merging: bool = False,
 ) -> tuple[dict[str, list[dict[str, Any]]], list[str]]:
     """Rows per table and the format errors. `strict` raises on a line that is not a row, and on a table that is not whole.
 
@@ -388,7 +388,7 @@ def _parse_files(
                     )
                 raise ValueError(f"{errors[-1]} (written by a newer version? update AnchorWiki; the file stays as it is)")
             continue
-        if not apart and (problem := fault(table, names, dump_format)):
+        if not apart and (problem := fault(table, names, dump_format, merging=merging)):
             reading.refuse(problem)
         numbers: dict[int, int] = {}
         rows = tables[table] = []
@@ -417,18 +417,28 @@ def _parse_apart(files: dict[str, bytes]) -> dict[str, list[dict[str, Any]]]:
 
 def _waiting(journal: Path) -> dict[str, bytes]:
     """The files of a committed write that are not in place yet. Without the lock they can go while they are read."""
-    for left in reversed(range(_LOOKS)):
-        try:
-            if not _is_plain(journal / "COMMIT") or journal.is_symlink():
-                return {}
-            return {name: _read_dump(path) for name, path in staged_in(journal).items() if path.is_file()}
-        except FileNotFoundError:
-            pass
-        except PermissionError:  # Windows says so of a file that is just being deleted
-            if not left:
-                raise
-        time.sleep(0.05)
-    raise ValueError(f"another session is writing into {journal.parent.parent}; run this again")
+    return {name: _read_dump(path) for name, path in staged_in(journal).items() if path.is_file()}
+
+
+def _without_lock(base: Path, dump_format: str = "") -> Apart:
+    """The files of one moment, and those of a committed write that still wait then."""
+    journal = _journal_dir(base)
+
+    def moment() -> Moment[list[str]]:
+        return Moment(_is_plain(journal / "COMMIT") and not journal.is_symlink(), list(files_in(base)))
+
+    def read(now: Moment[list[str]]) -> Apart:
+        # What waits comes first: a file that moves into place in between is then read there.
+        waiting = _waiting(journal) if now.waits else {}
+        files = _files(base)
+        if not now.waits:  # else the files are those of before and of after the write
+            refuse_faults(files, dump_format, merging=merge_is_open(base))
+        return Apart(files, waiting)
+
+    try:
+        return settled(moment, read, (FileNotFoundError, PermissionError, NotWhole), looks=_LOOKS, pause=0.05)
+    except Unsettled:
+        raise ValueError(f"another session is writing into {base.parent}; run this again") from None
 
 
 @dataclass(frozen=True)
@@ -484,12 +494,7 @@ def files_apart(kb_dir: Path) -> Apart:
     base = kb_dir / "dumps"
     if not base.is_dir():
         raise ValueError(f"{base} is not there")
-    # What waits comes first: a file that moves into place in between is then read there.
-    waiting = _waiting(_journal_dir(base))
-    files = _files(base)
-    if not waiting:  # else the files are those of before and of after the write
-        refuse_faults(files)
-    return Apart(files, waiting)
+    return _without_lock(base)
 
 
 def rows_in(files: dict[str, bytes], known: tuple[str, ...], dump_format: str = "sqldump-4") -> dict[str, list[dict[str, Any]]]:
@@ -504,7 +509,7 @@ def rows_in(files: dict[str, bytes], known: tuple[str, ...], dump_format: str = 
 def state_in(base: Path, files: dict[str, bytes], known: tuple[str, ...], dump_format: str = "sqldump-4") -> DumpState:
     """What all files of the folder `base` say together, read under one lock. A row that a deletion hides stands beside the others."""
     numbers: dict[str, list[int]] = {}
-    tables, errors = _parse_files(files, known, strict=True, uids=numbers, dump_format=dump_format)
+    tables, errors = _parse_files(files, known, strict=True, uids=numbers, dump_format=dump_format, merging=merge_is_open(base))
     uids = {key_of(table, row): uid for table, items in numbers.items() for row, uid in zip(tables[table], items, strict=True)}
     times, notes, lines = by_key(tables.pop("row_time", ())), noticed(tables.pop("note", ())), tables.pop(deleted.TABLE, ())
     rows, hidden = deleted.without_deleted(base, Rows(tables), lines)
@@ -574,11 +579,10 @@ class SqlDumpCodec:
 
         For who looks at a KB and must leave nothing behind: it takes no lock, because that makes a file.
         """
-        files = _files(Path(dump_dir))
+        files = _without_lock(Path(dump_dir), self.dump_format).base
         if unknown := sorted(set(map(table_of, files)) - set(self.tables)):
             raise ValueError(f"unknown dump table file: {', '.join(unknown)}")
         _refuse_newer_rows(files)
-        refuse_faults(files, self.dump_format)
         table = "schema_migration"
         rows = [parse_line(line, table) for name, data in files.items() if table_of(name) == table for line in _lines(data.decode("utf-8")) if line]
         return {str(r["version"]): str(r["sha256"]) for r in rows}
@@ -648,7 +652,7 @@ class SqlDumpCodec:
 
     def check_format(self, dump_dir: str) -> list[str]:
         base = Path(dump_dir)
-        return _parse_files(_files(base), self.tables, strict=False, uids={}, dump_format=self.dump_format)[1] if base.is_dir() else ["empty input"]
+        return _parse_files(_files(base), self.tables, strict=False, uids={}, dump_format=self.dump_format, merging=merge_is_open(base))[1] if base.is_dir() else ["empty input"]
 
     def fingerprint(self, dump_dir: str) -> str:
         base = Path(dump_dir)

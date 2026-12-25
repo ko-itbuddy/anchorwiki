@@ -65,8 +65,13 @@ def by_table(names: Iterable[str]) -> dict[str, list[str]]:
     return found
 
 
-def fault(table: str, names: Collection[str], dump_format: str = "") -> str:
-    """Why the files of these names are not one whole table ("" = they are). `dump_format`: of the wiki, "" where it does not matter."""
+class NotWhole(ValueError):
+    """A table of which a part is missing, or that is there twice."""
+
+
+def fault(table: str, names: Collection[str], dump_format: str = "", *, merging: bool = False) -> str:
+    """Why the files of these names are not one whole table ("" = they are). `dump_format`: of the wiki, "" where it does not matter.
+    `merging`: git has stopped a merge there."""
     parts = sorted(name for name in names if name != table)
     if not parts:
         return ""
@@ -78,17 +83,19 @@ def fault(table: str, names: Collection[str], dump_format: str = "") -> str:
     if other:
         return (f"the table {table} is there twice, in {path_of(other[0])} and divided otherwise in {path_of(next(n for n in parts if digits_of(n) == finest))}, "
                 "as after a merge of a branch that has the table in parts and one that has not. Delete neither: each can hold rows that the other lacks. "
-                "While the merge is not committed, uv run scripts/migrate.py --merge --kb <dir> joins the rows of both")
+                + ("While the merge is not committed, uv run scripts/migrate.py --merge --kb <dir> joins the rows of both" if merging else
+                   "No merge is open in git: one was committed like this, or a program that copies or writes these files still runs or was stopped. "
+                   "When none runs any more, bring all files of the table back as they were, with git restore or from a copy"))
     if missing := [name for name in names_of(table, finest) if name not in set(parts)]:
         more = f" and {len(missing) - 1} more" if len(missing) > 1 else ""
         return f"{path_of(missing[0])}{more} is not there, a part of the table {table}: bring it back with git restore or from a copy"
     return ""
 
 
-def refuse_faults(names: Iterable[str], dump_format: str = "") -> None:
+def refuse_faults(names: Iterable[str], dump_format: str = "", *, merging: bool = False) -> None:
     for table, some in by_table(names).items():
-        if problem := fault(table, some, dump_format):
-            raise ValueError(problem)
+        if problem := fault(table, some, dump_format, merging=merging):
+            raise NotWhole(problem)
 
 
 def in_git(table: str) -> tuple[str, ...]:

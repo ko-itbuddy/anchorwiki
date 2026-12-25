@@ -10,7 +10,6 @@ from __future__ import annotations
 import json
 import os
 import stat
-import time
 import tomllib
 from datetime import datetime, timezone
 from functools import cache
@@ -20,7 +19,9 @@ from typing import Any
 
 from kagkit.adapters.codec.deletions import TABLE as DELETIONS, nodes_of
 from kagkit.adapters.codec.on_disk import leads_away
+from kagkit.adapters.codec.settled import Moment, Unsettled, settled
 from kagkit.adapters.codec.sqldump import rows_in
+from kagkit.adapters.codec.with_git import merge_is_open
 from kagkit.adapters.peers import read_list
 from kagkit.adapters.seen_kbs import seen
 from kagkit.domain.disclosure import Peer
@@ -44,6 +45,10 @@ _OLDER = "it has an older format; whoever keeps it runs scripts/migrate.py --for
 
 class _NotRead(Exception):
     """The reason, in words of this program only."""
+
+
+class _Passing(_NotRead):
+    """One that a write brings about for a moment."""
 
 
 def place_of(kb_id: str) -> ListedKB | str:
@@ -161,31 +166,36 @@ def _tables(kb: Path, form: str) -> dict[str, list[dict[str, Any]]]:
 def _settled(kb: Path, known: tuple[str, ...]) -> dict[str, bytes]:
     """The files of one moment. A write replaces them one after another."""
     dumps = _folder_of(kb, "dumps")
-    if any(table not in known for table in by_table(_names(dumps, known))):
-        raise _NotRead(_NEWER)
     tables = [*TABLES, *(table for table in (TIMES, DELETIONS) if table in known)]
-    waits = False
-    for attempt in range(_TRIES):
-        if attempt:
-            time.sleep(_PAUSE)
+
+    def moment() -> Moment[tuple[dict[str, list[str]], list[str], list[tuple[int, int, int] | None]]]:
         there = by_table(_names(dumps, known))
         wanted = [name for table in tables for name in there.get(table, [table])]
-        before = _marks(dumps, wanted)
-        if waits := _write_waits(kb):
-            continue
+        return Moment(_write_waits(kb), (there, wanted, _marks(dumps, wanted)))
+
+    def read(now: Moment[tuple[dict[str, list[str]], list[str], list[tuple[int, int, int] | None]]]) -> dict[str, bytes]:
+        there, wanted, _ = now.files
+        if any(table not in known for table in there):
+            raise _NotRead(_NEWER)
+        if now.waits:
+            raise _Passing
         files, left = {}, MAX_DUMPS
         for name in wanted:
             if name == DELETIONS and not os.path.lexists(dumps / path_of(name)):
                 continue  # the first deletion makes it
             files[name] = _bytes_of(dumps, path_of(name), left)
             left -= len(files[name])
-        if by_table(_names(dumps, known)) == there and _marks(dumps, wanted) == before and not _write_waits(kb):
-            if problem := next((said for table in tables if (said := fault(table, there.get(table, ())))), ""):
-                raise _NotRead(f"its dumps are not what AnchorWiki writes: {problem}")
-            return files
-    raise _NotRead(
-        "a write there is not finished; the next command in that KB finishes it" if waits else "it is being written at this moment"
-    )
+        merging = merge_is_open(dumps)
+        if problem := next((said for table in tables if (said := fault(table, there.get(table, ()), merging=merging))), ""):
+            raise _Passing(f"its dumps are not what AnchorWiki writes: {problem}")
+        return files
+
+    try:
+        return settled(moment, read, (_Passing,), looks=_TRIES, pause=_PAUSE)
+    except Unsettled as exc:
+        raise _NotRead(
+            "a write there is not finished; the next command in that KB finishes it" if exc.waits else "it is being written at this moment"
+        ) from None
 
 
 def _write_waits(kb: Path) -> bool:
@@ -195,6 +205,8 @@ def _write_waits(kb: Path) -> bool:
 def _listed(folder: Path) -> list[Path]:
     try:
         return list(folder.iterdir())
+    except (FileNotFoundError, PermissionError) as exc:
+        raise _Passing(f"its folder {folder.name} cannot be read ({type(exc).__name__})") from None
     except OSError as exc:
         raise _NotRead(f"its folder {folder.name} cannot be read ({type(exc).__name__})") from None
 
@@ -225,7 +237,7 @@ def _folder_of(kb: Path, name: str, needed: bool = True) -> Path:
     if leads_away(folder):
         raise _NotRead(f"its folder {name} is a link, and links are not followed in a KB of someone else")
     if needed and not isdir(folder):
-        raise _NotRead(f"its folder {name} is not there")
+        raise _Passing(f"its folder {name} is not there")
     return folder
 
 
@@ -243,7 +255,9 @@ def _bytes_of(folder: Path, name: str, limit: int) -> bytes:
                 raise _NotRead(f"its {name} is not a file")
             data = file.read(limit + 1)
     except FileNotFoundError:
-        raise _NotRead(f"its {name} is not there") from None
+        raise _Passing(f"its {name} is not there") from None
+    except PermissionError as exc:
+        raise _Passing(f"its {name} cannot be read ({type(exc).__name__})") from None
     except OSError as exc:
         raise _NotRead(f"its {name} cannot be read ({type(exc).__name__})") from None
     if len(data) > limit:

@@ -30,6 +30,12 @@ def _git_dir(base: Path) -> Path | None:
     return None
 
 
+def merge_is_open(base: Path) -> bool:
+    """Whether git has stopped a merge in the repository that `base` lies in."""
+    git = _git_dir(base.resolve())
+    return git is not None and (git / "MERGE_HEAD").is_file()
+
+
 def refuse_while_git_writes(base: Path) -> None:
     git = _git_dir(base.resolve())
     if git is not None and (git / "index.lock").exists():
