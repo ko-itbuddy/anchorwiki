@@ -144,6 +144,26 @@ class OpenFolderTest(unittest.TestCase):
             self.assertFalse(ran.exists())
             self.assertTrue((wt / ".git").is_file() and not (wt / ".git").is_symlink())
 
+    @unittest.skipIf(WINDOWS, "POSIX PATH separator test")
+    def test_colon_in_home_or_shim_dir_is_never_added_to_path(self) -> None:
+        evil_home = self.top / "a:.:b"
+        (evil_home / ".local" / "bin").mkdir(parents=True)
+        evil_shim = evil_home / ".local" / "bin" / "anc"
+        self.program(evil_shim, anc._shim_text(False))
+        for name, line in (("starter", ["/bin/sh", str(ROOT / "scripts" / "anc")]), ("shim", [str(evil_shim)])):
+            with self.subTest(name):
+                self.marker.unlink(missing_ok=True)
+                env = {k: v for k, v in os.environ.items() if k not in ("HOME", "PATH")}
+                env.update(HOME=str(evil_home), PATH=self.path)
+                done = subprocess.run([*line, "--version"], cwd=self.trap, env=env, stdin=subprocess.DEVNULL, capture_output=True)
+                self.assertEqual(done.returncode, 0, done.stderr)
+                self.assertFalse(self.marker.exists())
+        check = subprocess.run(
+            ["/bin/sh", "-c", f'{anc._USER_BINS}echo "$PATH"', str(evil_shim)],
+            cwd=self.trap, env={"HOME": str(evil_home), "PATH": "/usr/bin:/bin"}, stdin=subprocess.DEVNULL, capture_output=True, text=True,
+        )
+        self.assertEqual((check.returncode, check.stdout), (0, "/usr/bin:/bin\n"))
+
 
 class RuleTest(unittest.TestCase):
     """What the program starts is this Python or was found by `on_path`."""

@@ -168,7 +168,9 @@ class Doctor:
         here = ROOT.resolve()
         drifted = [(tool, path, ver) for tool, path, ver in installed_plugins() if path != here and ver != __version__]
         if drifted:
-            said = "other AnchorWiki plugin versions on this computer: " + ", ".join(f"{tool} is {ver} ({path})" for tool, path, ver in drifted)
+            said = "other AnchorWiki plugin versions on this computer: " + ", ".join(
+                f"{tool} is {ver} ({one_line(shown(path, 400))})" for tool, path, ver in drifted
+            )
             yield Finding("plugins", NOTE, said, "update each plugin in its AI tool so every session runs the same version")
 
     def kbs(self, only: str | None = None) -> Iterator[Finding]:

@@ -104,7 +104,7 @@ main() {
   folders=; rest=$PATH:
   while [ "$rest" ]; do case $rest in (/*) folders=$folders:${rest%%:*};; esac; rest=${rest#*:}; done
   PATH=${folders#:}; [ "$PATH" ] || PATH=/usr/bin:/bin
-  case ${HOME-} in (/*) for _d in "$HOME/.local/bin" "$HOME/.cargo/bin"; do if [ -d "$_d" ]; then case :$PATH: in (*:"$_d":*) ;; (*) PATH=$PATH:$_d ;; esac; fi; done ;; esac
+  case ${HOME-} in (*:*) ;; (/*) for _d in "$HOME/.local/bin" "$HOME/.cargo/bin"; do if [ -d "$_d" ]; then case :$PATH: in (*:"$_d":*) ;; (*) PATH=$PATH:$_d ;; esac; fi; done ;; esac
 
   only=
   case ${1-} in (--latest) latest_version; exit ;; (--unpack-only) only=1; shift ;; esac

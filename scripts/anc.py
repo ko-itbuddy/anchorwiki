@@ -48,8 +48,8 @@ from kagkit.adapters.program import program_line, shim_target  # noqa: E402
 _LSP_VERBS = ("install", "uninstall", "list", "doctor")
 _WITH_PARSERS = ("map", "ddl")  # these scripts cannot start without them; update.py asks for them itself
 _USER_BINS = (
-    'case $0 in (/*/*) _d=${0%/*}; case :$PATH: in (*:"$_d":*) ;; (*) PATH=$PATH:$_d ;; esac ;; esac\n'
-    'case ${HOME-} in (/*) for _d in "$HOME/.local/bin" "$HOME/.cargo/bin"; do '
+    'case $0 in (/*/*) _d=${0%/*}; case $_d in (*:*) ;; (*) case :$PATH: in (*:"$_d":*) ;; (*) PATH=$PATH:$_d ;; esac ;; esac ;; esac\n'
+    'case ${HOME-} in (*:*) ;; (/*) for _d in "$HOME/.local/bin" "$HOME/.cargo/bin"; do '
     'if [ -d "$_d" ]; then case :$PATH: in (*:"$_d":*) ;; (*) PATH=$PATH:$_d ;; esac; fi; done ;; esac\n'
 )
 

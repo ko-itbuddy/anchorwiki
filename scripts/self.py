@@ -37,6 +37,8 @@ from kagkit.adapters import installation  # noqa: E402
 from kagkit.adapters.on_path import on_path  # noqa: E402
 from kagkit.adapters.program import installed_plugins, kind_of, program_line, shim_target  # noqa: E402
 from kagkit.adapters.projection.plugin_proj import REPO_URL  # noqa: E402
+from kagkit.adapters.vcs.trust import shown  # noqa: E402
+from kagkit.domain.told import one_line  # noqa: E402
 from scripts._output import plain_output  # noqa: E402
 from scripts._terminal import somebody_sees, somebody_there  # noqa: E402
 
@@ -79,7 +81,7 @@ def _delete_version(folder: Path) -> str:
 
 def _drifted_plugins(target_version: str) -> list[str]:
     here = ROOT.resolve()
-    return [f"{tool} ({ver} in {path})" for tool, path, ver in installed_plugins() if path != here and ver != target_version]
+    return [f"{tool} ({ver} in {one_line(shown(path, 400))})" for tool, path, ver in installed_plugins() if path != here and ver != target_version]
 
 
 def _update(home: Path, automatic: bool) -> str:
@@ -163,7 +165,7 @@ def _uninstall(home: Path) -> int:
 
 def _status(home: Path) -> int:
     print(program_line(ROOT))
-    print(f"folder: {ROOT.resolve()}")
+    print(f"folder: {one_line(shown(ROOT.resolve(), 400))}")
     print(f"updates by itself: {'on   (stop it: anc self auto off)' if installation.auto_is_on(home) else 'off   (turn it on: anc self auto on)'}")
     if last := installation.last_update(home):
         print(f"last time it did something by itself: {last}")
@@ -182,7 +184,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     home = installation.home_of(ROOT)
     if home is None:
-        here = ROOT.resolve()
+        here = one_line(shown(ROOT.resolve(), 400))
         print(program_line(ROOT))
         print(f"folder: {here}")
         if kind_of(ROOT) == "plugin":

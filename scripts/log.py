@@ -268,8 +268,8 @@ def _folder(ctx: KBContext) -> Path:
     return Path(log_folder(ctx.fs, ctx.codec, ctx.pack, kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir)))
 
 
-def _sync_store(ctx: KBContext) -> bool:
-    """Keep persistent kb.db aligned with dumps after indexing so C4_store_fresh passes."""
+def _sync_store(ctx: KBContext) -> str:
+    """Keep persistent kb.db aligned with dumps after indexing so C4_store_fresh passes; returns error text on failure."""
     try:
         stored = ctx.store.fingerprint()
     except StoreUnreadableError:
@@ -277,14 +277,15 @@ def _sync_store(ctx: KBContext) -> bool:
     with ctx.codec.look(str(ctx.dump_dir)) as seen:
         expected = compute_fingerprint(ctx.pack.raw_fingerprint, seen.mark())
     if stored == expected:
-        return True
+        return ""
     try:
-        return build_kb(ctx.codec, ctx.store, ctx.clock, str(ctx.dump_dir), ctx.pack).ok
-    except StoreDivergedError:
-        return False
+        res = build_kb(ctx.codec, ctx.store, ctx.clock, str(ctx.dump_dir), ctx.pack)
+        return "" if res.ok else "; ".join(res.errors or ["rebuild failed"])
+    except StoreDivergedError as exc:
+        return str(exc)
 
 
-def _index(ctx: KBContext) -> Indexed:
+def _index(ctx: KBContext) -> tuple[Indexed, str]:
     folder = _folder(ctx)
     before = states(folder)
     done = index_log(
@@ -295,8 +296,7 @@ def _index(ctx: KBContext) -> Indexed:
     for wrong in done.wrong:
         left_out.setdefault(wrong.doc, []).append(wrong.line)
     keep_seen(ctx.kb_dir, folder, {} if done.refused else before, ctx.dump_dir, left_out)
-    _sync_store(ctx)
-    return done
+    return done, _sync_store(ctx)
 
 
 @contextlib.contextmanager
@@ -338,11 +338,11 @@ def _collect(ctx: KBContext, args: argparse.Namespace) -> int:
     count = sum(map(len, found.lines.values()))
     print(f"{'ok' if not found.left_out else 'PARTLY'} log collect: {count} new commit(s) {'written' if args.write else 'found; nothing was written, --write does it'}, "
           f"{found.there} known, {len(found.left_out)} left out")
-    code = _tell(_index(ctx)) if args.write and count else 0
+    code = _tell(*_index(ctx)) if args.write and count else 0
     return code or (PARTLY if found.left_out else 0)
 
 
-def _tell(done: Indexed) -> int:
+def _tell(done: Indexed, sync_error: str = "") -> int:
     for doc, number, line_id in done.new_ids:
         print(f"{doc}:{number}: ^{line_id} was written at its end")
     for wrong in done.wrong:
@@ -367,7 +367,10 @@ def _tell(done: Indexed) -> int:
         print(f"note {key}: its line does not say this any more; the row stays, because it was reviewed")
     left = len(done.wrong) + len(done.unread) + len(done.refused)
     changed = f"{done.rows} row(s) written, {done.removed} removed" if done.rows or done.removed else "nothing to change"
-    print(f"{'ok' if done.whole else 'PARTLY'} log index: {done.lines} line(s) in, {left} left out; {changed}")
+    print(f"{'ok' if done.whole and not sync_error else 'PARTLY'} log index: {done.lines} line(s) in, {left} left out; {changed}")
+    if sync_error:
+        print(as_commands_for(ROOT, f"FAIL log: derived store (kb.db) could not be rebuilt ({shown(sync_error, 200)}); run uv run scripts/build.py --kb <dir>"), file=sys.stderr)
+        return 1
     return 0 if done.whole else PARTLY
 
 
@@ -427,12 +430,16 @@ def _learn(ctx: KBContext, kb: str, args: argparse.Namespace) -> int:
             ctx.fs, ctx.codec, ctx.pack, kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir), doc=doc, kind=LESSON, given=[line], by=AGENT,
             new_id=new_line_id, once=True, session=_session(ctx))[0]
     except SaidAlready as exc:
-        _index(ctx)  # it may have been written by hand and be in no row yet
+        _, sync_error = _index(ctx)  # it may have been written by hand and be in no row yet
+        if sync_error:
+            raise CannotIndex(as_commands_for(ROOT, f"derived store (kb.db) could not be rebuilt ({shown(sync_error, 200)}); run uv run scripts/build.py --kb {quoted(kb)}"))
         out = "" if _stored(ctx, exc.line.node) else ", and it was taken out or cannot be read"
         print(f"ok log learn: nothing stored, {exc}{out}: {shown(exc.line.said, 300)}")
         return 0
     line_id = row.rpartition("^")[2]
-    done = _index(ctx)
+    done, sync_error = _index(ctx)
+    if sync_error:
+        raise CannotIndex(as_commands_for(ROOT, f"derived store (kb.db) could not be rebuilt ({shown(sync_error, 200)}); run uv run scripts/build.py --kb {quoted(kb)}"))
     node = f"log.{doc[:10]}.{line_id}"
     if not _stored(ctx, node):
         raise CannotIndex(f"^{line_id} stands in {doc} and is not found yet: {'; '.join(done.refused) or 'see'} {_command('index')}")
@@ -474,7 +481,8 @@ def _confirm(ctx: KBContext, ids: list[str]) -> int:
         else:
             print(f"ok ^{one.line_id} is confirmed")
     if left < len(asked):
-        _tell(_index(ctx))  # what a confirmed line ties, and what it ended
+        sync_code = _tell(*_index(ctx))  # what a confirmed line ties, and what it ended
+        return ONLY_A_PERSON if left else sync_code
     return ONLY_A_PERSON if left else 0
 
 
@@ -925,7 +933,7 @@ def _share(ctx: KBContext, line_id: str, to: str) -> int:
     print(row)
     if alone:
         print(f"nobody was asked: {spelled(str(other.kb_dir))} is private and the user's own, and the line names no place")
-    return _tell(_index(other))
+    return _tell(*_index(other))
 
 
 def _comma(text: str) -> list[str]:
@@ -1051,7 +1059,7 @@ def main(argv: list[str] | None = None) -> int:
                 return _collect(ctx, args)
             if args.verb == "share":
                 return _share(ctx, args.id, args.to)
-            return _confirm(ctx, args.ids) if args.verb == "confirm" else _tell(_index(ctx))
+            return _confirm(ctx, args.ids) if args.verb == "confirm" else _tell(*_index(ctx))
     except AskAPerson as exc:
         print(f"FAIL log {args.verb}: {exc}", file=sys.stderr)
         if exc.needs_terminal and somebody_there() and (marks := [name for name in NAMES if os.environ.get(name)]):

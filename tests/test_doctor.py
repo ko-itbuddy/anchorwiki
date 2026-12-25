@@ -547,6 +547,19 @@ class DoctorTest(_Settings):
         code, out, _ = run(self_script)
         self.assertEqual(code, 0)
         self.assertIn(f"folder: {ROOT.resolve()}", out)
+        # Control characters in plugin paths are sanitized to one line, and symlinked version files are ignored.
+        bad_plugins = [("Claude Code", Path("/tmp/bad\nline"), "0.8.1")]
+        with mock.patch.object(doctor, "installed_plugins", return_value=bad_plugins):
+            found = list(doctor.Doctor().plugins())
+        self.assertNotIn("\n", found[0].said)
+        link_root = self.top / "symlinked-plugin"
+        (link_root / "kagkit").mkdir(parents=True)
+        (link_root / "scripts").mkdir(parents=True)
+        (link_root / "scripts" / "anc.py").write_text("", encoding="utf-8")
+        outside = self.top / "outside.py"
+        outside.write_text('__version__ = "9.9.9"\n', encoding="utf-8")
+        (link_root / "kagkit" / "__init__.py").symlink_to(outside)
+        self.assertEqual(version_in(link_root), "")
 
 
 class ServersTest(_Settings):

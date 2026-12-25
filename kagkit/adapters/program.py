@@ -71,6 +71,8 @@ def installed_plugins() -> list[tuple[str, Path, str]]:
                     continue
                 if depth > 0 and (ver := version_in(current)):
                     resolved = current.resolve()
+                    if not resolved.is_relative_to(root.resolve()):
+                        continue
                     key = (tool, resolved)
                     if key not in seen:
                         seen.add(key)
@@ -96,11 +98,20 @@ def program_line(root: Path) -> str:
 def version_in(root: Path) -> str:
     """The version of the AnchorWiki in a folder, read and not run; "" when there is none."""
     try:
-        text = (root / "kagkit" / "__init__.py").read_text(encoding="utf-8")
+        base = root.resolve()
+        init_dir, scripts_dir = root / "kagkit", root / "scripts"
+        init_file, anc_file = init_dir / "__init__.py", scripts_dir / "anc.py"
+        if any(p.is_symlink() for p in (init_dir, init_file, scripts_dir, anc_file)):
+            return ""
+        if not (init_file.is_file() and anc_file.is_file()):
+            return ""
+        if not (init_file.resolve().is_relative_to(base) and anc_file.resolve().is_relative_to(base)):
+            return ""
+        text = init_file.read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError):
         return ""
     found = re.search(r'^__version__ = "([0-9A-Za-z.]{1,40})"$', text, re.MULTILINE)
-    return found[1] if found and (root / "scripts" / "anc.py").is_file() else ""
+    return found[1] if found else ""
 
 
 def shim_is_safe(path: Path) -> bool:

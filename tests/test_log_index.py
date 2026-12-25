@@ -291,6 +291,17 @@ class TestTheRows(LogCase):
         self.index()
         self.assertEqual(self.nodes()["l9x1"]["summary"], "설정이 낡았다 -> 배포 전 설정을 확인한다")
 
+    def test_store_rebuild_failure_is_reported_with_nonzero_exit(self) -> None:
+        from kagkit.application.build_uc import BuildResult
+
+        self.write(FULL)
+        with mock.patch.object(log, "build_kb", return_value=BuildResult(ok=False, errors=["diverged"])):
+            code, out = self.call(log, "index", "--kb", str(self.kb))
+        self.assertEqual(code, 1, out)
+        self.assertIn("derived store (kb.db) could not be rebuilt", out)
+        self.assertIn("build.py", out)
+        self.assertIn("k3f9", self.nodes())
+
 
 class TestIds(LogCase):
     def test_a_line_without_an_id_gets_one_in_the_file(self) -> None:
