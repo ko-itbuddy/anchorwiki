@@ -412,7 +412,7 @@ class TestTellingOfAPrivateKB(NamingCase):
                     for rows in (
                         self.one(summary=text),
                         self.one(attrs_json=json.dumps({"note": text})),
-                        self.one("review", row_key="node:rule.b", round=1, verdict="pass", row_sha256="", reason=text,
+                        self.one("review", row_key="node:rule.b", round=1, verdict="pass", row_sha256="0" * 64, reason=text,
                                  reviewer_checklist_version="1", reviewed_at=""),
                     ):
                         kept, refused = self.write(home, rows)

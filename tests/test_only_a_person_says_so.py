@@ -55,7 +55,7 @@ class OnlyAPersonTest(LinkCase):
         self.assertFalse(write_rows(self.ctx.codec, self.dumps, rows))
 
     def rows(self):  # noqa: ANN201
-        return read_rows(self.ctx.codec, self.dumps)
+        return read_rows(load_kb_context(str(self.plan), sources="skip").codec, self.dumps)  # a command may have moved the format
 
     def reviews(self) -> list[tuple[str, int, str]]:
         return [(r["row_key"], int(r["round"]), r["reviewer_checklist_version"]) for r in self.rows().table("review")]

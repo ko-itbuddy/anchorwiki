@@ -82,6 +82,7 @@ class Written(unittest.TestCase):
             shop.tables.setdefault("source", []).append({
                 "name": source, "kind": kind, "location": f"../{source}", "main_branch": None, "settings_json": "{}"})
         self.rows = shop.rows()
+        self.codec = self.codec.that_takes(self.dumps, self.rows)
         self.gap = open_screens(self.rows, PACK, {})[0]["id"]
 
     def lines(self, first: int = 2) -> list[dict]:

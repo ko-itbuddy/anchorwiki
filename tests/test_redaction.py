@@ -274,6 +274,7 @@ class TestWritePaths(unittest.TestCase):
             "attrs_json": '{"mode": "a"}', "origin": "agent", "confidence": "heuristic",
         }
         rows.upsert("node", node)
+        codec = codec.that_takes(str(dump), rows)
         self.assertEqual(codec.write(str(dump), rows), ())
         step = SimpleNamespace(
             op="map_values",
