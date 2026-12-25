@@ -751,7 +751,7 @@ def write_map(
     if set(merge.stored) - after - set(stored_rows(rows, pack)) != set(merge.deleted):
         return MapOutcome(ok=False, errors=(f"planned {len(merge.deleted)} deletions, the result does not match",))
     updated = keep_stored_anchors(rows, updated, sources, vcs)
-    updated = with_signatures(updated, rows, pack, _signatures(found), {*found.defined, *found.declared})
+    updated = with_signatures(updated, rows, pack, _signatures(found), found.defined, found.declared)
     refused = () if dry_run else write_renamed(fs, codec, kb_dir, dump_dir, updated, renames.nodes, moved, state.fingerprint)
     vanishing = merge.vanishing(_still_there(rows, indexes)) if dry_run else ()
     return replace(

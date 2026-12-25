@@ -30,6 +30,7 @@ class Symbol:
     row: int
     end_row: int
     children: tuple[Symbol, ...] = ()
+    detail: str = ""  # what the server writes beside the name: ` : Price`, the type a method of Java gives back
 
 
 @dataclass(frozen=True)
@@ -69,6 +70,14 @@ class LanguageServer(Protocol):
 
     def symbols(self, file: str) -> tuple[Symbol, ...]:
         """What the file declares. Raises ServerFailed, also when the server does not know the question."""
+        ...
+
+    def declaration(self, file: str, row: int, column: int) -> str:
+        """The declaration of the name there, as code of its language; "" when the server gives no code. Raises ServerFailed."""
+        ...
+
+    def tell(self, what: str) -> None:
+        """Something a person should know, for the account of this server."""
         ...
 
     def framework_routes(self) -> list[FrameworkRoute] | None:

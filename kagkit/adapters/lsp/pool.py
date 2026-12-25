@@ -12,6 +12,8 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
+from markdown_it import MarkdownIt
+
 from kagkit.adapters.lsp.catalog import Pinned, Ready, find, load_catalog
 from kagkit.adapters.lsp.client import LspClient
 from kagkit.adapters.lsp.installer import Installer
@@ -90,6 +92,8 @@ _MOST_BLAMED = 3  # files of one source and language left out because of a quest
 _ALONE_SECONDS = 60.0  # for the servers that get one file alone
 _REFUSED = "refused with code"
 _NOT_KNOWN = "code -32601"  # the server does not know the question itself
+_SOME_REFUSED = "it refused to give some types, which are as the text says"
+_CODE = {"typescript": "typescript", "php": "php"}  # the name a server gives the code in its Markdown
 
 
 class ServerSession:
@@ -147,6 +151,31 @@ class ServerSession:
         self.answered += bool(result)
         found = self._symbols[file] = tuple(_symbol(item) for item in result or [] if "range" in item)
         return found
+
+    def declaration(self, file: str, row: int, column: int) -> str:
+        file = self._shown.get(file, file)
+        if self.failure:
+            raise ServerFailed(self.failure)
+        if not self.can.get("hoverProvider") or self.language not in _CODE:
+            return ""
+        try:
+            self._open(file)
+            result = self.client.request("textDocument/hover", {
+                "textDocument": {"uri": self.space.uri(file)}, "position": self.space.to_server(file, row, column)})
+        except ServerFailed as error:
+            if _REFUSED not in str(error):
+                self.failure = str(error)
+                raise
+            result = None  # it stumbles over this one name; the text still says what it takes
+            if _SOME_REFUSED not in self.note:
+                self.tell(f"{_SOME_REFUSED} ({error})")
+        said = _code_in(result, _CODE[self.language])
+        self.asked += 1
+        self.answered += bool(said)
+        return said
+
+    def tell(self, what: str) -> None:
+        self.note = f"{self.note}; {what}" if self.note else what
 
     def _ask(self, question: str, file: str, row: int, column: int) -> list[Place]:
         file = self._shown.get(file, file)
@@ -231,7 +260,16 @@ class ServerSession:
 def _symbol(item: dict[str, Any]) -> Symbol:
     span = item["range"]
     return Symbol(item["name"], item["kind"], span["start"]["line"], span["end"]["line"],
-                  tuple(_symbol(child) for child in item.get("children") or []))
+                  tuple(_symbol(child) for child in item.get("children") or []), item.get("detail") or "")
+
+
+def _code_in(answer: Any, language: str) -> str:
+    """The one block of code in the Markdown of an answer; "" when there is none, or more than one."""
+    said = answer.get("contents") if isinstance(answer, dict) else None
+    if not isinstance(said, dict) or said.get("kind") != "markdown":
+        return ""
+    blocks = [t.content for t in MarkdownIt().parse(said["value"]) if t.type == "fence" and t.info.strip() == language]
+    return blocks[0].strip() if len(blocks) == 1 else ""
 
 
 def _content(name: str, text: str) -> str:

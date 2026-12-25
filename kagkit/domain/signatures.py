@@ -101,10 +101,12 @@ def _said(row: Mapping[str, Any] | None) -> str | None:
 
 def with_signatures(
     rows: Rows, before: Rows, pack: Pack, known: Mapping[str, str], read: Collection[tuple[str, str]],
+    looked_at: Collection[tuple[str, str]] = (),
 ) -> Rows:
     """`rows` with the signature of every function: of a file in `read` what stands there now, of another what was stored.
 
-    `known`: id of a definition -> its signature. Nothing else of a row changes, so how sure it is stays as it was."""
+    `known`: id of a definition -> its signature. `looked_at`: files that did not change and that no language server was asked
+    about now; what is stored may hold types the text does not say, so it stays, and only what is missing is added. Nothing else of a row changes, so how sure it is stays as it was."""
     if not stores(pack):
         return rows
     kept = {str(r["id"]): _said(r) for r in before.table("node") if r["type"] == "function"}
@@ -112,7 +114,8 @@ def with_signatures(
     for row in rows.table("node"):
         if row["type"] == "function":
             node_id = str(row["id"])
-            said = known.get(node_id) if (source_of(node_id), attrs_of(row).get("path")) in read else kept.get(node_id)
+            file = (source_of(node_id), attrs_of(row).get("path"))
+            said = known.get(node_id) if file in read else kept.get(node_id) or (known.get(node_id) if file in looked_at else None)
             if said != _said(row):
                 row, changed = _with(row, said), True
         nodes.append(row)

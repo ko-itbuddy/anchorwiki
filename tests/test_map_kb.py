@@ -109,6 +109,14 @@ class StandIn:
 
     implementations = definition
 
+    def symbols(self, file: str) -> tuple:
+        return ()
+
+    def declaration(self, file: str, row: int, column: int) -> str:
+        return ""
+
+    def tell(self, what: str) -> None: ...
+
     def framework_routes(self) -> None:
         return None
 
