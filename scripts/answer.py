@@ -175,63 +175,67 @@ def main(argv: list[str] | None = None, *, asked: bool = False) -> int:
         args.kb = kb_or_exit("answer", args.kb)
 
     if args.validate_file:
-        fp = Path(args.validate_file)
-        if not fp.is_file():
-            print(f"FAIL answer validate file not found: {one_line(fp)}", file=sys.stderr)
-            return 2
-        try:
-            md_text = fp.read_text(encoding="utf-8")
-        except (OSError, ValueError) as exc:
-            print(f"FAIL answer validate {one_line(fp)} cannot be read as text: {one_line(exc)}", file=sys.stderr)
-            return 2
-        if args.against:
-            ap = Path(args.against)
-            if not ap.is_file():
-                print(f"FAIL answer validate --against file not found: {one_line(ap)}", file=sys.stderr)
-                return 2
-            try:
-                pkt_data = json.loads(ap.read_text(encoding="utf-8"))
-                if not isinstance(pkt_data, dict) or not isinstance(pkt_data.get("facts"), list):
-                    raise ValueError("it has no list of facts")
-                ok, errs = validate_ai_response_against_packet(md_text, pkt_data)
-            except (OSError, ValueError, RecursionError, AttributeError, KeyError, TypeError) as exc:
-                print(f"FAIL answer validate the packet is no answer in JSON, as `answer.py --format json` writes it: {one_line(ap)}: {one_line(exc)}", file=sys.stderr)
-                return 2
-        else:
-            badge = "미확인"
-            req_loc = True
-            req_ver = True
-            try:
-                cfg_v, cfg_errs = load_effective_kag_config(
-                    LocalFS(ROOT),
-                    str(ROOT / "kag.yaml"),
-                    str(Path(args.kb).resolve() / "kag.yaml"),
-                )
-                if cfg_errs:
-                    for e in cfg_errs:
-                        print(f"FAIL answer config {e}", file=sys.stderr)
-                    return 2
-                badge = str(cfg_v["answer"]["unverified_badge"])
-                req_loc = bool(cfg_v["answer"]["require_locator"])
-                req_ver = bool(cfg_v["answer"]["require_commit_or_version"])
-            except Exception as exc:  # noqa: BLE001
-                print(f"FAIL answer config {exc}", file=sys.stderr)
-                return 2
-            ok, errs = validate_ai_response_markdown(
-                md_text,
-                unverified_badge=badge,
-                require_locator=req_loc,
-                require_commit_or_version=req_ver,
-            )
-        if not ok:
-            for e in errs:
-                print(f"FAIL answer validate {e}", file=sys.stderr)
-            return 1
-        print("ok answer validate")
-        return 0
+        return _validate_file(args)
 
     kb = args.kb if isinstance(args.kb, ChosenKB) else kb_or_exit("answer", None, may_default=True)
     return _answer(args, kb, asked=asked)
+
+
+def _validate_file(args: argparse.Namespace) -> int:
+    fp = Path(args.validate_file)
+    if not fp.is_file():
+        print(f"FAIL answer validate file not found: {one_line(fp)}", file=sys.stderr)
+        return 2
+    try:
+        md_text = fp.read_text(encoding="utf-8")
+    except (OSError, ValueError) as exc:
+        print(f"FAIL answer validate {one_line(fp)} cannot be read as text: {one_line(exc)}", file=sys.stderr)
+        return 2
+    if args.against:
+        ap = Path(args.against)
+        if not ap.is_file():
+            print(f"FAIL answer validate --against file not found: {one_line(ap)}", file=sys.stderr)
+            return 2
+        try:
+            pkt_data = json.loads(ap.read_text(encoding="utf-8"))
+            if not isinstance(pkt_data, dict) or not isinstance(pkt_data.get("facts"), list):
+                raise ValueError("it has no list of facts")
+            ok, errs = validate_ai_response_against_packet(md_text, pkt_data)
+        except (OSError, ValueError, RecursionError, AttributeError, KeyError, TypeError) as exc:
+            print(f"FAIL answer validate the packet is no answer in JSON, as `answer.py --format json` writes it: {one_line(ap)}: {one_line(exc)}", file=sys.stderr)
+            return 2
+    else:
+        badge = "미확인"
+        req_loc = True
+        req_ver = True
+        try:
+            cfg_v, cfg_errs = load_effective_kag_config(
+                LocalFS(ROOT),
+                str(ROOT / "kag.yaml"),
+                str(Path(args.kb).resolve() / "kag.yaml"),
+            )
+            if cfg_errs:
+                for e in cfg_errs:
+                    print(f"FAIL answer config {e}", file=sys.stderr)
+                return 2
+            badge = str(cfg_v["answer"]["unverified_badge"])
+            req_loc = bool(cfg_v["answer"]["require_locator"])
+            req_ver = bool(cfg_v["answer"]["require_commit_or_version"])
+        except Exception as exc:  # noqa: BLE001
+            print(f"FAIL answer config {exc}", file=sys.stderr)
+            return 2
+        ok, errs = validate_ai_response_markdown(
+            md_text,
+            unverified_badge=badge,
+            require_locator=req_loc,
+            require_commit_or_version=req_ver,
+        )
+    if not ok:
+        for e in errs:
+            print(f"FAIL answer validate {e}", file=sys.stderr)
+        return 1
+    print("ok answer validate")
+    return 0
 
 
 def _answer(args: argparse.Namespace, kb: ChosenKB, kept: Kept | None = None, *, asked: bool = False) -> int:
