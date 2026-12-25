@@ -1,5 +1,31 @@
 # 변경 기록 (Changelog)
 
+## 0.8.2
+
+[English](#082-in-english)
+
+0.8.1을 쓰면서 찾은 고장을 고쳤습니다. 위키의 형식은 그대로라서 옮기지 않아도 됩니다. 0.5.0에서 올린다면 [0.8.0의 안내](docs/guide/update.md#050에서-080으로)를 따르세요.
+
+### 고친 것
+
+- **설치 점검(`anc doctor`):** 위키 폴더 안에 둔 상대 팩 경로(`pack = "pack"`)를 `anc doctor`가 찾지 못하던 문제를 고쳤습니다([#331](https://github.com/ko-itbuddy/anchorwiki/issues/331)).
+- **플러그인 `anc doctor`:** 플러그인에서 `anc doctor`를 실행할 때 설치된 패키지 환경을 쓰도록 고쳐, 패키지가 있는데도 누락 오류(종료코드 4)로 멈추던 문제를 없앴습니다. 플러그인 모드에서 패키지가 없을 때도 `anc install parsers --yes`를 안내합니다([#333](https://github.com/ko-itbuddy/anchorwiki/issues/333)).
+- **작업 일지 기간 조회:** `anc log ask --when 7d`(또는 `2w`, `3m`, `1y`)가 정확히 그 하루만 찾던 문제를 고쳐, 그날부터 오늘까지의 범위로 찾습니다([#334](https://github.com/ko-itbuddy/anchorwiki/issues/334)).
+- **짧은 답 옵션 검사:** `anc answer --max-bytes`에 허용 범위(3,000바이트) 미만의 값이나 `--format json` 조합을 넣으면 위키를 열기 전에 바로 종료코드 2로 멈춥니다([#335](https://github.com/ko-itbuddy/anchorwiki/issues/335)).
+- **문서:** `README.md`에 회사 네트워크용 `anc install parsers --yes --system-certificates` 안내와 [작업 일지 안내](docs/work-log.md) 링크를 더하고, 6개 언어 README의 「개발 중인 0.8.0」 표현을 정리했습니다([#336](https://github.com/ko-itbuddy/anchorwiki/issues/336)).
+
+### 0.8.2 in English
+
+This version repairs what was found while 0.8.1 was used. The format of a wiki is the same, so nothing has to be moved. If you come from 0.5.0, follow [the guide for 0.8.0](docs/guide/en/update.md#from-050-to-080).
+
+#### Repaired
+
+- **Checking the installation (`anc doctor`):** repaired `anc doctor` not finding a relative pack path (`pack = "pack"`) placed inside the wiki folder ([#331](https://github.com/ko-itbuddy/anchorwiki/issues/331)).
+- **Plugin `anc doctor`:** `anc doctor` in a plugin now uses the installed package environment instead of stopping with exit code 4 when packages are missing in bare system Python. In plugin mode the missing-packages message now points to `anc install parsers --yes` ([#333](https://github.com/ko-itbuddy/anchorwiki/issues/333)).
+- **Work log date ranges:** `anc log ask --when 7d` (or `2w`, `3m`, `1y`) now filters from that day through today instead of matching only that single past day ([#334](https://github.com/ko-itbuddy/anchorwiki/issues/334)).
+- **Short answer option checks:** `anc answer --max-bytes` below 3,000 bytes or combined with `--format json` now exits with code 2 before loading the wiki ([#335](https://github.com/ko-itbuddy/anchorwiki/issues/335)).
+- **Docs:** added `anc install parsers --yes --system-certificates` guidance and the [work log guide](docs/work-log.md) link to `README.md`, and updated "0.8.0, still in development" wording across all six README files ([#336](https://github.com/ko-itbuddy/anchorwiki/issues/336)).
+
 ## 0.8.1
 
 [English](#081-in-english)
