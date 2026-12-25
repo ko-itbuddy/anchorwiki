@@ -21,9 +21,8 @@ from kagkit.domain.chunking import (
     says_something,
 )
 from kagkit.domain.documents import DOCUMENT, FILE_HASH
-from kagkit.domain.key_files import named
 from kagkit.domain.model import Anchor, Locator, Rows, Source, canonical_json
-from kagkit.domain.not_seen import FOLDER_CLOSED, SOURCES_SHOWN, ClosedByName, why_unreadable
+from kagkit.domain.not_seen import FOLDER_CLOSED, SOURCES_SHOWN, ClosedByName, closed_name, why_unreadable
 from kagkit.domain.now_reading import one_by_one
 from kagkit.domain.pack_schema import ChunkerRule, Pack
 from kagkit.domain.paper_files import title_and_version
@@ -134,7 +133,7 @@ def cut_snapshots(cutting: Cutting, stored: StoredPieces, src: Source, fs: Works
     for path in fs.list_files(folder, "*.txt") + fs.list_files(folder, "*.md"):
         page = path.removeprefix(folder)[1:].replace("\\", "/")
         name = f"snapshots/{page}"
-        if named(page):
+        if closed_name(page):
             closed.append(name)
             continue
         try:

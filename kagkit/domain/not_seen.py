@@ -7,7 +7,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from kagkit.domain.key_files import named
+from kagkit.domain.code_files import CODE_ENDINGS
+from kagkit.domain.key_files import named_beside_code
 from kagkit.domain.shell_words import in_powershell, quoted
 from kagkit.domain.told import cell_code, in_text, one_line, plain, to_copy
 
@@ -45,15 +46,20 @@ def closed_because(part: str) -> str:
     return f"a file of this name is not opened: {part!r} looks like keys or passwords by its name alone"
 
 
+def closed_name(path: str) -> str:
+    """The part of a path that closes the file to whoever reads, cites or stores its text; "" when it may be opened."""
+    return named_beside_code(path, CODE_ENDINGS)
+
+
 def only_open(*paths: str) -> None:
     """Asked by whatever reads the text of a file of a source, before it reads. ClosedByName when one of these names of the file is closed."""
-    if part := next(filter(None, map(named, paths)), ""):
+    if part := next(filter(None, map(closed_name, paths)), ""):
         raise ClosedByName(part)
 
 
 def closed_place(*places: Mapping[str, Any]) -> str:
     """The closed name in a locator or an anchor; "" when the file that it names may be opened."""
-    return next((part for place in places for key in _NAMES_A_FILE if (part := named(str(place.get(key) or "")))), "")
+    return next((part for place in places for key in _NAMES_A_FILE if (part := closed_name(str(place.get(key) or "")))), "")
 
 
 def closed_passage(row: Mapping[str, Any]) -> str:

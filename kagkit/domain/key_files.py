@@ -28,7 +28,18 @@ ALLOWED = ".env.example"  # it holds the names of the settings and no values
 
 def named(path: str) -> str:
     """The part of `path`, the file or a folder above it, that has such a name; "" when none has."""
+    return _part(path, PATTERNS)
+
+
+def named_beside_code(path: str, code_endings: frozenset[str]) -> str:
+    """The same, but a word in the name closes no file of program code: `CredentialService.java` is a class and no key.
+    `code_endings`: those of the programming languages, in small letters and without a dot. Settings and data are none."""
+    before, _, ending = path.rpartition(".")
+    return _part(path, OF_FOLDERS if before and ending.lower() in code_endings else PATTERNS)
+
+
+def _part(path: str, of_files: tuple[re.Pattern[str], ...]) -> str:
     *folders, file = path.replace("\\", "/").split("/")
-    if file.lower() != ALLOWED and any(pattern.search(file) for pattern in PATTERNS):
+    if file.lower() != ALLOWED and any(pattern.search(file) for pattern in of_files):
         return file
     return next((folder for folder in folders if any(pattern.search(folder) for pattern in OF_FOLDERS)), "")

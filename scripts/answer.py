@@ -43,8 +43,9 @@ from kagkit.domain.answer_schema import (  # noqa: E402
 )
 from kagkit.domain.filters import FilterError, Page, Where  # noqa: E402
 from kagkit.domain.freshness import sync_mode_of  # noqa: E402
+from kagkit.domain.key_files import named  # noqa: E402
 from kagkit.domain.logical_form import QueryPlan  # noqa: E402
-from kagkit.domain.not_seen import only_open  # noqa: E402
+from kagkit.domain.not_seen import ClosedByName  # noqa: E402
 from kagkit.domain.redaction import mask_output, mask_values  # noqa: E402
 from kagkit.domain.short_answer import LEAST, fit  # noqa: E402
 from kagkit.domain.shown_groups import list_table  # noqa: E402
@@ -109,7 +110,8 @@ def _places(places: list[str], ctx: KBContext, badge: str, as_json: bool) -> int
         file = folders[name] / path if name in folders else None
         if file is None or not file.is_file():
             return None
-        only_open(path, str(file.resolve()))
+        if part := named(path) or named(file.resolve().relative_to(folders[name]).as_posix()):
+            raise ClosedByName(part)
         return file.read_text(encoding="utf-8", errors="replace")
 
     found, dropped = look_up(places, sources, make_vcs_by_kind(), in_folder)

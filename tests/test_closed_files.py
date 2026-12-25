@@ -24,8 +24,17 @@ from scripts import add_source, answer, build, check, ddl, extract, fetch, inges
 from tests.test_peers import run
 
 HIDDEN = "heron"  # no key by its look; only the name of the file says that nobody may read it
-CONF, NOTE, CODE, TABLES = "conf/shed.key", "id_rsa.md", "my_credentials.py", "secret_tables.sql"
-CLOSED = (CONF, NOTE, CODE, TABLES)
+CONF, NOTE, DATA, TABLES = "conf/shed.key", "id_rsa.md", "credentials.json", "secret_tables.sql"
+CLOSED = (CONF, NOTE, DATA, "conf/secret.yaml", TABLES)
+CODE = "CredentialService.java"  # a word in the name of program code closes nothing
+VALUE = "Violet7731Canary"
+JAVA = f"""class CredentialService {{
+    String password = "{VALUE}";
+    int feathers(int day) {{
+        return day + 3;
+    }}
+}}
+"""
 OPEN = "conf/.env.example"
 SAID = "a file of this name is not opened"
 
@@ -38,7 +47,9 @@ def fill(folder: Path) -> None:
     (folder / "conf").mkdir(parents=True)
     (folder / CONF).write_text(f"bird {HIDDEN}\nfood fish\n", encoding="utf-8")
     (folder / NOTE).write_text(f"# Birds\n\nThe {HIDDEN} stands in the pond.\n", encoding="utf-8")
-    (folder / CODE).write_text(f"def bird():\n    return '{HIDDEN} orders'\n", encoding="utf-8")
+    (folder / DATA).write_text(f'{{"bird": "{HIDDEN}"}}\n', encoding="utf-8")
+    (folder / "conf" / "secret.yaml").write_text(f"bird: {HIDDEN}\n", encoding="utf-8")
+    (folder / CODE).write_text(JAVA, encoding="utf-8")
     (folder / TABLES).write_text(f"CREATE TABLE {HIDDEN} (id INT PRIMARY KEY);\n", encoding="utf-8")
     (folder / OPEN).write_text("BIRD=\n", encoding="utf-8")
     (folder / "lamp.py").write_text("def lamp(day):\n    return day > 3\n", encoding="utf-8")
@@ -70,6 +81,7 @@ class TestEveryReader(unittest.TestCase):
                     list(vcs.dated_versions(self.src, head, name))
         self.assertEqual(list(vcs.read_files(self.src, head, [*CLOSED, OPEN])), [OPEN])
         self.assertEqual(vcs.show(self.src, head, OPEN), "BIRD=\n")
+        self.assertEqual(vcs.show(self.src, head, CODE), JAVA)
 
     def test_a_folder_gives_no_text(self) -> None:
         vcs = NoneVersionControl()
@@ -80,6 +92,7 @@ class TestEveryReader(unittest.TestCase):
                 with self.assertRaises(ClosedByName):
                     read_text(self.folder / name)
         self.assertEqual(vcs.show(self.src, "", OPEN), "BIRD=\n")
+        self.assertEqual(vcs.show(self.src, "", CODE), JAVA)
 
     @unittest.skipIf(os.name == "nt", "a link needs a right of its own there")
     def test_a_link_to_it_gives_no_text(self) -> None:
@@ -90,20 +103,22 @@ class TestEveryReader(unittest.TestCase):
     def test_the_net_names_the_file_and_opens_it_not(self) -> None:
         vcs = GitVersionControl()
         found = CommitSourceTree(vcs, {"code": (self.src, vcs.head(self.src))}).naming("code", [HIDDEN, "lamp"])
-        self.assertEqual({name: found[name] for name in CLOSED if name in found}, dict.fromkeys((CONF, CODE, TABLES), ""))
+        self.assertLessEqual({CONF, CODE, TABLES}, set(found))
+        self.assertEqual({found[name] for name in (*CLOSED, CODE) if name in found}, {""})
         self.assertNotIn(HIDDEN, "".join(found.values()))
         self.assertIn("day > 3", found["lamp.py"])
 
     def test_the_map_and_the_tables_leave_it_out(self) -> None:
-        class Python:
+        class Code:
             @staticmethod
             def language(path: str) -> str:
-                return "python" if path.endswith(".py") else ""
+                return "code" if path.endswith((".py", ".java")) else ""
 
         vcs = GitVersionControl()
         for tree in (LocalSourceTree(), CommitSourceTree(vcs, {"code": (self.src, vcs.head(self.src))})):
-            loaded = tree.load("code", str(self.folder), (Python(),))  # type: ignore[arg-type]
+            loaded = tree.load("code", str(self.folder), (Code(),))  # type: ignore[arg-type]
             self.assertEqual(list(loaded.files), ["lamp.py"])
+            self.assertIn((CODE, "sensitive_name"), [(one.path, one.reason) for one in loaded.unread])
         files, gaps = load_sql_files("code", str(self.folder))
         self.assertEqual((files, [g.reason for g in gaps]), ({}, ["sensitive-name"]))
 
@@ -146,14 +161,14 @@ class TestCommands(unittest.TestCase):
 
     def test_reading_skips_it_and_says_so_once(self) -> None:
         self.assertNotIn(HIDDEN, self.first)
-        for source in ("code", "docs"):
-            self.assertEqual(self.first.count(f"source {source!r}: "), 1, self.first)
+        self.assertEqual(self.first.count("source 'docs': "), 1, self.first)
+        self.assertNotIn(CODE, self.first)
         self.assertIn(NOTE, self.first)
 
     def test_evidence_on_it_is_refused_with_the_way_out(self) -> None:
         whole = {"kind": "code", "source": "code", "locator_json": {"path": CONF, "line": 1, "line_end": 1},
                  "anchor_json": {"commit": "0" * 40, "blob_sha": "0" * 40, "sha256": "0" * 64}}
-        for place in (f"code:{CONF}:1-2", f"code:{CODE}:1", json.dumps(whole)):
+        for place in (f"code:{CONF}:1-2", f"code:{DATA}:1", "code:conf/secret.yaml:1", json.dumps(whole)):
             with self.subTest(place):
                 code, said = self.do(record, "node", "--json", self.row("Reed"), "--evidence", place)
                 self.assertNotEqual(code, 0, said)
@@ -162,6 +177,18 @@ class TestCommands(unittest.TestCase):
                 self.assertNotIn(HIDDEN, said)
                 self.assertNotIn("Traceback", said)
         self.assertEqual(self.do(record, "node", "--json", self.row("Sample"), "--evidence", f"code:{OPEN}:1")[0], 0)
+
+    def test_code_with_such_a_word_in_its_name_is_read_with_its_values_masked(self) -> None:
+        self.ok(record, "node", "--json", self.row("Feather"), "--evidence", f"code:{CODE}:2-4")
+        self.ok(build)
+        for command, *args in ((query, "Feather"), (query, "Feather", "--json"), (answer, "Feather")):
+            with self.subTest(f"{command.__name__} {' '.join(args)}"):
+                said = self.ok(command, *args)
+                self.assertNotIn(VALUE, said)
+                self.assertIn("feathers", said)
+        _, said = self.do(answer, "--place", f"code:{CODE}:3")
+        self.assertIn(SAID, said)
+        self.assertNotIn("feathers", said)
 
     def test_no_command_shows_a_line_of_it(self) -> None:
         for command, *args in (

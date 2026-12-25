@@ -24,6 +24,7 @@ _NO_READER = {
 # Files a reader wanted and could not have; other skipped files are left out on purpose.
 NOT_READ = frozenset({"not_utf8", "too_large", "unreadable_file", "sensitive_name", "generated_file"})
 _READ = frozenset("py java php vue ts tsx mts cts js jsx mjs cjs".split())
+CODE_ENDINGS = _READ.union(_NO_READER)
 
 
 def is_test(path: str) -> bool:
@@ -53,7 +54,7 @@ def map_reads(path: str) -> bool:
 
 def first_code(paths: Iterable[str]) -> str:
     """The first file that is program code, in whatever folder and whether or not a reader understands it; "" when none is."""
-    return next((path for path in sorted(paths) if path.rsplit("/", 1)[-1].rpartition(".")[2].lower() in _READ | _NO_READER.keys()), "")
+    return next((path for path in sorted(paths) if path.rsplit("/", 1)[-1].rpartition(".")[2].lower() in CODE_ENDINGS), "")
 
 
 def counted(languages: Iterable[str]) -> str:

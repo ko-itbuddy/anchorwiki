@@ -14,7 +14,8 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 
 from kagkit.domain.model import Source
-from kagkit.domain.not_seen import ClosedByName, why_unreadable
+from kagkit.domain.key_files import named
+from kagkit.domain.not_seen import ClosedByName, closed_because, why_unreadable
 from kagkit.domain.redaction import find_values
 from kagkit.domain.short_answer import PLACE_LINES
 from kagkit.ports.protocols import VersionControl
@@ -77,6 +78,8 @@ def _one(
     head, there = files[name]
     if path not in there:  # also a path that leads out of the source
         return Dropped(place, "the original has no such file; it may stand only in the folder on this computer")
+    if part := named(path):  # nobody reviewed this place: a word in the name is enough here, also for code
+        return Dropped(place, closed_because(part))
     try:
         lines, seen = vcs.show(src, head, path).splitlines(), in_folder(name, path)
     except (UnicodeDecodeError, ClosedByName) as exc:

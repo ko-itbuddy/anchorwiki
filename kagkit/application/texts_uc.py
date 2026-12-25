@@ -15,10 +15,10 @@ from functools import cached_property
 from kagkit.application.cut_files import Cutting, SourceAt, StoredPieces, personal_in, personal_on_page, rules_for, sha256_text, split_file
 from kagkit.application.sources import resolve_source
 from kagkit.domain.chunking import RawChunk, chunk_web_sections, code_lines, text_of_lines
-from kagkit.domain.key_files import named
 from kagkit.domain.model import Rows
 from kagkit.domain.not_seen import (
     closed_because,
+    closed_name,
     FILE_GONE,
     FOLDER_AWAY,
     NO_RULE,
@@ -92,7 +92,7 @@ class _Reading:
     def cut_code(self, contents: Mapping[str, bytes], absent: str) -> None:
         """The lines of each passage from the content that it was cut from. No parser is asked: the lines are in the row."""
         for file, of_file in self.by_file("path").items():
-            if part := named(file):
+            if part := closed_name(file):
                 self.missed(of_file, closed_because(part))
                 continue
             for blob in dict.fromkeys(map(_blob, of_file)):

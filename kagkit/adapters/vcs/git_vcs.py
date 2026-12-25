@@ -17,9 +17,8 @@ from kagkit.adapters.vcs.commit_date import from_printed, from_seconds
 from kagkit.adapters.vcs.git_env import repository_at, run_git, stream_git
 from kagkit.adapters.vcs.submodules import pins
 from kagkit.adapters.vcs.trust import shown
-from kagkit.domain.key_files import named
 from kagkit.domain.model import Source, SourceUnreachableError, unsafe_relpath
-from kagkit.domain.not_seen import ClosedByName, only_open
+from kagkit.domain.not_seen import ClosedByName, closed_name, only_open
 from kagkit.domain.shell_words import quoted
 from kagkit.domain.signs import is_commit, is_hex
 from kagkit.domain.source_date import EXACT, IGNORE_LIST, NO_GIT, OR_EARLIER, SHALLOW, UNREADABLE, SourceDate, unknown
@@ -642,7 +641,7 @@ class GitVersionControl:
         except RuntimeError:
             return []
         paths = (prefix,) if isfile(src.location) else self._readings(prefix, rel_path)
-        if any(map(named, (rel_path, *paths))):
+        if any(map(closed_name, (rel_path, *paths))):
             return []
         log = self._run(repo_root, ["log", "-n30", "--format=%H", "--", *filter(None, paths)])
         shown = (
@@ -700,7 +699,7 @@ class GitVersionControl:
             places = [(sha, self._path_at(src, sha, path)) for sha, paths in files.items() for path in sorted(set(paths))]
             places = [
                 (sha, full) for sha, full in places
-                if "\n" not in full and "\n" not in sha and not named(full)
+                if "\n" not in full and "\n" not in sha and not closed_name(full)
                 and not all(git_facts.known(("answer", str(repo_root), *args)) for args in _asked_of(sha, full))
             ]
             if not places:
@@ -768,7 +767,7 @@ class GitVersionControl:
             meta, tab, path = entry.partition(b"\t")
             if tab and meta.startswith(b"100"):  # regular files only
                 blobs[path.decode("utf-8", "replace")] = meta.split()[2]
-        wanted = [(p, blobs[full]) for p in paths if (full := self._path_at(src, sha, p)) in blobs and not named(full)]
+        wanted = [(p, blobs[full]) for p in paths if (full := self._path_at(src, sha, p)) in blobs and not closed_name(full)]
         contents = self._contents(repo_root, sorted({blob for _, blob in wanted}))
         return {path: (blob.decode("ascii"), contents[blob]) for path, blob in wanted}
 
