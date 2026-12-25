@@ -185,6 +185,27 @@ def stored_problems(rows: Rows, pack: Pack) -> tuple[list[str], list[str], int]:
     return problems, warnings, len(states)
 
 
+def lost_originals(rows: Rows, pack: Pack, gone: Mapping[str, str]) -> list[str]:
+    """One line for each decision in force whose own quote, or that of what it points to, is gone.
+
+    `gone` is row key -> place of the original that is not there any more.
+    """
+    if not gone:
+        return []
+    between = _rels(pack, REPLACES) | _rels(pack, AMENDS) | _rels(pack, SAME_SUBJECT)
+    points: dict[str, list[str]] = defaultdict(list)
+    for edge in rows.table("edge"):
+        if edge["rel"] not in between:
+            points[str(edge["src"])] += [row_key_for_row("edge", edge), f"node:{edge['dst']}"]
+    said = []
+    for one, item in sorted(standing(rows, pack, refuted=refuted_directly(rows)).items()):
+        if item["state"] != VALID or item["problem"] == REFUTED:
+            continue
+        lost = dict.fromkeys(gone[key] for key in (f"node:{one}", *points[one]) if key in gone)
+        said += [told(f"{one}: what it cites is not there any more: {place}") for place in lost]
+    return said
+
+
 # ---- what a writer is shown ---------------------------------------------------------------------
 
 MOST_OLDER = 5

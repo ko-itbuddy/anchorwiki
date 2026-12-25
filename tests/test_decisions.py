@@ -22,7 +22,7 @@ from kagkit.application import seed_uc  # noqa: E402
 from kagkit.application.gateway import apply_gateway_changes  # noqa: E402
 from kagkit.domain.alignment import judge_each  # noqa: E402
 from kagkit.domain.answer_schema import validate_ai_response_against_packet  # noqa: E402
-from kagkit.domain.decision import arranged, back_in_force, describe, doubts, is_open, older_notes, standing, stored_problems  # noqa: E402
+from kagkit.domain.decision import arranged, back_in_force, describe, doubts, is_open, lost_originals, older_notes, standing, stored_problems  # noqa: E402
 from kagkit.domain.model import Change, Rows  # noqa: E402
 from kagkit.domain.pack_schema import lint_pack  # noqa: E402
 from scripts import add_source, answer, build, check, fetch, ingest, init, query, record, review, words  # noqa: E402
@@ -150,6 +150,17 @@ class StandingTest(unittest.TestCase):
         for word in ("may concern", '"rel": "replaces"', '"rel": "amends"', '"changed"', "Nothing is linked by itself"):
             self.assertIn(word, "\n".join(said))
         self.assertEqual(older_notes(rows, PACK, OTHER, [OTHER, OLD]), [])
+
+    def test_what_a_decision_in_force_points_to_and_is_gone_is_named_with_it(self) -> None:
+        rule = {"id": "module.pay", "type": "module", "label": "pay", "summary": "", "attrs_json": json.dumps({"path": "pay.py"}), "origin": "agent", "confidence": "heuristic"}
+        rows = self.rows(valid(OLD, "2026-01-05"), valid(NEW, "2026-02-05"), valid(OTHER, "2026-02-05"), rule,
+                         edges=(link(NEW, OLD), link(OTHER, "module.pay", "decides")))
+        gone = {f"node:{OLD}": "minutes:seven.md", f"node:{NEW}": "minutes:fourteen.md", "node:module.pay": "api:pay.py"}
+        self.assertEqual(lost_originals(rows, PACK, gone), [  # the replaced one holds no longer, so it is not named
+            f"{NEW}: what it cites is not there any more: minutes:fourteen.md",
+            f"{OTHER}: what it cites is not there any more: api:pay.py",
+        ])
+        self.assertEqual(lost_originals(rows, PACK, {}), [])
 
     def test_where_the_ways_part_every_end_is_named(self) -> None:
         nodes = (valid(OLD, "2026-01-05"), valid(NEW, "2026-02-01"), valid(OTHER, "2026-01-15"), valid(NEWEST, "2026-04-01"))
@@ -295,6 +306,15 @@ class DecisionKbTest(unittest.TestCase):
         self.assertLess(said.index(f"  {OLD} "), said.index("ok record node"))
         edges = WikiCodec().read(str(self.kb / "dumps")).table("edge")
         self.assertEqual([e for e in edges if e["rel"] in ("replaces", "amends")], [])  # nothing is linked by itself
+
+    def test_check_names_the_decision_and_the_file_that_is_gone(self) -> None:
+        self.window(OLD, "seven", "2026-01-05")
+        self.ok(build)
+        (self.home / "minutes" / "seven.md").unlink()  # a file that setUp made
+        self.ok(fetch)
+        self.ok(ingest)
+        done = run(check.main, "--kb", str(self.kb))
+        self.assertIn(f"{OLD}: what it cites is not there any more: minutes:seven.md", done[1] + done[2])
 
     def replaced(self) -> None:
         self.window(OLD, "seven", "2026-01-05")
