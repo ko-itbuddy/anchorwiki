@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 
@@ -274,6 +274,7 @@ def produce_answer(
     history: SourceHistory | None = None,
     notes: tuple[str, ...] = (),
     about: Callable[[], tuple[str, ...]] = tuple,  # asked when the originals have been read
+    own_reader: Collection[str] = (),  # sources that a program of the user reads
     files_on: FilesOnBranch | None = None,  # None: nothing is compared with a running branch
     include_stale: bool = False,
     include_refuted: bool = False,
@@ -336,7 +337,7 @@ def produce_answer(
     )
     if where and not question and plan is None:  # a list: nothing was asked, rows were chosen
         packet = replace(packet, facts=with_fields(packet.facts, qres.bundle))
-    if unread := never_read(view.current, pack, sources):
+    if unread := never_read(view.current, pack, [source for source in sources if source["name"] not in own_reader]):
         line = f"아직 도구로 읽지 않은 저장소: {', '.join(told(u) for u in unread)} (그 코드의 함수와 관계는 답에 없음. 먼저 extract.py, 지도는 map.py)"
         packet = replace(packet, about=(*packet.about, line))
     if question and plan is None and page is None and not include_stale and not include_refuted:  # --in-parts takes neither

@@ -80,11 +80,12 @@ def check_results(ctx: KBContext, gate: str | None = None, unreached: Mapping[st
         projections=make_projections(),
         enable_evidence_checks=True,
         enable_review_checks=True,
-        enable_projection_check=True,
+        enable_projection_check=ctx.kb_dir.resolve().is_relative_to(ROOT),  # a wiki elsewhere has no part in the files of this program
         enable_index_check=True,
         code_vcs=code_vcs,
         merge_gate=gate == "merge",
         fallback_ok=ctx.cfg.fallback_ok,
+        own_reader=ctx.cfg.own_reader,
         server_versions=pinned_versions(),
         unreached=unread,
         peers=ctx.peers,

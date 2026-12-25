@@ -31,6 +31,7 @@ from kagkit.domain.shell_words import quoted  # noqa: E402
 from scripts import _move_texts, _wiring, migrate  # noqa: E402
 from scripts._wiring import load_kb_context  # noqa: E402
 from tests.living_codec import WikiCodec, said_by_files  # noqa: E402
+from tests.test_closed_files import NOTE  # noqa: E402
 from tests.test_texts_come_back import RULES, TextsComeBackCase  # noqa: E402
 
 SETTINGS = 'pack = "packs/code-repo"\nstore = "sqlite"\ncodec = "{}"\ncache = "sqlite-cache"\n'
@@ -221,6 +222,51 @@ class TextsThatDoNotComeBackTest(_Wiki):
         code, _, err = self.move("--without-text-of", "x")
         self.assertEqual((code, self.files()), (1, self.before))
         self.assertIn("no passage is of a source named 'x'; sources with passages: 's', 't'", err)
+
+
+
+class NamesThatStayClosedTest(_Wiki):
+    """`t` holds an ordinary document whose name looks like a key; the program never opens it."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        codec = WikiCodec(dump_format="sqldump-4")
+        rows = codec.read(str(self.dumps))
+        places = ("locator_json", "anchor_json")
+        rows.set_table("chunk", [
+            {**row, **{key: str(row[key]).replace("guide/leave.md", NOTE) for key in places}} if row["source"] == "t" else row for row in rows.table("chunk")])
+        codec.write(str(self.dumps), rows)
+        there = self.repo / "beside" / NOTE
+        there.parent.mkdir(parents=True, exist_ok=True)
+        (self.repo / "beside" / "guide" / "leave.md").rename(there)
+        self.write({})
+        self.before = self.files()
+
+    def test_the_move_says_that_the_name_is_the_reason(self) -> None:
+        code, out, err = self.move()
+        self.assertEqual((code, out, self.files()), (1, "", self.before))
+        self.assertRegex(
+            err, rf"never opens a file whose name looks like keys[^\n]*:\nsource 't': 1 of 1 did not come back: [^\n]*names[^\n]*\n  {re.escape(NOTE)}: 1\n")
+        self.assertNotIn("Put the originals back", err)
+        self.assertIn("another name", err)
+        self.assertIn("\nLet these texts leave", err)
+        self.assertIn(f"--without-text-of t --kb {quoted(str(self.wiki))}", err)
+
+    def test_what_is_not_there_is_listed_apart_from_it(self) -> None:
+        (self.repo / "doc").rename(self.home / "elsewhere")
+        self.write({})
+        _, _, err = self.move()
+        away, closed = err.split("AnchorWiki never opens")
+        self.assertIn("source 's'", away)
+        self.assertNotIn("source 't'", away)
+        self.assertIn("Put the originals back", away)
+        self.assertIn("source 't'", closed)
+        self.assertNotIn("source 's'", closed)
+
+    def test_without_its_text_the_wiki_moves(self) -> None:
+        code, out, err = self.move("--without-text-of", "t")
+        self.assertEqual((code, err), (0, ""), out)
+        self.assertRegex(out, r"texts of source 't': 1 of 1 did not come back \(files of these names are not opened\)")
 
 
 class AnotherTextTest(_Wiki):

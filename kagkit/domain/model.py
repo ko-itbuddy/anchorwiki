@@ -272,6 +272,7 @@ class KBConfig:
     grouper: str = "none"
     # source -> why it may be read by parsing alone, without a language server
     fallback_ok: Mapping[str, str] = field(default_factory=dict)
+    own_reader: Mapping[str, str] = field(default_factory=dict)  # source -> the program of the user that reads it, and why
     identity: Identity = Identity()
     identity_problems: tuple[str, ...] = ()
     timezone: str = ""  # which day a time belongs to when a search names a day; "" = the zone of the computer

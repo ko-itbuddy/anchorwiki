@@ -165,13 +165,17 @@ class SourceStatus:
     error: str = ""  # the tip could not be read
     mixed: tuple[str, ...] = ()  # kinds that were read from the wrong files
     not_read: dict[str, str] = field(default_factory=dict)  # code file -> its language, which no reader understands
+    own_reader: str = ""  # the program of the user that reads it, in the words of kb.toml
+    cited: bool = False  # some row has its evidence there
 
     @property
     def problem(self) -> str:
         """Why nothing can be said about this source; "" when it is indexed."""
         if self.error:
             return f"{self.source}: cannot read its latest commit ({self.error})"
-        if not self.indexed:
+        if self.own_reader and not self.cited:
+            return f"{self.source}: kb.toml [own_reader] says that it is read by {self.own_reader!r}, and no row cites it"
+        if not self.indexed and not self.own_reader:
             return f"{self.source}: not indexed"
         if self.mixed:
             return (
@@ -200,7 +204,9 @@ class SourceStatus:
 
     @property
     def lag(self) -> str:
-        """What changed since the source was indexed; "" when the index is up to date."""
+        """What changed since the source was indexed; "" when the index is up to date, or a program of the user reads it."""
+        if self.own_reader:
+            return ""
         if self.behind:
             return f"{self.source}: indexed at {self.indexed[:7]}, but its files changed up to {self.tip[:7]}"
         if stale := [kind for kind, state in self.coverage.items() if state == STALE]:
@@ -226,7 +232,8 @@ def never_read(store: Any, pack: Pack, sources: Iterable[Mapping[str, Any]]) -> 
 
 
 def source_status(
-    rows: Rows, pack: Pack, vcs: VersionControl, fs: WorkspaceFS, kb_dir: str, unreached: Mapping[str, str] | None = None
+    rows: Rows, pack: Pack, vcs: VersionControl, fs: WorkspaceFS, kb_dir: str, unreached: Mapping[str, str] | None = None,
+    own_reader: Mapping[str, str] | None = None,
 ) -> list[SourceStatus]:
     """One entry for each registered code source, computed now; only the index itself is stored.
     `unreached` are sources that must not be opened, with the reason."""
@@ -236,6 +243,7 @@ def source_status(
         Counter(first.get(f"edge:{e['src']}|{e['rel']}|{e['dst']}") for e in sound if e["rel"] in rels)
         for rels in (("requests",), ("calls", "overrides"), ("uses_component",))
     )
+    cited = {str(e["source"]) for e in rows.table("evidence")}
     indexes: dict[str, dict[str, Any]] = {}
     gaps: dict[str, Counter[str]] = {}
     unreviewed: Counter[str] = Counter()
@@ -277,6 +285,8 @@ def source_status(
             open_gaps={k: n for k, n in sorted(gaps.get(name, Counter()).items()) if n > 0},
             drawn_by={k: drawn.get(name, Counter())[k] for k in ("tool", "model", "person")},
             unreviewed=unreviewed[name],
+            own_reader=(own_reader or {}).get(name, ""),
+            cited=name in cited,
         ))
     return found
 

@@ -560,7 +560,7 @@ class Update:
             yield from self._to_look_at(rows)
         if said := what_waits(rows, ctx.pack).said:
             yield f"to read: {said} -> skill add-source"
-        statuses = source_status(rows, ctx.pack, self.vcs["code"], ctx.fs, self.kb_dir, self.out)
+        statuses = source_status(rows, ctx.pack, self.vcs["code"], ctx.fs, self.kb_dir, self.out, ctx.cfg.own_reader)
         gaps, _ = fillable_gaps(rows, ctx.pack, load_open_calls(ctx.fs, self.kb_dir), statuses)
         left = what_is_left(rows, statuses, len(gaps), self.stale, unchecked_imports(rows, ctx.pack))
         yield (

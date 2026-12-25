@@ -22,7 +22,7 @@ import tests  # noqa: E402, F401 - settings of its own
 from tests.living_codec import WikiCodec  # noqa: E402
 from folders import remove_tree  # noqa: E402
 from old_form import commit  # noqa: E402
-from scripts import add_source, check, extract, fetch, init, update  # noqa: E402
+from scripts import add_source, check, extract, fetch, init, record, update  # noqa: E402
 from test_map_kb import run  # noqa: E402
 
 DATA = {"seed/colours.sql": "INSERT INTO colour VALUES (1, 'green');\n", "README.md": "# Colours\n\nGreen is the first.\n"}
@@ -113,6 +113,35 @@ class TestSourceWithoutCode(unittest.TestCase):
         out = self.ok(extract.main)
         self.assertRegex(out, "has no extractor for code, so load.py and other code is NOT read")
         self.assertRegex(self.c15(), "^ok .*has no extractor for code")
+
+    def settle(self, line: str) -> None:
+        with (self.kb / "kb.toml").open("a", encoding="utf-8") as settings:
+            settings.write(f"\n[own_reader]\n{line}\n")
+
+    def test_what_a_program_of_the_user_reads_is_named_and_passes(self) -> None:
+        self.source("ledger", {"pay.cob": "       PROGRAM-ID. PAY.\n"})
+        self.assertIn("ledger: not indexed", self.c15())
+        self.settle('ledger = "tools/read_ledger.py, no pack reads COBOL"')
+        self.assertRegex(self.c15(), r"^FAIL .*ledger: kb\.toml \[own_reader\] says that it is read by 'tools/read_ledger\.py, .*no row cites it")
+
+        self.ok(record.main, "node", "--json", json.dumps({
+            "id": "mod.pay", "type": "module", "label": "PAY", "summary": "The program is called PAY.", "origin": "agent",
+            "confidence": "heuristic", "attrs_json": json.dumps({"path": "pay.cob"})}),
+                "--evidence", "ledger:pay.cob:1")
+        self.assertRegex(self.c15(), r"^ok .*ledger is read by 'tools/read_ledger\.py, no pack reads COBOL'")
+        commit(self.root / "ledger", {"pay.cob": "       PROGRAM-ID. PAY.\n       STOP RUN.\n"})
+        self.ok(fetch.main)
+        self.assertRegex(self.c15(), r"^ok ")
+
+        self.source("other", {"tax.cob": "       PROGRAM-ID. TAX.\n"})
+        self.assertRegex(self.c15(), r"^FAIL .*other: not indexed")
+        self.assertNotIn("ledger", self.c15())
+
+    def test_a_program_of_the_user_needs_its_name(self) -> None:
+        self.settle('ledger = " "')
+        code, out, err = run(check.main, "--kb", str(self.kb))
+        self.assertNotEqual(code, 0)
+        self.assertIn('[own_reader] takes lines like <source> = "<your program that reads it, and why>"', out + err)
 
     def test_table_definitions_wait_for_the_map(self) -> None:
         self.source("schema", {"tables.sql": "CREATE TABLE colour (id INT);\n"}, "--settings", '{"ddl": {}}')
