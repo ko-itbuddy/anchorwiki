@@ -9,6 +9,9 @@
 AnchorWiki führt den Code mehrerer Repositories und die Dokumente Ihres Teams an einem Ort zusammen und beantwortet solche Fragen. Jede Antwort trägt einen Dateinamen, eine Zeilennummer und einen Commit, sodass Sie die Stelle öffnen und sofort nachprüfen können. Was nicht bestätigt ist, wird als `미확인` (unbestätigt) markiert.
 
 - **Es verbindet die Oberfläche mit der Tabelle.** Es zeigt, welche Funktion auf welchem Server eine Anfrage aus dem Oberflächencode erreicht und welche Tabellen diese Funktion liest und schreibt, mit Belegen bei jedem Schritt.
+- **Es zeigt Auswirkungen vor Änderungen oder Löschungen.** Fragen Sie, was beim Entfernen einer Funktion bricht oder was vor einer Tabellenänderung zu prüfen ist, um betroffene Bildschirme, APIs, Zeitpläne und Queues über mehrere Schritte zu verfolgen, `CRUD`-Übersichten je Tabelle zu sehen oder den Fluss einer leeren Spalte (`Tabelle.Spalte`, NULL) nachzugehen.
+- **Es verknüpft Code, Dokumente, Tickets und Bildschirme.** Es speichert Verknüpfungen zwischen Jira-Tickets, Confluence-Seiten, Figma-Bildschirmen und UI-Code (einschließlich Suche nach Bildschirmdateien über Button-Texte oder Titel), extrahiert Regeln und Entscheidungen mit einem leichten Modell aus Dokumenten und unterscheidet Teiländerungen (`amends`), produktive Branches und stillgelegte Dienste.
+- **Es führt ein privates Arbeitsprotokoll samt Lehren.** Halten Sie erledigte Arbeit, Entscheidungen, verschobene Aufgaben und Lehren mit `anc log` privat fest, rufen Sie passende Lehren zu bearbeiteten Dateien ab und erstellen Sie Wochenberichte.
 - **Was es nicht weiß, lässt es offen.** Es verknüpft nichts, nur weil die Namen ähnlich aussehen. Die Stellen, die es nicht verknüpfen konnte, werden mit Begründung aufgelistet.
 - **Es meldet, wenn sich das Original ändert.** Belege, deren Inhalt sich geändert hat, werden aus der Tabelle genommen; der Inhalt zum Zeitpunkt der Erfassung und der heutige Inhalt werden getrennt nebeneinander angezeigt.
 - **Es läuft auf Ihrem Rechner.** Es gibt keinen Server zu betreiben, keine Vektordatenbank und keinen API-Schlüssel. Das Wissen wird als SQL-Textdateien in Git gespeichert, sodass das Team es gemeinsam nutzt.
@@ -31,6 +34,12 @@ Die Beispiel-Wissensbasis ist auf Koreanisch; die Frage im letzten Befehl bedeut
 
 `install.py --verify` prüft die Laufzeitumgebung, legt in einem temporären Ordner ein winziges Wiki an, sieht nach, ob die Antwort ihre Quelle nennt, und entfernt es wieder. Abgesehen vom Ordner `.venv`, den uv in diesem Ordner anlegt, installiert es nichts, und es ändert keine Agenteneinstellungen.
 
+Unter macOS und Linux lässt sich das Programm ohne Beispiele auch in einer Zeile installieren und dann in jedem Ordner über `anc` aufrufen. Was geprüft wird, wohin es schreibt und wie man aktualisiert oder entfernt, steht in [Installation in einer Zeile (Englisch)](../guide/en/install.md). Für die Beispiele laden Sie danach [anchorwiki-examples](https://github.com/ko-itbuddy/anchorwiki-examples) herunter.
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/ko-itbuddy/anchorwiki/main/install.sh | sh
+```
+
 Öffne auch deinen KI-Agenten in diesem Ordner `anchorwiki`. Dann kannst du sofort fragen. Für andere Ordner [installiere das Plugin](../reference.md#플러그인으로-설치하기) (Koreanisch).
 
 `examples/shop` ist ein erfundener Onlineshop. Der letzte Befehl zeigt eine Tabelle und Originaltext wie im Folgenden. Es erscheinen auch weitere zugehörige Zeilen; hier sind nur die obersten zwei wiedergegeben, mit weniger Spalten.
@@ -50,6 +59,52 @@ Um die Installation von einer KI erledigen zu lassen, fügen Sie den folgenden S
 Klone https://github.com/ko-itbuddy/anchorwiki in den aktuellen Ordner, führe `uv run scripts/install.py --verify` aus und nenne mir das Ergebnis der Prüfung auf Deutsch.
 ```
 
+## Häufige Fragen und Funktionen
+
+Mit der Einzeilen-Installation oder dem Plugin rufen Sie `anc <Befehl>` aus jedem Ordner auf (im geklonten Repository: `uv run scripts/<Befehl>.py`). In Claude Code, Codex CLI, Antigravity und Gemini CLI können Sie dasselbe auch in Alltagssprache anstoßen.
+
+**Auswirkungen vor Änderungen/Löschungen, Tabellen-CRUD und leere Werte**
+
+```bash
+anc answer "check_refund_window 지우면 어디가 깨져?"
+anc answer "orders 테이블 바꾸면 뭐 봐야 해?"
+anc answer "orders"
+anc map --follow orders.receiver_name
+anc answer "orders.receiver_name 이 비면 어디서 문제가 돼?"
+```
+
+**Mehrere Wikis auf einmal fragen, verknüpfen, teilen und verschieben**
+
+```bash
+anc answer --every-kb "환불 규정이 뭐야?"
+anc answer --kb team-api --kb team-docs "이 티켓을 뭐가 막고 있어?"
+```
+
+Verwalten Sie Ihre Wiki-Liste mit `anc peers` und verknüpfen Sie Einträge zwischen Wikis mit `anc link`. Mit `anc split` lagern Sie ausgewählte Einträge in ein neues Wiki aus, und `anc move_wiki` wechselt zwischen projektbezogenen Wikis und einem gemeinsamen Wiki.
+
+**Privates Arbeitsprotokoll und Lehren (`anc log`)**
+
+```bash
+anc log add "Wiederholungsregeln für Zahlungs-Timeouts festhalten"
+anc log learn "Doppelte Zahlungs-Webhooks zuerst ausfiltern" --files src/pay/webhook.py
+anc log lessons --files src/pay/webhook.py
+anc log ask --when 7d
+anc log report --week this
+```
+
+Lehren lassen sich mit `anc log share` in Ihr privates Wiki übernehmen. Einzelheiten stehen im [Arbeitsprotokoll-Leitfaden (Koreanisch)](../work-log.md).
+
+**Kurze Antworten, schnelle Suche und Umgebungsprüfung**
+
+```bash
+anc answer --max-bytes 4000 "환불 가능 기간은 어디서 검사해?"
+anc query --quick "refund window"
+anc query --global "환불"
+anc doctor
+```
+
+Standardmäßig werden die 5 passendsten Auszüge und bis zu 20 Zeilen angezeigt (`--all-rows` zeigt alle). `--quick` findet Stellen schnell über die Worttabellen, und `--global` bezieht berechnete `grouper`-Gruppen aus `kb.toml` ein. Nach der Plugin-Installation laden Sie die Parser-Pakete einmalig mit `anc install parsers --yes`. Quellen, die ein eigenes Skript statt eines mitgelieferten Packs liest, tragen Sie unter `[own_reader]` in `kb.toml` ein, damit `check` sie nicht als Fehler meldet.
+
 ## Anleitungen nach Aufgabe
 
 Die Anleitungsseiten sind auf Englisch. Die Seiten 1 bis 5 bauen aufeinander auf und verwenden eine erfundene Buchhandlung als Beispiel. Wenn Sie die Wissensbasis aufbauen, folgen Sie ihnen der Reihe nach. Wenn Sie nur Fragen stellen, genügen Ihnen [Einer bestehenden Team-Wissensbasis beitreten](../guide/en/start-a-team-kb.md#join-an-existing-team-knowledge-base), [Fragen stellen](../guide/en/ask.md) und [Die Markierungen einer Antwort lesen](../guide/en/badges.md).
@@ -60,6 +115,9 @@ Die Anleitungsseiten sind auf Englisch. Die Seiten 1 bis 5 bauen aufeinander auf
 4. [Fragen stellen](../guide/en/ask.md)
 5. [Nach Änderungen auf den neuesten Stand bringen](../guide/en/update.md)
 6. [Die Markierungen einer Antwort lesen](../guide/en/badges.md)
+7. [Wissensbasis eines anderen Werkzeugs übernehmen](../guide/en/import-items.md)
+8. [Ein Wiki je Projekt oder eines für alle](../guide/en/one-wiki-or-many.md)
+9. [Arbeitsprotokoll und Lehren führen (Koreanisch)](../work-log.md)
 
 ## Was Sie brauchen
 
@@ -104,7 +162,7 @@ Manches kann es noch nicht lesen. Die Karte liest derzeit TypeScript, JavaScript
 
 - **Exit-Code `4`:** Ein Remote-Repository konnte nicht geprüft werden. Es wurde angehalten, statt aus veralteten Inhalten zu antworten. Sehen Sie nach, ob das in der Meldung genannte Repository erreichbar ist, und führen Sie den Befehl erneut aus.
 - **`check.py` schlägt mit `empty input` fehl:** Bei einer neuen Wissensbasis ist das normal. Es teilt Ihnen mit, welche Einträge noch leer sind.
-- **Fehler `UnknownIssuer`:** In Ihrer Umgebung untersucht eine Sicherheitssoftware der Firma den Datenverkehr. Setzen Sie `UV_SYSTEM_CERTS=1` vor den Befehl. In Windows PowerShell führen Sie zuerst `$env:UV_SYSTEM_CERTS = "1"` aus.
+- **Fehler `UnknownIssuer`:** In Ihrer Umgebung untersucht eine Sicherheitssoftware der Firma den Datenverkehr. Setzen Sie `UV_SYSTEM_CERTS=1` vor den Befehl. In Windows PowerShell führen Sie zuerst `$env:UV_SYSTEM_CERTS = "1"` aus. Wenn `anc install parsers` wegen Zertifikaten fehlschlägt, führen Sie einmalig `anc install parsers --yes --system-certificates` aus.
 - **`map.py` bricht mit dem Hinweis ab, dass kein Language Server vorhanden ist:** Führen Sie das `anc install ...` aus der Meldung stattdessen als `uv run scripts/anc.py install ...` aus. [Die Karte zeichnen](../guide/en/connect-repositories.md) zeigt, wie das geht.
 - **`build.py` bricht ab:** Jemand hat `kb.db` direkt bearbeitet. Prüfen Sie die in der Meldung genannte Kopie. Kann ihr Inhalt verworfen werden, führen Sie `build.py --discard-db-changes` aus.
 
@@ -117,7 +175,7 @@ Es liest Code, Dokumente, Gesetze und Vorschriften, Fachartikel und gespeicherte
 Diese Dokumente sind auf Koreanisch.
 
 - [Ausführliche Einstellungen und Spezifikationen](../reference.md): Dateien und Modelle je Agent, Synchronisationseinstellungen, Tabellenstruktur, Figma·Confluence·Jira
-- [Architektur](../architecture.md) · [Architekturdiagramm](../diagrams/kag-architecture.html) · [Tabellendiagramm](../reference.md#테이블-구조와-바꿔-쓰기) · [Konventionen für externes Material](../conventions.md)
+- [Architektur](../architecture.md) · [Architekturdiagramm](../diagrams/kag-architecture.html) · [Tabellendiagramm](../reference.md#테이블-구조와-바꿔-쓰기) · [Konventionen für externes Material](../conventions.md) · [Arbeitsprotokoll und Lehren](../work-log.md)
 - [Änderungsprotokoll](../../CHANGELOG.md) · [Leitfaden zum Mitwirken](../../CONTRIBUTING.md) · [Sicherheitsprobleme melden](../../SECURITY.md)
 
 Als Nächstes geplant sind ein Desktop-Programm (Rust) zum Betrachten der Wissenskarte, weitere Connectoren (Notion, Linear, GitLab) und weitere Übersetzungen.

@@ -9,6 +9,9 @@
 AnchorWiki gathers code from several repositories and your team's documents in one place and answers questions like these. Every answer carries a file name, a line number and a commit, so you can open it and check right away. Anything that has not been verified is marked `미확인` (unverified).
 
 - **It connects the screen to the table.** It shows which function on which server a request from the screen code reaches, and which tables that function reads and writes, with evidence attached at each step.
+- **It shows what breaks or needs attention before a change.** Ask what breaks if you remove a function or what to check before changing a table to trace affected screens, APIs, schedules and queues across steps, view per-table create/read/update/delete (`CRUD`) rows, or follow what happens when a `table.column` value is empty.
+- **It links code, documents, tickets and screens.** It stores links across Jira tickets, Confluence pages, Figma screens and UI code (including finding screen files by button text or titles), extracts rules and decisions from documents with a lightweight model, tracks partial amendments to older decisions, and marks live branches and retired services.
+- **It keeps a private work log and lessons.** Record work done, decisions, deferred tasks and lessons with `anc log`, pull lessons matching the files you are editing, and generate weekly reports.
 - **If it does not know, it leaves the gap open.** It does not link things because their names look alike. The places it could not link are listed with the reason.
 - **It tells you when the original changes.** Evidence whose content has changed is taken out of the table, and the content at the time of recording and the content now are shown separately, side by side.
 - **It runs on your computer.** There is no server to run, no vector DB and no API key. Knowledge is stored in Git as SQL text files, so the team shares it.
@@ -109,6 +112,52 @@ The program finds and shows the evidence; the form is an instruction to the AI. 
 
 The parts are explained in [Ask questions](../guide/en/ask.md), the marks in [Read the marks on an answer](../guide/en/badges.md).
 
+## Everyday Questions and Features
+
+With the one-line install or the plugin you run `anc <command>` from any folder (from a repository clone, run `uv run scripts/<command>.py`). In Claude Code, Codex CLI, Antigravity or Gemini CLI you can also ask in everyday words (for example: create a wiki, fill the map, log today's work, review unconfirmed rows, or sync Confluence/Jira/Figma).
+
+**Impact before change or removal, table CRUD, and empty values**
+
+```bash
+anc answer "check_refund_window 지우면 어디가 깨져?"
+anc answer "orders 테이블 바꾸면 뭐 봐야 해?"
+anc answer "orders"
+anc map --follow orders.receiver_name
+anc answer "orders.receiver_name 이 비면 어디서 문제가 돼?"
+```
+
+**Ask across wikis, link, split, and move**
+
+```bash
+anc answer --every-kb "환불 규정이 뭐야?"
+anc answer --kb team-api --kb team-docs "이 티켓을 뭐가 막고 있어?"
+```
+
+Manage your wiki list with `anc peers` and link items across wikis with `anc link`. Use `anc split` to extract selected items into a new wiki, and `anc move_wiki` to switch between per-project wikis and a single combined wiki.
+
+**Private work log and lessons (`anc log`)**
+
+```bash
+anc log add "Document payment timeout retry rules"
+anc log learn "Filter duplicate payment webhooks first" --files src/pay/webhook.py
+anc log lessons --files src/pay/webhook.py
+anc log ask --when 7d
+anc log report --week this
+```
+
+Share lessons into your private wiki with `anc log share`. Full details are in the [work log guide](../work-log.md) (Korean).
+
+**Short answers, fast lookup, and health checks**
+
+```bash
+anc answer --max-bytes 4000 "환불 가능 기간은 어디서 검사해?"
+anc query --quick "refund window"
+anc query --global "환불"
+anc doctor
+```
+
+By default, answers show the top 5 excerpts and up to 20 rows (`--all-rows` prints every row). `--quick` looks up places quickly using the word tables, and `--global` expands across calculated `grouper` clusters from `kb.toml`. After installing the plugin, fetch the parser packages once with `anc install parsers --yes`. For a source in a language read by a script of your own, list it under `[own_reader]` in `kb.toml` so `check` does not count it as a failure.
+
 ## Guides by Task
 
 Pages 1 to 5 follow on from each other and use a made-up bookshop as the example. If you are building the knowledge base, follow them in order. If you only ask questions, you need just [Join an existing team knowledge base](../guide/en/start-a-team-kb.md#join-an-existing-team-knowledge-base), [Ask questions](../guide/en/ask.md) and [Read the marks on an answer](../guide/en/badges.md).
@@ -121,6 +170,7 @@ Pages 1 to 5 follow on from each other and use a made-up bookshop as the example
 6. [Read the marks on an answer](../guide/en/badges.md)
 7. [Take over a knowledge base of another tool](../guide/en/import-items.md)
 8. [One wiki in each project, or one for all](../guide/en/one-wiki-or-many.md)
+9. [Keep a work log and lessons](../work-log.md) (Korean)
 
 ## What You Need
 
@@ -249,7 +299,7 @@ AnchorWiki works just the same without JAO and never installs it for you.
 These documents are in Korean.
 
 - [Detailed settings and specifications](../reference.md): files and models for each agent, sync settings, table structure, Figma·Confluence·Jira
-- [Architecture](../architecture.md) · [Architecture diagram](../diagrams/kag-architecture.html) · [Table diagram](../reference.md#테이블-구조와-바꿔-쓰기) · [Conventions for external material](../conventions.md)
+- [Architecture](../architecture.md) · [Architecture diagram](../diagrams/kag-architecture.html) · [Table diagram](../reference.md#테이블-구조와-바꿔-쓰기) · [Conventions for external material](../conventions.md) · [Work log and lessons](../work-log.md)
 - [Changelog](../../CHANGELOG.md) · [Contributing guide](../../CONTRIBUTING.md) · [Reporting security issues](../../SECURITY.md)
 
 Coming next are a desktop program (Rust) for viewing the knowledge map, more connectors (Notion, Linear, GitLab) and more translations.

@@ -9,6 +9,9 @@
 AnchorWiki reúne en un solo lugar el código de varios repositorios y los documentos de su equipo, y responde a preguntas como estas. Cada respuesta lleva el nombre de un archivo, un número de línea y un commit, para que pueda abrirlo y comprobarlo enseguida. Todo lo que no se ha verificado se marca como `미확인` (sin verificar).
 
 - **Conecta la pantalla con la tabla.** Muestra a qué función de qué servidor llega una petición del código de pantalla, y qué tablas lee y escribe esa función, con la evidencia adjunta en cada paso.
+- **Muestra el impacto antes de cambiar o borrar.** Pregunte qué se rompe si borra una función o qué revisar antes de cambiar una tabla para rastrear pantallas, API, tareas programadas y colas a varios saltos, ver el resumen `CRUD` por tabla y seguir qué ocurre cuando una columna `tabla.columna` está vacía (NULL).
+- **Une código, documentos, tickets y pantallas.** Guarda enlaces entre tickets de Jira, páginas de Confluence, pantallas de Figma y el código de interfaz (incluida la búsqueda de archivos de pantalla por texto de botón o título), extrae reglas y decisiones de documentos con un modelo ligero, y distingue revisiones parciales (`amends`), ramas en producción y servicios retirados.
+- **Guarda un diario de trabajo y lecciones.** Registre tareas, decisiones, pendientes y lecciones de forma privada con `anc log`, consulte lecciones según los archivos que edita y genere informes semanales.
 - **Si no lo sabe, deja el hueco abierto.** No enlaza cosas porque sus nombres se parezcan. Los puntos que no pudo enlazar aparecen en una lista con el motivo.
 - **Avisa cuando cambia el original.** La evidencia cuyo contenido ha cambiado se saca de la tabla, y el contenido del momento del registro y el actual se muestran aparte, uno al lado del otro.
 - **Funciona en su ordenador.** No hay servidor que mantener, ni base de datos vectorial, ni clave API. El conocimiento se guarda en Git como archivos de texto SQL, así que el equipo lo comparte.
@@ -31,6 +34,12 @@ La base de conocimiento de ejemplo está en coreano; la pregunta del último com
 
 `install.py --verify` comprueba el entorno de ejecución, crea una wiki diminuta en una carpeta temporal, mira que la respuesta cite su fuente y la borra. Aparte del `.venv` que uv crea en esta carpeta, no instala nada, y no cambia la configuración de ningún agente.
 
+En macOS y Linux también puede instalar solo el programa, sin los ejemplos, con una sola línea y preguntar con `anc` desde cualquier carpeta. Qué comprueba, dónde escribe y cómo actualizar o desinstalar se explica en [Instalación en una línea (en inglés)](../guide/en/install.md). Para probar los ejemplos después, descargue [anchorwiki-examples](https://github.com/ko-itbuddy/anchorwiki-examples).
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/ko-itbuddy/anchorwiki/main/install.sh | sh
+```
+
 Abre también tu agente de IA en esta carpeta `anchorwiki`. Así puedes preguntar enseguida. Para usarlo en otras carpetas, [instala el plugin](../reference.md#플러그인으로-설치하기) (en coreano).
 
 `examples/shop` es una tienda en línea inventada. El último comando muestra una tabla y el texto original como los siguientes. También aparecen otras filas relacionadas; aquí solo se copian las dos primeras, con menos columnas.
@@ -50,6 +59,52 @@ Para que una IA haga la instalación, pegue la frase siguiente tal como está.
 Clona https://github.com/ko-itbuddy/anchorwiki en la carpeta actual, ejecuta `uv run scripts/install.py --verify` y dime en español el resultado de la verificación.
 ```
 
+## Preguntas y funciones habituales
+
+Con la instalación en una línea o el plugin, ejecute `anc <comando>` desde cualquier carpeta (desde un clon del repositorio: `uv run scripts/<comando>.py`). En Claude Code, Codex CLI, Antigravity y Gemini CLI también puede pedirlo en lenguaje corriente.
+
+**Impacto antes de cambios o borrados, CRUD por tabla y valores vacíos**
+
+```bash
+anc answer "check_refund_window 지우면 어디가 깨져?"
+anc answer "orders 테이블 바꾸면 뭐 봐야 해?"
+anc answer "orders"
+anc map --follow orders.receiver_name
+anc answer "orders.receiver_name 이 비면 어디서 문제가 돼?"
+```
+
+**Consultar varias wikis a la vez, enlazar, dividir y mover**
+
+```bash
+anc answer --every-kb "환불 규정이 뭐야?"
+anc answer --kb team-api --kb team-docs "이 티켓을 뭐가 막고 있어?"
+```
+
+Gestione la lista de wikis con `anc peers` y enlace elementos entre wikis con `anc link`. Use `anc split` para separar elementos elegidos en una nueva wiki, y `anc move_wiki` para pasar de wikis por proyecto a una sola wiki combinada.
+
+**Diario de trabajo privado y lecciones (`anc log`)**
+
+```bash
+anc log add "Revisar condiciones de reintento ante timeout de pago"
+anc log learn "Filtrar webhooks de pago duplicados primero" --files src/pay/webhook.py
+anc log lessons --files src/pay/webhook.py
+anc log ask --when 7d
+anc log report --week this
+```
+
+Puede compartir lecciones en su wiki privada con `anc log share`. Los detalles están en la [guía del diario de trabajo (en coreano)](../work-log.md).
+
+**Respuestas breves, búsqueda rápida y revisión del entorno**
+
+```bash
+anc answer --max-bytes 4000 "환불 가능 기간은 어디서 검사해?"
+anc query --quick "refund window"
+anc query --global "환불"
+anc doctor
+```
+
+Por defecto se muestran los 5 extractos más relevantes y hasta 20 filas (`--all-rows` muestra todas). `--quick` busca ubicaciones rápido usando las tablas de palabras y `--global` amplía la búsqueda a los grupos calculados (`grouper`) de `kb.toml`. Tras instalar el plugin, descargue los paquetes de análisis una vez con `anc install parsers --yes`. Si un origen usa un lector propio fuera de los paquetes incluidos, indíquelo en `[own_reader]` dentro de `kb.toml` para que `check` no lo cuente como fallo.
+
 ## Guías por tarea
 
 Las páginas de las guías están en inglés. Las páginas 1 a 5 van seguidas y usan como ejemplo una librería inventada. Si va a crear la base de conocimiento, sígalas en orden. Si solo va a preguntar, le bastan [Unirse a la base de conocimiento de un equipo](../guide/en/start-a-team-kb.md#join-an-existing-team-knowledge-base), [Hacer preguntas](../guide/en/ask.md) y [Leer las marcas de una respuesta](../guide/en/badges.md).
@@ -60,6 +115,9 @@ Las páginas de las guías están en inglés. Las páginas 1 a 5 van seguidas y 
 4. [Hacer preguntas](../guide/en/ask.md)
 5. [Ponerse al día tras los cambios](../guide/en/update.md)
 6. [Leer las marcas de una respuesta](../guide/en/badges.md)
+7. [Importar la base de conocimiento de otra herramienta](../guide/en/import-items.md)
+8. [Una wiki por proyecto o una sola para todos](../guide/en/one-wiki-or-many.md)
+9. [Llevar un diario de trabajo y lecciones (en coreano)](../work-log.md)
 
 ## Qué necesita
 
@@ -104,7 +162,7 @@ También hay cosas que todavía no puede leer. Hoy el mapa lee TypeScript, JavaS
 
 - **Código de salida `4`:** no se pudo comprobar un repositorio remoto. Se detuvo en lugar de responder con contenido antiguo. Compruebe si se puede acceder al repositorio que indica el mensaje y vuelva a ejecutarlo.
 - **`check.py` falla con `empty input`:** es normal en una base de conocimiento nueva. Le está indicando qué elementos siguen vacíos.
-- **Error `UnknownIssuer`:** su entorno tiene un programa de seguridad de la empresa que inspecciona el tráfico. Ponga `UV_SYSTEM_CERTS=1` delante del comando. En Windows PowerShell, ejecute primero `$env:UV_SYSTEM_CERTS = "1"`.
+- **Error `UnknownIssuer`:** su entorno tiene un programa de seguridad de la empresa que inspecciona el tráfico. Ponga `UV_SYSTEM_CERTS=1` delante del comando. En Windows PowerShell, ejecute primero `$env:UV_SYSTEM_CERTS = "1"`. Si `anc install parsers` falla por certificados, ejecute una vez `anc install parsers --yes --system-certificates`.
 - **`map.py` se detiene diciendo que no hay servidor de lenguaje:** ejecute el `anc install ...` del mensaje como `uv run scripts/anc.py install ...`. [Dibujar el mapa](../guide/en/connect-repositories.md) explica cómo hacerlo.
 - **`build.py` se detiene:** alguien editó `kb.db` directamente. Revise la copia que indica el mensaje. Si su contenido se puede desechar, ejecute `build.py --discard-db-changes`.
 
@@ -117,7 +175,7 @@ Lee código, documentos, leyes y normas, artículos científicos y capturas de p
 Estos documentos están en coreano.
 
 - [Configuración y especificaciones detalladas](../reference.md): archivos y modelos de cada agente, ajustes de sincronización, estructura de las tablas, Figma·Confluence·Jira
-- [Arquitectura](../architecture.md) · [Diagrama de arquitectura](../diagrams/kag-architecture.html) · [Diagrama de tablas](../reference.md#테이블-구조와-바꿔-쓰기) · [Convenciones para material externo](../conventions.md)
+- [Arquitectura](../architecture.md) · [Diagrama de arquitectura](../diagrams/kag-architecture.html) · [Diagrama de tablas](../reference.md#테이블-구조와-바꿔-쓰기) · [Convenciones para material externo](../conventions.md) · [Diario de trabajo y lecciones](../work-log.md)
 - [Registro de cambios](../../CHANGELOG.md) · [Guía para contribuir](../../CONTRIBUTING.md) · [Informar de problemas de seguridad](../../SECURITY.md)
 
 Lo siguiente es un programa de escritorio (Rust) para ver el mapa de conocimiento, más conectores (Notion, Linear, GitLab) y más traducciones.

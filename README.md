@@ -9,6 +9,9 @@
 AnchorWiki는 여러 저장소의 코드와 팀 문서를 한곳에 모아 이런 질문에 답합니다. 답마다 파일 이름, 줄 번호, 커밋이 붙어서 바로 열어 확인할 수 있습니다. 확인되지 않은 내용에는 `미확인`이라고 적습니다.
 
 - **화면에서 테이블까지 잇습니다.** 화면 코드의 요청이 어느 서버의 어느 함수로 가고, 그 함수가 어느 테이블을 읽고 쓰는지 단계마다 근거를 붙여 보여 줍니다.
+- **바꾸거나 지우기 전에 영향을 봅니다.** 「이 함수 지우면 어디가 깨져?」, 「이 테이블 바꾸면 뭐 봐야 해?」에 몇 단계 떨어진 화면·API·예약 작업·큐까지 이어진 길을 보여 주고, 테이블별 생성·읽기·수정·삭제(`CRUD`) 표와 `테이블.열` 값이 비었을 때(NULL)의 흐름도 따라갑니다.
+- **코드·문서·티켓·화면을 한곳에 잇습니다.** Jira 티켓·Confluence 페이지·Figma 화면과 화면 코드 사이의 연결을 저장하고(버튼·제목 글자로 화면 파일 찾기 포함), 가벼운 모델로 문서의 규칙·결정을 항목으로 뽑으며, 옛 결정의 일부만 바꾼 결정(`amends`)과 운영 브랜치·종료된 서비스도 구분합니다.
+- **작업 일지와 교훈을 남깁니다.** `anc log`로 한 일·결정·미룬 일·교훈을 비공개로 적고, 지금 고치는 파일에 맞는 교훈과 주간 보고서를 바로 꺼냅니다.
 - **모르면 비워 둡니다.** 이름이 비슷하다고 잇지 않습니다. 못 이은 곳은 이유와 함께 목록으로 냅니다.
 - **원본이 바뀌면 알려 줍니다.** 내용이 바뀐 근거는 표에서 빼고, 기록할 때와 지금의 내용을 따로 나란히 보여 줍니다.
 - **내 컴퓨터에서 돕니다.** 따로 띄울 서버도, 벡터 DB도, API 키도 없습니다. 지식은 SQL 텍스트 파일로 Git에 저장해 팀이 함께 씁니다.
@@ -105,6 +108,52 @@ AI는 답할 때 이렇게 하라는 지침을 받습니다.
 
 각 부분의 자세한 설명은 [물어보기](docs/guide/ask.md#명령으로-묻기)에, 표시의 뜻은 [답에 붙는 표시 읽기](docs/guide/badges.md)에 있습니다.
 
+## 자주 쓰는 질문과 기능
+
+한 줄 설치나 플러그인으로 쓰면 어느 폴더에서나 `anc <명령>`으로 부릅니다. 저장소를 직접 받았다면 `uv run scripts/<명령>.py`로 실행합니다. Claude Code, Codex CLI, Antigravity, Gemini CLI에서는 평소 말로도 부를 수 있습니다(「위키 만들어 줘」, 「지도 채워」, 「오늘 한 일 적어 둬」, 「미확인 검토해 줘」, 「컨플루언스·지라·피그마 가져와」).
+
+**바꾸거나 지우기 전 영향·테이블 CRUD·빈 값 추적**
+
+```bash
+anc answer "check_refund_window 지우면 어디가 깨져?"
+anc answer "orders 테이블 바꾸면 뭐 봐야 해?"
+anc answer "orders"
+anc map --follow orders.receiver_name
+anc answer "orders.receiver_name 이 비면 어디서 문제가 돼?"
+```
+
+**여러 위키에 한 번에 묻고 나누기·옮기기**
+
+```bash
+anc answer --every-kb "환불 규정이 뭐야?"
+anc answer --kb team-api --kb team-docs "이 티켓을 뭐가 막고 있어?"
+```
+
+내 목록의 위키는 `anc peers`로 관리하고, 다른 위키의 항목과 이을 때는 `anc link`를 씁니다. 고른 항목만 새 위키로 떼어 내려면 `anc split`, 프로젝트별 위키와 통합 위키 사이에서 구조를 바꾸려면 `anc move_wiki`를 씁니다.
+
+**비공개 작업 일지와 교훈 (`anc log`)**
+
+```bash
+anc log add "결제 타임아웃 재시도 조건 정리"
+anc log learn "외부 결제 웹훅은 중복 수신을 먼저 거른다" --files src/pay/webhook.py
+anc log lessons --files src/pay/webhook.py
+anc log ask --when 7d
+anc log report --week this
+```
+
+적은 교훈은 `anc log share`로 내 비공개 위키에 보낼 수 있습니다. 자세한 사용법은 [작업 일지](docs/work-log.md)에 있습니다.
+
+**토큰을 아끼는 짧은 답·빠른 검색·설치 점검**
+
+```bash
+anc answer --max-bytes 4000 "환불 가능 기간은 어디서 검사해?"
+anc query --quick "refund window"
+anc query --global "환불"
+anc doctor
+```
+
+기본 답은 가장 잘 맞는 5행 발췌와 최대 20행 요약이며, 전체는 `--all-rows`로 봅니다. `--quick`은 단어 사전으로 위치만 빠르게 찾고, `--global`은 `kb.toml`의 `grouper` 묶음까지 넓게 찾습니다. 플러그인 설치 뒤 패키지는 `anc install parsers --yes` 한 번으로 준비합니다. 팩이 읽지 못하는 언어를 자체 스크립트로 읽는 소스는 `kb.toml`의 `[own_reader]`에 적어 `check` 실패를 막습니다.
+
 ## 하고 싶은 일별 안내
 
 1~5번은 순서대로 이어지며, 지어낸 서점을 예로 씁니다. 지식 베이스를 만드는 사람은 차례대로 따라 하세요. 묻기만 하는 사람은 [합류하기](docs/guide/start-a-team-kb.md#기존-팀-지식-베이스에-합류하기), [물어보기](docs/guide/ask.md), [답에 붙는 표시 읽기](docs/guide/badges.md)만 보면 됩니다.
@@ -117,6 +166,7 @@ AI는 답할 때 이렇게 하라는 지침을 받습니다.
 6. [답에 붙는 표시 읽기](docs/guide/badges.md)
 7. [다른 도구의 지식 베이스 옮겨 오기](docs/guide/import-items.md)
 8. [위키를 프로젝트마다 둘지 하나로 묶을지 고르기](docs/guide/one-wiki-or-many.md)
+9. [작업 일지와 교훈 남기기](docs/work-log.md)
 
 ## 필요한 것
 

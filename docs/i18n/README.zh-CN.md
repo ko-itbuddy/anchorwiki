@@ -9,6 +9,9 @@
 AnchorWiki 把多个仓库的代码和团队文档汇集到一处，回答这类问题。每个回答都带有文件名、行号和提交，可以马上打开核对。未经确认的内容会标为 `미확인`（未确认）。
 
 - **从界面一直连到数据表。** 它展示界面代码发出的请求到达哪台服务器上的哪个函数，以及该函数读写哪些表，每一步都附有依据。
+- **在修改或删除前看清影响。** 提问“删除这个函数哪里会坏？”或“改这张表前要看什么？”，它会跨多层追踪受影响的界面、API、定时任务和队列，并给出按表汇总的增删改查（`CRUD`）表，以及 `表.列` 为空（NULL）时的流向。
+- **把代码、文档、工单和界面连在一起。** 它保存 Jira 工单、Confluence 页面、Figma 界面与界面代码之间的关联（支持按按钮文字或标题查找界面文件），可用轻量模型从文档中提取规则与决定，并区分局部修订（`amends`）、线上分支与已停用服务。
+- **记录工作日志与经验教训。** 使用 `anc log` 私密记录完成的工作、决定、待办与教训，按当前修改的文件检索相关教训并生成周报。
 - **不知道就留空。** 不会因为名称相似就把两者连起来。没能连上的地方会连同原因一起列出。
 - **原文变了会告诉你。** 内容已经改变的依据会从表中移出，记录时的内容和现在的内容另行并排显示。
 - **在你自己的电脑上运行。** 不需要运行服务器，不需要向量数据库，也不需要 API 密钥。知识以 SQL 文本文件的形式存入 Git，供团队共用。
@@ -31,6 +34,12 @@ uv run scripts/answer.py --kb examples/shop/kb "환불 가능 기간은 어디�
 
 `install.py --verify` 检查运行环境，然后在临时文件夹中建一个很小的 Wiki，确认回答给出出处后将其删除。除了 uv 在此文件夹中创建的 `.venv`，它不安装任何东西，也不修改任何智能体设置。
 
+在 macOS 和 Linux 上，也可以用一行命令只安装程序（不含示例），之后在任意文件夹都能用 `anc` 提问。它会检查什么、写到哪里，以及更新和卸载方法见[一行安装指南（英文）](../guide/en/install.md)。如果想试示例，请获取 [anchorwiki-examples](https://github.com/ko-itbuddy/anchorwiki-examples)。
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/ko-itbuddy/anchorwiki/main/install.sh | sh
+```
+
 AI 智能体也请在这个 `anchorwiki` 文件夹中打开。这样就可以直接提问。要在其他文件夹中使用，请[安装插件](../reference.md#플러그인으로-설치하기)（韩语）。
 
 `examples/shop` 是一个虚构的网上商店。最后一条命令会显示下面这样的表格和原文。还会出现其他相关的行；这里只抄录最上面的两行，列也做了删减。
@@ -50,6 +59,52 @@ AI 智能体也请在这个 `anchorwiki` 文件夹中打开。这样就可以直
 请把 https://github.com/ko-itbuddy/anchorwiki clone 到当前文件夹，运行 `uv run scripts/install.py --verify`，并用中文告诉我验证结果。
 ```
 
+## 常用提问与功能
+
+通过一行安装或插件使用时，可在任意文件夹运行 `anc <命令>`（若直接克隆仓库，则运行 `uv run scripts/<命令>.py`）。在 Claude Code、Codex CLI、Antigravity 和 Gemini CLI 中也可以用日常语言直接调用。
+
+**变更/删除影响分析、表 CRUD 与空值追踪**
+
+```bash
+anc answer "check_refund_window 지우면 어디가 깨져?"
+anc answer "orders 테이블 바꾸면 뭐 봐야 해?"
+anc answer "orders"
+anc map --follow orders.receiver_name
+anc answer "orders.receiver_name 이 비면 어디서 문제가 돼?"
+```
+
+**跨多个 Wiki 查询、关联、拆分与迁移**
+
+```bash
+anc answer --every-kb "환불 규정이 뭐야?"
+anc answer --kb team-api --kb team-docs "이 티켓을 뭐가 막고 있어?"
+```
+
+用 `anc peers` 管理 Wiki 列表，用 `anc link` 关联其他 Wiki 的条目。`anc split` 可将选定条目拆分到新 Wiki，`anc move_wiki` 可在“每项目一个 Wiki”和“合并为一个 Wiki”之间切换。
+
+**私密工作日志与教训（`anc log`）**
+
+```bash
+anc log add "整理支付超时重试条件"
+anc log learn "外部支付 Webhook 先过滤重复通知" --files src/pay/webhook.py
+anc log lessons --files src/pay/webhook.py
+anc log ask --when 7d
+anc log report --week this
+```
+
+教训可通过 `anc log share` 分享到自己的私密 Wiki。详见[工作日志指南（韩语）](../work-log.md)。
+
+**精简回答、快速检索与环境检查**
+
+```bash
+anc answer --max-bytes 4000 "환불 가능 기간은 어디서 검사해?"
+anc query --quick "refund window"
+anc query --global "환불"
+anc doctor
+```
+
+默认显示最匹配的 5 条摘录及最多 20 行摘要（加上 `--all-rows` 查看全部）。`--quick` 借助词表快速定位，`--global` 会结合 `kb.toml` 中的 `grouper` 聚类扩展搜索。安装插件后，运行一次 `anc install parsers --yes` 准备解析包。如果某数据源由自有脚本解析（不在内置包支持范围内），请在 `kb.toml` 的 `[own_reader]` 中登记，避免 `check` 报失败。
+
 ## 按任务查看指南
 
 指南页面为英文。第 1 到第 5 页前后衔接，以一家虚构的书店为例。如果你要搭建知识库，请按顺序操作。如果只提问，看[加入团队现有的知识库](../guide/en/start-a-team-kb.md#join-an-existing-team-knowledge-base)、[提问](../guide/en/ask.md)和[看懂回答上的标记](../guide/en/badges.md)就够了。
@@ -60,6 +115,9 @@ AI 智能体也请在这个 `anchorwiki` 文件夹中打开。这样就可以直
 4. [提问](../guide/en/ask.md)
 5. [变更之后跟进更新](../guide/en/update.md)
 6. [看懂回答上的标记](../guide/en/badges.md)
+7. [导入其他工具的知识库](../guide/en/import-items.md)
+8. [每个项目一个 Wiki，还是合并为一个](../guide/en/one-wiki-or-many.md)
+9. [记录工作日志与教训（韩语）](../work-log.md)
 
 ## 需要准备什么
 
@@ -104,7 +162,7 @@ Java 部分占用的内存最多。首次为两个公开示例（一个 Spring �
 
 - **退出码 `4`：** 无法检查某个远程仓库。它选择停下来，而不是用旧内容作答。请确认消息中指出的仓库能否访问，然后重新运行。
 - **`check.py` 以 `empty input` 失败：** 对新知识库来说这是正常的。它在告诉你哪些条目还是空的。
-- **`UnknownIssuer` 错误：** 你的环境中有检查网络通信的公司安全软件。请在命令前加上 `UV_SYSTEM_CERTS=1`。在 Windows PowerShell 中，先执行 `$env:UV_SYSTEM_CERTS = "1"`。
+- **`UnknownIssuer` 错误：** 你的环境中有检查网络通信的公司安全软件。请在命令前加上 `UV_SYSTEM_CERTS=1`。在 Windows PowerShell 中，先执行 `$env:UV_SYSTEM_CERTS = "1"`。如果 `anc install parsers` 因证书失败，请运行一次 `anc install parsers --yes --system-certificates`。
 - **`map.py` 提示没有语言服务器并停止：** 把消息中的 `anc install ...` 改为 `uv run scripts/anc.py install ...` 来运行。方法见[绘制地图](../guide/en/connect-repositories.md)。
 - **`build.py` 停止：** 有人直接修改了 `kb.db`。请检查消息中指出的副本。如果其内容可以丢弃，运行 `build.py --discard-db-changes`。
 
@@ -117,7 +175,7 @@ Java 部分占用的内存最多。首次为两个公开示例（一个 Spring �
 以下文档为韩语。
 
 - [详细设置与规格](../reference.md)：各智能体的文件和模型、同步设置、表结构、Figma·Confluence·Jira
-- [架构说明](../architecture.md) · [架构图](../diagrams/kag-architecture.html) · [数据表图](../reference.md#테이블-구조와-바꿔-쓰기) · [外部资料规范](../conventions.md)
+- [架构说明](../architecture.md) · [架构图](../diagrams/kag-architecture.html) · [数据表图](../reference.md#테이블-구조와-바꿔-쓰기) · [外部资料规范](../conventions.md) · [工作日志与教训](../work-log.md)
 - [变更记录](../../CHANGELOG.md) · [贡献指南](../../CONTRIBUTING.md) · [报告安全问题](../../SECURITY.md)
 
 接下来的计划是：用于直观查看知识地图的桌面程序（Rust）、更多连接器（Notion、Linear、GitLab）以及更多翻译。

@@ -9,6 +9,9 @@
 AnchorWiki は、複数のリポジトリのコードとチームの文書を一か所に集め、このような質問に答えます。どの回答にもファイル名、行番号、コミットが付くので、すぐに開いて確かめられます。確認されていない内容には `미확인`（未確認）と記されます。
 
 - **画面からテーブルまでつなぎます。** 画面のコードからのリクエストがどのサーバーのどの関数に届き、その関数がどのテーブルを読み書きするかを、各段階に根拠を付けて示します。
+- **変更や削除の前に影響を確認できます。** 「この関数を消すとどこが壊れる？」「このテーブルを変える前に何を見るべき？」といった質問で、何段階か先の画面・API・定期実行・キューまでたどり、テーブルごとの作成・読み取り・更新・削除（`CRUD`）表や、`テーブル.列` の値が空（NULL）になったときの流れも追えます。
+- **コード・文書・チケット・画面を一つにつなぎます。** Jira チケット・Confluence ページ・Figma 画面と UI コードのつながりを保存し（ボタン文言や見出しから画面ファイルを探す機能も含む）、軽量なモデルで文書からルールや決定を抽出し、古い決定の一部だけを変えた決定（`amends`）や本番ブランチ・終了済みサービスも区別します。
+- **作業日誌と教訓を残せます。** `anc log` で作業内容・決定・先送り事項・教訓を非公開で記録し、編集中のファイルに合う教訓や週次レポートをすぐに取り出せます。
 - **わからなければ空けておきます。** 名前が似ているというだけでつなぐことはしません。つなげられなかった箇所は、理由とともに一覧にします。
 - **原本が変わると知らせます。** 内容が変わった根拠は表から外し、記録した時点の内容と現在の内容を別に並べて示します。
 - **自分のコンピューターで動きます。** 立ち上げるサーバーも、ベクトル DB も、API キーもありません。知識は SQL のテキストファイルとして Git に保存し、チームで共有します。
@@ -31,6 +34,12 @@ uv run scripts/answer.py --kb examples/shop/kb "환불 가능 기간은 어디�
 
 `install.py --verify` は実行環境を検査し、一時フォルダーに小さな Wiki を作って回答に出典が出ることを確かめてから削除します。uv がこのフォルダーに `.venv` を作るほかは何もインストールせず、エージェントの設定も変更しません。
 
+macOS と Linux では、サンプルなしでプログラム本体だけを 1 行でインストールできます。その場合はどのフォルダーからでも `anc` で質問できます。確認する内容や保存先、更新・削除の方法は[1 行インストールガイド（英語）](../guide/en/install.md)にあります。サンプルを試す場合は [anchorwiki-examples](https://github.com/ko-itbuddy/anchorwiki-examples) を取得してください。
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/ko-itbuddy/anchorwiki/main/install.sh | sh
+```
+
 AI エージェントもこの `anchorwiki` フォルダーで開いてください。すぐに質問できます。ほかのフォルダーでも使うには、[プラグインをインストール](../reference.md#플러그인으로-설치하기)してください（韓国語）。
 
 `examples/shop` は架空のオンラインショップです。最後のコマンドは、次のような表と原文を表示します。関連するほかの行も出ますが、ここには上の 2 行だけを載せ、列も減らしています。
@@ -50,6 +59,52 @@ AI エージェントもこの `anchorwiki` フォルダーで開いてくださ
 https://github.com/ko-itbuddy/anchorwiki を現在のフォルダーに clone し、`uv run scripts/install.py --verify` を実行して、検証結果を日本語で教えてください。
 ```
 
+## よく使う質問と機能
+
+1 行インストールやプラグインで使う場合は、どのフォルダーからでも `anc <コマンド>` を実行します（リポジトリを clone した場合は `uv run scripts/<コマンド>.py`）。Claude Code、Codex CLI、Antigravity、Gemini CLI では普段の言葉でも呼び出せます。
+
+**変更・削除の影響確認、テーブル CRUD、空値追跡**
+
+```bash
+anc answer "check_refund_window 지우면 어디가 깨져?"
+anc answer "orders 테이블 바꾸면 뭐 봐야 해?"
+anc answer "orders"
+anc map --follow orders.receiver_name
+anc answer "orders.receiver_name 이 비면 어디서 문제가 돼?"
+```
+
+**複数 Wiki の横断検索、連携・分割・移動**
+
+```bash
+anc answer --every-kb "환불 규정이 뭐야?"
+anc answer --kb team-api --kb team-docs "이 티켓을 뭐가 막고 있어?"
+```
+
+一覧の Wiki は `anc peers` で管理し、別 Wiki の項目とは `anc link` でつなぎます。選んだ項目だけを新しい Wiki に切り出すには `anc split`、プロジェクト別 Wiki と統合 Wiki の間で構成を変えるには `anc move_wiki` を使います。
+
+**非公開の作業日誌と教訓（`anc log`）**
+
+```bash
+anc log add "決済タイムアウトの再試行条件を整理"
+anc log learn "外部決済の Webhook は重複受信を先に弾く" --files src/pay/webhook.py
+anc log lessons --files src/pay/webhook.py
+anc log ask --when 7d
+anc log report --week this
+```
+
+教訓は `anc log share` で自分の非公開 Wiki に共有できます。詳しくは[作業日誌ガイド（韓国語）](../work-log.md)にあります。
+
+**短い回答、高速検索、環境チェック**
+
+```bash
+anc answer --max-bytes 4000 "환불 가능 기간은 어디서 검사해?"
+anc query --quick "refund window"
+anc query --global "환불"
+anc doctor
+```
+
+標準では上位 5 件の抜粋と最大 20 行を表示します（全行は `--all-rows`）。`--quick` は語彙テーブルで場所を素早く探し、`--global` は `kb.toml` の `grouper` クラスターも含めて広く探します。プラグイン導入後は `anc install parsers --yes` を一度実行してパッケージを用意します。パックが読めない言語を自作スクリプトで取り込むソースは、`kb.toml` の `[own_reader]` に記載すると `check` で失敗扱いになりません。
+
 ## やりたいこと別のガイド
 
 ガイドのページは英語です。1～5 は順につながっていて、架空の書店を例にしています。ナレッジベースを作る人は、順番に進めてください。質問するだけの人は、[既存のチームのナレッジベースに参加する](../guide/en/start-a-team-kb.md#join-an-existing-team-knowledge-base)、[質問する](../guide/en/ask.md)、[回答に付くマークの読み方](../guide/en/badges.md)だけで足ります。
@@ -60,6 +115,9 @@ https://github.com/ko-itbuddy/anchorwiki を現在のフォルダーに clone �
 4. [質問する](../guide/en/ask.md)
 5. [変更のあとに追いつく](../guide/en/update.md)
 6. [回答に付くマークの読み方](../guide/en/badges.md)
+7. [ほかのツールのナレッジベースを取り込む](../guide/en/import-items.md)
+8. [プロジェクトごとに Wiki を置くか、1 つにまとめるか](../guide/en/one-wiki-or-many.md)
+9. [作業日誌と教訓を残す（韓国語）](../work-log.md)
 
 ## 必要なもの
 
@@ -104,7 +162,7 @@ https://github.com/ko-itbuddy/anchorwiki を現在のフォルダーに clone �
 
 - **終了コード `4`:** リモートリポジトリを確認できませんでした。古い内容で回答せずに停止した状態です。メッセージに出たリポジトリに接続できるか確認してから、もう一度実行してください。
 - **`check.py` が `empty input` で失敗する:** 新しいナレッジベースでは正常です。まだ空の項目を知らせています。
-- **`UnknownIssuer` エラー:** 会社のセキュリティソフトが通信を検査している環境です。コマンドの前に `UV_SYSTEM_CERTS=1` を付けてください。Windows PowerShell では、先に `$env:UV_SYSTEM_CERTS = "1"` を実行します。
+- **`UnknownIssuer` エラー:** 会社のセキュリティソフトが通信を検査している環境です。コマンドの前に `UV_SYSTEM_CERTS=1` を付けてください。Windows PowerShell では、先に `$env:UV_SYSTEM_CERTS = "1"` を実行します。`anc install parsers` が証明書エラーで失敗する場合は `anc install parsers --yes --system-certificates` を一度実行してください。
 - **`map.py` が言語サーバーがないと言って停止する:** メッセージに出た `anc install ...` は、`uv run scripts/anc.py install ...` に置き換えて実行してください。手順は[地図を描く](../guide/en/connect-repositories.md)にあります。
 - **`build.py` が停止する:** 誰かが `kb.db` を直接編集しています。メッセージに出たコピーを確認してください。内容を捨ててよければ、`build.py --discard-db-changes` を実行します。
 
@@ -117,7 +175,7 @@ Git リポジトリのコード、文書、法令・規程、論文、Web ペー
 以下の文書は韓国語です。
 
 - [詳しい設定と仕様](../reference.md): エージェントごとのファイルとモデル、同期の設定、テーブル構造、Figma・Confluence・Jira
-- [構成の説明](../architecture.md) · [構成図](../diagrams/kag-architecture.html) · [テーブル図](../reference.md#테이블-구조와-바꿔-쓰기) · [外部資料の規約](../conventions.md)
+- [構成の説明](../architecture.md) · [構成図](../diagrams/kag-architecture.html) · [テーブル図](../reference.md#테이블-구조와-바꿔-쓰기) · [外部資料の規約](../conventions.md) · [作業日誌と教訓](../work-log.md)
 - [変更履歴](../../CHANGELOG.md) · [コントリビューションガイド](../../CONTRIBUTING.md) · [セキュリティ問題の報告](../../SECURITY.md)
 
 今後の予定は、知識の地図を目で見るためのデスクトッププログラム（Rust）、コネクタの追加（Notion、Linear、GitLab）、翻訳の拡充です。

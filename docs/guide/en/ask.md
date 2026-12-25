@@ -36,6 +36,8 @@ You can find evidence without AI too. In this case you get an evidence table and
 uv run scripts/answer.py --kb ../team-wiki/kb "주문하면 어느 테이블에 저장돼?"
 ```
 
+With the one-line install or the plugin, run `anc answer --kb ../team-wiki/kb "주문하면 어느 테이블에 저장돼?"` with the same options.
+
 The question means "Which table is an order saved to?"
 
 Read the result like this. The section names are printed in Korean.
@@ -44,6 +46,7 @@ Read the result like this. The section names are printed in Korean.
 |---|---|
 | `1. 핵심 결과` (key results) | How many pieces of evidence were found |
 | `1a. 물은 이름의 관계` (relations of the name) | Appears only when the question has the exact name of a table or function. Every direct relation of it, one on a line, none left out |
+| `1b. 지우거나 바꾸면 깨질 수 있는 곳` (what may break) | Follows links across any number of steps to list every screen, API, schedule and queue that removing or changing the item can reach |
 | `1c. 값이 비면` (if the value is empty) | Only when you ask about an empty value and give the exact name of the column. See "Ask what becomes of an empty value" below |
 | `2. 근거 명세표` (evidence table) | For each piece of evidence, how far it can be trusted, file and line number, commit |
 | `2a. 낱말만 겹치는 것` (only shares words) | Appears only together with 1a. Rows that only have words of the question and may be about something else |
@@ -56,7 +59,9 @@ Read the result like this. The section names are printed in Korean.
 When you ask with an exact name, you can rely on the number of relations.
 
 - `who writes order_daily_info?` lists every writer and says `30개 중 30개` (30 of 30). Ask for readers and callers in the same way.
+- The arrow in the list heading shows direction: `order_daily_info ← *` means what the other side does to the table, and `OrderService.place → *` means what this code does to the other side. A relation without direction uses `↔`.
 - The name alone lists all relations by kind.
+- A table name alone prints a CRUD table with one row per piece of code. `:27` in a cell is the line where the evidence stands. An empty cell means it was read and none was found; `?` means the code could not decide it.
 - `order_daily_info 테이블 바꾸면 뭐 봐야 해?` ("what should I look at before I change the table order_daily_info?") lists all code, rules and tickets that are directly linked, and what is linked to the columns and functions in it. Of what is one step further it gives the number of each kind and shows some. They are places to look at because they are linked; nobody has verified that the change affects them.
 - The same question also gives `1b`. You may ask `이 함수 지우면 어디가 깨져?` ("what breaks if I remove this function?") too. From a function, an API or a table it follows the links to the last step, however many there are, and lists by repository every screen, API, schedule and queue that it reaches. Each has its distance, the chain that leads to it, and the file and line.
   - The first line says how far it could look. When a repository was not read, a connection is not decided or a linked wiki was not asked, it says `여기까지만 확인했습니다` (checked only up to here) and names them. A repository that is not registered cannot be known.
@@ -109,6 +114,18 @@ creates table.api/bookshop/orders
 ```
 
 The screen's `placeOrder` adds rows to the `orders` table (`creates`). Each line ends with the location of its evidence. `fn.` is a function, `route.` is an API the server receives, and `table.` is a table. If several functions have the same name, give the value from the second column (ID) of the answer's evidence table (`fn.web/src/api.ts::placeOrder`) instead of the name.
+
+## Short answers, fast search and wide topics
+
+By default, an answer shows the top 5 excerpts first and lists up to 20 rows. Add `--all-rows` to see every row. To cap the size sent to an AI agent and save tokens, pass `--max-bytes 4000` (minimum 3,000 bytes, Markdown output only).
+
+```bash
+anc query --kb ../team-wiki/kb --quick "환불"
+anc query --kb ../team-wiki/kb --global "환불"
+```
+
+- `--quick`: uses the words in the question and the wiki's word tables to return matching places quickly.
+- `--global`: when `grouper` is configured in `kb.toml`, also searches calculated clusters for wide topics. Details are in [Detailed settings and specifications](../../reference.md#넓은-주제로-찾기) (Korean).
 
 ## Things to know
 
