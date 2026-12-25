@@ -30,6 +30,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from kagkit.adapters.state_lock import state_lock
+from kagkit.adapters.store.one_opening import Opening, lent, let_go
 from kagkit.adapters.store.opened import ask, numbered, told, things
 from kagkit.adapters.store.read_models import ITEM, NODE, ROW_TIME, SCHEMA, VIEW
 from kagkit.adapters.store.refused import Refused, any_refused, parted, put_refused, refused_in, refused_texts, with_refused
@@ -140,7 +141,12 @@ class LivingDatabase:
     @contextmanager
     def reading(self) -> Iterator[sqlite3.Connection]:
         """One committed state, from the first to the last SELECT."""
-        with unquoted(self.path), closing(self._open()) as conn:
+        with closing(self._open()) as conn, self._one_state(conn):
+            yield conn
+
+    @contextmanager
+    def _one_state(self, conn: sqlite3.Connection) -> Iterator[sqlite3.Connection]:
+        with unquoted(self.path):
             conn.execute("BEGIN")
             yield conn
             conn.execute("COMMIT")
@@ -150,24 +156,40 @@ class LivingDatabase:
         """One state of the rows for the whole block: that of the files when it began, or a later one. `reading` holds the files as one
         write left them; `bring_up` is asked only where they may hold another state."""
         def seen() -> tuple[ExitStack[bool | None], sqlite3.Connection]:
-            current = False
-            with reading():
-                if current := self.agrees_with(files):
-                    self.clean()
-            if not current:
-                bring_up()
             with ExitStack() as unit:
-                conn = unit.enter_context(self.reading())
-                if self.says(conn)[0] != self.made_by:
-                    raise NotLiving("another version of this program has just filled the database")
-                if not fits(conn.serialize()):
-                    raise Damaged(str(self.path))
-                return unit.pop_all(), conn
+                opening = unit.enter_context(self._opening())
+                with reading():
+                    with self._one_state(opening.conn):
+                        current = self._agrees(opening, files)
+                    if current and _not_clean(opening.conn):
+                        self.clean()
+                if current:
+                    self._begin(unit, opening)
+                    return unit.pop_all(), opening.conn
+            let_go(self.path)
+            bring_up()
+            with ExitStack() as unit:
+                opening = unit.enter_context(self._opening())
+                self._begin(unit, opening)
+                return unit.pop_all(), opening.conn
             raise AssertionError("no block of this keeps an error")
 
         unit, conn = self.even_when_damaged(seen)
         with unit:
             yield conn
+
+    def _opening(self) -> AbstractContextManager[Opening]:
+        return lent(self.path, self.made_by, self._open)
+
+    def _begin(self, unit: ExitStack[bool | None], opening: Opening) -> None:
+        conn = unit.enter_context(self._one_state(opening.conn))
+        if opening.is_as_before() and opening.whole:
+            return
+        if self.says(conn)[0] != self.made_by:
+            raise NotLiving("another version of this program has just filled the database")
+        if not fits(conn.serialize()):
+            raise Damaged(str(self.path))
+        opening.whole = True
 
     def says(self, conn: sqlite3.Connection) -> tuple[str, str]:
         """(by what it was made, which state of the files it holds)."""
@@ -189,6 +211,7 @@ class LivingDatabase:
         except sqlite3.DatabaseError as exc:
             if type(exc) not in (sqlite3.DatabaseError, Damaged):  # busy, no right to write, or rows that break a rule
                 raise
+            let_go(self.path)
             with state_lock(self.path.parent):
                 if (type(exc) is not Damaged or not self._fits_now()) and not self._rows_are_whole():
                     self._take_away()
@@ -239,8 +262,13 @@ class LivingDatabase:
     def agrees_with(self, files: Path) -> bool:
         """Whether it holds the state of these files, told without opening one."""
         with self.reading() as conn:
-            known = kept(conn) if self.says(conn)[0] == self.made_by else {}
-            return bool(known) and all(stamp.trusted for stamp in known.values()) and still(files, known, migrations(files))
+            return self._agrees(Opening(conn), files)
+
+    def _agrees(self, opening: Opening, files: Path) -> bool:
+        if not opening.is_as_before() or opening.stamps is None:
+            opening.stamps = kept(opening.conn) if self.says(opening.conn)[0] == self.made_by else {}
+        known = opening.stamps
+        return bool(known) and all(stamp.trusted for stamp in known.values()) and still(files, known, migrations(files))
 
     def clean(self) -> None:
         """What somebody before could not."""

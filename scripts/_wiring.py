@@ -40,6 +40,7 @@ from kagkit.adapters.store.first import RowsFirst
 from kagkit.adapters.store.following import seeded_view
 from kagkit.adapters.store.living import NotLiving
 from kagkit.adapters.store.living_codec import LivingCodec
+from kagkit.adapters.store.one_opening import one_opening
 from kagkit.adapters.store.sqlite_store import SqliteStore, faults_of
 from kagkit.adapters.vcs.git_facts import command_scope, forget
 from kagkit.adapters.vcs.git_vcs import GitVersionControl
@@ -352,7 +353,7 @@ def closes_snapshots(command: str) -> Callable[[Callable[..., int]], Callable[..
             if threading.current_thread() is threading.main_thread():
                 previous = signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
             try:
-                with command_scope(), plain_output():
+                with command_scope(), one_opening(), plain_output():
                     return main(*args, **kwargs)
             except SourceUnreachableError as exc:
                 print(f"FAIL {command} {exc}", file=sys.stderr)

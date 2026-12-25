@@ -7,6 +7,8 @@ import hashlib
 import os
 from pathlib import Path
 
+from kagkit.adapters.vcs.git_facts import once
+
 NO_WRITING = (errno.EACCES, errno.EPERM, errno.EROFS)  # the folder can be read, and nothing can be written there
 
 
@@ -34,7 +36,8 @@ def as_on_disk(folder: Path) -> Path:
 
 def kept_name(folder: Path) -> str:
     """Which folder it is, however its path is written: every cache of a wiki has this name."""
-    return hashlib.sha256(str(as_on_disk(folder)).encode("utf-8", "surrogateescape")).hexdigest()[:32]
+    spelled = once(("as on disk", folder), lambda: as_on_disk(folder))  # it lists every folder above
+    return hashlib.sha256(str(spelled).encode("utf-8", "surrogateescape")).hexdigest()[:32]
 
 
 def is_same(path: Path, folder: Path) -> bool:
