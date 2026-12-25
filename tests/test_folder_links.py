@@ -73,7 +73,7 @@ class TestGitFolder(Case):
                         remove_tree(at)
                 lead(at, to)
                 try:
-                    self.assertIn(f"{f'.git/{name}' if name else '.git'} leads to {to}", self.use())
+                    self.assertIn(f"{f'.git/{name}' if name else '.git'} leads to {to}"[:119], self.use())  # a long address is cut
                     self.assertEqual(content(self.mine / ".git"), before)
                 finally:
                     at.unlink()

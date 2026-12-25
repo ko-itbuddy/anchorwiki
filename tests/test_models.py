@@ -153,7 +153,7 @@ class TestWhereThePeeweeIs(unittest.TestCase):
         for hook in hooks:
             with self.subTest(hook.name):
                 load = f"sys.path.insert(0, {str(hook.parent)!r})\nimport {hook.stem}"
-                self.assertEqual(self.loaded(load, hook.stem, "peewee", "kagkit"), [hook.stem])
+                self.assertEqual(self.loaded(load, hook.stem, "peewee", "pydantic", "kagkit.adapters", "kagkit.application"), [hook.stem])
 
 
 if __name__ == "__main__":
