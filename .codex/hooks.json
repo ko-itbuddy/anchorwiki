@@ -7,7 +7,7 @@
           {
             "type": "command",
             "command": "r=\"$(echo \"$(pwd)/$(git rev-parse --show-cdup 2>/dev/null)\")\"; s=\"$r/agent-src/hooks/guard.py\"; command -v uv >/dev/null && [ -f \"$s\" ] || { echo \"AnchorWiki guard blocked the call: uv or agent-src/hooks/guard.py was not found. Install uv, or start a new session in the AnchorWiki folder.\" >&2; exit 2; }; uv run --project \"$r\" python -I \"$s\" --agent codex || exit 2; exit 0",
-            "commandWindows": "%SystemRoot%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe -NoProfile -Command \"if (-not (Get-Command uv -ErrorAction SilentlyContinue) -or -not (Test-Path -LiteralPath (((Get-Location).ProviderPath + '/' + (git rev-parse --show-cdup)) + '/agent-src/hooks/guard.py'))) { [Console]::Error.WriteLine('AnchorWiki guard blocked the call: uv or agent-src/hooks/guard.py was not found. Install uv, or start a new session in the AnchorWiki folder.'); exit 2 }; uv run --project ((Get-Location).ProviderPath + '/' + (git rev-parse --show-cdup)) python -I (((Get-Location).ProviderPath + '/' + (git rev-parse --show-cdup)) + '/agent-src/hooks/guard.py') --agent codex; if ((Get-Variable LASTEXITCODE -ValueOnly) -ne 0) { exit 2 }; exit 0\""
+            "commandWindows": "%SystemRoot%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe -NoProfile -Command \"if (-not (Get-Command uv -ErrorAction SilentlyContinue) -or -not (Test-Path -LiteralPath (((Get-Location).ProviderPath + '/' + (git rev-parse --show-cdup)) + '/agent-src/hooks/guard.py'))) { [Console]::Error.WriteLine('AnchorWiki guard blocked the call: uv or agent-src/hooks/guard.py was not found. Install uv, or start a new session in the AnchorWiki folder.'); exit 2 }; uv run --project ((Get-Location).ProviderPath + '/' + (git rev-parse --show-cdup)) python -I -X utf8 (((Get-Location).ProviderPath + '/' + (git rev-parse --show-cdup)) + '/agent-src/hooks/guard.py') --agent codex; if ((Get-Variable LASTEXITCODE -ValueOnly) -ne 0) { exit 2 }; exit 0\""
           }
         ]
       }
@@ -18,7 +18,7 @@
           {
             "type": "command",
             "command": "r=\"$(echo \"$(pwd)/$(git rev-parse --show-cdup 2>/dev/null)\")\"; s=\"$r/agent-src/hooks/skill_hint.py\"; uv run --project \"$r\" python -I \"$s\" --agent codex; exit 0",
-            "commandWindows": "%SystemRoot%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe -NoProfile -Command \"uv run --project ((Get-Location).ProviderPath + '/' + (git rev-parse --show-cdup)) python -I (((Get-Location).ProviderPath + '/' + (git rev-parse --show-cdup)) + '/agent-src/hooks/skill_hint.py') --agent codex; exit 0\"",
+            "commandWindows": "%SystemRoot%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe -NoProfile -Command \"uv run --project ((Get-Location).ProviderPath + '/' + (git rev-parse --show-cdup)) python -I -X utf8 (((Get-Location).ProviderPath + '/' + (git rev-parse --show-cdup)) + '/agent-src/hooks/skill_hint.py') --agent codex; exit 0\"",
             "timeout": 10
           }
         ]
@@ -30,7 +30,7 @@
           {
             "type": "command",
             "command": "r=\"$(echo \"$(pwd)/$(git rev-parse --show-cdup 2>/dev/null)\")\"; s=\"$r/agent-src/hooks/session_start.py\"; uv run --project \"$r\" python -I \"$s\" --agent codex; exit 0",
-            "commandWindows": "%SystemRoot%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe -NoProfile -Command \"uv run --project ((Get-Location).ProviderPath + '/' + (git rev-parse --show-cdup)) python -I (((Get-Location).ProviderPath + '/' + (git rev-parse --show-cdup)) + '/agent-src/hooks/session_start.py') --agent codex; exit 0\"",
+            "commandWindows": "%SystemRoot%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe -NoProfile -Command \"uv run --project ((Get-Location).ProviderPath + '/' + (git rev-parse --show-cdup)) python -I -X utf8 (((Get-Location).ProviderPath + '/' + (git rev-parse --show-cdup)) + '/agent-src/hooks/session_start.py') --agent codex; exit 0\"",
             "timeout": 10
           }
         ]

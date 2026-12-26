@@ -18,6 +18,7 @@ from kagkit.domain.personal_data import Settings, document_of
 from kagkit.domain.pieces import Piece, links_now, not_replaced, number_repeats, of_unread, same_cut, texts_gone
 from kagkit.domain.redaction import Refusal
 from kagkit.domain.row_hash import parse_row_key
+from kagkit.domain.source_state import is_read
 from kagkit.ports.protocols import DumpCodec, EvidenceAdapter, VersionControl, WorkspaceFS
 
 
@@ -154,7 +155,7 @@ def chunk_rows(
     `settled`: sources that this program read before with this pack. A document of theirs whose file has the hash that its
     row keeps, and is cut as it is stored, keeps its chunks without being looked through.
     """
-    sources = chosen_sources(rows, source_filter)
+    sources = [source for source in chosen_sources(rows, source_filter) if is_read(source)]
     if not sources:
         return rows, IngestOutcome(ok=False, chunks_written=0, errors=["empty input: zero sources to ingest"])
 

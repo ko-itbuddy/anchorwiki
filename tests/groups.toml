@@ -14,6 +14,7 @@ files = [
     "test_hook_commands",
     "test_in_program",
     "test_install_archive",
+    "test_install_ps1",
     "test_install_sh",
     "test_new_wikis",
     "test_old_java_and_node",
@@ -46,6 +47,7 @@ files = [
 [subjects.safety]
 about = "What must never happen: keys and private text that get out, strangers' programs that start, writes past the gate"
 files = [
+    "test_auto_commit",
     "test_closed_files",
     "test_closed_folder_inside",
     "test_content_of_others_in_answers",
@@ -92,6 +94,7 @@ about = "The SQL files and the database: rows, numbers, rules, formats, several 
 files = [
     "test_batches",
     "test_cache",
+    "test_check_before_a_merge",
     "test_check_empty",
     "test_check_lookup",
     "test_codec_contract",
@@ -508,6 +511,7 @@ files = [
     "test_log_ask",
     "test_log_checked_by_an_ai",
     "test_log_collect",
+    "test_log_files",
     "test_log_index",
     "test_log_learn",
     "test_log_lessons",
@@ -638,6 +642,7 @@ files = [
     "test_guard_on_windows",
     "test_guards_read_commands",
     "test_hook_commands",
+    "test_install_ps1",
     "test_on_path",
     "test_plugin_guard",
     "test_printed_commands",

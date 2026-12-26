@@ -346,7 +346,7 @@ _ONLY_BY_COMMAND = (
 )
 
 # The user's own lists: their knowledge bases and whom they trust, what may be read and searched, which one answers.
-_LISTS = frozenset({"knowledge-bases.toml", "trusted-folders.txt", "search-folders.txt", "defaults.toml", "work-log.toml"})
+_LISTS = frozenset({"knowledge-bases.toml", "trusted-folders.txt", "search-folders.txt", "defaults.toml", "work-log.toml", "auto-pull.toml", "auto-commit.toml", "lesson-places.json"})
 _COPIERS = frozenset({"cp", "install", "rsync", "ln", "copy-item", "copy", "cpi"})
 
 # The hook of the check, and the file with what a person answered.

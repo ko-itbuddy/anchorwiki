@@ -282,6 +282,13 @@ class AutoPullTest(unittest.TestCase):
         parsed = tomllib.loads((self.cfg / "auto-pull.toml").read_text(encoding="utf-8"))
         self.assertEqual(parsed["wikis"], [{"path": weird, "enabled": True}])
 
+        cfg_file = self.cfg / "auto-pull.toml"
+        broken = "[[wikis\nbroken"
+        cfg_file.write_text(broken, encoding="utf-8")
+        with self.assertRaises(ValueError):
+            auto_pull.set_auto_pull(self.top / "kb", True)
+        self.assertEqual(cfg_file.read_text(encoding="utf-8"), broken)
+
     def test_query_and_answer_show_pulled_node_immediately(self) -> None:
         _, local, peer = _setup_wiki_repo(self.top, with_sql=True)
         kb = local / "kb"

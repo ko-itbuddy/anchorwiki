@@ -68,7 +68,7 @@ from kagkit.domain.pack_schema import NO_PACK, Pack
 from kagkit.domain.personal_data import looks_like
 from kagkit.domain.redaction import mask_values
 from kagkit.domain.repository import repository_in
-from kagkit.domain.source_state import ended_mark, said_of_source
+from kagkit.domain.source_state import ended_mark, is_read, said_of_source
 from kagkit.domain.shell_words import quoted
 from kagkit.domain.steps import count, in_step, listening, step, works_on
 from kagkit.domain.table_files import path_of
@@ -783,7 +783,7 @@ def _old_sources(kb_dir: Path) -> list[dict[str, Any]]:
 
 def _local_sources(kb_dir: Path, rows: Sequence[dict[str, Any]], lessons: bool = False) -> list[Path]:
     """As the KB writes them; links are followed where they are judged. `lessons`: the files of lessons, else all but those."""
-    places = [str(row["location"]) for row in own_sources(rows) if "location" in row and (row.get("kind") == LESSONS) is lessons]
+    places = [str(row["location"]) for row in own_sources(rows) if "location" in row and (row.get("kind") == LESSONS) is lessons and is_read(row)]
     return [kb_dir / place for place in places if not place.startswith(("http://", "https://"))]
 
 

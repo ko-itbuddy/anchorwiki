@@ -25,6 +25,7 @@ the harness itself, keeps its long form: `uv run scripts/install.py`.
 from __future__ import annotations
 
 import argparse
+import ntpath
 import os
 import subprocess
 import sys
@@ -44,7 +45,7 @@ if __name__ == "__main__" and sys.argv[1:] and sys.argv[1] not in ("-h", "--help
 
 from kagkit.adapters import installation, parser_packages  # noqa: E402
 from kagkit.adapters.system.kind import windows_shells  # noqa: E402
-from kagkit.adapters.system.on_path import FULL_FOLDERS, on_path  # noqa: E402
+from kagkit.adapters.system.on_path import FULL_FOLDERS, entries, on_path  # noqa: E402
 from kagkit.adapters.program import SHIM_IS_SAFE  # noqa: E402
 from kagkit.adapters.program import SHIM_MARK as _MARK  # noqa: E402
 from kagkit.adapters.program import program_line, shim_target  # noqa: E402
@@ -87,7 +88,7 @@ def _shim_text(windows: bool) -> str:
     if windows:
         # As in scripts/anc.cmd: uv is looked up from the folder of this file and never from the open one.
         lines = [
-            f"@rem {first}", "@setlocal", '@set "NoDefaultCurrentDirectoryInExePath=1"',
+            f"@rem {first}", "@setlocal", '@set "PYTHONUTF8=1"', '@set "NoDefaultCurrentDirectoryInExePath=1"',
         ]
         if place is not None:
             lines.extend([
@@ -166,8 +167,19 @@ def _setup(argv: list[str]) -> int:
     print(f"ok wrote {path}")
     if before and before != str(ROOT):
         print(f"until now it started {before}")
-    if str(path.parent) not in os.environ.get("PATH", "").split(os.pathsep):
+    path_entries = entries(os.environ.get("PATH", ""), windows=windows_shells())
+    if windows_shells():
+        target_norm = ntpath.normcase(ntpath.normpath(str(path.parent)))
+        on_user_path = any(
+            entry and ntpath.normcase(ntpath.normpath(entry)) == target_norm
+            for entry in path_entries
+        )
+    else:
+        on_user_path = str(path.parent) in path_entries
+    if not on_user_path:
         print(f"add {path.parent} to PATH to use it")
+        if windows_shells():
+            print(f'PowerShell: $env:Path = "{path.parent};$env:Path"')
     return 0
 
 

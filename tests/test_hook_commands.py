@@ -329,6 +329,33 @@ class TestPluginCommands(unittest.TestCase):
         done = self.start(agy_line, self.plugin, self.plugin, {"lastUserInput": "지도 채워 줘", "invocationNum": 1, "cwd": str(plain)})
         self.assertEqual((done.returncode, done.stdout.strip()), (0, b""), done.stderr)
 
+    @unittest.skipUnless(WINDOWS, "PowerShell python-only fallback on Windows only")
+    def test_the_plugin_guard_runs_with_python_alone_in_powershell(self) -> None:
+        if not (shutil.which("powershell.exe") or shutil.which("pwsh")):
+            self.skipTest("no PowerShell here")
+        py_only = self.top / "py_only"
+        py_only.mkdir()
+        (py_only / "python.cmd").write_text(f'@echo off\r\n"{sys.executable}" %*\r\n', encoding="utf-8")
+        sys_root = os.environ.get("SystemRoot", r"C:\Windows")
+        # System32 + WindowsPowerShell only: excludes C:\Windows (py.exe) and user bins (uv.exe).
+        path = os.pathsep.join((str(py_only), str(Path(sys_root) / "System32"), str(Path(sys_root) / "System32" / "WindowsPowerShell" / "v1.0")))
+        env = {
+            **os.environ,
+            "CLAUDE_PLUGIN_ROOT": str(self.plugin),
+            "KAG_CONFIG_DIR": str(self.top / "settings"),
+            "PATH": path,
+        }
+        store = (self.kb / "kb.db").as_posix()
+        for agent, line, folder in self.lines(GUARD, self.plugin):
+            if agent == "agy" or (isinstance(line, list) and "bash" in Path(line[0]).name.lower()):
+                continue
+            resolved: Line = [shutil.which(line[0]) or line[0], *line[1:]] if isinstance(line, list) else line
+            with self.subTest(agent=agent, line=line):
+                done = _run(resolved, folder, {"cwd": str(self.work), **self.call(agent, f'rm "{store}"')}, env)
+                self.assertEqual(done.returncode, 0, done.stderr)
+                self.assertIn(b'"deny"', done.stdout, done.stderr)
+                json.loads(done.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()

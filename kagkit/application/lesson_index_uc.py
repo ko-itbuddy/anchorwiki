@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any
 
@@ -13,13 +13,17 @@ from kagkit.application.locking import locks_dumps
 from kagkit.application.log_index_uc import CannotIndex, refuse_torn, with_blocks
 from kagkit.application.sources import own_sources, resolve_source
 from kagkit.domain.chunking import RawChunk, chunk_lessons
-from kagkit.domain.lesson_files import LESSONS, Lesson, copies, read_lessons
-from kagkit.domain.log_lines import LESSON, PERSON, Drawn
+from kagkit.domain.lesson_files import LESSONS, Lesson, copies, read_lessons, said_id
+from kagkit.domain.lesson_list import LessonList, ListedFiles, ListedLine
+from kagkit.domain.log_lines import LESSON, PERSON, TODO, WAITING, Drawn
 from kagkit.domain.model import TOOL_CHECKED, Change, Rows, canonical_json, row_pk_tuple
 from kagkit.domain.not_seen import FOLDER_AWAY
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.personal_data import looks_like
+from kagkit.domain.refuted import refuted_rows
 from kagkit.domain.row_hash import compute_row_sha256, row_key_for_row
+from kagkit.domain.source_state import is_read
+from kagkit.domain.writer_rules import attrs_of
 from kagkit.ports.protocols import DumpCodec, EvidenceAdapter, RowChecker, VersionControl, WorkspaceFS
 
 CORRECTS = "corrects"
@@ -54,6 +58,7 @@ class LessonsIndexed:
     copies: tuple[str, ...] = ()  # lines of the log that only repeat one of these lessons; no row says so
     kept: tuple[str, ...] = ()  # ties that no file says any more, but that were reviewed
     refused: tuple[str, ...] = ()
+    for_hook: LessonList = LessonList()
 
     @property
     def whole(self) -> bool:
@@ -82,6 +87,8 @@ class _Read:
     """What stands in the files of one source, before anything is compared with the rows."""
 
     source: Mapping[str, Any]
+    place: str
+    project: str
     files: list[str] = field(default_factory=list)
     counted: dict[str, _Placed] = field(default_factory=dict)  # id -> the lesson that gets the row
     ids: set[str] = field(default_factory=set)  # of all that were read, also of those that get no row
@@ -93,33 +100,36 @@ class _Read:
 @locks_dumps
 def index_lessons(
     fs: WorkspaceFS, codec: DumpCodec, pack: Pack, check_rows: RowChecker, vcs_by_kind: dict[str, VersionControl],
-    evidence_adapters: dict[str, EvidenceAdapter], *, kb_dir: str, dump_dir: str,
+    evidence_adapters: dict[str, EvidenceAdapter], *, kb_dir: str, dump_dir: str, gone: Collection[str] = (),
 ) -> LessonsIndexed:
-    """Every lesson of the registered files becomes its row. The same files again change nothing."""
+    """Every lesson of the registered files becomes its row. The same files again change nothing.
+
+    `gone`: rows whose line is in no day any more, so the hook is not told of them."""
     refuse_torn(fs, dump_dir)
+    with codec.look(dump_dir, "source") as seen:
+        sources = [s for s in own_sources(seen.find("source")) if s["kind"] == LESSONS and is_read(s)]
+    if not sources:
+        return LessonsIndexed()
     with codec.look(dump_dir) as seen:
         stored = seen.everything()
-        sources = [s for s in own_sources(stored.table("source")) if s["kind"] == LESSONS]
-        if not sources:
-            return LessonsIndexed()
         cut, outcome = with_blocks(fs, pack, vcs_by_kind, evidence_adapters, stored, kb_dir, [str(s["name"]) for s in sources])
         reads = [_read(source, fs, vcs_by_kind[LESSONS], cut, outcome, kb_dir) for source in sources]
-        updated, found = _indexed(cut, reads, pack, check_rows)
+        updated, found = _indexed(cut, reads, pack, check_rows, seen.deletions().keys())
         updated, refusals = codec.screen(updated, stored)
         mark = seen.mark()
     with codec.change(dump_dir) as unit:
         unit.become(updated, of=mark)
         unit.keep()  # touches only the files whose content changed
-    return replace(found, refused=tuple(r.format() for r in refusals))
+    return replace(found, refused=tuple(r.format() for r in refusals), for_hook=_for_hook(updated, reads, gone))
 
 
 def _read(source: Mapping[str, Any], fs: WorkspaceFS, vcs: VersionControl, cut: Rows, outcome: IngestOutcome, kb_dir: str) -> _Read:
     name = str(source["name"])
-    read = _Read(source, not_read={file: why for (of, file), why in outcome.unread.items() if of == name})
+    src, project = resolve_source(dict(source), kb_dir, fs), str(json.loads(str(source["settings_json"] or "{}")).get("project") or "")
+    read = _Read(source, src.location, project, not_read={file: why for (of, file), why in outcome.unread.items() if of == name})
     if name in outcome.away:
         read.not_read[""] = FOLDER_AWAY
         return read
-    src, project = resolve_source(dict(source), kb_dir, fs), str(json.loads(str(source["settings_json"] or "{}")).get("project") or "")
     try:
         files = vcs.list_files(src, "")
     except OSError as exc:
@@ -192,12 +202,15 @@ def _draw(reads: Sequence[_Read]) -> list[Drawn]:
     return drawn
 
 
-def _indexed(rows: Rows, reads: Sequence[_Read], pack: Pack, check_rows: RowChecker) -> tuple[Rows, LessonsIndexed]:
+def _indexed(rows: Rows, reads: Sequence[_Read], pack: Pack, check_rows: RowChecker, deleted: Collection[str]) -> tuple[Rows, LessonsIndexed]:
+    """`deleted`: keys of rows that somebody took out of the wiki. Their lessons stand in the file still, and no index brings the rows back."""
     evidence: dict[str, list[dict[str, Any]]] = {}
     for proof in rows.table("evidence"):
         evidence.setdefault(str(proof["row_key"]), []).append(proof)
     known = {str(n["id"]): n for n in rows.table("node") if n["type"] == LESSON}
-    wanted = _draw(reads)
+    wanted = [
+        item for item in _draw(reads)
+        if item.key not in deleted and not any(f"node:{item.row[end]}" in deleted for end in ("src", "dst") if end in item.row)]
     changes: list[Change] = []
     changed: set[str] = set()
     for item in wanted:
@@ -221,6 +234,32 @@ def _indexed(rows: Rows, reads: Sequence[_Read], pack: Pack, check_rows: RowChec
         key.removeprefix("node:"): {str(json.loads(e["locator_json"]).get("doc_id")) for e in items}
         for key, items in evidence.items() if key.startswith(f"node:{OF_A_FILE}")}
     return updated, LessonsIndexed(tuple(_told(read, known, changed, set(again.values()), files_of) for read in reads), tuple(sorted(again)), tuple(kept))
+
+
+def _for_hook(rows: Rows, reads: Sequence[_Read], gone: Collection[str]) -> LessonList:
+    """What the rows know and no file says: which lessons are not shown, which lines of the days are lessons, and what is not done yet."""
+    there = {str(node["id"]): node for node in rows.table("node") if node["type"] in (LESSON, TODO, WAITING)}
+    wrong = {key.removeprefix("node:") for key in refuted_rows(rows)}
+    files = []
+    for read in reads:
+        begins = f"{OF_A_FILE}{read.source['name']}."
+        stored = {name.removeprefix(begins): name in wrong for name in there if name.startswith(begins)}
+        hidden = {one for one, refuted in stored.items() if refuted} | (read.ids - stored.keys())
+        files.append(ListedFiles(str(read.source["name"]), read.place, read.project, len(stored), tuple(sorted(hidden))))
+    lines: list[ListedLine] = []
+    left: dict[str, dict[str, int]] = {}
+    for name, node in sorted(there.items()):
+        attrs, kind = attrs_of(node), str(node["type"])
+        if name in wrong or name in gone or not name.startswith(OF_A_LINE):
+            continue
+        project = str(attrs.get("project") or "")
+        if kind == LESSON and not attrs.get("corrected_by"):
+            says = str(attrs.get("next_time") or "")
+            lines.append(ListedLine(str(attrs["day"]), str(attrs["line_id"]), project, said_id(says) if says else ""))
+        elif attrs.get("status") == "open":
+            of = left.setdefault(project, {})
+            of[kind] = of.get(kind, 0) + 1
+    return LessonList(files=tuple(files), lines=tuple(lines), open=left)
 
 
 def _unsaid(rows: Rows, wanted: set[str], here: set[str]) -> tuple[list[tuple[dict[str, Any], str]], list[str]]:

@@ -1,8 +1,13 @@
-"""CLI: uv run scripts/check.py [--kb DIR] [--gate merge]
+"""CLI: uv run scripts/check.py [--kb DIR] [--gate merge | --as-merged [--may-be-unread SOURCE]]
 
 A line starts with ok, WARN, NOT YET or FAIL; only FAIL gives exit code 1. NOT YET is a check without anything to look at,
 because this KB never had such a row; where it once had one, by the git history of the KB, it is a FAIL. An index older than the files of its
 source, and groups older than the rows they were made from, are a warning, and a failure with `--gate merge`.
+
+`--gate merge` first makes a new SQLite from the SQL files alone: a row that breaks a rule, or a file that SQLite writes otherwise, ends
+the check with its file and line. `--as-merged` is what a server runs on the result of a merge (`init.py --ci` writes its file): it also
+makes the search database, and counts the evidence whose original cannot be read as NOT LOOKED AT. That fails, unless `--may-be-unread`
+names the source.
 """
 
 from __future__ import annotations
@@ -11,6 +16,7 @@ import argparse
 import json
 import os
 import sys
+from collections import Counter
 from collections.abc import Collection, Mapping
 from functools import partial
 from pathlib import Path
@@ -29,6 +35,9 @@ from kagkit.adapters.vcs.inside import in_same_repository, is_inside  # noqa: E4
 from kagkit.adapters.vcs.trust import shown  # noqa: E402
 from kagkit.adapters.lsp.catalog import pinned_versions  # noqa: E402
 from kagkit.adapters.program import as_commands_for  # noqa: E402
+from kagkit.adapters.store.first import RowsFirst  # noqa: E402
+from kagkit.adapters.store.made_anew import faults_of_files  # noqa: E402
+from kagkit.application.build_uc import build_kb  # noqa: E402
 from kagkit.application.config_uc import idle_settings  # noqa: E402
 from kagkit.application.check_uc import CheckResult, copied_originals, files_not_in_git, run_checks, stored_personal  # noqa: E402
 from kagkit.application.hygiene_uc import baseline_entries, find_duplicate_locators, find_orphans, split_against_baseline  # noqa: E402
@@ -48,6 +57,7 @@ from scripts._wiring import (  # noqa: E402
     add_kb_option,
     closes_snapshots,
     load_kb_context,
+    make_codec,
     make_evidence_adapters,
     make_projections,
     make_records,
@@ -56,10 +66,12 @@ from scripts._wiring import (  # noqa: E402
 from scripts.push_check import missing_push_check  # noqa: E402
 
 COPIES_SHOWN = 20
+FAULTS_SHOWN = 20
 
 
 def check_results(
     ctx: KBContext, gate: str | None = None, unreached: Mapping[str, str] | None = None, *, offline: bool = False,
+    may_be_unread: Collection[str] = (),
 ) -> list[CheckResult]:
     """Every check of a loaded KB."""
     if offline:
@@ -135,6 +147,7 @@ def check_results(
         now=ctx.clock.now(),
         grouper=ctx.cfg.grouper,
         folders=ctx.folders,
+        may_be_unread=may_be_unread,
     )
 
 
@@ -213,11 +226,12 @@ def _print_not_in_git(ctx: KBContext, rows: Rows) -> None:
 
 
 def check_kb(
-    ctx: KBContext, gate: str | None = None, *, offline: bool = False,
+    ctx: KBContext, gate: str | None = None, unreached: Mapping[str, str] | None = None, *, offline: bool = False,
     baseline_path: str | None = None, save_baseline_path: str | None = None, show_hygiene: bool = False,
+    may_be_unread: Collection[str] = (),
 ) -> int:
     """Print the checks of a loaded KB; the exit code."""
-    results = check_results(ctx, gate, offline=offline)
+    results = check_results(ctx, gate, unreached, offline=offline, may_be_unread=may_be_unread)
     if save_baseline_path:
         Path(save_baseline_path).write_text(
             json.dumps(baseline_entries(results), ensure_ascii=False, indent=2) + "\n",
@@ -248,21 +262,64 @@ def check_kb(
     return int(failed)
 
 
+def files_are_whole(kb: str) -> bool:
+    """C23, before everything else: where something is wrong here, the other checks would read rows that another computer does not get."""
+    ctx = load_kb_context(kb, sources="skip")
+    codec = make_codec(ctx.cfg.codec, None, ctx.clock, RowsFirst(lambda: None, ctx.pack))
+    faults = faults_of_files(codec, ctx.dump_dir, ctx.cfg.codec)
+    for fault in faults[:FAULTS_SHOWN]:
+        print(f"FAIL {one_line(mask_values(f'dumps/{fault}'))}")
+    said = (f"{len(faults)} place(s) in the SQL files, named above; nothing else was checked" if faults
+            else "a new SQLite takes every row and writes the same files")
+    print(CheckResult("C23_files_made_anew", not faults, said).format())
+    return not faults
+
+
+def _build(ctx: KBContext) -> bool:
+    """The search database, when the texts of the passages have been read from the originals that are here."""
+    made = build_kb(ctx.codec, ctx.store, ctx.clock, str(ctx.dump_dir), ctx.pack)
+    for error in made.errors or []:
+        print(f"FAIL build {one_line(mask_values(error))}")
+    return made.ok
+
+
+def _say_not_looked_at(ctx: KBContext, may_be_unread: Collection[str]) -> bool:
+    """Counts the evidence whose original is not here. False: a name is given that no source has."""
+    with ctx.codec.look(str(ctx.dump_dir), "source", "evidence") as unit:
+        names, cited = {str(s["name"]) for s in own_sources(unit.find("source"))}, Counter(str(row["source"]) for row in unit.find("evidence"))
+    if unread := {**ctx.unseen(), **ctx.unreached}:
+        print(f"NOT LOOKED AT: {sum(cited[name] for name in unread)} of {sum(cited.values())} piece(s) of evidence. Nobody compared them with the original:")
+        for name, why in sorted(unread.items()):
+            fails = "" if name in may_be_unread else f". This fails. Give this computer the original, or let it be unread: --may-be-unread {quoted(name)}"
+            print(f"  source {one_line(name)!r}: {cited[name]}, {one_line(mask_values(why))}{fails}")
+    if unknown := sorted(set(may_be_unread) - names):
+        print(f"FAIL --may-be-unread names no source of this knowledge base: {one_line(', '.join(unknown))}")
+    return not unknown
+
+
 @closes_snapshots("check")
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Run KB verification checks C1-C22.")
+    parser = argparse.ArgumentParser(description="Run KB verification checks C1-C23.")
     add_kb_option(parser)
-    parser.add_argument("--gate", choices=["merge"], help="also fail when an index is behind its source")
+    parser.add_argument("--gate", choices=["merge"], help="also fail when an index is behind its source, or the SQL files are not whole")
+    parser.add_argument("--as-merged", action="store_true", help="What a server runs on the result of a merge: --gate merge, with the search database made first")
+    parser.add_argument("--may-be-unread", action="append", default=[], metavar="SOURCE",
+                        help="With --as-merged: this source fails nothing when its original cannot be read here; its evidence is counted as not looked at")
     parser.add_argument("--offline", "--no-fetch", dest="offline", action="store_true", help="Check local dumps and index only without reading git sources")
     parser.add_argument("--baseline", default=None, help="JSON baseline file; fail only on newly introduced failures")
     parser.add_argument("--save-baseline", default=None, help="Save current failed checks as a JSON baseline file")
     parser.add_argument("--hygiene", action="store_true", help="Also list orphan nodes and duplicate-locator rows")
     args = parser.parse_args(argv)
-    if args.offline and args.gate == "merge":
-        parser.error("--offline cannot be used with --gate merge")
+    if args.may_be_unread and not args.as_merged:
+        parser.error("--may-be-unread belongs to --as-merged")
+    gate = "merge" if args.as_merged else args.gate
+    if args.offline and gate == "merge":
+        parser.error("--offline cannot be used with --gate merge or --as-merged")
 
     try:
-        ctx = load_kb_context(args.kb, sources="skip" if args.offline else "read")
+        if gate == "merge" and not files_are_whole(args.kb):
+            return 1
+        ctx = load_kb_context(args.kb, sources="skip" if args.offline else "read", unreached={} if args.as_merged else None)
     except FileNotFoundError:
         print(pack_valid(None).format())
         return 1
@@ -270,10 +327,14 @@ def main(argv: list[str] | None = None) -> int:
         print(f"FAIL C1_pack_valid {exc}")
         return 1
 
+    if args.as_merged and not _build(ctx):
+        return 1
     code = check_kb(
-        ctx, args.gate, offline=args.offline,
+        ctx, gate, {**ctx.unseen(), **ctx.unreached} if args.as_merged else None, offline=args.offline, may_be_unread=args.may_be_unread,
         baseline_path=args.baseline, save_baseline_path=args.save_baseline, show_hygiene=args.hygiene,
     )
+    if args.as_merged:
+        return code if _say_not_looked_at(ctx, args.may_be_unread) else 1
     if args.offline:
         print("WARN push check: skipped (--offline)")
     elif said := missing_push_check(ctx.kb_dir):

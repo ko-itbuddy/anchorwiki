@@ -441,6 +441,8 @@ def tests_for(changed: list[str], tests: Path, added: Iterable[str] = (), altere
         module = ".".join(path.with_suffix("").parts)
         package, _, last = module.rpartition(".")
         exact = [name, module, f"from {package} import {last}"] + ([path.name] if path.suffix != ".py" or path.parts[0] == "scripts" else [])
+        # A test may use the test of the file, and a hook is loaded from its folder.
+        exact += [f"tests.test_{path.stem} import"] + ([f"import {path.stem}"] if path.parts[0] == "agent-src" else [])
         near = [f"{path.parent.as_posix()}/", f"{package}."] if len(path.parts) > 2 else []
         for test, text in files.items():
             points[test] += 100 * any(word in text for word in exact) + any(word in text for word in near)
