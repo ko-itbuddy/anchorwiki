@@ -11,6 +11,7 @@ from unittest import mock
 from kagkit.adapters.vcs.none_vcs import NoneVersionControl
 from kagkit.domain.model import Source
 from scripts import add_source, build, fetch, ingest, init, update
+from tests.closed_here import CLOSES_FOLDERS, NEVER_CLOSED, open_again, shut
 from tests.living_codec import passages_here
 from tests.test_peers import run
 
@@ -18,8 +19,7 @@ ROOT = Path(__file__).resolve().parents[1]
 NOT_ALLOWED = "does not allow opening"
 
 
-@unittest.skipIf(os.name == "nt" or not hasattr(os, "geteuid") or os.geteuid() == 0,
-                 "chmod closes no folder on Windows, and none to the administrator")
+@unittest.skipUnless(CLOSES_FOLDERS, NEVER_CLOSED)
 class ClosedFolderInsideTest(unittest.TestCase):
     def setUp(self) -> None:
         top = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
@@ -40,18 +40,20 @@ class ClosedFolderInsideTest(unittest.TestCase):
         done = run(command, *args, "--kb", str(self.kb))
         return done[0], "".join(map(str, done[1:]))
 
-    def close(self, mode: int = 0) -> None:
-        self.inner.chmod(mode)
-        self.addCleanup(self.inner.chmod, 0o755)
+    def close(self) -> None:
+        shut(self.inner)
+        self.addCleanup(open_again, self.inner)
 
     def pieces(self) -> str:
         return passages_here(self.kb)
 
     def test_ingest_keeps_what_was_read_and_names_the_folder(self) -> None:
         before = self.pieces()
-        for mode in (0, 0o400):  # closed, and one whose names may be listed only
-            with self.subTest(oct(mode)):
-                self.close(mode)
+        self.close()
+        for only_the_names in (False, True) if os.name != "nt" else (False,):  # a folder of Windows has no such half
+            with self.subTest(only_the_names=only_the_names):
+                if only_the_names:
+                    self.inner.chmod(0o400)
                 code, out = self.run_it(ingest)
                 self.assertEqual((code, self.pieces()), (1, before), out)
                 self.assertIn("inner/", out)
@@ -74,7 +76,7 @@ class ClosedFolderInsideTest(unittest.TestCase):
         self.assertEqual(code, 1, out)
         self.assertIn("inner/", out)
         self.assertIn("wheel turns", self.pieces())
-        self.inner.chmod(0o755)
+        open_again(self.inner)
         (self.inner / "shut.md").unlink()
         self.run_it(update)
         self.assertNotIn("wheel turns", self.pieces())
@@ -83,11 +85,11 @@ class ClosedFolderInsideTest(unittest.TestCase):
     def test_a_closed_folder_is_another_state_than_one_without_files(self) -> None:
         vcs, src = NoneVersionControl(), Source("docs", "doc", str(self.docs), "")
         self.close()
-        shut = vcs.head(src)
-        self.inner.chmod(0o755)
+        closed = vcs.head(src)
+        open_again(self.inner)
         for file in (self.inner / "shut.md", self.inner / "deep" / "low.md"):
             file.unlink()
-        self.assertNotEqual(vcs.head(src), shut)
+        self.assertNotEqual(vcs.head(src), closed)
 
 
 if __name__ == "__main__":

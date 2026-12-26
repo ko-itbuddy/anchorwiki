@@ -7,6 +7,9 @@ inputs:
   part:
     description: The part of all tests as N/TOTAL; empty runs no tests
     default: ""
+  since:
+    description: With part, only the tests that belong to what changed since this commit
+    default: ""
   checks:
     description: "'true' runs pack lint, the example KBs, projections and the audit"
     default: "false"
@@ -34,7 +37,8 @@ runs:
       shell: bash
       env:
         PART: ${{ inputs.part }}
-      run: uv run --extra map --extra ddl --group dev python tests/verify.py --part "$PART"
+        SINCE: ${{ inputs.since }}
+      run: uv run --extra map --extra ddl --group dev python tests/verify.py --part "$PART" --since "$SINCE"
     - name: Lint domain packs
       if: inputs.checks == 'true'
       shell: bash

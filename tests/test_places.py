@@ -14,6 +14,7 @@ import tests  # noqa: F401 - settings of its own
 from kagkit.domain.redaction import MASK
 from scripts import add_source, answer, build, ingest, init
 from tests.test_peers import run
+from tests.links_here import LINKS, NO_LINKS
 
 KEY = "password = 'Violet7731Canary'"
 LAMP = "def lamp(day):\n    return day > 3\n"
@@ -42,7 +43,7 @@ class TestPlaces(unittest.TestCase):
             for name in (*CLOSED, *OPEN):
                 (folder / name).parent.mkdir(parents=True, exist_ok=True)
                 (folder / name).write_text(f"{HIDDEN}\n", encoding="utf-8")
-        if os.name != "nt":  # a link needs a right of its own there
+        if LINKS:
             (cls.tmp / "docs" / "plain.txt").symlink_to("id_rsa")
         (cls.tmp / "outside.txt").write_text("not a part of any source\n", encoding="utf-8")
         cls.git("init", "-q", "-b", "main")
@@ -114,7 +115,7 @@ class TestPlaces(unittest.TestCase):
             self.assertEqual([d["place"] for d in said["dropped"]], [f"{source}:{name}:1" for name in CLOSED])
             self.assertNotIn(HIDDEN, json.dumps(said["dropped"]))
 
-    @unittest.skipIf(os.name == "nt", "a link needs a right of its own there")
+    @unittest.skipUnless(LINKS, NO_LINKS)
     def test_a_link_to_a_closed_file_is_not_followed(self) -> None:
         self.assertNotIn(HIDDEN, self.look("docs:plain.txt:1", code=1))
 

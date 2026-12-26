@@ -22,6 +22,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "tests")]
 
 import tests  # noqa: E402, F401 - settings of its own
+import ready_for_pr  # noqa: E402
 import verify  # noqa: E402
 
 
@@ -62,6 +63,19 @@ class TestVerify(unittest.TestCase):
         self.assertFalse(verify.TWO_DRIVES & {file for part in parts for file, _ in part})
         self.assertEqual(len(verify.deal(jobs, 1)[0]), len(jobs))
         self.assertEqual([p for p in folder.glob("*/**/test_*.py") if (p.parent / "__init__.py").exists()], [], "verify.py looks into the top folder only")
+
+    def test_a_part_of_a_pull_request_holds_what_belongs_to_the_change_and_what_reads_everything(self) -> None:
+        def since(changed: str) -> list[str]:
+            with mock.patch.object(ready_for_pr, "git", return_value=changed), \
+                    mock.patch.object(ready_for_pr, "tests_between", return_value=(["test_version"], ["test_trust"])):
+                return verify.files_since("HEAD^1")
+
+        every = {path.name for path in (ROOT / "tests").glob("test_*.py")}
+        self.assertEqual(set(since("kagkit/domain/tsid.py\n")), {"test_version.py", "test_trust.py", *(f"{name}.py" for name in ready_for_pr.WHOLE_SOURCE)})
+        self.assertLessEqual({f"{name}.py" for name in ready_for_pr.WHOLE_SOURCE}, every)
+        self.assertEqual(set(since("kagkit/domain/tsid.py\nuv.lock\n")), every)  # another library can change anything
+        with mock.patch.object(ready_for_pr, "git", side_effect=ready_for_pr.CannotLook("no such commit")), self.assertRaises(verify.CannotRun):
+            verify.files_since("HEAD^1")
 
     def part(self, bodies: dict[str, str], part: str) -> tuple[int, str, str]:
         """(exit code, what is printed, what the job hands on) of a part in a checkout with these tests."""

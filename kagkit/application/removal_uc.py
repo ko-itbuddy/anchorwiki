@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
 from kagkit.application.migrate_uc import upgraded_rows
+from kagkit.application.negative_proof_uc import verify_cleanup_canary
 from kagkit.domain.decision import back_in_force, refuted_directly, standing
 from kagkit.domain.grouping import is_calculated
 from kagkit.domain.links import without_unused
@@ -208,3 +209,13 @@ def list_deletions(codec: DumpCodec, dump_dir: str, history: RecordHistory) -> l
             str(last.line["reason"] or ""), str(own[-1].get("label", "")) if own else "",
             len({k for e in held for k in e.content.keys()} - {key}), "purged" if purged else "restorable" + took if own else "its text is in no line"))
     return sorted(sorted(found, key=lambda g: g.key), key=lambda g: g.at, reverse=True)
+
+
+def verify_before_cleanup(present_samples: Sequence[str], finder: Callable[[str], bool]) -> tuple[bool, str]:
+    """Run a canary check on definitely-present items before deleting vanished-original rows."""
+    ok, missed = verify_cleanup_canary(present_samples, finder)
+    if ok:
+        return True, ""
+    if not present_samples:
+        return False, "cleanup refused: no known-present sample items given for the canary check"
+    return False, f"cleanup refused: canary missed known-present item(s): {', '.join(missed)}"

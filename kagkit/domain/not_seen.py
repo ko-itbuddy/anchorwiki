@@ -14,6 +14,11 @@ from kagkit.domain.told import cell_code, in_text, one_line, plain, to_copy
 
 FOLDER_AWAY = "its folder is not on this computer"
 FOLDER_CLOSED = "this computer does not allow opening its folder; check the permissions of the folder"
+NAME_OF_ANOTHER_PLACE = "its name is also the name of a place outside the source, such as a drive of Windows; give the file another name"
+NAME_NOT_HELD = (
+    "this computer cannot hold a file of this name, because Windows forbids it or because another name of the source differs only in "
+    "large and small letters or in the spelling of a letter; give the file another name"
+)
 FOLDER_EMPTY = "its folder is empty now, as when a disk is not connected"
 NOT_REACHED = "its remote could not be reached"
 NOT_HELD = "its repository on this computer does not hold the version that was read"
@@ -28,6 +33,7 @@ NOT_UTF8 = "it is not saved as UTF-8; save it as UTF-8"
 _KOREAN = {
     NOT_REACHED: "소스의 원격 저장소에 닿지 못함", FOLDER_EMPTY: "소스의 폴더가 지금 비어 있음. 디스크가 빠졌을 때 이렇게 됨", FOLDER_AWAY: "소스의 폴더가 이 컴퓨터에 없음", FOLDER_CLOSED: "이 컴퓨터에서 소스의 폴더를 열 권한이 없음. 폴더의 권한을 확인하세요",
     NOT_HELD: "읽었던 버전이 이 컴퓨터의 저장소에 없음", FILE_GONE: "파일이 이제 없음", OTHER_TEXT: "그 자리의 글이 이제 다름",
+    NAME_NOT_HELD: "이 컴퓨터에는 이런 이름의 파일을 둘 수 없음. Windows가 막는 이름이거나, 대소문자나 글자 표기만 다른 이름이 소스에 또 있음. 파일 이름을 바꾸세요",
     SENSITIVE: "개인 정보나 비밀값이 있음", NO_RULE: "팩에 이 파일을 나누는 규칙이 없음", OTHER_KIND: "이런 종류의 소스는 글을 다시 읽지 않음",
     NOT_REGISTERED: "소스가 등록되어 있지 않음", NOT_UTF8: "UTF-8로 저장되어 있지 않음. UTF-8로 저장하세요",
 }

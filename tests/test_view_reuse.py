@@ -18,6 +18,7 @@ for entry in (str(ROOT), str(ROOT / "tests")):
 
 import tests  # noqa: E402, F401 - settings of its own
 from tests import in_program  # noqa: E402
+from tests.links_here import LINKS, NO_LINKS  # noqa: E402
 from kagkit.adapters.cache import view_cache  # noqa: E402
 from kagkit.adapters.cache.view_cache import FolderViewCache  # noqa: E402
 from kagkit.adapters.evidence.code_adapter import CodeEvidenceAdapter  # noqa: E402
@@ -225,7 +226,7 @@ class StateTest(unittest.TestCase):
         git(repo, "commit", "-qm", "one")
         return repo
 
-    @unittest.skipIf(os.name == "nt", "links need extra rights on Windows")
+    @unittest.skipUnless(LINKS, NO_LINKS)
     def test_a_folder_with_a_link_has_no_state(self) -> None:
         base, outside = self.tmp / "docs", self.tmp / "outside"
         for folder in (base, outside):

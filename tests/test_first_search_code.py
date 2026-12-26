@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 import sys
 import unittest
 from pathlib import Path
@@ -13,6 +12,7 @@ for entry in (str(ROOT), str(ROOT / "tests")):
         sys.path.insert(0, entry)
 
 import tests  # noqa: E402, F401 - settings of its own
+from tests.links_here import LINKS, NO_LINKS  # noqa: E402
 from first_search_case import FUNCTIONS, GUIDE, FirstSearchCase  # noqa: E402
 from test_fresh_read import git  # noqa: E402
 
@@ -56,7 +56,7 @@ class FirstSearchCodeTest(FirstSearchCase):
         self.index()
         self.same("indexed again")
 
-    @unittest.skipIf(os.name == "nt", "links need extra rights on Windows")
+    @unittest.skipUnless(LINKS, NO_LINKS)
     def test_a_file_replaced_by_a_link(self) -> None:
         (self.author / "code" / "alpha.py").unlink()
         (self.author / "code" / "alpha.py").symlink_to("beta.py")

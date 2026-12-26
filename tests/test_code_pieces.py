@@ -27,6 +27,7 @@ from kagkit.adapters.lsp.catalog import find, load_catalog  # noqa: E402
 from kagkit.adapters.lsp.definitions import ServerDefinitions, agreed  # noqa: E402
 from kagkit.adapters.lsp.installer import Installer  # noqa: E402
 from kagkit.adapters.lsp.pool import LocalServers  # noqa: E402
+from kagkit.adapters.lsp.runtimes import unmet  # noqa: E402
 from kagkit.adapters.route_map.syntax import MissingParsers, require_parsers  # noqa: E402
 from kagkit.application import cut_files  # noqa: E402
 from kagkit.domain.chunking import RawChunk, chunk_code_symbols, stable_chunk_id  # noqa: E402
@@ -101,6 +102,8 @@ def servers_for(language: str) -> LocalServers | None:
         find(catalog[language], installer.home(catalog[language]))
     except ServerFailed:
         return None
+    if unmet(catalog[language]):  # installed, but the Java, PHP or Node of this computer is too old to run it
+        return None
     return LocalServers()
 
 
@@ -115,7 +118,7 @@ class Servers(unittest.TestCase):
         for language, suffixes in (("java", (".java",)), ("php", (".php",)), ("typescript", (".ts", ".tsx", ".js", ".vue"))):
             with self.subTest(language):
                 if (servers := servers_for(language)) is None:
-                    self.skipTest(f"the {language} server is not installed")
+                    self.skipTest(f"the {language} server is not installed, or cannot run here")
                 files = {path: text for path, text in {**own, **fixtures}.items() if path.endswith(suffixes)}
                 read = {path: defined_in(path, text) for path, text in files.items()}
                 with closing(servers):
