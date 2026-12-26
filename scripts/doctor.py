@@ -48,7 +48,8 @@ from kagkit.adapters.companions import companions  # noqa: E402
 from kagkit.adapters.debug_log import VARIABLE, folder  # noqa: E402
 from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.adapters.lsp.runtimes import remedy  # noqa: E402
-from kagkit.adapters.on_path import on_path  # noqa: E402
+from kagkit.adapters.system.console import output_code_page  # noqa: E402
+from kagkit.adapters.system.on_path import on_path  # noqa: E402
 from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
 from kagkit.adapters.peers import read_list  # noqa: E402
 from kagkit.adapters.program import installed_plugins, kind_of, program_line, shim_is_safe, shim_target, starter, version_in  # noqa: E402
@@ -374,18 +375,9 @@ def _recording() -> Iterator[Finding]:
     yield Finding("log", NOTE, f"{VARIABLE} is set, so {said}: {one_line(place)}", f"when the fault is found, take {VARIABLE} out of the environment again; the folder can be deleted")
 
 
-def _code_page() -> int:
-    """The code page by which a Windows console reads the output of programs; 0 on other systems and without a console."""
-    if sys.platform != "win32":
-        return 0
-    import ctypes
-
-    return int(ctypes.windll.kernel32.GetConsoleOutputCP())
-
-
 def _console() -> Iterator[Finding]:
     """This program writes UTF-8, and PowerShell reads captured output by the code page of its console."""
-    if (page := _code_page()) not in (0, _UTF8):
+    if (page := output_code_page()) not in (0, _UTF8):
         yield Finding(
             "console", NOTE, f"the output code page is {page} and not {_UTF8}: Korean text that PowerShell captures from a command comes out garbled",
             "run this in each new PowerShell window, or put it into your profile: [Console]::OutputEncoding = [Text.Encoding]::UTF8")

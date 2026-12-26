@@ -8,7 +8,8 @@ import shlex
 import subprocess
 from typing import Any, Callable
 
-from kagkit.adapters.on_path import on_path
+from kagkit.adapters.system.kind import windows_shells
+from kagkit.adapters.system.on_path import on_path
 
 Runner = Callable[[list[str], dict[str, str]], tuple[int, str, str]]
 
@@ -92,12 +93,12 @@ class AgentCliCollabAdapter:
             self._call(["tab", "rename", tab_id, f"{role}·{agent_cli}"])
         if pane_id:
             # Avoid double-quoted backtick/$(...) expansion in interactive POSIX shells.
-            if task and os.name != "nt":
+            if task and not windows_shells():
                 launch = f"{shlex.quote(agent_cli)} {shlex.quote(task)}"
             else:
                 launch = agent_cli
             self._call(["pane", "run", pane_id, launch])
-            if task and os.name == "nt":
+            if task and windows_shells():
                 self._call(["agent", "prompt", pane_id, task])
         return {"runtime": self.name, "workspace": created.get("workspace"), "tab": tab_id, "pane": pane_id}
 

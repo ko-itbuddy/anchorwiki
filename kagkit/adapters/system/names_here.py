@@ -12,9 +12,15 @@ from collections import defaultdict
 from collections.abc import Callable, Iterable
 from pathlib import Path, PureWindowsPath
 
+from kagkit.adapters.system.kind import windows_or_here
 from kagkit.domain.not_seen import NAME_NOT_HELD
 
 _NOT_HELD: dict[Path, frozenset[str]] = {}  # a folder with the files of a commit -> the names that are missing there
+
+
+def forbids_names(windows: bool | None = None) -> bool:
+    """Whether this system refuses some names that git holds: those of `windows_forbids`."""
+    return windows_or_here(windows)
 
 
 def windows_forbids(name: str) -> bool:

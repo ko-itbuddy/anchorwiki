@@ -34,7 +34,7 @@ stop_if_too_old("self")  # before an import that such a Python cannot do
 
 from kagkit import __version__  # noqa: E402
 from kagkit.adapters import installation  # noqa: E402
-from kagkit.adapters.on_path import on_path  # noqa: E402
+from kagkit.adapters.system.on_path import on_path  # noqa: E402
 from kagkit.adapters.program import installed_plugins, kind_of, program_line, shim_target  # noqa: E402
 from kagkit.adapters.projection.plugin_proj import REPO_URL  # noqa: E402
 from kagkit.adapters.vcs.trust import shown  # noqa: E402

@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import NamedTuple
 
-from kagkit.adapters.change_time import changed_ns
+from kagkit.adapters.system.change_time import changed_ns
 from kagkit.adapters.codec.on_disk import files_in
 from kagkit.domain.table_files import path_of, staged_as
 

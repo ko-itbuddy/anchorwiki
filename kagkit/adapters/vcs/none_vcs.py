@@ -8,9 +8,10 @@ from collections.abc import Iterator
 from os.path import exists, isdir, isfile  # those of Path stop with an error below a closed folder
 from pathlib import Path
 
-from kagkit.adapters.any_link import is_link
 from kagkit.adapters.fs import is_closed
-from kagkit.adapters.vcs import names_here
+from kagkit.adapters.system import names_here
+from kagkit.adapters.system.any_link import is_link
+from kagkit.adapters.system.may_open import can_list
 from kagkit.adapters.vcs.inside import inside
 from kagkit.adapters.vcs.source_files import read_text
 from kagkit.domain.model import Source
@@ -54,7 +55,7 @@ class NoneVersionControl:
 
     def fetch(self, src: Source) -> tuple[bool, str]:
         base = self._base(src)
-        if is_closed(base) or isdir(base) and not os.access(base, os.R_OK | os.X_OK):  # its content would look empty, and be taken for read
+        if is_closed(base) or isdir(base) and not (can_list(base) and os.access(base, os.X_OK)):  # its content would look empty, and be taken for read
             return False, FOLDER_CLOSED
         if not exists(base):
             return False, f"source path missing: {base}"

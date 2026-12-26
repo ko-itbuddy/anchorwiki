@@ -15,9 +15,10 @@ from os.path import exists, isdir, isfile  # those of Path stop with an error be
 from pathlib import Path
 from typing import Any
 
-from kagkit.adapters.any_link import is_link
+from kagkit.adapters.system.any_link import is_link
 from kagkit.adapters.cache._paths import NO_WRITING, default_cache_dir, kept_name
-from kagkit.adapters.file_lock import take_lock
+from kagkit.adapters.system.file_lock import take_lock
+from kagkit.adapters.system.may_open import can_enter, can_list
 from kagkit.adapters.peers import identity_lines
 from kagkit.adapters.vcs.inside import KB_FOLDERS, inside, refuse_kb_link
 from kagkit.adapters.vcs.trust import in_powershell, quoted, shown
@@ -46,7 +47,7 @@ def within_reach(place: Path) -> bool:
     """
     try:
         place.stat()
-        return os.access(place, os.R_OK) or os.access(place, os.X_OK)
+        return can_list(place) or can_enter(place) if place.is_dir() else os.access(place, os.R_OK) or os.access(place, os.X_OK)
     except (OSError, ValueError):
         return False
 

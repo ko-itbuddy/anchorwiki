@@ -20,7 +20,7 @@ from pathlib import Path
 from unittest import mock
 
 import tests  # noqa: F401 - settings of its own
-from kagkit.adapters.file_lock import try_lock
+from kagkit.adapters.system.file_lock import try_lock
 from kagkit.adapters.vcs import server_turns
 from kagkit.adapters.vcs.git_env import run_git
 from tests.test_fresh_read import GitKBCase

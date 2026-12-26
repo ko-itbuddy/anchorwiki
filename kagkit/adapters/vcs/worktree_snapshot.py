@@ -6,7 +6,6 @@ this object are ever removed.
 
 from __future__ import annotations
 
-import os
 import re
 import shutil
 import subprocess
@@ -20,7 +19,8 @@ from typing import NoReturn
 
 from kagkit.adapters.cache.passing_folder import let_go, make_folder
 from kagkit.adapters.fs import within_reach
-from kagkit.adapters.vcs import git_facts, names_here, server_turns
+from kagkit.adapters.system import names_here
+from kagkit.adapters.vcs import git_facts, server_turns
 from kagkit.adapters.vcs.commit_date import from_seconds
 from kagkit.adapters.vcs.github_tip import GitHubTipLookup
 from kagkit.adapters.vcs.git_env import (
@@ -43,7 +43,6 @@ from kagkit.domain.told import one_line
 from kagkit.ports.protocols import RemoteTipLookup
 
 _TIMEOUT_SECONDS = 120
-CANNOT_HOLD_ALL_NAMES = os.name == "nt"
 # Lines of .lfsconfig that name no address: which files to load, and how many at once.
 _PLAIN_LFS = re.compile(r"\[lfs\]|[#;].*|(?:fetchinclude|fetchexclude|concurrenttransfers)\s*=[^\\]*", re.IGNORECASE)
 
@@ -695,9 +694,9 @@ class GitWorktreeSnapshotter:
 
     def _add(self, name: str, repo: Path, commit: str) -> Path:
         # `_note_names` needs all names on such a disk; asked for now, they also say whether there is a .lfsconfig.
-        entries = self._entries(repo, commit) if CANNOT_HOLD_ALL_NAMES or names_here.folds(repo) else {}
+        entries = self._entries(repo, commit) if names_here.forbids_names() or names_here.folds(repo) else {}
         env = {} if entries and ".lfsconfig" not in entries else self._lfs(repo, commit)
-        forbidden = {path for path in entries if names_here.windows_forbids(path)} if CANNOT_HOLD_ALL_NAMES else set()
+        forbidden = {path for path in entries if names_here.windows_forbids(path)} if names_here.forbids_names() else set()
         left = _TRIES
         while True:
             left -= 1

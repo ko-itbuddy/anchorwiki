@@ -221,6 +221,56 @@ class ParserPackagesTest(unittest.TestCase):
         for marker in ("SHA256SUMS", "Get-FileHash -Algorithm SHA256", "tar.exe", "anc.cmd"):
             self.assertIn(marker, script)
 
+    def test_environment_ignores_only_anchorwiki_version_in_uv_lock(self) -> None:
+        def make_lock(app_version: str, peewee_version: str, peewee_hash: str) -> str:
+            return (
+                "version = 1\n"
+                "revision = 1\n"
+                'requires-python = ">=3.11"\n\n'
+                "[[package]]\n"
+                'name = "anchorwiki"\n'
+                f'version = "{app_version}"\n'
+                'source = { virtual = "." }\n'
+                'dependencies = [{ name = "peewee" }]\n\n'
+                "[[package]]\n"
+                'name = "peewee"\n'
+                f'version = "{peewee_version}"\n'
+                'source = { registry = "https://pypi.org/simple" }\n'
+                f'sdist = {{ hash = "sha256:{peewee_hash}" }}\n'
+            )
+
+        with tempfile.TemporaryDirectory() as name:
+            base = Path(name)
+            env = {"KAG_CACHE_DIR": str(base / "cache"), "ANCHORWIKI_HOME": str(base / "home")}
+            prog = base / "plugin"
+            prog.mkdir()
+            with mock.patch.dict(os.environ, env):
+                (prog / "uv.lock").write_text(make_lock("0.8.3", "4.5.4", "aaa"), encoding="utf-8")
+                first = parser_packages.environment(prog)
+                sibling = base / "home" / "program" / "versions" / "0.8.3"
+                site = sibling / ".venv" / ("Lib" if os.name == "nt" else "lib/python3.11") / "site-packages"
+                exe = sibling / ".venv" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+                site.mkdir(parents=True)
+                exe.parent.mkdir(parents=True, exist_ok=True)
+                exe.write_text("", encoding="utf-8")
+                (sibling / "uv.lock").write_text(make_lock("0.8.3", "4.5.4", "aaa"), encoding="utf-8")
+                for pkg in parser_packages.PLAIN:
+                    (site / pkg).mkdir()
+
+                # AnchorWiki version bump alone keeps the same cache folder and reuses standalone .venv.
+                (prog / "uv.lock").write_text(make_lock("0.9.0", "4.5.4", "aaa"), encoding="utf-8")
+                self.assertEqual(parser_packages.environment(prog), first)
+                self.assertEqual(parser_packages.missing(prog, "log"), "")
+
+                # Dependency version or hash change picks a new cache folder and rejects old .venv.
+                (prog / "uv.lock").write_text(make_lock("0.9.0", "4.5.5", "aaa"), encoding="utf-8")
+                self.assertNotEqual(parser_packages.environment(prog), first)
+                self.assertIn("runtime packages", parser_packages.missing(prog, "log"))
+
+                (prog / "uv.lock").write_text(make_lock("0.9.0", "4.5.4", "bbb"), encoding="utf-8")
+                self.assertNotEqual(parser_packages.environment(prog), first)
+                self.assertIn("runtime packages", parser_packages.missing(prog, "log"))
+
 
 if __name__ == "__main__":
     unittest.main()

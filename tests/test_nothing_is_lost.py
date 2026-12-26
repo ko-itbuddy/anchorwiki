@@ -18,7 +18,7 @@ if str(ROOT) not in sys.path:
 import tests  # noqa: E402,F401
 from kagkit.adapters import state_lock as state_lock_  # noqa: E402
 from kagkit.adapters.codec import journal  # noqa: E402
-from kagkit.adapters.file_lock import try_lock  # noqa: E402
+from kagkit.adapters.system.file_lock import try_lock  # noqa: E402
 from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.adapters.state_lock import state_lock  # noqa: E402
 from kagkit.adapters.store.unit import LivingChange  # noqa: E402

@@ -41,7 +41,8 @@ if __name__ == "__main__" and sys.argv[1:] and sys.argv[1] not in ("-h", "--help
     stop_if_too_old()  # before an import that such a Python cannot do; `doctor` tells it by itself
 
 from kagkit.adapters import installation, parser_packages  # noqa: E402
-from kagkit.adapters.on_path import FULL_FOLDERS, on_path  # noqa: E402
+from kagkit.adapters.system.kind import windows_shells  # noqa: E402
+from kagkit.adapters.system.on_path import FULL_FOLDERS, on_path  # noqa: E402
 from kagkit.adapters.program import SHIM_IS_SAFE  # noqa: E402
 from kagkit.adapters.program import SHIM_MARK as _MARK  # noqa: E402
 from kagkit.adapters.program import program_line, shim_target  # noqa: E402
@@ -124,7 +125,7 @@ def _shim_text(windows: bool) -> str:
 
 
 def _shim() -> tuple[Path, str]:
-    windows = os.name == "nt"
+    windows = windows_shells()
     return Path.home() / ".local" / "bin" / ("anc.cmd" if windows else "anc"), _shim_text(windows)
 
 

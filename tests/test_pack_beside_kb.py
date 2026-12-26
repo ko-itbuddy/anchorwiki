@@ -11,7 +11,7 @@ import tomllib
 import unittest
 from pathlib import Path
 
-from kagkit.adapters.on_path import on_path
+from kagkit.adapters.system.on_path import on_path
 from kagkit.domain.model import UntrustedRepositoryError
 from scripts import _wiring, init, trust
 from tests.test_peers import PeersCase

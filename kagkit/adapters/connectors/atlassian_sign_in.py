@@ -30,7 +30,7 @@ from pathlib import Path
 from typing import Any
 
 from kagkit.adapters.connectors._http import NotSetUp
-from kagkit.adapters.file_lock import take_lock
+from kagkit.adapters.system.file_lock import take_lock
 from kagkit.ports.protocols import KeyStorePort
 
 SCOPES = ("read:jira:agent-interface", "read:confluence:agent-interface", "offline_access")  # the last one lets a sign-in be renewed
