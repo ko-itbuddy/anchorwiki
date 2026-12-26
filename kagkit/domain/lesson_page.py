@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
+from kagkit.domain.shell_words import quoted
 
 MOST_SHOWN, MOST_LETTERS = 12, 6_000  # at one question, unless somebody asks for more
 MOST_LINES = 5  # numbers of lines that are named one by one
@@ -47,17 +48,17 @@ def with_room(texts: Sequence[str], most: int = MOST_SHOWN, letters: int | None 
 def fitting_line(counts: Counts, shown: int, more: str = "") -> str:
     """`more`: how the others are seen."""
     begins = f"{counts.fit} of {counts.all_of_them} {'fits' if counts.fit == 1 else 'fit'} this work"
-    return _first_line(begins, counts, shown, more or f"add --limit {counts.fit}, or say more of the work")
+    return _first_line(begins, counts, shown, more or f"add --limit {quoted(str(counts.fit))}, or say more of the work")
 
 
 def listed_line(counts: Counts, shown: int) -> str:
     """Nobody said what the work is."""
-    return _first_line(counts.all_of_them, counts, shown, f"add --limit {counts.fit}, or say what the work is about")
+    return _first_line(counts.all_of_them, counts, shown, f"add --limit {quoted(str(counts.fit))}, or say what the work is about")
 
 
 def never_shown_line(counts: Counts, shown: int, since: str) -> str:
     begins = f"{counts.fit} of {counts.all_of_them} {_was(counts.fit)} not shown on this computer since {since}"
-    return _first_line(begins, counts, shown, f"add --limit {counts.fit}")
+    return _first_line(begins, counts, shown, f"add --limit {quoted(str(counts.fit))}")
 
 
 def _first_line(begins: str, counts: Counts, shown: int, more: str) -> str:
