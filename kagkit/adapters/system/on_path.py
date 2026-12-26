@@ -8,7 +8,12 @@ for its `node` for example: they get a PATH without such entries, and Windows is
 
 from __future__ import annotations
 
+import ntpath
 import os
+import posixpath
+from pathlib import Path
+
+from kagkit.adapters.system.kind import windows_or_here
 
 # The same for a script that sh starts, before it names a program. These lines stand in scripts/anc too.
 FULL_FOLDERS = """folders=; rest=$PATH:
@@ -23,9 +28,9 @@ def on_path(name: str) -> str | None:
     if os.path.dirname(name) or os.path.splitdrive(name)[0]:
         folders, name = [os.path.dirname(name)], os.path.basename(name)
     else:
-        folders = _entries(os.environ.get("PATH", os.defpath))
-    names = _with_endings(name) if os.name == "nt" else [name]
-    for folder in filter(_is_full, folders):
+        folders = entries(os.environ.get("PATH", os.defpath))
+    names = _with_endings(name) if windows_or_here() else [name]
+    for folder in filter(is_full, folders):
         for each in names:
             if os.path.isfile(found := os.path.join(folder, each)) and os.access(found, os.X_OK):
                 return found
@@ -37,18 +42,32 @@ def leave_out_the_open_folder() -> None:
     os.environ["NoDefaultCurrentDirectoryInExePath"] = "1"  # read by cmd.exe
     if (path := os.environ.get("PATH")) is not None:
         # An empty PATH would mean the open folder again, and `os.defpath` of Windows names it.
-        system = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32") if os.name == "nt" else os.defpath
-        os.environ["PATH"] = os.pathsep.join(filter(_is_full, _entries(path))) or system
+        system = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32") if windows_or_here() else os.defpath
+        os.environ["PATH"] = os.pathsep.join(filter(is_full, entries(path))) or system
 
 
-def _entries(path: str) -> list[str]:
-    # cmd.exe takes an entry in quotes as well.
-    return [entry.strip('"') if os.name == "nt" else entry for entry in path.split(os.pathsep)]
+def entries(path: str, windows: bool | None = None) -> list[str]:
+    """The folders that a PATH names."""
+    if windows_or_here(windows):
+        return [entry.strip('"') for entry in path.split(ntpath.pathsep)]  # cmd.exe takes an entry in quotes as well
+    return path.split(posixpath.pathsep)
 
 
-def _is_full(folder: str) -> bool:
-    # On Windows `\tools` depends on the drive that is open, and `C:tools` on the folder that is open there.
-    return os.path.isabs(folder) and (os.name != "nt" or bool(os.path.splitdrive(folder)[0]))
+def is_full(folder: str, windows: bool | None = None) -> bool:
+    """Whether it names the same folder whatever folder is open."""
+    if windows_or_here(windows):  # `\tools` depends on the drive that is open, `C:tools` on the folder that is open there
+        return ntpath.isabs(folder) and bool(ntpath.splitdrive(folder)[0])
+    return posixpath.isabs(folder)
+
+
+def program_file(name: str, windows: bool | None = None) -> str:
+    """The name of the file of a program."""
+    return f"{name}.exe" if windows_or_here(windows) else name
+
+
+def python_of(venv: Path, windows: bool | None = None) -> Path:
+    """The Python of an environment."""
+    return venv / ("Scripts/python.exe" if windows_or_here(windows) else "bin/python")
 
 
 def _with_endings(name: str) -> list[str]:

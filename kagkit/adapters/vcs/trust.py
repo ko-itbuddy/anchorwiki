@@ -15,12 +15,13 @@ from collections.abc import Collection, Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
+from kagkit.adapters.system.kind import windows_shells
 from kagkit.adapters.system.owner import belongs_to_me, files_have_owners
 from kagkit.domain import shell_words
 from kagkit.domain.shell_words import in_powershell, quoted
 from kagkit.domain.signs import is_hex
 
-shell_words.on_windows = os.name == "nt"
+shell_words.on_windows = windows_shells()
 
 
 def settings_dir() -> Path:

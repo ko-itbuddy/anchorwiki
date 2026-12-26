@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 import json
-import os
 import subprocess
 
 from kagkit.adapters.lsp.catalog import Pinned, missing_programs
+from kagkit.adapters.system.kind import php_is_without_posix
 from kagkit.adapters.system.on_path import on_path
 from kagkit.domain.signs import is_number
 
@@ -69,7 +69,7 @@ def _without_extensions(server: Pinned) -> str:
     if done.returncode or "[php" not in loaded or not lacking:
         return ""
     needs = f"needs the PHP extension {', '.join(lacking)}, which {at} does not have"
-    if os.name == "nt" and "posix" in lacking:
+    if php_is_without_posix() and "posix" in lacking:
         return f"{needs}: PHP for Windows comes without posix, so {server.title} runs on macOS, Linux and in WSL, and PHP is read by the parser alone here"
     return f"{needs}: install or enable it and try again"
 

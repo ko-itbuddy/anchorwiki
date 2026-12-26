@@ -49,6 +49,7 @@ from kagkit.adapters.own_log import OwnLog, OwnRepo, Remotes, read_own_log, remo
 from kagkit.adapters.peers import read_identity, read_list  # noqa: E402
 from kagkit.adapters.program import as_commands_for  # noqa: E402
 from kagkit.adapters.push_answers import AnswersOfThisUser  # noqa: E402
+from kagkit.adapters.system.kind import windows_paths  # noqa: E402
 from kagkit.adapters.system.owner import files_have_owners  # noqa: E402
 from kagkit.adapters.store.sqlite_store import SqliteStore  # noqa: E402
 from kagkit.adapters.vcs.own_clone import OwnClone, address_in, changed_since, top_of  # noqa: E402
@@ -925,7 +926,7 @@ def _is_mine_alone(other: KBContext) -> bool:
         if not hook.repository:
             return True
         return not missing_push_check(folder) and not open_to_others(
-            hook.known_push_addresses(), AnonymousQuestion(), AnswersOfThisUser(), os.name == "nt")
+            hook.known_push_addresses(), AnonymousQuestion(), AnswersOfThisUser(), windows_paths())
     except (OSError, ValueError, RuntimeError, SourceUnreachableError):
         return False
 
