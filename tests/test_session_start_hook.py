@@ -1,0 +1,127 @@
+"""Tests for the read-only, zero-process, zero-network SessionStart hook."""
+
+from __future__ import annotations
+
+import importlib.util
+import io
+import json
+import os
+import socket
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[1]
+HOOK = ROOT / "agent-src" / "hooks" / "session_start.py"
+_spec = importlib.util.spec_from_file_location("session_start", HOOK)
+assert _spec and _spec.loader
+session_start = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(session_start)
+
+
+def _fake_copy(folder: Path, version: str) -> Path:
+    (folder / "kagkit").mkdir(parents=True, exist_ok=True)
+    (folder / "scripts").mkdir(parents=True, exist_ok=True)
+    (folder / "kagkit" / "__init__.py").write_text(f'__version__ = "{version}"\n', encoding="utf-8")
+    (folder / "scripts" / "anc.py").write_text("# fake\n", encoding="utf-8")
+    return folder
+
+
+def _snapshot(root: Path) -> dict[str, bytes]:
+    return {
+        p.relative_to(root).as_posix(): p.read_bytes()
+        for p in sorted(root.rglob("*"))
+        if p.is_file()
+    }
+
+
+def _fake_stdin(data: bytes) -> object:
+    return mock.MagicMock(buffer=io.BytesIO(data))
+
+
+class TestSessionStartHook(unittest.TestCase):
+    def test_drift_and_news_and_no_lessons(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            this_plugin = _fake_copy(home / ".gemini" / "config" / "plugins" / "anchorwiki", "0.8.3")
+            _fake_copy(home / ".claude" / "plugins" / "cache" / "m" / "anchorwiki" / "0.8.1", "0.8.1")
+            cli_dir = _fake_copy(home / ".local" / "share" / "anchorwiki" / "program" / "versions" / "0.8.2", "0.8.2")
+            shim = home / ".local" / "bin" / "anc"
+            shim.parent.mkdir(parents=True)
+            shim.write_text(
+                f'#!/bin/sh\n# anchorwiki shim, written by scripts/anc.py setup\nexec uv run --project "{cli_dir}" "{cli_dir}/scripts/anc.py" "$@"\n',
+                encoding="utf-8",
+            )
+            news = home / ".local" / "share" / "anchorwiki" / "program" / "news.txt"
+            news.parent.mkdir(parents=True, exist_ok=True)
+            news.write_text("Updated to 0.8.2\nRun anc self plugins\n", encoding="utf-8")
+            before = _snapshot(home)
+
+            with (
+                mock.patch.object(subprocess, "run", side_effect=AssertionError("no subprocess")),
+                mock.patch.object(subprocess, "Popen", side_effect=AssertionError("no subprocess")),
+                mock.patch.object(socket, "create_connection", side_effect=AssertionError("no network")),
+                mock.patch.object(socket.socket, "connect", side_effect=AssertionError("no network")),
+            ):
+                parts = session_start.collect_parts(this_plugin, {}, plugin=True, home=home, env={})
+
+            self.assertEqual(_snapshot(home), before, "SessionStart must never write or delete files")
+            joined = "\n".join(parts)
+            self.assertIn("0.8.3", joined)
+            self.assertIn("anc CLI 0.8.2", joined)
+            self.assertIn("Claude Code 0.8.1", joined)
+            self.assertIn("anc self plugins", joined)
+            self.assertIn("Updated to 0.8.2 | Run anc self plugins", joined)
+            self.assertNotIn("lesson", joined.lower())
+
+    def test_matching_versions_and_no_news_is_silent(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            this_plugin = _fake_copy(home / ".gemini" / "config" / "plugins" / "anchorwiki", "0.9.0")
+            _fake_copy(home / ".claude" / "plugins" / "cache" / "m" / "anchorwiki" / "0.9.0", "0.9.0")
+            self.assertEqual(session_start.collect_parts(this_plugin, {}, plugin=True, home=home, env={}), [])
+
+    def test_output_shape_per_tool(self) -> None:
+        parts = ["AnchorWiki version drift: this copy is 0.9.0, while Claude Code 0.8.1 differ. Ask the user to run: anc self plugins"]
+        agy_out = json.loads(session_start.render("agy", parts))
+        self.assertLessEqual(set(agy_out), {"injectSteps", "terminationBehavior"})
+        self.assertEqual(agy_out["injectSteps"], [{"systemMessage": {"systemMessage": parts[0]}}])
+        for agent in ("claude", "codex", "gemini"):
+            with self.subTest(agent=agent):
+                out = json.loads(session_start.render(agent, parts))
+                self.assertEqual(out["hookSpecificOutput"]["hookEventName"], "SessionStart")
+                self.assertEqual(out["hookSpecificOutput"]["additionalContext"], parts[0])
+
+    def test_plugin_inside_clone_and_broken_input_stay_silent(self) -> None:
+        for raw in (b"", b"not json", b"[]", b"\xff"):
+            with self.subTest(raw=raw):
+                out = io.BytesIO()
+                with mock.patch.object(sys, "stdin", _fake_stdin(raw)), mock.patch.object(sys, "stdout", mock.MagicMock(buffer=out)):
+                    self.assertEqual(session_start.main(["--agent", "agy", "--plugin"]), 0)
+                self.assertEqual(out.getvalue(), b"")
+        out = io.BytesIO()
+        payload = json.dumps({"cwd": str(ROOT)}).encode("utf-8")
+        with mock.patch.object(sys, "stdin", _fake_stdin(payload)), mock.patch.object(sys, "stdout", mock.MagicMock(buffer=out)):
+            self.assertEqual(session_start.main(["--agent", "claude", "--plugin"]), 0)
+        self.assertEqual(out.getvalue(), b"")
+
+    def test_symlink_version_file_is_ignored(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            outside = _fake_copy(Path(tmp) / "outside", "9.9.9")
+            target = Path(tmp) / "plugin"
+            (target / "kagkit").mkdir(parents=True)
+            (target / "scripts").mkdir(parents=True)
+            (target / "kagkit" / "__init__.py").symlink_to(outside / "kagkit" / "__init__.py")
+            (target / "scripts" / "anc.py").write_text("# fake\n", encoding="utf-8")
+            self.assertEqual(session_start.read_version(target), "")
+
+    def test_zero_regex_imports(self) -> None:
+        text = HOOK.read_text(encoding="utf-8")
+        self.assertNotIn("import re", text)
+
+
+if __name__ == "__main__":
+    unittest.main()

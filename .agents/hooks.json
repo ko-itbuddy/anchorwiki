@@ -11,5 +11,23 @@
         ]
       }
     ]
+  },
+  "kag-skill-hint": {
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "uv run --project .. python -I ../agent-src/hooks/skill_hint.py --agent agy || python3 -I ../agent-src/hooks/skill_hint.py --agent agy || py -3 -I ../agent-src/hooks/skill_hint.py --agent agy",
+        "timeout": 10
+      }
+    ]
+  },
+  "kag-session-start": {
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "uv run --project .. python -I ../agent-src/hooks/session_start.py --agent agy || python3 -I ../agent-src/hooks/session_start.py --agent agy || py -3 -I ../agent-src/hooks/session_start.py --agent agy",
+        "timeout": 10
+      }
+    ]
   }
 }

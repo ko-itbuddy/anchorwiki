@@ -13,6 +13,7 @@ from kagkit.adapters.projection._frontmatter import (
     parse_models_toml_text,
     parse_skillignore,
 )
+from kagkit.adapters.projection._hook_command import agy_clone_command
 
 
 class AgyProjection:
@@ -89,7 +90,25 @@ class AgyProjection:
                         ],
                     }
                 ]
-            }
+            },
+            "kag-skill-hint": {
+                "PreInvocation": [
+                    {
+                        "type": "command",
+                        "command": agy_clone_command("skill_hint.py"),
+                        "timeout": 10,
+                    }
+                ]
+            },
+            "kag-session-start": {
+                "SessionStart": [
+                    {
+                        "type": "command",
+                        "command": agy_clone_command("session_start.py"),
+                        "timeout": 10,
+                    }
+                ]
+            },
         }
         out[".agents/hooks.json"] = json.dumps(hooks, indent=2, ensure_ascii=False) + "\n"
         return out

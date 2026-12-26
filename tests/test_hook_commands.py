@@ -321,6 +321,13 @@ class TestPluginCommands(unittest.TestCase):
                 done = self.start(line, plain, self.plugin, {**PROMPT, "cwd": str(plain)})
                 self.assertEqual(done.returncode, 0, done.stderr)
                 self.assertIn("`map` skill of the plugin anchorwiki", json.loads(done.stdout)["hookSpecificOutput"]["additionalContext"])
+        agy_hint = json.loads((ROOT / "hooks.json").read_text(encoding="utf-8"))["anchorwiki-skill-hint"]["PreInvocation"][0]["command"]
+        agy_line: Line = f'{os.environ.get("COMSPEC", "cmd.exe")} /C "{agy_hint}"' if WINDOWS else ["sh", "-c", agy_hint]
+        done = self.start(agy_line, self.plugin, self.plugin, {"lastUserInput": "지도 채워 줘", "invocationNum": 0, "cwd": str(plain)})
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn("`map` skill of the plugin anchorwiki", json.loads(done.stdout)["injectSteps"][0]["systemMessage"]["systemMessage"])
+        done = self.start(agy_line, self.plugin, self.plugin, {"lastUserInput": "지도 채워 줘", "invocationNum": 1, "cwd": str(plain)})
+        self.assertEqual((done.returncode, done.stdout.strip()), (0, b""), done.stderr)
 
 
 if __name__ == "__main__":

@@ -36,7 +36,7 @@ _CORRECTION = re.compile(
     r"|(?<!if )\byou (?:forgot|missed|misunderstood|misread|broke|ignored|got (?:it|that|this) wrong|should(?:n't| not) have|keep )"
     r"|\bwhy (?:did you (?:delete|remove|change|touch|break|skip|ignore|stop)|(?:do|are) you (?:still|always))\b|(?<!is it )\bstill (?:broken|failing|fails|wrong|not working)|\b(?:same|this) (?:error|mistake|problem|bug) again"
     r"|\bdon't do (?:that|this)|^wrong\b|\bstop (?:doing|adding|changing)")
-EVENTS = {"claude": "UserPromptSubmit", "codex": "UserPromptSubmit", "gemini": "BeforeAgent"}
+EVENTS = {"claude": "UserPromptSubmit", "codex": "UserPromptSubmit", "gemini": "BeforeAgent", "agy": "PreInvocation"}
 
 
 def load_table(root: Path = AGENT_SRC) -> dict[str, dict[str, list[str]]]:
@@ -96,7 +96,10 @@ def render(agent: str, skill: str | None, plugin: bool = False, corrects: bool =
     hints = [f"AnchorWiki: if this message is about the knowledge base or its sources, use the `{skill}` skill{whose}."] if skill else []
     if corrects:
         hints.append(f"AnchorWiki: if this message corrects your work, store the lesson now, unasked: `log` skill{whose}, \"Learn at once\".")
-    output = {"hookEventName": EVENTS[agent], "additionalContext": "\n".join(hints)}
+    message = "\n".join(hints)
+    if agent == "agy":
+        return json.dumps({"injectSteps": [{"systemMessage": {"systemMessage": message}}]}, ensure_ascii=False)
+    output = {"hookEventName": EVENTS[agent], "additionalContext": message}
     return json.dumps({"hookSpecificOutput": output}, ensure_ascii=False)
 
 
@@ -108,11 +111,19 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         data = json.loads(sys.stdin.buffer.read().decode("utf-8"))
+        if not isinstance(data, dict):
+            return 0
         if args.plugin and in_a_clone(str(data.get("cwd") or args.folder or Path.cwd())):
             return 0
-        prompt, disabled = str(data.get("prompt", "")), disabled_skills()
+        if args.agent == "agy":
+            if data.get("invocationNum", 0) != 0:
+                return 0
+            prompt = str(data.get("lastUserInput") or data.get("prompt") or "")
+        else:
+            prompt = str(data.get("prompt", ""))
+        disabled = disabled_skills()
         skill = pick_skill(prompt, load_table(), disabled)
-        corrects = looks_like_a_correction(prompt) and has_a_work_log() and not any(fnmatch("log", pattern) for pattern in disabled)
+        corrects = looks_like_a_correction(prompt) and not any(fnmatch("log", pattern) for pattern in disabled)
         if skill or corrects:
             sys.stdout.buffer.write((render(args.agent, skill, args.plugin, corrects) + "\n").encode("utf-8"))
     except Exception:  # noqa: BLE001 - a hint must never stop the user's message
