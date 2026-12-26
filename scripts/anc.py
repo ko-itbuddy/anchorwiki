@@ -48,7 +48,7 @@ from kagkit.adapters.system.kind import windows_shells  # noqa: E402
 from kagkit.adapters.system.on_path import FULL_FOLDERS, entries, on_path  # noqa: E402
 from kagkit.adapters.program import SHIM_IS_SAFE  # noqa: E402
 from kagkit.adapters.program import SHIM_MARK as _MARK  # noqa: E402
-from kagkit.adapters.program import program_line, shim_target  # noqa: E402
+from kagkit.adapters.program import kind_of, program_line, shim_target  # noqa: E402
 
 _LSP_VERBS = ("install", "uninstall", "list", "doctor")
 _AI_TOOLS = ("claude", "codex", "agy")
@@ -314,16 +314,32 @@ def main(argv: list[str] | None = None) -> int:
 
 def _start(argv: list[str]) -> int:
     """`main`, and what an installation by install.sh adds: no update while a command runs, and one after it when due."""
+    skip_update = argv[:1] in ([], ["--version"], ["setup"], ["self"], ["-h"], ["--help"])
     home = installation.home_of(ROOT)
-    if home is None or argv[:1] in ([], ["--version"], ["setup"], ["self"], ["-h"], ["--help"]):
-        return main(argv)
-    with installation.command_runs(home):
-        code = main(argv)
-    if told := installation.take_news(home):
+    if home is not None:
+        if skip_update:
+            return main(argv)
+        with installation.command_runs(home):
+            code = main(argv)
+        if told := installation.take_news(home):
+            print(told, file=sys.stderr)
+        if installation.update_is_due(home):
+            subprocess.Popen(
+                [*_python(), str(ROOT / "scripts" / "self.py"), "update", "--automatic"], cwd=home, start_new_session=True,
+                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            )
+        return code
+    code = main(argv)
+    if skip_update or kind_of(ROOT) != "plugin":
+        return code
+    installed = installation.installed_home()
+    if installed is None:
+        return code
+    if told := installation.take_news(installed):
         print(told, file=sys.stderr)
-    if installation.update_is_due(home):
+    if installation.update_is_due(installed) and (target := installation.latest_version_dir(installed)):
         subprocess.Popen(
-            [*_python(), str(ROOT / "scripts" / "self.py"), "update", "--automatic"], cwd=home, start_new_session=True,
+            [*_python(), str(target / "scripts" / "self.py"), "update", "--automatic"], cwd=installed, start_new_session=True,
             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
         )
     return code

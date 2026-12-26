@@ -140,6 +140,7 @@ main() {
   the program:       $target
   the command:       $command
   updates:           anc self update   (by itself: off; anc self auto on)
+  plugins:           anc self plugins
   take it out again: anc self uninstall"
 }
 

@@ -173,12 +173,25 @@ class Doctor:
 
     def plugins(self) -> Iterator[Finding]:
         here = ROOT.resolve()
-        drifted = [(tool, path, ver) for tool, path, ver in installed_plugins() if path != here and ver != __version__]
+        found = installed_plugins()
+        drifted = [(tool, path, ver) for tool, path, ver in found if path != here and ver != __version__]
         if drifted:
             said = "other AnchorWiki plugin versions on this computer: " + ", ".join(
                 f"{tool} is {ver} ({one_line(shown(path, 400))})" for tool, path, ver in drifted
             )
-            yield Finding("plugins", NOTE, said, "update each plugin in its AI tool so every session runs the same version")
+            yield Finding("plugins", NOTE, said, f"{self.anc} self plugins (or update each plugin in its AI tool)")
+        lacking: list[str] = []
+        for tool, path, _ver in found:
+            hook_file = "hooks.json" if tool == "Antigravity" else "hooks/hooks.json"
+            hook_text = _text(path / hook_file)
+            missing = [
+                name for name in ("session_start.py", "skill_hint.py")
+                if name not in hook_text or not (path / "agent-src" / "hooks" / name).is_file()
+            ]
+            if missing:
+                lacking.append(f"{tool} lacks {', '.join(missing)} ({one_line(shown(path, 400))})")
+        if lacking:
+            yield Finding("plugin hooks", NOTE, "; ".join(lacking), f"{self.anc} self plugins")
 
     def kbs(self, only: str | None = None) -> Iterator[Finding]:
         listed: dict[Path, str] = {}
