@@ -9,7 +9,8 @@ from os.path import exists, isdir, isfile  # those of Path stop with an error be
 from pathlib import Path
 
 from kagkit.adapters.any_link import is_link
-from kagkit.adapters.fs import is_closed
+from kagkit.adapters.fs import can_list, is_closed
+from kagkit.adapters.vcs import names_here
 from kagkit.adapters.vcs.inside import inside
 from kagkit.adapters.vcs.source_files import read_text
 from kagkit.domain.model import Source
@@ -53,7 +54,7 @@ class NoneVersionControl:
 
     def fetch(self, src: Source) -> tuple[bool, str]:
         base = self._base(src)
-        if is_closed(base) or isdir(base) and not os.access(base, os.R_OK | os.X_OK):  # its content would look empty, and be taken for read
+        if is_closed(base) or isdir(base) and not (can_list(base) and os.access(base, os.X_OK)):  # its content would look empty, and be taken for read
             return False, FOLDER_CLOSED
         if not exists(base):
             return False, f"source path missing: {base}"
@@ -91,6 +92,7 @@ class NoneVersionControl:
         base = self._base(src)
         if not isfile(base):
             raw = base / rel_path
+            names_here.refuse(raw)  # Windows gives the resolved path in the letters of the file that is there
             if raw.parent.resolve().is_relative_to(base) and (link_target := _annex_link_target(raw)):
                 return link_target
         target = base if isfile(base) else (base / rel_path).resolve()
@@ -146,4 +148,4 @@ class NoneVersionControl:
             if p.is_file() and "__pycache__" not in p.parts and p.name != ".git"
         ]
         found += [p.relative_to(base).as_posix() for p in annex]
-        return sorted(found)
+        return sorted({*found, *names_here.missing_below(base)})

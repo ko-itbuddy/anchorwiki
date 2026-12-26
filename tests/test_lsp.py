@@ -33,6 +33,7 @@ from kagkit.adapters.lsp.client import LspClient  # noqa: E402
 from kagkit.adapters.lsp.patience import Patience, Watch, cpu_seconds  # noqa: E402
 from kagkit.adapters.lsp.installer import RECEIPT, Installer  # noqa: E402
 from kagkit.adapters.lsp.pool import LocalServers  # noqa: E402
+from kagkit.adapters.lsp.runtimes import unmet  # noqa: E402
 from kagkit.adapters.lsp.probe import check  # noqa: E402
 from kagkit.adapters.lsp.spring import CANARY, SpringServer  # noqa: E402
 from kagkit.adapters.lsp.workspace import Workspace, read_jsonc  # noqa: E402
@@ -49,7 +50,7 @@ def _ready(name: str) -> bool:
     try:
         server = load_catalog()[name]
         find(server, Installer().home(server))
-        return HAS_PARSERS
+        return HAS_PARSERS and not unmet(server)  # installed, but the Java, PHP or Node of this computer may be too old for it
     except ServerFailed:
         return False
 

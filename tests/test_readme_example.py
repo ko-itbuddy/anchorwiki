@@ -33,7 +33,8 @@ class ReadmeExampleTest(unittest.TestCase):
             if asked not in outputs:
                 with contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()):
                     self.assertEqual(answer.main(["--kb", str(ROOT / asked[0]), asked[1]]), 0)
-                outputs[asked] = out.getvalue()
+                lines = out.getvalue().splitlines(keepends=True)
+                outputs[asked] = "".join(line for line in lines if "behind its upstream" not in line)  # true of an older clone, and of a run during which somebody pushes
             with self.subTest(page):
                 self.assertEqual([line[:5] for line in example.splitlines() if line.startswith("## ")], [f"## {n}." for n in range(1, 6)])
                 self.assertTrue(is_shown(example, outputs[asked]), f"{page} shows something else than:\n{outputs[asked]}")

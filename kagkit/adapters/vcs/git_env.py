@@ -56,6 +56,7 @@ _SAFE_CONFIG = {
     "filter.annex.smudge": "",
     "filter.annex.clean": "",
     "filter.annex.required": "false",
+    "core.longpaths": "true",  # a snapshot lies deeper than the repository, and Windows ends at 260 letters without it
     "gc.auto": "0",  # it also prunes worktrees
     "maintenance.auto": "false",
     "log.showSignature": "false",  # starts gpg
@@ -80,6 +81,7 @@ _COMMANDS: dict[str, tuple[tuple[str, ...], frozenset[str]]] = {
     "blame": (("--porcelain", "--no-textconv", "--ignore-revs-file="), frozenset({"-C"})),
     "cat-file": ((), frozenset({"-e", "blob", "--batch", "--batch-all-objects", "--batch-check=%(objecttype) %(objectname)"})),
     "check-ignore": ((), frozenset({"-q"})),
+    "checkout-index": ((), frozenset({"--all", "--force", "--quiet"})),
     "config": ((), frozenset({"--get", "--get-all", "--type=path"})),
     "diff-tree": (
         ("--no-ext-diff", "--no-textconv", "--no-color", "--no-renames", "--text"),
@@ -106,7 +108,8 @@ _COMMANDS: dict[str, tuple[tuple[str, ...], frozenset[str]]] = {
     # Git would run the filters of a submodule by the settings of that submodule.
     "status": (("--ignore-submodules=all",), frozenset({"--porcelain", "-z", "--untracked-files=all", "--ignored=matching"})),
     "symbolic-ref": ((), frozenset({"--quiet", "--short"})),
-    "worktree add": ((), frozenset({"--quiet", "--detach"})),
+    "update-index": ((), frozenset({"-z", "--index-info"})),
+    "worktree add": ((), frozenset({"--quiet", "--detach", "--no-checkout"})),
     "worktree remove": ((), frozenset({"--force"})),
 }
 

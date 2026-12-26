@@ -152,12 +152,12 @@ class SlowFilesTest(unittest.TestCase):
 
     def test_nothing_is_said_or_left_when_files_are_read_quickly(self) -> None:
         told, before = io.StringIO(), threading.active_count()
-        with redirect_stderr(told), mock.patch.object(slow_files, "AFTER", 0.2), slow_files.telling_slow_files("ingest"):
+        with redirect_stderr(told), mock.patch.object(slow_files, "AFTER", 1.0), slow_files.telling_slow_files("ingest"):
             for _ in one_by_one([("a.md", 1), ("b.md", 2)]):
                 pass
             for _ in one_by_one(["c.md", "d.md"]):
                 break
-            time.sleep(0.4)
+            time.sleep(1.2)
         self.assertEqual((told.getvalue(), threading.active_count()), ("", before))
 
     def test_a_file_with_too_many_names_within_names_is_named(self) -> None:

@@ -1,4 +1,5 @@
-# A pull request: tests/ready_for_pr.py and one Linux job. By hand before a release: Windows. A push starts nothing:
+# A pull request: tests/ready_for_pr.py, the checks, and on eight Linux computers the tests that belong to what it changes.
+# By hand before a release: every test on Windows. A push starts nothing:
 # work reaches release/X.Y.Z by a pull request, and main only gets commits that passed for a release. The steps are in .github/actions/verify.
 name: CI
 
@@ -10,11 +11,16 @@ on:
 permissions:
   contents: read
 
+# A new push to a pull request ends the run of the commit before it: nobody waits for that result.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 env:
   PYTHONUTF8: "1"
 
 jobs:
-  # The same words as on the contributor's own computer. The job beside it runs every test.
+  # The same words as on the contributor's own computer. The jobs beside it run the tests.
   ready:
     name: ready
     if: github.event_name == 'pull_request'
@@ -36,8 +42,27 @@ jobs:
           BRANCH: ${{ github.event.pull_request.head.ref }}
         run: uv run python tests/ready_for_pr.py --no-tests --base="$BASE_REF" --base-commit "$BASE_SHA" --commit "$HEAD_SHA" --branch="$BRANCH"
 
-  verify:
-    name: verify (ubuntu-latest)
+  tests:
+    name: tests (ubuntu-latest, ${{ matrix.part }}/${{ strategy.job-total }})
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4, 5, 6, 7, 8]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/verify
+        with:
+          part: ${{ matrix.part }}/${{ strategy.job-total }}
+          # The checkout is the pull request joined to its base.
+          since: HEAD^1
+
+  checks:
+    name: checks (ubuntu-latest)
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     steps:
@@ -47,7 +72,6 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/verify
         with:
-          part: 1/1
           checks: "true"
 
   windows-tests:

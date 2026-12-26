@@ -126,6 +126,27 @@ class TestSeveralWikis(unittest.TestCase):
         _, out, _ = run(answer, "--every-kb", LIBRARY)
         self.assertIn("`library`", next((line for line in out.splitlines() if said in line), ""), out)
 
+    def test_untrusted_kb_is_one_line_and_not_duplicated_on_stderr(self) -> None:
+        from kagkit.domain.model import UntrustedRepositoryError
+
+        self.two()
+        real_ask = answer._answer
+        big_msg = "not approved\n" + ("details line about local git settings\n" * 200)
+
+        def fake_ask(args, kb, kept=None, **kwargs):
+            if kb.label == "library":
+                raise UntrustedRepositoryError(big_msg)
+            return real_ask(args, kb, kept, **kwargs)
+
+        with mock.patch.object(answer, "_answer", side_effect=fake_ask):
+            code, out, err = run(answer, "--every-kb", "--max-bytes", "3800", REFUND)
+        self.assertEqual(code, 0, err)
+        self.assertLessEqual(len(out.encode("utf-8")), 3800)
+        self.assertIn("not yet approved on this machine", out)
+        self.assertNotIn("details line about local git settings", out)
+        self.assertNotIn("library", err)
+        self.assertNotIn("details line about local git settings", err)
+
     def test_the_question_is_written_into_no_missed_list(self) -> None:
         """It may name what another of these KBs keeps private, and it is no gap of each of them."""
         self.two()

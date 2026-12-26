@@ -19,6 +19,7 @@ import tests  # noqa: E402, F401 - settings of its own
 from test_fresh_read import GitKBCase, git  # noqa: E402
 
 from tests.living_codec import WikiCodec  # noqa: E402
+from tests.links_here import LINKS, NO_LINKS  # noqa: E402
 from kagkit.adapters.vcs import state_folder  # noqa: E402
 from kagkit.adapters.vcs.git_facts import forget  # noqa: E402
 from kagkit.adapters.vcs.state_folder import journal_question, refuse_foreign_state  # noqa: E402
@@ -225,7 +226,7 @@ class TestJournal(Case):
         self.assertEqual(self.label(), "mine")
 
 
-@unittest.skipIf(os.name == "nt", "links need a right of their own on Windows")
+@unittest.skipUnless(LINKS, NO_LINKS)
 class TestLinks(Case):
     def test_a_link_out_of_the_folder_is_refused_and_one_inside_is_not(self) -> None:
         self.state.mkdir(exist_ok=True)

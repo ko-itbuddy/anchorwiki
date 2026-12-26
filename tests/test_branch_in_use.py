@@ -15,6 +15,7 @@ import tests  # noqa: E402, F401 - settings of its own
 from test_fresh_read import CODE_V1, GitKBCase, commit_push, git  # noqa: E402
 
 from kagkit.adapters.vcs import worktree_snapshot  # noqa: E402
+from kagkit.adapters.vcs.names_here import folds  # noqa: E402
 from kagkit.application.running_uc import beside_rows  # noqa: E402
 from kagkit.domain.model import Source  # noqa: E402
 from kagkit.domain.relations import with_ended  # noqa: E402
@@ -65,7 +66,8 @@ class FetchTest(Branches):
         commands = self.prepared([])
         self.assertEqual([c[0] for c in commands if c[0] in ("ls-remote", "fetch")], ["ls-remote", "fetch"])
         self.assertNotIn("main", " ".join(commands[[c[0] for c in commands].index("fetch")]))
-        self.assertEqual(len(commands), 12, [c[0] for c in commands])  # no process beside those that read the one branch
+        needed = 13 if folds(self.user) else 12  # one more where two names of a commit can be one file
+        self.assertEqual(len(commands), needed, [c[0] for c in commands])  # no process beside those that read the one branch
 
 
     def test_a_wiki_in_the_repository_of_its_source_takes_the_running_branch_with_its_own_fetch(self) -> None:
