@@ -41,13 +41,20 @@ def _git(cwd: Path, *args: str) -> str:
     return done.stdout.strip()
 
 
-def _node(node_id: str, label: str, summary: str, node_type: str = "policy_rule") -> dict[str, str]:
+def _node(
+    node_id: str,
+    label: str,
+    summary: str,
+    node_type: str = "policy_rule",
+    attrs: dict[str, str] | None = None,
+) -> dict[str, str]:
+    default_attrs = {"doc_id": "policy.md"} if node_type == "policy_rule" else {"path": "a.py", "symbol": label}
     return {
         "id": node_id,
         "type": node_type,
         "label": label,
         "summary": summary,
-        "attrs_json": "{}",
+        "attrs_json": json.dumps(default_attrs if attrs is None else attrs, ensure_ascii=False),
         "origin": "owner",
         "confidence": "heuristic",
     }
