@@ -17,6 +17,7 @@ from typing import Any, NamedTuple
 from kagkit.adapters.codec import deletions
 from kagkit.domain import tsid
 from kagkit.domain.disclosure import needs_newer
+from kagkit.domain.joined_lines import LineOrder
 from kagkit.domain.model import DUMP_FORMATS, INT_COLUMNS, OPTIONAL_COLUMNS, SIDE_SPECS, TABLE_SPECS, DumpFormatError, local_columns, row_pk_tuple
 from kagkit.domain.relation_values import MOVE, NO_VALUES, NOT_HERE, VALUES_OF_RELATIONS
 from kagkit.domain.row_time import line_problem
@@ -295,18 +296,15 @@ def read(table: str, data: bytes, strict: bool = True, dump_format: str = WITH_T
         errors.append(f"{path_of(table)}: missing trailing newline")
     rows: list[Row] = []
     uids: list[int] = []
-    previous: tuple[Any, ...] | None = None
-    unsorted = False
+    order, unsorted = LineOrder(table), False
     for number, row, uid in take(table, enumerate(lines_in(table, data), 1), None if strict else errors, dump_format):
         rows.append(row)
         if table in SIDE_SPECS or uid is None:
             continue
         uids.append(uid)
-        key = row_pk_tuple(table, row)
-        if previous is not None and key <= previous:
-            errors.append(f"{path_of(table)}:{number}: rows not strictly sorted by PK; the next command that writes puts them in order")
+        if said := order.fault(rows):
+            errors.append(f"{path_of(table)}:{number}: {said}")
             unsorted = True
-        previous = key
     if strict and unsorted:
         try:
             rows, uids = settle_lines(table, rows, uids)

@@ -114,12 +114,13 @@ git -C ../team-wiki push
 git -C ../team-wiki fetch origin
 git -C ../team-wiki switch <내 브랜치>
 git -C ../team-wiki merge origin/main
-uv run scripts/build.py --kb ../team-wiki/kb
-uv run scripts/check.py --kb ../team-wiki/kb
+uv run scripts/update.py --kb ../team-wiki/kb
+git -C ../team-wiki add -A
+git -C ../team-wiki commit -m "Update after the merge"
 git -C ../team-wiki push
 ```
 
-올리고 나면 병합 버튼이 다시 눌립니다.
+`update.py`는 합치면서 어긋난 줄 순서를 바로잡고 검사까지 합니다. 바뀐 파일이 없으면 커밋은 건너뜁니다. 올리고 나면 병합 버튼이 다시 눌립니다.
 
 셋째 명령이 `CONFLICT`로 멈추면 파일을 손으로 고치지 말고 `migrate.py --merge`를 실행합니다. 첫 명령은 결과만 보여 주고, `--apply`를 붙인 명령이 파일을 쓴 뒤 검사까지 합니다.
 한쪽만 바꾼 행, 양쪽이 똑같이 바꾼 행, 한쪽이 지우고 다른 쪽은 그대로 둔 행은 스스로 합칩니다.

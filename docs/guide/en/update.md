@@ -114,12 +114,13 @@ If the merge button of GitHub or a similar service reports a conflict in `delete
 git -C ../team-wiki fetch origin
 git -C ../team-wiki switch <your branch>
 git -C ../team-wiki merge origin/main
-uv run scripts/build.py --kb ../team-wiki/kb
-uv run scripts/check.py --kb ../team-wiki/kb
+uv run scripts/update.py --kb ../team-wiki/kb
+git -C ../team-wiki add -A
+git -C ../team-wiki commit -m "Update after the merge"
 git -C ../team-wiki push
 ```
 
-After the push the merge button works again.
+`update.py` puts lines back in order that the merge has mixed, and runs the checks. If no file has changed, leave out the commit. After the push the merge button works again.
 
 If the third command stops with `CONFLICT`, do not repair the files by hand but run `migrate.py --merge`. The first command only shows the result; the one with `--apply` writes the files and runs the checks.
 It joins by itself what one side changed, what both changed alike, and what one side deleted while the other left it alone.

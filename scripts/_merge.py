@@ -7,7 +7,6 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 from kagkit.adapters.git_merge import StoppedMerge
-from kagkit.adapters.store.first import RowsFirst
 from kagkit.application.move_rest_uc import NEED_LOOK
 from kagkit.domain.redaction import mask_values
 from kagkit.domain.row_merge import OURS, SIDES, THEIRS, Part, Row, differences, join, unknown_answers
@@ -64,7 +63,7 @@ def merge(ctx: _wiring.KBContext, take: Sequence[str], apply: bool) -> int:
     chosen = _parse_take(take)
     folder = str(ctx.kb_dir)
     stopped = StoppedMerge(
-        ctx.kb_dir, ctx.cfg.codec, lambda: _wiring.make_codec(ctx.cfg.codec, None, ctx.clock, RowsFirst(lambda: None, ctx.pack)))
+        ctx.kb_dir, ctx.cfg.codec, lambda: _wiring.codec_apart(ctx))
     bases, ours, theirs = stopped.sides()
     joined = join(bases, ours, theirs, chosen)
     print(f"{OURS}: the branch you are on, {stopped.commits[OURS][:12]}. {THEIRS}: the branch that comes in, {stopped.commits[THEIRS][:12]}.")

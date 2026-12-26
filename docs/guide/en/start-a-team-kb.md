@@ -195,6 +195,24 @@ To run the same check on your own computer, merge `main` into your branch first,
 uv run scripts/check.py --as-merged --kb ../team-wiki/kb
 ```
 
+### When a request has a conflict
+
+When two requests add the same kind of content and one of them is merged, GitHub may report a conflict for the other one. Merge `main` into the branch of that request, run `update.py`, commit and push.
+
+```bash
+git -C ../team-wiki fetch origin
+git -C ../team-wiki switch <your branch>
+git -C ../team-wiki merge origin/main
+uv run scripts/update.py --kb ../team-wiki/kb
+git -C ../team-wiki add -A
+git -C ../team-wiki commit -m "Update after the merge"
+git -C ../team-wiki push
+```
+
+`update.py` puts lines back in order that the merge has mixed. It does so also when an original is missing or there is no network. If no file has changed, leave out the commit. After the push the check runs again, and the request can be merged when it passes.
+
+If the third command stops with `CONFLICT`, use [the command that joins the rows one by one](update.md#when-the-merge-button-reports-a-conflict).
+
 ### Settings for the owner of the repository
 
 With the file alone, a request can be merged although its check failed. These settings stop that.

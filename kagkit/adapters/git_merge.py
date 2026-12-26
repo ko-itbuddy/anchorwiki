@@ -6,11 +6,9 @@ files of the wiki, all of them or none.
 
 from __future__ import annotations
 
-import shutil
-import tempfile
 import tomllib
-from collections.abc import Callable, Iterator, Mapping
-from contextlib import contextmanager, suppress
+from collections.abc import Callable, Mapping
+from contextlib import suppress
 from dataclasses import dataclass
 from datetime import datetime
 from functools import cached_property
@@ -22,6 +20,7 @@ from kagkit.adapters.codec.old_dumps import OldWiki
 from kagkit.adapters.codec.sqldump import _encoded, _files, _lines, parse_line, state_in
 from kagkit.adapters.codec.with_git import _git_dir, refuse_while_git_writes
 from kagkit.adapters.store.dump_lines import columns_of, file_of
+from kagkit.adapters.store.made_anew import files_apart
 from kagkit.adapters.vcs.git_env import run_git
 from kagkit.domain import tsid
 from kagkit.domain.faults import ChangedMeanwhile
@@ -247,21 +246,8 @@ class StoppedMerge:
             files |= {name: file_of(some) for name, some in laid_out(table, lines, digits.get(table, 0), self.dump_format).items()}
         return files
 
-    @contextmanager
-    def _apart(self, files: Files) -> Iterator[Path]:
-        """These files in a folder that this makes and takes away."""
-        with tempfile.TemporaryDirectory(prefix="anchorwiki-merge-") as folder:
-            dumps = Path(folder).resolve() / "kb" / "dumps"
-            dumps.mkdir(parents=True)
-            for name, data in files.items():
-                (dumps / path_of(name)).parent.mkdir(exist_ok=True)
-                (dumps / path_of(name)).write_bytes(data)
-            for moved in self.kb_dir.glob("id-migration-*.json"):  # the deletions are read by them
-                shutil.copyfile(moved, dumps.parent / moved.name)
-            yield dumps
-
     def _refused(self, files: Files) -> set[tuple[str, str]]:
-        with self._apart(files) as dumps, self._codec().look(str(dumps)) as rows:
+        with files_apart(files, self.kb_dir) as dumps, self._codec().look(str(dumps)) as rows:
             return {(key, why) for _, key, why in rows.refused()}
 
     def made(self, joined: Joined) -> tuple[Files, list[str]]:
@@ -269,7 +255,7 @@ class StoppedMerge:
         tables = {table: [{**row, UID: tsid.to_text(uid)} for row, uid in rows] for table, rows in joined.rows.items()}
         tables |= {GONE: joined.lines[GONE], TIME: joined.lines[TIME]}
         tables[NOTE] = [{**line, UID: tsid.to_text(note_number(line))} for line in joined.lines[NOTE]]
-        with self._apart(self._laid(tables)) as dumps:
+        with files_apart(self._laid(tables), self.kb_dir) as dumps:
             codec = self._codec()
             with codec.look(str(dumps)) as rows:
                 refused = {(key, why) for _, key, why in rows.refused()}

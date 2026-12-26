@@ -63,6 +63,7 @@ from kagkit.adapters.system.on_path import on_path  # noqa: E402
 from kagkit.adapters.own_source import folders_of  # noqa: E402
 from kagkit.adapters.seen_kbs import repository_of  # noqa: E402
 from kagkit.adapters.slow_files import telling_slow_files  # noqa: E402
+from kagkit.adapters.store.made_anew import put_in_order  # noqa: E402
 from kagkit.adapters.vcs.trust import in_powershell, may_read, quoted  # noqa: E402
 from kagkit.application.evidence_gate_uc import stale_items  # noqa: E402
 from kagkit.application.read_from_uc import fill_read_from  # noqa: E402
@@ -108,6 +109,7 @@ from scripts._wiring import (  # noqa: E402
     add_kb_option,
     close_snapshots,
     closes_snapshots,
+    codec_apart,
     exit_4,
     load_kb_context,
     make_code_analyzers,
@@ -632,9 +634,21 @@ def _with_parsers(argv: list[str]) -> int:
     return subprocess.run([*command, *argv], env={**env, _AGAIN: "1"}, check=False).returncode
 
 
-def _follow_folders(kb: str) -> None:
+def _put_in_order(ctx: KBContext) -> bool:
+    """Whether lines that a merge of two branches has joined were put in order. The steps write only where a source has changed."""
+    with ctx.codec.look(str(ctx.dump_dir)) as rows:
+        if not rows.format_errors():
+            return False
+    files, why = put_in_order(ctx.codec, codec_apart(ctx), ctx.dump_dir, ctx.cfg.codec)
+    if files:
+        print(f"  put in order, after a merge had joined their lines: {', '.join(f'dumps/{file}' for file in files)}")
+    elif why:
+        print(one_line(mask_values(f"  note: some lines are out of order and were left so, for something else is wrong too: dumps/{why}")))
+    return bool(files)
+
+
+def _follow_folders(ctx: KBContext, kb: str) -> None:
     """Writes the new place of a source whose folder was moved inside its repository; what is not clear is only named."""
-    ctx = load_kb_context(kb, sources="skip")
     with ctx.codec.look(str(ctx.dump_dir)) as look:
         rows = look.everything()
     for gone in folders_moved(ctx.fs, rows, ctx.pack, make_vcs_by_kind()["code"], lambda place: may_read(ctx.kb_dir, Path(place)), kb_dir=str(ctx.kb_dir)):
@@ -668,14 +682,17 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--let-documents-go", action="append", default=[], metavar="SOURCE", help="delete the rows of its documents that are gone, however many")
     args = parser.parse_args(argv)
     started = time.monotonic()
+    ordered = False
     try:
-        _follow_folders(args.kb)
+        before = load_kb_context(args.kb, sources="skip")
+        ordered = _put_in_order(before)
+        _follow_folders(before, args.kb)
         unreached: dict[str, str] = {}
         ctx = load_kb_context(args.kb, unreached=unreached, left_out_at_length=True)
     except SourceUnreachableError:
         raise
     except Exception as exc:  # noqa: BLE001
-        print(f"FAIL update {exc}; nothing was changed", file=sys.stderr)
+        print(f"FAIL update {exc}; nothing {'else ' if ordered else ''}was changed", file=sys.stderr)
         return 1
     print(f"[load] ok, {time.monotonic() - started:.1f} s: sources read at their latest commit", flush=True)
     keep_push_check(ctx.kb_dir)

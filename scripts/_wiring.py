@@ -464,6 +464,11 @@ def make_store(name: str, kb_dir: Path) -> Any:
     raise ValueError(f"unknown store adapter: {name!r} (supported: 'sqlite')")
 
 
+def codec_apart(ctx: KBContext) -> Any:
+    """The codec of this wiki for files that are looked at by themselves: its database lies in memory, so nothing of before is in it."""
+    return make_codec(ctx.cfg.codec, None, ctx.clock, RowsFirst(lambda: None, ctx.pack))
+
+
 def make_first(cfg: KBConfig, kb_dir: Path, pack: Pack) -> RowsFirst | None:
     """Where the rows are held while commands work with them, and the rules of a write."""
     if cfg.store != "sqlite":
