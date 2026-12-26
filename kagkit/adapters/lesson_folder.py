@@ -21,12 +21,14 @@ from kagkit.domain.lesson_files import MOST_BYTES, NOT_PRIVATE, is_lesson_file
 from kagkit.domain.model import Source, unsafe_relpath
 from kagkit.domain.not_seen import only_open
 from kagkit.domain.peers import PRIVATE
+from kagkit.domain.source_state import REMOVED
 
 NOBODY = "this command does not say for which knowledge base it reads them"
 NOT_ACCEPTED = "nobody has accepted on this machine yet that lessons are read there"
 LINK = "it is a link; register the file that it leads to"
 OUTSIDE = "it lies outside of the registered folder, or is no file of lessons"
 NOT_HERE = "it is not on this computer"
+TAKEN_OUT = "it was taken out of the log"
 
 
 class LessonsNotRead(OSError):
@@ -59,6 +61,8 @@ class LessonFolder(NoneVersionControl):
 
     def _open(self, src: Source) -> Path:
         place = Path(src.location)
+        if REMOVED in src.settings:
+            raise LessonsNotRead(TAKEN_OUT)
         if closed := once(("lessons_closed", str(self._kb_dir), str(place)), lambda: self.why_closed(place)):
             raise LessonsNotRead(closed)
         return place

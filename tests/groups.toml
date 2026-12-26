@@ -498,6 +498,7 @@ files = [
     "test_log_ask",
     "test_log_checked_by_an_ai",
     "test_log_collect",
+    "test_log_files",
     "test_log_index",
     "test_log_learn",
     "test_log_lessons",

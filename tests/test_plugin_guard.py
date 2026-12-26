@@ -114,7 +114,7 @@ class KnowledgeBaseTest(_Folders):
 
     def test_the_lists_of_the_user(self) -> None:
         settings = self.top / "settings"
-        self.refused(f"echo x >> {settings}/trusted-folders.txt", "rm $KAG_CONFIG_DIR/knowledge-bases.toml", f"rm -rf {settings}")
+        self.refused(f"echo x >> {settings}/trusted-folders.txt", "rm $KAG_CONFIG_DIR/knowledge-bases.toml", f"cp x {settings}/lesson-places.json", f"rm -rf {settings}")
         self.assertTrue(plugin_guard.judge("Write", {"file_path": str(settings / "defaults.toml"), "content": ""}, str(self.work)))
         self.allowed(f"cat {settings}/knowledge-bases.toml", "echo x > trusted-folders.txt")
         # A new list of the program must be named in the guard too. Which hosts were contacted is no answer of a person.
@@ -211,7 +211,7 @@ class WorkLogTest(_Folders):
         )
 
     def test_a_clone_and_a_lesson_are_asked_about_by_the_program_itself(self) -> None:
-        self.allowed("anc log repos add ~/code/shop", "anc log repos add ../shop --name shop", "anc log share l2x6 --to @team", f"uv run {OURS}/log.py share l2x6 --to ../team/wiki")
+        self.allowed("anc log files add ~/code/shop/lessons.md --project shop", "anc log files remove shop-lessons", "anc log repos add ~/code/shop", "anc log repos add ../shop --name shop", "anc log share l2x6 --to @team", f"uv run {OURS}/log.py share l2x6 --to ../team/wiki")
 
     def test_writing_a_line_and_asking_stay_free(self) -> None:
         self.allowed(

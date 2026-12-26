@@ -12,6 +12,7 @@ from kagkit.application.ingest_uc import IngestOutcome, chunk_rows
 from kagkit.application.log_commits_uc import AWAY, FOUND, UNKNOWN, Look
 from kagkit.application.locking import locks_dumps
 from kagkit.application.sources import own_sources, resolve_source
+from kagkit.domain.lesson_files import LESSONS
 from kagkit.domain.log_lines import (
     DONE,
     GIT,
@@ -261,13 +262,16 @@ def index_log(
     look_up: LookUp | None = None,
     today: str = "",
     write_ids: bool = False,
+    may_be_empty: bool = False,
 ) -> Indexed:
-    """Every readable line of the log becomes its rows; the others are named. The same lines again change nothing."""
+    """Every readable line of the log becomes its rows; the others are named. The same lines again change nothing.
+
+    `may_be_empty`: no day is no fault, as long as no row came from one. That holds by itself for a log that reads files of lessons."""
     refuse_torn(fs, dump_dir)
     with codec.look(dump_dir) as seen:  # git is asked for much here: the change opens after it
         updated, found = _indexed(
             fs, codec, pack, check_rows, vcs_by_kind, evidence_adapters, seen.everything(),
-            kb_dir=kb_dir, new_id=new_id, look_up=look_up, today=today, write_ids=write_ids)
+            kb_dir=kb_dir, new_id=new_id, look_up=look_up, today=today, write_ids=write_ids, may_be_empty=may_be_empty)
         mark = seen.mark()
     with codec.change(dump_dir) as unit:
         unit.become(updated, of=mark)
@@ -288,11 +292,16 @@ def _indexed(
     look_up: LookUp | None,
     today: str,
     write_ids: bool = False,
+    may_be_empty: bool = False,
 ) -> tuple[Rows, Indexed]:
     """(the rows that the log makes of the stored ones, what to tell of it). New ids are written into the files of the log."""
     source = source_of(stored, pack)
     folder = resolve_source(source, kb_dir, fs).location
-    log = read_log(fs, folder)
+    in_kb = {str(n["id"]) for n in stored.table("node") if n["type"] in TYPES and str(n["id"]).startswith("log.")}
+    may_be_empty |= any(one["kind"] == LESSONS for one in stored.table("source"))
+    log = read_log(fs, folder, may_be_empty=may_be_empty and not in_kb)
+    if not (log.texts or log.unread):
+        return stored, Indexed(skipped=tuple(log.skipped))
     docs = sorted(log.texts)
 
     def read() -> tuple[list[Day], list[Line], list[Wrong]]:
@@ -300,7 +309,6 @@ def _indexed(
         return days, *fitting(days)
 
     days, lines, wrong = read()
-    in_kb = {str(n["id"]) for n in stored.table("node") if n["type"] in TYPES and str(n["id"]).startswith("log.")}
     missing = [line for line in lines if not line.line_id]
     missing_docs = tuple(sorted({line.doc for line in missing}))
     if not write_ids and not in_kb and lines and len(missing) == len(lines) and (len(missing_docs) >= 2 or len(missing) >= FIRST_BULK_LINES):

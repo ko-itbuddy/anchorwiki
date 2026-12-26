@@ -12,7 +12,7 @@ import json
 import os
 import stat
 import tempfile
-from collections.abc import Collection, Iterable
+from collections.abc import Callable, Collection, Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -185,11 +185,21 @@ def missing(folders: Iterable[str]) -> list[str]:
 
 def take_back(folders: Collection[str]) -> int:
     """Take out all lines of these folders; how many there were. Other lines and notes stay."""
+    return _without(lambda line: (folder := _folder_in(line)) != "" and folder in folders)
+
+
+def take_back_one(folder: Path, facts: Iterable[str]) -> int:
+    """Take out what `remember` wrote for these facts. What else was accepted about the folder stays."""
+    line = _line(folder, facts)
+    return _without(lambda there: there.strip() == line)
+
+
+def _without(wanted: Callable[[str], bool]) -> int:
     file = trust_file().resolve()  # people keep such files elsewhere and link to them
     if not file.exists():
         return 0
     lines = file.read_bytes().decode("utf-8").splitlines(keepends=True)  # line ends stay as they are
-    kept = [x for x in lines if not ((folder := _folder_in(x)) and folder in folders)]
+    kept = [x for x in lines if not wanted(x)]
     if len(kept) < len(lines):
         handle, name = tempfile.mkstemp(dir=file.parent)  # only the user can read or write it
         with os.fdopen(handle, "w", encoding="utf-8", newline="") as out:

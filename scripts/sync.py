@@ -33,6 +33,7 @@ from kagkit.domain.lesson_files import LESSONS  # noqa: E402
 from kagkit.domain.model import SourceUnreachableError  # noqa: E402
 from kagkit.domain.not_seen import FOLDER_CLOSED  # noqa: E402
 from kagkit.domain.shell_words import quoted  # noqa: E402
+from kagkit.domain.source_state import is_read  # noqa: E402
 from kagkit.domain.told import one_line  # noqa: E402
 from scripts._copies import tell_cleared  # noqa: E402
 from scripts._wiring import (  # noqa: E402
@@ -65,7 +66,7 @@ def _refused_sources(ctx: KBContext) -> tuple[dict[str, str], str]:
     with ctx.codec.look(str(ctx.dump_dir), "source") as unit:
         stored = unit.find("source")
     for raw in stored:
-        if str(raw["location"]).startswith(("http://", "https://")):
+        if str(raw["location"]).startswith(("http://", "https://")) or not is_read(raw):
             continue
         named = [ctx.kb_dir / str(raw["location"])]
         lessons = raw["kind"] == LESSONS
