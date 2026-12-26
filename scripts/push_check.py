@@ -31,7 +31,7 @@ from scripts._python import stop_if_too_old  # noqa: E402
 stop_if_too_old("push_check", packages=True)  # before an import that such a Python cannot do
 
 from kagkit.adapters.peers import read_identity  # noqa: E402
-from kagkit.adapters.program import as_commands_for  # noqa: E402
+from kagkit.adapters.program import as_commands_for, kind_of, starter  # noqa: E402
 from kagkit.adapters.push_answers import AnswersOfThisUser, answers_file  # noqa: E402
 from kagkit.adapters.vcs.public_remote import AnonymousQuestion  # noqa: E402
 from kagkit.adapters.vcs.push_hook import LINE, GitPushedTrees, GitPushHook, by_id, kbs_here, kbs_in_checkout, pushed_repository, shared_git_folder  # noqa: E402
@@ -190,6 +190,8 @@ def _commands(folders: Sequence[str], address: Address) -> Commands:
 
 def _start(script: str) -> str:
     """The whole path between the quotes: PowerShell takes what follows a closing quote for an argument of its own."""
+    if kind_of(ROOT) != "clone":
+        return f"{starter(ROOT)} {script.removesuffix('.py')}"
     return f"uv run --project {quoted(str(ROOT))} {quoted(str(ROOT / 'scripts' / script))}"
 
 
