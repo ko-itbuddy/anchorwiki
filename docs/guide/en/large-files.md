@@ -20,6 +20,7 @@ Keep large assets in **external cloud storage** and commit only lightweight poin
 - **Keep DDL and code sources as regular Git files.** Symlinks are skipped during DDL scanning; apply `git-annex` only to separate heavy asset directories such as `assets/`.
 - Index lightweight summaries, purposes, paths, and links in AnchorWiki instead of raw binaries. (See issue `#127` for external Drive/video URL citations and issue `#364` for `git-annex` pointer detection.)
 - **Never commit credentials.** Keep access keys, secret keys, and `rclone.conf` in environment variables or local config only.
+- **One-time trust approval (`anc trust`):** `git-annex` writes `annex.*`, `remote.*.annex-*`, and `filter.annex.*` keys into `.git/config`, which can make `anc check`, `anc eval`, or `anc update` stop with `exit 4` (`not_trusted`). After checking that you or your tool wrote those settings, run `anc trust --kb <kb-dir>` once in your own terminal (agents do not approve it for you).
 
 ## 3. `git-annex` Examples (AWS S3 · NCP Object Storage · Google Drive)
 
@@ -89,6 +90,21 @@ git annex drop assets/demo-video.mp4                 # free local disk after ver
 ```
 
 Always check `git annex whereis` before running `git annex drop` so you never delete the last copy.
+
+### Notes for Unity and Game Engines
+
+- **Do not run `git annex drop` on unlocked files inside `Assets/`:** Dropping replaces the asset with a ~100B pointer file, causing Unity import errors. Move unused assets outside `Assets/` (for example, into `ArchiveAssets/`) before running `git annex drop`.
+- **Pin text and engine metadata to plain Git:** Keep `.meta`, shader, and assembly definition files out of annex via `.gitattributes`:
+
+```gitattributes
+*.meta annex.largefiles=nothing
+*.shader annex.largefiles=nothing
+*.hlsl annex.largefiles=nothing
+*.cginc annex.largefiles=nothing
+*.asmdef annex.largefiles=nothing
+*.cs annex.largefiles=nothing
+*.json annex.largefiles=nothing
+```
 
 ## 4. Using `Git LFS` Alongside AnchorWiki's `push_check` Hook
 
