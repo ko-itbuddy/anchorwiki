@@ -17,7 +17,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 import tests  # noqa: E402, F401 - settings of its own
 from kagkit.adapters.lsp import catalog, runtimes  # noqa: E402
-from kagkit.adapters.lsp.catalog import load_catalog  # noqa: E402
+from kagkit.adapters.lsp.catalog import Ready, load_catalog  # noqa: E402
 from kagkit.adapters.lsp.installer import Installer  # noqa: E402
 from kagkit.adapters.lsp.pool import LocalServers  # noqa: E402
 from kagkit.ports.lsp import ServerFailed  # noqa: E402
@@ -108,7 +108,12 @@ class OldRuntimesTest(unittest.TestCase):
         self.addCleanup(servers.close)
         with mock.patch("kagkit.adapters.lsp.pool.find", side_effect=ServerFailed("stopped by itself")):
             servers.open("s", "java", {"A.java": "class A {}\n"})
-        self.assertIn("needs Java 21 or newer", servers.uses()[0].reason)
+        self.assertEqual(servers.uses()[0].reason, "stopped by itself")  # it never came as far as being started
+        found = Ready(load_catalog()["java"], ("java",), "1", str(self.home))
+        with mock.patch("kagkit.adapters.lsp.pool.find", return_value=found), \
+                mock.patch.object(LocalServers, "_start", side_effect=ServerFailed("stopped by itself")):
+            servers.open("t", "java", {"A.java": "class A {}\n"})
+        self.assertIn("needs Java 21 or newer", servers.uses()[-1].reason)
 
     def test_the_oldest_version_of_a_range(self) -> None:
         for wanted, oldest in (

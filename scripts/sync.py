@@ -20,7 +20,7 @@ from scripts._python import stop_if_too_old  # noqa: E402
 
 stop_if_too_old("sync", packages=True)  # before an import that such a Python cannot do
 
-from kagkit.adapters.fs import LocalFS  # noqa: E402
+from kagkit.adapters.fs import LocalFS, is_closed  # noqa: E402
 from kagkit.adapters.on_path import on_path  # noqa: E402
 from kagkit.adapters.vcs.questions import open_questions, refusal  # noqa: E402
 from kagkit.adapters.vcs.trust import Question  # noqa: E402
@@ -29,6 +29,7 @@ from kagkit.application.sync_uc import plan_sync_kb, sync_kb  # noqa: E402
 from kagkit.domain.redaction import holds_value  # noqa: E402
 from kagkit.domain import shell_words  # noqa: E402
 from kagkit.domain.model import SourceUnreachableError  # noqa: E402
+from kagkit.domain.not_seen import FOLDER_CLOSED  # noqa: E402
 from kagkit.domain.shell_words import quoted  # noqa: E402
 from kagkit.domain.told import one_line  # noqa: E402
 from scripts._copies import tell_cleared  # noqa: E402
@@ -69,12 +70,15 @@ def _refused_sources(ctx: KBContext) -> tuple[dict[str, str], str]:
             waiting |= {q.line: q for q in asked}
             continue
         place = Path(ctx.fs.resolve_path(str(ctx.kb_dir), str(raw["location"])))
+        if is_closed(place):
+            refused[str(raw["name"])] = FOLDER_CLOSED
+            continue
         try:
             vcs.tracked(str(place if isdir(place) else place.parent))
         except SourceUnreachableError as exc:
             refused[str(raw["name"])] = str(exc)
-        except PermissionError:
-            refused[str(raw["name"])] = "this computer does not allow opening its folder"
+        except PermissionError:  # it may be listed, but git cannot start in it
+            refused[str(raw["name"])] = FOLDER_CLOSED
     return refused, refusal(ctx.kb_dir, list(waiting.values())) if waiting else ""
 
 

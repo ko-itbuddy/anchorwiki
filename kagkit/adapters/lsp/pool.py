@@ -518,7 +518,7 @@ class LocalServers:
                 return None  # the reader is asked again without them
             self._lost.add((source, language, values))
             # a runtime that is too old ends the server at once, and the server itself is not heard
-            self._uses.append(replace(use, reason=unmet(server) or str(error), seconds=time.monotonic() - begun))
+            self._uses.append(replace(use, reason=use.state == "failed" and unmet(server) or str(error), seconds=time.monotonic() - begun))
             if framework is not None:
                 self._uses.append(ServerUse(
                     source, "spring", "spring", framework.version, "failed", "needs the Java server"))
