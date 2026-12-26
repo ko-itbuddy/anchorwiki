@@ -11,6 +11,7 @@ from kagkit.application.fetch_uc import fetch_sources
 from kagkit.application.ingest_uc import IngestOutcome, ingest_sources
 from kagkit.application.sources import own_sources, resolve_source
 from kagkit.domain.answer_schema import extract_version_and_locator
+from kagkit.domain.documents import plain_path as one_spelling
 from kagkit.domain.model import Anchor, Locator, Rows, canonical_json
 from kagkit.domain.not_seen import INSTEAD, ClosedByName, closed_because, closed_place, why_unreadable
 from kagkit.domain.pack_schema import Pack
@@ -208,7 +209,10 @@ def _paragraph(source: str, doc: str, heading: str, rows: Rows) -> dict[str, Any
                 found.setdefault((str(c["source"]), where["doc_id"]), set()).add(str(where["section"]))
         return found
 
-    known = rows.once("sections of documents", ("chunk",), read).get((source, doc), set())
+    stored = rows.once("sections of documents", ("chunk",), read)
+    if (source, doc) not in stored:  # git may hold the letters of the name in the other of two spellings
+        doc = next((str(name) for of, name in sorted(stored) if of == source and one_spelling(str(name)) == one_spelling(doc)), doc)
+    known = stored.get((source, doc), set())
     heading, number = heading.strip(), re.search(r"\s*#(\d+)\s*$", heading)
     if number and not any(s == heading or s.endswith(f" > {heading}") for s in known):  # else the heading itself ends like that
         heading = heading[: number.start()].strip()

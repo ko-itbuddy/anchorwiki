@@ -14,6 +14,7 @@ from kagkit.domain.told import cell_code, in_text, one_line, plain, to_copy
 
 FOLDER_AWAY = "its folder is not on this computer"
 FOLDER_CLOSED = "this computer does not allow opening its folder; check the permissions of the folder"
+NAME_OF_ANOTHER_PLACE = "its name is also the name of a place outside the source, such as a drive of Windows; give the file another name"
 FOLDER_EMPTY = "its folder is empty now, as when a disk is not connected"
 NOT_REACHED = "its remote could not be reached"
 NOT_HELD = "its repository on this computer does not hold the version that was read"
