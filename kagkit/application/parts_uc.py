@@ -102,7 +102,9 @@ def collect(
         changed += len(everything - set(facts))
     named = {n["id"] for n in store.search_nodes(terms, limit=-1, where=where)}
     said = [n for i, n in facts.items() if i in named]
-    items = [*(_fact(n, view) for n in (facts.values() if every else said)), *(_passage(c) for c in (chunks if every else holding))]
+    chosen = list(facts.values()) if every else said
+    view.decisions.read(n["id"] for n in chosen)
+    items = [*(_fact(n, view) for n in chosen), *(_passage(c) for c in (chunks if every else holding))]
     return Collected(split(question, items), every, len(holding), len(chunks), len(said), len(facts), changed, undated)
 
 
