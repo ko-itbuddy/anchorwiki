@@ -21,9 +21,10 @@ from typing import Any
 
 from kagkit.adapters.vcs.git_facts import once
 from kagkit.adapters.vcs.git_vcs import GitVersionControl
-from kagkit.adapters.vcs.source_files import content_state, files_under, read_json, read_text, sha256_text
+from kagkit.adapters.vcs.source_files import content_state, files_under, read_doc_text, read_json, sha256_text
 from kagkit.domain.cache_policy import check_cache_path_admission
 from kagkit.domain.chunking import RawChunk, chunk_list_lines, chunk_markdown_sections, places_by_line
+from kagkit.domain.doc_formats import EXTRA_DOC_GLOBS
 from kagkit.domain.model import (
     Anchor,
     CachePolicy,
@@ -151,7 +152,7 @@ class DocEvidenceAdapter:
         if self.revision_port is not None:
             full_text = self.revision_port.fetch_doc(src, doc_id, revision)
         else:
-            full_text = read_text(self._doc_path(src, doc_id))
+            full_text = read_doc_text(self._doc_path(src, doc_id))
 
         cache_ok = True
         if self.cache is not None:
@@ -195,7 +196,7 @@ class DocEvidenceAdapter:
         path = self._doc_path(src, doc_id)
         if not path.is_file():
             raise FileNotFoundError(f"doc not found: {path}")
-        return read_text(path)
+        return read_doc_text(path)
 
     def _load_chunks(
         self, src: Source, doc_id: str, revision: str | None = None
@@ -358,11 +359,11 @@ class DocEvidenceAdapter:
 
         def hashes() -> set[str]:
             found: set[str] = set()
-            for p in files_under(base, "*.md", "*.txt"):
+            for p in files_under(base, "*.md", "*.txt", *EXTRA_DOC_GLOBS):
                 doc = p.name if isfile(base) else p.relative_to(base).as_posix()
                 try:
-                    found.update(self._blocks(src.name, doc, read_text(p)).by_sha)
-                except ClosedByName:
+                    found.update(self._blocks(src.name, doc, read_doc_text(p)).by_sha)
+                except (ClosedByName, OSError, UnicodeDecodeError, ValueError):
                     continue
             return found
 

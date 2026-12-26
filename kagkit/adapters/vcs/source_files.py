@@ -18,6 +18,7 @@ from kagkit.adapters.system.any_link import is_link
 from kagkit.adapters.system import names_here
 from kagkit.adapters.vcs.git_facts import once
 from kagkit.adapters.vcs.inside import inside
+from kagkit.domain.doc_formats import extract_document_text, is_binary_doc, is_extra_doc, normalize_text_doc
 from kagkit.domain.not_seen import only_open
 
 
@@ -30,6 +31,22 @@ def read_text(path: Path) -> str:
     only_open(str(path), str(path.resolve()))
     names_here.refuse(path)
     return once(("file", str(path)), lambda: path.read_text(encoding="utf-8"))
+
+
+def read_bytes(path: Path) -> bytes:
+    """The raw bytes of a file of a source on this disk with the same name and link guards as `read_text`."""
+    only_open(str(path), str(path.resolve()))
+    names_here.refuse(path)
+    return once(("file_bytes", str(path)), lambda: path.read_bytes())
+
+
+def read_doc_text(path: Path) -> str:
+    """Read a document file, extracting Markdown text for supported education and office formats."""
+    name = path.name
+    if is_binary_doc(name):
+        return extract_document_text(name, read_bytes(path))
+    text = read_text(path)
+    return normalize_text_doc(name, text) if is_extra_doc(name) else text
 
 
 def text_sha256(text: str) -> str:

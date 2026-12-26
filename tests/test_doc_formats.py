@@ -1,0 +1,267 @@
+"""Education and office document format extraction, safety checks, and adapter integration."""
+
+from __future__ import annotations
+
+import io
+import os
+import subprocess
+import sys
+import tempfile
+import types
+import unittest
+import zipfile
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+import tests  # noqa: E402, F401 - isolated test settings
+from kagkit.adapters.evidence.doc_adapter import DocEvidenceAdapter  # noqa: E402
+from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
+from kagkit.adapters.vcs.git_vcs import GitVersionControl  # noqa: E402
+from kagkit.adapters.vcs.none_vcs import NoneVersionControl  # noqa: E402
+from kagkit.application.cut_files import Cutting, StoredPieces, cut_files, rules_for  # noqa: E402
+from kagkit.domain.doc_formats import extract_document_text, normalize_text_doc  # noqa: E402
+from kagkit.domain.model import Locator, Rows, Source  # noqa: E402
+from kagkit.domain.personal_data import Settings  # noqa: E402
+
+
+def _zip_bytes(entries: dict[str, bytes]) -> bytes:
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+        for name, content in entries.items():
+            archive.writestr(name, content)
+    return buf.getvalue()
+
+
+def _sample_hwpx() -> bytes:
+    xml = (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<hs:sec xmlns:hs="http://www.hancom.co.kr/hwpml/2011/section" '
+        'xmlns:hp="http://www.hancom.co.kr/hwpml/2011/paragraph">'
+        "<hp:p><hp:run><hp:t>Unit 1 Vocabulary</hp:t></hp:run></hp:p>"
+        "<hp:p><hp:run><hp:t>perseverance means steady effort.</hp:t></hp:run></hp:p>"
+        "</hs:sec>"
+    ).encode("utf-8")
+    return _zip_bytes({"Contents/section0.xml": xml})
+
+
+def _sample_docx(body_note: str = "Review chapter 3.") -> bytes:
+    xml = (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+        "<w:body>"
+        '<w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr><w:r><w:t>Grammar Guide</w:t></w:r></w:p>'
+        f"<w:p><w:r><w:t>{body_note}</w:t></w:r></w:p>"
+        "<w:tbl><w:tr>"
+        "<w:tc><w:p><w:r><w:t>Tense</w:t></w:r></w:p></w:tc>"
+        "<w:tc><w:p><w:r><w:t>Example</w:t></w:r></w:p></w:tc>"
+        "</w:tr><w:tr>"
+        "<w:tc><w:p><w:r><w:t>Past</w:t></w:r></w:p></w:tc>"
+        "<w:tc><w:p><w:r><w:t>She studied.</w:t></w:r></w:p></w:tc>"
+        "</w:tr></w:tbl>"
+        "</w:body></w:document>"
+    ).encode("utf-8")
+    return _zip_bytes({"word/document.xml": xml})
+
+
+def _sample_pptx() -> bytes:
+    slide = (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" '
+        'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">'
+        "<p:cSld><p:spTree><p:sp><p:txBody>"
+        "<a:p><a:r><a:t>Listening Practice</a:t></a:r></a:p>"
+        "</p:txBody></p:sp></p:spTree></p:cSld></p:sld>"
+    ).encode("utf-8")
+    notes = (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<p:notes xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" '
+        'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">'
+        "<p:cSld><p:spTree><p:sp><p:txBody>"
+        "<a:p><a:r><a:t>Play audio twice.</a:t></a:r></a:p>"
+        "</p:txBody></p:sp></p:spTree></p:cSld></p:notes>"
+    ).encode("utf-8")
+    return _zip_bytes({"ppt/slides/slide1.xml": slide, "ppt/notesSlides/notesSlide1.xml": notes})
+
+
+def _sample_xlsx() -> bytes:
+    wb = (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" '
+        'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
+        '<sheets><sheet name="Vocab" sheetId="1" r:id="rId1"/>'
+        '<sheet name="Schedule" sheetId="2" r:id="rId2"/></sheets></workbook>'
+    ).encode("utf-8")
+    rels = (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+        '<Relationship Id="rId1" Target="worksheets/sheet1.xml"/>'
+        '<Relationship Id="rId2" Target="/xl/worksheets/sheet2.xml"/></Relationships>'
+    ).encode("utf-8")
+    shared = (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+        "<si><t>Word</t></si><si><t>Meaning</t></si><si><t>vivid</t></si></sst>"
+    ).encode("utf-8")
+    sheet1 = (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>'
+        '<row r="1"><c t="s"><v>0</v></c><c t="s"><v>1</v></c></row>'
+        '<row r="2"><c t="s"><v>2</v></c><c t="inlineStr"><is><t>bright and clear</t></is></c></row>'
+        "</sheetData></worksheet>"
+    ).encode("utf-8")
+    sheet2 = (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>'
+        '<row r="1"><c t="inlineStr"><is><t>Week</t></is></c><c><v>1</v></c></row>'
+        "</sheetData></worksheet>"
+    ).encode("utf-8")
+    return _zip_bytes({
+        "xl/workbook.xml": wb,
+        "xl/_rels/workbook.xml.rels": rels,
+        "xl/sharedStrings.xml": shared,
+        "xl/worksheets/sheet1.xml": sheet1,
+        "xl/worksheets/sheet2.xml": sheet2,
+    })
+
+
+class TestDocFormats(unittest.TestCase):
+    def test_extracts_hwpx_docx_pptx_xlsx_and_text_formats(self) -> None:
+        hwpx = extract_document_text("lesson.hwpx", _sample_hwpx())
+        self.assertIn("# Section 1", hwpx)
+        self.assertIn("Unit 1 Vocabulary", hwpx)
+        self.assertIn("perseverance means steady effort.", hwpx)
+
+        docx = extract_document_text("grammar.docx", _sample_docx())
+        self.assertIn("# Grammar Guide", docx)
+        self.assertIn("Review chapter 3.", docx)
+        self.assertIn("Past | She studied.", docx)
+
+        pptx = extract_document_text("deck.pptx", _sample_pptx())
+        self.assertIn("# Slide 1", pptx)
+        self.assertIn("Listening Practice", pptx)
+        self.assertIn("## Notes", pptx)
+        self.assertIn("Play audio twice.", pptx)
+
+        xlsx = extract_document_text("words.xlsx", _sample_xlsx())
+        self.assertIn("# Vocab", xlsx)
+        self.assertIn("vivid | bright and clear", xlsx)
+        self.assertIn("# Schedule", xlsx)
+        self.assertIn("Week | 1", xlsx)
+
+        csv_text = normalize_text_doc("vocab.csv", "\ufeffword,meaning\nconcise,brief and clear\n")
+        self.assertIn("# vocab", csv_text)
+        self.assertIn("word: concise; meaning: brief and clear", csv_text)
+
+        tsv_text = normalize_text_doc("vocab.tsv", "word\tpos\ncandid\tadj\n")
+        self.assertIn("word: candid; pos: adj", tsv_text)
+
+        srt = normalize_text_doc("track.srt", "1\n00:00:01,000 --> 00:00:03,500\n<i>Hello</i> class.\n")
+        self.assertIn("# 00:00:01,000 --> 00:00:03,500", srt)
+        self.assertIn("Hello class.", srt)
+        self.assertNotIn("<i>", srt)
+
+        vtt = normalize_text_doc("track.vtt", "WEBVTT\n\nNOTE ignore\n\n00:01.000 --> 00:02.000\n<v Teacher>Welcome!</v>\n")
+        self.assertNotIn("WEBVTT", vtt)
+        self.assertNotIn("ignore", vtt)
+        self.assertIn("# 00:01.000 --> 00:02.000", vtt)
+        self.assertIn("Welcome!", vtt)
+
+    def test_security_and_optional_pdf_guards(self) -> None:
+        zip_slip = _zip_bytes({"../evil.xml": b"<x/>"})
+        with self.assertRaises(ValueError):
+            extract_document_text("bad.docx", zip_slip)
+
+        xxe = _zip_bytes({"word/document.xml": b'<!DOCTYPE foo [<!ENTITY x "y">]><w:document/>'})
+        with self.assertRaises(ValueError):
+            extract_document_text("xxe.docx", xxe)
+
+        big_info = zipfile.ZipInfo("word/document.xml")
+        big_info.file_size = 20 * 1024 * 1024
+        with mock.patch("kagkit.domain.doc_formats._open_safe_zip") as open_mock:
+            archive = mock.MagicMock()
+            archive.__enter__.return_value = archive
+            archive.namelist.return_value = ["word/document.xml"]
+            archive.open.return_value.__enter__.return_value.read.return_value = b"a" * (16 * 1024 * 1024 + 1)
+            open_mock.return_value = archive
+            with self.assertRaises(ValueError):
+                extract_document_text("bomb.docx", b"pk")
+
+        with self.assertRaises(ValueError):
+            extract_document_text("old.hwp", b"\x00\x01")
+
+        with mock.patch("importlib.util.find_spec", return_value=None):
+            with self.assertRaisesRegex(ValueError, "pypdf"):
+                extract_document_text("handout.pdf", b"%PDF-1.4")
+
+        fake_page = mock.Mock(extract_text=mock.Mock(return_value="Page one text"))
+        fake_pypdf = types.SimpleNamespace(PdfReader=lambda _buf: types.SimpleNamespace(pages=[fake_page]))
+        with mock.patch("importlib.util.find_spec", return_value=object()), mock.patch.dict(sys.modules, {"pypdf": fake_pypdf}):
+            pdf_text = extract_document_text("handout.pdf", b"%PDF-1.4")
+        self.assertIn("# Page 1", pdf_text)
+        self.assertIn("Page one text", pdf_text)
+
+    def test_doc_adapter_anchor_read_and_drift(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            docx_path = folder / "grammar.docx"
+            docx_path.write_bytes(_sample_docx("Review chapter 3."))
+            src = Source(name="docs", kind="doc", location=str(folder))
+            adapter = DocEvidenceAdapter(vcs=NoneVersionControl())  # type: ignore[arg-type]
+            loc = Locator(kind="doc", data={"doc_id": "grammar.docx", "section": "Grammar Guide", "paragraph": 1})
+            anc = adapter.anchor(src, loc)
+            self.assertIn("Review chapter 3.", adapter.read(src, loc, anc))
+            self.assertEqual(adapter.verify(src, loc, anc).status.value, "ok")
+
+            docx_path.write_bytes(_sample_docx("Review chapter 4."))
+            self.assertNotEqual(adapter.verify(src, loc, anc).status.value, "ok")
+
+    def test_cut_files_ingests_folder_and_git_repo_and_keeps_lfs_pointer(self) -> None:
+        pack = TomlPackLoader().load(str(ROOT / "packs" / "policy-docs"))
+        rules = rules_for(pack, "doc")
+        stored = StoredPieces(Rows(), Settings(), frozenset())
+
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp) / "materials"
+            repo.mkdir()
+            (repo / "lesson.hwpx").write_bytes(_sample_hwpx())
+            (repo / "grammar.docx").write_bytes(_sample_docx())
+            (repo / "deck.pptx").write_bytes(_sample_pptx())
+            (repo / "words.xlsx").write_bytes(_sample_xlsx())
+            (repo / "track.srt").write_text("1\n00:00:01,000 --> 00:00:02,000\nListen carefully.\n", encoding="utf-8")
+            (repo / "vocab.csv").write_text("word,meaning\nkeen,eager\n", encoding="utf-8")
+            (repo / "handout.pdf").write_text(
+                "version https://git-lfs.github.com/spec/v1\noid sha256:0123456789abcdef\nsize 123\n",
+                encoding="utf-8",
+            )
+
+            folder_src = Source(name="folder", kind="doc", location=str(repo))
+            folder_cut = Cutting()
+            cut_files(folder_cut, stored, folder_src, "doc", rules, NoneVersionControl(), {})
+            folder_text = "\n".join(str(piece["text"]) for piece in folder_cut.pieces)
+            for needle in ("Unit 1 Vocabulary", "Grammar Guide", "Listening Practice", "bright and clear", "Listen carefully.", "word: keen"):
+                self.assertIn(needle, folder_text)
+            self.assertFalse(any("handout.pdf" in file for _, file in folder_cut.unread))
+
+            env = {
+                **os.environ,
+                "GIT_AUTHOR_NAME": "t",
+                "GIT_AUTHOR_EMAIL": "t@example.com",
+                "GIT_COMMITTER_NAME": "t",
+                "GIT_COMMITTER_EMAIL": "t@example.com",
+            }
+            for cmd in (["git", "init"], ["git", "add", "."], ["git", "commit", "-m", "init"]):
+                subprocess.run(cmd, cwd=repo, env=env, check=True, capture_output=True)
+            git_src = Source(name="repo", kind="doc", location=str(repo))
+            git_cut = Cutting()
+            cut_files(git_cut, stored, git_src, "doc", rules, GitVersionControl(), {})
+            git_text = "\n".join(str(piece["text"]) for piece in git_cut.pieces)
+            for needle in ("Unit 1 Vocabulary", "Grammar Guide", "Listening Practice", "bright and clear", "Listen carefully.", "word: keen"):
+                self.assertIn(needle, git_text)
+
+
+if __name__ == "__main__":
+    unittest.main()

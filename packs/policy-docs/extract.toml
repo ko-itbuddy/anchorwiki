@@ -7,5 +7,5 @@ strategy = "law_articles"
 [[chunkers]]
 name = "policy-docs"
 source_kind = "doc"
-globs = ["*.md", "*.txt"]
+globs = ["*.md", "*.txt", "*.hwpx", "*.docx", "*.pptx", "*.xlsx", "*.csv", "*.tsv", "*.srt", "*.vtt", "*.pdf"]
 strategy = "markdown_sections"
