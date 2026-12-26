@@ -1,4 +1,4 @@
-"""What the user recorded about a source: the branch that runs, and when its service ended. Nothing recorded means unknown."""
+"""What the user recorded about a source: the branch that runs, when its service ended, and that its lessons are read no more. Nothing recorded means unknown."""
 
 from __future__ import annotations
 
@@ -7,9 +7,10 @@ import json
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from typing import Any
 
+from kagkit.domain.lesson_files import LESSONS
 from kagkit.domain.repository import REPOSITORY
 
-RUNNING, ENDED = "running_branch", "ended"
+RUNNING, ENDED, REMOVED = "running_branch", "ended", "removed"
 ENDED_MARK = "운영 종료"
 UNKNOWN = "운영 상태 모름"  # neither the running branch nor an end is written: nobody may take it for running
 NOT_THERE = "아직 운영 브랜치에 없음"
@@ -40,6 +41,11 @@ def stands_on(blob: str | None, text: str | None, locator: Mapping[str, Any], an
 
 def _sha256(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def is_read(source: Mapping[str, Any]) -> bool:
+    """Whether its original is read at all. A file of lessons may be taken out of the log: its rows and their reviews stay, for it may come back."""
+    return source.get("kind") != LESSONS or REMOVED not in json.loads(str(source.get("settings_json") or "{}"))
 
 
 def ended_mark(settings: Mapping[str, Any]) -> str:
