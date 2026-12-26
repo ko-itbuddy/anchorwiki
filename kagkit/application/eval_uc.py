@@ -134,7 +134,8 @@ def _superseded(rows: Rows, pack: Pack, adapters: dict[str, EvidenceAdapter], kb
     return out
 
 
-def _plan(question: str, citing: bool) -> QueryPlan:
+def question_plan(question: str, citing: bool) -> QueryPlan:
+    """The steps of the usual search for one question of a set."""
     seed = PlanStep(op="Seed", args={"text": question, "limit": CITING if citing else DEPTH}, out="s1")
     if not citing:
         return QueryPlan(question=question, steps=(seed, PlanStep(op="Output", args={"vars": ["s1"]}, out="out")))
@@ -234,7 +235,7 @@ def run_eval(
             return of_subject(indexes[how], question, CITING if citing else DEPTH)
         done = execute_query(
             fs=fs, codec=codec, store=indexes[how], clock=clock, pack=pack, evidence_adapters=evidence_adapters,
-            decisions=decisions, kb_dir=kb_dir, dump_dir=dump_dir, plan=_plan(question, citing), use_alignment=how != "plain",
+            decisions=decisions, kb_dir=kb_dir, dump_dir=dump_dir, plan=question_plan(question, citing), use_alignment=how != "plain",
             check_store_fresh=False, superseded=superseded,
         )
         if not done.ok:

@@ -112,10 +112,10 @@ def add_words(
         return _add_in(unit, pack, check_rows, given, reason)
 
 
-def _add_in(
-    unit: Unit, pack: Pack, check_rows: RowChecker, given: Mapping[str, Sequence[str]], reason: str
-) -> WordsOutcome:
-    rows = unit.everything()
+def word_changes(
+    rows: Rows, pack: Pack, given: Mapping[str, Sequence[str]], reason: str
+) -> tuple[list[Change], int, tuple[str, ...]]:
+    """What `add_words` writes into `rows`: (the changes, how many words are new, why nothing may be written)."""
     nodes = {n["id"]: n for n in rows.table("node")}
     errors = [f"no such row: {node}" for node in given if node not in nodes]
     errors += [
@@ -144,14 +144,14 @@ def _add_in(
             "or say with --reason why both have it" for (node, w), others in shared.items()
         ]
     if errors:
-        return WordsOutcome(False, errors=tuple(errors))
+        return [], 0, tuple(errors)
     changes: list[Change] = []
     new = 0
     for node, words in given.items():
         concept = OWN_WORDS + node
-        if unit.get("concept", (concept,)) is None:
+        if rows.get("concept", (concept,)) is None:
             changes.append(Change("upsert", "concept", {"key": concept, "phrase": nodes[node]["label"], "confidence": "heuristic"}))
-        if unit.get("node_concept", (node, concept)) is None:
+        if rows.get("node_concept", (node, concept)) is None:
             changes.append(Change("upsert", "node_concept", {
                 "node_id": node, "concept": concept, "evidence": "", "confidence": "heuristic"}))
         why = {_tidy(w) for w in words if (node, w) in shared}
@@ -161,6 +161,16 @@ def _add_in(
                 changes.append(Change("upsert", "term", {
                     "term": word, "concept": concept, "origin": "agent",
                     "evidence": f"shared: {reason.strip()}" if word in why else "", "confidence": "heuristic"}))
+    return changes, new, ()
+
+
+def _add_in(
+    unit: Unit, pack: Pack, check_rows: RowChecker, given: Mapping[str, Sequence[str]], reason: str
+) -> WordsOutcome:
+    rows = unit.everything()
+    changes, new, errors = word_changes(rows, pack, given, reason)
+    if errors:
+        return WordsOutcome(False, errors=errors)
     if not new:
         return WordsOutcome(True, len(given), 0)
     updated, result = apply_gateway_changes(rows, changes, pack, check_rows)
