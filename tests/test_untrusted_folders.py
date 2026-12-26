@@ -950,6 +950,7 @@ class TestValues(Case):
             "kagkit/adapters/parser_packages.py",  # `uv`, found in a full folder of PATH; it fetches our own packages
             "kagkit/adapters/reader/cli_reader.py", "kagkit/adapters/route_map/noir.py",  # Noir of a full folder of PATH, in a temporary folder, with few names of the environment
             "kagkit/adapters/vcs/git_env.py",
+            "kagkit/adapters/vcs/github_tip.py",  # `gh auth token` from a full folder of PATH, when gh is installed
             "scripts/anc.py", "scripts/install.py", "scripts/skill_share.py", "scripts/update.py",
             "scripts/self.py",  # `sh`, found in a full folder of PATH, with our own install.sh; nothing of a knowledge base reaches it
             "scripts/doctor.py",  # `uv --version`, and our own guard with this Python
