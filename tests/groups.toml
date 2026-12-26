@@ -480,6 +480,7 @@ files = [
     "test_review_fixes",
     "test_review_help",
     "test_review_promote",
+    "test_batch_review_baseline",
     "test_review_queue",
     "test_review_stands",
     "test_review_what_was_read",
