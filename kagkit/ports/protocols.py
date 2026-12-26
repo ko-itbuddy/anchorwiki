@@ -314,8 +314,16 @@ class CodeEvidence(EvidenceAdapter, Protocol):
         """Where the pieces of a file begin. Empty for a file with an error. Raises RuntimeError that says which parsers to install."""
         ...
 
-    def definitions(self, src: Source, commit: str, paths: list[str]) -> dict[str, dict[tuple[str, str], tuple[int, ...]] | None]:
+    def definitions(
+        self, src: Source, commit: str, paths: list[str], *, limit: bool = True
+    ) -> dict[str, dict[tuple[str, str], tuple[int, ...]] | None]:
         """path -> (function | class, name) -> first line of each definition. None: nobody looked."""
+        ...
+
+    def definition_reasons(
+        self, src: Source, commit: str, paths: list[str], *, limit: bool = True
+    ) -> tuple[dict[str, dict[tuple[str, str], tuple[int, ...]] | None], dict[str, str]]:
+        """(path -> definitions or None, path -> reason when None)."""
         ...
 
     def read_code(self, src: Source, loc: Locator, anc: Anchor, *, strings: bool = False) -> str: ...
