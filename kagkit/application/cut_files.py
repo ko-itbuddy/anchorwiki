@@ -21,6 +21,7 @@ from kagkit.domain.chunking import (
     chunk_web_sections,
     says_something,
 )
+from kagkit.domain.doc_formats import is_extra_doc
 from kagkit.domain.documents import DOCUMENT, FILE_HASH
 from kagkit.domain.lesson_files import LESSONS, read_lessons
 from kagkit.domain.model import Anchor, Locator, Rows, Source, canonical_json, unsafe_relpath
@@ -187,6 +188,8 @@ class SourceAt:
     adapters: Mapping[str, EvidenceAdapter]
 
     def text(self, file: str) -> str:
+        if is_extra_doc(file) and callable(show_doc := getattr(self.vcs, "show_doc", None)):
+            return str(show_doc(self.src, self.commit, file))
         return self.vcs.show(self.src, self.commit, file)
 
     def blob(self, file: str) -> str:

@@ -202,6 +202,7 @@ files = [
     "test_code_that_is_not_utf8",
     "test_committed_only",
     "test_crossrepo_provenance_hardening",
+    "test_doc_formats",
     "test_documents",
     "test_empty_pieces",
     "test_evidence_contract",

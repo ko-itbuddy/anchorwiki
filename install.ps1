@@ -193,7 +193,7 @@ function Install-AnchorWiki {
             }
             Stop-Install "the command anc could not be set up for version $ver."
         }
-        Write-Output "AnchorWiki $ver is installed.`n  the program: $target`n  updates:     anc self update`n  uninstall:   anc self uninstall"
+        Write-Output "AnchorWiki $ver is installed.`n  the program: $target`n  updates:     anc self update`n  plugins:     anc self plugins`n  uninstall:   anc self uninstall"
     } finally {
         if (Test-Path -LiteralPath $work) {
             Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue

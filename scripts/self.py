@@ -215,7 +215,7 @@ def _uninstall(home: Path) -> int:
     with installation.only_one_update(home) as alone, installation.no_command_runs(home, wait=0) as free:
         if not alone or not free:
             raise _Stopped(_BUSY)
-        shim = Path.home() / ".local" / "bin" / "anc"
+        shim = Path.home() / ".local" / "bin" / ("anc.cmd" if windows_shells() else "anc")
         target = shim_target(shim)
         if target and Path(target).is_relative_to(home / "versions"):
             shim.unlink()
@@ -258,9 +258,27 @@ def main(argv: list[str] | None = None) -> int:
     verbs.add_parser("uninstall")
     args = parser.parse_args(argv)
     if args.verb == "plugins":
-        return _plugins(ROOT, __version__, dry_run=args.dry_run, include_matching=args.include_matching)
+        source_root, target_version = ROOT, __version__
+        if (
+            kind_of(ROOT) == "plugin"
+            and (installed := installation.installed_home())
+            and (target := installation.latest_version_dir(installed))
+        ):
+            target_num = installation.number(target.name)
+            here_num = installation.number(__version__)
+            if target_num is not None and (here_num is None or target_num > here_num):
+                source_root, target_version = target, target.name
+        return _plugins(source_root, target_version, dry_run=args.dry_run, include_matching=args.include_matching)
     home = installation.home_of(ROOT)
     if home is None:
+        if (
+            kind_of(ROOT) == "plugin"
+            and (installed := installation.installed_home())
+            and (target := installation.latest_version_dir(installed))
+        ):
+            forwarded = sys.argv[1:] if argv is None else argv
+            cmd = [sys.executable, *(["-I"] if sys.flags.isolated else []), str(target / "scripts" / "self.py"), *forwarded]
+            return subprocess.run(cmd, check=False).returncode
         here = one_line(shown(ROOT.resolve(), 400))
         print(program_line(ROOT))
         print(f"folder: {here}")

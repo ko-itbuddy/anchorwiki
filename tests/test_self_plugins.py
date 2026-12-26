@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import io
 import os
 import sys
 import tempfile
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest import mock
 
@@ -15,6 +17,8 @@ if str(ROOT) not in sys.path:
 
 import tests  # noqa: E402, F401 - isolated test settings
 from kagkit.adapters import installation, plugin_sync  # noqa: E402
+from kagkit.adapters.program import SHIM_MARK  # noqa: E402
+from scripts import anc, doctor  # noqa: E402
 from scripts import self as self_cli  # noqa: E402
 
 
@@ -180,6 +184,145 @@ class TestSelfUpdateBehavior(unittest.TestCase):
                     self.assertFalse(second)
             with installation.only_one_update(home) as third:
                 self.assertTrue(third)
+
+    def test_installed_home_and_latest_version_dir(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp).resolve()
+            custom_home = base / "custom"
+            versions = custom_home / "program" / "versions"
+            for ver, shipped, has_self in (
+                ("0.8.0", True, True),
+                ("0.9.1", True, True),
+                ("0.10.0", False, True),
+                ("0.11.0", True, False),
+            ):
+                folder = versions / ver
+                (folder / "scripts").mkdir(parents=True)
+                if shipped:
+                    (folder / installation.SHIPPED).write_text("scripts/self.py\n", encoding="utf-8")
+                if has_self:
+                    (folder / "scripts" / "self.py").write_text("", encoding="utf-8")
+            self.assertEqual(installation.latest_version_dir(custom_home / "program"), versions / "0.9.1")
+            self.assertEqual(installation.installed_home({"ANCHORWIKI_HOME": str(custom_home)}), custom_home / "program")
+            self.assertIsNone(installation.installed_home({"ANCHORWIKI_HOME": "relative/path"}))
+            self.assertIsNone(installation.installed_home({}, home_dir=base / "empty"))
+
+    def test_plugin_anc_start_shows_news_and_triggers_due_update(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp).resolve()
+            program = base / "program"
+            target = program / "versions" / "1.2.0"
+            (target / "scripts").mkdir(parents=True)
+            (target / installation.SHIPPED).write_text("scripts/self.py\n", encoding="utf-8")
+            (target / "scripts" / "self.py").write_text("", encoding="utf-8")
+            installation.tell_later(program, "AnchorWiki updated to 1.2.0")
+            installation.set_auto(program, True)
+
+            err = io.StringIO()
+            with (
+                mock.patch.object(anc, "ROOT", base / "plugin"),
+                mock.patch.object(anc, "kind_of", return_value="plugin"),
+                mock.patch.object(anc.installation, "home_of", return_value=None),
+                mock.patch.object(anc.installation, "installed_home", return_value=program),
+                mock.patch.object(anc.installation, "latest_version_dir", return_value=target),
+                mock.patch.object(anc, "main", return_value=0),
+                mock.patch.object(anc.subprocess, "Popen") as popen_mock,
+                redirect_stderr(err),
+            ):
+                code = anc._start(["ask", "hello"])
+            self.assertEqual(code, 0)
+            self.assertIn("AnchorWiki updated to 1.2.0", err.getvalue())
+            popen_mock.assert_called_once()
+            self.assertEqual(popen_mock.call_args.args[0][-3:], [str(target / "scripts" / "self.py"), "update", "--automatic"])
+
+            with (
+                mock.patch.object(anc, "kind_of", return_value="clone"),
+                mock.patch.object(anc.installation, "home_of", return_value=None),
+                mock.patch.object(anc.installation, "installed_home") as home_mock,
+                mock.patch.object(anc, "main", return_value=0),
+            ):
+                self.assertEqual(anc._start(["ask", "hello"]), 0)
+            home_mock.assert_not_called()
+
+    def test_plugin_self_delegates_to_installed_home_and_prefers_newer_for_plugins(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp).resolve()
+            program = base / "program"
+            target = program / "versions" / "9.9.9"
+            (target / "scripts").mkdir(parents=True)
+            (target / installation.SHIPPED).write_text("scripts/self.py\n", encoding="utf-8")
+            (target / "scripts" / "self.py").write_text("", encoding="utf-8")
+
+            with (
+                mock.patch.object(self_cli, "kind_of", return_value="plugin"),
+                mock.patch.object(self_cli.installation, "home_of", return_value=None),
+                mock.patch.object(self_cli.installation, "installed_home", return_value=program),
+                mock.patch.object(self_cli.installation, "latest_version_dir", return_value=target),
+                mock.patch.object(self_cli.subprocess, "run", return_value=mock.Mock(returncode=0)) as run_mock,
+            ):
+                self.assertEqual(self_cli.main(["update"]), 0)
+            self.assertEqual(run_mock.call_args.args[0][-2:], [str(target / "scripts" / "self.py"), "update"])
+
+            with (
+                mock.patch.object(self_cli, "kind_of", return_value="plugin"),
+                mock.patch.object(self_cli, "__version__", "0.1.0"),
+                mock.patch.object(self_cli.installation, "installed_home", return_value=program),
+                mock.patch.object(self_cli.installation, "latest_version_dir", return_value=target),
+                mock.patch.object(self_cli, "_plugins", return_value=0) as plugins_mock,
+            ):
+                self.assertEqual(self_cli.main(["plugins", "--dry-run"]), 0)
+            plugins_mock.assert_called_once_with(target, "9.9.9", dry_run=True, include_matching=False)
+
+    def test_uninstall_removes_cmd_shim_on_windows(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp).resolve()
+            user_home = base / "home"
+            program = base / "program"
+            ver_dir = program / "versions" / "1.0.0"
+            ver_dir.mkdir(parents=True)
+            (ver_dir / installation.SHIPPED).write_text("", encoding="utf-8")
+            shim = user_home / ".local" / "bin" / "anc.cmd"
+            shim.parent.mkdir(parents=True)
+            shim.write_text(f'@rem {SHIM_MARK}\r\n@uv run --project "{ver_dir}" "{ver_dir / "scripts" / "anc.py"}" %*\r\n', encoding="utf-8")
+            out = io.StringIO()
+            with (
+                mock.patch.object(self_cli, "windows_shells", return_value=True),
+                mock.patch.object(Path, "home", return_value=user_home),
+                redirect_stdout(out),
+            ):
+                code = self_cli._uninstall(program)
+            self.assertEqual(code, 0)
+            self.assertFalse(shim.exists())
+
+    def test_doctor_plugins_suggests_self_plugins_and_flags_missing_hooks(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp).resolve()
+            missing_dir = base / "claude-old"
+            (missing_dir / "hooks").mkdir(parents=True)
+            (missing_dir / "hooks" / "hooks.json").write_text('{"hooks": "guard.py"}\n', encoding="utf-8")
+
+            wired_dir = base / "agy-ok"
+            (wired_dir / "agent-src" / "hooks").mkdir(parents=True)
+            (wired_dir / "agent-src" / "hooks" / "session_start.py").write_text("", encoding="utf-8")
+            (wired_dir / "agent-src" / "hooks" / "skill_hint.py").write_text("", encoding="utf-8")
+            (wired_dir / "hooks.json").write_text('{"a": "session_start.py", "b": "skill_hint.py"}\n', encoding="utf-8")
+
+            doc = doctor.Doctor.__new__(doctor.Doctor)
+            doc.anc = "anc"
+            with mock.patch.object(doctor, "installed_plugins", return_value=[("Claude Code", missing_dir, "0.1.0"), ("Antigravity", wired_dir, doctor.__version__)]):
+                found = {one.about: one for one in doc.plugins()}
+            self.assertIn("anc self plugins", found["plugins"].do)
+            self.assertEqual(found["plugin hooks"].state, doctor.NOTE)
+            self.assertIn("Claude Code", found["plugin hooks"].said)
+            self.assertNotIn("Antigravity", found["plugin hooks"].said)
+            self.assertIn("anc self plugins", found["plugin hooks"].do)
+
+            with mock.patch.object(doctor, "installed_plugins", return_value=[("Antigravity", wired_dir, doctor.__version__)]):
+                self.assertEqual(list(doc.plugins()), [])
+
+    def test_install_scripts_mention_anc_self_plugins(self) -> None:
+        self.assertIn("anc self plugins", (ROOT / "install.sh").read_text(encoding="utf-8"))
+        self.assertIn("anc self plugins", (ROOT / "install.ps1").read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":

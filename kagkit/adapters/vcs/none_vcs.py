@@ -13,7 +13,7 @@ from kagkit.adapters.system import names_here
 from kagkit.adapters.system.any_link import is_link
 from kagkit.adapters.system.may_open import can_list
 from kagkit.adapters.vcs.inside import inside
-from kagkit.adapters.vcs.source_files import read_text
+from kagkit.adapters.vcs.source_files import read_bytes, read_text
 from kagkit.domain.model import Source
 from kagkit.domain.not_seen import FOLDER_CLOSED
 from kagkit.domain.stand_in import is_annex_pointer
@@ -100,6 +100,28 @@ class NoneVersionControl:
         if not target.is_relative_to(base):
             raise ValueError(f"path leaves the source: {rel_path!r}")
         return read_text(target)
+
+    def show_bytes(self, src: Source, sha: str, rel_path: str) -> bytes:
+        base = self._base(src)
+        if not isfile(base):
+            names_here.refuse(base / rel_path)
+        target = base if isfile(base) else (base / rel_path).resolve()
+        if not target.is_relative_to(base):
+            raise ValueError(f"path leaves the source: {rel_path!r}")
+        return read_bytes(target)
+
+    def show_doc(self, src: Source, sha: str, rel_path: str) -> str:
+        """Read a document from disk, extracting Markdown text for supported education and office formats."""
+        from kagkit.adapters.doc_formats import extract_document_text, normalize_text_doc
+        from kagkit.domain.doc_formats import is_binary_doc, is_extra_doc
+
+        if is_binary_doc(rel_path):
+            raw = self.show_bytes(src, sha, rel_path)
+            if raw.startswith(b"version https://git-lfs.github.com/spec/v1"):
+                return raw.decode("utf-8", "replace")
+            return extract_document_text(rel_path, raw)
+        content = self.show(src, sha, rel_path)
+        return normalize_text_doc(rel_path, content) if is_extra_doc(rel_path) else content
 
     def resolve(self, src: Source, sha: str, rel_path: str) -> str:
         return rel_path  # a plain folder has no repository its paths could start from

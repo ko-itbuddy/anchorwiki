@@ -8,11 +8,12 @@ from __future__ import annotations
 
 import os
 import time
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from contextlib import AbstractContextManager, contextmanager
 from pathlib import Path
 
 from kagkit.adapters.system.file_lock import try_lock
+from kagkit.adapters.system.on_path import is_full
 from kagkit.domain.signs import is_number
 
 SHIPPED = ".shipped"  # the paths that came in the archive, written by install.sh
@@ -38,6 +39,38 @@ def home_of(root: Path) -> Path | None:
     if number(root.name) and root.parent.name == "versions" and (root / SHIPPED).is_file():
         return root.parent.parent
     return None
+
+
+def latest_version_dir(home: Path) -> Path | None:
+    """The highest installed version folder under `<home>/versions` that holds `.shipped` and `scripts/self.py`."""
+    versions = home / "versions"
+    if not versions.is_dir():
+        return None
+    found: list[tuple[tuple[int, int, int], Path]] = []
+    try:
+        children = list(versions.iterdir())
+    except OSError:
+        return None
+    for child in children:
+        if child.is_symlink() or not child.is_dir():
+            continue
+        num = number(child.name)
+        if num is not None and (child / SHIPPED).is_file() and (child / "scripts" / "self.py").is_file():
+            found.append((num, child))
+    return max(found, key=lambda item: item[0])[1] if found else None
+
+
+def installed_home(env: Mapping[str, str] | None = None, home_dir: Path | None = None) -> Path | None:
+    """The installed `<ANCHORWIKI_HOME or ~/.local/share/anchorwiki>/program` folder on this computer, if present."""
+    source = os.environ if env is None else env
+    if raw := source.get("ANCHORWIKI_HOME", "").strip():
+        if not is_full(raw):
+            return None
+        base = Path(raw)
+    else:
+        base = (Path.home() if home_dir is None else home_dir) / ".local" / "share" / "anchorwiki"
+    program = base / "program"
+    return program if latest_version_dir(program) is not None else None
 
 
 @contextmanager

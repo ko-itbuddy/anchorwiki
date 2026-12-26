@@ -576,6 +576,32 @@ class GitVersionControl:
         text = cp.stdout
         return text if text.isascii() else text.encode("utf-8", "surrogateescape").decode("utf-8")
 
+    def show_bytes(self, src: Source, sha: str, rel_path: str) -> bytes:
+        """The raw bytes of a file at a commit, with the same name guards as `show`."""
+        only_open(rel_path)
+        repo_root, _ = self._repo_and_prefix(src)
+        full_rel = self._path_at(src, sha, rel_path)
+        only_open(full_rel)
+        target = f"{self._at(src, sha)}:{full_rel}"
+        cp = git_facts.once(("answer_bytes", str(repo_root), target), lambda: run_git(repo_root, ["cat-file", "blob", target]))
+        if cp.returncode != 0:
+            err = cp.stderr.decode("utf-8", "replace").strip()
+            raise FileNotFoundError(f"git cannot read {sha}:{full_rel}: {err}")
+        return cp.stdout
+
+    def show_doc(self, src: Source, sha: str, rel_path: str) -> str:
+        """Read a document at a commit, extracting Markdown text for supported education and office formats."""
+        from kagkit.adapters.doc_formats import extract_document_text, normalize_text_doc
+        from kagkit.domain.doc_formats import is_binary_doc, is_extra_doc
+
+        if is_binary_doc(rel_path):
+            raw = self.show_bytes(src, sha, rel_path)
+            if raw.startswith(b"version https://git-lfs.github.com/spec/v1"):
+                return raw.decode("utf-8", "replace")
+            return extract_document_text(rel_path, raw)
+        content = self.show(src, sha, rel_path)
+        return normalize_text_doc(rel_path, content) if is_extra_doc(rel_path) else content
+
     def blob_sha(self, src: Source, sha: str, rel_path: str) -> str:
         repo_root, _ = self._repo_and_prefix(src)
         full_rel = self._path_at(src, sha, rel_path)
