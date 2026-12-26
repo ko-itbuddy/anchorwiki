@@ -76,6 +76,25 @@ class TestSkillTriggers(unittest.TestCase):
                 output = json.loads(out)["hookSpecificOutput"]
                 self.assertEqual(output["hookEventName"], event)
                 self.assertIn("`map`", output["additionalContext"])
+        agy_raw = json.dumps({"lastUserInput": "지도 채워 줘", "invocationNum": 0}, ensure_ascii=False).encode("utf-8")
+        code, out = _run("agy", agy_raw)
+        self.assertEqual(code, 0)
+        agy_out = json.loads(out)
+        self.assertLessEqual(set(agy_out), {"injectSteps", "terminationBehavior"})
+        self.assertIn("`map`", agy_out["injectSteps"][0]["systemMessage"]["systemMessage"])
+        agy_follow = json.dumps({"lastUserInput": "지도 채워 줘", "invocationNum": 1}, ensure_ascii=False).encode("utf-8")
+        self.assertEqual(_run("agy", agy_follow), (0, ""))
+
+    def test_correction_hint_fires_without_work_log_toml(self) -> None:
+        import os
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            raw = json.dumps({"lastUserInput": "아니 그게 아니라 테스트부터 돌려", "invocationNum": 0, "cwd": tmp}, ensure_ascii=False).encode("utf-8")
+            env = {**os.environ, "KAG_CONFIG_DIR": str(Path(tmp) / "no-such-config-dir")}
+            done = subprocess.run([sys.executable, str(HOOK), "--agent", "agy", "--plugin"], input=raw, capture_output=True, cwd=tmp, env=env)
+        self.assertEqual(done.returncode, 0)
+        msg = json.loads(done.stdout.decode("utf-8"))["injectSteps"][0]["systemMessage"]["systemMessage"]
+        self.assertIn("Learn at once", msg)
 
     def test_projections_register_the_hook(self) -> None:
         for path, event, agent in (
@@ -88,6 +107,9 @@ class TestSkillTriggers(unittest.TestCase):
                 commands = [h["command"] for group in hooks[event] for h in group["hooks"]]
                 self.assertEqual(commands, [hint_command(agent)])
                 self.assertEqual(skill_hint.EVENTS[agent], event)
+        agy_hooks = json.loads((ROOT / ".agents/hooks.json").read_text(encoding="utf-8"))
+        self.assertIn("PreInvocation", agy_hooks["kag-skill-hint"])
+        self.assertIn("SessionStart", agy_hooks["kag-session-start"])
 
     def test_profiles_with_the_basic_skills_include_map_and_delete(self) -> None:
         for name in ("core", "connectors"):

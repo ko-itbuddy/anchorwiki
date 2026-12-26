@@ -31,6 +31,27 @@ _LOOK = Asked(
     en=("look at", "look", "check", "review", "affect", "affects", "break", "breaks", "careful", "watch", "else"),
 )
 _ALONE = Asked(ko=("영향",), en=("impact", "impacts", "impacted", "affected", "blast radius"))
+_GLUE = frozenset({
+    "if", "when", "before", "after", "by", "of", "does", "do", "will", "would", "can", "should",
+    "i", "we", "you", "what", "which", "who", "happen", "happens", "it", "this", "that", "the", "a", "an", "is", "are",
+    "전", "시", "때", "면", "거", "것", "뭐", "뭘", "무엇", "어떤", "어디", "어디를", "같이", "함께",
+})
+
+
+def boilerplate_words() -> frozenset[str]:
+    """Lowercase single-word tokens belonging to change-impact phrasing, not the subject symbol."""
+    words: set[str] = set(_GLUE)
+    for stem, late in _STEMS:
+        words.update((stem, late))
+    for verb, ing in _VERBS.items():
+        words.update((verb, ing))
+    for asked in (_TO_COME, _LOOK, _ALONE):
+        for phrase in (*asked.ko, *asked.en):
+            for part in phrase.split():
+                clean = part.strip().lower()
+                if clean:
+                    words.add(clean)
+    return frozenset(words)
 
 
 def asks_what_to_look_at(question: str, names: Iterable[str] = ()) -> bool:
@@ -124,4 +145,4 @@ def by_kind(steps: Iterable[Step], order: Collection[str], known: Collection[str
     return out
 
 
-__all__ = ["OUT", "SHOWN", "Step", "asks_what_to_look_at", "by_kind", "in_order", "is_structure", "leads_on", "marked", "only_its_own"]
+__all__ = ["OUT", "SHOWN", "Step", "asks_what_to_look_at", "boilerplate_words", "by_kind", "in_order", "is_structure", "leads_on", "marked", "only_its_own"]

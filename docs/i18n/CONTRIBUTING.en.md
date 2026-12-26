@@ -65,7 +65,7 @@ If your work is not finished when the version comes out, a maintainer moves the 
 
 - The owner and the maintainers make `release/X.Y.Z`. Several versions can be open side by side, and one maintainer leads each of them. The rule for the maintainers is in [releasing.md](../releasing.md#반드시-보이는-곳에서-만들기) (Korean); a [pinned issue](https://github.com/ko-itbuddy/anchorwiki/issues) shows the work of each version and who leads it.
 - Work happens on a branch named `feat/`, `fix/`, `perf/` or `docs/` and two to four English words that say what changes, for example `fix/stale-fetch`. Leave out versions and words of order such as `second` or `next`. The name stays in the merge message and becomes public.
-- A pull request is merged when CI passes. One to `main` or `next` gets a note that the base is wrong. The CI of a pull request runs the check `ready` and every test on Linux.
+- A pull request is merged when CI passes. One to `main` or `next` gets a note that the base is wrong. The CI of a pull request runs the check `ready` and, divided between eight Linux computers, the tests that belong to your change. A new push ends the run of the commit before it.
 - A push starts no check on GitHub. Version 0.8.0 and all from 1.0.0 on have to pass on Windows, Linux and macOS; the others on macOS. See [releasing.md](../releasing.md) (Korean).
 - `main` moves only with a release. The exception is `.github/ISSUE_TEMPLATE/`, because GitHub reads the forms for issues only from `main`.
 - `main` and `release/X.Y.Z` are never pushed by force.
