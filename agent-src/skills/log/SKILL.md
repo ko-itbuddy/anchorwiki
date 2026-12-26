@@ -32,7 +32,7 @@ The work log is the user's private knowledge base of what they did, decided, put
    - `ends` closes the other line at once. When the user wrote that one, put its id into the command too.
    - `replaces` changes a decision of the user only after that command, not after the check of an AI. Until then the old decision holds: say so.
 
-Exit 4 means that a person has to do something first, such as `init`: pass on the message with its command.
+Exit 3 means packages are missing (run `anc install parsers --yes`). Exit 4 means that a person has to do something first, such as `init`: pass on the message with its command.
 
 ## Check lines of another session
 

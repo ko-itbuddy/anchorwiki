@@ -267,7 +267,7 @@ def main(argv: list[str] | None = None) -> int:
     if verb in _WITH_PARSERS and not {"-h", "--help"} & set(rest):
         if why := parser_packages.missing(ROOT, verb):
             print(why, file=sys.stderr)
-            return 4
+            return 3
         if (uv := on_path("uv")) or parser_packages.environment(ROOT):
             command, env = parser_packages.start(ROOT, uv or "", script)
     elif found := parser_packages.start_plain(ROOT, on_path("uv") or "", script):
