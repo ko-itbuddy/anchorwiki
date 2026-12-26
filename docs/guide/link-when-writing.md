@@ -2,11 +2,10 @@
 
 위키에 적기만 한 것은 사람이 자기 말로 물으면 안 나올 수 있습니다. 그래서 사람이나 AI가 항목을 적을 때 세 가지를 함께 줍니다.
 
+[팀 위키 만들기](start-a-team-kb.md)에서 만든 위키라면 이렇게 적습니다.
+
 ```bash
-uv run scripts/record.py node --kb <dir> --json '{...}' --evidence '<place>' \
-  --to '<relation>' '<id>' \
-  --say '사람들이 쓰는 말; 또 다른 말' \
-  --ask '이름을 모르는 사람이 물을 질문'
+uv run scripts/record.py node --kb ../team-wiki/kb --json '{"id": "rule.cancel-before-shipping", "type": "policy_rule", "label": "출고 전 취소", "summary": "주문은 출고 전까지만 취소할 수 있다.", "attrs_json": {"doc_id": "orders.md"}, "origin": "agent", "confidence": "heuristic"}' --evidence 'rules:orders.md:취소' --alone '첫 항목이라 이을 곳이 아직 없다' --say '주문 무르기; 구매 철회' --ask '보낸 주문도 취소할 수 있어?'
 ```
 
 - **이웃**: `--to`나 `--from`. 이을 곳이 없으면 `--alone '까닭'`.

@@ -25,7 +25,7 @@ ROOT = Path(__file__).resolve().parents[1]
 # On Windows the shell that came with git: the name alone may start the one of WSL.
 BASH = next((str(shell) for up in Path(shutil.which("git") or "git").parents if (shell := up / "bin" / "bash.exe").is_file()), "bash")
 GUIDES = {"ko": ROOT / "docs" / "guide", "en": ROOT / "docs" / "guide" / "en"}
-ONE_WIKI = ("start-a-team-kb.md", "update.md", "connect-repositories.md", "ask.md", "fill-gaps.md")
+ONE_WIKI = ("start-a-team-kb.md", "update.md", "connect-repositories.md", "ask.md", "fill-gaps.md", "link-when-writing.md")
 NO_WIKI = {"install.md": "loads the program from a server and installs it", "import-items.md": "tests/test_import_items.py runs its example",
            "one-wiki-or-many.md": "tests/test_one_wiki_or_many.py runs its commands"}
 # What is not run here, by a part of the command, and why.

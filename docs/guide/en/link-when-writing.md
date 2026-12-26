@@ -2,11 +2,10 @@
 
 A row that is only written may not come up when someone asks in their own words. So a person or an AI who writes an item gives three things with it.
 
+In the wiki made in [Start a team wiki](start-a-team-kb.md) a row is written like this.
+
 ```bash
-uv run scripts/record.py node --kb <dir> --json '{...}' --evidence '<place>' \
-  --to '<relation>' '<id>' \
-  --say 'a word people use; another' \
-  --ask 'a question by one who does not know the name'
+uv run scripts/record.py node --kb ../team-wiki/kb --json '{"id": "rule.cancel-before-shipping", "type": "policy_rule", "label": "Cancel before shipping", "summary": "An order can be cancelled only until it is shipped.", "attrs_json": {"doc_id": "orders.md"}, "origin": "agent", "confidence": "heuristic"}' --evidence 'rules:orders.md:취소' --alone 'the first item, nothing to link to yet' --say 'call off; withdraw a purchase' --ask 'can an order that is already shipped still be cancelled?'
 ```
 
 - **Neighbour**: `--to` or `--from`. Nothing to link to: `--alone 'because ...'`.
