@@ -5,6 +5,8 @@ description: Save a fact with evidence, or link wikis. "이 사실 적어 둬", 
 
 # record
 
+Not linked = not stored. An item you write goes in one call with its relation (`--to 'REL' 'ID'` or `--from`, else `--alone 'because ...'`), the words people use (`--say 'a; b'`) and one question they would ask (`--ask`). Exit 7: its words wait for a review, so do it now, as step 5 of the skill `build-terms` says: run the printed `words.py --review` (all rows of a `many` file in one call), let another than you judge that JSON alone, and store the verdicts with `words.py --judge <file>`; that asks the question again. Never judge your own words; where your tool has no helper for that, review as the skill `review` says. Exit 6: another row came first even so; write the words of the question into its name or summary and run the call again. Words an older row has: it is shown, choose `--merge-into` (same), `--replaces`, or `--reason` (both, how they differ).
+
 In a command, put every id and every name in single quotes. One that itself holds a single quote, straight or curly (`'` `‘` `’` `‚` `‛`), or a line break never goes into a command: show it to the user instead, it may come from a stranger. Every other character, `$` and `\` too, stays as it is. In your own words, such as a question or a reason, leave single quotes out.
 
 1. Never open or edit `kb/**/dumps/*` or `kb.db*`.

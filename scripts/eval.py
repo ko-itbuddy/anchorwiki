@@ -1,6 +1,6 @@
 """CLI: uv run scripts/eval.py [--kb DIR] [--eval PATH ...] [--quick | --global] [--show]
 
-Without --eval it runs `eval.json` beside the KB folder and every `eval.*.json` there.
+Without --eval it runs `eval.json` beside the KB folder and every `eval.*.json` there, and `questions.jsonl` in the KB folder.
 Exit 1 when a set scores below its floor; stderr then names the questions that the floor does not count.
 Of a blind set it gives their number only, unless --show is set.
 With --quick or --global that search of query.py is scored: a rank is then the number of the place that shows
@@ -24,6 +24,7 @@ stop_if_too_old("eval", packages=True)  # before an import that such a Python ca
 
 from kagkit.adapters.cache.passing_folder import passing_folder  # noqa: E402
 from kagkit.adapters.cache.view_cache import program_id  # noqa: E402
+from kagkit.adapters.questions_file import QUESTIONS_FILE, QuestionsFile  # noqa: E402
 from kagkit.adapters.store.bigram import match_expr  # noqa: E402
 from kagkit.adapters.store.sqlite_store import SqliteStore  # noqa: E402
 from kagkit.application.eval_searches import GLOBAL, QUICK, USUAL  # noqa: E402
@@ -78,11 +79,16 @@ def main(argv: list[str] | None = None) -> int:
         ctx = load_kb_context(args.kb, sources="skip" if args.offline else "read")
         beside = ctx.kb_dir.parent
         paths = [Path(p) for p in args.eval_paths or ()] or [p for p in (beside / "eval.json", *sorted(beside.glob("eval.*.json"))) if p.is_file()]
-        if not paths:
+        kept = [] if args.eval_paths else QuestionsFile(ctx.kb_dir).read()
+        if not paths and not kept:
             raise ValueError(f"file not found: {beside / 'eval.json'}")
         sets = [parse_set(p.name, json.loads(p.read_text(encoding="utf-8"))) for p in paths]
         with ctx.codec.look(str(ctx.dump_dir)) as unit:
             rows = unit.everything()
+            # The kept questions outlive their items: a deleted one is not asked.
+            there = {n["id"] for n in rows.table("node")}
+            if kept := [q for q in kept if there & set(q["expected"])]:
+                sets.append(parse_set(QUESTIONS_FILE, kept))
             for item in (q for s in sets for q in s.questions if "expected" in q):
                 item["expected"] = [named_row(ctx, i, rows=rows) or i for i in item["expected"]]
         if args.offline:
