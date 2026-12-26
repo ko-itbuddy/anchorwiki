@@ -102,6 +102,8 @@ def in_order(wiki: Wiki, so_far: SoFar, items: list[Row], types: list[str] | Non
     out about a row is never made worse here.
     """
     known, given = wiki.decisions, {n["id"]: n for n in items}
+    if callable(read_dec := getattr(known, "read", None)):
+        read_dec(given)
     near, todo = set(), [i for i in given if i in known]  # the decisions that may be added, and what they lead to
     if not todo:
         return items
@@ -109,6 +111,8 @@ def in_order(wiki: Wiki, so_far: SoFar, items: list[Row], types: list[str] | Non
         if (one := todo.pop()) not in near:
             near.add(one)
             todo += [i for i in (*known[one]["conflicts_with"], known[one]["replaced_by"]) if i in known]
+    if callable(read_ref := getattr(wiki.refuted, "read", None)):
+        read_ref(format_row_key("node", (i,)) for i in near)
     there = {i for i, n in wiki.nodes.of(near).items() if format_row_key("node", (i,)) not in wiki.refuted and i not in apart
              and (not types or n["type"] in types) and (allowed is None or i in allowed)}
     out: list[str] = []

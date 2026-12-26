@@ -15,6 +15,7 @@ from typing import Any
 from kagkit.application.gateway import apply_gateway_changes, one_way_round
 from kagkit.application.proof_uc import CitedCode, kept_without_call
 from kagkit.application.sources import own_sources, resolve_source
+from kagkit.domain.db_schema import database_id, schema_id, table_id
 from kagkit.domain.decision import write_problem as decision_problem
 from kagkit.domain.faults import in_words
 from kagkit.domain.imported import ImportFile, Item, NotTaken, Place, Relation, Review, Span, find_lines, imported_from, lines_of, marked, passage_lines, told_apart
@@ -167,6 +168,25 @@ def _where(evidence: Mapping[str, Any]) -> str:
     return f"{evidence['source']}:{at['path']}:{at['line']}-{at['line_end']}"
 
 
+def _item_id(kind: str, holder: tuple[str, str], place: tuple[str, str] | None, name: str, attrs: dict[str, Any], allowed_fields: Iterable[str]) -> str:
+    """Match the id builders used by the static map so existing tables, routes, and schemas merge instead of duplicating."""
+    if kind == "route" and {"method", "path"} <= attrs.keys():
+        return new_id("route", holder[0], f"{attrs['method']} {attrs['path']}")
+    if kind == "table" and attrs.get("database") and attrs.get("schema"):
+        return table_id((str(attrs["database"]), str(attrs["schema"]), name))
+    if kind == "schema" and attrs.get("database"):
+        return schema_id(str(attrs["database"]), name)
+    if kind == "database":
+        return database_id(name)
+    if kind == "column" and all(attrs.get(k) for k in ("database", "schema", "table")):
+        col_id = new_id("column", str(attrs["database"]), f"{attrs['schema']}/{attrs['table']}", name)
+        for key in ("database", "schema", "table"):
+            if key not in allowed_fields:
+                attrs.pop(key, None)
+        return col_id
+    return new_id(kind, *holder, "" if kind == "module" and place else name)
+
+
 class _Import:
     def __init__(self, unit: Unit, pack: Pack, given: ImportFile, code: CodeNow, own: tuple[str, str] | str) -> None:
         self.unit, self.pack, self.given, self.code, self.own = unit, pack, given, code, own
@@ -251,9 +271,7 @@ class _Import:
         holder = place or (self.own if not isinstance(self.own, str) else None)
         if holder is None:
             raise NotTaken(str(self.own))
-        if kind == "route" and {"method", "path"} <= attrs.keys():
-            name = f"{attrs['method']} {attrs['path']}"  # as the map names it
-        node_id = new_id(kind, *holder, "" if kind == "module" and place else name)
+        node_id = _item_id(kind, holder, place, name, attrs, spec.fields)
         there = self.there.get("node", (node_id,))
         if there is not None and not self._open_for(f"node:{node_id}", there, item):
             return node_id

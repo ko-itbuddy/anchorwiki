@@ -122,9 +122,16 @@ def judge_kb(
     return Finding(about, FITS, f"{label} fits this program")
 
 
-def judge_guard(here: bool, root: str, missing: Collection[str], broken: str, plugin: bool = False) -> Finding:
+def judge_guard(
+    here: bool, root: str, missing: Collection[str], broken: str, plugin: bool = False, *, global_plugins: Collection[str] = (),
+) -> Finding:
     """`broken`: "" when the guard stopped a write that it has to stop and no other, else what happened."""
     about = "guard"
+    if not here and global_plugins:
+        names = ", ".join(sorted(global_plugins))
+        if broken:
+            return Finding(about, WRONG, f"the global plugin guard ({names}) does not work: {broken}", "remove the plugin anchorwiki and install it again")
+        return Finding(about, FITS, f"the global plugin guard is active for {names}: it stops edits of KB files by hand in every folder")
     if not here:
         return Finding(about, NOTE, "the guard is not active in this folder: an AI that is started here can edit the files of a KB by hand",
                        f"start the AI in {root} for work that writes into a KB")

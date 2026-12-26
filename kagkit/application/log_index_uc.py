@@ -282,7 +282,7 @@ def _indexed(
 
     days, lines, wrong = read()
     in_kb = {str(n["id"]) for n in stored.table("node") if n["type"] in TYPES and str(n["id"]).startswith("log.")}
-    taken = {i.rpartition(".")[2] for i in in_kb} | {x.line_id for day in days for x in day.lines} | {i for day in days for i in day.left_out}
+    taken = ({i.rpartition(".")[2] for i in in_kb} | {x.line_id for day in days for x in day.lines} | {i for day in days for i in day.left_out}) - {""}
     new_ids = _give_ids(fs, folder, log.texts, lines, taken, new_id)
     if new_ids:
         days, lines, wrong = read()

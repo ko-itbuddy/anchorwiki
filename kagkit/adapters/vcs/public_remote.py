@@ -33,11 +33,16 @@ class _Redirects(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
+def _ssl_context() -> ssl.SSLContext:
+    """Explicitly build the default TLS context so SSL_CERT_FILE / SSL_CERT_DIR are honored."""
+    return ssl.create_default_context()
+
+
 def _ask(address: str, seconds: float) -> Seen:
     # Built by hand: no handler for logins or cookies is in it, and urllib reads no .netrc.
     opener = urllib.request.OpenerDirector()
     for handler in (
-        urllib.request.ProxyHandler(), urllib.request.HTTPHandler(), urllib.request.HTTPSHandler(), _Redirects(),
+        urllib.request.ProxyHandler(), urllib.request.HTTPHandler(), urllib.request.HTTPSHandler(context=_ssl_context()), _Redirects(),
         urllib.request.HTTPDefaultErrorHandler(), urllib.request.HTTPErrorProcessor(),
     ):
         opener.add_handler(handler)
