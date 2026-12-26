@@ -1,3 +1,5 @@
+"""The folder of a test goes with all that is in it, files that only can be read too, and a real error is not hidden."""
+
 from __future__ import annotations
 
 import os

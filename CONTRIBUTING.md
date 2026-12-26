@@ -159,6 +159,15 @@ macOS와 Linux에서는 여러 파일을 한 번에 돌릴 수 있습니다. 커
 uv run python tests/verify.py --files test_version test_guard
 ```
 
+어떤 시험이 있는지는 주제별로 볼 수 있습니다. 주제 하나를 통째로 돌릴 수도 있습니다. `systems`는 Windows, macOS, Linux에서 다르게 움직이는 것을 보는 시험입니다.
+
+```bash
+uv run python tests/list_tests.py                    # 주제와 시험 수
+uv run python tests/list_tests.py systems.names      # 그 주제의 파일과 시험하는 내용
+uv run python tests/list_tests.py --not-on windows   # Windows에서 돌지 않는 시험과 까닭
+uv run python tests/verify.py --group systems.names  # 그 주제만 돌리기
+```
+
 전체를 직접 돌려 보고 싶으면 커밋한 뒤 `uv run python tests/verify.py`를 실행하세요. macOS와 Linux에서 됩니다. 커밋을 임시 폴더에 새로 받아 돌리고, 끝나면 그 폴더를 지웁니다. 마지막 줄에 결과가 나오고, 실패한 기록은 위치를 알려 줍니다. 그 기록은 다음 실행 때 지워집니다.
 
 ## 속도 재기

@@ -109,6 +109,15 @@ To run chosen test files yourself, also with changes that are not committed (mac
 uv run python tests/verify.py --files test_version test_guard
 ```
 
+The tests are sorted by subject, and a subject can be run as a whole. `systems` holds the tests of what differs between Windows, macOS and Linux.
+
+```bash
+uv run python tests/list_tests.py                    # subjects and how many tests
+uv run python tests/list_tests.py systems.names      # its files and what they test
+uv run python tests/list_tests.py --not-on windows   # tests that do not run on Windows, and why
+uv run python tests/verify.py --group systems.names  # run this subject alone
+```
+
 On Windows run one file at a time with `uv run python -m unittest discover -s tests -p test_version.py`. Do not write a test runner of your own; [scripts.md](../maintainers/scripts.md) says why.
 
 ## Measuring speed

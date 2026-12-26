@@ -277,6 +277,37 @@ class TestGitHubPackAndCLI(unittest.TestCase):
         parsed = json.loads(out.getvalue())
         self.assertEqual((parsed["kind"], parsed["owner"], parsed["repo"], parsed["number"]), ("issue", "octo", "demo", 42))
 
+    def test_service_refused_on_http_403_and_gh_error(self) -> None:
+        import urllib.error
+
+        from kagkit.adapters.connectors._http import ServiceRefused
+        from kagkit.adapters.connectors.github import _default_http_get_json, _default_http_post_json
+
+        http_403 = urllib.error.HTTPError("https://api.github.com/repos/octo/demo", 403, "Forbidden", {}, io.BytesIO(b""))
+        with mock.patch("urllib.request.urlopen", side_effect=http_403):
+            with self.assertRaises(ServiceRefused) as get_cm:
+                _default_http_get_json("https://api.github.com/repos/octo/demo", {})
+            self.assertEqual(get_cm.exception.code, 403)
+            self.assertIn("403", str(get_cm.exception))
+
+        http_403_post = urllib.error.HTTPError("https://api.github.com/graphql", 403, "Forbidden", {}, io.BytesIO(b""))
+        with mock.patch("urllib.request.urlopen", side_effect=http_403_post):
+            with self.assertRaises(ServiceRefused) as post_cm:
+                _default_http_post_json("https://api.github.com/graphql", {}, {"query": "{ viewer { login } }"})
+            self.assertEqual(post_cm.exception.code, 403)
+            self.assertIn("403", str(post_cm.exception))
+
+        conn = GitHubConnector(gh_runner=lambda cmd: (1, "", "HTTP 403: forbidden"))
+        with self.assertRaises(ServiceRefused) as rest_cm:
+            conn._rest("github.com", "/repos/octo/demo/issues/1")
+        self.assertEqual(rest_cm.exception.code, 0)
+        self.assertIn("forbidden", str(rest_cm.exception))
+
+        with self.assertRaises(ServiceRefused) as gql_cm:
+            conn._graphql("github.com", "{ viewer { login } }", {})
+        self.assertEqual(gql_cm.exception.code, 0)
+        self.assertIn("forbidden", str(gql_cm.exception))
+
 
 if __name__ == "__main__":
     unittest.main()

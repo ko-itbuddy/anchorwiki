@@ -69,9 +69,13 @@ class ScriptsComeFirstTest(unittest.TestCase):
             with self.subTest(script.name):
                 self.assertNotIn("Traceback", done.stderr)
                 if done.returncode:
-                    self.assertEqual(done.returncode, 4)
+                    self.assertEqual(done.returncode, 3)
                     self.assertIn(f"uv run scripts/{script.name}", done.stderr)
-        self.assertIn(4, [done.returncode for done in told])
+        asked = subprocess.run([str(python), "-B", str(ROOT / "scripts" / "query.py"), "opening hours", "--kb", self.kb],
+                               cwd=str(self.top), capture_output=True, text=True, encoding="utf-8")  # help may need no package, an answer does
+        self.assertEqual(asked.returncode, 3, asked.stderr)
+        self.assertNotIn("Traceback", asked.stderr)
+        self.assertIn("uv run scripts/query.py", asked.stderr)
 
 
 if __name__ == "__main__":

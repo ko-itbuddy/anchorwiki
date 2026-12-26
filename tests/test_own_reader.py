@@ -32,7 +32,7 @@ class OwnReaderTest(unittest.TestCase):
         fs = LocalFS(ROOT)
         clock = FixedClock(datetime(2026, 12, 26, tzinfo=timezone.utc))
         codec = WikiCodec(clock=clock)
-        pack_abs = str(ROOT / "packs" / "code-repo")
+        pack_abs = (ROOT / "packs" / "code-repo").as_posix()
         pack = TomlPackLoader().load(pack_abs)
         init_kb(fs, TomlPackLoader(), codec, clock, kb_dir=str(kb), pack_rel=pack_abs, pack_abs=pack_abs)
         for name in sources:

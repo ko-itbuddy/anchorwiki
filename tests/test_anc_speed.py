@@ -92,7 +92,7 @@ class AncDispatchAndShimTest(unittest.TestCase):
         with mock.patch.object(anc, "ROOT", clone), mock.patch.object(anc.parser_packages, "kind_of", return_value="clone"):
             posix_clone = anc._shim_text(False)
             win_clone = anc._shim_text(True)
-        self.assertIn(".venv/bin/python", posix_clone)
+        self.assertIn(".venv/bin/python", posix_clone.replace("\\", "/"))  # Windows writes the path in its own way
         self.assertNotIn("UV_PROJECT_ENVIRONMENT=", posix_clone)
         self.assertIn(r".venv\Scripts\python.exe", win_clone)
         shim = tmp / "anc"
@@ -107,7 +107,7 @@ class AncDispatchAndShimTest(unittest.TestCase):
             posix_copy = anc._shim_text(False)
             win_copy = anc._shim_text(True)
         self.assertIn("complete", posix_copy)
-        self.assertIn("bin/python", posix_copy)
+        self.assertIn("bin/python", posix_copy.replace("\\", "/"))
         self.assertIn("complete", win_copy)
         self.assertIn(r"Scripts\python.exe", win_copy)
         copy_shim = tmp / "anc-copy"
