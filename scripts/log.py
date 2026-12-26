@@ -65,6 +65,7 @@ from kagkit.application.view_uc import open_view  # noqa: E402
 from kagkit.domain.answer_schema import validate_ai_response_against_packet  # noqa: E402
 from kagkit.domain.asked_dates import is_lookback  # noqa: E402
 from kagkit.domain.derived import compute_fingerprint  # noqa: E402
+from kagkit.domain.lesson_fit import same_file  # noqa: E402
 from kagkit.domain.log_lessons import (  # noqa: E402
     Lessons,
     clusters as lesson_clusters,
@@ -74,7 +75,6 @@ from kagkit.domain.log_lessons import (  # noqa: E402
     render as render_lessons,
     render_clusters,
     render_index,
-    same_file,
 )
 from kagkit.domain.log_lines import AGENT, DECISION, DONE, GIT, HEADINGS, LESSON, PERSON, TODO, WrongLine, completed, given_line, is_day, shared, type_named  # noqa: E402
 from kagkit.domain.log_report import Reported, problems_of, render, week_of  # noqa: E402
