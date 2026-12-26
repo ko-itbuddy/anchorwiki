@@ -33,7 +33,7 @@ NOT_RUN = {
     "git clone ": "needs a server", " push": "needs a server", " remote add ": "needs a server", " fetch origin": "needs a server",
     "origin/main": "needs a server", " switch ": "names a branch of the reader", "<": "holds a value of the reader",
     "scripts/anc.py": "installs programs", "anc ddl ": "needs the language servers", "scripts/map.py": "needs the language servers",
-    "bookshop/": "needs the language servers", "bind.web//api": "a gap of that map", "--row-key": "a person answers", "scripts/eval.py --kb ../": "the questions of the reader", "scripts/review.py next --filled": "needs the map",
+    "bookshop/": "needs the language servers", "bind.web//api": "a gap of that map", "--row-key": "a person answers", "--auto-pull on": "only a person in a terminal turns it on", "scripts/eval.py --kb ../": "the questions of the reader", "scripts/review.py next --filled": "needs the map",
     "git remote set-branches": "tests/test_doctor.py runs these four", "git checkout main": "the same", "git pull": "needs a server",
 }
 

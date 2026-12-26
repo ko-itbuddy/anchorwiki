@@ -80,10 +80,12 @@ _COMMANDS: dict[str, tuple[tuple[str, ...], frozenset[str]]] = {
     # The last option empties the user's list of commits to skip.
     "blame": (("--porcelain", "--no-textconv", "--ignore-revs-file="), frozenset({"-C"})),
     "cat-file": ((), frozenset({"-e", "blob", "--batch", "--batch-all-objects", "--batch-check=%(objecttype) %(objectname)"})),
+    "check-attr": ((), frozenset({"-z"})),
     "check-ignore": ((), frozenset({"-q"})),
     "checkout-index": ((), frozenset({"--all", "--force", "--quiet"})),
     "commit-tree": ((), frozenset({"-p"})),
     "config": ((), frozenset({"--get", "--get-all", "--bool", "--type=path"})),
+    "diff": (("--no-ext-diff", "--no-textconv", "--no-color", "--no-renames"), frozenset({"--name-only", "-z"})),
     "diff-tree": (
         ("--no-ext-diff", "--no-textconv", "--no-color", "--no-renames", "--text"),
         frozenset({"--stdin", "--root", "-m", "-r", "-p", "-U0", "--relative", "--src-prefix=a/", "--dst-prefix=b/", "--format=%x01%H"}),
@@ -103,6 +105,7 @@ _COMMANDS: dict[str, tuple[tuple[str, ...], frozenset[str]]] = {
     "ls-files": ((), frozenset({"-z", "--stage", "-v"})),
     "ls-remote": ((), frozenset({"--symref"})),
     "ls-tree": ((), frozenset({"-r", "-z", "--name-only"})),
+    "merge": (("--ff-only", "--no-edit"), frozenset()),
     "merge-base": ((), frozenset({"--is-ancestor"})),
     "read-tree": ((), frozenset()),
     "remote": ((), frozenset()),
@@ -266,7 +269,7 @@ def _command(args: list[str]) -> list[str]:
     return [_program(), "--no-pager", *config, *args]
 
 
-_NO_END_OF_OPTIONS = frozenset({"blame", "commit-tree", "read-tree", "update-ref"})
+_NO_END_OF_OPTIONS = frozenset({"blame", "check-attr", "commit-tree", "read-tree", "update-ref"})
 
 
 def _checked(args: list[str]) -> list[str]:

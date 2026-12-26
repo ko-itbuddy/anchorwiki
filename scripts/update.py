@@ -63,6 +63,7 @@ from kagkit.adapters.system.on_path import on_path  # noqa: E402
 from kagkit.adapters.own_source import folders_of  # noqa: E402
 from kagkit.adapters.seen_kbs import repository_of  # noqa: E402
 from kagkit.adapters.slow_files import telling_slow_files  # noqa: E402
+from kagkit.adapters.vcs.auto_commit import auto_commit_folder, list_auto_commit  # noqa: E402
 from kagkit.adapters.vcs.trust import in_powershell, may_read, quoted  # noqa: E402
 from kagkit.application.evidence_gate_uc import stale_items  # noqa: E402
 from kagkit.application.read_from_uc import fill_read_from  # noqa: E402
@@ -658,6 +659,36 @@ def _follow_folders(kb: str) -> None:
         print(f"  uv run scripts/add_source.py {quoted(name)} {quoted(gone.places[0])} --kind {quoted(row['kind'])}{more} --move --kb {quoted(kb)}")
 
 
+def _auto_commit_sources(kb: str) -> None:
+    """Commit approved doc changes in enabled local source folders before reading them."""
+    entries = list_auto_commit()
+    if not entries:
+        return
+    ctx = load_kb_context(kb, sources="skip")
+    with ctx.codec.look(str(ctx.dump_dir), "source") as look:
+        sources = own_sources(look.find("source"))
+    src_folders = [
+        Path(ctx.fs.resolve_path(str(ctx.kb_dir), str(row["location"]))).resolve()
+        for row in sources
+        if str(row["kind"]) != "web" and not str(row["location"]).startswith(("http://", "https://"))
+    ]
+    for repo_str, folder_str in entries:
+        folder = Path(folder_str).resolve()
+        if not any(folder == src or folder.is_relative_to(src) for src in src_folders):
+            continue
+        res = auto_commit_folder(repo_str, folder_str)
+        if res.committed:
+            print(one_line(f"auto-commit: {res.commit[:7]} ({', '.join(res.files)})"), flush=True)
+        if res.index_warning:
+            print(one_line(f"WARN auto-commit: {res.index_warning}"), file=sys.stderr)
+        for rel, why in res.skipped_reasons:
+            print(one_line(f"note auto-commit skipped {rel}: {why}"))
+        for gone in res.deleted:
+            print(one_line(f"note auto-commit left deleted file uncommitted: {gone}"))
+        if res.reason and not res.committed:
+            print(one_line(f"note {res.reason}"), file=sys.stderr)
+
+
 @closes_snapshots("update")
 @telling_slow_files("update")
 def main(argv: list[str] | None = None) -> int:
@@ -670,6 +701,7 @@ def main(argv: list[str] | None = None) -> int:
     started = time.monotonic()
     try:
         _follow_folders(args.kb)
+        _auto_commit_sources(args.kb)
         unreached: dict[str, str] = {}
         ctx = load_kb_context(args.kb, unreached=unreached, left_out_at_length=True)
     except SourceUnreachableError:
