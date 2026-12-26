@@ -97,6 +97,17 @@ class TestSessionStartHook(unittest.TestCase):
                 self.assertEqual(out["hookSpecificOutput"]["hookEventName"], "SessionStart")
                 self.assertEqual(out["hookSpecificOutput"]["additionalContext"], parts[0])
 
+    def test_the_wikis_are_told_once_and_only_in_a_session_that_anc_opened(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            place, env = Path(tmp), {"ANCHORWIKI_WIKIS": "AnchorWiki wikis:\n- backend"}
+            for source, given, told in (
+                ("startup", env, ["AnchorWiki wikis:\n- backend"]), ("clear", env, ["AnchorWiki wikis:\n- backend"]),
+                (None, env, ["AnchorWiki wikis:\n- backend"]), ("resume", env, []), ("compact", env, []), ("startup", {}, []),
+            ):
+                with self.subTest(source=source, given=bool(given)):
+                    data = {"source": source} if source else {}
+                    self.assertEqual(session_start.collect_parts(place, data, plugin=True, home=place, env=given), told)
+
     def test_plugin_inside_clone_and_broken_input_stay_silent(self) -> None:
         for raw in (b"", b"not json", b"[]", b"\xff"):
             with self.subTest(raw=raw):
