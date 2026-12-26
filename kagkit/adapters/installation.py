@@ -7,6 +7,7 @@ names the folder that is used.
 from __future__ import annotations
 
 import os
+import sys
 import time
 from collections.abc import Iterator
 from contextlib import AbstractContextManager, contextmanager
@@ -43,24 +44,53 @@ def home_of(root: Path) -> Path | None:
 def _locked(path: Path, shared: bool, wait: float) -> Iterator[bool]:
     """Gives False when another process holds it for longer than `wait` seconds, or when it cannot be written."""
     try:
-        import fcntl
-
-        file = path.open("a")
-    except (ImportError, OSError):
+        file = path.open("a+b")
+    except OSError:
         yield False
         return
     with file:
         end = time.monotonic() + wait
-        while True:
+        try:
+            import fcntl
+
+            mode = (fcntl.LOCK_SH if shared else fcntl.LOCK_EX) | fcntl.LOCK_NB
+            while True:
+                try:
+                    fcntl.flock(file, mode)
+                    break
+                except OSError:
+                    if time.monotonic() >= end:
+                        yield False
+                        return
+                    time.sleep(0.05)
+            yield True
+            return
+        except ImportError:
+            pass
+        if sys.platform == "win32":
+            import msvcrt
+
+            file.seek(0)
+            if path.stat().st_size == 0:
+                file.write(b"0")
+                file.flush()
+            while True:
+                try:
+                    file.seek(0)
+                    msvcrt.locking(file.fileno(), msvcrt.LK_NBLCK, 1)
+                    break
+                except OSError:
+                    if time.monotonic() >= end:
+                        yield False
+                        return
+                    time.sleep(0.05)
             try:
-                fcntl.flock(file, (fcntl.LOCK_SH if shared else fcntl.LOCK_EX) | fcntl.LOCK_NB)
-                break
-            except OSError:
-                if time.monotonic() >= end:
-                    yield False
-                    return
-                time.sleep(0.05)
-        yield True
+                yield True
+            finally:
+                file.seek(0)
+                msvcrt.locking(file.fileno(), msvcrt.LK_UNLCK, 1)
+            return
+        yield False
 
 
 @contextmanager

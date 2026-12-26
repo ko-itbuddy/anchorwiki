@@ -17,6 +17,7 @@ files = [
     "test_new_wikis",
     "test_old_java_and_node",
     "test_old_python",
+    "test_self_plugins",
     "test_own_settings",
     "test_plugin_alone",
     "test_plugins_gemini_security",
