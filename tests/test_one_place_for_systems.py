@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import ast
 import sys
+import tempfile
 import unittest
 from collections.abc import Iterator
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from unittest import mock
 
 import tests  # noqa: F401 - settings of its own
+from kagkit.adapters.installation import command_runs, no_command_runs
 from kagkit.adapters.program import starter
 from kagkit.adapters.system.kind import has_mac_keychain
 from kagkit.adapters.system.may_open import can_enter
@@ -65,6 +67,20 @@ class OnlyOnePlaceAsksTest(unittest.TestCase):
             with self.subTest(where):
                 self.assertTrue(top, "it asks nothing any more: take it out of HOOKS")
                 self.assertEqual([node.lineno for node in asks(tree) if node.lineno not in top], [])
+
+
+class LockOfTheInstallationTest(unittest.TestCase):
+    def test_commands_run_side_by_side_and_an_update_waits_for_all_of_them(self) -> None:
+        """The same on every system: a lock that only one can hold would let each command wait for the one before."""
+        with tempfile.TemporaryDirectory() as folder:
+            home = Path(folder)
+            with command_runs(home):
+                with command_runs(home), no_command_runs(home, 0) as alone:
+                    self.assertFalse(alone)
+                with no_command_runs(home, 0) as alone:
+                    self.assertFalse(alone)
+            with no_command_runs(home, 0) as alone:
+                self.assertTrue(alone)
 
 
 class RulesForEverySystemTest(unittest.TestCase):
