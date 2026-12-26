@@ -131,7 +131,7 @@ def _uv(root: Path, uv: str, verb: str) -> tuple[list[str], dict[str, str]]:
 def start(root: Path, uv: str, script: str) -> tuple[list[str], dict[str, str]]:
     """The command that starts a script with the packages, and its environment."""
     if place := environment(root):  # they are there: uv is not needed, which matters where it cannot run
-        if (place / "complete").is_file():
+        if _ready(root, place):
             return _venv_command(place, script)
         if sibling := _sibling_venv(root, PLAIN + _FOR_CODE):
             return _venv_command(sibling, script)
@@ -145,7 +145,7 @@ def start_plain(root: Path, uv: str, script: str) -> tuple[list[str], dict[str, 
     if all(importlib.util.find_spec(name) for name in PLAIN):
         return None
     if place := environment(root):
-        if (place / "complete").is_file():
+        if _ready(root, place):
             return _venv_command(place, script)
         if sibling := _sibling_venv(root, PLAIN):
             return _venv_command(sibling, script)
@@ -195,4 +195,25 @@ def certificate_advice(root: Path, uv: str, for_code: bool = True) -> str:
 
 def fetched(root: Path) -> None:
     if place := environment(root):
-        (place / "complete").write_text("", encoding="utf-8")
+        _note_lock(root, place)
+
+
+def _note_lock(root: Path, place: Path) -> None:
+    """`complete` holds the `uv.lock` whose packages lie there: `scripts/anc` compares the two files, for a shell cannot work out
+    `packages_key`. Two versions of the program with the same packages share the folder, and the one that started last stands in it."""
+    lock, mark = (root / "uv.lock").read_bytes(), place / "complete"
+    if mark.is_file() and mark.read_bytes() == lock:
+        return
+    new = place / f".complete.{os.getpid()}"  # in one step: a start at this moment reads a whole file
+    new.write_bytes(lock)
+    new.replace(mark)
+
+
+def _ready(root: Path, place: Path) -> bool:
+    if not (place / "complete").is_file():
+        return False
+    try:
+        _note_lock(root, place)
+    except OSError:
+        pass  # a cache that cannot be written: the next start only takes the longer way again
+    return True
