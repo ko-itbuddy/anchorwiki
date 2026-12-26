@@ -12,6 +12,7 @@ from unittest import mock
 import tests  # noqa: F401 - settings of its own
 from kagkit.adapters.program import starter
 from kagkit.adapters.system.kind import has_mac_keychain
+from kagkit.adapters.system.may_open import can_enter
 from kagkit.adapters.system.names_here import forbids_names
 from kagkit.adapters.system.on_path import entries, is_full, program_file, python_of
 from kagkit.adapters.system.processes import own_group
@@ -68,6 +69,10 @@ class OnlyOnePlaceAsksTest(unittest.TestCase):
 
 class RulesForEverySystemTest(unittest.TestCase):
     """`windows=False` is the answer of macOS and of Linux."""
+
+    def test_windows_is_not_believed_about_entering_a_folder(self) -> None:
+        self.assertFalse(can_enter(ROOT, windows=True))
+        self.assertTrue(can_enter(ROOT, windows=False))
 
     def test_the_full_folders_of_a_path(self) -> None:
         for windows, path, full in (

@@ -6,7 +6,7 @@
 
 AI agents forget yesterday's decisions whenever a conversation resets or compacts, guess links between similar names, and burn tokens overnight repeating last week's mistakes. Manual wikis go stale the day after code changes, and cloud AI code wikis require uploading private repositories externally.
 
-**AnchorWiki** is a **local KAG knowledge base that connects code across repositories with docs, tickets, screens, and work logs via static analysis—pinning every answer to a `file:line` and commit hash**. Zero servers, zero vector DBs, and zero extra API keys. Anything unverified stays marked `미확인` (unverified).
+**AnchorWiki** is a **local KAG (Knowledge-Augmented Generation) knowledge base that connects code across repositories with docs, tickets, screens, and work logs via static analysis—pinning every answer to a `file:line` and commit hash** (deterministic citation, anti-hallucination grounding). Zero servers, zero vector DBs, and zero extra API keys. Anything unverified stays marked `미확인` (unverified).
 
 ## Start in 60 Seconds — Install as an AI Plugin (Recommended)
 
@@ -97,20 +97,20 @@ anc answer --every-kb "환불 규정이 뭐야?"
 anc link add rule.refund_api team-docs rule.refund_policy --rel refers_to
 ```
 
-- **Screen → API → function → table:** traces requests across repositories with file, line, and commit evidence at every hop.
-- **Multi-hop blast radius (`1b`), `CRUD` & `NULL` flow (`1c`):** finds affected screens, APIs, jobs, and queues before edits, plus per-table line numbers and empty-value propagation.
-- **Zero-guess gaps & SHA-256 drift (`4b`):** never links similar names; unlinked hops stay listed as `gap`. Changed originals are isolated with zero AI calls and shown side by side.
+- **Screen → API → function → table:** traces requests across repositories with file, line, and commit evidence at every hop (hybrid retrieval / static graph traversal).
+- **Multi-hop blast radius (`1b`), `CRUD` & `NULL` flow (`1c`):** cross-repo impact graph identifying affected screens, APIs, jobs, and queues before edits, plus per-table line numbers and empty-value propagation.
+- **Zero-guess gaps & SHA-256 drift (`4b`):** never links similar names; unlinked hops stay listed as `gap`. Changed originals are isolated with zero AI calls via static drift detection and shown side by side.
 - **Cross-wiki links (`anc link`):** stores `refers_to`/`same_as` pointers by stable `kb.id` without copying private text; `C20_links` tracks `same`, `changed`, `gone`, and `unchecked` states. Works across GitHub, GitLab, and self-hosted Git (duplicate names resolved with `--as <alias>`).
 - **Connectors & privacy boundary:** links Figma, Confluence, and Jira. The AnchorWiki program sends zero code out; only AI-agent queries leave your machine under your AI tool's terms.
 
 ## Core 2 · Self-Improving Loop That Stops Overnight Token Burn (`anc log`)
 
-**Stop burning a night's worth of tokens in the wrong direction. Spending 0.5 seconds and a few hundred tokens upfront beats wasting 100k+ tokens repeating last week's mistake.**
+**Stop burning a night's worth of tokens in the wrong direction. Spending 0.5 seconds and a few hundred tokens upfront beats wasting 100k+ tokens repeating last week's mistake** (context engineering).
 
 | Without `anc log` | With the `anc log` loop |
 |---|---|
 | 1. Skips past lessons to "save tokens" | 1. Runs `anc log lessons --files <paths>` in **0.5s / a few hundred tokens** |
-| 2. Walks straight back into last week's trap | 2. Injects **at most 3 lessons tied to the edited files** |
+| 2. Walks straight back into last week's trap | 2. Injects **up to 3 full matched lessons by default** (`--limit`, progressive disclosure index & cluster graduation) |
 | 3. Spends a whole night reverting wrong edits | 3. Starts in the right direction on turn one |
 
 ```sh
@@ -122,7 +122,7 @@ anc log ask --when 7d
 anc log share <id> --to @team-lessons
 ```
 
-Agents auto-capture corrections and repeated failures, cannot self-approve their own lessons (independent review or human `confirm`), get warned when referenced files change later, and propose updates via `--corrects` instead of overwriting confirmed rules. See [Work log and self-improving lessons](../guide/en/work-log.md).
+Agents auto-capture corrections and repeated failures, cannot self-approve their own lessons (multi-agent adversarial verification via independent review or human `confirm`), get warned when referenced files change later, and propose updates via `--corrects` instead of overwriting confirmed rules. See [Work log and self-improving lessons](../guide/en/work-log.md).
 
 ## How AnchorWiki Compares
 
@@ -133,7 +133,7 @@ Agents auto-capture corrections and repeated failures, cannot self-approve their
 | **Citations & hallucinations** | Manual links | Mixed guesses possible | "Nearby" chunks | Prompt-only | **`file:line` + commit; `미확인`/`gap` split** |
 | **Freshness next day** | Stale immediately | Old until re-index | Old/new chunks mix | Until edited by hand | **Zero-AI SHA-256 drift side by side** |
 | **Multi-repo + specs/UI** | Docs separated | Single-repo focus | Code chunks mostly | Folder notes | **Multi-Git + Figma·Confluence·Jira** |
-| **Self-improving lessons** | Manual pages | None | None | Bloated token wall | **`anc log`: 3 file-matched lines + staleness check** |
+| **Self-improving lessons** (episodic & procedural agent memory) | Manual pages | None | None | Bloated token wall | **`anc log lessons`: up to 3 full matches by default (`--limit`, progressive disclosure) + drift alert** |
 
 **Honest fit**
 - **Best for:** engineering teams and AI agents verifying multi-repo code, specs, and decisions every day with hard evidence.

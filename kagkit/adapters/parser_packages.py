@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import importlib.util
+import json
 import os
 import subprocess
 import sys
@@ -33,11 +34,32 @@ def compiled_files() -> Path:
     return default_cache_dir() / "pycache"
 
 
+def packages_key(lock_bytes: bytes) -> str:
+    """Stable hash of the dependency packages and their hashes in `uv.lock`, ignoring AnchorWiki's own version."""
+    try:
+        import tomllib
+
+        data = tomllib.loads(lock_bytes.decode("utf-8"))
+    except (ModuleNotFoundError, UnicodeDecodeError, ValueError):
+        return hashlib.sha256(lock_bytes).hexdigest()[:12]
+    packages = data.get("package")
+    if isinstance(packages, list):
+        normalized = []
+        for pkg in packages:
+            if isinstance(pkg, dict) and pkg.get("source") == {"virtual": "."}:
+                normalized.append({k: v for k, v in pkg.items() if k != "version"})
+            else:
+                normalized.append(pkg)
+        payload = json.dumps({**data, "package": normalized}, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        return hashlib.sha256(payload).hexdigest()[:12]
+    return hashlib.sha256(lock_bytes).hexdigest()[:12]
+
+
 def environment(root: Path) -> Path | None:
-    """The folder of the packages; None for a clone, which has its own. Another uv.lock is another folder."""
+    """The folder of the packages; None for a clone, which has its own. Another set of packages is another folder."""
     if kind_of(root) == "clone" and os.access(root, os.W_OK):
         return None
-    lock = hashlib.sha256((root / "uv.lock").read_bytes()).hexdigest()[:12]
+    lock = packages_key((root / "uv.lock").read_bytes())
     return default_cache_dir() / f"parsers-{lock}"  # with the Python they were fetched for
 
 
@@ -63,7 +85,7 @@ def _sibling_venv(root: Path, names: tuple[str, ...] = PLAIN) -> Path | None:
     versions = home / "program" / "versions"
     if not versions.is_dir() or versions.is_symlink():
         return None
-    want = lock_file.read_bytes()
+    want = packages_key(lock_file.read_bytes())
     for candidate in sorted(versions.iterdir(), reverse=True):
         if candidate.is_symlink() or not candidate.is_dir():
             continue
@@ -72,7 +94,7 @@ def _sibling_venv(root: Path, names: tuple[str, ...] = PLAIN) -> Path | None:
         if other_lock.is_symlink() or not other_lock.is_file() or venv.is_symlink() or not venv.is_dir():
             continue
         try:
-            if other_lock.read_bytes() != want:
+            if packages_key(other_lock.read_bytes()) != want:
                 continue
         except OSError:
             continue
