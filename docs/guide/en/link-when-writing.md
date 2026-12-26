@@ -35,7 +35,7 @@ Both are shown and nothing is stored. Choose one.
 
 ## What is kept and counted
 
-- Questions are kept in `questions.jsonl` in the KB folder, one on a line. Commit it with the rows. `eval.py` asks them as they are.
+- Questions are kept in `questions.jsonl` in the KB folder, one on a line. Commit it with the rows. A `.gitattributes` line is made with it the first time, so a clone that pulls by itself leaves that one commit for you to pull. `eval.py` asks them as they are.
 - A new write asks the kept questions that share a word with it again (20 at most) and says which lost their place.
 - `check.py` counts the items that wait only for a review apart.
 - `check.py` always says how many items are not linked. Items taken over by `import_items.py` are counted too.

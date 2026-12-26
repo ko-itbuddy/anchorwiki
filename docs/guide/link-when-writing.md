@@ -35,7 +35,7 @@ uv run scripts/record.py node --kb <dir> --json '{...}' --evidence '<place>' \
 
 ## 남는 것과 세는 것
 
-- 질문은 KB 폴더의 `questions.jsonl`에 한 줄씩 남습니다. git으로 함께 올립니다. `eval.py`가 그대로 묻습니다.
+- 질문은 KB 폴더의 `questions.jsonl`에 한 줄씩 남습니다. git으로 함께 올립니다. 처음 생길 때 `.gitattributes`도 함께 생기므로, 저절로 받는 설정을 켠 곳은 그 커밋 한 번만 손으로 받습니다. `eval.py`가 그대로 묻습니다.
 - 새로 적을 때 낱말이 겹치는 옛 질문도 다시 묻습니다(한 번에 20개까지). 밀려난 것이 있으면 알려 줍니다.
 - `check.py`는 검토만 남은 항목의 수를 따로 알려 줍니다.
 - `check.py`는 이어지지 않은 항목의 수를 늘 알려 줍니다. `import_items.py`로 가져온 항목도 셉니다.

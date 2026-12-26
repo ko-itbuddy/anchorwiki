@@ -11,6 +11,7 @@ from pathlib import Path
 
 import tests  # noqa: F401 - settings of its own
 from kagkit.adapters.questions_file import QuestionsFile
+from kagkit.adapters.vcs import auto_pull
 from kagkit.application.hygiene_uc import linking
 from kagkit.domain.model import Rows
 from scripts import add_source, check, eval as eval_script, init, record, words
@@ -183,6 +184,11 @@ class LinkedWhenWritten(unittest.TestCase):
         self.assertFalse(self.kept()[LAMP]["first"])
         self.assertIn("rows that are not there (deleted or renamed): rule.gone", self.run_(check)[1])
         self.assertIn("questions.jsonl merge=union", (Path(self.kb) / ".gitattributes").read_text(encoding="utf-8"))
+
+    def test_the_questions_travel_when_a_wiki_is_pulled_by_itself(self):
+        repo, kb = self.tmp, Path(self.kb)
+        self.assertEqual(auto_pull._check_scope(repo, kb, ["kb/questions.jsonl"]), "")
+        self.assertIn("kb/.gitattributes", auto_pull._check_scope(repo, kb, ["kb/.gitattributes"]))
 
     def test_what_a_program_drew_is_never_asked_for_links(self) -> None:
         self.assertEqual(self.node(LAMP_ROW, SHADE)[0], 0)
