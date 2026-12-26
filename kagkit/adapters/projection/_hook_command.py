@@ -85,17 +85,25 @@ PLUGIN_GUARD, PLUGIN_HINT, PLUGIN_SESSION = ("guard.py", "3.8"), ("skill_hint.py
 
 def _plugin_posix(hook: tuple[str, str], agent: str) -> str:
     script, oldest = hook
+    if agent == "gemini":
+        ask = f'-I "$p/agent-src/hooks/{script}" --plugin --agent gemini --folder "$session_folder"'
+        run = f"{_UV} '>={oldest}' python {ask} 2>/dev/null || python3 {ask} 2>/dev/null"
+        return f'p="${{extensionPath}}"; case "$p" in (\'\'|\'$\'*) exit 0;; esac; session_folder="$PWD"; cd "$p/agent-src/hooks" 2>/dev/null && {{ {run}; }}; exit 0'
     root = _PLUGIN_ROOT[agent][0]
     ask = f'-I "{root}/agent-src/hooks/{script}" --plugin --agent {agent} --folder "$session_folder"'
     run = f"{_UV} '>={oldest}' python {ask} 2>/dev/null || python3 {ask} 2>/dev/null"
-    return f'session_folder="$PWD"; cd "{root}/agent-src/hooks" 2>/dev/null && {{ {run}; }}; exit 0'
+    return f'[ -n "${{CLAUDE_PLUGIN_ROOT:-}}" ] && session_folder="$PWD" && cd "{root}/agent-src/hooks" 2>/dev/null && {{ {run}; }}; exit 0'
 
 
 def _plugin_powershell(hook: tuple[str, str], agent: str) -> str:
     (script, oldest), place = hook, _PLUGIN_ROOT[agent][1].format
     ask = f"-I {place(script)} --plugin --agent {agent} --folder (Get-Variable session_folder -ValueOnly)"
     run = f"if (Get-Command uv -ErrorAction SilentlyContinue) {{ {_UV} '>={oldest}' python {ask} }} else {{ py -3 {ask} }}"
-    enter = f"Set-Variable session_folder (Get-Location).ProviderPath; if (Test-Path -LiteralPath {place('')}) {{ Set-Location -LiteralPath {place('')}"
+    if agent == "gemini":
+        present = "-not '${extensionPath}'.StartsWith('$')"
+    else:
+        present = "[Environment]::GetEnvironmentVariable('CLAUDE_PLUGIN_ROOT')"
+    enter = f"Set-Variable session_folder (Get-Location).ProviderPath; if ({present} -and (Test-Path -LiteralPath {place('')})) {{ Set-Location -LiteralPath {place('')}"
     return f"{enter}; {run} }}; exit 0"
 
 
