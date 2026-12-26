@@ -36,6 +36,7 @@ CONTAINERS = (
     "kagkit.adapters.vcs.inside._TOLD",
     "kagkit.adapters.system.names_here._NOT_HELD",
     "kagkit.adapters.vcs.server_turns._said",
+    "kagkit.adapters.vcs.settings_files._ORIGINS",
     "kagkit.domain.now_reading._watchers",
     "scripts._wiring._SNAPSHOTTERS",
 )
@@ -43,7 +44,9 @@ GIVEN_ONCE = {"kagkit.domain.markdown._reader"}  # set when the adapters are imp
 VALUES = {"kagkit.domain.steps._listening": None}
 THREAD_LOCALS = ("kagkit.adapters.codec.units._OPEN", "kagkit.adapters.state_lock._HELD")
 # A command runs in a context of its own, so every `ContextVar` has its first value.
-CONTEXT_VARS = ("kagkit.adapters.store.one_opening._COMMAND", "kagkit.adapters.vcs.git_facts._FACTS")
+CONTEXT_VARS = (
+    "kagkit.adapters.store.one_opening._COMMAND", "kagkit.adapters.vcs.git_facts._FACTS", "kagkit.adapters.vcs.git_facts._PROVEN",
+)
 
 
 def needs_own_process(script: str) -> bool:
