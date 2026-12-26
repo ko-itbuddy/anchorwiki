@@ -54,6 +54,7 @@ from kagkit.domain.grouping import NO_GROUPER
 from kagkit.domain.links import render_links
 from kagkit.domain.logical_form import QueryPlan
 from kagkit.domain.pack_schema import Pack
+from kagkit.domain.look_at import asks_what_to_look_at, boilerplate_words
 from kagkit.domain.reach import can_break
 from kagkit.domain.read_from import repository_names
 from kagkit.domain.redaction import mask_tree
@@ -249,6 +250,18 @@ def completed(
     return packet, warning
 
 
+def _without_impact_boilerplate(question: str | None, packet: AnswerPacket) -> AnswerPacket:
+    if not question or not asks_what_to_look_at(question):
+        return packet
+    drop = boilerplate_words()
+    return replace(
+        packet,
+        missing=tuple(w for w in packet.missing if w.lower() not in drop),
+        facts=tuple(replace(f, lacks=tuple(w for w in f.lacks if w.lower() not in drop)) if f.lacks else f for f in packet.facts),
+        leads=tuple(replace(f, lacks=tuple(w for w in f.lacks if w.lower() not in drop)) if f.lacks else f for f in packet.leads),
+    )
+
+
 @in_step("answer")
 def produce_answer(
     *,
@@ -338,6 +351,7 @@ def produce_answer(
     )
     if where and not question and plan is None:  # a list: nothing was asked, rows were chosen
         packet = replace(packet, facts=with_fields(packet.facts, qres.bundle))
+    packet = _without_impact_boilerplate(question, packet)
     if unread := never_read(view.current, pack, [source for source in sources if source["name"] not in own_reader]):
         line = f"아직 도구로 읽지 않은 저장소: {', '.join(told(u) for u in unread)} (그 코드의 함수와 관계는 답에 없음. 먼저 extract.py, 지도는 map.py)"
         packet = replace(packet, about=(*packet.about, line))

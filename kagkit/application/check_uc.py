@@ -452,6 +452,6 @@ def run_checks(
         results.append(_other_kbs(peers, rows, in_deletions, deletions.purged_keys()))
     results.append(_times(fs, kb_dir, codec, dumps, dump_dir, now, code_vcs, unreached))
     results.append(_links(rows, folders))
-    results.append(checks.function_names(rows))
     results.append(checks.groups(rows, pack, grouper, merge_gate))
+    results.append(checks.function_names(rows))
     return results

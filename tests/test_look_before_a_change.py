@@ -3,10 +3,14 @@
 from __future__ import annotations
 
 import json
+import sys
 import unittest
 from contextlib import nullcontext
 from pathlib import Path
 from types import SimpleNamespace
+
+if str(Path(__file__).resolve().parent) not in sys.path:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import tests  # noqa: F401  (settings of the test run)
 from kagkit.adapters.pack_toml import TomlPackLoader
@@ -169,6 +173,82 @@ class BeforeAChange(unittest.TestCase):
         self.assertEqual(len(found), 1)
         self.assertNotIn("look", found[0])
         self.assertNotIn("이것을 따라", text(found))
+
+    def test_impact_boilerplate_is_dropped_from_terms_and_omitted_footer_stays_consistent(self) -> None:
+        from kagkit.application.parts_uc import _terms
+        from kagkit.domain.answer_schema import AnswerPacket, CitedFact, render_answer_markdown
+        from kagkit.domain.look_at import boilerplate_words
+
+        drop = boilerplate_words()
+        for word in ("breaks", "if", "remove", "what", "i"):
+            self.assertIn(word, drop)
+        self.assertEqual(list(_terms("what breaks if I remove save_order")), ["save_order"])
+
+        fact = CitedFact(id="fn.shop/a.py::save_order", node_type="function", label="save_order", summary="saves", confidence="heuristic")
+        packet = AnswerPacket(
+            question="what breaks if I remove save_order",
+            kb="shop",
+            synced_at="",
+            store_fingerprint="abc123",
+            sync_mode="manual",
+            sync_fetched=(),
+            facts=(fact,),
+            edges=(),
+            parts={"hold_a_word": 5, "not_shown": 5, "not_shown_with_every_word": 0},
+            result="ok",
+        )
+        rendered = render_answer_markdown(packet)
+        self.assertNotIn("모두 5개이고, 그 가운데 5개는 여기 없습니다", rendered)
+        self.assertIn("위에 보인 행과 별도로", rendered)
+
+    def test_answer_drops_impact_boilerplate_from_missing_and_lacks(self) -> None:
+        import json
+        import tempfile
+        from pathlib import Path
+        from old_form import commit
+        from test_add_source import run
+        from test_id_migration import _KB
+        from scripts import answer as answer_cli, build as build_cli
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            repo = root / "shop"
+            commit(repo, {"a.py": "def save_order():\n    return 1\n"})
+            kb = _KB(root)
+            kb.source("shop", repo)
+            kb.extract()
+            self.assertEqual(run(build_cli, "--kb", str(kb.dir))[0], 0)
+            code, out = run(answer_cli, "--kb", str(kb.dir), "what breaks if I remove save_order", "--format", "json")
+            self.assertEqual(code, 0, out)
+            data = json.loads(out)
+            for word in ("breaks", "if", "remove"):
+                self.assertNotIn(word, data.get("missing", []))
+                for row in data.get("facts", []):
+                    self.assertNotIn(word, row.get("lacks", []))
+
+    def test_check_results_are_in_numerical_order(self) -> None:
+        import tempfile
+        from pathlib import Path
+        from old_form import commit
+        from test_add_source import run
+        from test_id_migration import _KB
+        from scripts import build as build_cli, check as check_cli
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            repo = root / "shop"
+            commit(repo, {"a.py": "def save_order():\n    return 1\n"})
+            kb = _KB(root)
+            kb.source("shop", repo)
+            kb.extract()
+            self.assertEqual(run(build_cli, "--kb", str(kb.dir))[0], 0)
+            _, out = run(check_cli, "--kb", str(kb.dir), "--offline")
+            names = [line.split()[1] for line in out.splitlines() if len(line.split()) > 1 and line.split()[1].startswith("C") and "_" in line.split()[1]]
+            nums = [int(name.split("_", 1)[0].removeprefix("C")) for name in names]
+            self.assertEqual(nums, sorted(nums), names)
+            self.assertIn("C21_groups", names)
+            self.assertIn("C22_function_names", names)
+            self.assertLess(names.index("C21_groups"), names.index("C22_function_names"))
 
 
 if __name__ == "__main__":

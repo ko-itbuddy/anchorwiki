@@ -90,6 +90,11 @@ def check_results(
             CheckResult("C8_evidence_readable", True, "skipped (--offline): sources not checked", warning=True),
             CheckResult("C15_sources_indexed", True, "skipped (--offline): sources not checked", warning=True),
         ])
+        def _check_number(name: str) -> int:
+            head = name.split("_", 1)[0].removeprefix("C")
+            return int(head) if head.isdigit() else 999
+
+        results.sort(key=lambda r: (_check_number(r.name), r.name))
         return results
     code_vcs = make_vcs_by_kind()["code"]
     # Code is read by git, which ends with an error where there is no repository.
