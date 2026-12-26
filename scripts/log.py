@@ -58,7 +58,7 @@ from kagkit.adapters.vcs.trust import in_powershell, quoted, shown, spelled  # n
 from kagkit.application.build_uc import build_kb  # noqa: E402
 from kagkit.application.log_add_uc import SaidAlready, add_lines, confirm_line, holds_already, known_lines, to_confirm  # noqa: E402
 from kagkit.application.log_commits_uc import collect, look_up  # noqa: E402
-from kagkit.application.log_index_uc import CannotIndex, Indexed, index_log, log_folder, not_indexed, source_of  # noqa: E402
+from kagkit.application.log_index_uc import CannotIndex, Indexed, NeedsIdWrite, index_log, log_folder, not_indexed, source_of  # noqa: E402
 from kagkit.application.push_check_uc import open_to_others  # noqa: E402
 from kagkit.application.sources import own_sources, resolve_source  # noqa: E402
 from kagkit.application.view_uc import open_view  # noqa: E402
@@ -285,13 +285,14 @@ def _sync_store(ctx: KBContext) -> str:
         return str(exc)
 
 
-def _index(ctx: KBContext) -> tuple[Indexed, str]:
+def _index(ctx: KBContext, *, write_ids: bool = False) -> tuple[Indexed, str]:
     folder = _folder(ctx)
     before = states(folder)
     done = index_log(
         ctx.fs, ctx.codec, ctx.pack, ctx.check_rows, make_vcs_by_kind(), make_evidence_adapters(ctx.kb_dir),
         kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir), new_id=new_line_id,
-        look_up=lambda lines, known: look_up(lines, _clones(), known), today=_today(ctx).isoformat())
+        look_up=lambda lines, known: look_up(lines, _clones(), known), today=_today(ctx).isoformat(),
+        write_ids=write_ids)
     left_out: dict[str, list[int]] = {day: [0] for day in done.unread}
     for wrong in done.wrong:
         left_out.setdefault(wrong.doc, []).append(wrong.line)
@@ -990,6 +991,7 @@ def _parser() -> argparse.ArgumentParser:
     learn.add_argument("--corrects", default="", metavar="ID", help="the lesson that turned out wrong")
     add_kb_option(learn, preview=True, what=which)
     index = verbs.add_parser("index", help="turn the lines of log/YYYY-MM-DD.md into rows; needs neither git nor the network")
+    index.add_argument("--write-ids", action="store_true", help="write ^id at the end of unnumbered lines in an existing log")
     add_kb_option(index, preview=True, what=which)
     confirm = verbs.add_parser("confirm", help="you say that lines of an AI are right; asks a person in a terminal")
     confirm.add_argument("ids", nargs="+", metavar="ID", help="the id at the end of a line, like k3f9")
@@ -1072,7 +1074,12 @@ def main(argv: list[str] | None = None) -> int:
                 return _collect(ctx, args)
             if args.verb == "share":
                 return _share(ctx, args.id, args.to)
-            return _confirm(ctx, args.ids) if args.verb == "confirm" else _tell(*_index(ctx))
+            return _confirm(ctx, args.ids) if args.verb == "confirm" else _tell(*_index(ctx, write_ids=args.write_ids))
+    except NeedsIdWrite as exc:
+        files_preview = ", ".join(exc.docs[:5]) + (f" (+{len(exc.docs) - 5} more)" if len(exc.docs) > 5 else "")
+        print(f"FAIL log index: {exc} ({files_preview}). Nothing was changed.", file=sys.stderr)
+        print(f"If no other program reads these files (or you are indexing a copy), run: {_command('index', '--write-ids')}", file=sys.stderr)
+        return ONLY_A_PERSON
     except AskAPerson as exc:
         print(f"FAIL log {args.verb}: {exc}", file=sys.stderr)
         if exc.needs_terminal and somebody_there() and (marks := [name for name in NAMES if os.environ.get(name)]):
