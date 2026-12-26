@@ -10,6 +10,7 @@
   anc trust --kb DIR             asks you what a KB may read on this machine
   anc ask "question"             asks the KB of this folder, else your default; --kb FOLDER|NAME another
   anc default [NAME | --none]    your KBs, and which one answers when none is named
+  anc clone ADDRESS              a team wiki into ~/anchorwiki, and onto your list
   anc claude|codex|agy [WIKI]    opens that AI tool in ~/anchorwiki or in the wiki; more options go to the tool
   anc --version                  which AnchorWiki this is
   anc SCRIPT ...                 runs scripts/SCRIPT.py: anc map, anc check, anc answer ...

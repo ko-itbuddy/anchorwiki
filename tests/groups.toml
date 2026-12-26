@@ -6,6 +6,7 @@ about = "Installing, starting and updating the program, and the four AI tools"
 files = [
     "test_anc_speed",
     "test_certificate_help",
+    "test_clone",
     "test_companions",
     "test_company_network",
     "test_debug_log",
