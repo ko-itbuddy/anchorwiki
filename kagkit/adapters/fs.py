@@ -39,6 +39,20 @@ def is_closed(place: Path) -> bool:
     return not within_reach(place)
 
 
+def can_list(folder: Path) -> bool:
+    """Tried, not asked: on Windows `os.access` looks at no rule of a folder and always says yes."""
+    try:
+        with os.scandir(folder):
+            return True
+    except OSError:
+        return False
+
+
+def can_enter(folder: Path) -> bool:
+    """False on Windows, where nothing tells it of a folder that cannot be listed."""
+    return os.name != "nt" and os.access(folder, os.X_OK)
+
+
 def within_reach(place: Path) -> bool:
     """False when nothing in this folder or file can be read here: it is away, or neither listing nor entering it is allowed.
 
@@ -46,7 +60,7 @@ def within_reach(place: Path) -> bool:
     """
     try:
         place.stat()
-        return os.access(place, os.R_OK) or os.access(place, os.X_OK)
+        return can_list(place) or can_enter(place) if place.is_dir() else os.access(place, os.R_OK) or os.access(place, os.X_OK)
     except (OSError, ValueError):
         return False
 
