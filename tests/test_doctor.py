@@ -102,6 +102,12 @@ class JudgmentTest(unittest.TestCase):
         for missing, broken in ((("Antigravity",), ""), ((), "it broke")):
             found = judge_guard(True, "/x", missing, broken, True)
             self.assertEqual((found.state, "install it again" in found.do), (WRONG, True))
+        ok_global = judge_guard(False, "/x", (), "", False, global_plugins=("Antigravity",))
+        self.assertEqual(ok_global.state, "ok")
+        self.assertIn("Antigravity", ok_global.said)
+        self.assertIn("every folder", ok_global.said)
+        bad_global = judge_guard(False, "/x", (), "it broke", False, global_plugins=("Antigravity",))
+        self.assertEqual((bad_global.state, "install it again" in bad_global.do), (WRONG, True))
 
 
 class BranchTest(unittest.TestCase):
@@ -222,6 +228,39 @@ class DoctorTest(_Settings):
         code, out, _ = run(anc, "doctor")
         self.assertEqual(code, 0)
         self.assertTrue(out.endswith("ok doctor everything fits\n"), out)
+
+    def test_no_lsp_and_fast_skip_servers(self) -> None:
+        self.enterContext(mock.patch.object(doctor, "_code_page", lambda: 0))
+        with mock.patch.object(doctor.Doctor, "servers", side_effect=AssertionError("servers should not run")):
+            for flag in ("--no-lsp", "--fast"):
+                with self.subTest(flag=flag):
+                    code, out, err = run(anc, "doctor", flag, "--json")
+                    self.assertEqual(code, 0, out + err)
+                    findings = {one["about"]: one for one in json.loads(out)["findings"]}
+                    self.assertEqual(findings["language servers"]["state"], NOTE)
+                    self.assertIn("--no-lsp", findings["language servers"]["said"])
+
+    def test_global_plugin_guard_recognized_outside_root(self) -> None:
+        self.enterContext(mock.patch.object(doctor, "_code_page", lambda: 0))
+        plugin_dir = self.top / "home" / ".gemini" / "config" / "plugins" / "anchorwiki"
+        (plugin_dir / "kagkit").mkdir(parents=True)
+        (plugin_dir / "scripts").mkdir(parents=True)
+        (plugin_dir / "kagkit" / "__init__.py").write_text(f'__version__ = "{__version__}"\n', encoding="utf-8")
+        (plugin_dir / "scripts" / "anc.py").write_text("", encoding="utf-8")
+        (plugin_dir / "hooks.json").write_text('{"hook": "agent-src/hooks/guard.py"}\n', encoding="utf-8")
+        shutil.copytree(ROOT / "agent-src" / "hooks", plugin_dir / "agent-src" / "hooks", ignore=shutil.ignore_patterns("__pycache__"))
+
+        code, out, err = run(anc, "doctor", "--no-lsp", "--json")
+        self.assertEqual(code, 0, out + err)
+        findings = {one["about"]: one for one in json.loads(out)["findings"]}
+        self.assertEqual(findings["guard"]["state"], "ok", findings["guard"])
+        self.assertIn("Antigravity", findings["guard"]["said"])
+
+        (plugin_dir / "agent-src" / "hooks" / "guard.py").write_text("raise SystemExit(0)\n", encoding="utf-8")
+        code, out, err = run(anc, "doctor", "--no-lsp", "--json")
+        self.assertEqual(code, 1, out + err)
+        findings = {one["about"]: one for one in json.loads(out)["findings"]}
+        self.assertEqual(findings["guard"]["state"], WRONG, findings["guard"])
 
     def test_every_listed_kb_and_the_one_of_this_folder(self) -> None:
         newer, older, moved = self.kb("a/kb", "newer"), self.kb("b/kb", "older"), self.kb("c/kb", "moved")
