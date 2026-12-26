@@ -49,6 +49,7 @@ from kagkit.adapters.own_log import OwnLog, OwnRepo, Remotes, read_own_log, remo
 from kagkit.adapters.peers import read_identity, read_list  # noqa: E402
 from kagkit.adapters.program import as_commands_for  # noqa: E402
 from kagkit.adapters.push_answers import AnswersOfThisUser  # noqa: E402
+from kagkit.adapters.system.owner import files_have_owners  # noqa: E402
 from kagkit.adapters.store.sqlite_store import SqliteStore  # noqa: E402
 from kagkit.adapters.vcs.own_clone import OwnClone, address_in, changed_since, top_of  # noqa: E402
 from kagkit.adapters.vcs.public_remote import AnonymousQuestion  # noqa: E402
@@ -206,7 +207,7 @@ def _make(folder: Path, name: str, there: bool, remotes: Remotes) -> int:
     if not there and (code := init_script.main(["--pack", PACK, "--kb", str(folder), "--name", name, "--visibility", PRIVATE])):
         return code
     (folder / "log").mkdir(exist_ok=True)
-    if os.name != "nt":
+    if files_have_owners():
         for place in (folder, folder / "log"):
             place.chmod(place.stat().st_mode & 0o700)
     if code := peers_script.main(["add", str(folder)]):

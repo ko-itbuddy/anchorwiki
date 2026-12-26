@@ -24,6 +24,7 @@ from typing import TextIO
 from kagkit.adapters.system.any_link import is_link
 from kagkit.adapters.cache._paths import default_cache_dir
 from kagkit.adapters.peers import replace_file
+from kagkit.adapters.system.owner import belongs_to_me
 from kagkit.adapters.vcs.trust import make_settings_dir, only_mine, settings_dir
 from kagkit.adapters.codec.on_disk import files_in
 from kagkit.domain.links import stored_address
@@ -65,10 +66,6 @@ def _make_folder() -> None:
 
 def _file(kb: Path) -> Path:
     return _folder() / f"{hashlib.sha256(os.fsencode(kb)).hexdigest()[:32]}.json"
-
-
-def _mine(info: os.stat_result) -> bool:
-    return not hasattr(os, "getuid") or info.st_uid == os.getuid()
 
 
 def _who(kb: Path) -> Identity | None:
@@ -152,7 +149,7 @@ def _folders_in(folder: Path, most: int | None = None) -> Iterator[Path]:
             if entry.name.startswith(".") or entry.name in _NOT_INTO or is_link(entry) or not entry.is_dir(follow_symlinks=False):
                 continue
             info = os.stat(entry.path, follow_symlinks=False)  # on Windows the one of `entry` names no disk
-            if info.st_dev == disk and _mine(info):
+            if info.st_dev == disk and belongs_to_me(info):
                 yield Path(entry.path)
 
 

@@ -21,6 +21,7 @@ from typing import IO
 from kagkit.adapters.system.any_link import is_link
 from kagkit.adapters.cache._paths import default_cache_dir
 from kagkit.adapters.system.file_lock import try_lock
+from kagkit.adapters.system.owner import belongs_to_me, files_have_owners
 
 PREFIXES = ("kag-view-", "kag-eval-", "kag-snapshot-")
 _NAME = re.compile(f"(?:{'|'.join(PREFIXES)})[a-z0-9_]{{8}}")  # as mkdtemp names them
@@ -88,7 +89,7 @@ def _is_ours(folder: Path) -> bool:
     try:
         return (
             folder.parent == Path(tempfile.gettempdir()).resolve() and _NAME.fullmatch(folder.name) is not None
-            and folder.is_dir() and not is_link(folder) and (os.name == "nt" or folder.lstat().st_uid == os.getuid())
+            and folder.is_dir() and not is_link(folder) and belongs_to_me(folder.lstat())
         )
     except OSError:
         return False
@@ -114,7 +115,7 @@ def remove_left() -> bool:
             file.unlink(missing_ok=True)
         except OSError:
             in_use.add(file.stem)  # nobody can tell
-    if os.name == "nt":  # nothing there tells a folder of mkdtemp from one that a person made
+    if not files_have_owners():  # nothing there tells a folder of mkdtemp from one that a person made
         return whole
     for prefix in PREFIXES:
         for folder in Path(tempfile.gettempdir()).resolve().glob(f"{prefix}*"):
