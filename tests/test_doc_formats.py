@@ -179,6 +179,15 @@ class TestDocFormats(unittest.TestCase):
         with self.assertRaises(ValueError):
             extract_document_text("xxe.docx", xxe)
 
+        xxe_utf16 = _zip_bytes({
+            "word/document.xml": (
+                '<?xml version="1.0" encoding="UTF-16"?>'
+                '<!DOCTYPE foo [<!ENTITY b "boom">]><w:document>&b;</w:document>'
+            ).encode("utf-16"),
+        })
+        with self.assertRaises(ValueError):
+            extract_document_text("xxe-utf16.docx", xxe_utf16)
+
         big_info = zipfile.ZipInfo("word/document.xml")
         big_info.file_size = 20 * 1024 * 1024
         with mock.patch("kagkit.adapters.doc_formats._open_safe_zip") as open_mock:

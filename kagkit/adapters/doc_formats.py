@@ -13,6 +13,7 @@ import io
 import zipfile
 from pathlib import Path
 from xml.etree import ElementTree as ET
+from xml.parsers import expat
 
 from kagkit.domain.doc_formats import extension_of
 
@@ -74,9 +75,17 @@ def _read_zip_bytes(archive: zipfile.ZipFile, name: str) -> bytes:
 
 
 def _parse_xml(raw: bytes) -> ET.Element:
-    head = raw.upper()
-    if b"<!DOCTYPE" in head or b"<!ENTITY" in head:
+    checker = expat.ParserCreate()
+
+    def _forbid(*_: object) -> None:
         raise ValueError("XML entity declarations are not allowed")
+
+    checker.StartDoctypeDeclHandler = _forbid
+    checker.EntityDeclHandler = _forbid
+    try:
+        checker.Parse(raw, True)
+    except expat.ExpatError as exc:
+        raise ET.ParseError(str(exc)) from exc
     return ET.fromstring(raw)
 
 
