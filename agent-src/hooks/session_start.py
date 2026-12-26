@@ -30,6 +30,7 @@ _ORPHAN_MARK = ".orphaned_at"
 MAX_FOLDERS = 2000
 _SHIM_MARK = "anchorwiki shim, written by scripts/anc.py setup"
 _MAX_NEWS_CHARS = 300
+_WINDOWS = os.name == "nt"
 
 
 def read_version(folder: Path) -> str:
@@ -143,7 +144,7 @@ def in_a_clone(folder: str) -> bool:
 
 
 def _shim_path(home: Path) -> Path:
-    return home / ".local" / "bin" / ("anc.cmd" if os.name == "nt" else "anc")
+    return home / ".local" / "bin" / ("anc.cmd" if _WINDOWS else "anc")
 
 
 def drift_notice(

@@ -22,7 +22,12 @@ from kagkit.adapters.system.processes import own_group
 ROOT = Path(__file__).resolve().parents[1]
 PLACE = "kagkit/adapters/system/"
 # The hooks are copied out as single files that run without the package: each asks for itself, at its top.
-HOOKS = ("agent-src/hooks/bounds.py", "agent-src/hooks/guard.py", "agent-src/hooks/plugin_guard.py")
+HOOKS = (
+    "agent-src/hooks/bounds.py",
+    "agent-src/hooks/guard.py",
+    "agent-src/hooks/plugin_guard.py",
+    "agent-src/hooks/session_start.py",
+)
 _ASKED = {("os", "name"), ("sys", "platform"), ("sys", "getwindowsversion"), ("platform", "system"), ("platform", "uname")}
 
 
