@@ -24,7 +24,7 @@ AnchorWiki records what you did, decided, deferred, wait on, and learned—one l
 
 ## Getting Started
 
-The very first entry creates a private KB named `work` at `~/anchorwiki/work` automatically (owner-only permissions on macOS/Linux). To pick a custom folder or name, run `anc log init --kb <dir> --name <name>` in your terminal and answer `y`.
+The very first entry creates a private KB named `work` at `~/anchorwiki/work` automatically (owner-only permissions on macOS/Linux). To pick a custom folder or name, run `anc log init --kb <dir> --name <name>` in your terminal and answer `y`. Note that `anc log index` appends `^k3f9`-style IDs to the end of lines without one—if another program also reads those Markdown files, run against a copy. On the first index of an existing unnumbered log, `anc log index` stops after printing the affected file and line counts until you pass `--write-ids`.
 
 ```sh
 anc log add done "[shop] Fix refund window calculation (result: 12 tests pass)"
