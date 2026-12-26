@@ -9,6 +9,7 @@ import peewee as pw
 
 from kagkit.adapters.store.bigram import match_expr
 from kagkit.adapters.store.filtered import Filtered, left, paged
+from kagkit.adapters.store.opened import among
 from kagkit.adapters.store.read_models import CHUNK, CHUNK_FTS, CHUNK_FTS_KEY, CHUNK_NODE_RULE, NODE, NODE_FTS, NODE_FTS_KEY, NODE_SOURCE, SAID_FTS, VIEW, cols
 from kagkit.domain.filters import Page, Where
 
@@ -60,8 +61,12 @@ class ByWords(Filtered):
         query = CHUNK_FTS.select(*cols("chunk"), CHUNK_FTS.bm25(TITLE_WEIGHT, 1.0).alias("rank")).join(CHUNK_FTS_KEY, on=CHUNK_FTS_KEY.docid == CHUNK_FTS.rowid)
         query = query.join(CHUNK, on=CHUNK.chunk_id == CHUNK_FTS_KEY.chunk_id).where(CHUNK_FTS.match(expr), *also)
         with self.reading():
-            told = {i for i, in self.pairs(_CHUNKS_FOUND.where(CHUNK_FTS.match(f"{{body}} : ({expr})")))}
             found = self.dicts(query.order_by(pw.SQL("rank"), CHUNK.chunk_id).limit(limit))
+            if not found:
+                return []
+            found_ids = [row["chunk_id"] for row in found]
+            body_hits = _CHUNKS_FOUND.where(CHUNK_FTS.match(f"{{body}} : ({expr})"), CHUNK_FTS_KEY.chunk_id.in_(among(found_ids)))
+            told = {i for i, in self.pairs(body_hits)}
         # `by_title`: only the heading above it holds a word
         return [row | {"score": round(-row.pop("rank"), 6), "by_title": row["chunk_id"] not in told} for row in found]
 

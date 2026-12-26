@@ -14,7 +14,7 @@ from kagkit.adapters.pack_toml import TomlPackLoader
 from kagkit.adapters.peers import read_identity
 from kagkit.application.pack_service import lint_pack_at
 from scripts import (
-    add_source, answer, build, cache, check, connect, ddl, delete, design_unit, extract, fetch, group, import_items, ingest, init, link, log, migrate, move_wiki, pack, peers, promote, push_check, query,
+    add_source, answer, build, cache, check, connect, ddl, delete, design_unit, extract, fetch, group, import_items, ingest, init, link, log, migrate, move_wiki, own_reader, pack, peers, promote, push_check, query,
     read_documents, record, refresh, restore, review, split, sync, trust, update, words,
 )
 from scripts import eval as evaluate
@@ -62,6 +62,7 @@ class TestReserved(PeersCase):
             (design_unit, "export-bundle", "--source", "docs", "--out", str(self.tmp / "out")), (trust,),
             (import_items, str(self.tmp / "items.json")), (import_items, str(self.tmp / "items.json"), "--apply"),
             (move_wiki, "--to", str(self.tmp / "moved")), (move_wiki, "--to", str(self.tmp / "moved"), "--apply"),
+            (own_reader, "list"),
             (split, "--row", "rule.a", "--out", str(self.tmp / "chosen.md")), (split, "--apply", str(self.tmp / "chosen.md"), "--to", str(self.tmp / "part")),
         ]
 

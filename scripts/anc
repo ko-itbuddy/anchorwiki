@@ -10,6 +10,21 @@ case ${HOME-} in (*:*) ;; (/*) for _d in "$HOME/.local/bin" "$HOME/.cargo/bin"; 
 
 case $0 in (*/*) here=${0%/*};; (*) here=.;; esac
 
+_cache=${KAG_CACHE_DIR:-}
+if [ -z "$_cache" ] && [ -n "${HOME-}" ]; then _cache=$HOME/.cache/kag-harness; fi
+_has_p=
+if [ -n "$_cache" ]; then
+  for _p in "$_cache"/parsers-*/complete; do [ -f "$_p" ] && _has_p=1 && break; done
+fi
+if [ "$_has_p" ] && [ -f "$here/../uv.lock" ]; then
+  _h=$(sha256sum "$here/../uv.lock" 2>/dev/null || shasum -a 256 "$here/../uv.lock" 2>/dev/null || /usr/bin/sha256sum "$here/../uv.lock" 2>/dev/null || /usr/bin/shasum -a 256 "$here/../uv.lock" 2>/dev/null)
+  _h=${_h%% *}
+  _h=$(printf '%.12s' "$_h")
+  if [ -n "$_h" ] && [ -f "$_cache/parsers-$_h/complete" ] && [ -x "$_cache/parsers-$_h/bin/python" ]; then
+    exec "$_cache/parsers-$_h/bin/python" -I "$here/anc.py" "$@"
+  fi
+fi
+
 found=$(uv python find --system --no-project --no-config --no-python-downloads '>=3.11' 2>/dev/null) &&
   [ -x "$found" ] && exec "$found" -I "$here/anc.py" "$@"
 

@@ -314,8 +314,16 @@ class CodeEvidence(EvidenceAdapter, Protocol):
         """Where the pieces of a file begin. Empty for a file with an error. Raises RuntimeError that says which parsers to install."""
         ...
 
-    def definitions(self, src: Source, commit: str, paths: list[str]) -> dict[str, dict[tuple[str, str], tuple[int, ...]] | None]:
+    def definitions(
+        self, src: Source, commit: str, paths: list[str], *, limit: bool = True
+    ) -> dict[str, dict[tuple[str, str], tuple[int, ...]] | None]:
         """path -> (function | class, name) -> first line of each definition. None: nobody looked."""
+        ...
+
+    def definition_reasons(
+        self, src: Source, commit: str, paths: list[str], *, limit: bool = True
+    ) -> tuple[dict[str, dict[tuple[str, str], tuple[int, ...]] | None], dict[str, str]]:
+        """(path -> definitions or None, path -> reason when None)."""
         ...
 
     def read_code(self, src: Source, loc: Locator, anc: Anchor, *, strings: bool = False) -> str: ...
@@ -339,6 +347,12 @@ class ViewCache(Protocol):
     def keep(self, key: str, meta: dict[str, Any], proof: dict[str, Any] | None = None) -> None:
         """`meta` comes back with the files of `key`; `proof` serves only the next check and is not read to answer."""
         ...
+
+
+class RemoteTipLookup(Protocol):
+    """Lightweight lookup of remote branch tip commit SHAs, returning None to fall back to git."""
+
+    def tips(self, remote_url: str, branches: Sequence[str]) -> dict[str, str] | None: ...
 
 
 class SourceArchive(Protocol):

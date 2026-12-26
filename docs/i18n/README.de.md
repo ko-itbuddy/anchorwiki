@@ -6,7 +6,7 @@
 
 KI-Agenten vergessen nach jedem Reset oder Compaction die Entscheidungen von gestern, verknüpfen ähnliche Namen per Vermutung und verbrennen über Nacht Tokens für längst bekannte Fehler. Gepflegte Wikis veralten am nächsten Tag, und Cloud-Code-Wikis verlangen den Upload privater Repos.
 
-**AnchorWiki** ist eine **lokale KAG-Wissensdatenbank, die Code über mehrere Repos hinweg mit Doku, Tickets, Screens und Arbeitsprotokoll per statischer Analyse verbindet und jede Antwort an `Datei:Zeile` und Commit-Hash heftet**. Kein Server, keine Vektordatenbank, kein zusätzlicher API-Key. Unbestätigtes bleibt als `미확인` (unbestätigt) markiert.
+**AnchorWiki** ist eine **lokale KAG-Wissensdatenbank (wissensgestützte Generierung, Anti-Halluzinations-Verankerung), die Code über mehrere Repos hinweg mit Doku, Tickets, Screens und Arbeitsprotokoll per statischer Analyse verbindet und jede Antwort an `Datei:Zeile` und Commit-Hash heftet**. Kein Server, keine Vektordatenbank, kein zusätzlicher API-Key. Unbestätigtes bleibt als `미확인` (unbestätigt) markiert.
 
 ## In 60 Sekunden starten — KI-Plugin (Empfohlen)
 
@@ -67,9 +67,9 @@ anc answer --every-kb "환불 규정이 뭐야?"
 anc link add rule.refund_api team-docs rule.refund_policy --rel refers_to
 ```
 
-- **Screen → API → Funktion → Tabelle:** belegt jeden Schritt mit Datei, Zeile und Commit.
-- **Multi-Hop-Impact (`1b`), `CRUD` & `NULL` (`1c`):** zeigt betroffene Screens, APIs, Jobs, Queues und den Verlauf leerer Werte vor Änderungen.
-- **Kein Raten & SHA-256-Drift (`4b`):** ähnliche Namen werden nie verknüpft; Lücken bleiben als `gap`. Geänderte Originale werden ohne KI-Aufruf alt vs. neu nebeneinander gezeigt.
+- **Screen → API → Funktion → Tabelle:** belegt jeden Schritt mit Datei, Zeile und Commit (hybrider Abruf / statische Graphtraversierung).
+- **Multi-Hop-Impact (`1b`), `CRUD` & `NULL` (`1c`):** repoübergreifender Wirkungsgraph (Blast Radius) für betroffene Screens, APIs, Jobs, Queues und den Verlauf leerer Werte vor Änderungen.
+- **Kein Raten & SHA-256-Drift (`4b`):** ähnliche Namen werden nie verknüpft; Lücken bleiben als `gap`. Geänderte Originale werden per statischer Drifterkennung ohne KI-Aufruf alt vs. neu nebeneinander gezeigt.
 - **Cross-Wiki-Links (`anc link`):** verweist per stabiler `kb.id` (`refers_to`/`same_as`) ohne Kopie privater Texte; `C20_links` prüft `same`/`changed`/`gone`/`unchecked`. Funktioniert über GitHub, GitLab und internes Git (`--as` löst Namenskonflikte).
 - **Connectoren & Datenschutz:** bindet Figma, Confluence und Jira an. Das Programm sendet keinen Code nach außen; nur Anfragen über KI-Agenten folgen den Bedingungen des jeweiligen Anbieters.
 
@@ -80,7 +80,7 @@ anc link add rule.refund_api team-docs rule.refund_policy --rel refers_to
 | Ohne `anc log` | Mit der `anc log`-Schleife |
 |---|---|
 | 1. Überspringt frühere Lehren zum „Tokens sparen“ | 1. Ruft `anc log lessons --files <Pfade>` in **0,5 s** auf |
-| 2. Tappt erneut in dieselbe Falle wie letzte Woche | 2. Lädt **maximal 3 passende Lehren für genau diese Dateien** |
+| 2. Tappt erneut in dieselbe Falle wie letzte Woche | 2. Lädt **standardmäßig bis zu 3 vollständige Lehren (`--limit`, progressive Offenlegung)** |
 | 3. Verwirft am Morgen eine ganze Nacht Arbeit | 3. Startet ab dem ersten Zug in die richtige Richtung |
 
 ```sh
@@ -103,7 +103,7 @@ Erfasst Korrekturen und wiederholte Fehler automatisch, erlaubt keine Selbstfrei
 | **Belege & Halluzinationen** | Manuelle Links | Vermutungen möglich | „Nahe“ Chunks | Prompt-abhängig | **`Datei:Zeile` + `미확인`/`gap`** |
 | **Aktualität** | Sofort veraltet | Bis Re-Index | Alt/Neu gemischt | Manuell | **SHA-256 ohne KI nebeneinander** |
 | **Multi-Repo + Tickets/UI** | Getrennt | Meist 1 Repo | Nur Code | Ordnernotizen | **Multi-Git + Figma·Confluence·Jira** |
-| **Lehren / Lernkurve** | Manuell | Keine | Keine | Wächst unbegrenzt | **3 Zeilen pro Datei + Änderungswarnung** |
+| **Lehren / Lernkurve** (episodisches & prozedurales Gedächtnis) | Manuell | Keine | Keine | Wächst unbegrenzt | **`anc log lessons`: standardmäßig bis zu 3 Volltreffer (`--limit`, progressive Offenlegung) + Drift-Warnung** |
 
 **Ehrliche Abgrenzung:** ideal für Entwicklerteams und KI-Agenten, die täglich Code, Regeln und Entscheidungen mit harten Belegen prüfen. Für nicht-technische Portale passen Notion/Confluence, für schnelles Stöbern in Open Source Cloud-KI-Wikis besser. Nicht unterstützte Sprachen und dynamisches SQL bleiben `gap`/`unknown`.
 

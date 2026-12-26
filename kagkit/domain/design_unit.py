@@ -19,8 +19,11 @@ from kagkit.domain.whole_html import WholeHtml
 
 MAX_UNIT_DIMENSION_PX = 4096
 MAX_UNIT_IMAGE_BYTES = 10 * 1024 * 1024
-VALID_UNIT_KINDS: frozenset[str] = frozenset({"screen", "component", "section", "page", "ticket"})
-EXTERNAL_CONNECTORS: frozenset[str] = frozenset({"figma", "confluence", "jira"})
+VALID_UNIT_KINDS: frozenset[str] = frozenset({
+    "screen", "component", "section", "page", "ticket",
+    "issue", "pull", "milestone", "discussion", "project",
+})
+EXTERNAL_CONNECTORS: frozenset[str] = frozenset({"figma", "confluence", "jira", "github"})
 _URL_CREDS_RE = re.compile(r"https?://[^/\s:@]+:[^/\s@]+@", re.IGNORECASE)
 ALLOWED_IMAGE_EXTS: frozenset[str] = frozenset({".png", ".jpg", ".jpeg", ".webp", ".svg"})
 
@@ -271,6 +274,13 @@ def resolve_and_validate_origin_url(
             )
         return url
 
+    if conn == "github":
+        from kagkit.domain.github_md import is_valid_github_origin_url
+
+        if not is_valid_github_origin_url(url):
+            raise ValueError("github units require a valid credential-free GitHub origin_url")
+        return url
+
     if url and not url.startswith(("https://", "http://")):
         raise ValueError(f"origin_url must start with http:// or https://: {url!r}")
     return url
@@ -322,6 +332,8 @@ def ensure_structured_unit_body(
         sections = list((convs.get("figma") or {}).get("required_sections") or ["요약", "구성 및 문구", "상태 및 동작"])
     elif conn == "confluence":
         sections = list((convs.get("confluence") or {}).get("template_sections") or ["개요", "결정 및 규칙", "연관 코드·화면"])
+    elif conn == "github":
+        sections = list((convs.get("github") or {}).get("template_sections") or ["배경 및 맥락", "상태 및 변경 요약", "연관 코드·이슈·문서"])
     else:
         sections = list((convs.get("jira") or {}).get("template_sections") or ["배경 및 목적", "요구사항 및 완료 조건", "연관 코드·문서·화면"])
 

@@ -55,8 +55,42 @@ from scripts.push_check import missing_push_check  # noqa: E402
 COPIES_SHOWN = 20
 
 
-def check_results(ctx: KBContext, gate: str | None = None, unreached: Mapping[str, str] | None = None) -> list[CheckResult]:
+def check_results(
+    ctx: KBContext, gate: str | None = None, unreached: Mapping[str, str] | None = None, *, offline: bool = False,
+) -> list[CheckResult]:
     """Every check of a loaded KB."""
+    if offline:
+        results = run_checks(
+            fs=ctx.fs,
+            codec=ctx.codec,
+            store=ctx.store,
+            pack=ctx.pack,
+            check_rows=ctx.check_rows,
+            kb_dir=str(ctx.kb_dir),
+            dump_dir=str(ctx.dump_dir),
+            evidence_adapters={},
+            projections=make_projections(),
+            enable_evidence_checks=False,
+            enable_review_checks=True,
+            enable_projection_check=ctx.kb_dir.resolve().is_relative_to(ROOT),
+            enable_index_check=False,
+            code_vcs=None,
+            merge_gate=False,
+            fallback_ok=ctx.cfg.fallback_ok,
+            own_reader=ctx.cfg.own_reader,
+            server_versions=pinned_versions(),
+            unreached=unreached or {},
+            peers=ctx.peers,
+            now=ctx.clock.now(),
+            grouper=ctx.cfg.grouper,
+            folders=ctx.folders,
+        )
+        results.extend([
+            CheckResult("C7_evidence_fresh", True, "skipped (--offline): sources not checked", warning=True),
+            CheckResult("C8_evidence_readable", True, "skipped (--offline): sources not checked", warning=True),
+            CheckResult("C15_sources_indexed", True, "skipped (--offline): sources not checked", warning=True),
+        ])
+        return results
     code_vcs = make_vcs_by_kind()["code"]
     # Code is read by git, which ends with an error where there is no repository.
     in_git = {k for k, spec in ctx.pack.evidence_kinds.items() if spec.adapter == "code"}
@@ -96,7 +130,7 @@ def check_results(ctx: KBContext, gate: str | None = None, unreached: Mapping[st
     )
 
 
-def print_checks(ctx: KBContext, results: Collection[CheckResult]) -> tuple[bool, int]:
+def print_checks(ctx: KBContext, results: Collection[CheckResult], *, offline: bool = False) -> tuple[bool, int]:
     """Prints each check: (whether one failed, how many had nothing to look at so far)."""
     records = make_records(ctx.dump_dir)
     with ctx.codec.look(str(ctx.dump_dir)) as unit:
@@ -125,8 +159,13 @@ def print_checks(ctx: KBContext, results: Collection[CheckResult]) -> tuple[bool
               "stand in agent-src/models.toml")
     for source, document, kind, count in stored_personal(rows.table("chunk"), ctx.cfg.personal):
         print(f"NOTE personal data in source {source!r}: {one_line(document)}: {looks_like(kind)}, {count} found")
-    _print_copies(ctx, rows)
-    _print_not_in_git(ctx, rows)
+    if offline:
+        own_names = sorted(str(s["name"]) for s in own_sources(rows.table("source")))
+        tail = f": {', '.join(own_names)}" if own_names else ""
+        print(f"WARN --offline: skipped source checks ({len(own_names)} source(s) unchecked{tail})")
+    else:
+        _print_copies(ctx, rows)
+        _print_not_in_git(ctx, rows)
     unseen = ctx.unseen()
     for name, place in ctx.away().items():
         print(f"WARN {ctx.not_checked(name, unseen[name], place)}")
@@ -163,9 +202,9 @@ def _print_not_in_git(ctx: KBContext, rows: Rows) -> None:
             f"(source '{name}' lies in this wiki's repository, and {count} of its files are not in git; others will not have their text.)")))
 
 
-def check_kb(ctx: KBContext, gate: str | None = None) -> int:
+def check_kb(ctx: KBContext, gate: str | None = None, *, offline: bool = False) -> int:
     """Print the checks of a loaded KB; the exit code."""
-    failed, _ = print_checks(ctx, check_results(ctx, gate))
+    failed, _ = print_checks(ctx, check_results(ctx, gate, offline=offline), offline=offline)
     return int(failed)
 
 
@@ -174,10 +213,13 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Run KB verification checks C1-C22.")
     add_kb_option(parser)
     parser.add_argument("--gate", choices=["merge"], help="also fail when an index is behind its source")
+    parser.add_argument("--offline", "--no-fetch", dest="offline", action="store_true", help="Check local dumps and index only without reading git sources")
     args = parser.parse_args(argv)
+    if args.offline and args.gate == "merge":
+        parser.error("--offline cannot be used with --gate merge")
 
     try:
-        ctx = load_kb_context(args.kb)
+        ctx = load_kb_context(args.kb, sources="skip" if args.offline else "read")
     except FileNotFoundError:
         print(pack_valid(None).format())
         return 1
@@ -185,8 +227,10 @@ def main(argv: list[str] | None = None) -> int:
         print(f"FAIL C1_pack_valid {exc}")
         return 1
 
-    code = check_kb(ctx, args.gate)
-    if said := missing_push_check(ctx.kb_dir):
+    code = check_kb(ctx, args.gate, offline=args.offline)
+    if args.offline:
+        print("WARN push check: skipped (--offline)")
+    elif said := missing_push_check(ctx.kb_dir):
         print(as_commands_for(ROOT, said))
     return code
 

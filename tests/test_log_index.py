@@ -367,6 +367,26 @@ class TestIds(LogCase):
         self.assertIn(f"{NEXT}:2: ", out)
         self.assertEqual([n["label"] for n in self.nodes().values()], ["고침"])
 
+    def test_existing_unnumbered_log_stops_before_writing_ids_until_confirmed(self) -> None:
+        self.write("## 한 일\n- [shop] 첫 번째 일\n- [shop] 두 번째 일\n- [shop] 세 번째 일\n", DAY)
+        self.write("## 한 일\n- [shop] 네 번째 일\n- [shop] 다섯 번째 일\n", NEXT)
+        before = self.files()
+        code, out = self.call(log, "index", "--kb", str(self.kb))
+        self.assertEqual(code, 4, out)
+        self.assertIn("5 line(s) across 2 file(s)", out)
+        self.assertIn("--write-ids", out)
+        self.assertEqual(self.files(), before)
+        code, out = self.call(log, "index", "--write-ids", "--kb", str(self.kb))
+        self.assertEqual(code, 0, out)
+        self.assertEqual(len(self.nodes()), 5)
+        self.assertNotIn("세 번째 일\n", self.read(DAY))
+
+    def test_small_unnumbered_addition_in_one_file_indexes_without_flag(self) -> None:
+        self.write("## 한 일\n- [shop] 첫 번째 일\n- [shop] 두 번째 일\n", DAY)
+        code, out = self.call(log, "index", "--kb", str(self.kb))
+        self.assertEqual(code, 0, out)
+        self.assertEqual(len(self.nodes()), 2)
+
 
 class TestWrongLines(LogCase):
     GOOD = "- [shop] 고침 (by: person) ^ok1"

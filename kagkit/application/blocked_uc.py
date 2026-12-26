@@ -38,6 +38,11 @@ class _Links:
         here = edges if self.shown is self.full else self.shown.neighbours([nid], depth=1)[1]
         current = {(e["src"], e["rel"], e["dst"]) for e in here}
         before, after, unsure = [], [], 0
+        edge_keys = [format_row_key("edge", (str(e["src"]), e["rel"], str(e["dst"]))) for e in edges]
+        if callable(read_refuted := getattr(self.refuted, "read", None)):
+            read_refuted(edge_keys)
+        if callable(read_stale := getattr(self.stale, "read", None)):
+            read_stale(edge_keys)
         for edge in edges:
             src, dst = str(edge["src"]), str(edge["dst"])
             meant = self.pack.meaning(str(edge["rel"]), *(str(self.nodes.get(end, {}).get("type", "")) for end in (src, dst)))

@@ -1,0 +1,6 @@
+[
+  {
+    "question": "octo/demo issue 42 요약과 상태는 뭐야?",
+    "expected_citations": ["https://github.com/octo/demo/issues/42"]
+  }
+]

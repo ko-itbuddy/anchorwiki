@@ -45,6 +45,9 @@ def _texts(connector: str, answer: dict[str, Any]) -> Iterator[Given]:
     if connector == "jira":
         description = (answer.get("fields") or {}).get("description")
         return iter([(description, "text", False)]) if isinstance(description, str) else adf_texts(description)
+    if connector == "github":
+        body = answer.get("body") or answer.get("description") or answer.get("shortDescription") or ""
+        return iter([(str(body), "text", False)]) if body else iter(())
     return storage_texts(str(((answer.get("body") or {}).get("storage") or {}).get("value") or ""))
 
 
@@ -140,7 +143,7 @@ def main(argv: list[str] | None = None) -> int:
         description="Sync unit-level image+document bundles with mandatory origin_url from Figma, Confluence, or Jira.",
         epilog="login atlassian signs in to Jira and Confluence in the browser, logout atlassian ends it. list, check, status and sync do not use that sign-in: they need the token.",
     )
-    parser.add_argument("connector", choices=["figma", "confluence", "jira"])
+    parser.add_argument("connector", choices=["figma", "confluence", "jira", "github"])
     sub = parser.add_subparsers(dest="cmd", required=True)
 
     p_parse = sub.add_parser("parse-url", help="Parse a Figma, Confluence, or Jira URL/ID.")

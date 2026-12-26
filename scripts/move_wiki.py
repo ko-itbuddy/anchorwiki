@@ -31,7 +31,8 @@ from kagkit.adapters.peers import read_list  # noqa: E402
 from kagkit.adapters.push_answers import AnswersOfThisUser  # noqa: E402
 from kagkit.adapters.vcs.public_remote import AnonymousQuestion  # noqa: E402
 from kagkit.adapters.vcs.push_hook import GitPushHook  # noqa: E402
-from kagkit.adapters.vcs.trust import quoted, trust_file  # noqa: E402
+from kagkit.adapters.vcs.questions import open_questions, refusal  # noqa: E402
+from kagkit.adapters.vcs.trust import may_read, quoted, trust_file  # noqa: E402
 from kagkit.adapters.which_kb import read_defaults  # noqa: E402
 from kagkit.application.move_wiki_uc import PARTS, differences, point_sources  # noqa: E402
 from kagkit.application.push_check_uc import open_to_others  # noqa: E402
@@ -75,6 +76,7 @@ class Plan:
     left: list[str]
     sources: dict[str, tuple[str, str]]  # name -> (as written, as it will be written)
     packs: list[tuple[str, Path]]  # as written, and the folder it means
+    copied_packs: list[tuple[Path, Path]]  # external pack folder -> destination folder
 
     def anew(self) -> dict[str, str]:
         return {name: after for name, (before, after) in self.sources.items() if before != after}
@@ -119,7 +121,7 @@ def _refuse_what_a_copy_changes(part: Path) -> None:
             raise ValueError(f"{one} is a {'link' if is_link(one) else 'repository of its own'}; move it out of the wiki first")
 
 
-def _plan(old: Path, to: str) -> Plan:
+def _plan(old: Path, to: str, with_pack: bool = False) -> Plan:
     new = _check_folders(old, to)
     repository = _repository_of(new)
     ctx = load_kb_context(str(old), sources="skip")
@@ -137,8 +139,34 @@ def _plan(old: Path, to: str) -> Plan:
     parts = [name for name in dict.fromkeys(wanted) if (old / name).exists()]
     for name in parts:
         _refuse_what_a_copy_changes(old / name)
+    external = [place for _, place in packs if not place.is_relative_to(ROOT) and not place.is_relative_to(old)]
+    copied_packs: list[tuple[Path, Path]] = []
+    copied_dests: set[Path] = set()
+    if with_pack:
+        pack_parent = new / "packs" if Path.home().resolve().is_relative_to(new.parent) else new.parent / "packs"
+        for place in external:
+            if may_read(new, place):
+                continue
+            raw_dest = pack_parent / place.name
+            if is_link(raw_dest):
+                raise ValueError(f"{raw_dest} is a link; name the folder itself")
+            dest = raw_dest.resolve()
+            if dest in copied_dests:
+                raise ValueError(f"two external packs share the name {place.name}")
+            if dest.is_relative_to(place) or place.is_relative_to(dest):
+                raise ValueError(f"pack destination {dest} overlaps {place}")
+            if dest.exists() and (not dest.is_dir() or any(dest.iterdir())):
+                raise ValueError(f"{dest} is not empty")
+            _refuse_what_a_copy_changes(place)
+            copied_packs.append((place, dest))
+            copied_dests.add(dest)
+    copied_sources = {src for src, _ in copied_packs}
+    staying_external = [place for place in external if place not in copied_sources]
+    if questions := open_questions(new, [], staying_external, git=False):
+        hint = "" if with_pack else " Or pass --with-pack to copy the pack beside the moved wiki."
+        raise UntrustedRepositoryError(refusal(new, questions) + hint)
     left = sorted(p.name for p in old.iterdir() if p.name not in (*parts, *_NOT_LISTED, ".git"))  # no history is copied
-    return Plan(old, new, repository, parts, left, sources, packs)
+    return Plan(old, new, repository, parts, left, sources, packs, copied_packs)
 
 
 def _old_path_named(plan: Plan) -> list[str]:
@@ -166,6 +194,8 @@ def _tell(plan: Plan) -> None:
     for name, (before, after) in plan.sources.items():
         how = f"'{before}' -> '{after}'" if before != after else f"'{before}', unchanged"
         print(f"source {name}: {how}")
+    for src, dst in plan.copied_packs:
+        print(f"pack {src.name}: '{src}' -> '{dst}'")
     for line in _old_path_named(plan):
         print(line)
 
@@ -177,10 +207,20 @@ def _copy(plan: Plan) -> None:
             shutil.copytree(plan.old / name, plan.new / name, ignore=shutil.ignore_patterns("__pycache__"))
         else:
             shutil.copy2(plan.old / name, plan.new / name)
-    refs = [
-        pack_as_written(plan.new / place.relative_to(plan.old) if place.is_relative_to(plan.old) else place, plan.new)
-        for _, place in plan.packs
-    ]
+    for src_pack, dst_pack in plan.copied_packs:
+        dst_pack.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copytree(src_pack, dst_pack, ignore=shutil.ignore_patterns("__pycache__"), dirs_exist_ok=True)
+    copied_map = dict(plan.copied_packs)
+    refs = []
+    for _, place in plan.packs:
+        if place in copied_map:
+            dst = copied_map[place]
+            rel = Path(os.path.relpath(dst, plan.new)).as_posix()
+            refs.append(rel if resolve_pack_path(rel, plan.new) == dst else pack_as_written(dst, plan.new))
+        elif place.is_relative_to(plan.old):
+            refs.append(pack_as_written(plan.new / place.relative_to(plan.old), plan.new))
+        else:
+            refs.append(pack_as_written(place, plan.new))
     if refs != [ref for ref, _ in plan.packs]:
         config = plan.new / "kb.toml"
         config.write_bytes(with_packs(config.read_bytes().decode("utf-8"), refs).encode("utf-8"))
@@ -197,6 +237,11 @@ def _other_files(plan: Plan) -> list[str]:
             copy = plan.new / path.relative_to(plan.old)
             if not copy.is_file() or not filecmp.cmp(path, copy, shallow=False):
                 found.append(str(path.relative_to(plan.old)))
+    for src_pack, dst_pack in plan.copied_packs:
+        for path in (p for p in src_pack.rglob("*") if p.is_file() and "__pycache__" not in p.parts):
+            copy = dst_pack / path.relative_to(src_pack)
+            if not copy.is_file() or not filecmp.cmp(path, copy, shallow=False):
+                found.append(f"pack {src_pack.name}/{path.relative_to(src_pack)}")
     return found
 
 
@@ -240,17 +285,21 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Move a knowledge base into another folder.")
     add_kb_option(parser, what="Folder of the knowledge base to move, or its name on your list")
     parser.add_argument("--to", type=os.path.expanduser, required=True, metavar="DIR", help="Its new folder: empty or not there yet")
+    parser.add_argument("--with-pack", action="store_true", help="Copy external custom packs beside the moved wiki and write relative pack paths")
     parser.add_argument("--apply", action="store_true", help="Copy it; without this only what would happen is shown")
     args = parser.parse_args(argv)
     problems = (OSError, ValueError, RuntimeError, UntrustedRepositoryError)
     try:
-        plan = _plan(Path(args.kb).resolve(), args.to)
+        plan = _plan(Path(args.kb).resolve(), args.to, with_pack=args.with_pack)
         _tell(plan)
     except problems as exc:
         print(f"FAIL move_wiki {exc}; nothing was changed", file=sys.stderr)
         return 1
     if not args.apply:
-        print(f"nothing was changed; to copy it: uv run scripts/move_wiki.py --kb {quoted(str(plan.old))} --to {quoted(str(plan.new))} --apply")
+        if args.with_pack:
+            print(f"nothing was changed; to copy it: uv run scripts/move_wiki.py --kb {quoted(str(plan.old))} --to {quoted(str(plan.new))} --with-pack --apply")
+        else:
+            print(f"nothing was changed; to copy it: uv run scripts/move_wiki.py --kb {quoted(str(plan.old))} --to {quoted(str(plan.new))} --apply")
         return 0
     try:
         print(_move(plan))

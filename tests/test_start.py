@@ -57,7 +57,13 @@ class StartTest(unittest.TestCase):
         return str(folder)
 
     def anc(self, *args: str, path: str) -> subprocess.CompletedProcess[str]:
-        env = {"PATH": path, "HOME": str(self.top / "home"), "KAG_CACHE_DIR": str(self.top / "cache"), "KAG_CONFIG_DIR": str(self.top / "settings")}
+        env = {
+            "PATH": path,
+            "HOME": str(self.top / "home"),
+            "ANCHORWIKI_HOME": str(self.top / "anchorwiki"),
+            "KAG_CACHE_DIR": str(self.top / "cache"),
+            "KAG_CONFIG_DIR": str(self.top / "settings"),
+        }
         return subprocess.run(["/bin/sh", str(self.copy / "scripts" / "anc"), *args], cwd=self.top / "empty", env=env, capture_output=True, text=True)
 
     def test_without_uv_and_with_one_that_cannot_run(self) -> None:
@@ -106,7 +112,7 @@ class StartTest(unittest.TestCase):
         path = self.programs(python3=THIS)
         for verb in ("map", "ddl"):
             done = self.anc(verb, "--kb", "x", path=path)
-            self.assertEqual((done.returncode, done.stderr), (4, f"{verb} needs the parser packages (5.0 MB from pypi.org, pinned in uv.lock). Run: sh '{self.copy}/scripts/anc' install parsers --yes\n"))
+            self.assertEqual((done.returncode, done.stderr), (3, f"{verb} needs the parser packages (5.0 MB from pypi.org, pinned in uv.lock). Run: sh '{self.copy}/scripts/anc' install parsers --yes\n"))
             self.assertEqual(self.anc(verb, "--help", path=path).returncode, 0)
         self.assertEqual(self.anc("install", "parsers", path=path).returncode, 1)  # it is uv that fetches them
         done = self.anc("install", "parsers", path=self.programs(python3=THIS, uv=BROKEN))
@@ -117,7 +123,9 @@ class StartTest(unittest.TestCase):
 
 class ParserPackagesTest(unittest.TestCase):
     def test_a_clone_keeps_its_own_and_another_copy_has_them_in_the_cache(self) -> None:
-        with tempfile.TemporaryDirectory() as name, mock.patch.dict(os.environ, KAG_CACHE_DIR=str(Path(name) / "cache")):
+        with tempfile.TemporaryDirectory() as name, mock.patch.dict(
+            os.environ, KAG_CACHE_DIR=str(Path(name) / "cache"), ANCHORWIKI_HOME=str(Path(name) / "anchorwiki")
+        ):
             root = Path(name) / "program"
             root.mkdir()
             (root / "uv.lock").write_text("one", encoding="utf-8")
@@ -141,7 +149,9 @@ class ParserPackagesTest(unittest.TestCase):
             self.assertEqual(env, dict(os.environ))
 
     def test_a_python_without_a_package_of_every_command_uses_the_fetched_ones(self) -> None:
-        with tempfile.TemporaryDirectory() as name, mock.patch.dict(os.environ, KAG_CACHE_DIR=str(Path(name) / "cache")):
+        with tempfile.TemporaryDirectory() as name, mock.patch.dict(
+            os.environ, KAG_CACHE_DIR=str(Path(name) / "cache"), ANCHORWIKI_HOME=str(Path(name) / "anchorwiki")
+        ):
             root = Path(name)
             (root / "uv.lock").write_text("one", encoding="utf-8")
             with mock.patch("importlib.util.find_spec", return_value=None):
@@ -158,6 +168,108 @@ class ParserPackagesTest(unittest.TestCase):
                     with self.subTest(only=name_of), mock.patch("importlib.util.find_spec", side_effect=lambda asked, only=name_of: asked == only or None):
                         self.assertIsNotNone(parser_packages.start_plain(root, "uv", "x.py"))
             self.assertIsNone(parser_packages.start_plain(root, "uv", "x.py"))
+
+    def test_runtime_vs_parser_wording_and_sibling_venv_reuse(self) -> None:
+        with tempfile.TemporaryDirectory() as name:
+            base = Path(name)
+            cache = base / "cache"
+            home = base / "home"
+            plugin = base / "plugin"
+            plugin.mkdir()
+            (plugin / "uv.lock").write_text("lock-a", encoding="utf-8")
+            env = {"KAG_CACHE_DIR": str(cache), "ANCHORWIKI_HOME": str(home)}
+            with mock.patch.dict(os.environ, env):
+                self.assertIn("runtime packages (peewee, pydantic, pyyaml)", parser_packages.missing(plugin, "log"))
+                self.assertIn("parser packages", parser_packages.missing(plugin, "map"))
+
+                # Matching standalone installation .venv is reused without cache marker.
+                sibling = home / "program" / "versions" / "1.0.0"
+                site = sibling / ".venv" / ("Lib" if os.name == "nt" else "lib/python3.11") / "site-packages"
+                exe = sibling / ".venv" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+                site.mkdir(parents=True)
+                exe.parent.mkdir(parents=True, exist_ok=True)
+                exe.write_text("", encoding="utf-8")
+                (sibling / "uv.lock").write_text("lock-a", encoding="utf-8")
+                for pkg in parser_packages.PLAIN:
+                    (site / pkg).mkdir()
+                self.assertEqual(parser_packages.missing(plugin, "log"), "")
+                self.assertIn("parser packages", parser_packages.missing(plugin, "map"))
+                with mock.patch("importlib.util.find_spec", return_value=None):
+                    cmd, _ = parser_packages.start_plain(plugin, "", "x.py") or ([""], {})
+                    self.assertEqual(Path(cmd[0]), exe)
+
+                # Mismatched uv.lock is ignored.
+                (sibling / "uv.lock").write_text("lock-b", encoding="utf-8")
+                self.assertIn("runtime packages", parser_packages.missing(plugin, "log"))
+
+    def test_help_works_without_packages_and_missing_packages_exit_three(self) -> None:
+        from scripts._python import stop_if_too_old
+
+        with mock.patch("scripts._python.find_spec", return_value=None):
+            with mock.patch.object(sys, "argv", ["sample.py", "--help"]):
+                with self.assertRaises(SystemExit) as cm:
+                    stop_if_too_old("sample", packages=True)
+                self.assertEqual(cm.exception.code, 0)
+            with mock.patch.object(sys, "argv", ["sample.py", "run"]), \
+                 mock.patch("scripts._python.packages_missing", return_value="missing runtime packages"):
+                with self.assertRaises(SystemExit) as cm:
+                    stop_if_too_old("sample", packages=True)
+                self.assertEqual(cm.exception.code, 3)
+
+    def test_windows_installer_script_present_and_verifies_checksum(self) -> None:
+        script = (ROOT / "install.ps1").read_text(encoding="utf-8")
+        for marker in ("SHA256SUMS", "Get-FileHash -Algorithm SHA256", "tar.exe", "anc.cmd"):
+            self.assertIn(marker, script)
+
+    def test_environment_ignores_only_anchorwiki_version_in_uv_lock(self) -> None:
+        def make_lock(app_version: str, peewee_version: str, peewee_hash: str) -> str:
+            return (
+                "version = 1\n"
+                "revision = 1\n"
+                'requires-python = ">=3.11"\n\n'
+                "[[package]]\n"
+                'name = "anchorwiki"\n'
+                f'version = "{app_version}"\n'
+                'source = { virtual = "." }\n'
+                'dependencies = [{ name = "peewee" }]\n\n'
+                "[[package]]\n"
+                'name = "peewee"\n'
+                f'version = "{peewee_version}"\n'
+                'source = { registry = "https://pypi.org/simple" }\n'
+                f'sdist = {{ hash = "sha256:{peewee_hash}" }}\n'
+            )
+
+        with tempfile.TemporaryDirectory() as name:
+            base = Path(name)
+            env = {"KAG_CACHE_DIR": str(base / "cache"), "ANCHORWIKI_HOME": str(base / "home")}
+            prog = base / "plugin"
+            prog.mkdir()
+            with mock.patch.dict(os.environ, env):
+                (prog / "uv.lock").write_text(make_lock("0.8.3", "4.5.4", "aaa"), encoding="utf-8")
+                first = parser_packages.environment(prog)
+                sibling = base / "home" / "program" / "versions" / "0.8.3"
+                site = sibling / ".venv" / ("Lib" if os.name == "nt" else "lib/python3.11") / "site-packages"
+                exe = sibling / ".venv" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+                site.mkdir(parents=True)
+                exe.parent.mkdir(parents=True, exist_ok=True)
+                exe.write_text("", encoding="utf-8")
+                (sibling / "uv.lock").write_text(make_lock("0.8.3", "4.5.4", "aaa"), encoding="utf-8")
+                for pkg in parser_packages.PLAIN:
+                    (site / pkg).mkdir()
+
+                # AnchorWiki version bump alone keeps the same cache folder and reuses standalone .venv.
+                (prog / "uv.lock").write_text(make_lock("0.9.0", "4.5.4", "aaa"), encoding="utf-8")
+                self.assertEqual(parser_packages.environment(prog), first)
+                self.assertEqual(parser_packages.missing(prog, "log"), "")
+
+                # Dependency version or hash change picks a new cache folder and rejects old .venv.
+                (prog / "uv.lock").write_text(make_lock("0.9.0", "4.5.5", "aaa"), encoding="utf-8")
+                self.assertNotEqual(parser_packages.environment(prog), first)
+                self.assertIn("runtime packages", parser_packages.missing(prog, "log"))
+
+                (prog / "uv.lock").write_text(make_lock("0.9.0", "4.5.4", "bbb"), encoding="utf-8")
+                self.assertNotEqual(parser_packages.environment(prog), first)
+                self.assertIn("runtime packages", parser_packages.missing(prog, "log"))
 
 
 if __name__ == "__main__":

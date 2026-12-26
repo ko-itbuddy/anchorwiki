@@ -1,0 +1,63 @@
+concept_rels = []
+
+[types.gh_issue]
+label_ko = "GitHub 이슈"
+writer = "tool"
+fields = { owner = "text", repo = "text", number = "int", state = "text", origin_url = "text", milestone = "text?", labels = "text?", updated_at = "date?" }
+readable = ["state", "milestone", "labels", "updated_at"]
+
+[types.gh_pull]
+label_ko = "GitHub PR"
+writer = "tool"
+fields = { owner = "text", repo = "text", number = "int", state = "text", draft = "int?", base_ref = "text?", head_ref = "text?", origin_url = "text", updated_at = "date?" }
+readable = ["state", "base_ref", "head_ref", "updated_at"]
+
+[types.gh_milestone]
+label_ko = "GitHub 마일스톤"
+writer = "tool"
+fields = { owner = "text", repo = "text", number = "int", state = "text", due_on = "date?", open_issues = "int?", closed_issues = "int?", origin_url = "text" }
+readable = ["state", "due_on"]
+
+[types.gh_discussion]
+label_ko = "GitHub Discussion"
+writer = "tool"
+fields = { owner = "text", repo = "text", number = "int", category = "text?", answered = "int?", origin_url = "text", updated_at = "date?" }
+readable = ["category", "updated_at"]
+
+[types.gh_project]
+label_ko = "GitHub Project"
+writer = "tool"
+fields = { owner = "text", number = "int", scope = "text", origin_url = "text", updated_at = "date?" }
+readable = ["scope", "updated_at"]
+
+[rels.contains]
+label_ko = "포함"
+src = ["gh_milestone", "gh_project"]
+dst = ["gh_issue", "gh_pull", "gh_discussion"]
+
+[rels.relates_to]
+label_ko = "관련"
+src = ["gh_issue", "gh_pull", "gh_discussion"]
+dst = ["gh_issue", "gh_pull", "gh_discussion"]
+
+[rels.blocks]
+label_ko = "차단"
+src = ["gh_issue", "gh_pull"]
+dst = ["gh_issue", "gh_pull"]
+fields = { reason = "text?", state = "text?", since = "date?" }
+
+[rels.duplicates]
+label_ko = "중복"
+src = ["gh_issue", "gh_pull"]
+dst = ["gh_issue", "gh_pull"]
+
+[rels.causes]
+label_ko = "원인"
+src = ["gh_issue", "gh_pull"]
+dst = ["gh_issue", "gh_pull"]
+
+[rels.links_to]
+label_ko = "연결"
+src = ["gh_issue", "gh_pull", "gh_discussion", "gh_milestone", "gh_project"]
+dst = ["gh_issue", "gh_pull", "gh_discussion", "gh_milestone", "gh_project"]
+fields = { word = "text?" }

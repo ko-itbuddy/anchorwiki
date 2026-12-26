@@ -23,6 +23,7 @@ the harness itself, keeps its long form: `uv run scripts/install.py`.
 from __future__ import annotations
 
 import argparse
+import importlib
 import os
 import subprocess
 import sys
@@ -82,19 +83,43 @@ def _shim_text(windows: bool) -> str:
     if windows:
         # As in scripts/anc.cmd: uv is looked up from the folder of this file and never from the open one.
         lines = [
-            f"@rem {first}", "@setlocal", '@set "NoDefaultCurrentDirectoryInExePath=1"', '@set "uv="', '@pushd "%~dp0"',
-            '@for %%P in (uv.exe) do @set "uv=%%~$PATH:P"', "@popd",
-            "@if not defined uv (echo anc needs uv on PATH: https://docs.astral.sh/uv/ 1>&2 & exit /b 1)",
+            f"@rem {first}", "@setlocal", '@set "NoDefaultCurrentDirectoryInExePath=1"',
         ]
         if place is not None:
-            lines.append(
+            lines.extend([
                 f'@if not defined UV_PROJECT_ENVIRONMENT if defined KAG_CACHE_DIR (set "UV_PROJECT_ENVIRONMENT=%KAG_CACHE_DIR%\\{place.name}") '
-                f'else (set "UV_PROJECT_ENVIRONMENT=%USERPROFILE%\\.cache\\kag-harness\\{place.name}")'
+                f'else (set "UV_PROJECT_ENVIRONMENT=%USERPROFILE%\\.cache\\kag-harness\\{place.name}")',
+                f'@if exist "%UV_PROJECT_ENVIRONMENT%\\complete" if exist "%UV_PROJECT_ENVIRONMENT%\\Scripts\\python.exe" '
+                f'(@"%UV_PROJECT_ENVIRONMENT%\\Scripts\\python.exe" -I -X utf8 "{script}" %* & exit /b)',
+            ])
+        else:
+            win_py = rf"{ROOT}\.venv\Scripts\python.exe"
+            lines.append(
+                f'@if not defined UV_PROJECT_ENVIRONMENT if exist "{win_py}" '
+                f'(@"{win_py}" -I -X utf8 "{script}" %* & exit /b)'
             )
-        lines.extend([f'@"%uv%" run --project "{ROOT}" "{script}" %*', ""])
+        lines.extend([
+            '@set "uv="', '@pushd "%~dp0"',
+            '@for %%P in (uv.exe) do @set "uv=%%~$PATH:P"', "@popd",
+            "@if not defined uv (echo anc needs uv on PATH: https://docs.astral.sh/uv/ 1>&2 & exit /b 1)",
+            f'@"%uv%" run --project "{ROOT}" "{script}" %*', "",
+        ])
         return "\r\n".join(lines)
     quoted = [str(p).replace("'", "'\\''") for p in (ROOT, script)]
-    venv = f'export UV_PROJECT_ENVIRONMENT="${{UV_PROJECT_ENVIRONMENT:-${{KAG_CACHE_DIR:-$HOME/.cache/kag-harness}}/{place.name}}}"\n' if place is not None else ""
+    posix_py = str(ROOT / ".venv" / "bin" / "python").replace("'", "'\\''")
+    if place is not None:
+        venv = (
+            f'export UV_PROJECT_ENVIRONMENT="${{UV_PROJECT_ENVIRONMENT:-${{KAG_CACHE_DIR:-$HOME/.cache/kag-harness}}/{place.name}}}"\n'
+            f'if [ -f "$UV_PROJECT_ENVIRONMENT/complete" ] && [ -x "$UV_PROJECT_ENVIRONMENT/bin/python" ]; then\n'
+            f'  exec "$UV_PROJECT_ENVIRONMENT/bin/python" -I -X "pycache_prefix=${{KAG_CACHE_DIR:-$HOME/.cache/kag-harness}}/pycache" \'{quoted[1]}\' "$@"\n'
+            f'fi\n'
+        )
+    else:
+        venv = (
+            f'if [ -z "${{UV_PROJECT_ENVIRONMENT-}}" ] && [ -x \'{posix_py}\' ]; then\n'
+            f'  exec \'{posix_py}\' -I -X "pycache_prefix=${{KAG_CACHE_DIR:-$HOME/.cache/kag-harness}}/pycache" \'{quoted[1]}\' "$@"\n'
+            f'fi\n'
+        )
     return f"#!/bin/sh\n# {first}\n{FULL_FOLDERS}{_USER_BINS}{venv}exec uv run --project '{quoted[0]}' '{quoted[1]}' \"$@\"\n"
 
 
@@ -176,6 +201,28 @@ def _python() -> list[str]:
     ]
 
 
+def _run_in_process(verb: str, script: str, rest: list[str]) -> int | None:
+    """Runs `scripts/<verb>.py`'s `main(argv)` inside this interpreter when available."""
+    mod = importlib.import_module(f"scripts.{verb}")
+    entry = getattr(mod, "main", None)
+    if not callable(entry):
+        return None
+    old_argv = sys.argv
+    sys.argv = [script, *rest]
+    try:
+        try:
+            return int(entry(rest) or 0)
+        except SystemExit as exc:
+            if exc.code is None:
+                return 0
+            if isinstance(exc.code, int):
+                return exc.code
+            print(exc.code, file=sys.stderr)
+            return 1
+    finally:
+        sys.argv = old_argv
+
+
 def main(argv: list[str] | None = None) -> int:
     for stream in (sys.stdout, sys.stderr):  # a pipe on Windows has the code page of the system, which lacks some characters
         if hasattr(stream, "reconfigure"):
@@ -220,11 +267,13 @@ def main(argv: list[str] | None = None) -> int:
     if verb in _WITH_PARSERS and not {"-h", "--help"} & set(rest):
         if why := parser_packages.missing(ROOT, verb):
             print(why, file=sys.stderr)
-            return 4
+            return 3
         if (uv := on_path("uv")) or parser_packages.environment(ROOT):
             command, env = parser_packages.start(ROOT, uv or "", script)
     elif found := parser_packages.start_plain(ROOT, on_path("uv") or "", script):
         (command, env), uv = found, on_path("uv")
+    if command[0] == sys.executable and env is None and (in_proc := _run_in_process(verb, script, rest)) is not None:
+        return in_proc
     if (code := subprocess.run([*command, *rest], env=env, check=False).returncode) and command[0] == uv:
         _tell_of_certificates(uv, verb in _WITH_PARSERS)
     return code

@@ -9,6 +9,7 @@ To stop it, press Ctrl-C or end the process id of its first line: it ends what i
 
 `--files test_guard test_peers` runs only these test files and no checks. Without a COMMIT it takes the
 work folder as it is now, with what is not committed, as a copy: you can go on editing meanwhile.
+`--group systems` does the same with all files of a group: tests/list_tests.py shows the groups and what each file tests.
 
 Clones, environments, caches and temporary files lie in one folder that is removed at the end, whatever
 the result. Only the logs of failed jobs are kept, in one place that the next run clears.
@@ -50,6 +51,7 @@ from kagkit.adapters.cache._paths import default_cache_dir  # noqa: E402
 from kagkit.adapters.projection.plugin_proj import REPO_URL  # noqa: E402
 from check_release import SYSTEMS, private_words, record_file, write_record  # noqa: E402
 from check_release import CannotStart as CannotRun  # noqa: E402
+from list_tests import groups  # noqa: E402
 
 SECONDS = "test-seconds.json"  # what each file took on Windows; for a file that is not in it, its size stands in
 BYTES_PER_SECOND = 373  # over all files of the run that the list comes from
@@ -559,6 +561,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Run every test and check of one commit in fresh clones.")
     parser.add_argument("commit", nargs="?", help="default: HEAD; with --files the work folder as it is")
     parser.add_argument("--files", nargs="+", metavar="NAME", help="only these test files, such as test_guard, and no checks")
+    parser.add_argument("--group", metavar="NAME", help="only the test files of this group of tests/groups.toml, and no checks")
     parser.add_argument("--private-words", type=Path, metavar="FILE", help="regular expressions, one on each line, in a file outside the repository")
     parser.add_argument("--base", default="origin/next", help="what is already public, for --private-words (default: origin/next)")
     parser.add_argument("--jobs", type=int, help=f"test processes at a time (with --files at most {CHOSEN_JOBS} unless you say so)")
@@ -567,6 +570,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--part", metavar="N/TOTAL", help="run this part of all tests in the checkout as it is; for ci.yml")
     parser.add_argument("--read-times", nargs="+", type=Path, metavar="LOG", help=f"write tests/{SECONDS} anew from the logs of a run on Windows")
     args = parser.parse_args(argv)
+    if args.group:
+        if args.files:
+            parser.error("--group and --files both choose the test files: give one")
+        if args.group not in (known := groups()):
+            parser.error(f"no group {args.group}; there are: {', '.join(known)}")
+        args.files = known[args.group].files
     alone = [given for given in (args.part, args.read_times) if given is not None]
     if alone and (len(alone) > 1 or args.commit or args.files or args.no_tests or args.private_words):
         parser.error("--part and --read-times stand alone")

@@ -246,6 +246,35 @@ class TestFound(LessonCase):
         self.assertNotIn("다음", out)
         self.assertNotIn("교훈", out)
 
+    def test_progressive_index_and_clusters(self) -> None:
+        self.write(
+            "## 교훈\n"
+            + "".join(f"- [big] 일 {n} -> 다음 {n} (files: src/big.py, by: person) ^p{n}\n" for n in range(10, 28)),
+            "2026-12-16.md",
+        )
+        self.index()
+        out = self.asked("--project", "big")
+        self.assertIn("15 more: --limit 18", out)
+        index_lines = [line for line in out.splitlines() if line.startswith("  - [big: src/big.py]")]
+        self.assertEqual(len(index_lines), 15)
+
+        cluster_out = self.asked("--clusters")
+        self.assertIn("- file:src/big.py: 18 lessons", cluster_out)
+        self.assertIn("- project:big: 18 lessons", cluster_out)
+        self.assertIn("candidate to graduate", cluster_out)
+
+    def test_mixed_file_and_word_bucket_keeps_a_word_match(self) -> None:
+        from kagkit.domain.log_lessons import Lessons, fitting
+
+        facts = {f"f{i}": {"id": f"f{i}"} for i in range(4)} | {"w1": {"id": "w1"}}
+        attrs = {
+            f"f{i}": {"project": "shop", "files": "src/pay.py", "day": f"2026-12-1{i}"} for i in range(4)
+        } | {"w1": {"project": "shop", "files": "src/other.py", "day": "2026-12-19"}}
+        lessons = Lessons(facts=facts, attrs=attrs, proposed={})
+        chosen = fitting(lessons, files=["src/pay.py"], found=["w1"], limit=3)
+        self.assertIn("w1", chosen[:3])
+        self.assertEqual(len(chosen[:3]), 3)
+
 
 if __name__ == "__main__":
     unittest.main()

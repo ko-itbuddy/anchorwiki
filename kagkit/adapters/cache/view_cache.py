@@ -54,6 +54,24 @@ def files_id(files: Iterable[str]) -> str:
     return h.hexdigest()
 
 
+def _file_sha256(path: Path) -> str:
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def _place_file(src: Path, dst: Path, *, link: bool) -> None:
+    """Link `src` to `dst` when possible (zero-copy for immutable cache files), else stream-copy."""
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    dst.unlink(missing_ok=True)
+    if link:
+        try:
+            os.link(src, dst)
+            return
+        except OSError:
+            pass
+    shutil.copyfile(src, dst)
+
+
 def _private(folder: Path) -> bool:
     """Whether only this user can have put something into `folder`."""
     if not hasattr(os, "getuid"):  # Windows: the profile folder carries the access rules
@@ -97,8 +115,9 @@ class FolderViewCache:
             return None
 
     def restore(self, key: str, fits: Callable[[dict[str, Any]], bool]) -> dict[str, Any] | None:
-        """Copy the kept files of `key` to the work folder; None when they do not fit or are damaged."""
+        """Link or copy the kept files of `key` to the work folder; None when they do not fit or are damaged."""
         folder = self.kept / key
+        placed: list[Path] = []
         try:
             note = self._note(folder)
             if note is None:
@@ -106,14 +125,19 @@ class FolderViewCache:
             meta = dict(note["meta"])
             if not fits(meta):
                 return None
-            for name, digest in note["files"].items():
-                data = (folder / name).read_bytes()
-                if hashlib.sha256(data).hexdigest() != digest:
+            items = list(note["files"].items())
+            for name, digest in items:
+                if _file_sha256(folder / name) != digest:
                     return None
-                (self.work / name).parent.mkdir(parents=True, exist_ok=True)
-                (self.work / name).write_bytes(data)
+            for name, _ in items:
+                target = self.work / name
+                _place_file(folder / name, target, link=True)
+                placed.append(target)
             return meta
         except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            for target in placed:
+                with suppress(OSError):
+                    target.unlink(missing_ok=True)
             return None
 
     def keep(self, key: str, meta: dict[str, Any], proof: dict[str, Any] | None = None) -> None:
@@ -126,10 +150,9 @@ class FolderViewCache:
             files: dict[str, str] = {}
             for path in sorted(p for p in self.work.rglob("*") if p.is_file()):
                 name = path.relative_to(self.work).as_posix()
-                data = path.read_bytes()
-                (fresh / name).parent.mkdir(parents=True, exist_ok=True)
-                (fresh / name).write_bytes(data)
-                files[name] = hashlib.sha256(data).hexdigest()
+                target = fresh / name
+                _place_file(path, target, link=False)
+                files[name] = _file_sha256(target)
             note = json.dumps({"files": files, "meta": meta}, ensure_ascii=False)
             (fresh / _META).write_text(note, encoding="utf-8")
             if proof is not None:

@@ -41,7 +41,7 @@ If you work with an AI, open it in this folder now and say, for example, "I want
 
 ## 4. Test first, then change
 
-1. Write a test in `tests/test_<what it is about>.py`. Put `import tests` at its beginning, so that the test does not touch your own settings. Use invented data only and no network.
+1. Write a test in `tests/test_<what it is about>.py`. Put `import tests` at its beginning, so that the test does not touch your own settings. Use invented data only and no network. A new file says in its first line what it tests, and gets one line under the subject that fits in `tests/groups.toml`. `uv run python tests/list_tests.py` shows whether a test like it is there already.
 2. See the test fail for the reason you expect.
 
    ```bash

@@ -95,6 +95,14 @@ TABLES = {
 }
 
 
+def _column_spec(table: str, column: tuple[object, ...]) -> str:
+    name, kind = str(column[1]), str(column[2])
+    # Newer SQLite reports BLOB for FTS5's hidden self-named column where earlier builds reported "".
+    if table.endswith("_fts") and name == table and kind == "BLOB":
+        kind = ""
+    return f"{name} {kind}".rstrip()
+
+
 class TestWhatSearchUses(GroupCase):
     def setUp(self) -> None:
         super().setUp()
@@ -108,12 +116,19 @@ class TestWhatSearchUses(GroupCase):
         self.assertEqual(str(inspect.signature(SqliteStore.load_all)), "(self, without: 'tuple[str, ...]' = ()) -> 'Rows'")
         self.assertEqual(str(inspect.signature(SqliteStore.select_ids)), "(self, sql: 'str', limit: 'int', seconds: 'float' = 10.0) -> 'list[str]'")
 
+    def test_column_spec_normalizes_only_hidden_fts_self_column(self) -> None:
+        self.assertEqual(_column_spec("chunk_fts", (2, "chunk_fts", "BLOB", 0, None, 0)), "chunk_fts")
+        self.assertEqual(_column_spec("node_fts", (4, "node_fts", "", 0, None, 0)), "node_fts")
+        self.assertEqual(_column_spec("chunk_fts", (0, "title", "BLOB", 0, None, 0)), "title BLOB")
+        self.assertEqual(_column_spec("chunk_fts_data", (1, "block", "BLOB", 0, None, 0)), "block BLOB")
+        self.assertEqual(_column_spec("node", (0, "node", "BLOB", 0, None, 0)), "node BLOB")
+
     def test_every_table_and_view_keeps_its_name_and_columns(self) -> None:
         found: dict[str, dict[str, str]] = {"table": {}, "view": {}}
         with closing(sqlite3.connect(self.db)) as conn:
             for kind, name in conn.execute("SELECT type, name FROM sqlite_master WHERE type IN ('table', 'view')").fetchall():
                 columns = conn.execute(f'PRAGMA table_xinfo("{name}")')
-                found[kind][name] = ", ".join(f"{column[1]} {column[2]}".rstrip() for column in columns)
+                found[kind][name] = ", ".join(_column_spec(name, column) for column in columns)
         self.assertEqual(found["view"], VIEWS)
         self.assertEqual(found["table"], TABLES)
 

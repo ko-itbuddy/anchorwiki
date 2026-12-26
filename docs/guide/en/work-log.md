@@ -24,7 +24,7 @@ AnchorWiki records what you did, decided, deferred, wait on, and learned—one l
 
 ## Getting Started
 
-The very first entry creates a private KB named `work` at `~/anchorwiki/work` automatically (owner-only permissions on macOS/Linux). To pick a custom folder or name, run `anc log init --kb <dir> --name <name>` in your terminal and answer `y`.
+The very first entry creates a private KB named `work` at `~/anchorwiki/work` automatically (owner-only permissions on macOS/Linux). To pick a custom folder or name, run `anc log init --kb <dir> --name <name>` in your terminal and answer `y`. Note that `anc log index` appends `^k3f9`-style IDs to the end of lines without one—if another program also reads those Markdown files, run against a copy. On the first index of an existing unnumbered log, `anc log index` stops after printing the affected file and line counts until you pass `--write-ids`.
 
 ```sh
 anc log add done "[shop] Fix refund window calculation (result: 12 tests pass)"
@@ -96,12 +96,16 @@ anc log learn "Refund window was 1 day short" "Test holiday weeks first" \
   --project shop --when "editing date math" --files src/refund.py
 ```
 
-Before editing code, recall up to 3 matching lessons in ~0.5s:
+Before editing code, recall up to 3 full matching lessons by default in ~0.5s (`--limit` expands it; extra matches show a 1-line index of up to 15 items):
 
 ```sh
 anc log lessons --files src/refund.py
 anc log lessons "date math" --project shop
+anc log lessons --clusters
 ```
+
+- When both `--files` and keywords match, at least one slot stays reserved for a keyword-only match.
+- `--clusters` lists files and projects with 3 or more active lessons as candidates to graduate into a rule or skill.
 
 - `learn` indexes immediately, deduplicates near-identical entries in the same project, and refuses lines containing obvious passwords, tokens, emails, or phone numbers.
 - Register local repos once with `anc log repos add ~/code/shop --name shop` so `lessons` warns if the referenced file changed after the lesson was written.
