@@ -5,7 +5,6 @@ from __future__ import annotations
 import importlib.util
 import io
 import json
-import os
 import socket
 import subprocess
 import sys
@@ -13,6 +12,8 @@ import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
+
+import tests  # noqa: F401 - settings of its own
 
 ROOT = Path(__file__).resolve().parents[1]
 HOOK = ROOT / "agent-src" / "hooks" / "session_start.py"
