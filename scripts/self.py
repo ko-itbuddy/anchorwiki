@@ -1,7 +1,9 @@
 """CLI: uv run scripts/self.py ...   (short: anc self ...) — the program itself, when install.sh installed it.
 
   anc self                  the version, its folder, and whether it updates by itself
-  anc self update           installs the latest published version, when it is higher than this one
+  anc self update           installs the latest published version, and syncs installed plugins in a terminal
+  anc self update --no-plugins   updates only the CLI without syncing AI tool plugins
+  anc self plugins [--dry-run] [--all]   syncs installed AI tool plugins, instructions, and skills to this version
   anc self auto on|off      lets it do that by itself; off until you turn it on in a terminal
   anc self uninstall        takes out the program and the command `anc`
 
@@ -34,9 +36,11 @@ stop_if_too_old("self")  # before an import that such a Python cannot do
 
 from kagkit import __version__  # noqa: E402
 from kagkit.adapters import installation  # noqa: E402
-from kagkit.adapters.system.on_path import on_path  # noqa: E402
+from kagkit.adapters.plugin_sync import PluginSyncResult, sync_installed_plugins  # noqa: E402
 from kagkit.adapters.program import installed_plugins, kind_of, program_line, shim_target  # noqa: E402
 from kagkit.adapters.projection.plugin_proj import REPO_URL  # noqa: E402
+from kagkit.adapters.system.kind import windows_shells  # noqa: E402
+from kagkit.adapters.system.on_path import on_path  # noqa: E402
 from kagkit.adapters.vcs.trust import shown  # noqa: E402
 from kagkit.domain.told import one_line  # noqa: E402
 from scripts._output import plain_output  # noqa: E402
@@ -53,17 +57,44 @@ class _Stopped(Exception):
     """The message says why, and what is as it was."""
 
 
+def _ps_args(args: tuple[str, ...]) -> list[str]:
+    translated: list[str] = []
+    idx = 0
+    while idx < len(args):
+        token = args[idx]
+        if token == "--latest":
+            translated.append("-Latest")
+        elif token == "--unpack-only":
+            translated.append("-UnpackOnly")
+        elif installation.number(token) is not None:
+            translated.extend(["-Version", token])
+        else:
+            translated.append(token)
+        idx += 1
+    return translated
+
+
 def _install(home: Path, *args: str) -> str:
-    """Runs install.sh of this version and gives what it printed."""
-    sh = on_path("sh")
-    if not sh:
-        raise _Stopped("no program `sh` was found in PATH. Nothing was changed.")
+    """Runs install.ps1 on Windows or install.sh on POSIX and gives what it printed."""
+    if windows_shells():
+        shell = on_path("pwsh") or on_path("powershell.exe") or on_path("powershell")
+        if not shell:
+            raise _Stopped("no PowerShell executable was found in PATH. Nothing was changed.")
+        cmd = [shell, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(ROOT / "install.ps1"), *_ps_args(args)]
+        env = {**os.environ, "ANCHORWIKI_HOME": str(home.parent)}
+    else:
+        sh = on_path("sh")
+        if not sh:
+            raise _Stopped("no program `sh` was found in PATH. Nothing was changed.")
+        cmd = [sh, str(ROOT / "install.sh"), *args]
+        env = {**os.environ, "ANCHORWIKI_HOME": str(home.parent)}
     done = subprocess.run(
-        [sh, str(ROOT / "install.sh"), *args], cwd=home, env={**os.environ, "ANCHORWIKI_HOME": str(home.parent)},
+        cmd, cwd=home, env=env,
         stdin=subprocess.DEVNULL, capture_output=True, encoding="utf-8", errors="replace", check=False,
     )
     if done.returncode:
-        raise _Stopped(done.stderr.strip() or f"install.sh ended with {done.returncode}")
+        script = "install.ps1" if windows_shells() else "install.sh"
+        raise _Stopped(done.stderr.strip() or f"{script} ended with {done.returncode}")
     return done.stdout.strip()
 
 
@@ -84,7 +115,43 @@ def _drifted_plugins(target_version: str) -> list[str]:
     return [f"{tool} ({ver} in {one_line(shown(path, 400))})" for tool, path, ver in installed_plugins() if path != here and ver != target_version]
 
 
-def _update(home: Path, automatic: bool) -> str:
+def _format_plugin_results(results: list[PluginSyncResult]) -> list[str]:
+    lines: list[str] = []
+    updated = False
+    for item in results:
+        if item.status == "updated":
+            updated = True
+            lines.append(f"ok plugin {item.tool}: updated from {item.version}")
+        elif item.status == "manual":
+            detail = f" ({item.detail})" if item.detail else ""
+            lines.append(f"note plugin {item.tool} ({item.version}){detail}:")
+            lines.extend(f"  {cmd}" for cmd in item.commands)
+        else:
+            lines.append(f"FAIL plugin {item.tool} ({item.version}): {item.detail}")
+            lines.extend(f"  {cmd}" for cmd in item.commands)
+    if updated:
+        lines.append("note: restart each updated AI tool to load the new instructions and skills.")
+    return lines
+
+
+def _plugins(source_root: Path, target_version: str, *, dry_run: bool, include_matching: bool) -> int:
+    interactive = somebody_there() and somebody_sees()
+    results = sync_installed_plugins(
+        source_root,
+        target_version=target_version,
+        dry_run=dry_run,
+        interactive=interactive,
+        include_matching=include_matching,
+    )
+    if not results:
+        print(f"ok all detected plugins match {target_version} (or none are installed)")
+        return 0
+    for line in _format_plugin_results(results):
+        print(line)
+    return 1 if any(item.status == "failed" for item in results) else 0
+
+
+def _update(home: Path, automatic: bool, *, sync_plugins: bool = True) -> str:
     with installation.only_one_update(home) as alone:
         if not alone:
             raise _Stopped("another update is running.")
@@ -111,8 +178,11 @@ def _update(home: Path, automatic: bool) -> str:
             left = [_delete_version(f) for f in sorted((home / "versions").iterdir()) if f.name not in kept and installation.number(f.name)]
         said = f"AnchorWiki was updated from {ROOT.name} to {latest}. What is new: {REPO_URL}/releases/tag/v{latest}"
         extra = []
-        if not automatic and (drifted := _drifted_plugins(latest)):
-            extra.append(f"note plugins on other versions: {', '.join(drifted)} (update each plugin in its AI tool)")
+        if drifted := _drifted_plugins(latest):
+            if not automatic and sync_plugins and somebody_there() and somebody_sees():
+                extra.extend(_format_plugin_results(sync_installed_plugins(home / "versions" / latest, target_version=latest, interactive=True)))
+            else:
+                extra.append(f"note plugins on other versions: {', '.join(drifted)}; run: anc self plugins")
         return "\n".join([said, *extra, *filter(None, left)])
 
 
@@ -170,7 +240,7 @@ def _status(home: Path) -> int:
     if last := installation.last_update(home):
         print(f"last time it did something by itself: {last}")
     if drifted := _drifted_plugins(__version__):
-        print(f"note plugins on other versions: {', '.join(drifted)} (update each plugin in its AI tool)")
+        print(f"note plugins on other versions: {', '.join(drifted)}; run: anc self plugins")
     return 0
 
 
@@ -178,10 +248,17 @@ def _status(home: Path) -> int:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="anc self", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     verbs = parser.add_subparsers(dest="verb")
-    verbs.add_parser("update").add_argument("--automatic", action="store_true", help=argparse.SUPPRESS)
+    p_update = verbs.add_parser("update")
+    p_update.add_argument("--automatic", action="store_true", help=argparse.SUPPRESS)
+    p_update.add_argument("--no-plugins", action="store_true", help="update only the CLI without syncing AI tool plugins")
+    p_plugins = verbs.add_parser("plugins")
+    p_plugins.add_argument("--dry-run", action="store_true", help="print sync commands without running them")
+    p_plugins.add_argument("--all", dest="include_matching", action="store_true", help="include plugins already on this version")
     verbs.add_parser("auto").add_argument("state", choices=("on", "off"))
     verbs.add_parser("uninstall")
     args = parser.parse_args(argv)
+    if args.verb == "plugins":
+        return _plugins(ROOT, __version__, dry_run=args.dry_run, include_matching=args.include_matching)
     home = installation.home_of(ROOT)
     if home is None:
         here = one_line(shown(ROOT.resolve(), 400))
@@ -191,13 +268,15 @@ def main(argv: list[str] | None = None) -> int:
             print(f"It was not installed with install.sh, so it is not changed here. Update this plugin through the AI tool that installed {here}.", file=sys.stderr)
         else:
             print(f"It was not installed with install.sh, so it is not changed here. A clone gets a new version with `git pull` in {here},", file=sys.stderr)
-            print("a plugin through the AI tool that it is installed in.", file=sys.stderr)
+            print("and plugins sync with `anc self plugins`.", file=sys.stderr)
+        if drifted := _drifted_plugins(__version__):
+            print(f"note plugins on other versions: {', '.join(drifted)}; run: anc self plugins")
         return 1 if args.verb else 0
     try:
         if args.verb == "update":
             if args.automatic:
                 return _update_by_itself(home)
-            print(_update(home, automatic=False))
+            print(_update(home, automatic=False, sync_plugins=not args.no_plugins))
             return 0
         if args.verb == "auto":
             return _auto(home, args.state == "on")
