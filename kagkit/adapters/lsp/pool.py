@@ -18,6 +18,7 @@ from kagkit.adapters.lsp import phpactor
 from kagkit.adapters.lsp.catalog import Pinned, Ready, find, load_catalog
 from kagkit.adapters.lsp.client import LspClient
 from kagkit.adapters.lsp.installer import Installer
+from kagkit.adapters.lsp.runtimes import unmet
 from kagkit.adapters.lsp.launch import start
 from kagkit.adapters.lsp.patience import Patience
 from kagkit.adapters.lsp.refused_files import NotFound, find_refused
@@ -516,7 +517,8 @@ class LocalServers:
             if client is not None and self._leave_out(source, language, wanted):
                 return None  # the reader is asked again without them
             self._lost.add((source, language, values))
-            self._uses.append(replace(use, reason=str(error), seconds=time.monotonic() - begun))
+            # a runtime that is too old ends the server at once, and the server itself is not heard
+            self._uses.append(replace(use, reason=unmet(server) or str(error), seconds=time.monotonic() - begun))
             if framework is not None:
                 self._uses.append(ServerUse(
                     source, "spring", "spring", framework.version, "failed", "needs the Java server"))

@@ -19,6 +19,8 @@ import tests  # noqa: E402, F401 - settings of its own
 from kagkit.adapters.lsp import catalog, runtimes  # noqa: E402
 from kagkit.adapters.lsp.catalog import load_catalog  # noqa: E402
 from kagkit.adapters.lsp.installer import Installer  # noqa: E402
+from kagkit.adapters.lsp.pool import LocalServers  # noqa: E402
+from kagkit.ports.lsp import ServerFailed  # noqa: E402
 from kagkit.adapters.lsp.runtimes import lowest, unmet  # noqa: E402
 from scripts import doctor, lsp  # noqa: E402
 
@@ -99,6 +101,14 @@ class OldRuntimesTest(unittest.TestCase):
                 self.program("java", says, code)
                 self.assertIn(wrong, unmet(java))
                 self.assertEqual(bool(wrong), bool(unmet(java)))
+
+    def test_a_server_that_stops_at_once_is_told_with_what_it_needs(self) -> None:
+        self.program("java", JAVA_17)
+        servers = LocalServers()
+        self.addCleanup(servers.close)
+        with mock.patch("kagkit.adapters.lsp.pool.find", side_effect=ServerFailed("stopped by itself")):
+            servers.open("s", "java", {"A.java": "class A {}\n"})
+        self.assertIn("needs Java 21 or newer", servers.uses()[0].reason)
 
     def test_the_oldest_version_of_a_range(self) -> None:
         for wanted, oldest in (
