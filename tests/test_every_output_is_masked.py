@@ -77,6 +77,7 @@ LEFT_OUT = {
     "self": "versions and folders of the program; it opens no KB",
     "show_times": "names, times and counts; tests/test_debug_log.py looks into the log itself",
     "open_ai": "prints its own words, paths in ~/anchorwiki and what the user typed; it reads no row of a KB, and would start an AI tool here",
+    "auto_commit": "prints only its own status and paths of local document files; it reads no row of a KB",
 }
 NO_KB = {"clone", "default", "doctor", "peers add", "peers list", "peers find", "link find"}
 NO_LAYER = {"anc"}

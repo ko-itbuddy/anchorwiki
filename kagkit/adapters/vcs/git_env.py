@@ -80,9 +80,11 @@ _COMMANDS: dict[str, tuple[tuple[str, ...], frozenset[str]]] = {
     # The last option empties the user's list of commits to skip.
     "blame": (("--porcelain", "--no-textconv", "--ignore-revs-file="), frozenset({"-C"})),
     "cat-file": ((), frozenset({"-e", "blob", "--batch", "--batch-all-objects", "--batch-check=%(objecttype) %(objectname)"})),
+    "check-attr": ((), frozenset({"-z"})),
     "check-ignore": ((), frozenset({"-q"})),
     "checkout-index": ((), frozenset({"--all", "--force", "--quiet"})),
-    "config": ((), frozenset({"--get", "--get-all", "--type=path"})),
+    "commit-tree": ((), frozenset({"-p"})),
+    "config": ((), frozenset({"--get", "--get-all", "--bool", "--type=path"})),
     "diff": (("--no-ext-diff", "--no-textconv", "--no-color", "--no-renames"), frozenset({"--name-only", "-z"})),
     "diff-tree": (
         ("--no-ext-diff", "--no-textconv", "--no-color", "--no-renames", "--text"),
@@ -90,6 +92,7 @@ _COMMANDS: dict[str, tuple[tuple[str, ...], frozenset[str]]] = {
     ),
     "clone": (("--no-recurse-submodules",), frozenset({"--quiet"})),
     "fetch": (("--no-recurse-submodules",), frozenset({"--quiet", "--no-prune", "--no-tags", "--refmap="})),
+    "hash-object": ((), frozenset({"-w", "--stdin"})),
     "log": (
         ("--no-ext-diff", "--no-textconv"),
         frozenset({
@@ -104,6 +107,7 @@ _COMMANDS: dict[str, tuple[tuple[str, ...], frozenset[str]]] = {
     "ls-tree": ((), frozenset({"-r", "-z", "--name-only"})),
     "merge": (("--ff-only", "--no-edit"), frozenset()),
     "merge-base": ((), frozenset({"--is-ancestor"})),
+    "read-tree": ((), frozenset()),
     "remote": ((), frozenset()),
     # rev-parse repeats `--end-of-options` in its answer unless it has to verify one name.
     "rev-parse": (("--verify",), frozenset({"--quiet", "--is-shallow-repository", "--symbolic-full-name"})),
@@ -112,6 +116,8 @@ _COMMANDS: dict[str, tuple[tuple[str, ...], frozenset[str]]] = {
     "status": (("--ignore-submodules=all",), frozenset({"--porcelain", "-z", "--untracked-files=all", "--ignored=matching"})),
     "symbolic-ref": ((), frozenset({"--quiet", "--short"})),
     "update-index": ((), frozenset({"-z", "--index-info"})),
+    "update-ref": ((), frozenset()),
+    "write-tree": ((), frozenset()),
     "worktree add": ((), frozenset({"--quiet", "--detach", "--no-checkout"})),
     "worktree remove": ((), frozenset({"--force"})),
 }
@@ -263,6 +269,9 @@ def _command(args: list[str]) -> list[str]:
     return [_program(), "--no-pager", *config, *args]
 
 
+_NO_END_OF_OPTIONS = frozenset({"blame", "check-attr", "commit-tree", "read-tree", "update-ref"})
+
+
 def _checked(args: list[str]) -> list[str]:
     """The arguments with every value behind `--end-of-options`."""
     words = 2 if args[0] == "worktree" else 1
@@ -282,8 +291,8 @@ def _checked(args: list[str]) -> list[str]:
     values, paths = rest[options:cut], rest[cut:]
     if any(value.startswith("-") for value in values):
         raise ValueError(f"git {name}: {shown(next(v for v in values if v.startswith('-')))!r} is not a value")
-    # `blame` does not know the marker; what looks like an option was refused above.
-    end = ["--end-of-options"] if values and name != "blame" else []
+    # These commands do not accept `--end-of-options`; option-like values were refused above.
+    end = ["--end-of-options"] if values and name not in _NO_END_OF_OPTIONS else []
     return [*args[:words], *always, *rest[:options], *end, *values, *paths]
 
 

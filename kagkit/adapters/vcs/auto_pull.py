@@ -43,13 +43,17 @@ def _config_path() -> Path:
 
 def _read_enabled() -> set[str]:
     path = _config_path()
+    if not path.exists():
+        return set()
     try:
         data = tomllib.loads(path.read_text(encoding="utf-8"))
-    except (OSError, tomllib.TOMLDecodeError):
+    except (OSError, tomllib.TOMLDecodeError) as exc:
+        raise ValueError(f"cannot read {path}: {exc}") from exc
+    if "wikis" not in data:
         return set()
-    entries = data.get("wikis")
+    entries = data["wikis"]
     if not isinstance(entries, list):
-        return set()
+        raise ValueError(f"invalid {path}: 'wikis' must be a list")
     out: set[str] = set()
     for item in entries:
         if isinstance(item, dict) and item.get("enabled") is True and isinstance(item.get("path"), str):
@@ -257,7 +261,11 @@ def try_auto_pull(
 ) -> AutoPullResult:
     """Fast-forward `repo` to the resolved `tracking` commit when locally enabled, dumps-only, clean, and validated."""
     kb_resolved = kb_dir.resolve()
-    if not is_auto_pull_enabled(kb_resolved):
+    try:
+        enabled = is_auto_pull_enabled(kb_resolved)
+    except ValueError as exc:
+        return AutoPullResult(False, f"auto-pull skipped: {exc}")
+    if not enabled:
         return AutoPullResult(False, "")
     commit = _resolve_commit(repo, tracking)
     if commit is None:
