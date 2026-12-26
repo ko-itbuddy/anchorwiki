@@ -10,6 +10,7 @@ from collections.abc import Iterator
 
 from kagkit.adapters.route_map.syntax import Node, grammar_version, lines, named, parse_loosely, text, walk
 from kagkit.domain.code_map import is_test_file
+from kagkit.domain.now_reading import one_by_one
 from kagkit.domain.route_map import SAME_ORIGIN, Call, Gap, MapConfig, Path, show_path, split_path
 from kagkit.ports.route_map import ReadResult
 
@@ -130,7 +131,7 @@ class HtmlFormReader:
     def read(self, repo: str, files: dict[str, str], config: MapConfig) -> ReadResult:
         del config
         result = ReadResult()
-        for file_path in sorted(files):
+        for file_path in one_by_one(sorted(files)):
             source = files[file_path]
             if "<form" not in source.lower():
                 continue
@@ -150,12 +151,12 @@ class HtmlFormReader:
         if "action" not in attrs:
             return
         parsed = _split_action(attrs["action"])
-        if parsed == "ignore":
-            return
-        if parsed == "dynamic":
-            result.gaps.append(Gap(side="call", reason="dynamic_url", repo=repo, file=file_path, line=start, line_end=end, detail="form action"))
-            return
-        if parsed == "relative":
+        if isinstance(parsed, str):
+            if parsed == "ignore":
+                return
+            if parsed == "dynamic":
+                result.gaps.append(Gap(side="call", reason="dynamic_url", repo=repo, file=file_path, line=start, line_end=end, detail="form action"))
+                return
             result.gaps.append(
                 Gap(side="call", reason="relative_url", repo=repo, file=file_path, line=start, line_end=end, path=attrs["action"].strip(), detail="form action")
             )
