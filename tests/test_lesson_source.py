@@ -26,14 +26,14 @@ from kagkit.application.lesson_index_uc import FromFiles, LessonsIndexed, index_
 from kagkit.application.review_uc import add_review_verdict, promote_row  # noqa: E402
 from kagkit.domain.lesson_files import MOST_BYTES, NOT_PRIVATE, lesson_id  # noqa: E402
 from kagkit.domain.model import Anchor, DriftStatus, Locator, Source  # noqa: E402
-from scripts import add_source, build, check, fetch, ingest, pack as pack_script, query, refresh, sync, update  # noqa: E402
+from scripts import add_source, build, check, fetch, ingest, init, log, pack as pack_script, query, refresh, sync, update  # noqa: E402
 from scripts._wiring import load_kb_context, make_evidence_adapters, make_vcs_by_kind  # noqa: E402
 from tests.hashes import sha_of  # noqa: E402
 from tests.hosted import use_host  # noqa: E402
 from tests.invented_keys import github_token  # noqa: E402
 from tests.links_here import LINKS, NO_LINKS  # noqa: E402
 from tests.test_fresh_read import commit_push, git  # noqa: E402
-from tests.test_log_index import FULL, LogCase  # noqa: E402
+from tests.test_log_index import DAY, FULL, LogCase  # noqa: E402
 
 FIRST = "- Try a quokkaweek first\n  because: the refund day was wrongbat. files: src/refund.py · 2026-12-14 · used 1\n"
 SECOND = "- Count the plumdays twice\n  because: a feast fell on a pearnight · 2026-12-15 · used 0\n"
@@ -401,20 +401,46 @@ class RowsOfLessons(LessonCase):
         self.assertEqual((told.new, told.changed, told.lessons), (0, 0, 2))
         self.assertEqual(self.dumps(), before)
 
-    def test_the_line_of_the_log_with_the_same_sentence_is_tied_and_keeps_its_row(self) -> None:
+    def test_a_line_of_the_log_with_the_same_sentence_is_a_copy_as_long_as_the_file_is_read(self) -> None:
         self.write("# 2026-12-14\n\n## 교훈\n- [shop] a day was short -> Try a  quokkaweek first (by: person) ^l2x6\n- [shop] other -> Another one (by: person) ^l2x7\n")
         self.index()
         line = self.nodes()["l2x6"]
-        self.assertEqual(self.one().in_log, 1)
-        tie = (f"lesson.shop-lessons.{lesson_id('Try a quokkaweek first')}", "same_as", "log.2026-12-14.l2x6")
-        self.assertEqual(self.ties(), {tie})
-        self.assertEqual(self.nodes()["l2x6"], line)
-        self.index()  # the lines of the log say nothing of this tie, and leave it
-        self.assertEqual(self.ties(), {tie})
+        found = self.index_files()
+        self.assertEqual((found.copies, found.sources[0].in_log), (("log.2026-12-14.l2x6",), 1))
+        self.assertEqual((self.ties(), self.nodes()["l2x6"]), (set(), line))  # nothing of it is stored
+        self.put(FIRST.replace("because: ", f"because: [overruled by {lesson_id('Count the plumdays twice')}] ") + SECOND)
+        self.assertEqual(self.index_files().copies, ("log.2026-12-14.l2x6",))  # a copy does not bring an overruled lesson back
+        away = self.tmp / "away.md"
+        self.file.rename(away)
+        found = self.index_files()
+        away.rename(self.file)
+        self.assertEqual((found.copies, found.sources[0].in_log), ((), 0))  # now the line is the only one that can be read
         self.write(self.read().replace("quokkaweek", "whole month"))
         self.index()
-        self.assertEqual(self.one().in_log, 0)
-        self.assertEqual(self.ties(), set())
+        self.assertEqual(self.index_files().copies, ())
+
+    def test_a_wiki_of_the_pack_before_this_kind_opens_and_keeps_its_rows_without_a_migration(self) -> None:
+        before = self.tmp / "before"
+        shutil.copytree(ROOT / "packs" / "work-log", before)
+        for name, old, new in (
+            ("types.toml", 'happened = "text?", next_time = "text?", held_by = "text?"', 'happened = "text", next_time = "text"'),
+            ("evidence.toml", "[kinds.lessons]", None), ("extract.toml", "[[chunkers]]\nname = \"lessons\"", None)):
+            text = (before / name).read_text(encoding="utf-8")
+            self.assertEqual(text.count(old), 1, name)
+            (before / name).write_text(text.replace(old, new) if new else text[:text.index(old)], encoding="utf-8")
+        old_kb = self.tmp / "old"
+        remember(before, outside_fact(old_kb))
+        self.run_ok(init, "--pack", str(before), "--kb", str(old_kb), "--name", "old", "--visibility", "private")
+        (old_kb / "log").mkdir()
+        (old_kb / "log" / DAY).write_text(FULL, encoding="utf-8")
+        self.run_ok(log, "index", "--kb", str(old_kb))
+        rows = {p.name: p.read_bytes() for p in (old_kb / "dumps").rglob("*.sql")}
+        toml = old_kb / "kb.toml"
+        line = next(one for one in toml.read_text(encoding="utf-8").splitlines() if one.startswith("pack"))
+        toml.write_text(toml.read_text(encoding="utf-8").replace(line, 'pack = "packs/work-log"'), encoding="utf-8")
+        self.run_ok(log, "index", "--kb", str(old_kb))
+        self.run_ok(check, "--kb", str(old_kb))
+        self.assertEqual({p.name: p.read_bytes() for p in (old_kb / "dumps").rglob("*.sql")}, rows)
 
     def test_what_a_person_confirmed_stays_until_the_lesson_says_something_else(self) -> None:
         self.one()

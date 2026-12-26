@@ -18,7 +18,7 @@ from kagkit.adapters.file_lock import try_lock  # noqa: E402
 from kagkit.adapters.lesson_change import change_lesson_file, lock_of  # noqa: E402
 from kagkit.domain import lesson_files  # noqa: E402
 from kagkit.domain.lesson_files import (  # noqa: E402
-    WrongLesson, lesson_id, new_lesson, read_lessons, with_lesson, with_one_more_use, with_overruled,
+    WrongLesson, copies, lesson_id, new_lesson, read_lessons, with_lesson, with_one_more_use, with_overruled,
 )
 from tests.effort import grows_with_the_size_only  # noqa: E402
 
@@ -102,6 +102,17 @@ class TestReading(unittest.TestCase):
         self.assertEqual((found.lessons, len(found.unread)), ((), 1))
         with self.assertRaises(WrongLesson):
             with_lesson("- x\n".encode("utf-16"), new_lesson("a", "b", "2026-12-26"))
+
+
+class TestCopiesInTheLog(unittest.TestCase):
+    def test_a_line_with_the_sentence_of_a_lesson_is_its_copy_whatever_it_says_beside_it(self) -> None:
+        lessons = read_lessons(raw(
+            "- Try a long  week first\n  because: a day was short · 2026-12-14 · used 0\n"
+            "- Take the utc day\n  because: [overruled by 9c01ab] a month was short · 2026-12-15 · used 0\n")).lessons
+        said = {"a": "Try a long week first", "b": " Try  a long week first ", "c": "Take the utc day", "d": "Try a long week", "e": ""}
+        self.assertEqual(copies(said, lessons), {"a": lessons[0].id, "b": lessons[0].id, "c": lessons[1].id})
+        self.assertEqual(copies(said, lessons[1:]), {"c": lessons[1].id})  # the first file is away
+        self.assertEqual(copies(said, ()), {})
 
 
 class TestForeignFiles(unittest.TestCase):

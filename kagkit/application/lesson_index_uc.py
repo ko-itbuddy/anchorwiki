@@ -13,7 +13,7 @@ from kagkit.application.locking import locks_dumps
 from kagkit.application.log_index_uc import CannotIndex, refuse_torn, with_blocks
 from kagkit.application.sources import own_sources, resolve_source
 from kagkit.domain.chunking import RawChunk, chunk_lessons
-from kagkit.domain.lesson_files import LESSONS, Lesson, read_lessons
+from kagkit.domain.lesson_files import LESSONS, Lesson, copies, read_lessons
 from kagkit.domain.log_lines import LESSON, PERSON, Drawn
 from kagkit.domain.model import TOOL_CHECKED, Change, Rows, canonical_json, row_pk_tuple
 from kagkit.domain.not_seen import FOLDER_AWAY
@@ -22,7 +22,7 @@ from kagkit.domain.personal_data import looks_like
 from kagkit.domain.row_hash import compute_row_sha256, row_key_for_row
 from kagkit.ports.protocols import DumpCodec, EvidenceAdapter, RowChecker, VersionControl, WorkspaceFS
 
-CORRECTS, SAME_AS = "corrects", "same_as"
+CORRECTS = "corrects"
 OF_A_FILE, OF_A_LINE = "lesson.", "log."  # what the ids of the rows begin with
 At = tuple[str, int, str]  # file, line, and what is said about it
 
@@ -51,6 +51,7 @@ class FromFiles:
 @dataclass(frozen=True)
 class LessonsIndexed:
     sources: tuple[FromFiles, ...] = ()
+    copies: tuple[str, ...] = ()  # lines of the log that only repeat one of these lessons; no row says so
     kept: tuple[str, ...] = ()  # ties that no file says any more, but that were reviewed
     refused: tuple[str, ...] = ()
 
@@ -160,8 +161,8 @@ def _one_each(read: _Read, placed: Iterable[_Placed]) -> None:
         read.twice += [(one.file, one.lesson.line, newest.at) for one in same if one is not newest]
 
 
-def _draw(reads: Sequence[_Read], lines: Mapping[str, Sequence[str]]) -> list[Drawn]:
-    """The rows that the files say. `lines`: sentence -> the lines of the log that say the same."""
+def _draw(reads: Sequence[_Read]) -> list[Drawn]:
+    """The rows that the files say."""
     by_id: dict[str, list[_Placed]] = {}
     for read in reads:
         for lesson_id, one in read.counted.items():
@@ -188,13 +189,7 @@ def _draw(reads: Sequence[_Read], lines: Mapping[str, Sequence[str]]) -> list[Dr
         add("node", {
             "id": one.node, "type": LESSON, "label": f"lesson {lesson.id}", "summary": "",
             "attrs_json": canonical_json({key: value for key, value in attrs.items() if value or key == "project"})}, one, lesson.by_user)
-        for line in lines.get(_as_said(lesson.sentence), ()):
-            add("edge", {"src": one.node, "rel": SAME_AS, "dst": line}, one, True)
     return drawn
-
-
-def _as_said(sentence: str) -> str:
-    return " ".join(sentence.split())
 
 
 def _indexed(rows: Rows, reads: Sequence[_Read], pack: Pack, check_rows: RowChecker) -> tuple[Rows, LessonsIndexed]:
@@ -202,11 +197,7 @@ def _indexed(rows: Rows, reads: Sequence[_Read], pack: Pack, check_rows: RowChec
     for proof in rows.table("evidence"):
         evidence.setdefault(str(proof["row_key"]), []).append(proof)
     known = {str(n["id"]): n for n in rows.table("node") if n["type"] == LESSON}
-    lines: dict[str, list[str]] = {}
-    for node, row in known.items():
-        if node.startswith(OF_A_LINE):
-            lines.setdefault(_as_said(str(json.loads(row["attrs_json"]).get("next_time") or "")), []).append(node)
-    wanted = _draw(reads, lines)
+    wanted = _draw(reads)
     changes: list[Change] = []
     changed: set[str] = set()
     for item in wanted:
@@ -224,25 +215,25 @@ def _indexed(rows: Rows, reads: Sequence[_Read], pack: Pack, check_rows: RowChec
     updated, result = apply_gateway_changes(rows, changes, pack, check_rows, by_tool=True)
     if not result.ok:
         raise CannotIndex(result.error)
-    said = {str(item.row["src"]) for item in wanted if item.table == "edge" and item.row["rel"] == SAME_AS}
+    said = {node: str(json.loads(row["attrs_json"]).get("next_time") or "") for node, row in known.items() if node.startswith(OF_A_LINE)}
+    again = copies(said, (one.lesson for read in reads for one in read.counted.values()))
     files_of = {
         key.removeprefix("node:"): {str(json.loads(e["locator_json"]).get("doc_id")) for e in items}
         for key, items in evidence.items() if key.startswith(f"node:{OF_A_FILE}")}
-    return updated, LessonsIndexed(tuple(_told(read, known, changed, said, files_of) for read in reads), tuple(kept))
+    return updated, LessonsIndexed(tuple(_told(read, known, changed, set(again.values()), files_of) for read in reads), tuple(sorted(again)), tuple(kept))
 
 
 def _unsaid(rows: Rows, wanted: set[str], here: set[str]) -> tuple[list[tuple[dict[str, Any], str]], list[str]]:
     """Ties that a lesson which is there does not say any more. They go; a reviewed one stays."""
-    says = {CORRECTS: "dst", SAME_AS: "src"}  # which end of a tie is the lesson whose lines say it
     found = [
         (row, key) for row in rows.table("edge")
-        if row["origin"] == "extract" and row["rel"] in says and row[says[row["rel"]]] in here
+        if row["origin"] == "extract" and row["rel"] == CORRECTS and row["dst"] in here  # the lesson that is overruled says it
         and (key := row_key_for_row("edge", row)) not in wanted]
     reviewed = {str(r["row_key"]) for r in rows.table("review")}
     return [item for item in found if item[1] not in reviewed], sorted(key for _, key in found if key in reviewed)
 
 
-def _told(read: _Read, known: Mapping[str, Any], changed: set[str], said: set[str], files_of: Mapping[str, set[str]]) -> FromFiles:
+def _told(read: _Read, known: Mapping[str, Any], changed: set[str], copied: set[str], files_of: Mapping[str, set[str]]) -> FromFiles:
     nodes = [one.node for one in read.counted.values()]
     written = [node for node in nodes if f"node:{node}" in changed]
     begins = f"{OF_A_FILE}{read.source['name']}."
@@ -252,6 +243,6 @@ def _told(read: _Read, known: Mapping[str, Any], changed: set[str], said: set[st
     return FromFiles(
         name=str(read.source["name"]), files=len(read.files), lessons=len(nodes),
         overruled=sum(bool(one.lesson.overruled_by) for one in read.counted.values()),
-        new=sum(node not in known for node in written), changed=sum(node in known for node in written), in_log=sum(node in said for node in nodes),
+        new=sum(node not in known for node in written), changed=sum(node in known for node in written), in_log=len(copied & read.counted.keys()),
         left_out=tuple(sorted(read.left_out)), twice=tuple(sorted(read.twice)), not_read=tuple(sorted(read.not_read.items())),
         gone=tuple(sorted(gone)))

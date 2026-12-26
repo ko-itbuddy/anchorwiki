@@ -10,6 +10,7 @@ looks like a lesson and cannot be read is told with its line. A hook loads this 
 from __future__ import annotations
 
 import hashlib
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, replace
 
 from kagkit.domain.redaction import find_values
@@ -81,6 +82,20 @@ def is_lesson_file(name: str) -> bool:
 def lesson_id(sentence: str) -> str:
     """The marks in skills and in `[overruled by ..]` name a lesson by it."""
     return hashlib.sha1(sentence.strip().encode("utf-8", "surrogateescape"), usedforsecurity=False).hexdigest()[:ID_LETTERS]
+
+
+def _as_said(sentence: str) -> str:
+    return lesson_id(" ".join(sentence.split()))
+
+
+def copies(said: Mapping[str, str], lessons: Iterable[Lesson]) -> dict[str, str]:
+    """Which lines of the log only repeat a lesson of a file: line -> id of that lesson. `said`: line -> what it says to do next time.
+
+    `lessons`: all of the files that were read, also the overruled ones, or a copy would bring those back. Nobody stores this: with the
+    file away its copy is the only one that can be read.
+    """
+    here = {_as_said(one.sentence): one.id for one in lessons}
+    return {line: here[key] for line, sentence in said.items() if (key := _as_said(sentence)) in here}
 
 
 def _is_reason(line: str) -> bool:
