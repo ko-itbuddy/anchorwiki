@@ -30,7 +30,7 @@ from kagkit.domain.personal_data import Settings, document_of, find_personal
 from kagkit.domain.pieces import Piece, cut_elsewhere, new_personal_data, rule_of, without_sensitive
 from kagkit.domain.read_from import with_branch
 from kagkit.domain.redaction import Refusal, find_values, is_code_path
-from kagkit.domain.stand_in import IN_THE_CLOUD, LFS_POINTER, in_the_cloud, is_lfs_pointer
+from kagkit.domain.stand_in import IN_THE_CLOUD, LFS_POINTER, annex_pointer_message, in_the_cloud, is_annex_pointer, is_lfs_pointer, is_pointer
 from kagkit.ports.protocols import CodeEvidence, EvidenceAdapter, VersionControl, WorkspaceFS, of_code
 
 # Which part of a chunk's locator names its file; the chunks of other kinds name an act or a page.
@@ -116,13 +116,13 @@ class StoredPieces:
     def had_text(self, source: str, names_file: str, file: str, pointer: str) -> bool:
         """Whether the real text of this file was read before. A pointer that was always one is stored as it is; where the stored text is
         not here, only its hash can say that it was this `pointer`."""
-        def is_pointer(piece: Piece) -> bool:
+        def is_pointer_piece(piece: Piece) -> bool:
             if piece["text"] is None:
                 return bool(json.loads(str(piece["anchor_json"])).get("sha256") == sha256_text(pointer.strip()))
-            return is_lfs_pointer(piece["text"])
+            return is_pointer(piece["text"])
 
         return any(
-            c["source"] == source and json.loads(str(c["locator_json"])).get(names_file) == file and not is_pointer(c)
+            c["source"] == source and json.loads(str(c["locator_json"])).get(names_file) == file and not is_pointer_piece(c)
             for c in self.rows.table("chunk"))
 
 
@@ -221,6 +221,9 @@ def cut_files(
             continue
         if is_lfs_pointer(text) and stored.had_text(src.name, NAMES_FILE.get(kind, ""), file, text):
             not_here[file] = LFS_POINTER
+            continue
+        if is_annex_pointer(text):
+            not_here[file] = annex_pointer_message(file)
             continue
         _cut_file(cutting, stored, at, file, rule.strategy, text)
     cutting.tell_closed(src.name, closed)

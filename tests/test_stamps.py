@@ -22,6 +22,7 @@ from kagkit.adapters.change_time import changed_ns  # noqa: E402
 from kagkit.adapters.store import stamps  # noqa: E402
 from kagkit.adapters.store.file_tables import DumpFile, keep_stamps  # noqa: E402
 from kagkit.adapters.store.rows import Writing, make_tables  # noqa: E402
+from kagkit.domain.table_files import path_of, staged_as  # noqa: E402
 
 SECOND = 1_000_000_000
 TICK = 100  # ns: the disks of Windows count in this step, so a time that differs by less is the same time there
@@ -251,6 +252,27 @@ class StampsTest(unittest.TestCase):
             return
         with self.assertRaisesRegex(ValueError, "is a link"):
             now()
+
+    def test_staged_retries_until_coarse_clock_passes_step(self) -> None:
+        staged_path = self.base / staged_as(path_of("node"))
+        staged_path.parent.mkdir(parents=True, exist_ok=True)
+        staged_path.write_bytes(b"one\n")
+        os.utime(staged_path, ns=(THEN, THEN))
+        ticks = iter([THEN + 5_000_000, THEN + 16_000_000, THEN + 19_000_000, THEN + stamps._STEP])
+        with mock.patch.object(stamps.time, "sleep") as slept:
+            found = stamps.staged(self.base, {"node": stamps.blob_of(b"one\n")}, lambda: next(ticks))
+        self.assertEqual(slept.call_count, 3)
+        self.assertTrue(found["node"].trusted)
+
+    def test_staged_stops_waiting_when_clock_stalls(self) -> None:
+        staged_path = self.base / staged_as(path_of("node"))
+        staged_path.parent.mkdir(parents=True, exist_ok=True)
+        staged_path.write_bytes(b"one\n")
+        os.utime(staged_path, ns=(THEN, THEN))
+        with mock.patch.object(stamps.time, "sleep") as slept:
+            found = stamps.staged(self.base, {"node": stamps.blob_of(b"one\n")}, lambda: THEN + 1_000_000)
+        self.assertEqual(slept.call_count, 10)
+        self.assertFalse(found["node"].trusted)
 
 
 if __name__ == "__main__":

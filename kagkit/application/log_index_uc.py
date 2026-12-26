@@ -41,8 +41,21 @@ LINES = "doc_lines"
 SOURCE = "log"  # the name and the folder of a log that nobody registered yet
 
 
+FIRST_BULK_LINES = 5
+
+
 class CannotIndex(ValueError):
     """Nothing was written into the knowledge base."""
+
+
+class NeedsIdWrite(CannotIndex):
+    """An existing unnumbered log would get ^id marks on every line; wait for explicit consent."""
+
+    def __init__(self, files: int, lines: int, docs: tuple[str, ...]) -> None:
+        super().__init__(
+            f"{lines} line(s) across {files} file(s) have no id yet; writing ^id at line ends may break another program reading them"
+        )
+        self.files, self.lines, self.docs = files, lines, docs
 
 
 @dataclass(frozen=True)
@@ -241,6 +254,7 @@ def index_log(
     new_id: Callable[[], str],
     look_up: LookUp | None = None,
     today: str = "",
+    write_ids: bool = False,
 ) -> Indexed:
     """Every readable line of the log becomes its rows; the others are named. The same lines again change nothing."""
     if torn := [p for p in fs.list_files(dump_dir, "*.sql") if conflict_line(fs.read_bytes(p).decode("utf-8", "replace"))]:
@@ -249,7 +263,7 @@ def index_log(
     with codec.look(dump_dir) as seen:  # git is asked for much here: the change opens after it
         updated, found = _indexed(
             fs, codec, pack, check_rows, vcs_by_kind, evidence_adapters, seen.everything(),
-            kb_dir=kb_dir, new_id=new_id, look_up=look_up, today=today)
+            kb_dir=kb_dir, new_id=new_id, look_up=look_up, today=today, write_ids=write_ids)
         mark = seen.mark()
     with codec.change(dump_dir) as unit:
         unit.become(updated, of=mark)
@@ -269,6 +283,7 @@ def _indexed(
     new_id: Callable[[], str],
     look_up: LookUp | None,
     today: str,
+    write_ids: bool = False,
 ) -> tuple[Rows, Indexed]:
     """(the rows that the log makes of the stored ones, what to tell of it). New ids are written into the files of the log."""
     source = source_of(stored, pack)
@@ -282,7 +297,11 @@ def _indexed(
 
     days, lines, wrong = read()
     in_kb = {str(n["id"]) for n in stored.table("node") if n["type"] in TYPES and str(n["id"]).startswith("log.")}
-    taken = {i.rpartition(".")[2] for i in in_kb} | {x.line_id for day in days for x in day.lines} | {i for day in days for i in day.left_out}
+    missing = [line for line in lines if not line.line_id]
+    missing_docs = tuple(sorted({line.doc for line in missing}))
+    if not write_ids and not in_kb and lines and len(missing) == len(lines) and (len(missing_docs) >= 2 or len(missing) >= FIRST_BULK_LINES):
+        raise NeedsIdWrite(len(missing_docs), len(missing), missing_docs)
+    taken = ({i.rpartition(".")[2] for i in in_kb} | {x.line_id for day in days for x in day.lines} | {i for day in days for i in day.left_out}) - {""}
     new_ids = _give_ids(fs, folder, log.texts, lines, taken, new_id)
     if new_ids:
         days, lines, wrong = read()

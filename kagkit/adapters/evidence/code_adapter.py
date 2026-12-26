@@ -10,7 +10,7 @@ from typing import Any
 
 from kagkit.adapters.call_graph.plain_code import without_comments
 from kagkit.adapters.vcs import git_facts
-from kagkit.adapters.call_graph.definitions import defined_in, definitions_in, has_definitions
+from kagkit.adapters.call_graph.definitions import defined_in, definitions_with_reason, has_definitions
 from kagkit.adapters.lsp.definitions import ServerDefinitions
 from kagkit.adapters.vcs.git_vcs import GitVersionControl
 from kagkit.domain.not_seen import why_unreadable
@@ -176,27 +176,37 @@ class CodeEvidenceAdapter:
         return told
 
     def definitions(
-        self, src: Source, commit: str, paths: list[str]
+        self, src: Source, commit: str, paths: list[str], *, limit: bool = True
     ) -> dict[str, dict[tuple[str, str], tuple[int, ...]] | None]:
-        """path -> (function | class, name) -> first line of each definition. None: nobody looked, `definitions_in` says why.
+        """path -> (function | class, name) -> first line of each definition. None: nobody looked, `definitions_with_reason` says why.
 
         A file that is not in the commit holds nothing. Of a commit that cannot be read, nobody looked into any file.
         """
+        return self.definition_reasons(src, commit, paths, limit=limit)[0]
+
+    def definition_reasons(
+        self, src: Source, commit: str, paths: list[str], *, limit: bool = True
+    ) -> tuple[dict[str, dict[tuple[str, str], tuple[int, ...]] | None], dict[str, str]]:
+        """Like `definitions`, paired with a reason for each path whose value is None."""
         read = [p for p in paths if has_definitions(p)]
         found: dict[str, dict[tuple[str, str], tuple[int, ...]] | None] = {p: {} for p in paths}
+        reasons: dict[str, str] = {}
         try:
             self.vcs.prefetch(src, commit, read)
             self.vcs.blob_sha(src, commit, "")
         except (RuntimeError, OSError):
-            return {**found, **dict.fromkeys(read)}
+            return {**found, **dict.fromkeys(read)}, dict.fromkeys(read, "unreadable")
         for path in read:
             try:
-                found[path] = definitions_in(path, self.vcs.show(src, commit, path))
+                found[path], why = definitions_with_reason(path, self.vcs.show(src, commit, path), limit=limit)
+                if why:
+                    reasons[path] = why
             except FileNotFoundError:
                 continue
             except (RuntimeError, OSError, ValueError):
                 found[path] = None
-        return found
+                reasons[path] = "unreadable"
+        return found, reasons
 
     def anchor(self, src: Source, loc: Locator) -> Anchor:
         requested = str(loc.data.get("commit") or "").strip()

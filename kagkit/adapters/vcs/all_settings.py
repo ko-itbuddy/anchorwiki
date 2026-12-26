@@ -65,10 +65,17 @@ def _one(key: str, value: str) -> list[str]:
     ]
 
 
+def _is_annex_metadata(key: str) -> bool:
+    low = key.lower()
+    return low.startswith("annex.") or (low.startswith("remote.") and low.rpartition(".")[2].startswith("annex-"))
+
+
 def everything(settings: Sequence[tuple[str, str]], places: Iterable[str]) -> tuple[str, str]:
     """The text, and why it is too much to be accepted on a screen, or ""."""
     first = [pair for pair in settings if starts_something(*pair)]
-    others = [pair for pair in settings if not starts_something(*pair)]
+    rest = [pair for pair in settings if not starts_something(*pair)]
+    annex_meta = [pair for pair in rest if _is_annex_metadata(pair[0])]
+    others = [pair for pair in rest if not _is_annex_metadata(pair[0])]
     places = [_line(place) for place in places]
     count = len(settings) + len(places)
     if count > MOST:
@@ -78,6 +85,7 @@ def everything(settings: Sequence[tuple[str, str]], places: Iterable[str]) -> tu
     blocks = (
         ("These can start a program on this computer, or lead git to another place:", [line for pair in first for line in _one(*pair)]),
         ("Its git folder is not only its own:", places),
+        ("git-annex metadata settings (no program is started by these):", [line for pair in annex_meta for line in _one(*pair)]),
         ("Other settings (it is not known what each of them does):", [line for pair in others for line in _one(*pair)]),
     )
     text = "\n".join(line for title, lines in blocks if lines for line in (title, *lines))

@@ -222,6 +222,37 @@ class TestReading(unittest.TestCase):
         self.assertEqual(definitions.definitions_in("a.py", "def ("), {})
         self.assertEqual([definitions.has_definitions(p) for p in ("a.py", "b.blade.php", "c.kt", "d.vue")], [True, False, False, True])
 
+    def test_reasons_and_no_size_limit_option(self) -> None:
+        large_py = "a = 1\n" * 40_000 + "def tail():\n    return 1\n"
+        self.assertEqual(definitions.definitions_with_reason("big.py", large_py), (None, "too_large"))
+        found, reason = definitions.definitions_with_reason("big.py", large_py, limit=False)
+        self.assertEqual(reason, "")
+        self.assertIn(("function", "tail"), found or {})
+        self.assertEqual(definitions.definitions_with_reason("deep.java", "class A{" * 101 + "}" * 101), (None, "too_deep"))
+        self.assertEqual(definitions.definitions_with_reason("many.vue", "<script>" * 21), (None, "too_many_scripts"))
+        with mock.patch.object(definitions, "parse_code", side_effect=MissingParsers("none")):
+            self.assertEqual(definitions.definitions_with_reason("a.java", PRICE), (None, "missing_parser"))
+
+    def test_follow_renames_checks_duplicates_in_large_file(self) -> None:
+        from kagkit.adapters.evidence.code_adapter import CodeEvidenceAdapter
+        from kagkit.application.follow_renames_uc import _several
+        from kagkit.domain.model import Source
+
+        seen_limits: list[bool] = []
+
+        class FakeAdapter(CodeEvidenceAdapter):
+            def __init__(self) -> None:
+                pass
+
+            def definitions(self, src, commit: str, paths: list[str], *, limit: bool = True):
+                seen_limits.append(limit)
+                return {p: {("function", "dup"): (1, 200)} for p in paths}
+
+        src = Source(name="app", kind="code", location="/tmp/app")
+        ev = {"source": "app", "kind": "code", "locator_json": '{"path": "big.py"}', "anchor_json": '{"commit": "abc"}'}
+        self.assertTrue(_several(FakeAdapter(), {"app": src}, ev, "dup"))
+        self.assertEqual(seen_limits, [False])
+
 
 if __name__ == "__main__":
     unittest.main()

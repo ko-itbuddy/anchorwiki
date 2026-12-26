@@ -41,7 +41,7 @@ _UNREAD_LIBRARY = "library-unread"
 # Kind of a row -> how a fall of its count is said.
 _COUNTED = {"route": "routes", "queue": "queues", "schedule": "schedules", "requests": "requests", "routes": "route handlers",
             "calls": "calls", "publishes": "sent messages", "consumes": "received messages", "uses_component": "uses of components"}
-_CALL_RELS = frozenset({"calls", "overrides", USES_COMPONENT})
+_CALL_RELS = frozenset({"calls", "overrides", USES_COMPONENT, "imports"})
 _MAP_TYPES = frozenset({*_THINGS, GAP})
 _OTHER_GAPS = frozenset({"ddl", "table", "db", FIELD})  # gap kinds that another command draws and settles
 _NOT_CURRENT = (DriftStatus.CHANGED, DriftStatus.GONE, DriftStatus.UNCHECKED)

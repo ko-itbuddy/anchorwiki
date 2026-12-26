@@ -46,7 +46,11 @@ Then ask like this.
 anc ask "where is the refund period checked?" --kb ../team-wiki/kb
 ```
 
-- **Windows:** there is no one-line install yet. Use `git clone` as in the [README](../../i18n/README.en.md#try-it-in-5-minutes), then run `uv run scripts/anc.py setup` in that folder to get `anc`.
+- **Windows (PowerShell):** install with one line below. You can read [install.ps1](../../../install.ps1) before you run it.
+  ```powershell
+  irm https://raw.githubusercontent.com/ko-itbuddy/anchorwiki/main/install.ps1 | iex
+  ```
+  Or use `git clone` as in the [README](../../i18n/README.en.md#try-it-in-5-minutes), then run `uv run scripts/anc.py setup` in that folder.
 - **Homebrew and winget:** not there yet. They are planned for later.
 - **The example knowledge bases:** a program installed this way holds no examples and no tests. To try an example, get [anchorwiki-examples](https://github.com/ko-itbuddy/anchorwiki-examples) and follow its README.
 

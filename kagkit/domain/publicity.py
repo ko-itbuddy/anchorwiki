@@ -117,6 +117,7 @@ def stop_text(address: Address, folders: Sequence[str], found: str, seen: Seen, 
     """What the person at the terminal reads when a push was stopped, in both languages of the guide."""
     names = ", ".join(f"{_printable(folder)}/" if folder else "./" for folder in folders)
     declare = "\n".join(f"        {line}" for line in commands.declare)
+    hint_ko = hint_en = ""
     if found == PUBLIC:
         what_ko = f"{address.shown} 는 누구나 읽을 수 있는 공개 저장소인데, 지식 베이스 {names} 는 공개라고 적혀 있지 않습니다."
         what_en = f"{address.shown} is a public repository, anyone can read it, and the knowledge base {names} is not declared public."
@@ -127,9 +128,15 @@ def stop_text(address: Address, folders: Sequence[str], found: str, seen: Seen, 
         what_en = f"could not find out whether {address.shown} is a public repository ({seen}). The knowledge base {names} is not declared public."
         first_ko = f"공개 저장소가 아닌 것을 알면 한 번만 답하세요. 다음부터는 묻지 않습니다:\n        {commands.not_public}"
         first_en = f"if you know that it is not public, say so once; it is not asked again:\n        {commands.not_public}"
+        if "no secure connection" in seen.trouble:
+            hint_ko = "\n참고: 사내 자가서명 인증서·프록시 환경이면 SSL_CERT_FILE에 사내 CA PEM을 지정하거나, 비공개 여부를 확인한 뒤 --not-public으로 등록하세요."
+            hint_en = "\nNote: for a self-signed corporate CA or TLS proxy, set SSL_CERT_FILE to your CA PEM, or confirm it is private and run --not-public."
+        elif address.guessed:
+            hint_ko = "\n참고: SSH 주소는 HTTPS 경로로 추정 조회합니다. Bitbucket Data Center(/scm/)나 비표준 포트는 404·리다이렉트로 멈출 수 있으니 비공개 확인 후 --not-public으로 등록하세요."
+            hint_en = "\nNote: SSH remotes are checked via a guessed HTTPS URL; services with /scm/ (such as Bitbucket Data Center) or custom ports may return 404/redirect—confirm it is private, then run --not-public."
     return f"""\
 AnchorWiki가 이 push를 멈췄습니다.
-무엇: {what_ko}
+무엇: {what_ko}{hint_ko}
 왜:   한 번 공개된 것은 되돌릴 수 없습니다. 오늘의 내용뿐 아니라 이력 전체가 올라갑니다.
 할 일(하나만):
       {first_ko}
@@ -138,7 +145,7 @@ AnchorWiki가 이 push를 멈췄습니다.
       이번 한 번만 알고 올리려면: git push --no-verify
 
 AnchorWiki stopped this push.
-What: {what_en}
+What: {what_en}{hint_en}
 Why:  what was public once cannot be taken back; the whole history goes up, not only today's rows.
 Do one:
       {first_en}

@@ -20,6 +20,7 @@ Git 저장소에 큰 바이너리·영상·디자인 원본·데이터셋을 직
 - **DDL·코드 소스**도 심볼릭 링크는 건너뛰므로 일반 Git 파일로 두고, 영상·이미지·원본 데이터 등 **대용량 자산 폴더(`assets/` 등)**에만 `git-annex`를 적용하세요.
 - AnchorWiki에는 대용량 파일 자체가 아니라 요약·목적·경로·원본 링크를 담은 문서만 등록해 검색하세요. (외부 드라이브/영상 주소 링크 근거는 이슈 `#127`, 로컬 미보유 `git-annex` 포인터 감지는 이슈 `#364`에서 다룹니다.)
 - **자격 증명은 Git에 넣지 마세요.** 액세스 키·비밀 키·`rclone.conf`는 환경 변수나 로컬 설정에만 둡니다.
+- **최초 1회 신뢰 승인(`anc trust`):** `git-annex`는 저장소 `.git/config`에 `annex.*`, `remote.*.annex-*`, `filter.annex.*` 키를 추가하므로 AnchorWiki의 `anc check`/`anc eval`/`anc update`가 `exit 4`(`not_trusted`)로 멈출 수 있습니다. 본인이나 사용 중인 도구가 쓴 설정인지 확인한 뒤 사람 터미널에서 `anc trust --kb <KB경로>`를 한 번 실행해 승인하세요(에이전트가 대신 승인하지 않습니다).
 
 ## 3. `git-annex` 설정 예시 (AWS S3 · NCP Object Storage · Google Drive)
 
@@ -89,6 +90,21 @@ git annex drop assets/demo-video.mp4                 # 사본 확인 후 로컬 
 ```
 
 `git annex drop`을 실행하기 전에 반드시 `git annex whereis`로 다른 원격에 사본이 남아 있는지 확인하세요.
+
+### Unity 등 게임 엔진 주의사항
+
+- **`unlocked` 모드에서 `Assets/` 내부 `git annex drop` 금지:** 파일을 비우면 약 100B 포인터 텍스트로 바뀌어 Unity 임포트 오류가 납니다. 쓰지 않는 에셋은 `Assets/` 바깥 아카이브 폴더(예: `ArchiveAssets/`)로 옮긴 뒤 `git annex drop`하세요.
+- **텍스트·엔진 메타 파일 제외:** `.gitattributes`에 아래 확장자를 `annex.largefiles=nothing`으로 고정해 일반 Git 추적을 유지하세요.
+
+```gitattributes
+*.meta annex.largefiles=nothing
+*.shader annex.largefiles=nothing
+*.hlsl annex.largefiles=nothing
+*.cginc annex.largefiles=nothing
+*.asmdef annex.largefiles=nothing
+*.cs annex.largefiles=nothing
+*.json annex.largefiles=nothing
+```
 
 ## 4. `Git LFS`와 `push_check` 훅 함께 쓰기
 

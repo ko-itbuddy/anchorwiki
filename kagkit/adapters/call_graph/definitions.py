@@ -16,17 +16,17 @@ _GRAMMARS = {
 _MOST_LETTERS, _MOST_BRACES, _MOST_SCRIPTS = 200_000, 100, 20
 
 
-def _takes_long(path: str, text: str) -> bool:
-    if len(text) > _MOST_LETTERS:
-        return True
-    if path.lower().endswith(".vue") and text.lower().count("<script") > _MOST_SCRIPTS:
-        return True
+def _why_takes_long(path: str, text: str, *, limit: bool = True) -> str:
+    if limit and len(text) > _MOST_LETTERS:
+        return "too_large"
+    if limit and path.lower().endswith(".vue") and text.lower().count("<script") > _MOST_SCRIPTS:
+        return "too_many_scripts"
     depth = 0
     for brace in filter("{}".__contains__, text):
         depth = depth + 1 if brace == "{" else max(0, depth - 1)
         if depth > _MOST_BRACES:
-            return True
-    return False
+            return "too_deep"
+    return ""
 
 
 def _suffix(path: str) -> str:
@@ -37,19 +37,27 @@ def has_definitions(path: str) -> bool:
     return _suffix(path) in _GRAMMARS and not path.endswith(".blade.php")
 
 
-def definitions_in(path: str, text: str) -> dict[tuple[str, str], tuple[int, ...]] | None:
-    """(function | class, name) -> first line of each definition; None when nobody looked: no parser, or a file too large or too deeply nested."""
+def definitions_with_reason(
+    path: str, text: str, *, limit: bool = True
+) -> tuple[dict[tuple[str, str], tuple[int, ...]] | None, str]:
+    """((function | class, name) -> first lines, reason). Reason is "" when the file was read;
+    otherwise one of "too_large", "too_many_scripts", "too_deep", "missing_parser"."""
     grammar = _GRAMMARS[_suffix(path)]
-    if _takes_long(path, text):
-        return None
+    if why := _why_takes_long(path, text, limit=limit):
+        return None, why
     if path.lower().endswith(".vue"):
         text, grammar = script_of(text)
     try:
         code = parse_code(path, text, grammar)
-    except (MissingParsers, MemoryError, RecursionError):
-        return None
+    except MissingParsers:
+        return None, "missing_parser"
+    except (MemoryError, RecursionError):
+        return None, "too_deep"
     except (ParseFailed, SyntaxError, ValueError) as error:
-        return None if isinstance(error.__cause__, RecursionError) else {}
+        if isinstance(error.__cause__, RecursionError):
+            return None, "too_deep"
+        return {}, ""
+
     def key(item: Definition) -> tuple[str, str]:
         return item.symbol.kind, item.symbol.qualname
 
@@ -61,7 +69,12 @@ def definitions_in(path: str, text: str) -> dict[tuple[str, str], tuple[int, ...
         if item.abstract and key(item) in whole:
             continue
         starts.setdefault(key(item), set()).add(item.symbol.line)
-    return {name: tuple(sorted(lines)) for name, lines in starts.items()}
+    return {name: tuple(sorted(lines)) for name, lines in starts.items()}, ""
+
+
+def definitions_in(path: str, text: str, *, limit: bool = True) -> dict[tuple[str, str], tuple[int, ...]] | None:
+    """(function | class, name) -> first line of each definition; None when nobody looked: no parser, or a file too large or too deeply nested."""
+    return definitions_with_reason(path, text, limit=limit)[0]
 
 
 def defined_in(path: str, text: str) -> tuple[Defined, ...] | None:

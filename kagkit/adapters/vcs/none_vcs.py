@@ -14,6 +14,17 @@ from kagkit.adapters.vcs.inside import inside
 from kagkit.adapters.vcs.source_files import read_text
 from kagkit.domain.model import Source
 from kagkit.domain.not_seen import FOLDER_CLOSED
+from kagkit.domain.stand_in import is_annex_pointer
+
+
+def _annex_link_target(path: Path) -> str:
+    if not path.is_symlink() or path.exists():
+        return ""
+    try:
+        target = os.readlink(path)
+    except OSError:
+        return ""
+    return target if is_annex_pointer(target) else ""
 
 
 class NoneVersionControl:
@@ -78,6 +89,10 @@ class NoneVersionControl:
 
     def show(self, src: Source, sha: str, rel_path: str) -> str:
         base = self._base(src)
+        if not isfile(base):
+            raw = base / rel_path
+            if raw.parent.resolve().is_relative_to(base) and (link_target := _annex_link_target(raw)):
+                return link_target
         target = base if isfile(base) else (base / rel_path).resolve()
         if not target.is_relative_to(base):
             raise ValueError(f"path leaves the source: {rel_path!r}")
@@ -117,8 +132,18 @@ class NoneVersionControl:
             return [base.name]
         if not isdir(base):
             return []
-        return sorted(
+        entries = list(self._below(base, []))
+        annex: list[Path] = []
+        rest: list[Path] = []
+        for p in entries:
+            if "__pycache__" not in p.parts and p.name != ".git" and p.parent.resolve().is_relative_to(base) and _annex_link_target(p):
+                annex.append(p)
+            else:
+                rest.append(p)
+        found = [
             p.relative_to(base).as_posix()
-            for p in inside(base, self._below(base, []))
+            for p in inside(base, rest)
             if p.is_file() and "__pycache__" not in p.parts and p.name != ".git"
-        )
+        ]
+        found += [p.relative_to(base).as_posix() for p in annex]
+        return sorted(found)

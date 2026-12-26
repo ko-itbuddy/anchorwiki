@@ -1,0 +1,10 @@
+[[rules]]
+kind = "title_words"
+node_types = ["gh_issue", "gh_pull", "gh_milestone", "gh_discussion", "gh_project"]
+
+[seed]
+"이슈" = { concept = "issue", phrase = "이슈" }
+"풀리퀘스트" = { concept = "pull_request", phrase = "PR" }
+"마일스톤" = { concept = "milestone", phrase = "마일스톤" }
+"디스커션" = { concept = "discussion", phrase = "디스커션" }
+"프로젝트" = { concept = "project", phrase = "프로젝트" }

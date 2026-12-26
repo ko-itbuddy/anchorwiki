@@ -106,3 +106,17 @@ needs = ["node"]
 command = ["node", "{home}/node_modules/pyright/langserver.index.js", "--stdio"]
 on_path = ["pyright-langserver", "--stdio"]
 version_from = ["pyright", "--version"]
+
+[servers.csharp]
+title = "C# Language Server"
+languages = ["csharp"]
+version = "0.28.0"
+license = "MIT"
+source = "https://api.nuget.org/v3-flatcontainer/csharp-ls/0.28.0/csharp-ls.0.28.0.nupkg"
+kind = "zip"
+sha256 = "8f815e4f22674106a8244beba07e4b4b062e31528e404aa8489312effb8c0e0c"
+size = 21643814
+needs = ["dotnet"]
+command = ["dotnet", "{home}/tools/net10.0/any/CSharpLanguageServer.dll"]
+on_path = ["csharp-ls"]
+version_flag = "--version"

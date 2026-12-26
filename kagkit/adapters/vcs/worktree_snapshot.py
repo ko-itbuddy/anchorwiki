@@ -20,6 +20,7 @@ from typing import NoReturn
 from kagkit.adapters.cache.passing_folder import let_go, make_folder
 from kagkit.adapters.fs import within_reach
 from kagkit.adapters.vcs import git_facts, server_turns
+from kagkit.adapters.vcs.github_tip import GitHubTipLookup
 from kagkit.adapters.vcs.git_env import (
     _Repository,
     is_address,
@@ -36,6 +37,7 @@ from kagkit.domain.model import SourceUnreachableError, UntrustedRepositoryError
 from kagkit.domain.shell_words import quoted
 from kagkit.domain.signs import is_commit
 from kagkit.domain.told import one_line
+from kagkit.ports.protocols import RemoteTipLookup
 
 _TIMEOUT_SECONDS = 120
 # Lines of .lfsconfig that name no address: which files to load, and how many at once.
@@ -72,8 +74,9 @@ def _is_empty(folder: Path) -> bool:
 
 
 class GitWorktreeSnapshotter:
-    def __init__(self, warn: Callable[[str], None]) -> None:
+    def __init__(self, warn: Callable[[str], None], tip_lookup: RemoteTipLookup | None = None) -> None:
         self._warn = warn
+        self._tip_lookup: RemoteTipLookup = tip_lookup if tip_lookup is not None else GitHubTipLookup()
         self._trees: dict[tuple[Path, str], tuple[Path, str, str]] = {}
         self._default_branches: dict[Path, str] = {}
         self._created: list[tuple[Path, Path]] = []
@@ -90,6 +93,7 @@ class GitWorktreeSnapshotter:
         self._places: list[Path] = []  # the folders of all sources of the command
         self._branches_of: dict[Path, set[str]] = {}  # repository -> the branches its sources name
         self._in_use: dict[Path, set[str]] = {}  # repository -> the branches that run, as its sources have them written
+        self._refs_moved = False
 
     def _git(self, repo: Path, *args: str, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
         try:
@@ -435,7 +439,9 @@ class GitWorktreeSnapshotter:
                 running = [pool.submit(copy_context().run, lambda m=mine: [job() for job in m]) for mine in jobs.values()]
             for done in running:
                 done.result()
-        git_facts.forget()
+        if self._refs_moved:
+            git_facts.forget()
+            self._refs_moved = False
 
     def _note_in_use(self, in_use: Sequence[tuple[str, str]]) -> None:
         for location, branch in in_use:
@@ -474,6 +480,7 @@ class GitWorktreeSnapshotter:
         if not new:
             return
         with server_turns.alone(self._common_dir(repo)):
+            self._refs_moved = True
             cp = self._git(repo, *_FETCH, "origin", *new)
         if cp.returncode != 0:  # `_tip` tries what is read again, one branch at a time, and says why it cannot
             self._warn(one_line(f"{repo}: git fetch failed; the branch in use {', '.join(in_use)} is compared as it was fetched last: {cp.stderr.strip()}"))
@@ -505,7 +512,15 @@ class GitWorktreeSnapshotter:
         """Ask origin once for its default branch and the tips of `branches`; the error text, if any."""
         if repo in self._unreachable:
             return self._unreachable[repo]  # do not wait for the same remote twice
-        refs = [f"refs/heads/{b}" for b in branches if b]
+        explicit = [b for b in branches if b]
+        if explicit and len(explicit) == len(branches):
+            origin = self._setting(repo, "remote.origin.url") or ""
+            if found := self._tip_lookup.tips(origin, explicit):
+                if all(is_commit(found.get(b, "")) for b in explicit):
+                    for b in explicit:
+                        self._tips[(repo, b)] = found[b]
+                    return ""
+        refs = [f"refs/heads/{b}" for b in explicit]
         cp = self._git(repo, "ls-remote", "--symref", "origin", "HEAD", *refs)
         if cp.returncode != 0:
             self._unreachable[repo] = cp.stderr.strip() or f"git ls-remote exit {cp.returncode}"
@@ -580,6 +595,7 @@ class GitWorktreeSnapshotter:
                 f"+refs/heads/{b}:refs/remotes/origin/{b}" for b in in_use
                 if f"refs/heads/{b}" != merge and (there := tips.get(f"refs/heads/{b}")) and there != self._here(repo, f"refs/remotes/origin/{b}")]
             if cp.returncode == 0 and new:
+                self._refs_moved = True
                 cp = self._git(repo, *_FETCH, remote, *new)
             if cp.returncode != 0:
                 return unchecked
@@ -637,6 +653,7 @@ class GitWorktreeSnapshotter:
                 for left in (1, 0):
                     if tip and tip == self._here(repo, tracking):
                         break
+                    self._refs_moved = True
                     cp = self._git(repo, *fetch)
                     if cp.returncode == 0:
                         break

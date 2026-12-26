@@ -38,6 +38,7 @@ from kagkit.application.review_uc import (  # noqa: E402
     gap_fillers,
     next_review_item,
     partly_shown,
+    review_queue_summary,
     told_of_sessions,
     why_not_offered,
 )
@@ -189,14 +190,28 @@ def _next(ctx: KBContext, args: argparse.Namespace, rows: Rows, cut: frozenset[s
         print(json.dumps(draw_sample(rows), ensure_ascii=False, indent=2))
         return 0
     only = gap_fillers(rows) if args.filled else {args.row_key} if args.row_key else None
-    item = next_review_item(rows, only, also_confirmed=bool(args.row_key), but=cut if args.row_key else cut | unchecked_imports(rows, ctx.pack).keys())
+    but = cut if args.row_key else cut | unchecked_imports(rows, ctx.pack).keys()
+    waiting = len(cut if only is None else cut.intersection(only))
+    if args.count:
+        counts = review_queue_summary(rows, only, but=but, with_evidence=args.with_evidence)
+        print(json.dumps({
+            "total": counts.total,
+            "with_evidence": counts.with_evidence,
+            "without_evidence": counts.without_evidence,
+            "by_table": counts.by_table,
+            "waiting_other_kb": waiting,
+        }, ensure_ascii=False, indent=2, sort_keys=True))
+        return 0
+    item = next_review_item(rows, only, also_confirmed=bool(args.row_key), but=but, with_evidence=args.with_evidence)
     if item is None:
         print("ok review next none")
-        if waiting := len(cut if only is None else cut.intersection(only)):
+        if waiting:
             print(as_commands_for(ROOT, f"{waiting} row(s) wait: a part of their evidence tells of another knowledge base and is not shown, and a verdict counts for all of it. "
                   f"Repair what C18_other_kbs says first: uv run scripts/check.py --kb {quoted(args.kb)}{in_powershell(args.kb)}"))
             if args.row_key:
                 return 0
+        if args.with_evidence and (skipped := review_queue_summary(rows, only, but=but).without_evidence):
+            print(f"{skipped} row(s) skipped: empty evidence ([]). Run without --with-evidence to see them.")
         if args.row_key and (why := why_not_offered(rows, args.row_key)):
             print(why)
         if args.row_key and _changed_in(ctx, rows, {args.row_key}).rows:
@@ -245,6 +260,8 @@ def main(argv: list[str] | None = None) -> int:
     which.add_argument("--filled", action="store_true", help="only rows that were written to fill a gap of the map")
     which.add_argument("--row-key", help="only this row")
     which.add_argument("--sample", action="store_true", help="the row keys of up to 50 descriptions to review first")
+    p_next.add_argument("--count", action="store_true", help="print queue counts as JSON instead of one row")
+    p_next.add_argument("--with-evidence", "--skip-empty-evidence", dest="with_evidence", action="store_true", help="skip rows whose evidence list is empty")
 
     p_add = sub.add_parser("add", help="Append a reviewer verdict (3 rounds per row content)")
     p_add.add_argument("--row-key", required=True, help="Canonical row key (e.g. node:fn.x)")
@@ -260,6 +277,8 @@ def main(argv: list[str] | None = None) -> int:
     add_kb_option(p_changed)
 
     args = parser.parse_args(argv)
+    if args.cmd == "next" and args.count and (args.sample or args.row_key):
+        parser.error("--count does not go with --sample or --row-key")
     if args.cmd == "changed" and args.limit < 1:
         parser.error("--limit is 1 or more")
     try:

@@ -159,7 +159,7 @@ class QuestionTest(GitKBCase):
         self._write_kb_toml(ROOT / "packs" / "code-repo")
         self.register()
         # Three for each source say what of it is not committed; two say which SQL files git holds, as this wiki lacks some.
-        self.held_to(27, 2)
+        self.held_to(27, 1)
 
 
 if __name__ == "__main__":

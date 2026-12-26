@@ -23,7 +23,7 @@ MASK = "[masked]"
 
 _CODE_EXTENSIONS = (
     ".py", ".js", ".jsx", ".ts", ".tsx", ".java", ".kt", ".go", ".rs", ".rb",
-    ".php", ".swift", ".c", ".h", ".cpp", ".cs", ".html",
+    ".php", ".swift", ".c", ".h", ".cpp", ".cs", ".meta", ".unity", ".prefab", ".asset", ".html",
 )
 
 # A key ends with the keyword: `db_password` counts, `password_path` and `max_tokens` do not.
@@ -142,32 +142,50 @@ def _is_bare_literal(value: str) -> bool:
     return not re.match(r"(?:self|this|os|process|env|config|settings|args|ctx)\.", value)
 
 
+_KEY_HINTS = ("password", "passwd", "pwd", "secret", "token", "key")
+_TOKEN_HINTS = (
+    "AKIA", "ASIA", "ghp_", "gho_", "ghu_", "ghs_", "ghr_", "github_pat_",
+    "glpat-", "sk-", "sk_live_", "rk_live_", "figd_", "ATATT", "xox",
+    "AIza", "npm_", "hf_", "pypi-",
+)
+
+
 def find_values(text: str, *, code: bool = False) -> list[Finding]:
     """Sensitive spans in `text`. In code a bare word is a variable, so only comments count."""
+    if not text:
+        return []
     spans: list[tuple[int, int, str]] = []
-    for match in _PRIVATE_KEY.finditer(text):
-        spans.append((match.start(), match.end(), "private_key"))
-    for match in _TOKEN.finditer(text):
-        found_token = match.group(0)
-        if not (found_token.endswith("EXAMPLE") or re.search(r"[xX]{12,}", found_token)):
-            spans.append((match.start(), match.end(), "token_prefix"))
-    for pattern, kind in ((_URL_CREDENTIAL, "url_credential"), (_SQL_IDENTIFIED, "sql_password")):
-        for match in pattern.finditer(text):
+    if "PRIVATE KEY" in text:
+        for match in _PRIVATE_KEY.finditer(text):
+            spans.append((match.start(), match.end(), "private_key"))
+    if len(text) >= 15 and any(prefix in text for prefix in _TOKEN_HINTS):
+        for match in _TOKEN.finditer(text):
+            found_token = match.group(0)
+            if not (found_token.endswith("EXAMPLE") or re.search(r"[xX]{12,}", found_token)):
+                spans.append((match.start(), match.end(), "token_prefix"))
+    if "://" in text and "@" in text:
+        for match in _URL_CREDENTIAL.finditer(text):
             if _is_value(match.group("value")):
-                spans.append((*match.span("value"), kind))
-    for match in _QUOTED.finditer(text):
-        if _is_value(match.group("value")):
-            spans.append((*match.span("value"), "assignment"))
-    for match in _UNQUOTED_LINE.finditer(text):
-        lead = match.group("lead")
-        if code and "#" not in lead and "//" not in lead:
-            continue
-        if _is_bare_literal(match.group("value")):
-            spans.append((*match.span("value"), "assignment"))
-    if not code:
-        for match in _UNQUOTED_INLINE.finditer(text):
+                spans.append((*match.span("value"), "url_credential"))
+    low = text.lower()
+    if "identified" in low:
+        for match in _SQL_IDENTIFIED.finditer(text):
+            if _is_value(match.group("value")):
+                spans.append((*match.span("value"), "sql_password"))
+    if (":" in text or "=" in text) and any(hint in low for hint in _KEY_HINTS):
+        for match in _QUOTED.finditer(text):
+            if _is_value(match.group("value")):
+                spans.append((*match.span("value"), "assignment"))
+        for match in _UNQUOTED_LINE.finditer(text):
+            lead = match.group("lead")
+            if code and "#" not in lead and "//" not in lead:
+                continue
             if _is_bare_literal(match.group("value")):
                 spans.append((*match.span("value"), "assignment"))
+        if not code:
+            for match in _UNQUOTED_INLINE.finditer(text):
+                if _is_bare_literal(match.group("value")):
+                    spans.append((*match.span("value"), "assignment"))
 
     found: list[Finding] = []
     for start, end, kind in sorted(spans):
@@ -327,7 +345,12 @@ def _load(text: str) -> dict[str, Any]:
 
 def _keyed(key: str, value: str) -> bool:
     """A structured pair such as {"password": "..."} whose value alone looks harmless."""
-    return "\n" not in value and '"' not in value and bool(find_values(f'{key}="{value}"'))
+    if len(value) < 4 or "\n" in value or '"' in value:
+        return False
+    low = key.lower()
+    if not any(hint in low for hint in _KEY_HINTS):
+        return False
+    return bool(find_values(f'{key}="{value}"'))
 
 
 def mask_tree(value: Any, *, code: bool = False, key: str = "") -> Any:

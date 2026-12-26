@@ -198,6 +198,7 @@ def _preview(args: argparse.Namespace) -> int:
             if where:
                 found, left_out = _by_filter(ctx, view, where)
                 ids |= {one for one in found if asked_for or f"node:{one}" not in refuted}
+            view.stale.read(f"node:{old}" for old in ids)
             wrong = {old: str(entries[0]["status"]) for old in ids if (entries := view.stale.get(f"node:{old}"))}
     except ValueError as exc:
         if where:
