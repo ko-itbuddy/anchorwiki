@@ -1,0 +1,689 @@
+# Which subject each test file belongs to. One line for each file, in the order of the alphabet; a new test file gets its line here.
+# To read the list: uv run python tests/list_tests.py [GROUP]   To run a group: uv run python tests/verify.py --group GROUP
+
+[subjects.start]
+about = "Installing, starting and updating the program, and the four AI tools"
+files = [
+    "test_anc_speed",
+    "test_certificate_help",
+    "test_companions",
+    "test_company_network",
+    "test_debug_log",
+    "test_doctor",
+    "test_hook_commands",
+    "test_in_program",
+    "test_install_archive",
+    "test_install_sh",
+    "test_new_wikis",
+    "test_old_java_and_node",
+    "test_old_python",
+    "test_own_settings",
+    "test_plugin_alone",
+    "test_plugins_gemini_security",
+    "test_printed_advice_works",
+    "test_projection",
+    "test_reader_collab_skillshare",
+    "test_scripts_come_first",
+    "test_settings_have_an_effect",
+    "test_skill_examples_run",
+    "test_skill_static_first",
+    "test_skill_triggers",
+    "test_start",
+    "test_start_a_wiki",
+    "test_start_loads_no_reader",
+    "test_the_whole_way",
+    "test_update",
+    "test_upgrade_choices",
+    "test_version",
+    "test_what_a_release_brings",
+]
+
+[subjects.safety]
+about = "What must never happen: keys and private text that get out, strangers' programs that start, writes past the gate"
+files = [
+    "test_closed_files",
+    "test_closed_folder_inside",
+    "test_content_of_others_in_answers",
+    "test_copied_text",
+    "test_corp_push_check",
+    "test_every_output_is_masked",
+    "test_file_tables",
+    "test_gateway",
+    "test_guard",
+    "test_guard_on_windows",
+    "test_guard_report",
+    "test_guards_agree",
+    "test_guards_in_time",
+    "test_guards_read_commands",
+    "test_key_blocks",
+    "test_key_files",
+    "test_keys_stay_hidden",
+    "test_names_of_tools",
+    "test_on_path",
+    "test_only_a_person_says_so",
+    "test_opened_folder",
+    "test_passing_folder",
+    "test_patterns_end",
+    "test_personal_data",
+    "test_phpactor",
+    "test_plugin_guard",
+    "test_printed_commands",
+    "test_public_push",
+    "test_push_copied",
+    "test_quoted_originals",
+    "test_redaction",
+    "test_security_audit",
+    "test_source_address",
+    "test_state_from_git",
+    "test_stranger_answer",
+    "test_stranger_neighbours",
+    "test_terminal",
+    "test_trust",
+    "test_untrusted_folders",
+]
+
+[subjects.store]
+about = "The SQL files and the database: rows, numbers, rules, formats, several writers at once"
+files = [
+    "test_batches",
+    "test_cache",
+    "test_check_empty",
+    "test_check_lookup",
+    "test_codec_contract",
+    "test_commands_without_texts",
+    "test_dump_lines",
+    "test_ended_in_the_middle",
+    "test_following_store",
+    "test_hexagonal_swap",
+    "test_hidden_rows",
+    "test_id_migration",
+    "test_import_files",
+    "test_import_whole",
+    "test_index_number",
+    "test_last_copy",
+    "test_living_codec",
+    "test_living_database",
+    "test_living_unit",
+    "test_load_context_perf",
+    "test_local_text",
+    "test_many_at_once",
+    "test_many_sessions",
+    "test_migrate_one_line",
+    "test_migrations",
+    "test_missing_text",
+    "test_missing_text_said",
+    "test_models",
+    "test_move_answers",
+    "test_move_format",
+    "test_move_left",
+    "test_move_repairs",
+    "test_move_wiki",
+    "test_move_without_text",
+    "test_no_text_in_files",
+    "test_nothing_is_lost",
+    "test_numbers_in_sqlite",
+    "test_numbers_stay",
+    "test_one_wiki_one_cache",
+    "test_read_only_wiki",
+    "test_refused_rows",
+    "test_row_ids",
+    "test_row_uids",
+    "test_rows_contract",
+    "test_rows_first",
+    "test_rows_kept",
+    "test_rows_of_texts",
+    "test_rows_reach_the_files",
+    "test_rows_refused",
+    "test_same_reads",
+    "test_seeded_view",
+    "test_split",
+    "test_sql_files_in_parts",
+    "test_stored_text",
+    "test_sync_of_rows",
+    "test_texts",
+    "test_texts_come_back",
+    "test_texts_in_commands",
+    "test_uid_format",
+    "test_view_after_changes",
+    "test_view_reuse",
+    "test_writes_in_the_way",
+]
+
+[subjects.history]
+about = "Joining two branches with git, deleting, bringing back, and the times of rows"
+files = [
+    "test_date_options",
+    "test_dates_from_the_store",
+    "test_deletion",
+    "test_former_names",
+    "test_git_moves_the_rows",
+    "test_merge_follows_the_side",
+    "test_merge_keeps_what_was_written",
+    "test_merge_row_by_row",
+    "test_notes",
+    "test_numbers_of_two_branches",
+    "test_purge_takes_all_text",
+    "test_record_dates",
+    "test_refuted",
+    "test_refuted_address",
+    "test_removal",
+    "test_removed_text_is_cleared",
+    "test_renamed_definitions",
+    "test_rewritten_history",
+    "test_row_merge",
+    "test_row_times",
+    "test_rows_of_two_branches",
+    "test_series_of_changes",
+    "test_stamps",
+    "test_times_of_passages",
+    "test_verdicts_after_a_merge",
+]
+
+[subjects.sources]
+about = "Reading originals: git, folders, documents, passages, and whether they changed"
+files = [
+    "test_add_source",
+    "test_annex_and_offline",
+    "test_answer_without_git",
+    "test_blobs_here",
+    "test_branch_in_use",
+    "test_calls_into_submodules",
+    "test_changed_evidence",
+    "test_check_without_repository",
+    "test_code_that_is_not_utf8",
+    "test_committed_only",
+    "test_crossrepo_provenance_hardening",
+    "test_documents",
+    "test_empty_pieces",
+    "test_evidence_contract",
+    "test_evidence_from_its_own_file",
+    "test_fetch_freshness",
+    "test_file_that_cannot_be_read",
+    "test_files_not_in_git",
+    "test_first_search_code",
+    "test_first_search_cut",
+    "test_first_search_paths",
+    "test_first_search_places",
+    "test_first_search_rows",
+    "test_first_view_asks_once",
+    "test_folder_links",
+    "test_fresh_read",
+    "test_github_tip",
+    "test_ingest",
+    "test_ingest_without_text",
+    "test_keep_anchors",
+    "test_list_lines",
+    "test_log_known_repository",
+    "test_markdown_outline",
+    "test_messages_name_the_cause",
+    "test_missing_folder",
+    "test_nested_paths",
+    "test_one_look",
+    "test_origin_check",
+    "test_path_pattern",
+    "test_pieces",
+    "test_places",
+    "test_read_at_once",
+    "test_read_documents",
+    "test_read_documents_wiki",
+    "test_read_from",
+    "test_record_reads_again",
+    "test_running_branch",
+    "test_server_turns",
+    "test_source_dates",
+    "test_source_out_of_reach",
+    "test_source_said",
+    "test_source_state",
+    "test_source_without_code",
+    "test_submodules",
+    "test_tag_clone",
+    "test_unchecked_is_not_changed",
+    "test_unread_sources",
+    "test_what_was_not_read_is_told",
+    "test_whole_html",
+    "test_yaml_sync_answer_crossrepo",
+]
+
+[subjects.code]
+about = "What a program is made of: functions, types, calls, language servers"
+files = [
+    "test_angular_templates",
+    "test_call_graph",
+    "test_call_receivers",
+    "test_code_analyzer",
+    "test_code_pieces",
+    "test_commented_tsconfig",
+    "test_comments_above_definitions",
+    "test_comments_in_summaries",
+    "test_components_in_code",
+    "test_cut_names",
+    "test_extract",
+    "test_java_functions",
+    "test_java_names",
+    "test_list_of_callers",
+    "test_long_names",
+    "test_lsp",
+    "test_managed_changes",
+    "test_map_kb",
+    "test_map_reuse",
+    "test_map_write",
+    "test_nameless_handlers",
+    "test_names_with_braces",
+    "test_nested_paths_map",
+    "test_one_name_per_function",
+    "test_own_reader",
+    "test_plain_code",
+    "test_proof",
+    "test_read_first",
+    "test_refused_files",
+    "test_same_name",
+    "test_server_types",
+    "test_signatures",
+    "test_slow_files",
+    "test_spring_schedules",
+    "test_text_that_is_no_code",
+    "test_unity_map",
+    "test_unread_libraries",
+    "test_untied_connections",
+    "test_vue_names",
+    "test_vue_server",
+    "test_wrapped_components",
+]
+
+[subjects.programs]
+about = "How programs reach each other: addresses, messages, settings, the way of one value"
+files = [
+    "test_asked_with_call",
+    "test_backend_calls",
+    "test_bodies",
+    "test_clients_from_elsewhere",
+    "test_express_routes",
+    "test_fastapi_routes",
+    "test_five_fields",
+    "test_followed_values",
+    "test_how_far_it_looked",
+    "test_laravel_ddl",
+    "test_look_answer",
+    "test_look_before_a_change",
+    "test_nest_routes",
+    "test_noir_routes",
+    "test_passed_options",
+    "test_requests_of_a_browser",
+    "test_route_map",
+    "test_same_value",
+    "test_same_value_in_a_wiki",
+    "test_spring_settings",
+    "test_spring_sqs",
+    "test_steps_of_a_value",
+    "test_value_words",
+    "test_what_breaks",
+    "test_what_breaks_in_words",
+    "test_who_names_a_field",
+]
+
+[subjects.tables]
+about = "Database tables: definitions, who reads and writes them, whether a column can be empty"
+files = [
+    "test_ask_for_a_value",
+    "test_can_it_be",
+    "test_can_it_be_from_rows",
+    "test_can_it_be_in_a_wiki",
+    "test_cannot_only_when_known",
+    "test_code_tables",
+    "test_collections",
+    "test_crud_table",
+    "test_ddl",
+    "test_ddl_kb",
+    "test_postgres_ddl",
+    "test_querydsl",
+    "test_sql_values",
+    "test_table_access",
+    "test_table_access_python",
+    "test_table_access_ts",
+    "test_tables_after_add_source",
+    "test_what_a_list_may_miss",
+    "test_what_is_done_to_a_table",
+]
+
+[subjects.screens]
+about = "Screens and designs, and the code that draws them"
+files = [
+    "test_components_of_a_screen",
+    "test_design_unit",
+    "test_keywords_of_units",
+    "test_native_screens",
+    "test_native_screens_kb",
+    "test_screen_questions",
+    "test_screen_words",
+    "test_screens_by_choice",
+    "test_screens_by_facts",
+    "test_screens_drawn_by_code",
+    "test_screens_measure",
+    "test_unreadable_design",
+]
+
+[subjects.services]
+about = "Confluence, Jira, Figma and GitHub: signing in, reading, storing"
+files = [
+    "test_answers_in_their_real_shape",
+    "test_atlassian_sign_in",
+    "test_chosen_items",
+    "test_connector_losses",
+    "test_connectors",
+    "test_github_connector",
+    "test_hand_corrections",
+    "test_import_items",
+    "test_jira_origin_hexagonal",
+    "test_page_relations",
+    "test_service_dates",
+    "test_stated_link",
+    "test_ticket_relations",
+]
+
+[subjects.search]
+about = "Finding and answering: words, dates, filters, what an answer says and leaves out"
+files = [
+    "test_answer_length",
+    "test_ask_by_day_put_in",
+    "test_asked_name",
+    "test_called_by_name",
+    "test_cite_places",
+    "test_conditions_by_value",
+    "test_confirmed_by",
+    "test_doc_search",
+    "test_docs_beside_code",
+    "test_e2e",
+    "test_earlier_answers",
+    "test_eval_searches",
+    "test_eval_sets",
+    "test_every_kind_of_question",
+    "test_exact_names",
+    "test_filtered_passages",
+    "test_filters",
+    "test_findings",
+    "test_found_rows",
+    "test_honest_empty",
+    "test_keyword_choice",
+    "test_keyword_order",
+    "test_leads",
+    "test_list_json",
+    "test_listing",
+    "test_names_before_a_particle",
+    "test_one_syllable",
+    "test_passage_dates",
+    "test_plan_fields",
+    "test_query_alignment",
+    "test_query_of_one_source",
+    "test_question_words",
+    "test_read_in_parts",
+    "test_relation_arrows",
+    "test_relations_never_cut",
+    "test_row_words",
+    "test_same_every_run",
+    "test_search_conditions",
+    "test_search_dates",
+    "test_search_filters",
+    "test_several_packs",
+    "test_short_answer",
+    "test_similar_names",
+    "test_text_links",
+    "test_warnings_of_an_answer",
+    "test_which_kb",
+    "test_who_wrote",
+    "test_word_groups",
+    "test_words_find_code",
+    "test_words_first",
+]
+
+[subjects.wide]
+about = "The wide search and the groups of functions and subjects"
+files = [
+    "test_group_lookups",
+    "test_group_python_functions",
+    "test_grouper",
+    "test_grouper_by_calls",
+    "test_groups_shown",
+    "test_groups_store",
+    "test_themes",
+    "test_what_search_uses",
+]
+
+[subjects.wikis]
+about = "Several wikis: links between them, reading another one, the list of a user"
+files = [
+    "test_link_leaks",
+    "test_link_places",
+    "test_link_scan",
+    "test_links",
+    "test_one_wiki_or_many",
+    "test_peer_reader",
+    "test_peers",
+    "test_reserved_links",
+    "test_seen_kbs",
+    "test_several_wikis",
+]
+
+[subjects.record]
+about = "Writing facts down and judging them: evidence, relations, packs, reviews, decisions"
+files = [
+    "test_confirm_needs_evidence",
+    "test_decisions",
+    "test_fitting_relations",
+    "test_hand_rows",
+    "test_no_row_without_source",
+    "test_pack_beside_kb",
+    "test_pack_lint",
+    "test_pack_of_an_older_version",
+    "test_record_many",
+    "test_relation_catalogue",
+    "test_review_findings",
+    "test_review_fixes",
+    "test_review_help",
+    "test_review_promote",
+    "test_review_queue",
+    "test_review_stands",
+    "test_review_what_was_read",
+    "test_reviews_stay_valid",
+    "test_values_of_relations",
+    "test_values_of_relations_in_commands",
+]
+
+[subjects.log]
+about = "The work log and its lessons"
+files = [
+    "test_log_ask",
+    "test_log_checked_by_an_ai",
+    "test_log_collect",
+    "test_log_index",
+    "test_log_learn",
+    "test_log_lessons",
+    "test_log_reads",
+    "test_log_repos",
+    "test_log_share_alone",
+    "test_log_terminal_of_an_ai",
+    "test_log_write",
+]
+
+[subjects.effort]
+about = "Little work for each question: what is opened, asked or read is counted, never timed"
+files = [
+    "test_a_question_reads_only_its_rows",
+    "test_files_opened",
+    "test_found_batch_prefetch",
+    "test_git_call_count",
+    "test_lookups_use_an_index",
+    "test_one_opening",
+    "test_repeated_work",
+    "test_search_speed",
+    "test_search_speed_guards",
+]
+
+[subjects.project]
+about = "The rules of this repository: tests, documents, types, releases"
+files = [
+    "test_build_pages",
+    "test_check_release",
+    "test_draw_tables",
+    "test_fewer_regular_expressions",
+    "test_folders",
+    "test_groups",
+    "test_guides_run",
+    "test_layers",
+    "test_mypy_errors",
+    "test_names_and_addresses",
+    "test_no_clock",
+    "test_publish_examples",
+    "test_readme_example",
+    "test_ready_for_pr",
+    "test_release_notes",
+    "test_runs_on_windows",
+    "test_standard_library",
+    "test_verify",
+    "test_workflows",
+]
+
+[systems.names]
+about = "Names of files and folders: large and small letters, Korean letters of macOS, signs that Windows forbids, long paths, drives"
+files = [
+    "test_date_options",
+    "test_key_files",
+    "test_link_places",
+    "test_names_and_addresses",
+    "test_nested_paths",
+    "test_one_wiki_one_cache",
+    "test_path_pattern",
+    "test_seen_kbs",
+    "test_trust",
+    "test_untrusted_folders",
+]
+
+[systems.text]
+about = "Line ends, encodings and what a console prints"
+files = [
+    "test_code_that_is_not_utf8",
+    "test_deletion",
+    "test_git_call_count",
+    "test_install_archive",
+    "test_move_format",
+    "test_move_repairs",
+    "test_plugin_alone",
+    "test_printed_commands",
+    "test_read_at_once",
+    "test_row_times",
+    "test_what_was_not_read_is_told",
+]
+
+[systems.links]
+about = "Symbolic links, and the junctions of Windows"
+files = [
+    "test_closed_files",
+    "test_first_search_code",
+    "test_first_search_places",
+    "test_folder_links",
+    "test_living_codec",
+    "test_notes",
+    "test_places",
+    "test_public_push",
+    "test_state_from_git",
+    "test_trust",
+    "test_view_reuse",
+]
+
+[systems.rights]
+about = "Who may read and write a file or a folder"
+files = [
+    "test_cache",
+    "test_closed_folder_inside",
+    "test_content_of_others_in_answers",
+    "test_debug_log",
+    "test_file_that_cannot_be_read",
+    "test_honest_empty",
+    "test_ingest_without_text",
+    "test_living_codec",
+    "test_log_index",
+    "test_log_write",
+    "test_map_reuse",
+    "test_messages_name_the_cause",
+    "test_missing_folder",
+    "test_public_push",
+    "test_read_only_wiki",
+    "test_seen_kbs",
+    "test_server_turns",
+    "test_source_out_of_reach",
+    "test_untrusted_folders",
+    "test_update",
+    "test_view_reuse",
+]
+
+[systems.shells]
+about = "sh, zsh, cmd and PowerShell: printed commands, hooks and what the guards read"
+files = [
+    "test_guard_on_windows",
+    "test_guards_read_commands",
+    "test_hook_commands",
+    "test_on_path",
+    "test_plugin_guard",
+    "test_printed_commands",
+    "test_projection",
+    "test_start",
+]
+
+[systems.programs]
+about = "Finding, starting and ending other programs"
+files = [
+    "test_anc_speed",
+    "test_doctor",
+    "test_guards_in_time",
+    "test_install_sh",
+    "test_lsp",
+    "test_old_java_and_node",
+    "test_on_path",
+    "test_opened_folder",
+    "test_passing_folder",
+    "test_server_turns",
+    "test_slow_files",
+    "test_start",
+    "test_verify",
+]
+
+[systems.open_files]
+about = "Files that another program holds open, and several writers at once"
+files = [
+    "test_ended_in_the_middle",
+    "test_living_database",
+    "test_many_sessions",
+    "test_nothing_is_lost",
+    "test_passing_folder",
+    "test_sql_files_in_parts",
+    "test_writes_in_the_way",
+]
+
+[systems.clocks]
+about = "Times of files, time zones and clocks with large steps"
+files = [
+    "test_files_opened",
+    "test_record_dates",
+    "test_search_dates",
+    "test_source_dates",
+    "test_stamps",
+]
+
+[systems.people]
+about = "Terminals and the places where a system keeps the sign-in of a user"
+files = [
+    "test_atlassian_sign_in",
+    "test_log_terminal_of_an_ai",
+    "test_only_a_person_says_so",
+    "test_terminal",
+    "test_trust",
+]
+
+[systems.versions]
+about = "Versions of Python, SQLite and git that differ from system to system"
+files = [
+    "test_certificate_help",
+    "test_old_python",
+    "test_runs_on_windows",
+    "test_what_search_uses",
+    "test_whole_html",
+]
