@@ -65,7 +65,17 @@ from kagkit.application.view_uc import open_view  # noqa: E402
 from kagkit.domain.answer_schema import validate_ai_response_against_packet  # noqa: E402
 from kagkit.domain.asked_dates import is_lookback  # noqa: E402
 from kagkit.domain.derived import compute_fingerprint  # noqa: E402
-from kagkit.domain.log_lessons import Lessons, files_of, fitting, names_a_place, render as render_lessons, same_file  # noqa: E402
+from kagkit.domain.log_lessons import (  # noqa: E402
+    Lessons,
+    clusters as lesson_clusters,
+    files_of,
+    fitting,
+    names_a_place,
+    render as render_lessons,
+    render_clusters,
+    render_index,
+    same_file,
+)
 from kagkit.domain.log_lines import AGENT, DECISION, DONE, GIT, HEADINGS, LESSON, PERSON, TODO, WrongLine, completed, given_line, is_day, shared, type_named  # noqa: E402
 from kagkit.domain.log_report import Reported, problems_of, render, week_of  # noqa: E402
 from kagkit.domain.model import Rows, SourceUnreachableError, StoreDivergedError, StoreUnreadableError  # noqa: E402
@@ -814,7 +824,7 @@ def _lessons_of(ctx: KBContext, kb: str, files: list[str], project: str, found: 
         if files:
             ids |= {i for i, held in rows.holding("files").items() if any(same_file(mine, asked) for mine in files_of({"files": held}) for asked in files)}
         elif found is None:
-            ids = rows.named("project", project)
+            ids = rows.named("project", project) if project else set(rows.holding("project"))
         ids = {i for i, n in rows.nodes(ids).items() if n["type"] == LESSON}
         ties = rows.corrections(ids)
         attrs = {i: n["attrs"] for i, n in rows.nodes(ids.union(*ties)).items() if n["type"] == LESSON}
@@ -861,12 +871,14 @@ def _lessons_with_status(ctx: KBContext, kb: str, files: list[str], project: str
     lessons, changed = _lessons_of(ctx, kb, files, project, found)
     if changed:
         print(f"WARN log: {len(changed)} lesson(s) left out, their line changed or is gone ({', '.join(changed[:3])}): {_command('index')}", file=sys.stderr)
-    chosen = fitting(lessons, project=project, files=files, found=found)
+    chosen = fitting(lessons, project=project, files=files, found=found, limit=limit)
     now, own = _today(ctx).isoformat(), read_own_log()
     for line in render_lessons(lessons, chosen[:limit], {one: _look_again(lessons.attrs[one], own, now) for one in chosen[:limit]}):
         print(line)
     if len(chosen) > limit:
         print(f"{len(chosen) - limit} more: --limit {len(chosen)}")
+        for line in render_index(lessons, chosen[limit:]):
+            print(line)
     return len(chosen), bool(changed)
 
 
@@ -876,6 +888,15 @@ def _show_lessons(ctx: KBContext, kb: str, files: list[str], project: str, words
 
 
 def _lessons(ctx: KBContext, kb: str, args: argparse.Namespace) -> int:
+    if args.clusters:
+        _say_not_indexed(ctx)
+        project = unicodedata.normalize("NFC", args.project or "")
+        lessons, changed = _lessons_of(ctx, kb, [], project, None)
+        if changed:
+            print(f"WARN log: {len(changed)} lesson(s) left out, their line changed or is gone ({', '.join(changed[:3])}): {_command('index')}", file=sys.stderr)
+        for line in render_clusters(lesson_clusters(lessons, project=project)):
+            print(line)
+        return 0
     if not (args.words or args.files or args.project):
         raise CannotIndex("say what the work is about: words, --files or --project")
     _say_not_indexed(ctx)
@@ -1014,6 +1035,7 @@ def _parser() -> argparse.ArgumentParser:
     lessons.add_argument("--files", type=_comma, default=[], metavar="F[,F]", help="the files that are to be changed")
     lessons.add_argument("--project", default=None, help="only lessons of this project")
     lessons.add_argument("--limit", type=_count, default=SHOWN, help=f"at most so many (default {SHOWN})")
+    lessons.add_argument("--clusters", action="store_true", help="show files or projects with >=3 active lessons (graduation candidates)")
     add_kb_option(lessons, preview=True, what=which)
     repos_parser = verbs.add_parser("repos", help="the clones on this computer that the log may look into")
     repos_parser.set_defaults(what="list")

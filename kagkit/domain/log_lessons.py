@@ -13,6 +13,8 @@ from kagkit.domain.git_address import on_a_drive
 from kagkit.domain.signs import is_number
 
 Fact = Mapping[str, Any]
+INDEX_LIMIT = 15
+CLUSTER_MIN = 3
 
 
 @dataclass(frozen=True)
@@ -50,10 +52,13 @@ def files_of(attrs: Mapping[str, Any]) -> list[str]:
     return [name for part in str(attrs.get("files") or "").split(",") if (name := part.strip())]
 
 
-def fitting(lessons: Lessons, *, project: str = "", files: Sequence[str] = (), found: Sequence[str] | None = None) -> list[str]:
+def fitting(
+    lessons: Lessons, *, project: str = "", files: Sequence[str] = (), found: Sequence[str] | None = None, limit: int | None = None
+) -> list[str]:
     """The lessons that hold and fit, best first. `found`: what the words found, best first; None = no words were given.
 
     A lesson of the project alone does not fit when files or words were named.
+    When both files and words match and `limit >= 2`, at least one slot in the first `limit` stays for a word-only match.
     """
     ranks: dict[str, tuple[Any, ...]] = {}
     for one, attrs in lessons.attrs.items():
@@ -66,7 +71,15 @@ def fitting(lessons: Lessons, *, project: str = "", files: Sequence[str] = (), f
         rank = (-near, place if place is not None else len(lessons.attrs), -int(str(attrs.get("day")).replace("-", "")), one)
         holds = lessons.holds_for(one)
         ranks[holds] = min(rank, ranks.get(holds, rank))
-    return sorted(ranks, key=lambda i: ranks[i])
+    ordered = sorted(ranks, key=lambda i: ranks[i])
+    if files and found is not None and limit is not None and limit >= 2:
+        file_hits = [i for i in ordered if ranks[i][0] < 0]
+        word_only = [i for i in ordered if ranks[i][0] == 0]
+        if file_hits and word_only and all(ranks[i][0] < 0 for i in ordered[:limit]):
+            kept = [*file_hits[:limit - 1], word_only[0]]
+            kept_set = set(kept)
+            return [*kept, *(i for i in ordered if i not in kept_set)]
+    return ordered
 
 
 _TURNED = re.compile(r"않|말[고아라]|마라|마세요|금지|(?:^|\s)(?:안|못)(?=\s)|\b(?:not|no|never|without|cannot)\b|n't\b")
@@ -125,4 +138,52 @@ def render(lessons: Lessons, chosen: Collection[str], notes: Mapping[str, Sequen
                 grade = grade_badge(lessons.facts[other], lessons.badge) if by_an_ai else lessons.badge
                 said = f"고치자는 제안, {grade}" if other in lessons.proposed else "바로잡기 전"
                 lines.append(f"  {said}: {_words(lessons.attrs[other].get('next_time'))} `{other}`")
+    return lines
+
+
+def render_index(lessons: Lessons, remaining: Sequence[str], limit: int = INDEX_LIMIT) -> list[str]:
+    """Compact one-line index of additional matched lessons beyond the full top entries."""
+    lines: list[str] = []
+    for one in remaining[:limit]:
+        attrs = lessons.attrs[one]
+        title = _words(attrs.get("next_time"))
+        if len(title) > 60:
+            title = title[:57].rstrip() + "..."
+        proj = _words(attrs.get("project"))
+        files = ", ".join(files_of(attrs)[:2])
+        where = f"{proj}: {files}" if files else proj
+        lines.append(f"  - [{where}] {title} `{one}`")
+    if extra := len(remaining) - limit:
+        if extra > 0:
+            lines.append(f"  ... {extra} more not indexed")
+    return lines
+
+
+def clusters(lessons: Lessons, *, project: str = "", min_count: int = CLUSTER_MIN) -> list[tuple[str, int, tuple[str, ...]]]:
+    """Files and projects with at least `min_count` active lessons (graduation candidates)."""
+    buckets: dict[str, list[str]] = {}
+    seen_holding: set[str] = set()
+    for one, attrs in lessons.attrs.items():
+        if one not in lessons.facts or project and attrs.get("project") != project:
+            continue
+        holding = lessons.holds_for(one)
+        if holding != one or holding in seen_holding:
+            continue
+        seen_holding.add(holding)
+        if proj := _words(attrs.get("project")):
+            buckets.setdefault(f"project:{proj}", []).append(holding)
+        for path in dict.fromkeys(files_of(attrs)):
+            buckets.setdefault(f"file:{path}", []).append(holding)
+    found = [(key, len(ids), tuple(sorted(ids))) for key, ids in buckets.items() if len(ids) >= min_count]
+    return sorted(found, key=lambda item: (-item[1], item[0]))
+
+
+def render_clusters(found: Sequence[tuple[str, int, Sequence[str]]]) -> list[str]:
+    if not found:
+        return ["no lesson clusters (need >=3 active lessons per file or project)"]
+    lines = []
+    for key, count, ids in found:
+        shown_ids = ", ".join(ids[:5])
+        more = f", +{len(ids) - 5}" if len(ids) > 5 else ""
+        lines.append(f"- {key}: {count} lessons ({shown_ids}{more}) -> candidate to graduate into a rule or skill")
     return lines
