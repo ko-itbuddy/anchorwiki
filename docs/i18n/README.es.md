@@ -6,7 +6,7 @@
 
 Los agentes de IA olvidan las decisiones de ayer cada vez que se reinicia o resume el chat, enlazan nombres parecidos por suposición y queman tokens toda la noche repitiendo los mismos errores. Las wikis manuales envejecen al día siguiente, y las wikis en la nube obligan a subir repositorios privados a terceros.
 
-**AnchorWiki** es una **base de conocimiento KAG local que conecta código multirrepositorio, documentos, tickets, pantallas y registros de trabajo mediante análisis estático, fijando cada respuesta a `archivo:línea` y hash de commit**. Sin servidores, sin BD vectorial y sin claves API extra. Lo no verificado queda marcado como `미확인` (sin verificar).
+**AnchorWiki** es una **base de conocimiento KAG local (generación aumentada con conocimiento, anclaje anti-alucinaciones) que conecta código multirrepositorio, documentos, tickets, pantallas y registros de trabajo mediante análisis estático, fijando cada respuesta a `archivo:línea` y hash de commit**. Sin servidores, sin BD vectorial y sin claves API extra. Lo no verificado queda marcado como `미확인` (sin verificar).
 
 ## Empieza en 60 segundos — Plugin de IA (Recomendado)
 
@@ -67,9 +67,9 @@ anc answer --every-kb "환불 규정이 뭐야?"
 anc link add rule.refund_api team-docs rule.refund_policy --rel refers_to
 ```
 
-- **Pantalla → API → función → tabla:** rastrea cada salto con archivo, línea y commit.
-- **Radio de impacto (`1b`), `CRUD` y `NULL` (`1c`):** detecta pantallas, APIs, tareas y colas afectadas y el flujo de valores vacíos.
-- **Sin adivinanzas y drift SHA-256 (`4b`):** nunca enlaza por parecido de nombre; lo no resuelto queda como `gap`. Si cambia el original, aísla y compara antes y ahora sin llamar a ninguna IA.
+- **Pantalla → API → función → tabla:** rastrea cada salto con archivo, línea y commit (recuperación híbrida / recorrido de grafo estático).
+- **Radio de impacto (`1b`), `CRUD` y `NULL` (`1c`):** grafo de impacto entre repos (radio de explosión) que detecta pantallas, APIs, tareas y colas afectadas y el flujo de valores vacíos.
+- **Sin adivinanzas y drift SHA-256 (`4b`):** nunca enlaza por parecido de nombre; lo no resuelto queda como `gap`. Si cambia el original, aísla y compara antes y ahora mediante detección de deriva estática sin llamar a ninguna IA.
 - **Enlaces entre wikis (`anc link`):** apunta con `refers_to`/`same_as` mediante `kb.id` sin copiar texto privado; `C20_links` vigila `same`/`changed`/`gone`/`unchecked`. Funciona entre GitHub, GitLab y Git propio (`--as` resuelve nombres duplicados).
 - **Conectores y privacidad:** integra Figma, Confluence y Jira. El programa no envía código fuera; solo las consultas hechas vía agente de IA siguen los términos de ese proveedor.
 
@@ -80,7 +80,7 @@ anc link add rule.refund_api team-docs rule.refund_policy --rel refers_to
 | Sin `anc log` | Con el bucle `anc log` |
 |---|---|
 | 1. Omite lecciones pasadas para «ahorrar tokens» | 1. Ejecuta `anc log lessons --files <rutas>` en **0,5 s** |
-| 2. Vuelve a caer en la trampa de la semana pasada | 2. Inyecta **solo hasta 3 lecciones ligadas a esos archivos** |
+| 2. Vuelve a caer en la trampa de la semana pasada | 2. Inyecta **hasta 3 lecciones completas por defecto (`--limit`, divulgación progresiva)** |
 | 3. Una noche entera deshaciendo cambios erróneos | 3. Arranca en la dirección correcta desde el primer turno |
 
 ```sh
@@ -103,7 +103,7 @@ Registra correcciones y fallos repetidos automáticamente, impide la autoaprobac
 | **Citas y alucinaciones** | Manuales | Posibles conjeturas | Fragmentos cercanos | Solo prompt | **`archivo:línea` + `미확인`/`gap`** |
 | **Frescura al día siguiente** | Obsoleta | Hasta reindexar | Mezcla viejo/nuevo | Manual | **SHA-256 sin IA lado a lado** |
 | **Multirrepo + diseño/tickets** | Separados | Un repo | Solo código | Notas sueltas | **Multi-Git + Figma·Confluence·Jira** |
-| **Lecciones / automejora** | Manual | Ninguna | Ninguna | Crece sin control | **3 líneas por archivo + aviso de cambio** |
+| **Lecciones / automejora** (memoria episódica y procedimental) | Manual | Ninguna | Ninguna | Crece sin control | **`anc log lessons`: hasta 3 coincidencias completas por defecto (`--limit`, divulgación progresiva) + alerta de deriva** |
 
 **Cuándo encaja mejor:** equipos de ingeniería y agentes de IA que verifican código, reglas y decisiones cada día con pruebas exactas. Para portales narrativos no técnicos conviene Notion/Confluence; para explorar OSS público rápido, una wiki IA en la nube. Lenguajes no soportados y SQL dinámico quedan como `gap`/`unknown`.
 
