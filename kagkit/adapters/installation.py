@@ -12,6 +12,7 @@ from collections.abc import Iterator
 from contextlib import AbstractContextManager, contextmanager
 from pathlib import Path
 
+from kagkit.adapters.system.file_lock import try_lock
 from kagkit.domain.signs import is_number
 
 SHIPPED = ".shipped"  # the paths that came in the archive, written by install.sh
@@ -43,23 +44,21 @@ def home_of(root: Path) -> Path | None:
 def _locked(path: Path, shared: bool, wait: float) -> Iterator[bool]:
     """Gives False when another process holds it for longer than `wait` seconds, or when it cannot be written."""
     try:
-        import fcntl
-
-        file = path.open("a")
-    except (ImportError, OSError):
+        file = path.open("a+b")
+    except OSError:
         yield False
         return
     with file:
         end = time.monotonic() + wait
-        while True:
-            try:
-                fcntl.flock(file, (fcntl.LOCK_SH if shared else fcntl.LOCK_EX) | fcntl.LOCK_NB)
-                break
-            except OSError:
+        try:
+            while not try_lock(file, shared):
                 if time.monotonic() >= end:
                     yield False
                     return
                 time.sleep(0.05)
+        except OSError:  # a disk without locks
+            yield False
+            return
         yield True
 
 

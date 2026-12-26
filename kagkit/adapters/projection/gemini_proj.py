@@ -15,7 +15,7 @@ from kagkit.adapters.projection._frontmatter import (
     parse_models_toml_text,
     parse_skillignore,
 )
-from kagkit.adapters.projection._hook_command import guard_command, hint_command
+from kagkit.adapters.projection._hook_command import guard_command, hint_command, session_command
 
 
 class GeminiProjection:
@@ -55,6 +55,18 @@ class GeminiProjection:
                                 "name": "kag-skill-hint",
                                 "type": "command",
                                 "command": hint_command("gemini"),
+                                "timeout": 10000,
+                            }
+                        ],
+                    }
+                ],
+                "SessionStart": [
+                    {
+                        "hooks": [
+                            {
+                                "name": "kag-session-start",
+                                "type": "command",
+                                "command": session_command("gemini"),
                                 "timeout": 10000,
                             }
                         ],

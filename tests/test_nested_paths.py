@@ -77,7 +77,7 @@ class NewKbTest(NestedCase):
         self.register()
         self.assertEqual(self.functions(), {"fn.app/app.py::outer_fee", "fn.app/code/app.py::inner_fee"})
         summaries = {n["id"]: n["summary"] for n in self.rows().table("node") if n["type"] == "module"}
-        self.assertEqual(summaries, {"mod.app/app.py": "Outer module.", "mod.app/code/app.py": "Inner module."})
+        self.assertEqual(summaries, {"mod.app/app.py": "Module app.py /** Outer module. */", "mod.app/code/app.py": "Module code/app.py /** Inner module. */"})
         chunks: dict[str, str] = {}
         for c in rows_here(self.kb, sources="read").table("chunk"):
             if c["source"] == "app":

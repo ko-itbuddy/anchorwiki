@@ -9,12 +9,14 @@ What was set before is replaced too: tests/verify.py then sees who still writes 
 from __future__ import annotations
 
 import atexit
-import faulthandler
 import os
 import shutil
 import sys
 import tempfile
+import threading
+import traceback
 from pathlib import Path
+from typing import TextIO
 
 from kagkit.adapters.ai_session import NAMES
 
@@ -26,8 +28,21 @@ os.environ["KAG_NOIR"] = "off"  # what a test finds does not hang on a program o
 for _name in NAMES:  # an AI tool that runs the tests hands its session over: what they write must not hang on that
     os.environ.pop(_name, None)
 
+TELLS_WHERE = "tells where a long test stands"
+
+
+def tell_where(out: TextIO, every: float, stop: threading.Event) -> None:
+    """Writes where each thread stands, again and again until `stop`. Python itself reads the frames: the thread of
+    `faulthandler` reads them while they change, which ends the program on Windows and can go on for ever on macOS."""
+    while not stop.wait(every):
+        for number, frame in sys._current_frames().items():
+            if number != threading.get_ident():
+                out.write(f"still running, thread {number}:\n{''.join(traceback.format_stack(frame))}")
+        out.flush()
+
+
 if sys.__stderr__ is not None:  # a test that runs long is not ended: where it stands is told, and a person decides
-    faulthandler.dump_traceback_later(300, repeat=True, file=sys.__stderr__)
+    threading.Thread(target=tell_where, args=(sys.__stderr__, 300, threading.Event()), daemon=True, name=TELLS_WHERE).start()
 
 # For `copytree` of an example: what a build of any version left beside the files in git stays behind.
 AS_IN_GIT = shutil.ignore_patterns("kb.db*", ".state")

@@ -28,12 +28,29 @@ class CodeText:
     decided: bool = False  # a whole statement: the reader of this language ties it to its table, or keeps an open place of its own
 
 
+_HOLE = "anc_hole_"
+
+
+def _matches_token(token: str, name: str) -> bool:
+    if token == name:
+        return True
+    if len(token) > len(name) + 1 and token.endswith(f"_{name}"):
+        return True
+    if token.startswith(_HOLE):
+        rest = token[len(_HOLE):].lstrip("0123456789")
+        return rest == name or (len(rest) > len(name) + 1 and rest.endswith(f"_{name}"))
+    return False
+
+
 def names(name: str, text: str) -> bool:
-    """Whether the name stands in the text, in any letters; a longer name that holds it is another one."""
+    """Whether the name (or a prefixed table name such as `wp_score` or `<hole>score`) stands in the text."""
     name, text = name.lower(), text.lower()
     if not all(letter.isalnum() or letter in "_$" for letter in name):
         return name in text
-    return name in text and name in "".join(letter if letter.isalnum() or letter in "_$" else " " for letter in text).split()
+    if name not in text:
+        return False
+    tokens = "".join(letter if letter.isalnum() or letter in "_$" else " " for letter in text).split()
+    return any(_matches_token(token, name) for token in tokens)
 
 
 def runs(path: str) -> bool:
@@ -45,20 +62,30 @@ def _only_said(text: str) -> bool:
     """A sentence for people or an address: neither a table nor a part of a statement."""
     words = text.split()
     if len(words) == 1:
-        return "/" in text
+        low = text.lower()
+        return "/" in text and "://" not in low and "/rest/" not in low
     plain = [word.strip(".!?:'").lower() for word in words]
     return len(words) > 2 and all(word.replace("-", "").replace("'", "").isalnum() for word in plain if word) and _WORDS_OF_SQL.isdisjoint(plain)
 
 
-def open_lines(text: str, texts: Sequence[CodeText] | None, wanted: Collection[str], read: Iterable[Lines]) -> list[int]:
+def open_lines(
+    text: str, texts: Sequence[CodeText] | None, wanted: Collection[str], read: Iterable[Lines],
+    former: Collection[str] = (),
+) -> list[int]:
     """The lines of one file that name one of `wanted` and that nobody decided. `texts`: those of a program, None when the file is none or
-    could not be read as one. `read`: the lines of the statements that a reader made something of."""
+    could not be read as one. `read`: the lines of the statements that a reader made something of. `former`: earlier names of a renamed table."""
     known = list(read)
     if texts is None:
+        all_names = (*wanted, *former)
         # `\\n` in a notebook or a quoted script is no letter of the name behind it.
-        found = [(n, n) for n, line in enumerate(text.splitlines(), 1) if any(names(one, line.replace("\\n", " ").replace("\\t", " ")) for one in wanted)]
+        found = [(n, n) for n, line in enumerate(text.splitlines(), 1) if any(names(one, line.replace("\\n", " ").replace("\\t", " ")) for one in all_names)]
     else:
-        found = [one.lines for one in texts if not one.decided and any(names(name, one.text) for name in wanted) and not _only_said(one.text)]
+        found = [
+            one.lines for one in texts
+            if ((not one.decided and any(names(name, one.text) for name in wanted))
+                or any(names(name, one.text) for name in former))
+            and not _only_said(one.text)
+        ]
     return sorted({first for first, last in found if not any(start <= first and last <= end for start, end in known)})
 
 

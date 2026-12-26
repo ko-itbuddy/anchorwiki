@@ -15,6 +15,7 @@ from kagkit.application.sources import all_but, own_sources, resolve_source
 from kagkit.application.stated_links_uc import documents_of, stated_links
 from kagkit.application.view_uc import CheckedView, dates_of, drift_of, query_view
 from kagkit.domain.alignment import content_words, expand, strip_korean_particle, tokenize_question
+from kagkit.domain.look_at import asks_what_to_look_at, boilerplate_words
 from kagkit.domain.answer_schema import AnswerPacket, build_answer_packet
 from kagkit.domain.decision import not_in_force
 from kagkit.domain.derived import is_searchable
@@ -124,6 +125,11 @@ def _fact(node: Mapping[str, Any], view: CheckedView) -> Item:
 def _terms(question: str) -> dict[str, list[str]]:
     """Each word that says something -> how the question spells it. `the` and `what` stand in every passage."""
     says = content_words(question)
+    if asks_what_to_look_at(question):
+        drop = boilerplate_words()
+        kept = [w for w in says if w.lower() not in drop]
+        if kept:
+            says = kept
     typed = tokenize_question(question)
     return {word: [w for w in typed if w == word or strip_korean_particle(w) == word] or [word] for word in says}
 

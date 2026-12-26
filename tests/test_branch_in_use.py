@@ -66,7 +66,7 @@ class FetchTest(Branches):
         commands = self.prepared([])
         self.assertEqual([c[0] for c in commands if c[0] in ("ls-remote", "fetch")], ["ls-remote", "fetch"])
         self.assertNotIn("main", " ".join(commands[[c[0] for c in commands].index("fetch")]))
-        needed = 13 if folds(self.user) else 12  # one more where two names of a commit can be one file
+        needed = 10 if folds(self.user) else 11  # where two names can be one file all names are listed, and that also tells of .lfsconfig
         self.assertEqual(len(commands), needed, [c[0] for c in commands])  # no process beside those that read the one branch
 
 

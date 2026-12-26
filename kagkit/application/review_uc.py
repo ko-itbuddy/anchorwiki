@@ -350,3 +350,82 @@ def promote_row(
 
             promoted = dict(target, confidence="confirmed")
         return record_row(codec, dump_dir, pack, check_rows, table, promoted, allow_confirmed=True)
+
+
+@dataclass(frozen=True)
+class BatchDecision:
+    """One review item for batch verdict recording."""
+
+    row_key: str
+    verdict: str
+    reason: str
+    tried: str = ""
+    expected_sha256: str | None = None
+
+
+def same_origin_siblings(rows: Rows, row_key: str, *, limit: int = 20) -> list[str]:
+    """Other unconfirmed heuristic rows made by the same origin and type/rel (same source first)."""
+    try:
+        table, pk = parse_row_key(row_key)
+    except ValueError:
+        return []
+    target = rows.get(table, pk)
+    if target is None or table not in REVIEWABLE_TABLES:
+        return []
+    kind_col = "rel" if table == "edge" else "type"
+    origin = str(target.get("origin") or "")
+    kind = str(target.get(kind_col) or "")
+    evs = _ev_by_key(rows)
+    target_sources = {str(e.get("source") or "") for e in evs.get(row_key, ())}
+    candidates: list[tuple[bool, str]] = []
+    for row in rows.table(table):
+        key = row_key_for_row(table, row)
+        if key == row_key or row.get("confidence") != "heuristic":
+            continue
+        if str(row.get("origin") or "") != origin or str(row.get(kind_col) or "") != kind:
+            continue
+        row_sources = {str(e.get("source") or "") for e in evs.get(key, ())}
+        candidates.append((not bool(row_sources & target_sources), key))
+    candidates.sort()
+    return [key for _, key in candidates[: max(0, limit)]]
+
+
+def apply_batch_reviews(
+    codec: DumpCodec,
+    clock: Clock,
+    dump_dir: str,
+    pack: Pack,
+    check_rows: RowChecker,
+    items: Collection[BatchDecision],
+    *,
+    by_person: bool = False,
+    session: str = "",
+) -> dict[str, Any]:
+    """Record many review verdicts through existing gates, noting what was tried per item."""
+    recorded: list[str] = []
+    rejected: list[dict[str, str]] = []
+    siblings: dict[str, list[str]] = {}
+    for item in items:
+        reason = f"[tried: {item.tried}] {item.reason}" if item.tried else item.reason
+        res = add_review_verdict(
+            codec, clock, dump_dir, pack, check_rows,
+            row_key=item.row_key, verdict=item.verdict, reason=reason,
+            expected_sha256=item.expected_sha256, by_person=by_person, session=session,
+        )
+        if res.ok:
+            recorded.append(item.row_key)
+            if item.verdict == "refuted":
+                with codec.look(dump_dir) as kb:
+                    found = same_origin_siblings(kb.everything(), item.row_key)
+                if found:
+                    siblings[item.row_key] = found
+        else:
+            rejected.append({"row_key": item.row_key, "error": res.error})
+    return {
+        "total": len(items),
+        "recorded": len(recorded),
+        "rejected": len(rejected),
+        "recorded_keys": recorded,
+        "rejected_items": rejected,
+        "refuted_siblings": siblings,
+    }

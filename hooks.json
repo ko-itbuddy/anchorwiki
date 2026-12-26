@@ -6,10 +6,28 @@
         "hooks": [
           {
             "type": "command",
-            "command": "uv run --no-project --no-config --no-python-downloads --python 3 python -I agent-src/hooks/guard.py --plugin --agent agy || python3 -I agent-src/hooks/guard.py --plugin --agent agy",
+            "command": "uv run --no-project --no-config --no-python-downloads --python 3 python -I agent-src/hooks/guard.py --plugin --agent agy || python3 -I agent-src/hooks/guard.py --plugin --agent agy || py -3 -I agent-src/hooks/guard.py --plugin --agent agy",
             "timeout": 10
           }
         ]
+      }
+    ]
+  },
+  "anchorwiki-skill-hint": {
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "uv run --no-project --no-config --no-python-downloads --python 3 python -I agent-src/hooks/skill_hint.py --plugin --agent agy || python3 -I agent-src/hooks/skill_hint.py --plugin --agent agy || py -3 -I agent-src/hooks/skill_hint.py --plugin --agent agy",
+        "timeout": 10
+      }
+    ]
+  },
+  "anchorwiki-session-start": {
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "uv run --no-project --no-config --no-python-downloads --python 3 python -I agent-src/hooks/session_start.py --plugin --agent agy || python3 -I agent-src/hooks/session_start.py --plugin --agent agy || py -3 -I agent-src/hooks/session_start.py --plugin --agent agy",
+        "timeout": 10
       }
     ]
   }

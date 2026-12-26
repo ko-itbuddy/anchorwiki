@@ -114,6 +114,20 @@ def _asked_of(sha: str, full: str) -> tuple[list[str], list[str], list[str]]:
     return ["cat-file", "blob", f"{sha}:{full}"], ["rev-parse", f"{sha}:{full}"], ["ls-tree", "--name-only", sha, "--", full]
 
 
+def know_commit(repo_root: Path, name: str, commit: str) -> None:
+    """For this command: `name` means this commit, which who prepared the reading has just asked git."""
+    args = ["rev-parse", f"{name}^{{commit}}"]
+    git_facts.know(("answer", str(repo_root), *args), subprocess.CompletedProcess(args, 0, f"{commit}\n", ""))
+
+
+def know_listing(repo_root: Path, commit: str, prefix: str, whole: bytes) -> None:
+    """For this command: the files below `prefix`, out of the list of all files of the commit."""
+    start = prefix.encode("utf-8", "surrogateescape")
+    of_it = whole if not prefix else b"".join(
+        entry + b"\0" for entry in whole.split(b"\0") if (path := entry.partition(b"\t")[2]) == start or path.startswith(start + b"/"))
+    git_facts.know(("listing", str(repo_root.resolve()), commit, prefix), of_it)
+
+
 class GitVersionControl:
     name = "git"
 

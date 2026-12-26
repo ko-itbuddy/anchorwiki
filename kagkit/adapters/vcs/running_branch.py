@@ -7,6 +7,7 @@ from pathlib import Path
 
 from kagkit.adapters.vcs.git_env import repository_at, run_git
 from kagkit.adapters.vcs.git_vcs import plain_ref
+from kagkit.adapters.vcs.objects import objects_in
 from kagkit.ports.running_branch import Ask, OnBranch
 
 _REFS = (("refs/remotes/origin/", "origin/"), ("refs/heads/", ""))  # what origin had when last fetched, then a branch of this clone
@@ -47,7 +48,7 @@ def _read(top: Path, wanted: list[tuple[Ask, str]]) -> dict[Ask, OnBranch]:
     done = run_git(top, ["cat-file", "--batch"], {"GIT_NO_LAZY_FETCH": "1"}, input=asked)
     if done.returncode != 0:
         return {ask: OnBranch(untold="git 이 파일을 읽지 못함") for ask, _ in wanted}
-    objects = dict(zip(names, _objects(done.stdout, len(names)), strict=True))
+    objects = dict(zip(names, objects_in(done.stdout, len(names)), strict=True))
     found = {}
     for ask, inside in wanted:
         branch = ask[1]
@@ -61,22 +62,6 @@ def _read(top: Path, wanted: list[tuple[Ask, str]]) -> dict[Ask, OnBranch]:
         kind, blob, content = there or ("", "", b"")
         found[ask] = OnBranch(f"{short}{branch}@{tip[1][:7]}", blob if kind == "blob" else "", _text(content) if kind == "blob" else None)
     return found
-
-
-def _objects(out: bytes, count: int) -> list[tuple[str, str, bytes] | None]:
-    """(type, id, content) for each name that was asked, None for one that git does not have."""
-    objects: list[tuple[str, str, bytes] | None] = []
-    at = 0
-    for _ in range(count):
-        end = out.index(b"\n", at)
-        head, at = out[at:end].split(b" "), end + 1
-        if len(head) != 3 or not head[2].isdigit():  # `<name> missing`
-            objects.append(None)
-            continue
-        size = int(head[2])
-        objects.append((head[1].decode(), head[0].decode(), out[at:at + size]))
-        at += size + 1
-    return objects
 
 
 def _text(content: bytes) -> str | None:

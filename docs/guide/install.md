@@ -76,8 +76,14 @@ anc ask "환불 가능 기간은 어디서 검사해?" --kb ../team-wiki/kb
 
 ```bash
 anc self           # 지금 버전, 폴더, 자동 업데이트 상태
-anc self update    # 더 높은 버전이 공개됐으면 설치
+anc self update    # 더 높은 버전이 공개됐으면 설치하고, 터미널이면 AI 플러그인도 함께 갱신
+anc self update --no-plugins  # CLI만 업데이트
+anc self plugins   # 설치된 AI 도구 플러그인·지시문·스킬을 지금 버전에 맞춤 (--dry-run으로 명령만 확인)
 ```
+
+`anc self update`는 CLI 폴더를 바꾼 뒤, 사람 터미널에서 실행 중이면 설치된 AI 도구(Antigravity, Claude Code, Codex, Gemini CLI)의 플러그인·지시문·스킬도 함께 맞춥니다. 자동 업데이트나 AI 세션에서 실행할 때는 플러그인을 직접 바꾸지 않고 `anc self plugins` 안내를 남깁니다. 플러그인을 갱신한 뒤에는 해당 AI 도구를 다시 시작해야 새 지시문이 적용됩니다.
+
+- **Antigravity(`agy plugin install`):** `program/versions/<버전>/` 폴더에 `.venv` 심볼릭 링크가 있으면 `agy`가 외부 심볼릭 링크 오류로 설치를 거부합니다. `anc self plugins`는 `.venv`·`.git`·심볼릭 링크를 뺀 임시 복사본으로 설치합니다. 직접 설치할 때는 배포 압축 파일을 풀거나 `.venv`를 제외한 폴더를 넘기세요.
 
 자동 업데이트는 **꺼져 있습니다.** 켜기는 사람이 터미널에서만 할 수 있습니다.
 

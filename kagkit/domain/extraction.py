@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from kagkit.domain.code_facts import FileFacts, SymbolFact
+from kagkit.domain.definition_text import plain_summary, with_comment
 from kagkit.domain.model import canonical_json
 from kagkit.domain.node_id import new_id
 from kagkit.domain.pack_schema import Pack
@@ -166,7 +167,7 @@ def code_candidates(source: str, files: list[FileFacts], pack: Pack) -> CodeCand
                 module_id,
                 "module",
                 path.rsplit("/", 1)[-1],
-                facts.doc or f"Module {path}",
+                with_comment(f"Module {path}", facts.doc),
                 {"path": path, "language": language},
                 {"path": path, "line": 1, "line_end": max(1, facts.line_count), "symbol": stem},
             )
@@ -184,7 +185,7 @@ def code_candidates(source: str, files: list[FileFacts], pack: Pack) -> CodeCand
                 node_id,
                 symbol.kind,
                 symbol.qualname,
-                symbol.doc or f"{symbol.kind} {symbol.qualname} in {path}",
+                with_comment(plain_summary(symbol.kind, symbol.qualname, path), symbol.doc),
                 {"path": path, "symbol": symbol.qualname, "language": language,
                  **({SIGNATURE: symbol.signature} if symbol.signature and symbol.kind == "function" and stores(pack) else {})},
                 {"path": path, "line": symbol.line, "line_end": symbol.line_end, "symbol": symbol.qualname},

@@ -23,7 +23,7 @@ for entry in (str(ROOT), str(ROOT / "agent-src" / "hooks")):
 
 import plugin_guard  # noqa: E402
 import tests  # noqa: E402, F401 - settings of its own
-from kagkit.adapters.projection._hook_command import PLUGIN_GUARD, PLUGIN_HINT, plugin_command, plugin_command_agy, plugin_command_windows  # noqa: E402
+from kagkit.adapters.projection._hook_command import PLUGIN_GUARD, PLUGIN_HINT, PLUGIN_SESSION, plugin_command, plugin_command_agy, plugin_command_windows  # noqa: E402
 from kagkit.adapters.projection.plugin_proj import GUARDED_TOOLS, PluginProjection  # noqa: E402
 from kagkit.domain.model import DEFAULT_FORMAT  # noqa: E402
 
@@ -346,7 +346,8 @@ class HookFilesTest(unittest.TestCase):
         self.assertEqual([hooks[event]["timeout"] for event in ("PreToolUse", "UserPromptSubmit", "BeforeTool", "BeforeAgent")], [10, 10, 10000, 10000])
 
     def test_nothing_that_one_of_the_shells_would_read_in_another_way(self) -> None:
-        self.assertFalse(set("'\"$%`#<>&;\\") & set(plugin_command_agy()), "sh and cmd.exe read it")
+        for hook in (PLUGIN_GUARD, PLUGIN_HINT, PLUGIN_SESSION):
+            self.assertFalse(set("'\"$%`#<>&;\\") & set(plugin_command_agy(hook)), "sh and cmd.exe read it")
         inside = plugin_command_windows(PLUGIN_GUARD).partition(' -Command "')[2].removesuffix('"')
         self.assertFalse(set('"$`#') & set(inside), "it stands between double quotes")
         powershell = plugin_command(PLUGIN_GUARD, "claude").partition("#> | Out-Null; ")[2]

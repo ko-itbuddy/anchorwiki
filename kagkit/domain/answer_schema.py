@@ -541,6 +541,24 @@ class _Parts:
     asked_for: set[str] = field(default_factory=set)  # rows that a search found, not only as a neighbour
 
 
+def _may_stand(passage: Mapping[str, Any], rows: bool) -> bool:
+    """Where a step before it found `rows`, a passage is part of the answer only when it is told to stand beside them."""
+    return bool(passage.get("chunk_id")) and (not rows or bool(passage.get("beside")))
+
+
+def passages_in_answer(bundle: Mapping[str, Any]) -> list[Mapping[str, Any]]:
+    """The passages that an answer can show, for who has to read something about each of them."""
+    found: list[Mapping[str, Any]] = []
+    rows = False
+    for data in bundle.values():
+        if data.get("kind") in ("nodes", "graph"):
+            rows = rows or any(n.get("id") for n in data.get("items", []))
+        elif data.get("kind") == "chunks":
+            found += [ch for ch in data.get("items", []) if _may_stand(ch, rows)]
+            rows = rows or bool(found)
+    return found
+
+
 def _parts_of(bundle: Mapping[str, Any], packing: _Packing, question: str) -> _Parts:
     out, seen = _Parts(), set[str]()
     for data in bundle.values():
@@ -564,7 +582,7 @@ def _parts_of(bundle: Mapping[str, Any], packing: _Packing, question: str) -> _P
             rows, passages = out.facts, list[CitedFact]()
             for ch in items:
                 cid = str(ch.get("chunk_id") or "")
-                if not cid or cid in seen or rows and not ch.get("beside"):
+                if cid in seen or not _may_stand(ch, bool(rows)):
                     continue
                 seen.add(cid)
                 if passage := packing.passage(ch, cid, rows):
@@ -1062,8 +1080,12 @@ class _Page:
                     "- 따로 표시한 행이 아니면 위의 답과 건수에 들어 있지 않습니다. 질문과 관계있는 내용인지 먼저 확인하세요."]
             out += [f"- `{self.badge(f.to_dict())}` `{_code(f.id)}` {_cell(f.summary or f.label)} — {self.pinned(f)}{' **[undecided: 아직 정해지지 않음]**' if f.is_open else ''}{_cell_mark(f)}{_notes(f)}" for f in packet.leads]
         if packet.parts:
-            cut, every = packet.parts["not_shown"], packet.parts["not_shown_with_every_word"]
-            out += ["", f"- 질문의 낱말이 든 문단과 적어 둔 사실은 모두 {packet.parts['hold_a_word']}개이고, 그 가운데 {cut}개는 여기 없습니다. " + (
+            hold, cut, every = packet.parts["hold_a_word"], packet.parts["not_shown"], packet.parts["not_shown_with_every_word"]
+            if cut == hold and facts_in_tables(packet):
+                lead = f"- 위에 보인 행과 별도로 질문의 낱말이 든 문단과 적어 둔 사실 {cut}개가 여기 없습니다. "
+            else:
+                lead = f"- 질문의 낱말이 든 문단과 적어 둔 사실은 모두 {hold}개이고, 그 가운데 {cut}개는 여기 없습니다. "
+            out += ["", lead + (
                 f"없는 것 가운데 {every}개는 질문의 낱말을 모두 담고 있습니다. 같은 명령에 `--in-parts`를 붙여 나눠 읽으세요 (read in parts: {every} that hold every word of the question are left out)."
                 if every else "모두 읽으려면 같은 명령에 `--in-parts`를 붙이세요.")]
         return out
