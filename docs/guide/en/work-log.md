@@ -109,6 +109,7 @@ anc log lessons --clusters
 
 - `learn` indexes immediately, deduplicates near-identical entries in the same project, and refuses lines containing obvious passwords, tokens, emails, or phone numbers.
 - Register local repos once with `anc log repos add ~/code/shop --name shop` so `lessons` warns if the referenced file changed after the lesson was written.
+- Lessons that you keep in a file (`lessons.md`, or one for each month such as `2026-12.md`) are read where they lie: `anc log files add ~/code/shop/.agents/lessons.md --project shop`, or a folder of them, or `--project all`. You say yes once in a terminal, because an AI follows what stands there. The wiki keeps their place and state, not their words. `anc log files list` shows them, and `anc log files remove shop-lessons` ends the reading and leaves the file, the rows and their reviews.
 - Collect your own Git commits without network access via `anc log collect --since 2026-12-14 --write`.
 - Share one clean lesson into a private, trusted team wiki (`packs/work-log`) via `anc log share l2x6 --to @team-lessons`.
 
@@ -132,6 +133,6 @@ anc log report --week last --check report.md
 | Code | Meaning |
 |---|---|
 | `0` | All lines indexed and succeeded |
-| `5` | Some lines/commits were skipped (secret-like text or malformed syntax); the rest succeeded |
-| `4` | Human terminal action required (`init`, Git remote confirmation, `by: person`, `confirm`, unknown repo, non-private `share`) |
+| `5` | A file of lessons could not be read, or some lines, commits or lessons were skipped (secret-like text or malformed syntax); the rest succeeded |
+| `4` | Human terminal action required (`init`, Git remote confirmation, `by: person`, `confirm`, unknown repo, `files add`, non-private `share`) |
 | `1` | Nothing written (non-private KB, merge conflict markers, missing file, concurrent edit) |

@@ -25,6 +25,7 @@ from kagkit.domain.model import TOOL_CHECKED, Rows, SourceUnreachableError, cano
 from kagkit.domain.node_id import new_id
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.row_hash import FACT_TABLES, row_key_for_row
+from kagkit.domain.source_state import is_read
 from kagkit.domain.writer_rules import attrs_of
 from kagkit.ports.protocols import VersionControl, WorkspaceFS
 from kagkit.ports.record_history import RecordHistory
@@ -95,7 +96,7 @@ def source_states(
     found = {}
     for raw in own_sources(rows.table("source")):
         name = str(raw["name"])
-        if name in leave:
+        if name in leave or not is_read(raw):
             continue
         try:
             content, commit = _content(raw, pack, vcs_by_kind, fs, kb_dir, known.get(name, ("", ""))[1])

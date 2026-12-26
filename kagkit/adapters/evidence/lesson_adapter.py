@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import date
 from typing import Any
 
 from kagkit.adapters.evidence.doc_adapter import DocEvidenceAdapter
@@ -44,6 +45,20 @@ class LessonsAdapter(DocEvidenceAdapter):
         if any(section == one for section, _ in blocks.by_place):
             return found
         return Drift(status=DriftStatus.GONE, detail=f"{doc_id} holds no lesson {one} that can be read")
+
+    def is_servable(self, src: Source, anc: Anchor, as_of: date | None = None) -> bool:
+        """Whether it still stands in a file that may be read. Raises `LessonsNotRead` where that cannot be said."""
+        sha = str(anc.data.get("sha256", ""))
+        away: OSError | None = None
+        for name in self.folder.list_files(src):
+            try:
+                if sha in self._load_chunks(src, name)[1].by_sha:
+                    return True
+            except OSError as exc:
+                away = exc
+        if away:
+            raise away
+        return False
 
     def outdated_since(self, src: Source, loc: Locator, anc: Anchor) -> str:
         return ""

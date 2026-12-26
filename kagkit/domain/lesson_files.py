@@ -84,7 +84,8 @@ def lesson_id(sentence: str) -> str:
     return hashlib.sha1(sentence.strip().encode("utf-8", "surrogateescape"), usedforsecurity=False).hexdigest()[:ID_LETTERS]
 
 
-def _as_said(sentence: str) -> str:
+def said_id(sentence: str) -> str:
+    """The same for a sentence however it is spaced: what tells a copy of a lesson."""
     return lesson_id(" ".join(sentence.split()))
 
 
@@ -94,8 +95,8 @@ def copies(said: Mapping[str, str], lessons: Iterable[Lesson]) -> dict[str, str]
     `lessons`: all of the files that were read, also the overruled ones, or a copy would bring those back. Nobody stores this: with the
     file away its copy is the only one that can be read.
     """
-    here = {_as_said(one.sentence): one.id for one in lessons}
-    return {line: here[key] for line, sentence in said.items() if (key := _as_said(sentence)) in here}
+    here = {said_id(one.sentence): one.id for one in lessons}
+    return {line: here[key] for line, sentence in said.items() if (key := said_id(sentence)) in here}
 
 
 def _is_reason(line: str) -> bool:
