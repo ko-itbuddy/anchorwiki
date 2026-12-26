@@ -118,11 +118,10 @@ class TestTrust(Case):
         link.rename(real)
         link.symlink_to(real)
         rows = (self.kb / "dumps" / "source.sql").read_text(encoding="utf-8")
-        written = link.as_posix()  # as the knowledge base writes it on every system
-        self.assertIn(written, rows)
+        self.assertIn(link.as_posix(), rows)  # one way of writing on every system; a person is told the way of this one
         code, said = self.answer("y", "y", "y")
         self.assertEqual(code, 0, said)
-        self.assertIn(f"outside its own repository: {real} (the knowledge base says {written}, which leads there)", said)
+        self.assertIn(f"outside its own repository: {real} (the knowledge base says {link}, which leads there)", said)
         self.assertIn(str(real), [line.partition(" ")[2] for line in self.lines()])
         link.unlink()
         shutil.copytree(real, link)  # another folder in its place is asked about again
