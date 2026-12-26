@@ -240,6 +240,21 @@ class PeerCountFolderTest(unittest.TestCase):
         empty = self._make_kb(tmp, "empty")
         self.assertEqual(peer_folder.count_folder(empty), (0, peer_folder.EMPTY))
 
+        # KB whose only node was deleted (empty node.sql, non-empty deleted_row.sql).
+        only_deleted = self._make_kb(tmp, "only-deleted")
+        od_kb = Path(only_deleted.path)
+        od_rows = Rows.empty()
+        od_rows.set_table(
+            "node",
+            [{"id": "rule.solo", "type": "rule", "label": "solo", "summary": "", "attrs_json": "{}", "origin": "manual", "confidence": "heuristic"}],
+        )
+        plant_rows(od_kb / "dumps", od_rows)
+        od_ctx = load_kb_context(str(od_kb), sources="skip")
+        od_removed = delete_rows(od_ctx.codec, str(od_ctx.dump_dir), od_ctx.pack, od_ctx.clock, ["node:rule.solo"], reason="gone", apply=True)
+        self.assertEqual(od_removed.error, "")
+        (od_kb / "dumps" / "node.sql").write_text("", encoding="utf-8")
+        self.assertEqual(peer_folder.count_folder(only_deleted), (0, ""))
+
         # Corrupt node.sql.
         (kb / "dumps" / "node.sql").write_text("NOT SQL\n", encoding="utf-8")
         self.assertTrue(peer_folder.count_folder(entry)[1])

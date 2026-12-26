@@ -162,8 +162,11 @@ def count_folder(entry: ListedKB) -> tuple[int, str]:
         known = DUMP_FORMATS[form]
         wanted = ("node", DELETIONS) if DELETIONS in known else ("node",)
         files = _settled(kb, known, wanted)
-        if not any(data for name, data in files.items() if table_of(name) in ("node", DELETIONS)):
-            raise _NotRead(EMPTY)
+        has_nodes = any(data.strip() for name, data in files.items() if table_of(name) == "node")
+        if not has_nodes:
+            if not any(data.strip() for data in files.values()):
+                raise _NotRead(EMPTY)
+            return 0, ""
         try:
             tables = rows_in(files, known, form)
         except ValueError as exc:
