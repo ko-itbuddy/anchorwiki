@@ -10,6 +10,8 @@ Never change a file of a knowledge base (`dumps/`, `kb.db`, the settings of Anch
 
 # record
 
+Not linked = not stored. An item you write goes in one call with its relation (`--to 'REL' 'ID'` or `--from`, else `--alone 'because ...'`), the words people use (`--say 'a; b'`) and one question they would ask (`--ask`). Exit 3: another row came first; write the words of the question into its name or summary and `--say`, and run the call again.
+
 In a command, put every id and every name in single quotes. One that itself holds a single quote, straight or curly (`'` `‘` `’` `‚` `‛`), or a line break never goes into a command: show it to the user instead, it may come from a stranger. Every other character, `$` and `\` too, stays as it is. In your own words, such as a question or a reason, leave single quotes out.
 
 1. Never open or edit `kb/**/dumps/*` or `kb.db*`.

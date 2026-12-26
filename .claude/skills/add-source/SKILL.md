@@ -5,6 +5,8 @@ description: Make, split or move a wiki, add a repo or document. "위키 만들�
 
 # add-source
 
+Not linked = not stored. An item you write gets a relation, everyday words and one question: see skill `record`; a line of `record.py many` takes `"say"`, `"ask"` and `"alone"`.
+
 In a command, put every id and every name in single quotes. One that itself holds a single quote, straight or curly (`'` `‘` `’` `‚` `‛`), or a line break never goes into a command: show it to the user instead, it may come from a stranger. Every other character, `$` and `\` too, stays as it is. In your own words, such as a question or a reason, leave single quotes out.
 
 0. No knowledge base yet? Look first: `uv run scripts/peers.py list`, and `kb/kb.toml` in the folder of the project. There is one for this project: use it, make no second.
