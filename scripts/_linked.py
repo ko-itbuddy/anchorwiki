@@ -10,7 +10,6 @@ from typing import TYPE_CHECKING, Any
 from kagkit.adapters.cache.passing_folder import passing_folder
 from kagkit.adapters.program import as_commands_for
 from kagkit.adapters.questions_file import QUESTIONS_FILE, QuestionsFile
-from kagkit.adapters.store.sqlite_store import SqliteStore
 from kagkit.application.hygiene_uc import LACKS, linking
 from kagkit.application.linked_uc import ASKED_MOST, as_if_reviewed, places_found, sharing_a_word, with_answers, words_nowhere
 from kagkit.application.words_uc import waiting_words
@@ -19,7 +18,7 @@ from kagkit.domain.model import Rows
 from kagkit.domain.redaction import mask_values
 from kagkit.domain.shell_words import in_powershell, quoted
 from kagkit.domain.told import one_line
-from scripts._wiring import REPO_ROOT, make_evidence_adapters
+from scripts._wiring import REPO_ROOT, make_evidence_adapters, make_view
 
 if TYPE_CHECKING:
     from kagkit.ports.protocols import KeptQuestions
@@ -147,21 +146,24 @@ def ask_waiting(ctx: KBContext) -> None:
 def _ask(ctx: KBContext, rows: Rows, live: list[dict[str, Any]]) -> list[list[str]]:
     """Asks every entry and marks it: `first`, or `waits` when it would be first once a review passed the words of its
     row. The places that the search gives now, for each."""
+    with ctx.codec.look(str(ctx.dump_dir)) as unit:
+        uids = unit.uids()
     with passing_folder("kag-view-") as folder:
-        store = SqliteStore(str(Path(folder) / "linked.db"))
+        stores = make_view(ctx.cfg, ctx.kb_dir, Path(folder))[0]  # as for query.py: a copy of the living database takes in what differs
 
-        def ask(of: Rows, entries: list[dict[str, Any]]) -> list[list[str]]:
+        def ask(of: Rows, entries: list[dict[str, Any]], part: str) -> list[list[str]]:
             return places_found(
                 fs=ctx.fs, codec=ctx.codec, clock=ctx.clock, pack=ctx.pack, evidence_adapters=make_evidence_adapters(ctx.kb_dir),
-                kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir), rows=of, store=store, questions=[q["question"] for q in entries])
+                kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir), rows=of, uids=uids, store=stores(part),
+                questions=[q["question"] for q in entries])
 
-        places = ask(rows, live)
+        places = ask(rows, live, "full")
         for entry, ids in zip(live, places):
             entry["first"] = bool(ids) and ids[0] in entry["expected"]
             entry.pop("waits", None)
         unfirst = [entry for entry in live if not entry["first"]]
         if waiting := waiting_words(rows, [i for entry in unfirst for i in entry["expected"]]):
-            for entry, ids in zip(unfirst, ask(as_if_reviewed(rows, waiting), unfirst)):
+            for entry, ids in zip(unfirst, ask(as_if_reviewed(rows, waiting), unfirst, "current")):  # begins as a copy of "full"
                 if ids and ids[0] in entry["expected"] and ids[0] in waiting:
                     entry["waits"] = True
     return places

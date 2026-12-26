@@ -15,6 +15,7 @@ from kagkit.domain.model import Rows
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.refuted import refuted_rows, without_refuted
 from kagkit.domain.row_hash import row_key_for_row
+from kagkit.domain.row_uids import Key
 from kagkit.ports.protocols import Clock, DumpCodec, EvidenceAdapter, KnowledgeStore, WorkspaceFS
 
 ASKED_MOST = 20  # kept questions that are asked again with one write
@@ -22,12 +23,12 @@ ASKED_MOST = 20  # kept questions that are asked again with one write
 
 def places_found(
     *, fs: WorkspaceFS, codec: DumpCodec, clock: Clock, pack: Pack, evidence_adapters: dict[str, EvidenceAdapter],
-    kb_dir: str, dump_dir: str, rows: Rows, store: KnowledgeStore, questions: Sequence[str],
+    kb_dir: str, dump_dir: str, rows: Rows, uids: Mapping[Key, int], store: KnowledgeStore, questions: Sequence[str],
 ) -> list[list[str]]:
     """For each question the ids that the search of `query.py` without options gives, the first one first.
-    `store` is filled with `rows`."""
+    `store` is filled with `rows`; `uids`, the numbers that the rows are stored under, let it take in only what differs."""
     shown = without_calculated(without_refuted(rows), pack)
-    store.rebuild(shown, pack, "linked")
+    store.rebuild(shown, pack, "linked", uids=uids)
     decisions = standing(shown, pack, refuted=refuted_directly(shown))
     out = []
     for question in questions:
