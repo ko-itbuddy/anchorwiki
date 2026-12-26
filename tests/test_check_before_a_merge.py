@@ -1,13 +1,20 @@
-"""`check.py --as-merged` on what a merge leaves."""
+"""`check.py --as-merged` on what a merge leaves, and the files of `init.py --ci` that run it on a server."""
 
 from __future__ import annotations
 
+import hashlib
 import json
+import shutil
+import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
+
+import yaml
 
 import tests  # noqa: F401 - settings of its own
-from scripts import build, check, delete, record
+from kagkit.adapters import ci_files
+from scripts import build, check, delete, init, record
 from tests.test_fresh_read import git
 from tests.test_map_kb import run
 from tests.two_computers import SHELF, TwoComputers
@@ -100,6 +107,86 @@ class AsMergedTest(TwoComputers):
         self.assertRegex(said, r"WARN C7_evidence_current 0 of (\d+), \1 not looked at")
         self.assertIn("names no source", self.says("--may-be-unread", "rules", "--may-be-unread", "ruels", code=1, computer="three"))
         self.assertNotIn("NOT LOOKED AT", self.says("--may-be-unread", "rules", code=0), "an original that is here is looked at")
+
+
+class CiFilesTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.top = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        git(self.top, "init", "-q", "-b", "main")
+        self.kb = self.top / "team" / "kb"
+        self.assertEqual(run(init.main, "--pack", "policy-docs", "--kb", str(self.kb))[0], 0)
+        self.sum = hashlib.sha256(b"the archive").hexdigest()
+
+    def write(self, host: str, version: str = "9.8.7") -> list[str]:
+        return ci_files.write_ci(host, self.kb, version, lambda url: f"{self.sum}  anchorwiki-{version}.tar.gz\n".encode())
+
+    def test_init_writes_no_such_file_by_itself(self) -> None:
+        self.assertFalse((self.top / ".github").exists() or (self.top / ".gitlab-ci.yml").exists())
+
+    def test_github(self) -> None:
+        self.write("github")
+        text = yaml.safe_load((self.top / ".github" / "workflows" / "anchorwiki.yml").read_text(encoding="utf-8"))
+        self.assertEqual(text["permissions"], {"contents": "read"})
+        self.assertTrue(text["concurrency"]["cancel-in-progress"])
+        checkout, step = text["jobs"]["anchorwiki"]["steps"]
+        name, _, commit = checkout["uses"].partition("@")
+        self.assertEqual((name, len(commit)), ("actions/checkout", 40))
+        self.assertIs(checkout["with"]["persist-credentials"], False)
+        self.is_the_command(step["run"])
+
+    def test_gitlab(self) -> None:
+        self.write("gitlab")
+        job = yaml.safe_load((self.top / ".gitlab" / "anchorwiki.yml").read_text(encoding="utf-8"))["anchorwiki"]
+        self.assertTrue(job["interruptible"])
+        self.assertIn("@sha256:", job["image"])
+        self.is_the_command(job["script"][0])
+        settings = self.top / ".gitlab-ci.yml"
+        self.assertEqual(yaml.safe_load(settings.read_text(encoding="utf-8")), {"include": [{"local": ".gitlab/anchorwiki.yml"}]})
+        settings.write_text("stages: [own]\n", encoding="utf-8")
+        said = self.write("gitlab")
+        self.assertTrue(any("stays as it is" in line for line in said), said)
+        self.assertEqual(settings.read_text(encoding="utf-8"), "stages: [own]\n")
+
+    def is_the_command(self, shell: str) -> None:
+        self.assertTrue(shell.startswith("set -eu\n"))
+        for never in ("${{", "$CI_", "$GITHUB_", "@SHA256@", "@VERSION@", "@KB@", "@MAIN@"):
+            self.assertNotIn(never, shell)
+        self.assertIn(f"{self.sum}  $work/anchorwiki.tar.gz", shell)
+        self.assertEqual(shell.count("curl "), shell.count("sha256sum -c -"))
+        self.assertTrue(shell.rstrip().endswith('/scripts/check.py" --as-merged --kb "team/kb"'), shell)
+
+    def test_a_new_version_keeps_what_the_owner_added(self) -> None:
+        self.write("github")
+        file = self.top / ".github" / "workflows" / "anchorwiki.yml"
+        file.write_text(file.read_text(encoding="utf-8").replace('--kb "team/kb"', '--kb "team/kb" --may-be-unread shop'), encoding="utf-8")
+        self.write("github", "9.9.0")
+        text = file.read_text(encoding="utf-8")
+        self.assertIn('--kb "team/kb" --may-be-unread shop\n', text)
+        self.assertIn("anchorwiki-9.9.0.tar.gz", text)
+        self.assertNotIn("9.8.7", text)
+
+    def test_what_is_refused_writes_nothing(self) -> None:
+        with self.assertRaisesRegex(ValueError, "names no SHA-256"):
+            ci_files.write_ci("github", self.kb, "9.8.7", lambda url: b"0" * 64 + b"  another.tar.gz\n")
+        odd = self.top / "a $(id)"
+        shutil.copytree(self.kb, odd)
+        with self.assertRaisesRegex(ValueError, "cannot stand in a file for CI"):
+            ci_files.write_ci("github", odd, "9.8.7", lambda url: b"")
+        self.assertFalse((self.top / ".github").exists())
+        own = self.top / ".github" / "workflows" / "anchorwiki.yml"
+        own.parent.mkdir(parents=True)
+        own.write_text("name: mine\n", encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "not from AnchorWiki"):
+            self.write("github")
+        self.assertEqual(own.read_text(encoding="utf-8"), "name: mine\n")
+
+    def test_the_option_of_init_works_on_a_wiki_that_is_there(self) -> None:
+        with mock.patch.object(init, "write_ci", return_value=["ok init wrote it"]) as asked:
+            code, out, _ = run(init.main, "--ci", "github", "--kb", str(self.kb))
+        self.assertEqual((code, out), (0, "ok init wrote it\n"))
+        self.assertEqual(asked.call_args.args[:2], ("github", self.kb))
+        self.assertEqual(run(init.main, "--ci", "github", "--kb", str(self.top / "none"))[0], 1)
+        self.assertEqual(run(init.main, "--kb", str(self.kb))[0], 2)
 
 
 if __name__ == "__main__":
