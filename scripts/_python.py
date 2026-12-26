@@ -38,10 +38,18 @@ def packages_missing() -> str:
 
 
 def stop_if_too_old(command: str = "", packages: bool = False) -> None:
-    """`packages`: the command needs those of `uv.lock`; without them it ends with 4 and says where they come from."""
+    """`packages`: the command needs those of `uv.lock`; without them it ends with 3 and says where they come from."""
     if old := python_too_old(sys.version_info[:3]):
         print(f"FAIL {command} {old}" if command else old, file=sys.stderr)
         raise SystemExit(1)
-    if packages and (missing := packages_missing()):
+    if not packages:
+        return
+    argv = sys.argv[1:]
+    head = argv[:argv.index("--")] if "--" in argv else argv
+    if ("-h" in head or "--help" in head) and not (find_spec("peewee") and find_spec("pydantic")):
+        doc = getattr(sys.modules.get("__main__"), "__doc__", None) or ""
+        print(doc.strip() or f"usage: {command or Path(sys.argv[0]).stem} [options]")
+        raise SystemExit(0)
+    if missing := packages_missing():
         print(f"FAIL {missing}", file=sys.stderr)
-        raise SystemExit(4)
+        raise SystemExit(3)

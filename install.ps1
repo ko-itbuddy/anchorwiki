@@ -1,0 +1,177 @@
+# Installs AnchorWiki on Windows for the current user. Never requires Administrator.
+#
+#   irm https://raw.githubusercontent.com/ko-itbuddy/anchorwiki/main/install.ps1 | iex
+#   $env:ANCHORWIKI_VERSION = "X.Y.Z"; irm https://raw.githubusercontent.com/ko-itbuddy/anchorwiki/main/install.ps1 | iex
+#
+# Downloads a published release, verifies the SHA-256 of the archive against SHA256SUMS
+# from the same release, and stops on any mismatch. Installs to:
+#   %USERPROFILE%\.local\share\anchorwiki\program\versions\<ver>  (or $env:ANCHORWIKI_HOME\program)
+# and registers the `anc` command via scripts\anc.cmd setup.
+
+param(
+    [string]$Version = $env:ANCHORWIKI_VERSION,
+    [switch]$Latest,
+    [switch]$UnpackOnly
+)
+
+$ErrorActionPreference = "Stop"
+[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+
+$Releases = "https://github.com/ko-itbuddy/anchorwiki/releases"
+
+function Stop-Install([string]$Message) {
+    Write-Error "AnchorWiki: $Message"
+    exit 1
+}
+
+function Test-VersionString([string]$Value) {
+    return $Value -match '^\d+\.\d+\.\d+$'
+}
+
+function Get-LatestVersion {
+    $req = [System.Net.HttpWebRequest]::Create("$Releases/latest")
+    $req.AllowAutoRedirect = $true
+    $req.Timeout = 20000
+    $req.Method = "HEAD"
+    try {
+        $resp = $req.GetResponse()
+        $finalUrl = $resp.ResponseUri.AbsoluteUri
+        $resp.Close()
+    } catch {
+        Stop-Install "the latest release could not be looked up. Nothing was changed."
+    }
+    $idx = $finalUrl.LastIndexOf("/tag/v")
+    if ($idx -lt 0) {
+        Stop-Install "no published release was found at $Releases. Nothing was changed."
+    }
+    $found = $finalUrl.Substring($idx + 6)
+    if (-not (Test-VersionString $found)) {
+        Stop-Install "no published release was found at $Releases. Nothing was changed."
+    }
+    return $found
+}
+
+function Install-AnchorWiki {
+    if ($Latest) {
+        Write-Output (Get-LatestVersion)
+        return
+    }
+    if ($Version -and -not (Test-VersionString $Version)) {
+        Stop-Install "'$Version' is not a version such as 1.2.3. Nothing was changed."
+    }
+
+    $missing = @()
+    if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
+        $missing += "  git      https://git-scm.com/downloads"
+    }
+    if (-not (Get-Command uv -ErrorAction SilentlyContinue)) {
+        $missing += "  uv       https://docs.astral.sh/uv/getting-started/installation/"
+    }
+    if (-not (Get-Command tar.exe -ErrorAction SilentlyContinue)) {
+        $missing += "  tar.exe  built into Windows 10+"
+    }
+    if ($missing.Count -gt 0) {
+        Stop-Install ("it needs these programs. Install them, then run again:`n" + ($missing -join "`n"))
+    }
+
+    $baseHome = if ($env:ANCHORWIKI_HOME) { $env:ANCHORWIKI_HOME } else { Join-Path $env:USERPROFILE ".local\share\anchorwiki" }
+    if (-not [System.IO.Path]::IsPathRooted($baseHome)) {
+        Stop-Install "ANCHORWIKI_HOME must be a full path."
+    }
+    $progHome = Join-Path $baseHome "program"
+    $ver = if ($Version) { $Version } else { Get-LatestVersion }
+    $versionsDir = Join-Path $progHome "versions"
+    $target = Join-Path $versionsDir $ver
+    $work = Join-Path $progHome ("new." + [System.Guid]::NewGuid().ToString("N"))
+
+    New-Item -ItemType Directory -Force -Path $work | Out-Null
+    try {
+        $newInstall = $false
+        if (-not (Test-Path -LiteralPath $target)) {
+            $name = "anchorwiki-$ver"
+            $archive = Join-Path $work "$name.tar.gz"
+            $sums = Join-Path $work "SHA256SUMS"
+            Invoke-WebRequest -Uri "$Releases/download/v$ver/$name.tar.gz" -OutFile $archive -UseBasicParsing
+            Invoke-WebRequest -Uri "$Releases/download/v$ver/SHA256SUMS" -OutFile $sums -UseBasicParsing
+
+            $expected = $null
+            foreach ($line in Get-Content -LiteralPath $sums) {
+                $parts = $line.Trim() -split '\s+', 2
+                if ($parts.Count -eq 2 -and ($parts[1] -eq "$name.tar.gz" -or $parts[1] -eq "*$name.tar.gz")) {
+                    $expected = $parts[0].ToLowerInvariant()
+                    break
+                }
+            }
+            $actual = (Get-FileHash -Algorithm SHA256 -LiteralPath $archive).Hash.ToLowerInvariant()
+            if (-not $expected -or $actual.Length -ne 64 -or $actual -ne $expected) {
+                Stop-Install "the SHA-256 of $name.tar.gz does not match SHA256SUMS. Nothing was installed.`n  expected: $expected`n  received: $actual"
+            }
+
+            $entries = & tar.exe -tzf $archive
+            if ($LASTEXITCODE -ne 0) {
+                Stop-Install "the archive cannot be read. Nothing was installed."
+            }
+            foreach ($entry in $entries) {
+                if (-not $entry.StartsWith("$name/") -or $entry -match '(^|[\\/])\.\.([\\/]|$)') {
+                    Stop-Install "the archive holds an unsafe path ($entry). Nothing was installed."
+                }
+            }
+            $listing = & tar.exe -tvzf $archive
+            if ($LASTEXITCODE -ne 0) {
+                Stop-Install "the archive entries cannot be inspected. Nothing was installed."
+            }
+            foreach ($row in $listing) {
+                if ($row -and $row[0] -notin @('-', 'd')) {
+                    Stop-Install "the archive holds an unsupported entry ($row). Nothing was installed."
+                }
+            }
+
+            & tar.exe -xzf $archive -C $work
+            if ($LASTEXITCODE -ne 0) {
+                Stop-Install "the archive could not be unpacked. Nothing was installed."
+            }
+
+            $extracted = Join-Path $work $name
+            $selfPy = Join-Path $extracted "scripts\self.py"
+            if (-not (Test-Path -LiteralPath $selfPy)) {
+                Stop-Install "version $ver cannot be installed this way."
+            }
+
+            $shipped = Get-ChildItem -LiteralPath $extracted -Recurse -File | ForEach-Object {
+                $_.FullName.Substring($extracted.Length + 1).Replace("\", "/")
+            }
+            $shipped | Set-Content -LiteralPath (Join-Path $extracted ".shipped") -Encoding UTF8
+
+            $ancCmd = Join-Path $extracted "scripts\anc.cmd"
+            $says = & cmd.exe /c "`"$ancCmd`" --version"
+            if ($LASTEXITCODE -ne 0 -or -not ($says -like "AnchorWiki $ver *")) {
+                Stop-Install "version $ver does not start properly ($says). Nothing was installed."
+            }
+
+            New-Item -ItemType Directory -Force -Path $versionsDir | Out-Null
+            Move-Item -LiteralPath $extracted -Destination $target
+            $newInstall = $true
+            Write-Output "AnchorWiki $ver: the SHA-256 matches SHA256SUMS. Unpacked to $target"
+        }
+
+        if ($UnpackOnly) {
+            return
+        }
+
+        $targetCmd = Join-Path $target "scripts\anc.cmd"
+        & cmd.exe /c "`"$targetCmd`" setup"
+        if ($LASTEXITCODE -ne 0) {
+            if ($newInstall) {
+                Remove-Item -LiteralPath $target -Recurse -Force -ErrorAction SilentlyContinue
+            }
+            Stop-Install "the command anc could not be set up for version $ver."
+        }
+        Write-Output "AnchorWiki $ver is installed.`n  the program: $target`n  updates:     anc self update`n  uninstall:   anc self uninstall"
+    } finally {
+        if (Test-Path -LiteralPath $work) {
+            Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
+        }
+    }
+}
+
+Install-AnchorWiki

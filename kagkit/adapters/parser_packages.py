@@ -21,6 +21,7 @@ from kagkit.adapters.program import kind_of, starter
 EXTRAS = ("map", "ddl")
 PLAIN = ("markdown_it", "peewee", "pydantic", "imagesize", "yaml")  # what reads Markdown and YAML, writes rows into SQLite, checks them and sizes pictures
 _FOR_CODE = ("tree_sitter", "sqlglot")
+_PARSER_COMMANDS = frozenset(("map", "ddl", "update"))
 _LOOK_SECONDS = 10
 _SYSTEM_TRUST = (("--tls-ca-store", "system"), ("--system-certs",), ("--native-tls",))  # what uv calls it, the newest name first
 SIZE = "5.0 MB from pypi.org, pinned in uv.lock"
@@ -39,12 +40,63 @@ def environment(root: Path) -> Path | None:
     return default_cache_dir() / f"parsers-{lock}"  # with the Python they were fetched for
 
 
+def _venv_has(venv: Path, names: tuple[str, ...]) -> bool:
+    return any(
+        all((site / name).is_dir() or (site / f"{name}.py").is_file() for name in names)
+        for site in (*venv.glob("lib/python*/site-packages"), venv / "Lib" / "site-packages")
+    )
+
+
+def _sibling_venv(root: Path, names: tuple[str, ...] = PLAIN) -> Path | None:
+    """A standalone installation's `.venv` with the exact same `uv.lock` and required packages, or None."""
+    lock_file = root / "uv.lock"
+    if not lock_file.is_file():
+        return None
+    raw_home = os.environ.get("ANCHORWIKI_HOME", "")
+    if raw_home:
+        home = Path(raw_home)
+        if not home.is_absolute():
+            return None
+    else:
+        home = Path.home() / ".local" / "share" / "anchorwiki"
+    versions = home / "program" / "versions"
+    if not versions.is_dir() or versions.is_symlink():
+        return None
+    want = lock_file.read_bytes()
+    exe_rel = Path("Scripts/python.exe") if os.name == "nt" else Path("bin/python")
+    for candidate in sorted(versions.iterdir(), reverse=True):
+        if candidate.is_symlink() or not candidate.is_dir():
+            continue
+        other_lock = candidate / "uv.lock"
+        venv = candidate / ".venv"
+        if other_lock.is_symlink() or not other_lock.is_file() or venv.is_symlink() or not venv.is_dir():
+            continue
+        try:
+            if other_lock.read_bytes() != want:
+                continue
+        except OSError:
+            continue
+        if (venv / exe_rel).is_file() and _venv_has(venv, names):
+            return venv
+    return None
+
+
+def _venv_command(venv: Path, script: str) -> tuple[list[str], dict[str, str]]:
+    python = venv / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+    return [str(python), "-I", "-X", f"pycache_prefix={compiled_files()}", script], {**os.environ}
+
+
 def missing(root: Path, command: str) -> str:
     """What to say when a command needs the packages and they were not fetched yet; "" when it can start."""
     place = environment(root)
     if place is None or (place / "complete").is_file():
         return ""
-    return f"{command} needs the parser packages ({SIZE}). Run: {starter(root)} install parsers --yes"
+    needed = PLAIN + _FOR_CODE if command in _PARSER_COMMANDS else PLAIN
+    if _sibling_venv(root, needed) is not None:
+        return ""
+    if command in _PARSER_COMMANDS:
+        return f"{command} needs the parser packages ({SIZE}). Run: {starter(root)} install parsers --yes"
+    return f"{command} needs the runtime packages (peewee, pydantic, pyyaml). Run: {starter(root)} install parsers --yes"
 
 
 def _uv(root: Path, uv: str, verb: str) -> tuple[list[str], dict[str, str]]:
@@ -58,8 +110,11 @@ def _uv(root: Path, uv: str, verb: str) -> tuple[list[str], dict[str, str]]:
 def start(root: Path, uv: str, script: str) -> tuple[list[str], dict[str, str]]:
     """The command that starts a script with the packages, and its environment."""
     if place := environment(root):  # they are there: uv is not needed, which matters where it cannot run
-        python = place / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
-        return [str(python), "-I", "-X", f"pycache_prefix={compiled_files()}", script], {**os.environ}
+        if (place / "complete").is_file():
+            return _venv_command(place, script)
+        if sibling := _sibling_venv(root, PLAIN + _FOR_CODE):
+            return _venv_command(sibling, script)
+        return _venv_command(place, script)
     command, env = _uv(root, uv, "run")
     return [*command, script], env
 
@@ -69,7 +124,11 @@ def start_plain(root: Path, uv: str, script: str) -> tuple[list[str], dict[str, 
     if all(importlib.util.find_spec(name) for name in PLAIN):
         return None
     if place := environment(root):
-        return start(root, uv, script) if (place / "complete").is_file() else None
+        if (place / "complete").is_file():
+            return _venv_command(place, script)
+        if sibling := _sibling_venv(root, PLAIN):
+            return _venv_command(sibling, script)
+        return None
     return ([uv, "run", "--project", str(root), script], {**os.environ}) if uv else None
 
 
