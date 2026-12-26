@@ -298,7 +298,7 @@ def _indexed(
     source = source_of(stored, pack)
     folder = resolve_source(source, kb_dir, fs).location
     in_kb = {str(n["id"]) for n in stored.table("node") if n["type"] in TYPES and str(n["id"]).startswith("log.")}
-    may_be_empty |= any(one["kind"] == LESSONS for one in stored.table("source"))
+    may_be_empty |= any(one["kind"] == LESSONS for one in own_sources(stored.table("source")))
     log = read_log(fs, folder, may_be_empty=may_be_empty and not in_kb)
     if not (log.texts or log.unread):
         return stored, Indexed(skipped=tuple(log.skipped))

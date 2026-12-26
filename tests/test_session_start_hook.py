@@ -50,12 +50,13 @@ class TestSessionStartHook(unittest.TestCase):
             this_plugin = _fake_copy(home / ".gemini" / "config" / "plugins" / "anchorwiki", "0.8.3")
             _fake_copy(home / ".claude" / "plugins" / "cache" / "m" / "anchorwiki" / "0.8.1", "0.8.1")
             cli_dir = _fake_copy(home / ".local" / "share" / "anchorwiki" / "program" / "versions" / "0.8.2", "0.8.2")
-            shim = home / ".local" / "bin" / "anc"
+            shim = home / ".local" / "bin" / ("anc.cmd" if session_start._WINDOWS else "anc")
             shim.parent.mkdir(parents=True)
-            shim.write_text(
-                f'#!/bin/sh\n# anchorwiki shim, written by scripts/anc.py setup\nexec uv run --project "{cli_dir}" "{cli_dir}/scripts/anc.py" "$@"\n',
-                encoding="utf-8",
-            )
+            if session_start._WINDOWS:
+                shim_text = f'@echo off\r\nREM anchorwiki shim, written by scripts/anc.py setup\r\nuv run --project "{cli_dir}" "{cli_dir}\\scripts\\anc.py" %*\r\n'
+            else:
+                shim_text = f'#!/bin/sh\n# anchorwiki shim, written by scripts/anc.py setup\nexec uv run --project "{cli_dir}" "{cli_dir}/scripts/anc.py" "$@"\n'
+            shim.write_text(shim_text, encoding="utf-8")
             news = home / ".local" / "share" / "anchorwiki" / "program" / "news.txt"
             news.parent.mkdir(parents=True, exist_ok=True)
             news.write_text("Updated to 0.8.2\nRun anc self plugins\n", encoding="utf-8")
