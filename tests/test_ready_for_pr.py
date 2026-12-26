@@ -372,6 +372,12 @@ class ChosenTestsTest(unittest.TestCase):
             self.assertTrue((ROOT / "tests" / f"{name}.py").is_file(), name)
 
 
+    def test_a_guard_gets_the_test_that_compares_the_two(self) -> None:
+        for hook in ("guard", "plugin_guard"):
+            with self.subTest(hook=hook):
+                run, left = ready_for_pr.tests_for([f"agent-src/hooks/{hook}.py"], ROOT / "tests")
+                self.assertIn("test_guards_agree", run + left)
+
     def test_a_new_file_gets_the_tests_that_walk_over_its_folder(self) -> None:
         walkers = {"test_links", "test_printed_commands", "test_patterns_end", "test_on_path"}  # none of them names a file that is new
         for added, wanted in (("kagkit/application/wholly_new.py", walkers), ("scripts/wholly_new.py", {"test_printed_commands", "test_old_python", "test_only_a_person_says_so"}),
