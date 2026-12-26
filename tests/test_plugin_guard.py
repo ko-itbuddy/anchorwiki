@@ -413,6 +413,12 @@ class HookTest(_Folders):
             self.assertEqual((done.returncode, json.loads(done.stdout)["decision"]), (0, "deny"))
             self.assertEqual(json.loads(self.ask(agent, {"tool_name": "read_file", "tool_input": {}}).stdout), {"decision": "allow"})
 
+    def test_it_guards_where_the_program_writes_the_folder_in_and_sets_no_variable(self) -> None:
+        command = plugin_command(PLUGIN_GUARD, "claude").replace("${CLAUDE_PLUGIN_ROOT}", str(ROOT))
+        env = {"HOME": os.environ["HOME"], "KAG_CONFIG_DIR": os.environ["KAG_CONFIG_DIR"], "PATH": self.with_python()}
+        done = subprocess.run(["sh", "-c", command], input=json.dumps({"cwd": str(self.work), **self.deny()}), env=env, cwd=self.work, capture_output=True, text=True)
+        self.assertEqual(json.loads(done.stdout)["hookSpecificOutput"]["permissionDecision"], "deny", done.stderr)
+
     def test_a_guard_that_cannot_start_blocks_nothing(self) -> None:
         broken = self.top / "broken"
         broken.mkdir()
