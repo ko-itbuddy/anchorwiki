@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 import subprocess
 import sys
 import tempfile
@@ -16,6 +15,7 @@ if str(ROOT) not in sys.path:
 import tests  # noqa: E402, F401 - settings of its own
 from tests import in_program  # noqa: E402
 from tests.living_codec import WikiCodec, passages_here  # noqa: E402
+from tests.closed_here import CLOSES, NEVER_CLOSED, open_again, shut  # noqa: E402
 
 NOTHING = "source 'empty': no text was found in it"
 LOST = "source 'docs' gave 1 piece(s) before and gives none now"
@@ -124,15 +124,14 @@ class IngestWithoutTextTest(unittest.TestCase):
                 self.assertNotRegex(said, "gives (no text|none)")
                 self.assertEqual(self.pieces(), {"docs": 1})
 
+    @unittest.skipUnless(CLOSES, NEVER_CLOSED)
     def test_a_file_that_cannot_be_read_is_no_emptied_source(self) -> None:
-        if not hasattr(os, "geteuid") or os.geteuid() == 0:
-            self.skipTest("the rights of a file keep nobody out here")
         docs = self.source("docs", "# Leave\n\nTwenty five days a year.\n")
         self.run_script("update")
         (docs / "0.md").write_text("", encoding="utf-8")
         (docs / "new.md").write_text("# Leave\n\nThirty days a year.\n", encoding="utf-8")
-        (docs / "new.md").chmod(0)
-        self.addCleanup((docs / "new.md").chmod, 0o600)
+        shut(docs / "new.md")
+        self.addCleanup(open_again, docs / "new.md")
         self.not_emptied("new.md")
 
     def test_a_pointer_of_git_lfs_is_no_emptied_source(self) -> None:
@@ -151,8 +150,8 @@ class IngestWithoutTextTest(unittest.TestCase):
     def test_all_stays_when_the_file_that_cannot_be_read_had_text_itself(self) -> None:
         """What stays of that file is no text the source gives now: the emptied files beside it keep theirs too."""
         def closed(file: Path) -> None:
-            file.chmod(0)
-            self.addCleanup(file.chmod, 0o600)
+            shut(file)
+            self.addCleanup(open_again, file)
 
         def pointer(file: Path) -> None:
             file.write_text(f"version https://git-lfs.github.com/spec/v1\noid sha256:{'a' * 64}\nsize 40\n", encoding="utf-8")
@@ -161,7 +160,7 @@ class IngestWithoutTextTest(unittest.TestCase):
             file.rename(file.with_name(f".{file.name}.icloud"))
 
         ways = {"pointer": pointer, "cloud": in_the_cloud}
-        if hasattr(os, "geteuid") and os.geteuid() != 0:
+        if CLOSES:
             ways["closed"] = closed
         folders = {name: self.source(name, *(f"# Part {n}\n\nThe crane of {name} lifts {n} tons.\n" for n in range(3))) for name in ways}
         self.run_script("update")

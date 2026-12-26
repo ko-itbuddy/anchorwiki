@@ -23,6 +23,7 @@ for place in (str(ROOT), str(ROOT / "tests")):
         sys.path.insert(0, place)
 
 import tests  # noqa: E402, F401 - settings of its own
+from tests.links_here import LINKS, NO_LINKS  # noqa: E402
 from test_fresh_read import commit_push, git  # noqa: E402
 from test_untrusted_folders import LINE, Case  # noqa: E402
 
@@ -111,13 +112,13 @@ class TestTrust(Case):
         self.assertEqual(self.lines(), before)
         self.assertEqual(self.answer(stdin=io.StringIO())[0], 0)
 
-    @unittest.skipUnless(os.name == "posix", "needs links")
+    @unittest.skipUnless(LINKS, NO_LINKS)
     def test_a_link_is_shown_with_the_folder_it_leads_to(self) -> None:
         link, real = self.outside / "one", self.outside / "real-folder"
         link.rename(real)
         link.symlink_to(real)
         rows = (self.kb / "dumps" / "source.sql").read_text(encoding="utf-8")
-        self.assertIn(str(link), rows)
+        self.assertIn(link.as_posix(), rows)  # one way of writing on every system; a person is told the way of this one
         code, said = self.answer("y", "y", "y")
         self.assertEqual(code, 0, said)
         self.assertIn(f"outside its own repository: {real} (the knowledge base says {link}, which leads there)", said)
@@ -126,7 +127,7 @@ class TestTrust(Case):
         shutil.copytree(real, link)  # another folder in its place is asked about again
         self.assertEqual(self.answer("n")[0], 4)
 
-    @unittest.skipUnless(os.name == "posix", "needs links")
+    @unittest.skipUnless(LINKS, NO_LINKS)
     def test_a_folder_of_the_kb_that_lies_elsewhere_is_asked_first(self) -> None:
         shutil.move(self.kb / "snapshots", self.outside / "kept") if (self.kb / "snapshots").exists() else (self.outside / "kept").mkdir()
         (self.kb / "snapshots").symlink_to(self.outside / "kept")

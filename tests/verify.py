@@ -252,14 +252,28 @@ def tests_in(log: Path) -> int:
 # --- A part of all tests, for a job of ci.yml ------------------------------------------------
 
 
-def run_part(part: str, jobs: int, logs: Path) -> int:
+def files_since(commit: str) -> list[str]:
+    """The test files that belong to what changed since `commit`; all of them when a package of others changed."""
+    import ready_for_pr  # it imports this file
+
+    try:
+        changed = ready_for_pr.git("diff", "--name-only", f"{commit}...HEAD").split()
+        if not {"pyproject.toml", "uv.lock"} & set(changed):
+            run, left = ready_for_pr.tests_between(commit, "HEAD", ROOT / "tests")
+            return sorted(f"{name}.py" for name in {*run, *left, *ready_for_pr.WHOLE_SOURCE})
+    except ready_for_pr.CannotLook as why:
+        raise CannotRun(str(why)) from why
+    return sorted(p.name for p in (ROOT / "tests").glob("test_*.py"))
+
+
+def run_part(part: str, jobs: int, logs: Path, since: str = "") -> int:
     """The tests of one part in this checkout, with the settings of this computer."""
     numbers = re.fullmatch(r"(\d+)/(\d+)", part)
     index, total = (int(numbers[1]), int(numbers[2])) if numbers else (0, 0)
     if not 1 <= index <= total:
         raise CannotRun(f"{part!r} is no part; write 2/8 for the second of eight")
     start, env, processes = time.monotonic(), os.environ | {RUNS: "1"}, Processes()
-    files = sorted(p.name for p in (ROOT / "tests").glob("test_*.py"))
+    files = files_since(since) if since else sorted(p.name for p in (ROOT / "tests").glob("test_*.py"))
     names = json.loads(_ask([sys.executable, "-c", _LIST, *files], ROOT, env).splitlines()[-1])
     parts = deal(plan(names, weights(ROOT / "tests", files)), total)
     mark = hashlib.sha256(json.dumps(parts).encode()).hexdigest()[:12]  # the same in all parts, or they were not cut from one plan
@@ -288,6 +302,10 @@ def run_part(part: str, jobs: int, logs: Path) -> int:
     bad, ran = sum(not good for good, _, _ in done), sum(n for _, n, _ in done)
     print(f"{'FAILED' if bad else 'ok'} part={part} tests={ran} of {known} failed-jobs={bad} "
           f"seconds={time.monotonic() - start:.0f} seconds-of-all-jobs={sum(took for _, _, took in done):.0f}", flush=True)
+    red = sorted({Path(file).stem for (file, _), (good, _, _) in zip(mine, done, strict=True) if not good})
+    if red and (page := os.environ.get("GITHUB_STEP_SUMMARY")):
+        with open(page, "a", encoding="utf-8") as file:
+            file.write(f"Red here. To run it on your computer:\n\n```bash\nuv run python tests/verify.py --files {' '.join(red)}\n```\n")
     if output := os.environ.get("GITHUB_OUTPUT"):
         with open(output, "a", encoding="utf-8") as file:
             file.write(f"part={part} {ran} {known} {mark}\n")
@@ -568,6 +586,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--no-tests", action="store_true", help="only the checks, for a change of text alone")
     parser.add_argument("--record", type=Path, metavar="DIR", help="write down there that the whole run passed; a folder outside the repository")
     parser.add_argument("--part", metavar="N/TOTAL", help="run this part of all tests in the checkout as it is; for ci.yml")
+    parser.add_argument("--since", metavar="COMMIT", help="with --part: only the tests that belong to what changed since then")
     parser.add_argument("--read-times", nargs="+", type=Path, metavar="LOG", help=f"write tests/{SECONDS} anew from the logs of a run on Windows")
     args = parser.parse_args(argv)
     if args.group:
@@ -579,6 +598,8 @@ def main(argv: list[str] | None = None) -> int:
     alone = [given for given in (args.part, args.read_times) if given is not None]
     if alone and (len(alone) > 1 or args.commit or args.files or args.no_tests or args.private_words):
         parser.error("--part and --read-times stand alone")
+    if args.since and not args.part:
+        parser.error("--since goes with --part")
     if args.record and (args.files or args.no_tests or not args.commit):
         parser.error("--record is for a whole run of a COMMIT that you name")
     if args.files and (args.no_tests or args.private_words):
@@ -591,7 +612,7 @@ def main(argv: list[str] | None = None) -> int:
             if args.read_times:
                 return read_times(args.read_times, ROOT / "tests" / SECONDS)
             with tempfile.TemporaryDirectory(prefix="anchorwiki-part-", ignore_cleanup_errors=True) as logs:
-                return run_part(args.part, max(1, args.jobs or (os.cpu_count() or 2) - 1), Path(logs))
+                return run_part(args.part, max(1, args.jobs or (os.cpu_count() or 2) - 1), Path(logs), args.since or "")
         except CannotRun as why:
             print(f"FAILED could not run: {why}", file=sys.stderr)
             return 2
