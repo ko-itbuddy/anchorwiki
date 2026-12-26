@@ -67,10 +67,14 @@ class OpenedFolderTest(unittest.TestCase):
         """(program, event, one line that it starts) for every hook in the files of the plugin."""
         found = []
         for event, groups in json.loads((self.plugin / "hooks/hooks.json").read_text(encoding="utf-8"))["hooks"].items():
+            agents = ("gemini",) if event.startswith("Before") else ("claude", "codex", "gemini") if event == "SessionStart" else ("claude", "codex")
             for handler in (h for group in groups for h in group["hooks"]):
-                handler = {key: value.replace("${extensionPath}", str(self.plugin)) if isinstance(value, str) else value for key, value in handler.items()}
-                for agent in ("gemini",) if event.startswith("Before") else ("claude", "codex"):
-                    found += [(agent, event, line) for line in _lines(agent, handler)]
+                for agent in agents:
+                    seen = {
+                        key: value.replace("${extensionPath}", str(self.plugin)) if agent == "gemini" and isinstance(value, str) else value
+                        for key, value in handler.items()
+                    }
+                    found += [(agent, event, line) for line in _lines(agent, seen)]
         return found
 
     def asked(self, event: str, folder: Path, says_where: bool) -> dict[str, object]:
@@ -96,13 +100,14 @@ class OpenedFolderTest(unittest.TestCase):
         hooks = self.hooks()
         self.assertEqual({(agent, event) for agent, event, _ in hooks}, {
             ("claude", "PreToolUse"), ("codex", "PreToolUse"), ("claude", "UserPromptSubmit"), ("codex", "UserPromptSubmit"),
-            ("claude", "SessionStart"), ("codex", "SessionStart"), ("gemini", "BeforeTool"), ("gemini", "BeforeAgent")})
+            ("claude", "SessionStart"), ("codex", "SessionStart"), ("gemini", "SessionStart"), ("gemini", "BeforeTool"), ("gemini", "BeforeAgent")})
         for agent, event, line in hooks:
             for folder in (self.outer, self.inner):  # the .venv lies in it, and one above
                 for says_where in (True, False):  # the guard is no weaker when the message does not name the folder
                     with self.subTest(agent=agent, event=event, line=line[0], folder=folder.name, says_where=says_where):
                         self.marker.unlink(missing_ok=True)
-                        done = self.start(line, folder, self.asked(event, folder, says_where), CLAUDE_PLUGIN_ROOT=str(self.plugin))
+                        extra = {} if agent == "gemini" else {"CLAUDE_PLUGIN_ROOT": str(self.plugin)}
+                        done = self.start(line, folder, self.asked(event, folder, says_where), **extra)
                         self.assertEqual(done.returncode, 0, done.stderr)
                         self.assertTrue(self.did_its_work(event, done.stdout), done)
                         self.assertFalse(self.marker.exists())

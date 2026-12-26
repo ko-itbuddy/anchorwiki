@@ -344,6 +344,10 @@ class HookFilesTest(unittest.TestCase):
         self.assertEqual(hooks["BeforeAgent"]["command"], plugin_command(PLUGIN_HINT, "gemini"))
         # Claude Code and Codex count seconds, Gemini CLI milliseconds.
         self.assertEqual([hooks[event]["timeout"] for event in ("PreToolUse", "UserPromptSubmit", "BeforeTool", "BeforeAgent")], [10, 10, 10000, 10000])
+        session = self.shared["hooks"]["SessionStart"][0]["hooks"]
+        self.assertEqual(len(session), 2)
+        self.assertEqual((session[0]["command"], session[0]["commandWindows"], session[0]["timeout"]), (plugin_command(PLUGIN_SESSION, "claude"), plugin_command_windows(PLUGIN_SESSION), 10))
+        self.assertEqual((session[1]["command"], session[1]["commandWindows"], session[1]["timeout"]), (plugin_command(PLUGIN_SESSION, "gemini"), "exit /b 0", 10000))
 
     def test_nothing_that_one_of_the_shells_would_read_in_another_way(self) -> None:
         for hook in (PLUGIN_GUARD, PLUGIN_HINT, PLUGIN_SESSION):
