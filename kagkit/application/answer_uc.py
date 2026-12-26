@@ -42,6 +42,7 @@ from kagkit.domain.answer_schema import (
     AnswerPacket,
     build_answer_packet,
     not_covered,
+    passages_in_answer,
     shown_in_text,
     with_ended_callers,
     with_fields,
@@ -142,11 +143,10 @@ def _cited(
         if data.get("kind") in ("nodes", "graph"):
             cited += [ev for n in items for ev in ev_by_key.get(f"node:{n.get('id')}", [])]
             said += [format_row_key("node", (n["id"],)) for n in items]
-        elif data.get("kind") == "chunks":
-            cited += [chunk_as_cited(ch, source_map) for ch in items]
         edges = items if data.get("kind") == "edges" else data.get("edges", [])
         cited += [ev for e in edges for ev in ev_by_key.get(f"edge:{e.get('src')}|{e.get('rel')}|{e.get('dst')}", [])[:1]]
         said += [format_row_key("edge", (e["src"], e["rel"], e["dst"])) for e in edges]
+    cited += [chunk_as_cited(ch, source_map) for ch in passages_in_answer(result.outcome.bundle)]
     return cited, said, ev_by_key
 
 
@@ -176,7 +176,7 @@ def _packet(
     qres = result.outcome
     synced_at = _synced_at(fs, clock, kb_dir, fetched, sync_mode)
     cited, said, ev_by_key = _cited(result, sources, fs, kb_dir)
-    passages = [str(ch["chunk_id"]) for data in result.outcome.bundle.values() if data.get("kind") == "chunks" for ch in data["items"]]
+    passages = [str(ch["chunk_id"]) for ch in passages_in_answer(result.outcome.bundle)]
     now = clock.now()
     itself = peers.itself() if peers is not None else {}
     source_map = {str(s["name"]): resolve_source(s, kb_dir, fs) for s in sources}

@@ -541,6 +541,24 @@ class _Parts:
     asked_for: set[str] = field(default_factory=set)  # rows that a search found, not only as a neighbour
 
 
+def _may_stand(passage: Mapping[str, Any], rows: bool) -> bool:
+    """Where a step before it found `rows`, a passage is part of the answer only when it is told to stand beside them."""
+    return bool(passage.get("chunk_id")) and (not rows or bool(passage.get("beside")))
+
+
+def passages_in_answer(bundle: Mapping[str, Any]) -> list[Mapping[str, Any]]:
+    """The passages that an answer can show, for who has to read something about each of them."""
+    found: list[Mapping[str, Any]] = []
+    rows = False
+    for data in bundle.values():
+        if data.get("kind") in ("nodes", "graph"):
+            rows = rows or any(n.get("id") for n in data.get("items", []))
+        elif data.get("kind") == "chunks":
+            found += [ch for ch in data.get("items", []) if _may_stand(ch, rows)]
+            rows = rows or bool(found)
+    return found
+
+
 def _parts_of(bundle: Mapping[str, Any], packing: _Packing, question: str) -> _Parts:
     out, seen = _Parts(), set[str]()
     for data in bundle.values():
@@ -564,7 +582,7 @@ def _parts_of(bundle: Mapping[str, Any], packing: _Packing, question: str) -> _P
             rows, passages = out.facts, list[CitedFact]()
             for ch in items:
                 cid = str(ch.get("chunk_id") or "")
-                if not cid or cid in seen or rows and not ch.get("beside"):
+                if cid in seen or not _may_stand(ch, bool(rows)):
                     continue
                 seen.add(cid)
                 if passage := packing.passage(ch, cid, rows):
