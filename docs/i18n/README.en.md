@@ -31,6 +31,15 @@ anc install parsers --yes
 
 See [Install as an AI plugin](../guide/en/install.md#install-as-an-ai-plugin) for full details and Codex `/hooks` setup.
 
+**Two ways to use it**
+
+| | How to open it | When to use it |
+|---|---|---|
+| Collaboration session | `anc claude` / `anc codex` / `anc agy` | You make, change or review a wiki |
+| Plugin | Start your AI tool as usual, in the folder you work in | You work on your own code and want to ask a wiki or write something down |
+
+See [Open an AI tool in the AnchorWiki folder](../guide/en/open-ai.md) for the collaboration session.
+
 **One-line CLI install (macOS & Linux)**
 
 ```sh

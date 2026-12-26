@@ -31,6 +31,15 @@ anc install parsers --yes
 
 详见 [AI 插件安装指南（英文）](../guide/en/install.md#install-as-an-ai-plugin)。
 
+**两种使用方式**
+
+| | 打开方式 | 适用场景 |
+|---|---|---|
+| 协作会话 | `anc claude` / `anc codex` / `anc agy` | 创建、修改或审阅 Wiki 时 |
+| 插件 | 在当前工作文件夹照常启动 AI 工具 | 在自己的代码中工作，同时向 Wiki 提问或做记录时 |
+
+协作会话的说明见[在 AnchorWiki 文件夹中打开 AI 工具（英文）](../guide/en/open-ai.md)。
+
 **一行 CLI 安装（macOS / Linux）**
 
 ```sh

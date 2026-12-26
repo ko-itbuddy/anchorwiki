@@ -79,7 +79,7 @@ uv run scripts/split.py --apply ~/chosen.md --to <new kb folder> --kb <kb folder
 1. Choose, with the filters of `query.py` such as `--type`, `--state` and `--where`, or with `--row <id or name>`. Relations between chosen items come along.
 2. Read `chosen.md` to the end, as plain text. Correct a text, or delete an item whole, from its `## ` heading on. With a decision that replaces an older one, delete the older one too. Keep the file outside of any wiki and any git repository.
 3. Make the wiki with `--apply`. What is not in the file does not go: no old id, evidence, review, source name, path or time.
-4. Commit the new folder yourself. The command prints the lines to run, and pushes nothing.
+4. The new folder starts as a git repository of its own, with a first commit and no remote. The commit has the name and the e-mail address that your git is set to. If they are not set, or if you use commit hooks or signed commits, the command only makes the files and prints the lines to run yourself. A folder that is already inside a git repository gets none of its own. Nothing is pushed.
 5. Run `update.py`, then ask a question.
 
 - Every item of the new wiki is unconfirmed, and its source is that file, headed `From another wiki, not checked here`.

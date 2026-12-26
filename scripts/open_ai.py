@@ -41,6 +41,8 @@ _INSTALL = {
     "codex": "https://github.com/openai/codex",
     "agy": "https://antigravity.google/docs/cli/install",
 }
+_WIKIS = "ANCHORWIKI_WIKIS"  # read by the hook at the start of a session
+_TOLD = 10  # so many wikis are named there, the others are counted
 # The tools that take no plugin for one session: (their name in the list of installed plugins, how to install ours).
 _BY_PLUGIN = {
     "codex": ("Codex", "codex plugin marketplace add ko-itbuddy/anchorwiki && codex plugin add anchorwiki@anchorwiki-marketplace"),
@@ -83,10 +85,27 @@ def _folder(wiki: str) -> Path:
     return folder
 
 
-def _environment() -> dict[str, str]:
+def _wikis(folder: Path) -> str:
+    """The wikis of this computer by their names, for the start of the session (`agent-src/hooks/session_start.py`)."""
+    try:
+        there = [kb for kb in read_list() if Path(kb.path).is_dir()]
+    except ValueError as exc:  # the tool opens all the same
+        print(f"note the wikis of this computer are not told to the session: {exc}", file=sys.stderr)
+        return ""
+    if not there:
+        return ""
+    there.sort(key=lambda kb: Path(kb.path) != folder)  # the one of this session is among those that are told
+    lines = [f"- {kb.name}{' (this folder)' if Path(kb.path) == folder else ''}" for kb in there[:_TOLD]]
+    more = [f"and {len(there) - _TOLD} more: anc peers list"] if len(there) > _TOLD else []
+    return "\n".join(["AnchorWiki wikis on this computer, for `--kb @<name>`:", *lines, *more])
+
+
+def _environment(folder: Path) -> dict[str, str]:
     """What the tool gets. The start file of `anc` names the packages of AnchorWiki for itself; a `uv run` of the
     tool in one of your projects must not use them."""
-    env = dict(os.environ)
+    env = {name: value for name, value in os.environ.items() if name != _WIKIS}
+    if told := _wikis(folder):
+        env[_WIKIS] = told
     own = parser_packages.environment(ROOT)
     if own is not None and env.get("UV_PROJECT_ENVIRONMENT") == str(own):
         del env["UV_PROJECT_ENVIRONMENT"]
@@ -94,7 +113,7 @@ def _environment() -> dict[str, str]:
 
 
 def _run(program: str, options: list[str], folder: Path) -> int:
-    with subprocess.Popen([program, *options], cwd=folder, env=_environment()) as process:
+    with subprocess.Popen([program, *options], cwd=folder, env=_environment(folder)) as process:
         # Ctrl-C in the terminal reaches both; it is meant for the tool, which decides what it ends.
         before = signal.signal(signal.SIGINT, signal.SIG_IGN)
         try:

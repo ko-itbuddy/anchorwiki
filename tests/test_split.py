@@ -25,8 +25,10 @@ from kagkit.domain.row_time import TIMED_TABLES, said_by
 from scripts import delete, fetch, split
 from scripts import peers as split_peers
 from tests.living_codec import WikiCodec, plant_rows, read_rows
+from tests.test_fresh_read import git
 from tests.test_peers import PeersCase, run
 
+WHO = "[user]\n\tname = Kim\n\temail = kim@example.com\n"
 WORD = re.compile(r"\w+")
 MOMENT = re.compile(r"\d{4}-\d\d-\d\dT[\d:.]+(?:Z|[+-]\d\d:\d\d)")
 UID = re.compile(r"[0-9A-HJKMNP-TV-Z]{13}")
@@ -45,10 +47,15 @@ def row_of(node_id: str, kind: str, label: str, summary: str, attrs: dict[str, o
     return {"id": node_id, "type": kind, "label": label, "summary": summary, "attrs_json": json.dumps(attrs), "origin": "agent", "confidence": "heuristic", **more}
 
 
+def files_of(folder: Path) -> list[Path]:
+    """And its folders. What git keeps beside them is looked at by the test of the commit."""
+    return [path for path in folder.rglob("*") if ".git" not in path.relative_to(folder).parts]
+
+
 def words_in(folder: Path, *, names: bool = True) -> set[str]:
     """Every word of every file, and of the names of the files and folders."""
     found: set[str] = set()
-    for path in folder.rglob("*"):
+    for path in files_of(folder):
         found |= set(WORD.findall(path.relative_to(folder).as_posix())) if names else set()
         if path.is_file():
             found |= set(WORD.findall(MOMENT.sub(" ", path.read_text(encoding="utf-8"))))
@@ -84,6 +91,9 @@ class SplitCase(PeersCase):
     def file(self, old: Path, *choice: str, name: str = "chosen.md") -> Path:
         self.said = self.ok(split, *choice, "--out", str(self.tmp / name), "--kb", str(old))
         return self.tmp / name
+
+    def apply(self, old: Path, file: Path, to: str = "new", *more: str) -> tuple[int, str]:
+        return run(split, "--apply", str(file), "--to", str(self.tmp / to), "--kb", str(old), *more)
 
 
 class MarksTest(SplitCase):
@@ -177,7 +187,7 @@ class MarksTest(SplitCase):
         file, new = self.new_wiki(self.marked())
         self.assertEqual(self.strange(new), set())
         self.assertNotIn("zz", file.read_text(encoding="utf-8"))
-        self.assertEqual([p for p in new.rglob("*") if "zz" in p.name or p.is_file() and b"zz" in p.read_bytes()], [])
+        self.assertEqual([p for p in files_of(new) if "zz" in p.name or p.is_file() and b"zz" in p.read_bytes()], [])
         self.assertEqual((new / "documents" / FILE).read_bytes(), file.read_bytes())  # nothing was corrected: it is what was read
 
     def test_the_marks_are_seen_when_one_gets_through(self) -> None:
@@ -202,9 +212,6 @@ class ReadableTest(unittest.TestCase):
 
 class WayTest(SplitCase):
     """What a person does and is told between the choice and the new wiki."""
-
-    def apply(self, old: Path, file: Path, to: str = "new", *more: str) -> tuple[int, str]:
-        return run(split, "--apply", str(file), "--to", str(self.tmp / to), "--kb", str(old), *more)
 
     def changed(self, file: Path, old: str, new: str) -> None:
         text = file.read_text(encoding="utf-8")
@@ -302,7 +309,7 @@ class WayTest(SplitCase):
             ("chosen-items", f"From another wiki, not checked here > {one}") for one in ("decision.1", "policy_rule.1")})
         entry = next(kb for kb in read_list() if kb.name == "partner")
         self.assertEqual((entry.path, entry.split_from), (str(self.tmp / "new"), str(old)))
-        self.assertNotIn(str(old), "".join(p.read_text(encoding="utf-8") for p in (self.tmp / "new").rglob("*") if p.is_file()))
+        self.assertNotIn(str(old), "".join(p.read_text(encoding="utf-8") for p in files_of(self.tmp / "new") if p.is_file()))
 
     def test_a_filter_of_query_chooses(self) -> None:
         old = self.simple(row_of("dec.x", "decision", "One oven", "", {"state": "valid", "decided_on": "2026-01-02", "decided_by": "founder"}))
@@ -412,6 +419,80 @@ class WayTest(SplitCase):
             code, said = self.apply(old, file, "new", "--visibility", "public")
         self.assertEqual((code, asked.call_count), (0, 2), said)
         self.assertIn('visibility = "public"', (self.tmp / "new" / "kb.toml").read_text(encoding="utf-8"))
+
+
+class RepositoryTest(SplitCase):
+    """The new wiki is a git repository of its own, with the author that the user's git names."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.settings, self.new = self.tmp / "gitconfig", self.tmp / "new"
+        self.enterContext(mock.patch.dict(os.environ, {"GIT_CONFIG_GLOBAL": str(self.settings), "GIT_CONFIG_NOSYSTEM": "1"}))
+
+    def split(self, settings: str) -> str:
+        self.settings.write_text(settings, encoding="utf-8")
+        old = self.simple()
+        code, said = self.apply(old, self.file(old, "--row", "rule.a"))
+        self.assertEqual(code, 0, said)
+        self.assertEqual([kb.name for kb in read_list()], ["new"])
+        self.assertTrue((self.new / "dumps" / "node.sql").is_file())
+        return said
+
+    def commits(self, folder: Path) -> str:
+        return git(folder, "rev-list", "--all", "--count")
+
+    def test_one_commit_with_every_file_and_no_remote(self) -> None:
+        said = self.split(WHO)
+        self.assertEqual(git(self.new, "log", "--format=%an %ae %cn %ce|%B"), "Kim kim@example.com Kim kim@example.com|Chosen items")
+        self.assertEqual((git(self.new, "remote"), git(self.new, "status", "--porcelain")), ("", ""))
+        kept = set(git(self.new, "ls-files").split())
+        self.assertLessEqual({"kb.toml", f"documents/{FILE}", "dumps/node.sql"}, kept)
+        self.assertEqual([name for name in kept if ".state" in name or "kb.db" in name], [])
+        left = said.split("Nothing was pushed.")[1]
+        self.assertIn("with one commit and no remote. Have it read", left)
+        self.assertNotIn("git -C", left)
+        self.assertNotIn("public", left)
+        self.assertTrue((self.new / ".git" / "hooks" / "pre-push").is_file(), "the check before a push")
+
+    def test_what_only_the_user_can_do_is_left_to_them(self) -> None:
+        hooks, ignored = self.tmp / "hooks", self.tmp / "ignore-file"
+        hooks.mkdir()
+        (hooks / "pre-commit").write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
+        (hooks / "pre-commit").chmod(0o755)
+        ignored.write_text("node.sql\n", encoding="utf-8")
+        old = self.simple()
+        file = self.file(old, "--row", "rule.a")
+        for name, settings, why, more in (
+            ("nobody", "", "user.name and user.email not set", 'git config --global user.name "<your name>"'),
+            ("no address", "[user]\n\tname = Kim\n", "who you are: user.email not set", 'git config --global user.email "<your email>"'),
+            ("a hook", f"{WHO}[core]\n\thooksPath = {hooks.as_posix()}\n", "a pre-commit hook", "commit -m"),
+            ("signed", f"{WHO}[commit]\n\tgpgsign = true\n", "signs commits", "commit -m"),
+            ("ignored", f"{WHO}[core]\n\texcludesFile = {ignored.as_posix()}\n", "your git ignores dumps/node.sql", "commit -m"),
+        ):
+            with self.subTest(name):
+                self.settings.write_text(settings, encoding="utf-8")
+                new = self.tmp / name.replace(" ", "-")
+                code, said = self.apply(old, file, new.name)
+                self.assertEqual(code, 0, said)
+                self.assertIn(new.name, [kb.name for kb in read_list()])
+                self.assertIn(why, said)
+                left = said.split("Nothing was pushed.")[1]
+                self.assertIn(more, left)
+                self.assertNotIn(" init", left)
+                self.assertEqual(self.commits(new), "0")
+
+    def test_a_folder_in_a_repository_gets_none_of_its_own(self) -> None:
+        self.settings.write_text(WHO, encoding="utf-8")
+        old = self.simple()
+        file = self.file(old, "--row", "rule.a")
+        code = self.tmp / "code"
+        code.mkdir()
+        git(code, "init", "-q")
+        done, said = self.apply(old, file, "code/wiki")
+        self.assertEqual(done, 0, said)
+        self.assertFalse((code / "wiki" / ".git").exists())
+        self.assertEqual(self.commits(code), "0")
+        self.assertIn("Commit the folder", said)
 
 
 if __name__ == "__main__":
