@@ -306,6 +306,7 @@ files = [
     "test_five_fields",
     "test_followed_values",
     "test_how_far_it_looked",
+    "test_html_forms",
     "test_laravel_ddl",
     "test_look_answer",
     "test_look_before_a_change",
