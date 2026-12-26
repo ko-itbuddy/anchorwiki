@@ -131,7 +131,8 @@ def main(argv: list[str] | None = None) -> int:
     try:
         return _run(program, [*own, *options], folder)
     except OSError as exc:
-        print(f"FAIL {tool} could not be started: {exc}", file=sys.stderr)
+        with plain_output():
+            print(f"FAIL {tool} could not be started: {exc}", file=sys.stderr)
         return 1
 
 

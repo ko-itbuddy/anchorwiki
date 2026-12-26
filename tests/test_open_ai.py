@@ -29,7 +29,7 @@ class OpenAiToolTest(unittest.TestCase):
         self.home, self.programs, self.seen = top / "home", top / "programs", top / "seen.json"
         self.config = top / "config"
         for folder in (self.home, self.programs, self.config):
-            folder.mkdir()
+            folder.mkdir(mode=0o700)  # a settings folder that others can write counts for nothing
         fake = top / "fake.py"
         fake.write_text(_FAKE, encoding="utf-8")
         for name in ("claude", "codex", "agy"):
@@ -86,6 +86,7 @@ class OpenAiToolTest(unittest.TestCase):
         beside.mkdir(parents=True)
         (self.config / "knowledge-bases.toml").write_text(
             f'[backend]\nid = "0123456789abcdef0123456789abcdef"\npath = {json.dumps(str(listed))}\n', encoding="utf-8")
+        (self.config / "knowledge-bases.toml").chmod(0o600)  # one that others can write counts for nothing
         for words, folder, options in (
             (("backend", "-p", "x"), listed, ["-p", "x"]),
             (("@design",), beside, []),
