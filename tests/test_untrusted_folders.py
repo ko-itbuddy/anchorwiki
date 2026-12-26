@@ -941,6 +941,7 @@ class TestValues(Case):
         self.assertEqual(starting, {
             "kagkit/adapters/collab/command.py",
             "kagkit/adapters/companions.py",  # `skillshare` and `claude` of a full folder of PATH list what they have, from the home folder
+            "kagkit/adapters/connectors/github.py",  # `gh` of a full folder of PATH, calling the GitHub API
             "kagkit/adapters/grouper/child.py",  # this Python with scripts/group.py
             "kagkit/adapters/key_store.py",  # the key store of the system, by its full path; nothing of a knowledge base reaches it
             "kagkit/adapters/lsp/catalog.py", "kagkit/adapters/lsp/client.py", "kagkit/adapters/lsp/installer.py",

@@ -1,0 +1,11 @@
+[kinds.design]
+adapter = "design"
+node_types = ["gh_issue", "gh_pull", "gh_milestone", "gh_discussion", "gh_project"]
+locator_schema = { file = "text", unit_id = "text", unit_kind = "text?", connector = "text?", origin_url = "text?" }
+authority = 2
+
+[kinds.doc]
+adapter = "doc"
+node_types = ["*"]
+locator_schema = { doc_id = "text", section = "text", paragraph = "int" }
+authority = 2
