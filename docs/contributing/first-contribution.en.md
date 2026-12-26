@@ -83,7 +83,7 @@ Without `gh`, open the address that the push printed.
 
 ## 7. Afterwards
 
-- **Checks:** A maintainer has to approve the checks of your first pull request. `ready` looks at the same things as step 5, and `verify` runs every test on Linux. If one is red, read its log, repair and push again.
+- **Checks:** A maintainer has to approve the checks of your first pull request. `ready` looks at the same things as step 5, and `tests` runs the tests that belong to your change, divided between eight Linux computers. If one is red, its summary gives the command that runs only that test: repair it and push again.
 - **When `release/<version>` has moved:** Merge it into your branch and repeat step 5. In a conflict, keep the meaning of both sides.
 
   ```bash
