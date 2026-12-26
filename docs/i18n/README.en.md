@@ -105,12 +105,12 @@ anc link add rule.refund_api team-docs rule.refund_policy --rel refers_to
 
 ## Core 2 · Self-Improving Loop That Stops Overnight Token Burn (`anc log`)
 
-**Stop burning a night's worth of tokens in the wrong direction. Spending 0.5 seconds and a few hundred tokens upfront beats wasting 100k+ tokens repeating last week's mistake** (context engineering).
+**Stop burning a night's worth of tokens in the wrong direction. Reading the lessons on your files first beats wasting 100k+ tokens repeating last week's mistake** (context engineering).
 
 | Without `anc log` | With the `anc log` loop |
 |---|---|
-| 1. Skips past lessons to "save tokens" | 1. Runs `anc log lessons --files <paths>` in **0.5s / a few hundred tokens** |
-| 2. Walks straight back into last week's trap | 2. Injects **up to 3 full matched lessons by default** (`--limit`, progressive disclosure index & cluster graduation) |
+| 1. Skips past lessons to "save tokens" | 1. Runs `anc log lessons --files <paths>` |
+| 2. Walks straight back into last week's trap | 2. Injects **only the lessons on these files, whole and word for word** (place of the original, how many of all, cluster graduation) |
 | 3. Spends a whole night reverting wrong edits | 3. Starts in the right direction on turn one |
 
 ```sh
@@ -133,7 +133,7 @@ Agents auto-capture corrections and repeated failures, cannot self-approve their
 | **Citations & hallucinations** | Manual links | Mixed guesses possible | "Nearby" chunks | Prompt-only | **`file:line` + commit; `미확인`/`gap` split** |
 | **Freshness next day** | Stale immediately | Old until re-index | Old/new chunks mix | Until edited by hand | **Zero-AI SHA-256 drift side by side** |
 | **Multi-repo + specs/UI** | Docs separated | Single-repo focus | Code chunks mostly | Folder notes | **Multi-Git + Figma·Confluence·Jira** |
-| **Self-improving lessons** (episodic & procedural agent memory) | Manual pages | None | None | Bloated token wall | **`anc log lessons`: up to 3 full matches by default (`--limit`, progressive disclosure) + drift alert** |
+| **Self-improving lessons** (episodic & procedural agent memory) | Manual pages | None | None | Bloated token wall | **`anc log lessons`: every match whole, with a count of what is not shown + drift alert** |
 
 **Honest fit**
 - **Best for:** engineering teams and AI agents verifying multi-repo code, specs, and decisions every day with hard evidence.

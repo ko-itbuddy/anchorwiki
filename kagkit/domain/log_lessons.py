@@ -1,20 +1,17 @@
-"""Which lessons of the log fit the work at hand, in few words: an AI reads this in the middle of its work."""
+"""The lessons in the days of a log: which holds in place of which, which say nearly the same, and where many stand together."""
 
 from __future__ import annotations
 
 import re
 import unicodedata
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from kagkit.domain.answer_schema import grade_badge
 from kagkit.domain.git_address import on_a_drive
-from kagkit.domain.lesson_fit import same_file
 from kagkit.domain.signs import is_number
 
 Fact = Mapping[str, Any]
-INDEX_LIMIT = 15
 CLUSTER_MIN = 3
 
 
@@ -40,36 +37,6 @@ class Lessons:
 
 def files_of(attrs: Mapping[str, Any]) -> list[str]:
     return [name for part in str(attrs.get("files") or "").split(",") if (name := part.strip())]
-
-
-def fitting(
-    lessons: Lessons, *, project: str = "", files: Sequence[str] = (), found: Sequence[str] | None = None, limit: int | None = None
-) -> list[str]:
-    """The lessons that hold and fit, best first. `found`: what the words found, best first; None = no words were given.
-
-    A lesson of the project alone does not fit when files or words were named.
-    When both files and words match and `limit >= 2`, at least one slot in the first `limit` stays for a word-only match.
-    """
-    ranks: dict[str, tuple[Any, ...]] = {}
-    for one, attrs in lessons.attrs.items():
-        if one not in lessons.facts or project and attrs.get("project") != project:
-            continue
-        near = max((same_file(mine, asked) for mine in files_of(attrs) for asked in files), default=0)
-        place = found.index(one) if found is not None and one in found else None
-        if (files or found is not None) and not near and place is None:
-            continue
-        rank = (-near, place if place is not None else len(lessons.attrs), -int(str(attrs.get("day")).replace("-", "")), one)
-        holds = lessons.holds_for(one)
-        ranks[holds] = min(rank, ranks.get(holds, rank))
-    ordered = sorted(ranks, key=lambda i: ranks[i])
-    if files and found is not None and limit is not None and limit >= 2:
-        file_hits = [i for i in ordered if ranks[i][0] < 0]
-        word_only = [i for i in ordered if ranks[i][0] == 0]
-        if file_hits and word_only and all(ranks[i][0] < 0 for i in ordered[:limit]):
-            kept = [*file_hits[:limit - 1], word_only[0]]
-            kept_set = set(kept)
-            return [*kept, *(i for i in ordered if i not in kept_set)]
-    return ordered
 
 
 _TURNED = re.compile(r"않|말[고아라]|마라|마세요|금지|(?:^|\s)(?:안|못)(?=\s)|\b(?:not|no|never|without|cannot)\b|n't\b")
@@ -109,44 +76,6 @@ def _is_a_number_of_a_server(word: str) -> bool:
 
 def _words(text: object) -> str:
     return " ".join(str(text or "").split())
-
-
-def render(lessons: Lessons, chosen: Collection[str], notes: Mapping[str, Sequence[str]]) -> list[str]:
-    """Two lines for a lesson, and one for each that it corrects, that wants to correct it, or that a reader must know."""
-    lines = []
-    for one in chosen:
-        fact, attrs = lessons.facts[one], lessons.attrs[one]
-        place = next((str(pin.get("locator") or "") for pin in fact.get("evidence") or []), "")
-        lines.append(
-            f"- {_words(attrs.get('next_time'))} `{grade_badge(fact, lessons.badge)}` `{one}` ({place.split('#')[0]}:{place.rpartition(':')[2]})")
-        when = f"; 언제: {_words(attrs['applies_when'])}" if attrs.get("applies_when") else ""
-        lines.append(f"  [{_words(attrs.get('project'))}] 일어난 일: {_words(attrs.get('happened'))}{when}")
-        lines += [f"  {_words(note)}" for note in notes.get(one, ())]
-        for other in lessons.facts:
-            if other != one and lessons.holds_for(other) == one:
-                by_an_ai = lessons.facts[other].get("confidence") == "confirmed"
-                grade = grade_badge(lessons.facts[other], lessons.badge) if by_an_ai else lessons.badge
-                said = f"고치자는 제안, {grade}" if other in lessons.proposed else "바로잡기 전"
-                lines.append(f"  {said}: {_words(lessons.attrs[other].get('next_time'))} `{other}`")
-    return lines
-
-
-def render_index(lessons: Lessons, remaining: Sequence[str], limit: int = INDEX_LIMIT) -> list[str]:
-    """Compact one-line index of additional matched lessons beyond the full top entries."""
-    lines: list[str] = []
-    for one in remaining[:limit]:
-        attrs = lessons.attrs[one]
-        title = _words(attrs.get("next_time"))
-        if len(title) > 60:
-            title = title[:57].rstrip() + "..."
-        proj = _words(attrs.get("project"))
-        files = ", ".join(files_of(attrs)[:2])
-        where = f"{proj}: {files}" if files else proj
-        lines.append(f"  - [{where}] {title} `{one}`")
-    if extra := len(remaining) - limit:
-        if extra > 0:
-            lines.append(f"  ... {extra} more not indexed")
-    return lines
 
 
 def clusters(lessons: Lessons, *, project: str = "", min_count: int = CLUSTER_MIN) -> list[tuple[str, int, tuple[str, ...]]]:
