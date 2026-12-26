@@ -44,6 +44,7 @@ from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
 from kagkit.adapters.peers import PeersOfThisMachine, read_identity, read_list, write_identity, write_list  # noqa: E402
 from kagkit.adapters.store.first import RowsFirst  # noqa: E402
 from kagkit.adapters.store.sqlite_store import faults_of  # noqa: E402
+from kagkit.adapters.system.open_files import rename_takes_empty_folder  # noqa: E402
 from kagkit.adapters.vcs.push_hook import shared_git_folder  # noqa: E402
 from kagkit.application.gateway import init_kb  # noqa: E402
 from kagkit.application.split_uc import (  # noqa: E402
@@ -394,8 +395,8 @@ def _make(new: Path, chosen: Chosen, who: Identity) -> None:
     try:
         _build(work / "wiki", new, chosen, who)
         new.parent.mkdir(parents=True, exist_ok=True)
-        if os.name == "nt" and new.is_dir():
-            new.rmdir()  # empty, as seen above; only here a rename does not take its place
+        if not rename_takes_empty_folder() and new.is_dir():
+            new.rmdir()  # empty, as seen above
         try:
             os.replace(work / "wiki", new)
         except OSError:

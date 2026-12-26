@@ -7,16 +7,14 @@ process together with its children. A request waits while the server works (see 
 from __future__ import annotations
 
 import json
-import os
 import queue
-import signal
 import subprocess
 import threading
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
 from kagkit.adapters.lsp.patience import Patience, Watch, cpu_seconds
-from kagkit.adapters.system.on_path import on_path
+from kagkit.adapters.system.processes import end_with_children, own_group
 from kagkit.ports.lsp import ServerFailed
 
 _NOT_FOUND = -32601
@@ -46,15 +44,10 @@ class LspClient:
         self._changed = threading.Condition()
         self._writing = threading.Lock()
         self._dead = ""
-        own_group: dict[str, Any] = (
-            {"creationflags": getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)}
-            if os.name == "nt"
-            else {"start_new_session": True}
-        )
         try:
             self._process = subprocess.Popen(
                 list(command), cwd=cwd, env=dict(env) if env is not None else None,
-                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, **own_group,
+                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, **own_group(),
             )
         except OSError as error:
             raise ServerFailed(f"cannot start: {type(error).__name__}") from error
@@ -263,7 +256,7 @@ class LspClient:
                 self._process.wait(timeout=5)
             except (ServerFailed, subprocess.TimeoutExpired):
                 pass
-        self._kill()
+        end_with_children(self._process)
         for reader in self._readers:
             reader.join(timeout=2)
         for stream in (self._process.stdin, self._process.stdout, self._process.stderr):
@@ -272,21 +265,3 @@ class LspClient:
                     stream.close()
             except OSError:
                 pass
-
-    def _kill(self) -> None:
-        """Stop the server and the processes it started; a wrapper script leaves a child behind."""
-        if os.name == "nt":
-            if self._process.poll() is None and (taskkill := on_path("taskkill")):
-                subprocess.run(
-                    [taskkill, "/T", "/F", "/PID", str(self._process.pid)],
-                    capture_output=True, check=False,
-                )
-        else:
-            try:
-                os.killpg(self._process.pid, signal.SIGKILL)
-            except (ProcessLookupError, PermissionError):
-                pass
-        try:
-            self._process.wait(timeout=5)
-        except subprocess.TimeoutExpired:
-            self._process.kill()

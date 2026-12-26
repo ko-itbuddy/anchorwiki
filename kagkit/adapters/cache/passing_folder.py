@@ -21,6 +21,7 @@ from typing import IO
 from kagkit.adapters.system.any_link import is_link
 from kagkit.adapters.cache._paths import default_cache_dir
 from kagkit.adapters.system.file_lock import try_lock
+from kagkit.adapters.system.open_files import can_rename_open_file, deletes_open_files
 from kagkit.adapters.system.owner import belongs_to_me, files_have_owners
 
 PREFIXES = ("kag-view-", "kag-eval-", "kag-snapshot-")
@@ -40,7 +41,7 @@ def make_folder(prefix: str) -> Path:
     try:
         _files().mkdir(mode=0o700, parents=True, exist_ok=True)
         ready = _files() / f"{folder.name}.held"
-        if os.name == "nt":  # an open file gets no other name there; who finds it before it is locked reads no folder in it
+        if not can_rename_open_file():  # who finds it before it is locked reads no folder in it
             handle, name = os.open(ready, os.O_CREAT | os.O_EXCL | os.O_WRONLY), str(ready)
         else:
             handle, name = tempfile.mkstemp(prefix="new-", dir=_files())
@@ -51,7 +52,7 @@ def make_folder(prefix: str) -> Path:
         if try_lock(file):
             file.write(str(folder))
             file.flush()
-            if os.name != "nt":
+            if can_rename_open_file():
                 os.replace(name, ready)  # only a file that is locked already gets the name that others look for
             _held[folder] = (file, ready)
             return folder
@@ -67,7 +68,7 @@ def make_folder(prefix: str) -> Path:
 def let_go(folder: Path) -> None:
     """The folder was removed, or its program gives it up."""
     if entry := _held.pop(folder, None):
-        if os.name == "nt":  # no open file is removed there
+        if not deletes_open_files():
             entry[0].close()
         with contextlib.suppress(PermissionError):  # the next command looks at it just now, and removes it
             entry[1].unlink(missing_ok=True)
