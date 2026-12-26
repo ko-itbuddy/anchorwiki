@@ -33,12 +33,15 @@ from kagkit.application.links_uc import look  # noqa: E402
 from kagkit.application.review_help import EveryFile, draw_sample, name_in_code, searched_name  # noqa: E402
 from kagkit.application.review_uc import (  # noqa: E402
     ONE_SESSION,
+    BatchDecision,
     ReviewItem,
     add_review_verdict,
+    apply_batch_reviews,
     gap_fillers,
     next_review_item,
     partly_shown,
     review_queue_summary,
+    same_origin_siblings,
     told_of_sessions,
     why_not_offered,
 )
@@ -248,8 +251,34 @@ def _next(ctx: KBContext, args: argparse.Namespace, rows: Rows, cut: frozenset[s
     return 0
 
 
-@closes_snapshots("review")
-def main(argv: list[str] | None = None) -> int:
+def _run_batch(ctx: KBContext, args: argparse.Namespace) -> int:
+    raw = json.loads(Path(args.file).read_text(encoding="utf-8"))
+    items = [
+        BatchDecision(
+            row_key=str(entry["row_key"]),
+            verdict=str(entry["verdict"]),
+            reason=str(entry["reason"]),
+            tried=str(entry.get("tried") or ""),
+            expected_sha256=entry.get("sha256"),
+        )
+        for entry in raw
+    ]
+    summary = apply_batch_reviews(
+        ctx.codec, ctx.clock, str(ctx.dump_dir), ctx.pack, ctx.check_rows, items,
+        session=sealed(ctx.cfg.identity.id, session_here()),
+    )
+    print(json.dumps(mask_tree(summary), ensure_ascii=False, indent=2, sort_keys=True))
+    return 0 if summary["rejected"] == 0 else 1
+
+
+def _show_siblings(ctx: KBContext, row_key: str) -> int:
+    with ctx.codec.look(str(ctx.dump_dir)) as unit:
+        found = same_origin_siblings(unit.everything(), row_key)
+    print(json.dumps({"row_key": row_key, "siblings": found}, ensure_ascii=False, indent=2))
+    return 0
+
+
+def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Inspect next review item or record a reviewer verdict.")
     sub = parser.add_subparsers(dest="cmd", required=True)
 
@@ -271,11 +300,24 @@ def main(argv: list[str] | None = None) -> int:
     p_add.add_argument("--by-person", action="store_true", help="A person gives this verdict; asks for a typed answer in a terminal")
     add_kb_option(p_add)
 
+    p_batch = sub.add_parser("batch", help="Record verdicts for many rows from a JSON file")
+    p_batch.add_argument("--file", required=True, help="JSON list of {row_key, verdict, reason, tried, sha256}")
+    add_kb_option(p_batch)
+
+    p_sib = sub.add_parser("siblings", help="List unconfirmed rows made the same way as a row")
+    p_sib.add_argument("--row-key", required=True, help="Canonical row key")
+    add_kb_option(p_sib)
+
     p_changed = sub.add_parser("changed", help="Rows whose original has changed: the old text, the new one and what can be done")
     p_changed.add_argument("--row-key", help="only this row")
     p_changed.add_argument("--limit", type=int, default=20, help="how many rows at most (default 20)")
     add_kb_option(p_changed)
+    return parser
 
+
+@closes_snapshots("review")
+def main(argv: list[str] | None = None) -> int:
+    parser = _build_parser()
     args = parser.parse_args(argv)
     if args.cmd == "next" and args.count and (args.sample or args.row_key):
         parser.error("--count does not go with --sample or --row-key")
@@ -287,6 +329,10 @@ def main(argv: list[str] | None = None) -> int:
         print(f"FAIL review {exc}", file=sys.stderr)
         return 1
 
+    if args.cmd == "batch":
+        return _run_batch(ctx, args)
+    if args.cmd == "siblings":
+        return _show_siblings(ctx, args.row_key)
     if args.row_key:
         writes = ("review.py", argv) if args.cmd == "add" else None
         if (named := named_row(ctx, args.row_key, writes, key=True)) is None:
@@ -337,6 +383,11 @@ def main(argv: list[str] | None = None) -> int:
             print(f"FAIL review add {res.error}", file=sys.stderr)
             return 1
         print(f"ok review add {args.row_key} verdict={args.verdict}")
+        if args.verdict == "refuted":
+            with ctx.codec.look(str(ctx.dump_dir)) as unit:
+                siblings = same_origin_siblings(unit.everything(), args.row_key)
+            if siblings:
+                print(f"siblings (same origin/type): {', '.join(siblings)}")
         if args.verdict == "pass" and told_of_sessions(ctx.codec, str(ctx.dump_dir), args.row_key) == ONE_SESSION:  # there is still time to hand it to another
             print(ONE_SESSION)
         return 0

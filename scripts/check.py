@@ -8,6 +8,7 @@ source, and groups older than the rows they were made from, are a warning, and a
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import sys
 from collections.abc import Collection, Mapping
@@ -30,6 +31,7 @@ from kagkit.adapters.lsp.catalog import pinned_versions  # noqa: E402
 from kagkit.adapters.program import as_commands_for  # noqa: E402
 from kagkit.application.config_uc import idle_settings  # noqa: E402
 from kagkit.application.check_uc import CheckResult, copied_originals, files_not_in_git, run_checks, stored_personal  # noqa: E402
+from kagkit.application.hygiene_uc import baseline_entries, find_duplicate_locators, find_orphans, split_against_baseline  # noqa: E402
 from kagkit.application.missing_text_uc import missing_in  # noqa: E402
 from kagkit.application.update_uc import not_begun, why_unread  # noqa: E402
 from kagkit.application.sources import own_sources, resolve_source  # noqa: E402
@@ -207,9 +209,39 @@ def _print_not_in_git(ctx: KBContext, rows: Rows) -> None:
             f"(source '{name}' lies in this wiki's repository, and {count} of its files are not in git; others will not have their text.)")))
 
 
-def check_kb(ctx: KBContext, gate: str | None = None, *, offline: bool = False) -> int:
+def check_kb(
+    ctx: KBContext, gate: str | None = None, *, offline: bool = False,
+    baseline_path: str | None = None, save_baseline_path: str | None = None, show_hygiene: bool = False,
+) -> int:
     """Print the checks of a loaded KB; the exit code."""
-    failed, _ = print_checks(ctx, check_results(ctx, gate, offline=offline), offline=offline)
+    results = check_results(ctx, gate, offline=offline)
+    if save_baseline_path:
+        Path(save_baseline_path).write_text(
+            json.dumps(baseline_entries(results), ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+        )
+    if baseline_path:
+        loaded = json.loads(Path(baseline_path).read_text(encoding="utf-8"))
+        known, fresh = split_against_baseline(results, loaded)
+        print_checks(ctx, results, offline=offline)
+        for item in known:
+            print(f"KNOWN {item.name}: {item.detail}")
+        if fresh:
+            print(f"NEW failures: {len(fresh)}")
+            return 1
+        print(f"ok baseline: 0 new failures ({len(known)} known)")
+        return 0
+    failed, _ = print_checks(ctx, results, offline=offline)
+    if show_hygiene:
+        with ctx.codec.look(str(ctx.dump_dir)) as unit:
+            rows = unit.everything()
+        orphans = find_orphans(rows)
+        dups = find_duplicate_locators(rows)
+        print(f"hygiene orphans={len(orphans)} duplicate_locators={len(dups)}")
+        for nid in orphans[:20]:
+            print(f"  orphan: {nid}")
+        for place, keys in dups[:20]:
+            print(f"  duplicate: {place} -> {', '.join(keys)}")
     return int(failed)
 
 
@@ -219,6 +251,9 @@ def main(argv: list[str] | None = None) -> int:
     add_kb_option(parser)
     parser.add_argument("--gate", choices=["merge"], help="also fail when an index is behind its source")
     parser.add_argument("--offline", "--no-fetch", dest="offline", action="store_true", help="Check local dumps and index only without reading git sources")
+    parser.add_argument("--baseline", default=None, help="JSON baseline file; fail only on newly introduced failures")
+    parser.add_argument("--save-baseline", default=None, help="Save current failed checks as a JSON baseline file")
+    parser.add_argument("--hygiene", action="store_true", help="Also list orphan nodes and duplicate-locator rows")
     args = parser.parse_args(argv)
     if args.offline and args.gate == "merge":
         parser.error("--offline cannot be used with --gate merge")
@@ -232,7 +267,10 @@ def main(argv: list[str] | None = None) -> int:
         print(f"FAIL C1_pack_valid {exc}")
         return 1
 
-    code = check_kb(ctx, args.gate, offline=args.offline)
+    code = check_kb(
+        ctx, args.gate, offline=args.offline,
+        baseline_path=args.baseline, save_baseline_path=args.save_baseline, show_hygiene=args.hygiene,
+    )
     if args.offline:
         print("WARN push check: skipped (--offline)")
     elif said := missing_push_check(ctx.kb_dir):
