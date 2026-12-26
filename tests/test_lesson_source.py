@@ -19,12 +19,16 @@ from kagkit.adapters.evidence.lesson_adapter import LessonsAdapter  # noqa: E402
 from kagkit.adapters.lesson_folder import LINK, NOBODY, NOT_ACCEPTED, OUTSIDE, LessonFolder, LessonsNotRead  # noqa: E402
 from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
 from kagkit.adapters.vcs import git_env  # noqa: E402
+from kagkit.adapters.vcs.git_facts import command_scope  # noqa: E402
 from kagkit.adapters.vcs.trust import lesson_fact, outside_fact, remember  # noqa: E402
 from kagkit.application.gateway import record_row  # noqa: E402
-from kagkit.domain.lesson_files import MOST_BYTES, NOT_PRIVATE  # noqa: E402
+from kagkit.application.lesson_index_uc import FromFiles, LessonsIndexed, index_lessons  # noqa: E402
+from kagkit.application.review_uc import add_review_verdict, promote_row  # noqa: E402
+from kagkit.domain.lesson_files import MOST_BYTES, NOT_PRIVATE, lesson_id  # noqa: E402
 from kagkit.domain.model import Anchor, DriftStatus, Locator, Source  # noqa: E402
 from scripts import add_source, build, check, fetch, ingest, pack as pack_script, query, refresh, sync, update  # noqa: E402
-from scripts._wiring import load_kb_context  # noqa: E402
+from scripts._wiring import load_kb_context, make_evidence_adapters, make_vcs_by_kind  # noqa: E402
+from tests.hashes import sha_of  # noqa: E402
 from tests.hosted import use_host  # noqa: E402
 from tests.invented_keys import github_token  # noqa: E402
 from tests.links_here import LINKS, NO_LINKS  # noqa: E402
@@ -320,6 +324,165 @@ class WhatIsKept(LessonCase):
         self.put(FIRST + "- A lesson without its reason\n\n" + SECOND)
         self.assertIn("lessons.md:5", self.read_in(self.folder))
         self.assertEqual(len(self.pieces()), 2)
+
+
+class RowsOfLessons(LessonCase):
+    """Every lesson of a registered file becomes a row, which says where it stands and what holds of it."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.assertTrue(self.register(self.folder).ok)
+        self.accept(self.folder)
+
+    def index_files(self) -> LessonsIndexed:
+        ctx = load_kb_context(str(self.kb), sources="skip")
+        with command_scope():
+            return index_lessons(
+                ctx.fs, ctx.codec, ctx.pack, ctx.check_rows, make_vcs_by_kind(ctx.kb_dir), make_evidence_adapters(ctx.kb_dir),
+                kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir))
+
+    def one(self) -> FromFiles:
+        found = self.index_files()
+        self.assertEqual(len(found.sources), 1)
+        return found.sources[0]
+
+    def of_files(self) -> dict[str, dict]:
+        """By the id of the lesson, with its attributes."""
+        return {n["id"].rpartition(".")[2]: {**n, **json.loads(n["attrs_json"])} for n in self.rows().table("node") if n["id"].startswith("lesson.")}
+
+    def ties(self) -> set[tuple[str, str, str]]:
+        return {(e["src"], e["rel"], e["dst"]) for e in self.rows().table("edge") if e["src"].startswith("lesson.")}
+
+    def dumps(self) -> dict[str, bytes]:
+        return {name: data for name, data in self.files().items() if name.startswith("dumps")}
+
+    def test_all_that_stands_in_the_files_is_counted_and_a_second_run_writes_nothing(self) -> None:
+        new = "- Take the utc day"
+        old = lesson_id("Cut the months in shop time")
+        self.put(FIRST + SECOND + f"{new}\n  because: a month was short · 2026-12-20 · used 0 · user\n"
+                 f"- Cut the months in shop time\n  because: [overruled by {lesson_id(new[2:])}] a day was missing · 2026-12-10 · used 2\n"
+                 "- A lesson without its reason\n")
+        self.put(FIRST.replace("2026-12-14", "2026-11-14"), self.folder / "2026-11.md")
+        told = self.one()
+        self.assertEqual((told.files, told.lessons, told.in_force, told.overruled, told.new, told.changed), (2, 4, 3, 1, 4, 0))
+        self.assertEqual([(file, line) for file, line, _ in told.left_out], [("lessons.md", 11)])
+        self.assertEqual([(file, line) for file, line, _ in told.twice], [("2026-11.md", 3)])
+        begin = sum(line.startswith("- ") for file in self.folder.iterdir() for line in file.read_text(encoding="utf-8").splitlines())
+        self.assertEqual(begin, told.in_force + told.overruled + len(told.left_out) + len(told.twice))
+        rows, newer = self.of_files(), lesson_id(new[2:])
+        self.assertEqual(rows[old]["corrected_by"], f"lesson.shop-lessons.{newer}")
+        self.assertEqual(self.ties(), {(f"lesson.shop-lessons.{newer}", "corrects", f"lesson.shop-lessons.{old}")})
+        self.assertEqual((rows[newer]["by"], rows[newer]["confidence"], rows[old]["confidence"]), ("person", "tool-checked", "heuristic"))
+        before = self.dumps()
+        again = self.one()
+        self.assertEqual((again.new, again.changed, again.lessons), (0, 0, 4))
+        self.assertEqual(self.dumps(), before)
+
+    def test_the_sql_files_hold_no_word_of_a_lesson_and_every_command_leaves_them_so(self) -> None:
+        self.write(FULL)
+        self.index()
+        self.one()
+        before = self.dumps()
+        written = b"\n".join(before.values()).decode("utf-8")
+        for word in WORDS:
+            self.assertNotIn(word, written)
+        self.assertIn("src/refund.py", written)  # by it a lesson is found for the file that is changed
+        self.index()
+        self.one()
+        for command in (build, fetch, ingest, check):
+            self.run_ok(command, "--kb", str(self.kb))
+        self.assertEqual({name: data for name, data in self.dumps().items() if name.endswith(".sql")}, {n: d for n, d in before.items() if n.endswith(".sql")})
+
+    def test_used_once_more_or_moved_down_writes_nothing(self) -> None:
+        self.one()
+        before = self.dumps()
+        self.put("- A newer figmoon\n\n" + (FIRST + SECOND).replace("used 1", "used 7"))
+        told = self.one()
+        self.assertEqual((told.new, told.changed, told.lessons), (0, 0, 2))
+        self.assertEqual(self.dumps(), before)
+
+    def test_the_line_of_the_log_with_the_same_sentence_is_tied_and_keeps_its_row(self) -> None:
+        self.write("# 2026-12-14\n\n## 교훈\n- [shop] a day was short -> Try a  quokkaweek first (by: person) ^l2x6\n- [shop] other -> Another one (by: person) ^l2x7\n")
+        self.index()
+        line = self.nodes()["l2x6"]
+        self.assertEqual(self.one().in_log, 1)
+        tie = (f"lesson.shop-lessons.{lesson_id('Try a quokkaweek first')}", "same_as", "log.2026-12-14.l2x6")
+        self.assertEqual(self.ties(), {tie})
+        self.assertEqual(self.nodes()["l2x6"], line)
+        self.index()  # the lines of the log say nothing of this tie, and leave it
+        self.assertEqual(self.ties(), {tie})
+        self.write(self.read().replace("quokkaweek", "whole month"))
+        self.index()
+        self.assertEqual(self.one().in_log, 0)
+        self.assertEqual(self.ties(), set())
+
+    def test_what_a_person_confirmed_stays_until_the_lesson_says_something_else(self) -> None:
+        self.one()
+        node = f"lesson.shop-lessons.{lesson_id('Try a quokkaweek first')}"
+        ctx, key = load_kb_context(str(self.kb), sources="skip"), f"node:{node}"
+        given = add_review_verdict(
+            ctx.codec, ctx.clock, str(ctx.dump_dir), ctx.pack, ctx.check_rows, row_key=key, verdict="pass", reason="read it", by_person=True,
+            expected_sha256=sha_of(ctx.dump_dir, key))
+        self.assertTrue(given.ok, given)
+        self.assertTrue(promote_row(ctx.codec, str(ctx.dump_dir), ctx.pack, ctx.check_rows, key).ok)
+        before = self.dumps()
+        self.put((SECOND + FIRST).replace("used 1", "used 3"))
+        self.one()
+        self.assertEqual(self.dumps(), before)
+        self.assertEqual(self.of_files()[node.rpartition(".")[2]]["confidence"], "confirmed")
+        self.put(FIRST.replace("wrongbat", "another reason"))
+        self.assertEqual(self.one().changed, 1)
+        self.assertEqual(self.of_files()[node.rpartition(".")[2]]["confidence"], "heuristic")
+
+    def test_only_a_lesson_that_is_missing_in_a_file_that_was_read_is_gone(self) -> None:
+        self.put(SECOND, self.folder / "2026-12.md")
+        self.put(FIRST)
+        self.one()
+        before, first = self.dumps(), f"lesson.shop-lessons.{lesson_id('Try a quokkaweek first')}"
+        for gone in (self.file, self.folder, self.folder.parent):
+            with self.subTest(gone.name):
+                away = self.tmp / f"away-{gone.name}"
+                gone.rename(away)
+                told = self.one()
+                away.rename(gone)
+                self.assertEqual(told.gone, ())
+                self.assertEqual([file for file, _ in told.not_read], ["lessons.md" if gone == self.file else ""])
+                self.assertEqual(self.dumps(), before)
+        self.put("")
+        self.assertEqual(self.one().gone, (first,))
+        self.assertIn(first.rpartition(".")[2], self.of_files())
+
+    def test_lessons_that_moved_into_files_for_each_month_are_not_away(self) -> None:
+        self.one()
+        self.file.rename(self.folder / "2026-12.md")
+        told = self.one()
+        self.assertEqual((told.not_read, told.gone, told.lessons, told.new), ((), (), 2, 0))
+        self.assertEqual({json.loads(c["locator_json"])["doc_id"] for c in self.rows().table("chunk")}, {"2026-12.md"})
+
+    def test_what_must_not_be_stored_gets_no_row_and_its_line_says_why(self) -> None:
+        token = github_token()
+        self.put(FIRST + f"- Never write {token}\n  because: x · 2026-12-14 · used 0\n"
+                 "- Call the shop\n  because: 010-0000-1234 answers · 2026-12-14 · used 0\n")
+        told = self.one()
+        self.assertEqual((told.lessons, [(file, line) for file, line, _ in told.left_out]), (1, [("lessons.md", 5), ("lessons.md", 7)]))
+        self.assertIn("mobile number", told.left_out[1][2])
+        self.assertNotIn(token, str(told))
+        self.assertEqual(len(self.of_files()), 1)
+
+    def test_two_sentences_with_one_id_get_no_row_and_are_both_named(self) -> None:
+        with mock.patch("kagkit.domain.lesson_files.lesson_id", return_value="abc123"):
+            told = self.one()
+        self.assertEqual((told.lessons, [line for _, line, _ in told.left_out]), (0, [3, 5]))
+        self.assertEqual(self.of_files(), {})
+
+    def test_a_source_that_is_closed_says_why_and_the_others_go_on(self) -> None:
+        other = self.tmp / "shared" / "lessons.md"
+        other.parent.mkdir()
+        self.put(FIRST, other)
+        self.assertTrue(self.register(other, "shared").ok)
+        shared, shop = sorted(self.index_files().sources, key=lambda one: one.name)
+        self.assertEqual((shared.not_read, shared.lessons), ((("", NOT_ACCEPTED),), 0))
+        self.assertEqual((shop.not_read, shop.lessons), ((), 2))
 
 
 if __name__ == "__main__":

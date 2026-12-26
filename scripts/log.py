@@ -826,7 +826,8 @@ def _lessons_of(ctx: KBContext, kb: str, files: list[str], project: str, found: 
             ids |= {i for i, held in rows.holding("files").items() if any(same_file(mine, asked) for mine in files_of({"files": held}) for asked in files)}
         elif found is None:
             ids = rows.named("project", project) if project else set(rows.holding("project"))
-        ids = {i for i, n in rows.nodes(ids).items() if n["type"] == LESSON}
+        # The words of a lesson of a file (`lesson.`) stand in no row, so none of these lines could be written for it.
+        ids = {i for i, n in rows.nodes(ids).items() if n["type"] == LESSON and i.startswith("log.")}
         ties = rows.corrections(ids)
         attrs = {i: n["attrs"] for i, n in rows.nodes(ids.union(*ties)).items() if n["type"] == LESSON}
     if not attrs:
