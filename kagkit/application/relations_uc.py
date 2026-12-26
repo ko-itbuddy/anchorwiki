@@ -162,8 +162,9 @@ class RelationLines:
     def __init__(self, view: CheckedView, pack: Pack, nodes: Mapping[str, Mapping[str, Any]], edges: Collection[Mapping[str, Any]],
                  listed: Collection[dict[str, Any]], several: Mapping[str, str], dates: Dates) -> None:
         self.view, self.pack, self.nodes, self.several = view, pack, nodes, several
-        edge_keys = [edge_key(e) for e in edges]
-        node_ids = {str(end) for e in edges for end in (e["src"], e["dst"])} | set(nodes)
+        all_edges = (*edges, *listed)
+        edge_keys = list(dict.fromkeys(edge_key(e) for e in all_edges))
+        node_ids = {str(end) for e in all_edges for end in (e["src"], e["dst"])} | set(nodes)
         all_keys = [*edge_keys, *(f"node:{nid}" for nid in node_ids)]
         view.newer.read(all_keys)
         view.stale.read(all_keys)

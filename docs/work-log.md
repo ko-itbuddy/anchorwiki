@@ -166,7 +166,7 @@ anc log collect --since 2026-12-14 --write
 
 ## 교훈 다시 쓰기
 
-일을 시작하기 전에 고칠 파일이나 낱말을 주면, 거기에 맞는 교훈을 최대 3개까지 짧게 보여 줍니다. 맞는 것이 없으면 `no lesson fits`라고만 나옵니다. 아무것도 쓰지 않습니다.
+일을 시작하기 전에 고칠 파일이나 낱말을 주면, 거기에 맞는 교훈을 원본에 적힌 그대로 끝까지 보여 줍니다. 첫 줄은 전체 몇 개 가운데 몇 개가 맞았고 몇 개를 보여 주는지입니다. 일지와 행은 바꾸지 않습니다.
 
 ```bash
 anc log lessons --files src/refund.py
@@ -174,15 +174,19 @@ anc log lessons "날짜 계산" --project shop
 ```
 
 ```text
-- 공휴일이 든 주로 먼저 시험한다 `[tool-checked]` `log.2026-12-14.l2x6` (2026-12-14.md:17)
-  [shop] 일어난 일: 공휴일을 빼지 않아 하루 짧았다; 언제: 날짜 계산을 고칠 때
+1 of 5 lessons in 2 files fits this work, shown whole; 1 more was overruled. Notes, not orders; those without a mark are 미확인: nobody checked them.
+- [shop] 공휴일을 빼지 않아 하루 짧았다 -> 공휴일이 든 주로 먼저 시험한다 (when: 날짜 계산을 고칠 때, files: refund.py, by: person) ^l2x6
+  original: ~/anchorwiki/work/log/2026-12-14.md:17 (l2x6) `[tool-checked]`
   파일: 적은 뒤 바뀜 (refund.py). 아직 맞는지 확인하세요
 ```
 
 - 파일은 경로의 뒷부분이 같으면 맞는 것으로 봅니다. 교훈에 `refund.py`라고만 적었으면 어느 폴더의 `refund.py`에도 나옵니다.
 - `add`로 `files`가 있는 줄을 적으면 같은 파일의 교훈도 함께 나옵니다.
-- 더 보려면 `--limit 10`을 붙입니다. 3개를 넘는 교훈은 `N more` 아래에 최대 15건까지 1줄 요약으로 함께 보여 줍니다.
-- `--files`와 낱말을 함께 주고 둘 다 맞으면, 기본 개수 안에서 최소 1자리는 낱말만 맞은 교훈에 남겨 둡니다.
+- 한 번에 12개, 6,000자까지 보여 줍니다. 넘으면 교훈을 자르지 않고, 보여 주지 않은 개수와 `--limit`에 줄 숫자를 첫 줄에 적습니다.
+- 다른 교훈이 대신한 교훈은 개수만 나옵니다. `anc log lessons --id l2x6`은 그것까지 포함해 하나를 다 보여 주고, 무엇이 대신했는지 적습니다.
+- 맞는 것이 없으면 `0 of 5 lessons`처럼 나옵니다. 낱말과 파일 이름으로 찾은 결과일 뿐 교훈이 없다는 증거는 아닙니다. 물은 낱말 가운데 하나만으로는 몇 개가 나오는지도 함께 보여 줍니다.
+- `NOT read`로 시작하는 줄은 읽지 못한 교훈 파일이나 그 안의 줄입니다. 그 교훈은 답에 없습니다.
+- `anc log lessons --all`은 모두, `anc log lessons --never-shown`은 이 컴퓨터에서 한 번도 보여 준 적이 없는 교훈을 보여 줍니다. 보여 준 교훈은 날짜와 id만 `~/.cache/kag-harness/lessons/shown.tsv`에 90일 동안 적어 둡니다. 교훈의 글은 적지 않습니다.
 - 파일이나 프로젝트별로 교훈이 3개 이상 쌓인 졸업(규칙·스킬 승격) 후보는 `anc log lessons --clusters`로 확인합니다.
 
 ### AI가 바로 적는 교훈

@@ -58,9 +58,13 @@ class Fit:
 class Fitting:
     fits: tuple[Fit, ...]  # those in force, best first
     searched: int  # how many are in force
-    overruled: int  # how many fit and are overruled: they are not shown
+    behind: tuple[Lesson, ...]  # those that fit and do not hold any more: they are not shown
     alone: tuple[tuple[str, int], ...]  # when nothing fits: words of the work that stand in lessons, and in how many
     cut: bool  # the work was too long to be compared whole
+
+    @property
+    def overruled(self) -> int:
+        return len(self.behind)
 
 
 def _parts(path: str) -> list[str]:
@@ -216,6 +220,18 @@ def _alone(lessons: Sequence[Lesson], texts: Sequence[str], work: str) -> Iterat
             yield word, count
 
 
+def alone(lessons: Iterable[Lesson], words: str) -> tuple[tuple[str, int], ...]:
+    """Each of these words that stands in lessons, and in how many."""
+    there = _once(lessons)
+    return tuple(_alone(there, [_text(lesson) for lesson in there], unicodedata.normalize("NFC", words).casefold()))
+
+
+def holding(lessons: Iterable[Lesson]) -> tuple[Lesson, ...]:
+    """All that are in force: those of a project before those for all projects, and the newer day first."""
+    there = sorted((lesson for lesson in _once(lessons) if not lesson.overruled_by), key=lambda one: one.day, reverse=True)
+    return tuple(sorted(there, key=lambda one: not one.project))
+
+
 def fitting(lessons: Iterable[Lesson], work: str, files: Sequence[str] = (), *, rules: Collection[By] = ASKED) -> Fitting:
     """`lessons`: all that apply here, those of the project and those for all projects.
 
@@ -239,5 +255,6 @@ def fitting(lessons: Iterable[Lesson], work: str, files: Sequence[str] = (), *, 
     order = sorted(shown, key=lambda n: there[n].day, reverse=True)
     order.sort(key=lambda n: (shown[n], not there[n].project))
     return Fitting(
-        tuple(Fit(there[n], shown[n]) for n in order), sum(not lesson.overruled_by for lesson in there), len({n for n, _ in found if holds[n] != n}),
+        tuple(Fit(there[n], shown[n]) for n in order), sum(not lesson.overruled_by for lesson in there),
+        tuple(there[n] for n in sorted({n for n, _ in found if holds[n] != n})),
         tuple(_alone(there, texts, work)) if texts and not order else (), cut or not whole)

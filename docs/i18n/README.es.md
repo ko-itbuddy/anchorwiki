@@ -75,12 +75,12 @@ anc link add rule.refund_api team-docs rule.refund_policy --rel refers_to
 
 ## Pilar 2 · Bucle de automejora que evita noches quemando tokens (`anc log`)
 
-**En vez de quemar 100k+ tokens toda la noche en la dirección equivocada, invertir 0,5 s y unos cientos de tokens antes de editar sale mucho más barato y rápido.**
+**En vez de quemar 100k+ tokens toda la noche en la dirección equivocada, leer las lecciones antes de editar sale mucho más barato y rápido.**
 
 | Sin `anc log` | Con el bucle `anc log` |
 |---|---|
-| 1. Omite lecciones pasadas para «ahorrar tokens» | 1. Ejecuta `anc log lessons --files <rutas>` en **0,5 s** |
-| 2. Vuelve a caer en la trampa de la semana pasada | 2. Inyecta **hasta 3 lecciones completas por defecto (`--limit`, divulgación progresiva)** |
+| 1. Omite lecciones pasadas para «ahorrar tokens» | 1. Ejecuta primero `anc log lessons --files <rutas>` |
+| 2. Vuelve a caer en la trampa de la semana pasada | 2. Inyecta **solo las lecciones de estos archivos, completas y literales** |
 | 3. Una noche entera deshaciendo cambios erróneos | 3. Arranca en la dirección correcta desde el primer turno |
 
 ```sh
@@ -103,7 +103,7 @@ Registra correcciones y fallos repetidos automáticamente, impide la autoaprobac
 | **Citas y alucinaciones** | Manuales | Posibles conjeturas | Fragmentos cercanos | Solo prompt | **`archivo:línea` + `미확인`/`gap`** |
 | **Frescura al día siguiente** | Obsoleta | Hasta reindexar | Mezcla viejo/nuevo | Manual | **SHA-256 sin IA lado a lado** |
 | **Multirrepo + diseño/tickets** | Separados | Un repo | Solo código | Notas sueltas | **Multi-Git + Figma·Confluence·Jira** |
-| **Lecciones / automejora** (memoria episódica y procedimental) | Manual | Ninguna | Ninguna | Crece sin control | **`anc log lessons`: hasta 3 coincidencias completas por defecto (`--limit`, divulgación progresiva) + alerta de deriva** |
+| **Lecciones / automejora** (memoria episódica y procedimental) | Manual | Ninguna | Ninguna | Crece sin control | **`anc log lessons`: cada coincidencia completa y el número de las no mostradas + alerta de deriva** |
 
 **Cuándo encaja mejor:** equipos de ingeniería y agentes de IA que verifican código, reglas y decisiones cada día con pruebas exactas. Para portales narrativos no técnicos conviene Notion/Confluence; para explorar OSS público rápido, una wiki IA en la nube. Lenguajes no soportados y SQL dinámico quedan como `gap`/`unknown`.
 

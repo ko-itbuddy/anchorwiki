@@ -51,7 +51,7 @@ def _powershell(script: str, agent: str, *, blocks: bool) -> str:
         go = f"if (({value} -match '^([A-Za-z]:|[\\\\/])[\\\\/]') -and (Test-Path -LiteralPath ({value}))) {{ Set-Location -LiteralPath ({value}) }}; "
     root = f"({start} + '/' + (git rev-parse --show-cdup))"
     path = f"({root} + '/agent-src/hooks/{script}')"
-    run = f"uv run --project {root} python -I {path} --agent {agent}"
+    run = f"uv run --project {root} python -I -X utf8 {path} --agent {agent}"
     if not blocks:
         return f"{go}{run}; exit 0"
     lost = f"if (-not (Get-Command uv -ErrorAction SilentlyContinue) -or -not (Test-Path -LiteralPath {path})) {{ [Console]::Error.WriteLine('{_LOST}'); exit 2 }}; "
@@ -93,8 +93,12 @@ def _plugin_posix(hook: tuple[str, str], agent: str) -> str:
 
 def _plugin_powershell(hook: tuple[str, str], agent: str) -> str:
     (script, oldest), place = hook, _PLUGIN_ROOT[agent][1].format
-    ask = f"-I {place(script)} --plugin --agent {agent} --folder (Get-Variable session_folder -ValueOnly)"
-    run = f"if (Get-Command uv -ErrorAction SilentlyContinue) {{ {_UV} '>={oldest}' python {ask} }} else {{ py -3 {ask} }}"
+    ask = f"-I -X utf8 {place(script)} --plugin --agent {agent} --folder (Get-Variable session_folder -ValueOnly)"
+    run = (
+        f"if (Get-Command uv -ErrorAction SilentlyContinue) {{ {_UV} '>={oldest}' python {ask} }} "
+        f"elseif (Get-Command py -ErrorAction SilentlyContinue) {{ py -3 {ask} }} "
+        f"elseif (Get-Command python -ErrorAction SilentlyContinue) {{ python {ask} }}"
+    )
     enter = f"Set-Variable session_folder (Get-Location).ProviderPath; if (Test-Path -LiteralPath {place('')}) {{ Set-Location -LiteralPath {place('')}"
     return f"{enter}; {run} }}; exit 0"
 

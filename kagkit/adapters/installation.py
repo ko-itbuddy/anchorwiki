@@ -126,7 +126,7 @@ def last_update(home: Path) -> str:
 def not_shipped(root: Path) -> list[str]:
     """The files in the folder of a version that did not come with it, such as a knowledge base that somebody made there.
     What the program makes there itself does not count: `.venv`, compiled files, the databases of the examples."""
-    shipped = set((root / SHIPPED).read_text(encoding="utf-8").splitlines()) | {SHIPPED}
+    shipped = set((root / SHIPPED).read_text(encoding="utf-8-sig").splitlines()) | {SHIPPED}
     found = []
     for folder, folders, files in os.walk(root):
         inside = Path(folder).relative_to(root)
