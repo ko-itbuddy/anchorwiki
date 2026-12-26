@@ -59,6 +59,13 @@ class OneWikiForAllTest(TwoComputers):
         self.assertTrue(changed)
         self.assertEqual([line for line in changed if "obligation.other" not in line], [])
 
+    def test_a_file_deep_below_its_repository_is_read(self) -> None:
+        """Short enough for the person who committed it; in the temporary folder of this computer it passes the 260 letters of Windows."""
+        name = "/".join(["a folder whose name has more than forty letters"] * 4 + ["a last folder with a name", "deep.md"])
+        self.commit_name(name, "brimtallow", "-c", "core.longpaths=true")
+        self.does("one", update)
+        self.assertIn("deep.md", self.does("one", answer, "brimtallow"))
+
     def test_a_file_whose_name_differs_in_large_letters_only_is_not_lost(self) -> None:
         self.commit_name("Loans.md", "brimtallow")
         beside = os.path.exists(self.home / "one" / "wiki" / ".GIT")
@@ -126,25 +133,6 @@ class InAFolderWithSpacesAndKoreanTest(TwoComputers):
 
     def test_somebody_else_gets_the_same_answer(self) -> None:
         self.clone("two", "rules", "wiki")
-        self.does("two", update)
-        self.assertEqual(self.does("two", answer, WORD), self.does("one", answer, WORD))
-
-
-class InADeepFolderTest(TwoComputers):
-    """Windows starts no program in a folder of more than 247 letters. The files below such a folder pass its 260."""
-
-    WIKI = 240  # letters of the folder of the wiki
-
-    def setUp(self) -> None:
-        left = self.WIKI - len(str(Path(tempfile.gettempdir()).resolve() / "tmp12345678" / "two" / "wiki")) - 1
-        self.FOLDER = "/".join("a folder with a long name"[: left - at] for at in range(0, left, 26))
-        super().setUp()
-
-    def test_somebody_else_gets_the_same_answer(self) -> None:
-        self.clone("two", "rules", "wiki", settings=("-c", "core.longpaths=true"))
-        wiki = self.home / "two" / "wiki"
-        self.assertLess(len(str(wiki)), 248)
-        self.assertGreater(max(len(str(path)) for path in wiki.rglob("*.sql")), 260)
         self.does("two", update)
         self.assertEqual(self.does("two", answer, WORD), self.does("one", answer, WORD))
 

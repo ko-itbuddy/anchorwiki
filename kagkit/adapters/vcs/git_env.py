@@ -56,6 +56,7 @@ _SAFE_CONFIG = {
     "filter.annex.smudge": "",
     "filter.annex.clean": "",
     "filter.annex.required": "false",
+    "core.longpaths": "true",  # a snapshot lies deeper than the repository, and Windows ends at 260 letters without it
     "gc.auto": "0",  # it also prunes worktrees
     "maintenance.auto": "false",
     "log.showSignature": "false",  # starts gpg

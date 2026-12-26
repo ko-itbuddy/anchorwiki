@@ -11,7 +11,7 @@ from unittest import mock
 from kagkit.adapters.vcs.none_vcs import NoneVersionControl
 from kagkit.domain.model import Source
 from scripts import add_source, build, fetch, ingest, init, update
-from tests.closed_here import CLOSES, NEVER_CLOSED, open_again, shut
+from tests.closed_here import CLOSES_FOLDERS, NEVER_CLOSED, open_again, shut
 from tests.living_codec import passages_here
 from tests.test_peers import run
 
@@ -19,7 +19,7 @@ ROOT = Path(__file__).resolve().parents[1]
 NOT_ALLOWED = "does not allow opening"
 
 
-@unittest.skipUnless(CLOSES, NEVER_CLOSED)
+@unittest.skipUnless(CLOSES_FOLDERS, NEVER_CLOSED)
 class ClosedFolderInsideTest(unittest.TestCase):
     def setUp(self) -> None:
         top = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()

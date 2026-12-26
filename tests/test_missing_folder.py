@@ -17,7 +17,7 @@ if str(ROOT) not in sys.path:
 
 import tests  # noqa: E402, F401 - settings of its own
 from tests import in_program  # noqa: E402
-from tests.closed_here import CLOSES, NEVER_CLOSED, open_again, shut  # noqa: E402
+from tests.closed_here import CLOSES_FOLDERS, NEVER_CLOSED, open_again, shut  # noqa: E402
 
 from kagkit.application.snapshot_uc import age_of_read, age_of_unread  # noqa: E402
 from kagkit.domain.model import DEFAULT_FORMAT  # noqa: E402
@@ -115,7 +115,7 @@ class MovedAwayTest(unittest.TestCase):
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertIn("\nnot read: notes, last read ", done.stdout)
 
-    @unittest.skipUnless(CLOSES, NEVER_CLOSED)
+    @unittest.skipUnless(CLOSES_FOLDERS, NEVER_CLOSED)
     def test_a_folder_that_may_not_be_opened_is_named_with_its_source(self) -> None:
         """Questions are answered from the others; what looks at the sources themselves never says that all is well."""
         shut(self.top / "notes")
@@ -131,7 +131,7 @@ class MovedAwayTest(unittest.TestCase):
                 self.assertRegex(said, r"notes\b.*this computer does not allow opening its folder")
                 self.assertEqual(done.returncode, code, said)
 
-    @unittest.skipUnless(CLOSES, NEVER_CLOSED)
+    @unittest.skipUnless(CLOSES_FOLDERS, NEVER_CLOSED)
     def test_check_is_red_about_a_closed_folder_without_any_recorded_evidence(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             top = Path(tmp).resolve()

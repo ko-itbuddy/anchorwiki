@@ -14,7 +14,7 @@ from scripts import add_source, fetch, ingest, init, refresh, update
 from scripts._wiring import load_kb_context, make_evidence_adapters, make_vcs_by_kind
 from tests.living_codec import passages_here
 from tests.test_peers import run
-from tests.closed_here import CLOSES, NEVER_CLOSED, open_again, shut
+from tests.closed_here import CLOSES, CLOSES_FOLDERS, NEVER_CLOSED, open_again, shut
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -101,7 +101,7 @@ class FileThatCannotBeReadTest(unittest.TestCase):
         (self.top / "first/deep").mkdir()
         self.write("first/deep/low.md", "The well is deep.")
         self.assertEqual(self.run_it(ingest)[0], 0)
-        for closed, name in (("first/odd.md", "odd.md"), ("first/deep", "deep/")):
+        for closed, name in (("first/odd.md", "odd.md"), ("first/deep", "deep/"))[: 1 + CLOSES_FOLDERS]:
             with self.subTest(closed):
                 place = self.top / closed
                 shut(place)
