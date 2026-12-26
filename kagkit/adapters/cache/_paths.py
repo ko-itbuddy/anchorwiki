@@ -5,6 +5,7 @@ from __future__ import annotations
 import errno
 import hashlib
 import os
+import unicodedata
 from pathlib import Path
 
 from kagkit.adapters.vcs.git_facts import once
@@ -19,6 +20,11 @@ def default_cache_dir() -> Path:
     return Path.home() / ".cache" / "kag-harness"
 
 
+def _letters(name: str) -> str:
+    """The same for all spellings that a disk may take for one name: large and small letters, and the two ways to write a Korean one."""
+    return unicodedata.normalize("NFC", name).casefold()
+
+
 def as_on_disk(folder: Path) -> Path:
     """The whole path of a folder in the spelling of the disk. macOS and Windows find it by others too, such as `Wiki` for `wiki`."""
     folder = folder.resolve()
@@ -27,7 +33,7 @@ def as_on_disk(folder: Path) -> Path:
         try:
             names = os.listdir(found)
             if name not in names:
-                name = next((other for other in names if other.casefold() == name.casefold() and (found / other).samefile(found / name)), name)
+                name = next((other for other in names if _letters(other) == _letters(name) and (found / other).samefile(found / name)), name)
         except OSError:  # the folder above cannot be listed, or is not there
             pass
         found /= name

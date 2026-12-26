@@ -109,7 +109,7 @@ class RunsOnWindowsTest(unittest.TestCase):
         for file, mark, test in (
             ("test_missing_folder.py", '    @unittest.skipUnless(hasattr(os, "mkfifo"), "no named pipes here")\n', "test_a_pipe_in_the_place_of_the_folder_keeps_nobody_waiting uses os.mkfifo"),
             ("test_peer_reader.py", '    @unittest.skipIf(not hasattr(os, "getuid") or os.getuid() == 0, "no such rights here")\n', "test_a_file_that_may_not_be_read uses chmod(0)"),
-            ("test_ingest_without_text.py", 'if not hasattr(os, "geteuid") or os.geteuid() == 0:', "test_a_file_that_cannot_be_read_is_no_emptied_source uses chmod(0)"),
+            ("test_messages_name_the_cause.py", 'if not hasattr(os, "geteuid") or os.geteuid() == 0:', "test_a_folder_that_cannot_be_looked_at_is_asked_about uses chmod(0)"),
         ):
             with self.subTest(file):
                 text = (TESTS / file).read_text(encoding="utf-8")
