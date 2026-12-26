@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import unicodedata
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -16,6 +18,8 @@ if str(ROOT) not in sys.path:
 
 import tests  # noqa: E402,F401 - settings of its own
 from kagkit.adapters.cache._paths import kept_name  # noqa: E402
+from kagkit.adapters.vcs import worktree_snapshot  # noqa: E402
+from kagkit.domain.not_seen import NAME_NOT_HELD  # noqa: E402
 from scripts import add_source, answer, check, record, update  # noqa: E402
 from tests.test_fresh_read import git  # noqa: E402
 from tests.test_map_kb import run  # noqa: E402
@@ -54,6 +58,29 @@ class OneWikiForAllTest(TwoComputers):
         changed = [line for line in lines if line[:1] in ("+", "-") and line[:3] not in ("+++", "---")]
         self.assertTrue(changed)
         self.assertEqual([line for line in changed if "obligation.other" not in line], [])
+
+    def test_a_file_whose_name_differs_in_large_letters_only_is_not_lost(self) -> None:
+        self.commit_name("Loans.md", "brimtallow")
+        beside = os.path.exists(self.home / "one" / "wiki" / ".GIT")
+        with self.on("one") as kb:
+            code, out, err = run(update.main, "--kb", str(kb))
+        self.assertEqual((code, NAME_NOT_HELD in out + err), (1, True) if beside else (0, False), out + err)
+        said = self.does("one", answer, "brimtallow") + self.does("one", answer, WORD)
+        for word in (WORD, *(() if beside else ("brimtallow",))):
+            self.assertIn(f"The {word} shelf", said)
+
+    def test_a_name_that_windows_forbids_keeps_no_other_file_from_being_read(self) -> None:
+        """What a colleague with macOS committed. Another system than Windows only plays that it cannot hold the name."""
+        rules = self.home / "one" / "rules"
+        entries = git(rules, "ls-tree", "HEAD") + git(rules, "ls-tree", "HEAD").replace("loans.md", "10:30.md")
+        made = subprocess.run(["git", "mktree"], cwd=rules, input=entries.encode(), capture_output=True, check=True).stdout.decode().strip()
+        git(rules, "update-ref", "HEAD", git(rules, "commit-tree", "-p", "HEAD", "-m", "a colleague", made).strip())
+        with self.on("one") as kb, mock.patch.object(worktree_snapshot, "CANNOT_HOLD_ALL_NAMES", True):
+            code, out, err = run(update.main, "--kb", str(kb))
+        self.assertEqual(code, 1, out + err)
+        self.assertRegex(out + err, rf"10:30\.md.*{NAME_NOT_HELD[:40]}")
+        self.assertNotIn("left this knowledge base", out + err)
+        self.assertIn(f"The {WORD} shelf", self.does("one", answer, WORD))
 
     @unittest.skipIf(os.name == "nt", "Git for Windows takes no such name")
     def test_a_name_that_windows_forbids_stops_no_other_file(self) -> None:

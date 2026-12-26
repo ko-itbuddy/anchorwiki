@@ -10,6 +10,7 @@ from pathlib import Path
 
 from kagkit.adapters.any_link import is_link
 from kagkit.adapters.fs import is_closed
+from kagkit.adapters.vcs import names_here
 from kagkit.adapters.vcs.inside import inside
 from kagkit.adapters.vcs.source_files import read_text
 from kagkit.domain.model import Source
@@ -146,4 +147,4 @@ class NoneVersionControl:
             if p.is_file() and "__pycache__" not in p.parts and p.name != ".git"
         ]
         found += [p.relative_to(base).as_posix() for p in annex]
-        return sorted(found)
+        return sorted({*found, *names_here.missing_below(base)})
