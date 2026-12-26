@@ -337,6 +337,7 @@ files = [
     "test_crud_table",
     "test_ddl",
     "test_ddl_kb",
+    "test_empty_values_and_order",
     "test_postgres_ddl",
     "test_querydsl",
     "test_sql_values",
