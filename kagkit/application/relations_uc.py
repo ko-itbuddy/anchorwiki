@@ -162,8 +162,15 @@ class RelationLines:
     def __init__(self, view: CheckedView, pack: Pack, nodes: Mapping[str, Mapping[str, Any]], edges: Collection[Mapping[str, Any]],
                  listed: Collection[dict[str, Any]], several: Mapping[str, str], dates: Dates) -> None:
         self.view, self.pack, self.nodes, self.several = view, pack, nodes, several
-        view.newer.read(edge_key(e) for e in edges)
-        self._evidence = view.full.evidence_of([edge_key(e) for e in edges])
+        edge_keys = [edge_key(e) for e in edges]
+        node_ids = {str(end) for e in edges for end in (e["src"], e["dst"])} | set(nodes)
+        all_keys = [*edge_keys, *(f"node:{nid}" for nid in node_ids)]
+        view.newer.read(all_keys)
+        view.stale.read(all_keys)
+        view.refuted.read(all_keys)
+        view.by_person.read(all_keys)
+        view.decisions.read(node_ids)
+        self._evidence = view.full.evidence_of(all_keys)
         proofs = {edge_key(e): self.cited(edge_key(e)) for e in listed}
         rows = graded({"e": {"kind": "edges", "items": list(listed)}}, view.refuted, view.by_person, view.addresses, proofs)
         self.known: dict[str, dict[str, Any]] = {edge_key(e): e for e in rows["e"]["items"]}
