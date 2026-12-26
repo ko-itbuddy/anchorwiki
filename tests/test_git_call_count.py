@@ -13,7 +13,7 @@ from unittest import mock
 import tests  # noqa: E402, F401 - settings of its own
 from test_fresh_read import GitKBCase, commit_push, git
 
-from kagkit.adapters.vcs import git_facts
+from kagkit.adapters.vcs import git_env, git_facts
 from kagkit.adapters.vcs.git_vcs import GitVersionControl
 from kagkit.adapters.vcs.worktree_snapshot import GitWorktreeSnapshotter
 from kagkit.domain.model import Source
@@ -89,6 +89,60 @@ class AskedOnceTest(GitKBCase):
         )
         self.assertEqual([c for c in calls if "fetch" in c], [])
         self.assertEqual(len([c for c in calls if "refs/remotes/origin/main^{commit}" in c]), 1, calls)
+
+
+class LookedAtAgainTest(unittest.TestCase):
+    """After `forget` git is started for the settings of a folder only when a file they rest on holds something else."""
+
+    def setUp(self) -> None:
+        self.top = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        self.repo, self.own = self.top / "repo", self.top / "gitconfig"
+        (self.repo / "docs").mkdir(parents=True)
+        self.own.write_text("[user]\n\tname = T\n", encoding="utf-8")
+        self.enterContext(mock.patch.dict("os.environ", GIT_CONFIG_GLOBAL=str(self.own)))
+        git(self.repo, "init", "-q", "-b", "main")
+        self.enterContext(git_facts.command_scope())
+        for _ in range(2):  # the first look finds out which settings files there are
+            self.starts()
+
+    def starts(self) -> int:
+        git_facts.forget()
+        with mock.patch.object(git_env, "_ask", side_effect=git_env._ask) as asked:
+            git_env.repository_at(self.repo / "docs")
+        return asked.call_count
+
+    def test_nothing_changed(self) -> None:
+        self.assertEqual(self.starts(), 0)
+
+    def test_a_setting_that_starts_a_program_is_seen_at_the_next_look(self) -> None:
+        git(self.repo, "config", "core.sshCommand", "touch started")
+        with self.assertRaises(git_env.NotAccepted):
+            self.starts()
+
+    def test_whatever_decides_the_answer_brings_a_new_look(self) -> None:
+        def write(file: Path, text: str) -> None:
+            file.write_text(text, encoding="utf-8")
+
+        changes = {
+            "a setting of the user": lambda: write(self.own, "[user]\n\tname = Other\n"),
+            "a branch": lambda: write(self.repo / ".git" / "HEAD", "ref: refs/heads/side\n"),
+            "settings of this checkout alone": lambda: write(self.repo / ".git" / "config.worktree", ""),
+            "a repository in the folder": lambda: git(self.repo / "docs", "init", "-q"),
+        }
+        for what, change in changes.items():
+            with self.subTest(what):
+                change()
+                self.assertGreater(self.starts(), 0)
+                self.assertEqual(self.starts(), 0)
+        self.assertEqual(git_env.repository_at(self.repo / "docs").top, self.repo / "docs")
+
+    def test_a_file_that_the_user_includes_counts_before_it_is_there(self) -> None:
+        self.own.write_text("[include]\n\tpath = more\n", encoding="utf-8")
+        self.starts(), self.starts()
+        self.assertEqual(self.starts(), 0)
+        (self.top / "more").write_text("[protocol]\n\tallow = never\n", encoding="utf-8")
+        self.assertGreater(self.starts(), 0)
+        self.assertTrue(git_env.repository_at(self.repo / "docs").own_protocols)
 
 
 class ListedNamesTest(GitKBCase):
