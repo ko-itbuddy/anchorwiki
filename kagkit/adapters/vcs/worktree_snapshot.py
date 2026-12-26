@@ -684,7 +684,7 @@ class GitWorktreeSnapshotter:
                 cp = self._git(tree, "update-index", "-z", "--index-info", given=kept)
                 cp = cp if cp.returncode else self._git(tree, "checkout-index", "--all", "--force", "--quiet", env=env)
             if cp.returncode == 0:
-                self._note_names(repo, tree, commit, forbidden)
+                self._note_names(repo, tree, commit, entries, forbidden)
                 return tree
             if not left or any(tree.iterdir()):  # with files in it, it was not the start that failed
                 break
@@ -695,11 +695,11 @@ class GitWorktreeSnapshotter:
         lines = self._git(repo, "ls-tree", "-r", "-z", commit).stdout.split("\0")
         return {path: entry for line in lines if line for entry, _, path in (line.partition("\t"),)}
 
-    def _note_names(self, repo: Path, tree: Path, commit: str, forbidden: set[str]) -> None:
+    def _note_names(self, repo: Path, tree: Path, commit: str, entries: dict[str, str], forbidden: set[str]) -> None:
         if not names_here.folds(tree):
             names_here.note(tree, forbidden)
             return
-        names = self._entries(repo, commit).keys() - forbidden
+        names = (entries or self._entries(repo, commit)).keys() - forbidden
         lost = names_here.not_kept(tree, names, lambda path: self._git(repo, "cat-file", "blob", f"{commit}:{path}").stdout)
         names_here.note(tree, forbidden | lost)
 

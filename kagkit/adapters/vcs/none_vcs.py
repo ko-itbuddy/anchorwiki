@@ -92,6 +92,7 @@ class NoneVersionControl:
         base = self._base(src)
         if not isfile(base):
             raw = base / rel_path
+            names_here.refuse(raw)  # Windows gives the resolved path in the letters of the file that is there
             if raw.parent.resolve().is_relative_to(base) and (link_target := _annex_link_target(raw)):
                 return link_target
         target = base if isfile(base) else (base / rel_path).resolve()

@@ -79,7 +79,8 @@ class OneWikiForAllTest(TwoComputers):
     def test_a_name_that_windows_forbids_keeps_no_other_file_from_being_read(self) -> None:
         """What a colleague with macOS committed. Another system than Windows only plays that it cannot hold the name."""
         rules = self.home / "one" / "rules"
-        entries = git(rules, "ls-tree", "HEAD") + git(rules, "ls-tree", "HEAD").replace("loans.md", "10:30.md")
+        entry = git(rules, "ls-tree", "HEAD", "loans.md")
+        entries = f"{entry}\n{entry.replace('loans.md', '10:30.md')}\n"
         made = subprocess.run(["git", "mktree"], cwd=rules, input=entries.encode(), capture_output=True, check=True).stdout.decode().strip()
         git(rules, "update-ref", "HEAD", git(rules, "commit-tree", "-p", "HEAD", "-m", "a colleague", made).strip())
         with self.on("one") as kb, mock.patch.object(worktree_snapshot, "CANNOT_HOLD_ALL_NAMES", True):
