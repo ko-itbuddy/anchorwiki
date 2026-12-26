@@ -11,7 +11,6 @@ import contextlib
 import hashlib
 import json
 import os
-import platform
 import sys
 import threading
 import time
@@ -22,9 +21,10 @@ from pathlib import Path
 from typing import Any
 
 from kagkit import __version__
-from kagkit.adapters.any_link import is_link
+from kagkit.adapters.system.any_link import is_link
 from kagkit.adapters.cache._paths import default_cache_dir
-from kagkit.adapters.file_lock import take_lock
+from kagkit.adapters.system.file_lock import take_lock
+from kagkit.adapters.system.kind import system_name
 from kagkit.domain import steps
 
 VARIABLE = "ANCHORWIKI_DEBUG"
@@ -120,7 +120,7 @@ def recording(command: str) -> Iterator[Recording]:
             "at": at.isoformat(timespec="milliseconds"), "version": __version__, "command": command, "exit": code,
             "seconds": round(total, 3), "cpu": round(_cpu() - before, 3), "cpu_before": round(before, 3),
             "steps": {name: [round(took, 3), taken.times[name]] for name, took in taken.took.items()},
-            "counts": {**taken.counts, "printed": out.length}, "load": load, "cores": os.cpu_count(), "system": platform.system(),
+            "counts": {**taken.counts, "printed": out.length}, "load": load, "cores": os.cpu_count(), "system": system_name(),
         }
         broke = None if isinstance(failed, SystemExit) else failed or taken.broke
         if code and broke is not None:

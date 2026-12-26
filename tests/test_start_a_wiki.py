@@ -25,7 +25,7 @@ for folder in (ROOT, ROOT / "tests"):
 import tests  # noqa: E402, F401 - settings of its own
 from tests.living_codec import WikiCodec  # noqa: E402
 from kagkit.adapters.fs import LocalFS  # noqa: E402
-from kagkit.adapters.on_path import on_path  # noqa: E402
+from kagkit.adapters.system.on_path import on_path  # noqa: E402
 from scripts import add_source, anc, answer, build, check, ddl, init, link, map as map_script, pack, peers, query, record, review, update, words  # noqa: E402
 from tests.test_peers import PeersCase, run  # noqa: E402
 

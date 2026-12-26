@@ -880,12 +880,15 @@ def schema_id(group: str, schema: str) -> str:
 
 _VERSIONED = re.compile(r"V(\d+(?:[._]\d+)*)__", re.IGNORECASE)
 _REPEATABLE = re.compile(r"R__", re.IGNORECASE)
-_UNDO = re.compile(r"(^|/)U\d+(?:[._]\d+)*__[^/]*$|\.(down|undo|rollback)\.sql$", re.IGNORECASE)
+_UNDO = re.compile(
+    r"(^|/)U\d+(?:[._]\d+)*__[^/]*$|\.(down|undo|rollback)\.sql$|(^|/)(revert|rollback|undo|down)/[^/]*$",
+    re.IGNORECASE,
+)
 
 
 def is_undo_file(path: str) -> bool:
     """A file that takes a migration back; replaying it would erase the result."""
-    return _UNDO.search(path) is not None
+    return _UNDO.search(path.replace("\\", "/")) is not None
 
 
 def _natural(text: str) -> tuple[tuple[int, int, str], ...]:
@@ -896,14 +899,14 @@ def _natural(text: str) -> tuple[tuple[int, int, str], ...]:
 def _file_key(path: str) -> tuple[object, ...]:
     *folders, name = path.split("/")
     versioned = _VERSIONED.match(name)
+    folder_key = tuple(_natural(f) for f in folders)
     if versioned:
         numbers = [int(n) for n in re.split(r"[._]", versioned.group(1))]
         while numbers and numbers[-1] == 0:
             numbers.pop()
-        rank: tuple[object, ...] = (0, tuple(numbers))
-    else:
-        rank = (2 if _REPEATABLE.match(name) else 1, ())
-    return (tuple(_natural(f) for f in folders), rank, _natural(name), path)
+        return (0, tuple(numbers), folder_key, _natural(name), path)
+    group = 2 if _REPEATABLE.match(name) else 1
+    return (group, folder_key, (), _natural(name), path)
 
 
 def order_files(paths: Iterable[str]) -> tuple[list[str], list[str]]:

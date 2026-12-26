@@ -14,7 +14,7 @@ from os.path import isdir, isfile  # those of Path stop with an error below a cl
 from pathlib import Path
 from typing import Any
 
-from kagkit.adapters.any_link import is_link
+from kagkit.adapters.system.any_link import is_link
 from kagkit.adapters.vcs.git_env import is_address, run_git
 from kagkit.adapters.vcs.inside import is_inside
 from kagkit.adapters.vcs.trust import may_read

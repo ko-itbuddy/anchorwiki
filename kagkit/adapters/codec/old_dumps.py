@@ -14,7 +14,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from kagkit.adapters.any_link import is_link
+from kagkit.adapters.system.any_link import is_link
 from kagkit.adapters.codec import deletions as deleted
 from kagkit.adapters.codec.journal import _replace
 from kagkit.adapters.codec.on_disk import staged_in

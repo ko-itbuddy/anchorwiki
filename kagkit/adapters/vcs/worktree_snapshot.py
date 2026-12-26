@@ -6,7 +6,6 @@ this object are ever removed.
 
 from __future__ import annotations
 
-import os
 import re
 import shutil
 import subprocess
@@ -20,7 +19,9 @@ from typing import NoReturn
 
 from kagkit.adapters.cache.passing_folder import let_go, make_folder
 from kagkit.adapters.fs import within_reach
-from kagkit.adapters.vcs import git_facts, names_here, server_turns
+from kagkit.adapters.system import names_here
+from kagkit.adapters.vcs import git_facts, server_turns
+from kagkit.adapters.vcs.commit_date import from_seconds
 from kagkit.adapters.vcs.github_tip import GitHubTipLookup
 from kagkit.adapters.vcs.git_env import (
     _Repository,
@@ -29,8 +30,9 @@ from kagkit.adapters.vcs.git_env import (
     repository_at,
     run_git,
 )
-from kagkit.adapters.vcs.git_vcs import plain_ref
+from kagkit.adapters.vcs.git_vcs import know_commit, know_listing, plain_ref
 from kagkit.adapters.vcs.inside import is_inside
+from kagkit.adapters.vcs.objects import objects_in
 from kagkit.adapters.vcs.submodules import pins, placed_in
 from kagkit.adapters.vcs.trust import in_powershell, shown
 from kagkit.domain.left_out import LeftOut
@@ -41,7 +43,6 @@ from kagkit.domain.told import one_line
 from kagkit.ports.protocols import RemoteTipLookup
 
 _TIMEOUT_SECONDS = 120
-CANNOT_HOLD_ALL_NAMES = os.name == "nt"
 # Lines of .lfsconfig that name no address: which files to load, and how many at once.
 _PLAIN_LFS = re.compile(r"\[lfs\]|[#;].*|(?:fetchinclude|fetchexclude|concurrenttransfers)\s*=[^\\]*", re.IGNORECASE)
 
@@ -90,6 +91,7 @@ class GitWorktreeSnapshotter:
         self._read: dict[str, tuple[str, str]] = {}
         self._branches: dict[str, str] = {}  # source -> the branch that was read for it
         self._large_files: dict[tuple[Path, str], str] = {}  # why those of a commit were not loaded
+        self._listings: dict[tuple[Path, str], bytes] = {}  # all files of a commit: its id says for good which
         self._left: dict[str, LeftOut] = {}
         self._untracked: set[str] = set()  # sources whose folder no git keeps
         self._places: list[Path] = []  # the folders of all sources of the command
@@ -178,10 +180,15 @@ class GitWorktreeSnapshotter:
             self._fail(name, f"path {rel!r} on origin/{remote_branch} is a link that leads out of the repository")
         if said := self._large_files.pop((repo, commit), ""):
             self._warn(f"source {name!r}: {said}")
-        self._note_left_out(name, repo, target, kb_dir, commit, ("HEAD", f"refs/heads/{remote_branch}"))
+        here = self._commits(repo, (commit, "HEAD", f"refs/heads/{remote_branch}"))
+        ahead = dict.fromkeys(there for there, _ in here.values() if there != commit)
+        self._note_left_out(name, repo, target, kb_dir, commit, tuple(ahead))
         self._say_submodules(name, repo, rel, commit, kb_dir)
+        if (repo, commit) in self._listings:
+            know_listing(tree, commit, "" if rel == "." else rel, self._listings[repo, commit])
+        know_commit(tree.resolve(), "HEAD", commit)
         self._branches[name] = remote_branch
-        self._note_read(name, repo, commit)
+        self._note_read(name, repo, commit, here.get(commit))
         return str(tree / rel)
 
     def _committed(
@@ -191,6 +198,8 @@ class GitWorktreeSnapshotter:
         rel = target.relative_to(repo).as_posix()
         wanted = _short(branch).removeprefix("refs/heads/")
         head, commit = git_facts.once(("head", str(repo)), lambda: self._here(repo, "HEAD")), ""
+        if head:
+            know_commit(repo, "HEAD", head)
         if wanted:
             self._plain(name, wanted)
             for ref in (f"refs/heads/{wanted}", f"refs/remotes/origin/{wanted}", wanted):
@@ -313,10 +322,25 @@ class GitWorktreeSnapshotter:
         self._note_read(name, repo, commit)
         return str(tree / rel)
 
-    def _note_read(self, name: str, repo: Path, commit: str) -> None:
-        self._read[name] = (commit, git_facts.once(
-            ("committed", str(repo), commit), lambda: self._git(repo, "log", "-1", "--format=%cI", commit).stdout.strip()
-        ))
+    def _note_read(self, name: str, repo: Path, commit: str, known: tuple[str, str] | None = None) -> None:
+        self._read[name] = known or self._commits(repo, (commit,)).get(commit, (commit, ""))
+
+    def _commits(self, repo: Path, names: Sequence[str]) -> dict[str, tuple[str, str]]:
+        """Name -> (its commit, when that was committed), from one start of git. One that names no commit here is left out."""
+        asked = "".join(f"{name}^{{commit}}\n" for name in names).encode("utf-8", "surrogateescape")
+        try:
+            done = run_git(repo, ["cat-file", "--batch"], input=asked, timeout=_TIMEOUT_SECONDS)
+        except (OSError, subprocess.TimeoutExpired):
+            return {}
+        if done.returncode != 0:
+            return {}
+        found = {}
+        for name, there in zip(names, objects_in(done.stdout, len(names)), strict=True):
+            if there and there[0] == "commit":
+                line = next((line for line in there[2].split(b"\n\n", 1)[0].split(b"\n") if line.startswith(b"committer ")), b"")
+                when = line.rpartition(b"> ")[2].decode("ascii", "replace").split()
+                found[name] = there[1], from_seconds(int(when[0]), when[1]) if len(when) == 2 and when[0].isdecimal() else ""
+        return found
 
     def _only_plain_files(self, repo: Path, rel: str) -> bool:
         """No link or submodule, whose content git does not compare, and no file git was told not to look at."""
@@ -669,9 +693,10 @@ class GitWorktreeSnapshotter:
         )
 
     def _add(self, name: str, repo: Path, commit: str) -> Path:
-        env = self._lfs(repo, commit)
-        entries = self._entries(repo, commit) if CANNOT_HOLD_ALL_NAMES else {}
-        forbidden = {path for path in entries if names_here.windows_forbids(path)}
+        # `_note_names` needs all names on such a disk; asked for now, they also say whether there is a .lfsconfig.
+        entries = self._entries(repo, commit) if names_here.forbids_names() or names_here.folds(repo) else {}
+        env = {} if entries and ".lfsconfig" not in entries else self._lfs(repo, commit)
+        forbidden = {path for path in entries if names_here.windows_forbids(path)} if names_here.forbids_names() else set()
         left = _TRIES
         while True:
             left -= 1
@@ -692,8 +717,20 @@ class GitWorktreeSnapshotter:
 
     def _entries(self, repo: Path, commit: str) -> dict[str, str]:
         """Path -> `mode kind hash` of each file of a commit."""
-        lines = self._git(repo, "ls-tree", "-r", "-z", commit).stdout.split("\0")
+        lines = self._listing(repo, commit).decode("utf-8", "replace").split("\0")
         return {path: entry for line in lines if line for entry, _, path in (line.partition("\t"),)}
+
+    def _listing(self, repo: Path, commit: str) -> bytes:
+        """All files of a commit as `ls-tree -r -z` prints them, b"" when git cannot."""
+        if (repo, commit) not in self._listings:
+            try:
+                done = run_git(repo, ["ls-tree", "-r", "-z", commit], timeout=_TIMEOUT_SECONDS)
+            except (OSError, subprocess.TimeoutExpired):
+                return b""
+            if done.returncode != 0:
+                return b""
+            self._listings[repo, commit] = done.stdout
+        return self._listings[repo, commit]
 
     def _note_names(self, repo: Path, tree: Path, commit: str, entries: dict[str, str], forbidden: set[str]) -> None:
         if not names_here.folds(tree):
@@ -730,7 +767,11 @@ class GitWorktreeSnapshotter:
     def _say_submodules(self, name: str, repo: Path, rel: str, commit: str, kb_dir: str) -> None:
         """Name each submodule below `rel` that no source reads, with the command that registers it.
         One that is not cloned is never fetched here; a source that is such a folder stops."""
-        for path in pins(self._git(repo, "ls-tree", "-r", "-z", commit, "--", rel).stdout):
+        whole = self._listings.get((repo, commit))
+        listed = whole.decode("utf-8", "replace") if whole is not None else self._git(repo, "ls-tree", "-r", "-z", commit, "--", rel).stdout
+        for path in pins(listed):
+            if rel not in (".", path) and not path.startswith(f"{rel}/"):
+                continue
             folder = repo / path
             clone = "" if (folder / ".git").exists() else f"git -C {quoted(str(repo))} submodule update --init -- {quoted(path)}"
             if path == rel and clone:
@@ -774,7 +815,7 @@ class GitWorktreeSnapshotter:
                 from concurrent.futures import ThreadPoolExecutor
 
                 with ThreadPoolExecutor(max_workers=min(server_turns.at_once(), len(mine))) as pool:
-                    jobs = [pool.submit(remove, repo) for repo in mine]
+                    jobs = [pool.submit(copy_context().run, remove, repo) for repo in mine]
             except RuntimeError:  # the interpreter is ending (atexit): no pool can be loaded or takes work any more
                 jobs = []
             for job in jobs:
@@ -794,6 +835,7 @@ class GitWorktreeSnapshotter:
         self._tips.clear()
         self._unreachable.clear()
         self._read.clear()
+        self._listings.clear()
         self._branches.clear()
         self._left.clear()
         self._untracked.clear()

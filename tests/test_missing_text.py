@@ -18,7 +18,7 @@ import tests  # noqa: E402,F401 - settings of its own
 from kagkit.application.check_uc import stored_personal  # noqa: E402
 from kagkit.application.cut_files import StoredPieces  # noqa: E402
 from kagkit.application.stated_links_uc import stated_links  # noqa: E402
-from kagkit.domain.answer_schema import build_answer_packet, render_answer_markdown  # noqa: E402
+from kagkit.domain.answer_schema import build_answer_packet, passages_in_answer, render_answer_markdown  # noqa: E402
 from kagkit.domain.model import Rows  # noqa: E402
 from kagkit.domain.passages import one_for_each_heading  # noqa: E402
 from kagkit.domain.personal_data import Settings  # noqa: E402
@@ -45,6 +45,22 @@ def answer(chunk: dict[str, Any]) -> tuple[dict[str, Any], str]:
         question="q", kb="kb", bundle={"s1": {"kind": "chunks", "items": [chunk]}}, ev_by_key={}, adapter_by_kind={"doc": "doc"},
         source_kind_by_name={"docs": "doc"})
     return packet.to_dict(), render_answer_markdown(packet)
+
+
+class PassagesOfAnAnswerTest(unittest.TestCase):
+    def test_those_that_are_read_about_are_those_that_the_answer_shows(self) -> None:
+        row = {"id": "n1", "type": "rule", "label": "n1"}
+        first, second = piece("a", "one"), piece("b", "two", paragraph=2)
+        chunks, nodes = {"kind": "chunks", "items": [first, second]}, {"kind": "nodes", "items": [row]}
+        beside = {"kind": "chunks", "items": [{**first, "beside": True}, second]}
+        for name, bundle, shown in (
+            ("passages alone", {"s1": chunks}, ["a", "b"]), ("behind rows", {"s1": nodes, "s2": chunks}, []),
+            ("beside rows", {"s1": nodes, "s2": beside}, ["a"]), ("before rows", {"s1": chunks, "s2": nodes}, ["a", "b"]),
+        ):
+            with self.subTest(name):
+                packet = build_answer_packet(question="q", kb="kb", bundle=bundle, ev_by_key={}, adapter_by_kind={"doc": "doc"}, source_kind_by_name={"docs": "doc"})
+                self.assertEqual([p["chunk_id"] for p in passages_in_answer(bundle)], shown)
+                self.assertEqual(sorted(f.id for f in packet.facts if f.node_type == "chunk"), shown)
 
 
 class ReadersTest(unittest.TestCase):

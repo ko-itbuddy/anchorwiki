@@ -15,7 +15,7 @@ import urllib.request
 from collections.abc import Sequence
 from pathlib import Path
 from kagkit.adapters.cache._paths import default_cache_dir
-from kagkit.adapters.on_path import on_path
+from kagkit.adapters.system.on_path import on_path
 from kagkit.domain.signs import is_commit
 
 _TIMEOUT_SECONDS = 3.0

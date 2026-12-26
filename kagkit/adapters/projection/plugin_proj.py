@@ -21,7 +21,7 @@ from kagkit.adapters.projection._frontmatter import (
     parse_skillignore,
 )
 from kagkit.adapters.projection.claude_proj import agent_head
-from kagkit.adapters.projection._hook_command import PLUGIN_GUARD, PLUGIN_HINT, plugin_command, plugin_command_agy, plugin_command_windows
+from kagkit.adapters.projection._hook_command import PLUGIN_GUARD, PLUGIN_HINT, PLUGIN_SESSION, plugin_command, plugin_command_agy, plugin_command_windows
 
 REPO_URL = "https://github.com/ko-itbuddy/anchorwiki"
 
@@ -103,13 +103,18 @@ def _hook_files() -> dict[str, str]:
 
     both = {
         "hooks": {
+            "SessionStart": [{"hooks": [*shared(PLUGIN_SESSION), *gemini("anchorwiki-session-start", PLUGIN_SESSION)]}],
             "PreToolUse": [{"matcher": tools, "hooks": shared(PLUGIN_GUARD)}],
             "UserPromptSubmit": [{"hooks": shared(PLUGIN_HINT)}],
             "BeforeTool": [{"matcher": f"^({tools})$", "hooks": gemini("anchorwiki-guard", PLUGIN_GUARD)}],
             "BeforeAgent": [{"hooks": gemini("anchorwiki-skill-hint", PLUGIN_HINT)}],
         }
     }
-    agy = {"anchorwiki-guard": {"PreToolUse": [{"matcher": tools, "hooks": [{"type": "command", "command": plugin_command_agy(), "timeout": 10}]}]}}
+    agy = {
+        "anchorwiki-guard": {"PreToolUse": [{"matcher": tools, "hooks": [{"type": "command", "command": plugin_command_agy(PLUGIN_GUARD), "timeout": 10}]}]},
+        "anchorwiki-skill-hint": {"PreInvocation": [{"type": "command", "command": plugin_command_agy(PLUGIN_HINT), "timeout": 10}]},
+        "anchorwiki-session-start": {"SessionStart": [{"type": "command", "command": plugin_command_agy(PLUGIN_SESSION), "timeout": 10}]},
+    }
     return {name: json.dumps(what, indent=2, ensure_ascii=False) + "\n" for name, what in (("hooks/hooks.json", both), ("hooks.json", agy))}
 
 

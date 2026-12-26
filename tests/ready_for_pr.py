@@ -47,6 +47,8 @@ NAME = re.compile(r"(?:feat|fix|perf|docs)/(?!.*\b(?:second|third|next|tip)\b)[a
 RELEASE = r"release/\d+\.\d+\.\d+"
 SECONDS = 150.0  # of the slowest system, for all chosen tests together; three run at a time
 ALWAYS = ("test_layers", "test_own_settings", "test_projection", "test_workflows", "test_untrusted_folders")  # they read the whole source
+# These read the whole source too. They need the packages of the group dev or half a minute, so the pull request runs them.
+WHOLE_SOURCE = ("test_every_output_is_masked", "test_fewer_regular_expressions", "test_index_number", "test_mypy_errors", "test_printed_commands", "test_reserved_links")
 MAINTAINERS = ("CHANGELOG.md", "kagkit/__init__.py")  # the sentence for the first goes into the text of the pull request
 # What starts by itself, or before anybody has read it, when a reviewer opens the branch with an AI program, runs a test or lets CI run.
 STARTS = re.compile(r"\.github/.*|(?:.*/)?hooks/.*|(?:.*/)?hooks\.json|(?:.*/)?\.?mcp\.json|\.[a-z]+/(?:settings(?:\.local)?\.json|config\.toml)|\.[a-z]+-plugin/.*|gemini-extension\.json"
@@ -201,10 +203,7 @@ class Look:
         (place / "gitconfig").touch()
 
     def tests(self, place: Path) -> None:
-        added = [name for name in git("diff", "--name-only", "--no-renames", "--diff-filter=A", "-z", f"{self.base_commit}...{self.commit}").split("\0") if name]
-        others = {function for name in self.changed if name.endswith(".py") and not name.startswith("tests/")
-                  for function in altered(git("show", f"{self.start}:{name}", may_fail=True), git("show", f"{self.commit}:{name}", may_fail=True))}
-        run, left = tests_for(self.changed, self.folder / "tests", added, others)
+        run, left = tests_between(self.base_commit, self.commit, self.folder / "tests")
         logs, processes, begun = place / "logs", verify.Processes(), time.monotonic()
         logs.mkdir()
 
@@ -462,6 +461,17 @@ def tests_for(changed: list[str], tests: Path, added: Iterable[str] = (), altere
         else:
             left.append(test)
     return run, left
+
+
+def tests_between(base: str, commit: str, tests: Path) -> tuple[list[str], list[str]]:
+    """What `tests_for` says of all that `commit` changed since it left `base`."""
+    def names(*options: str) -> list[str]:
+        return [name for name in git("diff", "--name-only", "--no-renames", *options, "-z", f"{base}...{commit}").split("\0") if name]
+
+    changed, start = names(), git("merge-base", base, commit).strip()
+    others = {function for name in changed if name.endswith(".py") and not name.startswith("tests/")
+              for function in altered(git("show", f"{start}:{name}", may_fail=True), git("show", f"{commit}:{name}", may_fail=True))}
+    return tests_for(changed, tests, names("--diff-filter=A"), others)
 
 
 def open_releases() -> list[str]:

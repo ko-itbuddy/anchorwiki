@@ -24,7 +24,7 @@ from test_fresh_read import commit_push, git  # noqa: E402
 from test_untrusted_folders import Case  # noqa: E402
 
 from kagkit.adapters import seen_kbs  # noqa: E402
-from kagkit.adapters.any_link import all_below, is_link  # noqa: E402
+from kagkit.adapters.system.any_link import all_below, is_link  # noqa: E402
 from kagkit.adapters.cache import passing_folder  # noqa: E402
 from kagkit.adapters.cache.image_cache import DesignImageCache  # noqa: E402
 from kagkit.adapters.ddl.files import load_sql_files  # noqa: E402

@@ -18,6 +18,7 @@ from pathlib import Path
 
 from kagkit.adapters.cache._paths import default_cache_dir
 from kagkit.adapters.program import kind_of, starter
+from kagkit.adapters.system.on_path import python_of
 
 EXTRAS = ("map", "ddl")
 PLAIN = ("markdown_it", "peewee", "pydantic", "imagesize", "yaml")  # what reads Markdown and YAML, writes rows into SQLite, checks them and sizes pictures
@@ -85,7 +86,6 @@ def _sibling_venv(root: Path, names: tuple[str, ...] = PLAIN) -> Path | None:
     if not versions.is_dir() or versions.is_symlink():
         return None
     want = packages_key(lock_file.read_bytes())
-    exe_rel = Path("Scripts/python.exe") if os.name == "nt" else Path("bin/python")
     for candidate in sorted(versions.iterdir(), reverse=True):
         if candidate.is_symlink() or not candidate.is_dir():
             continue
@@ -98,14 +98,13 @@ def _sibling_venv(root: Path, names: tuple[str, ...] = PLAIN) -> Path | None:
                 continue
         except OSError:
             continue
-        if (venv / exe_rel).is_file() and _venv_has(venv, names):
+        if python_of(venv).is_file() and _venv_has(venv, names):
             return venv
     return None
 
 
 def _venv_command(venv: Path, script: str) -> tuple[list[str], dict[str, str]]:
-    python = venv / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
-    return [str(python), "-I", "-X", f"pycache_prefix={compiled_files()}", script], {**os.environ}
+    return [str(python_of(venv)), "-I", "-X", f"pycache_prefix={compiled_files()}", script], {**os.environ}
 
 
 def missing(root: Path, command: str) -> str:
@@ -132,7 +131,7 @@ def _uv(root: Path, uv: str, verb: str) -> tuple[list[str], dict[str, str]]:
 def start(root: Path, uv: str, script: str) -> tuple[list[str], dict[str, str]]:
     """The command that starts a script with the packages, and its environment."""
     if place := environment(root):  # they are there: uv is not needed, which matters where it cannot run
-        if (place / "complete").is_file():
+        if _ready(root, place):
             return _venv_command(place, script)
         if sibling := _sibling_venv(root, PLAIN + _FOR_CODE):
             return _venv_command(sibling, script)
@@ -146,7 +145,7 @@ def start_plain(root: Path, uv: str, script: str) -> tuple[list[str], dict[str, 
     if all(importlib.util.find_spec(name) for name in PLAIN):
         return None
     if place := environment(root):
-        if (place / "complete").is_file():
+        if _ready(root, place):
             return _venv_command(place, script)
         if sibling := _sibling_venv(root, PLAIN):
             return _venv_command(sibling, script)
@@ -196,4 +195,25 @@ def certificate_advice(root: Path, uv: str, for_code: bool = True) -> str:
 
 def fetched(root: Path) -> None:
     if place := environment(root):
-        (place / "complete").write_text("", encoding="utf-8")
+        _note_lock(root, place)
+
+
+def _note_lock(root: Path, place: Path) -> None:
+    """`complete` holds the `uv.lock` whose packages lie there: `scripts/anc` compares the two files, for a shell cannot work out
+    `packages_key`. Two versions of the program with the same packages share the folder, and the one that started last stands in it."""
+    lock, mark = (root / "uv.lock").read_bytes(), place / "complete"
+    if mark.is_file() and mark.read_bytes() == lock:
+        return
+    new = place / f".complete.{os.getpid()}"  # in one step: a start at this moment reads a whole file
+    new.write_bytes(lock)
+    new.replace(mark)
+
+
+def _ready(root: Path, place: Path) -> bool:
+    if not (place / "complete").is_file():
+        return False
+    try:
+        _note_lock(root, place)
+    except OSError:
+        pass  # a cache that cannot be written: the next start only takes the longer way again
+    return True

@@ -59,7 +59,7 @@ stop_if_too_old("update", packages=True)  # before an import that such a Python 
 from kagkit.adapters import parser_packages  # noqa: E402
 from kagkit.adapters.grouper.child import TIME_LIMIT, ChildRun  # noqa: E402
 from kagkit.adapters.lsp.pool import LocalServers  # noqa: E402
-from kagkit.adapters.on_path import on_path  # noqa: E402
+from kagkit.adapters.system.on_path import on_path  # noqa: E402
 from kagkit.adapters.own_source import folders_of  # noqa: E402
 from kagkit.adapters.seen_kbs import repository_of  # noqa: E402
 from kagkit.adapters.slow_files import telling_slow_files  # noqa: E402

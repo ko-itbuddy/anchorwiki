@@ -4,11 +4,14 @@ from __future__ import annotations
 
 import os
 from collections.abc import Iterable, Sequence
+from contextvars import copy_context
 from pathlib import Path
 
 from kagkit.adapters.vcs.git_env import question_about
 from kagkit.adapters.vcs.inside import KB_FOLDERS, kb_link_question
 from kagkit.adapters.vcs.trust import Question, how_to_accept, is_trusted, lesson_fact, may_read, outside_fact, spelled, trust_file, written_by_others
+
+_AT_ONCE = 8
 
 
 def linked_folders(kb_dir: Path) -> list[Question]:
@@ -24,8 +27,29 @@ def open_questions(
     kb, sources = kb_dir.resolve(), list(sources)
     found = [*(_outside(kb, place) for place in (*packs, *sources)), *(_of_lessons(kb, place) for place in lessons)]
     if git:
-        found += [question_about(_folder(place)) for place in (kb, *sources)]
+        folders = list(dict.fromkeys(_folder(place) for place in (kb, *sources)))
+        found.append(question_about(folders[0]))  # alone: it shows which settings files of the user there are, for the proof of the others
+        found += _of_each(folders[1:])
     return list({(q.folder, q.facts): q for q in found if q}.values())
+
+
+def _of_each(folders: Sequence[Path]) -> list[Question | None]:
+    """Those of one repository one after the other, for they share a look; different repositories at the same time."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    together: dict[Path, list[Path]] = {}
+    for folder in folders:
+        top = next((above for above in (folder, *folder.parents) if os.path.lexists(above / ".git")), folder)
+        together.setdefault(top, []).append(folder)
+
+    def ask(mine: list[Path]) -> list[Question | None]:
+        return [question_about(folder) for folder in mine]
+
+    if len(together) < 2:
+        return ask(list(folders))
+    with ThreadPoolExecutor(min(_AT_ONCE, len(together))) as pool:  # a thread needs the facts of this command
+        jobs = [pool.submit(copy_context().run, ask, mine) for mine in together.values()]
+        return [question for job in jobs for question in job.result()]
 
 
 def _outside(kb: Path, place: Path) -> Question | None:
