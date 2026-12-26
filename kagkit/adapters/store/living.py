@@ -500,11 +500,12 @@ def clean_up(conn: sqlite3.Connection, folder: Path) -> None:
                     put_sum(conn)
 
 
-def _sum(data: bytes) -> int:
-    whole = bytearray(data)
+def _sum(data: bytes | memoryview) -> int:
+    head = bytearray(data[:100])
     for start, end in HEADER:
-        whole[start:end] = bytes(end - start)
-    return zlib.crc32(whole)
+        if end <= len(head):
+            head[start:end] = bytes(end - start)
+    return zlib.crc32(memoryview(data)[100:], zlib.crc32(head))
 
 
 def fits(data: bytes) -> bool:
@@ -521,7 +522,18 @@ def put_sum(conn: sqlite3.Connection) -> None:
 def unharmed(place: Path) -> bool:
     """A copy with every page as it was written."""
     try:
-        return fits(place.read_bytes())
+        with place.open("rb") as f:
+            head = f.read(100)
+            if len(head) < 100:
+                return False
+            expected = int.from_bytes(head[60:64], "big")
+            masked = bytearray(head)
+            for start, end in HEADER:
+                masked[start:end] = bytes(end - start)
+            crc = zlib.crc32(masked)
+            while chunk := f.read(1 << 20):
+                crc = zlib.crc32(chunk, crc)
+            return expected == crc
     except OSError:
         return False
 
