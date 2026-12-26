@@ -8,6 +8,7 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime
 from typing import Any
 
+from kagkit.application.findings import Found
 from kagkit.application.source_dates_uc import Cited, chunk_as_cited, date_citations
 from kagkit.domain.alignment import Named
 from kagkit.domain.decision import NOT_RECORDED, Standing, is_open, not_in_force
@@ -112,8 +113,11 @@ class Links:
         known = self._read[end]
         if new := {i for i in ids if i not in known}:
             known.update((i, {}) for i in new)
-            for passage, row, recorded in self._store.links_of(end, new):
-                if recorded or row_key_for_row("chunk_node", {"chunk_id": passage, "node_id": row}) not in self._refuted:
+            links = [(p, r, None if recorded else row_key_for_row("chunk_node", {"chunk_id": p, "node_id": r})) for p, r, recorded in self._store.links_of(end, new)]
+            if isinstance(self._refuted, Found):  # all at once: one by one is a read of the database for each link
+                self._refuted.read(key for _, _, key in links if key is not None)
+            for passage, row, key in links:
+                if key is None or key not in self._refuted:
                     here, there = (passage, row) if end == "chunk_id" else (row, passage)
                     known[here][there] = None
         return {i: known[i] for i in ids}
