@@ -121,7 +121,7 @@ class TestFoundBatchPrefetch(unittest.TestCase):
         shown = [e for e in edges if e["dst"] != "t2"]
         store = _StubStore(list(nodes.values()), edges)
         findings = self._make_store([
-            ("stale", edge_key(edges[1]), [{"status": "stale"}]),
+            ("stale", edge_key(edges[1]), [{"status": "changed"}]),
             ("person", edge_key(edges[2]), True),
             ("decision", "t1", {"state": "accepted", "problem": ""}),
         ])
@@ -139,7 +139,7 @@ class TestFoundBatchPrefetch(unittest.TestCase):
         for kind in ("newer", "stale", "refuted", "person", "decision"):
             self.assertEqual(findings.count_kind(kind), 1, f"{kind} calls: {findings.calls}")
         self.assertEqual(len(store.evidence_calls), 1, store.evidence_calls)
-        self.assertEqual(items[1]["status"], "stale")
+        self.assertEqual(items[1]["status"], "changed")
 
     def test_parts_and_split_batch_read_pattern(self) -> None:
         n = 20
@@ -211,7 +211,7 @@ class TestFoundBatchPrefetch(unittest.TestCase):
         shown = _StubStore(nodes, [here_edge])
         findings = self._make_store([
             ("refuted", edge_key(bad_edge), True),
-            ("stale", edge_key(stale_edge), [{"status": "stale"}]),
+            ("stale", edge_key(stale_edge), [{"status": "changed"}]),
         ])
         view = SimpleNamespace(
             full=full,
@@ -231,10 +231,11 @@ class TestFoundBatchPrefetch(unittest.TestCase):
         result = _further(view, shown, _CODE_PACK, listed, {"table.orders"}, outcome, lambda keys: {})  # type: ignore[arg-type]
         self.assertEqual(findings.count_kind("refuted"), 1, findings.calls)
         self.assertEqual(findings.count_kind("stale"), 1, findings.calls)
-        shown_ids = [item["id"] for group in result["further"] for item in group["items"]]
-        self.assertIn("function.nightly", shown_ids)
-        self.assertIn("function.stale_caller", shown_ids)
-        self.assertNotIn("function.bad_caller", shown_ids)
+        self.assertEqual(len(result["further"]), 1)
+        group = result["further"][0]
+        self.assertEqual((group["total"], group["holds"], group["changed"]), (2, 1, 1))
+        shown_ids = [item["id"] for item in group["items"]]
+        self.assertEqual(shown_ids, ["function.nightly"])
 
 
 if __name__ == "__main__":
