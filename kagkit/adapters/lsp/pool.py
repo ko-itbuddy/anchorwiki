@@ -36,9 +36,10 @@ _SUFFIXES = {
     "angular": (".ts", ".html"),
     "php": (".php",),
     "python": (".py",),
+    "csharp": (".cs",),
 }
 _IDS = {".tsx": "typescriptreact", ".jsx": "javascriptreact", ".js": "javascript", ".mjs": "javascript",
-        ".cjs": "javascript", ".java": "java",
+        ".cjs": "javascript", ".java": "java", ".cs": "csharp",
         ".html": "html", ".php": "php", ".py": "python", ".vue": "vue"}
 _SPRING = "org.springframework."
 
@@ -82,6 +83,10 @@ _CANARY = {
          "anchorwiki-canary/b.py": "from anchorwiki_canary_a import target\ntarget()\n",
          "anchorwiki-canary/c.py": "from anchorwiki_canary_a import target\ntarget()\n"},
         "anchorwiki-canary/b.py", ((1, 0, "anchorwiki-canary/anchorwiki_canary_a.py"),)),
+    "csharp": (
+        {"anchorwiki-canary/A.cs": "namespace AnchorwikiCanary { class A { public static int Target() { return 1; } } }\n",
+         "anchorwiki-canary/B.cs": "namespace AnchorwikiCanary { class B { int used = A.Target(); } }\n"},
+        "anchorwiki-canary/B.cs", ((0, 51, "anchorwiki-canary/A.cs"),)),
 }
 
 # A use in a file that is never opened. Until this server has listed the folder it names only uses in open files, and does

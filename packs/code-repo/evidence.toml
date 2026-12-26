@@ -2,7 +2,7 @@
 adapter = "code"
 node_types = ["module", "function", "class", "route", "queue", "schedule", "binding", "gap", "database", "schema", "table", "column", "field"]
 locator_schema = { path = "text", line = "int", line_end = "int", symbol = "text?" }
-settings = { allow_extensions = [".py", ".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".mts", ".cts", ".vue", ".html", ".java", ".kt", ".go", ".rs", ".rb", ".php", ".swift", ".c", ".h", ".cpp", ".cs", ".sql", ".md", ".txt"] }
+settings = { allow_extensions = [".py", ".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".mts", ".cts", ".vue", ".html", ".java", ".kt", ".go", ".rs", ".rb", ".php", ".swift", ".c", ".h", ".cpp", ".cs", ".meta", ".unity", ".prefab", ".asset", ".sql", ".md", ".txt"] }
 
 [kinds.doc]
 adapter = "doc"
