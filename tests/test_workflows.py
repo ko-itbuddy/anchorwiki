@@ -63,15 +63,16 @@ class TestWorkflows(unittest.TestCase):
                 for event in [only.group(1)] if only else events:
                     jobs.setdefault(event, {})[job.split(":")[0]] = system
         self.assertEqual(jobs, {
-            "pull_request": {"ready": "ubuntu", "verify": "ubuntu", "wrong-base": "ubuntu"},
+            "pull_request": {"ready": "ubuntu", "tests": "ubuntu", "checks": "ubuntu", "wrong-base": "ubuntu"},
             "workflow_dispatch": {"windows-tests": "windows", "windows-checks": "windows", "windows-every-test": "ubuntu", "verify": "macos", "pages": "ubuntu"},
         })
 
     def test_the_workflows_run_every_part(self) -> None:
         ci, mac, action = ((ROOT / ".github" / rel).read_text(encoding="utf-8") for rel in ("workflows/ci.yml", "workflows/macos.yml", "actions/verify/action.yml"))
-        (listed,) = re.findall(r"part: \[([\d, ]+)\]", ci)
-        numbers = [int(n) for n in listed.split(",")]
-        self.assertEqual(numbers, list(range(1, len(numbers) + 1)))
+        for listed in (lists := re.findall(r"part: \[([\d, ]+)\]", ci)):
+            numbers = [int(n) for n in listed.split(",")]
+            self.assertEqual(numbers, list(range(1, len(numbers) + 1)))
+        self.assertEqual(len(lists), 2)  # of a pull request, and of every test on Windows
         # The total is the number of jobs in the matrix, so it cannot disagree with the list.
         self.assertIn("part: ${{ matrix.part }}/${{ strategy.job-total }}", ci)
         self.assertEqual(re.findall(r"part-(\d+): \$\{\{ matrix\.part == (\d+) && steps\.verify\.outputs\.part \|\| '' \}\}", ci), [(str(n), str(n)) for n in numbers])

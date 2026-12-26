@@ -90,7 +90,7 @@
 - `release/X.Y.Z`는 저장소 주인과 관리자가 만듭니다. 여러 버전이 함께 열려 있을 수 있고, 버전마다 관리자 한 사람이 이끕니다. 관리자가 지킬 규칙은 [새 버전 내기](docs/releasing.md#반드시-보이는-곳에서-만들기)에 있고, 버전마다 하는 일과 이끄는 사람은 [고정한 이슈](https://github.com/ko-itbuddy/anchorwiki/issues)에서 볼 수 있습니다.
 - 작업은 `feat/`·`fix/`·`perf/`·`docs/` 중 하나에 영어 이름을 붙인 브랜치에서 합니다. 예: `fix/stale-fetch`
 - 브랜치 이름에는 무엇이 바뀌는지를 영어 낱말 두 개에서 네 개로 적습니다. 버전이나 `second`, `next`, `tip` 같은 순서 표시는 넣지 않습니다. 합칠 때 이름이 커밋 메시지에 남아 공개되므로, 자기 컴퓨터에만 있는 브랜치도 같습니다.
-- PR은 CI가 통과해야 합칩니다. `main`이나 `next`로 연 PR에는 대상 브랜치를 바꾸라는 안내가 나옵니다. PR의 CI는 `ready` 검사와 Linux 검사만 돕니다.
+- PR은 CI가 통과해야 합칩니다. `main`이나 `next`로 연 PR에는 대상 브랜치를 바꾸라는 안내가 나옵니다. PR의 CI는 `ready` 검사와, 바꾼 것과 관련된 시험을 Linux 여덟 대에 나눠 돌립니다. 새로 푸시하면 앞 커밋의 검사는 멈춥니다.
 - 푸시해도 GitHub에서는 아무 검사도 시작하지 않습니다. 전체 검사는 버전을 낼 때 합니다. 순서는 [새 버전 내기](docs/releasing.md)에 있습니다.
 - Windows 테스트는 `tests/verify.py --part`가 여덟으로 나눠 함께 돌립니다. 파일마다 걸린 시간(`tests/test-seconds.json`)으로 양을 맞추고, 오래 걸리는 파일은 더 잘게 나눕니다. 새 `tests/test_*.py`는 자동으로 들어가고, 마지막 작업이 모든 테스트가 한 번씩 돌았는지 셉니다. 나눈 양이 고르지 않게 되면 `gh run view <번호> --log > <파일>`로 로그를 받아 `uv run python tests/verify.py --read-times <파일>`로 시간을 새로 적습니다.
 - `main`은 버전을 낼 때만, 태그를 붙인 커밋까지 앞으로 옮깁니다. GitHub가 `main`에서만 읽는 이슈 양식(`.github/ISSUE_TEMPLATE/`)은 예외입니다.
@@ -149,7 +149,7 @@ PR의 모든 커밋에는 `Signed-off-by` 줄이 있어야 합니다. `git commi
 uv run --extra map --extra ddl python tests/ready_for_pr.py
 ```
 
-바꾼 파일과 관련된 테스트를 골라 돌리고, 서명과 투영 파일, 토큰과 키를 확인합니다. 회사나 고객의 이름, 내부 주소는 찾지 못하니 직접 살펴보세요. `MISSING` 줄 아래에 고치는 방법이 나옵니다. PR을 열면 CI가 Linux에서 전체를 돌립니다.
+바꾼 파일과 관련된 테스트를 골라 돌리고, 서명과 투영 파일, 토큰과 키를 확인합니다. 회사나 고객의 이름, 내부 주소는 찾지 못하니 직접 살펴보세요. `MISSING` 줄 아래에 고치는 방법이 나옵니다. PR을 열면 CI가 관련된 시험을 빠짐없이 Linux에서 나눠 돌립니다. 모든 시험은 버전을 공개하기 전에 세 운영체제에서 한 번 돕니다.
 
 테스트 파일 하나만 돌리려면 `uv run python -m unittest discover -s tests -p test_version.py`처럼 이름을 넣습니다.
 
