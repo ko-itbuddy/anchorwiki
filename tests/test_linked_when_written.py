@@ -45,9 +45,9 @@ class LinkedWhenWritten(unittest.TestCase):
         docs, self.kb = self.tmp / "docs", str(self.tmp / "kb")
         docs.mkdir()
         (docs / "notes.md").write_text(NOTES, encoding="utf-8")
-        for words in (("init", "-q", "-b", "main"), ("add", "-A"),
+        for given in (("init", "-q", "-b", "main"), ("add", "-A"),
                       ("-c", "user.name=n", "-c", "user.email=n@example.com", "-c", "commit.gpgsign=false", "commit", "-qm", "s")):
-            subprocess.run(("git", *words), cwd=docs, check=True)
+            subprocess.run(("git", *given), cwd=docs, check=True)
         self.assertEqual(self.run_(init, "--pack", "packs/code-repo")[0], 0)
         self.assertEqual(self.run_(add_source, "notes", str(docs), "--kind", "doc")[0], 0)
 

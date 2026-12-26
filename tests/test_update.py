@@ -23,7 +23,6 @@ from tests.living_codec import WikiCodec, passages_here, rows_here  # noqa: E402
 from kagkit.adapters.store.sqlite_store import faults_of  # noqa: E402
 from kagkit.adapters.store.unit import LivingChange  # noqa: E402
 from kagkit.adapters.vcs.dump_history import GitDumpHistory  # noqa: E402
-from kagkit.adapters.vcs.trust import quoted  # noqa: E402
 from kagkit.application.check_uc import C3, C6, C7, C8, C9, C10, CheckResult  # noqa: E402
 from kagkit.application.review_uc import add_review_verdict, promote_row  # noqa: E402
 from kagkit.application.update_uc import not_begun  # noqa: E402
