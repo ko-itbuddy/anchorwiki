@@ -31,6 +31,15 @@ anc install parsers --yes
 
 Details unter [Als KI-Plugin installieren (EN)](../guide/en/install.md#install-as-an-ai-plugin).
 
+**Zwei Arten der Nutzung**
+
+| | So öffnest du es | Wann du es nutzt |
+|---|---|---|
+| Gemeinsame Sitzung | `anc claude` / `anc codex` / `anc agy` | Wenn du ein Wiki anlegst, änderst oder prüfst |
+| Plugin | Starte dein KI-Werkzeug wie gewohnt in deinem Arbeitsordner | Wenn du an deinem Code arbeitest und ein Wiki fragen oder etwas festhalten willst |
+
+Die gemeinsame Sitzung beschreibt [Ein KI-Werkzeug im AnchorWiki-Ordner öffnen (EN)](../guide/en/open-ai.md).
+
 **Einzeiler-CLI (macOS / Linux)**
 
 ```sh

@@ -44,6 +44,7 @@ from kagkit.application.words_uc import add_words, count_without_words, judge_wo
 from kagkit.domain.keyword_choice import Limits  # noqa: E402
 from kagkit.domain.redaction import mask_tree  # noqa: E402
 from kagkit.domain.told import one_line  # noqa: E402
+from scripts._linked import ask_waiting  # noqa: E402
 from scripts._wiring import KBContext, add_kb_option, closes_snapshots, load_kb_context, named_row  # noqa: E402
 
 
@@ -52,7 +53,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="Add everyday words to rows, for search only.", epilog=(__doc__ or "").partition("its place.\n")[2],
         formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--row", default="", metavar="ID", help="Node id that gets the words of --add")
+    parser.add_argument("--row", action="append", default=[], metavar="ID", help="Node id that gets the words of --add; with --review it may be given more than once")
     parser.add_argument("--add", default="", help="Words or short phrases, separated by ';'")
     parser.add_argument("--file", default="", help='JSON file: {"<node id>": ["word", ...]}')
     parser.add_argument("--missing", action="store_true", help="List the rows that have no words yet, as JSON")
@@ -66,6 +67,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--last", type=int, default=20, help="With --decisions: how many")
     add_kb_option(parser)
     args = parser.parse_args(argv)
+    reviewed, args.row = args.row, args.row[-1] if args.row else ""
+    if len(reviewed) > 1 and not args.review:
+        parser.error("--row is given once, except with --review")
     asked = (args.add, args.file, args.missing, args.review, args.judge, args.ask, args.answers, args.decisions)
     if sum(map(bool, asked)) != 1 or bool(args.row) != (bool(args.add) or args.review and bool(args.row)):
         print("FAIL words give --row with --add, or --file, --missing, --review, --judge, --ask, --answers or --decisions", file=sys.stderr)
@@ -86,18 +90,14 @@ def main(argv: list[str] | None = None) -> int:
         if args.ask or args.answers or args.decisions:
             return _keywords(ctx, args)
         if args.review:
-            if (row := named_row(ctx, args.row)) is None:
-                return 0
-            with ctx.codec.look(str(ctx.dump_dir)) as unit:
-                item = next_words_review(unit.everything(), ctx.pack, row)
-            print(json.dumps(mask_tree(asdict(item)), ensure_ascii=False, indent=1) if item else "ok words review none")
-            return 0
+            return _review(ctx, reviewed or [""])
         if args.judge:
             errors = judge_words(ctx.codec, ctx.clock, str(ctx.dump_dir), ctx.pack, ctx.check_rows, json.loads(Path(args.judge).read_text(encoding="utf-8")))
             for error in errors:
                 print(f"FAIL words {error}", file=sys.stderr)
             if not errors:
                 print("ok words judged; run build.py")
+                _ask_again(ctx)
             return 1 if errors else 0
         if args.row:
             if (row := named_row(ctx, args.row, ("words.py", argv))) is None:
@@ -115,6 +115,29 @@ def main(argv: list[str] | None = None) -> int:
     if done.ok:
         print(f"ok words rows={done.rows} new={done.words}; run build.py, then review them")
     return 0 if done.ok else 1
+
+
+def _review(ctx: KBContext, asked: list[str]) -> int:
+    """The row with words to judge, or for several rows a list of them; one review takes them all."""
+    rows = [named_row(ctx, one) for one in asked]
+    if None in rows:
+        return 0
+    with ctx.codec.look(str(ctx.dump_dir)) as unit:
+        everything = unit.everything()
+    items = [asdict(item) for row in rows if (item := next_words_review(everything, ctx.pack, row or ""))]
+    if not items:
+        print("ok words review none")
+        return 0
+    print(json.dumps(mask_tree(items if len(asked) > 1 else items[0]), ensure_ascii=False, indent=1))
+    return 0
+
+
+def _ask_again(ctx: KBContext) -> None:
+    """The questions that waited for this review."""
+    try:
+        ask_waiting(ctx)
+    except Exception as exc:  # noqa: BLE001  the verdicts are stored; what failed is the asking
+        print(f"WARN words the questions that waited were not asked again ({type(exc).__name__}): {exc}", file=sys.stderr)
 
 
 def _keywords(ctx: KBContext, args: argparse.Namespace) -> int:

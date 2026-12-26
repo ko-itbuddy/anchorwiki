@@ -9,6 +9,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import tests  # noqa: F401 - settings of its own
 from kagkit import __version__
@@ -16,7 +17,7 @@ from kagkit.adapters.ai_folder import keep_rules
 from kagkit.adapters.system.processes import changed_by_cmd
 
 ROOT = Path(__file__).resolve().parents[1]
-_FAKE = "import json, os, sys\njson.dump([os.getcwd(), sys.argv[1:]], open(os.environ['SEEN'], 'w'))\nsys.exit(7)\n"
+_FAKE = "import json, os, sys\njson.dump([os.getcwd(), sys.argv[1:], os.environ.get('ANCHORWIKI_WIKIS')], open(os.environ['SEEN'], 'w'))\nsys.exit(7)\n"
 
 
 class OpenAiToolTest(unittest.TestCase):
@@ -48,7 +49,7 @@ class OpenAiToolTest(unittest.TestCase):
                               capture_output=True, encoding="utf-8", errors="replace")
 
     def opened(self) -> tuple[Path, list[str]]:
-        folder, options = json.loads(self.seen.read_text(encoding="utf-8"))
+        folder, options, _ = json.loads(self.seen.read_text(encoding="utf-8"))
         if "--plugin-dir" == next(iter(options), ""):
             self.assertEqual(options[1], str(ROOT))
             return Path(folder), options[2:]
@@ -96,6 +97,37 @@ class OpenAiToolTest(unittest.TestCase):
                 done = self.anc("claude", *words)
                 self.assertEqual(done.returncode, 7, done.stderr)
                 self.assertEqual(self.opened(), (folder, options))
+
+    def told(self, *words: str) -> str | None:
+        """What the hook at the start of the session gets to tell."""
+        done = self.anc(*words)
+        self.assertEqual(done.returncode, 7, done.stderr)
+        return json.loads(self.seen.read_text(encoding="utf-8"))[2]
+
+    def test_the_session_gets_the_names_of_the_wikis_and_nothing_else_of_them(self) -> None:
+        with mock.patch.dict(os.environ, {"ANCHORWIKI_WIKIS": "of the session around this one"}):
+            self.assertIsNone(self.told("claude"), "there is no list")
+        listed, entries = self.config / "knowledge-bases.toml", []
+        for number in range(13):
+            folder = self.home.parent / f"place{number}"
+            if number != 3:  # one that is not on this computer now
+                folder.mkdir()
+            entries.append(f'[wiki-{number}]\nid = "{number:032x}"\npath = {json.dumps(str(folder))}\n')
+        listed.write_text("".join(entries[:2]), encoding="utf-8")
+        listed.chmod(0o600)
+        head = "AnchorWiki wikis on this computer, for `--kb @<name>`:\n"
+        for tool in ("claude", "codex", "agy"):
+            with self.subTest(tool):
+                self.assertEqual(self.told(tool), f"{head}- wiki-0\n- wiki-1")
+        listed.write_text("".join(entries), encoding="utf-8")
+        said = str(self.told("claude", "wiki-12"))
+        self.assertTrue(said.startswith(f"{head}- wiki-12 (this folder)\n- wiki-0\n"), said)
+        self.assertTrue(said.endswith("- wiki-9\nand 2 more: anc peers list"), said)
+        self.assertEqual(said.count("\n- "), 10)
+        self.assertNotIn("wiki-3", said)
+        self.assertNotIn("place", said)
+        listed.write_text("no list", encoding="utf-8")
+        self.assertIsNone(self.told("claude"), "a list that cannot be read does not keep the tool from opening")
 
     def test_a_wiki_that_is_not_there_starts_nothing_and_makes_nothing(self) -> None:
         for word in ("nothing", "../.."):

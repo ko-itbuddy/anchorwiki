@@ -79,7 +79,7 @@ uv run scripts/split.py --apply ~/chosen.md --to <new kb folder> --kb <kb folder
 1. Choose, with the filters of `query.py` such as `--type`, `--state` and `--where`, or with `--row <id or name>`. Relations between chosen items come along.
 2. Read `chosen.md` to the end, as plain text. Correct a text, or delete an item whole, from its `## ` heading on. With a decision that replaces an older one, delete the older one too. Keep the file outside of any wiki and any git repository.
 3. Make the wiki with `--apply`. What is not in the file does not go: no old id, evidence, review, source name, path or time.
-4. Commit the new folder yourself. The command prints the lines to run, and pushes nothing.
+4. The new folder starts as a git repository of its own, with a first commit and no remote. The commit has the name and the e-mail address that your git is set to. If they are not set, or if you use commit hooks or signed commits, the command only makes the files and prints the lines to run yourself. A folder that is already inside a git repository gets none of its own. Nothing is pushed.
 5. Run `update.py`, then ask a question.
 
 - Every item of the new wiki is unconfirmed, and its source is that file, headed `From another wiki, not checked here`.
@@ -194,6 +194,24 @@ To run the same check on your own computer, merge `main` into your branch first,
 ```bash
 uv run scripts/check.py --as-merged --kb ../team-wiki/kb
 ```
+
+### When a request has a conflict
+
+When two requests add the same kind of content and one of them is merged, GitHub may report a conflict for the other one. Merge `main` into the branch of that request, run `update.py`, commit and push.
+
+```bash
+git -C ../team-wiki fetch origin
+git -C ../team-wiki switch <your branch>
+git -C ../team-wiki merge origin/main
+uv run scripts/update.py --kb ../team-wiki/kb
+git -C ../team-wiki add -A
+git -C ../team-wiki commit -m "Update after the merge"
+git -C ../team-wiki push
+```
+
+`update.py` puts lines back in order that the merge has mixed. It does so also when an original is missing or there is no network. If no file has changed, leave out the commit. After the push the check runs again, and the request can be merged when it passes.
+
+If the third command stops with `CONFLICT`, use [the command that joins the rows one by one](update.md#when-the-merge-button-reports-a-conflict).
 
 ### Settings for the owner of the repository
 

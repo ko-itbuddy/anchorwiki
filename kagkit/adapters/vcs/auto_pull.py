@@ -17,14 +17,15 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from kagkit.adapters.state_lock import state_lock
+from kagkit.adapters.questions_file import QUESTIONS_FILE
 from kagkit.adapters.vcs.git_env import run_git
 from kagkit.adapters.vcs.trust import make_settings_dir, settings_dir
 from kagkit.domain.signs import is_commit
 
 _CONFIG_NAME = "auto-pull.toml"
 _IN_PROGRESS = ("MERGE_HEAD", "REBASE_HEAD", "rebase-merge", "rebase-apply", "CHERRY_PICK_HEAD", "BISECT_LOG")
-# Optional sibling files beside `kb.toml` that may travel with `dumps/` when added later.
-_EXTRA_WIKI_FILES: frozenset[str] = frozenset()
+# Files beside `kb.toml` that travel with the rows: data that is only read. `.gitattributes` is not one: it says what git does.
+_EXTRA_WIKI_FILES: frozenset[str] = frozenset({QUESTIONS_FILE})
 
 Validator = Callable[[Path], str | None]
 

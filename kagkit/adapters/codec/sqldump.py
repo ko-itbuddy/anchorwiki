@@ -24,7 +24,7 @@ from kagkit.adapters.store.stamps import blob_of, state_of_blobs
 from kagkit.adapters.vcs.inside import refuse_kb_link
 from kagkit.domain import former_names, tsid
 from kagkit.domain.disclosure import KIND_COLUMNS, RESERVED, Guard, RowKey, needs_newer
-from kagkit.domain.joined_lines import each_once
+from kagkit.domain.joined_lines import LineOrder, each_once
 from kagkit.domain.model import (
     DEFAULT_FORMAT,
     TABLE_ORDER,
@@ -339,8 +339,7 @@ class _Reading:
             self.errors.append(f"{path_of(name)}: missing trailing newline")
         rows: list[dict[str, Any]] = []
         numbers: dict[int, int] = {}
-        previous: tuple[Any, ...] | None = None
-        unsorted = False
+        order, unsorted = LineOrder(table), False
         for lineno, line in enumerate(_lines(text), start=1):
             try:
                 row, number = self.row(name, line)
@@ -354,11 +353,9 @@ class _Reading:
             rows.append(row)
             if table in SIDE_SPECS:
                 continue  # git may have joined the lines of two sides
-            key = row_pk_tuple(table, row)
-            if previous is not None and key <= previous:
-                self.errors.append(f"{path_of(name)}:{lineno}: rows not strictly sorted by PK; the next command that writes puts them in order")
+            if said := order.fault(rows):
+                self.errors.append(f"{path_of(name)}:{lineno}: {said}")
                 unsorted = True
-            previous = key
         if self.strict and unsorted and not self.apart:  # sorted lines cannot hold a row twice
             try:
                 rows = _each_once_numbered(name, rows, numbers) if self.numbered else each_once(table, rows, name)

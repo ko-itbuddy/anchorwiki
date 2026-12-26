@@ -8,7 +8,7 @@ Until a word is confirmed, a row that only it leads to says so; a refuted word l
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -69,17 +69,25 @@ class WordsReview:
     beside: tuple[dict[str, str], ...]  # the other rows that one of the words could mean
 
 
+def waiting_words(rows: Rows, nodes: Collection[str]) -> dict[str, list[dict[str, str]]]:
+    """The everyday words of these rows that nobody has judged yet, as a reviewer gets them; rows without one are left out."""
+    wanted = set(nodes)
+    judged = {key: str(review["row_sha256"]) for key, review in latest_verdicts(rows).items()}
+    gone = refuted_rows(rows)
+    found: dict[str, list[dict[str, str]]] = {}
+    for item in review_items(rows, "term"):
+        concept = str(item.row["concept"])
+        node = concept.removeprefix(OWN_WORDS)
+        if concept.startswith(OWN_WORDS) and node in wanted and judged.get(item.row_key) != item.row_sha256 and item.row_key not in gone:
+            found.setdefault(node, []).append({
+                "row_key": item.row_key, "word": item.row["term"], "row_sha256": item.row_sha256, "reason": item.row["evidence"]})
+    return found
+
+
 def next_words_review(rows: Rows, pack: Pack, node_id: str = "") -> WordsReview | None:
     """The next row (or this one) with words that nobody has judged yet."""
     nodes = {n["id"]: n for n in rows.table("node") if is_searchable(n, pack)}
-    judged = {key: str(review["row_sha256"]) for key, review in latest_verdicts(rows).items()}
-    gone = refuted_rows(rows)
-    open_words: dict[str, list[dict[str, str]]] = {}
-    for item in review_items(rows, "term"):
-        node = str(item.row["concept"]).removeprefix(OWN_WORDS)
-        if str(item.row["concept"]).startswith(OWN_WORDS) and node in nodes and node_id in ("", node) and judged.get(item.row_key) != item.row_sha256 and item.row_key not in gone:
-            open_words.setdefault(node, []).append({
-                "row_key": item.row_key, "word": item.row["term"], "row_sha256": item.row_sha256, "reason": item.row["evidence"]})
+    open_words = waiting_words(rows, [node for node in nodes if node_id in ("", node)])
     if not open_words:
         return None
 
@@ -112,10 +120,13 @@ def add_words(
         return _add_in(unit, pack, check_rows, given, reason)
 
 
-def _add_in(
-    unit: Unit, pack: Pack, check_rows: RowChecker, given: Mapping[str, Sequence[str]], reason: str
-) -> WordsOutcome:
-    rows = unit.everything()
+def word_changes(
+    rows: Rows, pack: Pack, given: Mapping[str, Sequence[str]], reason: str, beside: Collection[str] = (), replaced: str = ""
+) -> tuple[list[Change], int, tuple[str, ...]]:
+    """What `add_words` writes into `rows`: (the changes, how many words are new, why nothing may be written).
+
+    `beside`: words that another row has as its name; the reason is kept with them like with a shared word.
+    `replaced`: the id of the row that the given one replaces; its words are not another row's any more."""
     nodes = {n["id"]: n for n in rows.table("node")}
     errors = [f"no such row: {node}" for node in given if node not in nodes]
     errors += [
@@ -136,7 +147,7 @@ def _add_in(
         taken.setdefault(squeeze(str(word)), set()).add(str(concept))
     shared = {
         (node, w): others for node, words in given.items() for w in words
-        if squeeze(w) and (others := taken[squeeze(w)] - {OWN_WORDS + node}) and (OWN_WORDS + node, squeeze(w)) not in have
+        if squeeze(w) and (others := taken[squeeze(w)] - {OWN_WORDS + node, OWN_WORDS + replaced}) and (OWN_WORDS + node, squeeze(w)) not in have
     }
     if not reason.strip():
         errors += [
@@ -144,23 +155,33 @@ def _add_in(
             "or say with --reason why both have it" for (node, w), others in shared.items()
         ]
     if errors:
-        return WordsOutcome(False, errors=tuple(errors))
+        return [], 0, tuple(errors)
     changes: list[Change] = []
     new = 0
     for node, words in given.items():
         concept = OWN_WORDS + node
-        if unit.get("concept", (concept,)) is None:
+        if rows.get("concept", (concept,)) is None:
             changes.append(Change("upsert", "concept", {"key": concept, "phrase": nodes[node]["label"], "confidence": "heuristic"}))
-        if unit.get("node_concept", (node, concept)) is None:
+        if rows.get("node_concept", (node, concept)) is None:
             changes.append(Change("upsert", "node_concept", {
                 "node_id": node, "concept": concept, "evidence": "", "confidence": "heuristic"}))
-        why = {_tidy(w) for w in words if (node, w) in shared}
+        why = {_tidy(w) for w in words if (node, w) in shared or (reason.strip() and squeeze(w) in beside)}
         for same, word in {squeeze(w): _tidy(w) for w in reversed(words) if squeeze(w)}.items():
             if (concept, same) not in have:
                 new += 1
                 changes.append(Change("upsert", "term", {
                     "term": word, "concept": concept, "origin": "agent",
                     "evidence": f"shared: {reason.strip()}" if word in why else "", "confidence": "heuristic"}))
+    return changes, new, ()
+
+
+def _add_in(
+    unit: Unit, pack: Pack, check_rows: RowChecker, given: Mapping[str, Sequence[str]], reason: str
+) -> WordsOutcome:
+    rows = unit.everything()
+    changes, new, errors = word_changes(rows, pack, given, reason)
+    if errors:
+        return WordsOutcome(False, errors=errors)
     if not new:
         return WordsOutcome(True, len(given), 0)
     updated, result = apply_gateway_changes(rows, changes, pack, check_rows)

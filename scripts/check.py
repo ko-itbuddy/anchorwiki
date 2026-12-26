@@ -35,7 +35,6 @@ from kagkit.adapters.vcs.inside import in_same_repository, is_inside  # noqa: E4
 from kagkit.adapters.vcs.trust import shown  # noqa: E402
 from kagkit.adapters.lsp.catalog import pinned_versions  # noqa: E402
 from kagkit.adapters.program import as_commands_for  # noqa: E402
-from kagkit.adapters.store.first import RowsFirst  # noqa: E402
 from kagkit.adapters.store.made_anew import faults_of_files  # noqa: E402
 from kagkit.application.build_uc import build_kb  # noqa: E402
 from kagkit.application.config_uc import idle_settings  # noqa: E402
@@ -50,13 +49,14 @@ from kagkit.domain.redaction import mask_values  # noqa: E402
 from kagkit.domain.shell_words import quoted  # noqa: E402
 from kagkit.domain.told import one_line  # noqa: E402
 from kagkit.domain.personal_data import looks_like  # noqa: E402
+from scripts._linked import linked_lines  # noqa: E402
 from scripts._wiring import (  # noqa: E402
     REPO_ROOT,
     KBContext,
     add_kb_option,
     closes_snapshots,
+    codec_apart,
     load_kb_context,
-    make_codec,
     make_evidence_adapters,
     make_projections,
     make_records,
@@ -177,6 +177,8 @@ def print_checks(ctx: KBContext, results: Collection[CheckResult], *, offline: b
     for path, names in idle.items():
         print(f"WARN {one_line(path)} holds settings that change nothing: {one_line(', '.join(names))}. Take them out; the models of the agents "
               "stand in agent-src/models.toml")
+    for said in linked_lines(ctx, rows):
+        print(said)
     for source, document, kind, count in stored_personal(rows.table("chunk"), ctx.cfg.personal):
         print(f"NOTE personal data in source {source!r}: {one_line(document)}: {looks_like(kind)}, {count} found")
     if offline:
@@ -262,8 +264,7 @@ def check_kb(
 def files_are_whole(kb: str) -> bool:
     """C23, before everything else: where something is wrong here, the other checks would read rows that another computer does not get."""
     ctx = load_kb_context(kb, sources="skip")
-    codec = make_codec(ctx.cfg.codec, None, ctx.clock, RowsFirst(lambda: None, ctx.pack))
-    faults = faults_of_files(codec, ctx.dump_dir, ctx.cfg.codec)
+    faults = faults_of_files(codec_apart(ctx), ctx.dump_dir, ctx.cfg.codec)
     for fault in faults[:FAULTS_SHOWN]:
         print(f"FAIL {one_line(mask_values(f'dumps/{fault}'))}")
     said = (f"{len(faults)} place(s) in the SQL files, named above; nothing else was checked" if faults

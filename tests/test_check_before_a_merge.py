@@ -14,7 +14,7 @@ import yaml
 
 import tests  # noqa: F401 - settings of its own
 from kagkit.adapters import ci_files
-from scripts import build, check, delete, init, record
+from scripts import build, check, delete, init, record, review, update
 from tests.test_fresh_read import git
 from tests.test_map_kb import run
 from tests.two_computers import SHELF, TwoComputers
@@ -25,7 +25,7 @@ ARTICLE = {"id": "article.period", "type": "article", "label": "Period", "summar
 RELATION = {"src": ARTICLE["id"], "rel": "requires", "dst": SHELF["id"], "origin": "agent", "confidence": "heuristic", "attrs_json": {}}
 
 
-class AsMergedTest(TwoComputers):
+class Merged(TwoComputers):
     def setUp(self) -> None:
         super().setUp()
         self.wiki = self.home / "one" / "wiki"
@@ -45,6 +45,95 @@ class AsMergedTest(TwoComputers):
         self.does("one", record, "node", "--json", json.dumps(ARTICLE), "--evidence", PLACE)
         self.does("one", record, "edge", "--json", json.dumps(RELATION), "--evidence", PLACE)
 
+
+class PutInOrderTest(Merged):
+    """`update.py` after a merge has joined the lines of two branches."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.relate()
+        for word in ("yak", "zoo"):
+            self.does("one", record, "concept", "--json", json.dumps({"key": word, "phrase": word, "confidence": "heuristic"}))
+        self.does("one", update)
+        self.commit("two items and two words")
+
+    def review(self, key: str) -> None:
+        self.does("one", review, "add", "--row-key", key, "--verdict", "unresolved", "--reason", "seen")
+
+    def join(self, *reviewed: str, items: tuple[str, str] = ("", "")) -> None:
+        """Each branch reviews one of these rows, and adds one of `items` where they are given."""
+        git(self.wiki, "branch", "theirs")
+        for branch, key, like, item in zip(("main", "theirs"), reviewed, (SHELF, ARTICLE), items, strict=True):
+            git(self.wiki, "checkout", "-q", branch)
+            self.review(key)
+            if item:
+                self.does("one", record, "node", "--json", json.dumps({**like, "id": item}), "--evidence", PLACE)
+            self.does("one", update)
+            self.commit(branch)
+        git(self.wiki, "checkout", "-q", "main")
+        git(self.wiki, "merge", "-q", "--no-edit", "theirs")
+
+    def lines(self) -> dict[str, list[str]]:
+        return {file.name: file.read_text(encoding="utf-8").splitlines() for file in sorted(self.files.rglob("*.sql"))}
+
+    def updates(self) -> tuple[int, str]:
+        with self.on("one") as kb:
+            code, out, err = run(update.main, "--kb", str(kb))
+        return code, out + err
+
+    def is_only_put_in_order(self, before: dict[str, list[str]]) -> None:
+        after = self.lines()
+        self.assertEqual({name: sorted(lines) for name, lines in before.items()}, {name: sorted(lines) for name, lines in after.items()})
+        self.assertEqual([name for name in after if before[name] != after[name]], ["review.sql"])
+
+    def test_although_no_source_has_changed(self) -> None:
+        self.join("concept:zoo", "concept:yak")  # no source holds a word: a review of it is nothing to read a source again for
+        said = self.says(code=1)
+        self.assertRegex(said, r"FAIL dumps/review\.sql:\d+: rows not strictly sorted by PK; this puts them in order: .*update.*--kb")
+        before = self.lines()
+        code, out = self.updates()
+        self.assertEqual(code, 0, out)
+        self.assertIn("to read again: none", out)
+        self.assertIn("after a merge had joined their lines: dumps/review.sql\n", out)
+        self.is_only_put_in_order(before)
+        self.says(code=0)
+        self.assertNotIn("put in order", self.updates()[1])
+
+    def test_although_an_original_is_missing(self) -> None:
+        self.join(f"node:{SHELF['id']}", f"node:{ARTICLE['id']}", items=("obligation.zone", "article.first"))
+        before = self.lines()
+        rules = self.home / "one" / "rules"
+        rules.rename(rules.with_name("away"))
+        code, out = self.updates()
+        self.assertNotEqual(code, 0, out)
+        self.assertIn("after a merge had joined their lines: dumps/review.sql\n", out)
+        self.is_only_put_in_order(before)
+        self.assertIn("ok C23_files_made_anew", self.says("--may-be-unread", "rules", code=0))
+
+    def test_another_fault_is_named_and_nothing_is_put_in_order(self) -> None:
+        self.review("concept:yak")
+        self.review("concept:zoo")
+        place = self.files / "review.sql"
+        one, two = place.read_text(encoding="utf-8").splitlines()
+        with self.subTest("two lines say different things of one row"):
+            other = one.replace("'seen'", "'not seen'")
+            place.write_text(f"{two}\n{one}\n{other}\n", encoding="utf-8", newline="\n")
+            before = self.lines()
+            code, out = self.updates()
+            self.assertEqual(code, 1, out)
+            self.assertRegex(out, r"review\.sql: lines 2 and 3 are both .* and say different things")
+            self.assertEqual(self.lines(), before)
+        with self.subTest("a line stands there twice"):
+            place.write_text(f"{two}\n{one}\n{one}\n", encoding="utf-8", newline="\n")
+            self.assertRegex(self.updates()[1], r"something else is wrong too: dumps/review\.sql:2: this row stands in an earlier line too")
+        with self.subTest("a relation leads nowhere"):
+            place.write_text(f"{two}\n{one}\n", encoding="utf-8", newline="\n")
+            edges = self.files / "edge.sql"
+            edges.write_text(edges.read_text(encoding="utf-8").replace(SHELF["id"], "obligation.nowhere"), encoding="utf-8", newline="\n")
+            self.assertIn("something else is wrong too: dumps/edge.sql:1: ", self.updates()[1])
+
+
+class AsMergedTest(Merged):
     def test_a_relation_to_an_item_that_is_not_there_is_named_with_its_line(self) -> None:
         self.relate()
         self.assertIn("ok C23_files_made_anew", self.says(code=0))
