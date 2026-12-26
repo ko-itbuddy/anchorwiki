@@ -104,13 +104,17 @@ def partly_shown(stored: Rows, shown: Rows) -> frozenset[str]:
 
 def next_review_item(
     rows: Rows, only: Collection[str] | None = None, also_confirmed: bool = False, but: Collection[str] = (),
+    *, with_evidence: bool = False,
 ) -> ReviewItem | None:
     """Return the next heuristic row needing review (< 3 rounds on its current content), with NO writer notes.
 
     `only` limits it to these row keys. `also_confirmed`: a confirmed row too, when no pass backs it as it stands.
-    `but`: never one of these.
+    `but`: never one of these. `with_evidence`: skip rows that cite no evidence.
     """
-    return next((item for item in _open_items(rows, only, also_confirmed) if item.row_key not in but), None)
+    return next(
+        (item for item in _open_items(rows, only, also_confirmed) if item.row_key not in but and (not with_evidence or item.evidence)),
+        None,
+    )
 
 
 def why_not_offered(rows: Rows, row_key: str) -> str:
@@ -124,6 +128,28 @@ def why_not_offered(rows: Rows, row_key: str) -> str:
         return ""
     now = compute_row_sha256(table, row, _ev_by_key(rows).get(row_key, []))
     return _refused(row_key, _rv_by_key(rows).get(row_key, []), now)
+
+
+@dataclass(frozen=True)
+class QueueSummary:
+    total: int
+    with_evidence: int
+    without_evidence: int
+    by_table: dict[str, int]
+
+
+def review_queue_summary(
+    rows: Rows, only: Collection[str] | None = None, but: Collection[str] = (), *, with_evidence: bool = False,
+) -> QueueSummary:
+    """Count open review items matching the filter, split by whether they carry evidence."""
+    items = [item for item in _open_items(rows, only) if item.row_key not in but]
+    if with_evidence:
+        items = [item for item in items if item.evidence]
+    with_ev = sum(1 for item in items if item.evidence)
+    by_table: dict[str, int] = defaultdict(int)
+    for item in items:
+        by_table[item.table] += 1
+    return QueueSummary(total=len(items), with_evidence=with_ev, without_evidence=len(items) - with_ev, by_table=dict(sorted(by_table.items())))
 
 
 def count_review_items(rows: Rows, but: Collection[str] = ()) -> int:
