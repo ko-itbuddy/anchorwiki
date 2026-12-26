@@ -13,7 +13,7 @@ import tests  # noqa: F401 - settings of its own
 from kagkit.adapters.questions_file import QuestionsFile
 from kagkit.application.hygiene_uc import linking
 from kagkit.domain.model import Rows
-from scripts import add_source, check, eval as eval_script, init, record
+from scripts import add_source, check, eval as eval_script, init, record, words
 from scripts._wiring import load_kb_context
 from tests.test_map_kb import run as run_script
 
@@ -67,25 +67,49 @@ class LinkedWhenWritten(unittest.TestCase):
     def stored(self, node: str) -> bool:
         return self.rows().get("node", (node,)) is not None
 
-    def test_a_question_that_another_row_wins_ends_with_6_until_the_row_says_its_words(self) -> None:
+    def review_all(self, node: str) -> tuple[int, str, str]:
+        """What a reviewer does who passes every word of the row."""
+        code, out, err = self.run_(words, "--review", "--row", node)
+        self.assertEqual(code, 0, out + err)
+        verdicts = [{"row_key": w["row_key"], "row_sha256": w["row_sha256"], "verdict": "pass", "reason": "people say it"}
+                    for w in json.loads(out)["words"]]
+        file = self.tmp / "verdicts.json"
+        file.write_text(json.dumps(verdicts), encoding="utf-8")
+        return self.run_(words, "--judge", str(file))
+
+    def test_words_that_would_bring_the_row_first_wait_for_a_review_and_the_question_is_asked_again(self) -> None:
         code, out, err = self.node(LAMP_ROW, SHADE, *LAMP_ASKED)
         self.assertEqual(code, 0, out + err)
 
         code, out, err = self.node(WALK_ROW, ARM, *WALK_ASKED)
-        self.assertEqual(code, 6, out + err)
-        self.assertIn(f"{LAMP} (The lamp paints the shade) came first", err)
+        self.assertEqual(code, 7, out + err)
+        self.assertIn("2 words wait for a review", err)
+        self.assertIn(f"--review --row {WALK}", err)
         self.assertTrue(self.stored(WALK), "what was written stays")
-        self.assertFalse(self.kept()[WALK]["first"])
+        self.assertEqual((self.kept()[WALK]["first"], self.kept()[WALK]["waits"]), (False, True))
         said = self.run_(check)[1]
-        self.assertIn("1 of 2 items written by hand are not linked", said)
-        self.assertIn("(question not first 1)", said)
+        self.assertIn("1 of 2 items written by hand wait only for the review of their words", said)
+        self.assertNotIn("are not linked", said)
 
-        code, out, err = self.node(WALK_SAID, ARM, *WALK_ASKED)
+        code, out, err = self.review_all(WALK)
         self.assertEqual(code, 0, out + err)
+        self.assertIn(f"{WALK} came first", out)
         self.assertTrue(self.kept()[WALK]["first"])
+        self.assertNotIn("waits", self.kept()[WALK])
         self.assertNotIn("linked:", self.run_(check)[1])
         code, out, err = self.run_(eval_script)
         self.assertEqual(code, 0, out + err)
+
+    def test_a_question_with_words_that_stand_nowhere_names_them_and_what_came_instead(self) -> None:
+        self.assertEqual(self.node(LAMP_ROW, SHADE, *LAMP_ASKED)[0], 0)
+        code, out, err = self.node(WALK_ROW, ARM, "--say", "follow", "--alone", "because nothing stands beside it yet",
+                                   "--ask", "where does the shade trail")
+        self.assertEqual(code, 6, out + err)
+        self.assertIn(f"{LAMP} (The lamp paints the shade) came first", err)
+        self.assertIn("stand nowhere in its name, summary or --say: shade, trail", err)
+        said = self.run_(check)[1]
+        self.assertIn("1 of 2 items written by hand are not linked", said)
+        self.assertIn("(question not first 1)", said)
 
     def test_a_call_without_the_new_options_is_stored_and_said_to_be_not_linked(self) -> None:
         code, out, err = self.node(LAMP_ROW, SHADE)
@@ -130,13 +154,13 @@ class LinkedWhenWritten(unittest.TestCase):
         self.assertFalse(self.stored(WALK))
 
         code, out, err = self.node(WALK_SAID, ARM, *said, "--reason", "one is the lamp's work, one the walker's arm")
-        self.assertIn(code, (0, 6), out + err)
+        self.assertIn(code, (0, 6, 7), out + err)
         self.assertTrue(self.stored(WALK))
 
     def test_the_same_thing_goes_into_the_older_row(self) -> None:
         self.assertEqual(self.node(LAMP_ROW, SHADE, *LAMP_ASKED)[0], 0)
         code, out, err = self.node(WALK_ROW, ARM, "--merge-into", LAMP, "--say", "follow", "--ask", "who follows the walker")
-        self.assertIn(code, (0, 6), out + err)
+        self.assertIn(code, (0, 6, 7), out + err)
         self.assertFalse(self.stored(WALK))
         rows = self.rows()
         self.assertEqual(len(rows.find("evidence", row_key=f"node:{LAMP}")), 2)

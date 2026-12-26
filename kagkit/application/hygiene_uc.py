@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from kagkit.application.keywords_uc import GIVEN
+from kagkit.application.words_uc import waiting_words
 from kagkit.domain.alignment import OWN_WORDS
 from kagkit.domain.checks import CheckResult
 from kagkit.domain.derived import is_searchable
@@ -37,13 +38,15 @@ class Linking:
 
     written: int
     lacking: dict[str, list[str]]  # node id -> what it lacks, in the order of LACKS; only those that lack something
+    waiting: list[str]  # ids that lack nothing but the review of their words: their question is first once it passed
 
 
 LACKS = ("no neighbour", "no everyday words", "no question", "question not first")
 
 
 def linking(rows: Rows, pack: Pack, questions: Sequence[Mapping[str, Any]]) -> Linking:
-    """`questions`: the kept ones, each with the id it expects, whether that came first, and why it may stand alone.
+    """`questions`: the kept ones, each with the id it expects, whether that came first, whether it `waits` for a review of
+    the words, and why the row may stand alone.
 
     What a program drew (origin `extract`), and what a search never offers, is never asked for links.
     """
@@ -53,7 +56,9 @@ def linking(rows: Rows, pack: Pack, questions: Sequence[Mapping[str, Any]]) -> L
     kept = [q for q in questions if q.get("expected")]
     alone = {str(i) for q in kept if q.get("alone") for i in q["expected"]}
     asked = {str(i) for q in kept for i in q["expected"]}
-    failed = {str(i) for q in kept if not q.get("first") for i in q["expected"]}
+    waits = {str(i) for q in kept if q.get("waits") and not q.get("first") for i in q["expected"]}
+    waits &= waiting_words(rows, waits).keys()  # judged since, and not asked again: then it is simply not first
+    failed = {str(i) for q in kept if not q.get("first") for i in q["expected"]} - waits
     spoken = {str(t["concept"]).removeprefix(OWN_WORDS) for t in rows.table("term") if str(t["concept"]).startswith(OWN_WORDS)}
     spoken |= {str(c["node_id"]) for c in rows.table("node_concept") if c["evidence"] == GIVEN}
     orphans = set(find_orphans(rows)) - alone
@@ -61,7 +66,8 @@ def linking(rows: Rows, pack: Pack, questions: Sequence[Mapping[str, Any]]) -> L
         node: [said for said, lacks in zip(LACKS, (node in orphans, node not in spoken, node not in asked, node in failed)) if lacks]
         for node in hand
     }
-    return Linking(len(hand), {node: lacks for node, lacks in found.items() if lacks})
+    return Linking(len(hand), {node: lacks for node, lacks in found.items() if lacks},
+                   [node for node, lacks in found.items() if not lacks and node in waits])
 
 
 def find_duplicate_locators(rows: Rows) -> list[tuple[str, list[str]]]:

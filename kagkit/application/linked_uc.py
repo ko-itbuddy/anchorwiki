@@ -42,6 +42,22 @@ def places_found(
     return out
 
 
+def as_if_reviewed(rows: Rows, nodes: Collection[str]) -> Rows:
+    """The rows as they are once a review has passed the everyday words of these rows."""
+    concepts = {OWN_WORDS + node for node in nodes}
+    passed = rows.copy()
+    passed.set_table("term", [dict(t, confidence="confirmed") if t["concept"] in concepts else t for t in rows.table("term")])
+    return passed
+
+
+def words_nowhere(rows: Rows, node_id: str, question: str) -> list[str]:
+    """The words of the question that stand neither in the name or summary of the row nor in its everyday words."""
+    node = rows.get("node", (node_id,)) or {}
+    said = [str(t["term"]) for t in rows.table("term") if t["concept"] == OWN_WORDS + node_id]
+    text = " ".join([str(node.get("label") or ""), str(node.get("summary") or ""), *said]).lower()
+    return [word for word in content_words(question) if word.lower() not in text]
+
+
 def repeats_label(question: str, label: str) -> bool:
     """Whether the question holds no word that the name of the row does not: then it proves nothing."""
     return set(content_words(question)) <= set(content_words(label))

@@ -8,21 +8,25 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from kagkit.adapters.cache.passing_folder import passing_folder
+from kagkit.adapters.program import as_commands_for
 from kagkit.adapters.questions_file import QUESTIONS_FILE, QuestionsFile
 from kagkit.adapters.store.sqlite_store import SqliteStore
 from kagkit.application.hygiene_uc import LACKS, linking
-from kagkit.application.linked_uc import ASKED_MOST, places_found, sharing_a_word, with_answers
+from kagkit.application.linked_uc import ASKED_MOST, as_if_reviewed, places_found, sharing_a_word, with_answers, words_nowhere
+from kagkit.application.words_uc import waiting_words
 from kagkit.domain.derived import is_searchable
 from kagkit.domain.model import Rows
 from kagkit.domain.redaction import mask_values
+from kagkit.domain.shell_words import in_powershell, quoted
 from kagkit.domain.told import one_line
-from scripts._wiring import make_evidence_adapters
+from scripts._wiring import REPO_ROOT, make_evidence_adapters
 
 if TYPE_CHECKING:
     from kagkit.ports.protocols import KeptQuestions
     from scripts._wiring import KBContext
 
 NOT_FIRST = 6  # the exit code: the row is stored, and its question finds another one first
+WAITS = 7  # the exit code: the row is stored, and its question finds it first once a review has passed its words
 IDS_SHOWN = 5
 
 
@@ -53,7 +57,8 @@ def tell_not_linked(ctx: KBContext, ids: Collection[str]) -> None:
 
 
 def linked_lines(ctx: KBContext, rows: Rows) -> list[str]:
-    """What check.py says of the items written by hand: how many are not linked, and kept questions of rows that are gone."""
+    """What check.py says of the items written by hand: how many are not linked, how many wait for a review of their
+    words, and kept questions of rows that are gone."""
     try:
         questions = questions_of(ctx).read()
     except ValueError as exc:
@@ -64,6 +69,9 @@ def linked_lines(ctx: KBContext, rows: Rows) -> list[str]:
         counts = ", ".join(f"{lack} {n}" for lack in LACKS if (n := sum(lack in lacks for lacks in found.lacking.values())))
         out.append(f"NOTE linked: {len(found.lacking)} of {found.written} items written by hand are not linked, "
                    f"items taken over by import_items.py counted too ({counts}): {_some(list(found.lacking))}")
+    if found.waiting:
+        out.append(f"NOTE linked: {len(found.waiting)} of {found.written} items written by hand wait only for the review of their words: "
+                   f"{_review_command(ctx, found.waiting[:IDS_SHOWN])}" + (", then the same for the others" if len(found.waiting) > IDS_SHOWN else ""))
     there = {str(n["id"]) for n in rows.table("node")}
     if gone := sorted({i for q in questions for i in q["expected"]} - there):
         out.append(f"WARN linked: {QUESTIONS_FILE} expects rows that are not there (deleted or renamed): {_some(gone)}")
@@ -72,6 +80,14 @@ def linked_lines(ctx: KBContext, rows: Rows) -> list[str]:
 
 def _some(ids: list[str]) -> str:
     return ", ".join(ids[:IDS_SHOWN]) + (", ..." if len(ids) > IDS_SHOWN else "")
+
+
+def _review_command(ctx: KBContext, ids: Collection[str]) -> str:
+    """The command that hands a reviewer the words of these rows."""
+    command = f"uv run scripts/words.py --kb {quoted(str(ctx.kb_dir))} --review"
+    for node in ids:
+        command += f" --row {quoted(node)}"
+    return as_commands_for(REPO_ROOT, command) + in_powershell(*ids)
 
 
 def ask_and_keep(ctx: KBContext, asked: Mapping[str, tuple[str, str]], words: str = "") -> int:
@@ -91,40 +107,98 @@ def ask_and_keep(ctx: KBContext, asked: Mapping[str, tuple[str, str]], words: st
     others = sharing_a_word([q for q in kept if (q["question"], tuple(q["expected"])) not in keys
                              and nodes.keys() & set(q["expected"])], written)
     live = new + [dict(q) for q in others[:ASKED_MOST]]
-    with passing_folder("kag-view-") as folder:
-        places = places_found(
-            fs=ctx.fs, codec=ctx.codec, clock=ctx.clock, pack=ctx.pack, evidence_adapters=make_evidence_adapters(ctx.kb_dir),
-            kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir), rows=rows, store=SqliteStore(str(Path(folder) / "linked.db")),
-            questions=[q["question"] for q in live])
-    code = 0
+    was = [q.get("first") for q in live]
+    places = _ask(ctx, rows, live)
     for at, (entry, ids) in enumerate(zip(live, places)):
-        was, entry["first"] = entry.get("first"), bool(ids) and ids[0] in entry["expected"]
         if at < len(new):
-            code = _say_place(entry, ids, nodes) or code
-        elif was and not entry["first"]:
+            _say_place(rows, entry, ids, nodes)
+        elif was[at] and not entry["first"]:
             wanted = " or ".join(entry["expected"])
-            _said(f"note record the question {entry['question']!r} no longer finds {wanted} first; it is marked as not linked")
+            why = "it waits for the review of the words" if entry.get("waits") else "it is marked as not linked"
+            _said(f"note record the question {entry['question']!r} no longer finds {wanted} first; {why}")
     if len(others) > ASKED_MOST:
         _said(f"note record {len(others) - ASKED_MOST} more kept questions share a word with what was written and were not "
               "asked; eval.py asks all of them")
-    with ctx.codec.change(str(ctx.dump_dir)):  # the lock of the rows: what another write kept meanwhile stays
-        kept = with_answers(store.read(), live)
-        store.keep(kept)
+    kept = _keep(ctx, live)
     lacking = linking(rows, ctx.pack, kept).lacking
     for node in asked:
         if rest := [lack for lack in lacking.get(node, ()) if lack != LACKS[-1]]:
             _said(f"note record {node} is stored but not linked: {', '.join(rest)}", to=sys.stderr)
-    return code
+    _say_waiting(ctx, rows, [entry for entry in new if entry.get("waits")], places)
+    if any(not entry["first"] and not entry.get("waits") for entry in new):
+        return NOT_FIRST
+    return WAITS if any(entry.get("waits") for entry in new) else 0
 
 
-def _say_place(entry: Mapping[str, Any], ids: list[str], nodes: Mapping[str, Mapping[str, Any]]) -> int:
+def ask_waiting(ctx: KBContext) -> None:
+    """After a review of words: the kept questions that waited for it are asked again."""
+    rows = _rows(ctx)
+    nodes = {str(n["id"]): n for n in rows.table("node")}
+    live = [dict(q) for q in questions_of(ctx).read() if q.get("waits") and nodes.keys() & set(q["expected"])]
+    if not live:
+        return
+    places = _ask(ctx, rows, live)
+    for entry, ids in zip(live, places):
+        _say_place(rows, entry, ids, nodes)
+    _keep(ctx, live)
+    _say_waiting(ctx, rows, [entry for entry in live if entry.get("waits")], places)
+
+
+def _ask(ctx: KBContext, rows: Rows, live: list[dict[str, Any]]) -> list[list[str]]:
+    """Asks every entry and marks it: `first`, or `waits` when it would be first once a review passed the words of its
+    row. The places that the search gives now, for each."""
+    with passing_folder("kag-view-") as folder:
+        store = SqliteStore(str(Path(folder) / "linked.db"))
+
+        def ask(of: Rows, entries: list[dict[str, Any]]) -> list[list[str]]:
+            return places_found(
+                fs=ctx.fs, codec=ctx.codec, clock=ctx.clock, pack=ctx.pack, evidence_adapters=make_evidence_adapters(ctx.kb_dir),
+                kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir), rows=of, store=store, questions=[q["question"] for q in entries])
+
+        places = ask(rows, live)
+        for entry, ids in zip(live, places):
+            entry["first"] = bool(ids) and ids[0] in entry["expected"]
+            entry.pop("waits", None)
+        unfirst = [entry for entry in live if not entry["first"]]
+        if waiting := waiting_words(rows, [i for entry in unfirst for i in entry["expected"]]):
+            for entry, ids in zip(unfirst, ask(as_if_reviewed(rows, waiting), unfirst)):
+                if ids and ids[0] in entry["expected"] and ids[0] in waiting:
+                    entry["waits"] = True
+    return places
+
+
+def _keep(ctx: KBContext, asked: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    store = questions_of(ctx)
+    with ctx.codec.change(str(ctx.dump_dir)):  # the lock of the rows: what another write kept meanwhile stays
+        kept = with_answers(store.read(), asked)
+        store.keep(kept)
+    return kept
+
+
+def _say_place(rows: Rows, entry: Mapping[str, Any], ids: list[str], nodes: Mapping[str, Mapping[str, Any]]) -> None:
+    """What came of one question; an entry that waits for a review is said with the others that do."""
     question, node = entry["question"], entry["expected"][0]
     if entry["first"]:
         _said(f"ok record asked {question!r}: {node} came first")
-        return 0
+        return
+    if entry.get("waits"):
+        return
     came = f"{ids[0]} ({nodes[ids[0]]['label']}) came first" if ids and ids[0] in nodes else "nothing was found"
     place = f"place {ids.index(node) + 1}" if node in ids else "it was not found"
-    _said(f"FAIL record asked {question!r}: {came}; {node}: {place}. The row is stored and marked as not linked. The words of "
-          "--say count only after a review passed them (words.py --review and --judge, by another than who wrote them). To be "
-          "first now, write the words of the question into its name or summary and run the same call again", to=sys.stderr)
-    return NOT_FIRST
+    nowhere = words_nowhere(rows, node, question)
+    why = (f"Words of the question that stand nowhere in its name, summary or --say: {', '.join(nowhere)}" if nowhere
+           else "Its name, summary or --say holds every word of the question, the other row holds them better")
+    _said(f"FAIL record asked {question!r}: {came}; {node}: {place}. The row is stored and marked as not linked. {why}. "
+          "Write the words of the question into its name or summary and run the same call again", to=sys.stderr)
+
+
+def _say_waiting(ctx: KBContext, rows: Rows, waiting: list[dict[str, Any]], places: list[list[str]]) -> None:
+    """One message for all rows that wait, so that one review takes all their words."""
+    if not waiting:
+        return
+    ids = list(dict.fromkeys(entry["expected"][0] for entry in waiting))
+    count = sum(len(words) for words in waiting_words(rows, ids).values())
+    lead = "" if any(i in found for found in places for i in ids) else ", and until then only shown as a lead"
+    _said(f"WAIT record {count} words wait for a review: {', '.join(ids)} would come first once it passed them, "
+          f"and not before{lead}. Hand them to kb-reviewer, not judging them yourself: {_review_command(ctx, ids)}; "
+          "store its verdicts with words.py --judge, which asks the question again", to=sys.stderr)

@@ -13,7 +13,15 @@ uv run scripts/record.py node --kb <dir> --json '{...}' --evidence '<place>' \
 - **Everyday words**: `--say`. They count in the order of an answer after a review passed them; before that the row is only shown as a lead. Another than the writer reviews them: `words.py --review`, `--judge`.
 - **Question**: `--ask`. It is asked as soon as the row is stored, by the search of `query.py`. A question that only repeats the name is refused.
 
-When another row comes first, it is named and the exit code is `6`. What was written stays. Write the words of the question into the name or summary and run the same call again.
+## Three results
+
+| Exit code | Meaning | What to do |
+|---|---|---|
+| `0` | The new row comes first. | Nothing. |
+| `7` | It comes first once a review has passed its everyday words. | Run the printed `words.py --review`, give that to the reviewer (`kb-reviewer`), store the verdicts with `words.py --judge`. That asks the question again. |
+| `6` | Another row comes first even then. | It is named, with the words of the question that stand nowhere in the new row. Write them into the name or summary and run the same call again. |
+
+What was written stays in every case. An AI that wrote the row finishes the review too, and never judges its own words.
 
 ## When an older row uses the same words
 
@@ -29,6 +37,7 @@ Both are shown and nothing is stored. Choose one.
 
 - Questions are kept in `questions.jsonl` in the KB folder, one on a line. Commit it with the rows. `eval.py` asks them as they are.
 - A new write asks the kept questions that share a word with it again (20 at most) and says which lost their place.
+- `check.py` counts the items that wait only for a review apart.
 - `check.py` always says how many items are not linked. Items taken over by `import_items.py` are counted too.
 - A line of `record.py many` takes `"say"`, `"ask"`, `"alone"` and `"reason"`.
 
@@ -36,4 +45,4 @@ Rows that a program drew from code, and passages of documents that were read in 
 
 ## Exit codes of record.py
 
-`0` stored. `1` nothing stored (refused, or the choice above is missing). `2` the call is wrong. `6` stored, and another row came first.
+`0` stored. `1` nothing stored (refused, or the choice above is missing). `2` the call is wrong. `6` stored, and another row came first. `7` stored, and first once the words are reviewed.

@@ -69,17 +69,25 @@ class WordsReview:
     beside: tuple[dict[str, str], ...]  # the other rows that one of the words could mean
 
 
+def waiting_words(rows: Rows, nodes: Collection[str]) -> dict[str, list[dict[str, str]]]:
+    """The everyday words of these rows that nobody has judged yet, as a reviewer gets them; rows without one are left out."""
+    wanted = set(nodes)
+    judged = {key: str(review["row_sha256"]) for key, review in latest_verdicts(rows).items()}
+    gone = refuted_rows(rows)
+    found: dict[str, list[dict[str, str]]] = {}
+    for item in review_items(rows, "term"):
+        concept = str(item.row["concept"])
+        node = concept.removeprefix(OWN_WORDS)
+        if concept.startswith(OWN_WORDS) and node in wanted and judged.get(item.row_key) != item.row_sha256 and item.row_key not in gone:
+            found.setdefault(node, []).append({
+                "row_key": item.row_key, "word": item.row["term"], "row_sha256": item.row_sha256, "reason": item.row["evidence"]})
+    return found
+
+
 def next_words_review(rows: Rows, pack: Pack, node_id: str = "") -> WordsReview | None:
     """The next row (or this one) with words that nobody has judged yet."""
     nodes = {n["id"]: n for n in rows.table("node") if is_searchable(n, pack)}
-    judged = {key: str(review["row_sha256"]) for key, review in latest_verdicts(rows).items()}
-    gone = refuted_rows(rows)
-    open_words: dict[str, list[dict[str, str]]] = {}
-    for item in review_items(rows, "term"):
-        node = str(item.row["concept"]).removeprefix(OWN_WORDS)
-        if str(item.row["concept"]).startswith(OWN_WORDS) and node in nodes and node_id in ("", node) and judged.get(item.row_key) != item.row_sha256 and item.row_key not in gone:
-            open_words.setdefault(node, []).append({
-                "row_key": item.row_key, "word": item.row["term"], "row_sha256": item.row_sha256, "reason": item.row["evidence"]})
+    open_words = waiting_words(rows, [node for node in nodes if node_id in ("", node)])
     if not open_words:
         return None
 

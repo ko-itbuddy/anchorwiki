@@ -10,6 +10,7 @@ before the rows that cite it.
 
 An item written by hand is linked when it has a relation (--to, --from) or a reason why it has none (--alone), the words
 people use (--say), and a question that finds it first (--ask). Exit code 6: it is stored, and another row came first.
+Exit code 7: it is stored and comes first once a review has passed its words; hand them to kb-reviewer, not to yourself.
 When its words are those of an older item, say which it is: --merge-into (the same), --replaces, or --reason (both).
 
 PLACE is <source>:<path>:<line> or <source>:<path>:<first>-<last> in code, and
