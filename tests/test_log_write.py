@@ -501,6 +501,19 @@ class TestShare(WriteCase):
         self.add("lesson", "[shop] 틀렸다 -> 표를 읽는다 (corrects: ^l1, by: person) ^l2", typed="y\n")
         self.assertIn("share that one", self.run_as(1, "share", "l1", "--to", str(self.team), typed="y\n"))
 
+    def test_add_and_learn_succeed_when_another_line_has_no_id(self) -> None:
+        self.day.write_text("## 한 일\n- [shop] 번호 없는 기존 줄\n", encoding="utf-8")
+        out = self.add("done", "[shop] 새로 추가한 줄")
+        self.assertIn("새로 추가한 줄", out)
+        # `add` alone leaves the existing unnumbered line untouched; `learn` runs `index` afterwards.
+        self.assertIn("- [shop] 번호 없는 기존 줄\n", self.day.read_text(encoding="utf-8"))
+        learn_out = self.run_as(0, "learn", "같은 실수", "먼저 확인한다", "--project", "shop", "--when", "수정 전")
+        self.assertIn("ok log learn:", learn_out)
+        self.assertIn("번호 없는 기존 줄", self.day.read_text(encoding="utf-8"))
+        self.add("done", "[shop] 첫 줄 ^dup1")
+        dup_out = self.add("done", "[shop] 중복 줄 ^dup1", expected=1)
+        self.assertIn("is taken", dup_out)
+
 
 if __name__ == "__main__":
     unittest.main()
