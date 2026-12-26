@@ -13,6 +13,9 @@ from unittest import mock
 import tests  # noqa: F401  (settings of the test run)
 from kagkit.adapters.peers import list_file, read_identity, write_list
 from kagkit.domain.peers import ListedKB
+from kagkit.application.move_wiki_uc import differences
+from kagkit.domain.removal import Deletions
+from kagkit.domain.model import Rows
 from kagkit.domain.publicity import Seen
 from scripts import add_source, delete, ingest, init, migrate, move_wiki, record, review
 from scripts._wiring import load_kb_context
@@ -22,6 +25,27 @@ from tests.test_map_kb import commit, git, run
 from tests.living_codec import read_rows
 
 PRIVATE_SERVER, PUBLIC_SERVER = Seen(status=401), Seen(status=200, kind="application/x-git-upload-pack-advertisement")
+
+
+class _FakeLook:
+    def __init__(self, rows: Rows, times: dict[str, list[dict[str, str]]]) -> None:
+        self._rows = rows
+        self._times = times
+
+    def everything(self) -> Rows:
+        return self._rows
+
+    def deletions(self) -> Deletions:
+        return Deletions([])
+
+    def uids(self) -> dict:
+        return {}
+
+    def times(self) -> dict[str, list[dict[str, str]]]:
+        return self._times
+
+    def format_errors(self) -> list[str]:
+        return []
 
 
 def files(folder: Path) -> dict[str, bytes]:
@@ -150,6 +174,110 @@ class Moving(unittest.TestCase):
                 self.assertFalse((self.project / "kb").exists())
         code, out = self.move(self.project / "kb")
         self.assertEqual(code, 0, out)
+
+    def _with_external_pack(self) -> Path:
+        """Create a custom pack beside the old KB so the old KB may read it, then point kb.toml at it."""
+        pack = self.old.parent / "packs" / "custom-pack"
+        shutil.copytree(Path(move_wiki.ROOT) / "packs" / "code-repo", pack)
+        pack_toml = pack / "pack.toml"
+        pack_toml.write_text(pack_toml.read_text(encoding="utf-8").replace('name = "code-repo"', 'name = "custom-pack"', 1), encoding="utf-8")
+        kb_toml = self.old / "kb.toml"
+        kb_toml.write_text(kb_toml.read_text(encoding="utf-8").replace("packs/code-repo", "../packs/custom-pack"), encoding="utf-8")
+        return pack
+
+    def test_missing_source_row_time_is_tolerated_when_rewritten(self) -> None:
+        old_rows = Rows()
+        old_rows.upsert("source", {"name": "shop", "location": "../../shop", "kind": "code", "main_branch": "main", "settings_json": "{}"})
+        new_rows = Rows()
+        new_rows.upsert("source", {"name": "shop", "location": "../..", "kind": "code", "main_branch": "main", "settings_json": "{}"})
+        old = _FakeLook(old_rows, {})
+        new = _FakeLook(new_rows, {"source:shop": [{"created_at": "2026-01-01", "updated_at": "2026-01-01", "said": ""}]})
+        self.assertEqual(differences(old, new, {"shop": "../.."}), [])  # type: ignore[arg-type]
+
+        # Real time changes and added non-rewritten keys must still fail.
+        old_with_time = _FakeLook(old_rows, {"source:shop": [{"created_at": "2026-01-01", "updated_at": "2026-01-01", "said": ""}]})
+        changed_created = _FakeLook(new_rows, {"source:shop": [{"created_at": "2026-01-02", "updated_at": "2026-01-02", "said": ""}]})
+        self.assertEqual(differences(old_with_time, changed_created, {"shop": "../.."}), ["the times"])  # type: ignore[arg-type]
+        added_node = _FakeLook(new_rows, {"node:a": [{"created_at": "2026-01-01", "updated_at": "2026-01-01", "said": ""}]})
+        self.assertEqual(differences(old, added_node, {"shop": "../.."}), ["the times"])  # type: ignore[arg-type]
+        added_other_source = _FakeLook(new_rows, {"source:other": [{"created_at": "2026-01-01", "updated_at": "2026-01-01", "said": ""}]})
+        self.assertEqual(differences(old, added_other_source, {"shop": "../.."}), ["the times"])  # type: ignore[arg-type]
+
+    def test_external_pack_refused_before_copy_without_with_pack(self) -> None:
+        self._with_external_pack()
+        new = self.project / "docs" / "kb"
+        code, out = self.move(new, "--apply")
+        self.assertEqual(code, 1, out)
+        self.assertIn("outside its own repository", out)
+        self.assertIn("--with-pack", out)
+        self.assertFalse(new.exists())
+
+    def test_with_pack_dry_run_and_apply_copy_pack_relatively(self) -> None:
+        pack = self._with_external_pack()
+        new = self.project / "docs" / "kb"
+        before = files(self.tmp)
+        code, out = self.move(new, "--with-pack")
+        self.assertEqual(code, 0, out)
+        self.assertIn("pack custom-pack:", out)
+        self.assertIn("--with-pack --apply", out)
+        self.assertEqual(files(self.tmp), before)
+        self.assertFalse(new.exists())
+
+        old_files = files(self.old)
+        code, out = self.move(new, "--with-pack", "--apply")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(files(self.old), old_files)
+        copied_pack = new.parent / "packs" / "custom-pack"
+        self.assertTrue((copied_pack / "pack.toml").is_file())
+        self.assertIn("../packs/custom-pack", (new / "kb.toml").read_text(encoding="utf-8"))
+        self.assertEqual(files(copied_pack), files(pack))
+        ctx = load_kb_context(str(new), sources="skip")
+        self.assertEqual(ctx.cfg.pack, ("../packs/custom-pack",))
+
+    def test_with_pack_refuses_non_empty_dest_symlink_git_and_duplicate_name(self) -> None:
+        pack = self._with_external_pack()
+        new = self.project / "docs" / "kb"
+        dest_pack = new.parent / "packs" / "custom-pack"
+        dest_pack.mkdir(parents=True)
+        (dest_pack / "keep.txt").write_text("existing", encoding="utf-8")
+        code, out = self.move(new, "--with-pack", "--apply")
+        self.assertEqual(code, 1, out)
+        self.assertFalse(new.exists())
+        shutil.rmtree(dest_pack)
+
+        link = pack / "extra-link"
+        link.symlink_to(self.project / "app.py")
+        code, out = self.move(new, "--with-pack", "--apply")
+        self.assertEqual(code, 1, out)
+        self.assertFalse(new.exists())
+        link.unlink()
+
+        git_dir = pack / ".git"
+        git_dir.mkdir()
+        code, out = self.move(new, "--with-pack", "--apply")
+        self.assertEqual(code, 1, out)
+        self.assertFalse(new.exists())
+        git_dir.rmdir()
+
+        other_pack = self.old.parent / "other" / "custom-pack"
+        shutil.copytree(pack, other_pack)
+        other_toml = other_pack / "pack.toml"
+        other_toml.write_text(
+            other_toml.read_text(encoding="utf-8").replace('name = "custom-pack"', 'name = "custom-pack-two"', 1),
+            encoding="utf-8",
+        )
+        kb_toml = self.old / "kb.toml"
+        kb_toml.write_text(
+            kb_toml.read_text(encoding="utf-8").replace(
+                'pack = "../packs/custom-pack"',
+                'pack = ["../packs/custom-pack", "../other/custom-pack"]',
+            ),
+            encoding="utf-8",
+        )
+        code, out = self.move(new, "--with-pack", "--apply")
+        self.assertEqual(code, 1, out)
+        self.assertIn("two external packs share the name", out)
+        self.assertFalse(new.exists())
 
 
 if __name__ == "__main__":
