@@ -475,6 +475,7 @@ files = [
     "test_decisions",
     "test_fitting_relations",
     "test_hand_rows",
+    "test_linked_when_written",
     "test_no_row_without_source",
     "test_pack_beside_kb",
     "test_pack_lint",

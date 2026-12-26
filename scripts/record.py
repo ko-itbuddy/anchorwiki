@@ -4,8 +4,12 @@
      uv run scripts/record.py many --file FILE [--kb DIR]   (many rows at once: all are written, or none)
 
 FILE has one JSON object on each line: {"table": "node", "row": {...}, "evidence": ["PLACE", ...]}; where a single call
-takes them also "gap", "instead_of" (a list of numbers), "keywords" and "new_keyword". A line sees the lines before it,
-so an item comes before the relation that names it. A source is registered on its own, before the rows that cite it.
+takes them also "gap", "instead_of" (a list of numbers), "keywords", "new_keyword", "say", "reason", "ask" and "alone".
+A line sees the lines before it, so an item comes before the relation that names it. A source is registered on its own,
+before the rows that cite it.
+
+An item written by hand is linked when it has a relation (--to, --from) or a reason why it has none (--alone), the words
+people use (--say), and a question that finds it first (--ask). Exit code 3: it is stored, and another row came first.
 
 PLACE is <source>:<path>:<line> or <source>:<path>:<first>-<last> in code, and
 <source>:<document>:<heading> in documents (#2 behind it: its second paragraph).
@@ -57,6 +61,7 @@ from scripts._copies import tell_cleared  # noqa: E402
 from scripts._wiring import add_kb_option, closes_snapshots, load_kb_context, make_code_analyzers, make_evidence_adapters, make_vcs_by_kind, named_row, packs_that_know, tell_personal  # noqa: E402
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
     from kagkit.application.gateway import Batch
     from kagkit.ports.rows import Look
     from scripts._wiring import KBContext
@@ -278,7 +283,9 @@ def _unwritable(table: str, row: Any) -> str:
 
 
 # What a line of --file may hold beside its table and row, with the option of a single call that it stands for.
-_LINE_PARTS = {"evidence": list, "gap": str, "instead_of": list, "keywords": str, "new_keyword": dict}
+_LINE_PARTS = {"evidence": list, "gap": str, "instead_of": list, "keywords": str, "new_keyword": dict,
+               "say": str, "reason": str, "ask": str, "alone": str}
+_LINKING = ("say", "reason", "ask", "alone")
 
 
 def _line(text: str) -> tuple[str, dict[str, Any], dict[str, Any]]:
@@ -306,10 +313,23 @@ def _line(text: str) -> tuple[str, dict[str, Any], dict[str, Any]]:
     if numbers and (table not in ("node", "edge") or not places):
         raise ValueError("instead_of goes with evidence, for node and edge")
     new = given.get("new_keyword")
-    if (given.get("keywords") or new is not None) and table != "node":
-        raise ValueError("keywords and new_keyword go with node")
-    return table, row, {"places": places, "options": {
+    said = {part: given.get(part, "") for part in _LINKING}
+    if (given.get("keywords") or new is not None or any(said.values())) and table != "node":
+        raise ValueError(f"keywords, new_keyword, {', '.join(_LINKING)} go with node")
+    if problem := _unsayable(said):
+        raise ValueError(problem)
+    return table, row, {"places": places, "said": said, "options": {
         "gap": given.get("gap", ""), "instead_of": numbers, "keywords": given.get("keywords", ""), "new_keyword": "" if new is None else json.dumps(new)}}
+
+
+def _unsayable(said: dict[str, str]) -> str:
+    """Why this question or reason cannot be kept, or ''. It goes into a file of the wiki as it is written."""
+    for part in ("ask", "alone"):
+        if said[part] != mask_values(said[part]):
+            return f"{part} holds a value that is masked in every output; write it without that value"
+    if said["alone"] and not said["ask"]:
+        return "alone goes with ask"
+    return ""
 
 
 Line = tuple[int, str, dict[str, Any], dict[str, Any]]  # its number, table, row and options
@@ -325,7 +345,10 @@ class _Round:
     applied: int = 0
 
 
-def _add(ctx: KBContext, batch: Batch, table: str, row: dict[str, Any], places: list[str], options: dict[str, Any]) -> tuple[int, list[str]]:
+def _add(
+    ctx: KBContext, batch: Batch, table: str, row: dict[str, Any], places: list[str], options: dict[str, Any],
+    said: dict[str, str] | None = None,
+) -> tuple[int, list[str]]:
     """One line, taken into the batch: how many rows it changes, and what is to be said of it."""
     from kagkit.application.cite_uc import NotInDocument
 
@@ -340,7 +363,22 @@ def _add(ctx: KBContext, batch: Batch, table: str, row: dict[str, Any], places: 
     done = batch.add(ctx.pack, ctx.check_rows, table, row, ready.evidence, gap_id=ready.gap, found=ready.found, also=ready.also)
     if not done.ok:
         raise _Refused(_with_hints(ctx, batch, done.error, table, row))
+    if said and said["say"]:
+        _say(ctx, batch, normalize_row(table, row)["id"], said["say"], said["reason"])
     return done.applied, older + _notes(ctx, batch.rows, table, row, ready)
+
+
+def _say(ctx: KBContext, batch: Batch, node_id: str, words: str, reason: str) -> None:
+    """The everyday words of a row that is in the batch."""
+    from kagkit.application.words_uc import word_changes
+
+    changes, _, errors = word_changes(batch.rows, ctx.pack, {node_id: words.split(";")}, reason)
+    if errors:
+        raise _Refused("; ".join(errors))
+    for change in changes:
+        done = batch.add(ctx.pack, ctx.check_rows, change.table, dict(change.row))
+        if not done.ok:
+            raise _Refused(mask_values(done.error))
 
 
 def _round(ctx: KBContext, lines: list[Line], write: bool) -> _Round:
@@ -415,6 +453,7 @@ def _many(kb: str, path: str) -> int:
         except ValueError as exc:
             refused[number] = str(exc)
     done = _Round()
+    then: Callable[[list[tuple[str, dict[str, str]]]], int] = lambda _: 0
     if lines:
         try:
             reads = any(o["places"] or o["options"]["gap"] or table in CITES_BY_ITSELF for _, table, _, o in lines)
@@ -422,6 +461,7 @@ def _many(kb: str, path: str) -> int:
         except Exception as exc:  # noqa: BLE001
             print(f"FAIL record {exc}", file=sys.stderr)
             return 1
+        then = partial(_after, ctx)
         try:
             done = _written(ctx, lines, write=not refused)
         except (ValueError, OSError, RuntimeError) as exc:
@@ -435,7 +475,63 @@ def _many(kb: str, path: str) -> int:
     print(f"ok record many rows={len(texts)} applied={done.applied}")
     for note in done.notes:
         print(note)
-    return 0
+    return then([(normalize_row(table, row)["id"], o["said"]) for _, table, row, o in lines if table == "node"])
+
+
+def _after(ctx: KBContext, written: list[tuple[str, dict[str, str]]]) -> int:
+    """What follows a write of nodes: their questions are asked, and what is not linked is said. The exit code."""
+    from scripts._linked import ask_and_keep, tell_not_linked
+
+    asked = {node: (said["ask"], said["alone"]) for node, said in written if said["ask"]}
+    tell_not_linked(ctx, [node for node, _ in written if node not in asked])
+    if not asked:
+        return 0
+    try:
+        return ask_and_keep(ctx, asked)
+    except Exception as exc:  # noqa: BLE001  the rows are written; what failed is the asking
+        print(f"FAIL record the rows are stored, but their questions were not asked ({type(exc).__name__}): {mask_values(str(exc))}", file=sys.stderr)
+        return 1
+
+
+def _write_linked(
+    ctx: KBContext, row: dict[str, Any], places: list[str], options: dict[str, Any], said: dict[str, str],
+    relations: list[tuple[str, str, str]],
+) -> int:
+    """A node with its relations and everyday words in one write, then its question. `relations`: (rel, src, dst), where
+    "" stands for the node."""
+    from kagkit.application.linked_uc import kept_questions
+    from scripts._linked import questions_of
+
+    try:
+        if problem := _unsayable(said):
+            raise ValueError(problem)
+        if said["ask"]:
+            kept_questions(ctx.fs, questions_of(ctx))  # a file that cannot be read stops the write, not only the asking
+    except ValueError as exc:
+        print(f"FAIL record {exc}", file=sys.stderr)
+        return 2
+    node = normalize_row("node", row)
+    plain = {"gap": "", "instead_of": [], "keywords": "", "new_keyword": ""}
+    lines: list[Line] = [(1, "node", row, {"places": places, "said": said, "options": options})]
+    for number, (rel, src, dst) in enumerate(relations, 2):
+        edge = {"src": src or node["id"], "rel": rel, "dst": dst or node["id"], "origin": node["origin"], "confidence": "heuristic"}
+        lines.append((number, "edge", edge, {"places": places, "options": plain}))
+    try:
+        done = _written(ctx, lines, write=True)
+    except (ValueError, OSError, RuntimeError) as exc:
+        print(f"FAIL record nothing was written; {mask_values(str(exc))}", file=sys.stderr)
+        return 1
+    if done.refused:
+        # Without the row no relation of it stands, so only why the row was refused is said.
+        for number, why in sorted({1: done.refused[1]}.items() if 1 in done.refused else done.refused.items()):
+            of = f"the relation {one_line(mask_values(str(lines[number - 1][2].get('rel'))))}: " if number > 1 else ""
+            print(f"FAIL record {of}{why}", file=sys.stderr)
+        return 1
+    print(f"ok record node applied={done.applied}")
+    for note in done.notes:
+        head, _, rest = note.partition(": ")
+        print(f"note record {rest}" if head.startswith("note record line ") else note)
+    return _after(ctx, [(node["id"], said)])
 
 
 def _brings_an_address(ctx, row: dict) -> bool:
@@ -446,8 +542,7 @@ def _brings_an_address(ctx, row: dict) -> bool:
     return bool(given) and given != repository_in(stored)
 
 
-@closes_snapshots("record")
-def main(argv: list[str] | None = None) -> int:
+def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description="Write a validated row through the gateway.",
         epilog=(__doc__ or "").partition("\n\n")[2], formatter_class=argparse.RawDescriptionHelpFormatter,
@@ -476,10 +571,29 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--new-keyword", default="", metavar="JSON",
         help='With node: {"key", "words", "from", "reason"} of a keyword that is not there yet')
+    parser.add_argument("--to", nargs=2, action="append", default=[], metavar=("REL", "ID"), help="With node: a relation from this row to ID")
+    parser.add_argument("--from", dest="from_", nargs=2, action="append", default=[], metavar=("REL", "ID"), help="With node: a relation from ID to this row")
+    parser.add_argument("--alone", default="", metavar="BECAUSE", help="With node and --ask: why the row has no relation")
+    parser.add_argument("--say", default="", help="With node: everyday words or short phrases that people use for it, separated by ';'")
+    parser.add_argument("--reason", default="", help="With --say: why a word may also be a term or a word of another row")
+    parser.add_argument("--ask", default="", metavar="QUESTION", help="With node: a question that must find this row first; it is asked at once")
     add_kb_option(parser)
+    return parser
+
+
+@closes_snapshots("record")
+def main(argv: list[str] | None = None) -> int:
+    parser = _parser()
     args = parser.parse_args(argv)
     if (args.keywords or args.new_keyword) and args.table != "node":
         parser.error("--keywords and --new-keyword go with node")
+    linked = bool(args.to or args.from_ or args.alone or args.say or args.ask)
+    if linked and args.table != "node":
+        parser.error("--to, --from, --alone, --say and --ask go with node")
+    if args.alone and (not args.ask or args.to or args.from_):
+        parser.error("--alone goes with --ask, and without --to and --from")
+    if args.reason and not args.say:
+        parser.error("--reason goes with --say")
 
     if args.instead_of and (args.table not in ("node", "edge") or not args.places):
         parser.error("--instead-of goes with --evidence, for node and edge")
@@ -487,7 +601,7 @@ def main(argv: list[str] | None = None) -> int:
     if (args.table == "many") != bool(args.file):
         parser.error("many takes --file, and nothing else does")
     if args.table == "many":
-        if args.row or args.between or args.row_json or args.places or args.gap or args.instead_of or args.keywords or args.new_keyword:
+        if args.row or args.between or args.row_json or args.places or args.gap or args.instead_of or args.keywords or args.new_keyword or linked:
             parser.error("many takes --file and --kb; everything else is said in the lines of the file")
         return _many(args.kb, args.file)
 
@@ -532,8 +646,12 @@ def main(argv: list[str] | None = None) -> int:
         print(f"FAIL record {exc}", file=sys.stderr)
         return 1
 
-    return _write(ctx, args.table, row_data, places=args.places, gap=args.gap, instead_of=args.instead_of,
-                  keywords=args.keywords, new_keyword=args.new_keyword, argv=argv)
+    options = {"gap": args.gap, "instead_of": args.instead_of, "keywords": args.keywords, "new_keyword": args.new_keyword}
+    if linked:
+        said = {"say": args.say, "reason": args.reason, "ask": args.ask, "alone": args.alone}
+        relations = [(rel, "", other) for rel, other in args.to] + [(rel, other, "") for rel, other in args.from_]
+        return _write_linked(ctx, row_data, args.places, {**options, "argv": argv}, said, relations)
+    return _write(ctx, args.table, row_data, places=args.places, argv=argv, **options)
 
 
 @dataclass(frozen=True)
@@ -760,6 +878,8 @@ def _write(ctx: KBContext, table: str, row_data: dict[str, Any], places: list[st
         print(f"ok record {table} applied={res.applied}")
         for note in _notes(ctx, seen.everything(), table, row_data, ready):
             print(f"note record {note}")
+    if table == "node":
+        return _after(ctx, [(normalize_row(table, row_data)["id"], dict.fromkeys(_LINKING, ""))])
     return 0
 
 

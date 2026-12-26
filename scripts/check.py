@@ -41,6 +41,7 @@ from kagkit.domain.redaction import mask_values  # noqa: E402
 from kagkit.domain.shell_words import quoted  # noqa: E402
 from kagkit.domain.told import one_line  # noqa: E402
 from kagkit.domain.personal_data import looks_like  # noqa: E402
+from scripts._linked import linked_line  # noqa: E402
 from scripts._wiring import (  # noqa: E402
     REPO_ROOT,
     KBContext,
@@ -164,6 +165,8 @@ def print_checks(ctx: KBContext, results: Collection[CheckResult], *, offline: b
     for path, names in idle.items():
         print(f"WARN {one_line(path)} holds settings that change nothing: {one_line(', '.join(names))}. Take them out; the models of the agents "
               "stand in agent-src/models.toml")
+    if said := linked_line(ctx, rows):
+        print(said)
     for source, document, kind, count in stored_personal(rows.table("chunk"), ctx.cfg.personal):
         print(f"NOTE personal data in source {source!r}: {one_line(document)}: {looks_like(kind)}, {count} found")
     if offline:

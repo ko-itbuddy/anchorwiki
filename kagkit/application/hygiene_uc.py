@@ -3,10 +3,16 @@
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass
+from typing import Any
 
+from kagkit.application.keywords_uc import GIVEN
+from kagkit.domain.alignment import OWN_WORDS
 from kagkit.domain.checks import CheckResult
+from kagkit.domain.derived import is_searchable
 from kagkit.domain.model import Rows
+from kagkit.domain.pack_schema import Pack
 from kagkit.domain.row_hash import row_key_for_row
 
 _NON_LINKED_TYPES = frozenset({"index", "gap"})
@@ -23,6 +29,39 @@ def find_orphans(rows: Rows) -> list[str]:
         for node in rows.table("node")
         if str(node["type"]) not in _NON_LINKED_TYPES and str(node["id"]) not in linked
     )
+
+
+@dataclass(frozen=True)
+class Linking:
+    """The items that a person or an AI wrote by hand, and what those that are not linked lack."""
+
+    written: int
+    lacking: dict[str, list[str]]  # node id -> what it lacks, in the order of LACKS; only those that lack something
+
+
+LACKS = ("no neighbour", "no everyday words", "no question", "question not first")
+
+
+def linking(rows: Rows, pack: Pack, questions: Sequence[Mapping[str, Any]]) -> Linking:
+    """`questions`: the kept ones, each with the id it expects, whether that came first, and why it may stand alone.
+
+    What a program drew (origin `extract`), and what a search never offers, is never asked for links.
+    """
+    hand = sorted(
+        str(node["id"]) for node in rows.table("node")
+        if str(node["origin"]) != "extract" and str(node["type"]) not in _NON_LINKED_TYPES and is_searchable(node, pack))
+    kept = [q for q in questions if q.get("expected")]
+    alone = {str(i) for q in kept if q.get("alone") for i in q["expected"]}
+    asked = {str(i) for q in kept for i in q["expected"]}
+    failed = {str(i) for q in kept if not q.get("first") for i in q["expected"]}
+    spoken = {str(t["concept"]).removeprefix(OWN_WORDS) for t in rows.table("term") if str(t["concept"]).startswith(OWN_WORDS)}
+    spoken |= {str(c["node_id"]) for c in rows.table("node_concept") if c["evidence"] == GIVEN}
+    orphans = set(find_orphans(rows)) - alone
+    found = {
+        node: [said for said, lacks in zip(LACKS, (node in orphans, node not in spoken, node not in asked, node in failed)) if lacks]
+        for node in hand
+    }
+    return Linking(len(hand), {node: lacks for node, lacks in found.items() if lacks})
 
 
 def find_duplicate_locators(rows: Rows) -> list[tuple[str, list[str]]]:

@@ -12,6 +12,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from dataclasses import replace
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -28,6 +29,7 @@ from kagkit.adapters.store.bigram import match_expr  # noqa: E402
 from kagkit.adapters.store.sqlite_store import SqliteStore  # noqa: E402
 from kagkit.application.eval_searches import GLOBAL, QUICK, USUAL  # noqa: E402
 from kagkit.application.eval_uc import WORN_OUT, SetScore, count_blind_use, parse_set, run_eval, search_version  # noqa: E402
+from kagkit.application.linked_uc import QUESTIONS_FILE  # noqa: E402
 from kagkit.domain.derived import compute_fingerprint  # noqa: E402
 from kagkit.domain.model import UntrustedRepositoryError  # noqa: E402
 from scripts._wiring import add_kb_option, closes_snapshots, load_kb_context, make_evidence_adapters, named_row  # noqa: E402
@@ -83,6 +85,9 @@ def main(argv: list[str] | None = None) -> int:
         sets = [parse_set(p.name, json.loads(p.read_text(encoding="utf-8"))) for p in paths]
         with ctx.codec.look(str(ctx.dump_dir)) as unit:
             rows = unit.everything()
+            # The kept questions outlive their items: a deleted one is not asked.
+            there = {n["id"] for n in rows.table("node")}
+            sets = [replace(s, questions=tuple(q for q in s.questions if s.name != QUESTIONS_FILE or there & set(q.get("expected", ())))) for s in sets]
             for item in (q for s in sets for q in s.questions if "expected" in q):
                 item["expected"] = [named_row(ctx, i, rows=rows) or i for i in item["expected"]]
         if args.offline:
