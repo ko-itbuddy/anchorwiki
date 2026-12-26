@@ -518,6 +518,7 @@ files = [
     "test_files_opened",
     "test_found_batch_prefetch",
     "test_git_call_count",
+    "test_link_reads",
     "test_lookups_use_an_index",
     "test_one_opening",
     "test_repeated_work",
