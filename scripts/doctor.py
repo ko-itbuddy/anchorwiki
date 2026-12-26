@@ -182,6 +182,8 @@ class Doctor:
             yield Finding("plugins", NOTE, said, f"{self.anc} self plugins (or update each plugin in its AI tool)")
         lacking: list[str] = []
         for tool, path, _ver in found:
+            if not path.is_dir():
+                continue
             hook_file = "hooks.json" if tool == "Antigravity" else "hooks/hooks.json"
             hook_text = _text(path / hook_file)
             missing = [
