@@ -94,6 +94,7 @@ about = "The SQL files and the database: rows, numbers, rules, formats, several 
 files = [
     "test_batches",
     "test_cache",
+    "test_check_before_a_merge",
     "test_check_empty",
     "test_check_lookup",
     "test_codec_contract",

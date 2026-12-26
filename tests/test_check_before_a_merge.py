@@ -1,0 +1,193 @@
+"""`check.py --as-merged` on what a merge leaves, and the files of `init.py --ci` that run it on a server."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import shutil
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+import yaml
+
+import tests  # noqa: F401 - settings of its own
+from kagkit.adapters import ci_files
+from scripts import build, check, delete, init, record
+from tests.test_fresh_read import git
+from tests.test_map_kb import run
+from tests.two_computers import SHELF, TwoComputers
+
+PLACE = "rules:loans.md:Period"
+ARTICLE = {"id": "article.period", "type": "article", "label": "Period", "summary": "How long a loan is.",
+           "attrs_json": {"number": "1"}, "origin": "agent", "confidence": "heuristic"}
+RELATION = {"src": ARTICLE["id"], "rel": "requires", "dst": SHELF["id"], "origin": "agent", "confidence": "heuristic", "attrs_json": {}}
+
+
+class AsMergedTest(TwoComputers):
+    def setUp(self) -> None:
+        super().setUp()
+        self.wiki = self.home / "one" / "wiki"
+        self.files = self.wiki / "kb" / "dumps"
+
+    def commit(self, words: str) -> None:
+        git(self.wiki, "add", "-A")
+        git(self.wiki, "commit", "-qm", words)
+
+    def says(self, *words: str, code: int, computer: str = "one") -> str:
+        with self.on(computer) as kb:
+            done, out, err = run(check.main, "--as-merged", *words, "--kb", str(kb))
+        self.assertEqual(done, code, "\n".join(line for line in (out + err).splitlines() if not line.startswith("ok ")))
+        return out
+
+    def relate(self) -> None:
+        self.does("one", record, "node", "--json", json.dumps(ARTICLE), "--evidence", PLACE)
+        self.does("one", record, "edge", "--json", json.dumps(RELATION), "--evidence", PLACE)
+
+    def test_a_relation_to_an_item_that_is_not_there_is_named_with_its_line(self) -> None:
+        self.relate()
+        self.assertIn("ok C23_files_made_anew", self.says(code=0))
+        nodes = self.files / "node.sql"
+        lines = nodes.read_text(encoding="utf-8").splitlines(keepends=True)
+        nodes.write_text("".join(line for line in lines if SHELF["id"] not in line), encoding="utf-8", newline="\n")
+        edges = (self.files / "edge.sql").read_text(encoding="utf-8").splitlines()
+        number = next(n for n, line in enumerate(edges, start=1) if SHELF["id"] in line)
+        for words in (("--as-merged",), ("--gate", "merge")):
+            with self.subTest(words=words):
+                said = self.does("one", check, *words, code=1)
+                self.assertIn(f"FAIL dumps/edge.sql:{number}: ", said)
+                self.assertIn("FAIL C23_files_made_anew", said)
+                self.assertNotIn("C7_", said)
+
+    def test_two_requests_that_pass_alone_and_do_not_fit_together(self) -> None:
+        git(self.wiki, "checkout", "-qb", "takes-out")
+        self.does("one", delete, f"node:{SHELF['id']}", "--reason", "no such shelf", "--apply")
+        self.does("one", build)
+        self.commit("takes it out")
+        self.says(code=0)
+        git(self.wiki, "checkout", "-q", "main")
+        git(self.wiki, "checkout", "-qb", "relates")
+        self.relate()
+        self.commit("relates to it")
+        self.says(code=0)
+        git(self.wiki, "checkout", "-q", "main")
+        git(self.wiki, "merge", "-q", "--no-edit", "takes-out")
+        self.says(code=0)
+        git(self.wiki, "checkout", "-q", "relates")
+        git(self.wiki, "merge", "-q", "--no-edit", "main")  # git finds nothing to ask: the lines stand in different places
+        self.assertIn("FAIL dumps/", self.says(code=1))
+
+    def test_a_merged_wiki_gives_another_computer_the_rows_of_its_files(self) -> None:
+        self.relate()
+        self.commit("relates")
+        self.says(code=0)
+        self.clone("two", "wiki", "rules")
+        self.assertIn("ok C23_files_made_anew", self.says(code=0, computer="two"))
+        for file in sorted(self.files.rglob("*.sql")):
+            there = self.home / "two" / "wiki" / "kb" / "dumps" / file.relative_to(self.files)
+            self.assertEqual(there.read_text(encoding="utf-8"), file.read_text(encoding="utf-8"), file.name)
+
+    def test_a_line_that_sqlite_writes_otherwise_is_named(self) -> None:
+        sources = self.files / "source.sql"
+        text = sources.read_text(encoding="utf-8")
+        sources.write_text(text.replace(") VALUES (", ") VALUES  (", 1), encoding="utf-8", newline="\n")
+        self.assertIn("dumps/source.sql:1: ", self.says(code=1))
+
+    def test_an_original_that_is_not_here_is_counted_and_never_passed(self) -> None:
+        git(self.home, "clone", "-q", str(self.wiki), str(self.home / "three" / "wiki"))
+        git(self.home / "three" / "wiki", "remote", "remove", "origin")
+        every = r"NOT LOOKED AT: ([1-9]\d*) of \1 piece\(s\) of evidence"
+        said = self.says(code=1, computer="three")
+        self.assertRegex(said, every)
+        self.assertIn("This fails. Give this computer the original", said)
+        said = self.says("--may-be-unread", "rules", code=0, computer="three")
+        self.assertRegex(said, every)
+        self.assertNotIn("This fails", said)
+        self.assertRegex(said, r"WARN C7_evidence_current 0 of (\d+), \1 not looked at")
+        self.assertIn("names no source", self.says("--may-be-unread", "rules", "--may-be-unread", "ruels", code=1, computer="three"))
+        self.assertNotIn("NOT LOOKED AT", self.says("--may-be-unread", "rules", code=0), "an original that is here is looked at")
+
+
+class CiFilesTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.top = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        git(self.top, "init", "-q", "-b", "main")
+        self.kb = self.top / "team" / "kb"
+        self.assertEqual(run(init.main, "--pack", "policy-docs", "--kb", str(self.kb))[0], 0)
+        self.sum = hashlib.sha256(b"the archive").hexdigest()
+
+    def write(self, host: str, version: str = "9.8.7") -> list[str]:
+        return ci_files.write_ci(host, self.kb, version, lambda url: f"{self.sum}  anchorwiki-{version}.tar.gz\n".encode())
+
+    def test_init_writes_no_such_file_by_itself(self) -> None:
+        self.assertFalse((self.top / ".github").exists() or (self.top / ".gitlab-ci.yml").exists())
+
+    def test_github(self) -> None:
+        self.write("github")
+        text = yaml.safe_load((self.top / ".github" / "workflows" / "anchorwiki.yml").read_text(encoding="utf-8"))
+        self.assertEqual(text["permissions"], {"contents": "read"})
+        self.assertTrue(text["concurrency"]["cancel-in-progress"])
+        checkout, step = text["jobs"]["anchorwiki"]["steps"]
+        name, _, commit = checkout["uses"].partition("@")
+        self.assertEqual((name, len(commit)), ("actions/checkout", 40))
+        self.assertIs(checkout["with"]["persist-credentials"], False)
+        self.is_the_command(step["run"])
+
+    def test_gitlab(self) -> None:
+        self.write("gitlab")
+        job = yaml.safe_load((self.top / ".gitlab" / "anchorwiki.yml").read_text(encoding="utf-8"))["anchorwiki"]
+        self.assertTrue(job["interruptible"])
+        self.assertIn("@sha256:", job["image"])
+        self.is_the_command(job["script"][0])
+        settings = self.top / ".gitlab-ci.yml"
+        self.assertEqual(yaml.safe_load(settings.read_text(encoding="utf-8")), {"include": [{"local": ".gitlab/anchorwiki.yml"}]})
+        settings.write_text("stages: [own]\n", encoding="utf-8")
+        said = self.write("gitlab")
+        self.assertTrue(any("stays as it is" in line for line in said), said)
+        self.assertEqual(settings.read_text(encoding="utf-8"), "stages: [own]\n")
+
+    def is_the_command(self, shell: str) -> None:
+        self.assertTrue(shell.startswith("set -eu\n"))
+        for never in ("${{", "$CI_", "$GITHUB_", "@SHA256@", "@VERSION@", "@KB@", "@MAIN@"):
+            self.assertNotIn(never, shell)
+        self.assertIn(f"{self.sum}  $work/anchorwiki.tar.gz", shell)
+        self.assertEqual(shell.count("curl "), shell.count("sha256sum -c -"))
+        self.assertTrue(shell.rstrip().endswith('/scripts/check.py" --as-merged --kb "team/kb"'), shell)
+
+    def test_a_new_version_keeps_what_the_owner_added(self) -> None:
+        self.write("github")
+        file = self.top / ".github" / "workflows" / "anchorwiki.yml"
+        file.write_text(file.read_text(encoding="utf-8").replace('--kb "team/kb"', '--kb "team/kb" --may-be-unread shop'), encoding="utf-8")
+        self.write("github", "9.9.0")
+        text = file.read_text(encoding="utf-8")
+        self.assertIn('--kb "team/kb" --may-be-unread shop\n', text)
+        self.assertIn("anchorwiki-9.9.0.tar.gz", text)
+        self.assertNotIn("9.8.7", text)
+
+    def test_what_is_refused_writes_nothing(self) -> None:
+        with self.assertRaisesRegex(ValueError, "names no SHA-256"):
+            ci_files.write_ci("github", self.kb, "9.8.7", lambda url: b"0" * 64 + b"  another.tar.gz\n")
+        odd = self.top / "a $(id)"
+        shutil.copytree(self.kb, odd)
+        with self.assertRaisesRegex(ValueError, "cannot stand in a file for CI"):
+            ci_files.write_ci("github", odd, "9.8.7", lambda url: b"")
+        self.assertFalse((self.top / ".github").exists())
+        own = self.top / ".github" / "workflows" / "anchorwiki.yml"
+        own.parent.mkdir(parents=True)
+        own.write_text("name: mine\n", encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "not from AnchorWiki"):
+            self.write("github")
+        self.assertEqual(own.read_text(encoding="utf-8"), "name: mine\n")
+
+    def test_the_option_of_init_works_on_a_wiki_that_is_there(self) -> None:
+        with mock.patch.object(init, "write_ci", return_value=["ok init wrote it"]) as asked:
+            code, out, _ = run(init.main, "--ci", "github", "--kb", str(self.kb))
+        self.assertEqual((code, out), (0, "ok init wrote it\n"))
+        self.assertEqual(asked.call_args.args[:2], ("github", self.kb))
+        self.assertEqual(run(init.main, "--ci", "github", "--kb", str(self.top / "none"))[0], 1)
+        self.assertEqual(run(init.main, "--kb", str(self.kb))[0], 2)
+
+
+if __name__ == "__main__":
+    unittest.main()
