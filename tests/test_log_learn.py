@@ -132,23 +132,27 @@ class TestTheHook(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             if with_log:
                 (Path(folder) / "work-log.toml").write_text('kb = "work"\n', encoding="utf-8")
+            payload = {"lastUserInput": prompt, "invocationNum": 0} if agent == "agy" else {"prompt": prompt}
             done = subprocess.run(
-                [sys.executable, "-I", str(HOOK), "--agent", agent], input=json.dumps({"prompt": prompt}).encode(), capture_output=True,
+                [sys.executable, "-I", str(HOOK), "--agent", agent], input=json.dumps(payload).encode(), capture_output=True,
                 env={**os.environ, "KAG_CONFIG_DIR": folder})
         self.assertEqual((done.returncode, done.stderr), (0, b""))
-        return json.loads(done.stdout)["hookSpecificOutput"]["additionalContext"] if done.stdout else ""
+        if not done.stdout:
+            return ""
+        data = json.loads(done.stdout)
+        return data["injectSteps"][0]["systemMessage"]["systemMessage"] if agent == "agy" else data["hookSpecificOutput"]["additionalContext"]
 
-    def test_only_a_correction_of_a_user_with_a_log_gets_the_line(self) -> None:
+    def test_only_a_correction_gets_the_line_even_before_log_exists(self) -> None:
         for agent in skill_hint.EVENTS:
             self.assertIn("Learn at once", self.said("그게 아니라 7일이야", agent=agent))
-        self.assertEqual(self.said("그게 아니라 7일이야", with_log=False), "")
+        self.assertIn("Learn at once", self.said("그게 아니라 7일이야", with_log=False))
         self.assertEqual(self.said("이 함수가 뭐 하는지 설명해 줘"), "")
 
     def test_the_skill_is_still_named_beside_it(self) -> None:
         said = self.said("그게 아니라 지도 채워 줘")
         self.assertIn("`map`", said)
         self.assertIn("Learn at once", said)
-        self.assertNotIn("Learn at once", self.said("그게 아니라 지도 채워 줘", with_log=False))
+        self.assertIn("`map`", self.said("그게 아니라 지도 채워 줘", with_log=False))
 
     def test_the_skill_has_the_part_that_the_line_names(self) -> None:
         self.assertIn("\n## Learn at once\n", (ROOT / "agent-src/skills/log/SKILL.md").read_text(encoding="utf-8"))

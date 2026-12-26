@@ -26,6 +26,18 @@
           }
         ]
       }
+    ],
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "name": "kag-session-start",
+            "type": "command",
+            "command": "echo `# <#` >/dev/null; r=\"$(d=\"${GEMINI_PROJECT_DIR:-}\"; case \"$d\" in (/*|[A-Za-z]:*) cd \"$d\" 2>/dev/null;; esac; echo \"$(pwd)/$(git rev-parse --show-cdup 2>/dev/null)\")\"; s=\"$r/agent-src/hooks/session_start.py\"; uv run --project \"$r\" python -I \"$s\" --agent gemini; exit 0 #> | Out-Null; if (([string][Environment]::GetEnvironmentVariable('GEMINI_PROJECT_DIR') -match '^([A-Za-z]:|[\\\\/])[\\\\/]') -and (Test-Path -LiteralPath ([string][Environment]::GetEnvironmentVariable('GEMINI_PROJECT_DIR')))) { Set-Location -LiteralPath ([string][Environment]::GetEnvironmentVariable('GEMINI_PROJECT_DIR')) }; uv run --project ((Get-Location).ProviderPath + '/' + (git rev-parse --show-cdup)) python -I (((Get-Location).ProviderPath + '/' + (git rev-parse --show-cdup)) + '/agent-src/hooks/session_start.py') --agent gemini; exit 0",
+            "timeout": 10000
+          }
+        ]
+      }
     ]
   }
 }

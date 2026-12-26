@@ -19,6 +19,8 @@ from kagkit.adapters.projection._hook_command import (
     guard_command_windows,
     hint_command,
     hint_command_windows,
+    session_command,
+    session_command_windows,
 )
 
 
@@ -87,6 +89,18 @@ class CodexProjection:
                                 "type": "command",
                                 "command": hint_command("codex"),
                                 "commandWindows": hint_command_windows("codex"),
+                                "timeout": 10,
+                            }
+                        ],
+                    }
+                ],
+                "SessionStart": [
+                    {
+                        "hooks": [
+                            {
+                                "type": "command",
+                                "command": session_command("codex"),
+                                "commandWindows": session_command_windows("codex"),
                                 "timeout": 10,
                             }
                         ],

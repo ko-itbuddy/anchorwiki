@@ -80,7 +80,7 @@ _PLUGIN_ROOT = {
     "gemini": ("${extensionPath}", "'${{extensionPath}}/agent-src/hooks/{}'"),
 }
 _UV = "uv run --no-project --no-config --no-python-downloads --python"
-PLUGIN_GUARD, PLUGIN_HINT = ("guard.py", "3.8"), ("skill_hint.py", "3.11")  # with the oldest Python that runs it
+PLUGIN_GUARD, PLUGIN_HINT, PLUGIN_SESSION = ("guard.py", "3.8"), ("skill_hint.py", "3.11"), ("session_start.py", "3.11")  # with the oldest Python that runs it
 
 
 def _plugin_posix(hook: tuple[str, str], agent: str) -> str:
@@ -118,11 +118,17 @@ def plugin_command_windows(hook: tuple[str, str]) -> str:
     return f'{_POWERSHELL} -NoProfile -Command "{_plugin_powershell(hook, "claude")}"'
 
 
-def plugin_command_agy() -> str:
+def plugin_command_agy(hook: tuple[str, str] = PLUGIN_GUARD) -> str:
     """Antigravity starts it in the folder of the plugin, with sh or cmd.exe, so there is nothing in it that only one
     of them reads. Any other ending than 0 lets the call go on (https://antigravity.google/docs/hooks.md)."""
-    ask = f"-I agent-src/hooks/{PLUGIN_GUARD[0]} --plugin --agent agy"
-    return f"{_UV} 3 python {ask} || python3 {ask}"
+    ask = f"-I agent-src/hooks/{hook[0]} --plugin --agent agy"
+    return f"{_UV} 3 python {ask} || python3 {ask} || py -3 {ask}"
+
+
+def agy_clone_command(script: str) -> str:
+    """Antigravity clone command run from `.agents/` in either sh or cmd.exe."""
+    ask = f"-I ../agent-src/hooks/{script} --agent agy"
+    return f"uv run --project .. python {ask} || python3 {ask} || py -3 {ask}"
 
 
 def guard_command(agent: str) -> str:
@@ -134,9 +140,18 @@ def hint_command(agent: str) -> str:
     return _command("skill_hint.py", agent, blocks=False)
 
 
+def session_command(agent: str) -> str:
+    """Always exits 0: a start notice must never block a session."""
+    return _command("session_start.py", agent, blocks=False)
+
+
 def guard_command_windows(agent: str) -> str:
     return _command_windows("guard.py", agent, blocks=True)
 
 
 def hint_command_windows(agent: str) -> str:
     return _command_windows("skill_hint.py", agent, blocks=False)
+
+
+def session_command_windows(agent: str) -> str:
+    return _command_windows("session_start.py", agent, blocks=False)
