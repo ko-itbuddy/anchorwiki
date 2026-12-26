@@ -4,7 +4,7 @@
      uv run scripts/log.py index                                    turn the lines into rows
      uv run scripts/log.py confirm ID ...                           you confirm lines that an AI wrote; asks in a terminal
      uv run scripts/log.py ask [WORDS] [--type T] [--project P] [--when last-week] [--open] [--due-within N]
-     uv run scripts/log.py lessons [WORDS] [--files F,F] [--project P]   what was learned about the work at hand, at most three
+     uv run scripts/log.py lessons [WORDS] [--files F,F] [--project P]   what was learned about the work at hand; --all, --id ID, --never-shown
      uv run scripts/log.py share ID --to KB                         one lesson goes into the log of another KB; asks unless that one is private and yours
      uv run scripts/log.py collect [--day D | --since D] [--write]  your own commits as lines, from the clones of `repos`
      uv run scripts/log.py repos add FOLDER | list | remove NAME     the clones it may look into; add asks unless a KB on your list reads the clone already
@@ -49,13 +49,12 @@ from kagkit.adapters.ai_session import NAMES, session_here  # noqa: E402
 from kagkit.adapters.lesson_folder import LessonFolder  # noqa: E402
 from kagkit.adapters.lesson_places import in_its_clone, keep_lesson_places  # noqa: E402
 from kagkit.adapters.log_rows import LogRows, keep_seen, not_seen, states  # noqa: E402
-from kagkit.adapters.own_log import OwnLog, OwnRepo, Remotes, read_own_log, remotes_around, write_own_log  # noqa: E402
+from kagkit.adapters.own_log import OwnRepo, Remotes, read_own_log, remotes_around, write_own_log  # noqa: E402
 from kagkit.adapters.peers import read_identity, read_list  # noqa: E402
 from kagkit.adapters.program import as_commands_for  # noqa: E402
 from kagkit.adapters.push_answers import AnswersOfThisUser  # noqa: E402
-from kagkit.adapters.store.sqlite_store import SqliteStore  # noqa: E402
 from kagkit.adapters.vcs.git_facts import forget  # noqa: E402
-from kagkit.adapters.vcs.own_clone import OwnClone, address_in, changed_since, top_of  # noqa: E402
+from kagkit.adapters.vcs.own_clone import OwnClone, address_in, top_of  # noqa: E402
 from kagkit.adapters.vcs.public_remote import AnonymousQuestion  # noqa: E402
 from kagkit.adapters.vcs.push_hook import GitPushHook  # noqa: E402
 from kagkit.adapters.vcs.questions import open_questions  # noqa: E402
@@ -78,23 +77,14 @@ from kagkit.application.log_commits_uc import collect, look_up  # noqa: E402
 from kagkit.application.log_index_uc import CannotIndex, Indexed, NeedsIdWrite, index_log, log_folder, not_indexed, source_of  # noqa: E402
 from kagkit.application.push_check_uc import open_to_others  # noqa: E402
 from kagkit.application.sources import own_sources, resolve_source, source_place  # noqa: E402
-from kagkit.application.view_uc import open_view  # noqa: E402
 from kagkit.domain.answer_schema import validate_ai_response_against_packet  # noqa: E402
 from kagkit.domain.asked_dates import is_lookback  # noqa: E402
 from kagkit.domain.derived import compute_fingerprint  # noqa: E402
 from kagkit.domain.lesson_files import LESSONS, is_lesson_file  # noqa: E402
-from kagkit.domain.lesson_fit import same_file  # noqa: E402
 from kagkit.domain.lesson_list import LessonList  # noqa: E402
-from kagkit.domain.log_lessons import (  # noqa: E402
-    Lessons,
-    clusters as lesson_clusters,
-    files_of,
-    fitting,
-    names_a_place,
-    render as render_lessons,
-    render_clusters,
-    render_index,
-)
+from kagkit.domain.lesson_page import MOST_LETTERS, MOST_SHOWN, many  # noqa: E402
+from kagkit.domain.lessons_shown import KEPT_DAYS  # noqa: E402
+from kagkit.domain.log_lessons import names_a_place  # noqa: E402
 from kagkit.domain.log_lines import AGENT, DECISION, DONE, GIT, HEADINGS, LESSON, PERSON, TODO, WrongLine, completed, given_line, is_day, shared, type_named  # noqa: E402
 from kagkit.domain.log_report import Reported, problems_of, render, week_of  # noqa: E402
 from kagkit.domain.model import Rows, SourceUnreachableError, StoreDivergedError, StoreUnreadableError  # noqa: E402
@@ -107,6 +97,8 @@ from scripts import answer as answer_script  # noqa: E402
 from scripts import init as init_script  # noqa: E402
 from scripts import peers as peers_script  # noqa: E402
 from scripts._filters import calendar_of  # noqa: E402
+from scripts._log_lessons import Asked, print_clusters, print_lessons, print_one  # noqa: E402
+from scripts._log_shared import checked_view, command as _command, rows_of, sources_of_lessons  # noqa: E402
 from scripts._terminal import somebody_there  # noqa: E402
 from scripts._wiring import (  # noqa: E402
     KBContext,
@@ -115,21 +107,18 @@ from scripts._wiring import (  # noqa: E402
     kb_or_exit,
     load_kb_context,
     make_evidence_adapters,
-    make_history,
     make_vcs_by_kind,
-    make_view,
 )
 from scripts.push_check import agrees, keep_push_check, missing_push_check  # noqa: E402
 
 ONLY_A_PERSON, PARTLY = 4, 5
-SHOWN = 3  # lessons at once: they are read in the middle of other work
+SHOWN = 3  # lessons for the files of a line that was just added: nobody asked for them
 MANY_BYTES = 1_000_000  # a file of lessons is read whole at each question, so it is told when it grows beyond this
 ALL = "all"  # `--project` of lessons that hold for every project
 PACK, NAME = "packs/work-log", "work"
 _FACTS = tuple(kind for kind in HEADINGS if kind != LESSON)  # a lesson says how to work; it comes when lessons are asked for
 _ANSWER_LEFT_OUT = "- 맞지만 자리가 없어 뺀 것:"  # how the answer begins its own count
 _LETTERS = "abcdefghijkmnpqrstuvwxyz23456789"  # without those that look alike
-_GENERIC_STEMS = frozenset({"init", "__init__", "main", "index", "test", "tests", "utils", "common", "config", "types", "models", "app", "cli"})
 
 
 class AskAPerson(Exception):
@@ -152,13 +141,6 @@ def _for_me_alone() -> Iterator[None]:
         yield
     finally:
         os.umask(before)
-
-
-def _command(*words: str) -> str:
-    said = as_commands_for(ROOT, "uv run scripts/log.py")
-    for word in words:
-        said += f" {quoted(word)}"
-    return said
 
 
 # ---- init ---------------------------------------------------------------------------------------
@@ -367,17 +349,8 @@ def _list_for_hook(ctx: KBContext, listed: LessonList) -> None:
 
 @contextlib.contextmanager
 def _rows(ctx: KBContext) -> Iterator[LogRows]:
-    """The rows as the answer reads them: the view that it keeps, not the dumps."""
-    with tempfile.TemporaryDirectory(prefix="kag-view-") as folder:
-        stores, cache, notes = make_view(ctx.cfg, ctx.kb_dir, Path(folder))
-        view, errors = open_view(
-            ctx.fs, ctx.codec, ctx.clock, ctx.pack, make_vcs_by_kind(ctx.kb_dir), make_evidence_adapters(ctx.kb_dir), kb_dir=str(ctx.kb_dir),
-            dump_dir=str(ctx.dump_dir), stores=stores, notes=notes, cache=cache, latest_sources=ctx.snapshotted, history=make_history(), peers=ctx.peers)
-        if view is None:
-            raise CannotIndex("; ".join(errors))
-        if not isinstance(view.full, SqliteStore):  # the log keeps its rows beside those of the wiki, in one file of SQLite
-            raise CannotIndex("the log can only be searched in a wiki that is kept in SQLite")
-        yield LogRows(Path(view.full.db_path))
+    with checked_view(ctx) as view:
+        yield rows_of(view.full)
 
 
 def _collect(ctx: KBContext, args: argparse.Namespace) -> int:
@@ -442,10 +415,6 @@ def _tell(all_of_it: _Done) -> int:
     return code or (0 if done.whole else PARTLY)
 
 
-def _many(number: int, what: str) -> str:
-    return f"{number} {what}{'' if number == 1 else 's'}"
-
-
 def _tell_lessons(found: LessonsIndexed, only: str = "") -> int:
     """All that begins like a lesson in these files is counted, or named with its line. `only`: the source that was just named."""
     for said in found.refused:
@@ -473,7 +442,7 @@ def _tell_source(one: FromFiles) -> None:
     new = f"{one.new} new{f', {one.changed} changed' if one.changed else ''}"
     stand = "stands in the log and is" if one.in_log == 1 else "stand in the log and are"
     again = f"; {one.in_log} of them also {stand} shown once" if one.in_log else ""
-    print(f"{'PARTLY' if one.left_out or one.not_read else 'ok'} log files: {shown(one.name)}: {_many(one.lessons, 'lesson')} in {_many(one.files, 'file')} "
+    print(f"{'PARTLY' if one.left_out or one.not_read else 'ok'} log files: {shown(one.name)}: {many(one.lessons, 'lesson')} in {many(one.files, 'file')} "
           f"({one.in_force} in force, {one.overruled} overruled), {new}{again}; {len(one.left_out)} left out")
 
 
@@ -509,7 +478,7 @@ def _add(ctx: KBContext, kb: str, kind: str, texts: list[str], on: date | None) 
         print(row)
     print(f"ok log add: {len(rows)} line(s) in {day}.md below {HEADINGS[kind]}; next: {_command('index')}")
     if files := list(dict.fromkeys(name for line in given for value in line.keys.get("files", ()) for name in _comma(value))):
-        _show_lessons(ctx, kb, files, "", None, SHOWN)
+        print_lessons(ctx, _folder(ctx), Asked(files=tuple(files), limit=SHOWN), now, more=_command("lessons", "--files", ",".join(files)), silent=True)
     return 0
 
 
@@ -911,11 +880,6 @@ def _repos(args: argparse.Namespace) -> int:
 # ---- files of lessons ---------------------------------------------------------------------------
 
 
-def _sources_of_lessons(ctx: KBContext) -> list[dict[str, Any]]:
-    with ctx.codec.look(str(ctx.dump_dir), "source") as unit:
-        return [raw for raw in own_sources(unit.find("source")) if raw["kind"] == LESSONS]
-
-
 def _place_of(ctx: KBContext, raw: Mapping[str, Any]) -> Path:
     return Path(source_place(raw, str(ctx.kb_dir), ctx.fs))
 
@@ -927,7 +891,7 @@ def _keep_source(ctx: KBContext, row: dict[str, Any], settings: dict[str, str]) 
 
 
 def _files(ctx: KBContext, args: argparse.Namespace) -> int:
-    sources = _sources_of_lessons(ctx)
+    sources = sources_of_lessons(ctx)
     if args.what in (None, "list"):
         return _list_files(ctx, sources)
     if args.what == "add":
@@ -952,7 +916,7 @@ def _list_files(ctx: KBContext, sources: list[dict[str, Any]]) -> int:
         name, place, settings = str(raw["name"]), _place_of(ctx, raw), json.loads(raw["settings_json"] or "{}")
         known = sum(one.startswith(f"{OF_A_FILE}{name}.") for one in ids)
         said = f"; taken out on {settings[REMOVED]}, not read" if REMOVED in settings else ""
-        print(f"{shown(name)}: {shown(place, 1000)}; {shown(settings.get('project') or 'all projects')}; {_many(known, 'lesson')}{said}")
+        print(f"{shown(name)}: {shown(place, 1000)}; {shown(settings.get('project') or 'all projects')}; {many(known, 'lesson')}{said}")
         if said:
             continue
         try:
@@ -1058,105 +1022,17 @@ def _add_files(ctx: KBContext, sources: list[dict[str, Any]], args: argparse.Nam
 # ---- lessons ------------------------------------------------------------------------------------
 
 
-def _by_no_person(fact: Mapping[str, Any]) -> bool:
-    return fact.get("confidence") == "heuristic" or fact.get("confidence") == "confirmed" and fact.get("confirmed_by") != PERSON
-
-
-def _lessons_of(ctx: KBContext, kb: str, files: list[str], project: str, found: list[str] | None) -> tuple[Lessons, list[str]]:
-    """The lessons that may fit and all that correct them, as their lines stand now, and those whose line says something else, or is gone."""
-    with _rows(ctx) as rows:
-        ids = set(found or [])
-        if files:
-            ids |= {i for i, held in rows.holding("files").items() if any(same_file(mine, asked) for mine in files_of({"files": held}) for asked in files)}
-        elif found is None:
-            ids = rows.named("project", project) if project else set(rows.holding("project"))
-        # The words of a lesson of a file (`lesson.`) stand in no row, so none of these lines could be written for it.
-        ids = {i for i, n in rows.nodes(ids).items() if n["type"] == LESSON and i.startswith("log.")}
-        ties = rows.corrections(ids)
-        attrs = {i: n["attrs"] for i, n in rows.nodes(ids.union(*ties)).items() if n["type"] == LESSON}
-    if not attrs:
-        return Lessons({}, {}, {}), []
-    named = ",".join(sorted(str(a["line_id"]) for a in attrs.values()))
-    packet = _packet(ctx, kb, ["--type", LESSON, "--where", f"line_id in {named}", "--sort", "day", "--desc"])
-    facts = {str(f["id"]): f for f in packet["facts"] if f["id"] in attrs}
-    proposed = {
-        new: old for new, old in ties
-        if new in facts and attrs.get(old, {}).get("corrected_by") != new and _by_no_person(facts[new])}
-    changed = dict.fromkeys(i for s in packet["stale"] if (i := str(s["id"]).removeprefix("node:")) in attrs)
-    return Lessons(facts, attrs, proposed, packet["unverified_badge"]), list(changed)
-
-
-def _look_again(attrs: Mapping[str, Any], own: OwnLog, now: str) -> list[str]:
-    """What a reader must know before trusting a lesson. Whether its files were compared is always said: silence would read as "still holds"."""
-    check, files = "아직 맞는지 확인하세요", files_of(attrs)
-    notes = [f"주의: {attrs['check_on']}에 다시 보기로 한 교훈입니다"] if str(attrs.get("check_on") or "9") <= now else []
-    name = str(attrs.get("repo") or attrs.get("project"))
-    repo = own.repo(name)
-    if not files:
-        return [*notes, "파일: 비교 안 함 (적힌 파일 없음)"]
-    if repo is None:
-        return [
-            *notes,
-            f"파일: 비교 안 함 (이 컴퓨터에 {name} 폴더가 등록되지 않음)",
-            f"등록: {_command('repos', 'add', '<folder>')}",
-        ]
-    try:
-        since = changed_since(repo.folder, files, str(attrs["day"]), _comma(str(attrs.get("commits") or "")))
-    except (OSError, RuntimeError, SourceUnreachableError):
-        return [*notes, f"파일: 비교 못 함 (등록된 {name} 폴더를 읽을 수 없음)"]
-    found = [*([f"적은 뒤 바뀜 ({', '.join(since.changed)})"] if since.changed else []), *([f"{name}에 없음 ({', '.join(since.gone)})"] if since.gone else [])]
-    return [*notes, f"파일: {'; '.join(found)}. {check}" if found else "파일: 적은 뒤 바뀐 커밋 없음"]
-
-
-def _lessons_with_status(ctx: KBContext, kb: str, files: list[str], project: str, words: str | None, limit: int) -> tuple[int, bool]:
-    """Prints them and returns `(how many fit, whether any matching lesson was stale/changed)`."""
-    found = None
-    if words:
-        with _only_with(words, ctx.pack.max_rows) as plan:
-            found = [str(f["id"]) for f in _page(kb, ["--type", LESSON, *plan])["facts"]]
-    lessons, changed = _lessons_of(ctx, kb, files, project, found)
-    if changed:
-        print(f"WARN log: {len(changed)} lesson(s) left out, their line changed or is gone ({', '.join(changed[:3])}): {_command('index')}", file=sys.stderr)
-    chosen = fitting(lessons, project=project, files=files, found=found, limit=limit)
-    now, own = _today(ctx).isoformat(), read_own_log()
-    for line in render_lessons(lessons, chosen[:limit], {one: _look_again(lessons.attrs[one], own, now) for one in chosen[:limit]}):
-        print(line)
-    if len(chosen) > limit:
-        print(f"{len(chosen) - limit} more: --limit {len(chosen)}")
-        for line in render_index(lessons, chosen[limit:]):
-            print(line)
-    return len(chosen), bool(changed)
-
-
-def _show_lessons(ctx: KBContext, kb: str, files: list[str], project: str, words: str | None, limit: int) -> int:
-    """Prints them and returns how many fit."""
-    return _lessons_with_status(ctx, kb, files, project, words, limit)[0]
-
-
 def _lessons(ctx: KBContext, kb: str, args: argparse.Namespace) -> int:
-    if args.clusters:
-        _say_not_indexed(ctx)
-        project = unicodedata.normalize("NFC", args.project or "")
-        lessons, changed = _lessons_of(ctx, kb, [], project, None)
-        if changed:
-            print(f"WARN log: {len(changed)} lesson(s) left out, their line changed or is gone ({', '.join(changed[:3])}): {_command('index')}", file=sys.stderr)
-        for line in render_clusters(lesson_clusters(lessons, project=project)):
-            print(line)
-        return 0
-    if not (args.words or args.files or args.project):
-        raise CannotIndex("say what the work is about: words, --files or --project")
+    project, folder, now = unicodedata.normalize("NFC", args.project or ""), _folder(ctx), _today(ctx)
+    if not (args.words or args.files or args.project or args.all or args.id or args.never_shown or args.clusters):
+        raise CannotIndex("say what the work is about: words, --files or --project; --all shows every lesson")
     _say_not_indexed(ctx)
-    project = unicodedata.normalize("NFC", args.project or "")
-    count, had_changed = _lessons_with_status(ctx, kb, args.files, project, args.words, args.limit)
-    if not count and not had_changed and args.files and not args.words:
-        stems = list(dict.fromkeys(
-            s for f in args.files
-            if len(s := Path(f.replace("\\", "/")).stem) >= 4 and s.casefold() not in _GENERIC_STEMS
-        ))
-        if stems and _show_lessons(ctx, kb, [], project, " ".join(stems), args.limit) > 0:
-            return 0
-    if not count:
-        print("no lesson fits")
+    if args.clusters:
+        print_clusters(ctx, folder, project)
+    elif args.id:
+        print_one(ctx, folder, args.id, now)
+    else:
+        print_lessons(ctx, folder, Asked(args.words or "", tuple(args.files), project, args.limit, args.never_shown, args.all), now)
     return 0
 
 
@@ -1276,12 +1152,16 @@ def _parser() -> argparse.ArgumentParser:
     ask.add_argument("--after", default=None, metavar="ID", help="the next page: what comes behind this row")
     ask.add_argument("--json", action="store_true")
     add_kb_option(ask, preview=True, what=which)
-    lessons = verbs.add_parser("lessons", help="what was learned about the files or words of the work at hand, in few lines; writes nothing")
+    lessons = verbs.add_parser("lessons", help="what was learned about the files or words of the work at hand, each lesson whole; changes no row and no file of lessons")
     lessons.add_argument("words", nargs="?", default=None, metavar="WORDS")
     lessons.add_argument("--files", type=_comma, default=[], metavar="F[,F]", help="the files that are to be changed")
-    lessons.add_argument("--project", default=None, help="only lessons of this project")
-    lessons.add_argument("--limit", type=_count, default=SHOWN, help=f"at most so many (default {SHOWN})")
-    lessons.add_argument("--clusters", action="store_true", help="show files or projects with >=3 active lessons (graduation candidates)")
+    lessons.add_argument("--project", default=None, help="only lessons of this project, and those of files for every project")
+    lessons.add_argument("--limit", type=_count, default=None, help=f"at most so many, however long they are (default {MOST_SHOWN} with {MOST_LETTERS} letters together)")
+    other = lessons.add_mutually_exclusive_group()
+    other.add_argument("--all", action="store_true", help="every lesson that is in force, the newest first")
+    other.add_argument("--id", default=None, metavar="ID", help="this one, also when it was overruled")
+    other.add_argument("--never-shown", action="store_true", help=f"those that this computer has not shown for {KEPT_DAYS} days")
+    other.add_argument("--clusters", action="store_true", help="show files or projects with >=3 active lessons (graduation candidates)")
     add_kb_option(lessons, preview=True, what=which)
     repos_parser = verbs.add_parser("repos", help="the clones on this computer that the log may look into")
     repos_parser.set_defaults(what="list")

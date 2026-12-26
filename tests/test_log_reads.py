@@ -105,9 +105,9 @@ class TestWhatAQuestionReads(test_log_ask.AskCase):
 
         with log._rows(log._open(str(self.kb), asks=True)) as rows, closing(sqlite3.connect(rows._path)) as conn:
             with mock.patch("sqlite3.connect", watched):
-                rows.nodes(["a", "b"]), rows.reviews(["a"]), rows.corrections(["a"]), rows.holding("area"), rows.named("area", "x")
+                rows.nodes(["a", "b"]), rows.reviews(["a"]), rows.corrections(["a"]), rows.holding("area")
             statements = [said for said in ran if said.startswith("SELECT")]
-            self.assertEqual(len(statements), 6)
+            self.assertEqual(len(statements), 5)
             for asked in statements:
                 steps = [r[3] for r in conn.execute("EXPLAIN QUERY PLAN " + asked)]
                 with self.subTest(asked=asked):

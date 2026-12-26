@@ -75,10 +75,6 @@ class LogRows:
         query = _ATTR.select(_ATTR.c.node_id, _ATTR.c.val).where(_ATTR.c.field == field)
         return {str(row["node_id"]): str(row["val"]) for row in self._asked(query)}
 
-    def named(self, field: str, value: str) -> set[str]:
-        query = _ATTR.select(_ATTR.c.node_id).where((_ATTR.c.field == field) & (_ATTR.c.val == value))
-        return {str(row["node_id"]) for row in self._asked(query)}
-
 
 def _state_of(file: Path) -> list[int]:
     now = file.stat()

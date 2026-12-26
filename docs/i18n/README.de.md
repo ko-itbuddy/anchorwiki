@@ -75,12 +75,12 @@ anc link add rule.refund_api team-docs rule.refund_policy --rel refers_to
 
 ## Kern 2 · Selbstverbesserungs-Schleife gegen teure Nachtschichten (`anc log`)
 
-**Statt über Nacht 100k+ Tokens in die falsche Richtung zu verbrennen, sind 0,5 Sekunden und ein paar hundert Tokens vor dem Edit deutlich günstiger und schneller.**
+**Statt über Nacht 100k+ Tokens in die falsche Richtung zu verbrennen, ist ein Blick in die Lehren vor dem Edit deutlich günstiger und schneller.**
 
 | Ohne `anc log` | Mit der `anc log`-Schleife |
 |---|---|
-| 1. Überspringt frühere Lehren zum „Tokens sparen“ | 1. Ruft `anc log lessons --files <Pfade>` in **0,5 s** auf |
-| 2. Tappt erneut in dieselbe Falle wie letzte Woche | 2. Lädt **standardmäßig bis zu 3 vollständige Lehren (`--limit`, progressive Offenlegung)** |
+| 1. Überspringt frühere Lehren zum „Tokens sparen“ | 1. Ruft zuerst `anc log lessons --files <Pfade>` auf |
+| 2. Tappt erneut in dieselbe Falle wie letzte Woche | 2. Lädt **nur die Lehren zu diesen Dateien, vollständig und im Wortlaut** |
 | 3. Verwirft am Morgen eine ganze Nacht Arbeit | 3. Startet ab dem ersten Zug in die richtige Richtung |
 
 ```sh
@@ -103,7 +103,7 @@ Erfasst Korrekturen und wiederholte Fehler automatisch, erlaubt keine Selbstfrei
 | **Belege & Halluzinationen** | Manuelle Links | Vermutungen möglich | „Nahe“ Chunks | Prompt-abhängig | **`Datei:Zeile` + `미확인`/`gap`** |
 | **Aktualität** | Sofort veraltet | Bis Re-Index | Alt/Neu gemischt | Manuell | **SHA-256 ohne KI nebeneinander** |
 | **Multi-Repo + Tickets/UI** | Getrennt | Meist 1 Repo | Nur Code | Ordnernotizen | **Multi-Git + Figma·Confluence·Jira** |
-| **Lehren / Lernkurve** (episodisches & prozedurales Gedächtnis) | Manuell | Keine | Keine | Wächst unbegrenzt | **`anc log lessons`: standardmäßig bis zu 3 Volltreffer (`--limit`, progressive Offenlegung) + Drift-Warnung** |
+| **Lehren / Lernkurve** (episodisches & prozedurales Gedächtnis) | Manuell | Keine | Keine | Wächst unbegrenzt | **`anc log lessons`: jeder Treffer vollständig, nicht Gezeigtes wird gezählt + Drift-Warnung** |
 
 **Ehrliche Abgrenzung:** ideal für Entwicklerteams und KI-Agenten, die täglich Code, Regeln und Entscheidungen mit harten Belegen prüfen. Für nicht-technische Portale passen Notion/Confluence, für schnelles Stöbern in Open Source Cloud-KI-Wikis besser. Nicht unterstützte Sprachen und dynamisches SQL bleiben `gap`/`unknown`.
 

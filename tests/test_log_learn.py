@@ -80,7 +80,7 @@ class TestLearn(LogCase):
         out = self.learn()
         self.assertIn("nothing stored", out)
         self.assertIn("taken out", out)
-        self.assertIn("no lesson fits", self.lessons("--project", "shop"))
+        self.assertIn("0 lessons in 0 files.", self.lessons("--project", "shop"))
 
     def test_values_and_personal_data_are_refused_and_not_repeated(self) -> None:
         for bad in ("password = 'hunter22x'", "010-2345-6789", "someone@shop.co.kr"):
