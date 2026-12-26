@@ -87,6 +87,7 @@ def _setup_wiki_repo(top: Path, *, at_root: bool = False, with_sql: bool = False
     kb = local if at_root else local / "kb"
     (kb / "dumps").mkdir(parents=True, exist_ok=True)
     (kb / "kb.toml").write_text(KB_TOML, encoding="utf-8")
+    (kb / ".gitignore").write_text(".state/\nkb.db\nkb.db-*\n", encoding="utf-8")
     if with_sql:
         _write_rows(
             kb,
