@@ -6,14 +6,12 @@ The programs planted here only write a marker file. A control shows that the tra
 from __future__ import annotations
 
 import ast
-import ntpath
 import os
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
-from types import SimpleNamespace
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -21,7 +19,6 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402, F401 - settings of its own
-from kagkit.adapters.system import on_path as module  # noqa: E402
 from kagkit.adapters.system.on_path import FULL_FOLDERS, leave_out_the_open_folder, on_path  # noqa: E402
 from kagkit.adapters.program import shim_is_safe  # noqa: E402
 from scripts import anc  # noqa: E402
@@ -94,10 +91,9 @@ class OpenFolderTest(unittest.TestCase):
         """Read with the rules of Windows on every system."""
         for given, left in ((r'"C:\Program Files\nodejs";;.;bin;\tools;D:here;C:\real', r"C:\Program Files\nodejs;C:\real"), (".;bin", r"C:\Windows\System32"), ("", r"C:\Windows\System32")):
             with self.subTest(given=given):
-                windows = SimpleNamespace(name="nt", path=ntpath, pathsep=";", defpath=ntpath.defpath, environ={"PATH": given, "SystemRoot": r"C:\Windows"})
-                with mock.patch.object(module, "os", windows):
-                    leave_out_the_open_folder()
-                self.assertEqual(windows.environ["PATH"], left)
+                with mock.patch.dict(os.environ, PATH=given, SystemRoot=r"C:\Windows"):
+                    leave_out_the_open_folder(windows=True)
+                    self.assertEqual(os.environ["PATH"], left)
 
     @unittest.skipIf(WINDOWS, "Windows has its own starter")
     def test_every_shell_leaves_the_same_folders(self) -> None:

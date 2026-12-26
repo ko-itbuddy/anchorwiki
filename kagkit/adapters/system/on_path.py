@@ -37,13 +37,15 @@ def on_path(name: str) -> str | None:
     return None
 
 
-def leave_out_the_open_folder() -> None:
+def leave_out_the_open_folder(windows: bool | None = None) -> None:
     """For this process and all that it starts."""
+    windows = windows_or_here(windows)
+    paths = ntpath if windows else posixpath
     os.environ["NoDefaultCurrentDirectoryInExePath"] = "1"  # read by cmd.exe
     if (path := os.environ.get("PATH")) is not None:
         # An empty PATH would mean the open folder again, and `os.defpath` of Windows names it.
-        system = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32") if windows_or_here() else os.defpath
-        os.environ["PATH"] = os.pathsep.join(filter(is_full, entries(path))) or system
+        system = paths.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32") if windows else posixpath.defpath
+        os.environ["PATH"] = paths.pathsep.join(folder for folder in entries(path, windows) if is_full(folder, windows)) or system
 
 
 def entries(path: str, windows: bool | None = None) -> list[str]:
