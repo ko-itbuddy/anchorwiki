@@ -274,6 +274,7 @@ files = [
     "test_own_reader",
     "test_plain_code",
     "test_proof",
+    "test_negative_proof",
     "test_read_first",
     "test_refused_files",
     "test_same_name",
