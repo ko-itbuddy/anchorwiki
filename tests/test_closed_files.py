@@ -23,6 +23,7 @@ from kagkit.domain.not_seen import INSTEAD, ClosedByName
 from scripts import add_source, answer, build, check, ddl, extract, fetch, ingest, init, map as map_script, query, record, refresh, review, sync, update
 from tests.living_codec import passages_here, rows_here
 from tests.test_peers import run
+from tests.links_here import LINKS, NO_LINKS
 
 HIDDEN = "heron"  # no key by its look; only the name of the file says that nobody may read it
 CONF, NOTE, DATA, TABLES = "conf/shed.key", "id_rsa.md", "credentials.json", "secret_tables.sql"
@@ -97,7 +98,7 @@ class TestEveryReader(unittest.TestCase):
         self.assertEqual(vcs.show(self.src, "", OPEN), "BIRD=\n")
         self.assertEqual(vcs.show(self.src, "", CODE), JAVA)
 
-    @unittest.skipIf(os.name == "nt", "a link needs a right of its own there")
+    @unittest.skipUnless(LINKS, NO_LINKS)
     def test_a_link_to_it_gives_no_text(self) -> None:
         (self.folder / "plain.txt").symlink_to(CONF)
         with self.assertRaises(ClosedByName):
