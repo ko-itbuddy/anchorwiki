@@ -69,8 +69,6 @@ def _holds(said: ast.expr, name: str, platform: str) -> bool | None:
         return None if inner is None else not inner
     if isinstance(said, ast.Name) and said.id == "WINDOWS":
         return name == "nt"
-    if isinstance(said, ast.Name) and said.id == "CLOSES":  # whether chmod keeps somebody out
-        return False if name == "nt" else None
     if isinstance(said, ast.Call) and ast.unparse(said.func) == "hasattr" and "os" in ast.unparse(said.args[0]):
         return False if name == "nt" else True
     if isinstance(said, ast.Call) and ast.unparse(said.func) == "hasattr" and "signal" in ast.unparse(said.args[0]):

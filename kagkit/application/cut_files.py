@@ -21,8 +21,8 @@ from kagkit.domain.chunking import (
     says_something,
 )
 from kagkit.domain.documents import DOCUMENT, FILE_HASH
-from kagkit.domain.model import Anchor, Locator, Rows, Source, canonical_json
-from kagkit.domain.not_seen import FOLDER_CLOSED, SOURCES_SHOWN, ClosedByName, closed_name, why_unreadable
+from kagkit.domain.model import Anchor, Locator, Rows, Source, canonical_json, unsafe_relpath
+from kagkit.domain.not_seen import FOLDER_CLOSED, NAME_OF_ANOTHER_PLACE, SOURCES_SHOWN, ClosedByName, closed_name, why_unreadable
 from kagkit.domain.now_reading import one_by_one
 from kagkit.domain.pack_schema import ChunkerRule, Pack
 from kagkit.domain.paper_files import title_and_version
@@ -211,6 +211,9 @@ def cut_files(
     closed: list[str] = []
     _confirm_code(cutting, at, [file for file, rule in chosen if rule.strategy == "code_symbols"])
     for file, rule in one_by_one(chosen, src.name):
+        if unsafe_relpath(file):
+            cutting.unread[(src.name, file)] = NAME_OF_ANOTHER_PLACE
+            continue
         try:
             text = at.text(file)
         except ClosedByName:

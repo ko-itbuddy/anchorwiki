@@ -5,7 +5,6 @@ from __future__ import annotations
 import contextlib
 import io
 import json
-import os
 import sys
 import tempfile
 import unittest
@@ -27,6 +26,7 @@ from scripts import add_source, answer, build, check, fetch, init, migrate, reco
 from scripts._wiring import load_kb_context, make_evidence_adapters  # noqa: E402
 from test_source_dates import git  # noqa: E402
 from tests.living_codec import read_rows, write_rows  # noqa: E402
+from tests.links_here import LINKS, NO_LINKS  # noqa: E402
 
 RULE = "The fee is 3000."
 
@@ -263,7 +263,7 @@ class OtherWaysTest(NoteCase):
                 self.rows()
             self.assertNotIn("private", str(caught.exception))
 
-    @unittest.skipIf(os.name == "nt", "a link needs a right of its own there")
+    @unittest.skipUnless(LINKS, NO_LINKS)
     def test_a_link_in_place_of_the_notes_is_refused(self) -> None:
         (self.root / "mine").write_text("private", encoding="utf-8")
         (self.kb / "dumps" / "note.sql").symlink_to(self.root / "mine")

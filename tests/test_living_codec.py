@@ -39,6 +39,7 @@ from kagkit.domain.peers import Identity, ListedKB  # noqa: E402
 from tests.living_codec import said_by_files  # noqa: E402
 from tests.rows_contract import A, B, CLOCK, D, PACK, SEED, node  # noqa: E402
 from tests.test_files_opened import reading  # noqa: E402
+from tests.links_here import LINKS, NO_LINKS  # noqa: E402
 
 
 class _Wiki(unittest.TestCase):
@@ -177,7 +178,7 @@ class TestWithoutItsDatabase(_Wiki):
         with self.codec(self.cache).look(self.dir) as unit:
             self.assertEqual(unit.find("review"), [])
 
-    @unittest.skipIf(os.name == "nt", "a link needs a right of its own here")
+    @unittest.skipUnless(LINKS, NO_LINKS)
     def test_a_file_that_is_a_link_is_refused(self) -> None:
         path, elsewhere = Path(self.dir) / "node.sql", self.home / "elsewhere.sql"
         for folder in (self.cache, None):

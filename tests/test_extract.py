@@ -133,6 +133,48 @@ class TestExtract(unittest.TestCase):
         self.assertEqual(new_id("function", "a/b|c", "d:e.py", "f"), "fn.a%2Fb%7Cc/d%3Ae.py::f")
         self.assertEqual(search_text("fn.alpha/src/store.py::Cat.save"), "store Cat.save")
 
+    def test_python_docstrings_are_marked_and_reviewed_rows_wait_for_code_changes(self) -> None:
+        source = (
+            '"""Store module."""\n\n'
+            'def keep_confirmed():\n    """Saves confirmed row."""\n    return 1\n\n'
+            'def keep_refuted():\n    """Saves refuted row."""\n    return 2\n\n'
+            'def fresh():\n    """Fresh summary."""\n    return 3\n'
+        )
+        commit(self.repo, {"docs.py": source})
+        self.kb.extract()
+        nodes = {n["id"]: n for n in self.kb.rows().table("node")}
+        mod_id = "mod.alpha/docs.py"
+        confirmed_id = "fn.alpha/docs.py::keep_confirmed"
+        refuted_id = "fn.alpha/docs.py::keep_refuted"
+        fresh_id = "fn.alpha/docs.py::fresh"
+        self.assertEqual(nodes[mod_id]["summary"], "Module docs.py /** Store module. */")
+        self.assertEqual(nodes[fresh_id]["summary"], "function fresh in docs.py /** Fresh summary. */")
+
+        # Simulate pre-existing tool rows written with bare docstrings before this change.
+        rows = self.kb.rows()
+        rows.upsert("node", dict(nodes[confirmed_id], summary="Saves confirmed row.", origin="extract", confidence="heuristic"))
+        rows.upsert("node", dict(nodes[refuted_id], summary="Saves refuted row.", origin="extract", confidence="heuristic"))
+        self.kb.codec.write(self.kb.dumps, rows)
+        self.kb.review(f"node:{confirmed_id}", verdict="pass")
+        self.kb.promote(f"node:{confirmed_id}")
+        self.kb.review(f"node:{refuted_id}", verdict="refuted")
+
+        # Re-extracting unchanged code keeps reviewed wording and verdicts intact.
+        self.kb.extract()
+        nodes = {n["id"]: n for n in self.kb.rows().table("node")}
+        self.assertEqual(nodes[confirmed_id]["summary"], "Saves confirmed row.")
+        self.assertEqual(nodes[confirmed_id]["confidence"], "confirmed")
+        self.assertEqual(nodes[refuted_id]["summary"], "Saves refuted row.")
+
+        # Once the code changes, summaries move to the marked comment form.
+        changed = source.replace("return 1", "return 10").replace("return 2", "return 20")
+        commit(self.repo, {"docs.py": changed})
+        self.kb.extract()
+        nodes = {n["id"]: n for n in self.kb.rows().table("node")}
+        self.assertEqual(nodes[confirmed_id]["summary"], "function keep_confirmed in docs.py /** Saves confirmed row. */")
+        self.assertEqual(nodes[confirmed_id]["confidence"], "heuristic")
+        self.assertEqual(nodes[refuted_id]["summary"], "function keep_refuted in docs.py /** Saves refuted row. */")
+
 
 if __name__ == "__main__":
     unittest.main()

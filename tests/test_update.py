@@ -39,6 +39,7 @@ from test_map_kb import API, WEB, KbCase, git, run  # noqa: E402
 from test_map_write import CLOCK, PACK, commit  # noqa: E402
 from test_route_map import NEEDS_PARSERS  # noqa: E402
 from tests.hashes import read_of, sha_of  # noqa: E402
+from tests.closed_here import CLOSES, NEVER_CLOSED, open_again, shut  # noqa: E402
 
 SIDE_FILES = [f"{table}.sql" for table in SIDE_SPECS]
 TOOL = "def rate(x):\n    return x\n\n\ndef total(x):\n    return rate(x)\n"
@@ -345,20 +346,20 @@ class TestUpdate(KbCase):
         self.assertNotIn("NOT UP TO DATE", self.update()[0])
         self.assertIn("to read again: none", self.update()[0])
 
-    @unittest.skipIf(os.name == "nt" or getattr(os, "geteuid", lambda: 1)() == 0, "needs files that cannot be read")
+    @unittest.skipUnless(CLOSES, NEVER_CLOSED)
     def test_an_unreadable_file_keeps_its_pieces(self) -> None:
         more = self.root / "docs" / "more.md"
         more.write_text("# More\n\nOne.\n", encoding="utf-8")
         self.update()
         guide = self.root / "docs" / "guide.md"
-        guide.chmod(0)
-        self.addCleanup(guide.chmod, 0o600)
+        shut(guide)
+        self.addCleanup(open_again, guide)
         more.write_text("# More\n\nTwo.\n", encoding="utf-8")
         out, _ = self.update(code=1)
         self.assertIn("guide.md cannot be read", self.failed(out)["docs (ingest)"])
         texts = {c["text"] for c in rows_here(self.kb).table("chunk") if c["source"] == "docs"}
         self.assertEqual(texts, {"The window is thirty days.", "Two."})
-        guide.chmod(0o600)
+        open_again(guide)
         self.assertNotIn("NOT UP TO DATE", self.update()[0])
 
     def test_a_source_that_is_away_and_one_that_breaks_a_step(self) -> None:
