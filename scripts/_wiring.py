@@ -704,6 +704,10 @@ def make_connector(kind: str) -> Any:
         from kagkit.adapters.connectors.jira import JiraConnector
 
         return JiraConnector(image_cache=cache)
+    if kind == "github":
+        from kagkit.adapters.connectors.github import GitHubConnector
+
+        return GitHubConnector(image_cache=cache)
     raise ValueError(f"unsupported connector: {kind!r}")
 
 
