@@ -20,6 +20,8 @@ import warnings
 from collections.abc import Iterator
 from pathlib import Path
 
+from tests import TELLS_WHERE
+
 ROOT = Path(__file__).resolve().parents[1]
 OWN_PROCESS = "KAG_TESTS_OWN_PROCESS"
 # They look at their arguments as soon as they are read, or are what another program starts (a hook).
@@ -32,7 +34,7 @@ CONTAINERS = (
     "kagkit.adapters.state_lock._CLOSED",
     "kagkit.adapters.vcs.git_env._PROGRAMS_OF_GIT",
     "kagkit.adapters.vcs.inside._TOLD",
-    "kagkit.adapters.vcs.names_here._NOT_HELD",
+    "kagkit.adapters.system.names_here._NOT_HELD",
     "kagkit.adapters.vcs.server_turns._said",
     "kagkit.domain.now_reading._watchers",
     "scripts._wiring._SNAPSHOTTERS",
@@ -50,7 +52,7 @@ def needs_own_process(script: str) -> bool:
         os.environ.get(OWN_PROCESS) == "1"
         or script in ALWAYS_OWN_PROCESS
         or threading.current_thread() is not threading.main_thread()
-        or threading.active_count() > 1
+        or any(thread is not threading.current_thread() and thread.name != TELLS_WHERE for thread in threading.enumerate())
     )
 
 

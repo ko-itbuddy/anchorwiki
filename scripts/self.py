@@ -36,10 +36,11 @@ stop_if_too_old("self")  # before an import that such a Python cannot do
 
 from kagkit import __version__  # noqa: E402
 from kagkit.adapters import installation  # noqa: E402
-from kagkit.adapters.on_path import on_path  # noqa: E402
 from kagkit.adapters.plugin_sync import PluginSyncResult, sync_installed_plugins  # noqa: E402
 from kagkit.adapters.program import installed_plugins, kind_of, program_line, shim_target  # noqa: E402
 from kagkit.adapters.projection.plugin_proj import REPO_URL  # noqa: E402
+from kagkit.adapters.system.kind import windows_shells  # noqa: E402
+from kagkit.adapters.system.on_path import on_path  # noqa: E402
 from kagkit.adapters.vcs.trust import shown  # noqa: E402
 from kagkit.domain.told import one_line  # noqa: E402
 from scripts._output import plain_output  # noqa: E402
@@ -75,7 +76,7 @@ def _ps_args(args: tuple[str, ...]) -> list[str]:
 
 def _install(home: Path, *args: str) -> str:
     """Runs install.ps1 on Windows or install.sh on POSIX and gives what it printed."""
-    if os.name == "nt":
+    if windows_shells():
         shell = on_path("pwsh") or on_path("powershell.exe") or on_path("powershell")
         if not shell:
             raise _Stopped("no PowerShell executable was found in PATH. Nothing was changed.")
@@ -92,7 +93,7 @@ def _install(home: Path, *args: str) -> str:
         stdin=subprocess.DEVNULL, capture_output=True, encoding="utf-8", errors="replace", check=False,
     )
     if done.returncode:
-        script = "install.ps1" if os.name == "nt" else "install.sh"
+        script = "install.ps1" if windows_shells() else "install.sh"
         raise _Stopped(done.stderr.strip() or f"{script} ended with {done.returncode}")
     return done.stdout.strip()
 

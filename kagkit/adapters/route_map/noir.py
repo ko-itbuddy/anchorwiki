@@ -17,7 +17,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
-from kagkit.adapters.on_path import on_path
+from kagkit.adapters.system.on_path import on_path
 from kagkit.domain.code_files import first_code
 from kagkit.domain.route_map import ANY_VERB, PARAM, Gap, Route, split_path
 from kagkit.domain.route_map import Path as Address

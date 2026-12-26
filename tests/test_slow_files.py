@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import json
 import os
 import re
 import subprocess
@@ -23,6 +24,7 @@ from kagkit.domain.now_reading import one_by_one, unwatch, watch
 from kagkit.domain.route_map import MapConfig
 from scripts import add_source, extract, fetch, ingest, init, update
 from scripts import map as map_command
+from tests import in_program, tell_where
 from tests.test_peers import run
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -159,6 +161,22 @@ class SlowFilesTest(unittest.TestCase):
                 break
             time.sleep(1.2)
         self.assertEqual((told.getvalue(), threading.active_count()), ("", before))
+
+    def test_where_a_long_test_stands_is_read_by_python_itself(self) -> None:
+        """`faulthandler` reads the frames of a running thread without waiting for it, and has ended whole test runs."""
+        class Told(io.StringIO):
+            def flush(self) -> None:
+                if self.getvalue().count("still running") >= 3:
+                    stop.set()
+
+        stop, told = threading.Event(), Told()
+        teller = threading.Thread(target=tell_where, args=(told, 0.001, stop))
+        teller.start()
+        while not stop.is_set():
+            json.loads(json.dumps(list(range(50))))
+        teller.join()
+        self.assertIn("test_where_a_long_test_stands_is_read_by_python_itself", told.getvalue())
+        self.assertFalse(in_program.needs_own_process("query"), "the thread that tells must not send each command to a process of its own")
 
     def test_a_file_with_too_many_names_within_names_is_named(self) -> None:
         self.kb("code-repo", "code", {

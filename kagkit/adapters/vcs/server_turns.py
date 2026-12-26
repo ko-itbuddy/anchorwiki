@@ -26,7 +26,7 @@ from pathlib import Path
 from typing import IO, Any
 
 from kagkit.adapters.cache._paths import default_cache_dir
-from kagkit.adapters.file_lock import try_lock
+from kagkit.adapters.system.file_lock import try_lock
 from kagkit.domain.git_address import SCHEMES, parts_of
 from kagkit.domain.signs import is_number
 from kagkit.domain.steps import in_step, step

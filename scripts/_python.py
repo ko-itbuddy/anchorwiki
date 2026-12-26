@@ -21,7 +21,7 @@ def packages_missing() -> str:
     """What to say to a Python that lacks the packages of `uv.lock`, "" for one that has them."""
     if find_spec("peewee") and find_spec("pydantic"):
         return ""
-    from kagkit.adapters.on_path import on_path  # not at the top, where an older Python would load it
+    from kagkit.adapters.system.on_path import on_path  # not at the top, where an older Python would load it
     from kagkit.adapters.parser_packages import certificate_advice, missing
     from kagkit.adapters.program import kind_of, starter
 

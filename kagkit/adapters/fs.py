@@ -15,9 +15,10 @@ from os.path import exists, isdir, isfile  # those of Path stop with an error be
 from pathlib import Path
 from typing import Any
 
-from kagkit.adapters.any_link import is_link
+from kagkit.adapters.system.any_link import is_link
 from kagkit.adapters.cache._paths import NO_WRITING, default_cache_dir, kept_name
-from kagkit.adapters.file_lock import take_lock
+from kagkit.adapters.system.file_lock import take_lock
+from kagkit.adapters.system.may_open import can_enter, can_list
 from kagkit.adapters.peers import identity_lines
 from kagkit.adapters.vcs.inside import KB_FOLDERS, inside, refuse_kb_link
 from kagkit.adapters.vcs.trust import in_powershell, quoted, shown
@@ -37,20 +38,6 @@ def is_closed(place: Path) -> bool:
     except (OSError, ValueError):
         return False
     return not within_reach(place)
-
-
-def can_list(folder: Path) -> bool:
-    """Tried, not asked: on Windows `os.access` looks at no rule of a folder and always says yes."""
-    try:
-        with os.scandir(folder):
-            return True
-    except OSError:
-        return False
-
-
-def can_enter(folder: Path) -> bool:
-    """False on Windows, where nothing tells it of a folder that cannot be listed."""
-    return os.name != "nt" and os.access(folder, os.X_OK)
 
 
 def within_reach(place: Path) -> bool:

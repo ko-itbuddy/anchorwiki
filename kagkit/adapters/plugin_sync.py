@@ -10,8 +10,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from kagkit.adapters.installation import SHIPPED
-from kagkit.adapters.on_path import on_path
 from kagkit.adapters.program import installed_plugins
+from kagkit.adapters.system.on_path import on_path
 from kagkit.domain.shell_words import quoted
 
 _SKIP_DIRS = frozenset({".git", ".venv", "__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache", ".state", "node_modules"})

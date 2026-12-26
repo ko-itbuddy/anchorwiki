@@ -18,7 +18,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402, F401 - settings of its own
-from kagkit.adapters.change_time import changed_ns  # noqa: E402
+from kagkit.adapters.system.change_time import changed_ns  # noqa: E402
 from kagkit.adapters.store import stamps  # noqa: E402
 from kagkit.adapters.store.file_tables import DumpFile, keep_stamps  # noqa: E402
 from kagkit.adapters.store.rows import Writing, make_tables  # noqa: E402

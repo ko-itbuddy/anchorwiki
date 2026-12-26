@@ -15,7 +15,7 @@ from typing import Any
 from kagkit.adapters.cache.image_cache import DesignImageCache
 from kagkit.adapters.connectors._http import NotSetUp, ServiceRefused
 from kagkit.adapters.connectors._unit import refuse, written
-from kagkit.adapters.on_path import on_path
+from kagkit.adapters.system.on_path import on_path
 from kagkit.domain.design_unit import (
     MAX_UNIT_DIMENSION_PX,
     DesignUnitSpec,

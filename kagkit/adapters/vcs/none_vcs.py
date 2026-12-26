@@ -8,9 +8,10 @@ from collections.abc import Iterator
 from os.path import exists, isdir, isfile  # those of Path stop with an error below a closed folder
 from pathlib import Path
 
-from kagkit.adapters.any_link import is_link
-from kagkit.adapters.fs import can_list, is_closed
-from kagkit.adapters.vcs import names_here
+from kagkit.adapters.fs import is_closed
+from kagkit.adapters.system import names_here
+from kagkit.adapters.system.any_link import is_link
+from kagkit.adapters.system.may_open import can_list
 from kagkit.adapters.vcs.inside import inside
 from kagkit.adapters.vcs.source_files import read_text
 from kagkit.domain.model import Source
