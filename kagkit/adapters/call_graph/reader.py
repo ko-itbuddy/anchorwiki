@@ -13,6 +13,7 @@ from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from enum import Enum
 
+from kagkit.adapters.call_graph.csharp_calls import CSharpCallReader
 from kagkit.adapters.call_graph.receivers import Receivers
 from kagkit.adapters.call_graph.receivers_java import JavaReceivers
 from kagkit.adapters.call_graph.receivers_php import PhpReceivers
@@ -655,4 +656,4 @@ class AngularTemplateReader(_Reader):
         return [replace(f, symbols=()) for f in facts if f.refs or f.calls_read]
 
 
-READERS = (JavaCallReader, TsFunctionCallReader, AngularTemplateReader, PhpCallReader, PythonCallReader)
+READERS = (JavaCallReader, TsFunctionCallReader, AngularTemplateReader, PhpCallReader, PythonCallReader, CSharpCallReader)

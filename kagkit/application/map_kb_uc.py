@@ -54,8 +54,8 @@ _OTHER_PLACE = "no such name in this source"  # reason of the call readers: a li
 # No definition can be offered for these: a parameter or a field was found, or the class of the
 # receiver is known and shows no such member.
 _NOTHING_TO_OFFER = ("not a function of this source", "its class shows no such member")
-_LEADS_OUT = ("requests", _CALLS, "overrides", USES_COMPONENT)
-_REL_OF_FACT = {"calls": "calls", "implements": "overrides", USES_COMPONENT: USES_COMPONENT}
+_LEADS_OUT = ("requests", _CALLS, "overrides", USES_COMPONENT, "imports")
+_REL_OF_FACT = {"calls": "calls", "implements": "overrides", USES_COMPONENT: USES_COMPONENT, "imports": "imports"}
 # Reader reason -> gap reason of the pack. Every other call reason is `url-dynamic`, every other
 # route reason `path-not-literal`.
 _ROUTE_REASONS = {
@@ -382,7 +382,7 @@ class _Translator:
             for ref in item.refs:
                 target = places.get(ref.target) if ref.target else None
                 component = ref.rel == USES_COMPONENT
-                if component and ref.target and not ref.target[1]:  # a component that is a whole file
+                if (component or ref.rel == "imports") and ref.target and not ref.target[1]:  # a component or asset that is a whole file
                     target = self._place(*self._file(name, ref.target[0]))
                 if component and target is None:
                     if ref.target is None and ref.reason == _OTHER_PLACE:

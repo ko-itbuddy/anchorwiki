@@ -23,7 +23,7 @@ MASK = "[masked]"
 
 _CODE_EXTENSIONS = (
     ".py", ".js", ".jsx", ".ts", ".tsx", ".java", ".kt", ".go", ".rs", ".rb",
-    ".php", ".swift", ".c", ".h", ".cpp", ".cs", ".html",
+    ".php", ".swift", ".c", ".h", ".cpp", ".cs", ".meta", ".unity", ".prefab", ".asset", ".html",
 )
 
 # A key ends with the keyword: `db_password` counts, `password_path` and `max_tokens` do not.

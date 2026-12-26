@@ -122,7 +122,7 @@ class Workspace:
         for name, content in files.items():
             if _inside(posixpath.normpath(name)) and not name.endswith(".json"):
                 self._write(name, content)
-        layout = {"java": self._java, "typescript": self._typescript, "angular": self._angular}
+        layout = {"java": self._java, "typescript": self._typescript, "angular": self._angular, "csharp": self._csharp}
         try:
             layout.get(language, lambda: None)()  # Python and PHP need only their files
         except MissingParsers as error:  # without them the layout of a server cannot be made
@@ -195,6 +195,15 @@ class Workspace:
                 "include": ["./**/*", f"{up}/{STUB_DIR}/*.d.ts"],
                 "angularCompilerOptions": {"strictTemplates": True},
             }))
+
+    def _csharp(self) -> None:
+        if any(name.endswith(".csproj") for name in self.files):
+            return
+        self._write(
+            "AnchorWiki.csproj",
+            '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net10.0</TargetFramework>'
+            "<EnableDefaultCompileItems>true</EnableDefaultCompileItems></PropertyGroup></Project>\n",
+        )
 
     def _java(self) -> None:
         for stub in sorted((_STUBS / "java").rglob("*.java")):

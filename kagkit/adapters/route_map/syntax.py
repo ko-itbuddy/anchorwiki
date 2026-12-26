@@ -22,6 +22,7 @@ class ParseFailed(ValueError):
 def _parser(grammar: str) -> Any:
     try:
         import tree_sitter
+        import tree_sitter_c_sharp
         import tree_sitter_html
         import tree_sitter_java
         import tree_sitter_php
@@ -29,6 +30,7 @@ def _parser(grammar: str) -> Any:
     except ImportError as error:
         raise MissingParsers(f"parsers are not installed ({error.name}); run with `uv run --extra map`") from error
     language = {
+        "csharp": tree_sitter_c_sharp.language,
         "html": tree_sitter_html.language,
         "java": tree_sitter_java.language,
         "php": tree_sitter_php.language_php,
