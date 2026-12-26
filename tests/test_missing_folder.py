@@ -73,20 +73,24 @@ class MovedAwayTest(unittest.TestCase):
 
     def test_only_what_was_read_is_called_checked(self) -> None:
         stamp = self.kb / ".state" / "fetch-stamp.json"
-        at = (datetime.now(timezone.utc) - timedelta(minutes=5, seconds=5)).isoformat()
-        stamp.write_text(json.dumps({"code": at, "notes": at}), encoding="utf-8")
+
+        def said() -> object:  # the clock starts anew each time, so a slow computer does not come to the sixth minute
+            at = (datetime.now(timezone.utc) - timedelta(minutes=5, seconds=5)).isoformat()
+            stamp.write_text(json.dumps({"code": at, "notes": at}), encoding="utf-8")
+            return self.said()
+
         both = "code from this machine, last checked 5 minutes ago; notes from this machine, last checked 5 minutes ago"
-        self.assertEqual(self.said(), ([f"read: {both}"], *[[f"읽은 원본: {both}"]] * 2))
+        self.assertEqual(said(), ([f"read: {both}"], *[[f"읽은 원본: {both}"]] * 2))
 
         (self.top / "code").rename(self.top / "code is away")
         self.addCleanup((self.top / "code is away").rename, self.top / "code")
         there, away = "notes from this machine, last checked 5 minutes ago", "code, last read 5 minutes ago"
-        self.assertEqual(self.said(), ([f"read: {there}", f"not read: {away}"], *[[f"읽은 원본: {there}", f"읽지 못한 원본: {away}"]] * 2))
+        self.assertEqual(said(), ([f"read: {there}", f"not read: {away}"], *[[f"읽은 원본: {there}", f"읽지 못한 원본: {away}"]] * 2))
 
         (self.top / "notes").rename(self.top / "notes are away")
         self.addCleanup((self.top / "notes are away").rename, self.top / "notes")
         away += "; notes, last read 5 minutes ago"
-        self.assertEqual(self.said(), ([f"not read: {away}"], *[[f"읽지 못한 원본: {away}"]] * 2))
+        self.assertEqual(said(), ([f"not read: {away}"], *[[f"읽지 못한 원본: {away}"]] * 2))
 
     def test_check_names_code_that_is_away(self) -> None:
         away = self.top / "code-away"
