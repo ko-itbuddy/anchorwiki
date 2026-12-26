@@ -16,7 +16,6 @@ Exit codes: 0 = go on, 1 = it did not work, 3 = the push stops, 4 = only a perso
 from __future__ import annotations
 
 import argparse
-import os
 import sys
 from collections.abc import Sequence
 from functools import partial
@@ -33,6 +32,7 @@ stop_if_too_old("push_check", packages=True)  # before an import that such a Pyt
 from kagkit.adapters.peers import read_identity  # noqa: E402
 from kagkit.adapters.program import as_commands_for, kind_of, starter  # noqa: E402
 from kagkit.adapters.push_answers import AnswersOfThisUser, answers_file  # noqa: E402
+from kagkit.adapters.system.kind import windows_paths  # noqa: E402
 from kagkit.adapters.vcs.public_remote import AnonymousQuestion  # noqa: E402
 from kagkit.adapters.vcs.push_hook import LINE, GitPushedTrees, GitPushHook, by_id, kbs_here, kbs_in_checkout, pushed_repository, shared_git_folder  # noqa: E402
 from kagkit.adapters.vcs.git_env import NotAccepted  # noqa: E402
@@ -54,7 +54,6 @@ for _stream in (sys.stdout, sys.stderr):
         _stream.reconfigure(encoding="utf-8", errors="replace")
 
 STOP, ONLY_A_PERSON = 3, 4  # the hook file lets a push go on, with a warning, when this program does not start at all
-WINDOWS = os.name == "nt"
 _PROBLEMS = (OSError, ValueError, RuntimeError, UntrustedRepositoryError)
 
 
@@ -168,7 +167,7 @@ def already_public(kb_dir: Path) -> str:
         hook = GitPushHook(kb_dir, ROOT)
         if read_identity(kb_dir).visibility == PUBLIC or switched_off(hook.repository, hook.kbs, AnswersOfThisUser()):
             return ""
-        found = public_addresses(hook, AnonymousQuestion(), WINDOWS)
+        found = public_addresses(hook, AnonymousQuestion(), windows_paths())
     except _PROBLEMS:
         return ""
     if not found:
@@ -231,7 +230,7 @@ def _hook(pushed_to: str) -> int:
         if off == "this" and (later := came_later(repository, kbs(), answers)):
             print(_also_off(later, f"{_start('push_check.py')} --on --kb {quoted(str(top / later[0]))}"), file=sys.stderr)
         return 0
-    judged = judge_push(lines, pushed_to, trees, AnonymousQuestion(), answers, _commands, _accept, WINDOWS)
+    judged = judge_push(lines, pushed_to, trees, AnonymousQuestion(), answers, _commands, _accept, windows_paths())
     if judged.said:
         print(judged.said, file=sys.stderr)
     for folder in judged.folders:
@@ -306,7 +305,7 @@ def _not_agreed(answer: bool | None) -> int:
 
 
 def _not_public(given: str) -> int:
-    address = address_of(given, WINDOWS)
+    address = address_of(given, windows_paths())
     if address is None:
         print("FAIL push_check this is a folder on this computer, which is not asked about", file=sys.stderr)
         return 1
@@ -339,7 +338,7 @@ def main(argv: list[str] | None = None) -> int:
             try:
                 return _hook(args.hook[1])
             except Exception as exc:  # noqa: BLE001 - what nobody could look at does not go up
-                address = address_of(args.hook[1], WINDOWS) or Address("?")
+                address = address_of(args.hook[1], windows_paths()) or Address("?")
                 print(unseen_text(address, f"{type(exc).__name__}: {exc}", [], ""), file=sys.stderr)
                 return STOP
         if args.not_public is not None:

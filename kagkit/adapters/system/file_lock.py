@@ -60,6 +60,6 @@ def take_lock(handle: Any, shared: bool = False) -> None:
         _lock(handle, shared, wait=True)
 
 
-def try_lock(handle: Any) -> bool:
-    """Takes the lock alone, or says at once that another program has it."""
-    return _lock(handle, shared=False, wait=False)
+def try_lock(handle: Any, shared: bool = False) -> bool:
+    """Takes the lock, or says at once that another program has it."""
+    return _lock(handle, shared, wait=False)

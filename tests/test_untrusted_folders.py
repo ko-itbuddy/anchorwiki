@@ -948,10 +948,13 @@ class TestValues(Case):
             "kagkit/adapters/lsp/patience.py",
             "kagkit/adapters/lsp/runtimes.py",  # the `java` and `node` of a full folder of PATH, asked for their version
             "kagkit/adapters/parser_packages.py",  # `uv`, found in a full folder of PATH; it fetches our own packages
+            "kagkit/adapters/system/processes.py",  # `taskkill` of a full folder of PATH, for a server that we started
+            "kagkit/adapters/plugin_sync.py",  # plugin CLIs found in full folders of PATH, only on explicit terminal sync
             "kagkit/adapters/reader/cli_reader.py", "kagkit/adapters/route_map/noir.py",  # Noir of a full folder of PATH, in a temporary folder, with few names of the environment
             "kagkit/adapters/vcs/git_env.py",
             "kagkit/adapters/vcs/github_tip.py",  # `gh auth token` from a full folder of PATH, when gh is installed
             "scripts/anc.py", "scripts/install.py", "scripts/skill_share.py", "scripts/update.py",
+            "scripts/open_ai.py",  # `claude`, `codex` or `agy` of a full folder of PATH, which the user asked for by name
             "scripts/self.py",  # `sh`, found in a full folder of PATH, with our own install.sh; nothing of a knowledge base reaches it
             "scripts/doctor.py",  # `uv --version`, and our own guard with this Python
         })

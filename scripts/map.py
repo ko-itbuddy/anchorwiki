@@ -74,6 +74,7 @@ from kagkit.adapters.route_map.commit_tree import CommitSourceTree  # noqa: E402
 from kagkit.adapters.route_map.config_toml import load_config  # noqa: E402
 from kagkit.adapters.route_map.noir import find_noir  # noqa: E402
 from kagkit.adapters.route_map.express_routes import ExpressRouteReader  # noqa: E402
+from kagkit.adapters.route_map.html_forms import HtmlFormReader  # noqa: E402
 from kagkit.adapters.route_map.fastapi_routes import FastApiRouteReader  # noqa: E402
 from kagkit.adapters.route_map.laravel_routes import LaravelRouteReader  # noqa: E402
 from kagkit.adapters.route_map.native_screens import NativeScreenReader  # noqa: E402
@@ -141,7 +142,7 @@ def make_readers(servers: Servers | None = None) -> tuple[RouteMapReader, ...]:
         NestRouteReader(servers), \
         ExpressRouteReader(servers), \
         NativeScreenReader(servers), \
-        SpringClientReader(servers), PhpClientReader(servers), PythonClientReader(servers)
+        SpringClientReader(servers), PhpClientReader(servers), PythonClientReader(servers), HtmlFormReader()
 
 
 def make_callers(servers: Servers | None = None) -> tuple[CallReader, ...]:

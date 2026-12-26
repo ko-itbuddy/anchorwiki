@@ -42,6 +42,7 @@ from kagkit.domain.answer_schema import (
     AnswerPacket,
     build_answer_packet,
     not_covered,
+    passages_in_answer,
     shown_in_text,
     with_ended_callers,
     with_fields,
@@ -54,6 +55,7 @@ from kagkit.domain.grouping import NO_GROUPER
 from kagkit.domain.links import render_links
 from kagkit.domain.logical_form import QueryPlan
 from kagkit.domain.pack_schema import Pack
+from kagkit.domain.look_at import asks_what_to_look_at, boilerplate_words
 from kagkit.domain.reach import can_break
 from kagkit.domain.read_from import repository_names
 from kagkit.domain.redaction import mask_tree
@@ -142,11 +144,10 @@ def _cited(
         if data.get("kind") in ("nodes", "graph"):
             cited += [ev for n in items for ev in ev_by_key.get(f"node:{n.get('id')}", [])]
             said += [format_row_key("node", (n["id"],)) for n in items]
-        elif data.get("kind") == "chunks":
-            cited += [chunk_as_cited(ch, source_map) for ch in items]
         edges = items if data.get("kind") == "edges" else data.get("edges", [])
         cited += [ev for e in edges for ev in ev_by_key.get(f"edge:{e.get('src')}|{e.get('rel')}|{e.get('dst')}", [])[:1]]
         said += [format_row_key("edge", (e["src"], e["rel"], e["dst"])) for e in edges]
+    cited += [chunk_as_cited(ch, source_map) for ch in passages_in_answer(result.outcome.bundle)]
     return cited, said, ev_by_key
 
 
@@ -176,7 +177,7 @@ def _packet(
     qres = result.outcome
     synced_at = _synced_at(fs, clock, kb_dir, fetched, sync_mode)
     cited, said, ev_by_key = _cited(result, sources, fs, kb_dir)
-    passages = [str(ch["chunk_id"]) for data in result.outcome.bundle.values() if data.get("kind") == "chunks" for ch in data["items"]]
+    passages = [str(ch["chunk_id"]) for ch in passages_in_answer(result.outcome.bundle)]
     now = clock.now()
     itself = peers.itself() if peers is not None else {}
     source_map = {str(s["name"]): resolve_source(s, kb_dir, fs) for s in sources}
@@ -247,6 +248,42 @@ def completed(
     if not where and page is None and (words := not_covered(packet)) is not None and (there := folders()):
         packet = replace(packet, about=(*packet.about, look_there(words, there)))
     return packet, warning
+
+
+def _without_impact_boilerplate(question: str | None, packet: AnswerPacket) -> AnswerPacket:
+    if not question or not asks_what_to_look_at(question):
+        return packet
+    drop = boilerplate_words()
+    return replace(
+        packet,
+        missing=tuple(w for w in packet.missing if w.lower() not in drop),
+        facts=tuple(replace(f, lacks=tuple(w for w in f.lacks if w.lower() not in drop)) if f.lacks else f for f in packet.facts),
+        leads=tuple(replace(f, lacks=tuple(w for w in f.lacks if w.lower() not in drop)) if f.lacks else f for f in packet.leads),
+    )
+
+
+def _unindexed_impact_symbol(question: str | None, packet: AnswerPacket, result: ViewQuery) -> AnswerPacket | None:
+    if not question or not asks_what_to_look_at(question):
+        return None
+    if result.relations or result.breaks or not packet.missing:
+        return None
+    if any(not f.weak for f in packet.facts):
+        return None
+    targets = ", ".join(packet.missing)
+    notice = f"변경 전 영향도 질문의 대상 심볼({targets})이 이 위키에 색인되어 있지 않습니다."
+    return replace(packet, facts=(), parts={}, result=NOTHING, about=(notice, *packet.about))
+
+
+def _with_answer_tail(
+    question: str | None, packet: AnswerPacket, result: ViewQuery, where: Where,
+    plan: QueryPlan | None, page: Page | None, include_stale: bool, include_refuted: bool,
+) -> AnswerOutcome:
+    if question and plan is None and page is None and not include_stale and not include_refuted:  # --in-parts takes neither
+        if more := waiting(result.store, question, where, shown_in_text(packet)):
+            packet = replace(packet, parts=more.to_dict())
+    if missing_symbol := _unindexed_impact_symbol(question, packet, result):
+        return AnswerOutcome(True, 0, packet=missing_symbol, result=NOTHING)
+    return AnswerOutcome(True, 0, packet=packet, result=result.outcome.result)
 
 
 @in_step("answer")
@@ -338,6 +375,7 @@ def produce_answer(
     )
     if where and not question and plan is None:  # a list: nothing was asked, rows were chosen
         packet = replace(packet, facts=with_fields(packet.facts, qres.bundle))
+    packet = _without_impact_boilerplate(question, packet)
     if unread := never_read(view.current, pack, [source for source in sources if source["name"] not in own_reader]):
         line = f"아직 도구로 읽지 않은 저장소: {', '.join(told(u) for u in unread)} (그 코드의 함수와 관계는 답에 없음. 먼저 extract.py, 지도는 map.py)"
         packet = replace(packet, about=(*packet.about, line))
@@ -345,7 +383,4 @@ def produce_answer(
     if not result.breaks and looked and not any(can_break(pack, str(one["type"])) for one in looked):
         line = "1b 영향 추적은 코드·데이터 팩 항목에 적용됩니다 (이 팩의 해당 항목은 대상이 아닙니다)."
         packet = replace(packet, about=(*packet.about, line))
-    if question and plan is None and page is None and not include_stale and not include_refuted:  # --in-parts takes neither
-        if more := waiting(result.store, question, where, shown_in_text(packet)):
-            packet = replace(packet, parts=more.to_dict())
-    return AnswerOutcome(True, 0, packet=packet, result=qres.result)
+    return _with_answer_tail(question, packet, result, where, plan, page, include_stale, include_refuted)

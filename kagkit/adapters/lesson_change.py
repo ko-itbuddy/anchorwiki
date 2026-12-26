@@ -11,7 +11,7 @@ from contextlib import suppress
 from pathlib import Path
 
 from kagkit.adapters.cache._paths import default_cache_dir, kept_name
-from kagkit.adapters.file_lock import take_lock
+from kagkit.adapters.system.file_lock import take_lock
 from kagkit.adapters.fs import LocalFS
 from kagkit.domain.faults import ChangedMeanwhile
 

@@ -13,8 +13,9 @@ from unittest import mock
 import tests  # noqa: E402, F401 - settings of its own
 from test_fresh_read import GitKBCase, commit_push, git
 
-from kagkit.adapters.vcs import git_facts
+from kagkit.adapters.vcs import git_env, git_facts
 from kagkit.adapters.vcs.git_vcs import GitVersionControl
+from kagkit.adapters.vcs.questions import open_questions
 from kagkit.adapters.vcs.worktree_snapshot import GitWorktreeSnapshotter
 from kagkit.domain.model import Source
 from scripts import answer, ingest
@@ -89,6 +90,102 @@ class AskedOnceTest(GitKBCase):
         )
         self.assertEqual([c for c in calls if "fetch" in c], [])
         self.assertEqual(len([c for c in calls if "refs/remotes/origin/main^{commit}" in c]), 1, calls)
+
+
+class LookedAtAgainTest(unittest.TestCase):
+    """After `forget` git is started for the settings of a folder only when a file they rest on holds something else."""
+
+    def setUp(self) -> None:
+        self.top = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        self.repo, self.own = self.top / "repo", self.top / "gitconfig"
+        (self.repo / "docs").mkdir(parents=True)
+        self.own.write_text("[user]\n\tname = T\n", encoding="utf-8")
+        self.enterContext(mock.patch.dict("os.environ", GIT_CONFIG_GLOBAL=str(self.own)))
+        git(self.repo, "init", "-q", "-b", "main")
+        self.enterContext(git_facts.command_scope())
+        for _ in range(2):  # the first look finds out which settings files there are
+            self.starts()
+
+    def starts(self) -> int:
+        git_facts.forget()
+        with mock.patch.object(git_env, "_ask", side_effect=git_env._ask) as asked:
+            git_env.repository_at(self.repo / "docs")
+        return asked.call_count
+
+    def test_nothing_changed(self) -> None:
+        self.assertEqual(self.starts(), 0)
+
+    def test_a_setting_that_starts_a_program_is_seen_at_the_next_look(self) -> None:
+        git(self.repo, "config", "core.sshCommand", "touch started")
+        with self.assertRaises(git_env.NotAccepted):
+            self.starts()
+
+    def test_whatever_decides_the_answer_brings_a_new_look(self) -> None:
+        def write(file: Path, text: str) -> None:
+            file.write_text(text, encoding="utf-8")
+
+        changes = {
+            "a setting of the user": lambda: write(self.own, "[user]\n\tname = Other\n"),
+            "a branch": lambda: write(self.repo / ".git" / "HEAD", "ref: refs/heads/side\n"),
+            "settings of this checkout alone": lambda: write(self.repo / ".git" / "config.worktree", ""),
+            "a repository in the folder": lambda: git(self.repo / "docs", "init", "-q"),
+        }
+        for what, change in changes.items():
+            with self.subTest(what):
+                change()
+                self.assertGreater(self.starts(), 0)
+                self.assertEqual(self.starts(), 0)
+        self.assertEqual(git_env.repository_at(self.repo / "docs").top, self.repo / "docs")
+
+    def test_a_file_that_the_user_includes_counts_before_it_is_there(self) -> None:
+        self.own.write_text("[include]\n\tpath = more\n", encoding="utf-8")
+        self.starts(), self.starts()
+        self.assertEqual(self.starts(), 0)
+        (self.top / "more").write_text("[protocol]\n\tallow = never\n", encoding="utf-8")
+        self.assertGreater(self.starts(), 0)
+        self.assertTrue(git_env.repository_at(self.repo / "docs").own_protocols)
+
+
+class SideBySideTest(GitKBCase):
+    def test_folders_of_one_repository_share_a_look_also_when_repositories_are_looked_at_side_by_side(self) -> None:
+        folders = [self.user / name for name in ("code", "docs", "code/deeper")]
+        for folder in folders:
+            folder.mkdir(parents=True, exist_ok=True)
+        for _ in range(5):
+            with git_facts.command_scope(), mock.patch.object(git_env, "_look", side_effect=git_env._look) as looked:
+                self.assertEqual(open_questions(self.kb, [*folders, self.author]), [])
+            tops = [call.args[1].stdout.partition("\n")[0] for call in looked.call_args_list if call.args[1].returncode == 0]
+            self.assertEqual(sorted(map(Path, tops)), sorted([self.user, self.author]))
+
+
+class PerSourceTest(GitKBCase):
+    def test_a_source_is_asked_about_in_few_starts(self) -> None:
+        """A bound for one more source with a remote and one more without, in a command that finds nothing changed."""
+        def command() -> int:
+            calls, real_run = [], subprocess.run
+
+            def counting_run(argv, *rest, **kwargs):
+                calls.append(argv)
+                return real_run(argv, *rest, **kwargs)
+
+            snap = GitWorktreeSnapshotter(self.fail)
+            with git_facts.command_scope(), mock.patch("subprocess.run", counting_run):
+                snap.prepare(str(self.kb), [(str(place), None) for place in places])
+                for number, place in enumerate(places):
+                    snap.snapshot(f"s{number}", str(place), None, kb_dir=str(self.kb), require_path=True)
+                snap.close()
+            return len(calls)
+
+        places = [self.user / "code"]
+        one = command()
+        alone = self.user.parent / "alone"
+        alone.mkdir()
+        (alone / "a.md").write_text("x\n", encoding="utf-8")
+        for args in (["init", "-q", "-b", "main"], ["add", "."], ["commit", "-qm", "one"]):
+            git(alone, *args)
+        places.append(alone)
+        self.assertLessEqual(command() - one, 5, "where it lies, its settings, its commit, its state, its kinds of files")
+        self.assertLessEqual(one, 15)
 
 
 class ListedNamesTest(GitKBCase):

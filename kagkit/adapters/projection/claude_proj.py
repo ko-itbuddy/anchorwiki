@@ -14,7 +14,7 @@ from kagkit.adapters.projection._frontmatter import (
     parse_models_toml_text,
     parse_skillignore,
 )
-from kagkit.adapters.projection._hook_command import guard_command, hint_command
+from kagkit.adapters.projection._hook_command import guard_command, hint_command, session_command
 
 
 def agent_head(rel: str, meta: dict[str, str], models: dict[str, str]) -> str:
@@ -84,6 +84,17 @@ class ClaudeProjection:
                             {
                                 "type": "command",
                                 "command": hint_command("claude"),
+                                "timeout": 10,
+                            }
+                        ],
+                    }
+                ],
+                "SessionStart": [
+                    {
+                        "hooks": [
+                            {
+                                "type": "command",
+                                "command": session_command("claude"),
                                 "timeout": 10,
                             }
                         ],

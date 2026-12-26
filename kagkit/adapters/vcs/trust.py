@@ -10,17 +10,18 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-import stat
 import tempfile
 from collections.abc import Callable, Collection, Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
+from kagkit.adapters.system.kind import windows_shells
+from kagkit.adapters.system.owner import belongs_to_me, files_have_owners
 from kagkit.domain import shell_words
 from kagkit.domain.shell_words import in_powershell, quoted
 from kagkit.domain.signs import is_hex
 
-shell_words.on_windows = os.name == "nt"
+shell_words.on_windows = windows_shells()
 
 
 def settings_dir() -> Path:
@@ -93,10 +94,7 @@ class Question:
 
 
 def only_mine(path: Path) -> bool:
-    if not hasattr(os, "getuid"):
-        return True
-    info = path.stat()
-    return info.st_uid == os.getuid() and not stat.S_IMODE(info.st_mode) & 0o022
+    return not files_have_owners() or belongs_to_me(path.stat(), 0o022)
 
 
 def written_by_others() -> str:

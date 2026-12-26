@@ -9,7 +9,7 @@ from collections.abc import Iterable
 from pathlib import Path
 from urllib.parse import quote
 
-from kagkit.adapters.on_path import FULL_FOLDERS
+from kagkit.adapters.system.on_path import FULL_FOLDERS
 from kagkit.adapters.vcs.git_env import NotAccepted, run_git
 from kagkit.adapters.vcs.trust import trust_file
 from kagkit.domain.model import UntrustedRepositoryError

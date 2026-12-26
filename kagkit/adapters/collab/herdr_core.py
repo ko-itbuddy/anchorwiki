@@ -7,7 +7,7 @@ import os
 from typing import Any, Callable
 
 from kagkit.adapters.collab.command import Runner, run_command
-from kagkit.adapters.on_path import on_path
+from kagkit.adapters.system.on_path import on_path
 
 
 def _default_runner(argv: list[str], env: dict[str, str]) -> tuple[int, str, str]:

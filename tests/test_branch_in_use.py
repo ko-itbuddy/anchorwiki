@@ -15,7 +15,7 @@ import tests  # noqa: E402, F401 - settings of its own
 from test_fresh_read import CODE_V1, GitKBCase, commit_push, git  # noqa: E402
 
 from kagkit.adapters.vcs import worktree_snapshot  # noqa: E402
-from kagkit.adapters.vcs.names_here import folds  # noqa: E402
+from kagkit.adapters.system.names_here import folds  # noqa: E402
 from kagkit.application.running_uc import beside_rows  # noqa: E402
 from kagkit.domain.model import Source  # noqa: E402
 from kagkit.domain.relations import with_ended  # noqa: E402
@@ -66,7 +66,7 @@ class FetchTest(Branches):
         commands = self.prepared([])
         self.assertEqual([c[0] for c in commands if c[0] in ("ls-remote", "fetch")], ["ls-remote", "fetch"])
         self.assertNotIn("main", " ".join(commands[[c[0] for c in commands].index("fetch")]))
-        needed = 13 if folds(self.user) else 12  # one more where two names of a commit can be one file
+        needed = 10 if folds(self.user) else 11  # where two names can be one file all names are listed, and that also tells of .lfsconfig
         self.assertEqual(len(commands), needed, [c[0] for c in commands])  # no process beside those that read the one branch
 
 

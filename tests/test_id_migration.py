@@ -235,8 +235,8 @@ class MigrationTest(_Case):
         self.assertEqual(reviews(rows, key), before)
         self.assertEqual(evidence(rows, "node:fn.alpha/tools.py::purge"), [(1, "alpha", "tools.py", 4, 6)])
         self.assertEqual(evidence(rows, "node:fn.beta/tools.py::purge"), [(1, "beta", "tools.py", 4, 6)])
-        self.assertEqual(rows.get("node", ("fn.alpha/tools.py::purge",))["summary"], "Delete expired carts.")
-        self.assertEqual(rows.get("node", ("fn.beta/tools.py::purge",))["summary"], "Erase customer accounts.")
+        self.assertEqual(rows.get("node", ("fn.alpha/tools.py::purge",))["summary"], "function purge in tools.py /** Delete expired carts. */")
+        self.assertEqual(rows.get("node", ("fn.beta/tools.py::purge",))["summary"], "function purge in tools.py /** Erase customer accounts. */")
 
     def test_old_ids_that_come_back_are_found_and_repaired(self) -> None:
         kb = self.reused_ids()

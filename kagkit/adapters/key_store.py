@@ -10,10 +10,10 @@ import base64
 import os
 import re
 import subprocess
-import sys
 from typing import Any
 
-from kagkit.adapters.on_path import on_path
+from kagkit.adapters.system.kind import has_mac_keychain, has_windows_key_store
+from kagkit.adapters.system.on_path import on_path
 from kagkit.domain.signs import is_number
 from kagkit.ports.protocols import KeyStorePort
 
@@ -204,9 +204,9 @@ class WindowsCredentials(_Pieces):
 
 def key_store() -> KeyStorePort:
     """The one of this system."""
-    if sys.platform == "darwin" and os.access(MacKeychain._PROGRAM, os.X_OK):
+    if has_mac_keychain() and os.access(MacKeychain._PROGRAM, os.X_OK):
         return MacKeychain()
-    if os.name == "nt":
+    if has_windows_key_store():
         return WindowsCredentials()
     if program := on_path(DesktopKeyring.PROGRAM):
         return DesktopKeyring(program)

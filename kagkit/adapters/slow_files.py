@@ -13,6 +13,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from typing import Any
 
+from kagkit.adapters.system.kind import has_alarm_signal
 from kagkit.domain.now_reading import unwatch, watch
 from kagkit.domain.told import one_line
 
@@ -22,7 +23,7 @@ AFTER = 10.0  # seconds
 class SlowFiles:
     def __init__(self, command: str) -> None:
         self.command, self.name, self.depth, self.begun, self.told = command, "", 0, 0.0, False
-        self.by_signal = hasattr(signal, "setitimer") and threading.current_thread() is threading.main_thread()
+        self.by_signal = has_alarm_signal() and threading.current_thread() is threading.main_thread()
         self.timer: threading.Timer | None = None
 
     def begins(self, name: str) -> None:

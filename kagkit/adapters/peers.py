@@ -21,7 +21,7 @@ from kagkit.adapters.cache.kept_facts import KeptFacts
 from kagkit.adapters.cache.view_cache import FolderViewCache
 from kagkit.adapters.codec.deletions import TABLE as DELETIONS
 from kagkit.adapters.codec.sqldump import Apart, parse_line
-from kagkit.adapters.file_lock import take_lock
+from kagkit.adapters.system.file_lock import take_lock
 from kagkit.adapters.own_source import OwnSource, address_marks, addresses_of, folders_of
 from kagkit.adapters.state_lock import state_lock
 from kagkit.adapters.vcs.git_env import run_git, stream_git

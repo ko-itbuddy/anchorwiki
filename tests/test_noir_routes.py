@@ -15,7 +15,7 @@ from unittest import mock
 
 import tests  # noqa: F401 - settings of its own
 from kagkit.adapters.libraries.registry import declared, known
-from kagkit.adapters.on_path import on_path
+from kagkit.adapters.system.on_path import on_path
 from kagkit.adapters.route_map import noir
 from kagkit.adapters.route_map.express_routes import ExpressRouteReader
 from kagkit.adapters.route_map.noir import LEFT_TO_US, READ_BY_US, Noir, find_noir, read_report
