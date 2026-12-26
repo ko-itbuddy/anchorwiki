@@ -26,6 +26,8 @@ _PLUGIN_TOOLS = (
     ("Antigravity", "", "", ".gemini/config/plugins"),
 )
 _SKIP_DIRS = frozenset({".git", ".venv", "__pycache__", "node_modules", "marketplaces"})
+_ORPHAN_MARK = ".orphaned_at"
+MAX_FOLDERS = 2000
 _SHIM_MARK = "anchorwiki shim, written by scripts/anc.py setup"
 _MAX_NEWS_CHARS = 300
 
@@ -81,10 +83,21 @@ def read_shim_target(shim: Path) -> Path | None:
     return None
 
 
-def find_installed_plugins(home: Path, env: Mapping[str, str]) -> list[tuple[str, Path, str]]:
-    """Find installed AnchorWiki plugin folders under the four AI tool directories."""
+def find_installed_plugins(
+    home: Path,
+    env: Mapping[str, str],
+    *,
+    max_folders: int | None = None,
+) -> list[tuple[str, Path, str]] | None:
+    """Find installed AnchorWiki plugin folders under the four AI tool directories.
+
+    Returns None when more than `max_folders` directories would be visited, so callers
+    say nothing rather than reporting drift or equality from an incomplete walk.
+    """
+    limit = MAX_FOLDERS if max_folders is None else max_folders
     seen: set[tuple[str, Path]] = set()
     found: list[tuple[str, Path, str]] = []
+    visited = 0
     for tool, env_name, folder, place in _PLUGIN_TOOLS:
         roots = [home / folder / place]
         if env_name and env.get(env_name):
@@ -96,7 +109,12 @@ def find_installed_plugins(home: Path, env: Mapping[str, str]) -> list[tuple[str
             pending: list[tuple[Path, int]] = [(root, 0)]
             while pending:
                 current, depth = pending.pop()
+                visited += 1
+                if visited > limit:
+                    return None
                 if current.is_symlink():
+                    continue
+                if depth > 0 and (current / _ORPHAN_MARK).exists():
                     continue
                 if depth > 0 and (ver := read_version(current)):
                     resolved = current.resolve()
@@ -128,10 +146,19 @@ def _shim_path(home: Path) -> Path:
     return home / ".local" / "bin" / ("anc.cmd" if os.name == "nt" else "anc")
 
 
-def drift_notice(root: Path, home: Path, env: Mapping[str, str]) -> str:
+def drift_notice(
+    root: Path,
+    home: Path,
+    env: Mapping[str, str],
+    *,
+    max_folders: int | None = None,
+) -> str:
     """Report when the running AnchorWiki copy differs in version from `anc` or other installed plugins."""
     this_ver = read_version(root)
     if not this_ver:
+        return ""
+    plugins = find_installed_plugins(home, env, max_folders=max_folders)
+    if plugins is None:
         return ""
     here = root.resolve()
     others: list[str] = []
@@ -139,7 +166,7 @@ def drift_notice(root: Path, home: Path, env: Mapping[str, str]) -> str:
         shim_ver = read_version(shim_root)
         if shim_ver and shim_ver != this_ver:
             others.append(f"anc CLI {shim_ver}")
-    for tool, path, ver in find_installed_plugins(home, env):
+    for tool, path, ver in plugins:
         if path != here and ver != this_ver:
             others.append(f"{tool} {ver}")
     if not others:

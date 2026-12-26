@@ -119,6 +119,41 @@ class TestSessionStartHook(unittest.TestCase):
             (target / "scripts" / "anc.py").write_text("# fake\n", encoding="utf-8")
             self.assertEqual(session_start.read_version(target), "")
 
+    def test_orphaned_claude_cache_folder_is_skipped(self) -> None:
+        from kagkit.adapters import program
+
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            this_plugin = _fake_copy(home / ".gemini" / "config" / "plugins" / "anchorwiki", "0.8.3")
+            old_claude = _fake_copy(home / ".claude" / "plugins" / "cache" / "m" / "anchorwiki" / "0.8.0", "0.8.0")
+            orphan = old_claude / ".orphaned_at"
+            orphan.write_text("1735200000\n", encoding="utf-8")
+
+            with mock.patch.object(Path, "home", return_value=home):
+                self.assertEqual(session_start.drift_notice(this_plugin, home, {}), "")
+                found = [(tool, ver) for tool, _, ver in program.installed_plugins()]
+                self.assertNotIn(("Claude Code", "0.8.0"), found)
+
+            orphan.unlink()
+            with mock.patch.object(Path, "home", return_value=home):
+                self.assertIn("Claude Code 0.8.0", session_start.drift_notice(this_plugin, home, {}))
+                found = [(tool, ver) for tool, _, ver in program.installed_plugins()]
+                self.assertIn(("Claude Code", "0.8.0"), found)
+
+    def test_folder_walk_limit_returns_nothing(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            this_plugin = _fake_copy(home / ".gemini" / "config" / "plugins" / "anchorwiki", "0.8.3")
+            cache = home / ".claude" / "plugins" / "cache"
+            for i in range(10):
+                (cache / f"other-{i}").mkdir(parents=True)
+            _fake_copy(cache / "m" / "anchorwiki" / "0.8.0", "0.8.0")
+
+            with mock.patch.object(session_start, "MAX_FOLDERS", 5):
+                self.assertIsNone(session_start.find_installed_plugins(home, {}))
+                self.assertEqual(session_start.drift_notice(this_plugin, home, {}), "")
+                self.assertEqual(session_start.collect_parts(this_plugin, {}, plugin=True, home=home, env={}), [])
+
     def test_zero_regex_imports(self) -> None:
         text = HOOK.read_text(encoding="utf-8")
         self.assertNotIn("import re", text)

@@ -134,6 +134,8 @@ def installed_plugins() -> list[tuple[str, Path, str]]:
                 current, depth = pending.pop()
                 if current.is_symlink():
                     continue
+                if depth > 0 and (current / ".orphaned_at").exists():
+                    continue
                 if depth > 0 and (ver := version_in(current)):
                     resolved = current.resolve()
                     if not resolved.is_relative_to(root.resolve()):
