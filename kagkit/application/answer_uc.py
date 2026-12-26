@@ -262,6 +262,30 @@ def _without_impact_boilerplate(question: str | None, packet: AnswerPacket) -> A
     )
 
 
+def _unindexed_impact_symbol(question: str | None, packet: AnswerPacket, result: ViewQuery) -> AnswerPacket | None:
+    if not question or not asks_what_to_look_at(question):
+        return None
+    if result.relations or result.breaks or not packet.missing:
+        return None
+    if any(not f.weak for f in packet.facts):
+        return None
+    targets = ", ".join(packet.missing)
+    notice = f"변경 전 영향도 질문의 대상 심볼({targets})이 이 위키에 색인되어 있지 않습니다."
+    return replace(packet, facts=(), parts={}, result=NOTHING, about=(notice, *packet.about))
+
+
+def _with_answer_tail(
+    question: str | None, packet: AnswerPacket, result: ViewQuery, where: Where,
+    plan: QueryPlan | None, page: Page | None, include_stale: bool, include_refuted: bool,
+) -> AnswerOutcome:
+    if question and plan is None and page is None and not include_stale and not include_refuted:  # --in-parts takes neither
+        if more := waiting(result.store, question, where, shown_in_text(packet)):
+            packet = replace(packet, parts=more.to_dict())
+    if missing_symbol := _unindexed_impact_symbol(question, packet, result):
+        return AnswerOutcome(True, 0, packet=missing_symbol, result=NOTHING)
+    return AnswerOutcome(True, 0, packet=packet, result=result.outcome.result)
+
+
 @in_step("answer")
 def produce_answer(
     *,
@@ -359,7 +383,4 @@ def produce_answer(
     if not result.breaks and looked and not any(can_break(pack, str(one["type"])) for one in looked):
         line = "1b 영향 추적은 코드·데이터 팩 항목에 적용됩니다 (이 팩의 해당 항목은 대상이 아닙니다)."
         packet = replace(packet, about=(*packet.about, line))
-    if question and plan is None and page is None and not include_stale and not include_refuted:  # --in-parts takes neither
-        if more := waiting(result.store, question, where, shown_in_text(packet)):
-            packet = replace(packet, parts=more.to_dict())
-    return AnswerOutcome(True, 0, packet=packet, result=qres.result)
+    return _with_answer_tail(question, packet, result, where, plan, page, include_stale, include_refuted)
