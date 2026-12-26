@@ -546,7 +546,7 @@ uv run scripts/restore.py 'node:<id>' --apply
 - 새 결정을 지워서 옛 결정이 다시 유효해지면 `--reinstates <옛 결정>`으로 확인해야 지워집니다.
 - 두 사람이 따로 고친 KB를 합쳐도 지운 행이 슬그머니 돌아오지 않습니다. 지운 행을 다른 사람이 고쳤다면 `migrate.py --merge`가 두 내용을 보여 주고 사람이 고릅니다.
 - 브랜치를 합치다가 git이 `dumps/`의 파일에서 멈추면 `uv run scripts/migrate.py --merge --kb <dir>`를 실행하세요. 세 상태(공통 조상, 지금 브랜치, 들어오는 브랜치)를 git에서 읽어 행마다 합치고, 두 검토와 두 근거를 모두 남깁니다. 사람만 정할 수 있는 행은 두 내용과 함께 나오니 `--take '<행>=ours'`나 `--take '<행>=theirs'`로 고릅니다. 고른 쪽의 행을 근거까지 통째로 가져오고, 검토는 두 쪽 것을 모두 남깁니다. 고른 답 때문에 빠지는 행은 쓰기 전에 이름을 보여 줍니다. `--apply`를 붙여야 파일을 쓰고, 그 전의 파일은 `.state/backup/`에 남깁니다. git이 멈춘 뒤에 사람이나 명령이 파일에 적은 행이 있으면 그 행의 이름을 보여 주고 아무것도 쓰지 않습니다. 이것은 git이 멈출 때 남긴 기록(`.git/AUTO_MERGE`)과 견주어 알아내므로 git 2.34 이상이 필요합니다. `git add`와 커밋은 직접 합니다. `git rebase`와 `cherry-pick` 중에는 쓸 수 없고, 두 브랜치의 형식이 같아야 합니다.
-- GitHub 같은 서버의 합치기 단추가 `row_time.sql`, `deleted_row.sql`, `note.sql`, `review.sql`에서 멈추면 내 컴퓨터에서 `git merge`로 합치세요. 서버는 `dumps/.gitattributes`의 `merge=union`을 쓰지 않습니다. 웹 편집기에서 한쪽만 고르면 안 됩니다.
+- GitHub 같은 서버의 합치기 단추가 `row_time.sql`, `deleted_row.sql`, `note.sql`, `review.sql`에서 멈추면 내 컴퓨터에서 `git merge`로 합친 뒤 `uv run scripts/update.py --kb <위키 폴더>`를 실행하세요. 어긋난 줄 순서를 바로잡습니다. 서버는 `dumps/.gitattributes`의 `merge=union`을 쓰지 않습니다. 웹 편집기에서 한쪽만 고르면 안 됩니다.
 - 한 브랜치에서는 테이블이 여러 파일로 나뉘었고 다른 브랜치에서는 한 파일 그대로 고쳤다면, git이 `CONFLICT (modify/delete)`로 멈추고 두 가지가 함께 남습니다. 어느 쪽도 지우지 마세요. 한쪽에만 있는 행이 사라질 수 있습니다. 이때도 `migrate.py --merge`가 합칩니다.
 - 지운 것을 되돌릴 때는 `git revert`가 아니라 `restore.py`를 씁니다.
 

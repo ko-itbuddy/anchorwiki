@@ -191,6 +191,24 @@ GitLab이면 `--ci gitlab`이라고 적습니다. 이 명령은 검사 파일만
 uv run scripts/check.py --as-merged --kb ../team-wiki/kb
 ```
 
+### 요청이 충돌이라고 나올 때
+
+두 요청이 같은 종류의 내용을 더하면, 하나를 합친 뒤 GitHub가 다른 하나를 충돌이라고 알릴 수 있습니다. 그 요청의 브랜치에 `main`을 합치고 `update.py`를 실행한 뒤 커밋해서 올립니다.
+
+```bash
+git -C ../team-wiki fetch origin
+git -C ../team-wiki switch <내 브랜치>
+git -C ../team-wiki merge origin/main
+uv run scripts/update.py --kb ../team-wiki/kb
+git -C ../team-wiki add -A
+git -C ../team-wiki commit -m "Update after the merge"
+git -C ../team-wiki push
+```
+
+`update.py`는 합치면서 어긋난 줄 순서를 바로잡습니다. 원본이 없거나 인터넷이 끊겨도 순서는 바로잡습니다. 바뀐 파일이 없으면 커밋은 건너뜁니다. 올리면 검사가 다시 돌고, 통과하면 합칠 수 있습니다.
+
+셋째 명령이 `CONFLICT`로 멈추면 [행을 하나씩 합치는 명령](update.md#병합-버튼이-충돌이라고-할-때)을 씁니다.
+
 ### 저장소 관리자가 켤 설정
 
 파일만 올리면 검사가 실패해도 합칠 수 있습니다. 아래 설정까지 켜야 막힙니다.

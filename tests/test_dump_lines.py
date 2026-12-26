@@ -301,7 +301,7 @@ class WholeFileTest(unittest.TestCase):
     def test_a_line_with_the_key_of_an_earlier_one_replaces_nothing(self) -> None:
         errors = self._same(f"{GOOD}\n{GOOD}\n".encode()).errors
         self.assertEqual(len(errors), 1)
-        self.assertIn("former_name.sql:2: rows not strictly sorted by PK", errors[0])
+        self.assertIn("former_name.sql:2: this row stands in an earlier line too", errors[0])
         first = {"src": "a", "rel": "r", "dst": "b", "origin": "o", "confidence": "one", "uid": A}
         both = dump_lines.file_of(dump_lines.lines_of("edge", [first, {**first, "confidence": "two", "uid": B}]))
         said = []
