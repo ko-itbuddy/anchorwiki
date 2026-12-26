@@ -401,7 +401,11 @@ def _examine(cwd: Path) -> _Repository | None:
     lines = where.stdout.removesuffix("\n").split("\n")
     if where.returncode != 0 or len(lines) != 3:
         return _look(cwd, where, lines)
-    return git_facts.once(("git-look", *lines[:2], str((cwd / lines[2]).resolve())), lambda: _look(cwd, where, lines))
+    result = git_facts.once(("git-look", *lines[:2], str((cwd / lines[2]).resolve())), lambda: _look(cwd, where, lines))
+    if result is not None and str(result.top) != str(cwd):
+        git_facts.know(("git-trust", str(result.top)), result)
+        git_facts.know(("git-where", str(result.top)), where)
+    return result
 
 
 def _look(cwd: Path, where: subprocess.CompletedProcess[str], lines: list[str]) -> _Repository | None:

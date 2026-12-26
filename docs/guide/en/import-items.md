@@ -91,6 +91,8 @@ uv run scripts/build.py --kb ../team-wiki/kb
 
 Exactly what the trial counted is stored, all at once. The same file a second time adds nothing, and an item that is there already is not changed. All of it is `미확인` (unconfirmed).
 
+Tables, routes, schemas, databases, and columns with the same identity fields (`database`/`schema`/name or `method`/`path`) reuse the exact ID drawn by `map.py`—relations attach to the existing tool node without overwriting it. If an earlier import already created a duplicate, record the relation on the map node with `record.py` and remove the old duplicate with `delete.py --apply`.
+
 ## 4. Take the reviews of the file
 
 To take what was checked over there as confirmed here, run this yourself in a terminal.

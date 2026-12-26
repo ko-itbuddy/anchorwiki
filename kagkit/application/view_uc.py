@@ -524,12 +524,12 @@ class _Inspection:
     history: SourceHistory | None
     cut_code: Cut
 
-    def check(self, table: str, item: str, seq: int, kind: str, record: dict) -> dict:
+    def check(self, table: str, item: str, seq: int, kind: str, record: dict, precomputed_key: Key | None = None) -> dict:
         """The record as it holds now: the same one, or re-anchored when its text has moved."""
         adapter_name = self.pack.adapter_of(kind)
         adapter = self.adapters.get(adapter_name)
         src = self.sources.get(str(record["source"]))
-        key = key_of(adapter, adapter_name, table, record)
+        key = precomputed_key if precomputed_key is not None else key_of(adapter, adapter_name, table, record)
         if key in self.view.carried:
             return record
         loc = anc = None
@@ -597,12 +597,19 @@ def _check_all(
         "evidence": [(str(e["row_key"]), int(e["seq"]), str(e["kind"]), e) for e in rows.table("evidence")],
         "chunk": [(str(c["chunk_id"]), 0, kind_of.get(str(c["source"]), ""), c) for c in rows.table("chunk")],
     }
-    keyed = [
-        (key_of(evidence_adapters.get(name), name, table, record), record)
-        for table, items in found.items()
-        for _, _, kind, record in items
-        if (name := pack.adapter_of(kind)) in evidence_adapters and str(record["source"]) in sources
-    ]
+    keys_by_table: dict[str, list[Key | None]] = {}
+    keyed: list[tuple[Key, dict[str, Any]]] = []
+    for table, items in found.items():
+        table_keys: list[Key | None] = []
+        for _, _, kind, record in items:
+            name = pack.adapter_of(kind)
+            if name in evidence_adapters and str(record["source"]) in sources:
+                k = key_of(evidence_adapters.get(name), name, table, record)
+                table_keys.append(k)
+                keyed.append((k, record))
+            else:
+                table_keys.append(None)
+        keys_by_table[table] = table_keys
     view.same = group(keyed, {str(s["name"]): s for s in own_sources(rows.table("source"))})
     if proven is not None:
         kept = still_same(proven, view.same, sources, evidence_adapters, states)
@@ -610,7 +617,7 @@ def _check_all(
     if (code_vcs := vcs_by_kind.get("code")) is not None:
         prefetch_cited(code_vcs, code, [record for key, record in keyed if key not in view.carried])
     for table, items in found.items():
-        checked = [inspection.check(table, *item) for item in items]
+        checked = [inspection.check(table, *item, precomputed_key=k) for item, k in zip(items, keys_by_table[table], strict=True)]
         if any(new is not item[3] for new, item in zip(checked, items, strict=True)):
             rows.renew(table, checked)
 
