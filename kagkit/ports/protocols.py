@@ -341,6 +341,12 @@ class ViewCache(Protocol):
         ...
 
 
+class RemoteTipLookup(Protocol):
+    """Lightweight lookup of remote branch tip commit SHAs, returning None to fall back to git."""
+
+    def tips(self, remote_url: str, branches: Sequence[str]) -> dict[str, str] | None: ...
+
+
 class SourceArchive(Protocol):
     """Reads over the whole history of a git source. A failed read raises, never returns empty."""
 
