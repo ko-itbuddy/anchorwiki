@@ -98,12 +98,15 @@ def _hook_files() -> dict[str, str]:
     def shared(hook: tuple[str, str]) -> list[dict[str, object]]:
         return [{"type": "command", "command": plugin_command(hook, "claude"), "commandWindows": plugin_command_windows(hook), "timeout": 10}]
 
-    def gemini(name: str, hook: tuple[str, str]) -> list[dict[str, object]]:
-        return [{"name": name, "type": "command", "command": plugin_command(hook, "gemini"), "timeout": 10000}]
+    def gemini(name: str, hook: tuple[str, str], *, windows_noop: bool = False) -> list[dict[str, object]]:
+        entry: dict[str, object] = {"name": name, "type": "command", "command": plugin_command(hook, "gemini"), "timeout": 10000}
+        if windows_noop:
+            entry["commandWindows"] = "exit /b 0"
+        return [entry]
 
     both = {
         "hooks": {
-            "SessionStart": [{"hooks": [*shared(PLUGIN_SESSION), *gemini("anchorwiki-session-start", PLUGIN_SESSION)]}],
+            "SessionStart": [{"hooks": [*shared(PLUGIN_SESSION), *gemini("anchorwiki-session-start", PLUGIN_SESSION, windows_noop=True)]}],
             "PreToolUse": [{"matcher": tools, "hooks": shared(PLUGIN_GUARD)}],
             "UserPromptSubmit": [{"hooks": shared(PLUGIN_HINT)}],
             "BeforeTool": [{"matcher": f"^({tools})$", "hooks": gemini("anchorwiki-guard", PLUGIN_GUARD)}],
