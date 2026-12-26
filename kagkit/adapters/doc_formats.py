@@ -74,10 +74,14 @@ def _read_zip_bytes(archive: zipfile.ZipFile, name: str) -> bytes:
 
 
 def _parse_xml(raw: bytes) -> ET.Element:
-    head = raw.upper()
-    if b"<!DOCTYPE" in head or b"<!ENTITY" in head:
+    parser = ET.XMLParser()
+
+    def _forbid(*_: object) -> None:
         raise ValueError("XML entity declarations are not allowed")
-    return ET.fromstring(raw)
+
+    parser.parser.StartDoctypeDeclHandler = _forbid
+    parser.parser.EntityDeclHandler = _forbid
+    return ET.fromstring(raw, parser=parser)
 
 
 def _strip_inline_tags(line: str) -> str:
