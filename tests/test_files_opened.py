@@ -242,6 +242,8 @@ class TestFilesOpenedByCommands(_KB):
         self.opened(query, "x")
         path = Path(self.dumps) / "node.sql"
         path.write_bytes(path.read_bytes().replace(b"'m'", b"'mm'"))
+        before = path.stat().st_mtime_ns - 10**10  # a file of this very moment is read again, however fast the question comes
+        os.utime(path, ns=(before, before))
         self.assertEqual(self.opened(query, "x"), {"node.sql": 1})
         self.assertEqual(self.opened(query, "x"), {})
 

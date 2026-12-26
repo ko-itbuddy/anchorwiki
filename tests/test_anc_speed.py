@@ -90,7 +90,7 @@ class AncDispatchAndShimTest(unittest.TestCase):
         (clone / ".git").mkdir(parents=True)
         (clone / "uv.lock").write_text("lock", encoding="utf-8")
         with mock.patch.object(anc, "ROOT", clone), mock.patch.object(anc.parser_packages, "kind_of", return_value="clone"):
-            posix_clone = anc._shim_text(False)
+            posix_clone = anc._shim_text(False).replace("\\", "/")  # of this folder, which Windows writes in its own way
             win_clone = anc._shim_text(True)
         self.assertIn(".venv/bin/python", posix_clone)
         self.assertNotIn("UV_PROJECT_ENVIRONMENT=", posix_clone)
