@@ -31,6 +31,15 @@ anc install parsers --yes
 
 자세한 설정과 주의점은 [AI 플러그인으로 설치하기](docs/guide/install.md#ai-플러그인으로-설치하기)에 있습니다.
 
+**두 가지 사용법**
+
+| | 여는 방법 | 언제 쓰나 |
+|---|---|---|
+| 협업 세션 | `anc claude` / `anc codex` / `anc agy` | 위키를 만들고 고치고 검토할 때 |
+| 플러그인 | 일하던 폴더에서 AI 도구를 평소처럼 실행 | 내 코드에서 일하다가 위키에 묻거나 적을 때 |
+
+협업 세션은 [AnchorWiki 폴더에서 AI 도구 열기](docs/guide/open-ai.md)에서 설명합니다.
+
 **터미널 한 줄 설치 (macOS · Linux CLI)**
 
 ```sh

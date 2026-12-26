@@ -31,6 +31,15 @@ anc install parsers --yes
 
 詳しくは [AI プラグインでインストール（英語）](../guide/en/install.md#install-as-an-ai-plugin) を参照してください。
 
+**2 つの使い方**
+
+| | 開き方 | 使う場面 |
+|---|---|---|
+| 共同作業セッション | `anc claude` / `anc codex` / `anc agy` | Wiki を作る、直す、レビューするとき |
+| プラグイン | 作業中のフォルダーで AI ツールをいつもどおり起動 | 自分のコードで作業しながら Wiki に質問したり記録したりするとき |
+
+共同作業セッションについては [AnchorWiki フォルダーで AI ツールを開く（英語）](../guide/en/open-ai.md) を参照してください。
+
 **1 行 CLI インストール（macOS / Linux）**
 
 ```sh
