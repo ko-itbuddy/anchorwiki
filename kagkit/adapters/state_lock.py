@@ -21,9 +21,10 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import IO, Any, NamedTuple
 
-from kagkit.adapters.any_link import is_link
+from kagkit.adapters.system.any_link import is_link
 from kagkit.adapters.cache._paths import NO_WRITING
-from kagkit.adapters.file_lock import take_lock
+from kagkit.adapters.system.file_lock import take_lock
+from kagkit.adapters.system.open_files import deletes_open_files, refusal_may_pass
 from kagkit.adapters.vcs.inside import refuse_kb_link
 from kagkit.domain.faults import ChangedMeanwhile
 
@@ -43,8 +44,8 @@ def _held() -> dict[Path, _Held]:
 
 
 def _is_there(handle: IO[Any], path: Path) -> bool:
-    """Whether the open file is the one at this path. Windows deletes no file that is open."""
-    if os.name == "nt":
+    """Whether the open file is the one at this path."""
+    if not deletes_open_files():
         return True
     try:
         return os.path.samestat(os.fstat(handle.fileno()), os.stat(path))
@@ -88,7 +89,7 @@ def _opened_when_settled(home: Path, path: Path, turn_path: Path, shared: bool) 
         except (PermissionError, FileExistsError, ValueError) as exc:
             looks += 1
             no_right = isinstance(exc, OSError) and exc.errno in NO_WRITING
-            if looks == _LOOKS or no_right and (os.name != "nt" or shared and home in _CLOSED):
+            if looks == _LOOKS or no_right and (not refusal_may_pass() or shared and home in _CLOSED):
                 if no_right:
                     _CLOSED.add(home)
                 raise

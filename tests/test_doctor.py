@@ -219,7 +219,7 @@ class DoctorTest(_Settings):
         self.assertIn("fits this program", found.said)
 
     def test_all_fits(self) -> None:
-        self.enterContext(mock.patch.object(doctor, "_code_page", lambda: 0))  # that of this computer tells nothing here
+        self.enterContext(mock.patch.object(doctor, "output_code_page", lambda: 0))  # that of this computer tells nothing here
         self.kb("a/kb", "shop")
         code, found = self.asked()
         self.assertEqual((code, found["kb shop"]["state"]), (0, "ok"), found)
@@ -230,7 +230,7 @@ class DoctorTest(_Settings):
         self.assertTrue(out.endswith("ok doctor everything fits\n"), out)
 
     def test_no_lsp_and_fast_skip_servers(self) -> None:
-        self.enterContext(mock.patch.object(doctor, "_code_page", lambda: 0))
+        self.enterContext(mock.patch.object(doctor, "output_code_page", lambda: 0))
         with mock.patch.object(doctor.Doctor, "servers", side_effect=AssertionError("servers should not run")):
             for flag in ("--no-lsp", "--fast"):
                 with self.subTest(flag=flag):
@@ -241,7 +241,7 @@ class DoctorTest(_Settings):
                     self.assertIn("--no-lsp", findings["language servers"]["said"])
 
     def test_global_plugin_guard_recognized_outside_root(self) -> None:
-        self.enterContext(mock.patch.object(doctor, "_code_page", lambda: 0))
+        self.enterContext(mock.patch.object(doctor, "output_code_page", lambda: 0))
         plugin_dir = self.top / "home" / ".gemini" / "config" / "plugins" / "anchorwiki"
         (plugin_dir / "kagkit").mkdir(parents=True)
         (plugin_dir / "scripts").mkdir(parents=True)
@@ -436,7 +436,7 @@ class DoctorTest(_Settings):
 
     def test_a_windows_console_that_does_not_read_utf8(self) -> None:
         for page, told in ((949, True), (65001, False), (0, False)):  # 0: there is no console
-            with self.subTest(page), mock.patch.object(doctor, "_code_page", lambda page=page: page):
+            with self.subTest(page), mock.patch.object(doctor, "output_code_page", lambda page=page: page):
                 code, found = self.asked()
                 self.assertEqual((code, "console" in found), (0, told))
                 if told:
@@ -450,7 +450,7 @@ class DoctorTest(_Settings):
         with mock.patch.object(ctypes, "windll", windll, create=True):
             for system, page in (("darwin", 0), ("linux", 0), ("win32", 949)):
                 with self.subTest(system), mock.patch.object(sys, "platform", system):
-                    self.assertEqual(doctor._code_page(), page)
+                    self.assertEqual(doctor.output_code_page(), page)
         self.assertEqual(windll.kernel32.GetConsoleOutputCP.call_count, 1)
 
     def test_uv_that_is_missing(self) -> None:

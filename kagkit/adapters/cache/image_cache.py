@@ -9,7 +9,7 @@ import shutil
 import sys
 from pathlib import Path
 
-from kagkit.adapters.any_link import all_below, is_link
+from kagkit.adapters.system.any_link import all_below, is_link
 from kagkit.adapters.cache._paths import default_cache_dir
 from kagkit.adapters.program import starter
 from kagkit.adapters.vcs.inside import refuse_link_out

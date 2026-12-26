@@ -23,6 +23,7 @@ from typing import Any
 
 from kagkit.adapters.cache._paths import as_on_disk, is_same, kept_name
 from kagkit.adapters.store.living import holds_only
+from kagkit.adapters.system.owner import belongs_to_me, files_have_owners
 
 _META = "view.json"
 _PROOF = "proof.json"  # what only a new check reads
@@ -74,10 +75,10 @@ def _place_file(src: Path, dst: Path, *, link: bool) -> None:
 
 def _private(folder: Path) -> bool:
     """Whether only this user can have put something into `folder`."""
-    if not hasattr(os, "getuid"):  # Windows: the profile folder carries the access rules
+    if not files_have_owners():
         return True
     info = folder.lstat()
-    return stat.S_ISDIR(info.st_mode) and info.st_uid == os.getuid() and not info.st_mode & 0o022
+    return stat.S_ISDIR(info.st_mode) and belongs_to_me(info, 0o022)
 
 
 def _last_write(folder: Path) -> float:

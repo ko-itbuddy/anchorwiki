@@ -1,5 +1,23 @@
 {
   "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "echo `# <#` >/dev/null; session_folder=\"$PWD\"; cd \"${CLAUDE_PLUGIN_ROOT}/agent-src/hooks\" 2>/dev/null && { uv run --no-project --no-config --no-python-downloads --python '>=3.11' python -I \"${CLAUDE_PLUGIN_ROOT}/agent-src/hooks/session_start.py\" --plugin --agent claude --folder \"$session_folder\" 2>/dev/null || python3 -I \"${CLAUDE_PLUGIN_ROOT}/agent-src/hooks/session_start.py\" --plugin --agent claude --folder \"$session_folder\" 2>/dev/null; }; exit 0 #> | Out-Null; Set-Variable session_folder (Get-Location).ProviderPath; if (Test-Path -LiteralPath ([Environment]::GetEnvironmentVariable('CLAUDE_PLUGIN_ROOT') + '/agent-src/hooks/')) { Set-Location -LiteralPath ([Environment]::GetEnvironmentVariable('CLAUDE_PLUGIN_ROOT') + '/agent-src/hooks/'); if (Get-Command uv -ErrorAction SilentlyContinue) { uv run --no-project --no-config --no-python-downloads --python '>=3.11' python -I ([Environment]::GetEnvironmentVariable('CLAUDE_PLUGIN_ROOT') + '/agent-src/hooks/session_start.py') --plugin --agent claude --folder (Get-Variable session_folder -ValueOnly) } else { py -3 -I ([Environment]::GetEnvironmentVariable('CLAUDE_PLUGIN_ROOT') + '/agent-src/hooks/session_start.py') --plugin --agent claude --folder (Get-Variable session_folder -ValueOnly) } }; exit 0",
+            "commandWindows": "%SystemRoot%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe -NoProfile -Command \"Set-Variable session_folder (Get-Location).ProviderPath; if (Test-Path -LiteralPath ([Environment]::GetEnvironmentVariable('CLAUDE_PLUGIN_ROOT') + '/agent-src/hooks/')) { Set-Location -LiteralPath ([Environment]::GetEnvironmentVariable('CLAUDE_PLUGIN_ROOT') + '/agent-src/hooks/'); if (Get-Command uv -ErrorAction SilentlyContinue) { uv run --no-project --no-config --no-python-downloads --python '>=3.11' python -I ([Environment]::GetEnvironmentVariable('CLAUDE_PLUGIN_ROOT') + '/agent-src/hooks/session_start.py') --plugin --agent claude --folder (Get-Variable session_folder -ValueOnly) } else { py -3 -I ([Environment]::GetEnvironmentVariable('CLAUDE_PLUGIN_ROOT') + '/agent-src/hooks/session_start.py') --plugin --agent claude --folder (Get-Variable session_folder -ValueOnly) } }; exit 0\"",
+            "timeout": 10
+          },
+          {
+            "name": "anchorwiki-session-start",
+            "type": "command",
+            "command": "echo `# <#` >/dev/null; session_folder=\"$PWD\"; cd \"${extensionPath}/agent-src/hooks\" 2>/dev/null && { uv run --no-project --no-config --no-python-downloads --python '>=3.11' python -I \"${extensionPath}/agent-src/hooks/session_start.py\" --plugin --agent gemini --folder \"$session_folder\" 2>/dev/null || python3 -I \"${extensionPath}/agent-src/hooks/session_start.py\" --plugin --agent gemini --folder \"$session_folder\" 2>/dev/null; }; exit 0 #> | Out-Null; Set-Variable session_folder (Get-Location).ProviderPath; if (Test-Path -LiteralPath '${extensionPath}/agent-src/hooks/') { Set-Location -LiteralPath '${extensionPath}/agent-src/hooks/'; if (Get-Command uv -ErrorAction SilentlyContinue) { uv run --no-project --no-config --no-python-downloads --python '>=3.11' python -I '${extensionPath}/agent-src/hooks/session_start.py' --plugin --agent gemini --folder (Get-Variable session_folder -ValueOnly) } else { py -3 -I '${extensionPath}/agent-src/hooks/session_start.py' --plugin --agent gemini --folder (Get-Variable session_folder -ValueOnly) } }; exit 0",
+            "timeout": 10000
+          }
+        ]
+      }
+    ],
     "PreToolUse": [
       {
         "matcher": "Artifact|Bash|Edit|Grep|LSP|Monitor|MultiEdit|NotebookEdit|NotebookRead|PowerShell|Read|SendUserFile|Write|apply_patch|delete_file|edit_file|exec_command|grep_search|local_shell|manage_task|multi_replace_file_content|notebook_edit|notebook_execution|read_file|read_many_files|replace|replace_file_content|run_command|run_shell_command|search_file_content|sed_file|send_command_input|shell|view_file|write_file|write_to_file",

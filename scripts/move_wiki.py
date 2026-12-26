@@ -25,7 +25,8 @@ from scripts._python import stop_if_too_old  # noqa: E402
 
 stop_if_too_old("move_wiki", packages=True)  # before an import that such a Python cannot do
 
-from kagkit.adapters.any_link import is_link  # noqa: E402
+from kagkit.adapters.system.any_link import is_link  # noqa: E402
+from kagkit.adapters.system.kind import windows_paths  # noqa: E402
 from kagkit.adapters.fs import LocalFS, with_packs  # noqa: E402
 from kagkit.adapters.peers import read_list  # noqa: E402
 from kagkit.adapters.push_answers import AnswersOfThisUser  # noqa: E402
@@ -87,7 +88,7 @@ def _repository_of(new: Path) -> str:
     hook = GitPushHook(next(folder for folder in (new, *new.parents) if folder.is_dir()), ROOT)
     if not hook.repository:
         return ""
-    if found := open_to_others(hook.known_push_addresses(), AnonymousQuestion(), AnswersOfThisUser(), os.name == "nt"):
+    if found := open_to_others(hook.known_push_addresses(), AnonymousQuestion(), AnswersOfThisUser(), windows_paths()):
         raise ValueError(f"{new} is in a repository that a knowledge base is not moved into: {'; '.join(found)}")
     return str(hook.top)
 

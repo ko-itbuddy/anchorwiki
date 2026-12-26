@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-from kagkit.adapters.any_link import is_link
+from kagkit.adapters.system.any_link import is_link
 from kagkit.domain.code_files import SKIPPED_FOLDERS, is_test
 from kagkit.domain.key_files import named
 from kagkit.domain.route_map import Unread

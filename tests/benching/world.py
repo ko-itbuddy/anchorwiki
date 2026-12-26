@@ -16,6 +16,7 @@ SIZES = ("small", "middle", "large")
 ITEMS = dict(zip(SIZES, (1_000, 10_000, 50_000)))  # sections of documents and stored facts, half each
 LETTERS = dict(zip(SIZES, (100_000, 1_000_000, 5_000_000)))  # the long part of a long text
 CHAIN = dict(zip(SIZES, (1_001, 3_000, 10_000)))  # decisions, each replacing the one before
+REPOSITORIES = dict(zip(SIZES, (8, 24, 100)))  # sources that are a git repository each
 SECTIONS = 10  # in one document
 BATCH = 1_000  # rows of one `record many` while the wiki is made
 WORDS = ("lantern", "harbor", "orchard", "saddle", "quartz", "meadow", "copper", "willow", "pebble", "falcon", "ember")

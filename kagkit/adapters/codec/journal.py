@@ -12,6 +12,7 @@ from functools import partial
 from pathlib import Path
 
 from kagkit.adapters.state_lock import refuse_lost_lock
+from kagkit.adapters.system.open_files import deletes_open_files
 from kagkit.adapters.codec.on_disk import refuse_linked
 from kagkit.adapters.codec.with_git import refuse_while_git_writes
 from kagkit.adapters.vcs.state_folder import refuse_unknown_journal
@@ -140,13 +141,13 @@ def _refuse_changed(base: Path, journal: Path, entries: list[list[str]]) -> None
 
 
 def _insist(target: Path, act: Callable[[], None]) -> None:
-    """Windows replaces and deletes no file that another program holds open: most hold it for a moment only."""
+    """Where an open file cannot be replaced or deleted, most programs hold it for a moment only."""
     for left in reversed(range(_TRIES)):
         try:
             return act()
         except PermissionError as exc:
             if not left:
-                why = "most often because another program holds it open" if os.name == "nt" else f"you have no right to write into {target.parent}"
+                why = f"you have no right to write into {target.parent}" if deletes_open_files() else "most often because another program holds it open"
                 raise ValueError(f"{target} cannot be replaced, {why} ({exc.strerror}); "
                                  "the write is kept and the next command finishes it") from None
             time.sleep(0.05)

@@ -2,6 +2,7 @@
 
 Outside `command_scope()` nothing is remembered. The scope ends with the command, and
 every fetch drops what was read before it, so no answer outlives the refs it was read from.
+Only what `while_same` keeps goes on after that, and each use of it reads the proof again.
 """
 
 from __future__ import annotations
@@ -14,6 +15,7 @@ from typing import Any, TypeVar
 T = TypeVar("T")
 
 _FACTS: ContextVar[dict[Hashable, Any] | None] = ContextVar("kag_git_facts", default=None)
+_PROVEN: ContextVar[dict[Hashable, tuple[Any, Any]] | None] = ContextVar("kag_git_facts_proven", default=None)
 _UNREAD: Any = object()
 
 
@@ -22,11 +24,12 @@ def command_scope() -> Iterator[None]:
     if _FACTS.get() is not None:
         yield
         return
-    token = _FACTS.set({})
+    token, proven = _FACTS.set({}), _PROVEN.set({})
     try:
         yield
     finally:
         _FACTS.reset(token)
+        _PROVEN.reset(proven)
 
 
 def once(key: Hashable, read: Callable[[], T]) -> T:
@@ -38,6 +41,23 @@ def once(key: Hashable, read: Callable[[], T]) -> T:
     if value is _UNREAD:
         value = facts[key] = read()
     return value  # not looked up again: another thread may have called `forget` since
+
+
+def while_same(key: Hashable, proof: Callable[[], object | None], read: Callable[[], T], holds: Callable[[T], bool]) -> T:
+    """`read()`, or its answer of before when `proof()`, taken now, is what it was before that answer was read.
+
+    Also after `forget`. Nothing is kept without a proof (None), nor an answer that `holds` does not vouch for.
+    """
+    kept = _PROVEN.get()
+    if kept is None:
+        return read()
+    now, before = proof(), kept.get(key)
+    if before is not None and now is not None and before[0] == now:
+        return before[1]
+    value = read()
+    if holds(value) and now is not None:  # it is asked in any case: it may learn what the next proof needs
+        kept[key] = now, value
+    return value
 
 
 def active() -> bool:

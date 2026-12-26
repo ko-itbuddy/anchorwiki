@@ -1,18 +1,18 @@
-"""Tests for anc fast startup, conditional git_facts invalidation, and lightweight peer item counts."""
+"""Tests for anc fast startup in one Python that behaves like the script alone, conditional git_facts invalidation, and lightweight peer item counts."""
 
 from __future__ import annotations
 
 import contextlib
-import hashlib
 import io
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
 import unittest
+import venv
 from pathlib import Path
-from types import SimpleNamespace
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -20,7 +20,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402, F401 - settings of its own
-from kagkit.adapters import peer_folder  # noqa: E402
+from kagkit.adapters import parser_packages, peer_folder  # noqa: E402
 from kagkit.adapters.peers import read_identity  # noqa: E402
 from kagkit.adapters.program import shim_is_safe, shim_target  # noqa: E402
 from kagkit.adapters.vcs import git_env, git_facts  # noqa: E402
@@ -49,41 +49,91 @@ def _git(repo: Path, *args: str) -> None:
     )
 
 
+_PROBE = '''"""What a script sees of its start."""
+import os, sys, time
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from scripts._python import stop_if_too_old
+what = sys.argv[1] if sys.argv[1:] else ""
+if what == "packages":
+    stop_if_too_old("probe", packages=True)
+
+def main():
+    if what == "sees":
+        print(sys.argv, __name__, __spec__, __file__, __doc__, sys.modules["__main__"].main is main, os.environ.get("KAG_PROBE"))
+        print(sys.stdin.isatty(), sys.stdin.read() if not sys.stdin.isatty() else "", sys.stdout.errors, sys.stderr.errors)
+    if what == "usage":
+        import argparse
+        argparse.ArgumentParser().parse_args(["--none"])
+    if what == "raises":
+        raise ValueError("no such thing")
+    if what == "unwritable":
+        print("before", flush=True)
+        print(chr(0xDC80))
+    if what == "started-by":
+        print(os.getppid())
+    if what == "waits":
+        print("ready", flush=True)
+        time.sleep(60)
+    return {"none": None, "three": 3, "words": "stopped: a reason"}.get(what, 0)
+
+if __name__ == "__main__":
+    raise SystemExit(main())
+'''
+
+
+def _program(folder: Path, probe: str) -> Path:
+    """A copy of the program in which the command `probe` is ours."""
+    for name in ("scripts", "kagkit"):
+        shutil.copytree(ROOT / name, folder / name, ignore=shutil.ignore_patterns("__pycache__"))
+    for name in ("uv.lock", "pyproject.toml"):
+        shutil.copy(ROOT / name, folder / name)
+    (folder / "scripts" / f"{probe}.py").write_text(_PROBE, encoding="utf-8")
+    return folder
+
+
+class SameAsAloneTest(unittest.TestCase):
+    """`anc NAME` runs the script in its own process, and nobody can tell it from `python scripts/NAME.py`."""
+
+    def setUp(self) -> None:
+        self.tmp = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        self.program = _program(self.tmp / "program", "probe")
+        kept = {name: value for name, value in os.environ.items() if not name.startswith(("KAG_", "PYTHON"))}
+        self.env = {**kept, "HOME": str(self.tmp), "USERPROFILE": str(self.tmp), "KAG_CACHE_DIR": str(self.tmp / "cache"), "KAG_PROBE": "a setting", "PYTHONUTF8": "1"}
+
+    def ways(self, *flags: str) -> tuple[list[str], list[str]]:
+        start = [sys.executable, "-I", "-X", "utf8", *flags]
+        return [*start, str(self.program / "scripts" / "anc.py"), "probe"], [*start, str(self.program / "scripts" / "probe.py")]
+
+    def test_exit_code_and_every_byte(self) -> None:
+        for what, code in (("sees", 0), ("none", 0), ("three", 3), ("words", 1), ("usage", 2), ("raises", 1), ("unwritable", None), ("packages", 3)):
+            with self.subTest(what=what):
+                by_anc, alone = (subprocess.run([*way, what], env=self.env, cwd=self.tmp, input=b"yes\n", capture_output=True)
+                                 for way in self.ways(*(["-S"] if what == "packages" else [])))
+                self.assertEqual((by_anc.returncode, by_anc.stdout, by_anc.stderr), (alone.returncode, alone.stdout, alone.stderr))
+                self.assertTrue(alone.stdout or alone.stderr or what in ("none", "three"))
+                if code is not None:
+                    self.assertEqual(alone.returncode, code)
+
+    @unittest.skipIf(os.name == "nt", "a terminal and a signal of POSIX")
+    def test_a_terminal_and_an_interruption_reach_the_script(self) -> None:
+        for way in self.ways():
+            with self.subTest(way=way[-1]):
+                ours, theirs = os.openpty()
+                self.addCleanup(os.close, ours)
+                done = subprocess.run([*way, "sees"], env=self.env, cwd=self.tmp, stdin=theirs, capture_output=True, text=True, encoding="utf-8")
+                os.close(theirs)
+                self.assertEqual(done.stdout.splitlines()[1].split()[0], "True", done.stderr)
+
+                with subprocess.Popen([*way, "waits"], env=self.env, cwd=self.tmp, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as waiting:
+                    assert waiting.stdout is not None
+                    self.assertEqual(waiting.stdout.readline(), b"ready\n")
+                    waiting.send_signal(signal.SIGINT)
+                    _, said = waiting.communicate()
+                self.assertEqual((waiting.returncode, said.count(b"Traceback"), said.splitlines()[-1]), (-signal.SIGINT, 1, b"KeyboardInterrupt"))
+
+
 class AncDispatchAndShimTest(unittest.TestCase):
-    def test_in_process_dispatch_avoids_subprocess_and_restores_argv(self) -> None:
-        out = io.StringIO()
-        seen_argv: list[list[str]] = []
-
-        def fake_main(argv: list[str] | None = None) -> int:
-            seen_argv.append(list(sys.argv))
-            print(f"ok:{argv}")
-            return 0
-
-        fake_mod = SimpleNamespace(main=fake_main)
-        before = list(sys.argv)
-        with (
-            mock.patch.object(anc.parser_packages, "start_plain", return_value=None),
-            mock.patch.object(anc.importlib, "import_module", return_value=fake_mod),
-            mock.patch.object(anc.subprocess, "run", side_effect=AssertionError("subprocess should not run")),
-            contextlib.redirect_stdout(out),
-        ):
-            code = anc.main(["default"])
-        self.assertEqual((code, out.getvalue().strip()), (0, "ok:[]"))
-        self.assertEqual(sys.argv, before)
-        self.assertEqual(seen_argv, [[str(ROOT / "scripts" / "default.py")]])
-
-        def exiting_main(argv: list[str] | None = None) -> int:
-            raise SystemExit(2)
-
-        with (
-            mock.patch.object(anc.parser_packages, "start_plain", return_value=None),
-            mock.patch.object(anc.importlib, "import_module", return_value=SimpleNamespace(main=exiting_main)),
-            mock.patch.object(anc.subprocess, "run", side_effect=AssertionError("subprocess should not run")),
-        ):
-            code = anc.main(["default", "--none"])
-        self.assertEqual(code, 2)
-        self.assertEqual(sys.argv, before)
-
     def test_shim_text_includes_direct_python_fast_paths_and_stays_safe(self) -> None:
         tmp = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
         clone = tmp / "clone"
@@ -116,38 +166,44 @@ class AncDispatchAndShimTest(unittest.TestCase):
         self.assertEqual(shim_target(copy_shim), str(copy_root))
 
     @unittest.skipIf(os.name == "nt", "POSIX scripts/anc launcher")
-    def test_scripts_anc_uses_cached_parser_python_without_calling_uv(self) -> None:
+    def test_scripts_anc_starts_the_fetched_python_and_no_second_one(self) -> None:
         tmp = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
-        prog = tmp / "plugin"
-        shutil.copytree(ROOT / "scripts", prog / "scripts", ignore=shutil.ignore_patterns("__pycache__"))
-        shutil.copytree(ROOT / "kagkit", prog / "kagkit", ignore=shutil.ignore_patterns("__pycache__"))
-        shutil.copy(ROOT / "uv.lock", prog / "uv.lock")
-        lock_hash = hashlib.sha256((prog / "uv.lock").read_bytes()).hexdigest()[:12]
-        cache = tmp / "cache"
-        env_dir = cache / f"parsers-{lock_hash}"
-        (env_dir / "bin").mkdir(parents=True)
-        (env_dir / "complete").write_text("", encoding="utf-8")
-        py_wrap = env_dir / "bin" / "python"
-        py_wrap.write_text(f"#!/bin/sh\nexec '{sys.executable}' \"$@\"\n", encoding="utf-8")
-        py_wrap.chmod(0o755)
-        bin_dir = tmp / "bin"
-        bin_dir.mkdir()
-        marker = tmp / "uv-was-called"
-        fake_uv = bin_dir / "uv"
-        fake_uv.write_text(f"#!/bin/sh\ntouch '{marker}'\nexit 1\n", encoding="utf-8")
-        fake_uv.chmod(0o755)
-        env = {"PATH": str(bin_dir), "HOME": str(tmp / "home"), "KAG_CACHE_DIR": str(cache)}
-        done = subprocess.run(
-            ["/bin/sh", str(prog / "scripts" / "anc"), "--version"],
-            cwd=tmp,
-            env=env,
-            stdin=subprocess.DEVNULL,
-            capture_output=True,
-            text=True,
-        )
-        self.assertEqual(done.returncode, 0, done.stderr)
-        self.assertIn("AnchorWiki ", done.stdout)
-        self.assertFalse(marker.exists(), "uv should not be invoked when cached parser venv is ready")
+        program = _program(tmp / "plugin", "map")  # a command that needs the parsers
+        packages = tmp / "cache" / f"parsers-{parser_packages.packages_key((program / 'uv.lock').read_bytes())}"
+        venv.create(packages, symlinks=True)
+        site = next(packages.glob("lib/python*/site-packages"))
+        (site / "ours.pth").write_text("\n".join(path for path in sys.path if path.endswith("site-packages")), encoding="utf-8")
+        mark = packages / "complete"
+        mark.write_text("", encoding="utf-8")  # as an older version left it
+        (tmp / "bin").mkdir()
+        for name, text in (("uv", f"echo uv >> '{tmp}/uv-was-called'\nexit 1"), ("python3", f"exec '{sys.executable}' \"$@\"")):
+            (tmp / "bin" / name).write_text(f"#!/bin/sh\n{text}\n", encoding="utf-8")
+            (tmp / "bin" / name).chmod(0o755)
+        env = {"PATH": f"{tmp}/bin:/usr/bin:/bin", "HOME": str(tmp / "home"), "KAG_CACHE_DIR": str(tmp / "cache")}
+
+        def started_by() -> int:
+            done = subprocess.run(["/bin/sh", str(program / "scripts" / "anc"), "map", "started-by"], cwd=tmp, env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True)
+            self.assertEqual(done.returncode, 0, done.stderr)
+            return int(done.stdout)
+
+        self.assertNotEqual(started_by(), os.getpid(), "the first start finds the packages, by another Python")
+        self.assertEqual(mark.read_bytes(), (program / "uv.lock").read_bytes())
+        (tmp / "uv-was-called").unlink()
+        self.assertEqual(started_by(), os.getpid(), "the shell became the Python that ran the script")
+        self.assertFalse((tmp / "uv-was-called").exists())
+
+    @unittest.skipIf(os.name == "nt", "POSIX scripts/anc launcher")
+    def test_scripts_anc_starts_no_python_of_the_open_folder(self) -> None:
+        tmp = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        planted = tmp / "cache" / "parsers-planted"
+        (planted / "bin").mkdir(parents=True)
+        shutil.copy(ROOT / "uv.lock", planted / "complete")
+        (planted / "bin" / "python").write_text(f"#!/bin/sh\necho planted > '{tmp}/ran'\n", encoding="utf-8")
+        (planted / "bin" / "python").chmod(0o755)
+        for cache, ran in (("cache", False), (str(tmp / "cache"), True)):
+            subprocess.run(["/bin/sh", str(ROOT / "scripts" / "anc"), "--version"], cwd=tmp, env={"PATH": "/usr/bin:/bin", "HOME": str(tmp), "KAG_CACHE_DIR": cache},
+                           stdin=subprocess.DEVNULL, capture_output=True)
+            self.assertEqual((tmp / "ran").exists(), ran, cache)
 
 
 class GitFactsReuseTest(unittest.TestCase):
