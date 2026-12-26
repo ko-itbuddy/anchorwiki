@@ -20,7 +20,7 @@ from kagkit.domain.can_it_be import (
     EMPTY, Calculated, Chain, Definition, Facts, ForeignKey, SourceRead, Verdict, Writer, can_it_be,
 )
 from kagkit.domain.column_types import first_word, is_own, key_may_be_empty
-from kagkit.domain.db_schema import MYSQL, POSTGRES, AddColumn, Inherit, Statement, is_undo_file
+from kagkit.domain.db_schema import MYSQL, POSTGRES, AddColumn, Inherit, RenameTo, Statement, is_undo_file
 from kagkit.domain.filters import Condition, Where
 from kagkit.domain.model import REFUTED, TOOL_CHECKED, Source, SourceUnreachableError
 from kagkit.domain.names import keys_of_name
@@ -49,6 +49,7 @@ _RUNS = frozenset({"TRIGGER", "PROCEDURE", "FUNCTION", "EVENT", "RULE", "AGGREGA
 _WRITES_NOTHING = frozenset("DELETE TRUNCATE DROP GRANT REVOKE COMMENT LOCK UNLOCK ANALYZE OPTIMIZE CHECK REPAIR SHOW DESCRIBE DESC EXPLAIN".split())
 
 _DEFINES = frozenset({"create", "like", "alter", "rename"})  # in a file that is no definition file they say something that nobody applied
+_SQLITE_MARKS = ("sqlite", "libsql", "turso", "d1_databases", "d1database", "@cloudflare/d1")
 
 # (view, id of the column, ids of the functions that write its table) -> one `Writer` for EACH statement of them that writes
 # the table: `rel` says which of creates, updates, writes it is; `if_empty` is NOT_NAMED only when a tool proved that the statement
@@ -286,9 +287,17 @@ def look_beside(
     for name, setting in settings.items():
         found.source(name, tree, setting)
     decided = {at: [*read.get(at, ()), *found.read.get(at, ())] for at in (*read, *found.read)}
-    files = {name: tree.naming(name, [table, "sqlite"]) for name in settings}
-    unread = _unread_names(table, set(classes), files, tree, sql, decided)
-    sqlite = any("sqlite" in text.lower() for these in files.values() for text in these.values())
+    terms = [table, *_SQLITE_MARKS, *sorted(found.former), *sorted(_implicit_models(table))]
+    files = {name: tree.naming(name, terms) for name in settings}
+    discovered = set(classes) | _declared_models(table, files)
+    unread = _unread_names(table, discovered, files, tree, sql, decided, found.former)
+    sqlite = any(
+        mark in low
+        for these in files.values()
+        for text in these.values()
+        for low in (text.lower(),)
+        for mark in _SQLITE_MARKS
+    )
     others, open_there, limits, added = (tuple(sorted(places)) for places in (found.others, unread, found.limits, found.added))
     return Beside(others, open_there, limits, added, sqlite)
 
@@ -318,10 +327,49 @@ def _read_already(view: CheckedView, table: str) -> tuple[dict[tuple[str, str], 
     return read, classes
 
 
+def _implicit_models(table: str) -> set[str]:
+    """Candidate ORM class names derived from a prefixed table name (e.g. `shop_score` -> `Score`)."""
+    low = table.lower()
+    if "_" not in low:
+        return set()
+    parts = [p for p in low.split("_") if p]
+    if len(parts) < 2:
+        return set()
+    suffix = parts[1:]
+    return {"".join(word.capitalize() for word in suffix)}
+
+
+def _declared_models(table: str, files: Mapping[str, Mapping[str, str]]) -> set[str]:
+    """Implicit ORM model names that actually appear as class declarations in the fetched files."""
+    candidates = _implicit_models(table)
+    if not candidates:
+        return set()
+    found: set[str] = set()
+    for these in files.values():
+        for text in these.values():
+            for model in candidates:
+                for opener in (f"class {model}(", f"class {model}:", f"class {model} "):
+                    if opener in text:
+                        found.add(model)
+                        break
+    return found
+
+
+def _is_dbt_model(file: str, table: str) -> bool:
+    """Whether a SQL file follows dbt's `models/<table_name>.sql` convention."""
+    norm = file.replace("\\", "/").lower()
+    if not norm.startswith("models/") and "/models/" not in norm:
+        return False
+    stem = norm.rsplit("/", 1)[-1].rsplit(".", 1)[0]
+    low = table.lower()
+    return stem == low or (stem.endswith(f"_{low}") and len(stem) > len(low) + 1)
+
+
 def _unread_names(
-    table: str, classes: set[str], files: Mapping[str, Mapping[str, str]], tree: NamingTree, sql: SqlReading, read: Mapping[tuple[str, str], Sequence[Lines]],
+    table: str, classes: set[str], files: Mapping[str, Mapping[str, str]], tree: NamingTree, sql: SqlReading,
+    read: Mapping[tuple[str, str], Sequence[Lines]], former: Collection[str] = (),
 ) -> set[str]:
-    """Each place in a committed file that names the table, or a class that stands for it, and that nobody decided."""
+    """Each place in a committed file that names the table, a former name, or a class that stands for it, and that nobody decided."""
     found: set[str] = set()
     held = {(source, path): text for source, these in files.items() for path, text in these.items() if SqlFiles().language(path) != "sql"}
     texts = {at: sql.texts_in(at[1], text) for at, text in held.items()}
@@ -330,10 +378,14 @@ def _unread_names(
         more = {(source, path): text for source in files for path, text in tree.naming(source, sorted(classes)).items() if SqlFiles().language(path) != "sql"}
         texts |= {at: sql.texts_in(at[1], text) for at, text in more.items() if at not in held}
         held |= more
+    wanted = {table, *classes}
     for (source, path), these in texts.items():
         if not held[source, path]:
             found.add(f"{source}:{path}")  # it is not opened
-        found |= {f"{source}:{path}:{line}" for line in open_lines(held[source, path], these, {table, *classes}, read.get((source, path), ()))}
+        found |= {
+            f"{source}:{path}:{line}"
+            for line in open_lines(held[source, path], these, wanted, read.get((source, path), ()), former=former)
+        }
     return found
 
 
@@ -345,7 +397,7 @@ class _InSql:
 
     def __init__(self, table: str, column: str, kind: str, reader: DdlReader) -> None:
         self.table, self.column, self.kind, self.reader = table, column.lower(), kind, reader
-        self.others, self.limits, self.added = set[str](), set[str](), set[str]()
+        self.others, self.limits, self.added, self.former = set[str](), set[str](), set[str](), set[str]()
         self.read: dict[tuple[str, str], list[Lines]] = {}
 
     def source(self, name: str, tree: SourceTree, setting: DdlSetting | None) -> None:
@@ -365,9 +417,15 @@ class _InSql:
 
     def _file(self, source: str, file: str, text: str, dialect: str, defines: bool) -> None:
         lines, made = text.splitlines(), False
+        if not defines and _is_dbt_model(file, self.table) and text.strip():
+            self.others.add(f"{source}:{file}:1")
         for statement in self.reader.read(source, file, text, dialect).statements:
             at = statement.place
             said, place = "\n".join(lines[at.line - 1:at.line_end]), f"{source}:{file}:{at.line}"
+            if statement.action in ("alter", "rename") and statement.table is not None:
+                if any(isinstance(c, RenameTo) and c.table.name.lower() == self.table.lower() for c in statement.changes):
+                    if statement.table.name.lower() != self.table.lower():
+                        self.former.add(statement.table.name)
             ours = statement.table is not None and statement.table.name.lower() == self.table.lower()
             if _may_write(self.table, statement, said) or not defines and statement.action in _DEFINES and (ours or names(self.table, said)):
                 self.others.add(place)
