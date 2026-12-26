@@ -32,9 +32,10 @@ label_ko = "답 대기"
 fields = { noted_on = "date", status = "text", whom = "text?", default = "text?", ended_on = "date?", day = "date", line_id = "text", project = "text", by = "text?", ticket = "text?", link = "text?", repo = "text?", commits = "text?", files = "text?", sessions = "text?" }
 writer = "tool"
 
+# A lesson of a line has its words here. One of a file (`lesson.<source>.<id>`) has none of them: the file is the original, and is what is shown.
 [types.lesson]
 label_ko = "교훈"
-fields = { learned_on = "date", happened = "text", next_time = "text", applies_when = "text?", check_on = "date?", corrected_by = "text?", day = "date", line_id = "text", project = "text", by = "text?", ticket = "text?", link = "text?", repo = "text?", commits = "text?", files = "text?", sessions = "text?" }
+fields = { learned_on = "date", happened = "text?", next_time = "text?", held_by = "text?", applies_when = "text?", check_on = "date?", corrected_by = "text?", day = "date", line_id = "text", project = "text", by = "text?", ticket = "text?", link = "text?", repo = "text?", commits = "text?", files = "text?", sessions = "text?" }
 writer = "tool"
 
 [rels.in_project]
@@ -91,6 +92,18 @@ means = "src is written to set right the earlier lesson dst; dst holds until a p
 way = "one"
 at_src = { ko = "이것이 바로잡는 옛 교훈", en = "corrects" }
 at_dst = { ko = "이것을 바로잡는 새 교훈", en = "corrected by" }
+
+[rels.same_as]
+label_ko = "같은 교훈"
+asked = { ko = ["같은 교훈"], en = ["same lesson"] }
+src = ["lesson"]
+dst = ["lesson"]
+writer = "tool"
+purpose = "structure"
+means = "the lesson src of a file has the same sentence as the line dst of the log, so src is shown and dst is not"
+way = "one"
+at_src = { ko = "같은 말을 적은 일지 줄", en = "also in the log" }
+at_dst = { ko = "이 교훈이 적힌 파일", en = "stands in a file of lessons" }
 
 [rels.option_of]
 label_ko = "선택지"

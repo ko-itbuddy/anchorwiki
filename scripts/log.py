@@ -65,6 +65,7 @@ from kagkit.application.view_uc import open_view  # noqa: E402
 from kagkit.domain.answer_schema import validate_ai_response_against_packet  # noqa: E402
 from kagkit.domain.asked_dates import is_lookback  # noqa: E402
 from kagkit.domain.derived import compute_fingerprint  # noqa: E402
+from kagkit.domain.lesson_files import LESSONS  # noqa: E402
 from kagkit.domain.lesson_fit import same_file  # noqa: E402
 from kagkit.domain.log_lessons import (  # noqa: E402
     Lessons,
@@ -299,7 +300,7 @@ def _index(ctx: KBContext, *, write_ids: bool = False) -> tuple[Indexed, str]:
     folder = _folder(ctx)
     before = states(folder)
     done = index_log(
-        ctx.fs, ctx.codec, ctx.pack, ctx.check_rows, make_vcs_by_kind(), make_evidence_adapters(ctx.kb_dir),
+        ctx.fs, ctx.codec, ctx.pack, ctx.check_rows, make_vcs_by_kind(ctx.kb_dir), make_evidence_adapters(ctx.kb_dir),
         kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir), new_id=new_line_id,
         look_up=lambda lines, known: look_up(lines, _clones(), known), today=_today(ctx).isoformat(),
         write_ids=write_ids)
@@ -316,7 +317,7 @@ def _rows(ctx: KBContext) -> Iterator[LogRows]:
     with tempfile.TemporaryDirectory(prefix="kag-view-") as folder:
         stores, cache, notes = make_view(ctx.cfg, ctx.kb_dir, Path(folder))
         view, errors = open_view(
-            ctx.fs, ctx.codec, ctx.clock, ctx.pack, make_vcs_by_kind(), make_evidence_adapters(ctx.kb_dir), kb_dir=str(ctx.kb_dir),
+            ctx.fs, ctx.codec, ctx.clock, ctx.pack, make_vcs_by_kind(ctx.kb_dir), make_evidence_adapters(ctx.kb_dir), kb_dir=str(ctx.kb_dir),
             dump_dir=str(ctx.dump_dir), stores=stores, notes=notes, cache=cache, latest_sources=ctx.snapshotted, history=make_history(), peers=ctx.peers)
         if view is None:
             raise CannotIndex("; ".join(errors))
@@ -754,7 +755,7 @@ def _read_already(top: str) -> str:
                 continue  # another wiki lies in that folder now
             with ctx.codec.look(str(ctx.dump_dir), "source") as unit:
                 raws = own_sources(unit.find("source"))
-            places = [Path(resolve_source(raw, str(ctx.kb_dir), ctx.fs).location) for raw in raws if "://" not in str(raw["location"])]
+            places = [Path(resolve_source(raw, str(ctx.kb_dir), ctx.fs).location) for raw in raws if "://" not in str(raw["location"]) and raw["kind"] != LESSONS]
             if any(place.resolve() == Path(top) and not open_questions(Path(ctx.kb_dir), [place]) for place in places):
                 return entry.name
         except (OSError, ValueError, RuntimeError, SourceUnreachableError):

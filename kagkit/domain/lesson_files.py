@@ -19,6 +19,8 @@ from kagkit.domain.signs import is_date, is_hex, is_number
 MOST_BYTES, MOST_LINES, LONGEST_LINE = 4_000_000, 40_000, 4_000
 MOST_SAID = 300  # letters of a sentence, and of a reason, that is written here: one lesson always has room in an answer
 ID_LETTERS = 6
+LESSONS = "lessons"  # a kind of source and what reads it: no pack may give the name to one without the other
+NOT_PRIVATE = "only a knowledge base that says it is private may read files of lessons, and this one does not say it"
 _MOST_USED = 999_999_999
 _REASON, _OVERRULED, _USED = "because:", "[overruled by ", " · used "
 _MARKS = {"files:": "files", "when:": "when", "때:": "when", "held by:": "held_by", "반영:": "held_by"}
@@ -26,7 +28,11 @@ _BEFORE_A_MARK = frozenset(".!?。…)]\"'`”’」")  # `실패할 때: 다시
 
 
 class WrongLesson(ValueError):
-    """A lesson that cannot be read or written, and why. The text itself is never in the message."""
+    """A lesson that cannot be read or written, and why. The text itself is never in the message; `hidden`: the kind of password or key in it."""
+
+    def __init__(self, why: str, hidden: str = "") -> None:
+        super().__init__(why)
+        self.hidden = hidden
 
 
 @dataclass(frozen=True)
@@ -57,12 +63,19 @@ class Lesson:
 class Unread:
     line: int
     why: str
+    hidden: str = ""  # the kind of password or key that it holds
 
 
 @dataclass(frozen=True)
 class LessonFile:
     lessons: tuple[Lesson, ...]
     unread: tuple[Unread, ...]
+
+
+def is_lesson_file(name: str) -> bool:
+    """`lessons.md`, or a file for each month such as `2026-12.md`. Whatever else lies in a registered folder is not opened."""
+    month = name.removesuffix(".md")
+    return name == "lessons.md" or month != name and is_date(f"{month}-01")
 
 
 def lesson_id(sentence: str) -> str:
@@ -131,7 +144,7 @@ def _lesson(line: str, below: str) -> Lesson:
         raise WrongLesson("its second line does not end with ` · 2026-01-31 · used 0`")
     raw = f"{line.rstrip()}\n{below.rstrip()}"
     if found := find_values(raw):
-        raise WrongLesson(f"it holds what looks like a password or a key ({found[0].kind})")
+        raise WrongLesson(f"it holds what looks like a password or a key ({found[0].kind})", found[0].kind)
     by, reason = _overruled(reason.removeprefix(_REASON).strip())
     why, marked = _parts(reason)
     files = tuple(name for part in marked.get("files", "").split(",") if (name := part.strip()))
@@ -161,7 +174,7 @@ def read_lessons(data: bytes, *, place: str = "", project: str = "") -> LessonFi
             try:
                 lessons.append(replace(_lesson(line, lines[at]), line=number, place=place, project=project))
             except WrongLesson as exc:
-                unread.append(Unread(number, str(exc)))
+                unread.append(Unread(number, str(exc), exc.hidden))
             at += 1
         elif line.startswith("- "):
             unread.append(Unread(number, "no line `because:` stands below it"))
