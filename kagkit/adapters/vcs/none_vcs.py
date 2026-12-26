@@ -110,6 +110,19 @@ class NoneVersionControl:
             raise ValueError(f"path leaves the source: {rel_path!r}")
         return read_bytes(target)
 
+    def show_doc(self, src: Source, sha: str, rel_path: str) -> str:
+        """Read a document from disk, extracting Markdown text for supported education and office formats."""
+        from kagkit.adapters.doc_formats import extract_document_text, normalize_text_doc
+        from kagkit.domain.doc_formats import is_binary_doc, is_extra_doc
+
+        if is_binary_doc(rel_path):
+            raw = self.show_bytes(src, sha, rel_path)
+            if raw.startswith(b"version https://git-lfs.github.com/spec/v1"):
+                return raw.decode("utf-8", "replace")
+            return extract_document_text(rel_path, raw)
+        content = self.show(src, sha, rel_path)
+        return normalize_text_doc(rel_path, content) if is_extra_doc(rel_path) else content
+
     def resolve(self, src: Source, sha: str, rel_path: str) -> str:
         return rel_path  # a plain folder has no repository its paths could start from
 

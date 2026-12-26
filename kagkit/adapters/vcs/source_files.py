@@ -17,8 +17,9 @@ from typing import Any
 from kagkit.adapters.system.any_link import is_link
 from kagkit.adapters.system import names_here
 from kagkit.adapters.vcs.git_facts import once
+from kagkit.adapters.doc_formats import extract_document_text, normalize_text_doc
 from kagkit.adapters.vcs.inside import inside
-from kagkit.domain.doc_formats import extract_document_text, is_binary_doc, is_extra_doc, normalize_text_doc
+from kagkit.domain.doc_formats import is_binary_doc, is_extra_doc
 from kagkit.domain.not_seen import only_open
 
 

@@ -21,7 +21,7 @@ from kagkit.domain.chunking import (
     chunk_web_sections,
     says_something,
 )
-from kagkit.domain.doc_formats import extract_document_text, is_binary_doc, is_extra_doc, normalize_text_doc
+from kagkit.domain.doc_formats import is_extra_doc
 from kagkit.domain.documents import DOCUMENT, FILE_HASH
 from kagkit.domain.lesson_files import LESSONS, read_lessons
 from kagkit.domain.model import Anchor, Locator, Rows, Source, canonical_json, unsafe_relpath
@@ -188,13 +188,9 @@ class SourceAt:
     adapters: Mapping[str, EvidenceAdapter]
 
     def text(self, file: str) -> str:
-        if is_binary_doc(file) and callable(show_bytes := getattr(self.vcs, "show_bytes", None)):
-            raw = show_bytes(self.src, self.commit, file)
-            if raw.startswith(b"version https://git-lfs.github.com/spec/v1"):
-                return raw.decode("utf-8", "replace")
-            return extract_document_text(file, raw)
-        content = self.vcs.show(self.src, self.commit, file)
-        return normalize_text_doc(file, content) if is_extra_doc(file) else content
+        if is_extra_doc(file) and callable(show_doc := getattr(self.vcs, "show_doc", None)):
+            return str(show_doc(self.src, self.commit, file))
+        return self.vcs.show(self.src, self.commit, file)
 
     def blob(self, file: str) -> str:
         return self.vcs.blob_sha(self.src, self.commit, file)

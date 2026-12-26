@@ -23,8 +23,8 @@ from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
 from kagkit.adapters.vcs.git_vcs import GitVersionControl  # noqa: E402
 from kagkit.adapters.vcs.none_vcs import NoneVersionControl  # noqa: E402
 from kagkit.application.cut_files import Cutting, StoredPieces, cut_files, rules_for  # noqa: E402
-from kagkit.domain.doc_formats import extract_document_text, normalize_text_doc  # noqa: E402
-from kagkit.domain.model import Locator, Rows, Source  # noqa: E402
+from kagkit.adapters.doc_formats import extract_document_text, normalize_text_doc  # noqa: E402
+from kagkit.domain.model import DriftStatus, Locator, Rows, Source  # noqa: E402
 from kagkit.domain.personal_data import Settings  # noqa: E402
 
 
@@ -181,7 +181,7 @@ class TestDocFormats(unittest.TestCase):
 
         big_info = zipfile.ZipInfo("word/document.xml")
         big_info.file_size = 20 * 1024 * 1024
-        with mock.patch("kagkit.domain.doc_formats._open_safe_zip") as open_mock:
+        with mock.patch("kagkit.adapters.doc_formats._open_safe_zip") as open_mock:
             archive = mock.MagicMock()
             archive.__enter__.return_value = archive
             archive.namelist.return_value = ["word/document.xml"]
@@ -214,10 +214,10 @@ class TestDocFormats(unittest.TestCase):
             loc = Locator(kind="doc", data={"doc_id": "grammar.docx", "section": "Grammar Guide", "paragraph": 1})
             anc = adapter.anchor(src, loc)
             self.assertIn("Review chapter 3.", adapter.read(src, loc, anc))
-            self.assertEqual(adapter.verify(src, loc, anc).status.value, "ok")
+            self.assertEqual(adapter.is_current(src, loc, anc).status, DriftStatus.SAME)
 
             docx_path.write_bytes(_sample_docx("Review chapter 4."))
-            self.assertNotEqual(adapter.verify(src, loc, anc).status.value, "ok")
+            self.assertNotEqual(adapter.is_current(src, loc, anc).status, DriftStatus.SAME)
 
     def test_cut_files_ingests_folder_and_git_repo_and_keeps_lfs_pointer(self) -> None:
         pack = TomlPackLoader().load(str(ROOT / "packs" / "policy-docs"))
@@ -241,7 +241,7 @@ class TestDocFormats(unittest.TestCase):
             folder_src = Source(name="folder", kind="doc", location=str(repo))
             folder_cut = Cutting()
             cut_files(folder_cut, stored, folder_src, "doc", rules, NoneVersionControl(), {})
-            folder_text = "\n".join(str(piece["text"]) for piece in folder_cut.pieces)
+            folder_text = "\n".join(f"{piece['locator_json']} {piece['text']}" for piece in folder_cut.pieces)
             for needle in ("Unit 1 Vocabulary", "Grammar Guide", "Listening Practice", "bright and clear", "Listen carefully.", "word: keen"):
                 self.assertIn(needle, folder_text)
             self.assertFalse(any("handout.pdf" in file for _, file in folder_cut.unread))
@@ -258,7 +258,7 @@ class TestDocFormats(unittest.TestCase):
             git_src = Source(name="repo", kind="doc", location=str(repo))
             git_cut = Cutting()
             cut_files(git_cut, stored, git_src, "doc", rules, GitVersionControl(), {})
-            git_text = "\n".join(str(piece["text"]) for piece in git_cut.pieces)
+            git_text = "\n".join(f"{piece['locator_json']} {piece['text']}" for piece in git_cut.pieces)
             for needle in ("Unit 1 Vocabulary", "Grammar Guide", "Listening Practice", "bright and clear", "Listen carefully.", "word: keen"):
                 self.assertIn(needle, git_text)
 
