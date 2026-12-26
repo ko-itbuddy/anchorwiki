@@ -1,0 +1,53 @@
+"""What the parts of `log.py` share: a command as it is typed on this computer, and the rows as an answer reads them."""
+
+from __future__ import annotations
+
+import contextlib
+import tempfile
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any
+
+from kagkit.adapters.log_rows import LogRows
+from kagkit.adapters.program import as_commands_for
+from kagkit.adapters.store.sqlite_store import SqliteStore
+from kagkit.application.log_index_uc import CannotIndex
+from kagkit.application.sources import own_sources
+from kagkit.application.view_uc import CheckedView, open_view
+from kagkit.domain.lesson_files import LESSONS
+from kagkit.domain.shell_words import quoted
+from kagkit.ports.protocols import KnowledgeStore
+from scripts._wiring import KBContext, make_evidence_adapters, make_history, make_vcs_by_kind, make_view
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def command(*words: str) -> str:
+    said = as_commands_for(ROOT, "uv run scripts/log.py")
+    for word in words:
+        said += f" {quoted(word)}"
+    return said
+
+
+@contextlib.contextmanager
+def checked_view(ctx: KBContext) -> Iterator[CheckedView]:
+    """The view that an answer keeps, not the dumps."""
+    with tempfile.TemporaryDirectory(prefix="kag-view-") as folder:
+        stores, cache, notes = make_view(ctx.cfg, ctx.kb_dir, Path(folder))
+        view, errors = open_view(
+            ctx.fs, ctx.codec, ctx.clock, ctx.pack, make_vcs_by_kind(ctx.kb_dir), make_evidence_adapters(ctx.kb_dir), kb_dir=str(ctx.kb_dir),
+            dump_dir=str(ctx.dump_dir), stores=stores, notes=notes, cache=cache, latest_sources=ctx.snapshotted, history=make_history(), peers=ctx.peers)
+        if view is None:
+            raise CannotIndex("; ".join(errors))
+        yield view
+
+
+def rows_of(store: KnowledgeStore) -> LogRows:
+    if not isinstance(store, SqliteStore):  # the log keeps its rows beside those of the wiki, in one file of SQLite
+        raise CannotIndex("the log can only be searched in a wiki that is kept in SQLite")
+    return LogRows(Path(store.db_path))
+
+
+def sources_of_lessons(ctx: KBContext) -> list[dict[str, Any]]:
+    with ctx.codec.look(str(ctx.dump_dir), "source") as unit:
+        return [raw for raw in own_sources(unit.find("source")) if raw["kind"] == LESSONS]

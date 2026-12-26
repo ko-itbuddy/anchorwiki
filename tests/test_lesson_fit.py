@@ -156,7 +156,7 @@ class TestWhatIsCounted(unittest.TestCase):
         found = fitting(STORE, "영수증과 쿠폰을 달력에 적는다")
         self.assertEqual((found.fits, found.searched, found.alone), ((), 12, (("영수증", 1), ("쿠폰", 1))))
         self.assertEqual(fitting(STORE, "영수증과 쿠폰을 달력에 적는다", rules=REQUEST).alone, ())
-        self.assertEqual(fitting((), "환불"), lesson_fit.Fitting((), 0, 0, (), False))
+        self.assertEqual(fitting((), "환불"), lesson_fit.Fitting((), 0, (), (), False))
         self.assertEqual(fitting(STORE, "  ").fits, ())
 
     def test_the_one_that_holds_now_comes_in_place_of_the_overruled(self) -> None:

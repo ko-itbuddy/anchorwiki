@@ -1,6 +1,6 @@
 # Work Log and Self-Improving Lessons (`anc log`)
 
-Stop burning a night's worth of tokens in the wrong direction. Spending **0.5 seconds and a few hundred tokens upfront** to pull the right lesson beats wasting 100k+ tokens repeating last week's mistake overnight.
+Stop burning a night's worth of tokens in the wrong direction. Reading **the right lesson first** beats wasting 100k+ tokens repeating last week's mistake overnight.
 
 AnchorWiki records what you did, decided, deferred, wait on, and learned—one line per entry in daily Markdown files—and `anc log index` turns each line into a citable KB row (`file:line` + hash). It uses zero AI and zero network, and works even without Git.
 
@@ -13,9 +13,9 @@ AnchorWiki records what you did, decided, deferred, wait on, and learned—one l
   Private lesson log (@work, [heuristic:unverified])
           |
           v  2. Independent verification (review / confirm) — writer cannot self-approve
-  0.5s recall before editing (anc log lessons --files <paths>)
+  Recall before editing (anc log lessons --files <paths>)
           |
-          +- 3. File-scoped recall — returns at most 3 matching lessons (never a bloated lessons.md wall)
+          +- 3. File-scoped recall — returns the matching lessons whole, not all of lessons.md
           +- 4. Commit-freshness check — warns when files changed after the lesson was written
           +- 5. Safe correction (--corrects) — proposes edits without overwriting human-confirmed rules
           |
@@ -96,15 +96,21 @@ anc log learn "Refund window was 1 day short" "Test holiday weeks first" \
   --project shop --when "editing date math" --files src/refund.py
 ```
 
-Before editing code, recall up to 3 full matching lessons by default in ~0.5s (`--limit` expands it; extra matches show a 1-line index of up to 15 items):
+Before editing code, ask what was learned about its files. Each lesson that fits is shown whole, as it stands in its file, with the place of the original:
 
 ```sh
 anc log lessons --files src/refund.py
 anc log lessons "date math" --project shop
+anc log lessons --id l2x6        # one lesson, also one that was overruled
+anc log lessons --all            # every lesson in force
+anc log lessons --never-shown    # those that nobody has seen on this computer
 anc log lessons --clusters
 ```
 
-- When both `--files` and keywords match, at least one slot stays reserved for a keyword-only match.
+- The first line counts: how many of all lessons fit, how many are shown and how many were overruled by a newer one. Up to 12 lessons or 6,000 letters are shown; beyond that no lesson is cut, and the line names the `--limit` that shows the rest.
+- `0 of 5 lessons` is the result of a search by words and names of files, no proof that there is none. It also says what each of your words finds alone.
+- A line that begins with `NOT read` names a file of lessons, or lines in it, that could not be read: those lessons are not in the answer.
+- Which lessons were shown is noted for 90 days in `~/.cache/kag-harness/lessons/shown.tsv`, with the day and the id and none of their words.
 - `--clusters` lists files and projects with 3 or more active lessons as candidates to graduate into a rule or skill.
 
 - `learn` indexes immediately, deduplicates near-identical entries in the same project, and refuses lines containing obvious passwords, tokens, emails, or phone numbers.
