@@ -129,9 +129,13 @@ def staged(journal: Path, blobs: Mapping[str, str], now: Callable[[], int]) -> d
     are fine enough for that to be soon."""
     seen_ns, found = now(), {name: here for name in blobs if (here := _look_at(journal / staged_as(path_of(name)), 0)) is not None}
     newest = max((here.mtime_ns for here in found.values()), default=0)
-    if newest % _SECOND and 0 < (left := newest + _STEP - seen_ns) <= _STEP and seen_ns:
-        time.sleep(left / _SECOND)
-        seen_ns = now()
+    if newest % _SECOND and seen_ns:
+        for _ in range(10):
+            left = newest + _STEP - seen_ns
+            if not (0 < left <= _STEP):
+                break
+            time.sleep(left / _SECOND)
+            seen_ns = now()
     return {name: here._replace(blob=blobs[name], seen_ns=seen_ns) for name, here in found.items()}
 
 

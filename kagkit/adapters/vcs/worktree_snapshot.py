@@ -90,6 +90,7 @@ class GitWorktreeSnapshotter:
         self._places: list[Path] = []  # the folders of all sources of the command
         self._branches_of: dict[Path, set[str]] = {}  # repository -> the branches its sources name
         self._in_use: dict[Path, set[str]] = {}  # repository -> the branches that run, as its sources have them written
+        self._refs_moved = False
 
     def _git(self, repo: Path, *args: str, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
         try:
@@ -435,7 +436,9 @@ class GitWorktreeSnapshotter:
                 running = [pool.submit(copy_context().run, lambda m=mine: [job() for job in m]) for mine in jobs.values()]
             for done in running:
                 done.result()
-        git_facts.forget()
+        if self._refs_moved:
+            git_facts.forget()
+            self._refs_moved = False
 
     def _note_in_use(self, in_use: Sequence[tuple[str, str]]) -> None:
         for location, branch in in_use:
@@ -474,6 +477,7 @@ class GitWorktreeSnapshotter:
         if not new:
             return
         with server_turns.alone(self._common_dir(repo)):
+            self._refs_moved = True
             cp = self._git(repo, *_FETCH, "origin", *new)
         if cp.returncode != 0:  # `_tip` tries what is read again, one branch at a time, and says why it cannot
             self._warn(one_line(f"{repo}: git fetch failed; the branch in use {', '.join(in_use)} is compared as it was fetched last: {cp.stderr.strip()}"))
@@ -580,6 +584,7 @@ class GitWorktreeSnapshotter:
                 f"+refs/heads/{b}:refs/remotes/origin/{b}" for b in in_use
                 if f"refs/heads/{b}" != merge and (there := tips.get(f"refs/heads/{b}")) and there != self._here(repo, f"refs/remotes/origin/{b}")]
             if cp.returncode == 0 and new:
+                self._refs_moved = True
                 cp = self._git(repo, *_FETCH, remote, *new)
             if cp.returncode != 0:
                 return unchecked
@@ -637,6 +642,7 @@ class GitWorktreeSnapshotter:
                 for left in (1, 0):
                     if tip and tip == self._here(repo, tracking):
                         break
+                    self._refs_moved = True
                     cp = self._git(repo, *fetch)
                     if cp.returncode == 0:
                         break

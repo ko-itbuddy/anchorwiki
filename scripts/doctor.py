@@ -90,6 +90,12 @@ _UTF8 = 65001  # the code page
 _UV = "https://docs.astral.sh/uv/"
 
 
+def _plugin_guard_wired(tool: str, folder: Path) -> bool:
+    hook_file = "hooks.json" if tool == "Antigravity" else "hooks/hooks.json"
+    guard_file = folder / _GUARD
+    return guard_file.is_file() and not guard_file.is_symlink() and _GUARD in _text(folder / hook_file)
+
+
 def _started(command: list[str], said: str = "") -> tuple[int, str]:
     """Exit code and output of a program that has 20 seconds; -1 when it does not start or does not end."""
     try:
@@ -248,15 +254,23 @@ class Doctor:
         """The guard of a clone acts for an AI that is started in there, that of the plugin in every folder."""
         plugin = self.kind == "plugin"
         if not plugin and not Path.cwd().resolve().is_relative_to(ROOT):
+            active = [(tool, path) for tool, path, _ in installed_plugins() if _plugin_guard_wired(tool, path)]
+            if active:
+                broken = ""
+                for path in dict.fromkeys(p for _, p in active):
+                    if broken := self._tried(True, guard_root=path):
+                        break
+                return judge_guard(False, str(ROOT), (), broken, False, global_plugins=sorted({tool for tool, _ in active}))
             return judge_guard(False, str(ROOT), (), "")
         missing = [program for program, file in (_PLUGIN_HOOKS if plugin else _HOOKS).items() if _GUARD not in _text(ROOT / file)]
         return judge_guard(True, str(ROOT), missing, self._tried(plugin), plugin)
 
-    def _tried(self, plugin: bool) -> str:
+    def _tried(self, plugin: bool, guard_root: Path | None = None) -> str:
         """Asks the guard about writes that are never made."""
+        root = guard_root or ROOT
         if not self.uv and not plugin:
             return "uv is not on PATH, and uv starts it"
-        use_temp = plugin or not (ROOT / "examples" / "shop" / "kb" / "kb.toml").is_file()
+        use_temp = plugin or not (root / "examples" / "shop" / "kb" / "kb.toml").is_file()
         with tempfile.TemporaryDirectory() if use_temp else nullcontext() as aside:
             if use_temp and aside is not None:
                 kb = Path(aside) / "kb"
@@ -264,11 +278,11 @@ class Doctor:
                 (kb / "kb.toml").write_text('pack = "packs/code-repo"\ncodec = "sqldump-5"\n', encoding="utf-8")
                 note = Path(aside) / "notes.md"
             else:
-                kb, note = ROOT / "examples" / "shop" / "kb", ROOT / "notes.md"
+                kb, note = root / "examples" / "shop" / "kb", root / "notes.md"
             rows = (kb / "dumps" / "node.sql", kb / "dumps" / "node" / "0a.sql")
             for path, stops in (*((str(file), True) for file in rows), (str(note), False)):
                 asked = json.dumps({"tool_name": "Write", "tool_input": {"file_path": path, "content": ""}})
-                code, said = _started([sys.executable, "-I", str(ROOT / _GUARD), "--agent", "claude", *(["--plugin"] if plugin else [])], asked)
+                code, said = _started([sys.executable, "-I", str(root / _GUARD), "--agent", "claude", *(["--plugin"] if plugin else [])], asked)
                 if (code, '"deny"' in said) != (0, stops) if plugin else code != (2 if stops else 0):
                     return f"asked about a write to {path} it ended with {code} {said}".rstrip()
         return ""
@@ -377,7 +391,7 @@ def _console() -> Iterator[Finding]:
             "run this in each new PowerShell window, or put it into your profile: [Console]::OutputEncoding = [Text.Encoding]::UTF8")
 
 
-def examine(kb: str | None = None) -> Iterator[Finding]:
+def examine(kb: str | None = None, *, skip_lsp: bool = False) -> Iterator[Finding]:
     doctor = Doctor()
     yield Finding("program", FITS, f"{program_line(ROOT)}{'' if doctor.kind == 'copy' else f' in {ROOT}'}")
     yield judge_shim(doctor.shim, __version__, str(ROOT), doctor.anc, doctor.update)
@@ -390,17 +404,21 @@ def examine(kb: str | None = None) -> Iterator[Finding]:
     yield from _recording()
     yield doctor.guard()
     yield from companions(ROOT, on_path)
-    yield from doctor.servers()
+    if skip_lsp:
+        yield Finding("language servers", NOTE, "skipped (--no-lsp)")
+    else:
+        yield from doctor.servers()
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="anc doctor", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--json", action="store_true", help="one JSON object, for a run without a person")
+    parser.add_argument("--no-lsp", "--fast", dest="no_lsp", action="store_true", help="skip language server probes for a faster check")
     add_kb_option(parser, preview=True, what="check only this KB (folder or listed name)")
     args = parser.parse_args(argv)
     found = []
     with plain_output():
-        for one in examine(args.kb):
+        for one in examine(args.kb, skip_lsp=args.no_lsp):
             found.append(one)
             if not args.json:
                 print(f"{one.state:<5} {one.about}: {one.said}" + (f"\n      do: {one.do}" if one.do else ""), flush=True)

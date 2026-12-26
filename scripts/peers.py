@@ -26,7 +26,7 @@ from scripts._python import stop_if_too_old  # noqa: E402
 
 stop_if_too_old("peers", packages=True)  # before an import that such a Python cannot do
 
-from kagkit.adapters.peer_folder import EMPTY, read_folder  # noqa: E402
+from kagkit.adapters.peer_folder import EMPTY, count_folder  # noqa: E402
 from kagkit.adapters.peers import change_identity, list_file, read_identity, read_list, write_list  # noqa: E402
 from kagkit.adapters.seen_kbs import (  # noqa: E402
     changed_at,
@@ -95,12 +95,12 @@ def _state(entry: ListedKB) -> tuple[bool, str]:
     if who.name != entry.name:
         return False, f"calls itself {who.name or 'nothing'} now; remove it and add it again"
     said = f"visibility={who.visibility or 'not stated, so treated as private'}"
-    reading = read_folder(entry)
-    if reading.peer.problem == EMPTY or not reading.peer.problem and not reading.items:
+    count, problem = count_folder(entry)
+    if problem == EMPTY or not problem and not count:
         return True, f"{said} nothing recorded yet"
-    if reading.peer.problem:
-        return False, f"cannot be read: {reading.peer.problem}"
-    return True, f"{said} items={len(reading.items)}"
+    if problem:
+        return False, f"cannot be read: {problem}"
+    return True, f"{said} items={count}"
 
 
 def _copies() -> int:

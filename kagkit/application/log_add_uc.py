@@ -61,14 +61,14 @@ def add_lines(
             raise CannotIndex(f"{doc} cannot be read as UTF-8 text; nothing was written into it")
         days = [read_day(name, log.texts[name]) for name in sorted(log.texts)]
         before = {x.line_id for x in fitting(days)[0] if x.line_id}
-        taken = in_kb | {x.line_id for day in days for x in day.lines} | {i for day in days for i in day.left_out}
+        taken = (in_kb | {x.line_id for day in days for x in day.lines} | {i for day in days for i in day.left_out}) - {""}
         if once and (there := next((x for line in given for day in days for x in day.lines if _says(x, line)), None)):
             raise SaidAlready(there)
         rows, ids = [], []
         for line in given:
             if sessions_in(", ".join(line.keys.get("sessions", ()))):
                 raise CannotIndex("the number of an AI session is written by the program alone; leave `session` out")
-            if line.line_id in taken:
+            if line.line_id and line.line_id in taken:
                 raise CannotIndex(f"^{line.line_id} is taken; leave the id out and the line gets one")
             line_id = line.line_id or next((i for _ in range(1000) if (i := new_id()) not in taken), "")
             if not line_id:

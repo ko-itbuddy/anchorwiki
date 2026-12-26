@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 
 from kagkit.domain.disclosure import own_sources
 from kagkit.domain.model import TABLE_ORDER, canonical_json
@@ -40,7 +40,9 @@ def differences(old: Look, new: Look, places: Mapping[str, str]) -> list[str]:
         said.append("the deletions")
     if old.uids() != new.uids():
         said.append("the ids")
-    if _times(old, places) != _times(new, places):
+    old_times = _times(old, places)
+    added_times = {f"source:{name}" for name in places} - set(old_times)
+    if old_times != _times(new, places, ignore=added_times):
         said.append("the times")
     if old.format_errors() != new.format_errors():
         said.append("the format of the files")
@@ -53,10 +55,11 @@ def _deleted(look: Look) -> tuple:
     return lines, list(deletions.moves)
 
 
-def _times(look: Look, places: Mapping[str, str]) -> dict[str, list[str]]:
+def _times(look: Look, places: Mapping[str, str], ignore: Collection[str] = ()) -> dict[str, list[str]]:
     """A source that was written anew has another time of its last change; when it was made stays."""
     anew = {f"source:{name}" for name in places}
     return {
         key: sorted({str(line["created_at"]) for line in lines} if key in anew else map(canonical_json, lines))
         for key, lines in look.times().items()
+        if key not in ignore
     }
