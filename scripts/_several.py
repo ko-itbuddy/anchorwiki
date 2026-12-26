@@ -22,6 +22,7 @@ from kagkit.domain.answer_schema import AnswerPacket, render_answer_markdown
 from kagkit.domain.answer_set import Asked, as_json, in_brief, overview, section
 from kagkit.domain.filters import FilterError
 from kagkit.domain.model import SourceUnreachableError, UntrustedRepositoryError
+from kagkit.domain.shell_words import quoted
 from kagkit.domain.short_answer import LEAST
 from kagkit.domain.told import one_line
 from scripts._filters import wants_deleted, wants_groups
@@ -112,7 +113,7 @@ def _ask(args: argparse.Namespace, kb: ChosenKB, one: Asked, ask: Ask) -> tuple[
             print(f"{one.name}: {line}", file=sys.stderr)
         return Asked(one.name, one.visibility, one.trusted, kept.packet), kept.ctx, 0, ""
     if why == NOT_TRUSTED:
-        reason = as_commands_for(ROOT, f"not yet approved on this machine; run: uv run scripts/trust.py --kb {kb}")
+        reason = as_commands_for(ROOT, f"not yet approved on this machine; run: uv run scripts/trust.py --kb {quoted(str(kb))}")
     else:
         reason = " ".join(line.removeprefix("FAIL answer ") for line in said) or f"exit code {code}"
     return Asked(one.name, one.visibility, one.trusted, reason=reason), None, code or 1, why
