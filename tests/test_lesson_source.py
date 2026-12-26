@@ -309,6 +309,25 @@ class WhatIsKept(LessonCase):
         self.run_ok(ingest, "--kb", str(self.kb))
         self.assertEqual(len(self.pieces()), 1)
 
+    def test_whether_a_lesson_still_stands_there_is_looked_up_behind_the_same_gate(self) -> None:
+        """In files of lessons alone, and in none where nobody said yes, or that was taken out of the log."""
+        self.read_in(self.folder)
+        one = lesson_id("Try a quokkaweek first")
+        anchor = next(Anchor("lessons", json.loads(c["anchor_json"])) for c in self.rows().table("chunk") if json.loads(c["locator_json"])["section"] == one)
+        src, ours = Source("shop-lessons", "lessons", str(self.folder)), LessonsAdapter(LessonFolder(self.kb))
+        self.assertTrue(ours.is_servable(src, anchor))
+        self.file.rename(self.folder / "notes.md")
+        self.assertFalse(ours.is_servable(src, anchor))
+        self.put(SECOND)
+        self.assertFalse(ours.is_servable(src, anchor))
+        self.put(FIRST)
+        for adapter, source in (
+            (LessonsAdapter(LessonFolder()), src), (ours, Source("shop-lessons", "lessons", str(self.folder.parent))),
+            (ours, Source("shop-lessons", "lessons", str(self.folder), settings_json='{"removed": "2026-12-16"}')),
+        ):
+            with self.subTest(source=source), self.assertRaises(LessonsNotRead):
+                adapter.is_servable(source, anchor)
+
     def test_a_password_or_personal_data_keeps_out_its_own_lesson_alone(self) -> None:
         token = github_token()
         self.put(FIRST + f"- Never write {token}\n  because: x · 2026-12-14 · used 0\n"

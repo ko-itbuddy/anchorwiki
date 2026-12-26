@@ -22,11 +22,13 @@ class TestTheTerminalOfAnAI(RepoCase):
         self.run_as(0, "index")
         team = self.tmp / "team"
         self.run_as(0, "--pack", "packs/work-log", "--kb", str(team), "--name", "team", "--visibility", "private", command=init)  # not on the list
+        (self.shop / "lessons.md").write_text("- Try a week first\n  because: x · 2026-12-14 · used 0\n", encoding="utf-8")
         before, listed = self.day.read_bytes(), own_log_file().read_bytes()
         for mark in NAMES:
             for args, typed in (
                 (("repos", "add", str(self.shop)), "y\n"), (("share", "l1", "--to", str(team)), "y\n"), (("confirm", "l1"), "l1\n"),
                 (("init", "--kb", str(self.tmp / "second"), "--name", "second"), "y\n"), (("add", "done", "[shop] x (by: person)", "--day", DAY), "y\n"),
+                (("files", "add", str(self.shop / "lessons.md"), "--project", "shop"), "y\n"),
             ):
                 with self.subTest(mark, verb=args[0]), mock.patch.dict(os.environ, {mark: "1"}):
                     out = self.run_as(4, *args, typed=typed)
@@ -34,6 +36,7 @@ class TestTheTerminalOfAnAI(RepoCase):
                     self.assertIn(mark, out)  # a person whose window has the mark from such a tool is told so
         self.assertEqual((self.day.read_bytes(), own_log_file().read_bytes()), (before, listed))
         self.assertFalse((self.tmp / "second").exists() or list(team.glob("log/*.md")))
+        self.assertEqual([row["name"] for row in self.rows().table("source") if row["kind"] == "lessons"], [])
 
     def test_a_line_without_a_writer_is_that_of_the_ai(self) -> None:
         with mock.patch.dict(os.environ, {NAMES[0]: "1"}):

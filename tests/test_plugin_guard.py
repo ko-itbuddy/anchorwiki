@@ -114,7 +114,7 @@ class KnowledgeBaseTest(_Folders):
 
     def test_the_lists_of_the_user(self) -> None:
         settings = self.top / "settings"
-        self.refused(f"echo x >> {settings}/trusted-folders.txt", "rm $KAG_CONFIG_DIR/knowledge-bases.toml", f"rm -rf {settings}")
+        self.refused(f"echo x >> {settings}/trusted-folders.txt", "rm $KAG_CONFIG_DIR/knowledge-bases.toml", f"cp x {settings}/lesson-places.json", f"rm -rf {settings}")
         self.assertTrue(plugin_guard.judge("Write", {"file_path": str(settings / "defaults.toml"), "content": ""}, str(self.work)))
         self.allowed(f"cat {settings}/knowledge-bases.toml", "echo x > trusted-folders.txt")
         # A new list of the program must be named in the guard too. Which hosts were contacted is no answer of a person.
@@ -211,7 +211,7 @@ class WorkLogTest(_Folders):
         )
 
     def test_a_clone_and_a_lesson_are_asked_about_by_the_program_itself(self) -> None:
-        self.allowed("anc log repos add ~/code/shop", "anc log repos add ../shop --name shop", "anc log share l2x6 --to @team", f"uv run {OURS}/log.py share l2x6 --to ../team/wiki")
+        self.allowed("anc log files add ~/code/shop/lessons.md --project shop", "anc log files remove shop-lessons", "anc log repos add ~/code/shop", "anc log repos add ../shop --name shop", "anc log share l2x6 --to @team", f"uv run {OURS}/log.py share l2x6 --to ../team/wiki")
 
     def test_writing_a_line_and_asking_stay_free(self) -> None:
         self.allowed(
@@ -412,6 +412,12 @@ class HookTest(_Folders):
             done = self.ask(agent, asked)
             self.assertEqual((done.returncode, json.loads(done.stdout)["decision"]), (0, "deny"))
             self.assertEqual(json.loads(self.ask(agent, {"tool_name": "read_file", "tool_input": {}}).stdout), {"decision": "allow"})
+
+    def test_it_guards_where_the_program_writes_the_folder_in_and_sets_no_variable(self) -> None:
+        command = plugin_command(PLUGIN_GUARD, "claude").replace("${CLAUDE_PLUGIN_ROOT}", str(ROOT))
+        env = {"HOME": os.environ["HOME"], "KAG_CONFIG_DIR": os.environ["KAG_CONFIG_DIR"], "PATH": self.with_python()}
+        done = subprocess.run(["sh", "-c", command], input=json.dumps({"cwd": str(self.work), **self.deny()}), env=env, cwd=self.work, capture_output=True, text=True)
+        self.assertEqual(json.loads(done.stdout)["hookSpecificOutput"]["permissionDecision"], "deny", done.stderr)
 
     def test_a_guard_that_cannot_start_blocks_nothing(self) -> None:
         broken = self.top / "broken"

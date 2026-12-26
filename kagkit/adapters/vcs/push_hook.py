@@ -64,7 +64,7 @@ def _is_bare(folder: Path) -> bool:
     return folder.name != ".git" and (folder / "HEAD").is_file() and (folder / "objects").is_dir()
 
 
-def _checkout(folder: Path) -> tuple[Path, Path] | None:
+def checkout_of(folder: Path) -> tuple[Path, Path] | None:
     """The top of the repository around `folder`, and the git folder that all its worktrees share. Read without git,
     so that a person can switch the check off, and it stays off, also where git may not be started yet."""
     folder = folder.resolve()
@@ -81,7 +81,7 @@ def _checkout(folder: Path) -> tuple[Path, Path] | None:
 
 
 def shared_git_folder(folder: Path) -> Path | None:
-    found = _checkout(folder)
+    found = checkout_of(folder)
     return found and found[1]
 
 
@@ -107,7 +107,7 @@ class GitPushHook:
         self.kb_dir, self.root = kb_dir, root.as_posix()
         self.top: Path
         self.common: Path | None
-        self.top, self.common = _checkout(kb_dir) or (kb_dir, None)
+        self.top, self.common = checkout_of(kb_dir) or (kb_dir, None)
         self.repository = str(self.common or "")
 
     def _lines(self, *args: str) -> list[str]:

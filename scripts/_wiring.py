@@ -39,9 +39,9 @@ from kagkit.adapters.program import kind_of, starter
 from kagkit.adapters.store.findings_store import FindingsStore
 from kagkit.adapters.store.first import RowsFirst
 from kagkit.adapters.store.following import seeded_view
-from kagkit.adapters.store.living import NotLiving
+from kagkit.adapters.store.living import NAME as LIVING_DB_NAME, NotLiving
 from kagkit.adapters.store.living_codec import LivingCodec
-from kagkit.adapters.store.one_opening import one_opening
+from kagkit.adapters.store.one_opening import let_go, one_opening
 from kagkit.adapters.store.sqlite_store import SqliteStore, faults_of
 from kagkit.adapters.vcs.git_facts import command_scope, forget
 from kagkit.adapters.vcs.git_vcs import GitVersionControl
@@ -68,7 +68,7 @@ from kagkit.domain.pack_schema import NO_PACK, Pack
 from kagkit.domain.personal_data import looks_like
 from kagkit.domain.redaction import mask_values
 from kagkit.domain.repository import repository_in
-from kagkit.domain.source_state import ended_mark, said_of_source
+from kagkit.domain.source_state import ended_mark, is_read, said_of_source
 from kagkit.domain.shell_words import quoted
 from kagkit.domain.steps import count, in_step, listening, step, works_on
 from kagkit.domain.table_files import path_of
@@ -783,7 +783,7 @@ def _old_sources(kb_dir: Path) -> list[dict[str, Any]]:
 
 def _local_sources(kb_dir: Path, rows: Sequence[dict[str, Any]], lessons: bool = False) -> list[Path]:
     """As the KB writes them; links are followed where they are judged. `lessons`: the files of lessons, else all but those."""
-    places = [str(row["location"]) for row in own_sources(rows) if "location" in row and (row.get("kind") == LESSONS) is lessons]
+    places = [str(row["location"]) for row in own_sources(rows) if "location" in row and (row.get("kind") == LESSONS) is lessons and is_read(row)]
     return [kb_dir / place for place in places if not place.startswith(("http://", "https://"))]
 
 
@@ -857,6 +857,31 @@ def bring_missing_texts(ctx: KBContext, again: bool = False) -> None:
 _READ_WHILE_MOVED = "sqldump-4"  # its rows have numbers and its files the texts: how an older wiki is read until its files are exchanged
 
 
+def _validate_pulled_kb(cfg: KBConfig, pack: Pack, clock: Clock) -> Callable[[Path], str | None]:
+    """Validate an incoming wiki commit by building SQLite in a temporary folder, matching build.py."""
+    def check(tmp_kb: Path) -> str | None:
+        tmp_dumps = tmp_kb / "dumps"
+        if not tmp_dumps.is_dir():
+            return None
+        from kagkit.application.build_uc import build_kb
+
+        files_codec = SqlDumpCodec(cfg.codec, clock=clock)
+        try:
+            files_codec.refuse_newer(str(tmp_dumps))
+            if errors := files_codec.check_format(str(tmp_dumps)):
+                return errors[0]
+            tmp_codec = LivingCodec(files_codec, RowsFirst(lambda: None, pack), clock)
+            with tempfile.TemporaryDirectory(prefix="anc-autopull-db-") as db_tmp:
+                res = build_kb(tmp_codec, SqliteStore(str(Path(db_tmp) / "kb.db")), clock, str(tmp_dumps), pack)
+        except (OSError, ValueError) as exc:
+            return str(exc)
+        if not res.ok:
+            return "; ".join(res.errors or ["build failed"])
+        return None
+
+    return check
+
+
 @in_step("load")
 def load_kb_context(
     kb_arg: str, *, sources: str = "read", unreached: dict[str, str] | None = None, moving: bool = False,
@@ -904,7 +929,7 @@ def load_kb_context(
     branches: tuple[tuple[str, str], ...] = ()
     untracked: frozenset[str] = frozenset()
     if sources != "skip":
-        snapshotter = GitWorktreeSnapshotter(_warn)
+        snapshotter = GitWorktreeSnapshotter(_warn, validate_kb=_validate_pulled_kb(cfg, pack, clock))
         _SNAPSHOTTERS.append(snapshotter)
         with step("originals"):
             plan = snapshot_sources(
@@ -917,6 +942,11 @@ def load_kb_context(
                 unreached=unreached,
                 nowhere=str(Path(tempfile.gettempdir()).resolve() / f"kag-not-reached-{uuid.uuid4().hex}"),
             )
+        if snapshotter.kb_pulled:
+            forget()
+            if cfg.cache != "null" and (rows_dir := FolderViewCache(default_cache_dir() / "views", kb_dir, kb_dir).rows_folder()) is not None:
+                let_go(rows_dir / LIVING_DB_NAME)
+            codec.refuse_newer(str(kb_dir / "dumps"))
         count("originals", len(plan.names))
         notes, read, branches, untracked = plan.notes, plan.read, plan.branches, plan.untracked
         for note in notes:
