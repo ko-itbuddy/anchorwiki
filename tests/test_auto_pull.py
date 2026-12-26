@@ -316,6 +316,26 @@ class AutoPullTest(unittest.TestCase):
         self.assertIn("rule.quasar", {row["id"] for row in packet["facts"]})
         self.assertIn(sha_quasar[:8], err.getvalue())
 
+    def test_allows_questions_jsonl_and_refuses_gitattributes(self) -> None:
+        _, local, peer = _setup_wiki_repo(self.top, with_sql=True)
+        kb = local / "kb"
+        auto_pull.set_auto_pull(kb, True)
+
+        (peer / "kb" / "questions.jsonl").write_text('{"q":"alpha","expect":["rule.alpha"]}\n', encoding="utf-8")
+        allowed = _commit_and_push(peer, "add questions file")
+        res = auto_pull.try_auto_pull(local, kb, _fetch(local))
+        self.assertTrue(res.pulled, res.note)
+        self.assertEqual(_git(local, "rev-parse", "HEAD"), allowed)
+        self.assertTrue((kb / "questions.jsonl").exists())
+
+        (peer / "kb" / ".gitattributes").write_text("* text=auto\n", encoding="utf-8")
+        _commit_and_push(peer, "add gitattributes beside kb.toml")
+        res = auto_pull.try_auto_pull(local, kb, _fetch(local), validate=lambda _: None)
+        self.assertFalse(res.pulled)
+        self.assertIn("outside kb/dumps/", res.note)
+        self.assertEqual(_git(local, "rev-parse", "HEAD"), allowed)
+        self.assertFalse((kb / ".gitattributes").exists())
+
     def test_run_git_allows_diff_without_duplicate_fixed_options(self) -> None:
         _, local, _ = _setup_wiki_repo(self.top)
         cp = run_git(local, ["diff", "--name-only", "-z", "HEAD..HEAD"], text=True)
