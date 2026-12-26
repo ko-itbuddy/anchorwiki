@@ -220,7 +220,7 @@ class GitWorktreeSnapshotter:
             tree = self._add(name, repo, commit)
             self._pinned[tree] = commit
             self._trees[key] = (tree, commit, label)
-            git_facts.forget_refs()
+            git_facts.forget()
         tree = self._trees[key][0]
         if not is_inside(tree, tree / rel):
             self._fail(name, f"path {rel!r} is a link that leads out of the repository")
@@ -292,7 +292,7 @@ class GitWorktreeSnapshotter:
             tree = self._add(name, repo, commit)
             self._pinned[tree] = commit
             self._trees[key] = (tree, commit, "")
-            git_facts.forget_refs()
+            git_facts.forget()
         tree, rel = self._trees[key][0], target.relative_to(repo).as_posix()
         if require_path and not (tree / rel).exists():
             self._fail(name, f"path {rel!r} does not exist in the pinned commit {commit[:12]}")
@@ -435,7 +435,7 @@ class GitWorktreeSnapshotter:
                 running = [pool.submit(copy_context().run, lambda m=mine: [job() for job in m]) for mine in jobs.values()]
             for done in running:
                 done.result()
-            git_facts.forget_refs()
+        git_facts.forget()
 
     def _note_in_use(self, in_use: Sequence[tuple[str, str]]) -> None:
         for location, branch in in_use:
@@ -618,7 +618,7 @@ class GitWorktreeSnapshotter:
         tree = self._add(name, repo, commit)
         self._pinned[tree] = commit
         self._trees[(repo, remote_branch)] = (tree, commit, remote_branch)
-        git_facts.forget_refs()
+        git_facts.forget()
         return tree, commit, remote_branch
 
     def _tip(self, name: str, repo: Path, remote_branch: str) -> str:

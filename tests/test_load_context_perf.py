@@ -1,4 +1,4 @@
-"""Guards for checksum streaming, ref-only fact invalidation, and single source reads."""
+"""Guards for checksum streaming, precomputed check keys, and single source reads."""
 
 from __future__ import annotations
 
@@ -20,7 +20,7 @@ import tests  # noqa: E402,F401
 from kagkit.adapters.clock import SystemClock  # noqa: E402
 from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.adapters.store import living  # noqa: E402
-from kagkit.adapters.vcs import git_facts  # noqa: E402
+from kagkit.application import view_uc  # noqa: E402
 from kagkit.domain.model import KBConfig  # noqa: E402
 from kagkit.domain.pack_schema import NO_PACK  # noqa: E402
 from scripts._wiring import KBContext  # noqa: E402
@@ -73,29 +73,22 @@ class TestLoadContextPerf(unittest.TestCase):
             bad_path.write_bytes(data)
             self.assertFalse(living.unharmed(bad_path))
 
-    def test_forget_refs_keeps_trust_facts_only(self) -> None:
-        with git_facts.command_scope():
-            trust_keys = (
-                ("git-trust", "/repo"),
-                ("git-where", "/repo"),
-                ("git-look", "/repo", "/repo/.git", "/repo/.git"),
-                ("git-own-settings",),
-            )
-            ref_keys = (
-                ("answer", "/repo", "rev-parse", "HEAD"),
-                ("pinned", "/repo"),
-                ("tree", "/repo", "abc", "."),
-            )
-            for key in (*trust_keys, *ref_keys):
-                git_facts.know(key, "cached")
-            git_facts.forget_refs()
-            for key in trust_keys:
-                self.assertTrue(git_facts.known(key), key)
-            for key in ref_keys:
-                self.assertFalse(git_facts.known(key), key)
-            git_facts.forget()
-            for key in trust_keys:
-                self.assertFalse(git_facts.known(key), key)
+    def test_inspection_check_reuses_precomputed_key(self) -> None:
+        key = ("src", "doc", "evidence", "k1")
+        view = view_uc.View(rows=mock.Mock(), carried={key: ("same", "ok")})
+        inspection = view_uc._Inspection(
+            view=view,
+            pack=NO_PACK,
+            adapters={},
+            sources={},
+            history=None,
+            cut_code=lambda *_: {},
+        )
+        record = {"source": "src", "locator_json": "{}", "anchor_json": "{}"}
+        with mock.patch("kagkit.application.view_uc.key_of") as mocked_key_of:
+            result = inspection.check("evidence", "node:a", 1, "doc", record, precomputed_key=key)
+        self.assertIs(result, record)
+        mocked_key_of.assert_not_called()
 
     def test_kb_context_unseen_and_age_read_sources_once(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
