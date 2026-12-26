@@ -11,7 +11,7 @@ from pathlib import Path, PurePosixPath, PureWindowsPath
 from unittest import mock
 
 import tests  # noqa: F401 - settings of its own
-from kagkit.adapters.installation import command_runs, no_command_runs
+from kagkit.adapters.installation import _locked, command_runs, no_command_runs
 from kagkit.adapters.program import starter
 from kagkit.adapters.system.kind import has_mac_keychain
 from kagkit.adapters.system.may_open import can_enter
@@ -75,8 +75,8 @@ class LockOfTheInstallationTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             home = Path(folder)
             with command_runs(home):
-                with command_runs(home), no_command_runs(home, 0) as alone:
-                    self.assertFalse(alone)
+                with _locked(home / "commands.lock", shared=True, wait=0) as second:
+                    self.assertTrue(second)
                 with no_command_runs(home, 0) as alone:
                     self.assertFalse(alone)
             with no_command_runs(home, 0) as alone:
