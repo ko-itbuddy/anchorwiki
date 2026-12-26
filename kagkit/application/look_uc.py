@@ -55,10 +55,13 @@ def starts_of(view: CheckedView, shown: KnowledgeStore, pack: Pack, one: Mapping
     if part == "column":
         nodes, edges = shown.neighbours([str(one["id"])], direction="in")
         tables = {str(n["id"]) for n in nodes if (kind := pack.node_types.get(str(n["type"]))) and kind.part == "data"}
+        view.refuted.read(edge_key(e) for e in edges if e["src"] in tables and is_structure(pack, str(e["rel"])))
         return {str(e["src"]): _WHOLE for e in edges if e["src"] in tables and holds(e)}
     ring = [str(one["id"])] if part in _HOLDS_PARTS else []
     while ring:
-        inner = {str(e["dst"]) for e in shown.neighbours(ring, direction="out")[1] if holds(e)}
+        edges = shown.neighbours(ring, direction="out")[1]
+        view.refuted.read(edge_key(e) for e in edges if is_structure(pack, str(e["rel"])))
+        inner = {str(e["dst"]) for e in edges if holds(e)}
         ring = sorted(inner - starts.keys() - {str(one["id"])})
         starts |= dict.fromkeys(ring, _PART)
     return starts
@@ -75,8 +78,9 @@ def _further(
     here = {edge_key(e) for e in (edges if shown is view.full else shown.neighbours(sorted(ring))[1])}
     nodes = {str(n["id"]): n for n in found}
     away = [e for e in edges if edge_key(e) not in here]
-    view.stale.read(key for e in away for key in (edge_key(e), f"node:{e['src']}", f"node:{e['dst']}"))
-    view.refuted.read(here)
+    all_keys = [*(edge_key(e) for e in edges), *(f"node:{nid}" for nid in nodes)]
+    view.stale.read(all_keys)
+    view.refuted.read(all_keys)
     steps, no_reason = list[Step](), dict[str, set[str]]()
     known = {*starts, *ring, *(str(i["id"]) for i in direct)}
     for edge in edges:
