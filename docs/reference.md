@@ -113,7 +113,7 @@ uv run scripts/answer.py --validate-file ./reply.md
 - 스케줄 생성: `uv run scripts/sync.py schedule --kb kb --every-minutes 5` (`herdr-core`, `cron`, `systemd --user`, `launchd`에 붙여 넣을 내용 출력). cron이 나타낼 수 없는 간격이면 가까운 간격으로 적고 `cron_note`에 알립니다. macOS에서는 `macos_launchd_text`를 `macos_launchd_file`에 저장한 뒤 `macos_launchd_start`를 실행합니다. 폴더 이름에 따옴표, `%`, 백슬래시(Windows 제외)가 있으면 명령을 내지 않고 이름을 바꾸라고 알립니다
 - 자동 갱신을 어디서 돌리는지는 `kb.toml` 맨 위에 `refresh = "컴퓨터 이름, cron"`처럼 한 줄로 적습니다. 원본이 있는데 이 줄이 없으면 `doctor.py`가 알려 줍니다. 일정이 실제로 있는지는 찾지 않습니다.
 - 여럿이 쓰는 지식 베이스는 `kb.toml` 맨 위에 `team = true`를 적습니다. 적지 않으면 혼자 쓰는 것으로 봅니다. 공개 저장소로 올리는 것을 막는 검사가 꺼져 있으면 `doctor.py`가 실패로 알립니다. 혼자 쓰고 그 git 저장소에 원격 저장소가 하나도 없을 때만 안내합니다. 두 줄은 `init.py --refresh "<어디>" --team`으로 만들 때 함께 적을 수도 있습니다.
-- 팩이 읽지 못하는 언어의 코드를 직접 만든 프로그램으로 읽는다면 `kb.toml`에 `[own_reader]`를 만들고 `<소스 이름> = "<읽는 프로그램과 까닭>"`을 적습니다. 그러면 `check.py`가 그 소스에 `extract.py`를 실행하라고 하지 않습니다. 대신 소스가 바뀌어도 알려 주지 않으니, 바뀌면 그 프로그램을 직접 다시 실행하세요. 그 소스를 근거로 한 행이 하나도 없으면 실패로 알려 줍니다. AnchorWiki가 읽을 수 있는 파일이 그 소스에 있거나 등록하지 않은 이름을 적었으면 경고합니다.
+- 팩이 읽지 못하는 언어의 코드를 직접 만든 프로그램으로 읽는다면 `kb.toml`에 `[own_reader]`를 만들고 `<소스 이름> = "<읽는 프로그램과 까닭>"`을 적습니다. `anc own_reader add <소스> "<읽는 프로그램과 까닭>" --kb <폴더>`, `anc own_reader list --kb <폴더>`, `anc own_reader remove <소스> --kb <폴더>`로도 다룰 수 있습니다. 그러면 `check.py`가 그 소스에 `extract.py`를 실행하라고 하지 않습니다. 대신 소스가 바뀌어도 알려 주지 않으니, 바뀌면 그 프로그램을 직접 다시 실행하세요. 그 소스를 근거로 한 행이 하나도 없으면 실패로 알려 줍니다. AnchorWiki가 읽을 수 있는 파일이 그 소스에 있거나 등록하지 않은 이름을 적었으면 경고합니다.
 - `kb.toml`에서 읽지 않는 줄은 오류가 아닙니다. 새 버전이 적은 줄일 수 있기 때문입니다. `check.py`와 `doctor.py`가 그 줄을 알려 주고, 다른 곳에 있어야 읽히는 설정이면 그 자리도 말합니다.
 
 ### git 서버에 묻는 횟수
