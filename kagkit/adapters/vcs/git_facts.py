@@ -56,8 +56,19 @@ def know(key: Hashable, value: Any) -> None:
         facts.setdefault(key, value)
 
 
+_KEEP_ON_REF_MOVE = frozenset({"git-trust", "git-where", "git-look", "git-own-settings"})
+
+
 def forget() -> None:
     """Drop everything read so far; call after anything that moves refs."""
     facts = _FACTS.get()
     if facts is not None:
         facts.clear()
+
+
+def forget_refs() -> None:
+    """Drop ref and worktree answers while keeping verified repository trust facts for this command."""
+    facts = _FACTS.get()
+    if facts is not None:
+        for key in [k for k in facts if not (isinstance(k, tuple) and k and k[0] in _KEEP_ON_REF_MOVE)]:
+            del facts[key]

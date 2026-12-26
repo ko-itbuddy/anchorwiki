@@ -112,25 +112,33 @@ class KBContext:
         with self.codec.look(str(self.dump_dir), table) as unit:
             return unit.find(table)
 
-    def closed(self) -> dict[str, str]:
-        """The sources whose folder this user may not open, with the reason. Those read from their origin are none of them."""
+    def _closed(self, sources: list[dict[str, Any]]) -> dict[str, str]:
         at_origin = {name for name, _, _ in self.read}
         return {
-            str(s["name"]): FOLDER_CLOSED for s in self._sources()
+            str(s["name"]): FOLDER_CLOSED for s in sources
             if s["name"] not in at_origin and s["kind"] != "web" and not str(s["location"]).startswith(("http://", "https://"))
             and is_closed(Path(self.fs.resolve_path(str(self.kb_dir), str(s["location"]))))}
 
-    def away(self) -> dict[str, str]:
-        """The sources whose folder is not here -> its place. One that is here and may only be entered is read by the names of its files."""
-        sources, closed = self._sources(), self.closed()
+    def closed(self) -> dict[str, str]:
+        """The sources whose folder this user may not open, with the reason. Those read from their origin are none of them."""
+        return self._closed(self._sources())
+
+    def _away(self, sources: list[dict[str, Any]], closed: dict[str, str]) -> dict[str, str]:
         names = folders_away(self.fs, sources, str(self.kb_dir), self._table, {name for name, _, _ in self.read})
         places = {str(s["name"]): self.fs.resolve_path(str(self.kb_dir), str(s["location"])) for s in sources if s["name"] in names}
         return {name: place for name, place in places.items() if name not in closed and (not is_here(Path(place)) or is_empty(Path(place)))}
 
+    def away(self) -> dict[str, str]:
+        """The sources whose folder is not here -> its place. One that is here and may only be entered is read by the names of its files."""
+        sources = self._sources()
+        return self._away(sources, self._closed(sources))
+
     def unseen(self) -> dict[str, str]:
         """Each source that nobody can look at now, with the reason."""
-        away = {name: FOLDER_EMPTY if is_empty(Path(place)) else FOLDER_AWAY for name, place in self.away().items()}
-        return {**self.closed(), **away, **{name: NOT_REACHED for name in self.unreached if name in away}}
+        sources = self._sources()
+        closed = self._closed(sources)
+        away = {name: FOLDER_EMPTY if is_empty(Path(place)) else FOLDER_AWAY for name, place in self._away(sources, closed).items()}
+        return {**closed, **away, **{name: NOT_REACHED for name in self.unreached if name in away}}
 
     def not_checked(self, name: str, reason: str, place: str = "") -> str:
         """The line about a source that nobody could look at; `place` is where its folder should be."""
@@ -159,8 +167,8 @@ class KBContext:
         sources = self._sources()
         now = self.clock.now()
         stamp = load_fetch_stamp(self.fs, str(self.kb_dir), now)
-        closed = self.closed()
-        away = self.away()
+        closed = self._closed(sources)
+        away = self._away(sources, closed)
         nowhere = {*closed, *away}
         # As the KB writes the place: an answer goes on to others, and a path of this computer says nothing there.
         places = {
