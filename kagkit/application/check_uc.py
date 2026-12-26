@@ -141,6 +141,7 @@ class _Looked:
     warns: int = 0
     stale: int = 0
     unchecked: int = 0
+    waived: int = 0  # among the unchecked: of sources that the caller lets be unread
     closed: list[str] = field(default_factory=list)  # evidence in a file that is closed by its name
     gone: dict[str, str] = field(default_factory=dict)  # row key -> source:path of an original that is not there
 
@@ -189,12 +190,15 @@ def _look_at(ev: dict[str, Any], found: _Looked, adapter_name: str, adapter: Evi
 
 def _compare_evidence(
     rows: Rows, ev_rows: list[dict[str, Any]], pack: Pack, adapters: Mapping[str, EvidenceAdapter],
-    src_map: Mapping[str, Source], unreached: Mapping[str, str],
+    src_map: Mapping[str, Source], unreached: Mapping[str, str], may_be_unread: Collection[str],
 ) -> _Looked:
     found = _Looked()
     for name, why in unreached.items():
         count = sum(ev["source"] == name for ev in ev_rows)
         found.unchecked += count
+        if name in may_be_unread:
+            found.waived += count
+            continue
         found.moved_on.append(f"source {name!r} was not checked ({count} piece(s) of evidence): {why}")
     by_key: dict[str, dict[tuple[Any, ...], dict[str, Any]]] = {}
     for ev in ev_rows:
@@ -215,12 +219,13 @@ def _compare_evidence(
 def _evidence(
     fs: WorkspaceFS, kb_dir: str, rows: Rows, ev_rows: list[dict[str, Any]], pack: Pack,
     adapters: Mapping[str, EvidenceAdapter], code_vcs: VersionControl | None, unreached: Mapping[str, str], gone: dict[str, str],
+    may_be_unread: Collection[str],
 ) -> list[CheckResult]:
     """C7 and C8: the evidence still says what it said, and may be shown."""
     if not ev_rows:
-        not_looked = "; ".join(f"source {name!r} was not checked: {why}" for name, why in unreached.items())
+        not_looked = "; ".join(f"source {name!r} was not checked: {why}" for name, why in unreached.items() if name not in may_be_unread)
         return [
-            CheckResult(C7, False, not_looked or checks.NO_EVIDENCE_YET, empty=not unreached),
+            CheckResult(C7, False, not_looked or checks.NO_EVIDENCE_YET, empty=not not_looked),
             CheckResult(C8, False, checks.NO_EVIDENCE_YET, empty=True),
         ]
     src_map = {s["name"]: resolve_source(s, kb_dir, fs) for s in own_sources(rows.table("source"))}
@@ -229,7 +234,7 @@ def _evidence(
         code_kinds = {k for k, spec in pack.evidence_kinds.items() if spec.adapter == "code"} | {"code"}
         code = {n: s for n, s in src_map.items() if s.kind in code_kinds and n not in unreached}
         prefetch_cited(code_vcs, code, ev_rows)
-    found = _compare_evidence(rows, ev_rows, pack, adapters, src_map, unreached)
+    found = _compare_evidence(rows, ev_rows, pack, adapters, src_map, unreached, may_be_unread)
     if code_vcs is not None and (wrong := misread_rows(without_refuted(rows), code_vcs, code)):
         found.moved_on.insert(
             0,
@@ -238,14 +243,15 @@ def _evidence(
             "what is still listed: record it again from the right file (record.py with --evidence and --instead-of <the number of its evidence>) or refute it (review.py)",
         )
     closed = f"{len(found.closed)} piece(s) of evidence stand in files that are not opened because of their names; {INSTEAD}: {', '.join(found.closed[:5])}" if found.closed else ""
+    looked = f"{len(ev_rows) - found.waived} of {len(ev_rows)}, {found.waived} not looked at" if found.waived else str(len(ev_rows))
     if found.moved_on:
         current = CheckResult(C7, False, "; ".join([*found.moved_on[:5], *filter(None, [closed])]), stale=found.stale, unchecked=found.unchecked)
     else:
-        detail = str(len(ev_rows)) + (f" (warnings={found.warns})" if found.warns else "") + (f"; {closed}" if closed else "")
-        current = CheckResult(C7, True, detail, stale=found.stale, unchecked=found.unchecked, warning=bool(closed))
+        detail = looked + (f" (warnings={found.warns})" if found.warns else "") + (f"; {closed}" if closed else "")
+        current = CheckResult(C7, True, detail, stale=found.stale, unchecked=found.unchecked, warning=bool(closed or found.waived))
     unservable = found.unservable
     gone.update(found.gone)
-    return [current, CheckResult(C8, not unservable, "; ".join(unservable[:5]) if unservable else str(len(ev_rows)))]
+    return [current, CheckResult(C8, not unservable, "; ".join(unservable[:5]) if unservable else looked, warning=bool(found.waived))]
 
 
 def _projection(fs: WorkspaceFS, projections: list[Projection] | None) -> CheckResult:
@@ -276,11 +282,13 @@ def _stored_values(fs: WorkspaceFS, kb_dir: str, rows: Rows, in_deletions: list[
 def _sources_indexed(
     fs: WorkspaceFS, kb_dir: str, rows: Rows, pack: Pack, code_vcs: VersionControl | None, unreached: Mapping[str, str],
     fallback_ok: Mapping[str, str], server_versions: Mapping[str, str], merge_gate: bool, own_reader: Mapping[str, str],
+    may_be_unread: Collection[str],
 ) -> CheckResult:
     """C15: every code source is indexed. Being behind is a failure only before a merge."""
     if code_vcs is None:
         return CheckResult("C15_sources_indexed", False, "empty input (no version control)")
-    statuses = source_status(rows, pack, code_vcs, fs, kb_dir, unreached, own_reader)
+    waived = sorted(unreached.keys() & set(may_be_unread))
+    statuses = [s for s in source_status(rows, pack, code_vcs, fs, kb_dir, unreached, own_reader) if s.source not in waived]
     read_by_us = [s for s in statuses if not s.own_reader]
     parsed = [s.source for s in read_by_us if s.parsed]
     missing = [s.problem for s in statuses if s.problem]
@@ -301,7 +309,8 @@ def _sources_indexed(
     found = missing + behind
     counts = f"open gaps={n_gaps}" + (f", read without a language server={len(parsed)}" if parsed else "")
     detail = "; ".join([*found[:5], fix]) if found else f"{len(statuses)} ({counts})"
-    look = [f"kb.toml [own_reader] names {name!r}, which is no registered code source" for name in sorted(own_reader.keys() - {s.source for s in statuses})]
+    look = [f"kb.toml [own_reader] names {name!r}, which is no registered code source" for name in sorted(own_reader.keys() - {s.source for s in statuses} - set(waived))]
+    look += [f"source {name!r} was not looked at" for name in waived]
     look += [f"{s.source}: AnchorWiki can read {s.left_out} of its files, and [own_reader] leaves them out" for s in statuses if s.left_out]
     if not found:
         detail += "".join(f"; {s.source} is read by {s.own_reader!r}" for s in statuses if s.own_reader)
@@ -405,6 +414,7 @@ def run_checks(
     now: datetime | None = None,
     grouper: str = NO_GROUPER,  # the name in kb.toml; no check loads the algorithm
     folders: PeerKB | None = None,
+    may_be_unread: Collection[str] = (),  # sources that fail no check when they are among the unreached: their evidence is counted as not looked at
 ) -> list[CheckResult]:
     unreached = unreached or {}
     results = [checks.pack_valid(pack)]
@@ -436,7 +446,7 @@ def run_checks(
     results.append(checks.references(own, rows, store.integrity_check if store is not None and stored is not None else None))
 
     if enable_evidence_checks:
-        results += _evidence(fs, kb_dir, rows, own.table("evidence"), pack, evidence_adapters or {}, code_vcs, unreached, gone)
+        results += _evidence(fs, kb_dir, rows, own.table("evidence"), pack, evidence_adapters or {}, code_vcs, unreached, gone, may_be_unread)
     if enable_review_checks:
         results += [checks.confirmed_reviewed(rows), checks.no_isa_cycles(rows)]
     if enable_projection_check:
@@ -445,7 +455,8 @@ def run_checks(
     results.append(checks.layers(fs.load_layer_sources()))
     results.append(_stored_values(fs, kb_dir, rows, in_deletions))
     if enable_index_check:
-        results.append(_sources_indexed(fs, kb_dir, rows, pack, code_vcs, unreached, fallback_ok or {}, server_versions or {}, merge_gate, own_reader or {}))
+        results.append(_sources_indexed(fs, kb_dir, rows, pack, code_vcs, unreached, fallback_ok or {}, server_versions or {}, merge_gate, own_reader or {},
+                                        may_be_unread))
     results.append(_hand_relations(fs, kb_dir, own, pack, (evidence_adapters or {}).get("code"), unreached))
     results.append(_decisions(own, pack, gone))
     if peers is not None:

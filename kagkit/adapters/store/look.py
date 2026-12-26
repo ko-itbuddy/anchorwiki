@@ -112,6 +112,12 @@ class LivingUnit(Asked):
         digits = {table_of(name): digits_of(name) for name in kept(self._conn)}
         return [(path_of(file_of_row(r.table, r.row, digits.get(r.table, 0))), "|".join(map(str, row_pk_tuple(r.table, r.row))), r.reason) for r in refused_in(self._conn)]
 
+    def written(self, table: str, digits: int) -> dict[str, list[str]]:
+        """The lines that SQLite writes for each file of a table that is divided so."""
+        from kagkit.adapters.store.import_files import files_in_database
+
+        return files_in_database(self._conn, table, digits, self._format)
+
     def missing_texts(self) -> list[Row]:
         self._named("chunk")
         return self._rows("chunk", {"text": {None}})
