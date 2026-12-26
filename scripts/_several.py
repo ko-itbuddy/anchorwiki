@@ -111,7 +111,10 @@ def _ask(args: argparse.Namespace, kb: ChosenKB, one: Asked, ask: Ask) -> tuple[
         for line in said:
             print(f"{one.name}: {line}", file=sys.stderr)
         return Asked(one.name, one.visibility, one.trusted, kept.packet), kept.ctx, 0, ""
-    reason = " ".join(line.removeprefix("FAIL answer ") for line in said) or f"exit code {code}"
+    if why == NOT_TRUSTED:
+        reason = as_commands_for(ROOT, f"not yet approved on this machine; run: uv run scripts/trust.py --kb {kb}")
+    else:
+        reason = " ".join(line.removeprefix("FAIL answer ") for line in said) or f"exit code {code}"
     return Asked(one.name, one.visibility, one.trusted, reason=reason), None, code or 1, why
 
 
@@ -128,7 +131,8 @@ def answer_several(args: argparse.Namespace, names: list[str], ask: Ask, fit: Fi
             if ctx is not None:
                 contexts[one.name] = ctx
         if one.packet is None:
-            print(f"WARN answer {one_line(one.name)} did not answer: {one_line(one.reason)}", file=sys.stderr)
+            if args.fmt == "json" or why != NOT_TRUSTED:
+                print(f"WARN answer {one_line(one.name)} did not answer: {one_line(one.reason)}", file=sys.stderr)
             codes.append(code)
             reasons.append(why)
         asked.append(one)
