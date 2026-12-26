@@ -55,6 +55,7 @@ class OneWikiForAllTest(TwoComputers):
         self.assertTrue(changed)
         self.assertEqual([line for line in changed if "obligation.other" not in line], [])
 
+    @unittest.skipIf(os.name == "nt", "Git for Windows takes no such name")
     def test_a_name_that_windows_forbids_stops_no_other_file(self) -> None:
         words = {"aux.md": "brimtallow", "a:b.md": "vexillume"}
         for name, word in words.items():
@@ -103,10 +104,20 @@ class InAFolderWithSpacesAndKoreanTest(TwoComputers):
 
 
 class InADeepFolderTest(TwoComputers):
-    FOLDER = "/".join(["a folder whose name has more than forty letters"] * 5)  # with the names below it over the 260 of Windows
+    """Windows starts no program in a folder of more than 247 letters. The files below such a folder pass its 260."""
+
+    WIKI = 240  # letters of the folder of the wiki
+
+    def setUp(self) -> None:
+        left = self.WIKI - len(str(Path(tempfile.gettempdir()).resolve() / "tmp12345678" / "two" / "wiki")) - 1
+        self.FOLDER = "/".join("a folder with a long name"[: left - at] for at in range(0, left, 26))
+        super().setUp()
 
     def test_somebody_else_gets_the_same_answer(self) -> None:
-        self.clone("two", "rules", "wiki")
+        self.clone("two", "rules", "wiki", settings=("-c", "core.longpaths=true"))
+        wiki = self.home / "two" / "wiki"
+        self.assertLess(len(str(wiki)), 248)
+        self.assertGreater(max(len(str(path)) for path in wiki.rglob("*.sql")), 260)
         self.does("two", update)
         self.assertEqual(self.does("two", answer, WORD), self.does("one", answer, WORD))
 
