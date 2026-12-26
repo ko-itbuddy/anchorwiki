@@ -54,6 +54,7 @@ from kagkit.domain.grouping import NO_GROUPER
 from kagkit.domain.links import render_links
 from kagkit.domain.logical_form import QueryPlan
 from kagkit.domain.pack_schema import Pack
+from kagkit.domain.reach import can_break
 from kagkit.domain.read_from import repository_names
 from kagkit.domain.redaction import mask_tree
 from kagkit.domain.relations import edges_in, ids_on_lines
@@ -339,6 +340,10 @@ def produce_answer(
         packet = replace(packet, facts=with_fields(packet.facts, qres.bundle))
     if unread := never_read(view.current, pack, [source for source in sources if source["name"] not in own_reader]):
         line = f"아직 도구로 읽지 않은 저장소: {', '.join(told(u) for u in unread)} (그 코드의 함수와 관계는 답에 없음. 먼저 extract.py, 지도는 map.py)"
+        packet = replace(packet, about=(*packet.about, line))
+    looked = [one for one in result.relations if "look" in one]
+    if not result.breaks and looked and not any(can_break(pack, str(one["type"])) for one in looked):
+        line = "1b 영향 추적은 코드·데이터 팩 항목에 적용됩니다 (이 팩의 해당 항목은 대상이 아닙니다)."
         packet = replace(packet, about=(*packet.about, line))
     if question and plan is None and page is None and not include_stale and not include_refuted:  # --in-parts takes neither
         if more := waiting(result.store, question, where, shown_in_text(packet)):
