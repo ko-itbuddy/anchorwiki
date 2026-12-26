@@ -135,11 +135,11 @@ class ImportItemsTest(GitKBCase):
         # the file alone confirms nothing, also with a whole review
         self.assertEqual({row["confidence"] for key, row in rows.items() if key.startswith(("node:", "edge:"))}, {"heuristic"})
         self.assertFalse([key for key in rows if key.startswith("review:")])
-        # no line of code: its own place in the file, and it says so
-        table = rows["node:table.app/old-wiki.json::orders"]
+        # no line of code: its own place in the file, and it says so; tables use the same id as the static map
+        table = rows["node:table.shop/shop/orders"]
         self.assertEqual(table["confidence"], "heuristic")
         self.assertIn("only in the imported list", table["summary"])
-        self.assertIn("old-wiki.json", rows["evidence:node:table.app/old-wiki.json::orders"]["locator_json"])
+        self.assertIn("old-wiki.json", rows["evidence:node:table.shop/shop/orders"]["locator_json"])
         # the call says where it came from, and the check takes it
         self.assertEqual(rows[CALL]["origin"], "agent")
         self.assertIn("imported from old-wiki", rows[f"evidence:{CALL}"]["anchor_json"])
@@ -288,6 +288,51 @@ class ImportItemsTest(GitKBCase):
         alone = self.scratch / "old.json"
         alone.write_text(json.dumps(TABLE), encoding="utf-8")
         self.assertIn("scripts/add_source.py", self.ok("import_items", str(alone)))
+
+    def test_table_and_route_merge_with_map_drawn_nodes(self) -> None:
+        from kagkit.domain.db_schema import table_id
+        from kagkit.domain.node_id import new_id
+        from scripts._wiring import load_kb_context
+
+        table_node_id = table_id(("shop-ddl", "shop", "orders"))
+        route_node_id = new_id("route", "app", "GET /orders")
+        given = {
+            "format": 1,
+            "tool": "old-wiki",
+            "items": [
+                {"ref": "fn1", "kind": "function", "name": "charge", "repository": "app", "file": "pay.py", "line": 5, "passage": CHARGE},
+                {"ref": "t1", "kind": "table", "name": "orders", "values": {"database": "shop-ddl", "schema": "shop"}},
+                {"ref": "r1", "kind": "route", "name": "orders", "repository": "app", "file": "pay.py", "line": 5, "passage": CHARGE,
+                 "values": {"method": "GET", "path": "/orders"}},
+            ],
+            "relations": [
+                {"from": "fn1", "kind": "reads", "to": "t1"},
+                {"from": "fn1", "kind": "requests", "to": "r1"},
+            ],
+        }
+        file = self.start_with({"pay.py": PAY}, given)
+        ctx = load_kb_context(str(self.kb), sources="skip")
+        with ctx.codec.change(str(ctx.dump_dir)) as unit:
+            unit.put("node", [
+                {"id": table_node_id, "type": "table", "label": "orders", "summary": "map orders",
+                 "attrs_json": json.dumps({"database": "shop-ddl", "schema": "shop"}), "origin": "extract", "confidence": "tool-checked"},
+                {"id": route_node_id, "type": "route", "label": "GET /orders", "summary": "map route",
+                 "attrs_json": json.dumps({"method": "GET", "path": "/orders"}), "origin": "extract", "confidence": "tool-checked"},
+            ])
+            unit.keep()
+        trial = self.ok("import_items", file)
+        self.assertIn("new: 1 item(s), 2 relation(s)", trial)
+        self.assertIn("there already: 2 item(s), 0 relation(s)", trial)
+        self.ok("import_items", file, "--apply")
+        rows = self.rows()
+        tables = [r for k, r in rows.items() if k.startswith("node:") and r["type"] == "table"]
+        routes = [r for k, r in rows.items() if k.startswith("node:") and r["type"] == "route"]
+        self.assertEqual([t["id"] for t in tables], [table_node_id])
+        self.assertEqual(tables[0]["summary"], "map orders")
+        self.assertEqual([r["id"] for r in routes], [route_node_id])
+        self.assertEqual(routes[0]["summary"], "map route")
+        self.assertIn(f"edge:fn.app/pay.py::charge|reads|{table_node_id}", rows)
+        self.assertIn(f"edge:fn.app/pay.py::charge|requests|{route_node_id}", rows)
 
 
 if __name__ == "__main__":
