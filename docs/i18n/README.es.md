@@ -31,6 +31,15 @@ anc install parsers --yes
 
 Más detalles en [Instalar como plugin de IA (EN)](../guide/en/install.md#install-as-an-ai-plugin).
 
+**Dos formas de uso**
+
+| | Cómo se abre | Cuándo usarla |
+|---|---|---|
+| Sesión de colaboración | `anc claude` / `anc codex` / `anc agy` | Para crear, modificar o revisar un wiki |
+| Plugin | Inicia tu herramienta de IA como siempre, en la carpeta donde trabajas | Para consultar un wiki o anotar algo mientras trabajas en tu código |
+
+La sesión de colaboración se explica en [Abrir una herramienta de IA en la carpeta de AnchorWiki (EN)](../guide/en/open-ai.md).
+
 **Instalación CLI en una línea (macOS / Linux)**
 
 ```sh

@@ -9,7 +9,8 @@ a whole section to leave an item out. What does not stand in FILE does not go: n
 old wiki. Attributes that hold no words for a person stay, unless --attribute names them; they are told by name. Those that say
 where the original lies stay in any case.
 
-The new wiki is private and stands on your list, which alone knows where its items came from. FILE lies in it as its one source, and
+The new wiki is private, a git repository of its own with one commit and no remote (unless FOLDER lies in a repository already), and
+stands on your list, which alone knows where its items came from. FILE lies in it as its one source, and
 every item is unconfirmed there. --visibility public is answered by a person in a terminal. Nothing is pushed.
 Exit codes: 0 = ok, 1 = it did not work, 2 = the call is wrong, 4 = a source could not be read, or only a person can do this.
 """
@@ -45,6 +46,7 @@ from kagkit.adapters.peers import PeersOfThisMachine, read_identity, read_list, 
 from kagkit.adapters.store.first import RowsFirst  # noqa: E402
 from kagkit.adapters.store.sqlite_store import faults_of  # noqa: E402
 from kagkit.adapters.system.open_files import rename_takes_empty_folder  # noqa: E402
+from kagkit.adapters.vcs.new_repository import Started, start_repository  # noqa: E402
 from kagkit.adapters.vcs.push_hook import shared_git_folder  # noqa: E402
 from kagkit.application.gateway import init_kb  # noqa: E402
 from kagkit.application.split_uc import (  # noqa: E402
@@ -349,8 +351,11 @@ def _apply(args: argparse.Namespace) -> int:
         name = _listed_as(args.name or before.name)
         if name != before.name:
             write_identity(new, replace(before, name=name))
+        begun = None if shared_git_folder(new) else _start(new)
         _keep(new, before, name, ctx.kb_dir)
         _said(f"ok split {new} was made of this file already; {before.visibility}; it stands on your list as {name} now")
+        if begun:
+            _say_what_to_do(new, begun)
         if args.visibility == PUBLIC != before.visibility:
             print(f"note split it stays {before.visibility}. A person makes it public in a terminal{in_powershell(str(new))}:\n"
                   f"  uv run scripts/peers.py name --visibility public --kb {quoted(str(new))}")
@@ -362,27 +367,49 @@ def _apply(args: argparse.Namespace) -> int:
         return refused_public("split", answer)
     who = Identity(uuid.uuid4().hex, name, args.visibility)
     _make(new, chosen, who)
+    inside = shared_git_folder(new) is not None
+    started = Started(True) if inside else _start(new)
     _keep(new, who, name, ctx.kb_dir)
     kinds = ", ".join(f"{count} {kind}" for kind, count in sorted(Counter(item.type for item in chosen.items).items()))
     _said(f"ok split {new} is a wiki of its own: {kinds}; relations={len(chosen.relations)}; {len(chosen.items) - same} item(s) with words of yours; "
           f"every item is unconfirmed; {args.visibility}; on your list as {name}")
     if cut:
         _said(f"note split {cut} relation(s) of the file led to an item that you left out, and are gone too")
-    _say_of_the_new_one(ctx, new, given)
-    print(f"Nothing was pushed. Commit the folder, then have it read{in_powershell(str(new))}:\n  git -C {quoted(str(new))} init\n"
-          f"  git -C {quoted(str(new))} add .\n  git -C {quoted(str(new))} commit -m \"Chosen items\"\n"
-          f"  uv run scripts/update.py --kb {quoted(str(new))}")
+    _say_of_the_new_one(ctx, given)
+    if inside:
+        _said(f"note split {new} lies in another git repository: whoever may read that one can read the new wiki after a push")
+    _say_what_to_do(new, started)
     return 0
 
 
-def _say_of_the_new_one(ctx: KBContext, new: Path, given: Chosen) -> None:
+_SET = {"user.name": 'git config --global user.name "<your name>"', "user.email": 'git config --global user.email "<your email>"'}
+
+
+def _start(new: Path) -> Started:
+    """The wiki is not whole without the files that are named here."""
+    files = (new / "kb.toml", new / FOLDER / FILE, *(new / "dumps").rglob("*"))
+    return start_repository(new, "Chosen items\n", [file.relative_to(new).as_posix() for file in files if file.is_file()])
+
+
+def _say_what_to_do(new: Path, started: Started) -> None:
+    """The commands that are left for the person."""
+    if started.why:
+        _said(f"note split the files are there, but not in a commit yet: {started.why}")
+    steps = [] if started.repository else [f"git -C {quoted(str(new))} init"]
+    steps += [_SET[name] for name in started.unset]
+    if not started.commit:
+        steps += [f"git -C {quoted(str(new))} add .", f"git -C {quoted(str(new))} commit -m \"Chosen items\""]
+    told = "It is a git repository of its own with one commit and no remote. Have it read" if started.commit else "Commit the folder, then have it read"
+    before = "".join(f"\n  {step}" for step in steps)
+    print(f"Nothing was pushed. {told}{in_powershell(str(new))}:{before}\n  uv run scripts/update.py --kb {quoted(str(new))}")
+
+
+def _say_of_the_new_one(ctx: KBContext, given: Chosen) -> None:
     for item in without_the_newer(given, ctx.pack, AMENDS):
         _said(f"note split {item.label!r} was changed in part by an item that you left out")
     if own := ctx.cfg.personal.patterns:
         _said(f"note split the old wiki looks for personal data with {len(own)} pattern(s) of its own, and the new one does not have them: "
               f"write those it needs under [personal_data] in its kb.toml")
-    if shared_git_folder(new):
-        _said(f"note split {new} lies in another git repository: whoever may read that one can read the new wiki after a push")
 
 
 def _make(new: Path, chosen: Chosen, who: Identity) -> None:

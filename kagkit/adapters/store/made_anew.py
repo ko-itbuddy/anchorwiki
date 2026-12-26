@@ -6,14 +6,20 @@ A merge joins lines and knows no rows. Two branches that are whole can join into
 from __future__ import annotations
 
 import os
+import shutil
+import tempfile
 from collections import Counter
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
 from itertools import zip_longest
 from pathlib import Path
 from typing import Any
 
 from kagkit.adapters.codec.deletions import TABLE as DELETED
+from kagkit.adapters.codec.journal import _replace
 from kagkit.adapters.codec.sqldump import _encoded, _files, _lines, parse_line
 from kagkit.adapters.store.dump_lines import columns_of, file_of
+from kagkit.domain.faults import ChangedMeanwhile
 from kagkit.domain.model import SIDE_SPECS, row_pk_tuple
 from kagkit.domain.row_hash import format_row_key
 from kagkit.domain.table_files import by_table, digits_of, name_of, path_of, table_of
@@ -31,6 +37,61 @@ def faults_of_files(codec: Any, dumps: Path, dump_format: str) -> list[str]:
             return found or _written_otherwise(files, unit, dump_format)
     except ValueError as exc:  # a line that is no row, or a file that is not whole: the reader names the place
         return [str(exc)]
+
+
+@contextmanager
+def files_apart(files: Mapping[str, bytes], kb_dir: Path) -> Iterator[Path]:
+    """These files in a folder that this makes and takes away, as those of the wiki in `kb_dir` would stand there."""
+    with tempfile.TemporaryDirectory(prefix="anchorwiki-merge-") as folder:
+        dumps = Path(folder).resolve() / "kb" / "dumps"
+        dumps.mkdir(parents=True)
+        for name, data in files.items():
+            (dumps / path_of(name)).parent.mkdir(exist_ok=True)
+            (dumps / path_of(name)).write_bytes(data)
+        for moved in kb_dir.glob("id-migration-*.json"):  # the deletions are read by them
+            shutil.copyfile(moved, dumps.parent / moved.name)
+        yield dumps
+
+
+def put_in_order(codec: Any, alone: Any, dumps: Path, dump_format: str) -> tuple[list[str], str]:
+    """Writes the files whose lines a merge has joined out of order, if nothing else is wrong with any file. No line is changed, added or left out.
+
+    Returns (the files that were written, why none was although lines are out of order). `codec`: the one of the wiki, with its lock.
+    `alone`: as for `faults_of_files`."""
+    with codec.locked(str(dumps)):
+        there = _files(dumps)
+        try:
+            ordered = {name: data for name in there if (data := _in_order(name, there[name])) is not None}
+        except ValueError as exc:
+            return [], str(exc)
+        if not ordered:
+            return [], ""
+        with files_apart({**there, **ordered}, dumps.parent) as folder:
+            if faults := faults_of_files(alone, folder, dump_format):
+                return [], faults[0]
+
+        def look_again(_: Path) -> None:
+            if _files(dumps) != there:
+                raise ChangedMeanwhile(f"the files in {dumps} changed while this was written; nothing was written, run this again")
+
+        files = {path_of(name): data for name, data in ordered.items()}
+        _replace(dumps, codec.tables, files, look_again)
+        return sorted(files), ""
+
+
+def _in_order(name: str, data: bytes) -> bytes | None:
+    """The file with its lines in the order of their keys; None where they are, or where order says nothing. ValueError: a line is no row."""
+    table = table_of(name)
+    if table in SIDE_SPECS or not data.endswith(b"\n"):
+        return None
+    keys = []
+    for number, line in enumerate(lines := _lines(data.decode("utf-8")), start=1):
+        try:
+            keys.append(row_pk_tuple(table, parse_line(line, table)))
+        except ValueError as exc:
+            raise ValueError(f"{path_of(name)}:{number}: {exc}") from exc
+    order = sorted(range(len(lines)), key=keys.__getitem__)
+    return None if order == list(range(len(lines))) else file_of(lines[at] for at in order)
 
 
 def _line_of(files: dict[str, bytes], path: str, key: str) -> str:

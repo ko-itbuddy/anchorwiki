@@ -275,7 +275,7 @@ class ReadingTest(PartsCase):
         lines = part.read_bytes().splitlines(keepends=True)
         part.write_bytes(b"".join([*lines, lines[0]]))  # out of order, and one stands there twice
         self.assertEqual(said(self.here.rows()), said(self.there().rows()))
-        self.assertIn(f"evidence/{part.name}:{len(lines) + 1}: rows not strictly sorted", " ".join(self.errors()))
+        self.assertIn(f"evidence/{part.name}:{len(lines) + 1}: this row stands in an earlier line too", " ".join(self.errors()))
 
     def test_a_message_names_the_part_and_its_line(self) -> None:
         rows = self.here.rows()

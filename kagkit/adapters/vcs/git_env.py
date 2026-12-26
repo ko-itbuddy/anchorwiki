@@ -77,12 +77,14 @@ _PROTOCOLS = "file:git:http:https:ssh"
 # Command -> (options always given, further options that may be given). An option that is not here
 # is refused, so no value can turn into one.
 _COMMANDS: dict[str, tuple[tuple[str, ...], frozenset[str]]] = {
+    "add": ((), frozenset({"--all"})),
     # The last option empties the user's list of commits to skip.
     "blame": (("--porcelain", "--no-textconv", "--ignore-revs-file="), frozenset({"-C"})),
     "cat-file": ((), frozenset({"-e", "blob", "--batch", "--batch-all-objects", "--batch-check=%(objecttype) %(objectname)"})),
     "check-attr": ((), frozenset({"-z"})),
     "check-ignore": ((), frozenset({"-q"})),
     "checkout-index": ((), frozenset({"--all", "--force", "--quiet"})),
+    "commit": ((), frozenset({"--quiet", "--file=-"})),
     "commit-tree": ((), frozenset({"-p"})),
     "config": ((), frozenset({"--get", "--get-all", "--bool", "--type=path"})),
     "diff": (("--no-ext-diff", "--no-textconv", "--no-color", "--no-renames"), frozenset({"--name-only", "-z"})),
@@ -93,6 +95,7 @@ _COMMANDS: dict[str, tuple[tuple[str, ...], frozenset[str]]] = {
     "clone": (("--no-recurse-submodules",), frozenset({"--quiet"})),
     "fetch": (("--no-recurse-submodules",), frozenset({"--quiet", "--no-prune", "--no-tags", "--refmap="})),
     "hash-object": ((), frozenset({"-w", "--stdin"})),
+    "init": ((), frozenset({"--quiet"})),
     "log": (
         ("--no-ext-diff", "--no-textconv"),
         frozenset({

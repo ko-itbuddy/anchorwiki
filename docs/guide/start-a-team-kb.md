@@ -79,7 +79,7 @@ uv run scripts/split.py --apply ~/chosen.md --to <새 kb 폴더> --kb <지금 kb
 1. 고릅니다. `--type`, `--state`, `--where`처럼 `query.py`에 있는 필터나 `--row <id 또는 이름>`을 씁니다. 고른 항목 사이의 관계도 함께 갑니다.
 2. `chosen.md`를 일반 텍스트로 끝까지 읽습니다. 글을 고치거나, 빼고 싶은 항목은 `## `으로 시작하는 제목부터 통째로 지웁니다. 다른 항목을 대신하는 새 결정을 지울 때는 옛 결정도 함께 지웁니다. 파일은 위키와 git 저장소 밖에 둡니다.
 3. `--apply`로 만듭니다. 파일에 없는 것은 가지 않습니다. 원래 id, 근거, 검토 기록, 소스 이름, 경로, 시각은 옮기지 않습니다.
-4. 새 폴더를 직접 커밋합니다. 명령이 실행할 줄을 알려 주고, 아무것도 push하지 않습니다.
+4. 새 폴더는 독립된 git 저장소로 시작합니다. 첫 커밋까지 만들어지고 원격 주소는 없습니다. 커밋에는 내 git에 설정된 이름과 이메일이 들어갑니다. 설정이 없거나 커밋 훅이나 서명을 쓰고 있으면 파일만 만들고, 직접 실행할 줄을 알려 줍니다. 이미 git 저장소 안에 있는 폴더라면 새 저장소를 만들지 않습니다. 아무것도 push하지 않습니다.
 5. `update.py`를 돌린 뒤 질문해 봅니다.
 
 - 새 위키의 항목은 모두 미확인이고, 출처는 `다른 위키에서 옮김, 여기서 확인 안 함`이라고 적힌 그 파일입니다.
@@ -190,6 +190,24 @@ GitLab이면 `--ci gitlab`이라고 적습니다. 이 명령은 검사 파일만
 ```bash
 uv run scripts/check.py --as-merged --kb ../team-wiki/kb
 ```
+
+### 요청이 충돌이라고 나올 때
+
+두 요청이 같은 종류의 내용을 더하면, 하나를 합친 뒤 GitHub가 다른 하나를 충돌이라고 알릴 수 있습니다. 그 요청의 브랜치에 `main`을 합치고 `update.py`를 실행한 뒤 커밋해서 올립니다.
+
+```bash
+git -C ../team-wiki fetch origin
+git -C ../team-wiki switch <내 브랜치>
+git -C ../team-wiki merge origin/main
+uv run scripts/update.py --kb ../team-wiki/kb
+git -C ../team-wiki add -A
+git -C ../team-wiki commit -m "Update after the merge"
+git -C ../team-wiki push
+```
+
+`update.py`는 합치면서 어긋난 줄 순서를 바로잡습니다. 원본이 없거나 인터넷이 끊겨도 순서는 바로잡습니다. 바뀐 파일이 없으면 커밋은 건너뜁니다. 올리면 검사가 다시 돌고, 통과하면 합칠 수 있습니다.
+
+셋째 명령이 `CONFLICT`로 멈추면 [행을 하나씩 합치는 명령](update.md#병합-버튼이-충돌이라고-할-때)을 씁니다.
 
 ### 저장소 관리자가 켤 설정
 

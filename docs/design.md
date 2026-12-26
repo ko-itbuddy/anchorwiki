@@ -633,7 +633,7 @@ Sources:
 | C9 | Confirmed means reviewed | a `confirmed` row without a latest-round `pass` or with a hash mismatch; warns of nodes and relations that a model confirmed without evidence |
 | C10 | No isA cycles | any cycle in `concept_rel` `isA` |
 | C11 | Projection current | `project.py --check` fails. Only for a wiki inside the folder of the program: another wiki has no part in its files |
-| C12 | Dump format | not one row per line, or not sorted by primary key |
+| C12 | Dump format | not one row per line, or not sorted by primary key. `update.py` sorts the lines before its first step where that is the only fault of the files |
 | C13 | Layers | `test_layers` rules (also run as a check so a user's pack edit cannot hide a core import) |
 | C14 | Stored values | no password, token or key value in `dumps/` or `snapshots/`; locations only are printed |
 | C15 | Sources indexed | a code source has no `source_index` row, its latest commit cannot be read, it was read by a language server in another version than the pinned one, or parsing stood in for a server and `[fallback_ok]` gives no reason. A source below `[own_reader]` is read by a program of the user: it needs no index and is never behind, and it fails only when no row cites it or its latest commit cannot be read. Files of it that AnchorWiki could read are a warning, and so is a name there that is no registered code source. Files changed after the index or the map was made, or a map without the calls inside the source: a warning, and a failure with `check.py --gate merge`. A commit that changed none of its files does not count. No code source is not a failure |

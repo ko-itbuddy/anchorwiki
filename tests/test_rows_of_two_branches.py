@@ -78,7 +78,7 @@ class TwoBranches(unittest.TestCase):
         code, out = run(build, "--kb", str(self.kb))
         self.assertEqual(code, 0, out)
         self.assertEqual(sorted(self.phrases()), [("yak_a", "a"), ("yak_b", "b"), ("zebra", "zebra"), ("zoo_a", "a"), ("zoo_b", "b")])
-        self.assertIn("next command that writes", run(check, "--kb", str(self.kb))[1])
+        self.assertIn("not strictly sorted by PK; this puts them in order", run(check, "--kb", str(self.kb))[1])
         self.say(zulu="zulu")
         self.assertNotIn("not strictly sorted", run(check, "--kb", str(self.kb))[1])
 

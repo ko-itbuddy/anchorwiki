@@ -30,6 +30,7 @@ _ORPHAN_MARK = ".orphaned_at"
 MAX_FOLDERS = 2000
 _SHIM_MARK = "anchorwiki shim, written by scripts/anc.py setup"
 _MAX_NEWS_CHARS = 300
+_MAX_WIKIS_CHARS = 1000
 _WINDOWS = os.name == "nt"
 
 
@@ -208,6 +209,13 @@ def pending_news(root: Path, home: Path, env: Mapping[str, str]) -> str:
     return ""
 
 
+def wikis_of_this_computer(data: Mapping[str, object], env: Mapping[str, str]) -> str:
+    """The names that `anc claude|codex|agy` hands on to the session it opens. Told once: a session that goes on has them already."""
+    if data.get("source") in ("resume", "compact"):
+        return ""
+    return env.get("ANCHORWIKI_WIKIS", "")[:_MAX_WIKIS_CHARS]
+
+
 def collect_parts(
     root: Path,
     data: Mapping[str, object],
@@ -217,12 +225,13 @@ def collect_parts(
     env: Mapping[str, str] | None = None,
 ) -> list[str]:
     """Assemble all SessionStart notices; future parts (such as lesson retrieval) append one call here."""
-    del data, plugin
+    del plugin
     resolved_home = home if home is not None else Path.home()
     resolved_env = env if env is not None else os.environ
     parts = [
         drift_notice(root, resolved_home, resolved_env),
         pending_news(root, resolved_home, resolved_env),
+        wikis_of_this_computer(data, resolved_env),
     ]
     return [part for part in parts if part]
 

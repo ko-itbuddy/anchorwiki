@@ -23,7 +23,6 @@ from tests.living_codec import WikiCodec, passages_here, rows_here  # noqa: E402
 from kagkit.adapters.store.sqlite_store import faults_of  # noqa: E402
 from kagkit.adapters.store.unit import LivingChange  # noqa: E402
 from kagkit.adapters.vcs.dump_history import GitDumpHistory  # noqa: E402
-from kagkit.adapters.vcs.trust import quoted  # noqa: E402
 from kagkit.application.check_uc import C3, C6, C7, C8, C9, C10, CheckResult  # noqa: E402
 from kagkit.application.review_uc import add_review_verdict, promote_row  # noqa: E402
 from kagkit.application.update_uc import not_begun  # noqa: E402
@@ -43,6 +42,8 @@ from tests.closed_here import CLOSES, NEVER_CLOSED, open_again, shut  # noqa: E4
 
 SIDE_FILES = [f"{table}.sql" for table in SIDE_SPECS]
 TOOL = "def rate(x):\n    return x\n\n\ndef total(x):\n    return rate(x)\n"
+NOT_LINKED = ("note record {} is stored but not linked: no neighbour, no everyday words, no question. Give the same call one of "
+              "--to, --from or --alone, and --say and --ask\n")
 BY_FILE = """import sys
 sys.path.insert(0, {root!r})
 from kagkit.adapters.grouper.child import answer
@@ -218,7 +219,7 @@ class TestUpdate(KbCase):
 
         def by_hand() -> None:
             row = {"id": "mod.window", "type": "module", "label": "w", "summary": "", "attrs_json": '{"path": "w"}'}
-            self.assertEqual(self.record("node", row, "", "--evidence", "docs:guide.md:Other")[2], "")
+            self.assertEqual(self.record("node", row, "", "--evidence", "docs:guide.md:Other")[2], NOT_LINKED.format("mod.window"))
 
         for name, change, read in (
             ("python", lambda: commit(tool, {"rates.py": TOOL + "\n\ndef late(x):\n    return total(x)\n"}), {"tool"}),
@@ -478,7 +479,7 @@ class TestUpdate(KbCase):
             self.assertTrue(add_review_verdict(WikiCodec(), CLOCK, self.dumps, PACK, faults_of, row_key=key, expected_sha256=sha_of(self.dumps, key), verdict="pass", reason="x").ok)
             self.assertTrue(promote_row(WikiCodec(), self.dumps, PACK, faults_of, key).ok)
         own = {"id": "mod.own", "type": "module", "label": "Own", "summary": "mine", "attrs_json": '{"path": "own"}', "origin": "owner"}
-        self.assertEqual(self.record("node", own, "", "--evidence", "docs:guide.md:Guide")[2], "")
+        self.assertEqual(self.record("node", own, "", "--evidence", "docs:guide.md:Guide")[2], NOT_LINKED.format("mod.own"))
         reviews, mine = self.rows().table("review"), self.rows().get("node", ("mod.own",))
         commit(self.root / "tool", {"rates.py": TOOL.replace("return x\n", "return x + 1\n")})
         out, _ = self.update()
