@@ -44,7 +44,7 @@ def _home(env: dict[str, str]) -> Path:
 
 
 def _of_the_user(env: dict[str, str]) -> list[Path]:
-    return [_home(env) / ".gitconfig", Path(env.get("XDG_CONFIG_HOME") or _home(env) / ".config") / "git" / "config"]
+    return [_home(env) / ".gitconfig", Path(env.get("XDG_CONFIG_HOME") or _home(env) / ".config") / "git/config"]
 
 
 def proof(cwd: Path, env: dict[str, str]) -> object | None:

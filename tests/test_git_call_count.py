@@ -15,6 +15,7 @@ from test_fresh_read import GitKBCase, commit_push, git
 
 from kagkit.adapters.vcs import git_env, git_facts
 from kagkit.adapters.vcs.git_vcs import GitVersionControl
+from kagkit.adapters.vcs.questions import open_questions
 from kagkit.adapters.vcs.worktree_snapshot import GitWorktreeSnapshotter
 from kagkit.domain.model import Source
 from scripts import answer, ingest
@@ -143,6 +144,18 @@ class LookedAtAgainTest(unittest.TestCase):
         (self.top / "more").write_text("[protocol]\n\tallow = never\n", encoding="utf-8")
         self.assertGreater(self.starts(), 0)
         self.assertTrue(git_env.repository_at(self.repo / "docs").own_protocols)
+
+
+class SideBySideTest(GitKBCase):
+    def test_folders_of_one_repository_share_a_look_also_when_repositories_are_looked_at_side_by_side(self) -> None:
+        folders = [self.user / name for name in ("code", "docs", "code/deeper")]
+        for folder in folders:
+            folder.mkdir(parents=True, exist_ok=True)
+        for _ in range(5):
+            with git_facts.command_scope(), mock.patch.object(git_env, "_look", side_effect=git_env._look) as looked:
+                self.assertEqual(open_questions(self.kb, [*folders, self.author]), [])
+            tops = [call.args[1].stdout.partition("\n")[0] for call in looked.call_args_list if call.args[1].returncode == 0]
+            self.assertEqual(sorted(map(Path, tops)), sorted([self.user, self.author]))
 
 
 class PerSourceTest(GitKBCase):
