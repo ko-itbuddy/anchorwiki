@@ -360,19 +360,20 @@ def closes_snapshots(command: str) -> Callable[[Callable[..., int]], Callable[..
             previous = None
             if threading.current_thread() is threading.main_thread():
                 previous = signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
-            try:
-                with command_scope(), one_opening(), plain_output():
-                    return main(*args, **kwargs)
-            except SourceUnreachableError as exc:
-                print(f"FAIL {command} {exc}", file=sys.stderr)
-                return exit_4(NOT_TRUSTED if isinstance(exc, UntrustedRepositoryError) else SOURCE_NOT_READ)
-            except DumpFormatError as exc:
-                print(f"FAIL {command} {exc}", file=sys.stderr)
-                return 1
-            finally:
-                close_snapshots()
-                if previous is not None:
-                    signal.signal(signal.SIGTERM, previous)
+            with command_scope():  # also while the snapshots are removed: git starts once more in each repository
+                try:
+                    with one_opening(), plain_output():
+                        return main(*args, **kwargs)
+                except SourceUnreachableError as exc:
+                    print(f"FAIL {command} {exc}", file=sys.stderr)
+                    return exit_4(NOT_TRUSTED if isinstance(exc, UntrustedRepositoryError) else SOURCE_NOT_READ)
+                except DumpFormatError as exc:
+                    print(f"FAIL {command} {exc}", file=sys.stderr)
+                    return 1
+                finally:
+                    close_snapshots()
+                    if previous is not None:
+                        signal.signal(signal.SIGTERM, previous)
 
         @functools.wraps(main)
         def start(*args: Any, **kwargs: Any) -> int:

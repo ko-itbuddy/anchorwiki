@@ -28,7 +28,7 @@ from typing import IO, Any
 
 from kagkit.adapters.system.any_link import is_link
 from kagkit.adapters.system.on_path import on_path, program_file
-from kagkit.adapters.vcs import git_facts
+from kagkit.adapters.vcs import git_facts, settings_files
 from kagkit.adapters.vcs.all_settings import everything, short_name, short_place
 from kagkit.adapters.vcs.server_turns import ask_server
 from kagkit.adapters.vcs.trust import Question, add_to_own, how_to_trust, is_trusted, settings_dir, shown, spelled
@@ -393,8 +393,22 @@ def repository_at(cwd: Path) -> _Repository | None:
 
 
 def _where(cwd: Path) -> subprocess.CompletedProcess[str]:
-    return git_facts.once(
-        ("git-where", str(cwd)), lambda: _ask(cwd, "rev-parse", "--show-toplevel", "--absolute-git-dir", "--git-common-dir"))
+    def holds(said: subprocess.CompletedProcess[str]) -> bool:
+        return said.returncode == 0 and settings_files.is_nearest(said.stdout.partition("\n")[0], cwd)
+
+    return git_facts.once(("git-where", str(cwd)), lambda: git_facts.while_same(
+        ("where", str(cwd)), lambda: settings_files.proof(cwd, git_env()),
+        lambda: _ask(cwd, "rev-parse", "--show-toplevel", "--absolute-git-dir", "--git-common-dir"), holds))
+
+
+def _listed(cwd: Path) -> subprocess.CompletedProcess[str]:
+    """The settings, of which the caller judges those of the repository each time it looks."""
+    def holds(said: subprocess.CompletedProcess[str]) -> bool:
+        return said.returncode == 0 and settings_files.all_were_in_the_proof(said.stdout, git_env())
+
+    return git_facts.while_same(
+        ("listed", str(cwd)), lambda: settings_files.proof(cwd, git_env()),
+        lambda: _ask(cwd, "config", "--list", "--show-scope", "--show-origin", "-z"), holds)
 
 
 def _examine(cwd: Path) -> _Repository | None:
@@ -412,7 +426,7 @@ def _examine(cwd: Path) -> _Repository | None:
 
 
 def _look(cwd: Path, where: subprocess.CompletedProcess[str], lines: list[str]) -> _Repository | None:
-    listed = _ask(cwd, "config", "--list", "--show-scope", "--show-origin", "-z")
+    listed = _listed(cwd)
     if listed.returncode != 0:
         said = [line for line in listed.stderr.splitlines() if line.strip()]
         cause = next((line for line in said if line.startswith(("fatal:", "error:"))), said[0] if said else "it gave no reason")

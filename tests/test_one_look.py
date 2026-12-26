@@ -145,10 +145,10 @@ class QuestionTest(GitKBCase):
             self.assertLessEqual(sum(words != ["--exec-path"] for words in seen), starts_of_git, said)
 
     def test_a_kb_beside_a_repository_with_a_server(self) -> None:
-        """Looked at: the folder of the KB and the repository, before and after the server was asked; the snapshot; and the repository when that is removed."""
+        """Looked at: the folder of the KB, before and after the server was asked, for outside a repository nothing proves that it is as it was; the repository; the snapshot."""
         commit_push(self.author, {"code/rules.py": "def rule_0():\n    return 0\n"}, "rules")
         self.register()
-        self.held_to(44, 6)
+        self.held_to(33, 4)
 
     def test_a_kb_in_the_repository_of_its_sources(self) -> None:
         commit_push(self.author, {"code/rules.py": "def rule_0():\n    return 0\n"}, "rules")
@@ -159,7 +159,7 @@ class QuestionTest(GitKBCase):
         self._write_kb_toml(ROOT / "packs" / "code-repo")
         self.register()
         # Three for each source say what of it is not committed; two say which SQL files git holds, as this wiki lacks some.
-        self.held_to(27, 1)
+        self.held_to(21, 1)
 
 
 if __name__ == "__main__":
