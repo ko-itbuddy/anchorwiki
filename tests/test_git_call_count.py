@@ -145,6 +145,36 @@ class LookedAtAgainTest(unittest.TestCase):
         self.assertTrue(git_env.repository_at(self.repo / "docs").own_protocols)
 
 
+class PerSourceTest(GitKBCase):
+    def test_a_source_is_asked_about_in_few_starts(self) -> None:
+        """A bound for one more source with a remote and one more without, in a command that finds nothing changed."""
+        def command() -> int:
+            calls, real_run = [], subprocess.run
+
+            def counting_run(argv, *rest, **kwargs):
+                calls.append(argv)
+                return real_run(argv, *rest, **kwargs)
+
+            snap = GitWorktreeSnapshotter(self.fail)
+            with git_facts.command_scope(), mock.patch("subprocess.run", counting_run):
+                snap.prepare(str(self.kb), [(str(place), None) for place in places])
+                for number, place in enumerate(places):
+                    snap.snapshot(f"s{number}", str(place), None, kb_dir=str(self.kb), require_path=True)
+                snap.close()
+            return len(calls)
+
+        places = [self.user / "code"]
+        one = command()
+        alone = self.user.parent / "alone"
+        alone.mkdir()
+        (alone / "a.md").write_text("x\n", encoding="utf-8")
+        for args in (["init", "-q", "-b", "main"], ["add", "."], ["commit", "-qm", "one"]):
+            git(alone, *args)
+        places.append(alone)
+        self.assertLessEqual(command() - one, 5, "where it lies, its settings, its commit, its state, its kinds of files")
+        self.assertLessEqual(one, 15)
+
+
 class ListedNamesTest(GitKBCase):
     def test_the_files_of_a_commit_are_listed_once_in_a_command(self) -> None:
         vcs, src = GitVersionControl(), Source(name="own", kind="code", location=str(self.author), main_branch="main")
