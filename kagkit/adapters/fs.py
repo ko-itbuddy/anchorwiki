@@ -15,9 +15,9 @@ from os.path import exists, isdir, isfile  # those of Path stop with an error be
 from pathlib import Path
 from typing import Any
 
-from kagkit.adapters.any_link import is_link
+from kagkit.adapters.system.any_link import is_link
 from kagkit.adapters.cache._paths import NO_WRITING, default_cache_dir, kept_name
-from kagkit.adapters.file_lock import take_lock
+from kagkit.adapters.system.file_lock import take_lock
 from kagkit.adapters.peers import identity_lines
 from kagkit.adapters.vcs.inside import KB_FOLDERS, inside, refuse_kb_link
 from kagkit.adapters.vcs.trust import in_powershell, quoted, shown

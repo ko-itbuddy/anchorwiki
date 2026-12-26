@@ -18,9 +18,9 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import IO
 
-from kagkit.adapters.any_link import is_link
+from kagkit.adapters.system.any_link import is_link
 from kagkit.adapters.cache._paths import default_cache_dir
-from kagkit.adapters.file_lock import try_lock
+from kagkit.adapters.system.file_lock import try_lock
 
 PREFIXES = ("kag-view-", "kag-eval-", "kag-snapshot-")
 _NAME = re.compile(f"(?:{'|'.join(PREFIXES)})[a-z0-9_]{{8}}")  # as mkdtemp names them

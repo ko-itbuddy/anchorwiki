@@ -26,8 +26,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import IO, Any
 
-from kagkit.adapters.any_link import is_link
-from kagkit.adapters.on_path import on_path
+from kagkit.adapters.system.any_link import is_link
+from kagkit.adapters.system.on_path import on_path
 from kagkit.adapters.vcs import git_facts
 from kagkit.adapters.vcs.all_settings import everything, short_name, short_place
 from kagkit.adapters.vcs.server_turns import ask_server

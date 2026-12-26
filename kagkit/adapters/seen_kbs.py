@@ -21,7 +21,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import TextIO
 
-from kagkit.adapters.any_link import is_link
+from kagkit.adapters.system.any_link import is_link
 from kagkit.adapters.cache._paths import default_cache_dir
 from kagkit.adapters.peers import replace_file
 from kagkit.adapters.vcs.trust import make_settings_dir, only_mine, settings_dir

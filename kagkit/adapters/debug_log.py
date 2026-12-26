@@ -22,9 +22,9 @@ from pathlib import Path
 from typing import Any
 
 from kagkit import __version__
-from kagkit.adapters.any_link import is_link
+from kagkit.adapters.system.any_link import is_link
 from kagkit.adapters.cache._paths import default_cache_dir
-from kagkit.adapters.file_lock import take_lock
+from kagkit.adapters.system.file_lock import take_lock
 from kagkit.domain import steps
 
 VARIABLE = "ANCHORWIKI_DEBUG"

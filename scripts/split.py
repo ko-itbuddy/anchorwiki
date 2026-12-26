@@ -36,7 +36,7 @@ from scripts._python import stop_if_too_old  # noqa: E402
 
 stop_if_too_old("split", packages=True)  # before an import that such a Python cannot do
 
-from kagkit.adapters.any_link import is_link  # noqa: E402
+from kagkit.adapters.system.any_link import is_link  # noqa: E402
 from kagkit.adapters.cache.passing_folder import passing_folder  # noqa: E402
 from kagkit.adapters.clock import SystemClock  # noqa: E402
 from kagkit.adapters.fs import LocalFS  # noqa: E402

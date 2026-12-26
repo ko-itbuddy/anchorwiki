@@ -5,7 +5,7 @@ from __future__ import annotations
 import subprocess
 from typing import Any, Callable
 
-from kagkit.adapters.on_path import on_path
+from kagkit.adapters.system.on_path import on_path
 from kagkit.adapters.reader.config import parse_reader_json
 
 Runner = Callable[[list[str], str], tuple[int, str, str]]

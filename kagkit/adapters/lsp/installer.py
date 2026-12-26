@@ -25,10 +25,10 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import IO, Any
 
-from kagkit.adapters.any_link import is_link
+from kagkit.adapters.system.any_link import is_link
 from kagkit.adapters.lsp.catalog import Pinned, share_dir
 from kagkit.adapters.lsp.runtimes import unmet
-from kagkit.adapters.on_path import on_path
+from kagkit.adapters.system.on_path import on_path
 from kagkit.ports.lsp import ServerFailed
 
 RECEIPT = "anchorwiki-receipt.json"

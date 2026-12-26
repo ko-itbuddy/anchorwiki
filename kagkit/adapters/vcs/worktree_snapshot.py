@@ -20,7 +20,8 @@ from typing import NoReturn
 
 from kagkit.adapters.cache.passing_folder import let_go, make_folder
 from kagkit.adapters.fs import within_reach
-from kagkit.adapters.vcs import git_facts, names_here, server_turns
+from kagkit.adapters.system import names_here
+from kagkit.adapters.vcs import git_facts, server_turns
 from kagkit.adapters.vcs.github_tip import GitHubTipLookup
 from kagkit.adapters.vcs.git_env import (
     _Repository,

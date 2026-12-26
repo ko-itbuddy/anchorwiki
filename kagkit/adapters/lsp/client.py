@@ -16,7 +16,7 @@ from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
 from kagkit.adapters.lsp.patience import Patience, Watch, cpu_seconds
-from kagkit.adapters.on_path import on_path
+from kagkit.adapters.system.on_path import on_path
 from kagkit.ports.lsp import ServerFailed
 
 _NOT_FOUND = -32601

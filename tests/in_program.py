@@ -32,7 +32,7 @@ CONTAINERS = (
     "kagkit.adapters.state_lock._CLOSED",
     "kagkit.adapters.vcs.git_env._PROGRAMS_OF_GIT",
     "kagkit.adapters.vcs.inside._TOLD",
-    "kagkit.adapters.vcs.names_here._NOT_HELD",
+    "kagkit.adapters.system.names_here._NOT_HELD",
     "kagkit.adapters.vcs.server_turns._said",
     "kagkit.domain.now_reading._watchers",
     "scripts._wiring._SNAPSHOTTERS",

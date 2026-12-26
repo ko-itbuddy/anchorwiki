@@ -7,7 +7,7 @@ import os
 import subprocess
 
 from kagkit.adapters.lsp.catalog import Pinned, missing_programs
-from kagkit.adapters.on_path import on_path
+from kagkit.adapters.system.on_path import on_path
 from kagkit.domain.signs import is_number
 
 Version = tuple[int, ...]

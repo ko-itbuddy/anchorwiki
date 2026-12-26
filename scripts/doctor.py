@@ -48,7 +48,7 @@ from kagkit.adapters.companions import companions  # noqa: E402
 from kagkit.adapters.debug_log import VARIABLE, folder  # noqa: E402
 from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.adapters.lsp.runtimes import remedy  # noqa: E402
-from kagkit.adapters.on_path import on_path  # noqa: E402
+from kagkit.adapters.system.on_path import on_path  # noqa: E402
 from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
 from kagkit.adapters.peers import read_list  # noqa: E402
 from kagkit.adapters.program import installed_plugins, kind_of, program_line, shim_is_safe, shim_target, starter, version_in  # noqa: E402

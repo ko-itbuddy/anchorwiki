@@ -21,8 +21,8 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402, F401 - settings of its own
-from kagkit.adapters import on_path as module  # noqa: E402
-from kagkit.adapters.on_path import FULL_FOLDERS, leave_out_the_open_folder, on_path  # noqa: E402
+from kagkit.adapters.system import on_path as module  # noqa: E402
+from kagkit.adapters.system.on_path import FULL_FOLDERS, leave_out_the_open_folder, on_path  # noqa: E402
 from kagkit.adapters.program import shim_is_safe  # noqa: E402
 from scripts import anc  # noqa: E402
 

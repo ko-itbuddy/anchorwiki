@@ -21,7 +21,7 @@ from scripts._python import stop_if_too_old  # noqa: E402
 stop_if_too_old("sync", packages=True)  # before an import that such a Python cannot do
 
 from kagkit.adapters.fs import LocalFS  # noqa: E402
-from kagkit.adapters.on_path import on_path  # noqa: E402
+from kagkit.adapters.system.on_path import on_path  # noqa: E402
 from kagkit.adapters.vcs.questions import open_questions, refusal  # noqa: E402
 from kagkit.adapters.vcs.trust import Question  # noqa: E402
 from kagkit.application.config_uc import explain_kag_config, load_effective_kag_config  # noqa: E402

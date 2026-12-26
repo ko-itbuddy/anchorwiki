@@ -13,7 +13,7 @@ import subprocess
 import sys
 from typing import Any
 
-from kagkit.adapters.on_path import on_path
+from kagkit.adapters.system.on_path import on_path
 from kagkit.domain.signs import is_number
 from kagkit.ports.protocols import KeyStorePort
 

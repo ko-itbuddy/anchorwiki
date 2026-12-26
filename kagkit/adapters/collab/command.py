@@ -8,7 +8,7 @@ import shlex
 import subprocess
 from typing import Any, Callable
 
-from kagkit.adapters.on_path import on_path
+from kagkit.adapters.system.on_path import on_path
 
 Runner = Callable[[list[str], dict[str, str]], tuple[int, str, str]]
 

@@ -24,7 +24,7 @@ from scripts._python import stop_if_too_old  # noqa: E402
 stop_if_too_old("install")  # before an import that such a Python cannot do
 
 from scripts._output import plain_output  # noqa: E402
-from kagkit.adapters.on_path import on_path  # noqa: E402
+from kagkit.adapters.system.on_path import on_path  # noqa: E402
 
 for _stream in (sys.stdout, sys.stderr):
     if hasattr(_stream, "reconfigure"):

@@ -25,7 +25,7 @@ from scripts._python import stop_if_too_old  # noqa: E402
 
 stop_if_too_old("move_wiki", packages=True)  # before an import that such a Python cannot do
 
-from kagkit.adapters.any_link import is_link  # noqa: E402
+from kagkit.adapters.system.any_link import is_link  # noqa: E402
 from kagkit.adapters.fs import LocalFS, with_packs  # noqa: E402
 from kagkit.adapters.peers import read_list  # noqa: E402
 from kagkit.adapters.push_answers import AnswersOfThisUser  # noqa: E402
