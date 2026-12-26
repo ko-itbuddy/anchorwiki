@@ -6,7 +6,6 @@ this object are ever removed.
 
 from __future__ import annotations
 
-import os
 import re
 import shutil
 import subprocess
@@ -20,7 +19,8 @@ from typing import NoReturn
 
 from kagkit.adapters.cache.passing_folder import let_go, make_folder
 from kagkit.adapters.fs import within_reach
-from kagkit.adapters.vcs import git_facts, names_here, server_turns
+from kagkit.adapters.system import names_here
+from kagkit.adapters.vcs import git_facts, server_turns
 from kagkit.adapters.vcs.github_tip import GitHubTipLookup
 from kagkit.adapters.vcs.git_env import (
     _Repository,
@@ -41,7 +41,6 @@ from kagkit.domain.told import one_line
 from kagkit.ports.protocols import RemoteTipLookup
 
 _TIMEOUT_SECONDS = 120
-CANNOT_HOLD_ALL_NAMES = os.name == "nt"
 # Lines of .lfsconfig that name no address: which files to load, and how many at once.
 _PLAIN_LFS = re.compile(r"\[lfs\]|[#;].*|(?:fetchinclude|fetchexclude|concurrenttransfers)\s*=[^\\]*", re.IGNORECASE)
 
@@ -670,7 +669,7 @@ class GitWorktreeSnapshotter:
 
     def _add(self, name: str, repo: Path, commit: str) -> Path:
         env = self._lfs(repo, commit)
-        entries = self._entries(repo, commit) if CANNOT_HOLD_ALL_NAMES else {}
+        entries = self._entries(repo, commit) if names_here.forbids_names() else {}
         forbidden = {path for path in entries if names_here.windows_forbids(path)}
         left = _TRIES
         while True:

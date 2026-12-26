@@ -5,9 +5,10 @@ from __future__ import annotations
 import os
 import re
 import shlex
-from pathlib import Path
+from pathlib import Path, PurePath
 
 from kagkit import __version__
+from kagkit.adapters.system.kind import windows_shells
 from kagkit.domain.shell_words import quoted
 
 # Where the programs keep what they installed: the variable that moves their folder, that folder in the home folder
@@ -104,10 +105,10 @@ def kind_of(root: Path) -> str:
     return "clone" if (root / ".git").exists() else "copy"
 
 
-def starter(root: Path) -> str:
+def starter(root: PurePath, windows: bool | None = None) -> str:
     """What starts the program from any folder. Never `uv run` without `--project`: it starts the Python of a `.venv`
     that lies in the folder of whoever pastes the line, and that one may be a stranger's."""
-    windows = os.name == "nt"
+    windows = windows_shells(windows)
     return f"{'&' if windows else 'sh'} {quoted(str(root / 'scripts' / ('anc.cmd' if windows else 'anc')), windows)}"
 
 

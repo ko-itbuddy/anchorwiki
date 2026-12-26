@@ -18,6 +18,7 @@ from pathlib import Path
 
 from kagkit.adapters.cache._paths import kept_name
 from kagkit.adapters.cache.view_cache import files_id
+from kagkit.adapters.system.owner import belongs_to_me
 from kagkit.domain.redaction import find_values
 from kagkit.domain.telling import Facts
 
@@ -32,10 +33,7 @@ _ABANDONED_SECONDS = 3600
 def _only_mine(path: Path, kind: int) -> bool:
     """Whether it is of this kind and nobody else can read or write it."""
     info = path.lstat()
-    if stat.S_IFMT(info.st_mode) != kind:
-        return False
-    # Windows: the profile folder carries the access rules.
-    return not hasattr(os, "getuid") or (info.st_uid == os.getuid() and not info.st_mode & 0o077)
+    return stat.S_IFMT(info.st_mode) == kind and belongs_to_me(info, 0o077)
 
 
 class KeptFacts:

@@ -6,7 +6,6 @@ is gone, when nothing of it has moved for a while, or at an upper limit, and say
 
 from __future__ import annotations
 
-import os
 import subprocess
 import time
 from collections.abc import Iterator, Sequence
@@ -14,6 +13,7 @@ from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from typing import Protocol
 
+from kagkit.adapters.system.processes import started_with
 from kagkit.ports.lsp import ServerFailed
 
 _WORKING = 0.05  # of one processor: a server that only waits uses less, a starved one still more
@@ -98,10 +98,7 @@ def cpu_seconds(process: subprocess.Popen[bytes]) -> float | None:
     except ImportError:
         return None
     try:
-        if os.name == "nt":  # a tree; `children` leaves out whoever is older than the server and kept its parent's id
-            started = [process.pid, *(child.pid for child in psutil.Process(process.pid).children(recursive=True))]
-        else:  # the process group the server was started with
-            started = [pid for pid in psutil.pids() if _group(pid) == process.pid]
+        started = started_with(process.pid)
     except (psutil.Error, OSError):
         return None
     used = []
@@ -110,10 +107,3 @@ def cpu_seconds(process: subprocess.Popen[bytes]) -> float | None:
             times = psutil.Process(pid).cpu_times()
             used.append(times.user + times.system)
     return sum(used) if used else None
-
-
-def _group(pid: int) -> int | None:
-    try:
-        return os.getpgid(pid)
-    except OSError:  # it ended meanwhile
-        return None

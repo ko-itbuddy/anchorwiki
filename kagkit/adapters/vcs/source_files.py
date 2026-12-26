@@ -14,8 +14,8 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
-from kagkit.adapters.any_link import is_link
-from kagkit.adapters.vcs import names_here
+from kagkit.adapters.system.any_link import is_link
+from kagkit.adapters.system import names_here
 from kagkit.adapters.vcs.git_facts import once
 from kagkit.adapters.vcs.inside import inside
 from kagkit.domain.not_seen import only_open

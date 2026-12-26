@@ -13,7 +13,7 @@ import unicodedata
 from collections.abc import Iterator
 from pathlib import Path
 
-from kagkit.adapters.any_link import is_link
+from kagkit.adapters.system.any_link import is_link
 from kagkit.adapters.state_lock import state_lock
 from kagkit.adapters.vcs import git_facts
 from kagkit.adapters.vcs.git_env import run_git

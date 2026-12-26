@@ -7,12 +7,12 @@ names the folder that is used.
 from __future__ import annotations
 
 import os
-import sys
 import time
 from collections.abc import Iterator
 from contextlib import AbstractContextManager, contextmanager
 from pathlib import Path
 
+from kagkit.adapters.system.file_lock import try_lock
 from kagkit.domain.signs import is_number
 
 SHIPPED = ".shipped"  # the paths that came in the archive, written by install.sh
@@ -51,46 +51,15 @@ def _locked(path: Path, shared: bool, wait: float) -> Iterator[bool]:
     with file:
         end = time.monotonic() + wait
         try:
-            import fcntl
-
-            mode = (fcntl.LOCK_SH if shared else fcntl.LOCK_EX) | fcntl.LOCK_NB
-            while True:
-                try:
-                    fcntl.flock(file, mode)
-                    break
-                except OSError:
-                    if time.monotonic() >= end:
-                        yield False
-                        return
-                    time.sleep(0.05)
-            yield True
+            while not try_lock(file, shared):
+                if time.monotonic() >= end:
+                    yield False
+                    return
+                time.sleep(0.05)
+        except OSError:  # a disk without locks
+            yield False
             return
-        except ImportError:
-            pass
-        if sys.platform == "win32":
-            import msvcrt
-
-            file.seek(0)
-            if path.stat().st_size == 0:
-                file.write(b"0")
-                file.flush()
-            while True:
-                try:
-                    file.seek(0)
-                    msvcrt.locking(file.fileno(), msvcrt.LK_NBLCK, 1)
-                    break
-                except OSError:
-                    if time.monotonic() >= end:
-                        yield False
-                        return
-                    time.sleep(0.05)
-            try:
-                yield True
-            finally:
-                file.seek(0)
-                msvcrt.locking(file.fileno(), msvcrt.LK_UNLCK, 1)
-            return
-        yield False
+        yield True
 
 
 @contextmanager

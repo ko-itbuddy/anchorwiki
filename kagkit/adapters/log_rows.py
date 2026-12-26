@@ -13,7 +13,7 @@ from typing import Any
 
 import peewee as pw
 
-from kagkit.adapters.change_time import changed_ns
+from kagkit.adapters.system.change_time import changed_ns
 from kagkit.adapters.codec.on_disk import files_in
 from kagkit.adapters.store.rows import Writing
 from kagkit.adapters.store.stored_text import unquoted

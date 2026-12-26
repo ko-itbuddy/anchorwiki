@@ -26,8 +26,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import IO, Any
 
-from kagkit.adapters.any_link import is_link
-from kagkit.adapters.on_path import on_path
+from kagkit.adapters.system.any_link import is_link
+from kagkit.adapters.system.on_path import on_path, program_file
 from kagkit.adapters.vcs import git_facts
 from kagkit.adapters.vcs.all_settings import everything, short_name, short_place
 from kagkit.adapters.vcs.server_turns import ask_server
@@ -249,7 +249,7 @@ def git_env() -> dict[str, str]:
 
 
 def _program() -> str:
-    name = "git.exe" if os.name == "nt" else "git"
+    name = program_file("git")
     if found := on_path(name):
         return found
     raise FileNotFoundError(f"{name} is not on PATH")

@@ -538,6 +538,7 @@ files = [
     "test_mypy_errors",
     "test_names_and_addresses",
     "test_no_clock",
+    "test_one_place_for_systems",
     "test_publish_examples",
     "test_readme_example",
     "test_ready_for_pr",
