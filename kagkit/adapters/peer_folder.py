@@ -24,9 +24,9 @@ from kagkit.adapters.codec.sqldump import rows_in
 from kagkit.adapters.codec.with_git import merge_is_open
 from kagkit.adapters.peers import read_list
 from kagkit.adapters.seen_kbs import seen
-from kagkit.domain.disclosure import Peer
+from kagkit.domain.disclosure import STAND_IN, Peer
 from kagkit.domain.model import DUMP_FORMATS, OLD_FORMATS, Rows
-from kagkit.domain.peer_items import PeerReading, items_of
+from kagkit.domain.peer_items import BOOKKEEPING, PeerReading, items_of
 from kagkit.domain.peers import Identity, ListedKB, identity_of, identity_problems
 from kagkit.domain.removal import Deletions, Move, NewId, follow, in_order, take_out
 from kagkit.domain.row_time import as_text, newest_of
@@ -152,6 +152,35 @@ def _settings(kb: Path, entry: ListedKB) -> tuple[Identity, str]:
     return who, codec
 
 
+def count_folder(entry: ListedKB) -> tuple[int, str]:
+    """Count live peer items by reading only `node` and `deleted_row` dumps. Returns `(count, problem)`."""
+    try:
+        kb = Path(entry.path).resolve()
+        if not isdir(kb):
+            raise _NotRead("its folder is not there")
+        _, form = _settings(kb, entry)
+        known = DUMP_FORMATS[form]
+        wanted = ("node", DELETIONS) if DELETIONS in known else ("node",)
+        files = _settled(kb, known, wanted)
+        if not any(data for name, data in files.items() if table_of(name) in ("node", DELETIONS)):
+            raise _NotRead(EMPTY)
+        try:
+            tables = rows_in(files, known, form)
+        except ValueError as exc:
+            raise _NotRead(f"its dumps are not what AnchorWiki writes: {exc}") from None
+        deletions = Deletions(tables.pop(DELETIONS, []))
+        rows = take_out(Rows({"node": tables.get("node", [])}), deletions.keys())[0]
+        count = sum(
+            1 for row in rows.table("node")
+            if row["type"] not in BOOKKEEPING and not str(row["id"]).startswith(STAND_IN)
+        )
+        return count, ""
+    except _NotRead as exc:
+        return 0, str(exc)
+    except Exception as exc:  # noqa: BLE001  # match read_folder: never leak file contents
+        return 0, f"its files cannot be used ({type(exc).__name__})"
+
+
 def _tables(kb: Path, form: str) -> dict[str, list[dict[str, Any]]]:
     known = DUMP_FORMATS[form]
     files = _settled(kb, known)
@@ -163,10 +192,10 @@ def _tables(kb: Path, form: str) -> dict[str, list[dict[str, Any]]]:
         raise _NotRead(f"its dumps are not what AnchorWiki writes: {exc}") from None
 
 
-def _settled(kb: Path, known: tuple[str, ...]) -> dict[str, bytes]:
+def _settled(kb: Path, known: tuple[str, ...], only: tuple[str, ...] | None = None) -> dict[str, bytes]:
     """The files of one moment. A write replaces them one after another."""
     dumps = _folder_of(kb, "dumps")
-    tables = [*TABLES, *(table for table in (TIMES, DELETIONS) if table in known)]
+    tables = list(only) if only is not None else [*TABLES, *(table for table in (TIMES, DELETIONS) if table in known)]
 
     def moment() -> Moment[tuple[dict[str, list[str]], list[str], list[tuple[int, int, int] | None]]]:
         there = by_table(_names(dumps, known))
