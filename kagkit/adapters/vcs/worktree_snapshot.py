@@ -77,9 +77,16 @@ def _is_empty(folder: Path) -> bool:
 
 
 class GitWorktreeSnapshotter:
-    def __init__(self, warn: Callable[[str], None], tip_lookup: RemoteTipLookup | None = None) -> None:
+    def __init__(
+        self,
+        warn: Callable[[str], None],
+        tip_lookup: RemoteTipLookup | None = None,
+        validate_kb: Callable[[Path], str | None] | None = None,
+    ) -> None:
         self._warn = warn
         self._tip_lookup: RemoteTipLookup = tip_lookup if tip_lookup is not None else GitHubTipLookup()
+        self._validate_kb = validate_kb
+        self.kb_pulled = False
         self._trees: dict[tuple[Path, str], tuple[Path, str, str]] = {}
         self._default_branches: dict[Path, str] = {}
         self._created: list[tuple[Path, Path]] = []
@@ -631,9 +638,12 @@ class GitWorktreeSnapshotter:
         if behind in ("", "0"):
             return None
         if auto_pull.is_auto_pull_enabled(kb_dir):
-            result = auto_pull.try_auto_pull(repo, Path(kb_dir).resolve(), tracking)
+            result = auto_pull.try_auto_pull(repo, Path(kb_dir).resolve(), tracking, validate=self._validate_kb)
             if result.pulled:
-                return None
+                self._refs_moved = True
+                self.kb_pulled = True
+                git_facts.forget()
+                return result.note
             if result.note:
                 return f"KB repository is {behind} commit(s) behind its upstream; {result.note}; the answer uses the local checkout"
         return f"KB repository is {behind} commit(s) behind its upstream; the answer uses the local checkout"
