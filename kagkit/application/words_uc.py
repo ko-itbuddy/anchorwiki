@@ -8,7 +8,7 @@ Until a word is confirmed, a row that only it leads to says so; a refuted word l
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -113,9 +113,12 @@ def add_words(
 
 
 def word_changes(
-    rows: Rows, pack: Pack, given: Mapping[str, Sequence[str]], reason: str
+    rows: Rows, pack: Pack, given: Mapping[str, Sequence[str]], reason: str, beside: Collection[str] = (), replaced: str = ""
 ) -> tuple[list[Change], int, tuple[str, ...]]:
-    """What `add_words` writes into `rows`: (the changes, how many words are new, why nothing may be written)."""
+    """What `add_words` writes into `rows`: (the changes, how many words are new, why nothing may be written).
+
+    `beside`: words that another row has as its name; the reason is kept with them like with a shared word.
+    `replaced`: the id of the row that the given one replaces; its words are not another row's any more."""
     nodes = {n["id"]: n for n in rows.table("node")}
     errors = [f"no such row: {node}" for node in given if node not in nodes]
     errors += [
@@ -136,7 +139,7 @@ def word_changes(
         taken.setdefault(squeeze(str(word)), set()).add(str(concept))
     shared = {
         (node, w): others for node, words in given.items() for w in words
-        if squeeze(w) and (others := taken[squeeze(w)] - {OWN_WORDS + node}) and (OWN_WORDS + node, squeeze(w)) not in have
+        if squeeze(w) and (others := taken[squeeze(w)] - {OWN_WORDS + node, OWN_WORDS + replaced}) and (OWN_WORDS + node, squeeze(w)) not in have
     }
     if not reason.strip():
         errors += [
@@ -154,7 +157,7 @@ def word_changes(
         if rows.get("node_concept", (node, concept)) is None:
             changes.append(Change("upsert", "node_concept", {
                 "node_id": node, "concept": concept, "evidence": "", "confidence": "heuristic"}))
-        why = {_tidy(w) for w in words if (node, w) in shared}
+        why = {_tidy(w) for w in words if (node, w) in shared or (reason.strip() and squeeze(w) in beside)}
         for same, word in {squeeze(w): _tidy(w) for w in reversed(words) if squeeze(w)}.items():
             if (concept, same) not in have:
                 new += 1

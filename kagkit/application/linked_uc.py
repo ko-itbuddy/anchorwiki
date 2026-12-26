@@ -1,59 +1,76 @@
-"""The questions kept with the items that were written by hand, and asking them of the usual search.
-
-They are an ordinary question set, QUESTIONS_FILE beside the KB folder, so `eval.py` runs them as they are. `path` is
-that file."""
+"""What is written by hand goes in linked: the questions kept with it, asking them of the usual search, and the older
+items that already use its words."""
 
 from __future__ import annotations
 
-import json
-from collections.abc import Sequence
+from collections.abc import Collection, Mapping, Sequence
 from typing import Any
 
-from kagkit.application.eval_uc import parse_set, question_plan
 from kagkit.application.query_uc import execute_query
+from kagkit.domain.alignment import OWN_WORDS, content_words, squeeze
 from kagkit.domain.decision import refuted_directly, standing
 from kagkit.domain.grouping import without_calculated
+from kagkit.domain.logical_form import PlanStep, QueryPlan, default_plan
 from kagkit.domain.model import Rows
 from kagkit.domain.pack_schema import Pack
-from kagkit.domain.refuted import without_refuted
+from kagkit.domain.refuted import refuted_rows, without_refuted
+from kagkit.domain.row_hash import row_key_for_row
 from kagkit.ports.protocols import Clock, DumpCodec, EvidenceAdapter, KnowledgeStore, WorkspaceFS
 
-QUESTIONS_FILE = "eval.linked.json"
-_ABOUT = ("The question asked of each item that was written by hand. `first`: the item came first when it was asked last. "
-          "`alone`: why it has no relation. Written by record.py; eval.py runs it.")
-
-
-def kept_questions(fs: WorkspaceFS, path: str) -> list[dict[str, Any]]:
-    """The kept questions; ValueError when the file cannot be read as a question set."""
-    if not fs.exists(path):
-        return []
-    try:
-        data = json.loads(fs.read_text(path))
-    except (ValueError, OSError) as exc:
-        raise ValueError(f"{QUESTIONS_FILE} cannot be read ({type(exc).__name__}); set it right first") from None
-    return [dict(q) for q in parse_set(QUESTIONS_FILE, data).questions]
-
-
-def keep_questions(fs: WorkspaceFS, path: str, questions: Sequence[dict[str, Any]]) -> None:
-    """In the order of the items, so two machines that add to the file seldom touch the same lines."""
-    ordered = sorted(questions, key=lambda q: (q["expected"], q["question"]))
-    fs.write_json(path, {"about": _ABOUT, "questions": ordered})
+ASKED_MOST = 20  # kept questions that are asked again with one write
 
 
 def places_found(
     *, fs: WorkspaceFS, codec: DumpCodec, clock: Clock, pack: Pack, evidence_adapters: dict[str, EvidenceAdapter],
     kb_dir: str, dump_dir: str, rows: Rows, store: KnowledgeStore, questions: Sequence[str],
 ) -> list[list[str]]:
-    """For each question the ids that the usual search gives, the first one first. `store` is filled with `rows`."""
+    """For each question the ids that the search of `query.py` without options gives, the first one first.
+    `store` is filled with `rows`."""
     shown = without_calculated(without_refuted(rows), pack)
     store.rebuild(shown, pack, "linked")
     decisions = standing(shown, pack, refuted=refuted_directly(shown))
     out = []
     for question in questions:
+        seed = default_plan(question).steps[0]  # the later steps show what stands around the rows, in the same order
+        plan = QueryPlan(question=question, steps=(seed, PlanStep(op="Output", args={"vars": [seed.out]}, out="out")))
         done = execute_query(
             fs=fs, codec=codec, store=store, clock=clock, pack=pack, evidence_adapters=evidence_adapters,
-            decisions=decisions, kb_dir=kb_dir, dump_dir=dump_dir, plan=question_plan(question, False),
+            decisions=decisions, kb_dir=kb_dir, dump_dir=dump_dir, plan=plan,
             use_alignment=True, check_store_fresh=False, superseded={},
         )
-        out.append([str(n["id"]) for n in done.bundle["s1"]["items"]] if done.ok else [])
+        out.append([str(n["id"]) for n in done.bundle[seed.out]["items"]] if done.ok else [])
     return out
+
+
+def repeats_label(question: str, label: str) -> bool:
+    """Whether the question holds no word that the name of the row does not: then it proves nothing."""
+    return set(content_words(question)) <= set(content_words(label))
+
+
+def sharing_a_word(questions: Sequence[dict[str, Any]], text: str) -> list[dict[str, Any]]:
+    words = set(content_words(text))
+    return [q for q in questions if words & set(content_words(str(q["question"])))]
+
+
+def older_with_the_words(rows: Rows, node_id: str, words: Collection[str]) -> dict[str, list[str]]:
+    """The other items written by hand that already use one of `words` as their everyday word or as their name:
+    id -> those words. A word that this row has already is not asked about again."""
+    mine = {squeeze(w): " ".join(w.split()) for w in words if squeeze(w)}
+    gone = refuted_rows(rows)
+    terms = [t for t in rows.table("term") if str(t["concept"]).startswith(OWN_WORDS) and row_key_for_row("term", t) not in gone]
+    for term in terms:
+        if term["concept"] == OWN_WORDS + node_id:
+            mine.pop(squeeze(str(term["term"])), None)
+    hand = {str(n["id"]): str(n["label"]) for n in rows.table("node") if str(n["origin"]) != "extract" and str(n["id"]) != node_id}
+    said = [(str(t["concept"]).removeprefix(OWN_WORDS), str(t["term"])) for t in terms] + list(hand.items())
+    found: dict[str, list[str]] = {}
+    for other, word in said:
+        if other in hand and (given := mine.get(squeeze(word))) and given not in found.setdefault(other, []):
+            found[other].append(given)
+    return {other: shared for other, shared in sorted(found.items()) if shared}
+
+
+def with_answers(kept: Sequence[Mapping[str, Any]], answered: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    """`kept` with the entries of `answered` in place of those of the same question and row, and the new ones added."""
+    merged = {(q["question"], tuple(q["expected"])): dict(q) for q in [*kept, *answered]}
+    return list(merged.values())

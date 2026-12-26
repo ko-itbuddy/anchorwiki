@@ -1,0 +1,39 @@
+# Link a row when you write it
+
+A row that is only written may not come up when someone asks in their own words. So a person or an AI who writes an item gives three things with it.
+
+```bash
+uv run scripts/record.py node --kb <dir> --json '{...}' --evidence '<place>' \
+  --to '<relation>' '<id>' \
+  --say 'a word people use; another' \
+  --ask 'a question by one who does not know the name'
+```
+
+- **Neighbour**: `--to` or `--from`. Nothing to link to: `--alone 'because ...'`.
+- **Everyday words**: `--say`. They count in the order of an answer after a review passed them; before that the row is only shown as a lead. Another than the writer reviews them: `words.py --review`, `--judge`.
+- **Question**: `--ask`. It is asked as soon as the row is stored, by the search of `query.py`. A question that only repeats the name is refused.
+
+When another row comes first, it is named and the exit code is `6`. What was written stays. Write the words of the question into the name or summary and run the same call again.
+
+## When an older row uses the same words
+
+Both are shown and nothing is stored. Choose one.
+
+| Choice | Option | What happens |
+|---|---|---|
+| The same thing | `--merge-into <old id>` | The new row is not stored. The old one gets the words, evidence and question. |
+| The new one replaces the old | `--replaces <old id>` | For decisions (`decision`) only. |
+| Both are needed | `--reason 'one sentence on how they differ'` | Both stay. |
+
+## What is kept and counted
+
+- Questions are kept in `questions.jsonl` in the KB folder, one on a line. Commit it with the rows. `eval.py` asks them as they are.
+- A new write asks the kept questions that share a word with it again (20 at most) and says which lost their place.
+- `check.py` always says how many items are not linked. Items taken over by `import_items.py` are counted too.
+- A line of `record.py many` takes `"say"`, `"ask"`, `"alone"` and `"reason"`.
+
+Rows that a program drew from code, and passages of documents that were read in bulk, are never asked.
+
+## Exit codes of record.py
+
+`0` stored. `1` nothing stored (refused, or the choice above is missing). `2` the call is wrong. `6` stored, and another row came first.

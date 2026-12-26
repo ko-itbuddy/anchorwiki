@@ -511,6 +511,13 @@ class SourceCache(Protocol):
     def last_pruned(self) -> str | None: ...
 
 
+class KeptQuestions(Protocol):
+    """The questions kept with the items that were written by hand: {"question", "expected": [id], "first", "alone"?}."""
+
+    def read(self) -> list[dict[str, Any]]: ...  # ValueError when what is kept cannot be read
+    def keep(self, questions: Sequence[Mapping[str, Any]]) -> None: ...  # all of them; the caller holds the lock of the rows
+
+
 class Projection(Protocol):
     agent: str
 
