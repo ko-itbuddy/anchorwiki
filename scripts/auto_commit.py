@@ -46,22 +46,22 @@ def main(argv: list[str] | None = None) -> int:
     if not (args.repo and args.folder):
         print("FAIL auto_commit requires --repo and --folder", file=sys.stderr)
         return 2
-    repo, folder = Path(args.repo), Path(args.folder)
+    repo_path, folder_path = Path(args.repo), Path(args.folder)
     if args.action == "status":
-        print(f"auto-commit: {'on' if is_auto_commit_enabled(repo, folder) else 'off'} ({folder})")
+        print(f"auto-commit: {'on' if is_auto_commit_enabled(repo_path, folder_path) else 'off'} ({folder_path})")
         return 0
     if args.action == "on":
         if not (somebody_there() and somebody_sees()):
             print("FAIL auto-commit can only be enabled by a person in a terminal window.", file=sys.stderr)
             return 4
-        set_auto_commit(repo, folder, True)
-        print(f"ok auto-commit on ({folder})")
+        set_auto_commit(repo_path, folder_path, True)
+        print(f"ok auto-commit on ({folder_path})")
         return 0
     if args.action == "off":
-        set_auto_commit(repo, folder, False)
-        print(f"ok auto-commit off ({folder})")
+        set_auto_commit(repo_path, folder_path, False)
+        print(f"ok auto-commit off ({folder_path})")
         return 0
-    result = auto_commit_folder(repo, folder)
+    result = auto_commit_folder(repo_path, folder_path)
     for gone in result.deleted:
         print(f"note deleted file left uncommitted: {gone}")
     if result.committed:

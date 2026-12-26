@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import subprocess
 import tempfile
+import tomllib
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -45,6 +46,7 @@ class AutoCommitTest(unittest.TestCase):
         self.top = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
         self.cfg = self.top / "cfg"
         self.enterContext(mock.patch.dict(os.environ, {"KAG_CONFIG_DIR": str(self.cfg)}))
+        self.enterContext(mock.patch("kagkit.adapters.vcs.git_env.is_trusted", return_value=True))
 
     def test_disabled_by_default(self) -> None:
         repo, notes = _init_repo(self.top)
@@ -147,6 +149,13 @@ class AutoCommitTest(unittest.TestCase):
         res = auto_commit.auto_commit_folder(repo, notes)
         self.assertFalse(res.committed)
         self.assertIn("notes/link.md", res.skipped)
+
+    def test_config_round_trips_newline_and_quotes(self) -> None:
+        weird_repo = '/tmp/repo-"one"\nsecond'
+        weird_folder = '/tmp/repo-"one"\nsecond/notes'
+        auto_commit._write_entries([(weird_repo, weird_folder)])
+        parsed = tomllib.loads((self.cfg / "auto-commit.toml").read_text(encoding="utf-8"))
+        self.assertEqual(parsed["folders"], [{"repo": weird_repo, "folder": weird_folder, "enabled": True}])
 
 
 if __name__ == "__main__":

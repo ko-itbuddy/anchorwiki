@@ -9,21 +9,24 @@ outside the folder are never touched. Never pushes.
 
 from __future__ import annotations
 
+import json
 import os
-import subprocess
 import tempfile
 import tomllib
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
-from kagkit.adapters.vcs.trust import settings_dir
+from kagkit.adapters.vcs.git_env import run_git
+from kagkit.adapters.vcs.git_vcs import plain_ref
+from kagkit.adapters.vcs.trust import make_settings_dir, settings_dir
 from kagkit.domain import key_files, redaction
+from kagkit.domain.signs import is_commit
 
 _CONFIG_NAME = "auto-commit.toml"
 _IN_PROGRESS = ("MERGE_HEAD", "REBASE_HEAD", "rebase-merge", "rebase-apply", "CHERRY_PICK_HEAD", "BISECT_LOG")
 _DOC_SUFFIXES = frozenset({".md", ".markdown", ".txt", ".rst", ".adoc", ".org"})
 _MAX_FILE_BYTES = 1_048_576
-_TOML_ESCAPE = str.maketrans({"\x5c": "\x5c\x5c", '"': '\x5c"'})
 
 
 @dataclass(frozen=True)
@@ -63,19 +66,19 @@ def _read_entries() -> list[tuple[str, str]]:
 
 
 def _write_entries(entries: list[tuple[str, str]]) -> None:
+    make_settings_dir()
     target = _config_path()
-    target.parent.mkdir(parents=True, exist_ok=True)
-    blocks = []
-    for repo, folder in sorted(set(entries)):
-        r_esc = repo.translate(_TOML_ESCAPE)
-        f_esc = folder.translate(_TOML_ESCAPE)
-        blocks.append(f'[[folders]]\nrepo = "{r_esc}"\nfolder = "{f_esc}"\nenabled = true\n')
+    blocks = [
+        f"[[folders]]\nrepo = {json.dumps(repo, ensure_ascii=False)}\nfolder = {json.dumps(folder, ensure_ascii=False)}\nenabled = true\n"
+        for repo, folder in sorted(set(entries))
+    ]
     fd, tmp_name = tempfile.mkstemp(prefix=".auto-commit-", dir=target.parent)
     try:
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as handle:
             handle.write("\n".join(blocks))
+        os.chmod(tmp_name, 0o600)
         os.replace(tmp_name, target)
-    except OSError:
+    except BaseException:
         Path(tmp_name).unlink(missing_ok=True)
         raise
 
@@ -102,16 +105,8 @@ def list_auto_commit() -> list[tuple[str, str]]:
     return sorted(set(_read_entries()))
 
 
-def _git(repo: Path, args: list[str], *, env: dict[str, str] | None = None, input_bytes: bytes | None = None) -> subprocess.CompletedProcess[bytes]:
-    run_env = os.environ.copy() if env is None else env
-    return subprocess.run(
-        ["git", *args],
-        cwd=repo,
-        env=run_env,
-        input=input_bytes,
-        capture_output=True,
-        check=False,
-    )
+def _git(repo: Path, args: list[str], *, env: dict[str, str] | None = None, input_bytes: bytes | None = None) -> Any:
+    return run_git(repo, args, env=env, input=input_bytes)
 
 
 def _git_dir(repo: Path) -> Path | None:
@@ -157,7 +152,7 @@ def _safety_stop(repo: Path) -> tuple[str, str, str]:
     branch = br.stdout.decode("utf-8", "replace").strip()
     if br.returncode != 0 or not branch:
         return "", "", "auto-commit skipped: repository is not on a branch (detached HEAD)"
-    head_cp = _git(repo, ["rev-parse", "--verify", "--quiet", "HEAD"])
+    head_cp = _git(repo, ["rev-parse", "--quiet", "HEAD"])
     head_sha = head_cp.stdout.decode("utf-8", "replace").strip()
     if head_cp.returncode != 0 or not head_sha:
         return "", "", "auto-commit skipped: repository has no initial commit yet"
@@ -170,7 +165,7 @@ def _safety_stop(repo: Path) -> tuple[str, str, str]:
 
 def _status_entries(repo: Path, rel_folder: str) -> tuple[list[str], list[str]]:
     """Return `(candidate_paths, deleted_paths)` strictly inside `rel_folder`."""
-    cp = _git(repo, ["status", "--porcelain=v1", "-z", "--untracked-files=all", "--", rel_folder])
+    cp = _git(repo, ["status", "--porcelain", "-z", "--untracked-files=all", "--", rel_folder])
     if cp.returncode != 0:
         return [], []
     candidates: list[str] = []
@@ -244,37 +239,45 @@ def _scan_candidates(
 
 def _commit_blobs(repo: Path, branch: str, head_sha: str, approved: list[tuple[str, bytes]]) -> tuple[str, str]:
     """Write exact verified bytes via temp `GIT_INDEX_FILE` and advance `refs/heads/<branch>`."""
+    if not is_commit(head_sha):
+        return "", "invalid HEAD commit id"
+    try:
+        safe_branch = plain_ref(branch)
+    except RuntimeError as exc:
+        return "", str(exc)
     with tempfile.TemporaryDirectory(prefix="anc-autocommit-") as tmp:
-        env = os.environ.copy()
-        env["GIT_INDEX_FILE"] = str(Path(tmp) / "index")
+        env = {"GIT_INDEX_FILE": str(Path(tmp) / "index")}
         if _git(repo, ["read-tree", head_sha], env=env).returncode != 0:
             return "", "could not initialize temporary git index"
-        committed_names: list[str] = []
+        committed: list[tuple[str, str]] = []
         for rel, data in approved:
             hashed = _git(repo, ["hash-object", "-w", "--stdin"], env=env, input_bytes=data)
             oid = hashed.stdout.decode("utf-8", "replace").strip()
-            if hashed.returncode != 0 or not oid:
+            if hashed.returncode != 0 or not is_commit(oid):
                 return "", f"could not store verified object for {rel}"
-            upd = _git(repo, ["update-index", "--add", "--cacheinfo", f"100644,{oid},{rel}"], env=env)
+            entry = f"100644 {oid}\t{rel}\0".encode("utf-8")
+            upd = _git(repo, ["update-index", "-z", "--index-info"], env=env, input_bytes=entry)
             if upd.returncode != 0:
                 return "", f"could not stage verified object for {rel}"
-            committed_names.append(rel)
+            committed.append((rel, oid))
         tree_cp = _git(repo, ["write-tree"], env=env)
         new_tree = tree_cp.stdout.decode("utf-8", "replace").strip()
-        head_tree = _git(repo, ["rev-parse", f"{head_sha}^{{tree}}"]).stdout.decode("utf-8", "replace").strip()
-        if tree_cp.returncode != 0 or not new_tree:
+        head_tree = _git(repo, ["rev-parse", "--quiet", f"{head_sha}^{{tree}}"]).stdout.decode("utf-8", "replace").strip()
+        if tree_cp.returncode != 0 or not is_commit(new_tree):
             return "", "could not write git tree"
         if new_tree == head_tree:
             return "", ""
-        body_lines = "\n".join(f"- {name}" for name in committed_names)
+        body_lines = "\n".join(f"- {name}" for name, _ in committed)
         msg = f"docs: auto-commit by AnchorWiki\n\nFiles:\n{body_lines}\n"
-        made = _git(repo, ["commit-tree", new_tree, "-p", head_sha, "-m", msg], env=env)
+        made = _git(repo, ["commit-tree", "-p", head_sha, new_tree], env=env, input_bytes=msg.encode("utf-8"))
         new_sha = made.stdout.decode("utf-8", "replace").strip()
-        if made.returncode != 0 or not new_sha:
+        if made.returncode != 0 or not is_commit(new_sha):
             return "", made.stderr.decode("utf-8", "replace").strip() or "could not create commit"
-        moved = _git(repo, ["update-ref", f"refs/heads/{branch}", new_sha, head_sha])
+        moved = _git(repo, ["update-ref", f"refs/heads/{safe_branch}", new_sha, head_sha])
         if moved.returncode != 0:
             return "", "branch moved during auto-commit; nothing was overwritten"
+        real_entries = "".join(f"100644 {oid}\t{rel}\0" for rel, oid in committed).encode("utf-8")
+        _git(repo, ["update-index", "-z", "--index-info"], input_bytes=real_entries)
         return new_sha, ""
 
 
