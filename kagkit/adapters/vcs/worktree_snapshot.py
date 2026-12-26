@@ -637,7 +637,11 @@ class GitWorktreeSnapshotter:
         behind = self._git(repo, "rev-list", "--count", f"HEAD..{tracking}").stdout.strip()
         if behind in ("", "0"):
             return None
-        if auto_pull.is_auto_pull_enabled(kb_dir):
+        try:
+            enabled = auto_pull.is_auto_pull_enabled(kb_dir)
+        except ValueError as exc:
+            return f"KB repository is {behind} commit(s) behind its upstream; auto-pull skipped: {exc}; the answer uses the local checkout"
+        if enabled:
             result = auto_pull.try_auto_pull(repo, Path(kb_dir).resolve(), tracking, validate=self._validate_kb)
             if result.pulled:
                 self._refs_moved = True

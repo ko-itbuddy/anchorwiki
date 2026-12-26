@@ -173,4 +173,44 @@ What team members need to prepare is in [Join an existing team knowledge base](#
 
 If you check now with `uv run scripts/check.py --kb ../team-wiki/kb`, you get several `NOT YET` lines and exit code 0. Nothing was recorded or reviewed yet, so those checks had nothing to look at. The next step is shown beside each.
 
+## 6. Let the server check before a merge
+
+The server can check each request to change the wiki (a pull request on GitHub, a merge request on GitLab) before it reaches `main`. This uses no AI and no API key.
+
+```bash
+uv run scripts/init.py --ci github --kb ../team-wiki/kb
+```
+
+For GitLab, write `--ci gitlab`. The command makes only the file for the check. Commit it and push it. It is `.github/workflows/anchorwiki.yml` on GitHub and `.gitlab/anchorwiki.yml` on GitLab. A `.gitlab-ci.yml` that is already there is not changed; the command tells you the line to add. After an update of AnchorWiki, run the same command again, and the check uses the new version too.
+
+The check looks at the request joined with `main`.
+
+1. It makes a new SQLite from the SQL files alone. If a row breaks a rule, such as a relation to an item that is not there, the check fails and names the file and the line.
+2. It compares the files that the new SQLite writes with the files as they are.
+3. It runs the other checks of `check.py --gate merge`.
+
+To run the same check on your own computer, merge `main` into your branch first, then run this.
+
+```bash
+uv run scripts/check.py --as-merged --kb ../team-wiki/kb
+```
+
+### Settings for the owner of the repository
+
+With the file alone, a request can be merged although its check failed. These settings stop that.
+
+- **GitHub:** in Settings > Rules > Rulesets, make a rule for `main` and turn on three things.
+  - Require a pull request before merging
+  - Require status checks to pass. The name of the check is `anchorwiki`.
+  - Require branches to be up to date before merging. This stops two requests that each passed but do not fit together.
+- **GitLab:** in Settings > Repository > Protected branches, let No one push to `main`. In Settings > Merge requests, turn on Pipelines must succeed and choose Fast-forward merge as the merge method. A request must then be rebased when `main` has changed, and the check runs again.
+
+A request can change the file of the check too. Read such a request yourself before you merge it.
+
+### When the server cannot read an original
+
+An original outside the repository of the wiki is not on the server. Its evidence does not count as passed: `NOT LOOKED AT` gives the number, the name of the source and the reason. The check then fails.
+
+If you decide that the server need not see that source, add `--may-be-unread <source name>` to the end of the `check.py` line in the file. The check no longer fails because of this source, and it still tells how much evidence it did not look at. Check that evidence with `check.py` on a computer that has the original. What you added stays when you run `init.py --ci` again.
+
 Next: [Connect repositories and draw the map](connect-repositories.md)

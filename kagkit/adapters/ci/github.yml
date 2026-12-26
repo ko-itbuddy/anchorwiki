@@ -1,0 +1,29 @@
+# Written by AnchorWiki: init.py --ci github --kb @KB@. Run that again after an update of AnchorWiki, and it names the new version.
+# Checks the wiki as the merge would leave it: actions/checkout gives the pull request joined with its base. No AI, no key, nothing is written.
+# To let the original of a source be unread here, write --may-be-unread and its name behind --kb: its evidence is counted as not looked at.
+name: AnchorWiki
+
+on:
+  pull_request:
+  merge_group:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: anchorwiki-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  anchorwiki:
+    name: anchorwiki
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check the wiki
+        run: |
+          @CHECK@

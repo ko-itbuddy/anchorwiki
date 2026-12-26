@@ -169,4 +169,44 @@ git -C ../team-wiki push -u origin main
 
 지금 `uv run scripts/check.py --kb ../team-wiki/kb`로 검사하면 `NOT YET`이 여러 줄 나오고 종료코드 0으로 끝납니다. 기록하거나 검토한 내용이 아직 없어서 그 검사는 하지 않았다는 뜻입니다. 다음에 할 일도 함께 나옵니다.
 
+## 6. 합치기 전에 서버가 검사하게 하기
+
+팀원이 위키를 고친 요청(GitHub는 PR, GitLab은 MR)을 `main`에 합치기 전에 서버가 검사하게 할 수 있습니다. AI와 API 키는 쓰지 않습니다.
+
+```bash
+uv run scripts/init.py --ci github --kb ../team-wiki/kb
+```
+
+GitLab이면 `--ci gitlab`이라고 적습니다. 이 명령은 검사 파일만 만듭니다. 만든 파일을 커밋해 올리세요. GitHub는 `.github/workflows/anchorwiki.yml`, GitLab은 `.gitlab/anchorwiki.yml`입니다. `.gitlab-ci.yml`이 이미 있으면 고치지 않고, 넣을 한 줄을 알려 줍니다. AnchorWiki를 업데이트하면 같은 명령을 다시 실행해 검사에 쓰는 버전도 올립니다.
+
+검사는 요청을 `main`과 합친 결과를 봅니다.
+
+1. SQL 파일만으로 SQLite를 새로 만듭니다. 없는 항목을 가리키는 관계처럼 규칙에 어긋나는 줄이 있으면 파일과 줄 번호를 알려 주고 실패합니다.
+2. 새 SQLite가 다시 쓴 파일이 원래 파일과 같은지 봅니다.
+3. `check.py --gate merge`의 나머지 검사를 합니다.
+
+같은 검사를 내 컴퓨터에서 하려면 작업 브랜치에 `main`을 합친 뒤 실행합니다.
+
+```bash
+uv run scripts/check.py --as-merged --kb ../team-wiki/kb
+```
+
+### 저장소 관리자가 켤 설정
+
+파일만 올리면 검사가 실패해도 합칠 수 있습니다. 아래 설정까지 켜야 막힙니다.
+
+- **GitHub:** 저장소의 Settings > Rules > Rulesets에서 `main`에 적용할 규칙을 만들고 세 가지를 켭니다.
+  - Require a pull request before merging
+  - Require status checks to pass. 검사 이름은 `anchorwiki`입니다.
+  - Require branches to be up to date before merging. 따로 통과한 두 요청이 합쳐지면 어긋나는 경우를 막습니다.
+- **GitLab:** Settings > Repository > Protected branches에서 `main`에 바로 push할 수 있는 사람을 No one으로 둡니다. Settings > Merge requests에서 Pipelines must succeed를 켜고, Merge method를 Fast-forward merge로 고릅니다. 그러면 `main`이 바뀐 요청은 최신 `main` 위로 다시 올려야 합칠 수 있고, 그때 검사도 다시 돕니다.
+
+검사 파일도 요청에서 고칠 수 있습니다. 이 파일을 고친 요청은 사람이 읽고 합치세요.
+
+### 서버가 원본을 읽지 못할 때
+
+위키 저장소 밖에 있는 원본은 검사 서버에 없습니다. 그 근거는 통과로 세지 않고 `NOT LOOKED AT` 뒤에 개수와 소스 이름, 이유를 적습니다. 그대로 두면 검사는 실패합니다.
+
+그 소스는 서버에서 보지 않기로 정했다면, 검사 파일의 `check.py` 줄 끝에 `--may-be-unread <소스 이름>`을 붙입니다. 검사는 이 소스 때문에 실패하지 않지만, 보지 않은 근거의 개수는 계속 나옵니다. 그 근거는 원본이 있는 컴퓨터에서 `check.py`로 확인하세요. `init.py --ci`를 다시 실행해도 붙인 말은 남습니다.
+
 다음: [저장소를 연결하고 지도 그리기](connect-repositories.md)

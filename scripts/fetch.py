@@ -38,13 +38,17 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     if args.auto_pull:
-        if args.auto_pull == "status":
-            print(f"auto-pull: {'on' if is_auto_pull_enabled(ctx.kb_dir) else 'off'} ({ctx.kb_dir})")
-            return 0
-        if args.auto_pull == "on" and not (somebody_there() and somebody_sees()):
-            print("FAIL auto-pull can only be enabled by a person in a terminal window.", file=sys.stderr)
-            return 4
-        set_auto_pull(ctx.kb_dir, args.auto_pull == "on")
+        try:
+            if args.auto_pull == "status":
+                print(f"auto-pull: {'on' if is_auto_pull_enabled(ctx.kb_dir) else 'off'} ({ctx.kb_dir})")
+                return 0
+            if args.auto_pull == "on" and not (somebody_there() and somebody_sees()):
+                print("FAIL auto-pull can only be enabled by a person in a terminal window.", file=sys.stderr)
+                return 4
+            set_auto_pull(ctx.kb_dir, args.auto_pull == "on")
+        except ValueError as exc:
+            print(f"FAIL fetch {exc}", file=sys.stderr)
+            return 1
         print(f"ok auto-pull {'on' if args.auto_pull == 'on' else 'off'} ({ctx.kb_dir})")
         return 0
 

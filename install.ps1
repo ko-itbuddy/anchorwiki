@@ -16,12 +16,32 @@ param(
 
 $ErrorActionPreference = "Stop"
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+try {
+    $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+    [Console]::OutputEncoding = $utf8NoBom
+    $OutputEncoding = $utf8NoBom
+} catch {
+}
 
 $Releases = "https://github.com/ko-itbuddy/anchorwiki/releases"
 
 function Stop-Install([string]$Message) {
-    Write-Error "AnchorWiki: $Message"
-    exit 1
+    if ($PSCommandPath) {
+        [Console]::Error.WriteLine("AnchorWiki: $Message")
+        exit 1
+    }
+    throw "AnchorWiki: $Message"
+}
+
+function Invoke-Native([scriptblock]$Action) {
+    $previous = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    try {
+        $output = & $Action
+        return [pscustomobject]@{ Output = $output; ExitCode = $LASTEXITCODE }
+    } finally {
+        $ErrorActionPreference = $previous
+    }
 }
 
 function Test-VersionString([string]$Value) {
@@ -107,27 +127,29 @@ function Install-AnchorWiki {
                 Stop-Install "the SHA-256 of $name.tar.gz does not match SHA256SUMS. Nothing was installed.`n  expected: $expected`n  received: $actual"
             }
 
-            $entries = & tar.exe -tzf $archive
-            if ($LASTEXITCODE -ne 0) {
+            $entriesRun = Invoke-Native { & tar.exe -tzf $archive }
+            if ($entriesRun.ExitCode -ne 0) {
                 Stop-Install "the archive cannot be read. Nothing was installed."
             }
-            foreach ($entry in $entries) {
+            foreach ($entry in @($entriesRun.Output)) {
+                $entry = ([string]$entry).TrimEnd("`r")
                 if (-not $entry.StartsWith("$name/") -or $entry -match '(^|[\\/])\.\.([\\/]|$)') {
                     Stop-Install "the archive holds an unsafe path ($entry). Nothing was installed."
                 }
             }
-            $listing = & tar.exe -tvzf $archive
-            if ($LASTEXITCODE -ne 0) {
+            $listingRun = Invoke-Native { & tar.exe -tvzf $archive }
+            if ($listingRun.ExitCode -ne 0) {
                 Stop-Install "the archive entries cannot be inspected. Nothing was installed."
             }
-            foreach ($row in $listing) {
+            foreach ($row in @($listingRun.Output)) {
+                $row = ([string]$row).TrimEnd("`r")
                 if ($row -and $row[0] -notin @('-', 'd')) {
                     Stop-Install "the archive holds an unsupported entry ($row). Nothing was installed."
                 }
             }
 
-            & tar.exe -xzf $archive -C $work
-            if ($LASTEXITCODE -ne 0) {
+            $extractRun = Invoke-Native { & tar.exe -xzf $archive -C $work }
+            if ($extractRun.ExitCode -ne 0) {
                 Stop-Install "the archive could not be unpacked. Nothing was installed."
             }
 
@@ -137,21 +159,23 @@ function Install-AnchorWiki {
                 Stop-Install "version $ver cannot be installed this way."
             }
 
-            $shipped = Get-ChildItem -LiteralPath $extracted -Recurse -File | ForEach-Object {
+            $shipped = @(Get-ChildItem -LiteralPath $extracted -Recurse -File | ForEach-Object {
                 $_.FullName.Substring($extracted.Length + 1).Replace("\", "/")
-            }
-            $shipped | Set-Content -LiteralPath (Join-Path $extracted ".shipped") -Encoding UTF8
+            } | Sort-Object)
+            $shippedPath = Join-Path $extracted ".shipped"
+            [System.IO.File]::WriteAllText($shippedPath, (($shipped -join "`n") + "`n"), (New-Object System.Text.UTF8Encoding($false)))
 
             $ancCmd = Join-Path $extracted "scripts\anc.cmd"
-            $says = & cmd.exe /c "`"$ancCmd`" --version"
-            if ($LASTEXITCODE -ne 0 -or -not ($says -like "AnchorWiki $ver *")) {
+            $versionRun = Invoke-Native { & $ancCmd --version 2>&1 }
+            $says = ($versionRun.Output | Out-String).Trim()
+            if ($versionRun.ExitCode -ne 0 -or -not ($says -like "AnchorWiki $ver *")) {
                 Stop-Install "version $ver does not start properly ($says). Nothing was installed."
             }
 
             New-Item -ItemType Directory -Force -Path $versionsDir | Out-Null
             Move-Item -LiteralPath $extracted -Destination $target
             $newInstall = $true
-            Write-Output "AnchorWiki $ver: the SHA-256 matches SHA256SUMS. Unpacked to $target"
+            Write-Output "AnchorWiki ${ver}: the SHA-256 matches SHA256SUMS. Unpacked to $target"
         }
 
         if ($UnpackOnly) {
@@ -159,8 +183,11 @@ function Install-AnchorWiki {
         }
 
         $targetCmd = Join-Path $target "scripts\anc.cmd"
-        & cmd.exe /c "`"$targetCmd`" setup"
-        if ($LASTEXITCODE -ne 0) {
+        $setupRun = Invoke-Native { & $targetCmd setup }
+        if ($setupRun.Output) {
+            @($setupRun.Output) | ForEach-Object { Write-Output $_ }
+        }
+        if ($setupRun.ExitCode -ne 0) {
             if ($newInstall) {
                 Remove-Item -LiteralPath $target -Recurse -Force -ErrorAction SilentlyContinue
             }
