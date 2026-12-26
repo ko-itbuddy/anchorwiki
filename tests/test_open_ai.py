@@ -11,6 +11,8 @@ import unittest
 from pathlib import Path
 
 import tests  # noqa: F401 - settings of its own
+from kagkit import __version__
+from kagkit.adapters.ai_folder import keep_rules
 from kagkit.adapters.system.processes import changed_by_cmd
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -47,6 +49,9 @@ class OpenAiToolTest(unittest.TestCase):
 
     def opened(self) -> tuple[Path, list[str]]:
         folder, options = json.loads(self.seen.read_text(encoding="utf-8"))
+        if "--plugin-dir" == next(iter(options), ""):
+            self.assertEqual(options[1], str(ROOT))
+            return Path(folder), options[2:]
         return Path(folder), options
 
     def made(self) -> list[str]:
@@ -56,9 +61,24 @@ class OpenAiToolTest(unittest.TestCase):
         for name in ("claude", "codex", "agy"):
             with self.subTest(name):
                 done = self.anc(name, "--model", "a b", "--help", "--version")
-                self.assertEqual((done.returncode, done.stderr), (7, ""))
+                self.assertEqual(done.returncode, 7, done.stderr)
+                self.assertEqual("not its skills and guards" in done.stderr, name != "claude", done.stderr)
                 self.assertEqual(self.opened(), (self.home / "anchorwiki", ["--model", "a b", "--help", "--version"]))
-        self.assertEqual(self.made(), ["anchorwiki"])
+        self.assertEqual(self.made(), ["anchorwiki", "anchorwiki/AGENTS.md", "anchorwiki/CLAUDE.md"])
+
+    def test_the_rules_are_kept_at_this_version_until_the_user_changes_them(self) -> None:
+        folder = self.home / "anchorwiki"
+        folder.mkdir()
+        keep_rules(folder, "old rules")
+        (folder / "AGENTS.md").write_text((folder / "AGENTS.md").read_text(encoding="utf-8") + "my line\n", encoding="utf-8")
+        done = self.anc("claude")
+        self.assertIn(f"{folder / 'AGENTS.md'} is yours", done.stderr)
+        self.assertNotIn(f"{folder / 'CLAUDE.md'} is yours", done.stderr)
+        written = (folder / "CLAUDE.md").read_text(encoding="utf-8")
+        self.assertTrue(written.startswith(f"<!-- AnchorWiki {__version__} "), written[:80])
+        self.assertNotIn("old rules", written)
+        self.assertNotIn(".claude", self.made())
+        self.assertTrue((folder / "AGENTS.md").read_text(encoding="utf-8").endswith("old rules\nmy line\n"))
 
     def test_a_named_wiki_is_found_on_the_list_and_then_in_the_folder(self) -> None:
         listed, beside = self.home.parent / "elsewhere", self.home / "anchorwiki" / "design"

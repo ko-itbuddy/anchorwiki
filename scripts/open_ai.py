@@ -2,6 +2,9 @@
      anc codex  [WIKI] [options...]    the same with Codex
      anc agy    [WIKI] [options...]    the same with Antigravity
 
+~/anchorwiki gets CLAUDE.md and AGENTS.md with the rules; a file that you changed stays yours. Claude Code gets the
+skills and guards of this program for the one session; Codex and Antigravity have them through their plugin.
+
 WIKI is a name on your list (anc peers list), else a folder in ~/anchorwiki. Every further option goes to the tool as it
 is; write `--` before a first word that is not an option, so that it is not taken for a wiki. The command ends with the
 exit code of the tool."""
@@ -23,10 +26,14 @@ from scripts._python import stop_if_too_old  # noqa: E402
 stop_if_too_old("open_ai", packages=True)  # before an import that such a Python cannot do
 
 from kagkit.adapters import parser_packages  # noqa: E402
+from kagkit.adapters.ai_folder import keep_rules  # noqa: E402
 from kagkit.adapters.peers import read_list  # noqa: E402
+from kagkit.adapters.program import installed_plugins, starter  # noqa: E402
+from kagkit.adapters.projection.plugin_proj import RULES_START, for_plugin  # noqa: E402
 from kagkit.adapters.system.on_path import on_path  # noqa: E402
 from kagkit.adapters.system.processes import changed_by_cmd  # noqa: E402
 from kagkit.domain.peers import problem_with  # noqa: E402
+from kagkit.domain.shell_words import quoted  # noqa: E402
 from scripts._output import plain_output  # noqa: E402
 
 _INSTALL = {
@@ -34,13 +41,37 @@ _INSTALL = {
     "codex": "https://github.com/openai/codex",
     "agy": "https://antigravity.google/docs/cli/install",
 }
+# The tools that take no plugin for one session: (their name in the list of installed plugins, how to install ours).
+_BY_PLUGIN = {
+    "codex": ("Codex", "codex plugin marketplace add ko-itbuddy/anchorwiki && codex plugin add anchorwiki@anchorwiki-marketplace"),
+    "agy": ("Antigravity", f"agy plugin install {quoted(str(ROOT))}"),
+}
+
+
+def _rules() -> str:
+    text = (ROOT / "agent-src" / "instructions.md").read_text(encoding="utf-8")
+    return for_plugin("instructions.md", text).replace(RULES_START, f"`anc` below is short for `{starter(ROOT)}`.\n")
+
+
+def _prepare(tool: str) -> list[str]:
+    """Brings the rules in ~/anchorwiki up to date and returns what the tool is given before the options of the user."""
+    home = Path.home() / "anchorwiki"
+    home.mkdir(exist_ok=True)
+    for file in keep_rules(home, _rules()):
+        print(f"note {tool}: {file} is yours and stays as it is; delete it to get that of this version", file=sys.stderr)
+    if tool == "claude":  # for this session only; an installed plugin of the same name is then left out by Claude Code
+        return ["--plugin-dir", str(ROOT)]
+    name, install = _BY_PLUGIN[tool]
+    if not any(found == name for found, _, _ in installed_plugins()):
+        print(f"note {tool}: this session has the rules of AnchorWiki, not its skills and guards; they come with the plugin:\n  {install}",
+              file=sys.stderr)
+    return []
 
 
 def _folder(wiki: str) -> Path:
-    """Where the tool is opened. ~/anchorwiki is made when it is not there; nothing else is."""
+    """Where the tool is opened."""
     home = Path.home() / "anchorwiki"
     if not wiki:
-        home.mkdir(exist_ok=True)
         return home
     if problem := problem_with("name", wiki):
         raise ValueError(f"{problem}; an option of the tool begins with `-`, and `--` goes before other words for it")
@@ -87,17 +118,18 @@ def main(argv: list[str] | None = None) -> int:
         if not program:
             print(f"FAIL {tool} is not installed, or not on PATH. How to install it: {_INSTALL[tool]}", file=sys.stderr)
             return 1
-        if changed := changed_by_cmd(program, options):
+        if changed := changed_by_cmd(program, [str(ROOT), *options]):
             print(f"FAIL {tool}: {program} would not get this option as you wrote it: {changed[0]}\n"
                   f"Start {tool} yourself in the folder, or leave the sign out.", file=sys.stderr)
             return 1
         try:
             folder = _folder(wiki)
+            own = _prepare(tool)
         except (OSError, ValueError) as exc:
             print(f"FAIL {tool} {exc}", file=sys.stderr)
             return 1
     try:
-        return _run(program, options, folder)
+        return _run(program, [*own, *options], folder)
     except OSError as exc:
         print(f"FAIL {tool} could not be started: {exc}", file=sys.stderr)
         return 1
