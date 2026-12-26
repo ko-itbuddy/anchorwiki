@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
+
 from kagkit.domain.shell_words import quoted
 
 MOST_SHOWN, MOST_LETTERS = 12, 6_000  # at one question, unless somebody asks for more
