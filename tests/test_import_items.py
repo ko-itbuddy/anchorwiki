@@ -289,6 +289,45 @@ class ImportItemsTest(GitKBCase):
         alone.write_text(json.dumps(TABLE), encoding="utf-8")
         self.assertIn("scripts/add_source.py", self.ok("import_items", str(alone)))
 
+    def test_large_file_functions_and_relations_are_imported(self) -> None:
+        filler = "# " + ("x" * 200) + "\n"
+        large = PAY + "\n" + (filler * 1_100)
+        self.assertGreater(len(large), 200_000)
+        given = {
+            "format": 1,
+            "tool": "old",
+            "items": [method("total", "total", "big.py", 1, TOTAL), method("charge", "charge", "big.py", 5, CHARGE)],
+            "relations": [{
+                "from": "charge", "kind": "calls", "to": "total", "repository": "app",
+                "file": "big.py", "line": 6, "passage": "    amount = total(order.prices)",
+            }],
+        }
+        file = self.start_with({"big.py": large}, given)
+        said = self.ok("import_items", file, "--apply")
+        self.assertIn("not taken over: 0", said)
+        rows = self.rows()
+        self.assertIn("node:fn.app/big.py::total", rows)
+        self.assertIn("node:fn.app/big.py::charge", rows)
+        self.assertIn("edge:fn.app/big.py::charge|calls|fn.app/big.py::total", rows)
+
+    def test_deeply_nested_file_gives_depth_reason_without_extra_map_hint(self) -> None:
+        deep = "class A{" * 101 + "}" * 101 + "\ndef helper():\n    return 1\n"
+        given = {"format": 1, "tool": "old", "items": [method("h", "helper", "deep.py", 2, "def helper():")]}
+        file = self.start_with({"deep.py": deep}, given)
+        said = self.ok("import_items", file)
+        self.assertIn("nested too deeply", said)
+        self.assertNotIn("--extra map", said)
+
+    def test_missing_parser_gives_install_hint(self) -> None:
+        from kagkit.adapters.route_map.syntax import MissingParsers
+
+        given = {"format": 1, "tool": "old", "items": [method("t", "total", "pay.py", 1, TOTAL)]}
+        file = self.start_with({"pay.py": PAY}, given)
+        with mock.patch("kagkit.adapters.call_graph.definitions.parse_code", side_effect=MissingParsers("none")):
+            said = self.ok("import_items", file)
+        self.assertIn("anc install parsers --yes", said)
+        self.assertIn("--extra map", said)
+
     def test_table_and_route_merge_with_map_drawn_nodes(self) -> None:
         from kagkit.domain.db_schema import table_id
         from kagkit.domain.node_id import new_id

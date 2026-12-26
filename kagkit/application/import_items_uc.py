@@ -63,7 +63,8 @@ class Outcome:
 class _File:
     lines: list[str]
     anchor: dict[str, Any]
-    defined: dict[tuple[str, str], tuple[int, ...]] | None  # None: no parser looked
+    defined: dict[tuple[str, str], tuple[int, ...]] | None  # None: nobody looked
+    why_unread: str = ""
 
 
 class CodeNow:
@@ -89,14 +90,17 @@ class CodeNow:
             try:
                 commit = self._vcs.head(src)
                 self._vcs.prefetch(src, commit, sorted(paths))
-                defined = of_code(self._adapter).definitions(src, commit, sorted(paths))
+                defined, reasons = of_code(self._adapter).definition_reasons(src, commit, sorted(paths), limit=False)
             except (RuntimeError, OSError) as exc:
                 self._files |= {(source, path): f"source {source!r} cannot be read: {why_unreadable(exc)}" for path in paths}
                 continue
             for path in paths:
-                self._files[source, path] = self._one(src, commit, path, defined.get(path))
+                self._files[source, path] = self._one(src, commit, path, defined.get(path), reasons.get(path, ""))
 
-    def _one(self, src: Source, commit: str, path: str, defined: dict[tuple[str, str], tuple[int, ...]] | None) -> _File | str:
+    def _one(
+        self, src: Source, commit: str, path: str,
+        defined: dict[tuple[str, str], tuple[int, ...]] | None, why_unread: str = "",
+    ) -> _File | str:
         try:
             lines = lines_of(self._vcs.show(src, commit, path))
             anchor = self._adapter.anchor(src, Locator("code", {"path": path, "line": 1}))
@@ -104,7 +108,7 @@ class CodeNow:
             return f"{path} is no longer in {src.name}"
         except (RuntimeError, OSError, ValueError) as exc:
             return f"{path} of {src.name} cannot be read: {why_unreadable(exc)}"
-        return _File(lines, anchor.data, defined)
+        return _File(lines, anchor.data, defined, why_unread)
 
     def file(self, source: str, path: str) -> _File:
         if source not in self.sources:
@@ -156,6 +160,18 @@ class _Row:
             return []
         rows = [(self.table, self.row), *([] if self.stored else [("evidence", self.evidence)]), *([("review", self.review)] if self.review else [])]
         return [Change("upsert", table, row) for table, row in rows]
+
+
+def _definition_failure(path: str, reason: str) -> str:
+    if reason == "missing_parser":
+        return f"no parser read {path}, so nobody knows what it defines; install parsers with anc install parsers --yes (or uv run --extra map)"
+    if reason == "too_large":
+        return f"{path} is too large to read its definitions"
+    if reason == "too_deep":
+        return f"{path} is nested too deeply to read its definitions"
+    if reason == "too_many_scripts":
+        return f"{path} has too many script blocks to read its definitions"
+    return f"could not read definitions of {path}"
 
 
 def _what(said: Item | Relation) -> str:
@@ -248,7 +264,7 @@ class _Import:
     def _named(self, item: Item, kind: str, file: _File) -> str:
         """The name of a function or class in its file."""
         if file.defined is None:
-            raise NotTaken(f"no parser read {item.at.file}, so nobody knows what it defines; run the command with uv run --extra map")
+            raise NotTaken(_definition_failure(item.at.file, file.why_unread))
         known = [name for of, name in file.defined if of == kind]
         if file.defined and not known:
             raise NotTaken(f"{item.at.file} defines no {kind}")
