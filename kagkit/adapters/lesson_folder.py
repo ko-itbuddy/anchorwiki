@@ -12,7 +12,7 @@ import stat
 from os.path import isdir, isfile
 from pathlib import Path
 
-from kagkit.adapters.any_link import is_link
+from kagkit.adapters.system.any_link import is_link
 from kagkit.adapters.peers import read_identity
 from kagkit.adapters.vcs.git_facts import once
 from kagkit.adapters.vcs.none_vcs import NoneVersionControl
