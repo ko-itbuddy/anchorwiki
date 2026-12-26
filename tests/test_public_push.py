@@ -18,6 +18,7 @@ from pathlib import Path
 from unittest import mock
 
 import tests  # noqa: E402, F401 - settings of its own
+from tests.links_here import LINKS, NO_LINKS  # noqa: E402
 from kagkit.adapters.peers import read_identity
 from kagkit.adapters.push_answers import AnswersOfThisUser, answers_file
 from kagkit.adapters.vcs.public_remote import AnonymousQuestion
@@ -285,7 +286,7 @@ class TestJudging(PushCase):
         self.assertEqual(code, 3, out)
         self.assertIn("지식/a b/", out)
 
-    @unittest.skipIf(os.name == "nt", "a link needs a right of its own on Windows")
+    @unittest.skipUnless(LINKS, NO_LINKS)
     def test_a_kb_whose_dumps_is_a_link_is_found(self) -> None:
         self.new_kb()
         (self.kb / "dumps").rename(self.kb / "rows")

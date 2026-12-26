@@ -116,6 +116,7 @@ SAFE_WITHOUT = {
     ("setting", "color.ui=false"): "nothing coloured is read for a date",
     ("setting", "core.fsmonitor=false"): _NOT_READ,
     ("setting", f"core.hooksPath={os.devnull}"): _NOT_READ,
+    ("setting", "core.longpaths=true"): _NOT_READ,
     ("setting", "core.sparseCheckout=false"): _NOT_READ,
     ("setting", "fetch.recurseSubmodules=false"): _NOT_READ,
     ("setting", "filter.annex.clean="): _NOT_READ,

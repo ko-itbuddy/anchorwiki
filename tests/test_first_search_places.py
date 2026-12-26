@@ -14,6 +14,7 @@ for entry in (str(ROOT), str(ROOT / "tests")):
         sys.path.insert(0, entry)
 
 import tests  # noqa: E402, F401 - settings of its own
+from tests.links_here import LINKS, NO_LINKS  # noqa: E402
 from first_search_case import FUNCTIONS, FirstSearchCase  # noqa: E402
 from test_fresh_read import git  # noqa: E402
 
@@ -30,7 +31,7 @@ class FirstSearchPlacesTest(FirstSearchCase):
         self.assertGreater(few, 0)
         self.assertGreater(all_of_them, 10)
 
-    @unittest.skipIf(os.name == "nt", "links need extra rights on Windows")
+    @unittest.skipUnless(LINKS, NO_LINKS)
     def test_the_same_commit_read_from_another_folder(self) -> None:
         self.push({"v1/pay.py": FUNCTIONS.format("pay"), "v2/pay.py": FUNCTIONS.format("pay").replace("b + 1", "b * 2")})
         git(self.user, "pull", "-q")
@@ -44,7 +45,7 @@ class FirstSearchPlacesTest(FirstSearchCase):
         self.same("v2")
         self.assertIn("changed", self.stale())
 
-    @unittest.skipIf(os.name == "nt", "links need extra rights on Windows")
+    @unittest.skipUnless(LINKS, NO_LINKS)
     def test_the_same_file_in_another_folder_with_another_past(self) -> None:
         pay = FUNCTIONS.format("pay")
         nested = "class Old:\n" + "".join(f"    {line}\n" if line else "\n" for line in pay.splitlines())

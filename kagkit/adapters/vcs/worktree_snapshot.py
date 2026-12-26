@@ -6,6 +6,7 @@ this object are ever removed.
 
 from __future__ import annotations
 
+import os
 import re
 import shutil
 import subprocess
@@ -19,7 +20,7 @@ from typing import NoReturn
 
 from kagkit.adapters.cache.passing_folder import let_go, make_folder
 from kagkit.adapters.fs import within_reach
-from kagkit.adapters.vcs import git_facts, server_turns
+from kagkit.adapters.vcs import git_facts, names_here, server_turns
 from kagkit.adapters.vcs.github_tip import GitHubTipLookup
 from kagkit.adapters.vcs.git_env import (
     _Repository,
@@ -40,6 +41,7 @@ from kagkit.domain.told import one_line
 from kagkit.ports.protocols import RemoteTipLookup
 
 _TIMEOUT_SECONDS = 120
+CANNOT_HOLD_ALL_NAMES = os.name == "nt"
 # Lines of .lfsconfig that name no address: which files to load, and how many at once.
 _PLAIN_LFS = re.compile(r"\[lfs\]|[#;].*|(?:fetchinclude|fetchexclude|concurrenttransfers)\s*=[^\\]*", re.IGNORECASE)
 
@@ -95,10 +97,12 @@ class GitWorktreeSnapshotter:
         self._in_use: dict[Path, set[str]] = {}  # repository -> the branches that run, as its sources have them written
         self._refs_moved = False
 
-    def _git(self, repo: Path, *args: str, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
+    def _git(
+        self, repo: Path, *args: str, env: dict[str, str] | None = None, given: str | None = None
+    ) -> subprocess.CompletedProcess[str]:
         try:
             return run_git(
-                repo, list(args), env, text=True, encoding="utf-8", errors="replace", timeout=_TIMEOUT_SECONDS
+                repo, list(args), env, text=True, encoding="utf-8", errors="replace", timeout=_TIMEOUT_SECONDS, input=given
             )
         except (OSError, subprocess.TimeoutExpired) as exc:
             return subprocess.CompletedProcess(list(args), 127, "", str(exc))
@@ -666,19 +670,41 @@ class GitWorktreeSnapshotter:
 
     def _add(self, name: str, repo: Path, commit: str) -> Path:
         env = self._lfs(repo, commit)
+        entries = self._entries(repo, commit) if CANNOT_HOLD_ALL_NAMES else {}
+        forbidden = {path for path in entries if names_here.windows_forbids(path)}
         left = _TRIES
         while True:
             left -= 1
             tree = make_folder("kag-snapshot-")
             self._created.append((repo, tree))
-            cp = self._git(repo, "worktree", "add", "--quiet", "--detach", str(tree), commit, env=env)
+            unfilled = ["--no-checkout"] if forbidden else []  # git would stop at the first of these names
+            cp = self._git(repo, "worktree", "add", "--quiet", "--detach", *unfilled, str(tree), commit, env=env)
+            if cp.returncode == 0 and forbidden:
+                kept = "".join(f"{entry}\t{path}\0" for path, entry in entries.items() if path not in forbidden)
+                cp = self._git(tree, "update-index", "-z", "--index-info", given=kept)
+                cp = cp if cp.returncode else self._git(tree, "checkout-index", "--all", "--force", "--quiet", env=env)
             if cp.returncode == 0:
+                self._note_names(repo, tree, commit, entries, forbidden)
                 return tree
             if not left or any(tree.iterdir()):  # with files in it, it was not the start that failed
                 break
         self._fail(name, f"git worktree add failed: {cp.stderr.strip()}")
 
+    def _entries(self, repo: Path, commit: str) -> dict[str, str]:
+        """Path -> `mode kind hash` of each file of a commit."""
+        lines = self._git(repo, "ls-tree", "-r", "-z", commit).stdout.split("\0")
+        return {path: entry for line in lines if line for entry, _, path in (line.partition("\t"),)}
+
+    def _note_names(self, repo: Path, tree: Path, commit: str, entries: dict[str, str], forbidden: set[str]) -> None:
+        if not names_here.folds(tree):
+            names_here.note(tree, forbidden)
+            return
+        names = (entries or self._entries(repo, commit)).keys() - forbidden
+        lost = names_here.not_kept(tree, names, lambda path: self._git(repo, "cat-file", "blob", f"{commit}:{path}").stdout)
+        names_here.note(tree, forbidden | lost)
+
     def _remove(self, repo: Path, tree: Path) -> None:
+        names_here.forget(tree)
         for _ in range(_TRIES):
             if self._git(repo, "worktree", "remove", "--force", str(tree)).returncode == 0:
                 return
