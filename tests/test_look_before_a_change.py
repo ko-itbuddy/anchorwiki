@@ -250,6 +250,42 @@ class BeforeAChange(unittest.TestCase):
             self.assertIn("C22_function_names", names)
             self.assertLess(names.index("C21_groups"), names.index("C22_function_names"))
 
+    def test_missing_symbol_in_impact_question_reports_unindexed_first(self) -> None:
+        import json
+        import tempfile
+        from pathlib import Path
+        from old_form import commit
+        from test_add_source import run
+        from test_id_migration import _KB
+        from scripts import answer as answer_cli, build as build_cli
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            repo = root / "shop"
+            commit(repo, {
+                "a.py": "def save_order():\n    return 1\n",
+                "guide.md": "# Guide\nchange remove breaks what check order guide note\n",
+            })
+            kb = _KB(root)
+            kb.source("shop", repo)
+            kb.extract()
+            self.assertEqual(run(build_cli, "--kb", str(kb.dir))[0], 0)
+
+            for question in ("nonexistent_fn 바꾸면 뭐 봐야 해?", "what breaks if I remove nonexistent_fn"):
+                with self.subTest(question=question):
+                    code, out = run(answer_cli, "--kb", str(kb.dir), question, "--format", "json")
+                    self.assertEqual(code, 0, out)
+                    data = json.loads(out)
+                    self.assertEqual(data["result"], "nothing")
+                    self.assertEqual(data["facts"], [])
+                    self.assertTrue(any("색인되어 있지 않습니다" in line and "nonexistent_fn" in line for line in data["about"]), data["about"])
+
+            code, out = run(answer_cli, "--kb", str(kb.dir), "what breaks if I remove save_order", "--format", "json")
+            self.assertEqual(code, 0, out)
+            indexed = json.loads(out)
+            self.assertNotEqual(indexed["result"], "nothing")
+            self.assertTrue(indexed["facts"])
+
 
 if __name__ == "__main__":
     unittest.main()
