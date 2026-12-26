@@ -18,7 +18,6 @@ from pathlib import Path
 from typing import Any
 
 from kagkit.adapters.vcs.git_env import run_git
-from kagkit.adapters.vcs.git_vcs import plain_ref
 from kagkit.adapters.vcs.trust import make_settings_dir, settings_dir
 from kagkit.domain import key_files, redaction
 from kagkit.domain.signs import is_commit
@@ -27,6 +26,18 @@ _CONFIG_NAME = "auto-commit.toml"
 _IN_PROGRESS = ("MERGE_HEAD", "REBASE_HEAD", "rebase-merge", "rebase-apply", "CHERRY_PICK_HEAD", "BISECT_LOG")
 _DOC_SUFFIXES = frozenset({".md", ".markdown", ".txt", ".rst", ".adoc", ".org"})
 _MAX_FILE_BYTES = 1_048_576
+_NOT_IN_REF = frozenset("~^:?*[\\")
+
+
+def _is_plain_ref(name: str) -> bool:
+    return bool(
+        name
+        and not name.startswith("-")
+        and not name.endswith((".", "/"))
+        and not any(part in name for part in ("..", "@{", "//", "/."))
+        and not any(c <= " " or c in _NOT_IN_REF for c in name)
+        and not any(part.endswith(".lock") for part in name.split("/"))
+    )
 
 
 @dataclass(frozen=True)
@@ -126,7 +137,12 @@ def _git_dir(repo: Path) -> Path | None:
 
 
 def _active_hook(repo: Path, git_dir: Path) -> str:
-    custom = _git(repo, ["config", "--get", "core.hooksPath"]).stdout.decode("utf-8", "replace").strip()
+    cp = _git(repo, ["config", "--get-all", "core.hooksPath"])
+    lines = [line.strip() for line in cp.stdout.decode("utf-8", "replace").splitlines() if line.strip()]
+    # `run_git` appends `-c core.hooksPath=<os.devnull>` last so git itself runs no hooks.
+    if lines and lines[-1] == os.devnull:
+        lines.pop()
+    custom = lines[-1] if lines else ""
     hooks_dir = (Path(custom) if Path(custom).is_absolute() else repo / custom) if custom else git_dir / "hooks"
     for name in ("pre-commit", "commit-msg"):
         hook = hooks_dir / name
@@ -241,10 +257,9 @@ def _commit_blobs(repo: Path, branch: str, head_sha: str, approved: list[tuple[s
     """Write exact verified bytes via temp `GIT_INDEX_FILE` and advance `refs/heads/<branch>`."""
     if not is_commit(head_sha):
         return "", "invalid HEAD commit id"
-    try:
-        safe_branch = plain_ref(branch)
-    except RuntimeError as exc:
-        return "", str(exc)
+    if not _is_plain_ref(branch):
+        return "", "invalid branch name"
+    safe_branch = branch
     with tempfile.TemporaryDirectory(prefix="anc-autocommit-") as tmp:
         env = {"GIT_INDEX_FILE": str(Path(tmp) / "index")}
         if _git(repo, ["read-tree", head_sha], env=env).returncode != 0:
