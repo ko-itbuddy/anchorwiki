@@ -230,6 +230,7 @@ class TestFoundBatchPrefetch(unittest.TestCase):
         outcome = SimpleNamespace(bundle={}, several={})
         result = _further(view, shown, _CODE_PACK, listed, {"table.orders"}, outcome, lambda keys: {})  # type: ignore[arg-type]
         self.assertEqual(findings.count_kind("refuted"), 1, findings.calls)
+        self.assertEqual(findings.count_kind("stale"), 1, findings.calls)
         shown_ids = [item["id"] for group in result["further"] for item in group["items"]]
         self.assertIn("function.nightly", shown_ids)
         self.assertIn("function.stale_caller", shown_ids)

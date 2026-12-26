@@ -78,8 +78,9 @@ def _further(
     here = {edge_key(e) for e in (edges if shown is view.full else shown.neighbours(sorted(ring))[1])}
     nodes = {str(n["id"]): n for n in found}
     away = [e for e in edges if edge_key(e) not in here]
-    view.stale.read(key for e in away for key in (edge_key(e), f"node:{e['src']}", f"node:{e['dst']}"))
-    view.refuted.read(edge_key(e) for e in edges)
+    all_keys = [*(edge_key(e) for e in edges), *(f"node:{nid}" for nid in nodes)]
+    view.stale.read(all_keys)
+    view.refuted.read(all_keys)
     steps, no_reason = list[Step](), dict[str, set[str]]()
     known = {*starts, *ring, *(str(i["id"]) for i in direct)}
     for edge in edges:
