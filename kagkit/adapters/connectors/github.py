@@ -82,7 +82,7 @@ def _default_http_get_json(url: str, headers: dict[str, str]) -> Any:
         with urllib.request.urlopen(req, context=ctx, timeout=30) as resp:
             return json.loads(resp.read().decode("utf-8"))
     except urllib.error.HTTPError as exc:
-        raise ServiceRefused(f"GitHub API returned HTTP {exc.code}") from exc
+        raise ServiceRefused(exc.code, f"GitHub API returned HTTP {exc.code}") from exc
 
 
 def _default_http_post_json(url: str, headers: dict[str, str], payload: dict[str, Any]) -> Any:
@@ -93,7 +93,7 @@ def _default_http_post_json(url: str, headers: dict[str, str], payload: dict[str
         with urllib.request.urlopen(req, context=ctx, timeout=30) as resp:
             return json.loads(resp.read().decode("utf-8"))
     except urllib.error.HTTPError as exc:
-        raise ServiceRefused(f"GitHub GraphQL API returned HTTP {exc.code}") from exc
+        raise ServiceRefused(exc.code, f"GitHub GraphQL API returned HTTP {exc.code}") from exc
 
 
 def _api_base(host: str) -> str:
@@ -170,7 +170,7 @@ class GitHubConnector:
             cmd.append(path)
             code, out, err = self._gh_runner(cmd)
             if code != 0:
-                raise ServiceRefused(f"gh api failed ({code}): {err.strip() or out.strip()}")
+                raise ServiceRefused(0, f"gh api failed ({code}): {err.strip() or out.strip()}")
             return json.loads(out)
         return self._http_get_json(f"{_api_base(host)}{path}", self._headers())
 
@@ -185,7 +185,7 @@ class GitHubConnector:
                 cmd += [flag, f"{key}={value}"]
             code, out, err = self._gh_runner(cmd)
             if code != 0:
-                raise ServiceRefused(f"gh api graphql failed ({code}): {err.strip() or out.strip()}")
+                raise ServiceRefused(0, f"gh api graphql failed ({code}): {err.strip() or out.strip()}")
             return dict(json.loads(out))
         return dict(self._http_post_json(_graphql_url(host), self._headers(), {"query": query, "variables": variables}))
 
