@@ -23,11 +23,11 @@ the harness itself, keeps its long form: `uv run scripts/install.py`.
 from __future__ import annotations
 
 import argparse
-import importlib
 import os
 import subprocess
 import sys
 from pathlib import Path
+from typing import TextIO
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -202,31 +202,44 @@ def _python() -> list[str]:
     ]
 
 
-def _run_in_process(verb: str, script: str, rest: list[str]) -> int | None:
-    """Runs `scripts/<verb>.py`'s `main(argv)` inside this interpreter when available."""
-    mod = importlib.import_module(f"scripts.{verb}")
-    entry = getattr(mod, "main", None)
-    if not callable(entry):
-        return None
-    old_argv = sys.argv
-    sys.argv = [script, *rest]
+def _is_this_python(command: list[str], env: dict[str, str] | None) -> bool:
+    """Whether a start by `command` would come to the Python that runs here, with the same packages and in the same mode."""
+    return env is None or bool(sys.flags.isolated) and Path(command[0]) == Path(sys.executable)
+
+
+def _run_here(script: str, rest: list[str], errors: dict[TextIO, str]) -> int:
+    """The script as if it had been started alone: it is `__main__`, `sys.argv` is its own from the first import on (there it tells
+    missing packages and its help), and the streams treat what they cannot write (`errors`) as Python has set them."""
+    import runpy
+
+    argv, sys.argv = sys.argv, [script, *rest]
+    for stream, was in errors.items():
+        stream.reconfigure(errors=was)  # type: ignore[attr-defined]
     try:
-        try:
-            return int(entry(rest) or 0)
-        except SystemExit as exc:
-            if exc.code is None:
-                return 0
-            if isinstance(exc.code, int):
-                return exc.code
-            print(exc.code, file=sys.stderr)
-            return 1
+        runpy.run_path(script, run_name="__main__")  # not run_module: argparse of Python 3.14 would name the program "python -m"
+        return 0
+    except SystemExit as exc:
+        if exc.code is None or isinstance(exc.code, int):
+            return exc.code or 0
+        print(exc.code, file=sys.stderr)
+        return 1
+    except Exception as exc:  # noqa: BLE001  # Python's own report, without the lines of this file
+        trace = exc.__traceback__
+        while trace and trace.tb_frame.f_code.co_filename != script:
+            trace = trace.tb_next
+        trace = trace or exc.__traceback__
+        sys.excepthook(type(exc), exc.with_traceback(trace), trace)
+        return 1
     finally:
-        sys.argv = old_argv
+        sys.argv = argv
 
 
 def main(argv: list[str] | None = None) -> int:
+    errors: dict[TextIO, str] = {}
     for stream in (sys.stdout, sys.stderr):  # a pipe on Windows has the code page of the system, which lacks some characters
         if hasattr(stream, "reconfigure"):
+            if (stream.encoding or "").lower().replace("-", "") == "utf8":
+                errors[stream] = stream.errors or "strict"
             stream.reconfigure(encoding="utf-8", errors="replace")
     args = list(sys.argv[1:] if argv is None else argv)
     if not args or args[0] in ("-h", "--help"):
@@ -273,8 +286,8 @@ def main(argv: list[str] | None = None) -> int:
             command, env = parser_packages.start(ROOT, uv or "", script)
     elif found := parser_packages.start_plain(ROOT, on_path("uv") or "", script):
         (command, env), uv = found, on_path("uv")
-    if command[0] == sys.executable and env is None and (in_proc := _run_in_process(verb, script, rest)) is not None:
-        return in_proc
+    if _is_this_python(command, env):
+        return _run_here(script, rest, errors)
     if (code := subprocess.run([*command, *rest], env=env, check=False).returncode) and command[0] == uv:
         _tell_of_certificates(uv, verb in _WITH_PARSERS)
     return code

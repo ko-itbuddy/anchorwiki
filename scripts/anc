@@ -12,18 +12,15 @@ case $0 in (*/*) here=${0%/*};; (*) here=.;; esac
 
 _cache=${KAG_CACHE_DIR:-}
 if [ -z "$_cache" ] && [ -n "${HOME-}" ]; then _cache=$HOME/.cache/kag-harness; fi
-_has_p=
-if [ -n "$_cache" ]; then
-  for _p in "$_cache"/parsers-*/complete; do [ -f "$_p" ] && _has_p=1 && break; done
-fi
-if [ "$_has_p" ] && [ -f "$here/../uv.lock" ]; then
-  _h=$(sha256sum "$here/../uv.lock" 2>/dev/null || shasum -a 256 "$here/../uv.lock" 2>/dev/null || /usr/bin/sha256sum "$here/../uv.lock" 2>/dev/null || /usr/bin/shasum -a 256 "$here/../uv.lock" 2>/dev/null)
-  _h=${_h%% *}
-  _h=$(printf '%.12s' "$_h")
-  if [ -n "$_h" ] && [ -f "$_cache/parsers-$_h/complete" ] && [ -x "$_cache/parsers-$_h/bin/python" ]; then
-    exec "$_cache/parsers-$_h/bin/python" -I "$here/anc.py" "$@"
-  fi
-fi
+# The packages of this very uv.lock are fetched already: their Python runs the command itself, and no second one is started.
+_cmp=cmp; command -v cmp >/dev/null 2>&1 || _cmp=/usr/bin/cmp
+case $_cache in (/*)
+  for _p in "$_cache"/parsers-*/complete; do
+    if [ -s "$_p" ] && [ -x "${_p%complete}bin/python" ] && "$_cmp" -s "$here/../uv.lock" "$_p" 2>/dev/null; then
+      exec "${_p%complete}bin/python" -I "$here/anc.py" "$@"
+    fi
+  done;;
+esac
 
 found=$(uv python find --system --no-project --no-config --no-python-downloads '>=3.11' 2>/dev/null) &&
   [ -x "$found" ] && exec "$found" -I "$here/anc.py" "$@"
