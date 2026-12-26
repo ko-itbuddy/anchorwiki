@@ -75,8 +75,14 @@ The script downloads the archive of a published release and compares its SHA-256
 
 ```bash
 anc self           # the version, its folder, and whether it updates by itself
-anc self update    # installs a higher version when one is published
+anc self update    # installs a higher version when one is published, and syncs plugins in a terminal
+anc self update --no-plugins  # update only the CLI
+anc self plugins   # sync installed AI tool plugins, instructions, and skills (--dry-run to preview)
 ```
+
+In a human terminal, `anc self update` also updates installed AI tool plugins (Antigravity, Claude Code, Codex, Gemini CLI) so their instructions, skills, and guards match the CLI version. Automatic updates and AI sessions never edit plugin folders directly; they print a reminder to run `anc self plugins`. Restart your AI tool after syncing plugins so the new instructions load.
+
+- **Antigravity (`agy plugin install`):** `program/versions/<version>/` may contain a `.venv` symlink that `agy` refuses. `anc self plugins` stages a clean copy without `.venv`, `.git`, or symlinks before installing. If installing manually, use a fresh release archive or a copy without `.venv`.
 
 Automatic update is **off**. Only a person can turn it on, in a terminal.
 
