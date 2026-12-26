@@ -17,6 +17,7 @@ if str(ROOT) not in sys.path:
 
 import tests  # noqa: E402, F401 - settings of its own
 from tests import in_program  # noqa: E402
+from tests.closed_here import CLOSES, NEVER_CLOSED, open_again, shut  # noqa: E402
 
 from kagkit.application.snapshot_uc import age_of_read, age_of_unread  # noqa: E402
 from kagkit.domain.model import DEFAULT_FORMAT  # noqa: E402
@@ -114,11 +115,11 @@ class MovedAwayTest(unittest.TestCase):
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertIn("\nnot read: notes, last read ", done.stdout)
 
-    @unittest.skipUnless(hasattr(os, "geteuid") and os.geteuid(), "the rights of a folder keep nobody out here")
+    @unittest.skipUnless(CLOSES, NEVER_CLOSED)
     def test_a_folder_that_may_not_be_opened_is_named_with_its_source(self) -> None:
         """Questions are answered from the others; what looks at the sources themselves never says that all is well."""
-        (self.top / "notes").chmod(0)
-        self.addCleanup((self.top / "notes").chmod, 0o700)
+        shut(self.top / "notes")
+        self.addCleanup(open_again, self.top / "notes")
         for script, code, *args in (
             ("query", 0, "refund"), ("answer", 0, "refund"), ("fetch", 1), ("sync", 4, "plan"), ("check", 1), ("update", 4), ("answer", 0, "refund"),
         ):
@@ -130,7 +131,7 @@ class MovedAwayTest(unittest.TestCase):
                 self.assertRegex(said, r"notes\b.*this computer does not allow opening its folder")
                 self.assertEqual(done.returncode, code, said)
 
-    @unittest.skipUnless(hasattr(os, "geteuid") and os.geteuid(), "the rights of a folder keep nobody out here")
+    @unittest.skipUnless(CLOSES, NEVER_CLOSED)
     def test_check_is_red_about_a_closed_folder_without_any_recorded_evidence(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             top = Path(tmp).resolve()
@@ -144,11 +145,11 @@ class MovedAwayTest(unittest.TestCase):
             for script, *args in (("init", "--pack", "packs/policy-docs", "--name", "memo", "--visibility", "private"), ("add_source", "memo", "../memo", "--kind", "doc"), ("update",)):
                 code, said = run(script, *args)
                 self.assertEqual(code, 0, said)
-            (top / "memo").chmod(0)
+            shut(top / "memo")
             try:
                 code, said = run("check")
             finally:
-                (top / "memo").chmod(0o700)
+                open_again(top / "memo")
             self.assertEqual(code, 1, said)
             self.assertRegex(said, "FAIL C7_evidence_current.*'memo' was not checked.*: this computer does not allow opening its folder")
 

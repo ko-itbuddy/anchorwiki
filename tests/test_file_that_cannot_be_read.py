@@ -14,9 +14,9 @@ from scripts import add_source, fetch, ingest, init, refresh, update
 from scripts._wiring import load_kb_context, make_evidence_adapters, make_vcs_by_kind
 from tests.living_codec import passages_here
 from tests.test_peers import run
+from tests.closed_here import CLOSES, NEVER_CLOSED, open_again, shut
 
 ROOT = Path(__file__).resolve().parents[1]
-CLOSES = os.name != "nt" and hasattr(os, "geteuid") and os.geteuid() != 0
 
 
 class FileThatCannotBeReadTest(unittest.TestCase):
@@ -95,7 +95,7 @@ class FileThatCannotBeReadTest(unittest.TestCase):
         self.assertNotIn("good.md", out)
         self.assertEqual(self.pieces(), before)
 
-    @unittest.skipUnless(CLOSES, "chmod closes no file on Windows, and none to the administrator")
+    @unittest.skipUnless(CLOSES, NEVER_CLOSED)
     def test_refresh_names_a_closed_file_and_a_closed_folder(self) -> None:
         self.write("first/inner.md", "The gate is green.")
         (self.top / "first/deep").mkdir()
@@ -104,19 +104,19 @@ class FileThatCannotBeReadTest(unittest.TestCase):
         for closed, name in (("first/odd.md", "odd.md"), ("first/deep", "deep/")):
             with self.subTest(closed):
                 place = self.top / closed
-                mode = place.stat().st_mode
-                place.chmod(0)
+                shut(place)
                 try:
                     code, out = self.run_it(refresh)
                 finally:
-                    place.chmod(mode)
+                    open_again(place)
                 self.assertEqual((code, sum(name in line and line.startswith("WARN") for line in out.splitlines())), (0, 1), out)
 
-    @unittest.skipUnless(CLOSES, "chmod closes no file on Windows, and none to the administrator")
+    @unittest.skipUnless(CLOSES, NEVER_CLOSED)
     def test_a_closed_file(self) -> None:
         self.assertEqual(self.run_it(ingest)[0], 0)
         self.write("second/rules.md", "The lamp is broken.")
-        (self.top / "first/odd.md").chmod(0)
+        shut(self.top / "first/odd.md")
+        self.addCleanup(open_again, self.top / "first/odd.md")
         code, out = self.run_it(ingest)
         self.assertEqual(code, 1, out)
         self.told_once(out, "permission")
