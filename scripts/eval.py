@@ -29,6 +29,7 @@ from kagkit.adapters.store.sqlite_store import SqliteStore  # noqa: E402
 from kagkit.application.eval_searches import GLOBAL, QUICK, USUAL  # noqa: E402
 from kagkit.application.eval_uc import WORN_OUT, SetScore, count_blind_use, parse_set, run_eval, search_version  # noqa: E402
 from kagkit.domain.derived import compute_fingerprint  # noqa: E402
+from kagkit.domain.model import UntrustedRepositoryError  # noqa: E402
 from scripts._wiring import add_kb_option, closes_snapshots, load_kb_context, make_evidence_adapters, named_row  # noqa: E402
 
 NAMED = 20  # questions of one set that are named when it fails
@@ -67,13 +68,14 @@ def main(argv: list[str] | None = None) -> int:
     add_kb_option(parser)
     parser.add_argument("--eval", dest="eval_paths", action="append", default=None, help="Path to a question set; can be repeated")
     parser.add_argument("--show", action="store_true", help="Print the questions of a blind set too: it is not blind for you after that")
+    parser.add_argument("--offline", "--no-fetch", dest="offline", action="store_true", help="Score local dumps and index only without reading git sources")
     which = parser.add_mutually_exclusive_group()
     which.add_argument("--quick", dest="search", action="store_const", const=QUICK, default=USUAL, help="Score `query.py --quick` instead of the usual search")
     which.add_argument("--global", dest="search", action="store_const", const=GLOBAL, help="Score `query.py --global`; the KB needs calculated groups")
     args = parser.parse_args(argv)
 
     try:
-        ctx = load_kb_context(args.kb)
+        ctx = load_kb_context(args.kb, sources="skip" if args.offline else "read")
         beside = ctx.kb_dir.parent
         paths = [Path(p) for p in args.eval_paths or ()] or [p for p in (beside / "eval.json", *sorted(beside.glob("eval.*.json"))) if p.is_file()]
         if not paths:
@@ -83,18 +85,24 @@ def main(argv: list[str] | None = None) -> int:
             rows = unit.everything()
             for item in (q for s in sets for q in s.questions if "expected" in q):
                 item["expected"] = [named_row(ctx, i, rows=rows) or i for i in item["expected"]]
+        if args.offline:
+            print("WARN eval --offline: skipped source/evidence freshness checks (local dumps only)", file=sys.stderr)
         if ctx.store.fingerprint() != compute_fingerprint(ctx.pack.raw_fingerprint, ctx.codec.fingerprint(str(ctx.dump_dir))):
             print("WARN eval the index of this KB is missing or older than its dumps or this program: run build.py. "
                   "The scores below are of the dumps.", file=sys.stderr)
         with passing_folder("kag-eval-") as folder:
             scores = run_eval(
                 fs=ctx.fs, codec=ctx.codec, clock=ctx.clock, pack=ctx.pack, stores=lambda name: SqliteStore(str(Path(folder) / f"{name}.db")),
-                evidence_adapters=make_evidence_adapters(ctx.kb_dir), kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir), sets=sets,
+                evidence_adapters={} if args.offline else make_evidence_adapters(ctx.kb_dir), kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir), sets=sets,
                 search=args.search, match=match_expr, grouper=ctx.cfg.grouper,
             )
         with ctx.codec.look(str(ctx.dump_dir)) as unit:
             version = search_version(unit.everything(), program_id())
         met = {s.name: count_blind_use(ctx.fs, str(ctx.kb_dir), s, version) for s in sets if s.blind}
+    except UntrustedRepositoryError as exc:
+        hint = "" if args.offline else " To score local dumps only, pass --offline."
+        print(f"FAIL eval {exc}{hint}", file=sys.stderr)
+        return 1
     except Exception as exc:  # noqa: BLE001
         print(f"FAIL eval {exc}", file=sys.stderr)
         return 1
