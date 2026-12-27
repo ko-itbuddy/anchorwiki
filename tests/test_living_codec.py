@@ -305,12 +305,18 @@ class TestAnotherWiki(_Wiki):
         found, files = rows_apart(self.kb, self.cache), files_apart(self.kb)
         self.assertIsInstance(found, kind)
         self.assertEqual(found.mark(), files.mark())
-        for only in ((), ("source",), ("node", "edge")):
+        for only in ((), ("source",), ("node", "edge"), ("chunk",), ("evidence",)):
             told, wanted = ({t: [dict(row) for row in rows] for t, rows in one.rows(*only).items() if rows} for one in (found, files))
             if "chunk" in wanted:
                 self.assertEqual({c.pop("text", None) for c in told["chunk"]}, {"it runs"} if kind is StoredApart else {None})
-            self.assertEqual(*({t: sorted(map(repr, rows)) for t, rows in one.items()} for one in (told, wanted)))
+                self.assertEqual({c.pop("text", None) for c in wanted["chunk"]}, {None})  # the files hold none
+            # the values of each row; the columns come in the order of their reader
+            self.assertEqual(*({t: sorted(repr(sorted(row.items())) for row in rows) for t, rows in one.items()} for one in (told, wanted)))
         return found
+
+    def of_deletions(self) -> set[str]:
+        """The files that say what is deleted. A deleted row of the database is read there and nowhere else."""
+        return {path.name for path in Path(self.dir).glob("deleted_row*.sql")}
 
     def test_its_database_says_what_its_files_say(self) -> None:
         before = self.trace()
@@ -320,7 +326,7 @@ class TestAnotherWiki(_Wiki):
         self.assertEqual(opened, {})
         with reading(self.kb) as opened:
             self.assertIn(D, [row["id"] for row in found.rows()["node"]], "what it deleted it still does not want to be told")
-        self.assertEqual(opened, {"deleted_row.sql": 1})
+        self.assertEqual(opened, {name: 1 for name in self.of_deletions()})
         self.both(StoredApart)
         self.assertEqual(self.trace(), before)
 
@@ -359,7 +365,7 @@ class TestAnotherWiki(_Wiki):
         with mock.patch.object(peers, "read_list", return_value=listed), reading(self.kb) as opened:
             guard = peers.PeersOfThisMachine(home, Identity("b" * 32, "home", "public"))
             state = guard.state()
-            self.assertEqual((guard.blind(), set(opened)), ("", {"deleted_row.sql"}))
+            self.assertEqual((guard.blind(), set(opened)), ("", self.of_deletions()))
             self.assertIn(files_apart(self.kb).mark(), state)
         self.assertEqual(self.trace(), before)
         self.assertEqual(list(home.rglob("*")), [])

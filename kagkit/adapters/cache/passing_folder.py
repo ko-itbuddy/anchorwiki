@@ -96,6 +96,14 @@ def _is_ours(folder: Path) -> bool:
         return False
 
 
+def folders_of_others() -> list[Path]:
+    """The temporary folders with the text of a wiki that another program of this user still uses, or that could not be removed. A
+    `kag-snapshot-` is left out: it is a state of a repository, unpacked from git for as long as a command runs."""
+    held = {folder.name for folder in _held}
+    place = Path(tempfile.gettempdir()).resolve()
+    return [folder for prefix in PREFIXES if prefix != "kag-snapshot-" for folder in sorted(place.glob(f"{prefix}*")) if folder.name not in held and _is_ours(folder)]
+
+
 def remove_left() -> bool:
     """Removes the folders of programs that have ended. False when one could not be removed."""
     whole, in_use = True, {folder.name for folder in _held}

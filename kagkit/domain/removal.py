@@ -16,6 +16,7 @@ from kagkit.domain.alignment import OWN_WORDS
 from kagkit.domain.grouping import is_calculated
 from kagkit.domain.model import REVIEWABLE_TABLES, SIDE_SPECS, TABLE_ORDER, Rows, canonical_json, row_pk_tuple
 from kagkit.domain.pack_schema import REPLACES, Pack
+from kagkit.domain.redaction import mask_values, without_values_at_all
 from kagkit.domain.row_hash import format_row_key, parse_row_key, row_key_for_row
 from kagkit.domain.row_time import shown
 from kagkit.domain.shell_words import in_powershell, quoted
@@ -308,6 +309,10 @@ class Entry:
         return bool(self.line["content"] or self.line["reason"])
 
 
+def _worded(content: Content) -> Content:
+    return replace(content, rows={table: [without_values_at_all(table, row) for row in rows] for table, rows in content.rows.items()})
+
+
 class Deletions:
     """All lines of `deleted_row`, read through the ids that moved since each was written."""
 
@@ -494,7 +499,9 @@ class Deletions:
             known = self.entries.get(key, ())
             heard |= {e.name for e in known if e.name and (e.line["purged_at"] or said.get("purged_at"))}
             heard |= {name for e in known if said.get("purged_at") and e.line["purged_at"] for name in e.heard}
-        text = content.to_json() if content is not None else "{}"
+        text = _worded(content).to_json() if content is not None else "{}"  # nobody can edit a line of a deletion
+        if reason := said.get("reason"):
+            said["reason"] = mask_values(reason, words=True)
         return {
             **dict.fromkeys(COLUMNS), "row_key": key, "n": n, "moves": canonical_json(sorted(heard)),
             "content": text if text != "{}" else None, **said}
@@ -504,6 +511,19 @@ class Deletions:
         hung = {k: times[k] for k in content.keys() if k in times and k != key}
         content = replace(content, times=hung, applied=list(applied) if content.rows else [])
         return self._line(key, n, content, created_at=created, updated_at=updated, **said)
+
+    def masked(self) -> tuple[Deletions, int]:
+        """The lines without a value, whoever wrote them, and how many said one."""
+        lines, changed = [], 0
+        for line in self.lines():
+            content = Content.read(line["content"])
+            made = _worded(content)
+            reason = mask_values(line["reason"], words=True) if line["reason"] else line["reason"]
+            if made.rows != content.rows or reason != line["reason"]:
+                text = made.to_json()
+                line, changed = {**line, "content": text if text != "{}" else None, "reason": reason}, changed + 1
+            lines.append(line)
+        return (Deletions(lines, self.moves) if changed else self), changed
 
     def delete(
         self, rows: Rows, keys: Collection[str], now: str, reason: str, times: Times | None = None, applied: Sequence[str] = (),
@@ -598,8 +618,9 @@ class Deletions:
         for key in sorted(self.entries):
             for entry in self.entries[key]:
                 new = canonical_json(entry.line) not in old
-                who = {k: found for k in entry.content.keys() if (found := known(k)) != NOBODY} if new else {}
-                lines.append({**entry.line, "content": replace(entry.content, who=who).to_json()} if who else entry.line)
+                who = {k: found for k in entry.content.keys() if k not in entry.content.who and (found := known(k)) != NOBODY} if new else {}
+                merged_who = {**entry.content.who, **who} if who else entry.content.who
+                lines.append({**entry.line, "content": replace(entry.content, who=merged_who).to_json()} if who else entry.line)
         return Deletions(lines, self.moves)
 
     def who_wrote(self, keys: Collection[str]) -> dict[str, Who]:

@@ -21,10 +21,6 @@ def _number(**options: Any) -> pw.Field:
     return pw.IntegerField(**options)
 
 
-def _json(column: str) -> pw.Field:
-    return _text(constraints=[pw.Check(f"json_valid({column})")])
-
-
 def _built(table: str, by: Sequence[str], indexes: Sequence[tuple[str, tuple[Any, ...], bool]] = (), /, **columns: pw.Field) -> type[pw.Model]:
     """`by`: the columns that find a line; one number is the row id, everything else makes a table WITHOUT ROWID. `indexes`: name, what
     it holds, unique."""
@@ -48,15 +44,25 @@ def _key(**options: Any) -> pw.Field:
     return _text(primary_key=True, **options)
 
 
-# What a pack allows. `original`: whether a row of this type follows its original or is kept.
-VOCAB_NODE_TYPE = _built("vocab_node_type", ("key",), key=_key(), label_ko=_text(), fields_json=_json("fields_json"),
-                         original=_text(constraints=[pw.Check("original IN ('keep', 'follow')")]))
-VOCAB_REL = _built("vocab_rel", ("key",), key=_key(), label_ko=_text(), src_types_json=_json("src_types_json"), dst_types_json=_json("dst_types_json"))
-VOCAB_EVIDENCE_KIND = _built("vocab_evidence_kind", ("key",), key=_key(), adapter=_text(), locator_schema_json=_json("locator_schema_json"))
+# What a pack allows (fully normalized, zero JSON columns). `original`: whether a row of this type follows its original or is kept.
+VOCAB_NODE_TYPE = _built("vocab_node_type", ("key",), key=_key(), label_ko=_text(),
+                         original=_text(constraints=[pw.Check("original IN ('keep', 'follow')")]),
+                         subtype_table=_text())
+VOCAB_NODE_FIELD = _built("vocab_node_field", ("node_type", "name"), node_type=_text(), name=_text(),
+                          col_name=_text(), field_type=_text(), required=_number(constraints=[pw.Check("required IN (0, 1)")]))
+VOCAB_REL = _built("vocab_rel", ("key",), key=_key(), label_ko=_text(), subtype_table=_text())
+VOCAB_REL_END = _built("vocab_rel_end", ("rel", "side", "node_type"), rel=_text(),
+                       side=_text(constraints=[pw.Check("side IN ('src', 'dst')")]), node_type=_text())
+VOCAB_REL_FIELD = _built("vocab_rel_field", ("rel", "name"), rel=_text(), name=_text(),
+                         col_name=_text(), field_type=_text(), required=_number(constraints=[pw.Check("required IN (0, 1)")]))
+VOCAB_EVIDENCE_KIND = _built("vocab_evidence_kind", ("key",), key=_key(), adapter=_text())
+VOCAB_EVIDENCE_FIELD = _built("vocab_evidence_field", ("kind", "name"), kind=_text(), name=_text(),
+                              field_type=_text(), required=_number(constraints=[pw.Check("required IN (0, 1)")]))
 VOCABULARIES = {
     "node_type": VOCAB_NODE_TYPE, "rel": VOCAB_REL, "evidence_kind": VOCAB_EVIDENCE_KIND,
     **{name: _built(f"vocab_{name}", ("key",), key=_key()) for name in ("concept_rel", "confidence", "origin", "verdict")},
 }
+VOCAB_CHILDREN: tuple[type[pw.Model], ...] = (VOCAB_NODE_FIELD, VOCAB_REL_END, VOCAB_REL_FIELD, VOCAB_EVIDENCE_FIELD)
 VOCAB_EVIDENCE_TYPE = _built("vocab_evidence_type", ("kind", "node_type"), kind=_text(), node_type=_text())
 VOCAB_REL_PAIR = _built("vocab_rel_pair", ("rel", "src", "dst"), rel=_text(), src=_text(), dst=_text())
 
@@ -97,8 +103,42 @@ SAID_FTS = _words("said_fts", "words")  # everyday words that nobody has reviewe
 CHUNK_FTS = _words("chunk_fts", "title", "body")
 # Holds a line only inside the transaction that brings the database up to the files: the files may take a review back, nobody else.
 SYNCING = _built("syncing", ("n",), n=_number(primary_key=True, null=True))
-# What checking a view has found, in a file of its own (findings_store.py).
-FINDING = _built("finding", ("kind", "key"), kind=_text(), key=_text(), said=_text(constraints=[pw.Check("json_valid(said)", "said_json")]))
+# What checking a view has found, in a file of its own (findings_store.py): fully normalized, zero JSON columns.
+FINDING_FLAG = _built("finding_flag", ("kind", "key"), kind=_text(), key=_text())
+FINDING_NOTICED = _built("finding_noticed", ("key",), key=_key(), noticed_at=_text())
+FINDING_REFUTED_AT = _built("finding_refuted_at", ("node_id", "edge_key"), node_id=_text(), edge_key=_text())
+FINDING_SUPERSEDED = _built("finding_superseded", ("row_key", "seq"), row_key=_text(), seq=_text(), cite=_text())
+FINDING_STALE = _built(
+    "finding_stale", ("row_key", "idx"),
+    row_key=_text(), idx=_number(), item_id=_text(), ev_seq=_text(), source=_text(), locator=_text(),
+    status=_text(), detail=_text(), recorded=_text(), current=_text(), current_version=_text(),
+    read_again=_number(), place_adapter=_text(),
+)
+FINDING_STALE_PLACE = _built(
+    "finding_stale_place", ("row_key", "idx", "part", "field"),
+    row_key=_text(), idx=_number(), part=_text(), field=_text(),
+    val_type=_text(), val_text=_text(null=True), val_int=_number(null=True), val_real=pw.FloatField(null=True),
+)
+FINDING_DECISION = _built(
+    "finding_decision", ("node_id",),
+    node_id=_key(), state=_text(), question=_text(), owner=_text(), default_val=_text(),
+    decided_on=_text(), decided_by=_text(), problem=_text(), replaced_by=_text(),
+    newest_problem=_text(), problem_at=_text(), authority=_number(),
+)
+FINDING_DECISION_WAY = _built("finding_decision_way", ("node_id", "seq"), node_id=_text(), seq=_number(), step_id=_text())
+FINDING_DECISION_CONFLICT = _built("finding_decision_conflict", ("node_id", "seq"), node_id=_text(), seq=_number(), other_id=_text())
+FINDING_DECISION_AMEND = _built(
+    "finding_decision_amend", ("node_id", "seq"),
+    node_id=_text(), seq=_number(), amend_id=_text(), changed=_text(), problem=_text(),
+)
+FINDING_DECISION_AMENDS = _built("finding_decision_amends", ("node_id", "seq"), node_id=_text(), seq=_number(), target_id=_text())
+FINDING_DECISION_CHANGED = _built("finding_decision_changed", ("node_id",), node_id=_key(), changed=_text())
+FINDING_TABLES: tuple[type[pw.Model], ...] = (
+    FINDING_FLAG, FINDING_NOTICED, FINDING_REFUTED_AT, FINDING_SUPERSEDED,
+    FINDING_STALE, FINDING_STALE_PLACE,
+    FINDING_DECISION, FINDING_DECISION_WAY, FINDING_DECISION_CONFLICT,
+    FINDING_DECISION_AMEND, FINDING_DECISION_AMENDS, FINDING_DECISION_CHANGED,
+)
 
 BUILT = (
     BUILD_INFO, TERM_RULE, NODE_ATTR, NODE_SOURCE, NODE_REVIEW, *GROUPS, CHUNK_NODE_RULE, NODE_NAME, CONCEPT_NAME, KNOWN_WORD, WORD_PAIR,

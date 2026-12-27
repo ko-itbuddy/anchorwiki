@@ -11,6 +11,7 @@ from unittest import mock
 
 from kagkit.adapters.own_log import own_log_file, read_own_log
 from scripts import log
+from tests.shell_lines import words_of
 from tests.test_log_write import DAY, WriteCase
 
 MAIL = "me@example.invalid"
@@ -136,6 +137,77 @@ class TestStillHolds(RepoCase):
         with mock.patch.object(log, "_today", lambda ctx: date(2026, 12, 23)):
             self.assertIn("주의: 2026-12-20", self.lesson("check_on: 2026-12-20"))
             self.assertNotIn("주의", self.lesson("check_on: 2026-12-24"))
+
+
+class TestNoneFits(RepoCase):
+    """An answer without a lesson says too what was not compared, and the command it prints ends that."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.day.write_text("## 교훈\n- [shop] 짧았다 -> 더한다 (files: src/refund.py, by: person) ^l1\n", encoding="utf-8")
+        self.run_as(0, "index")
+
+    def asked(self, at: Path, *more: str) -> str:
+        out = self.run_as(0, "lessons", "--files", str(at / "src" / "new.py"), *more)
+        self.assertIn("0 of 1 lesson in 1 file fit this. ", out)
+        return out
+
+    def printed(self, out: str) -> list[list[str]]:
+        """The commands below the line, as somebody pastes them."""
+        lines = out.partition("NOT compared: ")[2].splitlines()[1:]
+        return [words_of(line)[3:] for line in lines if line.startswith("uv run scripts/log.py ")]
+
+    def test_no_clone_is_registered(self) -> None:
+        out = self.asked(self.shop)
+        self.assertIn("because no clone is registered on this computer. Names of files and words were compared. To register it", out)
+        self.assertEqual(self.printed(out), [["repos", "add", str(self.shop)]])
+        self.run_as(0, *self.printed(out)[0], typed="y\n")
+        self.assertNotIn("NOT compared", self.asked(self.shop))
+        self.assertNotIn("NOT compared", self.asked(self.shop, "--project", "shop"))
+        self.run_as(0, "repos", "remove", "shop")
+        self.assertNotIn("NOT compared", self.run_as(0, "lessons", "아무것도"))  # no file is named
+
+    def test_where_the_files_lie_is_not_known(self) -> None:
+        nowhere = ("lessons", "--files", "nowhere/new.py")
+        self.assertEqual(self.printed(self.run_as(0, *nowhere)), [["repos", "add", "<folder>"]])
+        self.assertEqual(self.printed(self.run_as(0, *nowhere, "--project", "shop")), [["repos", "add", "<folder>", "--name", "shop"]])
+        self.run_as(0, "repos", "add", str(self.shop), typed="y\n")
+        self.assertNotIn("NOT compared", self.run_as(0, *nowhere))
+
+    def test_another_clone_is_registered(self) -> None:
+        self.run_as(0, "repos", "add", str(self.shop), typed="y\n")
+        till = self.clone("till")
+        out = self.asked(till)
+        self.assertIn("till is not registered on this computer", out)
+        self.assertEqual(self.printed(out), [["repos", "add", str(till)]])
+
+    def test_a_worktree_counts_as_its_clone(self) -> None:
+        self.run_as(0, "repos", "add", str(self.shop), typed="y\n")
+        self.git(self.shop, "worktree", "add", "-q", str(self.tmp / "side"), "-b", "side")
+        self.assertNotIn("NOT compared", self.asked(self.tmp / "side"))
+
+    def test_the_registered_folder_is_gone(self) -> None:
+        self.run_as(0, "repos", "add", str(self.shop), typed="y\n")
+        away = self.shop.rename(self.tmp / "away")
+        out = self.asked(away, "--project", "shop")
+        self.assertIn("because the registered folder of shop cannot be read", out)
+        self.assertEqual(self.printed(out), [["repos", "remove", "shop"], ["repos", "add", str(away), "--name", "shop"]])
+        for words in self.printed(out):
+            self.run_as(0, *words, typed="y\n")
+        self.assertNotIn("NOT compared", self.asked(away, "--project", "shop"))
+        self.assertIn(SAME, self.run_as(0, "lessons", "--files", "src/refund.py"))
+
+    def test_the_printed_command_keeps_the_log(self) -> None:
+        self.assertEqual(self.printed(self.asked(self.shop, "--kb", str(self.kb))), [["repos", "add", str(self.shop), "--kb", str(self.kb)]])
+        self.run_as(0, "repos", "add", str(self.shop), "--kb", str(self.kb), typed="y\n")
+        self.assertIn("shop: ", self.run_as(0, "repos", "list", "--kb", str(self.kb)))
+        self.run_as(0, "repos", "remove", "shop", "--kb", str(self.kb))
+        self.assertEqual(read_own_log().repos, ())
+
+    def test_beside_a_lesson_the_clone_is_named_where_it_is_known(self) -> None:
+        out = self.run_as(0, "lessons", "--files", str(self.shop / "src" / "refund.py"))
+        self.assertEqual(words_of(out.partition("등록: ")[2].splitlines()[0])[3:], ["repos", "add", str(self.shop)])
+        self.assertNotIn("NOT compared", out)
 
 
 if __name__ == "__main__":

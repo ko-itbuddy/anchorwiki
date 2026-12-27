@@ -11,7 +11,7 @@ from unittest import mock
 
 from tests.living_codec import WikiCodec
 from kagkit.adapters.own_source import folders_of
-from scripts import add_source, answer, check, fetch, ingest, init, query, sync, update
+from scripts import add_source, answer, check, clear_old_text, delete, fetch, ingest, init, query, sync, update
 from tests import in_program
 from tests.test_peers import run
 
@@ -90,7 +90,10 @@ class OutOfReachTest(unittest.TestCase):
         (code / "crane.py").write_text("def crane_arrives(day):\n    return day\n", encoding="utf-8")
         for step in (("init", "-q"), ("add", "-A"), ("commit", "-qm", "x")):
             subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", *step], cwd=code, check=True)
-        (self.plan.parent / "link").symlink_to(self.tea)
+        far = self.top / "far"  # a folder of its own: what `tea` reads is read once
+        far.mkdir()
+        (far / "boat.md").write_text("# Boat\n\nThe boat is at the far shore.\n", encoding="utf-8")
+        (self.plan.parent / "link").symlink_to(far)
         self.do(add_source, 0, "code", str(code), "--kind", "code")
         self.do(add_source, 0, "linked", str(self.plan.parent / "link"), "--kind", "doc")
         with (self.kb / "kb.toml").open("a", encoding="utf-8") as toml:
@@ -147,9 +150,18 @@ class OutOfReachTest(unittest.TestCase):
         for file in (self.plan / "crane.md", self.plan / "sub" / "dock.md"):
             file.unlink()
         (self.plan / "sub").rmdir()
-        self.assertIn("put any file there, an empty one too, and run update.py", self.do(update, 4))
-        (self.plan / "empty.txt").touch()
-        self.assertIn("2 piece(s) were taken out", self.do(update, 5))
+        said = self.do(update, 4)
+        self.assertIn("scripts/clear_old_text.py --source plan --source-is-empty --kb", said)
+        self.assertEqual(self.passages(), {"plan": 2, "tea": 1}, "nothing goes by itself")
+        clear = ("--source", "plan", "--source-is-empty", "--apply")
+        said = self.do(clear_old_text, 1, *clear)  # the rows of the documents hold a sentence of them
+        self.assertIn("delete them (delete.py) and take the text of the deletion out as well (delete.py --purge)", said)
+        self.assertEqual(self.passages(), {"plan": 2, "tea": 1}, "only the old passages tell what to look for")
+        for document in ("node:document.plan/crane.md", "node:document.plan/sub/dock.md"):
+            self.assertIn(f"  {document} (drawn by", said)
+            self.do(delete, 0, document, "--reason", "its file is gone", "--apply")
+            self.do(delete, 0, "--purge", document, "--apply")
+        self.do(clear_old_text, 0, *clear)
         self.assertEqual(self.passages(), {"tea": 1})
 
     def test_an_empty_folder_that_never_gave_anything_is_read(self) -> None:

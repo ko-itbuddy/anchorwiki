@@ -159,7 +159,7 @@ def main(argv: list[str] | None = None) -> int:
 
     p_status = sub.add_parser("status", help="Compare remote revision against local .unit.md.")
     p_status.add_argument("target", help="Remote URL/ID")
-    add_kb_option(p_status)
+    add_kb_option(p_status, reads=True)
     p_status.add_argument("--source", required=True, help="Registered source name")
     p_status.add_argument("--unit-id", required=True, help="Local unit id")
 

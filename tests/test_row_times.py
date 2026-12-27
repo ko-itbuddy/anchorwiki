@@ -252,6 +252,8 @@ class TestStamp(_Stamped):
                 self.assertNotEqual(self.files(), kept)
                 self.assertEqual(self.told("node:a"), (EARLY, self.LATER if changed else EARLY))
                 self.assertEqual(self.told("node:b"), (EARLY, EARLY))
+            for file in self.files().keys() - kept.keys():  # a table of its own for attributes comes with its first row
+                (self.dumps / file).unlink()
             for file, data in kept.items():
                 (self.dumps / file).write_bytes(data)
 

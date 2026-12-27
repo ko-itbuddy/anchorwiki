@@ -33,7 +33,7 @@ from kagkit.domain.model import Rows  # noqa: E402
 from kagkit.domain.removal import Deletions  # noqa: E402
 from kagkit.domain.row_time import times_of  # noqa: E402
 from kagkit.domain.stale_note import Seen, subject_of  # noqa: E402
-from scripts import add_source, build, delete, extract, fetch, init, migrate, query, record, restore  # noqa: E402
+from scripts import add_source, build, delete, extract, fetch, migrate, query, record, restore  # noqa: E402
 from scripts import map as map_script  # noqa: E402
 from scripts._wiring import load_kb_context, make_records, make_vcs_by_kind  # noqa: E402
 from tests.test_map_kb import commit, git, run  # noqa: E402
@@ -368,9 +368,10 @@ class TestCommands(_KB):
     def test_a_purge_leaves_the_text_in_no_file(self) -> None:
         self.start(edges="a>x")
         self.delete(X)
-        self.assertIn(b"text of x", self.files()["deleted_row.sql"])
+        self.assertIn(b"text of x", self.files()["deleted_row_field.sql"])
+        self.assertIn(b"x.py", self.files()["deleted_row_field.sql"])
         self.assertEqual(self.purge(X).with_them, (key_of("a>x"),))
-        self.assertFalse([name for name, data in self.files().items() if b"text of x" in data or b"'why'" in data])
+        self.assertFalse([name for name, data in self.files().items() if b"text of x" in data or b"'why'" in data or b"x.py" in data])
         self.assertIn("purged", restore_rows(self.codec, self.dumps, PACK, self.clock, [X], faults_of, apply=True).error)
 
     def test_a_decision_comes_back_into_force_only_with_a_word(self) -> None:
@@ -392,16 +393,22 @@ class TestCommands(_KB):
     def test_a_damaged_line_is_named_and_not_repeated(self) -> None:
         self.start()
         self.delete(X)
-        path = Path(self.dumps) / "deleted_row.sql"
-        good = path.read_text(encoding="utf-8")
-        for old, new in (("'node:x', 1,", "'node:x', 0,"), ('{"applied"', '["applied"'), ("text of x", "text of x\\q"),
-                         ('"node":', '"nodes":'), ("'node:x'", "'term:x'"), ("'[]'", "'{'")):
+        for table, old, new in (("deleted_row", "'node:x', 1,", "'node:x', 0,"), ("deleted_row", "'node:x'", "'term:x'"),
+                                ("deleted_row_migration", ", 0, '", ", 'a', '"), ("deleted_row_field", "'text of x'", "'text of x'q'"),
+                                ("deleted_row_field", "'node', 'node:x'", "'nodes', 'node:x'"),
+                                ("deleted_row_field", "'str', 'text of x'", "'list', 'text of x'")):
             with self.subTest(new):
+                path = Path(self.dumps) / f"{table}.sql"
+                good = path.read_text(encoding="utf-8")
                 self.assertIn(old, good)
-                path.write_text(good.replace(old, new), encoding="utf-8", newline="\n")
-                with self.assertRaisesRegex(ValueError, r"deleted_row\.sql:1: ") as caught:
-                    read_rows(self.codec, self.dumps)
-                self.assertNotIn("text of", str(caught.exception))
+                line = good[:good.index(old)].count("\n") + 1
+                path.write_text(good.replace(old, new, 1), encoding="utf-8", newline="\n")
+                try:
+                    with self.assertRaisesRegex(ValueError, rf"{table}\.sql:{line}: ") as caught:
+                        read_rows(self.codec, self.dumps)
+                    self.assertNotIn("text of", str(caught.exception))
+                finally:
+                    path.write_text(good, encoding="utf-8", newline="\n")
 
 
 class TestTools(_KB):
@@ -538,7 +545,8 @@ class TestChecks(_KB):
     def test_a_value_that_may_not_be_stored_is_found_in_a_deletion(self) -> None:
         self.start()
         value = "abc" + "123" * 4
-        with mock.patch("kagkit.adapters.codec.sqldump.refuse_rows", lambda given, *_: (given, ())):  # as an older program left it
+        with mock.patch("kagkit.adapters.codec.sqldump.refuse_rows", lambda given, *_: (given, ())), \
+                mock.patch("kagkit.domain.removal._worded", lambda content: content):  # as an older program left both the row and its line
             self.draw(node("x", "pass" + f"word = {value}"))
             self.assertFalse(self.look("C14").ok)
             self.delete(X)
@@ -586,9 +594,10 @@ class TestChecks(_KB):
     def test_a_key_that_is_nowhere_is_named(self) -> None:
         self.start()
         self.delete(X)
-        without = self.files()["node.sql"]
+        without = {name: self.files()[name] for name in ("node.sql", "node_module.sql")}  # a row is its line and that of its type
         self.restore(X)
-        (Path(self.dumps) / "node.sql").write_bytes(without)
+        for name, data in without.items():
+            (Path(self.dumps) / name).write_bytes(data)
         found = self.look("C19")
         self.assertIn("node:x is in no live table and not deleted by its count: restore.py node:x", found.detail)
         self.delete(X)
@@ -686,7 +695,10 @@ class TestMerges(_KB):
             ["git", *self.MINE, "-C", str(bare), "merge-tree", "--write-tree", "--name-only", "--no-messages", mine, theirs],
             capture_output=True, text=True, check=False)
         tree, *stopped = done.stdout.split()
-        self.assertEqual(" ".join(sorted(set(stopped))), stops, done.stderr)
+        found = set(stopped)
+        if not asked.strip().endswith(": union") and self.LINES in stops.split():
+            found = {self.LINES if (f.startswith("dumps/deleted_row_") and f.endswith(".sql")) else f for f in found}
+        self.assertEqual(" ".join(sorted(found)), stops, done.stderr)
         if not stopped and state is not None:
             out = self.tmp / f"{mine}-{theirs}.server"
             data = subprocess.run(["git", "-C", str(bare), "archive", tree], capture_output=True, check=True).stdout
@@ -769,9 +781,10 @@ class TestMerges(_KB):
         self.branch("one")
         self.restore(X)
         self.branch("two")
-        self.delete("node:a")
+        # g, not a: in node_module.sql (ordered by row number) the line of a stands next to that of x, and two neighbouring changes conflict
+        self.delete("node:g")
         for known in self.both():
-            self.assertEqual((self.nodes(), known.status(X)), ("g m x z", "live"))
+            self.assertEqual((self.nodes(), known.status(X)), ("a m x z", "live"))
 
     def test_a_purge_against_a_restore_and_an_edit(self) -> None:  # r10, T7
         self.start()
@@ -856,12 +869,13 @@ class TestMerges(_KB):
         self.branch("one")
         self.restore(X)
         self.commit()
-        self.delete("node:a")
+        # g, not a: in node_module.sql (ordered by row number) the line of a stands next to that of x, and two neighbouring changes conflict
+        self.delete("node:g")
         self.commit()
         self.git("revert", "--no-edit", "HEAD~1")
-        self.assertEqual((self.nodes(), whole_state(self.codec, self.dumps).deletions.status(X)), ("g m z", "deleted"))
+        self.assertEqual((self.nodes(), whole_state(self.codec, self.dumps).deletions.status(X)), ("a m z", "deleted"))
         self.restore(X)
-        self.assertEqual(self.nodes(), "g m x z")
+        self.assertEqual(self.nodes(), "a m x z")
 
 
 if __name__ == "__main__":

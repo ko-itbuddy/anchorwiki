@@ -118,7 +118,8 @@ uv run scripts/fetch.py --auto-pull off --kb ../team-wiki/kb
 
 - 설정은 이 컴퓨터의 설정 폴더(`auto-pull.toml`)에만 저장되며 `kb.toml`이나 Git에 들어가지 않습니다. 켜는 작업(`on`)은 사람이 직접 터미널에서 실행해야 합니다.
 - 현재 브랜치가 있고(detached HEAD 아님), 작업 폴더가 깨끗하며, 올리지 않은 로컬 커밋이나 진행 중인 Git 작업(merge/rebase 등)이 없을 때만 실행합니다.
-- 바뀐 파일이 모두 위키의 `dumps/` 폴더 안일 때만 받습니다. `kb.toml`, 팩, 그 밖의 파일이 바뀌었거나 `dumps/` 폴더가 사라지면 받지 않고 직접 받으라고 알려 줍니다.
+- 바뀐 파일이 위키의 행 파일(`dumps/**/*.sql`)과 `questions.jsonl`뿐이고 모두 일반 파일일 때만 받습니다. `kb.toml`, 팩, 링크, 그 밖의 파일이 바뀌었거나 `dumps/` 폴더가 사라지면 받지 않고 직접 받으라고 알려 줍니다.
+- 받은 행이 아직 받아들이지 않은 소스를 가리키면 아무 소스도 읽지 않고 종료 코드 `4`로 끝냅니다. 행은 이미 받은 상태입니다.
 - 합치기 전에 임시 폴더에서 SQLite를 끝까지 만들어 검사하므로, 열리지 않는 위키는 받지 않으며 받기에 성공하면 한 줄로 알려 줍니다.
 
 ### 병합 버튼이 충돌이라고 할 때
@@ -165,7 +166,6 @@ git -C ../team-wiki/kb rm -r --cached --ignore-unmatch .state kb.db 'kb.db-*'
 git -C ../team-wiki add -A
 git -C ../team-wiki commit -m "내 컴퓨터에만 두는 파일 빼기"
 uv run scripts/migrate.py --format --kb ../team-wiki/kb
-uv run scripts/build.py --kb ../team-wiki/kb
 git -C ../team-wiki add -A
 git -C ../team-wiki commit -m "Move the knowledge base to the new format"
 ```
@@ -179,11 +179,63 @@ git -C ../team-wiki commit -m "Move the knowledge base to the new format"
 - **Git에 두지 않은 지식 베이스**는 커밋할 것이 없으니 `git` 줄을 건너뜁니다. `--format`이 옛 파일을 `kb/.state/backup/`에 남기고, 옮기기 전에 지식 베이스 폴더를 통째로 복사해 두면 그것으로 충분합니다.
 - **팩을 직접 만들어 쓴다면** 이 버전이 그릴 수 있는데 그 팩에 없는 종류와 관계를 `note:` 줄이 알려 주고, 복사해 넣을 줄도 보여 줍니다. 넣지 않아도 지식 베이스는 그대로 쓸 수 있습니다.
 
+### 0.8.x에서 0.9.0으로 (옮기기는 선택)
+
+0.8.x로 만든 위키(`sqldump-5`)는 옮기지 않아도 0.9.0이 읽고 쓰며, 0.9.0이 적은 뒤에도 0.8.3이 읽습니다. 0.9.0에서 새로 만드는 위키는 새 저장 형식 `sqldump-6`입니다. 종류마다 다른 값, 근거와 문단의 위치와 원문 표시, 소스의 설정을 JSON 한 칸에 담지 않고 딸린 표의 파일에 나눠 적습니다.
+
+**옮긴 위키와 새로 만든 위키를 0.8.3은 열지 못합니다.** `unknown codec adapter: 'sqldump-6'`라고 알리고 종료 코드 `1`로 끝납니다. 함께 쓰는 사람이 모두 AnchorWiki를 올린 뒤, 한 사람이 커밋하지 않은 것이 없는 상태에서 실행합니다.
+
+```bash
+git -C ../team-wiki pull
+uv run scripts/migrate.py --format --kb ../team-wiki/kb
+uv run scripts/check.py --kb ../team-wiki/kb
+git -C ../team-wiki add -A
+git -C ../team-wiki commit -m "Move the wiki to sqldump-6"
+git -C ../team-wiki push
+```
+
+- **`migrate.py`는** `sqldump-2`부터 `sqldump-5`까지를 이 명령 하나로 옮기고, 검색용 데이터베이스까지 만듭니다. 마지막 줄에 `all N rows moved`가 나옵니다. 옛 파일은 `kb/.state/backup/`에서 이전 형식 이름(`-sqldump-5` 등)으로 끝나는 폴더에 남습니다. 이상이 없으면 그 폴더를 지웁니다. 나중에 위키에서 뺀 글이 거기에는 남기 때문입니다.
+- **`kb.db-legacy-...` 사본은** 옛 데이터베이스에 파일에서 알 수 없는 것이 있거나 이어받지 못한 글이 있을 때만 만들고, 그때 알려 줍니다. 빠진 것이 없으면 지웁니다. 사본이 셋을 넘으면 `check.py`가 수와 크기를 알려 줍니다. 0.8.3과 번갈아 쓰면 0.8.3이 데이터베이스를 새로 만들 때마다 사본이 생깁니다.
+- **옮기지 않는 위키도** 0.9.0으로 올린 뒤 `build.py`를 한 번 실행합니다. 새 버전은 이 컴퓨터에 있던 문단 글을 이어받고, 원본에서 다시 읽어야 하는 것은 `build.py`가 읽습니다.
+- **옮기지 않은 위키를 0.8.3과 번갈아 쓰면** 버전을 바꾼 뒤 `build.py`를 한 번 실행해야 `check.py`가 통과합니다. 질문은 그대로 됩니다.
+- **한 컴퓨터의 AnchorWiki는 함께 올립니다.** clone과 플러그인처럼 둘 이상이면 모두 올리세요. 내 목록에 새 형식의 비공개 위키(옮겼거나 0.9.0에서 만든 것, 업무 일지 포함)가 있으면, 0.8.3은 공개 위키에서 `add_source.py`, `update.py`, `check.py`를 종료 코드 `1`로 멈춥니다.
+- **나머지 사람은** AnchorWiki를 올리고 `git -C ../team-wiki pull`을 한 뒤 `build.py`를 한 번 실행합니다.
+- **Windows에서** AnchorWiki가 실행하는 git에는 `core.longpaths=true`를 넘깁니다. 직접 실행하는 `git`이 파일 이름이 너무 길다고 하면 `git config --global core.longpaths true`를 켭니다.
+- **`kb.db`를 직접 읽는 스크립트와 `--global-sql`의 `SELECT`는** `attrs_json` 칸을 읽을 수 없습니다. `locator_json`, `anchor_json`, `settings_json` 칸도 데이터베이스에 없습니다. 옮기지 않은 위키에서도 같습니다.
+
+### 위키가 여러 개일 때
+
+목록에 있는 위키를 한 번에 옮깁니다. 첫 명령은 위키마다 지금 형식, 옮길 수 있는지, 막는 것을 보여 주기만 합니다.
+
+```bash
+uv run scripts/migrate.py --format --all
+uv run scripts/migrate.py --format --all --apply
+```
+
+- 위키마다 백업, 옮기기, 검색 DB 만들기, 검사를 차례로 합니다. 하나가 실패하면 그 위키를 원래대로 돌려놓고 다음으로 갑니다. 전에도 실패하던 검사는 실패로 세지 않습니다. 0.5.0 이하의 위키는 원문을 다시 읽어야 할 수 있습니다. 그러면 결과 줄에 실행할 `update.py` 명령이 나옵니다.
+- `dumps/`나 `kb.toml`에 커밋하지 않은 변경이 있으면 옮기지 않습니다. 먼저 커밋하세요.
+- **다른 사람과 함께 쓸 수 있는 위키는 이름을 말해야 옮깁니다.** 옮긴 것을 올리면 0.8.3 이하를 쓰는 사람은 읽지 못합니다. 저장소에 원격 주소가 있거나 `kb.toml`에 `team`이 있으면 여기에 들어갑니다. git이 지키지 않는 위키도 같습니다. `--also <이름>`을 붙이면 옮깁니다.
+- 커밋과 push는 하지 않습니다. 끝에 위키마다 결과, 백업 위치, 되돌리는 명령이 나옵니다.
+- 중간에 끊겼으면 같은 명령을 다시 실행하세요. 이미 옮긴 위키는 건드리지 않습니다.
+- 새 형식이 아닌 위키가 하나라도 남으면 종료 코드 1입니다.
+
+### 옮기기 전으로 되돌리기
+
+```bash
+uv run scripts/migrate.py --back --kb ../team-wiki/kb
+uv run scripts/migrate.py --back --kb ../team-wiki/kb --apply
+```
+
+- 백업의 `dumps/`와 `kb.toml`을 제자리에 그대로 돌려놓습니다. `--kb` 대신 `--all`을 쓰면 목록의 위키 모두에 합니다. 새 버전의 검색 DB는 `kb.db-legacy-...`로 이름이 바뀝니다. 그다음 전에 쓰던 버전으로 `update.py`를 실행하세요. 옮긴 것을 이미 커밋했다면 되돌린 `dumps/`와 `kb.toml`도 커밋하세요.
+- 옮긴 뒤에 위키에 적은 것은 백업에 없습니다. 그런 것이 있으면 멈추고 알려 줍니다. 그래도 되돌리려면 `--without-later-rows <이름>`을 붙입니다. 지금 상태는 따로 백업해 둡니다.
+
 ### 0.5.0에서 0.8.0으로
 
-0.5.0으로 만든 위키는 모두 이전 형식입니다. 위키를 함께 쓰는 사람이 모두 AnchorWiki를 올린 뒤, 한 사람이 위키마다 한 번 실행합니다. 첫 줄은 `git clone`으로 받았을 때이고, 플러그인은 AI 도구에서 새 버전을 받습니다.
+0.9.0부터는 0.2.0에서 0.5.0까지의 위키도 [위의 순서](#08x에서-090으로-옮기기는-선택)대로 명령 하나로 옮깁니다. 다만 `check.py` 자리에서 원본을 다시 읽는 `uv run --extra map --extra ddl scripts/update.py --kb ../team-wiki/kb`를 실행합니다. 읽기 전에는 `check.py`가 `C8_evidence_servable`로 실패할 수 있습니다.
 
-첫 줄이 실패하면 `release/0.8.0`처럼 버전 하나를 만들던 브랜치를 받은 것일 수 있습니다. 그 브랜치는 버전을 공개할 때 지웁니다. AnchorWiki 폴더에서 아래를 차례로 실행하세요. 그다음부터는 `git pull`만 하면 됩니다.
+### AnchorWiki를 올리다 막히면
+
+AnchorWiki 폴더에서 `git pull`이 실패하면 `release/0.8.0`처럼 버전 하나를 만들던 브랜치를 받은 것일 수 있습니다. 그 브랜치는 버전을 공개할 때 지웁니다. AnchorWiki 폴더에서 아래를 차례로 실행하세요. 그다음부터는 `git pull`만 하면 됩니다.
 
 ```bash
 git remote set-branches origin "*"
@@ -194,27 +246,7 @@ git pull
 
 회사 보안 프로그램이 인터넷 통신을 검사하는 곳에서는 `git pull` 다음에 실행하는 `migrate.py`가 `invalid peer certificate`로 끝날 수 있습니다. 필요한 패키지를 받지 못한 것입니다. AnchorWiki 폴더에서 `sh scripts/anc install parsers --yes --system-certificates`를 한 번 실행하세요. Windows에서는 `scripts\anc.cmd install parsers --yes --system-certificates`입니다. 이번에 받을 때만 이 컴퓨터가 믿는 인증서를 씁니다. 회사 패키지 서버를 쓰도록 설정한 컴퓨터에서도 이 명령은 `pypi.org`와 `files.pythonhosted.org`에서 받습니다.
 
-```bash
-git pull
-git -C ../team-wiki pull
-uv run scripts/migrate.py --format --kb ../team-wiki/kb
-uv run scripts/build.py --kb ../team-wiki/kb
-uv run --extra map --extra ddl scripts/update.py --kb ../team-wiki/kb
-git -C ../team-wiki add -A
-git -C ../team-wiki commit -m "Move the wiki to AnchorWiki 0.8.0"
-git -C ../team-wiki push
-```
-
-- **`migrate.py`가 끝나면** 마지막 줄에 `all N rows moved`가 나옵니다. 그 전에는 다른 명령이 `older format (sqldump-3)`이라고 알리고 종료코드 1로 끝납니다. 바뀌는 것은 없습니다.
-- **`build.py`는** 옛 데이터베이스를 `kb.db-legacy-...`로 복사해 두었다고 한 번 알려 줍니다. 빠진 것이 없으면 그 복사본과 `kb/.state/backup/`의 폴더를 지워도 됩니다. 둘 다 원본에서 옮긴 글이 들어 있습니다.
-- **`update.py`는** 모든 소스를 한 번 다시 읽습니다. 지도가 있으면 다시 그리므로 처음처럼 오래 걸립니다.
-- **`holds personal data and was not stored`가 나오면** 휴대전화 번호나 주민등록번호처럼 보이는 값이 든 문서입니다. 저장해도 되면 메시지에 나온 네 줄을 `kb.toml`에 적고 다시 실행합니다.
-- **Confluence, Jira, Figma에서 가져온 것은** `connect.py ... sync`로 한 번 더 가져옵니다.
-- **한 컴퓨터에 두 버전을 두지 마세요.** 0.5.0은 옮긴 위키를 열지 못하고(`unknown codec adapter: 'sqldump-5'`), 내 목록에 그런 위키가 있으면 다른 위키에도 소스를 등록하지 못합니다. clone과 플러그인을 함께 올립니다.
-- **PHP 언어 서버를 받아 두었다면** `update.py` 전에 `uv run scripts/anc.py uninstall php`로 지우고 `uv run scripts/anc.py install php --yes`로 새로 받습니다.
-- **나머지 사람은** `git -C ../team-wiki pull`만 하면 됩니다. 문단의 글은 각자의 컴퓨터가 등록된 원본에서 읽으니, 원본 저장소도 제자리에 있어야 합니다.
-
-#### 직접 만든 스크립트
+### 직접 만든 스크립트
 
 AnchorWiki의 Python 코드를 불러 쓰는 스크립트는 0.8.0에서 고쳐야 합니다. 저장이 모두 SQLite를 거치게 바뀌어 `codec.read`와 `codec.write`가 없어졌습니다. 고치지 않으면 `'SqlDumpCodec' object has no attribute 'read'`가 나옵니다.
 
@@ -259,10 +291,11 @@ sys.exit(1 if refused else 0)
 
 | 메시지 | 뜻 |
 |---|---|
-| `... 커밋 안 한 ... 빠졌습니다` · `커밋 안 된 파일 N개는 빠졌습니다` | git에 커밋한 내용만 읽습니다(원격이 있으면 올린 내용만). 커밋하고, 원격이 있으면 올린 뒤 다시 맞추세요. |
+| `... 커밋 안 한 ... 빠졌습니다` · `커밋 안 된 파일 N개는 빠졌습니다` · `커밋했지만 push 안 한 파일 N개는 빠졌습니다` | git에 커밋한 내용만 읽습니다(원격이 있으면 올린 내용만). 이름과 수에는 그 소스가 읽는 종류의 파일만 들어갑니다. 커밋하고, 원격이 있으면 올린 뒤 다시 맞추세요. |
 | `추적 안 함` | git 폴더가 아닙니다. 읽기는 하지만 변경과 삭제를 따라가지 않습니다. |
 | 종료코드 `4` | 원격 저장소를 확인하지 못했습니다. 접속을 확인하고 다시 실행하세요. |
 | `git was not started` · `names places outside its own repository` | 이 컴퓨터에서 아직 허락하지 않은 설정이나 폴더입니다. [처음 여는 폴더](../reference.md#처음-여는-폴더와-받은-kb)를 보세요. |
+| `unknown codec adapter: 'sqldump-6'` | 이 컴퓨터의 AnchorWiki가 0.9.0보다 낮습니다. AnchorWiki를 올리세요. |
 | `KB repository is behind` | 팀 저장소에 더 새로운 지식이 있습니다. `git -C ../team-wiki pull`로 먼저 받으세요. (`fetch.py --auto-pull on`으로 `dumps/` 변경만 자동 fast-forward로 받을 수도 있습니다.) |
 
 다음: [답에 붙는 표시 읽기](badges.md)

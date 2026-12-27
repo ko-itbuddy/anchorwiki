@@ -355,7 +355,7 @@ class TestLinks(LinkCase):
     def test_what_a_merge_brought_back_beside_its_deletion_is_not_there(self) -> None:
         self.link()
         dumps = self.shop / "dumps"
-        before = {name: (dumps / name).read_bytes() for name in ("node.sql", "evidence.sql", "review.sql")}
+        before = {f.name: f.read_bytes() for f in dumps.glob("*.sql") if not f.name.startswith("deleted_row")}  # all that holds the rows
         self.ok(delete, f"node:{API}", "--reason", "x", "--apply", "--kb", str(self.shop))
         for name, data in before.items():
             (dumps / name).write_bytes(data)

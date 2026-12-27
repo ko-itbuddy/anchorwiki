@@ -147,7 +147,7 @@ class TestARefusedCall(Shop):
 
     def test_a_write_of_many_rows_keeps_each_row_with_its_own_evidence(self) -> None:
         old, new = self.rows(), self.rows()
-        new.upsert("node", {**new.get("node", (CANCEL,)), "summary": MASKED})
+        new.upsert("node", {**new.get("node", (CANCEL,)), "origin": "agent", "summary": MASKED})  # a text of an original is masked instead
         mine = [e for e in new.table("evidence") if e["row_key"] == ROW]
         rest = [e for e in new.table("evidence") if e["row_key"] != ROW]
         new.set_table("evidence", [*rest, {**mine[0], "seq": 9}])

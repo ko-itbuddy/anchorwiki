@@ -46,3 +46,11 @@ if sys.__stderr__ is not None:  # a test that runs long is not ended: where it s
 
 # For `copytree` of an example: what a build of any version left beside the files in git stays behind.
 AS_IN_GIT = shutil.ignore_patterns("kb.db*", ".state")
+
+# Tests of other things write bare rows, which record.py refuses. The program has no way to switch that off: the tests
+# replace the one function that refuses, here, and tests/in_program.py does so in a process that it starts for record.py.
+# tests/test_linked_when_written.py puts it back. After the settings above, which its imports read.
+from scripts import record  # noqa: E402
+
+REFUSAL = record._not_linked
+record._not_linked = lambda *_: ({}, 0)

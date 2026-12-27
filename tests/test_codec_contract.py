@@ -20,7 +20,7 @@ import tests  # noqa: E402, F401 - settings of its own
 from tests.folders import keep_dumps_in_git  # noqa: E402
 from kagkit.adapters.clock import FixedClock  # noqa: E402
 from kagkit.adapters.codec.sqldump import state_in  # noqa: E402
-from tests.living_codec import WITH_TEXT, WikiCodec, said_by_files  # noqa: E402
+from tests.living_codec import WITH_TEXT, WikiCodec, format_of, said_by_files  # noqa: E402
 from kagkit.domain import model, redaction, row_uids  # noqa: E402
 from kagkit.domain.model import DUMP_FORMATS, TABLE_SPECS, Rows, local_columns  # noqa: E402
 from scripts._wiring import make_codec  # noqa: E402
@@ -33,7 +33,7 @@ def _codec() -> WikiCodec:
 
 def rows_of(dumps: Path, form: str) -> dict[str, list[dict[str, Any]]]:
     """What a program that has this format reads there."""
-    return state_in(dumps, {path.stem: path.read_bytes() for path in dumps.glob("*.sql")}, DUMP_FORMATS[form]).rows.to_dict()
+    return state_in(dumps, {path.stem: path.read_bytes() for path in dumps.glob("*.sql")}, DUMP_FORMATS[form], form).rows.to_dict()
 
 
 def fingerprint_of(files: dict[str, bytes]) -> str:
@@ -133,7 +133,7 @@ class TestTablesOfAFormat(unittest.TestCase):
         self.dumps = Path(self.enterContext(tempfile.TemporaryDirectory())) / "dumps"
         self.rows = Rows.empty()
         self.rows.upsert("source", {"name": "s1", "kind": "doc", "location": "../docs", "main_branch": None, "settings_json": "{}"})
-        WikiCodec().write(str(self.dumps), self.rows)
+        WikiCodec(dump_format="sqldump-5").write(str(self.dumps), self.rows)  # the stand-in below is a newer format of whole lines
 
     def content(self) -> dict[str, bytes]:
         return {path.name: path.read_bytes() for path in self.dumps.iterdir()}
@@ -146,14 +146,14 @@ class TestTablesOfAFormat(unittest.TestCase):
         self.enterContext(mock.patch.dict(DUMP_FORMATS, {"sqldump-new": (*SQLDUMP_2, "former_name", *TABLES[len(SQLDUMP_2):], "memo")}))
 
     def test_the_format_has_the_tables_it_always_had(self) -> None:
-        self.assertEqual({name: list(tables) for name, tables in DUMP_FORMATS.items()}, dict.fromkeys(("sqldump-4", "sqldump-5"), [*SQLDUMP_2, "former_name", *TABLES[len(SQLDUMP_2):]]))
+        self.assertEqual({name: list(tables) for name, tables in DUMP_FORMATS.items()}, dict.fromkeys(("sqldump-4", "sqldump-5", "sqldump-6"), [*SQLDUMP_2, "former_name", *TABLES[len(SQLDUMP_2):]]))
 
     def test_a_kb_keeps_its_files_and_its_fingerprint(self) -> None:
         before = self.content()
         self.assertEqual(set(before), {f"{table}.sql" for table in (*SQLDUMP_2, "row_time")})
         said = fingerprint_of(before)
         self.with_a_newer_format()
-        codec = WikiCodec()
+        codec = WikiCodec(dump_format="sqldump-5")
         self.assertEqual(codec.fingerprint(str(self.dumps)), said)
         self.assertEqual(codec.load(str(self.dumps)).fingerprint, said)
         codec.write(str(self.dumps), codec.read(str(self.dumps)))
@@ -162,7 +162,7 @@ class TestTablesOfAFormat(unittest.TestCase):
     def test_a_format_refuses_what_it_has_no_table_for(self) -> None:
         before = self.content()
         self.with_a_newer_format()
-        state = said_by_files(str(self.dumps))
+        state = said_by_files(str(self.dumps), "sqldump-5")
         rows = Rows({**state.rows.to_dict(), "memo": [{"subject": "a", "reason": "private words"}]})
         with self.assertRaisesRegex(ValueError, "no table for memo") as caught:
             make_codec("sqldump-4").beside(state, rows, state.deletions)
@@ -171,11 +171,18 @@ class TestTablesOfAFormat(unittest.TestCase):
         (self.dumps / "memo.sql").write_text(MEMO, encoding="utf-8")
         for read in (lambda c: c.read(str(self.dumps)), lambda c: c.look(str(self.dumps), "node").__enter__()):
             with self.assertRaisesRegex(ValueError, "unknown dump table file: memo.sql .*update AnchorWiki") as caught:
-                read(WikiCodec())
+                read(WikiCodec(dump_format="sqldump-5"))
             self.assertNotRegex(str(caught.exception), "away|delete|remove")  # its rows are nowhere else
-        with self.assertRaisesRegex(ValueError, "unknown dump table file: memo.sql .*update AnchorWiki"), WikiCodec().change(str(self.dumps)):
+        with self.assertRaisesRegex(ValueError, "unknown dump table file: memo.sql .*update AnchorWiki"), WikiCodec(dump_format="sqldump-5").change(str(self.dumps)):
             pass
         self.assertEqual(rows_of(self.dumps, "sqldump-new")["memo"], [{"subject": "a", "reason": "b"}])
+
+    def test_the_newest_format_says_to_update_for_a_file_it_does_not_know(self) -> None:
+        newest = self.dumps.parent / "newest" / "dumps"
+        WikiCodec().write(str(newest), self.rows)
+        (newest / "memo.sql").write_text(MEMO, encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "unknown dump table file: memo.sql .*update AnchorWiki"):
+            WikiCodec().read(str(newest))
 
     def test_an_interrupted_write_is_finished_by_its_own_format_only(self) -> None:
         self.with_a_newer_format()
@@ -185,7 +192,7 @@ class TestTablesOfAFormat(unittest.TestCase):
         (journal / "memo.sql").write_text(MEMO, encoding="utf-8")
         (journal / "COMMIT").write_text("memo.sql", encoding="utf-8")
         with self.assertRaisesRegex(ValueError, "not what this program writes"):
-            WikiCodec().read(str(self.dumps))
+            WikiCodec(dump_format="sqldump-5").read(str(self.dumps))
         self.assertTrue((journal / "memo.sql").exists())
         with make_codec("sqldump-new").locked(str(self.dumps)):
             pass
@@ -205,7 +212,7 @@ class ExampleKBsStayAsTheyAre(unittest.TestCase):
                     return {p.name: p.read_bytes().replace(b"\r\n", b"\n") for p in dumps.iterdir() if p.name != "row_time.sql"}
 
                 before = content()
-                codec = WikiCodec()
+                codec = WikiCodec(dump_format=format_of(str(ROOT / "examples" / name / "kb" / "dumps")))
                 rows = codec.read(str(dumps))
                 codec.write(str(dumps), rows)
                 self.assertFalse((dumps / "row_time.sql").exists(), "a write of what was read writes nothing")

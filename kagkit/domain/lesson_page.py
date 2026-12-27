@@ -6,7 +6,7 @@ standard library and nothing else.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 
 from kagkit.domain.shell_words import quoted
@@ -81,6 +81,12 @@ def nothing_fits(counts: Counts, alone: Iterable[tuple[str, int]], every: str) -
     return [said, f"{f'Alone: {words}. Ask with one of them or with other words' if words else 'Ask with other words'}; all of them: {every}"]
 
 
+def not_compared(why: str, commands: Sequence[str], shell: str = "") -> list[str]:
+    """Beside "none fits". Names and words are compared on every computer, commits only where the clone is registered: nobody takes the one for the other."""
+    said = f"NOT compared: the files of lessons with later commits, because {why}. Names of files and words were compared."
+    return [f"{said} To register it{shell}:" if commands else said, *commands]
+
+
 def not_read(place: str, why: str, lessons: int) -> str:
     return f"NOT read: {place}: {why}; {'its 1 lesson is' if lessons == 1 else f'its {lessons} lessons are' if lessons else 'its lessons are'} not among these."
 
@@ -96,6 +102,37 @@ def original(place: str, lesson_id: str, mark: str = "", held_by: str = "") -> s
     """The line below a lesson: where it stands, who stands behind it, and the skill that has it too."""
     held = f"; also in the skill or rule `{held_by}`: open it for this work" if held_by else ""
     return f"  original: {place} ({lesson_id}){f' {mark}' if mark else ''}{held}"
+
+
+def an_ai_proposes(sentence: str, lesson_id: str) -> str:
+    """Below a lesson of the user that an AI wants to overrule. Whoever reads one of the two reads the other."""
+    return f"  the user's; an AI proposes instead: {sentence} ({lesson_id})"
+
+
+def only_proposed(sentence: str, lesson_id: str) -> str:
+    """Below the proposal. `sentence`: the lesson that holds until the user says something else, "" when it is not among those that were read."""
+    return f"  only a proposal of an AI. In force is the user's: {sentence or 'a lesson that is not shown here'} ({lesson_id})"
+
+
+def not_loaded_line(missing: Mapping[str, int], places: Sequence[str], projects: Sequence[str], register: str) -> str:
+    """`missing`: the names of the marks and how many lessons carry each. It is a search by names, so it says where it looked, and what it does not
+    see. `register`: the command that makes one more project known."""
+    number = sum(missing.values())
+    looked = ", ".join(places) + (f" and in {many(len(projects), 'project')} ({_first(projects)})" if projects else "")
+    return (f"{many(number, 'lesson')} {'is' if number == 1 else 'are'} marked as held in a skill or rule that no AI tool was found to load: "
+            f"{_first([f'`{name}` ({count})' for name, count in missing.items()])}. Where it is not loaded, nobody reads the lesson there: install the skill, or "
+            f"correct the mark `held by:` (`반영:`) in the file. Looked at the names in {looked}; what only another project loads is not seen until it is "
+            f"registered: {register}")
+
+
+def _first(names: Sequence[str]) -> str:
+    more = len(names) - MOST_LINES
+    return ", ".join(names[:MOST_LINES]) + (f" and {more} more" if more > 0 else "")
+
+
+def open_doubles_line(count: str, index: str) -> str:
+    """Nobody takes two that say the same for two lessons. `index`: the command that shows them side by side."""
+    return f"open doubles: {count}. The same lesson stands in a line of a day and in a registered file, and both are shown; {index} names them side by side"
 
 
 def as_it_stands(text: str) -> str:

@@ -13,7 +13,7 @@
  "kagkit/adapters/key_store.py": 1,
  "kagkit/adapters/own_log.py": 2,
  "kagkit/adapters/own_source.py": 3,
- "kagkit/adapters/peers.py": 4,
+ "kagkit/adapters/peers.py": 3,
  "kagkit/adapters/program.py": 2,
  "kagkit/adapters/projection/plugin_proj.py": 3,
  "kagkit/adapters/reader/rule_reader.py": 1,

@@ -27,6 +27,11 @@ from kagkit.ports.protocols import KnowledgeStore
 from scripts._wiring import KBContext, make_records, named_row
 
 
+def add_relations_option(parser: argparse.ArgumentParser) -> None:
+    """No filter: it says what else the answer holds, so it stands with the options of the commands that answer."""
+    parser.add_argument("--relations", action="store_true", help="With --json: `relations` has the relations of every item of the answer: kind, direction, id of the other end and place of the evidence")
+
+
 def add_filter_options(parser: argparse.ArgumentParser) -> None:
     group = parser.add_argument_group("filters", "only rows that match are found; all options must hold, values joined by a comma are alternatives")
     group.add_argument("--type", metavar="T[,T]", default=None, help="Node types of the pack")
@@ -63,7 +68,7 @@ def wants_deleted(args: argparse.Namespace) -> bool:
 
 
 _CHOOSE = ("question", "plan", "type", "source", "confidence", "reviewed", "state", "in_force", "where", "created_since", "created_until",
-           "updated_since", "updated_until", "include_unknown", "include_refuted", "sort", "desc", "asc", "group")
+           "updated_since", "updated_until", "include_unknown", "include_refuted", "sort", "desc", "asc", "group", "relations")
 
 
 def _given(args: argparse.Namespace, *names: str) -> list[str]:
@@ -139,6 +144,8 @@ def wants_groups(args: argparse.Namespace) -> bool:
 
 def search_of(args: argparse.Namespace, ctx: KBContext) -> tuple[bool, bool, Where, Page | None]:
     """(a calculated group is listed, the places of a subject are asked, the filter, the page), as the options of a command ask."""
+    if args.relations and getattr(args, "fmt", None) != "json":  # they stand in no text output
+        raise FilterError("--relations goes with --json (answer.py: --format json)")
     listing = wants_groups(args)
     wide = "wide" in vars(args) and wants_wide(args, ctx)
     where = where_of(args, ctx.pack, ctx.cfg.timezone, ctx.clock.now())

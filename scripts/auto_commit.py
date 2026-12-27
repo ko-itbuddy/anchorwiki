@@ -18,6 +18,7 @@ from scripts._python import stop_if_too_old  # noqa: E402
 
 stop_if_too_old("auto_commit")
 
+from kagkit.adapters.ai_session import session_here  # noqa: E402
 from kagkit.adapters.vcs.auto_commit import (  # noqa: E402
     auto_commit_folder,
     is_auto_commit_enabled,
@@ -52,7 +53,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"auto-commit: {'on' if is_auto_commit_enabled(repo_path, folder_path) else 'off'} ({folder_path})")
             return 0
         if args.action == "on":
-            if not (somebody_there() and somebody_sees()):
+            if session_here() or not (somebody_there() and somebody_sees()):
                 print("FAIL auto-commit can only be enabled by a person in a terminal window.", file=sys.stderr)
                 return 4
             set_auto_commit(repo_path, folder_path, True)

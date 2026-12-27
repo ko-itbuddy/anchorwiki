@@ -16,7 +16,7 @@ from kagkit.domain.disclosure import leave_out
 from kagkit.domain.links import stored_address
 from kagkit.domain.model import TABLE_ORDER, Rows
 from kagkit.domain.shell_words import quoted
-from scripts import answer, build, check, delete, init, link, peers, restore
+from scripts import answer, build, check, delete, link, peers, restore
 from scripts._wiring import load_kb_context
 from tests.test_links import API, POLICY, LinkCase
 from tests.test_peers import run
@@ -253,7 +253,7 @@ class TestCopies(PlaceCase):
 
     def setUp(self) -> None:
         super().setUp()
-        self.enterContext(mock.patch.object(seen_kbs, "_passing", lambda folder: False))
+        self.enterContext(mock.patch.object(seen_kbs, "is_temporary", lambda folder: False))
         self.enterContext(mock.patch.object(seen_kbs, "_folder", lambda: self.tmp / "seen"))
         self.link()
         self.ok(peers, "remove", "shop")

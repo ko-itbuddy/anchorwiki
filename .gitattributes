@@ -11,5 +11,15 @@
 /.github export-ignore
 /docs/maintainers export-ignore
 /docs/releasing.md export-ignore
+/docs/design.md export-ignore
+/CHANGELOG.md export-ignore
+/scripts/release_notes.py export-ignore
+/agent-src/maintainer export-ignore
+/.claude/skills/change export-ignore
+/.claude/skills/newcomer-trial export-ignore
+/.claude/skills/plan-release export-ignore
+/.claude/skills/publish export-ignore
+/.claude/skills/release export-ignore
+/.claude/skills/who-does-what export-ignore
 # The large drawing is for reading on GitHub.
 /docs/diagrams/kag-architecture.html export-ignore

@@ -16,12 +16,20 @@ LIMIT = 8 * 1024 * 1024  # bytes of one file; GitHub warns at 50 MB and refuses 
 _KEYS = {table: ("row_key",) if "row_key" in columns else key for table, (columns, key) in {**TABLE_SPECS, **SIDE_SPECS}.items()}
 
 
+def _detail_uid_column(table: str) -> str:
+    for prefix in ("source", "node", "edge", "evidence", "chunk", "deleted_row"):
+        if table.startswith(f"{prefix}_"):
+            return f"{prefix}_uid"
+    raise KeyError(f"no part key for table {table!r}")
+
+
 def file_of_row(table: str, row: Mapping[str, Any], digits: int) -> str:
     """The name of the file of this row. What belongs to a row, as its evidence, goes by the key of that row: so lines that a merge has to
     settle with each other stand in one file."""
     if not digits:
         return table
-    key = "\0".join(str(row[column]) for column in _KEYS[table])
+    cols = _KEYS[table] if table in _KEYS else (_detail_uid_column(table),)
+    key = "\0".join(str(row[column]) for column in cols)
     return f"{table}/{hashlib.sha256(key.encode('utf-8', 'surrogatepass')).hexdigest()[:digits]}"
 
 

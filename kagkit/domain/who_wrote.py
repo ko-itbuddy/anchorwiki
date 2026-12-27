@@ -15,7 +15,7 @@ from typing import Any
 from kagkit.domain.model import Rows, says_person
 from kagkit.domain.signs import is_hex
 
-SESSIONS = frozenset({"sqldump-5"})  # the formats whose files tell it
+SESSIONS = frozenset({"sqldump-5", "sqldump-6"})  # the formats whose files tell it
 _LENGTH = 12
 Who = tuple[str, str]  # writer, reviewer: "" where unknown
 NOBODY: Who = ("", "")

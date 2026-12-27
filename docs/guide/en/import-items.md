@@ -75,6 +75,7 @@ a trial: nothing was written
 new: 3 item(s), 2 relation(s); of these 2 only in the imported list
 there already: 0 item(s), 0 relation(s)
 not taken over: 0
+reviews in the file: 2 = 1 that hold and are not taken + 1 that do not hold + 0 not used
 reviews that do not hold: 1
   line 15: method charge: its review lacks by, on, reason, saw
 whole reviews in the file: 1 by backend lead; not taken, so nothing is confirmed. A person can take them in a terminal: uv run scripts/import_items.py ../shop/old-wiki.json --apply --with-reviews --kb ../team-wiki/kb
@@ -106,6 +107,9 @@ It shows how many reviews there are, who gave them, and the rows that become con
 ## What becomes confirmed
 
 - Only what step 4 took. The `review` needs all five fields, and its `saw` has to be the same as the code of today. Everything else stays unconfirmed.
+- Every review of the file is counted: `reviews in the file` = those taken (without step 4: those that hold) + those that do not hold + those not used. The last two are listed with why; `--all` names each line.
+- A row that reading the code stored takes no review: it is `already certain from the code`. A row that has a review or is confirmed here keeps what it has.
+- An unconfirmed row that is there already, from an earlier import or written by hand, takes the review in step 4 when it says what the file says and cites the very lines of `saw`. The row itself is not changed.
 - No AI can confirm a function call that came over by reviewing it. When `map.py` finds the same call in the code, it becomes one that the tool found. Otherwise a person confirms it.
 - An item without a line of code says `only in the imported list` in its summary and always stays unconfirmed.
 - A function call is confirmed only when the line it cites shows that call.

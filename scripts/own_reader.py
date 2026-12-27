@@ -31,7 +31,7 @@ def _parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="cmd")
 
     p_list = sub.add_parser("list", help="Show configured [own_reader] entries")
-    add_kb_option(p_list)
+    add_kb_option(p_list, reads=True)
 
     p_add = sub.add_parser("add", help="Mark a registered source as read by your own program")
     p_add.add_argument("source", help="Registered source name")

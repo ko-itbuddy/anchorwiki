@@ -9,9 +9,7 @@ from __future__ import annotations
 import json
 import os
 import subprocess
-import urllib.error
 import urllib.parse
-import urllib.request
 from collections.abc import Sequence
 from pathlib import Path
 from kagkit.adapters.cache._paths import default_cache_dir
@@ -89,7 +87,7 @@ class GitHubTipLookup:
         if not gh:
             return None
         try:
-            cp = subprocess.run([gh, "auth", "token"], capture_output=True, text=True, timeout=2, check=False)
+            cp = subprocess.run([gh, "auth", "token", "--hostname", "github.com"], capture_output=True, text=True, timeout=2, check=False)
         except (OSError, subprocess.SubprocessError):
             return None
         if cp.returncode == 0 and (tok := cp.stdout.strip()):
@@ -97,6 +95,9 @@ class GitHubTipLookup:
         return self._token
 
     def _fetch_one(self, owner: str, repo: str, branch: str, cached: dict[str, str] | None) -> tuple[str, str] | None:
+        from urllib import request  # every command imports this module, and few ask a server
+        from urllib.error import HTTPError, URLError
+
         encoded_branch = urllib.parse.quote(branch, safe="")
         url = f"{_API_BASE}/repos/{owner}/{repo}/commits/{encoded_branch}"
         headers = {
@@ -107,17 +108,17 @@ class GitHubTipLookup:
             headers["Authorization"] = f"Bearer {tok}"
         if cached and cached.get("etag") and is_commit(cached.get("sha", "")):
             headers["If-None-Match"] = cached["etag"]
-        req = urllib.request.Request(url, headers=headers)
+        req = request.Request(url, headers=headers)
         try:
-            with urllib.request.urlopen(req, timeout=self._timeout) as resp:
+            with request.urlopen(req, timeout=self._timeout) as resp:
                 sha = resp.read().decode("utf-8").strip()
                 etag = str(resp.headers.get("ETag") or "")
                 return (sha, etag) if is_commit(sha) else None
-        except urllib.error.HTTPError as err:
+        except HTTPError as err:
             if err.code == 304 and cached and is_commit(cached.get("sha", "")):
                 return cached["sha"], cached.get("etag", "")
             return None
-        except (OSError, ValueError, urllib.error.URLError):
+        except (OSError, ValueError, URLError):
             return None
 
     def tips(self, remote_url: str, branches: Sequence[str]) -> dict[str, str] | None:

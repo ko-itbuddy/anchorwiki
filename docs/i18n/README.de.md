@@ -101,7 +101,7 @@ anc log ask --when 7d
 anc log share <id> --to @team-lessons
 ```
 
-Erfasst Korrekturen und wiederholte Fehler automatisch, erlaubt keine Selbstfreigabe (unabhängiges Review oder menschliches `confirm`), warnt bei späteren Dateiänderungen und schlägt Anpassungen per `--corrects` vor. Details: [Arbeitsprotokoll & Lehren (EN)](../guide/en/work-log.md).
+Erfasst Korrekturen und wiederholte Fehler automatisch, erlaubt keine Selbstfreigabe (unabhängiges Review oder menschliches `confirm`), und warnt bei späteren Dateiänderungen. Lehren, die der Nutzer geschrieben oder bestätigt hat, werden nicht ohne dessen eigene Worte aufgehoben (`--corrects` mit `--said`). Details: [Arbeitsprotokoll & Lehren (EN)](../guide/en/work-log.md).
 
 ## Vergleich mit anderen Werkzeugen
 

@@ -29,8 +29,8 @@ class LastCopyTest(unittest.TestCase):
         self.away = self.cache("away")
         self.rows = self.away.rows_folder() or self.fail("no place")
         self.rows.mkdir()
-        (self.rows / "rows.db").write_bytes(b"texts")
-        os.utime(self.rows / "rows.db", (self.now, self.now))
+        (self.rows / "rows-2.db").write_bytes(b"texts")
+        os.utime(self.rows / "rows-2.db", (self.now, self.now))
         self.made = self.away.kept / "view1"
         self.made.mkdir()
 
@@ -51,7 +51,7 @@ class LastCopyTest(unittest.TestCase):
         self.assertEqual((self.rows.is_dir(), self.made.exists()), (True, False))
         self.now += 30 * self.DAY
         self.another_command()
-        self.assertEqual((self.rows / "rows.db").read_bytes(), b"texts")
+        self.assertEqual((self.rows / "rows-2.db").read_bytes(), b"texts")
         self.now += 1
         self.another_command()
         self.assertFalse(self.away.kept.exists())
@@ -66,7 +66,7 @@ class LastCopyTest(unittest.TestCase):
         self.assertFalse(self.away.kept.exists())
 
     def test_what_has_no_database_goes_at_once(self) -> None:
-        (self.rows / "rows.db").unlink()
+        (self.rows / "rows-2.db").unlink()
         self.away.kb_dir.rmdir()
         self.another_command()
         self.assertFalse(self.away.kept.exists())

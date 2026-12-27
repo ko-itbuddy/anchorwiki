@@ -56,6 +56,7 @@ def about_the_search(found: QueryOutcome, passages: int) -> tuple[str, ...]:
     listing = not (found.question or "").strip()
     return (
         *((f"이 지식 베이스에 없는 낱말: {', '.join(map(_missing_as(found.only_parts), found.missing))}",) if found.missing else ()),
+        *((f"질문의 낱말 가운데 위키 어디에도 없는 것: {', '.join(found.nowhere)}",) if found.nowhere else ()),
         *(line for done in found.filtered for line in filter_lines(done, listing, passages)),
         *(f"넓혀 찾은 말: {w.replace(' as ', ' → ', 1)}" for w in found.widened),
         *beside_the_rows(found),

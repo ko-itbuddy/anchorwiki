@@ -90,6 +90,10 @@ class Look(Protocol):
         """What is wrong with the form of what is stored; ["empty input"] where there is no row."""
         ...
 
+    def as_written(self) -> bool:
+        """Whether the lines of the files are those that SQLite writes, in its order: git can join them in another."""
+        ...
+
     def whole(self) -> DumpState:
         """All of it at once, for a check or a move: what a merge has brought beside a deletion is told, and not settled yet."""
         ...

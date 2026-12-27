@@ -147,6 +147,15 @@ class TestOneWord(unittest.TestCase):
             with self.subTest(work):
                 self.assertEqual(said(STORE, work), said(STORE, "환불"))
 
+    def test_a_word_of_one_letter_beside_it_hides_nothing(self) -> None:
+        lessons = [one("책을 반납하면 표를 먼저 본다"), one("환불 기한은 사흘이다")]
+        for work, found in (
+            ("책 반납", 1), ("반납 책", 1), ("값 반납", 1), ("반납 처리", 1), ("책", 1), ("표 책", 1), ("새 책", 0), ("책 환불", 1), ("반납 zzz", 0), ("환불 반납", 0),
+        ):
+            with self.subTest(work):
+                self.assertEqual([by for _, by in said(lessons, work)], [By.LETTERS] * found)
+                self.assertEqual(said(lessons, work, rules=REQUEST), [])
+
     def test_a_script_that_has_no_words_of_ours(self) -> None:
         self.assertEqual(said([one("返金は七日以内")], "返金"), [("返金は七日以内", By.LETTERS)])
 

@@ -11,6 +11,8 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 
+from kagkit.domain.signs import is_word
+
 PARAM = "{}"
 ANY_VERB = "ANY"
 SCREEN = "SCREEN"  # verb of a screen of an app, and of a statement that opens one; never a request to a server
@@ -26,6 +28,27 @@ def split_path(text: str) -> Path:
 
 def show_path(path: Path) -> str:
     return "/" + "/".join(path)
+
+
+def is_parameter(part: str) -> bool:
+    """`:id`, `{id}`, `{id:int}`, `<id>`, `<int:id>`; not `<path:rest>`, which takes several parts."""
+    if part.startswith(":"):
+        return is_word(part[1:])
+    inside = part[1:-1]
+    if part.startswith("{") and part.endswith("}"):
+        return is_word(inside.partition(":")[0])
+    if part.startswith("<") and part.endswith(">"):
+        kind, colon, name = inside.rpartition(":")
+        return is_word(name) and kind != "path"
+    return False
+
+
+def address_segments(written: str) -> Path:
+    """An address as a design or a file name writes it, each parameter as `PARAM`, also the `[id]` of a file name."""
+    return tuple(
+        PARAM if part == PARAM or is_parameter(part) or part.startswith("[") and part.endswith("]") and is_word(part[1:-1]) else part
+        for part in split_path(written)
+    )
 
 
 @dataclass(frozen=True)

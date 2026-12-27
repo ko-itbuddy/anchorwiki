@@ -208,17 +208,17 @@ class ReadFromTest(unittest.TestCase):
         self.assertEqual(one.count("desk@main"), 1, one)
         self.assertEqual(self.ok(query, "parcel_fee").count("desk@main"), 1)
         self.ok(add_source, "stamps", str(self.repository("post", 3)), "--kind", "code")
-        self.ok(add_source, "stamps-next", str(self.clone("post", "post-next")), "--kind", "code", "--branch", "develop")
+        self.ok(add_source, "stamps-next", str(self.repository("mail", 4)), "--kind", "code", "--branch", "develop")  # two branches of one repository are one thing in a wiki
         self.ok(update, "--no-map", code=None)
         nodes = [n["id"] for n in self.rows("node") if n["type"] == "function"]
         self.assertEqual(sorted(nodes), ["fn.fees/fees.py::parcel_fee", "fn.stamps-next/fees.py::parcel_fee", "fn.stamps/fees.py::parcel_fee"])
-        places = ("desk@main fees.py:1", "post@main fees.py:1", "post@develop fees.py:1")
+        places = ("desk@main fees.py:1", "post@main fees.py:1", "mail@develop fees.py:1")
         for out in (self.ok(answer, "parcel_fee"), self.ok(query, "parcel_fee")):
             for place in places:
                 self.assertIn(place, out)
         packet = json.loads(self.ok(answer, "parcel_fee", "--format", "json").partition("\nWARN")[0])
         said = {f["id"]: {e["read_from"] for e in f["evidence"]} for f in packet["facts"] if f["type"] == "function"}
-        self.assertEqual(said, {"fn.fees/fees.py::parcel_fee": {"desk@main"}, "fn.stamps/fees.py::parcel_fee": {"post@main"}, "fn.stamps-next/fees.py::parcel_fee": {"post@develop"}})
+        self.assertEqual(said, {"fn.fees/fees.py::parcel_fee": {"desk@main"}, "fn.stamps/fees.py::parcel_fee": {"post@main"}, "fn.stamps-next/fees.py::parcel_fee": {"mail@develop"}})
 
 
 if __name__ == "__main__":

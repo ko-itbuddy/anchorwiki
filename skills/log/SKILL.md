@@ -31,6 +31,7 @@ The work log is the user's private knowledge base of what they did, decided, put
    | `waiting` | a question without an answer | `whom`, `default` (what holds until then) |
    | `lesson` | `<what happened> -> <what to do next time>`, both sides | `when` (where it applies), `from: ^<id>` |
 
+   `done` and `decision` take one sentence, 300 letters at most: details belong into the commit or a document, named with `commit:` or `link:`.
    Another day than today: `--day YYYY-MM-DD`. The program marks your lines `by: agent`; never write `by: person`.
 3. `anc log index`, then `anc build --kb @work`. Exit 5: some lines were left out; tell the user each one with its reason.
 4. Say that the lines stay `미확인` until an AI of another session has checked them (see below) or the user confirms them: `anc log confirm <id> <id>` with the ids that `add` printed.
@@ -53,7 +54,7 @@ anc log learn '<what happened>' '<what to do next time>' --project '<project>' -
 
 - That is all: no `index`, no `anc build`. Leave `--files` out when it is about none. No names of people.
 - Tell the user in one sentence what you stored, and that you take it out if they want: the printed command does.
-- `nothing stored`: follow the lesson it names. That one is wrong: once more with `--corrects '<id>'`.
+- `nothing stored`: follow the lesson it names. That one is wrong: once more with `--corrects '<id>'`. `Missing: --said`: ask the user, and put in only what they really said.
 - Exit 4, no log: go on and say nothing about it.
 
 ## Ask
@@ -73,7 +74,7 @@ anc log learn '<what happened>' '<what to do next time>' --project '<project>' -
 - No row: say that the log holds nothing on it. Do not fill the gap from memory or from git.
 - Before you change code, ask once what was learned about those files: `anc log lessons --files <file>[,<file>]`.
 - The log is private: never carry its text into a commit, a message to others or another knowledge base. One lesson may go into another wiki with `anc log share '<id>' --to '<wiki>'`: it asks nobody when that wiki is private and the user's own and the lesson names no folder or server. Exit code 4: show the user the command to run in their own terminal window; never answer for them.
-- A clone that a listed wiki reads already is added without a question: `anc log repos add '<folder>'`. Exit code 4: as above.
+- A clone that a listed wiki reads already is added without a question: `anc log repos add '<folder>'`. Run it too when an answer says `NOT compared` and prints it. Exit code 4: as above.
 - When one of these two is refused, a person has to say yes: show the user the command.
 
 ## Report

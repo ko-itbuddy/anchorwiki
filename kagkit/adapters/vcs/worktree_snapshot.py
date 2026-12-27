@@ -87,6 +87,7 @@ class GitWorktreeSnapshotter:
         self._tip_lookup: RemoteTipLookup = tip_lookup if tip_lookup is not None else GitHubTipLookup()
         self._validate_kb = validate_kb
         self.kb_pulled = False
+        self._pull_notes: dict[str, str | None] = {}  # KB folder -> what `pull_kb_repo` found
         self._trees: dict[tuple[Path, str], tuple[Path, str, str]] = {}
         self._default_branches: dict[Path, str] = {}
         self._created: list[tuple[Path, Path]] = []
@@ -388,7 +389,6 @@ class GitWorktreeSnapshotter:
             log = self._git(repo, "log", "--format=%x00", "--name-only", "-z", f"{commit}..{ref}", "--", rel)
             if log.returncode == 0:
                 found["unpushed"] |= {named(p) for line in log.stdout.split("\0") if (p := line.strip("\n"))}
-        found["unpushed"] -= found["changed"] | found["new"]
         left = LeftOut(tuple(sorted(found["changed"])), tuple(sorted(found["new"])), tuple(sorted(found["unpushed"])), ignored)
         if left != LeftOut():
             self._left[name] = left
@@ -585,16 +585,31 @@ class GitWorktreeSnapshotter:
         cp = self._git(repo, "rev-parse", "--quiet", f"{ref}^{{commit}}")
         return cp.stdout.strip() if cp.returncode == 0 else ""
 
+    def pull_kb_repo(self, kb_dir: str) -> str | None:
+        """The one place that pulls a KB that this computer lets pull by itself; `kb_pulled` then says that it did, and this what
+        to tell. It comes before any row of the KB is read, so that what needs the user's word is asked about the rows of after it."""
+        try:
+            if not auto_pull.is_auto_pull_enabled(kb_dir):
+                return None
+        except ValueError:
+            return None  # `check_kb_repo` says it
+        note = self._pull_notes[kb_dir] = self._check_kb_repo(kb_dir, pull=True)
+        return note
+
     def check_kb_repo(self, kb_dir: str) -> str | None:
         """Remember the KB's repository; return a note when it is behind or cannot be checked.
 
-        Warning only: the KB checkout is never pulled or changed. The remote is asked once.
+        Warning only: it never pulls or changes the KB checkout. What `pull_kb_repo` said counts. The remote is asked once.
         """
         if kb_dir not in self._kb_notes:
-            self._kb_notes[kb_dir] = self._check_kb_repo(kb_dir)
+            if kb_dir in self._pull_notes and not (self._kb_repo and self._in_use.get(self._kb_repo)):  # nothing more to ask
+                self._kb_notes[kb_dir] = self._pull_notes[kb_dir]
+            else:
+                note = self._check_kb_repo(kb_dir)
+                self._kb_notes[kb_dir] = self._pull_notes.get(kb_dir) or note
         return self._kb_notes[kb_dir]
 
-    def _check_kb_repo(self, kb_dir: str) -> str | None:
+    def _check_kb_repo(self, kb_dir: str, pull: bool = False) -> str | None:
         unchecked = "KB repository: the remote could not be checked; the KB may be out of date"
         try:
             repo = self._repo_root("KB", Path(kb_dir).resolve())
@@ -641,7 +656,7 @@ class GitWorktreeSnapshotter:
             enabled = auto_pull.is_auto_pull_enabled(kb_dir)
         except ValueError as exc:
             return f"KB repository is {behind} commit(s) behind its upstream; auto-pull skipped: {exc}; the answer uses the local checkout"
-        if enabled:
+        if enabled and pull:
             result = auto_pull.try_auto_pull(repo, Path(kb_dir).resolve(), tracking, validate=self._validate_kb)
             if result.pulled:
                 self._refs_moved = True

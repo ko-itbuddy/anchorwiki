@@ -86,7 +86,7 @@ class TestRemovedTextIsCleared(unittest.TestCase):
 
     def test_the_word_is_there_before(self) -> None:
         where = " ".join(self.holding())
-        for place in ("cache/views/", "cache/cache.db", "kb/kb.db", "/rows.db"):
+        for place in ("cache/views/", "cache/cache-2.db", "kb/kb.db", "/rows-2.db"):
             self.assertIn(place, where)
 
     def test_ingest_and_build_leave_it_nowhere(self) -> None:
@@ -166,15 +166,15 @@ class TestRemovedTextIsCleared(unittest.TestCase):
 
     def test_what_an_older_version_dropped_without_overwriting_goes_with_the_first_build(self) -> None:
         self.as_an_older_version_left_it()
-        raw = sqlite3.connect(self.cache / "cache.db")
+        raw = sqlite3.connect(self.cache / "cache-2.db")
         raw.execute("PRAGMA secure_delete=OFF")
         raw.execute("DELETE FROM cache_entry")
         raw.commit()
         raw.close()
-        self.assertIn("cache/cache.db", self.holding(self.cache))
+        self.assertIn("cache/cache-2.db", self.holding(self.cache))
         self.ok(build)
         # The word is still in the rows, so it is in the living database, as it is in the database of the KB: and nowhere else.
-        self.assertEqual({Path(f).name for f in self.holding(self.cache)}, {"rows.db"})
+        self.assertEqual({Path(f).name for f in self.holding(self.cache)}, {"rows-2.db"})
 
     def test_nothing_changed_keeps_the_answers(self) -> None:
         self.ok(update)  # the first one reads every source as new
@@ -185,7 +185,7 @@ class TestRemovedTextIsCleared(unittest.TestCase):
             with self.subTest(script=script.__name__):
                 self.assertNotIn("must be changed", self.ok(script))
                 self.assertEqual(self.views(), before)
-                self.assertIn("cache/cache.db", self.holding(self.cache))
+                self.assertIn("cache/cache-2.db", self.holding(self.cache))
 
     def test_a_folder_that_is_away_is_no_removal(self) -> None:
         before = self.views()
@@ -210,13 +210,13 @@ class TestRemovedTextIsCleared(unittest.TestCase):
                     kept.put("k", "a.md", "short", META)
                 else:
                     SqliteSourceCache(self.cache, cap_bytes=1)
-                self.assertNotIn("cache/cache.db", self.holding(self.cache))
+                self.assertNotIn("cache/cache-2.db", self.holding(self.cache))
 
     def test_a_cache_that_cannot_be_cleared_is_named_and_tried_again(self) -> None:
         self.write(WITHOUT)
         with mock.patch.object(SqliteSourceCache, "purge", side_effect=sqlite3.OperationalError("database is locked")):
             self.assertIn("may still be in", self.ok(ingest))
-        self.assertEqual(self.holding(self.cache), ["cache/cache.db"])
+        self.assertEqual(self.holding(self.cache), ["cache/cache-2.db"])
         self.ok(build)
         self.assertEqual(self.holding(), [])
 
@@ -225,7 +225,7 @@ class TestRemovedTextIsCleared(unittest.TestCase):
         with mock.patch("kagkit.application.ingest_uc._reviewed_chunk_ids", lambda rows: {c["chunk_id"] for c in rows.table("chunk")}):
             said = self.ok(ingest)
         self.assertIn("1 reviewed passage(s) are in no original any more and stay in this knowledge base", said)
-        self.assertEqual({Path(f).name for f in self.holding(self.cache)}, {"rows.db"})  # the one place that has its text
+        self.assertEqual({Path(f).name for f in self.holding(self.cache)}, {"rows-2.db"})  # the one place that has its text
         self.assertIn(WORD, passages_here(self.kb))
 
     def test_delete_uses_the_same_step(self) -> None:

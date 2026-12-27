@@ -27,7 +27,7 @@ for entry in (str(ROOT), str(ROOT / "tests")):
 import tests  # noqa: E402, F401 - settings of its own
 from hosted import accept_places  # noqa: E402
 from kagkit.adapters.ddl.check_query import check_query  # noqa: E402
-from kagkit.adapters.store.built_tables import FINDING  # noqa: E402
+from kagkit.adapters.store.built_tables import FINDING_TABLES  # noqa: E402
 from kagkit.adapters.store.rows import Writing, make_tables  # noqa: E402
 from kagkit.adapters.store.sqlite_store import SqliteStore  # noqa: E402
 from kagkit.application import view_uc  # noqa: E402
@@ -141,7 +141,7 @@ class Watch:
             conn = real(path, uri=uri)  # a file that is opened by its address is explained by its address
             try:
                 if path == ":memory:":  # the copy of the findings: another connection does not see it
-                    make_tables(Writing(conn), [FINDING])
+                    make_tables(Writing(conn), FINDING_TABLES)
                 tables = whole_reads(conn, sql)
             finally:
                 conn.close()

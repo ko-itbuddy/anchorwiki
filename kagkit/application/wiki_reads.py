@@ -8,6 +8,7 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime
 from typing import Any
 
+from kagkit.application.findings import Found, read_ahead
 from kagkit.application.source_dates_uc import Cited, chunk_as_cited, date_citations
 from kagkit.domain.alignment import Named
 from kagkit.domain.decision import NOT_RECORDED, Standing, is_open, not_in_force
@@ -112,8 +113,11 @@ class Links:
         known = self._read[end]
         if new := {i for i in ids if i not in known}:
             known.update((i, {}) for i in new)
-            for passage, row, recorded in self._store.links_of(end, new):
-                if recorded or row_key_for_row("chunk_node", {"chunk_id": passage, "node_id": row}) not in self._refuted:
+            links = [(p, r, None if recorded else row_key_for_row("chunk_node", {"chunk_id": p, "node_id": r})) for p, r, recorded in self._store.links_of(end, new)]
+            if isinstance(self._refuted, Found):  # all at once: one by one is a read of the database for each link
+                self._refuted.read(key for _, _, key in links if key is not None)
+            for passage, row, key in links:
+                if key is None or key not in self._refuted:
                     here, there = (passage, row) if end == "chunk_id" else (row, passage)
                     known[here][there] = None
         return {i: known[i] for i in ids}
@@ -169,6 +173,18 @@ class Wiki:
         """The open decisions among these ids."""
         return sorted(i for i in ids if is_open(self.decisions.get(i)))
 
+    def read_newer(self, evidence: Iterable[Mapping[str, Any]]) -> None:
+        """What is newer than each of these pieces of evidence, read together."""
+        if self.superseded is not None:
+            read_ahead(self.superseded, [(str(ev["row_key"]), int(ev["seq"])) for ev in evidence])
+
+    def read_standing(self, ids: Collection[str]) -> None:
+        """What `is_in_force` and the citations of these rows ask, read together."""
+        keys = [format_row_key("node", (i,)) for i in ids]
+        read_ahead(self.refuted, keys)
+        self.evidence.read(keys)
+        self.read_newer(ev for i in ids for ev in self.evidence_of(i))
+
     def evidence_of(self, nid: str) -> list[dict[str, Any]]:
         return self.evidence.get(format_row_key("node", (nid,)), [])
 
@@ -213,6 +229,8 @@ class Wiki:
         return not any(adapter and src and adapter.is_current(src, loc, anc).status == DriftStatus.SUPERSEDED for adapter, src, loc, anc in places)
 
     def dates_of(self, cited: Iterable[Mapping[str, Any]]) -> dict[Cited, SourceDate]:
+        cited = list(cited)
+        read_ahead(self.drift, [(str(ev["row_key"]), int(ev["seq"])) for ev in cited])
         return date_citations(cited, self.pack, self.sources, self.adapters, self.clock.now(), self.drift)
 
 
@@ -255,7 +273,8 @@ class Search:
             return list(found), set()
         own = [c for c in found if not only.sources or c["source"] in only.sources]
         rows_of = self.wiki.links.rows_of([c["chunk_id"] for c in own])
-        self.wiki.nodes.read(nid for linked in rows_of.values() for nid in linked if nid in (self.allowed or ()))
+        asked = (*(nid for linked in rows_of.values() for nid in linked), *at_hand)
+        self.wiki.nodes.read(nid for nid in asked if self.allowed is None or nid in self.allowed)
         cited = self.wiki.cited_by(filter(self.may, at_hand))
         meet = {c["chunk_id"] for c in own if (c["source"], c["locator_json"]) in cited or any(map(self.may, rows_of[c["chunk_id"]]))}
         others = [c for c in own if c["chunk_id"] not in meet]

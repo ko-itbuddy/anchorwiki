@@ -84,7 +84,8 @@ switch() {
   [ ! -f "$command" ] || cp -p "$command" "$work/before" || stop "$command could not be read."
   if sh "$target/scripts/anc" setup </dev/null; then
     says=$("$command" --version </dev/null) || says=
-    case $says in ("AnchorWiki $version "*) return ;; esac
+    # --version needs no environment. --help does: it prepares it, and says here why that cannot be done.
+    case $says in ("AnchorWiki $version "*) "$command" --help </dev/null >/dev/null && return ;; esac
     if [ -f "$work/before" ]; then cp -p "$work/before" "$command"; else rm -f "$command"; fi
   fi
   [ -z "$new" ] || rm -rf "$target"

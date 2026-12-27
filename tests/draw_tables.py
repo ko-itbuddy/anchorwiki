@@ -20,11 +20,14 @@ if str(ROOT) not in sys.path:
 
 from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
 from kagkit.domain.stored_tables import REFERENCES  # noqa: E402
-from kagkit.domain.model import INT_COLUMNS, OPTIONAL_COLUMNS, REVIEWABLE_TABLES, SIDE_SPECS, TABLE_SPECS  # noqa: E402
+from kagkit.domain.model import INT_COLUMNS, JSON_COLUMNS, OPTIONAL_COLUMNS, REVIEWABLE_TABLES, SIDE_SPECS, TABLE_SPECS  # noqa: E402
 from kagkit.domain.row_time import TIMED_TABLES  # noqa: E402
 from tests.made_tables import statements  # noqa: E402
 
-SPECS = {table: ((*columns, *OPTIONAL_COLUMNS.get(table, ())), key) for table, (columns, key) in {**TABLE_SPECS, **SIDE_SPECS}.items()}
+SPECS = {
+    table: (tuple(c for c in (*columns, *OPTIONAL_COLUMNS.get(table, ())) if c not in JSON_COLUMNS), key)
+    for table, (columns, key) in {**TABLE_SPECS, **SIDE_SPECS}.items()
+}
 ANY_ROW = "any_row"  # no table: what a `row_key` points at
 
 # Table -> column -> what it holds, for a person. The same column means the same thing nearly everywhere.
@@ -34,20 +37,18 @@ _NOTED = "출처를 짧게 적은 글, 비어 있기도 함"
 _ROW = "어느 행인지"
 WORDS: dict[str, dict[str, str]] = {
     "source": {
-        "name": "소스 이름", "kind": "종류: 코드, 문서 등", "location": "폴더나 주소", "main_branch": "읽을 브랜치",
-        "settings_json": "그 밖의 설정"},
+        "name": "소스 이름", "kind": "종류: 코드, 문서 등", "location": "폴더나 주소", "main_branch": "읽을 브랜치"},
     "chunk": {
-        "chunk_id": "조각마다 하나뿐인 번호", "source": "어느 소스에서", "locator_json": "파일과 줄, 또는 문단", "anchor_json": "커밋이나 버전, 원문 해시",
+        "chunk_id": "조각마다 하나뿐인 번호", "source": "어느 소스에서",
         "parent_id": "더 큰 조각", "text": "원문 그대로"},
     "node": {
-        "id": "항목마다 하나뿐인 이름", "type": "종류: 함수, 규칙 등", "label": "사람이 읽는 이름", "summary": "한 줄 설명", "attrs_json": "종류마다 다른 값",
+        "id": "항목마다 하나뿐인 이름", "type": "종류: 함수, 규칙 등", "label": "사람이 읽는 이름", "summary": "한 줄 설명",
         "origin": _WHO, "confidence": _SURE},
     "former_name": {"name": "이름이 바뀌기 전의 이름", "node": "지금은 어느 항목인가"},
     "edge": {
-        "src": "어느 항목에서", "rel": "무슨 관계로", "dst": "어느 항목으로", "origin": _WHO, "confidence": _SURE, "attrs_json": "까닭, 상태처럼 관계가 말하는 값. 없으면 빈칸"},
+        "src": "어느 항목에서", "rel": "무슨 관계로", "dst": "어느 항목으로", "origin": _WHO, "confidence": _SURE},
     "evidence": {
-        "row_key": _ROW, "seq": "그 행의 몇 번째 근거", "kind": "근거의 종류", "source": "어느 소스에서",
-        "locator_json": "파일과 줄, 또는 문단", "anchor_json": "커밋이나 버전, 원문 해시"},
+        "row_key": _ROW, "seq": "그 행의 몇 번째 근거", "kind": "근거의 종류", "source": "어느 소스에서"},
     "chunk_node": {"chunk_id": "글 조각", "node_id": "그 조각이 말하는 항목", "origin": _WHO, "confidence": _SURE},
     "concept": {"key": "낱말 묶음의 이름", "phrase": "대표하는 말", "confidence": _SURE},
     "concept_rel": {
@@ -89,21 +90,21 @@ POINTS_AT: dict[str, tuple[Collection[str], str]] = {
 
 SMALL: dict[str, tuple[str, ...]] = {
     "source": ("name", "location"), "chunk": ("source", "text"), "node": ("id", "label", "summary", "confidence"), "edge": ("src", "rel", "dst"),
-    "evidence": ("row_key", "source", "locator_json", "anchor_json"), "review": ("row_key", "verdict", "reviewed_at"), "row_time": ("row_key", "created_at", "updated_at"),
+    "evidence": ("row_key", "seq", "kind", "source"), "review": ("row_key", "verdict", "reviewed_at"), "row_time": ("row_key", "created_at", "updated_at"),
 }
 SMALL_WORDS = {
     "ko": {
         "source.name": "소스 이름", "source.location": "폴더나 주소", "chunk.source": "어느 소스에서", "chunk.text": "원문 조각",
         "node.id": "하나뿐인 이름", "node.label": "사람이 읽는 이름", "node.summary": "한 줄 설명", "node.confidence": "확인됐는지", "edge.src": "어느 사실에서", "edge.rel": "무슨 관계로",
-        "edge.dst": "어느 사실로", "evidence.row_key": "무엇의 근거인지", "evidence.source": "어느 소스에서", "evidence.locator_json": "파일과 줄",
-        "evidence.anchor_json": "커밋이나 버전, 원문 해시", "review.row_key": "무엇을 봤는지", "review.verdict": "통과, 반박, 보류", "review.reviewed_at": "검토한 때",
+        "edge.dst": "어느 사실로", "evidence.row_key": "무엇의 근거인지", "evidence.seq": "몇 번째 근거", "evidence.kind": "근거의 종류", "evidence.source": "어느 소스에서",
+        "review.row_key": "무엇을 봤는지", "review.verdict": "통과, 반박, 보류", "review.reviewed_at": "검토한 때",
         "row_time.row_key": "무엇의 때인지", "row_time.created_at": "처음 적은 때", "row_time.updated_at": "바뀐 때",
         "lines": "글을 나눈다|근거가 나온 곳|잇는다|근거|검토|때"},
     "en": {
         "source.name": "name of the source", "source.location": "folder or address", "chunk.source": "from which source", "chunk.text": "piece of the original",
         "node.id": "unique name", "node.label": "name for people", "node.summary": "one line about it", "node.confidence": "is it confirmed", "edge.src": "from this fact", "edge.rel": "how they relate",
-        "edge.dst": "to that fact", "evidence.row_key": "what it backs up", "evidence.source": "from which source", "evidence.locator_json": "file and line",
-        "evidence.anchor_json": "commit or version, text hash", "review.row_key": "what was checked", "review.verdict": "pass, refuted or open", "review.reviewed_at": "when it was checked",
+        "edge.dst": "to that fact", "evidence.row_key": "what it backs up", "evidence.seq": "evidence number", "evidence.kind": "kind of evidence", "evidence.source": "from which source",
+        "review.row_key": "what was checked", "review.verdict": "pass, refuted or open", "review.reviewed_at": "when it was checked",
         "row_time.row_key": "whose times these are", "row_time.created_at": "first written", "row_time.updated_at": "last changed",
         "lines": "is cut into|is where it stands|connects|backs it up|checks it|says when"},
 }
@@ -178,7 +179,7 @@ def draw_full() -> str:
         for table in (*tables, *near):
             lines += _box(table, SPECS[table][1] if table in near else SPECS[table][0], WORDS[table])
         if any(table in POINTS_AT for table in tables):
-            lines += [f'  {ANY_ROW}["아무 행 하나"] {{', f'    text row_key "테이블 이름과 기본 키"', "  }"]
+            lines += [f'  {ANY_ROW}["아무 행 하나"] {{', '    text row_key "테이블 이름과 기본 키"', "  }"]
         parts.append(f"**{title}**\n\n{_picture(lines, direction)}")
     rows = [f"| `{table}` | {', '.join(f'`{name}`' for name in SPECS if name in points)} |" for table, (points, _) in POINTS_AT.items()]
     return "\n\n".join([*parts, "\n".join(["| `row_key`가 있는 테이블 | 가리킬 수 있는 행 |", "|---|---|", *rows])])

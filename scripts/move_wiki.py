@@ -4,7 +4,10 @@
   uv run scripts/move_wiki.py --kb OLD --to NEW --apply    copies, compares the two, and says how to take the old one away
 
 NEW must be empty or not there yet. A repository that is public, or of which that cannot be told, is refused.
-OLD is never changed or deleted. Exit codes: 0 = ok, 1 = refused or it did not work.
+  uv run scripts/move_wiki.py --kb OLD --use-again         takes the mark of a move away, so that OLD can be changed again
+
+No file of OLD is changed or deleted. After the copy a mark is put into OLD/.state, which is left out of git because the new place is
+true on this computer alone: a command that would write into OLD names the new place and ends, one that reads says it first. Exit codes: 0 = ok, 1 = refused or it did not work.
 """
 
 from __future__ import annotations
@@ -28,12 +31,14 @@ stop_if_too_old("move_wiki", packages=True)  # before an import that such a Pyth
 from kagkit.adapters.system.any_link import is_link  # noqa: E402
 from kagkit.adapters.system.kind import windows_paths  # noqa: E402
 from kagkit.adapters.fs import LocalFS, with_packs  # noqa: E402
+from kagkit.adapters.moved_mark import mark_of, put_mark, take_mark  # noqa: E402
 from kagkit.adapters.peers import read_list  # noqa: E402
 from kagkit.adapters.push_answers import AnswersOfThisUser  # noqa: E402
 from kagkit.adapters.vcs.public_remote import AnonymousQuestion  # noqa: E402
 from kagkit.adapters.vcs.push_hook import GitPushHook  # noqa: E402
+from kagkit.adapters.vcs.state_folder import ignored  # noqa: E402
 from kagkit.adapters.vcs.questions import open_questions, refusal  # noqa: E402
-from kagkit.adapters.vcs.trust import may_read, quoted, trust_file  # noqa: E402
+from kagkit.adapters.vcs.trust import in_powershell, may_read, quoted, trust_file  # noqa: E402
 from kagkit.adapters.which_kb import read_defaults  # noqa: E402
 from kagkit.application.move_wiki_uc import PARTS, differences, point_sources  # noqa: E402
 from kagkit.application.push_check_uc import open_to_others  # noqa: E402
@@ -273,7 +278,8 @@ def _take_away(plan: Plan) -> str:
         else "If it lies in a git repository, commit its removal there; its git history stays in that repository. "
     )
     return (
-        f"The old wiki is as it was. To take it away: ask the new one a question (uv run scripts/query.py '...' --kb {quoted(str(plan.new))}), "
+        "The files of the old wiki are as they were. To take it away: ask the new one a question "
+        + f"(uv run scripts/query.py '...' --kb {quoted(str(plan.new))}), "
         + ("commit the new folder, " if plan.repository else "")
         + f"then move {quoted(str(plan.old))} to the trash yourself. {history}"
         "A command on the new one may say that something is not accepted yet: "
@@ -281,18 +287,56 @@ def _take_away(plan: Plan) -> str:
     )
 
 
+def _why_no_mark(old: Path) -> str:
+    """Why git would take the mark along, "" when it leaves it out."""
+    try:
+        return "" if ignored(old, mark_of(old)) else f"git does not leave {mark_of(old).parent} out; add the line .state/ to {old / '.gitignore'}"
+    except (OSError, ValueError) as exc:
+        return str(exc)
+
+
+def _mark(plan: Plan) -> str:
+    """The copy is whole by now, so a mark that cannot be put is told and is no failure."""
+    try:
+        if why := _why_no_mark(plan.old):
+            raise ValueError(why)
+        mark = put_mark(plan.old, plan.new)
+    except (OSError, ValueError) as exc:
+        return f"note move_wiki the old folder has no mark that says where the wiki is now: {exc}. Take care not to go on with the old one."
+    return (f"The old folder is marked as moved: {mark}. The mark is for this computer only and git leaves it out. Commands that write into the old "
+            f"folder end with the new place, and those that read say it first. To use the old folder again{in_powershell(str(plan.old))}:\n"
+            f"  uv run scripts/move_wiki.py --kb {quoted(str(plan.old))} --use-again")
+
+
+def _use_again(old: Path) -> int:
+    try:
+        there = take_mark(old)
+    except (OSError, ValueError) as exc:
+        print(f"FAIL move_wiki the mark could not be taken away: {exc}", file=sys.stderr)
+        return 1
+    print(f"ok move_wiki {old} can be changed again; the copy that was made of it stays as it is, and the two are two wikis with one id from now on"
+          if there else f"ok move_wiki {old} has no mark; nothing was changed")
+    return 0
+
+
 @plain_output()
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Move a knowledge base into another folder.")
-    add_kb_option(parser, what="Folder of the knowledge base to move, or its name on your list")
-    parser.add_argument("--to", type=os.path.expanduser, required=True, metavar="DIR", help="Its new folder: empty or not there yet")
+    add_kb_option(parser, what="Folder of the knowledge base to move, or its name on your list", reads=True)
+    what = parser.add_mutually_exclusive_group(required=True)
+    what.add_argument("--to", type=os.path.expanduser, metavar="DIR", help="Its new folder: empty or not there yet")
+    what.add_argument("--use-again", action="store_true", help="Take the mark away that a move has left in this old folder")
     parser.add_argument("--with-pack", action="store_true", help="Copy external custom packs beside the moved wiki and write relative pack paths")
     parser.add_argument("--apply", action="store_true", help="Copy it; without this only what would happen is shown")
     args = parser.parse_args(argv)
+    if args.use_again:
+        return _use_again(Path(args.kb).resolve())
     problems = (OSError, ValueError, RuntimeError, UntrustedRepositoryError)
     try:
         plan = _plan(Path(args.kb).resolve(), args.to, with_pack=args.with_pack)
         _tell(plan)
+        if why := _why_no_mark(plan.old):
+            print(f"the old folder would get no mark that says where the wiki is now: {why}, before you copy it")
     except problems as exc:
         print(f"FAIL move_wiki {exc}; nothing was changed", file=sys.stderr)
         return 1
@@ -308,6 +352,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"FAIL move_wiki {exc}; the old wiki was not changed; move the unfinished copy in {plan.new} to the trash yourself", file=sys.stderr)
         return 1
     keep_push_check(plan.new, say_off=True)
+    print(_mark(plan))
     print(_take_away(plan))
     return 0
 

@@ -157,4 +157,54 @@ Run `build.py` after storing. A link made this way counts only after a review.
 
 When the other item changes or is gone, answers show `changed` or `gone` and `check.py` fails. Look at it, then run `link.py add` again to match what it says now. When the other wiki is not on your computer, the state is `unchecked`. The [reference](../../reference.md) tells how to link by hand.
 
+## 6. Bring in GitHub issues and pull requests
+
+The text of issues, pull requests, milestones, discussions and projects is found in the wiki and answered with a link to the original. This is apart from registering a code repository.
+
+First sign in to GitHub with `gh auth login` in a terminal. Without `gh`, set a token in the environment variable `GITHUB_TOKEN`. Do not paste a token into a chat with an AI. Requests go to `github.com` and to the server named in `GH_HOST`, and nowhere else.
+
+First add `packs/github-projects` so the `design` source kind is allowed, then make a folder in the wiki repository for what is fetched and register it once.
+
+```bash
+uv run scripts/pack.py add packs/github-projects --kb ../team-wiki/kb
+mkdir -p ../team-wiki/github
+uv run scripts/add_source.py github ../github --kind design --kb ../team-wiki/kb
+```
+
+There is one command that fetches, and it fetches one item at a time.
+
+```bash
+uv run scripts/connect.py github sync 'https://github.com/<owner>/<repository>/issues/<number>' --kb ../team-wiki/kb --source github
+```
+
+For a pull request the address has `pull` in place of `issues`, for a milestone `milestone`, for a discussion `discussions`. A project is written as `https://github.com/orgs/<organisation>/projects/<number>`.
+
+Commit the fetched file, then bring it into the wiki. Only committed content is read.
+
+```bash
+git -C ../team-wiki add github kb
+git -C ../team-wiki commit -m "bring in an issue from GitHub"
+uv run scripts/update.py --kb ../team-wiki/kb
+```
+
+**What is kept where**
+
+- What is fetched stays in `team-wiki/github/`, one file for each item (`gh-<owner>-<repository>-issue-<number>.unit.md`). Once committed, everyone who can read the wiki repository reads that text. Do not put a private issue into a public repository.
+- `kb/dumps/` of the wiki says which file and which part of it, and does not copy the text. The text that search uses is in the database on your computer.
+- AnchorWiki does not store the token.
+- The text of comments is not fetched. For an issue with comments a `WARN` line says how many there are. Of the reviews of a pull request only the verdict is taken, and of a project only the number and title of its first 50 items. An item with text that looks like a key is not stored, and a `refused` line says so.
+
+When the original changes, run the same `sync` command again, commit, and run `update.py`.
+
+**Take it back**
+
+To take one item out, delete its file, commit, and run `update.py` (this works while another file remains in the folder; if it was the only file, `update.py` refuses the empty folder with exit code 4, so remove the source below instead). To take all of them out, remove the source. The first line only shows what would go.
+
+```bash
+uv run scripts/add_source.py github --remove --kb ../team-wiki/kb
+uv run scripts/add_source.py github --remove --apply --kb ../team-wiki/kb
+```
+
+The files in `team-wiki/github/` stay: delete them yourself and commit. The history of git still holds the earlier text. To end the sign-in to GitHub as well, run `gh auth logout`.
+
 Next: [Fill the gaps](fill-gaps.md)

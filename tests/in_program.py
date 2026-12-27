@@ -23,6 +23,9 @@ from pathlib import Path
 from tests import TELLS_WHERE
 
 ROOT = Path(__file__).resolve().parents[1]
+# record.py in a process of its own, without the refusal of bare rows, as tests/__init__.py has it in this one.
+RECORD_BARE = ("import sys\nfrom pathlib import Path\nsys.argv.pop(0)\nsys.path[0] = str(Path(sys.argv[0]).parents[1])\n"
+               "from scripts import record\nrecord._not_linked = lambda *_: ({}, 0)\nraise SystemExit(record.main())")
 OWN_PROCESS = "KAG_TESTS_OWN_PROCESS"
 # They look at their arguments as soon as they are read, or are what another program starts (a hook).
 ALWAYS_OWN_PROCESS = frozenset({"anc", "doctor", "push_check"})
@@ -32,6 +35,7 @@ ALWAYS_OWN_PROCESS = frozenset({"anc", "doctor", "push_check"})
 CONTAINERS = (
     "kagkit.adapters.cache.passing_folder._held",
     "kagkit.adapters.state_lock._CLOSED",
+    "kagkit.adapters.store.subtypes._VOCAB_CACHE",
     "kagkit.adapters.vcs.git_env._PROGRAMS_OF_GIT",
     "kagkit.adapters.vcs.inside._TOLD",
     "kagkit.adapters.system.names_here._NOT_HELD",
@@ -66,8 +70,9 @@ def start(
     script = script.removesuffix(".py")
     command = [str(ROOT / "scripts" / f"{script}.py"), *args]
     if own_process or needs_own_process(script):
+        program = ["-c", RECORD_BARE] if script == "record" else []
         return subprocess.run(
-            [sys.executable, *command], env={**os.environ, **(env or {})}, cwd=cwd,
+            [sys.executable, *program, *command], env={**os.environ, **(env or {})}, cwd=cwd,
             capture_output=True, text=True, encoding="utf-8",
         )
     with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:

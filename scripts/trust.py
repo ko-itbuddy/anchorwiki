@@ -1,7 +1,8 @@
 """Accept what a KB needs on this machine: folders outside its repository and unusual git settings.
 
+  uv run scripts/trust.py                      asks about every folder that waits, one after the other   (short: anc trust)
   uv run scripts/trust.py --kb DIR             shows each one and asks yes or no   (short: anc trust --kb DIR)
-  uv run scripts/trust.py --kb DIR --also DIR ...   shows what all of them need, numbered; you type the numbers to accept
+  uv run scripts/trust.py --kb DIR --also DIR ...   shows what all of them need, numbered; you type the numbers, or all
   uv run scripts/trust.py --list               the folders accepted on this machine
   uv run scripts/trust.py --remove FOLDER      takes back everything accepted for this folder
   uv run scripts/trust.py --remove-missing     shows the accepted folders that are gone and asks once
@@ -14,6 +15,7 @@ Exit codes: 0 = nothing is open, 1 = the KB or the list cannot be used, 4 = some
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 from collections import Counter
 from pathlib import Path
@@ -26,11 +28,13 @@ from scripts._python import stop_if_too_old  # noqa: E402
 
 stop_if_too_old("trust", packages=True)  # before an import that such a Python cannot do
 
-from kagkit.adapters.vcs.questions import refusal  # noqa: E402
+from kagkit.adapters.ai_session import session_here  # noqa: E402
+from kagkit.adapters.vcs.questions import open_questions, refusal  # noqa: E402
+from kagkit.adapters.vcs.waiting import no_longer_waiting, waiting  # noqa: E402
 from kagkit.adapters.vcs.trust import Question, accepted, is_trusted, missing, remember, spelled, take_back, trust_file, written_by_others  # noqa: E402
 from scripts._output import in_full  # noqa: E402
-from scripts._terminal import somebody_there  # noqa: E402
-from scripts._wiring import add_kb_option, closes_snapshots, what_is_open  # noqa: E402
+from scripts._terminal import answered, somebody_there  # noqa: E402
+from scripts._wiring import _NotGiven, add_kb_option, closes_snapshots, what_is_open  # noqa: E402
 
 
 def _may_ask(question: Question) -> bool:
@@ -50,11 +54,17 @@ def _may_ask(question: Question) -> bool:
     return True
 
 
+def _what_is_open(kb_dir: Path) -> list[Question]:
+    """`what_is_open`; of a folder that is a checkout and no knowledge base, what git asks before it starts there."""
+    if not os.path.lexists(kb_dir / "kb.toml") and os.path.lexists(kb_dir / ".git"):
+        return open_questions(kb_dir, [])
+    return what_is_open(kb_dir)
+
+
 def _says_yes(question: Question) -> bool:
     if not _may_ask(question):
         return False
-    print("Accept it on this machine? [y/N] ", end="", flush=True)
-    return sys.stdin.readline().strip().lower() in ("y", "yes")
+    return answered("Accept it on this machine? [y/N] ").lower() in ("y", "yes")
 
 
 def _accept(question: Question) -> None:
@@ -68,7 +78,7 @@ def _ask(kb_dir: Path) -> int:
     left = 0
     print(f"For the knowledge base {spelled(kb_dir)}:")
     # Again after the answers: behind an accepted folder there may be something new to ask.
-    while fresh := [q for q in what_is_open(kb_dir) if (q.folder, q.facts) not in asked]:
+    while fresh := [q for q in _what_is_open(kb_dir) if (q.folder, q.facts) not in asked]:
         for question in fresh:
             asked.add((question.folder, question.facts))
             if not _says_yes(question):
@@ -85,13 +95,18 @@ def _ask(kb_dir: Path) -> int:
 
 
 def _chosen(count: int) -> set[int]:
-    """The numbers that the person types. A word that is no number of the screen accepts nothing, so nothing is guessed."""
+    """The numbers that the person types, or "all" for every one on the screen. Anything else accepts nothing, so nothing is guessed:
+    a "y" says yes to one thing elsewhere and may not stand for several here."""
     while True:
-        print("\nType the numbers to accept on this machine, such as 1 3. Only Enter accepts none: ", end="", flush=True)
-        words = sys.stdin.readline().replace(",", " ").split()
-        if all(word.isascii() and word.isdigit() and len(word) < 6 and 1 <= int(word) <= count for word in words):
+        words = answered("\nType the numbers to accept on this machine, such as 1 3, or all. Only Enter accepts none: ").replace(",", " ").split()
+        if [word.lower() for word in words] == ["all"]:
+            return set(range(1, count + 1))
+        if all(word.isdigit() and len(word) < 6 and 1 <= int(word) <= count for word in words):
             return {int(word) for word in words}
-        print(f"Nothing was accepted: only numbers from 1 to {count} count.")
+        if [word.lower() for word in words] in (["y"], ["yes"]):
+            print(f"Nothing was accepted: type all for the {count} thing(s) above, or the numbers.")
+        else:
+            print(f"Nothing was accepted: only all, or numbers from 1 to {count}, count.")
 
 
 def _ask_for_several(kb_dirs: list[Path]) -> int:
@@ -104,7 +119,7 @@ def _ask_for_several(kb_dirs: list[Path]) -> int:
             if kb_dir in broken:
                 continue
             try:
-                questions = what_is_open(kb_dir)
+                questions = _what_is_open(kb_dir)
             except Exception as exc:  # noqa: BLE001 - one that cannot be read does not hold up the others
                 print(f"FAIL trust {spelled(kb_dir)}: {exc}", file=sys.stderr)
                 broken.add(kb_dir)
@@ -125,13 +140,35 @@ def _ask_for_several(kb_dirs: list[Path]) -> int:
             _accept(numbered[number - 1])
             print(f"ok accepted [{number}] {spelled(numbered[number - 1].folder)}")
     print()
-    left = [kb_dir for kb_dir in kb_dirs if kb_dir not in broken and what_is_open(kb_dir)]
+    left = [kb_dir for kb_dir in kb_dirs if kb_dir not in broken and _what_is_open(kb_dir)]
     for kb_dir in kb_dirs:
         if kb_dir not in broken:
             print(f"{'something is still open' if kb_dir in left else 'ok nothing is open'} for {spelled(kb_dir)}")
     if gone := missing(accepted()):
         print(f"\nAccepted before, and not on this machine now (--remove-missing takes them out of the list):\n{_shown(sorted(set(gone)))}")
     return 1 if broken else 4 if left else 0
+
+
+def _ask_waiting(folders: list[Path]) -> int:
+    """One folder after the other and each thing by itself: no answer accepts more than what stands on the screen."""
+    print(f"{len(folders)} folder(s) to look at. A session put each on the list when a command was refused there; "
+          "nothing else of the list is believed. Where you do not know a folder, answer no.")
+    code = 0
+    for number, folder in enumerate(folders, 1):
+        print(f"\n=== {number} of {len(folders)}")
+        if not (os.path.lexists(folder / "kb.toml") or os.path.lexists(folder / ".git")):
+            print(f"ok nothing is there any more, taken off the list: {spelled(folder)}")
+        else:
+            try:
+                if result := _ask(folder):
+                    code = max(code, result)
+                    continue  # it stays on the list
+            except Exception as exc:  # noqa: BLE001 - one that cannot be read does not hold up the others
+                print(f"FAIL trust {spelled(folder)}: {exc}", file=sys.stderr)
+                code = max(code, 1)
+                continue
+        no_longer_waiting([folder])  # at once: stopping later keeps what is done
+    return code
 
 
 def _shown(folders: list[str]) -> str:
@@ -147,8 +184,7 @@ def _remove_missing() -> int:
     print(_shown([folder for folder in there if folder in gone]))
     print(f"\nThese {len(gone)} folder(s) are not on this machine now. A drive that is not connected looks the same.")
     print("What is taken back is asked about again when a knowledge base needs it.")
-    print("Take all of them out of the list? [y/N] ", end="", flush=True)
-    if sys.stdin.readline().strip().lower() not in ("y", "yes"):
+    if answered("Take all of them out of the list? [y/N] ").lower() not in ("y", "yes"):
         print("\nnothing was changed")
         return 0
     print(f"ok took back {take_back(gone)} line(s)")
@@ -158,7 +194,7 @@ def _remove_missing() -> int:
 @closes_snapshots("trust")
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    add_kb_option(parser, required=False)
+    add_kb_option(parser, required=False, reads=True)
     parser.add_argument("--also", nargs="+", default=[], metavar="KB", help="more KB folders to ask about in the same run")
     what = parser.add_mutually_exclusive_group()
     what.add_argument("--list", action="store_true", help="show the folders accepted on this machine")
@@ -167,7 +203,8 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.also and (args.list or args.remove or args.remove_missing):
         parser.error("--also goes with --kb only")
-    kb_dir, person = Path(args.kb).resolve(), somebody_there()
+    kb_dir, person = Path(args.kb).resolve(), somebody_there() and not session_here()
+    every = isinstance(args.kb, _NotGiven) and not (args.also or args.list or args.remove or args.remove_missing)
     kb_dirs = list(dict.fromkeys([kb_dir, *(Path(each).resolve() for each in args.also)]))
     try:
         if args.list:
@@ -183,11 +220,25 @@ def main(argv: list[str] | None = None) -> int:
             gone = take_back({args.remove}) or take_back({str(Path(args.remove).resolve())})
             print(f"ok took back {gone} line(s)" if gone else "FAIL trust this folder is not in the list; see --list")
             return 0 if gone else 1
+        if every:
+            asked_for = waiting()
+            if os.path.lexists(kb_dir / "kb.toml") and kb_dir not in asked_for:
+                asked_for.insert(0, kb_dir)  # the wiki of the folder that the person stands in
+            if not asked_for:
+                print("ok nothing waits for your yes on this computer")
+                return 0
+            if person:
+                return _ask_waiting(asked_for)
+            kb_dirs = [folder for folder in asked_for if os.path.lexists(folder)]  # only shown, and the list stays as it is
+        if person and args.also:
+            return _ask_for_several(kb_dirs)
         if person:
-            return _ask_for_several(kb_dirs) if args.also else _ask(kb_dir)
+            if not (result := _ask(kb_dir)):
+                no_longer_waiting([kb_dir])
+            return result
         code = 0
         for each in kb_dirs:
-            if questions := what_is_open(each):
+            if questions := _what_is_open(each):
                 print(f"FAIL trust {refusal(each, questions)}", file=sys.stderr)
                 code = 4
             else:

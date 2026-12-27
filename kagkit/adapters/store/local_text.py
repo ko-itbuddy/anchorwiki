@@ -9,7 +9,7 @@ import sqlite3
 from collections.abc import Mapping
 from typing import Any
 
-from kagkit.adapters.store.opened import among, ask
+from kagkit.adapters.store.opened import ask_chunked
 from kagkit.domain.model import TABLE_ORDER, Rows
 from kagkit.domain.not_seen import closed_passage
 
@@ -38,7 +38,7 @@ def held_texts(conn: sqlite3.Connection, rows: list[Row]) -> dict[str, str]:
     from kagkit.adapters.store.models import MODELS
 
     chunk: Any = MODELS[TABLE]
-    return dict(ask(conn, chunk.select(chunk.chunk_id, chunk.text).where(chunk.chunk_id.in_(among(sorted(wanted))) & chunk.text.is_null(False))).fetchall())
+    return dict(ask_chunked(conn, sorted(wanted), lambda ids: chunk.select(chunk.chunk_id, chunk.text).where(chunk.chunk_id.in_(ids) & chunk.text.is_null(False))))
 
 
 def has_columns(conn: sqlite3.Connection, table: str, *columns: str) -> bool:

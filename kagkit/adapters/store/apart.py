@@ -49,7 +49,11 @@ class StoredApart:
     def rows(self, *only: str) -> dict[str, list[dict[str, Any]]]:
         with _of_these_files(self.folder, self.dumps) as conn:
             known = {} if conn is None else kept(conn)
-            files = {name: (self.dumps / path_of(name)).read_bytes() for name in known if table_of(name) == DELETED}  # their text is in no database
+            files = {
+                name: (self.dumps / path_of(name)).read_bytes()
+                for name in known
+                if table_of(name) == DELETED or table_of(name).startswith(f"{DELETED}_")
+            }  # their text is in no database
             if conn is None or state_of(known) != self.state or any(blob_of(data) != known[name].blob for name, data in files.items()):
                 raise ValueError("it changed while it was read; run this again")
             held = Apart(files, {}).rows()

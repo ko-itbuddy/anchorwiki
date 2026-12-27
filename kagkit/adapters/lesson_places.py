@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Iterable
 from dataclasses import replace
 from pathlib import Path
 
+from kagkit.adapters.fs import LocalFS
 from kagkit.adapters.own_log import OwnRepo
 from kagkit.adapters.peers import replace_file
 from kagkit.adapters.vcs.push_hook import checkout_of, shared_git_folder
@@ -13,14 +15,25 @@ from kagkit.adapters.vcs.trust import is_trusted, lesson_fact, make_settings_dir
 from kagkit.domain.lesson_list import LessonList, ListedFiles, as_json, from_json
 
 
+_TRIES = 5
+
+
 def lesson_places_file() -> Path:
     return settings_dir() / "lesson-places.json"
 
 
-def keep_lesson_places(listed: LessonList, repos: Iterable[OwnRepo]) -> None:
+def apart_places_file() -> Path:
+    """The lists of the logs apart, each under its name: nothing of them stands in the list of the main log."""
+    return settings_dir() / "lesson-places-apart.json"
+
+
+def keep_lesson_places(listed: LessonList, repos: Iterable[OwnRepo], apart: str = "") -> None:
     """Only places that a person accepted get into the list; without one there is no list, and the hook says nothing."""
     file, fact, repos = lesson_places_file(), lesson_fact(Path(listed.kb).resolve()), list(repos)
     accepted = tuple(replace(one, clones=_clones(one, repos)) for one in listed.files if is_trusted(Path(one.place).resolve(), fact))
+    if apart:
+        _keep_apart(apart, as_json(replace(listed, files=accepted)) if accepted else "")
+        return
     if not accepted:
         file.unlink(missing_ok=True)
         return
@@ -30,11 +43,41 @@ def keep_lesson_places(listed: LessonList, repos: Iterable[OwnRepo]) -> None:
         replace_file(file, text, mode=0o600)
 
 
-def read_lesson_places() -> LessonList | None:
-    """None when there is no list, or one that somebody else could have written: it says what an AI follows."""
-    file = lesson_places_file()
+def forget_apart(name: str) -> None:
+    _keep_apart(name, "")
+
+
+def _keep_apart(name: str, text: str) -> None:
+    file, fs = apart_places_file(), LocalFS()
+    for _ in range(_TRIES):  # another log apart may be indexed at the same moment
+        before = file.read_bytes() if file.exists() else None
+        lists = {one: said for one, said in _lists(before or b"{}").items() if one != name} | ({name: json.loads(text)} if text else {})
+        after = (json.dumps(lists, ensure_ascii=False, indent=1, sort_keys=True) + "\n").encode("utf-8")
+        if after == before or before is None and not lists:
+            return
+        if before is None:
+            make_settings_dir()
+        if fs.create_private(str(file), after) if before is None else fs.exchange_bytes(str(file), before, after):
+            return
+    raise OSError(f"{file} was changed again and again while it was written")
+
+
+def _lists(data: bytes) -> dict[str, object]:
+    """What cannot be read is written again, by the next index of each log."""
     try:
-        return from_json(file.read_text(encoding="utf-8")) if only_mine(file) and only_mine(file.parent) else None
+        found = json.loads(data)
+    except ValueError:
+        return {}
+    return found if isinstance(found, dict) else {}
+
+
+def read_lesson_places(apart: str = "") -> LessonList | None:
+    """None when there is no list, or one that somebody else could have written: it says what an AI follows."""
+    file = apart_places_file() if apart else lesson_places_file()
+    try:
+        if not (only_mine(file) and only_mine(file.parent)):
+            return None
+        return from_json(json.dumps(_lists(file.read_bytes()).get(apart)) if apart else file.read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError):
         return None
 

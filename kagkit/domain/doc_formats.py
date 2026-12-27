@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+# The text that one document gives has at most this many letters. The limits on an archive say nothing about it: one shared text
+# of a sheet may stand in every cell, and the head of a table on every row.
+MOST_EXTRACTED_LETTERS = 32_000_000
+
 BINARY_DOC_EXTENSIONS = frozenset({".hwpx", ".docx", ".pptx", ".xlsx", ".pdf", ".hwp"})
 TEXT_DOC_EXTENSIONS = frozenset({".srt", ".vtt", ".csv", ".tsv"})
 EXTRA_DOC_EXTENSIONS = BINARY_DOC_EXTENSIONS | TEXT_DOC_EXTENSIONS

@@ -1,6 +1,6 @@
 pack = "packs/policy-docs"
 store = "sqlite"
-codec = "sqldump-5"
+codec = "sqldump-6"
 cache = "sqlite-cache"
 
 [kb]

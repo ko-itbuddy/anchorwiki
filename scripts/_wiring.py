@@ -34,8 +34,8 @@ from kagkit.adapters.kept_store import KeptStore
 from kagkit.adapters.lesson_folder import LessonFolder
 from kagkit.adapters.pack_toml import TomlPackLoader
 from kagkit.adapters.peer_folder import PeerFolders, place_of
-from kagkit.adapters.peers import PeersOfThisMachine
-from kagkit.adapters.program import kind_of, starter
+from kagkit.adapters.peers import PeersOfThisMachine, read_list
+from kagkit.adapters.program import as_commands_for, kind_of, starter
 from kagkit.adapters.store.findings_store import FindingsStore
 from kagkit.adapters.store.first import RowsFirst
 from kagkit.adapters.store.following import seeded_view
@@ -43,25 +43,32 @@ from kagkit.adapters.store.living import NAME as LIVING_DB_NAME, NotLiving
 from kagkit.adapters.store.living_codec import LivingCodec
 from kagkit.adapters.store.one_opening import let_go, one_opening
 from kagkit.adapters.store.sqlite_store import SqliteStore, faults_of
+from kagkit.adapters.system.names_here import one_name
 from kagkit.adapters.vcs.git_facts import command_scope, forget
 from kagkit.adapters.vcs.git_vcs import GitVersionControl
 from kagkit.adapters.vcs.last_fetched import last_fetched
 from kagkit.adapters.vcs.none_vcs import NoneVersionControl
 from kagkit.adapters.vcs.questions import linked_folders, open_questions, refusal
 from kagkit.adapters.vcs.state_folder import open_journal_question, refuse_foreign_state, waits
-from kagkit.adapters.vcs.trust import Question, spelled
+from kagkit.adapters.vcs.trust import Question, may_read, shown, spelled
+from kagkit.adapters.vcs.waiting import note_refusal
 from kagkit.adapters.vcs.worktree_snapshot import GitWorktreeSnapshotter
-from kagkit.adapters.seen_kbs import note  # noqa: E402
+from kagkit.adapters.seen_kbs import note, places_of  # noqa: E402
+from kagkit.adapters.moved_mark import MovedAway, moved_to
 from kagkit.adapters.which_kb import ChosenKB, WhichKBError, choose
+from kagkit.application.cut_files import files_not_taken, names_read  # noqa: E402
 from kagkit.application.fetch_uc import load_fetch_stamp  # noqa: E402
+from kagkit.application.once_uc import reading  # noqa: E402
 from kagkit.application.snapshot_uc import age_of_read, age_of_unread, folders_away, snapshot_sources
-from kagkit.domain.left_out import NOT_TRACKED, NOT_TRACKED_WHY, LeftOut, by_reason, in_one_line
+from kagkit.domain.left_out import NOT_TRACKED, NOT_TRACKED_WHY, LeftOut, by_reason, in_short, only_read
 from kagkit.application.sources import own_sources, resolve_source, source_place
+from kagkit.ports.rows import Row  # noqa: E402
 from kagkit.domain import former_names
 from kagkit.domain.disclosure import Guard, RESERVED
 from kagkit.domain.freshness import RUN_FETCH
 from kagkit.domain.lesson_files import LESSONS
 from kagkit.domain.model import DUMP_FORMATS, OLD_FORMATS, DumpFormatError, KBConfig, DumpState, Source, SourceUnreachableError, UntrustedRepositoryError, Rows, older_format
+from kagkit.domain.read_once import Places, Reading  # noqa: E402
 from kagkit.domain.not_seen import FOLDER_AWAY, FOLDER_CLOSED, FOLDER_EMPTY, NOT_REACHED
 from kagkit.domain.pack_merge import merge_packs
 from kagkit.domain.pack_schema import NO_PACK, Pack
@@ -69,7 +76,7 @@ from kagkit.domain.personal_data import looks_like
 from kagkit.domain.redaction import mask_values
 from kagkit.domain.repository import repository_in
 from kagkit.domain.source_state import ended_mark, is_read, said_of_source
-from kagkit.domain.shell_words import quoted
+from kagkit.domain.shell_words import in_powershell, quoted
 from kagkit.domain.steps import count, in_step, listening, step, works_on
 from kagkit.domain.table_files import path_of
 from kagkit.domain.told import one_line
@@ -96,6 +103,7 @@ class KBContext:
     clock: SystemClock
     codec: Any
     store: Any
+    named: str | None = None  # `--kb` as it was typed, for the commands that are printed; None: the command found the knowledge base itself
     peers: PeersOfThisMachine | None = None
     folders: PeerFolders = field(default_factory=PeerFolders)  # the other KBs, read once in one command
     snapshotted: frozenset[str] = frozenset()
@@ -108,7 +116,8 @@ class KBContext:
     unreached: Mapping[str, str] = field(default_factory=dict)  # source whose origin did not answer -> why
 
     def _sources(self) -> list[dict[str, Any]]:
-        return own_sources(self._table("source"))
+        """Those that are read. One that a person took out is not missed."""
+        return [raw for raw in own_sources(self._table("source")) if is_read(raw)]
 
     def _table(self, table: str) -> list[dict[str, Any]]:
         with self.codec.look(str(self.dump_dir), table) as unit:
@@ -148,8 +157,10 @@ class KBContext:
             rows, passages = (sum(row["source"] == name for row in unit.find(table)) for table in ("evidence", "chunk"))
         place = "" if name in self.unreached else place  # its folder may well be here
         advice = f". Bring the folder back to {one_line(place)}, or give its new place with scripts/add_source.py --move" if place else ""
-        if reason == FOLDER_EMPTY:  # no other command takes the passages of a source out
-            advice += ". If its files were deleted for good, put any file there, an empty one too, and run update.py: then the passages go"
+        if reason == FOLDER_EMPTY:
+            kb = str(self.kb_dir)
+            advice += (f". If its files were deleted for good, this shows what would go{in_powershell(name, kb)}: "
+                       f"uv run scripts/clear_old_text.py --source {quoted(name)} --source-is-empty --kb {quoted(kb)}")
         return f"source {one_line(name)!r} was not checked: {reason}. Not compared with the original: {rows} piece(s) of evidence, {passages} passage(s){advice}"
 
     @staticmethod
@@ -204,19 +215,24 @@ def _is_kb_repo(repo_root: str) -> bool:
 
 def _say_left_out(left: Mapping[str, LeftOut], untracked: Collection[str], at_length: bool) -> None:
     """`at_length`: by reason and what to do, and the folders without git, as update and add_source say it."""
-    lines = by_reason(left) if at_length else [line for line in (in_one_line(left),) if line]
+    lines = by_reason(left) if at_length else in_short(left)
     lines += [f"source {name!r}: {NOT_TRACKED_WHY}" for name in sorted(untracked)] if at_length else []
     for line in lines:
         _warn(one_line(mask_values(line)))
 
 
-def say_what_is_left_out(name: str, kb_dir: Path, folder: Path, branch: str | None) -> None:
+def _of_files_read(left: Mapping[str, LeftOut], pack: Pack, kb_dir: Path, codec: Any) -> Mapping[str, LeftOut]:
+    """`left` without the files that their source would not read either."""
+    return only_read(left, names_read(pack, _sources_in(kb_dir, codec.look))) if left else left
+
+
+def say_what_is_left_out(name: str, kb_dir: Path, folder: Path, branch: str | None, takes: Mapping[str, Callable[[str], bool]]) -> None:
     snapshotter = GitWorktreeSnapshotter(_warn)  # `look` makes no copy, so there is nothing to remove
     try:
         snapshotter.look(name, str(folder), branch, kb_dir=str(kb_dir))
     except SourceUnreachableError as exc:
         _warn(one_line(str(exc)))
-    _say_left_out(snapshotter.left_out(), snapshotter.untracked(), True)
+    _say_left_out(only_read(snapshotter.left_out(), takes), snapshotter.untracked(), True)
 
 
 def read_at_origin(name: str, folder: str, branch: str | None) -> tuple[str, str]:
@@ -364,9 +380,10 @@ def closes_snapshots(command: str) -> Callable[[Callable[..., int]], Callable[..
                 previous = signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
             with command_scope():  # also while the snapshots are removed: git starts once more in each repository
                 try:
-                    with one_opening(), plain_output():
+                    with one_opening(), plain_output(refusals=False):  # said below, with the name of the command
                         return main(*args, **kwargs)
                 except SourceUnreachableError as exc:
+                    note_refusal(exc)
                     print(f"FAIL {command} {exc}", file=sys.stderr)
                     return exit_4(NOT_TRUSTED if isinstance(exc, UntrustedRepositoryError) else SOURCE_NOT_READ)
                 except DumpFormatError as exc:
@@ -405,18 +422,45 @@ class _NotGiven(str):
 
 
 @in_step("choose")
-def resolve_kb(arg: str | None, may_default: bool = False) -> ChosenKB:
-    """The one place that says which KB a command means: a folder, a listed name, or for a question the default."""
+def resolve_kb(arg: str | None, may_default: bool = False, reads: bool = True) -> ChosenKB:
+    """The one place that says which KB a command means: a folder, a listed name, or for a question the default. Where that is a folder
+    which the wiki was moved out of, a command that only `reads` goes on after a word about it, and every other one ends: MovedAway."""
     chosen = choose(arg, may_default)
     note(Path(chosen))
     if chosen.note:
         _warn(chosen.note)
+    if said := _moved(Path(chosen), reads):
+        if not reads:
+            raise MovedAway(said)
+        _warn(said)
     return chosen
 
 
-def kb_or_exit(command: str, arg: str | None, may_default: bool = False) -> ChosenKB:
+def _moved(kb_dir: Path, reads: bool) -> str:
+    """What is said of a folder that the wiki was moved out of, "" of any other."""
+    kb_dir = kb_dir.resolve()
+    new = moved_to(kb_dir)
+    if new is None:
+        return ""
     try:
-        return resolve_kb(arg, may_default)
+        refuse_foreign_state(kb_dir)
+    except ValueError:  # the mark came through git: it counts for nothing, and the command that opens this folder says what to do
+        return ""
+    is_there = (new / "kb.toml").is_file()
+    there = f"use it there{in_powershell(str(new))}: --kb {quoted(str(new))}" if is_there else "no knowledge base is there now"
+    listed = [kb.name for kb in read_list() if Path(kb.path).resolve() == kb_dir] if is_there else []
+    point = f". Your list still names the old folder ({', '.join(listed)}){in_powershell(str(new))}: uv run scripts/peers.py add {quoted(str(new))}" if listed else ""
+    back = f". To use the old folder again{in_powershell(str(kb_dir))}: uv run scripts/move_wiki.py --kb {quoted(str(kb_dir))} --use-again"
+    what = "What this command reads is the old folder" if reads else "This is the old folder, and nothing was changed"
+    return as_commands_for(ROOT, f"this wiki was moved to {shown(new, 400)}. {what}; {there}{point}{back}")
+
+
+def kb_or_exit(command: str, arg: str | None, may_default: bool = False, reads: bool = False) -> ChosenKB:
+    try:
+        return resolve_kb(arg, may_default, reads or may_default)
+    except MovedAway as exc:
+        print(f"FAIL {command} {exc}", file=sys.stderr)
+        raise SystemExit(1) from None
     except WhichKBError as exc:
         print(f"FAIL {command} {exc}", file=sys.stderr)
         raise SystemExit(2) from None
@@ -424,7 +468,7 @@ def kb_or_exit(command: str, arg: str | None, may_default: bool = False) -> Chos
 
 def add_kb_option(
     parser: argparse.ArgumentParser, *, may_default: bool = False, required: bool = True, preview: bool = False, new: bool = False,
-    what: str = "KB folder, or a name on your list", several: bool = False,
+    what: str = "KB folder, or a name on your list", several: bool = False, reads: bool = False,
 ) -> None:
     """Every script takes `--kb` from here; tests/test_which_kb.py holds that.
 
@@ -432,14 +476,16 @@ def add_kb_option(
     with `required=False` it gets the plain text "kb" when none is named, with `preview` None.
     `new`: the command makes the folder, so what is written is no name.
     `several`: it may stand more than once; the command gets the texts as written in `kbs` and resolves them itself.
+    `reads`: a use that puts nothing into the folder of the KB but rows, if anything: it goes on where the wiki was moved out of that
+    folder, and the lock of the rows refuses them.
     """
 
     command = Path(sys._getframe(1).f_code.co_filename).stem  # the script that asks for it
 
     def folder(written: str) -> str:
         if isinstance(written, _NotGiven):
-            return kb_or_exit(command, None, may_default) if required and not new else str(written)
-        return os.path.expanduser(written) if new else written if several else kb_or_exit(command, written)
+            return kb_or_exit(command, None, may_default, reads) if required and not new else str(written)
+        return os.path.expanduser(written) if new else written if several else kb_or_exit(command, written, may_default, reads)
 
     folder.may_default = may_default  # type: ignore[attr-defined]
     parser.add_argument("--debug", action="store_true", help="write down where the time goes, on this computer only; show_times.py shows it")
@@ -565,6 +611,46 @@ def make_grouper(name: str) -> Any:
 
         return ByCalls()
     raise ValueError(f"unknown grouper adapter: {name!r} (supported: 'none', 'by-table', 'by-calls'; see docs/grouper.md)")
+
+
+def unread_types_note(ctx: KBContext, row: Mapping[str, Any], told: Collection[str] = ()) -> str:
+    """One line for a source that has files no rule takes; "" when it has none or cannot be listed. `told`: endings that need no word here."""
+    try:
+        src = resolve_source(dict(row), str(ctx.kb_dir), ctx.fs)
+        vcs = make_vcs_by_kind()[ctx.pack.adapter_of(str(row["kind"]))]
+        unread, mapped = files_not_taken(ctx.pack, vcs, src, str(row["kind"]), told)
+    except (Exception, SourceUnreachableError):  # noqa: BLE001 - a note only: what is wrong is said by who reads the source
+        return ""
+    said = [f"not read, no rule takes files of these types: {unread}"] if unread else []
+    if mapped:
+        said.append(f"read for the map alone (calls, routes, tables), a question does not find other words in them: {mapped}")
+    return f"note {row['name']}: {'; '.join(said)}" if said else ""
+
+
+def source_reading(
+    ctx: KBContext, row: Mapping[str, Any], *, files: bool = True, kb_dir: Path | None = None, named: bool = False,
+) -> Reading | None:
+    """What a source reads, for telling whether something stands twice. `files` false: only where it is. The files of a folder
+    are listed only when this computer may read it, or the user names it in this call (`named`)."""
+    def where(location: str) -> tuple[Places, bool, Callable[[str], str]]:
+        return places_of(Path(location)), Path(location).is_file(), one_name
+
+    try:
+        may = files and (named or may_read(kb_dir or ctx.kb_dir, Path(ctx.fs.place_here(str(kb_dir or ctx.kb_dir), str(row["location"])))))
+        vcs = make_vcs_by_kind() if may else {}
+        return reading(row, ctx.pack, ctx.fs, str(kb_dir or ctx.kb_dir), vcs, where)
+    except (ValueError, KeyError, OSError):  # a row that cannot be resolved is named by check
+        return None
+
+
+def other_wikis(kb_dir: Path) -> list[tuple[str, Path]]:
+    """(name, folder) of the other wikis of the user's own list that are on this computer."""
+    try:
+        listed = read_list()
+    except ValueError:
+        return []
+    here = Path(kb_dir).resolve()
+    return [(one.name, Path(one.path)) for one in listed if (Path(one.path) / "dumps").is_dir() and Path(one.path).resolve() != here]
 
 
 def make_vcs_by_kind(kb_dir: Path | None = None) -> dict[str, Any]:
@@ -887,6 +973,13 @@ def _validate_pulled_kb(cfg: KBConfig, pack: Pack, clock: Clock) -> Callable[[Pa
     return check
 
 
+def _refused(kb_dir: Path, questions: Sequence[Question], arrived: str = "") -> UntrustedRepositoryError:
+    """The refusal of a wiki, which `anc trust` can then ask about."""
+    refused = UntrustedRepositoryError(refusal(kb_dir, questions, arrived))
+    refused.waits = str(kb_dir.resolve())
+    return refused
+
+
 @in_step("load")
 def load_kb_context(
     kb_arg: str, *, sources: str = "read", unreached: dict[str, str] | None = None, moving: bool = False,
@@ -904,18 +997,18 @@ def load_kb_context(
     kb_dir = Path(kb_arg).resolve()
     works_on(str(kb_dir))
     if linked := linked_folders(kb_dir):  # before anything in the KB is read
-        raise UntrustedRepositoryError(refusal(kb_dir, linked))
+        raise _refused(kb_dir, linked)
     fs = LocalFS(REPO_ROOT)
     clock = SystemClock()
     loader = TomlPackLoader()
     cfg = fs.read_kb_config(str(kb_dir))
     pack_paths = resolve_packs(cfg, kb_dir)
     if waits(_beside_dumps(kb_dir)) and (questions := _about_state(kb_dir)):  # before the sources are read from the dumps
-        raise UntrustedRepositoryError(refusal(kb_dir, questions))
+        raise _refused(kb_dir, questions)
     if open_questions(kb_dir, [], _packs_outside(kb_dir, cfg), git=sources != "skip"):  # all at once, before any remote is asked
-        raise UntrustedRepositoryError(refusal(kb_dir, _open(kb_dir, cfg, sources != "skip")))
+        raise _refused(kb_dir, _open(kb_dir, cfg, sources != "skip"))
     if questions := _about_state(kb_dir):
-        raise UntrustedRepositoryError(refusal(kb_dir, questions))
+        raise _refused(kb_dir, questions)
     pack = open_packs(loader, pack_paths)
     peers = PeersOfThisMachine(
         kb_dir, cfg.identity, cfg.identity_problems, None if cfg.cache == "null" else KeptFacts(default_cache_dir()))
@@ -924,18 +1017,30 @@ def load_kb_context(
                        sealed(cfg.identity.id, session_here()))
     codec.refuse_newer(str(kb_dir / "dumps"))
     store = make_kept_store(cfg, kb_dir, codec)
+    snapshotter: GitWorktreeSnapshotter | None = None  # none: no source is read
     if sources != "skip":
+        snapshotter = GitWorktreeSnapshotter(_warn, validate_kb=_validate_pulled_kb(cfg, pack, clock))
+        _SNAPSHOTTERS.append(snapshotter)
+        # Before any row is read: every question below is then about the rows that this command goes on with.
+        with step("originals"):
+            pulled = snapshotter.pull_kb_repo(str(kb_dir))
+        if snapshotter.kb_pulled:
+            forget()
+            if cfg.cache != "null" and (rows_dir := FolderViewCache(default_cache_dir() / "views", kb_dir, kb_dir).rows_folder()) is not None:
+                let_go(rows_dir / LIVING_DB_NAME)
+            codec.refuse_newer(str(kb_dir / "dumps"))
+        arrived = pulled or "" if snapshotter.kb_pulled else ""
+        if arrived and (linked := linked_folders(kb_dir)):
+            raise _refused(kb_dir, linked, arrived)
         rows = _sources_in(kb_dir, codec.look)
         if questions := open_questions(kb_dir, _local_sources(kb_dir, rows), lessons=_local_sources(kb_dir, rows, lessons=True)):
-            raise UntrustedRepositoryError(refusal(kb_dir, questions))
+            raise _refused(kb_dir, questions, arrived)
     snapshotted: frozenset[str] = frozenset()
     notes: tuple[str, ...] = ()
     read: tuple[tuple[str, str, str], ...] = ()
     branches: tuple[tuple[str, str], ...] = ()
     untracked: frozenset[str] = frozenset()
-    if sources != "skip":
-        snapshotter = GitWorktreeSnapshotter(_warn, validate_kb=_validate_pulled_kb(cfg, pack, clock))
-        _SNAPSHOTTERS.append(snapshotter)
+    if snapshotter is not None:
         with step("originals"):
             plan = snapshot_sources(
                 fs,
@@ -947,16 +1052,11 @@ def load_kb_context(
                 unreached=unreached,
                 nowhere=str(Path(tempfile.gettempdir()).resolve() / f"kag-not-reached-{uuid.uuid4().hex}"),
             )
-        if snapshotter.kb_pulled:
-            forget()
-            if cfg.cache != "null" and (rows_dir := FolderViewCache(default_cache_dir() / "views", kb_dir, kb_dir).rows_folder()) is not None:
-                let_go(rows_dir / LIVING_DB_NAME)
-            codec.refuse_newer(str(kb_dir / "dumps"))
         count("originals", len(plan.names))
         notes, read, branches, untracked = plan.notes, plan.read, plan.branches, plan.untracked
         for note in notes:
             _warn(note)
-        _say_left_out(dict(plan.left), untracked, left_out_at_length)
+        _say_left_out(_of_files_read(dict(plan.left), pack, kb_dir, codec), untracked, left_out_at_length)
         if sources == "read":
             fs = LocalFS(REPO_ROOT, plan.redirects)
             snapshotted = plan.names
@@ -984,13 +1084,19 @@ def load_kb_context(
 
 
 def with_texts_to_build(ctx: KBContext) -> KBContext:
-    """`ctx`, for a command that opened no source and builds the store. A KB that keeps nothing on the machine has its texts nowhere then, so
-    the originals are read for it. Where they cannot be, it is built without them, and the build says which are missing."""
-    if ctx.cfg.cache != "null":
+    """`ctx`, for a command that opened no source and builds the store. Texts that this computer lacks are taken from its older databases;
+    what is missing after that is read from the originals. Where they cannot be, it is built without them, and the build says which."""
+    from kagkit.application.texts_uc import take_older_texts
+
+    def lacking() -> list[Row]:
+        with ctx.codec.look(str(ctx.dump_dir), "chunk") as look:
+            return look.missing_texts()
+
+    if not (rows := lacking()):
         return ctx
-    with ctx.codec.look(str(ctx.dump_dir), "chunk") as look:
-        if not look.missing_texts():
-            return ctx
+    # A wiki that keeps nothing on the machine would lose what is kept here when its sources are read below: the build takes it then.
+    if ctx.cfg.cache != "null" and take_older_texts(ctx.codec, ctx.store, str(ctx.dump_dir), rows, ctx.cfg.personal) and not lacking():
+        return ctx
     try:
         return load_kb_context(str(ctx.kb_dir), unreached={})
     except (SourceUnreachableError, RuntimeError, OSError, ValueError, NotLiving, sqlite3.Error) as exc:

@@ -6,7 +6,7 @@
 
 - 명령은 저장소 폴더에서 실행하고, `<...>`는 자기 값으로 바꿉니다. `test_<이름>.py`는 지금 쓰거나 고친 테스트 파일입니다.
 - 순서와 명령을 처음부터 보려면 [처음 기여하기](contributing/first-contribution.md)를, 고칠 폴더를 찾으려면 [어느 파일을 고치나](contributing/areas.md)를 봅니다.
-- 도우미 스크립트를 쓰기 전에는 [직접 쓰는 스크립트의 규칙](maintainers/scripts.md)(영어)을 읽습니다.
+- 도우미 스크립트를 쓰기 전에는 [직접 쓰는 스크립트의 규칙](https://github.com/ko-itbuddy/anchorwiki/blob/main/docs/maintainers/scripts.md)(영어)을 읽습니다.
 
 ## 테스트를 쓸 때
 
@@ -55,7 +55,7 @@ HOME="$(mktemp -d)" GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=user.useConfigOnly GIT_C
 
 ## 테스트를 돌릴 때
 
-### "실패 0개"가 아니라 "부탁한 수 = 돌린 수 = 통과한 수"를 봅니다
+### "실패 0개"가 아니라 "부탁한 수 = 돌린 수 = 통과한 수"를 봅니다 <!-- lesson:e15fb6 -->
 
 - 할 일: 결과의 `Ran N tests`에서 N이 0이 아닌지, 예상한 수인지 봅니다. 여러 파일을 돌렸으면 부탁한 파일이 모두 통과했는지 셉니다. `tests/verify.py`의 `tests=n/n`은 돌린 수이니 `failed=`도 함께 읽습니다.
 - 이유: 하나도 시작하지 못한 실행도 실패는 0개입니다. Python 3.11에서 아래 명령은 파일이 없는데도 `Ran 0 tests`와 `OK`를 적고 종료 코드 0으로 끝납니다. 3.12부터는 5로 끝납니다.
@@ -108,6 +108,16 @@ uv run --extra map --extra ddl python tests/ready_for_pr.py
 git grep -nE "patch.*load|\.load = |def load\(" -- tests
 ```
 
+### 새 함수는 다음 함수의 데코레이터 위에 넣습니다 <!-- lesson:8f50dc -->
+
+- 할 일: 데코레이터는 함수 바로 위에 `@`로 시작하는 줄입니다. 새 함수는 `def` 줄이 아니라 그 `@` 줄 위에 넣습니다. `locks_dumps`, `in_step`, `cache` 같은 데코레이터를 일부러 붙이거나 떼면 `tests/test_decorators_stay.py`의 목록도 고칩니다.
+- 이유: `@` 줄과 `def` 줄 사이에 넣은 함수가 원래 함수의 데코레이터를 가져갑니다. 그래도 타입 검사와 ruff는 통과합니다. 위키를 여는 함수가 이렇게 데코레이터를 잃은 적이 있습니다.
+- 확인: 아래 테스트가 데코레이터를 잃은 함수와 대신 가져간 함수의 이름을 알려 줍니다.
+
+```bash
+uv run python -m unittest discover -s tests -p test_decorators_stay.py
+```
+
 ### 모든 명령이 읽는 파일에는 새 Python 문법을 조심합니다
 
 - 할 일: 버전 확인보다 먼저 읽히는 파일에는 옛 Python(3.9)도 읽을 수 있는 문법만 씁니다. `scripts/_python.py`와 `scripts/`의 명령 파일이 그렇습니다.
@@ -128,7 +138,7 @@ uv run python -m unittest discover -s tests -p test_old_python.py
 uv run --group dev --extra map --extra ddl tests/test_mypy_errors.py
 ```
 
-### 규칙은 `scripts/`가 아니라 `kagkit/`에 두고, 함수는 100줄을 넘기지 않습니다
+### 규칙은 `scripts/`가 아니라 `kagkit/`에 두고, 함수는 100줄을 넘기지 않습니다 <!-- lesson:f7e040 -->
 
 - 할 일: 판단하는 코드는 `kagkit/domain`이나 `kagkit/application`에 둡니다. `scripts/`는 옵션을 읽고 결과를 보여 주기만 합니다. 긴 함수는 하는 일마다 나눕니다.
 - 이유: 부르는 방향이 모두 맞아도 규칙이 `scripts/`의 긴 함수 안에 들어 있을 수 있습니다. 그러면 다른 명령이 그 규칙을 쓰지 못하고, 같은 규칙을 한 번 더 만들게 됩니다.
@@ -150,7 +160,7 @@ uv run python -m unittest discover -s tests -p test_layers.py
 uv run python -m unittest discover -s tests -p test_keys_stay_hidden.py
 ```
 
-### 저장된 줄을 새 길로 보여 주면 평소 답이 거르는 것을 모두 시험합니다
+### 저장된 줄을 새 길로 보여 주면 평소 답이 거르는 것을 모두 시험합니다 <!-- lesson:7ae044 -->
 
 - 할 일: 가린 값, 반박된 사실, 지운 사실, 원본이 바뀐 사실을 하나씩 지어내 넣고 새 출력에서 어떻게 보이는지 봅니다. 목록의 제목과 묶음의 이름도 봅니다.
 - 이유: 줄은 잘 걸러도 제목이 남을 수 있습니다. 예를 들어 묶음에서 바뀐 함수 `old_price`를 뺐는데, 묶음의 제목은 여전히 `old_price`일 수 있습니다.
@@ -173,7 +183,7 @@ uv run scripts/answer.py --kb examples/shop/kb "환불 가능 기간" > ../after
 git diff --no-index ../before.txt ../after.txt
 ```
 
-### 두 검색을 합치면 한쪽만 실패하는 경우를 시험합니다
+### 두 검색을 합치면 한쪽만 실패하는 경우를 시험합니다 <!-- lesson:93dd90 -->
 
 - 할 일: 한쪽이 오류를 내는 경우와 한쪽이 아무것도 찾지 못한 경우를 따로 시험합니다. 두 검색의 자리를 바꿔 한 번 더 합니다.
 - 이유: 넓은 검색이 실패했을 때 낱말 검색이 이미 찾은 다섯 곳까지 버리면, 사용자는 "없음"이라는 틀린 답을 봅니다.
@@ -185,7 +195,7 @@ git grep -nE "side_effect=|return_value=\[\]" -- tests
 
 ## 사실의 상태를 판단하는 코드를 바꿀 때
 
-### "지금도 맞음, 바뀜, 반박됨"의 기준을 바꾸면 상황으로 테스트를 고릅니다
+### "지금도 맞음, 바뀜, 반박됨"의 기준을 바꾸면 상황으로 테스트를 고릅니다 <!-- lesson:7c7bfc -->
 
 - 할 일: 그런 상태를 만드는 테스트를 찾아 돌립니다. 커밋을 고쳐 쓰거나, 강제로 푸시하거나, 원본을 지우거나, 이름을 바꾸는 테스트입니다.
 - 이유: 판단하는 함수의 이름이 이런 테스트에는 없습니다. 예를 들어 `git commit --amend` 뒤의 답을 보는 테스트는 파일 이름만으로는 찾지 못합니다.
@@ -207,7 +217,7 @@ uv run python -m unittest discover -s tests -p test_missing_folder.py
 
 ## 글의 패턴, 큰 입력, 속도를 다룰 때
 
-### 정규식에는 반복 안의 반복을 넣지 않습니다
+### 정규식에는 반복 안의 반복을 넣지 않습니다 <!-- lesson:4e9e0d -->
 
 - 할 일: `(#+)*`처럼 반복하는 묶음을 다시 반복하지 않습니다. 줄이나 조각을 한 번만 지나가게 씁니다.
 - 이유: 이런 패턴은 맞지 않는 줄에서 모든 나누기를 해 봅니다. `#` 서른 개가 이어진 주석 한 줄에도 몇 분이 걸릴 수 있습니다.
@@ -285,11 +295,11 @@ uv run python -m unittest discover -s tests -p test_fewer_regular_expressions.py
 git -C <공개 프로젝트 폴더> grep -cE "<원본의 표시>"
 ```
 
-### 저장 형식을 바꾸면 옛 프로그램으로 새 위키를 직접 열어 봅니다
+### 저장 형식을 바꾸면 옛 프로그램으로 새 위키를 직접 열어 봅니다 <!-- lesson:a3a847 -->
 
 - 할 일: 새 프로그램으로 만든 위키의 복사본에 옛 버전의 명령을 하나씩 실행합니다. 읽는 명령과 쓰는 명령을 모두 해 봅니다.
 - 이유: `check.py`와 `query.py`는 모르는 형식을 보고 멈추는데, 쓰는 명령 하나는 그대로 진행해 위키를 망가뜨릴 수 있습니다.
-- 확인: "옛 버전은 멈춥니다"라는 말은 실제로 해 본 명령에 대해서만 PR에 적습니다. 먼저 [내 설정을 건드리지 않게](maintainers/scripts.md#try-things-without-your-own-settings) 변수 두 개를 정합니다. 끝나면 원래 폴더로 돌아와 `git worktree remove ../anchorwiki-old`로 폴더를 지웁니다.
+- 확인: "옛 버전은 멈춥니다"라는 말은 실제로 해 본 명령에 대해서만 PR에 적습니다. 먼저 [내 설정을 건드리지 않게](https://github.com/ko-itbuddy/anchorwiki/blob/main/docs/maintainers/scripts.md#try-things-without-your-own-settings) 변수 두 개를 정합니다. 끝나면 원래 폴더로 돌아와 `git worktree remove ../anchorwiki-old`로 폴더를 지웁니다.
 
 ```bash
 git worktree add ../anchorwiki-old v<옛 버전>
@@ -323,11 +333,11 @@ uv run python -m unittest discover -s tests -p test_readme_example.py
 uv run python -m unittest discover -s tests -p test_ready_for_pr.py
 ```
 
-### PR을 볼 때는 테스트의 예외 목록부터 봅니다
+### PR을 볼 때는 테스트의 예외 목록부터 봅니다 <!-- lesson:d93846 -->
 
 - 할 일: 테스트의 예외 목록에 더해진 줄을 먼저 찾습니다. 줄마다 적힌 이유가 사실인지 실행해서 확인합니다. 고칠 점을 적을 때는 어디가 왜 문제인지, 어떻게 고치고 어떻게 확인하는지까지 씁니다.
 - 이유: 새 옵션이 "출력이 없어서" 예외에 들어갔는데 실제로는 줄을 출력한다면, 모든 검사가 초록이어도 아무도 그 출력을 보지 않은 것입니다.
-- 확인: `LEFT_OUT` 같은 목록에 `+`로 더해진 줄을 봅니다. PR의 브랜치를 받기 전에 [먼저 읽을 파일](releasing.md#합치기-전에-읽고-다른-버전에도-합치기)도 확인합니다.
+- 확인: `LEFT_OUT` 같은 목록에 `+`로 더해진 줄을 봅니다. PR의 브랜치를 받기 전에 [먼저 읽을 파일](https://github.com/ko-itbuddy/anchorwiki/blob/main/docs/releasing.md#합치기-전에-읽고-다른-버전에도-합치기)도 확인합니다.
 
 ```bash
 git diff upstream/release/<버전>...HEAD -- tests

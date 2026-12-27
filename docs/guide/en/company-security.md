@@ -32,6 +32,8 @@ This guide separates what AnchorWiki enforces locally from what you must lock do
 3. **Configure corporate certs and verify the hook**: Document any required `UV_SYSTEM_CERTS=1`, `SSL_CERT_FILE`, or `NODE_EXTRA_CA_CERTS` variables for your network, and verify the hook with `anc push_check --status --kb <path>`.
 4. **Define approved AI endpoints**: Write down allowed corporate AI accounts and restricted repositories in your team instructions, and encourage running zero-AI commands (`anc answer`, `anc query`, `anc check`) first.
 
+For a repository on github.com, AnchorWiki also asks `api.github.com` whether there is a new commit, with the token of `gh`. [SECURITY.md](../../../SECURITY.md#githubcom에-직접-묻는-요청) says when, and which token.
+
 ## 4. Troubleshooting
 
 - If `anc push_check --status --kb <path>` reports that the hook is off or conflicts with an existing `pre-push` hook, keep your existing hook and add the printed single line near the top.

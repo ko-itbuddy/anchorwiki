@@ -252,6 +252,13 @@ class InAWiki(_Own):
                 there = "pack:jira-tickets/terms.toml" in {t["evidence"] for t in rows.table("term")}
                 self.assertEqual(there, name != "before kb.toml")
 
+    def test_the_refused_work_log_names_the_command_that_writes_into_it(self) -> None:
+        config = (self.kb / "kb.toml").read_bytes()
+        code, out = self.add("packs/work-log")
+        self.assertEqual((code, (self.kb / "kb.toml").read_bytes()), (1, config), out)
+        self.assertIn("these packs do not go together", out)
+        self.assertRegex(out.splitlines()[-1], r"^The work log is a wiki of its own.*: uv run scripts/log\.py add done ['\"]\[project\] what you did['\"]$")
+
     def test_what_fails_leaves_kb_toml_as_it_was(self) -> None:
         config, dumps = (self.kb / "kb.toml").read_bytes(), self.dumps()
         with mock.patch.object(LivingChange, "keep", side_effect=OSError(28, "No space left on device")):

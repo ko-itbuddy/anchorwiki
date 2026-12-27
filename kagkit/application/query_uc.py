@@ -11,7 +11,7 @@ from typing import Any
 
 from kagkit.application.cache_uc import prune_unservable
 from kagkit.application.fetch_uc import load_fetch_stamp
-from kagkit.application.findings import Made
+from kagkit.application.findings import Made, read_ahead
 from kagkit.application.query_text import PASSAGES, ROWS, ResultText, lines_of_dates, lines_of_filter, lines_of_what_is_missing
 from kagkit.application.running_uc import beside_rows
 from kagkit.application.same_name_uc import names_with_several
@@ -203,6 +203,18 @@ def _drift(wiki: Wiki, so_far: SoFar, args: Args) -> Row:
     return {"kind": "drifts", "items": drifts}
 
 
+def _relations(data: Mapping[str, Any]) -> list[Row]:
+    return list(data["items"] if data.get("kind") == "edges" else data.get("edges", ()))
+
+
+def _rows_in_hand(so_far: SoFar) -> set[str]:
+    """Every row that the results name: listed, at an end of a relation, shown as a source or behind a passage."""
+    data = so_far.results.values()
+    listed = {str(one["id"]) for d in data for one in d.get("items", ()) if "id" in one}
+    ends = {str(e[end]) for d in data for e in _relations(d) for end in ("src", "dst")}
+    return listed | ends | {i for ids in so_far.linked_by.values() for i in ids}
+
+
 def _say_what_is_known(wiki: Wiki, so_far: SoFar, where: Where) -> None:
     """Put at each row, passage and relation of all steps what the searches found out about it."""
     weak, linked_by = so_far.weak, so_far.linked_by
@@ -225,6 +237,8 @@ def _say_what_is_known(wiki: Wiki, so_far: SoFar, where: Where) -> None:
     def excerpt(s: Row) -> Row:
         return dict(s, **so_far.found_how(s["id"]), weak=s["id"] in weak, decision=wiki.decisions.get(s["id"]), undecided=wiki.open_among(linked_by.get(s["id"], set())))
 
+    wiki.nodes.read(e[end] for e in (e for data in so_far.results.values() for e in _relations(data)) for end in ("src", "dst"))
+    read_ahead(wiki.decisions, _rows_in_hand(so_far))
     says = {"nodes": node, "graph": node, "chunks": passage, "sources": excerpt, "edges": relation}
     for data in so_far.results.values():
         if say := says.get(str(data.get("kind"))):
@@ -241,6 +255,10 @@ def _say_what_is_known(wiki: Wiki, so_far: SoFar, where: Where) -> None:
 def _cite(wiki: Wiki, so_far: SoFar) -> None:
     """Every row and passage in the results is cited, also one whose text no step has read."""
     wiki.evidence.read_for(so_far.results.values())
+    wiki.read_newer([
+        *(ev for d in so_far.results.values() if d.get("kind") in ("nodes", "graph") for n in d["items"] for ev in wiki.evidence_of(n["id"])),
+        *(chunk_as_cited(c, wiki.sources) for d in so_far.results.values() if d.get("kind") == "chunks" for c in d["items"]),
+    ])
     for data in so_far.results.values():
         if data.get("kind") in ("nodes", "graph"):
             so_far.citations |= dict.fromkeys(wiki.citation(ev) for n in data["items"] for ev in wiki.evidence_of(n["id"]))
@@ -273,6 +291,9 @@ def _how_good(wiki: Wiki, so_far: SoFar, seeds: list[Row], listing: bool) -> lis
 def _leads(wiki: Wiki, so_far: SoFar, bundle: Mapping[str, Row], shown: Collection[str]) -> list[Row]:
     """Where unreviewed everyday words lead, behind the answer, which is complete by now."""
     leads = so_far.leads
+    wiki.nodes.read(leads)
+    wiki.read_standing([nid for nid in leads if nid not in shown])
+    read_ahead(wiki.decisions, leads)
     behind = sorted(
         (nid for nid in leads if nid in wiki.nodes and nid not in shown and format_row_key("node", (nid,)) not in wiki.refuted),
         key=lambda nid: (not wiki.is_in_force(nid) or place(wiki.decisions.get(nid)) > 1, -leads[nid][0], nid))
@@ -394,13 +415,36 @@ def execute_query(
         table, _, one = key.partition(":")
         return (describe_decision(decisions.get(one)) if table == "node" else "") + item_labels.get(key, "") or None
 
+    def marks_ahead(keys: list[str]) -> None:
+        read_ahead(decisions, [key.partition(":")[2] for key in keys if key.startswith("node:")])
+        read_ahead(item_labels, keys)
+
     def as_shown(results: Mapping[str, Row]) -> dict[str, Row]:
-        return graded(mask_tree(results), refuted, by_person, addresses, wiki.evidence)
+        shown = mask_tree(results)
+        keys = _graded_keys(shown)
+        read_ahead(refuted, keys)
+        read_ahead(by_person, keys)
+        wiki.evidence.read(key for key in keys if key.startswith(("node:", "edge:")))
+        return graded(shown, refuted, by_person, addresses, wiki.evidence)
 
     def recorded(keys: list[str]) -> dict[str, RecordDate]:
         return {} if not with_dates else dates_of(keys, clock.now()) if dates_of else codec.record_dates(dump_dir, keys, clock.now())
 
-    return _answer(wiki, so_far, asked, listing, plan is None, as_shown, Made(mark_of), repository_names(sources), recorded, with_dates, files_on)
+    return _answer(wiki, so_far, asked, listing, plan is None, as_shown, Made(mark_of, marks_ahead), repository_names(sources), recorded, with_dates, files_on)
+
+
+def _graded_keys(results: Mapping[str, Row]) -> list[str]:
+    """The row keys that `graded` asks about."""
+    keys: list[str] = []
+    for data in results.values():
+        kind = data.get("kind")
+        if kind in ("nodes", "graph", "edges"):
+            table = "edge" if kind == "edges" else "node"
+            keys += [row_key_for_row(table, one) for one in data["items"]]
+            keys += [row_key_for_row("edge", e) for e in data.get("edges", ())]
+        elif kind == "sources":
+            keys += [str(one.get("row_key") or "") for one in data["items"]]
+    return keys
 
 
 def _answer(
@@ -428,6 +472,7 @@ def _answer(
     edges = [e for data in parts for e in (data["items"] if data.get("kind") == "edges" else data.get("edges", []))]
     may_be_several = [*out.called, *(str(n["id"]) for n in nodes), *(str(e["dst"]) for e in (*edges, *direct))]
     wiki.evidence.read(format_row_key("node", (i,)) for i in may_be_several)
+    wiki.nodes.read(may_be_several)
     out.several, out.several_unread = names_with_several(may_be_several, wiki.nodes, wiki.pack, wiki.sources, wiki.adapters, wiki.evidence)
     for item, end in (*((n, "id") for n in nodes), *((e, "dst") for e in edges)):
         if item[end] in out.several:

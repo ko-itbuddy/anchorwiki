@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import tomllib
 
 from kagkit.adapters.projection._frontmatter import (
     READERS,
@@ -37,7 +38,7 @@ class ClaudeProjection:
         out: dict[str, str] = {}
         models = parse_models_toml_text(agent_src.get("models.toml", ""))["claude"]
         ignored = parse_skillignore(agent_src.get(".skillignore", ""))
-        off: dict[str, str] = {}
+        off: dict[str, str] = tomllib.loads(agent_src.get("skill_overrides.toml", "")).get("claude", {})
 
         if "instructions.md" in agent_src:
             out["CLAUDE.md"] = (
@@ -57,8 +58,8 @@ class ClaudeProjection:
                 # `disable-model-invocation` stays so; the others a contributor turns on with /skills, for themselves.
                 text = content.replace("\r\n", "\n")
                 out[f".claude/skills/{rel.removeprefix('maintainer/')}"] = text
-                if "\ndisable-model-invocation: true\n" not in text.split("\n---\n")[0] + "\n":
-                    off[rel.split("/")[1]] = "user-invocable-only"
+                if "\ndisable-model-invocation: true\n" not in text.split("\n---\n")[0] + "\n" and rel.split("/")[1] not in off:
+                    raise ValueError(f"agent-src/{rel} is offered to every user: name it in agent-src/skill_overrides.toml")
             elif rel.startswith("agents/") and rel.endswith(".md"):
                 meta, body = parse_frontmatter(content)
                 out[f".claude/{rel}"] = f"{agent_head(rel, meta, models)}{body}\n"

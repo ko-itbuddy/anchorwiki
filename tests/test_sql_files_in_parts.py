@@ -30,7 +30,7 @@ from kagkit.adapters.vcs.dump_history import GitDumpHistory  # noqa: E402
 from kagkit.adapters.vcs.state_folder import journal_question  # noqa: E402
 from kagkit.application import move_format_uc  # noqa: E402
 from kagkit.application.removal_uc import delete_rows, purge_rows, restore_rows  # noqa: E402
-from kagkit.domain.model import DumpFormatError, Rows  # noqa: E402
+from kagkit.domain.model import DEFAULT_FORMAT, DumpFormatError, Rows  # noqa: E402
 from kagkit.domain.peers import ListedKB  # noqa: E402
 from kagkit.domain.redaction import stored_values  # noqa: E402
 from kagkit.domain.row_time import with_merge_attributes  # noqa: E402
@@ -514,9 +514,9 @@ class WritingTest(PartsCase):
 class MoveTest(_Wiki):
     def test_an_older_wiki_moves_straight_into_parts(self) -> None:
         old = {path.stem: path.read_text(encoding="utf-8").splitlines() for path in (self.kb / "dumps").glob("*.sql")}
-        with limit(600), mock.patch.object(move_format_uc, "set_codec", side_effect=OSError("broken off")):
+        with limit(200), mock.patch.object(move_format_uc, "set_codec", side_effect=OSError("broken off")):
             self.assertEqual(self.move()[0], 1)  # the files are exchanged, kb.toml is not written
-        with limit(600):
+        with limit(200):
             code, out, err = self.move()
         self.assertEqual((code, err), (0, ""), out)
         names = files_in(self.kb / "dumps")
@@ -524,7 +524,7 @@ class MoveTest(_Wiki):
         state = said_by_files(str(self.kb / "dumps"))
         self.assertEqual({table: len(old[table]) for table in ("node", "edge")}, {table: len(state.rows.table(table)) for table in ("node", "edge")})
         self.assertEqual(sum(len(path.read_bytes().splitlines()) for name, path in names.items() if table_of(name) == "row_time"), len(old["row_time"]))
-        self.assertEqual(SqlDumpCodec(FORM).check_format(str(self.kb / "dumps")), [])
+        self.assertEqual(SqlDumpCodec(DEFAULT_FORMAT).check_format(str(self.kb / "dumps")), [])
 
 
 class HistoryTest(PartsCase):
@@ -558,7 +558,7 @@ class HistoryTest(PartsCase):
         git(self.files.parent, "init", "-q", "-b", "main")
         self.commit("first")
         history = GitDumpHistory(self.files)
-        lines = {line.text for line in history.now() if line.table == "node"}
+        lines = set((self.files / "node.sql").read_text(encoding="utf-8").splitlines())
         divide(self.files, "node", 1)
         self.commit("second")
         *_, change = history.changes()

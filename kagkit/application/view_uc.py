@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Any
 
 from kagkit.application.breaks_uc import breaks_of
 from kagkit.application.fetch_uc import fetch_sources, load_fetch_stamp
-from kagkit.application.findings import Found, KeepsFindings, Made
+from kagkit.application.findings import Found, KeepsFindings, Made, read_ahead
 from kagkit.application.ingest_uc import chunk_rows, cut_mark
 from kagkit.application.links_uc import view_links
 from kagkit.application.look_uc import places_to_look
@@ -445,7 +445,7 @@ def _opened(
         full=full,
         current=current,
         stale=Found(notes, "stale"),
-        superseded=Made(lambda key: newer.get(key[0], {}).get(str(key[1]))),
+        superseded=Made(lambda key: newer.get(key[0], {}).get(str(key[1])), lambda keys: newer.read(item for item, _ in keys)),
         newer=newer,
         downgraded=Found(notes, "downgraded"),
         refuted=Found(notes, "refuted"),
@@ -745,14 +745,19 @@ def _drifted(view: CheckedView, place: tuple[str, int]) -> tuple[str, str] | Non
     return None if cite is None else (DriftStatus.SUPERSEDED.value, cite)
 
 
+def _drifted_ahead(view: CheckedView, places: list[tuple[str, int]]) -> None:
+    view.stale.read(item for item, _ in places)
+    read_ahead(view.superseded, places)
+
+
 def drift_of(view: CheckedView) -> Made:
     """What is wrong with a piece of evidence, for each that no longer holds as it was recorded: (row, number) -> status."""
-    return Made(lambda place: found[0] if (found := _drifted(view, place)) else None)
+    return Made(lambda place: found[0] if (found := _drifted(view, place)) else None, partial(_drifted_ahead, view))
 
 
 def drift_detail_of(view: CheckedView) -> Made:
     """`drift_of` with the detail: (row, number) -> (status, detail)."""
-    return Made(partial(_drifted, view))
+    return Made(partial(_drifted, view), partial(_drifted_ahead, view))
 
 
 def dates_of(view: CheckedView, codec: DumpCodec, dump_dir: str, keys: Collection[str], now: datetime) -> dict[str, RecordDate]:
@@ -870,7 +875,11 @@ def query_view(
         entries = view.stale.get(f"node:{node_id}")
         return entries[0]["status"] if entries else None
 
-    labels, outdated = Made(label), Made(status_of)
+    def labels_ahead(items: list[str]) -> None:
+        view.stale.read(items)
+        view.refuted.read(items)
+
+    labels, outdated = Made(label, labels_ahead), Made(status_of, lambda ids: view.stale.read(f"node:{i}" for i in ids))
 
     store = view.full if include_stale else view.current
     if where.group:

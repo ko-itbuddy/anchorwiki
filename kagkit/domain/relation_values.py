@@ -12,7 +12,7 @@ from typing import Any
 
 from kagkit.domain.redaction import mask_tree
 
-VALUES_OF_RELATIONS = frozenset({"sqldump-5"})  # the formats whose files can hold them
+VALUES_OF_RELATIONS = frozenset({"sqldump-5", "sqldump-6"})  # the formats whose files can hold them
 COLUMN = "attrs_json"
 WORD = "word"  # the field for what a service calls the link, as `tests` between two tickets
 MOVE = ("the format of this knowledge base has no place for the values of a relation. Move it once, a backup is made first: "

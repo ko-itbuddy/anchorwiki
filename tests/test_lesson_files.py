@@ -18,7 +18,7 @@ from kagkit.adapters.system.file_lock import try_lock  # noqa: E402
 from kagkit.adapters.lesson_change import change_lesson_file, lock_of  # noqa: E402
 from kagkit.domain import lesson_files  # noqa: E402
 from kagkit.domain.lesson_files import (  # noqa: E402
-    WrongLesson, copies, lesson_id, new_lesson, read_lessons, with_lesson, with_one_more_use, with_overruled,
+    MOST_SAID, WrongLesson, lesson_id, new_lesson, read_lessons, with_backing, with_lesson, with_one_more_use, with_overruled,
 )
 from tests.effort import grows_with_the_size_only  # noqa: E402
 
@@ -104,17 +104,6 @@ class TestReading(unittest.TestCase):
             with_lesson("- x\n".encode("utf-16"), new_lesson("a", "b", "2026-12-26"))
 
 
-class TestCopiesInTheLog(unittest.TestCase):
-    def test_a_line_with_the_sentence_of_a_lesson_is_its_copy_whatever_it_says_beside_it(self) -> None:
-        lessons = read_lessons(raw(
-            "- Try a long  week first\n  because: a day was short · 2026-12-14 · used 0\n"
-            "- Take the utc day\n  because: [overruled by 9c01ab] a month was short · 2026-12-15 · used 0\n")).lessons
-        said = {"a": "Try a long week first", "b": " Try  a long week first ", "c": "Take the utc day", "d": "Try a long week", "e": ""}
-        self.assertEqual(copies(said, lessons), {"a": lessons[0].id, "b": lessons[0].id, "c": lessons[1].id})
-        self.assertEqual(copies(said, lessons[1:]), {"c": lessons[1].id})  # the first file is away
-        self.assertEqual(copies(said, ()), {})
-
-
 class TestForeignFiles(unittest.TestCase):
     """Who can write the file decides what stands in it. Steps are counted, no clock is read."""
 
@@ -155,7 +144,7 @@ class TestWriting(unittest.TestCase):
 
     def test_a_text_that_would_be_read_as_something_else_is_refused(self) -> None:
         for sentence, why, more in (
-            ("a", "[overruled by 9c01ab] b", {}), ("a", "b. files: c.py", {}), ("a", "b. 때: c", {}), ("a", "b", {"files": ("c,d.py",)}),
+            ("a", "[overruled by 9c01ab] b", {}), ("a", "[proposed instead of 9c01ab] b", {}), ("a", "b. files: c.py", {}), ("a", "b. 때: c", {}), ("a", "b", {"files": ("c,d.py",)}),
             ("a", "b", {"when": "c. held by: d"}), ("", "b", {}), ("a", " ", {}), ("a" * 301, "b", {}), ("a", "b" * 301, {}),
             ("a", "password=" + "hunter" + "2hunter2", {}),
         ):
@@ -196,6 +185,35 @@ class TestWriting(unittest.TestCase):
                 self.assertEqual(with_overruled(raw(before), other, "77aa10"), raw(before))
                 self._only(before, with_one_more_use(raw(before), one), "used 1\r\n" if "\r" in before else "used 1\n", "used 2\r\n" if "\r" in before else "used 2\n")
                 self._only(before, with_one_more_use(raw(before), other), "used 12 · user", "used 13 · user")
+
+    def test_a_proposal_and_the_words_of_the_user_change_that_line_alone(self) -> None:
+        for name, before in (("unix", FILE), ("windows", FILE.replace("\n", "\r\n")), ("not UTF-8", "\udcff\n" + FILE)):
+            with self.subTest(name):
+                one, other = lesson_id(HOLIDAY), lesson_id(ROUND)
+                proposed = with_backing(raw(before), one, ("0a1b2c",))
+                self._only(before, proposed, "because: 환불", "because: [proposed instead of 0a1b2c] 환불")
+                self._only(before, with_backing(raw(before), other, ("0a1b2c",)), "77aa10] each", "77aa10] [proposed instead of 0a1b2c] each")
+                said = with_backing(proposed, one, (), "달력을\n먼저 보라니까", "2026-12-27")
+                self._only(before, said, "짧았다. files:", '짧았다. 사용자의 말: "달력을 먼저 보라니까" (2026-12-27). files:')
+                self.assertEqual(with_backing(said, one, (), "달력을 먼저 보라니까", "2026-12-28"), said)
+                twice = read_lessons(with_backing(said, one, (), "또 그러네", "2026-12-29")).lessons[0]
+                self.assertEqual(twice.said, '"달력을 먼저 보라니까" (2026-12-27), "또 그러네" (2026-12-29)')
+                self.assertEqual((twice.proposes, twice.of_user, twice.by_user), ((), True, False))
+                self._only(before, with_backing(raw(before), other, (), "once is right", "2026-12-27"),
+                           "(2026-12-01). when:", '(2026-12-01) the user said: "once is right" (2026-12-27). when:')
+
+    def test_a_proposal_that_is_overruled_keeps_both_marks(self) -> None:
+        data = with_overruled(with_backing(raw(FILE), lesson_id(HOLIDAY), ("0a1b2c",)), lesson_id(HOLIDAY), "77aa10")
+        lesson = read_lessons(data).lessons[0]
+        self.assertEqual((lesson.overruled_by, lesson.proposes, lesson.why), (("77aa10",), ("0a1b2c",), "환불 기한이 하루 짧았다"))
+
+    def test_words_that_the_file_would_not_give_back_are_refused(self) -> None:
+        for words in ("no. files: a.py", "아니. 때: 늘", "x" * (MOST_SAID + 1), "password=" + "hunter" + "2hunter2"):
+            with self.subTest(words[:9]), self.assertRaises(WrongLesson):
+                with_backing(raw(FILE), lesson_id(HOLIDAY), (), words, "2026-12-27")
+        for proposes in ((lesson_id(HOLIDAY),), ("no id",)):
+            with self.subTest(proposes), self.assertRaises(WrongLesson):
+                with_backing(raw(FILE), lesson_id(HOLIDAY), proposes)
 
     def test_two_lessons_never_overrule_each_other(self) -> None:
         a, b, c = (new_lesson(text, "why", "2026-12-26") for text in "abc")

@@ -19,8 +19,21 @@ from kagkit.domain.row_hash import row_key_for_row
 _NON_LINKED_TYPES = frozenset({"index", "gap"})
 
 
-def find_orphans(rows: Rows) -> list[str]:
-    """Sorted node IDs (excluding index/gap nodes) that appear in no edge."""
+def is_record(node: Mapping[str, Any], pack: Pack) -> bool:
+    """Whether the pack says that rows of this type are looked up by their fields."""
+    spec = pack.node_types.get(str(node["type"]))
+    return spec is not None and spec.looked_up_by_fields is True
+
+
+def asks_for_links(node: dict[str, Any], pack: Pack) -> bool:
+    """Whether a node needs a neighbour, everyday words and a question: what a person or a model wrote, that a search
+    offers and that somebody asks for in words."""
+    return (str(node["origin"]) != "extract" and str(node["type"]) not in _NON_LINKED_TYPES and is_searchable(node, pack)
+            and not is_record(node, pack))
+
+
+def find_orphans(rows: Rows, pack: Pack | None = None) -> list[str]:
+    """Sorted node IDs (excluding index/gap nodes, and records where `pack` is given) that appear in no edge."""
     linked: set[str] = set()
     for edge in rows.table("edge"):
         linked.add(str(edge["src"]))
@@ -28,7 +41,7 @@ def find_orphans(rows: Rows) -> list[str]:
     return sorted(
         str(node["id"])
         for node in rows.table("node")
-        if str(node["type"]) not in _NON_LINKED_TYPES and str(node["id"]) not in linked
+        if str(node["type"]) not in _NON_LINKED_TYPES and str(node["id"]) not in linked and not (pack and is_record(node, pack))
     )
 
 
@@ -50,9 +63,7 @@ def linking(rows: Rows, pack: Pack, questions: Sequence[Mapping[str, Any]]) -> L
 
     What a program drew (origin `extract`), and what a search never offers, is never asked for links.
     """
-    hand = sorted(
-        str(node["id"]) for node in rows.table("node")
-        if str(node["origin"]) != "extract" and str(node["type"]) not in _NON_LINKED_TYPES and is_searchable(node, pack))
+    hand = sorted(str(node["id"]) for node in rows.table("node") if asks_for_links(node, pack))
     kept = [q for q in questions if q.get("expected")]
     alone = {str(i) for q in kept if q.get("alone") for i in q["expected"]}
     asked = {str(i) for q in kept for i in q["expected"]}

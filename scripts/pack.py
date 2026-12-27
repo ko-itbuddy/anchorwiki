@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import sys
+from collections.abc import Sequence
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -16,11 +17,16 @@ stop_if_too_old("pack", packages=True)  # before an import that such a Python ca
 
 from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
 from kagkit.adapters.fs import LocalFS, with_packs  # noqa: E402
+from kagkit.adapters.program import as_commands_for  # noqa: E402
 from kagkit.application.kb_packs_uc import add_pack, remove_pack  # noqa: E402
 from kagkit.domain.pack_merge import merge_packs  # noqa: E402
+from kagkit.domain.pack_schema import Pack  # noqa: E402
+from kagkit.domain.shell_words import quoted  # noqa: E402
 from scripts._output import plain_output  # noqa: E402
 from scripts._wiring import add_kb_option, load_kb_context, make_first, open_packs, pack_as_written, resolve_pack_path  # noqa: E402
 from kagkit.application.pack_service import create_pack, lint_pack_at, pack_warnings_at  # noqa: E402
+
+_WORK_LOG = "work-log"
 
 
 @plain_output()
@@ -75,6 +81,16 @@ def main(argv: list[str] | None = None) -> int:
     return 2
 
 
+def _merged(parts: Sequence[Pack], new: Pack, loader: TomlPackLoader) -> Pack:
+    try:
+        return merge_packs([*parts, new], loader.catalogue())
+    except ValueError as exc:
+        if _WORK_LOG not in {p.name for p in (*parts, new)}:
+            raise
+        command = as_commands_for(ROOT, f"uv run scripts/log.py add done {quoted('[project] what you did')}")
+        raise ValueError(f"{exc}\nThe work log is a wiki of its own, beside the others. This writes into it from any folder: {command}") from exc
+
+
 def _add(loader: TomlPackLoader, args: argparse.Namespace) -> int:
     try:
         ctx = load_kb_context(args.kb, sources="skip")
@@ -84,7 +100,7 @@ def _add(loader: TomlPackLoader, args: argparse.Namespace) -> int:
             raise ValueError(f"the KB has the pack {new.name!r} already")
         fs = LocalFS(ROOT)
         named = (*fs.read_kb_config(str(kb_dir)).pack, pack_as_written(place, kb_dir))
-        merged = merge_packs([*parts, new], loader.catalogue())
+        merged = _merged(parts, new, loader)
         codec = ctx.codec.checked_by(make_first(ctx.cfg, kb_dir, merged))  # the rows of this write follow the new pack
         done = add_pack(
             fs, codec, ctx.clock, kb_dir=str(kb_dir), dump_dir=str(ctx.dump_dir), merged=merged, renamed=lambda text: with_packs(text, named), apply=args.apply)

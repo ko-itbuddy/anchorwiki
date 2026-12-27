@@ -152,7 +152,7 @@ class AFileThatIsGoneTest(_Wiki):
 
     def test_without_git_a_file_that_nothing_names_is_as_it_was(self) -> None:
         for path in self.files.glob("*.sql"):
-            if path.name != "node.sql":
+            if path.name != "node.sql" and not (path.name.startswith("node_") and path.name != "node_concept.sql"):
                 path.unlink()
         self.assertEqual(len(WikiCodec(clock=CLOCK).read(str(self.files)).table("node")), 3)
         with self.assertRaisesRegex(ValueError, "had rows when it was read last"):  # a database that read them knows better

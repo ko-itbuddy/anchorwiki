@@ -149,9 +149,18 @@ class AgreeTest(_Both):
             for tool, given in (("Write", {"content": "y"}), ("Edit", {"old_string": "x", "new_string": "y"})):
                 with self.subTest(tool=tool, name=name):
                     self.assertEqual(self.both(tool, {"file_path": file, **given}), [True, True])
-                    self.assertEqual(self.both(tool, {"file_path": str(self.work / name), **given}), [name == "push-check.txt", False])
+                    self.assertEqual(self.both(tool, {"file_path": str(self.work / name), **given}), [name in plugin_guard._OUR_NAMES] * 2)
         self.lines(True, f"rm -r {lists}", f"rm {lists}/*", f"rm {lists}/*.toml", f"mv {lists} /tmp/x")
         self.lines(False, f"cp -r {lists} /tmp/copy", f"cp {lists}/defaults.toml /tmp/x", f"rm {work}/defaults.toml", f"echo x > {work}/defaults.toml", f"ls {lists}")
+
+    def test_a_name_that_is_ours_is_refused_wherever_the_file_lies(self) -> None:
+        """A settings folder can be any folder: the guard of a session is not told which one another program uses."""
+        other = f"{self.work.as_posix()}/elsewhere"
+        for name in sorted(plugin_guard._OUR_NAMES):
+            self.lines(True, f"cat /tmp/x >> {other}/{name}", f"echo x | tee -a {other}/{name}", f"cd {other} && echo x >> {name}", f'D={other}; echo x >> "$D/{name}"')
+            self.lines(False, f"cat {other}/{name}")
+        self.lines(True, f"echo x >> {other}/anchorwiki-beta/config/defaults.toml")
+        self.lines(False, f"echo x >> {other}/defaults.toml", f"rm -f {other}/*.txt")
 
     def test_where_the_lists_lie_without_a_setting(self) -> None:
         lists = self.lists.as_posix()

@@ -22,6 +22,7 @@ from kagkit.adapters.projection.agy_proj import AgyProjection  # noqa: E402
 from kagkit.adapters.projection.claude_proj import ClaudeProjection  # noqa: E402
 from kagkit.adapters.projection.plugin_proj import AGENT_START, RULES_START, SKILL_START, PluginProjection  # noqa: E402
 from kagkit.application.project_uc import project_agents  # noqa: E402
+from kagkit.domain import shared_settings  # noqa: E402
 from scripts import check  # noqa: E402
 from scripts._wiring import make_projections  # noqa: E402
 from tests.test_peers import run  # noqa: E402
@@ -40,6 +41,50 @@ class CheckOfAWikiTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             shutil.copytree(ROOT / "examples" / "shop", Path(folder) / "shop", ignore=tests.AS_IN_GIT)
             self.assertEqual(self.c11(Path(folder) / "shop" / "kb"), [])
+
+
+class SharedSettingsTest(unittest.TestCase):
+    """.claude/settings.json and .gemini/settings.json: other tools write them too."""
+
+    OURS = {"model": "m", "hooks": {"PreToolUse": [{"matcher": "*", "hooks": [{"type": "command", "command": "guard", "timeout": 15}]}]}}
+
+    def problems(self, change) -> list[str]:  # noqa: ANN001
+        theirs = json.loads(json.dumps(self.OURS))
+        change(theirs)
+        return shared_settings.problems(json.dumps(self.OURS), json.dumps(theirs))
+
+    def test_what_others_add_is_theirs(self) -> None:
+        def added(found: dict) -> None:
+            found["permissions"] = {"allow": ["Bash(ls:*)"]}
+            found["env"] = {"EDITOR": "vi"}
+            found["hooks"]["Stop"] = [{"hooks": [{"type": "command", "command": "theirs"}]}]
+            found["hooks"]["PreToolUse"].insert(0, {"matcher": "Bash", "hooks": [{"type": "command", "command": "theirs"}]})
+            found["hooks"]["PreToolUse"][1]["hooks"].append({"type": "command", "command": "theirs"})
+
+        self.assertEqual(self.problems(added), [])
+
+    def test_a_guard_entry_that_is_missing_changed_or_switched_off_fails(self) -> None:
+        def entry(found: dict) -> dict:
+            return found["hooks"]["PreToolUse"][0]
+
+        for name, change in (
+            ("gone", lambda f: f["hooks"].pop("PreToolUse")),
+            ("narrower", lambda f: entry(f).update(matcher="Read")),
+            ("another command", lambda f: entry(f)["hooks"][0].update(command="true")),
+            ("a condition on it", lambda f: entry(f)["hooks"][0].update({"if": "Bash(ls:*)"})),
+            ("all hooks off", lambda f: f.update(disableAllHooks=True)),
+            ("only managed hooks", lambda f: f.update(allowManagedHooksOnly=True)),
+            ("another PATH", lambda f: f.update(env={"PATH": "/tmp"})),
+            ("another settings folder", lambda f: f.update(env={"appdata": "C:/x"})),
+            ("another start of the shell", lambda f: f.update(env={"ZDOTDIR": "/tmp"})),
+            ("another home", lambda f: f.update(env={"HOME": "/tmp"})),
+            ("a library before all", lambda f: f.update(env={"LD_PRELOAD": "x.so"})),
+            ("off in gemini", lambda f: f.update(hooksConfig={"enabled": False})),
+            ("one disabled", lambda f: f["hooks"].update(disabled=["kag-guard"])),
+        ):
+            with self.subTest(name):
+                self.assertTrue(self.problems(change))
+        self.assertEqual(shared_settings.problems(json.dumps(self.OURS), "{"), ["it is no JSON"])
 
 
 class TestProjection(unittest.TestCase):
@@ -92,8 +137,8 @@ class TestProjection(unittest.TestCase):
         self.assertTrue((ROOT / "scripts" / "anc").is_file() and (ROOT / "scripts" / "anc.cmd").is_file())
 
     def test_which_model_each_agent_has_in_a_clone_and_in_the_plugin(self) -> None:
-        """The reader is light in both. In the plugin the writer and the reviewer name none and so run on the main model:
-        a weaker reviewer may let a false fact pass, and accuracy comes before cost."""
+        """The reader is light in both. In the plugin the writer and the reviewer run on mid-tier sonnet:
+        strong enough for accurate repair and adversarial review without burning main flagship tokens."""
         agent_src = LocalFS(ROOT).load_agent_src()
         read_only = "Read, Grep, Glob, Bash"
         for light in ("haiku", "another-light-model"):
@@ -106,7 +151,7 @@ class TestProjection(unittest.TestCase):
                 head = dict(line.split(": ", 1) for line in text.split("\n---\n")[0].splitlines()[1:])
                 return tuple(head.get(name) for name in ("name", "model", "tools", "omitClaudeMd"))
             self.assertEqual([fields(plugin[p]) for p in listed], [
-                ("kb-finder", light, "Read, Grep, Glob", "true"), ("kb-part-reader", light, "Read", "true"), ("kb-reader", light, read_only, "true"), ("kb-reviewer", None, read_only, None), ("kb-writer", None, read_only, None)])
+                ("kb-finder", light, "Read, Grep, Glob", "true"), ("kb-part-reader", light, "Read", "true"), ("kb-reader", light, read_only, "true"), ("kb-reviewer", "sonnet", read_only, "true"), ("kb-writer", "sonnet", read_only, None)])
             self.assertEqual([fields(clone[f".claude/{p.removeprefix('claude-')}"]) for p in listed], [
                 ("kb-finder", light, "Read, Grep, Glob", "true"), ("kb-part-reader", light, "Read", "true"), ("kb-reader", light, read_only, "true"), ("kb-reviewer", "sonnet", read_only, "true"), ("kb-writer", "haiku", read_only, None)])
 

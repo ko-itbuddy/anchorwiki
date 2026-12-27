@@ -52,7 +52,7 @@ def add_pack(
             return PackAdded("; ".join(r.format() for r in refused))
         lowered = _lowered(rows, after)
         try:
-            before = fs.read_text(config)
+            before = fs.read_kept(kb_dir, "kb.toml")
             text = renamed(before)
         except ValueError as exc:
             return PackAdded(str(exc))
@@ -98,7 +98,7 @@ def remove_pack(
             return PackRemoved(in_use=tuple(in_use))
         gone = {number for number, (part, _) in numbered(now, rows.table("schema_migration")).items() if part.name == name}
         try:
-            text = renamed(fs.read_text(config))
+            text = renamed(fs.read_kept(kb_dir, "kb.toml"))
         except ValueError as exc:
             return PackRemoved(str(exc))
         unit.take("schema_migration", [(number,) for number in gone])

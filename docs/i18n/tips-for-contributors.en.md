@@ -6,7 +6,7 @@ These are the places where a change to this repository easily goes wrong, sorted
 
 - Run the commands in the folder of the repository and put your own values for `<...>`. `test_<name>.py` is the test file that you are writing or changing.
 - For the whole way with every command, read [Your first contribution](../contributing/first-contribution.en.md). To find the folders of your work, see [Which files to change](../contributing/areas.md).
-- Before you write a helper script, read [Scripts we write for ourselves](../maintainers/scripts.md).
+- Before you write a helper script, read [Scripts we write for ourselves](https://github.com/ko-itbuddy/anchorwiki/blob/main/docs/maintainers/scripts.md).
 
 ## When you write a test
 
@@ -55,7 +55,7 @@ HOME="$(mktemp -d)" GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=user.useConfigOnly GIT_C
 
 ## When you run tests
 
-### Look for "asked for = ran = passed", not for "no failure"
+### Look for "asked for = ran = passed", not for "no failure" <!-- lesson:e15fb6 -->
 
 - Do: In `Ran N tests`, look that N is not 0 and is the number you expect. After several files, count that every file you asked for has passed. In the last line of `tests/verify.py`, `tests=n/n` counts what ran, so read `failed=` too.
 - Why: A run that could not start any test has no failure either. With Python 3.11 the command below names a file that is not there, and still prints `Ran 0 tests` and `OK` and ends with exit code 0. From 3.12 on it ends with 5.
@@ -108,6 +108,16 @@ uv run --extra map --extra ddl python tests/ready_for_pr.py
 git grep -nE "patch.*load|\.load = |def load\(" -- tests
 ```
 
+### Put a new function above the decorator of the next one <!-- lesson:8f50dc -->
+
+- Do: A decorator is a line that begins with `@`, right above a function. Put a new function above that line, not above the `def` line. When you give a function a decorator such as `locks_dumps`, `in_step` or `cache` on purpose, or take one away, change the list in `tests/test_decorators_stay.py` too.
+- Why: A function between the `@` line and the `def` line takes over the decorator of the other one. The type check and ruff still pass. The function that opens a wiki once lost its decorator this way.
+- Check: The test below names the function that lost its decorator and the one that took it.
+
+```bash
+uv run python -m unittest discover -s tests -p test_decorators_stay.py
+```
+
 ### Be careful with new Python syntax in files that every command loads
 
 - Do: In files that are read before the version is checked, use only syntax that an old Python (3.9) can read. These are `scripts/_python.py` and the files of the commands in `scripts/`.
@@ -128,7 +138,7 @@ uv run python -m unittest discover -s tests -p test_old_python.py
 uv run --group dev --extra map --extra ddl tests/test_mypy_errors.py
 ```
 
-### Keep rules in `kagkit/`, not in `scripts/`, and functions within 100 lines
+### Keep rules in `kagkit/`, not in `scripts/`, and functions within 100 lines <!-- lesson:f7e040 -->
 
 - Do: Put code that decides something into `kagkit/domain` or `kagkit/application`. `scripts/` only reads the options and shows the result. Divide a long function by what it does.
 - Why: Even when every import points the right way, a rule can sit inside a long function of `scripts/`. No other command can use it there, so somebody writes the same rule again.
@@ -150,7 +160,7 @@ uv run python -m unittest discover -s tests -p test_layers.py
 uv run python -m unittest discover -s tests -p test_keys_stay_hidden.py
 ```
 
-### When stored rows are shown in a new way, test everything that the normal answer filters
+### When stored rows are shown in a new way, test everything that the normal answer filters <!-- lesson:7ae044 -->
 
 - Do: Invent one row each: with a masked value, refuted, deleted, with a changed original. See what the new output makes of it. Look at titles of lists and names of groups too.
 - Why: The row can be filtered and the title stay. A group may leave out the changed function `old_price` and still be called `old_price`.
@@ -173,7 +183,7 @@ uv run scripts/answer.py --kb examples/shop/kb "환불 가능 기간" > ../after
 git diff --no-index ../before.txt ../after.txt
 ```
 
-### When you join two searches, test that only one of them fails
+### When you join two searches, test that only one of them fails <!-- lesson:93dd90 -->
 
 - Do: Test one search that ends with an error, and separately one that finds nothing. Then change places and do both again.
 - Why: If a wide search fails and takes the five places with it that the search by words had found, the user reads "nothing found", which is wrong.
@@ -185,7 +195,7 @@ git grep -nE "side_effect=|return_value=\[\]" -- tests
 
 ## When you change how the state of a fact is judged
 
-### When the rule for "current, changed, refuted" changes, choose tests by situation
+### When the rule for "current, changed, refuted" changes, choose tests by situation <!-- lesson:7c7bfc -->
 
 - Do: Find and run the tests that bring such a state about: they rewrite a commit, push by force, delete an original or rename it.
 - Why: These tests do not hold the name of the function that judges. A test about the answer after `git commit --amend`, for example, is not found by file names.
@@ -207,7 +217,7 @@ uv run python -m unittest discover -s tests -p test_missing_folder.py
 
 ## When you work on text patterns, large input or speed
 
-### No repeat inside a repeat in a regular expression
+### No repeat inside a repeat in a regular expression <!-- lesson:4e9e0d -->
 
 - Do: Do not repeat a group that repeats itself, such as `(#+)*`. Write the pattern so that it passes over a line or a piece once.
 - Why: On a line that does not match, such a pattern tries every way to cut it. A comment line of thirty `#` can take minutes.
@@ -285,11 +295,11 @@ uv run python -m unittest discover -s tests -p test_fewer_regular_expressions.py
 git -C <folder of the public project> grep -cE "<sign in the original>"
 ```
 
-### When the stored format changes, open a new wiki with the old program
+### When the stored format changes, open a new wiki with the old program <!-- lesson:a3a847 -->
 
 - Do: Make a wiki with the new program and run the commands of the old version on a copy of it, one by one. Try commands that read and commands that write.
 - Why: `check.py` and `query.py` may stop at a format that they do not know while one command that writes goes on and damages the wiki.
-- Check: Write "the old version stops" in the pull request only for commands that you ran. First set two variables so that the trial [does not touch your own settings](../maintainers/scripts.md#try-things-without-your-own-settings). At the end, go back to your folder; `git worktree remove ../anchorwiki-old` removes the folder.
+- Check: Write "the old version stops" in the pull request only for commands that you ran. First set two variables so that the trial [does not touch your own settings](https://github.com/ko-itbuddy/anchorwiki/blob/main/docs/maintainers/scripts.md#try-things-without-your-own-settings). At the end, go back to your folder; `git worktree remove ../anchorwiki-old` removes the folder.
 
 ```bash
 git worktree add ../anchorwiki-old v<old version>
@@ -323,11 +333,11 @@ uv run python -m unittest discover -s tests -p test_readme_example.py
 uv run python -m unittest discover -s tests -p test_ready_for_pr.py
 ```
 
-### In a pull request, look first at the lists of exceptions in the tests
+### In a pull request, look first at the lists of exceptions in the tests <!-- lesson:d93846 -->
 
 - Do: Find the lines that were added to a list of exceptions in the tests. Run the program to see whether the reason given for each line is true. When you ask for a change, say where and why, how to repair it and how to check it.
 - Why: If a new option is excepted "because it prints nothing" and does print rows, every check is green and nobody has looked at that output.
-- Check: Look for lines with `+` in lists such as `LEFT_OUT`. Before you fetch the branch, see [which files to read first](../releasing.md#합치기-전에-읽고-다른-버전에도-합치기) (Korean).
+- Check: Look for lines with `+` in lists such as `LEFT_OUT`. Before you fetch the branch, see [which files to read first](https://github.com/ko-itbuddy/anchorwiki/blob/main/docs/releasing.md#합치기-전에-읽고-다른-버전에도-합치기) (Korean).
 
 ```bash
 git diff upstream/release/<version>...HEAD -- tests

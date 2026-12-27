@@ -50,7 +50,10 @@ _PATH_KEYS = (
     "file_path", "path", "Path", "TargetFile", "AbsolutePath", "absolute_path", "notebook_path", "NotebookPath", "filePath", "SearchPath",
     "dir_path", "paths", "Paths", "files",
 )
-_LISTS = frozenset({"knowledge-bases.toml", "trusted-folders.txt", "search-folders.txt", "defaults.toml", "push-check.txt", "work-log.toml", "auto-pull.toml", "auto-commit.toml", "lesson-places.json"})
+_LISTS = frozenset({"knowledge-bases.toml", "trusted-folders.txt", "search-folders.txt", "defaults.toml", "push-check.txt", "work-log.toml", "auto-pull.toml", "auto-commit.toml", "auto-repair.toml", "waiting-for-trust.txt", "lesson-places.json", "lesson-places-apart.json"})
+# Of those, the names that are ours alone: such a file is refused wherever it lies, for the folder of the settings can be any folder.
+# The other two are common names: they count below a folder that is named after AnchorWiki.
+_OUR_NAMES = _LISTS - {"defaults.toml", "work-log.toml"}
 _SHIM = "anchorwiki shim"
 _PUSH_CHECK = "AnchorWiki push check"
 _WINDOWS = os.name == "nt"
@@ -73,6 +76,8 @@ _LOG_BY_HAND = (
     "{} is a day of the user's work log; an AI does not change it by hand, because nobody could tell its lines from the user's own. "
     "Add a line with: anc log add TYPE '[project] text' (uv run scripts/log.py add in a clone). A line that is wrong is for the user to change")
 _LOG_PERSON = "a work log is made, confirmed and left to run by itself by a person only: ask the user to run this command in their own terminal window"
+_AUTO_PERSON = "auto-commit and auto-pull are switched on by a person only: ask the user to run this command in their own terminal window"
+_REPAIR_PERSON = "whether update repairs by itself is changed by a person only: ask the user to run this command in their own terminal window"
 _SELF_PERSON = "whether AnchorWiki installs new versions by itself is turned on by a person only: ask the user to run this command in their own terminal window"
 _KEYS = "{} is a file of keys or passwords; it is not read by an AI. Ask the user for the one thing you need to know from it"
 
@@ -153,8 +158,11 @@ def _by_hand(path: str, cwd: str, whole: bool = False) -> str | None:
                 return _LOG_BY_HAND.format(place)
         if whole and _is_ours(place):
             return _BY_HAND.format(place, place) + "; to take a whole knowledge base away, let the user do it"
+        name = place.name.lower()
+        if name in _OUR_NAMES or name in _LISTS and any("anchorwiki" in part.lower() for part in place.parts[-3:-1]):
+            return _CHOSEN.format(place)
         for own in _both_ways(str(_settings_dir()), cwd):
-            if place.parent == own and place.name.lower() in _LISTS or whole and place == own:
+            if place.parent == own and name in _LISTS or whole and place == own:
                 return _CHOSEN.format(place)
     return None
 
@@ -997,7 +1005,10 @@ class _Shell:
         for path in self.spelled(words[0]):
             if name == "anc" and "/" not in path:
                 return self._shim(words[1:])
-            return self._named(_both_ways(path, self.cwd)[-1], words[1:])
+            file = _both_ways(path, self.cwd)[-1]
+            if name in ("anc", "anc.cmd") and _SHIM in _text(file)[:300]:  # the start script, named by its path
+                return (words[1], words[2:]) if words[1:] else None
+            return self._named(file, words[1:])
         return None
 
     @staticmethod
@@ -1108,6 +1119,18 @@ def _option(given: list[str], option: str, shortest: int) -> list[str]:
     return found
 
 
+def _not_the_value_of(given: list[str], options: tuple[str, ...]) -> list[str]:
+    """The words but these options and what stands after them: a folder may be a variable or be called "on"."""
+    left, skip = [], False
+    for word in given:
+        said, equals, _ = word.partition("=")
+        ours = len(said) > 2 and any(option.startswith(said) for option in options)
+        if not (skip or ours):
+            left.append(word)
+        skip = ours and not equals and not skip
+    return left
+
+
 def _varies(word: str) -> bool:
     """Whether a variable stands in the word, or what another command prints."""
     return "`" in word or any(not after or after[0].isalnum() or after[0] in "_{(@*" for after in word.split("$")[1:])
@@ -1135,6 +1158,23 @@ def _answers(command: str, given: list[str]) -> str | None:
         return _LOG_PERSON
     if command == "self" and given[:2] == ["auto", "on"]:
         return _SELF_PERSON
+    if command == "auto_commit":
+        action = _not_the_value_of(given, ("--repo", "--folder"))
+        if any(map(_varies, action)):
+            return _WRITE_IT_OUT
+        if "on" in action:
+            return _AUTO_PERSON
+    if command == "fetch":
+        if any(map(_varies, [*_not_the_value_of(given, ("--kb",)), *_option(given, "--auto-pull", 3)])):
+            return _WRITE_IT_OUT
+        if "on" in _option(given, "--auto-pull", 3):
+            return _AUTO_PERSON
+    if command == "update":
+        repair = _option(given, "--repair-auto", 3)
+        if any(map(_varies, [*_not_the_value_of(given, ("--kb", "--let-documents-go")), *repair])):
+            return _WRITE_IT_OUT
+        if {"on", "off"} & set(repair):  # `list` only shows
+            return _REPAIR_PERSON
     if command == "push_check" and ("--off" in given or _option(given, "--not-public", 5)):
         return _PUSH
     return None

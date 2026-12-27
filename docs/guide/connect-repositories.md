@@ -157,4 +157,54 @@ AI에게는 "다른 위키랑 연결해 줘"라고 말하면 됩니다. 이을 �
 
 상대 항목이 바뀌거나 없어지면 답에 `changed`나 `gone`으로 나오고 `check.py`가 실패합니다. 내용을 확인한 뒤 `link.py add`를 다시 실행하면 지금 내용으로 맞춰집니다. 상대 위키가 내 컴퓨터에 없으면 `unchecked`로 나옵니다. 직접 잇는 방법은 [참고 문서](../reference.md)에 있습니다.
 
+## 6. GitHub 이슈와 PR 가져오기
+
+이슈, PR, 마일스톤, Discussion, Projects의 글을 위키에서 찾고 원본 링크와 함께 답하게 합니다. 코드 저장소를 등록하는 것과는 따로입니다.
+
+먼저 터미널에서 `gh auth login`으로 GitHub에 로그인합니다. `gh`가 없으면 환경 변수 `GITHUB_TOKEN`에 토큰을 설정합니다. 토큰을 AI와의 대화에 붙여 넣지 마세요. 요청은 `github.com`과 `GH_HOST`에 적은 서버로만 보냅니다.
+
+먼저 `packs/github-projects` 팩을 추가해 `design` 소스 종류를 쓸 수 있게 하고, 가져온 글을 담을 폴더를 위키 저장소에 만들어 한 번만 등록합니다.
+
+```bash
+uv run scripts/pack.py add packs/github-projects --kb ../team-wiki/kb
+mkdir -p ../team-wiki/github
+uv run scripts/add_source.py github ../github --kind design --kb ../team-wiki/kb
+```
+
+가져오는 명령은 하나이고, 한 번에 한 항목을 가져옵니다.
+
+```bash
+uv run scripts/connect.py github sync 'https://github.com/<소유자>/<저장소>/issues/<번호>' --kb ../team-wiki/kb --source github
+```
+
+PR은 주소의 `issues` 자리가 `pull`, 마일스톤은 `milestone`, Discussion은 `discussions`입니다. Projects는 `https://github.com/orgs/<조직>/projects/<번호>`처럼 적습니다.
+
+가져온 파일을 커밋한 뒤 위키에 반영합니다. 커밋한 내용만 읽습니다.
+
+```bash
+git -C ../team-wiki add github kb
+git -C ../team-wiki commit -m "GitHub 이슈 가져오기"
+uv run scripts/update.py --kb ../team-wiki/kb
+```
+
+**어디에 무엇이 남나**
+
+- 가져온 글은 `team-wiki/github/`에 항목마다 파일 하나(`gh-<소유자>-<저장소>-issue-<번호>.unit.md`)로 남습니다. 커밋하면 위키 저장소를 읽을 수 있는 사람이 모두 이 글을 읽습니다. 비공개 이슈를 공개 저장소에 올리지 마세요.
+- 위키의 `kb/dumps/`에는 어느 파일의 어디인지만 적고 글은 옮겨 적지 않습니다. 검색에 쓰는 글은 내 컴퓨터의 데이터베이스에 있습니다.
+- 토큰은 AnchorWiki가 저장하지 않습니다.
+- 댓글의 글은 가져오지 않습니다. 이슈에 댓글이 있으면 `WARN` 줄로 개수를 알려 줍니다. PR의 리뷰는 판정만, Project는 처음 50개 항목의 번호와 제목만 가져옵니다. 키처럼 보이는 글이 있는 항목은 저장하지 않고 `refused` 줄로 알려 줍니다.
+
+원본이 바뀌면 같은 `sync` 명령을 다시 실행하고 커밋한 뒤 `update.py`를 실행합니다.
+
+**되돌리기**
+
+항목 하나를 빼려면 그 파일을 지우고 커밋한 뒤 `update.py`를 실행합니다(폴더에 다른 파일이 남아 있을 때만 됩니다; 마지막 파일이었다면 `update.py`가 빈 폴더를 거부(종료 코드 4)하므로 아래처럼 소스를 뺍니다). 모두 빼려면 소스를 뺍니다. 첫 줄은 빠질 것을 보여 주기만 합니다.
+
+```bash
+uv run scripts/add_source.py github --remove --kb ../team-wiki/kb
+uv run scripts/add_source.py github --remove --apply --kb ../team-wiki/kb
+```
+
+`team-wiki/github/`의 파일은 남으므로 직접 지우고 커밋합니다. git 이력에는 지난 글이 남습니다. GitHub 로그인까지 끝내려면 `gh auth logout`을 실행합니다.
+
 다음: [빈 곳 채우기](fill-gaps.md)

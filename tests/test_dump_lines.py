@@ -15,7 +15,7 @@ import tests  # noqa: E402, F401 - settings of its own
 from kagkit.adapters.codec import sqldump  # noqa: E402
 from kagkit.adapters.store import dump_lines  # noqa: E402
 from kagkit.domain import tsid  # noqa: E402
-from kagkit.domain.model import DEFAULT_FORMAT, DUMP_FORMATS, TABLE_SPECS, DumpFormatError  # noqa: E402
+from kagkit.domain.model import DUMP_FORMATS, TABLE_SPECS, DumpFormatError  # noqa: E402
 from tests.living_codec import example_rows  # noqa: E402
 
 EXAMPLES = sorted(path for path in (ROOT / "examples").rglob("*.sql") if path.parent.name == "dumps")
@@ -143,13 +143,21 @@ class SameAsSqldumpTest(unittest.TestCase):
 
     def test_the_examples_have_the_same_rows_and_bytes(self) -> None:
         self.assertGreaterEqual(len({path.parent for path in EXAMPLES}), 2)
-        for path in EXAMPLES:
-            with self.subTest(path=path.relative_to(ROOT).as_posix()):
-                whole = self.the_same(path.stem, path.read_bytes().replace(b"\r\n", b"\n"), DEFAULT_FORMAT)
-                if path.stem == "chunk":
-                    texts = {c["chunk_id"]: c["text"] for c in example_rows(path.parents[2].name).table("chunk")}
-                    lines = dump_lines.lines_of("chunk", [{**row, "text": texts[row["chunk_id"]]} for row in whole])
-                    self.the_same("chunk", dump_lines.file_of(lines), dump_lines.WITH_TEXT)
+        for ex in sorted({path.parents[2].name for path in EXAMPLES}):
+            rows = example_rows(ex)
+            nxt = 1
+            for table in dump_lines.COLUMNS:
+                if table not in TABLE_SPECS:
+                    continue
+                items = rows.table(table)
+                whole = [{**row, "uid": tsid.to_text(nxt + i)} for i, row in enumerate(items)]
+                nxt += len(items)
+                with self.subTest(example=ex, table=table):
+                    no_text = dump_lines.file_of(dump_lines.lines_of(table, whole, "sqldump-5"))
+                    self.the_same(table, no_text, "sqldump-5")
+                    if table == "chunk":
+                        lines = dump_lines.lines_of("chunk", whole, dump_lines.WITH_TEXT)
+                        self.the_same("chunk", dump_lines.file_of(lines), dump_lines.WITH_TEXT)
 
     def the_same(self, table: str, data: bytes, form: str) -> list[dict[str, Any]]:
         """Both readers say the same of this file, and its rows give the same bytes. Returns them with their numbers."""

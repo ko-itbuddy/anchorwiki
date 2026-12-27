@@ -25,6 +25,7 @@ import tests  # noqa: E402, F401 - settings of its own
 from kagkit import __version__  # noqa: E402
 from kagkit.adapters.peers import list_file, read_list  # noqa: E402
 from kagkit.adapters.program import program_line  # noqa: E402
+from kagkit.adapters.vcs.trust import make_settings_dir  # noqa: E402
 from kagkit.adapters.which_kb import WhichKBError, choose, defaults_file, read_defaults  # noqa: E402
 from scripts import add_source, anc, answer, ask, build, cache, check, delete, default, init, peers, query, record, update  # noqa: E402
 
@@ -157,7 +158,8 @@ class TestDefault(_Settings):
         self.go(self.top / "repo" / "src" / "deep")
         self.assertEqual(choose(None, True), str(far))  # not a repository: nobody says that they belong together
         (self.top / "repo" / ".git").mkdir()
-        self.assertEqual((choose(None, True), choose(None, True).why), (str(near), "the KB of this folder"))
+        found = choose(None, True)
+        self.assertEqual((found, found.label, found.why), (str(near), "near", "the KB of this folder"))
         inner = self.top / "repo" / "vendor" / "lib"
         (inner / ".git").mkdir(parents=True)
         self.go(inner)
@@ -166,7 +168,13 @@ class TestDefault(_Settings):
         self.assertEqual(choose(None, True), str(near))
         self.go(self.top / "repo")
         found = choose(None, True)
-        self.assertEqual((found, found.why), ("kb", ""))  # the folder that lies here, and nothing is said about it
+        self.assertEqual((found, found.label, found.why), ("kb", "near", "the KB of this folder"))
+        self.assertEqual((choose(None, False), choose(None, False).label), ("kb", "kb"))  # who writes gets the folder as it was
+        self.ok(peers, "remove", "near")
+        found = choose(None, True)
+        self.assertEqual((found, found.label, found.why), ("kb", "kb", ""))  # not listed: nothing is said about it
+        list_file().write_text("not toml", encoding="utf-8")
+        self.assertEqual(choose(None, True).label, "kb")  # who stands in the folder needs no list
 
     def test_never_above_the_home_folder(self) -> None:
         self.kb("kb")
@@ -193,12 +201,30 @@ class TestDefault(_Settings):
         for wrong in (("nobody",), ("./kb",), ("--here",), ("shop", "--none")):
             self.assertEqual(run(default, *wrong)[0], 2, wrong)
 
+    def test_a_kb_that_leaves_the_list_is_no_default_any_more(self) -> None:
+        self.kb("a/kb", "shop")
+        books = self.kb("b/kb", "books")
+        self.ok(default, "shop")
+        self.ok(default, "books", "--here")
+        self.assertIn(f"books was your default in {self.top / 'empty'}", self.ok(peers, "remove", "books"))
+        self.assertEqual((read_defaults().everywhere, read_defaults().here), ("shop", {}))
+        self.assertEqual(choose(None, True).label, "shop")
+        self.ok(peers, "add", str(books))
+        said = self.ok(peers, "remove", "shop")
+        self.assertIn("shop was your default, and that was taken back", said)
+        self.assertIn("uv run scripts/anc.py default <name>", said)
+        self.assertEqual(read_defaults().everywhere, "")
+        with self.assertRaisesRegex(WhichKBError, "^say which KB"):
+            choose(None, True)
+        self.assertNotIn("default", self.ok(peers, "remove", "books"))
+
     def test_a_default_that_is_no_longer_there_is_said(self) -> None:
         self.kb("a/kb", "shop")
         self.kb("b/kb", "books")
-        self.ok(default, "shop")
-        self.ok(peers, "remove", "shop")
-        with self.assertRaisesRegex(WhichKBError, "your default.*shop is not on your list.*anc.py default"):
+        make_settings_dir()
+        defaults_file().touch(mode=0o600)  # as `anc default` leaves it: one that others can write is not believed
+        defaults_file().write_text("default = 'gone'\n", encoding="utf-8")
+        with self.assertRaisesRegex(WhichKBError, "your default: gone is not on your list .*anc.py default <name>. .*anc.py default --none$"):
             choose(None, True)
         for broken in ("not toml", "default = 3\n", "default = 'shop'\nhere = 1\n", "[here]\n'relative' = 'shop'\n"):
             defaults_file().write_text(broken, encoding="utf-8")
@@ -235,8 +261,19 @@ class TestCommands(_Settings):
         self.assertEqual(self.ok(answer, asked).splitlines()[0], "KB: shop (default)")
         self.assertEqual(self.ok(query, asked).splitlines()[0], "KB: shop (default)")
 
+    def test_a_listed_kb_has_one_name_from_every_folder(self) -> None:
+        shop, asked = self.question()
+        self.ok(default, "shop")
+        for args in (("init", "-q"), ("add", "-A"), ("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "wiki")):
+            subprocess.run(["git", "-C", str(shop.parent), *args], check=True, capture_output=True)
+        for folder, why in ((self.top / "empty", "default"), (shop.parent, "the KB of this folder"), (shop.parent / "src", "the KB of this folder")):
+            self.go(folder)
+            for command in (answer, query, ask):
+                self.assertEqual(self.ok(command, asked).splitlines()[0], f"KB: shop ({why})")
+
     def test_what_0_2_0_wrote_looks_as_it_did(self) -> None:
         shop, asked = self.question()
+        self.ok(peers, "remove", "shop")
         self.go(shop.parent)
         for command in (answer, query):
             for args in ((), ("--kb", "kb"), ("--kb", str(shop))):

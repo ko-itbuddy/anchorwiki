@@ -31,6 +31,7 @@ from kagkit.adapters.store.sync import compare  # noqa: E402
 from kagkit.domain.faults import RowsRefused  # noqa: E402
 from kagkit.domain.record_date import all_times  # noqa: E402
 from kagkit.ports.protocols import Attach  # noqa: E402
+from tests.living_codec import format_of  # noqa: E402
 from kagkit.domain.model import DEFAULT_FORMAT  # noqa: E402
 from scripts import record  # noqa: E402
 from tests.living_codec import example_rows, LivingCodec, WikiCodec  # noqa: E402
@@ -140,7 +141,7 @@ class RowsFirstTest(unittest.TestCase):
         with mock.patch.object(Writing, "commit", full):
             self.add(node("fn.new::a"))
         self.assertIn(b"fn.new::a", self.bytes()["node.sql"])
-        self.assertEqual(self.bring_up(), "changed")  # it was taken back there, and the next command brings it up
+        self.assertEqual(self.bring_up(), "whole" if format_of(str(self.files)) == "sqldump-6" else "changed")  # it was taken back there, and the next command brings it up
         self.same()
 
     def test_a_damaged_database_stops_no_write(self) -> None:

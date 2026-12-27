@@ -1,47 +1,895 @@
 {
-"build_info": {"checks": 0, "columns": "key:TEXT!* value:TEXT!", "indexes": ["pk key unique"], "kind": "table without rowid strict", "refers": []},
-"chunk_fts": {"checks": 0, "columns": "title: body:", "indexes": [], "kind": "virtual", "refers": []},
-"chunk_fts_key": {"checks": 0, "columns": "docid:INTEGER* chunk_id:TEXT! document:INTEGER!", "indexes": ["chunk_fts_key_by_document document", "chunk_fts_key_by_id chunk_id"], "kind": "table strict", "refers": []},
-"chunk_node_row": {"checks": 1, "columns": "uid:INTEGER* chunk:INTEGER! node:INTEGER! origin:TEXT! confidence:TEXT!", "indexes": ["chunk_node_by_node node,chunk", "u chunk,node unique"], "kind": "table strict", "refers": ["chunk>chunk_row.uid NO ACTION", "confidence>vocab_confidence.key NO ACTION", "node>node.uid NO ACTION", "origin>vocab_origin.key NO ACTION"]},
-"chunk_node_rule": {"checks": 0, "columns": "chunk_id:TEXT!* node_id:TEXT!* matched_literal:TEXT!", "indexes": ["chunk_node_rule_by_node node_id,chunk_id", "pk chunk_id,node_id unique"], "kind": "table without rowid strict", "refers": []},
-"chunk_row": {"checks": 3, "columns": "uid:INTEGER* chunk_id:TEXT! source:INTEGER! locator_json:TEXT! anchor_json:TEXT! parent:INTEGER text:TEXT", "indexes": ["chunk_by_doc source,(made)", "chunk_by_parent parent", "chunk_without_text source partial", "u chunk_id unique"], "kind": "table strict", "refers": ["parent>chunk_row.uid NO ACTION", "source>source.uid NO ACTION"]},
-"concept": {"checks": 3, "columns": "uid:INTEGER* key:TEXT! phrase:TEXT! confidence:TEXT!", "indexes": ["concept_by_phrase phrase", "u key unique"], "kind": "table strict", "refers": ["confidence>vocab_confidence.key NO ACTION"]},
-"concept_name": {"checks": 0, "columns": "name:TEXT!* concept:TEXT!*", "indexes": ["concept_name_by_length (made)", "pk name,concept unique"], "kind": "table without rowid strict", "refers": []},
-"concept_rel_row": {"checks": 1, "columns": "uid:INTEGER* src:INTEGER! rel:TEXT! dst:INTEGER! evidence:TEXT! confidence:TEXT!", "indexes": ["concept_rel_by_dst dst", "u src,rel,dst unique"], "kind": "table strict", "refers": ["confidence>vocab_confidence.key NO ACTION", "dst>concept.uid NO ACTION", "rel>vocab_concept_rel.key NO ACTION", "src>concept.uid NO ACTION"]},
-"document": {"checks": 0, "columns": "no:INTEGER* path:TEXT!", "indexes": ["document_by_path path unique"], "kind": "table strict", "refers": []},
-"document_letters": {"checks": 0, "columns": "letters:TEXT!* document:INTEGER!*", "indexes": ["pk letters,document unique"], "kind": "table without rowid strict", "refers": []},
-"edge_row": {"checks": 3, "columns": "uid:INTEGER* src:INTEGER! rel:TEXT! dst:INTEGER! origin:TEXT! confidence:TEXT! attrs_json:TEXT", "indexes": ["edge_by_dst dst,rel", "u src,rel,dst unique"], "kind": "table strict", "refers": ["confidence>vocab_confidence.key NO ACTION", "dst>node.uid NO ACTION", "origin>vocab_origin.key NO ACTION", "rel>vocab_rel.key NO ACTION", "src>node.uid NO ACTION"]},
-"evidence_row": {"checks": 3, "columns": "uid:INTEGER* item:INTEGER! seq:INTEGER! kind:TEXT! source:INTEGER! locator_json:TEXT! anchor_json:TEXT!", "indexes": ["evidence_by_source source", "u item,seq unique"], "kind": "table strict", "refers": ["item>item.uid NO ACTION", "kind>vocab_evidence_kind.key NO ACTION", "source>source.uid NO ACTION"]},
-"former_name_row": {"checks": 1, "columns": "uid:INTEGER* name:TEXT! node:INTEGER!", "indexes": ["former_name_by_node node", "u name,node unique"], "kind": "table strict", "refers": ["node>node.uid NO ACTION"]},
-"group_member": {"checks": 0, "columns": "grp:TEXT!* no:INTEGER!*", "indexes": ["group_member_by_row no,grp", "pk grp,no unique"], "kind": "table without rowid strict", "refers": []},
-"group_row": {"checks": 0, "columns": "no:INTEGER* id:TEXT! words:INTEGER!", "indexes": ["u id unique"], "kind": "table strict", "refers": []},
-"group_size": {"checks": 0, "columns": "grp:TEXT!* members:INTEGER!", "indexes": ["pk grp unique"], "kind": "table without rowid strict", "refers": []},
-"group_word": {"checks": 0, "columns": "word:TEXT!* no:INTEGER!*", "indexes": ["pk word,no unique"], "kind": "table without rowid strict", "refers": []},
-"item": {"checks": 0, "columns": "uid:INTEGER* row_key:TEXT!", "indexes": ["u row_key unique"], "kind": "table strict", "refers": []},
-"known_word": {"checks": 0, "columns": "no:INTEGER* word:TEXT! pairs:INTEGER!", "indexes": ["known_word_by_word word unique"], "kind": "table strict", "refers": []},
-"node": {"checks": 3, "columns": "uid:INTEGER* id:TEXT! type:TEXT! label:TEXT! summary:TEXT! attrs_json:TEXT! origin:TEXT! confidence:TEXT!", "indexes": ["node_by_label label", "node_by_type type,confidence", "u id unique"], "kind": "table strict", "refers": ["confidence>vocab_confidence.key NO ACTION", "origin>vocab_origin.key NO ACTION", "type>vocab_node_type.key NO ACTION"]},
-"node_attr": {"checks": 0, "columns": "field:TEXT!* node_id:TEXT!* val:ANY!", "indexes": ["node_attr_by_val field,val", "pk field,node_id unique"], "kind": "table without rowid strict", "refers": []},
-"node_concept_row": {"checks": 1, "columns": "uid:INTEGER* node:INTEGER! concept:INTEGER! evidence:TEXT! confidence:TEXT!", "indexes": ["node_concept_by_concept concept", "u node,concept unique"], "kind": "table strict", "refers": ["concept>concept.uid NO ACTION", "confidence>vocab_confidence.key NO ACTION", "node>node.uid NO ACTION"]},
-"node_fts": {"checks": 0, "columns": "id_tokens: label: summary: words:", "indexes": [], "kind": "virtual", "refers": []},
-"node_fts_key": {"checks": 0, "columns": "docid:INTEGER* id:TEXT!", "indexes": ["node_fts_key_by_id id"], "kind": "table strict", "refers": []},
-"node_name": {"checks": 0, "columns": "name:TEXT!* node_id:TEXT!*", "indexes": ["pk name,node_id unique"], "kind": "table without rowid strict", "refers": []},
-"node_review": {"checks": 0, "columns": "node_id:TEXT!* verdict:TEXT!*", "indexes": ["pk verdict,node_id unique"], "kind": "table without rowid strict", "refers": []},
-"node_source": {"checks": 0, "columns": "source:TEXT!* node_id:TEXT!*", "indexes": ["pk source,node_id unique"], "kind": "table without rowid strict", "refers": []},
-"review_row": {"checks": 2, "columns": "uid:INTEGER* item:INTEGER! round:INTEGER! verdict:TEXT! row_sha256:TEXT! reason:TEXT! reviewer_checklist_version:TEXT! reviewed_at:TEXT!", "indexes": ["u item,round unique"], "kind": "table strict", "refers": ["item>item.uid NO ACTION", "verdict>vocab_verdict.key NO ACTION"]},
-"row_time": {"checks": 1, "columns": "uid:INTEGER* created_at:TEXT updated_at:TEXT elsewhere:INTEGER!", "indexes": [], "kind": "table strict", "refers": ["uid>item.uid CASCADE"]},
-"said_fts": {"checks": 0, "columns": "words:", "indexes": [], "kind": "virtual", "refers": []},
-"schema_migration": {"checks": 1, "columns": "uid:INTEGER* version:TEXT! pack:TEXT! applied_at:TEXT! sha256:TEXT!", "indexes": ["u version unique"], "kind": "table strict", "refers": []},
-"source": {"checks": 2, "columns": "uid:INTEGER* name:TEXT! kind:TEXT! location:TEXT! main_branch:TEXT settings_json:TEXT!", "indexes": ["u name unique"], "kind": "table strict", "refers": ["kind>vocab_evidence_kind.key NO ACTION"]},
-"syncing": {"checks": 0, "columns": "n:INTEGER*", "indexes": [], "kind": "table strict", "refers": []},
-"term_row": {"checks": 3, "columns": "uid:INTEGER* term:TEXT! concept:INTEGER! origin:TEXT! evidence:TEXT! confidence:TEXT!", "indexes": ["term_by_concept concept", "u term,concept unique"], "kind": "table strict", "refers": ["concept>concept.uid NO ACTION", "confidence>vocab_confidence.key NO ACTION", "origin>vocab_origin.key NO ACTION"]},
-"term_rule": {"checks": 0, "columns": "term:TEXT!* node_id:TEXT!* rule_kind:TEXT!*", "indexes": ["pk term,node_id,rule_kind unique"], "kind": "table without rowid strict", "refers": []},
-"vocab_concept_rel": {"checks": 0, "columns": "key:TEXT!*", "indexes": ["pk key unique"], "kind": "table without rowid strict", "refers": []},
-"vocab_confidence": {"checks": 0, "columns": "key:TEXT!*", "indexes": ["pk key unique"], "kind": "table without rowid strict", "refers": []},
-"vocab_evidence_kind": {"checks": 1, "columns": "key:TEXT!* adapter:TEXT! locator_schema_json:TEXT!", "indexes": ["pk key unique"], "kind": "table without rowid strict", "refers": []},
-"vocab_evidence_type": {"checks": 0, "columns": "kind:TEXT!* node_type:TEXT!*", "indexes": ["pk kind,node_type unique"], "kind": "table without rowid strict", "refers": []},
-"vocab_node_type": {"checks": 2, "columns": "key:TEXT!* label_ko:TEXT! fields_json:TEXT! original:TEXT!", "indexes": ["pk key unique"], "kind": "table without rowid strict", "refers": []},
-"vocab_origin": {"checks": 0, "columns": "key:TEXT!*", "indexes": ["pk key unique"], "kind": "table without rowid strict", "refers": []},
-"vocab_rel": {"checks": 2, "columns": "key:TEXT!* label_ko:TEXT! src_types_json:TEXT! dst_types_json:TEXT!", "indexes": ["pk key unique"], "kind": "table without rowid strict", "refers": []},
-"vocab_verdict": {"checks": 0, "columns": "key:TEXT!*", "indexes": ["pk key unique"], "kind": "table without rowid strict", "refers": []},
-"word_pair": {"checks": 0, "columns": "pair:TEXT!* no:INTEGER!*", "indexes": ["pk pair,no unique"], "kind": "table without rowid strict", "refers": []}
+  "build_info": {
+    "checks": 0,
+    "columns": "key:TEXT!* value:TEXT!",
+    "indexes": [
+      "pk key unique"
+    ],
+    "kind": "table without rowid strict",
+    "refers": []
+  },
+  "chunk_anchor": {
+    "checks": 0,
+    "columns": "chunk_uid:INTEGER!* sha256:TEXT commit:TEXT revision:TEXT version:TEXT effective_from:TEXT retrieved_at:TEXT file:TEXT snapshot:TEXT snippet:TEXT items_read:TEXT",
+    "indexes": [],
+    "kind": "table strict",
+    "refers": [
+      "chunk_uid>chunk_row.uid CASCADE"
+    ]
+  },
+  "chunk_anchor_extra": {
+    "checks": 2,
+    "columns": "chunk_uid:INTEGER!* field:TEXT!* val_type:TEXT! val_text:TEXT val_int:INTEGER val_real:REAL",
+    "indexes": [
+      "chunk_anchor_extra_chunk_uid chunk_uid",
+      "pk chunk_uid,field unique"
+    ],
+    "kind": "table strict",
+    "refers": [
+      "chunk_uid>chunk_row.uid CASCADE"
+    ]
+  },
+  "chunk_fts": {
+    "checks": 0,
+    "columns": "title: body:",
+    "indexes": [],
+    "kind": "virtual",
+    "refers": []
+  },
+  "chunk_fts_key": {
+    "checks": 0,
+    "columns": "docid:INTEGER* chunk_id:TEXT! document:INTEGER!",
+    "indexes": [
+      "chunk_fts_key_by_document document",
+      "chunk_fts_key_by_id chunk_id"
+    ],
+    "kind": "table strict",
+    "refers": []
+  },
+  "chunk_locator": {
+    "checks": 0,
+    "columns": "chunk_uid:INTEGER!* path:TEXT line:INTEGER line_end:INTEGER symbol:TEXT doc_id:TEXT section:TEXT paragraph:INTEGER file:TEXT unit_id:TEXT unit_kind:TEXT connector:TEXT origin_url:TEXT page_id:TEXT file_key:TEXT node_id:TEXT ticket_key:TEXT ticket_status:TEXT act:TEXT article:TEXT clause:INTEGER item:TEXT said:TEXT not_named_at:TEXT from:TEXT",
+    "indexes": [
+      "chunk_loc_by_path path,chunk_uid",
+      "chunk_locator_by_doc doc_id,chunk_uid",
+      "chunk_locator_without_doc chunk_uid partial"
+    ],
+    "kind": "table strict",
+    "refers": [
+      "chunk_uid>chunk_row.uid CASCADE"
+    ]
+  },
+  "chunk_locator_extra": {
+    "checks": 2,
+    "columns": "chunk_uid:INTEGER!* field:TEXT!* val_type:TEXT! val_text:TEXT val_int:INTEGER val_real:REAL",
+    "indexes": [
+      "chunk_locator_extra_chunk_uid chunk_uid",
+      "pk chunk_uid,field unique"
+    ],
+    "kind": "table strict",
+    "refers": [
+      "chunk_uid>chunk_row.uid CASCADE"
+    ]
+  },
+  "chunk_node_row": {
+    "checks": 1,
+    "columns": "uid:INTEGER* chunk:INTEGER! node:INTEGER! origin:TEXT! confidence:TEXT!",
+    "indexes": [
+      "chunk_node_by_node node,chunk",
+      "u chunk,node unique"
+    ],
+    "kind": "table strict",
+    "refers": [
+      "chunk>chunk_row.uid NO ACTION",
+      "confidence>vocab_confidence.key NO ACTION",
+      "node>node.uid NO ACTION",
+      "origin>vocab_origin.key NO ACTION"
+    ]
+  },
+  "chunk_node_rule": {
+    "checks": 0,
+    "columns": "chunk_id:TEXT!* node_id:TEXT!* matched_literal:TEXT!",
+    "indexes": [
+      "chunk_node_rule_by_node node_id,chunk_id",
+      "pk chunk_id,node_id unique"
+    ],
+    "kind": "table without rowid strict",
+    "refers": []
+  },
+  "chunk_row": {
+    "checks": 1,
+    "columns": "uid:INTEGER* chunk_id:TEXT! source:INTEGER! parent:INTEGER text:TEXT",
+    "indexes": [
+      "chunk_by_parent parent",
+      "chunk_by_source source",
+      "chunk_without_text source partial",
+      "u chunk_id unique"
+    ],
+    "kind": "table strict",
+    "refers": [
+      "parent>chunk_row.uid NO ACTION",
+      "source>source.uid NO ACTION"
+    ]
+  },
+  "concept": {
+    "checks": 3,
+    "columns": "uid:INTEGER* key:TEXT! phrase:TEXT! confidence:TEXT!",
+    "indexes": [
+      "concept_by_phrase phrase",
+      "u key unique"
+    ],
+    "kind": "table strict",
+    "refers": [
+      "confidence>vocab_confidence.key NO ACTION"
+    ]
+  },
+  "concept_name": {
+    "checks": 0,
+    "columns": "name:TEXT!* concept:TEXT!*",
+    "indexes": [
+      "concept_name_by_length (made)",
+      "pk name,concept unique"
+    ],
+    "kind": "table without rowid strict",
+    "refers": []
+  },
+  "concept_rel_row": {
+    "checks": 1,
+    "columns": "uid:INTEGER* src:INTEGER! rel:TEXT! dst:INTEGER! evidence:TEXT! confidence:TEXT!",
+    "indexes": [
+      "concept_rel_by_dst dst",
+      "u src,rel,dst unique"
+    ],
+    "kind": "table strict",
+    "refers": [
+      "confidence>vocab_confidence.key NO ACTION",
+      "dst>concept.uid NO ACTION",
+      "rel>vocab_concept_rel.key NO ACTION",
+      "src>concept.uid NO ACTION"
+    ]
+  },
+  "document": {
+    "checks": 0,
+    "columns": "no:INTEGER* path:TEXT!",
+    "indexes": [
+      "document_by_path path unique"
+    ],
+    "kind": "table strict",
+    "refers": []
+  },
+  "document_letters": {
+    "checks": 0,
+    "columns": "letters:TEXT!* document:INTEGER!*",
+    "indexes": [
+      "pk letters,document unique"
+    ],
+    "kind": "table without rowid strict",
+    "refers": []
+  },
+  "edge_row": {
+    "checks": 2,
+    "columns": "uid:INTEGER* src:INTEGER! rel:TEXT! dst:INTEGER! origin:TEXT! confidence:TEXT!",
+    "indexes": [
+      "edge_by_dst dst,rel",
+      "u src,rel,dst unique"
+    ],
+    "kind": "table strict",
+    "refers": [
+      "confidence>vocab_confidence.key NO ACTION",
+      "dst>node.uid NO ACTION",
+      "origin>vocab_origin.key NO ACTION",
+      "rel>vocab_rel.key NO ACTION",
+      "src>node.uid NO ACTION"
+    ]
+  },
+  "edge_sets_value_row": {
+    "checks": 0,
+    "columns": "edge_uid:INTEGER!* from:TEXT if_empty:TEXT",
+    "indexes": [],
+    "kind": "table strict",
+    "refers": [
+      "edge_uid>edge_row.uid CASCADE"
+    ]
+  },
+  "edge_uses_value_row": {
+    "checks": 0,
+    "columns": "edge_uid:INTEGER!* if_empty:TEXT",
+    "indexes": [],
+    "kind": "table strict",
+    "refers": [
+      "edge_uid>edge_row.uid CASCADE"
+    ]
+  },
+  "evidence_anchor": {
+    "checks": 0,
+    "columns": "evidence_uid:INTEGER!* sha256:TEXT commit:TEXT revision:TEXT version:TEXT effective_from:TEXT retrieved_at:TEXT file:TEXT snapshot:TEXT snippet:TEXT items_read:TEXT",
+    "indexes": [],
+    "kind": "table strict",
+    "refers": [
+      "evidence_uid>evidence_row.uid CASCADE"
+    ]
+  },
+  "evidence_anchor_extra": {
+    "checks": 2,
+    "columns": "evidence_uid:INTEGER!* field:TEXT!* val_type:TEXT! val_text:TEXT val_int:INTEGER val_real:REAL",
+    "indexes": [
+      "evidence_anchor_extra_evidence_uid evidence_uid",
+      "pk evidence_uid,field unique"
+    ],
+    "kind": "table strict",
+    "refers": [
+      "evidence_uid>evidence_row.uid CASCADE"
+    ]
+  },
+  "evidence_locator": {
+    "checks": 0,
+    "columns": "evidence_uid:INTEGER!* path:TEXT line:INTEGER line_end:INTEGER symbol:TEXT doc_id:TEXT section:TEXT paragraph:INTEGER file:TEXT unit_id:TEXT unit_kind:TEXT connector:TEXT origin_url:TEXT page_id:TEXT file_key:TEXT node_id:TEXT ticket_key:TEXT ticket_status:TEXT act:TEXT article:TEXT clause:INTEGER item:TEXT said:TEXT not_named_at:TEXT from:TEXT",
+    "indexes": [
+      "ev_loc_by_doc doc_id,evidence_uid",
+      "ev_loc_by_path path,evidence_uid"
+    ],
+    "kind": "table strict",
+    "refers": [
+      "evidence_uid>evidence_row.uid CASCADE"
+    ]
+  },
+  "evidence_locator_extra": {
+    "checks": 2,
+    "columns": "evidence_uid:INTEGER!* field:TEXT!* val_type:TEXT! val_text:TEXT val_int:INTEGER val_real:REAL",
+    "indexes": [
+      "evidence_locator_extra_evidence_uid evidence_uid",
+      "pk evidence_uid,field unique"
+    ],
+    "kind": "table strict",
+    "refers": [
+      "evidence_uid>evidence_row.uid CASCADE"
+    ]
+  },
+  "evidence_row": {
+    "checks": 1,
+    "columns": "uid:INTEGER* item:INTEGER! seq:INTEGER! kind:TEXT! source:INTEGER!",
+    "indexes": [
+      "evidence_by_source source",
+      "u item,seq unique"
+    ],
+    "kind": "table strict",
+    "refers": [
+      "item>item.uid NO ACTION",
+      "kind>vocab_evidence_kind.key NO ACTION",
+      "source>source.uid NO ACTION"
+    ]
+  },
+  "former_name_row": {
+    "checks": 1,
+    "columns": "uid:INTEGER* name:TEXT! node:INTEGER!",
+    "indexes": [
+      "former_name_by_node node",
+      "u name,node unique"
+    ],
+    "kind": "table strict",
+    "refers": [
+      "node>node.uid NO ACTION"
+    ]
+  },
+  "group_member": {
+    "checks": 0,
+    "columns": "grp:TEXT!* no:INTEGER!*",
+    "indexes": [
+      "group_member_by_row no,grp",
+      "pk grp,no unique"
+    ],
+    "kind": "table without rowid strict",
+    "refers": []
+  },
+  "group_row": {
+    "checks": 0,
+    "columns": "no:INTEGER* id:TEXT! words:INTEGER!",
+    "indexes": [
+      "u id unique"
+    ],
+    "kind": "table strict",
+    "refers": []
+  },
+  "group_size": {
+    "checks": 0,
+    "columns": "grp:TEXT!* members:INTEGER!",
+    "indexes": [
+      "pk grp unique"
+    ],
+    "kind": "table without rowid strict",
+    "refers": []
+  },
+  "group_word": {
+    "checks": 0,
+    "columns": "word:TEXT!* no:INTEGER!*",
+    "indexes": [
+      "pk word,no unique"
+    ],
+    "kind": "table without rowid strict",
+    "refers": []
+  },
+  "item": {
+    "checks": 0,
+    "columns": "uid:INTEGER* row_key:TEXT!",
+    "indexes": [
+      "u row_key unique"
+    ],
+    "kind": "table strict",
+    "refers": []
+  },
+  "known_word": {
+    "checks": 0,
+    "columns": "no:INTEGER* word:TEXT! pairs:INTEGER!",
+    "indexes": [
+      "known_word_by_word word unique"
+    ],
+    "kind": "table strict",
+    "refers": []
+  },
+  "node": {
+    "checks": 2,
+    "columns": "uid:INTEGER* id:TEXT! type:TEXT! label:TEXT! summary:TEXT! origin:TEXT! confidence:TEXT!",
+    "indexes": [
+      "node_by_label label",
+      "node_by_type type,confidence",
+      "u id unique"
+    ],
+    "kind": "table strict",
+    "refers": [
+      "confidence>vocab_confidence.key NO ACTION",
+      "origin>vocab_origin.key NO ACTION",
+      "type>vocab_node_type.key NO ACTION"
+    ]
+  },
+  "node_attr": {
+    "checks": 0,
+    "columns": "field:TEXT!* node_id:TEXT!* val:ANY!",
+    "indexes": [
+      "node_attr_by_val field,val",
+      "pk field,node_id unique"
+    ],
+    "kind": "table without rowid strict",
+    "refers": []
+  },
+  "node_binding_row": {
+    "checks": 0,
+    "columns": "node_uid:INTEGER!* base:TEXT! client:TEXT! prefix:TEXT schema:TEXT server:TEXT!",
+    "indexes": [],
+    "kind": "table strict",
+    "refers": [
+      "node_uid>node.uid CASCADE"
+    ]
+  },
+  "node_class_row": {
+    "checks": 0,
+    "columns": "node_uid:INTEGER!* language:TEXT path:TEXT! symbol:TEXT!",
+    "indexes": [],
+    "kind": "table strict",
+    "refers": [
+      "node_uid>node.uid CASCADE"
+    ]
+  },
+  "node_cluster_row": {
+    "checks": 0,
+    "columns": "node_uid:INTEGER!* grouper:TEXT! key:TEXT!",
+    "indexes": [],
+    "kind": "table strict",
+    "refers": [
+      "node_uid>node.uid CASCADE"
+    ]
+  },
+  "node_column_row": {
+    "checks": 4,
+    "columns": "node_uid:INTEGER!* auto_increment:INTEGER charset:TEXT collation:TEXT comment:TEXT environment:TEXT generated:INTEGER has_default:INTEGER key:TEXT nullable:INTEGER type:TEXT!",
+    "indexes": [],
+    "kind": "table strict",
+    "refers": [
+      "node_uid>node.uid CASCADE"
+    ]
+  },
+  "node_concept_row": {
+    "checks": 1,
+    "columns": "uid:INTEGER* node:INTEGER! concept:INTEGER! evidence:TEXT! confidence:TEXT!",
+    "indexes": [
+      "node_concept_by_concept concept",
+      "u node,concept unique"
+    ],
+    "kind": "table strict",
+    "refers": [
+      "concept>concept.uid NO ACTION",
+      "confidence>vocab_confidence.key NO ACTION",
+      "node>node.uid NO ACTION"
+    ]
+  },
+  "node_database_row": {
+    "checks": 0,
+    "columns": "node_uid:INTEGER!* environment:TEXT",
+    "indexes": [],
+    "kind": "table strict",
+    "refers": [
+      "node_uid>node.uid CASCADE"
+    ]
+  },
+  "node_decision_row": {
+    "checks": 1,
+    "columns": "node_uid:INTEGER!* changed:TEXT decided_by:TEXT decided_on:TEXT default:TEXT owner:TEXT question:TEXT state:TEXT",
+    "indexes": [],
+    "kind": "table strict",
+    "refers": [
+      "node_uid>node.uid CASCADE"
+    ]
+  },
+  "node_field_row": {
+    "checks": 1,
+    "columns": "node_uid:INTEGER!* name:TEXT! nullable:INTEGER path:TEXT! side:TEXT! symbol:TEXT! type:TEXT!",
+    "indexes": [],
+    "kind": "table strict",
+    "refers": [
+      "node_uid>node.uid CASCADE"
+    ]
+  },
+  "node_fts": {
+    "checks": 0,
+    "columns": "id_tokens: label: summary: words:",
+    "indexes": [],
+    "kind": "virtual",
+    "refers": []
+  },
+  "node_fts_key": {
+    "checks": 0,
+    "columns": "docid:INTEGER* id:TEXT!",
+    "indexes": [
+      "node_fts_key_by_id id"
+    ],
+    "kind": "table strict",
+    "refers": []
+  },
+  "node_function_param": {
+    "checks": 5,
+    "columns": "node_uid:INTEGER!* n:INTEGER!* seq:INTEGER!* name:TEXT! type:TEXT optional:INTEGER! keywords:INTEGER! variadic:INTEGER!",
+    "indexes": [
+      "pk node_uid,n,seq unique"
+    ],
+    "kind": "table strict",
+    "refers": [
+      "n>node_function_signature.n CASCADE",
+      "node_uid>node_function_signature.node_uid CASCADE"
+    ]
+  },
+  "node_function_row": {
+    "checks": 0,
+    "columns": "node_uid:INTEGER!* language:TEXT path:TEXT! symbol:TEXT!",
+    "indexes": [],
+    "kind": "table strict",
+    "refers": [
+      "node_uid>node.uid CASCADE"
+    ]
+  },
+  "node_function_signature": {
+    "checks": 1,
+    "columns": "node_uid:INTEGER!* n:INTEGER!* returns:TEXT",
+    "indexes": [
+      "pk node_uid,n unique"
+    ],
+    "kind": "table strict",
+    "refers": [
+      "node_uid>node.uid CASCADE"
+    ]
+  },
+  "node_gap_candidate": {
+    "checks": 1,
+    "columns": "node_uid:INTEGER!* seq:INTEGER!* candidate:TEXT!",
+    "indexes": [
+      "gap_cand_by_candidate candidate,node_uid",
+      "pk node_uid,seq unique"
+    ],
+    "kind": "table strict",
+    "refers": [
+      "node_uid>node.uid CASCADE"
+    ]
+  },
+  "node_gap_row": {
+    "checks": 0,
+    "columns": "node_uid:INTEGER!* base:TEXT filled_by:TEXT from:TEXT kind:TEXT! method:TEXT path:TEXT raw:TEXT reason:TEXT! rel:TEXT! state:TEXT! tool:TEXT! waits:INTEGER!",
+    "indexes": [],
+    "kind": "table strict",
+    "refers": [
+      "node_uid>node.uid CASCADE"
+    ]
+  },
+  "node_grouping_row": {
+    "checks": 0,
+    "columns": "node_uid:INTEGER!* grouper:TEXT! groups:INTEGER! input:TEXT! members:INTEGER! result:TEXT! version:TEXT!",
+    "indexes": [],
+    "kind": "table strict",
+    "refers": [
+      "node_uid>node.uid CASCADE"
+    ]
+  },
+  "node_module_row": {
+    "checks": 0,
+    "columns": "node_uid:INTEGER!* buttons:TEXT language:TEXT path:TEXT! titles:TEXT",
+    "indexes": [],
+    "kind": "table strict",
+    "refers": [
+      "node_uid>node.uid CASCADE"
+    ]
+  },
+  "node_name": {
+    "checks": 0,
+    "columns": "name:TEXT!* node_id:TEXT!*",
+    "indexes": [
+      "pk name,node_id unique"
+    ],
+    "kind": "table without rowid strict",
+    "refers": []
+  },
+  "node_option_row": {
+    "checks": 0,
+    "columns": "node_uid:INTEGER!* rejected_because:TEXT",
+    "indexes": [],
+    "kind": "table strict",
+    "refers": [
+      "node_uid>node.uid CASCADE"
+    ]
+  },
+  "node_policy_rule_row": {
+    "checks": 0,
+    "columns": "node_uid:INTEGER!* doc_id:TEXT! section:TEXT",
+    "indexes": [],
+    "kind": "table strict",
+    "refers": [
+      "node_uid>node.uid CASCADE"
+    ]
+  },
+  "node_queue_row": {
+    "checks": 0,
+    "columns": "node_uid:INTEGER!* broker:TEXT kind:TEXT",
+    "indexes": [],
+    "kind": "table strict",
+    "refers": [
+      "node_uid>node.uid CASCADE"
+    ]
+  },
+  "node_review": {
+    "checks": 0,
+    "columns": "node_id:TEXT!* verdict:TEXT!*",
+    "indexes": [
+      "pk verdict,node_id unique"
+    ],
+    "kind": "table without rowid strict",
+    "refers": []
+  },
+  "node_route_row": {
+    "checks": 0,
+    "columns": "node_uid:INTEGER!* method:TEXT! path:TEXT!",
+    "indexes": [],
+    "kind": "table strict",
+    "refers": [
+      "node_uid>node.uid CASCADE"
+    ]
+  },
+  "node_schedule_row": {
+    "checks": 0,
+    "columns": "node_uid:INTEGER!* setting:TEXT when:TEXT!",
+    "indexes": [],
+    "kind": "table strict",
+    "refers": [
+      "node_uid>node.uid CASCADE"
+    ]
+  },
+  "node_schema_row": {
+    "checks": 0,
+    "columns": "node_uid:INTEGER!* database:TEXT! environment:TEXT",
+    "indexes": [],
+    "kind": "table strict",
+    "refers": [
+      "node_uid>node.uid CASCADE"
+    ]
+  },
+  "node_source": {
+    "checks": 0,
+    "columns": "source:TEXT!* node_id:TEXT!*",
+    "indexes": [
+      "pk source,node_id unique"
+    ],
+    "kind": "table without rowid strict",
+    "refers": []
+  },
+  "node_source_index_entry": {
+    "checks": 2,
+    "columns": "node_uid:INTEGER!* list:TEXT!* seq:INTEGER!* name:TEXT! value:TEXT!",
+    "indexes": [
+      "pk node_uid,list,seq unique",
+      "source_idx_by_list_name list,name,node_uid"
+    ],
+    "kind": "table strict",
+    "refers": [
+      "node_uid>node.uid CASCADE"
+    ]
+  },
+  "node_source_index_row": {
+    "checks": 0,
+    "columns": "node_uid:INTEGER!* commit:TEXT! source:TEXT! tree:TEXT!",
+    "indexes": [],
+    "kind": "table strict",
+    "refers": [
+      "node_uid>node.uid CASCADE"
+    ]
+  },
+  "node_t_a0e07c467307_row": {
+    "checks": 0,
+    "columns": "node_uid:INTEGER!* item:TEXT! item_type:TEXT! kb:TEXT! kb_id:TEXT url:TEXT",
+    "indexes": [],
+    "kind": "table strict",
+    "refers": [
+      "node_uid>node.uid CASCADE"
+    ]
+  },
+  "node_table_key": {
+    "checks": 1,
+    "columns": "node_uid:INTEGER!* seq:INTEGER!* kind:TEXT! name:TEXT!",
+    "indexes": [
+      "pk node_uid,seq unique"
+    ],
+    "kind": "table strict",
+    "refers": [
+      "node_uid>node.uid CASCADE"
+    ]
+  },
+  "node_table_key_column": {
+    "checks": 2,
+    "columns": "node_uid:INTEGER!* key_seq:INTEGER!* seq:INTEGER!* column:TEXT!",
+    "indexes": [
+      "pk node_uid,key_seq,seq unique",
+      "table_key_col_by_column column,node_uid"
+    ],
+    "kind": "table strict",
+    "refers": [
+      "key_seq>node_table_key.seq CASCADE",
+      "node_uid>node_table_key.node_uid CASCADE"
+    ]
+  },
+  "node_table_row": {
+    "checks": 1,
+    "columns": "node_uid:INTEGER!* charset:TEXT collation:TEXT comment:TEXT database:TEXT! engine:TEXT environment:TEXT incomplete:INTEGER schema:TEXT!",
+    "indexes": [],
+    "kind": "table strict",
+    "refers": [
+      "node_uid>node.uid CASCADE"
+    ]
+  },
+  "null_edge_attr": {
+    "checks": 0,
+    "columns": "edge_uid:INTEGER!* field:TEXT!*",
+    "indexes": [
+      "null_edge_attr_edge_uid edge_uid",
+      "pk edge_uid,field unique"
+    ],
+    "kind": "table without rowid strict",
+    "refers": [
+      "edge_uid>edge_row.uid CASCADE"
+    ]
+  },
+  "null_node_attr": {
+    "checks": 0,
+    "columns": "node_uid:INTEGER!* field:TEXT!*",
+    "indexes": [
+      "null_node_attr_node_uid node_uid",
+      "pk node_uid,field unique"
+    ],
+    "kind": "table without rowid strict",
+    "refers": [
+      "node_uid>node.uid CASCADE"
+    ]
+  },
+  "review_row": {
+    "checks": 2,
+    "columns": "uid:INTEGER* item:INTEGER! round:INTEGER! verdict:TEXT! row_sha256:TEXT! reason:TEXT! reviewer_checklist_version:TEXT! reviewed_at:TEXT!",
+    "indexes": [
+      "u item,round unique"
+    ],
+    "kind": "table strict",
+    "refers": [
+      "item>item.uid NO ACTION",
+      "verdict>vocab_verdict.key NO ACTION"
+    ]
+  },
+  "row_time": {
+    "checks": 1,
+    "columns": "uid:INTEGER* created_at:TEXT updated_at:TEXT elsewhere:INTEGER!",
+    "indexes": [],
+    "kind": "table strict",
+    "refers": [
+      "uid>item.uid CASCADE"
+    ]
+  },
+  "said_fts": {
+    "checks": 0,
+    "columns": "words:",
+    "indexes": [],
+    "kind": "virtual",
+    "refers": []
+  },
+  "schema_migration": {
+    "checks": 1,
+    "columns": "uid:INTEGER* version:TEXT! pack:TEXT! applied_at:TEXT! sha256:TEXT!",
+    "indexes": [
+      "u version unique"
+    ],
+    "kind": "table strict",
+    "refers": []
+  },
+  "source": {
+    "checks": 1,
+    "columns": "uid:INTEGER* name:TEXT! kind:TEXT! location:TEXT! main_branch:TEXT",
+    "indexes": [
+      "u name unique"
+    ],
+    "kind": "table strict",
+    "refers": [
+      "kind>vocab_evidence_kind.key NO ACTION"
+    ]
+  },
+  "source_setting": {
+    "checks": 2,
+    "columns": "source_uid:INTEGER!* entry_id:INTEGER!* parent_id:INTEGER key_name:TEXT seq:INTEGER val_type:TEXT! val_text:TEXT val_int:INTEGER val_real:REAL",
+    "indexes": [
+      "pk source_uid,entry_id unique",
+      "source_setting_source_uid source_uid"
+    ],
+    "kind": "table strict",
+    "refers": [
+      "parent_id>source_setting.entry_id CASCADE",
+      "source_uid>source.uid CASCADE",
+      "source_uid>source_setting.source_uid CASCADE"
+    ]
+  },
+  "syncing": {
+    "checks": 0,
+    "columns": "n:INTEGER*",
+    "indexes": [],
+    "kind": "table strict",
+    "refers": []
+  },
+  "term_row": {
+    "checks": 3,
+    "columns": "uid:INTEGER* term:TEXT! concept:INTEGER! origin:TEXT! evidence:TEXT! confidence:TEXT!",
+    "indexes": [
+      "term_by_concept concept",
+      "u term,concept unique"
+    ],
+    "kind": "table strict",
+    "refers": [
+      "concept>concept.uid NO ACTION",
+      "confidence>vocab_confidence.key NO ACTION",
+      "origin>vocab_origin.key NO ACTION"
+    ]
+  },
+  "term_rule": {
+    "checks": 0,
+    "columns": "term:TEXT!* node_id:TEXT!* rule_kind:TEXT!*",
+    "indexes": [
+      "pk term,node_id,rule_kind unique"
+    ],
+    "kind": "table without rowid strict",
+    "refers": []
+  },
+  "vocab_concept_rel": {
+    "checks": 0,
+    "columns": "key:TEXT!*",
+    "indexes": [
+      "pk key unique"
+    ],
+    "kind": "table without rowid strict",
+    "refers": []
+  },
+  "vocab_confidence": {
+    "checks": 0,
+    "columns": "key:TEXT!*",
+    "indexes": [
+      "pk key unique"
+    ],
+    "kind": "table without rowid strict",
+    "refers": []
+  },
+  "vocab_evidence_field": {
+    "checks": 1,
+    "columns": "kind:TEXT!* name:TEXT!* field_type:TEXT! required:INTEGER!",
+    "indexes": [
+      "pk kind,name unique"
+    ],
+    "kind": "table without rowid strict",
+    "refers": []
+  },
+  "vocab_evidence_kind": {
+    "checks": 0,
+    "columns": "key:TEXT!* adapter:TEXT!",
+    "indexes": [
+      "pk key unique"
+    ],
+    "kind": "table without rowid strict",
+    "refers": []
+  },
+  "vocab_evidence_type": {
+    "checks": 0,
+    "columns": "kind:TEXT!* node_type:TEXT!*",
+    "indexes": [
+      "pk kind,node_type unique"
+    ],
+    "kind": "table without rowid strict",
+    "refers": []
+  },
+  "vocab_node_field": {
+    "checks": 1,
+    "columns": "node_type:TEXT!* name:TEXT!* col_name:TEXT! field_type:TEXT! required:INTEGER!",
+    "indexes": [
+      "pk node_type,name unique"
+    ],
+    "kind": "table without rowid strict",
+    "refers": []
+  },
+  "vocab_node_type": {
+    "checks": 1,
+    "columns": "key:TEXT!* label_ko:TEXT! original:TEXT! subtype_table:TEXT!",
+    "indexes": [
+      "pk key unique"
+    ],
+    "kind": "table without rowid strict",
+    "refers": []
+  },
+  "vocab_origin": {
+    "checks": 0,
+    "columns": "key:TEXT!*",
+    "indexes": [
+      "pk key unique"
+    ],
+    "kind": "table without rowid strict",
+    "refers": []
+  },
+  "vocab_rel": {
+    "checks": 0,
+    "columns": "key:TEXT!* label_ko:TEXT! subtype_table:TEXT!",
+    "indexes": [
+      "pk key unique"
+    ],
+    "kind": "table without rowid strict",
+    "refers": []
+  },
+  "vocab_rel_end": {
+    "checks": 1,
+    "columns": "rel:TEXT!* side:TEXT!* node_type:TEXT!*",
+    "indexes": [
+      "pk rel,side,node_type unique"
+    ],
+    "kind": "table without rowid strict",
+    "refers": []
+  },
+  "vocab_rel_field": {
+    "checks": 1,
+    "columns": "rel:TEXT!* name:TEXT!* col_name:TEXT! field_type:TEXT! required:INTEGER!",
+    "indexes": [
+      "pk rel,name unique"
+    ],
+    "kind": "table without rowid strict",
+    "refers": []
+  },
+  "vocab_verdict": {
+    "checks": 0,
+    "columns": "key:TEXT!*",
+    "indexes": [
+      "pk key unique"
+    ],
+    "kind": "table without rowid strict",
+    "refers": []
+  },
+  "word_pair": {
+    "checks": 0,
+    "columns": "pair:TEXT!* no:INTEGER!*",
+    "indexes": [
+      "pk pair,no unique"
+    ],
+    "kind": "table without rowid strict",
+    "refers": []
+  }
 }

@@ -21,7 +21,7 @@ from contextlib import suppress
 from pathlib import Path
 from typing import Any
 
-from kagkit.adapters.cache._paths import as_on_disk, is_same, kept_name
+from kagkit.adapters.cache._paths import as_on_disk, is_same, kept_name, remove_inside
 from kagkit.adapters.store.living import holds_only
 from kagkit.adapters.system.owner import belongs_to_me, files_have_owners
 
@@ -88,6 +88,17 @@ def _last_write(folder: Path) -> float:
         with suppress(FileNotFoundError):  # SQLite takes its own files beside the database away
             last = max(last, file.stat().st_mtime)
     return last
+
+
+def wiki_of_copy(cache: Path, file: Path) -> Path | None:
+    """The wiki that a file in the cache folder was kept for, None for a file that belongs to no single one."""
+    folder = next((parent for parent in file.parents if parent.parent.parent == cache), None)
+    if folder is None:
+        return None
+    try:
+        return Path((folder / _KB).read_text(encoding="utf-8"))
+    except (OSError, UnicodeError):
+        return None
 
 
 class FolderViewCache:
@@ -182,6 +193,10 @@ class FolderViewCache:
         except OSError:
             return None
 
+    def rows_folder_of_all(self) -> Path:
+        """Where the living databases of every version lie; it need not be there."""
+        return self.kept / _ROWS
+
     def rows_there(self) -> Path | None:
         """`rows_folder` for who only looks: nothing is made."""
         folder = self.kept / _ROWS
@@ -196,9 +211,14 @@ class FolderViewCache:
         `rows`: the living database may stay when it holds this state and nothing older. `building`: the build that takes the old
         text out of it follows at once."""
         others = self._under_other_names()
-        for other in others:
-            shutil.rmtree(other, ignore_errors=True)
-        return self._forget_own(rows, building) and not any(other.exists() for other in others)
+        gone = [self._remove(other) for other in others]
+        return self._forget_own(rows, building) and all(gone)
+
+    def _remove(self, folder: Path) -> bool:
+        try:
+            return remove_inside(self.base, folder)
+        except ValueError:  # a link, or not below the folder of the copies
+            return False
 
     def _under_other_names(self) -> list[Path]:
         """Copies of this KB that a program made which named them by the path as it was typed."""
@@ -211,12 +231,9 @@ class FolderViewCache:
 
     def _forget_own(self, rows: str | None, building: bool) -> bool:
         if not building and (rows is None or not holds_only(self.kept / _ROWS, rows)):
-            shutil.rmtree(self.kept, ignore_errors=True)
-            return not self.kept.exists()
+            return self._remove(self.kept)
         views = [f for f in self.kept.iterdir() if f.is_dir() and f.name != _ROWS] if self.kept.is_dir() else []
-        for old in views:
-            shutil.rmtree(old, ignore_errors=True)
-        return not any(old.exists() for old in views)
+        return all([self._remove(old) for old in views])
 
     def _tidy(self, key: str) -> None:
         """Drop older copies of this KB (`<state>` and `<state>-refuted` belong together), and the copies of KBs whose folder is not here. Their databases stay for a while."""

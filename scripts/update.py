@@ -57,6 +57,8 @@ from scripts._python import stop_if_too_old  # noqa: E402
 stop_if_too_old("update", packages=True)  # before an import that such a Python cannot do
 
 from kagkit.adapters import parser_packages  # noqa: E402
+from kagkit.adapters.ai_session import session_here  # noqa: E402
+from kagkit.adapters.auto_repair import VALID_CLIS, auto_repair_config, list_auto_repair, run_auto_repair, set_auto_repair  # noqa: E402
 from kagkit.adapters.grouper.child import TIME_LIMIT, ChildRun  # noqa: E402
 from kagkit.adapters.lsp.pool import LocalServers  # noqa: E402
 from kagkit.adapters.system.on_path import on_path  # noqa: E402
@@ -70,10 +72,11 @@ from kagkit.application.evidence_gate_uc import stale_items  # noqa: E402
 from kagkit.application.read_from_uc import fill_read_from  # noqa: E402
 from kagkit.application.sources import own_sources, resolve_source  # noqa: E402
 from kagkit.application.build_uc import build_kb  # noqa: E402
-from kagkit.application.changed_evidence_uc import changed_rows  # noqa: E402
+from kagkit.application.changed_evidence_uc import Piece, changed_rows  # noqa: E402
 from kagkit.application.document_items_uc import what_waits  # noqa: E402
 from kagkit.application.documents_uc import Followed, document_report, file_hashes, folders_moved, follow_documents  # noqa: E402
 from kagkit.application.extract_uc import extract_sources  # noqa: E402
+from kagkit.application.mask_uc import Masked, mask_stored, masked_said  # noqa: E402
 from kagkit.application.fetch_uc import fetch_sources  # noqa: E402
 from kagkit.application.gap_uc import fillable_gaps, load_open_calls  # noqa: E402
 from kagkit.application.gateway import record_row  # noqa: E402
@@ -103,6 +106,7 @@ from kagkit.domain.model import Rows, SourceUnreachableError  # noqa: E402
 from kagkit.domain.repository import REPOSITORY, repository_in  # noqa: E402
 from kagkit.domain.told import one_line  # noqa: E402
 from scripts._copies import tell_cleared  # noqa: E402
+from scripts._terminal import somebody_there  # noqa: E402
 from scripts._wiring import (  # noqa: E402
     GIVES_NONE_NOW,
     SOURCE_NOT_READ,
@@ -120,19 +124,31 @@ from scripts._wiring import (  # noqa: E402
     make_vcs_by_kind,
     program_version,
     tell_personal,
+    unread_types_note,
 )
 from scripts.check import check_results, print_checks  # noqa: E402
 from scripts.map import draw_into_kb, make_readers  # noqa: E402
 from scripts.push_check import already_public, keep_push_check  # noqa: E402
+from scripts.review import masked, see_changed  # noqa: E402
 
 _AGAIN = "KAG_UPDATE_HAS_EXTRAS"  # set for the second start, so that there is never a third
-_SHOWN = 10  # rows that need a look, by name
+_SHOWN = 3  # rows that need a look, with their texts: whoever runs this reads the last lines
+_OF_A_TEXT, _BEFORE = 160, 30  # letters of a text that is shown there, and of them before the first that differs
 _BUILDS_AGAIN = 2  # times the database is made again when other commands store rows between the build and the check
 _PARSERS = ("tree_sitter", "tree_sitter_html", "yaml", "sqlglot")
 
 
 class NeedsParsers(Exception):
     """The map needs parser packages that this Python does not have."""
+
+
+def _then_and_now(piece: Piece) -> Iterator[str]:
+    """Both texts from shortly before the place where they part, each on one line."""
+    then, now = (one_line(masked(value or "", piece)) for value in (piece.then, piece.now))
+    begin = 0 if then == now or not (then and now) else max(0, len(os.path.commonprefix([then, now])) - _BEFORE)
+    for name, value, without in (("before", then, "cannot be read any more"), ("now", now, "nothing stands there")):
+        shown = f"{'... ' if begin else ''}{value[begin:begin + _OF_A_TEXT]}{' ...' if len(value) > begin + _OF_A_TEXT else ''}"
+        yield f"    {name}: {shown if value else f'({without})'}"
 
 
 class Unsound(Exception):
@@ -206,12 +222,14 @@ class Update:
         self.vcs, self.adapters = make_vcs_by_kind(ctx.kb_dir), make_evidence_adapters(ctx.kb_dir)
         self.program, self.readings = program_version(), make_readings(ctx.cfg, ctx.kb_dir)
         self.known = {} if full else load_states(self.readings)
-        self.stale = self.unchecked = 0
+        self.stale = self.unchecked = self.fillable_gaps = self.waiting_words = 0
+        self.documents_changed = False
         self.unreached, self.let_go = unreached, let_go
         with ctx.codec.look(self.dump_dir) as look:
             self.followed, self.hashes = Followed(), file_hashes(look.everything())
         self.failures: list[Failure] = []
         self.emptied = False  # a source gives no text any more; it keeps nothing, so it is none of the failures
+        self.masked = Masked()  # what `build` wrote without a value
         self.out: dict[str, str] = {}  # sources that no later step opens, with the reason
 
     def rows(self) -> Rows:
@@ -361,6 +379,9 @@ class Update:
         ctx, changed = self.ctx, self._changed("ingest")
         if not changed:
             return "nothing changed"
+        for row in self._sources():
+            if row["name"] in changed and (note := unread_types_note(ctx, row)):
+                print(one_line(note))
 
         servers = LocalServers(store=self.readings, fresh=self.full)  # none starts before there is code to ask about
         adapters = make_evidence_adapters(ctx.kb_dir, servers=servers)
@@ -495,7 +516,7 @@ class Update:
         what = "the database is up to date"
         if ctx.store.fingerprint() != wanted:
             try:
-                res = build_kb(ctx.codec, ctx.store, ctx.clock, self.dump_dir, ctx.pack)
+                res = build_kb(ctx.codec, ctx.store, ctx.clock, self.dump_dir, ctx.pack, personal=ctx.cfg.personal)
                 if res.warning:
                     print(f"WARN build {res.warning}", file=sys.stderr)
                 if not res.ok:
@@ -508,6 +529,8 @@ class Update:
         return what
 
     def build(self) -> str:
+        self.masked = mask_stored(self.ctx.codec, str(self.ctx.dump_dir))  # before the database, which is made from the rows
+        self._refused("build", self.masked.refused)
         what = self._database()
         states = self._states({}, "build")
         failed = {name for failure in self.failures if failure.step != "group" for name in failure.source.split(", ")}
@@ -543,29 +566,34 @@ class Update:
         changed = {e["row_key"] for e, _ in stale_items(ctx.fs, rows, ctx.pack, self.adapters, proofs, kb_dir=str(ctx.kb_dir))}
         return f"; {len(kept)} item(s) corrected by hand and kept, {len(changed)} of them with a changed original" if kept else ""
 
-    def _to_look_at(self, rows: Rows) -> Iterator[str]:
-        """What people or models wrote and whose original changed or is gone: it is kept, and no certain answer uses it."""
-        found = changed_rows(self.ctx.fs, rows, self.ctx.pack, self.adapters, kb_dir=self.kb_dir, limit=_SHOWN)
+    def to_look_at(self) -> Iterator[str]:
+        """What people or models wrote and whose original changed or is gone: it is kept, and no certain answer uses it. The last lines."""
+        if not (self.stale or self.documents_changed):
+            return
+        found = changed_rows(self.ctx.fs, self.rows(), self.ctx.pack, self.adapters, kb_dir=self.kb_dir, limit=_SHOWN)
         if not found.rows:
             return
         yield f"need a look, their original changed or is gone: {len(found.rows) + found.more}"
         for row in found.rows:
-            yield one_line(f"  {row.row_key}: {row.pieces[0].why}")
+            others = f" (and {len(row.pieces) - 1} more place(s))" if len(row.pieces) > 1 else ""
+            yield one_line(f"  {row.row_key}: {row.pieces[0].why}{others}")
+            yield from _then_and_now(row.pieces[0])
+            yield f"    {see_changed(self.kb_dir, row.row_key)}"
         if found.more:
-            yield f"  and {found.more} more"
-        yield f"  all of them{in_powershell(self.kb_dir)}: uv run scripts/review.py changed --kb {quoted(self.kb_dir)}"
+            yield f"  {found.more} more; all of them{in_powershell(self.kb_dir)}: uv run scripts/review.py changed --kb {quoted(self.kb_dir)}"
 
     def left(self) -> Iterator[str]:
         ctx = self.ctx
         rows = self.rows()
         if said := document_report(self.hashes, file_hashes(rows), self.followed):
+            self.documents_changed = True
             yield said
-            yield from self._to_look_at(rows)
         if said := what_waits(rows, ctx.pack).said:
             yield f"to read: {said} -> skill add-source"
         statuses = source_status(rows, ctx.pack, self.vcs["code"], ctx.fs, self.kb_dir, self.out, ctx.cfg.own_reader)
         gaps, _ = fillable_gaps(rows, ctx.pack, load_open_calls(ctx.fs, self.kb_dir), statuses)
         left = what_is_left(rows, statuses, len(gaps), self.stale, unchecked_imports(rows, ctx.pack))
+        self.fillable_gaps = left.for_model
         yield (
             f"left for a person or a model: open gaps {left.open_gaps} ({left.for_model} a model may fill),"
             f" unreviewed rows {left.unreviewed}, stale evidence {left.stale}"
@@ -611,10 +639,15 @@ def run_steps(update: Update) -> int:
     started = time.monotonic()
     code, how, what = update.check()
     print(f"[check] {how}, {time.monotonic() - started:.1f} s: {what}", flush=True)
+    for line in masked_said(update.ctx.codec.masked, update.masked):
+        print(mask_values(line))
     for line in update.left():
         print(line)
     if line := waiting_line(update.rows(), Limits()):
+        update.waiting_words = 1
         print(mask_values(line))
+    for line in update.to_look_at():
+        print(line)
     if update.emptied:
         return GIVES_NONE_NOW
     if update.failures:
@@ -638,7 +671,7 @@ def _with_parsers(argv: list[str]) -> int:
 def _put_in_order(ctx: KBContext) -> bool:
     """Whether lines that a merge of two branches has joined were put in order. The steps write only where a source has changed."""
     with ctx.codec.look(str(ctx.dump_dir)) as rows:
-        if not rows.format_errors():
+        if not rows.format_errors() and rows.as_written():
             return False
     files, why = put_in_order(ctx.codec, codec_apart(ctx), ctx.dump_dir, ctx.cfg.codec)
     if files:
@@ -646,6 +679,21 @@ def _put_in_order(ctx: KBContext) -> bool:
     elif why:
         print(one_line(mask_values(f"  note: some lines are out of order and were left so, for something else is wrong too: dumps/{why}")))
     return bool(files)
+
+
+def _settle_deleted(ctx: KBContext) -> bool:
+    """Absorbs rows left beside active deletions (or cleans purged text) after a git merge."""
+    with ctx.codec.look(str(ctx.dump_dir)) as look:
+        if look.format_errors():
+            return False
+        whole = look.whole()
+    keys = sorted({*whole.beside, *whole.deletions.unclean()})
+    if not keys:
+        return False
+    with ctx.codec.change(str(ctx.dump_dir)) as unit:
+        unit.keep()
+    print(f"  settled deletions after merge: {', '.join(keys)}")
+    return True
 
 
 def _follow_folders(ctx: KBContext, kb: str) -> None:
@@ -703,6 +751,91 @@ def _auto_commit_sources(kb: str) -> None:
             print(one_line(f"note {res.reason}"), file=sys.stderr)
 
 
+def _handle_repair_auto(kb: str, action: str, cli: str | None, model: str) -> int:
+    try:
+        if action == "list":
+            for entry in list_auto_repair():
+                extra = f" model={entry.model}" if entry.model else ""
+                print(f"{entry.path} cli={entry.cli}{extra}")
+            return 0
+        if not (somebody_there() and not session_here()):
+            print("FAIL update --repair-auto: only a person in a terminal may change auto-repair.toml", file=sys.stderr)
+            return 4
+        if action == "on" and not cli:
+            print(f"FAIL update --repair-auto on: name --repair ({', '.join(VALID_CLIS)})", file=sys.stderr)
+            return 2
+        set_auto_repair(kb, action == "on", cli=cli or "", model=model)
+    except ValueError as exc:
+        print(one_line(f"FAIL update --repair-auto: {exc}"), file=sys.stderr)
+        return 1
+    print(f"ok auto-repair {action}: {Path(kb).resolve()}")
+    return 0
+
+
+def _repair_counts(ctx: KBContext, update: Update) -> tuple[int, int, int]:
+    """Re-count `(stale, fillable_gaps, waiting_words)` straight from the wiki."""
+    missing = {f.source: f.why for f in update.failures if f.step == "fetch"}
+    results = check_results(ctx, unreached=missing)
+    stale = sum(r.stale for r in results)
+    rows = update.rows()
+    statuses = source_status(rows, ctx.pack, update.vcs["code"], ctx.fs, update.kb_dir, update.out, ctx.cfg.own_reader)
+    gaps, _ = fillable_gaps(rows, ctx.pack, load_open_calls(ctx.fs, update.kb_dir), statuses)
+    for_model = what_is_left(rows, statuses, len(gaps), stale, unchecked_imports(rows, ctx.pack)).for_model
+    words = 1 if waiting_line(rows, Limits()) else 0
+    return stale, for_model, words
+
+
+def _maybe_repair(ctx: KBContext, update: Update, cli_arg: str | None, model_arg: str) -> int:
+    try:
+        cfg = auto_repair_config(ctx.kb_dir)
+    except ValueError as exc:
+        print(one_line(f"WARN auto-repair: {exc}"), file=sys.stderr)
+        return 1
+    if cli_arg is None and cfg is None:
+        return 0
+    cli = cli_arg if cli_arg is not None else (cfg.cli if cfg else "")
+    model = model_arg or (cfg.model if cfg else "")
+    before = (update.stale, update.fillable_gaps, update.waiting_words)
+    src_roots = [
+        Path(ctx.fs.resolve_path(str(ctx.kb_dir), str(row["location"]))).resolve()
+        for row in update._sources()
+        if str(row["kind"]) != "web"
+        and not str(row["location"]).startswith(("http://", "https://", "ssh://", "git@"))
+    ]
+    local_roots = [p for p in src_roots if p.exists()]
+    try:
+        res = run_auto_repair(
+            ctx.kb_dir,
+            stale=before[0],
+            fillable_gaps=before[1],
+            waiting_words=before[2],
+            cli=cli,
+            model=model,
+            source_roots=local_roots,
+            repo_root=ROOT,
+        )
+    except ValueError as exc:
+        print(one_line(f"WARN auto-repair: {exc}"), file=sys.stderr)
+        return 1
+    if not res.ran:
+        print(f"[repair] {'ok' if res.ok else 'skipped'}: {res.note}", flush=True)
+        return 0 if res.ok else 1
+    after = _repair_counts(ctx, update)
+    delta = f"stale {before[0]}->{after[0]}, gaps {before[1]}->{after[1]}, words {before[2]}->{after[2]}"
+    improved = after[0] < before[0] or after[1] < before[1] or after[2] < before[2]
+    if res.timed_out:
+        print(f"[repair] exit {res.exit_code} ({res.cli}/{res.model}): timed out; left {delta}", flush=True)
+        return res.exit_code
+    if not res.ok:
+        print(f"[repair] exit {res.exit_code} ({res.cli}/{res.model}): {delta}; {res.note}", flush=True)
+        return res.exit_code
+    if not improved:
+        print(f"[repair] exit 1 ({res.cli}/{res.model}): nothing changed ({delta})", flush=True)
+        return 1
+    print(f"[repair] ok ({res.cli}/{res.model}): {delta}", flush=True)
+    return 0
+
+
 @closes_snapshots("update")
 @telling_slow_files("update")
 def main(argv: list[str] | None = None) -> int:
@@ -711,12 +844,22 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--full", action="store_true", help="read unchanged sources again too")
     parser.add_argument("--no-map", action="store_true", help="leave the map as it is")
     parser.add_argument("--let-documents-go", action="append", default=[], metavar="SOURCE", help="delete the rows of its documents that are gone, however many")
+    parser.add_argument(
+        "--repair", default=None, choices=VALID_CLIS, metavar="CLI",
+        help="run mid-tier local CLI repair (claude only in 0.9.0; codex is deferred until it can be bound strictly to anc) after update when stale evidence, fillable gaps, or waiting words remain (zero API keys)",
+    )
+    parser.add_argument("--repair-model", default="", metavar="MODEL", help="override mid-tier model for --repair")
+    parser.add_argument("--repair-auto", choices=("on", "off", "list"), default=None, help="manage local opt-in auto-repair.toml for this KB")
     args = parser.parse_args(argv)
+    if args.repair_auto is not None:
+        return _handle_repair_auto(args.kb, args.repair_auto, args.repair, args.repair_model)
     started = time.monotonic()
     ordered = False
     try:
         before = load_kb_context(args.kb, sources="skip")
         ordered = _put_in_order(before)
+        settled = _settle_deleted(before)
+        ordered = ordered or settled
         _follow_folders(before, args.kb)
         _auto_commit_sources(args.kb)
         unreached: dict[str, str] = {}
@@ -728,11 +871,17 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     print(f"[load] ok, {time.monotonic() - started:.1f} s: sources read at their latest commit", flush=True)
     keep_push_check(ctx.kb_dir)
+    update = Update(ctx, args.full, args.no_map, unreached, args.let_documents_go)
     try:
-        return run_steps(Update(ctx, args.full, args.no_map, unreached, args.let_documents_go))
+        code = run_steps(update)
     except NeedsParsers:
         close_snapshots()
         return _with_parsers(list(sys.argv[1:] if argv is None else argv))
+    if not update.emptied and not any(f.step == "fetch" for f in update.failures):
+        repair_code = _maybe_repair(ctx, update, args.repair, args.repair_model)
+        if code == 0 and repair_code != 0:
+            return repair_code
+    return code
 
 
 if __name__ == "__main__":

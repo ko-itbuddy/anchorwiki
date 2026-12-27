@@ -145,14 +145,24 @@ def _git_dir(repo: Path) -> Path | None:
 
 
 def _active_hook(repo: Path, git_dir: Path) -> str:
-    cp = _git(repo, ["config", "--get-all", "core.hooksPath"])
+    """The hook that a commit of the user would start, "" for none. ValueError where core.hooksPath cannot be told or names a
+    folder that cannot be read: what a commit would start is then unknown."""
+    cp = _git(repo, ["config", "--type=path", "--get-all", "core.hooksPath"])  # `~` as git reads it
+    if cp.returncode != 0:
+        raise ValueError("git cannot say which folder core.hooksPath names")
     lines = [line.strip() for line in cp.stdout.decode("utf-8", "replace").splitlines() if line.strip()]
     # `run_git` appends `-c core.hooksPath=<os.devnull>` last so git itself runs no hooks.
     if lines and lines[-1] == os.devnull:
         lines.pop()
     custom = lines[-1] if lines else ""
+    if custom == os.devnull:  # the user wants no hook
+        return ""
     if custom:
         hooks_dir = Path(custom) if Path(custom).is_absolute() else repo / custom
+        try:
+            os.listdir(hooks_dir)
+        except OSError as exc:
+            raise ValueError(f"the folder of core.hooksPath, {hooks_dir}, cannot be read ({type(exc).__name__})") from exc
     else:
         common_cp = _git(repo, ["rev-parse", "--git-common-dir"])
         raw = common_cp.stdout.decode("utf-8", "replace").strip()
@@ -189,7 +199,11 @@ def _safety_stop(repo: Path) -> tuple[str, str, str]:
     head_sha = head_cp.stdout.decode("utf-8", "replace").strip()
     if head_cp.returncode != 0 or not head_sha:
         return "", "", "auto-commit skipped: repository has no initial commit yet"
-    if hook := _active_hook(repo, git_dir):
+    try:
+        hook = _active_hook(repo, git_dir)
+    except ValueError as exc:
+        return "", "", f"auto-commit skipped: {exc}; commit manually"
+    if hook:
         return "", "", f"auto-commit skipped: active {hook} hook is configured; commit manually"
     if _requires_signing(repo):
         return "", "", "auto-commit skipped: repository requires commit signing (commit.gpgsign=true)"

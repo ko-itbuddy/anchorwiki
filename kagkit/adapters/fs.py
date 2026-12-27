@@ -17,6 +17,7 @@ from typing import Any
 
 from kagkit.adapters.system.any_link import is_link
 from kagkit.adapters.cache._paths import NO_WRITING, default_cache_dir, kept_name
+from kagkit.adapters.kept_files import read_kept
 from kagkit.adapters.system.file_lock import take_lock
 from kagkit.adapters.system.may_open import can_enter, can_list
 from kagkit.adapters.peers import identity_lines
@@ -91,6 +92,10 @@ class LocalFS:
 
     def read_text(self, path: str) -> str:
         return Path(path).read_text(encoding="utf-8")
+
+    def read_kept(self, folder: str, name: str) -> str:
+        """A file of a wiki that is written anew from what it holds: see `kept_files`."""
+        return read_kept(Path(folder), name)
 
     def write_text(self, path: str, text: str) -> None:
         target = Path(path)

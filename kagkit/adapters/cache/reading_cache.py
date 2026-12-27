@@ -11,7 +11,7 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-from kagkit.adapters.cache._paths import kept_name
+from kagkit.adapters.cache._paths import kept_name, remove_inside
 from kagkit.adapters.cache.view_cache import _private, program_id
 
 _KB = "kb.path"
@@ -59,6 +59,13 @@ class FolderReadings:
         except (OSError, ValueError, TypeError):
             if fresh:
                 Path(fresh).unlink(missing_ok=True)
+
+    def forget(self) -> bool:
+        """Deletes the readings of this KB, for text that must be nowhere. False: something could not be deleted."""
+        try:
+            return remove_inside(self.base, self.kept)
+        except ValueError:  # a link, or not below the folder of the readings
+            return False
 
     def _tidy(self) -> None:
         """Drop the readings of KBs that no longer exist."""

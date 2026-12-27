@@ -1,8 +1,15 @@
 """CLI: uv run [--extra map] scripts/migrate.py [--kb DIR] [--format [--without-text-of SOURCE] | --merge-lines | --merge [--take ROW=ours|theirs] [--apply] | --ids [--apply] [--resolve ...]]
+     uv run scripts/migrate.py --format --all [--also NAME ...] [--apply]       every wiki on your list, one after the other
+     uv run scripts/migrate.py --back [--all] [--without-later-rows NAME ...] [--apply] [--kb DIR]
 
 `--format` writes a KB of an older format in the newest one, whose files hold no text of passages; it makes a backup first, reads every
 text again from its original and compares every row before it exchanges. A text that does not come back stops it, unless `--without-text-of`
 names its source: that text stays on this computer alone.
+`--all` shows for each wiki on your list its format, whether it can move and what stops it; `--apply` moves those that can: backup, move, build,
+check. One that fails is put back as it was, and the next follows. One that others may share, or that git does not keep, moves only when
+`--also` names it. Nothing is committed. Exit code 1 says that a wiki has not the newest format in the end.
+`--back` puts the files of the backup in their old place, for the version of AnchorWiki you had. Where something was written since the
+move it stops, unless `--without-later-rows` names the wiki.
 `--merge-lines` only fills in the lines of `dumps/.gitattributes` without which git stops at these files in every merge.
 `--merge` finishes a merge that git has stopped: it joins the rows of both branches by their names, shows what both changed differently until
 `--take` says which side holds, and writes with `--apply`.
@@ -30,13 +37,16 @@ stop_if_too_old("migrate", packages=True)  # before an import that such a Python
 
 from kagkit.domain.redaction import mask_values  # noqa: E402
 from kagkit.domain.personal_data import find_personal  # noqa: E402
-from kagkit.adapters.codec.old_dumps import OldWiki  # noqa: E402
+from kagkit.adapters.format_moves import AroundTheMove, Moves  # noqa: E402
 from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
+from kagkit.adapters.peers import read_identity  # noqa: E402
 from kagkit.adapters.row_ids import RowIds  # noqa: E402
 from kagkit.adapters.vcs.state_folder import tracked_store  # noqa: E402
 from kagkit.application.gateway import keep_out_of_git  # noqa: E402
 from kagkit.application.migrate_uc import apply_pending_migrations, migrate_ids  # noqa: E402
+from kagkit.application.build_uc import build_kb  # noqa: E402
+from kagkit.application.missing_text_uc import missing_texts  # noqa: E402
 from kagkit.application.move_format_uc import fill_in_merge_lines, move_format  # noqa: E402
 from kagkit.application.move_rest_uc import ANSWERS, NEED_LOOK, LinesLeft  # noqa: E402
 from kagkit.application.move_texts_uc import HISTORY, TextsLeft  # noqa: E402
@@ -44,17 +54,20 @@ from kagkit.domain.pack_lines import lines_to_take_over  # noqa: E402
 from kagkit.domain.shell_words import in_powershell, quoted  # noqa: E402
 from kagkit.domain.told import one_line  # noqa: E402
 from scripts._merge import merge, refuse_settings_in_conflict  # noqa: E402
+from scripts._move_all import go_back, listed, masked_older_rows, move_all  # noqa: E402
 from scripts._move_texts import OriginalsHere  # noqa: E402
 from scripts._wiring import (  # noqa: E402
     KBContext,
     add_kb_option,
     closes_snapshots,
+    kb_or_exit,
     load_kb_context,
     make_code_analyzers,
     make_definition_reader,
     make_evidence_adapters,
     make_vcs_by_kind,
     report_refused,
+    with_texts_to_build,
 )
 
 
@@ -93,6 +106,21 @@ def _may_stand(ctx, rows, texts: list[str]) -> list[bool]:  # noqa: ANN001
     ]
 
 
+def _check_store(pack, rows, uids) -> list[str]:  # noqa: ANN001
+    from kagkit.adapters.store.sqlite_store import validate_store_rows
+
+    return validate_store_rows(pack, rows, uids)
+
+
+def _lines_of_move(
+    ctx: KBContext, wiki: Moves, originals: OriginalsHere, answers_file: str | None = None, without: Sequence[str] = (),
+) -> list[str]:
+    return move_format(
+        wiki, RowIds(ctx.clock), ctx.fs, ctx.clock, originals, without_text_of=without, kb_dir=str(ctx.kb_dir), stored_as=ctx.cfg.codec,
+        answers=json.loads(Path(answers_file).read_text(encoding="utf-8-sig")) if answers_file else None,
+        may_stand=lambda rows, texts: _may_stand(ctx, rows, texts), check_store=lambda rows, uids: _check_store(ctx.pack, rows, uids))
+
+
 def _move_format(kb: str, answers_file: str | None = None, without: Sequence[str] = ()) -> int:
     folder = str(Path(kb).resolve())
 
@@ -104,13 +132,14 @@ def _move_format(kb: str, answers_file: str | None = None, without: Sequence[str
 
     try:
         ctx = load_kb_context(kb, sources="skip", moving=True)
-        wiki = OldWiki(ctx.kb_dir, ctx.codec)
+        wiki = Moves(ctx.kb_dir, ctx.codec)
         lacking = lines_to_take_over(ctx.pack, TomlPackLoader().load(str(ROOT / "packs" / "code-repo")))
-        said = move_format(wiki, RowIds(ctx.clock), ctx.fs, ctx.clock, OriginalsHere(ctx), without_text_of=without, kb_dir=str(ctx.kb_dir), stored_as=ctx.cfg.codec,
-                           answers=json.loads(Path(answers_file).read_text(encoding="utf-8-sig")) if answers_file else None,
-                           may_stand=lambda rows, texts: _may_stand(ctx, rows, texts))
-        for line in (*said[:-1], *lacking, said[-1]):
-            print(one_line(line))
+        around = AroundTheMove(ctx.kb_dir)
+        with around.locked():  # what somebody writes after the move is no part of it
+            said = _lines_of_move(ctx, wiki, OriginalsHere(ctx), answers_file, without)
+            masked = _mask_read(folder) if len(said) > 1 else []  # before the state is noted: what it writes is a part of the move
+            if wiki.backup is not None:
+                around.is_moved(wiki.backup)
     except LinesLeft as left:
         print("FAIL migrate format: nothing was changed. These lines cannot be moved as they stand:", file=sys.stderr)
         for line in left.said:
@@ -141,7 +170,55 @@ def _move_format(kb: str, answers_file: str | None = None, without: Sequence[str
         print(f"FAIL migrate format: {exc}".replace("<dir>", quoted(folder)), file=sys.stderr)
         print(f"then run this{command(answers_file, without)}", file=sys.stderr)
         return 1
+    built = [_build_moved(folder)[1]] if len(said) > 1 else []  # one line: nothing was moved
+    for line in (*said[:-1], *lacking, *built, *masked, said[-1]):
+        print(one_line(line))
     return 0
+
+
+def _build_moved(folder: str) -> tuple[bool, str]:
+    """The database of this computer, made right after the move: the old one still holds the texts, and nobody has to think of it. The
+    files are moved whether or not this works. (whether it was built, what to say)"""
+    again = f"uv run scripts/build.py --kb {quoted(folder)}"
+    try:
+        ctx = with_texts_to_build(load_kb_context(folder, sources="skip"))
+        made = build_kb(ctx.codec, ctx.store, ctx.clock, str(ctx.dump_dir), ctx.pack, personal=ctx.cfg.personal)
+    except Exception as exc:  # noqa: BLE001
+        return False, f"WARN the database of this computer was not built: {mask_values(str(exc))}. Run{in_powershell(folder)}: {again}"
+    if not made.ok:
+        return False, f"WARN the database of this computer was not built: {mask_values('; '.join(made.errors or []))}. Run{in_powershell(folder)}: {again}"
+    if missing := missing_texts(ctx.codec, str(ctx.dump_dir)):
+        return True, f"WARN {missing.after_a_build(folder)}"
+    return True, "the database of this computer is built"
+
+
+def _several(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
+    if args.format == args.back or args.merge or args.ids or args.merge_lines:
+        parser.error("--all goes with either --format or --back, and --back with nothing else")
+    if args.answers or args.without_text_of:
+        parser.error("--answers and --without-text-of are for one wiki: name it with --kb and leave --all out")
+    if args.format and args.without_later_rows or args.back and args.also:
+        parser.error("--also goes with --format --all, --without-later-rows with --back")
+    try:
+        if args.format:
+            return move_all(args.also, args.apply, _lines_of_move, _build_moved)
+        if args.all:
+            places = [(entry.name, Path(entry.path)) for entry in listed()]
+        else:
+            folder = Path(args.kb).resolve()
+            places = [(read_identity(folder).name or folder.name, folder)]
+        return go_back(places, args.without_later_rows, args.apply)
+    except (OSError, ValueError) as exc:
+        print(f"FAIL migrate {mask_values(str(exc))}", file=sys.stderr)
+        return 1
+
+
+def _mask_read(kb: str) -> list[str]:
+    """Writes the rows that have been read without the values in texts of originals, and gives the lines that tell it."""
+    try:
+        return masked_older_rows(kb)
+    except Exception as exc:  # noqa: BLE001
+        return [f"WARN the rows were not looked over for values: {mask_values(str(exc))}. Run{in_powershell(kb)}: uv run scripts/update.py --kb {quoted(kb)}"]
 
 
 def _tidy(ctx: KBContext) -> None:
@@ -205,17 +282,23 @@ def _migrate_ids(ctx: KBContext, args: argparse.Namespace) -> int:
 @closes_snapshots("migrate")
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Apply pending pack migrations, move the format, or re-key code node ids.")
-    add_kb_option(parser)
-    parser.add_argument("--format", action="store_true", help="Write a KB of an older format in the newest one (makes a backup first)")
+    add_kb_option(parser, preview=True)
+    parser.add_argument("--format", action="store_true", help="Write a KB of an older format in the newest one (writes at once, no --apply needed; makes a backup first)")
     parser.add_argument("--answers", metavar="FILE", help="With --format: the answers for the lines that an earlier run left")
     parser.add_argument("--without-text-of", action="append", default=[], metavar="SOURCE",
                         help="With --format: move although texts of this source do not come back; only this computer keeps them")
+    parser.add_argument("--all", action="store_true", help="With --format or --back: every wiki on your list (preview by default)")
+    parser.add_argument("--also", action="append", default=[], metavar="NAME",
+                        help="With --format --all: move this one although others may share it or git does not keep it")
+    parser.add_argument("--back", action="store_true", help="Go back to the files of the backup that a move has made (preview by default)")
+    parser.add_argument("--without-later-rows", action="append", default=[], metavar="NAME",
+                        help="With --back: go back although something was written into this wiki since the move")
     parser.add_argument("--merge-lines", action="store_true",
                         help="Only fill in the missing lines of dumps/.gitattributes; the format of the KB stays")
     parser.add_argument("--ids", action="store_true", help="Move code node ids, as after a file has moved (preview by default)")
     parser.add_argument("--merge", action="store_true", help="Finish a merge that git has stopped, row by row (preview by default)")
-    parser.add_argument("--take", action="append", default=[], metavar="ROW_KEY=ours|theirs", help="With --merge: which side holds for an open row")
-    parser.add_argument("--apply", action="store_true", help="With --ids and --merge: write the result")
+    parser.add_argument("--take", action="append", default=[], metavar="ROW_KEY=ours|theirs|COMMIT", help="With --merge: which side or commit holds for an open or torn row")
+    parser.add_argument("--apply", action="store_true", help="With --ids, --merge, --all and --back: write the result")
     parser.add_argument("--resolve", action="append", default=[], metavar="ROW_KEY=NEW_ID", help="Choose for a held row")
     parser.add_argument("--resolve-path", action="append", default=[], metavar="SOURCE:OLD=NEW", help="A file moved")
     parser.add_argument(
@@ -226,6 +309,14 @@ def main(argv: list[str] | None = None) -> int:
         help="Keep rows of commits that are gone for good under the old id",
     )
     args = parser.parse_args(argv)
+    if args.all and args.kb:
+        parser.error("--all means every wiki on your list; leave --kb out")
+    if not args.all and not args.kb:
+        args.kb = kb_or_exit("migrate", None)
+    if args.all or args.back:
+        return _several(parser, args)
+    if args.also or args.without_later_rows:
+        parser.error("--also goes with --format --all, --without-later-rows with --back")
     if args.format:
         return _move_format(args.kb, args.answers, list(dict.fromkeys(args.without_text_of)))
 
@@ -241,7 +332,10 @@ def main(argv: list[str] | None = None) -> int:
         if args.apply:
             _tidy(ctx)
         if args.ids:
-            return _migrate_ids(ctx, args)
+            code = _migrate_ids(ctx, args)
+            for line in _mask_read(args.kb) if args.apply and not code else ():
+                print(one_line(line))
+            return code
     except Exception as exc:  # noqa: BLE001
         print(f"FAIL migrate {exc}", file=sys.stderr)
         return 1
@@ -254,6 +348,8 @@ def main(argv: list[str] | None = None) -> int:
         for err in res.errors:
             print(one_line(f"FAIL migrate {err}"), file=sys.stderr)
         return 1
+    for line in _mask_read(args.kb):
+        print(one_line(line))
     print(f"ok migrate applied={len(res.applied)}")
     return 0
 

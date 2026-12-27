@@ -24,6 +24,7 @@ from kagkit.adapters.vcs.git_vcs import GitVersionControl
 from kagkit.adapters.vcs.source_files import content_state, files_under, read_doc_text, read_json, sha256_text
 from kagkit.domain.cache_policy import check_cache_path_admission
 from kagkit.domain.chunking import RawChunk, chunk_list_lines, chunk_markdown_sections, places_by_line
+from kagkit.domain.redaction import mask_values
 from kagkit.domain.doc_formats import EXTRA_DOC_GLOBS
 from kagkit.domain.model import (
     Anchor,
@@ -101,7 +102,7 @@ class DocEvidenceAdapter:
 
     def parse(self, text: str) -> Locator:
         doc_id, _, rest = text.strip().partition("#")
-        section, _, paragraph = rest.partition(":")
+        section, _, paragraph = rest.rpartition(":")
         if not doc_id or ":" in doc_id or not section or not is_number(paragraph):
             raise ValueError(f"cannot parse doc locator: {text!r}")
         return Locator(kind=self.kind, data={"doc_id": doc_id, "section": section, self.number: int(paragraph)})
@@ -212,6 +213,9 @@ class DocEvidenceAdapter:
         para = int(loc.data.get(self.number, 1))
         if (section, para) in blocks.by_place:
             return full, blocks.by_place[section, para]
+        masked_sec = mask_values(section, words=True)
+        if masked_sec != section and (masked_sec, para) in blocks.by_place:
+            return full, blocks.by_place[masked_sec, para]
         same = blocks.by_sha.get(str(anc.data.get("sha256", "")))
         if same:
             return full, same[0][1]
@@ -233,7 +237,10 @@ class DocEvidenceAdapter:
         return Anchor(kind=self.kind, data=data)
 
     def is_current(self, src: Source, loc: Locator, anc: Anchor) -> Drift:
-        doc_id = str(loc.data["doc_id"])
+        raw_doc_id = loc.data.get("doc_id")
+        if not raw_doc_id:
+            return Drift(status=DriftStatus.UNCHECKED, detail="missing doc_id in locator")
+        doc_id = str(raw_doc_id)
         expected_sha = str(anc.data.get("sha256", ""))
         expected_rev = str(anc.data["revision"]) if anc.data.get("revision") else None
         section = str(loc.data.get("section", "root"))

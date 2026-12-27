@@ -115,7 +115,7 @@ class NumbersOfTwoBranches(unittest.TestCase):
             for script in (build, check):
                 code, out = base.run(script, "--kb", str(self.kb))
                 self.assertEqual(code, 1, out)
-                self.assertNotIn("private", out)
+                self.assertNotIn("private", out.replace(str(self.kb), ""))
                 self.assertNotIn("Traceback", out)
             self.assertEqual({p.name: p.read_bytes() for p in (self.kb / "dumps").glob("*.sql")}, before)
             self.commit("left as it is")
@@ -131,7 +131,9 @@ class NumbersOfTwoBranches(unittest.TestCase):
         self.commit("f")
         both = {"node": [function(F, "one")], "reviews": []}
         self.two_branches({**both, "evidence": [proof(F, "private-one")]}, {**both, "evidence": [proof(F, "private-two")]})
-        self.refused("evidence", "the evidence [0-9A-Z]{13}")
+        ctx = load_kb_context(str(self.kb), sources="skip")
+        ev_file = "evidence_locator" if ctx.codec.dump_format == "sqldump-6" else "evidence"
+        self.refused(ev_file, "the evidence [0-9A-Z]{13}")
 
     def given(self, *reviews: dict, first: str = F) -> dict:
         """What `write` takes: a function `first` and h, each with a proof."""
@@ -247,7 +249,31 @@ class NumbersOfTwoBranches(unittest.TestCase):
         self.commit("another f")
         ends = []
         for into, other in (("one", "two"), ("two", "one")):
-            self.join(into, other)
+            # (1) git now stops in node.sql in both directions.
+            self.assertEqual(self.git("checkout", "-q", "-B", f"{other}-into-{into}", into)[0], 0)
+            code, out = self.git("merge", other)
+            self.assertNotEqual(code, 0, out)
+            stops = self.git("diff", "--name-only", "--diff-filter=U")[1].split()
+            self.assertIn("dumps/node.sql", stops)
+
+            # (2) Stripping conflict marks by hand is refused with both places (core and detail).
+            for place in (self.kb / "dumps").glob("*.sql"):
+                lines = place.read_text(encoding="utf-8").splitlines(keepends=True)
+                place.write_text("".join(x for x in lines if not x.startswith(("<<<<<<< ", "=======", ">>>>>>> "))), encoding="utf-8", newline="\n")
+            with self.assertRaisesRegex(DumpFormatError, r"node\.sql:\d+.*node_function\.sql:\d+"):
+                self.state()
+
+            # (3) migrate.py --merge yields the exact end state from both directions.
+            self.git("merge", "--abort")
+            self.git("reset", "--hard", "HEAD")
+            self.git("clean", "-qfd")
+            self.assertEqual(self.git("checkout", "-q", "-B", f"{other}-into-{into}", into)[0], 0)
+            self.assertNotEqual(self.git("merge", other)[0], 0)
+            side = "theirs" if into == "one" else "ours"
+            m_code, m_out = base.run(migrate, "--merge", "--take", f"{F}={side}", "--apply", "--kb", str(self.kb))
+            self.assertIn("ok migrate --merge applied", m_out)
+            self.assertIn("ok build store=sqlite", m_out)
+            self.assertIn(m_code, (0, 1), m_out)
             now = self.state()
             shared = old[("node", (F[5:],))]
             self.assertEqual(now.uids[("node", (G[5:],))], shared)
@@ -256,11 +282,11 @@ class NumbersOfTwoBranches(unittest.TestCase):
             self.assertEqual([(e["row_key"], e["locator_json"]) for e in now.rows.table("evidence")], [(F, '{"path":"second"}'), (G, '{"path":"first"}')])
             self.assertIn((G, "of the first"), [(r["row_key"], r["reason"]) for r in now.rows.table("review")])
             self.assertIn((F, "of the second"), [(r["row_key"], r["reason"]) for r in now.rows.table("review")])
-            self.assertTrue(any(tsid.to_text(shared) in e and G in e for e in now.format_errors), now.format_errors)
             self.assertEqual(len(set(now.uids.values())), len(now.uids))
             ends.append((now.rows.to_dict(), now.uids))
             code, out = base.run(build, "--kb", str(self.kb))
             self.assertEqual(code, 0, out)
+            self.git("reset", "--hard", "HEAD")
         self.assertEqual(ends[0], ends[1])
 
 

@@ -78,8 +78,12 @@ def _scripts() -> list[str]:
     return sorted(p.stem for p in (ROOT / "scripts").glob("[a-z]*.py") if p.stem not in ("anc", "install"))
 
 
+_PREPARING = "AnchorWiki: preparing its environment, this once. On a slow network this takes a few minutes."
+
+
 def _shim_text(windows: bool) -> str:
-    """`kagkit.adapters.program.shim_target` reads the folder out of it again."""
+    """`kagkit.adapters.program.shim_target` reads the folder out of it again. `--version` answers without building an
+    environment, and a command that has to build one says so first."""
     script, first = ROOT / "scripts" / "anc.py", f"{_MARK}; {SHIM_IS_SAFE}"
     try:
         place = parser_packages.environment(ROOT)
@@ -91,10 +95,13 @@ def _shim_text(windows: bool) -> str:
             f"@rem {first}", "@setlocal", '@set "PYTHONUTF8=1"', '@set "NoDefaultCurrentDirectoryInExePath=1"',
         ]
         if place is not None:
+            full = '@if "%UV_PROJECT_ENVIRONMENT:~{}%"=="{}" set "kag_full=1"'
             lines.extend([
                 f'@if not defined UV_PROJECT_ENVIRONMENT if defined KAG_CACHE_DIR (set "UV_PROJECT_ENVIRONMENT=%KAG_CACHE_DIR%\\{place.name}") '
                 f'else (set "UV_PROJECT_ENVIRONMENT=%USERPROFILE%\\.cache\\kag-harness\\{place.name}")',
-                f'@if exist "%UV_PROJECT_ENVIRONMENT%\\complete" if exist "%UV_PROJECT_ENVIRONMENT%\\Scripts\\python.exe" '
+                # A relative folder would be one below the open folder, which may be a stranger's.
+                '@set "kag_full="', full.format("1,2", ":\\"), full.format("1,2", ":/"), full.format("0,2", "\\\\"),
+                f'@if defined kag_full if exist "%UV_PROJECT_ENVIRONMENT%\\complete" if exist "%UV_PROJECT_ENVIRONMENT%\\Scripts\\python.exe" '
                 f'(@"%UV_PROJECT_ENVIRONMENT%\\Scripts\\python.exe" -I -X utf8 "{script}" %* & exit /b)',
             ])
         else:
@@ -104,9 +111,12 @@ def _shim_text(windows: bool) -> str:
                 f'(@"{win_py}" -I -X utf8 "{script}" %* & exit /b)'
             )
         lines.extend([
+            f'@if "%~1"=="--version" (@call "{ROOT}\\scripts\\anc.cmd" --version & exit /b)',
             '@set "uv="', '@pushd "%~dp0"',
             '@for %%P in (uv.exe) do @set "uv=%%~$PATH:P"', "@popd",
             "@if not defined uv (echo anc needs uv on PATH: https://docs.astral.sh/uv/ 1>&2 & exit /b 1)",
+            '@set "kag_env=%UV_PROJECT_ENVIRONMENT%"', f'@if not defined kag_env set "kag_env={ROOT}\\.venv"',
+            f'@if not exist "%kag_env%\\Scripts\\python.exe" echo {_PREPARING} 1>&2',
             f'@"%uv%" run --project "{ROOT}" "{script}" %*', "",
         ])
         return "\r\n".join(lines)
@@ -115,9 +125,10 @@ def _shim_text(windows: bool) -> str:
     if place is not None:
         venv = (
             f'export UV_PROJECT_ENVIRONMENT="${{UV_PROJECT_ENVIRONMENT:-${{KAG_CACHE_DIR:-$HOME/.cache/kag-harness}}/{place.name}}}"\n'
-            f'if [ -f "$UV_PROJECT_ENVIRONMENT/complete" ] && [ -x "$UV_PROJECT_ENVIRONMENT/bin/python" ]; then\n'
+            # A relative folder would be one below the open folder, which may be a stranger's.
+            f'case $UV_PROJECT_ENVIRONMENT in (/*) if [ -f "$UV_PROJECT_ENVIRONMENT/complete" ] && [ -x "$UV_PROJECT_ENVIRONMENT/bin/python" ]; then\n'
             f'  exec "$UV_PROJECT_ENVIRONMENT/bin/python" -I -X "pycache_prefix=${{KAG_CACHE_DIR:-$HOME/.cache/kag-harness}}/pycache" \'{quoted[1]}\' "$@"\n'
-            f'fi\n'
+            f'fi ;; esac\n'
         )
     else:
         venv = (
@@ -125,7 +136,13 @@ def _shim_text(windows: bool) -> str:
             f'  exec \'{posix_py}\' -I -X "pycache_prefix=${{KAG_CACHE_DIR:-$HOME/.cache/kag-harness}}/pycache" \'{quoted[1]}\' "$@"\n'
             f'fi\n'
         )
-    return f"#!/bin/sh\n# {first}\n{FULL_FOLDERS}{_USER_BINS}{venv}exec uv run --project '{quoted[0]}' '{quoted[1]}' \"$@\"\n"
+    plain = str(ROOT / "scripts" / "anc").replace("'", "'\\''")
+    before = (
+        f'if [ "${{1-}}" = --version ]; then exec sh \'{plain}\' --version; fi\n'
+        f'_env=${{UV_PROJECT_ENVIRONMENT-}}; [ "$_env" ] || _env=\'{quoted[0]}/.venv\'\n'
+        f'[ -x "$_env/bin/python" ] || echo \'{_PREPARING}\' >&2\n'
+    )
+    return f"#!/bin/sh\n# {first}\n{FULL_FOLDERS}{_USER_BINS}{venv}{before}exec uv run --project '{quoted[0]}' '{quoted[1]}' \"$@\"\n"
 
 
 def _shim() -> tuple[Path, str]:

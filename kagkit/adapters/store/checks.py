@@ -11,10 +11,12 @@ import json
 import sqlite3
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
-from typing import Annotated, Any
+from typing import Annotated, Any, cast
+
+import peewee as pw
 
 from playhouse.pydantic_utils import to_pydantic
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field, TypeAdapter, ValidationError, create_model, field_validator
+from pydantic import AfterValidator, BaseModel, BeforeValidator, ConfigDict, Field, TypeAdapter, ValidationError, create_model, field_validator
 from pydantic_core import ErrorDetails, PydanticCustomError
 
 from kagkit.adapters.store.models import Rule, may_be_empty, named_model
@@ -23,11 +25,22 @@ from kagkit.domain.faults import say, unknown_word
 from kagkit.domain.model import CONFIDENCE_VALUES, JSON_COLUMNS, ORIGIN_VALUES, TABLE_SPECS, VERDICT_VALUES, canonical_json, every_column, unsafe_relpath, without_empty
 from kagkit.domain.pack_schema import DATE_RE, FieldSpec, NodeTypeSpec, Pack, RelSpec
 from kagkit.domain.redaction import mask_output, mask_tree
-from kagkit.domain.validator import validate_values
+from kagkit.domain.validator import TOO_LARGE, holds_too_large, too_large, validate_values
 
 Row = dict[str, Any]
 _STRICT = ConfigDict(strict=True, extra="forbid", hide_input_in_errors=True)
-_KINDS: dict[str, Any] = {"text": str, "int": int, "float": int | float, "bool": bool, "date": Annotated[str, Field(pattern=DATE_RE)]}
+
+
+def _held(value: Any) -> Any:
+    if too_large(value):
+        raise PydanticCustomError("too_large", "too_large")
+    return value
+
+
+_KINDS: dict[str, Any] = {
+    "text": str, "int": Annotated[int, BeforeValidator(_held)], "float": Annotated[int | float, BeforeValidator(_held)], "bool": bool,
+    "date": Annotated[str, Field(pattern=DATE_RE)],
+}
 
 
 @dataclass(frozen=True)
@@ -61,11 +74,21 @@ def _attrs_model(spec: NodeTypeSpec | RelSpec) -> type[BaseModel]:
     return create_model("Attrs", __config__=_STRICT, **fields)
 
 
+def _object(column: str) -> Callable[[Any, Mapping[str, Any]], None]:
+    """Their fields have columns of their own, so a list or a number has no place."""
+    def look(value: Any, _: Mapping[str, Any]) -> None:
+        if not isinstance(value, dict):
+            raise PydanticCustomError("rule", column)  # type: ignore[arg-type]
+
+    return look
+
+
 class _Rules:
-    """The conditions of a table, asked for the values of one column as soon as the columns that they name are known."""
+    """The conditions of a table, asked in chunks of rows so SQLite evaluates each CHECK once per chunk."""
 
     def __init__(self, conn: sqlite3.Connection, columns: Sequence[str], rules: Sequence[Rule]) -> None:
         self.conn = conn
+        self.columns = tuple(columns)
         self.of: dict[str, list[tuple[str, str, list[str]]]] = {}
         for name, condition in rules:
             needed = list(columns)
@@ -73,6 +96,18 @@ class _Rules:
                 if self._stands(condition, rest := [c for c in needed if c != column]):
                     needed = rest
             self.of.setdefault(needed[-1], []).append((name, self._question(condition, needed), needed))
+        self.flat_rules: list[tuple[str, str, str, list[str]]] = []
+        raw_needed: set[str] = set()
+        for col in self.columns:
+            for name, condition in rules:
+                needed = list(columns)
+                for c in columns:
+                    if self._stands(condition, rest := [x for x in needed if x != c]):
+                        needed = rest
+                if needed[-1] == col:
+                    self.flat_rules.append((col, name, condition, needed))
+                    raw_needed.update(needed)
+        self.all_needed = tuple(c for c in self.columns if c in raw_needed)
 
     @staticmethod
     def _question(condition: str, columns: Sequence[str]) -> str:
@@ -97,6 +132,79 @@ class _Rules:
         except (OverflowError, UnicodeEncodeError) as exc:
             raise PydanticCustomError("unstorable", "{why}", {"why": str(exc)}) from None
 
+    def _ask_row(self, row: Mapping[str, Any], skip_cols: set[str]) -> list[tuple[str, str, str]]:
+        found: list[tuple[str, str, str]] = []
+        before: dict[str, Any] = {}
+        for col in self.columns:
+            if col not in row:
+                continue
+            val = row[col]
+            if val is None or col in skip_cols:
+                before[col] = val
+                continue
+            try:
+                self.ask(col, val, before)
+            except PydanticCustomError as exc:
+                msg = str(exc.context["why"]) if exc.type == "unstorable" and exc.context else str(exc.message_template)
+                found.append((col, exc.type, msg))
+            before[col] = val
+        return found
+
+    def ask_batch(self, rows: Sequence[Mapping[str, Any]], skip: Mapping[int, set[str]] | None = None) -> dict[int, list[tuple[str, str, str]]]:
+        """Returns `{row_idx: [(col, err_type, msg), ...]}` using chunked SQLite VALUES queries."""
+        out: dict[int, list[tuple[str, str, str]]] = {}
+        skip_map = skip or {}
+        bad_text_cols: dict[int, set[str]] = {}
+        for idx, row in enumerate(rows):
+            skipped = skip_map.get(idx, set())
+            for col in self.columns:
+                if col in skipped:
+                    continue
+                val = row.get(col)
+                if isinstance(val, str) and not val.isascii():
+                    try:
+                        val.encode()
+                    except UnicodeEncodeError as exc:
+                        out.setdefault(idx, []).append((col, "unstorable", str(exc)))
+                        bad_text_cols.setdefault(idx, set()).add(col)
+        if not self.flat_rules or not rows:
+            return out
+        cols_sql = ", ".join(("_i", *self.all_needed))
+        marks = f"({', '.join('?' for _ in range(len(self.all_needed) + 1))})"
+        select_exprs = ", ".join(f"({cond})" for _, _, cond, _ in self.flat_rules)
+        chunk_size = max(1, 900 // max(1, len(self.all_needed) + 1))
+        for chunk in pw.chunked(list(enumerate(rows)), chunk_size):
+            values_sql = ", ".join(marks for _ in chunk)
+            params: list[Any] = []
+            for idx, r in chunk:
+                merged_skip = skip_map.get(idx, set()) | bad_text_cols.get(idx, set())
+                params.append(idx)
+                for c in self.all_needed:
+                    v = r.get(c)
+                    if c in merged_skip or not isinstance(v, (type(None), str, int, float, bytes)):
+                        params.append(None)
+                    else:
+                        params.append(v)
+            try:
+                results = self.conn.execute(f"WITH _batch({cols_sql}) AS (VALUES {values_sql}) SELECT _i, {select_exprs} FROM _batch", params).fetchall()
+            except (OverflowError, UnicodeEncodeError, sqlite3.Error):
+                for idx, r in chunk:
+                    merged_skip = skip_map.get(idx, set()) | bad_text_cols.get(idx, set())
+                    if errs := self._ask_row(r, merged_skip):
+                        out.setdefault(idx, []).extend(errs)
+                continue
+            for res in results:
+                ridx = int(res[0])
+                r = rows[ridx]
+                merged_skip = skip_map.get(ridx, set()) | bad_text_cols.get(ridx, set())
+                seen_col: set[str] = set()
+                for (trig, rname, _cond, needed), ok in zip(self.flat_rules, res[1:], strict=True):
+                    if ok == 0 and trig not in seen_col and trig not in merged_skip and r.get(trig) is not None and all(c in r for c in needed):
+                        if not any(c in merged_skip for c in needed):
+                            out.setdefault(ridx, []).append((trig, "rule", rname))
+                            seen_col.add(trig)
+        return out
+
 
 class RowChecks:
     """The checks for the rows of one pack. The models of a table are made once, when its first row comes."""
@@ -109,21 +217,69 @@ class RowChecks:
             "type": tuple(pack.node_types), "kind": tuple(pack.evidence_kinds), "rel": tuple(pack.rels), "origin": ORIGIN_VALUES,
             "confidence": CONFIDENCE_VALUES, "verdict": VERDICT_VALUES}
         self._lists: dict[str, TypeAdapter[list[Any]]] = {}
+        self._rules: dict[str, _Rules] = {}
         self._attrs: dict[str, type[BaseModel]] = {}
 
     def close(self) -> None:
         self._conn.close()
+
+    def _json_cleaned(self, rows: Sequence[Mapping[str, Any]], bad_cols: Mapping[int, set[str]]) -> tuple[list[Row], dict[int, set[str]]]:
+        out: list[Row] = []
+        skip: dict[int, set[str]] = {idx: set(cols) for idx, cols in bad_cols.items()}
+        for idx, row in enumerate(rows):
+            item = dict(row)
+            s = skip.setdefault(idx, set())
+            for col, val in item.items():
+                if col in s or val is None:
+                    continue
+                if col in JSON_COLUMNS:
+                    try:
+                        item[col] = canonical_json(val)
+                    except (ValueError, TypeError, RecursionError):
+                        s.add(col)
+                elif not isinstance(val, (str, int, float, bytes)):
+                    s.add(col)
+            out.append(item)
+        return out, skip
 
     def look(self, tables: Mapping[str, Sequence[Mapping[str, Any]]]) -> tuple[dict[str, list[Row]], list[Fault]]:
         """The rows as they are stored, JSON in its one form, and every fault of all of them. A table with a fault gives no rows."""
         good: dict[str, list[Row]] = {}
         faults: list[Fault] = []
         for table, rows in tables.items():
+            cleaned = [without_empty(table, dict(row)) for row in rows]
+            adapter = self._list(table)
+            rules = self._rules[table]
+            col_pos = {c: i for i, c in enumerate(every_column(table))}
             try:
-                good[table] = [without_empty(table, vars(row)) for row in self._list(table).validate_python([without_empty(table, dict(row)) for row in rows])]
+                validated = adapter.validate_python(cleaned)
             except ValidationError as exc:
                 told = {error["loc"][:3]: error for error in reversed(exc.errors(include_input=False, include_url=False))}
-                faults += [self._fault(table, rows[int(at)], error) for (at, *_), error in reversed(told.items())]
+                bad_cols: dict[int, set[str]] = {}
+                for (at, col, *_), _err in told.items():
+                    bad_cols.setdefault(int(at), set()).add(str(col))
+                norm_cleaned, skip_map = self._json_cleaned(cleaned, bad_cols)
+                batch_errs = rules.ask_batch(norm_cleaned, skip=skip_map)
+                ordered: list[tuple[tuple[int, int, int], Fault]] = []
+                for seq, ((at, col, *_), error) in enumerate(reversed(told.items())):
+                    pos = col_pos.get(str(col), len(col_pos))
+                    ordered.append(((int(at), pos, seq), self._fault(table, rows[int(at)], error)))
+                seq_base = len(ordered)
+                for ridx, rerrs in sorted(batch_errs.items()):
+                    for col, kind, detail in rerrs:
+                        seq_base += 1
+                        pos = col_pos.get(col, len(col_pos))
+                        ordered.append(((ridx, pos, seq_base), self._fault(table, rows[ridx], cast(ErrorDetails, {"loc": (ridx, col), "type": kind, "msg": detail}))))
+                faults.extend(f for _, f in sorted(ordered, key=lambda item: item[0]))
+                continue
+            normalized = [without_empty(table, vars(row)) for row in validated]
+            batch_errs = rules.ask_batch(normalized)
+            if not batch_errs:
+                good[table] = normalized
+            else:
+                for ridx, rerrs in sorted(batch_errs.items()):
+                    for col, kind, detail in rerrs:
+                        faults.append(self._fault(table, rows[ridx], cast(ErrorDetails, {"loc": (ridx, col), "type": kind, "msg": detail})))
         return good, faults
 
     def _vocabulary(self, table: str) -> dict[str, tuple[str, ...]]:
@@ -134,16 +290,20 @@ class RowChecks:
             columns = every_column(table)
             model, rules = named_model(table, self._vocabulary(table), columns)
             asked = _Rules(self._conn, columns, rules)
+            self._rules[table] = asked
             base = type("Checked", (BaseModel,), {
-                "model_config": _STRICT, "__module__": __name__, **{f"check_{c}": self._check(table, c, asked) for c in columns}})
+                "model_config": _STRICT, "__module__": __name__, **{f"check_{c}": self._check(table, c) for c in columns}})
             row = to_pydantic(model, base_model=base, model_name=table)
             self._lists[table] = TypeAdapter(list[row], config=ConfigDict(hide_input_in_errors=True))  # type: ignore[valid-type]
         return self._lists[table]
 
-    def _check(self, table: str, column: str, rules: _Rules) -> Any:
+    def _check(self, table: str, column: str) -> Any:
         """The whole check of one column, around the one for its type and vocabulary."""
         is_json, empty = column in JSON_COLUMNS, column in may_be_empty(table)
-        inside = {"attrs_json": self._look_at_values if table == "edge" else self._look_at_attrs, "locator_json": self._look_at_place}.get(column)
+        inside = {
+            "attrs_json": self._look_at_values if table == "edge" else self._look_at_attrs, "locator_json": self._look_at_place,
+            "settings_json": _object("settings_json"), "anchor_json": _object("anchor_json"),
+        }.get(column)
 
         def check(cls: Any, value: Any, handler: Callable[[Any], Any], info: Any) -> Any:
             if value is None:
@@ -156,9 +316,10 @@ class RowChecks:
                 except (ValueError, TypeError, RecursionError):
                     raise PydanticCustomError("rule", column) from None  # type: ignore[arg-type]
             value = handler(value)
-            rules.ask(column, value, info.data)
             if inside:
                 inside(json.loads(value), info.data)
+            if is_json and column != "attrs_json" and holds_too_large(json.loads(value)):  # there the kind of the field says it
+                raise PydanticCustomError("unstorable", "Python int too large to convert to SQLite INTEGER")
             return value
 
         return field_validator(column, mode="wrap", check_fields=False)(check)
@@ -225,6 +386,8 @@ class RowChecks:
         value = attrs[field]
         if value is None:
             wrong = "cannot be null"
+        elif kind == "too_large":
+            wrong = TOO_LARGE
         elif spec.field_type == "date":
             wrong = f"expected date YYYY-MM-DD, got {mask_tree({field: value})[field]!r}"
         else:

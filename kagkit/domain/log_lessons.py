@@ -43,13 +43,31 @@ _TURNED = re.compile(r"않|말[고아라]|마라|마세요|금지|(?:^|\s)(?:안
 _ALIKE = 0.75
 
 
+@dataclass(frozen=True)
+class Compared:
+    """A text as it is compared with others."""
+
+    signs: tuple[tuple[str, ...], ...]  # its numbers, and every "not"
+    pairs: frozenset[str]  # of letters that stand together
+
+    @classmethod
+    def of(cls, text: str) -> Compared:
+        text = unicodedata.normalize("NFC", text).casefold()
+        return cls(
+            tuple(tuple(sorted(sign.findall(text))) for sign in (re.compile(r"\d+"), _TURNED)),
+            frozenset(word[at:at + 2] for word in re.findall(r"\w+", text) for at in range(max(len(word) - 1, 1))))
+
+
+def nearly_alike(one: Compared, other: Compared) -> bool:
+    together = len(one.pairs) + len(other.pairs)
+    if one.signs != other.signs or 2 * min(len(one.pairs), len(other.pairs)) < _ALIKE * together:
+        return False
+    return 2 * len(one.pairs & other.pairs) >= _ALIKE * together > 0
+
+
 def nearly_the_same(one: str, other: str) -> bool:
     """Whether two lessons say the same but for small words. Another number or a "not" more is another lesson, however alike the rest is."""
-    a, b = (unicodedata.normalize("NFC", text).casefold() for text in (one, other))
-    if any(sorted(sign.findall(a)) != sorted(sign.findall(b)) for sign in (re.compile(r"\d+"), _TURNED)):
-        return False
-    pairs = [{word[at:at + 2] for word in re.findall(r"\w+", text) for at in range(max(len(word) - 1, 1))} for text in (a, b)]
-    return 2 * len(pairs[0] & pairs[1]) >= _ALIKE * (len(pairs[0]) + len(pairs[1])) > 0
+    return nearly_alike(Compared.of(one), Compared.of(other))
 
 
 _INSIDE = (".internal", ".local", ".corp", ".lan", ".intranet", ".home.arpa")  # how names of servers end that only one network knows

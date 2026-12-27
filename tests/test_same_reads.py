@@ -27,7 +27,7 @@ if str(ROOT) not in sys.path:
 import tests  # noqa: E402,F401
 from tests.living_codec import example_rows  # noqa: E402
 from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
-from kagkit.adapters.store.opened import among  # noqa: E402
+from kagkit.adapters.store.opened import chunks_of  # noqa: E402
 from kagkit.adapters.store.read_models import VIEW, cols  # noqa: E402
 from kagkit.adapters.store.sqlite_store import SqliteStore  # noqa: E402
 from kagkit.domain.filters import Condition, Page, Where  # noqa: E402
@@ -310,12 +310,12 @@ class TestSameReads(unittest.TestCase):
         with self.assertNoLogs(level="DEBUG"):
             self.assertEqual(store.pairs(query), [("app", "main"), ("unread", None), ("wiki", None)])
         self.assertEqual(store.dicts(query.limit(1)), [{"name": "app", "main_branch": "main"}])
-        self.assertEqual([list(row) for row in store.dicts(sources.select(*cols("source")).limit(1))], [["name", "kind", "location", "main_branch", "settings_json"]])
+        self.assertEqual([list(row) for row in store.dicts(sources.select(*cols("source")).limit(1))], [["name", "kind", "location", "main_branch"]])
         self.assertEqual((store.one(query), store.one(query.where(sources.name == "nobody"))), ("app", None))
         self.assertEqual((store.info("fingerprint"), store.info("nothing")), ("a state", None))
         for names in (["wiki", "app"], ["it's \"one\"", "🧾", "wiki", "app", *NOBODY], [], ["\ud800"]):
             with self.subTest(names=names[:3]):
-                self.assertEqual([n for n, _ in store.pairs(query.where(sources.name.in_(among(names))))], sorted({"app", "wiki"} & set(names)))
+                self.assertEqual([n for chunk in chunks_of(names) for n, _ in store.pairs(query.where(sources.name.in_(chunk)))], sorted({"app", "wiki"} & set(names)))
         with store.reading(), store._read() as conn:
             self.assertIsInstance(conn.execute("SELECT 1 AS n").fetchone(), sqlite3.Row)  # what the grouping reads with
             self.assertIs(conn, store._shared)

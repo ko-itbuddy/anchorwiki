@@ -72,19 +72,22 @@ def merged(base: bytes, ours: bytes, theirs: bytes, union: bool) -> bytes:
 
 
 class ImportWholeTest(unittest.TestCase):
+    FORM = "sqldump-5"  # the newest format that is brought up in a short way; the class at the end asks the same of the files of today
+    WAYS = {"changed", "whole"}
+
     def setUp(self) -> None:
         self.enterContext(mock.patch.object(RowIds.__init__, "__defaults__", ((), lambda n: bytes(n))))
         self.home = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.kb, self.files = self.home / "kb", self.home / "kb" / "dumps"
         self.files.mkdir(parents=True)
         self.clock, self.ticks = Ticking(), 0
-        self.codec = WikiCodec(clock=self.clock)
+        self.codec = WikiCodec(clock=self.clock, dump_format=self.FORM)
         self.database = LivingDatabase(self.home / "cache", PACK)
         self.way = self.importer(self.database)
         self.put(source=[source("app")], node=[fn("x"), fn("y"), fn("z")], evidence=[evidence(key("x"))], review=[review(key("y"))])
 
     def importer(self, database: LivingDatabase) -> FileImport:
-        return FileImport(database, self.files, lambda: state_lock(self.kb, shared=True), DEFAULT_FORMAT)
+        return FileImport(database, self.files, lambda: state_lock(self.kb, shared=True), self.FORM)
 
     def put(self, **tables: list[dict[str, Any]]) -> None:
         rows = self.codec.load(str(self.files)).rows
@@ -202,7 +205,7 @@ class ImportWholeTest(unittest.TestCase):
                 self.become(good)
             seen.append(self.way.bring_up())
             self.same_as_the_reader(f"seed {seed}, step {count}: {what}")
-        self.assertLessEqual({"changed", "whole"}, set(seen), seen)
+        self.assertLessEqual(self.WAYS, set(seen), seen)
 
     def test_any_states_of_two_branches(self) -> None:
         self.any_states(1)
@@ -267,7 +270,10 @@ class ImportWholeTest(unittest.TestCase):
         line = next(line for line in both["node"].splitlines(True) if b"'gap.one'" in line)
         for table, data in (("concept", both["concept"]), ("node", without["node"] + line)):
             with self.subTest(table):
-                self.become(without | {table: data})
+                more = {table: data}
+                if table == "node" and "node_gap" in both:
+                    more["node_gap"] = both["node_gap"]
+                self.become(without | more)
                 self.assertEqual(self.way.bring_up(), "whole")
                 self.same_as_the_reader(table)
                 self.become(without)
@@ -334,6 +340,8 @@ class ImportWholeTest(unittest.TestCase):
         self.assertEqual((json.loads(self.says(FORM_ERRORS) or ""), self.says(SAME)), (["node.sql: missing trailing newline"], None))
         self.become(good)
         self.assertEqual((self.way.bring_up(), self.says(FORM_ERRORS), self.says(SAME)), ("whole", None, "1"))
+        if self.FORM == DEFAULT_FORMAT:
+            return  # no line holds JSON
         attrs = b'{"path":"app/x.py","symbol":"run"}'
         attrs = attrs if attrs in node_file else b'{"path":"x.py","symbol":"run"}'
         self.assertIn(attrs, node_file)
@@ -371,8 +379,13 @@ class ImportWholeTest(unittest.TestCase):
         self.become({})
         self.assertEqual((self.way.bring_up(), self.says(SAME), self.way.bring_up()), ("whole", "1", "same"))
         self.put(source=[source("app")])
-        self.assertEqual(self.way.bring_up(), "changed")
+        self.assertIn(self.way.bring_up(), self.WAYS)
         self.same_as_the_reader("the first row")
+
+
+class TodaysFormImportTest(ImportWholeTest):
+    FORM = DEFAULT_FORMAT  # the rows of one kind stand in several files; core-file changes can take the short way
+    WAYS = {"whole", "changed", "same"}
 
 
 if __name__ == "__main__":

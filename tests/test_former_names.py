@@ -48,7 +48,7 @@ class FormerNames(unittest.TestCase):
     def stored(self) -> list[tuple[str, str]]:
         """As the files have it, and the database the same."""
         rows = [(r["name"], r["node"]) for r in self.codec.load(self.files).rows.table("former_name")]
-        with closing(sqlite3.connect(self.home / "rows" / "rows.db")) as conn:
+        with closing(sqlite3.connect(self.home / "rows" / "rows-2.db")) as conn:
             self.assertEqual(conn.execute("SELECT name, node FROM former_name ORDER BY name, node").fetchall(), rows)
         return rows
 

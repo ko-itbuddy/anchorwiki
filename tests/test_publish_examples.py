@@ -100,10 +100,11 @@ class TestPublishExamples(unittest.TestCase):
         self.assertEqual(git(self.clone, "status", "--porcelain"), "")
 
     def test_the_wiki_cites_commits_of_its_own_repository(self) -> None:
-        evidence = (self.clone / WIKI / "dumps" / "evidence.sql").read_text(encoding="utf-8")
+        files = {one.name: one.read_text(encoding="utf-8") for one in (self.clone / WIKI / "dumps").glob("*.sql")}
+        # node_source_index.sql says at which commit the files were read; update leaves it while their content is the same
         for commit in git(self.source, "log", "--format=%H").splitlines():
-            self.assertNotIn(commit, evidence)
-        self.assertTrue([commit for commit in git(self.clone, "log", "--format=%H").splitlines() if commit in evidence])
+            self.assertEqual([name for name, text in files.items() if commit in text and name != "node_source_index.sql"], [])
+        self.assertTrue([commit for commit in git(self.clone, "log", "--format=%H").splitlines() if commit in files["evidence_anchor.sql"]])
 
     def test_a_wiki_nobody_declared_public_is_named_with_the_command(self) -> None:
         self.assertIn("publish_examples.py", self.said.partition("not declared public")[2])

@@ -316,7 +316,7 @@ class TestTheRows(LogCase):
         self.assertIn("derived store (kb.db) could not be rebuilt", out)
         self.write("## 교훈\n- [shop] 캐시가 늦다 -> 바로 맞춘다 (by: person) ^l1x1\n- [shop] 다시 확인 -> 로그를 본다 (by: person) ^l2x2\n")
         with mock.patch.object(log, "build_kb", return_value=BuildResult(ok=False, errors=["diverged"])), \
-                mock.patch.object(log, "add_lines") as added:
+                mock.patch("kagkit.application.log_add_uc.add_lines") as added:
             code, out = self.call(log, "share", "^l1x1", "--to", str(other), "--kb", str(self.kb))
         self.assertEqual(code, 1, out)
         self.assertIn("derived store (kb.db) could not be rebuilt", out)

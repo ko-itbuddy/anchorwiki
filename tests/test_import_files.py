@@ -17,13 +17,13 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402, F401 - settings of its own
-from tests.living_codec import WikiCodec  # noqa: E402
+from tests.living_codec import WikiCodec, example_rows, format_of  # noqa: E402
 from kagkit.adapters.state_lock import state_lock  # noqa: E402
 from kagkit.adapters.store import dump_lines, import_files, living, stamps  # noqa: E402
 from kagkit.adapters.store.import_files import Aside, FileImport, ShortWay  # noqa: E402
 from kagkit.adapters.store.living import SAME, LivingDatabase, rows_in  # noqa: E402
 from kagkit.domain import tsid  # noqa: E402
-from kagkit.domain.model import DEFAULT_FORMAT, Rows  # noqa: E402
+from kagkit.domain.model import Rows  # noqa: E402
 from kagkit.domain.stale_note import note_lines, note_number, subject_of  # noqa: E402
 from tests.test_file_tables import linked  # noqa: E402
 from tests.test_living_database import PACK  # noqa: E402
@@ -42,8 +42,12 @@ class ImportFilesTest(unittest.TestCase):
         self.home = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.kb, self.files = self.home / "kb", self.home / "kb" / "dumps"
         shutil.copytree(ROOT / "examples" / "shop" / "kb", self.kb, ignore=tests.AS_IN_GIT)
-        self.codec, self.ticks = WikiCodec(), 0
-        rows = self.codec.load(str(self.files)).rows
+        rows = example_rows("shop").copy()
+        for old in self.files.glob("*.sql"):
+            old.unlink()
+        cfg = self.kb / "kb.toml"
+        cfg.write_text(cfg.read_text(encoding="utf-8").replace('codec = "sqldump-6"', 'codec = "sqldump-5"'), encoding="utf-8", newline="\n")
+        self.codec, self.ticks = WikiCodec(dump_format="sqldump-5"), 0
         linked(rows, "fn.shop-code/coupons.py::apply_coupon", "rule.one", "a rule elsewhere")
         self.codec.write(str(self.files), rows)
         self.codec.write(str(self.files), rows)
@@ -55,7 +59,7 @@ class ImportFilesTest(unittest.TestCase):
         self.way = self.importer(self.database)
 
     def importer(self, database: LivingDatabase) -> FileImport:
-        return FileImport(database, self.files, lambda: state_lock(self.kb, shared=True), DEFAULT_FORMAT)
+        return FileImport(database, self.files, lambda: state_lock(self.kb, shared=True), format_of(str(self.files)))
 
     def old(self) -> None:
         """Every file that was written since is a second younger than all before."""
@@ -167,7 +171,7 @@ class ImportFilesTest(unittest.TestCase):
             conn = db.connection()
             found = stamps.look(self.files, stamps.kept(conn), lambda: THEN + 10**16, stamps.migrations(self.files))
             try:
-                ShortWay(db, self.database, DEFAULT_FORMAT).go(found)
+                ShortWay(db, self.database, format_of(str(self.files))).go(found)
             except Aside as exc:
                 why = str(exc)
             raise TakenBack  # takes everything back

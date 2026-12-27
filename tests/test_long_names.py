@@ -63,10 +63,19 @@ class LongNamesTest(unittest.TestCase):
         reads = [s for s in said if '"chunk_fts_key"' in s and " MATCH " not in s and " IN (" not in s]
         self.assertEqual(reads, [])
         self.assertEqual([s for s in said if '"chunk_fts_key"' in s and "json_each('[]')" in s], [])  # nothing is asked for an empty list
-        paths = [s for s in said if s.startswith('SELECT "t1"."no", "t1"."path" FROM "document"')]
+        letters = [s for s in said if 'FROM "document_letters"' in s]
+        self.assertTrue(letters)
+        self.assertEqual(len(letters), len(set(letters)))
+        self.assertTrue(all('WHERE ("t1"."letters" IN (' in s for s in letters), letters[:3])  # through its key
+        self.assertEqual([s for s in said if '"path" FROM "document"' in s], [])  # no document has all the letters of a name, so no path is read
+        asked = len(said)
+        with mock.patch.object(SqliteStore, "_read", told):
+            self.ask(Where(), text="gizmo other.md")
+        paths = [s for s in said[asked:] if '"path" FROM "document"' in s]
         self.assertTrue(paths)
         self.assertEqual(len(paths), len(set(paths)))
-        self.assertTrue(all('"document_letters" AS "t2" WHERE ("t2"."letters" IN' in s for s in paths), paths[:3])  # through its key
+        self.assertTrue(all('WHERE ("t1"."no" IN (' in s for s in paths), paths[:3])  # only those that the letters lead to
+        del said[asked:]
         searched = [s for s in said if s.startswith('SELECT "t1"."docid"') and " MATCH " in s]
         self.assertTrue(searched)
         self.assertLessEqual(len(searched), 6)  # three names in two indexes

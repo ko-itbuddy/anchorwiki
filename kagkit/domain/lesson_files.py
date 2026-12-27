@@ -3,14 +3,17 @@
     - Try a week with a public holiday first
       because: [overruled by 9c01ab] the refund day was one day short. files: src/refund.py. when: refund day, holidays. held by: payments · 2026-12-14 · used 1
 
-`때:` is `when:`, and `반영:` is `held by:`, the skill or rule that has the lesson too. A person may write such a file by hand, so whatever
-looks like a lesson and cannot be read is told with its line. A hook loads this module: it needs the standard library and nothing else.
+`때:` is `when:`, and `반영:` is `held by:`, the skill or rule that has the lesson too. `[proposed instead of 9c01ab]` stands where an AI
+wants to correct a lesson of the user, and `the user said: "..." (2026-12-27)` where the user agreed. A person may write such a file by hand,
+so whatever looks like a lesson and cannot be read is told with its line. A hook loads this module: it needs the standard library and nothing
+else.
 """
 
 from __future__ import annotations
 
 import hashlib
-from collections.abc import Iterable, Mapping
+from collections import Counter
+from collections.abc import Collection, Iterable
 from dataclasses import dataclass, replace
 
 from kagkit.domain.redaction import find_values
@@ -18,13 +21,15 @@ from kagkit.domain.signs import is_date, is_hex, is_number
 
 # Foreign text decides how much work this is, so it is read up to here, and the rest is told.
 MOST_BYTES, MOST_LINES, LONGEST_LINE = 4_000_000, 40_000, 4_000
-MOST_SAID = 300  # letters of a sentence, and of a reason, that is written here: one lesson always has room in an answer
+MOST_SAID = 300  # letters of a sentence, of a reason, and of words of the user, that are written here: one lesson always has room in an answer
 ID_LETTERS = 6
+ONE_FILE = "lessons.md"
 LESSONS = "lessons"  # a kind of source and what reads it: no pack may give the name to one without the other
 NOT_PRIVATE = "only a knowledge base that says it is private may read files of lessons, and this one does not say it"
 _MOST_USED = 999_999_999
-_REASON, _OVERRULED, _USED = "because:", "[overruled by ", " · used "
-_MARKS = {"files:": "files", "when:": "when", "때:": "when", "held by:": "held_by", "반영:": "held_by"}
+_REASON, _OVERRULED, _PROPOSED, _USED = "because:", "[overruled by ", "[proposed instead of ", " · used "
+_MARKS = {
+    "files:": "files", "when:": "when", "때:": "when", "held by:": "held_by", "반영:": "held_by", "the user said:": "said", "사용자의 말:": "said"}
 _BEFORE_A_MARK = frozenset(".!?。…)]\"'`”’」")  # `실패할 때: 다시` and `two files: a and b` are words of the reason
 
 
@@ -46,6 +51,8 @@ class Lesson:
     when: str = ""  # occasions, parted by commas
     held_by: str = ""
     overruled_by: tuple[str, ...] = ()
+    proposes: tuple[str, ...] = ()  # ids of lessons of the user that it would overrule, and that hold until the user says so
+    said: str = ""  # with which words the user agreed that it overrules another one, and when
     used: int = 0
     by_user: bool = False
     raw: str = ""  # as it stands there, for whoever shows it
@@ -58,6 +65,11 @@ class Lesson:
         """What it says without the count: used once more is the same lesson."""
         said, _, _ = self.raw.rpartition(_USED)
         return said + " · user" if self.by_user else said
+
+    @property
+    def of_user(self) -> bool:
+        """Whether the user stands behind it, so that an AI alone cannot overrule it."""
+        return self.by_user or bool(self.said)
 
 
 @dataclass(frozen=True)
@@ -76,7 +88,7 @@ class LessonFile:
 def is_lesson_file(name: str) -> bool:
     """`lessons.md`, or a file for each month such as `2026-12.md`. Whatever else lies in a registered folder is not opened."""
     month = name.removesuffix(".md")
-    return name == "lessons.md" or month != name and is_date(f"{month}-01")
+    return name == ONE_FILE or month != name and is_date(f"{month}-01")
 
 
 def lesson_id(sentence: str) -> str:
@@ -85,18 +97,8 @@ def lesson_id(sentence: str) -> str:
 
 
 def said_id(sentence: str) -> str:
-    """The same for a sentence however it is spaced: what tells a copy of a lesson."""
+    """The same for a sentence however it is spaced: what tells that a lesson stands twice."""
     return lesson_id(" ".join(sentence.split()))
-
-
-def copies(said: Mapping[str, str], lessons: Iterable[Lesson]) -> dict[str, str]:
-    """Which lines of the log only repeat a lesson of a file: line -> id of that lesson. `said`: line -> what it says to do next time.
-
-    `lessons`: all of the files that were read, also the overruled ones, or a copy would bring those back. Nobody stores this: with the
-    file away its copy is the only one that can be read.
-    """
-    here = {said_id(one.sentence): one.id for one in lessons}
-    return {line: here[key] for line, sentence in said.items() if (key := said_id(sentence)) in here}
 
 
 def _is_reason(line: str) -> bool:
@@ -137,14 +139,15 @@ def _places(text: str, mark: str) -> list[int]:
     return found
 
 
-def _overruled(reason: str) -> tuple[tuple[str, ...], str]:
-    if not reason.startswith(_OVERRULED):
+def _names(reason: str, mark: str) -> tuple[tuple[str, ...], str]:
+    """The ids behind a mark at the beginning of a reason, and what follows."""
+    if not reason.startswith(mark):
         return (), reason
-    names, closed, rest = reason.removeprefix(_OVERRULED).partition("]")
+    names, closed, rest = reason.removeprefix(mark).partition("]")
     ids = tuple(name.strip() for name in names.split(","))
     if not closed or not all(is_hex(one, ID_LETTERS) for one in ids):
-        raise WrongLesson("`[overruled by ..]` names no lesson")
-    return ids, rest.strip()
+        raise WrongLesson(f"`{mark}..]` names no lesson")
+    return ids, rest.lstrip(" \t")
 
 
 def _lesson(line: str, below: str) -> Lesson:
@@ -161,11 +164,13 @@ def _lesson(line: str, below: str) -> Lesson:
     raw = f"{line.rstrip()}\n{below.rstrip()}"
     if found := find_values(raw):
         raise WrongLesson(f"it holds what looks like a password or a key ({found[0].kind})", found[0].kind)
-    by, reason = _overruled(reason.removeprefix(_REASON).strip())
+    by, reason = _names(reason.removeprefix(_REASON).strip(), _OVERRULED)
+    proposes, reason = _names(reason, _PROPOSED)
     why, marked = _parts(reason)
     files = tuple(name for part in marked.get("files", "").split(",") if (name := part.strip()))
     return Lesson(
-        lesson_id(sentence), sentence, why, day, files, marked.get("when", ""), marked.get("held_by", ""), by, int(used), count != used, raw)
+        lesson_id(sentence), sentence, why, day, files, marked.get("when", ""), marked.get("held_by", ""), by, proposes, marked.get("said", ""),
+        int(used), count != used, raw)
 
 
 def _lines(data: bytes) -> tuple[list[str], str]:
@@ -201,6 +206,20 @@ def read_lessons(data: bytes, *, place: str = "", project: str = "") -> LessonFi
     return LessonFile(tuple(lessons), tuple(unread))
 
 
+def held_by_none_of(names: Collection[str], lessons: Iterable[Lesson]) -> Counter[str]:
+    """The marks of lessons in force that name none of these skills or rules, and how many lessons carry each. A mark is written by hand: `team-start`,
+    `plugin:team-start`, `rules/team-start.md` and `skill team-start` name the same."""
+    known = {name.casefold() for name in names}
+    return Counter(one.held_by for one in lessons if one.held_by and not one.overruled_by and known.isdisjoint(_named_in(one.held_by)))
+
+
+def _named_in(mark: str) -> set[str]:
+    words = mark.casefold()
+    for between in ",;:/\\`'\"()「」":
+        words = words.replace(between, " ")
+    return {word.removesuffix(".md") for word in words.split()}
+
+
 def new_lesson(
     sentence: str, why: str, day: str, *, files: tuple[str, ...] = (), when: str = "", held_by: str = "", by_user: bool = False
 ) -> Lesson:
@@ -218,10 +237,10 @@ def new_lesson(
         if text:
             reason += f"{' ' if reason[-1] in _BEFORE_A_MARK else '. '}{mark} {text}"
     lesson = _lesson(f"- {sentence}", f"  {_REASON} {reason} · {day}{_USED}0{' · user' if by_user else ''}")
-    given = (sentence, why.rstrip(" ."), files, when.rstrip(" ."), held_by.rstrip(" ."), ())
-    if given != (lesson.sentence, lesson.why, lesson.files, lesson.when, lesson.held_by, lesson.overruled_by):
-        raise WrongLesson("a text would be read as something else: it begins with `[overruled by`, has a mark such as `files:` or `when:` "
-                          "behind a full stop, or a file has a comma in its name")
+    given = (sentence, why.rstrip(" ."), files, when.rstrip(" ."), held_by.rstrip(" ."), (), (), "")
+    if given != (lesson.sentence, lesson.why, lesson.files, lesson.when, lesson.held_by, lesson.overruled_by, lesson.proposes, lesson.said):
+        raise WrongLesson("a text would be read as something else: it begins with `[overruled by` or `[proposed instead of`, has a mark such as "
+                          "`files:` or `when:` behind a full stop, or a file has a comma in its name")
     return lesson
 
 
@@ -262,15 +281,53 @@ def with_overruled(data: bytes, old: str, by: str) -> bytes:
             ahead += known.get(one, ())
     lines = data.split(b"\n")
     for lesson in _named(data, old):
-        if by in lesson.overruled_by:
-            continue
-        front, mark, rest = lines[lesson.line].partition(_REASON.encode())
-        if lesson.overruled_by:
-            names, close, rest = rest.partition(b"]")
-            lines[lesson.line] = front + mark + names + f", {by}".encode() + close + rest
-        else:
-            lines[lesson.line] = front + mark + f" {_OVERRULED}{by}]".encode() + (b"" if rest.startswith(b" ") else b" ") + rest
+        if by not in lesson.overruled_by:
+            lines[lesson.line] = _again(lines[lesson.line], (*lesson.overruled_by, by), lesson.proposes)
     return b"\n".join(lines)
+
+
+def with_backing(data: bytes, one: str, proposes: tuple[str, ...], words: str = "", day: str = "") -> bytes:
+    """The file with what stands behind the lesson `one`: which lessons of the user it only wants to overrule, and what the user said on a day."""
+    if one in proposes or not all(is_hex(old, ID_LETTERS) for old in proposes):
+        raise WrongLesson("a lesson is overruled by another one, which is named by its id")
+    words = " ".join(words.split())
+    if len(words) > MOST_SAID:
+        raise WrongLesson(f"the words of the user have at most {MOST_SAID} letters")
+    lines, before = data.split(b"\n"), _named(data, one)
+    for lesson in before:
+        new = "" if not words or f'"{words}" (' in lesson.said else f'"{words}" ({day})'
+        if new or proposes != lesson.proposes:
+            lines[lesson.line] = _again(lines[lesson.line], lesson.overruled_by, proposes, new)
+    after = b"\n".join(lines)
+    kept = [(x.id, x.why, x.files, x.when, x.held_by, x.day, proposes) for x in before]
+    there = [x for x in read_lessons(after).lessons if x.id == one]
+    if kept != [(x.id, x.why, x.files, x.when, x.held_by, x.day, x.proposes) for x in there] or not all(f'"{words}" (' in x.said for x in there if words):
+        raise WrongLesson("the words of the user would be read as something else: a mark such as `files:` or `when:` stands in them behind a full stop")
+    return after
+
+
+def _again(line: bytes, overruled: tuple[str, ...], proposes: tuple[str, ...], words: str = "") -> bytes:
+    """The line below a sentence with these names in front, and with more words of the user behind its reason."""
+    front, mark, rest = line.decode("utf-8").partition(_REASON)
+    for kind in (_OVERRULED, _PROPOSED):
+        rest = _names(rest.lstrip(" \t"), kind)[1]
+    if words:
+        said, used, count = rest.rpartition(_USED)
+        reason, dot, day = said.rpartition(" · ")
+        rest = _with_words(reason, words) + dot + day + used + count
+    names = "".join(f"{kind}{', '.join(ids)}] " for kind, ids in ((_OVERRULED, overruled), (_PROPOSED, proposes)) if ids)
+    return f"{front}{mark} {names}{rest}".encode()
+
+
+def _with_words(reason: str, words: str) -> str:
+    why, marked = _parts(reason)
+    if there := marked.get("said"):
+        front, there, rest = reason.rpartition(there)
+        return f"{front}{there}, {words}{rest}"
+    rest = reason[len(why):]
+    between = "" if not why else " " if why[-1] in _BEFORE_A_MARK else ". "
+    name = "사용자의 말:" if any("가" <= c <= "힣" for c in reason + words) else "the user said:"
+    return f"{why}{between}{name} {words}{'' if rest[:1] in ('', ' ', '.') else ' '}{rest}"
 
 
 def with_one_more_use(data: bytes, one: str) -> bytes:

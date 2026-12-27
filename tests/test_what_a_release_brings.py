@@ -6,15 +6,32 @@ import io
 import subprocess
 import sys
 import tarfile
+import tempfile
 import unittest
 from pathlib import Path
+from urllib.parse import unquote
+
+from markdown_it import MarkdownIt
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 import tests  # noqa: E402, F401 - settings of its own
 
-ARCHIVE = 2_500_000  # bytes, packed
+ARCHIVE = 2_600_000  # bytes, packed
+LEFT_OUT = ("tests/", "examples/", "CHANGELOG.md", "scripts/release_notes.py", "docs/design.md", "docs/releasing.md", "docs/maintainers/", "agent-src/maintainer/")
+
+
+def dead_links(folder: Path) -> list[str]:
+    """`page: place` for each relative link of a Markdown page to what is not in the folder."""
+    found = []
+    for page in sorted(folder.rglob("*.md")):
+        for block in MarkdownIt().parse(page.read_text(encoding="utf-8")):
+            for part in [block, *(block.children or [])]:
+                to = str(part.attrGet("href") or part.attrGet("src") or "").split("#")[0]
+                if to and "://" not in to and not to.startswith("mailto:") and not (page.parent / unquote(to)).exists():
+                    found.append(f"{page.relative_to(folder).as_posix()}: {to}")
+    return found
 
 
 class ReleaseTest(unittest.TestCase):
@@ -24,9 +41,24 @@ class ReleaseTest(unittest.TestCase):
         self.assertLess(len(packed), ARCHIVE)
         with tarfile.open(fileobj=io.BytesIO(packed)) as archive:
             files = {m.name: m.size for m in archive.getmembers() if m.isfile()}
-        self.assertFalse([name for name in files if name.startswith(("tests/", "examples/"))])
+        self.assertFalse([name for name in files if name.startswith(LEFT_OUT)])
+        maintainers = [path.name for path in (ROOT / "agent-src" / "maintainer").iterdir()]
+        self.assertIn("who-does-what", maintainers)
+        self.assertFalse([name for name in files if name.startswith(tuple(f".claude/skills/{skill}/" for skill in maintainers))])
         for needed in ("scripts/anc.py", "kagkit/__init__.py", "uv.lock", "LICENSE"):
             self.assertIn(needed, files)
+
+    def test_nothing_in_an_installed_copy_points_to_what_is_left_out(self) -> None:
+        packed = subprocess.run(["git", "archive", "--worktree-attributes", "--format=tar", "HEAD"], cwd=ROOT, capture_output=True, check=True).stdout
+        with tempfile.TemporaryDirectory() as made, tarfile.open(fileobj=io.BytesIO(packed)) as archive:
+            folder = Path(made).resolve()
+            archive.extractall(folder, filter="data")
+            self.assertEqual(dead_links(folder), [], "write the address on GitHub")
+            (folder / "page.md").write_text("[a](docs/design.md) [b](README.md) [c](https://example.invalid/x.md)\n", encoding="utf-8")
+            self.assertEqual(dead_links(folder), ["page.md: docs/design.md"])  # it does find one
+            done = subprocess.run([sys.executable, "-X", "utf8", str(folder / "scripts" / "project.py"), "--check"], cwd=folder,
+                                  capture_output=True, text=True, encoding="utf-8")
+            self.assertEqual(done.returncode, 0, done.stdout + done.stderr)  # `install.py` asks this in every installed copy
 
 
 if __name__ == "__main__":

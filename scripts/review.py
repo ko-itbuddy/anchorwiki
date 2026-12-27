@@ -50,7 +50,7 @@ from kagkit.domain.links import links_of  # noqa: E402
 from kagkit.domain.pack_merge import pack_of  # noqa: E402
 from kagkit.domain.pack_schema import Pack  # noqa: E402
 from kagkit.ports.route_map import SourceFiles  # noqa: E402
-from scripts._terminal import somebody_there  # noqa: E402
+from scripts._terminal import answered, somebody_there  # noqa: E402
 from scripts._wiring import (  # noqa: E402
     KBContext,
     add_kb_option,
@@ -75,8 +75,7 @@ def _typed_by_person(row_key: str, verdict: str) -> bool:
     """A program without a terminal cannot answer; this is a barrier, not a proof of who typed."""
     if not somebody_there():
         return False
-    print(f"Your own verdict on {row_key} is {verdict!r}. Type the row key to confirm:", file=sys.stderr)
-    return sys.stdin.readline().strip() == row_key
+    return answered(f"Your own verdict on {row_key} is {verdict!r}. Type the row key to confirm:\n", wanted=row_key, file=sys.stderr) == row_key
 
 
 def _where_the_name_stands(ctx: KBContext, rows: Rows, item: ReviewItem) -> dict[str, object] | None:
@@ -118,14 +117,18 @@ def _changed_in(ctx: KBContext, rows: Rows, only: set[str] | None, limit: int | 
     return changed_rows(ctx.fs, rows, ctx.pack, make_evidence_adapters(ctx.kb_dir), kb_dir=str(ctx.kb_dir), only=only, limit=limit)
 
 
-def _see_changed(kb: str, row_key: str) -> str:
+def see_changed(kb: str, row_key: str) -> str:
     return as_commands_for(ROOT, (f"see the old and the new text and what can be done{in_powershell(kb, row_key)}: "
             f"uv run scripts/review.py changed --row-key {quoted(row_key)} --kb {quoted(kb)}"))
 
 
+def masked(value: str, piece: Piece) -> str:
+    return mask_values(value, code=piece.kind == "code" or is_code_path(piece.place.rpartition(":")[0]))
+
+
 def _text(value: str, piece: Piece) -> str:
     """Masked first, then cut: a key that is cut in two is not found any more."""
-    value = mask_values(value, code=piece.kind == "code" or is_code_path(piece.place.rpartition(":")[0]))
+    value = masked(value, piece)
     return value if len(value) <= _LONGEST else f"{value[:_LONGEST]} [cut after {_LONGEST} of {len(value)} characters]"
 
 
@@ -218,7 +221,7 @@ def _next(ctx: KBContext, args: argparse.Namespace, rows: Rows, cut: frozenset[s
         if args.row_key and (why := why_not_offered(rows, args.row_key)):
             print(why)
         if args.row_key and _changed_in(ctx, rows, {args.row_key}).rows:
-            print(_see_changed(args.kb, args.row_key))
+            print(see_changed(args.kb, args.row_key))
         return 0
     key, folder = quoted(item.row_key), quoted(args.kb)
     payload = {
@@ -283,7 +286,7 @@ def _build_parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="cmd", required=True)
 
     p_next = sub.add_parser("next", help="Print the next unreviewed heuristic row (evidence only)")
-    add_kb_option(p_next)
+    add_kb_option(p_next, reads=True)
 
     which = p_next.add_mutually_exclusive_group()
     which.add_argument("--filled", action="store_true", help="only rows that were written to fill a gap of the map")
@@ -306,12 +309,12 @@ def _build_parser() -> argparse.ArgumentParser:
 
     p_sib = sub.add_parser("siblings", help="List unconfirmed rows made the same way as a row")
     p_sib.add_argument("--row-key", required=True, help="Canonical row key")
-    add_kb_option(p_sib)
+    add_kb_option(p_sib, reads=True)
 
     p_changed = sub.add_parser("changed", help="Rows whose original has changed: the old text, the new one and what can be done")
     p_changed.add_argument("--row-key", help="only this row")
     p_changed.add_argument("--limit", type=int, default=20, help="how many rows at most (default 20)")
-    add_kb_option(p_changed)
+    add_kb_option(p_changed, reads=True)
     return parser
 
 
@@ -365,7 +368,7 @@ def main(argv: list[str] | None = None) -> int:
                 for problem in problems:
                     print(f"FAIL review add {problem}", file=sys.stderr)
                 if _changed(ctx, {args.row_key}).rows:
-                    print(_see_changed(args.kb, args.row_key), file=sys.stderr)
+                    print(see_changed(args.kb, args.row_key), file=sys.stderr)
                 return 1
         res = add_review_verdict(
             ctx.codec,

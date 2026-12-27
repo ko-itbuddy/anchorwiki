@@ -7,7 +7,7 @@ import shutil
 import tempfile
 import tomllib
 from collections import defaultdict
-from collections.abc import Collection
+from collections.abc import Collection, Mapping
 from contextlib import AbstractContextManager
 from dataclasses import replace
 from functools import lru_cache
@@ -97,7 +97,9 @@ def example_with_texts(name: str, into: Path) -> Path:
 def of_the_format_before(kb: Path) -> None:
     """The settings of this wiki name the format whose files hold the text of passages. Its files must hold none yet."""
     settings = kb / "kb.toml"
-    settings.write_text(settings.read_text(encoding="utf-8").replace(DEFAULT_FORMAT, WITH_TEXT), encoding="utf-8")
+    lines = settings.read_text(encoding="utf-8").split("\n")
+    assert any(line.startswith("codec =") for line in lines), f"{settings} names no format"
+    settings.write_text("\n".join(f'codec = "{WITH_TEXT}"' if line.startswith("codec =") else line for line in lines), encoding="utf-8")
 
 
 def said_by_files(dump_dir: str, dump_format: str | None = None) -> DumpState:
@@ -136,10 +138,47 @@ def write_rows(codec: Any, dump_dir: str, rows: Rows, by_hand: Collection[tuple[
         return refused
 
 
+def read_dump_files(files: Mapping[str, bytes], dump_format: str | None = None) -> dict[str, list[dict[str, Any]]]:
+    """Parses `name -> bytes` (with or without `.sql`) into logical row dicts per table via the format's codec."""
+    from kagkit.adapters.codec import sqldump, sqldump6
+
+    named = {name.removesuffix(".sql"): data for name, data in files.items() if name.endswith(".sql") or "." not in name}
+    use_v6 = dump_format == "sqldump-6" or (dump_format is None and sqldump6.has_sqldump6_files(named))
+    if use_v6:
+        parsed, _ = sqldump6.parse_files(named, strict=True, uids={})
+    else:
+        form = dump_format or DEFAULT_FORMAT
+        parsed, _ = sqldump._parse_files(named, DUMP_FORMATS[form], strict=True, uids={}, dump_format=form)
+    out: dict[str, list[dict[str, Any]]] = {}
+    for table, rows in parsed.items():
+        if table == "deleted_row":
+            out[table] = [dict(row) for row in rows]
+        else:
+            out[table] = [{k: v for k, v in row.items() if k != UID} for row in rows]
+    return out
+
+
 def plant_rows(dump_dir: str, rows: Rows) -> None:
     """The files say these rows then, whatever rule they break, as after a merge or an edit by hand. No command writes such rows."""
+    from kagkit.adapters.codec import sqldump6
+
     folder, state = Path(dump_dir), said_by_files(dump_dir)
     new, form = RowIds(SystemClock(), state.uids.values()), format_of(dump_dir)
+    if form == "sqldump-6":
+        rows_by_table: dict[str, list[dict[str, Any]]] = {}
+        uids_by_table: dict[str, list[str]] = {}
+        for table in TABLE_ORDER:
+            items = list(rows.table(table))
+            rows_by_table[table] = items
+            uids_by_table[table] = [tsid.to_text(state.uids.get(key_of(table, row)) or new.new()) for row in items]
+        emitted = sqldump6.encode_tables(rows_by_table, uids_by_table, deleted_lines=None)
+        for name, data in emitted.items():
+            (folder / f"{name}.sql").write_bytes(data)
+        for path in list(folder.glob("*.sql")):
+            stem = path.stem
+            if stem not in emitted and (sqldump6.is_node_subtype(stem) or sqldump6.is_edge_subtype(stem) or (stem in sqldump6.DETAIL_TABLES and not stem.startswith("deleted_row_"))):
+                path.unlink()
+        return
     for table in TABLE_ORDER:
         lines = [{**row, UID: tsid.to_text(state.uids.get(key_of(table, row)) or new.new())} for row in rows.table(table)]
         if lines or (folder / f"{table}.sql").exists():

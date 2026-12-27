@@ -19,6 +19,7 @@ from kagkit.adapters.codec.with_git import RowsGone
 from kagkit.adapters.store.first import RowsFirst
 from kagkit.adapters.store.living import BeingChanged, LivingDatabase, NotLiving
 from kagkit.adapters.store.look import LivingUnit, look
+from kagkit.domain.redaction import Refusal
 from kagkit.domain.model import DumpState
 from kagkit.domain.record_date import RecordDate, record_dates
 from kagkit.domain.row_hash import parse_row_key
@@ -41,6 +42,10 @@ class LivingCodec:
         if name.startswith("__"):  # `copy` asks for these before there is a `_files`
             raise AttributeError(name)
         return getattr(self._files, name)
+
+    @property
+    def masked(self) -> dict[tuple[str, tuple[Any, ...]], Refusal]:
+        return self._files.masked
 
     def checked_by(self, first: RowsFirst) -> LivingCodec:
         """This codec for rows that keep the rules of another pack than the one it was made for."""

@@ -48,8 +48,8 @@ def check_part_options(args: argparse.Namespace) -> None:
         raise FilterError("--in-parts needs a question, or --every-passage with --source or a date")
     if args.plan or wants_deleted(args) or wants_groups(args):
         raise FilterError("--in-parts takes no --plan, no deleted rows and no groups")
-    if args.include_stale or args.include_refuted or any(v is not None for v in (args.sort, args.limit, args.after)):
-        raise FilterError("--in-parts reads every current passage and fact: no --include-stale, --include-refuted, --sort, --limit or --after")
+    if args.include_stale or args.include_refuted or args.relations or any(v is not None for v in (args.sort, args.limit, args.after)):
+        raise FilterError("--in-parts reads every current passage and fact: no --include-stale, --include-refuted, --relations, --sort, --limit or --after")
     ways = (args.part is not None) + bool(args.read) + args.as_files
     if ways > 1 or bool(args.of) != bool(ways) and not args.as_files:
         raise FilterError("--of takes one of --part N, --as-files or --read 'N: MARKS'; --in-parts alone or with --as-files begins a reading")

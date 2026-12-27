@@ -12,6 +12,7 @@ from kagkit.application.fetch_uc import all_rows, fetch_sources, load_fetch_stam
 from kagkit.application.ingest_uc import ingest_sources
 from kagkit.application.refresh_uc import refresh_evidence
 from kagkit.application.sources import own_sources
+from kagkit.application.texts_uc import personal_rules
 from kagkit.domain.redaction import Refusal
 from kagkit.domain.derived import compute_fingerprint
 from kagkit.domain.freshness import FETCH_FRESHNESS_MAX_SECONDS, require_fresh_fetch
@@ -246,7 +247,7 @@ def sync_kb(
     actual_fp = store.fingerprint()
     rebuilt = False
     if (auto_rebuild or latest_sources) and (actual_fp is None or actual_fp != expected_fp):
-        bres = build_kb(codec, store, clock, dump_dir, pack)
+        bres = build_kb(codec, store, clock, dump_dir, pack, personal=personal_rules(fs, kb_dir))
         if not bres.ok:
             return SyncOutcome(
                 ok=False,

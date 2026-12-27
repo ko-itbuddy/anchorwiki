@@ -1,124 +1,165 @@
-"""Canary-verified exhaustive search, negative-answer proofs, and pre-cleanup checks."""
+"""Search one name or value through all registered originals to the end, and say what was searched.
+
+"There is none" is said only when every source was read whole and, in each, the search found what a row of the wiki
+is known to stand on (the control). A control that is missed means the way of searching is wrong: nothing it says
+counts then. What was not read is never counted as "none".
+"""
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+import json
+import unicodedata
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from dataclasses import dataclass, field
 from typing import Any
 
-from kagkit.domain.model import Rows
+from kagkit.domain.model import Anchor, Locator
+from kagkit.ports.originals import NOT_TEXT, Listing, Originals
+
+FOUND, NONE, NOT_PROVED, BROKEN = "found", "none", "not-proved", "broken"
+MOST_FILES = 100_000  # of one source; the rest is cut off and said so
+_MOST_TRIED, _CONTROLS, _LEAST = 60, 3, 4
+Cited = Mapping[str, Sequence[tuple[int, int]]]  # path -> the lines that rows point at; (0, 0): the whole file
+Stands = Callable[[Mapping[str, Any]], tuple[int, int] | None]  # evidence row -> its lines as they stand now, None: they do not
 
 
 @dataclass(frozen=True)
-class ExhaustiveResult:
-    """Outcome of searching every registered source for a term with a canary check."""
-
-    term: str
-    canary: str
-    canary_ok: bool
-    sources_searched: dict[str, str]
-    found: tuple[str, ...]
-    known: tuple[str, ...]
-    unknown: tuple[str, ...]
-    verdict: str  # "broken_search" | "found" | "none_found"
+class Control:
+    path: str
+    text: str
+    row: str  # key of the row that cites it
 
 
-def _known_places(rows: Rows) -> set[str]:
-    places: set[str] = set()
-    for ev in rows.table("evidence"):
-        source = str(ev.get("source") or "")
-        loc = str(ev.get("locator_json") or "")
-        if source and loc:
-            import json
+@dataclass
+class SourceSearched:
+    name: str
+    commit: str = ""
+    listed: int = 0
+    read: int = 0
+    found: list[tuple[str, int]] = field(default_factory=list)  # (path, line) that a row points at
+    new: list[tuple[str, int]] = field(default_factory=list)  # (path, line) that no row points at
+    unread: list[tuple[str, str]] = field(default_factory=list)  # (path, why): could hold the words
+    not_text: int = 0
+    control: Control | None = None  # the one that was found
+    missed: Control | None = None
+    problem: str = ""  # why the source as a whole was not read
 
-            try:
-                data = json.loads(loc)
-            except ValueError:
-                continue
-            path = str(data.get("path") or "")
-            line = data.get("line")
-            line_end = data.get("line_end", line)
-            if path and isinstance(line, int):
-                end = line_end if isinstance(line_end, int) and line_end >= line else line
-                for num in range(line, end + 1):
-                    places.add(f"{source}:{path}:{num}")
-    return places
+    @property
+    def whole(self) -> bool:
+        return not self.problem and not self.unread
 
 
-def _find_lines(
-    files_by_source: Mapping[str, tuple[str, Mapping[str, str]]],
-    needle: str,
-) -> list[str]:
-    hits: list[str] = []
-    if not needle:
-        return hits
-    for source in sorted(files_by_source):
-        _, files = files_by_source[source]
-        for path in sorted(files):
-            for num, line in enumerate(files[path].splitlines(), 1):
-                if needle in line:
-                    hits.append(f"{source}:{path}:{num}")
-    return hits
+def _plain(text: str) -> str:
+    return unicodedata.normalize("NFC", text).casefold()
 
 
-def search_every_source(
-    rows: Rows,
-    files_by_source: Mapping[str, tuple[str, Mapping[str, str]]],
-    term: str,
-    *,
-    canary: str,
-) -> ExhaustiveResult:
-    """Search every source for `term`, refusing negative verdicts when `canary` is missed."""
-    commits = {source: commit for source, (commit, _) in sorted(files_by_source.items())}
-    canary_hits = _find_lines(files_by_source, canary)
-    if not canary or not canary_hits:
-        return ExhaustiveResult(
-            term=term,
-            canary=canary,
-            canary_ok=False,
-            sources_searched=commits,
-            found=(),
-            known=(),
-            unknown=(),
-            verdict="broken_search",
-        )
-    hits = _find_lines(files_by_source, term)
-    known_places = _known_places(rows)
-    known = tuple(h for h in hits if h in known_places)
-    unknown = tuple(h for h in hits if h not in known_places)
-    verdict = "found" if hits else "none_found"
-    return ExhaustiveResult(
-        term=term,
-        canary=canary,
-        canary_ok=True,
-        sources_searched=commits,
-        found=tuple(hits),
-        known=known,
-        unknown=unknown,
-        verdict=verdict,
-    )
+def lines_with(text: str, needle: str) -> list[int]:
+    """The numbers of the lines that hold the words, in any letters."""
+    wanted, plain = _plain(needle), _plain(text)
+    if wanted not in plain:
+        return []
+    return [number for number, line in enumerate(plain.split("\n"), 1) if wanted in line]
 
 
-def build_negative_proof(result: ExhaustiveResult) -> dict[str, Any]:
-    """Build a verifiable record proving nothing matched `result.term`."""
-    if not result.canary_ok:
-        raise ValueError("cannot record a negative proof when the canary search failed")
-    if result.found:
-        raise ValueError("cannot record a negative proof when matches were found")
+def proof_of(item: Mapping[str, Any]) -> tuple[Locator, Anchor]:
+    """An evidence row as its two parts. The one place here that knows how they are stored."""
+    kind = str(item["kind"])
+    return Locator(kind, json.loads(str(item["locator_json"]))), Anchor(kind, json.loads(str(item["anchor_json"])))
+
+
+def cited_places(evidence: Iterable[Mapping[str, Any]]) -> Cited:
+    found: dict[str, list[tuple[int, int]]] = {}
+    for item in evidence:
+        at = proof_of(item)[0].data
+        if path := at.get("path") or at.get("file"):
+            line = at.get("line") or 0
+            found.setdefault(str(path), []).append((line, at.get("line_end") or line))
+    return found
+
+
+def controls_of(
+    name: str, commit: str, evidence: Sequence[Mapping[str, Any]], stands: Stands, originals: Originals,
+) -> list[Control]:
+    """Words that rows of this source stand on now, read one file at a time."""
+    found: dict[str, Control] = {}
+    for item in sorted(evidence, key=lambda e: (str(e["row_key"]), e["seq"]))[:_MOST_TRIED]:
+        path = str(proof_of(item)[0].data.get("path") or "")
+        if not path or path in found or (at := stands(item)) is None:
+            continue
+        try:
+            lines = originals.lines(name, commit, path)
+        except (OSError, ValueError, RuntimeError):
+            continue
+        words = max((line.strip("\ufeff \t") for line in lines[max(at[0], 1) - 1: at[1] or None]), key=len, default="")
+        if len(words) >= _LEAST:
+            found[path] = Control(path, words, str(item["row_key"]))
+        if len(found) == _CONTROLS:
+            break
+    return list(found.values())
+
+
+def search_source(
+    originals: Originals, name: str, listing: Listing, term: str, controls: Sequence[Control], cited: Cited,
+) -> SourceSearched:
+    out = SourceSearched(name, listing.commit, len(listing.paths))
+    out.unread += list(listing.parts_not_read)
+    if len(listing.paths) > MOST_FILES:
+        out.unread.append(("*", f"cut off after {MOST_FILES} of {len(listing.paths)} files"))
+    asked = {c.path: c for c in controls}
+    holds: dict[str, bool] = {}  # path of a control -> whether the search saw its words there
+    unseen = set(listing.paths[MOST_FILES:])  # read by nobody, so it says nothing about the way of searching
+    for one in originals.texts(name, listing.commit, listing.paths[:MOST_FILES]):
+        if one.text is None:
+            unseen.add(one.path)
+            if one.why == NOT_TEXT:
+                out.not_text += 1
+            else:
+                out.unread.append((one.path, one.why))
+            continue
+        if one.why:  # read in part: searched, and still counted as not read
+            out.unread.append((one.path, one.why))
+            unseen.add(one.path)
+        else:
+            out.read += 1
+        numbers = lines_with(one.text, term) or ([0] if lines_with(one.beside, term) else [])  # 0: on no line
+        for number in numbers:
+            known = any(start == 0 or start <= number <= end for start, end in cited.get(one.path, ()))
+            (out.found if known else out.new).append((one.path, number))
+        if control := asked.get(one.path):
+            holds[one.path] = bool(lines_with(one.text, control.text))
+    for path, control in asked.items():
+        if holds.get(path):
+            out.control = out.control or control
+        elif path not in unseen:
+            out.missed = control  # also a file that the listing does not have
+    return out
+
+
+def verdict(sources: Sequence[SourceSearched]) -> str:
+    if any(s.missed for s in sources):
+        return BROKEN
+    if any(s.found or s.new for s in sources):
+        return FOUND
+    return NONE if sources and all(s.whole and s.control for s in sources) else NOT_PROVED
+
+
+def build_negative_proof(term: str, sources: Sequence[SourceSearched]) -> dict[str, Any]:
+    """A record of what was searched when nothing was found, for a later check of whether it still holds."""
+    if (said := verdict(sources)) != NONE:
+        raise ValueError(f"only a proved 'none' is recorded, and this search says {said!r}")
     return {
-        "term": result.term,
-        "canary": result.canary,
-        "sources": dict(sorted(result.sources_searched.items())),
-        "verdict": "none_found",
+        "term": term, "verdict": NONE,
+        "sources": {s.name: s.commit for s in sources},
+        "controls": {s.name: [s.control.path, s.control.row] for s in sources if s.control},
     }
 
 
 def is_negative_proof_stale(proof: Mapping[str, Any], current_commits: Mapping[str, str]) -> bool:
-    """True when any source searched for `proof` changed commit or disappeared."""
+    """True when any source searched for `proof` changed commit or disappeared, or there is one that was not searched."""
     recorded = proof.get("sources")
     if not isinstance(recorded, Mapping) or not recorded:
         return True
-    return any(current_commits.get(str(src)) != str(sha) for src, sha in recorded.items())
+    return dict(recorded) != {name: current_commits.get(name) for name in recorded} or bool(set(current_commits) - set(recorded))
 
 
 def verify_cleanup_canary(

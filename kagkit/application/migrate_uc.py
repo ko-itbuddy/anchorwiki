@@ -42,7 +42,7 @@ from kagkit.ports.rows import Why
 # Written to kb.toml by the id migration: a program that does not know it stops instead of
 # extracting the old ids again. The dumps look the same as those of `sqldump`.
 CURRENT_CODEC = "sqldump-2"
-CODECS = ("sqldump", "sqldump-2", "sqldump-3", "sqldump-4", "sqldump-5")  # oldest first
+CODECS = ("sqldump", "sqldump-2", "sqldump-3", "sqldump-4", "sqldump-5", "sqldump-6")  # oldest first
 
 
 @dataclass(frozen=True)
@@ -576,7 +576,7 @@ def _keys_before(stored: Rows, placed: dict[str, str], rekey: Rekey, moved: dict
 
 def set_codec(fs: WorkspaceFS, kb_dir: str, name: str = CURRENT_CODEC) -> None:
     path = fs.join_path(kb_dir, "kb.toml")
-    text = fs.read_text(path)
+    text = fs.read_kept(kb_dir, "kb.toml")
     line = f'codec = "{name}"'
     current = re.search(r"(?m)^codec[ \t]*=[ \t]*[\"']([^\"']*)", text)
     if current and current[1] not in CODECS[: CODECS.index(name)]:
@@ -698,7 +698,7 @@ def _apply_ids(
             "replaced_hand_edits": rekey.replaced,
         })
     config_path = kb_fs.join_path(kb_dir, "kb.toml")
-    config = kb_fs.read_text(config_path)
+    config = kb_fs.read_kept(kb_dir, "kb.toml")
     set_codec(kb_fs, kb_dir)
     if not changed:
         return table_path

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
 
 from kagkit.application.locking import locks_dumps
@@ -29,6 +29,15 @@ class SaidAlready(CannotIndex):
         self.line = line
 
 
+@dataclass(frozen=True)
+class Added:
+    """A line as it stands in the file of a day now."""
+
+    text: str
+    line_id: str
+    number: int
+
+
 @locks_dumps
 def add_lines(
     fs: WorkspaceFS,
@@ -44,8 +53,8 @@ def add_lines(
     new_id: Callable[[], str],
     once: bool = False,
     session: str = "",
-) -> list[str]:
-    """All of these lines go into the file of the day, or none; the lines as they stand there now.
+) -> list[Added]:
+    """All of these lines go into the file of the day, or none.
 
     `by` is for those that do not say it. Raises `CannotIndex`. The rows come with the next index.
     `session`: the AI session that writes them, as `who_wrote.sealed` gives it. A line of an AI keeps it, so that another one can confirm it.
@@ -82,7 +91,8 @@ def add_lines(
         old = log.texts.get(doc)
         path = fs.join_path(folder, doc)
         if fs.create_private(path, text.encode("utf-8")) if old is None else fs.exchange_bytes(path, old.encode("utf-8"), text.encode("utf-8")):
-            return rows
+            numbers = _numbers(text)
+            return [Added(row, line_id, numbers[row]) for row, line_id in zip(rows, ids, strict=True)]
     raise CannotIndex(f"{doc} was changed again and again while it was written; nothing was added. Run this again")
 
 
@@ -90,11 +100,15 @@ def _says(there: Line, new: Line) -> bool:
     return (there.type, there.project) == (new.type, new.project) and there.line_id not in new.refs("corrects") and nearly_the_same(there.said, new.said)
 
 
+def _numbers(text: str) -> dict[str, int]:
+    return {row.rstrip("\r"): number for number, row in enumerate(text.split("\n"), start=1)}
+
+
 def _refuse_what_does_not_fit(texts: dict[str, str], doc: str, rows: list[str], ids: list[str], before: set[str]) -> None:
     """Read the whole log as it would be: the new lines have to be in it, and no other may get lost by them."""
     lines, wrong = fitting([read_day(name, texts[name]) for name in sorted(texts)])
     now = {x.line_id for x in lines}
-    numbers = {row.rstrip("\r"): n for n, row in enumerate(texts[doc].split("\n"), start=1)}
+    numbers = _numbers(texts[doc])
     for n, (row, line_id) in enumerate(zip(rows, ids, strict=True), start=1):
         if line_id not in now:
             why = next((w.why for w in wrong if w.doc == doc and w.line == numbers.get(row)), "")
@@ -158,12 +172,21 @@ def known_lines(fs: WorkspaceFS, codec: DumpCodec, pack: Pack, *, kb_dir: str, d
     return ids - {""}, {c for day in days for x in day.lines if x.by == GIT for c in x.keys["commits"]}
 
 
-def holds_already(fs: WorkspaceFS, codec: DumpCodec, pack: Pack, line: Line, *, kb_dir: str, dump_dir: str) -> str:
-    """Where a log says the same as this line, "" for nowhere. Raises `CannotIndex` when it is no log."""
+def said_in_days(fs: WorkspaceFS, codec: DumpCodec, pack: Pack, line: Line, *, kb_dir: str, dump_dir: str) -> list[Line]:
+    """The lines of the log that say nearly the same as this one. Raises `CannotIndex` when it is no log."""
+    return [x for x in all_lines(fs, codec, pack, kb_dir, dump_dir) if _says(x, line)]
+
+
+def all_lines(fs: WorkspaceFS, codec: DumpCodec, pack: Pack, kb_dir: str, dump_dir: str) -> Iterator[Line]:
     with codec.look(dump_dir) as unit:
         source = source_of(unit.everything(), pack)
     log = read_log(fs, resolve_source(source, kb_dir, fs).location, may_be_empty=True)
-    lines = (x for doc in sorted(log.texts) for x in read_day(doc, log.texts[doc]).lines)
+    return (x for doc in sorted(log.texts) for x in read_day(doc, log.texts[doc]).lines)
+
+
+def holds_already(fs: WorkspaceFS, codec: DumpCodec, pack: Pack, line: Line, *, kb_dir: str, dump_dir: str) -> str:
+    """Where a log says the same as this line, "" for nowhere. Raises `CannotIndex` when it is no log."""
+    lines = all_lines(fs, codec, pack, kb_dir, dump_dir)
     return next((f"{x.doc}:{x.number}" for x in lines if (x.type, x.project, x.said) == (line.type, line.project, line.said)), "")
 
 

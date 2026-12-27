@@ -22,7 +22,7 @@ from kagkit.domain.alignment import (
     held_words,
     judge_each,
     letter_pairs,
-    names_in,
+    names_in, words_to_tell,
     rank,
     said_words,
     standing_for,
@@ -233,14 +233,23 @@ def _passages(search: Search, words: Expansion, names: _Names) -> tuple[list[Row
 
 
 def _note_missing(wiki: Wiki, text: str, names: _Names, words: Expansion, so_far: SoFar) -> None:
-    """The words of the question that can be a name and that nothing here holds."""
+    """The words of the question that can be a name and that nothing here holds, and the other words that stand nowhere."""
     missing = so_far.outcome.missing
     missing += [n.typed for n in names.lost if n.typed not in missing]
-    if asks := {w: forms(w) for w in names_in(rest_of(text, names.written))}:
-        counts = wiki.store.holders(sorted({f for of_one in asks.values() for f in of_one}), [])[1]
-        covered = {w for group in words.means for w in standing_for(list(asks), group.words)}
-        missing += [w for w, of_one in asks.items() if w not in covered and w not in missing and (w in names.in_pieces or not any(counts.get(f, (0,))[0] for f in of_one))]
-        so_far.outcome.only_parts |= {w: list(pair) for w, pair in names.in_pieces.items() if w in missing}
+    rest = rest_of(text, names.written)
+    asks = {w: forms(w) for w in names_in(rest)}
+    plain = {w: forms(w) for w in words_to_tell(rest) if w not in asks and w not in missing}
+    covered = {w for group in words.means for w in standing_for([*asks, *plain], group.words)}
+    for of_words, told in ((asks, missing), (plain, so_far.outcome.nowhere)):
+        if not of_words:
+            continue
+        # Without the unreviewed everyday words: they change no answer, and what it says of its own words is part of it.
+        counts = wiki.store.holders(sorted({f for of_one in of_words.values() for f in of_one}), [])[1]
+        told += [
+            w for w, of_one in of_words.items()
+            if w not in covered and w not in told and (w in names.in_pieces or not any(counts.get(f, (0,))[0] for f in of_one))
+        ]
+    so_far.outcome.only_parts |= {w: list(pair) for w, pair in names.in_pieces.items() if w in missing}
 
 
 class _Scale:
@@ -510,6 +519,7 @@ def seed(wiki: Wiki, so_far: SoFar, question: Question, args: Mapping[str, Any],
         so_far.called_left_out |= rows.called - set(shown[:limit])
     ranked: list[Row] = [dict(wiki.nodes[nid], score=round(scored[nid], 6)) for nid in shown[:limit]]
     # What is in force comes before what is superseded or refuted.
+    wiki.read_standing([n["id"] for n in ranked])
     in_force = [n for n in ranked if wiki.is_in_force(n["id"])]
     so_far.best += [str(n["id"]) for n in in_force[:1]]
     if not (page and page.by):

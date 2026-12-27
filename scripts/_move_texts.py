@@ -108,10 +108,41 @@ class OriginalsHere:
 
     def _snapshots(self, dumps: Path, wanted: Collection[str]) -> tuple[dict[str, Any], dict[str, str]]:
         """What a command that reads originals reads them by, and the sources whose origin did not answer, with the reason."""
-        lines = (dumps / path_of("source")).read_bytes().splitlines(keepends=True) if wanted else []
         codec, unreached = self._codec(), dict[str, str]()
-        asked = self._laid_out(dumps.parent / "asked", {
-            "source": b"".join(line for line in lines if codec.parse_table("source", line.decode("utf-8"))[0]["name"] in wanted)})
+        if codec.dump_format == "sqldump-6":
+            from kagkit.adapters.codec import sqldump6
+
+            src_path = dumps / path_of("source")
+            src_lines = src_path.read_bytes().splitlines(keepends=True) if wanted and src_path.is_file() else []
+            kept_src: list[bytes] = []
+            kept_uids: set[str] = set()
+            for raw in src_lines:
+                line = raw.decode("utf-8").strip()
+                if not line:
+                    continue
+                row = sqldump6.parse_insert(line, "source")
+                if row["name"] in wanted:
+                    kept_src.append(raw)
+                    if row.get("uid") is not None:
+                        kept_uids.add(str(row["uid"]))
+            parts: dict[str, bytes] = {"source": b"".join(kept_src)}
+            set_path = dumps / path_of("source_setting")
+            if kept_uids and set_path.is_file():
+                kept_set: list[bytes] = []
+                for raw in set_path.read_bytes().splitlines(keepends=True):
+                    line = raw.decode("utf-8").strip()
+                    if not line:
+                        continue
+                    row = sqldump6.parse_insert(line, "source_setting")
+                    if str(row["source_uid"]) in kept_uids:
+                        kept_set.append(raw)
+                if kept_set:
+                    parts["source_setting"] = b"".join(kept_set)
+            asked = self._laid_out(dumps.parent / "asked", parts)
+        else:
+            lines = (dumps / path_of("source")).read_bytes().splitlines(keepends=True) if wanted else []
+            asked = self._laid_out(dumps.parent / "asked", {
+                "source": b"".join(line for line in lines if codec.parse_table("source", line.decode("utf-8"))[0]["name"] in wanted)})
         snapshotter = GitWorktreeSnapshotter(_wiring._warn)
         _wiring._SNAPSHOTTERS.append(snapshotter)
         plan = snapshot_sources(self._ctx.fs, codec, snapshotter, kb_dir=str(self._ctx.kb_dir), dump_dir=str(asked), require_path=True,

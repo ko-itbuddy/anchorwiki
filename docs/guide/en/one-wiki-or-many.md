@@ -17,6 +17,8 @@ Before making anything, the AI shows what it will make and where, and waits for 
 
 The SQL files of a wiki hold no text of the originals, only where it is. So someone who gets the wiki also needs the repositories it reads.
 
+The work log goes into neither. It is a private wiki of its own, and `uv run scripts/log.py add done '[project] what you did'` writes into it ([Work log](../../work-log.md), in Korean).
+
 Either way, a push that would bring a repository with a wiki into a public repository is stopped, in whatever folder of the repository the wiki is.
 
 ## Make it with commands
@@ -69,7 +71,7 @@ git -C "$HOME/work/billing" add kb
 git -C "$HOME/work/billing" commit -m "move the wiki in"
 ```
 
-Reviews and records of deletions move as they are. If the new wiki reads a folder outside the repository, `update.py` asks for that folder to be trusted: run the printed command in a terminal yourself. The old folder stays unchanged. Move it to the trash yourself after the new wiki has answered you. If the old folder was a git repository of its own, its history is only there: keep it if you need that history.
+Reviews and records of deletions move as they are. If the new wiki reads a folder outside the repository, `update.py` asks for that folder to be trusted: run the printed command in a terminal yourself. The files of the old folder stay unchanged; only a mark with the new place is added. Move it to the trash yourself after the new wiki has answered you. If the old folder was a git repository of its own, its history is only there: keep it if you need that history.
 
 ### From one in each project to one for all
 

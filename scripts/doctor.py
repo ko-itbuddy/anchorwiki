@@ -52,10 +52,11 @@ from kagkit.adapters.system.console import output_code_page  # noqa: E402
 from kagkit.adapters.system.on_path import on_path  # noqa: E402
 from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
 from kagkit.adapters.peers import read_list  # noqa: E402
-from kagkit.adapters.program import installed_plugins, kind_of, program_line, shim_is_safe, shim_target, starter, version_in  # noqa: E402
+from kagkit.adapters.program import installed_plugins, kind_of, program_line, shim_is_safe, shim_target, starter, terminal_line, version_in  # noqa: E402
 from kagkit.adapters.vcs.git_env import run_git  # noqa: E402
 from kagkit.adapters.vcs.questions import linked_folders  # noqa: E402
 from kagkit.adapters.vcs.trust import how_to_accept, quoted, shown  # noqa: E402
+from kagkit.adapters.vcs.waiting import waiting  # noqa: E402
 from kagkit.adapters.which_kb import ASK, WhichKBError, choose  # noqa: E402
 from kagkit.domain.disclosure import own_sources  # noqa: E402
 from kagkit.domain.model import DUMP_FORMATS, UntrustedRepositoryError, local_columns  # noqa: E402
@@ -264,7 +265,7 @@ class Doctor:
     @staticmethod
     def _not_accepted(folder: Path, label: str) -> Finding:
         said = f"{label} names folders outside itself that you have not accepted, so it was not read"
-        return Finding(f"kb {label}", WRONG, said, " ".join(how_to_accept(folder).split()))
+        return Finding(f"kb {label}", WRONG, said, " ".join(line.strip() for line in how_to_accept(folder).splitlines()))
 
     def guard(self) -> Finding:
         """The guard of a clone acts for an AI that is started in there, that of the plugin in every folder."""
@@ -291,7 +292,7 @@ class Doctor:
             if use_temp and aside is not None:
                 kb = Path(aside) / "kb"
                 (kb / "dumps" / "node").mkdir(parents=True)
-                (kb / "kb.toml").write_text('pack = "packs/code-repo"\ncodec = "sqldump-5"\n', encoding="utf-8")
+                (kb / "kb.toml").write_text('pack = "packs/code-repo"\ncodec = "sqldump-6"\n', encoding="utf-8")
                 note = Path(aside) / "notes.md"
             else:
                 kb, note = root / "examples" / "shop" / "kb", root / "notes.md"
@@ -380,6 +381,13 @@ def _push_check(folder: Path, label: str, team: bool = False) -> Iterator[Findin
         yield Finding(f"push {label}", FITS, "the push check is in place, or there is no repository")
 
 
+def _waiting() -> Iterator[Finding]:
+    """The folders where a command was refused and nobody has answered. Only a person answers."""
+    if folders := [folder for folder in waiting() if os.path.lexists(folder)]:
+        said = f"{len(folders)} folder(s) wait for your yes: {', '.join(shown(folder) for folder in folders[:5])}"
+        yield Finding("waiting", NOTE, said, f"in a terminal window of your own: {terminal_line('trust')}")
+
+
 def _recording() -> Iterator[Finding]:
     """Somebody turned the log on for a fault and may have forgotten it."""
     if os.environ.get(VARIABLE, "") in ("", "0"):
@@ -408,6 +416,7 @@ def examine(kb: str | None = None, *, skip_lsp: bool = False) -> Iterator[Findin
     yield from doctor.tools()
     yield from _console()
     yield from doctor.kbs(kb)
+    yield from _waiting()
     yield from _recording()
     yield doctor.guard()
     yield from companions(ROOT, on_path)
@@ -421,7 +430,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="anc doctor", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--json", action="store_true", help="one JSON object, for a run without a person")
     parser.add_argument("--no-lsp", "--fast", dest="no_lsp", action="store_true", help="skip language server probes for a faster check")
-    add_kb_option(parser, preview=True, what="check only this KB (folder or listed name)")
+    add_kb_option(parser, preview=True, what="check only this KB (folder or listed name)", reads=True)
     args = parser.parse_args(argv)
     found = []
     with plain_output():
@@ -435,7 +444,8 @@ def main(argv: list[str] | None = None) -> int:
         elif done["ok"]:
             print("ok doctor everything fits")
         else:
-            print(f"FAIL doctor {done['wrong']} of these do not fit", file=sys.stderr)
+            names = ", ".join(dict.fromkeys(f.about for f in found if f.state == WRONG))
+            print(f"FAIL doctor {done['wrong']} of these do not fit: {names}", file=sys.stderr)
     return 0 if done["ok"] else 1
 
 

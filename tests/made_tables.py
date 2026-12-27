@@ -5,10 +5,11 @@ from __future__ import annotations
 import sqlite3
 from contextlib import closing
 
-from kagkit.adapters.store.built_tables import BUILT, VOCABULARIES
+from kagkit.adapters.store.built_tables import BUILT, VOCAB_CHILDREN, VOCAB_EVIDENCE_TYPE, VOCAB_REL_PAIR, VOCABULARIES
 from kagkit.adapters.store.models import STORED
 from kagkit.adapters.store.rows import Writing, make_tables
 from kagkit.adapters.store.sqlite_store import SqliteStore
+from kagkit.adapters.store.subtypes import detail_models
 from kagkit.adapters.store.tables import CORE_RULES
 from kagkit.domain.model import Rows
 from kagkit.domain.pack_schema import Pack
@@ -25,7 +26,7 @@ def make(conn: sqlite3.Connection, pack: Pack) -> None:
 def make_core(conn: sqlite3.Connection) -> None:
     """The tables, and of the rules those of the stored rows alone: nothing that a pack says."""
     db = Writing(conn)
-    make_tables(db, (*VOCABULARIES.values(), *STORED, *BUILT))
+    make_tables(db, (*VOCABULARIES.values(), *VOCAB_CHILDREN, VOCAB_EVIDENCE_TYPE, VOCAB_REL_PAIR, *STORED, *BUILT, *detail_models()))
     for statement in CORE_RULES:
         conn.execute(statement)
 

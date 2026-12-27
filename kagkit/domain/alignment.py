@@ -262,6 +262,18 @@ _NO_NAME = re.compile(
     "[가-힣]*(?:면|던|간|온|른|진|린|운|한|할|될|줄|갈|을|를|다|요|까|나|냐|니|네|죠|지|데|고|서|라|려|며|게|여|함|음|럼|듯|록|느라|어치|짜리|한테|에게|이랑|거나|이나|부터|아야|어야|해야|주시|아내|오늘|요일|요일에|동안|어|로|실|든|기|킨|용|종일)")
 
 
+_LAST_OF_TWO = frozenset("은는이가을를에의로도만과와야")  # `빼는`, `곳에`, `거야`: of two syllables such a word says nothing
+
+
+def words_to_tell(question: str) -> list[str]:
+    """The Korean content words that are worth naming when the KB holds no form of them: two syllables or more, and not shaped
+    like a verb, an amount or a person spoken to. Wider than `names_in`: it changes no answer, it only stands in one line."""
+    return [
+        w for w in telling(content_words(question))
+        if len(w) >= 2 and _hangul(w) and not _NO_NAME.fullmatch(w) and (len(w) > 2 or w[-1] not in _LAST_OF_TWO)
+    ]
+
+
 def forms(word: str) -> list[str]:
     """The word and what it may be a form of: a KB that knows one of these knows the word."""
     if _hangul(word):

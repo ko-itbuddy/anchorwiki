@@ -78,7 +78,12 @@ class TestRowsReachTheFiles(unittest.TestCase):
         self.record("source", rows_of().table("source")[0])
 
     def files(self) -> dict[str, str]:
-        return {p.stem: p.read_text(encoding="utf-8") for p in Path(self.dumps).glob("*.sql")}
+        """The text of each table, that of the files which hold parts of its rows with it."""
+        found: dict[str, str] = {}
+        for path in sorted(Path(self.dumps).glob("*.sql")):
+            name = next((whole for whole in ("deleted_row", "evidence") if path.stem.startswith(f"{whole}_")), path.stem)
+            found[name] = found.get(name, "") + path.read_text(encoding="utf-8")
+        return found
 
     def record(self, table: str, row: dict[str, Any], evidence: list[dict[str, Any]] | None = None) -> None:
         done = record_row(self.codec, self.dumps, PACK, faults_of, table, row, evidence)

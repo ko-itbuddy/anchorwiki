@@ -9,7 +9,7 @@ from pathlib import Path
 
 from kagkit.adapters.vcs.git_env import question_about
 from kagkit.adapters.vcs.inside import KB_FOLDERS, kb_link_question
-from kagkit.adapters.vcs.trust import Question, how_to_accept, is_trusted, lesson_fact, may_read, outside_fact, spelled, trust_file, written_by_others
+from kagkit.adapters.vcs.trust import Question, how_to_accept, is_trusted, lesson_fact, may_read, outside_fact, spelled, written_by_others
 
 _AT_ONCE = 8
 
@@ -93,14 +93,14 @@ def _folder(place: Path) -> Path:
     return place
 
 
-def refusal(kb_dir: Path, questions: Sequence[Question]) -> str:
-    """One message for all of them: the command first, the lines to paste second."""
+def refusal(kb_dir: Path, questions: Sequence[Question], arrived: str = "") -> str:
+    """One message for all of them: the command first, then what it asks about. `arrived`: what a pull of this command said,
+    where the questions are about the rows that it brought."""
     many = "1 thing" if len(questions) == 1 else f"{len(questions)} things"
     return "\n".join((
         f"the knowledge base {spelled(kb_dir.resolve())} needs {many} that you have not accepted on this machine yet. "
-        "Nothing was fetched.",
+        + (f"{arrived}: the new rows are already here, and nothing of their sources was read." if arrived else "Nothing was fetched."),
         how_to_accept(kb_dir),
-        f"Or add the line below each one you accept to {trust_file()} yourself:",
-        *(f"- {q.why}\n  {q.line or q.UNSHOWABLE}" for q in questions),
+        *(f"- {q.why}" + ("" if q.line else f"\n  {q.UNSHOWABLE}") for q in questions),
         *([f"But {closed}"] if (closed := written_by_others()) else []),
     ))

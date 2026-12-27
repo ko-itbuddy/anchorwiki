@@ -166,6 +166,27 @@ class AncDispatchAndShimTest(unittest.TestCase):
         self.assertEqual(shim_target(copy_shim), str(copy_root))
 
     @unittest.skipIf(os.name == "nt", "POSIX scripts/anc launcher")
+    @unittest.skipIf(os.name == "nt", "the shell form; the Windows one is checked by its lines")
+    def test_the_start_script_builds_nothing_for_the_version_and_says_when_it_prepares(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            tmp = Path(folder).resolve()
+            (tmp / "bin").mkdir()
+            (tmp / "bin" / "uv").write_text(f"#!/bin/sh\necho \"$1\" >> '{tmp}/uv-was-called'\nexit 1\n", encoding="utf-8")
+            (tmp / "bin" / "python3").write_text(f"#!/bin/sh\nexec '{sys.executable}' \"$@\"\n", encoding="utf-8")
+            for name in ("uv", "python3"):
+                (tmp / "bin" / name).chmod(0o755)
+            shim = tmp / "anc"
+            shim.write_text(anc._shim_text(False), encoding="utf-8")
+            env = {"PATH": f"{tmp / 'bin'}:/usr/bin:/bin", "KAG_CACHE_DIR": str(tmp / "cache"), "UV_PROJECT_ENVIRONMENT": str(tmp / "env")}
+            done = subprocess.run(["sh", str(shim), "--version"], env=env, capture_output=True, text=True, encoding="utf-8")
+            self.assertEqual((done.returncode, done.stdout.startswith("AnchorWiki ")), (0, True), done.stderr)
+            self.assertNotIn("preparing", done.stderr)
+            called = (tmp / "uv-was-called").read_text() if (tmp / "uv-was-called").exists() else ""
+            self.assertNotIn("run", called)
+            done = subprocess.run(["sh", str(shim), "check"], env=env, capture_output=True, text=True, encoding="utf-8")
+            self.assertIn("preparing its environment", done.stderr)
+
+    @unittest.skipIf(os.name == "nt", "POSIX scripts/anc launcher")
     def test_scripts_anc_starts_the_fetched_python_and_no_second_one(self) -> None:
         tmp = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
         program = _program(tmp / "plugin", "map")  # a command that needs the parsers

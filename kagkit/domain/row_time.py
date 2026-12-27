@@ -36,7 +36,8 @@ MERGE_ATTRIBUTES = "".join(f"{path_of(table)} merge=union\n" for table in _JOINE
 def merge_lines(dump_format: str) -> list[str]:
     """The lines that `dumps/.gitattributes` needs. A table that lies in parts is joined as one that does not."""
     in_parts = [f"{path_of(f'{table}/*')} merge=union" for table in _JOINED] if dump_format in IN_PARTS else []
-    return [*MERGE_ATTRIBUTES.splitlines(), *in_parts]
+    extra = ["deleted_row_*.sql merge=union"] if dump_format == "sqldump-6" else []
+    return [*MERGE_ATTRIBUTES.splitlines(), *in_parts, *extra]
 
 
 # Not the key of a row. That this line is there says that git has nothing more to tell about the rows: their

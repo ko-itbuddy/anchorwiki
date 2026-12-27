@@ -21,7 +21,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402,F401
-from kagkit.adapters.codec import journal  # noqa: E402
+from kagkit.adapters.codec import journal, sqldump6  # noqa: E402
 from kagkit.adapters.store import unit  # noqa: E402
 from kagkit.adapters.store.living import LivingDatabase  # noqa: E402
 from kagkit.adapters.store.sync import compare  # noqa: E402
@@ -75,6 +75,8 @@ class EndedInTheMiddle:
     # The step -> whether the write holds from there on.
     STEPS = {"a file is staged": False, "the mark": False, "the first file moves": True, "the second file moves": True,
              "the journal goes": True, "the database commits": True, "the database has committed": True}
+    # The files that the write of one item with its evidence changes: the values of each row stand in files of their own.
+    WRITTEN = {"node.sql", "node_function.sql", "evidence.sql", "evidence_locator.sql", "evidence_anchor.sql", "row_time.sql"}
 
     def stop(self, step: str) -> AbstractContextManager[None]:
         if step == "a file is staged":
@@ -119,7 +121,7 @@ class EndedInTheMiddle:
         return {path.name: path.read_bytes() for path in Path(self.dir).glob("*.sql")}
 
     def write(self, node_id: str) -> None:
-        """Changes node.sql, evidence.sql and row_time.sql."""
+        """Changes the files of `WRITTEN`."""
         with self.adapter(self.cache).change(self.dir) as unit:
             unit.put("node", [node(node_id)])
             unit.put("evidence", [evidence(f"node:{node_id}")])
@@ -142,7 +144,7 @@ class EndedInTheMiddle:
                 self.assertEqual([row is not None for row in answer], [holds, holds])
                 after = self.files()
                 changed = {name for name in after if after[name] != before.get(name)}
-                self.assertEqual(changed, {"node.sql", "evidence.sql", "row_time.sql"} if holds else set())
+                self.assertEqual(changed, self.WRITTEN if holds else set())
                 self.assertFalse((Path(self.dir).parent / ".state" / "dumps-journal").exists())
 
     def test_the_next_write_leaves_both_equal(self) -> None:
@@ -216,7 +218,9 @@ class TestEndedOverTheDatabase(EndedInTheMiddle, unittest.TestCase):
         return LivingCodec(cache)
 
     def stop(self, step: str) -> AbstractContextManager[None]:
-        names = {"the rows are in SQLite": "side_rows", "the files are looked at again": "untouched", "the stamps are taken": "placed"}
+        if step == "the rows are in SQLite":
+            return stopped_at(sqldump6, "encode_tables", lambda *_: True)  # the lines of the files are made from what SQLite holds
+        names = {"the files are looked at again": "untouched", "the stamps are taken": "placed"}
         return stopped_at(unit, names[step], lambda *_: True) if step in names else super().stop(step)
 
     def at_the_commit(self, after: bool) -> AbstractContextManager[None]:

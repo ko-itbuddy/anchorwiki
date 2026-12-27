@@ -38,7 +38,7 @@ class Batches(unittest.TestCase):
         return self.conn.execute(f"SELECT count(*) FROM {table}").fetchone()[0]
 
     def node(self, uid: int, **other: object) -> list[object]:
-        row = {"uid": uid, "id": f"fn.a::f{uid}", "type": "function", "label": "f", "summary": "", "attrs_json": '{"path": "a.py", "symbol": "f"}', "origin": "agent", "confidence": "heuristic"}
+        row = {"uid": uid, "id": f"fn.a::f{uid}", "type": "function", "label": "f", "summary": "", "origin": "agent", "confidence": "heuristic"}
         return list({**row, **other}.values())
 
     def test_every_size_goes_in_and_out(self) -> None:
@@ -84,11 +84,11 @@ class Batches(unittest.TestCase):
 
     def test_a_value_reaches_the_table_as_it_is(self) -> None:
         """A field of Peewee makes 2 of 2.5, and the table would take it."""
-        add(self.db, MODELS["source"], [(9, "code", "code", ".", None, "{}")])
+        add(self.db, MODELS["source"], [(9, "code", "code", ".", None)])
         add(self.db, MODELS["node"], [self.node(1)])
         for write in (add, put):
             with self.subTest(write=write.__name__), self.assertRaisesRegex(sqlite3.IntegrityError, "cannot store REAL value in INTEGER column"):
-                write(self.db, MODELS["evidence"], [(3, 1, 2.5, "code", 9, "{}", "{}")])
+                write(self.db, MODELS["evidence"], [(3, 1, 2.5, "code", 9)])
 
     def test_no_value_goes_to_a_log(self) -> None:
         with self.assertNoLogs("peewee", logging.DEBUG):

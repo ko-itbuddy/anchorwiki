@@ -30,7 +30,7 @@ from scripts._python import stop_if_too_old  # noqa: E402
 stop_if_too_old("push_check", packages=True)  # before an import that such a Python cannot do
 
 from kagkit.adapters.peers import read_identity  # noqa: E402
-from kagkit.adapters.program import as_commands_for, kind_of, starter  # noqa: E402
+from kagkit.adapters.program import as_commands_for, kind_of, starter, terminal_line  # noqa: E402
 from kagkit.adapters.push_answers import AnswersOfThisUser, answers_file  # noqa: E402
 from kagkit.adapters.system.kind import windows_paths  # noqa: E402
 from kagkit.adapters.vcs.public_remote import AnonymousQuestion  # noqa: E402
@@ -46,7 +46,7 @@ from kagkit.domain.redaction import mask_values  # noqa: E402
 from kagkit.domain.publicity import Address, Commands, address_of, unseen_text  # noqa: E402
 from kagkit.ports.push_check import NotSeen  # noqa: E402
 from scripts._output import plain_output  # noqa: E402
-from scripts._terminal import somebody_there  # noqa: E402
+from scripts._terminal import answered, somebody_there  # noqa: E402
 from scripts._wiring import add_kb_option, load_kb_context  # noqa: E402
 
 for _stream in (sys.stdout, sys.stderr):
@@ -61,8 +61,7 @@ def agrees(question: str) -> bool | None:
     """The answer of a person in a terminal; None when nobody sits there."""
     if not somebody_there():
         return None
-    print(f"{question} [y/N] ", end="", flush=True)
-    return sys.stdin.readline().strip().lower() in ("y", "yes")
+    return answered(f"{question} [y/N] ").lower() in ("y", "yes")
 
 
 def may_declare_public(kb: Path) -> bool | None:
@@ -145,7 +144,7 @@ def missing_push_check(kb_dir: Path) -> str:
     except NotAccepted:
         return as_commands_for(ROOT, (
             "WARN push check: it could not be looked at, because the settings of this repository are not accepted yet and git was not started; "
-            f"run uv run scripts/trust.py --kb {quoted(str(kb_dir))}"
+            f"run {terminal_line(f'trust --kb {quoted(str(kb_dir.resolve()))}')}"
         ))
     except _PROBLEMS as exc:
         why = shown(exc, 200).replace("; ", ", ")  # what follows the first one is the command
@@ -330,7 +329,7 @@ def main(argv: list[str] | None = None) -> int:
     what.add_argument("--on", action="store_true", help="switch it on again, or put the hook in where it is missing")
     what.add_argument("--not-public", metavar="ADDRESS", help="answer for one repository")
     what.add_argument("--hook", nargs=2, metavar=("REMOTE", "ADDRESS"), help="git's own call")
-    add_kb_option(parser, required=False)
+    add_kb_option(parser, required=False, reads=True)
     parser.add_argument("--all", action="store_true", help="with --status, --off, --on: every KB on this computer")
     args = parser.parse_args(argv)
     try:

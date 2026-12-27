@@ -127,7 +127,7 @@ class TestFoundBatchPrefetch(unittest.TestCase):
         ])
         view = SimpleNamespace(
             full=store,
-            newer=Found(findings, "newer"),
+            newer=Found(findings, "superseded"),
             stale=Found(findings, "stale"),
             refuted=Found(findings, "refuted"),
             by_person=Found(findings, "person"),
@@ -136,7 +136,7 @@ class TestFoundBatchPrefetch(unittest.TestCase):
         )
         lines = RelationLines(view, _JIRA_PACK, nodes, shown, edges, {}, lambda keys: {})  # type: ignore[arg-type]
         items = [lines.item(lines.known[edge_key(edge)], str(edge["dst"])) for edge in edges]
-        for kind in ("newer", "stale", "refuted", "person", "decision"):
+        for kind in ("superseded", "stale", "refuted", "person", "decision"):
             self.assertEqual(findings.count_kind(kind), 1, f"{kind} calls: {findings.calls}")
         self.assertEqual(len(store.evidence_calls), 1, store.evidence_calls)
         self.assertEqual(items[1]["status"], "changed")
@@ -215,7 +215,7 @@ class TestFoundBatchPrefetch(unittest.TestCase):
         ])
         view = SimpleNamespace(
             full=full,
-            newer=Found(findings, "newer"),
+            newer=Found(findings, "superseded"),
             stale=Found(findings, "stale"),
             refuted=Found(findings, "refuted"),
             by_person=Found(findings, "person"),

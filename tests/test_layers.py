@@ -28,6 +28,26 @@ LEFT_LONG: dict[str, int] = {}
 # `codec.look` and `codec.change` instead.
 WHOLE_CALLS = ("read", "load", "write")
 
+# What reads or writes single lines as the formats before `sqldump-6` have them, and who may take it from them outside the codec.
+# A new one would not know the format of the wiki: it takes `codec/lines.row_of_line` or the reader of the format.
+LINE_NAMES = ("parse_line", "_encoded", "_lines", "columns_of")
+LINE_HOMES = {"kagkit.adapters.codec.sqldump": "sqldump", "kagkit.adapters.store.dump_lines": "dump_lines"}
+LINE_READERS = {
+    "kagkit/adapters/git_merge.py": "writes the joined rows of the formats before sqldump-6; _lines only splits at a newline",
+    "kagkit/adapters/store/import_files.py": "lines of refused rows in the formats before sqldump-6, which never come here",
+    "kagkit/adapters/store/made_anew.py": "columns and deletion lines of the formats before sqldump-6; _lines only splits at a newline",
+}
+
+
+def _takes_single_lines(source: str) -> bool:
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.ImportFrom) and node.module in LINE_HOMES and any(a.name in LINE_NAMES for a in node.names):
+            return True
+        if isinstance(node, ast.Attribute) and node.attr in LINE_NAMES and isinstance(node.value, ast.Name) and node.value.id in LINE_HOMES.values():
+            return True
+    return False
+
+
 # How a statement begins. The words of a statement stand in a string; a message that only names one does not begin with it, or stands below.
 STATEMENTS = {
     "SELECT": None, "PRAGMA": None, "WITH": None, "SAVEPOINT": None, "UPDATE": None, "ATTACH": None,
@@ -194,6 +214,17 @@ class TestLayers(unittest.TestCase):
             "from typing import Protocol\nfrom kagkit.domain.model import Node\n",
         )
         self.assertEqual(ok, [])
+
+    def test_only_named_modules_read_single_lines_of_the_old_formats(self) -> None:
+        found = {
+            path.relative_to(ROOT).as_posix()
+            for folder in ("kagkit", "scripts")
+            for path in (ROOT / folder).rglob("*.py")
+            if not path.is_relative_to(ROOT / "kagkit" / "adapters" / "codec") and _takes_single_lines(path.read_text(encoding="utf-8"))
+        }
+        self.assertEqual(sorted(found), sorted(LINE_READERS))
+        for source in ("from kagkit.adapters.codec.sqldump import parse_line\n", "from kagkit.adapters.store import dump_lines\ndump_lines.columns_of('node')\n"):
+            self.assertTrue(_takes_single_lines(source), source)
 
     def test_application_rejects_adapters_and_io(self) -> None:
         for bad in (

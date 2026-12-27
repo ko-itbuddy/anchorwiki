@@ -1,4 +1,4 @@
-"""`anc claude|codex|agy` opens the tool in the folder of AnchorWiki or of a named wiki, hands the options on and ends with its code."""
+"""`anc claude|codex|agy` opens the tool in the folder of AnchorWiki, tells it a named wiki, hands the options on and ends with its code."""
 
 from __future__ import annotations
 
@@ -15,6 +15,7 @@ import tests  # noqa: F401 - settings of its own
 from kagkit import __version__
 from kagkit.adapters.ai_folder import keep_rules
 from kagkit.adapters.system.processes import changed_by_cmd
+from kagkit.domain.shell_words import quoted
 
 ROOT = Path(__file__).resolve().parents[1]
 _FAKE = "import json, os, sys\njson.dump([os.getcwd(), sys.argv[1:], os.environ.get('ANCHORWIKI_WIKIS')], open(os.environ['SEEN'], 'w'))\nsys.exit(7)\n"
@@ -88,15 +89,19 @@ class OpenAiToolTest(unittest.TestCase):
         (self.config / "knowledge-bases.toml").write_text(
             f'[backend]\nid = "0123456789abcdef0123456789abcdef"\npath = {json.dumps(str(listed))}\n', encoding="utf-8")
         (self.config / "knowledge-bases.toml").chmod(0o600)  # one that others can write counts for nothing
-        for words, folder, options in (
-            (("backend", "-p", "x"), listed, ["-p", "x"]),
-            (("@design",), beside, []),
-            (("--", "fix it"), self.home / "anchorwiki", ["fix it"]),
+        (listed / "CLAUDE.md").write_text("instructions of the wiki\n", encoding="utf-8")
+        for words, kb, options in (
+            (("backend", "-p", "x"), "@backend", ["-p", "x"]),
+            (("@design",), str(beside), []),
+            (("--", "fix it"), "", ["fix it"]),
         ):
             with self.subTest(words):
                 done = self.anc("claude", *words)
                 self.assertEqual(done.returncode, 7, done.stderr)
-                self.assertEqual(self.opened(), (folder, options))
+                self.assertEqual(self.opened(), (self.home / "anchorwiki", options))
+                told = json.loads(self.seen.read_text(encoding="utf-8"))[2] or ""
+                self.assertEqual("The wiki meant in this session is" in told, bool(kb), told)
+                self.assertIn(kb, told)
 
     def told(self, *words: str) -> str | None:
         """What the hook at the start of the session gets to tell."""
@@ -121,7 +126,8 @@ class OpenAiToolTest(unittest.TestCase):
                 self.assertEqual(self.told(tool), f"{head}- wiki-0\n- wiki-1")
         listed.write_text("".join(entries), encoding="utf-8")
         said = str(self.told("claude", "wiki-12"))
-        self.assertTrue(said.startswith(f"{head}- wiki-12 (this folder)\n- wiki-0\n"), said)
+        meant = f"The wiki meant in this session is wiki-12: give --kb {quoted('@wiki-12')} to AnchorWiki commands, unless the user names another.\n"
+        self.assertTrue(said.startswith(f"{meant}{head}- wiki-12 (meant here)\n- wiki-0\n"), said)
         self.assertTrue(said.endswith("- wiki-9\nand 2 more: anc peers list"), said)
         self.assertEqual(said.count("\n- "), 10)
         self.assertNotIn("wiki-3", said)

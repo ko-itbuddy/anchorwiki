@@ -5,12 +5,13 @@ from __future__ import annotations
 import json
 import unittest
 from pathlib import Path
+from unittest import mock
 
-import tests  # noqa: F401 - settings of its own
+import tests
 from kagkit.domain.document_items import documents_in, in_parts
 from kagkit.domain.reading_parts import CHARACTERS
 from kagkit.domain.row_hash import compute_row_sha256
-from scripts import extract, fetch, ingest, read_documents
+from scripts import check, extract, fetch, ingest, read_documents, record
 from tests.test_documents import GUIDE, Wiki
 from tests.test_map_kb import run
 
@@ -54,6 +55,16 @@ class Reading(Wiki):
 
     def nodes(self) -> dict[str, dict]:
         return {n["id"]: n for n in self.state().rows.table("node") if n["type"] != "document"}
+
+    def test_an_item_read_from_a_document_is_taken_and_counted_as_not_linked(self) -> None:
+        file = Path(next(line for line in self.ask("--next").splitlines() if line.endswith("part-1.txt")).strip())
+        passages, ends = self.codes(file.read_text(encoding="utf-8"))
+        with mock.patch.object(record, "_not_linked", tests.REFUSAL):
+            self.answer(self.item(passages["식품은 받지 않는다."]), {"read": list(ends.values())})
+        self.assertIn("policy_rule.no-food", self.nodes())
+        said = run(check.main, "--kb", self.kb)[1]
+        self.assertIn("1 of 1 items written by hand are not linked", said)
+        self.assertIn("read_documents.py counted too", said)
 
     def test_every_document_is_read_once_also_one_without_any_item(self) -> None:
         self.assertIn("6 document(s)", self.ask())

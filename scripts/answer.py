@@ -53,6 +53,7 @@ from kagkit.domain.steps import count, step  # noqa: E402
 from kagkit.domain.told import one_line, quotation, told  # noqa: E402
 from scripts._filters import (  # noqa: E402
     add_filter_options,
+    add_relations_option,
     as_of_today,
     deleted_of,
     deleted_table,
@@ -151,6 +152,7 @@ def main(argv: list[str] | None = None, *, asked: bool = False, show_program: bo
     parser.add_argument("--max-bytes", type=int, metavar="N", help="Print at most N bytes: the best rows. The whole answer goes to a file of which the lines are named; it is deleted after six hours")
     parser.add_argument("--place", action="append", metavar="SOURCE:PATH:LINE-LINE", help="Print these lines of an original as answers read it; once for each place that somebody found by looking there")
     add_part_options(parser)
+    add_relations_option(parser)
     add_filter_options(parser)
     args = parser.parse_args(argv)
     if args.question:  # text copied on macOS can hold Korean syllables in pieces
@@ -175,7 +177,7 @@ def main(argv: list[str] | None = None, *, asked: bool = False, show_program: bo
         print(f"FAIL answer {mask_values(str(exc))}", file=sys.stderr)
         return 2
     if getattr(args, "kbs", None):
-        args.kb = kb_or_exit("answer", args.kb)
+        args.kb = kb_or_exit("answer", args.kb, reads=True)
 
     if args.validate_file:
         return _validate_file(args)
@@ -380,6 +382,7 @@ def _produced(
         values=lambda: asked_values(ctx),
         include_refuted=args.include_refuted or "refuted" in where.reviewed,  # otherwise no refuted row is in the view
         all_warnings=args.all_warnings,
+        all_relations=args.relations,
         peers=ctx.peers,
         folders=ctx.folders,
         originals=originals_of(ctx.folders),

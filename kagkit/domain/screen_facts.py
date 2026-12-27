@@ -2,13 +2,16 @@
 
 A fact counts for a pair only when it stands on one screen and in one file. A pair is joined when two such facts
 agree, one of them more than a name, and nothing speaks for another file or another screen. All else is a candidate.
+
+The facts are the name, the titles, the words on buttons, the addresses the file asks, and the address under which the
+app registers the screen of the file. A statement that only opens a screen lends its address to no file.
 """
 
 from __future__ import annotations
 
 import json
 import unicodedata
-from collections.abc import Collection, Iterable, Mapping
+from collections.abc import Collection, Hashable, Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -16,13 +19,16 @@ from kagkit.domain.drawn_screens import DRAWS
 from kagkit.domain.model import Rows
 from kagkit.domain.node_id import evidence_by_key, new_id, place_of
 from kagkit.domain.refuted import refuted_rows
+from kagkit.domain.route_map import PARAM, Path, address_segments
+from kagkit.domain.route_map import SCREEN as APP_SCREEN
 from kagkit.domain.row_hash import row_key_for_row
-from kagkit.domain.screen_titles import titles_of
+from kagkit.domain.screen_titles import buttons_of, titles_of
 from kagkit.domain.writer_rules import attrs_of
 
 SCREEN = "screen"
 NAME, TITLE, BUTTON, ROUTE = "name", "title", "button", "route"
 _COMMON = 5  # what stands on more screens or in more files than this points to none of them
+Key = tuple[str, Hashable]  # (how it is looked up, the words or the parts of an address)
 
 
 @dataclass(frozen=True)
@@ -54,15 +60,21 @@ def _bare(words: str) -> str:
     return "".join(c for c in _plain(words) if c.isalnum())
 
 
-def _texts_of_screens(rows: Rows, screens: Mapping[str, dict[str, Any]]) -> dict[str, set[str]]:
+def _address(words: str) -> Path:
+    """The parts of an address, compared one by one: `:id`, `{}` and `[id]` are one part."""
+    return address_segments(_plain(words))
+
+
+def _texts_of_screens(rows: Rows, screens: Mapping[str, dict[str, Any]]) -> dict[str, set[Key]]:
     """Screen -> the texts it shows; the reader of the design writes each as an item of a list. An address in it counts alone too."""
     chunks = rows.by_key("chunk")
-    found: dict[str, set[str]] = {view: set() for view in screens}
+    found: dict[str, set[Key]] = {view: set() for view in screens}
     for link in rows.table("chunk_node"):
         chunk = chunks.get((link["chunk_id"],)) if link["node_id"] in found else None
         for line in (chunk["text"] or "").split("\n") if chunk is not None else ():
             if line.startswith("- "):
-                found[link["node_id"]].update([_plain(line[2:]), *(w for w in _plain(line).split() if w.startswith("/"))])
+                found[link["node_id"]].add((TITLE, _plain(line[2:])))
+                found[link["node_id"]].update((ROUTE, _address(w)) for w in line.split() if w.startswith("/"))
     return found
 
 
@@ -71,10 +83,11 @@ class _Code:
 
     def __init__(self, rows: Rows, refuted: Collection[str]) -> None:
         self.evidence = evidence_by_key(rows)
-        self.facts: dict[str, dict[tuple[str, str], Fact]] = {}  # file -> (how it is looked up, words) -> fact
+        self.facts: dict[str, dict[Key, Fact]] = {}  # file -> what is looked up -> fact
         self.titled: list[str] = []
         self.components: dict[str, list[str]] = {}
         nodes = rows.by_key("node")
+        worded: list[tuple[str, str]] = []  # (file, word on one of its buttons)
         for node in rows.table("node"):
             if (at := place_of(str(node["id"]))) is None:
                 continue
@@ -86,16 +99,28 @@ class _Code:
                 for title in titles:
                     self._add(file, TITLE, title, f"node:{file}")
                 self._add(file, NAME, path.rpartition("/")[2].partition(".")[0], f"node:{file}")
+                worded += [(file, word) for word in buttons_of(node)]
             elif node["type"] in ("function", "class") and symbol[:1].isupper() and "." not in symbol:
                 self.components.setdefault(file, []).append(str(node["id"]))
                 self._add(file, NAME, symbol, f"node:{node['id']}")
         for edge in rows.table("edge"):
-            if edge["rel"] == "requests" and row_key_for_row("edge", edge) not in refuted:
-                self._request(edge, nodes.get((edge["dst"],)))
+            if edge["rel"] in ("requests", "routes") and row_key_for_row("edge", edge) not in refuted:
+                if edge["rel"] == "requests":
+                    self._request(edge, nodes.get((edge["dst"],)))
+                else:
+                    self._registered(edge, nodes.get((edge["src"],)))
+        for file, word in worded:  # after the requests: a button that asks something is proved by that line
+            self._add(file, BUTTON, word, f"node:{file}")
 
     def _add(self, file: str, kind: str, words: str, proof: str) -> None:
-        key = (NAME, _bare(words)) if kind == NAME else (TITLE, _plain(words))
-        if _bare(words) and proof in self.evidence:
+        said: Hashable = _bare(words)
+        if kind == ROUTE:  # an address of parameters alone says nothing
+            parts = _address(words)
+            said = parts if any(part != PARAM for part in parts) else ""
+        elif kind != NAME and said:
+            said = _plain(words)
+        key = (kind if kind in (NAME, ROUTE) else TITLE, said)
+        if said and proof in self.evidence:
             self.facts.setdefault(file, {}).setdefault(key, Fact(kind, words, proof))
 
     def _request(self, edge: dict[str, Any], route: dict[str, Any] | None) -> None:
@@ -107,9 +132,16 @@ class _Code:
                 file = new_id("module", str(item["source"]), said["path"])
                 files.add(file)
                 self._add(file, BUTTON, said["text"], proof)
-        path = str(attrs_of(route).get("path") or "") if route is not None else ""
-        for file in files:
-            self._add(file, ROUTE, path, proof)
+        asked = attrs_of(route) if route is not None else {}
+        if asked.get("method") != APP_SCREEN:  # to open a screen is not to draw it
+            for file in files:
+                self._add(file, ROUTE, str(asked.get("path") or ""), proof)
+
+    def _registered(self, edge: dict[str, Any], route: dict[str, Any] | None) -> None:
+        """The address under which the app shows the component that handles this screen."""
+        attrs, at = attrs_of(route) if route is not None else {}, place_of(str(edge["dst"]))
+        if attrs.get("method") == APP_SCREEN and at is not None:
+            self._add(new_id("module", at[1], at[2]), ROUTE, str(attrs.get("path") or ""), row_key_for_row("edge", edge))
 
     def component(self, file: str) -> str:
         """The one stored component whose lines hold the title of the file; else the file."""
@@ -158,14 +190,14 @@ def screen_facts(rows: Rows, drawn: Iterable[tuple[str, str]]) -> ScreenFacts:
     refuted = {
         (_file_of(str(e["src"])), str(e["dst"])) for e in rows.table("edge") if e["rel"] == DRAWS and row_key_for_row("edge", e) in wrong
     }
-    shown = {view: {(TITLE, words) for words in texts} for view, texts in _texts_of_screens(rows, screens).items()}
+    shown = _texts_of_screens(rows, screens)
     for view, node in screens.items():
         shown[view].add((NAME, _bare(str(node["label"]))))
-    files_with: dict[tuple[str, str], list[str]] = {}
+    files_with: dict[Key, list[str]] = {}
     for file, facts in code.facts.items():
         for key in facts:
             files_with.setdefault(key, []).append(file)
-    screens_with: dict[tuple[str, str], int] = {}
+    screens_with: dict[Key, int] = {}
     for keys in shown.values():
         for key in keys:
             screens_with[key] = screens_with.get(key, 0) + 1
@@ -175,7 +207,7 @@ def screen_facts(rows: Rows, drawn: Iterable[tuple[str, str]]) -> ScreenFacts:
     rivals: dict[str, set[str]] = {}  # screen -> files whose title stands on it
     points_to: dict[str, set[str]] = {}  # file -> screens it alone shares something with
     for view, keys in shown.items():
-        for key in sorted(keys):
+        for key in sorted(keys, key=repr):
             files = files_with.get(key, [])
             rivals.setdefault(view, set()).update(f for f in files if code.facts[f][key].kind == TITLE)
             if len(files) > _COMMON or screens_with[key] > _COMMON:

@@ -7,7 +7,7 @@ files of the wiki, all of them or none.
 from __future__ import annotations
 
 import tomllib
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from contextlib import suppress
 from dataclasses import dataclass
 from datetime import datetime
@@ -15,24 +15,30 @@ from functools import cached_property
 from pathlib import Path
 from typing import Any
 
+from kagkit.adapters.codec import deletions as deleted
 from kagkit.adapters.codec.journal import _replace
+from kagkit.adapters.codec.lines import row_of_line
 from kagkit.adapters.codec.old_dumps import OldWiki
-from kagkit.adapters.codec.sqldump import _encoded, _files, _lines, parse_line, state_in
+from kagkit.adapters.codec.sqldump import _encoded, _files, _lines, state_in
 from kagkit.adapters.codec.with_git import _git_dir, refuse_while_git_writes
 from kagkit.adapters.store.dump_lines import columns_of, file_of
 from kagkit.adapters.store.made_anew import files_apart
-from kagkit.adapters.vcs.git_env import run_git
+from kagkit.adapters.vcs.git_env import batch_contents, run_git
 from kagkit.domain import tsid
 from kagkit.domain.faults import ChangedMeanwhile
-from kagkit.domain.model import DUMP_FORMATS
-from kagkit.domain.redaction import mask_values
+from kagkit.domain.model import DUMP_FORMATS, TABLE_ORDER, DumpState, Rows, canonical_json, row_pk_tuple
+from kagkit.domain.personal_data import find_personal
+from kagkit.domain.redaction import mask_values, refuse_rows
+from kagkit.domain.removal import DELETED, PURGED, Deletions
+from kagkit.domain.row_hash import format_row_key, parse_row_key
 from kagkit.domain.row_merge import GONE, NOTE, OURS, THEIRS, TIME, Joined, Side, name_in, side_of, written
 from kagkit.domain.row_uids import COLUMN as UID
 from kagkit.domain.shell_words import in_powershell, quoted
 from kagkit.domain.signs import is_commit
 from kagkit.domain.stale_note import note_number
-from kagkit.domain.table_files import by_table, digits_of, name_of, path_of
+from kagkit.domain.table_files import by_table, digits_of, name_of, path_of, table_of
 from kagkit.domain.table_parts import laid_out
+from kagkit.domain.telling import texts_of
 from kagkit.domain.told import one_line
 
 _UNMERGED = frozenset({"DD", "AU", "UD", "UA", "DU", "AA", "UU"})
@@ -50,8 +56,12 @@ def _lines_of(files: Files) -> dict[str, set[str]]:
 def _named(table: str, line: str) -> str | None:
     """The row of this line; None: it holds none."""
     try:
-        return name_in(table, parse_line(line, table))
+        row = row_of_line(line, table)
     except ValueError:
+        return None
+    try:
+        return name_in(table, row)
+    except (ValueError, KeyError):
         return None
 
 
@@ -67,24 +77,606 @@ class NoMerge(ValueError):
     """There is no merge here that waits to be finished."""
 
 
+def _git_in(kb_dir: Path, *args: str, given: bytes | None = None) -> bytes:
+    done = run_git(kb_dir, list(args), input=given)
+    if done.returncode:
+        raise ValueError(f"git {args[0]} failed: {done.stderr.decode('utf-8', 'replace').strip()}")
+    return bytes(done.stdout)
+
+
+def _held_in_commit(kb_dir: Path, commit: str, wanted: Callable[[str], bool] | None = None) -> Files:
+    """The files of the wiki in a commit or a tree, and its kb.toml under that name."""
+    blobs: dict[str, bytes] = {}
+    for entry in _git_in(kb_dir, "ls-tree", "-r", "-z", commit, "--", "dumps", "kb.toml").split(b"\0"):
+        meta, tab, path = entry.partition(b"\t")
+        place = path.decode("utf-8", "replace")
+        if not tab:
+            continue
+        if place != "kb.toml":
+            name = name_of(place.removeprefix("dumps/"))
+            if name is None or (wanted is not None and not wanted(table_of(name))):
+                continue
+        elif wanted is not None:
+            continue
+        if not meta.startswith(b"100"):
+            raise ValueError(f"{place} is no plain file in the commit {commit[:12]}")
+        blobs[place] = meta.split()[2]
+    out = _git_in(kb_dir, "cat-file", "--batch", given=b"".join(blob + b"\n" for blob in blobs.values())) if blobs else b""
+    return {name_of(place.removeprefix("dumps/")) or place: content for place, content in zip(blobs, batch_contents(out, len(blobs)), strict=True)}
+
+
+def _commit_in(kb_dir: Path, commit: str) -> Commit:
+    files = _held_in_commit(kb_dir, commit)
+    settings = files.pop("kb.toml", None)
+    return Commit(files, "" if settings is None else str(tomllib.loads(settings.decode("utf-8")).get("codec", "sqldump")))
+
+
+def parse_take_key(key: str) -> tuple[str, tuple[Any, ...]]:
+    """Parses a `--take KEY=COMMIT` row key into `(table, pk_tuple)`."""
+    if key.startswith("deleted_row:"):
+        rk = key.removeprefix("deleted_row:")
+        parse_row_key(rk)
+        return "deleted_row", (rk,)
+    if key.startswith("evidence:"):
+        rest = key.removeprefix("evidence:")
+        if "#" in rest:
+            base, _, seq = rest.rpartition("#")
+            if seq.isascii() and seq.isdigit() and int(seq) >= 1:
+                parse_row_key(base)
+                return "evidence", (base, int(seq))
+    tbl, parts = parse_row_key(key)
+    if tbl == "evidence":
+        if len(parts) != 2 or not parts[1].isascii() or not parts[1].isdigit() or int(parts[1]) < 1:
+            raise ValueError(f"invalid evidence key: {key!r}")
+        return "evidence", (parts[0], int(parts[1]))
+    if tbl not in ("source", "node", "edge", "chunk"):
+        raise ValueError(f"table {tbl!r} is not supported by --take KEY=COMMIT: {key!r}")
+    return tbl, parts
+
+
+def _detail_matcher(table: str) -> Callable[[str], bool]:
+    from kagkit.adapters.codec import sqldump6
+
+    if table == "source":
+        return lambda t: t in ("source", "source_setting")
+    if table == "node":
+        return lambda t: t in (
+            "node", "node_attr_extra", "node_function_signature", "node_function_param",
+            "node_gap_candidate", "node_table_key", "node_table_key_column", "node_source_index_entry",
+        ) or sqldump6.is_node_subtype(t)
+    if table == "edge":
+        return lambda t: t in ("edge", "edge_attr_extra") or sqldump6.is_edge_subtype(t)
+    if table == "evidence":
+        return lambda t: t in ("evidence", "evidence_locator", "evidence_locator_extra", "evidence_anchor", "evidence_anchor_extra")
+    if table == "chunk":
+        return lambda t: t in ("chunk", "chunk_locator", "chunk_locator_extra", "chunk_anchor", "chunk_anchor_extra")
+    if table == "deleted_row":
+        return lambda t: t in sqldump6._DEL_TABLES
+    return lambda t: t == table
+
+
+def _candidate_commits(kb_dir: Path) -> list[str]:
+    seen: list[str] = []
+    have: set[str] = set()
+    for args in (
+        ("log", "--format=%H", "-n30", "--", "dumps"),
+        ("log", "--all", "--format=%H", "-n30", "--", "dumps"),
+    ):
+        try:
+            raw = _git_in(kb_dir, *args).decode("ascii", errors="replace").split()
+        except ValueError:
+            continue
+        for sha in raw:
+            if is_commit(sha) and sha not in have:
+                have.add(sha)
+                seen.append(sha)
+    return seen
+
+
+def _index_parsed_commit(
+    parsed: Mapping[str, list[dict[str, Any]]],
+    uid_map: Mapping[str, list[int]],
+    errs: Sequence[str],
+    tables: set[str],
+) -> tuple[
+    dict[str, tuple[dict[tuple[Any, ...], tuple[str, dict[str, Any]]], dict[str, tuple[str, dict[str, Any]]]]],
+    dict[str, list[dict[str, Any]]],
+    dict[str, list[dict[str, Any]]],
+]:
+    by_tbl: dict[str, tuple[dict[tuple[Any, ...], tuple[str, dict[str, Any]]], dict[str, tuple[str, dict[str, Any]]]]] = {}
+    for tbl in tables:
+        if tbl == "deleted_row":
+            continue
+        rows_t = parsed.get(tbl, ())
+        uids_t = uid_map.get(tbl, ())
+        if len(rows_t) != len(uids_t):
+            continue
+        by_pk: dict[tuple[Any, ...], tuple[str, dict[str, Any]]] = {}
+        by_uid: dict[str, tuple[str, dict[str, Any]]] = {}
+        for row, uid_int in zip(rows_t, uids_t, strict=True):
+            utext = tsid.to_text(uid_int)
+            pk = row_pk_tuple(tbl, row)
+            rkey = f"evidence:{pk[0]}#{pk[1]}" if tbl == "evidence" else format_row_key(tbl, pk)
+            if any(utext in e or rkey in e for e in errs):
+                continue
+            by_pk[pk] = (rkey, row)
+            by_uid[utext] = (rkey, row)
+        by_tbl[tbl] = (by_pk, by_uid)
+    del_by_rk: dict[str, list[dict[str, Any]]] = {}
+    del_by_uid: dict[str, list[dict[str, Any]]] = {}
+    if "deleted_row" in tables:
+        for row in parsed.get("deleted_row", ()):
+            rk = str(row.get("row_key", ""))
+            duid = str(row.get(UID, ""))
+            del_by_rk.setdefault(rk, []).append(row)
+            if duid:
+                del_by_uid.setdefault(duid, []).append(row)
+    return by_tbl, del_by_rk, del_by_uid
+
+
+def _find_whole_states_batch(
+    kb_dir: Path,
+    entries: Sequence[tuple[str, str | None, str | None]],
+    *,
+    limit: int = 2,
+) -> list[tuple[str, list[tuple[str, dict[str, Any]]]]]:
+    """One-pass git walk returning `[(resolved_key, [(sha, row_dict), ...]), ...]` for all `entries`."""
+    if _git_dir(kb_dir) is None or not entries:
+        return [(k or "", []) for _, k, _ in entries]
+    from kagkit.adapters.codec import sqldump6
+
+    parsed_entries: list[tuple[str, tuple[str, tuple[Any, ...]] | None, str | None]] = []
+    tables_needed: set[str] = set()
+    for tbl, key, ruid in entries:
+        pkey: tuple[str, tuple[Any, ...]] | None = None
+        if key:
+            try:
+                pkey = parse_take_key(key)
+                tbl = pkey[0]
+            except ValueError:
+                parsed_entries.append((tbl, None, None))
+                continue
+        tables_needed.add(tbl)
+        parsed_entries.append((tbl, pkey, ruid))
+    if not tables_needed:
+        return [(k or "", []) for _, k, _ in entries]
+    matchers = [_detail_matcher(t) for t in sorted(tables_needed)]
+    union_match = lambda name: any(m(name) for m in matchers)  # noqa: E731
+    dumps = kb_dir / "dumps"
+    cur_subset = {n: d for n, d in _files(dumps).items() if union_match(table_of(n))} if dumps.is_dir() else {}
+    found: list[list[tuple[str, dict[str, Any]]]] = [[] for _ in entries]
+    seen_sigs: list[set[str]] = [set() for _ in entries]
+    resolved_keys: list[str] = [k or "" for _, k, _ in entries]
+    pending = {idx for idx, (_, pkey, ruid) in enumerate(parsed_entries) if pkey is not None or ruid is not None}
+    for sha in _candidate_commits(kb_dir):
+        if not pending:
+            break
+        try:
+            subset = _held_in_commit(kb_dir, sha, wanted=union_match)
+        except ValueError:
+            continue
+        if not subset or subset == cur_subset:
+            continue
+        uid_map: dict[str, list[int]] = {}
+        parsed, errs = sqldump6.parse_files(subset, strict=False, uids=uid_map, kb_dir=None)
+        by_tbl, del_by_rk, del_by_uid = _index_parsed_commit(parsed, uid_map, errs, tables_needed)
+        for idx in sorted(pending):
+            tbl, pkey, ruid = parsed_entries[idx]
+            hit: tuple[str, str, dict[str, Any]] | None = None
+            if tbl == "deleted_row":
+                matches = del_by_rk.get(str(pkey[1][0]), []) if pkey is not None else del_by_uid.get(ruid or "", [])
+                if matches:
+                    rkey = f"deleted_row:{matches[0]['row_key']}"
+                    duids = [str(r.get(UID, "")) for r in matches]
+                    if not any(rkey in e or any(d and d in e for d in duids) for e in errs):
+                        summary = {"lines": len(matches), "n": max(int(r.get("n", 0)) for r in matches), "reason": matches[-1].get("reason") or ""}
+                        hit = (rkey, canonical_json(matches), summary)
+            elif tbl in by_tbl:
+                by_pk, by_uid = by_tbl[tbl]
+                pair = by_pk.get(pkey[1]) if pkey is not None else by_uid.get(ruid or "")
+                if pair is not None:
+                    hit = (pair[0], canonical_json(pair[1]), dict(pair[1]))
+            if hit is None:
+                continue
+            rkey, sig, row_dict = hit
+            if not resolved_keys[idx]:
+                resolved_keys[idx] = rkey
+            if sig not in seen_sigs[idx]:
+                seen_sigs[idx].add(sig)
+                found[idx].append((sha, row_dict))
+                if len(found[idx]) >= limit:
+                    pending.discard(idx)
+    return list(zip(resolved_keys, found, strict=True))
+
+
+def find_whole_commits(
+    kb_dir: Path,
+    table: str,
+    key: str | None,
+    row_uid: str | None = None,
+    *,
+    limit: int = 2,
+) -> list[tuple[str, str]]:
+    """Returns `[(resolved_key, full_sha), ...]` of commits holding the row whole (up to `limit` distinct states)."""
+    [(rkey, states)] = _find_whole_states_batch(kb_dir, [(table, key, row_uid)], limit=limit)
+    return [(rkey, sha) for sha, _ in states]
+
+
+@dataclass(frozen=True)
+class TornRow:
+    """One torn row found in `dumps/` with candidate commits and row states that hold it whole."""
+
+    key: str
+    table: str
+    row_uid: str | None
+    problem: str
+    commits: tuple[str, ...]
+    states: tuple[tuple[str, dict[str, Any]], ...] = ()
+
+
+def _norm_torn_key(key: str) -> tuple[str, tuple[Any, ...]] | str:
+    try:
+        return parse_take_key(key)
+    except ValueError:
+        return key
+
+
+def _layout_v6_merge_files(emitted: Mapping[str, bytes], existing_names: Iterable[str]) -> Files:
+    from kagkit.adapters.codec import sqldump6
+
+    laid = sqldump6.laid_out_files(emitted, existing_names)
+    emitted_tables = {table_of(n) for n in laid}
+    for name in existing_names:
+        if table_of(name) not in emitted_tables and "/" not in name:
+            laid.setdefault(name, b"")
+    return laid
+
+
+def find_torn_rows(kb_dir: Path, dump_format: str) -> list[TornRow]:
+    """Inspects current `dumps/` for torn `sqldump-6` rows without touching anything."""
+    if dump_format != "sqldump-6":
+        return []
+    from kagkit.adapters.codec import sqldump6
+
+    there = _files(kb_dir / "dumps")
+    raw_torn: list[dict[str, Any]] = []
+    sqldump6.parse_files(there, strict=False, uids={}, kb_dir=kb_dir, torn=raw_torn)
+    return _resolve_torn(kb_dir, raw_torn)
+
+
+def _resolve_torn(kb_dir: Path, raw_torn: list[dict[str, Any]]) -> list[TornRow]:
+    deduped: list[dict[str, Any]] = []
+    seen: set[tuple[str, str]] = set()
+    for entry in raw_torn:
+        tbl = str(entry["table"])
+        ident = (tbl, str(entry["key"] or entry["row_uid"] or ""))
+        if ident in seen:
+            continue
+        seen.add(ident)
+        deduped.append(entry)
+    batch = _find_whole_states_batch(
+        kb_dir,
+        [(str(e["table"]), e["key"], e["row_uid"]) for e in deduped],
+        limit=2,
+    )
+    out: list[TornRow] = []
+    for entry, (rkey, states) in zip(deduped, batch, strict=True):
+        tbl = str(entry["table"])
+        ruid = entry["row_uid"]
+        resolved = entry["key"] or rkey or f"{tbl} {UID} {ruid or '?'}"
+        out.append(TornRow(
+            key=resolved,
+            table=tbl,
+            row_uid=ruid,
+            problem=str(entry["problem"]),
+            commits=tuple(sha for sha, _ in states),
+            states=tuple(states),
+        ))
+    return out
+
+
+def _refuse_if_purged(kb_dir: Path, key: str, tbl: str, pk: tuple[Any, ...], cur_del_lines: list[dict[str, Any]]) -> None:
+    if not cur_del_lines:
+        return
+    dels = Deletions(cur_del_lines, deleted._moves(kb_dir, cur_del_lines))
+    check_keys: list[str] = []
+    if tbl in ("node", "edge"):
+        check_keys.append(key)
+        if tbl == "edge":
+            check_keys.extend((f"node:{pk[0]}", f"node:{pk[2]}"))
+    elif tbl in ("evidence", "deleted_row"):
+        owner = str(pk[0])
+        check_keys.append(owner)
+        try:
+            otbl, opk = parse_row_key(owner)
+            if otbl == "edge":
+                check_keys.extend((f"node:{opk[0]}", f"node:{opk[2]}"))
+        except ValueError:
+            pass
+    for ck in check_keys:
+        if dels.status(ck) == PURGED:
+            raise ValueError(f"{key} was purged ({ck}) and cannot be restored from an older commit")
+
+
+def _screen_taken_rows(
+    resolved_takes: Sequence[tuple[str, str, tuple[Any, ...], str, DumpState]],
+    before_rows: Mapping[str, list[dict[str, Any]]],
+    rows_by_table: Mapping[str, list[dict[str, Any]]],
+    del_lines: Sequence[dict[str, Any]],
+    guard: Callable[[Rows, Rows, Any], Any] | None,
+    personal: Any,
+) -> list[str]:
+    taken_set = {(tbl, pk) for _, tbl, pk, _, _ in resolved_takes if tbl in TABLE_ORDER}
+    taken_keys = list(taken_set)
+    stored_without = Rows({
+        tbl: [r for r in before_rows.get(tbl, ()) if (tbl, row_pk_tuple(tbl, r)) not in taken_set]
+        for tbl in TABLE_ORDER
+    })
+    after_obj = Rows(dict(rows_by_table))
+    others = guard(after_obj, stored_without, taken_keys) if guard is not None else None
+    _, refused = refuse_rows(after_obj, stored_without, others)
+    errs = [r.format() for r in refused]
+    patterns = getattr(personal, "patterns", ()) if personal is not None else ()
+    for key, tbl, pk, _, _ in resolved_takes:
+        if tbl == "deleted_row":
+            for ln in del_lines:
+                if str(ln["row_key"]) != pk[0]:
+                    continue
+                for entries in Deletions([ln]).entries.values():
+                    for entry in entries:
+                        c_rows = Rows(entry.content.rows)
+                        c_guard = guard(c_rows, Rows.empty(), ()) if guard is not None else None
+                        errs.extend(r.format() for r in refuse_rows(c_rows, Rows.empty(), c_guard)[1])
+                        if patterns:
+                            for ct, items in entry.content.rows.items():
+                                for item in items:
+                                    for txt in texts_of(ct, item):
+                                        if found := find_personal(txt, patterns):
+                                            errs.append(f"{key}: personal data found ({found[0].kind})")
+        elif patterns:
+            for row in rows_by_table.get(tbl, ()):
+                if row_pk_tuple(tbl, row) != pk:
+                    continue
+                for txt in texts_of(tbl, row):
+                    if found := find_personal(txt, patterns):
+                        errs.append(f"{key}: personal data found ({found[0].kind})")
+    return list(dict.fromkeys(errs))
+
+
+def _companion_notes(
+    kb_dir: Path,
+    resolved_takes: Sequence[tuple[str, str, tuple[Any, ...], str, DumpState]],
+    rows_by_table: Mapping[str, list[dict[str, Any]]],
+    cur_del_lines: list[dict[str, Any]],
+) -> list[str]:
+    notes: list[str] = []
+    dels = Deletions(cur_del_lines, deleted._moves(kb_dir, cur_del_lines)) if cur_del_lines else None
+    for key, tbl, _, _, cstate in resolved_takes:
+        if tbl not in ("node", "edge"):
+            continue
+        is_deleted = dels is not None and dels.status(key) == DELETED
+        cur_ev = {canonical_json({k: v for k, v in r.items() if k != "seq"}) for r in rows_by_table.get("evidence", ()) if r.get("row_key") == key}
+        cur_rev = {canonical_json({k: v for k, v in r.items() if k != "round"}) for r in rows_by_table.get("review", ()) if r.get("row_key") == key}
+        miss_ev = sum(
+            1 for r in cstate.rows.table("evidence")
+            if r.get("row_key") == key and canonical_json({k: v for k, v in r.items() if k != "seq"}) not in cur_ev
+        )
+        miss_rev = sum(
+            1 for r in cstate.rows.table("review")
+            if r.get("row_key") == key and canonical_json({k: v for k, v in r.items() if k != "round"}) not in cur_rev
+        )
+        if is_deleted:
+            notes.append(
+                f"note {key}: --take brings the row and its details; a deletion record still hides it "
+                f"(missing here: {miss_ev} evidence, {miss_rev} review). "
+                f"To restore the rest, run: uv run scripts/restore.py {quoted(key)} --kb {quoted(str(kb_dir))}"
+            )
+        elif miss_ev or miss_rev:
+            notes.append(
+                f"note {key}: --take brings the row and its details only; "
+                f"{miss_ev} evidence and {miss_rev} review row(s) from that commit are not brought back "
+                f"(use --take {quoted(f'evidence:{key}#<seq>=<commit>')} for evidence, or uv run scripts/restore.py {quoted(key)} --kb {quoted(str(kb_dir))} if deleted)"
+            )
+    return notes
+
+
+def _replace_row_from_commit(
+    key: str,
+    tbl: str,
+    pk: tuple[Any, ...],
+    sha: str,
+    cstate: DumpState,
+    rows_by_table: dict[str, list[dict[str, Any]]],
+    uids_by_table: dict[str, list[int]],
+    del_lines: list[dict[str, Any]],
+) -> None:
+    if tbl == "deleted_row":
+        target_rk = pk[0]
+        src_lines = [ln for ln in (cstate.deletions.lines() if cstate.deletions else ()) if str(ln["row_key"]) == target_rk]
+        if not src_lines:
+            raise ValueError(f"commit {sha[:12]} does not hold {key}")
+        del_lines[:] = [ln for ln in del_lines if str(ln["row_key"]) != target_rk] + src_lines
+        return
+    src_rows = [r for r in cstate.rows.table(tbl) if row_pk_tuple(tbl, r) == pk]
+    if src_rows:
+        src_row = src_rows[0]
+        src_uid = cstate.uids[(tbl, pk)]
+        keep_r: list[dict[str, Any]] = []
+        keep_u: list[int] = []
+        for r, u in zip(rows_by_table[tbl], uids_by_table[tbl], strict=True):
+            if row_pk_tuple(tbl, r) != pk and u != src_uid:
+                keep_r.append(r)
+                keep_u.append(u)
+        keep_r.append(src_row)
+        keep_u.append(src_uid)
+        rows_by_table[tbl] = keep_r
+        uids_by_table[tbl] = keep_u
+        return
+    if tbl in ("node", "edge") and cstate.deletions is not None and key in cstate.deletions.entries:
+        src_del = [ln for ln in cstate.deletions.lines() if str(ln["row_key"]) == key]
+        keep_r = []
+        keep_u = []
+        for r, u in zip(rows_by_table[tbl], uids_by_table[tbl], strict=True):
+            if row_pk_tuple(tbl, r) != pk:
+                keep_r.append(r)
+                keep_u.append(u)
+        rows_by_table[tbl] = keep_r
+        uids_by_table[tbl] = keep_u
+        del_lines[:] = [ln for ln in del_lines if str(ln["row_key"]) != key] + src_del
+        return
+    raise ValueError(f"commit {sha[:12]} does not hold {key}")
+
+
+def _take_diff_lines(before_rows: Mapping[str, list[dict[str, Any]]], after_rows: Mapping[str, list[dict[str, Any]]]) -> list[str]:
+    summary: list[str] = []
+    for tbl in TABLE_ORDER:
+        bmap = {row_pk_tuple(tbl, r): r for r in before_rows.get(tbl, ())}
+        amap = {row_pk_tuple(tbl, r): r for r in after_rows.get(tbl, ())}
+        new = len(amap.keys() - bmap.keys())
+        changed = sum(1 for k in amap.keys() & bmap.keys() if amap[k] != bmap[k])
+        gone = len(bmap.keys() - amap.keys())
+        if new or changed or gone:
+            summary.append(f"{tbl}: {len(amap)} rows, {new} new, {changed} changed, {gone} gone")
+    return summary
+
+
+def plan_commit_takes(
+    kb_dir: Path,
+    dump_format: str,
+    codec_factory: Callable[[], Any],
+    chosen: Mapping[str, str],
+    *,
+    guard: Callable[[Rows, Rows, Any], Any] | None = None,
+    personal: Any = None,
+) -> tuple[Files, list[TornRow], list[str], list[str]]:
+    """Returns `(new_files, open_torn_rows, summary_lines, refused)` for `--take KEY=COMMIT`."""
+    if dump_format != "sqldump-6":
+        raise ValueError(f"--take KEY=COMMIT is only needed for sqldump-6, not {dump_format}")
+    from kagkit.adapters.codec import sqldump6
+
+    dumps = kb_dir / "dumps"
+    there = _files(dumps)
+    for name, data in there.items():
+        if any(line.startswith(_MARKS) for line in _lines(data.decode("utf-8", "replace"))):
+            raise ValueError(f"conflict markers remain in {path_of(name)}; resolve them or abort the merge first")
+    resolved_takes: list[tuple[str, str, tuple[Any, ...], str, DumpState]] = []
+    for key, ref in chosen.items():
+        tbl, pk = parse_take_key(key)
+        sha = _git_in(kb_dir, "rev-parse", f"{ref}^{{commit}}").decode("ascii").strip()
+        held = _commit_in(kb_dir, sha)
+        if held.dump_format != dump_format:
+            raise ValueError(f"commit {sha[:12]} has format {held.dump_format or 'none'}, expected {dump_format}")
+        cstate = state_in(dumps, held.files, DUMP_FORMATS[dump_format], dump_format)
+        resolved_takes.append((key, tbl, pk, sha, cstate))
+    cur_uids: dict[str, list[int]] = {}
+    raw_torn: list[dict[str, Any]] = []
+    cur_parsed, cur_errs = sqldump6.parse_files(there, strict=False, uids=cur_uids, kb_dir=kb_dir, torn=raw_torn)
+    chosen_keys = {parse_take_key(k) for k in chosen}
+    open_torn = [tr for tr in _resolve_torn(kb_dir, raw_torn) if _norm_torn_key(tr.key) not in chosen_keys]
+    if open_torn:
+        return {}, open_torn, [], []
+    torn_msgs = {str(e["problem"]) for e in raw_torn}
+    fatal = [e for e in cur_errs if e not in torn_msgs and e != "empty input"]
+    if fatal:
+        return {}, [], [], fatal
+    cur_del_lines = list(cur_parsed.get("deleted_row", ()))
+    for key, tbl, pk, _, _ in resolved_takes:
+        _refuse_if_purged(kb_dir, key, tbl, pk, cur_del_lines)
+    rows_by_table = {tbl: list(cur_parsed.get(tbl, ())) for tbl in TABLE_ORDER}
+    uids_by_table = {tbl: list(cur_uids.get(tbl, ())) for tbl in TABLE_ORDER}
+    for tbl in TABLE_ORDER:
+        if len(rows_by_table[tbl]) != len(uids_by_table[tbl]):
+            return {}, [], [], [f"{path_of(tbl)}: row/uid count mismatch; cannot rewrite safely"]
+    before_rows = {tbl: list(rows_by_table[tbl]) for tbl in TABLE_ORDER}
+    del_lines = list(cur_del_lines)
+    for key, tbl, pk, sha, cstate in resolved_takes:
+        _replace_row_from_commit(key, tbl, pk, sha, cstate, rows_by_table, uids_by_table, del_lines)
+    screened = _screen_taken_rows(resolved_takes, before_rows, rows_by_table, del_lines, guard, personal)
+    if screened:
+        return {}, [], [], screened
+    notes = _companion_notes(kb_dir, resolved_takes, rows_by_table, cur_del_lines)
+    emitted = _layout_v6_merge_files(
+        sqldump6.encode_tables(
+            rows_by_table,
+            uids_by_table,
+            times=cur_parsed.get(TIME, ()),
+            notes=cur_parsed.get(NOTE, ()),
+            deleted_lines=del_lines,
+        ),
+        there.keys(),
+    )
+    with files_apart(emitted, kb_dir) as tmp_dumps:
+        codec = codec_factory()
+        with codec.look(str(tmp_dumps)) as rows:
+            if refused := [f"{rkey}: {why}" for _, rkey, why in rows.refused()]:
+                return {}, [], [], refused
+        with codec.change(str(tmp_dumps)) as unit:
+            if said := unit.keep():
+                return {}, [], [], [r.format() for r in said]
+        result = _files(tmp_dumps)
+        try:
+            checked = state_in(tmp_dumps, result, DUMP_FORMATS[dump_format], dump_format)
+        except ValueError as exc:
+            return {}, [], [], [str(exc)]
+        if checked.format_errors not in ([], ["empty input"]):
+            return {}, [], [], checked.format_errors
+    return result, [], [*_take_diff_lines(before_rows, rows_by_table), *notes], []
+
+
+def apply_commit_takes(kb_dir: Path, codec: Any, files: Files, now: datetime) -> Path:
+    """Replaces `dumps/` with `files` under the wiki lock after making a backup."""
+    dumps = kb_dir / "dumps"
+    with codec.locked(str(dumps)):
+        refuse_while_git_writes(dumps)
+        there = _files(dumps)
+        kept = OldWiki(kb_dir, codec).back_up("merge", now)
+        file_tables = {table_of(n) for n in files}
+        changed: dict[str, bytes | None] = {path_of(name): data for name, data in files.items() if there.get(name) != data}
+        for name in there:
+            if name not in files:
+                if "/" in name or table_of(name) in file_tables:
+                    changed[path_of(name)] = None
+                elif there[name] != b"":
+                    changed[path_of(name)] = b""
+
+        def look_again(_: Path) -> None:
+            if _files(dumps) != there:
+                raise ChangedMeanwhile(f"the files in {dumps} changed while this was written; nothing was written, run this again")
+
+        if changed:
+            _replace(dumps, codec.tables, changed, look_again)
+        return kept
+
+
 class StoppedMerge:
     """`codec`: makes one of this format whose database lies in memory alone."""
 
     def __init__(self, kb_dir: Path, dump_format: str, codec: Callable[[], Any]) -> None:
         self.kb_dir, self.dumps, self.dump_format, self._codec = kb_dir, kb_dir / "dumps", dump_format, codec
+        self.committed = False
         git = _git_dir(kb_dir)
         mark = git / "MERGE_HEAD" if git else None
         heads = mark.read_text(encoding="ascii", errors="replace").split() if mark and mark.is_file() else []
-        if len(heads) != 1 or not is_commit(heads[0]):
-            raise NoMerge("git has stopped no merge of two branches in this repository. Start it with git merge; of a rebase or a cherry-pick "
-                          "this command knows nothing, so end that first with git rebase --abort or git cherry-pick --abort")
-        self.commits = {OURS: self._git("rev-parse", "HEAD").decode("ascii").strip(), THEIRS: heads[0]}
+        if len(heads) == 1 and is_commit(heads[0]):
+            self.commits = {OURS: self._git("rev-parse", "HEAD").decode("ascii").strip(), THEIRS: heads[0]}
+            return
+        in_progress = bool(heads) or (
+            git is not None
+            and any((git / name).exists() for name in ("REBASE_HEAD", "rebase-merge", "rebase-apply", "CHERRY_PICK_HEAD"))
+        )
+        if not in_progress:
+            line: list[str] = []
+            with suppress(ValueError):
+                line = self._git("log", "-1", "--format=%x01%H %cI %P", "HEAD").decode("ascii").lstrip("\x01").split()
+            if len(line) == 4 and is_commit(line[0]) and is_commit(line[2]) and is_commit(line[3]):
+                self.committed = True
+                self.commits = {OURS: line[2], THEIRS: line[3]}
+                return
+        raise NoMerge("git has stopped no merge of two branches in this repository. Start it with git merge; of a rebase or a cherry-pick "
+                      "this command knows nothing, so end that first with git rebase --abort or git cherry-pick --abort")
 
     def _git(self, *args: str, given: bytes | None = None) -> bytes:
-        done = run_git(self.kb_dir, list(args), input=given)
-        if done.returncode:
-            raise ValueError(f"git {args[0]} failed: {done.stderr.decode('utf-8', 'replace').strip()}")
-        return bytes(done.stdout)
+        return _git_in(self.kb_dir, *args, given=given)
 
     # What git holds
 
@@ -103,26 +695,10 @@ class StoppedMerge:
 
     def _held(self, commit: str) -> Files:
         """The files of the wiki in a commit or a tree, and its kb.toml under that name."""
-        blobs: dict[str, bytes] = {}
-        for entry in self._git("ls-tree", "-r", "-z", commit, "--", "dumps", "kb.toml").split(b"\0"):
-            meta, tab, path = entry.partition(b"\t")
-            place = path.decode("utf-8", "replace")
-            if not tab or place != "kb.toml" and name_of(place.removeprefix("dumps/")) is None:
-                continue
-            if not meta.startswith(b"100"):
-                raise ValueError(f"{place} is no plain file in the commit {commit[:12]}")
-            blobs[place] = meta.split()[2]
-        out, at, files = self._git("cat-file", "--batch", given=b"".join(blob + b"\n" for blob in blobs.values())) if blobs else b"", 0, {}
-        for place in blobs:  # the answer comes in the order of the question: a line that ends with the size, the content, a line end
-            end = out.index(b"\n", at)
-            size = int(out[at:end].split()[2])
-            files[name_of(place.removeprefix("dumps/")) or place], at = out[end + 1:end + 1 + size], end + size + 2
-        return files
+        return _held_in_commit(self.kb_dir, commit)
 
     def _commit(self, commit: str) -> Commit:
-        files = self._held(commit)
-        settings = files.pop("kb.toml", None)
-        return Commit(files, "" if settings is None else str(tomllib.loads(settings.decode("utf-8")).get("codec", "sqldump")))
+        return _commit_in(self.kb_dir, commit)
 
     @cached_property
     def read(self) -> dict[str, Commit]:
@@ -173,15 +749,21 @@ class StoppedMerge:
         """The files as git left them, with its marks where it found a conflict; None: that is not known. Git writes over its note of it
         when it joins something else meanwhile, as `git stash apply` does: then a line is there that neither side has, or one is not that
         both have."""
-        git = _git_dir(self.kb_dir)
-        note = git / "AUTO_MERGE" if git else None
-        said = note.read_text(encoding="ascii", errors="replace").strip() if note and note.is_file() else ""
-        if not is_commit(said):
-            return None
-        try:
-            files = self._held(said)
-        except ValueError:  # git has cleaned it away
-            return None
+        if self.committed:
+            try:
+                files = self._held("HEAD")
+            except ValueError:
+                return None
+        else:
+            git = _git_dir(self.kb_dir)
+            note = git / "AUTO_MERGE" if git else None
+            said = note.read_text(encoding="ascii", errors="replace").strip() if note and note.is_file() else ""
+            if not is_commit(said):
+                return None
+            try:
+                files = self._held(said)
+            except ValueError:  # git has cleaned it away
+                return None
         files.pop("kb.toml", None)
         left, ours, theirs, *before = (_lines_of(some) for some in (files, *(held.files for held in (*self.read.values(), *self.before))))
         for table in {*left, *ours, *theirs}:
@@ -196,7 +778,11 @@ class StoppedMerge:
         A table with the lines of one of the two was not touched. Of the others the rows are compared, with what they are nearer to: a
         command that writes puts all lines in order."""
         here, *known = [_lines_of(files) for files in (there, joined, left) if files is not None]
-        touched = [table for table in DUMP_FORMATS[self.dump_format] if all(here.get(table, set()) != lines.get(table, set()) for lines in known)]
+        if self.dump_format == "sqldump-6":
+            candidate_tables: list[str] = sorted({*here, *(t for lines in known for t in lines)})
+        else:
+            candidate_tables = list(DUMP_FORMATS[self.dump_format])
+        touched = [table for table in candidate_tables if all(here.get(table, set()) != lines.get(table, set()) for lines in known)]
         if not touched:
             return [], []
         try:
@@ -236,6 +822,28 @@ class StoppedMerge:
 
     def _laid(self, tables: Mapping[str, list[dict[str, Any]]]) -> Files:
         """The files with these rows, each with its number. A table that one side has in parts stays in parts."""
+        if self.dump_format == "sqldump-6":
+            from kagkit.adapters.codec import sqldump6
+            from kagkit.domain.model import TABLE_ORDER
+
+            rows_by_table = {
+                table: [{k: v for k, v in row.items() if k != UID} for row in tables.get(table, ())]
+                for table in TABLE_ORDER
+            }
+            uids_by_table = {
+                table: [row[UID] for row in tables.get(table, ())]
+                for table in TABLE_ORDER
+            }
+            return _layout_v6_merge_files(
+                sqldump6.encode_tables(
+                    rows_by_table,
+                    uids_by_table,
+                    times=tables.get(TIME, ()),
+                    notes=tables.get(NOTE, ()),
+                    deleted_lines=tables.get(GONE, ()),
+                ),
+                [name for held in self.read.values() for name in held.files],
+            )
         digits = {table: max(digits_of(name) for name in names) for held in self.read.values() for table, names in by_table(held.files).items()}
         files: Files = {}
         for table in DUMP_FORMATS[self.dump_format]:
@@ -266,7 +874,14 @@ class StoppedMerge:
             with codec.change(str(dumps)) as unit:
                 if said := unit.keep():
                     return {}, [refusal.format() for refusal in said]
-            return _files(dumps), []
+            result = _files(dumps)
+            try:
+                checked = state_in(dumps, result, DUMP_FORMATS[self.dump_format], self.dump_format)
+            except ValueError as exc:
+                return {}, [str(exc)]
+            if checked.format_errors not in ([], ["empty input"]):
+                return {}, checked.format_errors
+            return result, []
 
     def stands(self, files: Files) -> bool:
         """Whether the wiki has these files already."""
@@ -280,7 +895,16 @@ class StoppedMerge:
             self.refuse_written(files)
             kept = OldWiki(self.kb_dir, codec).back_up("merge", now)
             changed: dict[str, bytes | None] = {path_of(name): data for name, data in files.items() if there.get(name) != data}
-            changed |= {path_of(name): None for name in there if name not in files}
+            if self.dump_format == "sqldump-6":
+                file_tables = {table_of(n) for n in files}
+                for name in there:
+                    if name not in files:
+                        if "/" in name or table_of(name) in file_tables:
+                            changed[path_of(name)] = None
+                        elif there[name] != b"":
+                            changed[path_of(name)] = b""
+            else:
+                changed |= {path_of(name): None for name in there if name not in files}
 
             def look_again(_: Path) -> None:
                 if _files(self.dumps) != there:

@@ -8,10 +8,11 @@ from __future__ import annotations
 
 import functools
 import re
+import unicodedata
 from collections.abc import Mapping
 from typing import Any
 
-from kagkit.domain.redaction import holds_value
+from kagkit.domain.redaction import holds_value, mask_values
 from kagkit.domain.shell_words import in_powershell, quoted
 
 # Characters that are printed and that nobody sees, and the marks of Markdown that vanish from a rendered word.
@@ -95,6 +96,23 @@ def option_in_text(option: str, value: str, instead: str) -> str:
 def one_line(text: object) -> str:
     """For a message: a line end in a name would let it write a line of its own."""
     return " ".join(str(text).splitlines())
+
+
+def has_control(value: object) -> bool:
+    """Whether a text, or a text anywhere in a JSON value, holds a sign that moves the cursor or ends a line. A tab does neither."""
+    if isinstance(value, str):
+        return any(sign != "\t" and unicodedata.category(sign) in ("Cc", "Zl", "Zp") for sign in value)
+    if isinstance(value, dict):
+        return any(has_control(part) for pair in value.items() for part in pair)
+    return isinstance(value, list) and any(has_control(part) for part in value)
+
+
+def as_typed(text: object) -> str:
+    """Words from a file of a wiki inside a line of ours: one line, values masked, and what cannot be seen written as its code."""
+    said = one_line(mask_values(str(text)))
+    if said.isprintable():
+        return said
+    return "".join(sign if sign.isprintable() else sign.encode("unicode_escape").decode("ascii") for sign in said)
 
 
 def _one_line(text: str) -> str:

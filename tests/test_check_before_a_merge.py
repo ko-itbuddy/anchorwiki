@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import shutil
 import tempfile
 import unittest
@@ -14,6 +15,7 @@ import yaml
 
 import tests  # noqa: F401 - settings of its own
 from kagkit.adapters import ci_files
+from kagkit.adapters.store import made_anew
 from scripts import build, check, delete, init, record, review, update
 from tests.test_fresh_read import git
 from tests.test_map_kb import run
@@ -196,6 +198,77 @@ class AsMergedTest(Merged):
         self.assertRegex(said, r"WARN C7_evidence_current 0 of (\d+), \1 not looked at")
         self.assertIn("names no source", self.says("--may-be-unread", "rules", "--may-be-unread", "ruels", code=1, computer="three"))
         self.assertNotIn("NOT LOOKED AT", self.says("--may-be-unread", "rules", code=0), "an original that is here is looked at")
+
+
+class DetailFilesTest(Merged):
+    """`sqldump-6`: what a row says beside its line stands in files of their own."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.relate()
+        self.does("one", record, "node", "--json", json.dumps({**ARTICLE, "id": "article.first", "attrs_json": {"number": "2"}}), "--evidence", PLACE)
+        self.does("one", update)
+
+    def lines(self, name: str) -> list[str]:
+        return (self.files / name).read_text(encoding="utf-8").splitlines()
+
+    def put(self, name: str, lines: list[str]) -> None:
+        (self.files / name).write_text("".join(f"{line}\n" for line in lines), encoding="utf-8", newline="\n")
+
+    def updates(self) -> tuple[int, str]:
+        with self.on("one") as kb:
+            code, out, err = run(update.main, "--kb", str(kb))
+        return code, out + err
+
+    def test_passages_fields_of_a_type_and_a_deletion_pass(self) -> None:
+        for name in ("chunk_anchor.sql", "evidence_anchor.sql", "node_article.sql"):
+            self.assertTrue(self.lines(name), name)
+        self.assertIn("ok C23_files_made_anew", self.says(code=0))
+        self.does("one", delete, "node:article.first", "--reason", "recorded twice", "--apply")
+        self.does("one", build)
+        self.assertTrue(self.lines("deleted_row_field.sql"))
+        self.assertIn("ok C23_files_made_anew", self.says(code=0))
+
+    def test_lines_that_a_merge_joined_out_of_order_are_put_back(self) -> None:
+        for names in (("node.sql", "node_article.sql"), ("node_article.sql",), ("evidence_anchor.sql",)):
+            with self.subTest(names):
+                before = {name: self.lines(name) for name in names}
+                for name, lines in before.items():
+                    self.assertGreater(len(lines), 1, name)
+                    self.put(name, lines[::-1])
+                self.assertRegex(self.says(code=1), rf"FAIL dumps/{re.escape(names[0])}:\d+: rows not strictly sorted by PK; this puts them in order")
+                code, out = self.updates()
+                self.assertEqual(code, 0, out)
+                self.assertIn(f"after a merge had joined their lines: {', '.join(f'dumps/{name}' for name in names)}\n", out)
+                self.assertEqual({name: self.lines(name) for name in names}, before)
+                self.says(code=0)
+
+    def test_a_wrong_line_of_a_detail_file_is_named_with_its_line(self) -> None:
+        def orphan(line: str) -> str:
+            return re.sub(r"VALUES \('[0-9A-Z]{13}'", "VALUES ('0000000000001'", line)
+
+        for name, change, said in (("node_article.sql", orphan, "orphan row for missing node"), ("chunk_anchor.sql", orphan, "orphan row for missing chunk"),
+                                   ("evidence_anchor.sql", lambda line: line[:-3], "")):
+            with self.subTest(name):
+                good = self.lines(name)
+                wrong = [*good[:-1], change(good[-1])]
+                self.assertNotEqual(wrong, good)
+                self.put(name, wrong)
+                self.assertRegex(self.says(code=1), rf"FAIL dumps/{re.escape(name)}:{len(good)}: {said}")
+                self.assertNotEqual(self.updates()[0], 0)
+                self.assertEqual(self.lines(name), wrong, "nothing is dropped")
+                self.put(name, good)
+
+
+class LineOfARefusedRowTest(unittest.TestCase):
+    def test_a_file_is_read_once_for_all_its_refused_rows(self) -> None:
+        files, numbers = {"term": b"first\nsecond\n"}, {}
+        with mock.patch.object(made_anew, "name_of", return_value="term"), mock.patch.object(made_anew, "table_of", return_value="term"), \
+                mock.patch.object(made_anew, "row_of_line", side_effect=lambda line, table, dump_format: {"line": line}) as read, \
+                mock.patch.object(made_anew, "row_pk_tuple", side_effect=lambda table, row: (row["line"],)):
+            said = [made_anew._line_of(files, numbers, "term.sql", key, "sqldump-6") for key in ("second", "first", "none")]
+        self.assertEqual(said, ["term.sql:2", "term.sql:1", "term.sql"])
+        self.assertEqual(read.call_count, 2)
 
 
 class CiFilesTest(unittest.TestCase):

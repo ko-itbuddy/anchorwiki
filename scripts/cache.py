@@ -1,4 +1,6 @@
-"""CLI: uv run scripts/cache.py stats|prune|purge [--kb DIR] [--cap BYTES]"""
+"""CLI: uv run scripts/cache.py stats|prune|purge [--kb DIR] [--cap BYTES]
+
+purge empties the kept excerpts and images, those of version 0.8.3 too, which fills them again when it needs them."""
 
 from __future__ import annotations
 
@@ -15,6 +17,9 @@ from scripts._python import stop_if_too_old  # noqa: E402
 
 stop_if_too_old("cache", packages=True)  # before an import that such a Python cannot do
 
+from kagkit.adapters.cache._paths import default_cache_dir  # noqa: E402
+from kagkit.adapters.cache.former_files import clear_former_files  # noqa: E402
+from kagkit.adapters.cache.kept_copies import KeptCopies  # noqa: E402
 from kagkit.adapters.evidence.design_adapter import DesignImageCache  # noqa: E402
 from kagkit.application.cache_uc import cache_stats, prune_cache_for_kb, purge_cache  # noqa: E402
 from scripts._wiring import add_kb_option, closes_snapshots, load_kb_context, make_cache, make_evidence_adapters  # noqa: E402
@@ -24,7 +29,7 @@ from scripts._wiring import add_kb_option, closes_snapshots, load_kb_context, ma
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Inspect, prune, or purge the local source cache.")
     parser.add_argument("action", choices=["stats", "prune", "purge"])
-    add_kb_option(parser, required=False)
+    add_kb_option(parser, required=False, reads=True)
     parser.add_argument("--cap", type=int, default=None, help="Cache cap in bytes")
     args = parser.parse_args(argv)
 
@@ -47,7 +52,11 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.action == "purge":
         removed = purge_cache(cache) + DesignImageCache().purge()
-        print(f"ok cache purge removed={removed}")
+        base = default_cache_dir()
+        if left := KeptCopies(base, ctx.kb_dir).clear_former() if ctx else [str(path) for path in clear_former_files(base, None)]:
+            print(f"FAIL cache purge removed={removed}, but could not empty {' and '.join(left)}: end the programs that use it and run this again", file=sys.stderr)
+            return 1
+        print(f"ok cache purge removed={removed}; the files of version 0.8.3 are empty too")
         return 0
 
     if args.action == "prune":

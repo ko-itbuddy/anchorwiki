@@ -43,6 +43,12 @@ def places_found(
     return out
 
 
+def items_by_words(*, rows: Rows, pack: Pack, uids: Mapping[Key, int], store: KnowledgeStore, words: list[str], limit: int) -> list[str]:
+    """The ids of the items of `rows` that have one of `words`, the best first. `store` is filled with `rows`, as for `places_found`."""
+    store.rebuild(without_calculated(without_refuted(rows), pack), pack, "linked", uids=uids)
+    return [str(found["id"]) for found in store.search_nodes(words, limit=limit)]
+
+
 def as_if_reviewed(rows: Rows, nodes: Collection[str]) -> Rows:
     """The rows as they are once a review has passed the everyday words of these rows."""
     concepts = {OWN_WORDS + node for node in nodes}

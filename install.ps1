@@ -182,6 +182,12 @@ function Install-AnchorWiki {
             return
         }
 
+        $command = Join-Path $env:USERPROFILE ".local\bin\anc.cmd"
+        $before = Join-Path $work "anc.before"
+        if (Test-Path -LiteralPath $command) {
+            Copy-Item -LiteralPath $command -Destination $before
+        }
+
         $targetCmd = Join-Path $target "scripts\anc.cmd"
         $setupRun = Invoke-Native { & $targetCmd setup }
         if ($setupRun.Output) {
@@ -192,6 +198,19 @@ function Install-AnchorWiki {
                 Remove-Item -LiteralPath $target -Recurse -Force -ErrorAction SilentlyContinue
             }
             Stop-Install "the command anc could not be set up for version $ver."
+        }
+        # --version needs no environment. --help does: it prepares it, and says here why that cannot be done.
+        $says = (Invoke-Native { & $command --version }).Output | Out-String
+        if (-not $says.StartsWith("AnchorWiki $ver ") -or (Invoke-Native { & $command --help }).ExitCode -ne 0) {
+            if (Test-Path -LiteralPath $before) {
+                Copy-Item -LiteralPath $before -Destination $command -Force
+            } else {
+                Remove-Item -LiteralPath $command -Force -ErrorAction SilentlyContinue
+            }
+            if ($newInstall) {
+                Remove-Item -LiteralPath $target -Recurse -Force -ErrorAction SilentlyContinue
+            }
+            Stop-Install "the command anc could not be set to $ver; it is as it was before."
         }
         Write-Output "AnchorWiki $ver is installed.`n  the program: $target`n  updates:     anc self update`n  plugins:     anc self plugins`n  uninstall:   anc self uninstall"
     } finally {

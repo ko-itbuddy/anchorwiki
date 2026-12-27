@@ -6,7 +6,7 @@ The checks that need nothing but rows and texts are in `domain/checks.py`; here 
 from __future__ import annotations
 
 from collections import Counter, defaultdict
-from collections.abc import Callable, Collection, Mapping
+from collections.abc import Callable, Collection, Iterable, Mapping
 from contextlib import suppress
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -25,7 +25,7 @@ from kagkit.application.links_uc import all_states
 from kagkit.application.sources import own_sources, resolve_source
 from kagkit.application.times_check_uc import times_and_deletions, unusable_keys
 from kagkit.domain import checks, copied_text
-from kagkit.domain.checks import C3 as C3, C6 as C6, C7, C8, C9 as C9, C10 as C10, CheckResult
+from kagkit.domain.checks import C3 as C3, C4 as C4, C6 as C6, C7, C8, C9 as C9, C10 as C10, CheckResult
 from kagkit.domain.checks import missing_inputs as missing_inputs
 from kagkit.domain.documents import DOCUMENT, is_mention
 from kagkit.domain.decision import lost_originals, stored_problems
@@ -36,12 +36,13 @@ from kagkit.domain.links import without_links
 from kagkit.domain.model import Anchor, Drift, DriftStatus, Locator, Rows, Source, StoreUnreadableError
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.personal_data import Settings, document_of, piece_texts, values_by_kind
-from kagkit.domain.redaction import find_values, is_code_path, stored_values
+from kagkit.domain.redaction import can_be_masked, find_values, is_code_path, stored_values
 from kagkit.domain.node_id import pending_old_ids
 from kagkit.domain.not_seen import INSTEAD, closed_place
 from kagkit.domain.refuted import without_refuted
 from kagkit.domain.row_hash import parse_row_key
-from kagkit.domain.shell_words import quoted
+from kagkit.domain.shell_words import in_powershell, quoted
+from kagkit.domain.source_state import REMOVED
 from kagkit.domain.table_files import digits_of, name_of, table_of
 from kagkit.domain.writer_rules import FILLS_NO_GAP, unchecked_imports, unpaired_hand_rows
 from kagkit.ports.protocols import (
@@ -143,8 +144,19 @@ class _Looked:
     stale: int = 0
     unchecked: int = 0
     waived: int = 0  # among the unchecked: of sources that the caller lets be unread
+    taken_out: int = 0  # of files that a person took out of the wiki: nobody compares them, and that is no fault
     closed: list[str] = field(default_factory=list)  # evidence in a file that is closed by its name
     gone: dict[str, str] = field(default_factory=dict)  # row key -> source:path of an original that is not there
+    lessons: dict[str, _Looked] = field(default_factory=dict)  # the same of each source of lessons, until it is known whether its files were read
+
+    def add(self, more: _Looked) -> None:
+        self.moved_on += more.moved_on
+        self.unservable += more.unservable
+        self.warns += more.warns
+        self.stale += more.stale
+        self.unchecked += more.unchecked
+        self.closed += more.closed
+        self.gone |= more.gone
 
 
 def _cited_row(rows: Rows, by_key: dict[str, dict[tuple[Any, ...], dict[str, Any]]], row_key: str) -> tuple[str, dict[str, Any] | None]:
@@ -208,19 +220,42 @@ def _compare_evidence(
         adapter_name = pack.adapter_of(ev["kind"])
         adapter = adapters.get(adapter_name)
         src = src_map.get(ev["source"])
+        if src is not None and REMOVED in src.settings:
+            found.taken_out += 1
+            continue
         if adapter is None or src is None:
             why = f"missing adapter {adapter_name!r}" if adapter is None else f"missing source {ev['source']!r}"
             found.moved_on.append(why)
             found.unservable.append(why)
             continue
-        _look_at(ev, found, adapter_name, adapter, src, *_cited_row(rows, by_key, ev["row_key"]))
+        _look_at(ev, found.lessons.setdefault(src.name, _Looked()) if src.kind == LESSONS else found, adapter_name, adapter, src,
+                 *_cited_row(rows, by_key, ev["row_key"]))
     return found
+
+
+def _with_lessons(found: _Looked, sources: Iterable[Source], adapter: EvidenceAdapter | None, read: Mapping[str, str] | None, kb_dir: str) -> str:
+    """Puts what was found on lessons into `found` and gives what is to be done. The file of a lesson is the original and people write in it: what its
+    rows say otherwise is a fault only where the file has been read as it is now. `read`: source -> the state of its files then, None: nobody knows."""
+    again, waiting = f"uv run scripts/log.py index --kb {quoted(kb_dir)}", []
+    for src in sources:
+        part = found.lessons.get(src.name, _Looked())
+        now = adapter.state(src) if adapter is not None and read is not None else None
+        if now is None or read is None or read.get(src.name) == now:
+            if part.unservable:
+                keys = ", ".join(one.partition("#")[0] for one in part.unservable[:5])
+                more = f" and {len(part.unservable) - 5} more" if len(part.unservable) > 5 else ""
+                part.unservable = [f"{len(part.unservable)} row(s) of {src.name!r} have lessons that its files, read as they are now, do not say: {keys}{more}; this names what to do with each: {again}"]
+            found.add(part)
+            continue
+        other = f"; {len(part.unservable)} row(s) are of lessons that they say otherwise or no more" if part.unservable else ""
+        waiting.append(f"the files of {src.name!r} have changed since they were read here{other}. That is no error; this reads them again: {again}")
+    return "; ".join(waiting)
 
 
 def _evidence(
     fs: WorkspaceFS, kb_dir: str, rows: Rows, ev_rows: list[dict[str, Any]], pack: Pack,
     adapters: Mapping[str, EvidenceAdapter], code_vcs: VersionControl | None, unreached: Mapping[str, str], gone: dict[str, str],
-    may_be_unread: Collection[str],
+    may_be_unread: Collection[str], lessons_read: Mapping[str, str] | None,
 ) -> list[CheckResult]:
     """C7 and C8: the evidence still says what it said, and may be shown."""
     if not ev_rows:
@@ -236,6 +271,8 @@ def _evidence(
         code = {n: s for n, s in src_map.items() if s.kind in code_kinds and n not in unreached}
         prefetch_cited(code_vcs, code, ev_rows)
     found = _compare_evidence(rows, ev_rows, pack, adapters, src_map, unreached, may_be_unread)
+    changed = _with_lessons(
+        found, (s for n, s in src_map.items() if s.kind == LESSONS and n not in unreached and REMOVED not in s.settings), adapters.get(LESSONS), lessons_read, kb_dir)
     if code_vcs is not None and (wrong := misread_rows(without_refuted(rows), code_vcs, code)):
         found.moved_on.insert(
             0,
@@ -244,7 +281,8 @@ def _evidence(
             "what is still listed: record it again from the right file (record.py with --evidence and --instead-of <the number of its evidence>) or refute it (review.py)",
         )
     closed = f"{len(found.closed)} piece(s) of evidence stand in files that are not opened because of their names; {INSTEAD}: {', '.join(found.closed[:5])}" if found.closed else ""
-    looked = f"{len(ev_rows) - found.waived} of {len(ev_rows)}, {found.waived} not looked at" if found.waived else str(len(ev_rows))
+    left = [f"{number} {why}" for number, why in ((found.waived, "not looked at"), (found.taken_out, "of a file that is no longer read")) if number]
+    looked = f"{len(ev_rows) - found.waived - found.taken_out} of {', '.join([str(len(ev_rows)), *left])}" if left else str(len(ev_rows))
     if found.moved_on:
         current = CheckResult(C7, False, "; ".join([*found.moved_on[:5], *filter(None, [closed])]), stale=found.stale, unchecked=found.unchecked)
     else:
@@ -252,14 +290,15 @@ def _evidence(
         current = CheckResult(C7, True, detail, stale=found.stale, unchecked=found.unchecked, warning=bool(closed or found.waived))
     unservable = found.unservable
     gone.update(found.gone)
-    return [current, CheckResult(C8, not unservable, "; ".join(unservable[:5]) if unservable else looked, warning=bool(found.waived))]
+    said = "; ".join([*(unservable[:5] or [looked]), *filter(None, [changed])])
+    return [current, CheckResult(C8, not unservable, said, warning=bool(found.waived or changed))]
 
 
 def _projection(fs: WorkspaceFS, projections: list[Projection] | None) -> CheckResult:
-    """C11: the identical check as scripts/project.py --check."""
+    """C11: as scripts/project.py --check, but what other tools added to a shared settings file is theirs."""
     if not projections:
         return CheckResult("C11_projection_current", False, "empty input")
-    result = project_agents(fs, list(projections), check_only=True)
+    result = project_agents(fs, list(projections), check_only=True, shared=True)
     detail = str(result.files) if result.ok else "; ".join(result.diffs[:5])
     return CheckResult("C11_projection_current", result.ok, detail)
 
@@ -276,6 +315,8 @@ def _stored_values(fs: WorkspaceFS, kb_dir: str, rows: Rows, in_deletions: list[
     total = sum(rows.counts().values())
     if places:
         more = f"; +{len(places) - 20} more" if len(places) > 20 else ""
+        if can_be_masked(rows, in_deletions):
+            more += f". To write rows without the value run{in_powershell(kb_dir)}: uv run scripts/update.py --kb {quoted(kb_dir)}"
         return CheckResult("C14_stored_values", False, "; ".join(places[:20]) + more)
     return CheckResult("C14_stored_values", bool(total), str(total) if total else "empty input")
 
@@ -416,6 +457,7 @@ def run_checks(
     grouper: str = NO_GROUPER,  # the name in kb.toml; no check loads the algorithm
     folders: PeerKB | None = None,
     may_be_unread: Collection[str] = (),  # sources that fail no check when they are among the unreached: their evidence is counted as not looked at
+    lessons_read: Mapping[str, str] | None = None,  # source of lessons -> the state of its files when the index of this computer read them last
 ) -> list[CheckResult]:
     unreached = unreached or {}
     results = [checks.pack_valid(pack)]
@@ -440,14 +482,14 @@ def run_checks(
         term_rules = store.term_rules() if store is not None else []
     except StoreUnreadableError as exc:
         unreadable, store, term_rules = str(exc), None, []
-    results.append(checks.inputs_present(own, rows, pack, len(term_rules), bool(unreadable), unreached))
     stored = store.fingerprint() if store is not None else None
+    results.append(checks.inputs_present(own, rows, pack, len(term_rules), bool(unreadable) or stored is None, unreached))
     results.append(checks.store_fresh(pack, dumps.fingerprint, stored, unreadable))
     results.append(checks.rows_match_pack(own, rows, pack, check_rows))
     results.append(checks.references(own, rows, store.integrity_check if store is not None and stored is not None else None))
 
     if enable_evidence_checks:
-        results += _evidence(fs, kb_dir, rows, own.table("evidence"), pack, evidence_adapters or {}, code_vcs, unreached, gone, may_be_unread)
+        results += _evidence(fs, kb_dir, rows, own.table("evidence"), pack, evidence_adapters or {}, code_vcs, unreached, gone, may_be_unread, lessons_read)
     if enable_review_checks:
         results += [checks.confirmed_reviewed(rows), checks.no_isa_cycles(rows)]
     if enable_projection_check:

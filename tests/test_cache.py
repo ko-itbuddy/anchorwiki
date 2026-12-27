@@ -36,39 +36,59 @@ class TestSourceCache(unittest.TestCase):
             self.assertEqual(file_mode, 0o600)
 
     def test_the_file_on_the_computer_stays_as_it_was(self) -> None:
-        """`cache.db` outlives the program: an older one is read, and a new one has the same columns for an older program."""
-        made = (
+        """`cache-2.db` keeps its normalized shape and never touches a coexisting 0.8.3 `cache.db`."""
+        legacy = (
             "CREATE TABLE cache_entry (key TEXT PRIMARY KEY, source TEXT NOT NULL, kind TEXT NOT NULL, anchor_json TEXT NOT NULL,"
             " locator_path TEXT NOT NULL, text TEXT NOT NULL, byte_size INTEGER NOT NULL, last_read_seq INTEGER NOT NULL)",
+            "CREATE TABLE cache_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)",
+            "CREATE TABLE cache_stats (key TEXT PRIMARY KEY, value INTEGER NOT NULL)",
+        )
+        normalized = (
+            "CREATE TABLE cache_entry (key TEXT PRIMARY KEY, source TEXT NOT NULL, kind TEXT NOT NULL,"
+            " locator_path TEXT NOT NULL, text TEXT NOT NULL, byte_size INTEGER NOT NULL, last_read_seq INTEGER NOT NULL)",
+            "CREATE TABLE cache_entry_anchor (entry_key TEXT NOT NULL, field TEXT NOT NULL, val_type TEXT NOT NULL,"
+            " val_text TEXT, val_int INTEGER, val_real REAL, PRIMARY KEY (entry_key, field),"
+            " FOREIGN KEY (entry_key) REFERENCES cache_entry(key) ON DELETE CASCADE)",
             "CREATE TABLE cache_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)",
             "CREATE TABLE cache_stats (key TEXT PRIMARY KEY, value INTEGER NOT NULL)",
         )
 
         def shape(db: sqlite3.Connection) -> list[object]:
             return [(db.execute(f"PRAGMA table_xinfo({t})").fetchall(), db.execute(f"PRAGMA table_list({t})").fetchall())
-                    for t in ("cache_entry", "cache_meta", "cache_stats")]
+                    for t in ("cache_entry", "cache_entry_anchor", "cache_meta", "cache_stats")]
 
         with tempfile.TemporaryDirectory() as tmp:
             old = sqlite3.connect(Path(tmp) / "cache.db")
-            for statement in made:
+            for statement in legacy:
                 old.execute(statement)
-            old.execute("INSERT INTO cache_entry VALUES ('k', 's', 'code', '{}', 'a.py', 'kept', 4, 7)")
+            old.execute("INSERT INTO cache_entry VALUES ('old', 's', 'code', '{}', 'a.py', 'legacy', 6, 7)")
             old.execute("INSERT INTO cache_meta VALUES ('read_seq', '7')")
             old.execute("INSERT INTO cache_stats VALUES ('hits', 5)")
             old.commit()
+
+            cur = sqlite3.connect(Path(tmp) / "cache-2.db")
+            for statement in normalized:
+                cur.execute(statement)
+            cur.execute("INSERT INTO cache_entry VALUES ('k', 's', 'code', 'a.py', 'kept', 4, 7)")
+            cur.execute("INSERT INTO cache_meta VALUES ('read_seq', '7')")
+            cur.execute("INSERT INTO cache_stats VALUES ('hits', 5)")
+            cur.commit()
+
             cache = SqliteSourceCache(cache_dir=tmp)
             self.assertEqual(cache.get("k", "a.py"), "kept")
             self.assertEqual((cache.stats()["hits"], cache.stats()["bytes"]), (6, 4))
-            self.assertEqual(old.execute("SELECT last_read_seq FROM cache_entry").fetchone(), (8,))
+            self.assertEqual(cur.execute("SELECT last_read_seq FROM cache_entry").fetchone(), (8,))
+            self.assertEqual(old.execute("SELECT anchor_json, text FROM cache_entry WHERE key = 'old'").fetchone(), ("{}", "legacy"))
             new = sqlite3.connect(SqliteSourceCache(cache_dir=Path(tmp) / "new").db_path)
-            self.assertEqual(shape(new), shape(old))
+            self.assertEqual(shape(new), shape(cur))
             new.close()
+            cur.close()
             old.close()
 
     def test_a_damaged_file_gives_the_error_of_sqlite(self) -> None:
         """Who clears the copies catches `sqlite3.Error`; the errors of the library are no such thing."""
         with tempfile.TemporaryDirectory() as tmp:
-            (Path(tmp) / "cache.db").write_bytes(b"not a database " * 300)
+            (Path(tmp) / "cache-2.db").write_bytes(b"not a database " * 300)
             with self.assertRaisesRegex(sqlite3.DatabaseError, "^file is not a database$"):
                 SqliteSourceCache(cache_dir=tmp)
 

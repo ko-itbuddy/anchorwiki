@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from kagkit.domain import shared_settings
 from kagkit.ports.protocols import Projection, WorkspaceFS
 
 
@@ -19,7 +20,9 @@ def project_agents(
     projections: list[Projection],
     *,
     check_only: bool = False,
+    shared: bool = False,
 ) -> ProjectOutcome:
+    """`shared`: in a settings file that other tools write too, only our own part is held against what we would write."""
     agent_src = fs.load_agent_src()
     if not agent_src or not projections:
         return ProjectOutcome(ok=False, files=0, diffs=["empty input"])
@@ -48,6 +51,10 @@ def project_agents(
         for proj in projections:
             rendered = proj.render(agent_src)
             proj_existing = {k: existing[k] for k in rendered if k in existing}
+            if shared:
+                for k in [k for k in shared_settings.SHARED if k in rendered and k in proj_existing]:
+                    text, found = rendered.pop(k), proj_existing.pop(k)
+                    diffs.extend(f"drift in projected file: {k}: {why}" for why in shared_settings.problems(text, found))
             diffs.extend(proj.diff(rendered, proj_existing))
         for k in sorted(existing.keys()):
             if k.endswith("/SKILL.md") and k not in rendered_skill_keys:

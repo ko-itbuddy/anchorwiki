@@ -12,6 +12,8 @@ from pathlib import Path
 from kagkit.adapters.installation import SHIPPED
 from kagkit.adapters.program import installed_plugins
 from kagkit.adapters.system.on_path import on_path
+from kagkit.adapters.vcs.git_env import run_git
+from kagkit.domain.model import UntrustedRepositoryError
 from kagkit.domain.shell_words import quoted
 
 _SKIP_DIRS = frozenset({".git", ".venv", "__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache", ".state", "node_modules"})
@@ -20,6 +22,7 @@ _PLUGIN_ID = "anchorwiki"
 _MARKETPLACE = "anchorwiki-marketplace"
 _QUALIFIED = f"{_PLUGIN_ID}@{_MARKETPLACE}"
 _LOCAL_BUNDLE_TOOLS = frozenset({"Antigravity", "Gemini CLI"})
+_TAKEN_OUT_FIRST = frozenset({"Antigravity", "Codex"})  # their update takes the installed plugin out before it adds the new one
 _TIMEOUT_SECONDS = 60
 
 Runner = Callable[[list[str]], tuple[int, str, str]]
@@ -65,7 +68,8 @@ def _copy_if_inside(source_root: Path, rel: Path, dest_root: Path) -> bool:
 
 
 def stage_plugin_bundle(source_root: Path, dest_dir: Path) -> Path:
-    """Copy `source_root` into `dest_dir` without `.venv`, `.git`, caches, or symlinks."""
+    """Copy `source_root` into `dest_dir` without `.venv`, `.git`, caches, or symlinks; of a clone only what git tracks.
+    ValueError where git cannot say what that is."""
     root = source_root.resolve()
     bundle = dest_dir / "anchorwiki-plugin"
     bundle.mkdir(parents=True, exist_ok=True)
@@ -79,6 +83,13 @@ def stage_plugin_bundle(source_root: Path, dest_dir: Path) -> Path:
             if ".." in rel.parts:
                 continue
             _copy_if_inside(root, rel, bundle)
+        return bundle
+    if (root / ".git").exists():  # a clone: what lies beside the tracked files, such as .env, is the user's alone
+        listed = run_git(root, ["ls-files", "-z"])
+        if listed.returncode != 0:
+            raise ValueError(f"git cannot list the files of {root}")
+        for name in filter(None, listed.stdout.decode("utf-8", "surrogateescape").split("\0")):
+            _copy_if_inside(root, Path(name), bundle)
         return bundle
     for folder, dirs, files in root.walk() if hasattr(root, "walk") else _walk_path(root):
         inside = folder.relative_to(root)
@@ -146,6 +157,55 @@ def _targets(source_root: Path, target_version: str, include_matching: bool) -> 
     return found
 
 
+def _codex_settings(path: Path) -> Path | None:
+    """config.toml of the Codex home that `path` lies in: it says which plugins are on."""
+    home = next((above.parent for above in path.parents if above.name == "plugins"), None)
+    return None if home is None else home / "config.toml"
+
+
+def _put_back(tool: str, path: Path, kept: Path, settings: bytes | None, exe: str, runner: Runner) -> str:
+    """The old plugin again, after the new one could not be added; what to tell."""
+    try:
+        if tool == "Antigravity":
+            if not path.exists() and runner([exe, "plugin", "install", str(kept)])[0] != 0:
+                return "the old one could not be added again either, so it has no AnchorWiki plugin now"
+            return "the old one is in place"
+        if not path.exists():
+            shutil.copytree(kept, path, symlinks=True)
+        if settings is not None and (file := _codex_settings(path)) is not None:
+            file.write_bytes(settings)
+    except (OSError, shutil.Error, subprocess.TimeoutExpired) as exc:
+        return f"the old one could not be put back ({exc}), so it may have no AnchorWiki plugin now"
+    return "the old one was put back"
+
+
+def _replace(tool: str, path: Path, steps: list[tuple[list[str], bool]], runner: Runner) -> str:
+    """Runs the steps; "" when all went well, else why not. A plugin that a step took out is put back."""
+    with tempfile.TemporaryDirectory(prefix="anchorwiki-old-") as tmp:
+        kept, settings = Path(tmp) / "anchorwiki-plugin", None
+        takes_out = tool in _TAKEN_OUT_FIRST and path.is_dir()
+        if takes_out:
+            try:
+                shutil.copytree(path, kept, symlinks=True)
+                if tool == "Codex" and (file := _codex_settings(path)) is not None and file.is_file():
+                    settings = file.read_bytes()
+            except (OSError, shutil.Error) as exc:
+                return f"the old plugin could not be copied aside, so nothing was changed: {exc}"
+        why = ""
+        for argv, optional in steps:
+            try:
+                code, out, err = runner(argv)
+            except (OSError, subprocess.TimeoutExpired) as exc:
+                why = str(exc)
+                break
+            if code != 0 and not optional:
+                why = err or out or f"exit {code}"
+                break
+        if why and takes_out:
+            why = f"{why}; {_put_back(tool, path, kept, settings, steps[0][0][0], runner)}"
+        return why
+
+
 def _sync_one(
     tool: str,
     path: Path,
@@ -165,14 +225,8 @@ def _sync_one(
     cli_name = Path(steps[0][0][0]).name
     if resolve(cli_name) is None:
         return PluginSyncResult(tool, path, ver, "manual", display, f"`{cli_name}` not found on PATH")
-    for argv, optional in steps:
-        try:
-            code, out, err = runner(argv)
-        except (OSError, subprocess.TimeoutExpired) as exc:
-            return PluginSyncResult(tool, path, ver, "failed", display, str(exc))
-        if code != 0 and not optional:
-            reason = err or out or f"exit {code}"
-            return PluginSyncResult(tool, path, ver, "failed", display, reason)
+    if why := _replace(tool, path, steps, runner):
+        return PluginSyncResult(tool, path, ver, "failed", display, why)
     return PluginSyncResult(tool, path, ver, "updated", display)
 
 
@@ -193,9 +247,17 @@ def sync_installed_plugins(
     run = runner or _default_runner
     needs_bundle = not dry_run and interactive and any(tool in _LOCAL_BUNDLE_TOOLS for tool, _, _ in targets)
     with tempfile.TemporaryDirectory(prefix="anchorwiki-plugin-") as tmp:
-        bundle_dir = stage_plugin_bundle(source_root, Path(tmp)) if needs_bundle else source_root.resolve()
+        bundle_dir, unstaged = source_root.resolve(), ""
+        if needs_bundle:
+            try:
+                bundle_dir = stage_plugin_bundle(source_root, Path(tmp))
+            except (OSError, ValueError, UntrustedRepositoryError) as exc:
+                unstaged = f"the plugin could not be copied, so nothing was changed: {exc}"
         results: list[PluginSyncResult] = []
         for tool, path, ver in targets:
+            if unstaged and tool in _LOCAL_BUNDLE_TOOLS:
+                results.append(PluginSyncResult(tool, path, ver, "failed", (), unstaged))
+                continue
             steps = plugin_commands(tool, bundle_dir, resolve=resolve)
             results.append(
                 _sync_one(tool, path, ver, steps, dry_run=dry_run, interactive=interactive, resolve=resolve, runner=run)

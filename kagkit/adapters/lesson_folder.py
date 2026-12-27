@@ -14,14 +14,15 @@ from pathlib import Path
 
 from kagkit.adapters.system.any_link import is_link
 from kagkit.adapters.peers import read_identity
-from kagkit.adapters.vcs.git_facts import once
+from kagkit.adapters.vcs.git_facts import forget, once
 from kagkit.adapters.vcs.none_vcs import NoneVersionControl
 from kagkit.adapters.vcs.trust import is_trusted, lesson_fact
-from kagkit.domain.lesson_files import MOST_BYTES, NOT_PRIVATE, is_lesson_file
+from kagkit.domain.lesson_files import MOST_BYTES, NOT_PRIVATE, ONE_FILE, is_lesson_file
 from kagkit.domain.model import Source, unsafe_relpath
 from kagkit.domain.not_seen import only_open
 from kagkit.domain.peers import PRIVATE
 from kagkit.domain.source_state import REMOVED
+from kagkit.ports.protocols import WorkspaceFS
 
 NOBODY = "this command does not say for which knowledge base it reads them"
 NOT_ACCEPTED = "nobody has accepted on this machine yet that lessons are read there"
@@ -67,6 +68,19 @@ class LessonFolder(NoneVersionControl):
             raise LessonsNotRead(closed)
         return place
 
+    def before_a_yes(self, place: Path) -> list[tuple[str, bytes]]:
+        """The files there while a person is asked about this place, to tell them which lines of the log say the same. Nothing of them is shown."""
+        if (closed := self.why_closed(place)) not in ("", NOT_ACCEPTED):
+            raise LessonsNotRead(closed)
+        return [(name, self._bytes(place / name if isdir(place) else place)) for name in self._names(place)]
+
+    @staticmethod
+    def _names(place: Path) -> list[str]:
+        if not isdir(place):
+            return [place.name] if is_lesson_file(place.name) else []
+        with os.scandir(place) as entries:  # a link is among them: it is refused with its name when it is read
+            return sorted(entry.name for entry in entries if is_lesson_file(entry.name))
+
     def read(self, src: Source, name: str) -> bytes:
         place = self._open(src)
         if not is_lesson_file(name) or unsafe_relpath(name) or isfile(place) and name != place.name:
@@ -92,11 +106,30 @@ class LessonFolder(NoneVersionControl):
         return data
 
     def list_files(self, src: Source, sha: str | None = None) -> list[str]:
-        place = self._open(src)
+        return self._names(self._open(src))
+
+    def file_for(self, src: Source, day: str) -> str:
+        """The file that a new lesson of this day belongs into: that of its month, where a folder is divided into months."""
+        names = self.list_files(src)
+        place = Path(src.location)
         if not isdir(place):
-            return [place.name] if is_lesson_file(place.name) else []
-        with os.scandir(place) as entries:  # a link is among them: it is refused with its name when it is read
-            return sorted(entry.name for entry in entries if is_lesson_file(entry.name))
+            return place.name
+        return ONE_FILE if names == [ONE_FILE] else f"{day[:7]}.md"
+
+    def write(self, fs: WorkspaceFS, src: Source, name: str, before: bytes | None, after: bytes) -> bool:
+        """Replaces a file that still holds `before`; None: there is none yet. False: somebody else wrote there. Whoever may not read it writes nothing."""
+        place = self._open(src)
+        if not is_lesson_file(name) or unsafe_relpath(name) or isfile(place) and name != place.name:
+            raise LessonsNotRead(OUTSIDE)
+        file = place if isfile(place) else place / name
+        if is_link(file):
+            raise LessonsNotRead(LINK)
+        try:
+            return fs.create_private(str(file), after) if before is None else fs.exchange_bytes(str(file), before, after)
+        except FileNotFoundError:
+            raise LessonsNotRead(NOT_HERE) from None
+        finally:
+            forget()  # what this command has read of it does not hold any more
 
     def head(self, src: Source, branch: str | None = None) -> str:
         """Changes with every byte of these files; the others of the folder are not opened."""

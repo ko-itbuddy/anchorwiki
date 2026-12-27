@@ -11,14 +11,29 @@ import csv
 import importlib.util
 import io
 import zipfile
+from collections.abc import Callable
 from pathlib import Path
 from xml.etree import ElementTree as ET
+from xml.parsers import expat
 
-from kagkit.domain.doc_formats import extension_of
+from kagkit.domain.doc_formats import MOST_EXTRACTED_LETTERS, extension_of
 
 _MAX_ENTRIES = 2000
 _MAX_ENTRY_BYTES = 16 * 1024 * 1024
 _MAX_TOTAL_BYTES = 64 * 1024 * 1024
+
+
+class _Room:
+    """The letters that one document may still give. What is produced is taken from it piece by piece, before it is joined."""
+
+    def __init__(self) -> None:
+        self.left = MOST_EXTRACTED_LETTERS
+
+    def take(self, piece: str) -> str:
+        self.left -= len(piece) + 1  # a piece without letters is a piece too
+        if self.left < 0:
+            raise ValueError(f"the document gives more than {MOST_EXTRACTED_LETTERS} letters of text, so it is not read")
+        return piece
 
 
 def _local(tag: str) -> str:
@@ -74,9 +89,17 @@ def _read_zip_bytes(archive: zipfile.ZipFile, name: str) -> bytes:
 
 
 def _parse_xml(raw: bytes) -> ET.Element:
-    head = raw.upper()
-    if b"<!DOCTYPE" in head or b"<!ENTITY" in head:
+    checker = expat.ParserCreate()
+
+    def _forbid(*_: object) -> None:
         raise ValueError("XML entity declarations are not allowed")
+
+    checker.StartDoctypeDeclHandler = _forbid
+    checker.EntityDeclHandler = _forbid
+    try:
+        checker.Parse(raw, True)
+    except expat.ExpatError as exc:
+        raise ET.ParseError(str(exc)) from exc
     return ET.fromstring(raw)
 
 
@@ -93,28 +116,34 @@ def _strip_inline_tags(line: str) -> str:
     return "".join(out)
 
 
+def _paragraphs(root: ET.Element, room: _Room, blocks: tuple[str, ...] = ("p",)) -> list[str]:
+    """The text of each paragraph, in the order of the document. A paragraph inside another, as in a table, is one of its own."""
+    found: list[list[str]] = []
+    ahead: list[tuple[ET.Element, int | None]] = [(root, None)]
+    while ahead:
+        elem, at = ahead.pop()
+        tag = _local(elem.tag)
+        if tag in blocks:
+            at = len(found)
+            found.append([])
+        elif tag == "t" and elem.text and at is not None:
+            found[at].append(elem.text)
+        ahead += [(child, at) for child in reversed(elem)]
+    return [room.take(text) for parts in found if (text := "".join(parts).strip())]
+
+
 def _extract_hwpx(data: bytes) -> str:
     sections: list[str] = []
+    room = _Room()
     with _open_safe_zip(data) as archive:
-        names = [
+        names = list(dict.fromkeys(
             name for name in archive.namelist()
             if name.startswith("Contents/section") and name.endswith(".xml")
-        ]
+        ))
         names.sort(key=lambda n: (_numeric_suffix(n, "section"), n))
         for idx, name in enumerate(names, start=1):
-            root = _parse_xml(_read_zip_bytes(archive, name))
-            lines: list[str] = []
-            for elem in root.iter():
-                if _local(elem.tag) == "p":
-                    parts = [
-                        child.text for child in elem.iter()
-                        if _local(child.tag) == "t" and child.text
-                    ]
-                    text = "".join(parts).strip()
-                    if text:
-                        lines.append(text)
-            if lines:
-                sections.append(f"# Section {idx}\n\n" + "\n\n".join(lines))
+            if lines := _paragraphs(_parse_xml(_read_zip_bytes(archive, name)), room):
+                sections.append(room.take(f"# Section {idx}") + "\n\n" + "\n\n".join(lines))
     return "\n\n".join(sections)
 
 
@@ -150,6 +179,7 @@ def _extract_docx(data: bytes) -> str:
         root = _parse_xml(_read_zip_bytes(archive, "word/document.xml"))
     body = next((elem for elem in root.iter() if _local(elem.tag) == "body"), root)
     blocks: list[str] = []
+    room = _Room()
     for child in body:
         tag = _local(child.tag)
         if tag == "p":
@@ -157,7 +187,7 @@ def _extract_docx(data: bytes) -> str:
             if not text:
                 continue
             level = _docx_heading_level(child)
-            blocks.append(f"{'#' * level} {text}" if level else text)
+            blocks.append(room.take(f"{'#' * level} {text}" if level else text))
         elif tag == "tbl":
             for row in child:
                 if _local(row.tag) != "tr":
@@ -170,23 +200,13 @@ def _extract_docx(data: bytes) -> str:
                     if _local(cell.tag) == "tc"
                 ]
                 if any(cells):
-                    blocks.append(" | ".join(cells))
+                    blocks.append(room.take(" | ".join(cells)))
     return "\n\n".join(blocks)
-
-
-def _drawing_paragraphs(root: ET.Element) -> list[str]:
-    lines: list[str] = []
-    for elem in root.iter():
-        if _local(elem.tag) == "p":
-            parts = [child.text for child in elem.iter() if _local(child.tag) == "t" and child.text]
-            text = "".join(parts).strip()
-            if text:
-                lines.append(text)
-    return lines
 
 
 def _extract_pptx(data: bytes) -> str:
     blocks: list[str] = []
+    room = _Room()
     with _open_safe_zip(data) as archive:
         names = set(archive.namelist())
         slides = [
@@ -196,13 +216,13 @@ def _extract_pptx(data: bytes) -> str:
         slides.sort(key=lambda n: (_numeric_suffix(n, "slide"), n))
         for name in slides:
             num = _numeric_suffix(name, "slide")
-            slide_lines = _drawing_paragraphs(_parse_xml(_read_zip_bytes(archive, name)))
+            slide_lines = _paragraphs(_parse_xml(_read_zip_bytes(archive, name)), room)
             note_name = f"ppt/notesSlides/notesSlide{num}.xml"
             note_lines: list[str] = []
             if note_name in names:
-                note_lines = _drawing_paragraphs(_parse_xml(_read_zip_bytes(archive, note_name)))
+                note_lines = _paragraphs(_parse_xml(_read_zip_bytes(archive, note_name)), room)
             if slide_lines or note_lines:
-                parts = [f"# Slide {num}"]
+                parts = [room.take(f"# Slide {num}")]
                 if slide_lines:
                     parts.append("\n\n".join(slide_lines))
                 if note_lines:
@@ -238,12 +258,14 @@ def _xlsx_sheets(archive: zipfile.ZipFile, names: set[str]) -> list[tuple[str, s
                 rels[rid] = target
     wb_root = _parse_xml(_read_zip_bytes(archive, "xl/workbook.xml"))
     sheets: list[tuple[str, str]] = []
+    seen: set[str] = set()
     for elem in wb_root.iter():
         if _local(elem.tag) == "sheet":
             title = _attr_value(elem, "name") or "Sheet"
             rid = _attr_value(elem, "id")
             target = rels.get(rid, "")
-            if target in names:
+            if target in names and target not in seen:  # a sheet that is listed again says nothing new
+                seen.add(target)
                 sheets.append((title, target))
     return sheets
 
@@ -264,6 +286,7 @@ def _xlsx_cell_text(cell: ET.Element, shared: list[str]) -> str:
 
 def _extract_xlsx(data: bytes) -> str:
     sections: list[str] = []
+    room = _Room()
     with _open_safe_zip(data) as archive:
         names = set(archive.namelist())
         shared = _xlsx_shared_strings(archive, names)
@@ -272,11 +295,11 @@ def _extract_xlsx(data: bytes) -> str:
             rows: list[str] = []
             for elem in root.iter():
                 if _local(elem.tag) == "row":
-                    values = [_xlsx_cell_text(cell, shared) for cell in elem if _local(cell.tag) == "c"]
+                    values = [room.take(_xlsx_cell_text(cell, shared)) for cell in elem if _local(cell.tag) == "c"]
                     if any(values):
                         rows.append(" | ".join(values))
             if rows:
-                sections.append(f"# {title}\n\n" + "\n".join(rows))
+                sections.append(room.take(f"# {title}") + "\n\n" + "\n".join(rows))
     return "\n\n".join(sections)
 
 
@@ -287,26 +310,32 @@ def _extract_pdf(data: bytes) -> str:
 
     reader = pypdf.PdfReader(io.BytesIO(data))
     pages: list[str] = []
+    room = _Room()
     for idx, page in enumerate(reader.pages, start=1):
         text = (page.extract_text() or "").strip()
         if text:
-            pages.append(f"# Page {idx}\n\n{text}")
+            pages.append(room.take(f"# Page {idx}\n\n{text}"))
     return "\n\n".join(pages)
 
 
 def _normalize_csv(path: str, text: str, delimiter: str) -> str:
     cleaned = text.removeprefix("\ufeff").replace("\r\n", "\n").replace("\r", "\n")
-    rows = [[cell.strip() for cell in row] for row in csv.reader(io.StringIO(cleaned), delimiter=delimiter)]
+    before = csv.field_size_limit(MOST_EXTRACTED_LETTERS)  # a long field is ordinary data
+    try:
+        rows = [[cell.strip() for cell in row] for row in csv.reader(io.StringIO(cleaned), delimiter=delimiter)]
+    finally:
+        csv.field_size_limit(before)
     rows = [row for row in rows if any(row)]
     if not rows:
         return ""
     title = Path(path).stem or path
+    room = _Room()
     if len(rows) >= 2 and sum(1 for cell in rows[0] if cell) >= 2:
         headers = rows[0]
         lines = []
         for row in rows[1:]:
             pairs = [
-                f"{headers[i]}: {val}" if i < len(headers) and headers[i] else val
+                room.take(f"{headers[i]}: {val}" if i < len(headers) and headers[i] else val)
                 for i, val in enumerate(row)
                 if val
             ]
@@ -314,7 +343,7 @@ def _normalize_csv(path: str, text: str, delimiter: str) -> str:
                 lines.append("; ".join(pairs))
         if lines:
             return f"# {title}\n\n" + "\n".join(lines)
-    return f"# {title}\n\n" + "\n".join(" | ".join(row) for row in rows)
+    return f"# {title}\n\n" + "\n".join(room.take(" | ".join(row)) for row in rows)
 
 
 def _normalize_subtitles(text: str) -> str:
@@ -338,29 +367,64 @@ def _normalize_subtitles(text: str) -> str:
     return "\n\n".join(blocks)
 
 
+def _read(extract: Callable[[], str]) -> str:
+    """What a parser raises for a damaged document is a ValueError here, so that one file that cannot be read is named and the rest is."""
+    try:
+        return extract()
+    except ValueError:
+        raise
+    except Exception as exc:  # zipfile, zlib, expat, csv and pypdf each have errors of their own
+        raise ValueError(f"the document cannot be read ({type(exc).__module__}.{type(exc).__name__})") from exc
+
+
 def normalize_text_doc(path: str, text: str) -> str:
     ext = extension_of(path)
     if ext in (".srt", ".vtt"):
-        return _normalize_subtitles(text)
+        return _read(lambda: _normalize_subtitles(text))
     if ext == ".csv":
-        return _normalize_csv(path, text, ",")
+        return _read(lambda: _normalize_csv(path, text, ","))
     if ext == ".tsv":
-        return _normalize_csv(path, text, "\t")
+        return _read(lambda: _normalize_csv(path, text, "\t"))
     return text
+
+
+_EXTRACTORS = {".hwpx": _extract_hwpx, ".docx": _extract_docx, ".pptx": _extract_pptx, ".xlsx": _extract_xlsx, ".pdf": _extract_pdf}
 
 
 def extract_document_text(path: str, data: bytes) -> str:
     ext = extension_of(path)
-    if ext == ".hwpx":
-        return _extract_hwpx(data)
-    if ext == ".docx":
-        return _extract_docx(data)
-    if ext == ".pptx":
-        return _extract_pptx(data)
-    if ext == ".xlsx":
-        return _extract_xlsx(data)
-    if ext == ".pdf":
-        return _extract_pdf(data)
+    if extract := _EXTRACTORS.get(ext):
+        return _read(lambda: extract(data))
     if ext == ".hwp":
         raise ValueError("Legacy binary .hwp is not supported directly; save as .hwpx or .pdf")
     return normalize_text_doc(path, data.decode("utf-8"))
+
+
+def every_text(data: bytes) -> str:
+    """The text of every XML part of a zipped document, a paragraph on a line: also what the extractors leave out
+    (headers, notes, comments, text boxes, charts). For a search; the lines are no places in the document."""
+    return _read(lambda: _every_text(data))
+
+
+def _every_text(data: bytes) -> str:
+    lines: list[str] = []
+    room = _Room()
+    with _open_safe_zip(data) as archive:
+        for name in sorted(set(archive.namelist())):
+            if not name.endswith(".xml"):
+                continue
+            root = _parse_xml(_read_zip_bytes(archive, name))
+            if any(_local(elem.tag) in ("p", "si") for elem in root.iter()):
+                lines += _paragraphs(root, room, ("p", "si"))
+            else:
+                lines += [room.take(elem.text) for elem in root.iter() if elem.text and elem.text.strip()]
+    return "\n".join(lines)
+
+
+def pages_without_text(data: bytes) -> int:
+    """The pages of a PDF that give no text, a scan for one; `extract_document_text` passes over them in silence."""
+    if importlib.util.find_spec("pypdf") is None:
+        raise ValueError("PDF reading requires optional package `pypdf`")
+    import pypdf  # type: ignore[import-not-found]
+
+    return sum(not (page.extract_text() or "").strip() for page in pypdf.PdfReader(io.BytesIO(data)).pages)

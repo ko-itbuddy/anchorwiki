@@ -223,6 +223,27 @@ class AutoCommitTest(unittest.TestCase):
         self.assertFalse(res.committed)
         self.assertEqual(res.deleted, ("notes/a.md",))
 
+    def test_a_hooks_folder_is_read_as_git_reads_it_and_one_that_cannot_be_read_stops(self) -> None:
+        repo, notes = _init_repo(Path(self.enterContext(tempfile.TemporaryDirectory())).resolve())
+        home = repo.parent
+        hook = home / "githooks" / "pre-commit"
+        hook.parent.mkdir()
+        hook.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
+        hook.chmod(0o755)
+        self.enterContext(mock.patch.dict(os.environ, {"HOME": str(home), "KAG_CONFIG_DIR": str(home / "cfg")}))
+        auto_commit.set_auto_commit(repo, notes, True)
+        (notes / "a.md").write_text("# v2\n", encoding="utf-8")
+        head = _git(repo, "rev-parse", "HEAD")
+        for named, said in (("~/githooks", "active pre-commit hook"), ("~/not-there", "cannot be read")):
+            with self.subTest(named):
+                _git(repo, "config", "core.hooksPath", named)
+                result = auto_commit.auto_commit_folder(repo, notes)
+                self.assertFalse(result.committed)
+                self.assertIn(said, result.reason)
+                self.assertEqual(_git(repo, "rev-parse", "HEAD"), head)
+        _git(repo, "config", "core.hooksPath", os.devnull)
+        self.assertTrue(auto_commit.auto_commit_folder(repo, notes).committed, "the user wants no hook")
+
     def test_refuses_merge_in_progress_and_detached_head(self) -> None:
         repo, notes = _init_repo(self.top)
         auto_commit.set_auto_commit(repo, notes, True)

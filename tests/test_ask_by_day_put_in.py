@@ -38,8 +38,6 @@ class PutInTest(unittest.TestCase):
         cls.git("init", "-q", "-b", "main")
         cls.write("old", "The parcel desk opens early.")
         cls.do(init, "--pack", str(ROOT / "packs/policy-docs"))
-        settings = cls.kb / "kb.toml"
-        settings.write_text(settings.read_text(encoding="utf-8").replace("sqldump-4", "sqldump-5"), encoding="utf-8")
         cls.do(add_source, "handbook", str(cls.docs), "--kind", "doc")
         cls.read_all()
         cls.now.set(TODAY)

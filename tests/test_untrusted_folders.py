@@ -10,6 +10,7 @@ import io
 import json
 import os
 import re
+import shlex
 import shutil
 import sqlite3
 import subprocess
@@ -65,6 +66,18 @@ def link(at: Path, to: Path) -> None:
         at.symlink_to(to, target_is_directory=(at.parent / to).is_dir())
     except OSError as exc:
         raise unittest.SkipTest(f"no links here: {exc}") from exc
+
+
+ASKED = re.compile(r"^  .* trust --kb (.+)$", re.MULTILINE)  # `anc`, or the start script with the settings in front
+
+
+def lines_of(said: str) -> list[str]:
+    """What a yes to all that `anc trust` then asks about would write; where no command is named, the lines that are shown."""
+    from scripts import trust as command
+
+    if not (named := ASKED.findall(said)):
+        return LINE.findall(said)
+    return [question.line for question in command._what_is_open(Path(shlex.split(named[0])[0])) if question.line]
 
 
 class Case(GitKBCase):
@@ -133,8 +146,8 @@ class Case(GitKBCase):
         vcs.paths_ever(source)
 
     def accept(self, said: str) -> str:
-        """What the user does after such a message: add the line it shows."""
-        line = LINE.findall(said)[0]
+        """What the user does after such a message: accept the first thing it asks about."""
+        line = lines_of(said)[0]
         with self.list.open("a", encoding="utf-8") as out:
             out.write(line + "\n")
         self.list.chmod(0o600)
@@ -242,7 +255,8 @@ class TestSettingsOfTheFolder(Case):
                         self.assertNotIn(key.lower(), said.lower())
                         note = f"   <- the first {len(key)} characters are the name" if "=" in key else ""
                         self.assertIn(f"  {key} = {value}{note}".lower(), question_about(self.user).whole.lower().splitlines())
-                    self.assertIn(str(self.list), said)
+                    self.assertIn(" trust --kb ", said)  # a person accepts it through the command,
+                    self.assertNotIn(str(self.list), said)  # never by a line written into the list by hand
                     self.assertNotIn("touch", said)  # the key, never the value
                 finally:
                     git(self.user, "config", "--unset", key)
@@ -255,7 +269,8 @@ class TestSettingsOfTheFolder(Case):
         git(self.user, "config", "core.sshCommand", "ssh -i mine")
         said = self.use()
         self.assertIn("you, or a tool you use, wrote them", said)
-        self.assertRegex(said, r"(?s)scripts/trust\.py --kb .*To accept it, add this line to ")
+        self.assertIn(" trust --kb ", said)
+        self.assertNotIn("add this line", said)
         for address in (self.author.as_uri(), str(self.author), "../author"):
             folder = self.tmp / "copy"
             git(self.tmp, "clone", "-q", f"{HOST}remote.git", str(folder))
@@ -293,7 +308,7 @@ class TestSettingsOfTheFolder(Case):
         with mock.patch.object(security_audit, "ROOT", self.user), redirect_stderr(out):
             self.assertEqual(security_audit.main([]), 4)
         self.assertIn("nothing was checked", out.getvalue())
-        self.assertEqual(len(LINE.findall(out.getvalue())), 1)
+        self.assertEqual(len(lines_of(out.getvalue())), 1)
 
     def test_a_plan_never_calls_a_source_current(self) -> None:
         self.register()
@@ -601,7 +616,7 @@ class TestTrustList(Case):
         git(self.user, "config", "remote.origin.uploadpack", self.mark("RAN", "git-upload-pack"))
         said = self.use()
         self.assertEqual(self.ran(), [])
-        line = LINE.findall(said)[0]
+        line = lines_of(said)[0]
         self.assertTrue(line.endswith(f" {self.user}"))
         for wrong in ("", f"# {line}", str(self.user), "z" + line[1:], f"{line}/code"):
             self.list.write_text(wrong + "\n", encoding="utf-8")
@@ -939,6 +954,7 @@ class TestValues(Case):
             *["scripts/install.py"] * 3,  # whether it is installed
         ])
         self.assertEqual(starting, {
+            "kagkit/adapters/auto_repair.py",  # explicit claude or codex CLI on PATH, fixed cwd, own process group
             "kagkit/adapters/collab/command.py",
             "kagkit/adapters/companions.py",  # `skillshare` and `claude` of a full folder of PATH list what they have, from the home folder
             "kagkit/adapters/connectors/github.py",  # `gh` of a full folder of PATH, calling the GitHub API
@@ -1068,7 +1084,7 @@ class TestOrdinaryClones(Case):
                 said = self.use(folder)
                 for key in settings:
                     self.assertIn(key.lower(), said.lower())
-                self.assertEqual(len(set(LINE.findall(said))), 1)
+                self.assertEqual(len(set(lines_of(said))), 1)
                 self.accept(said)
                 self.assertEqual(self.use(folder), "")
 
@@ -1266,7 +1282,7 @@ class TestLinksOutOfAFolder(Folder):
             with self.assertRaises(ValueError) as raised:
                 LocalFS(ROOT).read_kb_config(str(self.kb))
             (self.tmp / "settings").mkdir(mode=0o700)
-            trust.trust_file().write_text(LINE.findall(str(raised.exception))[0] + "\n", encoding="utf-8")
+            trust.trust_file().write_text(lines_of(str(raised.exception))[0] + "\n", encoding="utf-8")
             trust.trust_file().chmod(0o600)
             LocalFS(ROOT).read_kb_config(str(self.kb))
 

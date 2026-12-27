@@ -49,19 +49,38 @@ class DumpFile(pw.Model):
 
 
 class RefusedRow(pw.Model):
-    """A row that breaks a rule (`refused.py`). `key` and `held`, the row, are JSON: its values may be of a kind that no column takes."""
+    """A row that breaks a rule (`refused.py`); its columns are stored normalized in `RefusedRowField`."""
 
     tbl = pw.TextField()
-    key = pw.TextField()
+    row_key = pw.TextField()
+    seq = pw.IntegerField(default=0)
     uid = pw.IntegerField()
-    held = pw.TextField()
     reason = pw.TextField()
 
     class Meta:
         table_name = "refused_row"
         legacy_table_names = False
         strict_tables = True
-        primary_key = pw.CompositeKey("tbl", "key")
+        primary_key = pw.CompositeKey("tbl", "row_key", "seq")
+
+
+class RefusedRowField(pw.Model):
+    """One column value of a refused row: normalized, zero JSON."""
+
+    tbl = pw.TextField()
+    row_key = pw.TextField()
+    seq = pw.IntegerField(default=0)
+    field = pw.TextField()
+    val_type = pw.TextField()
+    val_text = pw.TextField(null=True)
+    val_int = pw.IntegerField(null=True)
+    val_real = pw.FloatField(null=True)
+
+    class Meta:
+        table_name = "refused_row_field"
+        legacy_table_names = False
+        strict_tables = True
+        primary_key = pw.CompositeKey("tbl", "row_key", "seq", "field")
 
 
 class TextTried(pw.Model):
@@ -80,7 +99,7 @@ class TextTried(pw.Model):
 
 TIME_LINE = _as_in_the_file("time_line", "row_time")
 GONE = _as_in_the_file("gone", "deleted_row", "uid")
-FILE_TABLES: tuple[type[pw.Model], ...] = (MODELS["note"], TIME_LINE, GONE, DumpFile, RefusedRow, TextTried)
+FILE_TABLES: tuple[type[pw.Model], ...] = (MODELS["note"], TIME_LINE, GONE, DumpFile, RefusedRow, RefusedRowField, TextTried)
 
 
 def drop_file_tables(db: Writing) -> None:

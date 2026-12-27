@@ -1,0 +1,139 @@
+"""A function that is put between another one and its decorator takes the decorator over, and the types say nothing.
+
+What belongs to the `main` of a command is judged by that. The other functions stand here by name: who adds one on purpose adds its line.
+Where mypy refuses the wrong neighbour (`tests/test_mypy_errors.py`), it is left to that."""
+
+from __future__ import annotations
+
+import ast
+import unittest
+from collections.abc import Iterator
+from pathlib import Path
+
+import tests  # noqa: E402, F401 - settings of its own
+
+ROOT = Path(__file__).resolve().parents[1]
+SEEN_BY_MYPY = {"cached_property", "classmethod", "contextmanager", "dataclass", "property", "runtime_checkable", "staticmethod"}
+ON_MAIN = {"closes_snapshots", "plain_output", "telling_slow_files"}
+UNDER = {
+    "_reads_in_one_go": """
+        kagkit/application/query_uc.py:execute_query
+    """,
+    "cache": """
+        kagkit/adapters/cache/view_cache.py:_hash_of
+        kagkit/adapters/libraries/registry.py:declared
+        kagkit/adapters/libraries/registry.py:known
+        kagkit/adapters/markdown_outline.py:_inline_parser
+        kagkit/adapters/markdown_outline.py:_parser
+        kagkit/adapters/peer_folder.py:_moved_ids.ids
+        kagkit/adapters/route_map/syntax.py:_parser
+        kagkit/adapters/store/living.py:_program
+        kagkit/adapters/store/subtypes.py:_cached_detail_models
+        kagkit/adapters/table_access/sql.py:_cutter
+        kagkit/adapters/vcs/git_env.py:_pattern_harmless
+        kagkit/application/check_uc.py:copied_originals.exempt
+        kagkit/application/open_ends_uc.py:left_open.asked_for
+        kagkit/domain/alignment.py:_pattern_carrying
+        kagkit/domain/model.py:_values_in
+        kagkit/domain/path_pattern.py:_tokens
+        kagkit/domain/told.py:_pattern_grade
+        scripts/_log_lessons.py:_read_file.deleted
+    """,
+    "in_step": """
+        kagkit/adapters/vcs/git_env.py:_ask
+        kagkit/adapters/vcs/server_turns.py:_wait_for
+        kagkit/application/answer_uc.py:produce_answer
+        scripts/_wiring.py:close_snapshots
+        scripts/_wiring.py:load_kb_context
+        scripts/_wiring.py:resolve_kb
+    """,
+    "locks_dumps": """
+        kagkit/application/build_uc.py:build_kb
+        kagkit/application/db_write_uc.py:write_db
+        kagkit/application/documents_uc.py:_follow
+        kagkit/application/draws_uc.py:draw_screens
+        kagkit/application/extract_uc.py:extract_sources
+        kagkit/application/fields_uc.py:draw_fields
+        kagkit/application/keywords_uc.py:take_in
+        kagkit/application/lesson_index_uc.py:index_lessons
+        kagkit/application/lesson_write_uc.py:learned_again
+        kagkit/application/lesson_write_uc.py:write_lessons
+        kagkit/application/link_scan_uc.py:answer_none
+        kagkit/application/links_uc.py:remove_link
+        kagkit/application/log_add_uc.py:add_lines
+        kagkit/application/log_index_uc.py:index_log
+        kagkit/application/log_take_out_uc.py:take_lines_out
+        kagkit/application/map_write_uc.py:write_map
+        kagkit/application/migrate_uc.py:apply_pending_migrations
+        kagkit/application/read_from_uc.py:fill_read_from
+        kagkit/application/words_uc.py:judge_words
+    """,
+    "lru_cache": """
+        kagkit/adapters/codec/sqldump.py:_parsed_line
+        kagkit/adapters/store/subtypes.py:_cached_edge_models
+        kagkit/adapters/store/subtypes.py:_cached_node_models
+        kagkit/adapters/table_access/sql.py:tokens
+        kagkit/domain/names.py:_address
+        kagkit/domain/row_time.py:_is_time
+    """,
+    "wraps": """
+        kagkit/application/locking.py:locks_dumps.run
+        kagkit/application/query_uc.py:_reads_in_one_go.run
+        kagkit/domain/steps.py:in_step.decorate.run
+        scripts/_wiring.py:closes_snapshots.decorate.run
+        scripts/_wiring.py:closes_snapshots.decorate.start
+    """,
+}
+
+
+def _name(mark: str) -> str:
+    """`@functools.cache  # why` and `@lru_cache(maxsize=8)`: the last word before the arguments."""
+    return mark.partition("#")[0].partition("(")[0].strip().rpartition(".")[2]
+
+
+def _decorated(text: str) -> Iterator[tuple[str, str]]:
+    """(decorator, function that has it), without those that mypy looks at."""
+    lines = (line.lstrip() for line in text.splitlines())
+    if {_name(line[1:]) for line in lines if line.startswith("@")} <= SEEN_BY_MYPY:  # most files: they need not be parsed
+        return
+    waiting: list[tuple[str, ast.AST]] = [("", ast.parse(text))]
+    while waiting:
+        above, node = waiting.pop()
+        for one in ast.iter_child_nodes(node):
+            here = above
+            if isinstance(one, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                here = f"{above}{one.name}."
+                yield from ((name, here[:-1]) for mark in one.decorator_list if (name := _name(ast.unparse(mark))) not in SEEN_BY_MYPY)
+            waiting.append((here, one))
+
+
+class TestDecoratorsStay(unittest.TestCase):
+    maxDiff = None  # every function that is meant
+
+    def test_each_one_is_on_the_function_that_it_was_written_for(self) -> None:
+        found = {(name, f"{path.relative_to(ROOT).as_posix()}:{function}")
+                 for folder in ("kagkit", "scripts", "agent-src") for path in (ROOT / folder).rglob("*.py")
+                 for name, function in _decorated(path.read_text(encoding="utf-8"))}
+        self.assertGreater(sum(name in ON_MAIN for name, _ in found), 40)
+        written = {(name, place) for name, places in UNDER.items() for place in places.split()}
+        wrong = sorted((name, place) for name, place in found - written if name not in ON_MAIN or not place.endswith(":main"))
+        self.assertEqual(
+            (wrong, sorted(written - found)), ([], []),
+            "the first list has a decorator that is not written down for it, the second has lost its own. Where both name one file, the first function was put "
+            "between the second and its decorator: move it above the decorator. The decorators in ON_MAIN belong to the `main` of a command. If a change is "
+            "meant, change the line in UNDER")
+
+    def test_a_function_put_in_between_is_seen(self) -> None:
+        for mark in ("in_step('load')", "functools.cache  # once", "functools.lru_cache(\n    maxsize=8,\n)", "closes_snapshots('query')"):
+            for inside in ("", "class A:\n    ", "def outer():\n    "):
+                with self.subTest(mark=mark, inside=inside):
+                    text = f"{inside}@{mark}\n{' ' * 4 * bool(inside)}def old(): ...\n"
+                    name, above = _name(mark), {"c": "A.", "d": "outer."}.get(inside[:1], "")
+                    self.assertEqual(list(_decorated(text)), [(name, f"{above}old")])
+                    put = text.replace("def old", f"def new(): ...\n{' ' * 4 * bool(inside)}def old")
+                    self.assertEqual(list(_decorated(put)), [(name, f"{above}new")])
+        self.assertEqual(list(_decorated("class A:\n    @property\n    def old(self): ...\n")), [])
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -6,27 +6,75 @@ inside `with self.reading():`, so that all its queries see one state of the file
 
 from __future__ import annotations
 
-import json
 import sqlite3
-from collections.abc import Iterable, Iterator, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from contextlib import closing, contextmanager
 from pathlib import Path
 from typing import Any
 
 import peewee as pw
 
-from kagkit.adapters.store.read_models import BUILD_INFO, SCHEMA, VIEW, cols
+from kagkit.adapters.store.read_models import BUILD_INFO, SCHEMA, VIEW, cols, stored_columns
 from kagkit.adapters.store.stored_text import unquoted
 from kagkit.domain.model import TABLE_SPECS, every_column
 from kagkit.domain.relation_values import COLUMN as VALUES
 
 _SPELLING = pw.SqliteDatabase(None)  # of no file: it only puts a query into the words of SQLite
+CHUNK_SIZE = 500  # well below SQLite's bind-variable limit (999 on older builds)
+_HYDRATED = frozenset({"source", "node", "edge", "evidence", "chunk"})
 
 
-def among(values: Iterable[Any]) -> Any:
-    """For `column.in_(…)`: the values as one bound value, however many they are; a statement holds only so many. SQLite may look them up
-    in the order in which they are given, so a set is sorted before."""
-    return pw.Select([pw.fn.json_each(json.dumps(list(values)))], [pw.SQL("value")])
+def _bindable(value: Any) -> bool:
+    if isinstance(value, str):
+        try:
+            value.encode("utf-8")
+        except UnicodeEncodeError:
+            return False
+    return True
+
+
+def chunks_of(values: Iterable[Any], size: int = CHUNK_SIZE) -> Iterator[list[Any]]:
+    """Splits `values` into non-empty lists of at most `size` items for `col.in_(chunk)`."""
+    items = [v for v in values if _bindable(v)]
+    if not items:
+        return
+    for chunk in pw.chunked(items, max(1, size)):
+        yield list(chunk)
+
+
+def chunk_limit(conn: sqlite3.Connection, size: int = CHUNK_SIZE, reserve: int = 20) -> int:
+    """Safe IN-list chunk size respecting `conn`'s `SQLITE_LIMIT_VARIABLE_NUMBER`."""
+    limit = conn.getlimit(sqlite3.SQLITE_LIMIT_VARIABLE_NUMBER)
+    allowed = limit - reserve if limit > reserve else limit - 1
+    return max(1, min(size, allowed))
+
+
+def ask_chunked(
+    conn: sqlite3.Connection,
+    values: Iterable[Any],
+    build_query: Callable[[list[Any]], Any],
+    size: int = CHUNK_SIZE,
+) -> list[tuple[Any, ...]]:
+    """Runs `build_query(chunk)` for each chunk of `values` and concatenates rows."""
+    out: list[tuple[Any, ...]] = []
+    for chunk in chunks_of(values, chunk_limit(conn, size)):
+        out.extend(ask(conn, build_query(chunk)).fetchall())
+    return out
+
+
+def dicts_chunked(
+    conn: sqlite3.Connection,
+    values: Iterable[Any],
+    build_query: Callable[[list[Any]], Any],
+    size: int = CHUNK_SIZE,
+) -> list[dict[str, Any]]:
+    """Runs `build_query(chunk)` for each chunk of `values` and returns column dicts."""
+    out: list[dict[str, Any]] = []
+    for chunk in chunks_of(values, chunk_limit(conn, size)):
+        found = ask(conn, build_query(chunk))
+        names = [column[0] for column in found.description]
+        out.extend(_held(names, line) for line in found)
+    return out
 
 
 def ask(conn: sqlite3.Connection, query: Any) -> sqlite3.Cursor:
@@ -55,11 +103,29 @@ def _held(names: Sequence[str], line: Sequence[Any]) -> dict[str, Any]:
     return row
 
 
+def _ordered(table: str, row: dict[str, Any]) -> dict[str, Any]:
+    """Places columns of `row` in canonical `every_column(table)` order, keeping any extra keys (e.g. `score`, `rank`) at the end."""
+    out: dict[str, Any] = {}
+    for col in every_column(table):
+        if col in row:
+            out[col] = row[col]
+    for col, val in row.items():
+        if col not in out:
+            out[col] = val
+    return out
+
+
 def numbered(conn: sqlite3.Connection, table: str, *where: Any, in_order: bool = False) -> dict[int, dict[str, Any]]:
-    """Number -> row, of all rows of a table or of those that fit. `in_order`: that of the key."""
-    view, names, key = VIEW[table], every_column(table), TABLE_SPECS[table][1]
+    """Number -> row (hydrated with normalized subtype/child data), of all rows of a table or of those that fit."""
+    view, names, key = VIEW[table], stored_columns(table), TABLE_SPECS[table][1]
     query = view.select(view.uid, *cols(table)).order_by(*(getattr(view, c) for c in key if in_order))
-    return {uid: _held(names, line) for uid, *line in ask(conn, query.where(*where) if where else query)}
+    out = {uid: _held(names, line) for uid, *line in ask(conn, query.where(*where) if where else query)}
+    if out and table in _HYDRATED:
+        from kagkit.adapters.store.subtypes import hydrate
+
+        hydrate(conn, table, list(out.items()))
+        out = {uid: _ordered(table, row) for uid, row in out.items()}
+    return out
 
 
 class Opened:
@@ -95,6 +161,11 @@ class Opened:
         conn.create_function("holds_text", 2, lambda held, part: str(part).lower() in str(held).lower(), deterministic=True)
         return conn
 
+    def _chunk_size(self, size: int = CHUNK_SIZE, reserve: int = 20) -> int:
+        if self._shared is not None:
+            return chunk_limit(self._shared, size, reserve)
+        return size
+
     def pairs(self, query: Any) -> list[tuple[Any, ...]]:
         """What a query finds, each line as its values."""
         with self._read() as conn:
@@ -106,6 +177,59 @@ class Opened:
             found = ask(conn, query)
             names = [column[0] for column in found.description]
             return [_held(names, line) for line in found]
+
+    def pairs_chunked(
+        self,
+        values: Iterable[Any],
+        build_query: Callable[[list[Any]], Any],
+        size: int = CHUNK_SIZE,
+    ) -> list[tuple[Any, ...]]:
+        with self._read() as conn:
+            return ask_chunked(conn, values, build_query, size)
+
+    def dicts_chunked(
+        self,
+        values: Iterable[Any],
+        build_query: Callable[[list[Any]], Any],
+        size: int = CHUNK_SIZE,
+    ) -> list[dict[str, Any]]:
+        with self._read() as conn:
+            return dicts_chunked(conn, values, build_query, size)
+
+    def hydrated_dicts(self, table: str, query: Any, uid_key: str = "uid") -> list[dict[str, Any]]:
+        """Runs `query` (must select `uid_key`), hydrates subtype/child fields, and removes `uid_key`."""
+        with self._read() as conn:
+            found = ask(conn, query)
+            names = [column[0] for column in found.description]
+            uid_rows = []
+            for line in found:
+                row = _held(names, line)
+                uid = int(row.pop(uid_key))
+                uid_rows.append((uid, row))
+            if uid_rows and table in _HYDRATED:
+                from kagkit.adapters.store.subtypes import hydrate
+
+                hydrate(conn, table, uid_rows)
+                return [_ordered(table, row) for _, row in uid_rows]
+            return [row for _, row in uid_rows]
+
+    def hydrated_dicts_chunked(
+        self,
+        table: str,
+        values: Iterable[Any],
+        build_query: Callable[[list[Any]], Any],
+        size: int = CHUNK_SIZE,
+        uid_key: str = "uid",
+    ) -> list[dict[str, Any]]:
+        with self._read() as conn:
+            rows = dicts_chunked(conn, values, build_query, size)
+            uid_rows = [(int(row.pop(uid_key)), row) for row in rows]
+            if uid_rows and table in _HYDRATED:
+                from kagkit.adapters.store.subtypes import hydrate
+
+                hydrate(conn, table, uid_rows)
+                return [_ordered(table, row) for _, row in uid_rows]
+            return [row for _, row in uid_rows]
 
     def one(self, query: Any) -> Any:
         """The first value of the first line, None without a line."""

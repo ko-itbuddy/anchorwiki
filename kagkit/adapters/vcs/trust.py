@@ -15,6 +15,7 @@ from collections.abc import Callable, Collection, Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
+from kagkit.adapters.program import terminal_line
 from kagkit.adapters.system.kind import windows_shells
 from kagkit.adapters.system.owner import belongs_to_me, files_have_owners
 from kagkit.domain import shell_words
@@ -128,14 +129,15 @@ def how_to_trust(folder: Path, facts: Iterable[str]) -> str:
 
 
 def how_to_accept(kb_dir: Path) -> str:
-    """The command that asks about everything, or why there is none."""
+    """The command that asks about everything, or why there is none. `kb_dir`: a knowledge base, or a folder whose git settings wait."""
     kb = str(kb_dir.resolve())
     if not kb.isprintable():
         return "The path of this knowledge base has characters that cannot be shown, so no command can be printed for it: rename the folder first"
-    return (
-        f"Run this yourself in a terminal window{in_powershell(kb)}. It shows each one and asks yes or no:\n"
-        f"  uv run scripts/trust.py --kb {quoted(kb)}"
-    )
+    line = terminal_line(f"trust --kb {quoted(kb)}")
+    if not line.isprintable():
+        return "A folder that the command would have to name has characters that cannot be shown, so no command can be printed for it: rename it first"
+    shell = " (in PowerShell)" if line.startswith(("&", "$env:")) else in_powershell(kb)
+    return f"Run this yourself in a terminal window{shell}. It shows each one and asks yes or no:\n  {line}"
 
 
 def remember(folder: Path, facts: Iterable[str]) -> None:

@@ -18,7 +18,7 @@ from kagkit.adapters.state_lock import state_lock
 from kagkit.adapters.vcs import git_facts
 from kagkit.adapters.vcs.git_env import run_git
 from kagkit.adapters.vcs.inside import is_inside
-from kagkit.adapters.vcs.trust import Question, how_to_accept, how_to_trust, is_trusted, shown, spelled
+from kagkit.adapters.vcs.trust import Question, how_to_accept, is_trusted, shown, spelled
 from kagkit.domain.shell_words import in_powershell, quoted
 from kagkit.domain.table_files import name_of, name_staged, staged_as
 
@@ -142,7 +142,7 @@ def refuse_unknown_journal(kb_dir: Path) -> None:
     """Before a waiting write is finished: ValueError unless it was made here or the user accepted it."""
     refuse_foreign_state(kb_dir)
     for asked in open_journal_question(kb_dir):
-        raise ValueError(f"{asked.why}\n{how_to_accept(kb_dir)}\n{how_to_trust(asked.folder, asked.facts)}")
+        raise ValueError(f"{asked.why}\n{how_to_accept(kb_dir)}")
 
 
 def _is_state(name: str) -> bool:

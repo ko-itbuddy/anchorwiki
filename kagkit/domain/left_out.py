@@ -2,14 +2,22 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
-from dataclasses import dataclass
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, replace
 
+from kagkit.domain.cache_policy import DEFAULT_CODE_ALLOW_EXTENSIONS
+
+# Besides what the rules of a pack take, the endings of the files that are read of a source of code, the map with its frameworks
+# included. One too many is one name too many in a warning; one too few says that nothing was left out.
+CODE_ENDINGS = tuple(sorted(DEFAULT_CODE_ALLOW_EXTENSIONS | {
+    ".cjs", ".cts", ".csproj", ".gql", ".gradle", ".graphql", ".html", ".json", ".kts", ".mjs", ".mts", ".prisma", ".properties",
+    ".toml", ".vue", ".xml", ".yaml", ".yml"}))
 NAMED = 5
 NOT_TRACKED = "추적 안 함"
 NOT_TRACKED_WHY = f"{NOT_TRACKED}: git 폴더가 아니어서 변경과 삭제를 따라가지 않습니다"
 _REASONS = (("changed", "고치고 커밋 안 한 내용은 빠졌습니다"), ("new", "아직 커밋 안 한 파일은 빠졌습니다"),
             ("unpushed", "push 안 한 내용은 빠졌습니다"))
+_IN_SHORT = (("커밋 안 된", ("changed", "new")), ("커밋했지만 push 안 한", ("unpushed",)))  # the next step differs
 
 
 @dataclass(frozen=True)
@@ -23,19 +31,33 @@ class LeftOut:
         return tuple(sorted({*self.changed, *self.new, *self.unpushed}))
 
 
+def only_read(left: Mapping[str, LeftOut], takes: Mapping[str, Callable[[str], bool]]) -> dict[str, LeftOut]:
+    """`left` without the files that their source would not read either; a source that `takes` does not name keeps them all."""
+    out = {}
+    for source, found in left.items():
+        if take := takes.get(source):
+            changed, new, unpushed = (tuple(filter(take, names)) for names in (found.changed, found.new, found.unpushed))
+            found = replace(found, changed=changed, new=new, unpushed=unpushed)
+        if found != LeftOut():
+            out[source] = found
+    return out
+
+
 def _listed(names: tuple[str, ...]) -> str:
     more = f" 외 {len(names) - NAMED}개" if len(names) > NAMED else ""
     return ", ".join(names[:NAMED]) + more
 
 
-def in_one_line(left: Mapping[str, LeftOut]) -> str:
-    """For an answer: the count and the first names over all sources, "" when nothing with a name is left out."""
-    held = {source: found.names() for source, found in sorted(left.items()) if found.names()}
-    names = tuple(n if len(held) == 1 else f"{source}/{n}" for source, found in held.items() for n in found)
-    if not names:
-        return ""
-    pushed = "·push" if any(found.unpushed for found in left.values()) else ""
-    return f"커밋{pushed} 안 된 파일 {len(names)}개는 빠졌습니다: {_listed(names)}"
+def in_short(left: Mapping[str, LeftOut]) -> list[str]:
+    """For an answer: the count and the first names over all sources, what is to commit apart from what is to push."""
+    several = sum(bool(found.names()) for found in left.values()) > 1
+    lines = []
+    for said, reasons in _IN_SHORT:
+        names = tuple(f"{source}/{name}" if several else name for source, found in sorted(left.items())
+                      for name in sorted({name for reason in reasons for name in getattr(found, reason)}))
+        if names:
+            lines.append(f"{said} 파일 {len(names)}개는 빠졌습니다: {_listed(names)}")
+    return lines
 
 
 def by_reason(left: Mapping[str, LeftOut]) -> list[str]:

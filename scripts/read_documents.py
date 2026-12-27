@@ -125,7 +125,7 @@ def _recorded(ctx: KBContext, answers: Answers) -> list[int]:
             answers.refused[number] = mask_values(str(exc))
     while left:
         try:
-            refused = record._written(ctx, left, write=True).refused
+            refused = record._written(ctx, left, write=True, form="").refused
         except ValueError:  # it does not say which line: each on its own then
             return [number for line in left for number in _recorded_alone(ctx, answers, line)]
         if not refused:
@@ -137,7 +137,7 @@ def _recorded(ctx: KBContext, answers: Answers) -> list[int]:
 
 def _recorded_alone(ctx: KBContext, answers: Answers, line: record.Line) -> list[int]:
     try:
-        answers.refused |= record._written(ctx, [line], write=True).refused
+        answers.refused |= record._written(ctx, [line], write=True, form="").refused
     except ValueError as exc:
         answers.refused[line[0]] = mask_values(str(exc))
     return [] if line[0] in answers.refused else [line[0]]

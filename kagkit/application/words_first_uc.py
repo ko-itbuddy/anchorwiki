@@ -12,6 +12,7 @@ from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
+from kagkit.application.findings import read_ahead
 from kagkit.application.running_uc import NOTHING_BESIDE, SaidBeside
 from kagkit.application.view_uc import CheckedView
 from kagkit.application.wide_uc import Wide, search_wide, wide_text
@@ -100,8 +101,10 @@ def search_words(
     places: dict[str, list[str]] = {}
     for node_id in sorted(score, key=lambda i: (-score[i], i)):
         places.setdefault(_file(file_of(node_id)), []).append(node_id)
+    read_ahead(view.stale, (f"node:{i}" for i in rows))
     status = {i: view.stale[f"node:{i}"][0]["status"] for i in rows if f"node:{i}" in view.stale}
     found = one_for_each_heading(store.search_chunks([*typed, *known.added], limit=MOST_ROWS))[0]
+    read_ahead(view.stale, (c["chunk_id"] for c in found))
     status.update({c["chunk_id"]: view.stale[c["chunk_id"]][0]["status"] for c in found if c["chunk_id"] in view.stale})
     return Quick(
         tuple((p, tuple(ids)) for p, ids in places.items()), rows, status, marked_words(known.added, said),
@@ -163,7 +166,8 @@ def quick_text(
     cited: set[tuple[str, str]] = set()  # by the rows shown: source and place
     documents: set[str] = set()  # that these rows stand in
     listed = [i for _, ids, _ in places[:limit] for i in ids[:ROWS_OF_A_PLACE]]
-    evidence_of = {i: store.evidence(f"node:{i}") for i in dict.fromkeys(listed)}
+    read = store.evidence_of({f"node:{i}" for i in listed})
+    evidence_of = {i: read[f"node:{i}"] for i in dict.fromkeys(listed)}
     said = beside([ev for found in evidence_of.values() for ev in found], quick.passages) if beside else NOTHING_BESIDE
     shown: list[dict[str, Any]] = []  # evidence of the rows that are printed
 

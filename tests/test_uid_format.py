@@ -26,7 +26,7 @@ from kagkit.domain.model import DUMP_FORMATS, DumpFormatError, Rows  # noqa: E40
 from kagkit.domain.row_hash import compute_row_sha256  # noqa: E402
 from kagkit.domain.stale_note import Seen, subject_of  # noqa: E402
 from tests.living_codec import WikiCodec  # noqa: E402
-from tests.test_removal import AUTHOR, edge, node, proof, rows_of, verdict  # noqa: E402
+from tests.test_removal import AUTHOR, node, proof, rows_of, verdict  # noqa: E402
 
 PACK = TomlPackLoader().load(str(ROOT / "packs" / "code-repo"))
 NOW = datetime(2027, 1, 2, 3, 4, 5, tzinfo=timezone.utc)
@@ -145,7 +145,7 @@ class Files(_KB):
         self.start()
         self.delete("node:z")
         files = {p.stem: p.read_bytes() for p in Path(self.dumps).glob("*.sql")}
-        for table, rows in rows_in(files, DUMP_FORMATS["sqldump-4"]).items():
+        for table, rows in rows_in(files, DUMP_FORMATS["sqldump-4"], "sqldump-4").items():
             self.assertFalse([row for row in rows if "uid" in row], table)
 
     def test_a_line_of_history_is_read_as_the_rows_are(self) -> None:

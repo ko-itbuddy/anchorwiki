@@ -131,7 +131,7 @@ anc log ask --when 7d
 anc log share <id> --to @team-lessons
 ```
 
-시키지 않아도 수정 요청·반복 실패를 즉시 기록하고, 적은 세션이 스스로 확정하지 못하도록 멀티에이전트 적대적 검증(독립 검토)을 거치며, 교훈을 적은 뒤 코드가 바뀌면 낡았다고 경고합니다. 기존 확정 교훈을 덮어쓰지 않고 `--corrects`로 제안합니다. 자세한 내용: [작업 일지와 교훈](docs/work-log.md)
+시키지 않아도 수정 요청·반복 실패를 즉시 기록하고, 적은 세션이 스스로 확정하지 못하도록 멀티에이전트 적대적 검증(독립 검토)을 거치며, 교훈을 적은 뒤 코드가 바뀌면 낡았다고 경고합니다. 사용자가 적거나 확정한 교훈은 사용자의 말 없이는 뒤집히지 않습니다(`--corrects`와 `--said`). 자세한 내용: [작업 일지와 교훈](docs/work-log.md)
 
 ## 다른 위키·코드 지식 도구와 비교
 
@@ -154,7 +154,7 @@ anc log share <id> --to @team-lessons
 6. [답에 붙는 표시 읽기](docs/guide/badges.md) · 7. [다른 도구에서 옮겨 오기](docs/guide/import-items.md) · 8. [위키 나누기 vs 하나로 묶기](docs/guide/one-wiki-or-many.md)
 9. [작업 일지와 교훈](docs/work-log.md) · 10. [회사 환경·Git 서비스별 보안 설정](docs/guide/company-security.md) · 11. [대용량 파일·클라우드 저장소 (git-annex · S3 · NCP · Drive)](docs/guide/large-files.md)
 
-더 자세한 규격: [자세한 설정](docs/reference.md) · [아키텍처](docs/architecture.md) · [RAG vs CAG vs KAG](docs/rag-vs-cag-vs-kag.md) · [변경 기록](CHANGELOG.md) · [기여하기](CONTRIBUTING.md)
+더 자세한 규격: [자세한 설정](docs/reference.md) · [아키텍처](docs/architecture.md) · [RAG vs CAG vs KAG](docs/rag-vs-cag-vs-kag.md) · [변경 기록](https://github.com/ko-itbuddy/anchorwiki/blob/main/CHANGELOG.md) · [기여하기](CONTRIBUTING.md)
 
 <details>
 <summary><b>필요한 것 · 언어 서버 · 검증 범위</b></summary>
@@ -224,9 +224,9 @@ erDiagram
   }
   evidence {
     text row_key PK "무엇의 근거인지"
+    integer seq PK "몇 번째 근거"
+    text kind "근거의 종류"
     text source FK "어느 소스에서"
-    text locator_json "파일과 줄"
-    text anchor_json "커밋이나 버전, 원문 해시"
   }
   review {
     text row_key PK "무엇을 봤는지"
@@ -241,6 +241,8 @@ erDiagram
 ```
 
 <!-- /tables -->
+
+팩의 종류마다 그 종류의 표가 따로 있어, 종류마다 다른 값은 JSON 한 칸이 아니라 값마다 칸 하나에 둡니다. 팩이 모르는 값은 그런 값을 위한 표에 들어갑니다.
 
 원본은 Git에 저장하는 `dumps/*.sql` 텍스트이고, 검색용 `kb.db`(SQLite)는 각 컴퓨터에서 이 파일로 다시 만듭니다. 원문 전체는 Git에 올라가지 않으며 위치·해시·요약만 공유됩니다.
 

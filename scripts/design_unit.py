@@ -394,7 +394,7 @@ def main(argv: list[str] | None = None) -> int:
     p_url.add_argument("url", help="Figma design/file/board/proto URL")
 
     p_status = sub.add_parser("status", help="Check whether a unit is missing, unchanged, or stale.")
-    add_kb_option(p_status)
+    add_kb_option(p_status, reads=True)
     p_status.add_argument("--source", required=True, help="Registered source name")
     p_status.add_argument("--unit-id", required=True, help="Unit identifier")
     p_status.add_argument("--version", default=None, help="Expected version")
@@ -431,13 +431,13 @@ def main(argv: list[str] | None = None) -> int:
     p_imp.add_argument("--max-px", type=int, default=MAX_UNIT_DIMENSION_PX, help="Max unit width/height px")
 
     p_exp = sub.add_parser("export-bundle", help="Export .unit.md units and cached images as portable bundles.")
-    add_kb_option(p_exp)
+    add_kb_option(p_exp, reads=True)
     p_exp.add_argument("--source", required=True, help="Registered source name")
     p_exp.add_argument("--out", required=True, help="Output bundle root directory")
     p_exp.add_argument("--unit-id", default=None, help="Optional single unit ID to export")
 
     p_lint = sub.add_parser("lint", help="Validate all .unit.md files against kag.yaml conventions and origin_url rules.")
-    add_kb_option(p_lint)
+    add_kb_option(p_lint, reads=True)
     p_lint.add_argument("--source", default=None, help="Optional source name filter")
     p_lint.add_argument("--strict", action="store_true", help="Require configured template H2 sections")
 

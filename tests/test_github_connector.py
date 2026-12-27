@@ -182,6 +182,24 @@ class TestGitHubConnector(unittest.TestCase):
             with self.assertRaises(NotSetUp):
                 empty_conn.current_revision(target)
 
+    def test_only_github_and_the_host_of_this_computer_are_asked(self) -> None:
+        asked: list[tuple[str, str]] = []
+
+        def get(url: str, headers: dict[str, str]) -> dict:
+            asked.append((url, headers["Authorization"]))
+            return {"updated_at": "v1"}
+
+        conn = GitHubConnector(token="invented", http_get_json=get, _probe_gh=False)
+        with mock.patch.dict(os.environ, {"GH_HOST": "git.corp.invalid"}):
+            for address in ("https://git.corp.invalid/o/r/issues/1", "https://www.github.com/o/r/issues/1"):
+                conn.current_revision(conn.parse_target(address))
+            for address in ("https://elsewhere.invalid/o/r/issues/1", "http://github.com.elsewhere.invalid/o/r/issues/1"):
+                with self.assertRaisesRegex(NotSetUp, "GH_HOST"):
+                    conn.current_revision(conn.parse_target(address))
+        self.assertEqual([url for url, _ in asked], [
+            "https://git.corp.invalid/api/v3/repos/o/r/issues/1", "https://api.github.com/repos/o/r/issues/1",
+        ])
+
     def test_list_units_repo_and_single_item(self) -> None:
         fx = self._fixtures()
 
@@ -280,20 +298,21 @@ class TestGitHubPackAndCLI(unittest.TestCase):
     def test_service_refused_on_http_403_and_gh_error(self) -> None:
         import urllib.error
 
+        from kagkit.adapters.connectors import _http
         from kagkit.adapters.connectors._http import ServiceRefused
-        from kagkit.adapters.connectors.github import _default_http_get_json, _default_http_post_json
 
+        conn = GitHubConnector(token="t")
         http_403 = urllib.error.HTTPError("https://api.github.com/repos/octo/demo", 403, "Forbidden", {}, io.BytesIO(b""))
-        with mock.patch("urllib.request.urlopen", side_effect=http_403):
+        with mock.patch.object(_http._OPENER, "open", side_effect=http_403):
             with self.assertRaises(ServiceRefused) as get_cm:
-                _default_http_get_json("https://api.github.com/repos/octo/demo", {})
+                conn._http_get_json("https://api.github.com/repos/octo/demo", {})
             self.assertEqual(get_cm.exception.code, 403)
             self.assertIn("403", str(get_cm.exception))
 
         http_403_post = urllib.error.HTTPError("https://api.github.com/graphql", 403, "Forbidden", {}, io.BytesIO(b""))
-        with mock.patch("urllib.request.urlopen", side_effect=http_403_post):
+        with mock.patch.object(_http._OPENER, "open", side_effect=http_403_post):
             with self.assertRaises(ServiceRefused) as post_cm:
-                _default_http_post_json("https://api.github.com/graphql", {}, {"query": "{ viewer { login } }"})
+                conn._http_post_json("https://api.github.com/graphql", {}, {"query": "{ viewer { login } }"})
             self.assertEqual(post_cm.exception.code, 403)
             self.assertIn("403", str(post_cm.exception))
 

@@ -88,7 +88,8 @@ class TestMoveNamesTheRest(_Wiki):
         note = next(line for line in out.splitlines() if line.startswith("note: the pack 'our-shop'"))
         for block in LATER:
             self.assertRegex(note, rf"(type|relation) {block.partition('.')[2]}\b")
-        self.assertNotIn("source_index", out)
+        said_of_the_pack = "\n".join(line for line in out.splitlines() if not line.startswith("WARN"))  # a warning may list every type there is
+        self.assertNotIn("source_index", said_of_the_pack)
         self.assertRegex(out.splitlines()[-1], r"^all \d+ rows moved$")
         # Whoever copies the lines has all that the pack of the program has.
         said = out[out.index("  add to types.toml:\n"):].splitlines()[1:]

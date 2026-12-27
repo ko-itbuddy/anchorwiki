@@ -166,8 +166,13 @@ def _recover(base: Path, tables: tuple[str, ...], *, own: bool = False) -> None:
     """Finish a committed write, or throw away one that never committed. Caller holds the lock.
 
     `own` is for the write that this process has just staged; any other has to be from this machine."""
+    from kagkit.adapters.codec.sqldump6 import is_sqldump6_table
+
     def ours(name: str | None) -> bool:
-        return name is not None and table_of(name) in tables
+        if name is None:
+            return False
+        tbl = table_of(name)
+        return tbl in tables or is_sqldump6_table(tbl)
 
     journal = _journal_dir(base)
     if not journal.is_dir():
@@ -213,6 +218,35 @@ def _recover(base: Path, tables: tuple[str, ...], *, own: bool = False) -> None:
         _throw_away(base, journal)
 
 
+def _move_order(name: str, data: bytes | None, restores: bool, has_deleted: bool) -> tuple[bool, int, str]:
+    """Crash-safe move order across split `sqldump-6` files.
+
+    Deletes move `deleted_row_field` -> `deleted_row_item` -> `deleted_row` -> other
+    `deleted_row_*` (moves/filled/migrations) -> detail -> core, so no prefix leaves a
+    `deleted_row_item` without fields or a migration/move line without its `deleted_row`.
+    Restores reverse that order: detail -> core -> other `deleted_row_*` -> `deleted_row`
+    -> `deleted_row_item` -> `deleted_row_field`.
+    """
+    from kagkit.domain.model import SIDE_SPECS, TABLE_SPECS
+
+    tbl = table_of(str(name_of(name)))
+    is_unlink = data is None
+    deleting = has_deleted and not restores
+    if tbl == f"{_DELETED}_field":
+        rank = 0 if deleting else 5
+    elif tbl == f"{_DELETED}_item":
+        rank = 1 if deleting else 4
+    elif tbl == _DELETED:
+        rank = 2 if deleting else 3
+    elif tbl.startswith(f"{_DELETED}_"):
+        rank = 3 if deleting else 2
+    elif tbl not in TABLE_SPECS and tbl not in SIDE_SPECS:
+        rank = 4 if deleting else 0
+    else:
+        rank = 5 if deleting else 1
+    return (is_unlink, rank, name)
+
+
 def _replace(
     base: Path, tables: tuple[str, ...], changed: Mapping[str, bytes | None], check: Callable[[Path], None] | None = None,
     known: Mapping[str, str] | None = None, *, restores: bool = False,
@@ -228,7 +262,8 @@ def _replace(
     refuse_while_git_writes(base)
     refuse_lost_lock(base.resolve().parent)
     _refuse_places(base.resolve(), changed)
-    changed = {name: changed[name] for name in sorted(changed, key=lambda name: (changed[name] is None, (table_of(str(name_of(name))) == _DELETED) == restores))}
+    has_deleted = any(table_of(str(name_of(name))) == _DELETED for name in changed)
+    changed = {name: changed[name] for name in sorted(changed, key=lambda name: _move_order(name, changed[name], restores, has_deleted))}
     after = {name: _NONE if data is None else _blob(data) for name, data in changed.items()}
     journal = _journal_dir(base.resolve())
     journal.mkdir(parents=True, exist_ok=(journal / _IDS).is_file())

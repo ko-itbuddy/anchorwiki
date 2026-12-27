@@ -11,7 +11,7 @@ from itertools import product
 NO_LINE = ("line is not canonical single-line INSERT; after a merge that git has stopped, run this: "
            "uv run scripts/migrate.py --merge --kb <dir>")
 ENDING = ".sql"
-IN_PARTS = frozenset({"sqldump-5"})  # the formats whose large tables lie in parts
+IN_PARTS = frozenset({"sqldump-5", "sqldump-6"})  # the formats whose large tables lie in parts
 DEEPEST = 2  # hex digits in the name of a part: 16 parts or 256
 _HEX = "0123456789abcdef"
 

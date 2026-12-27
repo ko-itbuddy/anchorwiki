@@ -5,16 +5,18 @@ from __future__ import annotations
 import json
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
-import tests  # noqa: F401 - settings of its own
+import tests
 from kagkit.adapters.questions_file import QuestionsFile
 from kagkit.adapters.vcs import auto_pull
 from kagkit.application.hygiene_uc import linking
 from kagkit.domain.model import Rows
-from scripts import add_source, check, eval as eval_script, init, record, words
+from scripts import add_source, check, eval as eval_script, init, pack, record, words
 from scripts._wiring import load_kb_context
 from tests.test_map_kb import run as run_script
 
@@ -40,6 +42,9 @@ LAMP_ASKED = ("--say", "shade; paint", "--alone", "because it is the first", "--
 
 class LinkedWhenWritten(unittest.TestCase):
     def setUp(self) -> None:
+        required = mock.patch.object(record, "_not_linked", tests.REFUSAL)
+        required.start()
+        self.addCleanup(required.stop)
         self.tmp = Path(tempfile.mkdtemp()).resolve()
         self.addCleanup(shutil.rmtree, self.tmp, True)
         docs, self.kb = self.tmp / "docs", str(self.tmp / "kb")
@@ -107,27 +112,115 @@ class LinkedWhenWritten(unittest.TestCase):
                                    "--ask", "where does the shade trail")
         self.assertEqual(code, 6, out + err)
         self.assertIn(f"{LAMP} (The lamp paints the shade) came first", err)
+        self.assertIn("Nothing was written", err)
         self.assertIn("stand nowhere in its name, summary or --say: shade, trail", err)
-        said = self.run_(check)[1]
-        self.assertIn("1 of 2 items written by hand are not linked", said)
-        self.assertIn("(question not first 1)", said)
+        self.assertFalse(self.stored(WALK))
+        self.assertNotIn(WALK, self.kept())
 
-    def test_a_call_without_the_new_options_is_stored_and_said_to_be_not_linked(self) -> None:
+    def test_a_row_that_would_not_be_linked_is_refused_and_told_what_to_add(self) -> None:
         code, out, err = self.node(LAMP_ROW, SHADE)
-        self.assertEqual(code, 0, out + err)
-        self.assertIn(f"{LAMP} is stored but not linked: no neighbour, no everyday words, no question", err)
+        self.assertEqual(code, 2, out + err)
+        for said in (f"{LAMP} (The lamp paints the shade) is not stored: no neighbour, no everyday words, no question",
+                     "--alone 'because it is the first item of this wiki'", "--say '", "--ask '"):
+            self.assertIn(said, err)
+        self.assertFalse(self.stored(LAMP))
         self.assertFalse((Path(self.kb) / "questions.jsonl").exists())
 
+        self.assertEqual(self.node(LAMP_ROW, SHADE, *LAMP_ASKED)[0], 0)
+        (Path(self.kb) / "kb.db").unlink(missing_ok=True)  # the items are found in the rows, not in a database built earlier
+        code, out, err = self.node(WALK_ROW, ARM, "--say", "follow")
+        self.assertEqual(code, 2, out + err)
+        self.assertIn("is not stored: no neighbour, no question", err)
+        self.assertIn(f"items found by its words: {LAMP}", err)
+        self.assertIn(LAMP, err)
+        self.assertNotIn("--say '", err)
+        self.assertEqual(self.node(LAMP_ROW, SHADE)[0], 0, "an item that is linked is written again as before")
+
+    def test_a_row_that_is_looked_up_by_its_fields_needs_none_of_them(self) -> None:
+        made = self.tmp / "events"
+        made.mkdir()
+        (made / "pack.toml").write_text('name = "events"\nversion = "0.1.0"\ndescription_ko = "records"\n', encoding="utf-8")
+        types = '[types.event]\nlabel_ko = "event"\nlooked_up_by_fields = true\nfields = { who = "text?" }\n'
+        (made / "types.toml").write_text(types, encoding="utf-8")
+        cited = '[kinds.doc]\nadapter = "doc"\nnode_types = ["event"]\nauthority = 2\nlocator_schema = { doc_id = "text", section = "text", paragraph = "int" }\n'
+        (made / "evidence.toml").write_text(cited, encoding="utf-8")  # or no section of a document can support such a row
+        for given in (("init", "-q"), ("add", "events"), ("-c", "user.name=n", "-c", "user.email=n@example.com",
+                                                           "-c", "commit.gpgsign=false", "commit", "-qm", "pack")):
+            subprocess.run(("git", *given), cwd=self.tmp, check=True)
+        code, out, err = self.run_(pack, "add", str(made), "--apply")
+        self.assertEqual(code, 0, out + err)
+        event = {"id": "event.one", "type": "event", "label": "a request", "summary": "somebody asked", "attrs_json": {},
+                 "origin": "agent", "confidence": "heuristic"}
+        code, out, err = self.node(json.dumps(event), SHADE)
+        self.assertEqual(code, 0, out + err)
+        self.assertNotIn("not linked", out + err)
+        self.assertNotIn("not linked", self.run_(check)[1])
+        code, out, err = self.node(json.dumps(event), SHADE, "--ask", "who paints a shade by itself", "--alone", "a record")
+        self.assertEqual(code, 0, out + err)
+        self.assertIn("was not asked", err)
+        code, out, err = self.node(LAMP_ROW, SHADE)
+        self.assertEqual(code, 2, out + err)
+        self.assertNotIn("looked_up_by_fields", out + err)
+        self.assertNotIn("event.one", err)
+
+    def test_record_started_as_a_process_refuses_too(self) -> None:
+        script = Path(record.__file__)
+        call = [sys.executable, str(script), "node", "--json", LAMP_ROW, "--evidence", SHADE, "--kb", self.kb]
+        done = subprocess.run(call, cwd=script.parents[1], capture_output=True, text=True, encoding="utf-8")
+        self.assertEqual(done.returncode, 2, done.stdout + done.stderr)
+        self.assertIn("is not stored", done.stderr)
+        self.assertFalse(self.stored(LAMP))
+        done = subprocess.run([*call, *LAMP_ASKED], cwd=script.parents[1], capture_output=True, text=True, encoding="utf-8")
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertTrue(self.stored(LAMP))
+
+    def test_a_line_of_a_file_without_them_stops_the_whole_file(self) -> None:
+        file = self.tmp / "rows.jsonl"
+        file.write_text(json.dumps({"table": "node", "row": json.loads(LAMP_ROW), "evidence": [SHADE]}) + "\n", encoding="utf-8")
+        code, out, err = self.run_(record, "many", "--file", str(file))
+        self.assertEqual(code, 2, out + err)
+        for said in ("line 1:", '"say": "', '"ask": "', '"alone": "'):
+            self.assertIn(said, err)
+        self.assertFalse(self.stored(LAMP))
+
+    def test_an_older_row_that_is_not_linked_is_written_again_and_said_to_be_so(self) -> None:
+        with mock.patch.object(record, "_not_linked", lambda *_: ({}, 0)):
+            self.assertEqual(self.node(LAMP_ROW, SHADE)[0], 0)
+        said = f"{LAMP} is stored but not linked: no neighbour, no everyday words, no question"
+        code, out, err = self.node(LAMP_ROW, SHADE)
+        self.assertEqual(code, 0, out + err)
+        self.assertIn(said, err)
+        file = self.tmp / "rows.jsonl"
+        lines = [{"table": "node", "row": json.loads(row), "evidence": [place]} for row, place in ((LAMP_ROW, SHADE), (WALK_ROW, ARM))]
+        file.write_text("\n".join(map(json.dumps, lines)) + "\n", encoding="utf-8")
+        code, out, err = self.run_(record, "many", "--file", str(file))
+        self.assertEqual(code, 2, out + err)
+        self.assertIn("line 2:", err)
+        self.assertNotIn("line 1:", err)
+        file.write_text(json.dumps(lines[0]) + "\n", encoding="utf-8")
+        code, out, err = self.run_(record, "many", "--file", str(file))
+        self.assertEqual(code, 0, out + err)
+        self.assertIn(said, err)
+        self.assertIn("1 of 1 items written by hand are not linked", self.run_(check)[1])
+
+    def test_what_is_kept_of_a_row_that_is_gone_does_not_link_a_new_one(self) -> None:
+        left = {"question": LAMP_QUESTION, "expected": [LAMP], "first": True, "alone": "because it was the first"}
+        (Path(self.kb) / "questions.jsonl").write_text(json.dumps(left) + "\n", encoding="utf-8")
+        code, out, err = self.node(LAMP_ROW, SHADE, "--say", "shade")
+        self.assertEqual(code, 2, out + err)
+        self.assertIn("is not stored: no neighbour, no question", err)
+        self.assertFalse(self.stored(LAMP))
+
     def test_a_relation_that_does_not_fit_writes_nothing(self) -> None:
-        self.assertEqual(self.node(LAMP_ROW, SHADE)[0], 0)
+        self.assertEqual(self.node(LAMP_ROW, SHADE, *LAMP_ASKED)[0], 0)
         code, out, err = self.node(WALK_ROW, ARM, "--to", "contains", LAMP, "--say", "arm", "--ask", "shade arm")
         self.assertEqual(code, 1, out + err)
         self.assertIn("the relation contains:", err)
         self.assertFalse(self.stored(WALK))
-        self.assertFalse((Path(self.kb) / "questions.jsonl").exists())
+        self.assertEqual(list(self.kept()), [LAMP], "the question of the refused row is not kept")
 
     def test_a_relation_and_the_words_go_in_with_the_row(self) -> None:
-        self.assertEqual(self.node(LAMP_ROW, SHADE)[0], 0)
+        self.assertEqual(self.node(LAMP_ROW, SHADE, *LAMP_ASKED)[0], 0)
         decided = json.dumps({"id": "decision.ghost-light", "type": "decision", "label": "Keep the light", "summary": "The light stays on at night.",
                               "attrs_json": {"state": "open", "question": "keep it?", "owner": "maker", "default": "none"},
                               "origin": "agent", "confidence": "heuristic"})
@@ -155,7 +248,7 @@ class LinkedWhenWritten(unittest.TestCase):
         self.assertFalse(self.stored(WALK))
 
         code, out, err = self.node(WALK_SAID, ARM, *said, "--reason", "one is the lamp's work, one the walker's arm")
-        self.assertIn(code, (0, 6, 7), out + err)
+        self.assertIn(code, (0, 7), out + err)
         self.assertTrue(self.stored(WALK))
 
     def test_the_same_thing_goes_into_the_older_row(self) -> None:
@@ -191,7 +284,7 @@ class LinkedWhenWritten(unittest.TestCase):
         self.assertIn("kb/.gitattributes", auto_pull._check_scope(repo, kb, ["kb/.gitattributes"]))
 
     def test_what_a_program_drew_is_never_asked_for_links(self) -> None:
-        self.assertEqual(self.node(LAMP_ROW, SHADE)[0], 0)
+        self.assertEqual(self.node(LAMP_ROW, SHADE, *LAMP_ASKED)[0], 0)
         ctx = load_kb_context(self.kb, sources="skip")
         drawn = Rows.empty()
         drawn.set_table("node", [{**json.loads(WALK_ROW), "attrs_json": "{}", "origin": "extract"}])

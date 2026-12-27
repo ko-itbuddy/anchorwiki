@@ -98,7 +98,7 @@ When it is on, it looks for a new version at most once a day, after an `anc` com
 - It changes nothing while another `anc` command is running. The new version is used from the next command on. It cannot see a script that was started without `anc`, but the new version goes into another folder, so the files of that script do not change.
 - If the new version does not start, you keep the one you had. The version just before stays, older ones are deleted.
 - The next command tells you once what was done, or why it could not be done. `anc self` shows it again.
-- Knowledge bases are not moved or changed. If a new version needs something from you, the [change log](../../../CHANGELOG.md) says so (Korean).
+- Knowledge bases are not moved or changed. If a new version needs something from you, the [change log](https://github.com/ko-itbuddy/anchorwiki/blob/main/CHANGELOG.md) says so (Korean).
 
 If you installed with `git clone` or as a plugin, `anc self` changes nothing. A clone gets new versions with `git pull`, a plugin through the AI tool.
 

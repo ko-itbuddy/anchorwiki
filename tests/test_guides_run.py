@@ -15,6 +15,7 @@ from unittest import mock
 
 import tests
 from kagkit.domain.faults import ChangedMeanwhile
+from kagkit.domain.model import DEFAULT_FORMAT
 from kagkit.ports.rows import Why
 from scripts import check, init
 from scripts._wiring import load_kb_context
@@ -53,7 +54,9 @@ class GuidesTest(PeersCase):
 
     def one(self, line: str) -> str:
         """Runs one line as if it had been typed in the folder of the program, with the folders beside it in a place of its own."""
-        line = line.replace("../", f"{self.tmp.as_posix()}/").replace(f" {self.tmp.as_posix()}/docs ", " ../docs ")  # as seen from the wiki
+        line = line.replace("../", f"{self.tmp.as_posix()}/")
+        for folder in ("docs", "github"):  # the folder of a source is written as seen from the wiki
+            line = line.replace(f" {self.tmp.as_posix()}/{folder} ", f" ../{folder} ")
         line = line.replace(" eval.try.json", f" {self.tmp.as_posix()}/eval.try.json")
         if not (line.startswith("uv run ") or line.startswith("anc ")):
             done = subprocess.run([BASH, "-c", line], capture_output=True, text=True, encoding="utf-8", cwd=self.tmp)
@@ -101,23 +104,31 @@ class GuidesTest(PeersCase):
                 questions = re.search(r"```json\n(\{\n  \"floor\".*?)```", (folder / "update.md").read_text(encoding="utf-8"), re.S)
                 (self.tmp / "eval.try.json").write_text(questions[1], encoding="utf-8")
                 ran, unused = [], set(NOT_RUN)
-                for name in ONE_WIKI:
-                    for block in commands(folder / name):
-                        if any("migrate.py" in line for line in block):
-                            continue  # the test below
-                        if any("add_source.py rules" in line for line in block):  # the reader has written it by now
-                            (self.tmp / "team-wiki" / "docs").mkdir()
-                            (self.tmp / "team-wiki" / "docs" / "orders.md").write_text(document[1], encoding="utf-8")
-                        for line in block:
-                            if why := {part for part in NOT_RUN if part in line}:
-                                unused -= why
-                                continue
-                            if " commit " in line and not self.git("status", "--porcelain"):
-                                continue
-                            said = self.one(line)
-                            ran.append(line)
-                            if "scripts/answer.py" in line and name.startswith("start"):
-                                self.assertIn("orders.md", said)
+                with mock.patch("kagkit.adapters.ci_files.sha256_of_release", return_value="a" * 64):
+                    for name in ONE_WIKI:
+                        for block in commands(folder / name):
+                            if any("migrate.py" in line for line in block):
+                                continue  # the test below
+                            if any("add_source.py rules" in line for line in block):  # the reader has written it by now
+                                (self.tmp / "team-wiki" / "docs").mkdir()
+                                (self.tmp / "team-wiki" / "docs" / "orders.md").write_text(document[1], encoding="utf-8")
+                            if any("add_source.py github" in line for line in block):  # sync above has a placeholder URL, so plant one sample fetched unit
+                                gh_dir = self.tmp / "team-wiki" / "github"
+                                gh_dir.mkdir(exist_ok=True)
+                                shutil.copyfile(
+                                    ROOT / "packs" / "github-projects" / "examples" / "gh-octo-demo-issue-42.unit.md",
+                                    gh_dir / "gh-octo-demo-issue-42.unit.md",
+                                )
+                            for line in block:
+                                if why := {part for part in NOT_RUN if part in line}:
+                                    unused -= why
+                                    continue
+                                if " commit " in line and not self.git("status", "--porcelain"):
+                                    continue
+                                said = self.one(line)
+                                ran.append(line)
+                                if "scripts/answer.py" in line and name.startswith("start"):
+                                    self.assertIn("orders.md", said)
                 self.assertGreaterEqual(len(ran), 12, ran)
                 self.assertEqual(unused, set(), "nothing in the guides is like this any more")
 
@@ -182,7 +193,7 @@ class GuidesTest(PeersCase):
                 self.assertIn("kb/.gitignore", tracked)
                 self.assertEqual(self.git("status", "--porcelain"), "")
                 self.assertTrue((kb / ".state" / "fetch.json").exists())
-                self.assertIn("sqldump-5", (kb / "kb.toml").read_text(encoding="utf-8"))
+                self.assertIn(f'codec = "{DEFAULT_FORMAT}"', (kb / "kb.toml").read_text(encoding="utf-8"))
 
     def test_migrate_takes_what_one_machine_needs_out_of_git(self) -> None:
         (self.tmp / "team-wiki").mkdir()

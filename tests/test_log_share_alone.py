@@ -8,7 +8,8 @@ from unittest import mock
 
 from kagkit.domain.log_lessons import names_a_place
 from kagkit.domain.publicity import Seen
-from scripts import init, log, peers
+from scripts import init, peers
+from scripts.push_check import keep_push_check
 from tests.test_log_write import DAY, WriteCase
 
 
@@ -18,7 +19,7 @@ class TestALessonGoesOn(WriteCase):
         self.mine = self.tmp / "mine"
         self.run_as(0, "--pack", "packs/work-log", "--kb", str(self.mine), "--name", "mine", "--visibility", "private", command=init)
         self.add("lesson", "[shop] 짧았다 -> 더한다 (files: src/refund.py) ^l1")
-        self.enterContext(mock.patch("scripts.log.AnonymousQuestion", side_effect=lambda: mock.Mock(ask=lambda _: self.seen)))
+        self.enterContext(mock.patch("kagkit.adapters.vcs.public_remote.AnonymousQuestion", side_effect=lambda: mock.Mock(ask=lambda _: self.seen)))
         self.seen = Seen(401)
 
     def listed(self, *trust: str) -> None:
@@ -64,7 +65,7 @@ class TestALessonGoesOn(WriteCase):
         for args in (("init", "-q"), ("remote", "add", "origin", "https://git.example.invalid/mine.git")):
             subprocess.run(["git", "-C", str(self.mine), *args], check=True, capture_output=True)
         if check:
-            log.keep_push_check(self.mine)
+            keep_push_check(self.mine)
 
     def test_a_remote_that_only_i_can_read_is_no_question(self) -> None:
         self.with_a_remote()

@@ -50,6 +50,9 @@ def _hook(event: str, args: tuple[Any, ...]) -> None:
 
 sys.addaudithook(_hook)
 
+# A deleted row lies in these files and in no other.
+DELETED = {"deleted_row.sql", *(f"deleted_row_{part}.sql" for part in ("field", "filled", "item", "migration", "move"))}
+
 
 @contextmanager
 def reading(folder: Path) -> Iterator[Counter[str]]:
@@ -152,7 +155,8 @@ class FilesOpened:
     def test_a_write_that_deletes_opens_only_the_deleted_rows(self) -> None:
         with reading(self.kb) as opened:
             self.delete(B)
-        self.assertEqual(set(opened), {"deleted_row.sql"})
+        self.assertIn("deleted_row.sql", opened)
+        self.assertLessEqual(set(opened), DELETED)
 
     def test_a_file_that_a_pull_changed_is_read(self) -> None:
         before = self.question()
@@ -226,11 +230,15 @@ class TestFilesOpenedByCommands(_KB):
 
     def test_a_deletion_and_a_restore_open_the_deleted_rows_alone(self) -> None:
         self.assertEqual(self.opened(delete, X, "--reason", "why", "--apply"), {})  # nothing was deleted before
-        self.assertEqual(set(self.opened(restore, X, "--apply")), {"deleted_row.sql"})
+        restored = set(self.opened(restore, X, "--apply"))
+        self.assertIn("deleted_row.sql", restored)
+        self.assertLessEqual(restored, DELETED)
 
     def test_a_purge_opens_the_deleted_rows_alone(self) -> None:
         self.opened(delete, X, "--reason", "why", "--apply")
-        self.assertEqual(set(self.opened(delete, X, "--purge", "--apply")), {"deleted_row.sql"})
+        purged = set(self.opened(delete, X, "--purge", "--apply"))
+        self.assertIn("deleted_row.sql", purged)
+        self.assertLessEqual(purged, DELETED)
         self.assertNotIn("'x'", "".join(data.decode() for name, data in self.files().items() if name != "deleted_row.sql"))
 
     def test_a_move_of_ids_opens_no_file_and_the_database_follows(self) -> None:

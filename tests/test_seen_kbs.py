@@ -33,7 +33,7 @@ A, B, C = "a" * 32, "b" * 32, "c" * 32
 class _Seen(_Settings):
     def setUp(self) -> None:
         super().setUp()
-        self.enterContext(mock.patch.object(seen_kbs, "_passing", lambda folder: False))  # the tests live among temporary files
+        self.enterContext(mock.patch.object(seen_kbs, "is_temporary", lambda folder: False))  # the tests live among temporary files
 
     def plain(self, place: str, name: str = "shop", kb_id: str = A, more: str = "") -> Path:
         """Only what a KB says about itself, written by hand."""
@@ -115,7 +115,7 @@ class TestNotes(_Seen):
         (self.top / "b" / "kb.toml").write_text('pack = "x"\n', encoding="utf-8")
         note(self.top / "b")  # says no id
         note(self.top / "nowhere")
-        with mock.patch.object(seen_kbs, "_passing", lambda folder: True):
+        with mock.patch.object(seen_kbs, "is_temporary", lambda folder: True):
             note(self.plain("c/passing"))
         self.assertEqual(self.seen(), {})
         self.assertFalse((self.top / "nowhere").exists())

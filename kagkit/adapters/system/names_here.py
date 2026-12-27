@@ -7,6 +7,7 @@ keeps only one of two such names.
 from __future__ import annotations
 
 import os
+import sys
 import unicodedata
 from collections import defaultdict
 from collections.abc import Callable, Iterable
@@ -29,6 +30,12 @@ def windows_forbids(name: str) -> bool:
         part.endswith((" ", ".")) or any(sign in '<>:"|?*\\' or sign < " " for sign in part) or PureWindowsPath(part).is_reserved()
         for part in name.split("/")
     )
+
+
+def one_name(part: str) -> str:
+    """A part of a path as this computer tells one name from another: macOS and Windows take no account of capitals."""
+    part = unicodedata.normalize("NFC", part)
+    return part.casefold() if sys.platform in ("darwin", "win32") else part
 
 
 def folds(tree: Path) -> bool:

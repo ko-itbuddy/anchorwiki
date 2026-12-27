@@ -93,7 +93,7 @@ def _refused(exc: urllib.error.HTTPError) -> ServiceRefused:
     return ServiceRefused(exc.code, f"the service answered {exc.code}: {what}")
 
 
-def _request(url: str, headers: dict[str, str]) -> urllib.request.Request:
+def _request(url: str, headers: dict[str, str], body: bytes | None = None) -> urllib.request.Request:
     """What cannot be sent is refused here, in words that show neither the token nor the address."""
     if not all(value.isascii() and value.isprintable() for value in headers.values()):
         raise NotSetUp("the token holds a sign that no token has, such as a line end: copy it once more and set it again")
@@ -104,7 +104,8 @@ def _request(url: str, headers: dict[str, str]) -> urllib.request.Request:
     if parts.scheme not in ("http", "https") or not parts.hostname:  # the opener would read a file of this computer too
         raise ValueError("the service named a place that is no web address, so it was not opened")
     path, query = (urllib.parse.quote(part, safe=string.punctuation) for part in (parts.path, parts.query))
-    return urllib.request.Request(urllib.parse.urlunsplit(parts._replace(path=path, query=query)), headers=headers, method="GET")
+    address = urllib.parse.urlunsplit(parts._replace(path=path, query=query))
+    return urllib.request.Request(address, data=body, headers=headers, method="GET" if body is None else "POST")
 
 
 def _read(req: urllib.request.Request, timeout: int, max_bytes: int) -> bytes:
@@ -152,6 +153,19 @@ def safe_get_json(
     if not isinstance(answer, dict):
         raise ValueError("the service did not answer with JSON, perhaps with a sign-in page: check the base address and the token")
     return answer
+
+
+def safe_any_json(
+    url: str, headers: dict[str, str], *, body: bytes | None = None, timeout: int = 30, max_bytes: int = MAX_UNIT_IMAGE_BYTES,
+) -> Any:
+    """As `safe_get_json`, for a service that also answers with a list. With `body` the request is a POST, for a query that reads."""
+    data = _read(_request(url, headers, body), timeout, max_bytes)
+    if len(data) > max_bytes:
+        raise ValueError(f"remote JSON payload exceeds max_bytes limit ({max_bytes})")
+    try:
+        return json.loads(data.decode("utf-8"))
+    except ValueError:
+        raise ValueError("the service did not answer with JSON, perhaps with a sign-in page: check the address and the token") from None
 
 
 def safe_get_bytes(

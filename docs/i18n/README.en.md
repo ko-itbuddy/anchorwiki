@@ -131,7 +131,7 @@ anc log ask --when 7d
 anc log share <id> --to @team-lessons
 ```
 
-Agents auto-capture corrections and repeated failures, cannot self-approve their own lessons (multi-agent adversarial verification via independent review or human `confirm`), get warned when referenced files change later, and propose updates via `--corrects` instead of overwriting confirmed rules. See [Work log and self-improving lessons](../guide/en/work-log.md).
+Agents auto-capture corrections and repeated failures, cannot self-approve their own lessons (multi-agent adversarial verification via independent review or human `confirm`), and get warned when referenced files change later. Lessons that the user wrote or confirmed are not overruled without the user's words (`--corrects` with `--said`). See [Work log and self-improving lessons](../guide/en/work-log.md).
 
 ## How AnchorWiki Compares
 
@@ -154,7 +154,7 @@ Agents auto-capture corrections and repeated failures, cannot self-approve their
 6. [Read answer marks](../guide/en/badges.md) · 7. [Import another tool's KB](../guide/en/import-items.md) · 8. [One wiki or many](../guide/en/one-wiki-or-many.md)
 9. [Work log & lessons](../guide/en/work-log.md) · 10. [Company security by Git host](../guide/en/company-security.md) · 11. [Large files (git-annex, S3, NCP, Drive)](../guide/en/large-files.md)
 
-Deep dives: [Reference (KO)](../reference.md) · [Architecture (KO)](../architecture.md) · [RAG vs CAG vs KAG (KO)](../rag-vs-cag-vs-kag.md) · [Changelog](../../CHANGELOG.md) · [Contributing](CONTRIBUTING.en.md)
+Deep dives: [Reference (KO)](../reference.md) · [Architecture (KO)](../architecture.md) · [RAG vs CAG vs KAG (KO)](../rag-vs-cag-vs-kag.md) · [Changelog](https://github.com/ko-itbuddy/anchorwiki/blob/main/CHANGELOG.md) · [Contributing](CONTRIBUTING.en.md)
 
 <details>
 <summary><b>Requirements, Language Servers & Verification Scope</b></summary>
@@ -224,9 +224,9 @@ erDiagram
   }
   evidence {
     text row_key PK "what it backs up"
+    integer seq PK "evidence number"
+    text kind "kind of evidence"
     text source FK "from which source"
-    text locator_json "file and line"
-    text anchor_json "commit or version, text hash"
   }
   review {
     text row_key PK "what was checked"
@@ -241,6 +241,8 @@ erDiagram
 ```
 
 <!-- /tables -->
+
+Each type of a pack has a table of its own, so a value that differs by type stands in a column of its own and not in one JSON column. A value the pack does not know goes into a table for extra fields.
 
 The Git source of truth is sharded `dumps/*.sql` text files; each machine builds local SQLite `kb.db` for fast search. Raw source text is never committed to Git—only locations, hashes, and short summaries.
 

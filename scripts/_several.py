@@ -16,6 +16,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from kagkit.adapters.peers import read_identity, read_list
+from kagkit.adapters.vcs.waiting import note_refusal
 from kagkit.adapters.program import as_commands_for
 from kagkit.adapters.which_kb import ChosenKB, WhichKBError
 from kagkit.domain.answer_schema import AnswerPacket, render_answer_markdown
@@ -101,6 +102,7 @@ def _ask(args: argparse.Namespace, kb: ChosenKB, one: Asked, ask: Ask) -> tuple[
         try:
             code = ask(argparse.Namespace(**vars(args)), kb, kept)
         except SourceUnreachableError as exc:
+            note_refusal(exc)
             code, why = 4, NOT_TRUSTED if isinstance(exc, UntrustedRepositoryError) else SOURCE_NOT_READ
             print(exc)
         except Exception as exc:  # noqa: BLE001 - one damaged KB does not take the answers of the others away

@@ -2,7 +2,7 @@
 
 Stop burning a night's worth of tokens in the wrong direction. Reading **the right lesson first** beats wasting 100k+ tokens repeating last week's mistake overnight.
 
-AnchorWiki records what you did, decided, deferred, wait on, and learned—one line per entry in daily Markdown files—and `anc log index` turns each line into a citable KB row (`file:line` + hash). It uses zero AI and zero network, and works even without Git.
+AnchorWiki records what you did, decided, deferred, wait on, and learned—one line per entry in daily Markdown files—and `anc log` turns each line into a citable KB row (`file:line` + hash). It uses zero AI and zero network, and works even without Git.
 
 ## The 6-Stage Self-Improving Loop
 
@@ -24,18 +24,18 @@ AnchorWiki records what you did, decided, deferred, wait on, and learned—one l
 
 ## Getting Started
 
-The very first entry creates a private KB named `work` at `~/anchorwiki/work` automatically (owner-only permissions on macOS/Linux). To pick a custom folder or name, run `anc log init --kb <dir> --name <name>` in your terminal and answer `y`. Note that `anc log index` appends `^k3f9`-style IDs to the end of lines without one—if another program also reads those Markdown files, run against a copy. On the first index of an existing unnumbered log, `anc log index` stops after printing the affected file and line counts until you pass `--write-ids`.
+The very first entry creates a private KB named `work` at `~/anchorwiki/work` automatically (owner-only permissions on macOS/Linux). To pick a custom folder or name, run `anc log init --kb <dir> --name <name>` in your terminal and answer `y`. The first log is the default one. When there is a default log, this command only takes your yes for a log in that folder and leaves the default as it is: the yes is kept for each log, and lines go into that one only with `--kb`. `--as-default` moves the default, and from then on the lines of all projects go there. Note that `anc log index`, `add` and `learn` append `^k3f9`-style IDs to the end of lines without one—if another program also reads those Markdown files, run against a copy. When more than half of the lines of an existing log have no ID, the first `anc log index` stops after printing the affected file and line counts until you pass `--write-ids`. Until then `add` and `learn` write their line into the file and say that it is not found yet.
 
 ```sh
 anc log add done "[shop] Fix refund window calculation (result: 12 tests pass)"
-anc log index
-anc build --kb @work
 ```
+
+The line is in the KB at once, so the next question finds it.
 
 - Types after `add`: `done`, `decision`, `todo`, `waiting`, `lesson`.
 - Use `--day 2026-12-14` to log an earlier date.
-- You can pass multiple lines at once; if any line is invalid, nothing is written.
-- You may edit daily files under `log/` (for example `2026-12-14.md`) directly in your editor.
+- You can pass multiple lines at once; if any line is invalid, or holds an email address or a phone number, nothing is written.
+- You may edit daily files under `log/` (for example `2026-12-14.md`) directly in your editor; run `anc log index` afterwards.
 
 If the log folder sits inside a Git repository with a remote, every command stops until you confirm in a terminal, and `push_check` is installed automatically to block accidental pushes to public repositories.
 
@@ -114,8 +114,14 @@ anc log lessons --clusters
 - `--clusters` lists files and projects with 3 or more active lessons as candidates to graduate into a rule or skill.
 
 - `learn` indexes immediately, deduplicates near-identical entries in the same project, and refuses lines containing obvious passwords, tokens, emails, or phone numbers.
-- Register local repos once with `anc log repos add ~/code/shop --name shop` so `lessons` warns if the referenced file changed after the lesson was written.
-- Lessons that you keep in a file (`lessons.md`, or one for each month such as `2026-12.md`) are read where they lie: `anc log files add ~/code/shop/.agents/lessons.md --project shop`, or a folder of them, or `--project all`. You say yes once in a terminal, because an AI follows what stands there. The wiki keeps their place and state, not their words. `anc log files list` shows them, and `anc log files remove shop-lessons` ends the reading and leaves the file, the rows and their reviews.
+- Register local repos once with `anc log repos add ~/code/shop --name shop` so `lessons` warns if the referenced file changed after the lesson was written. Without that, or when the registered folder is gone, the answer says that this was not compared and prints the command that registers the clone, also when no lesson fits. Names of files and words are compared either way.
+- Lessons that you keep in a file (`lessons.md`, or one for each month such as `2026-12.md`) are read where they lie: `anc log files add ~/code/shop/.agents/lessons.md --project shop`, or a folder of them, or `--project all`. You say yes once in a terminal, because an AI follows what stands there. The wiki keeps their place and state, not their words. `anc log files list` shows them, and `anc log files remove shop-lessons` ends the reading and leaves the file, the rows and their reviews. From then on a lesson stands in that file alone. The question says how many lines and KB go from the log, and the same yes does it: copies of what the file says leave the day and the wiki, whatever a copying tool added to them (its date, the project as `when`), and lessons of that project that stood only in the log move into the file, with their day; the question shows each of them whole. A lesson with something that a file has no place for, such as a `ticket`, stays in the log, and the reason is told. The days as they were are kept in `.state/log-before-1` of the wiki: to undo it, put a line back into the day and run `restore.py 'node:log.<date>.<id>' --apply --kb @work`; `files remove` names the lines and the command. When copies come back later, the same `files add` asks about those lines alone. Where a line gives another reason or other `files`, or says nearly the same, nothing is deleted: `anc log index` shows the two side by side with the commands that make them one, and `lessons` and `check` count these `open doubles` until then.
+- You may edit the file by hand at any time. `anc check` and `files list` say that it has changed, and `anc log index` reads it again. When you removed a lesson or worded it anew, its old row stays: `index` prints the command that takes it out, and `check` ends with 1 until then.
+- A lesson can carry `held by: <skill>` when a skill or rule says the same. `anc check` names each mark whose skill it did not find among those that the AI tools load: in the home folder, in the project of the file, and in the projects that you registered with `anc log repos add`. Install the skill or correct the mark.
+- From then on `learn` and `add lesson` write the lessons of that project into the registered file and not into the day: in a folder into the file of the month, or into `lessons.md` when that is the only one. They go along when you push the repository of the file. `--corrects <id>` marks a lesson of an AI there with `[overruled by <new id>]`, and only the new one is shown, without waiting for `confirm`. A line with a key that such a file has no place for, such as `check_on` or `ticket`, stays in the day, and so does a lesson learned while the file is not on this computer.
+- A lesson that the user wrote (`· user`) or a person confirmed is not overruled by an AI alone. With `--corrects` only, it stays in force, the new one is marked `[proposed instead of <id>]`, and `lessons` shows the two together. When the user agrees, the AI runs it again with `--said "<what the user said>"`: then the new one holds, and the words stay in its `because:` line with the day. From then on that lesson needs the user's words too. The program cannot know whether the user really said it, so look at the words in the file. A lesson in the log itself is not overruled by `--said`; it needs `confirm`.
+- Let only one program write to a registered file. Stop using any other tool that added lessons to it.
+- Keep the work for one company apart: `anc log apart add ~/office --kb ~/office/log --name office`. Below `~/office`, and in worktrees of clones that lie there, every `anc log` command uses that log. No other log takes a file or a path from there (exit code `4`), and from other folders nothing of it is seen, not even a count. Your lessons for every project can still be read there. Sharing a lesson out of it always asks a person, and so does `anc log apart remove ~/office`. What somebody writes in plain words without a path is not noticed: put names that must not get out into `patterns` of `[personal_data]` in the `kb.toml` of your own log.
 - Collect your own Git commits without network access via `anc log collect --since 2026-12-14 --write`.
 - Share one clean lesson into a private, trusted team wiki (`packs/work-log`) via `anc log share l2x6 --to @team-lessons`.
 

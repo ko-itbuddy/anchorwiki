@@ -72,7 +72,9 @@ class ViewAfterChanges(_KeptCase):
                 kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir), stores=stores, notes=notes, cache=cache, history=make_history(), peers=ctx.peers)
             self.assertEqual(errors, [])
             with closing(sqlite3.connect(notes.path)) as conn:
-                found = sorted(conn.execute("SELECT * FROM finding"))
+                tables = [name for (name,) in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")]
+                self.assertIn("finding_flag", tables)
+                found = {table: sorted(conn.execute(f'SELECT * FROM "{table}"'), key=repr) for table in tables}
             return {"full": everything(view.full.db_path), "current": everything(view.current.db_path), "found": found,
                     "meta": (view.warned, view.addresses, view.links, view.timed, view.groups, view.left_out, view.not_compared)}
 
@@ -158,7 +160,7 @@ class ViewAfterChanges(_KeptCase):
 
     def test_a_damaged_living_database_gives_no_rows(self) -> None:
         self.assertEqual(self.node("a", "one"), 0)
-        place = next(self.machine.glob("views/*/.rows/rows.db"))
+        place = next(self.machine.glob("views/*/.rows/rows-2.db"))
         place.write_bytes(with_a_changed_letter(one_file(place), "sqlite_autoindex_node_1"))
         self.compare("damaged")
 

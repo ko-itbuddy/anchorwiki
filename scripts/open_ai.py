@@ -1,11 +1,13 @@
-"""CLI: anc claude [WIKI] [options...]    opens Claude Code in ~/anchorwiki, or in the folder of the named wiki
+"""CLI: anc claude [WIKI] [options...]    opens Claude Code in ~/anchorwiki
      anc codex  [WIKI] [options...]    the same with Codex
      anc agy    [WIKI] [options...]    the same with Antigravity
 
 ~/anchorwiki gets CLAUDE.md and AGENTS.md with the rules; a file that you changed stays yours. Claude Code gets the
 skills and guards of this program for the one session; Codex and Antigravity have them through their plugin.
 
-WIKI is a name on your list (anc peers list), else a folder in ~/anchorwiki. Every further option goes to the tool as it
+The tool always opens in ~/anchorwiki: the instructions and settings that lie in a wiki, which may come from somebody
+else, are not those of the session. WIKI is a name on your list (anc peers list), else a folder in ~/anchorwiki; the
+session is told that this wiki is meant, and by which `--kb`. Every further option goes to the tool as it
 is; write `--` before a first word that is not an option, so that it is not taken for a wiki. The command ends with the
 exit code of the tool."""
 
@@ -32,6 +34,7 @@ from kagkit.adapters.program import installed_plugins, starter  # noqa: E402
 from kagkit.adapters.projection.plugin_proj import RULES_START, for_plugin  # noqa: E402
 from kagkit.adapters.system.on_path import on_path  # noqa: E402
 from kagkit.adapters.system.processes import changed_by_cmd  # noqa: E402
+from kagkit.adapters.which_kb import kb_of_folder  # noqa: E402
 from kagkit.domain.peers import problem_with  # noqa: E402
 from kagkit.domain.shell_words import quoted  # noqa: E402
 from scripts._output import plain_output  # noqa: E402
@@ -70,41 +73,42 @@ def _prepare(tool: str) -> list[str]:
     return []
 
 
-def _folder(wiki: str) -> Path:
-    """Where the tool is opened."""
-    home = Path.home() / "anchorwiki"
+def _meant(wiki: str) -> str:
+    """What `--kb` gets for the wiki that was named, "" where none was."""
     if not wiki:
-        return home
+        return ""
     if problem := problem_with("name", wiki):
         raise ValueError(f"{problem}; an option of the tool begins with `-`, and `--` goes before other words for it")
+    home = Path.home() / "anchorwiki"
     listed = next((kb for kb in read_list() if kb.name == wiki), None)
     folder = Path(listed.path) if listed else home / wiki
     if not folder.is_dir():
         raise ValueError(f"no wiki called {wiki} is on your list (anc peers list) or in {home}; "
                          "write `--` before a word that is meant for the tool")
-    return folder
+    return f"@{wiki}" if listed else str(kb_of_folder(folder) or folder)
 
 
-def _wikis(folder: Path) -> str:
-    """The wikis of this computer by their names, for the start of the session (`agent-src/hooks/session_start.py`)."""
+def _wikis(wiki: str, kb: str) -> str:
+    """The wiki that is meant and those of this computer by name, for the start of the session (`agent-src/hooks/session_start.py`)."""
+    meant = [f"The wiki meant in this session is {wiki}: give --kb {quoted(kb)} to AnchorWiki commands, unless the user names another."] if kb else []
     try:
-        there = [kb for kb in read_list() if Path(kb.path).is_dir()]
+        there = [each for each in read_list() if Path(each.path).is_dir()]
     except ValueError as exc:  # the tool opens all the same
         print(f"note the wikis of this computer are not told to the session: {exc}", file=sys.stderr)
-        return ""
+        there = []
     if not there:
-        return ""
-    there.sort(key=lambda kb: Path(kb.path) != folder)  # the one of this session is among those that are told
-    lines = [f"- {kb.name}{' (this folder)' if Path(kb.path) == folder else ''}" for kb in there[:_TOLD]]
+        return "\n".join(meant)
+    there.sort(key=lambda each: each.name != wiki)  # the one that is meant is among those that are told
+    lines = [f"- {each.name}{' (meant here)' if each.name == wiki else ''}" for each in there[:_TOLD]]
     more = [f"and {len(there) - _TOLD} more: anc peers list"] if len(there) > _TOLD else []
-    return "\n".join(["AnchorWiki wikis on this computer, for `--kb @<name>`:", *lines, *more])
+    return "\n".join([*meant, "AnchorWiki wikis on this computer, for `--kb @<name>`:", *lines, *more])
 
 
-def _environment(folder: Path) -> dict[str, str]:
+def _environment(wiki: str, kb: str) -> dict[str, str]:
     """What the tool gets. The start file of `anc` names the packages of AnchorWiki for itself; a `uv run` of the
     tool in one of your projects must not use them."""
     env = {name: value for name, value in os.environ.items() if name != _WIKIS}
-    if told := _wikis(folder):
+    if told := _wikis(wiki, kb):
         env[_WIKIS] = told
     own = parser_packages.environment(ROOT)
     if own is not None and env.get("UV_PROJECT_ENVIRONMENT") == str(own):
@@ -112,8 +116,8 @@ def _environment(folder: Path) -> dict[str, str]:
     return env
 
 
-def _run(program: str, options: list[str], folder: Path) -> int:
-    with subprocess.Popen([program, *options], cwd=folder, env=_environment(folder)) as process:
+def _run(program: str, options: list[str], wiki: str, kb: str) -> int:
+    with subprocess.Popen([program, *options], cwd=Path.home() / "anchorwiki", env=_environment(wiki, kb)) as process:
         # Ctrl-C in the terminal reaches both; it is meant for the tool, which decides what it ends.
         before = signal.signal(signal.SIGINT, signal.SIG_IGN)
         try:
@@ -142,13 +146,15 @@ def main(argv: list[str] | None = None) -> int:
                   f"Start {tool} yourself in the folder, or leave the sign out.", file=sys.stderr)
             return 1
         try:
-            folder = _folder(wiki)
+            kb = _meant(wiki)
             own = _prepare(tool)
+            if kb:
+                print(f"note {tool}: opened in {Path.home() / 'anchorwiki'}; the wiki meant there is {wiki} (--kb {quoted(kb)})", file=sys.stderr)
         except (OSError, ValueError) as exc:
             print(f"FAIL {tool} {exc}", file=sys.stderr)
             return 1
     try:
-        return _run(program, [*own, *options], folder)
+        return _run(program, [*own, *options], wiki, kb)
     except OSError as exc:
         with plain_output():
             print(f"FAIL {tool} could not be started: {exc}", file=sys.stderr)

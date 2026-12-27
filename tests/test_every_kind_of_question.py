@@ -57,10 +57,11 @@ ASKED: dict[str, tuple[str, ...]] = {
     "--asc": ("--type", "regulation", "--sort", "updated", "--asc"), "--limit": ("--type", "regulation", "--limit", "1"),
     "--after": ("--type", "regulation", "--limit", "1", "--after", "reg.이용규칙"),
 }
-ONLY = {query: {"--quick": ("--quick",), "--json": ("", "--type", "regulation", "--json")}, answer: {"--format": ("--format", "json"), "--all-rows": ("--all-rows",)}}
+ONLY = {query: {"--quick": ("--quick",), "--json": ("", "--type", "regulation", "--json"), "--relations": ("--json", "--relations")},
+        answer: {"--format": ("--format", "json"), "--all-rows": ("--all-rows",), "--relations": ("--format", "json", "--relations")}}
 # These need a pack with decisions and calculated groups.
 # answer.py searches as query.py does (`query_view`), so a few kinds show what it reads besides.
-OF_ANSWER = {"question", "--include-stale", "--where", "--sort", "--format", "--all-rows", "--plan"}
+OF_ANSWER = {"question", "--include-stale", "--where", "--sort", "--format", "--all-rows", "--relations", "--plan"}
 GROUPED = {"--state": ("--state", "valid"), "--in-force": ("--in-force",), "--group": ("--group", "reading"), "--group-of": ("--group-of", A), "--global": ("--global",),
            "--global-words": ("--global", "--global-words", "read"), "--global-sql": ("--global", "--global-sql", "FILE")}
 # Options that ask nothing of the store, or are asked elsewhere in this file or in test_lookups_use_an_index.py.
@@ -70,6 +71,8 @@ ELSEWHERE = {"--help", "--kb", "--sync", "--debug", "--plan", "--validate-file",
 READ_WHOLE = {
     # The wide search joins every row of the wiki in memory. It is the one search without an index.
     "wide_uc.py search_wide > load_all": {"node", "edge", "chunk", "evidence", "concept", "concept_rel", "term", "node_concept", "chunk_node", "review", "former_name"},
+    # A question by the state of decisions is about all of them, and the table holds what is found of decisions and nothing else.
+    "findings.py every > findings": {"finding_decision"},
 }
 # It measures the answers for the state of all rows, and tries them without the words that the wiki gave itself. Its questions read by index.
 OF_EVAL = {

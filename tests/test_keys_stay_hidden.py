@@ -36,8 +36,8 @@ BOTH = [
 ]
 # The wide search: groups need a grouper, so it is tried with a SELECT only, which reaches the ids, places and words it shows
 ONLY_QUERY = [(Q, "--global", "--global-words", "lamp", "--global-sql", "SELECT"), (Q, "--quick"), (Q, "--quick", "--global", "--global-sql", "SELECT"),
-              (Q, "--json"), ("--plan", "PLAN", "--json"), (Q, "--include-stale", "--json"), (Q, "--source", SOURCE, "--json"), ("--type", "decision", "--json"), ("--deleted", "--json")]
-ONLY_ANSWER = [(Q, "--all-rows"), (Q, "--all-warnings"), (Q, "--in-parts"), (Q, "--in-parts", "--every-passage"), (Q, "--in-parts", "--every-passage", "--source", SOURCE)]
+              (Q, "--json"), (Q, "--json", "--relations"), ("--plan", "PLAN", "--json"), (Q, "--include-stale", "--json"), (Q, "--source", SOURCE, "--json"), ("--type", "decision", "--json"), ("--deleted", "--json")]
+ONLY_ANSWER = [(Q, "--relations", "--format", "json"), (Q, "--all-rows"), (Q, "--all-warnings"), (Q, "--in-parts"), (Q, "--in-parts", "--every-passage"), (Q, "--in-parts", "--every-passage", "--source", SOURCE)]
 LEFT_OUT = {
     "--every-kb": "has a test of its own here",
     "--help": "prints no row", "--debug": "prints nothing; tests/test_debug_log.py looks into the log", "--kb": "added to every call", "--format": "every call runs in both forms", "--validate-file": "reads a file of the user", "--against": "the same",
@@ -120,7 +120,8 @@ class KeysStayHiddenTest(unittest.TestCase):
         key = f"token={LOOSE}"
         i = f"rule.x {key}"
         store = mock.Mock()
-        store.evidence.return_value = [{"source": SOURCE, "locator_json": json.dumps({"path": f"docs {key}"})}]
+        place = [{"source": SOURCE, "locator_json": json.dumps({"path": f"docs {key}"})}]
+        store.evidence_of.side_effect = lambda keys: {row: place for row in keys}
         quick = words_first_uc.Quick(places=((f"file {key}", (i,)),), rows={i: {"id": i, "confidence": "heuristic"}}, status={}, added=(key,), match=key)
         said = words_first_uc.quick_text(store, quick, 5, note=f"why: {key}")
         self.assertIn("[note] why: ", said)

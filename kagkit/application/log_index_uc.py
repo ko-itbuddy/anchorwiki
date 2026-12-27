@@ -35,6 +35,7 @@ from kagkit.domain.log_review import is_line, why_no_ai
 from kagkit.domain.model import Change, Rows, canonical_json, row_pk_tuple
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.redaction import mask_values
+from kagkit.domain.removal import take_out
 from kagkit.domain.row_hash import checked_by_person, compute_row_sha256, latest_verdicts, passed_by_person, refuted_by_person, row_key_for_row
 from kagkit.ports.protocols import DumpCodec, EvidenceAdapter, RowChecker, VersionControl, WorkspaceFS
 
@@ -270,7 +271,7 @@ def index_log(
     refuse_torn(fs, dump_dir)
     with codec.look(dump_dir) as seen:  # git is asked for much here: the change opens after it
         updated, found = _indexed(
-            fs, codec, pack, check_rows, vcs_by_kind, evidence_adapters, seen.everything(),
+            fs, codec, pack, check_rows, vcs_by_kind, evidence_adapters, seen.everything(), seen.deletions().keys(),
             kb_dir=kb_dir, new_id=new_id, look_up=look_up, today=today, write_ids=write_ids, may_be_empty=may_be_empty)
         mark = seen.mark()
     with codec.change(dump_dir) as unit:
@@ -286,6 +287,7 @@ def _indexed(
     vcs_by_kind: dict[str, VersionControl],
     evidence_adapters: dict[str, EvidenceAdapter],
     stored: Rows,
+    deleted: Collection[str],
     *,
     kb_dir: str,
     new_id: Callable[[], str],
@@ -294,7 +296,9 @@ def _indexed(
     write_ids: bool = False,
     may_be_empty: bool = False,
 ) -> tuple[Rows, Indexed]:
-    """(the rows that the log makes of the stored ones, what to tell of it). New ids are written into the files of the log."""
+    """(the rows that the log makes of the stored ones, what to tell of it). New ids are written into the files of the log.
+
+    `deleted`: keys of rows that somebody took out. Their lines still stand there, and are not told as written: no index brings them back."""
     source = source_of(stored, pack)
     folder = resolve_source(source, kb_dir, fs).location
     in_kb = {str(n["id"]) for n in stored.table("node") if n["type"] in TYPES and str(n["id"]).startswith("log.")}
@@ -311,7 +315,8 @@ def _indexed(
     days, lines, wrong = read()
     missing = [line for line in lines if not line.line_id]
     missing_docs = tuple(sorted({line.doc for line in missing}))
-    if not write_ids and not in_kb and lines and len(missing) == len(lines) and (len(missing_docs) >= 2 or len(missing) >= FIRST_BULK_LINES):
+    # The few lines with an id may be those that `add` and `learn` have just written into an older log.
+    if not write_ids and not in_kb and len(missing) * 2 > len(lines) and (len(missing_docs) >= 2 or len(missing) >= FIRST_BULK_LINES):
         raise NeedsIdWrite(len(missing_docs), len(missing), missing_docs)
     taken = ({i.rpartition(".")[2] for i in in_kb} | {x.line_id for day in days for x in day.lines} | {i for day in days for i in day.left_out}) - {""}
     new_ids = _give_ids(fs, folder, log.texts, lines, taken, new_id)
@@ -324,12 +329,13 @@ def _indexed(
     marks, moved = _marks(stored, lines, look_up, today)
     wanted = _wanted(stored, lines, source, evidence, marks)
     changes = [] if stored.get("source", (source["name"],)) else [Change("upsert", "source", source)]
-    added = 0
+    written: list[Drawn] = []
     for item in wanted:
         old, before = stored.get(item.table, row_pk_tuple(item.table, item.row)), evidence.get(item.key, [])
         row_changed = old is None or canonical_json(old) != canonical_json(item.row)
         proof_changed = canonical_json(before) != canonical_json(list(item.evidence))
-        added += row_changed or proof_changed
+        if row_changed or proof_changed:
+            written.append(item)
         if row_changed:
             changes.append(Change("upsert", item.table, item.row))
         if proof_changed:
@@ -344,10 +350,13 @@ def _indexed(
         changes.append(Change("delete", table, row))
 
     updated, result = apply_gateway_changes(stored, changes, pack, check_rows, by_tool=True)
+    if result.ok and (unnamed := _unnamed(updated, {item.key for item in wanted}, str(source["name"]))):
+        updated, result = apply_gateway_changes(updated, unnamed, pack, check_rows, by_tool=True)
     if not result.ok:
         raise CannotIndex(result.error)
     updated, _ = with_blocks(fs, pack, vcs_by_kind, evidence_adapters, updated, kb_dir, [str(source["name"])])
     updated, refusals = codec.screen(updated, stored)
+    left = take_out(updated, deleted)[0] if deleted and written else updated
 
     in_file = {f"log.{doc[:10]}.{i}" for doc, day in zip(docs, days, strict=True) for i in (*day.left_out, *(x.line_id for x in day.lines))}
     unread = tuple(f"log.{doc[:10]}." for doc in log.unread)
@@ -356,9 +365,22 @@ def _indexed(
         names.setdefault(line.project.casefold(), set()).add(line.project)
     return updated, Indexed(
         alike=tuple(sorted(", ".join(sorted(same)) for same in names.values() if len(same) > 1)),
-        lines=len(lines), rows=added, removed=len(unsaid), wrong=tuple(wrong), unread=tuple(log.unread), skipped=tuple(log.skipped),
+        lines=len(lines), rows=sum(left.get(one.table, row_pk_tuple(one.table, one.row)) is not None for one in written), removed=len(unsaid), wrong=tuple(wrong), unread=tuple(log.unread), skipped=tuple(log.skipped),
         new_ids=tuple(new_ids), gone=tuple(sorted(i for i in in_kb - in_file if not i.startswith(unread))),
         refused=tuple(r.format() for r in refusals), kept=tuple(kept), moved=tuple(moved))
+
+
+def _unnamed(rows: Rows, wanted: set[str], source: str) -> list[Change]:
+    """Takes out the projects that no line names and on which nothing hangs. What such a row cites is gone; the next line about it brings it back."""
+    changes: list[Change] = []
+    for row in rows.table("node"):
+        if row["type"] != "project" or row["origin"] != "extract" or (key := row_key_for_row("node", row)) in wanted:
+            continue
+        held = take_out(rows, [key])[1][key].rows
+        proof = held.get("evidence", [])
+        if held.keys() == {"node", "evidence"} and all(one["source"] == source for one in proof):
+            changes += [*(Change("delete", "evidence", one) for one in proof), Change("delete", "node", row)]
+    return changes
 
 
 def _unsaid(stored: Rows, wanted: set[str], here: set[str]) -> tuple[list[tuple[str, dict[str, Any], str]], list[str]]:

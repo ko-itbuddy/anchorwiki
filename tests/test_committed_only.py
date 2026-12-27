@@ -9,6 +9,8 @@ import unittest
 from pathlib import Path
 
 import tests  # noqa: F401 - settings of its own
+from kagkit.adapters.lsp import pool
+from kagkit.domain.left_out import CODE_ENDINGS, LeftOut, in_short
 from scripts import add_source, answer, init, query, update
 from tests.living_codec import passages_here  # noqa: E402
 from tests.test_map_kb import run as run_script
@@ -88,6 +90,26 @@ class NoRemote(Folder):
             said = [line for line in (out + err).splitlines() if "빠졌습니다" in line]
             self.assertEqual(said, ["WARN 커밋 안 된 파일 2개는 빠졌습니다: a.md, new.md"], out + err)
             self.assertNotIn("고친문장", out)
+
+    def test_a_file_that_the_source_would_not_read_is_not_counted(self) -> None:
+        self.edit_without_commit()
+        self.write("photo.png", "x")
+        self.write("run.log", "x")
+        out = self.add()
+        self.assertIn("아직 커밋 안 한 파일은 빠졌습니다, 1개: new.md", out)
+        self.update()
+        _, out, err = run_script(query.main, "반품", "--kb", self.kb)
+        self.assertIn("커밋 안 된 파일 2개는 빠졌습니다: a.md, new.md", out + err)
+
+    def test_what_is_to_commit_is_said_apart_from_what_is_to_push(self) -> None:
+        left = {"docs": LeftOut(changed=("a.md",), new=("new.md",), unpushed=("a.md",))}
+        self.assertEqual(in_short(left), ["커밋 안 된 파일 2개는 빠졌습니다: a.md, new.md",
+                                          "커밋했지만 push 안 한 파일 1개는 빠졌습니다: a.md"])
+        self.assertEqual(in_short({"docs": LeftOut(ignored=3)}), [])
+
+    def test_code_is_read_in_every_language_that_the_map_reads(self) -> None:
+        for suffixes in pool._SUFFIXES.values():
+            self.assertEqual([end for end in suffixes if end not in CODE_ENDINGS], [])
 
     def test_after_the_commit_it_is_read_and_nothing_is_said(self) -> None:
         self.edit_without_commit()

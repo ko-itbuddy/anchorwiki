@@ -101,6 +101,11 @@ class KbCase(unittest.TestCase):
         return self.ok(add_source.main, name, f"../{folder or name}", "--kind", kind, "--branch", branch,
                        "--kb", str(self.kb), *more)
 
+    def printed(self, out: str) -> str:
+        """The command that the note gives."""
+        [line] = [line for line in map(str.strip, out.splitlines()) if line.startswith("uv run scripts/add_source.py ")]
+        return line
+
 
 class TestNote(KbCase):
     def test_sql_files(self) -> None:
@@ -130,10 +135,19 @@ class TestNote(KbCase):
         self.repo("api", {"db/schema.sql": SCHEMA})
         self.assertNotIn(NOT_READ, self.add("api", "--settings", '{"ddl": {"schema": "shop", "dialect": "mysql"}}'))
 
+    def test_what_nothing_reads_and_what_the_map_alone_reads(self) -> None:
+        """The files of tables have been named with the command that has them read; there they are not told as unread once more."""
+        self.repo("api", {"db/schema.sql": SCHEMA, "src/a.test.ts": "it()\n", "guide.adoc": "= Guide\n", "tool.py": "A = 1\n", **CODE})
+        said = ("note api: not read, no rule takes files of these types: .adoc 1, .ts 1; "
+                "read for the map alone (calls, routes, tables), a question does not find other words in them: .ts 1")
+        for more in ((), ("--settings", '{"ddl": {"schema": "shop", "dialect": "mysql"}}')):
+            with self.subTest(settings=more):
+                self.assertEqual([line for line in self.add("api", *more).splitlines() if line.startswith("note api:")], [said])
+
     def test_the_command_keeps_the_settings_that_were_given(self) -> None:
         self.repo("api", {"db/schema.sql": SCHEMA})
         out = self.add("api", "--settings", '{"map": {"prefix": "/v1"}}')
-        settings = shlex.split(out.strip().splitlines()[-1])
+        settings = shlex.split(self.printed(out))
         self.assertEqual(json.loads(settings[settings.index("--settings") + 1]),
                          {"map": {"prefix": "/v1"}, "ddl": {"schema": "<schema>", "dialect": "<mysql or postgres>"}})
 
@@ -151,14 +165,11 @@ class TestNote(KbCase):
     def test_the_printed_command_runs_once_the_two_marks_are_filled(self) -> None:
         self.repo("shop api", {"db/schema.sql": SCHEMA})
         with mock.patch("kagkit.domain.shell_words.on_windows", False):  # so that shlex reads it on every system
-            out = self.add("shop api")
-        line = out.strip().splitlines()[-1].strip()
-        self.assertTrue(line.startswith("uv run scripts/add_source.py "), line)
+            line = self.printed(self.add("shop api"))
         filled = line.replace("<schema>", "shop").replace("<mysql or postgres>", "mysql")
         self.assertNotIn("note:", self.ok(add_source.main, *shlex.split(filled)[3:]))
-        stored = (self.kb / "dumps" / "source.sql").read_text(encoding="utf-8")
-        self.assertIn('"dialect":"mysql"', stored)
-        self.assertEqual(stored.count("VALUES ('shop api'"), 1, stored)  # the same row, not a second one
+        [source] = [row for row in WikiCodec().read(str(self.kb / "dumps")).table("source") if row["name"] == "shop api"]  # the same row, not a second one
+        self.assertEqual(json.loads(source["settings_json"])["ddl"], {"schema": "shop", "dialect": "mysql"})
 
 
 @needs_parsers
@@ -189,7 +200,7 @@ class TestBinding(KbCase):
     def test_from_the_note_to_the_table_that_a_function_changes(self) -> None:
         self.repo("api", {"db/schema.sql": SCHEMA, **ORDER_CODE})
         with mock.patch("kagkit.domain.shell_words.on_windows", False):
-            line = self.add("api").strip().splitlines()[-1]
+            line = self.printed(self.add("api"))
         filled = line.replace("<schema>", "shop").replace("<mysql or postgres>", "mysql")
         self.ok(add_source.main, *shlex.split(filled)[3:])
         self.read()

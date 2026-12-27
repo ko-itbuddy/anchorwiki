@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
-from typing import Any, Container, Iterable
+from typing import Any, Container, Iterable, Mapping
 
 from kagkit.domain.asked_words import Asked
 from kagkit.domain.disclosure import PEER_EVIDENCE, PEER_KIND, RESERVED
@@ -72,6 +72,7 @@ class NodeTypeSpec:
     part: str = ""  # `role`, or what the catalogue of relations says of a type with this name
     original: str = KEEP  # KEEP or FOLLOW
     readable: tuple[str, ...] = ()  # the fields whose text a person reads: `split.py` offers them, and no other by itself
+    looked_up_by_fields: bool = False  # records, read by id and `--where` and never asked for in words: need no links
 
 
 @dataclass(frozen=True)
@@ -321,6 +322,16 @@ def _head_errors(pack: Pack) -> list[str]:
     return [message for wrong, message in checks if wrong]
 
 
+def _field_name_errors(owner: str, fields: Mapping[str, FieldSpec]) -> list[str]:
+    bad: list[str] = []
+    for fname in sorted(fields):
+        if not fname:
+            bad.append(f"{owner} has an empty field name")
+        elif any(ch in fname for ch in ("\n", "\r", "\x00")):
+            bad.append(f"{owner} field {fname!r} cannot contain line breaks or NUL bytes")
+    return bad
+
+
 def _type_errors(pack: Pack) -> list[str]:
     errors = [] if pack.node_types else ["types.toml defines zero node types (empty input)"]
     for tkey, tspec in sorted(pack.node_types.items()):
@@ -330,7 +341,10 @@ def _type_errors(pack: Pack) -> list[str]:
             errors.append(f"node type {tkey!r} has invalid writer {tspec.writer!r}")
         if tspec.original not in VALID_ORIGINALS:
             errors.append(f"node type {tkey!r} has invalid original {tspec.original!r}: {KEEP!r} or {FOLLOW!r}")
+        if not isinstance(tspec.looked_up_by_fields, bool):
+            errors.append(f"node type {tkey!r} has invalid looked_up_by_fields {tspec.looked_up_by_fields!r}: true or false")
         errors += [f"node type {tkey!r} says that {name!r} is readable, which is none of its fields" for name in tspec.readable if name not in tspec.fields]
+        errors += _field_name_errors(f"node type {tkey!r}", tspec.fields)
         errors += [
             f"node type {tkey!r} field {fname!r} has invalid type {fspec.field_type!r}"
             for fname, fspec in sorted(tspec.fields.items()) if fspec.field_type not in VALID_FIELD_TYPES
@@ -343,6 +357,7 @@ def _rel_errors(pack: Pack) -> list[str]:
     for rkey, rspec in sorted(pack.rels.items()):
         if rspec.writer not in VALID_WRITERS:
             errors.append(f"relation {rkey!r} has invalid writer {rspec.writer!r}")
+        errors += _field_name_errors(f"relation {rkey!r}", rspec.fields)
         errors += [
             f"relation {rkey!r} field {fname!r} must be one of {', '.join(f'{kind}?' for kind in sorted(VALID_FIELD_TYPES))}: no relation has to have it"
             for fname, fspec in sorted(rspec.fields.items()) if fspec.required or fspec.field_type not in VALID_FIELD_TYPES]

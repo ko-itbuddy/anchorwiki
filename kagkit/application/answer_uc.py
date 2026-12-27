@@ -14,6 +14,7 @@ from kagkit.application.missed_uc import note_missed
 from kagkit.application.missing_text_uc import missing_texts
 from kagkit.application.parts_uc import waiting
 from kagkit.application.passage_dates_uc import passage_dates
+from kagkit.application.relations_uc import Dates, relations_of_found
 from kagkit.application.running_uc import beside_rows
 from kagkit.application.source_dates_uc import chunk_as_cited, date_citations
 from kagkit.application.sources import all_but, own_sources, resolve_source
@@ -40,6 +41,7 @@ from kagkit.domain.answer_lines import (
 )
 from kagkit.domain.answer_schema import (
     AnswerPacket,
+    CitedFact,
     build_answer_packet,
     not_covered,
     passages_in_answer,
@@ -286,6 +288,17 @@ def _with_answer_tail(
     return AnswerOutcome(True, 0, packet=packet, result=result.outcome.result)
 
 
+def _relations_said(
+    view: CheckedView, result: ViewQuery, pack: Pack, facts: Sequence[CitedFact], dates: Dates, all_relations: bool,
+) -> tuple[Mapping[str, Any], ...]:
+    """Of what the question calls by name; with `all_relations` of every other item that the answer holds, too."""
+    if not all_relations:
+        return tuple(result.relations)
+    named = {str(one.get("id")) for one in result.relations}
+    rest = list(dict.fromkeys(f.id for f in facts if f.node_type != "chunk" and f.id not in named))
+    return (*result.relations, *relations_of_found(view, result.store, pack, rest, result.outcome, dates))
+
+
 @in_step("answer")
 def produce_answer(
     *,
@@ -323,6 +336,7 @@ def produce_answer(
     folders: PeerKB | None = None,
     originals: OpenOriginals | None = None,
     all_warnings: bool = False,
+    all_relations: bool = False,  # of every item of the answer, not only of what the question calls by name
     values: Callable[[], AskedValues] | None = None,
 ) -> AnswerOutcome:
     """Answer from an in-memory view of the KB. Dumps are never written; `stores` hold the view."""
@@ -368,7 +382,7 @@ def produce_answer(
     warnings[at:at] = _of_rows(view, result, packet, said, all_warnings)
     packet = replace(
         packet, beside=result.beside, links=tuple(links), links_left_out=more_links, filter=tuple(f.to_dict() for f in qres.filtered),
-        relations=tuple(result.relations), breaks=tuple(result.breaks), values=tuple(result.values), result=qres.result, missing=tuple(qres.missing), stands=tuple(qres.stands), near=tuple(qres.near),
+        relations=_relations_said(view, result, pack, packet.facts, lambda keys: dates_of(view, codec, dump_dir, keys, clock.now()), all_relations), breaks=tuple(result.breaks), values=tuple(result.values), result=qres.result, missing=tuple(qres.missing), stands=tuple(qres.stands), near=tuple(qres.near),
         left_out=qres.left_out, edges_left_out=qres.edges_left_out, leads_left_out=qres.leads_left_out,
         about=(*about_the_search(qres, passages), *about()), warnings=tuple(dict.fromkeys(warnings)),
         missing_text=missing_texts(codec, dump_dir, where.sources),

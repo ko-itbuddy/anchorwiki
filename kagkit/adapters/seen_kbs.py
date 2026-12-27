@@ -13,7 +13,6 @@ import json
 import os
 import re
 import stat
-import tempfile
 import time
 import tomllib
 from collections.abc import Iterator
@@ -24,7 +23,9 @@ from typing import TextIO
 from kagkit.adapters.system.any_link import is_link
 from kagkit.adapters.cache._paths import default_cache_dir
 from kagkit.adapters.peers import replace_file
+from kagkit.adapters.system.names_here import one_name
 from kagkit.adapters.system.owner import belongs_to_me
+from kagkit.adapters.system.passing_places import is_temporary
 from kagkit.adapters.vcs.trust import make_settings_dir, only_mine, settings_dir
 from kagkit.adapters.codec.on_disk import files_in
 from kagkit.domain.links import stored_address
@@ -81,11 +82,6 @@ def _who(kb: Path) -> Identity | None:
     return who if who.id and data.get("cache") != "null" else None  # "null": this KB leaves nothing on the computer
 
 
-def _passing(folder: Path) -> bool:
-    """Below the folder for temporary files."""
-    return any(folder.is_relative_to(Path(top).resolve()) for top in (tempfile.gettempdir(), "/tmp"))
-
-
 def _read(file: Path) -> SeenKB | None:
     try:
         seen = SeenKB(**json.loads(file.read_text(encoding="utf-8")))
@@ -109,7 +105,7 @@ def _usable() -> bool:
 def _note(kb: Path, how: str) -> bool:
     """Whether something new was written."""
     who = _who(kb)
-    if who is None or not str(kb).isprintable() or _passing(kb):
+    if who is None or not str(kb).isprintable() or is_temporary(kb):
         return False
     old = _read(_file(kb))
     if old and (old.id, old.name, old.visibility) == (who.id, who.name, who.visibility):
@@ -258,6 +254,29 @@ def _repository(kb: Path) -> tuple[Path, Path, Path]:
         if (git / "commondir").is_file():
             shared = (git / _first_line(git / "commondir")).resolve()
     return top, git, shared
+
+
+def places_of(path: Path) -> tuple[tuple[str, tuple[str, ...]], ...]:
+    """Where a folder or file is, for comparing what two sources read: on this computer, links followed, and in its repository,
+    which a clone, its worktrees and another clone of the same address name alike. Read from files; no git runs, nothing is asked."""
+
+    def parts(of: Path) -> tuple[str, ...]:
+        return tuple(map(one_name, of.parts))
+
+    real = Path(os.path.realpath(path))
+    found = [("", parts(real))]
+    try:
+        top, _, shared = _repository(real if real.is_dir() else real.parent)
+    except (*_PROBLEMS, StopIteration):
+        return tuple(found)
+    try:
+        with _ordinary(shared / "config") as config:
+            url = _origin(config.read())
+    except _PROBLEMS:
+        url = ""
+    space = stored_address(url).casefold() or "/".join(parts(shared))
+    found.append((space, parts(real.relative_to(top))))
+    return tuple(found)
 
 
 def repository_of(kb: Path) -> tuple[str, str | None]:

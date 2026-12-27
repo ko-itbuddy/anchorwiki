@@ -13,8 +13,9 @@ def ten_screens(tracking: str = "지금 위치") -> Invented:
     save = ("저장", "/api/save")
     shop.code("Refund.tsx", "환불 신청", buttons=(("환불하기", "/api/refunds"),))
     shop.screen("refund", "환불", "환불 신청", "환불하기", "저장", drawn_by="Refund.tsx")
-    shop.code("OrderDetail.tsx", "주문 상세", buttons=(save,))
-    shop.screen("order", "Order detail", "주문 상세", "저장", drawn_by="OrderDetail.tsx")
+    # A route with a parameter; another file only goes there.
+    shop.code("OrderDetail.tsx", "주문 상세", buttons=(save,), address="/orders/{}")
+    shop.screen("order", "주문 한 건", "주문 상세", "저장", "/orders/:id", drawn_by="OrderDetail.tsx")
     shop.code("Tracking.tsx", "배송 조회", "지금 위치")
     shop.screen("tracking", "배송", "배송 조회", tracking, drawn_by="Tracking.tsx")
     # Two screens of one name, in two files of one name, with one title.
@@ -35,7 +36,7 @@ def ten_screens(tracking: str = "지금 위치") -> Invented:
     shop.screen("login", "Login", "안내", "저장")
     # A screen without code, and code without a screen.
     shop.screen("gift", "선물 포장", "리본 고르기", "저장")
-    shop.code("Statistics.tsx", "하루 매출", buttons=(save,))
+    shop.code("Statistics.tsx", "하루 매출", buttons=(save,), opens=(("주문 보기", "/orders/{}"),))
     return shop
 
 

@@ -20,6 +20,7 @@ from scripts._python import stop_if_too_old  # noqa: E402
 stop_if_too_old("delete", packages=True)  # before an import that such a Python cannot do
 
 from kagkit.application.build_uc import build_kb  # noqa: E402
+from kagkit.adapters.cache.left_text import day_and_size, older_copies  # noqa: E402
 from kagkit.application.removal_uc import Removal, delete_rows, list_deletions, purge_rows  # noqa: E402
 from kagkit.domain.redaction import mask_values  # noqa: E402
 from kagkit.domain.row_time import shown  # noqa: E402
@@ -44,7 +45,7 @@ OUT_OF_REACH = (
 
 def forget_copies(ctx: KBContext, built: bool) -> int:
     """Clears what this computer keeps of the KB beside its dumps; the store was built anew just before."""
-    left = [f"{what} in the cache folder of this user" for what in clear_copies(ctx, always=True)[1]]
+    left = [f"{what} in the cache folder of this user" for what in clear_copies(ctx, always=True, former=True)[1]]
     if not built:
         left.append("the search database of this KB: run build.py")
     if left:
@@ -52,6 +53,16 @@ def forget_copies(ctx: KBContext, built: bool) -> int:
         return 1
     print("cleared on this computer: the dumps, the search database, the kept answers and the kept excerpts")
     return 0
+
+
+def _name_backups(ctx: KBContext) -> None:
+    """They hold what stood in the wiki then, and a purge deletes none of them."""
+    if not (copies := older_copies(ctx.kb_dir)):
+        return
+    print(f"{len(copies)} backup(s) and recovery copies of an earlier state may still hold the text, and this command deletes none of them:")
+    for path in copies:
+        print(f"  {path} ({day_and_size(path)})")
+    print("They are the only way back to the state before a migration or a repair. clear_old_text.py --backups-too asks a person whether they may go")
 
 
 def tell(ctx: KBContext, done: Removal, name: str, words: tuple[str, str, str]) -> int:
@@ -78,7 +89,7 @@ def tell(ctx: KBContext, done: Removal, name: str, words: tuple[str, str, str]) 
         print(f"ok {name} preview: nothing was written; the same command with --apply does it")
         return 0
     ctx = with_texts_to_build(ctx)
-    built = build_kb(ctx.codec, ctx.store, ctx.clock, str(ctx.dump_dir), ctx.pack)
+    built = build_kb(ctx.codec, ctx.store, ctx.clock, str(ctx.dump_dir), ctx.pack, personal=ctx.cfg.personal)
     if not built.ok:
         print(f"FAIL {name} the rows are written, but the store was not built: {'; '.join(built.errors or [])}", file=sys.stderr)
         return 1
@@ -151,6 +162,7 @@ def main(argv: list[str] | None = None) -> int:
         if done.applied:
             code = max(code, forget_copies(ctx, built=code == 0))
         if done.ok:
+            _name_backups(ctx)
             print(OUT_OF_REACH)
         return code
     return tell(ctx, done, "delete", ("would delete", "deleted", "with it:"))

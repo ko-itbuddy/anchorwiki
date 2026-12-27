@@ -733,7 +733,7 @@ class TestHookFile(PushCase):
         git_facts.forget()
         found, = doctor._push_check(self.kb, "shop")
         self.assertEqual((found.state, "could not be looked at" in found.said, "not accepted" in found.said), ("wrong", True, True), found)
-        self.assertRegex(found.do, r"^uv run scripts/trust\.py --kb \S")
+        self.assertRegex(found.do, r" trust --kb \S")
         self.assertIn("could not be looked at", push_check.missing_push_check(self.kb))
         for problem in (RuntimeError("no git; really"), OSError("gone")):
             with self.subTest(problem=problem), mock.patch.object(push_check.GitPushHook, "state", side_effect=problem):

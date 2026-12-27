@@ -59,6 +59,7 @@ def _node_type(key: str, raw: Table) -> NodeTypeSpec:
         role=str(raw.get("role", "")),
         original=str(raw.get("original", KEEP)),
         readable=_words(raw, "readable", f"types.toml [types.{key}]"),
+        looked_up_by_fields=raw.get("looked_up_by_fields", False),  # what is not true or false, the lint of the pack names
     )
 
 

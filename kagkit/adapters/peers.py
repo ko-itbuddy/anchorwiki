@@ -19,12 +19,11 @@ from typing import TYPE_CHECKING, Any
 from kagkit.adapters.cache._paths import default_cache_dir
 from kagkit.adapters.cache.kept_facts import KeptFacts
 from kagkit.adapters.cache.view_cache import FolderViewCache
-from kagkit.adapters.codec.deletions import TABLE as DELETIONS
-from kagkit.adapters.codec.sqldump import Apart, parse_line
+from kagkit.adapters.codec.sqldump import Apart
 from kagkit.adapters.system.file_lock import take_lock
 from kagkit.adapters.own_source import OwnSource, address_marks, addresses_of, folders_of
 from kagkit.adapters.state_lock import state_lock
-from kagkit.adapters.vcs.git_env import run_git, stream_git
+from kagkit.adapters.vcs.git_env import run_git
 from kagkit.adapters.vcs.inside import refuse_kb_link
 from kagkit.adapters.vcs.trust import make_settings_dir, only_mine, settings_dir, shown
 from kagkit.domain.disclosure import (
@@ -46,16 +45,14 @@ from kagkit.domain.model import TABLE_ORDER, Rows
 from kagkit.domain.lesson_files import LESSONS, NOT_PRIVATE
 from kagkit.domain.peers import PRIVATE, PUBLIC, Identity, ListedKB, identity_of, identity_problems, problem_with
 from kagkit.domain.redaction import Refusal, describe
-from kagkit.domain.removal import Deletions, Held
+from kagkit.domain.removal import Held
 from kagkit.domain.repository import not_known_public, repository_in
 from kagkit.domain.shell_words import in_powershell, quoted
-from kagkit.domain.table_files import in_git
 from kagkit.domain.telling import Facts, by_hand_among, facts_of, phrases_in, texts_of, told, written_by_hand
 
 if TYPE_CHECKING:
     from kagkit.adapters.store.apart import StoredApart
 
-_ADDED = re.compile(rb'[ +]*\+(?=INSERT INTO "([a-z_]+)" )')
 _TABLE = re.compile(r"(?m)^[ \t]*\[[ \t]*kb[ \t]*\][ \t]*(?:#.*)?$")
 
 
@@ -299,48 +296,37 @@ class PeersOfThisMachine:
             said += f"; {looked}"
         return problems, said, cut
 
+    def _without_history(self, git_answers: bool) -> bool:
+        """No repository, or a branch without a commit. Where git fails for another reason nothing is known of the history."""
+        if git_answers:
+            return run_git(self._kb_dir, ["symbolic-ref", "--quiet", "HEAD"]).returncode == 0
+        return not any(os.path.lexists(folder / ".git") for folder in (self._kb_dir, *self._kb_dir.parents))
+
     def _in_history(self, claimed: dict[str, tuple[str, str]], public: Collection[str]) -> tuple[list[str], str, bool, dict[str, tuple[str, str]]]:
         """Names, and addresses not known to be public, that once stood in the dumps: with the repository they reach everyone who can clone it."""
         shallow = run_git(self._kb_dir, ["rev-parse", "--is-shallow-repository"], text=True)
+        not_read: tuple[list[str], str, bool, dict[str, tuple[str, str]]] = (
+            ["the git history of the dumps could not be read to its end"], "history not read", False, {})
         if shallow.returncode or run_git(self._kb_dir, ["rev-parse", "--quiet", "HEAD"]).returncode:
-            return [], "no git history to look at", False, {}
+            return ([], "no git history to look at", False, {}) if self._without_history(shallow.returncode == 0) else not_read
         ids = {p.id.encode(): p.name for p in self._closed}
-        seen: dict[str, str] = {}  # name -> the latest commit that brought it
-        tells: dict[str, str] = {}
-        kept: dict[str, str] = {}  # source with an address that was not known to be public -> the latest commit
-        earlier: dict[str, set[tuple[str, str]]] = {}
-        files = [f"dumps/{place}" for table in (*TABLE_ORDER, DELETIONS) for place in in_git(table)]
-        commit = ""
-        with stream_git(self._kb_dir, ["log", "-p", "--cc", "--no-color", "--no-renames", "--format=%x01%H", "HEAD", "--", *files]) as log:
-            for line in log.out:
-                if line.startswith(b"\x01"):
-                    commit = line[1:11].decode("ascii")
-                    continue
-                if not (added := _ADDED.match(line)):
-                    continue
-                for peer_id in ids:
-                    if peer_id in line:
-                        tells.setdefault(ids[peer_id], commit)
-                if b"kb" in line or b"repository" in line:
-                    for table, row in _old_rows(line[added.end() :], added.group(1).decode("ascii")):
-                        for name in peers_named(table, row):
-                            seen.setdefault(name, commit)
-                        if table == "source":
-                            for name, address in not_known_public([row]).items():
-                                if address not in public:
-                                    kept.setdefault(name, commit)
-                            for name, claim in claims([row]).items():
-                                earlier.setdefault(name, set()).add(claim)
-            if log.failed:
-                return ["the git history of the dumps could not be read to its end"], "history not read", False, {}
+        from kagkit.adapters.peer_history import look_through  # only a wiki that others may read asks this
+
+        told = look_through(self._kb_dir, ids, public)
+        if told.broken:
+            return not_read
         # A public KB that is no longer linked was named rightly at the time.
-        once = {name: next(iter(said)) for name, said in earlier.items() if len(said) == 1}
+        once = {name: next(iter(said)) for name, said in told.claims.items() if len(said) == 1}
         problems = [
             f"commit {at} in the git history names the knowledge base {shown(name)}, and {why}"
-            for name, at in seen.items() if (why := why_closed(name, {**once, **claimed}, self.known))
+            for name, at in told.names.items() if (why := why_closed(name, {**once, **claimed}, self.known))
         ]
-        problems += [f"commit {at} in the git history holds the id of the knowledge base {name}" for name, at in tells.items()]
-        problems += [f"commit {at} in the git history keeps the address of the repository of source {shown(name)}, which is not known to be public" for name, at in kept.items()]
+        problems += [f"commit {at} in the git history holds the id of the knowledge base {name}" for name, at in told.ids.items()]
+        problems += [f"commit {at} in the git history keeps the address of the repository of source {shown(name)}, which is not known to be public" for name, at in told.addresses.items()]
+        if told.unread:
+            file, at = next(iter(told.unread.items()))
+            more = f" and {len(told.unread) - 1} more file(s)" if len(told.unread) > 1 else ""
+            return problems, f"git history NOT looked through whole: something in {file} of commit {at}{more} cannot be read by this version", True, once
         if shallow.stdout.strip() != "false":
             return problems, "git history NOT looked through: shallow clone (in GitHub Actions: fetch-depth: 0)", True, once
         return problems, "git history looked through for names", False, once
@@ -416,21 +402,6 @@ class PeersOfThisMachine:
 
 def _shown_key(key: RowKey) -> str:
     return shown(f"{key[0]}:{'|'.join(map(str, key[1]))}")
-
-
-def _old_rows(statement: bytes, table: str) -> list[tuple[str, dict[str, Any]]]:
-    """The row as some version wrote it, the ones in a deletion, or none when it cannot be read."""
-    try:
-        row = parse_line(statement.decode("utf-8").rstrip("\r\n"), table)
-        rows = [(table, row)]
-        if table == DELETIONS:
-            rows = [(t, r) for _, tables in Deletions([row]).held() for t, items in tables.items() for r in items]
-            rows.append(("review", {"row_key": row["row_key"]}))  # the key names a KB also when a purge took the rest
-        for one in rows:
-            peers_named(*one)
-    except (ValueError, KeyError, TypeError, AttributeError, IndexError):
-        return []
-    return rows
 
 
 def _as_it_is(entry: ListedKB) -> Peer:

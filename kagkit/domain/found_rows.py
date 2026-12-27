@@ -44,6 +44,7 @@ class QueryOutcome:
     body_at: int = 0  # the line of `rendered_text` where the rows begin
     stands: list[dict[str, Any]] = field(default_factory=list)  # which words stand where, when no place holds them all
     only_parts: dict[str, list[str]] = field(default_factory=dict)  # word of `missing` -> its parts, which stand here in different places
+    nowhere: list[str] = field(default_factory=list)  # other words of the question that stand nowhere here; only said, nothing is decided by them
     spelled: dict[str, list[str]] = field(default_factory=dict)  # name of the question -> how it is written here
     similar: dict[str, list[str]] = field(default_factory=dict)  # name of the question that is not here -> other names that hold its words
     # Rows that only unreviewed everyday words lead to. No part of the answer: everything above is the same without them.

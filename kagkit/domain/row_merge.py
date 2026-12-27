@@ -18,7 +18,7 @@ from kagkit.domain.removal import Deletions, take_out
 from kagkit.domain.passage_time import passage_lines
 from kagkit.domain.row_hash import compute_row_sha256, content_key, key_as_said
 from kagkit.domain.row_time import SINCE, TIMED_TABLES, by_key, settle, times_of
-from kagkit.domain.row_uids import NUMBERED, key_of, older, settle_lines, told_as
+from kagkit.domain.row_uids import NUMBERED, key_of, older, one_row_each, settle_lines, told_as
 from kagkit.domain.stale_note import note_lines
 from kagkit.domain.stored_tables import NAMED, REFERENCES
 from kagkit.domain.writer_rules import GAP
@@ -368,7 +368,9 @@ def _one_of_both(table: str, one: Held, two: Held) -> list[Held] | None:
         rows, uids = settle_lines(table, [one[0], two[0]], [one[1], two[1]])
     except ValueError:
         return None
-    return list(zip(rows, uids, strict=True)) if len(rows) == 1 else None
+    if len(rows) == 1 or (table in NUMBERED and one[0]["row_key"] != two[0]["row_key"] and len(rows) == 2):
+        return list(zip(rows, uids, strict=True))
+    return None
 
 
 def _lines_of_deletions(bases: Sequence[Side], sides: Mapping[str, Side], chosen: Mapping[str, str]) -> list[Row]:
@@ -414,6 +416,13 @@ def join(bases: Sequence[Side], ours: Side, theirs: Side, chosen: Mapping[str, s
     for table, held in work.rows.items():
         settled = settle_lines(table, [row for row, _ in held.values()], [uid for _, uid in held.values()])
         rows[table] = sorted(zip(*settled, strict=True), key=lambda x: row_pk_tuple(table, x[0]))
+    raw_rows = {table: [r for r, _ in held] for table, held in rows.items()}
+    raw_uids = {table: [u for _, u in held] for table, held in rows.items()}
+    if one_row_each(raw_rows, raw_uids):
+        rows = {
+            table: sorted(zip(raw_rows[table], raw_uids[table], strict=True), key=lambda x: row_pk_tuple(table, x[0]))
+            for table in TABLE_ORDER
+        }
     lines[TIME] = _times([line for side in (ours, theirs) for line in side.lines[TIME]], rows)
     left = [] if work.open else _left_out(work, rows, work.hidden)
     return Joined(rows, lines, dict(sorted(work.open.items())), frozenset(work.asked), left)

@@ -15,6 +15,7 @@ import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
+from typing import TextIO
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -25,7 +26,8 @@ for place in (str(ROOT), str(ROOT / "tests")):
 import tests  # noqa: E402, F401 - settings of its own
 from tests.links_here import LINKS, NO_LINKS  # noqa: E402
 from test_fresh_read import commit_push, git  # noqa: E402
-from test_untrusted_folders import LINE, Case  # noqa: E402
+from test_untrusted_folders import Case, lines_of  # noqa: E402
+from test_terminal import typed_bytes  # noqa: E402
 
 from kagkit.adapters.peers import write_list  # noqa: E402
 from kagkit.adapters.vcs import git_env, trust as trust_list  # noqa: E402
@@ -57,13 +59,26 @@ class TestTrust(Case):
         git(self.user, "config", "core.sshCommand", "ssh -i deploy")
         self.list.unlink()  # the same KB on another machine
 
+    def test_what_cannot_be_read_is_asked_again_and_what_was_accepted_stays(self) -> None:
+        code, said = self.answer(stdin=typed_bytes(b"y", b"\xe3", "ㅛ".encode()))  # then the input ends
+        self.assertEqual((code, said.count("Not understood"), len(self.lines())), (4, 2, 1), said)
+
+    def test_on_the_numbered_screen_all_accepts_what_is_shown_and_y_nothing(self) -> None:
+        code, said = self.answer(args=("--also", str(self.kb)), stdin=typed_bytes(b"\xe3", "ㅛ".encode(), b"y"))
+        self.assertEqual((said.count("Not understood"), self.lines()), (2, []), said)
+        self.assertIn("type all for the 3 thing(s) above", said)
+        code, said = self.answer(args=("--also", str(self.kb)), stdin=typed_bytes(b"y", b"all"))
+        self.assertEqual((code, len(self.lines())), (0, 3), said)
+
     def lines(self) -> list[str]:
         return self.list.read_text(encoding="utf-8").splitlines() if self.list.exists() else []
 
-    def answer(self, *typed: str, args: tuple[str, ...] = (), stdin: io.StringIO | None = None) -> tuple[int, str]:
+    def answer(self, *typed: str, args: tuple[str, ...] = (), stdin: TextIO | None = None) -> tuple[int, str]:
         out = Screen()
         given = stdin or Typed("".join(f"{x}\n" for x in typed))
-        with mock.patch.object(sys, "stdin", given), redirect_stdout(out), redirect_stderr(out):
+        with mock.patch.object(sys, "stdin", given), redirect_stdout(out), redirect_stderr(out), mock.patch.dict(os.environ):
+            for of_a_session in ("CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID", "ANTIGRAVITY_CONVERSATION_ID"):
+                os.environ.pop(of_a_session, None)  # the user in a terminal of their own
             code = trust.main(["--kb", str(self.kb), *args])
         return code, out.getvalue()
 
@@ -74,14 +89,15 @@ class TestTrust(Case):
             with self.subTest(command):
                 done = self.cli(command, *args)
                 self.assertEqual(done.returncode, 4, done.stderr)
-                self.assertEqual(len(set(LINE.findall(done.stderr))), len(LINE.findall(done.stderr)))
-                self.assertEqual(len(LINE.findall(done.stderr)), 3, done.stderr)
+                self.assertEqual(len(set(lines_of(done.stderr))), len(lines_of(done.stderr)))
+                self.assertEqual(len(lines_of(done.stderr)), 3, done.stderr)
                 self.assertIn("core.sshcommand", done.stderr)
-                self.assertLess(done.stderr.index("scripts/trust.py --kb"), done.stderr.index("trusted-folders.txt"))
+                self.assertIn(" trust --kb ", done.stderr)
+                self.assertNotIn("trusted-folders.txt", done.stderr)
                 self.assertNotIn("[load]", done.stdout)
         known = subprocess.run(["git", "cat-file", "-e", newer], cwd=self.user, capture_output=True, check=False)
         self.assertNotEqual(known.returncode, 0, "nothing was fetched")
-        for line in LINE.findall(done.stderr):
+        for line in lines_of(done.stderr):
             self.accept(f"  {line}")
         self.ok("query", "words")
 
@@ -105,7 +121,7 @@ class TestTrust(Case):
 
     def test_without_a_terminal_nothing_is_written(self) -> None:
         code, said = self.answer(stdin=io.StringIO("y\ny\ny\n"))
-        self.assertEqual((code, len(LINE.findall(said)), self.lines()), (4, 3, []), said)
+        self.assertEqual((code, len(lines_of(said)), self.lines()), (4, 3, []), said)
         self.answer("y", "y", "y")
         before = self.lines()
         self.assertEqual(self.answer(args=("--remove", str(self.user)), stdin=io.StringIO())[0], 4)
@@ -136,7 +152,8 @@ class TestTrust(Case):
                 done = self.cli(command, *args)
                 self.assertEqual(done.returncode, 4, done.stderr)
                 self.assertIn("Nothing was fetched", done.stderr)
-                self.assertLess(done.stderr.index("scripts/trust.py --kb"), done.stderr.index("trusted-folders.txt"))
+                self.assertIn(" trust --kb ", done.stderr)
+                self.assertNotIn("trusted-folders.txt", done.stderr)
         code, said = self.answer("y", "y", "y", "y")
         self.assertEqual((code, said.count("[y/N]")), (0, 4), said)
         self.assertLess(said.index("snapshots is a link"), said.index("outside its own repository"))
@@ -350,7 +367,7 @@ class TestTrust(Case):
         also = ("--also", str(b), str(c))
         code, said = self.answer(args=also, stdin=io.StringIO("1 2 3\n"))
         self.assertEqual((code, self.lines()), (4, before), said)  # no terminal, no person
-        for typed in ("", "y", "all", "1 99", "0", "-1", "1-3"):
+        for typed in ("", "y", "all 1", "1 99", "0", "-1", "1-3"):
             with self.subTest(typed):
                 code, said = self.answer(typed, args=also)
                 self.assertEqual((code, self.lines()), (4, before), said)

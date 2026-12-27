@@ -38,6 +38,9 @@ class InMemoryKnowledgeStore:
     def evidence_of(self, row_keys: Collection[str]) -> dict[str, list[dict[str, Any]]]:
         return {key: self.evidence(key) for key in row_keys}
 
+    def older_texts(self, ids: Collection[str], is_right: Any) -> dict[str, str]:
+        return {}
+
     def rebuild(self, rows: Rows, pack: Any, fingerprint: str) -> None:
         self._rows = rows.copy()
         self._fp = fingerprint

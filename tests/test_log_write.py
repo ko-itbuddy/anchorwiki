@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from dataclasses import replace
 from datetime import date
 from pathlib import Path
 from unittest import mock
@@ -20,6 +21,7 @@ if str(ROOT) not in sys.path:
 
 import tests  # noqa: E402, F401 - settings of its own
 from kagkit.adapters.fs import LocalFS  # noqa: E402
+from kagkit.adapters.own_log import read_own_log, write_own_log  # noqa: E402
 from kagkit.adapters.peers import read_identity, read_list  # noqa: E402
 from kagkit.adapters.which_kb import read_defaults  # noqa: E402
 from kagkit.domain.log_lines import placed  # noqa: E402
@@ -283,6 +285,69 @@ class LogThere(WriteCase):
         self.run_as(0, "init", typed="y\n")
 
 
+class TestTheDefaultLog(LogThere):
+    """The default log takes the lines of every project. A yes to a log inside a repository with a remote is for that log alone."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.repository = self.tmp / "repository"
+        subprocess.run(["git", "init", "-q", str(self.repository)], check=True)
+        subprocess.run(["git", "-C", str(self.repository), "remote", "add", "origin", "https://example.com/x.git"], check=True)
+        self.theirs = self.repository / "log-of-shop"
+
+    def told(self, *more: str, typed: str = "y\ny\n", expected: int = 0) -> str:
+        return self.run_as(expected, "init", "--kb", str(self.theirs), "--name", "shop-log", *more, typed=typed)
+
+    def lines(self, kb: Path) -> str:
+        day = kb / "log" / f"{DAY}.md"
+        return day.read_text(encoding="utf-8") if day.exists() else ""
+
+    def test_a_yes_to_another_log_leaves_the_default_as_it_is(self) -> None:
+        out = self.told()
+        self.assertIn("Your default log stays work; lines go into this one only with --kb.", out)
+        self.assertNotIn("lines of all projects", out)
+        self.assertIn("as shop-log; your default log stays work; next: ", out)
+        self.assertEqual(read_own_log().kb, "work")
+        for number in range(2):  # in turns, and nobody is asked again
+            self.add("done", f"[shop] mine {number}")
+            self.add("done", f"[shop] theirs {number}", "--kb", str(self.theirs))
+        self.assertEqual((self.lines(self.kb).count("mine"), self.lines(self.kb).count("theirs")), (2, 0))
+        self.assertEqual((self.lines(self.theirs).count("mine"), self.lines(self.theirs).count("theirs")), (0, 2))
+
+    def test_without_the_yes_the_refusal_says_what_the_command_does(self) -> None:
+        self.told(typed="y\nn\n", expected=4)
+        self.assertFalse(self.theirs.exists())
+        self.run_as(0, "--pack", "packs/work-log", "--kb", str(self.theirs), "--name", "shop-log", "--visibility", "private", command=init)
+        out = self.run_as(4, "add", "done", "[shop] x", "--kb", str(self.theirs))
+        self.assertIn("The yes is for this log alone, and your default log stays work. Ask the user", out)
+        self.told()
+        self.run_as(0, "add", "done", "[shop] x", "--kb", str(self.theirs))
+
+    def test_the_default_moves_only_with_its_own_option(self) -> None:
+        self.told()
+        out = self.told("--as-default", typed="y\n")  # the remotes were agreed to already
+        self.assertIn("The default log changes from work to shop-log.\n", out.partition("[y/N]")[0].splitlines(keepends=True)[0])
+        self.assertIn("The lines of all projects go there", out)
+        self.assertNotIn("on this computer only", out)
+        self.assertIn("it is the default log now, before it was work", out)
+        self.add("done", "[shop] theirs")
+        self.assertIn("theirs", self.lines(self.theirs))
+        self.run_as(0, "init", "--as-default", typed="y\n")
+        self.assertEqual(read_own_log().kb, "work")
+        self.add("done", "[shop] theirs too", "--kb", str(self.theirs))  # its yes stays with it
+        self.add("done", "[shop] mine")
+        self.assertIn("mine", self.lines(self.kb))
+
+    def test_the_yes_of_an_older_version_is_for_its_default_log(self) -> None:
+        self.told("--as-default")
+        own = read_own_log()
+        self.assertEqual((own.kb, bool(own.remotes), own.agreed), ("shop-log", True, ()))  # as 0.8.3 writes it
+        subprocess.run(["git", "-C", str(self.repository), "remote", "add", "second", "https://example.com/y.git"], check=True)
+        self.add("done", "[shop] x", expected=4)
+        write_own_log(replace(own, kb="work"))  # the default is another one: a yes for one log is none for the next
+        self.add("done", "[shop] x", "--kb", str(self.theirs), expected=4)
+
+
 class TestAdd(LogThere):
     def test_outside_a_terminal_a_line_is_by_an_agent(self) -> None:
         self.add("done", "[shop] 고침 (result: 됨)", "- [shop] 또 고침", "[shop] 셋 (by: agent)")
@@ -343,6 +408,33 @@ class TestAdd(LogThere):
             self.run_as(1, "add", "done", "[shop] 고침", "--day", "2026-12-21")
             self.run_as(2, "add", "done", "[shop] 고침", "--day", "12/14")
         self.assertEqual([p.name for p in (self.kb / "log").iterdir()], ["2026-12-20.md"])
+
+    def test_the_next_question_finds_it(self) -> None:
+        out = self.add("decision", "[shop] 기린은 이레를 기다린다 ^d1", "[shop] 코끼리는 하루를 기다린다 ^d2")
+        self.assertIn("ok log add: 2 lines in 2026-12-14.md:4, 5 (d1, d2), found from now on\n", out)
+        self.assertNotIn("WARN", self.run_as(0, "ask", "기린"))
+        self.assertIn("nothing to change", self.run_as(0, "index"))
+
+    def test_ids_are_asked_for_in_pieces_and_none_is_forgotten(self) -> None:
+        self.add("done", "[shop] one ^a1", "[shop] two ^a2", "[shop] three ^a3")
+        ctx, there = load_kb_context(str(self.kb), sources="skip"), [f"log.2026-12-14.a{n}" for n in (1, 2, 3)]
+        with mock.patch.object(log, "ROWS_AT_ONCE", 2):
+            self.assertTrue(log._stored(ctx, there))
+            self.assertFalse(log._stored(ctx, [*there, "log.2026-12-14.b1"]))
+
+    def test_older_lines_without_an_id_are_changed_only_after_a_yes(self) -> None:
+        text = "## 한 일\n" + "".join(f"- [shop] 옛일 {n}\n" for n in range(30))
+        self.day.write_text(text, encoding="utf-8")
+        for given in (("add", "done", "[shop] 고침 ^a1", "--day", DAY), ("learn", "짧았다", "먼저 시험한다", "--project", "shop", "--when", "x")):
+            with self.subTest(given[0]):
+                out = self.run_as(0, *given)
+                self.assertIn("not found before", out)
+                self.assertIn("--write-ids: that writes an id behind 30 older lines in 1 file", out)
+        self.run_as(4, "index")
+        self.assertTrue(self.day.read_text(encoding="utf-8").startswith(text))
+        self.assertEqual(self.grades(), {})
+        self.run_as(0, "index", "--write-ids")
+        self.assertEqual(len(self.grades()), 32)
 
     def test_what_somebody_writes_meanwhile_stays(self) -> None:
         self.day.write_text("## 한 일\n- [shop] 하나 ^a1\n", encoding="utf-8")
@@ -505,8 +597,7 @@ class TestShare(WriteCase):
         self.day.write_text("## 한 일\n- [shop] 번호 없는 기존 줄\n", encoding="utf-8")
         out = self.add("done", "[shop] 새로 추가한 줄")
         self.assertIn("새로 추가한 줄", out)
-        # `add` alone leaves the existing unnumbered line untouched; `learn` runs `index` afterwards.
-        self.assertIn("- [shop] 번호 없는 기존 줄\n", self.day.read_text(encoding="utf-8"))
+        self.assertRegex(self.day.read_text(encoding="utf-8"), r"- \[shop\] 번호 없는 기존 줄 \^[a-z0-9]{4}\n")
         learn_out = self.run_as(0, "learn", "같은 실수", "먼저 확인한다", "--project", "shop", "--when", "수정 전")
         self.assertIn("ok log learn:", learn_out)
         self.assertIn("번호 없는 기존 줄", self.day.read_text(encoding="utf-8"))

@@ -15,7 +15,7 @@ import tests  # noqa: E402, F401 - settings of its own
 from kagkit.adapters.evidence.code_adapter import CodeEvidenceAdapter  # noqa: E402
 from kagkit.adapters.evidence.doc_adapter import DocEvidenceAdapter  # noqa: E402
 from kagkit.domain.pack_schema import ChunkerRule  # noqa: E402
-from kagkit.domain.pieces import cut_elsewhere, links_now, not_replaced, number_repeats, of_unread, rule_of, same_cut  # noqa: E402
+from kagkit.domain.pieces import cut_elsewhere, links_now, not_replaced, number_repeats, of_unread, rule_of, same_cut, types_no_rule_takes  # noqa: E402
 from kagkit.ports.protocols import CodeEvidence  # noqa: E402
 
 
@@ -61,6 +61,14 @@ class StoredPiecesTest(unittest.TestCase):
     def test_only_the_adapter_for_code_says_where_definitions_begin(self) -> None:
         self.assertIsInstance(CodeEvidenceAdapter(), CodeEvidence)
         self.assertNotIsInstance(DocEvidenceAdapter(), CodeEvidence)
+
+
+class TypesNotReadTest(unittest.TestCase):
+    def test_the_files_that_no_rule_takes_are_counted_by_their_ending(self) -> None:
+        paths = ["a.py", "b.yaml", "c/d.YAML", "e.json", "Makefile", ".env", "docs/x.md"]
+        self.assertEqual(types_no_rule_takes(paths, ["*.py", "docs/*.md"]), ".yaml 2, no ending 2, .json 1")
+        self.assertEqual(types_no_rule_takes(paths, ["*.py", "docs/*.md"], shown=1), ".yaml 2, 2 more endings 3")
+        self.assertEqual(types_no_rule_takes(["a.py"], ["*.py"]), "")
 
 
 if __name__ == "__main__":

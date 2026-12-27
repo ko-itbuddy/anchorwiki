@@ -36,15 +36,27 @@ class Invented:
         if drawn_by:
             self.truth[view] = new_id("module", "web", drawn_by)
 
-    def code(self, path: str, *titles: str, buttons: tuple[tuple[str, str], ...] = ()) -> None:
-        self._node(new_id("module", "web", path), "module", path, {"path": path, **({"titles": json.dumps(titles)} if titles else {})},
+    def code(
+        self, path: str, *titles: str, buttons: tuple[tuple[str, str], ...] = (), words: tuple[str, ...] = (), address: str = "",
+        opens: tuple[tuple[str, str], ...] = (),
+    ) -> None:
+        """`buttons`: (word, API address) of a button that asks; `words`: what other buttons say; `address`: the one the app
+        registers the component under; `opens`: (word, address of another screen) of a button that goes there."""
+        self._node(new_id("module", "web", path), "module", path, {"path": path, **({"titles": json.dumps(titles)} if titles else {}), **({"buttons": json.dumps(words)} if words else {})},
                    "web", {"path": path, "line": 5, "line_end": 5})
         name = path.rpartition("/")[2].partition(".")[0]
         component = new_id("function", "web", path, name)
         self._node(component, "function", name, {"path": path, "symbol": name}, "web", {"path": path, "line": 2, "line_end": 40})
-        for text, address in buttons:
-            route = new_id("route", "api", f"POST {address}")
-            self._node(route, "route", address, {"method": "POST", "path": address}, "web", {"path": "server.js", "line": 1, "line_end": 1})
+        if address:
+            screen = new_id("route", "web", f"SCREEN {address}")
+            self._node(screen, "route", address, {"method": "SCREEN", "path": address}, "web", {"path": "app.tsx", "line": 1, "line_end": 1})
+            self.tables["edge"].append({"src": screen, "rel": "routes", "dst": component, "origin": "extract", "confidence": TOOL_CHECKED})
+            self._proof(f"edge:{screen}|routes|{component}", "web", {"path": "app.tsx", "line": 3, "line_end": 3})
+        asked = [(text, "POST", "api", to) for text, to in buttons] + [(text, "SCREEN", "web", to) for text, to in opens]
+        for text, method, source, to in asked:
+            route = new_id("route", source, f"{method} {to}")
+            if f"node:{route}" not in {e["row_key"] for e in self.tables["evidence"]}:
+                self._node(route, "route", to, {"method": method, "path": to}, "web", {"path": "server.js", "line": 1, "line_end": 1})
             self.tables["edge"].append({"src": component, "rel": "requests", "dst": route, "origin": "extract", "confidence": TOOL_CHECKED})
             self._proof(f"edge:{component}|requests|{route}", "web", {
                 "path": path, "line": 9, "line_end": 9, "said": [{"path": path, "text": text}]})

@@ -1,0 +1,343 @@
+"""Opt-in, zero-API-key post-update repair via an explicitly named local AI CLI.
+
+The opt-in switch lives exclusively on this computer (`settings_dir() / "auto-repair.toml"`),
+never in a git-tracked file such as `kb.toml`. There is no vendor fallback: the user names
+`claude` explicitly when turning it on (`codex` is deferred from 0.9.0 because `workspace-write`
+with `-C`/`--add-dir` cannot bind it strictly to `anc` gateway commands). The child process runs
+in a fixed AnchorWiki folder (`work_dir`) with `--permission-mode dontAsk`, path-scoped read tools
+limited to the wiki and its registered local source folders, and its own process group so timeouts
+kill the whole tree. Recursion is blocked by `ANCHORWIKI_REPAIR_RUNNING=1`.
+"""
+
+from __future__ import annotations
+
+import os
+import subprocess
+import tempfile
+import tomllib
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+
+from kagkit.adapters.reader.config import load_models_config
+from kagkit.adapters.system.on_path import on_path
+from kagkit.adapters.system.processes import end_with_children, own_group
+from kagkit.adapters.vcs.trust import make_settings_dir, settings_dir
+from kagkit.domain.shell_words import quoted
+
+_CONFIG_NAME = "auto-repair.toml"
+_RUNNING_ENV = "ANCHORWIKI_REPAIR_RUNNING"
+# Only CLIs that can be strictly bound to path-scoped reads and `anc` gateway commands without bypass flags.
+# Codex is excluded in 0.9.0 (`workspace-write` + `-C`/`--add-dir` lets it write outside the gateway).
+VALID_CLIS: tuple[str, ...] = ("claude",)
+
+_CLAUDE_TOOLS = "Read,Grep,Glob,Bash,Agent"
+_CLAUDE_ALLOWED_BASH: tuple[str, ...] = (
+    "Bash(anc review *)",
+    "Bash(anc record *)",
+    "Bash(anc map *)",
+    "Bash(anc words *)",
+    "Bash(anc promote *)",
+    "Bash(anc build *)",
+    "Bash(anc cache prune *)",
+    "Bash(anc check *)",
+    "Bash(uv run scripts/review.py *)",
+    "Bash(uv run scripts/record.py *)",
+    "Bash(uv run scripts/map.py *)",
+    "Bash(uv run scripts/words.py *)",
+    "Bash(uv run scripts/promote.py *)",
+    "Bash(uv run scripts/build.py *)",
+    "Bash(uv run scripts/cache.py prune *)",
+    "Bash(uv run scripts/check.py *)",
+)
+
+
+def _path_rule(tool: str, root: Path | str) -> str:
+    """Format a Claude Code permission rule scoped strictly below `root`."""
+    norm = Path(root).resolve().as_posix().strip("/")
+    return f"{tool}(//{norm}/**)"
+
+
+def _claude_allowed_tools(kb_dir: Path, source_roots: Sequence[Path | str] = ()) -> str:
+    roots: list[Path] = []
+    seen: set[str] = set()
+    for raw in (kb_dir, *source_roots):
+        resolved = Path(raw).resolve()
+        key = str(resolved)
+        if key not in seen:
+            seen.add(key)
+            roots.append(resolved)
+    rules: list[str] = []
+    for tool in ("Read", "Grep", "Glob"):
+        for root in roots:
+            rules.append(_path_rule(tool, root))
+    rules.append("Agent")
+    rules.extend(_CLAUDE_ALLOWED_BASH)
+    return ",".join(rules)
+
+# (argv, stdin_text, env, cwd, timeout_seconds) -> (returncode, stdout, stderr)
+Runner = Callable[[list[str], str, dict[str, str], str, int], tuple[int, str, str]]
+
+
+@dataclass(frozen=True)
+class AutoRepairConfig:
+    path: str
+    cli: str
+    model: str = ""
+
+
+@dataclass(frozen=True)
+class AutoRepairResult:
+    ran: bool
+    ok: bool
+    cli: str = ""
+    model: str = ""
+    exit_code: int = 0
+    timed_out: bool = False
+    note: str = ""
+
+
+def _config_path() -> Path:
+    return settings_dir() / _CONFIG_NAME
+
+
+def _toml_str(value: str) -> str:
+    import json
+
+    return json.dumps(value, ensure_ascii=False)
+
+
+def _read_entries() -> list[AutoRepairConfig]:
+    path = _config_path()
+    if not path.exists():
+        return []
+    try:
+        data = tomllib.loads(path.read_text(encoding="utf-8"))
+    except (OSError, tomllib.TOMLDecodeError) as exc:
+        raise ValueError(f"cannot read {path}: {exc}") from exc
+    if "wikis" not in data:
+        return []
+    entries = data["wikis"]
+    if not isinstance(entries, list):
+        raise ValueError(f"invalid {path}: 'wikis' must be a list")
+    out: list[AutoRepairConfig] = []
+    for idx, item in enumerate(entries, start=1):
+        if not isinstance(item, dict):
+            raise ValueError(f"invalid {path}: entry {idx} must be a table")
+        if item.get("enabled") is not True:
+            continue
+        raw_path = item.get("path")
+        if not isinstance(raw_path, str) or not raw_path.strip():
+            raise ValueError(f"invalid {path}: entry {idx} is missing 'path'")
+        cli = str(item.get("cli") or "").strip().lower()
+        if cli not in VALID_CLIS:
+            raise ValueError(
+                f"invalid {path}: entry {idx} must name cli in ({', '.join(VALID_CLIS)}); got {cli!r}"
+            )
+        model = str(item.get("model") or "").strip()
+        out.append(AutoRepairConfig(str(Path(raw_path).resolve()), cli, model))
+    return out
+
+
+def _write_entries(entries: list[AutoRepairConfig]) -> None:
+    make_settings_dir()
+    target = _config_path()
+    blocks: list[str] = []
+    for entry in sorted(entries, key=lambda e: e.path):
+        lines = [
+            "[[wikis]]",
+            f"path = {_toml_str(entry.path)}",
+            "enabled = true",
+            f"cli = {_toml_str(entry.cli)}",
+        ]
+        if entry.model:
+            lines.append(f"model = {_toml_str(entry.model)}")
+        blocks.append("\n".join(lines) + "\n")
+    fd, tmp_name = tempfile.mkstemp(prefix=".auto-repair-", dir=target.parent)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as handle:
+            handle.write("\n".join(blocks))
+        os.chmod(tmp_name, 0o600)
+        os.replace(tmp_name, target)
+    except BaseException:
+        Path(tmp_name).unlink(missing_ok=True)
+        raise
+
+
+def list_auto_repair() -> list[AutoRepairConfig]:
+    return sorted(_read_entries(), key=lambda e: e.path)
+
+
+def auto_repair_config(kb_dir: Path | str) -> AutoRepairConfig | None:
+    key = str(Path(kb_dir).resolve())
+    return next((e for e in _read_entries() if e.path == key), None)
+
+
+def is_auto_repair_enabled(kb_dir: Path | str) -> bool:
+    return auto_repair_config(kb_dir) is not None
+
+
+def set_auto_repair(kb_dir: Path | str, enabled: bool, *, cli: str = "", model: str = "") -> None:
+    key = str(Path(kb_dir).resolve())
+    current = [e for e in _read_entries() if e.path != key]
+    if enabled:
+        chosen = cli.strip().lower()
+        if chosen not in VALID_CLIS:
+            raise ValueError(f"unsupported cli {cli!r}; explicitly name one of: {', '.join(VALID_CLIS)}")
+        current.append(AutoRepairConfig(key, chosen, model.strip()))
+    _write_entries(current)
+
+
+def _mid_tier_model(cli: str, repo_root: Path | None) -> str:
+    cfg = load_models_config(repo_root)
+    if cli == "claude":
+        plugin_cfg = cfg.get("claude_plugin") or {}
+        return str(plugin_cfg.get("fast_model") or cfg.get("claude", {}).get("strong_model") or "sonnet")
+    raise ValueError(f"unsupported cli {cli!r}; expected one of: {', '.join(VALID_CLIS)}")
+
+
+def _resolve_cli(cli: str) -> str | None:
+    if cli not in VALID_CLIS:
+        raise ValueError(f"unsupported cli {cli!r}; explicitly name one of: {', '.join(VALID_CLIS)}")
+    return cli if on_path(cli) is not None else None
+
+
+def _build_command(
+    cli: str,
+    model: str,
+    prompt: str,
+    work_dir: Path,
+    kb_dir: Path,
+    source_roots: Sequence[Path | str] = (),
+) -> tuple[list[str], str]:
+    del work_dir
+    if cli == "claude":
+        return [
+            "claude",
+            "-p",
+            "--model",
+            model,
+            "--permission-mode",
+            "dontAsk",
+            "--tools",
+            _CLAUDE_TOOLS,
+            "--allowedTools",
+            _claude_allowed_tools(kb_dir, source_roots),
+        ], prompt
+    raise ValueError(f"unsupported cli {cli!r}; only {', '.join(VALID_CLIS)} is supported in 0.9.0")
+
+
+def _default_runner(argv: list[str], stdin_text: str, env: dict[str, str], cwd: str, timeout: int) -> tuple[int, str, str]:
+    exe = on_path(argv[0])
+    if exe is None:
+        return 127, "", f"{argv[0]} is not on PATH"
+    try:
+        proc = subprocess.Popen(
+            [exe, *argv[1:]],
+            cwd=cwd,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            env=env,
+            **own_group(),
+        )
+    except OSError as exc:
+        return 127, "", str(exc)
+    try:
+        out_b, err_b = proc.communicate(input=stdin_text.encode("utf-8"), timeout=timeout)
+        return proc.returncode, out_b.decode("utf-8", errors="replace"), err_b.decode("utf-8", errors="replace")
+    except subprocess.TimeoutExpired:
+        end_with_children(proc)
+        return 124, "", f"{argv[0]} timed out after {timeout} s (process group ended)"
+
+
+def build_repair_prompt(kb_dir: Path, *, stale: int, fillable_gaps: int, waiting_words: int = 0) -> str:
+    kb_resolved = str(kb_dir.resolve())
+    kb_q = quoted(kb_resolved)
+    lines = [
+        f"Repair ONLY the AnchorWiki knowledge base at {kb_q}. Use gateway commands (`anc`) only; never edit dumps directly.",
+        f"Pending counts from `anc update`: stale_evidence={stale}, fillable_map_gaps={fillable_gaps}, waiting_words={waiting_words}.",
+    ]
+    if stale > 0:
+        lines.append(
+            f"1. Run anc review changed --kb {kb_q}. Compare `then` and `now` for each row. "
+            "Repair `still_true`, `says_something_else`, and `stands_elsewhere` rows with `anc record` using real cited evidence. "
+            "NEVER run `anc delete` on `no_longer_true` rows and do not guess when `then` is empty or ambiguous."
+        )
+    if fillable_gaps > 0:
+        lines.append(
+            f"2. Run anc map --kb {kb_q} --gaps --fillable. Fill only gaps whose target is decided by cited code lines; "
+            "leave ambiguous or unsupported gaps open."
+        )
+    if waiting_words > 0:
+        lines.append(
+            f"3. Run anc words --kb {kb_q} --ask FIRST. It sends words to the Jev API ONLY when this user enabled "
+            "`keyword-chooser.toml` and `TYPESAFE_API_KEY` and the wiki allows it (private wikis stay out of Jev unless the user enabled it). "
+            "When output says `Jev off` or leftovers remain (`left > 0`), fall back to `kb-reader` (`haiku`) and `kb-writer` (`sonnet`) "
+            f"to produce `choices`/`new`, save outside the KB, run anc words --kb {kb_q} --answers <file>, "
+            "and verify new words via independent `kb-reviewer` + `anc words --judge`."
+        )
+    lines.extend([
+        "4. Independently review and promote modified rows via `kb-reviewer` (`anc review` / `anc promote`). "
+        "NEVER promote your own edits directly and NEVER pass `--by-person`.",
+        f"5. Run anc build --kb {kb_q}, anc cache prune --kb {kb_q}, and anc check --kb {kb_q}.",
+        "6. Print a concise summary of repaired rows, promoted rows, keyword updates, and any deletion or person-only items left untouched.",
+    ])
+    return "\n".join(lines)
+
+
+def run_auto_repair(
+    kb_dir: Path | str,
+    *,
+    stale: int,
+    fillable_gaps: int,
+    waiting_words: int = 0,
+    cli: str,
+    model: str = "",
+    source_roots: Sequence[Path | str] = (),
+    repo_root: Path | None = None,
+    runner: Runner | None = None,
+    timeout: int = 300,
+) -> AutoRepairResult:
+    """Invoke the explicitly named local CLI in a fixed AnchorWiki folder when repair work remains."""
+    chosen_cli = cli.strip().lower()
+    if chosen_cli not in VALID_CLIS:
+        raise ValueError(f"unsupported cli {cli!r}; explicitly name one of: {', '.join(VALID_CLIS)}")
+    if os.environ.get(_RUNNING_ENV) == "1":
+        return AutoRepairResult(ran=False, ok=True, note="auto-repair skipped: already inside a repair run")
+    if stale <= 0 and fillable_gaps <= 0 and waiting_words <= 0:
+        return AutoRepairResult(ran=False, ok=True, note="nothing to repair")
+    chosen = _resolve_cli(chosen_cli)
+    if chosen is None:
+        return AutoRepairResult(ran=False, ok=False, note=f"auto-repair skipped: CLI {chosen_cli!r} is not on PATH (no fallback)")
+    work_dir = (repo_root or Path(__file__).resolve().parents[2]).resolve()
+    kb_resolved = Path(kb_dir).resolve()
+    chosen_model = model.strip() or _mid_tier_model(chosen, work_dir)
+    prompt = build_repair_prompt(kb_resolved, stale=stale, fillable_gaps=fillable_gaps, waiting_words=waiting_words)
+    argv, stdin_text = _build_command(chosen, chosen_model, prompt, work_dir, kb_resolved, source_roots)
+    child_env = {**os.environ, _RUNNING_ENV: "1"}
+    run = runner or _default_runner
+    rc, out, err = run(argv, stdin_text, child_env, str(work_dir), timeout)
+    detail = " ".join((err if rc != 0 else out).split())[:300]
+    return AutoRepairResult(
+        ran=True,
+        ok=rc == 0,
+        cli=chosen,
+        model=chosen_model,
+        exit_code=rc,
+        timed_out=rc == 124,
+        note=detail or ("done" if rc == 0 else f"exit {rc}"),
+    )
+
+
+__all__ = [
+    "AutoRepairConfig",
+    "AutoRepairResult",
+    "VALID_CLIS",
+    "auto_repair_config",
+    "build_repair_prompt",
+    "is_auto_repair_enabled",
+    "list_auto_repair",
+    "run_auto_repair",
+    "set_auto_repair",
+]

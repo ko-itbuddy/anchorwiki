@@ -19,7 +19,7 @@ from typing import Any
 
 from kagkit.adapters.system.on_path import on_path
 from kagkit.domain.code_files import first_code
-from kagkit.domain.route_map import ANY_VERB, PARAM, Gap, Route, split_path
+from kagkit.domain.route_map import ANY_VERB, PARAM, Gap, Route, is_parameter, split_path
 from kagkit.domain.route_map import Path as Address
 from kagkit.domain.signs import is_number, is_word
 from kagkit.ports.route_map import NOIR, NOIR_TITLE, ProgramRead
@@ -209,18 +209,5 @@ def _address(url: str) -> Address | None:
     """None for an address with a pattern, or with a parameter that takes several parts or only a piece of one."""
     if "://" in url:
         return None
-    parts = tuple(PARAM if _is_parameter(part) else part for part in split_path(url))
+    parts = tuple(PARAM if is_parameter(part) else part for part in split_path(url))
     return None if any(part != PARAM and _SIGNS & set(part) for part in parts) else parts
-
-
-def _is_parameter(part: str) -> bool:
-    """`:id`, `{id}`, `{id:int}`, `<id>`, `<int:id>`; not `<path:rest>`, which takes several parts."""
-    if part.startswith(":"):
-        return is_word(part[1:])
-    inside = part[1:-1]
-    if part.startswith("{") and part.endswith("}"):
-        return is_word(inside.partition(":")[0])
-    if part.startswith("<") and part.endswith(">"):
-        kind, colon, name = inside.rpartition(":")
-        return is_word(name) and kind != "path"
-    return False

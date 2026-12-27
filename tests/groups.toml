@@ -11,6 +11,7 @@ files = [
     "test_company_network",
     "test_debug_log",
     "test_doctor",
+    "test_first_steps",
     "test_hook_commands",
     "test_in_program",
     "test_install_archive",
@@ -48,6 +49,7 @@ files = [
 about = "What must never happen: keys and private text that get out, strangers' programs that start, writes past the gate"
 files = [
     "test_auto_commit",
+    "test_auto_repair",
     "test_closed_files",
     "test_closed_folder_inside",
     "test_content_of_others_in_answers",
@@ -100,6 +102,9 @@ files = [
     "test_codec_contract",
     "test_commands_without_texts",
     "test_dump_lines",
+    "test_older_texts",
+    "test_sqldump6_merge_deletions",
+    "test_sqldump6_normalization",
     "test_ended_in_the_middle",
     "test_following_store",
     "test_hexagonal_swap",
@@ -132,6 +137,7 @@ files = [
     "test_numbers_in_sqlite",
     "test_numbers_stay",
     "test_one_wiki_one_cache",
+    "test_order_of_lines",
     "test_read_only_wiki",
     "test_refused_rows",
     "test_row_ids",
@@ -160,6 +166,8 @@ files = [
 [subjects.history]
 about = "Joining two branches with git, deleting, bringing back, and the times of rows"
 files = [
+    "test_clear_old_text",
+    "test_move_all",
     "test_date_options",
     "test_dates_from_the_store",
     "test_deletion",
@@ -222,6 +230,7 @@ files = [
     "test_ingest",
     "test_ingest_without_text",
     "test_keep_anchors",
+    "test_lasting_places",
     "test_list_lines",
     "test_log_known_repository",
     "test_markdown_outline",
@@ -237,6 +246,7 @@ files = [
     "test_read_documents",
     "test_read_documents_wiki",
     "test_read_from",
+    "test_read_once",
     "test_record_reads_again",
     "test_running_branch",
     "test_server_turns",
@@ -409,6 +419,7 @@ files = [
     "test_earlier_answers",
     "test_eval_searches",
     "test_eval_sets",
+    "test_example_floors",
     "test_every_kind_of_question",
     "test_exact_names",
     "test_filtered_passages",
@@ -430,6 +441,7 @@ files = [
     "test_question_words",
     "test_read_in_parts",
     "test_relation_arrows",
+    "test_relations_in_json",
     "test_relations_never_cut",
     "test_row_words",
     "test_same_every_run",
@@ -469,6 +481,7 @@ files = [
     "test_link_scan",
     "test_links",
     "test_one_wiki_or_many",
+    "test_peer_history",
     "test_peer_reader",
     "test_peers",
     "test_reserved_links",
@@ -483,6 +496,7 @@ files = [
     "test_decisions",
     "test_fitting_relations",
     "test_hand_rows",
+    "test_kept_files",
     "test_linked_when_written",
     "test_no_row_without_source",
     "test_pack_beside_kb",
@@ -506,8 +520,10 @@ files = [
 [subjects.log]
 about = "The work log and its lessons"
 files = [
+    "test_lesson_doubles",
     "test_lesson_files",
     "test_lesson_fit",
+    "test_lesson_held_by",
     "test_lesson_source",
     "test_log_ask",
     "test_log_checked_by_an_ai",
@@ -515,12 +531,14 @@ files = [
     "test_log_files",
     "test_log_index",
     "test_log_learn",
+    "test_log_learn_files",
     "test_log_lessons",
     "test_log_reads",
     "test_log_repos",
     "test_log_share_alone",
     "test_log_terminal_of_an_ai",
     "test_log_write",
+    "test_logs_apart",
 ]
 
 [subjects.effort]
@@ -530,6 +548,8 @@ files = [
     "test_files_opened",
     "test_found_batch_prefetch",
     "test_git_call_count",
+    "test_link_reads",
+    "test_reads_ahead",
     "test_lookups_use_an_index",
     "test_one_opening",
     "test_repeated_work",
@@ -542,6 +562,7 @@ about = "The rules of this repository: tests, documents, types, releases"
 files = [
     "test_build_pages",
     "test_check_release",
+    "test_decorators_stay",
     "test_draw_tables",
     "test_fewer_regular_expressions",
     "test_folders",
@@ -567,6 +588,7 @@ about = "Names of files and folders: large and small letters, Korean letters of 
 files = [
     "test_date_options",
     "test_key_files",
+    "test_lasting_places",
     "test_link_places",
     "test_names_and_addresses",
     "test_nested_paths",
@@ -602,6 +624,7 @@ files = [
     "test_first_search_code",
     "test_first_search_places",
     "test_folder_links",
+    "test_lasting_places",
     "test_living_codec",
     "test_notes",
     "test_places",

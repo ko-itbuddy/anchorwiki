@@ -206,6 +206,7 @@ class TestGuard(unittest.TestCase):
             "ln -sf /tmp/x '/home/a b/.config/anchorwiki/push-check.txt'",
             "cp /tmp/push-check.txt ~/.config/anchorwiki/",
             "echo '{}' > ~/.config/anchorwiki/lesson-places.json",
+            "echo '{}' > ~/.config/anchorwiki/lesson-places-apart.json",
             "rm ~/.config/anchorwiki/push-check.txt",
             "dd if=x of=/h/.config/anchorwiki/push-check.txt",
             "install -m 600 x ~/.config/anchorwiki/push-check.txt",

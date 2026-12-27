@@ -111,9 +111,10 @@ class TwoBranches(unittest.TestCase):
             self.add(table, row)
             self.commit(name)
         if self.git("merge", "one")[0]:  # a person keeps the lines of both
-            place = self.kb / "dumps" / f"{table}.sql"
-            lines = place.read_text(encoding="utf-8").splitlines(keepends=True)
-            place.write_text("".join(x for x in lines if not x.startswith(("<<<<<<< ", "=======", ">>>>>>> "))), encoding="utf-8", newline="\n")
+            for place in sorted((self.kb / "dumps").glob("*.sql")):
+                lines = place.read_text(encoding="utf-8").splitlines(keepends=True)
+                if any(x.startswith(("<<<<<<< ", "=======", ">>>>>>> ")) for x in lines):
+                    place.write_text("".join(x for x in lines if not x.startswith(("<<<<<<< ", "=======", ">>>>>>> "))), encoding="utf-8", newline="\n")
 
     def start(self) -> None:
         self.add("source", {"name": "shop", "kind": "code", "location": "https://example.com/shop", "main_branch": "main", "settings_json": "{}"})

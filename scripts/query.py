@@ -32,6 +32,7 @@ from kagkit.domain.shown_groups import list_text  # noqa: E402
 from kagkit.domain.steps import count, step  # noqa: E402
 from scripts._filters import (  # noqa: E402
     add_filter_options,
+    add_relations_option,
     as_of_today,
     deleted_of,
     deleted_text,
@@ -71,6 +72,7 @@ def _options() -> argparse.ArgumentParser:
     parser.add_argument("--global-words", metavar="W[,W]", default=None, help="With --global: words of the subject as the code writes them, for the groups")
     parser.add_argument("--json", action="store_true", help="For another program: the JSON object of answer.py --format json; a list of a filter has the field values of its rows")
     parser.add_argument("--global-sql", metavar="FILE", default=None, help="With --global: a file holding one read-only SELECT whose first column holds node ids, best first; tables node(id, type, label, summary, attrs_json), edge(src, rel, dst), node_fts joined through node_fts_key(docid, id)")
+    add_relations_option(parser)
     add_filter_options(parser)
     return parser
 

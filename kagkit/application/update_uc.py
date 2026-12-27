@@ -16,12 +16,13 @@ from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from kagkit.application.check_uc import C3, C6, C7, C8, C9, C10, CheckResult
+from kagkit.application.check_uc import C3, C4, C6, C7, C8, C9, C10, CheckResult
 from kagkit.application.db_kb_uc import ddl_setting
 from kagkit.application.index_uc import INDEX, SourceStatus, index_inputs
 from kagkit.application.review_uc import count_review_items
 from kagkit.application.sources import own_sources, resolve_source
-from kagkit.domain.model import TOOL_CHECKED, Rows, SourceUnreachableError, canonical_json
+from kagkit.domain.checks import STORE_LACKS_TEXTS
+from kagkit.domain.model import TABLE_ORDER, TOOL_CHECKED, Rows, SourceUnreachableError, canonical_json
 from kagkit.domain.node_id import new_id
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.row_hash import FACT_TABLES, row_key_for_row
@@ -220,6 +221,10 @@ def not_begun(rows: Rows, results: Collection[CheckResult], records: RecordHisto
     proven = bool(grades & {TOOL_CHECKED, "confirmed"} or rows.table("review"))
     empty = {r.name for r in results if not r.ok and r.empty}
     steps = {}
+    if C4 in empty and any(rows.table(name) for name in TABLE_ORDER):  # the files of the wiki hold something, as after a clone
+        steps[C4] = "this computer has not built its own database of this wiki yet: uv run scripts/build.py --kb <dir>"
+    if any(r.name == C4 and r.detail == STORE_LACKS_TEXTS for r in results):
+        steps[C4] = STORE_LACKS_TEXTS
     if empty & {C3, C6, C7, C8} and not (rows.table("evidence") or proven) and not _had(records, "evidence"):
         for name in (C3, C6, C7, C8):
             if name in empty:

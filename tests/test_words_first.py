@@ -266,8 +266,9 @@ class PassagesTest(unittest.TestCase):
         def hit(n: int, doc: str) -> dict[str, str]:
             return {"chunk_id": f"chk.{n}", "source": "notes", "locator_json": json.dumps({"doc_id": doc, "section": "Lamps"}), "text": f"Lamp {n}"}
 
+        cited = {"source": "notes", "locator_json": json.dumps({"doc_id": "rules.md", "section": "Oil"})}
         store = mock.Mock()
-        store.evidence.return_value = [{"source": "notes", "locator_json": json.dumps({"doc_id": "rules.md", "section": "Oil"})}]
+        store.evidence_of.side_effect = lambda keys: {key: [cited] for key in keys}
         quick = words_first_uc.Quick(
             places=tuple((f"rule.{n}", (f"rule.{n}",)) for n in range(4)), rows={f"rule.{n}": {"id": f"rule.{n}", "confidence": "heuristic"} for n in range(4)},
             status={"chk.2": "changed"}, added=(), match="", passages=(hit(1, "rules.md"), *(hit(n, "other.md") for n in range(2, 9))))

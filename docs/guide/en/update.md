@@ -118,7 +118,8 @@ uv run scripts/fetch.py --auto-pull off --kb ../team-wiki/kb
 
 - The switch lives only in this computer's settings folder (`auto-pull.toml`), never in `kb.toml` or Git. Turning it `on` requires a human terminal.
 - Runs only when on a branch (not detached HEAD), the working tree is clean, and there are no unpushed commits or in-progress Git operations (merge/rebase, etc.).
-- Accepts only commits whose changed files stay inside the wiki's `dumps/` folder. Changes to `kb.toml`, packs, or any other file—or removing `dumps/`—are skipped with a notice to pull manually.
+- Accepts only commits that change the wiki's row files (`dumps/**/*.sql`) and `questions.jsonl`, all of them regular files. Changes to `kb.toml`, packs, links or any other file, or removing `dumps/`, are skipped with a notice to pull manually.
+- Where the new rows name a source that you have not accepted, no source is read and the command ends with exit code `4`. The rows are already here by then.
 - Builds SQLite end-to-end in a temporary folder before fast-forwarding, so an unbuildable wiki is never pulled. When it updates, it prints a one-line notice.
 
 ### When the merge button reports a conflict
@@ -165,7 +166,6 @@ git -C ../team-wiki/kb rm -r --cached --ignore-unmatch .state kb.db 'kb.db-*'
 git -C ../team-wiki add -A
 git -C ../team-wiki commit -m "Keep the files of one computer out of git"
 uv run scripts/migrate.py --format --kb ../team-wiki/kb
-uv run scripts/build.py --kb ../team-wiki/kb
 git -C ../team-wiki add -A
 git -C ../team-wiki commit -m "Move the knowledge base to the new format"
 ```
@@ -179,11 +179,63 @@ git -C ../team-wiki commit -m "Move the knowledge base to the new format"
 - **A knowledge base outside Git** has nothing to commit: leave out the `git` lines. `--format` keeps the old files in `kb/.state/backup/`, and a copy of the whole knowledge base folder made before the move is enough as a second safety.
 - **With a pack of your own**, a line that begins with `note:` names the types and relations that this version can draw and your pack lacks, with the lines to copy. The knowledge base works without them.
 
+### From 0.8.x to 0.9.0 (moving is optional)
+
+A wiki made with 0.8.x (`sqldump-5`) is read and written by 0.9.0 as it is, and 0.8.3 still reads it after 0.9.0 has written to it. A wiki made new by 0.9.0 has the new storage format `sqldump-6`. It does not pack the values that differ by type, the place and the original's marks of evidence and passages, or the settings of a source into one JSON column, but writes them to files of side tables.
+
+**0.8.3 does not open a moved wiki, or one made new by 0.9.0.** It says `unknown codec adapter: 'sqldump-6'` and ends with `1`. When everybody who shares the wiki has updated AnchorWiki, one person runs this, with nothing left uncommitted.
+
+```bash
+git -C ../team-wiki pull
+uv run scripts/migrate.py --format --kb ../team-wiki/kb
+uv run scripts/check.py --kb ../team-wiki/kb
+git -C ../team-wiki add -A
+git -C ../team-wiki commit -m "Move the wiki to sqldump-6"
+git -C ../team-wiki push
+```
+
+- **`migrate.py`** moves `sqldump-2` up to `sqldump-5` with this one command and ends with the search database built. Its last line is `all N rows moved`. The old files stay in the folder under `kb/.state/backup/` whose name ends in the old format (`-sqldump-5` and the like). Delete it when all is well: text that is removed from the wiki later stays in it.
+- **A copy `kb.db-legacy-...` is made** only when the old database holds something that cannot be told from the files, or a text that was not taken over, and you are told then. Delete it when nothing is missing. With more than three copies `check.py` names their number and size. If you use 0.8.3 in turn with it, each build of 0.8.3 makes a copy.
+- **For a wiki that you do not move,** run `build.py` once after updating to 0.9.0, too. The new version keeps the text of the passages that this computer had, and `build.py` reads what is still missing from the originals.
+- **If you use 0.8.3 and 0.9.0 in turn on a wiki that was not moved,** run `build.py` once after each switch before `check.py` passes. Questions work either way.
+- **Update every copy of AnchorWiki on a computer together,** such as a clone and a plugin. With a private wiki of the new format on your list (moved, or made by 0.9.0, the work log too), 0.8.3 stops `add_source.py`, `update.py` and `check.py` of a public wiki with exit code `1`.
+- **Everyone else** updates AnchorWiki, runs `git -C ../team-wiki pull` and then `build.py` once.
+- **On Windows** the git that AnchorWiki starts is given `core.longpaths=true`. If a `git` that you run yourself says that a file name is too long, turn on `git config --global core.longpaths true`.
+- **A script of yours that reads `kb.db`, and a `SELECT` of `--global-sql`,** cannot read the column `attrs_json`. The columns `locator_json`, `anchor_json` and `settings_json` are not in the database either. This holds for a wiki that was not moved, too.
+
+### Several wikis at once
+
+This moves the wikis on your list in one go. The first command only shows for each wiki its format, whether it can move, and what stops it.
+
+```bash
+uv run scripts/migrate.py --format --all
+uv run scripts/migrate.py --format --all --apply
+```
+
+- Each wiki gets a backup, the move, a new search database and a check, in this order. One that fails is put back as it was, and the next one follows. A check that failed before the move does not count. For a wiki of 0.5.0 or older the originals may have to be read again: its line then names the `update.py` command to run.
+- A wiki with changes in `dumps/` or `kb.toml` that are not committed does not move. Commit them first.
+- **A wiki that others may share moves only when you name it.** Once the moved one is pushed, nobody with 0.8.3 or older can read it. That is any wiki whose repository has a remote, or whose `kb.toml` says `team`. The same holds for a wiki that git does not keep. Add `--also <name>` to move it.
+- Nothing is committed or pushed. In the end there is one line for each wiki with the result, the place of the backup and the command that goes back.
+- When it was broken off, run the same command again. A wiki that has moved is left alone.
+- The exit code is 1 while a wiki on the list has not the new format.
+
+### Go back to the state before the move
+
+```bash
+uv run scripts/migrate.py --back --kb ../team-wiki/kb
+uv run scripts/migrate.py --back --kb ../team-wiki/kb --apply
+```
+
+- This puts `dumps/` and `kb.toml` of the backup in their old place, byte for byte. `--all` instead of `--kb` does it for every wiki on your list. The search database of the new version gets the name `kb.db-legacy-...`. Then run `update.py` with the version you had. If the move was committed, commit `dumps/` and `kb.toml` again.
+- The backup does not hold what was written into the wiki after the move. When there is such a thing, the command stops and says so. To go back all the same, add `--without-later-rows <name>`: the state of now gets a backup of its own.
+
 ### From 0.5.0 to 0.8.0
 
-Every wiki made with 0.5.0 has an older format. When everybody who shares the wiki has updated AnchorWiki, one person runs this once for each wiki. The first line is for a `git clone`; a plugin gets the new version in your AI tool.
+From 0.9.0 a wiki of 0.2.0 to 0.5.0 is moved by one command too, with the [steps above](#from-08x-to-090-moving-is-optional). In place of `check.py`, run `uv run --extra map --extra ddl scripts/update.py --kb ../team-wiki/kb`, which reads the originals again. Before that `check.py` may fail with `C8_evidence_servable`.
 
-If the first line fails, your clone may be on a branch such as `release/0.8.0`, which was used to make one version. That branch is deleted when the version is published. In the folder of AnchorWiki run the lines below, one after the other. From then on `git pull` is enough.
+### When updating AnchorWiki stops
+
+If `git pull` fails in the folder of AnchorWiki, your clone may be on a branch such as `release/0.8.0`, which was used to make one version. That branch is deleted when the version is published. In the folder of AnchorWiki run the lines below, one after the other. From then on `git pull` is enough.
 
 ```bash
 git remote set-branches origin "*"
@@ -194,27 +246,7 @@ git pull
 
 Where a security program of your company inspects internet traffic, `migrate.py`, which you run after `git pull`, may end with `invalid peer certificate`: the packages it needs could not be fetched. In the folder of AnchorWiki run `sh scripts/anc install parsers --yes --system-certificates` once. On Windows it is `scripts\anc.cmd install parsers --yes --system-certificates`. For this one download it uses the certificates that your computer trusts. It fetches from `pypi.org` and `files.pythonhosted.org`, also when your computer is set to a package server of your company.
 
-```bash
-git pull
-git -C ../team-wiki pull
-uv run scripts/migrate.py --format --kb ../team-wiki/kb
-uv run scripts/build.py --kb ../team-wiki/kb
-uv run --extra map --extra ddl scripts/update.py --kb ../team-wiki/kb
-git -C ../team-wiki add -A
-git -C ../team-wiki commit -m "Move the wiki to AnchorWiki 0.8.0"
-git -C ../team-wiki push
-```
-
-- **When `migrate.py` is done,** its last line says `all N rows moved`. Until then the other commands say `older format (sqldump-3)` and end with exit code 1. They change nothing.
-- **`build.py`** says once that it copied the old database to `kb.db-legacy-...`. When nothing is missing, you can delete that copy and the folder in `kb/.state/backup/`. Both hold text copied from your originals.
-- **`update.py`** reads every source once more. If the wiki has a map, it is drawn again, which takes as long as the first time.
-- **When you see `holds personal data and was not stored`,** the document holds a value that looks like a mobile number or a resident registration number, for example. If it may be stored, write the four lines from the message into `kb.toml` and run the command again.
-- **What came from Confluence, Jira or Figma** has to be fetched once more with `connect.py ... sync`.
-- **Do not keep two versions on one computer.** 0.5.0 cannot open a wiki that was moved (`unknown codec adapter: 'sqldump-5'`), and with such a wiki on your list it cannot register a source in any other wiki either. Update a clone and a plugin together.
-- **If you installed the language server for PHP,** take it out before `update.py` with `uv run scripts/anc.py uninstall php` and get the new one with `uv run scripts/anc.py install php --yes`.
-- **Everybody else** only needs `git -C ../team-wiki pull`. Each computer reads the text of the passages from the registered originals, so these repositories have to be in their places too.
-
-#### Scripts of your own
+### Scripts of your own
 
 A script that imports the Python code of AnchorWiki has to be changed for 0.8.0. Everything is now stored through SQLite, so `codec.read` and `codec.write` are gone. Without the change you see `'SqlDumpCodec' object has no attribute 'read'`.
 
@@ -259,10 +291,11 @@ sys.exit(1 if refused else 0)
 
 | Message | Meaning |
 |---|---|
-| `... 커밋 안 한 ... 빠졌습니다` · `커밋 안 된 파일 N개는 빠졌습니다` | Only committed content is read (with a remote, only what is pushed). Commit, push if there is a remote, then update again. |
+| `... 커밋 안 한 ... 빠졌습니다` · `커밋 안 된 파일 N개는 빠졌습니다` · `커밋했지만 push 안 한 파일 N개는 빠졌습니다` | Only committed content is read (with a remote, only what is pushed). The names and the count take only files of a kind that the source reads. Commit, push if there is a remote, then update again. |
 | `추적 안 함` | The folder is not in git. It is read, but changes and deletions are not followed. |
 | Exit code `4` | A remote repository could not be checked. Check the connection and run again. |
 | `git was not started` · `names places outside its own repository` | Settings or a folder that this computer has not accepted yet. See [Folders opened for the first time](../../reference.md#처음-여는-폴더와-받은-kb) (Korean). |
+| `unknown codec adapter: 'sqldump-6'` | The AnchorWiki of this computer is older than 0.9.0. Update it. |
 | `KB repository is behind` | The team repository has newer knowledge. Get it first with `git -C ../team-wiki pull`. (Or enable `dumps/`-only fast-forward updates with `fetch.py --auto-pull on`.) |
 
 Next: [Read the marks on an answer](badges.md)

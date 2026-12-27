@@ -31,7 +31,7 @@ from kagkit.adapters.system.on_path import on_path, program_file
 from kagkit.adapters.vcs import git_facts, settings_files
 from kagkit.adapters.vcs.all_settings import everything, short_name, short_place
 from kagkit.adapters.vcs.server_turns import ask_server
-from kagkit.adapters.vcs.trust import Question, add_to_own, how_to_trust, is_trusted, settings_dir, shown, spelled
+from kagkit.adapters.vcs.trust import Question, add_to_own, how_to_accept, how_to_trust, is_trusted, settings_dir, shown, spelled, written_by_others
 from kagkit.domain.git_address import on_a_drive
 from kagkit.domain.model import UntrustedRepositoryError
 from kagkit.domain.signs import is_number
@@ -299,6 +299,17 @@ def _checked(args: list[str]) -> list[str]:
     return [*args[:words], *always, *rest[:options], *end, *values, *paths]
 
 
+def batch_contents(out: bytes, count: int) -> list[bytes]:
+    """The contents in the answer of `cat-file --batch`, in the order of the question."""
+    found, at = [], 0
+    for _ in range(count):  # each: a line that ends with the size, the content, a line end
+        end = out.index(b"\n", at)
+        size = int(out[at:end].split()[2])
+        found.append(out[end + 1 : end + 1 + size])
+        at = end + size + 2
+    return found
+
+
 def run_git(cwd: Path | str, args: list[str], env: dict[str, str] | None = None, **how: Any) -> subprocess.CompletedProcess[Any]:
     """Run git in `cwd`, unless that repository holds something the user has not accepted."""
     command, given = _prepared(cwd, args)
@@ -386,11 +397,10 @@ class NotAccepted(UntrustedRepositoryError):
     """The settings of a repository are waiting for the user."""
 
     def __init__(self, question: Question) -> None:
-        super().__init__(
-            f"{question.why}\nIf a knowledge base uses it, `uv run scripts/trust.py --kb <dir>` asks you about everything "
-            f"it needs. {how_to_trust(question.folder, question.facts)}"
-        )
+        closed = f"\nBut {why}" if (why := written_by_others()) else ""
+        super().__init__(f"{question.why}\n{how_to_accept(question.folder) if question.line else question.UNSHOWABLE}{closed}")
         self.question = question
+        self.waits = str(question.folder) if question.line else ""
 
 
 def question_about(cwd: Path) -> Question | None:

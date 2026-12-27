@@ -25,6 +25,7 @@ from kagkit.application.migrate_uc import set_codec  # noqa: E402
 from kagkit.domain.model import Rows, Source  # noqa: E402
 from built_once import copy_of  # noqa: E402
 from hosted import HOST, use_host  # noqa: E402
+from living_codec import said_by_files  # noqa: E402
 from test_fresh_read import CODE_V1, GitKBCase, commit_push, git  # noqa: E402
 
 OTHER = "def other():\n    return 1\n"
@@ -32,6 +33,12 @@ OTHER = "def other():\n    return 1\n"
 
 def lines(kb: Path) -> set[str]:
     return {f"{p.name}:{line}" for p in (kb / "dumps").glob("*.sql") for line in p.read_text(encoding="utf-8").splitlines()}
+
+
+def cited(kb: Path) -> set[str]:
+    """Every citation and passage, with its place and anchor, as the files say them: a row lies in several."""
+    rows = said_by_files(str(kb / "dumps")).rows
+    return {repr(sorted(row.items())) for table in ("evidence", "chunk") for row in rows.table(table)}
 
 
 class ExtractAndIngestTest(GitKBCase):
@@ -49,7 +56,8 @@ class ExtractAndIngestTest(GitKBCase):
     def test_an_unrelated_commit_rewrites_no_evidence(self) -> None:
         self.assertEqual(self.again(), set())
         commit_push(self.author, {"code/README": "x\n"}, "unrelated")
-        self.assertEqual({row.split(":")[0] for row in self.again()}, {"node.sql", "row_time.sql"})  # the index of the source, and since when it is so
+        # sqldump-6 updates detail_sha on the node_source_index row in node.sql alongside node_source_index.sql and row_time.sql.
+        self.assertEqual({row.split(":")[0] for row in self.again()}, {"node.sql", "node_source_index.sql", "row_time.sql"})  # the index of the source, and since when it is so
 
     def test_a_table_of_a_newer_version_stops_every_command(self) -> None:
         (self.kb / "dumps" / "later.sql").write_text("", encoding="utf-8")
@@ -62,7 +70,9 @@ class ExtractAndIngestTest(GitKBCase):
 
     def test_a_changed_file_gets_new_anchors_and_the_others_stay(self) -> None:
         tip = commit_push(self.author, {"code/app.py": "# moved\n" + CODE_V1}, "moved")
-        changed = {row for row in self.again() if row.startswith(("evidence.sql", "chunk.sql"))}
+        before = cited(self.kb)
+        self.again()
+        changed = cited(self.kb) - before
         self.assertTrue(changed)
         self.assertTrue(all("app.py" in row and tip in row for row in changed), changed)
 

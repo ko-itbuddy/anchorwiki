@@ -58,11 +58,18 @@ class Found(Mapping[str, Any]):
 
 
 class Made(Mapping[Any, Any]):
-    """A mapping whose values are worked out when asked for: `make(key)`, None = there is none."""
+    """A mapping whose values are worked out when asked for: `make(key)`, None = there is none.
 
-    def __init__(self, make: Callable[[Any], Any]) -> None:
-        self._make = make
+    `ahead(keys)` reads at once what `make` needs for them."""
+
+    def __init__(self, make: Callable[[Any], Any], ahead: Callable[[list[Any]], None] | None = None) -> None:
+        self._make, self._ahead = make, ahead
         self._known: dict[Any, Any] = {}
+
+    def read(self, keys: Iterable[Any]) -> None:
+        """Reads for many at once, before they are asked for one by one."""
+        if self._ahead and (new := [key for key in keys if key not in self._known]):
+            self._ahead(new)
 
     def __getitem__(self, key: Any) -> Any:
         if key not in self._known:
@@ -79,3 +86,9 @@ class Made(Mapping[Any, Any]):
 
     def __bool__(self) -> bool:
         _no_walk()
+
+
+def read_ahead(of: object, keys: Iterable[Any]) -> None:
+    """Reads these at once where `of` can be told to; a plain set or dict holds them all."""
+    if read := getattr(of, "read", None):
+        read(keys)

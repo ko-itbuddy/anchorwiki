@@ -33,9 +33,12 @@ from kagkit.adapters.vcs.git_env import NotAccepted  # noqa: E402
 from kagkit.adapters.vcs.git_vcs import GitVersionControl  # noqa: E402
 from kagkit.adapters.vcs.inside import in_same_repository, is_inside  # noqa: E402
 from kagkit.adapters.vcs.trust import shown  # noqa: E402
+from kagkit.adapters.cache.left_text import database_copies  # noqa: E402
+from kagkit.adapters.lasting_places import not_lasting  # noqa: E402
+from kagkit.adapters.log_rows import lessons_read  # noqa: E402
 from kagkit.adapters.lsp.catalog import pinned_versions  # noqa: E402
 from kagkit.adapters.program import as_commands_for  # noqa: E402
-from kagkit.adapters.store.made_anew import faults_of_files  # noqa: E402
+from kagkit.adapters.store.made_anew import faults_of_files, line_of_key, merge_hint_for  # noqa: E402
 from kagkit.application.build_uc import build_kb  # noqa: E402
 from kagkit.application.config_uc import idle_settings  # noqa: E402
 from kagkit.application.check_uc import CheckResult, copied_originals, files_not_in_git, run_checks, stored_personal  # noqa: E402
@@ -44,12 +47,16 @@ from kagkit.application.missing_text_uc import missing_in  # noqa: E402
 from kagkit.application.update_uc import not_begun, why_unread  # noqa: E402
 from kagkit.application.sources import own_sources, resolve_source  # noqa: E402
 from kagkit.domain.checks import pack_valid  # noqa: E402
+from kagkit.domain.lesson_files import LESSONS  # noqa: E402
 from kagkit.domain.model import Rows, local_columns  # noqa: E402
 from kagkit.domain.redaction import mask_values  # noqa: E402
 from kagkit.domain.shell_words import quoted  # noqa: E402
+from kagkit.domain.source_state import is_read  # noqa: E402
 from kagkit.domain.told import one_line  # noqa: E402
 from kagkit.domain.personal_data import looks_like  # noqa: E402
+from kagkit.domain.read_once import doubles, nests  # noqa: E402
 from scripts._linked import linked_lines  # noqa: E402
+from scripts._log_doubles import notes_of_check  # noqa: E402
 from scripts._wiring import (  # noqa: E402
     REPO_ROOT,
     KBContext,
@@ -61,6 +68,7 @@ from scripts._wiring import (  # noqa: E402
     make_projections,
     make_records,
     make_vcs_by_kind,
+    source_reading,
 )
 from scripts.push_check import missing_push_check  # noqa: E402
 
@@ -73,6 +81,28 @@ def check_results(
     may_be_unread: Collection[str] = (),
 ) -> list[CheckResult]:
     """Every check of a loaded KB."""
+    results = _rows_and_sources_checks(ctx, gate, unreached, offline=offline, may_be_unread=may_be_unread)
+    return results if offline else results + _read_once(ctx)
+
+
+def _read_once(ctx: KBContext) -> list[CheckResult]:
+    """C24, a warning: sources that read the same thing. Nothing is taken out by itself; no name of a file is printed."""
+    with ctx.codec.look(str(ctx.dump_dir), "source") as unit:
+        rows = own_sources(unit.find("source"))
+    places = [one for row in rows if (one := source_reading(ctx, row, files=False))]
+    close = {one.name for one in places for other in places if one.name != other.name and nests(one.places, other.places)}
+    found = doubles([one for row in rows if row["name"] in close and (one := source_reading(ctx, row))])
+    said = [
+        f"{one.newer!r} reads {f'{one.files} file(s)' if one.files else 'the folder'} that {one.older!r} reads; to keep one of them: "
+        f"uv run scripts/add_source.py {quoted(one.newer)} --remove --kb {quoted(str(ctx.kb_dir))}"
+        for one in found
+    ]
+    return [CheckResult("C24_read_once", True, "; ".join(said), warning=True)] if said else []
+
+
+def _rows_and_sources_checks(
+    ctx: KBContext, gate: str | None, unreached: Mapping[str, str] | None, *, offline: bool, may_be_unread: Collection[str],
+) -> list[CheckResult]:
     if offline:
         results = run_checks(
             fs=ctx.fs,
@@ -147,6 +177,7 @@ def check_results(
         grouper=ctx.cfg.grouper,
         folders=ctx.folders,
         may_be_unread=may_be_unread,
+        lessons_read=lessons_read(ctx.kb_dir),
     )
 
 
@@ -154,10 +185,21 @@ def print_checks(ctx: KBContext, results: Collection[CheckResult], *, offline: b
     """Prints each check: (whether one failed, how many had nothing to look at so far)."""
     records = make_records(ctx.dump_dir)
     with ctx.codec.look(str(ctx.dump_dir)) as unit:
-        rows, times, refused, missing = unit.everything(), unit.times(), unit.refused(), missing_in(unit)
+        rows, times, refused, missing, deleted = unit.everything(), unit.times(), unit.refused(), missing_in(unit), unit.deletions().keys()
     waits = not_begun(rows, results, records, times)
+    waits = {name: step.replace("<dir>", quoted(str(ctx.kb_dir))) for name, step in waits.items()}
+    failed = [r for r in results if not r.ok and r.name not in waits]
+    # A wiki that holds nothing: one line says it and what comes next, in place of a FAIL of each check.
+    nothing = all(r.detail.startswith("empty input") for r in failed) and {"C3", "C5", "C6"} <= {r.name.partition("_")[0] for r in failed}
+    if nothing:
+        kb_q = quoted(str(ctx.kb_dir))
+        print(as_commands_for(ROOT, f"FAIL empty input: there is nothing in this wiki yet. Next: uv run scripts/add_source.py NAME FOLDER --kind KIND --kb {kb_q}, "
+                                    f"then uv run scripts/update.py --kb {kb_q}"))
     for r in results:
-        print(as_commands_for(ROOT, f"NOT YET: {r.name}, nothing was checked here; {waits[r.name]}" if r.name in waits else r.format()))
+        if nothing and r in failed:
+            continue
+        said = f"NOT YET: {r.name}, nothing was checked here; {waits[r.name]}" if r.name in waits else r.format()
+        print(as_commands_for(ROOT, said.replace("<dir>", quoted(str(ctx.kb_dir)))))
     if any(r.empty and not r.ok and r.name not in waits for r in results) and (why := why_unread(records)):
         print(f"WARN the history of this knowledge base could not be read, so what is empty counts as lost: {one_line(why)}")
     try:
@@ -166,9 +208,15 @@ def print_checks(ctx: KBContext, results: Collection[CheckResult], *, offline: b
         idle = {}
         print(f"WARN kag.yaml could not be read: {one_line(str(exc))}")
     for file, key, reason in refused:
-        print(f"REFUSED {one_line(mask_values(f'{file} {key}: {reason}'))}")
+        place = line_of_key(ctx.dump_dir, file, key, ctx.cfg.codec)
+        hint = merge_hint_for(reason, ctx.cfg.codec, quoted(str(ctx.kb_dir)))
+        print(f"REFUSED {one_line(mask_values(f'dumps/{place} {key}: {reason}{hint}'))}")
     if missing:
         print(f"WARN {missing.sentence(str(ctx.kb_dir))}")
+    if len(copies := database_copies(ctx.kb_dir)) > 3:
+        size = sum(path.stat().st_size for path in copies) / 1_000_000
+        print(f"WARN {len(copies)} older copies of the database, {size:.1f} MB, lie in {ctx.kb_dir} and hold text of the wiki as it was "
+              "(kb.db-legacy-*, kb.db-recovery-*): delete them when nothing is missing")
     for said in ctx.cfg.unread:
         print(f"WARN {one_line(mask_values(f'{ctx.kb_dir}{os.sep}kb.toml: {said}'))}")
     if not local_columns(ctx.cfg.codec, "chunk"):
@@ -181,6 +229,7 @@ def print_checks(ctx: KBContext, results: Collection[CheckResult], *, offline: b
         print(said)
     for source, document, kind, count in stored_personal(rows.table("chunk"), ctx.cfg.personal):
         print(f"NOTE personal data in source {source!r}: {one_line(document)}: {looks_like(kind)}, {count} found")
+    _print_passing(ctx, rows)
     if offline:
         own_names = sorted(str(s["name"]) for s in own_sources(rows.table("source")))
         tail = f": {', '.join(own_names)}" if own_names else ""
@@ -188,6 +237,8 @@ def print_checks(ctx: KBContext, results: Collection[CheckResult], *, offline: b
     else:
         _print_copies(ctx, rows)
         _print_not_in_git(ctx, rows)
+        for said in notes_of_check(ctx, rows, deleted):
+            print(f"NOTE {one_line(said)}")
     unseen = ctx.unseen()
     for name, place in ctx.away().items():
         print(f"WARN {ctx.not_checked(name, unseen[name], place)}")
@@ -202,6 +253,24 @@ def _print_copies(ctx: KBContext, rows: Rows) -> None:
         said[COPIES_SHOWN:] = [f"copied text: 그 밖에 {len(said) - COPIES_SHOWN}곳 ({len(said) - COPIES_SHOWN} more)"]
     for line in said + looked.not_compared():
         print(f"WARN {one_line(mask_values(line))}")
+
+
+def _print_passing(ctx: KBContext, rows: Rows) -> None:
+    """Warnings only, and nothing is changed: the sources whose folder is cleared away, each with the command that names another one."""
+    for raw in own_sources(rows.table("source")):
+        name, kind = str(raw["name"]), str(raw["kind"])
+        if "://" in str(raw["location"]) or not is_read(raw):
+            continue
+        # The registered folder, not the copy that this command reads from, which lies among temporary files.
+        refused = not_lasting(Path(ctx.fs.place_here(str(ctx.kb_dir), str(raw["location"]))), ctx.kb_dir)
+        if refused is None:
+            continue
+        main_clone = quoted(str(refused.main)) if refused.main else quoted("<folder>")
+        if kind == LESSONS:
+            command = f"uv run scripts/log.py files remove {quoted(name)} --kb {quoted(str(ctx.kb_dir))}, then: uv run scripts/log.py files add {main_clone} --project <project> --kb {quoted(str(ctx.kb_dir))}"
+        else:
+            command = f"uv run scripts/add_source.py {quoted(name)} {main_clone} --kind {quoted(kind)} --move --kb {quoted(str(ctx.kb_dir))}"
+        print(one_line(mask_values(f"WARN source '{name}': {refused.why}. Then: {command}")))
 
 
 def _print_not_in_git(ctx: KBContext, rows: Rows) -> None:
@@ -251,7 +320,7 @@ def check_kb(
     if show_hygiene:
         with ctx.codec.look(str(ctx.dump_dir)) as unit:
             rows = unit.everything()
-        orphans = find_orphans(rows)
+        orphans = find_orphans(rows, ctx.pack)
         dups = find_duplicate_locators(rows)
         print(f"hygiene orphans={len(orphans)} duplicate_locators={len(dups)}")
         for nid in orphans[:20]:
@@ -266,7 +335,8 @@ def files_are_whole(kb: str) -> bool:
     ctx = load_kb_context(kb, sources="skip")
     faults = faults_of_files(codec_apart(ctx), ctx.dump_dir, ctx.cfg.codec)
     for fault in faults[:FAULTS_SHOWN]:
-        print(f"FAIL {one_line(mask_values(f'dumps/{fault}'))}")
+        said_fault = f"dumps/{fault}".replace("<dir>", quoted(str(ctx.kb_dir)))
+        print(as_commands_for(ROOT, f"FAIL {one_line(mask_values(said_fault))}"))
     said = (f"{len(faults)} place(s) in the SQL files, named above; nothing else was checked" if faults
             else "a new SQLite takes every row and writes the same files")
     print(CheckResult("C23_files_made_anew", not faults, said).format())
@@ -275,9 +345,9 @@ def files_are_whole(kb: str) -> bool:
 
 def _build(ctx: KBContext) -> bool:
     """The search database, when the texts of the passages have been read from the originals that are here."""
-    made = build_kb(ctx.codec, ctx.store, ctx.clock, str(ctx.dump_dir), ctx.pack)
+    made = build_kb(ctx.codec, ctx.store, ctx.clock, str(ctx.dump_dir), ctx.pack, personal=ctx.cfg.personal)
     for error in made.errors or []:
-        print(f"FAIL build {one_line(mask_values(error))}")
+        print(as_commands_for(ROOT, f"FAIL build {one_line(mask_values(error.replace('<dir>', quoted(str(ctx.kb_dir)))))}"))
     return made.ok
 
 
@@ -298,7 +368,7 @@ def _say_not_looked_at(ctx: KBContext, may_be_unread: Collection[str]) -> bool:
 @closes_snapshots("check")
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Run KB verification checks C1-C23.")
-    add_kb_option(parser)
+    add_kb_option(parser, reads=True)
     parser.add_argument("--gate", choices=["merge"], help="also fail when an index is behind its source, or the SQL files are not whole")
     parser.add_argument("--as-merged", action="store_true", help="What a server runs on the result of a merge: --gate merge, with the search database made first")
     parser.add_argument("--may-be-unread", action="append", default=[], metavar="SOURCE",
@@ -325,12 +395,16 @@ def main(argv: list[str] | None = None) -> int:
         print(f"FAIL C1_pack_valid {exc}")
         return 1
 
-    if args.as_merged and not _build(ctx):
+    try:
+        if args.as_merged and not _build(ctx):
+            return 1
+        code = check_kb(
+            ctx, gate, {**ctx.unseen(), **ctx.unreached} if args.as_merged else None, offline=args.offline, may_be_unread=args.may_be_unread,
+            baseline_path=args.baseline, save_baseline_path=args.save_baseline, show_hygiene=args.hygiene,
+        )
+    except ValueError as exc:
+        print(as_commands_for(ROOT, f"FAIL C2_dump_format {one_line(mask_values(str(exc).replace('<dir>', quoted(str(ctx.kb_dir)))))}"))
         return 1
-    code = check_kb(
-        ctx, gate, {**ctx.unseen(), **ctx.unreached} if args.as_merged else None, offline=args.offline, may_be_unread=args.may_be_unread,
-        baseline_path=args.baseline, save_baseline_path=args.save_baseline, show_hygiene=args.hygiene,
-    )
     if args.as_merged:
         return code if _say_not_looked_at(ctx, args.may_be_unread) else 1
     if args.offline:

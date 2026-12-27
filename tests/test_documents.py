@@ -10,10 +10,12 @@ import unittest
 from pathlib import Path
 
 import tests  # noqa: F401 - settings of its own
+from kagkit.application.changed_evidence_uc import Piece
 from kagkit.domain.documents import blocks_of, linked_paths, quoted_names, ticket_keys, title_of
 from kagkit.domain.pack_schema import lint_pack
 from scripts import add_source, answer, init, record, restore, update
 from scripts._wiring import load_kb_context
+from scripts.update import _then_and_now
 from tests.test_map_kb import run as run_script
 from tests.living_codec import read_rows, whole_state, write_rows
 
@@ -249,7 +251,24 @@ class InGit(Wiki):
         self.assertNotIn("need a look", self.update())
         self.write("guide.md", GUIDE.replace("식품은 받지", "식품과 화분은 받지"))
         self.commit()
-        self.assertRegex(self.update(code=1), r"need a look.*: 1\n  node:policy_rule\.food")
+        for out in (self.update(code=1), self.update(code=1)):  # and again while nobody has looked
+            last = out[out.index("need a look"):]
+            self.assertRegex(last, r"^need a look.*: 1\n  node:policy_rule\.food")
+            self.assertRegex(last, r"\n    before: .*식품은 받지.*\n    now: .*식품과 화분은 받지")
+            self.assertRegex(last, r"\n    see the old and the new text.*: uv run scripts/review\.py changed --row-key .?node:policy_rule\.food.? --kb ")
+            self.assertNotIn("left for a person", last)
+
+    def test_the_texts_begin_shortly_before_the_place_where_they_part(self) -> None:
+        def said(then: str, now: str | None) -> list[str]:
+            return list(_then_and_now(Piece(1, "docs", "doc", "a.md:1", then, "", now, "changed", "", False)))
+
+        same = "word " * 100
+        before, now = said(f"{same}seven days", f"{same}nine\ndays")
+        self.assertTrue(before.startswith("    before: ... ") and before.endswith(" seven days"), before)
+        self.assertTrue(now.startswith("    now: ... ") and now.endswith(" nine days"), now)
+        self.assertEqual(said("", None), ["    before: (cannot be read any more)", "    now: (nothing stands there)"])
+        self.assertEqual(said("a", "a"), ["    before: a", "    now: a"])
+        self.assertLess(len(said("x" * 5000, "y" * 5000)[0]), 200)
 
     def test_most_documents_at_once_go_only_when_somebody_says_so(self) -> None:
         self.update()

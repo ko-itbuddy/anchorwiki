@@ -131,6 +131,14 @@ creates table.api/bookshop/orders
 
 The screen's `placeOrder` adds rows to the `orders` table (`creates`). Each line ends with the location of its evidence. `fn.` is a function, `route.` is an API the server receives, and `table.` is a table. If several functions have the same name, give the value from the second column (ID) of the answer's evidence table (`fn.web/src/api.ts::placeOrder`) instead of the name.
 
+The title of a design screen works in place of a function name (`--touched-by "Order detail"`). The path then starts at the code that draws that screen and shows design, screen code, API and table in one line. When no code is linked to the screen, it says so.
+
+## Check that there is none
+
+Search one name or value to the end through all registered originals. The command is `anc search_originals --kb <wiki> "<name or value>"`.
+
+The places found are split into those the wiki already points at and those it does not know yet, with the number of files read in each source and the files that could not be read. In each source the search first has to find words that a row of the wiki points at. If it does not, the way of searching is wrong and the command ends with `FAIL`. It does not say "there is none" while something was not read or a source has no row to check with.
+
 ## Short answers, fast search and wide topics
 
 By default, an answer shows the top 5 excerpts first and lists up to 20 rows. Add `--all-rows` to see every row. To cap the size sent to an AI agent and save tokens, pass `--max-bytes 4000`. The minimum is `3000` bytes, and it cannot be combined with `--format json` because JSON output is never truncated.

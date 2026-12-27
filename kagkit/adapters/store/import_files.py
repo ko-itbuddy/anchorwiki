@@ -25,7 +25,7 @@ from kagkit.adapters.store.file_tables import GONE, TIME_LINE, keep_stamps
 from kagkit.adapters.store.living import FORM_ERRORS, SAME, BeingChanged, Damaged, LivingDatabase, NotLiving, end_rows, fits, note_taken_out, put_sum, says_same
 from kagkit.adapters.store.local_text import TABLE as PASSAGES, held_texts, with_text
 from kagkit.adapters.store.models import MODELS
-from kagkit.adapters.store.opened import among, ask, numbered
+from kagkit.adapters.store.opened import ask, ask_chunked, chunks_of, numbered
 from kagkit.adapters.store.read_models import ITEM, VIEW
 from kagkit.adapters.store.refused import any_refused, refused_in
 from kagkit.adapters.store.rows import Writing, add, note, take
@@ -34,13 +34,14 @@ from kagkit.adapters.store.stored_text import unquoted
 from kagkit.adapters.store.sync import Change, apply
 from kagkit.domain import tsid
 from kagkit.domain.derived import compute_fingerprint
+from kagkit.domain.disclosure import needs_newer
 from kagkit.domain.model import OPTIONAL_COLUMNS, SIDE_SPECS, TABLE_ORDER, TABLE_SPECS, DumpState, Rows, normalize_row, row_pk_tuple, without_empty
 from kagkit.domain.record_date import RowTimes, all_times
 from kagkit.domain.removal import Deletions, take_out
 from kagkit.domain.row_hash import format_row_key, parse_row_key
-from kagkit.domain.row_time import SINCE, TIMED_TABLES, by_key, since_of
+from kagkit.domain.row_time import SINCE, TIMED_TABLES, by_key, line_problem as side_problem, since_of
 from kagkit.domain.row_uids import COLUMN as UID
-from kagkit.domain.stale_note import note_lines, note_number
+from kagkit.domain.stale_note import note_lines, note_number, note_problem
 from kagkit.domain.table_files import by_table, digits_of, path_of, table_of
 from kagkit.domain.table_parts import divided
 
@@ -117,10 +118,22 @@ class FileImport:
             state = state_in(self._files, files, tuple(dump_lines.COLUMNS), self.dump_format)
 
             def last(db: Writing) -> None:
-                self._end(db, found, all(
-                    _as_stored(files[name]) == dump_lines.file_of(lines)
-                    for table, names in by_table(files).items() if table in ORDER
-                    for name, lines in files_in_database(db.connection(), table, digits_of(names[0]), self.dump_format).items()))
+                if self.dump_format == "sqldump-6":
+                    from kagkit.adapters.codec import sqldump6
+
+                    emitted = sqldump6.laid_out_files(files_of_rows(db.connection()), files.keys())
+                    extras = {
+                        name for name, data in files.items()
+                        if data and name not in emitted and not name.startswith("deleted_row") and name != "former_name"
+                    }
+                    same = not extras and all(_same_file(name, _as_stored(files.get(name, b"")), data) for name, data in emitted.items())
+                else:
+                    same = all(
+                        _as_stored(files[name]) == dump_lines.file_of(lines)
+                        for table, names in by_table(files).items() if table in ORDER
+                        for name, lines in files_in_database(db.connection(), table, digits_of(names[0]), self.dump_format).items()
+                    )
+                self._end(db, found, same)
                 if state.format_errors not in ([], ["empty input"]):  # that one the rows tell
                     note(db, {FORM_ERRORS: json.dumps(state.format_errors, ensure_ascii=False)})
 
@@ -194,6 +207,7 @@ class ShortWay:
 
     def _go(self, found: Found) -> None:
         conn = self._conn
+        is_v6 = self._format == "sqldump-6"
         if not says_same(conn):
             raise Aside("the lines of the files were not those of SQLite before")
         if found.gone:
@@ -208,8 +222,9 @@ class ShortWay:
         files: dict[str, list[str]] = {}
         new: dict[str, list[dump_lines.Taken]] = {}
         gone: dict[str, list[dump_lines.Taken]] = {}
+        existing_v6: dict[str, dict[int, Row]] = {}
         for table, names in by_table(found.contents).items():
-            was = files_in_database(conn, table, digits_of(names[0]), self._format)
+            was = _files_in_database_v6(conn, table, digits_of(names[0]), existing_v6) if is_v6 else files_in_database(conn, table, digits_of(names[0]), self._format)
             new[table], gone[table] = [], []
             for name in names:
                 data = found.contents[name]
@@ -218,8 +233,12 @@ class ShortWay:
                 try:
                     files[name] = dump_lines.lines_in(table, data)
                     changed = dump_lines.changed(files[name], was[name])
-                    new[table] += dump_lines.take(table, changed.new, dump_format=self._format)
-                    gone[table] += dump_lines.take(table, enumerate(changed.gone, 1), dump_format=self._format)
+                    if is_v6:
+                        new[table] += _take_v6(table, changed.new, existing_v6.get(table, {}))
+                        gone[table] += _take_v6(table, enumerate(changed.gone, 1), existing_v6.get(table, {}))
+                    else:
+                        new[table] += dump_lines.take(table, changed.new, dump_format=self._format)
+                        gone[table] += dump_lines.take(table, enumerate(changed.gone, 1), dump_format=self._format)
                 except ValueError as exc:
                     raise Aside(str(exc)) from exc
             if table in TABLE_SPECS and any(normalize_row(table, t.row) != t.row for t in new[table]):
@@ -230,15 +249,19 @@ class ShortWay:
         for table in (t for t in new if t in TABLE_SPECS):
             change.rows[table] = {t.uid: t.row for t in new[table] if t.uid is not None}
             change.gone[table] = {t.uid for t in gone[table] if t.uid is not None} - change.rows[table].keys()
+        if is_v6:
+            _refuse_gone_with_details(change.gone, existing_v6)
         if passages := change.rows.get(PASSAGES):
             held = held_texts(conn, list(passages.values()))
             change.rows[PASSAGES] = {uid: with_text(row, held) for uid, row in passages.items()}
         if len(change):
             apply(self._db, self._pack, change)
+        if is_v6:
+            _check_v6_detail_order(conn, by_table(files), existing_v6)
         self._put_notes(new.get("note", []), gone.get("note", []))
         self._put_times(new, gone)
         for table, names in by_table(files).items():
-            stands = files_in_database(conn, table, digits_of(names[0]), self._format)
+            stands = _files_in_database_v6(conn, table, digits_of(names[0])) if is_v6 else files_in_database(conn, table, digits_of(names[0]), self._format)
             if odd := [name for name in names if files[name] != stands[name]]:
                 raise Aside(f"the lines of {odd[0]} are in another order, one stands there twice, or one belongs in another part")
         end_rows(self._db, change.takes_out)
@@ -301,14 +324,25 @@ def _had_rows(known: Mapping[str, Stamp], found: Found) -> set[str]:
 
 def numbers_there(conn: sqlite3.Connection, uids: Iterable[int], but: str = "") -> bool:
     """Whether a row has one of these numbers, in any table `but` this one."""
-    wanted = among(uids)
+    wanted = sorted(set(uids))
+    if not wanted:
+        return False
     stored: list[Any] = [MODELS[t] for t in TABLE_ORDER if t != but]
-    return any(ask(conn, m.select(m.uid).where(m.uid.in_(wanted)).limit(1)).fetchone() for m in stored)
+    return any(ask_chunked(conn, wanted, lambda chunk: m.select(m.uid).where(m.uid.in_(chunk)).limit(1)) for m in stored)
 
 
 def _as_stored(data: bytes) -> bytes:
     """With the line ends that a file of ours has."""
     return data.replace(b"\r\n", b"\n").replace(b"\r", b"\n")
+
+
+def _same_file(name: str, stored: bytes, written: bytes) -> bool:
+    """`sqldump-6`: git joins the lines of two sides of some tables in any order, and that says the same."""
+    from kagkit.adapters.codec import sqldump6
+
+    if sqldump6.is_union_table(table_of(name)):
+        return sorted(stored.split(b"\n")) == sorted(written.split(b"\n"))
+    return stored == written
 
 
 def deletions_in(conn: sqlite3.Connection) -> Deletions:
@@ -349,7 +383,8 @@ def settle(db: Writing, model: type[pw.Model], lines: Iterable[tuple[Any, ...]],
         return held
 
     query: Any = model.select().order_by(pw.SQL("rowid"))
-    was = grouped(ask(db.connection(), query if only is None else query.where(getattr(model, by).in_(among(only)))))
+    raw = ask(db.connection(), query).fetchall() if only is None else ask_chunked(db.connection(), sorted(set(only)), lambda chunk: query.where(getattr(model, by).in_(chunk)))
+    was = grouped(raw)
     now = grouped(lines)
     other = {key for key in was.keys() | now.keys() if was.get(key) != now.get(key)}
     take(db, model, other & was.keys(), by)
@@ -357,26 +392,211 @@ def settle(db: Writing, model: type[pw.Model], lines: Iterable[tuple[Any, ...]],
     return not other.isdisjoint(was)
 
 
+def times_in_order(conn: sqlite3.Connection) -> list[Row]:
+    """Every line of `row_time` as its file holds them: by key, and the lines of one key in the order they came."""
+    columns = SIDE_SPECS["row_time"][0]
+    line: Any = TIME_LINE
+    found = ask(conn, line.select(*(getattr(line, c) for c in columns)).order_by(*(pw.SQL(c) if c == "rowid" else getattr(line, c) for c in ORDER["row_time"])))
+    return [dict(zip(columns, values)) for values in found]
+
+
 def _lines_of_times(conn: sqlite3.Connection, keys: Iterable[str]) -> list[Row]:
     columns = SIDE_SPECS["row_time"][0]
     line: Any = TIME_LINE
-    return [dict(zip(columns, r)) for r in ask(conn, line.select(*(getattr(line, c) for c in columns)).where(line.row_key.in_(among(keys))))]
+    return [dict(zip(columns, r)) for r in ask_chunked(conn, sorted(set(keys)), lambda chunk: line.select(*(getattr(line, c) for c in columns)).where(line.row_key.in_(chunk)))]
 
 
 def _rows_with_evidence(conn: sqlite3.Connection, keys: Iterable[str]) -> tuple[Rows, dict[str, int]]:
     """The rows of these keys that have times, with their evidence, and the numbers of the rows by key."""
-    rows, wanted = Rows.empty(), among(keys)
-    named = ask(conn, ITEM.select(ITEM.row_key, ITEM.uid).where(ITEM.row_key.in_(wanted)))
+    rows, sorted_keys = Rows.empty(), sorted(set(keys))
+    named = ask_chunked(conn, sorted_keys, lambda chunk: ITEM.select(ITEM.row_key, ITEM.uid).where(ITEM.row_key.in_(chunk)))
     numbers = {key: uid for key, uid in named if parse_row_key(key)[0] in TIMED_TABLES}
     for table in (*TIMED_TABLES, "evidence"):
         view = VIEW[table]
-        these = view.row_key.in_(wanted) if table == "evidence" else view.uid.in_(among(uid for key, uid in numbers.items() if parse_row_key(key)[0] == table))
-        rows.set_table(table, [without_empty(table, row) for row in numbered(conn, table, these).values()])
+        merged: dict[int, dict[str, Any]] = {}
+        if table == "evidence":
+            for chunk in chunks_of(sorted_keys):
+                merged |= numbered(conn, table, view.row_key.in_(chunk))
+        else:
+            uids = sorted(uid for key, uid in numbers.items() if parse_row_key(key)[0] == table)
+            for chunk in chunks_of(uids):
+                merged |= numbered(conn, table, view.uid.in_(chunk))
+        rows.set_table(table, [without_empty(table, row) for row in merged.values()])
     return rows, numbers
+
+
+def files_of_rows(conn: sqlite3.Connection) -> dict[str, bytes]:
+    """`sqldump-6`: name -> the content that SQLite writes for each file but those of deletions, whose text it does not keep."""
+    from kagkit.adapters.codec import sqldump6
+    from kagkit.adapters.store.living import rows_in
+    from kagkit.adapters.store.read_models import NOTE
+    from kagkit.domain.stale_note import noticed
+
+    full_rows, full_uids = rows_in(conn)
+    note_cols = SIDE_SPECS["note"][0]
+    full_notes = [
+        {**n, UID: tsid.to_text(note_number(n))}
+        for n in note_lines(noticed(dict(zip(note_cols, line)) for line in ask(conn, NOTE.select())))
+    ]
+    return sqldump6.encode_from_state(full_rows, full_uids, times=times_in_order(conn), notes=full_notes, deleted_lines=None)
+
+
+_MANDATORY_DETAILS = frozenset({"evidence", "chunk"})
+
+
+def _v6_carry_details(table: str, uid: int, raw: Row, existing: Mapping[int, Row]) -> None:
+    """Validates `detail_sha` for a `sqldump-6` core line and carries over existing detail JSON fields."""
+    from kagkit.adapters.codec import sqldump6
+
+    sha = raw.pop(sqldump6.DETAIL_SHA)
+    if uid in existing:
+        old = existing[uid]
+        old_sha = sqldump6.detail_digest(table, old)
+        if sha != old_sha:
+            raise ValueError("detail_sha changed without detail file")
+        if old_sha is not None:
+            if table == "node" and old["type"] != raw["type"]:
+                raise ValueError("node type changed with details")
+            if table == "edge" and old["rel"] != raw["rel"]:
+                raise ValueError("edge rel changed with details")
+        if table == "source":
+            raw["settings_json"] = old.get("settings_json", "{}")
+        elif table in ("node", "edge"):
+            raw["attrs_json"] = old.get("attrs_json", "{}")
+        elif table in ("evidence", "chunk"):
+            raw["locator_json"] = old.get("locator_json", "{}")
+            raw["anchor_json"] = old.get("anchor_json", "{}")
+            if table == "chunk":
+                raw["text"] = None
+    else:
+        if table in _MANDATORY_DETAILS:
+            raise ValueError(f"new {table} row requires locator and anchor files")
+        if sha is not None:
+            raise ValueError("new row has detail_sha")
+        if table == "source":
+            raw["settings_json"] = "{}"
+        elif table in ("node", "edge"):
+            raw["attrs_json"] = "{}"
+
+
+def _check_v6_detail_order(
+    conn: sqlite3.Connection,
+    tables: Iterable[str],
+    existing_v6: Mapping[str, Mapping[int, Row]],
+) -> None:
+    """Falls back to `_whole` if an in-place PK rename changed the canonical order of detail-bearing rows."""
+    from kagkit.adapters.codec import sqldump6
+
+    for table in tables:
+        if table not in sqldump6.DETAIL_SHA_TABLES:
+            continue
+        must = table in _MANDATORY_DETAILS
+        was_uids = [
+            uid for _, uid in sorted(
+                ((row, uid) for uid, row in existing_v6.get(table, {}).items() if must or sqldump6.detail_digest(table, row) is not None),
+                key=lambda x: row_pk_tuple(table, x[0]),
+            )
+        ]
+        if not was_uids:
+            continue
+        now_rows = numbered(conn, table, in_order=True)
+        now_uids = [
+            uid for _, uid in sorted(
+                ((row, uid) for uid, row in now_rows.items() if must or sqldump6.detail_digest(table, row) is not None),
+                key=lambda x: row_pk_tuple(table, x[0]),
+            )
+        ]
+        if was_uids != now_uids:
+            raise Aside(f"detail order changed for {table}")
+
+
+def _refuse_gone_with_details(gone: Mapping[str, set[int]], existing_v6: Mapping[str, Mapping[int, Row]]) -> None:
+    from kagkit.adapters.codec import sqldump6
+
+    for table, uids in gone.items():
+        if table not in sqldump6.DETAIL_SHA_TABLES:
+            continue
+        if table in _MANDATORY_DETAILS and uids:
+            raise Aside(f"removed {table} row has locator and anchor files")
+        rows = existing_v6.get(table, {})
+        if any(uid in rows and sqldump6.detail_digest(table, rows[uid]) is not None for uid in uids):
+            raise Aside("removed row still has details")
+
+
+def _take_v6(table: str, lines: Iterable[tuple[int, str]], existing: Mapping[int, Row]) -> list[dump_lines.Taken]:
+    """Parses changed `sqldump-6` core lines for `ShortWay`, refusing anything that needs detail files or `_whole`."""
+    from kagkit.adapters.codec import sqldump6
+
+    cols = sqldump6.core_columns(table)
+    taken: list[dump_lines.Taken] = []
+    for number, line in lines:
+        raw = sqldump6.parse_insert(line, table)
+        if tuple(raw.keys()) != cols or sqldump6.format_insert(table, cols, raw) != line:
+            raise ValueError("non-canonical sqldump-6 line")
+        if needs_newer(table, raw):
+            raise ValueError("needs newer version")
+        if table == "row_time":
+            if problem := side_problem(table, raw):
+                raise ValueError(problem)
+            taken.append(dump_lines.Taken(number, raw, None))
+            continue
+        uid = tsid.from_text(str(raw.pop(UID)))
+        if table == "note":
+            if problem := note_problem(raw):
+                raise ValueError(problem)
+            taken.append(dump_lines.Taken(number, raw, uid))
+            continue
+        if None in row_pk_tuple(table, raw):
+            raise ValueError("missing primary key")
+        if table in sqldump6.DETAIL_SHA_TABLES:
+            _v6_carry_details(table, uid, raw, existing)
+        taken.append(dump_lines.Taken(number, raw, uid))
+    return taken
+
+
+def _files_in_database_v6(
+    conn: sqlite3.Connection,
+    table: str,
+    digits: int,
+    hydrated_out: dict[str, dict[int, Row]] | None = None,
+) -> dict[str, list[str]]:
+    """`sqldump-6`: name -> the canonical lines SQLite writes for each part of `table`."""
+    from kagkit.adapters.codec import sqldump6
+    from kagkit.adapters.store.read_models import NOTE
+    from kagkit.domain.stale_note import noticed
+
+    cols = sqldump6.core_columns(table)
+    if table in TABLE_ORDER:
+        hydrated = numbered(conn, table, in_order=True)
+        if hydrated_out is not None:
+            hydrated_out[table] = hydrated
+        paired: list[tuple[Row, int]] = [(row, uid) for uid, row in hydrated.items()]
+        if table in TABLE_SPECS and (refused := refused_in(conn, [table])):
+            paired.extend((r.row, r.uid) for r in refused)
+        paired.sort(key=lambda x: row_pk_tuple(table, x[0]))
+        has_sha = table in sqldump6.DETAIL_SHA_TABLES
+        lines = [
+            sqldump6.format_insert(
+                table, cols,
+                {**row, sqldump6.DETAIL_SHA: sqldump6.detail_digest(table, row), UID: tsid.to_text(uid)}
+                if has_sha else {**row, UID: tsid.to_text(uid)},
+            )
+            for row, uid in paired
+        ]
+        return divided(table, list(zip((r for r, _ in paired), lines, strict=True)), digits)
+    if table == "note":
+        note_cols = SIDE_SPECS["note"][0]
+        rows = [{**n, UID: tsid.to_text(note_number(n))} for n in note_lines(noticed(dict(zip(note_cols, line)) for line in ask(conn, NOTE.select())))]
+    else:
+        rows = times_in_order(conn)
+    lines = [sqldump6.format_insert(table, cols, row) for row in rows]
+    return divided(table, list(zip(rows, lines, strict=True)), digits)
 
 
 def files_in_database(conn: sqlite3.Connection, table: str, digits: int, dump_format: str = dump_lines.WITH_TEXT) -> dict[str, list[str]]:
     """Name -> the lines of that file, for all files of a table that is divided so."""
+    if dump_format == "sqldump-6":
+        return _files_in_database_v6(conn, table, digits)
     return divided(table, rows_with_lines(conn, table, dump_format), digits)
 
 
@@ -384,12 +604,18 @@ def rows_with_lines(conn: sqlite3.Connection, table: str, dump_format: str) -> l
     """In the order of the table, each with the line that SQLite writes for it. A row that is refused stands at its place among them."""
     more = OPTIONAL_COLUMNS.get(table, ())
     columns = (*more, *dump_lines.columns_of(table, dump_format))
-    kept_in = READ_FROM[table]
-    order = [pw.SQL(c) if c == "rowid" else getattr(kept_in, c) for c in ORDER[table]]
-    found = ask(conn, kept_in.select(*(getattr(kept_in, c) for c in columns)).order_by(*order))
-    rows = [{c: v for c, v in zip(columns, r) if v is not None or c not in more} for r in found]
-    if columns[-1] == UID:
-        rows = [{**row, UID: tsid.to_text(row[UID])} for row in rows]
+    if table in ("source", "node", "edge", "evidence", "chunk"):
+        hydrated = numbered(conn, table, in_order=True)
+        rows = [{**{c: row.get(c) for c in columns if c != UID}, UID: tsid.to_text(uid)} for uid, row in hydrated.items()]
+        rows = [{c: v for c, v in row.items() if v is not None or c not in more} for row in rows]
+        rows.sort(key=lambda row: row_pk_tuple(table, row))
+    else:
+        kept_in = READ_FROM[table]
+        order = [pw.SQL(c) if c == "rowid" else getattr(kept_in, c) for c in ORDER[table]]
+        found = ask(conn, kept_in.select(*(getattr(kept_in, c) for c in columns)).order_by(*order))
+        rows = [{c: v for c, v in zip(columns, r) if v is not None or c not in more} for r in found]
+        if columns[-1] == UID:
+            rows = [{**row, UID: tsid.to_text(int(str(row[UID])))} for row in rows]
     lines = list(zip(rows, dump_lines.lines_of(table, rows, dump_format), strict=True))
     if table not in TABLE_SPECS or not (refused := refused_in(conn, [table])):
         return lines

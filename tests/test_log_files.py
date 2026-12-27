@@ -4,16 +4,19 @@ from __future__ import annotations
 
 import json
 import os
+import shlex
 import unittest
 from pathlib import Path
 from unittest import mock
 
 from kagkit.adapters.lesson_places import files_for, lesson_places_file, read_lesson_places
+from kagkit.adapters.log_rows import SEEN
 from kagkit.adapters.vcs.trust import is_trusted, lesson_fact, outside_fact, remember, take_back_one
 from kagkit.application.review_uc import add_review_verdict
 from kagkit.domain.lesson_files import lesson_id
 from kagkit.domain.lesson_list import LessonList, ListedFiles, ListedLine, as_json, from_json
-from scripts import check, delete, fetch, ingest, log, update
+from kagkit.domain.shell_words import quoted
+from scripts import check, delete, fetch, ingest, init, update
 from scripts._wiring import load_kb_context
 from tests.hashes import sha_of
 from tests.links_here import LINKS, NO_LINKS
@@ -107,8 +110,8 @@ class TestAPersonSaysYes(FilesCase):
 
 class TestWhatIsRead(FilesCase):
     def test_every_lesson_is_counted_and_a_second_run_asks_nobody_and_writes_nothing(self) -> None:
-        self.add("lesson", "[shop] a day was short -> Try a quokkaweek first ^l1", "[shop] other -> Another figmoon ^l2")
-        said = "ok log files: shop-lessons: 3 lessons in 1 file (2 in force, 1 overruled), {} new; 1 of them also stands in the log and is shown once; 0 left out\n"
+        self.add("lesson", "[shop] a day was short -> Try a quokkaweek first ^l1", "[library] other -> Another figmoon ^l2")
+        said = "ok log files: shop-lessons: 3 lessons in 1 file (2 in force, 1 overruled), {} new; 0 left out\n"
         self.assertIn(said.format(3), self.name(self.file))
         before = self.everything()
         self.assertIn(said.format(0), self.name(self.file, typed=None))
@@ -182,6 +185,54 @@ class TestWhereItIsFound(FilesCase):
         for line in (f"shop-lessons: {self.file}; shop; 3 lessons\n", f"all-lessons: {shared}; all projects; 1 lesson\n", "ok log files: 3\n"):
             self.assertIn(line, said)
 
+    def servable(self, expected: int) -> str:
+        """What check says of the lessons and their rows."""
+        said = self.run_as(expected, "--kb", str(self.kb), command=check)
+        self.assertIn(" C7_evidence_current ", said)
+        self.assertNotIn("FAIL C7", said)
+        [line] = [line for line in said.splitlines() if " C8_evidence_servable " in line]
+        return line
+
+    def test_a_file_that_somebody_changes_is_no_error_and_check_names_the_command_that_reads_it(self) -> None:
+        self.name(self.file)
+        self.assertTrue(self.servable(0).startswith("ok"))
+        again, new = f"uv run scripts/log.py index --kb {quoted(str(self.kb))}", "- Feed the owlbox\n  because: it was empty · 2026-12-16 · used 0\n"
+        for title, text, others in (("a new one", FIRST + SECOND + OLD + new, ""), ("another reason", FIRST.replace("because: ", "because: truly ") + SECOND + OLD + new, "1 row(s) are"),
+                                    ("a mark", FIRST.replace("because: ", "because: truly, ") + SECOND + OLD + new, "1 row(s) are")):
+            with self.subTest(title):
+                self.put(text)
+                line = self.servable(0)
+                self.assertTrue(line.startswith("WARN"), line)
+                self.assertIn("the files of 'shop-lessons' have changed since they were read here", line)
+                self.assertIn(others, line)
+                self.assertTrue(line.endswith(again), line)
+                self.assertIn("note shop-lessons: changed since it was read here", self.run_as(0, "files", "list"))
+                self.run_as(0, "index")
+                self.assertTrue(self.servable(0).startswith("ok"))
+                self.assertNotIn("note shop-lessons", self.run_as(0, "files", "list"))
+
+    def test_a_row_whose_lesson_went_is_an_error_only_after_the_file_was_read(self) -> None:
+        self.name(self.file)
+        for title, text, count in (("said in other words", FIRST.replace("- ", "- Always ", 1) + SECOND + OLD, 3), ("gone", SECOND + OLD, 2)):
+            with self.subTest(title):
+                self.put(text)
+                self.assertTrue(self.servable(0).startswith("WARN"))
+                self.assertIn(f"; shop; {count} lessons\n", self.run_as(0, "files", "list"))
+                said = self.run_as(0, "index")
+                line = self.servable(1)
+                self.assertTrue(line.startswith("FAIL"), line)
+                self.assertIn("1 row(s) of 'shop-lessons' have lessons that its files, read as they are now, do not say: node:lesson.shop-lessons.", line)
+                self.assertIn(f"; shop; {count} lessons\n", self.run_as(0, "files", "list"))
+                [command] = [line for line in said.splitlines() if "delete.py" in line]
+                self.run_as(0, *[word if word != "TEXT" else "the file does not say it" for word in shlex.split(command[command.index("node:"):])], command=delete)
+                self.assertTrue(self.servable(0).startswith("ok"))
+
+    def test_on_a_computer_that_never_read_the_file_nothing_is_an_error(self) -> None:
+        self.name(self.file)
+        (self.kb / SEEN).unlink()
+        self.put(SECOND + OLD)
+        self.assertTrue(self.servable(0).startswith("WARN"))
+
     def test_a_worktree_finds_the_file_of_its_clone_and_gives_none_of_its_own(self) -> None:
         self.name(self.file)
         tree = self.tmp / "code" / "shop-refund"
@@ -252,6 +303,31 @@ class TestRemove(FilesCase):
         self.assertTrue(is_trusted(self.file, outside_fact(self.kb.resolve())))
 
 
+class TestThePrintedCommand(FilesCase):
+    def printed(self, *args: str) -> list[str]:
+        said = self.run_as(0, *args)
+        return shlex.split(said.partition("all of them: uv run scripts/log.py ")[2].splitlines()[0])
+
+    def test_it_asks_the_log_that_was_asked(self) -> None:
+        other = self.tmp / "other wiki"
+        self.run_as(0, "--pack", "packs/work-log", "--kb", str(other), "--name", "other", "--visibility", "private", command=init)
+        (other / "log").mkdir()
+        self.name(self.file, "--kb", str(other))
+        self.add("done", "[shop] sent the cake ^a1")
+        named, plain = self.printed("lessons", "zebra", "--kb", str(other)), self.printed("lessons", "zebra")
+        self.assertEqual((named, plain), (["lessons", "--all", "--kb", str(other)], ["lessons", "--all"]))
+        self.assertIn("quokkaweek", self.run_as(0, *named))
+        self.assertNotIn("quokkaweek", self.run_as(0, *plain))
+
+    def test_what_is_to_be_taken_out_is_taken_out_of_that_log(self) -> None:
+        self.name(self.file, "--kb", str(self.kb))
+        self.put(SECOND)
+        for args, kb in ((("index", "--kb", str(self.kb)), str(self.kb)), (("index",), "@work")):
+            words = shlex.split(self.run_as(0, *args).partition("uv run scripts/delete.py ")[2].splitlines()[0])
+            self.assertEqual(words[-2:], ["--kb", kb])
+        self.assertIn("would delete", self.run_as(0, *(word for word in words if word != "--apply"), command=delete))
+
+
 class TestTheListForTheHook(FilesCase):
     def test_it_says_where_lessons_stand_and_none_of_their_words(self) -> None:
         self.add("lesson", "[shop] a day was short -> Try a quokkaweek first ^l1", "[shop] other -> Another figmoon ^l2")
@@ -265,7 +341,10 @@ class TestTheListForTheHook(FilesCase):
         found = self.listed()
         self.assertEqual((found.kb, found.log), (str(self.kb), str(self.kb / "log")))
         self.assertEqual(found.open, {"shop": {"todo": 1, "waiting": 1}, "library": {"todo": 1}})
-        self.assertEqual({one.line_id: one.says for one in found.lines}, {"l1": lesson_id("Try a quokkaweek first"), "l3": lesson_id("A third one")})
+        self.assertEqual({one.line_id: one.project for one in found.lines}, {"l1": "shop", "l3": "shop"})
+        self.put(FIRST.replace("because: ", "because: [overruled by 0a1b2c] ") + SECOND)
+        self.run_as(0, "index")
+        self.assertEqual([one.line_id for one in self.listed().lines], ["l3"])  # the file says of the same lesson that it does not hold any more
         if os.name != "nt":
             self.assertEqual(lesson_places_file().stat().st_mode & 0o777, 0o600)
 
@@ -290,7 +369,7 @@ class TestTheListForTheHook(FilesCase):
     def test_another_wiki_writes_no_list(self) -> None:
         """The hook speaks for the log of the user. What another private wiki reads is seen in that one alone."""
         other = self.tmp / "other"
-        self.run_as(0, "--pack", "packs/work-log", "--kb", str(other), "--name", "other", "--visibility", "private", command=log.init_script)
+        self.run_as(0, "--pack", "packs/work-log", "--kb", str(other), "--name", "other", "--visibility", "private", command=init)
         (other / "log").mkdir()
         self.name(self.file, "--kb", str(other))
         self.assertFalse(lesson_places_file().exists())
@@ -327,7 +406,7 @@ class TestTheListForTheHook(FilesCase):
     def test_it_is_read_as_it_was_written(self) -> None:
         listed = LessonList(
             "/kb", "/kb/log", (ListedFiles("shop-lessons", "/shop/lessons.md", "shop", 3, ("0a1b2c",), ("/shop/.git",)),),
-            (ListedLine("2026-12-14", "l1", "shop", "0a1b2c"),), {"shop": {"todo": 1}})
+            (ListedLine("2026-12-14", "l1", "shop"),), {"shop": {"todo": 1}})
         self.assertEqual(from_json(as_json(listed)), listed)
 
 

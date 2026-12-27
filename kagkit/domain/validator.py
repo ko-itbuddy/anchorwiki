@@ -16,10 +16,27 @@ from kagkit.domain.pack_schema import DATE_RE, FieldSpec, NodeTypeSpec, Pack, Re
 from kagkit.domain.row_hash import row_key_for_row
 
 
+TOO_LARGE = "does not fit in 64 bits"
+
+
+def too_large(value: object) -> bool:
+    """A column of numbers holds 64 bits."""
+    return isinstance(value, int) and not -(2**63) <= value < 2**63
+
+
+def holds_too_large(value: object) -> bool:
+    """The same for a value of JSON with all that lies in it."""
+    if isinstance(value, (dict, list)):
+        return any(map(holds_too_large, value.values() if isinstance(value, dict) else value))
+    return too_large(value)
+
+
 def _check_field_value(value: Any, fspec: FieldSpec) -> str | None:
     if value is None:
         return "cannot be null" if fspec.required else None
     ft = fspec.field_type
+    if ft in ("int", "float") and too_large(value):
+        return TOO_LARGE
     if ft == "text":
         return None if isinstance(value, str) else f"expected text, got {type(value).__name__}"
     if ft == "int":

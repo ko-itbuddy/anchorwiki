@@ -80,11 +80,11 @@ def missing_inputs(rows: Rows, pack: Pack | None, term_rules: int, unreached: Co
     return missing
 
 
-def inputs_present(own: Rows, rows: Rows, pack: Pack, n_term_rules: int, unreadable: bool, unreached: Collection[str]) -> CheckResult:
+def inputs_present(own: Rows, rows: Rows, pack: Pack, n_term_rules: int, unasked: bool, unreached: Collection[str]) -> CheckResult:
     """C3: the sources gave what they should. `own` are the rows without the stand-ins of other knowledge bases."""
     n_sources, n_nodes = len(own.table("source")), len(own.table("node"))
     n_chunks, n_ev = len(rows.table("chunk")), len(own.table("evidence"))
-    missing = missing_inputs(own, pack, n_term_rules or int(unreadable), unreached)
+    missing = missing_inputs(own, pack, n_term_rules or int(unasked), unreached)  # `unasked`: no store to count its rules in; C4 says so
     bare = stored_without_source(own)
     # Rows that an older version stored without evidence are only named: they turn no wiki with sources red.
     only_named = bool(bare and n_sources) and missing in ([], ["evidence=0"])
@@ -106,6 +106,11 @@ def inputs_present(own: Rows, rows: Rows, pack: Pack, n_term_rules: int, unreada
     return CheckResult(C3, True, detail, warning=bool(bare))
 
 
+# A store that lacks texts which are here now says this behind its fingerprint, so that it equals none.
+LACKS_TEXTS = " without texts that are here now"
+STORE_LACKS_TEXTS = "the database of this computer lacks texts that are here now: uv run scripts/build.py --kb <dir>"
+
+
 def store_fresh(pack: Pack, dumps_fingerprint: str, stored: str | None, unreadable: str) -> CheckResult:
     """C4: `stored` is the fingerprint the store holds, None where there is no store to ask."""
     expected = compute_fingerprint(pack.raw_fingerprint, dumps_fingerprint)
@@ -113,9 +118,11 @@ def store_fresh(pack: Pack, dumps_fingerprint: str, stored: str | None, unreadab
         fix = "it is only made from the dumps: uv run scripts/build.py --kb <dir> keeps a copy of the file and makes it again"
         return CheckResult(C4, False, f"{unreadable}; {fix}")
     if stored is None:
-        return CheckResult(C4, False, "empty input (store missing; expected before first build — clear with: uv run scripts/build.py --kb <dir>)")
+        return CheckResult(C4, False, "empty input (store missing; expected before first build — clear with: uv run scripts/build.py --kb <dir>)", empty=True)
+    if stored == expected + LACKS_TEXTS:
+        return CheckResult(C4, False, STORE_LACKS_TEXTS, empty=True)
     if stored != expected:
-        return CheckResult(C4, False, f"stale store (got {stored[:12]}, expected {expected[:12]})")
+        return CheckResult(C4, False, f"stale store (got {stored[:12]}, expected {expected[:12]}): uv run scripts/build.py --kb <dir>")
     return CheckResult(C4, True, stored[:12])
 
 

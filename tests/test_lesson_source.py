@@ -420,25 +420,26 @@ class RowsOfLessons(LessonCase):
         self.assertEqual((told.new, told.changed, told.lessons), (0, 0, 2))
         self.assertEqual(self.dumps(), before)
 
-    def test_a_line_of_the_log_with_the_same_sentence_is_a_copy_as_long_as_the_file_is_read(self) -> None:
+    def test_a_line_of_the_log_with_the_same_sentence_is_an_open_double_as_long_as_the_file_is_read(self) -> None:
         self.write("# 2026-12-14\n\n## 교훈\n- [shop] a day was short -> Try a  quokkaweek first (by: person) ^l2x6\n- [shop] other -> Another one (by: person) ^l2x7\n")
         self.index()
         line = self.nodes()["l2x6"]
         found = self.index_files()
-        self.assertEqual((found.copies, found.sources[0].in_log), (("log.2026-12-14.l2x6",), 1))
+        self.assertEqual([(one.line, one.at, one.stands) for one in found.doubles], [("log.2026-12-14.l2x6", "2026-12-14.md:4", "lessons.md:3")])
         self.assertEqual((self.ties(), self.nodes()["l2x6"]), (set(), line))  # nothing of it is stored
         self.put(FIRST.replace("because: ", f"because: [overruled by {lesson_id('Count the plumdays twice')}] ") + SECOND)
-        self.assertEqual(self.index_files().copies, ("log.2026-12-14.l2x6",))  # a copy does not bring an overruled lesson back
+        self.assertEqual([one.line for one in self.index_files().doubles], ["log.2026-12-14.l2x6"])
         away = self.tmp / "away.md"
         self.file.rename(away)
         found = self.index_files()
         away.rename(self.file)
-        self.assertEqual((found.copies, found.sources[0].in_log), ((), 0))  # now the line is the only one that can be read
+        self.assertEqual(found.doubles, ())  # now the line is the only one that can be read
         self.write(self.read().replace("quokkaweek", "whole month"))
         self.index()
-        self.assertEqual(self.index_files().copies, ())
+        self.assertEqual(self.index_files().doubles, ())
 
-    def test_a_wiki_of_the_pack_before_this_kind_opens_and_keeps_its_rows_without_a_migration(self) -> None:
+    def pack_before(self) -> Path:
+        """The pack as it was before files of lessons, 0.8.3."""
         before = self.tmp / "before"
         shutil.copytree(ROOT / "packs" / "work-log", before)
         for name, old, new in (
@@ -447,19 +448,26 @@ class RowsOfLessons(LessonCase):
             text = (before / name).read_text(encoding="utf-8")
             self.assertEqual(text.count(old), 1, name)
             (before / name).write_text(text.replace(old, new) if new else text[:text.index(old)], encoding="utf-8")
-        old_kb = self.tmp / "old"
+        return before
+
+    def use_pack(self, kb: Path, pack: str) -> None:
+        toml = kb / "kb.toml"
+        line = next(one for one in toml.read_text(encoding="utf-8").splitlines() if one.startswith("pack"))
+        toml.write_text(toml.read_text(encoding="utf-8").replace(line, f"pack = {json.dumps(pack)}"), encoding="utf-8")
+
+    def test_a_wiki_of_the_pack_before_this_kind_opens_and_keeps_its_rows_without_a_migration(self) -> None:
+        before, old_kb = self.pack_before(), self.tmp / "old"
         remember(before, outside_fact(old_kb))
         self.run_ok(init, "--pack", str(before), "--kb", str(old_kb), "--name", "old", "--visibility", "private")
         (old_kb / "log").mkdir()
         (old_kb / "log" / DAY).write_text(FULL, encoding="utf-8")
         self.run_ok(log, "index", "--kb", str(old_kb))
         rows = {p.name: p.read_bytes() for p in (old_kb / "dumps").rglob("*.sql")}
-        toml = old_kb / "kb.toml"
-        line = next(one for one in toml.read_text(encoding="utf-8").splitlines() if one.startswith("pack"))
-        toml.write_text(toml.read_text(encoding="utf-8").replace(line, 'pack = "packs/work-log"'), encoding="utf-8")
+        self.use_pack(old_kb, "packs/work-log")
         self.run_ok(log, "index", "--kb", str(old_kb))
         self.run_ok(check, "--kb", str(old_kb))
         self.assertEqual({p.name: p.read_bytes() for p in (old_kb / "dumps").rglob("*.sql")}, rows)
+
 
     def test_what_a_person_confirmed_stays_until_the_lesson_says_something_else(self) -> None:
         self.one()
@@ -528,6 +536,28 @@ class RowsOfLessons(LessonCase):
         shared, shop = sorted(self.index_files().sources, key=lambda one: one.name)
         self.assertEqual((shared.not_read, shared.lessons), ((("", NOT_ACCEPTED),), 0))
         self.assertEqual((shop.not_read, shop.lessons), ((), 2))
+
+
+class LogWithoutFiles(LessonCase):
+    """A log that no file of lessons is registered with."""
+
+    dumps, pack_before, use_pack = RowsOfLessons.dumps, RowsOfLessons.pack_before, RowsOfLessons.use_pack
+
+    def test_a_log_without_files_of_lessons_goes_back_to_the_pack_before(self) -> None:
+        """Nothing that this version writes into it is unknown to the one before."""
+        self.write(FULL)
+        self.index()
+        learned = ("learn", "the refund was late", "Try a quokkaweek first", "--project", "shop", "--when", "refunds", "--kb", str(self.kb))
+        self.run_ok(log, *learned)
+        self.run_ok(log, "index", "--kb", str(self.kb))
+        rows, before = self.dumps(), self.pack_before()
+        self.assertNotIn("held_by", b"".join(rows.values()).decode("utf-8"))
+        remember(before, outside_fact(self.kb))
+        self.use_pack(self.kb, str(before))
+        for command, args in ((build, ()), (check, ()), (log, ("index",))):
+            with self.subTest(command.__name__):
+                self.run_ok(command, *args, "--kb", str(self.kb))
+        self.assertEqual({n: d for n, d in self.dumps().items() if n.endswith(".sql")}, {n: d for n, d in rows.items() if n.endswith(".sql")})
 
 
 if __name__ == "__main__":

@@ -247,7 +247,7 @@ class LivingDatabaseTest(unittest.TestCase):
                 self.assertEqual(self.bring_up(), how)
                 self.assertTrue(living.holds_only(self.home / "cache", self.codec.fingerprint(str(self.files))))
                 files = [p for p in (self.home / "cache").iterdir() if p.is_file()]
-                self.assertIn("rows.db-wal", [p.name for p in files])
+                self.assertIn("rows-2.db-wal", [p.name for p in files])
                 self.assertEqual([(p.name, w) for p in files for w in words if w.encode() in p.read_bytes().lower()], [])
                 other.close()
 

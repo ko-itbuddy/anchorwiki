@@ -11,6 +11,7 @@ from typing import Any
 from kagkit.domain.design_unit import parse_unit_markdown
 from kagkit.domain.lesson_files import Lesson
 from kagkit.domain.markdown import Heading, Outline, headings_by_line, outline_of
+from kagkit.domain.redaction import mask_values
 
 
 @dataclass(frozen=True)
@@ -35,6 +36,11 @@ def stable_chunk_id(source: str, locator_hint: str, text: str) -> str:
 def says_something(text: str | None) -> bool:
     """No for a text that is missing (None). A rule, a table's separator line or bare punctuation is a paragraph to count, but nothing to find or show."""
     return text is not None and any(ch.isalnum() for ch in text)
+
+
+def _shown(title: str) -> str:
+    """A heading as the name of a section says it. The write masks a value in a locator, so who finds the section again has to."""
+    return mask_values(title, words=True)
 
 
 def chunk_markdown_sections(source: str, doc_id: str, text: str, outline: Outline | None = None) -> list[RawChunk]:
@@ -87,7 +93,7 @@ def _sections(source: str, doc_id: str, text: str, headings_at: Mapping[int, Hea
     for number, line in enumerate(lines, start=1):
         if heading := headings_at.get(number):
             flush()
-            headings = [*headings[: heading.level - 1], heading.title]
+            headings = [*headings[: heading.level - 1], _shown(heading.title)]
             para_idx = 0
             heading_until = heading.last
         elif number <= heading_until:
@@ -129,7 +135,7 @@ def chunk_list_lines(source: str, doc_id: str, text: str) -> list[RawChunk]:
     for number, line in enumerate(lines, start=1):
         if heading := outline.headings.get(number):
             flush(number)
-            headings = [*(h for h in headings if h[0] < heading.level), (heading.level, heading.title)]
+            headings = [*(h for h in headings if h[0] < heading.level), (heading.level, _shown(heading.title))]
             heading_until = heading.last
         if number <= heading_until:
             continue
@@ -257,7 +263,7 @@ def chunk_law_articles(source: str, act_file: str, text: str) -> list[RawChunk]:
             "clause": 1,
             "item": "",
             "file": act_file,
-            "title": title,
+            "title": _shown(title),
             "effective_from": effective_from,
             "version": version,
         }
@@ -303,7 +309,7 @@ def chunk_web_sections(source: str, url: str, text: str) -> list[RawChunk]:
     paras = [p.strip() for p in re.split(r"\n\s*\n", text.replace("\r\n", "\n")) if p.strip()]
     chunks: list[RawChunk] = []
     for p in paras:
-        fragment = " ".join(p.split())[:80]
+        fragment = _shown(" ".join(p.split())[:80])
         loc = {"url": url, "fragment": fragment}
         cid = stable_chunk_id(source, f"{url}#{fragment}", p)
         chunks.append(RawChunk(chunk_id=cid, locator=loc, parent_id=None, text=p))

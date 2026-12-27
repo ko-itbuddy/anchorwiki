@@ -13,11 +13,35 @@ from unittest import mock
 
 from kagkit.adapters import installation
 from scripts import self as own
-from scripts._terminal import somebody_there
+from scripts._terminal import answered, somebody_there
 from tests.test_log_write import Terminal
 
 ROOT = Path(__file__).resolve().parents[1]
 ASK = "from scripts._terminal import somebody_there; print(somebody_there())"
+
+
+class Keys(io.BytesIO):
+    def isatty(self) -> bool:
+        return True
+
+
+def typed_bytes(*lines: bytes) -> io.TextIOWrapper:
+    """A terminal that hands over these bytes: what an input method leaves behind may be no text."""
+    return io.TextIOWrapper(Keys(b"".join(line + b"\n" for line in lines)), encoding="utf-8")
+
+
+class AnsweredTest(unittest.TestCase):
+    def ask(self, *lines: bytes, wanted: str = "y") -> list[str]:
+        self.said = io.StringIO()
+        with mock.patch.object(sys, "stdin", typed_bytes(*lines)):
+            return [answered("? ", wanted=wanted, file=self.said) for _ in range(3)]
+
+    def test_what_cannot_be_read_is_no_answer_and_is_asked_again(self) -> None:
+        self.assertEqual(self.ask(b"\xe3", "ㅛ".encode(), b"y", b"all"), ["y", "all", ""])  # then the input ends: a no
+        self.assertEqual(self.said.getvalue().count("Not understood"), 2)
+
+    def test_a_key_in_other_letters_can_be_typed(self) -> None:
+        self.assertEqual(self.ask(b"\xe3", "node:주문".encode(), wanted="node:주문"), ["node:주문", "", ""])
 
 
 class TerminalTest(unittest.TestCase):

@@ -1,0 +1,15 @@
+INSERT INTO "chunk_locator_extra" ("chunk_uid", "field", "val_type", "val_text", "val_int", "val_real") VALUES ('0QV28MCW9W9TP', 'effective_from', 'str', '2025-03-01', NULL, NULL);
+INSERT INTO "chunk_locator_extra" ("chunk_uid", "field", "val_type", "val_text", "val_int", "val_real") VALUES ('0QV28MCW9W9TP', 'title', 'str', '대출 기간', NULL, NULL);
+INSERT INTO "chunk_locator_extra" ("chunk_uid", "field", "val_type", "val_text", "val_int", "val_real") VALUES ('0QV28MCW9W9TP', 'version', 'str', 'v2', NULL, NULL);
+INSERT INTO "chunk_locator_extra" ("chunk_uid", "field", "val_type", "val_text", "val_int", "val_real") VALUES ('09RYNJMXC7NJ0', 'effective_from', 'str', '2020-01-01', NULL, NULL);
+INSERT INTO "chunk_locator_extra" ("chunk_uid", "field", "val_type", "val_text", "val_int", "val_real") VALUES ('09RYNJMXC7NJ0', 'title', 'str', '목적', NULL, NULL);
+INSERT INTO "chunk_locator_extra" ("chunk_uid", "field", "val_type", "val_text", "val_int", "val_real") VALUES ('09RYNJMXC7NJ0', 'version', 'str', 'v1', NULL, NULL);
+INSERT INTO "chunk_locator_extra" ("chunk_uid", "field", "val_type", "val_text", "val_int", "val_real") VALUES ('0QGQH3XD2DWQC', 'effective_from', 'str', '2020-01-01', NULL, NULL);
+INSERT INTO "chunk_locator_extra" ("chunk_uid", "field", "val_type", "val_text", "val_int", "val_real") VALUES ('0QGQH3XD2DWQC', 'title', 'str', '대출 기간', NULL, NULL);
+INSERT INTO "chunk_locator_extra" ("chunk_uid", "field", "val_type", "val_text", "val_int", "val_real") VALUES ('0QGQH3XD2DWQC', 'version', 'str', 'v1', NULL, NULL);
+INSERT INTO "chunk_locator_extra" ("chunk_uid", "field", "val_type", "val_text", "val_int", "val_real") VALUES ('087BT2AGQCYXH', 'effective_from', 'str', '2020-01-01', NULL, NULL);
+INSERT INTO "chunk_locator_extra" ("chunk_uid", "field", "val_type", "val_text", "val_int", "val_real") VALUES ('087BT2AGQCYXH', 'title', 'str', '연체 제재', NULL, NULL);
+INSERT INTO "chunk_locator_extra" ("chunk_uid", "field", "val_type", "val_text", "val_int", "val_real") VALUES ('087BT2AGQCYXH', 'version', 'str', 'v1', NULL, NULL);
+INSERT INTO "chunk_locator_extra" ("chunk_uid", "field", "val_type", "val_text", "val_int", "val_real") VALUES ('06E716ND6DY7R', 'effective_from', 'str', '2020-01-01', NULL, NULL);
+INSERT INTO "chunk_locator_extra" ("chunk_uid", "field", "val_type", "val_text", "val_int", "val_real") VALUES ('06E716ND6DY7R', 'title', 'str', '대출 권수', NULL, NULL);
+INSERT INTO "chunk_locator_extra" ("chunk_uid", "field", "val_type", "val_text", "val_int", "val_real") VALUES ('06E716ND6DY7R', 'version', 'str', 'v1', NULL, NULL);

@@ -17,7 +17,7 @@ def build(world: World) -> Job:
 def build_after_change(world: World) -> Job:
     """A row arrives in the SQL files, as with a pull, and the database still holds what was there before."""
     stale = [p.relative_to(world.home) for p in (*world.home.glob("cache/**/*.db*"), *world.home.glob("kb/*.db*"))]
-    world.must("record", *world.record(world.new_name())[1:-2])
+    world.must("record", *world.fact(world.new_name()))
     for kept in stale:
         for late in (world.home / kept).parent.glob(f"{kept.name}*"):
             late.unlink()

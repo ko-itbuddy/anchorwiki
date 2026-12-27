@@ -34,10 +34,11 @@ from kagkit.domain.not_seen import (
     why_unreadable,
 )
 from kagkit.domain.pack_schema import ChunkerRule, Pack
-from kagkit.domain.personal_data import Settings
+from kagkit.domain.passages import document_of
+from kagkit.domain.personal_data import Settings, find_personal, piece_texts
 from kagkit.domain.pieces import Piece, number_repeats, rule_of, without_sensitive
-from kagkit.domain.redaction import find_values
-from kagkit.ports.protocols import DumpCodec, EvidenceAdapter, SourceContents, VersionControl, WorkspaceFS
+from kagkit.domain.redaction import find_values, is_code_path
+from kagkit.ports.protocols import DumpCodec, EvidenceAdapter, KnowledgeStore, SourceContents, VersionControl, WorkspaceFS
 from kagkit.ports.rows import Look, Row, TextKeeper, Tried
 
 # Kind of a source -> the part of a place that names its file. The place of a passage of a web page is its address: its anchor names the saved page.
@@ -197,6 +198,52 @@ class _Reading:
         return {key: piece for key, piece in found.items() if piece is not None}
 
 
+def take_older_texts(
+    keeper: TextKeeper, store: KnowledgeStore, dump_dir: str, passages: Iterable[Row], personal: Settings,
+) -> int:
+    """Texts that a database of this computer holds, made by an older version or set aside by a build. One is kept only where it has
+    the hash that the row holds: nothing else is taken from there. `personal`: the rules of kb.toml. Returns how many passages got
+    their text back."""
+    lacking = {str(row["chunk_id"]): row for row in passages if row["text"] is None}
+    if not lacking:
+        return 0
+    texts = store.older_texts(lacking.keys(), lambda key, text: _is_text_of(lacking[key], text))
+    # Reading the original again leaves out a whole document for personal data that nobody accepted; so does this.
+    held_back = {_of_document(lacking[key]) for key, text in texts.items() if _has_personal(lacking[key], text, personal)}
+    texts = {key: text for key, text in texts.items() if _of_document(lacking[key]) not in held_back}
+    return keeper.keep_texts(dump_dir, texts) if texts else 0
+
+
+def _is_text_of(row: Row, text: str) -> bool:
+    """What would not be kept when it is read from its original is not kept from here either: a file that is closed by its name, and a
+    value that `find_values` names."""
+    wanted = _anchor(row).get("sha256")
+    if not text or wanted not in (sha256_text(text), hashlib.sha256(text.encode("utf-8")).hexdigest()) or closed_passage(row):
+        return False
+    url = str(_place(row).get("url") or "")
+    return not find_values(url) and not find_values(text, code=_of_code(row))
+
+
+def _of_document(row: Row) -> tuple[str, str]:
+    return str(row["source"]), document_of(str(row["locator_json"]))
+
+
+def _of_code(row: Row) -> bool:
+    return "url" not in _place(row) and is_code_path(document_of(str(row["locator_json"])))
+
+
+def _has_personal(row: Row, text: str, personal: Settings) -> bool:
+    """Code is not looked at, nor a document that kb.toml allows to hold such data."""
+    if _of_code(row) or _of_document(row) in personal.allowed:
+        return False
+    return any(find_personal(part, personal.patterns) for part in piece_texts(text, _place(row)))
+
+
+def personal_rules(fs: WorkspaceFS, kb_dir: str) -> Settings:
+    """`[personal_data]` of kb.toml."""
+    return fs.read_kb_config(kb_dir).personal if fs.exists(fs.join_path(kb_dir, "kb.toml")) else Settings()
+
+
 def bring_texts(
     codec: DumpCodec, keeper: TextKeeper, fs: WorkspaceFS, pack: Pack, vcs_by_kind: Mapping[str, VersionControl],
     adapters: Mapping[str, EvidenceAdapter], git: SourceContents, *, kb_dir: str, dump_dir: str, closed: Mapping[str, str],
@@ -215,7 +262,7 @@ def bring_texts(
         if not missing:
             return TextsOutcome()
         before = {one.source: one for one in look.texts_tried()}
-        settings = fs.read_kb_config(kb_dir).personal if fs.exists(fs.join_path(kb_dir, "kb.toml")) else Settings()
+        settings = personal_rules(fs, kb_dir)
         tried: list[Tried] = []
         why: dict[str, str] = {}
         readings: list[_Reading] = []

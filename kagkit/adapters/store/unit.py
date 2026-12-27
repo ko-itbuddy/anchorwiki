@@ -22,31 +22,119 @@ from kagkit.adapters.codec.with_git import refuse_while_git_writes
 from kagkit.adapters.store.dump_lines import file_of
 from kagkit.adapters.store.file_tables import TIME_LINE
 from kagkit.adapters.store.import_files import (
-    FileImport, deletions_in, keep_gone, lines_of_times, numbers_there, rows_with_lines, says_same, settle, settle_times,
+    FileImport, deletions_in, keep_gone, lines_of_times, numbers_there, rows_with_lines, says_same, settle, settle_times, times_in_order,
 )
-from kagkit.adapters.store.living import SAME, WRITTEN, NotLiving, end_rows, put_sum
+from kagkit.adapters.store.living import SAME, WRITTEN, NotLiving, end_rows, put_sum, rows_in
 from kagkit.adapters.store.look import ALL, LivingUnit, Where, rows_about
-from kagkit.adapters.store.opened import told
-from kagkit.adapters.store.refused import any_refused
+from kagkit.adapters.store.opened import ask, numbered, told
+from kagkit.adapters.store.read_models import NOTE, VIEW
+from kagkit.adapters.store.refused import any_refused, refused_in
 from kagkit.adapters.store.rows import Writing
 from kagkit.adapters.store.stamps import Stamp, blob_of, kept, migrations, placed, staged, untouched
 from kagkit.adapters.store.stored import passages_beside
 from kagkit.adapters.store.stored_text import unquoted
 from kagkit.adapters.store.sync import apply, difference
-from kagkit.domain import former_names
+from kagkit.domain import former_names, table_parts, tsid
 from kagkit.domain.disclosure import KIND_COLUMNS
 from kagkit.domain.faults import ChangedMeanwhile
-from kagkit.domain.model import TABLE_ORDER, DumpState, Rows, row_pk_tuple
+from kagkit.domain.model import SIDE_SPECS, TABLE_ORDER, TABLE_SPECS, DumpState, Rows, row_pk_tuple
 from kagkit.domain.passage_time import DATES_OF_PASSAGES, document_of_passage, keys_of
 from kagkit.domain.redaction import Refusal
 from kagkit.domain.removal import Deletions
 from kagkit.domain.row_hash import parse_row_key, row_key_for_row
 from kagkit.domain.row_time import SINCE, TIMED_TABLES, by_key
-from kagkit.domain.row_uids import NUMBERED, key_of
-from kagkit.domain.table_files import by_table, digits_of, name_of, path_of
+from kagkit.domain.row_uids import COLUMN as UID, NUMBERED, key_of
+from kagkit.domain.stale_note import note_lines, note_number, noticed
+from kagkit.domain.table_files import by_table, digits_of, name_of, path_of, table_of
 from kagkit.domain.table_parts import laid_out
 from kagkit.ports.protocols import Clock
 from kagkit.ports.rows import Change, Key, Row, Why
+
+_DELETED_FILES = frozenset({
+    "deleted_row",
+    "deleted_row_move",
+    "deleted_row_item",
+    "deleted_row_field",
+    "deleted_row_filled",
+    "deleted_row_migration",
+})
+
+
+def _table_belongs_to(tbl: str, scope: set[str]) -> bool:
+    from kagkit.adapters.codec import sqldump6
+
+    if tbl in scope:
+        return True
+    if "source" in scope and tbl == "source_setting":
+        return True
+    if "node" in scope and (
+        tbl in (
+            "node_attr_extra", "node_function_signature", "node_function_param",
+            "node_gap_candidate", "node_table_key", "node_table_key_column", "node_source_index_entry",
+        ) or sqldump6.is_node_subtype(tbl)
+    ):
+        return True
+    if "edge" in scope and (tbl == "edge_attr_extra" or sqldump6.is_edge_subtype(tbl)):
+        return True
+    if "evidence" in scope and tbl in (
+        "evidence_locator", "evidence_locator_extra", "evidence_anchor", "evidence_anchor_extra",
+    ):
+        return True
+    if "chunk" in scope and tbl in (
+        "chunk_locator", "chunk_locator_extra", "chunk_anchor", "chunk_anchor_extra",
+    ):
+        return True
+    return "deleted_row" in scope and tbl in _DELETED_FILES
+
+
+def _layout_v6_files(
+    emitted: dict[str, bytes],
+    known_map: dict[str, Stamp],
+    *,
+    keep_deleted: bool,
+    scope: set[str] | None = None,
+) -> dict[str, bytes | None]:
+    """Lays out `sqldump-6` files into single files or hash-sharded parts (`table_parts.LIMIT`)."""
+    from kagkit.adapters.codec import sqldump6
+
+    out: dict[str, bytes | None] = {}
+    there_by_tbl = by_table(known_map)
+    for table, data in emitted.items():
+        there = there_by_tbl.get(table, [])
+        now_digits = max((digits_of(n) for n in there), default=0)
+        if now_digits == 0 and len(data) <= table_parts.LIMIT:
+            known = known_map.get(table)
+            if known.blob != blob_of(data) if known else bool(data) or table != former_names.TABLE:
+                out[path_of(table)] = data
+            for old_name in there:
+                if old_name != table:
+                    out[path_of(old_name)] = None
+            continue
+        lines = [ln for ln in data.decode("utf-8").removesuffix("\n").split("\n") if ln]
+        parts = laid_out(table, ((sqldump6.parse_insert(ln, table), ln) for ln in lines), now_digits, "sqldump-6")
+        for name, some in parts.items():
+            pdata = "".join(f"{ln}\n" for ln in some).encode("utf-8")
+            known = known_map.get(name)
+            if known.blob != blob_of(pdata) if known else bool(pdata) or name != former_names.TABLE:
+                out[path_of(name)] = pdata
+        for old_name in there:
+            if old_name not in parts:
+                out[path_of(old_name)] = None
+    for table, there in there_by_tbl.items():
+        if table in emitted or table.endswith(".json"):
+            continue
+        if scope is not None and not _table_belongs_to(table, scope):
+            continue
+        if keep_deleted and table in _DELETED_FILES:
+            continue
+        if any(digits_of(n) for n in there):
+            out[path_of(table)] = b""
+            for old_name in there:
+                if old_name != table:
+                    out[path_of(old_name)] = None
+        elif known_map[table].blob != blob_of(b""):
+            out[path_of(table)] = b""
+    return out
 
 
 class LivingChange(Ending, LivingUnit):
@@ -112,7 +200,8 @@ class LivingChange(Ending, LivingUnit):
         stored = super().everything()
         for table in TABLE_ORDER:
             had, now = stored.by_key(table), rows.by_key(table)
-            self._new[table] = {**{key: dict(row) for key, row in now.items() if had.get(key) != row}, **dict.fromkeys(had.keys() - now.keys())}
+            self._new[table] = {**{key: dict(row) for key, row in now.items() if had.get(key) != row},
+                                **dict.fromkeys(had.keys() - now.keys())}
 
     # Keeping
 
@@ -135,7 +224,8 @@ class LivingChange(Ending, LivingUnit):
             state, rows = (around, new) if alone else (self._state(super().everything(), super().uids(), self.times()), self.everything())
             state = self._with_deletions(state, why)
             deletions = state.deletions if why.deletions is None and self._tidy else why.deletions
-            rows, refused, deletions = self._codec.ruled(state, rows, why.by_hand, why.moved, deletions)
+            masked: dict[tuple[str, Key], Refusal] = {}
+            rows, refused, deletions = self._codec.ruled(state, rows, why.by_hand, why.moved, deletions, masked)
             if refused and alone:
                 alone = False  # what is left out may take others along
                 continue
@@ -163,12 +253,14 @@ class LivingChange(Ending, LivingUnit):
                 return self._anew(self._others, why)
         if files:
             self._write(files, bool(why.restored))
-        return tuple(refused)
+            self._codec.masked.update(masked)  # written, so no part of what is refused
+        return refused
 
     def _begin_again(self) -> None:
         self._take_back()
         self._unit, self._db = self._way.begin()
         self._opened = self._db.connection()
+        self.__dict__.pop("_refused_by_table", None)
         refuse_other(self._mark, self.mark())
         self._known, self._tidy = kept(self._conn), told(self._conn, SAME) == [WRITTEN]
         self.__dict__.pop("_all", None)  # the rows that this has read before
@@ -240,9 +332,87 @@ class LivingChange(Ending, LivingUnit):
 
     # SQLite, then the files
 
+    def _live_keys(self, conn: sqlite3.Connection, tables: Sequence[str] = TABLE_ORDER) -> dict[str, set[Key]]:
+        """Primary keys of live (and refused) rows in `tables`, without hydrating child/subtype tables."""
+        out: dict[str, set[Key]] = {}
+        wanted = set(tables)
+        for t in tables:
+            pk_cols = TABLE_SPECS[t][1]
+            model = VIEW[t]
+            out[t] = {tuple(row) for row in ask(conn, model.select(*(getattr(model, c) for c in pk_cols)))}
+        if wanted:
+            for r in refused_in(conn, sorted(wanted)):
+                out[r.table].add(row_pk_tuple(r.table, r.row))
+        return out
+
+    def _emit_v6(
+        self,
+        state: DumpState,
+        rows: Rows,
+        beside: Beside,
+        before_keys: dict[str, set[Key]],
+        changed_tables: set[str] | None,
+    ) -> dict[str, bytes | None]:
+        from kagkit.adapters.codec import sqldump6
+
+        conn = self._db.connection()
+        if changed_tables is not None:
+            notes_changed = beside.notes != state.notes
+            if not changed_tables and not notes_changed and beside.gone is None:
+                return {}
+            target_tables = sorted(changed_tables)
+            rows_dict: dict[str, list[Row]] = {}
+            uids_dict: dict[str, list[int]] = {}
+            for t in target_tables:
+                found = numbered(conn, t, in_order=True)
+                rows_dict[t] = list(found.values())
+                uids_dict[t] = list(found.keys())
+            scope = set(changed_tables) | {"row_time"}
+            if notes_changed:
+                scope.add("note")
+            if beside.gone is not None:
+                scope.add("deleted_row")
+        else:
+            full_rows, full_uids_map = rows_in(conn)
+            target_tables = list(TABLE_ORDER)
+            rows_dict = {t: full_rows.table(t) for t in TABLE_ORDER}
+            uids_dict = {t: [full_uids_map[key_of(t, r)] for r in rows_dict[t]] for t in TABLE_ORDER}
+            scope = None
+        for t in target_tables:
+            dropped = {k for k, v in self._new[t].items() if v is None} | (state.rows.by_key(t).keys() - rows.by_key(t).keys())
+            after_keys = {row_pk_tuple(t, r) for r in rows_dict[t]}
+            missing = before_keys[t] - after_keys - dropped
+            if missing:
+                raise ValueError(f"refusing sqldump-6 write: {len(missing)} untouched row(s) missing from {t}")
+        full_notes: list[dict[str, Any]] = []
+        if scope is None or "note" in scope:
+            note_cols = SIDE_SPECS["note"][0]
+            full_notes = [
+                {**n, UID: tsid.to_text(note_number(n))}
+                for n in note_lines(noticed(dict(zip(note_cols, line)) for line in ask(conn, NOTE.select())))
+            ]
+        deleted_lines = None if beside.gone is None else list(beside.gone)
+        if scope is None:
+            raw_emitted = sqldump6.encode_tables(rows_dict, uids_dict, times=times_in_order(conn), notes=full_notes, deleted_lines=deleted_lines)
+        else:
+            raw_emitted = sqldump6.encode_tables(rows_dict, uids_dict, times=times_in_order(conn), notes=full_notes, deleted_lines=deleted_lines)
+            raw_emitted = {k: v for k, v in raw_emitted.items() if _table_belongs_to(k, scope)}
+        files6 = _layout_v6_files(raw_emitted, self._known, keep_deleted=beside.gone is None, scope=scope)
+        # The times of rows go out with a change of something, never alone: as in the other format.
+        return files6 if any(table_of(name_of(place) or "") != "row_time" for place in files6) else {}
+
     def _into_sqlite(self, state: DumpState, rows: Rows, beside: Beside, alone: bool) -> dict[str, bytes | None]:
         """Puts the rows into the open transaction and gives the files that say something else then, by their places; None: this one goes."""
         same = says_same(self._conn)
+        is_v6 = self._way.dump_format == "sqldump-6"
+        changed_tables: set[str] | None = None
+        before_keys: dict[str, set[Key]] = {}
+        if is_v6:
+            if same and alone:
+                changed_tables = {t for t in TABLE_ORDER if state.rows.table(t) != rows.table(t)} | {k[0] for k in state.uids.keys() ^ beside.uids.keys()}
+                before_keys = self._live_keys(self._conn, sorted(changed_tables))
+            else:
+                before_keys = self._live_keys(self._conn)
         gone = state.deletions if beside.gone is None else Deletions(beside.gone, state.deletions.moves)
         after = DumpState(rows, "", [], by_key(beside.times.values()), beside.notes, gone, uids=beside.uids)
         if alone:
@@ -250,6 +420,8 @@ class LivingChange(Ending, LivingUnit):
         else:
             self._take_back()
             self._unit = self._way.become(after, self._begun, self._refused)
+        if is_v6:
+            return self._emit_v6(state, rows, beside, before_keys, changed_tables)
         tables = {t for t in TABLE_ORDER if state.rows.table(t) != rows.table(t)} | {key[0] for key, _ in state.uids.items() ^ beside.uids.items()}
         files: dict[str, bytes | None] = {}
         there = by_table(self._known)

@@ -179,6 +179,15 @@ class TestDocFormats(unittest.TestCase):
         with self.assertRaises(ValueError):
             extract_document_text("xxe.docx", xxe)
 
+        xxe_utf16 = _zip_bytes({
+            "word/document.xml": (
+                '<?xml version="1.0" encoding="UTF-16"?>'
+                '<!DOCTYPE foo [<!ENTITY b "boom">]><w:document>&b;</w:document>'
+            ).encode("utf-16"),
+        })
+        with self.assertRaises(ValueError):
+            extract_document_text("xxe-utf16.docx", xxe_utf16)
+
         big_info = zipfile.ZipInfo("word/document.xml")
         big_info.file_size = 20 * 1024 * 1024
         with mock.patch("kagkit.adapters.doc_formats._open_safe_zip") as open_mock:
@@ -261,6 +270,29 @@ class TestDocFormats(unittest.TestCase):
             git_text = "\n".join(f"{piece['locator_json']} {piece['text']}" for piece in git_cut.pieces)
             for needle in ("Unit 1 Vocabulary", "Grammar Guide", "Listening Practice", "bright and clear", "Listen carefully.", "word: keen"):
                 self.assertIn(needle, git_text)
+    def test_a_damaged_document_is_one_that_cannot_be_read(self) -> None:
+        broken = {
+            "a.docx": _zip_bytes({"word/document.xml": b"<a><"}),
+            "a.xlsx": b"PK\x05\x06" + b"\x00" * 4,
+        }
+        for name, data in broken.items():
+            with self.subTest(name), self.assertRaises(ValueError):
+                extract_document_text(name, data)
+        self.assertIn("x" * 200_000, normalize_text_doc("a.csv", "a,b\n" + "x" * 200_000 + ",1\n"))
+
+    def test_a_document_gives_a_bounded_text_and_says_each_part_once(self) -> None:
+        with mock.patch("kagkit.adapters.doc_formats.MOST_EXTRACTED_LETTERS", 1_000):
+            with self.assertRaisesRegex(ValueError, "letters of text"):
+                normalize_text_doc("a.csv", "H" * 100 + ",K\n" + "x,\n" * 20)
+            with self.assertRaisesRegex(ValueError, "letters of text"):
+                extract_document_text("a.hwpx", _zip_bytes({"Contents/section0.xml": b"<s>" + b"<p><t>abcdefgh</t></p>" * 200 + b"</s>"}))
+        table = b"<s><p><t>before</t><tbl><tc><p><t>cell</t></p></tc></tbl></p></s>"
+        self.assertEqual(extract_document_text("a.hwpx", _zip_bytes({"Contents/section0.xml": table})), "# Section 1\n\nbefore\n\ncell")
+        sheets = b'<workbook><sheets><sheet name="s" id="r1"/><sheet name="t" id="r1"/></sheets></workbook>'
+        rels = b'<Relationships><Relationship Id="r1" Target="worksheets/sheet1.xml"/></Relationships>'
+        sheet = b"<worksheet><sheetData><row><c><v>7</v></c></row></sheetData></worksheet>"
+        book = {"xl/workbook.xml": sheets, "xl/_rels/workbook.xml.rels": rels, "xl/worksheets/sheet1.xml": sheet}
+        self.assertEqual(extract_document_text("a.xlsx", _zip_bytes(book)), "# s\n\n7")
 
 
 if __name__ == "__main__":

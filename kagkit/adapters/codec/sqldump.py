@@ -214,8 +214,12 @@ def _files(base: Path) -> dict[str, bytes]:
     return {name: _read_dump(path) for name, path in files_in(base).items() if path.is_file()}
 
 
-def _fingerprint(files: dict[str, bytes], tables: tuple[str, ...]) -> str:
+def _fingerprint(files: dict[str, bytes], tables: tuple[str, ...], dump_format: str) -> str:
     """What the living database says of the same files (`stamps.state_of`)."""
+    if dump_format == "sqldump-6":  # a file for each type of item and relation beside those of the tables
+        from kagkit.adapters.codec import sqldump6
+
+        return state_of_blobs({name: blob_of(data) for name, data in files.items() if sqldump6.is_sqldump6_table(table_of(name))})
     return state_of_blobs({name: blob_of(data) for name, data in files.items() if table_of(name) in tables})
 
 
@@ -250,10 +254,15 @@ def refuse_newer(table: str, row: dict[str, Any]) -> None:
 
 
 def _refuse_newer_rows(files: dict[str, bytes]) -> None:
+    from kagkit.adapters.codec import sqldump6
+
+    is_six = sqldump6.has_sqldump6_files(files)
+    parse = sqldump6.parse_insert if is_six else parse_line
     for name in (n for n, data in files.items() if table_of(n) in KIND_COLUMNS and _MARK.encode("ascii") in data):
+        tbl = table_of(name)
         for line in _lines(files[name].decode("utf-8", errors="replace")):
             if _MARK in line and _INSERT_RE.match(line):
-                refuse_newer(table_of(name), parse_line(line, table_of(name)))
+                refuse_newer(tbl, parse(line, tbl))
 
 
 def _number(said: Any) -> int:
@@ -367,6 +376,7 @@ class _Reading:
 def _parse_files(
     files: dict[str, bytes], known: tuple[str, ...], *, strict: bool, apart: bool = False,
     uids: dict[str, list[int]] | None = None, forget: bool = False, dump_format: str = DEFAULT_FORMAT, merging: bool = False,
+    kb_dir: Path | None = None,
 ) -> tuple[dict[str, list[dict[str, Any]]], list[str]]:
     """Rows per table and the format errors. `strict` raises on a line that is not a row, and on a table that is not whole.
 
@@ -374,6 +384,18 @@ def _parse_files(
     beside its rows. A line of `deleted_row` keeps its own, for it is carried on as it is. `apart` and `forget`: see `_Reading`; what is
     apart can be in the middle of a write, so its files need not fit together.
     """
+    if dump_format == "sqldump-6":
+        from kagkit.adapters.codec import sqldump6
+
+        return sqldump6.parse_files(files, strict=strict, apart=apart, forget=forget, uids=uids, kb_dir=kb_dir)
+    if strict and not (apart or forget):
+        from kagkit.adapters.codec import sqldump6
+
+        if sqldump6.has_sqldump6_files(files):
+            raise ValueError(
+                f"the files are in sqldump-6, a newer format than {dump_format} in kb.toml. "
+                "If a move was stopped, this finishes it: uv run scripts/migrate.py --format --kb <dir>"
+            )
     tables: dict[str, list[dict[str, Any]]] = {}
     reading = _Reading(strict, apart, forget, uids is not None, dump_format, errors := [])
     for table, names in by_table(files).items():
@@ -404,9 +426,23 @@ def _parse_files(
     return tables, errors if any(rows for table, rows in tables.items() if table not in SIDE_SPECS) else ["empty input"]
 
 
-def _parse_apart(files: dict[str, bytes]) -> dict[str, list[dict[str, Any]]]:
-    """The rows of another KB, whatever its format is."""
-    tables = _parse_files(files, (*TABLE_SPECS, *SIDE_SPECS), strict=True, apart=True)[0]
+def _table_of_file(name: str) -> str:
+    """The table whose rows a file holds a part of. `sqldump-6` keeps the values of a row in more files than one,
+    `node_function` and `evidence_anchor` among them; the names of the tables themselves come first: `chunk_node` is no part of `chunk`."""
+    table = table_of(name)
+    if table in TABLE_SPECS:
+        return table
+    return next((whole for whole in (deleted.TABLE, *TABLE_SPECS) if table.startswith(f"{whole}_")), table)
+
+
+def _parse_apart(files: dict[str, bytes], six: bool) -> dict[str, list[dict[str, Any]]]:
+    """The rows of another KB, whatever its format is. `six`: all its files are those of `sqldump-6`."""
+    from kagkit.adapters.codec import sqldump6
+
+    if six:
+        tables = sqldump6.parse_files(files, strict=True, apart=True)[0]
+    else:
+        tables = _parse_files(files, (*TABLE_SPECS, *SIDE_SPECS), strict=True, apart=True, dump_format="sqldump-5")[0]
     known = {table: rows for table, rows in tables.items() if table not in SIDE_SPECS}
     for _, held in Deletions(tables.get(deleted.TABLE, ())).held():  # what it deleted it still does not want to be told
         for table, rows in held.items():
@@ -477,11 +513,15 @@ class Apart:
 
     def rows(self, *only: str) -> dict[str, list[dict[str, Any]]]:
         """The rows of all tables, or of these: what was deleted from them is among them."""
-        def wanted(files: dict[str, bytes]) -> dict[str, bytes]:
-            return {name: data for name, data in files.items() if table_of(name) in (*only, deleted.TABLE)} if only else files
+        from kagkit.adapters.codec import sqldump6
 
-        tables = _parse_apart(wanted(self.base))
-        for table, rows in _parse_apart(wanted(self.waiting)).items():
+        def wanted(files: dict[str, bytes]) -> dict[str, bytes]:
+            return {name: data for name, data in files.items() if _table_of_file(name) in (*only, deleted.TABLE)} if only else files
+
+        # told by all files: those of one table need not show which format they are of
+        six = any(sqldump6.has_sqldump6_files(files) for files in (self.base, self.waiting))
+        tables = _parse_apart(wanted(self.base), six)
+        for table, rows in _parse_apart(wanted(self.waiting), six).items():
             tables.setdefault(table, []).extend(rows)
         return tables
 
@@ -508,11 +548,13 @@ def rows_in(files: dict[str, bytes], known: tuple[str, ...], dump_format: str = 
 def state_in(base: Path, files: dict[str, bytes], known: tuple[str, ...], dump_format: str = DEFAULT_FORMAT) -> DumpState:
     """What all files of the folder `base` say together, read under one lock. A row that a deletion hides stands beside the others."""
     numbers: dict[str, list[int]] = {}
-    tables, errors = _parse_files(files, known, strict=True, uids=numbers, dump_format=dump_format, merging=merge_is_open(base))
+    tables, errors = _parse_files(
+        files, known, strict=True, uids=numbers, dump_format=dump_format, merging=merge_is_open(base), kb_dir=base.resolve().parent,
+    )
     uids = {key_of(table, row): uid for table, items in numbers.items() for row, uid in zip(tables[table], items, strict=True)}
     times, notes, lines = by_key(tables.pop("row_time", ())), noticed(tables.pop("note", ())), tables.pop(deleted.TABLE, ())
     rows, hidden = deleted.without_deleted(base, Rows(tables), lines)
-    return DumpState(rows, _fingerprint(files, known), errors, times, notes, uids=uids, **hidden)
+    return DumpState(rows, _fingerprint(files, known, dump_format), errors, times, notes, uids=uids, **hidden)
 
 
 class SqlDumpCodec:
@@ -530,6 +572,7 @@ class SqlDumpCodec:
         self._clock = clock or SystemClock()
         self._guard = guard
         self._session = session if dump_format in SESSIONS else ""
+        self.masked: dict[RowKey, Refusal] = {}  # rows that a write of this program wrote without a value: told, never a refusal
 
     @property
     def attaches(self) -> bool:
@@ -579,7 +622,12 @@ class SqlDumpCodec:
         For who looks at a KB and must leave nothing behind: it takes no lock, because that makes a file.
         """
         files = _without_lock(Path(dump_dir), self.dump_format).base
-        if unknown := sorted(set(map(table_of, files)) - set(self.tables)):
+        if self.dump_format == "sqldump-6":
+            from kagkit.adapters.codec import sqldump6
+
+            if unknown := sorted(t for t in map(table_of, files) if not sqldump6.is_sqldump6_table(t)):
+                raise ValueError(f"unknown dump table file: {', '.join(unknown)}")
+        elif unknown := sorted(set(map(table_of, files)) - set(self.tables)):
             raise ValueError(f"unknown dump table file: {', '.join(unknown)}")
         _refuse_newer_rows(files)
         table = "schema_migration"
@@ -596,19 +644,19 @@ class SqlDumpCodec:
 
     def ruled(
         self, state: DumpState, rows: Rows, by_hand: Collection[RowKey] = (), moved: Mapping[str, Collection[str]] | None = None,
-        deletions: Deletions | None = None,
+        deletions: Deletions | None = None, kept: dict[RowKey, Refusal] | None = None,
     ) -> tuple[Rows, tuple[Refusal, ...], Deletions]:
-        """(the rows as the rules of a write leave them, what they refuse, the deletions then)."""
+        """(the rows as the rules of a write leave them, what they refuse, the deletions then). `kept`: as `refuse_rows` takes it."""
         if self.dump_format not in relation_values.VALUES_OF_RELATIONS and any(relation_values.COLUMN in edge for edge in rows.table("edge")):
             raise ValueError(relation_values.MOVE)
         if deletions is None:
             deletions = self.settled(state)
         if self._attach is not None:  # before the deletions are looked at: what a person deleted is not attached again
             rows = self._attach(state.rows, rows, _new_or_changed(state.rows, rows))
-        rows, refused = self.screen(not_deleted(rows, deletions, by_hand), state.rows, by_hand)
+        rows, refused = self.screen(not_deleted(rows, deletions, by_hand), state.rows, by_hand, kept)
         if former_names.TABLE in self.tables:  # after the screen: only the nodes that are written have former names
             rows = former_names.settled(rows, moved or {})
-        return rows, refused, deletions.gone_with(state.rows, rows, as_text(self._clock.now()))
+        return rows, refused, deletions.gone_with(state.rows, rows, as_text(self._clock.now()))  # a row that goes is kept in a line
 
     def beside(
         self, state: DumpState, rows: Rows, deletions: Deletions, moved: Mapping[str, Collection[str]] | None = None,
@@ -645,20 +693,28 @@ class SqlDumpCodec:
         """The deletions with what a merge has brought beside them, as the next write leaves them."""
         return deleted.moved_in(state, self._clock, more)
 
-    def screen(self, rows: Rows, stored: Rows, by_hand: Collection[RowKey] = ()) -> tuple[Rows, tuple[Refusal, ...]]:
+    def screen(
+        self, rows: Rows, stored: Rows, by_hand: Collection[RowKey] = (), kept: dict[RowKey, Refusal] | None = None,
+    ) -> tuple[Rows, tuple[Refusal, ...]]:
         """What a write would keep of `rows`, and what it would refuse."""
-        return refuse_rows(rows, stored, self._guard(rows, stored, by_hand) if self._guard else None)
+        return refuse_rows(rows, stored, self._guard(rows, stored, by_hand) if self._guard else None, kept)
 
     def check_format(self, dump_dir: str) -> list[str]:
         base = Path(dump_dir)
-        return _parse_files(_files(base), self.tables, strict=False, uids={}, dump_format=self.dump_format, merging=merge_is_open(base))[1] if base.is_dir() else ["empty input"]
+        return (
+            _parse_files(
+                _files(base), self.tables, strict=False, uids={}, dump_format=self.dump_format,
+                merging=merge_is_open(base), kb_dir=base.resolve().parent,
+            )[1]
+            if base.is_dir() else ["empty input"]
+        )
 
     def fingerprint(self, dump_dir: str) -> str:
         base = Path(dump_dir)
         if not base.is_dir():
             refuse_gone(base, self.tables)
-            return _fingerprint({}, self.tables)
+            return _fingerprint({}, self.tables, self.dump_format)
         with self.reading(dump_dir):
             files = _files(base)
             refuse_gone(base, self.tables, files)
-            return _fingerprint(files, self.tables)
+            return _fingerprint(files, self.tables, self.dump_format)

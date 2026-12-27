@@ -34,12 +34,13 @@ SPELLED = ("person", "Person", " person", "person\n", "PERSON ", "\uff50erson", 
 
 # Every command, so that a new one cannot be forgotten: it fails here until somebody says what it does.
 WRITES = {
-    "add_source", "ddl", "delete", "extract", "group", "import_items", "ingest", "init", "link", "log", "map", "migrate", "move_wiki", "promote",
+    "add_source", "clear_old_text", "ddl", "delete", "extract", "group", "import_items", "ingest", "init", "link", "log", "map", "migrate", "move_wiki", "promote",
     "read_documents", "record", "refresh", "restore", "review", "split", "sync", "update", "words",
 }
 WRITES_NO_ROWS = {
     "anc", "answer", "ask", "auto_commit", "build", "cache", "check", "clone", "collab", "connect", "default", "design_unit", "doctor", "eval", "fetch", "install",
-    "lsp", "open_ai", "own_reader", "pack", "peers", "project", "push_check", "query", "reader", "release_notes", "security_audit", "self", "show_times", "skill_share", "trust",
+    "lsp", "open_ai", "own_reader", "pack", "peers", "project", "push_check", "query", "reader", "release_notes", "search_originals", "security_audit", "self", "show_times",
+    "skill_share", "trust",
 }
 
 
@@ -203,7 +204,7 @@ class OnlyAPersonTest(LinkCase):
             ("record", ("review", "--json", json.dumps(self.forged(key=f"node:{POLICY}"))), 2),
             ("words", ("--row", POLICY, "--add", "refund day"), 0),
             ("words", ("--judge", str(file)), 1),
-            ("add_source", ("more", str(self.plan / "docs"), "--kind", "doc"), 0),
+            ("add_source", ("more", str(self.plan / "more"), "--kind", "doc"), 0),
             ("link", ("add", POLICY, "shop", API), 0),
             ("link", ("scan", "shop", "--apply"), 0),
             ("link", ("remove", POLICY, "shop", API, "--reason", "person"), 0),
@@ -213,17 +214,20 @@ class OnlyAPersonTest(LinkCase):
             ("promote", (f"node:{POLICY}",), None),
             ("delete", (BARE, "--reason", "x", "--apply"), 0),
             ("restore", (BARE, "--apply"), 0),
+            ("clear_old_text", ("--source", "docs", "--apply"), None),
             ("group", (), None), ("ingest", (), None), ("extract", (), None), ("refresh", (), None), ("sync", ("once",), None),
-            ("map", (), None), ("ddl", (), None), ("migrate", ("--ids", "--apply"), None), ("migrate", ("--format",), None),
+            ("map", (), None), ("ddl", (), None), ("migrate", ("--ids", "--apply"), None), ("migrate", ("--format",), None), ("migrate", ("--back", "--apply"), None),
             ("update", ("--full",), None),
             ("init", ("--pack", "packs/policy-docs"), 1),
-            ("move_wiki", ("--to", str(self.tmp / "moved"), "--apply"), 0),
             ("import_items", (str(items), "--apply"), 0), ("import_items", (str(items), "--apply", "--with-reviews"), 4),
             ("read_documents", ("--answers", str(answers)), 1),
             ("split", ("--row", POLICY, "--out", str(self.tmp / "chosen.md")), None),
             ("split", ("--apply", str(self.tmp / "chosen.md"), "--to", str(self.tmp / "part")), None),
             ("log", ("confirm", "k3f9"), None), ("log", ("share", "k3f9", "--to", str(self.plan)), None), ("log", ("index",), None),  # with days in it: tests/test_log_write.py
+            ("move_wiki", ("--to", str(self.tmp / "moved"), "--apply"), 0),  # last: the old folder takes no write after it
         ]
+        (self.plan / "more").mkdir()
+        (self.plan / "more" / "late.md").write_text("# Late returns\n\nA late return is paid back the next week.\n", encoding="utf-8")
         self.assertEqual({name for name, _, _ in commands}, WRITES)
         for name, args, wanted in commands:
             with self.subTest(name, args=args[:2]):

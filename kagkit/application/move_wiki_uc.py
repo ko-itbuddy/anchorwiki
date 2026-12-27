@@ -9,7 +9,8 @@ from kagkit.domain.model import TABLE_ORDER, canonical_json
 from kagkit.ports.protocols import DumpCodec
 from kagkit.ports.rows import Look
 
-PARTS = ("kb.toml", ".gitignore", "dumps", "snapshots")  # what every wiki is made of
+# what every wiki is made of; the kept questions and the line by which git joins them travel with it
+PARTS = ("kb.toml", ".gitignore", ".gitattributes", "questions.jsonl", "dumps", "snapshots")
 
 
 def point_sources(codec: DumpCodec, dump_dir: str, places: Mapping[str, str]) -> str:

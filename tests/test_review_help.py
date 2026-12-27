@@ -49,12 +49,12 @@ class ReviewHelpTest(GitKBCase):
         self.assertEqual(used["places"], ["app:app.py:3: total = add_fee(1)", "app:app.py:1: from orders import add_fee"])
 
     def test_a_caller_in_another_source_and_a_source_that_cannot_be_read(self) -> None:
-        commit_push(self.author, {"shop/main.py": "print(round_price(2))\n"}, "a shop")
+        commit_push(self.author, {"shop/main.py": "print(round_price(2))\n", "far/far.py": "x = 1\n"}, "a shop")
         git(self.user, "pull", "-q", "origin", "main")
         self.ok("add_source", "shop", str(self.user / "shop"), "--kind", "code", "--branch", "main")
         away = self.user.parent / "away"
         git(self.author, "clone", "-q", f"{HOST}remote.git", str(away))
-        self.ok("add_source", "away", str(away), "--kind", "code", "--branch", "main")
+        self.ok("add_source", "away", str(away / "far"), "--kind", "code", "--branch", "main")  # its own files: one thing stands in a wiki once
         remove_tree(away)
         found = self.next("--row-key", self.describe("round_price", 1))["name_in_code"]
         self.assertEqual(found["places"], ["shop:main.py:1: print(round_price(2))"])

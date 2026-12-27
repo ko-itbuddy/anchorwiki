@@ -4,18 +4,16 @@ from __future__ import annotations
 
 import json
 import os
-import ssl
 import subprocess
-import urllib.error
-import urllib.request
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 from kagkit.adapters.cache.image_cache import DesignImageCache
-from kagkit.adapters.connectors._http import NotSetUp, ServiceRefused
+from kagkit.adapters.connectors._http import NotSetUp, ServiceRefused, safe_any_json
 from kagkit.adapters.connectors._unit import refuse, written
 from kagkit.adapters.system.on_path import on_path
+from kagkit.adapters.vcs.trust import shown
 from kagkit.domain.design_unit import (
     MAX_UNIT_DIMENSION_PX,
     DesignUnitSpec,
@@ -75,25 +73,23 @@ def _default_gh_runner(cmd: list[str]) -> tuple[int, str, str]:
     return done.returncode, done.stdout, done.stderr
 
 
-def _default_http_get_json(url: str, headers: dict[str, str]) -> Any:
-    req = urllib.request.Request(url, headers=headers)
-    ctx = ssl.create_default_context()
-    try:
-        with urllib.request.urlopen(req, context=ctx, timeout=30) as resp:
-            return json.loads(resp.read().decode("utf-8"))
-    except urllib.error.HTTPError as exc:
-        raise ServiceRefused(exc.code, f"GitHub API returned HTTP {exc.code}") from exc
-
-
 def _default_http_post_json(url: str, headers: dict[str, str], payload: dict[str, Any]) -> Any:
-    data = json.dumps(payload).encode("utf-8")
-    req = urllib.request.Request(url, data=data, headers={**headers, "Content-Type": "application/json"}, method="POST")
-    ctx = ssl.create_default_context()
-    try:
-        with urllib.request.urlopen(req, context=ctx, timeout=30) as resp:
-            return json.loads(resp.read().decode("utf-8"))
-    except urllib.error.HTTPError as exc:
-        raise ServiceRefused(exc.code, f"GitHub GraphQL API returned HTTP {exc.code}") from exc
+    body = json.dumps(payload).encode("utf-8")
+    return safe_any_json(url, {**headers, "Content-Type": "application/json"}, body=body)
+
+
+def _known_host(host: str) -> str:
+    """The host to ask. Only github.com, and the one that GH_HOST names on this computer, get a request and with it a token:
+    an address says where a thing is, not whom to trust with it."""
+    low = (host or "github.com").lower()
+    if low in ("github.com", "www.github.com"):
+        return "github.com"
+    if low == os.environ.get("GH_HOST", "").strip().lower():
+        return low
+    raise NotSetUp(
+        f"the address names the host {shown(low, 100)}, which this computer does not know as a GitHub host. If it is yours, set "
+        "GH_HOST to it in a terminal window of your own and run this again"
+    )
 
 
 def _api_base(host: str) -> str:
@@ -135,7 +131,7 @@ class GitHubConnector:
             self._gh_runner = lambda cmd, b=full: _default_gh_runner([b, *cmd[1:]] if cmd and cmd[0] == "gh" else cmd)
         else:
             self._gh_runner = None
-        self._http_get_json = http_get_json or _default_http_get_json
+        self._http_get_json = http_get_json or safe_any_json
         self._http_post_json = http_post_json or _default_http_post_json
         self._cache: BinaryAssetCachePort | None = image_cache
         self.left_out: tuple[str, ...] = ()
@@ -163,10 +159,11 @@ class GitHubConnector:
         }
 
     def _rest(self, host: str, path: str) -> Any:
+        host = _known_host(host)
         if self._gh_runner is not None:
             cmd = ["gh", "api"]
-            if host and host.lower() != "github.com":
-                cmd += ["--hostname", host.lower()]
+            if host != "github.com" or os.environ.get("GH_HOST"):  # without it gh asks GH_HOST
+                cmd += ["--hostname", host]
             cmd.append(path)
             code, out, err = self._gh_runner(cmd)
             if code != 0:
@@ -175,10 +172,11 @@ class GitHubConnector:
         return self._http_get_json(f"{_api_base(host)}{path}", self._headers())
 
     def _graphql(self, host: str, query: str, variables: dict[str, Any]) -> dict[str, Any]:
+        host = _known_host(host)
         if self._gh_runner is not None:
             cmd = ["gh", "api", "graphql"]
-            if host and host.lower() != "github.com":
-                cmd += ["--hostname", host.lower()]
+            if host != "github.com" or os.environ.get("GH_HOST"):  # without it gh asks GH_HOST
+                cmd += ["--hostname", host]
             cmd += ["-f", f"query={query}"]
             for key, value in variables.items():
                 flag = "-F" if isinstance(value, int) else "-f"

@@ -51,14 +51,14 @@ if TYPE_CHECKING:
     from kagkit.adapters.store.rows import Writing
 
 WAIT = 20.0  # seconds that a write waits for the one before it
-NAME = "rows.db"
+NAME = "rows-2.db"
 CLEANING_WAIT = 1.0  # seconds that cleaning waits for others: the caller holds the lock of the wiki, and the next command can clean
 WHOLE = 5  # a change of more than one row in this many: filling anew is faster
 SAME = "same"  # in build_info while the lines that SQLite writes for the rows are the lines of the files
 WRITTEN = "written"  # the value of `SAME` while a write of ours was the last that changed the files: every rule of a write holds for all rows
 FORM_ERRORS = "format_errors"  # in build_info, a JSON list: what is wrong with the form of the files, where something is
 NOT_CLEAN = "not_clean"  # in build_info while words that were taken out may still lie in the files
-MADE_IN = ("kagkit/domain", "kagkit/adapters/store")  # the program files that say what stands in the tables; uv.lock says which Peewee makes them
+MADE_IN = ("kagkit/domain", "kagkit/adapters/store", "kagkit/adapters/system")  # the program files that say what stands in the tables; uv.lock says which Peewee makes them
 
 
 class Damaged(sqlite3.DatabaseError):
@@ -229,13 +229,14 @@ class LivingDatabase:
         anew. The database says then that nobody made it: it is filled anew, and the texts that it alone has stay. Nothing proves those of
         refused rows."""
         from kagkit.adapters.store.built_tables import BUILD_INFO
-        from kagkit.adapters.store.file_tables import RefusedRow
+        from kagkit.adapters.store.file_tables import RefusedRow, RefusedRowField
         from kagkit.adapters.store.rows import Writing, take
 
         try:
             with closing(self._connect()) as conn, (db := Writing(conn)).atomic():
                 if not _as_put_in(conn):
                     return False
+                RefusedRowField.delete().execute(db)
                 RefusedRow.delete().execute(db)
                 take(db, BUILD_INFO, ["made_by"])
                 put_sum(conn)

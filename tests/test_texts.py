@@ -135,13 +135,15 @@ class TextsTest(unittest.TestCase):
 
         with mock.patch.object(look_module, "ask", looked), mock.patch.object(opened, "ask", looked):
             self.missing()
-        queries = [q for q in asked if "chunk" in str(q)] + [CHUNK.select(CHUNK.uid, *cols("chunk")).where(CHUNK.text.is_null()), CHUNK.select(CHUNK.source).where(CHUNK.text.is_null()).distinct()]
+        others = [q for q in asked if "chunk" in str(q) and 'FROM "chunk"' not in q.sql()[0]]  # what was refused of the passages
+        queries = [q for q in asked if 'FROM "chunk"' in q.sql()[0]] + [CHUNK.select(CHUNK.uid, *cols("chunk")).where(CHUNK.text.is_null()), CHUNK.select(CHUNK.source).where(CHUNK.text.is_null()).distinct()]
         self.assertEqual(len(queries), 3)
         with self.database.reading() as conn:
-            for query in queries:
+            for query in queries + others:
                 sql, given = query.sql()
                 plan = [line[3] for line in conn.execute("EXPLAIN QUERY PLAN " + sql.replace("%s", "?"), given)]
-                self.assertTrue(any("chunk_without_text" in step for step in plan), plan)
+                if not any(query is other for other in others):
+                    self.assertTrue(any("chunk_without_text" in step for step in plan), plan)
                 self.assertFalse([step for step in plan if step.startswith("SCAN") and "INDEX" not in step], plan)
 
 

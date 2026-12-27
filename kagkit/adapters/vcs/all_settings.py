@@ -65,17 +65,33 @@ def _one(key: str, value: str) -> list[str]:
     ]
 
 
-def _is_annex_metadata(key: str) -> bool:
+def _is_annex(key: str) -> bool:
     low = key.lower()
     return low.startswith("annex.") or (low.startswith("remote.") and low.rpartition(".")[2].startswith("annex-"))
 
 
+def _only_names(key: str) -> bool:
+    """The few settings of git-annex that are known to start nothing. Every other one of it may."""
+    low = key.lower()
+    return low in ("annex.uuid", "annex.version") or (low.startswith("remote.") and low.rpartition(".")[2] in ("annex-uuid", "annex-ignore"))
+
+
+def _git_annex_writes(key: str, value: str) -> bool:
+    """One that `git annex init` writes, with the value that it writes. Another value under the same name is not git-annex's."""
+    written = {"filter.annex.smudge": "git-annex smudge -- %f", "filter.annex.clean": "git-annex smudge --clean -- %f", "filter.annex.process": "git-annex filter-process"}
+    return _only_names(key) or written.get(key.lower()) == value
+
+
 def everything(settings: Sequence[tuple[str, str]], places: Iterable[str]) -> tuple[str, str]:
     """The text, and why it is too much to be accepted on a screen, or ""."""
-    first = [pair for pair in settings if starts_something(*pair)]
-    rest = [pair for pair in settings if not starts_something(*pair)]
-    annex_meta = [pair for pair in rest if _is_annex_metadata(pair[0])]
-    others = [pair for pair in rest if not _is_annex_metadata(pair[0])]
+    first: list[tuple[str, str]] = []
+    annex_names: list[tuple[str, str]] = []
+    others: list[tuple[str, str]] = []
+    for pair in settings:
+        if starts_something(*pair) or _is_annex(pair[0]) and not _only_names(pair[0]):
+            first.append(pair)
+        else:
+            (annex_names if _is_annex(pair[0]) else others).append(pair)
     places = [_line(place) for place in places]
     count = len(settings) + len(places)
     if count > MOST:
@@ -83,10 +99,12 @@ def everything(settings: Sequence[tuple[str, str]], places: Iterable[str]) -> tu
     if any(len(spelled(key)) + len(spelled(value)) > LONGEST for key, value in settings) or any(len(p) > LONGEST for p in places):
         return "", f"one of them is longer than {LONGEST} characters"
     blocks = (
-        ("These can start a program on this computer, or lead git to another place:", [line for pair in first for line in _one(*pair)]),
+        ("These may start a program on this computer, or lead git to another place:", [line for pair in first for line in _one(*pair)]),
         ("Its git folder is not only its own:", places),
-        ("git-annex metadata settings (no program is started by these):", [line for pair in annex_meta for line in _one(*pair)]),
+        ("git-annex settings that only name a repository or leave it out:", [line for pair in annex_names for line in _one(*pair)]),
         ("Other settings (it is not known what each of them does):", [line for pair in others for line in _one(*pair)]),
     )
     text = "\n".join(line for title, lines in blocks if lines for line in (title, *lines))
+    if annex := [key for key, value in settings if _git_annex_writes(key, value)]:
+        text += f"\nAs git-annex writes them itself, and asked about like the rest: {', '.join(annex)}"
     return (text, "") if len(text) <= ALTOGETHER else ("", f"together they are longer than {ALTOGETHER} characters")

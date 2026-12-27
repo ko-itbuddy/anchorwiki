@@ -8,9 +8,12 @@ takes them also "gap", "instead_of" (a list of numbers), "keywords", "new_keywor
 A line sees the lines before it, so an item comes before the relation that names it. A source is registered on its own,
 before the rows that cite it.
 
-An item written by hand is linked when it has a relation (--to, --from) or a reason why it has none (--alone), the words
-people use (--say), and a question that finds it first (--ask). Exit code 6: it is stored, and another row came first.
-Exit code 7: it is stored and comes first once a review has passed its words; hand them to kb-reviewer, not to yourself.
+A new item written by hand is stored only linked: with a relation (--to, --from, or in --file a line of table edge) or a
+reason why it has none (--alone), the words people use (--say), and a question that finds it first (--ask). Else nothing
+is written, and what to add is said. Exit code 2: one of these is missing. Exit code 6: another row came first for the
+question. Exit code 7: it is stored and comes first once a review has passed its words; hand them to kb-reviewer, not to
+yourself. An item that is stored already is written again as before, with a note of what it lacks; after exit 6 it stays.
+A row that fills a gap (--gap) needs none of this.
 When its words are those of an older item, say which it is: --merge-into (the same), --replaces, or --reason (both).
 
 PLACE is <source>:<path>:<line> or <source>:<path>:<first>-<last> in code, and
@@ -51,13 +54,14 @@ from kagkit.domain.derived import compute_fingerprint  # noqa: E402
 from kagkit.domain.fitting_relations import fitting  # noqa: E402
 from kagkit.domain.keyword_choice import Limits  # noqa: E402
 from kagkit.domain.faults import in_words  # noqa: E402
+from kagkit.application.mask_uc import masked_said  # noqa: E402
 from kagkit.domain.model import JSON_COLUMNS, TABLE_SPECS, Change, DriftStatus, Rows, normalize_row, row_pk_tuple  # noqa: E402
 from kagkit.domain.node_id import new_id  # noqa: E402
 from kagkit.domain.removal import PURGED  # noqa: E402
 from kagkit.domain.repository import REPOSITORY, repository_in  # noqa: E402
 from kagkit.domain.row_hash import parse_row_key, row_key_for_row  # noqa: E402
 from kagkit.domain.shell_words import in_powershell, quoted  # noqa: E402
-from kagkit.domain.told import one_line  # noqa: E402
+from kagkit.domain.told import has_control, one_line  # noqa: E402
 from kagkit.domain.writer_rules import attrs_of, fills_no_gap, model_definition  # noqa: E402
 from scripts._copies import tell_cleared  # noqa: E402
 from scripts._wiring import add_kb_option, closes_snapshots, load_kb_context, make_code_analyzers, make_evidence_adapters, make_vcs_by_kind, named_row, packs_that_know, tell_personal  # noqa: E402
@@ -65,6 +69,7 @@ from scripts._wiring import add_kb_option, closes_snapshots, load_kb_context, ma
 if TYPE_CHECKING:
     from collections.abc import Callable
     from kagkit.application.gateway import Batch
+    from kagkit.ports.rows import Change as Unit
     from kagkit.ports.rows import Look
     from scripts._wiring import KBContext
 
@@ -331,6 +336,8 @@ def _unsayable(said: dict[str, str], label: str) -> str:
     if said["ask"] and repeats_label(said["ask"], label):
         return "the question only repeats the name of the row, so it proves nothing; ask it as one who does not know the name would"
     for part in ("ask", "alone"):
+        if has_control(said[part]):
+            return f"{part} holds a line end or another control character; write it on one line"
         if said[part] != mask_values(said[part]):
             return f"{part} holds a value that is masked in every output; write it without that value"
     if said["alone"] and not said["ask"]:
@@ -349,6 +356,7 @@ class _Round:
     behind: dict[str, int] = field(default_factory=dict)  # source whose pieces are older than a place asked for -> the first such line
     notes: list[str] = field(default_factory=list)
     applied: int = 0
+    code: int = 0  # the exit code of a refusal of nodes that would not be linked; 0: refused for another reason, or not at all
 
 
 def _add(
@@ -410,8 +418,22 @@ def _both_shown(rows: Rows, node_id: str, older: dict[str, list[str]]) -> list[s
     ]
 
 
-def _round(ctx: KBContext, lines: list[Line], write: bool) -> _Round:
-    """All lines in one unit of work, which is kept when `write` and no line was refused. ValueError: nothing was written."""
+def _not_linked(ctx: KBContext, unit: Unit, rows: Rows, lines: list[Line], parts: bool) -> tuple[dict[int, str], int]:
+    """`refusals` of the node lines that no gap of a tool asks for."""
+    from scripts._linked import refusals
+
+    written = [
+        (number, node, options["said"], unit.get("node", (node,)) is None)
+        for number, table, row, options in lines
+        if table == "node" and not options["options"]["gap"] and (node := str(normalize_row(table, row)["id"]))]
+    return refusals(ctx, rows, unit.uids(), written, parts) if written else ({}, 0)
+
+
+def _round(ctx: KBContext, lines: list[Line], write: bool, form: str = "options") -> _Round:
+    """All lines in one unit of work, which is kept when `write` and no line was refused. ValueError: nothing was written.
+
+    `form`: how a node that would not be linked is told what to add, "options" of a call or "parts" of a line of a file;
+    "" where nodes need not be linked, as what a reader took from documents."""
     from kagkit.application.cite_uc import NotInDocument
     from kagkit.application.gateway import Batch
 
@@ -433,6 +455,8 @@ def _round(ctx: KBContext, lines: list[Line], write: bool) -> _Round:
             else:
                 done.applied += applied
                 done.notes += [f"note record line {number}: {note}" for note in notes]
+        if form and not done.refused:
+            done.refused, done.code = _not_linked(ctx, unit, batch.rows, lines, form == "parts")
         if write and not done.refused and (problems := batch.keep()):
             raise ValueError("; ".join(p.format() for p in problems))
     return done
@@ -446,12 +470,12 @@ def _read_for_line(ctx: KBContext, source: str, number: int) -> list[str]:
     return [line.replace("note record ", f"note record line {number}: ", 1) for line in said.getvalue().splitlines()]
 
 
-def _written(ctx: KBContext, lines: list[Line], write: bool) -> _Round:
+def _written(ctx: KBContext, lines: list[Line], write: bool, form: str = "options") -> _Round:
     """The lines, tried again after each reading of a source that turned out to be older than a place they cite."""
     read: dict[str, list[str]] = {}
     failed: dict[int, str] = {}
     while True:
-        done = _round(ctx, lines, write)
+        done = _round(ctx, lines, write, form)
         if failed or not (behind := {source: number for source, number in done.behind.items() if source not in read}):
             done.refused |= failed
             done.notes = [note for notes in read.values() for note in notes] + done.notes
@@ -462,6 +486,13 @@ def _written(ctx: KBContext, lines: list[Line], write: bool) -> _Round:
                 read[source] = _read_for_line(ctx, source, number)
             except ValueError as exc:
                 failed[number], write = f"invalid --evidence: {exc}", False
+
+
+def _told(ctx: KBContext, code: int) -> int:
+    """`code`, after what was written without a value has been told."""
+    for line in masked_said(ctx.codec.masked):
+        print(one_line(f"note record {line.strip()}"))
+    return code
 
 
 def _many(kb: str, path: str) -> int:
@@ -483,6 +514,7 @@ def _many(kb: str, path: str) -> int:
             refused[number] = str(exc)
     done = _Round()
     then: Callable[[list[tuple[str, dict[str, str]]]], int] = lambda _: 0
+    ctx = None
     if lines:
         try:
             reads = any(o["places"] or o["options"]["gap"] or table in CITES_BY_ITSELF for _, table, _, o in lines)
@@ -492,7 +524,7 @@ def _many(kb: str, path: str) -> int:
             return 1
         then = partial(_after, ctx)
         try:
-            done = _written(ctx, lines, write=not refused)
+            done = _written(ctx, lines, write=not refused, form="parts")
         except (ValueError, OSError, RuntimeError) as exc:
             print(f"FAIL record many: nothing was written; {mask_values(str(exc))}", file=sys.stderr)
             return 1
@@ -500,11 +532,12 @@ def _many(kb: str, path: str) -> int:
         for number, why in sorted(refused.items()):
             print(f"FAIL record line {number}: {why}", file=sys.stderr)
         print(f"FAIL record many: nothing was written; {len(refused)} of {len(texts)} rows were refused", file=sys.stderr)
-        return 1
+        return done.code or 1
     print(f"ok record many rows={len(texts)} applied={done.applied}")
     for note in done.notes:
         print(note)
-    return then([(normalize_row(table, row)["id"], o["said"]) for _, table, row, o in lines if table == "node"])
+    code = then([(normalize_row(table, row)["id"], o["said"]) for _, table, row, o in lines if table == "node"])
+    return code if ctx is None else _told(ctx, code)
 
 
 def _after(ctx: KBContext, written: list[tuple[str, dict[str, str]]]) -> int:
@@ -555,7 +588,7 @@ def _write_linked(
         for number, why in sorted({1: done.refused[1]}.items() if 1 in done.refused else done.refused.items()):
             of = f"the relation {one_line(mask_values(str(lines[number - 1][2].get('rel'))))}: " if number > 1 else ""
             print(f"FAIL record {of}{why}", file=sys.stderr)
-        return 1
+        return done.code or 1
     print(f"ok record node applied={done.applied}")
     for note in done.notes:
         head, _, rest = note.partition(": ")
@@ -743,10 +776,10 @@ def main(argv: list[str] | None = None) -> int:
         said = {"say": args.say, "reason": args.reason, "ask": args.ask, "alone": args.alone, "replaces": args.replaces}
         relations = [(rel, "", other) for rel, other in args.to] + [(rel, other, "") for rel, other in args.from_]
         if args.merge_into:
-            return _write_merged(ctx, row_data, args.merge_into, args.places, said, relations)
+            return _told(ctx, _write_merged(ctx, row_data, args.merge_into, args.places, said, relations))
         relations += [("replaces", "", args.replaces)] if args.replaces else []
-        return _write_linked(ctx, row_data, args.places, {**options, "argv": argv}, said, relations)
-    return _write(ctx, args.table, row_data, places=args.places, argv=argv, **options)
+        return _told(ctx, _write_linked(ctx, row_data, args.places, {**options, "argv": argv}, said, relations))
+    return _told(ctx, _write(ctx, args.table, row_data, places=args.places, argv=argv, **options))
 
 
 @dataclass(frozen=True)
@@ -935,6 +968,12 @@ def _copied(ctx: KBContext, rows: Rows, table: str, row_data: dict[str, Any]) ->
     return [mask_values(line) for line in [*(copy.said() for copy in looked.copies), *looked.not_compared()]]
 
 
+def _is_new(ctx: KBContext, row: dict[str, Any]) -> bool:
+    node = str(normalize_row("node", row)["id"])
+    with ctx.codec.look(str(ctx.dump_dir), "node") as unit:
+        return unit.get("node", (node,)) is None
+
+
 def _write(ctx: KBContext, table: str, row_data: dict[str, Any], places: list[str], **options: Any) -> int:
     """One row, checked and written. What it says is printed; the exit code is returned."""
     from kagkit.application.gateway import record_row
@@ -950,6 +989,16 @@ def _write(ctx: KBContext, table: str, row_data: dict[str, Any], places: list[st
         print(f"FAIL record invalid --evidence: {exc}", file=sys.stderr)
         return 2
     codec, dump_dir = ctx.codec, str(ctx.dump_dir)
+    if table == "node" and not options["gap"] and _is_new(ctx, row_data):  # tried first: unlinked, it is not written
+        line: Line = (1, table, row_data, {"places": places, "said": dict.fromkeys(_LINKING, ""), "options": options})
+        try:
+            tried = _written(ctx, [line], write=False)
+        except (ValueError, OSError, RuntimeError) as exc:
+            print(f"FAIL record nothing was written; {mask_values(str(exc))}", file=sys.stderr)
+            return 1
+        if tried.code:  # any other refusal is said below, by the write itself
+            print(f"FAIL record {tried.refused[1]}", file=sys.stderr)
+            return tried.code
     try:
         with codec.look(dump_dir) as seen:
             ready = _ready(ctx, seen.everything(), table, row_data, cited, **options)

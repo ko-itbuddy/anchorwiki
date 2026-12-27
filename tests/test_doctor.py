@@ -280,7 +280,7 @@ class DoctorTest(_Settings):
         self.assertIn("migrate --kb older --format", found["kb older"]["do"])
         self.assertIn("peers add", found["kb moved"]["do"])
         code, _, err = run(anc, "doctor")
-        self.assertEqual((code, err), (1, "FAIL doctor 3 of these do not fit\n"))
+        self.assertEqual((code, err), (1, "FAIL doctor 3 of these do not fit: kb moved, kb newer, kb older\n"))
 
     def test_a_code_repository_that_no_tool_has_read_fails_and_the_command_is_named(self) -> None:
         kb, code = self.kb("a/kb", "shop"), self.top / "code"

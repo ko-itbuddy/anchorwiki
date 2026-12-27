@@ -11,6 +11,7 @@ import json
 import os
 import stat
 import tomllib
+from collections.abc import Mapping, Sequence
 from datetime import datetime, timezone
 from functools import cache
 from os.path import isdir  # those of Path stop with an error below a closed folder
@@ -161,7 +162,7 @@ def count_folder(entry: ListedKB) -> tuple[int, str]:
         _, form = _settings(kb, entry)
         known = DUMP_FORMATS[form]
         wanted = ("node", DELETIONS) if DELETIONS in known else ("node",)
-        files = _settled(kb, known, wanted)
+        files = _settled(kb, known, form, wanted)
         has_nodes = any(data.strip() for name, data in files.items() if table_of(name) == "node")
         if not has_nodes:
             if not any(data.strip() for data in files.values()):
@@ -186,7 +187,7 @@ def count_folder(entry: ListedKB) -> tuple[int, str]:
 
 def _tables(kb: Path, form: str) -> dict[str, list[dict[str, Any]]]:
     known = DUMP_FORMATS[form]
-    files = _settled(kb, known)
+    files = _settled(kb, known, form)
     if not any(data for name, data in files.items() if table_of(name) in (*_ITEMS, DELETIONS)):
         raise _NotRead(EMPTY)
     try:
@@ -195,19 +196,66 @@ def _tables(kb: Path, form: str) -> dict[str, list[dict[str, Any]]]:
         raise _NotRead(f"its dumps are not what AnchorWiki writes: {exc}") from None
 
 
-def _settled(kb: Path, known: tuple[str, ...], only: tuple[str, ...] | None = None) -> dict[str, bytes]:
+def detail_files_for(there: Mapping[str, list[str]], tables: Sequence[str], form: str) -> list[str]:
+    """Format-specific companion dump file names read alongside `tables`."""
+    if form != "sqldump-6":
+        return []
+    from kagkit.adapters.codec.sqldump6 import is_edge_subtype, is_node_subtype
+
+    extra: list[str] = []
+    fixed = {
+        "source": ("source_setting",),
+        "node": (
+            "node_attr_extra",
+            "node_function_signature",
+            "node_function_param",
+            "node_gap_candidate",
+            "node_table_key",
+            "node_table_key_column",
+            "node_source_index_entry",
+        ),
+        "edge": ("edge_attr_extra",),
+        "evidence": ("evidence_locator", "evidence_locator_extra", "evidence_anchor", "evidence_anchor_extra"),
+        "chunk": ("chunk_locator", "chunk_locator_extra", "chunk_anchor", "chunk_anchor_extra"),
+        DELETIONS: (
+            f"{DELETIONS}_move",
+            f"{DELETIONS}_item",
+            f"{DELETIONS}_field",
+            f"{DELETIONS}_filled",
+            f"{DELETIONS}_migration",
+        ),
+    }
+    for table in tables:
+        for child in fixed.get(table, ()):
+            extra.extend(there.get(child, ()))
+        if table == "node":
+            for child_tbl, names in there.items():
+                if is_node_subtype(child_tbl):
+                    extra.extend(names)
+        elif table == "edge":
+            for child_tbl, names in there.items():
+                if is_edge_subtype(child_tbl):
+                    extra.extend(names)
+    return extra
+
+
+def _settled(kb: Path, known: tuple[str, ...], form: str, only: tuple[str, ...] | None = None) -> dict[str, bytes]:
     """The files of one moment. A write replaces them one after another."""
     dumps = _folder_of(kb, "dumps")
     tables = list(only) if only is not None else [*TABLES, *(table for table in (TIMES, DELETIONS) if table in known)]
+    is_v6 = form == "sqldump-6"
+    if is_v6:
+        from kagkit.adapters.codec.sqldump6 import is_sqldump6_table
 
     def moment() -> Moment[tuple[dict[str, list[str]], list[str], list[tuple[int, int, int] | None]]]:
         there = by_table(_names(dumps, known))
         wanted = [name for table in tables for name in there.get(table, [table])]
+        wanted.extend(detail_files_for(there, tables, form))
         return Moment(_write_waits(kb), (there, wanted, _marks(dumps, wanted)))
 
     def read(now: Moment[tuple[dict[str, list[str]], list[str], list[tuple[int, int, int] | None]]]) -> dict[str, bytes]:
         there, wanted, _ = now.files
-        if any(table not in known for table in there):
+        if any(table not in known and not (is_v6 and is_sqldump6_table(table)) for table in there):
             raise _NotRead(_NEWER)
         if now.waits:
             raise _Passing

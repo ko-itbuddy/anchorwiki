@@ -1,14 +1,15 @@
 """Takes over the items and relations that another tool wrote down (scripts/import_items.py), all in one unit of work.
 
 What rests on a line of code cites it where it stands now. What rests on none cites its own place in the imported file. No
-row is confirmed by the file alone: its whole reviews, whose lines are still the same, count only when a person took them."""
+row is confirmed by the file alone: its whole reviews, whose lines are still the same, count only when a person took them.
+Every review of the file is accounted for: it holds, it does not hold, or it is not used, with why."""
 
 from __future__ import annotations
 
 import hashlib
 import json
 from collections import Counter
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from typing import Any
 
@@ -18,7 +19,7 @@ from kagkit.application.sources import own_sources, resolve_source
 from kagkit.domain.db_schema import database_id, schema_id, table_id
 from kagkit.domain.decision import write_problem as decision_problem
 from kagkit.domain.faults import in_words
-from kagkit.domain.imported import ImportFile, Item, NotTaken, Place, Relation, Review, Span, find_lines, imported_from, lines_of, marked, passage_lines, told_apart
+from kagkit.domain.imported import ImportFile, Item, NotTaken, Place, Relation, Review, Span, find_lines, lines_of, marked, passage_lines, told_apart
 from kagkit.domain.model import Change, Locator, Rows, Source, canonical_json, normalize_row, row_pk_tuple, unsafe_relpath
 from kagkit.domain.node_id import evidence_by_key, new_id
 from kagkit.domain.not_seen import why_unreadable
@@ -55,6 +56,8 @@ class Outcome:
     listed_only: int = 0
     not_taken: list[Left] = field(default_factory=list)
     unconfirmed: list[Left] = field(default_factory=list)  # a review came with it and does not hold
+    unused: list[Left] = field(default_factory=list)  # a review came with it and no row can take it
+    in_file: int = 0  # reviews in the file: those that hold, that do not hold and that are not used
     reviewers: Counter[str] = field(default_factory=Counter)  # who gave the reviews that hold -> how many
     passed: list[Left] = field(default_factory=list)  # what is confirmed when a person takes the reviews, and the lines it cites
 
@@ -153,6 +156,7 @@ class _Row:
     review: dict[str, Any] | None = None
     stored: bool = False  # it is there as the file says it, unconfirmed: only its review can be new
     unread: bool = False  # a function or class of a file that no parser reads: nobody can say whose lines it cites
+    holds: bool = False  # its review holds
     passed: bool = False  # its review holds and passed it
 
     def changes(self) -> list[Change]:
@@ -184,6 +188,15 @@ def _where(evidence: Mapping[str, Any]) -> str:
     return f"{evidence['source']}:{at['path']}:{at['line']}-{at['line_end']}"
 
 
+def _lines_cited(evidence: Iterable[Mapping[str, Any]]) -> list[tuple[Any, ...]]:
+    """What is cited, as a review sees it: source, lines and the hash of their text."""
+    found = []
+    for one in evidence:
+        at = json.loads(one["locator_json"])
+        found.append((one["source"], at["path"], at["line"], at.get("line_end", at["line"]), json.loads(one["anchor_json"])["sha256"]))
+    return sorted(found)
+
+
 def _item_id(kind: str, holder: tuple[str, str], place: tuple[str, str] | None, name: str, attrs: dict[str, Any], allowed_fields: Iterable[str]) -> str:
     """Match the id builders used by the static map so existing tables, routes, and schemas merge instead of duplicating."""
     if kind == "route" and {"method", "path"} <= attrs.keys():
@@ -212,11 +225,15 @@ class _Import:
         self.reviewed = {str(review["row_key"]) for review in self.before.table("review")}
         self.deleted = unit.deletions().keys()
         self.done = Outcome()
+        self.left: set[int] = set()  # id() of what the file says and is not taken over
+        self.doubts: dict[int, str] = {}  # id() of it -> why its review does not hold
+        self.unused: dict[int, str] = {}  # id() of it -> why no row can take its review
         self.ids: dict[str, str] = {}  # what the file calls an item -> its id here
         self.taken: dict[str, _Row] = {}  # row key -> the row
         self.symbols = {rule.node_type for rule in pack.extractors if rule.source_kind == "code" and rule.kind == "symbol"}
 
     def leave(self, said: Item | Relation, why: str) -> None:
+        self.left.add(id(said))
         self.done.not_taken.append(Left(said.lines[0], _what(said), why))
 
     # -- where it rests -----------------------------------------------------------------------------------------------
@@ -291,26 +308,60 @@ class _Import:
         there = self.there.get("node", (node_id,))
         if there is not None and not self._open_for(f"node:{node_id}", there, item):
             return node_id
-        summary = item.summary if place else f"{item.summary} ({ONLY_LISTED} of {self.given.tool})".strip()
-        row = normalize_row("node", {
-            "id": node_id, "type": kind, "label": item.title or item.name, "summary": summary, "attrs_json": canonical_json(attrs),
-            "origin": "agent", "confidence": "heuristic"})
-        cited = self._cites_lines(place, item.at, symbol, symbol) if place else self._cites_list(item)
-        if problem := signature_problem(row, None) or decision_problem(self.before, self.pack, "node", row, True):
-            raise NotTaken(problem)
-        new = replace(self._row("node", row, cited, item), unread=bool(place and symbol and not self.code.spans(*place, symbol)))
-        return new if there is None else self._again(there, new) or node_id
+
+        def made() -> _Row:
+            summary = item.summary if place else f"{item.summary} ({ONLY_LISTED} of {self.given.tool})".strip()
+            row = normalize_row("node", {
+                "id": node_id, "type": kind, "label": item.title or item.name, "summary": summary, "attrs_json": canonical_json(attrs),
+                "origin": "agent", "confidence": "heuristic"})
+            cited = self._cites_lines(place, item.at, symbol, symbol) if place else self._cites_list(item)
+            if problem := signature_problem(row, None) or decision_problem(self.before, self.pack, "node", row, True):
+                raise NotTaken(problem)
+            return replace(self._row("node", row, cited, item), unread=bool(place and symbol and not self.code.spans(*place, symbol)))
+
+        return made() if there is None else self._for_stored(there, item, made, node_id)
+
+    def _closed(self, key: str, there: Mapping[str, Any]) -> str:
+        """Why no review of a file goes to this stored row; "": one can."""
+        if there["origin"] == "extract" or there["confidence"] == "tool-checked":
+            return "already certain from the code"
+        if key in self.reviewed:
+            return "it has a review in this wiki already"
+        return "" if there["confidence"] == "heuristic" else f"it is {there['confidence']} in this wiki already"
 
     def _open_for(self, key: str, there: Mapping[str, Any], said: Item | Relation) -> bool:
-        """A stored row came by import, nobody has judged it, and the file holds a whole review of it."""
-        return (there["confidence"] == "heuristic" and key not in self.reviewed and said.review is not None and not said.review.missing()
-                and bool(said.at.file) and bool(imported_from(self.cited.get(key, ()))))
+        """Nobody has judged the stored row, and the file holds a whole review of it that looked at lines of code."""
+        if said.review is None:
+            return False
+        if why := self._closed(key, there):
+            self.unused[id(said)] = why
+        elif missing := said.review.missing():
+            self.doubts[id(said)] = f"its review lacks {', '.join(missing)}"
+        elif not said.at.file:
+            self.doubts[id(said)] = f"no line of code shows it: {ONLY_LISTED}"
+        else:
+            return True
+        return False
+
+    def _for_stored(self, there: dict[str, Any], said: Item | Relation, made: Callable[[], _Row], name: str) -> _Row | str:
+        """The stored row, to take the review of the file; `name`: what says that it is there, when it cannot."""
+        try:
+            new = made()
+        except (NotTaken, ValueError) as exc:  # it is there: only its review fails
+            self.doubts[id(said)] = str(exc)
+            return name
+        return self._again(there, new) or name
 
     def _again(self, there: dict[str, Any], new: _Row) -> _Row | None:
-        """The stored row, if it still says and cites what the file says."""
-        cited = self.cited[str(new.evidence["row_key"])]
-        said, now = ([(e["source"], e["locator_json"], json.loads(e["anchor_json"])["sha256"]) for e in part] for part in (cited, [new.evidence]))
-        return replace(new, row=there, evidence=cited[0], stored=True) if there == new.row and said == now else None
+        """The stored row, if it says what the file says and cites the lines that the review looked at."""
+        cited = self.cited.get(str(new.evidence["row_key"]), [])
+        if any(there.get(column) != value for column, value in new.row.items() if column not in ("origin", "confidence")):
+            self.unused[id(new.said)] = "the stored row says something else than the file"
+        elif _lines_cited(cited) != _lines_cited([new.evidence]):
+            self.unused[id(new.said)] = "the stored row cites other lines than the review looked at"
+        else:
+            return replace(new, row=there, evidence=cited[0], stored=True)
+        return None
 
     def _row(self, table: str, row: dict[str, Any], cited: dict[str, Any], said: Item | Relation) -> _Row:
         key = row_key_for_row(table, row)
@@ -359,12 +410,19 @@ class _Import:
             raise NotTaken(f"the relation {name!r} is written by tools only")
         key = row_key_for_row("edge", row)
         there = rows.get("edge", (row["src"], name, row["dst"]))
-        if key in self.taken or there is not None and not self._open_for(key, there, said):
+        if key in self.taken:
+            self.unused[id(said)] = "a relation of the file before it is the same one"
             return key
-        place = self._in_code(said.at)
-        cited = self._cites_list(said) if not place else self._cites_call(place, said.at, str(row["src"])) if name == "calls" else self._cites_lines(place, said.at)
-        new = self._row("edge", row, cited, said)
-        return new if there is None else self._again(there, new) or key
+        if there is not None and not self._open_for(key, there, said):
+            return key
+
+        def made() -> _Row:
+            if not (place := self._in_code(said.at)):
+                return self._row("edge", row, self._cites_list(said), said)
+            cited = self._cites_call(place, said.at, str(row["src"])) if name == "calls" else self._cites_lines(place, said.at)
+            return self._row("edge", row, cited, said)
+
+        return made() if there is None else self._for_stored(there, said, made, key)
 
     def relations(self) -> None:
         rows = self.before.copy()
@@ -385,7 +443,7 @@ class _Import:
 
     def _unsure(self, new: _Row, why: str) -> None:
         new.review, new.row = None, {**new.row, "confidence": "heuristic"}
-        self.done.unconfirmed.append(Left(new.said.lines[0], _what(new.said), why))
+        self.doubts[id(new.said)] = why
 
     def _judge(self, key: str, new: _Row, review: Review) -> None:
         """Takes the review if it is whole and somebody looked at the lines that stand there now."""
@@ -415,7 +473,7 @@ class _Import:
                     self._unsure(self.taken[key], said.removeprefix(f"{key}: "))
         for new in self.taken.values():
             if new.review and new.said.review:
-                self.done.reviewers[new.said.review.by] += 1
+                new.holds = True
                 new.passed = new.row["confidence"] == "confirmed"
                 if not take:
                     new.review, new.row = None, {**new.row, "confidence": "heuristic"}
@@ -452,22 +510,42 @@ class _Import:
         return found
 
     def drop(self, refused: Mapping[str, str]) -> None:
+        gone = {key.removeprefix("node:") for key in refused if key.startswith("node:") and not self.taken[key].stored}
         for key, why in refused.items():
-            self.leave(self.taken.pop(key).said, why)
-        gone = {key.removeprefix("node:") for key in refused if key.startswith("node:")}
+            if (new := self.taken.pop(key)).stored:  # the row stays as it is; only its review is left
+                self.unused[id(new.said)] = why
+            else:
+                self.leave(new.said, why)
         for key, new in list(self.taken.items()):
             if new.table == "edge" and gone & {new.row["src"], new.row["dst"]}:
                 self.leave(self.taken.pop(key).said, "one of its items was not taken over")
 
+    def _reviews_left(self) -> tuple[list[Left], list[Left], int]:
+        """(reviews that do not hold, reviews not used, all reviews of the file). Each review that does not hold is in one of the two."""
+        held = {id(new.said) for new in self.taken.values() if new.holds}
+        given: list[Item | Relation] = [*self.given.items, *self.given.relations]
+        reviewed = [said for said in given if said.review is not None]
+        doubted: list[Left] = []
+        unused: list[Left] = []
+        for said in reviewed:
+            if id(said) in held:
+                continue
+            if id(said) in self.doubts and id(said) not in self.left:
+                doubted.append(Left(said.lines[0], _what(said), self.doubts[id(said)]))
+            else:
+                unused.append(Left(said.lines[0], _what(said), self.unused.get(id(said), "its row is not taken over")))
+        return sorted(doubted, key=lambda one: one.line), sorted(unused, key=lambda one: one.line), len(reviewed)
+
     def outcome(self) -> Outcome:
-        left = {(one.line, one.what) for one in self.done.not_taken}
+        unconfirmed, unused, in_file = self._reviews_left()
         return replace(
             self.done, new=Counter(new.table for new in self.taken.values() if not new.stored),
             confirmed=sum(new.row["confidence"] == "confirmed" for new in self.taken.values()),
             listed_only=sum(not new.said.at.file for new in self.taken.values()),
             not_taken=sorted(self.done.not_taken, key=lambda one: one.line),
             passed=sorted((Left(new.said.lines[0], _what(new.said), _where(new.evidence)) for new in self.taken.values() if new.passed), key=lambda one: one.line),
-            unconfirmed=sorted((one for one in self.done.unconfirmed if (one.line, one.what) not in left), key=lambda one: one.line))
+            reviewers=Counter(new.said.review.by for new in self.taken.values() if new.holds and new.said.review),
+            unconfirmed=unconfirmed, unused=unused, in_file=in_file)
 
 
 def import_items(

@@ -27,12 +27,11 @@ class ListedFiles:
 
 @dataclass(frozen=True)
 class ListedLine:
-    """A lesson that stands in the file of a day."""
+    """A lesson in force that stands in the file of a day."""
 
     day: str
     line_id: str
     project: str
-    says: str = ""  # `said_id` of what to do next time: with a lesson of that id in a file that was read, this line only repeats it
 
 
 @dataclass(frozen=True)

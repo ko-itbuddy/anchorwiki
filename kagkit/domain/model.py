@@ -118,11 +118,11 @@ SIDE_SPECS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
         ("row_key", "n"),
     ),
 }
-DUMP_FORMATS: dict[str, tuple[str, ...]] = dict.fromkeys(("sqldump-4", "sqldump-5"), (*_TABLES_2, "former_name", *SIDE_SPECS))
+DUMP_FORMATS: dict[str, tuple[str, ...]] = dict.fromkeys(("sqldump-4", "sqldump-5", "sqldump-6"), (*_TABLES_2, "former_name", *SIDE_SPECS))
 # What stands in the database of one computer alone: the files name the place in the original, and a line that has it is refused.
 LOCAL_COLUMNS: dict[str, tuple[str, ...]] = {"chunk": ("text",)}
-_LOCAL_IN = frozenset({"sqldump-5"})
-DEFAULT_FORMAT = "sqldump-5"  # what a new wiki gets, what `migrate.py --format` moves to, and what is meant where none is named
+_LOCAL_IN = frozenset({"sqldump-5", "sqldump-6"})
+DEFAULT_FORMAT = "sqldump-6"  # what a new wiki gets, what `migrate.py --format` moves to, and what is meant where none is named
 # No command reads these; `migrate.py --format` moves a wiki of them. `sqldump` is also the one of a kb.toml that names none.
 # In DUMP_FORMATS every stored row but those of `row_time` has a number of its own, `uid`, the last column of its line. It is no
 # column of TABLE_SPECS: `Rows` never hold it (`domain/row_uids.py`).
@@ -213,6 +213,8 @@ class SourceUnreachableError(BaseException):
 class UntrustedRepositoryError(SourceUnreachableError):
     """The git settings of a folder name a program, and the user has not said that they trust it."""
 
+    waits: str = ""  # the folder to ask the user about, where a command can ask about it
+
 
 @dataclass(frozen=True)
 class Locator:
@@ -298,7 +300,8 @@ class Source:
 
     @property
     def settings(self) -> dict[str, Any]:
-        return json.loads(self.settings_json or "{}")
+        held = json.loads(self.settings_json or "{}")
+        return held if isinstance(held, dict) else {}  # files of an older format can hold any JSON
 
     def to_row(self) -> dict[str, Any]:
         return {

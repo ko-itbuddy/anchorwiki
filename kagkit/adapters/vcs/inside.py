@@ -7,7 +7,7 @@ from collections.abc import Iterable, Iterator
 from pathlib import Path
 
 from kagkit.adapters.system.any_link import is_link
-from kagkit.adapters.vcs.trust import Question, how_to_accept, how_to_trust, is_trusted, shown, spelled
+from kagkit.adapters.vcs.trust import Question, how_to_accept, is_trusted, shown, spelled
 
 _TOLD: set[Path] = set()
 KB_FOLDERS = ("dumps", "snapshots", ".state", "kb.db")  # what the program reads and writes in a KB
@@ -63,10 +63,7 @@ def refuse_link_out(base: Path, target: Path) -> None:
 def refuse_kb_link(kb_dir: Path, name: str) -> None:
     """A folder of the KB may lie elsewhere only when the user accepted where."""
     if asked := kb_link_question(kb_dir, name):
-        raise ValueError(
-            f"{asked.why}\n{how_to_accept(kb_dir)}\n"
-            f"{how_to_trust(asked.folder, asked.facts)}"
-        )
+        raise ValueError(f"{asked.why}\n{how_to_accept(kb_dir)}")
 
 
 def kb_link_question(kb_dir: Path, name: str) -> Question | None:

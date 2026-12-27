@@ -69,6 +69,8 @@ NAMED = {
     "node": f"Row {A}", "edge": f"Relation {A} -> calls -> {B}", "chunk_node": f"Link of passage app#1 to {A}", "concept": "Concept a blank one",
     "concept_rel": "Relation a spare one -> isA -> order of concepts", "term": "Search word order for order", "node_concept": f"Concept order on {A}",
 }
+KIND, FORM = "a value has the wrong kind", "is not valid JSON of the kind that belongs there."
+NO_OBJECT = ("[]", "[1]", "null", "5", '"x"')
 OF_ONE_ROW = [  # Pydantic and SQLite refuse it in the same words
     ("source", {"kind": "nokind"}, f"Source app: 'nokind' is no kind of source of this knowledge base. Allowed: {KINDS}."),
     ("node", {"attrs_json": '{"path": "a.py", "symbol": "one", "colour": "red"}'}, f"Row {A}: unknown field 'colour' for node type 'function'."),
@@ -92,6 +94,9 @@ OF_ONE_ROW = [  # Pydantic and SQLite refuse it in the same words
     ("review", {"row_sha256": "a" * 64 + "\0b"}, f"Review 1 of node:{A}: the hash of the reviewed text is not 64 characters of 0-9 and a-f. Write reviews with scripts/review.py."),
     *(("concept", {"key": blank}, f"Concept {blank}: the name is empty.") for blank in ("", " \u3000", "\xa0", "\x0b\x0c", "\x1f")),
     ("node", {"label": None}, f"Row {A}: label is empty."),
+    *(("source", {"settings_json": text}, f"Source app: settings_json {FORM}") for text in NO_OBJECT),
+    *((table, {column: text}, f"{said}: {column} {FORM}") for table, said in (("evidence", f"Evidence 1 of node:{A}"), ("chunk", "Passage app#1"))
+      for column in ("locator_json", "anchor_json") for text in NO_OBJECT),
     ("node", {"type": "nosuch"}, f"Row {A}: 'nosuch' is no type of this knowledge base. Allowed: {TYPES}."),
     *(("node", {"type": "thing", "attrs_json": json.dumps({"a.b": "x"} | wrong)}, f"Row {A}: {said}.") for wrong, said in (
         ({"a.b": 1}, "field 'a.b' on 'thing': expected text, got int"), ({"a.b": None}, "field 'a.b' on 'thing': cannot be null"),
@@ -100,6 +105,7 @@ OF_ONE_ROW = [  # Pydantic and SQLite refuse it in the same words
         ({"a b": "1"}, "field 'a b' on 'thing': expected float, got str"), ({"[0]": 1}, "field '[0]' on 'thing': expected bool, got int"),
         ({"model_config": "1"}, "field 'model_config' on 'thing': expected int, got str"), ({"_a": "1"}, "field '_a' on 'thing': expected int, got str"),
         ({"field_0": 1}, "unknown field 'field_0' for node type 'thing'"),
+        ({'q"q': 2 ** 63}, "field 'q\"q' on 'thing': does not fit in 64 bits"), ({"a b": 10 ** 400}, "field 'a b' on 'thing': does not fit in 64 bits"),
         *(({"it's": day}, f"field \"it's\" on 'thing': expected date YYYY-MM-DD, got {day!r}") for day in (
             "2026-1-02", "2026-01-02\0", "20260105", "2026-01-05\n", "x2026-01-05", "2026-01-05T00:00:00Z", "２026-01-05", "", 20260105)))),
     ("node", {"type": "bare"}, f"Row {A}: unknown field 'path' for node type 'bare'; unknown field 'symbol' for node type 'bare'."),
@@ -130,24 +136,25 @@ WITH_OTHERS = [  # a row alone does not tell it: SQLite refuses it
     ("evidence", {"row_key": "chunk:app#1"}, f"Evidence 1 of chunk:app#1: the row 'chunk:app#1' {NOT_HERE}"),
     ("review", {"row_key": "source:app"}, "Review 1 of source:app: a source has neither evidence nor reviews. Name the row that the source supports."),
 ]
-KIND, FORM = "a value has the wrong kind", "is not valid JSON of the kind that belongs there."
 ONLY_COMING_IN = [  # SQLite makes a text of a number, takes a passage whose text is not here, and looks into no place
     *(("node", {"label": value}, f"Row {A}: {KIND} (node.label must be text, got {type(value).__name__}).") for value in (5, 1.5, True, ["x"])),
     *(("evidence", {"seq": value}, f"{KIND} (evidence.seq must be int, got {type(value).__name__}).") for value in ("1", True, 1.0)),
     ("chunk", {"text": None}, "Passage app#1: text is empty."), ("source", {"more": "x"}, "table source has unknown column(s): ['more']"),
+    *((table, {column: json.dumps(value)}, f"{KIND} (Python int too large to convert to SQLite INTEGER).") for table, column in (
+        ("source", "settings_json"), ("evidence", "locator_json"), ("evidence", "anchor_json"), ("chunk", "locator_json"), ("chunk", "anchor_json"))
+      for value in ({"line": 2 ** 63}, {"more": -(2 ** 63) - 1}, {"a": [{"b": 10 ** 400}]})),
     ("node", {"uid": 5}, "table node has unknown column(s): ['uid']"),
-    *((table, {"locator_json": text}, f"locator_json {FORM}") for table in ("evidence", "chunk") for text in ("[]", "null", "5", '"x"')),
     *(("source", {"settings_json": text}, f"settings_json {FORM}") for text in ("", "{", "{'a': 1}", '{"a": NaN}', '{"a": 1e999}', {"a": float("inf")})),
 ]
 OUTSIDE = ("/etc/x", "../x", "a/../../x", "a\\..\\x", "C:\\x", "..")
 TAKEN = [
-    *((table, {}) for table in GOOD), ("source", {"main_branch": None}), ("source", {"settings_json": "null"}), ("source", {"settings_json": 5}), ("source", {"name": ""}),
+    *((table, {}) for table in GOOD), ("source", {"main_branch": None}), ("source", {"name": ""}),
     ("node", {"id": ""}), ("node", {"label": "a|b\nc\0"}), ("node", {"confidence": "tool-checked"}), ("node", {"type": "bare", "attrs_json": "{}"}),
     ("node", {"attrs_json": '{"path": "x", "symbol": "y", "symbol": "z"}'}), *(("term", {"term": word}) for word in ("ärger", "말", "ß")), ("concept_rel", {"src": "order"}),
     ("evidence", {"seq": 2 ** 63 - 1}), ("evidence", {"locator_json": {"doc_id": 5, "other": [1]}}), ("evidence", {"locator_json": {"path": None}}),
-    ("evidence", {"locator_json": {"path": ["../x"]}}), ("evidence", {"anchor_json": "[1]"}), ("chunk", {"locator_json": {"title": "../x"}}), ("review", {"reviewer_checklist_version": ""}),
+    ("evidence", {"locator_json": {"path": ["../x"]}}), ("chunk", {"locator_json": {"title": "../x"}}), ("review", {"reviewer_checklist_version": ""}),
     *(("node", {"type": "thing", "attrs_json": {"a.b": "x", name: value}}) for name, values in {
-        "a.b": ("", INVENTED), 'q"q': (None, 0, -5, 10 ** 400), "a b": (None, 1, 1.5, 10 ** 400), "[0]": (None, True, False), "it's": (None, "2026-01-05", "2026-99-99"), "model_config": (1,), "_a": (1,),
+        "a.b": ("", INVENTED), 'q"q': (None, 0, -5, 2 ** 63 - 1), "a b": (None, 1, 1.5, 1e300), "[0]": (None, True, False), "it's": (None, "2026-01-05", "2026-99-99"), "model_config": (1,), "_a": (1,),
     }.items() for value in values),
 ]
 
@@ -416,6 +423,24 @@ class OfOneChange(unittest.TestCase):
                 with self.subTest(module=module, line=line):
                     self.assertTrue(check_module_imports(layer, module, line))
         self.assertEqual(check_module_imports("adapters", "store/x.py", "import pydantic"), [])
+
+    def test_row_checks_query_sqlite_in_chunks(self) -> None:
+        checker = RowChecks(PACK)
+        try:
+            for count in (5, 60):
+                nodes = [
+                    {**GOOD["node"][0], "id": f"fn.app/m{i}.py::f{i}", "label": f"f{i}"}
+                    for i in range(count)
+                ]
+                queries: list[str] = []
+                checker._conn.set_trace_callback(lambda sql: queries.append(sql) if sql.lstrip().upper().startswith(("SELECT", "WITH")) else None)
+                good, faults = checker.look({"node": nodes})
+                checker._conn.set_trace_callback(None)
+                self.assertEqual(faults, [], faults)
+                self.assertEqual(len(good["node"]), count)
+                self.assertLessEqual(len(queries), 2, f"count={count} queries={len(queries)}: {queries}")
+        finally:
+            checker.close()
 
 
 if __name__ == "__main__":

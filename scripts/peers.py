@@ -39,13 +39,14 @@ from kagkit.adapters.seen_kbs import (  # noqa: E402
     set_search_folders,
 )
 from kagkit.adapters.vcs.trust import in_powershell, quoted, shown, spelled  # noqa: E402
+from kagkit.adapters.which_kb import forget_default  # noqa: E402
 from kagkit.domain.peers import PUBLIC, VISIBILITIES, ListedKB, problem_with  # noqa: E402
 from kagkit.domain.row_time import as_text  # noqa: E402
 from kagkit.domain.row_time import shown as local  # noqa: E402
 from kagkit.domain.told import told  # noqa: E402
 from scripts._wiring import add_kb_option  # noqa: E402
 from scripts._output import plain_output  # noqa: E402
-from scripts._terminal import somebody_there  # noqa: E402
+from scripts._terminal import answered, somebody_there  # noqa: E402
 from scripts.push_check import may_declare_public, refused_public  # noqa: E402
 
 
@@ -83,6 +84,22 @@ def _add(args: argparse.Namespace) -> str:
     write_list(with_it)
     note(kb)
     return f"{who.name} {kb} trust={'yes' if trust else 'no'} visibility={who.visibility or 'not stated, so treated as private'}"
+
+
+def _forget_default(name: str) -> None:
+    """A default that names a KB outside the list would end every question that names none."""
+    try:
+        was = forget_default(name)
+    except (OSError, ValueError) as exc:
+        print(f"WARN peers remove: whether {name} was your default could not be looked at: {shown(exc, 300)}", file=sys.stderr)
+        return
+    for folder in was:
+        said = "A question that names no KB finds none by it now"
+        if folder:
+            print(f"note: {name} was your default in {shown(folder, 300)}, and that was taken back. {said}. "
+                  "To set another, in that folder: uv run scripts/anc.py default <name> --here")
+        else:
+            print(f"note: {name} was your default, and that was taken back. {said}. To set another: uv run scripts/anc.py default <name>")
 
 
 def _state(entry: ListedKB) -> tuple[bool, str]:
@@ -128,12 +145,11 @@ def _allowed(folder: Path) -> bool:
         raise ValueError(f"{folder} is no folder")
     if not somebody_there():
         return False
-    print(
+    question = (
         f"{spelled(folder)}\n이 폴더와 그 아래 다섯 단계까지에서 지식 베이스를 찾아볼까요? 한 번 허락하면 다음부터는 묻지 않고 찾습니다. kb.toml만 읽습니다.\n"
-        "Look for knowledge bases in this folder, five levels deep? After one yes it is searched again without asking. Only kb.toml is read. [y/N] ",
-        end="", flush=True,
+        "Look for knowledge bases in this folder, five levels deep? After one yes it is searched again without asking. Only kb.toml is read. [y/N] "
     )
-    if sys.stdin.readline().strip().lower() not in ("y", "yes"):
+    if answered(question).lower() not in ("y", "yes"):
         return False
     set_search_folders([*(there for there in allowed if not Path(there).is_relative_to(folder)), str(folder)])
     return True
@@ -206,6 +222,7 @@ def main(argv: list[str] | None = None) -> int:
 
             write_list(without_it)
             done = args.name
+            _forget_default(done)
         else:
             if args.command == "name" and args.visibility == PUBLIC != read_identity(kb := Path(args.kb).resolve()).visibility:
                 if not (answer := may_declare_public(kb)):

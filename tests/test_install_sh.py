@@ -27,6 +27,7 @@ import pty
 from kagkit.adapters import installation
 
 ROOT = Path(__file__).resolve().parents[1]
+PREPARING = "AnchorWiki: preparing its environment, this once. On a slow network this takes a few minutes.\n"
 REAL = "releases=https://github.com/ko-itbuddy/anchorwiki/releases\nprotocol='=https'"
 
 
@@ -110,9 +111,10 @@ class _Case(unittest.TestCase):
             "KAG_CONFIG_DIR": str(self.top / "settings"), "KAG_CACHE_DIR": str(self.top / "cache"),
         }
 
-    def uv(self, works: bool) -> None:
-        """Stands in for uv: it finds this Python and starts it."""
-        run = f"shift 3; exec '{sys.executable}' \"$@\"" if works else "exit 1"
+    def uv(self, works: bool, said: str = "") -> None:
+        """Stands in for uv: it finds this Python and starts it, and like uv leaves a Python in the environment it was given."""
+        built = f'if [ "${{UV_PROJECT_ENVIRONMENT-}}" ]; then /bin/mkdir -p "$UV_PROJECT_ENVIRONMENT/bin"; /bin/ln -sf \'{sys.executable}\' "$UV_PROJECT_ENVIRONMENT/bin/python"; fi'
+        run = f"{built}; shift 3; exec '{sys.executable}' \"$@\"" if works else f"echo '{said}' >&2; exit 1"
         file = self.tools / "uv"
         file.write_text(f"#!/bin/sh\ncase \"$1 $2\" in ('python find') echo '{sys.executable}';; ('run --project') {run};; (--version*) ;; (*) exit 1;; esac\n")
         file.chmod(0o755)
@@ -146,6 +148,7 @@ class TestInstall(_Case):
         self.assertEqual(done.returncode, 0, done.stderr)
         for part in ("SHA-256 is the published one", str(self.program / "versions" / "1.0.0"), str(self.anc), "anc self uninstall", "by itself: off"):
             self.assertIn(part, done.stdout)
+        self.assertIn(PREPARING, done.stderr)  # the install prepares it, not the first command after it
         self.assert_version("1.0.0")
         self.assertEqual({p.split("/")[1] for p in self.files_at_home()}, {"share", "bin"})
         self.assertEqual(list(self.open_folder.iterdir()), [])
@@ -296,6 +299,31 @@ class TestUpdate(_Case):
         self.assertEqual(self.anc.read_text(), before)
         self.uv(works=True)
         self.assert_version("1.0.0")
+
+    def test_a_version_whose_environment_cannot_be_prepared_is_not_put_in(self) -> None:
+        self.releases.publish("1.0.0")
+        causes = ("error: Failed to build the project", "error: Failed to fetch a package: the network is unreachable")
+        for said in causes:
+            with self.subTest("a first install", said=said):
+                self.uv(works=False, said=said)
+                done = self.pipe()
+                self.assertEqual((done.returncode, said in done.stderr), (1, True), done.stderr)
+                self.assertFalse(self.anc.exists())
+                self.assertFalse(self.program.exists(), "nothing that says it is installed")
+        self.uv(works=True)
+        self.install()
+        before = self.anc.read_text()
+        self.releases.publish("1.0.1")
+        for said in causes:
+            with self.subTest("an update", said=said):
+                self.uv(works=False, said=said)
+                done = self.pipe()
+                self.assertEqual((done.returncode, said in done.stderr), (1, True), done.stderr)
+                self.assertEqual(self.anc.read_text(), before)
+                self.assertEqual([p.name for p in (self.program / "versions").iterdir()], ["1.0.0"])
+        self.uv(works=True)
+        self.assertEqual(self.pipe().returncode, 0)
+        self.assert_version("1.0.1")
 
     def test_nothing_changes_while_a_command_runs(self) -> None:
         self.install()

@@ -17,10 +17,13 @@ from scripts._wiring import KBContext
 IN_GIT = "The history of git still holds them, and an answer shows one while a row cites its old commit. A password that stood there must be changed."
 
 
-def clear_copies(ctx: KBContext, always: bool = False, building: bool = False, spare: bool = True) -> tuple[list[str], list[str]]:
+def clear_copies(
+    ctx: KBContext, always: bool = False, building: bool = False, spare: bool = True, former: bool = False,
+) -> tuple[list[str], list[str]]:
     """Clears them when the rows are not those of the last time. Returns (what was cleared, what may still hold an old text).
 
-    `spare`: the living database may stay when it holds these rows and nothing older."""
+    `spare`: the living database may stay when it holds these rows and nothing older. `former`: the files of 0.8.3 are emptied as well, for a
+    command that says that a text is gone from this computer; that version fills them again."""
     if next(ctx.kb_dir.glob("kb.db[-.]*"), None) is not None:  # what a build that was ended has left beside `kb.db`
         with state_lock(ctx.kb_dir):
             remove_unfinished(ctx.kb_dir / "kb.db")
@@ -28,7 +31,8 @@ def clear_copies(ctx: KBContext, always: bool = False, building: bool = False, s
     state = ctx.codec.fingerprint(str(ctx.dump_dir))
     if not always and copies.cleared_for(state):
         return [], []
-    return copies.clear(state, compute_fingerprint(ctx.pack.raw_fingerprint, state) if spare else None, building)
+    done, left = copies.clear(state, compute_fingerprint(ctx.pack.raw_fingerprint, state) if spare else None, building)
+    return done, left + (copies.clear_former() if former else [])
 
 
 def tell_cleared(ctx: KBContext, command: str, gone: int = 0, held: Sequence[str] = (), always: bool = False, building: bool = False) -> None:

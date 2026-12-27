@@ -2,7 +2,7 @@
 
 The switch lives exclusively on this computer (`settings_dir() / "auto-pull.toml"`), never
 in a git-tracked file such as `kb.toml`. Incoming commits are resolved to a full commit ID
-once, restricted to the wiki's `dumps/` folder, and validated by building SQLite in a
+once, restricted to the row files of the wiki and its kept questions, and validated by building SQLite in a
 temporary detached worktree BEFORE `git merge --ff-only` runs, so `git reset` is never needed.
 """
 
@@ -16,6 +16,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
+from kagkit.adapters.moved_mark import MovedAway, refuse_moved
 from kagkit.adapters.state_lock import state_lock
 from kagkit.adapters.questions_file import QUESTIONS_FILE
 from kagkit.adapters.vcs.git_env import run_git
@@ -138,6 +139,7 @@ def _changed_files(repo: Path, commit: str) -> list[str] | None:
 
 
 def _check_scope(repo: Path, kb_dir: Path, changed: list[str]) -> str:
+    """Why the incoming changes are not taken by themselves: only row files and the kept questions are."""
     try:
         kb_rel = kb_dir.resolve().relative_to(repo.resolve()).as_posix()
     except ValueError:
@@ -146,9 +148,27 @@ def _check_scope(repo: Path, kb_dir: Path, changed: list[str]) -> str:
     dumps_prefix = f"{base}dumps/"
     extra = {f"{base}{name}" for name in _EXTRA_WIKI_FILES}
     for item in changed:
-        norm = item.replace("\\", "/")
-        if not (norm.startswith(dumps_prefix) or norm in extra):
-            return f"auto-pull skipped: incoming commit modifies {norm} outside {dumps_prefix}; pull manually to review"
+        rows = item.startswith(dumps_prefix) and item.endswith(".sql") and "\\" not in item
+        if not (rows or item in extra):
+            where = "" if item.startswith(dumps_prefix) else f" outside {dumps_prefix}"
+            return (f"auto-pull skipped: incoming commit modifies {item}{where}, and only {dumps_prefix}**/*.sql and "
+                    f"{', '.join(sorted(extra))} come by themselves; pull manually to review")
+    return ""
+
+
+def _check_files(repo: Path, kb_dir: Path, commit: str) -> str:
+    """Why a file of the incoming wiki is not taken: everything in its dumps and the kept questions are regular files. A link or a
+    submodule is none."""
+    kb_rel = kb_dir.resolve().relative_to(repo.resolve()).as_posix()
+    base = "" if kb_rel in ("", ".") else f"{kb_rel}/"
+    wanted = [f"{base}dumps", *(f"{base}{name}" for name in sorted(_EXTRA_WIKI_FILES))]
+    cp = run_git(repo, ["ls-tree", "-r", "-z", commit, "--", *wanted], text=True, encoding="utf-8", errors="replace")
+    if cp.returncode != 0:
+        return "auto-pull skipped: could not inspect the incoming files"
+    for entry in filter(None, cp.stdout.split("\0")):
+        head, _, name = entry.partition("\t")
+        if head.split(" ", 1)[0] not in ("100644", "100755"):
+            return f"auto-pull skipped: incoming commit has {name}, which is not a regular file; pull manually to review"
     return ""
 
 
@@ -268,6 +288,10 @@ def try_auto_pull(
         return AutoPullResult(False, f"auto-pull skipped: {exc}")
     if not enabled:
         return AutoPullResult(False, "")
+    try:
+        refuse_moved(kb_resolved)
+    except MovedAway as exc:  # a read goes on with what the old folder holds
+        return AutoPullResult(False, f"auto-pull skipped: {exc}")
     commit = _resolve_commit(repo, tracking)
     if commit is None:
         return AutoPullResult(False, "auto-pull skipped: could not resolve upstream commit")
@@ -276,7 +300,7 @@ def try_auto_pull(
     changed = _changed_files(repo, commit)
     if changed is None:
         return AutoPullResult(False, "auto-pull skipped: could not inspect incoming changes")
-    if scope_error := _check_scope(repo, kb_resolved, changed):
+    if scope_error := _check_scope(repo, kb_resolved, changed) or _check_files(repo, kb_resolved, commit):
         return AutoPullResult(False, scope_error)
     kb_rel = kb_resolved.relative_to(repo.resolve()).as_posix()
     check = validate if validate is not None else lambda tmp_kb: _default_validate(tmp_kb, kb_resolved)

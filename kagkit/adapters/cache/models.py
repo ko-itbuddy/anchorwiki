@@ -9,7 +9,6 @@ class CacheEntry(pw.Model):
     key = pw.TextField(primary_key=True, null=True)  # `TEXT PRIMARY KEY`, without a NOT NULL, in each of the three
     source = pw.TextField()
     kind = pw.TextField()
-    anchor_json = pw.TextField()
     locator_path = pw.TextField()
     text = pw.TextField()
     byte_size = pw.IntegerField()
@@ -17,6 +16,19 @@ class CacheEntry(pw.Model):
 
     class Meta:
         table_name = "cache_entry"
+
+
+class CacheEntryAnchor(pw.Model):
+    entry_key = pw.ForeignKeyField(CacheEntry, column_name="entry_key", on_delete="CASCADE", backref="+")
+    field = pw.TextField()
+    val_type = pw.TextField()
+    val_text = pw.TextField(null=True)
+    val_int = pw.IntegerField(null=True)
+    val_real = pw.FloatField(null=True)
+
+    class Meta:
+        table_name = "cache_entry_anchor"
+        primary_key = pw.CompositeKey("entry_key", "field")
 
 
 class CacheMeta(pw.Model):

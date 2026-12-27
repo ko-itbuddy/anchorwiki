@@ -174,7 +174,8 @@ def _keys(text: str, kind: str) -> tuple[str, dict[str, tuple[str, ...]]]:
     return text, keys
 
 
-def _lesson(said: str) -> tuple[str, str] | None:
+def lesson_parts(said: str) -> tuple[str, str] | None:
+    """What happened, and what to do next time."""
     parts = re.split(r"\s+(?:->|→)(?:\s+|$)", said)
     return (parts[0], parts[1]) if len(parts) == 2 and all(p.strip() for p in parts) else None
 
@@ -199,7 +200,7 @@ def _check(kind: str, said: str, keys: Mapping[str, tuple[str, ...]]) -> None:
             raise WrongLine(f"an open decision needs: {', '.join(missing)}")
         if state == OPEN and "replaces" in keys:
             raise WrongLine("an open decision replaces nothing")
-    if kind == LESSON and _lesson(said) is None:
+    if kind == LESSON and lesson_parts(said) is None:
         raise WrongLine("a lesson says what happened -> what to do next time, with one arrow and both sides")
 
 
@@ -375,6 +376,12 @@ def placed(text: str, doc: str, kind: str, rows: Sequence[str]) -> str:
     return "\n".join([*lines[:spot], *(row + end[:-1] for row in rows), *lines[spot:]])
 
 
+def without(text: str, lines: Iterable[Line]) -> str:
+    """The text of a day without these lines, and every other byte as it was."""
+    gone = {row for line in lines for row in range(line.number, line.number + line.text.count("\n") + 1)}
+    return "\n".join(row for number, row in enumerate(text.split("\n"), start=1) if number not in gone)
+
+
 def with_ids(text: str, new: Mapping[int, str]) -> str:
     """The text of a file with an id at the end of these lines, and every other byte as it was."""
     rows = text.split("\n")
@@ -503,7 +510,7 @@ def said_by(line: Line, end: Line | None = None, mark: Row | None = None) -> tup
         attrs["status"] = "ended" if end else "open"
         if end:
             attrs["ended_on"] = end.day
-    if line.type == LESSON and (both := _lesson(line.said)):
+    if line.type == LESSON and (both := lesson_parts(line.said)):
         attrs["happened"], attrs["next_time"] = both
         if end:
             attrs["corrected_by"] = end.node

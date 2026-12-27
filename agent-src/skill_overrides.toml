@@ -1,0 +1,7 @@
+# Skills for work on this repository that nobody is offered until they turn them on with /skills. What a user installs holds this
+# list and not the skills, so the projected settings are the same there.
+
+[claude]
+change = "user-invocable-only"
+plan-release = "user-invocable-only"
+who-does-what = "user-invocable-only"

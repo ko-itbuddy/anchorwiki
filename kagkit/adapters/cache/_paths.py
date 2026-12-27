@@ -5,9 +5,11 @@ from __future__ import annotations
 import errno
 import hashlib
 import os
+import shutil
 import unicodedata
 from pathlib import Path
 
+from kagkit.adapters.system.any_link import is_link
 from kagkit.adapters.vcs.git_facts import once
 
 NO_WRITING = (errno.EACCES, errno.EPERM, errno.EROFS)  # the folder can be read, and nothing can be written there
@@ -44,6 +46,20 @@ def kept_name(folder: Path) -> str:
     """Which folder it is, however its path is written: every cache of a wiki has this name."""
     spelled = once(("as on disk", folder), lambda: as_on_disk(folder))  # it lists every folder above
     return hashlib.sha256(str(spelled).encode("utf-8", "surrogateescape")).hexdigest()[:32]
+
+
+def remove_inside(base: Path, path: Path) -> bool:
+    """Deletes a file or folder that lies below `base`; True when it is gone. ValueError, with nothing deleted, for one that does not."""
+    if is_link(path) or base.resolve() not in path.resolve().parents:
+        raise ValueError(f"{path} does not lie in {base}, so it is not deleted")
+    if path.is_dir():
+        shutil.rmtree(path, ignore_errors=True)
+    else:
+        try:
+            path.unlink(missing_ok=True)
+        except OSError:
+            return False
+    return not os.path.lexists(path)
 
 
 def is_same(path: Path, folder: Path) -> bool:

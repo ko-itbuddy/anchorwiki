@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable, Collection, Mapping
+from contextlib import nullcontext
 from typing import TYPE_CHECKING, Any
 
 from kagkit.application.blocked_uc import blocking_of, named_by_key
@@ -52,6 +53,17 @@ def direct_relations(
         return _collected(view, shown, pack, question, called, outcome, dates, look)
     with reading():
         return _collected(view, shown, pack, question, called, outcome, dates, look)
+
+
+def relations_of_found(
+    view: CheckedView, shown: KnowledgeStore, pack: Pack, ids: Collection[str], outcome: QueryOutcome, dates: Dates,
+) -> list[dict[str, Any]]:
+    """The relations of each of `ids`, written as `direct_relations` writes them. Those of all are read together; nothing is walked from
+    any one of them, so no entry has `blocking` or `above`."""
+    if not ids:
+        return []
+    with getattr(view.full, "reading", nullcontext)():
+        return _collected(view, shown, pack, "", {one: one for one in ids}, outcome, dates, False, walk=False)
 
 
 def _named_by_id(store: KnowledgeStore, question: str) -> dict[str, str]:
@@ -224,7 +236,7 @@ def why_left_out(view: CheckedView, edge: Mapping[str, Any]) -> str:
 
 def _collected(
     view: CheckedView, shown: KnowledgeStore, pack: Pack, question: str, called: Mapping[str, str], outcome: QueryOutcome, dates: Dates,
-    look: bool,
+    look: bool, walk: bool = True,
 ) -> list[dict[str, Any]]:
     found, edges = view.full.neighbours(list(called), depth=1)
     here = edges if shown is view.full else shown.neighbours(list(called), depth=1)[1]
@@ -254,7 +266,7 @@ def _collected(
     look = look or asks_what_to_look_at(question, called.values())
     labels = {rel: pack.rels[rel].label_ko for rel in (in_order(pack) if look else pack.rels)}
     asked: dict[str, dict[str, str]] = {nid: {} for nid in called}
-    if not look:  # "before I change it" asks for every kind, not for what changes it
+    if walk and not look:  # "before I change it" asks for every kind, not for what changes it
         for nid, written in called.items():
             kind = str(nodes.get(nid, {}).get("type", ""))
             said = asked_for(question, written, called.values(), words_of_pack(pack, kind), _words_of_types(pack))
@@ -276,7 +288,7 @@ def _collected(
                         **_state(view, f"node:{nid}"), "groups": grouped(listed_once[nid], asked[nid], labels, names[nid])})
             continue
         kind = str(node.get("type", ""))  # only what has a relation of an order is walked
-        ordered = any((meant := pack.meaning(e["rel"], kind, kind)) and meant.waits for e in listed_once[nid])
+        ordered = walk and any((meant := pack.meaning(e["rel"], kind, kind)) and meant.waits for e in listed_once[nid])
         blocking = blocking_of(shown, view.full, pack, nid, view.refuted, view.stale, place, cited) if ordered else {}
         of = cited(f"node:{nid}")
         out.append({
@@ -286,7 +298,7 @@ def _collected(
             "confidence": str(node.get("confidence", "heuristic")), **mark, **_state(view, f"node:{nid}"), "groups": grouped(listed_once[nid], asked[nid], labels, names[nid]),
             **({"table": True} if (spec := pack.node_types.get(str(node.get("type", "")))) and spec.part == "data" else {}),
         })
-    _add_callers_above(view, shown, [one for one in out[:OPENED] if not one.get("not_current")])
+    _add_callers_above(view, shown, [one for one in out[:OPENED] if walk and not one.get("not_current")])
     return mask_tree([{**marked(pack, one), "look": {}} for one in out] if look else out)
 
 

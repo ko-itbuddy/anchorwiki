@@ -25,7 +25,7 @@ class By(IntEnum):
     FILE = 1  # a file of the work is a file of the lesson
     PHRASE = 2  # all words of one of its occasions stand in one sentence of the work
     WORDS = 3  # two of its words that name a subject stand in one sentence of the work
-    LETTERS = 4  # the work is one word, and the lesson has its letters
+    LETTERS = 4  # fewer than two words of the work name a subject, and the lesson has the letters of that one, else of all
 
 
 ASKED = tuple(By)  # somebody typed the words to find lessons
@@ -79,7 +79,7 @@ def same_file(one: str, other: str) -> int:
 
 
 def _text(lesson: Lesson) -> str:
-    said = " ".join((lesson.sentence, lesson.why, lesson.when, *lesson.files, lesson.held_by))
+    said = " ".join((lesson.sentence, lesson.why, lesson.said, lesson.when, *lesson.files, lesson.held_by))
     return unicodedata.normalize("NFC", said).casefold()
 
 
@@ -158,20 +158,24 @@ def _sentences(work: str) -> Iterator[list[str]]:
                 yield piece
 
 
-def _only_word(work: str) -> str:
-    """The one word that the work is, "" for more. `refund.py` is typed as one, and so is a word of a script that `content_words` does not know."""
-    words = telling(content_words(work))
-    if len(words) != 1:
-        words = work.split()
-    return words[0].strip(".,:;?!\"'`()") if len(words) == 1 else ""
+def _by_their_letters(work: str) -> list[str]:
+    """The words that a lesson must have where `By.WORDS` has no two to go by: the one that names a subject, so that a short word beside it hides
+    nothing, else all of them. `refund.py` is typed as one, and so is a word of a script that `content_words` does not know."""
+    typed = [word for part in work.split() if (word := part.strip(".,:;?!\"'`()"))]
+    words = list(dict.fromkeys(telling(content_words(work))))
+    if len(words) != 1 and len(typed) == 1:
+        return typed
+    subjects = [word for word in words if _names_a_subject(word)]
+    return subjects[:1] if len(subjects) == 1 else [] if subjects else words or typed
 
 
-def _with_letters(word: str, texts: Sequence[str]) -> set[int]:
-    """The lessons that have these letters, so that the count is the one of a search in the file. Else those with another form of the word."""
-    for form in forms(word):
-        if found := {n for n, text in enumerate(texts) if form in text}:
-            return found
-    return set()
+def _with_letters(words: Sequence[str], texts: Sequence[str]) -> set[int]:
+    """The lessons that have the letters of each word, so that the count is the one of a search in the file. Else those with another form of it."""
+    found = set(range(len(texts))) if words else set()
+    for word in words:
+        ways = ({n for n in found if form in texts[n]} for form in dict.fromkeys((word, *forms(word))))
+        found = next(filter(None, ways), set())
+    return found
 
 
 def _in_force(lessons: Sequence[Lesson]) -> dict[int, int | None]:
@@ -203,7 +207,7 @@ def _once(lessons: Iterable[Lesson]) -> list[Lesson]:
 def _by_sentences(lessons: Sequence[Lesson], work: str, rules: Collection[By]) -> tuple[list[tuple[int, By]], bool]:
     """The lessons that a sentence of the work finds, and whether the steps were enough."""
     occasions = [(n, words) for n, lesson in enumerate(lessons) for words in _occasions(unicodedata.normalize("NFC", lesson.when))] if By.PHRASE in rules else []
-    said = (unicodedata.normalize("NFC", f"{lesson.sentence} {lesson.why} {lesson.when}") for lesson in lessons) if By.WORDS in rules else ()
+    said = (unicodedata.normalize("NFC", f"{lesson.sentence} {lesson.why} {lesson.said} {lesson.when}") for lesson in lessons) if By.WORDS in rules else ()
     by_occasion, by_words = _Index(words for _, words in occasions), _Index(filter(_names_a_subject, telling(content_words(text))) for text in said)
     found = []
     for sentence in _sentences(work):
@@ -245,8 +249,8 @@ def fitting(lessons: Iterable[Lesson], work: str, files: Sequence[str] = (), *, 
     if By.FILE in rules:
         found += [(n, By.FILE) for n, lesson in enumerate(there) if any(same_file(mine, asked) for mine in lesson.files for asked in files)]
     texts = [_text(lesson) for lesson in there] if By.LETTERS in rules and work.strip() else []
-    if texts and (word := _only_word(work)):
-        found += [(n, By.LETTERS) for n in _with_letters(word, texts)]
+    if texts:
+        found += [(n, By.LETTERS) for n in _with_letters(_by_their_letters(work), texts)]
 
     holds, shown = _in_force(there), dict[int, By]()
     for n, rule in found:

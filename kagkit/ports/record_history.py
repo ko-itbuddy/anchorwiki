@@ -40,10 +40,6 @@ class RecordHistory(Protocol):
         """
         ...
 
-    def now(self) -> Iterator[DumpLine]:
-        """The lines of the dumps as they are now, committed or not, in the form of `changes`."""
-        ...
-
     def authors(self, table: str) -> dict[str, str]:
         """Line of this dump file -> who committed it, as git names them. Empty when git cannot say."""
         ...

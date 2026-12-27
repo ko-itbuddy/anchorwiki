@@ -63,11 +63,12 @@ _OURS = {
     ("scripts/release_notes.py", "version"), ("scripts/release_notes.py", "REPO_URL"),  # digits and dots, and our own address
     # what quotes a value itself: for a shell, and for SQL
     ("kagkit/domain/shell_words.py", """re.sub("(['\u2018\u2019\u201a\u201b])", '\\\\1\\\\1', text)"""),
-    ("kagkit/adapters/store/tables.py", """value.replace("'", "''")"""), ("kagkit/adapters/codec/sqldump.py", """text.replace("'", "''")"""), ("kagkit/adapters/codec/sqldump.py", """''.join(buf).replace("'", "''")"""),
+    ("kagkit/adapters/store/tables.py", """value.replace("'", "''")"""), ("kagkit/adapters/store/subtypes.py", """value.replace("'", "''")"""), ("kagkit/adapters/codec/sqldump.py", """text.replace("'", "''")"""), ("kagkit/adapters/codec/sqldump.py", """''.join(buf).replace("'", "''")"""),
+    ("kagkit/adapters/codec/sqldump6.py", """text.replace("'", "''")"""), ("kagkit/adapters/codec/sqldump6.py", """''.join(buf).replace("'", "''")"""),
+    ("scripts/_linked.py", "beside"), ("scripts/add_source.py", "said"),
     ("kagkit/adapters/which_kb.py", "option"), ("kagkit/domain/shown_groups.py", "more"),  # one of two fixed texts, or nothing
     ("kagkit/application/skill_budget_uc.py", "'\\n'.join(disabled)"),  # lines of a file, below a comment
     # the name of an option or of a command in a message, and no command to paste
-    ("kagkit/adapters/vcs/git_env.py", "how_to_trust(question.folder, question.facts)"),
     ("kagkit/application/deleted_list_uc.py", "most"), ("kagkit/application/deleted_list_uc.py", "way"), ("kagkit/application/deleted_list_uc.py", "after"),
     ("kagkit/application/query_uc.py", "page.after"), ("kagkit/application/seed_uc.py", "page.after"), ("kagkit/domain/filters.py", "pack.max_rows"), ("kagkit/domain/filters.py", "way"),
     ("scripts/_filters.py", "way"), ("scripts/migrate.py", "err"), ("scripts/migrate.py", "done.error"),
@@ -419,6 +420,18 @@ class TestAStrangersId(PeersCase):
     def text(self, table: str) -> str:
         return (self.dumps / f"{table}.sql").read_text(encoding="utf-8")
 
+    def del_files(self) -> dict[str, str]:
+        return {p.name: p.read_text(encoding="utf-8") for p in self.dumps.glob("deleted_row*.sql")}
+
+    def put_del_files(self, *snapshots: dict[str, str]) -> None:
+        names = {n for snap in snapshots for n in snap}
+        for old in self.dumps.glob("deleted_row*.sql"):
+            if old.name not in names:
+                old.unlink()
+        for name in sorted(names):
+            lines = sorted({ln for snap in snapshots for ln in snap.get(name, "").splitlines(True)})
+            (self.dumps / name).write_text("".join(lines), encoding="utf-8", newline="\n")
+
     def put(self, table: str, text: str) -> None:
         (self.dumps / f"{table}.sql").write_text(text, encoding="utf-8", newline="\n")
 
@@ -441,10 +454,19 @@ class TestAStrangersId(PeersCase):
         self.holds(self.said(check), "restore.py")
 
     def test_a_row_that_two_branches_lost(self) -> None:
+        from kagkit.adapters.codec import sqldump6
+
         self.forge(self.rule(BAD), self.rule("rule.y"))
         self.gone()
         self.ok(restore, KEY, "--apply", "--kb", str(self.kb))
-        self.put("node", "".join(line for line in self.text("node").splitlines(True) if "PWNED" not in line))
+        node_lines = self.text("node").splitlines(True)
+        dropped_uids = {str(sqldump6.parse_insert(ln.rstrip("\r\n"), "node")["uid"]) for ln in node_lines if "PWNED" in ln}
+        self.put("node", "".join(line for line in node_lines if "PWNED" not in line))
+        sub = self.dumps / "node_policy_rule.sql"
+        if sub.is_file():
+            kept_sub = [ln for ln in sub.read_text(encoding="utf-8").splitlines(True)
+                        if str(sqldump6.parse_insert(ln.rstrip("\r\n"), "node_policy_rule")["node_uid"]) not in dropped_uids]
+            sub.write_text("".join(kept_sub), encoding="utf-8", newline="\n")
         out = self.said(check)
         self.holds(out, "restore.py")
         self.holds(out, "delete.py")
@@ -452,19 +474,19 @@ class TestAStrangersId(PeersCase):
     def test_a_purged_text_that_a_branch_brought_back(self) -> None:
         self.forge(self.rule(BAD))
         self.gone()
-        node, first = self.text("node"), self.text("deleted_row")
+        node, first = self.text("node"), self.del_files()
         self.ok(restore, KEY, "--apply", "--kb", str(self.kb))
-        there = self.text("deleted_row")
+        there = self.del_files()
         self.ok(delete, "--purge", KEY, "--apply", "--kb", str(self.kb))
-        cleared, live = self.text("deleted_row"), self.text("node")
+        cleared, live = self.del_files(), self.text("node")
         self.put("node", node)
-        self.put("deleted_row", first)
+        self.put_del_files(first)
         self.ok(restore, KEY, "--apply", "--kb", str(self.kb))
         self.ok(delete, KEY, "--reason", "y", "--apply", "--kb", str(self.kb))
-        again = self.text("deleted_row")
+        again = self.del_files()
         found = []
-        for lines, rows in ((cleared + there, live), (cleared + again, live), (cleared + again, node)):
-            self.put("deleted_row", "".join(sorted(set(lines.splitlines(True)))))
+        for snaps, rows in (((cleared, there), live), ((cleared, again), live), ((cleared, again), node)):
+            self.put_del_files(*snaps)
             self.put("node", rows)
             found.append(self.said(check))
         self.holds("\n".join(found), "--purge")

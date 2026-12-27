@@ -15,6 +15,7 @@ for entry in (str(ROOT), str(ROOT / "tests")):
 
 import tests  # noqa: E402, F401 - settings of its own
 from first_search_case import GUIDE, FirstSearchCase  # noqa: E402
+from living_codec import plant_rows, said_by_files  # noqa: E402
 
 
 class FirstSearchRowsTest(FirstSearchCase):
@@ -44,17 +45,24 @@ class FirstSearchRowsTest(FirstSearchCase):
         self.same("other text under the old name")
 
     def test_changed_rows(self) -> None:
-        evidence = self.kb / "dumps" / "evidence.sql"
-        lines = evidence.read_text(encoding="utf-8").splitlines(keepends=True)
-        code = [line for line in lines if '"path":"alpha.py"' in line]
+        dumps = str(self.kb / "dumps")
+        rows = said_by_files(dumps).rows
+        cited = rows.table("evidence")
+        code = [e for e in cited if json.loads(e["locator_json"]).get("path") == "alpha.py"]
         self.assertGreater(len(code), 1)
-        sha = json.loads(next(part for part in code[0].split("'") if '"sha256"' in part))["sha256"]
-        evidence.write_text("".join(lines).replace(sha, "0" * 64), encoding="utf-8")
+        sha = json.loads(code[0]["anchor_json"])["sha256"]
+
+        def planted(evidence: list[dict]) -> None:
+            other = rows.copy()
+            other.set_table("evidence", evidence)
+            plant_rows(dumps, other)
+
+        planted([{**e, "anchor_json": e["anchor_json"].replace(sha, "0" * 64)} for e in cited])
         self.same("evidence with another hash")
         self.assertIn("changed", self.stale())
-        evidence.write_text("".join(line for line in lines if line != code[0]), encoding="utf-8")
+        planted([e for e in cited if e != code[0]])
         self.same("evidence removed")
-        evidence.write_text("".join(lines), encoding="utf-8")
+        planted(cited)
         self.same("evidence back")
         source = self.kb / "dumps" / "source.sql"
         source.write_text(source.read_text(encoding="utf-8").replace("'main'", "'HEAD'"), encoding="utf-8")

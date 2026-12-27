@@ -32,6 +32,8 @@ AnchorWiki 프로그램 자체는 코드나 지식을 외부 서버로 보내지
 3. **사내 인증서·프록시 환경 맞추기**: 보안 검사 프록시나 자가서명 Git 서버가 있다면 `UV_SYSTEM_CERTS=1`, `SSL_CERT_FILE`, `NODE_EXTRA_CA_CERTS` 중 필요한 값을 팀 온보딩 안내에 적고 `anc push_check --status --kb <경로>`로 훅이 살아 있는지 확인합니다.
 4. **AI 계정·전송 정책 확정**: 에이전트별로 허용된 회사 엔드포인트·계정과 금지 저장소 목록을 팀 지침에 적고, AI 호출이 필요 없는 검색·검증은 `anc answer` / `anc query` / `anc check`로 먼저 실행하도록 안내합니다.
 
+github.com 저장소는 새 커밋이 있는지 `api.github.com`에도 묻고, 이때 `gh`의 토큰을 씁니다. 언제 어떤 토큰을 보내는지는 [SECURITY.md](../../SECURITY.md#githubcom에-직접-묻는-요청)에 있습니다.
+
 ## 4. 문제가 생겼을 때 확인 위치
 
 - `anc push_check --status --kb <경로>`가 꺼져 있거나 다른 `pre-push` 훅과 겹친다고 나오면, 기존 훅을 지우지 말고 출력된 한 줄을 기존 훅 상단에 덧붙이세요.

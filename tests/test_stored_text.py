@@ -51,7 +51,7 @@ class TestStoredText(unittest.TestCase):
         self.told(lambda: cache.prune(lambda *_: True), "cache_entry, key='k'")
 
     def test_the_rows_of_a_wiki(self) -> None:
-        path = self.tmp / "rows.db"
+        path = self.tmp / "rows-2.db"
         _run(path, "CREATE TABLE node (uid INTEGER PRIMARY KEY, id TEXT, type TEXT, confidence TEXT, attrs_json TEXT)",
              f"INSERT INTO node VALUES (7, 'n1', 'done', 'heuristic', {_BAD})")
 
@@ -64,9 +64,9 @@ class TestStoredText(unittest.TestCase):
 
     def test_what_a_check_has_found(self) -> None:
         store = FindingsStore(str(self.tmp / "findings.db"))
-        store.write_findings([("refuted", "row1", "x")])
-        _run(store.path, f"UPDATE finding SET said = {_BAD}")
-        self.told(lambda: store.findings("refuted"), "finding, kind='refuted', key='row1'")
+        store.write_findings([("noticed", "row1", "2026-12-27T00:00:00Z")])
+        _run(store.path, f"UPDATE finding_noticed SET noticed_at = {_BAD}")
+        self.told(lambda: store.findings("noticed"), "finding_noticed, key='row1'")
 
 
 if __name__ == "__main__":

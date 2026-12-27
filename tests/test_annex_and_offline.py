@@ -131,15 +131,15 @@ class TestAnnexTrustLabeling(unittest.TestCase):
         ]
         text, too_much = all_settings.everything(settings, [])
         self.assertEqual(too_much, "")
-        starts_hdr = "These can start a program on this computer, or lead git to another place:"
-        meta_hdr = "git-annex metadata settings (no program is started by these):"
+        starts_hdr = "These may start a program on this computer, or lead git to another place:"
+        meta_hdr = "git-annex settings that only name a repository or leave it out:"
         other_hdr = "Other settings (it is not known what each of them does):"
         self.assertIn(meta_hdr, text)
         starts_block = text.split(starts_hdr, 1)[1].split(meta_hdr, 1)[0]
         meta_block = text.split(meta_hdr, 1)[1].split(other_hdr, 1)[0]
         other_block = text.split(other_hdr, 1)[1]
 
-        for key in ("filter.annex.smudge", "filter.annex.clean"):
+        for key in ("filter.annex.smudge", "filter.annex.clean", "annex.ssh-options"):
             self.assertIn(key, starts_block)
             self.assertNotIn(key, meta_block)
         for key in ("annex.uuid", "annex.version", "remote.gdrive.annex-uuid"):

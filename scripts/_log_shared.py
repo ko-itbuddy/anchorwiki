@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from kagkit.adapters.log_rows import LogRows
+from kagkit.adapters.own_log import ApartLog, OwnLog, read_own_log
 from kagkit.adapters.program import as_commands_for
 from kagkit.adapters.store.sqlite_store import SqliteStore
 from kagkit.application.log_index_uc import CannotIndex
@@ -22,11 +23,18 @@ from scripts._wiring import KBContext, make_evidence_adapters, make_history, mak
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def command(*words: str) -> str:
+def settings_of(ctx: KBContext) -> OwnLog | ApartLog:
+    """What is set for this log: its clones, and the remotes that a person agreed to. For a log of somebody else, what holds for the main one."""
+    own = read_own_log()
+    return own.of(Path(ctx.kb_dir)) or own
+
+
+def command(kb: str | None, *words: str) -> str:
+    """A command as it can be pasted. `kb`: the `--kb` that this one was called with, or the next one would mean another log."""
     said = as_commands_for(ROOT, "uv run scripts/log.py")
     for word in words:
         said += f" {quoted(word)}"
-    return said
+    return said if kb is None else f"{said} --kb {quoted(kb)}"
 
 
 @contextlib.contextmanager

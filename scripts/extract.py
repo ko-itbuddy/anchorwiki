@@ -16,6 +16,7 @@ stop_if_too_old("extract", packages=True)  # before an import that such a Python
 
 from kagkit.adapters.slow_files import telling_slow_files  # noqa: E402
 from kagkit.application.extract_uc import extract_sources  # noqa: E402
+from kagkit.application.mask_uc import masked_said  # noqa: E402
 from kagkit.domain.model import SourceUnreachableError  # noqa: E402
 from kagkit.domain.told import one_line  # noqa: E402
 from scripts._wiring import (  # noqa: E402
@@ -90,6 +91,8 @@ def main(argv: list[str] | None = None) -> int:
     )
     for item in res.dropped:
         print(one_line(f"dropped (it was read from another file): {item}"))
+    for line in masked_said(ctx.codec.masked):
+        print(one_line(line))
     shown_in: dict[str, list[str]] = {}
     for screen, part in res.parts_not_stored:
         shown_in.setdefault(part, []).append(screen)

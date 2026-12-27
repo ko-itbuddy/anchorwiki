@@ -10,6 +10,7 @@ from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Any, cast
 
+from kagkit.application.findings import read_ahead
 from kagkit.application.view_uc import CheckedView
 from kagkit.domain.alignment import content_words, expand
 from kagkit.domain.filters import FilterError
@@ -59,6 +60,7 @@ def search_wide(
     rows = store.load_all()
     nodes = {str(n["id"]): n for n in rows.table("node")}
     kinds = pack.rels[GROUPS].dst if GROUPS in pack.rels else ()  # a pack need not have groups; the SELECT stands alone
+    read_ahead(view.refuted, (f"node:{i}" for i, n in nodes.items() if n["type"] in kinds))
     may = {i: n for i, n in nodes.items() if n["type"] in kinds and f"node:{i}" not in view.refuted}
     if not words:
         found = expand(question, rows, None)
@@ -74,12 +76,14 @@ def search_wide(
                 raise FilterError(f"{why}; and {notes[0].partition(': ')[2]}") from exc
             notes.append(f"only calculated groups were used: {why}")
         else:
+            read_ahead(view.refuted, (f"node:{i}" for i in found_ids if i in nodes))
             selected = [i for i in dict.fromkeys(found_ids) if i in nodes and f"node:{i}" not in view.refuted]
     places = join_places(selected or [], across(themes))
     if notes and not places:
         raise FilterError(f"nothing found, and {notes[0]}")
     shown = places[:limit]
     ids = {i for p in shown for i in p.rows[:_ROWS]} | {i for t in themes for i in t.members[:_MEMBERS]}
+    read_ahead(view.stale, (f"node:{i}" for i in ids))
     status = {i: view.stale[f"node:{i}"][0]["status"] for i in ids if f"node:{i}" in view.stale}
     return _hidden(Wide(tuple(shown), len(places), tuple(themes), {t.group: groups.head(t.group) for t in themes} if groups else {}, {i: nodes[i] for i in ids if i in nodes}, _places_of(rows.table("evidence"), ids), status, None if selected is None else len(selected), tuple(notes)))
 

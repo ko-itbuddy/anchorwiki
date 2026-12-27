@@ -485,24 +485,30 @@ class TestTheNotice(GroupCase):
         self.assertNotIn("anew", line)  # with "none" there is nothing to calculate
 
     def test_two_branches_that_both_ran_meet_in_one_line(self) -> None:
-        nodes = Path(self.dumps) / "node.sql"
+        names = ("node.sql", "node_grouping.sql")  # the item of the state, and what a run notes on it
 
-        def after(*changes: Change) -> Path:
+        def after(*changes: Change) -> dict[str, Path]:
             self.tool(*changes)
             self.assertTrue(self.group().ok)
-            copy = self.kb.parent / f"{len(list(self.kb.parent.iterdir()))}.txt"
-            shutil.copy(nodes, copy)
-            return copy
+            copies = {name: self.kb.parent / f"{len(list(self.kb.parent.iterdir()))}-{name}" for name in names}
+            for name, copy in copies.items():
+                shutil.copy(Path(self.dumps) / name, copy)
+            return copies
 
         base = after()
         first = "fn.app/orders.py::a"  # places where no line of the other branch is next to it
         ours = after(node(first))
         self.tool(Change("delete", "node", self.rows().get("node", (first,))))
         theirs = after(node("fn.app/users.py::a"))
-        merged = subprocess.run(["git", "merge-file", "-p", str(ours), str(base), str(theirs)], capture_output=True, text=True, encoding="utf-8")
-        self.assertEqual(merged.stdout.count("<<<<<<<"), 1, merged.stdout + merged.stderr)
-        conflict = merged.stdout.partition("<<<<<<<")[2].partition(">>>>>>>")[0]
-        self.assertIn(STATE, conflict)
+        merged = {}
+        for name in names:
+            done = subprocess.run(["git", "merge-file", "-p", str(ours[name]), str(base[name]), str(theirs[name])], capture_output=True, text=True, encoding="utf-8")
+            merged[name] = done.stdout
+        state = next(line for line in ours["node.sql"].read_text(encoding="utf-8").splitlines() if STATE in line).rsplit("'", 2)[1]  # its number
+        # sqldump-6 stores detail_sha on node.sql, so changing node_grouping.sql conflicts in node.sql too.
+        self.assertEqual({name: text.count("<<<<<<<") for name, text in merged.items()}, {"node.sql": 1, "node_grouping.sql": 1}, merged)
+        conflict = merged["node_grouping.sql"].partition("<<<<<<<")[2].partition(">>>>>>>")[0]
+        self.assertIn(state, conflict)
 
 
 SLEEPS = "import time\ntime.sleep(60)\n"

@@ -8,6 +8,8 @@ import shlex
 import subprocess
 import tomllib
 from pathlib import Path
+import unittest
+from collections.abc import Iterator
 
 from scripts import add_source, build, check, delete, eval as eval_script, init, pack, query, record, review, update
 from tests.test_peers import PeersCase, run
@@ -32,6 +34,30 @@ def objects(text: str) -> list[dict]:
         except ValueError:
             continue
     return found
+
+
+def shown_node_calls() -> Iterator[tuple[str, str]]:
+    """(file, the call) for every call that writes a node, as skills, agents, guides and examples show it."""
+    pages = [*SOURCES.rglob("*.md"), *(ROOT / "docs").rglob("*.md"), *ROOT.glob("README*.md"), *(ROOT / "examples").rglob("*.md")]
+    for page in pages:
+        for line in page.read_text(encoding="utf-8").replace("\\\n", " ").splitlines():
+            for start in ("record.py node ", "record node "):
+                before, found, call = line.partition(start)
+                if found and before.count("`") % 2:  # between marks: the call ends where they close
+                    call = call.split("`")[0]
+                if found and "--json" in call:
+                    yield str(page.relative_to(ROOT)), start + call
+
+
+class ShownCallsTest(unittest.TestCase):
+    def test_no_shown_call_would_be_refused_as_not_linked(self) -> None:
+        calls = list(shown_node_calls())
+        self.assertGreaterEqual(len(calls), 3, calls)  # the skill `record` and the guide of both languages
+        for page, call in calls:
+            if " --gap " in call or " --merge-into " in call:
+                continue
+            for options in (("--say",), ("--ask",), ("--to", "--from", "--alone", "--replaces")):
+                self.assertTrue(any(f" {option} " in call for option in options), f"{page}: a call without {options[0]}: {call[:80]}")
 
 
 class SkillExamplesTest(PeersCase):

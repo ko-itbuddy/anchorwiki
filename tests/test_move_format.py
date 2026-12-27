@@ -6,7 +6,7 @@ import ast
 import contextlib
 import io
 import os
-import re
+import shutil
 import stat
 import subprocess
 import sys
@@ -38,7 +38,7 @@ from folders import remove_tree  # noqa: E402
 from test_map_kb import run  # noqa: E402
 from test_source_dates import git  # noqa: E402
 from tests.hashes import sha_of  # noqa: E402
-from tests.living_codec import WikiCodec  # noqa: E402
+from tests.living_codec import WikiCodec, example_rows  # noqa: E402
 
 TABLES = (*(t for t in TABLE_ORDER if t != "former_name"), "row_time", "note", "deleted_row")
 SIDE = ("row_time", "note", "deleted_row")
@@ -122,6 +122,24 @@ def old_files(form: str = "sqldump-3") -> dict[str, str]:
 
 def content(files: dict[str, bytes]) -> dict[str, Counter]:
     """Table -> every line of its file without its number and the text of a passage, as often as it stands there."""
+    from kagkit.adapters.codec import sqldump6
+    from kagkit.domain.model import SIDE_SPECS
+
+    named = {name.removesuffix(".sql"): data for name, data in files.items() if name.endswith(".sql")}
+    if sqldump6.has_sqldump6_files(named):
+        parsed, _ = sqldump6.parse_files(named, strict=True, uids={})
+        found: dict[str, Counter] = {}
+        for table in (*TABLE_ORDER, *SIDE_SPECS):
+            rows = []
+            for row in parsed.get(table, ()):
+                item = dict(row)
+                item.pop("uid", None)
+                if table == "chunk":
+                    item.pop("text", None)
+                rows.append(canonical_json(item))
+            if rows or table in named:
+                found[table] = Counter(rows)
+        return found
     found = {}
     for name, data in files.items():
         table, rows = name.removesuffix(".sql"), []
@@ -136,6 +154,16 @@ def content(files: dict[str, bytes]) -> dict[str, Counter]:
 
 
 def numbers(files: dict[str, bytes]) -> list[str]:
+    from kagkit.adapters.codec import sqldump6
+
+    named = {name.removesuffix(".sql"): data for name, data in files.items() if name.endswith(".sql")}
+    if sqldump6.has_sqldump6_files(named):
+        return [
+            sqldump6.parse_insert(line, table)["uid"]
+            for table in (*TABLE_ORDER, "note", "deleted_row")
+            if table in named
+            for line in named[table].decode().splitlines()
+        ]
     return [parse_line(line, name[:-4])["uid"] for name, data in files.items() if name != "row_time.sql" for line in data.decode().splitlines()]
 
 
@@ -203,7 +231,7 @@ class MoveTest(_Wiki):
 
         self.assertEqual((code, err), (0, ""), out)
         self.moved(before, out)
-        self.assertIn('codec = "sqldump-5"', self.settings())
+        self.assertIn(f'codec = "{DEFAULT_FORMAT}"', self.settings())
         self.assertIn("row_time.sql merge=union", (self.kb / "dumps" / ".gitattributes").read_text(encoding="utf-8"))
         state = WikiCodec().load(str(self.kb / "dumps"))
         self.assertEqual(set(latest_verdicts(state.rows)), valid)
@@ -273,15 +301,18 @@ class MoveTest(_Wiki):
         self.assertEqual(content(self.files()), content(before))
 
     def test_only_the_command_reads_the_older_formats(self) -> None:
-        users = []
+        users: dict[str, list[str]] = {"old_dumps": [], "format_moves": []}
         for folder in ("kagkit", "scripts", "hooks"):
             for path in sorted((ROOT / folder).rglob("*.py")):
                 for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
                     if isinstance(node, (ast.Import, ast.ImportFrom)):
                         named = [getattr(node, "module", None) or "", *(a.name for a in node.names)]
-                        if "old_dumps" in " ".join(named):
-                            users.append(path.relative_to(ROOT).as_posix())
-        self.assertEqual(users, ["kagkit/adapters/git_merge.py", "scripts/migrate.py"])  # the first is what `migrate.py --merge` uses
+                        for module, by in users.items():
+                            if module in " ".join(named):
+                                by.append(path.relative_to(ROOT).as_posix())
+        self.assertEqual(users, {
+            "old_dumps": ["kagkit/adapters/format_moves.py", "kagkit/adapters/git_merge.py"],  # the second is what `migrate.py --merge` uses
+            "format_moves": ["scripts/_move_all.py", "scripts/migrate.py"]})
 
 
 class StopsTest(_Wiki):
@@ -367,6 +398,19 @@ class StopsTest(_Wiki):
 
         self.assertIn("node.sql line 6: ", err)
 
+    def test_a_row_sqldump6_cannot_hold_goes_to_left_json(self) -> None:
+        path = self.kb / "dumps" / "node.sql"
+        bad = (
+            'INSERT INTO "node" ("id", "type", "label", "summary", "attrs_json", "origin", "confidence") '
+            "VALUES ('bad:list', 'rule', 'bad', 'bad', '[\"not\",\"obj\"]', 'owner', 'heuristic');\n"
+        )
+        path.write_bytes(path.read_bytes() + bad.encode("utf-8"))
+
+        err = self.stopped(r"\n1 of \d+ lines need a look: ", ended=5)
+
+        self.assertIn("node.sql line 6: ", err)
+        self.assertIn("sqldump-6", err)
+
     def test_the_copy_fails(self) -> None:
         with mock.patch.object(old_dumps.shutil, "copytree", side_effect=OSError("disk full")):
             self.stopped("disk full")
@@ -415,7 +459,7 @@ class BrokenOffTest(_Wiki):
 
         self.assertEqual((code, err), (0, ""), out)
         self.assertEqual(self.files(), wanted)
-        self.assertIn('codec = "sqldump-5"', self.settings())
+        self.assertIn(f'codec = "{DEFAULT_FORMAT}"', self.settings())
         self.moved(before, out)
         self.assertEqual(len(self.backups()), 1)
         self.assertFalse((self.kb / ".state" / "dumps-journal").exists())
@@ -484,6 +528,67 @@ class OlderWikiTest(_Wiki):
         self.assertEqual((self.files(), self.backups()), (before, []))
 
 
+class NoPlaceTest(unittest.TestCase):
+    """What an older version took and the newest format has no place for: 0.8.3 stored any JSON as the settings of a source."""
+
+    def setUp(self) -> None:
+        repo = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve() / "repo"
+        shutil.copytree(ROOT / "examples" / "shop", repo)
+        (repo / ".gitignore").write_text(".state/\n", encoding="utf-8")
+        git(repo, "init", "-q", "-b", "main")
+        self.kb = repo / "kb"
+        dumps = self.kb / "dumps"
+        rows = example_rows("shop").copy()
+        for old in dumps.glob("*.sql"):
+            old.unlink()
+        cfg = self.kb / "kb.toml"
+        cfg.write_text(cfg.read_text(encoding="utf-8").replace('codec = "sqldump-6"', 'codec = "sqldump-5"'), encoding="utf-8", newline="\n")
+        WikiCodec(clock=SystemClock(), dump_format="sqldump-5").write(str(dumps), rows)
+        git(repo, "add", "-A")
+        git(repo, "commit", "-qm", "shop-v5")
+        self.path = dumps / "source.sql"
+        self.source = parse_line(self.path.read_text(encoding="utf-8").splitlines()[0], "source")
+
+    def files(self) -> dict[str, bytes]:
+        return {file.name: file.read_bytes() for file in (self.kb / "dumps").iterdir()}
+
+    def move(self) -> tuple[int, str, str]:
+        return run(migrate.main, "--format", "--kb", str(self.kb))
+
+    def test_the_row_and_the_way_out_are_told_and_the_way_works(self) -> None:
+        for settings in ("null", "5", "[1,2]"):
+            with self.subTest(settings):
+                self.setUp()
+                text, said = self.path.read_text(encoding="utf-8"), "'" + self.source["settings_json"].replace("'", "''") + "'"
+                self.assertIn(said, text)
+                self.path.write_text(text.replace(said, f"'{settings}'", 1), encoding="utf-8", newline="\n")
+                before = self.files()
+
+                code, out, err = self.move()
+
+                self.assertEqual(code, 1, out + err)
+                self.assertIn(f"dumps/source.sql line 1: Source {self.source['name']}: settings_json must be a JSON object", err)
+                self.assertIn("uv run scripts/add_source.py ", err)
+                self.assertEqual(self.files(), before)
+
+                branch = ("--branch", self.source["main_branch"]) if self.source["main_branch"] else ()
+                code, out, err = run(add_source.main, self.source["name"], self.source["location"], "--kind", self.source["kind"], *branch,
+                                     "--settings", "{}", "--kb", str(self.kb))
+                self.assertEqual(code, 0, out + err)
+                code, out, err = self.move()
+                self.assertEqual(code, 0, out + err)
+
+    def test_a_row_that_would_come_back_as_another_is_not_moved(self) -> None:
+        row = {"id": "a", "type": "function", "label": "a", "summary": "", "attrs_json": "{}", "origin": "agent", "confidence": "heuristic"}
+        for attrs, fits in (
+            ('{"n":null,"b":true,"f":1.0,"i":1,"A":1,"a":2,"":"x\\ny"}', True), ('{"i":9223372036854775807}', True), ('{"i":9223372036854775808}', False),
+            ('{"l":[1]}', True), ('{"o":{"a":1}}', True), ('{"f":1e999}', False), ('{"s":"\\ud800"}', False), ("[]", False), ("{", False),
+        ):
+            with self.subTest(attrs):
+                told = old_dumps.OldWiki.can_hold(mock.Mock(), DEFAULT_FORMAT, "node", {**row, "attrs_json": attrs})
+                self.assertEqual(told == "", fits, told)
+
+
 class RenamedFileTest(unittest.TestCase):
     """After the move, `migrate.py --ids` still carries the rows of a renamed source file along, numbers and all."""
 
@@ -522,11 +627,30 @@ class RenamedFileTest(unittest.TestCase):
         return out
 
     def as_the_older_format(self) -> None:
-        """The files as sqldump-3 wrote them: the same lines without the numbers."""
-        for path in (self.kb / "dumps").glob("*.sql"):
-            if path.name != "row_time.sql":
-                text = path.read_text(encoding="utf-8").replace(', "uid") VALUES (', ") VALUES (")
-                path.write_text(re.sub(r", '[0-9A-HJKMNP-TV-Z]{13}'\);$", ");", text, flags=re.M), encoding="utf-8")
+        """The files as sqldump-3 wrote them: the same rows without numbers or normalized child tables."""
+        from kagkit.adapters.codec.sqldump import _encoded
+        from kagkit.domain.model import SIDE_SPECS, TABLE_SPECS
+
+        dumps = self.kb / "dumps"
+        state = WikiCodec().load(str(dumps))
+        for path in list(dumps.glob("*.sql")):
+            path.unlink()
+        for table in TABLE_ORDER:
+            if table == "former_name":
+                continue
+            cols = TABLE_SPECS[table][0]
+            text = "".join(f"{ln}\n" for ln in _encoded(table, cols, state.rows.table(table)))
+            (dumps / f"{table}.sql").write_text(text, encoding="utf-8")
+        if state.times:
+            t_rows = [dict(r) for group in state.times.values() for r in group]
+            (dumps / "row_time.sql").write_text("".join(f"{ln}\n" for ln in _encoded("row_time", SIDE_SPECS["row_time"][0], t_rows)), encoding="utf-8")
+        if state.notes:
+            (dumps / "note.sql").write_text("".join(f"{ln}\n" for ln in _encoded("note", SIDE_SPECS["note"][0], list(state.notes))), encoding="utf-8")
+        if state.deletions.entries:
+            (dumps / "deleted_row.sql").write_text(
+                "".join(f"{ln}\n" for ln in _encoded("deleted_row", SIDE_SPECS["deleted_row"][0], list(state.deletions.entries))),
+                encoding="utf-8",
+            )
         settings = self.kb / "kb.toml"
         settings.write_text(settings.read_text(encoding="utf-8").replace(f'"{DEFAULT_FORMAT}"', '"sqldump-3"'), encoding="utf-8")
 
@@ -539,7 +663,7 @@ class RenamedFileTest(unittest.TestCase):
         self.ok(migrate, "--format")
         codec, clock = WikiCodec(), SystemClock()
         pack = load_kb_context(str(self.kb), sources="skip").pack
-        said = add_review_verdict(codec, clock, str(self.kb / "dumps"), pack, faults_of, row_key="node:fn.s/a.py::refund", expected_sha256=sha_of(str(self.kb / "dumps"), "node:fn.s/a.py::refund", "sqldump-5"), verdict="pass", reason="looked")
+        said = add_review_verdict(codec, clock, str(self.kb / "dumps"), pack, faults_of, row_key="node:fn.s/a.py::refund", expected_sha256=sha_of(str(self.kb / "dumps"), "node:fn.s/a.py::refund", DEFAULT_FORMAT), verdict="pass", reason="looked")
         self.assertTrue(said.ok, said)
         before = self.carried("a.py")
         self.git(self.code, "mv", "a.py", "b.py")

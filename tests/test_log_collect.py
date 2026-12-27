@@ -116,7 +116,7 @@ class TestShow(CollectCase):
             return {p.name for p in (part / ".git" / "objects").rglob("*") if p.is_file()}
 
         before = objects()
-        with mock.patch("scripts.log._clones", lambda: [OwnClone("part", str(part), ("me@example.invalid",))]), \
+        with mock.patch("scripts.log._clones", lambda ctx: [OwnClone("part", str(part), ("me@example.invalid",))]), \
                 mock.patch("kagkit.adapters.vcs.git_env.is_trusted", lambda *_: True):
             out = self.said("--day", DAY, expected=5)
         self.assertIn("not on this computer", out)

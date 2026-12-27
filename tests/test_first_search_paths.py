@@ -13,6 +13,7 @@ for entry in (str(ROOT), str(ROOT / "tests")):
 
 import tests  # noqa: E402, F401 - settings of its own
 from first_search_case import FUNCTIONS, FirstSearchCase  # noqa: E402
+from living_codec import plant_rows, said_by_files  # noqa: E402
 
 
 class FirstSearchPathsTest(FirstSearchCase):
@@ -35,9 +36,11 @@ class FirstSearchPathsTest(FirstSearchCase):
 
     def test_a_path_from_the_root_of_the_repository(self) -> None:
         """An old KB: the path names the outer file until the source has a file of that name."""
-        for name in ("evidence", "chunk"):
-            path = self.kb / "dumps" / f"{name}.sql"
-            path.write_text(path.read_text(encoding="utf-8").replace('"path":"alpha.py"', '"path":"code/alpha.py"'), encoding="utf-8")
+        dumps = str(self.kb / "dumps")
+        rows = said_by_files(dumps).rows
+        for table in ("evidence", "chunk"):
+            rows.set_table(table, [{**r, "locator_json": r["locator_json"].replace('"path":"alpha.py"', '"path":"code/alpha.py"')} for r in rows.table(table)])
+        plant_rows(dumps, rows)
         self.same("old paths")
         self.assertEqual(self.stale(), set())
         self.push({"docs/other.md": "# Other\n"}, "unrelated")

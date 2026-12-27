@@ -20,11 +20,11 @@ from kagkit.adapters.codec.deletions import TABLE as DELETED, moved_in
 from kagkit.adapters.codec.sqldump import state_in
 from kagkit.adapters.codec.units import Asked, looking
 from kagkit.adapters.store.living import FORM_ERRORS, rows_in, says_same, times_in
-from kagkit.adapters.store.opened import among, ask, numbered, told
+from kagkit.adapters.store.opened import CHUNK_SIZE, ask, chunks_of, numbered, told
 from kagkit.adapters.store.read_models import NOTE, VIEW
 from kagkit.adapters.store.refused import any_refused, refused_in, with_refused
 from kagkit.adapters.store.stamps import Stamp, blob_of, kept, migrations, state_of, unchanged
-from kagkit.domain.model import DEFAULT_FORMAT, SIDE_SPECS, TABLE_ORDER, TABLE_SPECS, DumpState, Rows, row_pk_tuple
+from kagkit.domain.model import DEFAULT_FORMAT, SIDE_SPECS, TABLE_ORDER, TABLE_SPECS, DumpFormatError, DumpState, Rows, row_pk_tuple
 from kagkit.domain.record_date import all_times
 from kagkit.domain.removal import Deletions
 from kagkit.domain.row_time import by_key
@@ -53,13 +53,32 @@ class LivingUnit(Asked):
     def _conn(self) -> sqlite3.Connection:
         return self._opened
 
+    @cached_property
+    def _refused_by_table(self) -> dict[str, list[Any]]:
+        if not any_refused(self._conn):
+            return {}
+        grouped: dict[str, list[Any]] = {}
+        for item in refused_in(self._conn):
+            grouped.setdefault(item.table, []).append(item)
+        return grouped
+
     def _stored(self, table: str, where: Where = ALL) -> list[Row]:
         """Copies, in the order of the key. Rows that are refused are among them: the wiki has them, and a person has to see and repair them."""
-        found = numbered(self._conn, table, *(_asked(VIEW[table], c, values) for c, values in where.items()), in_order=True)
+        batches = _where_batches(where)
+        if not batches:
+            return []
+        if len(batches) == 1:
+            found = numbered(self._conn, table, *(_asked(VIEW[table], c, values) for c, values in batches[0].items()), in_order=True)
+            rows = list(found.values())
+        else:
+            found = {}
+            for batch in batches:
+                found |= numbered(self._conn, table, *(_asked(VIEW[table], c, values) for c, values in batch.items()), in_order=False)
+            rows = sorted(found.values(), key=lambda row: row_pk_tuple(table, row))
         self._numbers |= {key_of(table, row): uid for uid, row in found.items()}
-        beside = [r for r in refused_in(self._conn, [table]) if all(r.row[c] in values for c, values in where.items())]
+        beside = [r for r in self._refused_by_table.get(table, ()) if all(r.row[c] in values for c, values in where.items())]
         self._numbers |= {key_of(table, r.row): r.uid for r in beside}
-        return with_refused(table, list(found.values()), beside) if beside else list(found.values())
+        return with_refused(table, rows, beside) if beside else rows
 
     def _rows(self, table: str, where: Where = ALL) -> list[Row]:
         """What a caller sees."""
@@ -98,8 +117,17 @@ class LivingUnit(Asked):
         self._whole()
         columns = SIDE_SPECS["row_time"][0]
         line: Any = TIME_LINE  # the stubs of Peewee know no column of it
-        query = line.select(*(getattr(line, c) for c in columns)).order_by(pw.SQL("rowid"))
-        return by_key(dict(zip(columns, x)) for x in ask(self._conn, query if keys is None else query.where(_one_of(line.row_key, set(keys)))))
+        if keys is None:
+            query = line.select(*(getattr(line, c) for c in columns)).order_by(pw.SQL("rowid"))
+            return by_key(dict(zip(columns, x)) for x in ask(self._conn, query))
+        if not keys:
+            return {}
+        combined: list[tuple[Any, ...]] = []
+        for chunk in chunks_of(sorted(set(keys))):
+            query = line.select(pw.SQL("rowid"), *(getattr(line, c) for c in columns)).where(line.row_key.in_(chunk))
+            combined.extend(ask(self._conn, query).fetchall())
+        combined.sort(key=lambda x: x[0])
+        return by_key(dict(zip(columns, x[1:])) for x in combined)
 
     def format_errors(self) -> list[str]:
         self._whole()
@@ -117,6 +145,16 @@ class LivingUnit(Asked):
         from kagkit.adapters.store.import_files import files_in_database
 
         return files_in_database(self._conn, table, digits, self._format)
+
+    def written_whole(self) -> dict[str, bytes]:
+        """`sqldump-6`: name -> the content that SQLite writes for each file but those of deletions."""
+        from kagkit.adapters.store.import_files import files_of_rows
+
+        return files_of_rows(self._conn)
+
+    def as_written(self) -> bool:
+        """Whether the lines of the files are those that SQLite writes, in its order."""
+        return says_same(self._conn)
 
     def missing_texts(self) -> list[Row]:
         self._named("chunk")
@@ -151,13 +189,42 @@ class LivingUnit(Asked):
         from kagkit.adapters.store.dump_lines import COLUMNS
 
         known = kept(self._conn)
-        names = [name for name in known if (table := table_of(name)) in COLUMNS and (table == DELETED or not says_same(self._conn))]
+        subset = False
+        if self._format == "sqldump-6":
+            from kagkit.adapters.codec.sqldump6 import is_sqldump6_table
+
+            del_tables = frozenset({
+                DELETED,
+                f"{DELETED}_move",
+                f"{DELETED}_item",
+                f"{DELETED}_field",
+                f"{DELETED}_filled",
+                f"{DELETED}_migration",
+            })
+            subset = says_same(self._conn)
+            names = [
+                name for name in known
+                if is_sqldump6_table(table := table_of(name)) and (table in del_tables or not subset)
+            ]
+        else:
+            names = [name for name in known if (table := table_of(name)) in COLUMNS and (table == DELETED or not says_same(self._conn))]
         paths = {name: self._files / path_of(name) for name in names}
         state = None
         with suppress(FileNotFoundError):
             files = {name: path.read_bytes() for name, path in paths.items()}
             if all(blob_of(data) == known[name].blob for name, data in files.items()):
-                state = state_in(self._files, files, tuple(COLUMNS), self._format)
+                try:
+                    state = state_in(self._files, files, tuple(COLUMNS), self._format)
+                except DumpFormatError:
+                    if not subset:
+                        raise
+                    # Incomplete deletion files need the live tables to tell Rule (a) from Rule (b).
+                    from kagkit.adapters.codec.sqldump6 import is_sqldump6_table
+
+                    all_names = [name for name in known if is_sqldump6_table(table_of(name))]
+                    all_files = {name: (self._files / path_of(name)).read_bytes() for name in all_names}
+                    if all(blob_of(data) == known[name].blob for name, data in all_files.items()):
+                        state = state_in(self._files, all_files, tuple(COLUMNS), self._format)
         if state is None or not self._moves_are(known):
             raise ValueError(f"the files in {self._files} were changed while this was read; run this again")
         return state
@@ -177,10 +244,30 @@ def rows_about(rows: Any, keys: Collection[tuple[str, Key]]) -> Rows:
     return walk(keys, with_keys, lambda table, named: rows(table, {"row_key": named}))
 
 
+def _where_batches(where: Where) -> list[dict[str, Collection[Any]]]:
+    """Splits oversized `where` value collections into separate query dicts under `CHUNK_SIZE`."""
+    if any(not values for values in where.values()):
+        return []
+    batches: list[dict[str, Collection[Any]]] = [{}]
+    for col, values in where.items():
+        has_null = None in values
+        non_null = sorted(v for v in values if v is not None)
+        if len(non_null) <= CHUNK_SIZE:
+            pieces: list[Collection[Any]] = [values]
+        else:
+            pieces = list(chunks_of(non_null))
+            if has_null:
+                pieces.append([None])
+        batches = [{**b, col: piece} for b in batches for piece in pieces]
+    return batches
+
+
 def _one_of(column: Any, values: Collection[Any]) -> Any:
     given = sorted(value for value in values if value is not None)
-    found = column == given[0] if len(given) == 1 else column.in_(among(given))
-    return found if None not in values else found | column.is_null() if given else column.is_null()
+    if not given:
+        return column.is_null()
+    found = column == given[0] if len(given) == 1 else column.in_(given)
+    return found if None not in values else found | column.is_null()
 
 
 def _asked(view: Any, name: str, values: Collection[Any]) -> Any:

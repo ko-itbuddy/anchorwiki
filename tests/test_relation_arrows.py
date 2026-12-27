@@ -28,7 +28,8 @@ class Arrows(unittest.TestCase):
 
     def test_a_query_marks_the_two_way_relations_it_found(self) -> None:
         pack = TomlPackLoader().load(str(PACKS / "jira-tickets"))
-        nodes = {"a": {"type": "ticket"}, "b": {"type": "ticket"}}
+        raw_nodes = {"a": {"type": "ticket"}, "b": {"type": "ticket"}}
+        nodes = SimpleNamespace(read=lambda ids: {i: raw_nodes[i] for i in ids if i in raw_nodes}, get=raw_nodes.get)
         wiki = SimpleNamespace(pack=pack, nodes=nodes, decisions={}, open_among=lambda ids: [])
         so_far = SimpleNamespace(weak=set(), linked_by={}, results={"e": {"kind": "edges", "items": [dict(TWO, two_way=False), dict(ONE)]}})
         _say_what_is_known(wiki, so_far, SimpleNamespace())

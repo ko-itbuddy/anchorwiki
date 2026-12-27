@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
-import json
 import sqlite3
 from collections.abc import Collection, Mapping
 from typing import Any
 
-from kagkit.adapters.store.file_tables import RefusedRow, TextTried
+from kagkit.adapters.store.file_tables import RefusedRowField, TextTried
 from kagkit.adapters.store.import_files import FileImport
 from kagkit.adapters.store.living import end_rows, put_sum
 from kagkit.adapters.store.opened import ask, numbered
@@ -17,6 +16,7 @@ from kagkit.adapters.store.rows import Writing, put, take
 from kagkit.adapters.store.stored_text import unquoted
 from kagkit.adapters.store.sync import Change, apply
 from kagkit.domain.model import row_pk_tuple
+from kagkit.domain.row_hash import KEY_SEP
 from kagkit.ports.rows import Tried
 
 
@@ -47,11 +47,30 @@ def _put_texts(db: Writing, way: FileImport, texts: Mapping[str, str]) -> int:
 
 def _put_beside(db: Writing, texts: Mapping[str, str]) -> int:
     """Those of passages that are refused."""
-    found = [r.row for r in refused_in(db.connection(), ["chunk"]) if r.row["text"] is None and r.row["chunk_id"] in texts]
-    refused: Any = RefusedRow
-    for row in found:
-        own = (refused.tbl == "chunk") & (refused.key == json.dumps(row_pk_tuple("chunk", row)))
-        refused.update({refused.held: json.dumps({**row, "text": texts[row["chunk_id"]]})}).where(own).execute(db)
+    from kagkit.adapters.store.opened import ask
+    from kagkit.adapters.store.read_models import REFUSED_ROW
+    from kagkit.adapters.store.rows import add
+
+    conn = db.connection()
+    found = [r for r in refused_in(conn, ["chunk"]) if r.row.get("text") is None and r.row["chunk_id"] in texts]
+    if not found:
+        return 0
+    seq_by = {
+        (str(rk), int(uid)): int(seq)
+        for rk, seq, uid in ask(conn, REFUSED_ROW.select(REFUSED_ROW.row_key, REFUSED_ROW.seq, REFUSED_ROW.uid).where(REFUSED_ROW.tbl == "chunk"))
+    }
+    rows: list[tuple[str, str, int, str, str, str | None, int | None, float | None]] = []
+    for ref in found:
+        rk = KEY_SEP.join(str(p) for p in row_pk_tuple("chunk", ref.row))
+        seq = seq_by.get((rk, ref.uid), 0)
+        RefusedRowField.delete().where(
+            (RefusedRowField.tbl == "chunk")
+            & (RefusedRowField.row_key == rk)
+            & (RefusedRowField.seq == seq)
+            & (RefusedRowField.field == "text")
+        ).execute(db)
+        rows.append(("chunk", rk, seq, "text", "str", texts[ref.row["chunk_id"]], None, None))
+    add(db, RefusedRowField, rows)
     return len(found)
 
 

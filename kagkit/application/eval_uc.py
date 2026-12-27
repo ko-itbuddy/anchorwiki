@@ -27,6 +27,7 @@ from kagkit.domain.pack_schema import Pack
 from kagkit.domain.refuted import without, without_refuted
 from kagkit.domain.row_hash import row_key_for_row
 from kagkit.domain.shown_groups import stored_groups
+from kagkit.domain.told import as_typed
 from kagkit.ports.protocols import Clock, DumpCodec, EvidenceAdapter, KnowledgeStore, WorkspaceFS
 
 COUNTS = ("first", "first5", "first20", "leads", "nothing", "cited")  # `leads`: not in the answer, but named behind it
@@ -70,12 +71,13 @@ class SetScore:
 
 def parse_set(name: str, data: Any) -> EvalSet:
     """The set in the JSON value `data`; a mistake in it raises ValueError."""
+    name = as_typed(name)
     if isinstance(data, list):
         data = {"questions": data}
     if not isinstance(data, dict) or not isinstance(data.get("questions"), list):
         raise ValueError(f"{name}: a set is a list of questions, or an object with 'questions'")
     if unknown := sorted(set(data) - {"questions", "blind", "floor", "about"}):
-        raise ValueError(f"{name}: unknown {', '.join(unknown)}")
+        raise ValueError(f"{name}: unknown {as_typed(', '.join(unknown))}")
     if not data["questions"]:
         raise ValueError(f"{name}: empty input: the set has zero questions")
     floor = data.get("floor", {})
@@ -254,10 +256,10 @@ def run_eval(
                     totals[how][name] += 1
                 if how == "aligned":
                     answers.append((item, names, rank, shown[how]))
-            details.append(f"plain={shown['plain']} bare={shown['bare']} passed={shown['passed']} aligned={shown['aligned']} Q={item['question']}")
+            details.append(f"plain={shown['plain']} bare={shown['bare']} passed={shown['passed']} aligned={shown['aligned']} Q={as_typed(item['question'])}")
         missed = {name for name, least in tested.floor.items() if search == USUAL and totals["aligned"][name] < least}
         below = tuple(f"{name} {totals['aligned'][name]} < {least}" for name, least in tested.floor.items() if name in missed)
-        lost = tuple(line for item, names, rank, said in answers if (line := _lost(item, missed, names, rank, said)))
+        lost = tuple(as_typed(line) for item, names, rank, said in answers if (line := _lost(item, missed, names, rank, said)))
         scores.append(SetScore(
             name=tested.name,
             answerable=sum(bool(q.get("expected")) for q in tested.questions),

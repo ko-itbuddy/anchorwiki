@@ -35,6 +35,20 @@ In a contribution you may change every file that the area map gives to the kind 
    Before you change the arguments of a function, add an option, show rows in a new way, write a text pattern, compare speed or change a stored format, list the headings with `grep -n "^##" docs/i18n/tips-for-contributors.en.md` and read only the one that fits.
 5. Commit, then `uv run --extra map --extra ddl python tests/ready_for_pr.py`. Its first line says with which `release/X.Y.Z` it compared: that has to be the milestone's; if not, add `--base release/X.Y.Z`. Do what stands behind each `->` until the last line says `READY`. Do not call it ready without that line.
 
+## Before this kind of work, read its page
+
+The pages lie in `agent-src/contributor/contribute/`. Read only the one that fits.
+
+- Choosing or running tests: `testing.md`. <!-- lesson:af1c82 --><!-- lesson:73cc16 --><!-- lesson:042273 --><!-- lesson:beaf5f --><!-- lesson:9eada6 --><!-- lesson:23ccee --><!-- lesson:0a492a --><!-- lesson:5151de --><!-- lesson:10e874 --><!-- lesson:12b556 -->
+- Merging or pushing: `merging.md`. <!-- lesson:17d7be --><!-- lesson:c03919 --><!-- lesson:3cd86c --><!-- lesson:66fcc2 --><!-- lesson:10e874 -->
+- Changing what is stored or indexed: `stored.md`. <!-- lesson:091a5d --><!-- lesson:b46eaf --><!-- lesson:719085 --><!-- lesson:44d41b --><!-- lesson:557f62 -->
+- Reading text of strangers, limits, or sending data out: `limits.md`. <!-- lesson:e8ff0b --><!-- lesson:5b59d6 -->
+- Windows or file names: `windows.md`. <!-- lesson:c643c8 --><!-- lesson:bf678f -->
+- Hooks, guards, or a step that asks a person: `hooks.md`. <!-- lesson:844cf7 --><!-- lesson:11f651 --><!-- lesson:849dab --><!-- lesson:31a7ca --><!-- lesson:a76084 -->
+- Releasing: `release.md`. <!-- lesson:d89700 --><!-- lesson:5c65e1 --><!-- lesson:bd68cf -->
+- Giving work to others: `handing-over.md`. <!-- lesson:f4140d --><!-- lesson:06bfa7 --><!-- lesson:8ff878 --><!-- lesson:6dc524 -->
+- Writing tests, patterns or new output: the fitting heading of `docs/i18n/tips-for-contributors.en.md`. <!-- lesson:7ae044 --><!-- lesson:4e9e0d --><!-- lesson:e15fb6 --><!-- lesson:7c7bfc --><!-- lesson:d93846 --><!-- lesson:a3a847 --><!-- lesson:93dd90 --><!-- lesson:f7e040 -->
+
 ## 3. Draft PR
 
 Show the user the commits and the text of the PR. Push and open it only after a yes: both are public. Early is better than complete. Base: the same `release/X.Y.Z`. Draft, the text in the form of `.github/PULL_REQUEST_TEMPLATE.md`, with one sentence for users that a maintainer puts into the CHANGELOG.

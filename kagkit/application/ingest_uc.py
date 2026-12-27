@@ -4,14 +4,14 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Collection
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass, field, replace
 from typing import Any
 
 from kagkit.application.cut_files import NAMES_FILE, Cutting, StoredPieces, cut_files, cut_snapshots, rules_for
 from kagkit.application.keep_anchors import keep_stored_anchors
 from kagkit.application.snapshot_uc import folders_away
-from kagkit.application.sources import chosen_sources, own_sources, resolve_source
+from kagkit.application.sources import chosen_sources, own_sources, resolve_source, source_place
 from kagkit.domain.model import Rows
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.personal_data import Settings, document_of
@@ -128,6 +128,11 @@ def _with_pieces(rows: Rows, new: list[Piece], affected: set[str], reviewed: set
     return made, held
 
 
+def _is_closed(fs: WorkspaceFS, source: Mapping[str, Any], kb_dir: str) -> bool:
+    place = source_place(source, kb_dir, fs)
+    return fs.exists(place) and not fs.can_be_read(place)
+
+
 def chunk_rows(
     fs: WorkspaceFS,
     pack: Pack,
@@ -140,6 +145,7 @@ def chunk_rows(
     only_if_changed: bool = False,
     go_on: bool = False,
     settled: Collection[str] = (),
+    as_empty: Collection[str] = (),
 ) -> tuple[Rows, IngestOutcome]:
     """Chunk sources in memory. `only_if_changed` leaves rows alone unless the text moved.
 
@@ -154,6 +160,9 @@ def chunk_rows(
 
     `settled`: sources that this program read before with this pack. A document of theirs whose file has the hash that its
     row keeps, and is cut as it is stored, keeps its chunks without being looked through.
+
+    `as_empty`: sources of which a person says that they were emptied. One whose folder is gone or holds nothing loses its chunks then; one
+    whose folder is there and cannot be opened keeps them.
     """
     sources = [source for source in chosen_sources(rows, source_filter) if is_read(source)]
     if not sources:
@@ -162,8 +171,10 @@ def chunk_rows(
     has_config = fs.exists(fs.join_path(kb_dir, "kb.toml"))
     stored = rows.table("chunk")
     # With nothing left in the folder nobody can tell a disk that is not connected from files that were deleted.
-    away = {name: sum(c["source"] == name for c in stored) for name in folders_away(fs, sources, kb_dir, rows.table)}
-    there = [s for s in sources if s["name"] not in away]
+    nothing_there = folders_away(fs, sources, kb_dir, rows.table)
+    emptied = {str(s["name"]) for s in sources if s["name"] in as_empty and s["name"] in nothing_there and not _is_closed(fs, s, kb_dir)}
+    away = {name: sum(c["source"] == name for c in stored) for name in nothing_there if name not in emptied}
+    there = [s for s in sources if s["name"] not in nothing_there]
     known = StoredPieces(rows, fs.read_kb_config(kb_dir).personal if has_config else Settings(), settled)
     cutting, of_text = _cut(fs, pack, vcs_by_kind, evidence_adapters, there, known, kb_dir)
     refused, unread, personal = tuple(cutting.refused), cutting.unread, cutting.personal
@@ -192,6 +203,7 @@ def chunk_rows(
         affected = {str(s["name"]) for s in there}
     else:
         affected = {str(c["source"]) for c in new} | cutting.refused_sources | {source for source, _ in kept_back}
+    affected |= emptied
     if only_if_changed:
         new_ids = {c["chunk_id"] for c in new}
         old = [c for c in stored if c["source"] in affected and (c["chunk_id"] in new_ids or c["chunk_id"] not in reviewed)]
@@ -216,6 +228,7 @@ def ingest_sources(
     only_if_changed: bool = False,
     go_on: bool = False,
     settled: Collection[str] = (),
+    as_empty: Collection[str] = (),
 ) -> IngestOutcome:
     """The originals are read before the unit of work opens; again inside it when somebody wrote to the KB meanwhile."""
 
@@ -232,6 +245,7 @@ def ingest_sources(
             only_if_changed=only_if_changed,
             go_on=go_on,
             settled=settled,
+            as_empty=as_empty,
         )
         if not (outcome.ok and (outcome.chunks_written or outcome.refused or go_on or (outcome.personal and not only_if_changed))):
             return None, outcome

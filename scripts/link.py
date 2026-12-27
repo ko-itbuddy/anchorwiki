@@ -61,7 +61,7 @@ def their_id(text: str) -> str:
 
 def _named(folders: PeerFolders, name: str) -> PeerReading:
     """A KB of the user's list and of no other place: only there does it say what is trusted."""
-    return folders.read(id_of(kb_or_exit("link", f"@{name}").label))
+    return folders.read(id_of(kb_or_exit("link", f"@{name}", reads=True).label))
 
 
 def _find(name: str, words: list[str]) -> int:

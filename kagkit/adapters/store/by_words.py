@@ -8,8 +8,7 @@ from typing import Any
 import peewee as pw
 
 from kagkit.adapters.store.bigram import match_expr
-from kagkit.adapters.store.filtered import Filtered, left, paged
-from kagkit.adapters.store.opened import among
+from kagkit.adapters.store.filtered import Filtered, id_chunks_of, left, paged, sqlite_sort_key
 from kagkit.adapters.store.read_models import CHUNK, CHUNK_FTS, CHUNK_FTS_KEY, CHUNK_NODE_RULE, NODE, NODE_FTS, NODE_FTS_KEY, NODE_SOURCE, SAID_FTS, VIEW, cols
 from kagkit.domain.filters import Page, Where
 
@@ -39,11 +38,34 @@ class ByWords(Filtered):
         expr = match_expr(query_terms)
         if not expr:
             return []
-        words = {"node_fts": NODE_FTS, "said_fts": SAID_FTS}[index]
-        query = words.select(*cols("node"), words.bm25().alias("rank")).join(NODE_FTS_KEY, on=NODE_FTS_KEY.docid == words.rowid)
-        query = query.join(NODE, on=NODE.id == NODE_FTS_KEY.id).where(words.match(expr), *([NODE.type.in_(types)] if types else []), *left(where))
-        query = paged(query, page, start) if page else query.order_by(pw.SQL("rank"), NODE.id)
-        return [row | {"score": round(-row.pop("rank"), 6)} for row in self.dicts(query.limit(limit))]
+        with self.reading():
+            chunks = id_chunks_of(where, self._chunk_size())
+            if not chunks:
+                return []
+            words = {"node_fts": NODE_FTS, "said_fts": SAID_FTS}[index]
+            if len(chunks) == 1:
+                query = words.select(NODE.uid, *cols("node"), words.bm25().alias("rank")).join(NODE_FTS_KEY, on=NODE_FTS_KEY.docid == words.rowid)
+                query = query.join(NODE, on=NODE.id == NODE_FTS_KEY.id).where(words.match(expr), *([NODE.type.in_(types)] if types else []), *left(where, chunks[0]))
+                query = paged(query, page, start) if page else query.order_by(pw.SQL("rank"), NODE.id)
+                return [row | {"score": round(-row.pop("rank"), 6)} for row in self.hydrated_dicts("node", query.limit(limit))]
+            rows_by_id: dict[str, dict[str, Any]] = {}
+            for id_chunk in chunks:
+                query = words.select(NODE.uid, *cols("node"), words.bm25().alias("rank")).join(NODE_FTS_KEY, on=NODE_FTS_KEY.docid == words.rowid)
+                query = query.join(NODE, on=NODE.id == NODE_FTS_KEY.id).where(words.match(expr), *([NODE.type.in_(types)] if types else []), *left(where, id_chunk))
+                query = paged(query, page, start) if page else query.order_by(pw.SQL("rank"), NODE.id)
+                for row in self.hydrated_dicts("node", query.limit(limit)):
+                    rows_by_id[str(row["id"])] = row
+        found = list(rows_by_id.values())
+        if page is not None:
+            order = self.values(page.by, list(rows_by_id))
+            non_null = [r for r in found if order.get(r["id"]) is not None]
+            nulls = sorted((r for r in found if order.get(r["id"]) is None), key=lambda r: r["id"])
+            non_null.sort(key=lambda r: r["id"])
+            non_null.sort(key=lambda r: sqlite_sort_key(order[r["id"]]), reverse=page.desc)
+            found = non_null + nulls
+        else:
+            found.sort(key=lambda r: (r["rank"], r["id"]))
+        return [row | {"score": round(-row.pop("rank"), 6)} for row in found[:limit]]
 
     def search_chunks(self, query_terms: list[str], limit: int = 20, where: Where = Where()) -> list[dict[str, Any]]:
         if not self.db_path.is_file():
@@ -51,22 +73,44 @@ class ByWords(Filtered):
         expr = match_expr(query_terms)
         if not expr:
             return []
-        also = left(where)
-        if where.passages:
-            also = [CHUNK.source.in_(list(where.sources))] if where.sources else []
-        elif also:  # a passage is found for the rows it is linked to
-            # Worked out once and not for each passage: in a KB of 129,000 rows that is 0.1 s and not 10.
-            by_link, by_rule = (link.select(link.chunk_id).join(NODE, on=NODE.id == link.node_id).where(*also) for link in (VIEW["chunk_node"], CHUNK_NODE_RULE))
-            also = [CHUNK.chunk_id.in_(by_link) | CHUNK.chunk_id.in_(by_rule)]
-        query = CHUNK_FTS.select(*cols("chunk"), CHUNK_FTS.bm25(TITLE_WEIGHT, 1.0).alias("rank")).join(CHUNK_FTS_KEY, on=CHUNK_FTS_KEY.docid == CHUNK_FTS.rowid)
-        query = query.join(CHUNK, on=CHUNK.chunk_id == CHUNK_FTS_KEY.chunk_id).where(CHUNK_FTS.match(expr), *also)
         with self.reading():
-            found = self.dicts(query.order_by(pw.SQL("rank"), CHUNK.chunk_id).limit(limit))
+            if where.passages:
+                also: list[Any] = [CHUNK.source.in_(list(where.sources))] if where.sources else []
+                query = CHUNK_FTS.select(CHUNK.uid, *cols("chunk"), CHUNK_FTS.bm25(TITLE_WEIGHT, 1.0).alias("rank")).join(CHUNK_FTS_KEY, on=CHUNK_FTS_KEY.docid == CHUNK_FTS.rowid)
+                query = query.join(CHUNK, on=CHUNK.chunk_id == CHUNK_FTS_KEY.chunk_id).where(CHUNK_FTS.match(expr), *also)
+                found = self.hydrated_dicts("chunk", query.order_by(pw.SQL("rank"), CHUNK.chunk_id).limit(limit))
+            elif left(where) or where.ids:
+                chunks = id_chunks_of(where, self._chunk_size())
+                if not chunks:
+                    return []
+                linked: set[str] = set()
+                for id_chunk in chunks:
+                    cond = left(where, id_chunk)
+                    for link in (VIEW["chunk_node"], CHUNK_NODE_RULE):
+                        linked.update(cid for cid, in self.pairs(link.select(link.chunk_id).join(NODE, on=NODE.id == link.node_id).where(*cond)))
+                if not linked:
+                    return []
+                by_id: dict[str, dict[str, Any]] = {}
+                for row in self.hydrated_dicts_chunked(
+                    "chunk",
+                    sorted(linked),
+                    lambda chunk: (
+                        CHUNK_FTS.select(CHUNK.uid, *cols("chunk"), CHUNK_FTS.bm25(TITLE_WEIGHT, 1.0).alias("rank"))
+                        .join(CHUNK_FTS_KEY, on=CHUNK_FTS_KEY.docid == CHUNK_FTS.rowid)
+                        .join(CHUNK, on=CHUNK.chunk_id == CHUNK_FTS_KEY.chunk_id)
+                        .where(CHUNK_FTS.match(expr), CHUNK.chunk_id.in_(chunk))
+                    ),
+                ):
+                    by_id[str(row["chunk_id"])] = row
+                found = sorted(by_id.values(), key=lambda r: (r["rank"], r["chunk_id"]))[:limit]
+            else:
+                query = CHUNK_FTS.select(CHUNK.uid, *cols("chunk"), CHUNK_FTS.bm25(TITLE_WEIGHT, 1.0).alias("rank")).join(CHUNK_FTS_KEY, on=CHUNK_FTS_KEY.docid == CHUNK_FTS.rowid)
+                query = query.join(CHUNK, on=CHUNK.chunk_id == CHUNK_FTS_KEY.chunk_id).where(CHUNK_FTS.match(expr))
+                found = self.hydrated_dicts("chunk", query.order_by(pw.SQL("rank"), CHUNK.chunk_id).limit(limit))
             if not found:
                 return []
-            found_ids = [row["chunk_id"] for row in found]
-            body_hits = _CHUNKS_FOUND.where(CHUNK_FTS.match(f"{{body}} : ({expr})"), CHUNK_FTS_KEY.chunk_id.in_(among(found_ids)))
-            told = {i for i, in self.pairs(body_hits)}
+            found_ids = [str(row["chunk_id"]) for row in found]
+            told = {i for i, in self.pairs_chunked(found_ids, lambda chunk: _CHUNKS_FOUND.where(CHUNK_FTS.match(f"{{body}} : ({expr})"), CHUNK_FTS_KEY.chunk_id.in_(chunk)))}
         # `by_title`: only the heading above it holds a word
         return [row | {"score": round(-row.pop("rank"), 6), "by_title": row["chunk_id"] not in told} for row in found]
 

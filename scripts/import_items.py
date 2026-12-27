@@ -68,14 +68,19 @@ def _list(title: str, left: list[Left], every: bool) -> None:
     print("\n".join([f"{title}: {len(left)}", *_named(left, every)]))
 
 
-def _tell(done: Outcome, every: bool, applied: bool) -> None:
+def _tell(done: Outcome, every: bool, applied: bool, taken: bool = False) -> None:
     print("a trial: nothing was written" if not applied else "written" if done.new.total() or done.confirmed else "nothing new")
     print(f"new: {done.new['node']} item(s), {done.new['edge']} relation(s); of these "
           f"{done.listed_only} only in the imported list")
     print(f"there already: {done.there['node']} item(s), {done.there['edge']} relation(s)")
     _list("not taken over", done.not_taken, every)
+    if done.in_file:
+        holding = "taken" if taken else "that hold and are not taken"
+        print(f"reviews in the file: {done.in_file} = {done.reviewers.total()} {holding} + {len(done.unconfirmed)} that do not hold + {len(done.unused)} not used")
     if done.unconfirmed:
         _list("reviews that do not hold", done.unconfirmed, every)
+    if done.unused:
+        _list("reviews not used", done.unused, every)
 
 
 def _reviewers(done: Outcome) -> str:
@@ -136,7 +141,7 @@ def main(argv: list[str] | None = None) -> int:
     except Exception as exc:  # noqa: BLE001  a program that was started, or the wiki itself, says what is wrong
         print(f"FAIL import_items nothing was written; {mask_values(str(exc))}", file=sys.stderr)
         return 1
-    _tell(done, args.all, args.apply)
+    _tell(done, args.all, args.apply, args.with_reviews)
     names = f" --names {quoted(args.names)}" if args.names else ""
     if done.reviewers and not args.with_reviews:
         print(f"whole reviews in the file: {_reviewers(done)}; not taken, so nothing is confirmed. A person can take them in a terminal"

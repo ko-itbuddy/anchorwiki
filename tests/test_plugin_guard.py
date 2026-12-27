@@ -114,9 +114,10 @@ class KnowledgeBaseTest(_Folders):
 
     def test_the_lists_of_the_user(self) -> None:
         settings = self.top / "settings"
-        self.refused(f"echo x >> {settings}/trusted-folders.txt", "rm $KAG_CONFIG_DIR/knowledge-bases.toml", f"cp x {settings}/lesson-places.json", f"rm -rf {settings}")
+        self.refused(f"echo x >> {settings}/trusted-folders.txt", "rm $KAG_CONFIG_DIR/knowledge-bases.toml", f"cp x {settings}/lesson-places.json", f"rm {settings}/lesson-places-apart.json", f"rm -rf {settings}")
         self.assertTrue(plugin_guard.judge("Write", {"file_path": str(settings / "defaults.toml"), "content": ""}, str(self.work)))
-        self.allowed(f"cat {settings}/knowledge-bases.toml", "echo x > trusted-folders.txt")
+        self.refused("echo x > trusted-folders.txt")  # that name is ours wherever it lies
+        self.allowed(f"cat {settings}/knowledge-bases.toml", "echo x > defaults.toml")
         # A new list of the program must be named in the guard too. Which hosts were contacted is no answer of a person.
         named = {name for file in (Path(__file__).parents[1] / "kagkit/adapters").rglob("*.py") for name in re.findall(r'settings_dir\(\) / "([^"]+)"', file.read_text(encoding="utf-8"))}
         self.assertIn("search-folders.txt", named)
@@ -204,11 +205,16 @@ class WorkLogTest(_Folders):
 
     def test_only_a_person_makes_and_confirms_it(self) -> None:
         self.refused(
-            "anc log init", "anc log init --kb x --name y", "anc log confirm k3f9", "anc log auto on", "anc self auto on", f"sh {OURS}/anc self auto on", f"uv run {OURS}/log.py confirm k3f9 t5m1", f"sh {OURS}/anc log init",
+            "anc log init", "anc log init --kb x --name y", "anc log confirm k3f9", "anc log auto on", "anc self auto on", "anc auto_commit on --repo r --folder f", f"script -q /dev/null uv run {OURS}/auto_commit.py --folder f on --repo r", "anc fetch --auto-pull on", "anc update --repair-auto on", f"uv run {OURS}/update.py --kb k --repair-auto off", "env A=1 anc update --repair-auto=on", f"uv run {OURS}/fetch.py --kb k --auto-pul=on", f"sh {OURS}/anc self auto on", f"uv run {OURS}/log.py confirm k3f9 t5m1", f"sh {OURS}/anc log init",
             f"cd {ROOT} && uv run scripts/log.py init", "yes | anc log init", "bash -c 'anc log confirm k3f9'", "script -q /dev/null anc log confirm k3f9",
             "script -qc 'anc log confirm k3f9' /dev/null", "expect -c 'spawn anc log init; expect y'", "expect <<EOF\nspawn anc log init\nEOF", "unbuffer anc log init",
             "V=confirm; anc log $V k3f9", "V=confirm; script -q /dev/null anc log $V k3f9", "anc log $(echo confirm) k3f9", "V=on; anc log auto $V", "V=on; anc self auto $V",
         )
+
+    def test_the_start_script_is_known_by_its_path_too(self) -> None:
+        shim = (self.top / "bin" / "anc").as_posix()
+        self.refused(f"{shim} self auto on", f"{shim} log init", f"{shim} update --repair-auto on")
+        self.allowed(f"{shim} update --repair-auto list")
 
     def test_a_clone_and_a_lesson_are_asked_about_by_the_program_itself(self) -> None:
         self.allowed("anc log files add ~/code/shop/lessons.md --project shop", "anc log files remove shop-lessons", "anc log repos add ~/code/shop", "anc log repos add ../shop --name shop", "anc log share l2x6 --to @team", f"uv run {OURS}/log.py share l2x6 --to ../team/wiki")
@@ -290,7 +296,7 @@ class OrdinaryWorkTest(_Folders):
         )
 
     def test_what_cannot_be_told_is_allowed(self) -> None:
-        self.allowed(f"rm $NOBODY_SET_THIS/dumps/node.sql", "rm 'a", 'echo "$(', "((", "", "cat <<EOF", "\\", "a" * 50_000, "$(" * 400, "'`\"" * 99, "x=$(cat", "for f in", "cd", "mv", "cp -t", "dd", "uv run", "uv", "git", "git -C", "sh -c", "find", "sed -i")
+        self.allowed("rm $NOBODY_SET_THIS/dumps/node.sql", "rm 'a", 'echo "$(', "((", "", "cat <<EOF", "\\", "a" * 50_000, "$(" * 400, "'`\"" * 99, "x=$(cat", "for f in", "cd", "mv", "cp -t", "dd", "uv run", "uv", "git", "git -C", "sh -c", "find", "sed -i")
         for raw in ("", "[]", "{}", "null", "not json", '{"tool_name": 5}', '{"tool_name": "Bash", "tool_input": []}', '{"tool_name": "Bash", "tool_input": {"command": {}}}', '{"toolCall": 1}'):
             with self.subTest(raw):
                 self.assertIsNone(plugin_guard.decide(raw, str(self.work)))

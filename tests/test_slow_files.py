@@ -177,7 +177,8 @@ class SlowFilesTest(unittest.TestCase):
             json.loads(json.dumps(list(range(50))))
         teller.join()
         self.assertIn("test_where_a_long_test_stands_is_read_by_python_itself", told.getvalue())
-        self.assertFalse(in_program.needs_own_process("query"), "the thread that tells must not send each command to a process of its own")
+        with mock.patch.dict(os.environ, {"KAG_TESTS_OWN_PROCESS": "0"}):
+            self.assertFalse(in_program.needs_own_process("query"), "the thread that tells must not send each command to a process of its own")
 
     def test_a_file_with_too_many_names_within_names_is_named(self) -> None:
         self.kb("code-repo", "code", {

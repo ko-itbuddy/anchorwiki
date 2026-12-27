@@ -7,7 +7,7 @@ import json
 import sqlite3
 import threading
 import time
-from collections.abc import Collection, Iterable, Mapping
+from collections.abc import Callable, Collection, Iterable, Mapping
 from contextlib import closing
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -15,10 +15,11 @@ from typing import TYPE_CHECKING, Any
 from kagkit.adapters.store.bigram import index_text, letters_of
 from kagkit.adapters.store.by_name import ByName
 from kagkit.adapters.store.by_words import ByWords
-from kagkit.adapters.store.opened import ask, things, told
-from kagkit.adapters.store.read_models import SCHEMA, VIEW, cols
+from kagkit.adapters.store.opened import ask, chunks_of, numbered, things, told
+from kagkit.adapters.store.read_models import CHUNK, SCHEMA, stored_columns
 from kagkit.adapters.store.stored import Stored
 from kagkit.adapters.store.tables import rules_and_views
+from kagkit.adapters.system.any_link import is_link
 from kagkit.domain import faults
 from kagkit.domain.alignment import known_words, names_of_concepts, shared_pairs
 from kagkit.domain.chunking import says_something
@@ -35,6 +36,7 @@ from kagkit.domain.grouping import GROUPS
 from kagkit.domain.links import without_links
 from kagkit.domain.model import (
     CONFIDENCE_VALUES,
+    JSON_COLUMNS,
     OPTIONAL_COLUMNS,
     ORIGIN_VALUES,
     TABLE_ORDER,
@@ -57,6 +59,7 @@ if TYPE_CHECKING:  # what writes loads Peewee, and a question needs none
     from kagkit.adapters.store.rows import Writing
 
 
+STORE_LAYOUT_VERSION = "2"
 _REFUSES = (sqlite3.IntegrityError, OverflowError, UnicodeEncodeError)  # a rule; a number or a character that no column can hold
 Refused = tuple[str, dict[str, Any], Exception]  # table, row, what SQLite said
 
@@ -70,6 +73,15 @@ def _allowed(pack: Pack, table: str, column: str) -> list[str]:
     return sorted(values[column])
 
 
+def _bad_json_obj(val: Any) -> bool:
+    if not isinstance(val, str):
+        return True
+    try:
+        return not isinstance(json.loads(val), dict)
+    except ValueError:
+        return True
+
+
 def _why(exc: Exception, table: str, row: dict[str, Any], pack: Pack, rows: Rows) -> str:
     """The sentence for a refused row, with the values that its rule names."""
     values: dict[str, Any] = {}
@@ -80,16 +92,41 @@ def _why(exc: Exception, table: str, row: dict[str, Any], pack: Pack, rows: Rows
         values = {"rel": row["rel"], "start": start, "end": end, "allowed": ", ".join(sorted(spec.src if rule == "start_type" else spec.dst))}
     elif rule == "evidence_kind":
         values = {"kind": row["kind"], "type": (rows.get("node", (row["row_key"].partition(":")[2],)) or {}).get("type")}
+    elif rule == "attrs" and table not in ("node", "edge"):
+        column = next((c for c in sorted(JSON_COLUMNS) if c in row and _bad_json_obj(row[c])), "")
+        return faults.say("json_form", table, row, column=column)
     elif rule == "attrs":
         said = validate_values(pack.rels[row["rel"]], row["attrs_json"]) if table == "edge" else validate_attrs(pack.node_types[row["type"]], row["attrs_json"])
         values = {"said": "; ".join(said) or "its fields do not fit its type"}
+        return faults.say("attrs", table, row, **values)
     elif rule.endswith("word_small"):
         values = {"small": str(row["term"]).lower()}
     return faults.of_sqlite(getattr(exc, "sqlite_errorname", ""), rule, table, row, values)
 
 
 def _core_rows(conn: sqlite3.Connection) -> dict[str, list[tuple[Any, ...]]]:
-    return {table: sorted(ask(conn, VIEW[table].select(*cols(table))), key=repr) for table in TABLE_ORDER}
+    out: dict[str, list[tuple[Any, ...]]] = {}
+    for table in TABLE_ORDER:
+        cols_t = every_column(table)
+        rows = numbered(conn, table).values()
+        out[table] = sorted((tuple(r.get(c) for c in cols_t) for r in rows), key=repr)
+    return out
+
+
+def _says_no_more(old: sqlite3.Connection, built: Path, stored: str) -> bool:
+    """`old` was made by 0.8.3, which named no layout: True where nothing was written into it since its build and `built` holds its
+    texts, so no copy of it is needed. Its hash is counted as that version counted it. sqlite3.Error where it cannot be counted."""
+    rows = {table: sorted(old.execute(f"SELECT {', '.join(every_column(table))} FROM {table}"), key=repr) for table in TABLE_ORDER}
+    if hashlib.sha256(repr(rows).encode("utf-8", "backslashreplace")).hexdigest() != stored:
+        return False
+    key, text = (every_column("chunk").index(column) for column in ("chunk_id", "text"))
+    had = {row[key]: row[text] for row in rows["chunk"] if row[text] is not None}
+    with closing(sqlite3.connect(str(built))) as new:
+        for part in chunks_of(had):  # a passage that the files hold no more goes, as at every build
+            found = ask(new, CHUNK.select(CHUNK.chunk_id, CHUNK.text).where(CHUNK.chunk_id.in_(part)))
+            if any(said != had[passage] for passage, said in found):
+                return False
+    return True
 
 
 def remove_unfinished(db_path: Path) -> None:
@@ -135,38 +172,89 @@ class SqliteStore(ByWords, ByName, Stored):
 
     @staticmethod
     def _make_tables(db: Writing, pack: Pack) -> None:
-        """All tables, their rules and views, and what the pack allows."""
-        from kagkit.adapters.store.built_tables import BUILT, VOCAB_EVIDENCE_TYPE, VOCAB_REL_PAIR, VOCABULARIES
+        """All normalized tables (zero JSON columns), their rules and views, and what the pack allows."""
+        from kagkit.adapters.store.built_tables import (
+            BUILT,
+            VOCAB_CHILDREN,
+            VOCAB_EVIDENCE_FIELD,
+            VOCAB_EVIDENCE_TYPE,
+            VOCAB_NODE_FIELD,
+            VOCAB_REL_END,
+            VOCAB_REL_FIELD,
+            VOCAB_REL_PAIR,
+            VOCABULARIES,
+        )
         from kagkit.adapters.store.models import STORED
         from kagkit.adapters.store.rows import add, make_tables
+        from kagkit.adapters.store.subtypes import (
+            detail_models,
+            edge_subtype_models,
+            edge_subtype_table,
+            node_subtype_models,
+            node_subtype_table,
+        )
 
-        def said(value: Any) -> str:
-            return json.dumps(value, ensure_ascii=False, sort_keys=True)
-
-        lines: dict[str, list[tuple[str, ...]]] = {
-            "node_type": [(key, t.label_ko, said({name: {"type": f.field_type, "required": f.required} for name, f in t.fields.items()}), t.original)
-                          for key, t in sorted(pack.node_types.items())],
-            "rel": [(key, r.label_ko, said(list(r.src)), said(list(r.dst))) for key, r in sorted(pack.rels.items())],
-            "evidence_kind": [(key, e.adapter, said(e.locator_schema)) for key, e in sorted(pack.evidence_kinds.items())],
+        node_models = node_subtype_models(pack)
+        edge_models = edge_subtype_models(pack)
+        lines: dict[str, list[tuple[Any, ...]]] = {
+            "node_type": [
+                (key, t.label_ko, t.original, node_subtype_table(key) if key in node_models else "")
+                for key, t in sorted(pack.node_types.items())
+            ],
+            "rel": [
+                (key, r.label_ko, edge_subtype_table(key) if key in edge_models else "")
+                for key, r in sorted(pack.rels.items())
+            ],
+            "evidence_kind": [(key, e.adapter) for key, e in sorted(pack.evidence_kinds.items())],
             "concept_rel": [(key,) for key in sorted(pack.all_concept_rels())],
             "confidence": [(v,) for v in CONFIDENCE_VALUES], "origin": [(v,) for v in ORIGIN_VALUES], "verdict": [(v,) for v in VERDICT_VALUES],
         }
+        node_fields = [
+            (tkey, fname, col_name, fspec.field_type, 1 if fspec.required else 0)
+            for tkey, (_, ordered) in sorted(node_models.items())
+            for fname, col_name, fspec in ordered
+        ]
+        rel_ends = [
+            (rkey, side, nt)
+            for rkey, r in sorted(pack.rels.items())
+            for side, allowed in (("src", r.src), ("dst", r.dst))
+            for nt in sorted(set(allowed))
+        ]
+        rel_fields = [
+            (rkey, fname, col_name, fspec.field_type, 1 if fspec.required else 0)
+            for rkey, (_, ordered) in sorted(edge_models.items())
+            for fname, col_name, fspec in ordered
+        ]
+        ev_fields = [
+            (ekey, fname, ftype.rstrip("?"), 0 if ftype.endswith("?") else 1)
+            for ekey, e in sorted(pack.evidence_kinds.items())
+            for fname, ftype in sorted(e.locator_schema.items())
+        ]
+        sub_models = [
+            *(m for m, _ in node_models.values()),
+            *(m for m, _ in edge_models.values()),
+        ]
         pairs = {model: held for model, held in ((VOCAB_EVIDENCE_TYPE, supported_types(pack)), (VOCAB_REL_PAIR, joined_types(pack))) if held}
-        make_tables(db, (*VOCABULARIES.values(), *pairs, *STORED, *BUILT))
+        make_tables(db, (*VOCABULARIES.values(), *VOCAB_CHILDREN, *pairs, *STORED, *detail_models(), *sub_models, *BUILT))
         for statement in rules_and_views(pack):
             db.execute_sql(statement)
         for model, held in ({VOCABULARIES[name]: held for name, held in lines.items()} | pairs).items():
             add(db, model, held)
+        add(db, VOCAB_NODE_FIELD, node_fields)
+        add(db, VOCAB_REL_END, rel_ends)
+        add(db, VOCAB_REL_FIELD, rel_fields)
+        add(db, VOCAB_EVIDENCE_FIELD, ev_fields)
 
     @staticmethod
-    def _insert_rows(db: Writing, table: str, rows: list[dict[str, Any]], numbers: dict[str, dict[Any, int]], uids: Mapping[Any, int]) -> list[Refused]:
+    def _insert_rows(db: Writing, table: str, rows: list[dict[str, Any]], numbers: dict[str, dict[Any, int]], uids: Mapping[Any, int], pack: Pack | None = None) -> list[Refused]:
         """`numbers`: kind of row -> its name -> its number, of all rows that go in."""
         import peewee as pw
 
         from kagkit.adapters.store.models import MODELS
         from kagkit.adapters.store.rows import add, batch
+        from kagkit.adapters.store.subtypes import write_details
 
-        cols, model = every_column(table), MODELS[table]
+        cols_t, model = stored_columns(table), MODELS[table]
         refers = REFERENCES.get(table, {})
         own = [uids[key_of(table, row)] for row in rows]
 
@@ -175,26 +263,32 @@ class SqliteStore(ByWords, ByName, Stored):
                 return row.get(col) if col in OPTIONAL_COLUMNS.get(table, ()) else row[col]
             return numbers.get(refers[col][0], {}).get(row[col], 0)  # no row has the number 0: the foreign key refuses it
 
-        given = [(row, (uid, *(held(row, c) for c in cols))) for row, uid in zip(rows, own)]
+        given = [(uid, row, (uid, *(held(row, c) for c in cols_t))) for row, uid in zip(rows, own)]
         refused: list[Refused] = []
-        for some in pw.chunked(given, batch(db, 1 + len(cols))):
+        ok_uid_rows: list[tuple[int, dict[str, Any]]] = []
+        for some in pw.chunked(given, batch(db, 1 + len(cols_t))):
             try:
-                add(db, model, [line for _, line in some])
+                add(db, model, [line for _, _, line in some])
+                ok_uid_rows.extend((uid, row) for uid, row, _ in some)
             except _REFUSES:  # SQLite took back the whole statement: once more, one by one, to know every row that is refused
-                for row, line in some:
+                for uid, row, line in some:
                     try:
                         add(db, model, [line])
+                        ok_uid_rows.append((uid, row))
                     except _REFUSES as exc:
                         refused.append((table, row, exc))
+        if pack is not None and ok_uid_rows and table in ("source", "node", "edge", "evidence", "chunk"):
+            refused.extend(write_details(db, table, ok_uid_rows, pack))
         return refused
 
-    def _insert_unchecked(self, db: Writing, table: str, rows: list[dict[str, Any]], numbers: dict[str, dict[Any, int]], uids: Mapping[Any, int]) -> None:
+    def _insert_unchecked(self, db: Writing, table: str, rows: list[dict[str, Any]], numbers: dict[str, dict[Any, int]], uids: Mapping[Any, int], pack: Pack | None = None) -> None:
         """Refused rows stand in for themselves, so that the rows that refer to them are checked too. Their fault is known: nobody keeps this database."""
         conn = db.connection()
-        for trigger in things(conn, "trigger", SCHEMA.name.startswith("trg_node_attrs_") | SCHEMA.name.startswith("trg_edge_attrs_")):
-            conn.execute(f'DROP TRIGGER "{trigger}"')
+        for trigger in things(conn, "trigger", SCHEMA.name.startswith("trg_node_") | SCHEMA.name.startswith("trg_edge_")):
+            if "_type_" in trigger:
+                conn.execute(f'DROP TRIGGER "{trigger}"')
         conn.execute("PRAGMA ignore_check_constraints = ON")
-        self._insert_rows(db, table, rows, numbers, uids)
+        self._insert_rows(db, table, rows, numbers, uids, pack)
         conn.execute("PRAGMA ignore_check_constraints = OFF")
 
     @staticmethod
@@ -240,6 +334,30 @@ class SqliteStore(ByWords, ByName, Stored):
             target.write_bytes(self.db_path.read_bytes())
         return target
 
+    def older_texts(self, ids: Collection[str], is_right: Callable[[str, str], bool]) -> dict[str, str]:
+        """`KnowledgeStore.older_texts`: from this database before a build replaces it, then from the copies that builds set aside,
+        newest first. Passages are asked for by their id, only for what is still left, and a file that cannot be read gives nothing."""
+        found: dict[str, str] = {}
+        left = set(ids)
+        beside = self.db_path.parent
+        copies = [path for label in ("legacy", "recovery") for path in sorted(beside.glob(f"{self.db_path.name}-{label}-*"), reverse=True)]
+        for path in (self.db_path, *copies):
+            if not left:
+                break
+            if is_link(path) or not path.is_file():
+                continue
+            try:
+                with closing(sqlite3.connect(str(path))) as conn:  # no `file:` address: SQLite takes none for a network folder
+                    conn.execute("PRAGMA query_only = ON")
+                    for part in chunks_of(sorted(left)):
+                        for key, text in ask(conn, CHUNK.select(CHUNK.chunk_id, CHUNK.text).where(CHUNK.chunk_id.in_(part))):
+                            if key in left and isinstance(text, str) and is_right(key, text):
+                                found[key] = text
+                                left.discard(key)
+            except (sqlite3.Error, ValueError):  # no database, one without passages, or one that holds what is no text
+                continue
+        return found
+
     def _guard_existing(self, built: Path, discard: bool) -> str | None:
         """Never lose rows that were written to the database behind the dumps' back.
 
@@ -253,7 +371,11 @@ class SqliteStore(ByWords, ByName, Stored):
         try:
             conn = sqlite3.connect(str(self.db_path))
             try:
-                [stored] = told(conn, "content_hash")
+                stored, layout = told(conn, "content_hash", "layout_version")
+                if layout != STORE_LAYOUT_VERSION:
+                    if layout is None and stored and _says_no_more(conn, built, stored):
+                        return None
+                    stored = None
                 current = content_hash(conn) if stored else ""
                 old_rows = _core_rows(conn) if stored and stored != current else {}
             finally:
@@ -324,10 +446,10 @@ class SqliteStore(ByWords, ByName, Stored):
         numbers = numbers_by_name(rows, every)
         refused: list[Refused] = []
         for table in TABLE_ORDER:
-            if bad := self._insert_rows(db, table, rows.table(table), numbers, every):
+            if bad := self._insert_rows(db, table, rows.table(table), numbers, every, pack):
                 refused += bad
                 if table in NAMED:
-                    self._insert_unchecked(db, table, [row for _, row, _ in bad], numbers, every)
+                    self._insert_unchecked(db, table, [row for _, row, _ in bad], numbers, every, pack)
         if found := self._faults(conn, rows, pack, refused, every, numbers):
             raise faults.RowsRefused([said for _, said in found], [key for key, _ in found])
         return numbers
@@ -381,7 +503,8 @@ class SqliteStore(ByWords, ByName, Stored):
         self._insert_groups(db, rows, pack, groups or {}, refuted)
         note(db, {
             "node_fts_lines": str(len(searchable)), "chunk_fts_lines": str(len(chunks)), "longest_name": str(max((len(n) for n, _ in names), default=0)),
-            "fingerprint": fingerprint, "pack": f"{pack.name}@{pack.version}", "content_hash": content_hash(db.connection())})
+            "fingerprint": fingerprint, "pack": f"{pack.name}@{pack.version}", "layout_version": STORE_LAYOUT_VERSION,
+            "content_hash": content_hash(db.connection())})
 
     @staticmethod
     def _insert_groups(db: Writing, rows: Rows, pack: Pack, groups: Mapping[str, Collection[str]], refuted: Collection[str]) -> None:
@@ -406,27 +529,79 @@ class SqliteStore(ByWords, ByName, Stored):
         return int(known.get("group_rows", 0)), int(known.get("groups", 0)), int(known.get("group_members", 0))
 
     def rows_with_words(self, words: Collection[str]) -> dict[str, int]:
+        from collections import Counter
+        import peewee as pw
+        from kagkit.adapters.store.built_tables import GROUP_WORD
+        from kagkit.adapters.store.opened import ask_chunked
+
+        gw: Any = GROUP_WORD
+        counts: Counter[str] = Counter()
         with self._read() as conn:
-            return {r[0]: r[1] for r in conn.execute(
-                "SELECT word, count(*) FROM group_word WHERE word IN (SELECT value FROM json_each(?)) GROUP BY word", (json.dumps(sorted(words)),))}
+            for word, cnt in ask_chunked(
+                conn,
+                sorted(set(words)),
+                lambda chunk: gw.select(gw.word, pw.fn.COUNT(pw.SQL("*"))).where(gw.word.in_(chunk)).group_by(gw.word),
+            ):
+                counts[str(word)] += int(cnt)
+        return dict(counts)
 
     def groups_with_words(self, words: Collection[str]) -> dict[str, tuple[int, dict[str, int]]]:
+        import peewee as pw
+        from kagkit.adapters.store.built_tables import GROUP_MEMBER, GROUP_SIZE, GROUP_WORD
+        from kagkit.adapters.store.opened import ask_chunked
+
+        gw: Any = GROUP_WORD
+        gm: Any = GROUP_MEMBER
+        gs: Any = GROUP_SIZE
         found: dict[str, tuple[int, dict[str, int]]] = {}
         with self._read() as conn:
-            for word, group, members, size in conn.execute(
-                "SELECT w.word, m.grp, count(*), s.members FROM group_word w JOIN group_member m ON m.no = w.no JOIN group_size s ON s.grp = m.grp"
-                " WHERE w.word IN (SELECT value FROM json_each(?)) GROUP BY w.word, m.grp", (json.dumps(sorted(words)),)):
-                found.setdefault(group, (size, {}))[1][word] = members
+            for word, group, members, size in ask_chunked(
+                conn,
+                sorted(set(words)),
+                lambda chunk: (
+                    gw.select(gw.word, gm.grp, pw.fn.COUNT(pw.SQL("*")), gs.members)
+                    .join(gm, on=gm.no == gw.no)
+                    .join(gs, on=gs.grp == gm.grp)
+                    .where(gw.word.in_(chunk))
+                    .group_by(gw.word, gm.grp)
+                ),
+            ):
+                found.setdefault(str(group), (int(size), {}))[1][str(word)] = int(members)
         return found
 
     def members_of(self, groups: Collection[str], words: Collection[str]) -> dict[str, dict[str, tuple[int, frozenset[str]]]]:
+        from kagkit.adapters.store.built_tables import GROUP_MEMBER, GROUP_ROW, GROUP_WORD
+        from kagkit.adapters.store.opened import ask_chunked, chunk_limit, chunks_of
+
+        gw: Any = GROUP_WORD
+        gm: Any = GROUP_MEMBER
+        gr: Any = GROUP_ROW
         found: dict[str, dict[str, tuple[int, frozenset[str]]]] = {g: {} for g in groups}
+        word_set = set(words)
         with self._read() as conn:
-            for group, member, size, held in conn.execute(
-                "SELECT m.grp, r.id, r.words, (SELECT json_group_array(w.word) FROM group_word w WHERE w.no = m.no AND w.word IN (SELECT value FROM json_each(?)))"
-                " FROM group_member m JOIN group_row r ON r.no = m.no WHERE m.grp IN (SELECT value FROM json_each(?))",
-                (json.dumps(sorted(words)), json.dumps(sorted(groups)))):
-                found[group][member] = size, frozenset(json.loads(held))
+            rows = ask_chunked(
+                conn,
+                sorted(set(groups)),
+                lambda chunk: (
+                    gm.select(gm.grp, gr.no, gr.id, gr.words)
+                    .join(gr, on=gr.no == gm.no)
+                    .where(gm.grp.in_(chunk))
+                ),
+            )
+            matched_words: dict[int, set[str]] = {}
+            if rows and word_set:
+                nos = sorted({int(no) for _, no, _, _ in rows})
+                half = max(1, chunk_limit(conn, 250, reserve=10) // 2)
+                for word_chunk in chunks_of(sorted(word_set), half):
+                    for no, word in ask_chunked(
+                        conn,
+                        nos,
+                        lambda chunk: gw.select(gw.no, gw.word).where(gw.no.in_(chunk), gw.word.in_(word_chunk)),
+                        size=half,
+                    ):
+                        matched_words.setdefault(int(no), set()).add(str(word))
+            for group, no, member, size in rows:
+                found[str(group)][str(member)] = int(size), frozenset(matched_words.get(int(no), ()))
         return found
 
 class _Trial:
@@ -481,4 +656,17 @@ def refusal_of(rows: Rows, pack: Pack, uids: Mapping[Any, int]) -> faults.RowsRe
 def faults_of(rows: Rows, pack: Pack) -> list[str]:
     """Every rule that these rows break, in sentences."""
     found = refusal_of(rows, pack, {})
+    return [] if found is None else list(found.every)
+
+
+def validate_store_rows(pack: Pack, rows: Rows, uids: Mapping[Any, int]) -> list[str]:
+    """Ensures `pack` schema builds on SQLite, then returns any pack-rule faults in `rows` without raising on them."""
+    from contextlib import closing
+
+    from kagkit.adapters.store.rows import Writing
+
+    with closing(sqlite3.connect(":memory:", isolation_level=None)) as conn:
+        conn.execute("PRAGMA foreign_keys = ON")
+        SqliteStore._make_tables(Writing(conn), pack)
+    found = refusal_of(rows, pack, uids)
     return [] if found is None else list(found.every)

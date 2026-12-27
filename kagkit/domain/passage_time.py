@@ -19,7 +19,7 @@ Line = dict[str, Any]
 Document = tuple[str, str]  # source, document
 Times = tuple[str | None, str | None]  # first put in, text last changed
 
-DATES_OF_PASSAGES = frozenset({"sqldump-5"})  # the formats whose files tell when a passage was put in
+DATES_OF_PASSAGES = frozenset({"sqldump-5", "sqldump-6"})  # the formats whose files tell when a passage was put in
 GONE = "gone:"  # the document, and the passage when it did not go with all of it; `updated_at` is when it went
 UNKNOWN: Times = (None, None)
 _MOVES = ("line", "line_end", "said")  # of a place: they change with the text above it

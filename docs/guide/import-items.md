@@ -75,6 +75,7 @@ a trial: nothing was written
 new: 3 item(s), 2 relation(s); of these 2 only in the imported list
 there already: 0 item(s), 0 relation(s)
 not taken over: 0
+reviews in the file: 2 = 1 that hold and are not taken + 1 that do not hold + 0 not used
 reviews that do not hold: 1
   line 15: method charge: its review lacks by, on, reason, saw
 whole reviews in the file: 1 by backend lead; not taken, so nothing is confirmed. A person can take them in a terminal: uv run scripts/import_items.py ../shop/old-wiki.json --apply --with-reviews --kb ../team-wiki/kb
@@ -106,6 +107,9 @@ uv run scripts/import_items.py ../shop/old-wiki.json --apply --with-reviews --kb
 ## 무엇이 확인된 것이 되나
 
 - 4번에서 받은 검토만 셉니다. `review`의 다섯 칸이 모두 있고 `saw`가 지금 코드와 같아야 합니다. 나머지는 `미확인`입니다.
+- 파일에 든 검토는 하나도 빠짐없이 셉니다. `reviews in the file` = 받은 수(4번을 하기 전에는 받을 수 있는 수) + 맞지 않는 수 + 쓰지 않는 수입니다. 뒤의 둘은 까닭과 함께 보여 주고, `--all`을 붙이면 줄마다 보입니다.
+- 코드를 읽어 저장한 행은 검토를 받지 않습니다. 까닭은 `already certain from the code`(코드로 이미 확실함)입니다. 여기서 이미 검토했거나 확인된 행도 그대로 둡니다.
+- 이미 있는 `미확인` 행(전에 가져온 것, 손으로 적은 것)은, 파일과 같은 내용이고 `saw`의 바로 그 줄을 근거로 두고 있으면 4번에서 그 검토를 받습니다. 행의 내용은 고치지 않습니다.
 - 옮겨 온 함수 호출은 AI가 검토해서 확인할 수 없습니다. `map.py`가 코드에서 같은 호출을 찾으면 도구가 찾은 것으로 바뀝니다. 찾지 못하면 사람이 확인합니다.
 - 코드 줄이 없는 항목은 요약에 `only in the imported list`(옮겨 온 목록에만 있음)가 붙고 늘 `미확인`입니다.
 - 함수 호출은 근거로 든 줄에 그 호출이 보여야 확인된 것이 됩니다.

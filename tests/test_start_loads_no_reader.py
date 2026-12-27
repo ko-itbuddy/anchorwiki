@@ -15,7 +15,7 @@ READERS = (
     "kagkit.adapters.analyzer.python_ast",
     "kagkit.adapters.analyzer.regex_rules",
     "kagkit.adapters.call_graph",
-    "kagkit.adapters.db_schema",
+    "kagkit.application.db_schema_uc",
     "kagkit.adapters.evidence.code_adapter",
     "kagkit.adapters.route_map",
     "kagkit.adapters.table_access",

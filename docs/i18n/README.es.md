@@ -101,7 +101,7 @@ anc log ask --when 7d
 anc log share <id> --to @team-lessons
 ```
 
-Registra correcciones y fallos repetidos automáticamente, impide la autoaprobación (revisión independiente o `confirm` humano), avisa si el archivo cambió después y propone ajustes con `--corrects`. Ver [Registro de trabajo y lecciones (EN)](../guide/en/work-log.md).
+Registra correcciones y fallos repetidos automáticamente, impide la autoaprobación (revisión independiente o `confirm` humano), y avisa si el archivo cambió después. Las lecciones que el usuario escribió o confirmó no se anulan sin sus propias palabras (`--corrects` con `--said`). Ver [Registro de trabajo y lecciones (EN)](../guide/en/work-log.md).
 
 ## Comparativa con otras herramientas
 

@@ -17,6 +17,7 @@ from kagkit.adapters.system.change_time import changed_ns
 from kagkit.adapters.codec.on_disk import files_in
 from kagkit.adapters.store.rows import Writing
 from kagkit.adapters.store.stored_text import unquoted
+from kagkit.adapters.store.subtypes import hydrate
 from kagkit.domain.model import Rows
 from kagkit.domain.table_files import path_of, table_of
 
@@ -49,8 +50,33 @@ class LogRows:
 
     def nodes(self, ids: Iterable[str]) -> dict[str, dict[str, Any]]:
         """The rows with these ids; `attrs` holds their fields."""
-        query_of = lambda some: _NODE.select(_NODE.c.id, _NODE.c.type, _NODE.c.confidence, _NODE.c.attrs_json).where(_NODE.c.id.in_(some))
-        return {str(n["id"]): {**n, "attrs": json.loads(n["attrs_json"] or "{}")} for n in self._by_key(query_of, ids)}
+        keys = sorted(set(ids))
+        if not keys:
+            return {}
+        with unquoted(self._path), closing(sqlite3.connect(self._path)) as conn:
+            cols = {str(r[1]) for r in conn.execute("PRAGMA table_info(node)").fetchall()}
+            writer = Writing(conn)
+            if "attrs_json" in cols:
+                result: dict[str, dict[str, Any]] = {}
+                for some in pw.chunked(keys, AT_ONCE):
+                    query = _NODE.select(_NODE.c.id, _NODE.c.type, _NODE.c.confidence, _NODE.c.attrs_json).where(_NODE.c.id.in_(some))
+                    cursor = writer.execute(query)
+                    names = [column[0] for column in cursor.description]
+                    for row in cursor.fetchall():
+                        n = dict(zip(names, row))
+                        result[str(n["id"])] = {**n, "attrs": json.loads(n["attrs_json"] or "{}")}
+                return result
+            uid_rows: list[tuple[int, dict[str, Any]]] = []
+            for some in pw.chunked(keys, AT_ONCE):
+                query = _NODE.select(_NODE.c.uid, _NODE.c.id, _NODE.c.type, _NODE.c.confidence).where(_NODE.c.id.in_(some))
+                cursor = writer.execute(query)
+                names = [column[0] for column in cursor.description]
+                for row in cursor.fetchall():
+                    n = dict(zip(names, row))
+                    uid_rows.append((int(n.pop("uid")), n))
+            if uid_rows:
+                hydrate(conn, "node", uid_rows)
+            return {str(n["id"]): {**n, "attrs": json.loads(n["attrs_json"] or "{}")} for _, n in uid_rows}
 
     def reviews(self, row_keys: Iterable[str]) -> Rows:
         found = Rows.empty()
@@ -87,14 +113,24 @@ def states(folder: Path) -> dict[str, list[int]]:
     return {p.name: _state_of(p) for p in sorted(folder.glob("*.md")) if p.is_file()}
 
 
-def keep_seen(kb_dir: Path, folder: Path, before: Mapping[str, list[int]], rows: Path, left_out: Mapping[str, list[int]]) -> None:
-    """After an index: every day that did not change meanwhile, with the numbers of the lines that were left out."""
+def keep_seen(kb_dir: Path, folder: Path, before: Mapping[str, list[int]], rows: Path, left_out: Mapping[str, list[int]],
+              lessons: Mapping[str, str]) -> None:
+    """After an index: every day that did not change meanwhile, with the numbers of the lines that were left out. `lessons`: source of lessons -> the
+    state of its files as they were read."""
     days = {day: [state, left_out.get(day, [])] for day, state in states(folder).items() if before.get(day) == state}
     file = kb_dir / SEEN
     file.parent.mkdir(exist_ok=True)
     new = file.with_suffix(".tmp")
-    new.write_text(json.dumps({"rows": _nodes(rows), "days": days}), encoding="utf-8")
+    new.write_text(json.dumps({"rows": _nodes(rows), "days": days, "lessons": dict(lessons)}), encoding="utf-8")
     new.replace(file)
+
+
+def lessons_read(kb_dir: Path) -> dict[str, str]:
+    """Source of lessons -> the state of its files when an index of this computer read them last."""
+    try:
+        return {str(name): str(state) for name, state in json.loads((kb_dir / SEEN).read_text(encoding="utf-8"))["lessons"].items()}
+    except (OSError, ValueError, TypeError, AttributeError, KeyError):
+        return {}
 
 
 def _nodes(rows: Path) -> dict[str, list[int]]:

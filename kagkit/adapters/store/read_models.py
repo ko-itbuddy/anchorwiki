@@ -10,9 +10,13 @@ from typing import Any
 import peewee as pw
 
 from kagkit.adapters.store import built_tables as built
-from kagkit.domain.model import INT_COLUMNS, SIDE_SPECS, TABLE_ORDER, every_column
+from kagkit.domain.model import INT_COLUMNS, JSON_COLUMNS, SIDE_SPECS, TABLE_ORDER, every_column
 
 _NUMBERS = frozenset({"uid", "elsewhere", *INT_COLUMNS})
+
+
+def stored_columns(table: str) -> tuple[str, ...]:
+    return tuple(c for c in every_column(table) if c not in JSON_COLUMNS)
 
 
 def _seen(table: str, *columns: str) -> Any:
@@ -20,14 +24,16 @@ def _seen(table: str, *columns: str) -> Any:
     return type(table, (pw.Model,), {**held, "Meta": type("Meta", (), {"table_name": table, "legacy_table_names": False, "primary_key": False})})
 
 
-# By the name in `TABLE_SPECS`; where the stored rows hold numbers it is a view. `cols` gives the columns that a row has outside.
-VIEW: dict[str, Any] = {table: _seen(table, "uid", *every_column(table)) for table in TABLE_ORDER}
+# By the name in `TABLE_SPECS`; where the stored rows hold numbers it is a view. `cols` gives the normalized columns on the core view.
+VIEW: dict[str, Any] = {table: _seen(table, "uid", *stored_columns(table)) for table in TABLE_ORDER}
 NODE, CHUNK = VIEW["node"], VIEW["chunk"]
+CHUNK_LOCATOR: Any = _seen("chunk_locator", "chunk_uid", "doc_id", "path")
 ITEM: Any = _seen("item", "uid", "row_key")
 ROW_TIME: Any = _seen("row_time", "uid", "created_at", "updated_at", "elsewhere")
 NOTE: Any = _seen("note", *SIDE_SPECS["note"][0])
 DUMP_FILE: Any = _seen("dump_file", "name", "size", "mtime_ns", "ctime_ns", "inode", "blob", "seen_ns")
-REFUSED_ROW: Any = _seen("refused_row", "tbl", "held", "uid", "reason")
+REFUSED_ROW: Any = _seen("refused_row", "tbl", "row_key", "seq", "uid", "reason")
+REFUSED_ROW_FIELD: Any = _seen("refused_row_field", "tbl", "row_key", "seq", "field", "val_type", "val_text", "val_int", "val_real")
 SCHEMA: Any = _seen("sqlite_schema", "type", "name", "sql")  # what SQLite itself says of a file
 
 # The models that a build writes through, as any type: the stubs of Peewee know no column of them.
@@ -52,5 +58,5 @@ CHUNK_FTS_KEY: Any = built.CHUNK_FTS_KEY
 
 
 def cols(table: str) -> list[Any]:
-    """The columns of a row in the order in which a caller gets them."""
-    return [getattr(VIEW[table], c) for c in every_column(table)]
+    """The core columns of a table/view (excludes `*_json`, hydrated from normalized child tables)."""
+    return [getattr(VIEW[table], c) for c in stored_columns(table)]

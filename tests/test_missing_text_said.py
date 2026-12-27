@@ -18,6 +18,7 @@ import tests  # noqa: E402,F401 - settings of its own
 from kagkit.application.missing_text_uc import missing_in  # noqa: E402
 from kagkit.domain.answer_schema import build_answer_packet, render_answer_markdown  # noqa: E402
 from kagkit.domain.not_seen import FOLDER_AWAY, MissingTexts, WithoutText  # noqa: E402
+from kagkit.domain.shell_words import quoted  # noqa: E402
 from kagkit.ports.rows import Tried  # noqa: E402
 from tests.test_missing_text import piece  # noqa: E402
 
@@ -36,7 +37,7 @@ class SaidTest(unittest.TestCase):
     def test_the_sentence_says_how_many_of_what_why_and_one_command(self) -> None:
         self.assertEqual(self.MISSING.sentence("my kb"), (
             "answers may miss something: 9 passage(s) have no text on this computer, so nothing here searches or checks what they say: "
-            "code 3, docs 6 (its folder is not on this computer). Read the originals again: uv run scripts/ingest.py --kb 'my kb'"))
+            f"code 3, docs 6 (its folder is not on this computer). Read the originals again: uv run scripts/ingest.py --kb {quoted('my kb')}"))
         self.assertEqual(self.MISSING.in_korean("kb"), (
             "**빠진 것이 있을 수 있습니다: 이 컴퓨터에 원문이 없는 구절 9개는 찾지 못했습니다 (9 passages have no text here and were not searched).** "
             "`code` 3개, `docs` 6개 (소스의 폴더가 이 컴퓨터에 없음). 원본 다시 읽기: `uv run scripts/ingest.py --kb kb`"))

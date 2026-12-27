@@ -9,6 +9,7 @@ from typing import Any
 
 from kagkit.application.running_uc import NOTHING_BESIDE
 from kagkit.application.source_dates_uc import Cited, chunk_as_cited
+from kagkit.application.findings import read_ahead
 from kagkit.application.wiki_reads import SoFar, Wiki
 from kagkit.domain.addresses import address_note
 from kagkit.domain.answer_schema import NO_REASON, grade_badge
@@ -61,6 +62,8 @@ def lines_of_what_is_missing(so_far: SoFar, related: bool) -> list[str]:
     if out.missing:
         parts_of = {w: f" (only in parts: {', '.join(found)})" for w, found in out.only_parts.items()}
         lines.append(f"not in this knowledge base: {', '.join(w + parts_of.get(w, '') for w in out.missing)}")
+    if out.nowhere:
+        lines.append(f"words of the question that stand nowhere here: {', '.join(out.nowhere)}")
     return lines + [f"searched {in_text(w)}" for w in out.widened]
 
 
@@ -85,8 +88,27 @@ class ResultText:
             elif kind == "chunks":
                 found += [chunk_as_cited(ch, self._wiki.sources) for ch in items[:PASSAGES]]
             elif kind == "sources":
+                self._wiki.passages.read(s["id"] for s in items)
                 found += [ev for s in items for ev in self._behind(s)]
+        self._read_marks(results)
+        places = [(str(ev["row_key"]), int(ev["seq"])) for ev in found]
+        read_ahead(self._wiki.drift, places)
+        self._wiki.read_newer(found)
         return found
+
+    def _read_marks(self, results: Sequence[Row]) -> None:
+        """What stands beside each row, passage and relation that is written out, read together."""
+        keys: list[str] = []
+        for data in results:
+            kind, items = data.get("kind"), data.get("items", [])
+            if kind in ("nodes", "graph"):
+                keys += [format_row_key("node", (n["id"],)) for n in items]
+            elif kind == "chunks":
+                keys += [str(ch["chunk_id"]) for ch in items]
+            elif kind == "sources":
+                keys += [str(s.get("row_key") or s["id"]) for s in items]
+            keys += [f"edge:{e['src']}|{e['rel']}|{e['dst']}" for e in (items if kind == "edges" else data.get("edges", ()))]
+        read_ahead(self._marks, keys)
 
     def _behind(self, excerpt: Row) -> list[Row]:
         if excerpt["id"] in self._wiki.passages:

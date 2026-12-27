@@ -5,8 +5,9 @@ from __future__ import annotations
 import sys
 from collections.abc import Mapping, Sequence
 from pathlib import Path
+from typing import Any
 
-from kagkit.adapters.git_merge import StoppedMerge
+from kagkit.adapters.git_merge import NoMerge, StoppedMerge, TornRow, apply_commit_takes, find_torn_rows, plan_commit_takes
 from kagkit.application.move_rest_uc import NEED_LOOK
 from kagkit.domain.redaction import mask_values
 from kagkit.domain.row_merge import OURS, SIDES, THEIRS, Part, Row, differences, join, unknown_answers
@@ -18,10 +19,10 @@ from scripts import _wiring
 def _parse_take(values: Sequence[str]) -> dict[str, str]:
     chosen: dict[str, str] = {}
     for value in values:
-        key, _, side = value.rpartition("=")
-        if not key or side not in SIDES:
-            raise ValueError(f"--take wants <row_key>=ours or <row_key>=theirs, got {value!r}")
-        if chosen.setdefault(key, side) != side:
+        key, _, target = value.rpartition("=")
+        if not key or not target:
+            raise ValueError(f"--take wants <row_key>=ours, <row_key>=theirs, or <row_key>=<commit>, got {value!r}")
+        if chosen.setdefault(key, target) != target:
             raise ValueError(f"two answers for one row: {key}")
     return chosen
 
@@ -59,11 +60,85 @@ def refuse_settings_in_conflict(kb: str) -> None:
         raise ValueError("kb.toml itself is in conflict: put it right by hand first, then run this again")
 
 
+def _torn_diff_cols(states: Sequence[tuple[str, Mapping[str, Any]]]) -> list[str]:
+    if len(states) >= 2:
+        keys = list(dict.fromkeys(k for _, d in states for k in d))
+        diff = [k for k in keys if len({str(d.get(k)) for _, d in states}) > 1]
+        if diff:
+            return diff
+    return [k for k, v in states[0][1].items() if v not in (None, "", "{}")] if states else []
+
+
+def _say_torn(kb: str, torn: Sequence[TornRow], chosen: Mapping[str, str] | None = None) -> None:
+    for item in torn:
+        print(mask_values(one_line(f"open: {item.key}")))
+        print(f"  {mask_values(one_line(item.problem))}")
+        cols = _torn_diff_cols(item.states)
+        for sha, data in item.states:
+            detail = _shown(dict(data), cols) if cols else ""
+            print(f"    {sha[:12]}: {detail}" if detail else f"    whole in: {sha[:12]}")
+    print(f"nothing written: {len(torn)} open torn row(s).")
+    if all(len(item.commits) == 1 for item in torn):
+        takes = {**dict(chosen or {}), **{item.key: item.commits[0][:12] for item in torn}}
+        print(f"to restore each whole row from its commit, {_command(kb, takes)}")
+    elif len(torn) == 1 and len(torn[0].commits) >= 2:
+        item = torn[0]
+        print("multiple whole states exist; choose one commit:")
+        for sha in item.commits:
+            print(f"to take {sha[:12]}, {_command(kb, {**dict(chosen or {}), item.key: sha[:12]})}")
+    elif any(len(item.commits) >= 2 for item in torn):
+        print("multiple whole states exist for at least one row; choose a commit for each with --take '<row_key>=<commit>'.")
+    else:
+        print("supply --take '<row_key>=<commit>' with a commit that holds each row whole.")
+
+
+def _merge_from_commits(ctx: _wiring.KBContext, chosen: Mapping[str, str], apply: bool) -> int:
+    folder = str(ctx.kb_dir)
+    files, open_torn, summary, refused = plan_commit_takes(
+        ctx.kb_dir,
+        ctx.cfg.codec,
+        lambda: _wiring.codec_apart(ctx),
+        chosen,
+        guard=ctx.peers.refuse if ctx.peers is not None else None,
+        personal=ctx.cfg.personal,
+    )
+    if open_torn:
+        _say_torn(folder, open_torn, chosen)
+        return NEED_LOOK
+    if refused:
+        print(f"FAIL migrate --merge: nothing was written ({len(refused)} error(s)):", file=sys.stderr)
+        for line in refused:
+            print(mask_values(one_line(line)), file=sys.stderr)
+        return 1
+    for line in summary:
+        print(line)
+    if not apply:
+        print(f"preview migrate --merge: nothing is open and nothing was written. To write it, {_command(folder, chosen, apply=True)}")
+        return 0
+    kept = apply_commit_takes(ctx.kb_dir, ctx.codec, files, ctx.clock.now())
+    print("ok migrate --merge applied")
+    print(f"the files of before: {one_line(kept)}")
+    return _checked(folder)
+
+
 def merge(ctx: _wiring.KBContext, take: Sequence[str], apply: bool) -> int:
     chosen = _parse_take(take)
     folder = str(ctx.kb_dir)
-    stopped = StoppedMerge(
-        ctx.kb_dir, ctx.cfg.codec, lambda: _wiring.codec_apart(ctx))
+    if any(value not in SIDES for value in chosen.values()):
+        if ctx.cfg.codec != "sqldump-6":
+            bad = next(f"{k}={v}" for k, v in chosen.items() if v not in SIDES)
+            raise ValueError(f"--take wants <row_key>=ours or <row_key>=theirs, got {bad!r}")
+        if any(value in SIDES for value in chosen.values()):
+            raise ValueError("--take cannot mix ours/theirs with commit hashes")
+        return _merge_from_commits(ctx, chosen, apply)
+    try:
+        stopped = StoppedMerge(
+            ctx.kb_dir, ctx.cfg.codec, lambda: _wiring.codec_apart(ctx))
+    except NoMerge:
+        if not chosen and (torn := find_torn_rows(ctx.kb_dir, ctx.cfg.codec)):
+            _say_torn(folder, torn)
+            return NEED_LOOK
+        raise
     bases, ours, theirs = stopped.sides()
     joined = join(bases, ours, theirs, chosen)
     print(f"{OURS}: the branch you are on, {stopped.commits[OURS][:12]}. {THEIRS}: the branch that comes in, {stopped.commits[THEIRS][:12]}.")
@@ -95,10 +170,16 @@ def merge(ctx: _wiring.KBContext, take: Sequence[str], apply: bool) -> int:
         print("ok migrate --merge applied")
         print(f"the files of before: {one_line(kept)}")
     code = _checked(folder)
-    print(f"to end the merge, run this{in_powershell(folder)}: git -C {quoted(folder)} add -A dumps")
-    if others := stopped.unmerged():
-        print(f"git still has a conflict in {one_line(', '.join(others))}: put that right too")
-    print(f"then: git -C {quoted(folder)} commit --no-edit")
+    if stopped.committed:
+        print(f"to save the resolved merge, run this{in_powershell(folder)}: git -C {quoted(folder)} add -A dumps")
+        if others := stopped.unmerged():
+            print(f"git still has a conflict in {one_line(', '.join(others))}: put that right too")
+        print(f"then: git -C {quoted(folder)} commit -m \"resolve merge of dumps\"")
+    else:
+        print(f"to end the merge, run this{in_powershell(folder)}: git -C {quoted(folder)} add -A dumps")
+        if others := stopped.unmerged():
+            print(f"git still has a conflict in {one_line(', '.join(others))}: put that right too")
+        print(f"then: git -C {quoted(folder)} commit --no-edit")
     return code
 
 

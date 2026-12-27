@@ -15,6 +15,7 @@ from pathlib import Path
 from unittest import mock
 
 import tests  # noqa: F401 - settings of its own
+from kagkit.adapters.moved_mark import put_mark
 from kagkit.adapters.clock import SystemClock
 from kagkit.adapters.codec.sqldump import SqlDumpCodec
 from kagkit.adapters.pack_toml import TomlPackLoader
@@ -23,7 +24,7 @@ from kagkit.adapters.store.living_codec import LivingCodec
 from kagkit.adapters.vcs import auto_pull
 from kagkit.adapters.vcs.git_env import run_git
 from kagkit.ports.rows import Why
-from scripts import answer, query
+from scripts import answer, query, update
 
 ROOT = Path(__file__).resolve().parents[1]
 KB_TOML = 'pack = "packs/code-repo"\nstore = "sqlite"\ncodec = "sqldump-5"\ncache = "sqlite-cache"\n'
@@ -64,10 +65,10 @@ def _edge(src: str, rel: str, dst: str) -> dict[str, str]:
     return {"src": src, "rel": rel, "dst": dst, "origin": "agent", "confidence": "heuristic"}
 
 
-def _write_rows(kb: Path, nodes: list[dict[str, str]], edges: Sequence[dict[str, str]] = ()) -> None:
+def _write_rows(kb: Path, nodes: list[dict[str, str]], edges: Sequence[dict[str, str]] = (), form: str = "sqldump-5") -> None:
     pack = TomlPackLoader().load(str(ROOT / "packs" / "code-repo"))
     clock = SystemClock()
-    codec = LivingCodec(SqlDumpCodec("sqldump-5", clock=clock), RowsFirst(lambda: None, pack), clock)
+    codec = LivingCodec(SqlDumpCodec(form, clock=clock), RowsFirst(lambda: None, pack), clock)
     dumps = str(kb / "dumps")
     with codec.change(dumps) as unit:
         if nodes:
@@ -79,14 +80,14 @@ def _write_rows(kb: Path, nodes: list[dict[str, str]], edges: Sequence[dict[str,
         raise AssertionError(f"failed to write fixture rows: {refused}")
 
 
-def _setup_wiki_repo(top: Path, *, at_root: bool = False, with_sql: bool = False) -> tuple[Path, Path, Path]:
+def _setup_wiki_repo(top: Path, *, at_root: bool = False, with_sql: bool = False, form: str = "sqldump-5") -> tuple[Path, Path, Path]:
     remote = top / "remote.git"
     _git(top, "init", "--bare", "-b", "main", str(remote))
     local = top / "local"
     _git(top, "clone", str(remote), str(local))
     kb = local if at_root else local / "kb"
     (kb / "dumps").mkdir(parents=True, exist_ok=True)
-    (kb / "kb.toml").write_text(KB_TOML, encoding="utf-8")
+    (kb / "kb.toml").write_text(KB_TOML.replace("sqldump-5", form), encoding="utf-8")
     (kb / ".gitignore").write_text(".state/\nkb.db\nkb.db-*\n", encoding="utf-8")
     if with_sql:
         _write_rows(
@@ -96,9 +97,10 @@ def _setup_wiki_repo(top: Path, *, at_root: bool = False, with_sql: bool = False
                 _node("fn.app/a.py::run", "run", "Runs alpha.", node_type="function"),
             ],
             [_edge("fn.app/a.py::run", "implements", "rule.alpha")],
+            form,
         )
     else:
-        (kb / "dumps" / "note.txt").write_text("v1\n", encoding="utf-8")
+        (kb / "dumps" / "note.sql").write_text("v1\n", encoding="utf-8")
     _git(local, "add", ".")
     _git(local, "commit", "-m", "init")
     _git(local, "push", "-u", "origin", "main")
@@ -117,6 +119,17 @@ def _commit_and_push(peer: Path, message: str) -> str:
 def _fetch(local: Path) -> str:
     _git(local, "fetch", "origin")
     return "refs/remotes/origin/main"
+
+
+def _write_source(kb: Path, folder: str) -> None:
+    pack = TomlPackLoader().load(str(ROOT / "packs" / "code-repo"))
+    clock = SystemClock()
+    codec = LivingCodec(SqlDumpCodec("sqldump-5", clock=clock), RowsFirst(lambda: None, pack), clock)
+    with codec.change(str(kb / "dumps")) as unit:
+        unit.put("source", [{"name": "private", "kind": "doc", "location": folder, "main_branch": "main", "settings_json": "{}"}])
+        refused = unit.keep(Why(whole=True))
+    if refused:
+        raise AssertionError(f"failed to write fixture rows: {refused}")
 
 
 class AutoPullTest(unittest.TestCase):
@@ -154,11 +167,42 @@ class AutoPullTest(unittest.TestCase):
         self.assertEqual(_git(local, "rev-parse", "HEAD"), expected)
         self.assertFalse(marker.exists(), "git hooks must never run during auto-pull")
 
+    def test_the_rows_of_the_new_format_are_read_before_they_are_pulled(self) -> None:
+        _, local, peer = _setup_wiki_repo(self.top, with_sql=True, form="sqldump-6")
+        kb = local / "kb"
+        auto_pull.set_auto_pull(kb, True)
+        _write_rows(peer / "kb", [_node("rule.beta", "Beta rule", "Added beta policy.")], form="sqldump-6")
+        expected = _commit_and_push(peer, "add beta")
+        res = auto_pull.try_auto_pull(local, kb, _fetch(local))
+        self.assertTrue(res.pulled, res.note)
+        self.assertEqual(_git(local, "rev-parse", "HEAD"), expected)
+
+        nodes = peer / "kb" / "dumps" / "node.sql"  # the item goes, what is written of it in other files stays
+        nodes.write_bytes(b"".join(line for line in nodes.read_bytes().splitlines(keepends=True) if b"rule.beta" not in line))
+        _commit_and_push(peer, "half an item")
+        res = auto_pull.try_auto_pull(local, kb, _fetch(local))
+        self.assertFalse(res.pulled, res.note)
+        self.assertIn("orphan", res.note)
+        self.assertEqual(_git(local, "rev-parse", "HEAD"), expected)
+
+    def test_a_folder_that_the_wiki_was_moved_out_of_is_not_pulled_and_says_so(self) -> None:
+        _, local, peer = _setup_wiki_repo(self.top, with_sql=True)
+        kb = local / "kb"
+        auto_pull.set_auto_pull(kb, True)
+        put_mark(kb, self.top / "new" / "kb")
+        _write_rows(peer / "kb", [_node("rule.beta", "Beta rule", "Added beta policy.")])
+        _commit_and_push(peer, "add beta")
+        tracking, before = _fetch(local), _git(local, "rev-parse", "HEAD")
+        res = auto_pull.try_auto_pull(local, kb, tracking)
+        self.assertFalse(res.pulled)
+        self.assertIn(f"auto-pull skipped: this wiki was moved to {self.top / 'new' / 'kb'}", res.note)
+        self.assertEqual(_git(local, "rev-parse", "HEAD"), before)
+
     def test_refuses_dirty_ahead_detached_and_in_progress_merge(self) -> None:
         _, local, peer = _setup_wiki_repo(self.top)
         kb = local / "kb"
         auto_pull.set_auto_pull(kb, True)
-        (peer / "kb" / "dumps" / "note.txt").write_text("v2\n", encoding="utf-8")
+        (peer / "kb" / "dumps" / "note.sql").write_text("v2\n", encoding="utf-8")
         _commit_and_push(peer, "update")
         tracking = _fetch(local)
         before = _git(local, "rev-parse", "HEAD")
@@ -276,6 +320,37 @@ class AutoPullTest(unittest.TestCase):
         self.assertEqual(_git(local, "rev-parse", "HEAD"), commit_a)
         self.assertIn(commit_a[:8], res.note)
 
+    def test_a_link_among_the_rows_is_not_taken(self) -> None:
+        _, local, peer = _setup_wiki_repo(self.top, with_sql=True)
+        kb = local / "kb"
+        auto_pull.set_auto_pull(kb, True)
+        before = _git(local, "rev-parse", "HEAD")
+        blob = _git(peer, "hash-object", "-w", "kb/kb.toml")
+        _git(peer, "update-index", "--add", "--cacheinfo", f"120000,{blob},kb/dumps/linked.sql")
+        _git(peer, "commit", "-m", "a link")
+        _git(peer, "push")
+        res = auto_pull.try_auto_pull(local, kb, _fetch(local), validate=lambda _: None)
+        self.assertFalse(res.pulled)
+        self.assertIn("not a regular file", res.note)
+        self.assertEqual(_git(local, "rev-parse", "HEAD"), before)
+
+    def test_a_source_that_comes_with_a_pull_is_not_read_before_the_user_accepts_it(self) -> None:
+        _, local, peer = _setup_wiki_repo(self.top, with_sql=True)
+        kb = local / "kb"
+        auto_pull.set_auto_pull(kb, True)
+        private = self.top / "private"
+        private.mkdir()
+        (private / "diary.md").write_text("# Diary\n\nZebrafish.\n", encoding="utf-8")
+        _write_source(peer / "kb", str(private))
+        _commit_and_push(peer, "add a source")
+        for again in (False, True):
+            with self.subTest(again=again):
+                out, err = io.StringIO(), io.StringIO()
+                with redirect_stdout(out), redirect_stderr(err):
+                    self.assertEqual(update.main(["--kb", str(kb)]), 4, out.getvalue() + err.getvalue())
+                self.assertEqual("the new rows are already here" in err.getvalue(), not again, err.getvalue())
+                self.assertEqual(_git(local, "status", "--porcelain"), "", "nothing of the new source was written")
+
     def test_config_round_trips_newline_and_quotes(self) -> None:
         weird = '/tmp/wiki-"one"\nsecond'
         auto_pull._write_enabled({weird})
@@ -315,6 +390,26 @@ class AutoPullTest(unittest.TestCase):
         packet = json.loads(out.getvalue())
         self.assertIn("rule.quasar", {row["id"] for row in packet["facts"]})
         self.assertIn(sha_quasar[:8], err.getvalue())
+
+    def test_allows_questions_jsonl_and_refuses_gitattributes(self) -> None:
+        _, local, peer = _setup_wiki_repo(self.top, with_sql=True)
+        kb = local / "kb"
+        auto_pull.set_auto_pull(kb, True)
+
+        (peer / "kb" / "questions.jsonl").write_text('{"q":"alpha","expect":["rule.alpha"]}\n', encoding="utf-8")
+        allowed = _commit_and_push(peer, "add questions file")
+        res = auto_pull.try_auto_pull(local, kb, _fetch(local))
+        self.assertTrue(res.pulled, res.note)
+        self.assertEqual(_git(local, "rev-parse", "HEAD"), allowed)
+        self.assertTrue((kb / "questions.jsonl").exists())
+
+        (peer / "kb" / ".gitattributes").write_text("* text=auto\n", encoding="utf-8")
+        _commit_and_push(peer, "add gitattributes beside kb.toml")
+        res = auto_pull.try_auto_pull(local, kb, _fetch(local), validate=lambda _: None)
+        self.assertFalse(res.pulled)
+        self.assertIn("outside kb/dumps/", res.note)
+        self.assertEqual(_git(local, "rev-parse", "HEAD"), allowed)
+        self.assertFalse((kb / ".gitattributes").exists())
 
     def test_run_git_allows_diff_without_duplicate_fixed_options(self) -> None:
         _, local, _ = _setup_wiki_repo(self.top)

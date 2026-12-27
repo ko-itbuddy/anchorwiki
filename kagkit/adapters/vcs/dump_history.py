@@ -65,15 +65,6 @@ class GitDumpHistory:
         args = ["log", "--reverse", "--topo-order", "--format=%x01%H %cI %P", "--full-history", "--parents", head, "--", "."]
         return [(commit, from_printed(at), tuple(parents)) for commit, at, *parents in map(str.split, self._lines(args))]
 
-    def now(self) -> Iterator[DumpLine]:
-        """See `RecordHistory`."""
-        for name, path in files_in(self.dump_dir).items():
-            if path.is_symlink():
-                raise ValueError(f"{path.name} is a link; a dump must be a file of its own")
-            for raw in path.read_bytes().split(b"\n"):
-                if raw.strip():
-                    yield DumpLine(table_of(name), _plain(raw).decode("utf-8", "replace"))
-
     def authors(self, table: str) -> dict[str, str]:
         """See `RecordHistory`."""
         try:

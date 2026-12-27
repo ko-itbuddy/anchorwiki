@@ -8,6 +8,7 @@ import sqlite3
 import tempfile
 from pathlib import Path
 
+from kagkit.adapters.cache.former_files import clear_former_files
 from kagkit.adapters.cache.kept_facts import KeptFacts
 from kagkit.adapters.cache.passing_folder import remove_left
 from kagkit.adapters.cache.view_cache import FolderViewCache
@@ -45,7 +46,7 @@ class KeptCopies:
             done.append(ANSWERS)
         try:
             # One file for all KBs of the user; what another one loses is read again from its originals.
-            if (self.base / "cache.db").exists():
+            if (self.base / "cache-2.db").exists():
                 from kagkit.adapters.cache.sqlite_cache import SqliteSourceCache  # it loads Peewee
 
                 if SqliteSourceCache(self.base).purge():
@@ -57,6 +58,10 @@ class KeptCopies:
         if not left and not building:
             self._remember(state)
         return done, left
+
+    def clear_former(self) -> list[str]:
+        """The files that 0.8.3 keeps of this wiki, for a command that says that a text is gone. Returns what may still hold one."""
+        return [f"the file {path} of version 0.8.3" for path in clear_former_files(self.base, self._views.rows_folder_of_all())]
 
     def _remember(self, state: str) -> None:
         """A failure only means that the next command clears once more."""

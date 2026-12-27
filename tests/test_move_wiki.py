@@ -11,13 +11,14 @@ from pathlib import Path
 from unittest import mock
 
 import tests  # noqa: F401  (settings of the test run)
+from kagkit.adapters.moved_mark import MovedAway, put_mark
 from kagkit.adapters.peers import list_file, read_identity, write_list
 from kagkit.domain.peers import ListedKB
 from kagkit.application.move_wiki_uc import differences
 from kagkit.domain.removal import Deletions
 from kagkit.domain.model import Rows
 from kagkit.domain.publicity import Seen
-from scripts import add_source, delete, ingest, init, migrate, move_wiki, record, review
+from scripts import add_source, build, check, delete, ingest, init, log, migrate, move_wiki, peers, query, record, review, update
 from scripts._wiring import load_kb_context
 from scripts.move_wiki import new_place
 from tests import sourced
@@ -278,6 +279,76 @@ class Moving(unittest.TestCase):
         self.assertEqual(code, 1, out)
         self.assertIn("two external packs share the name", out)
         self.assertFalse(new.exists())
+
+    # ---- the mark in the old folder
+
+    def calls(self, script, *args: str) -> tuple[int, str]:
+        code, out, err = run(script.main, *args)
+        return code, out + err
+
+    def test_the_old_folder_is_marked_and_nothing_else_in_it_changes(self) -> None:
+        self.fill()
+        git(self.old, "init", "-b", "main")
+        git(self.old, "add", "-A")
+        before, new = files(self.old), self.tmp / "moved" / "kb"
+        code, out = self.move(new, "--apply")
+        self.assertEqual(code, 0, out)
+        mark = self.old / ".state" / "moved-to"
+        self.assertEqual(mark.read_text(encoding="utf-8"), f"{new}\n")
+        self.assertIn(f"marked as moved: {mark}. The mark is for this computer only and git leaves it out", out)
+        self.assertEqual(files(self.old), before)
+        self.assertNotIn(".state", git(self.old, "status", "--porcelain"))
+        self.assertFalse((new / ".state" / "moved-to").exists())
+        for script, words in ((check, ()), (query, ("kept",)), (review, ("next",))):
+            with self.subTest(script.__name__):
+                self.assertIn(f"WARN this wiki was moved to {new}", self.calls(script, *words, "--kb", str(self.old))[1])
+        row = ("concept", "--json", '{"key": "k", "phrase": "k", "confidence": "heuristic"}')
+        for script, words in ((record, row), (update, ()), (build, ()), (delete, ("node:decision.kept", "--reason", "r", "--apply")),
+                              (peers, ("name", "--name", "other")), (log, ("add", "done", "[x] y"))):
+            with self.subTest(script.__name__):
+                code, said = self.calls(script, *words, "--kb", str(self.old))
+                self.assertEqual(code, 1, said)
+                self.assertIn(f"this wiki was moved to {new}", said)
+                self.assertIn("--use-again", said)
+        self.assertEqual(files(self.old), before)
+        self.assertEqual(self.calls(record, *row, "--kb", str(new))[0], 0, "the new one takes writes")
+        self.assertIn("can be changed again", self.ok(move_wiki, "--kb", str(self.old), "--use-again"))
+        self.assertFalse(mark.exists())
+        self.ok(record, *row, "--kb", str(self.old))
+        self.assertIn("has no mark", self.ok(move_wiki, "--kb", str(self.old), "--use-again"))
+
+    def test_a_write_that_no_command_line_stops_is_stopped_by_the_lock(self) -> None:
+        ctx = load_kb_context(str(self.old), sources="skip")
+        put_mark(self.old, self.tmp / "elsewhere")
+        with self.assertRaisesRegex(MovedAway, "is its old folder; nothing was changed"), ctx.codec.change(str(ctx.dump_dir)):
+            self.fail("the write began")
+        with ctx.codec.look(str(ctx.dump_dir)) as look:
+            look.everything()
+        self.assertIn("no knowledge base is there now", self.calls(build, "--kb", str(self.old))[1])
+        put_mark(self.old, self.old)  # moved there and back again by hand
+        with ctx.codec.change(str(ctx.dump_dir)):
+            pass
+
+    def test_no_mark_where_git_would_take_it_along(self) -> None:
+        git(self.old, "init", "-b", "main")
+        (self.old / ".gitignore").write_text("kb.db\nkb.db-*\n", encoding="utf-8")
+        new = self.tmp / "moved" / "kb"
+        self.assertIn("add the line .state/ to", self.move(new)[1])
+        code, out = self.move(new, "--apply")
+        self.assertEqual(code, 0, out)
+        self.assertIn("note move_wiki the old folder has no mark", out)
+        self.assertFalse((self.old / ".state" / "moved-to").exists())
+
+    def test_a_mark_that_came_through_git_counts_for_nothing(self) -> None:
+        put_mark(self.old, self.tmp / "of-somebody-else")
+        git(self.old, "init", "-b", "main")
+        git(self.old, "add", "-f", ".state/moved-to")
+        for script in (check, build):
+            with self.subTest(script.__name__):
+                code, said = self.calls(script, "--kb", str(self.old))
+                self.assertEqual(code, 1, said)
+                self.assertNotIn("of-somebody-else", said)
+                self.assertIn("git tracks files in the .state folder", said)
 
 
 if __name__ == "__main__":

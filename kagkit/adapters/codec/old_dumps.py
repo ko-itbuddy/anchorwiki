@@ -24,20 +24,23 @@ from kagkit.adapters.codec.sqldump import (
 )
 from kagkit.adapters.vcs.git_env import run_git
 from kagkit.adapters.vcs.state_folder import STATE, ignored
-from kagkit.domain import table_parts
-from kagkit.domain.model import SIDE_SPECS, TABLE_SPECS, DumpLine, local_columns, normalize_row
+from kagkit.domain import table_parts, tsid
+from kagkit.domain.model import JSON_COLUMNS, OPTIONAL_COLUMNS, SIDE_SPECS, TABLE_ORDER, TABLE_SPECS, DumpLine, local_columns, normalize_row
+from kagkit.domain.removal import Content
 from kagkit.domain.row_time import line_problem
 from kagkit.domain.row_uids import COLUMN as UID
 from kagkit.domain.stale_note import note_problem
-from kagkit.domain.table_files import by_table, digits_of, in_git, name_of, path_of, staged_as
+from kagkit.domain.table_files import by_table, digits_of, in_git, name_of, path_of, staged_as, table_of
 from kagkit.domain.table_parts import laid_out
+from kagkit.domain.validator import holds_too_large
 
 _TWELVE: tuple[str, ...] = (
     "source", "node", "edge", "evidence", "chunk", "chunk_node", "concept", "concept_rel", "term", "node_concept", "review", "schema_migration",
 )
 _NUMBERED: tuple[str, ...] = (*_TWELVE, "former_name", "row_time", "note", "deleted_row")
 TABLES: dict[str, tuple[str, ...]] = {
-    "sqldump-2": _TWELVE, "sqldump-3": (*_TWELVE, "row_time", "note", "deleted_row"), "sqldump-4": _NUMBERED, "sqldump-5": _NUMBERED,
+    "sqldump-2": _TWELVE, "sqldump-3": (*_TWELVE, "row_time", "note", "deleted_row"),
+    "sqldump-4": _NUMBERED, "sqldump-5": _NUMBERED, "sqldump-6": _NUMBERED,
 }
 _ATTRIBUTES = ".gitattributes"
 _BOM = b"\xef\xbb\xbf"
@@ -61,9 +64,10 @@ def _read_line(table: str, text: str, local: tuple[str, ...] = ()) -> tuple[dict
             raise ValueError(problem)
     else:
         columns = TABLE_SPECS[table][0]
+        allowed = set(columns) | set(OPTIONAL_COLUMNS.get(table, ()))
         if missing := [column for column in columns if column not in row]:
             raise ValueError(f"column {missing[0]} is missing")
-        if set(row) - set(columns):
+        if set(row) - allowed:
             raise ValueError(f"it has a column that the table {table} does not have")
         normalize_row(table, row)
     refuse_newer(table, row)
@@ -151,6 +155,41 @@ def _tree(folder: Path) -> dict[str, bytes]:
     return {path.relative_to(folder).as_posix(): path.read_bytes() for path in sorted(folder.rglob("*")) if path.is_file()}
 
 
+def _inside(table: str, column: str, value: Any) -> Any:
+    """What a column says: JSON is read, and what is empty there says as much as an empty object."""
+    if column in JSON_COLUMNS:
+        return json.loads(value or "{}") if isinstance(value, str) or value is None else value
+    if table == deleted.TABLE and column == "moves":
+        return json.loads(value or "[]")
+    if table == deleted.TABLE and column == "content":
+        return json.loads(Content.read(value).to_json())
+    return value
+
+
+def _as_text(value: Any) -> str:
+    """1, 1.0 and true are three values here, as they are in JSON."""
+    return json.dumps(value, sort_keys=True)
+
+
+def _given_back(table: str, row: Mapping[str, Any]) -> dict[str, Any]:
+    """The row as the files of the newest format give it back, when it stands there alone."""
+    from kagkit.adapters.codec import sqldump6
+
+    number = tsid.to_text(1)
+    if table in TABLE_SPECS:
+        files = sqldump6.encode_tables({table: [row]}, {table: [number]})
+    elif table == "row_time":
+        files = sqldump6.encode_tables({}, {}, times=[row])
+    elif table == "note":
+        files = sqldump6.encode_tables({}, {}, notes=[{**row, UID: number}])
+    else:
+        files = sqldump6.encode_tables({}, {}, deleted_lines=[{**row, UID: number}])
+    found = sqldump6.parse_files(files, strict=True, uids={})[0]
+    if len(found.get(table, ())) != 1:
+        raise ValueError("the row is not there")
+    return found[table][0]
+
+
 class OldWiki:
     """One KB on this disk while it moves. `codec` is the one of the new format."""
 
@@ -168,6 +207,21 @@ class OldWiki:
         leaves them."""
         if not self.dumps.is_dir():
             return []
+        if old == "sqldump-6":
+            from kagkit.adapters.codec.sqldump6 import is_sqldump6_table
+
+            found = []
+            for path in self.dumps.iterdir():
+                if path.name == _ATTRIBUTES and path.is_file() and not path.is_symlink():
+                    continue
+                parts = is_sqldump6_table(path.name) and path.is_dir() and not is_link(path) and all(
+                    name_of(f"{path.name}/{part.name}") and part.is_file() and not part.is_symlink() for part in path.iterdir())
+                if parts:
+                    continue
+                tbl = table_of(path.name.removesuffix(".sql")) if path.name.endswith(".sql") else ""
+                if path.is_symlink() or not path.is_file() or not tbl or not is_sqldump6_table(tbl):
+                    found.append(path.name)
+            return sorted(found)
         known = {*map(path_of, TABLES[old]), _ATTRIBUTES}
         found = []
         for path in self.dumps.iterdir():
@@ -182,6 +236,35 @@ class OldWiki:
         return _files(self.dumps)
 
     def lines(self, form: str, files: Mapping[str, bytes], repair: bool = True) -> list[DumpLine]:
+        if form == "sqldump-6":
+            from kagkit.adapters.codec import sqldump6
+            from kagkit.domain import tsid
+
+            uid_map: dict[str, list[int]] = {}
+            parsed, errs = sqldump6.parse_files(files, strict=False, uids=uid_map)
+            out: list[DumpLine] = []
+            for err in errs:
+                if err == "empty input":
+                    continue
+                err_name, sep, rest = err.partition(".sql:")
+                line_part, sep2, msg = rest.partition(":")
+                if sep and sep2 and err_name and not any(ch.isspace() or ch == ":" for ch in err_name) and line_part.isascii() and line_part.isdigit():
+                    out.append(DumpLine(table_of(err_name), int(line_part), None, None, msg.lstrip(), "", "", err_name))
+                else:
+                    out.append(DumpLine("node", 0, None, None, err, "", "", ""))
+            for table in TABLES[form]:
+                items = parsed.get(table, ())
+                nums = uid_map.get(table, ())
+                for idx, row in enumerate(items, 1):
+                    if table == "row_time":
+                        uid_txt: str | None = None
+                    elif table in TABLE_SPECS:
+                        uid_txt = tsid.to_text(nums[idx - 1]) if idx - 1 < len(nums) else None
+                    else:
+                        raw_u = row.pop(UID, None)
+                        uid_txt = str(raw_u) if raw_u is not None else None
+                    out.append(DumpLine(table, idx, row, uid_txt, "", "", "", table))
+            return out
         return read_lines(files, TABLES[form], repair, form)
 
     def rows(self, form: str, files: dict[str, bytes]) -> Rows_:
@@ -189,15 +272,61 @@ class OldWiki:
         tables = _parse_files(files, TABLES[form], strict=True, uids={}, dump_format=form)[0]
         return {table: items for table, items in tables.items() if table not in SIDE_SPECS}
 
+    def is_format(self, form: str, files: Mapping[str, bytes]) -> bool:
+        if form == "sqldump-6":
+            from kagkit.adapters.codec import sqldump6
+
+            return sqldump6.has_sqldump6_files(files)
+        return any(map(digits_of, files))
+
+    def encode_all(
+        self,
+        form: str,
+        rows_by_table: Mapping[str, list[dict[str, Any]]],
+        uids_by_table: Mapping[str, list[str]],
+        *,
+        times: list[dict[str, Any]] = [],
+        notes: list[dict[str, Any]] = [],
+        deleted_lines: list[dict[str, Any]] = [],
+    ) -> dict[str, bytes]:
+        if form == "sqldump-6":
+            from kagkit.adapters.codec import sqldump6
+
+            return sqldump6.encode_tables(rows_by_table, uids_by_table, times=times, notes=notes, deleted_lines=deleted_lines)
+        out: dict[str, bytes] = {}
+        for table in TABLE_ORDER:
+            items = rows_by_table.get(table, [])
+            if not items and table == "former_name":
+                continue
+            out[table] = self.encode(form, table, [{**r, UID: u} for r, u in zip(items, uids_by_table.get(table, []), strict=True)])
+        if times:
+            out["row_time"] = self.encode(form, "row_time", times)
+        if notes:
+            out["note"] = self.encode(form, "note", notes)
+        if deleted_lines:
+            out["deleted_row"] = self.encode(form, "deleted_row", deleted_lines)
+        return out
+
     def encode(self, form: str, table: str, rows: list[dict[str, Any]]) -> bytes:
         """The file of this format, one with numbers, with these rows in this order; each has its number under `uid`."""
+        if form == "sqldump-6":
+            from kagkit.adapters.codec import sqldump6
+
+            if table in SIDE_SPECS:
+                return sqldump6.encode_tables(
+                    {}, {},
+                    times=rows if table == "row_time" else (),
+                    notes=rows if table == "note" else (),
+                    deleted_lines=rows if table == "deleted_row" else (),
+                ).get(table, b"")
+            return sqldump6.encode_tables({table: rows}, {table: [r[UID] for r in rows]}).get(table, b"")
         columns = SIDE_SPECS[table][0] if table in SIDE_SPECS else TABLE_SPECS[table][0]
         columns = tuple(column for column in columns if column not in local_columns(form, table))
         if table != "row_time":  # the one table whose lines have no number
             columns = (*columns, UID)
         return "".join(f"{line}\n" for line in _encoded(table, columns, rows)).encode("utf-8")
 
-    def exchange(self, form: str, changed: Mapping[str, bytes], check: Callable[[dict[str, bytes], list[str]], None]) -> None:
+    def exchange(self, form: str, changed: Mapping[str, bytes | None], check: Callable[[dict[str, bytes], list[str]], None]) -> None:
         """Stage the new files of `changed` (place of the one file of a table -> content), hand `check` all of them as they read from the disk,
         then exchange. `form`: their format; where it has parts, a large table is laid out in them, also one that did not change.
 
@@ -207,7 +336,8 @@ class OldWiki:
         self.dumps.mkdir(parents=True, exist_ok=True)
         new: dict[str, bytes | None] = dict(changed)
         for path, data in {**{path_of(name): data for name, data in self.files().items()}, **changed}.items():
-            new |= self._in_parts(form, path, data)
+            if data is not None:
+                new |= self._in_parts(form, path, data)
         ours = {staged_as(path) for path, content in new.items() if content is not None}
 
         def looked_at(journal: Path) -> None:
@@ -225,7 +355,13 @@ class OldWiki:
         if digits_of(table) or len(data) <= table_parts.LIMIT:
             return {}
         lines = data.decode("utf-8").removesuffix("\n").split("\n")
-        files = laid_out(table, ((parse_line(line, table), line) for line in lines), 0, form)
+        if form == "sqldump-6":
+            from kagkit.adapters.codec import sqldump6
+
+            parse = sqldump6.parse_insert
+        else:
+            parse = parse_line
+        files = laid_out(table, ((parse(line, table), line) for line in lines), 0, form)
         if table in files:
             return {}
         return {path: None, **{path_of(name): "".join(f"{line}\n" for line in some).encode("utf-8") for name, some in files.items()}}
@@ -267,6 +403,28 @@ class OldWiki:
             start = at = at + 2
         return found
 
+    def can_hold(self, form: str, table: str, row: Mapping[str, Any]) -> str:
+        """Why the row would not come back from the files of `form` as it is, without a word of what stands in it, or ""."""
+        if form != "sqldump-6":
+            return ""
+        beside = {UID, *local_columns(form, table)}  # what no file of that format says
+        was = {column: value for column, value in row.items() if column not in beside}
+        cannot = f"a column holds a value that {form} cannot store"
+        try:
+            held = {column: _inside(table, column, value) for column, value in was.items()}
+        except ValueError:
+            return cannot
+        if wrong := next((c for c in sorted(JSON_COLUMNS) if c in held and not isinstance(held[c], dict)), ""):
+            return f"{wrong} must be a JSON object for {form}"
+        if wrong := next((c for c in sorted(held) if holds_too_large(held[c])), ""):
+            return f"{wrong} holds a number that does not fit in 64 bits, so {form} cannot store it"
+        try:
+            given = _given_back(table, was)
+        except (ValueError, TypeError, KeyError, OverflowError):
+            return cannot
+        wrong = next((c for c, value in held.items() if _as_text(_inside(table, c, given.get(c))) != _as_text(value)), "")
+        return f"{wrong} holds a value that {form} would change" if wrong else ""
+
     def as_line(self, table: str, row: Mapping[str, Any]) -> DumpLine:
         """The line that the older format writes for this row, as it is read back."""
         columns = SIDE_SPECS[table][0] if table in SIDE_SPECS else TABLE_SPECS[table][0]
@@ -274,7 +432,11 @@ class OldWiki:
             written = next(iter(_encoded(table, columns, [dict(row)])))
         except (ValueError, TypeError, KeyError):
             return DumpLine(table, 1, None, problem="a column holds what it cannot hold")
-        return read_lines({table: written.encode("utf-8", "replace")}, (table,), repair=False)[0]
+        line = read_lines({table: written.encode("utf-8", "replace")}, (table,), repair=False)[0]
+        if not line.problem and line.row is not None and self._codec.dump_format == "sqldump-6":
+            if prob := self.can_hold("sqldump-6", table, line.row):
+                return DumpLine(table, 1, None, problem=prob)
+        return line
 
     def proposal(self, table: str, text: str) -> dict[str, Any] | None:
         """The one row that begins with `text`, in the last commit in which this file could be read. None where git has none."""

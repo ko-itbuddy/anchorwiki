@@ -346,7 +346,8 @@ _ONLY_BY_COMMAND = (
 )
 
 # The user's own lists: their knowledge bases and whom they trust, what may be read and searched, which one answers.
-_LISTS = frozenset({"knowledge-bases.toml", "trusted-folders.txt", "search-folders.txt", "defaults.toml", "work-log.toml", "auto-pull.toml", "auto-commit.toml", "lesson-places.json"})
+_LISTS = frozenset({"knowledge-bases.toml", "trusted-folders.txt", "search-folders.txt", "defaults.toml", "work-log.toml", "auto-pull.toml", "auto-commit.toml", "auto-repair.toml", "waiting-for-trust.txt", "lesson-places.json", "lesson-places-apart.json"})
+_OUR_NAMES = _LISTS - {"defaults.toml", "work-log.toml"}  # ours alone, so refused wherever such a file lies; the two others are common
 _COPIERS = frozenset({"cp", "install", "rsync", "ln", "copy-item", "copy", "cpi"})
 
 # The hook of the check, and the file with what a person answered.
@@ -514,9 +515,12 @@ def _whole(path: str) -> str:
 
 
 def _is_own_list(path: str) -> bool:
-    """One of the user's lists, or a star that takes one along."""
+    """One of the user's lists, or a star that takes one along. Without a star, a name that is ours counts wherever it lies."""
     folder, _, name = path.strip().strip("'\"").replace("\\", "/").rpartition("/")
-    return len(name) < 256 and any(fnmatch.fnmatch(one, name.lower()) for one in _LISTS) and _is_settings_folder(folder)
+    name = name.lower()
+    if name in _OUR_NAMES or name in _LISTS and any("anchorwiki" in part for part in folder.lower().split("/")[-2:]):
+        return True
+    return len(name) < 256 and any(fnmatch.fnmatch(one, name) for one in _LISTS) and _is_settings_folder(folder)
 
 
 def _changes_a_list(done: str, to: list[str], changed: set[str]) -> bool:

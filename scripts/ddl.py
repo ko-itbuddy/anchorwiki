@@ -14,7 +14,8 @@ The code of a source is tied to its database by a `binding` row with the base `d
 linked by its name alone. A class that names no table gets the default name of Spring Boot or
 Laravel, unless the source sets another rule. What did not change since the last run is not read again.
 `--touched-by` follows requests, routes and calls from a function (a name or a node id) to the
-tables, and prints the file and line behind every step.
+tables, and prints the file and line behind every step. A design screen (its title or id) starts at the code
+that draws it, so one path holds design, screen code, API and table.
 
 Without one (a preview; writes nothing):
   uv run --extra ddl scripts/ddl.py --source <name>=<dir>[,group=<g>][,schema=<s>][,dialect=<d>] [--json]
@@ -313,11 +314,11 @@ def kb_main(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
 @closes_snapshots("ddl")
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Tables in SQL definition files, and the code that uses them.")
-    add_kb_option(parser, preview=True, what="KB folder, or a name on your list; without it the tables are only printed")
+    add_kb_option(parser, preview=True, what="KB folder, or a name on your list; without it the tables are only printed", reads=True)
     parser.add_argument("--source", action="append", default=[], metavar="NAME[=DIR[,group=G][,schema=S][,dialect=D]]")
     parser.add_argument("--dry-run", action="store_true", help="with --kb: show the counts, write nothing")
     parser.add_argument("--full", action="store_true", help="with --kb: read again what did not change")
-    parser.add_argument("--touched-by", metavar="FUNCTION", help="with --kb: the tables a function reaches, step by step")
+    parser.add_argument("--touched-by", metavar="FUNCTION", help="with --kb: the tables a function or a design screen reaches, step by step")
     parser.add_argument("--json", action="store_true", help="print JSON")
     args = parser.parse_args(argv)
     if args.kb:

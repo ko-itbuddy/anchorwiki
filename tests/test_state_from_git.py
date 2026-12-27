@@ -192,7 +192,7 @@ class TestJournal(Case):
     def test_of_an_archive_it_is_named_and_asked_about_once(self) -> None:
         self.plant()
         said = self.refused()
-        for part in (str(self.journal), "(node)", "scripts/trust.py", "delete that folder"):
+        for part in (str(self.journal), "(node)", " trust --kb ", "delete that folder"):
             self.assertIn(part, said)
         asked = journal_question(self.kb)
         assert asked is not None

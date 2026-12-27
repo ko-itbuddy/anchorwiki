@@ -221,11 +221,11 @@ def _uninstall(home: Path) -> int:
             shim.unlink()
             print(f"ok deleted {shim}")
         left = [_delete_version(f) for f in sorted((home / "versions").iterdir())]
-        if not any(left):
-            shutil.rmtree(home)
-            print(f"ok deleted {home}")
-            if not any(home.parent.iterdir()):
-                home.parent.rmdir()
+    if not any(left):
+        shutil.rmtree(home)
+        print(f"ok deleted {home}")
+        if not any(home.parent.iterdir()):
+            home.parent.rmdir()
     for line in filter(None, left):
         print(line)
     print("Left as they are: your knowledge bases, the settings in ~/.config/anchorwiki, the cache in ~/.cache/kag-harness,")

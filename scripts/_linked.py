@@ -3,19 +3,21 @@
 from __future__ import annotations
 
 import sys
-from collections.abc import Collection, Mapping
+from collections.abc import Collection, Mapping, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from kagkit.adapters.cache.passing_folder import passing_folder
 from kagkit.adapters.program import as_commands_for
 from kagkit.adapters.questions_file import QUESTIONS_FILE, QuestionsFile
-from kagkit.application.hygiene_uc import LACKS, linking
-from kagkit.application.linked_uc import ASKED_MOST, as_if_reviewed, places_found, sharing_a_word, with_answers, words_nowhere
+from kagkit.application.hygiene_uc import LACKS, asks_for_links, is_record, linking
+from kagkit.application.linked_uc import ASKED_MOST, as_if_reviewed, items_by_words, places_found, sharing_a_word, with_answers, words_nowhere
 from kagkit.application.words_uc import waiting_words
+from kagkit.domain.alignment import content_words
 from kagkit.domain.derived import is_searchable
 from kagkit.domain.model import Rows
 from kagkit.domain.redaction import mask_values
+from kagkit.domain.row_uids import Key
 from kagkit.domain.shell_words import in_powershell, quoted
 from kagkit.domain.told import one_line
 from scripts._wiring import REPO_ROOT, make_evidence_adapters, make_view
@@ -27,6 +29,13 @@ if TYPE_CHECKING:
 NOT_FIRST = 6  # the exit code: the row is stored, and its question finds another one first
 WAITS = 7  # the exit code: the row is stored, and its question finds it first once a review has passed its words
 IDS_SHOWN = 5
+NOT_LINKED = 2  # nothing is written: a neighbour, everyday words or a question is missing
+_WAY = {  # what a node lacks -> (the option of a call, the part of a line of `many`) that gives it
+    LACKS[1]: ("--say '<a word people use for it>; <another>'", '"say": "<a word people use for it>; <another>"'),
+    LACKS[2]: ("--ask '<a question that it answers, from one who does not know its name>'", '"ask": "<that question>"'),
+}
+
+Written = tuple[int, str, Mapping[str, str], bool]  # line, node id, what was said of it, whether it is stored for the first time
 
 
 def questions_of(ctx: KBContext) -> KeptQuestions:
@@ -67,7 +76,7 @@ def linked_lines(ctx: KBContext, rows: Rows) -> list[str]:
     if found.lacking:
         counts = ", ".join(f"{lack} {n}" for lack in LACKS if (n := sum(lack in lacks for lacks in found.lacking.values())))
         out.append(f"NOTE linked: {len(found.lacking)} of {found.written} items written by hand are not linked, "
-                   f"items taken over by import_items.py counted too ({counts}): {_some(list(found.lacking))}")
+                   f"items taken over by import_items.py and read_documents.py counted too ({counts}): {_some(list(found.lacking))}")
     if found.waiting:
         out.append(f"NOTE linked: {len(found.waiting)} of {found.written} items written by hand wait only for the review of their words: "
                    f"{_review_command(ctx, found.waiting[:IDS_SHOWN])}" + (", then the same for the others" if len(found.waiting) > IDS_SHOWN else ""))
@@ -89,6 +98,63 @@ def _review_command(ctx: KBContext, ids: Collection[str]) -> str:
     return as_commands_for(REPO_ROOT, command) + in_powershell(*ids)
 
 
+def refusals(ctx: KBContext, rows: Rows, uids: Mapping[Key, int], written: Sequence[Written], parts: bool) -> tuple[dict[int, str], int]:
+    """Why a new node written by hand may not be stored: line -> why, and the exit code. One that is stored already is
+    written again whatever it lacks. `rows` are those the write would leave, nothing of it kept yet. `parts`: said with
+    the parts of a line of `many`, not with the options of a call."""
+    first_time = {node for _, node, _, is_new in written if is_new}
+    asked = [{"question": said["ask"], "expected": [node], "first": True, **({"alone": said["alone"]} if said.get("alone") else {})}
+             for _, node, said, _ in written if said.get("ask")]
+    # A question kept under a new id is left from a row that is gone: it does not count for this one.
+    kept = [q for q in questions_of(ctx).read() if not first_time & set(q["expected"])]
+    lacking = linking(rows, ctx.pack, [*kept, *asked]).lacking
+    out = {}
+    for line, node, _, is_new in written:
+        if is_new and (lacks := [lack for lack in lacking.get(node, ()) if lack != LACKS[-1]]):
+            out[line] = _how_to_link(ctx, rows, uids, node, lacks, parts)
+    if out:
+        return out, NOT_LINKED
+    nodes = {str(n["id"]): n for n in rows.table("node")}
+    new = [(line, node, said["ask"]) for line, node, said, is_new in written
+           if is_new and said.get("ask") and asks_for_links(nodes[node], ctx.pack)]
+    if not new:
+        return {}, 0
+    entries = [{"question": question, "expected": [node], "first": False} for _, node, question in new]
+    for (line, node, question), entry, ids in zip(new, entries, _ask(ctx, rows, entries, uids)):
+        if not entry["first"] and not entry.get("waits"):
+            out[line] = one_line(mask_values(_instead(rows, question, node, ids, nodes, "Nothing was written")))
+    return out, NOT_FIRST if out else 0
+
+
+def _how_to_link(ctx: KBContext, rows: Rows, uids: Mapping[Key, int], node: str, lacks: list[str], parts: bool) -> str:
+    """The one message of a node that would not be linked: what it lacks, and what to add, filled in for it."""
+    row = rows.get("node", (node,)) or {}
+    add = [_neighbour(ctx, rows, uids, row, parts)] if LACKS[0] in lacks else []
+    add += [_WAY[lack][parts] for lack in lacks if lack in _WAY]
+    head = f"{node} ({row.get('label')}) is not stored: {', '.join(lacks)}. Nothing was written. Add to the same {'line' if parts else 'call'}:"
+    return "\n".join([one_line(mask_values(head)), *(f"  {one_line(mask_values(line))}" for line in add)])
+
+
+def _neighbour(ctx: KBContext, rows: Rows, uids: Mapping[Key, int], row: Mapping[str, Any], parts: bool) -> str:
+    """How to give the node a neighbour, with items that the usual search finds for its name and summary."""
+    node = str(row.get("id"))
+    others = {str(n["id"]) for n in rows.table("node") if str(n["id"]) != node and is_searchable(n, ctx.pack) and not is_record(n, ctx.pack)}
+    if not others:
+        first = "because it is the first item of this wiki"
+        return f'"alone": "{first}"' if parts else f"--alone '{first}'"
+    words = content_words(f"{row.get('label') or ''} {row.get('summary') or ''}")
+    with passing_folder("kag-view-") as folder:  # the rows at hand: the built search database may be older, or not there
+        store = make_view(ctx.cfg, ctx.kb_dir, Path(folder))[0]("near")
+        near = [found for found in items_by_words(rows=rows, pack=ctx.pack, uids=uids, store=store, words=words, limit=IDS_SHOWN) if found in others][:3]
+    beside = f" (items found by its words: {', '.join(map(quoted, near))})" if near else ""
+    if parts:
+        return (f'a line of table edge that joins it to an item{beside}: '
+                f'"row": {{"src": "{node}", "rel": "<relation>", "dst": "<id>", ...}}; no relation fits: "alone": "because <why>"')
+    command = f"uv run scripts/record.py relations --between {quoted(node)} '<id>' --kb {quoted(str(ctx.kb_dir))}"
+    return (f"--to '<relation>' '<id>' or --from{beside}; which relation: {as_commands_for(REPO_ROOT, command)}"
+            f"{in_powershell(node)}; no relation fits: --alone 'because <why>'")
+
+
 def ask_and_keep(ctx: KBContext, asked: Mapping[str, tuple[str, str]], words: str = "") -> int:
     """`asked`: node id -> (its question, why it has no relation). Asks these, and the kept ones that share a word with
     what was written (`words` and the names of the asked rows), keeps what came of it, and says it; the exit code."""
@@ -99,6 +165,9 @@ def ask_and_keep(ctx: KBContext, asked: Mapping[str, tuple[str, str]], words: st
     for node, (question, alone) in asked.items():
         if node not in nodes or not is_searchable(nodes[node], ctx.pack):
             _said(f"note record {node} was not asked {question!r}: a search never offers a row like it", to=sys.stderr)
+            continue
+        if is_record(nodes[node], ctx.pack):
+            _said(f"note record {node} was not asked {question!r}: rows of its type are looked up by their fields", to=sys.stderr)
             continue
         new.append({"question": question, "expected": [node], "first": False, **({"alone": alone} if alone else {})})
     written = " ".join([words, *(str(nodes[node]["label"]) for node in asked if node in nodes)])
@@ -143,11 +212,12 @@ def ask_waiting(ctx: KBContext) -> None:
     _say_waiting(ctx, rows, [entry for entry in live if entry.get("waits")], places)
 
 
-def _ask(ctx: KBContext, rows: Rows, live: list[dict[str, Any]]) -> list[list[str]]:
+def _ask(ctx: KBContext, rows: Rows, live: list[dict[str, Any]], uids: Mapping[Key, int] | None = None) -> list[list[str]]:
     """Asks every entry and marks it: `first`, or `waits` when it would be first once a review passed the words of its
     row. The places that the search gives now, for each."""
-    with ctx.codec.look(str(ctx.dump_dir)) as unit:
-        uids = unit.uids()
+    if uids is None:  # a write that is open gives its own
+        with ctx.codec.look(str(ctx.dump_dir)) as unit:
+            uids = unit.uids()
     with passing_folder("kag-view-") as folder:
         stores = make_view(ctx.cfg, ctx.kb_dir, Path(folder))[0]  # as for query.py: a copy of the living database takes in what differs
 
@@ -185,13 +255,18 @@ def _say_place(rows: Rows, entry: Mapping[str, Any], ids: list[str], nodes: Mapp
         return
     if entry.get("waits"):
         return
+    _said("FAIL record " + _instead(rows, question, node, ids, nodes, "The row is stored and marked as not linked"), to=sys.stderr)
+
+
+def _instead(rows: Rows, question: str, node: str, ids: list[str], nodes: Mapping[str, Mapping[str, Any]], so: str) -> str:
+    """What came first where `node` should have, why, and what to do about it. `so`: what that meant for the row."""
     came = f"{ids[0]} ({nodes[ids[0]]['label']}) came first" if ids and ids[0] in nodes else "nothing was found"
     place = f"place {ids.index(node) + 1}" if node in ids else "it was not found"
     nowhere = words_nowhere(rows, node, question)
     why = (f"Words of the question that stand nowhere in its name, summary or --say: {', '.join(nowhere)}" if nowhere
            else "Its name, summary or --say holds every word of the question, the other row holds them better")
-    _said(f"FAIL record asked {question!r}: {came}; {node}: {place}. The row is stored and marked as not linked. {why}. "
-          "Write the words of the question into its name or summary and run the same call again", to=sys.stderr)
+    return (f"asked {question!r}: {came}; {node}: {place}. {so}. {why}. "
+            "Write the words of the question into its name or summary and run the same call again")
 
 
 def _say_waiting(ctx: KBContext, rows: Rows, waiting: list[dict[str, Any]], places: list[list[str]]) -> None:

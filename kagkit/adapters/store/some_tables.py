@@ -27,13 +27,48 @@ from kagkit.ports.protocols import Clock
 KNOWN = tuple(COLUMNS)
 
 
+def _v6_wanted(files: dict[str, bytes], tables: tuple[str, ...]) -> dict[str, bytes]:
+    from kagkit.adapters.codec import sqldump6
+
+    wanted_tbls: set[str] = set(tables)
+    if "source" in wanted_tbls:
+        wanted_tbls.add("source_setting")
+    if "node" in wanted_tbls:
+        wanted_tbls.add("node_attr_extra")
+    if "edge" in wanted_tbls:
+        wanted_tbls.add("edge_attr_extra")
+    for parent in ("evidence", "chunk"):
+        if parent in wanted_tbls:
+            wanted_tbls.update({f"{parent}_locator", f"{parent}_locator_extra", f"{parent}_anchor", f"{parent}_anchor_extra"})
+    include_del = set(tables) != {"source"}
+    if include_del:
+        wanted_tbls.add(deletions.TABLE)
+    out: dict[str, bytes] = {}
+    for name, data in files.items():
+        tbl = table_of(name)
+        is_wanted = (
+            tbl in wanted_tbls
+            or ("node" in tables and sqldump6.is_node_subtype(tbl))
+            or ("edge" in tables and sqldump6.is_edge_subtype(tbl))
+            or (include_del and tbl.startswith("deleted_row_"))
+        )
+        if is_wanted:
+            out[name] = data
+        elif not sqldump6.is_sqldump6_table(tbl):
+            out[name] = b""
+    return out
+
+
 def _state(folder: Path, files: dict[str, bytes], tables: tuple[str, ...], dump_format: str) -> DumpState:
     """Where a line of a deletion may hide one of the rows, as after two branches were joined, all files are read. It never hides a source."""
     if any(data for name, data in files.items() if table_of(name) == deletions.TABLE) and set(tables) != {"source"}:
         return state_in(folder, files, KNOWN, dump_format)
-    # A table this program does not know must not go unnoticed; its content is not needed.
-    read = (*tables, deletions.TABLE)
-    wanted = {name: data if table_of(name) in read else b"" for name, data in files.items() if table_of(name) in read or table_of(name) not in KNOWN}
+    if dump_format == "sqldump-6":
+        wanted = _v6_wanted(files, tables)
+    else:
+        # A table this program does not know must not go unnoticed; its content is not needed.
+        read = (*tables, deletions.TABLE)
+        wanted = {name: data if table_of(name) in read else b"" for name, data in files.items() if table_of(name) in read or table_of(name) not in KNOWN}
     numbers: dict[str, list[int]] = {}
     found = _parse_files(wanted, KNOWN, strict=True, uids=numbers, dump_format=dump_format)[0]
     uids = {key_of(table, row): uid for table, items in numbers.items() for row, uid in zip(found[table], items, strict=True)}

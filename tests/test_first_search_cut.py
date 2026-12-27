@@ -20,10 +20,9 @@ from kagkit.adapters.cache import view_cache  # noqa: E402
 from tests.living_codec import WikiCodec  # noqa: E402
 from kagkit.adapters.evidence.code_adapter import CodeEvidenceAdapter  # noqa: E402
 from kagkit.adapters.store.following import FollowingStore, SeededStore  # noqa: E402
-from kagkit.adapters.store.sqlite_store import SqliteStore  # noqa: E402
 from kagkit.application import view_uc  # noqa: E402
 from kagkit.domain.faults import RowsRefused  # noqa: E402
-from kagkit.domain.model import DEFAULT_FORMAT, Rows  # noqa: E402
+from kagkit.domain.model import DEFAULT_FORMAT, DumpFormatError, Rows  # noqa: E402
 from kagkit.domain.row_hash import row_key_for_row  # noqa: E402
 from scripts import _wiring  # noqa: E402
 from test_fresh_read import git  # noqa: E402
@@ -95,16 +94,32 @@ class CutCase(FirstSearchCase):
         self.assertNotEqual(before, after)
         path.write_text("".join(after), encoding="utf-8", newline="\n")
 
+    def numbers_of(self, source: str) -> list[str]:
+        """The row numbers of the passages of a source: the files with the values of a passage name it by them."""
+        text = (self.kb / "dumps" / "chunk.sql").read_text(encoding="utf-8")
+        return [line.rsplit("'", 2)[1] for line in text.splitlines() if f", '{source}', " in line]
+
+    def take_out(self, choose: Callable[[list[str]], int]) -> None:
+        """Takes one passage out by hand: its line, and the lines of the other files that hold values of it."""
+        taken: list[str] = []
+
+        def change(lines: list[str]) -> list[str]:
+            at = choose(lines)
+            taken.append(lines[at].rsplit("'", 2)[1])
+            return lines[:at] + lines[at + 1 :]
+
+        self.by_hand("chunk", change)
+        of_it = f"VALUES ('{taken[0]}', "
+        for path in sorted((self.kb / "dumps").glob("chunk_*.sql")):
+            if of_it in path.read_text(encoding="utf-8"):
+                self.by_hand(path.stem, lambda lines: [line for line in lines if of_it not in line])
+
     def there(self, chunk_id: str) -> bool:
         return any(chunk_id == row.get("chunk_id") for table in self.seen["full"] for row in table)
 
 
-def without_first_chunk(source: str) -> Callable[[list[str]], list[str]]:
-    def change(lines: list[str]) -> list[str]:
-        at = next(i for i, line in enumerate(lines) if f", '{source}', " in line)
-        return lines[:at] + lines[at + 1 :]
-
-    return change
+def first_of(source: str) -> Callable[[list[str]], int]:
+    return lambda lines: next(i for i, line in enumerate(lines) if f", '{source}', " in line)
 
 
 def old_chunk(source: str, confidence: str) -> Callable[[Rows], None]:
@@ -145,7 +160,7 @@ class CutTest(CutCase):
         self.assertEqual(self.cut("settled"), [])
 
     def test_a_chunk_that_was_taken_out_by_hand_comes_back(self) -> None:
-        self.by_hand("chunk", without_first_chunk("app"))
+        self.take_out(first_of("app"))
         self.assertEqual(self.cut("a line less"), ["app"])
 
     def test_a_chunk_that_was_renamed_by_hand_gets_its_id_back(self) -> None:
@@ -158,8 +173,26 @@ class CutTest(CutCase):
         self.assertTrue(self.there(old))
 
     def test_a_place_that_was_edited_by_hand_is_noticed(self) -> None:
-        self.by_hand("chunk", lambda lines: [x.replace('"line":1,', '"line":2,') if ", 'app', " in x else x for x in lines])
+        import json
+
+        def move_line(rows: Rows) -> None:
+            one = next(c for c in rows.table("chunk") if c["source"] == "app")
+            loc = json.loads(one["locator_json"])
+            loc["line"] = 2
+            rows.upsert("chunk", {**one, "locator_json": json.dumps(loc)})
+
+        self.edit(move_line)
         self.assertEqual(self.cut("another place"), ["app"])
+
+        of_app = tuple(f"VALUES ('{number}', " for number in self.numbers_of("app"))
+        self.by_hand("chunk_locator", lambda lines: [x.replace(", 1, ", ", 2, ", 1) if any(one in x for one in of_app) else x for x in lines])
+        for keep in (True, False):
+            with self.assertRaises(DumpFormatError) as caught:
+                checked_view(self.kb, keep=keep)
+            said = str(caught.exception)
+            self.assertIn("chunk.sql", said)
+            self.assertIn("chunk_locator.sql", said)
+            self.assertIn("migrate.py --merge", said)
 
     def test_a_reviewed_chunk_stays_only_as_long_as_its_review(self) -> None:
         self.edit(old_chunk("app", "confirmed"))
@@ -201,7 +234,7 @@ class OtherStateTest(CutCase):
         git(self.kb, "add", "-A")
         git(self.kb, "commit", "-qm", "start")
         git(self.kb, "checkout", "-qb", "side")
-        self.by_hand("chunk", without_first_chunk("app"))
+        self.take_out(first_of("app"))
         git(self.kb, "commit", "-qam", "a chunk less")
         self.assertEqual(self.cut("the side branch"), ["app"])
         git(self.kb, "checkout", "-q", "main")
@@ -240,7 +273,7 @@ class OtherStateTest(CutCase):
         self.assertIn("app", self.cut("another commit"))
 
     def test_a_check_that_failed_leaves_no_note(self) -> None:
-        self.by_hand("chunk", without_first_chunk("app"))
+        self.take_out(first_of("app"))
         with mock.patch.object(SeededStore, "rebuild", side_effect=RowsRefused(["wrong"])), \
                 mock.patch.object(FollowingStore, "rebuild", side_effect=RowsRefused(["wrong"])):
             self.assertEqual(checked_view(self.kb, keep=True), {"errors": ["wrong"]})
@@ -257,10 +290,7 @@ class RandomTest(CutCase):
         saved: dict[Path, bytes] = {}
 
         def line_out() -> None:
-            def change(lines: list[str]) -> list[str]:
-                at = rnd.randrange(len(lines))
-                return lines[:at] + lines[at + 1 :]
-            self.by_hand("chunk", change)
+            self.take_out(lambda lines: rnd.randrange(len(lines)))
 
         def review() -> None:
             def change(rows: Rows) -> None:

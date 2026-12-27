@@ -146,7 +146,7 @@ class Following(unittest.TestCase):
 
     def test_a_damaged_living_database_does_not_become_kb_db(self) -> None:
         self.assertTrue(self.build(self.store).ok)
-        living_db = self.cache.rows_folder() / "rows.db"
+        living_db = self.cache.rows_folder() / "rows-2.db"
         was, now = "출고 전".encode(), "입고 후".encode()
         data = living_db.read_bytes()
         self.assertIn(was, data)

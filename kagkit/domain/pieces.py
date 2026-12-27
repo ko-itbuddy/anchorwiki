@@ -4,11 +4,14 @@ A piece is a row of the table `chunk`."""
 
 from __future__ import annotations
 
+from collections import Counter
+
 import json
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from typing import Any
 
 from kagkit.domain.chunking import RawChunk, stable_chunk_id
+from kagkit.domain.doc_formats import extension_of
 from kagkit.domain.model import canonical_json
 from kagkit.domain.pack_schema import ChunkerRule
 from kagkit.domain.path_pattern import path_matches
@@ -16,6 +19,17 @@ from kagkit.domain.personal_data import Settings, find_personal, piece_texts, va
 from kagkit.domain.redaction import Refusal, find_values, is_code_path
 
 Piece = dict[str, Any]
+
+
+def types_no_rule_takes(paths: Iterable[str], globs: Sequence[str], shown: int = 8) -> str:
+    """`.yaml 12, .json 3, no ending 1`: the endings of the files that none of `globs` takes, the most first; "" when there is
+    none. So many endings are named, the rest as one count."""
+    counts = Counter(extension_of(path) or "no ending" for path in paths if not any(path_matches(path, glob) for glob in globs))
+    found = sorted(counts.items(), key=lambda pair: (-pair[1], pair[0]))
+    parts = [f"{ending} {number}" for ending, number in found[:shown]]
+    if rest := found[shown:]:
+        parts.append(f"{len(rest)} more endings {sum(number for _, number in rest)}")
+    return ", ".join(parts)
 
 
 def rule_of(file: str, rules: Iterable[ChunkerRule]) -> ChunkerRule | None:

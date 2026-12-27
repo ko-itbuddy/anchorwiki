@@ -12,6 +12,7 @@ from pathlib import Path
 from unittest import mock
 
 import kagkit.adapters  # noqa: F401  the reader of Markdown
+from kagkit.adapters.codec.sqldump6 import DETAIL_SHA_TABLES, detail_digest
 from kagkit.adapters.pack_toml import TomlPackLoader
 from kagkit.adapters.peers import read_identity, read_list
 from kagkit.application import split_uc
@@ -112,6 +113,9 @@ class MarksTest(SplitCase):
         def digest() -> str:
             return hashlib.sha256(z("hash").encode()).hexdigest()
 
+        def more(said: dict) -> str:  # with a field that no table of the format names: it lies in a file of its own
+            return json.dumps({**said, z("field"): z("fieldvalue")})
+
         rows.upsert("source", {"name": "zzpapers", "kind": "doc", "location": f"../{z('folder')}/{z('folder')}", "main_branch": z("branch"),
                                "settings_json": json.dumps({"repository": {"address": f"https://{z('host')}.example/{z('team')}/{z('repo')}"}, z("key"): z("setting")})})
         stay = [row_of(z("id"), "policy_rule", z("label"), z("summary"), {"doc_id": z("doc"), "section": z("section")}) for _ in range(2)]
@@ -121,8 +125,8 @@ class MarksTest(SplitCase):
         for number, row in enumerate((*stay, *chosen)):
             rows.upsert("node", row)
             rows.upsert("evidence", {
-                "row_key": f"node:{stay[0]['id'] if row['type'] == 'route' else row['id']}", "seq": 7 + number, "kind": "doc", "source": "zzpapers", "anchor_json": json.dumps({"sha256": digest(), "revision": z("rev")}),
-                "locator_json": json.dumps({"doc_id": f"{z('folder')}/{z('doc')}.md", "section": f"{z('head')} > {z('head')}", "paragraph": 9100 + number})})
+                "row_key": f"node:{stay[0]['id'] if row['type'] == 'route' else row['id']}", "seq": 7 + number, "kind": "doc", "source": "zzpapers", "anchor_json": more({"sha256": digest(), "revision": z("rev")}),
+                "locator_json": more({"doc_id": f"{z('folder')}/{z('doc')}.md", "section": f"{z('head')} > {z('head')}", "paragraph": 9100 + number})})
             rows.upsert("review", {
                 "row_key": f"node:{row['id']}", "round": 1, "verdict": "pass", "row_sha256": digest(), "reason": z("reason"),
                 "reviewer_checklist_version": z("list"), "reviewed_at": "2029-05-06T07:08:09+00:00"})
@@ -130,8 +134,8 @@ class MarksTest(SplitCase):
             rows.upsert("concept", {"key": key, "phrase": z("phrase"), "confidence": "heuristic"})
             rows.upsert("term", {"term": z("term"), "concept": key, "origin": "agent", "evidence": z("evidence"), "confidence": "heuristic"})
             rows.upsert("node_concept", {"node_id": row["id"], "concept": key, "evidence": z("evidence"), "confidence": "heuristic"})
-            rows.upsert("chunk", {"chunk_id": z("chunk"), "source": "zzpapers", "locator_json": json.dumps({"doc_id": z("doc"), "section": z("head"), "paragraph": 1}),
-                                  "anchor_json": json.dumps({"sha256": digest()}), "parent_id": None, "text": z("text")})
+            rows.upsert("chunk", {"chunk_id": z("chunk"), "source": "zzpapers", "locator_json": more({"doc_id": z("doc"), "section": z("head"), "paragraph": 1}),
+                                  "anchor_json": more({"sha256": digest()}), "parent_id": None, "text": z("text")})
             rows.upsert("chunk_node", {"chunk_id": rows.table("chunk")[-1]["chunk_id"], "node_id": row["id"], "origin": "agent", "confidence": "heuristic"})
             rows.upsert("former_name", {"name": z("former"), "node": row["id"]})
         rows.upsert("concept_rel", {"src": f"say.{self.ids['policy']}", "rel": "isA", "dst": f"say.{self.ids['newer']}", "evidence": z("evidence"), "confidence": "heuristic"})
@@ -141,13 +145,16 @@ class MarksTest(SplitCase):
         self.assertEqual({t for t in TABLE_SPECS if not rows.table(t)}, {"schema_migration"}, "a table that holds no mark")
         old = self.old_wiki(rows)
         self.ok(delete, f"node:{stay[1]['id']}", "--reason", z("deleted"), "--apply", "--kb", str(old))
+        for name in ("evidence_locator_extra", "evidence_anchor_extra", "chunk_locator_extra", "chunk_anchor_extra", "deleted_row_field"):
+            self.assertIn("zz", (old / "dumps" / f"{name}.sql").read_text(encoding="utf-8"), name)  # the marks are there to get through
         return old
 
     def of_the_format(self) -> set[str]:
         """The words of a new wiki that holds one invented item of each kind and was made without any old wiki."""
         plain = Chosen("en", ("code-repo",), (
             Item("decision.1", "decision", "qq", "", {"state": "open", "question": "qq", "owner": "qq", "default": "qq"}),
-            Item("policy_rule.1", "policy_rule", "qq", "")), (Relation("decision.1", "decides", "policy_rule.1"),))
+            Item("policy_rule.1", "policy_rule", "qq", ""), Item("option.1", "option", "qq", "", {"rejected_because": "qq"})),
+            (Relation("decision.1", "decides", "policy_rule.1"), Relation("option.1", "option_of", "decision.1")))
         place = self.tmp / "plain" / "wiki"
         if place.exists():
             return self.plain
@@ -170,13 +177,15 @@ class MarksTest(SplitCase):
                 key = row_key_for_row(table, row)
                 made.add(said_by(table, row, [e for e in rows.table("evidence") if e["row_key"] == key]))
         made |= {next(kb.id for kb in read_list() if kb.path == str(new))}
+        # The digest beside a row is one of what the new row says; that of an old row is not among these.
+        digests = {digest for table in DETAIL_SHA_TABLES if table != "deleted_row" for row in rows.table(table) if (digest := detail_digest(table, row))}
         for path in new.rglob("*.sql"):
             for at in MOMENT.findall(path.read_text(encoding="utf-8")):
                 self.assertGreater(at, "2026", path)
                 self.assertNotIn("2029-05-06", at)
-        rest = there - self.approved() - self.of_the_format() - made
+        rest = there - self.approved() - self.of_the_format() - made - digests
         old = words_in(self.tmp / "old" / "dumps") | set(WORD.findall((self.tmp / "old" / "kb.toml").read_text(encoding="utf-8")))
-        return {word for word in rest if not UID.fullmatch(word)} | (there & old - self.approved() - self.of_the_format())
+        return {word for word in rest if not UID.fullmatch(word)} | (there & old - self.approved() - self.of_the_format() - digests)
 
     def new_wiki(self, old: Path, *more: str) -> tuple[Path, Path]:
         file = self.file(old, *(x for one in self.ids.values() for x in ("--row", one)), *more)

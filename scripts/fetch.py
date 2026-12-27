@@ -14,6 +14,7 @@ from scripts._python import stop_if_too_old  # noqa: E402
 
 stop_if_too_old("fetch", packages=True)  # before an import that such a Python cannot do
 
+from kagkit.adapters.ai_session import session_here  # noqa: E402
 from kagkit.adapters.vcs.auto_pull import is_auto_pull_enabled, set_auto_pull  # noqa: E402
 from kagkit.application.fetch_uc import fetch_sources  # noqa: E402
 from scripts._terminal import somebody_sees, somebody_there  # noqa: E402
@@ -32,7 +33,8 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     try:
-        ctx = load_kb_context(args.kb)
+        # The switch of auto-pull reads no source and pulls nothing: it can always be turned off.
+        ctx = load_kb_context(args.kb, sources="skip" if args.auto_pull else "read")
     except Exception as exc:  # noqa: BLE001
         print(f"FAIL fetch {exc}", file=sys.stderr)
         return 1
@@ -42,7 +44,7 @@ def main(argv: list[str] | None = None) -> int:
             if args.auto_pull == "status":
                 print(f"auto-pull: {'on' if is_auto_pull_enabled(ctx.kb_dir) else 'off'} ({ctx.kb_dir})")
                 return 0
-            if args.auto_pull == "on" and not (somebody_there() and somebody_sees()):
+            if args.auto_pull == "on" and (session_here() or not (somebody_there() and somebody_sees())):
                 print("FAIL auto-pull can only be enabled by a person in a terminal window.", file=sys.stderr)
                 return 4
             set_auto_pull(ctx.kb_dir, args.auto_pull == "on")

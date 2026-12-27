@@ -19,6 +19,9 @@ CHAIN = dict(zip(SIZES, (1_001, 3_000, 10_000)))  # decisions, each replacing th
 REPOSITORIES = dict(zip(SIZES, (8, 24, 100)))  # sources that are a git repository each
 SECTIONS = 10  # in one document
 BATCH = 1_000  # rows of one `record many` while the wiki is made
+# `record`, for bare rows: what is measured is the write, and a row of these has no neighbour, words or question.
+BARE_RECORD = ("from scripts import record\nrecord._not_linked = lambda *_: ({}, 0)\n"
+               "raise SystemExit(record.main(sys.argv[1:]))")
 WORDS = ("lantern", "harbor", "orchard", "saddle", "quartz", "meadow", "copper", "willow", "pebble", "falcon", "ember")
 
 
@@ -49,6 +52,8 @@ class World:
                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace")
 
     def command(self, script: str, *args: str) -> list[str]:
+        if script == "record":
+            return self.python(BARE_RECORD, *args, "--kb", str(self.home / "kb"))
         return [str(self.code / "scripts" / f"{script}.py"), *args, "--kb", str(self.home / "kb")]
 
     def python(self, program: str, *args: str) -> list[str]:
@@ -66,8 +71,12 @@ class World:
         return json.dumps({"id": name, "type": "obligation", "label": f"{WORDS[len(name) % 11]} duty {name}",
                            "summary": f"a duty named {name}", "origin": "agent", "confidence": "heuristic", "attrs_json": "{}"})
 
+    def fact(self, name: str) -> list[str]:
+        """What `record` is given to write one fact down."""
+        return ["node", "--json", self.node(name), "--evidence", "docs:d00000.md:Rule 1"]
+
     def record(self, name: str) -> list[str]:
-        return self.command("record", "node", "--json", self.node(name), "--evidence", "docs:d00000.md:Rule 1")
+        return self.command("record", *self.fact(name))
 
     def new_name(self) -> str:
         self.made += 1

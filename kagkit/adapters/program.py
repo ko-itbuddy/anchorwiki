@@ -24,6 +24,7 @@ _PLUGIN_TOOLS = (
     ("Antigravity", "", "", ".gemini/config/plugins"),
 )
 _SKIP_PLUGIN_DIRS = frozenset({".git", ".venv", "__pycache__", "node_modules", "marketplaces"})
+_ROOT = Path(__file__).resolve().parents[2]  # the folder of the program that runs
 
 
 def _is_word(ch: str) -> bool:
@@ -110,6 +111,29 @@ def starter(root: PurePath, windows: bool | None = None) -> str:
     that lies in the folder of whoever pastes the line, and that one may be a stranger's."""
     windows = windows_shells(windows)
     return f"{'&' if windows else 'sh'} {quoted(str(root / 'scripts' / ('anc.cmd' if windows else 'anc')), windows)}"
+
+
+def terminal_line(rest: str, root: Path = _ROOT, windows: bool | None = None) -> str:
+    """`anc <rest>` as a person can paste it into a terminal window of their own: from any folder, and with the settings of the program
+    that says it. `rest` is written as it is: `quoted` what is in it."""
+    windows = windows_shells(windows)
+    settings = os.environ.get("KAG_CONFIG_DIR")
+    if not settings and _installed_starts(root):
+        return f"anc {rest}"
+    line = f"{starter(root, windows)} {rest}"
+    if not settings:
+        return line
+    folder = quoted(os.path.abspath(settings), windows)
+    return f"$env:KAG_CONFIG_DIR = {folder}; {line}" if windows else f"KAG_CONFIG_DIR={folder} {line}"
+
+
+def _installed_starts(root: Path) -> bool:
+    """Whether the `anc` of PATH is the start file of this very program."""
+    from kagkit.adapters.system.on_path import on_path  # not above: its import changes the PATH of the process
+
+    if not (found := on_path("anc")) or not (target := shim_target(Path(found))):
+        return False
+    return Path(target).resolve() == root.resolve() and shim_is_safe(Path(found))
 
 
 def as_commands_for(root: Path, text: str) -> str:

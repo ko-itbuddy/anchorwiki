@@ -207,7 +207,7 @@ def _parser() -> argparse.ArgumentParser:
     p_once.add_argument("--ttl-seconds", type=int, default=None)
 
     p_plan = sub.add_parser("plan", help="Read-only per-source sync plan (0 writes, 0 AI calls).")
-    add_kb_option(p_plan)
+    add_kb_option(p_plan, reads=True)
     p_plan.add_argument("--mode", default=None, choices=["auto_before_io", "always", "ttl", "periodic", "manual"])
     p_plan.add_argument("--json", action="store_true", dest="as_json")
 
@@ -217,11 +217,11 @@ def _parser() -> argparse.ArgumentParser:
     p_watch.add_argument("--max-runs", type=int, default=0, help="Stop after N runs (0 = infinite)")
 
     p_sched = sub.add_parser("schedule", help="Print ready-to-use periodic sync recipes.")
-    add_kb_option(p_sched)
+    add_kb_option(p_sched, reads=True)
     p_sched.add_argument("--every-minutes", type=int, default=5)
 
     p_cfg = sub.add_parser("config", help="Validate and print effective merged kag.yaml.")
-    add_kb_option(p_cfg, required=False)
+    add_kb_option(p_cfg, required=False, reads=True)
     p_cfg.add_argument("--explain", action="store_true", help="Show layer origin per dotted setting.")
     return parser
 

@@ -9,8 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from kagkit.adapters.store.following import FollowingStore
-
-LACKS_TEXTS = "without texts that are here now"  # said in place of its fingerprint, so that it equals none
+from kagkit.domain.checks import LACKS_TEXTS
 
 
 class KeptStore(FollowingStore):
@@ -23,7 +22,7 @@ class KeptStore(FollowingStore):
     def fingerprint(self) -> str | None:
         built = super().fingerprint()
         lacks = set() if built is None else self._lacks()
-        return LACKS_TEXTS if lacks and not lacks <= set(self._missing()) else built
+        return f"{built}{LACKS_TEXTS}" if lacks and not lacks <= set(self._missing()) else built
 
     def _lacks(self) -> set[str]:
         from kagkit.adapters.store.models import MODELS

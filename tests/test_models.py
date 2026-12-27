@@ -33,20 +33,18 @@ NAMED_IN_ITEM = ("source", "node", "concept", "edge_row", "chunk_node_row", "con
 TRIGGERS = {
     *(f"{t}_item" for t in NAMED_IN_ITEM), *(f"{t}_item_gone" for t in NAMED_IN_ITEM), *(f"{t}_number_stays" for t in NUMBERED),
     "evidence_row_not_reviewable", "review_row_not_reviewable",
-    *(f"trg_{what}_{time}" for what in ("edge_attrs", "edge_endpoints", "edge_pair", "evidence_type") for time in ("insert", "update")),
+    *(f"trg_{what}_{time}" for what in ("edge_endpoints", "edge_pair", "evidence_type") for time in ("insert", "update")),
     "trg_review_no_update", "trg_review_no_delete",
 }
 # Rows that one rule each refuses: table, what differs from a right row, the rule as SQLite names it.
 _TOOL = {"confidence": "tool-checked", "origin": "agent"}
 WRONG: tuple[tuple[str, dict[str, Any], str], ...] = (
-    ("source", {"name": "a|b"}, "key_form"), ("source", {"settings_json": "{"}, "settings_json"),
-    ("node", {"id": "a\nb"}, "key_form"), ("node", {"attrs_json": "{"}, "attrs_json"), ("node", {"attrs_json": "[]"}, "attrs_json"),
+    ("source", {"name": "a|b"}, "key_form"),
+    ("node", {"id": "a\nb"}, "key_form"),
     ("node", _TOOL, "tool_checked_by_tool"),
-    ("edge_row", _TOOL, "tool_checked_by_tool"), ("edge_row", {"src": 5, "dst": 5}, "to_itself"), ("edge_row", {"attrs_json": "[]"}, "attrs_json"),
-    ("evidence_row", {"seq": 0}, "count_from_one"), ("evidence_row", {"locator_json": "{"}, "locator_json"),
-    ("evidence_row", {"anchor_json": "{"}, "anchor_json"),
-    ("chunk_row", {"chunk_id": "a\rb"}, "key_form"), ("chunk_row", {"locator_json": "{"}, "locator_json"),
-    ("chunk_row", {"anchor_json": "{"}, "anchor_json"),
+    ("edge_row", _TOOL, "tool_checked_by_tool"), ("edge_row", {"src": 5, "dst": 5}, "to_itself"),
+    ("evidence_row", {"seq": 0}, "count_from_one"),
+    ("chunk_row", {"chunk_id": "a\rb"}, "key_form"),
     ("chunk_node_row", _TOOL, "tool_checked_by_tool"),
     ("concept", {"key": "a|b"}, "key_form"), ("concept", {"key": " \t　"}, "key_empty"),
     ("concept", {"confidence": "tool-checked"}, "tool_checked_by_tool"),
@@ -96,7 +94,10 @@ class TestModels(unittest.TestCase):
 
     def test_the_triggers(self) -> None:
         make(self.conn, PACK)
-        found = {n for n in self.triggers(self.conn) if not n.startswith("trg_node_attrs_")}
+        found = {
+            n for n in self.triggers(self.conn)
+            if not (n.startswith(("trg_node_", "trg_edge_")) and n.endswith(("_type_insert", "_type_update")))
+        }
         self.assertEqual(found | {"trg_edge_pair_insert", "trg_edge_pair_update"}, TRIGGERS)  # this pack joins no types
 
     def test_a_wrong_row_is_refused(self) -> None:
@@ -116,9 +117,12 @@ class TestModels(unittest.TestCase):
 
     def test_the_indexes_of_passages_serve_their_questions(self) -> None:
         make_core(self.conn)
-        for where, index in (("source = 1 AND json_extract(locator_json, '$.doc_id') = 'd'", "chunk_by_doc"), ("parent = 1", "chunk_by_parent")):
+        for table, where, index in (
+            ("chunk_locator", "doc_id = 'd'", "chunk_locator_by_doc"),
+            ("chunk_row", "parent = 1", "chunk_by_parent"),
+        ):
             with self.subTest(index=index):
-                self.assertIn(index, self.conn.execute(f"EXPLAIN QUERY PLAN SELECT text FROM chunk_row WHERE {where}").fetchall()[0][3])
+                self.assertIn(index, self.conn.execute(f"EXPLAIN QUERY PLAN SELECT * FROM {table} WHERE {where}").fetchall()[0][3])
 
     def test_the_tables_of_the_files_alone(self) -> None:
         make_tables(Writing(self.conn), [MODELS[table] for table in ONLY_IN_FILES])

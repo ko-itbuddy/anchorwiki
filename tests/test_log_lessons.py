@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import subprocess
+import sys
 import unittest
 from dataclasses import replace
 from datetime import timedelta
@@ -22,6 +24,16 @@ from tests.test_log_files import FIRST, OLD as OVERRULED, SECOND, FilesCase
 from tests.test_log_index import NEXT, LogCase
 
 THIRD = "2026-12-16.md"
+
+
+class TestWhatALookUpLoads(unittest.TestCase):
+    def test_nothing_that_only_the_other_verbs_need(self) -> None:
+        others = (
+            "kagkit.adapters.vcs.public_remote", "kagkit.application.lesson_index_uc", "kagkit.application.log_add_uc", "kagkit.application.push_check_uc",
+            "kagkit.domain.log_report", "scripts._log_doubles", "scripts._log_learn", "scripts.answer", "scripts.init", "scripts.push_check", "urllib.request")
+        done = subprocess.run(
+            [sys.executable, "-c", "import sys, scripts.log; print([one for one in sys.argv[1:] if one in sys.modules])", *others], cwd=log.ROOT, capture_output=True, text=True)
+        self.assertEqual((done.returncode, done.stdout.strip()), (0, "[]"), done.stderr)
 
 
 class LessonCase(LogCase):
@@ -381,10 +393,11 @@ class TestOfFiles(FilesCase):
         self.assertIn("- Cut the months in shop time\n", out)
         self.assertIn(f"  NOT in force: overruled by {lesson_id('Count the plumdays twice')}\n", out)
 
-    def test_a_copy_in_the_log_is_shown_once_and_a_correction_of_it_counts_for_both(self) -> None:
+    def test_a_double_in_the_log_is_shown_too_and_a_correction_of_it_counts_for_both(self) -> None:
         self.add("lesson", "[shop] a day was short -> Try a quokkaweek first ^l1")
         self.run_as(0, "index")
-        self.assertEqual(self.asked("quokkaweek").count("quokkaweek"), 1)
+        out = self.asked("quokkaweek")
+        self.assertEqual((out.count("quokkaweek"), out.count("open doubles: 1.")), (2, 1))
         self.assertIn("a day was short", self.asked("--id", "l1"))
         self.add("lesson", "[shop] still short -> Read the pearlist (corrects: ^l1, by: person) ^l2", typed="y\n")
         self.run_as(0, "index")

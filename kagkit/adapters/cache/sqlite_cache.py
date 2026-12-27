@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import sqlite3
 from collections.abc import Iterator
@@ -12,7 +13,7 @@ from typing import Any
 import peewee as pw
 
 from kagkit.adapters.cache._paths import default_cache_dir
-from kagkit.adapters.cache.models import CacheEntry, CacheMeta, CacheStats
+from kagkit.adapters.cache.models import CacheEntry, CacheEntryAnchor, CacheMeta, CacheStats
 from kagkit.adapters.store.rows import Writing
 from kagkit.adapters.store.stored_text import unquoted
 from kagkit.domain.cache_policy import (
@@ -22,6 +23,7 @@ from kagkit.domain.cache_policy import (
     has_secret_content,
     is_denied_cache_path,
 )
+from kagkit.domain.model import canonical_json
 
 _STAT_KEYS: tuple[str, ...] = (
     "hits",
@@ -35,6 +37,54 @@ _STAT_KEYS: tuple[str, ...] = (
 )
 
 
+def _encode_scalar(val: Any) -> tuple[str, str | None, int | None, float | None]:
+    if val is None:
+        return "null", None, None, None
+    if isinstance(val, bool):
+        return "bool", None, int(val), None
+    if isinstance(val, int):
+        return "int", None, val, None
+    if isinstance(val, float):
+        return "float", None, None, val
+    if isinstance(val, str):
+        return "str", val, None, None
+    raise TypeError(f"unsupported scalar value for cache anchor: {type(val).__name__}")
+
+
+def _decode_scalar(val_type: str, val_text: str | None, val_int: int | None, val_real: float | None) -> Any:
+    if val_type == "null":
+        return None
+    if val_type == "bool":
+        return bool(val_int)
+    if val_type == "int":
+        return val_int
+    if val_type == "float":
+        return val_real
+    return val_text if val_text is not None else ""
+
+
+def _anchor_rows(key: str, raw_anchor: Any) -> list[tuple[str, str, str, str | None, int | None, float | None]]:
+    if isinstance(raw_anchor, str):
+        try:
+            data = json.loads(raw_anchor or "{}")
+        except ValueError:
+            data = {}
+    elif isinstance(raw_anchor, dict):
+        data = raw_anchor
+    else:
+        data = {}
+    if not isinstance(data, dict):
+        return []
+    out: list[tuple[str, str, str, str | None, int | None, float | None]] = []
+    for field, val in sorted(data.items()):
+        vt, vt_s, vi, vr = _encode_scalar(val)
+        out.append((key, str(field), vt, vt_s, vi, vr))
+    return out
+
+
+CACHE_DB_NAME = "cache-2.db"
+
+
 class SqliteSourceCache:
     name = "sqlite-cache"
 
@@ -44,7 +94,7 @@ class SqliteSourceCache:
         cap_bytes: int = DEFAULT_CACHE_CAP_BYTES,
     ) -> None:
         self.cache_dir = Path(cache_dir) if cache_dir is not None else default_cache_dir()
-        self.db_path = self.cache_dir / "cache.db"
+        self.db_path = self.cache_dir / CACHE_DB_NAME
         self.cap_bytes = max(1, int(cap_bytes))
         self._ensure_db()
         self._trim_lru()
@@ -68,13 +118,14 @@ class SqliteSourceCache:
         """One connection for one step. The models stay unbound: each statement is handed this database."""
         self._ensure_dir_mode()
         with unquoted(self.db_path), closing(sqlite3.connect(str(self.db_path), isolation_level=None)) as conn:
+            conn.execute("PRAGMA foreign_keys=ON")
             conn.execute("PRAGMA secure_delete=ON")  # a dropped text is overwritten, not only marked as free
             self._ensure_file_mode()
             yield Writing(conn)
 
     def _ensure_db(self) -> None:
         with self._opened() as db:
-            for model in (CacheEntry, CacheMeta, CacheStats):
+            for model in (CacheEntry, CacheEntryAnchor, CacheMeta, CacheStats):
                 pw.SchemaManager(model, db).create_table(safe=True)
             with db.atomic("IMMEDIATE"):
                 # What is there already stays; unlike OR IGNORE, this passes over no other broken rule.
@@ -206,7 +257,6 @@ class SqliteSourceCache:
                 key=key,
                 source=str(meta.get("source", "")),
                 kind=str(meta.get("kind", "")),
-                anchor_json=str(meta.get("anchor_json", "{}")),
                 locator_path=locator_path,
                 text=text,
                 byte_size=byte_size,
@@ -215,16 +265,43 @@ class SqliteSourceCache:
                 conflict_target=[CacheEntry.key],
                 preserve=[field for field in CacheEntry._meta.sorted_fields if field is not CacheEntry.key],
             ).execute(db)
+            CacheEntryAnchor.delete().where(CacheEntryAnchor.entry_key == key).execute(db)
+            if anchor_rows := _anchor_rows(key, meta.get("anchor_json", "{}")):
+                CacheEntryAnchor.insert_many(
+                    anchor_rows,
+                    fields=[
+                        CacheEntryAnchor.entry_key,
+                        CacheEntryAnchor.field,
+                        CacheEntryAnchor.val_type,
+                        CacheEntryAnchor.val_text,
+                        CacheEntryAnchor.val_int,
+                        CacheEntryAnchor.val_real,
+                    ],
+                ).execute(db)
         self._trim_lru()
         return True, "cached"
 
     def prune(self, is_servable_fn: Any) -> int:
         with self._opened() as db:
-            query = CacheEntry.select(CacheEntry.key, CacheEntry.source, CacheEntry.kind, CacheEntry.anchor_json)
+            query = CacheEntry.select(CacheEntry.key, CacheEntry.source, CacheEntry.kind)
+            entries = db.execute(query).fetchall()
+            anchors: dict[str, dict[str, Any]] = {}
+            keys = sorted({str(key) for key, _, _ in entries})
+            for some in pw.chunked(keys, 500):
+                aq = CacheEntryAnchor.select(
+                    CacheEntryAnchor.entry_key,
+                    CacheEntryAnchor.field,
+                    CacheEntryAnchor.val_type,
+                    CacheEntryAnchor.val_text,
+                    CacheEntryAnchor.val_int,
+                    CacheEntryAnchor.val_real,
+                ).where(CacheEntryAnchor.entry_key.in_(some))
+                for entry_key, field, vt, vt_s, vi, vr in db.execute(aq).fetchall():
+                    anchors.setdefault(str(entry_key), {})[str(field)] = _decode_scalar(str(vt), vt_s, vi, vr)
             to_delete = [
                 str(key)
-                for key, source, kind, anchor_json in db.execute(query).fetchall()
-                if not is_servable_fn(str(source), str(kind), str(anchor_json))
+                for key, source, kind in entries
+                if not is_servable_fn(str(source), str(kind), canonical_json(anchors.get(str(key), {})))
             ]
             return self._forget(db, to_delete, "pruned")
 

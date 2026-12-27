@@ -24,6 +24,7 @@ stop_if_too_old("eval", packages=True)  # before an import that such a Python ca
 
 from kagkit.adapters.cache.passing_folder import passing_folder  # noqa: E402
 from kagkit.adapters.cache.view_cache import program_id  # noqa: E402
+from kagkit.adapters.kept_files import read_kept  # noqa: E402
 from kagkit.adapters.questions_file import QUESTIONS_FILE, QuestionsFile  # noqa: E402
 from kagkit.adapters.store.bigram import match_expr  # noqa: E402
 from kagkit.adapters.store.sqlite_store import SqliteStore  # noqa: E402
@@ -66,7 +67,7 @@ def _name_lost(score: SetScore, hidden: bool) -> None:
 @closes_snapshots("eval")
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Score KB retrieval as it is, with all everyday words reviewed, without them, and without word groups.")
-    add_kb_option(parser)
+    add_kb_option(parser, reads=True)
     parser.add_argument("--eval", dest="eval_paths", action="append", default=None, help="Path to a question set; can be repeated")
     parser.add_argument("--show", action="store_true", help="Print the questions of a blind set too: it is not blind for you after that")
     parser.add_argument("--offline", "--no-fetch", dest="offline", action="store_true", help="Score local dumps and index only without reading git sources")
@@ -82,7 +83,9 @@ def main(argv: list[str] | None = None) -> int:
         kept = [] if args.eval_paths else QuestionsFile(ctx.kb_dir).read()
         if not paths and not kept:
             raise ValueError(f"file not found: {beside / 'eval.json'}")
-        sets = [parse_set(p.name, json.loads(p.read_text(encoding="utf-8"))) for p in paths]
+        # A set that lies beside the KB folder may have come with it; one that is named was chosen by whoever names it.
+        texts = [(p, p.read_text(encoding="utf-8") if args.eval_paths else read_kept(beside, p.name)) for p in paths]
+        sets = [parse_set(p.name, json.loads(text)) for p, text in texts]
         with ctx.codec.look(str(ctx.dump_dir)) as unit:
             rows = unit.everything()
             # The kept questions outlive their items: a deleted one is not asked.

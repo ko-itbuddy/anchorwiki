@@ -12,8 +12,13 @@ from typing import Any
 import peewee as pw
 
 from kagkit.adapters.store.built_tables import VOCABULARIES
-from kagkit.domain.model import INT_COLUMNS, OPTIONAL_COLUMNS, SIDE_SPECS, TABLE_ORDER, TABLE_SPECS, every_column
+from kagkit.domain.model import INT_COLUMNS, JSON_COLUMNS, OPTIONAL_COLUMNS, SIDE_SPECS, TABLE_ORDER, TABLE_SPECS, every_column
 from kagkit.domain.stored_tables import NAMED, REFERENCES
+
+
+def stored_columns(table: str) -> tuple[str, ...]:
+    """Physical columns stored on the core table/view: excludes `*_json` (moved to 1:1 subtype/child tables)."""
+    return tuple(c for c in every_column(table) if c not in JSON_COLUMNS)
 
 _BLANK = ", ".join(str(n) for n in range(0x3001) if chr(n).isspace())  # what `str.strip` takes away; `trim` alone knows the space only
 # What the lists of columns do not say: which may be empty, which counts from one, and which vocabulary holds its values.
@@ -109,7 +114,7 @@ def _made_checks(rules: Sequence[Rule]) -> list[pw.Node]:
 
 
 def _row_model(table: str, made: Mapping[str, type[pw.Model]]) -> type[pw.Model]:
-    columns, key = every_column(table), TABLE_SPECS[table][1]
+    columns, key = stored_columns(table), TABLE_SPECS[table][1]
     refers = REFERENCES.get(table, {})
     fields: dict[str, pw.Field] = {"uid": _number()}
     for column in columns:
@@ -136,8 +141,8 @@ def _row_models() -> dict[str, type[pw.Model]]:
         for name, *columns in _INDEXES.get(table, ()):
             model.add_index(model.index(*(getattr(model, c) for c in columns), name=name))
     chunk: Any = made["chunk"]
-    chunk.add_index(chunk.index(chunk.source, pw.fn.json_extract(chunk.locator_json, pw.SQL("'$.doc_id'")), name="chunk_by_doc"))
     chunk.add_index(chunk.index(chunk.parent, name="chunk_by_parent"))
+    chunk.add_index(chunk.index(chunk.source, name="chunk_by_source"))
     chunk.add_index(chunk.index(chunk.source, name="chunk_without_text").where(chunk.text.is_null()))
     return made
 

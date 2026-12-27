@@ -20,8 +20,10 @@ import tests  # noqa: E402, F401 - settings of its own
 from tests.living_codec import WikiCodec  # noqa: E402
 from kagkit.adapters.peers import PeersOfThisMachine  # noqa: E402
 from kagkit.domain.disclosure import KnownPeers, Peer  # noqa: E402
+from kagkit.domain.model import DEFAULT_FORMAT  # noqa: E402
 from kagkit.domain.row_hash import checked_by_person, latest_verdicts  # noqa: E402
 from scripts import migrate  # noqa: E402
+from test_move_format import content  # noqa: E402
 from test_move_left import NEED_LOOK, _Left  # noqa: E402
 
 KEY = "node:rule:refund-window"
@@ -63,7 +65,7 @@ class RowAnswerTest(_Answered):
         code, said = self.answer({"1": {"row": ROW}})
 
         self.assertEqual(code, 0, said)
-        self.assertIn('codec = "sqldump-5"', self.settings())
+        self.assertIn(f'codec = "{DEFAULT_FORMAT}"', self.settings())
         self.assertEqual(self.node("rule:refund-window"), {**ROW, "confidence": "heuristic"})
         self.assertIn(f"\nreview these again: {KEY}\n", said)
         self.assertEqual(said.splitlines()[-1], f"all {total} lines accounted for: {total - 1} moved, 0 repaired, 1 answered, 0 left out")
@@ -381,8 +383,13 @@ class SaidByTheUserTest(_Answered):
 
 class LoopTest(_Answered):
     def test_three_bad_lines_are_carried_to_the_end_and_none_is_lost(self) -> None:
-        sound = [(name, line) for name, data in self.files().items() for line in data.splitlines()]
-        rule = self.lines("node")[3].rstrip(b"\n")
+        from collections import Counter
+
+        before = self.files()
+        before_without_rule = dict(before)
+        rule = self.lines("node")[3]
+        before_without_rule["node.sql"] = before["node.sql"].replace(rule, b"", 1)
+        expected = content(before_without_rule)
         self.break_the_rule()
         self.put("node", *self.lines("node"), b"half a row of rule:refund-window\n")
         self.put("edge", *self.lines("edge"), b"half a row about the basket\n")
@@ -400,15 +407,15 @@ class LoopTest(_Answered):
         self.assertEqual(code, 0, said)
         self.assertEqual(said.splitlines()[-1],
                          f"all {total} lines accounted for: {total - 3} moved, 0 repaired, 2 answered, 1 left out (move-left-out.md)")
-        moved = self.files()
-        for name, line in sound:
-            if line != rule:
-                values = line.partition(b" VALUES (")[2].removesuffix(b");")
-                if name == "chunk.sql":  # the text is the last value there, and the new files hold none
-                    values = values.partition(b", 'words'")[0]
-                self.assertTrue(values)
-                self.assertIn(values, moved[name], name)
+        after = content(self.files())
+        for table, expected_rows in expected.items():
+            if table == "review":
+                self.assertEqual(expected_rows - after[table], Counter(), table)
+                self.assertEqual(sum((after[table] - expected_rows).values()), 1, table)
+            else:
+                self.assertEqual(expected_rows - after[table], Counter(), table)
         self.assertEqual(self.node("rule:refund-window"), {**ROW, "confidence": "heuristic"})
+        self.assertEqual(latest_verdicts(self.rows())[KEY]["verdict"], "unresolved")
         self.assertIn("\n    half a row about the basket\n", (self.kb / "move-left-out.md").read_text(encoding="utf-8"))
 
 

@@ -17,6 +17,7 @@ from kagkit.domain.not_seen import INSTEAD, ClosedByName, closed_because, closed
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.proof import plain_path
 from kagkit.domain.read_from import read_from, repository_names
+from kagkit.domain.redaction import mask_values
 from kagkit.ports.protocols import Clock, DumpCodec, EvidenceAdapter, VersionControl, WorkspaceFS
 
 _UNIT_NAMES = ("ticket_key", "unit_id", "page_id", "node_id", "file")
@@ -219,6 +220,14 @@ def _paragraph(source: str, doc: str, heading: str, rows: Rows) -> dict[str, Any
     else:
         number = None
     fits = [s for s in sorted(known) if s.endswith(f" > {heading}")]
+    if heading not in known and not fits and (masked := mask_values(heading, words=True)) != heading:
+        mfits = [s for s in sorted(known) if s.endswith(f" > {masked}")]
+        if masked in known:
+            heading = masked
+        elif len(mfits) == 1:
+            heading, fits = masked, mfits
+        elif len(mfits) > 1:
+            raise ValueError(f"{doc} has more than one {masked!r}: {'; '.join(mfits)}")
     if heading not in known and len(fits) > 1:
         raise ValueError(f"{doc} has more than one {heading!r}: {'; '.join(fits)}")
     return {"doc_id": doc, "section": fits[0] if heading not in known and fits else heading, "paragraph": int(number[1]) if number else 1}

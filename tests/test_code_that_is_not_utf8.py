@@ -22,6 +22,7 @@ from scripts import add_source, check, extract, fetch, ingest, init, record, ref
 from scripts import map as map_script  # noqa: E402
 from scripts._wiring import make_vcs_by_kind  # noqa: E402
 from test_peers import run  # noqa: E402
+from tests.living_codec import read_dump_files  # noqa: E402
 
 PROGRAM = "def 환불기간():\n    return 10\n\n\ndef plain():\n    return 1\n"
 REASON = "it is not saved as UTF-8"
@@ -62,8 +63,9 @@ class CodeThatIsNotUtf8Test(unittest.TestCase):
         return out
 
     def rows(self, table: str) -> str:
-        file = Path(self.kb) / "dumps" / f"{table}.sql"
-        return file.read_text(encoding="utf-8") if file.exists() else ""
+        """The rows of one table as the files say them, one for each line: a format may keep parts of a row in other files."""
+        files = {path.name: path.read_bytes() for path in (Path(self.kb) / "dumps").glob("*.sql")}
+        return "".join(json.dumps(row, ensure_ascii=False, sort_keys=True) + "\n" for row in read_dump_files(files).get(table, []))
 
     def named(self, out: str) -> None:
         lines = [line for line in out.splitlines() if "old.py" in line and REASON in line]

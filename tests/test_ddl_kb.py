@@ -31,7 +31,9 @@ from kagkit.domain.table_access import direction  # noqa: E402
 from kagkit.domain.table_paths import reach  # noqa: E402
 from kagkit.domain.writer_rules import attrs_of  # noqa: E402
 from kagkit.application.review_uc import add_review_verdict, promote_row  # noqa: E402
-from scripts import add_source, answer, build, check, ddl, fetch, init, query, record, review, update  # noqa: E402
+from kagkit.domain.design_unit import DesignUnitSpec, render_unit_markdown  # noqa: E402
+from scripts import add_source, answer, build, check, ddl, extract, fetch, ingest, init, query, record, review, update  # noqa: E402
+from scripts import pack as pack_script  # noqa: E402
 from scripts import map as map_cli  # noqa: E402
 from test_map_kb import CLOCK, run  # noqa: E402
 from test_map_write import commit, git  # noqa: E402
@@ -179,9 +181,11 @@ class TestTablesInKb(unittest.TestCase):
             commit(self.root / name, {"UNRELATED.txt": "x\n"})
         self.ddl()
         after = self.bytes()
-        self.assertEqual({name for name in after if after[name] != before[name]}, {"node.sql", "row_time.sql"})
-        new = set(after["node.sql"].splitlines()) - set(before["node.sql"].splitlines())
-        self.assertTrue(new and all(b"source_index" in line for line in new), new)
+        self.assertEqual({name for name in after if after[name] != before.get(name)}, {"node.sql", "node_source_index.sql", "node_source_index_entry.sql", "row_time.sql"})
+        before_nodes = set(before["node.sql"].decode("utf-8").splitlines())
+        after_nodes = set(after["node.sql"].decode("utf-8").splitlines())
+        for line in before_nodes ^ after_nodes:
+            self.assertIn("'source_index'", line, line)
 
     def test_the_definitions_are_stored_with_their_lines(self) -> None:
         self.ddl()
@@ -625,6 +629,50 @@ COMMENT ON TABLE orders IS 'what was sold';
         write_rows(ctx.codec, str(ctx.dump_dir), updated)
         return controller, load
 
+    def draw_a_design_of(self, code: str) -> str:
+        """A design screen in this wiki, and the relation that says `code` draws it, with a proof of each end."""
+        done = run(pack_script.main, "add", str(ROOT / "packs" / "ui-design"), "--kb", str(self.kb))
+        self.assertEqual(done[0], 0, done)
+        (self.root / "designs").mkdir()
+        unit = DesignUnitSpec(
+            unit_id="order", title="주문 상세", unit_kind="screen", connector="figma", file_key="abc", node_id="1:2",
+            origin_url="https://www.figma.com/design/abc/x?node-id=1-2", body="## 주문 상세\n\n- 주문 상세\n")
+        (self.root / "designs" / "order.unit.md").write_text(render_unit_markdown(unit), encoding="utf-8")
+        for script, args in ((add_source, ("designs", "../designs", "--kind", "design")), (fetch, ()), (ingest, ()), (extract, ())):
+            done = run(script.main, *args, "--kb", str(self.kb))
+            self.assertEqual(done[0], 0, done)
+        from kagkit.application.gateway import apply_gateway_changes
+        from kagkit.domain.model import Change
+
+        ctx, view = map_cli.load_kb_context(str(self.kb)), "screen.order"
+        with ctx.codec.look(str(ctx.dump_dir)) as look:
+            rows = look.everything()  # with the texts of the passages, which the files do not hold
+        own = {e["row_key"]: e for e in rows.table("evidence")}
+        key = f"edge:{code}|draws|{view}"
+        changes = [Change("upsert", "edge", {"src": code, "rel": "draws", "dst": view, "origin": "extract", "confidence": "tool-checked"})]
+        changes += [Change("upsert", "evidence", {**own[place], "row_key": key, "seq": n})
+                    for n, place in enumerate((f"node:{code}", f"node:{view}"), 1)]
+        updated, result = apply_gateway_changes(rows, changes, ctx.pack, faults_of, by_tool=True)
+        self.assertTrue(result.ok, result.error)
+        write_rows(ctx.codec, str(ctx.dump_dir), updated)
+        return view
+
+    def test_a_design_screen_reaches_its_table_through_its_code(self) -> None:
+        self.join_screen_and_table()
+        view = self.draw_a_design_of(SCREEN)
+        found, watch = json.loads(self.ddl("--touched-by", "주문 상세", "--json")), Watch()  # the first run builds the view
+        with watch.on():
+            self.assertEqual(found, json.loads(self.ddl("--touched-by", "주문 상세", "--json")))
+        self.assertEqual(watch.found, {})  # no table is read whole
+        self.assertEqual(found, json.loads(self.ddl("--touched-by", view, "--json")))
+        steps = found["touches"][0]["steps"]
+        self.assertEqual([s["rel"] for s in steps], ["draws", "requests", "routes", "calls", "calls", "reads"])
+        self.assertEqual((steps[0]["src"], steps[0]["dst"], steps[0]["current"]), (SCREEN, view, True))
+        self.assertIn("design designs:order.unit.md", steps[0]["at"])
+        done = run(review.main, "add", "--kb", str(self.kb), "--row-key", f"edge:{SCREEN}|draws|{view}", "--verdict", "refuted", "--reason", "read it")
+        self.assertEqual(done[0], 0, done)
+        self.assertIn("no code is linked to the screen", self.ddl("--touched-by", view, code=1))
+
     def test_a_screen_reaches_its_table_with_a_citation_at_each_step(self) -> None:
         controller, load = self.join_screen_and_table()
         found, watch = json.loads(self.ddl("--touched-by", "showOrder", "--json")), Watch()
@@ -697,6 +745,8 @@ COMMENT ON TABLE orders IS 'what was sold';
         self.ddl("--full")
         self.draw()
         one = self.content()
+        for name in self.bytes().keys() - fresh.keys():
+            (self.kb / "dumps" / name).unlink()  # a file of a type that only the map draws: going back takes it away
         for name, data in fresh.items():
             (self.kb / "dumps" / name).write_bytes(data)
         self.draw()

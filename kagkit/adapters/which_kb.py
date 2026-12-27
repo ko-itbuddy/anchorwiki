@@ -8,7 +8,7 @@ from __future__ import annotations
 import json
 import os
 import tomllib
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from kagkit.adapters.peers import read_identity, read_list, replace_file
@@ -17,7 +17,9 @@ from kagkit.adapters.vcs.trust import in_powershell, make_settings_dir, only_min
 from kagkit.domain.peers import ListedKB, problem_with
 
 ASK = "say which KB: --kb <folder or name>"
-_SET = "uv run scripts/anc.py default <name>, or --none"
+_HERE = "the KB of this folder"
+_OTHER = "Another default: uv run scripts/anc.py default <name>. No default any more: uv run scripts/anc.py default --none"
+_OTHER_HERE = "Another one, in that folder: uv run scripts/anc.py default <name> --here. None any more: uv run scripts/anc.py default --none --here"
 
 
 class WhichKBError(ValueError):
@@ -164,9 +166,29 @@ def kb_of_folder(folder: Path) -> str:
     return ""
 
 
+def _listed_name(folder: Path) -> str:
+    """The name on the list of the KB that lies in this folder, "" when it is not listed. Who stands in a folder needs no list."""
+    try:
+        there = [kb for kb in read_list() if Path(kb.path).resolve() == folder.resolve()]
+        return there[0].name if there and read_identity(folder).id == there[0].id else ""
+    except (OSError, ValueError):
+        return ""
+
+
+def forget_default(name: str) -> list[str]:
+    """Takes back every default that is this name. Returns the folders it was set for, "" for the one that counts everywhere."""
+    before = read_defaults()
+    of_folders = [folder for folder, kb in before.here.items() if kb == name]
+    of_all = [""] if before.everywhere == name else []
+    if of_all or of_folders:
+        write_defaults(replace(
+            before, everywhere="" if of_all else before.everywhere, here={folder: kb for folder, kb in before.here.items() if kb != name}))
+    return of_all + of_folders
+
+
 def _default(folder: Path) -> ChosenKB:
     if near := kb_of_folder(folder):
-        return ChosenKB(near, near, "the KB of this folder")
+        return ChosenKB(near, _listed_name(Path(near)) or near, _HERE)
     chosen = read_defaults()
     for name, why, option in (
         (next((chosen.here[str(p)] for p in (folder, *folder.parents) if str(p) in chosen.here), ""), "set for this folder", " --here"),
@@ -176,7 +198,8 @@ def _default(folder: Path) -> ChosenKB:
             try:
                 kb = _by_name(name)
             except WhichKBError as exc:
-                raise WhichKBError(f"your default{' for this folder' if option else ''}: {exc}. Another default: {_SET}{option}") from exc
+                raise WhichKBError(
+                    f"your default{' for this folder' if option else ''}: {exc}. {_OTHER_HERE if option else _OTHER}") from exc
             return ChosenKB(kb, name, why, kb.note)
     raise WhichKBError(f"{ASK}. For questions a default can be set: uv run scripts/anc.py default <name>")
 
@@ -186,7 +209,8 @@ def choose(written: str | None, may_default: bool) -> ChosenKB:
     if written is not None:
         return _named(written)
     if Path("kb").is_dir():  # the folder that lies here goes before every default
-        return ChosenKB("kb")
+        name = _listed_name(Path("kb")) if may_default else ""
+        return ChosenKB("kb", name, _HERE if name else "")
     if may_default:
         return _default(Path.cwd().resolve())
     raise WhichKBError(ASK)

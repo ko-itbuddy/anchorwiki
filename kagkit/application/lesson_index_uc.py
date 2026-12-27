@@ -9,11 +9,13 @@ from typing import Any
 
 from kagkit.application.gateway import apply_gateway_changes
 from kagkit.application.ingest_uc import IngestOutcome
+from kagkit.application.lesson_doubles_uc import OF_A_FILE, OF_A_LINE, Beside, open_doubles
 from kagkit.application.locking import locks_dumps
 from kagkit.application.log_index_uc import CannotIndex, refuse_torn, with_blocks
 from kagkit.application.sources import own_sources, resolve_source
 from kagkit.domain.chunking import RawChunk, chunk_lessons
-from kagkit.domain.lesson_files import LESSONS, Lesson, copies, read_lessons, said_id
+from kagkit.domain.lesson_doubles import Doubles, twins
+from kagkit.domain.lesson_files import LESSONS, Lesson, read_lessons
 from kagkit.domain.lesson_list import LessonList, ListedFiles, ListedLine
 from kagkit.domain.log_lines import LESSON, PERSON, TODO, WAITING, Drawn
 from kagkit.domain.model import TOOL_CHECKED, Change, Rows, canonical_json, row_pk_tuple
@@ -27,7 +29,6 @@ from kagkit.domain.writer_rules import attrs_of
 from kagkit.ports.protocols import DumpCodec, EvidenceAdapter, RowChecker, VersionControl, WorkspaceFS
 
 CORRECTS = "corrects"
-OF_A_FILE, OF_A_LINE = "lesson.", "log."  # what the ids of the rows begin with
 At = tuple[str, int, str]  # file, line, and what is said about it
 
 
@@ -41,11 +42,11 @@ class FromFiles:
     overruled: int = 0
     new: int = 0
     changed: int = 0
-    in_log: int = 0  # also stand in a line of the log, and are shown once
     left_out: tuple[At, ...] = ()
     twice: tuple[At, ...] = ()  # the same sentence again, with the place of the one that counts
     not_read: tuple[tuple[str, str], ...] = ()  # file, "" for the whole source -> why; nothing of it was changed
     gone: tuple[str, ...] = ()  # rows whose lesson is in no file any more, though its file was read
+    state: str = ""  # of its files before they were read; "" when one of them was not
 
     @property
     def in_force(self) -> int:
@@ -55,7 +56,8 @@ class FromFiles:
 @dataclass(frozen=True)
 class LessonsIndexed:
     sources: tuple[FromFiles, ...] = ()
-    copies: tuple[str, ...] = ()  # lines of the log that only repeat one of these lessons; no row says so
+    doubles: tuple[Beside, ...] = ()  # with a line of a day
+    counted: Doubles = Doubles()
     kept: tuple[str, ...] = ()  # ties that no file says any more, but that were reviewed
     refused: tuple[str, ...] = ()
     for_hook: LessonList = LessonList()
@@ -95,6 +97,7 @@ class _Read:
     left_out: list[At] = field(default_factory=list)
     twice: list[At] = field(default_factory=list)
     not_read: dict[str, str] = field(default_factory=dict)
+    state: str = ""
 
 
 @locks_dumps
@@ -114,13 +117,15 @@ def index_lessons(
         stored = seen.everything()
         cut, outcome = with_blocks(fs, pack, vcs_by_kind, evidence_adapters, stored, kb_dir, [str(s["name"]) for s in sources])
         reads = [_read(source, fs, vcs_by_kind[LESSONS], cut, outcome, kb_dir) for source in sources]
-        updated, found = _indexed(cut, reads, pack, check_rows, seen.deletions().keys())
+        deleted = seen.deletions().keys()
+        updated, found = _indexed(cut, reads, pack, check_rows, deleted)
         updated, refusals = codec.screen(updated, stored)
         mark = seen.mark()
     with codec.change(dump_dir) as unit:
         unit.become(updated, of=mark)
         unit.keep()  # touches only the files whose content changed
-    return replace(found, refused=tuple(r.format() for r in refusals), for_hook=_for_hook(updated, reads, gone))
+    beside, counted = open_doubles(updated, {one.node: one.lesson for read in reads for one in read.counted.values()}, deleted, gone)
+    return replace(found, refused=tuple(r.format() for r in refusals), doubles=beside, counted=counted, for_hook=_for_hook(updated, reads, gone))
 
 
 def _read(source: Mapping[str, Any], fs: WorkspaceFS, vcs: VersionControl, cut: Rows, outcome: IngestOutcome, kb_dir: str) -> _Read:
@@ -131,6 +136,7 @@ def _read(source: Mapping[str, Any], fs: WorkspaceFS, vcs: VersionControl, cut: 
         read.not_read[""] = FOLDER_AWAY
         return read
     try:
+        read.state = vcs.head(src)
         files = vcs.list_files(src, "")
     except OSError as exc:
         read.not_read = {"": str(exc)}
@@ -228,12 +234,10 @@ def _indexed(rows: Rows, reads: Sequence[_Read], pack: Pack, check_rows: RowChec
     updated, result = apply_gateway_changes(rows, changes, pack, check_rows, by_tool=True)
     if not result.ok:
         raise CannotIndex(result.error)
-    said = {node: str(json.loads(row["attrs_json"]).get("next_time") or "") for node, row in known.items() if node.startswith(OF_A_LINE)}
-    again = copies(said, (one.lesson for read in reads for one in read.counted.values()))
     files_of = {
         key.removeprefix("node:"): {str(json.loads(e["locator_json"]).get("doc_id")) for e in items}
         for key, items in evidence.items() if key.startswith(f"node:{OF_A_FILE}")}
-    return updated, LessonsIndexed(tuple(_told(read, known, changed, set(again.values()), files_of) for read in reads), tuple(sorted(again)), tuple(kept))
+    return updated, LessonsIndexed(tuple(_told(read, known, changed, files_of) for read in reads), kept=tuple(kept))
 
 
 def _for_hook(rows: Rows, reads: Sequence[_Read], gone: Collection[str]) -> LessonList:
@@ -248,14 +252,16 @@ def _for_hook(rows: Rows, reads: Sequence[_Read], gone: Collection[str]) -> Less
         files.append(ListedFiles(str(read.source["name"]), read.place, read.project, len(stored), tuple(sorted(hidden))))
     lines: list[ListedLine] = []
     left: dict[str, dict[str, int]] = {}
+    held = {name: attrs_of(node) for name, node in there.items() if node["type"] == LESSON and name.startswith(OF_A_LINE)}
+    lessons = {one.node: one.lesson for read in reads for one in read.counted.values()}
+    overruled = {line for line, one in twins(held, lessons).items() if lessons[one].overruled_by}  # the file says it of the same lesson
     for name, node in sorted(there.items()):
         attrs, kind = attrs_of(node), str(node["type"])
         if name in wrong or name in gone or not name.startswith(OF_A_LINE):
             continue
         project = str(attrs.get("project") or "")
-        if kind == LESSON and not attrs.get("corrected_by"):
-            says = str(attrs.get("next_time") or "")
-            lines.append(ListedLine(str(attrs["day"]), str(attrs["line_id"]), project, said_id(says) if says else ""))
+        if kind == LESSON and not attrs.get("corrected_by") and name not in overruled:
+            lines.append(ListedLine(str(attrs["day"]), str(attrs["line_id"]), project))
         elif attrs.get("status") == "open":
             of = left.setdefault(project, {})
             of[kind] = of.get(kind, 0) + 1
@@ -272,7 +278,7 @@ def _unsaid(rows: Rows, wanted: set[str], here: set[str]) -> tuple[list[tuple[di
     return [item for item in found if item[1] not in reviewed], sorted(key for _, key in found if key in reviewed)
 
 
-def _told(read: _Read, known: Mapping[str, Any], changed: set[str], copied: set[str], files_of: Mapping[str, set[str]]) -> FromFiles:
+def _told(read: _Read, known: Mapping[str, Any], changed: set[str], files_of: Mapping[str, set[str]]) -> FromFiles:
     nodes = [one.node for one in read.counted.values()]
     written = [node for node in nodes if f"node:{node}" in changed]
     begins = f"{OF_A_FILE}{read.source['name']}."
@@ -282,6 +288,6 @@ def _told(read: _Read, known: Mapping[str, Any], changed: set[str], copied: set[
     return FromFiles(
         name=str(read.source["name"]), files=len(read.files), lessons=len(nodes),
         overruled=sum(bool(one.lesson.overruled_by) for one in read.counted.values()),
-        new=sum(node not in known for node in written), changed=sum(node in known for node in written), in_log=len(copied & read.counted.keys()),
+        new=sum(node not in known for node in written), changed=sum(node in known for node in written),
         left_out=tuple(sorted(read.left_out)), twice=tuple(sorted(read.twice)), not_read=tuple(sorted(read.not_read.items())),
-        gone=tuple(sorted(gone)))
+        gone=tuple(sorted(gone)), state="" if read.not_read else read.state)

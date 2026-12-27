@@ -56,7 +56,7 @@ from kagkit.application.view_uc import CheckedView, open_view, query_view, refre
 from kagkit.domain.chosen_items import FILE, Chosen, numbered_anew, read, written  # noqa: E402
 from kagkit.domain.filters import FilterError, Page, Where  # noqa: E402
 from kagkit.domain.freshness import sync_mode_of  # noqa: E402
-from kagkit.domain.model import DriftStatus, KBConfig, Rows  # noqa: E402
+from kagkit.domain.model import DEFAULT_FORMAT, DriftStatus, KBConfig, Rows  # noqa: E402
 from kagkit.domain.pack_schema import AMENDS, REPLACES, Pack  # noqa: E402
 from kagkit.domain.peers import PRIVATE, PUBLIC, VISIBILITIES, Identity, ListedKB, problem_with  # noqa: E402
 from kagkit.domain.redaction import mask_values  # noqa: E402
@@ -91,7 +91,7 @@ def _options() -> argparse.ArgumentParser:
     parser.add_argument("--to", metavar="DIR", help="With --apply: the folder of the new wiki, empty or not there yet")
     parser.add_argument("--name", help="With --apply: its name on your list: a-z, 0-9 and - (default: that of the folder)")
     parser.add_argument("--visibility", choices=VISIBILITIES, default=PRIVATE, help="With --apply: who may read the new wiki")
-    add_kb_option(parser, what="The wiki that the items come from: its folder, or a name on your list")
+    add_kb_option(parser, what="The wiki that the items come from: its folder, or a name on your list", reads=True)
     add_filter_options(parser)
     return parser
 
@@ -317,7 +317,7 @@ def _build(built: Path, new: Path, chosen: Chosen, who: Identity) -> None:
     pack, places = _open_packs(chosen.packs)
     fs, clock = LocalFS(ROOT), SystemClock()
     guard = PeersOfThisMachine(built, who)
-    codec = make_codec("sqldump-4", guard.refuse, clock, first=RowsFirst(lambda: None, pack))  # nothing of it is kept on this computer
+    codec = make_codec(DEFAULT_FORMAT, guard.refuse, clock, first=RowsFirst(lambda: None, pack))  # the format that the new kb.toml names
     refs = tuple(pack_as_written(place, new) for place in places)
     init_kb(fs, _Read(pack), codec, clock, kb_dir=str(built), pack_rel=refs[0], pack_abs=str(places[0]), identity=who)
     fs.write_kb_config(str(built), KBConfig(pack=refs, identity=who))

@@ -21,6 +21,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import IO, Any, NamedTuple
 
+from kagkit.adapters.moved_mark import refuse_moved
 from kagkit.adapters.system.any_link import is_link
 from kagkit.adapters.cache._paths import NO_WRITING
 from kagkit.adapters.system.file_lock import take_lock
@@ -153,7 +154,8 @@ def state_lock(home: Path, *, shared: bool = False) -> Iterator[bool]:
     """Hold the lock of the KB in `home`; yields whether this call took it. Reentrant per thread.
 
     Who holds it shared cannot take it alone in the same thread: two that do so wait for each other for ever.
-    Reading needs no right to write into the folder; PermissionError says of a write that it does."""
+    Reading needs no right to write into the folder; PermissionError says of a write that it does.
+    A folder that the wiki was moved out of can be read and takes no write: MovedAway."""
     path, turn_path = home / ".state" / "dumps.lock", home / ".state" / "dumps.turn"
     held = _held()
     if path in held:
@@ -161,6 +163,8 @@ def state_lock(home: Path, *, shared: bool = False) -> Iterator[bool]:
             raise RuntimeError(f"{path} is held for reading only; a write takes it before it reads")
         yield False
         return
+    if not shared:
+        refuse_moved(home)
     while True:
         try:
             turn, handle = _opened_when_settled(home, path, turn_path, shared)

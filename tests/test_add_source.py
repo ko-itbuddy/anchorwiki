@@ -69,9 +69,9 @@ class TestAddSource(unittest.TestCase):
 
     def test_folders_are_accepted(self) -> None:
         (self.kb / "me@home").mkdir()
-        for name, place in (("a", "me@home"), ("b", str(self.kb / "me@home"))):
+        for place in ("me@home", str(self.kb / "me@home")):
             with self.subTest(place=place):
-                self.assertEqual(run(add_source, name, place, "--kind", "code", "--kb", str(self.kb))[0], 0)
+                self.assertEqual(run(add_source, "a", place, "--kind", "code", "--kb", str(self.kb))[0], 0)
 
     def test_a_registered_name_goes_to_another_folder_only_when_that_is_said(self) -> None:
         for name in ("old", "new"):

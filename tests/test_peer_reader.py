@@ -227,14 +227,37 @@ class TestNotRead(ReaderCase):
             "a row of another table": good.replace(b'INTO "node"', b'INTO "chunk"'),
             "a column too many": good.replace(b'"confidence",', f'"{MARK}",'.encode()),
             "a column too few": good.replace(b'"id", ', b"").replace(b"('rule.refund', ", b"("),
-            "broken JSON": good.replace(fields, f"'{{{MARK}'".encode()),
-            "deep JSON": good.replace(fields, f"'{deep}'".encode()),
-            "a huge number": good.replace(fields, b"9" * 5000),
+            "a huge number": good.replace(fields, b"9" * 5000) if fields in good else good.replace(b"'heuristic'", b"9" * 5000),
         }.items():
             with self.subTest(name):
                 self.assertNotEqual(bad, good)
                 node.write_bytes(bad)
                 self.not_read()
+        node.write_bytes(good)
+        if fields in good:
+            for name, bad in {"broken JSON": good.replace(fields, f"'{{{MARK}'".encode()), "deep JSON": good.replace(fields, f"'{deep}'".encode())}.items():
+                with self.subTest(name):
+                    self.assertNotEqual(bad, good)
+                    node.write_bytes(bad)
+                    self.not_read()
+            node.write_bytes(good)
+        else:
+            from kagkit.adapters.codec import sqldump6
+
+            first_uid = sqldump6.parse_insert(first.decode("utf-8").strip(), "node")["uid"]
+            extra = self.dumps / "node_attr_extra.sql"
+            try:
+                for name, raw in {"broken JSON": f"{{{MARK}", "deep JSON": deep}.items():
+                    with self.subTest(name):
+                        line = sqldump6.format_insert(
+                            "node_attr_extra",
+                            ("node_uid", "field", "val_type", "val_text", "val_int", "val_real"),
+                            {"node_uid": first_uid, "field": "x", "val_type": "text", "val_text": raw, "val_int": None, "val_real": None},
+                        ) + "\n"
+                        extra.write_bytes(line.encode("utf-8"))
+                        self.not_read()
+            finally:
+                extra.unlink(missing_ok=True)
         for name, bad in {"no TOML": f"[{MARK}", "twice": f'[{MARK}]\n[{MARK}]\n', "no codec": "codec = 3\n", "deep": f"x = {deep}"}.items():
             with self.subTest(name):
                 node.write_bytes(good)
@@ -282,7 +305,14 @@ class TestNotRead(ReaderCase):
         self.not_read("not a file")
 
     def test_sizes_have_a_limit(self) -> None:
-        size = sum((self.dumps / f"{table}.sql").stat().st_size for table in (*peer_folder.TABLES, peer_folder.TIMES))
+        from kagkit.domain.table_files import by_table, name_of, path_of
+
+        tables = (*peer_folder.TABLES, peer_folder.TIMES)
+        names = [n for p in self.dumps.glob("*.sql") if (n := name_of(p.name)) is not None]
+        there = by_table(names)
+        wanted = [n for t in tables for n in there.get(t, ())]
+        wanted.extend(peer_folder.detail_files_for(there, tables, DEFAULT_FORMAT))
+        size = sum((self.dumps / path_of(name)).stat().st_size for name in wanted)
         with mock.patch.object(peer_folder, "MAX_DUMPS", size):
             self.assertTrue(self.read().items)
         with mock.patch.object(peer_folder, "MAX_DUMPS", size - 1):

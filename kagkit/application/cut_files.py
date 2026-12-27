@@ -7,6 +7,7 @@ import json
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from functools import cached_property
+from typing import Any
 
 from kagkit.domain.chunking import (
     Defined,
@@ -21,16 +22,19 @@ from kagkit.domain.chunking import (
     chunk_web_sections,
     says_something,
 )
-from kagkit.domain.doc_formats import is_extra_doc
+from kagkit.domain.code_files import map_reads
+from kagkit.domain.doc_formats import extension_of, is_extra_doc
 from kagkit.domain.documents import DOCUMENT, FILE_HASH
+from kagkit.domain.left_out import CODE_ENDINGS
 from kagkit.domain.lesson_files import LESSONS, read_lessons
 from kagkit.domain.model import Anchor, Locator, Rows, Source, canonical_json, unsafe_relpath
 from kagkit.domain.not_seen import FILE_GONE, FOLDER_CLOSED, NAME_OF_ANOTHER_PLACE, SOURCES_SHOWN, ClosedByName, closed_name, why_unreadable
 from kagkit.domain.now_reading import one_by_one
 from kagkit.domain.pack_schema import ChunkerRule, Pack
 from kagkit.domain.paper_files import title_and_version
+from kagkit.domain.path_pattern import path_matches
 from kagkit.domain.personal_data import Settings, document_of, find_personal
-from kagkit.domain.pieces import Piece, cut_elsewhere, new_personal_data, rule_of, without_sensitive
+from kagkit.domain.pieces import Piece, cut_elsewhere, new_personal_data, rule_of, types_no_rule_takes, without_sensitive
 from kagkit.domain.read_from import with_branch
 from kagkit.domain.redaction import Refusal, find_values, is_code_path
 from kagkit.domain.stand_in import IN_THE_CLOUD, LFS_POINTER, annex_pointer_message, in_the_cloud, is_annex_pointer, is_lfs_pointer, is_pointer
@@ -175,6 +179,47 @@ def personal_on_page(stored: StoredPieces, source: str, name: str, url: str, tex
 def rules_for(pack: Pack, kind: str) -> list[ChunkerRule]:
     """The rules that cut the files of a source of this kind."""
     return [rule for rule in pack.chunkers if rule.source_kind in (kind, pack.adapter_of(kind))]
+
+
+def globs_of(pack: Pack, src: Source) -> tuple[str, ...]:
+    """The files that the rules of the pack take of this source; none named: nothing says which, so all of them."""
+    kinds = (src.kind, pack.adapter_of(src.kind))
+    globs = {glob for rule in rules_for(pack, src.kind) for glob in rule.globs}
+    globs |= {glob for rule in pack.extractors if rule.source_kind in kinds for glob in rule.globs}
+    if "ddl" in src.settings:
+        globs.add("*.sql")
+    return tuple(sorted(globs))
+
+
+def names_read(pack: Pack, sources: Iterable[Mapping[str, Any]]) -> dict[str, Callable[[str], bool]]:
+    """Source -> whether a file name is one that it reads. No entry: not known of its kind, so every file counts."""
+    out: dict[str, Callable[[str], bool]] = {}
+    for row in sources:
+        src = Source(str(row.get("name")), str(row.get("kind") or ""), str(row.get("location") or ""), None, str(row.get("settings_json") or "{}"))
+        adapter = pack.adapter_of(src.kind)
+        if adapter not in ("code", "doc", "law", "paper"):  # those read text; a folder of screens or lessons keeps all
+            continue
+        globs = globs_of(pack, src)
+        if globs or adapter == "code":
+            itself = src.location.replace("\\", "/").rstrip("/").rpartition("/")[2]  # a source of one file
+            out[src.name] = _takes(itself, [*globs, "*.md", "*.txt"], CODE_ENDINGS if adapter == "code" else ())
+    return out
+
+
+def _takes(itself: str, globs: Sequence[str], endings: tuple[str, ...]) -> Callable[[str], bool]:
+    return lambda name: name == itself or name.lower().endswith(endings) or any(path_matches(name, glob) for glob in globs)
+
+
+def files_not_taken(pack: Pack, vcs: VersionControl, src: Source, kind: str, told: Collection[str] = ()) -> tuple[str, str]:
+    """The endings, with counts, of the files of a source of code or documents that no rule of the pack takes: those that nothing reads,
+    and those that the map alone reads. `told`: endings of which the caller has said already what reads them."""
+    adapter = pack.adapter_of(kind)
+    if adapter not in ("code", "doc"):
+        return "", ""
+    code, globs = adapter == "code", globs_of(pack, src)
+    files = [f for f in vcs.list_files(src, vcs.head(src) if code else None) if extension_of(f) not in told]
+    mapped = {f for f in files if code and map_reads(f)}
+    return types_no_rule_takes((f for f in files if f not in mapped), globs), types_no_rule_takes(sorted(mapped), globs)
 
 
 @dataclass(frozen=True)

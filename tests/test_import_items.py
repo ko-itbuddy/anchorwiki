@@ -5,6 +5,7 @@ from __future__ import annotations
 import importlib.util
 import io
 import json
+import os
 import sys
 import tempfile
 import unittest
@@ -165,6 +166,42 @@ class ImportItemsTest(GitKBCase):
         self.assertEqual([rows[f"node:fn.app/pay.py::{name}"]["confidence"] for name in ("total", "charge")], ["confirmed", "heuristic"])
         self.assertEqual(rows["review:node:fn.app/pay.py::total"]["reviewer_checklist_version"], "imported:backend lead")
 
+    def test_every_review_of_the_file_is_accounted_for(self) -> None:
+        """Of rows of the scan, of an earlier import and of a person that are there already."""
+        def queue(ref: str, line: int, passage: str, **more: object) -> dict:
+            return {**method(ref, ref, "pay.py", line, passage, **more), "kind": "queue"}
+
+        def holds(a: str, b: str, line: int, passage: str) -> dict:
+            return {"from": a, "kind": "contains", "to": b, "repository": "app", "file": "pay.py", "line": line, "passage": passage, "review": looked(passage)}
+
+        module = {**method("m", "pay", "pay.py", 1, "def total(prices):"), "kind": "module"}
+        first = {"format": 1, "tool": "old", "items": [module, method("a", "total", "pay.py", 1, TOTAL), queue("sums", 7, "    return amount")],
+                 "relations": [holds("m", "a", 1, "def total(prices):")]}
+        again = {"format": 1, "tool": "old", "items": [
+            {**module, "review": looked("def total(prices):")}, method("a", "total", "pay.py", 1, TOTAL, review=looked(TOTAL)),
+            method("b", "charge", "pay.py", 5, CHARGE, review=looked(CHARGE)), queue("sums", 7, "    return amount", review=looked("    return 0"))],
+            "relations": [holds("m", "a", 1, "def total(prices):"), holds("m", "b", 5, "def charge(order):")]}
+        file = self.start_with({"pay.py": PAY, "first.json": json.dumps(first, indent=1)}, again)
+        self.ok("import_items", str(Path(file).with_name("first.json")), "--apply")
+        ctx = load_kb_context(str(self.kb), sources="skip")
+        with ctx.codec.change(str(ctx.dump_dir)) as unit:  # as reading the code stores it
+            unit.put("node", [{"id": "fn.app/pay.py::charge", "type": "function", "label": "charge", "summary": "charge",
+                               "attrs_json": json.dumps({"path": "pay.py", "symbol": "charge"}), "origin": "extract", "confidence": "tool-checked"}])
+            unit.keep()
+        by_hand = {"src": "mod.app/pay.py", "rel": "contains", "dst": "fn.app/pay.py::charge", "origin": "agent", "confidence": "heuristic"}
+        self.ok("record", "edge", "--json", json.dumps(by_hand), "--evidence", "app:pay.py:5-5")
+
+        said = self.ok("import_items", file, "--all")
+        self.assertIn("reviews in the file: 6 = 4 that hold and are not taken + 1 that do not hold + 1 not used", said)
+        self.assertIn("function charge: already certain from the code", said)
+        self.assertIn("queue sums: the lines that its review looked at are not those that stand there now", said)
+
+        done = self.taken_with_reviews(file)
+        self.assertEqual((done.in_file, done.confirmed, len(done.unconfirmed), [one.why for one in done.unused]), (6, 4, 1, ["already certain from the code"]))
+        rows = self.rows()
+        self.assertEqual(rows["edge:mod.app/pay.py|contains|fn.app/pay.py::charge"]["confidence"], "confirmed")
+        self.assertEqual(rows["node:fn.app/pay.py::charge"]["summary"], "charge")
+
     def test_lines_of_another_function_are_not_taken(self) -> None:
         """Nor a relation that needs the item, nor a call that is cited outside of its caller; and no review confirms one."""
         given = {"format": 1, "tool": "old", "items": [
@@ -323,7 +360,7 @@ class ImportItemsTest(GitKBCase):
 
         given = {"format": 1, "tool": "old", "items": [method("t", "total", "pay.py", 1, TOTAL)]}
         file = self.start_with({"pay.py": PAY}, given)
-        with mock.patch("kagkit.adapters.call_graph.definitions.parse_code", side_effect=MissingParsers("none")):
+        with mock.patch.dict(os.environ, {"KAG_TESTS_OWN_PROCESS": "0"}), mock.patch("kagkit.adapters.call_graph.definitions.parse_code", side_effect=MissingParsers("none")):
             said = self.ok("import_items", file)
         self.assertIn("anc install parsers --yes", said)
         self.assertIn("--extra map", said)

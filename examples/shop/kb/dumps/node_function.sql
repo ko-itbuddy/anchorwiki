@@ -1,0 +1,9 @@
+INSERT INTO "node_function" ("node_uid", "language", "path", "symbol") VALUES ('0F9BQNN0V68BM', 'python', 'coupons.py', 'apply_coupon');
+INSERT INTO "node_function" ("node_uid", "language", "path", "symbol") VALUES ('090XX2KJSRD81', 'python', 'coupons.py', 'get_coupon_discount');
+INSERT INTO "node_function" ("node_uid", "language", "path", "symbol") VALUES ('00HMR4Y0V4RKS', 'python', 'orders.py', 'cancel_order');
+INSERT INTO "node_function" ("node_uid", "language", "path", "symbol") VALUES ('01GBTWB1WEYTA', 'python', 'orders.py', 'create_order');
+INSERT INTO "node_function" ("node_uid", "language", "path", "symbol") VALUES ('0850SXA27P1BT', 'python', 'payments.py', 'charge');
+INSERT INTO "node_function" ("node_uid", "language", "path", "symbol") VALUES ('072J0ASTX0MAA', 'python', 'payments.py', 'refund_payment');
+INSERT INTO "node_function" ("node_uid", "language", "path", "symbol") VALUES ('0JB8S4CG51J76', 'python', 'refunds.py', 'check_refund_window');
+INSERT INTO "node_function" ("node_uid", "language", "path", "symbol") VALUES ('0E1N1A9JE60H3', 'python', 'refunds.py', 'compute_refundable_amount');
+INSERT INTO "node_function" ("node_uid", "language", "path", "symbol") VALUES ('02XYWNVM9474B', 'python', 'refunds.py', 'request_refund');

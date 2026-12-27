@@ -10,6 +10,8 @@ import traceback
 from collections.abc import Iterable, Iterator
 from typing import Any
 
+from kagkit.adapters.vcs.waiting import note_refusal
+from kagkit.domain.model import UntrustedRepositoryError
 from kagkit.domain.redaction import mask_output
 
 # What a terminal acts on, marks that show text in another order than it has, and characters that nobody sees but a
@@ -70,11 +72,22 @@ def _masked_crash(kind: type[BaseException], exc: BaseException, trace: Any) -> 
 
 
 @contextlib.contextmanager
-def plain_output() -> Iterator[None]:
-    """Every command prints through this; tests/test_every_output_is_masked.py looks for one that does not."""
+def plain_output(refusals: bool = True) -> Iterator[None]:
+    """Every command prints through this; tests/test_every_output_is_masked.py looks for one that does not.
+
+    What waits for the user's yes ends the command with 4 and its message, never with the place in the program: the outermost of
+    these says so, unless `refusals` is off because the caller does."""
+    outermost = not isinstance(sys.stdout, _PlainStream)
     with contextlib.redirect_stdout(_PlainStream(sys.stdout)), contextlib.redirect_stderr(_PlainStream(sys.stderr)):
         try:
             yield
+        except UntrustedRepositoryError as exc:
+            if not (outermost and refusals):
+                sys.excepthook = _masked_crash
+                raise
+            note_refusal(exc)
+            print(f"FAIL {exc}\nexit 4: not_trusted", file=sys.stderr)
+            raise SystemExit(4) from None
         except Exception:
             sys.excepthook = _masked_crash
             raise

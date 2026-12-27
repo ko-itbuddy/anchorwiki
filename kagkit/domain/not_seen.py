@@ -132,6 +132,11 @@ class MissingTexts:
         """`kb`: what stands behind `--kb`."""
         return f"answers may miss something: {self.what()}. Read the originals again{in_powershell(kb)}: uv run scripts/ingest.py --kb {quoted(kb)}"
 
+    def after_a_build(self, kb: str) -> str:
+        """A build has read what it could: the rest needs its original here."""
+        return (f"answers may miss something: {self.what()}. When these originals can be read here, run{in_powershell(kb)}: "
+                f"uv run scripts/build.py --kb {quoted(kb)}")
+
     def in_korean(self, kb: str) -> str:
         """For Markdown, with the English in short."""
         parts = [f"`{cell_code(one.source)}` {one.passages}개{f' ({plain(one_line(reason_in_korean(one.reason)))})' if one.reason else ''}" for one in self.of[:SOURCES_SHOWN]]

@@ -132,9 +132,17 @@ uv run scripts/answer.py --validate-file ./reply.md
 |---|---|---|
 | `0` | 적었습니다. | 저장됨 |
 | `1` | 받지 않았습니다. 옛 항목과 같은 말을 쓰는데 어느 쪽인지 고르지 않은 것도 그렇습니다. | 아무것도 저장하지 않음 |
-| `2` | 부르는 말이 틀렸습니다. 이름만 되풀이하는 질문도 그렇습니다. | 아무것도 저장하지 않음 |
-| `6` | 저장했지만, `--ask`로 준 질문에 다른 항목이 먼저 나옵니다. | 저장됨. 이어지지 않은 상태로 표시 |
+| `2` | 부르는 말이 틀렸습니다. 이름만 되풀이하는 질문도, 새 항목에 이웃이나 일상어나 질문이 빠진 것도 그렇습니다. 무엇을 더할지 함께 나옵니다. | 아무것도 저장하지 않음 |
+| `6` | `--ask`로 준 질문에 다른 항목이 먼저 나옵니다. | 새 항목이면 아무것도 저장하지 않음. 이미 있던 항목이면 저장되고 이어지지 않은 상태로 표시 |
 | `7` | 저장했고, `--say`의 말이 검토를 통과하면 먼저 나옵니다. 검토할 명령이 함께 나옵니다. | 저장됨. 검토를 기다리는 상태로 표시 |
+
+### 빈 위키에서 `check.py`
+
+방금 만든 위키에는 아직 아무것도 없습니다. `check.py`는 그 사실과 다음에 할 명령을 `FAIL` 한 줄로 알리고 종료 코드 `1`로 끝납니다. 소스가 없는 위키는 통과하지 않습니다. 허락이 필요하면 어느 명령이든 종료 코드 `4`로 끝나고, 사람이 실행할 `anc trust --kb <폴더>` 한 줄을 보여 줍니다.
+
+### 허락을 기다리는 폴더
+
+명령이 허락 때문에 거절되면 그 폴더를 이 컴퓨터에 적어 둡니다. 사람이 터미널에서 `anc trust`만 실행하면 적힌 폴더를 하나씩 읽고 하나씩 묻습니다. 한꺼번에 허락하는 답은 없습니다. 허락했거나 없어진 폴더는 목록에서 빠집니다. AI 세션에서는 무엇이 기다리는지 볼 수만 있습니다(`anc doctor`).
 
 ### `ingest.py`와 `update.py`의 종료 코드
 
@@ -152,7 +160,30 @@ uv run scripts/answer.py --validate-file ./reply.md
 - 4로 끝나면 까닭을 stderr에 정해진 한 줄로 적습니다. 스크립트는 이 줄로 다음 할 일을 고릅니다.
   - `exit 4: source_not_read`: 소스의 폴더나 서버를 읽지 못했습니다. 디스크, 권한, 네트워크를 확인하고 다시 실행합니다.
   - `exit 4: not_trusted`: 아직 믿는다고 하지 않은 폴더입니다. 사람이 터미널에서 `scripts/trust.py`를 실행해야 합니다.
-- KB에서 뺀 문단도 KB 저장소의 지난 커밋에는 남습니다. 거기에 비밀번호가 있었다면 비밀번호를 바꾸세요. `sqldump-5`로 옮겨도 전에 커밋한 글은 이력에 남습니다. AnchorWiki는 이력을 고치지 않습니다.
+- KB에서 뺀 문단도 KB 저장소의 지난 커밋에는 남습니다. 거기에 비밀번호가 있었다면 비밀번호를 바꾸세요. 형식을 옮겨도 전에 커밋한 글은 이력에 남습니다. AnchorWiki는 이력을 고치지 않습니다.
+
+### 낡은 근거를 AI가 고치게 하기 (`update --repair`)
+
+```bash
+uv run scripts/update.py --repair claude --kb <위키 폴더>                    # 이번 한 번
+uv run scripts/update.py --repair-auto on --repair claude --kb <위키 폴더>   # 켜기. 사람이 터미널에서
+uv run scripts/update.py --repair-auto off --kb <위키 폴더>                  # 끄기. 사람이 터미널에서
+uv run scripts/update.py --repair-auto list                                  # 켜 둔 위키 보기
+```
+
+- 기본은 꺼져 있습니다. 켠 설정은 이 컴퓨터의 설정 폴더(`auto-repair.toml`)에만 있고 Git에 올라가지 않습니다.
+- `on`과 `off`는 사람이 터미널에서만 됩니다. AI 세션에서는 종료 코드 `4`로 거절합니다.
+- `update`가 끝난 뒤 원본이 바뀌어 낡은 근거, 채울 수 있는 지도의 빈 곳, 일상어를 기다리는 낱말이 남아 있으면 `claude -p`를 한 번 실행합니다. 남은 것이 없거나, 소스를 가져오지 못했거나, 소스의 글이 다 없어졌으면 실행하지 않습니다.
+- 띄운 Claude에게 허락하는 것은 위키와 이 컴퓨터의 원본 폴더 읽기, `review`, `record`, `map`, `words`, `promote`, `build`, `cache prune`, `check` 명령입니다. `delete`는 목록에 없습니다. 300초가 지나면 멈춥니다.
+- 모델은 중간급을 쓰며 `--repair-model <모델>`로 바꿉니다.
+- 끝나면 `[repair]` 줄이 낡은 근거, 빈 곳, 낱말의 전후 수를 알려 줍니다. 나머지가 끝까지 됐는데 고치기가 실패하거나 아무것도 줄지 않으면 `update`는 `0`이 아닌 코드로 끝납니다.
+- 지금은 Claude Code만 됩니다.
+
+## 같은 것은 한 번만 등록하기
+
+`add_source.py`는 이 위키의 다른 소스가 이미 읽는 파일을 읽는 등록을 거절하고, 그 소스의 이름을 알려 줍니다. 안쪽·바깥쪽 폴더, 링크, worktree, 대소문자만 다른 경로도 같은 것으로 봅니다. 코드와 문서처럼 읽는 파일이 겹치지 않으면 같은 폴더를 따로 등록할 수 있습니다.
+
+이미 겹쳐 있는 위키는 `check.py`가 `C24_read_once` 경고로 알려 줍니다. 저절로 지우지 않습니다. 하나를 빼려면 `uv run scripts/add_source.py <이름> --remove --kb <위키>`로 빠지는 것을 먼저 보고 `--apply`를 붙입니다. 사람이나 AI가 적었거나 검토한 행이 그 소스에만 기대면 빼지 않고 행을 알려 줍니다.
 
 ## 개인정보가 든 문서
 
@@ -187,11 +218,11 @@ KB에 이 컴퓨터에서 아직 허락하지 않은 것이 있으면, 원격에
 uv run scripts/trust.py --kb <KB 폴더>          # 짧게: anc trust --kb <KB 폴더>
 uv run scripts/trust.py --list                  # 이 컴퓨터에서 허락한 폴더 보기
 uv run scripts/trust.py --remove <폴더>         # 그 폴더에 허락한 것을 모두 거두기
-uv run scripts/trust.py --kb A/kb --also B/kb C/kb   # 폴더를 옮긴 뒤 여러 KB를 한 번에. 필요한 것을 번호와 함께 모두 보여 주고, 입력한 번호만 허락
+uv run scripts/trust.py --kb A/kb --also B/kb C/kb   # 폴더를 옮긴 뒤 여러 KB를 한 번에. 필요한 것을 번호와 함께 모두 보여 주고, 입력한 번호만 허락 (all 은 화면에 보인 것 전부)
 uv run scripts/trust.py --remove-missing        # 허락한 폴더 중 지금 없는 것을 보여 주고, 한 번 물은 뒤 빼기
 ```
 
-`y`라고 답한 것만 `~/.config/anchorwiki/trusted-folders.txt`에 한 줄씩 적힙니다. 메시지에 나온 줄을 직접 붙여 넣어도 됩니다. 다른 사용자가 고칠 수 있는 목록은 믿지 않습니다. 단, Windows에서는 이것을 검사하지 않으며, 설정 폴더의 권한이 목록을 지킵니다. 한꺼번에 허락하는 옵션은 없습니다. 터미널이 아닌 곳에서는 아무것도 바꾸지 않고 종료코드 `4`로 끝나며, 에이전트가 이 명령을 실행하면 가드 훅이 막습니다. 다만 이것은 실수를 막는 문턱이지 벽이 아닙니다. 셸을 쓸 수 있는 에이전트는 터미널을 흉내 낼 수 있습니다.
+허락한 것만 `~/.config/anchorwiki/trusted-folders.txt`에 그때그때 한 줄씩 적힙니다. 하나씩 묻는 화면에서는 `y`가 허락이고, 번호 화면(`--also`)에서는 번호나 `all`이 허락입니다. 번호 화면의 `y`는 아무것도 허락하지 않습니다. 읽을 수 없는 입력(한글 입력기 상태에서 친 글자 등)은 답으로 치지 않고 다시 묻습니다. 너무 많거나 길어서 묻지 않는 화면에는 직접 넣을 줄이 나옵니다. 다른 사용자가 고칠 수 있는 목록은 믿지 않습니다. 단, Windows에서는 이것을 검사하지 않으며, 설정 폴더의 권한이 목록을 지킵니다. 묻지 않고 허락하는 명령줄 옵션은 없습니다. 터미널이 아닌 곳에서는 아무것도 바꾸지 않고 종료코드 `4`로 끝나며, 에이전트가 이 명령을 실행하면 가드 훅이 막습니다. 다만 이것은 실수를 막는 문턱이지 벽이 아닙니다. 셸을 쓸 수 있는 에이전트는 터미널을 흉내 낼 수 있습니다.
 
 묻는 것은 다섯 가지입니다.
 
@@ -268,7 +299,7 @@ KB마다 `kb.toml`의 `[kb]`에 자기 정보를 적습니다. 새로 만드는 
 uv run scripts/peers.py name --name shop --visibility private --kb <dir>   # 이 KB가 누구인지 적기
 uv run scripts/peers.py add <dir>      # 내 컴퓨터의 KB 목록에 넣기
 uv run scripts/peers.py list           # 목록 보기 (읽을 수 있는지와 항목 수도 나옴)
-uv run scripts/peers.py remove shop    # 목록에서 빼기 (KB는 그대로 둠)
+uv run scripts/peers.py remove shop    # 목록에서 빼기 (KB는 그대로 두고, 기본 위키였으면 그 설정도 지움)
 ```
 
 - `id`: 프로그램이 만드는 값입니다. 고치지 않습니다. `init.py --force`로 비워도 그대로이지만, 그때 이름이나 공개 여부를 바꾸면 다른 KB로 보고 새로 만듭니다. `id`를 두고 바꾸려면 `peers.py name`을 씁니다.
@@ -446,7 +477,7 @@ uv run scripts/answer.py --deleted-since this-month
 ```
 
 - 날짜는 `2026-12-01`, `2026-12`, `today`, `yesterday`, `7d`, `2w`, `3m`, `last-week`, `this-month`처럼 씁니다. 한 주는 월요일에 시작합니다.
-- 문서의 문단은 `--created-since`로 위키에 넣은 날을, `--updated-since`로 원본이 마지막으로 바뀐 날을 비교합니다. 답에도 두 날짜가 따로 나옵니다. 넣은 날은 `sqldump-5` 형식의 위키에만 저장됩니다. 날짜를 모르는 문단은 `--include-unknown`을 붙이면 함께 보입니다.
+- 문서의 문단은 `--created-since`로 위키에 넣은 날을, `--updated-since`로 원본이 마지막으로 바뀐 날을 비교합니다. 답에도 두 날짜가 따로 나옵니다. 넣은 날은 `sqldump-5`나 `sqldump-6` 형식의 위키에만 저장됩니다. 날짜를 모르는 문단은 `--include-unknown`을 붙이면 함께 보입니다.
 - `--sort`만으로는 목록이 나오지 않습니다. 날짜나 종류 같은 조건을 하나 함께 주세요.
 - 하루의 시작과 끝은 이 컴퓨터의 시간대를 따릅니다. 바꾸려면 `--tz Asia/Seoul`이나 `--tz +09:00`을 주거나 `kb.toml`의 `[kb]` 아래에 `timezone`을 적습니다. Windows에서는 `+09:00`처럼 시차로 쓰세요. UTC보다 늦은 곳은 `--tz=-10:00`처럼 `=`를 붙입니다.
 - 지운 것 전체는 `--deleted`로 봅니다. 지운 것을 볼 때 함께 쓸 수 있는 옵션은 `--tz`, `--limit`, `--after`뿐입니다.
@@ -465,6 +496,8 @@ uv run scripts/query.py --kb examples/town-library/kb --type article --limit 1 -
 | `facts[].evidence[].drift_status` | 근거 원본이 그대로인지 알려 줍니다. |
 | `filter[0].matched` | 조건에 맞는 행의 전체 수입니다. |
 | `filter[0].next` | 다음 쪽을 받을 때 `--after`에 주는 값입니다. 빈 문자열이면 마지막 쪽입니다. |
+
+관계까지 받으려면 `--json`에 `--relations`를 함께 붙입니다. `relations[]`에 답의 항목마다 한 칸이 생기고, 그 안의 `groups[]`가 관계의 종류(`rel`)와 방향(`direction`: `in`, `out`, `both`)을 나눕니다. `groups[].items[]`는 상대 항목의 `id`와 근거의 자리(`place`)입니다. 빠진 관계는 `total`과 `shown`의 차이이고, 이유별 수가 `changed`, `gone`, `unchecked`, `refuted`에 담깁니다. 관계가 하나도 없으면 `relations`는 빈 목록입니다.
 
 `--group-of`와 `--deleted` 목록은 `answer.py`가 내는 모양 그대로이며 `fields`가 없습니다. `--global`과 `--quick`에는 `--json`을 붙일 수 없습니다.
 
@@ -520,7 +553,7 @@ WHERE node_fts MATCH '(refund* OR cancel*) AND (order OR payment)' ORDER BY bm25
 ```
 
 - `--global-sql`은 질문을 읽은 AI나 사람이 쓴 SELECT 하나를 담은 파일입니다. 셸이 SQL의 글자를 바꾸지 않도록 파일로 받습니다. 첫 열이 항목 id이고 좋은 것부터 나와야 합니다. 앞의 100행을 씁니다.
-- 읽을 수 있는 것: `node(id, type, label, summary, attrs_json)`, `edge(src, rel, dst)`(`calls`, `contains`, `imports`), 전문 검색 `node_fts`(`node_fts_key(docid, id)`로 잇습니다).
+- 읽을 수 있는 것: `node(id, type, label, summary)`, `edge(src, rel, dst)`(`calls`, `contains`, `imports`), 전문 검색 `node_fts`(`node_fts_key(docid, id)`로 잇습니다).
 - SELECT의 결과와 묶음에서 찾은 결과를 파일 단위로 합쳐 보여 줍니다. 줄마다 어느 쪽에서 나왔는지(`sql`, `group`) 적습니다. `--global-sql`이 없으면 묶음만 씁니다. 보통 검색은 쓰지 않습니다.
 - SELECT는 조회용 임시 사본에서 읽기만 합니다. 쓰기, `ATTACH`, `PRAGMA`는 거절하고, 10초를 넘기면 멈춥니다. 결과 중 이 KB의 항목 id만 보여 줍니다.
 - `--global-words`는 묶음에 보내는 영어 주제 낱말입니다. 없으면 질문의 낱말을 씁니다.
@@ -560,16 +593,36 @@ uv run scripts/restore.py 'node:<id>' --apply
 - 한 브랜치에서는 테이블이 여러 파일로 나뉘었고 다른 브랜치에서는 한 파일 그대로 고쳤다면, git이 `CONFLICT (modify/delete)`로 멈추고 두 가지가 함께 남습니다. 어느 쪽도 지우지 마세요. 한쪽에만 있는 행이 사라질 수 있습니다. 이때도 `migrate.py --merge`가 합칩니다.
 - 지운 것을 되돌릴 때는 `git revert`가 아니라 `restore.py`를 씁니다.
 
-내용까지 없애려면 지운 뒤에 `uv run scripts/delete.py --purge 'node:<id>' --apply`를 실행합니다. 그 행은 다시 되살릴 수 없습니다. 이미 되살린 행에 쓰면 행은 그대로 두고 예전에 지웠을 때의 글만 없앱니다. 이 컴퓨터의 검색 DB와 저장해 둔 답에서도 글을 지웁니다. **git 이력과 이미 받아 간 복사본에는 글이 그대로 남습니다.** 이력에서까지 지우려면 모든 복사본의 이력을 다시 써야 하고, AnchorWiki는 그 일을 하지 않습니다.
+내용까지 없애려면 지운 뒤에 `uv run scripts/delete.py --purge 'node:<id>' --apply`를 실행합니다. 그 행은 다시 되살릴 수 없습니다. 이미 되살린 행에 쓰면 행은 그대로 두고 예전에 지웠을 때의 글만 없앱니다. 이 컴퓨터의 검색 DB와 저장해 둔 답에서도 글을 지웁니다. 백업과 데이터베이스 복구본은 지우지 않고, 글이 남아 있을 수 있는 것의 위치와 날짜, 크기를 알려 줍니다. **git 이력과 이미 받아 간 복사본에는 글이 그대로 남습니다.** 이력에서까지 지우려면 모든 복사본의 이력을 다시 써야 하고, AnchorWiki는 그 일을 하지 않습니다.
+
+### 원본에서 지운 글이 이 컴퓨터에 남지 않게 하기
+
+원본에서 비공개 글을 지웠다면 아래 명령으로 이 컴퓨터에 남은 옛 글을 지우고 확인합니다. 첫 명령은 무엇이 지워지는지만 보여 줍니다. **옛 글이 남지 않았다는 확인이 필요하면 `update.py`보다 먼저 실행하세요.** `update.py`가 옛 구절을 먼저 빼면 파일에서 찾을 낱말을 알 수 없습니다.
+
+```bash
+uv run scripts/clear_old_text.py --source <소스 이름> --kb <위키 폴더>
+uv run scripts/clear_old_text.py --source <소스 이름> --kb <위키 폴더> --apply
+```
+
+- 원본에 없는 글을 위키의 행에서 빼고, 검색 DB를 새로 만들고, 저장해 둔 답과 캐시를 지웁니다. 그런 다음 모든 자리를 다시 읽습니다.
+- 찾은 것이 없으면 종료 코드 0이고, 마지막 줄이 파일까지 찾아봤는지 알려 줍니다. 남았으면 1이고, `LEFT`로 시작하는 줄이 그 위치를 알려 줍니다. 글 자체는 출력하지 않습니다.
+- 옛 글을 인용한 사실이나 파일이 위키에 있으면 그 자리를 알려 주고 아무것도 바꾸지 않습니다(종료 코드 1). 옛 구절을 먼저 빼면 무엇을 찾아야 할지 알 수 없기 때문입니다. 고치거나, `delete.py`로 지우고 `delete.py --purge`로 지운 기록의 글까지 없앤 뒤 다시 실행하세요. 그 전에는 `update.py`를 실행하지 마세요. 문서 행의 요약은 이 명령이 남은 글로 다시 만들지만, 파일을 통째로 지운 문서의 행은 직접 지워야 합니다. 그대로 두어도 되면 `--quotes-may-stay`를 붙입니다.
+- 이미 `update.py`나 `ingest.py`가 옛 구절을 뺐다면 찾을 낱말이 없습니다. 이때는 행과 검색 DB만 비교하고 저장해 둔 사본을 비웁니다. 미리 보기의 첫 줄과 마지막 줄이 파일은 찾아보지 않았다고 알려 줍니다.
+- 검토한 연결이 있는 글은 지우지 않고 남았다고 알려 줍니다. 먼저 지울 연결의 명령도 함께 나옵니다.
+- 옮기기 전의 백업과 데이터베이스 복구본에는 예전 글이 들어 있습니다. 개수와 위치를 알려 주고, `--backups-too`를 붙일 때만 지웁니다. 지우면 되돌릴 수 없으므로 날짜와 크기를 보여 주고 터미널에 있는 사람에게 묻습니다. AI가 실행하면 아무것도 바꾸지 않고, 사람이 실행할 명령을 알려 줍니다(종료 코드 4).
+- 0.8.3이 쓰던 캐시 파일도 비웁니다. 0.8.3을 함께 써도 되고, 그 버전이 필요한 것을 다시 채웁니다.
+- 소스 폴더가 없거나 비었으면 아무것도 지우지 않고 종료 코드 4나 5로 알려 줍니다. 파일을 정말 모두 지웠다면 `--source-is-empty`를 붙입니다. 열 권한이 없는 폴더는 이 옵션을 붙여도 비었다고 보지 않습니다.
+- git 이력과 실행 중인 명령이 거기서 잠시 꺼내 둔 파일, 다른 컴퓨터와 복제본, 다른 위키의 폴더, 손으로 만든 복사본, 디자인 이미지는 확인하지 않습니다.
 
 ## 테이블 구조와 바꿔 쓰기
 
 저장하는 테이블은 모두 16개입니다. 처음 보는 분은 [README의 작은 그림](../README.md#어떻게-저장되나)부터 보세요.
 
-- **원본은 SQL 텍스트 파일입니다.** 테이블마다 `dumps/<테이블>.sql` 파일이 하나씩 있습니다. 문단은 자리와 해시만 들어가고, 글은 각 컴퓨터가 원본에서 읽습니다. 8 MiB보다 큰 테이블은 `dumps/<테이블>/` 폴더에 여러 파일로 나뉩니다. 검색에 쓰는 SQLite 파일(`kb.db`)은 여기서 만들어 내며, 지워도 `build.py`로 다시 만듭니다. `note`와 `deleted_row`는 텍스트 파일에만 있습니다. 새 KB의 형식은 `sqldump-5`입니다. `row_time`을 뺀 모든 줄의 마지막 값은 그 행만의 번호(`uid`)입니다. 이전 형식은 [한 번 옮깁니다](guide/update.md#이전-형식의-지식-베이스-옮기기).
+- **원본은 SQL 텍스트 파일입니다.** 테이블마다 `dumps/<테이블>.sql` 파일이 하나씩 있습니다. 문단은 자리와 해시만 들어가고, 글은 각 컴퓨터가 원본에서 읽습니다. 8 MiB보다 큰 테이블은 `dumps/<테이블>/` 폴더에 여러 파일로 나뉩니다. 검색에 쓰는 SQLite 파일(`kb.db`)은 여기서 만들어 내며, 지워도 `build.py`로 다시 만듭니다. 새 버전의 첫 `build.py`와 `migrate.py --format`은 이 컴퓨터의 옛 `kb.db`에서 글을 이어받고(행의 해시와 같은 글만), 남은 것은 원본에서 읽습니다. `note`와 `deleted_row`는 텍스트 파일에만 있습니다. 새 KB의 형식은 `sqldump-6`입니다. 이 형식은 종류마다 다른 값, 근거와 문단의 위치와 원문 표시, 소스의 설정을 JSON 한 칸에 담지 않고 딸린 표의 파일에 나눠 적습니다. `row_time`과 딸린 표의 파일을 뺀 모든 줄의 마지막 값은 그 행만의 번호(`uid`)입니다. `sqldump-5`인 KB는 옮기지 않아도 읽고 씁니다. 이전 형식은 [한 번 옮깁니다](guide/update.md#이전-형식의-지식-베이스-옮기기).
 - **실선**은 데이터베이스가 지키는 외래 키입니다. 선에 적힌 말은 그 열의 이름입니다.
 - **점선**은 외래 키가 아닙니다. `row_key` 열에 `node:<id>`처럼 테이블 이름과 기본 키를 함께 적어 여러 테이블의 행을 가리킵니다. 있는 행을 가리키는지는 AnchorWiki가 검사합니다. `deleted_row`는 지워서 이제 없는 행을 가리킵니다.
 - `PK`는 기본 키, `FK`는 외래 키입니다.
+- 종류마다 다른 값, 근거와 문단의 위치와 원문 표시, 소스의 설정은 그림에 없는 딸린 표에 둡니다. 전에 있던 `attrs_json`, `locator_json`, `anchor_json`, `settings_json` 칸은 데이터베이스에 없습니다.
 
 <!-- tables: written by tests/draw_tables.py -->
 
@@ -587,7 +640,6 @@ erDiagram
     text type "종류: 함수, 규칙 등"
     text label "사람이 읽는 이름"
     text summary "한 줄 설명"
-    text attrs_json "종류마다 다른 값"
     text origin "누가 적었나: 도구, AI, 사람"
     text confidence "얼마나 확인됐나"
   }
@@ -597,15 +649,12 @@ erDiagram
     text dst PK, FK "어느 항목으로"
     text origin "누가 적었나: 도구, AI, 사람"
     text confidence "얼마나 확인됐나"
-    text attrs_json "까닭, 상태처럼 관계가 말하는 값. 없으면 빈칸"
   }
   evidence {
     text row_key PK "어느 행인지"
     integer seq PK "그 행의 몇 번째 근거"
     text kind "근거의 종류"
     text source FK "어느 소스에서"
-    text locator_json "파일과 줄, 또는 문단"
-    text anchor_json "커밋이나 버전, 원문 해시"
   }
   source {
     text name PK "소스 이름"
@@ -629,13 +678,10 @@ erDiagram
     text kind "종류: 코드, 문서 등"
     text location "폴더나 주소"
     text main_branch "읽을 브랜치"
-    text settings_json "그 밖의 설정"
   }
   chunk {
     text chunk_id PK "조각마다 하나뿐인 번호"
     text source FK "어느 소스에서"
-    text locator_json "파일과 줄, 또는 문단"
-    text anchor_json "커밋이나 버전, 원문 해시"
     text parent_id FK "더 큰 조각"
     text text "원문 그대로"
   }
@@ -784,8 +830,8 @@ uv run scripts/pack.py remove jira-tickets --kb <dir>
 - 더하면 `kb.toml`이 `pack = ["packs/code-repo", "packs/jira-tickets"]`로 바뀝니다. 저장된 사실은 그대로입니다. 새 팩 때문에 확정된 사실을 다시 검토해야 하면 종류와 개수를 먼저 알려 주고 멈춥니다. 그래도 더하려면 `--apply`를 붙입니다.
 - 두 팩의 타입은 역할(`role`)이 맞을 때 이어집니다. 예를 들어 티켓은 함수를 바꾸고(`changes`), 화면은 경로를 부릅니다(`requests`). 한 팩 안에서는 그 팩이 정한 짝만 받습니다.
 - 두 팩이 같은 이름을 다르게 정하면 아무것도 쓰지 않고, 어느 팩이 무엇을 다르게 정했는지 알려 줍니다.
-- 첫 팩 다음에 더하는 작은 팩은 `pack.toml`과 `types.toml`만 있어도 됩니다. 타입에 `role = "rule"`처럼 역할을 적으면 다른 팩의 타입과 이어집니다.
-- 관계에도 값을 적을 수 있습니다. `types.toml`의 관계 아래에 `fields = { reason = "text?", since = "date?" }`처럼 선언합니다. 모두 비워 둘 수 있는 값이라 `?`를 붙입니다. 형식이 `sqldump-5`인 위키에서만 저장됩니다.
+- 첫 팩 다음에 더하는 작은 팩은 `pack.toml`과 `types.toml`만 있어도 됩니다. 타입에 `role = "rule"`처럼 역할을 적으면 다른 팩의 타입과 이어집니다. id와 조건으로만 찾는 기록 타입은 `looked_up_by_fields = true`를 적습니다([적을 때 바로 이어 넣기](guide/link-when-writing.md)).
+- 관계에도 값을 적을 수 있습니다. `types.toml`의 관계 아래에 `fields = { reason = "text?", since = "date?" }`처럼 선언합니다. 모두 비워 둘 수 있는 값이라 `?`를 붙입니다. 형식이 `sqldump-5`나 `sqldump-6`인 위키에서만 저장됩니다.
 - 팩을 빼는 일은 그 팩이 필요한 사실이 하나라도 있으면 거절됩니다. 팩이 가져온 단어는 남습니다.
 - 두 사람이 서로 다른 브랜치에서 팩을 하나씩 더했다면 합칠 때 `kb.toml`과 `dumps/`에서 충돌이 납니다. 먼저 `kb.toml`에 두 팩 이름을 모두 적고, `dumps/`는 손으로 고치지 말고 [안내서](guide/update.md#병합-버튼이-충돌이라고-할-때)대로 `migrate.py --merge`로 합치세요. 팩 이름 하나를 빠뜨리면 어느 팩이 빠졌는지 알려 줍니다. `pack.py add`로 다시 더하면 됩니다.
 

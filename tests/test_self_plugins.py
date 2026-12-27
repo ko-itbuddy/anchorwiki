@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import io
 import os
+import shutil
 import sys
+import subprocess
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
@@ -35,19 +37,28 @@ class TestStagePluginBundle(unittest.TestCase):
             (src / "scripts" / "anc.py").write_text("", encoding="utf-8")
             (src / ".venv" / "bin").mkdir(parents=True)
             (src / ".venv" / "bin" / "python").symlink_to(outside)
-            (src / ".git").mkdir()
-            (src / ".git" / "config").write_text("", encoding="utf-8")
             (src / "__pycache__").mkdir()
             (src / "__pycache__" / "a.pyc").write_bytes(b"x")
             (src / "link.txt").symlink_to(outside)
 
-            bundle = plugin_sync.stage_plugin_bundle(src, base / "stage")
-            self.assertTrue((bundle / "kagkit" / "__init__.py").is_file())
-            self.assertTrue((bundle / "scripts" / "anc.py").is_file())
-            self.assertFalse((bundle / ".venv").exists())
-            self.assertFalse((bundle / ".git").exists())
-            self.assertFalse((bundle / "__pycache__").exists())
-            self.assertFalse((bundle / "link.txt").exists())
+            def check(bundle: Path) -> None:
+                self.assertTrue((bundle / "kagkit" / "__init__.py").is_file())
+                self.assertTrue((bundle / "scripts" / "anc.py").is_file())
+                self.assertFalse((bundle / ".venv").exists())
+                self.assertFalse((bundle / ".git").exists())
+                self.assertFalse((bundle / "__pycache__").exists())
+                self.assertFalse((bundle / "link.txt").exists())
+
+            check(plugin_sync.stage_plugin_bundle(src, base / "stage"))
+
+            # A clone gives its tracked files only, whatever lies beside them.
+            (src / "notes-of-the-user.txt").write_text("mine", encoding="utf-8")
+            subprocess.run(["git", "init", "-q", str(src)], check=True)
+            subprocess.run(["git", "-C", str(src), "add", "kagkit", "scripts", "link.txt"], check=True)
+
+            of_a_clone = plugin_sync.stage_plugin_bundle(src, base / "stage-of-a-clone")
+            check(of_a_clone)
+            self.assertFalse((of_a_clone / "notes-of-the-user.txt").exists())
 
     def test_respects_shipped_manifest(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -118,6 +129,26 @@ class TestSyncInstalledPlugins(unittest.TestCase):
         self.assertTrue(any(cmd[:4] == ["/bin/claude", "plugin", "update", "anchorwiki@anchorwiki-marketplace"] for cmd in called))
         self.assertTrue(any(cmd[:4] == ["/bin/codex", "plugin", "marketplace", "upgrade", "anchorwiki-marketplace"][:4] for cmd in called))
         self.assertTrue(any(cmd[:4] == ["/bin/gemini", "extensions", "update", "anchorwiki"] for cmd in called))
+
+
+class TestAFailedUpdateOfAPlugin(unittest.TestCase):
+    def test_the_old_codex_plugin_and_its_entry_are_put_back(self) -> None:
+        home = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve() / ".codex"
+        old = home / "plugins" / "cache" / "anchorwiki"
+        old.mkdir(parents=True)
+        (old / "plugin.json").write_text("old", encoding="utf-8")
+        (home / "config.toml").write_text("on\n", encoding="utf-8")
+
+        def run(argv: list[str]) -> tuple[int, str, str]:
+            if "remove" in argv:
+                shutil.rmtree(old)
+                (home / "config.toml").write_text("", encoding="utf-8")
+            return (1, "", "no network") if "add" in argv else (0, "", "")
+
+        why = plugin_sync._replace("Codex", old, plugin_sync.plugin_commands("Codex", home, resolve=lambda name: name), run)
+        self.assertEqual(why, "no network; the old one was put back")
+        self.assertEqual((old / "plugin.json").read_text(encoding="utf-8"), "old")
+        self.assertEqual((home / "config.toml").read_text(encoding="utf-8"), "on\n")
 
 
 class TestSelfUpdateBehavior(unittest.TestCase):

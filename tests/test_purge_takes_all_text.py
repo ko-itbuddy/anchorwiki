@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import unittest
 
+from kagkit.adapters.codec.sqldump6 import parse_insert
 from kagkit.application.removal_uc import delete_rows, purge_rows
 from kagkit.application.times_check_uc import _wrong
 from tests import test_deletion as d
@@ -36,7 +37,11 @@ class Purge(d._KB):
                 getattr(self, what)(key)
 
     def left(self, *words: str) -> dict[str, list[str]]:
-        found = {w: [name for name, text in self.files().items() if w.encode() in text] for w in words}
+        """Where each word stands: the file of the table, also for a file that holds parts of its rows."""
+        def table(name: str) -> str:
+            return next((f"{whole}.sql" for whole in ("deleted_row", "evidence") if name.startswith(f"{whole}_")), name)
+
+        found = {w: sorted({table(name) for name, text in self.files().items() if w.encode() in text}) for w in words}
         return {w: names for w, names in found.items() if names}
 
     def test_a_purged_node_takes_what_older_deletions_hold_of_its_relations(self) -> None:
@@ -52,7 +57,7 @@ class Purge(d._KB):
                 words = (QUOTE, REVIEW, NODE_QUOTE, LABEL) if "other end" in name else (QUOTE, REVIEW, NODE_QUOTE, LABEL, WHY)
                 self.assertEqual(self.left(*words), {})
                 self.assertEqual(whole_state(self.codec, self.dumps).deletions.unclean(), [])
-                self.assertIn("kept", self.files()["evidence.sql"].decode())
+                self.assertIn("evidence.sql", self.left("kept")["kept"])
 
     def test_a_purged_relation_is_taken_out_of_the_deletions_of_its_ends(self) -> None:
         self.go(("delete", X), ("restore", X), ("delete", AX), ("purge", AX))
@@ -75,12 +80,15 @@ class Purge(d._KB):
 
     def test_text_that_was_left_or_that_a_branch_brings_back_goes_with_the_next_write(self) -> None:
         self.go(("delete", AX), ("restore", AX), ("delete", A), ("restore", A), ("delete", X))
-        name = "deleted_row.sql"
-        before = self.files()[name].decode().splitlines()
+        before = {name: text.decode().splitlines() for name, text in self.files().items() if name.startswith("deleted_row")}
         self.go(("purge", X))
-        now = self.files()[name].decode().splitlines()
-        other = [line for line in before if '"node:x"' not in line and "'node:x'" not in line]
-        (self.kb / "dumps" / name).write_text("\n".join(sorted({*now, *other})) + "\n", encoding="utf-8")
+        other = [line for line in before.pop("deleted_row.sql") if '"node:x"' not in line and "'node:x'" not in line]
+        numbers = {parse_insert(line, "deleted_row")["uid"] for line in other}
+        parts = {name: [line for line in lines if parse_insert(line, name.removesuffix(".sql"))["deleted_row_uid"] in numbers]
+                 for name, lines in before.items()}
+        for name, back in {"deleted_row.sql": other, **parts}.items():  # a merge brings the lines of the other side back, file by file
+            now = self.files().get(name, b"").decode().splitlines()
+            (self.kb / "dumps" / name).write_text("\n".join(sorted({*now, *back})) + "\n", encoding="utf-8", newline="\n")
         self.assertIn(QUOTE, self.left(QUOTE))
         found = whole_state(self.codec, self.dumps).deletions
         self.assertEqual(found.unclean(), [AX, A])

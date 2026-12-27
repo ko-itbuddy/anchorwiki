@@ -691,7 +691,7 @@ def draw_into_kb(
 @telling_slow_files("map")
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Map client HTTP calls to server routes.")
-    add_kb_option(parser, preview=True, what="KB folder, or a name on your list; without it the map is only printed")
+    add_kb_option(parser, preview=True, what="KB folder, or a name on your list; without it the map is only printed", reads=True)
     parser.add_argument("--source", action="append", default=[], metavar="NAME[=DIR]")
     parser.add_argument("--config", help="TOML file binding base URLs to server sources")
     parser.add_argument("--json", action="store_true", help="print JSON (preview and --gaps)")

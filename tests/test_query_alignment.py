@@ -28,7 +28,7 @@ from kagkit.adapters.vcs.git_facts import command_scope  # noqa: E402
 from kagkit.application.build_uc import build_kb  # noqa: E402
 from kagkit.application.fetch_uc import fetch_sources  # noqa: E402
 from kagkit.application.query_uc import execute_query  # noqa: E402
-from kagkit.domain.alignment import expand, strip_korean_particle, tokenize_question  # noqa: E402
+from kagkit.domain.alignment import expand, strip_korean_particle, tokenize_question, words_to_tell  # noqa: E402
 from kagkit.domain.logical_form import parse_plan  # noqa: E402
 from kagkit.domain.model import Rows  # noqa: E402
 
@@ -291,6 +291,17 @@ class TestQueryAlignment(unittest.TestCase):
                         qres.citations,
                     )
                     self.assertIn("refund-policy.md", qres.rendered_text)
+
+
+class WordsToTellTest(unittest.TestCase):
+    """The words that are named when they stand nowhere: short nouns too, but no verb and no short word with a particle."""
+
+    def test_short_nouns_are_told_and_verbs_are_not(self) -> None:
+        told = words_to_tell("쿠폰을 빼는 곳에서 마일리지 적립은 어떻게 되돌려지는지 알려줘")
+        self.assertIn("적립", told)
+        for word in ("빼는", "곳에", "어떻게"):
+            self.assertNotIn(word, told)
+        self.assertEqual(words_to_tell("where is the total"), [])
 
 
 if __name__ == "__main__":

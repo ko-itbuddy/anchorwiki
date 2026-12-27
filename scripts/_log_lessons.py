@@ -8,7 +8,9 @@ from __future__ import annotations
 
 import functools
 import json
+import os
 import sys
+import unicodedata
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import date
@@ -17,28 +19,34 @@ from typing import Any
 
 from kagkit.adapters.lesson_folder import NOT_HERE, LessonFolder
 from kagkit.adapters.lessons_shown import note_shown, shown_lately
-from kagkit.adapters.own_log import OwnLog, read_own_log
-from kagkit.adapters.vcs.own_clone import changed_since
+from kagkit.adapters.own_log import ApartLog, OwnLog, read_own_log
+from kagkit.adapters.vcs.own_clone import changed_since, top_of
+from kagkit.adapters.vcs.push_hook import checkout_of
 from kagkit.adapters.vcs.source_files import sha256_text
 from kagkit.adapters.vcs.trust import shown
-from kagkit.application.lesson_index_uc import OF_A_FILE, OF_A_LINE
+from kagkit.application.lesson_doubles_uc import OF_A_FILE, OF_A_LINE
 from kagkit.application.log_index_uc import CannotIndex
 from kagkit.application.sources import own_sources, resolve_source
 from kagkit.application.view_uc import CheckedView
 from kagkit.domain.answer_schema import grade_badge
-from kagkit.domain.lesson_files import Lesson, copies, read_lessons
+from kagkit.domain.lesson_doubles import Doubles, doubles, twins
+from kagkit.domain.lesson_files import Lesson, read_lessons
 from kagkit.domain.lesson_fit import alone, fitting, holding
 from kagkit.domain.lesson_page import (
     MOST_LETTERS,
     MOST_SHOWN,
     Counts,
+    an_ai_proposes,
     as_it_stands,
     fitting_line,
     left_out,
     listed_line,
     never_shown_line,
+    not_compared,
     not_read,
     nothing_fits,
+    only_proposed,
+    open_doubles_line,
     original,
     with_room,
 )
@@ -46,11 +54,13 @@ from kagkit.domain.log_lessons import Lessons, clusters, files_of, render_cluste
 from kagkit.domain.log_lines import PERSON
 from kagkit.domain.model import Anchor, Locator, SourceUnreachableError
 from kagkit.domain.personal_data import find_personal
+from kagkit.domain.shell_words import in_powershell
 from kagkit.domain.source_state import is_read
-from scripts._log_shared import checked_view, command, rows_of, sources_of_lessons
+from scripts._log_shared import checked_view, command, rows_of, settings_of, sources_of_lessons
 from scripts._wiring import KBContext, make_evidence_adapters
 
 EVERY = 1_000_000  # `--all`: as many as there are
+FOLDER = "<folder>"  # in a printed command, where nothing says which one it is
 
 
 @dataclass(frozen=True)
@@ -63,6 +73,7 @@ class Asked:
     limit: int | None = None  # None = as many as have room
     never_shown: bool = False
     every: bool = False
+    without: tuple[str, ...] = ()  # ids of lessons that were just written: whoever wrote them knows them
 
     @property
     def names_work(self) -> bool:
@@ -75,10 +86,10 @@ class _Known:
 
     lines: Lessons  # the rows of the days
     lessons: list[Lesson] = field(default_factory=list)
-    copies: list[Lesson] = field(default_factory=list)  # lines that only repeat a lesson of a file: shown when somebody names them
     changed: list[Lesson] = field(default_factory=list)  # lines that say something else by now, as the rows still have them
     marks: dict[tuple[str, str], str] = field(default_factory=dict)  # (place, id) -> who stands behind it
     not_read: list[str] = field(default_factory=list)
+    doubles: Doubles = Doubles()
 
 
 def _by_no_person(fact: Mapping[str, Any]) -> bool:
@@ -111,13 +122,18 @@ def _read(ctx: KBContext, view: CheckedView, log_folder: Path) -> _Known:
     for raw in sources_of_lessons(ctx):
         if is_read(raw):
             _read_source(ctx, view, raw, {one: row["attrs"] for one, row in there.items() if one.startswith(f"{OF_A_FILE}{raw['name']}.")}, facts, known)
-    again = copies({one: str(lines[one].get("next_time") or "") for one in current}, known.lessons)
-    known.lines = replace(known.lines, proposed={new: old for new, old in known.lines.proposed.items() if old not in again})
-    wrong = {again[one]: newer for one in again if (newer := _newer(lines[one], view))}  # the log says it of the same lesson
-    known.lessons = [replace(one, overruled_by=(wrong[one.id],)) if one.id in wrong and not one.overruled_by else one for one in known.lessons]
+    in_files = {f"{one.place} {one.id}": one for one in known.lessons}
+    here = {one: lines[one] for one in current}
+    known.doubles, twin = doubles(here, in_files), twins(here, in_files)
+    # Of two that say the same, neither holds any more when one of them is overruled.
+    wrong = {other: newer for one, other in twin.items() if (newer := _newer(lines[one], view))}
+    known.lessons = [
+        replace(one, overruled_by=(wrong[at],)) if at in wrong and not one.overruled_by else one for at, one in in_files.items()]
     for one in sorted(lines):
         lesson = _as_lesson(one, known.lines, log_folder, view)
-        (known.changed if one not in facts else known.copies if one in again else known.lessons).append(lesson)
+        if one in twin and not lesson.overruled_by:
+            lesson = replace(lesson, overruled_by=in_files[twin[one]].overruled_by)
+        (known.changed if one not in facts else known.lessons).append(lesson)
         if one in facts:
             known.marks[lesson.place, one] = _mark(facts[one])
     return known
@@ -197,7 +213,7 @@ def _read_file(
             continue
         known.lessons.append(lesson)
     if lines:
-        known.not_read.append(left_out(place, sorted(lines), command("index")))
+        known.not_read.append(left_out(place, sorted(lines), command(ctx.named, "index")))
     return found
 
 
@@ -210,7 +226,8 @@ class _Printer:
     view: CheckedView
     known: _Known
     now: date
-    own: OwnLog
+    own: OwnLog | ApartLog
+    asked: tuple[str, ...] = ()  # the files of the work
 
     @functools.cached_property
     def _adapters(self) -> dict[str, Any]:
@@ -245,9 +262,19 @@ class _Printer:
             lines.append(f"  고치자는 제안입니다: {', '.join(one.overruled_by)}")
         elif one.overruled_by:
             lines.append(f"  NOT in force: overruled by {', '.join(one.overruled_by)}")
-        lines += self._proposals(one.id) if of_a_day else []
-        lines += [f"  {note}" for note in _look_again(attrs, self.own, self.now.isoformat())] if compare else []
+        lines += self._proposals(one.id) if of_a_day else self._beside(one)
+        lines += [f"  {note}" for note in _look_again(attrs, self.own, self.now.isoformat(), self.ctx.named, self.asked)] if compare else []
         return as_it_stands("\n".join(lines))
+
+    def _beside(self, one: Lesson) -> list[str]:
+        """The lesson of the user that this one of a file wants to overrule, or what an AI proposes in place of this one."""
+        if one.overruled_by:
+            return []
+        there = {other.id: other for other in self.known.lessons if other.project == one.project and not other.id.startswith(OF_A_LINE)}
+        users = [(old, there.get(old)) for old in one.proposes]
+        return [
+            *(only_proposed(old.sentence if old else "", name) for name, old in users if not (old and old.overruled_by)),
+            *(an_ai_proposes(new.sentence, new.id) for new in there.values() if one.id in new.proposes and not new.overruled_by)]
 
     def _proposals(self, node: str) -> list[str]:
         lines = self.known.lines
@@ -257,7 +284,81 @@ class _Printer:
             for other in lines.proposed if other != node and lines.holds_for(other) == node]
 
 
-def _look_again(attrs: Mapping[str, Any], own: OwnLog, now: str) -> list[str]:
+def _clone_around(place: Path) -> str:
+    """The clone that a file or folder lies in, for one in a worktree the clone that this belongs to; "" for none."""
+    found = checkout_of(place)
+    if found is None:
+        return ""
+    top, shared = found
+    return str(shared.parent if shared.name == ".git" else top)
+
+
+def _clone_at_hand(files: Iterable[str]) -> str:
+    """The clone in which the files of the work lie, or will. The folder of the command alone says nothing: it may be the one of this program."""
+    for name in files:
+        try:
+            place = Path.cwd() / Path(name).expanduser()
+            if (place.exists() or len(Path(name).parts) > 1 and place.parent.is_dir()) and (found := _clone_around(place)):
+                return found
+        except (OSError, RuntimeError, ValueError):  # a name that no file can have, or a folder that is closed to this user
+            continue
+    return ""
+
+
+def _name_of(folder: str) -> str:
+    """What `repos add` calls a clone when nobody says a name."""
+    return unicodedata.normalize("NFC", Path(folder).name)
+
+
+def _clone_called(name: str, files: Iterable[str]) -> str:
+    """The clone of this project, when the files of the work or the folder of the command lie in it; else a place to fill in."""
+    return next((one for one in (_clone_at_hand(files), _clone_around(Path.cwd())) if one and _name_of(one) == name), FOLDER)
+
+
+def _to_register(named: str | None, folder: str, name: str, *, gone: bool = False) -> list[str]:
+    """The commands. A name belongs to one folder, so one that is gone is taken away first."""
+    more = ["--name", name] if name and name != _name_of(folder) else []
+    return [*([command(named, "repos", "remove", name)] if gone else []), command(named, "repos", "add", folder, *more)]
+
+
+def _is_the_clone(folder: str, clone: str) -> bool:
+    """Whether a registered folder is this clone or a worktree of it, in whatever letters it was typed."""
+    try:
+        return Path(folder).is_dir() and os.path.samefile(_clone_around(Path(folder)) or folder, clone)
+    except OSError:
+        return False
+
+
+def _can_be_read(folder: str) -> bool:
+    try:
+        return bool(top_of(folder))
+    except (OSError, RuntimeError, SourceUnreachableError):
+        return False
+
+
+def _never_compared(ctx: KBContext, asked: Asked) -> list[str]:
+    """What the log cannot say about the files of this work. Said where no lesson is shown; beside each one that is, `_look_again` says it."""
+    own, here, project = settings_of(ctx), _clone_at_hand(asked.files), asked.project
+    if here and (log := read_own_log().apart_at(Path(here))) and log != own:
+        return not_compared(f"{from_home(Path(here))} belongs to the log {log.name}; ask again in that folder, without --kb", [])
+    folder = here or _clone_called(project, ())
+    if project:
+        meant = [one for one in own.repos if one.name == project]
+    else:
+        meant = [one for one in own.repos if not here or _is_the_clone(one.folder, here)]
+    name = project or _name_of(here)
+    closed = [one for one in meant or own.repos if (meant or one.name == name) and not _can_be_read(one.folder)]
+    if closed:
+        away = [one.name for one in closed if not Path(one.folder).is_dir()]
+        return not_compared(f"the registered folder of {shown(', '.join(one.name for one in closed), 1000)} cannot be read",
+                            [line for one in away for line in _to_register(ctx.named, folder, one, gone=True)], in_powershell(folder))
+    if meant:
+        return []
+    what = f"{shown(project, 1000) if project else from_home(Path(here))} is not registered" if own.repos and name else "no clone is registered"
+    return not_compared(f"{what} on this computer", _to_register(ctx.named, folder, project), in_powershell(folder))
+
+
+def _look_again(attrs: Mapping[str, Any], own: OwnLog | ApartLog, now: str, named: str | None, asked: Sequence[str]) -> list[str]:
     """What a reader must know before trusting a lesson. Whether its files were compared is always said: silence would read as "still holds"."""
     check, files = "아직 맞는지 확인하세요", files_of(attrs)
     notes = [f"주의: {attrs['check_on']}에 다시 보기로 한 교훈입니다"] if str(attrs.get("check_on") or "9") <= now else []
@@ -268,18 +369,19 @@ def _look_again(attrs: Mapping[str, Any], own: OwnLog, now: str) -> list[str]:
         return [*notes, "파일: 비교 안 함 (모든 프로젝트의 교훈이라 비교할 폴더가 정해지지 않음)"]
     repo = own.repo(name)
     if repo is None:
-        return [*notes, f"파일: 비교 안 함 (이 컴퓨터에 {name} 폴더가 등록되지 않음)", f"등록: {command('repos', 'add', '<folder>')}"]
+        return [*notes, f"파일: 비교 안 함 (이 컴퓨터에 {name} 폴더가 등록되지 않음)", *(f"등록: {line}" for line in _to_register(named, _clone_called(name, asked), name))]
     try:
         since = changed_since(repo.folder, files, str(attrs["day"]), [one for part in str(attrs.get("commits") or "").split(",") if (one := part.strip())])
     except (OSError, RuntimeError, SourceUnreachableError):
-        return [*notes, f"파일: 비교 못 함 (등록된 {name} 폴더를 읽을 수 없음)"]
+        away, new = _to_register(named, _clone_called(name, asked), name, gone=True)
+        return [*notes, f"파일: 비교 못 함 (등록된 {name} 폴더를 읽을 수 없음)", *([] if Path(repo.folder).is_dir() else [f"먼저: {away}", f"등록: {new}"])]
     found = [*([f"적은 뒤 바뀜 ({', '.join(since.changed)})"] if since.changed else []), *([f"{name}에 없음 ({', '.join(since.gone)})"] if since.gone else [])]
     return [*notes, f"파일: {'; '.join(found)}. {check}" if found else "파일: 적은 뒤 바뀐 커밋 없음"]
 
 
-def _warn_of_changed(changed: Iterable[Lesson]) -> None:
+def _warn_of_changed(ctx: KBContext, changed: Iterable[Lesson]) -> None:
     if ids := [one.id for one in changed]:
-        print(f"WARN log: {len(ids)} lesson(s) left out, their line changed or is gone ({', '.join(ids[:3])}): {command('index')}", file=sys.stderr)
+        print(f"WARN log: {len(ids)} lesson(s) left out, their line changed or is gone ({', '.join(ids[:3])}): {command(ctx.named, 'index')}", file=sys.stderr)
 
 
 def _of_project(lessons: Iterable[Lesson], project: str) -> list[Lesson]:
@@ -299,6 +401,7 @@ def print_lessons(ctx: KBContext, log_folder: Path, asked: Asked, now: date, *, 
     with checked_view(ctx) as view:
         known = _read(ctx, view, log_folder)
         lessons, changed = _of_project(known.lessons, asked.project), _of_project(known.changed, asked.project)
+        lessons = [one for one in lessons if one.id not in asked.without]
         proposed = known.lines.proposed
         since = ""
         if asked.names_work:
@@ -315,25 +418,30 @@ def print_lessons(ctx: KBContext, log_folder: Path, asked: Asked, now: date, *, 
             noted = shown_lately(now)
             since = min((one.day for one in noted), default=now.isoformat())
             chosen, behind = [one for one in chosen if one.id not in {x.id for x in noted}], []
-        _warn_of_changed(_changed_that_matter(changed, behind, asked))
+        _warn_of_changed(ctx, _changed_that_matter(changed, behind, asked))
         counts = Counts(len(chosen), in_force, len({one.place for one in lessons}), len(behind))
         if silent and not chosen:
             return 0
         most, letters = (asked.limit, None) if asked.limit else (EVERY, None) if asked.every else (MOST_SHOWN, MOST_LETTERS)
-        printer = _Printer(ctx, view, known, now, read_own_log())
+        printer = _Printer(ctx, view, known, now, settings_of(ctx), asked.files)
         texts = [printer.lesson(one, compare=not asked.every) for one in chosen[:most]]
         room = with_room(texts, most, letters)
         if asked.names_work and not chosen:
             words = " ".join([asked.words, *(Path(name.replace("\\", "/")).stem for name in asked.files)])
-            print("\n".join(nothing_fits(counts, alone(lessons, words), command("lessons", "--all"))))
+            print("\n".join(nothing_fits(counts, alone(lessons, words), command(ctx.named, "lessons", "--all"))))
+            if asked.files:
+                for line in _never_compared(ctx, asked):
+                    print(line)
         else:
             print(never_shown_line(counts, room, since) if asked.never_shown else fitting_line(counts, room, more) if asked.names_work else listed_line(counts, room))
         for text in texts[:room]:
             print(text)
         if asked.every and room:
-            print(f"The files of these lessons were not compared; {command('lessons', '--id', '<id>')} does that.")
+            print(f"The files of these lessons were not compared; {command(ctx.named, 'lessons', '--id', '<id>')} does that.")
         for said in known.not_read:
             print(said)
+        if known.doubles.found and not silent:
+            print(open_doubles_line(known.doubles.count, command(ctx.named, "index")))
         if not (asked.every or asked.never_shown):
             _note(chosen[:room], now)
     return len(chosen)
@@ -356,21 +464,21 @@ def print_one(ctx: KBContext, log_folder: Path, wanted: str, now: date) -> None:
         def is_meant(one: Lesson) -> bool:
             return wanted == one.id or one.id in attrs and wanted == str(attrs[one.id]["line_id"])
 
-        found = [one for one in (*known.lessons, *known.copies) if is_meant(one)]
-        _warn_of_changed(filter(is_meant, known.changed))
-        printer = _Printer(ctx, view, known, now, read_own_log())
+        found = [one for one in known.lessons if is_meant(one)]
+        _warn_of_changed(ctx, filter(is_meant, known.changed))
+        printer = _Printer(ctx, view, known, now, settings_of(ctx))
         for one in found:
             print(printer.lesson(one))
         if not found:
             for said in known.not_read:
                 print(said)
-            raise CannotIndex(f"no lesson that may be shown has the id {shown(wanted)}; all of them: {command('lessons', '--all')}")
+            raise CannotIndex(f"no lesson that may be shown has the id {shown(wanted)}; all of them: {command(ctx.named, 'lessons', '--all')}")
         _note(found, now)
 
 
 def print_clusters(ctx: KBContext, log_folder: Path, project: str) -> None:
     with checked_view(ctx) as view:
         known = _read(ctx, view, log_folder)
-    _warn_of_changed(one for one in known.changed if not project or one.project == project)
+    _warn_of_changed(ctx, (one for one in known.changed if not project or one.project == project))
     for line in render_clusters(clusters(known.lines, project=project)):
         print(line)

@@ -9,13 +9,13 @@ from __future__ import annotations
 import json
 import re
 from collections import Counter
-from collections.abc import Iterable, Mapping
-from dataclasses import dataclass
+from collections.abc import Collection, Iterable, Iterator, Mapping
+from dataclasses import dataclass, replace
 from typing import Any
 
 from kagkit.domain.changed_rows import with_differences
-from kagkit.domain.model import REVIEWABLE_TABLES, TABLE_ORDER, Rows, every_column, row_pk_tuple
-from kagkit.domain.row_hash import format_row_key, parse_row_key, row_key_for_row
+from kagkit.domain.model import REVIEWABLE_TABLES, TABLE_ORDER, TABLE_SPECS, Rows, every_column, row_pk_tuple
+from kagkit.domain.row_hash import canonical_json, format_row_key, parse_row_key, row_key_for_row
 from kagkit.domain.table_files import path_of
 from kagkit.domain.table_parts import file_of_row
 
@@ -58,7 +58,7 @@ _SQL_IDENTIFIED = re.compile(r"""(?i)\bIDENTIFIED\s+BY\s+['"](?P<value>[^'"\n]+)
 _QUOTED = re.compile(
     r"(?i)(?<![\w.-])" + _KEY + r"""["'`]?\]?"""
     r"(?:\s*:\s*(?:str|String|Optional\[str\]|str \| None))?"
-    r"""\s*(?::=|=>|=|:)\s*[rbuf]?(?P<quote>["'])(?P<value>(?:(?!(?P=quote))[^\n]){4,})"""
+    r"""\s*(?::=|=>|=|:)\s*[rbuf]?(?P<quote>["'])(?P<value>(?:\\.|(?!(?P=quote))[^\n\\]){4,})"""
 )
 # yaml / properties / env lines: the rest of the line is one bare word.
 # One sign each time round: with `\#+` in here a line of 40 `#` can be cut in 2^39 ways and takes days.
@@ -72,6 +72,15 @@ _UNQUOTED_INLINE = re.compile(
     + r"""=(?P<value>(?=[^\s"'&;,]*\d)(?=[^\s"'&;,]*[A-Za-z])[^\s"'&;,()\[\]{}]{8,})"""
 )
 
+# A text of words, as a summary or a heading is: the pair may stand anywhere in it, also between the marks of Markdown or of an
+# HTML comment. A name behind `?` or `&` is a part of a URL.
+_IN_WORDS = re.compile(
+    r"""(?i)(?:(?<![^\s(\[{*`"'>|])|(?<=<!--))""" + _KEY + r"""(?:\*\*|`)?[ \t]*(?P<sign>:(?![:=])|=(?![=>]))"""
+    r"""(?:\*\*|`)?[ \t]*(?:\*\*|[`"'])?(?P<value>[^\s"'`#]+)"""
+)
+# What may stand behind `name: value` in a sentence without the value being one word of it.
+_GOES_ON_AFTER_A_VALUE = (".", ",", ";", "(", "|", "@", "*", "-->")
+_TYPE_WORDS = frozenset({"bool", "boolean", "int", "integer", "float", "bytes", "number", "object"})  # `password: bool` says a type
 _PLACEHOLDER = re.compile(r"^(?:\$|\{|<|%|\[|\*{3}|\.{3}|…)")
 _DUMMY = re.compile(
     r"(?i)^(?:x+|\*+|\.+|(?:your|my)[-_].*"
@@ -103,9 +112,11 @@ class Refusal:
     source: str
     where: str
     kind: str
+    kept: bool = False  # the item is written, without the words that hold the value
 
     def format(self) -> str:
-        return f"refused {self.source}:{self.where} ({self.kind}) item={self.item}"
+        said = f"{'masked' if self.kept else 'refused'} {self.source}:{self.where} ({self.kind}) item={self.item}"
+        return f"{said}, kept without that text" if self.kept else said
 
 
 class RefusedContent(ValueError):
@@ -133,11 +144,20 @@ def _is_value(value: str) -> bool:
     return not (_PLACEHOLDER.match(value) or _DUMMY.match(value) or _REFERENCE.match(value))
 
 
+def _is_numeric_like(value: str) -> bool:
+    body = value[1:] if value.startswith("-") else value
+    return bool(body) and all(c.isdigit() or c in "_." for c in body)
+
+
+def _is_dotted_name(value: str) -> bool:
+    return "." in value and all(part.isidentifier() for part in value.split("."))
+
+
 def _is_bare_literal(value: str) -> bool:
     value = value.rstrip(",;")
     if len(value) < 4 or not value.isascii() or not _is_value(value):
         return False
-    if any(ch in value for ch in "()[]{}") or re.fullmatch(r"-?[\d_.]+", value):
+    if any(ch in value for ch in "()[]{}") or _is_numeric_like(value) or value.lower() in _TYPE_WORDS:
         return False
     return not re.match(r"(?:self|this|os|process|env|config|settings|args|ctx)\.", value)
 
@@ -150,8 +170,120 @@ _TOKEN_HINTS = (
 )
 
 
-def find_values(text: str, *, code: bool = False) -> list[Finding]:
-    """Sensitive spans in `text`. In code a bare word is a variable, so only comments count."""
+def _next_comment_open(line: str, start: int) -> tuple[int, str] | None:
+    best_idx, best_tok = -1, ""
+    for tok in ("/*", "#", "//"):
+        if best_idx == start:
+            break
+        limit = best_idx + len(tok) - 1 if best_idx >= 0 else None
+        pos = start
+        while (idx := line.find(tok, pos, limit)) >= 0:
+            prev = line[idx - 1] if idx > 0 else ""
+            valid = (
+                (idx == 0 or prev.isspace() or prev in "{([;,=") if tok == "/*"
+                else (idx == 0 or prev.isspace()) if tok == "#"
+                else (idx == 0 or prev not in ":/")
+            )
+            if valid:
+                best_idx, best_tok = idx, tok
+                break
+            pos = idx + 1
+    return (best_idx + len(best_tok), best_tok) if best_idx >= 0 else None
+
+
+def _comments(text: str) -> Iterator[tuple[int, str]]:
+    """(where it starts, what it says) for each comment of `text`, one line at a time: `/*` to `*/`, and `#` or `//` behind a blank.
+
+    `/*` opens one only at the start of a word, so `src/**/*.py` does not."""
+    at, inside, last_close = 0, False, text.rfind("*/")
+    for line in text.split("\n"):
+        start = 0
+        while start < len(line):
+            if inside:
+                end = line.find("*/", start)
+                yield at + start, line[start:] if end < 0 else line[start:end]
+                if end < 0:
+                    break
+                inside, start = False, end + 2
+                continue
+            opened = _next_comment_open(line, start)
+            if opened is None:
+                break
+            end_pos, tok = opened
+            if tok == "/*":
+                if at + end_pos > last_close:
+                    start = end_pos
+                    continue
+                inside, start = True, end_pos
+                continue
+            yield at + end_pos, line[end_pos:]
+            break
+        at += len(line) + 1
+
+
+def _ended(value: str, *, block_comment: bool = False, html_comment: bool = False) -> str:
+    """`value` as far as it goes: without comment closers (only when opened) or Korean text written onto its end."""
+    if block_comment and (idx := value.find("*/")) >= 0:
+        value = value[:idx]
+    if html_comment and (idx := value.find("-->")) >= 0:
+        value = value[:idx]
+    cut_at = -1
+    for idx, ch in enumerate(value):
+        if ch.isascii():
+            cut_at = idx + 1 if ch.isalnum() else -1
+        elif cut_at >= 0 and "\uac00" <= ch <= "\ud7a3":
+            return value[:cut_at]
+    return value
+
+
+def _value_in_words(
+    text: str, found: re.Match[str], *, block_comment: bool = False, html_comment: bool = False,
+) -> str:
+    """The value of a pair that stands among words, "" when it is none. Behind `:` words go on as often as a value stands, so there it
+    has to end the text, stand before a mark that ends it, or look like a key."""
+    value = _ended(found["value"], block_comment=block_comment, html_comment=html_comment).rstrip(".,;:!?)]>|*")
+    if value.startswith((":", "?", "@")) or not _is_bare_literal(value) or _is_dotted_name(value):
+        return ""
+    key_word = found[0].split(found["sign"], 1)[0].strip(" *`\"'").lower()
+    if value.lower() == key_word:  # `token = token`: a name, not what it holds
+        return ""
+    if found["sign"] == ":" and not (len(value) >= 8 and any(c.isdigit() for c in value) and any(c.isalpha() for c in value)):
+        at = found.start("value") + len(value)
+        rest = text[at : at + 64].split("\n", 1)[0].lstrip(" \t\r`\"')]}")
+        if rest and not rest.startswith(_GOES_ON_AFTER_A_VALUE):
+            return ""
+    return value
+
+
+def _find_in_words(text: str) -> list[tuple[int, int, str]]:
+    spans: list[tuple[int, int, str]] = []
+    prev, line_start, b_open, b_close, h_open, h_close = 0, 0, -1, -1, -1, -1
+    has_block, has_html = "/*" in text, "<!--" in text
+    for match in _IN_WORDS.finditer(text):
+        at = match.start()
+        if (nl := text.rfind("\n", prev, at)) >= 0:
+            line_start = nl + 1
+        if has_block:
+            if (i := text.rfind("/*", prev, at)) >= 0:
+                b_open = i
+            if (i := text.rfind("*/", prev, at)) >= 0:
+                b_close = i
+        if has_html:
+            if (i := text.rfind("<!--", prev, at)) >= 0:
+                h_open = i
+            if (i := text.rfind("-->", prev, at)) >= 0:
+                h_close = i
+        prev = at
+        in_block = b_open >= line_start and b_open > b_close
+        in_html = h_open >= line_start and h_open > h_close
+        if value := _value_in_words(text, match, block_comment=in_block, html_comment=in_html):
+            spans.append((match.start("value"), match.start("value") + len(value), "assignment"))
+    return spans
+
+
+def find_values(text: str, *, code: bool = False, words: bool = False) -> list[Finding]:
+    """Sensitive spans in `text`. In code a bare word is a variable, so only comments count. `words`: a text that is no file, as a
+    summary or a heading."""
     if not text:
         return []
     spans: list[tuple[int, int, str]] = []
@@ -180,27 +312,39 @@ def find_values(text: str, *, code: bool = False) -> list[Finding]:
             lead = match.group("lead")
             if code and "#" not in lead and "//" not in lead:
                 continue
-            if _is_bare_literal(match.group("value")):
-                spans.append((*match.span("value"), "assignment"))
+            if _is_bare_literal(value := _ended(match.group("value"))):
+                spans.append((match.start("value"), match.start("value") + len(value), "assignment"))
         if not code:
             for match in _UNQUOTED_INLINE.finditer(text):
-                if _is_bare_literal(match.group("value")):
-                    spans.append((*match.span("value"), "assignment"))
+                if _is_bare_literal(value := _ended(match.group("value"))):
+                    spans.append((match.start("value"), match.start("value") + len(value), "assignment"))
+        if "/*" in text or "#" in text or "//" in text:
+            for start, said in _comments(text):
+                trimmed = said.lstrip(" \t")
+                off = (len(said) - len(trimmed) + 1) if trimmed.startswith("!") else 0
+                if (held := _UNQUOTED_LINE.match(said[off:])) and _is_bare_literal(value := _ended(held["value"])):
+                    spans.append((start + off + held.start("value"), start + off + held.start("value") + len(value), "assignment"))
+        if words:
+            spans.extend(_find_in_words(text))
 
     found: list[Finding] = []
+    line, at = 1, 0  # the lines are counted on from the find before: from the start each time, the time grows with the square
     for start, end, kind in sorted(spans):
         if found and start < found[-1].end:
             last = found[-1]
             found[-1] = Finding(last.start, max(last.end, end), last.line, last.kind)
             continue
-        found.append(Finding(start, end, text.count("\n", 0, start) + 1, kind))
+        line, at = line + text.count("\n", at, start), start
+        found.append(Finding(start, end, line, kind))
     return found
 
 
-def mask_values(text: str, *, code: bool = False) -> str:
-    for finding in reversed(find_values(text, code=code)):
-        text = text[: finding.start] + MASK + text[finding.end :]
-    return text
+def mask_values(text: str, *, code: bool = False, words: bool = False) -> str:
+    said, at = [], 0
+    for finding in find_values(text, code=code, words=words):
+        said += [text[at : finding.start], MASK]
+        at = finding.end
+    return "".join(said) + text[at:] if said else text
 
 
 # In an output other rows and lines of ours follow. So a key block is its first line and what looks like the lines of a key
@@ -372,32 +516,146 @@ def mask_tree(value: Any, *, code: bool = False, key: str = "") -> Any:
     return masked
 
 
-def _json_hits(value: Any, key: str = "") -> list[tuple[str, str]]:
+_HEADING_KEYS = ("section", "title", "fragment")
+
+
+def _uses_words(table: str, row: Mapping[str, Any], column: str) -> bool:
+    """True only for texts taken by a tool from an original; human/AI rows keep the 0.8.3 rule."""
+    if table in _ITEMS and row.get("origin") == "extract" and column in _TAKEN:
+        return True
+    return table in _HEADINGS and column == "locator_json"
+
+
+def _json_hits(
+    value: Any, key: str = "", *, words: bool = False, word_keys: Collection[str] | None = None,
+) -> list[tuple[str, str]]:
     if isinstance(value, dict):
-        return [hit for k, v in value.items() for hit in _json_hits(v, str(k))]
+        return [hit for k, v in value.items() for hit in _json_hits(v, str(k), words=words, word_keys=word_keys)]
     if isinstance(value, list):
-        return [hit for v in value for hit in _json_hits(v, key)]
+        return [hit for v in value for hit in _json_hits(v, key, words=words, word_keys=word_keys)]
     if not isinstance(value, str):
         return []
-    hits = [(value[f.start : f.end], f.kind) for f in find_values(value)]
+    use_words = (key in word_keys) if word_keys is not None else words
+    hits = [(value[f.start : f.end], f.kind) for f in find_values(value, words=use_words)]
     if not hits and key and _keyed(key, value):
         hits = [(value, "assignment")]
     return hits
 
 
-def column_values(row: dict[str, Any], column: str) -> list[tuple[str, str, int]]:
+def column_values(row: dict[str, Any], column: str, table: str = "") -> list[tuple[str, str, int]]:
     """(sensitive value, kind, line inside the column) for one column of one row."""
     text = row.get(column)
     if not isinstance(text, str):
         return []
+    use_words = _uses_words(table, row, column)
     if column.endswith("_json"):
         try:
             data = json.loads(text)
         except ValueError:
             data = text
-        return [(value, kind, 1) for value, kind in _json_hits(data)]
+        word_keys = _HEADING_KEYS if (table in _HEADINGS and column == "locator_json") else None
+        return [(value, kind, 1) for value, kind in _json_hits(data, words=use_words, word_keys=word_keys)]
     code = column == "text" and is_code_path(_path_of(_load(str(row.get("locator_json", "")))))
-    return [(text[f.start : f.end], f.kind, f.line) for f in find_values(text, code=code)]
+    return [(text[f.start : f.end], f.kind, f.line) for f in find_values(text, code=code, words=use_words)]
+
+
+# What a tool takes from an original into a row beside the passages. The row stays when such a text holds a value: an item does
+# not leave the wiki for its comment. What a person or a model wrote is refused as a whole, and they write it again.
+_TAKEN = ("summary", "label", "attrs_json")  # what a reader takes into an item or a relation from the words of an original
+_ITEMS = ("node", "edge")
+_HEADINGS = ("chunk", "evidence")  # their locators say the heading above the cited words, or the title of the article
+
+
+def _masked_words(
+    value: Any, key: str = "", *, words: bool = True, word_keys: Collection[str] | None = None,
+) -> Any:
+    if isinstance(value, dict):
+        return {k: _masked_words(v, str(k), words=words, word_keys=word_keys) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_masked_words(v, key, words=words, word_keys=word_keys) for v in value]
+    if not isinstance(value, str):
+        return value
+    use_words = (key in word_keys) if word_keys is not None else words
+    masked = mask_values(value, words=use_words)
+    return MASK if masked == value and key and _keyed(key, value) else masked
+
+
+def without_values(table: str, row: dict[str, Any]) -> tuple[dict[str, Any], str] | None:
+    """(the row as it is written, the column that said a value) for a row whose texts from an original hold one; else None."""
+    changed: dict[str, str] = {}
+    columns = _TAKEN if table in _ITEMS and row.get("origin") == "extract" else ("locator_json",) if table in _HEADINGS else ()
+    for column in columns:
+        text = row.get(column)
+        if not isinstance(text, str):
+            continue
+        if not column.endswith("_json"):
+            if (masked := mask_values(text, words=True)) != text:
+                changed[column] = masked
+            continue
+        data = _load(text)
+        said = {k: mask_values(v, words=True) for k, v in data.items() if k in _HEADING_KEYS and isinstance(v, str)}
+        now = {**data, **said} if column == "locator_json" else _masked_words(data)
+        if now != data:
+            changed[column] = canonical_json(now)
+    return ({**row, **changed}, next(iter(changed))) if changed else None
+
+
+_WORDING = ("summary", "label", "attrs_json", "locator_json", "anchor_json", "text", "phrase", "reason", "settings_json")  # they say words; others hold keys, names and hashes
+
+
+def without_values_at_all(table: str, row: dict[str, Any]) -> dict[str, Any]:
+    """`row` with no value in any column that says words, whoever wrote it: for the line of a row that goes, which nobody can edit."""
+    key = TABLE_SPECS[table][1] if table in TABLE_SPECS else ()
+    made = dict(row)
+    for column in _WORDING:
+        text = made.get(column)
+        if column in key or not isinstance(text, str) or not column_values(row, column, table):
+            continue
+        use_words = _uses_words(table, row, column)
+        if column.endswith("_json") and (data := _load(text)):
+            word_keys = _HEADING_KEYS if (table in _HEADINGS and column == "locator_json") else None
+            made[column] = canonical_json(_masked_words(data, words=use_words, word_keys=word_keys))
+        elif column == "text":
+            code = is_code_path(_path_of(_load(str(row.get("locator_json", "")))))
+            made[column] = mask_values(text, code=code, words=False)
+        else:
+            made[column] = mask_values(text, words=use_words)
+    return made
+
+
+def can_be_masked(rows: Rows, held: Iterable[tuple[str, dict[str, list[dict[str, Any]]]]] = ()) -> bool:
+    """Whether `update.py` takes a value out of these rows, or of the lines of a deletion (`held`)."""
+    return any(without_values(table, row) for table in (*_ITEMS, *_HEADINGS) for row in rows.table(table)) or any(
+        without_values_at_all(table, row) != row for _, tables in held for table, items in tables.items() for row in items)
+
+
+_MASKED = (*_ITEMS, *_HEADINGS)
+
+
+def cleaned(rows: Rows, stored: Rows | None = None, kept: dict[tuple[str, tuple[Any, ...]], Refusal] | None = None) -> Rows:
+    """`rows` with every such text masked. With `stored`: only in the rows that are new or changed, so that a write leaves the others as
+    they are. `kept`: gets what is told of each."""
+    changes: dict[tuple[str, tuple[Any, ...]], tuple[dict[str, Any] | None, dict[str, Any] | None]] = {}
+    if stored is not None:
+        for (table, pk), (_, row) in rows.unlike(stored).items():
+            if table not in _MASKED or row is None or (made := without_values(table, row)) is None:
+                continue
+            key = (table, pk)
+            changes[key] = (row, made[0])
+            if kept is not None:
+                _, kind, line = (column_values(row, made[1], table) or [("", "assignment", 1)])[0]
+                kept[key] = replace(describe(rows, table, row, line, kind), kept=True)
+    else:
+        for table in _MASKED:
+            for row in rows.table(table):
+                if (made := without_values(table, row)) is None:
+                    continue
+                key = (table, row_pk_tuple(table, row))
+                changes[key] = (row, made[0])
+                if kept is not None:
+                    _, kind, line = (column_values(row, made[1], table) or [("", "assignment", 1)])[0]
+                    kept[key] = replace(describe(rows, table, row, line, kind), kept=True)
+    return with_differences(rows, changes) if changes else rows
 
 
 def describe(rows: Rows, table: str, row: dict[str, Any], line: int, kind: str) -> Refusal:
@@ -442,14 +700,17 @@ def parents(table: str, row: dict[str, Any]) -> list[tuple[str, tuple[Any, ...]]
 
 
 def refuse_rows(
-    rows: Rows, stored: Rows, others: Mapping[tuple[str, tuple[Any, ...]], Refusal] | None = None
+    rows: Rows, stored: Rows, others: Mapping[tuple[str, tuple[Any, ...]], Refusal] | None = None,
+    kept: dict[tuple[str, tuple[Any, ...]], Refusal] | None = None,
 ) -> tuple[Rows, tuple[Refusal, ...]]:
     """Rows safe to write: a row bringing in a new value keeps its stored version or is left out.
 
     `others` are changed rows that are refused for another reason; they are treated the same way.
 
-    A value already on disk is not deleted here (check reports it); it only may not spread.
+    A value already on disk is not deleted here (check reports it); it only may not spread. In a new or changed row, a text that a
+    tool took from an original is masked first (`cleaned`), and the row is no refusal; `kept` gets those rows.
     """
+    rows = cleaned(rows, stored, kept)
     after = rows.unlike(stored)  # a row that is taken out of here is as it was stored
     refusals: list[Refusal] = []
     bad: list[tuple[str, tuple[Any, ...]]] = []
@@ -461,9 +722,9 @@ def refuse_rows(
             bad.append((table, pk))
             continue
         for column in every_column(table):
-            new = column_values(row, column)
+            new = column_values(row, column, table)
             if new and old:
-                known = {v for v, _, _ in column_values(old, column)}
+                known = {v for v, _, _ in column_values(old, column, table)}
                 new = [hit for hit in new if hit[0] not in known]
             if new:
                 _, kind, line = new[0]
@@ -507,14 +768,14 @@ def stored_values(
     places = [
         f"dumps/{path_of(file_of_row('deleted_row', {'row_key': key}, digits.get('deleted_row', 0)))}, deletion of {mask_values(key)}: {table}.{column} ({hits[0][1]})"
         for key, tables in held for table, items in tables.items() for row in items
-        for column in every_column(table) if (hits := column_values(row, column))
+        for column in every_column(table) if (hits := column_values(row, column, table))
     ]
     for table in TABLE_ORDER:
         lines: Counter[str] = Counter()
         for row in rows.table(table):
             lines[file := path_of(file_of_row(table, row, digits.get(table, 0)))] += 1
             for column in every_column(table):
-                hits = column_values(row, column)
+                hits = column_values(row, column, table)
                 if hits:
                     _, kind, line = hits[0]
                     found = describe(rows, table, row, line, kind)

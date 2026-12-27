@@ -104,7 +104,10 @@ class RefusedRowsTest(unittest.TestCase):
 
     def test_a_relation_to_nothing_is_taken_when_its_end_comes(self) -> None:
         lost = next(line for line in self.lines("node") if f"('{B}'" in line)
+        lost_uid = lost.rsplit("'", 2)[1]
         self.put("node", [line for line in self.lines("node") if line != lost])
+        if (self.files / "node_function.sql").is_file():
+            self.put("node_function", [line for line in self.lines("node_function") if f"'{lost_uid}'" not in line])
         before = {table: self.lines(table) for table in ("edge", "evidence", "review")}
         self.assertIn(("edge", (A, "calls", B)), {key_of(r.table, r.row) for r in self.refused()})
         with self.codec.change(self.dir) as unit:
@@ -114,10 +117,13 @@ class RefusedRowsTest(unittest.TestCase):
         self.assertEqual({table: self.lines(table) for table in before}, before)
 
     def test_no_broken_line_is_lost(self) -> None:
-        whole = {table: self.lines(table) for table in SEED}
+        whole = {path.name: path.read_bytes() for path in sorted(self.files.glob("*.sql"))}
         for seed in (1, 2, 3, 4):
-            for table, lines in whole.items():
-                self.put(table, lines)
+            for path in list(self.files.glob("*.sql")):
+                if path.name not in whole:
+                    path.unlink()
+            for name, data in whole.items():
+                (self.files / name).write_bytes(data)
             with self.subTest(seed=seed):
                 self.broken_at_random(seed)
 

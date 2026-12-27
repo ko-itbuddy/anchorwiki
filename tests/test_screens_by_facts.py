@@ -37,6 +37,43 @@ class Joining(unittest.TestCase):
         shop.screen("refund", "Refund", "Refund", drawn_by="Refund.tsx")
         self.assertEqual(shop.measure()[0], [])
 
+    def test_a_word_on_a_button_that_asks_nothing_counts(self) -> None:
+        shop = Invented()
+        shop.code("Refund.tsx", "환불 신청", words=("영수증 보기",))
+        shop.screen("refund", "화면", "환불 신청", "영수증 보기", drawn_by="Refund.tsx")
+        self.assertEqual(shop.measure()[0], ["refund"])
+        shop.code("Receipt.tsx", words=("영수증 보기",))
+        self.assertEqual(shop.measure()[:2], ([], []), "a word on the buttons of two files points to neither")
+
+    def test_a_button_word_of_many_screens_is_never_enough(self) -> None:
+        shop = Invented()
+        shop.code("Refund.tsx", words=("확인",))
+        shop.screen("refund", "Refund", "확인", drawn_by="Refund.tsx")
+        shop.screen("other", "화면", "확인")
+        self.assertEqual(shop.measure()[:2], ([], []))
+
+    def test_the_address_of_a_screen_with_a_parameter(self) -> None:
+        for written in ("/orders/:id", "/orders/{orderId}", "/orders/{}", "/orders/[id]"):
+            with self.subTest(written):
+                shop = Invented()
+                shop.code("Order.tsx", "주문 상세", address="/orders/{}")
+                shop.screen("order", "화면", "주문 상세", f"주소 {written}", drawn_by="Order.tsx")
+                self.assertEqual(shop.measure()[0], ["order"])
+        for other in ("/orders/:id/edit", "/orders", "/:id"):  # another count of parts, or no word at all
+            with self.subTest(other):
+                elsewhere = Invented()
+                elsewhere.code("Order.tsx", "주문 상세", address="/orders/{}")
+                elsewhere.screen("order", "화면", "주문 상세", other)
+                self.assertEqual(elsewhere.measure()[:2], ([], []))
+        shop.code("OrderEdit.tsx", address="/orders/{}")
+        self.assertEqual(shop.measure()[:2], ([], []), "two files of one address")
+
+    def test_to_open_a_screen_lends_its_address_to_no_file(self) -> None:
+        shop = Invented()
+        shop.code("Home.tsx", "오늘의 주문", opens=(("주문 보기", "/orders/{}"),))
+        shop.screen("order", "화면", "오늘의 주문", "/orders/:id")
+        self.assertEqual(shop.measure(), ([], [], ["order"]))
+
     def test_the_component_around_the_title_is_named(self) -> None:
         found = screen_facts(self.one("환불 신청", "환불하기").rows(), [])
         self.assertEqual(found.joined["screen.refund"].code, "fn.web/Refund.tsx::Refund")

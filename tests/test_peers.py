@@ -8,6 +8,7 @@ import io
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -27,7 +28,6 @@ from kagkit.application.removal_uc import delete_rows
 from kagkit.domain.common_words import only_common
 from kagkit.domain.model import TABLE_ORDER, Rows
 from kagkit.domain.peers import Identity
-from kagkit.domain.row_time import MERGE_ATTRIBUTES
 from scripts import add_source, check, delete, design_unit, ingest, init, link, peers, query, record, review
 from scripts._wiring import load_kb_context
 from tests.sourced import a_line
@@ -522,15 +522,23 @@ class TestTellingOfAPrivateKB(NamingCase):
         self.assertIn("cannot be compared", self.write(home, self.one(summary="other"))[1])
 
     def test_a_write_that_waits_there_is_read_and_left_alone(self) -> None:
-        journal = self.shop / ".state" / "dumps-journal"
+        after, journal = self.tmp / "after" / "dumps", self.shop / ".state" / "dumps-journal"
+        shutil.copytree(self.shop, after.parent, ignore=tests.AS_IN_GIT)
+        rows = read_rows(WikiCodec(), str(after))
+        rows.upsert("node", a_node("rule.new/one"))
+        plant_rows(str(after), rows)
+        there = {p.name: p.read_bytes() for p in (self.shop / "dumps").glob("*.sql")}
+        written = {p.name: p.read_bytes() for p in sorted(after.glob("*.sql")) if p.read_bytes() != there.get(p.name)}
+        self.assertIn("node.sql", written)
         journal.mkdir(parents=True)
-        node = 'INSERT INTO "node" ("id", "type", "label", "summary", "attrs_json", "origin", "confidence", "uid") VALUES '
-        (journal / "node.sql").write_text(node + "('rule.new/one', 'policy_rule', 'x', '', '{\"doc_id\":\"d\"}', 'agent', 'heuristic', '0000000000001');\n", encoding="utf-8")
-        (journal / "COMMIT").write_text("node.sql", encoding="utf-8")
+        for name, data in written.items():
+            (journal / name).write_bytes(data)
+        (journal / "COMMIT").write_text("\n".join(written), encoding="utf-8")
         self.before = {p: p.read_bytes() for p in self.shop.rglob("*") if p.is_file()}
         home = self.new_kb("home")
         for text in ("rule.new/one", "app/refunds.py"):
-            self.assertIn("shop", self.write(home, self.one(summary=text))[1])
+            with self.subTest(text):
+                self.assertIn("of the knowledge base shop", self.write(home, self.one(summary=text))[1])
 
     def test_a_copy_is_the_same_kb_unless_the_listed_one_is_private(self) -> None:
         stated = (self.shop / "kb.toml").read_text(encoding="utf-8")
@@ -982,6 +990,32 @@ class TestCheck(NamingCase):
         line = self.c18()[1]
         self.assertTrue(line.startswith("WARN C18_other_kbs"), line)
         self.assertIn("git history NOT looked through: shallow clone (in GitHub Actions: fetch-depth: 0)", line)
+
+    def test_a_repository_that_git_cannot_read_is_no_clean_history(self) -> None:
+        self.state("public")
+        self.save()
+        repo = self.tmp / "repo"
+        branch = subprocess.run(["git", "symbolic-ref", "HEAD"], cwd=repo, check=True, capture_output=True, text=True).stdout.strip()
+        (repo / ".git" / "HEAD").write_text("ref: refs/heads/without-a-commit\n", encoding="utf-8")
+        self.assertIn("no git history to look at", self.c18()[1])
+        (repo / ".git" / "HEAD").write_text(f"ref: {branch}\n", encoding="utf-8")
+        (repo / ".git" / branch).write_text("no number of a commit\n", encoding="utf-8")
+        line = self.c18()[1]
+        self.assertTrue(line.startswith("FAIL C18_other_kbs"), line)
+        self.assertIn("the git history of the dumps could not be read to its end", line)
+
+    def test_a_line_that_cannot_be_read_is_no_clean_history(self) -> None:
+        self.state("public")
+        self.save()
+        lines = self.home / "dumps" / "node.sql"
+        held = lines.read_bytes()
+        lines.write_bytes(held + b"<<<<<<< kb\n")
+        bad = self.save()
+        lines.write_bytes(held)
+        self.save()
+        line = self.c18()[1]
+        self.assertTrue(line.startswith("WARN C18_other_kbs"), line)
+        self.assertIn(f"git history NOT looked through whole: something in node.sql of commit {bad[:10]} cannot be read by this version", line)
 
     def test_a_name_that_only_a_merge_brought_is_found(self) -> None:
         clean = WikiCodec().read(str(self.home / "dumps"))

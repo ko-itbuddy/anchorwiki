@@ -9,6 +9,7 @@ import subprocess
 import unittest
 import unittest.mock
 from pathlib import Path
+from typing import Any
 
 from kagkit.adapters.pack_toml import TomlPackLoader
 from kagkit.adapters.peers import read_identity
@@ -17,20 +18,33 @@ from scripts import (
     add_source, answer, build, cache, check, connect, ddl, delete, design_unit, extract, fetch, group, import_items, ingest, init, link, log, migrate, move_wiki, own_reader, pack, peers, promote, push_check, query,
     read_documents, record, refresh, restore, review, split, sync, trust, update, words,
 )
+from scripts import clear_old_text, search_originals
 from scripts import eval as evaluate
 from scripts import map as map_script
-from tests.test_peers import ID, PeersCase, run
 from tests import sourced  # noqa: E402
+from tests.living_codec import WikiCodec, of_the_format_before, plant_rows, read_rows
+from tests.test_peers import ID, PeersCase, run
 
 ROOT = Path(__file__).resolve().parents[1]
 SAYS = "needs a newer version of AnchorWiki"
-SOURCE = f"""INSERT INTO "source" ("name", "kind", "location", "main_branch", "settings_json", "uid") VALUES ('kb.shop', 'ext.group', '', NULL, '{{"id":"{ID}"}}', '0000000000001');\n"""
-ROWS = {
-    "source": SOURCE,
-    "node": """INSERT INTO "node" ("id", "type", "label", "summary", "attrs_json", "origin", "confidence", "uid") VALUES ('ext.kb.shop/rule.x', 'ext.page', 'x', '', '{}', 'extract', 'tool-checked', '0000000000002');\n""",
-    "edge": """INSERT INTO "edge" ("src", "rel", "dst", "origin", "confidence", "uid") VALUES ('rule.a', 'ext.part_of', 'ext.kb.shop/rule.x', 'agent', 'heuristic', '0000000000003');\n""",
-    "evidence": """INSERT INTO "evidence" ("row_key", "seq", "kind", "source", "locator_json", "anchor_json", "uid") VALUES ('node:rule.a', 1, 'ext.page_part', 'docs', '{}', '{}', '0000000000004');\n""",
+NODE = {"summary": "", "attrs_json": "{}", "origin": "agent", "confidence": "heuristic"}
+RULE = {**NODE, "id": "rule.a", "type": "policy_rule", "label": "a", "attrs_json": '{"doc_id":"a"}'}
+ROWS: dict[str, dict[str, Any]] = {
+    "source": {"name": "kb.shop", "kind": "ext.group", "location": "", "main_branch": None, "settings_json": json.dumps({"id": ID})},
+    "node": {**NODE, "id": "ext.kb.shop/rule.x", "type": "ext.page", "label": "x"},
+    "edge": {"src": "rule.a", "rel": "ext.part_of", "dst": "ext.kb.shop/rule.x", "origin": "agent", "confidence": "heuristic", "attrs_json": "{}"},
+    "evidence": {"row_key": "node:rule.a", "seq": 1, "kind": "ext.page_part", "source": "docs", "locator_json": "{}", "anchor_json": "{}"},
 }
+
+
+def planted(kb: Path, *rows: tuple[str, dict[str, Any]]) -> Path:
+    """The files of this wiki hold these rows as well, written as its format writes them."""
+    dumps = str(kb / "dumps")
+    there = read_rows(WikiCodec(), dumps)
+    for table, row in rows:
+        there.upsert(table, row)
+    plant_rows(dumps, there)
+    return kb
 
 
 def files(folder: Path) -> dict[str, bytes]:
@@ -38,11 +52,11 @@ def files(folder: Path) -> dict[str, bytes]:
 
 
 class TestReserved(PeersCase):
-    def kb_with(self, *tables: str) -> Path:
-        kb = self.new_kb("kb-" + "-".join(tables))
-        for table in tables:
-            (kb / "dumps" / f"{table}.sql").write_bytes(ROWS[table].encode("utf-8"))
-        return kb
+    def kb_with(self, table: str, *, older: bool = False) -> Path:
+        kb = self.new_kb(f"{'older' if older else 'kb'}-{table}")
+        if older:
+            of_the_format_before(kb)
+        return planted(kb, (table, ROWS[table]))
 
     def commands(self) -> list[tuple]:
         key, docs, unit = "node:rule.a", str(self.tmp / "docs"), ["--source", "docs", "--unit-id", "u-1"]
@@ -62,7 +76,7 @@ class TestReserved(PeersCase):
             (design_unit, "export-bundle", "--source", "docs", "--out", str(self.tmp / "out")), (trust,),
             (import_items, str(self.tmp / "items.json")), (import_items, str(self.tmp / "items.json"), "--apply"),
             (move_wiki, "--to", str(self.tmp / "moved")), (move_wiki, "--to", str(self.tmp / "moved"), "--apply"),
-            (own_reader, "list"),
+            (own_reader, "list"), (search_originals, "refund"), (clear_old_text, "--source", "docs"), (clear_old_text, "--source", "docs", "--apply"),
             (split, "--row", "rule.a", "--out", str(self.tmp / "chosen.md")), (split, "--apply", str(self.tmp / "chosen.md"), "--to", str(self.tmp / "part")),
         ]
 
@@ -85,7 +99,9 @@ class TestReserved(PeersCase):
 
     def test_no_command_is_missing_above(self) -> None:
         """A new command that opens a KB has to be tried as well."""
-        tried = {Path(command.__file__).name for command, *_ in self.commands()} | {"push_check.py"}  # it stops nothing: tried below
+        tried = {Path(command.__file__).name for command, *_ in self.commands()}
+        tried |= {"push_check.py", "_move_all.py"}  # tried below: the first stops nothing, the second goes over the list
+        tried |= {"_log_apart.py"}  # it opens the main log: test_logs_apart.py
         opening = {p.name for p in (ROOT / "scripts").glob("*.py") if p.name != "_wiring.py" and "load_kb_context(" in p.read_text(encoding="utf-8")}
         self.assertEqual(opening - tried, set())
 
@@ -106,13 +122,53 @@ class TestReserved(PeersCase):
 
     def test_each_kind_of_row_is_enough(self) -> None:
         for table in ROWS:
-            with self.subTest(table=table):
-                self.assertIn(SAYS, self.refused(query, "refund", "--kb", str(self.kb_with(table))))
+            for older in (False, True):
+                with self.subTest(table=table, older=older):
+                    self.assertIn(SAYS, self.refused(query, "refund", "--kb", str(self.kb_with(table, older=older))))
+
+    def test_the_move_of_all_wikis_leaves_it_alone(self) -> None:
+        kb = self.kb_with("source", older=True)
+        self.ok(peers, "name", "--name", "shop", "--kb", str(kb))
+        self.ok(peers, "add", str(kb))
+        for more in ((), ("--apply",)):
+            with self.subTest(more=more):
+                before = files(kb)
+                self.assertIn(SAYS, run(migrate, "--format", "--all", *more)[1])
+                self.assertEqual(files(kb), before)
+
+    def test_newer_link_with_detail_file_is_refused_and_untouched(self) -> None:
+        from kagkit.domain.sqldump6_names import subtype_slug
+
+        docs = self.tmp / "docs-detail"
+        docs.mkdir(parents=True)
+        (docs / "doc.md").write_text("# a\n", encoding="utf-8")
+        kb = planted(
+            self.new_kb("kb-detail"),
+            ("node", RULE),
+            ("node", {**ROWS["node"], "attrs_json": '{"url":"https://example.com/p"}'}),
+            ("edge", {**ROWS["edge"], "attrs_json": '{"weight":1}'}),
+        )
+        node_detail = kb / "dumps" / f"{subtype_slug('node', 'ext.page')}.sql"
+        edge_detail = kb / "dumps" / f"{subtype_slug('edge', 'ext.part_of')}.sql"
+        self.assertTrue(node_detail.is_file(), f"missing {node_detail}")
+        self.assertTrue(edge_detail.is_file(), f"missing {edge_detail}")
+        before = files(kb)
+        for command, *args in (
+            (query, "refund"),
+            (add_source, "docs", str(docs), "--kind", "doc"),
+            (pack, "add", "packs/jira-tickets"),
+            (delete, "--purge", "node:rule.a", "--apply"),
+            (init, "--pack", "packs/code-repo", "--force"),
+        ):
+            with self.subTest(command=command.__name__, args=args):
+                code, out = run(command, *args, "--kb", str(kb))
+                self.assertNotEqual(code, 0, out)
+                self.assertIn(SAYS, out)
+                self.assertEqual(files(kb), before)
 
     def test_ordinary_rows_that_only_look_like_it_are_read(self) -> None:
-        kb = self.new_kb("home")
-        (kb / "dumps" / "node.sql").write_bytes(ROWS["node"].replace("ext.page", "external").replace("'x', ''", "'ext.page', ''").encode("utf-8"))
-        self.assertNotIn(SAYS, run(query, "refund", "--kb", str(kb))[1])
+        kb = planted(self.new_kb("home"), ("node", {**RULE, "id": "ext.kb.shop/rule.x", "label": "ext.page"}))
+        self.assertNotIn(SAYS, self.ok(query, "refund", "--kb", str(kb)))
 
     def test_a_listed_kb_with_links_does_not_stop_the_others(self) -> None:
         """Its texts are still compared with what is written here."""
@@ -148,11 +204,11 @@ class TestReserved(PeersCase):
             for name in ("same_as", "refers_to"):
                 out.write(f'\n[rels.{name}]\nlabel_ko = "x"\nsrc = ["policy_rule"]\ndst = ["external"]\nwriter = "tool"\n')
         self.ok(pack, "lint", str(folder))
-        kb = self.new_kb("home")
-        for table in ("node", "edge"):
-            said = ROWS[table].replace("ext.page", "external").replace("ext.part_of", "refers_to").replace("ext.kb.shop/", "shop.")
-            (kb / "dumps" / f"{table}.sql").write_bytes(said.encode("utf-8"))
-        self.assertNotIn(SAYS, run(query, "refund", "--kb", str(kb))[1])
+        kb = self.tmp / "home"
+        self.ok(init, "--pack", str(folder), "--kb", str(kb))
+        planted(kb, ("node", RULE), ("node", {**ROWS["node"], "id": "shop.rule.x", "type": "external"}),
+                ("edge", {**ROWS["edge"], "rel": "refers_to", "dst": "shop.rule.x"}))
+        self.assertNotIn(SAYS, self.ok(query, "refund", "--kb", str(kb)))
 
     def test_no_command_goes_on_with_such_a_pack(self) -> None:
         folder = self.tmp / "mine"

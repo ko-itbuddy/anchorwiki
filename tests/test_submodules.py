@@ -15,7 +15,7 @@ for place in (str(ROOT), str(ROOT / "tests")):
 
 import tests  # noqa: E402, F401 - settings of its own
 from hosted import HOST, hosted_at  # noqa: E402
-from tests.living_codec import WikiCodec  # noqa: E402
+from tests.living_codec import WikiCodec, read_dump_files  # noqa: E402
 from test_fresh_read import GitKBCase, _first_commit, commit_push, git  # noqa: E402
 from test_route_map import NEEDS_PARSERS  # noqa: E402
 
@@ -141,7 +141,8 @@ class TestSubmodules(GitKBCase):
     def test_add_source_keeps_where_the_submodule_lies(self) -> None:
         said = self.ok("add_source", "part", str(self.user / "code" / "part"), "--kind", "code")
 
-        self.assertIn('"submodule_path":"code/part"', (self.kb / "dumps" / "source.sql").read_text(encoding="utf-8"))
+        sources = read_dump_files({p.name: p.read_bytes() for p in (self.kb / "dumps").glob("*.sql")})["source"]
+        self.assertEqual([json.loads(row["settings_json"]).get("submodule_path") for row in sources if row["name"] == "part"], ["code/part"])
         self.assertIn("submodule at 'code/part'", said)
 
     def test_the_folder_of_a_submodule_counts_from_the_folder_of_the_source(self) -> None:

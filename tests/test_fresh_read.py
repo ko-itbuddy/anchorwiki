@@ -117,6 +117,10 @@ class GitKBCase(unittest.TestCase):
 class NothingKeptTest(GitKBCase):
     """`cache = "null"`: each command reads the texts of passages for itself, also the one that builds the store."""
 
+    def said_by_build(self) -> str:
+        """What `build` wrote to stderr, without the stacks that tests/__init__.py prints of a slow run: they quote this file."""
+        return "\n".join(line for line in self.cli("build").stderr.splitlines() if not line.startswith(" "))
+
     def assert_store_is_whole(self) -> None:
         line = next(line for line in self.ok("check").splitlines() if "C4_" in line)
         self.assertTrue(line.startswith("ok"), line)
@@ -124,7 +128,7 @@ class NothingKeptTest(GitKBCase):
 
     def test_the_store_that_is_built_has_the_texts(self) -> None:
         self.register()
-        self.assertNotIn("no text on this computer", self.cli("build").stderr)
+        self.assertNotIn("no text on this computer", self.said_by_build())
         self.assert_store_is_whole()
 
     def test_the_one_after_a_deletion_has_them_too(self) -> None:
@@ -135,6 +139,11 @@ class NothingKeptTest(GitKBCase):
     def test_without_the_originals_it_is_built_and_says_what_is_missing(self) -> None:
         self.register()
         remove_tree(self.user)
+        self.assertNotIn("no text on this computer", self.said_by_build())  # the texts that this computer has are kept
+        elsewhere = self.tmp / "elsewhere"  # as a computer that has the settings and the SQL files only
+        shutil.copytree(self.kb / "dumps", elsewhere / "dumps")
+        shutil.copy(self.kb / "kb.toml", elsewhere)
+        self.kb = elsewhere
         built = self.cli("build")
         self.assertEqual(built.returncode, 0, built.stderr)
         self.assertIn("no text on this computer", built.stderr)
@@ -155,9 +164,9 @@ class FreshReadTest(GitKBCase):
         self.assert_no_leftovers()
 
     def test_no_branch_and_its_explicit_name_share_one_snapshot(self) -> None:
-        self.register()
-        self.ok("add_source", "app_default", str(self.user / "code"), "--kind", "code")
-        for script in ("fetch", "ingest", "build"):
+        self.ok("add_source", "app", str(self.user / "code"), "--kind", "code", "--branch", "main")
+        self.ok("add_source", "app_default", str(self.user / "docs"), "--kind", "code")
+        for script in ("fetch", "ingest", "extract", "build"):
             self.ok(script)
         self.assertIn("apply_refund", self.ok("answer", "apply_refund"))
         self.assert_no_leftovers()
@@ -262,6 +271,14 @@ class FreshReadTest(GitKBCase):
         self.assertIn("안 된 파일 1개는 빠졌습니다: guide.md", cp.stderr)
         self.assertIn("thirty", cp.stdout)
         self.assertNotIn("fourteen", cp.stdout)
+
+    def test_a_commit_that_is_not_pushed_is_said_as_that(self) -> None:
+        self.register()
+        (self.user / "docs" / "guide.md").write_text(DOC_V2, encoding="utf-8")
+        git(self.user, "commit", "-qam", "not pushed")
+        cp = self.cli("answer", "window")
+        self.assertIn("커밋했지만 push 안 한 파일 1개는 빠졌습니다: guide.md", cp.stderr)
+        self.assertNotIn("커밋 안 된 파일", cp.stderr)
 
     def test_the_same_lines_in_a_force_pushed_commit(self) -> None:
         """The answer reads them where they stand now; the stored commit is not servable until the next update."""

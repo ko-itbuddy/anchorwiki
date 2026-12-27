@@ -28,9 +28,8 @@ from kagkit.adapters.vcs import git_env  # noqa: E402
 from kagkit.adapters.vcs.dump_history import GitDumpHistory  # noqa: E402
 from kagkit.adapters.vcs.git_vcs import GitVersionControl  # noqa: E402
 from kagkit.adapters.vcs.source_files import sha256_text  # noqa: E402
-from kagkit.application.record_dates_uc import dates_of_all  # noqa: E402
 from kagkit.domain.model import Anchor, Locator, Rows, Source, UntrustedRepositoryError  # noqa: E402
-from test_record_dates import key, node, proof  # noqa: E402
+from test_record_dates import node, proof  # noqa: E402
 from test_source_dates import git  # noqa: E402
 
 NOW = datetime(2026, 12, 23, tzinfo=timezone.utc)
@@ -135,7 +134,8 @@ WRITTEN = datetime(2026, 12, 1, tzinfo=timezone.utc)
 
 class Repositories:
     def __init__(self, top: Path) -> None:
-        self.src, self.kb, self.codec = top / "src", top / "kb repo" / "my 위키", WikiCodec(clock=FixedClock(WRITTEN))
+        # The history tells the dates of a KB that did not store them: one whose files hold each row whole on a line.
+        self.src, self.kb, self.codec = top / "src", top / "kb repo" / "my 위키", WikiCodec(clock=FixedClock(WRITTEN), dump_format="sqldump-5")
         self.source = Source("s", "code", str(self.src), "main")
         self._sources()
         self._records()
@@ -233,13 +233,13 @@ class Repositories:
                 found[path] = str(exc)
         return found
 
-    def records(self) -> dict[str, tuple[str, ...]]:
+    def records(self) -> list[tuple[object, ...]]:
+        """Each change of the files in the history: its day, its parents, and what it added and took out."""
         try:
-            found = dates_of_all(self.codec.read(str(self.kb / "dumps")), self.codec, GitDumpHistory(self.kb / "dumps"))
+            return [(change.at[:10], len(change.parents), len(change.not_needed_later), len(change.added), len(change.removed),
+                     sum(line.or_earlier for line in change.added)) for change in GitDumpHistory(self.kb / "dumps").changes()]
         except (RuntimeError, ValueError, KeyError) as exc:
-            return {"failed": (str(exc),)}  # the migration stops and says so
-        return {n: tuple(part for seen in (since, first) if seen for part in (seen.at[:10], "or_earlier" if seen.or_earlier else "exact"))
-                for n in "abcdz" for first, since in (found[key(n)],)}
+            return [("failed", str(exc))]  # the command stops and says so
 
 
 def without(command: str, option: str, seen: set[tuple[str, str]] | None = None):
@@ -290,10 +290,16 @@ class DateOptionsTest(unittest.TestCase):
                 self.assertEqual([lines[f"indent.py:{n}"] for n in range(1, 10)], [old, new, new, new, old, old, old, old, old])
                 self.assertEqual([lines[f"patience.py:{n}"] for n in range(1, 8)], [old, old, new, old, new, new, new])
                 self.assertEqual(self.all.outdated(), {"a.py": "2021-01-01", "merged.py": "2023-01-01", "p[1].py": "2021-06-01"})
-                self.assertEqual(self.all.records(), {
-                    "a": ("2021-01-01", "exact", "2021-01-01", "exact"), "b": ("2024-01-01", "exact", "2021-02-01", "exact"),
-                    "c": ("2020-06-01", "exact", "2020-06-01", "exact"), "d": ("2023-01-01", "or_earlier", "2023-01-01", "or_earlier"),
-                    "z": (*old, *old)})
+                self.assertEqual(self.all.records(), [
+                    ("2020-01-01", 0, 0, 5, 0, 5),
+                    ("2021-01-01", 1, 1, 3, 0, 0),
+                    ("2021-04-01", 1, 0, 3, 0, 0),
+                    ("2021-02-01", 1, 1, 3, 0, 0),
+                    ("2021-05-01", 2, 2, 0, 0, 0),
+                    ("2020-06-01", 1, 1, 2, 0, 0),
+                    ("2023-01-01", 1, 1, 2, 0, 2),
+                    ("2024-01-01", 1, 1, 2, 2, 0),
+                ])
 
     def test_a_lost_option_changes_a_date(self) -> None:
         right = {question: getattr(self.all, question)() for question in ("lines", "outdated", "records")}

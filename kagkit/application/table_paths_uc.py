@@ -1,4 +1,4 @@
-"""Which tables a function reaches, with the file and line behind every step."""
+"""Which tables a function, or the code of a design screen, reaches, with the file and line behind every step."""
 
 from __future__ import annotations
 
@@ -11,6 +11,7 @@ from typing import Any
 from kagkit.application.sources import own_sources, resolve_source
 from kagkit.application.view_uc import CheckedView
 from kagkit.domain.addresses import rests_on
+from kagkit.domain.drawn_screens import DRAWS
 from kagkit.domain.filters import Condition, Where
 from kagkit.domain.model import Anchor, DriftStatus, Locator, Source
 from kagkit.domain.names import keys_of_name
@@ -22,6 +23,7 @@ from kagkit.domain.writer_rules import GAP, OPEN, attrs_of
 from kagkit.ports.protocols import EvidenceAdapter, KnowledgeStore, WorkspaceFS
 
 _STARTS = ("function", "class", "module", "route")
+_DRAWN = ("screen", "component")  # of a design; the walk starts at the code that draws one
 
 
 @dataclass(frozen=True)
@@ -76,16 +78,39 @@ def _places_called(store: KnowledgeStore, name: str) -> list[str]:
                   if node["type"] in _STARTS and (node["label"] == name or str(node["label"]).endswith(f".{name}")))
 
 
+def _screens_called(store: KnowledgeStore, name: str) -> list[str]:
+    """The design screen or component with this id, or those with this name."""
+    if any(node["type"] in _DRAWN for node in store.neighbours([name], depth=0)[0]):
+        return [name]
+    return sorted(str(node["id"]) for node in store.under_names(keys_of_name(name.lower()))
+                  if node["type"] in _DRAWN and str(node["label"]).lower() == name.lower())
+
+
+def _code_that_draws(store: KnowledgeStore, view: str) -> tuple[dict[str, Hop], dict[tuple[str, str, str], dict[str, Any]]]:
+    """(start of a walk -> its step to the screen, the rows of these steps). A whole file is walked from what it holds."""
+    rows = {(str(e["src"]), DRAWS, view): e for e in store.neighbours([view], DRAWS, "in")[1] if str(e["dst"]) == view}
+    starts: dict[str, Hop] = {}
+    for edge in sorted(rows):
+        for place in (edge[0], *sorted(str(e["dst"]) for e in store.neighbours([edge[0]], "contains", "out")[1])):
+            starts.setdefault(place, Hop(*edge, edge))
+    return starts, rows
+
+
 def _touched_by(
     view: CheckedView, store: KnowledgeStore, name: str, registered: Iterable[dict[str, Any]], fs: WorkspaceFS, adapter: EvidenceAdapter, kb_dir: str,
 ) -> TouchReport:
     start = _places_called(store, name)
-    if not start:
-        return TouchReport(error=f"no function, class, module or route named {name!r} is in the KB")
-    if len(start) > 1:
-        return TouchReport(error=f"{name!r} is not one place; use an id: {', '.join(start[:10])}")
+    views = [] if start else _screens_called(store, name)
+    if not start and not views:
+        return TouchReport(error=f"no function, class, module, route or design screen named {name!r} is in the KB")
+    if len(start or views) > 1:
+        return TouchReport(error=f"{name!r} is not one place; use an id: {', '.join((start or views)[:10])}")
+    drawn, rows = _code_that_draws(store, views[0]) if views else ({}, {})
+    if views and not drawn:
+        return TouchReport(error=f"no code is linked to the screen {views[0]!r}; map.py links what the facts prove, "
+                                 "map.py --gaps --fillable lists what is open")
     sources = {str(raw["name"]): resolve_source(raw, kb_dir, fs) for raw in own_sources(registered)}
-    edges: dict[tuple[str, str, str], dict[str, Any]] = {}
+    edges: dict[tuple[str, str, str], dict[str, Any]] = dict(rows)
 
     def near(ring: Sequence[str]) -> tuple[list[Thing], list[Link]]:
         """What these use, and what implements them; not who uses them, which may be very many."""
@@ -93,7 +118,9 @@ def _touched_by(
         edges.update({(str(e["src"]), str(e["rel"]), str(e["dst"])): e for e in here})
         return [], [Link(str(e["src"]), str(e["rel"]), str(e["dst"]), str(e["confidence"])) for e in here]
 
-    found, visited = reach(start, near)
+    found, visited = reach(sorted(drawn) if views else start, near)
+    if drawn:  # the screen stands first in every path
+        found = {use: (drawn[hops[0].src], *hops) for use, hops in found.items()}
     evidence = store.evidence_of([format_row_key("edge", hop.edge) for hops in found.values() for hop in hops])
 
     def step(hop: Hop) -> Step:
@@ -102,9 +129,11 @@ def _touched_by(
         # The second line of a table names it, unless it is another statement: that one has a word of its own.
         named = more[0] if more and (hop.rel == READ or hop.rel in WRITES) and "said" not in more[0] else None
         kinds = dict.fromkeys(filter(None, (apart(str(where.get("said", ""))) for where in (own, *more))))
+        code = [e for e in proof if hop.rel != DRAWS or e["kind"] == "code"]
+        design = [f"design {e['source']}:{json.loads(str(e['locator_json'])).get('file', '')} (not checked again here)" for e in proof if e not in code]
         return Step(
-            hop.src, hop.rel, hop.dst, _place(proof[0]) if proof else "no evidence", str(edges[hop.edge]["confidence"]),
-            bool(proof) and all(_is_current(e, sources, adapter) for e in proof),
+            hop.src, hop.rel, hop.dst, ", ".join([_place(code[0]), *design[:1]]) if code else "no evidence", str(edges[hop.edge]["confidence"]),
+            bool(code) and all(_is_current(e, sources, adapter) for e in code),
             _place(proof[1]) if named else "", str(named.get("symbol", "")) if named else "",
             ", ".join(kinds) or str(own.get("why", "")),
             tuple(rests_on(edges[hop.edge], view.addresses)))
@@ -124,7 +153,7 @@ def _touched_by(
         if attrs.get("from") in visited or whole:
             what = " ".join(str(attrs[k]) for k in ("rel", "method", "path", "base", "raw") if attrs.get(k))
             gaps.append(OpenGap(node_id, str(attrs["reason"]), what, _place(proof[0]) if proof else "no evidence"))
-    return TouchReport(tuple(start), touches, tuple(gaps))
+    return TouchReport(tuple(views or start), touches, tuple(gaps))
 
 
 def _place(evidence: dict[str, object]) -> str:

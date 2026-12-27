@@ -15,7 +15,7 @@ for entry in (str(ROOT), str(ROOT / "tests")):
         sys.path.insert(0, entry)
 
 import tests  # noqa: E402, F401 - settings of its own
-from tests.living_codec import WikiCodec  # noqa: E402
+from tests.living_codec import WikiCodec, said_by_files  # noqa: E402
 from kagkit.adapters.evidence import code_adapter  # noqa: E402
 from kagkit.adapters.evidence.code_adapter import CodeEvidenceAdapter  # noqa: E402
 from kagkit.domain.model import Anchor, Drift, DriftStatus, Locator, Source  # noqa: E402
@@ -135,7 +135,8 @@ class UpdateTest(GitKBCase):
         self.push(CODE)
         self.ok("update", "--no-map")
         self.assertEqual(self.confidence(), "confirmed")
-        self.assertIn(f'"revision":"branch main; taken over from {old} on 20', self.dumps())
+        anchors = "".join(e["anchor_json"] for e in said_by_files(str(self.kb / "dumps")).rows.table("evidence"))
+        self.assertIn(f'"revision":"branch main; taken over from {old} on 20', anchors)
         self.ok("check")
         self.push("# header\n" + CODE)
         self.ok("update", "--no-map")
