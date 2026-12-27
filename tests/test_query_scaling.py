@@ -8,7 +8,7 @@ import sqlite3
 import sys
 import tempfile
 import unittest
-from contextlib import redirect_stderr, redirect_stdout
+from contextlib import closing, redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest import mock
 
@@ -113,7 +113,7 @@ class QueryScalingTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             db_path = Path(td) / "kb.db"
             SqliteStore(str(db_path)).rebuild(rows, pack, "fp1", uids={})
-            with sqlite3.connect(db_path, isolation_level=None) as conn:
+            with closing(sqlite3.connect(db_path, isolation_level=None)) as conn:
                 conn.execute("PRAGMA foreign_keys = ON")
                 uid = int(conn.execute("SELECT uid FROM node WHERE id = ?", ("function.s/a.py::f",)).fetchone()[0])
                 db = Writing(conn)
@@ -157,7 +157,7 @@ class QueryScalingTest(unittest.TestCase):
                     cache.put(f"k{i}", "a.py", f"text {i}", {"source": "s", "kind": "code", "anchor_json": "{}"})
                     self.assertEqual(cache.get(f"k{i}", "a.py"), f"text {i}")
             self.assertEqual(opens, 1)
-            with sqlite3.connect(cache.db_path) as conn:
+            with closing(sqlite3.connect(cache.db_path)) as conn:
                 plan = " ".join(
                     row[3]
                     for row in conn.execute("EXPLAIN QUERY PLAN SELECT key, byte_size FROM cache_entry ORDER BY last_read_seq, key")
@@ -223,7 +223,7 @@ class QueryScalingTest(unittest.TestCase):
             with mock.patch.object(store, "_connect", traced):
                 multi = store.neighbours(["function.s/m.py::f2"], rel=("calls", "overrides"), direction="both", depth=1)[1]
             self.assertEqual(len(multi), 2)
-            with sqlite3.connect(db_path) as conn:
+            with closing(sqlite3.connect(db_path, isolation_level=None)) as conn:
                 plans = [
                     str(r[3])
                     for s in statements
@@ -284,7 +284,7 @@ class QueryScalingTest(unittest.TestCase):
             import peewee as pw
 
             edge_tbl = pw.Table("edge_row")
-            with sqlite3.connect(db_path) as conn:
+            with closing(sqlite3.connect(db_path, isolation_level=None)) as conn:
                 src_uids = [int(u) for (u,) in conn.execute("SELECT uid FROM node ORDER BY uid LIMIT 3").fetchall()]
                 padded_rows = ask_chunked(
                     conn,
