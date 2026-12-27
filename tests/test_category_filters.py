@@ -21,8 +21,13 @@ from asking import decisions_in  # noqa: E402
 from kagkit.adapters.clock import SystemClock  # noqa: E402
 from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
+from kagkit.adapters.store.bigram import match_expr  # noqa: E402
 from kagkit.adapters.store.sqlite_store import SqliteStore  # noqa: E402
+from kagkit.application.findings import Found, Made  # noqa: E402
 from kagkit.application.query_uc import execute_query  # noqa: E402
+from kagkit.application.view_uc import CheckedView  # noqa: E402
+from kagkit.application.wide_uc import search_wide  # noqa: E402
+from kagkit.application.words_first_uc import search_words  # noqa: E402
 from kagkit.domain.filters import FilterError, read_where  # noqa: E402
 from kagkit.domain.model import Rows  # noqa: E402
 from kagkit.domain.pack_merge import merge_packs  # noqa: E402
@@ -133,6 +138,29 @@ class TestCategoryAndExcludeFiltering(unittest.TestCase):
         bad = parser.parse_args(["--kb", str(self.folder), "widget", "--quick", "--sort", "updated"])
         with self.assertRaises(FilterError):
             _filters.wants_wide(bad, mock.Mock(pack=self.pack))
+
+    def test_quick_and_global_execute_with_category_exclude_and_impossible(self) -> None:
+        empty_found = Found(mock.Mock(findings=lambda _kind, _keys=None: {}), "stale")
+        empty_made = Made(lambda _k: None)
+        view = CheckedView(
+            self.store, self.store, empty_found, empty_made, empty_found,
+            empty_found, empty_found, empty_found, empty_found, empty_found, empty_found,
+        )
+        q_code = search_words(view, self.pack, "widget", [], match_expr, include_stale=False, where=read_where(self.pack, categories="code"))
+        self.assertEqual(sorted(q_code.rows), ["fn.pay"])
+        q_excl = search_words(view, self.pack, "widget", [], match_expr, include_stale=False, where=read_where(self.pack, exclude_sources="docs,notes"))
+        self.assertEqual(sorted(q_excl.rows), ["fn.pay", "tbl.orders"])
+        self.assertEqual(q_excl.passages, ())
+        q_none = search_words(view, self.pack, "widget", [], match_expr, include_stale=False, where=read_where(self.pack, categories="log"))
+        self.assertEqual((q_none.places, q_none.rows, q_none.passages), ((), {}, ()))
+
+        sql = "SELECT id FROM node ORDER BY id"
+        w_db = search_wide(view, self.pack, "", "widget", [], sql, include_stale=False, limit=20, where=read_where(self.pack, categories="db"))
+        self.assertEqual(sorted(w_db.rows), ["tbl.orders"])
+        w_excl = search_wide(view, self.pack, "", "widget", [], sql, include_stale=False, limit=20, where=read_where(self.pack, exclude_sources="docs"))
+        self.assertEqual(sorted(w_excl.rows), ["dec.mode", "fn.pay", "tbl.orders"])
+        w_none = search_wide(view, self.pack, "", "widget", [], sql, include_stale=False, limit=20, where=read_where(self.pack, categories="log"))
+        self.assertEqual((w_none.rows, w_none.selected), ({}, 0))
 
     def test_multi_kb_category_filter_skips_missing_category_without_error(self) -> None:
         work_pack = TomlPackLoader().load(str(ROOT / "packs" / "work-log"))

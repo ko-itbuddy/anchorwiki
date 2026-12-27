@@ -49,6 +49,8 @@ def search_wide(
     Each way stands in for the other: a SELECT that does not run leaves the groups, groups that cannot be used leave the
     SELECT, and a note says so. Fails with `FilterError` when neither is left, or when what is left finds nothing: that
     would read as if the KB had nothing."""
+    if where.impossible:
+        return Wide((), 0, (), {}, {}, {}, {}, 0 if sql is not None else None, ())
     notes: list[str] = []
     groups = None
     try:

@@ -217,6 +217,24 @@ class TestSelfUninstallFlow(unittest.TestCase):
         self.assertIn("not found on PATH", outcomes[0].detail)
         self.assertTrue(outcomes[0].manual)
 
+    def test_busy_commands_lock_stops_uninstall_without_deleting(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            paths = self._build_layout(Path(tmp).resolve())
+            with (
+                mock.patch.object(Path, "home", return_value=paths["home"]),
+                mock.patch.object(self_cli, "windows_shells", return_value=False),
+                mock.patch.object(self_cli.installation, "home_of", return_value=paths["program"]),
+                mock.patch.object(self_cli.installation, "no_command_runs") as lock_mock,
+                redirect_stdout(io.StringIO()),
+                redirect_stderr(err := io.StringIO()),
+            ):
+                lock_mock.return_value.__enter__.return_value = False
+                code = self_cli.main(["uninstall", "--no-plugins"])
+            self.assertEqual(code, 1)
+            self.assertIn("another `anc` command is running", err.getvalue())
+            self.assertTrue(paths["program"].exists())
+            self.assertTrue(paths["shim"].exists())
+
 
 if __name__ == "__main__":
     unittest.main()
