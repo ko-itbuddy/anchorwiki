@@ -26,29 +26,53 @@ _SEARCHED = (("node_fts", NODE_FTS, NODE_FTS_KEY, NODE_FTS_KEY.id), ("chunk_fts"
 
 
 class ByName(Opened):
+    def _db_stamp(self) -> tuple[int, int, int] | None:
+        try:
+            st = self.db_path.stat()
+            return st.st_ino, st.st_size, st.st_mtime_ns
+        except OSError:
+            return None
+
+    def _word_cache(self) -> tuple[dict[str, int], dict[tuple[str, str, bool, bool], tuple[int, ...]]]:
+        stamp = self._db_stamp()
+        held: tuple[tuple[int, int, int] | None, dict[str, int], dict[tuple[str, str, bool, bool], tuple[int, ...]]] | None = getattr(self, "_fts_hits", None)
+        if held is None or held[0] != stamp:
+            held = (stamp, {}, {})
+            self._fts_hits = held
+        return held[1], held[2]
+
     def holders(self, words: list[str], ids: list[str], said: bool = False, whole: bool = False) -> tuple[int, dict[str, tuple[int, set[str]]]]:
         out: dict[str, tuple[int, set[str]]] = {}
         if not self.db_path.is_file():
             return 0, out
         total = 0
+        line_counts, hit_cache = self._word_cache()
         with self.reading():
             for name, index, keys, key in _SEARCHED:
                 also = said and name == "node_fts"
-                total += int(self.info(f"{name}_lines"))  # type: ignore[arg-type]  # without it the build is not whole
+                if name not in line_counts:
+                    line_counts[name] = int(self.info(f"{name}_lines"))  # type: ignore[arg-type]  # without it the build is not whole
+                total += line_counts[name]
                 docs: dict[int, str] = dict(self.pairs_chunked(sorted(set(ids)), lambda chunk: keys.select(keys.docid, key).where(key.in_(chunk)))) if ids else {}
                 for word in words:
                     if not (expr := match_expr([word])):
                         continue
-                    query = index.select(index.rowid).where(index.match(expr))
-                    if also:
-                        query = query | SAID_FTS.select(SAID_FTS.rowid).where(SAID_FTS.match(expr))
-                    found = [doc for doc, in self.pairs(query)]
-                    if whole and found and len(word) == 1 and "가" <= word <= "힣":
-                        texts = self._texts(name, found, also)
-                        own = alone(word, KOREAN_PARTICLES)
-                        found = [d for d in found if own.search(unicodedata.normalize("NFC", texts.get(d, "")))]
+                    whole_key = bool(whole and len(word) == 1 and "가" <= word <= "힣")
+                    ckey = (name, word, also, whole_key)
+                    cached = hit_cache.get(ckey)
+                    if cached is None:
+                        query = index.select(index.rowid).where(index.match(expr))
+                        if also:
+                            query = query | SAID_FTS.select(SAID_FTS.rowid).where(SAID_FTS.match(expr))
+                        found = [doc for doc, in self.pairs(query)]
+                        if whole_key and found:
+                            texts = self._texts(name, found, also)
+                            own = alone(word, KOREAN_PARTICLES)
+                            found = [d for d in found if own.search(unicodedata.normalize("NFC", texts.get(d, "")))]
+                        cached = tuple(found)
+                        hit_cache[ckey] = cached
                     count, holding = out.get(word, (0, set()))
-                    out[word] = (count + len(found), holding | {docs[d] for d in found if d in docs})
+                    out[word] = (count + len(cached), holding | {docs[d] for d in cached if d in docs})
         return total, out
 
     def holding(self, asked: Sequence[tuple[Sequence[Sequence[str]], Callable[[str], str]]]) -> list[dict[str, str]]:

@@ -226,16 +226,23 @@ class Update:
         self.documents_changed = False
         self.unreached, self.let_go = unreached, let_go
         with ctx.codec.look(self.dump_dir) as look:
-            self.followed, self.hashes = Followed(), file_hashes(look.everything())
+            rows = look.everything()
+            self._rows_cache: tuple[str, Rows] | None = (look.mark(), rows)
+            self.followed, self.hashes = Followed(), file_hashes(rows)
         self.failures: list[Failure] = []
         self.emptied = False  # a source gives no text any more; it keeps nothing, so it is none of the failures
         self.masked = Masked()  # what `build` wrote without a value
         self.out: dict[str, str] = {}  # sources that no later step opens, with the reason
 
     def rows(self) -> Rows:
-        """The rows as they are stored now."""
+        """The rows as they are stored now; reuses the last snapshot when the file mark is unchanged."""
         with self.ctx.codec.look(self.dump_dir) as look:
-            return look.everything()
+            mark = look.mark()
+            if self._rows_cache is not None and self._rows_cache[0] == mark:
+                return self._rows_cache[1]
+            rows = look.everything()
+            self._rows_cache = (mark, rows)
+            return rows
 
     def _sources(self) -> list[dict[str, Any]]:
         with self.ctx.codec.look(self.dump_dir, "source") as look:

@@ -179,13 +179,17 @@ def _readable(wiki: Wiki, items: Iterable[Row]) -> Iterator[tuple[Row, str, int,
 
 
 def _source(wiki: Wiki, so_far: SoFar, args: Args, cache: SourceCache | None) -> Row:
+    from contextlib import nullcontext
+
     data, limit = so_far.results[str(args["var"])], min(int(args.get("context", 5)), wiki.pack.max_rows)
     items, hits, excerpts = data.get("items", []), data.get("chunk_hits", []), []
-    for item, key, n, ev, original in _readable(wiki, items[:limit]):
-        if n < limit:
-            text, error = _text_of(original, cache)
-            excerpts.append({"id": item["id"], "row_key": key, "seq": int(ev["seq"]), "label": item.get("label", ""), "confidence": item.get("confidence", "heuristic"),
-                             "citation": wiki.citation(ev), "text": text, "read_error": error})
+    ctx = cache.reading() if cache is not None and hasattr(cache, "reading") else nullcontext()
+    with ctx:
+        for item, key, n, ev, original in _readable(wiki, items[:limit]):
+            if n < limit:
+                text, error = _text_of(original, cache)
+                excerpts.append({"id": item["id"], "row_key": key, "seq": int(ev["seq"]), "label": item.get("label", ""), "confidence": item.get("confidence", "heuristic"),
+                                 "citation": wiki.citation(ev), "text": text, "read_error": error})
     # Passages: beside rows those that answer too, without any row all that were found.
     passages = [ch for ch in hits if ch.get("beside")] if excerpts else ([it for it in items if "chunk_id" in it] or hits)[:limit]
     excerpts += [{"id": ch["chunk_id"], "label": str(ch["source"]), "confidence": "heuristic", "citation": wiki.place_of(ch) or str(ch["chunk_id"]),
@@ -481,6 +485,7 @@ def _answer(
         lines.append(f"not checked in {out.several_unread} file(s): whether a name has several definitions there; no parser (extra `map`), or the file is too large or too deeply nested")
     text = ResultText(wiki, marks, bool(direct), names)
     cited = text.cited(parts)
+    wiki.read_newer(cited)
     lines += text.read_from(cited)
     drawn = [ev for e in edges if files_on for ev in wiki.evidence.get(f"edge:{e['src']}|{e['rel']}|{e['dst']}", [])[:1]]
     text.beside = beside_rows([*cited, *drawn], wiki.sources, wiki.pack, files_on)

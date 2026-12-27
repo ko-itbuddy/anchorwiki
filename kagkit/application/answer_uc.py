@@ -7,7 +7,7 @@ from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 
 from kagkit.application.fetch_uc import load_fetch_stamp
-from kagkit.application.findings import KeepsFindings
+from kagkit.application.findings import KeepsFindings, read_ahead
 from kagkit.application.index_uc import never_read
 from kagkit.application.links_uc import ONLY_THERE, OpenOriginals, links_for
 from kagkit.application.missed_uc import note_missed
@@ -184,11 +184,15 @@ def _packet(
     itself = peers.itself() if peers is not None else {}
     source_map = {str(s["name"]): resolve_source(s, kb_dir, fs) for s in sources}
     excerpt_by_ev, error_by_ev = excerpts_of(qres.bundle)
+    cited_places = [(str(ev["row_key"]), int(ev["seq"])) for ev in cited]
+    drift = drift_of(view)
+    drift_detail = drift_detail_of(view)
+    read_ahead(drift, cited_places)
     packet = build_answer_packet(
         kbs=[itself] if itself else [],
         record_by_key=dates_of(view, codec, dump_dir, said, now) | passage_dates(codec, dump_dir, passages, now),
-        stated_by_ev=stated_links(cited, result.store.passages_in(documents_of(cited)), drift_of(view)),
-        date_by_ev=date_citations(cited, pack, source_map, evidence_adapters, now, drift_of(view)),
+        stated_by_ev=stated_links(cited, result.store.passages_in(documents_of(cited)), drift),
+        date_by_ev=date_citations(cited, pack, source_map, evidence_adapters, now, drift),
         answered_at=now.isoformat(),
         decisions=view.decisions,
         question=qres.question,
@@ -202,7 +206,7 @@ def _packet(
         edge_by_key=graded_edges(qres.bundle),
         excerpt_by_ev=excerpt_by_ev,
         error_by_ev=error_by_ev,
-        drift_by_ev=drift_detail_of(view),
+        drift_by_ev=drift_detail,
         synced_at=synced_at,
         store_fingerprint=compute_fingerprint(pack.raw_fingerprint, codec.fingerprint(dump_dir))[:12],
         sync_mode=sync_mode,

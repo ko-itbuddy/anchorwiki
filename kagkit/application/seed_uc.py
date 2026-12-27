@@ -257,6 +257,7 @@ class _Scale:
 
     def __init__(self, wiki: Wiki, text: str, words: Expansion, names: _Names) -> None:
         self._wiki, self._words, self._names = wiki, words, names
+        self._holders_cache: dict[tuple[tuple[str, ...], tuple[str, ...], bool, bool], tuple[int, dict[str, tuple[int, set[str]]]]] = {}
         self.holding: dict[str, Scores] = {}  # row or passage -> the words of the question that it holds
         gone, known = [n for n in names.lost if n.is_number], names.known  # its parts say nothing: `AB-99` is not asked by `AB`
         heard = rest_of(text, gone)
@@ -286,9 +287,15 @@ class _Scale:
     def _with_rows(self, holding: Collection[str]) -> set[str]:
         return {*holding, *(n for found in self._wiki.links.rows_of(holding).values() for n in found)}
 
+    def _holders(self, words: Sequence[str], asked: Sequence[str], said: bool = False, whole: bool = False) -> tuple[int, dict[str, tuple[int, set[str]]]]:
+        key = (tuple(sorted(words)), tuple(sorted(asked)), said, whole)
+        if key not in self._holders_cache:
+            self._holders_cache[key] = self._wiki.store.holders(list(key[0]), list(key[1]), said, whole)
+        return self._holders_cache[key]
+
     def _weigh(self, ids: Collection[str], named: Collection[str], said: bool, asked: list[str], whole: bool) -> tuple[Scores, dict[str, list[str]]]:
-        subject, plain, known, store = self.subject, [w for w in self.subject if w not in self._names.known], self._names.known, self._wiki.store
-        total, held = store.holders(plain, asked, said, whole)
+        subject, plain, known = self.subject, [w for w in self.subject if w not in self._names.known], self._names.known
+        total, held = self._holders(plain, asked, said, whole)
         ways: dict[str, list[tuple[int, Collection[str]]]] = {w: [(n, self._with_rows(ids_of))] for w, (n, ids_of) in held.items()}
         for name in known:
             if name in subject and (holders := self._names.holders[name]):
@@ -298,7 +305,7 @@ class _Scale:
             for word in {*content_words(either.typed)} & {*plain}:
                 ways.setdefault(word, []).append((len(here), self._with_rows(here & {*asked})))
         for group in self._words.means:
-            parts = store.holders(sorted({w for phrase in group.phrases for w in phrase}), asked, whole=whole)[1]
+            parts = self._holders(sorted({w for phrase in group.phrases for w in phrase}), asked, whole=whole)[1]
             means = set(group.nodes)
             for phrase in group.phrases:
                 means |= self._with_rows(set.intersection(*(parts.get(w, (0, set()))[1] for w in phrase)))

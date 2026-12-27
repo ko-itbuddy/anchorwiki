@@ -224,7 +224,9 @@ class Wiki:
         if (key := format_row_key("node", (nid,))) in self.refuted:
             return False
         if self.superseded is not None:
-            return not any((key, int(ev["seq"])) in self.superseded for ev in self.evidence_of(nid))
+            evs = self.evidence_of(nid)
+            self.read_newer(evs)
+            return not any((key, int(ev["seq"])) in self.superseded for ev in evs)
         places = map(self.original, self.evidence_of(nid))
         return not any(adapter and src and adapter.is_current(src, loc, anc).status == DriftStatus.SUPERSEDED for adapter, src, loc, anc in places)
 

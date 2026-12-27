@@ -37,6 +37,7 @@ class LogRows:
 
     def __init__(self, db_path: Path) -> None:
         self._path = db_path
+        self._legacy_attrs: tuple[tuple[int, int, int], bool] | None = None
 
     def _asked(self, query: pw.Select) -> list[dict[str, Any]]:
         with unquoted(self._path), closing(sqlite3.connect(self._path)) as conn:
@@ -54,9 +55,13 @@ class LogRows:
         if not keys:
             return {}
         with unquoted(self._path), closing(sqlite3.connect(self._path)) as conn:
-            cols = {str(r[1]) for r in conn.execute("PRAGMA table_info(node)").fetchall()}
+            st = self._path.stat()
+            stamp = (st.st_ino, st.st_size, st.st_mtime_ns)
+            if self._legacy_attrs is None or self._legacy_attrs[0] != stamp:
+                cols = {str(r[1]) for r in conn.execute("PRAGMA table_info(node)").fetchall()}
+                self._legacy_attrs = (stamp, "attrs_json" in cols)
             writer = Writing(conn)
-            if "attrs_json" in cols:
+            if self._legacy_attrs[1]:
                 result: dict[str, dict[str, Any]] = {}
                 for some in pw.chunked(keys, AT_ONCE):
                     query = _NODE.select(_NODE.c.id, _NODE.c.type, _NODE.c.confidence, _NODE.c.attrs_json).where(_NODE.c.id.in_(some))
