@@ -324,7 +324,7 @@ def _chooser_prompt(packet: dict[str, Any]) -> str:
     return (
         "You map software project words to domain keywords for AnchorWiki.\n"
         "Return ONLY valid JSON with shape:\n"
-        '{"choices": [{"word": "...", "choice": "<existing or new keyword key, or __none__>", "sure": true}], '
+        '{"choices": [{"word": "...", "choice": "<existing or new keyword key, or none, or nothing>", "sure": true}], '
         '"new": [{"key": "<snake_case>", "words": ["<display>"], "from": ["<word>"], "reason": "<short reason>"}]}\n'
         "Use existing keywords when they fit; create concise domain keywords in `new` only when a coherent subject is missing.\n"
         "Input JSON:\n"

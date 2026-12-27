@@ -202,7 +202,7 @@ def _mid_tier_model(cli: str, repo_root: Path | None) -> str:
         return str(plugin_cfg.get("fast_model") or cfg.get("claude", {}).get("strong_model") or "sonnet")
     if cli == "codex":
         codex_cfg = cfg.get("codex") or {}
-        return str(codex_cfg.get("fast_model") or codex_cfg.get("default_model") or "gpt-5.1-codex-mini")
+        return str(codex_cfg.get("default_model") or codex_cfg.get("fast_model") or "gpt-5.4")
     if cli == "agy":
         agy_cfg = cfg.get("agy") or {}
         return str(agy_cfg.get("fast_model") or agy_cfg.get("default_model") or "flash")
