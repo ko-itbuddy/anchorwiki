@@ -25,8 +25,8 @@ from kagkit.adapters.store.file_tables import GONE, TIME_LINE, keep_stamps
 from kagkit.adapters.store.living import FORM_ERRORS, SAME, BeingChanged, Damaged, LivingDatabase, NotLiving, end_rows, fits, note_taken_out, put_sum, says_same
 from kagkit.adapters.store.local_text import TABLE as PASSAGES, held_texts, with_text
 from kagkit.adapters.store.models import MODELS
-from kagkit.adapters.store.opened import ask, ask_chunked, chunks_of, numbered
-from kagkit.adapters.store.read_models import ITEM, VIEW
+from kagkit.adapters.store.opened import ask, ask_chunked, ask_in_cached, chunks_of, numbered
+from kagkit.adapters.store.read_models import VIEW
 from kagkit.adapters.store.refused import any_refused, refused_in
 from kagkit.adapters.store.rows import Writing, add, note, take
 from kagkit.adapters.store.stamps import EMPTY, Found, Stamp, clock_at, kept, look, migrations, state_of, still
@@ -402,14 +402,13 @@ def times_in_order(conn: sqlite3.Connection) -> list[Row]:
 
 def _lines_of_times(conn: sqlite3.Connection, keys: Iterable[str]) -> list[Row]:
     columns = SIDE_SPECS["row_time"][0]
-    line: Any = TIME_LINE
-    return [dict(zip(columns, r)) for r in ask_chunked(conn, sorted(set(keys)), lambda chunk: line.select(*(getattr(line, c) for c in columns)).where(line.row_key.in_(chunk)))]
+    return [dict(zip(columns, r)) for r in ask_in_cached(conn, "time_line", tuple(columns), "row_key", sorted(set(keys)))]
 
 
 def _rows_with_evidence(conn: sqlite3.Connection, keys: Iterable[str]) -> tuple[Rows, dict[str, int]]:
     """The rows of these keys that have times, with their evidence, and the numbers of the rows by key."""
     rows, sorted_keys = Rows.empty(), sorted(set(keys))
-    named = ask_chunked(conn, sorted_keys, lambda chunk: ITEM.select(ITEM.row_key, ITEM.uid).where(ITEM.row_key.in_(chunk)))
+    named = ask_in_cached(conn, "item", ("row_key", "uid"), "row_key", sorted_keys)
     numbers = {key: uid for key, uid in named if parse_row_key(key)[0] in TIMED_TABLES}
     for table in (*TIMED_TABLES, "evidence"):
         view = VIEW[table]

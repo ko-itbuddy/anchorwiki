@@ -10,7 +10,7 @@ from contextlib import closing
 from pathlib import Path
 from typing import Any
 
-from kagkit.adapters.store.opened import CHUNK_SIZE, ask_chunked
+from kagkit.adapters.store.opened import CHUNK_SIZE, ask_in_cached
 from kagkit.adapters.store.stored_text import unquoted
 
 _FLAG_KINDS = frozenset({"refuted", "person", "downgraded"})
@@ -151,7 +151,7 @@ def _read_simple_findings(conn: sqlite3.Connection, kind: str, sorted_keys: list
         rows = (
             ask(conn, t.select(t.key).where(t.kind == kind).order_by(t.key)).fetchall()
             if sorted_keys is None
-            else ask_chunked(conn, sorted_keys, lambda chunk: t.select(t.key).where(t.kind == kind, t.key.in_(chunk)), CHUNK_SIZE)
+            else ask_in_cached(conn, "finding_flag", ("key",), "key", sorted_keys, extra_eq=("kind", kind), size=CHUNK_SIZE)
         )
         return {str(k): 1 for (k,) in sorted(rows)}
     if kind == "noticed":
@@ -159,7 +159,7 @@ def _read_simple_findings(conn: sqlite3.Connection, kind: str, sorted_keys: list
         rows = (
             ask(conn, t.select(t.key, t.noticed_at).order_by(t.key)).fetchall()
             if sorted_keys is None
-            else ask_chunked(conn, sorted_keys, lambda chunk: t.select(t.key, t.noticed_at).where(t.key.in_(chunk)), CHUNK_SIZE)
+            else ask_in_cached(conn, "finding_noticed", ("key", "noticed_at"), "key", sorted_keys, size=CHUNK_SIZE)
         )
         return {str(k): str(v) for k, v in sorted(rows)}
     if kind == "refuted-at":
@@ -167,7 +167,7 @@ def _read_simple_findings(conn: sqlite3.Connection, kind: str, sorted_keys: list
         rows = (
             ask(conn, t.select(t.node_id, t.edge_key).order_by(t.node_id, t.edge_key)).fetchall()
             if sorted_keys is None
-            else ask_chunked(conn, sorted_keys, lambda chunk: t.select(t.node_id, t.edge_key).where(t.node_id.in_(chunk)), CHUNK_SIZE)
+            else ask_in_cached(conn, "finding_refuted_at", ("node_id", "edge_key"), "node_id", sorted_keys, size=CHUNK_SIZE)
         )
         out_ra: dict[str, list[str]] = {}
         for nid, edge_key in sorted(rows):
@@ -177,7 +177,7 @@ def _read_simple_findings(conn: sqlite3.Connection, kind: str, sorted_keys: list
     rows = (
         ask(conn, t.select(t.row_key, t.seq, t.cite).order_by(t.row_key, t.seq)).fetchall()
         if sorted_keys is None
-        else ask_chunked(conn, sorted_keys, lambda chunk: t.select(t.row_key, t.seq, t.cite).where(t.row_key.in_(chunk)), CHUNK_SIZE)
+        else ask_in_cached(conn, "finding_superseded", ("row_key", "seq", "cite"), "row_key", sorted_keys, size=CHUNK_SIZE)
     )
     out_sup: dict[str, dict[str, str]] = {}
     for rk, seq, cite in sorted(rows):
@@ -186,29 +186,31 @@ def _read_simple_findings(conn: sqlite3.Connection, kind: str, sorted_keys: list
 
 
 def _read_stale_findings(conn: sqlite3.Connection, sorted_keys: list[str] | None) -> dict[str, list[dict[str, str]]]:
-    from kagkit.adapters.store.built_tables import FINDING_STALE, FINDING_STALE_PLACE
+    from kagkit.adapters.store.built_tables import FINDING_STALE
     from kagkit.adapters.store.opened import ask
 
     ts: Any = FINDING_STALE
-    tp: Any = FINDING_STALE_PLACE
-    cols_s = (
-        ts.row_key, ts.idx, ts.item_id, ts.ev_seq, ts.source, ts.locator,
-        ts.status, ts.detail, ts.recorded, ts.current, ts.current_version,
-        ts.read_again, ts.place_adapter,
+    col_names = (
+        "row_key", "idx", "item_id", "ev_seq", "source", "locator",
+        "status", "detail", "recorded", "current", "current_version",
+        "read_again", "place_adapter",
     )
+    cols_s = tuple(getattr(ts, name) for name in col_names)
     rows_s = (
         ask(conn, ts.select(*cols_s).order_by(ts.row_key, ts.idx)).fetchall()
         if sorted_keys is None
-        else ask_chunked(conn, sorted_keys, lambda chunk: ts.select(*cols_s).where(ts.row_key.in_(chunk)), CHUNK_SIZE)
+        else ask_in_cached(conn, "finding_stale", col_names, "row_key", sorted_keys, size=CHUNK_SIZE)
     )
     if not rows_s:
         return {}
     hit_keys = sorted({str(r[0]) for r in rows_s})
-    place_rows = ask_chunked(
+    place_rows = ask_in_cached(
         conn,
+        "finding_stale_place",
+        ("row_key", "idx", "part", "field", "val_type", "val_text", "val_int", "val_real"),
+        "row_key",
         hit_keys,
-        lambda chunk: tp.select(tp.row_key, tp.idx, tp.part, tp.field, tp.val_type, tp.val_text, tp.val_int, tp.val_real).where(tp.row_key.in_(chunk)),
-        CHUNK_SIZE,
+        size=CHUNK_SIZE,
     )
     places: dict[tuple[str, int], dict[str, dict[str, Any]]] = {}
     for rk, idx, part, field, vt, vt_s, vi, vr in place_rows:
@@ -238,48 +240,37 @@ def _read_stale_findings(conn: sqlite3.Connection, sorted_keys: list[str] | None
 
 
 def _read_decision_findings(conn: sqlite3.Connection, sorted_keys: list[str] | None) -> dict[str, dict[str, Any]]:
-    from kagkit.adapters.store.built_tables import (
-        FINDING_DECISION,
-        FINDING_DECISION_AMEND,
-        FINDING_DECISION_AMENDS,
-        FINDING_DECISION_CHANGED,
-        FINDING_DECISION_CONFLICT,
-        FINDING_DECISION_WAY,
-    )
+    from kagkit.adapters.store.built_tables import FINDING_DECISION
     from kagkit.adapters.store.opened import ask
 
     td: Any = FINDING_DECISION
-    tw: Any = FINDING_DECISION_WAY
-    tc: Any = FINDING_DECISION_CONFLICT
-    ta: Any = FINDING_DECISION_AMEND
-    tam: Any = FINDING_DECISION_AMENDS
-    tch: Any = FINDING_DECISION_CHANGED
-    cols_d = (
-        td.node_id, td.state, td.question, td.owner, td.default_val,
-        td.decided_on, td.decided_by, td.problem, td.replaced_by,
-        td.newest_problem, td.problem_at, td.authority,
+    d_names = (
+        "node_id", "state", "question", "owner", "default_val",
+        "decided_on", "decided_by", "problem", "replaced_by",
+        "newest_problem", "problem_at", "authority",
     )
+    cols_d = tuple(getattr(td, name) for name in d_names)
     rows_d = (
         ask(conn, td.select(*cols_d).order_by(td.node_id)).fetchall()
         if sorted_keys is None
-        else ask_chunked(conn, sorted_keys, lambda chunk: td.select(*cols_d).where(td.node_id.in_(chunk)), CHUNK_SIZE)
+        else ask_in_cached(conn, "finding_decision", d_names, "node_id", sorted_keys, size=CHUNK_SIZE)
     )
     if not rows_d:
         return {}
     hit_ids = sorted({str(r[0]) for r in rows_d})
     ways: dict[str, list[str]] = {}
-    for nid, _, step_id in sorted(ask_chunked(conn, hit_ids, lambda chunk: tw.select(tw.node_id, tw.seq, tw.step_id).where(tw.node_id.in_(chunk)), CHUNK_SIZE)):
+    for nid, _, step_id in sorted(ask_in_cached(conn, "finding_decision_way", ("node_id", "seq", "step_id"), "node_id", hit_ids, size=CHUNK_SIZE)):
         ways.setdefault(str(nid), []).append(str(step_id))
     conflicts: dict[str, list[str]] = {}
-    for nid, _, other_id in sorted(ask_chunked(conn, hit_ids, lambda chunk: tc.select(tc.node_id, tc.seq, tc.other_id).where(tc.node_id.in_(chunk)), CHUNK_SIZE)):
+    for nid, _, other_id in sorted(ask_in_cached(conn, "finding_decision_conflict", ("node_id", "seq", "other_id"), "node_id", hit_ids, size=CHUNK_SIZE)):
         conflicts.setdefault(str(nid), []).append(str(other_id))
     amends_by: dict[str, list[dict[str, str]]] = {}
-    for nid, _, by, changed, problem in sorted(ask_chunked(conn, hit_ids, lambda chunk: ta.select(ta.node_id, ta.seq, ta.amend_id, ta.changed, ta.problem).where(ta.node_id.in_(chunk)), CHUNK_SIZE)):
+    for nid, _, by, changed, problem in sorted(ask_in_cached(conn, "finding_decision_amend", ("node_id", "seq", "amend_id", "changed", "problem"), "node_id", hit_ids, size=CHUNK_SIZE)):
         amends_by.setdefault(str(nid), []).append({"by": str(by), "changed": str(changed), "problem": str(problem)})
     amends: dict[str, list[str]] = {}
-    for nid, _, target_id in sorted(ask_chunked(conn, hit_ids, lambda chunk: tam.select(tam.node_id, tam.seq, tam.target_id).where(tam.node_id.in_(chunk)), CHUNK_SIZE)):
+    for nid, _, target_id in sorted(ask_in_cached(conn, "finding_decision_amends", ("node_id", "seq", "target_id"), "node_id", hit_ids, size=CHUNK_SIZE)):
         amends.setdefault(str(nid), []).append(str(target_id))
-    changed_map = {str(nid): str(val) for nid, val in ask_chunked(conn, hit_ids, lambda chunk: tch.select(tch.node_id, tch.changed).where(tch.node_id.in_(chunk)), CHUNK_SIZE)}
+    changed_map = {str(nid): str(val) for nid, val in ask_in_cached(conn, "finding_decision_changed", ("node_id", "changed"), "node_id", hit_ids, size=CHUNK_SIZE)}
 
     out_dec: dict[str, dict[str, Any]] = {}
     for nid, state, question, owner, default_val, decided_on, decided_by, problem, replaced_by, newest_problem, problem_at, authority in sorted(rows_d):

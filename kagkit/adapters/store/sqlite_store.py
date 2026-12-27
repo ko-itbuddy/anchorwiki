@@ -15,8 +15,8 @@ from typing import TYPE_CHECKING, Any
 from kagkit.adapters.store.bigram import index_text, letters_of
 from kagkit.adapters.store.by_name import ByName
 from kagkit.adapters.store.by_words import ByWords
-from kagkit.adapters.store.opened import ask, chunks_of, numbered, things, told
-from kagkit.adapters.store.read_models import CHUNK, SCHEMA, stored_columns
+from kagkit.adapters.store.opened import ask, ask_in_cached, numbered, things, told
+from kagkit.adapters.store.read_models import SCHEMA, stored_columns
 from kagkit.adapters.store.stored import Stored
 from kagkit.adapters.store.tables import rules_and_views
 from kagkit.adapters.system.any_link import is_link
@@ -122,9 +122,8 @@ def _says_no_more(old: sqlite3.Connection, built: Path, stored: str) -> bool:
     key, text = (every_column("chunk").index(column) for column in ("chunk_id", "text"))
     had = {row[key]: row[text] for row in rows["chunk"] if row[text] is not None}
     with closing(sqlite3.connect(str(built))) as new:
-        for part in chunks_of(had):  # a passage that the files hold no more goes, as at every build
-            found = ask(new, CHUNK.select(CHUNK.chunk_id, CHUNK.text).where(CHUNK.chunk_id.in_(part)))
-            if any(said != had[passage] for passage, said in found):
+        for passage, said in ask_in_cached(new, "chunk", ("chunk_id", "text"), "chunk_id", sorted(had)):
+            if said != had[passage]:
                 return False
     return True
 
@@ -349,11 +348,10 @@ class SqliteStore(ByWords, ByName, Stored):
             try:
                 with closing(sqlite3.connect(str(path))) as conn:  # no `file:` address: SQLite takes none for a network folder
                     conn.execute("PRAGMA query_only = ON")
-                    for part in chunks_of(sorted(left)):
-                        for key, text in ask(conn, CHUNK.select(CHUNK.chunk_id, CHUNK.text).where(CHUNK.chunk_id.in_(part))):
-                            if key in left and isinstance(text, str) and is_right(key, text):
-                                found[key] = text
-                                left.discard(key)
+                    for key, text in ask_in_cached(conn, "chunk", ("chunk_id", "text"), "chunk_id", sorted(left)):
+                        if key in left and isinstance(text, str) and is_right(key, text):
+                            found[key] = text
+                            left.discard(key)
             except (sqlite3.Error, ValueError):  # no database, one without passages, or one that holds what is no text
                 continue
         return found

@@ -7,12 +7,12 @@ import sqlite3
 import zlib
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
 from contextlib import closing
-from functools import partial
 from pathlib import Path
 from typing import Any
 
 import peewee as pw
 
+from kagkit.adapters.store.opened import ask_in_cached, pad_in_bucket
 from kagkit.adapters.system.change_time import changed_ns
 from kagkit.adapters.codec.on_disk import files_in
 from kagkit.adapters.store.rows import Writing
@@ -60,45 +60,54 @@ class LogRows:
             if self._legacy_attrs is None or self._legacy_attrs[0] != stamp:
                 cols = {str(r[1]) for r in conn.execute("PRAGMA table_info(node)").fetchall()}
                 self._legacy_attrs = (stamp, "attrs_json" in cols)
-            writer = Writing(conn)
             if self._legacy_attrs[1]:
-                result: dict[str, dict[str, Any]] = {}
-                for some in pw.chunked(keys, AT_ONCE):
-                    query = _NODE.select(_NODE.c.id, _NODE.c.type, _NODE.c.confidence, _NODE.c.attrs_json).where(_NODE.c.id.in_(some))
-                    cursor = writer.execute(query)
-                    names = [column[0] for column in cursor.description]
-                    for row in cursor.fetchall():
-                        n = dict(zip(names, row))
-                        result[str(n["id"])] = {**n, "attrs": json.loads(n["attrs_json"] or "{}")}
-                return result
-            uid_rows: list[tuple[int, dict[str, Any]]] = []
-            for some in pw.chunked(keys, AT_ONCE):
-                query = _NODE.select(_NODE.c.uid, _NODE.c.id, _NODE.c.type, _NODE.c.confidence).where(_NODE.c.id.in_(some))
-                cursor = writer.execute(query)
-                names = [column[0] for column in cursor.description]
-                for row in cursor.fetchall():
-                    n = dict(zip(names, row))
-                    uid_rows.append((int(n.pop("uid")), n))
+                raw = ask_in_cached(conn, "node", ("id", "type", "confidence", "attrs_json"), "id", keys, size=AT_ONCE)
+                return {
+                    str(nid): {"id": nid, "type": ntype, "confidence": conf, "attrs_json": attrs, "attrs": json.loads(attrs or "{}")}
+                    for nid, ntype, conf, attrs in raw
+                }
+            raw_new = ask_in_cached(conn, "node", ("uid", "id", "type", "confidence"), "id", keys, size=AT_ONCE)
+            uid_rows: list[tuple[int, dict[str, Any]]] = [
+                (int(uid), {"id": nid, "type": ntype, "confidence": conf})
+                for uid, nid, ntype, conf in raw_new
+            ]
             if uid_rows:
                 hydrate(conn, "node", uid_rows)
             return {str(n["id"]): {**n, "attrs": json.loads(n["attrs_json"] or "{}")} for _, n in uid_rows}
 
     def reviews(self, row_keys: Iterable[str]) -> Rows:
         found = Rows.empty()
-        query_of = lambda some: _REVIEW.select(pw.SQL("*")).where(_REVIEW.c.row_key.in_(some))  # every column the view has
-        found.set_table("review", list(self._by_key(query_of, row_keys)))
+        keys = sorted(set(row_keys))
+        if not keys:
+            found.set_table("review", [])
+            return found
+        with unquoted(self._path), closing(sqlite3.connect(self._path)) as conn:
+            writer = Writing(conn)
+            out: list[dict[str, Any]] = []
+            for some in pw.chunked(keys, AT_ONCE):
+                padded = pad_in_bucket(list(some), AT_ONCE)
+                cursor = writer.execute(_REVIEW.select(pw.SQL("*")).where(_REVIEW.c.row_key.in_(padded)))
+                names = [column[0] for column in cursor.description]
+                out.extend(dict(zip(names, row)) for row in cursor.fetchall())
+        found.set_table("review", out)
         return found
 
     def corrections(self, ids: Collection[str]) -> list[tuple[str, str]]:
         """(the new one, the one it corrects) for these lessons and all that hang together with them."""
         found: set[tuple[str, str]] = set()
         seen, new = set(ids), set(ids)
-        while new:
-            ties = {(str(e["src"]), str(e["dst"])) for end in (_EDGE.c.src, _EDGE.c.dst)
-                    for e in self._by_key(partial(_corrects, end), new)}
-            found |= ties
-            new = {i for tie in ties for i in tie} - seen
-            seen |= new
+        if not new:
+            return []
+        with unquoted(self._path), closing(sqlite3.connect(self._path)) as conn:
+            while new:
+                keys = sorted(new)
+                ties: set[tuple[str, str]] = set()
+                for end_col in ("src", "dst"):
+                    for src, dst in ask_in_cached(conn, "edge", ("src", "dst"), end_col, keys, extra_eq=("rel", "corrects"), size=AT_ONCE):
+                        ties.add((str(src), str(dst)))
+                found |= ties
+                new = {i for tie in ties for i in tie} - seen
+                seen |= new
         return sorted(found)
 
     def holding(self, field: str) -> dict[str, str]:

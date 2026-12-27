@@ -14,6 +14,7 @@ import peewee as pw
 
 from kagkit.adapters.cache._paths import default_cache_dir
 from kagkit.adapters.cache.models import CacheEntry, CacheEntryAnchor, CacheMeta, CacheStats
+from kagkit.adapters.store.opened import ask_in_cached, pad_in_bucket
 from kagkit.adapters.store.rows import Writing
 from kagkit.adapters.store.stored_text import unquoted
 from kagkit.domain.cache_policy import (
@@ -189,8 +190,8 @@ class SqliteSourceCache:
     def _forget(self, db: Writing, keys: list[str], stat_key: str) -> int:
         if keys:
             with db.atomic("IMMEDIATE"):
-                for some in pw.chunked(keys, 1000):
-                    CacheEntry.delete().where(CacheEntry.key.in_(some)).execute(db)
+                for some in pw.chunked(keys, 500):
+                    CacheEntry.delete().where(CacheEntry.key.in_(pad_in_bucket(list(some), 500))).execute(db)
                 self._inc(db, stat_key, len(keys))
         return len(keys)
 
@@ -308,17 +309,15 @@ class SqliteSourceCache:
             entries = db.execute(query).fetchall()
             anchors: dict[str, dict[str, Any]] = {}
             keys = sorted({str(key) for key, _, _ in entries})
-            for some in pw.chunked(keys, 500):
-                aq = CacheEntryAnchor.select(
-                    CacheEntryAnchor.entry_key,
-                    CacheEntryAnchor.field,
-                    CacheEntryAnchor.val_type,
-                    CacheEntryAnchor.val_text,
-                    CacheEntryAnchor.val_int,
-                    CacheEntryAnchor.val_real,
-                ).where(CacheEntryAnchor.entry_key.in_(some))
-                for entry_key, field, vt, vt_s, vi, vr in db.execute(aq).fetchall():
-                    anchors.setdefault(str(entry_key), {})[str(field)] = _decode_scalar(str(vt), vt_s, vi, vr)
+            for entry_key, field, vt, vt_s, vi, vr in ask_in_cached(
+                db.connection(),
+                "cache_entry_anchor",
+                ("entry_key", "field", "val_type", "val_text", "val_int", "val_real"),
+                "entry_key",
+                keys,
+                size=500,
+            ):
+                anchors.setdefault(str(entry_key), {})[str(field)] = _decode_scalar(str(vt), vt_s, vi, vr)
             to_delete = [
                 str(key)
                 for key, source, kind in entries

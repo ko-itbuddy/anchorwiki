@@ -17,7 +17,7 @@ from kagkit.adapters.store import built_tables as built, read_models as seen
 from kagkit.adapters.store.bigram import index_text, letters_of
 from kagkit.adapters.store.local_text import TABLE as PASSAGES, held_texts, with_texts
 from kagkit.adapters.store.models import ITEM, MODELS
-from kagkit.adapters.store.opened import ask, ask_chunked, chunks_of, numbered, told
+from kagkit.adapters.store.opened import ask, ask_chunked, ask_in_cached, chunks_of, numbered, told
 from kagkit.adapters.store.read_models import stored_columns
 from kagkit.adapters.store.rows import Writing, add, forget, note, put, take, take_lines
 from kagkit.adapters.store.subtypes import delete_child_details, write_details
@@ -84,7 +84,7 @@ def _by_number(conn: sqlite3.Connection, table: str, numbers: Collection[int]) -
 
 def _numbers(conn: sqlite3.Connection, number: Any, name: Any, names: Collection[str]) -> dict[str, int]:
     """Name -> number, of those of these names that the table of the two columns has."""
-    return dict(ask_chunked(conn, sorted(set(names)), lambda chunk: name.model.select(name, number).where(name.in_(chunk))))
+    return dict(ask_in_cached(conn, name.model._meta.table_name, (name.column_name, number.column_name), name.column_name, sorted(set(names))))
 
 
 def _part(conn: sqlite3.Connection, nodes: Collection[str], concepts: Collection[str], chunks: Collection[str]) -> Rows:
@@ -152,7 +152,7 @@ def _pointing_at(conn: sqlite3.Connection, change: Change, old: dict[str, dict[i
             went = {uid for t in parents for uid in (*change.gone.get(t, ()), *renamed[t])}
             if went:
                 stored: Any = MODELS[table]
-                held = {uid for (uid,) in ask_chunked(conn, sorted(went), lambda chunk: stored.select(stored.uid).where(getattr(stored, column).in_(chunk)))}
+                held = {uid for (uid,) in ask_in_cached(conn, stored._meta.table_name, ("uid",), column, sorted(went))}
                 again = held - change.gone.setdefault(table, set()) - change.rows.setdefault(table, {}).keys()
                 if again:
                     extra = _by_number(conn, table, again)
@@ -212,8 +212,7 @@ def apply(db: Writing, pack: Pack, change: Change) -> None:
     concepts = {c["key"] for c in both["concept"]} | {t["concept"] for t in both["term"]}
     nodes = {n["id"] for n in both["node"]} | {x["node_id"] for x in both["node_concept"]}
     nodes |= {e["row_key"].removeprefix("node:") for t in ("evidence", "review") for e in both[t] if e["row_key"].startswith("node:")}
-    link = seen.VIEW["node_concept"]
-    nodes |= {n for (n,) in ask_chunked(conn, sorted(c for c in concepts if c.startswith(OWN_WORDS)), lambda chunk: link.select(link.node_id).where(link.concept.in_(chunk)))}
+    nodes |= {n for (n,) in ask_in_cached(conn, "node_concept", ("node_id",), "concept", sorted(c for c in concepts if c.startswith(OWN_WORDS)))}
     words = {x["term"] for x in both["term"]} | {x["phrase"] for x in both["concept"]} | {x["label"] for x in both["node"]}
     was = _made(_part(conn, nodes, concepts, chunks), pack, concepts)
     retyped = [uid for uid, row in change.rows.get("node", {}).items() if uid in old["node"] and old["node"][uid]["type"] != row["type"]]
@@ -280,7 +279,7 @@ def _letters(path: str) -> list[str]:
 
 def _passages_by_words(db: Writing, chunks: Collection[str], was: _Made, now: _Made) -> None:
     conn, key, document = db.connection(), seen.CHUNK_FTS_KEY, seen.DOCUMENT
-    keys = ask_chunked(conn, sorted(set(chunks)), lambda chunk: key.select(key.chunk_id, key.docid, key.document).where(key.chunk_id.in_(chunk)))
+    keys = ask_in_cached(conn, "chunk_fts_key", ("chunk_id", "docid", "document"), "chunk_id", sorted(set(chunks)))
     docs, left = {r[0]: r[1] for r in keys}, {r[0]: r[2] for r in keys}  # `left`: a document that may hold no passage any more
     changed = [c for c in sorted(chunks) if was.chunks.get(c) != now.chunks.get(c)]
     gone, new = [c for c in changed if c in was.chunks], [c for c in changed if c in now.chunks]

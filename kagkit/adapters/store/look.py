@@ -20,7 +20,7 @@ from kagkit.adapters.codec.deletions import TABLE as DELETED, moved_in
 from kagkit.adapters.codec.sqldump import state_in
 from kagkit.adapters.codec.units import Asked, looking
 from kagkit.adapters.store.living import FORM_ERRORS, rows_in, says_same, times_in
-from kagkit.adapters.store.opened import CHUNK_SIZE, ask, chunks_of, numbered, told
+from kagkit.adapters.store.opened import CHUNK_SIZE, ask, ask_in_cached, chunks_of, numbered, told
 from kagkit.adapters.store.read_models import NOTE, VIEW
 from kagkit.adapters.store.refused import any_refused, refused_in, with_refused
 from kagkit.adapters.store.stamps import Stamp, blob_of, kept, migrations, state_of, unchanged
@@ -122,10 +122,7 @@ class LivingUnit(Asked):
             return by_key(dict(zip(columns, x)) for x in ask(self._conn, query))
         if not keys:
             return {}
-        combined: list[tuple[Any, ...]] = []
-        for chunk in chunks_of(sorted(set(keys))):
-            query = line.select(pw.SQL("rowid"), *(getattr(line, c) for c in columns)).where(line.row_key.in_(chunk))
-            combined.extend(ask(self._conn, query).fetchall())
+        combined = ask_in_cached(self._conn, "time_line", ("rowid", *columns), "row_key", sorted(set(keys)))
         combined.sort(key=lambda x: x[0])
         return by_key(dict(zip(columns, x[1:])) for x in combined)
 

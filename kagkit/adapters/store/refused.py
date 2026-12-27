@@ -9,8 +9,7 @@ import sqlite3
 from collections.abc import Collection, Iterable, Mapping
 from typing import TYPE_CHECKING, Any, NamedTuple
 
-from kagkit.adapters.store.opened import ask_chunked
-from kagkit.adapters.store.read_models import REFUSED_ROW, REFUSED_ROW_FIELD
+from kagkit.adapters.store.opened import ask_in_cached
 from kagkit.domain import faults
 from kagkit.domain.model import TABLE_ORDER, Rows, row_pk_tuple
 from kagkit.domain.pack_schema import Pack
@@ -62,21 +61,16 @@ def _decode_val(val_type: str, val_text: str | None, val_int: int | None, val_re
 def refused_in(conn: sqlite3.Connection, tables: Collection[str] = TABLE_ORDER) -> list[Refused]:
     """In the order of table and key."""
     table_list = sorted(set(tables))
-    found = ask_chunked(
-        conn,
-        table_list,
-        lambda chunk: REFUSED_ROW.select(REFUSED_ROW.tbl, REFUSED_ROW.row_key, REFUSED_ROW.seq, REFUSED_ROW.uid, REFUSED_ROW.reason).where(REFUSED_ROW.tbl.in_(chunk)),
-    )
+    found = ask_in_cached(conn, "refused_row", ("tbl", "row_key", "seq", "uid", "reason"), "tbl", table_list)
     if not found:
         return []
     held_map: dict[tuple[str, str, int], Row] = {}
-    field_rows = ask_chunked(
+    field_rows = ask_in_cached(
         conn,
+        "refused_row_field",
+        ("tbl", "row_key", "seq", "field", "val_type", "val_text", "val_int", "val_real"),
+        "tbl",
         sorted({str(t) for t, _, _, _, _ in found}),
-        lambda chunk: REFUSED_ROW_FIELD.select(
-            REFUSED_ROW_FIELD.tbl, REFUSED_ROW_FIELD.row_key, REFUSED_ROW_FIELD.seq, REFUSED_ROW_FIELD.field,
-            REFUSED_ROW_FIELD.val_type, REFUSED_ROW_FIELD.val_text, REFUSED_ROW_FIELD.val_int, REFUSED_ROW_FIELD.val_real,
-        ).where(REFUSED_ROW_FIELD.tbl.in_(chunk)),
     )
     for tbl, rk, seq, field, vt, vt_s, vi, vr in field_rows:
         held_map.setdefault((str(tbl), str(rk), int(seq)), {})[str(field)] = _decode_val(str(vt), vt_s, vi, vr)
@@ -87,7 +81,7 @@ def refused_in(conn: sqlite3.Connection, tables: Collection[str] = TABLE_ORDER) 
 
 
 def any_refused(conn: sqlite3.Connection) -> bool:
-    return bool(ask_chunked(conn, sorted(TABLE_ORDER), lambda chunk: REFUSED_ROW.select(REFUSED_ROW.tbl).where(REFUSED_ROW.tbl.in_(chunk)).limit(1)))
+    return bool(ask_in_cached(conn, "refused_row", ("tbl",), "tbl", sorted(TABLE_ORDER)))
 
 
 def refused_texts(conn: sqlite3.Connection, passages: Iterable[Row]) -> dict[str, str]:

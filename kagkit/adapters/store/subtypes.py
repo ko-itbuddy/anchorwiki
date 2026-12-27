@@ -13,7 +13,7 @@ import peewee as pw
 
 from dataclasses import dataclass
 
-from kagkit.adapters.store.opened import CHUNK_SIZE, chunk_limit
+from kagkit.adapters.store.opened import CHUNK_SIZE, chunk_limit, pad_in_bucket
 from kagkit.domain.model import canonical_json
 from kagkit.domain.pack_schema import FieldSpec, Pack
 from kagkit.domain.sqldump6_child_attrs import (
@@ -1032,13 +1032,25 @@ def delete_details(db: Any, table: str, uids: Collection[int], pack: Pack) -> No
         take(db, details[f"{table}_{suffix}"], uids, fk)
 
 
-def _select_chunked(conn: sqlite3.Connection, table: str, key_col: str, col_names: Sequence[str], keys: Sequence[Any]) -> list[tuple[Any, ...]]:
+@functools.lru_cache(maxsize=512)
+def _compiled_select_in_sql(table: str, key_col: str, col_names: tuple[str, ...], bucket_size: int) -> str:
     quoted_cols = ", ".join(quote_ident(c) for c in col_names)
     qtbl, qkey = quote_ident(table), quote_ident(key_col)
+    marks = ", ".join("?" * bucket_size)
+    return f"SELECT {quoted_cols} FROM {qtbl} WHERE {qkey} IN ({marks})"
+
+
+def _select_chunked(conn: sqlite3.Connection, table: str, key_col: str, col_names: Sequence[str], keys: Sequence[Any]) -> list[tuple[Any, ...]]:
+    key_list = list(keys)
+    if not key_list:
+        return []
+    cols_t = tuple(col_names)
+    limit = chunk_limit(conn, CHUNK_SIZE)
     out: list[tuple[Any, ...]] = []
-    for chunk in pw.chunked(list(keys), chunk_limit(conn, CHUNK_SIZE)):
-        marks = ", ".join("?" * len(chunk))
-        out.extend(conn.execute(f"SELECT {quoted_cols} FROM {qtbl} WHERE {qkey} IN ({marks})", list(chunk)).fetchall())
+    for chunk in pw.chunked(key_list, limit):
+        padded = pad_in_bucket(list(chunk), limit)
+        sql = _compiled_select_in_sql(table, key_col, cols_t, len(padded))
+        out.extend(conn.execute(sql, padded).fetchall())
     return out
 
 
@@ -1054,6 +1066,8 @@ def _hydrate_sources(conn: sqlite3.Connection, uid_rows: Sequence[tuple[int, dic
 
 @dataclass(frozen=True)
 class _VocabMeta:
+    schema_version: int
+    total_changes: int
     node_tables: dict[str, str]
     node_fields: dict[str, list[tuple[str, str]]]
     node_bools: dict[str, set[str]]
@@ -1069,20 +1083,33 @@ _MAX_VOCAB_CACHE = 8
 
 
 def _vocab_cache_for(conn: sqlite3.Connection) -> _VocabMeta:
+    cur_changes = conn.total_changes
     for cached_conn, meta in _VOCAB_CACHE:
-        if cached_conn is conn:
+        if cached_conn is conn and meta.total_changes == cur_changes:
             return meta
+    schema_version = int(conn.execute("PRAGMA schema_version").fetchone()[0])
     alive: list[tuple[sqlite3.Connection, _VocabMeta]] = []
     for cached_conn, meta in _VOCAB_CACHE:
+        if cached_conn is conn:
+            if meta.schema_version == schema_version:
+                updated = _VocabMeta(
+                    schema_version, cur_changes,
+                    meta.node_tables, meta.node_fields, meta.node_bools, meta.node_loaded,
+                    meta.rel_tables, meta.rel_fields, meta.rel_bools, meta.rel_loaded,
+                )
+                alive.append((conn, updated))
+                _VOCAB_CACHE[:] = [*alive, *((c, m) for c, m in _VOCAB_CACHE if c is not conn)][-_MAX_VOCAB_CACHE:]
+                return updated
+            continue
         try:
             _ = cached_conn.total_changes
             alive.append((cached_conn, meta))
         except sqlite3.ProgrammingError:
             continue
-    meta = _VocabMeta({}, {}, {}, set(), {}, {}, {}, set())
-    alive.append((conn, meta))
+    found = _VocabMeta(schema_version, cur_changes, {}, {}, {}, set(), {}, {}, {}, set())
+    alive.append((conn, found))
     _VOCAB_CACHE[:] = alive[-_MAX_VOCAB_CACHE:]
-    return meta
+    return found
 
 
 def _ensure_node_vocab(conn: sqlite3.Connection, tkeys: Iterable[str]) -> _VocabMeta:

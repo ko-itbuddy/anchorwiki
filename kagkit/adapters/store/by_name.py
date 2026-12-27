@@ -10,10 +10,10 @@ from typing import Any
 import peewee as pw
 
 from kagkit.adapters.store.bigram import alone, letters_of, match_expr, side_by_side
-from kagkit.adapters.store.opened import Opened
+from kagkit.adapters.store.opened import Opened, _ordered, ask_in_cached, dicts_in_cached
 from kagkit.adapters.store.read_models import (
-    CHUNK, CHUNK_FTS, CHUNK_FTS_KEY, CONCEPT_NAME, DOCUMENT, DOCUMENT_LETTERS, KNOWN_WORD, NODE, NODE_FTS, NODE_FTS_KEY, NODE_NAME, SAID_FTS,
-    VIEW, WORD_PAIR, cols,
+    CHUNK, CHUNK_FTS, CHUNK_FTS_KEY, DOCUMENT_LETTERS, NODE, NODE_FTS, NODE_FTS_KEY, SAID_FTS,
+    WORD_PAIR, cols, stored_columns,
 )
 from kagkit.domain.alignment import KOREAN_PARTICLES, OWN_WORDS, may_be_named
 from kagkit.domain.derived import chunk_title, node_id_tokens
@@ -26,16 +26,17 @@ _SEARCHED = (("node_fts", NODE_FTS, NODE_FTS_KEY, NODE_FTS_KEY.id), ("chunk_fts"
 
 
 class ByName(Opened):
-    def _db_stamp(self) -> tuple[int, int, int] | None:
+    def _db_stamp(self) -> tuple[int, int, int, int] | None:
         try:
             st = self.db_path.stat()
-            return st.st_ino, st.st_size, st.st_mtime_ns
+            data_ver = self._shared_data_version if self._shared_data_version is not None else -1
+            return st.st_ino, st.st_size, st.st_mtime_ns, data_ver
         except OSError:
             return None
 
     def _word_cache(self) -> tuple[dict[str, int], dict[tuple[str, str, bool, bool], tuple[int, ...]]]:
         stamp = self._db_stamp()
-        held: tuple[tuple[int, int, int] | None, dict[str, int], dict[tuple[str, str, bool, bool], tuple[int, ...]]] | None = getattr(self, "_fts_hits", None)
+        held: tuple[tuple[int, int, int, int] | None, dict[str, int], dict[tuple[str, str, bool, bool], tuple[int, ...]]] | None = getattr(self, "_fts_hits", None)
         if held is None or held[0] != stamp:
             held = (stamp, {}, {})
             self._fts_hits = held
@@ -47,13 +48,15 @@ class ByName(Opened):
             return 0, out
         total = 0
         line_counts, hit_cache = self._word_cache()
-        with self.reading():
+        with self.reading(), self._read() as conn:
             for name, index, keys, key in _SEARCHED:
+                key_tbl = f"{name}_key"
+                key_col = "id" if name == "node_fts" else "chunk_id"
                 also = said and name == "node_fts"
                 if name not in line_counts:
                     line_counts[name] = int(self.info(f"{name}_lines"))  # type: ignore[arg-type]  # without it the build is not whole
                 total += line_counts[name]
-                docs: dict[int, str] = dict(self.pairs_chunked(sorted(set(ids)), lambda chunk: keys.select(keys.docid, key).where(key.in_(chunk)))) if ids else {}
+                docs: dict[int, str] = dict(ask_in_cached(conn, key_tbl, ("docid", key_col), key_col, sorted(set(ids)))) if ids else {}
                 for word in words:
                     if not (expr := match_expr([word])):
                         continue
@@ -100,12 +103,14 @@ class ByName(Opened):
                     ):
                         doc_hits[doc] += int(cnt)
                     matched_docs = sorted(doc for doc, cnt in doc_hits.items() if cnt == len(letters))
-                    lines = self.pairs_chunked(matched_docs, lambda chunk: DOCUMENT.select(DOCUMENT.no, DOCUMENT.path).where(DOCUMENT.no.in_(chunk)))
+                    with self._read() as conn:
+                        lines = ask_in_cached(conn, "document", ("no", "path"), "no", matched_docs)
                     paths |= {no: path for no, path in lines if all(p in path.lower() for p in parts)}
                 there = {no: said for no, path in paths.items() if (said := written(path))}
                 if not there:
                     continue
-                passages = self.pairs_chunked(sorted(there), lambda chunk: CHUNK_FTS_KEY.select(CHUNK_FTS_KEY.chunk_id, CHUNK_FTS_KEY.document).where(CHUNK_FTS_KEY.document.in_(chunk)).order_by(CHUNK_FTS_KEY.chunk_id))
+                with self._read() as conn:
+                    passages = ask_in_cached(conn, "chunk_fts_key", ("chunk_id", "document"), "document", sorted(there))
                 passages.sort(key=lambda pair: pair[0])
                 for chunk_id, no in passages:
                     mine.setdefault(chunk_id, there[no])
@@ -123,7 +128,8 @@ class ByName(Opened):
             ):
                 counts[no] += int(cnt)
             both = {no: cnt for no, cnt in counts.items() if cnt >= least}
-            rows = self.pairs_chunked(sorted(both), lambda chunk: KNOWN_WORD.select(KNOWN_WORD.no, KNOWN_WORD.word, KNOWN_WORD.pairs).where(KNOWN_WORD.no.in_(chunk)))
+            with self._read() as conn:
+                rows = ask_in_cached(conn, "known_word", ("no", "word", "pairs"), "no", sorted(both))
             return [(word, held, both[no]) for no, word, held in rows]
 
     def _texts(self, index: str, found: list[int], said: bool) -> dict[int, str]:
@@ -138,10 +144,10 @@ class ByName(Opened):
         lines = self.pairs_chunked(unique_found, lambda chunk: nodes.where(NODE_FTS_KEY.docid.in_(chunk)))
         texts = {doc: f"{node_id_tokens(row)}\n{label}\n{summary}" for doc, row, label, summary in lines}
         docs_of = {row: doc for doc, row, _, _ in lines}
-        link, term = VIEW["node_concept"], VIEW["term"]
-        concepts = self.pairs_chunked(sorted(docs_of), lambda chunk: link.select(link.node_id, link.concept).where(link.node_id.in_(chunk)))
-        said_of = {concept: docs_of[row] for row, concept in concepts if concept.startswith(OWN_WORDS)}
-        words = self.pairs_chunked(sorted(said_of), lambda chunk: term.select(term.term, term.concept, term.confidence).where(term.concept.in_(chunk)).order_by(term.concept, term.term))
+        with self._read() as conn:
+            concepts = ask_in_cached(conn, "node_concept", ("node_id", "concept"), "node_id", sorted(docs_of))
+            said_of = {concept: docs_of[row] for row, concept in concepts if concept.startswith(OWN_WORDS)}
+            words = ask_in_cached(conn, "term", ("term", "concept", "confidence"), "concept", sorted(said_of))
         words.sort(key=lambda pair: (pair[1], pair[0]))
         for word, concept, confidence in words:
             if said or confidence == "confirmed":
@@ -152,8 +158,8 @@ class ByName(Opened):
         """Those of these words that name a concept (True) or only stand as a whole word in the id or the text of a row."""
         if not words or not self.db_path.is_file():
             return {}
-        with self.reading():
-            known = {name for name, in self.pairs_chunked(sorted(set(words)), lambda chunk: CONCEPT_NAME.select(CONCEPT_NAME.name).where(CONCEPT_NAME.name.in_(chunk)))}
+        with self.reading(), self._read() as conn:
+            known = {name for name, in ask_in_cached(conn, "concept_name", ("name",), "name", sorted(set(words)))}
             held = NODE_FTS.select(pw.SQL("1")).limit(1)
             return dict.fromkeys(known, True) | {w: False for w in set(words) - known if (e := match_expr([w], longer_from=len(w) + 1)) and self.pairs(held.where(NODE_FTS.match(e)))}
 
@@ -161,32 +167,65 @@ class ByName(Opened):
         rows = Rows.empty()
         if not self.db_path.is_file():
             return rows
-        with self.reading():
+        with self.reading(), self._read() as conn:
             names = may_be_named(question, int(self.info("longest_name") or 0))
-            new = {c for c, in self.pairs_chunked(sorted(set(names)), lambda chunk: CONCEPT_NAME.select(CONCEPT_NAME.concept).where(CONCEPT_NAME.name.in_(chunk)))}
-            reached: set[str] = set()
-            relations: dict[tuple[str, str, str], dict[str, Any]] = {}
-            link = VIEW["concept_rel"]
-            while new:  # synonyms both ways, and from the general thing to its kinds
-                reached |= new
-                these, new = sorted(new), set()
-                for end in ("src", "dst"):
-                    for r in self.dicts_chunked(these, lambda chunk: link.select(*cols("concept_rel")).where(getattr(link, end).in_(chunk))):
-                        if r["rel"] == "synonym" or end == "dst" and r["rel"] == "isA":
-                            relations[r["src"], r["rel"], r["dst"]] = r
-                            new |= {r["src"], r["dst"]} - reached
-            rows.set_table("concept_rel", list(relations.values()))
-            sorted_reached = sorted(reached)
-            for table, key in (("concept", "key"), ("term", "concept"), ("node_concept", "concept")):
-                vw = VIEW[table]
-                rows.set_table(table, self.dicts_chunked(sorted_reached, lambda chunk: vw.select(*cols(table)).where(getattr(vw, key).in_(chunk))))
+            start_keys = sorted({c for c, in ask_in_cached(conn, "concept_name", ("concept",), "name", sorted(set(names)))})
+            start_rows = ask_in_cached(conn, "concept", ("uid", "key"), "key", start_keys)
+            new_uids = {int(u) for u, _ in start_rows}
+            reached_uids: set[int] = set()
+            rel_rows: dict[tuple[int, str, int], tuple[int, str, int, str, str]] = {}
+            while new_uids:  # synonyms both ways, and from the general thing to its kinds
+                reached_uids |= new_uids
+                these, new_uids = sorted(new_uids), set()
+                for end_col, allowed in (("src", ("synonym",)), ("dst", ("synonym", "isA"))):
+                    for src_u, rel, dst_u, ev, conf in ask_in_cached(
+                        conn,
+                        "concept_rel_row",
+                        ("src", "rel", "dst", "evidence", "confidence"),
+                        end_col,
+                        these,
+                        extra_in=("rel", allowed),
+                    ):
+                        su, du, rk = int(src_u), int(dst_u), str(rel)
+                        rel_rows[(su, rk, du)] = (su, rk, du, str(ev), str(conf))
+                        for nxt in (su, du):
+                            if nxt not in reached_uids:
+                                new_uids.add(nxt)
+            sorted_uids = sorted(reached_uids)
+            c_names = stored_columns("concept")
+            concepts_raw = ask_in_cached(conn, "concept", ("uid", *c_names), "uid", sorted_uids) if sorted_uids else []
+            uid_to_key = {int(u): str(vals[0]) for u, *vals in concepts_raw}
+            rows.set_table("concept", [dict(zip(c_names, vals)) for _, *vals in concepts_raw])
+            rows.set_table(
+                "concept_rel",
+                [{"src": uid_to_key[s], "rel": r, "dst": uid_to_key[d], "evidence": ev, "confidence": conf} for s, r, d, ev, conf in rel_rows.values()],
+            )
+            sorted_reached = sorted(uid_to_key.values())
+            for table, key in (("term", "concept"), ("node_concept", "concept")):
+                rows.set_table(table, dicts_in_cached(conn, table, stored_columns(table), key, sorted_reached))
         return rows
 
     def under_names(self, names: Collection[str]) -> list[dict[str, Any]]:
         if not names or not self.db_path.is_file():
             return []
-        with self.reading():
-            ids = sorted({nid for nid, in self.pairs_chunked(sorted(set(names)), lambda chunk: NODE_NAME.select(NODE_NAME.node_id).where(NODE_NAME.name.in_(chunk)))})
-            rows = self.hydrated_dicts_chunked("node", ids, lambda chunk: NODE.select(NODE.uid, *cols("node")).where(NODE.id.in_(chunk)).order_by(NODE.id))
-            rows.sort(key=lambda r: r["id"])
-            return rows
+        with self.reading(), self._read() as conn:
+            ids = sorted({nid for nid, in ask_in_cached(conn, "node_name", ("node_id",), "name", sorted(set(names)))})
+            if not ids:
+                return []
+            hits, missing = self._cache_get_many("node", "id", ids)
+            if missing:
+                from kagkit.adapters.store.subtypes import hydrate
+
+                col_names = stored_columns("node")
+                raw_rows = ask_in_cached(conn, "node", ("uid", *col_names), "id", missing)
+                uid_rows = [(int(u), dict(zip(col_names, vals))) for u, *vals in raw_rows]
+                if uid_rows:
+                    hydrate(conn, "node", uid_rows)
+                    ordered_pairs = [(u, _ordered("node", r)) for u, r in uid_rows]
+                    self._cache_put_many("node", "uid", ordered_pairs)
+                    self._cache_put_many("node", "id", ((str(r["id"]), r) for _, r in ordered_pairs))
+                    for _, r in ordered_pairs:
+                        hits[str(r["id"])] = dict(r)
+            out = list(hits.values())
+            out.sort(key=lambda r: r["id"])
+            return out
