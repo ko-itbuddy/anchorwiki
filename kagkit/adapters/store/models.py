@@ -34,11 +34,11 @@ _KEY_IS_A_TEXT = ("source", "node", "chunk", "concept", "term", "schema_migratio
 # row reads the whole table that refers to it. The natural keys serve the first column of each; these serve the others.
 _INDEXES: dict[str, tuple[tuple[str, ...], ...]] = {
     "node": (("node_by_type", "type", "confidence"), ("node_by_label", "label")),
-    "edge": (("edge_by_dst", "dst", "rel"),),
+    "edge": (("edge_by_dst", "dst", "rel", "src"),),
     "evidence": (("evidence_by_source", "source"),),
     "chunk_node": (("chunk_node_by_node", "node", "chunk"),),
     "concept": (("concept_by_phrase", "phrase"),),
-    "concept_rel": (("concept_rel_by_dst", "dst"),),
+    "concept_rel": (("concept_rel_by_dst", "dst", "rel", "src"),),
     "term": (("term_by_concept", "concept"),),
     "node_concept": (("node_concept_by_concept", "concept"),),
     "former_name": (("former_name_by_node", "node"),),

@@ -26,7 +26,9 @@ def _seen(table: str, *columns: str) -> Any:
 
 # By the name in `TABLE_SPECS`; where the stored rows hold numbers it is a view. `cols` gives the normalized columns on the core view.
 VIEW: dict[str, Any] = {table: _seen(table, "uid", *stored_columns(table)) for table in TABLE_ORDER}
-NODE, CHUNK = VIEW["node"], VIEW["chunk"]
+NODE, CHUNK, CONCEPT = VIEW["node"], VIEW["chunk"], VIEW["concept"]
+EDGE_ROW: Any = _seen("edge_row", "uid", "src", "rel", "dst", "origin", "confidence")
+CONCEPT_REL_ROW: Any = _seen("concept_rel_row", "uid", "src", "rel", "dst", "evidence", "confidence")
 CHUNK_LOCATOR: Any = _seen("chunk_locator", "chunk_uid", "doc_id", "path")
 ITEM: Any = _seen("item", "uid", "row_key")
 ROW_TIME: Any = _seen("row_time", "uid", "created_at", "updated_at", "elsewhere")

@@ -137,7 +137,7 @@
     "checks": 1,
     "columns": "uid:INTEGER* src:INTEGER! rel:TEXT! dst:INTEGER! evidence:TEXT! confidence:TEXT!",
     "indexes": [
-      "concept_rel_by_dst dst",
+      "concept_rel_by_dst dst,rel,src",
       "u src,rel,dst unique"
     ],
     "kind": "table strict",
@@ -170,7 +170,7 @@
     "checks": 2,
     "columns": "uid:INTEGER* src:INTEGER! rel:TEXT! dst:INTEGER! origin:TEXT! confidence:TEXT!",
     "indexes": [
-      "edge_by_dst dst,rel",
+      "edge_by_dst dst,rel,src",
       "u src,rel,dst unique"
     ],
     "kind": "table strict",
