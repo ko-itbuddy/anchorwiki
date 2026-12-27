@@ -10,23 +10,34 @@ from pathlib import Path
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
+for folder in (ROOT, ROOT / "tests"):
+    if str(folder) not in sys.path:
+        sys.path.insert(0, str(folder))
 
 import tests  # noqa: E402, F401 - isolated settings
+import sqlite3  # noqa: E402
 from kagkit.adapters.cache import layer_cache  # noqa: E402
 from kagkit.adapters.codec.sqldump import Apart  # noqa: E402
 from kagkit.adapters.codec.sqldump6 import parse_insert, parse_values  # noqa: E402
-from kagkit.adapters.store import living  # noqa: E402
+from kagkit.adapters.store import living, rows as store_rows, unit as store_unit  # noqa: E402
 from kagkit.adapters.store.apart import StoredApart  # noqa: E402
+from kagkit.adapters.store.built_tables import BUILD_INFO  # noqa: E402
 from kagkit.adapters.store.following import FollowingStore  # noqa: E402
 from kagkit.adapters.store.sqlite_store import faults_of  # noqa: E402
+from kagkit.adapters.store.stamps import Stamp, blob_of  # noqa: E402
 from kagkit.application.check_uc import run_checks  # noqa: E402
+from kagkit.application.review_uc import BatchDecision, apply_batch_reviews, review_items  # noqa: E402
+from kagkit.application.words_uc import add_words, judge_words  # noqa: E402
+from kagkit.domain import table_parts  # noqa: E402
 from kagkit.domain.derived import compute_fingerprint  # noqa: E402
 from kagkit.domain.layer_rules import check_module_imports  # noqa: E402
 from kagkit.domain.model import DumpState, Rows  # noqa: E402
 from kagkit.domain.pack_schema import EvidenceKindSpec, NodeTypeSpec, Pack  # noqa: E402
 from kagkit.domain.removal import Deletions  # noqa: E402
+from kagkit.domain.row_hash import format_row_key  # noqa: E402
+from kagkit.domain.table_files import name_of  # noqa: E402
+from old_form import commit  # noqa: E402
+from test_id_migration import _KB, sha_of  # noqa: E402
 
 
 def _tiny_pack(raw_fingerprint: str = "fp") -> Pack:
@@ -307,6 +318,151 @@ class VerifiedC5FastPathTest(unittest.TestCase):
             raw[60] ^= 0xFF
             kb_db.write_bytes(raw)
             self.assertFalse(FollowingStore(str(kb_db), lambda: living_dir).verified_for(expected_fp, pack))
+
+
+class BatchedWriteAndPartLayoutTest(unittest.TestCase):
+    def test_judge_words_uses_single_change_transaction_and_rolls_back_on_error(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            repo = root / "app"
+            code = "\n".join(f"def fn_{i:02d}():\n    return {i}\n" for i in range(40))
+            commit(repo, {"mod.py": code})
+            kb = _KB(root)
+            kb.source("app", repo)
+            kb.extract()
+            nodes = sorted(n["id"] for n in kb.rows().table("node") if n["type"] == "function")
+            self.assertEqual(len(nodes), 40)
+            added = add_words(kb.codec, kb.dumps, kb.pack, faults_of, {nid: [f"word_{idx:02d}"] for idx, nid in enumerate(nodes)})
+            self.assertTrue(added.ok, added.errors)
+
+            waiting = sorted(
+                (item for item in review_items(kb.rows(), "term") if str(item.row["concept"]).startswith("say.")),
+                key=lambda item: item.row_key,
+            )
+            self.assertEqual(len(waiting), 40)
+            verdicts = [
+                {
+                    "row_key": item.row_key,
+                    "row_sha256": item.row_sha256,
+                    "verdict": "refuted" if idx == 0 else "pass",
+                    "reason": f"checked {idx}",
+                }
+                for idx, item in enumerate(waiting)
+            ]
+
+            # One bad sha writes nothing.
+            bad = [dict(v) for v in verdicts]
+            bad[-1]["row_sha256"] = "0" * 64
+            errors = judge_words(kb.codec, kb.clock, kb.dumps, kb.pack, faults_of, bad)
+            self.assertEqual(len(errors), 1)
+            self.assertEqual({t["confidence"] for t in kb.rows().table("term") if str(t["concept"]).startswith("say.")}, {"heuristic"})
+
+            # Valid batch runs in ONE codec.change call.
+            orig_change = kb.codec.change
+            calls = 0
+
+            def count_change(*args: object, **kwargs: object):
+                nonlocal calls
+                calls += 1
+                return orig_change(*args, **kwargs)
+
+            with mock.patch.object(kb.codec, "change", side_effect=count_change):
+                errors = judge_words(kb.codec, kb.clock, kb.dumps, kb.pack, faults_of, verdicts)
+            self.assertEqual(errors, [])
+            self.assertEqual(calls, 1)
+            after_terms = {
+                f"term:{t['term']}|{t['concept']}": t["confidence"]
+                for t in kb.rows().table("term") if str(t["concept"]).startswith("say.")
+            }
+            self.assertEqual(after_terms[waiting[0].row_key], "heuristic")
+            self.assertTrue(all(after_terms[item.row_key] == "confirmed" for item in waiting[1:]))
+
+    def test_apply_batch_reviews_uses_single_change_and_reopens_filled_gap(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            repo = root / "app"
+            code = "\n".join(f"def fn_{i:02d}():\n    return {i}\n" for i in range(30))
+            commit(repo, {"mod.py": code})
+            kb = _KB(root)
+            kb.source("app", repo)
+            kb.extract()
+            nodes = sorted(n["id"] for n in kb.rows().table("node") if n["type"] == "function")
+            refuted_key = format_row_key("node", (nodes[0],))
+            gap_id = "gap.app/mod.py::fn_00"
+            with kb.codec.change(kb.dumps) as unit:
+                unit.put("node", [{
+                    "id": gap_id,
+                    "type": "gap",
+                    "label": "gap",
+                    "summary": "s",
+                    "origin": "extract",
+                    "confidence": "tool-checked",
+                    "attrs_json": (
+                        f'{{"kind":"call","reason":"call-ambiguous","rel":"calls",'
+                        f'"tool":"map","waits":1,"state":"filled","filled_by":"{refuted_key}"}}'
+                    ),
+                }])
+                self.assertEqual(unit.keep(), ())
+
+            items = [
+                BatchDecision(
+                    row_key=format_row_key("node", (nid,)),
+                    verdict="refuted" if idx == 0 else "pass",
+                    reason=f"batch {idx}",
+                    tried="read source",
+                    expected_sha256=None if idx == 1 else sha_of(kb.dumps, format_row_key("node", (nid,))),
+                )
+                for idx, nid in enumerate(nodes)
+            ]
+            orig_change = kb.codec.change
+            calls = 0
+
+            def count_change(*args: object, **kwargs: object):
+                nonlocal calls
+                calls += 1
+                return orig_change(*args, **kwargs)
+
+            with mock.patch.object(kb.codec, "change", side_effect=count_change):
+                res = apply_batch_reviews(kb.codec, kb.clock, kb.dumps, kb.pack, faults_of, items)
+            self.assertEqual(calls, 1)
+            self.assertEqual((res["total"], res["recorded"], res["rejected"]), (30, 29, 1))
+            self.assertIn(refuted_key, res["refuted_siblings"])
+            gap_after = kb.rows().get("node", (gap_id,))
+            assert gap_after is not None
+            self.assertIn('"state":"open"', gap_after["attrs_json"])
+
+    def test_rows_put_skips_unchanged_and_layout_v6_shards_large_tables(self) -> None:
+        conn = sqlite3.connect(":memory:")
+        try:
+            db = store_rows.Writing(conn)
+            store_rows.make_tables(db, (BUILD_INFO,))
+            items = [("k1", "v1"), ("k2", "v2")]
+            store_rows.put(db, BUILD_INFO, items)
+            before = conn.total_changes
+            store_rows.put(db, BUILD_INFO, items)
+            self.assertEqual(conn.total_changes - before, 0)
+            store_rows.put(db, BUILD_INFO, [("k1", "v1"), ("k2", "v3")])
+            self.assertEqual(conn.total_changes - before, 1)
+        finally:
+            conn.close()
+
+        # Patch LIMIT small so sharding runs quickly without writing 8 MiB in memory.
+        lines = [
+            f"INSERT INTO \"node\" (\"uid\", \"id\", \"type\", \"label\", \"summary\", \"origin\", \"confidence\", \"detail_sha\") "
+            f"VALUES ({i}, 'n.{i:03d}', 'thing', 'L', 'S', 'agent', 'heuristic', NULL);\n"
+            for i in range(60)
+        ]
+        data = "".join(lines).encode("utf-8")
+        with mock.patch.object(table_parts, "LIMIT", 200):
+            first = store_unit._layout_v6_files({"node": data}, {}, keep_deleted=False)
+            part_paths = sorted(first)
+            self.assertTrue(len(part_paths) > 1 and all(p.startswith("node/") for p in part_paths), part_paths)
+            known = {
+                name_of(path): Stamp(len(content), 1, 1, "1", blob_of(content), 2)
+                for path, content in first.items() if content is not None
+            }
+            second = store_unit._layout_v6_files({"node": data}, known, keep_deleted=False)
+            self.assertEqual(second, {})
 
 
 if __name__ == "__main__":

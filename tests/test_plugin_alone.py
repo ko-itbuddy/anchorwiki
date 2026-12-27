@@ -156,7 +156,7 @@ class FirstUseTest(unittest.TestCase):
             self.assertIn(written, (ROOT / "skills" / skill / "SKILL.md").read_text(encoding="utf-8"))
 
     def said(self, kind: str) -> str:
-        with tempfile.TemporaryDirectory() as cache, mock.patch.dict(os.environ, {"KAG_CACHE_DIR": cache}), \
+        with tempfile.TemporaryDirectory() as cache, mock.patch.dict(os.environ, {"KAG_CACHE_DIR": cache, "ANCHORWIKI_HOME": str(Path(cache) / "home")}), \
                 mock.patch.object(_python, "find_spec", return_value=None), mock.patch.object(parser_packages, "kind_of", return_value=kind):
             return _python.packages_missing()
 

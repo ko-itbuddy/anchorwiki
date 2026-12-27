@@ -4,7 +4,7 @@
 
 [English](#091-in-english)
 
-개발 중인 버전입니다. 검색과 점검의 주요 병목을 줄였고, 분야·제외 검색 필터와 위키를 지우지 않는 깔끔한 제거 명령을 더했습니다. 플러그인 훅·스킬 동작과 실전 프롬프트 가이드, 선택형 Jev 분류기 안내를 정리했습니다.
+검색과 점검, 일괄 판정의 주요 병목을 줄였고, 분야·제외 검색 필터와 위키를 지우지 않는 깔끔한 제거 명령을 더했습니다. 플러그인 훅·스킬 동작과 실전 프롬프트 가이드, 선택형 Jev 분류기 안내를 정리했습니다.
 
 ### 더한 것
 
@@ -18,11 +18,12 @@
 
 - **고정 버전 `pre-push` 훅 갱신:** `anc self update` 뒤 지워진 옛 버전 경로를 가리키던 기존 위키 `pre-push` 훅을 안정적인 `anc` 경로로 갱신합니다.
 - **`anc query` 텍스트 출력 절단:** `--limit 100`처럼 더 큰 값을 줘도 20줄만 나오던 텍스트 출력 절단을 고쳤습니다.
+- **일괄 판정·승격 단일 트랜잭션화:** `anc words --judge`, `anc review batch`, `anc log confirm`이 항목마다 덤프 전체를 두 번씩 다시 읽고 쓰던 병목을 고쳐 한 번의 트랜잭션으로 검증·기록·승격합니다(`words --judge` 오류 시 전체 롤백, `review batch` 결합 스크리닝 거부 시 건별 폴백) ([#466](https://github.com/ko-itbuddy/anchorwiki/issues/466)).
 - **Windows SQLite 핸들 정리:** 임시 테스트·파일 교체 시 열려 있던 SQLite 핸들을 닫도록 정리했습니다.
 
 ### 성능 (0.9.0 대비 동일 명령 재측정)
 
-`v0.9.0`(`2b583408`)과 `release/0.9.1`(`ab686f33`)을 같은 Mac, 격리된 `HOME`·캐시·설정 폴더, 같은 `sqldump-6` 데이터셋에서 동일 명령으로 나란히 측정했습니다(커버링 인덱스 `edge_by_dst`·`concept_rel_by_dst`, 52곳 배치 페칭, `cached_rows_in`, `C13_layers` 문장 블록 순회·`layers-v1.json` 캐시, `sqldump-6` 헤더 캐시, `FollowingStore.verified_for`, PR [#428](https://github.com/ko-itbuddy/anchorwiki/pull/428) 통합 반영).
+`v0.9.0`(`2b583408`)과 `0.9.1`을 같은 Mac, 격리된 `HOME`·캐시·설정 폴더, 같은 `sqldump-6` 데이터셋에서 동일 명령으로 나란히 측정했습니다(커버링 인덱스 `edge_by_dst`·`concept_rel_by_dst`, 52곳 배치 페칭, `cached_rows_in`, `C13_layers` 문장 블록 순회·`layers-v1.json` 캐시, `sqldump-6` 헤더 캐시, `FollowingStore.verified_for`, 일괄 판정 단일 트랜잭션화, PR [#428](https://github.com/ko-itbuddy/anchorwiki/pull/428) 통합 반영).
 
 | 워크로드 (`sqldump-6`) | `v0.9.0` | `0.9.1` | 변화 |
 |---|---:|---:|---|
@@ -32,12 +33,13 @@
 | `examples/shop` `query "환불 가능 기간"` (웜) | `0.333s` · `SELECT 269` · `CREATE 255` | `0.346s` · **`SELECT 251`** · `CREATE 257` | `SELECT` -7% (소규모 위키 벽시계 동일) |
 | `examples/shop` `answer "환불 가능 기간은 어디서 검사해?"` (웜) | `0.348s` · `SELECT 254` · `CREATE 255` | `0.387s` · **`SELECT 244`** · `CREATE 257` | `SELECT` -4% (소규모 위키 벽시계 동일) |
 | `sqldump6.parse_insert` 10만 행 (3회 중앙값) | `0.973s` | **`0.441s`** | **2.2x** |
+| `words --judge` 50건 (`code-repo`, `N=50`) | `10.475s` · `codec.change 100회` | **`0.111s` · `codec.change 1회`** | **94.4x**, 트랜잭션 -99% |
 
 > `query`/`answer`의 `CREATE 255 -> 257` 증가는 역방향 커버링 인덱스 2개 추가 때문이며, 소규모 예제 위키에서는 조회 시간보다 뷰 DB 준비 비용이 대부분입니다.
 
 ### 0.9.1 in English
 
-In development. Cuts major bottlenecks in checking and `sqldump-6` parsing, adds category/exclude search filters, expands safe uninstallation without touching wikis, and documents hooks, skills, practical prompts, and the optional Jev classifier.
+Cuts major bottlenecks in checking, batch judging, and `sqldump-6` parsing, adds category/exclude search filters, expands safe uninstallation without touching wikis, and documents hooks, skills, practical prompts, and the optional Jev classifier.
 
 #### Added
 
@@ -51,11 +53,12 @@ In development. Cuts major bottlenecks in checking and `sqldump-6` parsing, adds
 
 - **Pinned `pre-push` hook paths:** refreshes existing wiki `pre-push` hooks that pointed to removed version folders after `anc self update`.
 - **`anc query` text output truncation:** fixes text output capping at 20 lines even when `--limit` is higher.
+- **Single-transaction batch verdicts & promotions:** `anc words --judge`, `anc review batch`, and `anc log confirm` now validate, record, and promote in one dump transaction instead of reloading and rewriting the full dump twice per item (atomic rollback on `words --judge` errors, per-item fallback only if combined screening rejects `review batch`) ([#466](https://github.com/ko-itbuddy/anchorwiki/issues/466)).
 - **Windows SQLite handle cleanup:** ensures SQLite handles are closed before replacing/removing files.
 
 #### Performance (re-measured against 0.9.0)
 
-Measured side by side on the same Mac with isolated `HOME`, cache, and config directories on identical `sqldump-6` datasets (`v0.9.0` `2b583408` vs `release/0.9.1` `ab686f33`; covering indexes, 52-site batched fetches, `cached_rows_in`, statement-block AST walk + `layers-v1.json` cache, `sqldump-6` header cache, `FollowingStore.verified_for`, and PR [#428](https://github.com/ko-itbuddy/anchorwiki/pull/428)).
+Measured side by side on the same Mac with isolated `HOME`, cache, and config directories on identical `sqldump-6` datasets (`v0.9.0` `2b583408` vs `0.9.1`; covering indexes, 52-site batched fetches, `cached_rows_in`, statement-block AST walk + `layers-v1.json` cache, `sqldump-6` header cache, `FollowingStore.verified_for`, single-transaction batch verdicts, and PR [#428](https://github.com/ko-itbuddy/anchorwiki/pull/428)).
 
 | Workload (`sqldump-6`) | `v0.9.0` | `0.9.1` | Change |
 |---|---:|---:|---|
@@ -65,6 +68,7 @@ Measured side by side on the same Mac with isolated `HOME`, cache, and config di
 | `examples/shop` `query` (warm) | `0.333s` · `SELECT 269` · `CREATE 255` | `0.346s` · **`SELECT 251`** · `CREATE 257` | `SELECT` -7% (tiny KB wall time flat) |
 | `examples/shop` `answer` (warm) | `0.348s` · `SELECT 254` · `CREATE 255` | `0.387s` · **`SELECT 244`** · `CREATE 257` | `SELECT` -4% (tiny KB wall time flat) |
 | `sqldump6.parse_insert` 100k lines (median of 3) | `0.973s` | **`0.441s`** | **2.2x** |
+| `words --judge` 50 verdicts (`code-repo`, `N=50`) | `10.475s` · `100 codec.change` | **`0.111s` · `1 codec.change`** | **94.4x**, -99% transactions |
 
 ## 0.9.0
 

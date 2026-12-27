@@ -217,9 +217,10 @@ def unchecked_imports(rows: Rows, pack: Pack) -> dict[str, str]:
         and row["confidence"] != "confirmed" and writer_of(rows, pack, table, row)}
 
 
-def import_problem(rows: Rows, pack: Pack, key: str) -> str:
+def import_problem(rows: Rows, pack: Pack, key: str, evidence: Sequence[Mapping[str, Any]] | None = None) -> str:
     """Why no model writes, cites or confirms the row with this key; "" for a row that did not come by import, or that a model may write."""
-    if not (tool := imported_from(rows.find("evidence", row_key=key))):
+    evs = rows.find("evidence", row_key=key) if evidence is None else evidence
+    if not (tool := imported_from(evs)):
         return ""
     table, pk = parse_row_key(key)
     if table not in STATEMENTS or (row := rows.get(table, pk)) is None:

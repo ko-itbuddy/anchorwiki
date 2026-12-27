@@ -8,7 +8,7 @@ from dataclasses import dataclass
 
 from kagkit.application.locking import locks_dumps
 from kagkit.application.log_index_uc import CannotIndex, read_log, source_of
-from kagkit.application.review_uc import add_review_verdict, promote_row
+from kagkit.application.review_uc import review_and_promote_many
 from kagkit.application.sources import resolve_source
 from kagkit.domain.log_lessons import nearly_the_same
 from kagkit.domain.log_lines import GIT, TYPES, Line, completed, fitting, placed, read_day
@@ -192,8 +192,9 @@ def holds_already(fs: WorkspaceFS, codec: DumpCodec, pack: Pack, line: Line, *, 
 
 def confirm_line(codec: DumpCodec, clock: Clock, dump_dir: str, pack: Pack, check_rows: RowChecker, asked: Asked) -> str:
     """A person has said yes to exactly this. "" when it is stored, else why not. What the line ties follows with the next index."""
-    done = add_review_verdict(
-        codec, clock, dump_dir, pack, check_rows, row_key=asked.key, verdict="pass", reason="a person confirmed the line in a terminal",
-        expected_sha256=asked.sha, by_person=True)
-    done = promote_row(codec, dump_dir, pack, check_rows, asked.key) if done.ok else done
-    return "" if done.ok else str(done.error)
+    errors = review_and_promote_many(
+        codec, clock, dump_dir, pack, check_rows,
+        [{"row_key": asked.key, "verdict": "pass", "reason": "a person confirmed the line in a terminal", "expected_sha256": asked.sha}],
+        by_person=True,
+    )
+    return errors[0].removeprefix(f"{asked.key}: ") if errors else ""

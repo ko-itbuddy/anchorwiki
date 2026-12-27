@@ -144,6 +144,13 @@ def _without_deleted(before: Rows, after: Rows, deletions: Deletions, by_hand: C
     return with_differences(after, not_deleted(near, deletions, by_hand).unlike(near))
 
 
+def screen_changes(
+    codec: DumpCodec, before: Rows, after: Rows, deletions: Deletions, by_hand: Collection[RowKey],
+) -> tuple[Rows, tuple[Refusal, ...]]:
+    """Screen a candidate state against the screening rules for new hand-written changes."""
+    return codec.screen(_without_deleted(before, after, deletions, by_hand), before, by_hand)
+
+
 def _filled_by(node: Mapping[str, Any]) -> tuple[str, ...]:
     return (str(attrs_of(node).get("filled_by")),) if node["type"] == GAP else ()
 

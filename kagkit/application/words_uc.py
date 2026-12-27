@@ -14,7 +14,7 @@ from typing import Any
 
 from kagkit.application.gateway import apply_gateway_changes
 from kagkit.application.locking import locks_dumps
-from kagkit.application.review_uc import add_review_verdict, promote_row, review_items
+from kagkit.application.review_uc import review_and_promote_many, review_items
 from kagkit.domain.alignment import OWN_WORDS, letter_pairs, squeeze
 from kagkit.domain.derived import is_searchable, row_words
 from kagkit.domain.grouping import hand_problem
@@ -197,26 +197,25 @@ def _add_in(
 def judge_words(codec: DumpCodec, clock: Clock, dump_dir: str, pack: Pack, check_rows: RowChecker, verdicts: Any) -> list[str]:
     """Record the verdicts of an independent reviewer and confirm the words that passed; returns what was refused.
 
-    All of them are looked at first: a mistake in one writes none.
+    All of them are looked at first and written in one dump transaction: a mistake in one writes none.
     """
     if not isinstance(verdicts, list) or not verdicts:
         return ["empty input: a list of verdicts is needed"]
-    with codec.look(dump_dir) as unit:
-        items = review_items(unit.everything(), "term")
-        waiting = {i.row_key: i.row_sha256 for i in items if str(i.row["concept"]).startswith(OWN_WORDS)}
-    errors = []
-    for v in verdicts:
-        if not isinstance(v, dict) or not all(isinstance(v.get(k), str) and v[k].strip() for k in ("row_key", "row_sha256", "verdict", "reason")):
-            errors.append(f"a verdict needs row_key, row_sha256, verdict and reason: {v!r}")
-        elif v["verdict"] not in VERDICT_VALUES:
-            errors.append(f"{v['row_key']}: verdict is one of {', '.join(sorted(VERDICT_VALUES))}")
-        elif waiting.pop(v["row_key"], None) != v["row_sha256"]:
-            errors.append(f"{v['row_key']}: no everyday word with this content waits for a verdict")
-    for v in [] if errors else verdicts:
-        done = add_review_verdict(
-            codec, clock, dump_dir, pack, check_rows, row_key=v["row_key"], verdict=v["verdict"], reason=v["reason"], expected_sha256=v["row_sha256"])
-        if done.ok and v["verdict"] == "pass":
-            done = promote_row(codec, dump_dir, pack, check_rows, v["row_key"])
-        if not done.ok:
-            errors.append(f"{v['row_key']}: {done.error}")
-    return errors
+
+    def check_waiting(rows: Rows) -> list[str]:
+        waiting = {i.row_key: i.row_sha256 for i in review_items(rows, "term") if str(i.row["concept"]).startswith(OWN_WORDS)}
+        found: list[str] = []
+        for v in verdicts:
+            if not isinstance(v, dict) or not all(isinstance(v.get(k), str) and v[k].strip() for k in ("row_key", "row_sha256", "verdict", "reason")):
+                found.append(f"a verdict needs row_key, row_sha256, verdict and reason: {v!r}")
+            elif v["verdict"] not in VERDICT_VALUES:
+                found.append(f"{v['row_key']}: verdict is one of {', '.join(sorted(VERDICT_VALUES))}")
+            elif waiting.pop(v["row_key"], None) != v["row_sha256"]:
+                found.append(f"{v['row_key']}: no everyday word with this content waits for a verdict")
+        return found
+
+    items = [
+        {"row_key": v["row_key"], "verdict": v["verdict"], "reason": v["reason"], "expected_sha256": v["row_sha256"]}
+        for v in verdicts if isinstance(v, dict) and all(k in v for k in ("row_key", "row_sha256", "verdict", "reason"))
+    ]
+    return review_and_promote_many(codec, clock, dump_dir, pack, check_rows, items, precheck=check_waiting)
