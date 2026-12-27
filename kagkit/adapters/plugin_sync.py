@@ -146,6 +146,41 @@ def plugin_commands(tool: str, bundle_dir: Path, *, resolve: Callable[[str], str
     return []
 
 
+def plugin_uninstall_commands(tool: str, *, resolve: Callable[[str], str | None] = on_path) -> list[tuple[list[str], bool]]:
+    """Return `(argv, optional)` steps to uninstall `tool`'s AnchorWiki plugin."""
+    if tool == "Antigravity":
+        exe = resolve("agy") or "agy"
+        return [([exe, "plugin", "uninstall", _PLUGIN_ID], False)]
+    if tool == "Claude Code":
+        exe = resolve("claude") or "claude"
+        return [
+            ([exe, "plugin", "uninstall", _QUALIFIED], True),
+            ([exe, "plugin", "marketplace", "remove", _MARKETPLACE], True),
+        ]
+    if tool == "Codex":
+        exe = resolve("codex") or "codex"
+        return [([exe, "plugin", "remove", _QUALIFIED], False)]
+    if tool == "Gemini CLI":
+        exe = resolve("gemini") or "gemini"
+        return [([exe, "extensions", "uninstall", _PLUGIN_ID], False)]
+    return []
+
+
+def run_plugin_steps(steps: list[tuple[list[str], bool]], runner: Runner | None = None) -> str:
+    """Run `(argv, optional)` steps; return empty string on success or an error message."""
+    run = runner or _default_runner
+    for argv, optional in steps:
+        try:
+            code, out, err = run(argv)
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            if optional:
+                continue
+            return str(exc)
+        if code != 0 and not optional:
+            return err or out or f"exit {code}"
+    return ""
+
+
 def _targets(source_root: Path, target_version: str, include_matching: bool) -> list[tuple[str, Path, str]]:
     here = source_root.resolve()
     found = []

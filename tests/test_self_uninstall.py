@@ -1,0 +1,222 @@
+"""Tests for expanded `anc self uninstall`: dry-run, shared settings protection, cache/LSP/config cleanup, KB preservation."""
+
+from __future__ import annotations
+
+import hashlib
+import io
+import json
+import sys
+import tempfile
+import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+import tests  # noqa: E402, F401 - isolated test settings
+from kagkit.adapters import installation, uninstall  # noqa: E402
+from kagkit.adapters.lsp.installer import RECEIPT  # noqa: E402
+from kagkit.adapters.program import SHIM_MARK  # noqa: E402
+from scripts import self as self_cli  # noqa: E402
+
+
+class TestCleanSharedSettings(unittest.TestCase):
+    def test_json_settings_removes_only_anchorwiki_entries(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            settings = Path(tmp) / "settings.json"
+            original = {
+                "env": {"MY_TOOL": "1"},
+                "enabledPlugins": {
+                    "anchorwiki@anchorwiki-marketplace": True,
+                    "other-plugin@other-marketplace": True,
+                },
+                "hooks": {
+                    "PreToolUse": [
+                        {
+                            "matcher": "Bash|Read",
+                            "hooks": [
+                                {"type": "command", "command": "python3 /opt/anchorwiki/agent-src/hooks/plugin_guard.py", "timeout": 10},
+                                {"type": "command", "command": "/usr/local/bin/other-guard", "timeout": 5},
+                            ],
+                        },
+                        {
+                            "matcher": "Write",
+                            "hooks": [
+                                {"name": "anchorwiki-guard", "type": "command", "command": "python3 /x/guard.py"},
+                            ],
+                        },
+                    ],
+                    "PostToolUse": [
+                        {"matcher": "Edit", "hooks": [{"type": "command", "command": "echo keep"}]},
+                    ],
+                },
+            }
+            settings.write_text(json.dumps(original, indent=2), encoding="utf-8")
+
+            preview = uninstall.clean_json_settings(settings, dry_run=True)
+            self.assertIsNotNone(preview)
+            assert preview is not None
+            self.assertEqual(preview.status, "dry-run")
+            self.assertEqual(json.loads(settings.read_text(encoding="utf-8")), original)
+
+            removed = uninstall.clean_json_settings(settings, dry_run=False)
+            self.assertIsNotNone(removed)
+            assert removed is not None
+            self.assertEqual(removed.status, "removed")
+            after = json.loads(settings.read_text(encoding="utf-8"))
+            self.assertEqual(after["env"], {"MY_TOOL": "1"})
+            self.assertEqual(after["enabledPlugins"], {"other-plugin@other-marketplace": True})
+            self.assertEqual(len(after["hooks"]["PreToolUse"]), 1)
+            self.assertEqual(after["hooks"]["PreToolUse"][0]["hooks"], [{"type": "command", "command": "/usr/local/bin/other-guard", "timeout": 5}])
+            self.assertEqual(after["hooks"]["PostToolUse"], original["hooks"]["PostToolUse"])
+
+            # Running a second time finds nothing left to remove.
+            self.assertIsNone(uninstall.clean_json_settings(settings, dry_run=False))
+
+    def test_codex_config_removes_only_anchorwiki_section(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = Path(tmp) / "config.toml"
+            cfg.write_text(
+                'model = "gpt-5"\n\n'
+                '[plugins."anchorwiki@anchorwiki-marketplace"]\n'
+                "enabled = true\n\n"
+                '[plugins."other@other"]\n'
+                "enabled = true\n",
+                encoding="utf-8",
+            )
+            preview = uninstall.clean_codex_config(cfg, dry_run=True)
+            self.assertIsNotNone(preview)
+            assert preview is not None
+            self.assertEqual(preview.status, "dry-run")
+            self.assertIn("anchorwiki@anchorwiki-marketplace", cfg.read_text(encoding="utf-8"))
+
+            removed = uninstall.clean_codex_config(cfg, dry_run=False)
+            self.assertIsNotNone(removed)
+            assert removed is not None
+            self.assertEqual(removed.status, "removed")
+            after = cfg.read_text(encoding="utf-8")
+            self.assertNotIn("anchorwiki", after)
+            self.assertIn('model = "gpt-5"', after)
+            self.assertIn('[plugins."other@other"]', after)
+
+
+class TestSelfUninstallFlow(unittest.TestCase):
+    def _build_layout(self, base: Path) -> dict[str, Path]:
+        home = base / "home"
+        share = home / ".local" / "share" / "anchorwiki"
+        program = share / "program"
+        ver = program / "versions" / "1.0.0"
+        ver.mkdir(parents=True)
+        (ver / installation.SHIPPED).write_text("", encoding="utf-8")
+        shim = home / ".local" / "bin" / "anc"
+        shim.parent.mkdir(parents=True)
+        shim.write_text(f'#!/bin/sh\n# {SHIM_MARK}\nexec uv run --project "{ver}" "{ver / "scripts" / "anc.py"}" "$@"\n', encoding="utf-8")
+
+        cache = base / "cache"
+        (cache / "parsers-abc").mkdir(parents=True)
+        (cache / "parsers-abc" / "complete").write_text("", encoding="utf-8")
+
+        lsp_dir = share / "pyright"
+        lsp_dir.mkdir(parents=True)
+        (lsp_dir / RECEIPT).write_text("{}", encoding="utf-8")
+
+        unknown_share = share / "user-notes"
+        unknown_share.mkdir(parents=True)
+        (unknown_share / "keep.txt").write_text("mine", encoding="utf-8")
+
+        cfg = base / "config"
+        cfg.mkdir(parents=True)
+        (cfg / "peers.json").write_text("[]", encoding="utf-8")
+
+        kb = base / "my-wiki"
+        kb.mkdir(parents=True)
+        (kb / "kb.toml").write_text('[kb]\nname = "keep-me"\n', encoding="utf-8")
+
+        claude_settings = home / ".claude" / "settings.json"
+        claude_settings.parent.mkdir(parents=True)
+        claude_settings.write_text(json.dumps({"enabledPlugins": {"anchorwiki@anchorwiki-marketplace": True, "keep@x": True}}), encoding="utf-8")
+        return {
+            "home": home, "share": share, "program": program, "shim": shim,
+            "cache": cache, "lsp": lsp_dir, "unknown_share": unknown_share,
+            "cfg": cfg, "kb": kb, "claude_settings": claude_settings,
+        }
+
+    def test_dry_run_all_and_kb_preservation(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            paths = self._build_layout(Path(tmp).resolve())
+            kb_hash = hashlib.sha256((paths["kb"] / "kb.toml").read_bytes()).hexdigest()
+            called: list[list[str]] = []
+            plugins = [("Antigravity", paths["home"] / ".gemini" / "config" / "plugins" / "anchorwiki", "0.9.0")]
+
+            def fake_run(argv: list[str]) -> tuple[int, str, str]:
+                called.append(argv)
+                return (0, "ok", "")
+
+            def run_uninstall(**kw: object) -> tuple[int, str, str]:
+                out, err = io.StringIO(), io.StringIO()
+                with (
+                    mock.patch.object(Path, "home", return_value=paths["home"]),
+                    mock.patch.object(self_cli, "windows_shells", return_value=False),
+                    mock.patch.object(uninstall, "default_cache_dir", return_value=paths["cache"]),
+                    mock.patch.object(uninstall, "settings_dir", return_value=paths["cfg"]),
+                    mock.patch.object(uninstall, "share_dir", return_value=paths["share"]),
+                    mock.patch.object(uninstall, "installed_plugins", return_value=plugins),
+                    mock.patch.object(uninstall, "on_path", side_effect=lambda name: f"/bin/{name}"),
+                    mock.patch.object(uninstall, "collect_extras", wraps=uninstall.collect_extras),
+                    mock.patch("kagkit.adapters.plugin_sync._default_runner", side_effect=fake_run),
+                    mock.patch.object(self_cli, "somebody_there", return_value=False),
+                    mock.patch.object(self_cli, "somebody_sees", return_value=False),
+                    redirect_stdout(out),
+                    redirect_stderr(err),
+                ):
+                    code = self_cli._uninstall(paths["program"], **kw)  # type: ignore[arg-type]
+                return code, out.getvalue(), err.getvalue()
+
+            # 1. Non-interactive --all without --yes must refuse and touch nothing.
+            code, _, err = run_uninstall(cache=True, lsp=True, config=True, yes=False)
+            self.assertEqual(code, 1)
+            self.assertIn("--yes", err)
+            self.assertTrue(paths["program"].exists())
+            self.assertEqual(called, [])
+
+            # 2. --dry-run previews everything and touches nothing.
+            code, out, _ = run_uninstall(dry_run=True, cache=True, lsp=True, config=True)
+            self.assertEqual(code, 0)
+            self.assertIn("would remove", out)
+            self.assertIn("Preserved (never deleted)", out)
+            self.assertTrue(paths["program"].exists())
+            self.assertTrue(paths["cache"].exists())
+            self.assertTrue(paths["cfg"].exists())
+            self.assertEqual(called, [])
+
+            # 3. --all --yes removes AnchorWiki parts, leaves unknown share dir and KB untouched.
+            code, out, _ = run_uninstall(cache=True, lsp=True, config=True, yes=True)
+            self.assertEqual(code, 0, out)
+            self.assertFalse(paths["program"].exists())
+            self.assertFalse(paths["shim"].exists())
+            self.assertFalse(paths["cache"].exists())
+            self.assertFalse(paths["lsp"].exists())
+            self.assertFalse(paths["cfg"].exists())
+            self.assertTrue((paths["unknown_share"] / "keep.txt").is_file())
+            self.assertEqual(hashlib.sha256((paths["kb"] / "kb.toml").read_bytes()).hexdigest(), kb_hash)
+            after_claude = json.loads(paths["claude_settings"].read_text(encoding="utf-8"))
+            self.assertEqual(after_claude["enabledPlugins"], {"keep@x": True})
+            self.assertTrue(called)
+
+    def test_partial_plugin_failure_reports_manual_commands_and_exits_1(self) -> None:
+        outcomes = uninstall.uninstall_plugins(
+            dry_run=False,
+            resolve=lambda name: None,
+            detected=[("Claude Code", Path("/tmp/fake-claude-plugin"), "0.9.0")],
+        )
+        self.assertEqual(len(outcomes), 1)
+        self.assertEqual(outcomes[0].status, "failed")
+        self.assertIn("not found on PATH", outcomes[0].detail)
+        self.assertTrue(outcomes[0].manual)
+
+
+if __name__ == "__main__":
+    unittest.main()

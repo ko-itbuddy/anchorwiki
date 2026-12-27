@@ -5,7 +5,8 @@
   anc self update --no-plugins   updates only the CLI without syncing AI tool plugins
   anc self plugins [--dry-run] [--all]   syncs installed AI tool plugins, instructions, and skills to this version
   anc self auto on|off      lets it do that by itself; off until you turn it on in a terminal
-  anc self uninstall        takes out the program and the command `anc`
+  anc self uninstall [--dry-run] [--all] [--cache] [--lsp] [--config] [--no-plugins] [--yes]
+                            removes the program, `anc`, and AI tool plugins/settings (never KBs, work logs, or GitHub repos)
 
 An update runs the file install.sh of the version you have: it takes a published release only, compares the SHA-256
 of the archive with the file SHA256SUMS of that release, and stops on any difference. The new version gets a folder of
@@ -39,6 +40,7 @@ from kagkit.adapters import installation  # noqa: E402
 from kagkit.adapters.peers import read_list  # noqa: E402
 from kagkit.adapters.plugin_sync import PluginSyncResult, sync_installed_plugins  # noqa: E402
 from kagkit.adapters.program import installed_plugins, kind_of, program_line, shim_target  # noqa: E402
+from kagkit.adapters.uninstall import UninstallOutcome, collect_extras, manual_rm  # noqa: E402
 from kagkit.adapters.projection.plugin_proj import REPO_URL  # noqa: E402
 from kagkit.adapters.system.kind import windows_shells  # noqa: E402
 from kagkit.adapters.system.on_path import on_path  # noqa: E402
@@ -215,26 +217,80 @@ def _auto(home: Path, on: bool) -> int:
     return 0
 
 
-def _uninstall(home: Path) -> int:
+def _print_uninstall(outcomes: list[UninstallOutcome], *, preserved: list[str]) -> None:
+    for item in outcomes:
+        prefix = {"dry-run": "would remove", "removed": "ok deleted", "skipped": "skip", "failed": "FAIL"}[item.status]
+        suffix = f" ({item.detail})" if item.detail else ""
+        print(f"{prefix} {item.kind}: {item.label}{suffix}")
+        for cmd in item.manual:
+            print(f"  manual: {cmd}")
+    if preserved:
+        print(f"Left as they are: {', '.join(preserved)}.")
+    print("Preserved (never deleted): your knowledge bases (KBs), work logs, and GitHub repositories.")
+
+
+def _uninstall_program_and_shim(home: Path, *, dry_run: bool) -> tuple[list[UninstallOutcome], list[str]]:
+    outcomes: list[UninstallOutcome] = []
+    left: list[str] = []
+    shim = Path.home() / ".local" / "bin" / ("anc.cmd" if windows_shells() else "anc")
+    target = shim_target(shim)
+    if dry_run:
+        if target and Path(target).is_relative_to(home / "versions"):
+            outcomes.append(UninstallOutcome("shim", str(shim), "dry-run"))
+        for f in sorted((home / "versions").iterdir()) if (home / "versions").is_dir() else ():
+            outcomes.append(UninstallOutcome("program", str(f), "dry-run"))
+        return outcomes, left
     with installation.only_one_update(home) as alone, installation.no_command_runs(home, wait=0) as free:
         if not alone or not free:
             raise _Stopped(_BUSY)
-        shim = Path.home() / ".local" / "bin" / ("anc.cmd" if windows_shells() else "anc")
-        target = shim_target(shim)
         if target and Path(target).is_relative_to(home / "versions"):
             shim.unlink()
-            print(f"ok deleted {shim}")
-        left = [_delete_version(f) for f in sorted((home / "versions").iterdir())]
+            outcomes.append(UninstallOutcome("shim", str(shim), "removed"))
+        if (home / "versions").is_dir():
+            left = [_delete_version(f) for f in sorted((home / "versions").iterdir())]
     if not any(left):
         shutil.rmtree(home)
-        print(f"ok deleted {home}")
-        if not any(home.parent.iterdir()):
+        outcomes.append(UninstallOutcome("program", str(home), "removed"))
+        if home.parent.exists() and not any(home.parent.iterdir()):
             home.parent.rmdir()
-    for line in filter(None, left):
-        print(line)
-    print("Left as they are: your knowledge bases, the settings in ~/.config/anchorwiki, the cache in ~/.cache/kag-harness,")
-    print(f"and language servers in {home.parent}, when there are any.")
-    return 1 if any(left) else 0
+    else:
+        for line in filter(None, left):
+            outcomes.append(UninstallOutcome("program", line, "failed", manual=(manual_rm(home),)))
+    return outcomes, left
+
+
+def _uninstall(
+    home: Path | None,
+    *,
+    dry_run: bool = False,
+    plugins: bool = True,
+    cache: bool = False,
+    lsp: bool = False,
+    config: bool = False,
+    yes: bool = False,
+) -> int:
+    if (config) and not dry_run and not yes:
+        if not (somebody_there() and somebody_sees()):
+            print("FAIL removing local config requires confirmation: preview with --dry-run, then run in a terminal or pass --yes", file=sys.stderr)
+            return 1
+        answer = input("Proceed with uninstall including local config? [y/N]: ").strip().lower()
+        if answer not in ("y", "yes"):
+            print("Aborted; nothing was changed.")
+            return 1
+    outcomes: list[UninstallOutcome] = []
+    if home is not None and home.exists():
+        prog_outcomes, _ = _uninstall_program_and_shim(home, dry_run=dry_run)
+        outcomes.extend(prog_outcomes)
+    outcomes.extend(collect_extras(dry_run=dry_run, plugins=plugins, cache=cache, lsp=lsp, config=config))
+    preserved: list[str] = []
+    if not config:
+        preserved.append("settings in ~/.config/anchorwiki")
+    if not cache:
+        preserved.append("cache and parsers in ~/.cache/kag-harness")
+    if not lsp:
+        preserved.append(f"language servers in {home.parent if home is not None else Path.home() / '.local' / 'share' / 'anchorwiki'}")
+    _print_uninstall(outcomes, preserved=preserved)
+    return 1 if any(item.status == "failed" for item in outcomes) else 0
 
 
 def _status(home: Path) -> int:
@@ -259,7 +315,14 @@ def main(argv: list[str] | None = None) -> int:
     p_plugins.add_argument("--dry-run", action="store_true", help="print sync commands without running them")
     p_plugins.add_argument("--all", dest="include_matching", action="store_true", help="include plugins already on this version")
     verbs.add_parser("auto").add_argument("state", choices=("on", "off"))
-    verbs.add_parser("uninstall")
+    p_un = verbs.add_parser("uninstall")
+    p_un.add_argument("--dry-run", action="store_true", help="show what would be removed without deleting anything")
+    p_un.add_argument("--all", action="store_true", help="also remove cache/parsers, LSP servers, and local config (never KBs)")
+    p_un.add_argument("--cache", action="store_true", help="also remove cache and parser packages")
+    p_un.add_argument("--lsp", action="store_true", help="also remove AnchorWiki-installed language servers")
+    p_un.add_argument("--config", action="store_true", help="also remove local settings (~/.config/anchorwiki)")
+    p_un.add_argument("--no-plugins", action="store_true", help="keep AI tool plugins and shared settings entries")
+    p_un.add_argument("--yes", action="store_true", help="skip interactive confirmation prompt")
     args = parser.parse_args(argv)
     if args.verb == "plugins":
         source_root, target_version = ROOT, __version__
@@ -274,6 +337,23 @@ def main(argv: list[str] | None = None) -> int:
                 source_root, target_version = target, target.name
         return _plugins(source_root, target_version, dry_run=args.dry_run, include_matching=args.include_matching)
     home = installation.home_of(ROOT)
+    if args.verb == "uninstall" and home is None:
+        extras = bool(args.dry_run or args.all or args.cache or args.lsp or args.config)
+        found_home = installation.installed_home()
+        if extras or found_home is not None:
+            try:
+                return _uninstall(
+                    found_home,
+                    dry_run=args.dry_run,
+                    plugins=not args.no_plugins,
+                    cache=args.all or args.cache,
+                    lsp=args.all or args.lsp,
+                    config=args.all or args.config,
+                    yes=args.yes,
+                )
+            except (_Stopped, OSError) as error:
+                print(f"FAIL {error}", file=sys.stderr)
+                return 1
     if home is None:
         if (
             kind_of(ROOT) == "plugin"
@@ -302,7 +382,17 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if args.verb == "auto":
             return _auto(home, args.state == "on")
-        return _uninstall(home) if args.verb == "uninstall" else _status(home)
+        if args.verb == "uninstall":
+            return _uninstall(
+                home,
+                dry_run=args.dry_run,
+                plugins=not args.no_plugins,
+                cache=args.all or args.cache,
+                lsp=args.all or args.lsp,
+                config=args.all or args.config,
+                yes=args.yes,
+            )
+        return _status(home)
     except (_Stopped, OSError) as error:
         print(f"FAIL {error}", file=sys.stderr)
         return 1
