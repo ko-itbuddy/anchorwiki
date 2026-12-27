@@ -70,8 +70,9 @@ def lines_of_what_is_missing(so_far: SoFar, related: bool) -> list[str]:
 class ResultText:
     """Writes the result of each step. `marks` says what stands beside a row, `related` as above, `names` those of the repositories."""
 
-    def __init__(self, wiki: Wiki, marks: Mapping[str, str], related: bool, names: Mapping[str, str]) -> None:
+    def __init__(self, wiki: Wiki, marks: Mapping[str, str], related: bool, names: Mapping[str, str], *, max_rows: int = ROWS) -> None:
         self._wiki, self._marks, self._related, self._names = wiki, marks, related, names
+        self._max_rows = max(1, max_rows)
         self._said: set[str] = set()
         self._everywhere = ""
         self.dates: Mapping[Cited, SourceDate] = {}
@@ -84,7 +85,7 @@ class ResultText:
         for data in results:
             kind, items = data.get("kind"), data.get("items", [])
             if kind in ("nodes", "graph"):
-                found += [ev for n in items[:ROWS] for ev in self._wiki.evidence_of(n["id"])]
+                found += [ev for n in items[: self._max_rows] for ev in self._wiki.evidence_of(n["id"])]
             elif kind == "chunks":
                 found += [chunk_as_cited(ch, self._wiki.sources) for ch in items[:PASSAGES]]
             elif kind == "sources":
@@ -164,7 +165,7 @@ class ResultText:
         """What holds, what is open, what is no longer in force: among the answers and among the weak rows each."""
         lines: list[str] = []
         parts: dict[tuple[bool, int], list[Row]] = defaultdict(list)
-        for n in items[:ROWS]:
+        for n in items[: self._max_rows]:
             parts[bool(n.get("weak")), place(self._wiki.decisions.get(n["id"]))].append(n)
         under_open = apart_from_name = False
         for (faint, stands), group in sorted(parts.items(), key=lambda part: part[0]):
@@ -177,6 +178,9 @@ class ResultText:
                 lines.append(f"  {'no longer in force' if stands > 1 else 'decided or no decision, but only a part of the question'}: {len(group)}")
             under_open = stands == 1
             lines += map(self.node, sorted(group, key=lambda n: self.beside.gone(self._wiki.evidence_of(n["id"]))))
+        if len(items) > self._max_rows:
+            omitted = len(items) - self._max_rows
+            lines.append(f"  ... {omitted} more row(s) not shown (--limit {len(items)} or --json shows all)")
         return lines
 
     def _excerpts(self, items: Sequence[Row]) -> list[str]:

@@ -434,7 +434,8 @@ def execute_query(
     def recorded(keys: list[str]) -> dict[str, RecordDate]:
         return {} if not with_dates else dates_of(keys, clock.now()) if dates_of else codec.record_dates(dump_dir, keys, clock.now())
 
-    return _answer(wiki, so_far, asked, listing, plan is None, as_shown, Made(mark_of, marks_ahead), repository_names(sources), recorded, with_dates, files_on)
+    row_limit = max(ROWS, page.limit) if page is not None else ROWS
+    return _answer(wiki, so_far, asked, listing, plan is None, as_shown, Made(mark_of, marks_ahead), repository_names(sources), recorded, with_dates, files_on, row_limit)
 
 
 def _graded_keys(results: Mapping[str, Row]) -> list[str]:
@@ -454,7 +455,7 @@ def _graded_keys(results: Mapping[str, Row]) -> list[str]:
 def _answer(
     wiki: Wiki, so_far: SoFar, plan: QueryPlan, listing: bool, by_words: bool, as_shown: Callable[[Mapping[str, Row]], dict[str, Row]],
     marks: Mapping[str, str], names: Mapping[str, str], recorded: Callable[[list[str]], dict[str, RecordDate]], with_dates: bool,
-    files_on: FilesOnBranch | None,
+    files_on: FilesOnBranch | None, row_limit: int = ROWS,
 ) -> QueryOutcome:
     """The outcome with all that the reader is told. `by_words`: asked with a question and not with a plan."""
     out, results = so_far.outcome, so_far.results
@@ -483,7 +484,7 @@ def _answer(
             item[SEVERAL] = out.several[item[end]]
     if out.several_unread:
         lines.append(f"not checked in {out.several_unread} file(s): whether a name has several definitions there; no parser (extra `map`), or the file is too large or too deeply nested")
-    text = ResultText(wiki, marks, bool(direct), names)
+    text = ResultText(wiki, marks, bool(direct), names, max_rows=row_limit)
     cited = text.cited(parts)
     wiki.read_newer(cited)
     lines += text.read_from(cited)
@@ -493,7 +494,7 @@ def _answer(
     stated: Mapping[Cited, str] = {}
     if with_dates:
         stated, text.dates = stated_links(cited, wiki.store.passages_in(documents_of(cited)), wiki.drift), wiki.dates_of(cited)
-        text.written = recorded([format_row_key("node", (n["id"],)) for data in parts if data.get("kind") in ("nodes", "graph") for n in data["items"][:ROWS]])
+        text.written = recorded([format_row_key("node", (n["id"],)) for data in parts if data.get("kind") in ("nodes", "graph") for n in data["items"][:row_limit]])
         text.written = {**text.written, **wiki.passage_dates([ch["chunk_id"] for data in parts if data.get("kind") == "chunks" for ch in data["items"][:PASSAGES]])}
     out.body_at = len(lines)
     for name, data in out.bundle.items():

@@ -27,7 +27,7 @@ from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.adapters.store.sqlite_store import SqliteStore  # noqa: E402
 from kagkit.application.query_uc import NOTHING, QueryOutcome, execute_query  # noqa: E402
 from kagkit.domain.decision import QUOTE_CHANGED, standing  # noqa: E402
-from kagkit.domain.filters import FilterError, Where, read_where  # noqa: E402
+from kagkit.domain.filters import FilterError, Page, Where, read_where  # noqa: E402
 from kagkit.domain.logical_form import PlanStep, QueryPlan  # noqa: E402
 from kagkit.domain.model import PERSON, Rows  # noqa: E402
 from kagkit.domain.pack_schema import FieldSpec  # noqa: E402
@@ -67,13 +67,13 @@ class SearchFiltersTest(unittest.TestCase):
     def setUp(self) -> None:
         test_leads.LeadsTest.setUp(self)
 
-    def ask(self, rows: Rows, where: Where, text: str = "gizmo", plan: QueryPlan | None = None) -> QueryOutcome:
+    def ask(self, rows: Rows, where: Where, text: str = "gizmo", plan: QueryPlan | None = None, page: Page | None = None) -> QueryOutcome:
         store = SqliteStore(str(self.folder / "index.sqlite"))
         store.rebuild(rows, WORK, "x", discard=True)
         return execute_query(
             decisions=decisions_in(store, WORK),
             fs=LocalFS(), codec=WikiCodec(), store=store, clock=SystemClock(), pack=WORK, evidence_adapters={}, kb_dir=str(self.folder),
-            dump_dir=str(self.folder), check_store_fresh=False, question=text, plan=plan, where=where,
+            dump_dir=str(self.folder), check_store_fresh=False, question=text, plan=plan, where=where, page=page,
         )
 
     def ids(self, rows: Rows, **given: object) -> str:
@@ -208,6 +208,27 @@ class SearchFiltersTest(unittest.TestCase):
             self.assertIn(message, str(caught.exception))
         done = self.ask(small_kb([("rule.a", "gizmo", "")]), read_where(WORK, sources="docs"))
         self.assertEqual((done.exit_code, done.errors), (2, ["unknown source 'docs'; there are: none"]))
+
+    def test_text_output_honors_limit_and_reports_omitted_rows(self) -> None:
+        from kagkit.application.query_text import ResultText
+
+        many = [(f"rule.r{i:02d}", f"item {i}", "") for i in range(23)]
+        rows = small_kb(many)
+        done = self.ask(rows, read_where(WORK, types="function"), text="", page=Page(by="id", limit=100))
+        self.assertEqual(done.exit_code, 0)
+        self.assertIn("[s1] 23 node(s)", done.rendered_text)
+        bullets = [line for line in done.rendered_text.splitlines() if line.startswith("  - ")]
+        self.assertEqual(len(bullets), 23, done.rendered_text)
+
+        # When max_rows caps output at 20, the omitted count is stated explicitly.
+        wiki = type("_W", (), {
+            "decisions": {}, "evidence_of": lambda self, _id: [], "citation": lambda self, _ev: "",
+            "adapter_of_source": lambda self, _s: "", "clock": type("_C", (), {"now": lambda self: None})(),
+        })()
+        items = [{"id": f"rule.r{i:02d}", "type": "policy_rule", "label": f"item {i}", "confidence": "heuristic"} for i in range(23)]
+        lines = ResultText(wiki, {}, False, {}, max_rows=20).step("s1", {"kind": "nodes", "items": items})  # type: ignore[arg-type]
+        self.assertEqual(sum(line.startswith("  - ") for line in lines), 20)
+        self.assertIn("3 more row(s) not shown (--limit 23 or --json shows all)", "\n".join(lines))
 
 
 class FilterCommandsTest(unittest.TestCase):
