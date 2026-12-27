@@ -1,5 +1,49 @@
 # 변경 기록 (Changelog)
 
+## 0.9.2
+
+[English](#092-in-english)
+
+읽기 전용 AI CLI(`codex`, `agy`)로 키워드 고르기와 독립 검토를 자동화했고, 비대화형 업데이트 시 플러그인 자동 동기화와 Codex·Gemini CLI 업데이트 안정성을 보강했습니다. 멀티 CLI 1줄 설치·업데이트·완전 삭제 명령과 AI 복붙 프롬프트를 안내 문서에 정리했습니다.
+
+### 업데이트 안내
+
+- `anc self update` 실행 시 TTY가 없는 환경에서도 설치된 AI 도구의 플러그인·훅을 자동으로 동기화합니다.
+- 기존 `0.9.x`(`sqldump-6`) 및 `0.8.x`(`sqldump-5`) 위키는 별도 마이그레이션 없이 그대로 호환됩니다.
+
+### 더한 것
+
+- **키워드 자동화 (`anc words --auto`, `anc update` 연결):** `keyword-chooser.toml`에 `auto_cli`(`codex` 또는 `agy`)와 선택적 `auto_model`을 설정하면 `anc words --auto [--cli codex|agy] [--model M]` 및 `anc update`가 대기 중인 낱말의 키워드 분류·새 키워드 제안·독립 검토를 자동으로 이어 갑니다. 기본값은 공개 위키만 허용하며, 개인 비공개 위키는 `allow_private = true` 또는 `allow_kbs`로 명시적으로 켜고, `deny_kbs`가 최우선으로 차단합니다. 쓰기 권한을 여는 `--add-dir` 없이 읽기 전용 격리 실행(`codex`: `--sandbox read-only --skip-git-repo-check --ephemeral`, `agy`: `--sandbox`)만 사용합니다 ([#420](https://github.com/ko-itbuddy/anchorwiki/issues/420)).
+- **멀티 CLI 설치·업데이트·완전 삭제 안내 및 AI 복붙 프롬프트:** [README.md](README.md), [설치 가이드](docs/guide/install.md), [스킬·훅 동작과 실전 프롬프트 가이드](docs/guide/hooks-and-prompts.md)(영문: [README.en.md](docs/i18n/README.en.md), [install.md](docs/guide/en/install.md), [hooks-and-prompts.md](docs/guide/en/hooks-and-prompts.md))에 1줄 자동 설치·업데이트·완전 삭제 명령과 AI에게 그대로 붙여 넣는 프롬프트를 정리했습니다.
+
+### 고친 것
+
+- **비대화형 `anc self update` 및 Codex·Gemini CLI 플러그인 동기화:** TTY가 없는 `anc self update`에서도 플러그인 동기화를 실행합니다. Codex 로컬 마켓플레이스 번들은 `marketplace remove`/`add` + `plugin add --enable hooks`로 갱신합니다. Gemini CLI는 `~/.gemini/extensions` 폴더가 없을 때 `settings.json`만으로 설치된 것으로 오판해 60초 타임아웃이 나던 문제를 막았고, 로컬 확장은 디렉터리 원자적 교체로 갱신하며, 비대화형 첫 설치는 `manual` 안내로 돌려줍니다 ([#474](https://github.com/ko-itbuddy/anchorwiki/issues/474)).
+- **기본 일지가 없을 때 `anc log add` 안내 보강:** 원격 저장소가 있는 일지에 기본 일지가 없을 때 기본 일지로 지정된다는 경고와 프로젝트별 등록 명령(`apart add '<folder>' --name <name>`)을 함께 보여 줍니다 ([#472](https://github.com/ko-itbuddy/anchorwiki/issues/472)).
+- **`kb.toml` 표 오타 경고 및 비슷한 이름 제안:** 알 수 없는 표 이름을 적었을 때 가장 가까운 표 이름을 함께 제안합니다([newer] 예외 유지) ([#468](https://github.com/ko-itbuddy/anchorwiki/issues/468)).
+- **`tests/folders.py:remove_tree` 경쟁 조건 처리:** 백그라운드 `git maintenance` 잠금 파일이 삭제 도중 먼저 사라져 발생하는 하위 경로 `FileNotFoundError`를 무시합니다(최상위 대상이 없는 오류는 그대로 유지) ([#473](https://github.com/ko-itbuddy/anchorwiki/issues/473)).
+
+### 0.9.2 in English
+
+Automates keyword choosing and independent review via read-only AI CLIs (`codex`, `agy`), hardens non-TTY plugin syncing plus Codex and Gemini CLI updates, and adds 1-line multi-CLI lifecycle commands with copy-paste AI prompts to the guides.
+
+#### Upgrading
+
+- `anc self update` now syncs installed AI tool plugins and hooks even without a TTY.
+- Existing `0.9.x` (`sqldump-6`) and `0.8.x` (`sqldump-5`) wikis remain compatible with no migration required.
+
+#### Added
+
+- **Automated keyword mapping (`anc words --auto` & `anc update`):** when `auto_cli` (`codex` or `agy`) and optional `auto_model` are configured in `keyword-chooser.toml`, `anc words --auto [--cli codex|agy] [--model M]` and `anc update` classify waiting words, propose new keywords, and run a separate independent review call. Public wikis only by default; personal private wikis require `allow_private = true` or `allow_kbs`, with `deny_kbs` always blocking first. Runs strictly read-only with zero `--add-dir` (`codex`: `--sandbox read-only --skip-git-repo-check --ephemeral`; `agy`: `--sandbox`) ([#420](https://github.com/ko-itbuddy/anchorwiki/issues/420)).
+- **Multi-CLI lifecycle commands & copy-paste AI prompts:** documented 1-line install, update, and clean uninstall commands plus copy-paste AI prompts in [README.md](README.md), [install.md](docs/guide/install.md), and [hooks-and-prompts.md](docs/guide/hooks-and-prompts.md) (English: [README.en.md](docs/i18n/README.en.md), [install.md](docs/guide/en/install.md), [hooks-and-prompts.md](docs/guide/en/hooks-and-prompts.md)).
+
+#### Fixed
+
+- **Non-TTY `anc self update` and Codex/Gemini CLI plugin sync:** runs plugin sync on manual `anc self update` regardless of TTY; updates local Codex marketplace bundles via `marketplace remove`/`add` + `plugin add --enable hooks`; prevents 60s Gemini CLI timeouts when `~/.gemini/extensions` is missing; updates local Gemini extension directories atomically; and returns `manual` guidance for non-TTY first-time Gemini installs ([#474](https://github.com/ko-itbuddy/anchorwiki/issues/474)).
+- **`anc log add` hint without a default log:** warns that accepting turns the wiki into the default log for every folder and prints `apart add '<folder>' --name <name>` for project-scoped registration ([#472](https://github.com/ko-itbuddy/anchorwiki/issues/472)).
+- **`kb.toml` unknown table warning:** suggests the closest known table name while leaving `[newer]` unchanged ([#468](https://github.com/ko-itbuddy/anchorwiki/issues/468)).
+- **`tests/folders.py:remove_tree` race condition:** ignores transient sub-path `FileNotFoundError` from background `git maintenance` lock cleanup while still raising when the top-level target does not exist ([#473](https://github.com/ko-itbuddy/anchorwiki/issues/473)).
+
 ## 0.9.1
 
 [English](#091-in-english)

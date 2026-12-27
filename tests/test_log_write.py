@@ -26,6 +26,7 @@ from kagkit.adapters.peers import read_identity, read_list  # noqa: E402
 from kagkit.adapters.which_kb import read_defaults  # noqa: E402
 from kagkit.domain.log_lines import placed  # noqa: E402
 from kagkit.domain.model import Rows  # noqa: E402
+from kagkit.domain.shell_words import quoted  # noqa: E402
 from scripts import init, log, peers  # noqa: E402
 from kagkit.adapters.ai_session import NAMES  # noqa: E402
 from scripts._wiring import load_kb_context  # noqa: E402
@@ -331,7 +332,7 @@ class TestTheDefaultLog(LogThere):
         with mock.patch("scripts.log.read_own_log", return_value=OwnLog()):
             out = self.run_as(4, "add", "done", "[shop] x", "--kb", str(self.theirs))
         self.assertIn("There is no default log yet, so this makes it the default for every folder", out)
-        self.assertIn("apart add '<folder>' --name shop-log", out)
+        self.assertIn(f"apart add {quoted('<folder>')} --name shop-log", out)
 
     def test_the_default_moves_only_with_its_own_option(self) -> None:
         self.told()

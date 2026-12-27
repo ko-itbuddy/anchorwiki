@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import json
 import os
 import shutil
 import sys
@@ -506,7 +507,7 @@ class TestSelfUpdateBehavior(unittest.TestCase):
             (ext_dir / ".gemini-extension-install.json").write_text('{"source": "old", "type": "local"}\n', encoding="utf-8")
             self.assertEqual(plugin_sync._update_gemini_local_dir(ext_dir, bundle), "")
             self.assertIn("0.9.2", (ext_dir / "gemini-extension.json").read_text(encoding="utf-8"))
-            self.assertIn(str(bundle), (ext_dir / ".gemini-extension-install.json").read_text(encoding="utf-8"))
+            self.assertEqual(json.loads((ext_dir / ".gemini-extension-install.json").read_text(encoding="utf-8"))["source"], str(bundle))
             res = plugin_sync._sync_one(
                 "Gemini CLI",
                 Path("(not installed)"),
