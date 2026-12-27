@@ -163,6 +163,8 @@ def read_git_branch(folder: Path) -> str:
             git_dir = Path(pointer[len("gitdir: "):].strip())
             if not git_dir.is_absolute():
                 git_dir = (folder / git_dir).resolve()
+            if git_dir.is_symlink():
+                return ""
         elif git_entry.is_dir() and not git_entry.is_symlink():
             git_dir = git_entry
         else:
@@ -175,7 +177,8 @@ def read_git_branch(folder: Path) -> str:
         return ""
     prefix = "ref: refs/heads/"
     if head.startswith(prefix):
-        return head[len(prefix):][:80]
+        raw_branch = head[len(prefix):]
+        return "".join(ch for ch in raw_branch if ch.isalnum() or ch in "._/-")[:80]
     return ""
 
 

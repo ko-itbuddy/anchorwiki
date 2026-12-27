@@ -86,13 +86,13 @@ def _install(home: Path, *args: str) -> str:
         if not shell:
             raise _Stopped("no PowerShell executable was found in PATH. Nothing was changed.")
         cmd = [shell, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(ROOT / "install.ps1"), *_ps_args(args)]
-        env = {**os.environ, "ANCHORWIKI_HOME": str(home.parent)}
+        env = {**os.environ, "ANCHORWIKI_HOME": str(home.parent), "ANCHORWIKI_SKIP_PLUGINS": "1"}
     else:
         sh = on_path("sh")
         if not sh:
             raise _Stopped("no program `sh` was found in PATH. Nothing was changed.")
         cmd = [sh, str(ROOT / "install.sh"), *args]
-        env = {**os.environ, "ANCHORWIKI_HOME": str(home.parent)}
+        env = {**os.environ, "ANCHORWIKI_HOME": str(home.parent), "ANCHORWIKI_SKIP_PLUGINS": "1"}
     done = subprocess.run(
         cmd, cwd=home, env=env,
         stdin=subprocess.DEVNULL, capture_output=True, encoding="utf-8", errors="replace", check=False,

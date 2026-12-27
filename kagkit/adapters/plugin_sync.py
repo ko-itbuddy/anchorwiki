@@ -6,7 +6,7 @@ import os
 import shutil
 import subprocess
 import tempfile
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -155,14 +155,38 @@ def plugin_commands(tool: str, bundle_dir: Path, *, resolve: Callable[[str], str
     return []
 
 
+def _has_plugin_manifests(source_root: Path) -> bool:
+    return (source_root / "plugin.json").is_file() or (source_root / ".claude-plugin" / "marketplace.json").is_file()
+
+
+def _tool_home_exists(tool: str, home: Path | None = None, env: Mapping[str, str] | None = None) -> bool:
+    """True when the user has actually initialized this AI tool's config directory."""
+    h = Path.home() if home is None else home
+    e = os.environ if env is None else env
+    if tool == "Antigravity":
+        return (h / ".gemini" / "config").is_dir() or (h / ".gemini" / "antigravity-cli").is_dir()
+    if tool == "Claude Code":
+        base = Path(e["CLAUDE_CONFIG_DIR"]) if e.get("CLAUDE_CONFIG_DIR") else h / ".claude"
+        return base.is_dir()
+    if tool == "Codex":
+        base = Path(e["CODEX_HOME"]) if e.get("CODEX_HOME") else h / ".codex"
+        return base.is_dir()
+    if tool == "Gemini CLI":
+        gemini_dir = Path(e["GEMINI_CLI_HOME"]) / ".gemini" if e.get("GEMINI_CLI_HOME") else h / ".gemini"
+        return (gemini_dir / "extensions").is_dir() or (gemini_dir / "settings.json").is_file()
+    return False
+
+
 def persistent_plugin_bundle(source_root: Path, cache_root: Path | None = None) -> Path:
     """Stage `source_root` into `<cache>/plugin-bundle/anchorwiki-plugin` so marketplace installs stay valid."""
     base_cache = cache_root if cache_root is not None else default_cache_dir()
     bundle_root = base_cache / "plugin-bundle"
+    dest = bundle_root / "anchorwiki-plugin"
+    if any(p.is_symlink() for p in (base_cache, bundle_root, dest)):
+        raise ValueError("refusing symlink in plugin bundle cache")
     base_cache.parent.mkdir(parents=True, exist_ok=True)
     base_cache.mkdir(mode=0o700, exist_ok=True)
     bundle_root.mkdir(mode=0o700, exist_ok=True)
-    dest = bundle_root / "anchorwiki-plugin"
     with tempfile.TemporaryDirectory(prefix=".stage-", dir=bundle_root) as tmp:
         staged = stage_plugin_bundle(source_root, Path(tmp))
         backup = bundle_root / f".old-{os.getpid()}"
@@ -326,8 +350,21 @@ def _sync_one(
 def _missing_tools(
     present_tools: set[str],
     resolve: Callable[[str], str | None],
+    *,
+    source_root: Path,
+    require_tool_home: bool = True,
+    home: Path | None = None,
+    env: Mapping[str, str] | None = None,
 ) -> list[str]:
-    return [tool for tool, cli in _DETECTABLE_TOOLS if tool not in present_tools and resolve(cli) is not None]
+    if not _has_plugin_manifests(source_root):
+        return []
+    return [
+        tool
+        for tool, cli in _DETECTABLE_TOOLS
+        if tool not in present_tools
+        and resolve(cli) is not None
+        and (not require_tool_home or _tool_home_exists(tool, home, env))
+    ]
 
 
 def sync_installed_plugins(
@@ -338,6 +375,8 @@ def sync_installed_plugins(
     interactive: bool = True,
     include_matching: bool = False,
     install_missing: bool = False,
+    require_tool_home: bool = True,
+    home_dir: Path | None = None,
     cache_root: Path | None = None,
     resolve: Callable[[str], str | None] = on_path,
     runner: Runner | None = None,
@@ -346,7 +385,17 @@ def sync_installed_plugins(
     here = source_root.resolve()
     all_detected = [(tool, path, ver) for tool, path, ver in installed_plugins() if path.resolve() != here]
     targets = [(tool, path, ver) for tool, path, ver in all_detected if include_matching or ver != target_version]
-    missing = _missing_tools({tool for tool, _, _ in all_detected}, resolve) if install_missing else []
+    missing = (
+        _missing_tools(
+            {tool for tool, _, _ in all_detected},
+            resolve,
+            source_root=here,
+            require_tool_home=require_tool_home and not include_matching,
+            home=home_dir,
+        )
+        if install_missing
+        else []
+    )
     if not targets and not missing:
         return []
     run = runner or _default_runner

@@ -176,6 +176,24 @@ class TestSelfUpdateBehavior(unittest.TestCase):
         self.assertEqual(out, "1.2.3")
         self.assertEqual(seen[0][-2:], [str(self_cli.ROOT / "install.ps1"), "-Latest"])
 
+    def test_install_sets_skip_plugins_env(self) -> None:
+        seen_env: dict[str, str] = {}
+
+        def fake_run(_cmd: list[str], env: dict[str, str], **_: object) -> mock.Mock:
+            seen_env.update(env)
+            return mock.Mock(returncode=0, stdout="", stderr="")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp) / "program"
+            home.mkdir()
+            with (
+                mock.patch.object(self_cli, "windows_shells", return_value=False),
+                mock.patch.object(self_cli, "on_path", side_effect=lambda name: "/bin/sh" if name == "sh" else None),
+                mock.patch.object(self_cli.subprocess, "run", side_effect=fake_run),
+            ):
+                self_cli._install(home, "1.2.3")
+        self.assertEqual(seen_env.get("ANCHORWIKI_SKIP_PLUGINS"), "1")
+
     def test_automatic_update_reports_drifted_plugins(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             home = Path(tmp) / "program"
@@ -365,6 +383,11 @@ class TestSelfUpdateBehavior(unittest.TestCase):
             (src / "kagkit" / "__init__.py").write_text('__version__ = "0.9.1"\n', encoding="utf-8")
             (src / "scripts").mkdir(parents=True)
             (src / "scripts" / "anc.py").write_text("", encoding="utf-8")
+            user_home = base / "home"
+            (user_home / ".claude").mkdir(parents=True)
+            (user_home / ".codex").mkdir(parents=True)
+            empty_home = base / "empty-home"
+            empty_home.mkdir()
             cache = base / "cache"
             called: list[list[str]] = []
 
@@ -374,12 +397,42 @@ class TestSelfUpdateBehavior(unittest.TestCase):
 
             existing = [("Antigravity", base / "agy-plugin", "0.9.1")]
             with mock.patch.object(plugin_sync, "installed_plugins", return_value=existing):
+                # Missing plugin manifests (e.g. synthetic test archive) must install nothing.
+                no_manifest = plugin_sync.sync_installed_plugins(
+                    src,
+                    target_version="0.9.1",
+                    interactive=True,
+                    install_missing=True,
+                    home_dir=user_home,
+                    cache_root=cache,
+                    resolve=lambda name: f"/bin/{name}" if name in ("claude", "codex") else None,
+                    runner=fake_run,
+                )
+                self.assertEqual(no_manifest, [])
+                self.assertEqual(called, [])
+
+                (src / "plugin.json").write_text("{}", encoding="utf-8")
+                # Uninitialized tool homes stay untouched unless include_matching (--all) is requested.
+                no_home = plugin_sync.sync_installed_plugins(
+                    src,
+                    target_version="0.9.1",
+                    interactive=True,
+                    install_missing=True,
+                    home_dir=empty_home,
+                    cache_root=cache,
+                    resolve=lambda name: f"/bin/{name}" if name in ("claude", "codex") else None,
+                    runner=fake_run,
+                )
+                self.assertEqual(no_home, [])
+                self.assertEqual(called, [])
+
                 # --only-installed behavior skips missing CLIs.
                 skipped = plugin_sync.sync_installed_plugins(
                     src,
                     target_version="0.9.1",
                     interactive=True,
                     install_missing=False,
+                    home_dir=user_home,
                     cache_root=cache,
                     resolve=lambda name: f"/bin/{name}",
                     runner=fake_run,
@@ -392,6 +445,7 @@ class TestSelfUpdateBehavior(unittest.TestCase):
                     target_version="0.9.1",
                     interactive=True,
                     install_missing=True,
+                    home_dir=user_home,
                     cache_root=cache,
                     resolve=lambda name: f"/bin/{name}" if name in ("claude", "codex") else None,
                     runner=fake_run,
