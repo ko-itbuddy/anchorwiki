@@ -20,7 +20,7 @@ from kagkit.adapters.store.models import ITEM, MODELS
 from kagkit.adapters.store.opened import ask, ask_chunked, chunks_of, numbered, told
 from kagkit.adapters.store.read_models import stored_columns
 from kagkit.adapters.store.rows import Writing, add, forget, note, put, take, take_lines
-from kagkit.adapters.store.subtypes import delete_details, write_details
+from kagkit.adapters.store.subtypes import delete_child_details, write_details
 from kagkit.domain.alignment import OWN_WORDS, names_of_concepts, shared_pairs
 from kagkit.domain.chunking import says_something
 from kagkit.domain.derived import chunk_title, derive_chunk_node_rules, derive_term_rules, is_searchable, node_id_tokens, row_words
@@ -185,13 +185,18 @@ def _write_rows(db: Writing, pack: Pack, change: Change, old: Mapping[str, dict[
         put(db, MODELS[table], (
             (uid, *(numbers[c].get(row[c], 0) if c in refers and row[c] is not None else row.get(c) for c in cols_t)) for uid, row in coming.items()))
         if coming and table in ("source", "node", "edge", "evidence", "chunk"):
-            delete_details(db, table, coming.keys(), pack)
-            refused = write_details(db, table, list(coming.items()), pack)
+            items_in = list(coming.items())
+            existing = [(uid, row) for uid, row in items_in if uid in old[table]]
+            if existing:
+                delete_child_details(db, table, existing, pack)
+            refused = write_details(db, table, items_in, pack, upsert=True)
             if refused:
                 raise refused[0][2]
-    add(db, row_time, times)
-    take(db, row_time, change.dates)
-    add(db, row_time, ((uid, *line) for uid, line in change.dates.items() if line))
+    put(db, row_time, times)
+    gone_dates = [uid for uid, line in change.dates.items() if not line]
+    if gone_dates:
+        take(db, row_time, gone_dates)
+    put(db, row_time, ((uid, *line) for uid, line in change.dates.items() if line))
 
 
 def apply(db: Writing, pack: Pack, change: Change) -> None:
@@ -215,9 +220,9 @@ def apply(db: Writing, pack: Pack, change: Change) -> None:
     _write_rows(db, pack, change, old)
     edge: Any = MODELS["edge"]
     evidence: Any = MODELS["evidence"]
-    for uid in retyped:  # its relations and evidence are checked once more by their triggers
-        edge.update({edge.rel: edge.rel}).where((edge.src == uid) | (edge.dst == uid)).execute(db)
-        evidence.update({evidence.kind: evidence.kind}).where(evidence.item == uid).execute(db)
+    for chunk in chunks_of(retyped):  # its relations and evidence are checked once more by their triggers
+        edge.update({edge.rel: edge.rel}).where(edge.src.in_(chunk) | edge.dst.in_(chunk)).execute(db)
+        evidence.update({evidence.kind: evidence.kind}).where(evidence.item.in_(chunk)).execute(db)
     part = _part(conn, nodes, concepts, chunks)
     now = _made(part, pack, concepts)
     _rows_by_words(db, nodes, was, now)

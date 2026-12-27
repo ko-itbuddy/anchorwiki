@@ -736,20 +736,23 @@ def _add_batch(
     model: type[pw.Model],
     items: list[tuple[dict[str, Any], tuple[Any, ...]]],
     table: str,
+    *,
+    upsert: bool = False,
 ) -> list[tuple[str, dict[str, Any], Exception]]:
-    from kagkit.adapters.store.rows import add, batch
+    from kagkit.adapters.store.rows import add, batch, put
 
     if not items:
         return []
+    write_fn = put if upsert else add
     width = len(model._meta.sorted_fields)
     refused: list[tuple[str, dict[str, Any], Exception]] = []
     for some in pw.chunked(items, batch(db, width)):
         try:
-            add(db, model, [line for _, line in some])
+            write_fn(db, model, [line for _, line in some])
         except _REFUSES:
             for row, line in some:
                 try:
-                    add(db, model, [line])
+                    write_fn(db, model, [line])
                 except _REFUSES as exc:
                     refused.append((table, row, exc))
     return refused
@@ -828,7 +831,7 @@ def _queue_node_children(
 
 
 def _write_node_details(
-    db: Any, details: Mapping[str, type[pw.Model]], uid_rows: Sequence[tuple[int, dict[str, Any]]], pack: Pack,
+    db: Any, details: Mapping[str, type[pw.Model]], uid_rows: Sequence[tuple[int, dict[str, Any]]], pack: Pack, *, upsert: bool = False,
 ) -> list[tuple[str, dict[str, Any], Exception]]:
     from kagkit.adapters.store.rows import add
 
@@ -865,7 +868,7 @@ def _write_node_details(
         except (ValueError, TypeError, sqlite3.IntegrityError) as exc:
             refused.append(("node", row, exc))
     for tkey, items in grouped.items():
-        refused.extend(_add_batch(db, models[tkey][0], items, "node"))
+        refused.extend(_add_batch(db, models[tkey][0], items, "node", upsert=upsert))
     for ctable, items in child_rows.items():
         refused.extend(_add_batch(db, details[ctable], items, "node"))
     if null_nodes:
@@ -874,7 +877,7 @@ def _write_node_details(
 
 
 def _write_edge_details(
-    db: Any, details: Mapping[str, type[pw.Model]], uid_rows: Sequence[tuple[int, dict[str, Any]]], pack: Pack,
+    db: Any, details: Mapping[str, type[pw.Model]], uid_rows: Sequence[tuple[int, dict[str, Any]]], pack: Pack, *, upsert: bool = False,
 ) -> list[tuple[str, dict[str, Any], Exception]]:
     from kagkit.adapters.store.rows import add
 
@@ -905,14 +908,14 @@ def _write_edge_details(
         except (ValueError, TypeError, sqlite3.IntegrityError) as exc:
             refused.append(("edge", row, exc))
     for rkey, items in grouped_e.items():
-        refused.extend(_add_batch(db, models[rkey][0], items, "edge"))
+        refused.extend(_add_batch(db, models[rkey][0], items, "edge", upsert=upsert))
     if null_edges:
         add(db, details["null_edge_attr"], null_edges)
     return refused
 
 
 def _write_locator_anchor_details(
-    db: Any, details: Mapping[str, type[pw.Model]], table: str, uid_rows: Sequence[tuple[int, dict[str, Any]]],
+    db: Any, details: Mapping[str, type[pw.Model]], table: str, uid_rows: Sequence[tuple[int, dict[str, Any]]], *, upsert: bool = False,
 ) -> list[tuple[str, dict[str, Any], Exception]]:
     refused: list[tuple[str, dict[str, Any], Exception]] = []
     prefix = "evidence" if table == "evidence" else "chunk"
@@ -933,7 +936,7 @@ def _write_locator_anchor_details(
         lines["anchor"].append((row, af))
         lines["anchor_extra"].extend((row, line) for line in ae)
     for part, some in lines.items():
-        refused.extend(_add_batch(db, details[f"{prefix}_{part}"], some, table))
+        refused.extend(_add_batch(db, details[f"{prefix}_{part}"], some, table, upsert=upsert and part in ("locator", "anchor")))
     return _each_row_once(refused)
 
 
@@ -942,18 +945,62 @@ def write_details(
     table: str,
     uid_rows: Sequence[tuple[int, dict[str, Any]]],
     pack: Pack,
+    *,
+    upsert: bool = False,
 ) -> list[tuple[str, dict[str, Any], Exception]]:
-    """Writes normalized subtype/child rows for inserted core rows."""
+    """Writes normalized subtype/child rows for inserted core rows (or upserts 1:1 tables when `upsert=True`)."""
     if not uid_rows or table not in _DETAIL_TABLES:
         return []
     details = _detail_model_map()
     if table == "source":
         return _write_source_details(db, details, uid_rows)
     if table == "node":
-        return _write_node_details(db, details, uid_rows, pack)
+        return _write_node_details(db, details, uid_rows, pack, upsert=upsert)
     if table == "edge":
-        return _write_edge_details(db, details, uid_rows, pack)
-    return _write_locator_anchor_details(db, details, table, uid_rows)
+        return _write_edge_details(db, details, uid_rows, pack, upsert=upsert)
+    return _write_locator_anchor_details(db, details, table, uid_rows, upsert=upsert)
+
+
+def delete_child_details(db: Any, table: str, uid_rows: Sequence[tuple[int, dict[str, Any]]], pack: Pack) -> None:
+    """Deletes only 1:N child rows (and emptied edge subtype rows) relevant to the updated rows' types."""
+    if not uid_rows or table not in _DETAIL_TABLES:
+        return
+    from kagkit.adapters.store.rows import take
+
+    details = _detail_model_map()
+    uids = [uid for uid, _ in uid_rows]
+    if table == "source":
+        take(db, details["source_setting"], uids, "source_uid")
+        return
+    if table == "node":
+        take(db, details["null_node_attr"], uids, "node_uid")
+        by_type: dict[str, list[int]] = {}
+        for uid, row in uid_rows:
+            by_type.setdefault(str(row["type"]), []).append(uid)
+        if fn_uids := by_type.get("function"):
+            take(db, details["node_function_signature"], fn_uids, "node_uid")
+        if gap_uids := by_type.get("gap"):
+            take(db, details["node_gap_candidate"], gap_uids, "node_uid")
+        if tbl_uids := by_type.get("table"):
+            take(db, details["node_table_key"], tbl_uids, "node_uid")
+        if idx_uids := by_type.get("source_index"):
+            take(db, details["node_source_index_entry"], idx_uids, "node_uid")
+        return
+    if table == "edge":
+        take(db, details["null_edge_attr"], uids, "edge_uid")
+        models = edge_subtype_models(pack)
+        cleared_by_rel: dict[str, list[int]] = {}
+        for uid, row in uid_rows:
+            if row.get("attrs_json") in (None, "", "{}"):
+                rkey = str(row["rel"])
+                if rkey in models:
+                    cleared_by_rel.setdefault(rkey, []).append(uid)
+        for rkey, r_uids in cleared_by_rel.items():
+            take(db, models[rkey][0], r_uids, "edge_uid")
+        return
+    fk = f"{table}_uid"
+    for suffix in ("locator_extra", "anchor_extra"):
+        take(db, details[f"{table}_{suffix}"], uids, fk)
 
 
 def delete_details(db: Any, table: str, uids: Collection[int], pack: Pack) -> None:
