@@ -8,6 +8,8 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import tempfile
+import tomllib
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -53,6 +55,62 @@ def manual_rm(path: Path) -> str:
     return f"rm -rf {quoted(str(path), False)}"
 
 
+def _atomic_write_text(path: Path, content: str, *, newline: str | None = None) -> None:
+    """Write `content` via a temp file in the same directory and replace `path` atomically."""
+    mode = (path.stat().st_mode & 0o777) if not windows_shells() and path.exists() else None
+    fd, tmp_name = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline=newline) as handle:
+            handle.write(content)
+            handle.flush()
+        if mode is not None:
+            os.chmod(tmp_name, mode)
+        os.replace(tmp_name, path)
+    except BaseException:
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
+
+
+def _toml_table_header(line: str) -> str | None:
+    """Return the normalized `[table]` or `[[array]]` header ignoring trailing `# comment`, or None."""
+    s = line.strip()
+    if not s.startswith("["):
+        return None
+    double = s.startswith("[[")
+    idx = 2 if double else 1
+    quote: str | None = None
+    end = -1
+    length = len(s)
+    while idx < length:
+        ch = s[idx]
+        if quote is not None:
+            if quote == '"' and ch == "\\":
+                idx += 2
+                continue
+            if ch == quote:
+                quote = None
+        elif ch in ('"', "'"):
+            quote = ch
+        elif ch == "]":
+            if double:
+                if idx + 1 >= length or s[idx + 1] != "]":
+                    return None
+                end = idx + 2
+                break
+            end = idx + 1
+            break
+        idx += 1
+    if end < 0:
+        return None
+    rest = s[end:].lstrip()
+    if rest and not rest.startswith("#"):
+        return None
+    return s[:end]
+
+
 def _is_anchorwiki_hook(entry: Any) -> bool:
     if not isinstance(entry, dict):
         return False
@@ -63,9 +121,7 @@ def _is_anchorwiki_hook(entry: Any) -> bool:
         raw = str(entry.get(field) or "").lower()
         if not raw:
             continue
-        if "anchorwiki" in raw:
-            return True
-        if "kag-harness-universal" in raw and any(fname in raw for fname in _HOOK_FILES):
+        if ("anchorwiki" in raw or "kag-harness-universal" in raw) and any(fname in raw for fname in _HOOK_FILES):
             return True
     return False
 
@@ -132,7 +188,7 @@ def clean_json_settings(path: Path, *, dry_run: bool) -> UninstallOutcome | None
     if dry_run:
         return UninstallOutcome("settings", str(path), "dry-run", detail)
     try:
-        path.write_text(json.dumps(updated, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        _atomic_write_text(path, json.dumps(updated, indent=2, ensure_ascii=False) + "\n", newline="\n")
     except OSError as exc:
         return UninstallOutcome("settings", str(path), "failed", f"could not write: {exc}")
     return UninstallOutcome("settings", str(path), "removed", detail)
@@ -143,16 +199,22 @@ def clean_codex_config(path: Path, *, dry_run: bool) -> UninstallOutcome | None:
     if not path.is_file() or path.is_symlink():
         return None
     try:
-        lines = path.read_text(encoding="utf-8").splitlines(keepends=True)
+        original_text = path.read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError) as exc:
         return UninstallOutcome("settings", str(path), "failed", f"could not read TOML: {exc}")
+    try:
+        tomllib.loads(original_text)
+        orig_valid = True
+    except tomllib.TOMLDecodeError:
+        orig_valid = False
     kept: list[str] = []
     skipping = False
     removed = False
-    for line in lines:
-        stripped = line.strip()
-        if stripped.startswith("[") and stripped.endswith("]"):
-            if stripped == _CODEX_PLUGIN_HEADER:
+    plugin_prefix = _CODEX_PLUGIN_HEADER[:-1] + "."
+    for line in original_text.splitlines(keepends=True):
+        header = _toml_table_header(line)
+        if header is not None:
+            if header == _CODEX_PLUGIN_HEADER or header.startswith(plugin_prefix):
                 skipping = True
                 removed = True
                 continue
@@ -161,11 +223,17 @@ def clean_codex_config(path: Path, *, dry_run: bool) -> UninstallOutcome | None:
             kept.append(line)
     if not removed:
         return None
+    new_text = "".join(kept)
+    if orig_valid:
+        try:
+            tomllib.loads(new_text)
+        except tomllib.TOMLDecodeError as exc:
+            return UninstallOutcome("settings", str(path), "failed", f"refusing invalid TOML result: {exc}")
     detail = f"section {_CODEX_PLUGIN_HEADER} (other settings preserved)"
     if dry_run:
         return UninstallOutcome("settings", str(path), "dry-run", detail)
     try:
-        path.write_text("".join(kept), encoding="utf-8")
+        _atomic_write_text(path, new_text)
     except OSError as exc:
         return UninstallOutcome("settings", str(path), "failed", f"could not write: {exc}")
     return UninstallOutcome("settings", str(path), "removed", detail)
@@ -215,6 +283,17 @@ def remove_dir_safely(kind: str, path: Path, *, dry_run: bool, home_dir: Path | 
         return UninstallOutcome(kind, str(path), "skipped", "not present")
     if resolved == home or resolved == Path(resolved.anchor) or not path.is_dir():
         return UninstallOutcome(kind, str(path), "failed", "refusing unsafe path", (manual_rm(path),))
+    if (resolved / "kb.toml").exists() or (resolved / "dumps").is_dir():
+        return UninstallOutcome(kind, str(path), "failed", "refusing to delete knowledge base directory", (manual_rm(path),))
+    try:
+        from kagkit.adapters.peers import read_list
+
+        for entry in read_list():
+            kb_path = Path(entry.path).resolve()
+            if kb_path == resolved or resolved in kb_path.parents:
+                return UninstallOutcome(kind, str(path), "failed", "refusing to delete directory containing a registered knowledge base", (manual_rm(path),))
+    except (OSError, ValueError):
+        pass
     if dry_run:
         return UninstallOutcome(kind, str(path), "dry-run", "would delete directory")
     try:

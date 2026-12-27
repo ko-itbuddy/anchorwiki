@@ -184,8 +184,11 @@ def _update(home: Path, automatic: bool, *, sync_plugins: bool = True) -> str:
             left = [_delete_version(f) for f in sorted((home / "versions").iterdir()) if f.name not in kept and installation.number(f.name)]
         said = f"AnchorWiki was updated from {ROOT.name} to {latest}. What is new: {REPO_URL}/releases/tag/v{latest}"
         extra = []
-        if refreshed := refresh_owned_hooks((Path(entry.path) for entry in read_list()), home / "versions" / latest):
-            extra.append(f"ok refreshed pre-push hook in {len(refreshed)} wiki(s)")
+        try:
+            if refreshed := refresh_owned_hooks((Path(entry.path) for entry in read_list()), home / "versions" / latest):
+                extra.append(f"ok refreshed pre-push hook in {len(refreshed)} wiki(s)")
+        except (OSError, ValueError) as exc:
+            extra.append(f"note could not refresh pre-push hooks: {exc}")
         if drifted := _drifted_plugins(latest):
             if not automatic and sync_plugins and somebody_there() and somebody_sees():
                 extra.extend(_format_plugin_results(sync_installed_plugins(home / "versions" / latest, target_version=latest, interactive=True)))

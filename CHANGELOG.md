@@ -6,6 +6,11 @@
 
 검색과 점검, 일괄 판정의 주요 병목을 줄였고, 분야·제외 검색 필터와 위키를 지우지 않는 깔끔한 제거 명령을 더했습니다. 플러그인 훅·스킬 동작과 실전 프롬프트 가이드, 선택형 Jev 분류기 안내를 정리했습니다.
 
+### 업데이트 안내
+
+- `anc self update` 뒤 터미널에서 `anc self plugins`를 실행해 AI 도구의 플러그인·훅을 `0.9.1`로 맞춥니다.
+- `0.9.0`(`sqldump-6`) 및 `0.8.x`(`sqldump-5`) 위키는 별도 마이그레이션 없이 그대로 호환됩니다.
+
 ### 더한 것
 
 - **분야·제외 검색 필터:** `anc query`와 `anc answer`에 `--category` / `--only`(`code`, `doc`, `db`, `design`, `ticket`, `decision`, `log`), `--exclude-category`, `--exclude-source`를 더했습니다. `--quick`·`--global`·다중 KB 검색에서도 동작하며, 해당 분류가 없는 KB는 오류 대신 0건으로 건너뜁니다 ([#354](https://github.com/ko-itbuddy/anchorwiki/issues/354)).
@@ -19,6 +24,8 @@
 - **고정 버전 `pre-push` 훅 갱신:** `anc self update` 뒤 지워진 옛 버전 경로를 가리키던 기존 위키 `pre-push` 훅을 안정적인 `anc` 경로로 갱신합니다.
 - **`anc query` 텍스트 출력 절단:** `--limit 100`처럼 더 큰 값을 줘도 20줄만 나오던 텍스트 출력 절단을 고쳤습니다.
 - **일괄 판정·승격 단일 트랜잭션화:** `anc words --judge`, `anc review batch`, `anc log confirm`이 항목마다 덤프 전체를 두 번씩 다시 읽고 쓰던 병목을 고쳐 한 번의 트랜잭션으로 검증·기록·승격합니다(`words --judge` 오류 시 전체 롤백, `review batch` 결합 스크리닝 거부 시 건별 폴백) ([#466](https://github.com/ko-itbuddy/anchorwiki/issues/466)).
+- **`anc self uninstall` 설정 파싱·안전 가드 보강:** 인라인 `#` 주석이 붙은 Codex `config.toml` 섹션 보존, 공용 설정 파일 원자적 교체 쓰기, AnchorWiki 훅 스크립트 정밀 식별, KB 폴더 삭제 차단 가드를 보강했습니다 ([#469](https://github.com/ko-itbuddy/anchorwiki/issues/469)).
+- **Windows 전체 검증 CPU 점유 상한 통일:** `tests/verify.py`의 Windows 기본 병렬 수를 macOS·Linux와 같은 `default_jobs()`(`min(6, 코어 수 // 2)`)로 낮춰 다른 작업을 방해하지 않도록 했습니다.
 - **Windows SQLite 핸들 정리:** 임시 테스트·파일 교체 시 열려 있던 SQLite 핸들을 닫도록 정리했습니다.
 
 ### 성능 (0.9.0 대비 동일 명령 재측정)
@@ -41,6 +48,11 @@
 
 Cuts major bottlenecks in checking, batch judging, and `sqldump-6` parsing, adds category/exclude search filters, expands safe uninstallation without touching wikis, and documents hooks, skills, practical prompts, and the optional Jev classifier.
 
+#### Upgrading
+
+- After `anc self update`, run `anc self plugins` in a terminal to bring AI tool plugins and hooks to `0.9.1`.
+- Existing `0.9.0` (`sqldump-6`) and `0.8.x` (`sqldump-5`) wikis work as-is with no migration required.
+
 #### Added
 
 - **Category & exclusion filters:** `--category` / `--only` (`code`, `doc`, `db`, `design`, `ticket`, `decision`, `log`), `--exclude-category`, and `--exclude-source` across `anc query` and `anc answer`, including `--quick`, `--global`, and multi-KB runs ([#354](https://github.com/ko-itbuddy/anchorwiki/issues/354)).
@@ -54,6 +66,8 @@ Cuts major bottlenecks in checking, batch judging, and `sqldump-6` parsing, adds
 - **Pinned `pre-push` hook paths:** refreshes existing wiki `pre-push` hooks that pointed to removed version folders after `anc self update`.
 - **`anc query` text output truncation:** fixes text output capping at 20 lines even when `--limit` is higher.
 - **Single-transaction batch verdicts & promotions:** `anc words --judge`, `anc review batch`, and `anc log confirm` now validate, record, and promote in one dump transaction instead of reloading and rewriting the full dump twice per item (atomic rollback on `words --judge` errors, per-item fallback only if combined screening rejects `review batch`) ([#466](https://github.com/ko-itbuddy/anchorwiki/issues/466)).
+- **Hardened `anc self uninstall` parsing & safety guards:** preserves Codex `config.toml` sections with inline `#` comments, writes shared configs atomically, narrows hook matching to AnchorWiki hook scripts, and refuses to delete KB directories ([#469](https://github.com/ko-itbuddy/anchorwiki/issues/469)).
+- **Aligned Windows `verify.py` CPU cap:** lowered Windows default parallelism from `cores - 1` to `default_jobs()` (`min(6, cores // 2)`), matching macOS and Linux so whole-suite verification leaves headroom for other work.
 - **Windows SQLite handle cleanup:** ensures SQLite handles are closed before replacing/removing files.
 
 #### Performance (re-measured against 0.9.0)

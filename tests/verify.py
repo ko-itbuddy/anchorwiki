@@ -622,7 +622,7 @@ def main(argv: list[str] | None = None) -> int:
             return 2
         try:
             with tempfile.TemporaryDirectory(prefix="anchorwiki-whole-", ignore_cleanup_errors=True) as folder:
-                return run_checkout(args.commit, max(1, args.jobs or (os.cpu_count() or 2) - 1), Path(folder), args.record)
+                return run_checkout(args.commit, max(1, args.jobs or default_jobs()), Path(folder), args.record)
         except CannotRun as why:
             print(f"FAILED could not run: {why}", file=sys.stderr)
             return 2

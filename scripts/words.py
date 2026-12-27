@@ -168,8 +168,8 @@ def _keywords(ctx: KBContext, args: argparse.Namespace) -> int:
     return 0
 
 
-def _jev_scope(ctx: Any) -> tuple[tuple[str, ...], tuple[str, ...]]:
-    """KB names/IDs and folder/source tokens checked against allow_kbs and deny_kbs."""
+def _jev_scope(ctx: Any) -> tuple[tuple[str, ...], tuple[str, ...], str]:
+    """KB names/IDs, folder/source tokens, and any source-read error (fail closed for Jev)."""
     identity = getattr(ctx.cfg, "identity", None)
     names: list[str] = [val for val in (getattr(identity, "name", "") or "", getattr(identity, "id", "") or "") if val]
     places: list[str] = []
@@ -187,15 +187,15 @@ def _jev_scope(ctx: Any) -> tuple[tuple[str, ...], tuple[str, ...]]:
     try:
         with ctx.codec.look(str(ctx.dump_dir)) as unit:
             sources = unit.everything().table("source")
-    except Exception:  # noqa: BLE001
-        sources = ()
+    except (OSError, ValueError) as exc:
+        return tuple(dict.fromkeys(names)), tuple(dict.fromkeys(p for p in places if p)), str(exc)
     for src in sources:
         places.append(str(src.get("name") or ""))
         loc = str(src.get("location") or "")
         if loc:
             places.append(loc)
             places.extend(part for part in loc.replace("\\", "/").split("/") if part)
-    return tuple(dict.fromkeys(names)), tuple(dict.fromkeys(p for p in places if p))
+    return tuple(dict.fromkeys(names)), tuple(dict.fromkeys(p for p in places if p)), ""
 
 
 def _settle(ctx: KBContext, limits: Limits) -> bool:
@@ -205,8 +205,11 @@ def _settle(ctx: KBContext, limits: Limits) -> bool:
     if sure.error:
         print(one_line(f"FAIL words {sure.error}; nothing is changed"), file=sys.stderr)
         return False
-    names, places = _jev_scope(ctx)
-    jev, why = jev_of_this_user(lambda: ctx.cfg.identity.visibility, names=names, places=places)
+    names, places, source_err = _jev_scope(ctx)
+    if source_err:
+        jev, why = None, f"Jev off: could not inspect sources ({source_err})"
+    else:
+        jev, why = jev_of_this_user(lambda: ctx.cfg.identity.visibility, names=names, places=places)
     by_jev = 0
     if jev:
         print(f"note words {WHAT_LEAVES}", file=sys.stderr)

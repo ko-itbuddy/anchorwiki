@@ -6,7 +6,7 @@
 
 AI agents forget yesterday's decisions whenever a conversation resets or compacts, guess links between similar names, and burn tokens overnight repeating last week's mistakes. Manual wikis go stale the day after code changes, and cloud AI code wikis require uploading private repositories externally.
 
-**AnchorWiki** is a **local KAG (Knowledge-Augmented Generation) knowledge base that connects code across repositories with docs, tickets, screens, and work logs via static analysis—pinning every answer to a `file:line` and commit hash** (deterministic citation, anti-hallucination grounding). Zero servers, zero vector DBs, and zero required API keys (an optional, low-cost Jev classifier can be enabled only for public wikis to map everyday words to keywords). Anything unverified stays marked `미확인` (unverified).
+**AnchorWiki** is a **local KAG (Knowledge-Augmented Generation) knowledge base that connects code across repositories with docs, tickets, screens, and work logs via static analysis—pinning every answer to a `file:line` and commit hash** (deterministic citation, anti-hallucination grounding). Zero servers, zero vector DBs, and zero required API keys (an optional low-cost Jev classifier allows public wikis by default, with user-local opt-in for personal private wikis and overriding `deny_kbs` protection for company wikis). Anything unverified stays marked `미확인` (unverified).
 
 ## Start in 60 Seconds — Install as an AI Plugin (Recommended)
 
@@ -111,7 +111,8 @@ anc link add rule.refund_api team-docs rule.refund_policy --rel refers_to
 - **Zero-guess gaps & SHA-256 drift (`4b`):** never links similar names; unlinked hops stay listed as `gap`. Changed originals are isolated with zero AI calls via static drift detection and shown side by side.
 - **Cross-wiki links (`anc link`):** stores `refers_to`/`same_as` pointers by stable `kb.id` without copying private text; `C20_links` tracks `same`, `changed`, `gone`, and `unchecked` states. Works across GitHub, GitLab, and self-hosted Git (duplicate names resolved with `--as <alias>`).
 - **Connectors & privacy boundary:** links Figma, Confluence, and Jira. The AnchorWiki program sends zero code out; only AI-agent queries leave your machine under your AI tool's terms.
-- **Optional Jev keyword classifier (off by default):** indexing, queries, impact tracing, drift checks, and `anc check` need zero API keys. For **public** wikis only, you can opt in to the low-cost [Jev classifier](../reference.md#선택형-키워드-분류기-jev) (KO) when running `anc words --ask` to map everyday words without burning agent tokens (sends only identifier words and keyword names; never code, paths, IDs, or text; automatically blocks non-public wikis).
+- **Optional Jev keyword classifier (off by default):** indexing, queries, impact tracing, drift checks, and `anc check` need zero API keys. Plain `use = "jev"` allows **public** wikis only during `anc words --ask`; personal private wikis opt in explicitly via guard-protected `keyword-chooser.toml` (`allow_private = true` or `allow_kbs = ["<name>"]`), while `deny_kbs` always blocks matching company wikis first (sends only identifier words and keyword names; never code, paths, IDs, or text). See [Jev keyword classifier](../reference.md#선택형-키워드-분류기-jev) (KO).
+- **Category & exclusion filters, live status & clean uninstall:** narrow `anc query`/`anc answer` with `--category`/`--only`, `--exclude-category`, and `--exclude-source`; hooks show a `SessionStart` banner plus `anc`/`kb-*` status and elapsed time; `anc self uninstall --dry-run` removes plugins, hooks, cache, and LSPs without ever touching wikis, work logs, or GitHub data.
 
 ## Core 2 · Self-Improving Loop That Stops Overnight Token Burn (`anc log`)
 
@@ -245,7 +246,7 @@ erDiagram
 
 Each type of a pack has a table of its own, so a value that differs by type stands in a column of its own and not in one JSON column. A value the pack does not know goes into a table for extra fields.
 
-The Git source of truth is sharded `dumps/*.sql` text files; each machine builds local SQLite `kb.db` for fast search. Raw source text is never committed to Git—only locations, hashes, and short summaries.
+The Git source of truth is sharded `dumps/*.sql` (`sqldump-6`, zero JSON columns) text files; each machine builds local SQLite `kb.db` for fast search. Queries run through hexagonal `StorePort`—using zero-daemon local SQLite (covering indexes and batched `IN` fetches) by default—so external RDBMS adapters can plug in without changing domain or application logic. Raw source text is never committed to Git—only locations, hashes, and short summaries.
 
 </details>
 

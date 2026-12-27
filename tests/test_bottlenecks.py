@@ -26,7 +26,7 @@ from kagkit.adapters.store.following import FollowingStore  # noqa: E402
 from kagkit.adapters.store.sqlite_store import faults_of  # noqa: E402
 from kagkit.adapters.store.stamps import Stamp, blob_of  # noqa: E402
 from kagkit.application.check_uc import run_checks  # noqa: E402
-from kagkit.application.review_uc import BatchDecision, apply_batch_reviews, review_items  # noqa: E402
+from kagkit.application.review_uc import BatchDecision, apply_batch_reviews, review_and_promote_many, review_items  # noqa: E402
 from kagkit.application.words_uc import add_words, judge_words  # noqa: E402
 from kagkit.domain import table_parts  # noqa: E402
 from kagkit.domain.derived import compute_fingerprint  # noqa: E402
@@ -355,6 +355,15 @@ class BatchedWriteAndPartLayoutTest(unittest.TestCase):
             bad[-1]["row_sha256"] = "0" * 64
             errors = judge_words(kb.codec, kb.clock, kb.dumps, kb.pack, faults_of, bad)
             self.assertEqual(len(errors), 1)
+            self.assertEqual({t["confidence"] for t in kb.rows().table("term") if str(t["concept"]).startswith("say.")}, {"heuristic"})
+
+            # Duplicate row_key in one batch (e.g. [pass, refuted]) writes nothing.
+            dup = [
+                {"row_key": waiting[0].row_key, "verdict": "pass", "reason": "first", "expected_sha256": waiting[0].row_sha256},
+                {"row_key": waiting[0].row_key, "verdict": "refuted", "reason": "second", "expected_sha256": waiting[0].row_sha256},
+            ]
+            dup_errors = review_and_promote_many(kb.codec, kb.clock, kb.dumps, kb.pack, faults_of, dup)
+            self.assertTrue(any("duplicate verdict" in err for err in dup_errors), dup_errors)
             self.assertEqual({t["confidence"] for t in kb.rows().table("term") if str(t["concept"]).startswith("say.")}, {"heuristic"})
 
             # Valid batch runs in ONE codec.change call.

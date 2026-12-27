@@ -102,6 +102,57 @@ class TestCleanSharedSettings(unittest.TestCase):
             self.assertIn('model = "gpt-5"', after)
             self.assertIn('[plugins."other@other"]', after)
 
+    def test_codex_config_handles_inline_comments_and_json_preserves_custom_hook(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            cfg = root / "config.toml"
+            cfg.write_text(
+                'model = "gpt-5"\n\n'
+                '[plugins."anchorwiki@anchorwiki-marketplace"] # installed\n'
+                "enabled = true\n\n"
+                "[mcp_servers.personal] # keep me\n"
+                'command = "npx"\n\n'
+                "[[items]] # keep array too\n"
+                'name = "x"\n',
+                encoding="utf-8",
+            )
+            removed = uninstall.clean_codex_config(cfg, dry_run=False)
+            self.assertIsNotNone(removed)
+            after = cfg.read_text(encoding="utf-8")
+            self.assertNotIn("anchorwiki@anchorwiki-marketplace", after)
+            self.assertIn("[mcp_servers.personal] # keep me", after)
+            self.assertIn('command = "npx"', after)
+            self.assertIn("[[items]] # keep array too", after)
+
+            settings = root / "settings.json"
+            settings.write_text(
+                json.dumps({
+                    "hooks": {
+                        "PreToolUse": [
+                            {
+                                "matcher": "Bash",
+                                "hooks": [
+                                    {"type": "command", "command": "/Users/me/anchorwiki-tools/my-linter.sh"},
+                                    {"type": "command", "command": "python3 /opt/anchorwiki/agent-src/hooks/guard.py"},
+                                ],
+                            }
+                        ]
+                    }
+                }),
+                encoding="utf-8",
+            )
+            res = uninstall.clean_json_settings(settings, dry_run=False)
+            self.assertIsNotNone(res)
+            remaining = json.loads(settings.read_text(encoding="utf-8"))["hooks"]["PreToolUse"][0]["hooks"]
+            self.assertEqual(remaining, [{"type": "command", "command": "/Users/me/anchorwiki-tools/my-linter.sh"}])
+
+            kb_dir = root / "my-kb"
+            kb_dir.mkdir()
+            (kb_dir / "kb.toml").write_text('[kb]\nname = "keep"\n', encoding="utf-8")
+            refused = uninstall.remove_dir_safely("config", kb_dir, dry_run=False, home_dir=root / "home")
+            self.assertEqual(refused.status, "failed")
+            self.assertTrue((kb_dir / "kb.toml").is_file())
+
 
 class TestSelfUninstallFlow(unittest.TestCase):
     def _build_layout(self, base: Path) -> dict[str, Path]:

@@ -377,8 +377,13 @@ def review_and_promote_many(
         errors: list[str] = []
         main_changes: list[Change] = []
         gap_changes: list[Change] = []
+        seen_keys: set[str] = set()
         for item in items:
             row_key = str(item["row_key"])
+            if row_key in seen_keys:
+                errors.append(f"{row_key}: duplicate verdict in one batch")
+                continue
+            seen_keys.add(row_key)
             verdict = str(item["verdict"])
             evs = ev_map.get(row_key, [])
             rev_row, err = _plan_review_verdict(
