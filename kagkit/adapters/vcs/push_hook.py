@@ -42,6 +42,18 @@ why='uv or AnchorWiki was not found'
   [ "$code" -eq 0 ] && exit 0
   [ "$code" -eq 3 ] && exit 1
   why="it ended with $code"
+else
+  case "$root" in
+    */versions/[0-9]*)
+      if command -v anc >/dev/null 2>&1; then
+        MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*' anc push_check --hook "$1" "$2"
+        code=$?
+        [ "$code" -eq 0 ] && exit 0
+        [ "$code" -eq 3 ] && exit 1
+        why="it ended with $code"
+      fi
+      ;;
+  esac
 fi
 echo "AnchorWiki WARN: 공개 저장소로 올리는지 확인하지 못했습니다($why). push는 그대로 진행합니다." >&2
 echo "AnchorWiki WARN: this push was not checked ($why); it goes on." >&2
@@ -83,6 +95,24 @@ def checkout_of(folder: Path) -> tuple[Path, Path] | None:
 def shared_git_folder(folder: Path) -> Path | None:
     found = checkout_of(folder)
     return found and found[1]
+
+
+def refresh_owned_hooks(kb_dirs: Iterable[Path], root: Path) -> list[Path]:
+    """Refreshes existing AnchorWiki-owned pre-push hooks to `root`, skipping repos without one or with errors."""
+    refreshed: list[Path] = []
+    seen: set[Path] = set()
+    for kb_dir in kb_dirs:
+        try:
+            resolved = kb_dir.resolve()
+            if resolved in seen or not resolved.is_dir():
+                continue
+            seen.add(resolved)
+            hook = GitPushHook(resolved, root)
+            if hook.refresh_if_owned():
+                refreshed.append(resolved)
+        except OSError:
+            continue
+    return refreshed
 
 
 def _id_in(config: dict | None) -> str:
@@ -154,15 +184,39 @@ class GitPushHook:
         finally:
             new.unlink(missing_ok=True)
 
-    @staticmethod
-    def _of_another_clone(text: str) -> bool:
-        """The same hook of another AnchorWiki folder that is still there does the same."""
+    def _of_another_clone(self, text: str) -> bool:
+        """Keep a hook of another AnchorWiki folder only when it is not an older or pinned version folder."""
         named = next((line.removeprefix("root=") for line in text.split("\n") if line.startswith("root=")), "")
         try:
             root = "".join(shlex.split(named))
         except ValueError:
             return False
-        return bool(root) and text == hook_text(root) and (Path(root) / "scripts" / "push_check.py").is_file()
+        if not root or text != hook_text(root):
+            return False
+        old_path, new_path = Path(root), Path(self.root)
+        if not (old_path / "scripts" / "push_check.py").is_file():
+            return False
+        from kagkit.adapters import installation
+        from kagkit.adapters.program import version_in
+
+        if installation.home_of(old_path) is not None and old_path.resolve() != new_path.resolve():
+            return False
+        old_ver = installation.number(version_in(old_path))
+        new_ver = installation.number(version_in(new_path))
+        if old_ver is not None and new_ver is not None and old_ver < new_ver:
+            return False
+        return True
+
+    def refresh_if_owned(self) -> bool:
+        """Refresh `root=` only when an AnchorWiki-owned hook already exists; never install or touch foreign hooks."""
+        if self.common is None:
+            return False
+        ours = [path for path in (self.common / "hooks" / "pre-push", self.common / BESIDE) if self._own(path)]
+        if not ours:
+            return False
+        before = {path: _read(path) for path in ours}
+        self.put()
+        return any(_read(path) != before[path] for path in ours)
 
     def take_out(self) -> bool:
         assert self.common is not None

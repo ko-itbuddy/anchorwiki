@@ -761,6 +761,48 @@ class TestHookFile(PushCase):
         push_check.keep_push_check(self.kb)
         self.assertEqual(self.hook.read_text(encoding="utf-8"), hook_text(ROOT.as_posix()))
 
+    def test_refresh_owned_hooks_updates_pinned_version_and_respects_foreign(self) -> None:
+        self.new_kb()
+        old_ver = self.tmp / "program" / "versions" / "0.8.1"
+        (old_ver / "scripts").mkdir(parents=True)
+        (old_ver / "scripts" / "push_check.py").write_text("", encoding="utf-8")
+        (old_ver / ".shipped").write_text("", encoding="utf-8")
+        self.hook.write_text(hook_text(old_ver.as_posix()), encoding="utf-8", newline="\n")
+        refreshed = push_hook.refresh_owned_hooks([self.kb], ROOT)
+        self.assertEqual(refreshed, [self.kb.resolve()])
+        self.assertEqual(self.hook.read_text(encoding="utf-8"), hook_text(ROOT.as_posix()))
+        # Foreign hook is never overwritten.
+        foreign = "#!/bin/sh\nexit 0\n"
+        self.hook.write_text(foreign, encoding="utf-8", newline="\n")
+        self.assertEqual(push_hook.refresh_owned_hooks([self.kb], ROOT), [])
+        self.assertEqual(self.hook.read_text(encoding="utf-8"), foreign)
+        # Missing hook is never installed by refresh_owned_hooks.
+        self.hook.unlink()
+        self.assertEqual(push_hook.refresh_owned_hooks([self.kb], ROOT), [])
+        self.assertFalse(self.hook.exists())
+
+    def test_deleted_installed_version_hook_falls_back_to_anc(self) -> None:
+        self.new_kb()
+        self.commit()
+        bin_dir = self.tmp / "bin"
+        bin_dir.mkdir()
+        marker = self.tmp / "anc-ran"
+        anc = bin_dir / "anc"
+        anc.write_text(f"#!/bin/sh\necho \"$@\" > '{marker.as_posix()}'\nexit 0\n", encoding="utf-8", newline="\n")
+        anc.chmod(0o755)
+        old_ver = self.tmp / "program" / "versions" / "0.8.1"
+        self.hook.write_text(hook_text(old_ver.as_posix()), encoding="utf-8", newline="\n")
+        old_path = os.environ["PATH"]
+        try:
+            os.environ["PATH"] = f"{bin_dir}{os.pathsep}{old_path}"
+            done = self.git("push", str(self.bare()), "main")
+        finally:
+            os.environ["PATH"] = old_path
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertTrue(marker.is_file())
+        self.assertIn("push_check --hook", marker.read_text(encoding="utf-8"))
+        self.assertNotIn("AnchorWiki WARN", done.stderr)
+
     def test_worktrees_share_it(self) -> None:
         self.new_kb()
         self.commit()

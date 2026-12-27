@@ -179,6 +179,9 @@ def _move_format(kb: str, answers_file: str | None = None, without: Sequence[str
 def _build_moved(folder: str) -> tuple[bool, str]:
     """The database of this computer, made right after the move: the old one still holds the texts, and nobody has to think of it. The
     files are moved whether or not this works. (whether it was built, what to say)"""
+    from kagkit.adapters.vcs.push_hook import refresh_owned_hooks
+
+    refresh_owned_hooks([Path(folder)], ROOT)
     again = f"uv run scripts/build.py --kb {quoted(folder)}"
     try:
         ctx = with_texts_to_build(load_kb_context(folder, sources="skip"))

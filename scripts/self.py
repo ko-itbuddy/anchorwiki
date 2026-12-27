@@ -36,11 +36,13 @@ stop_if_too_old("self")  # before an import that such a Python cannot do
 
 from kagkit import __version__  # noqa: E402
 from kagkit.adapters import installation  # noqa: E402
+from kagkit.adapters.peers import read_list  # noqa: E402
 from kagkit.adapters.plugin_sync import PluginSyncResult, sync_installed_plugins  # noqa: E402
 from kagkit.adapters.program import installed_plugins, kind_of, program_line, shim_target  # noqa: E402
 from kagkit.adapters.projection.plugin_proj import REPO_URL  # noqa: E402
 from kagkit.adapters.system.kind import windows_shells  # noqa: E402
 from kagkit.adapters.system.on_path import on_path  # noqa: E402
+from kagkit.adapters.vcs.push_hook import refresh_owned_hooks  # noqa: E402
 from kagkit.adapters.vcs.trust import shown  # noqa: E402
 from kagkit.domain.told import one_line  # noqa: E402
 from scripts._output import plain_output  # noqa: E402
@@ -178,6 +180,8 @@ def _update(home: Path, automatic: bool, *, sync_plugins: bool = True) -> str:
             left = [_delete_version(f) for f in sorted((home / "versions").iterdir()) if f.name not in kept and installation.number(f.name)]
         said = f"AnchorWiki was updated from {ROOT.name} to {latest}. What is new: {REPO_URL}/releases/tag/v{latest}"
         extra = []
+        if refreshed := refresh_owned_hooks((Path(entry.path) for entry in read_list()), home / "versions" / latest):
+            extra.append(f"ok refreshed pre-push hook in {len(refreshed)} wiki(s)")
         if drifted := _drifted_plugins(latest):
             if not automatic and sync_plugins and somebody_there() and somebody_sees():
                 extra.extend(_format_plugin_results(sync_installed_plugins(home / "versions" / latest, target_version=latest, interactive=True)))
