@@ -6,7 +6,7 @@ import functools
 import hashlib
 import json
 import sqlite3
-from collections.abc import Collection, Iterable, Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from typing import Any
 
 import peewee as pw
@@ -1000,35 +1000,6 @@ def delete_child_details(db: Any, table: str, uid_rows: Sequence[tuple[int, dict
         return
     fk = f"{table}_uid"
     for suffix in ("locator_extra", "anchor_extra"):
-        take(db, details[f"{table}_{suffix}"], uids, fk)
-
-
-def delete_details(db: Any, table: str, uids: Collection[int], pack: Pack) -> None:
-    """Deletes existing normalized detail/subtype rows for `uids` (for in-place updates)."""
-    if not uids or table not in _DETAIL_TABLES:
-        return
-    from kagkit.adapters.store.rows import take
-
-    details = _detail_model_map()
-    if table == "source":
-        take(db, details["source_setting"], uids, "source_uid")
-        return
-    if table == "node":
-        for model, _ in node_subtype_models(pack).values():
-            take(db, model, uids, "node_uid")
-        take(db, details["null_node_attr"], uids, "node_uid")
-        take(db, details["node_function_signature"], uids, "node_uid")
-        take(db, details["node_gap_candidate"], uids, "node_uid")
-        take(db, details["node_table_key"], uids, "node_uid")
-        take(db, details["node_source_index_entry"], uids, "node_uid")
-        return
-    if table == "edge":
-        for model, _ in edge_subtype_models(pack).values():
-            take(db, model, uids, "edge_uid")
-        take(db, details["null_edge_attr"], uids, "edge_uid")
-        return
-    fk = f"{table}_uid"
-    for suffix in ("locator", "locator_extra", "anchor", "anchor_extra"):
         take(db, details[f"{table}_{suffix}"], uids, fk)
 
 

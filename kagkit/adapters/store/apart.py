@@ -56,8 +56,8 @@ class StoredApart:
             }  # their text is in no database
             if conn is None or state_of(known) != self.state or any(blob_of(data) != known[name].blob for name, data in files.items()):
                 raise ValueError("it changed while it was read; run this again")
-            held = Apart(files, {}).rows()
-            for table, rows in rows_in(conn)[0].to_dict().items():
+            held = Apart(files, {}).rows(*only)
+            for table, rows in rows_in(conn, only or None)[0].to_dict().items():
                 if rows and (not only or table in only):
                     held[table] = [*rows, *held.get(table, ())]
             return held

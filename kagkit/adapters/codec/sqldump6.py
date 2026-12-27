@@ -11,6 +11,7 @@ Core tables keep only scalar columns and `uid`. Typed metadata lives in:
 
 from __future__ import annotations
 
+import functools
 import hashlib
 import json
 import math
@@ -336,63 +337,95 @@ def encode_literal(val: Any) -> str:
     return " || ".join(parts)
 
 
+def _parse_concat(expr: str, i: int, n: int, first: str | None) -> tuple[str, int]:
+    """Parses `||`-concatenated SQL string pieces and `char(10)`/`char(13)`."""
+    chunks: list[str] = [first] if first is not None else []
+    if first is not None:
+        while i < n and (expr[i] == " " or expr[i] == "\t"):
+            i += 1
+        if not expr.startswith("||", i):
+            return first, i
+        i += 2
+    while True:
+        while i < n and (expr[i] == " " or expr[i] == "\t"):
+            i += 1
+        if i < n and expr[i] == "'":
+            piece, i = _scan_sql_string(expr, i)
+            chunks.append(piece)
+        elif expr.startswith("char(10)", i):
+            chunks.append("\n")
+            i += 8
+        elif expr.startswith("char(13)", i):
+            chunks.append("\r")
+            i += 8
+        else:
+            raise ValueError(f"unexpected token in string concatenation at {i}")
+        while i < n and (expr[i] == " " or expr[i] == "\t"):
+            i += 1
+        if expr.startswith("||", i):
+            i += 2
+            continue
+        break
+    return "".join(chunks), i
+
+
 def parse_values(expr: str) -> list[Any]:
     """Parses a single-line SQL VALUES list supporting NULL, TRUE/FALSE, int, float, strings, char(10)/char(13), ||."""
     values: list[Any] = []
     n = len(expr)
     i = 0
-
-    def skip_ws() -> None:
-        nonlocal i
-        while i < n and expr[i] in " \t":
-            i += 1
-
     while i < n:
-        skip_ws()
+        while i < n and (expr[i] == " " or expr[i] == "\t"):
+            i += 1
         if i >= n:
             break
-        if expr.startswith("NULL", i) and (i + 4 == n or expr[i + 4] in ", \t"):
+        ch = expr[i]
+        if ch == "'":
+            piece, i = _scan_sql_string(expr, i)
+            while i < n and (expr[i] == " " or expr[i] == "\t"):
+                i += 1
+            if i >= n or expr[i] == ",":
+                values.append(piece)
+            else:
+                text, i = _parse_concat(expr, i, n, piece)
+                values.append(text)
+        elif ch == "N" and expr.startswith("NULL", i) and (i + 4 == n or expr[i + 4] in ", \t"):
             values.append(None)
             i += 4
-        elif expr.startswith("TRUE", i) and (i + 4 == n or expr[i + 4] in ", \t"):
+        elif ch == "T" and expr.startswith("TRUE", i) and (i + 4 == n or expr[i + 4] in ", \t"):
             values.append(True)
             i += 4
-        elif expr.startswith("FALSE", i) and (i + 5 == n or expr[i + 5] in ", \t"):
+        elif ch == "F" and expr.startswith("FALSE", i) and (i + 5 == n or expr[i + 5] in ", \t"):
             values.append(False)
             i += 5
-        elif expr[i] == "'" or expr.startswith("char(", i):
-            chunks: list[str] = []
-            while True:
-                skip_ws()
-                if i < n and expr[i] == "'":
-                    piece, i = _scan_sql_string(expr, i)
-                    chunks.append(piece)
-                elif expr.startswith("char(10)", i):
-                    chunks.append("\n")
-                    i += 8
-                elif expr.startswith("char(13)", i):
-                    chunks.append("\r")
-                    i += 8
-                else:
-                    raise ValueError(f"unexpected token in string concatenation at {i}")
-                skip_ws()
-                if expr.startswith("||", i):
-                    i += 2
-                    continue
-                break
-            values.append("".join(chunks))
+        elif ch == "c" and expr.startswith("char(", i):
+            text, i = _parse_concat(expr, i, n, None)
+            values.append(text)
         else:
-            start = i
-            while i < n and expr[i] not in ", \t":
-                i += 1
-            raw = expr[start:i]
-            if _is_int_lit(raw):
-                values.append(int(raw))
-            elif _is_float_lit(raw):
-                values.append(float(raw))
+            comma = expr.find(",", i)
+            end = n if comma == -1 else comma
+            raw = expr[i:end].rstrip(" \t")
+            if raw and " " not in raw and "\t" not in raw:
+                if _is_int_lit(raw):
+                    values.append(int(raw))
+                elif _is_float_lit(raw):
+                    values.append(float(raw))
+                else:
+                    raise ValueError(f"unexpected SQL literal at {i}")
+                i = end
             else:
-                raise ValueError(f"unexpected SQL literal at {start}")
-        skip_ws()
+                start = i
+                while i < n and expr[i] not in ", \t":
+                    i += 1
+                tok = expr[start:i]
+                if _is_int_lit(tok):
+                    values.append(int(tok))
+                elif _is_float_lit(tok):
+                    values.append(float(tok))
+                else:
+                    raise ValueError(f"unexpected SQL literal at {start}")
+        while i < n and (expr[i] == " " or expr[i] == "\t"):
+            i += 1
         if i < n:
             if expr[i] == ",":
                 i += 1
@@ -403,11 +436,16 @@ def parse_values(expr: str) -> list[Any]:
 
 def _parse_quoted_ident(text: str, pos: int) -> tuple[str, int]:
     """Parses one double-quoted SQLite identifier starting at `pos` (`""` -> `"`)."""
-    n = len(text)
-    if pos >= n or text[pos] != '"':
+    if not text.startswith('"', pos):
         raise ValueError(NO_LINE)
-    i = pos + 1
-    chars: list[str] = []
+    end = text.find('"', pos + 1)
+    if end == -1:
+        raise ValueError(NO_LINE)
+    if not text.startswith('"', end + 1):
+        return text[pos + 1 : end], end + 1
+    n = len(text)
+    i = end
+    chars: list[str] = [text[pos + 1 : end]]
     while i < n:
         ch = text[i]
         if ch == '"':
@@ -427,10 +465,45 @@ def format_insert(table: str, columns: Sequence[str], row: Mapping[str, Any]) ->
     return f"INSERT INTO {quote_ident(table)} ({cols_sql}) VALUES ({vals_sql});"
 
 
+@functools.lru_cache(maxsize=512)
+def _parse_insert_header(header: str, expected_table: str) -> tuple[str, ...] | None:
+    prefix = "INSERT INTO "
+    if not header.startswith(prefix):
+        return None
+    try:
+        table, pos = _parse_quoted_ident(header, len(prefix))
+    except ValueError:
+        return None
+    if table != expected_table or not header.startswith(" (", pos):
+        return None
+    pos += 2
+    cols: list[str] = []
+    n = len(header)
+    while True:
+        try:
+            col, pos = _parse_quoted_ident(header, pos)
+        except ValueError:
+            return None
+        cols.append(col)
+        if header.startswith(", ", pos):
+            pos += 2
+            continue
+        if pos == n:
+            return tuple(cols)
+        return None
+
+
 def parse_insert(line: str, expected_table: str) -> dict[str, Any]:
     prefix = "INSERT INTO "
     if not line.startswith(prefix) or not line.endswith(");"):
         raise ValueError(NO_LINE)
+    sep = line.find(") VALUES (")
+    cached_cols = _parse_insert_header(line[:sep], expected_table) if sep != -1 else None
+    if cached_cols is not None:
+        vals = parse_values(line[sep + 10 : -2])
+        if len(cached_cols) != len(vals):
+            raise ValueError(f"column/value count mismatch in {expected_table}: {len(cached_cols)} vs {len(vals)}")
+        return dict(zip(cached_cols, vals, strict=True))
     table, pos = _parse_quoted_ident(line, len(prefix))
     if table != expected_table:
         raise ValueError(f"the row is not one of table {expected_table!r}")

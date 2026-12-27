@@ -29,6 +29,7 @@ from kagkit.domain.checks import C3 as C3, C4 as C4, C6 as C6, C7, C8, C9 as C9,
 from kagkit.domain.checks import missing_inputs as missing_inputs
 from kagkit.domain.documents import DOCUMENT, is_mention
 from kagkit.domain.decision import lost_originals, stored_problems
+from kagkit.domain.derived import compute_fingerprint
 from kagkit.domain.grouping import NO_GROUPER
 from kagkit.domain.index_type import INDEX
 from kagkit.domain.lesson_files import LESSONS
@@ -484,8 +485,21 @@ def run_checks(
         unreadable, store, term_rules = str(exc), None, []
     stored = store.fingerprint() if store is not None else None
     results.append(checks.inputs_present(own, rows, pack, len(term_rules), bool(unreadable) or stored is None, unreached))
-    results.append(checks.store_fresh(pack, dumps.fingerprint, stored, unreadable))
-    results.append(checks.rows_match_pack(own, rows, pack, check_rows))
+    c4 = checks.store_fresh(pack, dumps.fingerprint, stored, unreadable)
+    results.append(c4)
+    expected_fp = compute_fingerprint(pack.raw_fingerprint, dumps.fingerprint)
+    if (
+        c4.ok
+        and store is not None
+        and bool(own.table("node") or own.table("source"))
+        and own.counts() == rows.counts()
+        and getattr(check_rows, "uses_sqlite_store", False)
+        and callable(verified := getattr(store, "verified_for", None))
+        and verified(expected_fp, pack)
+    ):
+        results.append(CheckResult(checks.C5, True, str(sum(rows.counts().values()))))
+    else:
+        results.append(checks.rows_match_pack(own, rows, pack, check_rows))
     results.append(checks.references(own, rows, store.integrity_check if store is not None and stored is not None else None))
 
     if enable_evidence_checks:
@@ -495,7 +509,8 @@ def run_checks(
     if enable_projection_check:
         results.append(_projection(fs, projections))
     results.append(checks.dump_format(rows, dumps.format_errors))
-    results.append(checks.layers(fs.load_layer_sources()))
+    fast_layers = getattr(fs, "check_layers", None)
+    results.append(checks.layers_outcome(*fast_layers()) if fast_layers else checks.layers(fs.load_layer_sources()))
     results.append(_stored_values(fs, kb_dir, rows, in_deletions))
     if enable_index_check:
         results.append(_sources_indexed(fs, kb_dir, rows, pack, code_vcs, unreached, fallback_ok or {}, server_versions or {}, merge_gate, own_reader or {},

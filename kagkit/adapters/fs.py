@@ -24,7 +24,7 @@ from kagkit.adapters.peers import identity_lines
 from kagkit.adapters.vcs.inside import KB_FOLDERS, inside, refuse_kb_link
 from kagkit.adapters.vcs.trust import in_powershell, quoted, shown
 from kagkit.adapters.yaml_text import read_kag_yaml
-from kagkit.domain.layer_rules import REQUIRED_LAYERS
+from kagkit.domain.layer_rules import REQUIRED_LAYERS, LayerViolation
 from kagkit.domain.model import KBConfig
 
 
@@ -273,6 +273,11 @@ class LocalFS:
 
     def join_path(self, *parts: str) -> str:
         return str(Path(*parts))
+
+    def check_layers(self) -> tuple[list[LayerViolation], int]:
+        from kagkit.adapters.cache.layer_cache import cached_layer_check
+
+        return cached_layer_check(self.repo_root)
 
     def load_layer_sources(self) -> dict[str, dict[str, str]]:
         layer_dirs = {

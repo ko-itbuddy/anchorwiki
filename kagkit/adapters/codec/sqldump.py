@@ -6,7 +6,7 @@ import copy
 import re
 from collections.abc import Collection, Iterator, Mapping
 from contextlib import contextmanager, suppress
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
@@ -506,6 +506,14 @@ class Apart:
 
     base: dict[str, bytes]
     waiting: dict[str, bytes]
+    _six: list[bool] = field(default_factory=list, repr=False, compare=False, hash=False)
+
+    def _is_six(self) -> bool:
+        if not self._six:
+            from kagkit.adapters.codec import sqldump6
+
+            self._six.append(any(sqldump6.has_sqldump6_files(files) for files in (self.base, self.waiting)))
+        return self._six[0]
 
     def mark(self) -> str:
         """The fingerprint of the files, and of those that wait where there are any."""
@@ -513,13 +521,11 @@ class Apart:
 
     def rows(self, *only: str) -> dict[str, list[dict[str, Any]]]:
         """The rows of all tables, or of these: what was deleted from them is among them."""
-        from kagkit.adapters.codec import sqldump6
-
         def wanted(files: dict[str, bytes]) -> dict[str, bytes]:
             return {name: data for name, data in files.items() if _table_of_file(name) in (*only, deleted.TABLE)} if only else files
 
         # told by all files: those of one table need not show which format they are of
-        six = any(sqldump6.has_sqldump6_files(files) for files in (self.base, self.waiting))
+        six = self._is_six()
         tables = _parse_apart(wanted(self.base), six)
         for table, rows in _parse_apart(wanted(self.waiting), six).items():
             tables.setdefault(table, []).extend(rows)

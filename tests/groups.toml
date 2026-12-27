@@ -96,6 +96,7 @@ files = [
 about = "The SQL files and the database: rows, numbers, rules, formats, several writers at once"
 files = [
     "test_batches",
+    "test_bottlenecks",
     "test_cache",
     "test_check_before_a_merge",
     "test_check_empty",

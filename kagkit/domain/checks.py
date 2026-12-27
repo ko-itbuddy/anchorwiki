@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Callable, Collection
+from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass
 from graphlib import CycleError, TopologicalSorter
 from typing import Any
@@ -13,7 +13,7 @@ from kagkit.domain.disclosure import own_sources
 from kagkit.domain.documents import DOCUMENT
 from kagkit.domain.grouping import NO_GROUPER, look, words_on_groups
 from kagkit.domain.index_type import INDEX
-from kagkit.domain.layer_rules import check_all_layers
+from kagkit.domain.layer_rules import LayerViolation, check_all_layers
 from kagkit.domain.model import PERSON, REVIEWABLE_TABLES, Rows
 from kagkit.domain.pack_schema import Pack, lint_pack
 from kagkit.domain.qualified_name import named_twice
@@ -209,12 +209,16 @@ def dump_format(rows: Rows, errors: list[str]) -> CheckResult:
     return CheckResult("C12_dump_format", not errors, "; ".join(errors[:5]) if errors else str(sum(rows.counts().values())))
 
 
-def layers(sources: dict[str, dict[str, str]]) -> CheckResult:
-    """C13: `sources` is layer -> module -> its text."""
-    violations = check_all_layers(sources)
+def layers_outcome(violations: Sequence[LayerViolation], module_count: int) -> CheckResult:
+    """C13 from pre-evaluated violations and the count of checked modules."""
     if violations:
         return CheckResult("C13_layers", False, "; ".join(v.format() for v in violations[:5]))
-    return CheckResult("C13_layers", True, str(sum(len(v) for v in sources.values())))
+    return CheckResult("C13_layers", True, str(module_count))
+
+
+def layers(sources: dict[str, dict[str, str]]) -> CheckResult:
+    """C13: `sources` is layer -> module -> its text."""
+    return layers_outcome(check_all_layers(sources), sum(len(v) for v in sources.values()))
 
 
 def function_names(rows: Rows) -> CheckResult:

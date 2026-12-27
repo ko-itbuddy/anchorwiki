@@ -374,8 +374,8 @@ class SqliteStore(ByWords, ByName, Stored):
                     if layout is None and stored and _says_no_more(conn, built, stored):
                         return None
                     stored = None
-                current = content_hash(conn) if stored else ""
-                old_rows = _core_rows(conn) if stored and stored != current else {}
+                old_rows = _core_rows(conn) if stored else {}
+                current = hashlib.sha256(repr(old_rows).encode("utf-8", "backslashreplace")).hexdigest() if stored else ""
             finally:
                 conn.close()
         except sqlite3.Error:
@@ -655,6 +655,9 @@ def faults_of(rows: Rows, pack: Pack) -> list[str]:
     """Every rule that these rows break, in sentences."""
     found = refusal_of(rows, pack, {})
     return [] if found is None else list(found.every)
+
+
+setattr(faults_of, "uses_sqlite_store", True)
 
 
 def validate_store_rows(pack: Pack, rows: Rows, uids: Mapping[Any, int]) -> list[str]:

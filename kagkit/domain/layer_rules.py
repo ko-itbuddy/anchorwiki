@@ -7,6 +7,7 @@ directory is empty.
 from __future__ import annotations
 
 import ast
+import functools
 from dataclasses import dataclass
 
 PURE_STDLIB: frozenset[str] = frozenset(
@@ -91,10 +92,33 @@ def _top_level(name: str) -> str:
     return name.split(".", 1)[0]
 
 
+_BODY_ATTRS: tuple[str, ...] = ("body", "orelse", "finalbody", "handlers", "cases")
+
+
 def _extract_imports(source: str, filename: str) -> list[tuple[int, str]]:
     tree = ast.parse(source, filename=filename)
     imports: list[tuple[int, str]] = []
-    for node in ast.walk(tree):
+    if "__import__" in source:
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                for alias in node.names:
+                    imports.append((node.lineno, alias.name))
+            elif isinstance(node, ast.ImportFrom):
+                if node.level > 0:
+                    prefix = "." * node.level
+                    mod = f"{prefix}{node.module}" if node.module else prefix
+                    imports.append((node.lineno, mod))
+                elif node.module:
+                    imports.append((node.lineno, node.module))
+            elif isinstance(node, ast.Call):
+                if isinstance(node.func, ast.Name) and node.func.id == "__import__":
+                    imports.append((node.lineno, "__import__"))
+        return imports
+    if "import" not in source:
+        return imports
+    stack: list[ast.AST] = list(reversed(tree.body))
+    while stack:
+        node = stack.pop()
         if isinstance(node, ast.Import):
             for alias in node.names:
                 imports.append((node.lineno, alias.name))
@@ -105,9 +129,11 @@ def _extract_imports(source: str, filename: str) -> list[tuple[int, str]]:
                 imports.append((node.lineno, mod))
             elif node.module:
                 imports.append((node.lineno, node.module))
-        elif isinstance(node, ast.Call):
-            if isinstance(node.func, ast.Name) and node.func.id == "__import__":
-                imports.append((node.lineno, "__import__"))
+        else:
+            for attr in reversed(_BODY_ATTRS):
+                children = getattr(node, attr, None)
+                if isinstance(children, list) and children:
+                    stack.extend(reversed(children))
     return imports
 
 
@@ -176,21 +202,21 @@ def _check_adapters_import(layer: str, module: str, lineno: int, target: str) ->
     return None
 
 
-def check_module_imports(layer: str, module: str, source: str) -> list[LayerViolation]:
-    """Check one Python module's imports against the rules for its layer."""
+@functools.lru_cache(maxsize=2048)
+def _check_module_cached(layer: str, module: str, source: str) -> tuple[LayerViolation, ...]:
     violations: list[LayerViolation] = []
     try:
         imports = _extract_imports(source, module)
     except SyntaxError as exc:
-        return [
+        return (
             LayerViolation(
                 layer=layer,
                 module=module,
                 line=exc.lineno or 1,
                 imported="<syntax>",
                 reason=f"syntax error: {exc.msg}",
-            )
-        ]
+            ),
+        )
 
     for lineno, target in imports:
         v: LayerViolation | None = None
@@ -210,7 +236,12 @@ def check_module_imports(layer: str, module: str, source: str) -> list[LayerViol
             v = LayerViolation(layer, module, lineno, target, f"unknown layer {layer!r}")
         if v is not None:
             violations.append(v)
-    return violations
+    return tuple(violations)
+
+
+def check_module_imports(layer: str, module: str, source: str) -> list[LayerViolation]:
+    """Check one Python module's imports against the rules for its layer."""
+    return list(_check_module_cached(layer, module, source))
 
 
 def check_all_layers(layer_sources: dict[str, dict[str, str]]) -> list[LayerViolation]:

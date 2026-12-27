@@ -5,6 +5,7 @@ The database is handed on: binding a model to it would change the class for ever
 
 from __future__ import annotations
 
+import functools
 import sqlite3
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from functools import reduce
@@ -63,8 +64,31 @@ def batch(db: Writing, width: int) -> int:
     return max(1, min(BATCH, db._given.getlimit(sqlite3.SQLITE_LIMIT_VARIABLE_NUMBER) // width))
 
 
+_SQL_GEN_DB = pw.SqliteDatabase(None)
+
+
 def _said(db: Writing, query: pw.Node) -> str:
     return str(db.get_sql_context().sql(query).query()[0])
+
+
+@functools.lru_cache(maxsize=512)
+def _insert_sql(model: type[pw.Model], size: int) -> str:
+    columns = model._meta.sorted_fields
+    query = model.insert_many([[None] * len(columns)] * size, fields=columns)
+    return str(_SQL_GEN_DB.get_sql_context().sql(query).query()[0])
+
+
+@functools.lru_cache(maxsize=512)
+def _upsert_sql(model: type[pw.Model], size: int) -> str:
+    fields = model._meta.sorted_fields
+    others = [f for f in fields if not f.primary_key]
+    differs = reduce(or_, (~(f >> getattr(pw.EXCLUDED, f.column_name)) for f in others))
+    query = model.insert_many([[None] * len(fields)] * size, fields=fields).on_conflict(
+        conflict_target=[model._meta.primary_key],
+        preserve=others,
+        where=differs,
+    )
+    return str(_SQL_GEN_DB.get_sql_context().sql(query).query()[0])
 
 
 def _many(db: Writing, model: type[pw.Model], lines: Iterable[Line], columns: Sequence[Any], more: Callable[[Any], Any] = lambda q: q) -> None:
@@ -79,17 +103,18 @@ def _many(db: Writing, model: type[pw.Model], lines: Iterable[Line], columns: Se
 
 def add(db: Writing, model: type[pw.Model], lines: Iterable[Line]) -> None:
     """New lines. One that is refused takes back its batch."""
-    _many(db, model, lines, model._meta.sorted_fields)
+    width = len(model._meta.sorted_fields)
+    for some in pw.chunked(lines, batch(db, width)):
+        db.execute_sql(_insert_sql(model, len(some)), [value for line in some for value in line])
 
 
 def put(db: Writing, model: type[pw.Model], lines: Iterable[Line]) -> None:
     """New and changed lines, by their primary key; one that says the same is not written. A stored row goes by its number: its natural
     key holds the numbers of other rows, and those may change while the names stay. So a row that has another name or another number
     now has to be taken out before."""
-    fields = model._meta.sorted_fields
-    others = [f for f in fields if not f.primary_key]
-    differs = reduce(or_, (~(f >> getattr(pw.EXCLUDED, f.column_name)) for f in others))
-    _many(db, model, lines, fields, lambda q: q.on_conflict(conflict_target=[model._meta.primary_key], preserve=others, where=differs))
+    width = len(model._meta.sorted_fields)
+    for some in pw.chunked(lines, batch(db, width)):
+        db.execute_sql(_upsert_sql(model, len(some)), [value for line in some for value in line])
 
 
 def note(db: Writing, said: Mapping[str, str]) -> None:

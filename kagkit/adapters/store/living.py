@@ -23,7 +23,7 @@ import sqlite3
 import time
 import unicodedata
 import zlib
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Collection, Iterator, Mapping
 from contextlib import AbstractContextManager, ExitStack, closing, contextmanager, suppress
 from itertools import groupby
 from pathlib import Path
@@ -595,19 +595,24 @@ def holds_only(folder: Path, fingerprint: str) -> bool:
         return False
 
 
-def rows_in(conn: sqlite3.Connection) -> tuple[Rows, dict[Any, int]]:
+def rows_in(conn: sqlite3.Connection, only: Collection[str] | None = None) -> tuple[Rows, dict[Any, int]]:
     """All rows of the state that this transaction sees, and their numbers: also those that are refused."""
     from kagkit.domain.model import row_pk_tuple
 
+    wanted = set(only) if only is not None else None
     tables: dict[str, list[dict[str, Any]]] = {}
     uids: dict[Any, int] = {}
     for table in TABLE_ORDER:
+        if wanted is not None and table not in wanted:
+            continue
         found = numbered(conn, table, in_order=False)
         tables[table] = sorted(found.values(), key=lambda r: row_pk_tuple(table, r))
         uids |= {key_of(table, row): uid for uid, row in found.items()}
     for table, of_it in groupby(refused_in(conn), key=lambda r: r.table):
+        if wanted is not None and table not in wanted:
+            continue
         those = list(of_it)
-        tables[table] = with_refused(table, tables[table], those)
+        tables[table] = with_refused(table, tables.get(table, []), those)
         uids |= {key_of(table, r.row): r.uid for r in those}
     return Rows.in_order(tables), uids
 

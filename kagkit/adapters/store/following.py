@@ -4,13 +4,16 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import unicodedata
 from collections.abc import Callable, Collection, Mapping
 from contextlib import closing
 from pathlib import Path
 from typing import Any
 
-from kagkit.adapters.store.living import WHOLE, LivingDatabase, NotLiving, drop_old_words, sound, unharmed
-from kagkit.adapters.store.sqlite_store import SqliteStore, refusal_of, remove_unfinished
+from kagkit.adapters.store.living import WHOLE, LivingDatabase, NotLiving, drop_old_words, made_here, sound, unharmed
+from kagkit.adapters.store.opened import told
+from kagkit.adapters.store.sqlite_store import STORE_LAYOUT_VERSION, SqliteStore, refusal_of, remove_unfinished
+from kagkit.adapters.system.any_link import is_link
 from kagkit.domain.model import TABLE_ORDER, Rows
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.record_date import RowTimes
@@ -23,6 +26,20 @@ class FollowingStore(SqliteStore):
     def __init__(self, db_path: str, folder: Callable[[], Path | None]) -> None:
         super().__init__(db_path)
         self._folder = folder
+
+    def verified_for(self, expected_fingerprint: str, pack: Pack) -> bool:
+        """True when `kb.db` is an intact, checksummed copy built by this program+pack for `expected_fingerprint`."""
+        if not self.db_path.is_file() or is_link(self.db_path) or not unharmed(self.db_path):
+            return False
+        expected_made_by = f"{made_here()}{pack.raw_fingerprint} {unicodedata.unidata_version}"
+        try:
+            with closing(sqlite3.connect(str(self.db_path))) as conn:
+                conn.execute("PRAGMA query_only = ON")
+                if told(conn, "fingerprint", "layout_version", "made_by") != [expected_fingerprint, STORE_LAYOUT_VERSION, expected_made_by]:
+                    return False
+                return conn.execute("PRAGMA foreign_key_check").fetchone() is None
+        except (sqlite3.Error, OSError):
+            return False
 
     def rebuild(
         self, rows: Rows, pack: Pack, fingerprint: str, discard: bool = False, times: Mapping[str, Mapping[str, str]] | None = None,
