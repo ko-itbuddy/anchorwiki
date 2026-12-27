@@ -60,7 +60,7 @@ class Stored(Opened):
         if not found or not self.db_path.is_file():
             return found
         held = VIEW["evidence"]
-        rows = self.hydrated_dicts_chunked("evidence", sorted(found), lambda chunk: held.select(held.uid, *cols("evidence")).where(held.row_key.in_(chunk)).order_by(held.row_key, held.seq))
+        rows = self.hydrated_dicts_chunked("evidence", sorted(found), lambda chunk: held.select(held.uid, *cols("evidence")).where(held.row_key.in_(chunk)))
         rows.sort(key=lambda r: (r["row_key"], r["seq"]))
         for row in rows:
             found[row["row_key"]].append(row)
@@ -73,7 +73,7 @@ class Stored(Opened):
             return Rows({table: self.hydrated_dicts(table, VIEW[table].select(VIEW[table].uid, *cols(table))) for table in TABLE_ORDER if table not in without})
 
     def chunks(self, ids: Collection[str]) -> list[dict[str, Any]]:
-        rows = self.hydrated_dicts_chunked("chunk", sorted(set(ids)), lambda chunk: CHUNK.select(CHUNK.uid, *cols("chunk")).where(CHUNK.chunk_id.in_(chunk)).order_by(CHUNK.chunk_id))
+        rows = self.hydrated_dicts_chunked("chunk", sorted(set(ids)), lambda chunk: CHUNK.select(CHUNK.uid, *cols("chunk")).where(CHUNK.chunk_id.in_(chunk)))
         rows.sort(key=lambda r: r["chunk_id"])
         return [dict(r, score=0.0, by_title=False) for r in rows]
 
@@ -111,7 +111,7 @@ class Stored(Opened):
         if not ids or not self.db_path.is_file():
             return []
         vw = VIEW[table]
-        rows = self.hydrated_dicts_chunked(table, sorted(set(ids)), lambda chunk: vw.select(vw.uid, *cols(table)).where(key.in_(chunk)).order_by(key))
+        rows = self.hydrated_dicts_chunked(table, sorted(set(ids)), lambda chunk: vw.select(vw.uid, *cols(table)).where(key.in_(chunk)))
         rows.sort(key=lambda r: r[col_name])
         return rows
 
@@ -121,7 +121,7 @@ class Stored(Opened):
             of_source.setdefault(source, []).append(document)
         if not self.db_path.is_file():
             return []
-        query = CHUNK.select(CHUNK.uid, *cols("chunk")).join(CHUNK_LOCATOR, on=CHUNK_LOCATOR.chunk_uid == CHUNK.uid).order_by(CHUNK.chunk_id)
+        query = CHUNK.select(CHUNK.uid, *cols("chunk")).join(CHUNK_LOCATOR, on=CHUNK_LOCATOR.chunk_uid == CHUNK.uid)
         with self.reading():
             out: list[dict[str, Any]] = []
             for source, names in of_source.items():
@@ -146,7 +146,7 @@ class Stored(Opened):
         sorted_ids = sorted(set(ids))
         with self.reading():
             for table, link in (("chunk_node", VIEW["chunk_node"]), ("chunk_node_rule", CHUNK_NODE_RULE)):
-                pairs = self.pairs_chunked(sorted_ids, lambda chunk: link.select(link.chunk_id, link.node_id).where(getattr(link, end).in_(chunk)).order_by(link.chunk_id, link.node_id))
+                pairs = self.pairs_chunked(sorted_ids, lambda chunk: link.select(link.chunk_id, link.node_id).where(getattr(link, end).in_(chunk)))
                 pairs.sort()
                 out += [(chunk, node, table == "chunk_node") for chunk, node in pairs]
         return out

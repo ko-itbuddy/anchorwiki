@@ -156,14 +156,20 @@ class LivingDatabase:
         """One state of the rows for the whole block: that of the files when it began, or a later one. `reading` holds the files as one
         write left them; `bring_up` is asked only where they may hold another state."""
         def seen() -> tuple[ExitStack[bool | None], sqlite3.Connection]:
+            dirty = False
             with ExitStack() as unit:
                 opening = unit.enter_context(self._opening())
                 with reading():
-                    with self._one_state(opening.conn):
-                        current = self._agrees(opening, files)
-                    if current and _not_clean(opening.conn):
-                        self.clean()
-                if current:
+                    conn = unit.enter_context(self._one_state(opening.conn))
+                    current = self._agrees(opening, files)
+                    dirty = current and _not_clean(conn)
+                    if current and not dirty:
+                        self._check_whole(opening)
+                        return unit.pop_all(), conn
+            if dirty:
+                self.clean()
+                with ExitStack() as unit:
+                    opening = unit.enter_context(self._opening())
                     self._begin(unit, opening)
                     return unit.pop_all(), opening.conn
             let_go(self.path)
@@ -181,15 +187,18 @@ class LivingDatabase:
     def _opening(self) -> AbstractContextManager[Opening]:
         return lent(self.path, self.made_by, self._open)
 
-    def _begin(self, unit: ExitStack[bool | None], opening: Opening) -> None:
-        conn = unit.enter_context(self._one_state(opening.conn))
+    def _check_whole(self, opening: Opening) -> None:
         if opening.is_as_before() and opening.whole:
             return
-        if self.says(conn)[0] != self.made_by:
+        if self.says(opening.conn)[0] != self.made_by:
             raise NotLiving("another version of this program has just filled the database")
-        if not fits(conn.serialize()):
+        if not fits(opening.conn.serialize()):
             raise Damaged(str(self.path))
         opening.whole = True
+
+    def _begin(self, unit: ExitStack[bool | None], opening: Opening) -> None:
+        unit.enter_context(self._one_state(opening.conn))
+        self._check_whole(opening)
 
     def says(self, conn: sqlite3.Connection) -> tuple[str, str]:
         """(by what it was made, which state of the files it holds)."""
@@ -565,11 +574,13 @@ def holds_only(folder: Path, fingerprint: str) -> bool:
 
 def rows_in(conn: sqlite3.Connection) -> tuple[Rows, dict[Any, int]]:
     """All rows of the state that this transaction sees, and their numbers: also those that are refused."""
+    from kagkit.domain.model import row_pk_tuple
+
     tables: dict[str, list[dict[str, Any]]] = {}
     uids: dict[Any, int] = {}
     for table in TABLE_ORDER:
-        found = numbered(conn, table, in_order=True)
-        tables[table] = list(found.values())
+        found = numbered(conn, table, in_order=False)
+        tables[table] = sorted(found.values(), key=lambda r: row_pk_tuple(table, r))
         uids |= {key_of(table, row): uid for uid, row in found.items()}
     for table, of_it in groupby(refused_in(conn), key=lambda r: r.table):
         those = list(of_it)

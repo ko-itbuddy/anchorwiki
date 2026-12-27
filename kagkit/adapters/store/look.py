@@ -68,8 +68,8 @@ class LivingUnit(Asked):
         if not batches:
             return []
         if len(batches) == 1:
-            found = numbered(self._conn, table, *(_asked(VIEW[table], c, values) for c, values in batches[0].items()), in_order=True)
-            rows = list(found.values())
+            found = numbered(self._conn, table, *(_asked(VIEW[table], c, values) for c, values in batches[0].items()), in_order=False)
+            rows = sorted(found.values(), key=lambda row: row_pk_tuple(table, row))
         else:
             found = {}
             for batch in batches:

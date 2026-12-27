@@ -167,7 +167,7 @@ def _read_simple_findings(conn: sqlite3.Connection, kind: str, sorted_keys: list
         rows = (
             ask(conn, t.select(t.node_id, t.edge_key).order_by(t.node_id, t.edge_key)).fetchall()
             if sorted_keys is None
-            else ask_chunked(conn, sorted_keys, lambda chunk: t.select(t.node_id, t.edge_key).where(t.node_id.in_(chunk)).order_by(t.node_id, t.edge_key), CHUNK_SIZE)
+            else ask_chunked(conn, sorted_keys, lambda chunk: t.select(t.node_id, t.edge_key).where(t.node_id.in_(chunk)), CHUNK_SIZE)
         )
         out_ra: dict[str, list[str]] = {}
         for nid, edge_key in sorted(rows):
@@ -177,7 +177,7 @@ def _read_simple_findings(conn: sqlite3.Connection, kind: str, sorted_keys: list
     rows = (
         ask(conn, t.select(t.row_key, t.seq, t.cite).order_by(t.row_key, t.seq)).fetchall()
         if sorted_keys is None
-        else ask_chunked(conn, sorted_keys, lambda chunk: t.select(t.row_key, t.seq, t.cite).where(t.row_key.in_(chunk)).order_by(t.row_key, t.seq), CHUNK_SIZE)
+        else ask_chunked(conn, sorted_keys, lambda chunk: t.select(t.row_key, t.seq, t.cite).where(t.row_key.in_(chunk)), CHUNK_SIZE)
     )
     out_sup: dict[str, dict[str, str]] = {}
     for rk, seq, cite in sorted(rows):
@@ -199,7 +199,7 @@ def _read_stale_findings(conn: sqlite3.Connection, sorted_keys: list[str] | None
     rows_s = (
         ask(conn, ts.select(*cols_s).order_by(ts.row_key, ts.idx)).fetchall()
         if sorted_keys is None
-        else ask_chunked(conn, sorted_keys, lambda chunk: ts.select(*cols_s).where(ts.row_key.in_(chunk)).order_by(ts.row_key, ts.idx), CHUNK_SIZE)
+        else ask_chunked(conn, sorted_keys, lambda chunk: ts.select(*cols_s).where(ts.row_key.in_(chunk)), CHUNK_SIZE)
     )
     if not rows_s:
         return {}
@@ -207,7 +207,7 @@ def _read_stale_findings(conn: sqlite3.Connection, sorted_keys: list[str] | None
     place_rows = ask_chunked(
         conn,
         hit_keys,
-        lambda chunk: tp.select(tp.row_key, tp.idx, tp.part, tp.field, tp.val_type, tp.val_text, tp.val_int, tp.val_real).where(tp.row_key.in_(chunk)).order_by(tp.row_key, tp.idx, tp.part, tp.field),
+        lambda chunk: tp.select(tp.row_key, tp.idx, tp.part, tp.field, tp.val_type, tp.val_text, tp.val_int, tp.val_real).where(tp.row_key.in_(chunk)),
         CHUNK_SIZE,
     )
     places: dict[tuple[str, int], dict[str, dict[str, Any]]] = {}
@@ -262,7 +262,7 @@ def _read_decision_findings(conn: sqlite3.Connection, sorted_keys: list[str] | N
     rows_d = (
         ask(conn, td.select(*cols_d).order_by(td.node_id)).fetchall()
         if sorted_keys is None
-        else ask_chunked(conn, sorted_keys, lambda chunk: td.select(*cols_d).where(td.node_id.in_(chunk)).order_by(td.node_id), CHUNK_SIZE)
+        else ask_chunked(conn, sorted_keys, lambda chunk: td.select(*cols_d).where(td.node_id.in_(chunk)), CHUNK_SIZE)
     )
     if not rows_d:
         return {}

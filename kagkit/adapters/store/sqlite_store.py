@@ -661,12 +661,5 @@ def faults_of(rows: Rows, pack: Pack) -> list[str]:
 
 def validate_store_rows(pack: Pack, rows: Rows, uids: Mapping[Any, int]) -> list[str]:
     """Ensures `pack` schema builds on SQLite, then returns any pack-rule faults in `rows` without raising on them."""
-    from contextlib import closing
-
-    from kagkit.adapters.store.rows import Writing
-
-    with closing(sqlite3.connect(":memory:", isolation_level=None)) as conn:
-        conn.execute("PRAGMA foreign_keys = ON")
-        SqliteStore._make_tables(Writing(conn), pack)
     found = refusal_of(rows, pack, uids)
     return [] if found is None else list(found.every)

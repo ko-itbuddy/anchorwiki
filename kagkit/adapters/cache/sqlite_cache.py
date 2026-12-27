@@ -96,6 +96,7 @@ class SqliteSourceCache:
         self.cache_dir = Path(cache_dir) if cache_dir is not None else default_cache_dir()
         self.db_path = self.cache_dir / CACHE_DB_NAME
         self.cap_bytes = max(1, int(cap_bytes))
+        self._shared: Writing | None = None
         self._ensure_db()
         self._trim_lru()
 
@@ -114,8 +115,28 @@ class SqliteSourceCache:
                 pass
 
     @contextmanager
+    def reading(self) -> Iterator[None]:
+        """Reuses one connection across repeated `get`/`put` calls in a block; closes on exit."""
+        if self._shared is not None:
+            yield
+            return
+        self._ensure_dir_mode()
+        with unquoted(self.db_path), closing(sqlite3.connect(str(self.db_path), isolation_level=None)) as conn:
+            conn.execute("PRAGMA foreign_keys=ON")
+            conn.execute("PRAGMA secure_delete=ON")
+            self._ensure_file_mode()
+            self._shared = Writing(conn)
+            try:
+                yield
+            finally:
+                self._shared = None
+
+    @contextmanager
     def _opened(self) -> Iterator[Writing]:
         """One connection for one step. The models stay unbound: each statement is handed this database."""
+        if self._shared is not None:
+            yield self._shared
+            return
         self._ensure_dir_mode()
         with unquoted(self.db_path), closing(sqlite3.connect(str(self.db_path), isolation_level=None)) as conn:
             conn.execute("PRAGMA foreign_keys=ON")
@@ -126,7 +147,7 @@ class SqliteSourceCache:
     def _ensure_db(self) -> None:
         with self._opened() as db:
             for model in (CacheEntry, CacheEntryAnchor, CacheMeta, CacheStats):
-                pw.SchemaManager(model, db).create_table(safe=True)
+                pw.SchemaManager(model, db).create_all(safe=True)
             with db.atomic("IMMEDIATE"):
                 # What is there already stays; unlike OR IGNORE, this passes over no other broken rule.
                 CacheMeta.insert(key="read_seq", value="0").on_conflict(

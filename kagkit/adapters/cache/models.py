@@ -16,6 +16,7 @@ class CacheEntry(pw.Model):
 
     class Meta:
         table_name = "cache_entry"
+        indexes = ((("last_read_seq", "key"), False),)
 
 
 class CacheEntryAnchor(pw.Model):
