@@ -39,7 +39,11 @@ RULE = "rule.hours"
 # and how many passages are then said to be left out. The one rule cites the passage on the hours, and none cites the menu.
 CONDITIONS = {
     "--type": (["--type", "policy_rule"], False, 1),
+    "--category": (["--category", "doc"], False, 1),
+    "--only": (["--only", "doc"], False, 1),
+    "--exclude-category": (["--exclude-category", "code"], False, 1),
     "--source": (["--source", "other"], False, 0),  # the source of a passage is its own: nothing to judge
+    "--exclude-source": (["--exclude-source", "docs"], False, 0),  # the source of a passage is its own: nothing to judge
     "--confidence": (["--confidence", "heuristic"], False, 1),
     "--reviewed": (["--reviewed", "no"], False, 1),
     "--state": (["--state", "open"], False, 1),
