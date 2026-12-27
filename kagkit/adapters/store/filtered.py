@@ -54,6 +54,8 @@ def id_chunks_of(where: Where, size: int = CHUNK_SIZE) -> list[list[str] | None]
 
 def left(where: Where, id_chunk: Collection[str] | None = None) -> list[Any]:
     """What a row of `NODE` must be to be left by a filter, for `query.where(…, *left(where))`."""
+    if where.impossible:
+        return [pw.SQL("1 = 0")]
     out: list[Any] = []
     if where.types:
         # Beside a condition on an attribute the rows are looked up by its value, not by reading every row of the type: `+` keeps
@@ -61,12 +63,14 @@ def left(where: Where, id_chunk: Collection[str] | None = None) -> list[Any]:
         by_value = not where.include_unknown and any(c.field not in TIMES.values() for c in where.conditions)
         out.append((pw.NodeList((pw.SQL("+"), NODE.type)) if by_value else NODE.type).in_(list(where.types)))
     if where.confidences:
-        if not any((where.types, where.sources, where.reviewed, where.ids, where.conditions)):
+        if not any((where.types, where.sources, where.exclude_sources, where.reviewed, where.ids, where.conditions)):
             # The index of types holds the grade behind the type: with every type of the pack named it finds the rows of a grade.
             out.append(NODE.type.in_(NODE_TYPE.select(NODE_TYPE.key)))
         out.append(NODE.confidence.in_(list(where.confidences)))
     if where.sources:
         out.append(NODE.id.in_(NODE_SOURCE.select(NODE_SOURCE.node_id).where(NODE_SOURCE.source.in_(list(where.sources)))))
+    if where.exclude_sources:
+        out.append(NODE.id.not_in(NODE_SOURCE.select(NODE_SOURCE.node_id).where(NODE_SOURCE.source.in_(list(where.exclude_sources)))))
     if where.reviewed:
         asked = [*where.reviewed, *(["person"] if "pass" in where.reviewed else [])]
         out.append(NODE.id.in_(NODE_REVIEW.select(NODE_REVIEW.node_id).where(NODE_REVIEW.verdict.in_(asked))))
@@ -93,7 +97,7 @@ def paged(query: Any, page: Page, start: tuple[Any, str] | None) -> Any:
 
 class Filtered(Opened):
     def matching(self, where: Where) -> set[str]:
-        if not self.db_path.is_file():
+        if not self.db_path.is_file() or where.impossible:
             return set()
         out: set[str] = set()
         with self.reading():
@@ -104,7 +108,7 @@ class Filtered(Opened):
     def unknown(self, where: Where) -> dict[str, int]:
         """Field of a condition -> the rows that match all the rest and have no value for it."""
         out: dict[str, int] = {}
-        if not self.db_path.is_file():
+        if not self.db_path.is_file() or where.impossible:
             return out
         with self.reading():
             for c in where.conditions:
@@ -125,7 +129,7 @@ class Filtered(Opened):
 
     def list_nodes(self, where: Where, page: Page, start: tuple[Any, str] | None = None) -> list[str]:
         """The ids of one page of what `where` leaves, and one more when there is more."""
-        if not self.db_path.is_file():
+        if not self.db_path.is_file() or where.impossible:
             return []
         with self.reading():
             chunks = id_chunks_of(where, self._chunk_size())

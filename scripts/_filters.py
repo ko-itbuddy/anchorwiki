@@ -19,7 +19,7 @@ from kagkit.domain.asked_dates import Calendar
 from kagkit.domain.filters import REVIEWED, STATES, FilterError, Page, Where, read_page, read_where
 from kagkit.domain.logical_form import QueryPlan, parse_plan
 from kagkit.domain.model import CONFIDENCE_VALUES
-from kagkit.domain.pack_schema import Pack
+from kagkit.domain.pack_schema import CATEGORIES, Pack
 from kagkit.domain.row_time import shown
 from kagkit.domain.shown_groups import GroupList, list_of
 from kagkit.domain.told import NEXT_IN_JSON, cell, cell_code, in_text, option_in_text, to_copy
@@ -35,7 +35,10 @@ def add_relations_option(parser: argparse.ArgumentParser) -> None:
 def add_filter_options(parser: argparse.ArgumentParser) -> None:
     group = parser.add_argument_group("filters", "only rows that match are found; all options must hold, values joined by a comma are alternatives")
     group.add_argument("--type", metavar="T[,T]", default=None, help="Node types of the pack")
+    group.add_argument("--category", "--only", dest="category", metavar="CAT[,CAT]", default=None, help=f"Top-level categories across packs: {' | '.join(CATEGORIES)}")
+    group.add_argument("--exclude-category", metavar="CAT[,CAT]", default=None, help=f"Exclude top-level categories: {' | '.join(CATEGORIES)}")
     group.add_argument("--source", metavar="NAME[,NAME]", default=None, help="Rows with evidence in this source, and passages of it")
+    group.add_argument("--exclude-source", metavar="NAME[,NAME]", default=None, help="Exclude rows with evidence in this source, and passages of it")
     group.add_argument("--confidence", metavar="GRADE", default=None, help=" | ".join(CONFIDENCE_VALUES))
     group.add_argument("--reviewed", metavar="HOW", default=None, help=f"The latest review that counts: {' | '.join(REVIEWED)}")
     group.add_argument("--state", metavar="STATE", default=None, help=f"Decisions, as they stand now: {' | '.join(STATES)}")
@@ -67,8 +70,9 @@ def wants_deleted(args: argparse.Namespace) -> bool:
     return args.deleted or args.deleted_since is not None or args.deleted_until is not None
 
 
-_CHOOSE = ("question", "plan", "type", "source", "confidence", "reviewed", "state", "in_force", "where", "created_since", "created_until",
+_CHOOSE = ("question", "plan", "type", "category", "exclude_category", "source", "exclude_source", "confidence", "reviewed", "state", "in_force", "where", "created_since", "created_until",
            "updated_since", "updated_until", "include_unknown", "include_refuted", "sort", "desc", "asc", "group", "relations")
+_WIDE_ALLOWED = frozenset({"question", "type", "category", "exclude_category", "source", "exclude_source"})
 
 
 def _given(args: argparse.Namespace, *names: str) -> list[str]:
@@ -166,8 +170,8 @@ def wants_wide(args: argparse.Namespace, ctx: KBContext) -> bool:
         if args.global_words is not None or args.global_sql is not None:
             raise FilterError("--global-words and --global-sql go with --global")
         return False
-    if given := _given(args, *(c for c in _CHOOSE if c != "question"), "group_of", "after", "tz"):
-        raise FilterError(f"{'--global' if args.wide else '--quick'} takes a question, --global-words, --global-sql, --limit and --include-stale, and not {', '.join(given)}")
+    if given := _given(args, *(c for c in _CHOOSE if c not in _WIDE_ALLOWED), "group_of", "after", "tz"):
+        raise FilterError(f"{'--global' if args.wide else '--quick'} takes a question, --category/--only, --exclude-category, --type, --source, --exclude-source, --global-words, --global-sql, --limit and --include-stale, and not {', '.join(given)}")
     if not (args.question or "").strip():
         raise FilterError(f"{'--global' if args.wide else '--quick'} needs a question")
     if args.global_sql is not None and not args.wide:
@@ -254,4 +258,7 @@ def where_of(args: argparse.Namespace, pack: Pack, configured: str, now: datetim
         calendar=calendar_of(args.tz, configured, now),
         times={name: getattr(args, name) for name in ("created_since", "created_until", "updated_since", "updated_until")},
         group=args.group,
+        categories=args.category,
+        exclude_categories=args.exclude_category,
+        exclude_sources=args.exclude_source,
     )

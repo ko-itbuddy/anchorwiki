@@ -13,7 +13,7 @@ from kagkit.domain.asked_dates import GIVE as GIVE_DATE
 from kagkit.domain.asked_dates import Calendar
 from kagkit.domain.disclosure import PEER_ITEM
 from kagkit.domain.model import CONFIDENCE_VALUES
-from kagkit.domain.pack_schema import DATE_RE, DECISION, FieldSpec, NodeTypeSpec, Pack
+from kagkit.domain.pack_schema import CATEGORIES, DATE_RE, DECISION, FieldSpec, NodeTypeSpec, Pack
 from kagkit.domain.redaction import mask_values
 from kagkit.domain.row_time import as_text
 from kagkit.domain.told import in_text
@@ -164,12 +164,28 @@ class Where:
     calendar: Calendar | None = None  # for the dates of this search, also those in a plan
     group: str = ""  # the calculated group that the rows are in, as it was asked for; its members become `ids`
     passages: bool = False  # `search_chunks` judges a passage by its own source, and not by the rows that it is linked to
+    categories: tuple[str, ...] = ()  # top-level pack categories (`--category` / `--only`)
+    exclude_categories: tuple[str, ...] = ()  # top-level pack categories excluded (`--exclude-category`)
+    exclude_sources: tuple[str, ...] = ()  # sources excluded (`--exclude-source`)
+    impossible: bool = False  # category/type/exclude combination leaves zero eligible types in this pack
+    types_from_category: bool = False  # `types` was expanded from `categories`/`exclude_categories` alone
 
     def __bool__(self) -> bool:
-        return any((self.types, self.sources, self.confidences, self.reviewed, self.states, self.in_force, self.conditions, self.ids, self.group))
+        return any((
+            self.types, self.sources, self.confidences, self.reviewed, self.states, self.in_force,
+            self.conditions, self.ids, self.group, self.categories, self.exclude_categories,
+            self.exclude_sources, self.impossible,
+        ))
 
     def said(self) -> str:
-        parts = [("type", self.types), ("source", self.sources), ("confidence", self.confidences), ("reviewed", self.reviewed), ("state", self.states), ("group", (self.group,) if self.group else ())]
+        shown_types = () if self.types_from_category else self.types
+        parts = [
+            ("type", shown_types), ("category", self.categories),
+            ("exclude-category", self.exclude_categories),
+            ("source", self.sources), ("exclude-source", self.exclude_sources),
+            ("confidence", self.confidences), ("reviewed", self.reviewed),
+            ("state", self.states), ("group", (self.group,) if self.group else ()),
+        ]
         now = [as_of(self.calendar)] if self.calendar and any(c.asked for c in self.conditions) else []
         return mask_values("; ".join([f"{name} {' or '.join(given)}" for name, given in parts if given] + ["in force"] * self.in_force + [
             c.said() for c in self.conditions] + now))
@@ -185,7 +201,10 @@ class Where:
     @property
     def fits_passages(self) -> bool:
         """Whether a passage has all that is asked for: a source and the date of its text. The rest only a row has."""
-        rows_only = self.types, self.confidences, self.reviewed, self.states, self.in_force, self.ids, self.group
+        rows_only = (
+            self.types, self.confidences, self.reviewed, self.states, self.in_force,
+            self.ids, self.group, self.categories, self.exclude_categories, self.impossible,
+        )
         return not any(rows_only) and all(c.field in TIMES.values() for c in self.conditions)
 
     def by_date(self, changed: str | None, put_in: str | None) -> tuple[bool, list[str]]:
@@ -302,7 +321,7 @@ def read_page(pack: Pack, where: Where, *, sort: str | None, desc: bool, limit: 
     if by in TIMES:
         by, desc = TIMES[by], not asc  # the newest first
     elif by:
-        fields = declared(pack, where.types)
+        fields = declared(pack, () if where.impossible else where.types)
         if by not in fields:
             raise FilterError(f"cannot sort by {by!r}; there are: {', '.join(['rank', *TIMES, *sorted(fields)])}")
         if len(fields[by]) > 1:
@@ -323,17 +342,51 @@ def _listed(what: str, given: str, allowed: Collection[str]) -> tuple[str, ...]:
     return parts
 
 
+def _narrow_categories(
+    pack: Pack,
+    types: str | None,
+    categories: str | None,
+    exclude_categories: str | None,
+) -> tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...], bool, bool]:
+    """Return `(effective_types, cats, ex_cats, impossible, from_category)`."""
+    all_types = tuple(sorted(_types(pack)))
+    explicit = _listed("type", types, all_types) if types is not None else ()
+    cats = _listed("category", categories, CATEGORIES) if categories is not None else ()
+    ex_cats = _listed("category", exclude_categories, CATEGORIES) if exclude_categories is not None else ()
+    cat_types = set(pack.types_in_categories(cats)) if cats else set()
+    ex_types = set(pack.types_in_categories(ex_cats)) if ex_cats else set()
+
+    if types is not None and categories is not None:
+        effective = tuple(t for t in explicit if t in cat_types)
+    elif types is not None:
+        effective = explicit
+    elif categories is not None:
+        effective = tuple(t for t in all_types if t in cat_types)
+    elif ex_types:
+        effective = tuple(t for t in all_types if t not in ex_types)
+    else:
+        effective = ()
+
+    if ex_types and effective:
+        effective = tuple(t for t in effective if t not in ex_types)
+    impossible = bool((categories is not None or (exclude_categories is not None and ex_types)) and not effective)
+    from_category = types is None and (categories is not None or bool(ex_types))
+    return effective, cats, ex_cats, impossible, from_category
+
+
 def read_where(
     pack: Pack, *, types: str | None = None, sources: str | None = None, confidence: str | None = None,
     reviewed: str | None = None, state: str | None = None, in_force: bool = False, conditions: Collection[str] = (),
     include_unknown: bool = False, calendar: Calendar | None = None, times: Mapping[str, str | None] = {}, group: str | None = None,
+    categories: str | None = None, exclude_categories: str | None = None, exclude_sources: str | None = None,
 ) -> Where:
     """The options of a command, checked against the pack; which sources there are is checked with the rows."""
-    kinds = _listed("type", types, sorted(_types(pack))) if types is not None else ()
-    if (state is not None or in_force) and not any(pack.node_types[t].role == DECISION for t in kinds or pack.node_types):
+    kinds, cats, ex_cats, impossible, from_cat = _narrow_categories(pack, types, categories, exclude_categories)
+    if (state is not None or in_force) and not impossible and not any(pack.node_types[t].role == DECISION for t in kinds or pack.node_types):
         raise FilterError("a state belongs to decisions, and " + ("the types asked for are none" if kinds else "this pack has none"))
     if group is not None and not group.strip():
         raise FilterError("--group needs the key of a group")
+    cond_types: Collection[str] = () if impossible else kinds
     return Where(
         kinds,
         _listed("source", sources, ()) if sources is not None else (),
@@ -341,11 +394,16 @@ def read_where(
         _listed("review", reviewed, REVIEWED) if reviewed is not None else (),
         _listed("state", state, STATES) if state is not None else (),
         in_force,
-        (*tuple(parse_condition(text, pack, kinds, calendar) for text in conditions),
-         *(read_times(calendar, kinds or sorted(_types(pack)), times) if calendar else ())),
+        (*tuple(parse_condition(text, pack, cond_types, calendar) for text in conditions),
+         *(read_times(calendar, cond_types or sorted(_types(pack)), times) if calendar else ())),
         include_unknown,
         calendar=calendar,
         group=(group or "").strip(),
+        categories=cats,
+        exclude_categories=ex_cats,
+        exclude_sources=_listed("exclude-source", exclude_sources, ()) if exclude_sources is not None else (),
+        impossible=impossible,
+        types_from_category=from_cat,
     )
 
 

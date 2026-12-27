@@ -17,7 +17,7 @@ from kagkit.application.running_uc import NOTHING_BESIDE, SaidBeside
 from kagkit.application.view_uc import CheckedView
 from kagkit.application.wide_uc import Wide, search_wide, wide_text
 from kagkit.domain.alignment import content_words, expand, rank, tokenize_question
-from kagkit.domain.filters import FilterError
+from kagkit.domain.filters import FilterError, Where
 from kagkit.domain.grouping import GROUPS
 from kagkit.domain.model import Rows
 from kagkit.domain.node_id import KIND_PREFIX
@@ -78,24 +78,38 @@ def marked_words(added: Sequence[str], said: Rows) -> tuple[str, ...]:
 
 def search_words(
     view: CheckedView, pack: Pack, question: str, words: Sequence[str], match_expr: Callable[..., str], *, include_stale: bool,
+    where: Where = Where(),
 ) -> Quick:
     """`words`: more words of the subject. `match_expr` makes the full-text expression of the store."""
+    if where.impossible:
+        return Quick((), {}, {}, (), "", (), ())
     store = view.full if include_stale else view.current
     typed = _with_plain_forms([*(content_words(question) or tokenize_question(question)), *words], store.known_words)
     text = " ".join([question, *words, *(word for word in typed if word.isascii())])
     said = store.concepts_in(text)
     known = expand(text, said, store.term_rules)
     types = sorted(set(pack.node_types) - BOOKKEEPING)
+    if where.types:
+        types = [t for t in types if t in where.types]
+    allowed_ids = store.matching(where) if (where.sources or where.exclude_sources) else None
     rows: dict[str, Mapping[str, Any]] = {}
 
     def held(some: Sequence[str]) -> dict[str, float]:
-        found = {str(r["id"]): r for r in store.search_nodes(list(some), types=types, limit=MOST_ROWS)} if some else {}
+        if not some or not types:
+            return {}
+        found = {
+            str(r["id"]): r for r in store.search_nodes(list(some), types=types, limit=MOST_ROWS, where=where)
+            if allowed_ids is None or str(r["id"]) in allowed_ids
+        }
         rows.update(found)
         return {i: float(r["score"]) for i, r in found.items()}
 
     by_typed, by_added = held(typed), held(known.added)
     fits = rank(by_typed, by_added, {})
-    pointed = sorted(known.nodes, key=lambda i: (-known.nodes[i], -fits.get(i, 0.0), i))[:MOST_ROWS]  # many may weigh the same
+    pointed = sorted(
+        (i for i in known.nodes if allowed_ids is None or i in allowed_ids),
+        key=lambda i: (-known.nodes[i], -fits.get(i, 0.0), i),
+    )[:MOST_ROWS]  # many may weigh the same
     rows.update({str(n["id"]): n for n in _by_id(store, [i for i in pointed if i not in rows]) if n["type"] in types})
     score = rank(by_typed, by_added, {i: known.nodes[i] for i in pointed if i in rows}, {i for i, r in rows.items() if r["confidence"] == "confirmed"})
     places: dict[str, list[str]] = {}
@@ -103,7 +117,11 @@ def search_words(
         places.setdefault(_file(file_of(node_id)), []).append(node_id)
     read_ahead(view.stale, (f"node:{i}" for i in rows))
     status = {i: view.stale[f"node:{i}"][0]["status"] for i in rows if f"node:{i}" in view.stale}
-    found = one_for_each_heading(store.search_chunks([*typed, *known.added], limit=MOST_ROWS))[0]
+    chunk_where = (
+        where if (where.categories or where.exclude_categories)
+        else Where(sources=where.sources, exclude_sources=where.exclude_sources, passages=True)
+    )
+    found = one_for_each_heading(store.search_chunks([*typed, *known.added], limit=MOST_ROWS, where=chunk_where))[0]
     read_ahead(view.stale, (c["chunk_id"] for c in found))
     status.update({c["chunk_id"]: view.stale[c["chunk_id"]][0]["status"] for c in found if c["chunk_id"] in view.stale})
     return Quick(
@@ -232,6 +250,7 @@ def _place_of(evidence: Sequence[Mapping[str, Any]]) -> str:
 def subject_text(
     view: CheckedView, pack: Pack, grouper: str, question: str, words: Sequence[str], sql: str | None, match: Callable[..., Any],
     *, wide: bool, quick: bool, include_stale: bool, limit: int, beside: SaidBeside | None = None,
+    where: Where = Where(),
 ) -> str | None:
     """What `--global` (`wide`) and `--quick` say of a subject, None when nothing. `match` writes words as the text index asks for them."""
     engine = wide and not (quick and GROUPS not in pack.rels)
@@ -239,11 +258,11 @@ def subject_text(
     found = None
     try:
         if engine:
-            found = search_wide(view, pack, grouper, question, words, sql, include_stale=include_stale, limit=limit)
+            found = search_wide(view, pack, grouper, question, words, sql, include_stale=include_stale, limit=limit, where=where)
     except FilterError as exc:
         if not quick:
             raise
         note = f"--global gave no answer: {exc}"  # the words have theirs all the same
     if quick:
-        return quick_text(view.full, search_words(view, pack, question, words, match, include_stale=include_stale), limit, found, note, beside)
+        return quick_text(view.full, search_words(view, pack, question, words, match, include_stale=include_stale, where=where), limit, found, note, beside)
     return wide_text(found) if found else None

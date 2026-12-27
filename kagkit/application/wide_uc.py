@@ -13,7 +13,7 @@ from typing import Any, cast
 from kagkit.application.findings import read_ahead
 from kagkit.application.view_uc import CheckedView
 from kagkit.domain.alignment import content_words, expand
-from kagkit.domain.filters import FilterError
+from kagkit.domain.filters import FilterError, Where
 from kagkit.domain.grouping import GROUPS
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.redaction import mask_tree, mask_values
@@ -41,6 +41,7 @@ class Wide:
 
 def search_wide(
     view: CheckedView, pack: Pack, grouper: str, question: str, words: Sequence[str], sql: str | None, *, include_stale: bool, limit: int,
+    where: Where = Where(),
 ) -> Wide:
     """`sql`: a SELECT of the caller whose first column holds node ids, best first. `words`: of the subject; without them
     those of the question.
@@ -60,8 +61,11 @@ def search_wide(
     rows = store.load_all()
     nodes = {str(n["id"]): n for n in rows.table("node")}
     kinds = pack.rels[GROUPS].dst if GROUPS in pack.rels else ()  # a pack need not have groups; the SELECT stands alone
-    read_ahead(view.refuted, (f"node:{i}" for i, n in nodes.items() if n["type"] in kinds))
-    may = {i: n for i, n in nodes.items() if n["type"] in kinds and f"node:{i}" not in view.refuted}
+    allowed: set[str] | None = None
+    if where:
+        allowed = set() if where.impossible else store.matching(where)
+    read_ahead(view.refuted, (f"node:{i}" for i, n in nodes.items() if n["type"] in kinds and (allowed is None or i in allowed)))
+    may = {i: n for i, n in nodes.items() if n["type"] in kinds and f"node:{i}" not in view.refuted and (allowed is None or i in allowed)}
     if not words:
         found = expand(question, rows, None)
         words = [*content_words(question), *found.added]
@@ -77,7 +81,7 @@ def search_wide(
             notes.append(f"only calculated groups were used: {why}")
         else:
             read_ahead(view.refuted, (f"node:{i}" for i in found_ids if i in nodes))
-            selected = [i for i in dict.fromkeys(found_ids) if i in nodes and f"node:{i}" not in view.refuted]
+            selected = [i for i in dict.fromkeys(found_ids) if i in nodes and f"node:{i}" not in view.refuted and (allowed is None or i in allowed)]
     places = join_places(selected or [], across(themes))
     if notes and not places:
         raise FilterError(f"nothing found, and {notes[0]}")

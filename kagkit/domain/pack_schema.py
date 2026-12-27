@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from typing import Any, Container, Iterable, Mapping
 
 from kagkit.domain.asked_words import Asked
-from kagkit.domain.disclosure import PEER_EVIDENCE, PEER_KIND, RESERVED
+from kagkit.domain.disclosure import PEER_EVIDENCE, PEER_ITEM, PEER_KIND, RESERVED
 from kagkit.domain.lesson_files import LESSONS
 from kagkit.domain.model import CORE_CONCEPT_RELS, PERSON, says_person
 from kagkit.domain.path_pattern import fault_in
@@ -39,6 +39,13 @@ DECISION, REPLACES, SAME_SUBJECT, AMENDS = "decision", "replaces", "same-subject
 ROLES = (
     "code", "door", "queue", "clock", "store", "data", "column", "group", "work", "text", "view", "rule", "duty", "penalty", DECISION, "option",
 )
+# Top-level search categories shared across packs (`--category` / `--only` / `--exclude-category`).
+CATEGORIES: tuple[str, ...] = ("code", "doc", "db", "design", "ticket", "decision", "log")
+VALID_CATEGORIES: frozenset[str] = frozenset(CATEGORIES)
+ADAPTER_CATEGORY: Mapping[str, str] = {
+    "code": "code", "doc": "doc", "doc_lines": "doc", "law": "doc", "paper": "doc", "web": "doc",
+    "design": "design", "lessons": "log",
+}
 ANY = "*"
 _DECISION_FIELDS = {
     "state": "text", "question": "text", "owner": "text", "default": "text", "decided_on": "date", "decided_by": "text",
@@ -73,6 +80,7 @@ class NodeTypeSpec:
     original: str = KEEP  # KEEP or FOLLOW
     readable: tuple[str, ...] = ()  # the fields whose text a person reads: `split.py` offers them, and no other by itself
     looked_up_by_fields: bool = False  # records, read by id and `--where` and never asked for in words: need no links
+    category: str = ""  # top-level search category in CATEGORIES (optional for custom packs)
 
 
 @dataclass(frozen=True)
@@ -225,6 +233,22 @@ class Pack:
         """The name of what reads this kind of evidence or source."""
         return self.evidence_kinds[kind].adapter if kind in self.evidence_kinds else kind
 
+    def types_in_categories(self, categories: Iterable[str]) -> tuple[str, ...]:
+        """Node type keys belonging to any of the given top-level categories (excluding peer links)."""
+        wanted = set(categories)
+        return tuple(
+            key for key, spec in sorted(self.node_types.items())
+            if key != PEER_ITEM and (spec.category or (DECISION if spec.role == DECISION else "")) in wanted
+        )
+
+    def source_kinds_in_categories(self, categories: Iterable[str]) -> tuple[str, ...]:
+        """Evidence/source kind keys whose adapter maps into any of the given top-level categories."""
+        wanted = set(categories)
+        return tuple(
+            key for key, spec in sorted(self.evidence_kinds.items())
+            if ADAPTER_CATEGORY.get(spec.adapter, "") in wanted
+        )
+
     def person_refutes(self, node_type: str | None) -> bool:
         """Whether only a person refutes a proven or confirmed row of this type: the pack that brings the type says so.
 
@@ -343,6 +367,8 @@ def _type_errors(pack: Pack) -> list[str]:
             errors.append(f"node type {tkey!r} has invalid original {tspec.original!r}: {KEEP!r} or {FOLLOW!r}")
         if not isinstance(tspec.looked_up_by_fields, bool):
             errors.append(f"node type {tkey!r} has invalid looked_up_by_fields {tspec.looked_up_by_fields!r}: true or false")
+        if tspec.category and tspec.category not in VALID_CATEGORIES:
+            errors.append(f"node type {tkey!r} has invalid category {tspec.category!r}; allowed: {', '.join(CATEGORIES)}")
         errors += [f"node type {tkey!r} says that {name!r} is readable, which is none of its fields" for name in tspec.readable if name not in tspec.fields]
         errors += _field_name_errors(f"node type {tkey!r}", tspec.fields)
         errors += [

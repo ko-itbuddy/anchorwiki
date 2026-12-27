@@ -2,18 +2,22 @@ concept_rels = []
 
 [types.screen]
 label_ko = "화면"
+category = "design"
 fields = { unit_id = "text", origin_url = "text?", file_key = "text?", node_id = "text?", width = "int?", height = "int?" }
 
 [types.component]
 label_ko = "컴포넌트"
+category = "design"
 fields = { unit_id = "text", origin_url = "text?", file_key = "text?", node_id = "text?", width = "int?", height = "int?" }
 
 [types.flow]
 label_ko = "흐름"
+category = "design"
 fields = {}
 
 [types.spec_rule]
 label_ko = "명세 규칙"
+category = "doc"
 fields = {}
 
 [rels.contains]

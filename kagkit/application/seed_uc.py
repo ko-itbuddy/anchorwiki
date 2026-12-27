@@ -143,7 +143,7 @@ def _search(wiki: Wiki, question: Question, out: str, types: list[str] | None, l
     about = (known.every() if isinstance(known, Found) else known) if by_state or asked.states or asked.in_force else {}
     holds, states = [i for i, item in about.items() if not not_in_force(item)], {i: str(item["state"]) for i, item in about.items()}
     # what the tools note for themselves is found only by its type
-    only = asked if asked.types else replace(asked, types=tuple(k for k, spec in wiki.pack.node_types.items() if spec.writer != "tool-only"))
+    only = asked if (asked.types or asked.impossible) else replace(asked, types=tuple(k for k, spec in wiki.pack.node_types.items() if spec.writer != "tool-only"))
     with_state: dict[str, Row] = {}
     if by_state:  # the rows that have a state, and those that could have one
         with_state = wiki.nodes.of({*about, *store.values("state"), *(store.matching(Where(types=by_state[0].types)) if only.include_unknown else ())})
@@ -222,7 +222,7 @@ def _passages(search: Search, words: Expansion, names: _Names) -> tuple[list[Row
     """(passages that hold a word or a name, those that match and that the filter cannot judge)."""
     store, most = search.wiki.store, search.wiki.pack.max_rows
     # With a filter no bound: the only one that fits may rank last.
-    own = store.search_chunks([*words.typed, *words.added], limit=-1 if search.where else most, where=Where(sources=search.where.sources, passages=True))
+    own = store.search_chunks([*words.typed, *words.added], limit=-1 if search.where else most, where=Where(sources=search.where.sources, exclude_sources=search.where.exclude_sources, passages=True))
     meet, blank = search.sift(own)
     hits = meet[:most]
     if not search.where or search.free and not search.where.times:  # by a path alone, or behind the limit of the search

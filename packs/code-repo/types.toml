@@ -3,19 +3,23 @@ concept_rels = []
 # `readable`: the fields that hold words for a person, and no place of an original. `split.py` takes these over.
 [types.module]
 label_ko = "모듈"
+category = "code"
 fields = { path = "text", language = "text?", titles = "text?", buttons = "text?" }
 
 [types.function]
 label_ko = "함수"
+category = "code"
 # `signature`: parameters and return type as the code says them; the map and the extraction alone write it.
 fields = { path = "text", symbol = "text", language = "text?", signature = "text?" }
 
 [types.class]
 label_ko = "클래스"
+category = "code"
 fields = { path = "text", symbol = "text", language = "text?" }
 
 [types.policy_rule]
 label_ko = "정책 규칙"
+category = "doc"
 fields = { doc_id = "text", section = "text?" }
 
 # A decision is `open` or `valid`; that it was replaced follows from `replaces`. `owner` and
@@ -23,23 +27,27 @@ fields = { doc_id = "text", section = "text?" }
 # `changed` says in one sentence which part of an older decision this one changes (`amends`).
 [types.decision]
 label_ko = "결정"
+category = "decision"
 fields = { state = "text?", question = "text?", owner = "text?", default = "text?", decided_on = "date?", decided_by = "text?", changed = "text?" }
 readable = ["state", "question", "owner", "default", "decided_on", "decided_by", "changed"]
 role = "decision"
 
 [types.option]
 label_ko = "선택지"
+category = "decision"
 fields = { rejected_because = "text?" }
 readable = ["rejected_because"]
 
 [types.route]
 label_ko = "라우트"
+category = "code"
 fields = { method = "text", path = "text" }
 writer = "tool"
 
 # One name at one broker: the source in its id is what the binding of the using sources names.
 [types.queue]
 label_ko = "큐"
+category = "code"
 fields = { broker = "text?", kind = "text?" }
 writer = "tool"
 
@@ -47,21 +55,25 @@ writer = "tool"
 # that is not in the code; `setting` names the settings it is taken from.
 [types.schedule]
 label_ko = "예약 시각"
+category = "code"
 fields = { when = "text", setting = "text?" }
 writer = "tool"
 
 [types.binding]
 label_ko = "주소 연결"
+category = "code"
 fields = { client = "text", base = "text", server = "text", prefix = "text?", schema = "text?" }
 writer = "tool"
 
 [types.gap]
 label_ko = "아직 잇지 못한 곳"
+category = "code"
 fields = { kind = "text", reason = "text", rel = "text", from = "text?", method = "text?", path = "text?", base = "text?", raw = "text?", candidates = "text?", waits = "int", tool = "text", state = "text", filled_by = "text?" }
 writer = "tool-only"
 
 [types.source_index]
 label_ko = "소스 색인"
+category = "code"
 fields = { source = "text", commit = "text", tree = "text", analyzers = "text", coverage = "text", methods = "text?", inputs = "text?", unaccounted = "text?" }
 writer = "tool-only"
 
@@ -69,21 +81,25 @@ writer = "tool-only"
 # `environment` (dev, live, ...) is set on facts from a catalog: one environment proves nothing about another.
 [types.database]
 label_ko = "DB 묶음"
+category = "db"
 fields = { environment = "text?" }
 writer = "tool"
 
 [types.schema]
 label_ko = "스키마"
+category = "db"
 fields = { database = "text", environment = "text?" }
 writer = "tool"
 
 [types.table]
 label_ko = "테이블"
+category = "db"
 fields = { database = "text", schema = "text", engine = "text?", charset = "text?", collation = "text?", comment = "text?", indexes = "text?", incomplete = "bool?", environment = "text?" }
 writer = "tool"
 
 [types.column]
 label_ko = "열"
+category = "db"
 fields = { type = "text", nullable = "bool?", key = "text?", has_default = "bool?", auto_increment = "bool?", generated = "bool?", charset = "text?", collation = "text?", comment = "text?", environment = "text?" }
 writer = "tool"
 
@@ -91,18 +107,21 @@ writer = "tool"
 # `side` is request or response; `nullable` is missing when the declaration does not say it.
 [types.field]
 label_ko = "본문 항목"
+category = "code"
 fields = { path = "text", symbol = "text", type = "text", name = "text", side = "text", nullable = "bool?" }
 writer = "tool"
 
 # Nodes that belong together, found by the grouper of `kb.toml` (docs/grouper.md).
 [types.cluster]
 label_ko = "묶음"
+category = "code"
 fields = { grouper = "text", key = "text" }
 writer = "tool-only"
 
 # What the stored groups of one algorithm were made from: hashes of its input and of its result.
 [types.grouping]
 label_ko = "묶음 계산"
+category = "code"
 fields = { grouper = "text", version = "text", input = "text", result = "text", groups = "int", members = "int" }
 writer = "tool-only"
 

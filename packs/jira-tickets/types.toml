@@ -2,11 +2,13 @@ concept_rels = []
 
 [types.ticket]
 label_ko = "Jira 티켓"
+category = "ticket"
 fields = { unit_id = "text", ticket_key = "text", origin_url = "text", status = "text?", state = "text?", width = "int?", height = "int?" }
 readable = ["status", "state"]
 
 [types.requirement]
 label_ko = "요구사항"
+category = "ticket"
 fields = {}
 
 # A decision is `open` or `valid`; that it was replaced follows from `replaces`. `owner` and
@@ -14,12 +16,14 @@ fields = {}
 # `changed` says in one sentence which part of an older decision this one changes (`amends`).
 [types.decision]
 label_ko = "결정"
+category = "decision"
 fields = { state = "text?", question = "text?", owner = "text?", default = "text?", decided_on = "date?", decided_by = "text?", changed = "text?" }
 readable = ["state", "question", "owner", "default", "decided_on", "decided_by", "changed"]
 role = "decision"
 
 [types.option]
 label_ko = "선택지"
+category = "decision"
 fields = { rejected_because = "text?" }
 readable = ["rejected_because"]
 

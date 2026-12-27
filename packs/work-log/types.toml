@@ -3,38 +3,45 @@
 
 [types.project]
 label_ko = "프로젝트"
+category = "log"
 fields = {}
 writer = "tool"
 
 [types.done]
 label_ko = "한 일"
+category = "log"
 fields = { done_on = "date", result = "text?", commit_seen = "date?", commit_note = "text?", day = "date", line_id = "text", project = "text", by = "text?", ticket = "text?", link = "text?", repo = "text?", commits = "text?", files = "text?", sessions = "text?" }
 writer = "tool"
 
 [types.decision]
 label_ko = "결정"
+category = "decision"
 fields = { state = "text?", question = "text?", owner = "text?", default = "text?", decided_on = "date?", decided_by = "text?", why = "text?", day = "date", line_id = "text", project = "text", by = "text?", ticket = "text?", link = "text?", repo = "text?", commits = "text?", files = "text?", sessions = "text?" }
 role = "decision"
 writer = "tool"
 
 [types.option]
 label_ko = "고르지 않은 안"
+category = "decision"
 fields = { rejected_because = "text?" }
 writer = "tool"
 
 [types.todo]
 label_ko = "미룬 일"
+category = "log"
 fields = { noted_on = "date", status = "text", due = "date?", remind_on = "date?", ended_on = "date?", day = "date", line_id = "text", project = "text", by = "text?", ticket = "text?", link = "text?", repo = "text?", commits = "text?", files = "text?", sessions = "text?" }
 writer = "tool"
 
 [types.waiting]
 label_ko = "답 대기"
+category = "log"
 fields = { noted_on = "date", status = "text", whom = "text?", default = "text?", ended_on = "date?", day = "date", line_id = "text", project = "text", by = "text?", ticket = "text?", link = "text?", repo = "text?", commits = "text?", files = "text?", sessions = "text?" }
 writer = "tool"
 
 # A lesson of a line has its words here. One of a file (`lesson.<source>.<id>`) has none of them: the file is the original, and is what is shown.
 [types.lesson]
 label_ko = "교훈"
+category = "log"
 fields = { learned_on = "date", happened = "text?", next_time = "text?", held_by = "text?", applies_when = "text?", check_on = "date?", corrected_by = "text?", day = "date", line_id = "text", project = "text", by = "text?", ticket = "text?", link = "text?", repo = "text?", commits = "text?", files = "text?", sessions = "text?" }
 writer = "tool"
 

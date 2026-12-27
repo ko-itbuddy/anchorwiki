@@ -197,6 +197,7 @@ def main(argv: list[str] | None = None) -> int:
                     view, ctx.pack, ctx.cfg.grouper, args.question, (args.global_words or "").replace(",", " ").split(), sql, match_expr,
                     wide=args.wide, quick=args.quick, include_stale=args.include_stale, limit=args.limit or 20,
                     beside=beside_of(view.full, ctx.fs, str(ctx.kb_dir), ctx.pack, files_on),
+                    where=where,
                 )
             except FilterError as exc:
                 print(f"FAIL query {mask_values(str(exc))}", file=sys.stderr)

@@ -103,7 +103,7 @@ def _chunks(wiki: Wiki, so_far: SoFar, args: Args, question: Question) -> Row:
     items, hits = so_far.results[var].get("items", []), so_far.results[var].get("chunk_hits", [])
     search = so_far.behind.get(var, so_far.searches[-1])
     # A row of the source asked for is linked to every passage that names it, also to those of other sources.
-    of_source = Where(sources=question.where.sources, passages=True)
+    of_source = Where(sources=question.where.sources, exclude_sources=question.where.exclude_sources, passages=True)
     at_hand = [str(item["id"]) for item in items if item.get("id")]
     linked: dict[str, None] = {}
     for nid, passages in wiki.links.passages_of(at_hand).items():

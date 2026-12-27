@@ -60,6 +60,7 @@ def _types(packs: Sequence[Pack], clash: _Clashes) -> dict[str, NodeTypeSpec]:
             part=clash.one_of(f"type {name!r}, role", [(p, s.part) for p, s in said], ""),
             original=clash.one_of(f"type {name!r}, original", [(p, s.original) for p, s in said], KEEP),
             looked_up_by_fields=clash.one_of(f"type {name!r}, looked_up_by_fields", [(p, s.looked_up_by_fields) for p, s in said], False),
+            category=clash.one_of(f"type {name!r}, category", [(p, s.category) for p, s in said], ""),
             readable=tuple(dict.fromkeys(name for _, s in said for name in s.readable)))
     return made
 

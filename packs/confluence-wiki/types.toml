@@ -2,14 +2,17 @@ concept_rels = []
 
 [types.page]
 label_ko = "위키 페이지"
+category = "doc"
 fields = { unit_id = "text", origin_url = "text?", page_id = "text?", space_key = "text?", width = "int?", height = "int?" }
 
 [types.section]
 label_ko = "섹션"
+category = "doc"
 fields = {}
 
 [types.spec_rule]
 label_ko = "명세 규칙"
+category = "doc"
 fields = {}
 
 [rels.contains]

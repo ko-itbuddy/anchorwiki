@@ -33,7 +33,7 @@ class ByWords(Filtered):
         self, index: str, query_terms: list[str], types: list[str] | None, limit: int, where: Where,
         page: Page | None = None, start: tuple[Any, str] | None = None,
     ) -> list[dict[str, Any]]:
-        if not self.db_path.is_file():
+        if not self.db_path.is_file() or where.impossible:
             return []
         expr = match_expr(query_terms)
         if not expr:
@@ -68,14 +68,18 @@ class ByWords(Filtered):
         return [row | {"score": round(-row.pop("rank"), 6)} for row in found[:limit]]
 
     def search_chunks(self, query_terms: list[str], limit: int = 20, where: Where = Where()) -> list[dict[str, Any]]:
-        if not self.db_path.is_file():
+        if not self.db_path.is_file() or where.impossible:
             return []
         expr = match_expr(query_terms)
         if not expr:
             return []
         with self.reading():
             if where.passages:
-                also: list[Any] = [CHUNK.source.in_(list(where.sources))] if where.sources else []
+                also: list[Any] = []
+                if where.sources:
+                    also.append(CHUNK.source.in_(list(where.sources)))
+                if where.exclude_sources:
+                    also.append(CHUNK.source.not_in(list(where.exclude_sources)))
                 query = CHUNK_FTS.select(CHUNK.uid, *cols("chunk"), CHUNK_FTS.bm25(TITLE_WEIGHT, 1.0).alias("rank")).join(CHUNK_FTS_KEY, on=CHUNK_FTS_KEY.docid == CHUNK_FTS.rowid)
                 query = query.join(CHUNK, on=CHUNK.chunk_id == CHUNK_FTS_KEY.chunk_id).where(CHUNK_FTS.match(expr), *also)
                 found = self.hydrated_dicts("chunk", query.order_by(pw.SQL("rank"), CHUNK.chunk_id).limit(limit))
