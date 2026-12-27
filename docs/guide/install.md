@@ -75,14 +75,19 @@ anc ask "환불 가능 기간은 어디서 검사해?" --kb ../team-wiki/kb
 
 ## 새 버전 받기
 
-```bash
+```sh
 anc self           # 지금 버전, 폴더, 자동 업데이트 상태
-anc self update    # 더 높은 버전이 공개됐으면 설치하고, 터미널이면 AI 플러그인도 함께 갱신
+anc self update    # 더 높은 버전이 공개됐으면 설치하고, 설치된 AI 도구(claude·codex·agy) 플러그인·스킬·훅도 함께 갱신
 anc self update --no-plugins  # CLI만 업데이트
-anc self plugins   # 설치된 AI 도구 플러그인·지시문·스킬을 지금 버전에 맞춤 (--dry-run으로 명령만 확인)
+anc self plugins --yes  # 설치된 AI 도구(claude·codex·agy) 플러그인·지시문·스킬·훅 자동 설치·동기화 (--dry-run으로 명령만 확인)
 ```
 
-`anc self update`는 CLI 폴더를 바꾼 뒤, 사람 터미널에서 실행 중이면 설치된 AI 도구(Antigravity, Claude Code, Codex, Gemini CLI)의 플러그인·지시문·스킬도 함께 맞춥니다. 자동 업데이트나 AI 세션에서 실행할 때는 플러그인을 직접 바꾸지 않고 `anc self plugins` 안내를 남깁니다. 플러그인을 갱신한 뒤에는 해당 AI 도구를 다시 시작해야 새 지시문이 적용됩니다.
+`anc self update`는 CLI 폴더를 바꾼 뒤 터미널과 AI 세션(비대화형 실행) 모두에서 설치된 AI 도구(Antigravity, Claude Code, Codex, 이미 로컬 확장으로 설치된 Gemini CLI)의 플러그인·지시문·스킬·훅을 함께 맞춥니다(`--no-plugins`를 주면 건너뜀). 하루 1회 백그라운드 자동 업데이트(`anc self auto on`)만 플러그인을 직접 바꾸지 않고 `anc self plugins` 안내를 남깁니다. 플러그인을 갱신한 뒤에는 해당 AI 도구를 다시 시작해야 새 지시문이 적용됩니다.
+
+**AI에게 바로 시키기:**
+- 설치·자동 설정: `install.sh`(또는 Windows `install.ps1`)를 실행해 AnchorWiki와 내 AI 도구(Claude Code, Codex, Antigravity) 플러그인·스킬·훅을 자동 설정하고, "anc install parsers --yes" 와 "anc doctor --no-lsp" 결과를 알려줘.
+- 업데이트: `"anc self update" 와 "anc doctor --no-lsp" 를 실행해 CLI와 모든 AI 도구 플러그인·스킬·훅을 최신 버전으로 맞추고 결과를 알려줘.`
+- 깔끔 삭제(위키·일지·GitHub 보존): `"anc self uninstall --dry-run" 으로 삭제 대상과 보존 대상을 보여 주고, 확인하면 "anc self uninstall --yes" 로 제거해줘.`
 
 - **Antigravity(`agy plugin install`):** `program/versions/<버전>/` 폴더에 `.venv` 심볼릭 링크가 있으면 `agy`가 외부 심볼릭 링크 오류로 설치를 거부합니다. `anc self plugins`는 `.venv`·`.git`·심볼릭 링크를 뺀 임시 복사본으로 설치합니다. 직접 설치할 때는 배포 압축 파일을 풀거나 `.venv`를 제외한 폴더를 넘기세요.
 

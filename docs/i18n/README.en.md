@@ -8,9 +8,39 @@ AI agents forget yesterday's decisions whenever a conversation resets or compact
 
 **AnchorWiki** is a **local KAG (Knowledge-Augmented Generation) knowledge base that connects code across repositories with docs, tickets, screens, and work logs via static analysis—pinning every answer to a `file:line` and commit hash** (deterministic citation, anti-hallucination grounding). Zero servers, zero vector DBs, and zero required API keys (an optional low-cost Jev classifier allows public wikis by default, with user-local opt-in for personal private wikis and overriding `deny_kbs` protection for company wikis). Anything unverified stays marked `미확인` (unverified).
 
-## Start in 60 Seconds — Install as an AI Plugin (Recommended)
+## Start in 60 Seconds — Auto Install, Update & Clean Uninstall (Claude Code · Codex · Antigravity)
 
-You do not need to clone AnchorWiki into every repo. Install the plugin once and ask grounded questions or record lessons in everyday language from any project folder.
+One command installs `anc` and automatically detects initialized **Claude Code (`claude`), Codex CLI (`codex`), and Antigravity (`agy`)** homes on your machine—wiring all **14 skills, 5 hooks, subagents, and instructions** together (approve `/hooks` once in Codex and restart each AI tool).
+
+```sh
+# macOS & Linux (auto-sets up CLI + Claude Code, Codex, and Antigravity plugins/skills/hooks)
+curl -fsSL https://raw.githubusercontent.com/ko-itbuddy/anchorwiki/main/install.sh | sh
+
+# Windows PowerShell
+irm https://raw.githubusercontent.com/ko-itbuddy/anchorwiki/main/install.ps1 | iex
+
+# Fetch parser packages once
+anc install parsers --yes
+```
+
+Manage every AI tool's plugins, skills, and hooks with three commands:
+
+```sh
+anc self plugins --yes        # detect & sync plugins/skills/hooks for claude, codex, agy
+anc self update               # update CLI + all AI tool plugins/hooks + wiki pre-push hooks together
+anc self uninstall --dry-run  # preview removal while preserving KBs, @work logs, and GitHub repos (--yes removes)
+```
+
+**Copy-paste prompts for your AI**
+
+| Goal | Prompt |
+|---|---|
+| **Auto-install & wire** | `Run "curl -fsSL https://raw.githubusercontent.com/ko-itbuddy/anchorwiki/main/install.sh \| sh" on macOS/Linux (or "irm https://raw.githubusercontent.com/ko-itbuddy/anchorwiki/main/install.ps1 \| iex" on Windows) to auto-configure AnchorWiki plugins, skills, and hooks for Claude Code, Codex, and Antigravity, then run "anc install parsers --yes" and "anc doctor --no-lsp" and report the result.` |
+| **Update all CLIs** | `Run "anc self update" and "anc doctor --no-lsp" to update AnchorWiki and every detected AI tool's (Claude Code, Codex, Antigravity) plugins, skills, and hooks to the latest version, and report the exit codes.` |
+| **Clean uninstall** | `Run "anc self uninstall --dry-run" first to show what will be removed and confirm that my KBs, @work logs, and GitHub repos stay intact; after I confirm, run "anc self uninstall --yes".` |
+
+<details>
+<summary><b>Manual per-CLI plugin installation</b></summary>
 
 ```sh
 # Claude Code
@@ -24,12 +54,11 @@ codex plugin add anchorwiki@anchorwiki-marketplace
 # Antigravity (agy) & Gemini CLI (pass the extracted plugin folder)
 agy plugin install <folder>
 gemini extensions install <folder>
-
-# Fetch parser packages once
-anc install parsers --yes
 ```
 
-See [Install as an AI plugin](../guide/en/install.md#install-as-an-ai-plugin) for full details and Codex `/hooks` setup.
+</details>
+
+See [Install, Update & Uninstall](../guide/en/install.md#install-as-an-ai-plugin) and [Hooks, Skills & Prompt Guide](../guide/en/hooks-and-prompts.md) for details.
 
 **Two ways to use it**
 
@@ -39,18 +68,6 @@ See [Install as an AI plugin](../guide/en/install.md#install-as-an-ai-plugin) fo
 | Plugin | Start your AI tool as usual, in the folder you work in | You work on your own code and want to ask a wiki or write something down |
 
 See [Open an AI tool in the AnchorWiki folder](../guide/en/open-ai.md) for the collaboration session.
-
-**One-line CLI install (macOS & Linux)**
-
-```sh
-curl -fsSL https://raw.githubusercontent.com/ko-itbuddy/anchorwiki/main/install.sh | sh
-```
-
-On Windows, use `git clone` + `uv`. To let an AI install it for you:
-
-```text
-Clone https://github.com/ko-itbuddy/anchorwiki into the current folder, run `uv run scripts/install.py --verify`, and tell me the verification result in English.
-```
 
 <details>
 <summary><b>Try the built-in shop example without AI · view real 5-part output</b></summary>

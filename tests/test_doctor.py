@@ -411,10 +411,15 @@ class DoctorTest(_Settings):
         kb = self.kb("a/kb", "shop")
         toml = kb / "kb.toml"
         code, out, err = run(check, "--kb", str(kb))
-        toml.write_text(toml.read_text(encoding="utf-8") + "team = true\n", encoding="utf-8")
+        toml.write_text(toml.read_text(encoding="utf-8") + "team = true\n\n[personal]\npatterns = []\n", encoding="utf-8")
         again = run(check, "--kb", str(kb))
         self.assertEqual(again[0], code, out + err)
         self.assertIn(f"WARN {toml}: team stands below [kb]; it is read above the first table\n", again[1], again[2])
+        self.assertIn(
+            f"WARN {toml}: [personal] is a table that this version does not read; did you mean [personal_data]?\n",
+            again[1],
+            again[2],
+        )
 
     def test_dumps_of_a_newer_version(self) -> None:
         shop = self.kb("a/kb", "shop")

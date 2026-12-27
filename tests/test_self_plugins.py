@@ -127,8 +127,10 @@ class TestSyncInstalledPlugins(unittest.TestCase):
         self.assertEqual([r.tool for r in results], ["Antigravity", "Claude Code", "Codex", "Gemini CLI"])
         self.assertTrue(any(cmd[:3] == ["/bin/agy", "plugin", "install"] for cmd in called))
         self.assertTrue(any(cmd[:4] == ["/bin/claude", "plugin", "update", "anchorwiki@anchorwiki-marketplace"] for cmd in called))
-        self.assertTrue(any(cmd[:4] == ["/bin/codex", "plugin", "marketplace", "upgrade", "anchorwiki-marketplace"][:4] for cmd in called))
-        self.assertTrue(any(cmd[:4] == ["/bin/gemini", "extensions", "update", "anchorwiki"] for cmd in called))
+        self.assertTrue(any(cmd[:4] == ["/bin/codex", "plugin", "marketplace", "add"] for cmd in called))
+        self.assertTrue(any(cmd[:4] == ["/bin/codex", "plugin", "add", "--enable"] for cmd in called))
+        self.assertTrue(any(cmd[:4] == ["/bin/gemini", "extensions", "install", str(self.source)] or cmd[:3] == ["/bin/gemini", "extensions", "install"] for cmd in called))
+        self.assertTrue(any("--consent" in cmd and "--skip-settings" in cmd for cmd in called if cmd[0] == "/bin/gemini" and "install" in cmd))
 
 
 class TestAFailedUpdateOfAPlugin(unittest.TestCase):
@@ -465,12 +467,13 @@ class TestSelfUpdateBehavior(unittest.TestCase):
                 mock.patch.object(self_cli, "ROOT", home / "versions" / "1.0.0"),
                 mock.patch.object(self_cli, "_install", side_effect=lambda _h, *a: "1.1.0" if a == ("--latest",) else ""),
                 mock.patch.object(self_cli, "_drifted_plugins", return_value=[]),
-                mock.patch.object(self_cli, "somebody_there", return_value=True),
-                mock.patch.object(self_cli, "somebody_sees", return_value=True),
+                mock.patch.object(self_cli, "somebody_there", return_value=False),
+                mock.patch.object(self_cli, "somebody_sees", return_value=False),
                 mock.patch.object(self_cli, "sync_installed_plugins", return_value=[]) as sync_mock,
             ):
                 self_cli._update(home, automatic=False, sync_plugins=True)
             self.assertTrue(sync_mock.call_args.kwargs.get("install_missing"))
+            self.assertTrue(sync_mock.call_args.kwargs.get("interactive"))
 
             with (
                 mock.patch.object(self_cli, "somebody_there", return_value=False),
@@ -481,6 +484,43 @@ class TestSelfUpdateBehavior(unittest.TestCase):
                 self.assertEqual(self_cli._plugins(home / "versions" / "1.1.0", "1.1.0", dry_run=False, include_matching=False, only_installed=True, yes=True), 0)
             self.assertTrue(sync_mock.call_args.kwargs.get("interactive"))
             self.assertFalse(sync_mock.call_args.kwargs.get("install_missing"))
+
+    def test_gemini_cli_home_ignores_settings_json_only(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            h = Path(tmp)
+            (h / ".gemini").mkdir()
+            (h / ".gemini" / "settings.json").write_text("{}", encoding="utf-8")
+            self.assertFalse(plugin_sync._tool_home_exists("Gemini CLI", home=h, env={}))
+            (h / ".gemini" / "extensions").mkdir()
+            self.assertTrue(plugin_sync._tool_home_exists("Gemini CLI", home=h, env={}))
+
+    def test_gemini_local_update_is_atomic_and_non_tty_install_returns_manual(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            bundle = base / "bundle"
+            bundle.mkdir()
+            (bundle / "gemini-extension.json").write_text('{"version": "0.9.2"}\n', encoding="utf-8")
+            ext_dir = base / "extensions" / "anchorwiki"
+            ext_dir.mkdir(parents=True)
+            (ext_dir / "gemini-extension.json").write_text('{"version": "0.9.1"}\n', encoding="utf-8")
+            (ext_dir / ".gemini-extension-install.json").write_text('{"source": "old", "type": "local"}\n', encoding="utf-8")
+            self.assertEqual(plugin_sync._update_gemini_local_dir(ext_dir, bundle), "")
+            self.assertIn("0.9.2", (ext_dir / "gemini-extension.json").read_text(encoding="utf-8"))
+            self.assertIn(str(bundle), (ext_dir / ".gemini-extension-install.json").read_text(encoding="utf-8"))
+            res = plugin_sync._sync_one(
+                "Gemini CLI",
+                Path("(not installed)"),
+                "",
+                plugin_sync.plugin_install_commands("Gemini CLI", bundle, resolve=lambda n: f"/bin/{n}"),
+                dry_run=False,
+                interactive=True,
+                resolve=lambda n: f"/bin/{n}",
+                runner=plugin_sync._default_runner,
+                done_status="installed",
+                has_tty=False,
+            )
+            self.assertEqual(res.status, "manual")
+            self.assertIn("interactive terminal", res.detail)
 
 
 if __name__ == "__main__":

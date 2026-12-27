@@ -91,6 +91,63 @@ class AutoRepairTest(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     auto_repair.run_auto_repair(kb, stale=1, fillable_gaps=0, cli="codex", repo_root=root, runner=runner)
 
+    def test_ask_readonly_json_parses_fenced_and_rejects_bad_cli(self) -> None:
+        with self.assertRaises(ValueError):
+            auto_repair.ask_readonly_json("claude", "hello")
+        seen: list[tuple[list[str], str, dict[str, str]]] = []
+
+        def fake_runner(argv: list[str], stdin_text: str, env: dict[str, str], cwd: str, timeout: int) -> tuple[int, str, str]:
+            seen.append((argv, stdin_text, env))
+            return 0, "done\n```json\n{\"choices\": [], \"new\": []}\n```\n", ""
+
+        with (
+            mock.patch.dict(os.environ, {"TYPESAFE_API_KEY": "fake-key-for-test"}),
+            mock.patch.object(auto_repair, "on_path", side_effect=lambda name: f"/usr/bin/{name}"),
+        ):
+            parsed = auto_repair.ask_readonly_json("codex", "hi", runner=fake_runner)
+            self.assertEqual(parsed, {"choices": [], "new": []})
+            self.assertEqual(seen[0][0][:5], ["codex", "exec", "--sandbox", "read-only", "--skip-git-repo-check"])
+            self.assertNotIn("--add-dir", seen[0][0])
+            self.assertNotIn("TYPESAFE_API_KEY", seen[0][2])
+            parsed_agy = auto_repair.ask_readonly_json("agy", "hi-agy", runner=fake_runner)
+            self.assertEqual(parsed_agy, {"choices": [], "new": []})
+            self.assertEqual(seen[1][0][:2], ["agy", "--sandbox"])
+            self.assertEqual(seen[1][0][-2:], ["-p", "hi-agy"])
+            self.assertEqual(seen[1][1], "")
+            self.assertNotIn("TYPESAFE_API_KEY", seen[1][2])
+
+    def test_cli_chooser_enforces_opt_in_deny_kbs_and_types(self) -> None:
+        from kagkit.adapters.chooser import jev
+
+        with tempfile.TemporaryDirectory() as tmp:
+            settings = Path(tmp)
+            cfg_file = settings / jev.SETTING
+            cfg_file.write_text('use = "jev"\ndeny_kbs = ["*corp*"]\n', encoding="utf-8")
+            os.chmod(cfg_file, 0o600)
+            os.chmod(settings, 0o700)
+            with mock.patch.object(jev, "settings_dir", return_value=settings):
+                # use = "jev" without auto_cli must NOT silently pick a CLI from PATH
+                chosen, why = jev.cli_chooser_of_this_user(lambda: "public", names=("ok-wiki",))
+                self.assertEqual((chosen, why), (None, ""))
+                # deny_kbs blocks both implicit and explicit CLI
+                chosen, why = jev.cli_chooser_of_this_user(lambda: "public", names=("my-corp-wiki",), explicit_cli="codex")
+                self.assertIsNone(chosen)
+                self.assertIn("deny_kbs", why)
+                chosen, why = jev.cli_chooser_of_this_user(lambda: "public", names=("my-corp-wiki",), explicit_cli="agy")
+                self.assertIsNone(chosen)
+                self.assertIn("deny_kbs", why)
+                # invalid TOML type for auto_model rejected cleanly
+                cfg_file.write_text('auto_cli = "codex"\nauto_model = true\nallow_private = true\n', encoding="utf-8")
+                os.chmod(cfg_file, 0o600)
+                chosen, why = jev.cli_chooser_of_this_user(lambda: "private", names=("ok-wiki",))
+                self.assertIsNone(chosen)
+                self.assertIn("auto_model", why)
+                # valid opt-in returns cli + model
+                cfg_file.write_text('auto_cli = "codex"\nauto_model = "gpt-5.1-codex-mini"\nallow_private = true\n', encoding="utf-8")
+                os.chmod(cfg_file, 0o600)
+                chosen, why = jev.cli_chooser_of_this_user(lambda: "private", names=("ok-wiki",))
+                self.assertEqual((chosen, why), (("codex", "gpt-5.1-codex-mini"), ""))
+
     def test_rejects_unbound_or_missing_cli_without_fallback(self) -> None:
         with self.assertRaises(ValueError):
             auto_repair.run_auto_repair("/tmp/wiki", stale=1, fillable_gaps=0, cli="auto")

@@ -8,9 +8,39 @@ AI 에이전트는 대화가 초기화되거나 요약될 때마다 어제 정�
 
 **AnchorWiki**는 **내 컴퓨터 안에서 정적 분석으로 여러 저장소의 코드·문서·티켓·화면·작업 일지를 하나로 잇고, 모든 답에 `파일:줄 번호·커밋 해시`를 걸어 주는 로컬 KAG(지식 증강 생성) 지식 베이스**입니다. 서버도, 벡터 DB도, 필수 API 키도 없습니다(선택형 저비용 Jev 분류기는 기본으로 공개 위키에서만 동작하며, 비공개 개인 위키는 사용자가 직접 허용하고 회사 위키는 `deny_kbs`로 최우선 차단할 수 있습니다). 확인되지 않은 말에는 반드시 `미확인`이라고 적습니다.
 
-## 60초 시작 — AI 플러그인으로 바로 쓰기 (권장)
+## 60초 시작 — 자동 설치 · 업데이트 · 깔끔 삭제 (Claude Code · Codex · Antigravity)
 
-저장소마다 AnchorWiki를 clone할 필요가 없습니다. 에이전트에 플러그인을 한 번만 설치하면 어느 프로젝트 폴더에서나 평소 말로 묻고, 교훈을 남기고, 변경 영향을 확인할 수 있습니다.
+한 줄 설치를 실행하면 `anc` CLI 설치와 동시에 내 컴퓨터에 초기화된 **Claude Code(`claude`), Codex CLI(`codex`), Antigravity(`agy`)**를 자동 감지해 **14개 스킬 · 5개 훅 · 서브에이전트 · 지시문**을 한 번에 설정합니다(Codex는 첫 설치 후 `/hooks` 1회 허용, 각 AI 도구 재시작).
+
+```sh
+# macOS · Linux 자동 설치 (CLI + Claude Code · Codex · Antigravity 플러그인·스킬·훅 자동 설정)
+curl -fsSL https://raw.githubusercontent.com/ko-itbuddy/anchorwiki/main/install.sh | sh
+
+# Windows (PowerShell) 자동 설치
+irm https://raw.githubusercontent.com/ko-itbuddy/anchorwiki/main/install.ps1 | iex
+
+# 파서 패키지 1회 준비
+anc install parsers --yes
+```
+
+설치 뒤에는 아래 세 명령으로 모든 AI 도구의 스킬·훅·플러그인을 한 번에 관리합니다.
+
+```sh
+anc self plugins --yes        # 설치된 AI 도구(claude·codex·agy) 플러그인·스킬·훅 자동 설치·동기화
+anc self update               # CLI + 모든 AI 도구 플러그인·훅·위키 pre-push 훅을 한 번에 최신 버전으로 업데이트
+anc self uninstall --dry-run  # 제거할 프로그램·플러그인·훅과 보존될 위키(KB)·일지·GitHub 자료 미리 보기 (--yes로 깔끔 제거)
+```
+
+**AI에게 그대로 시키기 (복사해서 붙여 넣기)**
+
+| 하고 싶은 일 | AI에게 보낼 문장 |
+|---|---|
+| **설치 · 자동 설정** | `macOS/Linux면 "curl -fsSL https://raw.githubusercontent.com/ko-itbuddy/anchorwiki/main/install.sh \| sh", Windows면 "irm https://raw.githubusercontent.com/ko-itbuddy/anchorwiki/main/install.ps1 \| iex" 를 실행해 AnchorWiki와 내 AI 도구(Claude Code, Codex, Antigravity) 플러그인·스킬·훅을 자동 설정하고, "anc install parsers --yes" 와 "anc doctor --no-lsp" 결과를 알려줘.` |
+| **업데이트** | `"anc self update" 와 "anc doctor --no-lsp" 를 실행해 AnchorWiki와 설치된 모든 AI 도구(Claude Code, Codex, Antigravity) 플러그인·스킬·훅을 최신 버전으로 맞추고 결과를 알려줘.` |
+| **깔끔 삭제** | `먼저 "anc self uninstall --dry-run" 으로 제거될 프로그램·AI 플러그인·훅 목록과 그대로 보존되는 내 위키(KB)·작업 일지·GitHub 자료를 보여 주고, 확인하면 "anc self uninstall --yes" 로 깔끔하게 제거해줘.` |
+
+<details>
+<summary><b>플러그인만 수동으로 개별 설치할 때</b></summary>
 
 ```sh
 # Claude Code
@@ -24,12 +54,11 @@ codex plugin add anchorwiki@anchorwiki-marketplace
 # Antigravity (agy) · Gemini CLI (압축을 푼 폴더 경로)
 agy plugin install <폴더>
 gemini extensions install <폴더>
-
-# 파서 패키지 1회 준비
-anc install parsers --yes
 ```
 
-자세한 설정과 주의점은 [AI 플러그인으로 설치하기](docs/guide/install.md#ai-플러그인으로-설치하기)에 있습니다.
+</details>
+
+자세한 설정과 주의점은 [설치 · 업데이트 · 삭제 가이드](docs/guide/install.md#ai-플러그인으로-설치하기)와 [스킬·훅·프롬프트 가이드](docs/guide/hooks-and-prompts.md)에 있습니다.
 
 **두 가지 사용법**
 
@@ -39,18 +68,6 @@ anc install parsers --yes
 | 플러그인 | 일하던 폴더에서 AI 도구를 평소처럼 실행 | 내 코드에서 일하다가 위키에 묻거나 적을 때 |
 
 협업 세션은 [AnchorWiki 폴더에서 AI 도구 열기](docs/guide/open-ai.md)에서 설명합니다.
-
-**터미널 한 줄 설치 (macOS · Linux CLI)**
-
-```sh
-curl -fsSL https://raw.githubusercontent.com/ko-itbuddy/anchorwiki/main/install.sh | sh
-```
-
-Windows는 현재 `git clone` + `uv`를 사용합니다. AI에게 설치를 맡기려면:
-
-```text
-https://github.com/ko-itbuddy/anchorwiki 를 현재 폴더에 clone 하고, `uv run scripts/install.py --verify` 를 실행해 검증 결과를 한국어로 알려줘.
-```
 
 <details>
 <summary><b>AI 없이 내장 쇼핑몰 예제로 5분 체험 · 실제 5단 출력 보기</b></summary>

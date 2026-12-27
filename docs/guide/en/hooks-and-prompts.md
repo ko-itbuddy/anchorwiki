@@ -50,7 +50,14 @@ flowchart LR
 3. **Scope broad questions with category/exclude filters.** Asking only `code` and `decision` (or excluding `log`) keeps outputs tight.
 4. **Demand full-source proof before concluding "unused".** "Not in the wiki" is not "absent from all originals"—ask for `search_originals`.
 
-## 4. Eight Copy-Paste Prompt Templates
+## 4. Nine Copy-Paste Prompt Templates
+
+### (0) Ask your AI to auto-install, update, or cleanly uninstall
+| Action | Command run automatically | Prompt |
+|---|---|---|
+| **Auto-install & wire** | `install.sh` / `install.ps1` (calls `anc self plugins --yes`) | `Run the one-line installer for this OS (install.sh on macOS/Linux, install.ps1 on Windows) to auto-configure AnchorWiki plugins, skills, and hooks for Claude Code, Codex, and Antigravity, then run "anc install parsers --yes" and "anc doctor --no-lsp".` |
+| **Update all CLIs** | `anc self update` | `Run "anc self update" and "anc doctor --no-lsp" to update AnchorWiki and every detected AI tool's (Claude Code, Codex, Antigravity) plugins, skills, and hooks.` |
+| **Clean uninstall** | `anc self uninstall --dry-run` → `--yes` | `Run "anc self uninstall --dry-run" first to show what will be removed and confirm KBs, @work logs, and GitHub repos stay safe; after I confirm, run "anc self uninstall --yes".` |
 
 ### (1) Check impact before changing code
 ```text

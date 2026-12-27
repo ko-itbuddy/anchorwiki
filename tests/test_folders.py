@@ -47,6 +47,23 @@ class RemoveTreeTest(unittest.TestCase):
         with self.assertRaises(FileNotFoundError):
             remove_tree(self.folder / "not there")
 
+    def test_transient_missing_lock_file_is_ignored(self) -> None:
+        real = os.unlink
+        called = 0
+
+        def unlink(path: str, *, dir_fd: int | None = None) -> None:
+            nonlocal called
+            more = {} if dir_fd is None else {"dir_fd": dir_fd}
+            if Path(path).name == "one" and called == 0:
+                called += 1
+                real(path, **more)
+                raise FileNotFoundError(2, "No such file or directory", path)
+            real(path, **more)
+
+        with mock.patch.object(os, "unlink", unlink):
+            remove_tree(self.folder)
+        self.assertEqual((self.folder.exists(), called), (False, 1))
+
 
 if __name__ == "__main__":
     unittest.main()

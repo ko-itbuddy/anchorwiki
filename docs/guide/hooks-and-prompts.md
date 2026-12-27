@@ -50,7 +50,14 @@ flowchart LR
 3. **넓은 질문은 분야·제외 필터로 좁힙니다.** "코드만 봐 줘(`--category code`)" 또는 "일지는 빼고(`--exclude-category log`)"처럼 범위를 주면 짧은 출력으로 답을 얻습니다.
 4. **"없다"는 확인 범위를 함께 요구합니다.** "위키에 없음"과 "원본 전체에 없음"은 다릅니다. 지우거나 결론 내리기 전에 `search_originals`를 쓰라고 지시합니다.
 
-## 4. 바로 복사해 쓰는 실전 프롬프트 8선
+## 4. 바로 복사해 쓰는 실전 프롬프트 9선
+
+### (0) 설치 · 업데이트 · 깔끔 삭제를 AI에게 바로 시키기
+| 작업 | 자동 실행 명령 | AI에게 보낼 문장 |
+|---|---|---|
+| **자동 설치 · 설정** | `install.sh` / `install.ps1` (`anc self plugins --yes` 포함) | `OS에 맞는 한 줄 설치(macOS/Linux install.sh, Windows install.ps1)로 AnchorWiki와 Claude Code·Codex·Antigravity 플러그인·스킬·훅을 자동 설정하고, "anc install parsers --yes" 와 "anc doctor --no-lsp" 결과를 알려줘.` |
+| **통합 업데이트** | `anc self update` | `"anc self update" 와 "anc doctor --no-lsp" 로 CLI와 모든 AI 도구(Claude Code·Codex·Antigravity) 플러그인·스킬·훅을 최신 버전으로 맞추고 결과를 알려줘.` |
+| **깔끔 삭제** | `anc self uninstall --dry-run` → `--yes` | `먼저 "anc self uninstall --dry-run" 으로 제거 대상과 보존되는 위키·작업 일지·GitHub 자료를 보여 주고, 확인하면 "anc self uninstall --yes" 로 제거해줘.` |
 
 ### (1) 코드 바꾸기 전 영향 범위 확인
 ```text

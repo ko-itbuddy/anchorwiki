@@ -75,14 +75,19 @@ The script downloads the archive of a published release and compares its SHA-256
 
 ## Get a new version
 
-```bash
+```sh
 anc self           # the version, its folder, and whether it updates by itself
-anc self update    # installs a higher version when one is published, and syncs plugins in a terminal
+anc self update    # installs a higher version and syncs detected AI plugins/skills/hooks (claude, codex, agy)
 anc self update --no-plugins  # update only the CLI
-anc self plugins   # sync installed AI tool plugins, instructions, and skills (--dry-run to preview)
+anc self plugins --yes  # detect & sync AI tool plugins, instructions, skills, and hooks (--dry-run to preview)
 ```
 
-In a human terminal, `anc self update` also updates installed AI tool plugins (Antigravity, Claude Code, Codex, Gemini CLI) so their instructions, skills, and guards match the CLI version. Automatic updates and AI sessions never edit plugin folders directly; they print a reminder to run `anc self plugins`. Restart your AI tool after syncing plugins so the new instructions load.
+`anc self update` updates the CLI and then synchronizes plugins, instructions, skills, and hooks for initialized AI tools (Antigravity, Claude Code, Codex, and existing local Gemini CLI extensions) in both interactive terminals and AI sessions (pass `--no-plugins` to skip). Only the background daily updater (`anc self auto on`) leaves a `anc self plugins` reminder instead of modifying plugin folders. Restart each changed AI tool after syncing plugins so the new instructions load.
+
+**Copy-paste prompts for your AI:**
+- Auto-install & wire: `Run install.sh (or install.ps1 on Windows) to auto-configure AnchorWiki plugins, skills, and hooks for Claude Code, Codex, and Antigravity, then run "anc install parsers --yes" and "anc doctor --no-lsp" and report the result.`
+- Update: `Run "anc self update" and "anc doctor --no-lsp" to update AnchorWiki and every detected AI tool's plugins, skills, and hooks to the latest version.`
+- Clean uninstall (preserves KBs, @work logs, and GitHub repos): `Run "anc self uninstall --dry-run" first to show what will be removed and preserved; after I confirm, run "anc self uninstall --yes".`
 
 - **Antigravity (`agy plugin install`):** `program/versions/<version>/` may contain a `.venv` symlink that `agy` refuses. `anc self plugins` stages a clean copy without `.venv`, `.git`, or symlinks before installing. If installing manually, use a fresh release archive or a copy without `.venv`.
 

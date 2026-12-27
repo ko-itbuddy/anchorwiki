@@ -2,15 +2,19 @@
 
 The opt-in switch lives exclusively on this computer (`settings_dir() / "auto-repair.toml"`),
 never in a git-tracked file such as `kb.toml`. There is no vendor fallback: the user names
-`claude` explicitly when turning it on (`codex` is deferred from 0.9.0 because `workspace-write`
-with `-C`/`--add-dir` cannot bind it strictly to `anc` gateway commands). The child process runs
-in a fixed AnchorWiki folder (`work_dir`) with `--permission-mode dontAsk`, path-scoped read tools
-limited to the wiki and its registered local source folders, and its own process group so timeouts
-kill the whole tree. Recursion is blocked by `ANCHORWIKI_REPAIR_RUNNING=1`.
+`claude` explicitly when turning it on (`codex` stays deferred from `--repair` because
+`--add-dir` grants write access outside the gateway, while `--sandbox read-only` blocks
+`anc` writes). The child process runs in a fixed AnchorWiki folder (`work_dir`) with
+`--permission-mode dontAsk`, path-scoped read tools limited to the wiki and its registered
+local source folders, and its own process group so timeouts kill the whole tree.
+`ask_readonly_json` separately supports `codex` (`--sandbox read-only --skip-git-repo-check --ephemeral`
+with zero `--add-dir`) and `agy` (`--sandbox`) in an empty temp dir for pre-masked JSON
+keyword choosing and review only. Recursion is blocked by `ANCHORWIKI_REPAIR_RUNNING=1`.
 """
 
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 import tempfile
@@ -18,6 +22,7 @@ import tomllib
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from kagkit.adapters.reader.config import load_models_config
 from kagkit.adapters.system.on_path import on_path
@@ -28,8 +33,10 @@ from kagkit.domain.shell_words import quoted
 _CONFIG_NAME = "auto-repair.toml"
 _RUNNING_ENV = "ANCHORWIKI_REPAIR_RUNNING"
 # Only CLIs that can be strictly bound to path-scoped reads and `anc` gateway commands without bypass flags.
-# Codex is excluded in 0.9.0 (`workspace-write` + `-C`/`--add-dir` lets it write outside the gateway).
+# `codex` is excluded from `--repair` (`--add-dir` is writable; `--sandbox read-only` blocks `anc` writes).
 VALID_CLIS: tuple[str, ...] = ("claude",)
+# Read-only JSON chooser/reviewer CLIs allowed for automated keyword mapping (never spawns claude).
+WORD_AUTO_CLIS: tuple[str, ...] = ("codex", "agy")
 
 _CLAUDE_TOOLS = "Read,Grep,Glob,Bash,Agent"
 _CLAUDE_ALLOWED_BASH: tuple[str, ...] = (
@@ -193,12 +200,18 @@ def _mid_tier_model(cli: str, repo_root: Path | None) -> str:
     if cli == "claude":
         plugin_cfg = cfg.get("claude_plugin") or {}
         return str(plugin_cfg.get("fast_model") or cfg.get("claude", {}).get("strong_model") or "sonnet")
-    raise ValueError(f"unsupported cli {cli!r}; expected one of: {', '.join(VALID_CLIS)}")
+    if cli == "codex":
+        codex_cfg = cfg.get("codex") or {}
+        return str(codex_cfg.get("fast_model") or codex_cfg.get("default_model") or "gpt-5.1-codex-mini")
+    if cli == "agy":
+        agy_cfg = cfg.get("agy") or {}
+        return str(agy_cfg.get("fast_model") or agy_cfg.get("default_model") or "flash")
+    raise ValueError(f"unsupported cli {cli!r}; expected one of: {', '.join((*VALID_CLIS, *WORD_AUTO_CLIS))}")
 
 
-def _resolve_cli(cli: str) -> str | None:
-    if cli not in VALID_CLIS:
-        raise ValueError(f"unsupported cli {cli!r}; explicitly name one of: {', '.join(VALID_CLIS)}")
+def _resolve_cli(cli: str, *, allowed: tuple[str, ...] = VALID_CLIS) -> str | None:
+    if cli not in allowed:
+        raise ValueError(f"unsupported cli {cli!r}; explicitly name one of: {', '.join(allowed)}")
     return cli if on_path(cli) is not None else None
 
 
@@ -224,7 +237,83 @@ def _build_command(
             "--allowedTools",
             _claude_allowed_tools(kb_dir, source_roots),
         ], prompt
-    raise ValueError(f"unsupported cli {cli!r}; only {', '.join(VALID_CLIS)} is supported in 0.9.0")
+    raise ValueError(f"unsupported cli {cli!r}; only {', '.join(VALID_CLIS)} is supported")
+
+
+def _extract_json(text: str) -> Any:
+    """Parse JSON from plain stdout or a fenced ```json ... ``` block in one linear pass."""
+    stripped = text.strip()
+    if not stripped:
+        raise ValueError("empty response")
+    try:
+        return json.loads(stripped)
+    except json.JSONDecodeError:
+        pass
+    fence = stripped.find("```")
+    while fence != -1:
+        newline = stripped.find("\n", fence + 3)
+        end = stripped.find("```", newline + 1) if newline != -1 else -1
+        if end == -1:
+            break
+        block = stripped[newline + 1:end].strip()
+        if block:
+            try:
+                return json.loads(block)
+            except json.JSONDecodeError:
+                pass
+        fence = stripped.find("```", end + 3)
+    for opener, closer in (("{", "}"), ("[", "]")):
+        start = stripped.find(opener)
+        stop = stripped.rfind(closer)
+        if start != -1 and stop > start:
+            try:
+                return json.loads(stripped[start:stop + 1])
+            except json.JSONDecodeError:
+                pass
+    raise ValueError("response did not contain valid JSON")
+
+
+def ask_readonly_json(
+    cli: str,
+    prompt: str,
+    *,
+    model: str = "",
+    repo_root: Path | None = None,
+    runner: Runner | None = None,
+    timeout: int = 180,
+) -> Any:
+    """Run a read-only `codex` or `agy` CLI in an empty temp dir with masked JSON prompt only."""
+    chosen_cli = cli.strip().lower()
+    if _resolve_cli(chosen_cli, allowed=WORD_AUTO_CLIS) is None:
+        raise RuntimeError(f"CLI {chosen_cli!r} is not on PATH")
+    work_dir = (repo_root or Path(__file__).resolve().parents[2]).resolve()
+    chosen_model = model.strip() or _mid_tier_model(chosen_cli, work_dir)
+    child_env = {k: v for k, v in os.environ.items() if k != "TYPESAFE_API_KEY"} | {_RUNNING_ENV: "1"}
+    run = runner or _default_runner
+    with tempfile.TemporaryDirectory(prefix="anchorwiki-ro-") as empty_dir:
+        if chosen_cli == "codex":
+            argv = [
+                "codex",
+                "exec",
+                "--sandbox",
+                "read-only",
+                "--skip-git-repo-check",
+                "--ephemeral",
+                "-m",
+                chosen_model,
+                "-C",
+                empty_dir,
+                "-",
+            ]
+            stdin_text = prompt
+        else:
+            argv = ["agy", "--sandbox", "--model", chosen_model, "-p", prompt]
+            stdin_text = ""
+        rc, out, err = run(argv, stdin_text, child_env, empty_dir, timeout)
+    if rc != 0:
+        detail = " ".join((err or out).split())[:300]
+        raise RuntimeError(f"{chosen_cli} exited {rc}: {detail}")
+    return _extract_json(out)
 
 
 def _default_runner(argv: list[str], stdin_text: str, env: dict[str, str], cwd: str, timeout: int) -> tuple[int, str, str]:
@@ -314,9 +403,9 @@ def run_auto_repair(
     kb_resolved = Path(kb_dir).resolve()
     chosen_model = model.strip() or _mid_tier_model(chosen, work_dir)
     prompt = build_repair_prompt(kb_resolved, stale=stale, fillable_gaps=fillable_gaps, waiting_words=waiting_words)
-    argv, stdin_text = _build_command(chosen, chosen_model, prompt, work_dir, kb_resolved, source_roots)
-    child_env = {**os.environ, _RUNNING_ENV: "1"}
+    child_env = {k: v for k, v in os.environ.items() if k != "TYPESAFE_API_KEY"} | {_RUNNING_ENV: "1"}
     run = runner or _default_runner
+    argv, stdin_text = _build_command(chosen, chosen_model, prompt, work_dir, kb_resolved, source_roots)
     rc, out, err = run(argv, stdin_text, child_env, str(work_dir), timeout)
     detail = " ".join((err if rc != 0 else out).split())[:300]
     return AutoRepairResult(
@@ -334,6 +423,8 @@ __all__ = [
     "AutoRepairConfig",
     "AutoRepairResult",
     "VALID_CLIS",
+    "WORD_AUTO_CLIS",
+    "ask_readonly_json",
     "auto_repair_config",
     "build_repair_prompt",
     "is_auto_repair_enabled",

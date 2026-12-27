@@ -6,6 +6,7 @@ an older program must open a newer wiki: it is named, with the place where it wo
 
 from __future__ import annotations
 
+import difflib
 from collections.abc import Mapping
 from dataclasses import fields
 from pathlib import Path
@@ -110,10 +111,19 @@ _BY_SOURCE = ("fallback_ok", "own_reader")  # tables whose keys are names of sou
 _SETTINGS = _TOP - {"kb", "personal_data", "values", *_BY_SOURCE}  # the keys above the first table that are no tables
 
 
+_TABLES = ("kb", "personal_data", "values", "fallback_ok", "own_reader")
+
+
+def _unknown_table(key: str) -> str:
+    close = difflib.get_close_matches(key, _TABLES, n=1, cutoff=0.6)
+    hint = f"; did you mean [{close[0]}]?" if close else ""
+    return f"[{_name(key)}] is a table that this version does not read{hint}"
+
+
 def _unread(data: Mapping[str, Any]) -> tuple[str, ...]:
     """One sentence for each key, of the file or of one of its tables, that is not read where it stands."""
     others = {key: value for key, value in data.items() if key not in _TOP}
-    found = [f"[{_name(key)}] is a table that this version does not read" if isinstance(value, Mapping) else _stray(key, _ABOVE)
+    found = [_unknown_table(key) if isinstance(value, Mapping) else _stray(key, _ABOVE)
              for key, value in others.items()]
     personal = data.get("personal_data", {})
     tables = [("[kb]", data.get("kb"), _BELOW_KB), ("[personal_data]", personal, frozenset({"patterns", "allowed"}))]

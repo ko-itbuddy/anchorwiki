@@ -101,6 +101,80 @@ def jev_of_this_user(
     return JevChooser(key), ""
 
 
+def _read_chooser_cfg() -> tuple[dict[str, Any] | None, str]:
+    file = settings_dir() / SETTING
+    try:
+        if not (only_mine(file) and only_mine(file.parent)):
+            return None, f"others can write to {file} or its folder, so it does not count and nothing was sent"
+        return tomllib.loads(file.read_text(encoding="utf-8")), ""
+    except FileNotFoundError:
+        return None, ""
+    except (OSError, ValueError):
+        return None, f"{file} cannot be read, so nothing was sent"
+
+
+def cli_chooser_of_this_user(
+    visibility: Callable[[], str],
+    *,
+    names: Sequence[str] = (),
+    places: Sequence[str] = (),
+    explicit_cli: str = "",
+    explicit_model: str = "",
+) -> tuple[tuple[str, str] | None, str]:
+    """Gate read-only `codex`/`agy` keyword automation with opt-in, privacy, and `deny_kbs` checks."""
+    file = settings_dir() / SETTING
+    cfg, err = _read_chooser_cfg()
+    if err:
+        return None, err
+    if cfg is not None:
+        deny_kbs = _string_list(cfg.get("deny_kbs"))
+        if deny_kbs is None:
+            return None, f"{file} has an invalid deny_kbs list, so nothing was sent"
+        if deny_kbs and _matches(deny_kbs, (*names, *places)):
+            return None, f"automated keyword CLI excluded by deny_kbs in {file}, so nothing was sent"
+    chosen = explicit_cli.strip().lower()
+    model = explicit_model.strip()
+    if chosen:
+        if chosen not in ("codex", "agy"):
+            return None, f"unsupported keyword CLI {chosen!r}"
+        return (chosen, model), ""
+    if cfg is None:
+        return None, ""
+    raw_cli = cfg.get("auto_cli")
+    if raw_cli is None:
+        return None, ""
+    if not isinstance(raw_cli, str) or raw_cli.strip().lower() not in ("codex", "agy"):
+        return None, f"{file} has an invalid auto_cli value, so nothing was sent"
+    chosen = raw_cli.strip().lower()
+    raw_model = cfg.get("auto_model", "")
+    if not isinstance(raw_model, str):
+        return None, f"{file} has an invalid auto_model value, so nothing was sent"
+    model = model or raw_model.strip()
+    allow_private = cfg.get("allow_private", False)
+    if not isinstance(allow_private, bool):
+        return None, f"{file} has an invalid allow_private value, so nothing was sent"
+    allow_kbs = _string_list(cfg.get("allow_kbs"))
+    if allow_kbs is None:
+        return None, f"{file} has an invalid allow_kbs list, so nothing was sent"
+    if visibility() != PUBLIC and not (allow_private or (allow_kbs and _matches(allow_kbs, names))):
+        return (
+            None,
+            "auto_cli is set, but this knowledge base is not public "
+            "(set allow_private = true or allow_kbs in keyword-chooser.toml to opt in), so nothing was sent",
+        )
+    return (chosen, model), ""
+
+
+def word_auto_enabled() -> bool:
+    """True when user-local `keyword-chooser.toml` turns on Jev or an automated keyword CLI."""
+    cfg, _ = _read_chooser_cfg()
+    if cfg is None:
+        return False
+    raw_cli = cfg.get("auto_cli")
+    has_cli = isinstance(raw_cli, str) and raw_cli.strip().lower() in ("codex", "agy")
+    return cfg.get("use") == "jev" or has_cli
+
+
 class JevChooser:
     name = "Jev"
     most_options = 254  # and "none"

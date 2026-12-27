@@ -323,6 +323,16 @@ class TestTheDefaultLog(LogThere):
         self.told()
         self.run_as(0, "add", "done", "[shop] x", "--kb", str(self.theirs))
 
+    def test_without_default_log_the_refusal_mentions_apart_add(self) -> None:
+        from kagkit.adapters.own_log import OwnLog
+
+        self.told(typed="y\nn\n", expected=4)
+        self.run_as(0, "--pack", "packs/work-log", "--kb", str(self.theirs), "--name", "shop-log", "--visibility", "private", command=init)
+        with mock.patch("scripts.log.read_own_log", return_value=OwnLog()):
+            out = self.run_as(4, "add", "done", "[shop] x", "--kb", str(self.theirs))
+        self.assertIn("There is no default log yet, so this makes it the default for every folder", out)
+        self.assertIn("apart add '<folder>' --name shop-log", out)
+
     def test_the_default_moves_only_with_its_own_option(self) -> None:
         self.told()
         out = self.told("--as-default", typed="y\n")  # the remotes were agreed to already

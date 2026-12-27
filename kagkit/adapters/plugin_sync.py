@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
@@ -31,7 +33,7 @@ _DETECTABLE_TOOLS: tuple[tuple[str, str], ...] = (
     ("Codex", "codex"),
     ("Gemini CLI", "gemini"),
 )
-_TAKEN_OUT_FIRST = frozenset({"Antigravity", "Codex"})  # their update takes the installed plugin out before it adds the new one
+_TAKEN_OUT_FIRST = frozenset({"Antigravity", "Codex", "Gemini CLI"})  # their update takes the installed plugin out before it adds the new one
 _TIMEOUT_SECONDS = 60
 
 Runner = Callable[[list[str]], tuple[int, str, str]]
@@ -143,14 +145,16 @@ def plugin_commands(tool: str, bundle_dir: Path, *, resolve: Callable[[str], str
     if tool == "Codex":
         exe = resolve("codex") or "codex"
         return [
-            ([exe, "plugin", "marketplace", "upgrade", _MARKETPLACE], False),
+            ([exe, "plugin", "marketplace", "remove", _MARKETPLACE], True),
+            ([exe, "plugin", "marketplace", "add", str(bundle_dir)], False),
             ([exe, "plugin", "remove", _QUALIFIED], True),
-            ([exe, "plugin", "add", _QUALIFIED], False),
+            ([exe, "plugin", "add", "--enable", "hooks", _QUALIFIED], False),
         ]
     if tool == "Gemini CLI":
         exe = resolve("gemini") or "gemini"
         return [
-            ([exe, "extensions", "update", _PLUGIN_ID], False),
+            ([exe, "extensions", "uninstall", _PLUGIN_ID], True),
+            ([exe, "extensions", "install", str(bundle_dir), "--consent", "--skip-settings"], False),
         ]
     return []
 
@@ -173,7 +177,7 @@ def _tool_home_exists(tool: str, home: Path | None = None, env: Mapping[str, str
         return base.is_dir()
     if tool == "Gemini CLI":
         gemini_dir = Path(e["GEMINI_CLI_HOME"]) / ".gemini" if e.get("GEMINI_CLI_HOME") else h / ".gemini"
-        return (gemini_dir / "extensions").is_dir() or (gemini_dir / "settings.json").is_file()
+        return (gemini_dir / "extensions").is_dir()
     return False
 
 
@@ -227,7 +231,7 @@ def plugin_install_commands(tool: str, bundle_dir: Path, *, resolve: Callable[[s
         ]
     if tool == "Gemini CLI":
         exe = resolve("gemini") or "gemini"
-        return [([exe, "extensions", "install", str(bundle_dir), "--consent"], False)]
+        return [([exe, "extensions", "install", str(bundle_dir), "--consent", "--skip-settings"], False)]
     return []
 
 
@@ -318,6 +322,41 @@ def _replace(tool: str, path: Path, steps: list[tuple[list[str], bool]], runner:
         return why
 
 
+def _update_gemini_local_dir(target_dir: Path, bundle_dir: Path) -> str:
+    """Atomically replace a local-path Gemini CLI extension dir (avoids Gemini CLI non-TTY hang)."""
+    if target_dir.is_symlink() or target_dir.parent.is_symlink():
+        return "refusing symlink in Gemini CLI extension directory"
+    install_meta = target_dir / ".gemini-extension-install.json"
+    if not install_meta.is_file() or install_meta.is_symlink():
+        return "Gemini CLI extension is not a local-path install"
+    stage_dir = target_dir.parent / f".stage-{_PLUGIN_ID}-{os.getpid()}"
+    backup_dir = target_dir.parent / f".old-{_PLUGIN_ID}-{os.getpid()}"
+    if stage_dir.exists():
+        shutil.rmtree(stage_dir)
+    if backup_dir.exists():
+        shutil.rmtree(backup_dir)
+    try:
+        shutil.copytree(bundle_dir, stage_dir, symlinks=False)
+        (stage_dir / ".gemini-extension-install.json").write_text(
+            json.dumps({"source": str(bundle_dir), "type": "local"}, indent=2) + "\n",
+            encoding="utf-8",
+        )
+        os.replace(target_dir, backup_dir)
+        try:
+            os.replace(stage_dir, target_dir)
+        except OSError:
+            if backup_dir.exists() and not target_dir.exists():
+                os.replace(backup_dir, target_dir)
+            raise
+        if backup_dir.exists():
+            shutil.rmtree(backup_dir, ignore_errors=True)
+    except (OSError, shutil.Error) as exc:
+        if stage_dir.exists():
+            shutil.rmtree(stage_dir, ignore_errors=True)
+        return str(exc)
+    return ""
+
+
 def _sync_one(
     tool: str,
     path: Path,
@@ -329,12 +368,29 @@ def _sync_one(
     resolve: Callable[[str], str | None],
     runner: Runner,
     done_status: str = "updated",
+    bundle_dir: Path | None = None,
+    has_tty: bool | None = None,
 ) -> PluginSyncResult:
     display = tuple(_format_cmd(argv) for argv, _ in steps)
     if not steps:
         return PluginSyncResult(tool, path, ver, "manual", (), f"update {tool} plugin manually")
     if dry_run or not interactive:
         return PluginSyncResult(tool, path, ver, "manual", display, "dry-run" if dry_run else "run in a terminal")
+    is_tty = sys.stdin.isatty() if has_tty is None else has_tty
+    if tool == "Gemini CLI" and done_status == "updated" and path.is_dir() and (path / ".gemini-extension-install.json").is_file() and bundle_dir is not None and runner is _default_runner:
+        why = _update_gemini_local_dir(path, bundle_dir)
+        if why:
+            return PluginSyncResult(tool, path, ver, "failed", display, why)
+        return PluginSyncResult(tool, path, ver, done_status, display)
+    if tool == "Gemini CLI" and done_status == "installed" and not is_tty and runner is _default_runner:
+        return PluginSyncResult(
+            tool,
+            path,
+            ver,
+            "manual",
+            display,
+            "Gemini CLI requires an interactive terminal window to confirm first-time install",
+        )
     cli_name = Path(steps[0][0][0]).name
     if resolve(cli_name) is None:
         return PluginSyncResult(tool, path, ver, "manual", display, f"`{cli_name}` not found on PATH")
@@ -399,7 +455,10 @@ def sync_installed_plugins(
     if not targets and not missing:
         return []
     run = runner or _default_runner
-    needs_persistent = not dry_run and interactive and any(tool in _MARKETPLACE_BUNDLE_TOOLS for tool in missing)
+    needs_persistent = not dry_run and interactive and (
+        any(tool in _MARKETPLACE_BUNDLE_TOOLS for tool in missing)
+        or any(tool in _MARKETPLACE_BUNDLE_TOOLS for tool, _, _ in targets)
+    )
     needs_temp = not dry_run and interactive and not needs_persistent and (
         any(tool in _LOCAL_BUNDLE_TOOLS for tool, _, _ in targets)
         or any(tool in _LOCAL_BUNDLE_TOOLS for tool in missing)
@@ -422,7 +481,7 @@ def sync_installed_plugins(
                 continue
             steps = plugin_commands(tool, bundle_dir, resolve=resolve)
             results.append(
-                _sync_one(tool, path, ver, steps, dry_run=dry_run, interactive=interactive, resolve=resolve, runner=run)
+                _sync_one(tool, path, ver, steps, dry_run=dry_run, interactive=interactive, resolve=resolve, runner=run, bundle_dir=bundle_dir)
             )
         for tool in missing:
             if unstaged:
@@ -440,6 +499,7 @@ def sync_installed_plugins(
                     resolve=resolve,
                     runner=run,
                     done_status="installed",
+                    bundle_dir=bundle_dir,
                 )
             )
         return results

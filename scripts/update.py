@@ -59,6 +59,7 @@ stop_if_too_old("update", packages=True)  # before an import that such a Python 
 from kagkit.adapters import parser_packages  # noqa: E402
 from kagkit.adapters.ai_session import session_here  # noqa: E402
 from kagkit.adapters.auto_repair import VALID_CLIS, auto_repair_config, list_auto_repair, run_auto_repair, set_auto_repair  # noqa: E402
+from kagkit.adapters.chooser.jev import word_auto_enabled  # noqa: E402
 from kagkit.adapters.grouper.child import TIME_LIMIT, ChildRun  # noqa: E402
 from kagkit.adapters.lsp.pool import LocalServers  # noqa: E402
 from kagkit.adapters.system.on_path import on_path  # noqa: E402
@@ -853,7 +854,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--let-documents-go", action="append", default=[], metavar="SOURCE", help="delete the rows of its documents that are gone, however many")
     parser.add_argument(
         "--repair", default=None, choices=VALID_CLIS, metavar="CLI",
-        help="run mid-tier local CLI repair (claude only in 0.9.0; codex is deferred until it can be bound strictly to anc) after update when stale evidence, fillable gaps, or waiting words remain (zero API keys)",
+        help="run mid-tier local CLI repair (claude only; codex is deferred until it can be bound strictly to anc) after update when stale evidence, fillable gaps, or waiting words remain (zero API keys)",
     )
     parser.add_argument("--repair-model", default="", metavar="MODEL", help="override mid-tier model for --repair")
     parser.add_argument("--repair-auto", choices=("on", "off", "list"), default=None, help="manage local opt-in auto-repair.toml for this KB")
@@ -885,6 +886,13 @@ def main(argv: list[str] | None = None) -> int:
         close_snapshots()
         return _with_parsers(list(sys.argv[1:] if argv is None else argv))
     if not update.emptied and not any(f.step == "fetch" for f in update.failures):
+        if word_auto_enabled() and update.waiting_words > 0:
+            from scripts.words import auto_keywords
+
+            ok, summary = auto_keywords(ctx)
+            print(f"[words] {summary}", flush=True)
+            if ok:
+                update.stale, update.fillable_gaps, update.waiting_words = _repair_counts(ctx, update)
         repair_code = _maybe_repair(ctx, update, args.repair, args.repair_model)
         if code == 0 and repair_code != 0:
             return repair_code

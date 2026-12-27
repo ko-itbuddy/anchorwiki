@@ -295,7 +295,18 @@ def _open(kb: str | None, asks: bool = False, makes: bool = False) -> KBContext:
     mine = settings_of(ctx)
     if remotes.names and not read_own_log().agreed_to(Path(ctx.kb_dir), remotes.mark):
         again = _command(None, "apart", "add", mine.folders[0], "--name", mine.name) if isinstance(mine, ApartLog) else _command(str(ctx.kb_dir), "init")
-        alone = "" if isinstance(mine, ApartLog) or own.of(Path(ctx.kb_dir)) or not own.kb else f"The yes is for this log alone, and your default log stays {own.kb}. "
+        alone = (
+            ""
+            if isinstance(mine, ApartLog) or own.of(Path(ctx.kb_dir))
+            else (
+                f"The yes is for this log alone, and your default log stays {own.kb}. "
+                if own.kb
+                else (
+                    f"There is no default log yet, so this makes it the default for every folder; "
+                    f"to keep it only for one project folder, use {_command(str(ctx.kb_dir), 'apart', 'add', '<folder>', '--name', ctx.cfg.identity.name or NAME)}. "
+                )
+            )
+        )
         raise AskAPerson(
             f"{ctx.kb_dir} lies in a git repository with a remote ({spelled(', '.join(remotes.names))}), and whoever reads that reads the log. "
             f"{alone}Ask the user to say yes to it themselves in a terminal window{in_powershell(str(ctx.kb_dir))}: {again}")

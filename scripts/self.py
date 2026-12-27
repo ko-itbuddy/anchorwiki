@@ -1,7 +1,7 @@
 """CLI: uv run scripts/self.py ...   (short: anc self ...) — the program itself, when install.sh installed it.
 
   anc self                  the version, its folder, and whether it updates by itself
-  anc self update           installs the latest published version, and syncs installed plugins in a terminal
+  anc self update           installs the latest published version, and syncs AI tool plugins
   anc self update --no-plugins   updates only the CLI without syncing AI tool plugins
   anc self plugins [--dry-run] [--all] [--only-installed] [--yes]   installs or syncs AI tool plugins, instructions, and skills
   anc self auto on|off      lets it do that by itself; off until you turn it on in a terminal
@@ -202,7 +202,7 @@ def _update(home: Path, automatic: bool, *, sync_plugins: bool = True) -> str:
                 extra.append(f"ok refreshed pre-push hook in {len(refreshed)} wiki(s)")
         except (OSError, ValueError) as exc:
             extra.append(f"note could not refresh pre-push hooks: {exc}")
-        if not automatic and sync_plugins and somebody_there() and somebody_sees():
+        if not automatic and sync_plugins:
             extra.extend(_format_plugin_results(sync_installed_plugins(
                 home / "versions" / latest,
                 target_version=latest,
