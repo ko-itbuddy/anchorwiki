@@ -6,7 +6,7 @@
 
 AI 에이전트는 대화가 초기화되거나 요약될 때마다 어제 정한 결정을 잊고, 비슷한 이름을 추측으로 이어 틀린 답을 내며, 같은 실수로 밤새 토큰을 태웁니다. 사람이 관리하는 위키는 다음 날부터 낡고, 클라우드 AI 코드 위키에는 사내 비공개 저장소를 올리기 어렵습니다.
 
-**AnchorWiki**는 **내 컴퓨터 안에서 정적 분석으로 여러 저장소의 코드·문서·티켓·화면·작업 일지를 하나로 잇고, 모든 답에 `파일:줄 번호·커밋 해시`를 걸어 주는 로컬 KAG(지식 증강 생성) 지식 베이스**입니다. 서버도, 벡터 DB도, 별도 API 키도 없습니다. 확인되지 않은 말에는 반드시 `미확인`이라고 적습니다.
+**AnchorWiki**는 **내 컴퓨터 안에서 정적 분석으로 여러 저장소의 코드·문서·티켓·화면·작업 일지를 하나로 잇고, 모든 답에 `파일:줄 번호·커밋 해시`를 걸어 주는 로컬 KAG(지식 증강 생성) 지식 베이스**입니다. 서버도, 벡터 DB도, 필수 API 키도 없습니다(공개 위키에서 일상어를 키워드로 자동 분류할 때만 저비용 선택형 Jev API를 켤 수 있습니다). 확인되지 않은 말에는 반드시 `미확인`이라고 적습니다.
 
 ## 60초 시작 — AI 플러그인으로 바로 쓰기 (권장)
 
@@ -111,6 +111,7 @@ anc link add rule.refund_api team-docs rule.refund_policy --rel refers_to
 - **추측 금지 & 변경 즉시 감지(`4b`):** 이름이 비슷하다고 잇지 않고 못 이은 곳은 `gap`으로 남깁니다(환각 방지 그라운딩). 원본이 바뀌면 AI 호출 0회로 SHA-256을 대조해 정적 드리프트 감지(Static Drift Detection)로 옛 내용과 지금 내용을 나란히 보여 줍니다.
 - **위키 간 연결 (`anc link`):** 상대 위키 원문을 복사하지 않고 고유 `kb.id`로 `refers_to`/`same_as` 연결을 관리하며, `C20_links`가 `same`·`changed`·`gone`·`unchecked` 상태를 감시합니다. GitHub·GitLab·사내 Git이 섞이거나 이름이 겹쳐도 `--as <별칭>`으로 충돌 없이 잇습니다.
 - **외부 도구 & 보안 경계:** Figma·Confluence·Jira를 함께 잇습니다. AnchorWiki 프로그램 자체는 코드를 외부로 보내지 않으며, AI 에이전트로 질문할 때만 읽은 내용이 그 AI 제공사 약관을 따라 전송됩니다.
+- **선택형 키워드 분류기 (Jev, 기본 꺼짐):** 색인·조회·영향 추적·변경 감지·점검은 모두 API 키 없이 로컬에서 끝납니다. **공개(`public`) 위키**의 키워드 매핑(`anc words --ask`)만 토큰 비용을 줄이도록 저비용 [Jev 분류기](docs/reference.md#선택형-키워드-분류기-jev)를 선택해 켤 수 있습니다(이름의 단어와 키워드 이름만 전송, 코드·경로·본문 제외, 비공개 위키는 자동 차단).
 
 ## 핵심 2 · 틀린 길로 밤새지 않는 자가 발전 루프 (`anc log`)
 
@@ -152,7 +153,7 @@ anc log share <id> --to @team-lessons
 
 1. [팀 지식 베이스 시작하기](docs/guide/start-a-team-kb.md) · 2. [저장소 연결·지도 그리기](docs/guide/connect-repositories.md) · 3. [빈 곳 채우기](docs/guide/fill-gaps.md) · 4. [물어보기](docs/guide/ask.md) · 5. [바뀐 뒤에 맞추기](docs/guide/update.md)
 6. [답에 붙는 표시 읽기](docs/guide/badges.md) · 7. [다른 도구에서 옮겨 오기](docs/guide/import-items.md) · 8. [위키 나누기 vs 하나로 묶기](docs/guide/one-wiki-or-many.md)
-9. [작업 일지와 교훈](docs/work-log.md) · 10. [회사 환경·Git 서비스별 보안 설정](docs/guide/company-security.md) · 11. [대용량 파일·클라우드 저장소 (git-annex · S3 · NCP · Drive)](docs/guide/large-files.md)
+9. [작업 일지와 교훈](docs/work-log.md) · 10. [회사 환경·Git 서비스별 보안 설정](docs/guide/company-security.md) · 11. [대용량 파일·클라우드 저장소 (git-annex · S3 · NCP · Drive)](docs/guide/large-files.md) · 12. [스킬·훅 동작과 실전 프롬프트 가이드](docs/guide/hooks-and-prompts.md)
 
 더 자세한 규격: [자세한 설정](docs/reference.md) · [아키텍처](docs/architecture.md) · [RAG vs CAG vs KAG](docs/rag-vs-cag-vs-kag.md) · [변경 기록](https://github.com/ko-itbuddy/anchorwiki/blob/main/CHANGELOG.md) · [기여하기](CONTRIBUTING.md)
 

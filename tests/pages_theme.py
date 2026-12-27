@@ -29,6 +29,7 @@ KO_NAV: tuple[tuple[str, tuple[tuple[str, str], ...]], ...] = (
         ("프로젝트별 vs 통합 위키", "docs/guide/one-wiki-or-many.html"),
         ("회사·Git 서비스별 보안 설정", "docs/guide/company-security.html"),
         ("대용량 파일 (git-annex·S3·NCP·Drive)", "docs/guide/large-files.html"),
+        ("스킬·훅 동작과 프롬프트 가이드", "docs/guide/hooks-and-prompts.html"),
         ("다른 도구에서 옮겨 오기", "docs/guide/import-items.html"),
     )),
     ("원리와 상세 설정", (
@@ -60,6 +61,7 @@ EN_NAV: tuple[tuple[str, tuple[tuple[str, str], ...]], ...] = (
         ("One wiki or many", "docs/guide/en/one-wiki-or-many.html"),
         ("Company security by Git host", "docs/guide/en/company-security.html"),
         ("Large files (git-annex, S3, NCP, Drive)", "docs/guide/en/large-files.html"),
+        ("Hooks, skills & prompt guide", "docs/guide/en/hooks-and-prompts.html"),
         ("Import from another tool", "docs/guide/en/import-items.html"),
     )),
     ("How It Works & Reference", (
@@ -113,6 +115,7 @@ _PAIR_KO_TO_EN: dict[str, str] = {
     "docs/guide/one-wiki-or-many.html": "docs/guide/en/one-wiki-or-many.html",
     "docs/guide/company-security.html": "docs/guide/en/company-security.html",
     "docs/guide/large-files.html": "docs/guide/en/large-files.html",
+    "docs/guide/hooks-and-prompts.html": "docs/guide/en/hooks-and-prompts.html",
     "CONTRIBUTING.html": "docs/i18n/CONTRIBUTING.en.html",
     "docs/contributing/first-contribution.html": "docs/contributing/first-contribution.en.html",
     "docs/tips-for-contributors.html": "docs/i18n/tips-for-contributors.en.html",

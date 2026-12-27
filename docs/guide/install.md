@@ -27,6 +27,7 @@ anc install parsers --yes
 - 질문할 KB는 폴더 경로 또는 내 컴퓨터 KB 목록(`anc peers list`)의 이름으로 말합니다.
 - 에이전트가 `trust`를 실행하라고 하면, 출력된 명령을 터미널에 직접 붙여 넣어 확인하세요. 허락은 사람만 합니다.
 - 플러그인을 지웠다가 다시 설치해도 KB와 작업 일지(`@work`)는 그대로 남습니다.
+- 설치 뒤 자동으로 돌아가는 4개 훅·14개 스킬과 실전 질문 예시는 [스킬·훅 동작과 실전 프롬프트 가이드](hooks-and-prompts.md)에 있습니다.
 - 위키를 만들고 고칠 때는 [AnchorWiki 폴더에서 AI 도구를 바로 열 수](open-ai.md) 있습니다.
 
 ---
@@ -104,8 +105,12 @@ anc self auto off
 
 ## 지우기
 
-```bash
-anc self uninstall
+**사용자 위키(KB)·작업 일지(`@work`)·GitHub 저장소 자료는 어떤 옵션으로도 절대 삭제하지 않습니다.**
+
+```sh
+anc self uninstall --dry-run   # 지워질 항목과 보존 항목을 먼저 미리 보기
+anc self uninstall             # 프로그램, anc 명령, AI 도구 플러그인·훅 제거
+anc self uninstall --all       # 위 항목 + 캐시, 언어 서버, 설정 폴더까지 제거
 ```
 
-프로그램과 `anc` 명령을 지웁니다. 지식 베이스, 설정(`~/.config/anchorwiki`), 임시 파일, 언어 서버는 남습니다. 언어 서버도 지우려면 `anc uninstall all`을 먼저 실행하세요. 프로그램 폴더 안에 직접 만든 파일이 있으면 그 버전의 폴더는 지우지 않고 어디인지 알려 줍니다.
+필요한 것만 고르려면 `--cache`, `--lsp`, `--config`, `--no-plugins`, `--yes`를 조합합니다. 비대화형 환경에서는 확인 없이 지우지 않도록 `--yes`가 필요하며, 다른 `anc` 명령이 실행 중이면(`commands.lock`) 거부하고 남은 항목과 수동 삭제 명령을 안내합니다. 프로그램 폴더 안에 직접 만든 파일이 있으면 그 버전의 폴더는 지우지 않고 어디인지 알려 줍니다.

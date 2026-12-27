@@ -120,7 +120,7 @@ Erfasst Korrekturen und wiederholte Fehler automatisch, erlaubt keine Selbstfrei
 
 1. [Team-KB starten](../guide/en/start-a-team-kb.md) · 2. [Repos & Map](../guide/en/connect-repositories.md) · 3. [Lücken füllen](../guide/en/fill-gaps.md) · 4. [Fragen stellen](../guide/en/ask.md) · 5. [Nach Änderungen abgleichen](../guide/en/update.md)
 6. [Markierungen lesen](../guide/en/badges.md) · 7. [Andere KB importieren](../guide/en/import-items.md) · 8. [Ein Wiki oder mehrere](../guide/en/one-wiki-or-many.md)
-9. [Protokoll & Lehren](../guide/en/work-log.md) · 10. [Firmensicherheit nach Git-Host](../guide/en/company-security.md) · 11. [Große Dateien (git-annex, S3, NCP, Drive)](../guide/en/large-files.md)
+9. [Protokoll & Lehren](../guide/en/work-log.md) · 10. [Firmensicherheit nach Git-Host](../guide/en/company-security.md) · 11. [Große Dateien (git-annex, S3, NCP, Drive)](../guide/en/large-files.md) · 12. [Hooks, Skills & Prompt-Guide (EN)](../guide/en/hooks-and-prompts.md)
 
 <details>
 <summary><b>Voraussetzungen, Sprachserver & Prüfumfang</b></summary>

@@ -27,6 +27,7 @@ anc install parsers --yes
 - Refer to a KB by its folder path or its local name from `anc peers list`.
 - Whenever an agent asks for `trust`, paste the printed command into your own terminal. Only a person approves trust.
 - Removing or reinstalling the plugin leaves your knowledge bases and `@work` log untouched.
+- For the 4 automatic hooks, 14 skills, and copy-paste prompts, see [How Hooks & Skills Work — Practical Prompt Guide](hooks-and-prompts.md).
 - To make and change wikis, you can [open an AI tool in the folder of AnchorWiki](open-ai.md).
 
 ---
@@ -104,8 +105,12 @@ If you installed with `git clone` or as a plugin, `anc self` changes nothing. A 
 
 ## Uninstall
 
-```bash
-anc self uninstall
+**Your knowledge bases (KBs), work logs (`@work`), and GitHub repositories are never deleted under any flag.**
+
+```sh
+anc self uninstall --dry-run   # preview what will be removed and what stays safe
+anc self uninstall             # remove program, anc command, and AI tool plugins/hooks
+anc self uninstall --all       # also remove cache, language servers, and settings
 ```
 
-This deletes the program and the command `anc`. Knowledge bases, settings (`~/.config/anchorwiki`), temporary files and language servers stay. To delete the language servers as well, run `anc uninstall all` first. If you made files of your own inside the folder of the program, that version's folder is kept and you are told where it is.
+Pick specific parts with `--cache`, `--lsp`, `--config`, `--no-plugins`, or `--yes`. Non-interactive runs require `--yes`, and active `commands.lock` prevents removal while printing leftover items and manual cleanup commands. If you made files of your own inside the program folder, that version's folder is kept and you are told where it is.

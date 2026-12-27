@@ -120,7 +120,7 @@ Registra correcciones y fallos repetidos automáticamente, impide la autoaprobac
 
 1. [Iniciar KB de equipo](../guide/en/start-a-team-kb.md) · 2. [Conectar repos y mapa](../guide/en/connect-repositories.md) · 3. [Rellenar huecos](../guide/en/fill-gaps.md) · 4. [Preguntar](../guide/en/ask.md) · 5. [Ponerse al día](../guide/en/update.md)
 6. [Leer etiquetas](../guide/en/badges.md) · 7. [Importar otra KB](../guide/en/import-items.md) · 8. [Una wiki o varias](../guide/en/one-wiki-or-many.md)
-9. [Registro y lecciones](../guide/en/work-log.md) · 10. [Seguridad por host Git](../guide/en/company-security.md) · 11. [Archivos grandes (git-annex, S3, NCP, Drive)](../guide/en/large-files.md)
+9. [Registro y lecciones](../guide/en/work-log.md) · 10. [Seguridad por host Git](../guide/en/company-security.md) · 11. [Archivos grandes (git-annex, S3, NCP, Drive)](../guide/en/large-files.md) · 12. [Hooks, skills y guía de prompts (EN)](../guide/en/hooks-and-prompts.md)
 
 <details>
 <summary><b>Requisitos, servidores de lenguaje y alcance verificado</b></summary>

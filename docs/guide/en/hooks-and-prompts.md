@@ -1,0 +1,94 @@
+# How Hooks & Skills Work — Practical Prompt Guide
+
+When you install the AnchorWiki plugin in Claude Code, Codex CLI, Antigravity, or Gemini CLI, **14 skills** and **4 automatic hooks** wire into your agent automatically. This guide explains what runs behind the scenes and how to prompt AnchorWiki for accurate answers with minimal tokens.
+
+## 1. What Runs Automatically After Installing the Plugin
+
+```mermaid
+flowchart LR
+  U["Your prompt"] --> H1["SessionStart<br/>(session_start.py)"]
+  U --> H2["Prompt hook<br/>(skill_hint.py)"]
+  H2 --> A["AI agent<br/>+ matching skill"]
+  A --> H3["Tool guard hook<br/>(guard.py / plugin_guard.py)"]
+  H3 --> C["anc command<br/>(local SQLite · dumps/*.sql)"]
+  C --> P["Before git push<br/>pre-push hook (push_check.py)"]
+```
+
+| Hook | When it runs | What it does | Safety & cost |
+|---|---|---|---|
+| **Startup notice** (`session_start.py`) | Once per session start | Reports up to 10 local wiki names, plugin version drift, and local news | Read-only · 0 network · 0 subprocesses · fail-open |
+| **Skill & lesson hint** (`skill_hint.py`) | On every prompt (`UserPromptSubmit` / `BeforeAgent` / `PreInvocation`) | Matches `triggers.toml` to suggest at most one skill; if a work log exists and your message corrects work, reminds the agent to store the lesson now | Writes nothing · never blocks · skips pastes over 2,000 chars |
+| **Tool guard** (`guard.py` / `plugin_guard.py`) | Before file edits or shell commands | Blocks direct writes to `dumps/*.sql` / `kb.db`, agent-side `anc trust`, `git push --no-verify`, and edits to protected settings | Enforces single-gateway and human-only trust rules (approve once under `/hooks` in Codex CLI) |
+| **Public push check** (`push_check.py`) | Before `git push` in a wiki repo | Blocks pushing a non-`public` wiki to a public remote | Installed by `anc init` / `anc update`; leaves foreign hooks intact |
+
+> **Why hooks matter:** You do not have to paste "never edit SQL dumps directly" or "check lessons first" into every prompt. Hooks handle the guardrails and routing so you can focus on questions and decisions.
+
+## 2. The 14 Installed Skills (Triggered by Everyday Language)
+
+| Area | Skill | Everyday phrases that trigger it |
+|---|---|---|
+| **Ask & trace** | `ask` | "where is this handled?", "what's the evidence?", "last week's decisions", "if this value is empty" |
+| **Build & ingest** | `add-source` | "create a wiki", "add this repo", "split this part out" |
+| | `map` | "fill the map", "is everything connected?", "which screen calls this API?" |
+| | `new-pack` | "create a new domain pack" |
+| **Connectors** | `figma-read` | "read this figma", "import figma" |
+| | `confluence-read` | "read confluence page" |
+| | `jira-read` | "sync jira ticket" |
+| **Maintain** | `record` | "record this fact", "note this in the wiki", "link another wiki" |
+| | `refresh` | "looks outdated", "bring up to date", "did linked items change?" |
+| | `review` | "verify these facts", "review heuristic" |
+| | `delete` | "delete this fact", "bring it back", "who deleted this?" |
+| | `build-terms` | "search misses this", "group these synonyms" |
+| **Memory & flow** | `log` | "what did I do?", "weekly report", "lessons learned for this file" |
+| | `collab-space` | "run this in another space", "hand off to another tab" |
+
+## 3. Four Prompt Habits That Save Tokens & Stop Hallucinations
+
+1. **Include exact names.** Naming a function, `table.column`, or `POST /api/...` triggers deterministic `1a`/`1b`/`1c` graph traversal instead of noisy keyword scanning.
+2. **Ask for lessons and blast radius before editing.** Checking `anc log lessons --files ...` and impact first prevents overnight rework loops.
+3. **Scope broad questions with category/exclude filters.** Asking only `code` and `decision` (or excluding `log`) keeps outputs tight.
+4. **Demand full-source proof before concluding "unused".** "Not in the wiki" is not "absent from all originals"—ask for `search_originals`.
+
+## 4. Eight Copy-Paste Prompt Templates
+
+### (1) Check impact before changing code
+```text
+I am about to change check_refund_window (or the orders table). Using the wiki, list every affected screen, API, job, and any unverified/gap path with file:line and commit hashes.
+```
+
+### (2) Trace empty/NULL values
+```text
+What breaks if orders.receiver_name is NULL? Report whether it can occur (including "unknown") with source lines, and suggest a read-only SQL query I can run myself to count affected rows.
+```
+
+### (3) Confirm something is truly unused across all originals
+```text
+Search all registered originals to verify whether legacy_discount_code still appears anywhere. Do not say "none" if any file could not be read—list what was skipped.
+```
+
+### (4) Add a repository and build the map
+```text
+Add this repository to ../team-wiki/kb as a source, draw the map, and list unlinked gaps. If trust is required, print the exact command for me to run in my terminal.
+```
+
+### (5) Narrow search scope to save tokens
+```text
+Look up refund policy only in code and decisions (--category code,decision), excluding work logs (--exclude-category log), and keep the summary brief.
+```
+
+### (6) Map everyday words to keywords (with optional Jev on public wikis)
+```text
+Some searches miss obvious synonyms. Run anc words --ask first to map deterministic matches (and Jev if enabled on this public wiki), then handle only the remaining words through review.
+```
+
+### (7) Read lessons on files before editing
+```text
+Before editing src/pay/webhook.py, show every matching lesson verbatim with its original file and line, and state in one sentence what we will do differently.
+```
+
+### (8) Capture a correction as a lesson immediately
+```text
+No, I already said payment webhooks must validate the idempotency key first. Record that lesson right now attached to src/pay/webhook.py.
+```
+
+> **Next:** See [Optional Jev keyword classifier](../../reference.md#선택형-키워드-분류기-jev) (KO) for opt-in keyword mapping setup, and [Ask questions](ask.md) for `--category`, `--quick`, and `--max-bytes`.

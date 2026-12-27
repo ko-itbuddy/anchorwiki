@@ -120,7 +120,7 @@ anc log share <id> --to @team-lessons
 
 1. [チーム KB 開始](../guide/en/start-a-team-kb.md) · 2. [リポジトリ接続・マップ](../guide/en/connect-repositories.md) · 3. [ギャップ埋め](../guide/en/fill-gaps.md) · 4. [質問する](../guide/en/ask.md) · 5. [変更後の同期](../guide/en/update.md)
 6. [バッジの読み方](../guide/en/badges.md) · 7. [他ツールから移行](../guide/en/import-items.md) · 8. [分割か統合か](../guide/en/one-wiki-or-many.md)
-9. [作業日誌と教訓](../guide/en/work-log.md) · 10. [Git サービス別セキュリティ](../guide/en/company-security.md) · 11. [大容量ファイル (git-annex・S3・NCP・Drive)](../guide/en/large-files.md)
+9. [作業日誌と教訓](../guide/en/work-log.md) · 10. [Git サービス別セキュリティ](../guide/en/company-security.md) · 11. [大容量ファイル (git-annex・S3・NCP・Drive)](../guide/en/large-files.md) · 12. [フック・スキル・プロンプトガイド（英語）](../guide/en/hooks-and-prompts.md)
 
 <details>
 <summary><b>必要環境・言語サーバー・検証範囲</b></summary>

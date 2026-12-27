@@ -120,7 +120,7 @@ anc log share <id> --to @team-lessons
 
 1. [启动团队知识库](../guide/en/start-a-team-kb.md) · 2. [连接仓库并绘地图](../guide/en/connect-repositories.md) · 3. [填补缺口](../guide/en/fill-gaps.md) · 4. [提问与影响追踪](../guide/en/ask.md) · 5. [变更后同步](../guide/en/update.md)
 6. [解读可信度标记](../guide/en/badges.md) · 7. [迁移其他工具知识库](../guide/en/import-items.md) · 8. [分库还是合库](../guide/en/one-wiki-or-many.md)
-9. [工作日志与教训](../guide/en/work-log.md) · 10. [企业 Git 平台安全设置](../guide/en/company-security.md) · 11. [大文件与云存储 (git-annex · S3 · NCP · Drive)](../guide/en/large-files.md)
+9. [工作日志与教训](../guide/en/work-log.md) · 10. [企业 Git 平台安全设置](../guide/en/company-security.md) · 11. [大文件与云存储 (git-annex · S3 · NCP · Drive)](../guide/en/large-files.md) · 12. [钩子・技能与提示词指南（英文）](../guide/en/hooks-and-prompts.md)
 
 <details>
 <summary><b>环境要求 · 语言服务器 · 验证范围</b></summary>

@@ -147,6 +147,11 @@ anc query --kb ../team-wiki/kb --quick "환불"
 
 - `--quick`: 질문의 낱말과 위키 단어 사전을 써서 관련 위치만 빠르게 뽑습니다.
 - `--global`: `kb.toml`에 `grouper`를 설정하고 묶음을 계산해 둔 위키에서는 `anc query --kb <폴더> --global "환불"`로 묶음까지 함께 찾아 넓은 주제를 훑습니다. 자세한 옵션은 [자세한 설정과 규격](../reference.md#넓은-주제로-찾기)에 있습니다.
+- **분야·제외 필터 (0.9.1):** `--category`(`--only`)로 상위 분류(`code`, `doc`, `db`, `design`, `ticket`, `decision`, `log`)를 고르고, `--exclude-category`·`--exclude-source`로 불필요한 범위를 빼서 출력과 토큰을 줄입니다. `--quick`·`--global`과 함께 쓸 수 있으며, 여러 위키에 물을 때 해당 분류가 없는 위키는 오류 대신 0건으로 건너뜁니다.
+
+```sh
+anc query --kb ../team-wiki/kb --category code,decision --exclude-category log "환불"
+```
 
 ## 알아 둘 점
 

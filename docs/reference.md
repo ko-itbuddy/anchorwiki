@@ -871,6 +871,36 @@ uv run scripts/connect.py jira sync "https://jira.example.com/browse/PROJ-101" -
 | 쓰기 (`kb-writer`) | `haiku` | `gpt-5.1-codex-mini` | `flash` | `gemini-2.5-flash` | `ollama` |
 | 독립 검토 (`kb-reviewer`) | `sonnet` | `gpt-5.4` | `pro` | `gemini-2.5-pro` | - |
 
+## 선택형 키워드 분류기 (Jev)
+
+AnchorWiki의 기본 원칙은 **Zero API Key**입니다. 색인, `query`, `answer`, 영향·`NULL` 추적, SHA-256 변경 감지, `check`, `log`는 모두 API 키 없이 로컬에서 실행됩니다.
+
+다만 `anc words --kb <위키> --ask`로 일상어·식별자 단어를 위키 키워드에 매핑할 때, 규칙으로 확실히 묶이지 않는 남은 단어들을 AI 에이전트 토큰 대신 **저비용 외부 분류기(Jev, TypeSafe)**로 처리하고 싶다면 사용자가 직접 켤 수 있습니다. **기본값은 꺼짐**입니다.
+
+### 설정 방법
+
+1. 내 설정 폴더(`~/.config/anchorwiki`, `KAG_CONFIG_DIR` 지정 시 그 폴더)에 `keyword-chooser.toml`을 권한 `0600`으로 만듭니다. 다른 사용자가 쓸 수 있는 권한이면 무시됩니다.
+
+   ```toml
+   use = "jev"
+   ```
+
+2. 환경 변수 `TYPESAFE_API_KEY`를 설정하고 실행합니다(키를 직접 export하지 않고 시크릿 보관소 등으로 주입하는 방식을 권장합니다).
+
+   ```sh
+   anc words --kb <공개 위키> --ask
+   ```
+
+   출력 형식: `words: program <규칙 처리 수>, Jev <Jev 처리 수 또는 off>, left <남은 수>`. 규칙이 확실한 단어를 먼저 처리하고, 남은 단어만 Jev로 보내며, 처리하지 못한 단어는 열려 남아 `build-terms` 스킬로 이어집니다.
+
+### 보안·공개 범위 가드 (`kagkit/adapters/chooser/jev.py`)
+
+- **공개(`public`) 위키 전용:** `kb.toml`에 `visibility = "public"`이 적힌 위키에서만 작동합니다. 비공개(`private`) 위키는 자동으로 차단되고 아무것도 전송하지 않습니다.
+- **최소 전송:** `https://api.typesafe.ai/v1/systemone`(모델 `jev-latest`, HTTPS 전용·리다이렉트 금지)에 **이름에서 뽑은 단어와 키워드 이름만** 보냅니다. 코드, 파일 경로, 행 ID, 본문 원문, 키·개인정보처럼 보이는 단어는 전송하지 않습니다.
+- **타임아웃·실패 안전:** 요청당 10초, 전체 30초, 응답 최대 1 MiB 제한이 있으며 실패 시 오류 본문(헤더 포함 가능) 대신 종류만 표시하고 남은 단어는 그대로 둡니다.
+
+---
+
 ## KAG에서 가져온 것
 
 출처는 [KAG 논문](https://arxiv.org/abs/2409.13731)입니다.

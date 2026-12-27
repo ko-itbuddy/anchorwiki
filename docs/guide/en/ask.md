@@ -149,6 +149,11 @@ anc query --kb ../team-wiki/kb --quick "환불"
 
 - `--quick`: uses the words in the question and the wiki's word tables to return matching places quickly.
 - `--global`: on a wiki where `grouper` is configured in `kb.toml` and groups are calculated, `anc query --kb <dir> --global "환불"` also searches calculated clusters for wide topics. Details are in [Detailed settings and specifications](../../reference.md#넓은-주제로-찾기) (Korean).
+- **Category & exclusion filters (0.9.1):** narrow searches with `--category` / `--only` (`code`, `doc`, `db`, `design`, `ticket`, `decision`, `log`) and drop noisy scopes with `--exclude-category` or `--exclude-source`. Works with `--quick`, `--global`, and multi-KB queries (KBs lacking a category are skipped cleanly with 0 matches instead of failing).
+
+```sh
+anc query --kb ../team-wiki/kb --category code,decision --exclude-category log "환불"
+```
 
 ## Things to know
 

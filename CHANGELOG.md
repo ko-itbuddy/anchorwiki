@@ -1,5 +1,67 @@
 # 변경 기록 (Changelog)
 
+## 0.9.1
+
+[English](#091-in-english)
+
+개발 중인 버전입니다. 검색과 점검의 주요 병목을 줄였고, 분야·제외 검색 필터와 위키를 지우지 않는 깔끔한 제거 명령을 더했습니다. 플러그인 훅·스킬 동작과 실전 프롬프트 가이드, 선택형 Jev 분류기 안내를 정리했습니다.
+
+### 더한 것
+
+- **분야·제외 검색 필터:** `anc query`와 `anc answer`에 `--category` / `--only`(`code`, `doc`, `db`, `design`, `ticket`, `decision`, `log`), `--exclude-category`, `--exclude-source`를 더했습니다. `--quick`·`--global`·다중 KB 검색에서도 동작하며, 해당 분류가 없는 KB는 오류 대신 0건으로 건너뜁니다 ([#354](https://github.com/ko-itbuddy/anchorwiki/issues/354)).
+- **깔끔한 제거 (`anc self uninstall`):** `--dry-run`, `--all`, `--cache`, `--lsp`, `--config`, `--no-plugins`, `--yes` 옵션을 더했습니다. AI 도구의 플러그인·훅을 지우되 공용 설정 파일의 다른 도구 항목은 유지하며, 사용자 위키·작업 일지·GitHub 자료는 어떤 옵션으로도 절대 지우지 않습니다 ([#469](https://github.com/ko-itbuddy/anchorwiki/issues/469)).
+- **문서·가이드:** 설치 뒤 자동으로 동작하는 4개 훅·14개 스킬의 흐름과 프롬프트 예시를 모은 [스킬·훅 동작과 실전 프롬프트 가이드](docs/guide/hooks-and-prompts.md), [선택형 키워드 분류기 (Jev)](docs/reference.md#선택형-키워드-분류기-jev) 안내를 더했습니다.
+
+### 고친 것
+
+- **고정 버전 `pre-push` 훅 갱신:** `anc self update` 뒤 지워진 옛 버전 경로를 가리키던 기존 위키 `pre-push` 훅을 안정적인 `anc` 경로로 갱신합니다.
+- **`anc query` 텍스트 출력 절단:** `--limit 100`처럼 더 큰 값을 줘도 20줄만 나오던 텍스트 출력 절단을 고쳤습니다.
+- **Windows SQLite 핸들 정리:** 임시 테스트·파일 교체 시 열려 있던 SQLite 핸들을 닫도록 정리했습니다.
+
+### 성능 (0.9.0 대비 동일 명령 재측정)
+
+`v0.9.0`(`2b583408`)과 `release/0.9.1`(`ab686f33`)을 같은 Mac, 격리된 `HOME`·캐시·설정 폴더, 같은 `sqldump-6` 데이터셋에서 동일 명령으로 나란히 측정했습니다(커버링 인덱스 `edge_by_dst`·`concept_rel_by_dst`, 52곳 배치 페칭, `cached_rows_in`, `C13_layers` 문장 블록 순회·`layers-v1.json` 캐시, `sqldump-6` 헤더 캐시, `FollowingStore.verified_for`, PR [#428](https://github.com/ko-itbuddy/anchorwiki/pull/428) 통합 반영).
+
+| 워크로드 (`sqldump-6`) | `v0.9.0` | `0.9.1` | 변화 |
+|---|---:|---:|---|
+| `examples/shop` `check --offline` (콜드) | `6.973s` · `SELECT 74` · `CREATE 239` · `INSERT 37` | **`1.380s`** · `SELECT 52` · **`CREATE 0` · `INSERT 0`** | **5.1x**, `SELECT` -30%, `CREATE` 제거 |
+| `examples/shop` `check --offline` (웜) | `2.390s` · `SELECT 74` · `CREATE 239` · `INSERT 37` | **`0.132s`** · `SELECT 52` · **`CREATE 0` · `INSERT 0`** | **18.1x**, `SELECT` -30%, `CREATE` 제거 |
+| 합성 `code-repo` (`N=40`) `check --offline` (웜) | `1.752s` · `SELECT 50` · `CREATE 239` · `INSERT 35` | **`0.165s`** · `SELECT 32` · **`CREATE 0` · `INSERT 0`** | **10.6x**, `SELECT` -36%, `CREATE` 제거 |
+| `examples/shop` `query "환불 가능 기간"` (웜) | `0.333s` · `SELECT 269` · `CREATE 255` | `0.346s` · **`SELECT 251`** · `CREATE 257` | `SELECT` -7% (소규모 위키 벽시계 동일) |
+| `examples/shop` `answer "환불 가능 기간은 어디서 검사해?"` (웜) | `0.348s` · `SELECT 254` · `CREATE 255` | `0.387s` · **`SELECT 244`** · `CREATE 257` | `SELECT` -4% (소규모 위키 벽시계 동일) |
+| `sqldump6.parse_insert` 10만 행 (3회 중앙값) | `0.973s` | **`0.441s`** | **2.2x** |
+
+> `query`/`answer`의 `CREATE 255 -> 257` 증가는 역방향 커버링 인덱스 2개 추가 때문이며, 소규모 예제 위키에서는 조회 시간보다 뷰 DB 준비 비용이 대부분입니다.
+
+### 0.9.1 in English
+
+In development. Cuts major bottlenecks in checking and `sqldump-6` parsing, adds category/exclude search filters, expands safe uninstallation without touching wikis, and documents hooks, skills, practical prompts, and the optional Jev classifier.
+
+#### Added
+
+- **Category & exclusion filters:** `--category` / `--only` (`code`, `doc`, `db`, `design`, `ticket`, `decision`, `log`), `--exclude-category`, and `--exclude-source` across `anc query` and `anc answer`, including `--quick`, `--global`, and multi-KB runs ([#354](https://github.com/ko-itbuddy/anchorwiki/issues/354)).
+- **Clean uninstall (`anc self uninstall`):** `--dry-run`, `--all`, `--cache`, `--lsp`, `--config`, `--no-plugins`, and `--yes`. Removes AI tool plugins/hooks while preserving other tools' entries in shared settings, and never deletes KBs, work logs, or GitHub repositories ([#469](https://github.com/ko-itbuddy/anchorwiki/issues/469)).
+- **Guides & docs:** added [Hooks, skills & prompt guide](docs/guide/en/hooks-and-prompts.md) and documented the optional, public-wiki-only [Jev keyword classifier](docs/reference.md#선택형-키워드-분류기-jev) (KO).
+
+#### Fixed
+
+- **Pinned `pre-push` hook paths:** refreshes existing wiki `pre-push` hooks that pointed to removed version folders after `anc self update`.
+- **`anc query` text output truncation:** fixes text output capping at 20 lines even when `--limit` is higher.
+- **Windows SQLite handle cleanup:** ensures SQLite handles are closed before replacing/removing files.
+
+#### Performance (re-measured against 0.9.0)
+
+Measured side by side on the same Mac with isolated `HOME`, cache, and config directories on identical `sqldump-6` datasets (`v0.9.0` `2b583408` vs `release/0.9.1` `ab686f33`; covering indexes, 52-site batched fetches, `cached_rows_in`, statement-block AST walk + `layers-v1.json` cache, `sqldump-6` header cache, `FollowingStore.verified_for`, and PR [#428](https://github.com/ko-itbuddy/anchorwiki/pull/428)).
+
+| Workload (`sqldump-6`) | `v0.9.0` | `0.9.1` | Change |
+|---|---:|---:|---|
+| `examples/shop` `check --offline` (cold) | `6.973s` · `SELECT 74` · `CREATE 239` · `INSERT 37` | **`1.380s`** · `SELECT 52` · **`CREATE 0` · `INSERT 0`** | **5.1x**, `SELECT` -30%, no rebuild |
+| `examples/shop` `check --offline` (warm) | `2.390s` · `SELECT 74` · `CREATE 239` · `INSERT 37` | **`0.132s`** · `SELECT 52` · **`CREATE 0` · `INSERT 0`** | **18.1x**, `SELECT` -30%, no rebuild |
+| Synthetic `code-repo` (`N=40`) `check --offline` (warm) | `1.752s` · `SELECT 50` · `CREATE 239` · `INSERT 35` | **`0.165s`** · `SELECT 32` · **`CREATE 0` · `INSERT 0`** | **10.6x**, `SELECT` -36%, no rebuild |
+| `examples/shop` `query` (warm) | `0.333s` · `SELECT 269` · `CREATE 255` | `0.346s` · **`SELECT 251`** · `CREATE 257` | `SELECT` -7% (tiny KB wall time flat) |
+| `examples/shop` `answer` (warm) | `0.348s` · `SELECT 254` · `CREATE 255` | `0.387s` · **`SELECT 244`** · `CREATE 257` | `SELECT` -4% (tiny KB wall time flat) |
+| `sqldump6.parse_insert` 100k lines (median of 3) | `0.973s` | **`0.441s`** | **2.2x** |
+
 ## 0.9.0
 
 [English](#090-in-english)

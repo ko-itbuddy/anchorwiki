@@ -6,7 +6,7 @@
 
 AI agents forget yesterday's decisions whenever a conversation resets or compacts, guess links between similar names, and burn tokens overnight repeating last week's mistakes. Manual wikis go stale the day after code changes, and cloud AI code wikis require uploading private repositories externally.
 
-**AnchorWiki** is a **local KAG (Knowledge-Augmented Generation) knowledge base that connects code across repositories with docs, tickets, screens, and work logs via static analysis—pinning every answer to a `file:line` and commit hash** (deterministic citation, anti-hallucination grounding). Zero servers, zero vector DBs, and zero extra API keys. Anything unverified stays marked `미확인` (unverified).
+**AnchorWiki** is a **local KAG (Knowledge-Augmented Generation) knowledge base that connects code across repositories with docs, tickets, screens, and work logs via static analysis—pinning every answer to a `file:line` and commit hash** (deterministic citation, anti-hallucination grounding). Zero servers, zero vector DBs, and zero required API keys (an optional, low-cost Jev classifier can be enabled only for public wikis to map everyday words to keywords). Anything unverified stays marked `미확인` (unverified).
 
 ## Start in 60 Seconds — Install as an AI Plugin (Recommended)
 
@@ -111,6 +111,7 @@ anc link add rule.refund_api team-docs rule.refund_policy --rel refers_to
 - **Zero-guess gaps & SHA-256 drift (`4b`):** never links similar names; unlinked hops stay listed as `gap`. Changed originals are isolated with zero AI calls via static drift detection and shown side by side.
 - **Cross-wiki links (`anc link`):** stores `refers_to`/`same_as` pointers by stable `kb.id` without copying private text; `C20_links` tracks `same`, `changed`, `gone`, and `unchecked` states. Works across GitHub, GitLab, and self-hosted Git (duplicate names resolved with `--as <alias>`).
 - **Connectors & privacy boundary:** links Figma, Confluence, and Jira. The AnchorWiki program sends zero code out; only AI-agent queries leave your machine under your AI tool's terms.
+- **Optional Jev keyword classifier (off by default):** indexing, queries, impact tracing, drift checks, and `anc check` need zero API keys. For **public** wikis only, you can opt in to the low-cost [Jev classifier](../reference.md#선택형-키워드-분류기-jev) (KO) when running `anc words --ask` to map everyday words without burning agent tokens (sends only identifier words and keyword names; never code, paths, IDs, or text; automatically blocks non-public wikis).
 
 ## Core 2 · Self-Improving Loop That Stops Overnight Token Burn (`anc log`)
 
@@ -152,7 +153,7 @@ Agents auto-capture corrections and repeated failures, cannot self-approve their
 
 1. [Start a team KB](../guide/en/start-a-team-kb.md) · 2. [Connect repos & draw map](../guide/en/connect-repositories.md) · 3. [Fill gaps](../guide/en/fill-gaps.md) · 4. [Ask questions](../guide/en/ask.md) · 5. [Catch up after changes](../guide/en/update.md)
 6. [Read answer marks](../guide/en/badges.md) · 7. [Import another tool's KB](../guide/en/import-items.md) · 8. [One wiki or many](../guide/en/one-wiki-or-many.md)
-9. [Work log & lessons](../guide/en/work-log.md) · 10. [Company security by Git host](../guide/en/company-security.md) · 11. [Large files (git-annex, S3, NCP, Drive)](../guide/en/large-files.md)
+9. [Work log & lessons](../guide/en/work-log.md) · 10. [Company security by Git host](../guide/en/company-security.md) · 11. [Large files (git-annex, S3, NCP, Drive)](../guide/en/large-files.md) · 12. [Hooks, skills & prompt guide](../guide/en/hooks-and-prompts.md)
 
 Deep dives: [Reference (KO)](../reference.md) · [Architecture (KO)](../architecture.md) · [RAG vs CAG vs KAG (KO)](../rag-vs-cag-vs-kag.md) · [Changelog](https://github.com/ko-itbuddy/anchorwiki/blob/main/CHANGELOG.md) · [Contributing](CONTRIBUTING.en.md)
 

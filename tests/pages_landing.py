@@ -313,7 +313,7 @@ LANDINGS: dict[str, dict[str, Any]] = {
         "dx_h2": "목적에 맞는 문서부터 바로 여세요",
         "dx_cards": (
             ("튜토리얼 (학습)", "5분·1~5단계 따라 하기", "처음 설치하고 서점 예제로 팀 위키를 만들어 봅니다.", [("AI 플러그인 설치 →", "docs/guide/install.html#ai-플러그인으로-설치하기"), ("1. 팀 위키 시작 →", "docs/guide/start-a-team-kb.html"), ("2. 저장소 연결·지도 →", "docs/guide/connect-repositories.html")]),
-            ("가이드 (문제 해결)", "실전 과업 레시피", "지금 겪는 문제(영향 추적·교훈·보안·대용량 파일)를 바로 해결합니다.", [("4. 물어보기·영향 추적 →", "docs/guide/ask.html"), ("작업 일지·자가 발전 루프 →", "docs/work-log.html"), ("회사·Git 서비스별 보안 →", "docs/guide/company-security.html"), ("대용량 파일 (git-annex·S3·NCP·Drive) →", "docs/guide/large-files.html")]),
+            ("가이드 (문제 해결)", "실전 과업 레시피", "지금 겪는 문제(영향 추적·교훈·보안·대용량 파일)를 바로 해결합니다.", [("4. 물어보기·영향 추적 →", "docs/guide/ask.html"), ("스킬·훅·프롬프트 가이드 →", "docs/guide/hooks-and-prompts.html"), ("작업 일지·자가 발전 루프 →", "docs/work-log.html"), ("회사·Git 서비스별 보안 →", "docs/guide/company-security.html"), ("대용량 파일 (git-annex·S3·NCP·Drive) →", "docs/guide/large-files.html")]),
             ("레퍼런스 (조회)", "명령·배지·설정 규격", "배지 뜻, 헥사고날 커넥터, 다중 위키 연결 규격을 빠르게 찾습니다.", [("답에 붙는 표시 (배지) →", "docs/guide/badges.html"), ("자세한 설정과 규격 →", "docs/reference.html"), ("변경 기록 (Changelog) →", "CHANGELOG.html")]),
             ("원리 (이해)", "왜 정적 KAG인가", "RAG·CAG와의 차이, 위키 분리 기준, 저장 구조를 이해합니다.", [("RAG vs CAG vs KAG →", "docs/rag-vs-cag-vs-kag.html"), ("아키텍처 설명 →", "docs/architecture.html"), ("프로젝트별 vs 통합 위키 →", "docs/guide/one-wiki-or-many.html")]),
         ),
@@ -375,7 +375,7 @@ LANDINGS: dict[str, dict[str, Any]] = {
         "dx_h2": "Pick the path that fits what you need right now",
         "dx_cards": (
             ("Tutorials (Learn)", "Start in 5 minutes", "Install the plugin and walk through the guided bookshop example.", [("Install AI Plugin →", "docs/guide/en/install.html#install-as-an-ai-plugin"), ("1. Start a team KB →", "docs/guide/en/start-a-team-kb.html"), ("2. Connect repos & map →", "docs/guide/en/connect-repositories.html")]),
-            ("How-To Guides (Do)", "Task recipes", "Solve real jobs: impact analysis, work logs, security, and large files.", [("4. Ask & trace impact →", "docs/guide/en/ask.html"), ("Work Log & lessons →", "docs/guide/en/work-log.html"), ("Company security by Git host →", "docs/guide/en/company-security.html"), ("Large files (git-annex, S3, NCP, Drive) →", "docs/guide/en/large-files.html")]),
+            ("How-To Guides (Do)", "Task recipes", "Solve real jobs: impact analysis, work logs, security, and large files.", [("4. Ask & trace impact →", "docs/guide/en/ask.html"), ("Hooks, skills & prompts →", "docs/guide/en/hooks-and-prompts.html"), ("Work Log & lessons →", "docs/guide/en/work-log.html"), ("Company security by Git host →", "docs/guide/en/company-security.html"), ("Large files (git-annex, S3, NCP, Drive) →", "docs/guide/en/large-files.html")]),
             ("Reference (Look up)", "Specs & badges", "Check badge meanings, connector specs, and release history.", [("Read answer marks →", "docs/guide/en/badges.html"), ("Reference (KO) →", "docs/reference.html"), ("Changelog →", "CHANGELOG.html")]),
             ("Explanation (Understand)", "Architecture & trade-offs", "See why static KAG beats pure RAG/CAG and how to split wikis.", [("One wiki or many →", "docs/guide/en/one-wiki-or-many.html"), ("RAG vs CAG vs KAG (KO) →", "docs/rag-vs-cag-vs-kag.html"), ("Architecture (KO) →", "docs/architecture.html")]),
         ),
