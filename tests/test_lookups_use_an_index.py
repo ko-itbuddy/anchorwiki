@@ -322,6 +322,7 @@ class LookupsTest(OfAnExample):
         with watch.on():
             self.assertEqual(self.run_command(query, "대출 기간", "--quick")[0], 0)
             self.assertEqual(self.run_command(query, "loans of books", "--quick")[0], 0)  # looks for the words without their endings
+            self.assertEqual(self.run_command(query, "대출 기간", "--json", "--relations")[0], 0)
         self.assertGreater(watch.statements, before, "nothing was looked up")
         with watch.on():
             self.assertEqual(self.run_command(query, "--group-of", "reg.이용규칙")[0], 2)  # nothing is grouped here

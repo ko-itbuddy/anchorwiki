@@ -438,6 +438,7 @@ files = [
     "test_plan_fields",
     "test_query_alignment",
     "test_query_of_one_source",
+    "test_query_scaling",
     "test_question_words",
     "test_read_in_parts",
     "test_relation_arrows",
