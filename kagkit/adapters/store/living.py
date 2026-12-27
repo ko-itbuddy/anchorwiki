@@ -99,6 +99,26 @@ class LivingDatabase:
         self.pack, self._wait = pack, wait
         # A database that other files or another SQLite made may hold other search tables: it is filled anew.
         self.made_by = f"{made_here()}{pack.raw_fingerprint} {unicodedata.unidata_version}"
+        self._rows_cache: tuple[tuple[int, int, int, int, str, int], Rows, dict[Any, int]] | None = None
+
+    def cached_rows_in(self, conn: sqlite3.Connection) -> tuple[Rows, dict[Any, int]]:
+        """Like `rows_in(conn)`, reusing the parsed snapshot while file stat, data_version, content_hash and total_changes match."""
+        try:
+            st = self.path.stat()
+            [chash] = told(conn, "content_hash")
+            data_ver = int(conn.execute("PRAGMA data_version").fetchone()[0])
+            key: tuple[int, int, int, int, str, int] | None = (
+                (st.st_ino, st.st_size, st.st_mtime_ns, data_ver, str(chash), conn.total_changes) if chash else None
+            )
+        except (OSError, sqlite3.Error):
+            key = None
+        if key is not None and self._rows_cache is not None and self._rows_cache[0] == key:
+            _, cached_rows, cached_uids = self._rows_cache
+            return Rows({t: [dict(r) for r in cached_rows.table(t)] for t in TABLE_ORDER}), dict(cached_uids)
+        rows, uids = rows_in(conn)
+        if key is not None:
+            self._rows_cache = (key, Rows({t: [dict(r) for r in rows.table(t)] for t in TABLE_ORDER}), dict(uids))
+        return rows, uids
 
     def _connect(self, checks: bool = True) -> sqlite3.Connection:
         """`checks`: foreign keys as rows go in; filling anew looks at all of them at the end."""
@@ -307,6 +327,7 @@ class LivingDatabase:
         """`take`, where `last` says in the open transaction which state it is. Only what differs is written, where that is little.
         `holds`: a database that says this state has these rows already. `keep_refused`: rows that break a rule stand beside the tables
         then (`refused.py`); else they are RowsRefused."""
+        self._rows_cache = None
         uids = numbers_for(rows, uids)
         with suppress(sqlite3.IntegrityError, OverflowError, UnicodeEncodeError), ExitStack() as unit:  # filling anew says what is wrong, row by row
             db = self.begin(unit)
@@ -355,11 +376,13 @@ class LivingDatabase:
         """A connection and its one transaction, both ended by `unit`."""
         from kagkit.adapters.store.rows import Writing  # with Peewee: a question whose database is up to date needs none
 
+        self._rows_cache = None
         db = Writing(unit.enter_context(closing(self._open(checks))))
         unit.enter_context(db.atomic())
         return db
 
     def ready(self, unit: ExitStack[bool | None], db: Writing) -> ExitStack[bool | None]:
+        self._rows_cache = None
         def clean() -> None:
             with suppress(sqlite3.DatabaseError):  # the rows are in; the mark stays, and who comes next cleans
                 clean_up(db.connection(), self.path.parent)

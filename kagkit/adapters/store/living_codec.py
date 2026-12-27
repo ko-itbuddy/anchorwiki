@@ -72,7 +72,7 @@ class LivingCodec:
         places = self._first.databases(units.is_changing(dump_dir))
         for database in places:
             try:
-                return held.enter_context(look(self._up_to_date(database, dump_dir), Path(dump_dir), self._clock, tables, self._files.dump_format))
+                return held.enter_context(look(self._up_to_date(database, dump_dir), Path(dump_dir), self._clock, tables, self._files.dump_format, database=database))
             except (BeingChanged, RowsGone):
                 raise
             except (NotLiving, sqlite3.Error):

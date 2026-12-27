@@ -340,7 +340,7 @@ class LivingChange(Ending, LivingUnit):
             pk_cols = TABLE_SPECS[t][1]
             model = VIEW[t]
             out[t] = {tuple(row) for row in ask(conn, model.select(*(getattr(model, c) for c in pk_cols)))}
-        if wanted:
+        if wanted and any_refused(conn):
             for r in refused_in(conn, sorted(wanted)):
                 out[r.table].add(row_pk_tuple(r.table, r.row))
         return out
@@ -358,16 +358,20 @@ class LivingChange(Ending, LivingUnit):
         conn = self._db.connection()
         if changed_tables is not None:
             notes_changed = beside.notes != state.notes
-            if not changed_tables and not notes_changed and beside.gone is None:
+            times_changed = by_key(beside.times.values()) != state.times
+            if not changed_tables and not notes_changed and not times_changed and beside.gone is None:
                 return {}
             target_tables = sorted(changed_tables)
             rows_dict: dict[str, list[Row]] = {}
             uids_dict: dict[str, list[int]] = {}
             for t in target_tables:
-                found = numbered(conn, t, in_order=True)
-                rows_dict[t] = list(found.values())
-                uids_dict[t] = list(found.keys())
-            scope = set(changed_tables) | {"row_time"}
+                found = numbered(conn, t, in_order=False)
+                ordered = sorted(found.items(), key=lambda kv: row_pk_tuple(t, kv[1]))
+                rows_dict[t] = [r for _, r in ordered]
+                uids_dict[t] = [u for u, _ in ordered]
+            scope = set(changed_tables)
+            if times_changed:
+                scope.add("row_time")
             if notes_changed:
                 scope.add("note")
             if beside.gone is not None:
@@ -391,11 +395,12 @@ class LivingChange(Ending, LivingUnit):
                 {**n, UID: tsid.to_text(note_number(n))}
                 for n in note_lines(noticed(dict(zip(note_cols, line)) for line in ask(conn, NOTE.select())))
             ]
+        times_out = times_in_order(conn) if scope is None or "row_time" in scope else ()
         deleted_lines = None if beside.gone is None else list(beside.gone)
         if scope is None:
-            raw_emitted = sqldump6.encode_tables(rows_dict, uids_dict, times=times_in_order(conn), notes=full_notes, deleted_lines=deleted_lines)
+            raw_emitted = sqldump6.encode_tables(rows_dict, uids_dict, times=times_out, notes=full_notes, deleted_lines=deleted_lines)
         else:
-            raw_emitted = sqldump6.encode_tables(rows_dict, uids_dict, times=times_in_order(conn), notes=full_notes, deleted_lines=deleted_lines)
+            raw_emitted = sqldump6.encode_tables(rows_dict, uids_dict, times=times_out, notes=full_notes, deleted_lines=deleted_lines)
             raw_emitted = {k: v for k, v in raw_emitted.items() if _table_belongs_to(k, scope)}
         files6 = _layout_v6_files(raw_emitted, self._known, keep_deleted=beside.gone is None, scope=scope)
         # The times of rows go out with a change of something, never alone: as in the other format.

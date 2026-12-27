@@ -382,8 +382,16 @@ def settle(db: Writing, model: type[pw.Model], lines: Iterable[tuple[Any, ...]],
             held.setdefault(line[at], []).append(line)
         return held
 
-    query: Any = model.select().order_by(pw.SQL("rowid"))
-    raw = ask(db.connection(), query).fetchall() if only is None else ask_chunked(db.connection(), sorted(set(only)), lambda chunk: query.where(getattr(model, by).in_(chunk)))
+    if only is None:
+        raw = ask(db.connection(), model.select().order_by(pw.SQL("rowid"))).fetchall()
+    else:
+        with_rid = ask_chunked(
+            db.connection(),
+            sorted(set(only)),
+            lambda chunk: model.select(pw.SQL("rowid"), *(getattr(model, c) for c in names)).where(getattr(model, by).in_(chunk)),
+        )
+        with_rid.sort(key=lambda line: int(line[0]))
+        raw = [tuple(line[1:]) for line in with_rid]
     was = grouped(raw)
     now = grouped(lines)
     other = {key for key in was.keys() | now.keys() if was.get(key) != now.get(key)}

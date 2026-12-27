@@ -43,10 +43,14 @@ ALL: Where = {}
 class LivingUnit(Asked):
     """`conn`: a transaction that sees one state of the rows, also those of links to other wikis."""
 
-    def __init__(self, conn: sqlite3.Connection, files: Path, clock: Clock, only: tuple[str, ...] = (), dump_format: str = DEFAULT_FORMAT) -> None:
+    def __init__(
+        self, conn: sqlite3.Connection, files: Path, clock: Clock, only: tuple[str, ...] = (), dump_format: str = DEFAULT_FORMAT,
+        database: Any = None,
+    ) -> None:
         super().__init__(only)
         self._format = dump_format
         self._opened, self._files, self._clock = conn, files, clock
+        self._database = database
         self._numbers: dict[tuple[str, Key], int] = {}  # of the rows that were asked for
 
     @property
@@ -98,6 +102,8 @@ class LivingUnit(Asked):
 
     @cached_property
     def _all(self) -> tuple[Rows, dict[Any, int]]:
+        if self._database is not None:
+            return self._database.cached_rows_in(self._conn)
         return rows_in(self._conn)
 
     def everything(self) -> Rows:
@@ -285,7 +291,8 @@ def _asked(view: Any, name: str, values: Collection[Any]) -> Any:
 @contextmanager
 def look(
     opened: AbstractContextManager[sqlite3.Connection], files: Path, clock: Clock, tables: tuple[str, ...], dump_format: str = DEFAULT_FORMAT,
+    database: Any = None,
 ) -> Iterator[LivingUnit]:
     """`opened`: `LivingDatabase.up_to_date`."""
     with looking(str(files)), opened as conn:
-        yield LivingUnit(conn, files, clock, tables, dump_format)
+        yield LivingUnit(conn, files, clock, tables, dump_format, database=database)

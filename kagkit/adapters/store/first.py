@@ -21,6 +21,7 @@ class RowsFirst:
     def __init__(self, folder: Callable[[], Path | None], pack: Pack) -> None:
         self._folder, self.pack = folder, pack
         self._memory: LivingDatabase | None = None
+        self._disk: tuple[Path, LivingDatabase] | None = None
 
     def __call__(self, stored: Rows, rows: Rows) -> None:
         """RowsRefused: a new fault. One of before does not stop a write: it may be the one that repairs another."""
@@ -55,4 +56,8 @@ class RowsFirst:
 
         folder = None if in_change else self._folder()
         self._memory = self._memory or InMemory(self.pack)
-        return [*([] if folder is None else [LivingDatabase(folder, self.pack)]), self._memory]
+        if folder is None:
+            return [self._memory]
+        if self._disk is None or self._disk[0] != folder:
+            self._disk = (folder, LivingDatabase(folder, self.pack))
+        return [self._disk[1], self._memory]
