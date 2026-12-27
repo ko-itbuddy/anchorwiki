@@ -137,6 +137,7 @@ main() {
   [ -d "$target" ] || { unpack; new=1; }
   [ -z "$only" ] || exit 0
   switch
+  "$command" self plugins --yes </dev/null || :
   echo "AnchorWiki $version is installed.
   the program:       $target
   the command:       $command

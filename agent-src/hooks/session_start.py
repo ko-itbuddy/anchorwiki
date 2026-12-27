@@ -144,6 +144,65 @@ def in_a_clone(folder: str) -> bool:
     return any((place / "agent-src" / "hooks" / "session_start.py").is_file() for place in (here, *here.parents))
 
 
+def _clone_root(folder: Path) -> Path | None:
+    """Return the enclosing AnchorWiki repo clone root when contributor/maintainer sources exist."""
+    for place in (folder, *folder.parents):
+        if (place / "agent-src" / "contributor").is_dir() and (place / "agent-src" / "hooks" / "session_start.py").is_file():
+            return place
+    return None
+
+
+def read_git_branch(folder: Path) -> str:
+    """Read current git branch name from `.git/HEAD` without spawning subprocesses (supports worktree `.git` files)."""
+    git_entry = folder / ".git"
+    try:
+        if git_entry.is_file() and not git_entry.is_symlink():
+            pointer = git_entry.read_text(encoding="utf-8").strip()
+            if not pointer.startswith("gitdir: "):
+                return ""
+            git_dir = Path(pointer[len("gitdir: "):].strip())
+            if not git_dir.is_absolute():
+                git_dir = (folder / git_dir).resolve()
+        elif git_entry.is_dir() and not git_entry.is_symlink():
+            git_dir = git_entry
+        else:
+            return ""
+        head_file = git_dir / "HEAD"
+        if not head_file.is_file() or head_file.is_symlink():
+            return ""
+        head = head_file.read_text(encoding="utf-8").strip()
+    except (OSError, UnicodeDecodeError):
+        return ""
+    prefix = "ref: refs/heads/"
+    if head.startswith(prefix):
+        return head[len(prefix):][:80]
+    return ""
+
+
+def maintainer_notice(root: Path, data: Mapping[str, object], *, plugin: bool) -> str:
+    """Short checklist reminder only for sessions working directly inside an AnchorWiki source clone."""
+    if plugin or data.get("source") in ("resume", "compact"):
+        return ""
+    cwd_raw = data.get("cwd")
+    start = Path(str(cwd_raw)) if cwd_raw else root
+    clone = _clone_root(start) or _clone_root(root)
+    if clone is None:
+        return ""
+    branch = read_git_branch(clone)
+    if branch in ("main", "next"):
+        return (
+            f"AnchorWiki maintainer clone (branch `{branch}`): do not commit directly on `{branch}`. "
+            "Branch from `release/X.Y.Z` (or `next`), run `scripts/project.py` after `agent-src/` edits, "
+            "check hexagonal layers and dead code, and sync GitHub issues / Project #7 (`who-does-what`)."
+        )
+    where = f"branch `{branch}`" if branch else "source clone"
+    return (
+        f"AnchorWiki maintainer clone ({where}): keep GitHub issues and Project #7 synced (`who-does-what`), "
+        "verify hexagonal layers and dead code before merging (`change`), "
+        "and run `scripts/project.py` after editing `agent-src/`."
+    )
+
+
 def _shim_path(home: Path) -> Path:
     return home / ".local" / "bin" / ("anc.cmd" if _WINDOWS else "anc")
 
@@ -252,13 +311,26 @@ def ready_banner(
     default_kb = str(defaults.get("default") or "").strip().lstrip("@")
     chooser = _read_toml(cfg_dir / "keyword-chooser.toml")
     jev_on = chooser.get("use") == "jev"
-    if wiki_count > 0 and default_kb:
-        wiki_part = f"위키 {wiki_count}개 (기본 @{default_kb})"
-    elif wiki_count > 0:
-        wiki_part = f"위키 {wiki_count}개"
-    else:
-        wiki_part = "등록된 위키 없음"
-    return f"AnchorWiki {ver} · 연결됨 · {wiki_part} · Jev {'켜짐' if jev_on else '꺼짐'}"
+    added = str(PLUGIN_ROOT)
+    inserted = False
+    try:
+        if added not in sys.path:
+            sys.path.insert(0, added)
+            inserted = True
+        from kagkit.domain.activity import format_ready_line
+
+        return format_ready_line(ver, wiki_count, default_kb, jev_on)
+    except ImportError:
+        if wiki_count > 0 and default_kb:
+            wiki_part = f"위키 {wiki_count}개 (기본 @{default_kb})"
+        elif wiki_count > 0:
+            wiki_part = f"위키 {wiki_count}개"
+        else:
+            wiki_part = "등록된 위키 없음"
+        return f"AnchorWiki {ver} · 연결됨 · {wiki_part} · Jev {'켜짐' if jev_on else '꺼짐'}"
+    finally:
+        if inserted and added in sys.path:
+            sys.path.remove(added)
 
 
 def collect_parts(
@@ -270,13 +342,13 @@ def collect_parts(
     env: Mapping[str, str] | None = None,
 ) -> list[str]:
     """Assemble all SessionStart notices; future parts (such as lesson retrieval) append one call here."""
-    del plugin
     resolved_home = home if home is not None else Path.home()
     resolved_env = env if env is not None else os.environ
     parts = [
         drift_notice(root, resolved_home, resolved_env),
         pending_news(root, resolved_home, resolved_env),
         wikis_of_this_computer(data, resolved_env),
+        maintainer_notice(root, data, plugin=plugin),
     ]
     return [part for part in parts if part]
 

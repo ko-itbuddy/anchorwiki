@@ -46,7 +46,8 @@ WORDS = "이용규칙"
 # Option -> what is asked with it. The question stands in front unless the first word is "".
 ASKED: dict[str, tuple[str, ...]] = {
     "question": (), "--no-align": ("--no-align",), "--include-stale": ("--include-stale",), "--include-refuted": ("--include-refuted",),
-    "--type": ("--type", "regulation"), "--source": ("--source", "lib-rules"), "--confidence": ("--confidence", "confirmed"),
+    "--type": ("--type", "regulation"), "--category": ("--category", "doc"), "--exclude-category": ("--exclude-category", "code"),
+    "--source": ("--source", "lib-rules"), "--exclude-source": ("--exclude-source", "other"), "--confidence": ("--confidence", "confirmed"),
     "--reviewed": ("--reviewed", "refuted"),
     "--where": ("--where", "effective_from >= 2025-01-01"), "--include-unknown": ("--where", "effective_from >= 2025-01-01", "--include-unknown"),
     "--created-since": ("--created-since", "2020-01-01"), "--created-until": ("--created-until", "2099-01-01"),
@@ -77,7 +78,7 @@ READ_WHOLE = {
 # It measures the answers for the state of all rows, and tries them without the words that the wiki gave itself. Its questions read by index.
 OF_EVAL = {
     f"{who} > rows_in": {"node", "edge", "chunk", "evidence", "concept", "concept_rel", "term", "node_concept", "chunk_node", "review", "former_name"}
-    for who in ("eval.py main", "eval_uc.py run_eval")
+    for who in ("eval.py main",)
 }
 
 

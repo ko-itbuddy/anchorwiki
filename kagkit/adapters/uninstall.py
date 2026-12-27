@@ -27,7 +27,7 @@ from kagkit.adapters.plugin_sync import (
 from kagkit.adapters.program import installed_plugins
 from kagkit.adapters.system.kind import windows_shells
 from kagkit.adapters.system.on_path import on_path
-from kagkit.adapters.vcs.trust import settings_dir
+from kagkit.adapters.vcs.trust import only_mine, settings_dir
 from kagkit.domain.shell_words import quoted
 
 _HOOK_FILES = frozenset({
@@ -35,6 +35,19 @@ _HOOK_FILES = frozenset({
     "guard.py", "skill_hint.py", "session_start.py", "activity.py",
 })
 _CODEX_PLUGIN_HEADER = '[plugins."anchorwiki@anchorwiki-marketplace"]'
+_CODEX_MARKETPLACE_HEADER = "[marketplaces.anchorwiki-marketplace]"
+
+
+def _is_anchorwiki_codex_section(header: str) -> bool:
+    plugin_prefix = _CODEX_PLUGIN_HEADER[:-1] + "."
+    market_prefix = _CODEX_MARKETPLACE_HEADER[:-1] + "."
+    if header == _CODEX_PLUGIN_HEADER or header.startswith(plugin_prefix):
+        return True
+    if header == _CODEX_MARKETPLACE_HEADER or header.startswith(market_prefix):
+        return True
+    if header.startswith("[hooks.state.") and "anchorwiki" in header.lower():
+        return True
+    return False
 
 
 @dataclass(frozen=True)
@@ -209,19 +222,18 @@ def clean_codex_config(path: Path, *, dry_run: bool) -> UninstallOutcome | None:
         orig_valid = False
     kept: list[str] = []
     skipping = False
-    removed = False
-    plugin_prefix = _CODEX_PLUGIN_HEADER[:-1] + "."
+    removed_sections: list[str] = []
     for line in original_text.splitlines(keepends=True):
         header = _toml_table_header(line)
         if header is not None:
-            if header == _CODEX_PLUGIN_HEADER or header.startswith(plugin_prefix):
+            if _is_anchorwiki_codex_section(header):
                 skipping = True
-                removed = True
+                removed_sections.append(header)
                 continue
             skipping = False
         if not skipping:
             kept.append(line)
-    if not removed:
+    if not removed_sections:
         return None
     new_text = "".join(kept)
     if orig_valid:
@@ -229,7 +241,7 @@ def clean_codex_config(path: Path, *, dry_run: bool) -> UninstallOutcome | None:
             tomllib.loads(new_text)
         except tomllib.TOMLDecodeError as exc:
             return UninstallOutcome("settings", str(path), "failed", f"refusing invalid TOML result: {exc}")
-    detail = f"section {_CODEX_PLUGIN_HEADER} (other settings preserved)"
+    detail = f"{len(removed_sections)} section{'s' if len(removed_sections) != 1 else ''} ({', '.join(removed_sections)}; other settings preserved)"
     if dry_run:
         return UninstallOutcome("settings", str(path), "dry-run", detail)
     try:
@@ -242,13 +254,18 @@ def clean_codex_config(path: Path, *, dry_run: bool) -> UninstallOutcome | None:
 def shared_settings_candidates(home_dir: Path | None = None) -> tuple[list[Path], list[Path]]:
     """Return `(json_settings_files, codex_toml_files)` for this user."""
     home = Path.home() if home_dir is None else home_dir
-    json_files: list[Path] = [home / ".claude" / "settings.json", home / ".gemini" / "settings.json"]
+    json_files: list[Path] = [
+        home / ".claude" / "settings.json",
+        home / ".codex" / "hooks.json",
+        home / ".gemini" / "settings.json",
+    ]
     toml_files: list[Path] = [home / ".codex" / "config.toml"]
     if env_claude := os.environ.get("CLAUDE_CONFIG_DIR"):
         json_files.append(Path(env_claude) / "settings.json")
     if env_gemini := os.environ.get("GEMINI_CLI_HOME"):
         json_files.append(Path(env_gemini) / ".gemini" / "settings.json")
     if env_codex := os.environ.get("CODEX_HOME"):
+        json_files.append(Path(env_codex) / "hooks.json")
         toml_files.append(Path(env_codex) / "config.toml")
     unique_json = list(dict.fromkeys(p for p in json_files if p.exists()))
     unique_toml = list(dict.fromkeys(p for p in toml_files if p.exists()))
@@ -273,6 +290,24 @@ def find_lsp_dirs(share_root: Path | None = None) -> list[Path]:
     return found
 
 
+def listed_kb_paths() -> list[Path]:
+    """Return registered KB paths from `knowledge-bases.toml` using stdlib only."""
+    file = settings_dir() / "knowledge-bases.toml"
+    try:
+        if not (only_mine(file) and only_mine(file.parent)):
+            raise ValueError(f"{file} can be written by others")
+        data = tomllib.loads(file.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return []
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as exc:
+        raise ValueError(f"{file} cannot be read: {exc}") from exc
+    paths: list[Path] = []
+    for entry in data.values():
+        if isinstance(entry, dict) and isinstance(raw := entry.get("path"), str) and os.path.isabs(raw):
+            paths.append(Path(raw))
+    return paths
+
+
 def remove_dir_safely(kind: str, path: Path, *, dry_run: bool, home_dir: Path | None = None) -> UninstallOutcome:
     """Remove a directory safely, refusing symlinks, home, or filesystem root."""
     home = (Path.home() if home_dir is None else home_dir).resolve()
@@ -286,10 +321,8 @@ def remove_dir_safely(kind: str, path: Path, *, dry_run: bool, home_dir: Path | 
     if (resolved / "kb.toml").exists() or (resolved / "dumps").is_dir():
         return UninstallOutcome(kind, str(path), "failed", "refusing to delete knowledge base directory", (manual_rm(path),))
     try:
-        from kagkit.adapters.peers import read_list
-
-        for entry in read_list():
-            kb_path = Path(entry.path).resolve()
+        for entry_path in listed_kb_paths():
+            kb_path = entry_path.resolve()
             if kb_path == resolved or resolved in kb_path.parents:
                 return UninstallOutcome(kind, str(path), "failed", "refusing to delete directory containing a registered knowledge base", (manual_rm(path),))
     except (OSError, ValueError):
@@ -366,6 +399,10 @@ def collect_extras(
         cache_path = default_cache_dir()
         if cache_path.exists():
             outcomes.append(remove_dir_safely("cache", cache_path, dry_run=dry_run, home_dir=home_dir))
+    elif plugins:
+        bundle_path = default_cache_dir() / "plugin-bundle"
+        if bundle_path.exists():
+            outcomes.append(remove_dir_safely("cache", bundle_path, dry_run=dry_run, home_dir=home_dir))
     if lsp:
         for server_dir in find_lsp_dirs():
             outcomes.append(remove_dir_safely("lsp", server_dir, dry_run=dry_run, home_dir=home_dir))

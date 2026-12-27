@@ -33,7 +33,8 @@ from test_peers import run  # noqa: E402
 
 # Every filter that says something about rows only, and one value for it.
 OF_ROWS = {
-    "--type": ["--type", "article"], "--confidence": ["--confidence", "heuristic"], "--reviewed": ["--reviewed", "no"],
+    "--type": ["--type", "article"], "--category": ["--category", "doc"], "--exclude-category": ["--exclude-category", "code"],
+    "--confidence": ["--confidence", "heuristic"], "--reviewed": ["--reviewed", "no"],
     "--updated-since": ["--updated-since", "2020-01-01"], "--updated-until": ["--updated-until", "2099-01-01"],  # outside git no date is known
 }
 
@@ -75,6 +76,7 @@ class FilteredPassagesTest(unittest.TestCase):
                     self.assertEqual(found["result"], "found")
                     self.assertEqual(set(self.sources(found)), {name})
         self.assertEqual(set(self.sources(self.ask("alpha deploy", "--source", "small,big", "--limit", "200"))), {"small", "big"})
+        self.assertEqual(set(self.sources(self.ask("alpha deploy", "--exclude-source", "big"))), {"small"})
 
     def test_what_the_source_does_not_hold_is_nothing(self) -> None:
         found = self.ask("number", "--source", "small")
@@ -126,7 +128,7 @@ class FilteredPassagesTest(unittest.TestCase):
     def test_every_filter_of_the_command_is_tried_here(self) -> None:
         text = run(answer, "--help")[1]
         block = text[text.index("filters:"):]
-        known = {*OF_ROWS, "--source", "--state", "--in-force", "--group", "--where", "--created-since", "--created-until", "--deleted", "--deleted-since", "--deleted-until", "--group-of", "--tz",
+        known = {*OF_ROWS, "--source", "--exclude-source", "--state", "--in-force", "--group", "--where", "--created-since", "--created-until", "--deleted", "--deleted-since", "--deleted-until", "--group-of", "--tz",
                  "--include-unknown", "--sort", "--desc", "--asc", "--limit", "--after"}
         self.assertEqual({w for line in block.splitlines() for w in line.split()[:1] if w.startswith("--") and not w.endswith(",")} - known, set())
 

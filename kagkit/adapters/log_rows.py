@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import sqlite3
 import zlib
-from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
+from collections.abc import Collection, Iterable, Mapping
 from contextlib import closing
 from pathlib import Path
 from typing import Any
@@ -25,11 +25,7 @@ AT_ONCE = 500  # keys in one statement
 SEEN = ".state/log-read.json"
 
 
-_NODE, _REVIEW, _EDGE, _ATTR = (pw.Table(name) for name in ("node", "review", "edge", "node_attr"))
-
-
-def _corrects(end: pw.Column, ids: list[str]) -> pw.Select:
-    return _EDGE.select(_EDGE.c.src, _EDGE.c.dst).where((_EDGE.c.rel == "corrects") & end.in_(ids))
+_REVIEW, _ATTR = (pw.Table(name) for name in ("review", "node_attr"))
 
 
 class LogRows:
@@ -44,10 +40,6 @@ class LogRows:
             cursor = Writing(conn).execute(query)
             names = [column[0] for column in cursor.description]
             return [dict(zip(names, row)) for row in cursor.fetchall()]
-
-    def _by_key(self, query_of: Callable[[list[str]], pw.Select], keys: Iterable[str]) -> Iterator[dict[str, Any]]:
-        for some in pw.chunked(sorted(set(keys)), AT_ONCE):
-            yield from self._asked(query_of(some))
 
     def nodes(self, ids: Iterable[str]) -> dict[str, dict[str, Any]]:
         """The rows with these ids; `attrs` holds their fields."""

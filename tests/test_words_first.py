@@ -198,7 +198,7 @@ class QuickTest(GroupCase):
 
     def test_what_it_does_not_heed_is_refused(self) -> None:
         self.ready()
-        for args in (("--quick",), ("orders", "--quick", "--type", "function"), ("orders", "--quick", "--global-sql", self.file("SELECT 1")), ("orders", "--quick", "--limit", "0")):
+        for args in (("--quick",), ("orders", "--quick", "--confidence", "heuristic"), ("orders", "--quick", "--global-sql", self.file("SELECT 1")), ("orders", "--quick", "--limit", "0")):
             with self.subTest(args=args):
                 self.assertEqual(self.cli(query_cli, *args)[0], 2)
 

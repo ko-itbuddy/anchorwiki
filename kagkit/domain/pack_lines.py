@@ -24,7 +24,8 @@ def _field(spec: FieldSpec) -> str:
 
 def _type_lines(spec: NodeTypeSpec) -> list[str]:
     fields = [f"fields = {{ {', '.join(map(_field, spec.fields.values()))} }}"] if spec.fields else []
-    return [f"[types.{spec.key}]", f"label_ko = {_text(spec.label_ko)}", *fields, f"writer = {_text(spec.writer)}"]
+    category = [f"category = {_text(spec.category)}"] if spec.category else []
+    return [f"[types.{spec.key}]", f"label_ko = {_text(spec.label_ko)}", *category, *fields, f"writer = {_text(spec.writer)}"]
 
 
 def _relation_lines(spec: RelSpec, types: set[str]) -> list[str]:

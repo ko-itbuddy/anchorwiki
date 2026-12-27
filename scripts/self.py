@@ -3,7 +3,7 @@
   anc self                  the version, its folder, and whether it updates by itself
   anc self update           installs the latest published version, and syncs installed plugins in a terminal
   anc self update --no-plugins   updates only the CLI without syncing AI tool plugins
-  anc self plugins [--dry-run] [--all]   syncs installed AI tool plugins, instructions, and skills to this version
+  anc self plugins [--dry-run] [--all] [--only-installed] [--yes]   installs or syncs AI tool plugins, instructions, and skills
   anc self auto on|off      lets it do that by itself; off until you turn it on in a terminal
   anc self uninstall [--dry-run] [--all] [--cache] [--lsp] [--config] [--no-plugins] [--yes]
                             removes the program, `anc`, and AI tool plugins/settings (never KBs, work logs, or GitHub repos)
@@ -39,10 +39,9 @@ from kagkit import __version__  # noqa: E402
 from kagkit.adapters import installation  # noqa: E402
 from kagkit.adapters.activity_log import read_current  # noqa: E402
 from kagkit.domain.activity import format_activity_line  # noqa: E402
-from kagkit.adapters.peers import read_list  # noqa: E402
 from kagkit.adapters.plugin_sync import PluginSyncResult, sync_installed_plugins  # noqa: E402
 from kagkit.adapters.program import installed_plugins, kind_of, program_line, shim_target  # noqa: E402
-from kagkit.adapters.uninstall import UninstallOutcome, collect_extras, manual_rm  # noqa: E402
+from kagkit.adapters.uninstall import UninstallOutcome, collect_extras, listed_kb_paths, manual_rm  # noqa: E402
 from kagkit.adapters.projection.plugin_proj import REPO_URL  # noqa: E402
 from kagkit.adapters.system.kind import windows_shells  # noqa: E402
 from kagkit.adapters.system.on_path import on_path  # noqa: E402
@@ -123,31 +122,45 @@ def _drifted_plugins(target_version: str) -> list[str]:
 
 def _format_plugin_results(results: list[PluginSyncResult]) -> list[str]:
     lines: list[str] = []
-    updated = False
+    changed = False
     for item in results:
-        if item.status == "updated":
-            updated = True
+        if item.status == "installed":
+            changed = True
+            lines.append(f"ok plugin {item.tool}: installed")
+        elif item.status == "updated":
+            changed = True
             lines.append(f"ok plugin {item.tool}: updated from {item.version}")
         elif item.status == "manual":
             detail = f" ({item.detail})" if item.detail else ""
-            lines.append(f"note plugin {item.tool} ({item.version}){detail}:")
+            ver_part = f" ({item.version})" if item.version else " (not installed)"
+            lines.append(f"note plugin {item.tool}{ver_part}{detail}:")
             lines.extend(f"  {cmd}" for cmd in item.commands)
         else:
-            lines.append(f"FAIL plugin {item.tool} ({item.version}): {item.detail}")
+            ver_part = f" ({item.version})" if item.version else ""
+            lines.append(f"FAIL plugin {item.tool}{ver_part}: {item.detail}")
             lines.extend(f"  {cmd}" for cmd in item.commands)
-    if updated:
-        lines.append("note: restart each updated AI tool to load the new instructions and skills.")
+    if changed:
+        lines.append("note: restart each changed AI tool to load the new instructions and skills.")
     return lines
 
 
-def _plugins(source_root: Path, target_version: str, *, dry_run: bool, include_matching: bool) -> int:
-    interactive = somebody_there() and somebody_sees()
+def _plugins(
+    source_root: Path,
+    target_version: str,
+    *,
+    dry_run: bool,
+    include_matching: bool,
+    only_installed: bool = False,
+    yes: bool = False,
+) -> int:
+    interactive = yes or (somebody_there() and somebody_sees())
     results = sync_installed_plugins(
         source_root,
         target_version=target_version,
         dry_run=dry_run,
         interactive=interactive,
         include_matching=include_matching,
+        install_missing=not only_installed,
     )
     if not results:
         print(f"ok all detected plugins match {target_version} (or none are installed)")
@@ -185,15 +198,19 @@ def _update(home: Path, automatic: bool, *, sync_plugins: bool = True) -> str:
         said = f"AnchorWiki was updated from {ROOT.name} to {latest}. What is new: {REPO_URL}/releases/tag/v{latest}"
         extra = []
         try:
-            if refreshed := refresh_owned_hooks((Path(entry.path) for entry in read_list()), home / "versions" / latest):
+            if refreshed := refresh_owned_hooks(listed_kb_paths(), home / "versions" / latest):
                 extra.append(f"ok refreshed pre-push hook in {len(refreshed)} wiki(s)")
         except (OSError, ValueError) as exc:
             extra.append(f"note could not refresh pre-push hooks: {exc}")
-        if drifted := _drifted_plugins(latest):
-            if not automatic and sync_plugins and somebody_there() and somebody_sees():
-                extra.extend(_format_plugin_results(sync_installed_plugins(home / "versions" / latest, target_version=latest, interactive=True)))
-            else:
-                extra.append(f"note plugins on other versions: {', '.join(drifted)}; run: anc self plugins")
+        if not automatic and sync_plugins and somebody_there() and somebody_sees():
+            extra.extend(_format_plugin_results(sync_installed_plugins(
+                home / "versions" / latest,
+                target_version=latest,
+                interactive=True,
+                install_missing=True,
+            )))
+        elif drifted := _drifted_plugins(latest):
+            extra.append(f"note plugins on other versions: {', '.join(drifted)}; run: anc self plugins")
         return "\n".join([said, *extra, *filter(None, left)])
 
 
@@ -330,6 +347,8 @@ def main(argv: list[str] | None = None) -> int:
     p_plugins = verbs.add_parser("plugins")
     p_plugins.add_argument("--dry-run", action="store_true", help="print sync commands without running them")
     p_plugins.add_argument("--all", dest="include_matching", action="store_true", help="include plugins already on this version")
+    p_plugins.add_argument("--only-installed", action="store_true", help="update only already-installed plugins; do not install into newly detected AI CLIs")
+    p_plugins.add_argument("--yes", action="store_true", help="apply plugin installs/updates even without an interactive terminal")
     verbs.add_parser("auto").add_argument("state", choices=("on", "off"))
     p_un = verbs.add_parser("uninstall")
     p_un.add_argument("--dry-run", action="store_true", help="show what would be removed without deleting anything")
@@ -351,7 +370,14 @@ def main(argv: list[str] | None = None) -> int:
             here_num = installation.number(__version__)
             if target_num is not None and (here_num is None or target_num > here_num):
                 source_root, target_version = target, target.name
-        return _plugins(source_root, target_version, dry_run=args.dry_run, include_matching=args.include_matching)
+        extra_kw = {k: True for k, v in (("only_installed", args.only_installed), ("yes", args.yes)) if v}
+        return _plugins(
+            source_root,
+            target_version,
+            dry_run=args.dry_run,
+            include_matching=args.include_matching,
+            **extra_kw,
+        )
     home = installation.home_of(ROOT)
     if args.verb == "uninstall" and home is None:
         extras = bool(args.dry_run or args.all or args.cache or args.lsp or args.config)

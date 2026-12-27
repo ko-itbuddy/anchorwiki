@@ -33,7 +33,10 @@ def activity_file(cache_dir: Path | None = None) -> Path:
 
 def _write_atomic(target: Path, payload: dict[str, Any]) -> None:
     try:
-        target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        cache_root = target.parent.parent
+        cache_root.parent.mkdir(parents=True, exist_ok=True)
+        for folder in (cache_root, target.parent):
+            folder.mkdir(mode=0o700, exist_ok=True)
         tmp = target.with_name(f".{target.name}.{os.getpid()}.{time.monotonic_ns()}.tmp")
         fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
         try:

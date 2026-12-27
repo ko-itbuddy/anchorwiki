@@ -84,7 +84,7 @@ class OpenedFolderTest(unittest.TestCase):
         return {**given, "cwd": str(folder)} if says_where else given
 
     def did_its_work(self, event: str, said: bytes) -> bool:
-        if event == "SessionStart":
+        if event in ("SessionStart", "PostToolUse"):
             return True
         return (b"`map` skill" if event in PROMPTS else b'"deny"') in said
 
@@ -99,7 +99,8 @@ class OpenedFolderTest(unittest.TestCase):
     def test_every_hook_of_the_plugin(self) -> None:
         hooks = self.hooks()
         self.assertEqual({(agent, event) for agent, event, _ in hooks}, {
-            ("claude", "PreToolUse"), ("codex", "PreToolUse"), ("claude", "UserPromptSubmit"), ("codex", "UserPromptSubmit"),
+            ("claude", "PreToolUse"), ("codex", "PreToolUse"), ("claude", "PostToolUse"), ("codex", "PostToolUse"),
+            ("claude", "UserPromptSubmit"), ("codex", "UserPromptSubmit"),
             ("claude", "SessionStart"), ("codex", "SessionStart"), ("gemini", "SessionStart"), ("gemini", "BeforeTool"), ("gemini", "BeforeAgent")})
         for agent, event, line in hooks:
             for folder in (self.outer, self.inner):  # the .venv lies in it, and one above
@@ -114,7 +115,7 @@ class OpenedFolderTest(unittest.TestCase):
 
     def test_a_folder_in_the_message_that_is_not_whole_begins_at_the_session(self) -> None:
         for _, event, line in self.hooks():
-            if event not in (*PROMPTS, "SessionStart"):
+            if event not in (*PROMPTS, "SessionStart", "PostToolUse"):
                 with self.subTest(event=event, line=line[0]):
                     asked = {**self.asked(event, self.inner, False), "cwd": "inner"}
                     self.assertIn(b'"deny"', self.start(line, self.outer, asked, CLAUDE_PLUGIN_ROOT=str(self.plugin)).stdout)

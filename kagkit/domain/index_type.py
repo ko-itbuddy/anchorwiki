@@ -18,4 +18,4 @@ def with_index(pack: Pack) -> Pack:
     knows_code = any(kind.adapter == "code" for kind in pack.evidence_kinds.values())
     if INDEX in pack.node_types or not pack.node_types or not knows_code:
         return pack
-    return replace(pack, node_types={**pack.node_types, INDEX: NodeTypeSpec(INDEX, "소스 색인", dict(_FIELDS), writer="tool-only")})
+    return replace(pack, node_types={**pack.node_types, INDEX: NodeTypeSpec(INDEX, "소스 색인", dict(_FIELDS), writer="tool-only", category="code")})

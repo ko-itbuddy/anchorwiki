@@ -170,7 +170,8 @@ def _keywords(ctx: KBContext, args: argparse.Namespace) -> int:
 
 def _jev_scope(ctx: Any) -> tuple[tuple[str, ...], tuple[str, ...], str]:
     """KB names/IDs, folder/source tokens, and any source-read error (fail closed for Jev)."""
-    identity = getattr(ctx.cfg, "identity", None)
+    cfg = getattr(ctx, "cfg", None)
+    identity = getattr(cfg, "identity", None)
     names: list[str] = [val for val in (getattr(identity, "name", "") or "", getattr(identity, "id", "") or "") if val]
     places: list[str] = []
     kb_dir = getattr(ctx, "kb_dir", None)
@@ -209,7 +210,11 @@ def _settle(ctx: KBContext, limits: Limits) -> bool:
     if source_err:
         jev, why = None, f"Jev off: could not inspect sources ({source_err})"
     else:
-        jev, why = jev_of_this_user(lambda: ctx.cfg.identity.visibility, names=names, places=places)
+        jev, why = jev_of_this_user(
+            lambda: str(getattr(getattr(getattr(ctx, "cfg", None), "identity", None), "visibility", "")),
+            names=names,
+            places=places,
+        )
     by_jev = 0
     if jev:
         print(f"note words {WHAT_LEAVES}", file=sys.stderr)

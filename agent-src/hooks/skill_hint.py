@@ -91,9 +91,40 @@ def in_a_clone(folder: str) -> bool:
     return any((place / "agent-src" / "hooks" / "skill_hint.py").is_file() for place in (here, *here.parents))
 
 
-def render(agent: str, skill: str | None, plugin: bool = False, corrects: bool = False, user_lines: list[str] | None = None) -> str:
+_CLONE_SKILL_WORDS: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("who-does-what", ("현황판", "이슈", "마일스톤", "프로젝트 보드", "project #7", "project board", "milestone", "issue")),
+    ("release", ("릴리즈", "릴리스", "release note", "release gate", "tag v", "배포")),
+    ("publish", ("푸시 감사", "공개 점검", "security_audit", "check_release", "publish")),
+    ("change", ("헥사곤", "죽은 코드", "데드 코드", "아키텍처", "dead code", "hexagonal")),
+    ("contribute", ("pr 올", "pr 열", "ready_for_pr", "open pr", "submit pr", "기여")),
+)
+
+
+def pick_clone_skill(prompt: str) -> str | None:
+    """Pure-string hint for contributor/maintainer skills inside an AnchorWiki source clone."""
+    text = prompt.strip().lower()
+    if not text or text.startswith("/") or len(text) > MAX_PROMPT:
+        return None
+    for skill, words in _CLONE_SKILL_WORDS:
+        if any(word in text for word in words):
+            return skill
+    return None
+
+
+def render(
+    agent: str,
+    skill: str | None,
+    plugin: bool = False,
+    corrects: bool = False,
+    user_lines: list[str] | None = None,
+    clone_skill: str | None = None,
+) -> str:
     whose = " of the plugin anchorwiki" if plugin else ""
     hints = [f"AnchorWiki: if this message is about the knowledge base or its sources, use the `{skill}` skill{whose}."] if skill else []
+    if clone_skill:
+        hints.append(
+            f"AnchorWiki (clone): use the `{clone_skill}` skill in `agent-src/maintainer/` or `agent-src/contributor/`."
+        )
     if corrects:
         hints.append(f"AnchorWiki: if this message corrects your work, store the lesson now, unasked: `log` skill{whose}, \"Learn at once\".")
     message = "\n".join(hints)
@@ -142,9 +173,12 @@ def main(argv: list[str] | None = None) -> int:
             prompt = str(data.get("prompt", ""))
         disabled = disabled_skills()
         skill = pick_skill(prompt, load_table(), disabled)
+        clone_skill = None
+        if skill is None and not args.plugin and (AGENT_SRC / "contributor").is_dir():
+            clone_skill = pick_clone_skill(prompt)
         corrects = looks_like_a_correction(prompt) and not any(fnmatch("log", pattern) for pattern in disabled)
-        if skill or corrects or activity_lines:
-            sys.stdout.buffer.write((render(args.agent, skill, args.plugin, corrects, activity_lines) + "\n").encode("utf-8"))
+        if skill or clone_skill or corrects or activity_lines:
+            sys.stdout.buffer.write((render(args.agent, skill, args.plugin, corrects, activity_lines, clone_skill) + "\n").encode("utf-8"))
     except Exception:  # noqa: BLE001 - a hint must never stop the user's message
         return 0
     return 0

@@ -212,6 +212,7 @@ function Install-AnchorWiki {
             }
             Stop-Install "the command anc could not be set to $ver; it is as it was before."
         }
+        $null = Invoke-Native { & $command self plugins --yes }
         Write-Output "AnchorWiki $ver is installed.`n  the program: $target`n  updates:     anc self update`n  plugins:     anc self plugins`n  uninstall:   anc self uninstall"
     } finally {
         if (Test-Path -LiteralPath $work) {

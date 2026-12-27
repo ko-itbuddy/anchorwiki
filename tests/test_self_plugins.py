@@ -354,6 +354,79 @@ class TestSelfUpdateBehavior(unittest.TestCase):
     def test_install_scripts_mention_anc_self_plugins(self) -> None:
         self.assertIn("anc self plugins", (ROOT / "install.sh").read_text(encoding="utf-8"))
         self.assertIn("anc self plugins", (ROOT / "install.ps1").read_text(encoding="utf-8"))
+        self.assertIn("self plugins --yes", (ROOT / "install.sh").read_text(encoding="utf-8"))
+        self.assertIn("self plugins --yes", (ROOT / "install.ps1").read_text(encoding="utf-8"))
+
+    def test_install_missing_stages_persistent_bundle_and_installs_codex_and_claude(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            src = base / "program" / "versions" / "0.9.1"
+            (src / "kagkit").mkdir(parents=True)
+            (src / "kagkit" / "__init__.py").write_text('__version__ = "0.9.1"\n', encoding="utf-8")
+            (src / "scripts").mkdir(parents=True)
+            (src / "scripts" / "anc.py").write_text("", encoding="utf-8")
+            cache = base / "cache"
+            called: list[list[str]] = []
+
+            def fake_run(argv: list[str]) -> tuple[int, str, str]:
+                called.append(argv)
+                return (0, "ok", "")
+
+            existing = [("Antigravity", base / "agy-plugin", "0.9.1")]
+            with mock.patch.object(plugin_sync, "installed_plugins", return_value=existing):
+                # --only-installed behavior skips missing CLIs.
+                skipped = plugin_sync.sync_installed_plugins(
+                    src,
+                    target_version="0.9.1",
+                    interactive=True,
+                    install_missing=False,
+                    cache_root=cache,
+                    resolve=lambda name: f"/bin/{name}",
+                    runner=fake_run,
+                )
+                self.assertEqual(skipped, [])
+                self.assertEqual(called, [])
+
+                results = plugin_sync.sync_installed_plugins(
+                    src,
+                    target_version="0.9.1",
+                    interactive=True,
+                    install_missing=True,
+                    cache_root=cache,
+                    resolve=lambda name: f"/bin/{name}" if name in ("claude", "codex") else None,
+                    runner=fake_run,
+                )
+            self.assertEqual([(r.tool, r.status) for r in results], [("Claude Code", "installed"), ("Codex", "installed")])
+            bundle = cache / "plugin-bundle" / "anchorwiki-plugin"
+            self.assertTrue((bundle / "kagkit" / "__init__.py").is_file())
+            self.assertTrue(any(cmd[:4] == ["/bin/codex", "plugin", "add", "--enable"] and "hooks" in cmd for cmd in called))
+            self.assertTrue(any(cmd[:4] == ["/bin/claude", "plugin", "install", "-y"] for cmd in called))
+
+    def test_plugins_yes_flag_and_update_install_missing_even_without_drift(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp) / "program"
+            (home / "versions" / "1.0.0").mkdir(parents=True)
+            (home / "versions" / "1.1.0").mkdir(parents=True)
+            with (
+                mock.patch.object(self_cli, "ROOT", home / "versions" / "1.0.0"),
+                mock.patch.object(self_cli, "_install", side_effect=lambda _h, *a: "1.1.0" if a == ("--latest",) else ""),
+                mock.patch.object(self_cli, "_drifted_plugins", return_value=[]),
+                mock.patch.object(self_cli, "somebody_there", return_value=True),
+                mock.patch.object(self_cli, "somebody_sees", return_value=True),
+                mock.patch.object(self_cli, "sync_installed_plugins", return_value=[]) as sync_mock,
+            ):
+                self_cli._update(home, automatic=False, sync_plugins=True)
+            self.assertTrue(sync_mock.call_args.kwargs.get("install_missing"))
+
+            with (
+                mock.patch.object(self_cli, "somebody_there", return_value=False),
+                mock.patch.object(self_cli, "somebody_sees", return_value=False),
+                mock.patch.object(self_cli, "sync_installed_plugins", return_value=[]) as sync_mock,
+                redirect_stdout(io.StringIO()),
+            ):
+                self.assertEqual(self_cli._plugins(home / "versions" / "1.1.0", "1.1.0", dry_run=False, include_matching=False, only_installed=True, yes=True), 0)
+            self.assertTrue(sync_mock.call_args.kwargs.get("interactive"))
+            self.assertFalse(sync_mock.call_args.kwargs.get("install_missing"))
 
 
 if __name__ == "__main__":

@@ -75,7 +75,8 @@ def _write_cache(cache_path: Path, py_ver: list[int], rules_stamp: list[int], re
     )
     tmp_path = ""
     try:
-        cache_path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        cache_path.parent.parent.mkdir(parents=True, exist_ok=True)
+        cache_path.parent.mkdir(mode=0o700, exist_ok=True)
         fd, tmp_path = tempfile.mkstemp(prefix=".layers-", suffix=".tmp", dir=cache_path.parent)
         with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as out:
             out.write(payload)

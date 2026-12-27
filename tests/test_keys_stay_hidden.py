@@ -29,7 +29,7 @@ PLAN = {"question": Q, "steps": [
 # Every way to ask. A new option has to be added here, so that somebody looks at what it prints.
 BOTH = [
     (Q,), (Q, "--no-align"), (Q, "--sync", "always"), (Q, "--include-stale"), (Q, "--include-refuted"), ("--plan", "PLAN"), (NAME,), (f"what replaces {NAME}",),
-    (Q, "--type", "decision"), (Q, "--source", SOURCE), (Q, "--confidence", "heuristic"), (Q, "--reviewed", "no"), (Q, "--state", "valid"), (Q, "--in-force"),
+    (Q, "--type", "decision"), (Q, "--category", "decision"), (Q, "--exclude-category", "code"), (Q, "--source", SOURCE), (Q, "--exclude-source", "other"), (Q, "--confidence", "heuristic"), (Q, "--reviewed", "no"), (Q, "--state", "valid"), (Q, "--in-force"),
     ("--where", "decided_by = owner"), ("--created-since", "7d", "--created-until", "today", "--tz", "+09:00"), ("--updated-since", "7d", "--updated-until", "today"),
     (Q, "--updated-since", "7d", "--include-unknown"), ("--type", "decision", "--sort", "created", "--asc", "--limit", "1"), ("--type", "decision", "--sort", "updated", "--desc"),
     ("--type", "decision", "--limit", "1", "--after", NAME), ("--deleted",), ("--deleted-since", "7d", "--deleted-until", "today"),

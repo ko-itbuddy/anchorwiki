@@ -153,6 +153,66 @@ class TestCleanSharedSettings(unittest.TestCase):
             self.assertEqual(refused.status, "failed")
             self.assertTrue((kb_dir / "kb.toml").is_file())
 
+    def test_codex_marketplace_hooks_state_and_plugin_bundle_cleanup(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            home = root / "home"
+            codex = home / ".codex"
+            codex.mkdir(parents=True)
+            cfg = codex / "config.toml"
+            cfg.write_text(
+                'model = "gpt-5"\n\n'
+                '[plugins."anchorwiki@anchorwiki-marketplace"]\n'
+                "enabled = true\n\n"
+                "[marketplaces.anchorwiki-marketplace]\n"
+                'source = "/tmp/plugin-bundle"\n\n'
+                '[hooks.state."anchorwiki@anchorwiki-marketplace:SessionStart"]\n'
+                "enabled = true\n\n"
+                '[marketplaces.other]\n'
+                'source = "/tmp/other"\n',
+                encoding="utf-8",
+            )
+            hooks_json = codex / "hooks.json"
+            hooks_json.write_text(
+                json.dumps({
+                    "hooks": {
+                        "UserPromptSubmit": [
+                            {
+                                "hooks": [
+                                    {"type": "command", "command": "python3 /opt/anchorwiki/agent-src/hooks/plugin_hint.py"},
+                                    {"type": "command", "command": "/usr/bin/keep-me"},
+                                ]
+                            }
+                        ]
+                    }
+                }),
+                encoding="utf-8",
+            )
+            cache = root / "cache"
+            bundle = cache / "plugin-bundle" / "anchorwiki-plugin"
+            bundle.mkdir(parents=True)
+            (bundle / "plugin.json").write_text("{}", encoding="utf-8")
+            keep_cache = cache / "parsers-keep"
+            keep_cache.mkdir(parents=True)
+
+            json_files, toml_files = uninstall.shared_settings_candidates(home)
+            self.assertIn(hooks_json, json_files)
+            self.assertIn(cfg, toml_files)
+
+            with (
+                mock.patch.object(uninstall, "installed_plugins", return_value=[]),
+                mock.patch.object(uninstall, "default_cache_dir", return_value=cache),
+            ):
+                outcomes = uninstall.collect_extras(dry_run=False, plugins=True, cache=False, lsp=False, config=False, home_dir=home)
+            self.assertTrue(outcomes)
+            after_toml = cfg.read_text(encoding="utf-8")
+            self.assertNotIn("anchorwiki", after_toml)
+            self.assertIn("[marketplaces.other]", after_toml)
+            after_hooks = json.loads(hooks_json.read_text(encoding="utf-8"))
+            self.assertEqual(after_hooks["hooks"]["UserPromptSubmit"][0]["hooks"], [{"type": "command", "command": "/usr/bin/keep-me"}])
+            self.assertFalse((cache / "plugin-bundle").exists())
+            self.assertTrue(keep_cache.exists())
+
 
 class TestSelfUninstallFlow(unittest.TestCase):
     def _build_layout(self, base: Path) -> dict[str, Path]:

@@ -248,6 +248,49 @@ class TestActivityHook(unittest.TestCase):
         self.assertNotIn("import re", (ROOT / "kagkit" / "domain" / "activity.py").read_text(encoding="utf-8"))
         self.assertNotIn("import re", (ROOT / "kagkit" / "adapters" / "activity_log.py").read_text(encoding="utf-8"))
 
+    def test_cache_root_is_private_under_0002_umask(self) -> None:
+        if not hasattr(os, "umask") or os.name == "nt":
+            self.skipTest("POSIX umask only")
+        from kagkit.adapters.cache.view_cache import FolderViewCache
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            kb_dir = root / "kb"
+            kb_dir.mkdir()
+            old = os.umask(0o002)
+            try:
+                c1 = root / "cache-log"
+                with activity_log.track_command("query", ["--kb", "x"], cache_dir=c1):
+                    pass
+                self.assertEqual(c1.stat().st_mode & 0o077, 0)
+                self.assertIsNotNone(FolderViewCache(c1 / "views", kb_dir, kb_dir).rows_folder())
+
+                c2 = root / "cache-hook"
+                with mock.patch.dict(os.environ, {"KAG_CACHE_DIR": str(c2)}):
+                    activity._write_json(c2 / "activity" / "calls" / "c1.json", {"ok": True})
+                self.assertEqual(c2.stat().st_mode & 0o077, 0)
+                self.assertIsNotNone(FolderViewCache(c2 / "views", kb_dir, kb_dir).rows_folder())
+            finally:
+                os.umask(old)
+
+    def test_maintainer_reminder_fires_only_inside_clone_without_plugin(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            clone = Path(tmp) / "repo"
+            (clone / "agent-src" / "contributor").mkdir(parents=True)
+            (clone / "agent-src" / "hooks").mkdir(parents=True)
+            (clone / "agent-src" / "hooks" / "activity.py").write_text("", encoding="utf-8")
+            env = {"KAG_CACHE_DIR": str(Path(tmp) / "cache")}
+            payload = {"cwd": str(clone), "tool_name": "Bash", "tool_use_id": "git-1", "tool_input": {"command": "git commit -s -m test"}}
+            raw = self._run_hook(activity, ["--agent", "claude"], payload, env)
+            parsed = json.loads(raw)
+            self.assertIn("Project #7", parsed["systemMessage"])
+            self.assertIn("Project #7", parsed["hookSpecificOutput"]["additionalContext"])
+            # Plugin mode must stay silent.
+            self.assertEqual(self._run_hook(activity, ["--agent", "claude", "--plugin"], payload, env), "")
+            # Outside a clone, git commit must stay silent.
+            plain = {"cwd": tmp, "tool_name": "Bash", "tool_use_id": "git-2", "tool_input": {"command": "git commit -m x"}}
+            self.assertEqual(self._run_hook(activity, ["--agent", "claude"], plain, env), "")
+
 
 if __name__ == "__main__":
     unittest.main()

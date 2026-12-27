@@ -120,6 +120,18 @@ class TestSkillTriggers(unittest.TestCase):
             with self.subTest(raw=raw):
                 self.assertEqual(_run("claude", raw), (0, ""))
 
+    def test_clone_maintainer_skill_hint_only_without_plugin_flag(self) -> None:
+        self.assertEqual(skill_hint.pick_clone_skill("이슈랑 현황판 정리해줘"), "who-does-what")
+        self.assertEqual(skill_hint.pick_clone_skill("죽은 코드랑 헥사곤 구조 확인해"), "change")
+        self.assertEqual(skill_hint.pick_clone_skill("릴리즈 노트 준비해"), "release")
+        self.assertIsNone(skill_hint.pick_clone_skill("/release"))
+        raw = json.dumps({"prompt": "이슈랑 현황판 정리해줘"}, ensure_ascii=False).encode("utf-8")
+        code, out = _run("claude", raw)
+        self.assertEqual(code, 0)
+        self.assertIn("`who-does-what`", json.loads(out)["hookSpecificOutput"]["additionalContext"])
+        done = subprocess.run([sys.executable, str(HOOK), "--agent", "claude", "--plugin"], input=raw, capture_output=True)
+        self.assertEqual((done.returncode, done.stdout), (0, b""))
+
 
 if __name__ == "__main__":
     unittest.main()

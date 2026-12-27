@@ -123,7 +123,11 @@ def _format_line(verb: str, kb: str, *, elapsed_ms: int | None, ok: bool) -> str
 
 def _write_json(path: Path, data: Any) -> None:
     try:
-        path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        act_dir = _cache_root()
+        cache_root = act_dir.parent
+        cache_root.parent.mkdir(parents=True, exist_ok=True)
+        for folder in (cache_root, act_dir, path.parent):
+            folder.mkdir(mode=0o700, exist_ok=True)
         tmp = path.with_name(f".{path.name}.{os.getpid()}.{time.monotonic_ns()}.tmp")
         fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
         try:
@@ -252,6 +256,45 @@ def _in_a_clone(folder: str) -> bool:
     return any((place / "agent-src" / "hooks" / "activity.py").is_file() for place in (here, *here.parents))
 
 
+def _is_maintainer_clone(folder: str) -> bool:
+    here = Path(folder)
+    return any(
+        (place / "agent-src" / "contributor").is_dir() and (place / "agent-src" / "hooks" / "activity.py").is_file()
+        for place in (here, *here.parents)
+    )
+
+
+def _maintainer_reminder(agent: str, data: Mapping[str, Any]) -> str:
+    """Short post-command reminder for commits, merges, PRs, issues, and release checks inside an AnchorWiki clone."""
+    name, inp, _ = _unpack_call(agent, data)
+    if name not in _SHELL_TOOLS:
+        return ""
+    cwd = str(inp.get("Cwd") or inp.get("cwd") or data.get("cwd") or Path.cwd())
+    if not _is_maintainer_clone(cwd):
+        return ""
+    cmd = str(inp.get("command") or inp.get("CommandLine") or "")
+    tokens = _tokens(cmd)
+    if not tokens:
+        return ""
+    lowered = [_basename(t) for t in tokens]
+    for idx, base in enumerate(lowered):
+        nxt = lowered[idx + 1] if idx + 1 < len(lowered) else ""
+        if base == "git" and nxt in ("commit", "merge"):
+            return (
+                "AnchorWiki (clone): check hexagonal imports, dead code, `scripts/project.py --check`, "
+                "and linked GitHub issues / Project #7 (`who-does-what`)."
+            )
+        if base == "gh" and nxt in ("pr", "issue"):
+            return (
+                "AnchorWiki (clone): keep Project #7 (`AnchorWiki 현황판`) status and milestone aligned (`who-does-what`)."
+            )
+        if base == "check_release.py":
+            return (
+                "AnchorWiki (clone): verify all `release`/`publish` gate records before tagging or publishing."
+            )
+    return ""
+
+
 def note_start(agent: str, data: Mapping[str, Any]) -> None:
     """Record the start of an AnchorWiki command or `kb-*` subagent (called fail-open by guards)."""
     action = _detect_action(agent, data)
@@ -376,16 +419,25 @@ def main(argv: list[str] | None = None) -> int:
             sys.stdout.write(noop)
             return 0
         done = _resolve_completion(args.agent, data)
-        if done is None:
+        reminder = "" if args.plugin else _maintainer_reminder(args.agent, data)
+        if done is None and not reminder:
             sys.stdout.write(noop)
             return 0
-        verb, kb, elapsed_ms, ok = done
-        line = _format_line(verb, kb, elapsed_ms=elapsed_ms, ok=ok)
+        lines: list[str] = []
+        if done is not None:
+            verb, kb, elapsed_ms, ok = done
+            lines.append(_format_line(verb, kb, elapsed_ms=elapsed_ms, ok=ok))
+        if reminder:
+            lines.append(reminder)
         if args.agent == "agy":
-            _push_agy_line(str(data.get("conversationId") or ""), line)
+            for item in lines:
+                _push_agy_line(str(data.get("conversationId") or ""), item)
             sys.stdout.write("{}\n")
         else:
-            sys.stdout.buffer.write((json.dumps({"systemMessage": line}, ensure_ascii=False) + "\n").encode("utf-8"))
+            payload: dict[str, object] = {"systemMessage": "\n".join(lines)}
+            if reminder:
+                payload["hookSpecificOutput"] = {"hookEventName": "PostToolUse", "additionalContext": reminder}
+            sys.stdout.buffer.write((json.dumps(payload, ensure_ascii=False) + "\n").encode("utf-8"))
     except Exception:  # noqa: BLE001 - an activity notice must never break a session
         sys.stdout.write(noop)
         return 0

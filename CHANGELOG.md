@@ -16,12 +16,16 @@
 - **분야·제외 검색 필터:** `anc query`와 `anc answer`에 `--category` / `--only`(`code`, `doc`, `db`, `design`, `ticket`, `decision`, `log`), `--exclude-category`, `--exclude-source`를 더했습니다. `--quick`·`--global`·다중 KB 검색에서도 동작하며, 해당 분류가 없는 KB는 오류 대신 0건으로 건너뜁니다 ([#354](https://github.com/ko-itbuddy/anchorwiki/issues/354)).
 - **깔끔한 제거 (`anc self uninstall`):** `--dry-run`, `--all`, `--cache`, `--lsp`, `--config`, `--no-plugins`, `--yes` 옵션을 더했습니다. AI 도구의 플러그인·훅을 지우되 공용 설정 파일의 다른 도구 항목은 유지하며, 사용자 위키·작업 일지·GitHub 자료는 어떤 옵션으로도 절대 지우지 않습니다 ([#469](https://github.com/ko-itbuddy/anchorwiki/issues/469)).
 - **플러그인 연결 배너·실행 상태·소요 시간 표시:** `SessionStart`에서 버전·위키 수·기본 위키·Jev 상태를 한 줄로 표시하고, `PostToolUse`/`PreInvocation` 훅(`activity.py`)과 로컬 `current.json` 기록(`kagkit/adapters/activity_log.py`)으로 Claude Code·Codex CLI·Antigravity에서 `anc` 명령 및 `kb-*` 에이전트의 작업 상태와 소요 시간(`0.4s`, `1m23s`)을 보여 줍니다.
+- **멀티 CLI 플러그인 자동 설치·동기화·완전 제거:** `install.sh`·`install.ps1`·`anc self update`·`anc self plugins`가 감지된 `agy`·`claude`·`codex`·`gemini`에 플러그인과 훅을 자동으로 설치·갱신합니다(`--only-installed`, `--yes` 옵션 지원). `anc self uninstall`은 Codex `marketplaces`·`hooks.state`·`hooks.json`과 로컬 스테이징 번들까지 함께 정리합니다.
+- **소스 저장소 전용 유지보수·기여자 훅:** AnchorWiki 소스 클론 안에서만 동작하는 `SessionStart`·`skill_hint`·`activity` 알림을 더해 `main`/`next` 직접 커밋 경고, 헥사곤 계층·죽은 코드 점검, GitHub 이슈·Project #7 동기화, `scripts/project.py` 갱신 안내를 자동으로 띄웁니다.
 - **선택형 Jev 비공개 위키 opt-in 및 제외 규칙:** `keyword-chooser.toml`에 `allow_private = true`, `allow_kbs = ["<이름>"]`, 최우선 차단 `deny_kbs = ["<패턴>"]`을 지원합니다. 기본 `use = "jev"`는 기존처럼 공개 위키만 허용하며, AI 에이전트가 `keyword-chooser.toml`을 직접 수정하지 못하도록 양쪽 가드(`guard.py`, `plugin_guard.py`)에 보호 파일로 추가했습니다.
 - **문서·가이드:** 설치 뒤 자동으로 동작하는 4개 훅·14개 스킬의 흐름과 프롬프트 예시를 모은 [스킬·훅 동작과 실전 프롬프트 가이드](docs/guide/hooks-and-prompts.md), [선택형 키워드 분류기 (Jev)](docs/reference.md#선택형-키워드-분류기-jev) 안내를 더했습니다.
 
 ### 고친 것
 
 - **고정 버전 `pre-push` 훅 갱신:** `anc self update` 뒤 지워진 옛 버전 경로를 가리키던 기존 위키 `pre-push` 훅을 안정적인 `anc` 경로로 갱신합니다.
+- **문단-항목 연결 반박 판정 일괄 조회:** 답변 조립 시 문단과 항목 연결마다 반박 여부를 한 건씩 묻던 조회를 한 번에 묶어 읽습니다. [@ysu7120-lab](https://github.com/ysu7120-lab) 님이 만들었습니다 ([#428](https://github.com/ko-itbuddy/anchorwiki/pull/428)).
+- **Linux `0002` umask 캐시 폴더 권한:** `umask 0002` 환경에서 캐시 상위 폴더가 `0775`로 만들어져 뷰 캐시와 상주 DB 재사용이 꺼지던 문제를 `0700` 생성으로 고쳤습니다.
 - **`anc query` 텍스트 출력 절단:** `--limit 100`처럼 더 큰 값을 줘도 20줄만 나오던 텍스트 출력 절단을 고쳤습니다.
 - **일괄 판정·승격 단일 트랜잭션화:** `anc words --judge`, `anc review batch`, `anc log confirm`이 항목마다 덤프 전체를 두 번씩 다시 읽고 쓰던 병목을 고쳐 한 번의 트랜잭션으로 검증·기록·승격합니다(`words --judge` 오류 시 전체 롤백, `review batch` 결합 스크리닝 거부 시 건별 폴백) ([#466](https://github.com/ko-itbuddy/anchorwiki/issues/466)).
 - **`anc self uninstall` 설정 파싱·안전 가드 보강:** 인라인 `#` 주석이 붙은 Codex `config.toml` 섹션 보존, 공용 설정 파일 원자적 교체 쓰기, AnchorWiki 훅 스크립트 정밀 식별, KB 폴더 삭제 차단 가드를 보강했습니다 ([#469](https://github.com/ko-itbuddy/anchorwiki/issues/469)).
@@ -30,7 +34,7 @@
 
 ### 성능 (0.9.0 대비 동일 명령 재측정)
 
-`v0.9.0`(`2b583408`)과 `0.9.1`을 같은 Mac, 격리된 `HOME`·캐시·설정 폴더, 같은 `sqldump-6` 데이터셋에서 동일 명령으로 나란히 측정했습니다(커버링 인덱스 `edge_by_dst`·`concept_rel_by_dst`, 52곳 배치 페칭, `cached_rows_in`, `C13_layers` 문장 블록 순회·`layers-v1.json` 캐시, `sqldump-6` 헤더 캐시, `FollowingStore.verified_for`, 일괄 판정 단일 트랜잭션화, PR [#428](https://github.com/ko-itbuddy/anchorwiki/pull/428) 통합 반영).
+`v0.9.0`(`2b583408`)과 `0.9.1`을 같은 Mac, 격리된 `HOME`·캐시·설정 폴더, 같은 `sqldump-6` 데이터셋에서 동일 명령으로 나란히 측정했습니다(커버링 인덱스 `edge_by_dst`·`concept_rel_by_dst`, 52곳 배치 페칭, `cached_rows_in`, `C13_layers` 문장 블록 순회·`layers-v1.json` 캐시, `sqldump-6` 헤더 캐시, `FollowingStore.verified_for`, 일괄 판정 단일 트랜잭션화, [@ysu7120-lab](https://github.com/ysu7120-lab) 님의 PR [#428](https://github.com/ko-itbuddy/anchorwiki/pull/428) 통합 반영).
 
 | 워크로드 (`sqldump-6`) | `v0.9.0` | `0.9.1` | 변화 |
 |---|---:|---:|---|
@@ -58,12 +62,16 @@ Cuts major bottlenecks in checking, batch judging, and `sqldump-6` parsing, adds
 - **Category & exclusion filters:** `--category` / `--only` (`code`, `doc`, `db`, `design`, `ticket`, `decision`, `log`), `--exclude-category`, and `--exclude-source` across `anc query` and `anc answer`, including `--quick`, `--global`, and multi-KB runs ([#354](https://github.com/ko-itbuddy/anchorwiki/issues/354)).
 - **Clean uninstall (`anc self uninstall`):** `--dry-run`, `--all`, `--cache`, `--lsp`, `--config`, `--no-plugins`, and `--yes`. Removes AI tool plugins/hooks while preserving other tools' entries in shared settings, and never deletes KBs, work logs, or GitHub repositories ([#469](https://github.com/ko-itbuddy/anchorwiki/issues/469)).
 - **Plugin banner, live activity & elapsed time:** `SessionStart` shows a concise attachment line (version, wiki count, default KB, Jev status), and the new `activity.py` `PostToolUse`/`PreInvocation` hook plus local `current.json` tracking (`kagkit/adapters/activity_log.py`) display action status and elapsed time (`0.4s`, `1m23s`) for `anc` commands and `kb-*` subagents across Claude Code, Codex CLI, and Antigravity.
+- **Automatic multi-CLI plugin setup, sync & full cleanup:** `install.sh`, `install.ps1`, `anc self update`, and `anc self plugins` automatically install and sync detected `agy`, `claude`, `codex`, and `gemini` plugins and hooks (with `--only-installed` and `--yes`). `anc self uninstall` also cleans Codex `marketplaces`, `hooks.state`, `hooks.json`, and the staged `plugin-bundle`.
+- **Clone-only contributor & maintainer hooks:** inside an AnchorWiki source clone, `session_start`, `skill_hint`, and `activity` automatically warn against committing on `main`/`next` and remind agents to verify hexagonal layers, dead code, `scripts/project.py`, and GitHub issues / Project #7.
 - **Optional Jev private-wiki opt-in & exclusions:** adds `allow_private = true`, `allow_kbs = ["<name>"]`, and overriding `deny_kbs = ["<pattern>"]` in `keyword-chooser.toml`. Plain `use = "jev"` still allows public wikis only, and `keyword-chooser.toml` is now protected from AI edits by both guards (`guard.py`, `plugin_guard.py`).
 - **Guides & docs:** added [Hooks, skills & prompt guide](docs/guide/en/hooks-and-prompts.md) and documented the optional [Jev keyword classifier](docs/reference.md#선택형-키워드-분류기-jev) (KO).
 
 #### Fixed
 
 - **Pinned `pre-push` hook paths:** refreshes existing wiki `pre-push` hooks that pointed to removed version folders after `anc self update`.
+- **Batched refuted-link reads in answers:** reads refuted verdicts for passage-to-row links in one lookup instead of one query per link. Made by [@ysu7120-lab](https://github.com/ysu7120-lab) ([#428](https://github.com/ko-itbuddy/anchorwiki/pull/428)).
+- **Cache directory permissions under `0002` umask:** creates the cache root explicitly with `0700` so `umask 0002` Linux systems do not create a `0775` folder and disable view-cache reuse.
 - **`anc query` text output truncation:** fixes text output capping at 20 lines even when `--limit` is higher.
 - **Single-transaction batch verdicts & promotions:** `anc words --judge`, `anc review batch`, and `anc log confirm` now validate, record, and promote in one dump transaction instead of reloading and rewriting the full dump twice per item (atomic rollback on `words --judge` errors, per-item fallback only if combined screening rejects `review batch`) ([#466](https://github.com/ko-itbuddy/anchorwiki/issues/466)).
 - **Hardened `anc self uninstall` parsing & safety guards:** preserves Codex `config.toml` sections with inline `#` comments, writes shared configs atomically, narrows hook matching to AnchorWiki hook scripts, and refuses to delete KB directories ([#469](https://github.com/ko-itbuddy/anchorwiki/issues/469)).
@@ -72,7 +80,7 @@ Cuts major bottlenecks in checking, batch judging, and `sqldump-6` parsing, adds
 
 #### Performance (re-measured against 0.9.0)
 
-Measured side by side on the same Mac with isolated `HOME`, cache, and config directories on identical `sqldump-6` datasets (`v0.9.0` `2b583408` vs `0.9.1`; covering indexes, 52-site batched fetches, `cached_rows_in`, statement-block AST walk + `layers-v1.json` cache, `sqldump-6` header cache, `FollowingStore.verified_for`, single-transaction batch verdicts, and PR [#428](https://github.com/ko-itbuddy/anchorwiki/pull/428)).
+Measured side by side on the same Mac with isolated `HOME`, cache, and config directories on identical `sqldump-6` datasets (`v0.9.0` `2b583408` vs `0.9.1`; covering indexes, 52-site batched fetches, `cached_rows_in`, statement-block AST walk + `layers-v1.json` cache, `sqldump-6` header cache, `FollowingStore.verified_for`, single-transaction batch verdicts, and PR [#428](https://github.com/ko-itbuddy/anchorwiki/pull/428) by [@ysu7120-lab](https://github.com/ysu7120-lab)).
 
 | Workload (`sqldump-6`) | `v0.9.0` | `0.9.1` | Change |
 |---|---:|---:|---|

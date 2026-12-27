@@ -244,7 +244,7 @@ class OnlyAPersonTest(LinkCase):
         for path in [*(ROOT / "kagkit").rglob("*.py"), *(ROOT / "scripts").glob("*.py")]:
             for call in (n for n in ast.walk(ast.parse(path.read_text(encoding="utf-8"))) if isinstance(n, ast.Call)):
                 named = call.func.attr if isinstance(call.func, ast.Attribute) else getattr(call.func, "id", "")
-                if named in ("add_review_verdict", "record_row", "apply_gateway_changes") and any(k.arg in ("by_person", None) for k in call.keywords):
+                if named in ("add_review_verdict", "review_and_promote_many", "record_row", "apply_gateway_changes") and any(k.arg in ("by_person", None) for k in call.keywords):
                     found.add(path.relative_to(ROOT).as_posix())
         self.assertEqual(found, {
             "scripts/review.py", "kagkit/application/review_uc.py", "kagkit/application/gateway.py",

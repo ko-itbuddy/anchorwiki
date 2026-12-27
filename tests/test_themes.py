@@ -154,7 +154,7 @@ class TestTheCommand(GroupCase):
 
     def test_what_it_does_not_heed_is_refused(self) -> None:
         self.ready()
-        for args in (("--global",), ("read", "--global", "--type", "function"), ("read", "--global-words", "x"), ("read", "--global-sql", "SELECT 1"), ("read", "--global", "--limit", "0")):
+        for args in (("--global",), ("read", "--global", "--confidence", "heuristic"), ("read", "--global-words", "x"), ("read", "--global-sql", "SELECT 1"), ("read", "--global", "--limit", "0")):
             with self.subTest(args=args):
                 self.assertEqual(self.cli(query_cli, *args)[0], 2)
 

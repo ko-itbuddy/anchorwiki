@@ -42,10 +42,6 @@ ROLES = (
 # Top-level search categories shared across packs (`--category` / `--only` / `--exclude-category`).
 CATEGORIES: tuple[str, ...] = ("code", "doc", "db", "design", "ticket", "decision", "log")
 VALID_CATEGORIES: frozenset[str] = frozenset(CATEGORIES)
-ADAPTER_CATEGORY: Mapping[str, str] = {
-    "code": "code", "doc": "doc", "doc_lines": "doc", "law": "doc", "paper": "doc", "web": "doc",
-    "design": "design", "lessons": "log",
-}
 ANY = "*"
 _DECISION_FIELDS = {
     "state": "text", "question": "text", "owner": "text", "default": "text", "decided_on": "date", "decided_by": "text",
@@ -239,14 +235,6 @@ class Pack:
         return tuple(
             key for key, spec in sorted(self.node_types.items())
             if key != PEER_ITEM and (spec.category or (DECISION if spec.role == DECISION else "")) in wanted
-        )
-
-    def source_kinds_in_categories(self, categories: Iterable[str]) -> tuple[str, ...]:
-        """Evidence/source kind keys whose adapter maps into any of the given top-level categories."""
-        wanted = set(categories)
-        return tuple(
-            key for key, spec in sorted(self.evidence_kinds.items())
-            if ADAPTER_CATEGORY.get(spec.adapter, "") in wanted
         )
 
     def person_refutes(self, node_type: str | None) -> bool:

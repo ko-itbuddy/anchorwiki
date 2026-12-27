@@ -70,9 +70,16 @@ UNDER = {
     """,
     "lru_cache": """
         kagkit/adapters/codec/sqldump.py:_parsed_line
+        kagkit/adapters/codec/sqldump6.py:_parse_insert_header
+        kagkit/adapters/store/opened.py:_compiled_select_in
+        kagkit/adapters/store/rows.py:_insert_sql
+        kagkit/adapters/store/rows.py:_upsert_sql
+        kagkit/adapters/store/stored.py:_passages_beside_sql
         kagkit/adapters/store/subtypes.py:_cached_edge_models
         kagkit/adapters/store/subtypes.py:_cached_node_models
+        kagkit/adapters/store/subtypes.py:_compiled_select_in_sql
         kagkit/adapters/table_access/sql.py:tokens
+        kagkit/domain/layer_rules.py:_check_module_cached
         kagkit/domain/names.py:_address
         kagkit/domain/row_time.py:_is_time
     """,

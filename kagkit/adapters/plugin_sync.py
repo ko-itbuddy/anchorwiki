@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
 import tempfile
@@ -9,6 +10,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
+from kagkit.adapters.cache._paths import default_cache_dir
 from kagkit.adapters.installation import SHIPPED
 from kagkit.adapters.program import installed_plugins
 from kagkit.adapters.system.on_path import on_path
@@ -22,6 +24,13 @@ _PLUGIN_ID = "anchorwiki"
 _MARKETPLACE = "anchorwiki-marketplace"
 _QUALIFIED = f"{_PLUGIN_ID}@{_MARKETPLACE}"
 _LOCAL_BUNDLE_TOOLS = frozenset({"Antigravity", "Gemini CLI"})
+_MARKETPLACE_BUNDLE_TOOLS = frozenset({"Claude Code", "Codex"})
+_DETECTABLE_TOOLS: tuple[tuple[str, str], ...] = (
+    ("Antigravity", "agy"),
+    ("Claude Code", "claude"),
+    ("Codex", "codex"),
+    ("Gemini CLI", "gemini"),
+)
 _TAKEN_OUT_FIRST = frozenset({"Antigravity", "Codex"})  # their update takes the installed plugin out before it adds the new one
 _TIMEOUT_SECONDS = 60
 
@@ -35,7 +44,7 @@ class PluginSyncResult:
     tool: str
     path: Path
     version: str
-    status: str  # "updated" | "manual" | "skipped" | "failed"
+    status: str  # "installed" | "updated" | "manual" | "skipped" | "failed"
     commands: tuple[str, ...]
     detail: str = ""
 
@@ -146,6 +155,58 @@ def plugin_commands(tool: str, bundle_dir: Path, *, resolve: Callable[[str], str
     return []
 
 
+def persistent_plugin_bundle(source_root: Path, cache_root: Path | None = None) -> Path:
+    """Stage `source_root` into `<cache>/plugin-bundle/anchorwiki-plugin` so marketplace installs stay valid."""
+    base_cache = cache_root if cache_root is not None else default_cache_dir()
+    bundle_root = base_cache / "plugin-bundle"
+    base_cache.parent.mkdir(parents=True, exist_ok=True)
+    base_cache.mkdir(mode=0o700, exist_ok=True)
+    bundle_root.mkdir(mode=0o700, exist_ok=True)
+    dest = bundle_root / "anchorwiki-plugin"
+    with tempfile.TemporaryDirectory(prefix=".stage-", dir=bundle_root) as tmp:
+        staged = stage_plugin_bundle(source_root, Path(tmp))
+        backup = bundle_root / f".old-{os.getpid()}"
+        had_old = dest.exists()
+        if had_old:
+            if backup.exists():
+                shutil.rmtree(backup)
+            os.replace(dest, backup)
+        try:
+            os.replace(staged, dest)
+        except OSError:
+            if had_old and backup.exists():
+                os.replace(backup, dest)
+            raise
+        if had_old and backup.exists():
+            shutil.rmtree(backup, ignore_errors=True)
+    return dest
+
+
+def plugin_install_commands(tool: str, bundle_dir: Path, *, resolve: Callable[[str], str | None] = on_path) -> list[tuple[list[str], bool]]:
+    """Return `(argv, optional)` steps to install AnchorWiki into `tool` from a local `bundle_dir`."""
+    if tool == "Antigravity":
+        exe = resolve("agy") or "agy"
+        return [([exe, "plugin", "install", str(bundle_dir)], False)]
+    if tool == "Claude Code":
+        exe = resolve("claude") or "claude"
+        return [
+            ([exe, "plugin", "marketplace", "remove", _MARKETPLACE], True),
+            ([exe, "plugin", "marketplace", "add", str(bundle_dir)], False),
+            ([exe, "plugin", "install", "-y", _QUALIFIED], False),
+        ]
+    if tool == "Codex":
+        exe = resolve("codex") or "codex"
+        return [
+            ([exe, "plugin", "marketplace", "remove", _MARKETPLACE], True),
+            ([exe, "plugin", "marketplace", "add", str(bundle_dir)], False),
+            ([exe, "plugin", "add", "--enable", "hooks", _QUALIFIED], False),
+        ]
+    if tool == "Gemini CLI":
+        exe = resolve("gemini") or "gemini"
+        return [([exe, "extensions", "install", str(bundle_dir), "--consent"], False)]
+    return []
+
+
 def plugin_uninstall_commands(tool: str, *, resolve: Callable[[str], str | None] = on_path) -> list[tuple[list[str], bool]]:
     """Return `(argv, optional)` steps to uninstall `tool`'s AnchorWiki plugin."""
     if tool == "Antigravity":
@@ -159,7 +220,10 @@ def plugin_uninstall_commands(tool: str, *, resolve: Callable[[str], str | None]
         ]
     if tool == "Codex":
         exe = resolve("codex") or "codex"
-        return [([exe, "plugin", "remove", _QUALIFIED], False)]
+        return [
+            ([exe, "plugin", "remove", _QUALIFIED], True),
+            ([exe, "plugin", "marketplace", "remove", _MARKETPLACE], True),
+        ]
     if tool == "Gemini CLI":
         exe = resolve("gemini") or "gemini"
         return [([exe, "extensions", "uninstall", _PLUGIN_ID], False)]
@@ -179,17 +243,6 @@ def run_plugin_steps(steps: list[tuple[list[str], bool]], runner: Runner | None 
         if code != 0 and not optional:
             return err or out or f"exit {code}"
     return ""
-
-
-def _targets(source_root: Path, target_version: str, include_matching: bool) -> list[tuple[str, Path, str]]:
-    here = source_root.resolve()
-    found = []
-    for tool, path, ver in installed_plugins():
-        if path.resolve() == here:
-            continue
-        if include_matching or ver != target_version:
-            found.append((tool, path, ver))
-    return found
 
 
 def _codex_settings(path: Path) -> Path | None:
@@ -251,6 +304,7 @@ def _sync_one(
     interactive: bool,
     resolve: Callable[[str], str | None],
     runner: Runner,
+    done_status: str = "updated",
 ) -> PluginSyncResult:
     display = tuple(_format_cmd(argv) for argv, _ in steps)
     if not steps:
@@ -260,9 +314,20 @@ def _sync_one(
     cli_name = Path(steps[0][0][0]).name
     if resolve(cli_name) is None:
         return PluginSyncResult(tool, path, ver, "manual", display, f"`{cli_name}` not found on PATH")
-    if why := _replace(tool, path, steps, runner):
+    if done_status == "installed":
+        why = run_plugin_steps(steps, runner=runner)
+    else:
+        why = _replace(tool, path, steps, runner)
+    if why:
         return PluginSyncResult(tool, path, ver, "failed", display, why)
-    return PluginSyncResult(tool, path, ver, "updated", display)
+    return PluginSyncResult(tool, path, ver, done_status, display)
+
+
+def _missing_tools(
+    present_tools: set[str],
+    resolve: Callable[[str], str | None],
+) -> list[str]:
+    return [tool for tool, cli in _DETECTABLE_TOOLS if tool not in present_tools and resolve(cli) is not None]
 
 
 def sync_installed_plugins(
@@ -272,20 +337,33 @@ def sync_installed_plugins(
     dry_run: bool = False,
     interactive: bool = True,
     include_matching: bool = False,
+    install_missing: bool = False,
+    cache_root: Path | None = None,
     resolve: Callable[[str], str | None] = on_path,
     runner: Runner | None = None,
 ) -> list[PluginSyncResult]:
-    """Synchronize installed AI tool plugins against `source_root`."""
-    targets = _targets(source_root, target_version, include_matching)
-    if not targets:
+    """Synchronize installed AI tool plugins (and optionally install into detected missing CLIs) against `source_root`."""
+    here = source_root.resolve()
+    all_detected = [(tool, path, ver) for tool, path, ver in installed_plugins() if path.resolve() != here]
+    targets = [(tool, path, ver) for tool, path, ver in all_detected if include_matching or ver != target_version]
+    missing = _missing_tools({tool for tool, _, _ in all_detected}, resolve) if install_missing else []
+    if not targets and not missing:
         return []
     run = runner or _default_runner
-    needs_bundle = not dry_run and interactive and any(tool in _LOCAL_BUNDLE_TOOLS for tool, _, _ in targets)
+    needs_persistent = not dry_run and interactive and any(tool in _MARKETPLACE_BUNDLE_TOOLS for tool in missing)
+    needs_temp = not dry_run and interactive and not needs_persistent and (
+        any(tool in _LOCAL_BUNDLE_TOOLS for tool, _, _ in targets)
+        or any(tool in _LOCAL_BUNDLE_TOOLS for tool in missing)
+    )
     with tempfile.TemporaryDirectory(prefix="anchorwiki-plugin-") as tmp:
-        bundle_dir, unstaged = source_root.resolve(), ""
-        if needs_bundle:
+        bundle_dir, unstaged = here, ""
+        if needs_persistent or needs_temp:
             try:
-                bundle_dir = stage_plugin_bundle(source_root, Path(tmp))
+                bundle_dir = (
+                    persistent_plugin_bundle(source_root, cache_root=cache_root)
+                    if needs_persistent
+                    else stage_plugin_bundle(source_root, Path(tmp))
+                )
             except (OSError, ValueError, UntrustedRepositoryError) as exc:
                 unstaged = f"the plugin could not be copied, so nothing was changed: {exc}"
         results: list[PluginSyncResult] = []
@@ -296,5 +374,23 @@ def sync_installed_plugins(
             steps = plugin_commands(tool, bundle_dir, resolve=resolve)
             results.append(
                 _sync_one(tool, path, ver, steps, dry_run=dry_run, interactive=interactive, resolve=resolve, runner=run)
+            )
+        for tool in missing:
+            if unstaged:
+                results.append(PluginSyncResult(tool, Path("(not installed)"), "", "failed", (), unstaged))
+                continue
+            steps = plugin_install_commands(tool, bundle_dir, resolve=resolve)
+            results.append(
+                _sync_one(
+                    tool,
+                    Path("(not installed)"),
+                    "",
+                    steps,
+                    dry_run=dry_run,
+                    interactive=interactive,
+                    resolve=resolve,
+                    runner=run,
+                    done_status="installed",
+                )
             )
         return results

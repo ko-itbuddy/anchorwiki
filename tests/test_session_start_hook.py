@@ -109,12 +109,13 @@ class TestSessionStartHook(unittest.TestCase):
                     self.assertEqual(session_start.collect_parts(place, data, plugin=True, home=place, env=given), told)
 
     def test_plugin_inside_clone_and_broken_input_stay_silent(self) -> None:
-        for raw in (b"", b"not json", b"[]", b"\xff"):
-            with self.subTest(raw=raw):
-                out = io.BytesIO()
-                with mock.patch.object(sys, "stdin", _fake_stdin(raw)), mock.patch.object(sys, "stdout", mock.MagicMock(buffer=out)):
-                    self.assertEqual(session_start.main(["--agent", "agy", "--plugin"]), 0)
-                self.assertEqual(out.getvalue(), b"")
+        with mock.patch.object(Path, "cwd", return_value=ROOT):
+            for raw in (b"", b"not json", b"[]", b"\xff"):
+                with self.subTest(raw=raw):
+                    out = io.BytesIO()
+                    with mock.patch.object(sys, "stdin", _fake_stdin(raw)), mock.patch.object(sys, "stdout", mock.MagicMock(buffer=out)):
+                        self.assertEqual(session_start.main(["--agent", "agy", "--plugin"]), 0)
+                    self.assertEqual(out.getvalue(), b"")
         out = io.BytesIO()
         payload = json.dumps({"cwd": str(ROOT)}).encode("utf-8")
         with mock.patch.object(sys, "stdin", _fake_stdin(payload)), mock.patch.object(sys, "stdout", mock.MagicMock(buffer=out)):
@@ -169,6 +170,34 @@ class TestSessionStartHook(unittest.TestCase):
     def test_zero_regex_imports(self) -> None:
         text = HOOK.read_text(encoding="utf-8")
         self.assertNotIn("import re", text)
+
+    def test_maintainer_notice_fires_only_in_clone_and_warns_on_main(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            clone = Path(tmp) / "repo"
+            (clone / "agent-src" / "contributor").mkdir(parents=True)
+            (clone / "agent-src" / "hooks").mkdir(parents=True)
+            (clone / "agent-src" / "hooks" / "session_start.py").write_text("", encoding="utf-8")
+            (clone / ".git").mkdir()
+            (clone / ".git" / "HEAD").write_text("ref: refs/heads/main\n", encoding="utf-8")
+
+            msg = session_start.maintainer_notice(clone, {"cwd": str(clone), "source": "startup"}, plugin=False)
+            self.assertIn("do not commit directly on `main`", msg)
+            self.assertIn("Project #7", msg)
+            self.assertEqual(session_start.maintainer_notice(clone, {"cwd": str(clone), "source": "startup"}, plugin=True), "")
+            self.assertEqual(session_start.maintainer_notice(clone, {"cwd": str(clone), "source": "resume"}, plugin=False), "")
+
+            # Worktree `.git` pointer file.
+            wt = Path(tmp) / "wt"
+            (wt / "agent-src" / "contributor").mkdir(parents=True)
+            (wt / "agent-src" / "hooks").mkdir(parents=True)
+            (wt / "agent-src" / "hooks" / "session_start.py").write_text("", encoding="utf-8")
+            real_gitdir = Path(tmp) / "gitdir"
+            real_gitdir.mkdir()
+            (real_gitdir / "HEAD").write_text("ref: refs/heads/release/0.9.1\n", encoding="utf-8")
+            (wt / ".git").write_text(f"gitdir: {real_gitdir}\n", encoding="utf-8")
+            wt_msg = session_start.maintainer_notice(wt, {"cwd": str(wt), "source": "startup"}, plugin=False)
+            self.assertIn("branch `release/0.9.1`", wt_msg)
+            self.assertNotIn("do not commit directly", wt_msg)
 
 
 if __name__ == "__main__":
