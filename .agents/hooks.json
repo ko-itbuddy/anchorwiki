@@ -12,6 +12,20 @@
       }
     ]
   },
+  "kag-activity": {
+    "PostToolUse": [
+      {
+        "matcher": "run_command|invoke_subagent",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "uv run --project .. python -I ../agent-src/hooks/activity.py --agent agy || python3 -I ../agent-src/hooks/activity.py --agent agy || py -3 -I ../agent-src/hooks/activity.py --agent agy",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  },
   "kag-skill-hint": {
     "PreInvocation": [
       {

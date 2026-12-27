@@ -32,6 +32,19 @@
         ]
       }
     ],
+    "PostToolUse": [
+      {
+        "matcher": "Bash|PowerShell|exec_command|shell|local_shell|run_command|Agent|Task|spawn_agent|invoke_subagent",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "echo `# <#` >/dev/null; session_folder=\"$PWD\"; cd \"${CLAUDE_PLUGIN_ROOT}/agent-src/hooks\" 2>/dev/null && { uv run --no-project --no-config --no-python-downloads --python '>=3.8' python -I \"${CLAUDE_PLUGIN_ROOT}/agent-src/hooks/activity.py\" --plugin --agent claude --folder \"$session_folder\" 2>/dev/null || python3 -I \"${CLAUDE_PLUGIN_ROOT}/agent-src/hooks/activity.py\" --plugin --agent claude --folder \"$session_folder\" 2>/dev/null; }; exit 0 #> | Out-Null; Set-Variable session_folder (Get-Location).ProviderPath; if (Test-Path -LiteralPath ([Environment]::GetEnvironmentVariable('CLAUDE_PLUGIN_ROOT') + '/agent-src/hooks/')) { Set-Location -LiteralPath ([Environment]::GetEnvironmentVariable('CLAUDE_PLUGIN_ROOT') + '/agent-src/hooks/'); if (Get-Command uv -ErrorAction SilentlyContinue) { uv run --no-project --no-config --no-python-downloads --python '>=3.8' python -I -X utf8 ([Environment]::GetEnvironmentVariable('CLAUDE_PLUGIN_ROOT') + '/agent-src/hooks/activity.py') --plugin --agent claude --folder (Get-Variable session_folder -ValueOnly) } elseif (Get-Command py -ErrorAction SilentlyContinue) { py -3 -I -X utf8 ([Environment]::GetEnvironmentVariable('CLAUDE_PLUGIN_ROOT') + '/agent-src/hooks/activity.py') --plugin --agent claude --folder (Get-Variable session_folder -ValueOnly) } elseif (Get-Command python -ErrorAction SilentlyContinue) { python -I -X utf8 ([Environment]::GetEnvironmentVariable('CLAUDE_PLUGIN_ROOT') + '/agent-src/hooks/activity.py') --plugin --agent claude --folder (Get-Variable session_folder -ValueOnly) } }; exit 0",
+            "commandWindows": "%SystemRoot%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe -NoProfile -Command \"Set-Variable session_folder (Get-Location).ProviderPath; if (Test-Path -LiteralPath ([Environment]::GetEnvironmentVariable('CLAUDE_PLUGIN_ROOT') + '/agent-src/hooks/')) { Set-Location -LiteralPath ([Environment]::GetEnvironmentVariable('CLAUDE_PLUGIN_ROOT') + '/agent-src/hooks/'); if (Get-Command uv -ErrorAction SilentlyContinue) { uv run --no-project --no-config --no-python-downloads --python '>=3.8' python -I -X utf8 ([Environment]::GetEnvironmentVariable('CLAUDE_PLUGIN_ROOT') + '/agent-src/hooks/activity.py') --plugin --agent claude --folder (Get-Variable session_folder -ValueOnly) } elseif (Get-Command py -ErrorAction SilentlyContinue) { py -3 -I -X utf8 ([Environment]::GetEnvironmentVariable('CLAUDE_PLUGIN_ROOT') + '/agent-src/hooks/activity.py') --plugin --agent claude --folder (Get-Variable session_folder -ValueOnly) } elseif (Get-Command python -ErrorAction SilentlyContinue) { python -I -X utf8 ([Environment]::GetEnvironmentVariable('CLAUDE_PLUGIN_ROOT') + '/agent-src/hooks/activity.py') --plugin --agent claude --folder (Get-Variable session_folder -ValueOnly) } }; exit 0\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
     "UserPromptSubmit": [
       {
         "hooks": [

@@ -12,6 +12,19 @@
         ]
       }
     ],
+    "PostToolUse": [
+      {
+        "matcher": "Bash|exec_command|shell|local_shell|spawn_agent",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "r=\"$(echo \"$(pwd)/$(git rev-parse --show-cdup 2>/dev/null)\")\"; s=\"$r/agent-src/hooks/activity.py\"; uv run --project \"$r\" python -I \"$s\" --agent codex; exit 0",
+            "commandWindows": "%SystemRoot%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe -NoProfile -Command \"uv run --project ((Get-Location).ProviderPath + '/' + (git rev-parse --show-cdup)) python -I -X utf8 (((Get-Location).ProviderPath + '/' + (git rev-parse --show-cdup)) + '/agent-src/hooks/activity.py') --agent codex; exit 0\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
     "UserPromptSubmit": [
       {
         "hooks": [

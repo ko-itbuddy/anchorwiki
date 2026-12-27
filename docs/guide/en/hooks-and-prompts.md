@@ -1,6 +1,6 @@
 # How Hooks & Skills Work — Practical Prompt Guide
 
-When you install the AnchorWiki plugin in Claude Code, Codex CLI, Antigravity, or Gemini CLI, **14 skills** and **4 automatic hooks** wire into your agent automatically. This guide explains what runs behind the scenes and how to prompt AnchorWiki for accurate answers with minimal tokens.
+When you install the AnchorWiki plugin in Claude Code, Codex CLI, Antigravity, or Gemini CLI, **14 skills** and **5 automatic hooks** wire into your agent automatically. This guide explains what runs behind the scenes and how to prompt AnchorWiki for accurate answers with minimal tokens.
 
 ## 1. What Runs Automatically After Installing the Plugin
 
@@ -16,7 +16,8 @@ flowchart LR
 
 | Hook | When it runs | What it does | Safety & cost |
 |---|---|---|---|
-| **Startup notice** (`session_start.py`) | Once per session start | Reports up to 10 local wiki names, plugin version drift, and local news | Read-only · 0 network · 0 subprocesses · fail-open |
+| **Startup notice** (`session_start.py`) | Once per session start | Displays a single-line attachment banner (version, wiki count, default KB, Jev status) via `systemMessage` / `user_markdown`, plus drift/news notices | Read-only · 0 network · 0 subprocesses · fail-open |
+| **Activity & elapsed time** (`activity.py`) | After `anc` commands or `kb-*` subagents (`PostToolUse`) | Reports the action, short KB label (`@name`), completion status, and elapsed time (`0.4s`, `1m23s`) via `systemMessage` (Claude/Codex) or inline `user_markdown` (`agy`) | Stores no raw commands, queries, or prompts · fail-open |
 | **Skill & lesson hint** (`skill_hint.py`) | On every prompt (`UserPromptSubmit` / `BeforeAgent` / `PreInvocation`) | Matches `triggers.toml` to suggest at most one skill; if a work log exists and your message corrects work, reminds the agent to store the lesson now | Writes nothing · never blocks · skips pastes over 2,000 chars |
 | **Tool guard** (`guard.py` / `plugin_guard.py`) | Before file edits or shell commands | Blocks direct writes to `dumps/*.sql` / `kb.db`, agent-side `anc trust`, `git push --no-verify`, and edits to protected settings | Enforces single-gateway and human-only trust rules (approve once under `/hooks` in Codex CLI) |
 | **Public push check** (`push_check.py`) | Before `git push` in a wiki repo | Blocks pushing a non-`public` wiki to a public remote | Installed by `anc init` / `anc update`; leaves foreign hooks intact |

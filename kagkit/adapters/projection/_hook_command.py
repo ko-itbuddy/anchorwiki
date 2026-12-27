@@ -80,7 +80,9 @@ _PLUGIN_ROOT = {
     "gemini": ("${extensionPath}", "'${{extensionPath}}/agent-src/hooks/{}'"),
 }
 _UV = "uv run --no-project --no-config --no-python-downloads --python"
-PLUGIN_GUARD, PLUGIN_HINT, PLUGIN_SESSION = ("guard.py", "3.8"), ("skill_hint.py", "3.11"), ("session_start.py", "3.11")  # with the oldest Python that runs it
+PLUGIN_GUARD, PLUGIN_HINT, PLUGIN_SESSION, PLUGIN_ACTIVITY = (
+    ("guard.py", "3.8"), ("skill_hint.py", "3.11"), ("session_start.py", "3.11"), ("activity.py", "3.8"),
+)  # with the oldest Python that runs it
 
 
 def _plugin_posix(hook: tuple[str, str], agent: str) -> str:
@@ -149,6 +151,11 @@ def session_command(agent: str) -> str:
     return _command("session_start.py", agent, blocks=False)
 
 
+def activity_command(agent: str) -> str:
+    """Always exits 0: an activity notice must never block a tool call."""
+    return _command("activity.py", agent, blocks=False)
+
+
 def guard_command_windows(agent: str) -> str:
     return _command_windows("guard.py", agent, blocks=True)
 
@@ -159,3 +166,7 @@ def hint_command_windows(agent: str) -> str:
 
 def session_command_windows(agent: str) -> str:
     return _command_windows("session_start.py", agent, blocks=False)
+
+
+def activity_command_windows(agent: str) -> str:
+    return _command_windows("activity.py", agent, blocks=False)

@@ -16,6 +16,57 @@ from kagkit.adapters.projection._frontmatter import (
 from kagkit.adapters.projection._hook_command import agy_clone_command
 
 
+def _agy_hooks() -> dict[str, object]:
+    """Antigravity hooks.json uses named top-level hook groups and runs with CWD = `.agents/`."""
+    return {
+        "kag-guard": {
+            "PreToolUse": [
+                {
+                    "matcher": ".*",
+                    "hooks": [
+                        {
+                            "type": "command",
+                            "command": "uv run --project .. python -I ../agent-src/hooks/guard.py --agent agy",
+                        }
+                    ],
+                }
+            ]
+        },
+        "kag-activity": {
+            "PostToolUse": [
+                {
+                    "matcher": "run_command|invoke_subagent",
+                    "hooks": [
+                        {
+                            "type": "command",
+                            "command": agy_clone_command("activity.py"),
+                            "timeout": 10,
+                        }
+                    ],
+                }
+            ]
+        },
+        "kag-skill-hint": {
+            "PreInvocation": [
+                {
+                    "type": "command",
+                    "command": agy_clone_command("skill_hint.py"),
+                    "timeout": 10,
+                }
+            ]
+        },
+        "kag-session-start": {
+            "SessionStart": [
+                {
+                    "type": "command",
+                    "command": agy_clone_command("session_start.py"),
+                    "timeout": 10,
+                }
+            ]
+        },
+    }
+
+
 class AgyProjection:
     agent = "agy"
 
@@ -76,41 +127,7 @@ class AgyProjection:
                     f"{body}\n"
                 )
 
-        # Antigravity hooks.json uses named top-level hook groups and runs with CWD = `.agents/`.
-        hooks = {
-            "kag-guard": {
-                "PreToolUse": [
-                    {
-                        "matcher": ".*",
-                        "hooks": [
-                            {
-                                "type": "command",
-                                "command": "uv run --project .. python -I ../agent-src/hooks/guard.py --agent agy",
-                            }
-                        ],
-                    }
-                ]
-            },
-            "kag-skill-hint": {
-                "PreInvocation": [
-                    {
-                        "type": "command",
-                        "command": agy_clone_command("skill_hint.py"),
-                        "timeout": 10,
-                    }
-                ]
-            },
-            "kag-session-start": {
-                "SessionStart": [
-                    {
-                        "type": "command",
-                        "command": agy_clone_command("session_start.py"),
-                        "timeout": 10,
-                    }
-                ]
-            },
-        }
-        out[".agents/hooks.json"] = json.dumps(hooks, indent=2, ensure_ascii=False) + "\n"
+        out[".agents/hooks.json"] = json.dumps(_agy_hooks(), indent=2, ensure_ascii=False) + "\n"
         return out
 
     def diff(self, rendered: dict[str, str], existing: dict[str, str]) -> list[str]:

@@ -37,6 +37,8 @@ stop_if_too_old("self")  # before an import that such a Python cannot do
 
 from kagkit import __version__  # noqa: E402
 from kagkit.adapters import installation  # noqa: E402
+from kagkit.adapters.activity_log import read_current  # noqa: E402
+from kagkit.domain.activity import format_activity_line  # noqa: E402
 from kagkit.adapters.peers import read_list  # noqa: E402
 from kagkit.adapters.plugin_sync import PluginSyncResult, sync_installed_plugins  # noqa: E402
 from kagkit.adapters.program import installed_plugins, kind_of, program_line, shim_target  # noqa: E402
@@ -301,6 +303,17 @@ def _status(home: Path) -> int:
         print(f"last time it did something by itself: {last}")
     if drifted := _drifted_plugins(__version__):
         print(f"note plugins on other versions: {', '.join(drifted)}; run: anc self plugins")
+    if current := read_current():
+        verb = str(current.get("verb") or "")
+        if verb:
+            elapsed = current.get("elapsed_ms")
+            print("last activity: " + format_activity_line(
+                verb,
+                str(current.get("kb") or ""),
+                elapsed_ms=int(elapsed) if isinstance(elapsed, (int, float)) else None,
+                ok=current.get("ok") is not False,
+                running=current.get("state") == "running",
+            ))
     return 0
 
 

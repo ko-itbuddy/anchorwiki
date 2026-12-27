@@ -4,6 +4,7 @@
 [subjects.start]
 about = "Installing, starting and updating the program, and the four AI tools"
 files = [
+    "test_activity_visibility",
     "test_anc_speed",
     "test_certificate_help",
     "test_clone",
@@ -667,6 +668,7 @@ files = [
 [systems.shells]
 about = "sh, zsh, cmd and PowerShell: printed commands, hooks and what the guards read"
 files = [
+    "test_activity_visibility",
     "test_guard_on_windows",
     "test_guards_read_commands",
     "test_hook_commands",

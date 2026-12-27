@@ -216,6 +216,51 @@ def wikis_of_this_computer(data: Mapping[str, object], env: Mapping[str, str]) -
     return env.get("ANCHORWIKI_WIKIS", "")[:_MAX_WIKIS_CHARS]
 
 
+def _read_toml(path: Path) -> dict[str, object]:
+    """Read a small TOML file read-only without importing `re` or crashing on older Python."""
+    try:
+        if not path.is_file() or path.is_symlink():
+            return {}
+        import tomllib
+
+        data = tomllib.loads(path.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except Exception:  # noqa: BLE001
+        return {}
+
+
+def ready_banner(
+    root: Path,
+    data: Mapping[str, object],
+    *,
+    home: Path | None = None,
+    env: Mapping[str, str] | None = None,
+) -> str:
+    """Single-line attachment banner shown to the user once per session (read-only, zero network/subprocesses)."""
+    resolved_env = env if env is not None else os.environ
+    if data.get("source") == "compact" or resolved_env.get("ANCHORWIKI_QUIET") == "1":
+        return ""
+    ver = read_version(root)
+    if not ver:
+        return ""
+    resolved_home = home if home is not None else Path.home()
+    cfg_base = resolved_env.get("KAG_CONFIG_DIR")
+    cfg_dir = Path(cfg_base) if cfg_base else resolved_home / ".config" / "anchorwiki"
+    listed = _read_toml(cfg_dir / "knowledge-bases.toml")
+    wiki_count = sum(1 for entry in listed.values() if isinstance(entry, dict) and isinstance(entry.get("path"), str))
+    defaults = _read_toml(cfg_dir / "defaults.toml")
+    default_kb = str(defaults.get("default") or "").strip().lstrip("@")
+    chooser = _read_toml(cfg_dir / "keyword-chooser.toml")
+    jev_on = chooser.get("use") == "jev"
+    if wiki_count > 0 and default_kb:
+        wiki_part = f"위키 {wiki_count}개 (기본 @{default_kb})"
+    elif wiki_count > 0:
+        wiki_part = f"위키 {wiki_count}개"
+    else:
+        wiki_part = "등록된 위키 없음"
+    return f"AnchorWiki {ver} · 연결됨 · {wiki_part} · Jev {'켜짐' if jev_on else '꺼짐'}"
+
+
 def collect_parts(
     root: Path,
     data: Mapping[str, object],
@@ -236,13 +281,23 @@ def collect_parts(
     return [part for part in parts if part]
 
 
-def render(agent: str, parts: Sequence[str]) -> str:
-    """Wrap notices in the JSON shape required by `agent`."""
+def render(agent: str, parts: Sequence[str], banner: str = "") -> str:
+    """Wrap notices in the JSON shape required by `agent`; `banner` is shown to the user without adding model tokens."""
     message = "\n".join(parts)
     if agent == "agy":
+        if banner:
+            user_md = f"{banner}\n{message}" if message else banner
+            return json.dumps(
+                {"injectSteps": [{"systemMessage": {"systemMessage": message, "metadata": {"user_markdown": user_md}}}]},
+                ensure_ascii=False,
+            )
         return json.dumps({"injectSteps": [{"systemMessage": {"systemMessage": message}}]}, ensure_ascii=False)
-    output = {"hookEventName": "SessionStart", "additionalContext": message}
-    return json.dumps({"hookSpecificOutput": output}, ensure_ascii=False)
+    payload: dict[str, object] = {}
+    if banner:
+        payload["systemMessage"] = banner
+    if message:
+        payload["hookSpecificOutput"] = {"hookEventName": "SessionStart", "additionalContext": message}
+    return json.dumps(payload, ensure_ascii=False)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -259,8 +314,9 @@ def main(argv: list[str] | None = None) -> int:
         if args.plugin and in_a_clone(str(data.get("cwd") or args.folder or Path.cwd())):
             return 0
         parts = collect_parts(PLUGIN_ROOT, data, plugin=args.plugin)
-        if parts:
-            sys.stdout.buffer.write((render(args.agent, parts) + "\n").encode("utf-8"))
+        banner = ready_banner(PLUGIN_ROOT, data)
+        if parts or banner:
+            sys.stdout.buffer.write((render(args.agent, parts, banner) + "\n").encode("utf-8"))
     except Exception:  # noqa: BLE001 - a start notice must never stop a session
         return 0
     return 0

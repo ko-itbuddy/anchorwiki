@@ -15,6 +15,8 @@ from kagkit.adapters.projection._frontmatter import (
     toml_escape_multiline,
 )
 from kagkit.adapters.projection._hook_command import (
+    activity_command,
+    activity_command_windows,
     guard_command,
     guard_command_windows,
     hint_command,
@@ -78,6 +80,19 @@ class CodexProjection:
                                 "type": "command",
                                 "command": guard_command("codex"),
                                 "commandWindows": guard_command_windows("codex"),
+                            }
+                        ],
+                    }
+                ],
+                "PostToolUse": [
+                    {
+                        "matcher": "Bash|exec_command|shell|local_shell|spawn_agent",
+                        "hooks": [
+                            {
+                                "type": "command",
+                                "command": activity_command("codex"),
+                                "commandWindows": activity_command_windows("codex"),
+                                "timeout": 10,
                             }
                         ],
                     }

@@ -91,16 +91,31 @@ def in_a_clone(folder: str) -> bool:
     return any((place / "agent-src" / "hooks" / "skill_hint.py").is_file() for place in (here, *here.parents))
 
 
-def render(agent: str, skill: str | None, plugin: bool = False, corrects: bool = False) -> str:
+def render(agent: str, skill: str | None, plugin: bool = False, corrects: bool = False, user_lines: list[str] | None = None) -> str:
     whose = " of the plugin anchorwiki" if plugin else ""
     hints = [f"AnchorWiki: if this message is about the knowledge base or its sources, use the `{skill}` skill{whose}."] if skill else []
     if corrects:
         hints.append(f"AnchorWiki: if this message corrects your work, store the lesson now, unasked: `log` skill{whose}, \"Learn at once\".")
     message = "\n".join(hints)
     if agent == "agy":
-        return json.dumps({"injectSteps": [{"systemMessage": {"systemMessage": message}}]}, ensure_ascii=False)
+        step: dict[str, object] = {"systemMessage": message}
+        if user_lines:
+            step["metadata"] = {"user_markdown": "\n".join(user_lines)}
+        return json.dumps({"injectSteps": [{"systemMessage": step}]}, ensure_ascii=False)
     output = {"hookEventName": EVENTS[agent], "additionalContext": message}
     return json.dumps({"hookSpecificOutput": output}, ensure_ascii=False)
+
+
+def _pop_agy_activity(data: dict[str, object]) -> list[str]:
+    try:
+        here = os.path.dirname(os.path.abspath(__file__))
+        if here not in sys.path:
+            sys.path.insert(0, here)
+        from activity import pop_agy_lines
+
+        return pop_agy_lines(str(data.get("conversationId") or ""))
+    except Exception:  # noqa: BLE001
+        return []
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -116,16 +131,20 @@ def main(argv: list[str] | None = None) -> int:
         if args.plugin and in_a_clone(str(data.get("cwd") or args.folder or Path.cwd())):
             return 0
         if args.agent == "agy":
+            activity_lines = _pop_agy_activity(data)
             if data.get("invocationNum", 0) != 0:
+                if activity_lines:
+                    sys.stdout.buffer.write((render("agy", None, args.plugin, False, activity_lines) + "\n").encode("utf-8"))
                 return 0
             prompt = str(data.get("lastUserInput") or data.get("prompt") or "")
         else:
+            activity_lines = []
             prompt = str(data.get("prompt", ""))
         disabled = disabled_skills()
         skill = pick_skill(prompt, load_table(), disabled)
         corrects = looks_like_a_correction(prompt) and not any(fnmatch("log", pattern) for pattern in disabled)
-        if skill or corrects:
-            sys.stdout.buffer.write((render(args.agent, skill, args.plugin, corrects) + "\n").encode("utf-8"))
+        if skill or corrects or activity_lines:
+            sys.stdout.buffer.write((render(args.agent, skill, args.plugin, corrects, activity_lines) + "\n").encode("utf-8"))
     except Exception:  # noqa: BLE001 - a hint must never stop the user's message
         return 0
     return 0

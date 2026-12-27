@@ -23,6 +23,7 @@ for _stream in (sys.stdout, sys.stderr):
     if hasattr(_stream, "reconfigure"):
         _stream.reconfigure(encoding="utf-8", errors="replace")
 
+from kagkit.adapters.activity_log import track_command
 from kagkit.adapters.ai_session import session_here
 from kagkit.adapters.cache._paths import default_cache_dir
 from kagkit.adapters.cache.kept_facts import KeptFacts
@@ -380,8 +381,12 @@ def closes_snapshots(command: str) -> Callable[[Callable[..., int]], Callable[..
                 previous = signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
             with command_scope():  # also while the snapshots are removed: git starts once more in each repository
                 try:
-                    with one_opening(), plain_output(refusals=False):  # said below, with the name of the command
-                        return main(*args, **kwargs)
+                    raw_argv = args[0] if args else kwargs.get("argv")
+                    tracked_argv = list(raw_argv) if isinstance(raw_argv, (list, tuple)) else sys.argv[1:]
+                    with track_command(command, tracked_argv) as outcome, one_opening(), plain_output(refusals=False):  # said below, with the name of the command
+                        code = main(*args, **kwargs)
+                        outcome.ok = code == 0
+                        return code
                 except SourceUnreachableError as exc:
                     note_refusal(exc)
                     print(f"FAIL {command} {exc}", file=sys.stderr)

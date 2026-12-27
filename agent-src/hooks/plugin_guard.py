@@ -1372,6 +1372,15 @@ def main(argv: list[str]) -> int:
         why = decide(text, folder, argv)
     except bounds.Late:
         why = _late(text, folder)
+    if not why:
+        try:
+            from activity import note_start
+
+            parsed = json.loads(text)
+            if isinstance(parsed, dict):
+                note_start(agent, parsed)
+        except Exception:  # noqa: BLE001
+            pass
     said = answer(agent, why)
     if said:
         sys.stdout.buffer.write(said.encode("utf-8") + b"\n")

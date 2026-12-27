@@ -13,6 +13,20 @@
       }
     ]
   },
+  "anchorwiki-activity": {
+    "PostToolUse": [
+      {
+        "matcher": "run_command|invoke_subagent",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "uv run --no-project --no-config --no-python-downloads --python 3 python -I agent-src/hooks/activity.py --plugin --agent agy || python3 -I agent-src/hooks/activity.py --plugin --agent agy || py -3 -I agent-src/hooks/activity.py --plugin --agent agy",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  },
   "anchorwiki-skill-hint": {
     "PreInvocation": [
       {

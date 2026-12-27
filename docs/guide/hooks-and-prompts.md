@@ -1,6 +1,6 @@
 # 스킬·훅 동작과 실전 프롬프트 가이드
 
-AnchorWiki 플러그인을 설치하면 AI 에이전트(Claude Code, Codex CLI, Antigravity, Gemini CLI)에 **14개 스킬**과 **4개 자동 훅**이 함께 연결됩니다. 이 문서는 "내 뒤에서 무엇이 자동으로 돌아가는지"와 "어떻게 물으면 토큰을 아끼고 정확한 답을 얻는지"를 정리합니다.
+AnchorWiki 플러그인을 설치하면 AI 에이전트(Claude Code, Codex CLI, Antigravity, Gemini CLI)에 **14개 스킬**과 **5개 자동 훅**이 함께 연결됩니다. 이 문서는 "내 뒤에서 무엇이 자동으로 돌아가는지"와 "어떻게 물으면 토큰을 아끼고 정확한 답을 얻는지"를 정리합니다.
 
 ## 1. 플러그인 설치 후 자동으로 돌아가는 흐름
 
@@ -16,7 +16,8 @@ flowchart LR
 
 | 훅 | 언제 실행되나 | 하는 일 | 보안·비용 특징 |
 |---|---|---|---|
-| **시작 알림** (`session_start.py`) | 세션을 열 때 1회 | 설치된 위키 이름(최대 10개)·버전 불일치·새 소식 알림 | 읽기 전용 · 네트워크 0회 · 서브프로세스 0회 · 실패 시 조용히 통과 |
+| **시작 알림** (`session_start.py`) | 세션을 열 때 1회 | 버전·연결 상태·위키 수·기본 위키·Jev 상태를 한 줄 배너(`systemMessage` / `user_markdown`)로 표시하고, 모델용 드리프트·새 소식 알림을 전달 | 읽기 전용 · 네트워크 0회 · 서브프로세스 0회 · 실패 시 조용히 통과 |
+| **작업·소요 시간 표시** (`activity.py`) | `anc` 명령·`kb-*` 서브에이전트 실행 직후 (`PostToolUse`) | 지금/방금 실행한 작업과 대상 위키(`@이름`), 소요 시간(`0.4s`, `1m23s`)을 화면에 표시 (`agy`는 다음 `PreInvocation` 인라인 `user_markdown`, Claude/Codex는 `systemMessage`) | 명령 원문·질문·프롬프트 저장 안 함 · 실패 시 조용히 통과 |
 | **스킬·교훈 힌트** (`skill_hint.py`) | 메시지를 보낼 때마다 (`UserPromptSubmit` / `BeforeAgent` / `PreInvocation`) | `triggers.toml` 기준으로 맞는 스킬 1개를 힌트로 붙임. 업무 일지가 켜져 있고 교정 표현이면 교훈 기록을 알림 | 아무 파일도 쓰지 않음 · 절대 차단하지 않음 · 2,000자 초과 긴 붙여넣기는 생략 |
 | **도구 가드** (`guard.py` · `plugin_guard.py`) | 파일 수정·셸 명령 실행 직전 | `dumps/*.sql`·`kb.db` 직접 수정, `anc trust` 대리 실행, `git push --no-verify`, 보호 설정 파일 변경 등을 차단 | 사람만 승인해야 하는 경계와 단일 게이트웨이 규칙을 강제 (Codex CLI는 `/hooks`에서 1회 허락 필요) |
 | **공개 push 검사** (`push_check.py`) | 위키 저장소에서 `git push` 직전 | `visibility = "public"`이 아닌 위키가 공개 원격 저장소로 올라가려 하면 차단 | `anc init` / `anc update`가 설치 · 기존 다른 훅이 있으면 덮어쓰지 않고 안내 |

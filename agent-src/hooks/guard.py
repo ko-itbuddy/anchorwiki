@@ -916,6 +916,12 @@ def main(argv: list[str] | None = None) -> int:
         if deny_reason:
             return _emit(agent, "deny", deny_reason)
         _report(agent, tool_name, tool_input)
+        try:
+            from activity import note_start
+
+            note_start(agent, data)
+        except Exception:  # noqa: BLE001
+            pass
         return _emit(agent, "allow")
     except bounds.Late:
         return _emit(agent, "deny", _TOO_LATE)

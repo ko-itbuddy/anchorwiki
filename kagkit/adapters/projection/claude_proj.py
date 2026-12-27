@@ -15,7 +15,7 @@ from kagkit.adapters.projection._frontmatter import (
     parse_models_toml_text,
     parse_skillignore,
 )
-from kagkit.adapters.projection._hook_command import guard_command, hint_command, session_command
+from kagkit.adapters.projection._hook_command import activity_command, guard_command, hint_command, session_command
 
 
 def agent_head(rel: str, meta: dict[str, str], models: dict[str, str]) -> str:
@@ -75,6 +75,18 @@ class ClaudeProjection:
                             {
                                 "type": "command",
                                 "command": guard_command("claude"),
+                            }
+                        ],
+                    }
+                ],
+                "PostToolUse": [
+                    {
+                        "matcher": "Bash|PowerShell|Agent|Task",
+                        "hooks": [
+                            {
+                                "type": "command",
+                                "command": activity_command("claude"),
+                                "timeout": 10,
                             }
                         ],
                     }

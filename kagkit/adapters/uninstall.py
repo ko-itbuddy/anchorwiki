@@ -30,7 +30,7 @@ from kagkit.domain.shell_words import quoted
 
 _HOOK_FILES = frozenset({
     "plugin_guard.py", "plugin_hint.py", "plugin_session.py",
-    "guard.py", "skill_hint.py", "session_start.py",
+    "guard.py", "skill_hint.py", "session_start.py", "activity.py",
 })
 _CODEX_PLUGIN_HEADER = '[plugins."anchorwiki@anchorwiki-marketplace"]'
 
