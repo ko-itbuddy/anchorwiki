@@ -73,10 +73,14 @@ class InMemoryKnowledgeStore:
             if any(t.lower() in c["text"].lower() for t in query_terms)
         ][:limit]
 
-    def neighbours(self, ids: list[str], rel: str | None = None, direction: str = "both", depth: int = 1):
+    def neighbours(self, ids: list[str], rel: Any = None, direction: str = "both", depth: int = 1):
+        want = None if rel is None else ({rel} if isinstance(rel, str) else set(rel))
         nodes = [n for n in self._rows.table("node") if n["id"] in ids]
-        edges = [e for e in self._rows.table("edge") if e["src"] in ids or e["dst"] in ids]
+        edges = [e for e in self._rows.table("edge") if (want is None or e["rel"] in want) and (e["src"] in ids or e["dst"] in ids)]
         return nodes, edges
+
+    def edges_of(self, ids: list[str], rel: Any = None, direction: str = "both", depth: int = 1):
+        return self.neighbours(ids, rel=rel, direction=direction, depth=depth)[1]
 
     def term_rules(self) -> list[dict[str, str]]:
         return []

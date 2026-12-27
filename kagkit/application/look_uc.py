@@ -59,7 +59,7 @@ def starts_of(view: CheckedView, shown: KnowledgeStore, pack: Pack, one: Mapping
         return {str(e["src"]): _WHOLE for e in edges if e["src"] in tables and holds(e)}
     ring = [str(one["id"])] if part in _HOLDS_PARTS else []
     while ring:
-        edges = shown.neighbours(ring, direction="out")[1]
+        edges = shown.edges_of(ring, direction="out")
         view.refuted.read(edge_key(e) for e in edges if is_structure(pack, str(e["rel"])))
         inner = {str(e["dst"]) for e in edges if holds(e)}
         ring = sorted(inner - starts.keys() - {str(one["id"])})
@@ -75,7 +75,7 @@ def _further(
     direct = items_in(listed)
     ring = {str(i["id"]) for i in direct if i.get("look") and i["confidence"] != REFUTED} - {*starts}
     found, edges = view.full.neighbours(sorted(ring))
-    here = {edge_key(e) for e in (edges if shown is view.full else shown.neighbours(sorted(ring))[1])}
+    here = {edge_key(e) for e in (edges if shown is view.full else shown.edges_of(sorted(ring)))}
     nodes = {str(n["id"]): n for n in found}
     all_keys = [*(edge_key(e) for e in edges), *(f"node:{nid}" for nid in nodes)]
     view.stale.read(all_keys)

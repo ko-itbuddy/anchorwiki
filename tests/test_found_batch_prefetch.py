@@ -57,18 +57,24 @@ class _StubStore:
         self.evidence_calls: list[int] = []
 
     def neighbours(
-        self, ids: list[str], rel: str | None = None, direction: str = "both", depth: int = 1,
+        self, ids: list[str], rel: Any = None, direction: str = "both", depth: int = 1,
     ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
         near = set(ids)
+        want = None if rel is None else ({rel} if isinstance(rel, str) else set(rel))
         edges = [
             e for e in self._edges
-            if rel in (None, e["rel"])
+            if (want is None or e["rel"] in want)
             and ((e["src"] in near and direction != "in") or (e["dst"] in near and direction != "out"))
         ]
         if direction == "both" and not near:
             return [], []
         ends = near | {str(e["src"]) for e in edges} | {str(e["dst"]) for e in edges}
         return [n for n in self._nodes if n["id"] in ends], edges
+
+    def edges_of(
+        self, ids: list[str], rel: Any = None, direction: str = "both", depth: int = 1,
+    ) -> list[dict[str, Any]]:
+        return self.neighbours(ids, rel=rel, direction=direction, depth=depth)[1]
 
     def evidence_of(self, keys: list[str]) -> dict[str, list[dict[str, Any]]]:
         self.evidence_calls.append(len(keys))

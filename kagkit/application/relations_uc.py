@@ -239,7 +239,7 @@ def _collected(
     look: bool, walk: bool = True,
 ) -> list[dict[str, Any]]:
     found, edges = view.full.neighbours(list(called), depth=1)
-    here = edges if shown is view.full else shown.neighbours(list(called), depth=1)[1]
+    here = edges if shown is view.full else shown.edges_of(list(called), depth=1)
     nodes = {str(n["id"]): n for n in found}
     keys = {edge_key(e) for e in here}
     lines = RelationLines(view, pack, nodes, edges, [e for e in edges if edge_key(e) in keys], outcome.several, dates)
@@ -311,11 +311,11 @@ def _add_callers_above(view: CheckedView, shown: KnowledgeStore, relations: Coll
             continue
         ring, methods = [one["id"]], list[str]()
         while ring:
-            links = _in_force(view, shown.neighbours(ring, OVERRIDES, OUT)[1])
+            links = _in_force(view, shown.edges_of(ring, OVERRIDES, OUT))
             ring = sorted({str(e["dst"]) for e in links} - {one["id"], *methods})
             methods += ring
         listed = {one["id"], *(item["id"] for item in group["items"])}
-        if callers := sorted({str(e["src"]) for e in _in_force(view, shown.neighbours(methods, "calls", IN)[1])} - listed):
+        if callers := sorted({str(e["src"]) for e in _in_force(view, shown.edges_of(methods, "calls", IN))} - listed):
             group["above"] = {"of": methods, "total": len(callers), "items": callers}
 
 

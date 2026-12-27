@@ -35,7 +35,7 @@ class _Links:
             return self.seen[nid]
         nodes, edges = self.full.neighbours([nid], depth=1)
         self.nodes.update((str(n["id"]), n) for n in nodes)
-        here = edges if self.shown is self.full else self.shown.neighbours([nid], depth=1)[1]
+        here = edges if self.shown is self.full else self.shown.edges_of([nid], depth=1)
         current = {(e["src"], e["rel"], e["dst"]) for e in here}
         before, after, unsure = [], [], 0
         edge_keys = [format_row_key("edge", (str(e["src"]), e["rel"], str(e["dst"]))) for e in edges]

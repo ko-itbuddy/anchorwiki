@@ -47,7 +47,7 @@ def _near(view: CheckedView, ring: Sequence[str]) -> tuple[list[Thing], list[Lin
 def marked(view: CheckedView, ring: Sequence[str], nodes: Iterable[Mapping[str, Any]], edges: Sequence[Mapping[str, Any]]) -> tuple[list[Thing], list[Link]]:
     """What the full view has around `ring`, so that a link whose original has changed is walked and marked; the current one says which links are that."""
     nodes = list(nodes)
-    here = {edge_key(e) for e in view.current.neighbours(list(ring))[1]}
+    here = {edge_key(e) for e in view.current.edges_of(list(ring))}
     away = {edge_key(e): e for e in edges if edge_key(e) not in here}
     view.stale.read(row for one, e in away.items() for row in (one, f"node:{e['src']}", f"node:{e['dst']}"))
     view.refuted.read([*(edge_key(e) for e in edges), *(f"node:{n['id']}" for n in nodes)])  # a view may have been opened with them

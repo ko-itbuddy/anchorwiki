@@ -273,6 +273,9 @@ class LookupsTest(OfAnExample):
                 asked.append(list(ids))
                 return [{"id": i, "label": i.upper()} for i in ids if i != "gone"], []
 
+            def edges_of(self, ids, rel=None, direction="both", depth=1):
+                return self.neighbours(ids, depth=depth)[1]
+
         members = [f"n{i}" for i in range(450)] + ["gone"]
         nodes = NodesByKey(Store(), members)  # type: ignore[arg-type]
         self.assertEqual([m for m in members if m in nodes], members[:-1])
@@ -287,6 +290,9 @@ class LookupsTest(OfAnExample):
 
             def neighbours(self, ids, depth):
                 return [], [e for e in self.edges if e["src"] in ids or e["dst"] in ids]
+
+            def edges_of(self, ids, rel=None, direction="both", depth=1):
+                return self.neighbours(ids, depth=depth)[1]
 
         def edges(*ends: str) -> list[dict[str, str]]:
             return [{"src": a, "rel": "calls", "dst": b} for a, b in sorted(ends)]

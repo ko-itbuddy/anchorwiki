@@ -104,8 +104,8 @@ def facts_of(
             return None
         table = here[tables[0]]
         code = [raw for raw in sources if pack.adapter_of(str(raw["kind"])) == "code"]
-        links = view.full.neighbours([tables[0]], direction=IN)[1]
-        writing = [e for e in links if e["rel"] in _SETS and e["dst"] == tables[0]]
+        links = view.full.edges_of([tables[0]], rel=_SETS, direction=IN)
+        writing = [e for e in links if e["dst"] == tables[0]]
         beside = _beside(view, table, here[column], _pinned(code, vcs, fs, kb_dir), sql)
         return Facts(
             column, _sources(view, pack, code, vcs, fs, kb_dir), _open_places(view, pack, table), _writers(view, pack, column, tables[0], writing, decided),
@@ -237,7 +237,7 @@ def _open_places(view: CheckedView, pack: Pack, table: Mapping[str, Any]) -> tup
                  if n["type"] == "table" and str(n["label"]).lower() == str(table["label"]).lower() and n["id"] != one
                  and json.loads(n.get("attrs_json") or "{}").get("database", _NOT_SEEN) == _NOT_SEEN]
     if namesakes:  # code names a table like this one, and nobody knows of which database
-        may += [edge_key(e) for e in store.neighbours(namesakes, direction=IN)[1] if e["rel"] in _SETS]
+        may += [edge_key(e) for e in store.edges_of(namesakes, rel=_SETS, direction=IN)]
     places = _places(view, pack, may)
     return tuple(sorted({places.get(row, row) for row in may}))
 
@@ -247,7 +247,7 @@ def _confirmed(view: CheckedView, rows: Collection[str]) -> set[str]:
     nodes = sorted(row.removeprefix("node:") for row in rows if row.startswith("node:"))
     ends = sorted({row.removeprefix("edge:").partition("|")[0] for row in rows if row.startswith("edge:")})
     found = {f"node:{n['id']}": n for n in view.current.neighbours(nodes, depth=0)[0]} if nodes else {}
-    found |= {edge_key(e): e for e in view.current.neighbours(ends)[1]} if ends else {}
+    found |= {edge_key(e): e for e in view.current.edges_of(ends)} if ends else {}
     return {key for key, row in found.items() if key in rows and row["confidence"] == "confirmed"}
 
 
@@ -310,7 +310,7 @@ def _read_already(view: CheckedView, table: str) -> tuple[dict[tuple[str, str], 
     A relation to a table of this name in another database counts too: that statement is decided."""
     store = view.full
     tables = [str(n["id"]) for n in store.under_names(keys_of_name(table.lower())) if n["type"] == "table" and str(n["label"]).lower() == table.lower()]
-    uses = [e for e in store.neighbours(tables, direction=IN)[1] if e["rel"] in (READ, *WRITES)] if tables else []
+    uses = store.edges_of(tables, rel=(READ, *WRITES), direction=IN) if tables else []
     gaps = store.matching(Where(types=(GAP,), conditions=(Condition("rel", "in", (READ, *sorted(WRITES), EITHER), (GAP,)),)))
     by = {edge_key(e): str(e["src"]).rpartition("::")[2] for e in uses}
     read: dict[tuple[str, str], list[Lines]] = {}

@@ -56,7 +56,7 @@ def path_between(store: KnowledgeStore, a_ids: list[str], b_ids: set[str], max_h
     for _ in range(max_hops):
         if not ring or reached & b_ids:
             break
-        new = [e for e in store.neighbours(sorted(ring), depth=1)[1] if row_key_for_row("edge", e) not in refuted]
+        new = [e for e in store.edges_of(sorted(ring), depth=1) if row_key_for_row("edge", e) not in refuted]
         edges |= {(e["src"], e["rel"], e["dst"]): e for e in new}
         ring = {end for e in new for end in (e["src"], e["dst"])} - reached
         reached |= ring
@@ -465,7 +465,7 @@ def _answer(
     lines = [f"Q: {plan.question}", *(line for one in out.filtered for line in lines_of_filter(one, listing)), *_how_good(wiki, so_far, seeds, listing)]
     out.citations, out.widened = [*so_far.citations], widened(so_far.named, so_far.concepts)
     out.left_out, out.no_place, out.called_left_out = len(so_far.left_out), len(so_far.no_place), len(so_far.called_left_out)
-    direct = wiki.store.neighbours(list(out.called))[1] if out.called and by_words else []  # `relations_uc` lists them all
+    direct = wiki.store.edges_of(list(out.called)) if out.called and by_words else []  # `relations_uc` lists them all
     lines += lines_of_what_is_missing(so_far, bool(direct))
     last = results[plan.steps[-1].out]
     out.bundle = as_shown(last.get("bundle", {plan.steps[-1].out: last}))

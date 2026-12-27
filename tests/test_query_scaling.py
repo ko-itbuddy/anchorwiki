@@ -20,6 +20,7 @@ for entry in (str(ROOT), str(ROOT / "tests")):
 import tests  # noqa: E402, F401 - isolated settings
 from hosted import accept_places  # noqa: E402
 from kagkit.adapters.cache.sqlite_cache import SqliteSourceCache  # noqa: E402
+from kagkit.adapters.store.opened import ask_chunked, pad_in_bucket  # noqa: E402
 from kagkit.adapters.store.rows import Writing  # noqa: E402
 from kagkit.adapters.store.sqlite_store import SqliteStore, validate_store_rows  # noqa: E402
 from kagkit.adapters.store.sync import Change, apply  # noqa: E402
@@ -162,6 +163,137 @@ class QueryScalingTest(unittest.TestCase):
                     for row in conn.execute("EXPLAIN QUERY PLAN SELECT key, byte_size FROM cache_entry ORDER BY last_read_seq, key")
                 )
             self.assertNotIn("USE TEMP B-TREE", plan)
+
+    def test_jpa_bucketed_in_edges_only_and_session_cache(self) -> None:
+        pack = TomlPackLoader().load(str(ROOT / "packs" / "code-repo"))
+        rows = Rows.empty()
+        rows.set_table("source", [{"name": "s", "kind": "code", "location": "s", "main_branch": "main", "settings_json": "{}"}])
+        nodes = [
+            {
+                "id": f"function.s/m.py::f{i}", "type": "function", "label": f"f{i}", "summary": f"fn {i}",
+                "origin": "extract", "confidence": "tool-checked",
+                "attrs_json": json.dumps({"language": "python", "path": "m.py", "symbol": f"f{i}"}, sort_keys=True),
+            }
+            for i in range(6)
+        ]
+        rows.set_table("node", nodes)
+        edges = [
+            {"src": "function.s/m.py::f0", "rel": "calls", "dst": "function.s/m.py::f1", "origin": "extract", "confidence": "tool-checked"},
+            {"src": "function.s/m.py::f1", "rel": "calls", "dst": "function.s/m.py::f2", "origin": "extract", "confidence": "tool-checked"},
+            {"src": "function.s/m.py::f2", "rel": "overrides", "dst": "function.s/m.py::f3", "origin": "extract", "confidence": "tool-checked"},
+            {"src": "function.s/m.py::f4", "rel": "calls", "dst": "function.s/m.py::f0", "origin": "extract", "confidence": "tool-checked"},
+        ]
+        rows.set_table("edge", edges)
+
+        # Bucket padding invariants across boundary sizes.
+        for n in (0, 1, 2, 3, 5, 17, 129, 500, 520):
+            sample = list(range(n))
+            padded = pad_in_bucket(sample, 500)
+            self.assertEqual(set(padded), set(sample))
+            self.assertGreaterEqual(len(padded), n)
+            if 0 < n <= 256:
+                self.assertIn(len(padded), (1, 2, 4, 8, 16, 32, 64, 128, 256))
+
+        with tempfile.TemporaryDirectory() as td:
+            db_path = Path(td) / "kb.db"
+            store = SqliteStore(str(db_path))
+            store.rebuild(rows, pack, "fp-jpa", uids={})
+
+            # edges_of matches neighbours()[1] and skips node subtype hydration.
+            statements: list[str] = []
+            real_connect = store._connect
+
+            def traced() -> sqlite3.Connection:
+                conn = real_connect()
+                conn.set_trace_callback(statements.append)
+                return conn
+
+            with mock.patch.object(store, "_connect", traced):
+                only_edges = store.edges_of(["function.s/m.py::f0"], direction="both", depth=2)
+            self.assertFalse(any('"node_function_row"' in s for s in statements), statements)
+            self.assertEqual(only_edges, store.neighbours(["function.s/m.py::f0"], direction="both", depth=2)[1])
+
+            # Empty rel collection matches no edges; multi-rel collection uses covering index.
+            self.assertEqual(store.edges_of(["function.s/m.py::f0"], rel=(), direction="both", depth=2), [])
+            n_empty, e_empty = store.neighbours(["function.s/m.py::f0"], rel=(), direction="both", depth=2)
+            self.assertEqual([n["id"] for n in n_empty], ["function.s/m.py::f0"])
+            self.assertEqual(e_empty, [])
+
+            statements.clear()
+            with mock.patch.object(store, "_connect", traced):
+                multi = store.neighbours(["function.s/m.py::f2"], rel=("calls", "overrides"), direction="both", depth=1)[1]
+            self.assertEqual(len(multi), 2)
+            with sqlite3.connect(db_path) as conn:
+                plans = [
+                    str(r[3])
+                    for s in statements
+                    if s.lstrip().upper().startswith("SELECT") and '"edge_row"' in s
+                    for r in conn.execute(f"EXPLAIN QUERY PLAN {s}")
+                ]
+            self.assertTrue(any("COVERING INDEX edge_by_dst" in p for p in plans), plans)
+
+            # Read-session Identity Map avoids re-querying node_function_row inside reading() and resets after exit.
+            statements.clear()
+            with mock.patch.object(store, "_connect", traced), store.reading():
+                first = store.by_id("node", ["function.s/m.py::f0", "function.s/m.py::f1"])
+                sub_after_first = sum('"node_function_row"' in s for s in statements)
+                second = store.by_id("node", ["function.s/m.py::f0", "function.s/m.py::f1"])
+                sub_after_second = sum('"node_function_row"' in s for s in statements)
+                first[0]["label"] = "MUTATED"
+                third = store.by_id("node", ["function.s/m.py::f0"])
+            self.assertEqual(sub_after_first, 1)
+            self.assertEqual(sub_after_second, 1)
+            self.assertEqual(third[0]["label"], "f0")
+            self.assertEqual([n["id"] for n in second], ["function.s/m.py::f0", "function.s/m.py::f1"])
+            self.assertIsNone(store._session_cache)
+
+            # neighbours() passes hydrated node uid_to_id into _assemble_edges (zero extra SELECT uid, id FROM node).
+            statements.clear()
+            with mock.patch.object(store, "_connect", traced), store.reading():
+                n_all, e_all = store.neighbours(["function.s/m.py::f0"], direction="both", depth=2)
+            self.assertTrue(n_all and e_all)
+            uid_id_selects = sum(
+                1 for s in statements
+                if s.lstrip().upper().startswith("SELECT") and '"uid", "id"' in s and 'WHERE ("t1"."uid" IN' in s
+            )
+            self.assertEqual(uid_id_selects, 0, statements)
+
+            # Repeat hydrate() inside reading() issues 0 extra PRAGMA schema_version.
+            statements.clear()
+            with mock.patch.object(store, "_connect", traced), store.reading():
+                store.by_id("node", ["function.s/m.py::f0"])
+                sv_after_first = sum("PRAGMA schema_version" in s for s in statements)
+                store.by_id("node", ["function.s/m.py::f2"])
+                sv_after_second = sum("PRAGMA schema_version" in s for s in statements)
+            self.assertEqual(sv_after_first, sv_after_second)
+
+            # evidence_of caches hits (including empty lists) inside reading() and resets on exit.
+            statements.clear()
+            with mock.patch.object(store, "_connect", traced), store.reading():
+                ev1 = store.evidence_of(["node:function.s/m.py::f0"])
+                ev_q1 = sum('"evidence"' in s for s in statements)
+                ev2 = store.evidence_of(["node:function.s/m.py::f0"])
+                ev_q2 = sum('"evidence"' in s for s in statements)
+            self.assertEqual(ev1, {"node:function.s/m.py::f0": []})
+            self.assertEqual(ev2, ev1)
+            self.assertEqual(ev_q1, 1)
+            self.assertEqual(ev_q2, 1)
+            self.assertIsNone(store._session_cache)
+
+            # GROUP BY COUNT(*) under bucket-padded ask_chunked matches unpadded IN counts.
+            import peewee as pw
+
+            edge_tbl = pw.Table("edge_row")
+            with sqlite3.connect(db_path) as conn:
+                src_uids = [int(u) for (u,) in conn.execute("SELECT uid FROM node ORDER BY uid LIMIT 3").fetchall()]
+                padded_rows = ask_chunked(
+                    conn,
+                    src_uids,
+                    lambda ch: edge_tbl.select(edge_tbl.c.src, pw.fn.COUNT(pw.SQL("*"))).where(edge_tbl.c.src.in_(ch)).group_by(edge_tbl.c.src),
+                )
+                marks = ",".join("?" * len(src_uids))
+                exact_rows = conn.execute(f"SELECT src, COUNT(*) FROM edge_row WHERE src IN ({marks}) GROUP BY src", src_uids).fetchall()
+            self.assertEqual(sorted(padded_rows), sorted(exact_rows))
 
 
 if __name__ == "__main__":

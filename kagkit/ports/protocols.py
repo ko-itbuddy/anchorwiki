@@ -279,10 +279,17 @@ class KnowledgeStore(OpenOnce, Filters, WordHolders, Protocol):
     def neighbours(
         self,
         ids: list[str],
-        rel: str | None = None,
+        rel: str | Collection[str] | None = None,
         direction: str = "both",
         depth: int = 1,
     ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]: ...
+    def edges_of(
+        self,
+        ids: list[str],
+        rel: str | Collection[str] | None = None,
+        direction: str = "both",
+        depth: int = 1,
+    ) -> list[dict[str, Any]]: ...
     def term_rules(self, words: Collection[str] | None = None) -> list[dict[str, str]]: ...
     def fingerprint(self) -> str | None: ...
     def older_texts(self, ids: Collection[str], is_right: Callable[[str, str], bool]) -> dict[str, str]:

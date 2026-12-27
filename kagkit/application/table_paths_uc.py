@@ -88,10 +88,10 @@ def _screens_called(store: KnowledgeStore, name: str) -> list[str]:
 
 def _code_that_draws(store: KnowledgeStore, view: str) -> tuple[dict[str, Hop], dict[tuple[str, str, str], dict[str, Any]]]:
     """(start of a walk -> its step to the screen, the rows of these steps). A whole file is walked from what it holds."""
-    rows = {(str(e["src"]), DRAWS, view): e for e in store.neighbours([view], DRAWS, "in")[1] if str(e["dst"]) == view}
+    rows = {(str(e["src"]), DRAWS, view): e for e in store.edges_of([view], DRAWS, "in") if str(e["dst"]) == view}
     starts: dict[str, Hop] = {}
     for edge in sorted(rows):
-        for place in (edge[0], *sorted(str(e["dst"]) for e in store.neighbours([edge[0]], "contains", "out")[1])):
+        for place in (edge[0], *sorted(str(e["dst"]) for e in store.edges_of([edge[0]], "contains", "out"))):
             starts.setdefault(place, Hop(*edge, edge))
     return starts, rows
 
@@ -114,7 +114,7 @@ def _touched_by(
 
     def near(ring: Sequence[str]) -> tuple[list[Thing], list[Link]]:
         """What these use, and what implements them; not who uses them, which may be very many."""
-        here = [*store.neighbours(list(ring), direction="out")[1], *store.neighbours(list(ring), "overrides", "in")[1]]
+        here = [*store.edges_of(list(ring), direction="out"), *store.edges_of(list(ring), "overrides", "in")]
         edges.update({(str(e["src"]), str(e["rel"]), str(e["dst"])): e for e in here})
         return [], [Link(str(e["src"]), str(e["rel"]), str(e["dst"]), str(e["confidence"])) for e in here]
 

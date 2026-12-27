@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import functools
 import json
 import sqlite3
 from collections.abc import Collection
@@ -9,11 +10,62 @@ from typing import Any
 
 import peewee as pw
 
-from kagkit.adapters.store.opened import CHUNK_SIZE, Opened, chunk_limit
-from kagkit.adapters.store.read_models import CHUNK, CHUNK_LOCATOR, CHUNK_NODE_RULE, ITEM, NODE, ROW_TIME, TERM_RULE, VIEW, cols
+from kagkit.adapters.store.opened import CHUNK_SIZE, Opened, _ordered, ask_in_cached, chunk_limit, dicts_in_cached, pad_in_bucket
+from kagkit.adapters.store.read_models import CHUNK, CHUNK_LOCATOR, ITEM, ROW_TIME, TERM_RULE, VIEW, cols, stored_columns
 from kagkit.domain.model import TABLE_ORDER, Rows, StoreUnreadableError
 from kagkit.domain.passages import document_of
 from kagkit.domain.record_date import RowTimes
+from kagkit.domain.relation_values import COLUMN as VALUES
+
+
+def _normalize_rels(rel: str | Collection[str] | None) -> tuple[str, ...] | None:
+    """None = all relations; () = no relations match; non-empty tuple = sorted unique relation keys."""
+    if rel is None:
+        return None
+    if isinstance(rel, str):
+        return (rel,)
+    return tuple(sorted(set(rel)))
+
+
+def _walk_edge_uids(
+    conn: sqlite3.Connection,
+    seed_ids: Collection[str],
+    rels: tuple[str, ...] | None,
+    direction: str,
+    max_depth: int,
+) -> tuple[set[int], set[int], dict[int, str]]:
+    """Phase 1: walks integer `edge_row` covering indexes with bucketed IN; zero VIEW joins or hydration."""
+    seed_rows = ask_in_cached(conn, "node", ("uid", "id"), "id", sorted(set(seed_ids)))
+    uid_to_id: dict[int, str] = {int(u): str(i) for u, i in seed_rows}
+    visited: set[int] = set(uid_to_id)
+    if max_depth <= 0 or (rels is not None and not rels):
+        return visited, set(), uid_to_id
+    ring = sorted(visited)
+    edge_uids: set[int] = set()
+    ends = [col for col, ways in (("src", ("out", "both")), ("dst", ("in", "both"))) if direction in ways]
+    extra = ("rel", rels) if rels else None
+    for _ in range(max_depth):
+        if not ring or not ends:
+            break
+        further: set[int] = set()
+        for end_col in ends:
+            for euid, src_u, dst_u in ask_in_cached(conn, "edge_row", ("uid", "src", "dst"), end_col, ring, extra_in=extra):
+                edge_uids.add(int(euid))
+                nxt = int(dst_u) if end_col == "src" else int(src_u)
+                if nxt not in visited:
+                    further.add(nxt)
+        visited |= further
+        ring = sorted(further)
+    return visited, edge_uids, uid_to_id
+
+
+@functools.lru_cache(maxsize=64)
+def _passages_beside_sql(bucket_size: int) -> str:
+    marks = ", ".join("?" * bucket_size)
+    return (
+        f"SELECT c.uid, c.chunk_id FROM chunk_locator cl JOIN chunk_row c ON c.uid = cl.chunk_uid "
+        f"WHERE cl.doc_id IN ({marks}) AND c.source = ?"
+    )
 
 
 def passages_beside(conn: sqlite3.Connection, documents: Collection[tuple[str, str]]) -> list[dict[str, Any]]:
@@ -21,6 +73,7 @@ def passages_beside(conn: sqlite3.Connection, documents: Collection[tuple[str, s
     from kagkit.adapters.store.subtypes import hydrate
 
     found: list[dict[str, Any]] = []
+    limit = chunk_limit(conn, CHUNK_SIZE)
     for source in sorted({source for source, _ in documents}):
         src_row = conn.execute("SELECT uid FROM source WHERE name = ?", (source,)).fetchone()
         if src_row is None:
@@ -28,15 +81,9 @@ def passages_beside(conn: sqlite3.Connection, documents: Collection[tuple[str, s
         src_uid = int(src_row[0])
         names = sorted({document for of, document in documents if of == source})
         raw_rows: list[tuple[Any, ...]] = []
-        for chunk in pw.chunked(names, chunk_limit(conn, CHUNK_SIZE)):
-            marks = ", ".join("?" * len(chunk))
-            raw_rows.extend(
-                conn.execute(
-                    f"SELECT c.uid, c.chunk_id FROM chunk_locator cl JOIN chunk_row c ON c.uid = cl.chunk_uid "
-                    f"WHERE cl.doc_id IN ({marks}) AND c.source = ?",
-                    [*chunk, src_uid],
-                ).fetchall()
-            )
+        for chunk in pw.chunked(names, limit):
+            padded = pad_in_bucket(list(chunk), limit)
+            raw_rows.extend(conn.execute(_passages_beside_sql(len(padded)), [*padded, src_uid]).fetchall())
         raw_rows.extend(
             conn.execute(
                 "SELECT c.uid, c.chunk_id FROM chunk_locator cl JOIN chunk_row c ON c.uid = cl.chunk_uid "
@@ -59,11 +106,34 @@ class Stored(Opened):
         found: dict[str, list[dict[str, Any]]] = {key: [] for key in row_keys}
         if not found or not self.db_path.is_file():
             return found
-        held = VIEW["evidence"]
-        rows = self.hydrated_dicts_chunked("evidence", sorted(found), lambda chunk: held.select(held.uid, *cols("evidence")).where(held.row_key.in_(chunk)))
-        rows.sort(key=lambda r: (r["row_key"], r["seq"]))
-        for row in rows:
-            found[row["row_key"]].append(row)
+        sorted_keys = sorted(found)
+        bucket = self._cache_bucket("evidence", "row_key")
+        missing: list[str] = []
+        if bucket is not None:
+            for key in sorted_keys:
+                cached = bucket.get(key)
+                if cached is not None:
+                    found[key] = [dict(r) for r in cached]
+                else:
+                    missing.append(key)
+        else:
+            missing = sorted_keys
+        if missing:
+            from kagkit.adapters.store.subtypes import hydrate
+
+            names = stored_columns("evidence")
+            with self._read() as conn:
+                raw_rows = ask_in_cached(conn, "evidence", ("uid", *names), "row_key", missing)
+                uid_rows = [(int(u), dict(zip(names, vals))) for u, *vals in raw_rows]
+                if uid_rows:
+                    hydrate(conn, "evidence", uid_rows)
+                    rows = [_ordered("evidence", r) for _, r in uid_rows]
+                    rows.sort(key=lambda r: (r["row_key"], r["seq"]))
+                    for row in rows:
+                        found[row["row_key"]].append(row)
+            if bucket is not None:
+                for key in missing:
+                    bucket[key] = [dict(r) for r in found[key]]
         return found
 
     def load_all(self, without: tuple[str, ...] = ()) -> Rows:
@@ -73,47 +143,140 @@ class Stored(Opened):
             return Rows({table: self.hydrated_dicts(table, VIEW[table].select(VIEW[table].uid, *cols(table))) for table in TABLE_ORDER if table not in without})
 
     def chunks(self, ids: Collection[str]) -> list[dict[str, Any]]:
-        rows = self.hydrated_dicts_chunked("chunk", sorted(set(ids)), lambda chunk: CHUNK.select(CHUNK.uid, *cols("chunk")).where(CHUNK.chunk_id.in_(chunk)))
-        rows.sort(key=lambda r: r["chunk_id"])
-        return [dict(r, score=0.0, by_title=False) for r in rows]
+        return [dict(r, score=0.0, by_title=False) for r in self.by_id("chunk", ids)]
+
+    def _assemble_nodes_by_uids(
+        self,
+        conn: sqlite3.Connection,
+        node_uids: Collection[int],
+        uid_to_id: dict[int, str] | None = None,
+    ) -> list[dict[str, Any]]:
+        if not node_uids:
+            return []
+        sorted_uids = sorted(set(node_uids))
+        hits, missing = self._cache_get_many("node", "uid", sorted_uids)
+        if missing:
+            from kagkit.adapters.store.subtypes import hydrate
+
+            names = stored_columns("node")
+            raw_rows = ask_in_cached(conn, "node", ("uid", *names), "uid", missing)
+            uid_rows = [(int(u), dict(zip(names, vals))) for u, *vals in raw_rows]
+            if uid_rows:
+                hydrate(conn, "node", uid_rows)
+                ordered_pairs = [(u, _ordered("node", r)) for u, r in uid_rows]
+                self._cache_put_many("node", "uid", ordered_pairs)
+                self._cache_put_many("node", "id", ((str(r["id"]), r) for _, r in ordered_pairs))
+                for u, r in ordered_pairs:
+                    hits[u] = dict(r)
+        if uid_to_id is not None:
+            for u, r in hits.items():
+                uid_to_id[u] = str(r["id"])
+        out = list(hits.values())
+        out.sort(key=lambda r: r["id"])
+        return out
+
+    def _assemble_edges(
+        self,
+        conn: sqlite3.Connection,
+        edge_uids: Collection[int],
+        uid_to_id: dict[int, str],
+    ) -> list[dict[str, Any]]:
+        if not edge_uids:
+            return []
+        sorted_uids = sorted(set(edge_uids))
+        hits, missing = self._cache_get_many("edge", "uid", sorted_uids)
+        if missing:
+            from kagkit.adapters.store.subtypes import hydrate
+
+            raw_edges = ask_in_cached(conn, "edge_row", ("uid", "src", "rel", "dst", "origin", "confidence"), "uid", missing)
+            need_nodes = sorted({int(u) for _, s, _, d, _, _ in raw_edges for u in (s, d) if int(u) not in uid_to_id})
+            if need_nodes:
+                for u, nid in ask_in_cached(conn, "node", ("uid", "id"), "uid", need_nodes):
+                    uid_to_id[int(u)] = str(nid)
+            uid_rows = [
+                (int(euid), {"src": uid_to_id[int(s)], "rel": str(r), "dst": uid_to_id[int(d)], "origin": str(o), "confidence": str(c)})
+                for euid, s, r, d, o, c in raw_edges
+            ]
+            if uid_rows:
+                hydrate(conn, "edge", uid_rows)
+                ordered_pairs: list[tuple[int, dict[str, Any]]] = []
+                for u, r in uid_rows:
+                    if r.get(VALUES) is None:
+                        r.pop(VALUES, None)
+                    ordered = _ordered("edge", r)
+                    ordered_pairs.append((u, ordered))
+                    hits[u] = dict(ordered)
+                self._cache_put_many("edge", "uid", ordered_pairs)
+        out = list(hits.values())
+        out.sort(key=lambda r: (r["src"], r["rel"], r["dst"]))
+        return out
+
+    def edges_of(
+        self,
+        ids: list[str],
+        rel: str | Collection[str] | None = None,
+        direction: str = "both",
+        depth: int = 1,
+    ) -> list[dict[str, Any]]:
+        """Edges reachable from `ids` without fetching or hydrating node rows."""
+        if not self.db_path.is_file() or not ids:
+            return []
+        max_depth = min(max(depth, 0), 2)
+        rels = _normalize_rels(rel)
+        if max_depth <= 0 or (rels is not None and not rels):
+            return []
+        with self.reading(), self._read() as conn:
+            _, edge_uids, uid_to_id = _walk_edge_uids(conn, ids, rels, direction, max_depth)
+            return self._assemble_edges(conn, edge_uids, uid_to_id)
 
     def neighbours(
         self,
         ids: list[str],
-        rel: str | None = None,
+        rel: str | Collection[str] | None = None,
         direction: str = "both",
         depth: int = 1,
     ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
         if not self.db_path.is_file() or not ids:
             return [], []
         max_depth = min(max(depth, 0), 2)
-        with self.reading():
-            visited: set[str] = set(ids)
-            ring = list(dict.fromkeys(ids))  # the rows of one step; all their relations are read together
-            edges_seen: dict[tuple[str, str, str], dict[str, Any]] = {}
-
-            edge = VIEW["edge"]
-            ends = [end for end, ways in ((edge.src, ("out", "both")), (edge.dst, ("in", "both"))) if direction in ways]
-            for _ in range(max_depth):
-                further: dict[str, None] = {}
-                for end in ends if ring else ():
-                    for er in self.hydrated_dicts_chunked("edge", ring, lambda chunk: edge.select(edge.uid, *cols("edge")).where(end.in_(chunk), *([edge.rel == rel] if rel else []))):
-                        edges_seen[er["src"], er["rel"], er["dst"]] = er
-                        further |= dict.fromkeys(nxt for nxt in (er["src"], er["dst"]) if nxt not in visited)
-                visited |= further.keys()
-                ring = list(further)
-
-            return self.by_id("node", visited), [edges_seen[k] for k in sorted(edges_seen)]
+        rels = _normalize_rels(rel)
+        with self.reading(), self._read() as conn:
+            visited, edge_uids, uid_to_id = _walk_edge_uids(conn, ids, rels, direction, max_depth)
+            nodes = self._assemble_nodes_by_uids(conn, visited, uid_to_id)
+            edges = self._assemble_edges(conn, edge_uids, uid_to_id)
+            return nodes, edges
 
     def by_id(self, table: str, ids: Collection[str]) -> list[dict[str, Any]]:
-        key = {"node": NODE.id, "chunk": CHUNK.chunk_id}[table]
-        col_name = "id" if table == "node" else "chunk_id"
+        col_name = {"node": "id", "chunk": "chunk_id"}[table]
         if not ids or not self.db_path.is_file():
             return []
-        vw = VIEW[table]
-        rows = self.hydrated_dicts_chunked(table, sorted(set(ids)), lambda chunk: vw.select(vw.uid, *cols(table)).where(key.in_(chunk)))
-        rows.sort(key=lambda r: r[col_name])
-        return rows
+        sorted_ids = sorted(set(ids))
+        hits, missing = self._cache_get_many(table, "id", sorted_ids)
+        if missing:
+            if table == "node":
+                from kagkit.adapters.store.subtypes import hydrate
+
+                names = stored_columns("node")
+                with self._read() as conn:
+                    raw_rows = ask_in_cached(conn, "node", ("uid", *names), "id", missing)
+                    uid_rows = [(int(u), dict(zip(names, vals))) for u, *vals in raw_rows]
+                    if uid_rows:
+                        hydrate(conn, "node", uid_rows)
+                        ordered_pairs = [(u, _ordered("node", r)) for u, r in uid_rows]
+                        self._cache_put_many("node", "uid", ordered_pairs)
+                        self._cache_put_many("node", "id", ((str(r["id"]), r) for _, r in ordered_pairs))
+                        for _, r in ordered_pairs:
+                            hits[str(r["id"])] = dict(r)
+            else:
+                vw = VIEW[table]
+                key = CHUNK.chunk_id
+                fetched = self.hydrated_dicts_chunked(table, missing, lambda chunk: vw.select(vw.uid, *cols(table)).where(key.in_(chunk)))
+                self._cache_put_many(table, "id", ((str(r[col_name]), r) for r in fetched))
+                for r in fetched:
+                    hits[str(r[col_name])] = dict(r)
+        out = list(hits.values())
+        out.sort(key=lambda r: r[col_name])
+        return out
 
     def passages_in(self, documents: Collection[tuple[str, str]]) -> list[dict[str, Any]]:
         of_source: dict[str, list[str]] = {}
@@ -144,9 +307,9 @@ class Stored(Opened):
             return []
         out: list[tuple[str, str, bool]] = []
         sorted_ids = sorted(set(ids))
-        with self.reading():
-            for table, link in (("chunk_node", VIEW["chunk_node"]), ("chunk_node_rule", CHUNK_NODE_RULE)):
-                pairs = self.pairs_chunked(sorted_ids, lambda chunk: link.select(link.chunk_id, link.node_id).where(getattr(link, end).in_(chunk)))
+        with self.reading(), self._read() as conn:
+            for table in ("chunk_node", "chunk_node_rule"):
+                pairs = ask_in_cached(conn, table, ("chunk_id", "node_id"), end, sorted_ids)
                 pairs.sort()
                 out += [(chunk, node, table == "chunk_node") for chunk, node in pairs]
         return out
@@ -163,7 +326,8 @@ class Stored(Opened):
         try:
             if words is None:
                 return self.dicts(query)
-            rows = self.dicts_chunked(sorted(set(words)), lambda chunk: query.where(TERM_RULE.term.in_(chunk)))
+            with self._read() as conn:
+                rows = dicts_in_cached(conn, "term_rule", ("term", "node_id", "rule_kind"), "term", sorted(set(words)))
             rows.sort(key=lambda r: (r["term"], r["node_id"], r["rule_kind"]))
             return rows
         except sqlite3.DatabaseError as exc:

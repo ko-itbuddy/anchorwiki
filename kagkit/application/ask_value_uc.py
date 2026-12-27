@@ -144,10 +144,10 @@ def writers_in(pack: Pack, view: CheckedView, column: str, functions: Sequence[s
     """Every statement of these functions that writes the table of a followed column, with the word that its place cites. One of which
     the rows prove nothing stays undecided: that the relation cites a place without a word never means that the statement is harmless."""
     store = view.full
-    edges = store.neighbours([column])[1]
+    edges = store.edges_of([column])
     tables = {str(e["src"]) for e in edges if e["rel"] == "has" and e["dst"] == column}
     setting = {str(e["src"]): e for e in edges if e["rel"] == SETS_VALUE and e["dst"] == column and e["src"] in functions}
-    writing = [e for e in store.neighbours(sorted(tables), direction=IN)[1] if e["rel"] in _SETS and e["dst"] in tables and e["src"] in functions]
+    writing = [e for e in store.edges_of(sorted(tables), rel=_SETS, direction=IN) if e["dst"] in tables and e["src"] in functions]
     proofs = store.evidence_of([edge_key(e) for e in (*setting.values(), *writing)])
     unread = {str(json.loads(gap.get("attrs_json") or "{}").get("from")) for gap in _unread(view, column)}
     view.stale.read([edge_key(e) for e in setting.values()])
