@@ -252,11 +252,27 @@ class CommandTest(unittest.TestCase):
         if key:
             os.environ[jev.KEY_NAME] = key
 
-    def _ask(self, visibility: str = "public", rows: Rows | None = None) -> tuple[dict, str]:
+    def _ask(
+        self,
+        visibility: str = "public",
+        rows: Rows | None = None,
+        *,
+        name: str = "my-notes",
+        kb_id: str = "",
+        kb_dir: Path | None = None,
+    ) -> tuple[dict, str]:
         self.held = _Held(rows or _rows(
             {"pay.py": ["settle_chargeback", "drop_coupon"], "desk.py": ["open_chargeback", "show_coupon", "add_parcel", "send_parcel"]},
             {"refund": ["chargebacks"], "discount": ["할인"]}))
-        ctx = SimpleNamespace(codec=self.held, dump_dir="", pack=PACK, check_rows=faults_of, cfg=SimpleNamespace(personal=Settings(), identity=SimpleNamespace(visibility=visibility)))
+        identity = SimpleNamespace(visibility=visibility, name=name, id=kb_id)
+        ctx = SimpleNamespace(
+            codec=self.held,
+            dump_dir="",
+            pack=PACK,
+            check_rows=faults_of,
+            kb_dir=kb_dir,
+            cfg=SimpleNamespace(personal=Settings(), identity=identity),
+        )
         out, err = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             self.assertEqual(words_script._keywords(ctx, SimpleNamespace(ask=True, answers="", decisions=False)), 0)
@@ -286,6 +302,62 @@ class CommandTest(unittest.TestCase):
         for visibility in ("private", ""):
             with self.subTest(visibility), _StandIn() as service:
                 _, told = self._ask(visibility)
+                self.assertEqual(service.bodies, [])
+                self.assertIn("nothing was sent", told)
+
+    def test_private_wiki_opts_in_with_allow_private_or_allow_kbs(self) -> None:
+        self._on('use = "jev"\nallow_private = true\n')
+        with _StandIn({"coupon": ("discount", 0.97)}) as service:
+            said, told = self._ask("private")
+        self.assertTrue(service.bodies)
+        self.assertIn("words: program 1, Jev 1", told)
+        self.assertNotIn("coupon", [q["word"] for q in said["questions"]])
+
+        self._on('use = "jev"\nallow_kbs = ["my-notes"]\n')
+        with _StandIn({"coupon": ("discount", 0.97)}) as service:
+            _, told = self._ask("private", name="my-notes")
+        self.assertTrue(service.bodies)
+        self.assertIn("words: program 1, Jev 1", told)
+
+        with _StandIn() as service:
+            _, told = self._ask("private", name="other-notes")
+        self.assertEqual(service.bodies, [])
+        self.assertIn("nothing was sent", told)
+
+    def test_deny_kbs_blocks_even_public_or_opted_in_wikis(self) -> None:
+        self._on('use = "jev"\nallow_private = true\nallow_kbs = ["work-internal"]\ndeny_kbs = ["*internal*"]\n')
+        with _StandIn() as service:
+            _, told = self._ask("public", name="work-internal")
+        self.assertEqual(service.bodies, [])
+        self.assertIn("excluded by deny_kbs", told)
+
+        with tempfile.TemporaryDirectory() as folder:
+            kb_dir = Path(folder) / "team-internal" / "kb"
+            kb_dir.mkdir(parents=True)
+            with _StandIn() as service:
+                _, told = self._ask("public", name="harmless", kb_dir=kb_dir)
+        self.assertEqual(service.bodies, [])
+        self.assertIn("excluded by deny_kbs", told)
+
+        rows = _rows({"pay.py": ["settle_chargeback", "drop_coupon"]}, {"refund": ["chargebacks"]})
+        rows.set_table("source", [{
+            "name": "src-internal", "kind": "code", "location": "../internal-repo",
+            "main_branch": "main", "settings_json": "{}",
+        }])
+        with _StandIn() as service:
+            _, told = self._ask("public", rows=rows, name="harmless")
+        self.assertEqual(service.bodies, [])
+        self.assertIn("excluded by deny_kbs", told)
+
+    def test_invalid_opt_in_types_fail_closed(self) -> None:
+        for text in (
+            'use = "jev"\nallow_private = "yes"\n',
+            'use = "jev"\nallow_kbs = "my-notes"\n',
+            'use = "jev"\ndeny_kbs = 1\n',
+        ):
+            with self.subTest(text=text), _StandIn() as service:
+                self._on(text)
+                _, told = self._ask("public", name="my-notes")
                 self.assertEqual(service.bodies, [])
                 self.assertIn("nothing was sent", told)
 

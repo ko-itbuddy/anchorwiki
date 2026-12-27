@@ -18,7 +18,9 @@ another form. What is left goes to Jev, a paid service of TypeSafe, only if you 
 `use = "jev"` into keyword-chooser.toml in your own settings folder (~/.config/anchorwiki), and set
 TYPESAFE_API_KEY in the terminal. A knowledge base cannot turn it on. Then words of names and names of keywords
 go to api.typesafe.ai: no code, path, id or text, no word that looks like a key or personal data, and
-nothing at all from a knowledge base that does not say `visibility = "public"`.
+nothing at all from a knowledge base that does not say `visibility = "public"` unless you opt in with
+`allow_private = true` or `allow_kbs = ["<name>"]` in `keyword-chooser.toml`.
+`deny_kbs = ["<pattern>"]` always excludes matching names, paths, or sources.
 """
 
 from __future__ import annotations
@@ -39,11 +41,14 @@ stop_if_too_old("words", packages=True)  # before an import that such a Python c
 
 from kagkit.adapters.chooser.files import FileChooser  # noqa: E402
 from kagkit.adapters.chooser.jev import WHAT_LEAVES, jev_of_this_user  # noqa: E402
+from kagkit.adapters.peers import read_list  # noqa: E402
 from kagkit.application.keywords_uc import ask_outside, decisions, join_sure, keywords_of, open_questions, take_in  # noqa: E402
 from kagkit.application.words_uc import add_words, count_without_words, judge_words, next_words_review, without_words  # noqa: E402
 from kagkit.domain.keyword_choice import Limits  # noqa: E402
 from kagkit.domain.redaction import mask_tree  # noqa: E402
 from kagkit.domain.told import one_line  # noqa: E402
+from typing import Any
+
 from scripts._linked import ask_waiting  # noqa: E402
 from scripts._wiring import KBContext, add_kb_option, closes_snapshots, load_kb_context, named_row  # noqa: E402
 
@@ -163,6 +168,36 @@ def _keywords(ctx: KBContext, args: argparse.Namespace) -> int:
     return 0
 
 
+def _jev_scope(ctx: Any) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """KB names/IDs and folder/source tokens checked against allow_kbs and deny_kbs."""
+    identity = getattr(ctx.cfg, "identity", None)
+    names: list[str] = [val for val in (getattr(identity, "name", "") or "", getattr(identity, "id", "") or "") if val]
+    places: list[str] = []
+    kb_dir = getattr(ctx, "kb_dir", None)
+    if kb_dir:
+        resolved = Path(kb_dir).resolve()
+        places.append(str(resolved))
+        places.extend(part for part in resolved.parts if part not in ("/", "\\"))
+        try:
+            for entry in read_list():
+                if Path(entry.path).resolve() == resolved:
+                    names.append(entry.name)
+        except (OSError, ValueError):
+            pass
+    try:
+        with ctx.codec.look(str(ctx.dump_dir)) as unit:
+            sources = unit.everything().table("source")
+    except Exception:  # noqa: BLE001
+        sources = ()
+    for src in sources:
+        places.append(str(src.get("name") or ""))
+        loc = str(src.get("location") or "")
+        if loc:
+            places.append(loc)
+            places.extend(part for part in loc.replace("\\", "/").split("/") if part)
+    return tuple(dict.fromkeys(names)), tuple(dict.fromkeys(p for p in places if p))
+
+
 def _settle(ctx: KBContext, limits: Limits) -> bool:
     """The program, then Jev if this user turned it on. One line says how many words each took."""
     dumps = str(ctx.dump_dir)
@@ -170,7 +205,8 @@ def _settle(ctx: KBContext, limits: Limits) -> bool:
     if sure.error:
         print(one_line(f"FAIL words {sure.error}; nothing is changed"), file=sys.stderr)
         return False
-    jev, why = jev_of_this_user(lambda: ctx.cfg.identity.visibility)
+    names, places = _jev_scope(ctx)
+    jev, why = jev_of_this_user(lambda: ctx.cfg.identity.visibility, names=names, places=places)
     by_jev = 0
     if jev:
         print(f"note words {WHAT_LEAVES}", file=sys.stderr)

@@ -10,6 +10,7 @@
 
 - **분야·제외 검색 필터:** `anc query`와 `anc answer`에 `--category` / `--only`(`code`, `doc`, `db`, `design`, `ticket`, `decision`, `log`), `--exclude-category`, `--exclude-source`를 더했습니다. `--quick`·`--global`·다중 KB 검색에서도 동작하며, 해당 분류가 없는 KB는 오류 대신 0건으로 건너뜁니다 ([#354](https://github.com/ko-itbuddy/anchorwiki/issues/354)).
 - **깔끔한 제거 (`anc self uninstall`):** `--dry-run`, `--all`, `--cache`, `--lsp`, `--config`, `--no-plugins`, `--yes` 옵션을 더했습니다. AI 도구의 플러그인·훅을 지우되 공용 설정 파일의 다른 도구 항목은 유지하며, 사용자 위키·작업 일지·GitHub 자료는 어떤 옵션으로도 절대 지우지 않습니다 ([#469](https://github.com/ko-itbuddy/anchorwiki/issues/469)).
+- **선택형 Jev 비공개 위키 opt-in 및 제외 규칙:** `keyword-chooser.toml`에 `allow_private = true`, `allow_kbs = ["<이름>"]`, 최우선 차단 `deny_kbs = ["<패턴>"]`을 지원합니다. 기본 `use = "jev"`는 기존처럼 공개 위키만 허용하며, AI 에이전트가 `keyword-chooser.toml`을 직접 수정하지 못하도록 양쪽 가드(`guard.py`, `plugin_guard.py`)에 보호 파일로 추가했습니다.
 - **문서·가이드:** 설치 뒤 자동으로 동작하는 4개 훅·14개 스킬의 흐름과 프롬프트 예시를 모은 [스킬·훅 동작과 실전 프롬프트 가이드](docs/guide/hooks-and-prompts.md), [선택형 키워드 분류기 (Jev)](docs/reference.md#선택형-키워드-분류기-jev) 안내를 더했습니다.
 
 ### 고친 것
@@ -41,7 +42,8 @@ In development. Cuts major bottlenecks in checking and `sqldump-6` parsing, adds
 
 - **Category & exclusion filters:** `--category` / `--only` (`code`, `doc`, `db`, `design`, `ticket`, `decision`, `log`), `--exclude-category`, and `--exclude-source` across `anc query` and `anc answer`, including `--quick`, `--global`, and multi-KB runs ([#354](https://github.com/ko-itbuddy/anchorwiki/issues/354)).
 - **Clean uninstall (`anc self uninstall`):** `--dry-run`, `--all`, `--cache`, `--lsp`, `--config`, `--no-plugins`, and `--yes`. Removes AI tool plugins/hooks while preserving other tools' entries in shared settings, and never deletes KBs, work logs, or GitHub repositories ([#469](https://github.com/ko-itbuddy/anchorwiki/issues/469)).
-- **Guides & docs:** added [Hooks, skills & prompt guide](docs/guide/en/hooks-and-prompts.md) and documented the optional, public-wiki-only [Jev keyword classifier](docs/reference.md#선택형-키워드-분류기-jev) (KO).
+- **Optional Jev private-wiki opt-in & exclusions:** adds `allow_private = true`, `allow_kbs = ["<name>"]`, and overriding `deny_kbs = ["<pattern>"]` in `keyword-chooser.toml`. Plain `use = "jev"` still allows public wikis only, and `keyword-chooser.toml` is now protected from AI edits by both guards (`guard.py`, `plugin_guard.py`).
+- **Guides & docs:** added [Hooks, skills & prompt guide](docs/guide/en/hooks-and-prompts.md) and documented the optional [Jev keyword classifier](docs/reference.md#선택형-키워드-분류기-jev) (KO).
 
 #### Fixed
 

@@ -50,7 +50,7 @@ _PATH_KEYS = (
     "file_path", "path", "Path", "TargetFile", "AbsolutePath", "absolute_path", "notebook_path", "NotebookPath", "filePath", "SearchPath",
     "dir_path", "paths", "Paths", "files",
 )
-_LISTS = frozenset({"knowledge-bases.toml", "trusted-folders.txt", "search-folders.txt", "defaults.toml", "push-check.txt", "work-log.toml", "auto-pull.toml", "auto-commit.toml", "auto-repair.toml", "waiting-for-trust.txt", "lesson-places.json", "lesson-places-apart.json"})
+_LISTS = frozenset({"knowledge-bases.toml", "trusted-folders.txt", "search-folders.txt", "defaults.toml", "push-check.txt", "work-log.toml", "auto-pull.toml", "auto-commit.toml", "auto-repair.toml", "waiting-for-trust.txt", "lesson-places.json", "lesson-places-apart.json", "keyword-chooser.toml"})
 # Of those, the names that are ours alone: such a file is refused wherever it lies, for the folder of the settings can be any folder.
 # The other two are common names: they count below a folder that is named after AnchorWiki.
 _OUR_NAMES = _LISTS - {"defaults.toml", "work-log.toml"}

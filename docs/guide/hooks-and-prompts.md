@@ -76,7 +76,7 @@ legacy_discount_code 가 등록된 원본 전체에서 정말 하나도 없는�
 환불 정책을 코드와 결정 기록에서만(--category code,decision) 찾고, 작업 일지는 빼고(--exclude-category log) 짧게 요약해 줘.
 ```
 
-### (6) 키워드·일상어 매핑 (공개 위키는 Jev 활용)
+### (6) 키워드·일상어 매핑 (opt-in 시 Jev 활용)
 ```text
 검색에 잘 안 걸리는 낱말이 있는 것 같아. anc words --ask 로 확실한 단어와 Jev가 처리한 단어를 먼저 정리하고, 남은 애매한 단어만 검토 절차대로 연결해 줘.
 ```

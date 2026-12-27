@@ -879,23 +879,31 @@ AnchorWiki의 기본 원칙은 **Zero API Key**입니다. 색인, `query`, `answ
 
 ### 설정 방법
 
-1. 내 설정 폴더(`~/.config/anchorwiki`, `KAG_CONFIG_DIR` 지정 시 그 폴더)에 `keyword-chooser.toml`을 권한 `0600`으로 만듭니다. 다른 사용자가 쓸 수 있는 권한이면 무시됩니다.
+1. 내 설정 폴더(`~/.config/anchorwiki`, `KAG_CONFIG_DIR` 지정 시 그 폴더)에 `keyword-chooser.toml`을 권한 `0600`으로 만듭니다. 다른 사용자가 쓸 수 있는 권한이면 무시되며, AI 도구가 이 파일을 직접 수정하지 못하도록 가드가 보호합니다.
 
    ```toml
    use = "jev"
+   # 선택: 비공개 위키도 사용자 지정으로 허용 (기본값은 꺼짐)
+   # allow_private = true
+   # allow_kbs = ["my-notes"]
+   # 선택: 공개·허용 설정보다 우선해 항상 제외할 이름·경로·소스 패턴
+   # deny_kbs = ["*work-internal*"]
    ```
 
 2. 환경 변수 `TYPESAFE_API_KEY`를 설정하고 실행합니다(키를 직접 export하지 않고 시크릿 보관소 등으로 주입하는 방식을 권장합니다).
 
    ```sh
-   anc words --kb <공개 위키> --ask
+   anc words --kb <위키> --ask
    ```
 
    출력 형식: `words: program <규칙 처리 수>, Jev <Jev 처리 수 또는 off>, left <남은 수>`. 규칙이 확실한 단어를 먼저 처리하고, 남은 단어만 Jev로 보내며, 처리하지 못한 단어는 열려 남아 `build-terms` 스킬로 이어집니다.
 
 ### 보안·공개 범위 가드 (`kagkit/adapters/chooser/jev.py`)
 
-- **공개(`public`) 위키 전용:** `kb.toml`에 `visibility = "public"`이 적힌 위키에서만 작동합니다. 비공개(`private`) 위키는 자동으로 차단되고 아무것도 전송하지 않습니다.
+- **기본은 공개(`public`) 위키 전용:** `use = "jev"`만 적으면 `kb.toml`에 `visibility = "public"`이 적힌 위키에서만 작동하고 비공개(`private`) 위키는 차단됩니다. 사용자가 개인 비공개 위키에 쓰려면 `allow_private = true` 또는 `allow_kbs = ["<위키 이름>"]`으로 직접 opt-in합니다.
+- **최우선 제외(`deny_kbs`):** `deny_kbs` 패턴에 위키 이름·ID·폴더 경로·소스 이름/경로가 일치하면 `visibility = "public"`·`allow_private`·`allow_kbs`와 상관없이 항상 차단됩니다.
+- **잘못된 설정 fail-closed:** `allow_private`·`allow_kbs`·`deny_kbs` 형식이 잘못되면 아무것도 전송하지 않고 이유를 알립니다.
+- **가드 보호:** `keyword-chooser.toml`은 AI 에이전트가 수정·삭제할 수 없는 사용자 보호 설정 파일 목록에 들어 있습니다.
 - **최소 전송:** `https://api.typesafe.ai/v1/systemone`(모델 `jev-latest`, HTTPS 전용·리다이렉트 금지)에 **이름에서 뽑은 단어와 키워드 이름만** 보냅니다. 코드, 파일 경로, 행 ID, 본문 원문, 키·개인정보처럼 보이는 단어는 전송하지 않습니다.
 - **타임아웃·실패 안전:** 요청당 10초, 전체 30초, 응답 최대 1 MiB 제한이 있으며 실패 시 오류 본문(헤더 포함 가능) 대신 종류만 표시하고 남은 단어는 그대로 둡니다.
 

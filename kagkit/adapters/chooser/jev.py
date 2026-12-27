@@ -6,6 +6,7 @@ Request and answer: https://docs.typesafe.ai/api/system-one.md
 
 from __future__ import annotations
 
+import fnmatch
 import json
 import os
 import time
@@ -38,22 +39,60 @@ MOST_BYTES = 1 << 20  # of one answer
 MOST_OPTIONS_IN_ONE = 3000  # in one request, over all its questions
 
 
-def jev_of_this_user(visibility: Callable[[], str]) -> tuple[JevChooser | None, str]:
+def _string_list(raw: Any) -> tuple[str, ...] | None:
+    if raw is None:
+        return ()
+    if not isinstance(raw, list) or not all(isinstance(item, str) and item.strip() for item in raw):
+        return None
+    return tuple(item.strip() for item in raw)
+
+
+def _matches(patterns: Sequence[str], candidates: Sequence[str]) -> bool:
+    for cand in candidates:
+        low = cand.strip().lower()
+        if not low:
+            continue
+        if any(fnmatch.fnmatchcase(low, pat.lower()) for pat in patterns):
+            return True
+    return False
+
+
+def jev_of_this_user(
+    visibility: Callable[[], str],
+    *,
+    names: Sequence[str] = (),
+    places: Sequence[str] = (),
+) -> tuple[JevChooser | None, str]:
     """(the chooser, "") when the user turned it on and this knowledge base may be asked about; else (None, why).
     No reason is given when it is simply off."""
     file = settings_dir() / SETTING
     try:
         if not (only_mine(file) and only_mine(file.parent)):
             return None, f"others can write to {file} or its folder, so it does not count and nothing was sent"
-        use = tomllib.loads(file.read_text(encoding="utf-8")).get("use")
+        cfg = tomllib.loads(file.read_text(encoding="utf-8"))
     except FileNotFoundError:
         return None, ""
     except (OSError, ValueError):
         return None, f"{file} cannot be read, so nothing was sent"
-    if use != "jev":
+    if cfg.get("use") != "jev":
         return None, f'{file} does not say use = "jev", so nothing was sent'
-    if visibility() != PUBLIC:
-        return None, "Jev is on, but this knowledge base does not say that it is public, so nothing was sent"
+    allow_private = cfg.get("allow_private", False)
+    if not isinstance(allow_private, bool):
+        return None, f"{file} has an invalid allow_private value, so nothing was sent"
+    allow_kbs = _string_list(cfg.get("allow_kbs"))
+    if allow_kbs is None:
+        return None, f"{file} has an invalid allow_kbs list, so nothing was sent"
+    deny_kbs = _string_list(cfg.get("deny_kbs"))
+    if deny_kbs is None:
+        return None, f"{file} has an invalid deny_kbs list, so nothing was sent"
+    if deny_kbs and _matches(deny_kbs, (*names, *places)):
+        return None, f"Jev is on, but this knowledge base is excluded by deny_kbs in {file}, so nothing was sent"
+    if visibility() != PUBLIC and not (allow_private or (allow_kbs and _matches(allow_kbs, names))):
+        return (
+            None,
+            "Jev is on, but this knowledge base does not say that it is public "
+            "(set allow_private = true or allow_kbs in keyword-chooser.toml to opt in), so nothing was sent",
+        )
     key = os.environ.get(KEY_NAME, "").strip()
     if not key:
         return None, f"Jev is on, but {KEY_NAME} is not set, so nothing was sent"
