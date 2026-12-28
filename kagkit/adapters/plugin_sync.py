@@ -322,19 +322,30 @@ def _replace(tool: str, path: Path, steps: list[tuple[list[str], bool]], runner:
         return why
 
 
+def _is_local_gemini_install(target_dir: Path) -> bool:
+    """True only when `target_dir` is a real directory with a non-symlink `type: "local"` install manifest."""
+    if not target_dir.is_dir() or target_dir.is_symlink():
+        return False
+    install_meta = target_dir / ".gemini-extension-install.json"
+    if not install_meta.is_file() or install_meta.is_symlink():
+        return False
+    try:
+        meta = json.loads(install_meta.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, ValueError):
+        return False
+    return isinstance(meta, dict) and meta.get("type") == "local"
+
+
 def _update_gemini_local_dir(target_dir: Path, bundle_dir: Path) -> str:
     """Atomically replace a local-path Gemini CLI extension dir (avoids Gemini CLI non-TTY hang)."""
     if target_dir.is_symlink() or target_dir.parent.is_symlink():
         return "refusing symlink in Gemini CLI extension directory"
-    install_meta = target_dir / ".gemini-extension-install.json"
-    if not install_meta.is_file() or install_meta.is_symlink():
+    if not _is_local_gemini_install(target_dir):
         return "Gemini CLI extension is not a local-path install"
-    stage_dir = target_dir.parent / f".stage-{_PLUGIN_ID}-{os.getpid()}"
-    backup_dir = target_dir.parent / f".old-{_PLUGIN_ID}-{os.getpid()}"
-    if stage_dir.exists():
-        shutil.rmtree(stage_dir)
-    if backup_dir.exists():
-        shutil.rmtree(backup_dir)
+    stage_root = Path(tempfile.mkdtemp(prefix=f".stage-{_PLUGIN_ID}-", dir=target_dir.parent))
+    backup_root = Path(tempfile.mkdtemp(prefix=f".old-{_PLUGIN_ID}-", dir=target_dir.parent))
+    stage_dir = stage_root / "new"
+    backup_dir = backup_root / "prev"
     try:
         shutil.copytree(bundle_dir, stage_dir, symlinks=False)
         (stage_dir / ".gemini-extension-install.json").write_text(
@@ -348,12 +359,11 @@ def _update_gemini_local_dir(target_dir: Path, bundle_dir: Path) -> str:
             if backup_dir.exists() and not target_dir.exists():
                 os.replace(backup_dir, target_dir)
             raise
-        if backup_dir.exists():
-            shutil.rmtree(backup_dir, ignore_errors=True)
     except (OSError, shutil.Error) as exc:
-        if stage_dir.exists():
-            shutil.rmtree(stage_dir, ignore_errors=True)
         return str(exc)
+    finally:
+        shutil.rmtree(stage_root, ignore_errors=True)
+        shutil.rmtree(backup_root, ignore_errors=True)
     return ""
 
 
@@ -377,12 +387,12 @@ def _sync_one(
     if dry_run or not interactive:
         return PluginSyncResult(tool, path, ver, "manual", display, "dry-run" if dry_run else "run in a terminal")
     is_tty = sys.stdin.isatty() if has_tty is None else has_tty
-    if tool == "Gemini CLI" and done_status == "updated" and path.is_dir() and (path / ".gemini-extension-install.json").is_file() and bundle_dir is not None and runner is _default_runner:
+    if tool == "Gemini CLI" and done_status == "updated" and _is_local_gemini_install(path) and bundle_dir is not None and runner is _default_runner:
         why = _update_gemini_local_dir(path, bundle_dir)
         if why:
             return PluginSyncResult(tool, path, ver, "failed", display, why)
         return PluginSyncResult(tool, path, ver, done_status, display)
-    if tool == "Gemini CLI" and done_status == "installed" and not is_tty and runner is _default_runner:
+    if tool == "Gemini CLI" and (done_status == "installed" or not _is_local_gemini_install(path)) and not is_tty and runner is _default_runner:
         return PluginSyncResult(
             tool,
             path,
@@ -476,7 +486,7 @@ def sync_installed_plugins(
                 unstaged = f"the plugin could not be copied, so nothing was changed: {exc}"
         results: list[PluginSyncResult] = []
         for tool, path, ver in targets:
-            if unstaged and tool in _LOCAL_BUNDLE_TOOLS:
+            if unstaged:
                 results.append(PluginSyncResult(tool, path, ver, "failed", (), unstaged))
                 continue
             steps = plugin_commands(tool, bundle_dir, resolve=resolve)

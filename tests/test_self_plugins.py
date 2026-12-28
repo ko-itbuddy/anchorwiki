@@ -504,8 +504,19 @@ class TestSelfUpdateBehavior(unittest.TestCase):
             ext_dir = base / "extensions" / "anchorwiki"
             ext_dir.mkdir(parents=True)
             (ext_dir / "gemini-extension.json").write_text('{"version": "0.9.1"}\n', encoding="utf-8")
+            # Non-local metadata (e.g. git install) must be refused rather than overwritten.
+            (ext_dir / ".gemini-extension-install.json").write_text('{"source": "https://example.com/repo.git", "type": "git"}\n', encoding="utf-8")
+            self.assertFalse(plugin_sync._is_local_gemini_install(ext_dir))
+            self.assertIn("not a local-path install", plugin_sync._update_gemini_local_dir(ext_dir, bundle))
+            # Pre-existing PID-named .old directory must never be deleted.
+            stale_old = ext_dir.parent / f".old-anchorwiki-{os.getpid()}"
+            stale_old.mkdir()
+            sentinel = stale_old / "keep.txt"
+            sentinel.write_text("keep", encoding="utf-8")
             (ext_dir / ".gemini-extension-install.json").write_text('{"source": "old", "type": "local"}\n', encoding="utf-8")
+            self.assertTrue(plugin_sync._is_local_gemini_install(ext_dir))
             self.assertEqual(plugin_sync._update_gemini_local_dir(ext_dir, bundle), "")
+            self.assertTrue(sentinel.is_file())
             self.assertIn("0.9.2", (ext_dir / "gemini-extension.json").read_text(encoding="utf-8"))
             self.assertEqual(json.loads((ext_dir / ".gemini-extension-install.json").read_text(encoding="utf-8"))["source"], str(bundle))
             res = plugin_sync._sync_one(
@@ -522,6 +533,36 @@ class TestSelfUpdateBehavior(unittest.TestCase):
             )
             self.assertEqual(res.status, "manual")
             self.assertIn("interactive terminal", res.detail)
+
+    def test_staging_failure_fails_closed_for_marketplace_targets(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            src = base / "repo"
+            src.mkdir()
+            called: list[list[str]] = []
+
+            def fake_run(argv: list[str]) -> tuple[int, str, str]:
+                called.append(argv)
+                return (0, "", "")
+
+            installed = [
+                ("Codex", base / "codex-plugin", "0.9.1"),
+                ("Claude Code", base / "claude-plugin", "0.9.1"),
+            ]
+            with (
+                mock.patch.object(plugin_sync, "installed_plugins", return_value=installed),
+                mock.patch.object(plugin_sync, "persistent_plugin_bundle", side_effect=ValueError("staging rejected")),
+            ):
+                results = plugin_sync.sync_installed_plugins(
+                    src,
+                    target_version="0.9.2",
+                    interactive=True,
+                    resolve=lambda name: f"/bin/{name}",
+                    runner=fake_run,
+                )
+            self.assertEqual([r.status for r in results], ["failed", "failed"])
+            self.assertEqual(called, [])
+            self.assertTrue(all("staging rejected" in r.detail for r in results))
 
 
 if __name__ == "__main__":
