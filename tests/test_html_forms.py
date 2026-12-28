@@ -55,6 +55,10 @@ class HtmlFormReaderTest(unittest.TestCase):
             ("c.html", '<form action="save" method="post"></form>', "relative_url"),
             ("plain.html", '<form method="post"><input name="q"></form>', "relative_url"),
             ("empty.html", '<form action="" method="post"><input name="q"></form>', "relative_url"),
+            ("frag.html", '<form action="#result" method="post"><input name="q"></form>', "relative_url"),
+            ("onsub_true.html", '<form method="post" onsubmit="return true"><input name="q"></form>', "relative_url"),
+            ("onsub_fn.html", '<form method="post" onsubmit="return validate()"><input name="q"></form>', "relative_url"),
+            ("vue_sub.vue", '<template><form method="post" @submit="logAttempt"><input name="q"></form></template>', "relative_url"),
             ("d.vue", '<template><form action="/api/orders" :method="m"></form></template>', "dynamic_method"),
         )
         reader = HtmlFormReader()
@@ -67,9 +71,9 @@ class HtmlFormReaderTest(unittest.TestCase):
 
     def test_non_request_forms_are_ignored(self) -> None:
         files = {
-            "a.vue": '<template><form @submit.prevent="save"></form></template>',
-            "b.html": '<form action="#top"></form><form action="javascript:void(0)"></form><form method="dialog"></form><form-group></form-group><!-- <form action="/x"> -->',
-            "c.html": '<form action="" onsubmit="return send()"></form>',
+            "a.vue": '<template><form @submit.prevent="save"></form><form v-on:submit.stop.prevent="save"></form></template>',
+            "b.html": '<form action="javascript:void(0)"></form><form method="dialog"></form><form (ngSubmit)="save()"></form><form-group></form-group><!-- <form action="/x"> -->',
+            "c.html": '<form action="#top" onsubmit="send(); return false;"></form><form action="" onsubmit="event.preventDefault(); send()"></form>',
         }
         self.assertEqual(self.read(files), ([], []))
         self.assertEqual(HtmlFormReader().count_sites(files), 0)
@@ -103,7 +107,7 @@ class HtmlFormMapIntegrationTest(PeersCase):
         sources = (
             ("thsrc", "th.html", '<form th:action="@{/save}" method="post"><button>Save</button></form>\n'),
             ("samesrc", "same.html", '<form method="post"><input name="a"></form>\n'),
-            ("noopsrc", "noop.html", '<form action="javascript:void(0)"></form><form action="#top"></form>\n'),
+            ("noopsrc", "noop.html", '<form action="javascript:void(0)"></form><form method="dialog"></form>\n'),
         )
         for name, rel_file, body in sources:
             folder = self._make_source(name, rel_file, body)

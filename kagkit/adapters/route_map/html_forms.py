@@ -20,7 +20,6 @@ _VERBS = frozenset(("GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"))
 _SPOOFED = frozenset(("PUT", "PATCH", "DELETE"))
 _DYNAMIC_MARKS = ("{{", "{!!", "<?", "${", "@route(")
 _DYNAMIC_ACTION_ATTRS = frozenset((":action", "v-bind:action", "th:action", "data-th-action", "[action]"))
-_CLIENT_SUBMIT_PREFIXES = ("@submit", "v-on:submit", "(ngsubmit)", "onsubmit")
 _METHOD_MARKS = ("{{", "{!!", "<?", "${")
 
 
@@ -55,8 +54,10 @@ def _elements(path: str, source: str) -> Iterator[Node]:
 def _split_action(raw: str) -> tuple[str, Path] | str:
     """Return `(base, path)` for absolute/same-origin URLs, or `'relative'`/`'dynamic'`/`'ignore'`."""
     cleaned = raw.strip()
-    if not cleaned or cleaned.startswith("#") or cleaned.lower().startswith("javascript:"):
+    if cleaned.lower().startswith("javascript:"):
         return "ignore"
+    if not cleaned or cleaned.startswith("#"):
+        return "relative"
     if any(mark in cleaned for mark in _DYNAMIC_MARKS):
         return "dynamic"
     for sep in ("#", "?"):
@@ -72,9 +73,30 @@ def _split_action(raw: str) -> tuple[str, Path] | str:
     return "relative"
 
 
-def _has_client_submit(attrs: dict[str, str]) -> bool:
-    """Whether a form delegates submission to a client-side handler instead of an HTTP action."""
-    return any(key == prefix or key.startswith(f"{prefix}.") for key in attrs for prefix in _CLIENT_SUBMIT_PREFIXES)
+def _unconditional_prevent_in_js(handler: str) -> bool:
+    """True only when an inline submit handler provably prevents native browser submission."""
+    low = handler.strip().lower()
+    if not low:
+        return False
+    if ".preventdefault(" in low and not any(tok in low for tok in ("if ", "if(", "?", "&&", "||")):
+        return True
+    if any(tok in low for tok in ("if ", "if(", "?", "&&", "||")):
+        return False
+    stmts = [s.strip() for s in low.split(";") if s.strip()]
+    return bool(stmts) and stmts[-1] == "return false"
+
+
+def _has_client_prevented_submit(attrs: dict[str, str]) -> bool:
+    """Whether a form explicitly prevents native browser HTTP submission (`@submit.prevent`, `(ngSubmit)`, `return false`)."""
+    if "(ngsubmit)" in attrs:
+        return True
+    for key, val in attrs.items():
+        for prefix in ("@submit", "v-on:submit"):
+            if key == prefix or key.startswith(f"{prefix}."):
+                mods = key.split(".")[1:]
+                if "prevent" in mods or _unconditional_prevent_in_js(val):
+                    return True
+    return _unconditional_prevent_in_js(attrs.get("onsubmit", ""))
 
 
 def _classify_form(attrs: dict[str, str]) -> str:
@@ -83,14 +105,16 @@ def _classify_form(attrs: dict[str, str]) -> str:
         return "ignore"
     if any(attr in attrs for attr in _DYNAMIC_ACTION_ATTRS):
         return "dynamic"
+    prevented = _has_client_prevented_submit(attrs)
     raw_action = attrs.get("action")
     if raw_action is not None:
         cleaned = raw_action.strip()
-        if cleaned.startswith("#") or cleaned.lower().startswith("javascript:"):
+        if cleaned.lower().startswith("javascript:"):
             return "ignore"
-        if cleaned:
+        if cleaned and not cleaned.startswith("#"):
             return "action"
-    return "ignore" if _has_client_submit(attrs) else "same_page"
+        return "ignore" if prevented else "same_page"
+    return "ignore" if prevented else "same_page"
 
 
 def _blade_method_override(raw_form: str) -> str:
