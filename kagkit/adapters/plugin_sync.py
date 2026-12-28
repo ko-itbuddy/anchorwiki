@@ -346,6 +346,7 @@ def _update_gemini_local_dir(target_dir: Path, bundle_dir: Path) -> str:
     backup_root = Path(tempfile.mkdtemp(prefix=f".old-{_PLUGIN_ID}-", dir=target_dir.parent))
     stage_dir = stage_root / "new"
     backup_dir = backup_root / "prev"
+    keep_backup = False
     try:
         shutil.copytree(bundle_dir, stage_dir, symlinks=False)
         (stage_dir / ".gemini-extension-install.json").write_text(
@@ -353,17 +354,28 @@ def _update_gemini_local_dir(target_dir: Path, bundle_dir: Path) -> str:
             encoding="utf-8",
         )
         os.replace(target_dir, backup_dir)
+        keep_backup = True
         try:
             os.replace(stage_dir, target_dir)
-        except OSError:
+            keep_backup = False
+        except OSError as exc:
             if backup_dir.exists() and not target_dir.exists():
-                os.replace(backup_dir, target_dir)
-            raise
+                try:
+                    os.replace(backup_dir, target_dir)
+                    keep_backup = False
+                except OSError as restore_exc:
+                    return f"{exc}; the old extension could not be restored and was kept at {backup_dir} ({restore_exc})"
+            elif backup_dir.exists():
+                return f"{exc}; the old extension was kept at {backup_dir}"
+            return str(exc)
     except (OSError, shutil.Error) as exc:
+        if keep_backup and backup_dir.exists():
+            return f"{exc}; the old extension was kept at {backup_dir}"
         return str(exc)
     finally:
         shutil.rmtree(stage_root, ignore_errors=True)
-        shutil.rmtree(backup_root, ignore_errors=True)
+        if not keep_backup:
+            shutil.rmtree(backup_root, ignore_errors=True)
     return ""
 
 

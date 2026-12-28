@@ -564,6 +564,38 @@ class TestSelfUpdateBehavior(unittest.TestCase):
             self.assertEqual(called, [])
             self.assertTrue(all("staging rejected" in r.detail for r in results))
 
+    def test_gemini_local_update_keeps_backup_when_install_and_restore_fail(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            bundle = base / "bundle"
+            bundle.mkdir()
+            (bundle / "gemini-extension.json").write_text('{"version": "0.9.2"}\n', encoding="utf-8")
+            ext_parent = base / "extensions"
+            ext_dir = ext_parent / "anchorwiki"
+            ext_dir.mkdir(parents=True)
+            (ext_dir / "gemini-extension.json").write_text('{"version": "0.9.1"}\n', encoding="utf-8")
+            (ext_dir / ".gemini-extension-install.json").write_text('{"source": "old", "type": "local"}\n', encoding="utf-8")
+            real_replace = os.replace
+            calls = 0
+
+            def failing_replace(src: os.PathLike[str] | str, dst: os.PathLike[str] | str) -> None:
+                nonlocal calls
+                calls += 1
+                if calls == 1:
+                    real_replace(src, dst)
+                    return
+                raise OSError("install failed" if calls == 2 else "restore failed")
+
+            with mock.patch.object(plugin_sync.os, "replace", side_effect=failing_replace):
+                why = plugin_sync._update_gemini_local_dir(ext_dir, bundle)
+            self.assertEqual(calls, 3)
+            self.assertIn("kept at", why)
+            self.assertFalse(ext_dir.exists())
+            self.assertEqual(list(ext_parent.glob(".stage-anchorwiki-*")), [])
+            kept_manifests = list(ext_parent.glob(".old-anchorwiki-*/prev/gemini-extension.json"))
+            self.assertEqual(len(kept_manifests), 1)
+            self.assertIn("0.9.1", kept_manifests[0].read_text(encoding="utf-8"))
+
 
 if __name__ == "__main__":
     unittest.main()
