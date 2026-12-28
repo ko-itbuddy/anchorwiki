@@ -2,12 +2,19 @@
 
 from __future__ import annotations
 
+import contextlib
 import importlib.util
+import io
+import json
+import subprocess
 import unittest
 
 import tests  # noqa: F401 - settings of its own
 from kagkit.adapters.route_map.html_forms import HtmlFormReader
 from kagkit.domain.route_map import SAME_ORIGIN, Binding, MapConfig, Route, join, show_path, split_path
+from scripts import add_source, fetch, init
+from scripts import map as map_script
+from tests.test_peers import PeersCase
 
 
 @unittest.skipUnless(importlib.util.find_spec("tree_sitter_html"), "needs the tree-sitter html parser")
@@ -40,23 +47,32 @@ class HtmlFormReaderTest(unittest.TestCase):
     def test_dynamic_and_relative_forms_become_gaps(self) -> None:
         cases = (
             ("Order.vue", '<template><form :action="url" method="post"></form></template>', "dynamic_url"),
+            ("th.html", '<form th:action="@{/save}" method="post"><button>Save</button></form>', "dynamic_url"),
+            ("th-data.html", '<form data-th-action="@{/save}" method="post"></form>', "dynamic_url"),
+            ("ng.html", '<form [action]="saveUrl" method="post"></form>', "dynamic_url"),
             ("a.blade.php", '<form action="{{ route(\'orders.store\') }}" method="post"></form>', "dynamic_url"),
             ("b.blade.php", '<form action="<?php echo $u; ?>" method="post"></form>', "dynamic_url"),
             ("c.html", '<form action="save" method="post"></form>', "relative_url"),
+            ("plain.html", '<form method="post"><input name="q"></form>', "relative_url"),
+            ("empty.html", '<form action="" method="post"><input name="q"></form>', "relative_url"),
             ("d.vue", '<template><form action="/api/orders" :method="m"></form></template>', "dynamic_method"),
         )
+        reader = HtmlFormReader()
         for path, code, reason in cases:
             with self.subTest(path=path):
-                calls, gaps = self.read({path: code})
-                self.assertEqual(calls, [])
-                self.assertEqual([r for r, _ in gaps], [reason])
+                found = reader.read("web", {path: code}, MapConfig())
+                self.assertEqual(found.calls, [])
+                self.assertEqual([(g.reason, g.file, g.line) for g in found.gaps], [(reason, path, 1)])
+                self.assertEqual(reader.count_sites({path: code}), 1)
 
     def test_non_request_forms_are_ignored(self) -> None:
         files = {
             "a.vue": '<template><form @submit.prevent="save"></form></template>',
-            "b.html": '<form action=""></form><form action="#top"></form><form action="javascript:void(0)"></form>',
+            "b.html": '<form action="#top"></form><form action="javascript:void(0)"></form><form method="dialog"></form><form-group></form-group><!-- <form action="/x"> -->',
+            "c.html": '<form action="" onsubmit="return send()"></form>',
         }
         self.assertEqual(self.read(files), ([], []))
+        self.assertEqual(HtmlFormReader().count_sites(files), 0)
 
     def test_links_with_server_route(self) -> None:
         found = HtmlFormReader().read("web", {"edit.blade.php": '<form action="/api/orders" method="post"></form>'}, MapConfig())
@@ -66,6 +82,57 @@ class HtmlFormReaderTest(unittest.TestCase):
         self.assertEqual(len(links), 1)
         self.assertEqual(links[0].route.handler, "OrderController@store")
         self.assertEqual(gaps, [])
+
+
+@unittest.skipUnless(importlib.util.find_spec("tree_sitter_html"), "needs the tree-sitter html parser")
+class HtmlFormMapIntegrationTest(PeersCase):
+    def _make_source(self, name: str, rel_file: str, body: str) -> object:
+        folder = self.tmp / name
+        folder.mkdir(parents=True)
+        (folder / rel_file).write_text(body, encoding="utf-8")
+        subprocess.run(["git", "-C", str(folder), "init", "-q", "-b", "main"], check=True)
+        subprocess.run(["git", "-C", str(folder), "config", "user.name", "Test"], check=True)
+        subprocess.run(["git", "-C", str(folder), "config", "user.email", "test@example.org"], check=True)
+        subprocess.run(["git", "-C", str(folder), "add", "."], check=True)
+        subprocess.run(["git", "-C", str(folder), "commit", "-q", "-m", "init"], check=True)
+        return folder
+
+    def test_single_unreadable_or_non_http_form_never_fails_source_and_records_gap(self) -> None:
+        kb = self.tmp / "kb"
+        self.ok(init, "--pack", "packs/code-repo", "--kb", str(kb), "--name", "forms", "--visibility", "private")
+        sources = (
+            ("thsrc", "th.html", '<form th:action="@{/save}" method="post"><button>Save</button></form>\n'),
+            ("samesrc", "same.html", '<form method="post"><input name="a"></form>\n'),
+            ("noopsrc", "noop.html", '<form action="javascript:void(0)"></form><form action="#top"></form>\n'),
+        )
+        for name, rel_file, body in sources:
+            folder = self._make_source(name, rel_file, body)
+            self.ok(add_source, name, str(folder), "--kind", "code", "--kb", str(kb))
+        with (kb / "kb.toml").open("a", encoding="utf-8") as cfg:
+            cfg.write('\n[fallback_ok]\nthsrc = "html test"\nsamesrc = "html test"\nnoopsrc = "html test"\n')
+        self.ok(fetch, "--kb", str(kb))
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            rc = map_script.main(["--kb", str(kb)])
+        self.assertEqual(rc, 0, out.getvalue() + err.getvalue())
+        self.assertNotIn("none was read", out.getvalue() + err.getvalue())
+
+        text_out, text_err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(text_out), contextlib.redirect_stderr(text_err):
+            rc = map_script.main(["--kb", str(kb), "--gaps"])
+        self.assertEqual(rc, 0, text_out.getvalue() + text_err.getvalue())
+        self.assertIn("thsrc:th.html:1", text_out.getvalue())
+        self.assertIn("url-dynamic", text_out.getvalue())
+
+        gaps_out, gaps_err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(gaps_out), contextlib.redirect_stderr(gaps_err):
+            rc = map_script.main(["--kb", str(kb), "--gaps", "--json"])
+        self.assertEqual(rc, 0, gaps_out.getvalue() + gaps_err.getvalue())
+        gaps = json.loads(gaps_out.getvalue())
+        self.assertEqual(
+            sorted((g["reason"], g["at"]) for g in gaps),
+            [("url-dynamic", "samesrc:same.html:1"), ("url-dynamic", "thsrc:th.html:1")],
+        )
 
 
 if __name__ == "__main__":

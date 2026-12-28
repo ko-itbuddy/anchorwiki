@@ -1,5 +1,33 @@
 # 변경 기록 (Changelog)
 
+## 0.9.3
+
+[English](#093-in-english)
+
+`HtmlFormReader`가 Thymeleaf(`th:action`, `data-th-action`), Angular(`[action]`), `action`이 없거나 빈 `<form>`을 침묵 속에 버리거나 소스 전체를 `"none was read"`로 실패시키던 문제를 고쳤습니다.
+
+### 업데이트 안내
+
+- 기존 `0.9.x`(`sqldump-6`) 및 `0.8.x`(`sqldump-5`) 위키는 마이그레이션 없이 그대로 호환됩니다.
+- `HtmlFormReader` 버전이 `2+`로 올라가므로 다음 `anc map` / `anc update` 실행 시 캐시된 HTML/Vue/Blade 폼 결과를 자동으로 다시 읽습니다.
+
+### 고친 것
+
+- **Thymeleaf `th:action`·`action` 누락 `<form>` 빈 곳 기록 및 비요청 폼 소스 실패 방지:** `th:action`, `data-th-action`, `[action]`은 `url-dynamic`(`dynamic_url`), `action`이 없거나 빈(`action=""`) 일반 HTTP 폼은 `url-dynamic`(`relative_url`) 빈 곳으로 `file:line`과 함께 기록합니다. `action="#"`, `action="javascript:..."`, `method="dialog"`, 클라이언트 JS 제출 핸들러(`@submit`, `v-on:submit`, `(ngSubmit)`, `onsubmit`)만 있는 비요청 폼과 주석·`<script>` 문자열·`<form-group>` 태그는 `count_sites`에서 제외해, 해당 폼만 있는 소스가 `"text search finds 1 call sites, none was read"`로 실패하지 않도록 고쳤습니다 ([#479](https://github.com/ko-itbuddy/anchorwiki/issues/479)).
+
+### 0.9.3 in English
+
+Fixes `HtmlFormReader` dropping Thymeleaf (`th:action`, `data-th-action`), Angular (`[action]`), and actionless/empty `<form>` tags or failing an entire source with `"none was read"`.
+
+#### Upgrading
+
+- Existing `0.9.x` (`sqldump-6`) and `0.8.x` (`sqldump-5`) wikis work as-is with no migration required.
+- `HtmlFormReader.version` bumped to `2+`, so the next `anc map` / `anc update` automatically refreshes cached HTML/Vue/Blade form results.
+
+#### Fixed
+
+- **Record `th:action` and actionless `<form>` tags as gaps and stop non-HTTP forms from failing sources:** records `th:action`, `data-th-action`, and `[action]` as `url-dynamic` (`dynamic_url`) gaps and actionless/`action=""` HTTP forms as `url-dynamic` (`relative_url`) gaps with exact `file:line`. Excludes `action="#"`, `action="javascript:..."`, `method="dialog"`, client-side submit forms (`@submit`, `v-on:submit`, `(ngSubmit)`, `onsubmit`) without an action, comments, `<script>` strings, and non-form tags such as `<form-group>` from `count_sites` so single-form sources no longer fail with `"text search finds 1 call sites, none was read"` ([#479](https://github.com/ko-itbuddy/anchorwiki/issues/479)).
+
 ## 0.9.2
 
 [English](#092-in-english)

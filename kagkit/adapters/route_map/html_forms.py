@@ -19,6 +19,8 @@ _EXTENSIONS = (".html", ".htm", ".vue", ".blade.php")
 _VERBS = frozenset(("GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"))
 _SPOOFED = frozenset(("PUT", "PATCH", "DELETE"))
 _DYNAMIC_MARKS = ("{{", "{!!", "<?", "${", "@route(")
+_DYNAMIC_ACTION_ATTRS = frozenset((":action", "v-bind:action", "th:action", "data-th-action", "[action]"))
+_CLIENT_SUBMIT_PREFIXES = ("@submit", "v-on:submit", "(ngsubmit)", "onsubmit")
 _METHOD_MARKS = ("{{", "{!!", "<?", "${")
 
 
@@ -70,6 +72,27 @@ def _split_action(raw: str) -> tuple[str, Path] | str:
     return "relative"
 
 
+def _has_client_submit(attrs: dict[str, str]) -> bool:
+    """Whether a form delegates submission to a client-side handler instead of an HTTP action."""
+    return any(key == prefix or key.startswith(f"{prefix}.") for key in attrs for prefix in _CLIENT_SUBMIT_PREFIXES)
+
+
+def _classify_form(attrs: dict[str, str]) -> str:
+    """Classify a `<form>` element as `'ignore'`, `'dynamic'`, `'same_page'`, or `'action'`."""
+    if attrs.get("method", "").strip().lower() == "dialog":
+        return "ignore"
+    if any(attr in attrs for attr in _DYNAMIC_ACTION_ATTRS):
+        return "dynamic"
+    raw_action = attrs.get("action")
+    if raw_action is not None:
+        cleaned = raw_action.strip()
+        if cleaned.startswith("#") or cleaned.lower().startswith("javascript:"):
+            return "ignore"
+        if cleaned:
+            return "action"
+    return "ignore" if _has_client_submit(attrs) else "same_page"
+
+
 def _blade_method_override(raw_form: str) -> str:
     """Detect Blade `@method('PUT')` / `@method("DELETE")` inside a form body using plain str ops."""
     low = raw_form.lower()
@@ -117,7 +140,7 @@ class HtmlFormReader:
     """Read `<form action>` requests from `.html`, `.htm`, `.vue`, and `.blade.php` files."""
 
     name = "html-forms"
-    version = f"1+{grammar_version('tree-sitter-html')}"
+    version = f"2+{grammar_version('tree-sitter-html')}"
     side = "call"
     servers: tuple[str, ...] = ()
 
@@ -127,7 +150,15 @@ class HtmlFormReader:
         return "html" if rel_path.lower().endswith(_EXTENSIONS) else None
 
     def count_sites(self, files: dict[str, str]) -> int:
-        return sum(source.lower().count("<form") for source in files.values())
+        total = 0
+        for file_path, source in files.items():
+            if "<form" not in source.lower():
+                continue
+            for element in _elements(file_path, source):
+                tag, attrs = _tag(element)
+                if tag == "form" and _classify_form(attrs) != "ignore":
+                    total += 1
+        return total
 
     def read(self, repo: str, files: dict[str, str], config: MapConfig) -> ReadResult:
         del config
@@ -146,10 +177,14 @@ class HtmlFormReader:
     def _handle_form(result: ReadResult, repo: str, file_path: str, form: Node) -> None:
         _, attrs = _tag(form)
         start, end = lines(form)
-        if ":action" in attrs or "v-bind:action" in attrs:
+        kind = _classify_form(attrs)
+        if kind == "ignore":
+            return
+        if kind == "dynamic":
             result.gaps.append(Gap(side="call", reason="dynamic_url", repo=repo, file=file_path, line=start, line_end=end, detail="form action"))
             return
-        if "action" not in attrs:
+        if kind == "same_page":
+            result.gaps.append(Gap(side="call", reason="relative_url", repo=repo, file=file_path, line=start, line_end=end, detail="form action"))
             return
         parsed = _split_action(attrs["action"])
         if isinstance(parsed, str):
