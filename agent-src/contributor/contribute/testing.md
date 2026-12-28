@@ -11,3 +11,4 @@
 ## Maintainers
 
 - Run tests on the project's own Linux and Windows computers or on GitHub, not on the Mac that the work is written on, apart from the macOS check before a release; use GitHub's Windows runners for the whole tests only while our own computers are off. <!-- lesson:10e874 --><!-- lesson:12b556 -->
+- Before reading red tests on a Linux clone as faults, give it a local `main` branch, a non-bundle `origin`, and `~/.local/bin` on `PATH`, and run the same files on the join without your change. <!-- lesson:6118d9 -->

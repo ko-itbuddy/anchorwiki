@@ -16,7 +16,7 @@ from kagkit.adapters import slow_files
 from kagkit.adapters.cache.reading_cache import FolderReadings
 from kagkit.adapters.lsp import pool
 from kagkit.adapters.lsp.catalog import Ready
-from kagkit.adapters.lsp.patience import Patience
+from kagkit.adapters.lsp.patience import Watch
 from kagkit.adapters.lsp.refused_files import NotFound, find_refused
 from kagkit.application.map_uc import _without_refused
 from kagkit.ports.lsp import ServerFailed
@@ -48,7 +48,7 @@ while True:
         everything = "".join(p.read_text() for p in top.rglob("*.py"))
         if "SPOILS" in everything: write({"id": m["id"], "error": {"code": 1, "message": "a line of code"}}); continue
         if "KILLS ALL" in everything or "KILLS" in opened[uri]: sys.exit(3)
-        if "SILENCES" in opened[uri]: continue
+        if "SILENCES" in opened[uri]: write({"method": "anchorwiki/silent"}); continue
         if "UNHEARD" in opened[uri]: write({"id": m["id"], "error": {"code": -32601, "message": "?"}}); continue
         if "ONCE" in opened[uri] and not os.path.exists(sys.argv[1]): open(sys.argv[1], "w").close(); sys.exit(3)
         target = top / "anchorwiki-canary" / "anchorwiki_canary_a.py"
@@ -95,7 +95,16 @@ class LeftOutTest(unittest.TestCase):
         (self.top / "server.py").write_text(SERVER, encoding="utf-8")
         self.enterContext(mock.patch.object(pool, "find", lambda server, installed: Ready(
             server, (sys.executable, str(self.top / "server.py"), str(self.top / "seen")), server.version, "")))
-        self.servers = pool.LocalServers(patience=Patience(quiet=1.0, most=3.0))
+        real_look = Watch.look
+
+        def look_or_silenced(watch: Watch, seen: int = 0) -> None:
+            real_look(watch, seen)
+            if any(("anchorwiki/silent", None) in getattr(s, "notes", ()) for s in watch._servers):
+                watch._moved -= watch._patience.quiet + 1.0
+                real_look(watch, seen)
+
+        self.enterContext(mock.patch.object(Watch, "look", look_or_silenced))
+        self.servers = pool.LocalServers()
         self.addCleanup(self.servers.close)
         self.readings = 0
 
@@ -121,7 +130,7 @@ class LeftOutTest(unittest.TestCase):
         good = {f"good{i}.py": "x = 1\n" for i in range(5)}
         for word, why in (("SPOILS", "refused with code 1"), ("KILLS ALL", ""), ("KILLS", ""), ("SILENCES", "no answer")):
             with self.subTest(word):
-                self.servers = pool.LocalServers(patience=Patience(quiet=1.0, most=3.0))
+                self.servers = pool.LocalServers()
                 self.addCleanup(self.servers.close)
                 found, gone = self.read({**good, "bad.py": f"# {word}\n"})
                 self.assertEqual((sorted(found), list(gone)), (sorted(good), ["bad.py"]))
@@ -133,7 +142,7 @@ class LeftOutTest(unittest.TestCase):
     def test_a_failure_that_is_not_of_one_file_stops_as_a_failure(self) -> None:
         for word in ("UNHEARD", "ONCE"):
             with self.subTest(word):
-                self.servers, self.readings = pool.LocalServers(patience=Patience(quiet=1.0, most=3.0)), 0
+                self.servers, self.readings = pool.LocalServers(), 0
                 self.addCleanup(self.servers.close)
                 self.assertEqual(self.read({"a.py": "x = 1\n", "bad.py": f"# {word}\n"}), ([], {}))
                 self.assertEqual((self.readings, [use.state for use in self.servers.uses()]), (1, ["failed"]))
@@ -155,7 +164,7 @@ class LeftOutTest(unittest.TestCase):
     def next_run(self, files: dict[str, str], program: str = "p", **how) -> tuple[dict[str, str], int]:
         """What is left out by a new process, and how often it had to search."""
         self.servers = pool.LocalServers(
-            patience=Patience(quiet=1.0, most=3.0), store=FolderReadings(self.top / "k/readings", self.top, program), **how)
+            store=FolderReadings(self.top / "k/readings", self.top, program), **how)
         self.addCleanup(self.servers.close)
         with mock.patch.object(pool, "find_refused", wraps=pool.find_refused) as search:
             found, gone = self.read(files)

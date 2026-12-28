@@ -39,7 +39,7 @@ In a contribution you may change every file that the area map gives to the kind 
 
 The pages lie in `agent-src/contributor/contribute/`. Read only the one that fits.
 
-- Choosing or running tests: `testing.md`. <!-- lesson:af1c82 --><!-- lesson:73cc16 --><!-- lesson:042273 --><!-- lesson:beaf5f --><!-- lesson:9eada6 --><!-- lesson:23ccee --><!-- lesson:0a492a --><!-- lesson:5151de --><!-- lesson:10e874 --><!-- lesson:12b556 -->
+- Choosing or running tests: `testing.md`. <!-- lesson:af1c82 --><!-- lesson:73cc16 --><!-- lesson:042273 --><!-- lesson:beaf5f --><!-- lesson:9eada6 --><!-- lesson:23ccee --><!-- lesson:0a492a --><!-- lesson:5151de --><!-- lesson:10e874 --><!-- lesson:12b556 --><!-- lesson:6118d9 -->
 - Merging or pushing: `merging.md`. <!-- lesson:17d7be --><!-- lesson:c03919 --><!-- lesson:3cd86c --><!-- lesson:66fcc2 --><!-- lesson:10e874 -->
 - Changing what is stored or indexed: `stored.md`. <!-- lesson:091a5d --><!-- lesson:b46eaf --><!-- lesson:719085 --><!-- lesson:44d41b --><!-- lesson:557f62 -->
 - Reading text of strangers, limits, or sending data out: `limits.md`. <!-- lesson:e8ff0b --><!-- lesson:5b59d6 -->
