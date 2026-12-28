@@ -84,9 +84,9 @@ Add this repository to ../team-wiki/kb as a source, draw the map, and list unlin
 Look up refund policy only in code and decisions (--category code,decision), excluding work logs (--exclude-category log), and keep the summary brief.
 ```
 
-### (6) Map everyday words to keywords (with optional Jev opt-in)
+### (6) Map everyday words to keywords (with optional Jev / read-only AI CLI opt-in)
 ```text
-Some searches miss obvious synonyms. Run anc words --ask first to map deterministic matches (and Jev if enabled for this wiki), then handle only the remaining words through review.
+Some searches miss obvious synonyms. Run anc words --ask (or anc words --auto when auto_cli is configured in keyword-chooser.toml) to map deterministic matches and automatic classifications/reviews first, then handle only the remaining words through review.
 ```
 
 ### (7) Read lessons on files before editing

@@ -6,11 +6,41 @@
 
 Los agentes de IA olvidan las decisiones de ayer cada vez que se reinicia o resume el chat, enlazan nombres parecidos por suposición y queman tokens toda la noche repitiendo los mismos errores. Las wikis manuales envejecen al día siguiente, y las wikis en la nube obligan a subir repositorios privados a terceros.
 
-**AnchorWiki** es una **base de conocimiento KAG local (generación aumentada con conocimiento, anclaje anti-alucinaciones) que conecta código multirrepositorio, documentos, tickets, pantallas y registros de trabajo mediante análisis estático, fijando cada respuesta a `archivo:línea` y hash de commit**. Sin servidores, sin BD vectorial y sin claves API extra. Lo no verificado queda marcado como `미확인` (sin verificar).
+**AnchorWiki** es una **base de conocimiento KAG local (generación aumentada con conocimiento, anclaje anti-alucinaciones) que conecta código multirrepositorio, documentos, tickets, pantallas y registros de trabajo mediante análisis estático, fijando cada respuesta a `archivo:línea` y hash de commit**. Sin servidores, sin BD vectorial y sin claves API obligatorias (el clasificador opcional de bajo coste Jev solo se permite por defecto en wikis públicas; las wikis privadas personales requieren opt-in explícito del usuario y `deny_kbs` bloquea siempre las de empresa). Lo no verificado queda marcado como `미확인` (sin verificar).
 
-## Empieza en 60 segundos — Plugin de IA (Recomendado)
+## Empieza en 60 segundos — Instalación automática, actualización y desinstalación limpia (Claude Code · Codex · Antigravity)
 
-No necesitas clonar AnchorWiki en cada proyecto. Instala el plugin una vez y pregunta en lenguaje natural o guarda lecciones desde cualquier carpeta.
+Un solo comando instala `anc` y detecta automáticamente **Claude Code (`claude`), Codex CLI (`codex`) y Antigravity (`agy`)** ya inicializados en tu equipo, configurando las **14 skills, 5 hooks, subagentes e instrucciones** de una vez (aprueba `/hooks` una vez en Codex y reinicia cada herramienta de IA).
+
+```sh
+# macOS y Linux (CLI + plugins, skills y hooks de Claude Code, Codex y Antigravity)
+curl -fsSL https://raw.githubusercontent.com/ko-itbuddy/anchorwiki/main/install.sh | sh
+
+# Windows (PowerShell)
+irm https://raw.githubusercontent.com/ko-itbuddy/anchorwiki/main/install.ps1 | iex
+
+# Instalar paquetes de análisis una vez
+anc install parsers --yes
+```
+
+Gestiona todos los plugins, skills y hooks con tres comandos:
+
+```sh
+anc self plugins --yes        # detecta y sincroniza plugins/skills/hooks de claude, codex y agy
+anc self update               # actualiza CLI + plugins/hooks de todas las IA + hooks pre-push de wikis
+anc self uninstall --dry-run  # vista previa conservando KBs, @work y repos GitHub (--yes desinstala)
+```
+
+**Prompts listos para copiar y pegar a tu IA**
+
+| Objetivo | Prompt |
+|---|---|
+| **Instalar y configurar** | `Ejecuta "curl -fsSL https://raw.githubusercontent.com/ko-itbuddy/anchorwiki/main/install.sh \| sh" en macOS/Linux (o "irm https://raw.githubusercontent.com/ko-itbuddy/anchorwiki/main/install.ps1 \| iex" en Windows) para configurar automáticamente AnchorWiki y los plugins, skills y hooks de Claude Code, Codex y Antigravity; luego ejecuta "anc install parsers --yes" y "anc doctor --no-lsp".` |
+| **Actualizar todo** | `Ejecuta "anc self update" y "anc doctor --no-lsp" para actualizar AnchorWiki y los plugins, skills y hooks de todas las herramientas de IA detectadas (Claude Code, Codex, Antigravity), e informa los códigos de salida.` |
+| **Desinstalar limpio** | `Ejecuta primero "anc self uninstall --dry-run" para mostrar qué se eliminará y confirmar que mis KBs, registros @work y repos GitHub quedan intactos; tras mi confirmación, ejecuta "anc self uninstall --yes".` |
+
+<details>
+<summary><b>Instalación manual por herramienta (solo plugin)</b></summary>
 
 ```sh
 # Claude Code
@@ -24,12 +54,11 @@ codex plugin add anchorwiki@anchorwiki-marketplace
 # Antigravity (agy) y Gemini CLI (carpeta descomprimida)
 agy plugin install <folder>
 gemini extensions install <folder>
-
-# Instalar paquetes de análisis una vez
-anc install parsers --yes
 ```
 
-Más detalles en [Instalar como plugin de IA (EN)](../guide/en/install.md#install-as-an-ai-plugin).
+</details>
+
+Más detalles en [Instalar, actualizar y desinstalar (EN)](../guide/en/install.md#install-as-an-ai-plugin) y [Guía de hooks, skills y prompts (EN)](../guide/en/hooks-and-prompts.md).
 
 **Dos formas de uso**
 
@@ -39,18 +68,6 @@ Más detalles en [Instalar como plugin de IA (EN)](../guide/en/install.md#instal
 | Plugin | Inicia tu herramienta de IA como siempre, en la carpeta donde trabajas | Para consultar un wiki o anotar algo mientras trabajas en tu código |
 
 La sesión de colaboración se explica en [Abrir una herramienta de IA en la carpeta de AnchorWiki (EN)](../guide/en/open-ai.md).
-
-**Instalación CLI en una línea (macOS / Linux)**
-
-```sh
-curl -fsSL https://raw.githubusercontent.com/ko-itbuddy/anchorwiki/main/install.sh | sh
-```
-
-En Windows usa `git clone` + `uv`. Para pedirle a una IA que lo instale:
-
-```text
-Clona https://github.com/ko-itbuddy/anchorwiki en la carpeta actual, ejecuta `uv run scripts/install.py --verify` y dime el resultado en español.
-```
 
 <details>
 <summary><b>Probar el ejemplo de la tienda sin IA (5 minutos)</b></summary>
@@ -72,6 +89,7 @@ uv run scripts/answer.py --kb examples/shop/kb "환불 가능 기간은 어디�
 anc answer "check_refund_window 지우면 어디가 깨져?"
 anc answer "orders 테이블 바꾸면 뭐 봐야 해?"
 anc map --follow orders.receiver_name
+anc answer "orders.receiver_name 이 비면 어디서 문제가 돼?"
 anc answer --every-kb "환불 규정이 뭐야?"
 anc link add rule.refund_api team-docs rule.refund_policy --rel refers_to
 ```
@@ -81,6 +99,8 @@ anc link add rule.refund_api team-docs rule.refund_policy --rel refers_to
 - **Sin adivinanzas y drift SHA-256 (`4b`):** nunca enlaza por parecido de nombre; lo no resuelto queda como `gap`. Si cambia el original, aísla y compara antes y ahora mediante detección de deriva estática sin llamar a ninguna IA.
 - **Enlaces entre wikis (`anc link`):** apunta con `refers_to`/`same_as` mediante `kb.id` sin copiar texto privado; `C20_links` vigila `same`/`changed`/`gone`/`unchecked`. Funciona entre GitHub, GitLab y Git propio (`--as` resuelve nombres duplicados).
 - **Conectores y privacidad:** integra Figma, Confluence y Jira. El programa no envía código fuera; solo las consultas hechas vía agente de IA siguen los términos de ese proveedor.
+- **Clasificador opcional y automatización de palabras clave (Jev / `anc words --auto`, desactivado por defecto):** indexado, consultas, impacto, deriva y comprobaciones funcionan en local sin claves API. `use = "jev"` (`anc words --ask`) y la automatización de solo lectura (`auto_cli = "codex" | "agy"`, `anc words --auto`) solo admiten **wikis públicas (`public`)** por defecto; las privadas personales requieren `allow_private = true` o `allow_kbs` en `keyword-chooser.toml` protegido, y `deny_kbs` bloquea siempre primero ([clasificador Jev, KO](../reference.md#선택형-키워드-분류기-jev)).
+- **Filtros por categoría/exclusión, estado en vivo y desinstalación limpia:** filtra `anc query`/`anc answer` con `--category`/`--only`, `--exclude-category` y `--exclude-source`; los hooks muestran el banner `SessionStart` y la duración de `anc`/`kb-*`; `anc self uninstall --dry-run` nunca borra wikis, registros ni datos de GitHub.
 
 ## Pilar 2 · Bucle de automejora que evita noches quemando tokens (`anc log`)
 
@@ -137,7 +157,7 @@ Registra correcciones y fallos repetidos automáticamente, impide la autoaprobac
 - **Código `4`:** no se pudo comprobar el remoto y se detuvo por seguridad ([carpetas iniciales](../reference.md#처음-여는-폴더와-받은-kb)).
 - **`UnknownIssuer`:** usa `UV_SYSTEM_CERTS=1`, `--system-certificates` en `anc install parsers`, y `SSL_CERT_FILE` / `NODE_EXTRA_CA_CERTS`.
 - **Windows PowerShell:** `[Console]::OutputEncoding = [Text.Encoding]::UTF8`.
-- **Almacenamiento:** la fuente de verdad en Git son archivos `dumps/*.sql`; `kb.db` (SQLite) se reconstruye en local. No sube el código fuente completo.
+- **Almacenamiento:** la fuente de verdad en Git son archivos `dumps/*.sql` (`sqldump-6`, cero columnas JSON); `kb.db` (SQLite) se reconstruye en local. Todo acceso pasa por el puerto hexagonal `StorePort`, permitiendo conectar adaptadores RDBMS externos sin tocar el dominio ni la aplicación. No sube el código fuente completo.
 
 </details>
 

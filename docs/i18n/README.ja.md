@@ -6,11 +6,41 @@
 
 AI エージェントは会話がリセット・要約されるたびに昨日の決定を忘れ、似た名前を推測でつなぎ、同じミスで一晩中トークンを消費します。手書きの Wiki はコード変更の翌日から古くなり、クラウド AI コード Wiki には非公開リポジトリを上げにくいのが現実です。
 
-**AnchorWiki** は、**ローカルの静的解析で複数リポジトリのコード・文書・チケット・画面・作業日誌をつなぎ、すべての回答に `ファイル:行番号・コミットハッシュ` を付けるローカルKAG（知識拡張生成）・ハルシネーション抑制グラウンディング ナレッジベース**です。サーバーもベクトル DB も追加 API キーも不要で、未確認の項目には `미확인`（未確認）と記します。
+**AnchorWiki** は、**ローカルの静的解析で複数リポジトリのコード・文書・チケット・画面・作業日誌をつなぎ、すべての回答に `ファイル:行番号・コミットハッシュ` を付けるローカルKAG（知識拡張生成）・ハルシネーション抑制グラウンディング ナレッジベース**です。サーバーもベクトル DB も必須 API キーもありません（オプションの低コスト Jev 分類器は既定で公開 Wiki のみ有効で、個人の非公開 Wiki はユーザーが明示的に許可した場合のみ、社内 Wiki は `deny_kbs` で最優先ブロックできます）。未確認の項目には `미확인`（未確認）と記します。
 
-## 60 秒で開始 — AI プラグインで使う（推奨）
+## 60 秒で開始 — 自動インストール・アップデート・クリーン削除（Claude Code · Codex · Antigravity）
 
-リポジトリごとに clone する必要はありません。プラグインを一度入れれば、どのフォルダーからでも普段の言葉で質問し、教訓を残せます。
+1 行インストールを実行すると `anc` CLI の導入と同時に、この端末で初期化済みの **Claude Code (`claude`)、Codex CLI (`codex`)、Antigravity (`agy`)** を自動検出し、**14 個のスキル・5 個のフック・サブエージェント・指示文**を一括設定します（Codex は初回に `/hooks` で 1 回許可し、各 AI ツールを再起動してください）。
+
+```sh
+# macOS / Linux 自動インストール（CLI + Claude Code・Codex・Antigravity プラグイン・スキル・フック自動設定）
+curl -fsSL https://raw.githubusercontent.com/ko-itbuddy/anchorwiki/main/install.sh | sh
+
+# Windows (PowerShell) 自動インストール
+irm https://raw.githubusercontent.com/ko-itbuddy/anchorwiki/main/install.ps1 | iex
+
+# パーサーパッケージを 1 回準備
+anc install parsers --yes
+```
+
+導入後は次の 3 コマンドで全 AI ツールのプラグイン・スキル・フックをまとめて管理できます。
+
+```sh
+anc self plugins --yes        # 検出した AI ツール(claude・codex・agy)のプラグイン・スキル・フックを同期
+anc self update               # CLI + 全 AI ツールのプラグイン・フック・Wiki pre-push フックをまとめて更新
+anc self uninstall --dry-run  # 削除対象と保護される Wiki(KB)・作業日誌・GitHub データを事前確認（--yes で削除）
+```
+
+**AI にそのまま頼む（コピー＆ペースト）**
+
+| やりたいこと | AI に送るプロンプト |
+|---|---|
+| **自動インストール・設定** | `macOS/Linux なら "curl -fsSL https://raw.githubusercontent.com/ko-itbuddy/anchorwiki/main/install.sh \| sh"、Windows なら "irm https://raw.githubusercontent.com/ko-itbuddy/anchorwiki/main/install.ps1 \| iex" を実行して AnchorWiki と AI ツール(Claude Code, Codex, Antigravity)のプラグイン・スキル・フックを自動設定し、"anc install parsers --yes" と "anc doctor --no-lsp" の結果を教えてください。` |
+| **アップデート** | `"anc self update" と "anc doctor --no-lsp" を実行して AnchorWiki と全 AI ツール(Claude Code, Codex, Antigravity)のプラグイン・スキル・フックを最新版に揃え、終了コードと結果を教えてください。` |
+| **クリーン削除** | `まず "anc self uninstall --dry-run" で削除対象とそのまま保護される Wiki(KB)・作業日誌・GitHub データを表示し、私が確認してから "anc self uninstall --yes" で削除してください。` |
+
+<details>
+<summary><b>プラグインのみ手動で個別に導入する場合</b></summary>
 
 ```sh
 # Claude Code
@@ -24,12 +54,11 @@ codex plugin add anchorwiki@anchorwiki-marketplace
 # Antigravity (agy) / Gemini CLI（展開済みフォルダー）
 agy plugin install <folder>
 gemini extensions install <folder>
-
-# パーサーパッケージを 1 回準備
-anc install parsers --yes
 ```
 
-詳しくは [AI プラグインでインストール（英語）](../guide/en/install.md#install-as-an-ai-plugin) を参照してください。
+</details>
+
+詳しくは [インストール・アップデート・削除ガイド（英語）](../guide/en/install.md#install-as-an-ai-plugin) と [フック・スキル・プロンプトガイド（英語）](../guide/en/hooks-and-prompts.md) を参照してください。
 
 **2 つの使い方**
 
@@ -39,18 +68,6 @@ anc install parsers --yes
 | プラグイン | 作業中のフォルダーで AI ツールをいつもどおり起動 | 自分のコードで作業しながら Wiki に質問したり記録したりするとき |
 
 共同作業セッションについては [AnchorWiki フォルダーで AI ツールを開く（英語）](../guide/en/open-ai.md) を参照してください。
-
-**1 行 CLI インストール（macOS / Linux）**
-
-```sh
-curl -fsSL https://raw.githubusercontent.com/ko-itbuddy/anchorwiki/main/install.sh | sh
-```
-
-Windows では `git clone` + `uv` を利用します。AI にインストールを任せる場合:
-
-```text
-https://github.com/ko-itbuddy/anchorwiki を現在のフォルダーに clone し、`uv run scripts/install.py --verify` を実行して検証結果を日本語で教えてください。
-```
 
 <details>
 <summary><b>AI なしでショップサンプルを試す（5 分）</b></summary>
@@ -72,6 +89,7 @@ uv run scripts/answer.py --kb examples/shop/kb "환불 가능 기간은 어디�
 anc answer "check_refund_window 지우면 어디가 깨져?"
 anc answer "orders 테이블 바꾸면 뭐 봐야 해?"
 anc map --follow orders.receiver_name
+anc answer "orders.receiver_name 이 비면 어디서 문제가 돼?"
 anc answer --every-kb "환불 규정이 뭐야?"
 anc link add rule.refund_api team-docs rule.refund_policy --rel refers_to
 ```
@@ -81,6 +99,8 @@ anc link add rule.refund_api team-docs rule.refund_policy --rel refers_to
 - **推測禁止と SHA-256 変更検知（`4b`):** 似た名前ではつながず、未接続は `gap` として残します。原本が変わると AI 呼び出し 0 回で静的ドリフト検知により旧・新を並べて表示します。
 - **Wiki 間リンク（`anc link`):** 原文をコピーせず `kb.id` で `refers_to` / `same_as` を管理し、`C20_links` で `same`・`changed`・`gone`・`unchecked` を監視します。GitHub・GitLab が混在しても同名衝突は `--as` で回避できます。
 - **外部連携とプライバシー:** Figma・Confluence・Jira と連携可能。プログラム本体はコードを外部へ送信せず、AI エージェント利用時のみ各サービスの規約に従います。
+- **オプションのキーワード分類・自動化（Jev / `anc words --auto`, 既定オフ）:** 索引・質問・影響追跡・変更検知・点検は API キーなしでローカル完結します。`use = "jev"`（`anc words --ask`）と読み取り専用 AI CLI 自動化（`auto_cli = "codex" | "agy"`, `anc words --auto`）は既定で **公開（`public`）Wiki のみ**有効で、個人の非公開 Wiki は保護設定 `keyword-chooser.toml` で `allow_private = true` または `allow_kbs` を明示したときのみ利用でき、`deny_kbs` が最優先でブロックします（詳細: [Jev 分類器（韓国語）](../reference.md#선택형-키워드-분류기-jev)）。
+- **分野・除外フィルター、実行ステータス、クリーン削除:** `anc query` / `anc answer` で `--category` / `--only`・`--exclude-category`・`--exclude-source` により範囲を絞り込めます。プラグインフックが `SessionStart` バナーと `anc` / `kb-*` の状態・所要時間を表示し、`anc self uninstall --dry-run` は Wiki・作業日誌・GitHub データを一切削除しません。
 
 ## 強み 2 · 間違った方向で一晩溶かさない自己改善ループ（`anc log`）
 
@@ -137,7 +157,7 @@ anc log share <id> --to @team-lessons
 - **終了コード `4`:** リモート確認不可で停止しています。接続確認、または初回信頼確認（[参考（韓国語）](../reference.md#처음-여는-폴더와-받은-kb)）。
 - **`UnknownIssuer`:** 社内プロキシ環境では `UV_SYSTEM_CERTS=1`、`anc install parsers --yes --system-certificates`、`SSL_CERT_FILE` / `NODE_EXTRA_CA_CERTS` を指定してください。
 - **Windows PowerShell 文字化け:** `[Console]::OutputEncoding = [Text.Encoding]::UTF8` を実行します。
-- **保存形式:** 正本は Git 共有の分割 `dumps/*.sql` テキストで、検索用 `kb.db`（SQLite）は各端末で再構築します。原文全体は Git に含めません。
+- **保存形式:** 正本は Git 共有の分割 `dumps/*.sql`（`sqldump-6`, JSON 列ゼロ）テキストで、検索用 `kb.db`（SQLite）は各端末で再構築します。すべての参照はヘキサゴナル `StorePort` を経由し、ドメイン・アプリケーション層を変更せずに外部 RDBMS アダプターへ差し替えられます。原文全体は Git に含めません。
 
 </details>
 

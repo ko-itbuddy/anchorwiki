@@ -17,6 +17,24 @@ clone 한 폴더에서 에이전트를 열면 플러그인 없이도 스킬이 �
 
 플러그인에는 프로그램, 스킬, 보호 장치가 모두 들어 있어서 저장소를 따로 clone 하지 않아도 됩니다. 설치하면 어느 폴더에서나 평소 말로 물어볼 수 있습니다. Git과 uv는 있어야 합니다. uv가 없으면 Python 3.11 이상으로 실행합니다. 필요한 패키지가 없으면 멈추고 설치하는 명령(`anc install parsers --yes`)을 알려 줍니다.
 
+가장 빠른 방법은 OS별 한 줄 자동 설치입니다. `anc` CLI 설치와 동시에 감지된 **Claude Code(`claude`), Codex CLI(`codex`), Antigravity(`agy`), 기존 로컬 Gemini CLI 확장**의 플러그인·스킬 14개·훅 5개·서브에이전트·지시문을 한 번에 설정합니다.
+
+```bash
+# macOS · Linux 자동 설치
+curl -fsSL https://raw.githubusercontent.com/ko-itbuddy/anchorwiki/main/install.sh | sh
+
+# Windows (PowerShell) 자동 설치
+irm https://raw.githubusercontent.com/ko-itbuddy/anchorwiki/main/install.ps1 | iex
+
+# 파서 패키지 1회 준비 및 생명주기 관리
+anc install parsers --yes
+anc self plugins --yes        # 설치된 AI 도구 플러그인·스킬·훅 자동 설치·동기화
+anc self update               # CLI + 모든 AI 도구 플러그인·훅·위키 pre-push 훅 통합 업데이트 (비대화형에서도 동기화)
+anc self uninstall --dry-run  # 제거할 항목과 보존될 위키·일지·GitHub 자료 미리 보기 (--all --yes로 깔끔 제거)
+```
+
+플러그인만 수동으로 개별 설치할 때는 아래 명령을 씁니다.
+
 ```bash
 # Claude Code
 claude plugin marketplace add ko-itbuddy/anchorwiki
@@ -37,8 +55,8 @@ gemini extensions install <폴더>
 - 질문할 KB는 폴더나 이름으로 말합니다. 이름은 내 컴퓨터의 KB 목록에 있는 것입니다. [KB의 이름과 공개 여부](#kb의-이름과-공개-여부)를 보세요.
 - 에이전트가 `trust`를 직접 실행하라고 하면, 에이전트가 보여 준 명령을 터미널 창에 붙여 넣으세요. 허락은 사람만 합니다.
 - 처음 쓸 때 필요한 패키지(약 5 MB)를 한 번 내려받습니다. 에이전트가 먼저 물어봅니다.
-- 플러그인을 지웠다가 다시 설치해도 KB는 그대로입니다.
-- 네 도구 모두 Mac에서 내려받은 폴더로 설치해 확인했습니다. 스킬 14개가 각 도구의 목록에 나오고, 빈 폴더에서 스킬에 적힌 명령으로 KB를 만들고 물으면 파일과 줄이 적힌 답이 나옵니다. 각 도구가 보내는 형식으로 KB 파일을 직접 고치려고 하면 보호 장치가 막습니다. AI와 실제로 대화하면서 확인하지는 않았습니다.
+- 플러그인을 지우거나 `anc self uninstall`로 깔끔하게 제거해도 위키(KB)·작업 일지(`@work`)·GitHub 저장소 자료는 절대 지워지지 않습니다.
+- Claude Code, Codex CLI, Antigravity, Gemini CLI 네 도구 모두 플러그인 설치·동기화(`anc self plugins`)와 14개 스킬·5개 훅(`SessionStart` 연결 배너, `activity.py` 작업·소요 시간 표시, 스킬·교훈 힌트, 가드, `pre-push` 검사), 그리고 `anc self uninstall` 정리를 검증했습니다. Codex·Gemini CLI는 번들 스테이징 실패 시 fail-closed로 중단하고, 로컬 Gemini 확장은 디렉터리 원자적 교체로 갱신합니다.
 
 ## 다른 도구 연결하기
 
@@ -177,7 +195,7 @@ uv run scripts/update.py --repair-auto list                                  # �
 - 띄운 Claude에게 허락하는 것은 위키와 이 컴퓨터의 원본 폴더 읽기, `review`, `record`, `map`, `words`, `promote`, `build`, `cache prune`, `check` 명령입니다. `delete`는 목록에 없습니다. 300초가 지나면 멈춥니다.
 - 모델은 중간급을 쓰며 `--repair-model <모델>`로 바꿉니다.
 - 끝나면 `[repair]` 줄이 낡은 근거, 빈 곳, 낱말의 전후 수를 알려 줍니다. 나머지가 끝까지 됐는데 고치기가 실패하거나 아무것도 줄지 않으면 `update`는 `0`이 아닌 코드로 끝납니다.
-- 지금은 Claude Code만 됩니다.
+- `update --repair`는 지금은 Claude Code만 되며 낡은 근거·빈 곳 수정에 쓰입니다. 이와 별도로 `keyword-chooser.toml`에 `use = "jev"` 또는 `auto_cli = "codex" | "agy"`를 설정해 두면 `--repair` 없이도 `anc update`가 끝나며 읽기 전용 키워드 분류·독립 검토를 자동으로 이어 갑니다. 이때 자식 AI CLI에는 최소 환경변수 허용목록만 전달해 관련 없는 비밀 환경변수를 넘기지 않습니다([선택형 키워드 분류기 (Jev)](#선택형-키워드-분류기-jev)).
 
 ## 같은 것은 한 번만 등록하기
 
@@ -534,7 +552,16 @@ uv run scripts/query.py --quick "환불은 어디서 처리해?"
 - 목록은 근거가 아닙니다. 인용하려면 그 항목의 id로 다시 묻습니다.
 - `[passages]`는 낱말이 든 문서 대목입니다. 문서, 제목, 낱말이 든 줄을 적습니다. 위 목록에 나온 문서는 빼고 세 개까지, 찾은 항목이 없으면 다섯 개까지 보여 줍니다. 인용하려면 `--quick` 없이 다시 묻습니다.
 - 여러 곳을 묻는 질문이면 `--global --quick`으로 아래의 넓은 검색과 함께 씁니다. 두 검색이 찾은 곳을 번갈아 한 목록에 놓고, 어느 쪽이 찾았는지(`sql`, `group`, `words`) 적습니다. 넓은 검색이 답하지 못하면(묶음이 없거나 오래됨, SELECT 실패) 단어로 찾은 곳만 보여 주고, 까닭을 `[note]`로 알립니다.
-- 함께 쓸 수 있는 옵션은 `--global`, `--global-words`, `--global-sql`(`--global`과 함께), `--limit`, `--include-stale`입니다.
+- 함께 쓸 수 있는 옵션은 `--global`, `--global-words`, `--global-sql`(`--global`과 함께), `--limit`, `--include-stale`, 그리고 아래의 분야·제외 필터입니다.
+
+### 분야·제외 필터 (`--category`, `--exclude-category`, `--exclude-source`)
+
+`query.py`와 `answer.py`는 상위 분야와 소스 단위로 검색 범위를 좁히는 필터를 제공합니다. `--quick`, `--global`, 여러 위키 동시 검색(`--kb` 복수 지정 / `--every-kb`)에서도 그대로 동작합니다.
+
+- `--category` (별칭 `--only`): 남길 분야를 쉼표로 나열합니다. 지원 값: `code`, `doc`, `db`, `design`, `ticket`, `decision`, `log`.
+- `--exclude-category`: 뺄 분야를 쉼표로 나열합니다.
+- `--exclude-source`: 뺄 소스 이름을 쉼표로 나열합니다.
+- 여러 위키에 물을 때 지정한 분류가 없는 위키는 오류로 멈추지 않고 0건으로 건너뜁니다.
 
 ## 넓은 주제로 찾기
 
@@ -883,6 +910,9 @@ AnchorWiki의 기본 원칙은 **Zero API Key**입니다. 색인, `query`, `answ
 
    ```toml
    use = "jev"
+   # 선택: 읽기 전용 AI CLI 키워드 자동화 ("codex" 또는 "agy")
+   # auto_cli = "codex"
+   # auto_model = ""
    # 선택: 비공개 위키도 사용자 지정으로 허용 (기본값은 꺼짐)
    # allow_private = true
    # allow_kbs = ["my-notes"]
@@ -906,6 +936,20 @@ AnchorWiki의 기본 원칙은 **Zero API Key**입니다. 색인, `query`, `answ
 - **가드 보호:** `keyword-chooser.toml`은 AI 에이전트가 수정·삭제할 수 없는 사용자 보호 설정 파일 목록에 들어 있습니다.
 - **최소 전송:** `https://api.typesafe.ai/v1/systemone`(모델 `jev-latest`, HTTPS 전용·리다이렉트 금지)에 **이름에서 뽑은 단어와 키워드 이름만** 보냅니다. 코드, 파일 경로, 행 ID, 본문 원문, 키·개인정보처럼 보이는 단어는 전송하지 않습니다.
 - **타임아웃·실패 안전:** 요청당 10초, 전체 30초, 응답 최대 1 MiB 제한이 있으며 실패 시 오류 본문(헤더 포함 가능) 대신 종류만 표시하고 남은 단어는 그대로 둡니다.
+
+### 읽기 전용 AI CLI 키워드 자동화 (`anc words --auto` · `anc update`)
+
+`keyword-chooser.toml`에 `auto_cli = "codex"` 또는 `auto_cli = "agy"`(및 선택적 `auto_model`)를 설정하면, 대기 중인 낱말 분류·새 키워드 제안·독립 검토를 한 번에 자동 실행할 수 있습니다.
+
+```sh
+anc words --kb <위키> --auto
+anc words --kb <위키> --auto --cli codex --model <모델>
+```
+
+- **`anc update` 자동 연결:** `use = "jev"` 또는 `auto_cli`가 설정되어 있으면 `anc update` 끝에 대기 중인 낱말이 남아 있을 때 별도 옵션 없이 자동으로 이어서 처리합니다.
+- **공개·비공개 가드 동일 적용:** 기본값은 공개(`public`) 위키 전용이며, **명시적으로 `--cli`를 준 호출까지 포함해** 모든 호출에서 개인 비공개 위키는 `allow_private = true` 또는 `allow_kbs = ["<이름>"]`으로 직접 허용해야 합니다. `deny_kbs` 패턴은 모든 설정보다 우선해 차단합니다.
+- **최소 환경변수·읽기 전용 격리:** 자식 AI CLI에는 최소 환경변수 허용목록(`PATH`, 로케일, 도구 홈/인증 등)만 전달해 관련 없는 비밀 환경변수가 새어 나가지 않게 차단합니다. 쓰기 권한을 여는 `--add-dir` 없이 읽기 전용 격리 실행(`codex`: `--sandbox read-only --skip-git-repo-check --ephemeral`, `agy`: `--sandbox`)만 사용합니다.
+- **독립 검토 및 단일 트랜잭션:** 키워드·일상어 제안과 별도의 읽기 전용 호출로 독립 검토를 수행한 뒤, `anc words --judge`와 같은 단일 덤프 트랜잭션으로 판정과 승격을 적용합니다.
 
 ---
 

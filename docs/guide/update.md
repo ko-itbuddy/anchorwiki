@@ -22,7 +22,7 @@
 uv run scripts/update.py --kb ../team-wiki/kb
 ```
 
-새 커밋 확인부터 문서 읽기, 지도 그리기, 검색 준비, 검사까지 차례로 하고, 단계마다 결과를 한 줄씩 보여 줍니다. 지도를 다시 그릴 때 언어 서버가 필요합니다. 지도를 그대로 두려면 `--no-map`을 붙이세요.
+새 커밋 확인부터 문서 읽기, 지도 그리기, 검색 준비, 검사까지 차례로 하고, 단계마다 결과를 한 줄씩 보여 줍니다. 지도를 다시 그릴 때 언어 서버가 필요합니다. 지도를 그대로 두려면 `--no-map`을 붙이세요. `keyword-chooser.toml`에 `use = "jev"` 또는 `auto_cli`(`codex` 또는 `agy`)를 켜 두었다면 대기 중인 낱말 분류(및 `auto_cli` 독립 검토)도 끝에 자동으로 이어 갑니다.
 
 마지막에는 사람이나 AI가 할 일이 몇 개 남았는지 나옵니다. 아무 문제가 없으면 종료코드가 0입니다. 새 지식 베이스에서는 `NOT YET`이 나올 수 있습니다. 기록하거나 검토한 내용이 아직 없어서 그 검사는 하지 않았다는 뜻이고, 종료코드는 0입니다. 다음에 할 일도 함께 나옵니다. `FAIL C3_inputs_present`에 `chunks=0 from`이나 `nodes=0 from`과 소스 이름이 나오면 그 소스에서 아무것도 읽지 못한 것입니다. 폴더와 등록할 때 고른 종류가 맞는지 확인하세요.
 
@@ -181,6 +181,8 @@ git -C ../team-wiki commit -m "Move the knowledge base to the new format"
 
 ### 0.8.x에서 0.9.0으로 (옮기기는 선택)
 
+> 이 절은 `0.8.x`에서 `0.9.0`뿐 아니라 `0.9.1+`를 포함한 모든 `0.9.x`로 바로 올릴 때도 똑같이 적용됩니다. 옮기지 않은 `sqldump-5` 위키는 `anc query`·`anc answer`는 바로 답하지만, 읽기 전용 `anc check`는 로컬 SQLite 스키마 불일치(`C4_store_fresh`)로 종료 코드 `1`을 내므로 올린 직후 `anc build --kb <위키 폴더>`(`uv run scripts/build.py --kb <위키 폴더>`)를 한 번 실행하세요.
+
 0.8.x로 만든 위키(`sqldump-5`)는 옮기지 않아도 0.9.0이 읽고 쓰며, 0.9.0이 적은 뒤에도 0.8.3이 읽습니다. 0.9.0에서 새로 만드는 위키는 새 저장 형식 `sqldump-6`입니다. 종류마다 다른 값, 근거와 문단의 위치와 원문 표시, 소스의 설정을 JSON 한 칸에 담지 않고 딸린 표의 파일에 나눠 적습니다.
 
 **옮긴 위키와 새로 만든 위키를 0.8.3은 열지 못합니다.** `unknown codec adapter: 'sqldump-6'`라고 알리고 종료 코드 `1`로 끝납니다. 함께 쓰는 사람이 모두 AnchorWiki를 올린 뒤, 한 사람이 커밋하지 않은 것이 없는 상태에서 실행합니다.
@@ -296,6 +298,7 @@ sys.exit(1 if refused else 0)
 | 종료코드 `4` | 원격 저장소를 확인하지 못했습니다. 접속을 확인하고 다시 실행하세요. |
 | `git was not started` · `names places outside its own repository` | 이 컴퓨터에서 아직 허락하지 않은 설정이나 폴더입니다. [처음 여는 폴더](../reference.md#처음-여는-폴더와-받은-kb)를 보세요. |
 | `unknown codec adapter: 'sqldump-6'` | 이 컴퓨터의 AnchorWiki가 0.9.0보다 낮습니다. AnchorWiki를 올리세요. |
+| `FAIL C4_store_fresh` (`0.8.x → 0.9.x` 직후) | 옮기지 않은 `sqldump-5` 위키의 로컬 `kb.db`가 이전 스키마입니다. `anc build --kb <위키 폴더>`(`uv run scripts/build.py --kb <위키 폴더>`)를 한 번 실행한 뒤 다시 `anc check`를 돌리세요. |
 | `KB repository is behind` | 팀 저장소에 더 새로운 지식이 있습니다. `git -C ../team-wiki pull`로 먼저 받으세요. (`fetch.py --auto-pull on`으로 `dumps/` 변경만 자동 fast-forward로 받을 수도 있습니다.) |
 
 다음: [답에 붙는 표시 읽기](badges.md)

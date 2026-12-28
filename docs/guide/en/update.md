@@ -22,7 +22,7 @@ Tell the agent "Bring the KB up to date. The KB folder is ../team-wiki/kb.", or 
 uv run scripts/update.py --kb ../team-wiki/kb
 ```
 
-It looks for new commits, reads the documents, draws the map, prepares the search and runs the checks, and prints one line per step. Drawing the map again needs the language servers. To leave the map as it is, add `--no-map`.
+It looks for new commits, reads the documents, draws the map, prepares the search and runs the checks, and prints one line per step. Drawing the map again needs the language servers. To leave the map as it is, add `--no-map`. When `keyword-chooser.toml` enables `use = "jev"` or `auto_cli` (`codex` or `agy`), waiting words also continue automatically into classification (and with `auto_cli`, independent review).
 
 At the end it shows how much is left for a person or an AI. When everything is fine the exit code is 0. A new knowledge base can show `NOT YET`: nothing was recorded or reviewed yet, so that check had nothing to look at. The exit code is still 0, and the next step is shown beside it. If `FAIL C3_inputs_present` names a source after `chunks=0 from` or `nodes=0 from`, nothing in that source could be read. Check its folder and the kind you registered it as.
 
@@ -181,6 +181,8 @@ git -C ../team-wiki commit -m "Move the knowledge base to the new format"
 
 ### From 0.8.x to 0.9.0 (moving is optional)
 
+> This section applies when upgrading from `0.8.x` to `0.9.0` or any `0.9.x` (`0.9.1+`). On an unmigrated `sqldump-5` wiki, `anc query` and `anc answer` work right away, whereas read-only `anc check` exits `1` on `C4_store_fresh` until you run `anc build --kb <dir>` (`uv run scripts/build.py --kb <dir>`) once to refresh the local SQLite store schema.
+
 A wiki made with 0.8.x (`sqldump-5`) is read and written by 0.9.0 as it is, and 0.8.3 still reads it after 0.9.0 has written to it. A wiki made new by 0.9.0 has the new storage format `sqldump-6`. It does not pack the values that differ by type, the place and the original's marks of evidence and passages, or the settings of a source into one JSON column, but writes them to files of side tables.
 
 **0.8.3 does not open a moved wiki, or one made new by 0.9.0.** It says `unknown codec adapter: 'sqldump-6'` and ends with `1`. When everybody who shares the wiki has updated AnchorWiki, one person runs this, with nothing left uncommitted.
@@ -296,6 +298,7 @@ sys.exit(1 if refused else 0)
 | Exit code `4` | A remote repository could not be checked. Check the connection and run again. |
 | `git was not started` · `names places outside its own repository` | Settings or a folder that this computer has not accepted yet. See [Folders opened for the first time](../../reference.md#처음-여는-폴더와-받은-kb) (Korean). |
 | `unknown codec adapter: 'sqldump-6'` | The AnchorWiki of this computer is older than 0.9.0. Update it. |
+| `FAIL C4_store_fresh` (right after `0.8.x → 0.9.x`) | The local `kb.db` of an unmigrated `sqldump-5` wiki still has the older schema. Run `anc build --kb <dir>` (`uv run scripts/build.py --kb <dir>`) once before running `anc check`. |
 | `KB repository is behind` | The team repository has newer knowledge. Get it first with `git -C ../team-wiki pull`. (Or enable `dumps/`-only fast-forward updates with `fetch.py --auto-pull on`.) |
 
 Next: [Read the marks on an answer](badges.md)

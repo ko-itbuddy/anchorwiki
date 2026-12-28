@@ -6,11 +6,41 @@
 
 KI-Agenten vergessen nach jedem Reset oder Compaction die Entscheidungen von gestern, verknüpfen ähnliche Namen per Vermutung und verbrennen über Nacht Tokens für längst bekannte Fehler. Gepflegte Wikis veralten am nächsten Tag, und Cloud-Code-Wikis verlangen den Upload privater Repos.
 
-**AnchorWiki** ist eine **lokale KAG-Wissensdatenbank (wissensgestützte Generierung, Anti-Halluzinations-Verankerung), die Code über mehrere Repos hinweg mit Doku, Tickets, Screens und Arbeitsprotokoll per statischer Analyse verbindet und jede Antwort an `Datei:Zeile` und Commit-Hash heftet**. Kein Server, keine Vektordatenbank, kein zusätzlicher API-Key. Unbestätigtes bleibt als `미확인` (unbestätigt) markiert.
+**AnchorWiki** ist eine **lokale KAG-Wissensdatenbank (wissensgestützte Generierung, Anti-Halluzinations-Verankerung), die Code über mehrere Repos hinweg mit Doku, Tickets, Screens und Arbeitsprotokoll per statischer Analyse verbindet und jede Antwort an `Datei:Zeile` und Commit-Hash heftet**. Kein Server, keine Vektordatenbank, kein Pflicht-API-Key (der optionale, günstige Jev-Klassifizierer ist standardmäßig nur für öffentliche Wikis aktiv; persönliche private Wikis erfordern ausdrückliches Opt-in, und `deny_kbs` blockiert Firmen-Wikis immer zuerst). Unbestätigtes bleibt als `미확인` (unbestätigt) markiert.
 
-## In 60 Sekunden starten — KI-Plugin (Empfohlen)
+## In 60 Sekunden starten — Auto-Installation, Update & saubere Deinstallation (Claude Code · Codex · Antigravity)
 
-Du musst AnchorWiki nicht in jedes Repo klonen. Installiere das Plugin einmal und stelle Fragen oder halte Lehren aus jedem Projektordner heraus fest.
+Ein Befehl installiert `anc` und erkennt automatisch initialisierte **Claude Code (`claude`), Codex CLI (`codex`) und Antigravity (`agy`)** auf deinem Rechner — inklusive aller **14 Skills, 5 Hooks, Subagenten und Anweisungen** (in Codex einmal unter `/hooks` freigeben und jedes KI-Tool neu starten).
+
+```sh
+# macOS & Linux (CLI + Plugins, Skills & Hooks für Claude Code, Codex und Antigravity)
+curl -fsSL https://raw.githubusercontent.com/ko-itbuddy/anchorwiki/main/install.sh | sh
+
+# Windows (PowerShell)
+irm https://raw.githubusercontent.com/ko-itbuddy/anchorwiki/main/install.ps1 | iex
+
+# Parser-Pakete einmalig laden
+anc install parsers --yes
+```
+
+Verwalte alle Plugins, Skills und Hooks mit drei Befehlen:
+
+```sh
+anc self plugins --yes        # Plugins/Skills/Hooks für claude, codex und agy erkennen & abgleichen
+anc self update               # CLI + alle KI-Plugins/Hooks + Wiki-pre-push-Hooks gemeinsam aktualisieren
+anc self uninstall --dry-run  # Vorschau; KBs, @work-Logs und GitHub-Daten bleiben erhalten (--yes entfernt)
+```
+
+**Prompts zum Kopieren für deine KI**
+
+| Ziel | Prompt |
+|---|---|
+| **Installieren & einrichten** | `Führe "curl -fsSL https://raw.githubusercontent.com/ko-itbuddy/anchorwiki/main/install.sh \| sh" unter macOS/Linux (oder "irm https://raw.githubusercontent.com/ko-itbuddy/anchorwiki/main/install.ps1 \| iex" unter Windows) aus, um AnchorWiki sowie Plugins, Skills und Hooks für Claude Code, Codex und Antigravity automatisch einzurichten, und melde die Ergebnisse von "anc install parsers --yes" und "anc doctor --no-lsp".` |
+| **Alle CLIs aktualisieren** | `Führe "anc self update" und "anc doctor --no-lsp" aus, um AnchorWiki und alle erkannten KI-Tools (Claude Code, Codex, Antigravity) samt Plugins, Skills und Hooks zu aktualisieren, und nenne die Exit-Codes.` |
+| **Sauber deinstallieren** | `Führe zuerst "anc self uninstall --dry-run" aus, um zu zeigen, was entfernt wird und dass meine KBs, @work-Logs und GitHub-Repos unberührt bleiben; erst nach meiner Bestätigung "anc self uninstall --yes".` |
+
+<details>
+<summary><b>Plugins manuell einzeln installieren</b></summary>
 
 ```sh
 # Claude Code
@@ -24,12 +54,11 @@ codex plugin add anchorwiki@anchorwiki-marketplace
 # Antigravity (agy) & Gemini CLI (entpackter Ordner)
 agy plugin install <folder>
 gemini extensions install <folder>
-
-# Parser-Pakete einmalig laden
-anc install parsers --yes
 ```
 
-Details unter [Als KI-Plugin installieren (EN)](../guide/en/install.md#install-as-an-ai-plugin).
+</details>
+
+Details unter [Installation, Update & Deinstallation (EN)](../guide/en/install.md#install-as-an-ai-plugin) und [Hooks, Skills & Prompt-Guide (EN)](../guide/en/hooks-and-prompts.md).
 
 **Zwei Arten der Nutzung**
 
@@ -39,18 +68,6 @@ Details unter [Als KI-Plugin installieren (EN)](../guide/en/install.md#install-a
 | Plugin | Starte dein KI-Werkzeug wie gewohnt in deinem Arbeitsordner | Wenn du an deinem Code arbeitest und ein Wiki fragen oder etwas festhalten willst |
 
 Die gemeinsame Sitzung beschreibt [Ein KI-Werkzeug im AnchorWiki-Ordner öffnen (EN)](../guide/en/open-ai.md).
-
-**Einzeiler-CLI (macOS / Linux)**
-
-```sh
-curl -fsSL https://raw.githubusercontent.com/ko-itbuddy/anchorwiki/main/install.sh | sh
-```
-
-Unter Windows nutze `git clone` + `uv`. Installation durch eine KI:
-
-```text
-Klone https://github.com/ko-itbuddy/anchorwiki in den aktuellen Ordner, führe `uv run scripts/install.py --verify` aus und gib mir das Ergebnis auf Deutsch zurück.
-```
 
 <details>
 <summary><b>Integriertes Shop-Beispiel ohne KI testen (5 Min.)</b></summary>
@@ -72,6 +89,7 @@ uv run scripts/answer.py --kb examples/shop/kb "환불 가능 기간은 어디�
 anc answer "check_refund_window 지우면 어디가 깨져?"
 anc answer "orders 테이블 바꾸면 뭐 봐야 해?"
 anc map --follow orders.receiver_name
+anc answer "orders.receiver_name 이 비면 어디서 문제가 돼?"
 anc answer --every-kb "환불 규정이 뭐야?"
 anc link add rule.refund_api team-docs rule.refund_policy --rel refers_to
 ```
@@ -81,6 +99,8 @@ anc link add rule.refund_api team-docs rule.refund_policy --rel refers_to
 - **Kein Raten & SHA-256-Drift (`4b`):** ähnliche Namen werden nie verknüpft; Lücken bleiben als `gap`. Geänderte Originale werden per statischer Drifterkennung ohne KI-Aufruf alt vs. neu nebeneinander gezeigt.
 - **Cross-Wiki-Links (`anc link`):** verweist per stabiler `kb.id` (`refers_to`/`same_as`) ohne Kopie privater Texte; `C20_links` prüft `same`/`changed`/`gone`/`unchecked`. Funktioniert über GitHub, GitLab und internes Git (`--as` löst Namenskonflikte).
 - **Connectoren & Datenschutz:** bindet Figma, Confluence und Jira an. Das Programm sendet keinen Code nach außen; nur Anfragen über KI-Agenten folgen den Bedingungen des jeweiligen Anbieters.
+- **Optionaler Keyword-Klassifizierer & Automatisierung (Jev / `anc words --auto`, standardmäßig aus):** Indizierung, Abfragen, Impact, Drift und Checks laufen vollständig lokal ohne API-Key. `use = "jev"` (`anc words --ask`) und schreibgeschützte KI-CLI-Automatisierung (`auto_cli = "codex" | "agy"`, `anc words --auto`) erlauben standardmäßig nur **öffentliche (`public`) Wikis**; persönliche private Wikis erfordern `allow_private = true` oder `allow_kbs` in der geschützten `keyword-chooser.toml`, während `deny_kbs` immer zuerst blockiert ([Jev-Klassifizierer, KO](../reference.md#선택형-키워드-분류기-jev)).
+- **Kategorie- & Ausschlussfilter, Live-Status & saubere Deinstallation:** `anc query`/`anc answer` unterstützen `--category`/`--only`, `--exclude-category` und `--exclude-source`; Hooks zeigen ein `SessionStart`-Banner samt Laufzeit für `anc`/`kb-*`; `anc self uninstall --dry-run` löscht niemals Wikis, Protokolle oder GitHub-Daten.
 
 ## Kern 2 · Selbstverbesserungs-Schleife gegen teure Nachtschichten (`anc log`)
 
@@ -137,7 +157,7 @@ Erfasst Korrekturen und wiederholte Fehler automatisch, erlaubt keine Selbstfrei
 - **Exit-Code `4`:** Remote nicht erreichbar, sicherheitshalber gestoppt ([Ordner zum ersten Mal](../reference.md#처음-여는-폴더와-받은-kb)).
 - **`UnknownIssuer`:** `UV_SYSTEM_CERTS=1`, `--system-certificates` bei `anc install parsers`, sowie `SSL_CERT_FILE` / `NODE_EXTRA_CA_CERTS`.
 - **Windows PowerShell:** `[Console]::OutputEncoding = [Text.Encoding]::UTF8`.
-- **Speicherung:** Git hält geteilte `dumps/*.sql`-Dateien; `kb.db` (SQLite) wird lokal gebaut. Der komplette Quellcode wird nicht committet.
+- **Speicherung:** Git hält geteilte `dumps/*.sql`-Dateien (`sqldump-6`, null JSON-Spalten); `kb.db` (SQLite) wird lokal gebaut. Alle Zugriffe laufen über den hexagonalen `StorePort`, sodass externe RDBMS-Adapter ohne Änderung an Domain- oder Anwendungslogik angebunden werden können. Der komplette Quellcode wird nicht committet.
 
 </details>
 

@@ -9,12 +9,12 @@
 ### 업데이트 안내
 
 - `anc self update` 실행 시 TTY가 없는 환경에서도 설치된 AI 도구의 플러그인·훅을 자동으로 동기화합니다.
-- 기존 `0.9.x`(`sqldump-6`) 및 `0.8.x`(`sqldump-5`) 위키는 별도 마이그레이션 없이 그대로 호환됩니다.
+- 기존 `0.9.x`(`sqldump-6`) 및 `0.8.x`(`sqldump-5`) 위키는 별도 마이그레이션 없이 그대로 호환됩니다. `0.8.x`에서 `0.9.x`로 바로 올린 뒤 옮기지 않은(`sqldump-5`) 위키는 질문(`anc query`/`anc answer`)은 바로 되지만, `anc check` 전에는 `anc build --kb <dir>`를 한 번 실행해 로컬 SQLite 스키마를 맞춰야 합니다 ([#476](https://github.com/ko-itbuddy/anchorwiki/issues/476)).
 
 ### 더한 것
 
 - **키워드 자동화 (`anc words --auto`, `anc update` 연결):** `keyword-chooser.toml`에 `auto_cli`(`codex` 또는 `agy`)와 선택적 `auto_model`을 설정하면 `anc words --auto [--cli codex|agy] [--model M]` 및 `anc update`가 대기 중인 낱말의 키워드 분류·새 키워드 제안·독립 검토를 자동으로 이어 갑니다. 기본값은 공개 위키만 허용하며, 명시적 `--cli`를 포함한 모든 호출에서 개인 비공개 위키는 `allow_private = true` 또는 `allow_kbs`로 명시적으로 켜야 하고 `deny_kbs`가 최우선으로 차단합니다. 자식 AI CLI에는 최소 환경변수 허용목록만 전달해 비밀 환경변수를 차단하며, 쓰기 권한을 여는 `--add-dir` 없이 읽기 전용 격리 실행(`codex`: `--sandbox read-only --skip-git-repo-check --ephemeral`, `agy`: `--sandbox`)만 사용합니다 ([#420](https://github.com/ko-itbuddy/anchorwiki/issues/420)).
-- **멀티 CLI 설치·업데이트·완전 삭제 안내 및 AI 복붙 프롬프트:** [README.md](README.md), [설치 가이드](docs/guide/install.md), [스킬·훅 동작과 실전 프롬프트 가이드](docs/guide/hooks-and-prompts.md)(영문: [README.en.md](docs/i18n/README.en.md), [install.md](docs/guide/en/install.md), [hooks-and-prompts.md](docs/guide/en/hooks-and-prompts.md))에 1줄 자동 설치·업데이트·완전 삭제 명령과 AI에게 그대로 붙여 넣는 프롬프트를 정리했습니다.
+- **전체 문서·다국어·랜딩·스킬 동기화 및 복붙 프롬프트:** [README.md](README.md), 다국어 README 5종([en](docs/i18n/README.en.md), [ja](docs/i18n/README.ja.md), [zh-CN](docs/i18n/README.zh-CN.md), [es](docs/i18n/README.es.md), [de](docs/i18n/README.de.md)), GitHub Pages 6개 언어 랜딩, [레퍼런스](docs/reference.md), [설계 문서](docs/design.md), [설치 가이드](docs/guide/install.md), [스킬·훅·프롬프트 가이드](docs/guide/hooks-and-prompts.md), [업데이트 가이드](docs/guide/update.md)(#476), [작업 일지 가이드](docs/work-log.md)(#472) 및 영문 가이드, `build-terms`·`refresh` 스킬 본문을 `0.9.2` 기능(`install.ps1`, `anc self update`/`uninstall`, `anc words --auto`, 분야·제외 필터, `0.8.x → 0.9.x` `anc build` 선행 안내)에 맞춰 전수 동기화했습니다 ([#476](https://github.com/ko-itbuddy/anchorwiki/issues/476)).
 
 ### 고친 것
 
@@ -30,12 +30,12 @@ Automates keyword choosing and independent review via read-only AI CLIs (`codex`
 #### Upgrading
 
 - `anc self update` now syncs installed AI tool plugins and hooks even without a TTY.
-- Existing `0.9.x` (`sqldump-6`) and `0.8.x` (`sqldump-5`) wikis remain compatible with no migration required.
+- Existing `0.9.x` (`sqldump-6`) and `0.8.x` (`sqldump-5`) wikis remain compatible with no migration required. After upgrading directly from `0.8.x` to `0.9.x` on an unmigrated (`sqldump-5`) wiki, `anc query`/`anc answer` work right away, while `anc check` requires running `anc build --kb <dir>` once to refresh the local SQLite schema ([#476](https://github.com/ko-itbuddy/anchorwiki/issues/476)).
 
 #### Added
 
 - **Automated keyword mapping (`anc words --auto` & `anc update`):** when `auto_cli` (`codex` or `agy`) and optional `auto_model` are configured in `keyword-chooser.toml`, `anc words --auto [--cli codex|agy] [--model M]` and `anc update` classify waiting words, propose new keywords, and run a separate independent review call. Public wikis only by default—including explicit `--cli` calls; personal private wikis require `allow_private = true` or `allow_kbs`, with `deny_kbs` always blocking first. Child AI CLIs receive only a minimal environment allowlist so unrelated secret variables are never forwarded, and run strictly read-only with zero `--add-dir` (`codex`: `--sandbox read-only --skip-git-repo-check --ephemeral`; `agy`: `--sandbox`) ([#420](https://github.com/ko-itbuddy/anchorwiki/issues/420)).
-- **Multi-CLI lifecycle commands & copy-paste AI prompts:** documented 1-line install, update, and clean uninstall commands plus copy-paste AI prompts in [README.md](README.md), [install.md](docs/guide/install.md), and [hooks-and-prompts.md](docs/guide/hooks-and-prompts.md) (English: [README.en.md](docs/i18n/README.en.md), [install.md](docs/guide/en/install.md), [hooks-and-prompts.md](docs/guide/en/hooks-and-prompts.md)).
+- **Full docs, i18n, landing & skill synchronization:** synced [README.md](README.md), all 5 translated READMEs ([en](docs/i18n/README.en.md), [ja](docs/i18n/README.ja.md), [zh-CN](docs/i18n/README.zh-CN.md), [es](docs/i18n/README.es.md), [de](docs/i18n/README.de.md)), 6-language GitHub Pages landings, [reference.md](docs/reference.md), [design.md](docs/design.md), [install.md](docs/guide/en/install.md), [hooks-and-prompts.md](docs/guide/en/hooks-and-prompts.md), [update.md](docs/guide/en/update.md) (#476), [work-log.md](docs/guide/en/work-log.md) (#472) and their Korean counterparts, plus `build-terms`/`refresh` skill bodies with `0.9.2` (`install.ps1`, `anc self update`/`uninstall`, `anc words --auto`, category/exclusion filters, and `0.8.x → 0.9.x` `anc build` before `anc check`) ([#476](https://github.com/ko-itbuddy/anchorwiki/issues/476)).
 
 #### Fixed
 

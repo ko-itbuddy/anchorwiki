@@ -37,7 +37,7 @@ The line is in the KB at once, so the next question finds it.
 - You can pass multiple lines at once; if any line is invalid, or holds an email address or a phone number, nothing is written.
 - You may edit daily files under `log/` (for example `2026-12-14.md`) directly in your editor; run `anc log index` afterwards.
 
-If the log folder sits inside a Git repository with a remote, every command stops until you confirm in a terminal, and `push_check` is installed automatically to block accidental pushes to public repositories.
+If the log folder sits inside a Git repository with a remote, every command stops until you confirm in a terminal, and `push_check` is installed automatically to block accidental pushes to public repositories. When no default log exists on this computer yet, running `anc log init --kb <dir>` makes that wiki the default log for every folder; to keep a git-backed log scoped to a single project folder instead, register it with `anc log apart add '<folder>' --name <name> --kb <dir>`.
 
 ## Line Format and Supported Keys
 

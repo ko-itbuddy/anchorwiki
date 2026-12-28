@@ -214,7 +214,11 @@ codex plugin add anchorwiki@anchorwiki-marketplace
 agy plugin install <plugin-folder>
 anc install parsers --yes"""
 
-_ONELINE_SNIPPET = "curl -fsSL https://raw.githubusercontent.com/ko-itbuddy/anchorwiki/main/install.sh | sh"
+_ONELINE_SNIPPET = """curl -fsSL https://raw.githubusercontent.com/ko-itbuddy/anchorwiki/main/install.sh | sh
+irm https://raw.githubusercontent.com/ko-itbuddy/anchorwiki/main/install.ps1 | iex
+anc install parsers --yes
+anc self update
+anc self uninstall --dry-run"""
 
 _CLONE_SNIPPET_KO = """git clone https://github.com/ko-itbuddy/anchorwiki.git
 cd anchorwiki
@@ -270,7 +274,7 @@ LANDINGS: dict[str, dict[str, Any]] = {
         "install_tabs": ("AI 플러그인 (권장)", "한 줄 CLI", "저장소 + 예제"),
         "install_notes": (
             ("Claude Code · Codex · Antigravity · Gemini CLI에서 어느 폴더에서나 바로 묻습니다. ", "플러그인 안내 →", "docs/guide/install.html#ai-플러그인으로-설치하기"),
-            ("macOS · Linux용 CLI. Windows는 git clone + uv를 사용하세요. ", "설치 안내 →", "docs/guide/install.html"),
+            ("macOS·Linux(install.sh)와 Windows PowerShell(install.ps1) 자동 설치로 CLI와 AI 플러그인·훅을 한 번에 설정하고 업데이트·깔끔 삭제합니다. ", "설치 안내 →", "docs/guide/install.html"),
             ("지어낸 쇼핑몰 예제로 AI 없이 5분 안에 실제 5단 근거 출력을 확인합니다. ", "5분 체험 →", "overview.html"),
         ),
         "flow_kicker": "Screen to Table Provenance",
@@ -332,7 +336,7 @@ LANDINGS: dict[str, dict[str, Any]] = {
         "install_tabs": ("AI Plugin (Recommended)", "One-line CLI", "Clone & Example"),
         "install_notes": (
             ("Ask from any project folder in Claude Code, Codex, Antigravity, or Gemini CLI. ", "Plugin guide →", "docs/guide/en/install.html#install-as-an-ai-plugin"),
-            ("CLI for macOS & Linux. On Windows, use git clone + uv. ", "Install guide →", "docs/guide/en/install.html"),
+            ("Auto-install CLI plus AI plugins and hooks on macOS/Linux (install.sh) and Windows PowerShell (install.ps1), with one-command update and clean uninstall. ", "Install guide →", "docs/guide/en/install.html"),
             ("Try the built-in shop example in 5 minutes with zero AI calls. ", "Overview →", "en/overview.html"),
         ),
         "flow_kicker": "Screen to Table Provenance",
@@ -394,7 +398,7 @@ LANDINGS: dict[str, dict[str, Any]] = {
         "install_tabs": ("AI プラグイン（推奨）", "1 行 CLI", "Clone・サンプル"),
         "install_notes": (
             ("Claude Code / Codex / Antigravity / Gemini CLI でどのフォルダーからでも質問できます。", "プラグイン案内 (EN) →", "docs/guide/en/install.html#install-as-an-ai-plugin"),
-            ("macOS / Linux 用 CLI。Windows は git clone + uv。", "インストール (EN) →", "docs/guide/en/install.html"),
+            ("macOS / Linux (install.sh) と Windows PowerShell (install.ps1) で CLI と AI プラグイン・フックを一括設定し、更新・クリーン削除も 1 行で行えます。", "インストール (EN) →", "docs/guide/en/install.html"),
             ("AI なしで内蔵ショップサンプルを 5 分で試せます。", "日本語 README →", "docs/i18n/README.ja.html"),
         ),
         "flow_kicker": "Screen to Table Provenance",
@@ -456,7 +460,7 @@ LANDINGS: dict[str, dict[str, Any]] = {
         "install_tabs": ("AI 插件（推荐）", "一行 CLI", "克隆与示例"),
         "install_notes": (
             ("在 Claude Code、Codex、Antigravity、Gemini CLI 的任意项目目录直接提问。", "插件指南 (EN) →", "docs/guide/en/install.html#install-as-an-ai-plugin"),
-            ("macOS / Linux CLI；Windows 请用 git clone + uv。", "安装指南 (EN) →", "docs/guide/en/install.html"),
+            ("在 macOS/Linux (install.sh) 与 Windows PowerShell (install.ps1) 一键安装 CLI 与 AI 插件·钩子，并支持统一更新和干净卸载。", "安装指南 (EN) →", "docs/guide/en/install.html"),
             ("无需 AI，5 分钟体验内置商城示例。", "简体中文 README →", "docs/i18n/README.zh-CN.html"),
         ),
         "flow_kicker": "Screen to Table Provenance",
@@ -518,7 +522,7 @@ LANDINGS: dict[str, dict[str, Any]] = {
         "install_tabs": ("Plugin de IA (Rec.)", "CLI 1 línea", "Clonar + Ejemplo"),
         "install_notes": (
             ("Pregunta desde cualquier carpeta en Claude Code, Codex, Antigravity o Gemini CLI.", "Guía plugin (EN) →", "docs/guide/en/install.html#install-as-an-ai-plugin"),
-            ("CLI para macOS y Linux. En Windows usa git clone + uv.", "Instalación (EN) →", "docs/guide/en/install.html"),
+            ("Instalación automática de CLI, plugins y hooks en macOS/Linux (install.sh) y Windows PowerShell (install.ps1), con actualización y desinstalación limpia.", "Instalación (EN) →", "docs/guide/en/install.html"),
             ("Prueba el ejemplo sin IA en 5 minutos.", "README en español →", "docs/i18n/README.es.html"),
         ),
         "flow_kicker": "Screen to Table Provenance",
@@ -580,7 +584,7 @@ LANDINGS: dict[str, dict[str, Any]] = {
         "install_tabs": ("KI-Plugin (Empf.)", "1-Zeilen-CLI", "Clone & Beispiel"),
         "install_notes": (
             ("Aus jedem Projektordner in Claude Code, Codex, Antigravity oder Gemini CLI fragen.", "Plugin-Anleitung (EN) →", "docs/guide/en/install.html#install-as-an-ai-plugin"),
-            ("CLI für macOS & Linux. Windows nutzt git clone + uv.", "Installation (EN) →", "docs/guide/en/install.html"),
+            ("Auto-Installation von CLI, Plugins und Hooks unter macOS/Linux (install.sh) und Windows PowerShell (install.ps1), samt Update und sauberer Deinstallation.", "Installation (EN) →", "docs/guide/en/install.html"),
             ("Beispiel-Shop in 5 Min. ohne KI testen.", "Deutsches README →", "docs/i18n/README.de.html"),
         ),
         "flow_kicker": "Screen to Table Provenance",

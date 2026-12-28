@@ -6,11 +6,41 @@
 
 AI 智能体每次重置或压缩对话都会忘记昨天的决定，把相似名称猜成错误关联，并在重复踩坑中整夜烧掉令牌。人工维护的 Wiki 改完代码第二天就过时，而云端 AI 代码 Wiki 又难以放心上传私有仓库。
 
-**AnchorWiki** 是一个 **100% 本地运行的 KAG（知识增强生成）知识库（防幻觉锚定）：通过静态分析打通多仓库代码、政策文档、工单、界面与工作日志，并把每个回答钉死在 `文件:行号` 与提交哈希上**。无需服务器、向量数据库或额外 API 密钥，未验证的内容统一标记为 `미확인`（未确认）。
+**AnchorWiki** 是一个 **100% 本地运行的 KAG（知识增强生成）知识库（防幻觉锚定）：通过静态分析打通多仓库代码、政策文档、工单、界面与工作日志，并把每个回答钉死在 `文件:行号` 与提交哈希上**。无需服务器、向量数据库或必需 API 密钥（可选的低成本 Jev 分类器默认仅对公开 Wiki 启用；个人私有 Wiki 需用户显式开启，企业 Wiki 可通过 `deny_kbs` 最高优先级拦截）。未验证的内容统一标记为 `미확인`（未确认）。
 
-## 60 秒上手 — 安装 AI 插件（推荐）
+## 60 秒上手 — 自动安装 · 更新 · 干净卸载（Claude Code · Codex · Antigravity）
 
-无需把 AnchorWiki 克隆到每个项目里。装好插件后，可以在任意项目文件夹用自然语言提问、记录教训并追踪改动影响。
+执行一行安装命令即可同时安装 `anc` CLI，并自动检测本机已初始化的 **Claude Code（`claude`）、Codex CLI（`codex`）、Antigravity（`agy`）**，一次性配置 **14 个技能 · 5 个钩子 · 子代理 · 指令文件**（Codex 首次安装后需在 `/hooks` 中批准一次，然后重启各 AI 工具）。
+
+```sh
+# macOS / Linux 自动安装（CLI + Claude Code · Codex · Antigravity 插件·技能·钩子）
+curl -fsSL https://raw.githubusercontent.com/ko-itbuddy/anchorwiki/main/install.sh | sh
+
+# Windows (PowerShell) 自动安装
+irm https://raw.githubusercontent.com/ko-itbuddy/anchorwiki/main/install.ps1 | iex
+
+# 一次性准备解析器依赖
+anc install parsers --yes
+```
+
+安装后可用以下三条命令统一管理所有 AI 工具的插件、技能与钩子：
+
+```sh
+anc self plugins --yes        # 检测并同步 claude·codex·agy 的插件·技能·钩子
+anc self update               # 一次性更新 CLI + 全部 AI 工具插件·钩子·Wiki pre-push 钩子
+anc self uninstall --dry-run  # 预览将删除的程序·插件·钩子与保留的 Wiki(KB)·日志·GitHub 数据（加 --yes 删除）
+```
+
+**直接复制发给 AI**
+
+| 目标 | 发送给 AI 的指令 |
+|---|---|
+| **自动安装与配置** | `macOS/Linux 执行 "curl -fsSL https://raw.githubusercontent.com/ko-itbuddy/anchorwiki/main/install.sh \| sh"，Windows 执行 "irm https://raw.githubusercontent.com/ko-itbuddy/anchorwiki/main/install.ps1 \| iex"，自动配置 AnchorWiki 与 Claude Code、Codex、Antigravity 的插件、技能与钩子，然后执行 "anc install parsers --yes" 与 "anc doctor --no-lsp" 并汇报结果。` |
+| **全部更新** | `执行 "anc self update" 和 "anc doctor --no-lsp"，把 AnchorWiki 与所有已安装 AI 工具（Claude Code、Codex、Antigravity）的插件、技能与钩子更新到最新版本，并汇报退出码。` |
+| **干净卸载** | `先执行 "anc self uninstall --dry-run" 列出将被删除的程序·插件·钩子以及保留的 Wiki(KB)·工作日志·GitHub 数据，等我确认后再执行 "anc self uninstall --yes" 干净卸载。` |
+
+<details>
+<summary><b>仅手动逐个安装插件</b></summary>
 
 ```sh
 # Claude Code
@@ -24,12 +54,11 @@ codex plugin add anchorwiki@anchorwiki-marketplace
 # Antigravity (agy) / Gemini CLI（解压后的目录路径）
 agy plugin install <folder>
 gemini extensions install <folder>
-
-# 一次性准备解析器依赖
-anc install parsers --yes
 ```
 
-详见 [AI 插件安装指南（英文）](../guide/en/install.md#install-as-an-ai-plugin)。
+</details>
+
+详见 [安装·更新·卸载指南（英文）](../guide/en/install.md#install-as-an-ai-plugin) 与 [钩子·技能与提示词指南（英文）](../guide/en/hooks-and-prompts.md)。
 
 **两种使用方式**
 
@@ -39,18 +68,6 @@ anc install parsers --yes
 | 插件 | 在当前工作文件夹照常启动 AI 工具 | 在自己的代码中工作，同时向 Wiki 提问或做记录时 |
 
 协作会话的说明见[在 AnchorWiki 文件夹中打开 AI 工具（英文）](../guide/en/open-ai.md)。
-
-**一行 CLI 安装（macOS / Linux）**
-
-```sh
-curl -fsSL https://raw.githubusercontent.com/ko-itbuddy/anchorwiki/main/install.sh | sh
-```
-
-Windows 暂用 `git clone` + `uv`。也可以直接复制下面这段话让 AI 帮你安装：
-
-```text
-请将 https://github.com/ko-itbuddy/anchorwiki clone 到当前目录，运行 `uv run scripts/install.py --verify`，并用简体中文汇报验证结果。
-```
 
 <details>
 <summary><b>不用 AI，5 分钟体验内置商城示例</b></summary>
@@ -72,6 +89,7 @@ uv run scripts/answer.py --kb examples/shop/kb "환불 가능 기간은 어디�
 anc answer "check_refund_window 지우면 어디가 깨져?"
 anc answer "orders 테이블 바꾸면 뭐 봐야 해?"
 anc map --follow orders.receiver_name
+anc answer "orders.receiver_name 이 비면 어디서 문제가 돼?"
 anc answer --every-kb "환불 규정이 뭐야?"
 anc link add rule.refund_api team-docs rule.refund_policy --rel refers_to
 ```
@@ -81,6 +99,8 @@ anc link add rule.refund_api team-docs rule.refund_policy --rel refers_to
 - **拒绝猜测 & SHA-256 变更隔离（`4b`):** 绝不因名字相似乱连，未连通处保留为 `gap`；原文变更时零 AI 调用进行静态漂移检测并把新旧内容并排展示。
 - **跨 Wiki 链接（`anc link`):** 不复制对方原文，只通过稳定 `kb.id` 记录 `refers_to`/`same_as`，由 `C20_links` 监控 `same`/`changed`/`gone`/`unchecked`。兼容 GitHub、GitLab 及私有 Git，同名冲突用 `--as` 区分。
 - **外部连接器与隐私边界：** 支持 Figma、Confluence、Jira。程序本体不外发代码；仅在通过 AI 代理提问时，所读内容按该 AI 产品条款发送。
+- **可选关键词分类与自动化（Jev / `anc words --auto`，默认关闭）：** 索引、查询、影响追踪、变更检测与检查全部无需 API 密钥本地完成。`use = "jev"`（`anc words --ask`）及只读 AI CLI 自动化（`auto_cli = "codex" | "agy"`，`anc words --auto`）默认仅允许**公开（`public`）Wiki**；个人私有 Wiki 需在受保护的 `keyword-chooser.toml` 中显式设置 `allow_private = true` 或 `allow_kbs`，`deny_kbs` 始终最优先拦截（详见 [Jev 分类器（韩文）](../reference.md#선택형-키워드-분류기-jev)）。
+- **分类与排除筛选、实时状态、干净卸载：** `anc query` / `anc answer` 支持 `--category`/`--only`、`--exclude-category`、`--exclude-source`；插件钩子显示 `SessionStart` 横幅及 `anc`/`kb-*` 运行状态与耗时；`anc self uninstall --dry-run` 绝不删除 Wiki、工作日志或 GitHub 数据。
 
 ## 核心 2 · 防止整夜走错路的自我进化闭环（`anc log`）
 
@@ -137,7 +157,7 @@ anc log share <id> --to @team-lessons
 - **退出码 `4`：** 无法确认远程仓库最新状态，已安全中止（见 [首次打开文件夹](../reference.md#처음-여는-폴더와-받은-kb)）。
 - **`UnknownIssuer`：** 企业代理环境请加 `UV_SYSTEM_CERTS=1`，解析器加 `--system-certificates`，语言服务器设 `SSL_CERT_FILE` / `NODE_EXTRA_CA_CERTS`。
 - **Windows PowerShell 乱码：** 先运行 `[Console]::OutputEncoding = [Text.Encoding]::UTF8`。
-- **存储方式：** Git 保存分片 `dumps/*.sql` 文本，每台机器本地重建 SQLite `kb.db`，源码全文不入 Git。
+- **存储方式：** Git 保存分片 `dumps/*.sql`（`sqldump-6`，零 JSON 列）文本，每台机器本地重建 SQLite `kb.db`。所有读写均经六边形 `StorePort`，无需修改领域与应用层即可接入外部 RDBMS 适配器；源码全文不入 Git。
 
 </details>
 

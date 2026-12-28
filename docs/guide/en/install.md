@@ -2,7 +2,7 @@
 
 ## Install as an AI plugin
 
-This is the recommended way to use AnchorWiki. Install the plugin once in your AI agent, and you can ask grounded questions and keep work logs/lessons from any project folder without cloning AnchorWiki into every repo. You need Git and uv (or Python 3.11+ without uv); the first run fetches the parser packages once (~5 MB).
+This is the recommended way to use AnchorWiki. Running the [one-line installer](#install-with-one-line-cli) (`install.sh` on macOS/Linux, `install.ps1` on Windows) or `anc self plugins --yes` automatically configures plugins, skills, and hooks for detected `claude`, `codex`, and `agy` homes in one shot—the commands below are only for manual per-CLI installation. Install the plugin once in your AI agent, and you can ask grounded questions and keep work logs/lessons from any project folder without cloning AnchorWiki into every repo. You need Git and uv (or Python 3.11+ without uv); the first run fetches the parser packages once (~5 MB).
 
 ```sh
 # Claude Code
