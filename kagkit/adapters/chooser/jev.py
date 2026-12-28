@@ -154,7 +154,7 @@ def cli_chooser_of_this_user(
     if chosen:
         if chosen not in ("codex", "agy"):
             return None, f"unsupported keyword CLI {chosen!r}"
-        who = f"--cli {chosen}"
+        who = f"CLI {chosen!r} was asked for"
     else:
         if cfg is None:
             return None, ""
