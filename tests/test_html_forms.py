@@ -50,6 +50,8 @@ class HtmlFormReaderTest(unittest.TestCase):
             ("th.html", '<form th:action="@{/save}" method="post"><button>Save</button></form>', "dynamic_url"),
             ("th-data.html", '<form data-th-action="@{/save}" method="post"></form>', "dynamic_url"),
             ("ng.html", '<form [action]="saveUrl" method="post"></form>', "dynamic_url"),
+            ("proto.html", '<form action="//api.example/orders" method="post"></form>', "dynamic_url"),
+            ("override.html", '<form method="dialog"><button formaction="/save" formmethod="post">Save</button></form>', "dynamic_url"),
             ("a.blade.php", '<form action="{{ route(\'orders.store\') }}" method="post"></form>', "dynamic_url"),
             ("b.blade.php", '<form action="<?php echo $u; ?>" method="post"></form>', "dynamic_url"),
             ("c.html", '<form action="save" method="post"></form>', "relative_url"),
@@ -57,9 +59,12 @@ class HtmlFormReaderTest(unittest.TestCase):
             ("empty.html", '<form action="" method="post"><input name="q"></form>', "relative_url"),
             ("frag.html", '<form action="#result" method="post"><input name="q"></form>', "relative_url"),
             ("onsub_true.html", '<form method="post" onsubmit="return true"><input name="q"></form>', "relative_url"),
+            ("onsub_comment.html", '<form method="post" onsubmit="/* event.preventDefault(); */ return true"><input name="q"></form>', "relative_url"),
+            ("onsub_false.html", '<form method="post" onsubmit="send(); return false;"><input name="q"></form>', "relative_url"),
             ("onsub_fn.html", '<form method="post" onsubmit="return validate()"><input name="q"></form>', "relative_url"),
             ("vue_sub.vue", '<template><form method="post" @submit="logAttempt"><input name="q"></form></template>', "relative_url"),
             ("d.vue", '<template><form action="/api/orders" :method="m"></form></template>', "dynamic_method"),
+            ("th-method.html", '<form action="/api/orders" th:method="${m}"></form>', "dynamic_method"),
         )
         reader = HtmlFormReader()
         for path, code, reason in cases:
@@ -72,8 +77,7 @@ class HtmlFormReaderTest(unittest.TestCase):
     def test_non_request_forms_are_ignored(self) -> None:
         files = {
             "a.vue": '<template><form @submit.prevent="save"></form><form v-on:submit.stop.prevent="save"></form></template>',
-            "b.html": '<form action="javascript:void(0)"></form><form method="dialog"></form><form (ngSubmit)="save()"></form><form-group></form-group><!-- <form action="/x"> -->',
-            "c.html": '<form action="#top" onsubmit="send(); return false;"></form><form action="" onsubmit="event.preventDefault(); send()"></form>',
+            "b.html": '<form action="javascript:void(0)"></form><form method="dialog"></form><form-group></form-group><!-- <form action="/x"> -->',
         }
         self.assertEqual(self.read(files), ([], []))
         self.assertEqual(HtmlFormReader().count_sites(files), 0)

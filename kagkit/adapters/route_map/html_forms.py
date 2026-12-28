@@ -20,6 +20,11 @@ _VERBS = frozenset(("GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"))
 _SPOOFED = frozenset(("PUT", "PATCH", "DELETE"))
 _DYNAMIC_MARKS = ("{{", "{!!", "<?", "${", "@route(")
 _DYNAMIC_ACTION_ATTRS = frozenset((":action", "v-bind:action", "th:action", "data-th-action", "[action]"))
+_DYNAMIC_METHOD_ATTRS = frozenset((":method", "v-bind:method", "th:method", "data-th-method", "[method]"))
+_SUBMIT_OVERRIDE_ATTRS = frozenset((
+    "formaction", ":formaction", "v-bind:formaction", "th:formaction", "data-th-formaction", "[formaction]",
+    "formmethod", ":formmethod", "v-bind:formmethod", "th:formmethod", "data-th-formmethod", "[formmethod]",
+))
 _METHOD_MARKS = ("{{", "{!!", "<?", "${")
 
 
@@ -58,7 +63,7 @@ def _split_action(raw: str) -> tuple[str, Path] | str:
         return "ignore"
     if not cleaned or cleaned.startswith("#"):
         return "relative"
-    if any(mark in cleaned for mark in _DYNAMIC_MARKS):
+    if any(mark in cleaned for mark in _DYNAMIC_MARKS) or cleaned.startswith("//"):
         return "dynamic"
     for sep in ("#", "?"):
         cleaned = cleaned.split(sep, 1)[0]
@@ -73,48 +78,42 @@ def _split_action(raw: str) -> tuple[str, Path] | str:
     return "relative"
 
 
-def _unconditional_prevent_in_js(handler: str) -> bool:
-    """True only when an inline submit handler provably prevents native browser submission."""
-    low = handler.strip().lower()
-    if not low:
+def _has_submit_override(form: Node) -> bool:
+    """Whether any descendant `<button>` or `<input>` overrides `formaction` or `formmethod`."""
+    for child in (n for n in walk(form) if n.type == "element"):
+        tag, child_attrs = _tag(child)
+        if tag in ("button", "input") and any(attr in child_attrs for attr in _SUBMIT_OVERRIDE_ATTRS):
+            return True
+    return False
+
+
+def _has_vue_prevent(file_path: str, attrs: dict[str, str]) -> bool:
+    """True only in `.vue` templates when Vue's `.prevent` modifier guarantees `event.preventDefault()`."""
+    if not file_path.lower().endswith(".vue"):
         return False
-    if ".preventdefault(" in low and not any(tok in low for tok in ("if ", "if(", "?", "&&", "||")):
-        return True
-    if any(tok in low for tok in ("if ", "if(", "?", "&&", "||")):
-        return False
-    stmts = [s.strip() for s in low.split(";") if s.strip()]
-    return bool(stmts) and stmts[-1] == "return false"
+    return any(
+        (key.startswith("@submit.") or key.startswith("v-on:submit.")) and "prevent" in key.split(".")[1:]
+        for key in attrs
+    )
 
 
-def _has_client_prevented_submit(attrs: dict[str, str]) -> bool:
-    """Whether a form explicitly prevents native browser HTTP submission (`@submit.prevent`, `(ngSubmit)`, `return false`)."""
-    if "(ngsubmit)" in attrs:
-        return True
-    for key, val in attrs.items():
-        for prefix in ("@submit", "v-on:submit"):
-            if key == prefix or key.startswith(f"{prefix}."):
-                mods = key.split(".")[1:]
-                if "prevent" in mods or _unconditional_prevent_in_js(val):
-                    return True
-    return _unconditional_prevent_in_js(attrs.get("onsubmit", ""))
-
-
-def _classify_form(attrs: dict[str, str]) -> str:
+def _classify_form(file_path: str, form: Node, attrs: dict[str, str]) -> str:
     """Classify a `<form>` element as `'ignore'`, `'dynamic'`, `'same_page'`, or `'action'`."""
-    if attrs.get("method", "").strip().lower() == "dialog":
-        return "ignore"
     if any(attr in attrs for attr in _DYNAMIC_ACTION_ATTRS):
         return "dynamic"
-    prevented = _has_client_prevented_submit(attrs)
+    has_override = _has_submit_override(form)
+    if attrs.get("method", "").strip().lower() == "dialog":
+        return "dynamic" if has_override else "ignore"
+    prevented = _has_vue_prevent(file_path, attrs)
     raw_action = attrs.get("action")
     if raw_action is not None:
         cleaned = raw_action.strip()
         if cleaned.lower().startswith("javascript:"):
-            return "ignore"
+            return "dynamic" if has_override else "ignore"
         if cleaned and not cleaned.startswith("#"):
-            return "action"
-        return "ignore" if prevented else "same_page"
-    return "ignore" if prevented else "same_page"
+            return "dynamic" if has_override else "action"
+        return "ignore" if (prevented and not has_override) else ("dynamic" if has_override else "same_page")
+    return "ignore" if (prevented and not has_override) else ("dynamic" if has_override else "same_page")
 
 
 def _blade_method_override(raw_form: str) -> str:
@@ -146,7 +145,7 @@ def _hidden_method_override(form: Node) -> str:
 
 def _resolve_verb(form: Node, attrs: dict[str, str]) -> str | None:
     """Return resolved HTTP verb, or None when the form declares a dynamic/unknown method."""
-    if ":method" in attrs or "v-bind:method" in attrs:
+    if any(attr in attrs for attr in _DYNAMIC_METHOD_ATTRS):
         return None
     raw_method = attrs.get("method")
     if raw_method is None:
@@ -180,7 +179,7 @@ class HtmlFormReader:
                 continue
             for element in _elements(file_path, source):
                 tag, attrs = _tag(element)
-                if tag == "form" and _classify_form(attrs) != "ignore":
+                if tag == "form" and _classify_form(file_path, element, attrs) != "ignore":
                     total += 1
         return total
 
@@ -201,7 +200,7 @@ class HtmlFormReader:
     def _handle_form(result: ReadResult, repo: str, file_path: str, form: Node) -> None:
         _, attrs = _tag(form)
         start, end = lines(form)
-        kind = _classify_form(attrs)
+        kind = _classify_form(file_path, form, attrs)
         if kind == "ignore":
             return
         if kind == "dynamic":

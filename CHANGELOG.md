@@ -13,7 +13,7 @@
 
 ### 고친 것
 
-- **Thymeleaf `th:action`·`action` 누락 `<form>` 빈 곳 기록 및 비요청 폼 소스 실패 방지:** `th:action`, `data-th-action`, `[action]`은 `url-dynamic`(`dynamic_url`), `action`이 없거나 빈(`action=""`), `action="#..."`(동일 페이지 HTTP 제출), `.prevent` 없는 `@submit`, 무조건적 기본 제출 방지가 없는 `onsubmit` 폼은 `url-dynamic`(`relative_url`) 빈 곳으로 `file:line`과 함께 기록합니다. `action="javascript:..."`, `method="dialog"`, `@submit.prevent`/`v-on:submit.prevent`, `(ngSubmit)`, 무조건적 `return false`/`preventDefault()`가 있는 `onsubmit` 비요청 폼과 주석·`<script>` 문자열·`<form-group>` 태그는 `count_sites`에서 제외해, 해당 폼만 있는 소스가 `"text search finds 1 call sites, none was read"`로 실패하지 않도록 고쳤습니다 ([#479](https://github.com/ko-itbuddy/anchorwiki/issues/479)).
+- **Thymeleaf `th:action`·`action` 누락 `<form>` 빈 곳 기록 및 비요청 폼 소스 실패 방지:** `th:action`, `data-th-action`, `[action]`, 프로토콜 상대 `action="//..."`, `<button>`/`<input>`에 `formaction`/`formmethod` 덮어쓰기가 있는 폼은 `url-dynamic`(`dynamic_url`), `th:method`·`data-th-method`·`[method]`는 `url-dynamic`(`dynamic_method`), `action`이 없거나 빈(`action=""`), `action="#..."`, 인라인 `onsubmit` 폼, `.prevent` 없는 `@submit` 폼은 `url-dynamic`(`relative_url`) 빈 곳으로 `file:line`과 함께 기록합니다. 임의의 인라인 JS 문자열을 추측하지 않고 문법으로 비제출이 보장되는 `action="javascript:..."`, `method="dialog"`, `.vue`의 `@submit.prevent`/`v-on:submit.prevent` 폼(버튼 `formaction`/`formmethod` 덮어쓰기 없음)과 주석·`<script>` 문자열·`<form-group>` 태그만 `count_sites`에서 제외해, 해당 폼만 있는 소스가 `"text search finds 1 call sites, none was read"`로 실패하지 않도록 고쳤습니다 ([#479](https://github.com/ko-itbuddy/anchorwiki/issues/479)).
 
 ### 0.9.3 in English
 
@@ -26,7 +26,7 @@ Fixes `HtmlFormReader` dropping Thymeleaf (`th:action`, `data-th-action`), Angul
 
 #### Fixed
 
-- **Record `th:action` and actionless `<form>` tags as gaps and stop non-HTTP forms from failing sources:** records `th:action`, `data-th-action`, and `[action]` as `url-dynamic` (`dynamic_url`) gaps and actionless/`action=""`, `action="#..."` (same-page HTTP submission), `@submit` without `.prevent`, and `onsubmit` without unconditional default prevention as `url-dynamic` (`relative_url`) gaps with exact `file:line`. Excludes `action="javascript:..."`, `method="dialog"`, `@submit.prevent`/`v-on:submit.prevent`, `(ngSubmit)`, `onsubmit` with unconditional `return false`/`preventDefault()`, comments, `<script>` strings, and non-form tags such as `<form-group>` from `count_sites` so single-form sources no longer fail with `"text search finds 1 call sites, none was read"` ([#479](https://github.com/ko-itbuddy/anchorwiki/issues/479)).
+- **Record `th:action` and actionless `<form>` tags as gaps and stop non-HTTP forms from failing sources:** records `th:action`, `data-th-action`, `[action]`, protocol-relative `action="//..."`, and forms with `<button>`/`<input>` `formaction`/`formmethod` overrides as `url-dynamic` (`dynamic_url`) gaps, `th:method`/`data-th-method`/`[method]` as `url-dynamic` (`dynamic_method`) gaps, and actionless/`action=""`, `action="#..."`, inline `onsubmit`, and unprevented `@submit` forms as `url-dynamic` (`relative_url`) gaps with exact `file:line`. Drops inline JS string heuristics and excludes only syntax-guaranteed non-HTTP forms (`action="javascript:..."`, `method="dialog"`, and `.vue` `@submit.prevent`/`v-on:submit.prevent` without button `formaction`/`formmethod` overrides), plus comments, `<script>` strings, and non-form tags such as `<form-group>`, from `count_sites` so single-form sources no longer fail with `"text search finds 1 call sites, none was read"` ([#479](https://github.com/ko-itbuddy/anchorwiki/issues/479)).
 
 ## 0.9.2
 
