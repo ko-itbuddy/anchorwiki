@@ -13,7 +13,7 @@
 
 ### 더한 것
 
-- **키워드 자동화 (`anc words --auto`, `anc update` 연결):** `keyword-chooser.toml`에 `auto_cli`(`codex` 또는 `agy`)와 선택적 `auto_model`을 설정하면 `anc words --auto [--cli codex|agy] [--model M]` 및 `anc update`가 대기 중인 낱말의 키워드 분류·새 키워드 제안·독립 검토를 자동으로 이어 갑니다. 기본값은 공개 위키만 허용하며, 개인 비공개 위키는 `allow_private = true` 또는 `allow_kbs`로 명시적으로 켜고, `deny_kbs`가 최우선으로 차단합니다. 쓰기 권한을 여는 `--add-dir` 없이 읽기 전용 격리 실행(`codex`: `--sandbox read-only --skip-git-repo-check --ephemeral`, `agy`: `--sandbox`)만 사용합니다 ([#420](https://github.com/ko-itbuddy/anchorwiki/issues/420)).
+- **키워드 자동화 (`anc words --auto`, `anc update` 연결):** `keyword-chooser.toml`에 `auto_cli`(`codex` 또는 `agy`)와 선택적 `auto_model`을 설정하면 `anc words --auto [--cli codex|agy] [--model M]` 및 `anc update`가 대기 중인 낱말의 키워드 분류·새 키워드 제안·독립 검토를 자동으로 이어 갑니다. 기본값은 공개 위키만 허용하며, 명시적 `--cli`를 포함한 모든 호출에서 개인 비공개 위키는 `allow_private = true` 또는 `allow_kbs`로 명시적으로 켜야 하고 `deny_kbs`가 최우선으로 차단합니다. 자식 AI CLI에는 최소 환경변수 허용목록만 전달해 비밀 환경변수를 차단하며, 쓰기 권한을 여는 `--add-dir` 없이 읽기 전용 격리 실행(`codex`: `--sandbox read-only --skip-git-repo-check --ephemeral`, `agy`: `--sandbox`)만 사용합니다 ([#420](https://github.com/ko-itbuddy/anchorwiki/issues/420)).
 - **멀티 CLI 설치·업데이트·완전 삭제 안내 및 AI 복붙 프롬프트:** [README.md](README.md), [설치 가이드](docs/guide/install.md), [스킬·훅 동작과 실전 프롬프트 가이드](docs/guide/hooks-and-prompts.md)(영문: [README.en.md](docs/i18n/README.en.md), [install.md](docs/guide/en/install.md), [hooks-and-prompts.md](docs/guide/en/hooks-and-prompts.md))에 1줄 자동 설치·업데이트·완전 삭제 명령과 AI에게 그대로 붙여 넣는 프롬프트를 정리했습니다.
 
 ### 고친 것
@@ -34,7 +34,7 @@ Automates keyword choosing and independent review via read-only AI CLIs (`codex`
 
 #### Added
 
-- **Automated keyword mapping (`anc words --auto` & `anc update`):** when `auto_cli` (`codex` or `agy`) and optional `auto_model` are configured in `keyword-chooser.toml`, `anc words --auto [--cli codex|agy] [--model M]` and `anc update` classify waiting words, propose new keywords, and run a separate independent review call. Public wikis only by default; personal private wikis require `allow_private = true` or `allow_kbs`, with `deny_kbs` always blocking first. Runs strictly read-only with zero `--add-dir` (`codex`: `--sandbox read-only --skip-git-repo-check --ephemeral`; `agy`: `--sandbox`) ([#420](https://github.com/ko-itbuddy/anchorwiki/issues/420)).
+- **Automated keyword mapping (`anc words --auto` & `anc update`):** when `auto_cli` (`codex` or `agy`) and optional `auto_model` are configured in `keyword-chooser.toml`, `anc words --auto [--cli codex|agy] [--model M]` and `anc update` classify waiting words, propose new keywords, and run a separate independent review call. Public wikis only by default—including explicit `--cli` calls; personal private wikis require `allow_private = true` or `allow_kbs`, with `deny_kbs` always blocking first. Child AI CLIs receive only a minimal environment allowlist so unrelated secret variables are never forwarded, and run strictly read-only with zero `--add-dir` (`codex`: `--sandbox read-only --skip-git-repo-check --ephemeral`; `agy`: `--sandbox`) ([#420](https://github.com/ko-itbuddy/anchorwiki/issues/420)).
 - **Multi-CLI lifecycle commands & copy-paste AI prompts:** documented 1-line install, update, and clean uninstall commands plus copy-paste AI prompts in [README.md](README.md), [install.md](docs/guide/install.md), and [hooks-and-prompts.md](docs/guide/hooks-and-prompts.md) (English: [README.en.md](docs/i18n/README.en.md), [install.md](docs/guide/en/install.md), [hooks-and-prompts.md](docs/guide/en/hooks-and-prompts.md)).
 
 #### Fixed

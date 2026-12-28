@@ -126,10 +126,27 @@ def cli_chooser_of_this_user(
     cfg, err = _read_chooser_cfg()
     if err:
         return None, err
+    allow_private = False
+    allow_kbs: tuple[str, ...] = ()
+    deny_kbs: tuple[str, ...] = ()
+    cfg_model = ""
     if cfg is not None:
-        deny_kbs = _string_list(cfg.get("deny_kbs"))
-        if deny_kbs is None:
+        raw_allow_private = cfg.get("allow_private", False)
+        if not isinstance(raw_allow_private, bool):
+            return None, f"{file} has an invalid allow_private value, so nothing was sent"
+        allow_private = raw_allow_private
+        parsed_allow = _string_list(cfg.get("allow_kbs"))
+        if parsed_allow is None:
+            return None, f"{file} has an invalid allow_kbs list, so nothing was sent"
+        allow_kbs = parsed_allow
+        parsed_deny = _string_list(cfg.get("deny_kbs"))
+        if parsed_deny is None:
             return None, f"{file} has an invalid deny_kbs list, so nothing was sent"
+        deny_kbs = parsed_deny
+        raw_model = cfg.get("auto_model", "")
+        if not isinstance(raw_model, str):
+            return None, f"{file} has an invalid auto_model value, so nothing was sent"
+        cfg_model = raw_model.strip()
         if deny_kbs and _matches(deny_kbs, (*names, *places)):
             return None, f"automated keyword CLI excluded by deny_kbs in {file}, so nothing was sent"
     chosen = explicit_cli.strip().lower()
@@ -137,29 +154,22 @@ def cli_chooser_of_this_user(
     if chosen:
         if chosen not in ("codex", "agy"):
             return None, f"unsupported keyword CLI {chosen!r}"
-        return (chosen, model), ""
-    if cfg is None:
-        return None, ""
-    raw_cli = cfg.get("auto_cli")
-    if raw_cli is None:
-        return None, ""
-    if not isinstance(raw_cli, str) or raw_cli.strip().lower() not in ("codex", "agy"):
-        return None, f"{file} has an invalid auto_cli value, so nothing was sent"
-    chosen = raw_cli.strip().lower()
-    raw_model = cfg.get("auto_model", "")
-    if not isinstance(raw_model, str):
-        return None, f"{file} has an invalid auto_model value, so nothing was sent"
-    model = model or raw_model.strip()
-    allow_private = cfg.get("allow_private", False)
-    if not isinstance(allow_private, bool):
-        return None, f"{file} has an invalid allow_private value, so nothing was sent"
-    allow_kbs = _string_list(cfg.get("allow_kbs"))
-    if allow_kbs is None:
-        return None, f"{file} has an invalid allow_kbs list, so nothing was sent"
+        who = f"--cli {chosen}"
+    else:
+        if cfg is None:
+            return None, ""
+        raw_cli = cfg.get("auto_cli")
+        if raw_cli is None:
+            return None, ""
+        if not isinstance(raw_cli, str) or raw_cli.strip().lower() not in ("codex", "agy"):
+            return None, f"{file} has an invalid auto_cli value, so nothing was sent"
+        chosen = raw_cli.strip().lower()
+        model = model or cfg_model
+        who = "auto_cli is set"
     if visibility() != PUBLIC and not (allow_private or (allow_kbs and _matches(allow_kbs, names))):
         return (
             None,
-            "auto_cli is set, but this knowledge base is not public "
+            f"{who}, but this knowledge base is not public "
             "(set allow_private = true or allow_kbs in keyword-chooser.toml to opt in), so nothing was sent",
         )
     return (chosen, model), ""

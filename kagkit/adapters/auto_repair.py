@@ -32,6 +32,67 @@ from kagkit.domain.shell_words import quoted
 
 _CONFIG_NAME = "auto-repair.toml"
 _RUNNING_ENV = "ANCHORWIKI_REPAIR_RUNNING"
+_SAFE_CLI_ENV_UPPER: frozenset[str] = frozenset({
+    "PATH",
+    "HOME",
+    "USER",
+    "LOGNAME",
+    "SHELL",
+    "TMPDIR",
+    "TEMP",
+    "TMP",
+    "LANG",
+    "LC_ALL",
+    "LC_CTYPE",
+    "TZ",
+    "TERM",
+    "COLORTERM",
+    "NO_COLOR",
+    "XDG_CONFIG_HOME",
+    "XDG_CACHE_HOME",
+    "XDG_DATA_HOME",
+    "XDG_RUNTIME_DIR",
+    "SSL_CERT_FILE",
+    "SSL_CERT_DIR",
+    "REQUESTS_CA_BUNDLE",
+    "NODE_EXTRA_CA_CERTS",
+    "HTTP_PROXY",
+    "HTTPS_PROXY",
+    "NO_PROXY",
+    "ALL_PROXY",
+    # Windows OS & user profile variables required for child CLIs to locate config/temp/system DLLs.
+    "SYSTEMROOT",
+    "WINDIR",
+    "SYSTEMDRIVE",
+    "COMSPEC",
+    "PATHEXT",
+    "USERPROFILE",
+    "HOMEDRIVE",
+    "HOMEPATH",
+    "APPDATA",
+    "LOCALAPPDATA",
+    "PROGRAMDATA",
+    "PROGRAMFILES",
+    "PROGRAMFILES(X86)",
+    "COMMONPROGRAMFILES",
+    "COMMONPROGRAMFILES(X86)",
+    "NUMBER_OF_PROCESSORS",
+    "PROCESSOR_ARCHITECTURE",
+    "OS",
+})
+_CLI_EXTRA_ENV_UPPER: dict[str, frozenset[str]] = {
+    "codex": frozenset({"CODEX_HOME"}),
+    "claude": frozenset({"CLAUDE_CONFIG_DIR"}),
+}
+
+
+def _minimal_cli_env(cli: str) -> dict[str, str]:
+    """Return a minimal allowlisted environment for child AI CLIs so secret vars never leak."""
+    allowed = _SAFE_CLI_ENV_UPPER | _CLI_EXTRA_ENV_UPPER.get(cli, frozenset())
+    env = {k: v for k, v in os.environ.items() if k.upper() in allowed}
+    env["PYTHONUTF8"] = "1"
+    env[_RUNNING_ENV] = "1"
+    return env
 # Only CLIs that can be strictly bound to path-scoped reads and `anc` gateway commands without bypass flags.
 # `codex` is excluded from `--repair` (`--add-dir` is writable; `--sandbox read-only` blocks `anc` writes).
 VALID_CLIS: tuple[str, ...] = ("claude",)
@@ -287,8 +348,8 @@ def ask_readonly_json(
     if _resolve_cli(chosen_cli, allowed=WORD_AUTO_CLIS) is None:
         raise RuntimeError(f"CLI {chosen_cli!r} is not on PATH")
     work_dir = (repo_root or Path(__file__).resolve().parents[2]).resolve()
-    chosen_model = model.strip() or _mid_tier_model(chosen_cli, work_dir)
-    child_env = {k: v for k, v in os.environ.items() if k != "TYPESAFE_API_KEY"} | {_RUNNING_ENV: "1"}
+    explicit_model = model.strip()
+    child_env = _minimal_cli_env(chosen_cli)
     run = runner or _default_runner
     with tempfile.TemporaryDirectory(prefix="anchorwiki-ro-") as empty_dir:
         if chosen_cli == "codex":
@@ -299,14 +360,14 @@ def ask_readonly_json(
                 "read-only",
                 "--skip-git-repo-check",
                 "--ephemeral",
-                "-m",
-                chosen_model,
+                *(["-m", explicit_model] if explicit_model else []),
                 "-C",
                 empty_dir,
                 "-",
             ]
             stdin_text = prompt
         else:
+            chosen_model = explicit_model or _mid_tier_model(chosen_cli, work_dir)
             argv = ["agy", "--sandbox", "--model", chosen_model, "-p", prompt]
             stdin_text = ""
         rc, out, err = run(argv, stdin_text, child_env, empty_dir, timeout)
@@ -403,7 +464,7 @@ def run_auto_repair(
     kb_resolved = Path(kb_dir).resolve()
     chosen_model = model.strip() or _mid_tier_model(chosen, work_dir)
     prompt = build_repair_prompt(kb_resolved, stale=stale, fillable_gaps=fillable_gaps, waiting_words=waiting_words)
-    child_env = {k: v for k, v in os.environ.items() if k != "TYPESAFE_API_KEY"} | {_RUNNING_ENV: "1"}
+    child_env = _minimal_cli_env(chosen)
     run = runner or _default_runner
     argv, stdin_text = _build_command(chosen, chosen_model, prompt, work_dir, kb_resolved, source_roots)
     rc, out, err = run(argv, stdin_text, child_env, str(work_dir), timeout)

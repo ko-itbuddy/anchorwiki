@@ -101,20 +101,35 @@ class AutoRepairTest(unittest.TestCase):
             return 0, "done\n```json\n{\"choices\": [], \"new\": []}\n```\n", ""
 
         with (
-            mock.patch.dict(os.environ, {"TYPESAFE_API_KEY": "fake-key-for-test"}),
+            mock.patch.dict(
+                os.environ,
+                {
+                    "TYPESAFE_API_KEY": "fake-key-for-test",
+                    "AWS_SECRET_ACCESS_KEY": "fake-aws-for-test",
+                    "GITHUB_TOKEN": "fake-gh-for-test",
+                },
+            ),
             mock.patch.object(auto_repair, "on_path", side_effect=lambda name: f"/usr/bin/{name}"),
         ):
             parsed = auto_repair.ask_readonly_json("codex", "hi", runner=fake_runner)
             self.assertEqual(parsed, {"choices": [], "new": []})
             self.assertEqual(seen[0][0][:5], ["codex", "exec", "--sandbox", "read-only", "--skip-git-repo-check"])
             self.assertNotIn("--add-dir", seen[0][0])
-            self.assertNotIn("TYPESAFE_API_KEY", seen[0][2])
+            self.assertNotIn("-m", seen[0][0])
+            for secret in ("TYPESAFE_API_KEY", "AWS_SECRET_ACCESS_KEY", "GITHUB_TOKEN"):
+                self.assertNotIn(secret, seen[0][2])
+            self.assertEqual(seen[0][2].get("ANCHORWIKI_REPAIR_RUNNING"), "1")
+            auto_repair.ask_readonly_json("codex", "hi", model="gpt-6-sol", runner=fake_runner)
+            self.assertIn("-m", seen[1][0])
+            self.assertEqual(seen[1][0][seen[1][0].index("-m") + 1], "gpt-6-sol")
             parsed_agy = auto_repair.ask_readonly_json("agy", "hi-agy", runner=fake_runner)
             self.assertEqual(parsed_agy, {"choices": [], "new": []})
-            self.assertEqual(seen[1][0][:2], ["agy", "--sandbox"])
-            self.assertEqual(seen[1][0][-2:], ["-p", "hi-agy"])
-            self.assertEqual(seen[1][1], "")
-            self.assertNotIn("TYPESAFE_API_KEY", seen[1][2])
+            self.assertEqual(seen[2][0][:2], ["agy", "--sandbox"])
+            self.assertEqual(seen[2][0][-2:], ["-p", "hi-agy"])
+            self.assertEqual(seen[2][1], "")
+            for secret in ("TYPESAFE_API_KEY", "AWS_SECRET_ACCESS_KEY", "GITHUB_TOKEN"):
+                self.assertNotIn(secret, seen[2][2])
+            self.assertEqual(seen[2][2].get("ANCHORWIKI_REPAIR_RUNNING"), "1")
 
     def test_cli_chooser_enforces_opt_in_deny_kbs_and_types(self) -> None:
         from kagkit.adapters.chooser import jev
@@ -129,6 +144,13 @@ class AutoRepairTest(unittest.TestCase):
                 # use = "jev" without auto_cli must NOT silently pick a CLI from PATH
                 chosen, why = jev.cli_chooser_of_this_user(lambda: "public", names=("ok-wiki",))
                 self.assertEqual((chosen, why), (None, ""))
+                # explicit --cli is allowed on public wikis when not denied
+                chosen, why = jev.cli_chooser_of_this_user(lambda: "public", names=("ok-wiki",), explicit_cli="codex")
+                self.assertEqual((chosen, why), (("codex", ""), ""))
+                # explicit --cli MUST be refused on private wikis without opt-in (allow_private / allow_kbs)
+                chosen, why = jev.cli_chooser_of_this_user(lambda: "private", names=("ok-wiki",), explicit_cli="codex")
+                self.assertIsNone(chosen)
+                self.assertIn("not public", why)
                 # deny_kbs blocks both implicit and explicit CLI
                 chosen, why = jev.cli_chooser_of_this_user(lambda: "public", names=("my-corp-wiki",), explicit_cli="codex")
                 self.assertIsNone(chosen)
@@ -143,10 +165,17 @@ class AutoRepairTest(unittest.TestCase):
                 self.assertIsNone(chosen)
                 self.assertIn("auto_model", why)
                 # valid opt-in returns cli + model
-                cfg_file.write_text('auto_cli = "codex"\nauto_model = "gpt-5.1-codex-mini"\nallow_private = true\n', encoding="utf-8")
+                cfg_file.write_text('auto_cli = "codex"\nauto_model = "gpt-6-sol"\nallow_private = true\n', encoding="utf-8")
                 os.chmod(cfg_file, 0o600)
                 chosen, why = jev.cli_chooser_of_this_user(lambda: "private", names=("ok-wiki",))
-                self.assertEqual((chosen, why), (("codex", "gpt-5.1-codex-mini"), ""))
+                self.assertEqual((chosen, why), (("codex", "gpt-6-sol"), ""))
+            # missing config file still refuses explicit --cli on private wikis
+            missing_dir = Path(tmp) / "empty-settings"
+            missing_dir.mkdir(mode=0o700)
+            with mock.patch.object(jev, "settings_dir", return_value=missing_dir):
+                chosen, why = jev.cli_chooser_of_this_user(lambda: "private", names=("ok-wiki",), explicit_cli="codex")
+                self.assertIsNone(chosen)
+                self.assertIn("not public", why)
 
     def test_rejects_unbound_or_missing_cli_without_fallback(self) -> None:
         with self.assertRaises(ValueError):
