@@ -52,6 +52,9 @@ class HtmlFormReaderTest(unittest.TestCase):
             ("ng.html", '<form [action]="saveUrl" method="post"></form>', "dynamic_url"),
             ("proto.html", '<form action="//api.example/orders" method="post"></form>', "dynamic_url"),
             ("override.html", '<form method="dialog"><button formaction="/save" formmethod="post">Save</button></form>', "dynamic_url"),
+            ("ext_override.html", '<form id="f1" method="dialog"></form><button form="f1" formaction="/save" formmethod="post">Save</button>', "dynamic_url"),
+            ("dialog_dyn.vue", '<template><form method="dialog" :method="m"></form></template>', "relative_url"),
+            ("dialog_dyn_act.vue", '<template><form action="/api/orders" method="dialog" :method="m"></form></template>', "dynamic_method"),
             ("a.blade.php", '<form action="{{ route(\'orders.store\') }}" method="post"></form>', "dynamic_url"),
             ("b.blade.php", '<form action="<?php echo $u; ?>" method="post"></form>', "dynamic_url"),
             ("c.html", '<form action="save" method="post"></form>', "relative_url"),
@@ -76,11 +79,18 @@ class HtmlFormReaderTest(unittest.TestCase):
 
     def test_non_request_forms_are_ignored(self) -> None:
         files = {
-            "a.vue": '<template><form @submit.prevent="save"></form><form v-on:submit.stop.prevent="save"></form></template>',
+            "a.vue": '<template><form @submit.prevent="save"></form><form action="/api/orders" @submit.prevent="save"></form><form v-on:submit.stop.prevent="save"></form></template>',
             "b.html": '<form action="javascript:void(0)"></form><form method="dialog"></form><form-group></form-group><!-- <form action="/x"> -->',
         }
         self.assertEqual(self.read(files), ([], []))
         self.assertEqual(HtmlFormReader().count_sites(files), 0)
+
+    def test_deeply_nested_forms_scale_linearly(self) -> None:
+        reader = HtmlFormReader()
+        files = {"nested.html": '<form action="/x">' * 1600 + "</form>" * 1600}
+        self.assertEqual(reader.count_sites(files), 1600)
+        found = reader.read("web", files, MapConfig())
+        self.assertEqual((len(found.calls), len(found.gaps)), (1600, 0))
 
     def test_links_with_server_route(self) -> None:
         found = HtmlFormReader().read("web", {"edit.blade.php": '<form action="/api/orders" method="post"></form>'}, MapConfig())
