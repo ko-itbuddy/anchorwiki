@@ -118,6 +118,6 @@ match = [
 [impact-report]
 say = ["영향 지도 그려 줘", "화면 바뀜 보고서", "impact report"]
 match = [
-  "영향 지도", "영향 도면", "영향 보고서", "영향도 보고서", "화면 바뀜 보고", "전후 화면 비교",
+  "영향 지도 그려", "영향 지도 만들", "영향 지도", "영향 도면", "영향 보고서", "영향도 보고서", "화면 바뀜 보고", "전후 화면 비교",
   "impact report*", "impact map", "impact diagram", "screen change report*",
 ]

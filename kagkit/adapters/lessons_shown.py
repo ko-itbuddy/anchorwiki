@@ -10,7 +10,6 @@ from kagkit.adapters.ai_session import session_here
 from kagkit.adapters.cache._paths import default_cache_dir
 from kagkit.adapters.fs import LocalFS
 from kagkit.adapters.system.any_link import is_link
-from kagkit.adapters.vcs.trust import only_mine
 from kagkit.domain.lessons_shown import Shown, first_day, history_cell, read_shown, written
 
 
@@ -22,8 +21,6 @@ def _safe_shown_file() -> Path | None:
     file = shown_file()
     try:
         if is_link(file) or is_link(file.parent):
-            return None
-        if file.exists() and not (only_mine(file) and only_mine(file.parent)):
             return None
     except OSError:
         return None

@@ -906,7 +906,7 @@ def _allow_with_advisory(
         from lesson_support import tool_context
 
         if context := bounds.in_short_time(lambda: tool_context(agent, data, tool_name, tool_input, folder)):
-            sys.stdout.write(context + "\n")
+            sys.stdout.buffer.write(context.encode("utf-8") + b"\n")
             sys.stdout.flush()
             return 0
     except (Exception, bounds.Late):  # noqa: BLE001

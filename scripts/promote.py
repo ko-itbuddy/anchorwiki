@@ -49,27 +49,30 @@ def _preflight(ctx: KBContext, row_key: str) -> list[str]:
             code = CitedCode(ctx.fs, rows, ctx.pack, make_evidence_adapters(ctx.kb_dir)["code"], str(ctx.kb_dir))
             if problem := kept_call_problem(edge, evidence, evidence_by_key(rows), code):
                 problems.append(str(problem))
+        table, pk = parse_row_key(row_key)
+        target = rows.get(table, pk)
+        evidence_rows = [item for item in rows.table("evidence") if item["row_key"] == row_key]
+        reviews = [review for review in rows.table("review") if review["row_key"] == row_key]
+        refused_problem = (
+            _refused(row_key, reviews, compute_row_sha256(table, target, evidence_rows))
+            if target is not None else ""
+        )
+        if refused_problem:
+            problems.append(str(refused_problem))
         latest = latest_verdicts(rows).get(row_key)
         if latest is None or latest.get("verdict") != "pass":
-            problems.append(f"{row_key}: latest independent review verdict is not pass")
+            if not refused_problem:
+                problems.append(f"{row_key}: latest independent review verdict is not pass")
+        elif target is None:
+            problems.append(f"row not found: {row_key}")
         else:
-            table, pk = parse_row_key(row_key)
-            target = rows.get(table, pk)
-            evidence_rows = [item for item in rows.table("evidence") if item["row_key"] == row_key]
-            if target is None:
-                problems.append(f"row not found: {row_key}")
-            else:
-                if problem := hand_problem(rows, ctx.pack, table, target):
+            if problem := hand_problem(rows, ctx.pack, table, target):
+                problems.append(str(problem))
+            if row_key not in checked_by_person(rows):
+                if problem := import_problem(rows, ctx.pack, row_key) or why_no_ai(rows, table, target, evidence_rows):
                     problems.append(str(problem))
-                reviews = [review for review in rows.table("review") if review["row_key"] == row_key]
-                current_sha = compute_row_sha256(table, target, evidence_rows)
-                if problem := _refused(row_key, reviews, current_sha):
-                    problems.append(str(problem))
-                if row_key not in checked_by_person(rows):
-                    if problem := import_problem(rows, ctx.pack, row_key) or why_no_ai(rows, table, target, evidence_rows):
-                        problems.append(str(problem))
-                if problem := _unproven(table, row_key, evidence_rows, not evidence_rows and row_key in checked_by_person(rows)):
-                    problems.append(str(problem))
+            if problem := _unproven(table, row_key, evidence_rows, not evidence_rows and row_key in checked_by_person(rows)):
+                problems.append(str(problem))
     return problems
 
 

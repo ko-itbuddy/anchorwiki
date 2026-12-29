@@ -226,13 +226,27 @@ class TestLessonHooks(unittest.TestCase):
         self.assertEqual(lessons.lessons_for_tool("Edit", {"file_path": FILE}, str(self.project), "corrupt-log"), "")
 
     def test_revoked_trust_or_public_kb_silences_hook_reads(self) -> None:
+        from kagkit.adapters.vcs import trust as trust_mod
+
         kb = self.home / "log-kb"
         kb.mkdir()
-        (kb / "kb.toml").write_text('[kb]\nid = "log"\nname = "log"\nvisibility = "public"\n', encoding="utf-8")
+        kb_id = "0" * 32
+        private_toml = f'[kb]\nid = "{kb_id}"\nname = "log"\nvisibility = "private"\n'
+        public_toml = f'[kb]\nid = "{kb_id}"\nname = "log"\nvisibility = "public"\n'
+        (kb / "kb.toml").write_text(private_toml, encoding="utf-8")
+        trusted = self.config / "trusted-folders.txt"
+        trusted.write_text(
+            trust_mod._line(self.source.parent.resolve(), trust_mod.lesson_fact(kb.resolve())) + "\n",
+            encoding="utf-8",
+        )
+        trusted.chmod(0o600)
         entry = ListedFiles("lessons", str(self.source.parent), "shop", clones=(str(self.project / ".git"),))
         self.config_file.write_text(as_json(LessonList(kb=str(kb), files=(entry,))), encoding="utf-8")
+        self.assertIn(SENTENCE, lessons.lessons_for_tool("Edit", {"file_path": FILE}, str(self.project), "trusted-private"))
+        (kb / "kb.toml").write_text(public_toml, encoding="utf-8")
         self.assertEqual(lessons.lessons_for_tool("Edit", {"file_path": FILE}, str(self.project), "public-kb"), "")
-        (kb / "kb.toml").write_text('[kb]\nid = "log"\nname = "log"\nvisibility = "private"\n', encoding="utf-8")
+        (kb / "kb.toml").write_text(private_toml, encoding="utf-8")
+        trusted.unlink()
         self.assertEqual(lessons.lessons_for_tool("Edit", {"file_path": FILE}, str(self.project), "untrusted-kb"), "")
 
     def test_malformed_lesson_list_scalar_types_return_none(self) -> None:

@@ -78,7 +78,7 @@ class JevGate(unittest.TestCase):
         return code, out.getvalue(), err.getvalue()
 
     def answer(self, word: str) -> tuple[int, str, str]:
-        chooser = SimpleNamespace(new=[], readable=True, choose=lambda qs: [Answer(word, "refund", 1.0)])
+        chooser = SimpleNamespace(name="model", new=[], readable=True, choose=lambda qs: [Answer(word, "refund", 1.0)])
         with patch.object(words, "FileChooser", return_value=chooser):
             return self.command("--answers", "in-memory")
 
