@@ -52,8 +52,12 @@ class _Also(TypedDict, total=False):
     not_counted: str
 
 
-def _place(store: KnowledgeStore, gap: str) -> str:
-    rows = store.evidence(f"node:{gap}")
+def _places(store: KnowledgeStore, gaps: Collection[str]) -> dict[str, str]:
+    evidence = store.evidence_of([f"node:{gap}" for gap in gaps]) if gaps else {}
+    return {gap: _place(gap, evidence.get(f"node:{gap}", [])) for gap in gaps}
+
+
+def _place(gap: str, rows: Sequence[Mapping[str, Any]]) -> str:
     if not rows:
         return gap
     where = json.loads(rows[0]["locator_json"])
@@ -80,8 +84,8 @@ def _open_places(store: KnowledgeStore, rel: str, node: str, direction: str = IN
         else:
             meant = _may_mean(attrs, candidates, (node,))
         if meant:
-            places.add(_place(store, str(gap["id"])))
-    return sorted(places)
+            places.add(str(gap["id"]))
+    return sorted(set(_places(store, places).values()))
 
 
 class _Declared:
@@ -136,8 +140,8 @@ def _untied_places(store: KnowledgeStore, rel: str, one: Mapping[str, Any], dire
             candidates = json.loads(attrs.get("candidates") or "[]")
             holds = _rules_nothing_out(candidates) or meant in candidates or any(c in declared for c in candidates)
         if holds:
-            places.append(_place(store, str(gap["id"])))
-    return of, sorted(places)
+            places.append(str(gap["id"]))
+    return of, sorted(_places(store, places).values())
 
 
 def _open_tags(store: KnowledgeStore) -> tuple[int, list[str]]:
@@ -148,8 +152,8 @@ def _open_tags(store: KnowledgeStore) -> tuple[int, list[str]]:
     waits, places = 0, set()
     for gap in store.neighbours(sorted(found), depth=0)[0] if found else []:
         waits += int(json.loads(gap.get("attrs_json") or "{}").get("waits", 1))
-        places.add(_place(store, str(gap["id"])))
-    return waits, sorted(places)
+        places.add(str(gap["id"]))
+    return waits, sorted(set(_places(store, places).values()))
 
 
 def _open_calls(store: KnowledgeStore, node: str) -> tuple[int, list[str]]:
@@ -162,10 +166,10 @@ def _open_calls(store: KnowledgeStore, node: str) -> tuple[int, list[str]]:
         attrs = json.loads(gap.get("attrs_json") or "{}")
         if attrs.get("reason") == "call-unresolved":
             waits += int(attrs.get("waits", 1))
-            places.append(_place(store, str(gap["id"])))
+            places.append(str(gap["id"]))
         elif attrs.get("state") in (FILLED, NONE):
             waits -= int(attrs.get("waits", 1))
-    return (waits, sorted(places)) if waits > 0 else (0, [])
+    return (waits, sorted(_places(store, places).values())) if waits > 0 else (0, [])
 
 
 def unread_libraries(store: KnowledgeStore, types: Collection[str], sources: Collection[str]) -> tuple[str, ...]:
@@ -177,8 +181,10 @@ def unread_libraries(store: KnowledgeStore, types: Collection[str], sources: Col
         Condition("rel", "in", rels, (GAP,)), Condition("state", "=", (OPEN,), (GAP,)), Condition("reason", "=", ("library-unread",), (GAP,))))
     found = store.matching(where)
     said = []
-    for gap in store.neighbours(sorted(found), depth=0)[0] if found else []:
-        place = _place(store, str(gap["id"]))
+    gaps = store.neighbours(sorted(found), depth=0)[0] if found else []
+    places = _places(store, [str(gap["id"]) for gap in gaps])
+    for gap in gaps:
+        place = places[str(gap["id"])]
         if not sources or place.partition(":")[0] in sources:
             said.append(f"{json.loads(gap.get('attrs_json') or '{}').get('raw', '?')} ({place})")
     return tuple(mask_tree(sorted(said)))
@@ -257,7 +263,8 @@ def left_open(store: KnowledgeStore, pack: Pack, things: Mapping[str, Thing]) ->
                 untied.add(one)
         elif leads_here(attrs, candidates):
             places.add(one)
-    return LeftOpen(sorted(_place(store, one) for one in places), sorted(_place(store, one) for one in untied), unresolved, sorted(_place(store, one) for one in callers))
+    at = _places(store, places | untied | callers)
+    return LeftOpen(sorted(at[i] for i in places), sorted(at[i] for i in untied), unresolved, sorted(at[i] for i in callers))
 
 
 def _open_in(store: KnowledgeStore, table: str, functions: Collection[str]) -> dict[str, str]:

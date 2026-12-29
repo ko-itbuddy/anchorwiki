@@ -40,10 +40,10 @@ def run(command, *args: str) -> tuple[int, str]:
 class NameTest(unittest.TestCase):
     def test_what_is_read_as_the_name(self) -> None:
         for text, right in (
-            ("/v1/api/orders/{orderId}는 어디서 불러?", "v1/api/orders/{orderId}"), ("`/v1/api/orders/{orderId}`", "v1/api/orders/{orderId}"), ("/v1/api/orders/{주문번호}를 봐", "v1/api/orders/{주문번호}"),
-            ("/v1/api/orders/:orderId는?", "v1/api/orders/:orderId"), ("/v1/api/orders/<orderId>?", "v1/api/orders/<orderId>"), ("/v1/api/orders/[orderId].", "v1/api/orders/[orderId]"),
-            ("/v1/api/orders/${id}", "v1/api/orders/${id}"), ("/files/[[...path]]", "files/[[...path]]"), ("/orders/{}", "orders/{}"), ("/{tenant}/orders 는", "{tenant}/orders"),
-            ("/a/{b}/c/{d}/e_f는", "a/{b}/c/{d}/e_f"), ("pages/[id].tsx", "pages/[id].tsx"), ("/v1/api/orders 는", "v1/api/orders"), ("/v1/api/orders/ 는", "v1/api/orders"), ("/v1/api/orders?", "v1/api/orders"),
+            ("/v1/api/orders/{orderId}는 어디서 불러?", "/v1/api/orders/{orderId}"), ("`/v1/api/orders/{orderId}`", "/v1/api/orders/{orderId}"), ("/v1/api/orders/{주문번호}를 봐", "/v1/api/orders/{주문번호}"),
+            ("/v1/api/orders/:orderId는?", "/v1/api/orders/:orderId"), ("/v1/api/orders/<orderId>?", "/v1/api/orders/<orderId>"), ("/v1/api/orders/[orderId].", "/v1/api/orders/[orderId]"),
+            ("/v1/api/orders/${id}", "/v1/api/orders/${id}"), ("/files/[[...path]]", "/files/[[...path]]"), ("/orders/{}", "/orders/{}"), ("/{tenant}/orders 는", "/{tenant}/orders"),
+            ("/a/{b}/c/{d}/e_f는", "/a/{b}/c/{d}/e_f"), ("pages/[id].tsx", "pages/[id].tsx"), ("/v1/api/orders 는", "/v1/api/orders"), ("/v1/api/orders/ 는", "/v1/api/orders"), ("/v1/api/orders?", "/v1/api/orders"),
         ):
             with self.subTest(text):
                 self.assertEqual([(n.typed, n.cut) for n in exact_names(text)], [(right, False)])
@@ -69,6 +69,8 @@ class NameTest(unittest.TestCase):
         self.assertFalse(is_called("route.shop/GET /v1/api/orders/{}", "x", "v1/api/orders"))
 
 class AnswerTest(unittest.TestCase):
+    kb: str
+
     @classmethod
     def setUpClass(cls) -> None:
         super().setUpClass()

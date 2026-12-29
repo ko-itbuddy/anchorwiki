@@ -228,14 +228,16 @@ def _names(question: str) -> list[Name]:
             if key := _KEY.fullmatch(name):
                 parts, between = list(key.groups()), ["hump"]
             words = [part for part in parts if not _PLACE.fullmatch(part)]
-            if len(parts) < 2 or not words or not re.search("[A-Za-z가-힣]", words[0]) or set(between) == {"."} and all(len(p) == 1 for p in parts):
+            # Keep a filename such as /src/CartList.tsx searchable by its relative name.
+            path = _SLASH_AHEAD.search(question[max(0, start - 2) : start]) and between[-1:] != ["."]
+            if len(parts) < 2 or not words or not (path or re.search("[A-Za-z가-힣]", words[0])) or set(between) == {"."} and all(len(p) == 1 for p in parts):
                 continue
-# Only an address goes on: `getOrders<Order>`, `$order_items` and `rows_of[0]` mean the thing itself.
+            # Only an address goes on: `getOrders<Order>`, `$order_items` and `rows_of[0]` mean the thing itself.
             address = "/" in name or "/" in (question[start - 1 : start], question[m.end() : m.end() + 1])
             behind, before = at > m.end() and _GOES_ON.match(question, m.end()), start == m.start() and _BEGAN_BEFORE.search(question[max(0, start - 2) : start])
             cut = address and bool(behind or before)
             end = start + len(typed)
-            if _EITHER.fullmatch(name) and _SLASH_AHEAD.search(question[max(0, start - 2) : start]):
+            if path:
                 name, start = f"/{name}", start - 1
             found.append(_name(name, start, end, parts, between, cut))
     for m in _ONE_PART_PATH.finditer(question):  # `/cart`: one word, which no sign joins to another
@@ -286,14 +288,29 @@ _PARTS_AN_ID = "./:#"
 def keys_of_name(name: str) -> set[str]:
     """Under which of `keys_of_row` the rows stand that `is_called` finds for this name (small letters)."""
     if "{}" in (address := _address(name)):
-        return {address}
+        return {address, address.removeprefix("/")}  # older indexes kept the suffix without its slash
     return {name, _last_piece(name)} - {""}
+
+
+def _route_title(end: str) -> str:
+    """The method and path in either route.source/METHOD /path or route.source.METHOD:/path."""
+    head, sep, tail = end.partition(":/")
+    return head.rpartition(".")[2] + " /" + tail if sep else end.partition("/")[2]
+
+
+def exact_title(row_id: str, label: str, text: str) -> bool:
+    """Whether the whole question names this label or route, including its method."""
+    return _address(text) == _address(label.lower()) or (
+        row_id.startswith("route.") and _address(text) == _address(_route_title(row_id.lower())))
 
 
 def keys_of_row(row_id: str, label: str) -> set[str]:
     """What a row can be looked up by: its label, the last piece of its id, and every end of an address."""
     end, label = row_id.lower(), label.lower()
     keys = {label, _last_piece(end), _IN_ADDRESS.sub("{}", label)}
+    if end.startswith("route."):
+        for title in (label, _route_title(end)):
+            keys.add(_address(title.partition(" ")[2] or title))
     if "{}" in (address := _IN_ADDRESS.sub("{}", end)):
         keys |= {address[at:] for at in range(len(address)) if at == 0 or address[at - 1] in _PARTS_AN_ID}
     return keys - {""}
@@ -327,8 +344,11 @@ def is_called(row_id: str, label: str, name: str) -> bool:
     end, label = row_id.lower(), label.lower()
     if "{}" in (address := _address(name)):
         name, end, label = address, _IN_ADDRESS.sub("{}", end), _IN_ADDRESS.sub("{}", label)
-    if name.startswith("/") and end.startswith("route."):
-        return name in (label, label.partition(" ")[2])
+    if name.startswith("/"):
+        if end.startswith("route."):
+            return name in (label, label.partition(" ")[2], _route_title(end).partition(" ")[2])
+        if end.startswith("description."):
+            return False
     if label == name:
         return True
     return any(e.endswith(name) and e[: len(e) - len(name)][-1:] in ("", *_PARTS_AN_ID) for e in (end, _plain(end)))

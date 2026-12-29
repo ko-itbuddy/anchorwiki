@@ -129,11 +129,21 @@ def snapshot_sources(
         for raw in rows
         if str(raw["kind"]) not in ("web", LESSONS) and not str(raw["location"]).startswith(("http://", "https://"))
     ]
-    snapshotter.prepare(kb_dir, [(resolved, branch) for _, _, resolved, branch in places], _in_use(fs, kb_dir, rows))
+    # No state survives a request. Only a successful redirected checkout can serve a second name.
+    checkouts = dict.fromkeys((resolved, branch) for _, _, resolved, branch in places)
+    snapshotter.prepare(kb_dir, list(checkouts), list(dict.fromkeys(_in_use(fs, kb_dir, rows))))
     note = snapshotter.check_kb_repo(kb_dir)
+    checked: dict[tuple[str, str | None], str] = {}
+    aliases: dict[str, str] = {}
     for name, location, resolved, branch in places:
+        if original := checked.get((resolved, branch)):
+            aliases[name] = original
+            names.add(name)
+            continue
         try:
             path = snapshotter.snapshot(name, resolved, branch, kb_dir=kb_dir, require_path=require_path)
+            if path is not None and require_path:
+                checked[resolved, branch] = name
         except SourceUnreachableError as exc:
             if unreached is None:
                 raise
@@ -148,6 +158,13 @@ def snapshot_sources(
         if path is not None:
             redirects[resolved] = path
             names.add(name)
-    return SnapshotPlan(redirects, frozenset(names), (note,) if note else (), read=tuple((name, *at) for name, at in sorted(snapshotter.commits_read().items())),
-                        branches=tuple(sorted(snapshotter.branches_read().items())),
-                        left=tuple(sorted(snapshotter.left_out().items())), untracked=snapshotter.untracked())
+    commits, branches, left = snapshotter.commits_read().copy(), snapshotter.branches_read().copy(), snapshotter.left_out().copy()
+    for alias, original in aliases.items():
+        if original in commits:
+            commits[alias] = commits[original]
+        if original in branches:
+            branches[alias] = branches[original]
+        if original in left:
+            left[alias] = left[original]
+    return SnapshotPlan(redirects, frozenset(names), (note,) if note else (), read=tuple((name, *at) for name, at in sorted(commits.items())),
+                        branches=tuple(sorted(branches.items())), left=tuple(sorted(left.items())), untracked=snapshotter.untracked())
