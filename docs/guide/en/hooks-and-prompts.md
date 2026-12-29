@@ -16,10 +16,10 @@ flowchart LR
 
 | Hook | When it runs | What it does | Safety & cost |
 |---|---|---|---|
-| **Startup notice** (`session_start.py`) | Once per session start | Displays a single-line attachment banner (version, wiki count, default KB, Jev status) via `systemMessage` / `user_markdown`, plus drift/news notices | Read-only · 0 network · 0 subprocesses · fail-open |
+| **Startup notice** (`session_start.py`) | `SessionStart` | Shows the attachment banner and drift or news notices. After compaction or clear, resets the session's `shown.tsv` history and prompts the agent to reload lessons | No network or subprocesses · fail-open |
 | **Activity & elapsed time** (`activity.py`) | After `anc` commands or `kb-*` subagents (`PostToolUse`) | Reports the action, short KB label (`@name`), completion status, and elapsed time (`0.4s`, `1m23s`) via `systemMessage` (Claude/Codex) or inline `user_markdown` (`agy`) | Stores no raw commands, queries, or prompts · fail-open |
-| **Skill & lesson hint** (`skill_hint.py`) | On every prompt (`UserPromptSubmit` / `BeforeAgent` / `PreInvocation`) | Matches `triggers.toml` to suggest at most one skill; if a work log exists and your message corrects work, reminds the agent to store the lesson now | Writes nothing · never blocks · skips pastes over 2,000 chars |
-| **Tool guard** (`guard.py` / `plugin_guard.py`) | Before file edits or shell commands | Blocks direct writes to `dumps/*.sql` / `kb.db`, agent-side `anc trust`, `git push --no-verify`, and edits to protected settings | Enforces single-gateway and human-only trust rules (approve once under `/hooks` in Codex CLI) |
+| **Skill & lesson hint** (`skill_hint.py`) | On every prompt (`UserPromptSubmit` / `BeforeAgent` / `PreInvocation`) | Suggests at most one skill and includes matching project and shared lessons verbatim. Selects the project scope automatically in a clone and prompts the agent to record corrections | Never blocks · skips pastes over 2,000 chars |
+| **Tool guard** (`guard.py` / `plugin_guard.py`) | `PreToolUse` / `BeforeTool` | Shows file-scoped lessons before file reads or edits. Blocks direct writes to `dumps/*.sql` and `kb.db`, agent-side `anc trust`, `git push --no-verify`, and edits to protected settings | Applies `ApartLog` isolation and uses only the standard library in the Windows child process (approve once under `/hooks` in Codex CLI) |
 | **Public push check** (`push_check.py`) | Before `git push` in a wiki repo | Blocks pushing a non-`public` wiki to a public remote | Installed by `anc init` / `anc update`; leaves foreign hooks intact |
 
 > **Why hooks matter:** You do not have to paste "never edit SQL dumps directly" or "check lessons first" into every prompt. Hooks handle the guardrails and routing so you can focus on questions and decisions.
@@ -31,6 +31,7 @@ flowchart LR
 | **Ask & trace** | `ask` | "where is this handled?", "what's the evidence?", "last week's decisions", "if this value is empty" |
 | **Build & ingest** | `add-source` | "create a wiki", "add this repo", "split this part out" |
 | | `map` | "fill the map", "is everything connected?", "which screen calls this API?" |
+| | `impact-report` | "make an impact map and before/after screen report" |
 | | `new-pack` | "create a new domain pack" |
 | **Connectors** | `figma-read` | "read this figma", "import figma" |
 | | `confluence-read` | "read confluence page" |
@@ -50,7 +51,7 @@ flowchart LR
 3. **Scope broad questions with category/exclude filters.** Asking only `code` and `decision` (or excluding `log`) keeps outputs tight.
 4. **Demand full-source proof before concluding "unused".** "Not in the wiki" is not "absent from all originals"—ask for `search_originals`.
 
-## 4. Nine Copy-Paste Prompt Templates
+## 4. Ten Copy-Paste Prompt Templates
 
 ### (0) Ask your AI to auto-install, update, or cleanly uninstall
 | Action | Command run automatically | Prompt |
@@ -97,6 +98,11 @@ Before editing src/pay/webhook.py, show every matching lesson verbatim with its 
 ### (8) Capture a correction as a lesson immediately
 ```text
 No, I already said payment webhooks must validate the idempotency key first. Record that lesson right now attached to src/pay/webhook.py.
+```
+
+### (9) Make an impact map and before/after screen report
+```text
+Use impact-report to show how the refund policy change affects the system and its screens. Render the HTML with mark_diagram.py and mark_screen.py. Cite the evidence for each change and mark any unverified links.
 ```
 
 > **Next:** See [Optional Jev keyword classifier](../../reference.md#선택형-키워드-분류기-jev) (KO) for opt-in keyword mapping setup, and [Ask questions](ask.md) for `--category`, `--quick`, and `--max-bytes`.
