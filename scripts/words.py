@@ -168,7 +168,8 @@ def _keywords(ctx: KBContext, args: argparse.Namespace) -> int:
         return 0
     if args.answers:
         return _take(ctx, FileChooser(Path(args.answers)), limits, args.answers)
-    if not _settle(ctx, limits):
+    ok, _ = _settle_count(ctx, limits)
+    if ok is None:
         return 1
     with ctx.codec.look(dumps) as unit:
         rows = unit.everything()
@@ -181,7 +182,7 @@ def _keywords(ctx: KBContext, args: argparse.Namespace) -> int:
             item["options"] = list(q.options)
         questions.append(item)
     print(json.dumps(mask_tree({"keywords": keywords, "questions": questions}), ensure_ascii=False, indent=1))
-    return 0
+    return 0 if ok else 1
 
 
 def _jev_scope(ctx: Any) -> tuple[tuple[str, ...], tuple[str, ...], str]:
@@ -215,18 +216,13 @@ def _jev_scope(ctx: Any) -> tuple[tuple[str, ...], tuple[str, ...], str]:
     return tuple(dict.fromkeys(names)), tuple(dict.fromkeys(p for p in places if p)), ""
 
 
-def _settle(ctx: KBContext, limits: Limits) -> bool:
-    ok, _ = _settle_count(ctx, limits)
-    return ok
-
-
-def _settle_count(ctx: KBContext, limits: Limits) -> tuple[bool, int]:
-    """The program, then Jev if this user turned it on. Returns `(ok, words_joined)`."""
+def _settle_count(ctx: KBContext, limits: Limits) -> tuple[bool | None, int]:
+    """None stops before Jev. False leaves the open questions available after a Jev failure."""
     dumps = str(ctx.dump_dir)
     sure = join_sure(ctx.codec, dumps, ctx.pack, ctx.check_rows, limits=limits)
     if sure.error:
         print(one_line(f"FAIL words {sure.error}; nothing is changed"), file=sys.stderr)
-        return False, 0
+        return None, 0
     names, places, source_err = _jev_scope(ctx)
     if source_err:
         jev, why = None, f"Jev off: could not inspect sources ({source_err})"
@@ -240,7 +236,7 @@ def _settle_count(ctx: KBContext, limits: Limits) -> tuple[bool, int]:
     if jev:
         print(f"note words {WHAT_LEAVES}", file=sys.stderr)
         done = ask_outside(ctx.codec, dumps, ctx.pack, ctx.check_rows, jev, ctx.cfg.personal, limits=limits)
-        by_jev, why = done.joined, done.error or jev.problem
+        by_jev, why = done.joined, "; ".join(filter(None, (done.error, jev.problem)))
     if why:
         print(one_line(f"WARN words {why}"), file=sys.stderr)
     with ctx.codec.look(dumps) as unit:
@@ -248,7 +244,7 @@ def _settle_count(ctx: KBContext, limits: Limits) -> tuple[bool, int]:
     total = sure.joined + by_jev
     more = "; run build.py" if total else ""
     print(f"words: program {sure.joined}, Jev {by_jev if jev else 'off'}, left {left}{more}", file=sys.stderr)
-    return True, total
+    return not (jev and why), total
 
 
 def _take(ctx: KBContext, chooser: FileChooser, limits: Limits, file: str) -> int:

@@ -43,6 +43,7 @@ from kagkit.application.index_uc import INDEX, code_index_ids  # noqa: E402
 from kagkit.application.missing_text_uc import missing_in  # noqa: E402
 from kagkit.adapters.cache._paths import default_cache_dir  # noqa: E402
 from kagkit.adapters.cache.view_cache import FolderViewCache  # noqa: E402
+from kagkit.adapters.chooser.jev import check_jev_tls, jev_tls_settings  # noqa: E402
 from kagkit.adapters.clock import SystemClock  # noqa: E402
 from kagkit.adapters.companions import companions  # noqa: E402
 from kagkit.adapters.debug_log import VARIABLE, folder  # noqa: E402
@@ -406,6 +407,13 @@ def _console() -> Iterator[Finding]:
             "run this in each new PowerShell window, or put it into your profile: [Console]::OutputEncoding = [Text.Encoding]::UTF8")
 
 
+def _jev() -> Iterator[Finding]:
+    if settings := jev_tls_settings():
+        ca_file, issue = settings
+        problem = issue or check_jev_tls(ca_file)
+        yield Finding("Jev TLS", WRONG if problem else FITS, problem or "api.typesafe.ai certificate verified")
+
+
 def examine(kb: str | None = None, *, skip_lsp: bool = False) -> Iterator[Finding]:
     doctor = Doctor()
     yield Finding("program", FITS, f"{program_line(ROOT)}{'' if doctor.kind == 'copy' else f' in {ROOT}'}")
@@ -415,6 +423,7 @@ def examine(kb: str | None = None, *, skip_lsp: bool = False) -> Iterator[Findin
     yield from doctor.branch()
     yield from doctor.tools()
     yield from _console()
+    yield from _jev()
     yield from doctor.kbs(kb)
     yield from _waiting()
     yield from _recording()
