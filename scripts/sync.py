@@ -11,7 +11,7 @@ import subprocess
 import sys
 import time
 from os.path import isdir  # those of Path stop with an error below a closed folder
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -327,7 +327,11 @@ def _plan(args: argparse.Namespace) -> int:
 
 
 def _schedule(args: argparse.Namespace) -> int:
-    kb_abs = str(Path(args.kb).resolve())
+    kb_abs = (
+        str(PureWindowsPath(args.kb))
+        if shell_words.on_windows and os.name != "nt" and PureWindowsPath(args.kb).is_absolute()
+        else str(Path(args.kb).resolve())
+    )
     if args.every_minutes < 1:
         print(f"FAIL sync schedule {args.every_minutes} minutes: it has to be 1 or more", file=sys.stderr)
         return 1

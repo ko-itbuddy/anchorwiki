@@ -300,7 +300,7 @@ class _Drawer:
                 # Marking a row as deleted and restoring it are told apart from other changes: each has its line.
                 seen = self.statements.setdefault(key, {})
                 if seen and not any(apart(json.loads(p[0]["locator_json"]).get("said", "")) == kind for p in seen.values()):
-                    self.rows[key][2].append(proof)
+                    self._add_proof(key, [proof])
                 seen.setdefault(_hash(proof), [proof, *why])
                 if each:
                     cited = self.cited.setdefault(key, {})

@@ -272,13 +272,13 @@ def _look_up(
                 found = {_constructor(read, one) for one in found}
             if not unknown:
                 return _call(site, next(iter(found)) if len(found) == 1 else None, SEVERAL, found)
-    if isinstance(receivers, JavaReceivers) and (java := receivers.fallback_call(file, site)) is not None:
+    target = fallback(file, site)
+    if target is None and isinstance(receivers, JavaReceivers) and (java := receivers.fallback_call(file, site)) is not None:
         if java.external:
             return Outside.BY_RECEIVER
         if len(java.among) == 1:
             return replace(_call(site, java.among[0]), exact=False)
         return _call(site, None, SEVERAL, java.among)
-    target = fallback(file, site)
     if target is None and site.name in read.names and receivers is not None:
         if isinstance(receivers, PythonReceivers) and (wired := receivers.wired_target(file, site)) is not None:
             return replace(_call(site, wired), exact=False)

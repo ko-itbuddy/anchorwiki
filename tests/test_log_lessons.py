@@ -255,15 +255,15 @@ class TestFound(LessonCase):
         self.index()
 
     def test_what_is_not_shown_is_counted_and_nothing_is_cut(self) -> None:
-        self.big(20)
+        self.big(58)
         for args in (("--project", "big"), ("--files", "src/big.py")):
             with self.subTest(args=args):
                 out = self.asked(*args)
-                self.assertEqual(len(ids_in(out)), 12)
-                self.assertIn("; 12 shown whole, 8 are NOT shown: add --limit 20", out.splitlines()[0])
-                self.assertEqual(len(self.ids(*args, "--limit", "20")), 20)
+                self.assertEqual(len(ids_in(out)), 50)
+                self.assertIn("; 50 shown whole, 8 are NOT shown: add --limit 58", out.splitlines()[0])
+                self.assertEqual(len(self.ids(*args, "--limit", "58")), 58)
                 self.assertEqual(len(self.ids(*args, "--limit", "1")), 1)
-        long = " 아주긴말" * 200
+        long = " 아주긴말" * 500
         self.big(12, long, "long", "2026-12-17.md")
         out = self.asked("--project", "long")
         self.assertEqual(out.count(long), len(ids_in(out)))
@@ -283,9 +283,9 @@ class TestFound(LessonCase):
 
     def test_every_lesson_with_the_word_is_counted(self) -> None:
         """A file that is searched for the same letters gives the same number."""
-        self.write("## 교훈\n" + "".join(f"- [big] 일 {n} -> 시험을 {n}번 본다 (by: person) ^b{n}\n" for n in range(10, 24)), THIRD)
+        self.write("## 교훈\n" + "".join(f"- [big] 일 {n} -> 시험을 {n}번 본다 (by: person) ^b{n}\n" for n in range(10, 62)), THIRD)
         self.index()
-        self.assertIn("15 of 18 lessons in 3 files fit this work; 12 shown whole, 3 are NOT shown", self.asked("시험"))
+        self.assertIn("53 of 56 lessons in 3 files fit this work; 50 shown whole, 3 are NOT shown", self.asked("시험"))
 
     def test_a_refuted_deleted_or_changed_one_is_not_shown(self) -> None:
         self.write("## 교훈\n- [shop] 종이가 걸렸다 -> 트레이를 연다 (by: person) ^l8\n", THIRD)

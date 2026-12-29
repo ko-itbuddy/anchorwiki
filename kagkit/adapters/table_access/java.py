@@ -1298,7 +1298,7 @@ class _Source:
                     spot = Spot(item.file, "", "function", (1, 1), item.line, item.line_end)
                     among = ", ".join(last_with_types(owner.name_of(m)) for m in methods) if owner is not None else ""
                     why = f"is the name of several methods: {among}" if methods else "has no method in this source"
-                    tables = ", ".join(sorted(f"{t.schema}.{t.name}" if t.schema else t.name for t in self._xml_tables(item)))
+                    tables = "" if methods else ", ".join(sorted(f"{t.schema}.{t.name}" if t.schema else t.name for t in self._xml_tables(item)))
                     self.use.unsure.append(Unsure(spot, rel, f"{statement} {why}" + (f"; {rel} {tables}" if tables else "")))
                     continue
                 spot = Spot(

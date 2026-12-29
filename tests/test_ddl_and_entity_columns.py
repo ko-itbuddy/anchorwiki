@@ -47,8 +47,8 @@ class TestColumns(unittest.TestCase):
         self.assertTrue(table.incomplete)
         self.assertEqual([(c.name, c.place.source, c.place.line) for c in table.columns],
                          [("id", "one", 1), ("memo", "one", 1), ("coupon", "two", 2)])
-        gap, = catalog.gaps
-        self.assertEqual(gap.reason, "duplicate-table")
+        self.assertEqual({g.reason for g in catalog.gaps}, {"duplicate-table", "column-type-mismatch"})
+        gap, = [g for g in catalog.gaps if g.reason == "duplicate-table"]
         self.assertIn("coupon", gap.detail)
         self.assertIn("id", gap.detail.lower())
 
@@ -85,9 +85,10 @@ class Naming implements PhysicalNamingStrategy {}
 interface Orders extends JpaRepository<Order,Long> {}
 class Service { Orders repo; void submit(Order order) { repo.save(order); } }
 """})
-        used = db_kb_uc._read_use("svc", tree, (JavaTableReader(),), {DEFAULT_BASE: ("shared", "shop", True)},
-                                  lambda g, s, e: Target((g,), s, e, True), list(catalog.tables),
-                                  db_kb_uc._Values(list(catalog.tables.values()), []))
+        used = db_kb_uc._read_use(
+            "svc", tree, (JavaTableReader(),), {DEFAULT_BASE: Target(("shared",), "shop", True, True)},
+            Target(("svc",), "", True, True), db_kb_uc._Values(list(catalog.tables.values()), []), {"shared"}, False,
+        )
         self.assertEqual({(link.table[2], link.exact) for link in used.links}, {("orders", False), ("order_line", False)})
         self.assertEqual([g.candidates for g in used.gaps if g.reason == "table-dynamic"], [(("shared", "shop", "order_item"),)])
 
@@ -97,9 +98,12 @@ class Service { Orders repo; void submit(Order order) { repo.save(order); } }
         tables = list(catalog.tables.values())
         tree = Mock()
         tree.load.return_value = SourceFiles({"Order.java": ORDER})
-        bindings = {DEFAULT_BASE: ("one", "shop", True)} if bound else {}
-        used = db_kb_uc._read_use("svc", tree, (JavaTableReader(),), bindings, lambda g, s, e: Target((g,), s, e, True),
-                                  list(catalog.tables), db_kb_uc._Values(tables, []))
+        targets = {DEFAULT_BASE: Target(("one",), "shop", True, True)} if bound else {}
+        available = {k[0] for k in catalog.tables}
+        used = db_kb_uc._read_use(
+            "svc", tree, (JavaTableReader(),), targets,
+            Target(("svc",), "", True, True), db_kb_uc._Values(tables, []), available, False,
+        )
         sources = {n: db_write_uc.ReadSource("commit", {}, {}, {}) for n in ("one", "two", "svc")}
         facts = db_write_uc.DbFacts(tables=tables, sources=sources, code_tables=used.code_tables)
         adapter = Mock()

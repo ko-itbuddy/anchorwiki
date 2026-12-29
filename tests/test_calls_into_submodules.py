@@ -61,6 +61,7 @@ class Server:
         self.known = known
         self.given: dict[str, set[str]] = {}
         self.asked: list[tuple[str, int, int]] = []
+        self.uses_: list[ServerUse] = []
 
     def open(self, source: str, language: str, files: dict[str, str], *, routes: bool = True) -> Server:
         self.given[source] = set(files)

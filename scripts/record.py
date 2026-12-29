@@ -916,8 +916,10 @@ def _new_gap_name(rows: Rows, table: str, row: dict[str, Any], name: str) -> str
         dst = str(row.get("dst", ""))
         if dst and rows.get("node", (dst,)) is None and not dst.startswith(("table.", "route.")):
             return dst
-    if table == "node" and row.get("type") == "route" and rows.get("node", (row["id"],)) is None:
-        return str(attrs_of(normalize_row("node", row)).get("path") or "")
+    if table == "node" and row.get("type") == "route":
+        node_id = str(row.get("id", ""))
+        if not node_id.startswith("route.") and rows.get("node", (node_id,)) is None:
+            return node_id or str(attrs_of(normalize_row("node", row)).get("path") or "")
     return ""
 
 

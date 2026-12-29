@@ -288,7 +288,6 @@ def _read_use(
     used = _Use()
     broken: set[tuple[str, int, int]] = set()
     unread_code: set[str] = set()
-    own_keys = [k for k in values.tables if k[0] in own_target.groups]
     tables = [k for k in values.tables if k[0] in available]
     group = own_target.groups[0] if shared and own_target.groups else ""
     for reader in readers:
@@ -296,7 +295,7 @@ def _read_use(
         use = reader.read(loaded.files)
         # A binding says where the tables of the statements are; collections are in no bound database.
         local = [n for n in use.named if n.base not in targets or n.base == MONGO_BASE]
-        own = own_tables(name, local, own_keys, group=group, default_schema=own_target.schema)
+        own = own_tables(name, local, tables, group=group, default_schema=own_target.schema)
         used.code_tables += own.shown.values()
         used.code_tables += _supplements(name, use.named, own, targets, values.tables)
         made, missed = join(use, targets, tables, own, fallback=own_target if group else None)
