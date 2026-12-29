@@ -35,6 +35,9 @@ from kagkit.application.cut_files import StoredPieces  # noqa: E402
 from kagkit.application.part_files_uc import remove_old_parts, write_parts  # noqa: E402
 from kagkit.application.places_uc import MOST_LINES, look_up  # noqa: E402
 from kagkit.application.sources import own_sources, resolve_source  # noqa: E402
+from kagkit.application.unstored_docs_uc import notice, unstored_docs  # noqa: E402
+from kagkit.domain.alignment import WEAK  # noqa: E402
+from kagkit.domain.found_rows import NOTHING  # noqa: E402
 from kagkit.application.view_uc import open_view, refresh_stamp  # noqa: E402
 from kagkit.domain.answer_lines import LOOK  # noqa: E402, F401 - said by the command
 from kagkit.domain.answer_schema import (  # noqa: E402
@@ -347,6 +350,10 @@ def _answer(args: argparse.Namespace, kb: ChosenKB, kept: Kept | None = None, *,
         for e in res.errors:
             print(f"FAIL answer {with_fetch_line(e, ctx.kb_dir)}", file=sys.stderr)
         return res.exit_code
+    if res.result in (NOTHING, WEAK):
+        if message := notice(unstored_docs(ctx.fs, ctx.codec, ctx.pack, make_vcs_by_kind(ctx.kb_dir),
+                                           str(ctx.kb_dir), str(ctx.dump_dir), ctx.cfg.personal, ctx.unseen())):
+            print(f"WARN answer {message}", file=sys.stderr)
     packet, warning = completed(
         res.packet, fs=ctx.fs, clock=ctx.clock, cfg=ctx.cfg, kb_dir=str(ctx.kb_dir), ended=ctx.ended_marks(), keep=kept is None,
         result=res.result, where=where, page=page, folders=lambda: _folders(ctx),
