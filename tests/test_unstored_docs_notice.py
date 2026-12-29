@@ -1,3 +1,5 @@
+"""Notices for unstored documents and legacy database copies."""
+
 import unittest
 from unittest.mock import MagicMock, patch
 

@@ -1,3 +1,5 @@
+"""Filter mismatch warnings, seed-first edge budgets, and page hints."""
+
 import unittest
 from unittest.mock import Mock, patch
 

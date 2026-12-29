@@ -228,7 +228,7 @@ class TestStatements(unittest.TestCase):
             "ALTER TABLE t WOBBLE": "unsupported-action",
         }.items():
             with self.subTest(sql):
-                found = self.check(sql, ["a", "b"], (reason,))
+                found = self.check(sql, ["a", "b", "z"] if reason == "duplicate-table" else ["a", "b"], (reason,))
                 self.assertTrue(all(t.incomplete for t in found.catalog.tables.values()))
 
     def test_the_extra_pins_the_version_the_reader_accepts(self) -> None:

@@ -1,3 +1,5 @@
+"""Automatic log indexing leaves external unnumbered lines untouched."""
+
 from tests.test_log_write import LogThere
 
 

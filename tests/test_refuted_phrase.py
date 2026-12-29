@@ -1,3 +1,5 @@
+"""Refuted words never widen search through concept phrases or keys."""
+
 import sqlite3
 import tempfile
 import unittest

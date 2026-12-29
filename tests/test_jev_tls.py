@@ -1,3 +1,5 @@
+"""Jev TLS certificate diagnostics, user ca_file loading, and non-zero exits."""
+
 import io
 import os
 import ssl
