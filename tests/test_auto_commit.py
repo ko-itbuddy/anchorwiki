@@ -316,7 +316,7 @@ class AutoCommitTest(unittest.TestCase):
 
         out, err = io.StringIO(), io.StringIO()
         with redirect_stdout(out), redirect_stderr(err):
-            update.main(["--kb", str(kb), "--no-map"])
+            update.main(["--kb", str(kb), "--no-map", "--auto-commit"])
         self.assertIn("auto-commit:", out.getvalue(), out.getvalue() + err.getvalue())
         self.assertIn("notes/fresh.md", _git(doc_repo, "show", "--name-only", "--format=", "HEAD"))
         dump_text = "\n".join(p.read_text(encoding="utf-8") for p in (kb / "dumps").rglob("*.sql"))

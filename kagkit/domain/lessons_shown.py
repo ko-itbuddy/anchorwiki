@@ -24,8 +24,12 @@ class Shown:
     id: str  # of the lesson in a file, or of the row for a line of a day
 
 
+def history_cell(text: str) -> str:
+    return " ".join(text.split())[:_LONGEST]
+
+
 def written(shown: Iterable[Shown]) -> str:
-    return "".join("\t".join(" ".join(cell.split())[:_LONGEST] for cell in astuple(one)) + "\n" for one in shown)
+    return "".join("\t".join(history_cell(cell) for cell in astuple(one)) + "\n" for one in shown)
 
 
 def read_shown(text: str) -> list[Shown]:

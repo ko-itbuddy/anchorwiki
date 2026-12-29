@@ -189,6 +189,7 @@ class AnswerPacket:
     links_left_out: int = 0
     read_from: str = ""  # `<repository>@<branch>` when all code evidence has the same one
     parts: Mapping[str, int] = field(default_factory=dict)  # passages and facts with a word of the question: how many, and how many are not shown
+    relation_layers: Mapping[str, Any] = field(default_factory=dict)
 
     def _about_in_json(self) -> list[str]:
         """JSON writes a quote and a backslash in another way than a shell reads them: no command to copy with such a value."""
@@ -232,6 +233,7 @@ class AnswerPacket:
             "leads_left_out": self.leads_left_out,
             "edges_left_out": self.edges_left_out,
             "relations": [dict(r) for r in self.relations],
+            **({"relation_layers": dict(self.relation_layers)} if self.relation_layers else {}),
             **({"breaks": [dict(one) for one in self.breaks]} if self.breaks else {}),
             **({"values": [dict(one) for one in self.values]} if self.values else {}),
             **({"filter": [dict(f) for f in self.filter]} if self.filter else {}),
@@ -806,7 +808,11 @@ def not_covered(packet: AnswerPacket) -> tuple[str, ...] | None:
 def shown_in_text(packet: AnswerPacket) -> set[str]:
     """`chunk:<id>` or `node:<id>` of all that the text of this answer names as a row of its own."""
     facts = (*facts_in_tables(packet), *packet.leads)
-    return {f"{'chunk' if f.node_type == 'chunk' else 'node'}:{f.id}" for f in facts} | {f"node:{i}" for i in ids_on_lines(packet.relations)}
+    shown = ids_on_lines(packet.relations, full=bool(packet.relation_layers))
+    for entry in packet.relation_layers.get("entry_points", ()):
+        shown.update(str(hop["upstream"]) for hop in entry["path"])
+    shown.update(packet.relation_layers.get("step_cap_stopped", ()))
+    return {f"{'chunk' if f.node_type == 'chunk' else 'node'}:{f.id}" for f in facts} | {f"node:{i}" for i in shown}
 
 
 def _behind(mark: str) -> str:
@@ -913,6 +919,8 @@ class _Page:
             return f"{NEXT_PAGE} {to_copy('--after', after, 'JSON 답의 filter 에 있는 next 값 다음부터')}"
 
         out = [f"# AnchorWiki 응답: {packet.question}" if packet.question else "# AnchorWiki 응답", ""]
+        if summary := packet.relation_layers.get("summary"):
+            out += [f"- 직접 관계 {summary['direct']}건 · API {summary['apis']}개 · 화면 {summary['screens']}개 · 미확인 지점 {summary['unknowns']}개", ""]
         if packet.missing_text:
             out += [f"> {packet.missing_text.in_korean(packet.kb)}", ""]
         out += _not_running(packet)
@@ -930,11 +938,31 @@ class _Page:
             *(f"- {about(line)}" for line in packet.about),
         ]
         if packet.relations:
-            out += ["", "## 1a. 물은 이름의 관계 (Direct relations of the name asked for: all of them)", *lines_of_relations(packet.relations, self.badge, korean=True)]
+            direct_lines = lines_of_relations(packet.relations, self.badge, korean=True, full=bool(packet.relation_layers))
+            out += ["", "## 1a. 물은 이름의 관계 (Direct relations of the name asked for: all of them)", *direct_lines]
+        out.extend(self.upstream())
         if packet.breaks:
             out += ["", "## 1b. 지우거나 바꾸면 깨질 수 있는 곳, 몇 단계 떨어져 있든 (What may break, however many steps away)", *lines_of_breaks(packet.breaks, self.badge, korean=True)]
         if packet.values:
             out += ["", "## 1c. 값이 비면 (What becomes of the empty value, and whether it can be)", *lines_of_asked(packet.values, self.badge, korean=True)]
+        return out
+
+    def upstream(self) -> list[str]:
+        layers = self.packet.relation_layers
+        if not layers:
+            return []
+        out = ["", "### 상위 진입점"]
+        for entry in layers["entry_points"]:
+            path = entry["path"]
+            names = [path[0]["dst"], *(hop["upstream"] for hop in path)]
+            chain = " ← ".join(f"`{_code(name)}`" for name in names)
+            places = ", ".join(f"`{_code(place)}`" for hop in path for place in hop["places"])
+            out.append(f"- `{self.badge(entry)}` {_cell(entry['label'])} ({entry['kind']}) · {chain}{' · ' + places if places else ''}")
+        if omitted := layers["entry_points_left_out"]:
+            out.append(f"- 표시 한도로 진입점 {omitted}개를 생략했습니다.")
+        out += ["", "### 미확인 지점"]
+        out.extend(f"- `{_code(gap['source'])}:{_code(gap['place'])}`" for gap in layers["open_gaps"])
+        out.extend(f"- 단계 한도에서 중단 · `{_code(node)}`" for node in layers["step_cap_stopped"])
         return out
 
     def table(self) -> list[str]:

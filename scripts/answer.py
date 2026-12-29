@@ -184,6 +184,7 @@ def main(argv: list[str] | None = None, *, asked: bool = False, show_program: bo
     parser.add_argument("--every-kb", action="store_true", help="Ask every KB of your list (peers.py list), one after the other")
     parser.add_argument("--sync", default=None, choices=["auto", "always", "manual"])
     parser.add_argument("--format", dest="fmt", default=None, choices=["markdown", "json"])
+    parser.add_argument("--json", dest="fmt", action="store_const", const="json", help="Write the answer as JSON.")
     parser.add_argument("--no-align", action="store_true")
     parser.add_argument("--include-stale", action="store_true", help="List changed/gone items in the tables, labelled")
     parser.add_argument("--include-refuted", action="store_true", help="List what review refuted in the tables, marked [refuted]")

@@ -72,10 +72,10 @@ class LessonFolder(NoneVersionControl):
         """The files there while a person is asked about this place, to tell them which lines of the log say the same. Nothing of them is shown."""
         if (closed := self.why_closed(place)) not in ("", NOT_ACCEPTED):
             raise LessonsNotRead(closed)
-        return [(name, self._bytes(place / name if isdir(place) else place)) for name in self._names(place)]
+        return [(name, self.read_at(place / name if isdir(place) else place)) for name in self.names_at(place)]
 
     @staticmethod
-    def _names(place: Path) -> list[str]:
+    def names_at(place: Path) -> list[str]:
         if not isdir(place):
             return [place.name] if is_lesson_file(place.name) else []
         with os.scandir(place) as entries:  # a link is among them: it is refused with its name when it is read
@@ -85,10 +85,10 @@ class LessonFolder(NoneVersionControl):
         place = self._open(src)
         if not is_lesson_file(name) or unsafe_relpath(name) or isfile(place) and name != place.name:
             raise LessonsNotRead(OUTSIDE)
-        return once(("lessons", str(place), name), lambda: self._bytes(place if isfile(place) else place / name))
+        return once(("lessons", str(place), name), lambda: self.read_at(place if isfile(place) else place / name))
 
     @staticmethod
-    def _bytes(file: Path) -> bytes:
+    def read_at(file: Path) -> bytes:
         if is_link(file):
             raise LessonsNotRead(LINK)
         only_open(str(file), str(file.resolve()))
@@ -106,7 +106,7 @@ class LessonFolder(NoneVersionControl):
         return data
 
     def list_files(self, src: Source, sha: str | None = None) -> list[str]:
-        return self._names(self._open(src))
+        return self.names_at(self._open(src))
 
     def file_for(self, src: Source, day: str) -> str:
         """The file that a new lesson of this day belongs into: that of its month, where a folder is divided into months."""

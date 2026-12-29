@@ -463,24 +463,34 @@ def with_ended(relations: Sequence[Mapping[str, Any]], ended: Mapping[str, str])
         for one in relations))
 
 
-def lines_of_relations(relations: Sequence[Mapping[str, Any]], badge: Callable[[Mapping[str, Any]], str], *, korean: bool) -> list[str]:
+def lines_of_relations(
+    relations: Sequence[Mapping[str, Any]], badge: Callable[[Mapping[str, Any]], str], *, korean: bool, full: bool = False,
+) -> list[str]:
     """One short line for each relation, in Markdown (Korean) or for a terminal (English)."""
     lines: list[str] = []
     asked = [one for one in relations if "inside" not in one]
     if len(asked) > OPENED:
         name, first = str(asked[0]["label"]), str(asked[0]["id"])
         ask = to_copy("uv run scripts/answer.py --kb <dir>", first, "its full id")
-        lines.append(
-            f"- **`{_code(name)}`: 항목 {len(asked)}개가 이 이름입니다.** 모두 아래에 있고 관계 목록은 앞의 {OPENED}개만 펼쳤습니다. 하나만 물으려면 그 전체 id 로: {ask}" if korean
-            else f"  {len(asked)} things are called {in_text(name)}: all are named here, the lists of the first {OPENED} are written out; ask for one by its full id: {ask}")
+        if full:
+            lines.append(f"- **`{_code(name)}`: 항목 {len(asked)}개가 이 이름입니다.** 한 항목만 보려면 {ask}" if korean
+                         else f"  {len(asked)} things are called {in_text(name)}. Show one by its full id with {ask}")
+        else:
+            lines.append(
+                f"- **`{_code(name)}`: 항목 {len(asked)}개가 이 이름입니다.** 모두 아래에 있고 관계 목록은 앞의 {OPENED}개만 펼쳤습니다. 하나만 물으려면 그 전체 id 로: {ask}" if korean
+                else f"  {len(asked)} things are called {in_text(name)}: all are named here, the lists of the first {OPENED} are written out; ask for one by its full id: {ask}")
     for at, one in enumerate(asked):
-        lines += _lines_of(one, badge, korean, opened=at < OPENED)
+        lines += _lines_of(one, badge, korean, opened=full or at < OPENED, full=full and _direct_question(one))
         if one.get("look"):
             lines += _look_lines(one, [other for other in relations if other.get("inside") == one["id"]], badge, korean)
     return [" ".join(line.splitlines()) for line in lines]  # a name with a line end forges no line
 
 
-def _lines_of(one: Mapping[str, Any], badge: Callable[[Mapping[str, Any]], str], korean: bool, opened: bool) -> list[str]:
+def _direct_question(one: Mapping[str, Any]) -> bool:
+    return bool(set(one.get("asked_incoming", ())) & {"calls", "reads", WRITE, CREATE, UPDATE, DELETE})
+
+
+def _lines_of(one: Mapping[str, Any], badge: Callable[[Mapping[str, Any]], str], korean: bool, opened: bool, full: bool = False) -> list[str]:
     """One thing with its lists; not `opened`: only that it is there."""
     lines: list[str] = []
     code, many = _cell if korean else in_text, number_of(one)
@@ -494,7 +504,7 @@ def _lines_of(one: Mapping[str, Any], badge: Callable[[Mapping[str, Any]], str],
         return lines
     if blocking := one.get("blocking"):
         lines += blocking_lines(blocking, code, korean)
-    written_out, others = _parted(one)
+    written_out, others = (one["groups"], []) if full else _parted(one)
     if one.get("table") and not any(g["asked"] for g in one["groups"]) and (rows := crud_rows(one["groups"], one.get("unknown", {}))):
         lines += _table(one, rows, badge, korean)
         written_out = [g for g in written_out if not in_table(g)]
@@ -576,10 +586,15 @@ def ids_in(relations: Iterable[Mapping[str, Any]]) -> set[str]:
     return {str(one["id"]) for one in relations} | {str(i["id"]) for one in relations for g in one["groups"] for i in g["items"]}
 
 
-def ids_on_lines(relations: Sequence[Mapping[str, Any]]) -> set[str]:
+def ids_on_lines(relations: Sequence[Mapping[str, Any]], *, full: bool = False) -> set[str]:
     """Those of them that `lines_of_relations` names: a list that is not written out is only a number there."""
     asked, starts = [one for one in relations if "inside" not in one], [one for one in relations if "inside" in one]
-    return {str(one["id"]) for one in relations} | {str(i["id"]) for one in (*asked[:OPENED], *starts) for g in _parted(one)[0] for i in g["items"]} \
+    opened = [
+        *(g for one in (asked if full else asked[:OPENED])
+          for g in (one["groups"] if full and _direct_question(one) else _parted(one)[0])),
+        *(g for one in starts for g in _parted(one)[0]),
+    ]
+    return {str(one["id"]) for one in relations} | {str(i["id"]) for g in opened for i in g["items"]} \
         | {str(item["id"]) for _, item in _further(relations)}
 
 

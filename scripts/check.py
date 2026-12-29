@@ -48,6 +48,7 @@ from kagkit.application.update_uc import not_begun, why_unread  # noqa: E402
 from kagkit.application.sources import own_sources, resolve_source  # noqa: E402
 from kagkit.application.unstored_docs_uc import notice, unstored_docs  # noqa: E402
 from kagkit.domain.checks import pack_valid  # noqa: E402
+from kagkit.domain.imported_sieve import summary as sieve_summary  # noqa: E402
 from kagkit.domain.lesson_files import LESSONS  # noqa: E402
 from kagkit.domain.model import Rows, local_columns  # noqa: E402
 from kagkit.domain.redaction import mask_values  # noqa: E402
@@ -56,6 +57,7 @@ from kagkit.domain.source_state import is_read  # noqa: E402
 from kagkit.domain.told import one_line  # noqa: E402
 from kagkit.domain.personal_data import looks_like  # noqa: E402
 from kagkit.domain.read_once import doubles, nests  # noqa: E402
+from scripts._imported_sieve import counts as sieve_counts, findings as sieve_findings  # noqa: E402
 from scripts._linked import linked_lines  # noqa: E402
 from scripts._log_doubles import notes_of_check  # noqa: E402
 from scripts._wiring import (  # noqa: E402
@@ -304,6 +306,7 @@ def check_kb(
 ) -> int:
     """Print the checks of a loaded KB; the exit code."""
     results = check_results(ctx, gate, unreached, offline=offline, may_be_unread=may_be_unread)
+    print(sieve_summary(sieve_counts(sieve_findings(ctx, offline=offline))))
     if save_baseline_path:
         Path(save_baseline_path).write_text(
             json.dumps(baseline_entries(results), ensure_ascii=False, indent=2) + "\n",

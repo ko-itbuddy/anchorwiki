@@ -1373,12 +1373,26 @@ def main(argv: list[str]) -> int:
     except bounds.Late:
         why = _late(text, folder)
     if not why:
+        parsed: Any = {}
         try:
             from activity import note_start
 
             parsed = json.loads(text)
             if isinstance(parsed, dict):
                 note_start(agent, parsed)
+        except Exception:  # noqa: BLE001
+            pass
+        try:
+            from lesson_support import tool_context
+
+            call = parsed.get("toolCall") or {"name": parsed.get("tool_name"), "args": parsed.get("tool_input")}
+            tool, given = call.get("name"), call.get("args")
+            if isinstance(tool, str) and isinstance(given, dict):
+                where = os.path.join(folder, str(parsed["cwd"])) if parsed.get("cwd") else folder
+                if context := tool_context(agent, parsed, tool, given, where):
+                    sys.stdout.buffer.write(context.encode("utf-8") + b"\n")
+                    sys.stdout.flush()
+                    return 0
         except Exception:  # noqa: BLE001
             pass
     said = answer(agent, why)

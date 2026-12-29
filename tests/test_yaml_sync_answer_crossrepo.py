@@ -116,12 +116,16 @@ class TestYamlSyncAnswerCrossRepo(unittest.TestCase):
             bad_ok, _ = validate_ai_response_markdown("그냥 환불은 7일입니다.")
             self.assertFalse(bad_ok)
 
-            # Verify sync schedule outputs Linux systemd + herdr-core + cron
+            # Verify sync emits the host's scheduler recipes.
             sched = _run_script("sync.py", ["schedule", "--kb", str(kb), "--every-minutes", "10"])
             self.assertEqual(sched.returncode, 0)
             sdata = json.loads(sched.stdout)
             self.assertIn("herdr_core", sdata)
-            self.assertIn("linux_systemd_user_exec", sdata)
+            if sys.platform == "win32":
+                self.assertIn("windows_schtasks_create", sdata)
+                self.assertNotIn("linux_systemd_user_exec", sdata)
+            else:
+                self.assertIn("linux_systemd_user_exec", sdata)
 
 
 if __name__ == "__main__":

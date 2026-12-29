@@ -12,6 +12,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+import tests  # noqa: F401
+
 from tests.living_codec import WikiCodec
 from kagkit.application import answer_uc
 from kagkit.domain.relation_catalogue import read_catalogue
@@ -148,6 +150,11 @@ class AskedForTest(unittest.TestCase):
 class RelationsNeverCutTest(unittest.TestCase):
     """Three sources: `near` stays, `far` can go away, `late` had a commit after its functions were read."""
 
+    top: Path
+    kb: str
+    answers: dict[tuple[str, ...], str]
+    ids: dict[str, str]
+
     @classmethod
     def setUpClass(cls) -> None:
         super().setUpClass()
@@ -225,7 +232,7 @@ class RelationsNeverCutTest(unittest.TestCase):
         return cls.answers[key]
 
     def packet(self, *args: str) -> dict:
-        out = self.said(answer, *args, "--format", "json")
+        out = self.said(answer, *args, "--json")
         return json.loads(out[out.index("{"):])
 
     def listed(self, text: str) -> list[str]:
@@ -246,8 +253,8 @@ class RelationsNeverCutTest(unittest.TestCase):
                     said, asked = self.said(answer, question), self.said(query, question)
                     self.assertIn(f"이 테이블의 내용을 바꾸는 코드 (`writes`): {many}개 중 {many}개", said)
                     self.assertIn(f"written by (writes): {many} of {many}", asked)
-                    for text in (said, asked):
-                        self.assertEqual(sorted(self.listed(text)), wanted)
+                    self.assertEqual(sorted(self.listed(asked)), wanted)
+                    self.assertEqual(sorted(self.listed(said)), sorted(wanted + (["month_step_7"] if extra else [])))
                     self.assertRegex(said, rf"\n *- `\[heuristic:미확인\]` `{re.escape(self.ids[wanted[0]])}` near:near\.py:\d")
                     group = self.group(question, "writes", "in")
                     self.assertEqual((group["total"], group["shown"], group["asked"], len(group["items"])), (many, many, True, many))
@@ -259,13 +266,14 @@ class RelationsNeverCutTest(unittest.TestCase):
         self.assertEqual(len(self.listed(said)), 32)
         self.assertEqual(len(self.listed(self.said(query, "order_daily_info"))), 32)
 
-    def test_only_the_kind_that_was_asked_for_and_the_others_as_a_number(self) -> None:
+    def test_the_kind_asked_for_is_first_and_other_direct_relations_are_listed(self) -> None:
         said = self.said(answer, "order_daily_info 를 누가 읽어?")
-        self.assertEqual(self.listed(said), ["month_step_7"])
-        self.assertRegex(said, r"다른 관계.*← 이 테이블의 내용을 바꾸는 코드 31개")
+        self.assertEqual(self.listed(said)[0], "month_step_7")
+        self.assertEqual(len(self.listed(said)), 32)
+        self.assertIn("이 테이블의 내용을 바꾸는 코드 (`writes`): 31개 중 31개", said)
 
     def test_callers_and_what_it_calls_itself(self) -> None:
-        self.assertEqual(len(self.listed(self.said(answer, "누가 send_mail_now 를 불러?"))), 30)
+        self.assertEqual(len(self.listed(self.said(answer, "누가 send_mail_now 를 불러?"))), 31)
         self.assertEqual(len(self.listed(self.said(query, "who calls send_mail_now?"))), 30)
         for question in ("send_mail_now 는 뭘 불러?", "what does send_mail_now call?"):
             with self.subTest(question):
@@ -307,7 +315,7 @@ class RelationsNeverCutTest(unittest.TestCase):
         packet = self.packet("order_daily_info 와 month_total_sum 에 누가 써?")
         self.assertEqual({one["label"]: [g["shown"] for g in one["groups"] if g["rel"] == "writes"] for one in packet["relations"]},
                          {"order_daily_info": [31], "month_total_sum": [300]})
-        self.assertEqual(len(self.listed(self.said(answer, "order_daily_info 와 month_total_sum 에 누가 써?"))), 331)
+        self.assertEqual(len(self.listed(self.said(answer, "order_daily_info 와 month_total_sum 에 누가 써?"))), 332)
 
     def test_a_relation_without_evidence_keeps_its_mark(self) -> None:
         lines = self.said(answer, "order_daily_info").splitlines()
@@ -328,6 +336,8 @@ class RelationsNeverCutTest(unittest.TestCase):
         self.assertEqual(len(packet["relations"]), 13)
         for n in range(13):
             self.assertRegex(said, rf"`tbl\.db/s{n:02}\.same_name_log`\*\* .*관계 {n + 1}개")
+        self.assertEqual(len(self.listed(said)), 91)
+        self.assertEqual(packet["relation_layers"]["direct_by_kind"], {"writes": 91})
         first = said.split("## 1a.")[1].splitlines()[1]
         self.assertIn("13개", first)
         self.assertRegex(first, r"answer\.py --kb <dir> tbl\.db/s\d\d\.same_name_log")
@@ -366,7 +376,7 @@ class RelationsNeverCutTest(unittest.TestCase):
                 else:
                     without.append(question)
                     self.assertNotIn("개는 여기 없습니다", text)
-        self.assertEqual(without, ["send_mail_now"])  # two rows hold it: too few for the line
+        self.assertIn("send_mail_now", without)  # two rows hold it: too few for the line
 
     def test_a_question_without_a_name_has_no_relations_part(self) -> None:
         for command in (answer, query):

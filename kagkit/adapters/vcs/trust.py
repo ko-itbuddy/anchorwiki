@@ -11,7 +11,7 @@ import hashlib
 import json
 import os
 import tempfile
-from collections.abc import Callable, Collection, Iterable
+from collections.abc import Callable, Collection, Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -25,9 +25,9 @@ from kagkit.domain.signs import is_hex
 shell_words.on_windows = windows_shells()
 
 
-def settings_dir() -> Path:
-    base = os.environ.get("KAG_CONFIG_DIR")
-    return Path(base) if base else Path.home() / ".config" / "anchorwiki"
+def settings_dir(*, home: Path | None = None, env: Mapping[str, str] | None = None) -> Path:
+    base = (os.environ if env is None else env).get("KAG_CONFIG_DIR")
+    return Path(base) if base else (Path.home() if home is None else home) / ".config" / "anchorwiki"
 
 
 def make_settings_dir() -> None:
