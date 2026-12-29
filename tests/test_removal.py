@@ -82,7 +82,8 @@ class KB:
     """The live rows and the deletion lines of one branch; `with_` joins lines as git does, `rows` are given by the test."""
 
     def __init__(self, rows: Rows, deleted: Deletions | None = None) -> None:
-        self.rows, self.deleted, self.behind = rows, deleted or Deletions([]), {}
+        self.rows, self.deleted = rows, deleted or Deletions([])
+        self.behind: dict[str, str] = {}
 
     def branch(self) -> KB:
         return KB(self.rows, self.deleted)
@@ -143,7 +144,7 @@ class RemovalTest(unittest.TestCase):
         self.assertEqual((ids(kb.rows), ends(kb.rows)), ("a gap.1 m z", "a>m"))
         self.assertEqual([len(kb.rows.table(t)) for t in ("concept", "concept_rel", "term", "node_concept", "chunk_node", "chunk", "evidence", "review")],
                          [1, 0, 1, 1, 1, 1, 1, 1])
-        self.assertEqual(json.loads(kb.rows.get("node", ("gap.1",))["attrs_json"])["state"], "open")
+        self.assertEqual(json.loads(kb.rows.by_key("node")[("gap.1",)]["attrs_json"])["state"], "open")
         kb.restore("node:x")
         passed = [v for v in before["review"] if v["verdict"] == "pass" and v["row_key"] != "node:m"]
         before["review"] = [v for v in before["review"] if v not in passed]
@@ -153,9 +154,9 @@ class RemovalTest(unittest.TestCase):
             table = key.split(":")[0]
             self.assertEqual({r["confidence"] for r in kb.rows.table(table) if row_key_for_row(table, r) == key}, {"heuristic"})
 
-    def test_only_nodes_and_relations_are_deleted_and_only_ones_that_are_there(self) -> None:
+    def test_only_existing_nodes_relations_and_terms_are_deleted(self) -> None:
         kb = KB(self.everything())
-        for key, said in (("term:cash|say.x", "only a node or a relation"), ("node:nobody", "row not found"), ("node:gap.1", "a gap of the map")):
+        for key, said in (("concept:say.x", "only a node, relation or term"), ("node:nobody", "row not found"), ("node:gap.1", "a gap of the map")):
             with self.subTest(key), self.assertRaisesRegex(ValueError, said):
                 kb.delete(key)
         with self.assertRaisesRegex(ValueError, "deleted already"):
@@ -189,8 +190,8 @@ class RemovalTest(unittest.TestCase):
         self.assertEqual((live.behind, faults_of(live.rows, PACK)), ({}, []))
         self.assertEqual((ids(live.rows), ends(live.rows)), ("b c2 gap.8 gap.9 m z", "b>c2 b>m c2>m"))
         self.assertEqual([t["concept"] for t in live.rows.table("term")], ["say.c2"])
-        self.assertEqual(json.loads(live.rows.get("node", ("gap.9",))["attrs_json"])["state"], "filled")
-        self.assertEqual(json.loads(live.rows.get("node", ("gap.8",))["attrs_json"])["from"], "c2")
+        self.assertEqual(json.loads(live.rows.by_key("node")[("gap.9",)]["attrs_json"])["state"], "filled")
+        self.assertEqual(json.loads(live.rows.by_key("node")[("gap.8",)]["attrs_json"])["from"], "c2")
 
     def test_no_clock_decides(self) -> None:  # r3
         a = KB(rows_of()).delete("node:x", now="2027-02").restore("node:x", now="2027-03")
@@ -233,7 +234,7 @@ class RemovalTest(unittest.TestCase):
     def test_a_gap_is_open_while_its_relation_is_away(self) -> None:  # r9
         key = key_of("a>b")
         def state(kb: KB) -> str:
-            return json.loads(kb.rows.get("node", ("gap.1",))["attrs_json"])["state"]
+            return json.loads(kb.rows.by_key("node")[("gap.1",)]["attrs_json"])["state"]
 
         kb = KB(rows_of("a b", "a>b", node=[gap("gap.1", "a", "filled", key)])).delete(key)
         self.assertEqual(state(kb), "open")
@@ -276,7 +277,7 @@ class RemovalTest(unittest.TestCase):
             self.assertEqual((kb.deleted.status("node:x"), kb.deleted.unclean(), list(kb.deleted.held())), (LIVE, ["node:x"], []))
             self.assertEqual((ids(kb.write().rows), kb.deleted.lines()), ("a m x z", a.deleted.lines()))
         self.assertEqual(ids(a.delete("node:x", now="2026-05").rows), "a m z")
-        self.assertEqual(a.restore("node:x").rows.get("node", ("x",))["summary"], "the corrected words")
+        self.assertEqual(a.restore("node:x").rows.by_key("node")[("x",)]["summary"], "the corrected words")
 
     def test_a_purge_for_good_beats_one_of_the_older_text(self) -> None:
         old = KB(rows_of()).delete("node:x")
@@ -400,7 +401,7 @@ class RemovalTest(unittest.TestCase):
         kb = a.with_(KB(rows_of()), kept)
         self.assertEqual(ids(kb.shown()), "a m z")
         kb.write(now="2026-05").restore("node:x")
-        self.assertEqual(kb.rows.get("node", ("x",))["summary"], "text of the other")
+        self.assertEqual(kb.rows.by_key("node")[("x",)]["summary"], "text of the other")
         self.assertEqual([e["seq"] for e in kb.rows.table("evidence")], [1])  # its own evidence, not that of the other text
         self.assertEqual([(r["round"], r["verdict"]) for r in kb.rows.table("review")], [(1, "refuted"), (2, "unresolved")])  # none is lost
 
@@ -461,7 +462,7 @@ class RemovalTest(unittest.TestCase):
 
         kb = KB(rows_of()).delete("node:x", applied=["0001"], times={"node:x": ("2026-01", "2026-02")}).restore("node:x", upgrade=upgrade)
         self.assertEqual(kb.times, {"node:x": ("2026-01", "2026-06")})  # that is a change
-        self.assertEqual((asked, kb.rows.get("node", ("x",))["label"]), ([["0001"]], "new x"))
+        self.assertEqual((asked, kb.rows.by_key("node")[("x",)]["label"]), ([["0001"]], "new x"))
 
     def test_a_row_the_pack_no_longer_takes_is_refused(self) -> None:
         def upgrade(rows: Rows, _: Any) -> Rows:

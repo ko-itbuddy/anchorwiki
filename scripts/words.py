@@ -5,7 +5,8 @@ Everyday words of single rows: a search finds the row by them, an answer never c
 `--file` takes {"<node id>": ["word", ...]}; `--missing` lists the rows without words as JSON.
 Until a word is reviewed, a row that only it leads to is marked. `--review` prints the next row with
 unreviewed words for an independent reviewer: is this what people call THIS thing, and does it not
-fit one of the rows beside it better? `--judge` takes the verdicts, one for each word:
+fit one of the rows beside it better? Without `--row`, keyword decisions follow the row words.
+`--judge` takes the verdicts, one for each word:
 [{"row_key": ..., "row_sha256": ..., "verdict": "pass|refuted|unresolved", "reason": ...}].
 A word that passes is confirmed, a refuted one leads nowhere.
 

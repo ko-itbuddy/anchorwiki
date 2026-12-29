@@ -264,12 +264,13 @@ def _none_fits(gap_id: str, kb: str, values: list[str], argv: list[str] | None) 
             problem = "" if done.ok else done.error
         said = f"ok record none of {len(among)} candidate(s) for {gap_id}"
     except Exception as exc:  # noqa: BLE001
-        problem, said = str(exc) or type(exc).__name__, ""
+        print(f"FAIL record {str(exc) or type(exc).__name__}", file=sys.stderr)
+        return 1
     if problem:
         print(f"FAIL record {problem}", file=sys.stderr)
         return 1
     print(said)
-    return 0
+    return _told(ctx, 0)
 
 
 def _unwritable(table: str, row: Any) -> str:
@@ -489,10 +490,24 @@ def _written(ctx: KBContext, lines: list[Line], write: bool, form: str = "option
 
 
 def _told(ctx: KBContext, code: int) -> int:
-    """`code`, after what was written without a value has been told."""
+    """Report masking and refresh the search store once per successful write."""
+    from kagkit.application.build_uc import build_kb
+    from scripts._wiring import with_texts_to_build
+
     for line in masked_said(ctx.codec.masked):
         print(one_line(f"note record {line.strip()}"))
-    return code
+    if code:
+        return code
+    try:
+        ctx = with_texts_to_build(ctx)
+        built = build_kb(ctx.codec, ctx.store, ctx.clock, str(ctx.dump_dir), ctx.pack, personal=ctx.cfg.personal)
+        if built.ok:
+            return 0
+        problem = "; ".join(built.errors or ["build failed"])
+    except Exception as exc:  # noqa: BLE001
+        problem = str(exc) or type(exc).__name__
+    print(one_line(f"FAIL record the rows are written, but the store was not built: {mask_values(problem)}; run build.py"), file=sys.stderr)
+    return 1
 
 
 def _many(kb: str, path: str) -> int:

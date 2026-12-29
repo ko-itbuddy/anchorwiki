@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from kagkit.domain.model import DumpState, Rows
-from kagkit.domain.removal import Content, Deletions, Move, take_out
+from kagkit.domain.removal import DELETABLE, Content, Deletions, Move, take_out
 from kagkit.domain.row_hash import parse_row_key
 from kagkit.domain.row_time import as_text, times_of
 from kagkit.ports.protocols import Clock
@@ -21,8 +21,8 @@ def line_problem(line: dict[str, Any]) -> str:
     if isinstance(line["n"], bool) or not isinstance(line["n"], int) or line["n"] < 1:
         return "n is no count"
     try:
-        if parse_row_key(line["row_key"])[0] not in ("node", "edge"):
-            return "row_key names no node and no relation"
+        if parse_row_key(line["row_key"])[0] not in DELETABLE:
+            return "row_key names no node, relation or term"
         for entries in Deletions([line]).entries.values():
             Rows(entries[0].content.rows)
     except (ValueError, KeyError, TypeError, AttributeError, IndexError):

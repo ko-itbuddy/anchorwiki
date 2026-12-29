@@ -24,6 +24,7 @@ from kagkit.domain.who_wrote import NOBODY, Who
 from kagkit.domain.writer_rules import FILLED, GAP, OPEN, attrs_of
 
 LIVE, DELETED, PURGED = "live", "deleted", "purged"
+DELETABLE = ("node", "edge", "term")
 COLUMNS = SIDE_SPECS["deleted_row"][0]
 
 Row = dict[str, Any]
@@ -145,7 +146,7 @@ class _Owners:
                 return None  # a key of no table hangs on nothing; the integrity check names it
         if table not in REVIEWABLE_TABLES:
             return None
-        if table in ("node", "edge") and (key := row_key_for_row(table, row)) in self.keys:
+        if table in DELETABLE and (key := row_key_for_row(table, row)) in self.keys:
             return key
         return self._of_ends(table, _pk(table, row))
 
@@ -313,6 +314,15 @@ def _worded(content: Content) -> Content:
     return replace(content, rows={table: [without_values_at_all(table, row) for row in rows] for table, rows in content.rows.items()})
 
 
+def parent_nodes(table: str, pk: Pk) -> tuple[str, ...]:
+    """Node ids whose deletion takes this relation or row-specific word with it."""
+    if table == "edge":
+        return pk[0], pk[2]
+    if table == "term" and pk[1].startswith(OWN_WORDS):
+        return (pk[1].removeprefix(OWN_WORDS),)
+    return ()
+
+
 class Deletions:
     """All lines of `deleted_row`, read through the ids that moved since each was written."""
 
@@ -332,16 +342,15 @@ class Deletions:
             self.entries = {key: [self._without(e, self.gone) for e in entries] for key, entries in self.entries.items()}
 
     def _end_gone(self, key: str) -> str | None:
-        """Since when an end of this relation is purged: nothing can bring the relation back, so its text goes too."""
-        table, pk = parse_row_key(key)
-        ends = [format_row_key("node", (pk[i],)) for i in (0, 2)] if table == "edge" else []
+        """A relation or row word cannot come back once its parent is purged."""
+        ends = [format_row_key("node", (node,)) for node in parent_nodes(*parse_row_key(key))]
         return min((self.gone[end] for end in ends if end in self.gone), default=None)
 
-    def relations_of(self, nodes: Iterable[str]) -> list[str]:
-        """The relations of these nodes that any line holds text of. It goes when the nodes are purged."""
+    def dependents_of(self, nodes: Iterable[str]) -> list[str]:
+        """Relations and row words held in any line. Their text goes when the nodes are purged."""
         ends = {parse_row_key(key)[1][0] for key in nodes if parse_row_key(key)[0] == "node"}
         held = {k for key, entries in self.entries.items() for e in entries if e.text for k in (key, *e.content.keys())}
-        return sorted(key for key in held for table, pk in [parse_row_key(key)] if table == "edge" and {pk[0], pk[2]} & ends)
+        return sorted(key for key in held if not ends.isdisjoint(parent_nodes(*parse_row_key(key))))
 
     def _without(self, entry: Entry, keys: Collection[str]) -> Entry:
         """The entry without the rows of `keys` and what hung on them: the deletion of a node also holds its relations."""
@@ -416,12 +425,12 @@ class Deletions:
         """Keys that count as live and are in no live table while a line holds them: two branches disagreed.
 
         It is none when the row went in ordinary use: a tool took it, or an end of the relation is deleted."""
-        there = {t: rows.by_key(t) for t in ("node", "edge")}
+        there = {t: rows.by_key(t) for t in DELETABLE}
         away = self.keys()
 
         def went(key: str, table: str, pk: Pk) -> bool:
             last = [e for e in self.entries[key] if e.n == self.top(key)]
-            return any(e.went for e in last) or table == "edge" and any(format_row_key("node", (end,)) in away for end in (pk[0], pk[2]))
+            return any(e.went for e in last) or any(format_row_key("node", (end,)) in away for end in parent_nodes(table, pk))
 
         return sorted(
             key for key in self.entries for table, pk in [parse_row_key(key)]
@@ -442,7 +451,7 @@ class Deletions:
         for key, entries in self.entries.items():
             table, pk = parse_row_key(key)
             state, marks = self.status(key), [e for e in entries if e.line["purged_at"]]
-            there = state == LIVE and table in ("node", "edge") and rows.get(table, pk) is not None
+            there = state == LIVE and table in DELETABLE and rows.get(table, pk) is not None
             if state != PURGED and any(
                 e.name not in mark.heard and mark.name not in e.heard
                 for mark in marks for e in entries
@@ -529,11 +538,11 @@ class Deletions:
         self, rows: Rows, keys: Collection[str], now: str, reason: str, times: Times | None = None, applied: Sequence[str] = (),
     ) -> tuple[Rows, Deletions]:
         """The rows without `keys`, and a new line for each. A key that two branches lost is settled as deleted."""
-        there = {t: rows.by_key(t) for t in ("node", "edge")}
+        there = {t: rows.by_key(t) for t in DELETABLE}
         for key in sorted(keys):
             table, pk = parse_row_key(key)
             if table not in there:
-                raise ValueError(f"{key}: only a node or a relation is deleted; what hangs on it goes with it")
+                raise ValueError(f"{key}: only a node, relation or term is deleted; what hangs on it goes with it")
             if self.status(key) != LIVE:
                 raise ValueError(f"{key} is {self.status(key)} already")
             row = there[table].get(pk)
@@ -579,8 +588,8 @@ class Deletions:
                 raise ValueError(f"{key} is purged already")
             if not any(e.text for e in self._kept(key)) and key not in revived:
                 raise ValueError(f"{key}: no deletion holds text of it; a live row is deleted first")
-        # A live relation keeps its row; what older deletions of its ends hold of it is older text as well.
-        older, lines = [key for key in keys if parse_row_key(key)[0] == "edge" and self.status(key) == LIVE], []
+        # Older deletions of the parent can also hold this text.
+        older, lines = [key for key in keys if parent_nodes(*parse_row_key(key)) and self.status(key) == LIVE], []
         for name, entries in self.entries.items():
             in_force = self.holding(name) if self.status(name) == DELETED else ()
             lines += [self._line_of(e if not older or name in older or e in in_force else self._without(e, older)) for e in entries]
@@ -631,7 +640,7 @@ class Deletions:
         """A restored row that this write takes away without a deletion of its own gets a line that says so.
 
         It has the count of the restore: a tool is no person, and any deletion of another branch counts for more."""
-        before, after = ({t: r.by_key(t) for t in ("node", "edge")} for r in (stored, rows))
+        before, after = ({t: r.by_key(t) for t in DELETABLE} for r in (stored, rows))
         went = [
             key for key in sorted(self.entries) for table, pk in [parse_row_key(key)]
             if self.status(key) == LIVE and pk in before[table] and pk not in after[table] and self.holding(key)
@@ -696,7 +705,7 @@ class _PutBack:
 
     def __init__(self, deletions: Deletions, live: Rows, keys: frozenset[str], pack: Pack, upgrade: Upgrade, now: str, check: Callable[[Rows], list[str]]) -> None:
         self.deletions, self.live, self.keys, self.pack, self.now, self.check = deletions, live, keys, pack, now, check
-        self.there = {t: live.by_key(t) for t in ("source", "node", "edge", "chunk", "concept")}
+        self.there = {t: live.by_key(t) for t in ("source", *DELETABLE, "chunk", "concept")}
         self.rows: dict[str, dict[Pk, Row]] = {}
         self.proof: dict[str, list[Row]] = {}
         self.review: dict[str, list[Row]] = {}
@@ -714,7 +723,7 @@ class _PutBack:
         table, pk = parse_row_key(key)
         if self.deletions.status(key) == PURGED:
             raise RestoreError(f"{key} was purged; nothing restores it")
-        if table in ("node", "edge") and pk in self.there[table]:
+        if table in DELETABLE and pk in self.there[table]:
             raise RestoreError(f"{key} is there already")
         if self.deletions.holding(key):
             return

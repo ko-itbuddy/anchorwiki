@@ -29,7 +29,7 @@ from kagkit.domain.faults import ChangedMeanwhile
 from kagkit.domain.model import DUMP_FORMATS, TABLE_ORDER, DumpState, Rows, canonical_json, row_pk_tuple
 from kagkit.domain.personal_data import find_personal
 from kagkit.domain.redaction import mask_values, refuse_rows
-from kagkit.domain.removal import DELETED, PURGED, Deletions
+from kagkit.domain.removal import DELETABLE, DELETED, PURGED, Deletions, parent_nodes
 from kagkit.domain.row_hash import format_row_key, parse_row_key
 from kagkit.domain.row_merge import GONE, NOTE, OURS, THEIRS, TIME, Joined, Side, name_in, side_of, written
 from kagkit.domain.row_uids import COLUMN as UID
@@ -129,7 +129,7 @@ def parse_take_key(key: str) -> tuple[str, tuple[Any, ...]]:
         if len(parts) != 2 or not parts[1].isascii() or not parts[1].isdigit() or int(parts[1]) < 1:
             raise ValueError(f"invalid evidence key: {key!r}")
         return "evidence", (parts[0], int(parts[1]))
-    if tbl not in ("source", "node", "edge", "chunk"):
+    if tbl not in ("source", *DELETABLE, "chunk"):
         raise ValueError(f"table {tbl!r} is not supported by --take KEY=COMMIT: {key!r}")
     return tbl, parts
 
@@ -380,17 +380,14 @@ def _refuse_if_purged(kb_dir: Path, key: str, tbl: str, pk: tuple[Any, ...], cur
         return
     dels = Deletions(cur_del_lines, deleted._moves(kb_dir, cur_del_lines))
     check_keys: list[str] = []
-    if tbl in ("node", "edge"):
+    if tbl in DELETABLE:
         check_keys.append(key)
-        if tbl == "edge":
-            check_keys.extend((f"node:{pk[0]}", f"node:{pk[2]}"))
+        check_keys.extend(f"node:{node}" for node in parent_nodes(tbl, pk))
     elif tbl in ("evidence", "deleted_row"):
         owner = str(pk[0])
         check_keys.append(owner)
         try:
-            otbl, opk = parse_row_key(owner)
-            if otbl == "edge":
-                check_keys.extend((f"node:{opk[0]}", f"node:{opk[2]}"))
+            check_keys.extend(f"node:{node}" for node in parent_nodes(*parse_row_key(owner)))
         except ValueError:
             pass
     for ck in check_keys:
@@ -452,7 +449,7 @@ def _companion_notes(
     notes: list[str] = []
     dels = Deletions(cur_del_lines, deleted._moves(kb_dir, cur_del_lines)) if cur_del_lines else None
     for key, tbl, _, _, cstate in resolved_takes:
-        if tbl not in ("node", "edge"):
+        if tbl not in DELETABLE:
             continue
         is_deleted = dels is not None and dels.status(key) == DELETED
         cur_ev = {canonical_json({k: v for k, v in r.items() if k != "seq"}) for r in rows_by_table.get("evidence", ()) if r.get("row_key") == key}
@@ -512,7 +509,7 @@ def _replace_row_from_commit(
         rows_by_table[tbl] = keep_r
         uids_by_table[tbl] = keep_u
         return
-    if tbl in ("node", "edge") and cstate.deletions is not None and key in cstate.deletions.entries:
+    if tbl in DELETABLE and cstate.deletions is not None and key in cstate.deletions.entries:
         src_del = [ln for ln in cstate.deletions.lines() if str(ln["row_key"]) == key]
         keep_r = []
         keep_u = []

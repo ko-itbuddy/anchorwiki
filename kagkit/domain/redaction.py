@@ -247,6 +247,12 @@ def _value_in_words(
     key_word = found[0].split(found["sign"], 1)[0].strip(" *`\"'").lower()
     if value.lower() == key_word:  # `token = token`: a name, not what it holds
         return ""
+    # A literal field in a pipe-delimited template. Inspect only the adjacent pair,
+    # never the rest of the comment, which can contain another assignment.
+    if found[0] == "token=value" and text.endswith("name=value|", 0, found.start()):
+        start = found.start() - len("name=value|")
+        if not start or text[start - 1].isspace() or text[start - 1] == "|":
+            return ""
     if found["sign"] == ":" and not (len(value) >= 8 and any(c.isdigit() for c in value) and any(c.isalpha() for c in value)):
         at = found.start("value") + len(value)
         rest = text[at : at + 64].split("\n", 1)[0].lstrip(" \t\r`\"')]}")

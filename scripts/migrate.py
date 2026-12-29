@@ -170,21 +170,32 @@ def _move_format(kb: str, answers_file: str | None = None, without: Sequence[str
         print(f"FAIL migrate format: {exc}".replace("<dir>", quoted(folder)), file=sys.stderr)
         print(f"then run this{command(answers_file, without)}", file=sys.stderr)
         return 1
-    built = [_build_moved(folder)[1]] if len(said) > 1 else []  # one line: nothing was moved
+    ok, message = _build_moved(folder, moved=len(said) > 1)
+    built = [message] if message else []
     for line in (*said[:-1], *lacking, *built, *masked, said[-1]):
         print(one_line(line))
-    return 0
+    return 0 if ok else 1
 
 
-def _build_moved(folder: str) -> tuple[bool, str]:
+def _build_moved(folder: str, *, moved: bool = True) -> tuple[bool, str]:
     """The database of this computer, made right after the move: the old one still holds the texts, and nobody has to think of it. The
     files are moved whether or not this works. (whether it was built, what to say)"""
     from kagkit.adapters.vcs.push_hook import refresh_owned_hooks
+    from kagkit.domain.derived import compute_fingerprint
+    from kagkit.domain.model import StoreUnreadableError
 
-    refresh_owned_hooks([Path(folder)], ROOT)
+    if moved:
+        refresh_owned_hooks([Path(folder)], ROOT)
     again = f"uv run scripts/build.py --kb {quoted(folder)}"
     try:
-        ctx = with_texts_to_build(load_kb_context(folder, sources="skip"))
+        ctx = load_kb_context(folder, sources="skip")
+        if not moved:
+            try:
+                if ctx.store.fingerprint() == compute_fingerprint(ctx.pack.raw_fingerprint, ctx.codec.fingerprint(str(ctx.dump_dir))):
+                    return True, ""
+            except StoreUnreadableError:
+                pass
+        ctx = with_texts_to_build(ctx)
         made = build_kb(ctx.codec, ctx.store, ctx.clock, str(ctx.dump_dir), ctx.pack, personal=ctx.cfg.personal)
     except Exception as exc:  # noqa: BLE001
         return False, f"WARN the database of this computer was not built: {mask_values(str(exc))}. Run{in_powershell(folder)}: {again}"
