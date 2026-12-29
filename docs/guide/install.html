@@ -23,7 +23,7 @@
 <a class="nav-link" href="../../overview.html">전체 개요 (README)</a>
 <a class="nav-link active" href="install.html">설치 (AI 플러그인 · 한 줄)</a>
 </div>
-<div class="nav-group"><div class="nav-title">차례대로 따라 하기 (1~5단계)</div>
+<div class="nav-group"><div class="nav-title">차례대로 따라 하기 (1-5단계)</div>
 <a class="nav-link" href="start-a-team-kb.html">1. 팀 위키 시작·합류</a>
 <a class="nav-link" href="connect-repositories.html">2. 저장소 연결·지도 그리기</a>
 <a class="nav-link" href="fill-gaps.html">3. 빈 곳 채우기</a>
@@ -36,6 +36,7 @@
 <a class="nav-link" href="one-wiki-or-many.html">프로젝트별 vs 통합 위키</a>
 <a class="nav-link" href="company-security.html">회사·Git 서비스별 보안 설정</a>
 <a class="nav-link" href="large-files.html">대용량 파일 (git-annex·S3·NCP·Drive)</a>
+<a class="nav-link" href="hooks-and-prompts.html">스킬·훅 동작과 프롬프트 가이드</a>
 <a class="nav-link" href="import-items.html">다른 도구에서 옮겨 오기</a>
 </div>
 <div class="nav-group"><div class="nav-title">원리와 상세 설정</div>
@@ -43,11 +44,12 @@
 <a class="nav-link" href="../architecture.html">구조와 저장 원리</a>
 <a class="nav-link" href="../diagrams/kag-architecture.html">대화형 구조 다이어그램</a>
 <a class="nav-link" href="../reference.html">자세한 설정·플러그인·커넥터</a>
+<a class="nav-link" href="../impact-report-format.html">영향 보고서 형식</a>
 <a class="nav-link" href="../grouper.html">묶음 계산 (grouper)</a>
 <a class="nav-link" href="../../CHANGELOG.html">변경 기록 (Changelog)</a>
 </div></nav><main class="content"><details class="mobile-toc"><summary>이 페이지 목차</summary><div class="mtoc-list"><a class="lvl-2" href="#ai-플러그인으로-설치하기">AI 플러그인으로 설치하기</a><a class="lvl-2" href="#한-줄로-설치하기-cli">한 줄로 설치하기 (CLI)</a><a class="lvl-2" href="#내-컴퓨터에서-바뀌는-것">내 컴퓨터에서 바뀌는 것</a><a class="lvl-2" href="#무엇을-확인하고-무엇은-확인하지-못하나">무엇을 확인하고, 무엇은 확인하지 못하나</a><a class="lvl-2" href="#새-버전-받기">새 버전 받기</a><a class="lvl-2" href="#지우기">지우기</a></div></details><h1 id="설치하기-ai-플러그인-한-줄-cli">설치하기 (AI 플러그인 · 한 줄 CLI)</h1>
 <h2 id="ai-플러그인으로-설치하기">AI 플러그인으로 설치하기</h2>
-<p>가장 편한 기본 방법입니다. AI 에이전트에 플러그인을 한 번만 설치하면 저장소를 따로 clone하지 않고도 어느 프로젝트 폴더에서나 평소 말로 묻고 작업 일지·교훈을 남길 수 있습니다. Git과 uv가 먼저 있어야 하며(uv가 없으면 Python 3.11 이상 사용), 처음 쓸 때 필요한 패키지(약 5 MB)를 한 번 내려받습니다.</p>
+<p>가장 편한 기본 방법입니다. 아래 <a href="#%ED%95%9C-%EC%A4%84%EB%A1%9C-%EC%84%A4%EC%B9%98%ED%95%98%EA%B8%B0-cli">한 줄로 설치하기 (CLI)</a>(macOS/Linux <code>install.sh</code>, Windows <code>install.ps1</code>) 또는 <code>anc self plugins --yes</code>를 실행하면 이 컴퓨터에 초기화된 <code>claude</code>·<code>codex</code>·<code>agy</code> 플러그인·스킬·훅을 한 번에 자동 설정합니다. 아래 명령은 도구별로 수동 설치할 때만 씁니다. AI 에이전트에 플러그인을 한 번만 설치하면 저장소를 따로 clone하지 않고도 어느 프로젝트 폴더에서나 평소 말로 묻고 작업 일지·교훈을 남길 수 있습니다. Git과 uv가 먼저 있어야 하며(uv가 없으면 Python 3.11 이상 사용), 처음 쓸 때 필요한 패키지(약 5 MB)를 한 번 내려받습니다.</p>
 <div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-sh"># Claude Code
 claude plugin marketplace add ko-itbuddy/anchorwiki
 claude plugin install anchorwiki@anchorwiki-marketplace
@@ -70,18 +72,23 @@ anc install parsers --yes
 <li>질문할 KB는 폴더 경로 또는 내 컴퓨터 KB 목록(<code>anc peers list</code>)의 이름으로 말합니다.</li>
 <li>에이전트가 <code>trust</code>를 실행하라고 하면, 출력된 명령을 터미널에 직접 붙여 넣어 확인하세요. 허락은 사람만 합니다.</li>
 <li>플러그인을 지웠다가 다시 설치해도 KB와 작업 일지(<code>@work</code>)는 그대로 남습니다.</li>
+<li>설치 뒤 자동으로 돌아가는 5개 훅·15개 스킬과 실전 질문 예시는 <a href="hooks-and-prompts.html">스킬·훅 동작과 실전 프롬프트 가이드</a>에 있습니다.</li>
+<li>위키를 만들고 고칠 때는 <a href="https://github.com/ko-itbuddy/anchorwiki/blob/main/docs/guide/open-ai.md">AnchorWiki 폴더에서 AI 도구를 바로 열 수</a> 있습니다.</li>
 </ul>
 <hr />
 <h2 id="한-줄로-설치하기-cli">한 줄로 설치하기 (CLI)</h2>
 <p>Mac과 Linux에서 명령 한 줄로 설치하고, 어느 폴더에서나 <code>anc</code>로 씁니다. <a href="https://git-scm.com/">Git</a>과 <a href="https://docs.astral.sh/uv/">uv</a>가 먼저 있어야 합니다. 없으면 무엇이 필요한지 알려 주고 멈춥니다. 대신 설치하지는 않습니다.</p>
 <div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">curl -fsSL https://raw.githubusercontent.com/ko-itbuddy/anchorwiki/main/install.sh | sh
 </code></pre></div>
-<p>실행하기 전에 <a href="https://github.com/ko-itbuddy/anchorwiki/blob/main/install.sh">install.sh</a>를 읽어 볼 수 있습니다. 버전을 고르려면 끝을 <code>| sh -s -- X.Y.Z</code>로 바꿉니다. 이 방법은 0.8.0부터 됩니다.</p>
+<p>실행하기 전에 <a href="https://github.com/ko-itbuddy/anchorwiki/blob/main/install.sh">install.sh</a>를 읽어 볼 수 있습니다. 버전을 고르려면 끝을 <code>| sh -s -- X.Y.Z</code>로 바꿉니다. 이 방법은 0.8.0부터 됩니다.
+CLI만 설치하고 플러그인 자동 설치·동기화를 건너뛰려면 <code>ANCHORWIKI_SKIP_PLUGINS=1</code>을 설정하세요. 나중에 <code>anc self plugins --yes</code>로 동기화할 수 있습니다.</p>
 <p>설치가 끝나면 이렇게 묻습니다.</p>
 <div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">anc ask &quot;환불 가능 기간은 어디서 검사해?&quot; --kb ../team-wiki/kb
 </code></pre></div>
 <ul>
-<li><strong>Windows:</strong> 아직 한 줄 설치가 없습니다. <a href="../../overview.html#5%EB%B6%84-%EC%95%88%EC%97%90-%ED%95%B4-%EB%B3%B4%EA%B8%B0">README</a>대로 <code>git clone</code>으로 받고, 그 폴더에서 <code>uv run scripts/anc.py setup</code>을 실행하면 <code>anc</code>를 쓸 수 있습니다.</li>
+<li><strong>Windows (PowerShell):</strong> 아래 한 줄로 설치합니다. 실행하기 전에 <a href="https://github.com/ko-itbuddy/anchorwiki/blob/main/install.ps1">install.ps1</a>을 읽어 볼 수 있습니다.<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-powershell">irm https://raw.githubusercontent.com/ko-itbuddy/anchorwiki/main/install.ps1 | iex
+</code></pre></div>
+직접 받으려면 <a href="../../overview.html#5%EB%B6%84-%EC%95%88%EC%97%90-%ED%95%B4-%EB%B3%B4%EA%B8%B0">README</a>대로 <code>git clone</code> 뒤 <code>uv run scripts/anc.py setup</code>을 실행하세요.</li>
 <li><strong>Homebrew와 winget:</strong> 아직 없습니다. 나중에 만들 계획입니다.</li>
 <li><strong>예제 지식 베이스:</strong> 이렇게 설치하면 예제와 시험 코드는 받지 않습니다. 예제를 해 보려면 <a href="https://github.com/ko-itbuddy/anchorwiki-examples">anchorwiki-examples</a>를 받아 그 README를 따르세요.</li>
 </ul>
@@ -116,9 +123,27 @@ anc install parsers --yes
 <li><strong>알 수 없는 것:</strong> 누가 만들었는지는 증명하지 못합니다. 두 파일이 같은 곳에 있어서, 릴리스를 바꿀 수 있는 사람은 둘 다 바꿀 수 있습니다. <code>install.sh</code>도 같은 저장소에서 옵니다. 결국 이 GitHub 저장소를 믿는 것입니다.</li>
 </ul>
 <h2 id="새-버전-받기">새 버전 받기</h2>
-<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">anc self           # 지금 버전, 폴더, 자동 업데이트 상태
-anc self update    # 더 높은 버전이 공개됐으면 설치
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-sh">anc self           # 지금 버전, 폴더, 자동 업데이트 상태
+anc self update    # 더 높은 버전이 공개됐으면 설치하고, 설치된 AI 도구(claude·codex·agy) 플러그인·스킬·훅도 함께 갱신
+anc self update --no-plugins  # CLI만 업데이트
+anc self plugins --yes  # 설치된 AI 도구(claude·codex·agy) 플러그인·지시문·스킬·훅 자동 설치·동기화 (--dry-run으로 명령만 확인)
 </code></pre></div>
+<p><code>anc self update</code>는 CLI 폴더를 바꾼 뒤 터미널과 AI 세션(비대화형 실행) 모두에서 설치된 AI 도구(Antigravity, Claude Code, Codex, 이미 로컬 확장으로 설치된 Gemini CLI)의 플러그인·지시문·스킬·훅을 함께 맞춥니다(<code>--no-plugins</code>를 주면 건너뜀). 하루 1회 백그라운드 자동 업데이트(<code>anc self auto on</code>)만 플러그인을 직접 바꾸지 않고 <code>anc self plugins</code> 안내를 남깁니다. 플러그인을 갱신한 뒤에는 해당 AI 도구를 다시 시작해야 새 지시문이 적용됩니다.</p>
+<p><strong>AI에게 바로 시키기:</strong></p>
+<ul>
+<li>
+<p>설치·자동 설정: <code>install.sh</code>(또는 Windows <code>install.ps1</code>)를 실행해 AnchorWiki와 내 AI 도구(Claude Code, Codex, Antigravity) 플러그인·스킬·훅을 자동 설정하고, &quot;anc install parsers --yes&quot; 와 &quot;anc doctor --no-lsp&quot; 결과를 알려줘.</p>
+</li>
+<li>
+<p>업데이트: <code>&quot;anc self update&quot; 와 &quot;anc doctor --no-lsp&quot; 를 실행해 CLI와 모든 AI 도구 플러그인·스킬·훅을 최신 버전으로 맞추고 결과를 알려줘.</code></p>
+</li>
+<li>
+<p>깔끔 삭제(위키·일지·GitHub 보존): <code>&quot;anc self uninstall --dry-run&quot; 으로 삭제 대상과 보존 대상을 보여 주고, 확인하면 &quot;anc self uninstall --yes&quot; 로 제거해줘.</code></p>
+</li>
+<li>
+<p><strong>Antigravity(<code>agy plugin install</code>):</strong> <code>program/versions/&lt;버전&gt;/</code> 폴더에 <code>.venv</code> 심볼릭 링크가 있으면 <code>agy</code>가 외부 심볼릭 링크 오류로 설치를 거부합니다. <code>anc self plugins</code>는 <code>.venv</code>·<code>.git</code>·심볼릭 링크를 뺀 임시 복사본으로 설치합니다. 직접 설치할 때는 배포 압축 파일을 풀거나 <code>.venv</code>를 제외한 폴더를 넘기세요.</p>
+</li>
+</ul>
 <p>자동 업데이트는 <strong>꺼져 있습니다.</strong> 켜기는 사람이 터미널에서만 할 수 있습니다.</p>
 <div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">anc self auto on
 anc self auto off
@@ -129,13 +154,16 @@ anc self auto off
 <li>다른 <code>anc</code> 명령이 실행 중이면 바꾸지 않습니다. 새 버전은 다음 명령부터 씁니다. <code>anc</code> 없이 스크립트를 직접 실행한 것은 알지 못하지만, 새 버전은 다른 폴더에 놓이므로 그 파일이 바뀌지는 않습니다.</li>
 <li>새 버전이 시작되지 않으면 쓰던 버전을 그대로 씁니다. 바로 전 버전은 남기고 더 오래된 것은 지웁니다.</li>
 <li>무엇을 했는지, 왜 못 했는지는 다음 명령이 한 번 알려 줍니다. <code>anc self</code>로 다시 볼 수 있습니다.</li>
-<li>지식 베이스는 옮기거나 고치지 않습니다. 새 버전에서 할 일이 있으면 <a href="../../CHANGELOG.html">변경 기록</a>에 적혀 있습니다.</li>
+<li>지식 베이스는 옮기거나 고치지 않습니다. 새 버전에서 할 일이 있으면 <a href="https://github.com/ko-itbuddy/anchorwiki/blob/main/CHANGELOG.md">변경 기록</a>에 적혀 있습니다.</li>
 </ul>
 <p><code>git clone</code>이나 플러그인으로 설치했다면 <code>anc self</code>는 아무것도 바꾸지 않습니다. clone은 <code>git pull</code>로, 플러그인은 AI 도구에서 새 버전을 받습니다.</p>
 <h2 id="지우기">지우기</h2>
-<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">anc self uninstall
+<p><strong>사용자 위키(KB)·작업 일지(<code>@work</code>)·GitHub 저장소 자료는 어떤 옵션으로도 절대 삭제하지 않습니다.</strong></p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-sh">anc self uninstall --dry-run   # 지워질 항목과 보존 항목을 먼저 미리 보기
+anc self uninstall             # 프로그램, anc 명령, AI 도구 플러그인·훅 제거
+anc self uninstall --all       # 위 항목 + 캐시, 언어 서버, 설정 폴더까지 제거
 </code></pre></div>
-<p>프로그램과 <code>anc</code> 명령을 지웁니다. 지식 베이스, 설정(<code>~/.config/anchorwiki</code>), 임시 파일, 언어 서버는 남습니다. 언어 서버도 지우려면 <code>anc uninstall all</code>을 먼저 실행하세요. 프로그램 폴더 안에 직접 만든 파일이 있으면 그 버전의 폴더는 지우지 않고 어디인지 알려 줍니다.</p>
+<p>필요한 것만 고르려면 <code>--cache</code>, <code>--lsp</code>, <code>--config</code>, <code>--no-plugins</code>, <code>--yes</code>를 조합합니다. 비대화형 환경에서는 확인 없이 지우지 않도록 <code>--yes</code>가 필요하며, 다른 <code>anc</code> 명령이 실행 중이면(<code>commands.lock</code>) 거부하고 남은 항목과 수동 삭제 명령을 안내합니다. 프로그램 폴더 안에 직접 만든 파일이 있으면 그 버전의 폴더는 지우지 않고 어디인지 알려 줍니다.</p>
 </main><aside class="toc" aria-label="Table of contents"><div class="toc-title">이 페이지 목차</div>
 <a class="lvl-2" href="#ai-플러그인으로-설치하기">AI 플러그인으로 설치하기</a>
 <a class="lvl-2" href="#한-줄로-설치하기-cli">한 줄로 설치하기 (CLI)</a>

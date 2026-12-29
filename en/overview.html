@@ -36,6 +36,7 @@
 <a class="nav-link" href="../docs/guide/en/one-wiki-or-many.html">One wiki or many</a>
 <a class="nav-link" href="../docs/guide/en/company-security.html">Company security by Git host</a>
 <a class="nav-link" href="../docs/guide/en/large-files.html">Large files (git-annex, S3, NCP, Drive)</a>
+<a class="nav-link" href="../docs/guide/en/hooks-and-prompts.html">Hooks, skills &amp; prompt guide</a>
 <a class="nav-link" href="../docs/guide/en/import-items.html">Import from another tool</a>
 </div>
 <div class="nav-group"><div class="nav-title">How It Works &amp; Reference</div>
@@ -43,17 +44,57 @@
 <a class="nav-link" href="../docs/architecture.html">Architecture (KO)</a>
 <a class="nav-link" href="../docs/diagrams/kag-architecture.html">Interactive diagram (KO)</a>
 <a class="nav-link" href="../docs/reference.html">Reference &amp; connectors (KO)</a>
+<a class="nav-link" href="../docs/impact-report-format.html">Impact report format (KO)</a>
 <a class="nav-link" href="../CHANGELOG.html">Changelog</a>
 <a class="nav-link" href="../docs/i18n/CONTRIBUTING.en.html">Contributing guide</a>
-</div></nav><main class="content"><details class="mobile-toc"><summary>On this page</summary><div class="mtoc-list"><a class="lvl-2" href="#start-in-60-seconds-install-as-an-ai-plugin-recommended">Start in 60 Seconds — Install as an AI Plugin (Recommended)</a><a class="lvl-2" href="#core-1-screen-to-table-provenance-impact-tracing-cross-wiki-links">Core 1 · Screen-to-Table Provenance, Impact Tracing &amp; Cross-Wiki Links</a><a class="lvl-2" href="#core-2-self-improving-loop-that-stops-overnight-token-burn-anc-log">Core 2 · Self-Improving Loop That Stops Overnight Token Burn (`anc log`)</a><a class="lvl-2" href="#how-anchorwiki-compares">How AnchorWiki Compares</a><a class="lvl-2" href="#guides-by-task">Guides by Task</a><a class="lvl-2" href="#disclaimer-license">Disclaimer &amp; License</a></div></details><img src="../docs/assets/banner.svg" alt="AnchorWiki: every answer, pinned to its source" width="100%">
+</div></nav><main class="content"><details class="mobile-toc"><summary>On this page</summary><div class="mtoc-list"><a class="lvl-2" href="#start-in-60-seconds-auto-install-update-clean-uninstall-claude-code-codex-antigravity">Start in 60 Seconds — Auto Install, Update &amp; Clean Uninstall (Claude Code · Codex · Antigravity)</a><a class="lvl-2" href="#core-1-screen-to-table-provenance-impact-tracing-cross-wiki-links">Core 1 · Screen-to-Table Provenance, Impact Tracing &amp; Cross-Wiki Links</a><a class="lvl-2" href="#core-2-self-improving-loop-that-stops-overnight-token-burn-anc-log">Core 2 · Self-Improving Loop That Stops Overnight Token Burn (`anc log`)</a><a class="lvl-2" href="#how-anchorwiki-compares">How AnchorWiki Compares</a><a class="lvl-2" href="#guides-by-task">Guides by Task</a><a class="lvl-2" href="#disclaimer-license">Disclaimer &amp; License</a></div></details><img src="../docs/assets/banner.svg" alt="AnchorWiki: every answer, pinned to its source" width="100%">
 <h1 id="anchorwiki">AnchorWiki</h1>
 <blockquote>
 <p><a href="../overview.html">한국어</a> | <strong>English</strong> | <a href="../docs/i18n/README.ja.html">日本語</a> | <a href="../docs/i18n/README.zh-CN.html">简体中文</a> | <a href="../docs/i18n/README.es.html">Español</a> | <a href="../docs/i18n/README.de.html">Deutsch</a> · <a href="https://ko-itbuddy.github.io/anchorwiki/en/">Documentation site</a></p>
 </blockquote>
 <p>AI agents forget yesterday's decisions whenever a conversation resets or compacts, guess links between similar names, and burn tokens overnight repeating last week's mistakes. Manual wikis go stale the day after code changes, and cloud AI code wikis require uploading private repositories externally.</p>
-<p><strong>AnchorWiki</strong> is a <strong>local KAG knowledge base that connects code across repositories with docs, tickets, screens, and work logs via static analysis—pinning every answer to a <code>file:line</code> and commit hash</strong>. Zero servers, zero vector DBs, and zero extra API keys. Anything unverified stays marked <code>미확인</code> (unverified).</p>
-<h2 id="start-in-60-seconds-install-as-an-ai-plugin-recommended">Start in 60 Seconds — Install as an AI Plugin (Recommended)</h2>
-<p>You do not need to clone AnchorWiki into every repo. Install the plugin once and ask grounded questions or record lessons in everyday language from any project folder.</p>
+<p><strong>AnchorWiki</strong> is a <strong>local KAG (Knowledge-Augmented Generation) knowledge base that connects code across repositories with docs, tickets, screens, and work logs via static analysis—pinning every answer to a <code>file:line</code> and commit hash</strong> (deterministic citation, anti-hallucination grounding). Zero servers, zero vector DBs, and zero required API keys (an optional low-cost Jev classifier allows public wikis by default, with user-local opt-in for personal private wikis and overriding <code>deny_kbs</code> protection for company wikis). Anything unverified stays marked <code>미확인</code> (unverified).</p>
+<h2 id="start-in-60-seconds-auto-install-update-clean-uninstall-claude-code-codex-antigravity">Start in 60 Seconds — Auto Install, Update &amp; Clean Uninstall (Claude Code · Codex · Antigravity)</h2>
+<p>One command installs <code>anc</code> and automatically detects initialized <strong>Claude Code (<code>claude</code>), Codex CLI (<code>codex</code>), and Antigravity (<code>agy</code>)</strong> homes on your machine—wiring all <strong>15 skills, 5 hooks, subagents, and instructions</strong> together (approve <code>/hooks</code> once in Codex and restart each AI tool).</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-sh"># macOS &amp; Linux (auto-sets up CLI + Claude Code, Codex, and Antigravity plugins/skills/hooks)
+curl -fsSL https://raw.githubusercontent.com/ko-itbuddy/anchorwiki/main/install.sh | sh
+
+# Windows PowerShell
+irm https://raw.githubusercontent.com/ko-itbuddy/anchorwiki/main/install.ps1 | iex
+
+# Fetch parser packages once
+anc install parsers --yes
+</code></pre></div>
+<p>Manage every AI tool's plugins, skills, and hooks with three commands:</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-sh">anc self plugins --yes        # detect &amp; sync plugins/skills/hooks for claude, codex, agy
+anc self update               # update CLI + all AI tool plugins/hooks + wiki pre-push hooks together
+anc self uninstall --dry-run  # preview removal while preserving KBs, @work logs, and GitHub repos (--yes removes)
+</code></pre></div>
+<p><strong>Copy-paste prompts for your AI</strong></p>
+<table>
+<thead>
+<tr>
+<th>Goal</th>
+<th>Prompt</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Auto-install &amp; wire</strong></td>
+<td><code>Run &quot;curl -fsSL https://raw.githubusercontent.com/ko-itbuddy/anchorwiki/main/install.sh | sh&quot; on macOS/Linux (or &quot;irm https://raw.githubusercontent.com/ko-itbuddy/anchorwiki/main/install.ps1 | iex&quot; on Windows) to auto-configure AnchorWiki plugins, skills, and hooks for Claude Code, Codex, and Antigravity, then run &quot;anc install parsers --yes&quot; and &quot;anc doctor --no-lsp&quot; and report the result.</code></td>
+</tr>
+<tr>
+<td><strong>Update all CLIs</strong></td>
+<td><code>Run &quot;anc self update&quot; and &quot;anc doctor --no-lsp&quot; to update AnchorWiki and every detected AI tool's (Claude Code, Codex, Antigravity) plugins, skills, and hooks to the latest version, and report the exit codes.</code></td>
+</tr>
+<tr>
+<td><strong>Clean uninstall</strong></td>
+<td><code>Run &quot;anc self uninstall --dry-run&quot; first to show what will be removed and confirm that my KBs, @work logs, and GitHub repos stay intact; after I confirm, run &quot;anc self uninstall --yes&quot;.</code></td>
+</tr>
+</tbody>
+</table>
+<details>
+<summary><b>Manual per-CLI plugin installation</b></summary>
 <div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-sh"># Claude Code
 claude plugin marketplace add ko-itbuddy/anchorwiki
 claude plugin install anchorwiki@anchorwiki-marketplace
@@ -65,17 +106,32 @@ codex plugin add anchorwiki@anchorwiki-marketplace
 # Antigravity (agy) &amp; Gemini CLI (pass the extracted plugin folder)
 agy plugin install &lt;folder&gt;
 gemini extensions install &lt;folder&gt;
-
-# Fetch parser packages once
-anc install parsers --yes
 </code></pre></div>
-<p>See <a href="../docs/guide/en/install.html#install-as-an-ai-plugin">Install as an AI plugin</a> for full details and Codex <code>/hooks</code> setup.</p>
-<p><strong>One-line CLI install (macOS &amp; Linux)</strong></p>
-<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-sh">curl -fsSL https://raw.githubusercontent.com/ko-itbuddy/anchorwiki/main/install.sh | sh
-</code></pre></div>
-<p>On Windows, use <code>git clone</code> + <code>uv</code>. To let an AI install it for you:</p>
-<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-text">Clone https://github.com/ko-itbuddy/anchorwiki into the current folder, run `uv run scripts/install.py --verify`, and tell me the verification result in English.
-</code></pre></div>
+</details>
+<p>See <a href="../docs/guide/en/install.html#install-as-an-ai-plugin">Install, Update &amp; Uninstall</a> and <a href="../docs/guide/en/hooks-and-prompts.html">Hooks, Skills &amp; Prompt Guide</a> for details.</p>
+<p><strong>Two ways to use it</strong></p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>How to open it</th>
+<th>When to use it</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Collaboration session</td>
+<td><code>anc claude</code> / <code>anc codex</code> / <code>anc agy</code></td>
+<td>You make, change or review a wiki</td>
+</tr>
+<tr>
+<td>Plugin</td>
+<td>Start your AI tool as usual, in the folder you work in</td>
+<td>You work on your own code and want to ask a wiki or write something down</td>
+</tr>
+</tbody>
+</table>
+<p>See <a href="https://github.com/ko-itbuddy/anchorwiki/blob/main/docs/guide/en/open-ai.md">Open an AI tool in the AnchorWiki folder</a> for the collaboration session.</p>
 <details>
 <summary><b>Try the built-in shop example without AI · view real 5-part output</b></summary>
 <div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">git clone https://github.com/ko-itbuddy/anchorwiki.git
@@ -120,14 +176,19 @@ anc answer --every-kb &quot;환불 규정이 뭐야?&quot;
 anc link add rule.refund_api team-docs rule.refund_policy --rel refers_to
 </code></pre></div>
 <ul>
-<li><strong>Screen → API → function → table:</strong> traces requests across repositories with file, line, and commit evidence at every hop.</li>
-<li><strong>Multi-hop blast radius (<code>1b</code>), <code>CRUD</code> &amp; <code>NULL</code> flow (<code>1c</code>):</strong> finds affected screens, APIs, jobs, and queues before edits, plus per-table line numbers and empty-value propagation.</li>
-<li><strong>Zero-guess gaps &amp; SHA-256 drift (<code>4b</code>):</strong> never links similar names; unlinked hops stay listed as <code>gap</code>. Changed originals are isolated with zero AI calls and shown side by side.</li>
+<li><strong>Screen → API → function → table:</strong> traces requests across repositories with file, line, and commit evidence at every hop (hybrid retrieval / static graph traversal).</li>
+<li><strong>Direct relations and entry points (<code>1a</code>)</strong>. See every direct relation at the first hop and the incoming entry points from screens, APIs, and jobs.</li>
+<li><strong>Multi-hop blast radius (<code>1b</code>), <code>CRUD</code> &amp; <code>NULL</code> flow (<code>1c</code>):</strong> cross-repo impact graph identifying affected screens, APIs, jobs, and queues before edits, plus per-table line numbers and empty-value propagation.</li>
+<li><strong>Visual impact reports</strong>. The <code>impact-report</code> skill uses <code>anc mark_diagram</code> and <code>anc mark_screen</code> to render impact maps and screen changes in HTML/SVG. <a href="../docs/impact-report-format.html">Impact report format (KO)</a></li>
+<li><strong>Expanded static analysis in v0.9.5</strong>. Map Java Lombok, lambdas and method references (<code>Class::method</code>), custom <code>NamingStrategy</code>, JPA <code>cascade</code> and <code>orphanRemoval</code>, interface-less MyBatis XML and <code>SqlSession</code>, Laravel <code>Facade</code> (<code>getFacadeAccessor</code>), Python base-class <code>@property</code> and dependency injection, and shared DB <code>group</code> across sources. Route analysis covers <code>.tsx</code> template literals, Spring <code>profiles.group</code> and <code>include</code>, Express <code>export namespace</code>, and environment-based <code>baseURL</code>.</li>
+<li><strong>Zero-guess gaps &amp; SHA-256 drift (<code>4b</code>):</strong> never links similar names; unlinked hops stay listed as <code>gap</code>. Changed originals are isolated with zero AI calls via static drift detection and shown side by side.</li>
 <li><strong>Cross-wiki links (<code>anc link</code>):</strong> stores <code>refers_to</code>/<code>same_as</code> pointers by stable <code>kb.id</code> without copying private text; <code>C20_links</code> tracks <code>same</code>, <code>changed</code>, <code>gone</code>, and <code>unchecked</code> states. Works across GitHub, GitLab, and self-hosted Git (duplicate names resolved with <code>--as &lt;alias&gt;</code>).</li>
 <li><strong>Connectors &amp; privacy boundary:</strong> links Figma, Confluence, and Jira. The AnchorWiki program sends zero code out; only AI-agent queries leave your machine under your AI tool's terms.</li>
+<li><strong>Optional Jev keyword classifier (off by default):</strong> indexing, queries, impact tracing, drift checks, and <code>anc check</code> need zero API keys. Plain <code>use = &quot;jev&quot;</code> allows <strong>public</strong> wikis only during <code>anc words --ask</code>; personal private wikis opt in explicitly via guard-protected <code>keyword-chooser.toml</code> (<code>allow_private = true</code> or <code>allow_kbs = [&quot;&lt;name&gt;&quot;]</code>), while <code>deny_kbs</code> always blocks matching company wikis first (sends only identifier words and keyword names; never code, paths, IDs, or text). See <a href="../docs/reference.html#%EC%84%A0%ED%83%9D%ED%98%95-%ED%82%A4%EC%9B%8C%EB%93%9C-%EB%B6%84%EB%A5%98%EA%B8%B0-jev">Jev keyword classifier</a> (KO). When Jev is enabled, run <code>anc words --jev</code> before model calls. Behind corporate TLS inspection, configure <code>ca_file</code> and verify the connection with <code>anc doctor</code>.</li>
+<li><strong>Category &amp; exclusion filters, live status &amp; clean uninstall:</strong> narrow <code>anc query</code>/<code>anc answer</code> with <code>--category</code>/<code>--only</code>, <code>--exclude-category</code>, and <code>--exclude-source</code>; hooks show a <code>SessionStart</code> banner plus <code>anc</code>/<code>kb-*</code> status and elapsed time; <code>anc self uninstall --dry-run</code> removes plugins, hooks, cache, and LSPs without ever touching wikis, work logs, or GitHub data.</li>
 </ul>
 <h2 id="core-2-self-improving-loop-that-stops-overnight-token-burn-anc-log">Core 2 · Self-Improving Loop That Stops Overnight Token Burn (<code>anc log</code>)</h2>
-<p><strong>Stop burning a night's worth of tokens in the wrong direction. Spending 0.5 seconds and a few hundred tokens upfront beats wasting 100k+ tokens repeating last week's mistake.</strong></p>
+<p><strong>Stop burning a night's worth of tokens in the wrong direction. Reading the lessons on your files first beats wasting 100k+ tokens repeating last week's mistake</strong> (context engineering).</p>
 <table>
 <thead>
 <tr>
@@ -138,11 +199,11 @@ anc link add rule.refund_api team-docs rule.refund_policy --rel refers_to
 <tbody>
 <tr>
 <td>1. Skips past lessons to &quot;save tokens&quot;</td>
-<td>1. Runs <code>anc log lessons --files &lt;paths&gt;</code> in <strong>0.5s / a few hundred tokens</strong></td>
+<td>1. Runs <code>anc log lessons --files &lt;paths&gt;</code></td>
 </tr>
 <tr>
 <td>2. Walks straight back into last week's trap</td>
-<td>2. Injects <strong>at most 3 lessons tied to the edited files</strong></td>
+<td>2. Injects <strong>only the lessons on these files, whole and word for word</strong> (place of the original, how many of all, cluster graduation)</td>
 </tr>
 <tr>
 <td>3. Spends a whole night reverting wrong edits</td>
@@ -150,6 +211,7 @@ anc link add rule.refund_api team-docs rule.refund_policy --rel refers_to
 </tr>
 </tbody>
 </table>
+<p><strong>Automatic lesson retrieval in four CLIs</strong> reinjects matching lessons in Claude Code, Codex, Antigravity, and Gemini CLI. <code>SessionStart</code> restores them after compaction or clearing, new prompts match by word, and <code>PreToolUse</code> or <code>BeforeTool</code> recalls lessons for the target files before edits. Hooks infer the project scope from the current clone and surface up to <strong>50 lessons or 24,000 characters</strong> at a time.</p>
 <div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-sh">anc log learn &quot;Duplicate webhook charged twice&quot; &quot;Check idempotency key first&quot; \
   --project pay --when &quot;editing payment webhooks&quot; --files src/pay/webhook.py
 anc log lessons --files src/pay/webhook.py
@@ -157,7 +219,7 @@ anc log add done &quot;[pay] Document payment timeout retry rules&quot;
 anc log ask --when 7d
 anc log share &lt;id&gt; --to @team-lessons
 </code></pre></div>
-<p>Agents auto-capture corrections and repeated failures, cannot self-approve their own lessons (independent review or human <code>confirm</code>), get warned when referenced files change later, and propose updates via <code>--corrects</code> instead of overwriting confirmed rules. See <a href="../docs/guide/en/work-log.html">Work log and self-improving lessons</a>.</p>
+<p>Agents auto-capture corrections and repeated failures, cannot self-approve their own lessons (multi-agent adversarial verification via independent review or human <code>confirm</code>), and get warned when referenced files change later. Lessons that the user wrote or confirmed are not overruled without the user's words (<code>--corrects</code> with <code>--said</code>). See <a href="../docs/guide/en/work-log.html">Work log and self-improving lessons</a>.</p>
 <h2 id="how-anchorwiki-compares">How AnchorWiki Compares</h2>
 <table>
 <thead>
@@ -212,12 +274,12 @@ anc log share &lt;id&gt; --to @team-lessons
 <td><strong>Multi-Git + Figma·Confluence·Jira</strong></td>
 </tr>
 <tr>
-<td><strong>Self-improving lessons</strong></td>
+<td><strong>Self-improving lessons</strong> (episodic &amp; procedural agent memory)</td>
 <td>Manual pages</td>
 <td>None</td>
 <td>None</td>
 <td>Bloated token wall</td>
-<td><strong><code>anc log</code>: 3 file-matched lines + staleness check</strong></td>
+<td><strong><code>anc log lessons</code>: every match whole, with a count of what is not shown + drift alert</strong></td>
 </tr>
 </tbody>
 </table>
@@ -230,9 +292,9 @@ anc log share &lt;id&gt; --to @team-lessons
 <ol>
 <li><a href="../docs/guide/en/start-a-team-kb.html">Start a team KB</a> · 2. <a href="../docs/guide/en/connect-repositories.html">Connect repos &amp; draw map</a> · 3. <a href="../docs/guide/en/fill-gaps.html">Fill gaps</a> · 4. <a href="../docs/guide/en/ask.html">Ask questions</a> · 5. <a href="../docs/guide/en/update.html">Catch up after changes</a></li>
 <li><a href="../docs/guide/en/badges.html">Read answer marks</a> · 7. <a href="../docs/guide/en/import-items.html">Import another tool's KB</a> · 8. <a href="../docs/guide/en/one-wiki-or-many.html">One wiki or many</a></li>
-<li><a href="../docs/guide/en/work-log.html">Work log &amp; lessons</a> · 10. <a href="../docs/guide/en/company-security.html">Company security by Git host</a> · 11. <a href="../docs/guide/en/large-files.html">Large files (git-annex, S3, NCP, Drive)</a></li>
+<li><a href="../docs/guide/en/work-log.html">Work log &amp; lessons</a> · 10. <a href="../docs/guide/en/company-security.html">Company security by Git host</a> · 11. <a href="../docs/guide/en/large-files.html">Large files (git-annex, S3, NCP, Drive)</a> · 12. <a href="../docs/guide/en/hooks-and-prompts.html">Hooks, skills &amp; prompt guide</a></li>
 </ol>
-<p>Deep dives: <a href="../docs/reference.html">Reference (KO)</a> · <a href="../docs/architecture.html">Architecture (KO)</a> · <a href="../docs/rag-vs-cag-vs-kag.html">RAG vs CAG vs KAG (KO)</a> · <a href="../CHANGELOG.html">Changelog</a> · <a href="../docs/i18n/CONTRIBUTING.en.html">Contributing</a></p>
+<p>Deep dives: <a href="../docs/reference.html">Reference (KO)</a> · <a href="../docs/architecture.html">Architecture (KO)</a> · <a href="../docs/rag-vs-cag-vs-kag.html">RAG vs CAG vs KAG (KO)</a> · <a href="https://github.com/ko-itbuddy/anchorwiki/blob/main/CHANGELOG.md">Changelog</a> · <a href="../docs/i18n/CONTRIBUTING.en.html">Contributing</a></p>
 <details>
 <summary><b>Requirements, Language Servers & Verification Scope</b></summary>
 <table>
@@ -338,9 +400,9 @@ anc log share &lt;id&gt; --to @team-lessons
   }
   evidence {
     text row_key PK &quot;what it backs up&quot;
+    integer seq PK &quot;evidence number&quot;
+    text kind &quot;kind of evidence&quot;
     text source FK &quot;from which source&quot;
-    text locator_json &quot;file and line&quot;
-    text anchor_json &quot;commit or version, text hash&quot;
   }
   review {
     text row_key PK &quot;what was checked&quot;
@@ -354,12 +416,13 @@ anc log share &lt;id&gt; --to @team-lessons
   }
 </pre>
 <!-- /tables -->
-<p>The Git source of truth is sharded <code>dumps/*.sql</code> text files; each machine builds local SQLite <code>kb.db</code> for fast search. Raw source text is never committed to Git—only locations, hashes, and short summaries.</p>
+<p>Each type of a pack has a table of its own, so a value that differs by type stands in a column of its own and not in one JSON column. A value the pack does not know goes into a table for extra fields.</p>
+<p>The Git source of truth is sharded <code>dumps/*.sql</code> (<code>sqldump-6</code>, zero JSON columns) text files; each machine builds local SQLite <code>kb.db</code> for fast search. Queries run through hexagonal <code>StorePort</code>—using zero-daemon local SQLite (covering indexes and batched <code>IN</code> fetches) by default—so external RDBMS adapters can plug in without changing domain or application logic. Raw source text is never committed to Git—only locations, hashes, and short summaries.</p>
 </details>
 <h2 id="disclaimer-license">Disclaimer &amp; License</h2>
 <p>Provided as is; secret detection is not exhaustive, so verify repository visibility and security settings yourself (<a href="../SECURITY.html">SECURITY.md</a>). Licensed under <strong><a href="https://github.com/ko-itbuddy/anchorwiki/blob/main/LICENSE">Elastic License 2.0</a></strong> (free to use, modify, and share including internally at work; paid license required for hosted/cloud offerings and for Anthropic, PBC and affiliates · <a href="https://github.com/ko-itbuddy/anchorwiki/blob/main/THIRD_PARTY_LICENSES.md">THIRD_PARTY_LICENSES.md</a>).</p>
 </main><aside class="toc" aria-label="Table of contents"><div class="toc-title">On this page</div>
-<a class="lvl-2" href="#start-in-60-seconds-install-as-an-ai-plugin-recommended">Start in 60 Seconds — Install as an AI Plugin (Recommended)</a>
+<a class="lvl-2" href="#start-in-60-seconds-auto-install-update-clean-uninstall-claude-code-codex-antigravity">Start in 60 Seconds — Auto Install, Update &amp; Clean Uninstall (Claude Code · Codex · Antigravity)</a>
 <a class="lvl-2" href="#core-1-screen-to-table-provenance-impact-tracing-cross-wiki-links">Core 1 · Screen-to-Table Provenance, Impact Tracing &amp; Cross-Wiki Links</a>
 <a class="lvl-2" href="#core-2-self-improving-loop-that-stops-overnight-token-burn-anc-log">Core 2 · Self-Improving Loop That Stops Overnight Token Burn (`anc log`)</a>
 <a class="lvl-2" href="#how-anchorwiki-compares">How AnchorWiki Compares</a>

@@ -23,7 +23,7 @@
 <a class="nav-link" href="../overview.html">전체 개요 (README)</a>
 <a class="nav-link" href="guide/install.html">설치 (AI 플러그인 · 한 줄)</a>
 </div>
-<div class="nav-group"><div class="nav-title">차례대로 따라 하기 (1~5단계)</div>
+<div class="nav-group"><div class="nav-title">차례대로 따라 하기 (1-5단계)</div>
 <a class="nav-link" href="guide/start-a-team-kb.html">1. 팀 위키 시작·합류</a>
 <a class="nav-link" href="guide/connect-repositories.html">2. 저장소 연결·지도 그리기</a>
 <a class="nav-link" href="guide/fill-gaps.html">3. 빈 곳 채우기</a>
@@ -36,6 +36,7 @@
 <a class="nav-link" href="guide/one-wiki-or-many.html">프로젝트별 vs 통합 위키</a>
 <a class="nav-link" href="guide/company-security.html">회사·Git 서비스별 보안 설정</a>
 <a class="nav-link" href="guide/large-files.html">대용량 파일 (git-annex·S3·NCP·Drive)</a>
+<a class="nav-link" href="guide/hooks-and-prompts.html">스킬·훅 동작과 프롬프트 가이드</a>
 <a class="nav-link" href="guide/import-items.html">다른 도구에서 옮겨 오기</a>
 </div>
 <div class="nav-group"><div class="nav-title">원리와 상세 설정</div>
@@ -43,6 +44,7 @@
 <a class="nav-link active" href="architecture.html">구조와 저장 원리</a>
 <a class="nav-link" href="diagrams/kag-architecture.html">대화형 구조 다이어그램</a>
 <a class="nav-link" href="reference.html">자세한 설정·플러그인·커넥터</a>
+<a class="nav-link" href="impact-report-format.html">영향 보고서 형식</a>
 <a class="nav-link" href="grouper.html">묶음 계산 (grouper)</a>
 <a class="nav-link" href="../CHANGELOG.html">변경 기록 (Changelog)</a>
 </div></nav><main class="content"><details class="mobile-toc"><summary>이 페이지 목차</summary><div class="mtoc-list"><a class="lvl-2" href="#1-왜-일반-벡터-rag-대신-kag인가">1. 왜 일반 벡터 RAG 대신 KAG인가?</a><a class="lvl-2" href="#2-헥사고날-아키텍처-ports-adapters">2. 헥사고날 아키텍처 (Ports &amp; Adapters)</a><a class="lvl-3" href="#교체-가능한-부품-표">교체 가능한 부품 표</a><a class="lvl-3" href="#코드-추출과-노드-id">코드 추출과 노드 id</a><a class="lvl-2" href="#3-이미지-문서-통합-저장-형식-unitmd-번들">3. 이미지 + 문서 통합 저장 형식 (`.unit.md` &amp; 번들)</a><a class="lvl-2" href="#4-기본-제공-테이블-구조와-커스터마이징">4. 기본 제공 테이블 구조와 커스터마이징</a><a class="lvl-3" href="#무코드-커스터마이징-packs">무코드 커스터마이징 (`packs/&lt;이름&gt;/`)</a><a class="lvl-2" href="#5-기본-모델-설정-및-로컬-ollama-전환">5. 기본 모델 설정 및 로컬 Ollama 전환</a><a class="lvl-3" href="#haiku-대신-로컬-ollama-쓰기">Haiku 대신 로컬 Ollama 쓰기</a><a class="lvl-2" href="#6-별도-스페이스-협업-herdr-core-herdr-cli-orca">6. 별도 스페이스 협업 (`herdr-core` · `herdr` CLI · `orca`)</a><a class="lvl-2" href="#7-skillshare로-최소-초기-컨텍스트-유지">7. `skillshare`로 최소 초기 컨텍스트 유지</a></div></details><h1 id="아키텍처-및-kag-설계-가이드-anchorwiki">아키텍처 및 KAG 설계 가이드 (<code>AnchorWiki</code>)</h1>
@@ -102,6 +104,7 @@
     S1[&quot;sync.py / answer.py / query.py / check.py / build.py / record.py&quot;]
     S2[&quot;design_unit.py / connect.py / install.py / security_audit.py&quot;]
     S3[&quot;reader.py / collab.py / skill_share.py / project.py&quot;]
+    S4[&quot;mark_diagram.py / mark_screen.py&quot;]
   end
 
   subgraph APP[&quot;Application Use Cases (kagkit/application/)&quot;]
@@ -263,7 +266,7 @@
 <tr>
 <td>신뢰·이력</td>
 <td><code>review</code>, <code>schema_migration</code>, <code>former_name</code></td>
-<td>추가 전용(append-only) 독립 검토 판정(1~3라운드), 팩 마이그레이션 이력, 노드의 옛 이름</td>
+<td>추가 전용(append-only) 독립 검토 판정(1-3라운드), 팩 마이그레이션 이력, 노드의 옛 이름</td>
 </tr>
 <tr>
 <td>시간·삭제</td>
@@ -293,6 +296,7 @@
 <li><code>packs/ui-design</code> (Figma·로컬 UI 화면/컴포넌트 단위 + <code>origin_url</code> + 키워드)</li>
 <li><code>packs/confluence-wiki</code> (Confluence 페이지·첨부 이미지·<code>origin_url</code>·라벨 키워드)</li>
 <li><code>packs/jira-tickets</code> (Jira 티켓·ADF→Markdown·<code>/browse/&lt;KEY&gt;</code> <code>origin_url</code>·라벨/상태 키워드)</li>
+<li><code>packs/github-projects</code> (GitHub 저장소의 이슈와 풀 리퀘스트)</li>
 <li><code>packs/work-log</code> (한 일·결정·미룬 일·답 대기·교훈을 한 줄씩 적는 작업 일지. 쓰는 법은 <a href="work-log.html">작업 일지</a>)</li>
 </ul>
 <hr />

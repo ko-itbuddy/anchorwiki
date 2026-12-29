@@ -36,6 +36,7 @@
 <a class="nav-link" href="../docs/guide/en/one-wiki-or-many.html">One wiki or many</a>
 <a class="nav-link" href="../docs/guide/en/company-security.html">Company security by Git host</a>
 <a class="nav-link" href="../docs/guide/en/large-files.html">Large files (git-annex, S3, NCP, Drive)</a>
+<a class="nav-link" href="../docs/guide/en/hooks-and-prompts.html">Hooks, skills &amp; prompt guide</a>
 <a class="nav-link" href="../docs/guide/en/import-items.html">Import from another tool</a>
 </div>
 <div class="nav-group"><div class="nav-title">How It Works &amp; Reference</div>
@@ -43,12 +44,13 @@
 <a class="nav-link" href="../docs/architecture.html">Architecture (KO)</a>
 <a class="nav-link" href="../docs/diagrams/kag-architecture.html">Interactive diagram (KO)</a>
 <a class="nav-link" href="../docs/reference.html">Reference &amp; connectors (KO)</a>
+<a class="nav-link" href="../docs/impact-report-format.html">Impact report format (KO)</a>
 <a class="nav-link" href="../CHANGELOG.html">Changelog</a>
 <a class="nav-link" href="../docs/i18n/CONTRIBUTING.en.html">Contributing guide</a>
 </div></nav><div class="landing-main">
 <section class="hero">
   <div>
-    <div class="hero-badge">v0.8.2 · ローカル KAG ナレッジベース · プラグイン優先</div>
+    <div class="hero-badge">v0.9.5 · ローカル KAG ナレッジベース · プラグイン優先</div>
     <h1>すべての回答に <br>根拠を付ける</h1>
     <p class="hero-sub">サーバー・ベクトル DB・API キー不要。複数リポジトリのコード・文書・チケット・自己改善ログ（<code>anc log</code>）を <code>ファイル:行・コミット</code> でつなぎます。</p>
     <div class="hero-actions">
@@ -72,8 +74,12 @@ anc install parsers --yes</code></pre></div>
       <p class="tab-note">Claude Code / Codex / Antigravity / Gemini CLI でどのフォルダーからでも質問できます。<a href="../docs/guide/en/install.html#install-as-an-ai-plugin">プラグイン案内 (EN) →</a></p>
     </div>
     <div class="tab-panel" data-panel="one-line">
-      <div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-sh">curl -fsSL https://raw.githubusercontent.com/ko-itbuddy/anchorwiki/main/install.sh | sh</code></pre></div>
-      <p class="tab-note">macOS / Linux 用 CLI。Windows は git clone + uv。<a href="../docs/guide/en/install.html">インストール (EN) →</a></p>
+      <div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-sh">curl -fsSL https://raw.githubusercontent.com/ko-itbuddy/anchorwiki/main/install.sh | sh
+irm https://raw.githubusercontent.com/ko-itbuddy/anchorwiki/main/install.ps1 | iex
+anc install parsers --yes
+anc self update
+anc self uninstall --dry-run</code></pre></div>
+      <p class="tab-note">macOS / Linux (install.sh) と Windows PowerShell (install.ps1) で CLI と AI プラグイン・フックを一括設定し、更新・クリーン削除も 1 行で行えます。<a href="../docs/guide/en/install.html">インストール (EN) →</a></p>
     </div>
     <div class="tab-panel" data-panel="clone">
       <div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-sh">git clone https://github.com/ko-itbuddy/anchorwiki.git
@@ -143,7 +149,7 @@ uv run scripts/answer.py --kb examples/shop/kb &quot;check_refund_window&quot; <
 </section>
 
 <section class="section">
-  <div class="section-head"><span class="section-kicker">Interactive Explorer</span><h2>質問 1 つ、教訓 3 行でここまで変わります</h2></div>
+  <div class="section-head"><span class="section-kicker">Interactive Explorer</span><h2>1つの質問、原文のままの教訓で何が変わる？</h2></div>
   <div class="explorer-card" data-tab-group="features">
     <div class="tab-bar">
       <button class="tab-btn active" type="button" data-tab="log">1. 自己改善 (anc log)</button>
@@ -156,7 +162,7 @@ uv run scripts/answer.py --kb examples/shop/kb &quot;check_refund_window&quot; <
         <div><div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-sh">anc log learn &quot;Duplicate webhook&quot; &quot;Check idempotency key first&quot; --files src/pay/webhook.py
 anc log lessons --files src/pay/webhook.py
 anc log add done &quot;[pay] Timeout retry rules&quot;
-anc log ask --when 7d</code></pre></div><p class="tab-note">間違った方向で一晩 10 万トークンを溶かす前に、作業前 0.5 秒で対象ファイルの教訓だけ引き出します。<a href="../docs/guide/en/work-log.html">Work Log (EN) →</a></p></div>
+anc log ask --when 7d</code></pre></div><p class="tab-note">4 つの CLI のフックが、コンテキスト圧縮後とファイル編集前に関連する教訓を自動で取得します。最大 50 件・24,000 文字。 <a href="../docs/guide/en/work-log.html">Work Log (EN) →</a></p></div>
         <div><svg viewBox="0 0 460 214" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Self-improving anc log loop">
   <rect x="16" y="20" width="186" height="62" rx="12" fill="var(--bg-alt)" stroke="#D95D2E" stroke-width="2.2"/>
   <text x="109" y="45" text-anchor="middle" font-size="11" font-weight="800" fill="#D95D2E">1. AUTO-CAPTURE</text>
@@ -167,7 +173,7 @@ anc log ask --when 7d</code></pre></div><p class="tab-note">間違った方向�
   <text x="353" y="66" text-anchor="middle" font-size="12" font-weight="700" fill="var(--text)">review / confirm</text>
   <line x1="353" y1="82" x2="353" y2="114" stroke="#2B7A9B" stroke-width="2.4"/><polygon points="347,114 353,126 359,114" fill="#2B7A9B"/>
   <rect x="262" y="126" width="182" height="64" rx="12" fill="var(--surface)" stroke="#1A7F37" stroke-width="2.4"/>
-  <text x="353" y="151" text-anchor="middle" font-size="11" font-weight="800" fill="#1A7F37">3. 0.5s RECALL</text>
+  <text x="353" y="151" text-anchor="middle" font-size="11" font-weight="800" fill="#1A7F37">3. RECALL</text>
   <text x="353" y="172" text-anchor="middle" font-size="12" font-weight="700" fill="var(--text)">anc log lessons --files</text>
   <line x1="262" y1="158" x2="214" y2="158" stroke="#1A7F37" stroke-width="2.4"/><polygon points="214,152 202,158 214,164" fill="#1A7F37"/>
   <rect x="16" y="126" width="186" height="64" rx="12" fill="var(--surface)" stroke="#9A6700" stroke-width="2"/>
@@ -180,7 +186,7 @@ anc log ask --when 7d</code></pre></div><p class="tab-note">間違った方向�
     <div class="tab-panel" data-panel="impact">
       <div class="explorer-grid">
         <div><div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-sh">anc answer &quot;what breaks if check_refund_window is removed?&quot;
-anc answer &quot;orders&quot; </code></pre></div><p class="tab-note">変更前に影響する画面・API・ジョブ・キューを複数リポジトリ横断で特定します。<a href="../docs/guide/en/ask.html">4. Ask (EN) →</a></p></div>
+anc answer &quot;orders&quot; </code></pre></div><p class="tab-note">1a で直接の関係と画面・API・ジョブからの入口を確認できます。impact-report の mark_diagram と mark_screen で HTML/SVG のレポートを作成します。 <a href="../docs/guide/en/ask.html">4. Ask (EN) →</a></p></div>
         <div><svg viewBox="0 0 460 220" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Blast radius multi-hop graph">
   <rect x="16" y="84" width="118" height="52" rx="10" fill="#FDEEE8" stroke="#D95D2E" stroke-width="2.5"/>
   <text x="75" y="106" text-anchor="middle" font-size="10" font-weight="800" fill="#D95D2E">TARGET</text>
@@ -266,7 +272,7 @@ anc link list</code></pre></div><p class="tab-note">GitHub・GitLab 混在でも
   <div class="compare-matrix-wrap">
     <table class="compare-matrix">
       <thead><tr><th>項目</th><th>手動 Wiki</th><th>クラウド AI</th><th>ベクトル RAG</th><th>ローカル MD</th><th class="col-aw">AnchorWiki</th></tr></thead>
-      <tbody><tr><th>実行場所</th><td>クラウド</td><td>外部送信要</td><td>API + DB</td><td>ローカル</td><td class="col-aw"><strong>100% ローカル</strong></td></tr><tr><th>UI→API→DB</th><td>手描き</td><td>AI 要約</td><td>類似断片</td><td>なし</td><td class="col-aw"><strong>静的マルチホップ</strong></td></tr><tr><th>根拠・幻覚対策</th><td>手動リンク</td><td>推測混在</td><td>付近断片</td><td>プロンプト</td><td class="col-aw"><strong>ファイル:行・gap</strong></td></tr><tr><th>鮮度検知</th><td>陳腐化</td><td>再索引待ち</td><td>新旧混在</td><td>手動更新</td><td class="col-aw"><strong>AI 0 回 SHA-256</strong></td></tr><tr><th>教訓ループ</th><td>手動</td><td>なし</td><td>なし</td><td>肥大化</td><td class="col-aw"><strong>3 行呼び出し</strong></td></tr></tbody>
+      <tbody><tr><th>実行場所</th><td>クラウド</td><td>外部送信要</td><td>API + DB</td><td>ローカル</td><td class="col-aw"><strong>100% ローカル</strong></td></tr><tr><th>UI→API→DB</th><td>手描き</td><td>AI 要約</td><td>類似断片</td><td>なし</td><td class="col-aw"><strong>静的マルチホップ</strong></td></tr><tr><th>根拠・幻覚対策</th><td>手動リンク</td><td>推測混在</td><td>付近断片</td><td>プロンプト</td><td class="col-aw"><strong>ファイル:行・gap</strong></td></tr><tr><th>鮮度検知</th><td>陳腐化</td><td>再索引待ち</td><td>新旧混在</td><td>手動更新</td><td class="col-aw"><strong>AI 0 回 SHA-256</strong></td></tr><tr><th>教訓ループ</th><td>手動</td><td>なし</td><td>なし</td><td>肥大化</td><td class="col-aw"><strong>該当教訓を全文表示</strong></td></tr></tbody>
     </table>
   </div>
 </section>
@@ -302,7 +308,7 @@ anc link list</code></pre></div><p class="tab-note">GitHub・GitLab 混在でも
 
 <section class="section">
   <div class="section-head"><span class="section-kicker">Documentation Hub</span><h2>目的に合わせたガイドから始めましょう</h2></div>
-  <div class="diataxis-grid"><div class="role-card"><span class="badge badge-tool">チュートリアル</span><h3>学習</h3><p>プラグイン導入と 1〜5 ステップの案内です。</p><div class="role-links"><a href="../docs/guide/en/install.html#install-as-an-ai-plugin">AI プラグイン導入 (EN) →</a><a href="../docs/guide/en/start-a-team-kb.html">1. チーム KB 開始 (EN) →</a></div></div><div class="role-card"><span class="badge badge-tool">ガイド</span><h3>実践</h3><p>影響追跡・自己改善ログ・セキュリティ・大容量ファイル。</p><div class="role-links"><a href="../docs/guide/en/work-log.html">Work Log (EN) →</a><a href="../docs/guide/en/company-security.html">セキュリティ (EN) →</a><a href="../docs/guide/en/large-files.html">大容量ファイル (EN) →</a></div></div><div class="role-card"><span class="badge badge-tool">リファレンス</span><h3>参照</h3><p>バッジ・設定・変更履歴。</p><div class="role-links"><a href="../docs/guide/en/badges.html">バッジ (EN) →</a><a href="../CHANGELOG.html">Changelog →</a></div></div><div class="role-card"><span class="badge badge-tool">解説</span><h3>理解</h3><p>設計思想と Wiki 分割の考え方。</p><div class="role-links"><a href="../docs/guide/en/one-wiki-or-many.html">分割か統合か (EN) →</a><a href="../docs/architecture.html">Architecture (KO) →</a></div></div></div>
+  <div class="diataxis-grid"><div class="role-card"><span class="badge badge-tool">チュートリアル</span><h3>学習</h3><p>プラグイン導入と 1-5 ステップの案内です。</p><div class="role-links"><a href="../docs/guide/en/install.html#install-as-an-ai-plugin">AI プラグイン導入 (EN) →</a><a href="../docs/guide/en/start-a-team-kb.html">1. チーム KB 開始 (EN) →</a></div></div><div class="role-card"><span class="badge badge-tool">ガイド</span><h3>実践</h3><p>影響追跡・自己改善ログ・セキュリティ・大容量ファイル。</p><div class="role-links"><a href="../docs/guide/en/work-log.html">Work Log (EN) →</a><a href="../docs/guide/en/company-security.html">セキュリティ (EN) →</a><a href="../docs/guide/en/large-files.html">大容量ファイル (EN) →</a></div></div><div class="role-card"><span class="badge badge-tool">リファレンス</span><h3>参照</h3><p>バッジ・設定・変更履歴。</p><div class="role-links"><a href="../docs/guide/en/badges.html">バッジ (EN) →</a><a href="../CHANGELOG.html">Changelog →</a></div></div><div class="role-card"><span class="badge badge-tool">解説</span><h3>理解</h3><p>設計思想と Wiki 分割の考え方。</p><div class="role-links"><a href="../docs/guide/en/one-wiki-or-many.html">分割か統合か (EN) →</a><a href="../docs/architecture.html">Architecture (KO) →</a></div></div></div>
 </section>
 </div>
   <footer class="site-footer">

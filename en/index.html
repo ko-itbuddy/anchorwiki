@@ -36,6 +36,7 @@
 <a class="nav-link" href="../docs/guide/en/one-wiki-or-many.html">One wiki or many</a>
 <a class="nav-link" href="../docs/guide/en/company-security.html">Company security by Git host</a>
 <a class="nav-link" href="../docs/guide/en/large-files.html">Large files (git-annex, S3, NCP, Drive)</a>
+<a class="nav-link" href="../docs/guide/en/hooks-and-prompts.html">Hooks, skills &amp; prompt guide</a>
 <a class="nav-link" href="../docs/guide/en/import-items.html">Import from another tool</a>
 </div>
 <div class="nav-group"><div class="nav-title">How It Works &amp; Reference</div>
@@ -43,12 +44,13 @@
 <a class="nav-link" href="../docs/architecture.html">Architecture (KO)</a>
 <a class="nav-link" href="../docs/diagrams/kag-architecture.html">Interactive diagram (KO)</a>
 <a class="nav-link" href="../docs/reference.html">Reference &amp; connectors (KO)</a>
+<a class="nav-link" href="../docs/impact-report-format.html">Impact report format (KO)</a>
 <a class="nav-link" href="../CHANGELOG.html">Changelog</a>
 <a class="nav-link" href="../docs/i18n/CONTRIBUTING.en.html">Contributing guide</a>
 </div></nav><div class="landing-main">
 <section class="hero">
   <div>
-    <div class="hero-badge">v0.8.2 · Local KAG Knowledge Base · Plugin-First</div>
+    <div class="hero-badge">v0.9.5 · Local KAG Knowledge Base · Plugin-First</div>
     <h1>Every answer, <br>pinned to its source</h1>
     <p class="hero-sub">Connect multi-repo code, docs, tickets, screens, and self-improving lessons (<code>anc log</code>) to exact <code>file:line</code> and commits—zero servers, zero vector DBs, zero API keys.</p>
     <div class="hero-actions">
@@ -72,8 +74,12 @@ anc install parsers --yes</code></pre></div>
       <p class="tab-note">Ask from any project folder in Claude Code, Codex, Antigravity, or Gemini CLI. <a href="../docs/guide/en/install.html#install-as-an-ai-plugin">Plugin guide →</a></p>
     </div>
     <div class="tab-panel" data-panel="one-line">
-      <div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-sh">curl -fsSL https://raw.githubusercontent.com/ko-itbuddy/anchorwiki/main/install.sh | sh</code></pre></div>
-      <p class="tab-note">CLI for macOS &amp; Linux. On Windows, use git clone + uv. <a href="../docs/guide/en/install.html">Install guide →</a></p>
+      <div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-sh">curl -fsSL https://raw.githubusercontent.com/ko-itbuddy/anchorwiki/main/install.sh | sh
+irm https://raw.githubusercontent.com/ko-itbuddy/anchorwiki/main/install.ps1 | iex
+anc install parsers --yes
+anc self update
+anc self uninstall --dry-run</code></pre></div>
+      <p class="tab-note">Auto-install CLI plus AI plugins and hooks on macOS/Linux (install.sh) and Windows PowerShell (install.ps1), with one-command update and clean uninstall. <a href="../docs/guide/en/install.html">Install guide →</a></p>
     </div>
     <div class="tab-panel" data-panel="clone">
       <div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-sh">git clone https://github.com/ko-itbuddy/anchorwiki.git
@@ -143,7 +149,7 @@ uv run scripts/answer.py --kb examples/shop/kb &quot;check_refund_window&quot; <
 </section>
 
 <section class="section">
-  <div class="section-head"><span class="section-kicker">Interactive Explorer</span><h2>One question, three lessons—what changes?</h2></div>
+  <div class="section-head"><span class="section-kicker">Interactive Explorer</span><h2>One query, every fitting lesson in its own words: what changes?</h2></div>
   <div class="explorer-card" data-tab-group="features">
     <div class="tab-bar">
       <button class="tab-btn active" type="button" data-tab="log">1. Self-Improving (anc log)</button>
@@ -156,7 +162,7 @@ uv run scripts/answer.py --kb examples/shop/kb &quot;check_refund_window&quot; <
         <div><div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-sh">anc log learn &quot;Duplicate webhook&quot; &quot;Check idempotency key first&quot; --files src/pay/webhook.py
 anc log lessons --files src/pay/webhook.py
 anc log add done &quot;[pay] Timeout retry rules&quot;
-anc log ask --when 7d</code></pre></div><p class="tab-note">Stop burning 100k+ tokens overnight in the wrong direction. Recall up to 3 file-matched lessons in 0.5s before editing. <a href="../docs/guide/en/work-log.html">Work Log guide →</a></p></div>
+anc log ask --when 7d</code></pre></div><p class="tab-note">Hooks in four CLIs automatically recall relevant lessons after compaction and before file edits, up to 50 lessons or 24,000 characters. <a href="../docs/guide/en/work-log.html">Work Log guide →</a></p></div>
         <div><svg viewBox="0 0 460 214" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Self-improving anc log loop">
   <rect x="16" y="20" width="186" height="62" rx="12" fill="var(--bg-alt)" stroke="#D95D2E" stroke-width="2.2"/>
   <text x="109" y="45" text-anchor="middle" font-size="11" font-weight="800" fill="#D95D2E">1. AUTO-CAPTURE</text>
@@ -167,7 +173,7 @@ anc log ask --when 7d</code></pre></div><p class="tab-note">Stop burning 100k+ t
   <text x="353" y="66" text-anchor="middle" font-size="12" font-weight="700" fill="var(--text)">review / confirm</text>
   <line x1="353" y1="82" x2="353" y2="114" stroke="#2B7A9B" stroke-width="2.4"/><polygon points="347,114 353,126 359,114" fill="#2B7A9B"/>
   <rect x="262" y="126" width="182" height="64" rx="12" fill="var(--surface)" stroke="#1A7F37" stroke-width="2.4"/>
-  <text x="353" y="151" text-anchor="middle" font-size="11" font-weight="800" fill="#1A7F37">3. 0.5s RECALL</text>
+  <text x="353" y="151" text-anchor="middle" font-size="11" font-weight="800" fill="#1A7F37">3. RECALL</text>
   <text x="353" y="172" text-anchor="middle" font-size="12" font-weight="700" fill="var(--text)">anc log lessons --files</text>
   <line x1="262" y1="158" x2="214" y2="158" stroke="#1A7F37" stroke-width="2.4"/><polygon points="214,152 202,158 214,164" fill="#1A7F37"/>
   <rect x="16" y="126" width="186" height="64" rx="12" fill="var(--surface)" stroke="#9A6700" stroke-width="2"/>
@@ -180,7 +186,7 @@ anc log ask --when 7d</code></pre></div><p class="tab-note">Stop burning 100k+ t
     <div class="tab-panel" data-panel="impact">
       <div class="explorer-grid">
         <div><div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-sh">anc answer &quot;what breaks if check_refund_window is removed?&quot;
-anc answer &quot;orders&quot; </code></pre></div><p class="tab-note">Trace affected screens, APIs, jobs, and queues across repositories before changing or deleting anything. <a href="../docs/guide/en/ask.html">4. Ask questions →</a></p></div>
+anc answer &quot;orders&quot; </code></pre></div><p class="tab-note">See direct relations and incoming entry points from screens, APIs, and jobs in 1a. Use impact-report to render HTML/SVG with mark_diagram and mark_screen. <a href="../docs/guide/en/ask.html">4. Ask questions →</a></p></div>
         <div><svg viewBox="0 0 460 220" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Blast radius multi-hop graph">
   <rect x="16" y="84" width="118" height="52" rx="10" fill="#FDEEE8" stroke="#D95D2E" stroke-width="2.5"/>
   <text x="75" y="106" text-anchor="middle" font-size="10" font-weight="800" fill="#D95D2E">TARGET</text>
@@ -266,7 +272,7 @@ anc link list</code></pre></div><p class="tab-note">Works across GitHub, GitLab 
   <div class="compare-matrix-wrap">
     <table class="compare-matrix">
       <thead><tr><th>Dimension</th><th>Manual Wikis</th><th>Cloud AI Wikis</th><th>Vector RAG</th><th>Local Markdown</th><th class="col-aw">AnchorWiki</th></tr></thead>
-      <tbody><tr><th>Runtime &amp; privacy</th><td>Cloud</td><td>External upload</td><td>API + vector DB</td><td>Local files</td><td class="col-aw"><strong>100% local · 0 keys</strong></td></tr><tr><th>UI→API→DB trace</th><td>Hand-drawn</td><td>AI prose</td><td>Similar chunks</td><td>None</td><td class="col-aw"><strong>Multi-hop · CRUD · NULL</strong></td></tr><tr><th>Citations &amp; trust</th><td>Manual links</td><td>Guesses mixed</td><td>Nearby chunks</td><td>Prompt-only</td><td class="col-aw"><strong>file:line · unverified/gap</strong></td></tr><tr><th>Next-day freshness</th><td>Stale fast</td><td>Until re-index</td><td>Old/new mix</td><td>Manual edit</td><td class="col-aw"><strong>Zero-AI SHA-256 diff</strong></td></tr><tr><th>Self-improving log</th><td>Manual</td><td>None</td><td>None</td><td>Token bloat</td><td class="col-aw"><strong>3 lines/file + drift alert</strong></td></tr></tbody>
+      <tbody><tr><th>Runtime &amp; privacy</th><td>Cloud</td><td>External upload</td><td>API + vector DB</td><td>Local files</td><td class="col-aw"><strong>100% local · 0 keys</strong></td></tr><tr><th>UI→API→DB trace</th><td>Hand-drawn</td><td>AI prose</td><td>Similar chunks</td><td>None</td><td class="col-aw"><strong>Multi-hop · CRUD · NULL</strong></td></tr><tr><th>Citations &amp; trust</th><td>Manual links</td><td>Guesses mixed</td><td>Nearby chunks</td><td>Prompt-only</td><td class="col-aw"><strong>file:line · unverified/gap</strong></td></tr><tr><th>Next-day freshness</th><td>Stale fast</td><td>Until re-index</td><td>Old/new mix</td><td>Manual edit</td><td class="col-aw"><strong>Zero-AI SHA-256 diff</strong></td></tr><tr><th>Self-improving log</th><td>Manual</td><td>None</td><td>None</td><td>Token bloat</td><td class="col-aw"><strong>Every match whole + drift alert</strong></td></tr></tbody>
     </table>
   </div>
 </section>
@@ -302,7 +308,7 @@ anc link list</code></pre></div><p class="tab-note">Works across GitHub, GitLab 
 
 <section class="section">
   <div class="section-head"><span class="section-kicker">Documentation Hub</span><h2>Pick the path that fits what you need right now</h2></div>
-  <div class="diataxis-grid"><div class="role-card"><span class="badge badge-tool">Tutorials (Learn)</span><h3>Start in 5 minutes</h3><p>Install the plugin and walk through the guided bookshop example.</p><div class="role-links"><a href="../docs/guide/en/install.html#install-as-an-ai-plugin">Install AI Plugin →</a><a href="../docs/guide/en/start-a-team-kb.html">1. Start a team KB →</a><a href="../docs/guide/en/connect-repositories.html">2. Connect repos &amp; map →</a></div></div><div class="role-card"><span class="badge badge-tool">How-To Guides (Do)</span><h3>Task recipes</h3><p>Solve real jobs: impact analysis, work logs, security, and large files.</p><div class="role-links"><a href="../docs/guide/en/ask.html">4. Ask &amp; trace impact →</a><a href="../docs/guide/en/work-log.html">Work Log &amp; lessons →</a><a href="../docs/guide/en/company-security.html">Company security by Git host →</a><a href="../docs/guide/en/large-files.html">Large files (git-annex, S3, NCP, Drive) →</a></div></div><div class="role-card"><span class="badge badge-tool">Reference (Look up)</span><h3>Specs &amp; badges</h3><p>Check badge meanings, connector specs, and release history.</p><div class="role-links"><a href="../docs/guide/en/badges.html">Read answer marks →</a><a href="../docs/reference.html">Reference (KO) →</a><a href="../CHANGELOG.html">Changelog →</a></div></div><div class="role-card"><span class="badge badge-tool">Explanation (Understand)</span><h3>Architecture &amp; trade-offs</h3><p>See why static KAG beats pure RAG/CAG and how to split wikis.</p><div class="role-links"><a href="../docs/guide/en/one-wiki-or-many.html">One wiki or many →</a><a href="../docs/rag-vs-cag-vs-kag.html">RAG vs CAG vs KAG (KO) →</a><a href="../docs/architecture.html">Architecture (KO) →</a></div></div></div>
+  <div class="diataxis-grid"><div class="role-card"><span class="badge badge-tool">Tutorials (Learn)</span><h3>Start in 5 minutes</h3><p>Install the plugin and walk through the guided bookshop example.</p><div class="role-links"><a href="../docs/guide/en/install.html#install-as-an-ai-plugin">Install AI Plugin →</a><a href="../docs/guide/en/start-a-team-kb.html">1. Start a team KB →</a><a href="../docs/guide/en/connect-repositories.html">2. Connect repos &amp; map →</a></div></div><div class="role-card"><span class="badge badge-tool">How-To Guides (Do)</span><h3>Task recipes</h3><p>Solve real jobs: impact analysis, work logs, security, and large files.</p><div class="role-links"><a href="../docs/guide/en/ask.html">4. Ask &amp; trace impact →</a><a href="../docs/guide/en/hooks-and-prompts.html">Hooks, skills &amp; prompts →</a><a href="../docs/guide/en/work-log.html">Work Log &amp; lessons →</a><a href="../docs/guide/en/company-security.html">Company security by Git host →</a><a href="../docs/guide/en/large-files.html">Large files (git-annex, S3, NCP, Drive) →</a></div></div><div class="role-card"><span class="badge badge-tool">Reference (Look up)</span><h3>Specs &amp; badges</h3><p>Check badge meanings, connector specs, and release history.</p><div class="role-links"><a href="../docs/guide/en/badges.html">Read answer marks →</a><a href="../docs/reference.html">Reference (KO) →</a><a href="../docs/impact-report-format.html">Impact report format (KO) →</a><a href="../CHANGELOG.html">Changelog →</a></div></div><div class="role-card"><span class="badge badge-tool">Explanation (Understand)</span><h3>Architecture &amp; trade-offs</h3><p>See why static KAG beats pure RAG/CAG and how to split wikis.</p><div class="role-links"><a href="../docs/guide/en/one-wiki-or-many.html">One wiki or many →</a><a href="../docs/rag-vs-cag-vs-kag.html">RAG vs CAG vs KAG (KO) →</a><a href="../docs/architecture.html">Architecture (KO) →</a></div></div></div>
 </section>
 </div>
   <footer class="site-footer">

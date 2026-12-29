@@ -36,6 +36,7 @@
 <a class="nav-link" href="../docs/guide/en/one-wiki-or-many.html">One wiki or many</a>
 <a class="nav-link" href="../docs/guide/en/company-security.html">Company security by Git host</a>
 <a class="nav-link" href="../docs/guide/en/large-files.html">Large files (git-annex, S3, NCP, Drive)</a>
+<a class="nav-link" href="../docs/guide/en/hooks-and-prompts.html">Hooks, skills &amp; prompt guide</a>
 <a class="nav-link" href="../docs/guide/en/import-items.html">Import from another tool</a>
 </div>
 <div class="nav-group"><div class="nav-title">How It Works &amp; Reference</div>
@@ -43,12 +44,13 @@
 <a class="nav-link" href="../docs/architecture.html">Architecture (KO)</a>
 <a class="nav-link" href="../docs/diagrams/kag-architecture.html">Interactive diagram (KO)</a>
 <a class="nav-link" href="../docs/reference.html">Reference &amp; connectors (KO)</a>
+<a class="nav-link" href="../docs/impact-report-format.html">Impact report format (KO)</a>
 <a class="nav-link" href="../CHANGELOG.html">Changelog</a>
 <a class="nav-link" href="../docs/i18n/CONTRIBUTING.en.html">Contributing guide</a>
 </div></nav><div class="landing-main">
 <section class="hero">
   <div>
-    <div class="hero-badge">v0.8.2 · Base KAG local · Plugin primero</div>
+    <div class="hero-badge">v0.9.5 · Base KAG local · Plugin primero</div>
     <h1>Cada respuesta, <br>fijada a su fuente</h1>
     <p class="hero-sub">Conecta código multirrepo, documentos, tickets y lecciones de automejora (<code>anc log</code>) a <code>archivo:línea</code> y commit exactos. Sin servidores ni API keys.</p>
     <div class="hero-actions">
@@ -72,8 +74,12 @@ anc install parsers --yes</code></pre></div>
       <p class="tab-note">Pregunta desde cualquier carpeta en Claude Code, Codex, Antigravity o Gemini CLI.<a href="../docs/guide/en/install.html#install-as-an-ai-plugin">Guía plugin (EN) →</a></p>
     </div>
     <div class="tab-panel" data-panel="one-line">
-      <div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-sh">curl -fsSL https://raw.githubusercontent.com/ko-itbuddy/anchorwiki/main/install.sh | sh</code></pre></div>
-      <p class="tab-note">CLI para macOS y Linux. En Windows usa git clone + uv.<a href="../docs/guide/en/install.html">Instalación (EN) →</a></p>
+      <div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-sh">curl -fsSL https://raw.githubusercontent.com/ko-itbuddy/anchorwiki/main/install.sh | sh
+irm https://raw.githubusercontent.com/ko-itbuddy/anchorwiki/main/install.ps1 | iex
+anc install parsers --yes
+anc self update
+anc self uninstall --dry-run</code></pre></div>
+      <p class="tab-note">Instalación automática de CLI, plugins y hooks en macOS/Linux (install.sh) y Windows PowerShell (install.ps1), con actualización y desinstalación limpia.<a href="../docs/guide/en/install.html">Instalación (EN) →</a></p>
     </div>
     <div class="tab-panel" data-panel="clone">
       <div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-sh">git clone https://github.com/ko-itbuddy/anchorwiki.git
@@ -143,7 +149,7 @@ uv run scripts/answer.py --kb examples/shop/kb &quot;check_refund_window&quot; <
 </section>
 
 <section class="section">
-  <div class="section-head"><span class="section-kicker">Interactive Explorer</span><h2>Una pregunta, tres lecciones: ¿qué cambia?</h2></div>
+  <div class="section-head"><span class="section-kicker">Interactive Explorer</span><h2>Una consulta, cada lección con sus propias palabras: ¿qué cambia?</h2></div>
   <div class="explorer-card" data-tab-group="features">
     <div class="tab-bar">
       <button class="tab-btn active" type="button" data-tab="log">1. Automejora (anc log)</button>
@@ -156,7 +162,7 @@ uv run scripts/answer.py --kb examples/shop/kb &quot;check_refund_window&quot; <
         <div><div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-sh">anc log learn &quot;Duplicate webhook&quot; &quot;Check idempotency key first&quot; --files src/pay/webhook.py
 anc log lessons --files src/pay/webhook.py
 anc log add done &quot;[pay] Timeout retry rules&quot;
-anc log ask --when 7d</code></pre></div><p class="tab-note">Deja de quemar 100k+ tokens toda la noche. Recupera hasta 3 lecciones ligadas al archivo en 0,5 s.<a href="../docs/guide/en/work-log.html">Work Log (EN) →</a></p></div>
+anc log ask --when 7d</code></pre></div><p class="tab-note">Los hooks de cuatro CLI recuperan automáticamente las lecciones al compactar el contexto y antes de editar archivos, con un máximo de 50 lecciones y 24.000 caracteres. <a href="../docs/guide/en/work-log.html">Work Log (EN) →</a></p></div>
         <div><svg viewBox="0 0 460 214" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Self-improving anc log loop">
   <rect x="16" y="20" width="186" height="62" rx="12" fill="var(--bg-alt)" stroke="#D95D2E" stroke-width="2.2"/>
   <text x="109" y="45" text-anchor="middle" font-size="11" font-weight="800" fill="#D95D2E">1. AUTO-CAPTURE</text>
@@ -167,7 +173,7 @@ anc log ask --when 7d</code></pre></div><p class="tab-note">Deja de quemar 100k+
   <text x="353" y="66" text-anchor="middle" font-size="12" font-weight="700" fill="var(--text)">review / confirm</text>
   <line x1="353" y1="82" x2="353" y2="114" stroke="#2B7A9B" stroke-width="2.4"/><polygon points="347,114 353,126 359,114" fill="#2B7A9B"/>
   <rect x="262" y="126" width="182" height="64" rx="12" fill="var(--surface)" stroke="#1A7F37" stroke-width="2.4"/>
-  <text x="353" y="151" text-anchor="middle" font-size="11" font-weight="800" fill="#1A7F37">3. 0.5s RECALL</text>
+  <text x="353" y="151" text-anchor="middle" font-size="11" font-weight="800" fill="#1A7F37">3. RECALL</text>
   <text x="353" y="172" text-anchor="middle" font-size="12" font-weight="700" fill="var(--text)">anc log lessons --files</text>
   <line x1="262" y1="158" x2="214" y2="158" stroke="#1A7F37" stroke-width="2.4"/><polygon points="214,152 202,158 214,164" fill="#1A7F37"/>
   <rect x="16" y="126" width="186" height="64" rx="12" fill="var(--surface)" stroke="#9A6700" stroke-width="2"/>
@@ -180,7 +186,7 @@ anc log ask --when 7d</code></pre></div><p class="tab-note">Deja de quemar 100k+
     <div class="tab-panel" data-panel="impact">
       <div class="explorer-grid">
         <div><div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-sh">anc answer &quot;what breaks if check_refund_window is removed?&quot;
-anc answer &quot;orders&quot; </code></pre></div><p class="tab-note">Localiza pantallas, APIs, tareas y colas afectadas antes de editar.<a href="../docs/guide/en/ask.html">4. Ask (EN) →</a></p></div>
+anc answer &quot;orders&quot; </code></pre></div><p class="tab-note">1a muestra relaciones directas y entradas desde pantallas, API y tareas. Genera informes HTML/SVG con mark_diagram y mark_screen de impact-report. <a href="../docs/guide/en/ask.html">4. Ask (EN) →</a></p></div>
         <div><svg viewBox="0 0 460 220" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Blast radius multi-hop graph">
   <rect x="16" y="84" width="118" height="52" rx="10" fill="#FDEEE8" stroke="#D95D2E" stroke-width="2.5"/>
   <text x="75" y="106" text-anchor="middle" font-size="10" font-weight="800" fill="#D95D2E">TARGET</text>
@@ -266,7 +272,7 @@ anc link list</code></pre></div><p class="tab-note">Funciona entre GitHub y GitL
   <div class="compare-matrix-wrap">
     <table class="compare-matrix">
       <thead><tr><th>Criterio</th><th>Wiki manual</th><th>IA en nube</th><th>RAG vectorial</th><th>MD local</th><th class="col-aw">AnchorWiki</th></tr></thead>
-      <tbody><tr><th>Privacidad</th><td>Nube</td><td>Subida ext.</td><td>API + BD</td><td>Local</td><td class="col-aw"><strong>100% local</strong></td></tr><tr><th>UI→API→DB</th><td>Manual</td><td>Prosa IA</td><td>Similares</td><td>No</td><td class="col-aw"><strong>Multi-hop</strong></td></tr><tr><th>Citas</th><td>Manuales</td><td>Conjeturas</td><td>Cercanos</td><td>Prompt</td><td class="col-aw"><strong>archivo:línea</strong></td></tr><tr><th>Actualidad</th><td>Obsoleta</td><td>Reindex</td><td>Mezcla</td><td>Manual</td><td class="col-aw"><strong>SHA-256 sin IA</strong></td></tr><tr><th>Lecciones</th><td>Manual</td><td>No</td><td>No</td><td>Crece</td><td class="col-aw"><strong>3 líneas/archivo</strong></td></tr></tbody>
+      <tbody><tr><th>Privacidad</th><td>Nube</td><td>Subida ext.</td><td>API + BD</td><td>Local</td><td class="col-aw"><strong>100% local</strong></td></tr><tr><th>UI→API→DB</th><td>Manual</td><td>Prosa IA</td><td>Similares</td><td>No</td><td class="col-aw"><strong>Multi-hop</strong></td></tr><tr><th>Citas</th><td>Manuales</td><td>Conjeturas</td><td>Cercanos</td><td>Prompt</td><td class="col-aw"><strong>archivo:línea</strong></td></tr><tr><th>Actualidad</th><td>Obsoleta</td><td>Reindex</td><td>Mezcla</td><td>Manual</td><td class="col-aw"><strong>SHA-256 sin IA</strong></td></tr><tr><th>Lecciones</th><td>Manual</td><td>No</td><td>No</td><td>Crece</td><td class="col-aw"><strong>Cada coincidencia completa</strong></td></tr></tbody>
     </table>
   </div>
 </section>

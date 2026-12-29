@@ -36,6 +36,7 @@
 <a class="nav-link" href="one-wiki-or-many.html">One wiki or many</a>
 <a class="nav-link" href="company-security.html">Company security by Git host</a>
 <a class="nav-link" href="large-files.html">Large files (git-annex, S3, NCP, Drive)</a>
+<a class="nav-link" href="hooks-and-prompts.html">Hooks, skills &amp; prompt guide</a>
 <a class="nav-link" href="import-items.html">Import from another tool</a>
 </div>
 <div class="nav-group"><div class="nav-title">How It Works &amp; Reference</div>
@@ -43,9 +44,10 @@
 <a class="nav-link" href="../../architecture.html">Architecture (KO)</a>
 <a class="nav-link" href="../../diagrams/kag-architecture.html">Interactive diagram (KO)</a>
 <a class="nav-link" href="../../reference.html">Reference &amp; connectors (KO)</a>
+<a class="nav-link" href="../../impact-report-format.html">Impact report format (KO)</a>
 <a class="nav-link" href="../../../CHANGELOG.html">Changelog</a>
 <a class="nav-link" href="../../i18n/CONTRIBUTING.en.html">Contributing guide</a>
-</div></nav><main class="content"><nav class="step-bar" aria-label="Guide steps"><a class="step-item current" href="start-a-team-kb.html"><span class="step-num">1</span><span>Start KB</span></a><a class="step-item " href="connect-repositories.html"><span class="step-num">2</span><span>Repos &amp; Map</span></a><a class="step-item " href="fill-gaps.html"><span class="step-num">3</span><span>Fill Gaps</span></a><a class="step-item " href="ask.html"><span class="step-num">4</span><span>Ask &amp; Impact</span></a><a class="step-item " href="update.html"><span class="step-num">5</span><span>Catch Up</span></a></nav><details class="mobile-toc"><summary>On this page</summary><div class="mtoc-list"><a class="lvl-2" href="#join-an-existing-team-knowledge-base">Join an existing team knowledge base</a><a class="lvl-2" href="#1-make-the-repository-and-the-knowledge-base">1. Make the repository and the knowledge base</a><a class="lvl-3" href="#one-per-repository-or-one-for-several">One per repository, or one for several</a><a class="lvl-3" href="#change-your-mind-later">Change your mind later</a><a class="lvl-3" href="#take-a-chosen-part-into-a-new-wiki">Take a chosen part into a new wiki</a><a class="lvl-2" href="#2-know-what-goes-into-the-repository">2. Know what goes into the repository</a><a class="lvl-2" href="#3-add-a-document">3. Add a document</a><a class="lvl-2" href="#4-ask-a-question">4. Ask a question</a><a class="lvl-2" href="#5-share-with-the-team">5. Share with the team</a></div></details><h1 id="start-a-team-knowledge-base">Start a team knowledge base</h1>
+</div></nav><main class="content"><nav class="step-bar" aria-label="Guide steps"><a class="step-item current" href="start-a-team-kb.html"><span class="step-num">1</span><span>Start KB</span></a><a class="step-item " href="connect-repositories.html"><span class="step-num">2</span><span>Repos &amp; Map</span></a><a class="step-item " href="fill-gaps.html"><span class="step-num">3</span><span>Fill Gaps</span></a><a class="step-item " href="ask.html"><span class="step-num">4</span><span>Ask &amp; Impact</span></a><a class="step-item " href="update.html"><span class="step-num">5</span><span>Catch Up</span></a></nav><details class="mobile-toc"><summary>On this page</summary><div class="mtoc-list"><a class="lvl-2" href="#join-an-existing-team-knowledge-base">Join an existing team knowledge base</a><a class="lvl-2" href="#1-make-the-repository-and-the-knowledge-base">1. Make the repository and the knowledge base</a><a class="lvl-3" href="#one-per-repository-or-one-for-several">One per repository, or one for several</a><a class="lvl-3" href="#change-your-mind-later">Change your mind later</a><a class="lvl-3" href="#take-a-chosen-part-into-a-new-wiki">Take a chosen part into a new wiki</a><a class="lvl-2" href="#2-know-what-goes-into-the-repository">2. Know what goes into the repository</a><a class="lvl-2" href="#3-add-a-document">3. Add a document</a><a class="lvl-2" href="#4-ask-a-question">4. Ask a question</a><a class="lvl-2" href="#5-share-with-the-team">5. Share with the team</a><a class="lvl-2" href="#6-let-the-server-check-before-a-merge">6. Let the server check before a merge</a><a class="lvl-3" href="#when-a-request-has-a-conflict">When a request has a conflict</a><a class="lvl-3" href="#settings-for-the-owner-of-the-repository">Settings for the owner of the repository</a><a class="lvl-3" href="#when-the-server-cannot-read-an-original">When the server cannot read an original</a></div></details><h1 id="start-a-team-knowledge-base">Start a team knowledge base</h1>
 <p>Make a knowledge base for the team to share, add one document to it and ask a question. The knowledge base is stored in one of the team's Git repositories.</p>
 <h2 id="join-an-existing-team-knowledge-base">Join an existing team knowledge base</h2>
 <p>If your team already has a knowledge base, do only what is below and skip the sections after it. If setting it up yourself is hard, ask a developer on your team, including for installing the AI agent.</p>
@@ -66,7 +68,7 @@ git clone &lt;team repository address&gt; team-wiki
 <p><a href="ask.html">Ask your question</a> from the <code>anchorwiki</code> folder. Open your AI agent in this folder too. If you <a href="../../reference.html#%ED%94%8C%EB%9F%AC%EA%B7%B8%EC%9D%B8%EC%9C%BC%EB%A1%9C-%EC%84%A4%EC%B9%98%ED%95%98%EA%B8%B0">installed the plugin</a> (Korean), any folder will do. The first time it can stop with <code>names places outside its own repository</code>. It asks once per computer whether the knowledge base may read the code repositories beside it. Check that the folders in the message are the repositories you cloned in step 3, then run <code>uv run scripts/trust.py --kb ../team-wiki/kb</code> yourself in a terminal window. It shows each folder and asks yes or no. Then ask your question again. Your agent does not answer for you.</p>
 </li>
 <li>
-<p>You need neither <code>build.py</code> nor a language server. Get new knowledge with <code>git -C ../team-wiki pull</code>, and new versions of AnchorWiki with <code>git pull</code>. Upgrade versions together as a team. If there is something to do after upgrading, it is written in the <a href="../../../CHANGELOG.html">changelog</a>.</p>
+<p>You need neither <code>build.py</code> nor a language server. Get new knowledge with <code>git -C ../team-wiki pull</code>, and new versions of AnchorWiki with <code>git pull</code>. Upgrade versions together as a team. If there is something to do after upgrading, it is written in the <a href="https://github.com/ko-itbuddy/anchorwiki/blob/main/CHANGELOG.md">changelog</a>.</p>
 </li>
 </ol>
 <h2 id="1-make-the-repository-and-the-knowledge-base">1. Make the repository and the knowledge base</h2>
@@ -100,6 +102,7 @@ uv run scripts/move_wiki.py --kb &lt;kb folder now&gt; --to &lt;new kb folder&gt
 <li>It copies facts, ids, reviews, deletions and times, and compares the two. A source written as a relative path is changed so that it still means the same folder.</li>
 <li>The new folder has to be empty. A wiki is not moved into a repository that is public, or of which that cannot be told.</li>
 <li>The old wiki is not deleted. Check the new one, then move the old folder to the trash yourself. Its git history stays in the old repository.</li>
+<li>A mark in the old folder says where the wiki is now. From then on a command that would change the old folder names the new place and stops, and one that reads names it first. The mark is in the folder <code>.state</code>, which git leaves out, so it counts on this computer only. To use the old folder again, take the mark away with <code>uv run scripts/move_wiki.py --kb &lt;old kb folder&gt; --use-again</code>.</li>
 <li>Your list of wikis and your accepted folders are not changed. The command says what to run.</li>
 </ul>
 <h3 id="take-a-chosen-part-into-a-new-wiki">Take a chosen part into a new wiki</h3>
@@ -111,7 +114,7 @@ uv run scripts/split.py --apply ~/chosen.md --to &lt;new kb folder&gt; --kb &lt;
 <li>Choose, with the filters of <code>query.py</code> such as <code>--type</code>, <code>--state</code> and <code>--where</code>, or with <code>--row &lt;id or name&gt;</code>. Relations between chosen items come along.</li>
 <li>Read <code>chosen.md</code> to the end, as plain text. Correct a text, or delete an item whole, from its <code>## </code> heading on. With a decision that replaces an older one, delete the older one too. Keep the file outside of any wiki and any git repository.</li>
 <li>Make the wiki with <code>--apply</code>. What is not in the file does not go: no old id, evidence, review, source name, path or time.</li>
-<li>Commit the new folder yourself. The command prints the lines to run, and pushes nothing.</li>
+<li>The new folder starts as a git repository of its own, with a first commit and no remote. The commit has the name and the e-mail address that your git is set to. If they are not set, or if you use commit hooks or signed commits, the command only makes the files and prints the lines to run yourself. A folder that is already inside a git repository gets none of its own. Nothing is pushed.</li>
 <li>Run <code>update.py</code>, then ask a question.</li>
 </ol>
 <ul>
@@ -174,7 +177,50 @@ git -C ../team-wiki push -u origin main
 <p>If the repository is public, AnchorWiki stops the push and says what to do. <code>init.py</code> has put this check in; on a team member's computer it comes with the first run of <code>update.py</code>. The push also stops when nobody can find out whether the repository is public. If you know that it is private, run the command from the message once in a terminal and answer it. The check is on by default. To switch it off, run <code>uv run scripts/push_check.py --off --kb ../team-wiki/kb</code> in a terminal; it is then off only for you on this computer and stays on for your team. <a href="../../reference.html#%EA%B3%B5%EA%B0%9C-%EC%A0%80%EC%9E%A5%EC%86%8C%EC%97%90-%EC%98%AC%EB%9D%BC%EA%B0%80%EC%A7%80-%EC%95%8A%EA%B2%8C-%EB%A7%89%EA%B8%B0">The reference</a> (Korean) says what this cannot stop: a clone without the check, files uploaded on the web page, a repository made public later, and a knowledge base that is only in the history.</p>
 <p>What team members need to prepare is in <a href="#join-an-existing-team-knowledge-base">Join an existing team knowledge base</a>.</p>
 <p>If you check now with <code>uv run scripts/check.py --kb ../team-wiki/kb</code>, you get several <code>NOT YET</code> lines and exit code 0. Nothing was recorded or reviewed yet, so those checks had nothing to look at. The next step is shown beside each.</p>
-<p>Next: <a href="connect-repositories.html">Connect repositories and draw the map</a></p>
+<h2 id="6-let-the-server-check-before-a-merge">6. Let the server check before a merge</h2>
+<p>The server can check each request to change the wiki (a pull request on GitHub, a merge request on GitLab) before it reaches <code>main</code>. This uses no AI and no API key.</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">uv run scripts/init.py --ci github --kb ../team-wiki/kb
+</code></pre></div>
+<p>For GitLab, write <code>--ci gitlab</code>. The command makes only the file for the check. Commit it and push it. It is <code>.github/workflows/anchorwiki.yml</code> on GitHub and <code>.gitlab/anchorwiki.yml</code> on GitLab. A <code>.gitlab-ci.yml</code> that is already there is not changed; the command tells you the line to add. After an update of AnchorWiki, run the same command again, and the check uses the new version too.</p>
+<p>The check looks at the request joined with <code>main</code>.</p>
+<ol>
+<li>It makes a new SQLite from the SQL files alone. If a row breaks a rule, such as a relation to an item that is not there, the check fails and names the file and the line.</li>
+<li>It compares the files that the new SQLite writes with the files as they are.</li>
+<li>It runs the other checks of <code>check.py --gate merge</code>.</li>
+</ol>
+<p>To run the same check on your own computer, merge <code>main</code> into your branch first, then run this.</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">uv run scripts/check.py --as-merged --kb ../team-wiki/kb
+</code></pre></div>
+<h3 id="when-a-request-has-a-conflict">When a request has a conflict</h3>
+<p>When two requests add the same kind of content and one of them is merged, GitHub may report a conflict for the other one. Merge <code>main</code> into the branch of that request, run <code>update.py</code>, commit and push.</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">git -C ../team-wiki fetch origin
+git -C ../team-wiki switch &lt;your branch&gt;
+git -C ../team-wiki merge origin/main
+uv run scripts/update.py --kb ../team-wiki/kb
+git -C ../team-wiki add -A
+git -C ../team-wiki commit -m &quot;Update after the merge&quot;
+git -C ../team-wiki push
+</code></pre></div>
+<p><code>update.py</code> puts lines back in order that the merge has mixed. It does so also when an original is missing or there is no network. If no file has changed, leave out the commit. After the push the check runs again, and the request can be merged when it passes.</p>
+<p>If the third command stops with <code>CONFLICT</code>, use <a href="update.html#when-the-merge-button-reports-a-conflict">the command that joins the rows one by one</a>.</p>
+<h3 id="settings-for-the-owner-of-the-repository">Settings for the owner of the repository</h3>
+<p>With the file alone, a request can be merged although its check failed. These settings stop that.</p>
+<ul>
+<li><strong>GitHub:</strong> in Settings &gt; Rules &gt; Rulesets, make a rule for <code>main</code> and turn on three things.
+<ul>
+<li>Require a pull request before merging</li>
+<li>Require status checks to pass. The name of the check is <code>anchorwiki</code>.</li>
+<li>Require branches to be up to date before merging. This stops two requests that each passed but do not fit together.</li>
+</ul>
+</li>
+<li><strong>GitLab:</strong> in Settings &gt; Repository &gt; Protected branches, let No one push to <code>main</code>. In Settings &gt; Merge requests, turn on Pipelines must succeed and choose Fast-forward merge as the merge method. A request must then be rebased when <code>main</code> has changed, and the check runs again.</li>
+</ul>
+<p>A request can change the file of the check too. Read such a request yourself before you merge it.</p>
+<h3 id="when-the-server-cannot-read-an-original">When the server cannot read an original</h3>
+<p>An original outside the repository of the wiki is not on the server. Its evidence does not count as passed: <code>NOT LOOKED AT</code> gives the number, the name of the source and the reason. The check then fails.</p>
+<p>If you decide that the server need not see that source, add <code>--may-be-unread &lt;source name&gt;</code> to the end of the <code>check.py</code> line in the file. The check no longer fails because of this source, and it still tells how much evidence it did not look at. Check that evidence with <code>check.py</code> on a computer that has the original. What you added stays when you run <code>init.py --ci</code> again.</p>
+<p>Next: <a href="connect-repositories.html">Connect repositories and draw the map</a>\n\n## A wiki just made\n\nWhere <code>init</code> finds that your yes is needed, it prints one line, <code>anc trust --kb &lt;folder&gt;</code>, for you to run in a terminal. On a wiki that holds nothing yet, <code>check</code> says in one line what comes next and ends with exit code <code>1</code>.\n</p>
+<p>A folder whose command was refused is written down on this computer. <code>anc trust</code> alone, in a terminal of your own, goes through them one by one; no answer accepts all at once. An AI session can see what waits (<code>anc doctor</code>) and cannot answer.</p>
 <nav class="guide-pager" aria-label="Step navigation"><div></div><a class="pager-card next" href="connect-repositories.html"><span class="pager-label">Next →</span><span class="pager-title">2. Repos &amp; Map</span></a></nav></main><aside class="toc" aria-label="Table of contents"><div class="toc-title">On this page</div>
 <a class="lvl-2" href="#join-an-existing-team-knowledge-base">Join an existing team knowledge base</a>
 <a class="lvl-2" href="#1-make-the-repository-and-the-knowledge-base">1. Make the repository and the knowledge base</a>
@@ -184,7 +230,11 @@ git -C ../team-wiki push -u origin main
 <a class="lvl-2" href="#2-know-what-goes-into-the-repository">2. Know what goes into the repository</a>
 <a class="lvl-2" href="#3-add-a-document">3. Add a document</a>
 <a class="lvl-2" href="#4-ask-a-question">4. Ask a question</a>
-<a class="lvl-2" href="#5-share-with-the-team">5. Share with the team</a></aside></div>
+<a class="lvl-2" href="#5-share-with-the-team">5. Share with the team</a>
+<a class="lvl-2" href="#6-let-the-server-check-before-a-merge">6. Let the server check before a merge</a>
+<a class="lvl-3" href="#when-a-request-has-a-conflict">When a request has a conflict</a>
+<a class="lvl-3" href="#settings-for-the-owner-of-the-repository">Settings for the owner of the repository</a>
+<a class="lvl-3" href="#when-the-server-cannot-read-an-original">When the server cannot read an original</a></aside></div>
   <footer class="site-footer">
     AnchorWiki · Elastic License 2.0 · <a href="https://github.com/ko-itbuddy/anchorwiki" target="_blank" rel="noopener noreferrer">github.com/ko-itbuddy/anchorwiki</a>
   </footer>

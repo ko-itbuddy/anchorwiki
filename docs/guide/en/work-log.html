@@ -36,6 +36,7 @@
 <a class="nav-link" href="one-wiki-or-many.html">One wiki or many</a>
 <a class="nav-link" href="company-security.html">Company security by Git host</a>
 <a class="nav-link" href="large-files.html">Large files (git-annex, S3, NCP, Drive)</a>
+<a class="nav-link" href="hooks-and-prompts.html">Hooks, skills &amp; prompt guide</a>
 <a class="nav-link" href="import-items.html">Import from another tool</a>
 </div>
 <div class="nav-group"><div class="nav-title">How It Works &amp; Reference</div>
@@ -43,9 +44,10 @@
 <a class="nav-link" href="../../architecture.html">Architecture (KO)</a>
 <a class="nav-link" href="../../diagrams/kag-architecture.html">Interactive diagram (KO)</a>
 <a class="nav-link" href="../../reference.html">Reference &amp; connectors (KO)</a>
+<a class="nav-link" href="../../impact-report-format.html">Impact report format (KO)</a>
 <a class="nav-link" href="../../../CHANGELOG.html">Changelog</a>
 <a class="nav-link" href="../../i18n/CONTRIBUTING.en.html">Contributing guide</a>
-</div></nav><main class="content"><details class="mobile-toc"><summary>On this page</summary><div class="mtoc-list"><a class="lvl-2" href="#the-6-stage-self-improving-loop">The 6-Stage Self-Improving Loop</a><a class="lvl-2" href="#getting-started">Getting Started</a><a class="lvl-2" href="#line-format-and-supported-keys">Line Format and Supported Keys</a><a class="lvl-2" href="#authorship-and-confidence-badges">Authorship and Confidence Badges</a><a class="lvl-2" href="#auto-capture-and-file-scoped-recall">Auto-Capture and File-Scoped Recall</a><a class="lvl-2" href="#asking-and-weekly-reports">Asking and Weekly Reports</a><a class="lvl-2" href="#exit-codes">Exit Codes</a></div></details><div class="visual-card">
+</div></nav><main class="content"><details class="mobile-toc"><summary>On this page</summary><div class="mtoc-list"><a class="lvl-2" href="#the-6-stage-self-improving-loop">The 6-Stage Self-Improving Loop</a><a class="lvl-2" href="#getting-started">Getting Started</a><a class="lvl-2" href="#line-format-and-supported-keys">Line Format and Supported Keys</a><a class="lvl-2" href="#authorship-and-confidence-badges">Authorship and Confidence Badges</a><a class="lvl-2" href="#auto-capture-and-file-scoped-recall">Auto-Capture and File-Scoped Recall</a><a class="lvl-3" href="#when-hooks-recall-lessons">When hooks recall lessons</a><a class="lvl-2" href="#asking-and-weekly-reports">Asking and Weekly Reports</a><a class="lvl-2" href="#exit-codes">Exit Codes</a></div></details><div class="visual-card">
   <h4>Self-Improving Work Log Cycle (<code>anc log</code>)</h4>
   <svg viewBox="0 0 640 90" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Self-improving work log cycle">
     <rect x="4" y="14" width="136" height="60" rx="10" fill="var(--surface)" stroke="#D95D2E" stroke-width="2"/>
@@ -65,8 +67,8 @@
     <text x="572" y="58" text-anchor="middle" font-size="11" font-family="ui-monospace,monospace" fill="var(--text)">anc log share</text>
   </svg>
 </div><h1 id="work-log-and-self-improving-lessons-anc-log">Work Log and Self-Improving Lessons (<code>anc log</code>)</h1>
-<p>Stop burning a night's worth of tokens in the wrong direction. Spending <strong>0.5 seconds and a few hundred tokens upfront</strong> to pull the right lesson beats wasting 100k+ tokens repeating last week's mistake overnight.</p>
-<p>AnchorWiki records what you did, decided, deferred, wait on, and learned—one line per entry in daily Markdown files—and <code>anc log index</code> turns each line into a citable KB row (<code>file:line</code> + hash). It uses zero AI and zero network, and works even without Git.</p>
+<p>Stop burning a night's worth of tokens in the wrong direction. Reading <strong>the right lesson first</strong> beats wasting 100k+ tokens repeating last week's mistake overnight.</p>
+<p>AnchorWiki records what you did, decided, deferred, wait on, and learned—one line per entry in daily Markdown files—and <code>anc log</code> turns each line into a citable KB row (<code>file:line</code> + hash). It uses zero AI and zero network, and works even without Git.</p>
 <h2 id="the-6-stage-self-improving-loop">The 6-Stage Self-Improving Loop</h2>
 <div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-text">  Mistake or correction (&quot;no, that is wrong&quot; / &quot;why again?&quot;)
           |
@@ -74,27 +76,26 @@
   Private lesson log (@work, [heuristic:unverified])
           |
           v  2. Independent verification (review / confirm) — writer cannot self-approve
-  0.5s recall before editing (anc log lessons --files &lt;paths&gt;)
+  Recall before editing (anc log lessons --files &lt;paths&gt;)
           |
-          +- 3. File-scoped recall — returns at most 3 matching lessons (never a bloated lessons.md wall)
+          +- 3. File-scoped recall — returns the matching lessons whole, not all of lessons.md
           +- 4. Commit-freshness check — warns when files changed after the lesson was written
           +- 5. Safe correction (--corrects) — proposes edits without overwriting human-confirmed rules
           |
           v  6. Team sharing (anc log share) — promotes verified, clean lessons to a private team KB
 </code></pre></div>
 <h2 id="getting-started">Getting Started</h2>
-<p>The very first entry creates a private KB named <code>work</code> at <code>~/anchorwiki/work</code> automatically (owner-only permissions on macOS/Linux). To pick a custom folder or name, run <code>anc log init --kb &lt;dir&gt; --name &lt;name&gt;</code> in your terminal and answer <code>y</code>.</p>
+<p>The very first entry creates a private KB named <code>work</code> at <code>~/anchorwiki/work</code> automatically (owner-only permissions on macOS/Linux). To pick a custom folder or name, run <code>anc log init --kb &lt;dir&gt; --name &lt;name&gt;</code> in your terminal and answer <code>y</code>. The first log is the default one. When there is a default log, this command only takes your yes for a log in that folder and leaves the default as it is: the yes is kept for each log, and lines go into that one only with <code>--kb</code>. <code>--as-default</code> moves the default, and from then on the lines of all projects go there. <code>add</code> and <code>learn</code> give each new line an ID such as <code>^k3f9</code> and leave existing unnumbered lines written by other tools alone. Run <code>anc log index --write-ids</code> to add IDs to those lines and make them searchable. This command changes the existing Markdown files.</p>
 <div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-sh">anc log add done &quot;[shop] Fix refund window calculation (result: 12 tests pass)&quot;
-anc log index
-anc build --kb @work
 </code></pre></div>
+<p>The line is in the KB at once, so the next question finds it.</p>
 <ul>
 <li>Types after <code>add</code>: <code>done</code>, <code>decision</code>, <code>todo</code>, <code>waiting</code>, <code>lesson</code>.</li>
 <li>Use <code>--day 2026-12-14</code> to log an earlier date.</li>
-<li>You can pass multiple lines at once; if any line is invalid, nothing is written.</li>
-<li>You may edit daily files under <code>log/</code> (for example <code>2026-12-14.md</code>) directly in your editor.</li>
+<li>You can pass multiple lines at once; if any line is invalid, or holds an email address or a phone number, nothing is written.</li>
+<li>You may edit daily files under <code>log/</code> (for example <code>2026-12-14.md</code>) directly in your editor; run <code>anc log index</code> afterwards.</li>
 </ul>
-<p>If the log folder sits inside a Git repository with a remote, every command stops until you confirm in a terminal, and <code>push_check</code> is installed automatically to block accidental pushes to public repositories.</p>
+<p>If the log folder sits inside a Git repository with a remote, every command stops until you confirm in a terminal, and <code>push_check</code> is installed automatically to block accidental pushes to public repositories. When no default log exists on this computer yet, running <code>anc log init --kb &lt;dir&gt;</code> makes that wiki the default log for every folder; to keep a git-backed log scoped to a single project folder instead, register it with <code>anc log apart add '&lt;folder&gt;' --name &lt;name&gt; --kb &lt;dir&gt;</code>.</p>
 <h2 id="line-format-and-supported-keys">Line Format and Supported Keys</h2>
 <div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-markdown"># 2026-12-14
 
@@ -180,15 +181,70 @@ anc build --kb @work
 <div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-sh">anc log learn &quot;Refund window was 1 day short&quot; &quot;Test holiday weeks first&quot; \
   --project shop --when &quot;editing date math&quot; --files src/refund.py
 </code></pre></div>
-<p>Before editing code, recall up to 3 matching lessons in ~0.5s:</p>
+<p>Before editing code, ask what was learned about its files. Each lesson that fits is shown whole, as it stands in its file, with the place of the original:</p>
 <div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-sh">anc log lessons --files src/refund.py
 anc log lessons &quot;date math&quot; --project shop
+anc log lessons --id l2x6        # one lesson, also one that was overruled
+anc log lessons --all            # every lesson in force
+anc log lessons --never-shown    # those that nobody has seen on this computer
+anc log lessons --clusters
 </code></pre></div>
 <ul>
-<li><code>learn</code> indexes immediately, deduplicates near-identical entries in the same project, and refuses lines containing obvious passwords, tokens, emails, or phone numbers.</li>
-<li>Register local repos once with <code>anc log repos add ~/code/shop --name shop</code> so <code>lessons</code> warns if the referenced file changed after the lesson was written.</li>
-<li>Collect your own Git commits without network access via <code>anc log collect --since 2026-12-14 --write</code>.</li>
-<li>Share one clean lesson into a private, trusted team wiki (<code>packs/work-log</code>) via <code>anc log share l2x6 --to @team-lessons</code>.</li>
+<li>
+<p>The first line reports how many lessons match, how many are shown, and how many a newer lesson overruled. Each page shows up to 50 lessons or 24,000 letters. It keeps each lesson whole and gives the <code>--limit</code> for seeing the rest.</p>
+</li>
+<li>
+<p><code>0 of 5 lessons</code> is the result of a search by words and names of files, no proof that there is none. It also says what each of your words finds alone.</p>
+</li>
+<li>
+<p>A line that begins with <code>NOT read</code> names a file of lessons, or lines in it, that could not be read: those lessons are not in the answer.</p>
+</li>
+<li>
+<p>Which lessons were shown is noted for 90 days in <code>~/.cache/kag-harness/lessons/shown.tsv</code>, with the day and the id and none of their words.</p>
+</li>
+<li>
+<p><code>--clusters</code> lists files and projects with 3 or more active lessons as candidates to graduate into a rule or skill.</p>
+</li>
+<li>
+<p><code>learn</code> indexes immediately, deduplicates near-identical entries in the same project, and refuses lines containing obvious passwords, tokens, emails, or phone numbers.</p>
+</li>
+<li>
+<p>Register local repos once with <code>anc log repos add ~/code/shop --name shop</code> so <code>lessons</code> warns if the referenced file changed after the lesson was written. Without that, or when the registered folder is gone, the answer says that this was not compared and prints the command that registers the clone, also when no lesson fits. Names of files and words are compared either way.</p>
+</li>
+<li>
+<p>Lessons that you keep in a file (<code>lessons.md</code>, or one for each month such as <code>2026-12.md</code>) are read where they lie: <code>anc log files add ~/code/shop/.agents/lessons.md --project shop</code>, or a folder of them, or <code>--project all</code>. You say yes once in a terminal, because an AI follows what stands there. The wiki keeps their place and state, not their words. <code>anc log files list</code> shows them, and <code>anc log files remove shop-lessons</code> ends the reading and leaves the file, the rows and their reviews. From then on a lesson stands in that file alone. The question says how many lines and KB go from the log, and the same yes does it: copies of what the file says leave the day and the wiki, whatever a copying tool added to them (its date, the project as <code>when</code>), and lessons of that project that stood only in the log move into the file, with their day; the question shows each of them whole. A lesson with something that a file has no place for, such as a <code>ticket</code>, stays in the log, and the reason is told. The days as they were are kept in <code>.state/log-before-1</code> of the wiki: to undo it, put a line back into the day and run <code>restore.py 'node:log.&lt;date&gt;.&lt;id&gt;' --apply --kb @work</code>; <code>files remove</code> names the lines and the command. When copies come back later, the same <code>files add</code> asks about those lines alone. Where a line gives another reason or other <code>files</code>, or says nearly the same, nothing is deleted: <code>anc log index</code> shows the two side by side with the commands that make them one, and <code>lessons</code> and <code>check</code> count these <code>open doubles</code> until then.</p>
+</li>
+<li>
+<p>You may edit the file by hand at any time. <code>anc check</code> and <code>files list</code> say that it has changed, and <code>anc log index</code> reads it again. When you removed a lesson or worded it anew, its old row stays: <code>index</code> prints the command that takes it out, and <code>check</code> ends with 1 until then.</p>
+</li>
+<li>
+<p>A lesson can carry <code>held by: &lt;skill&gt;</code> when a skill or rule says the same. <code>anc check</code> names each mark whose skill it did not find among those that the AI tools load: in the home folder, in the project of the file, and in the projects that you registered with <code>anc log repos add</code>. Install the skill or correct the mark.</p>
+</li>
+<li>
+<p>From then on <code>learn</code> and <code>add lesson</code> write the lessons of that project into the registered file and not into the day: in a folder into the file of the month, or into <code>lessons.md</code> when that is the only one. They go along when you push the repository of the file. <code>--corrects &lt;id&gt;</code> marks a lesson of an AI there with <code>[overruled by &lt;new id&gt;]</code>, and only the new one is shown, without waiting for <code>confirm</code>. A line with a key that such a file has no place for, such as <code>check_on</code> or <code>ticket</code>, stays in the day, and so does a lesson learned while the file is not on this computer.</p>
+</li>
+<li>
+<p>A lesson that the user wrote (<code>· user</code>) or a person confirmed is not overruled by an AI alone. With <code>--corrects</code> only, it stays in force, the new one is marked <code>[proposed instead of &lt;id&gt;]</code>, and <code>lessons</code> shows the two together. When the user agrees, the AI runs it again with <code>--said &quot;&lt;what the user said&gt;&quot;</code>: then the new one holds, and the words stay in its <code>because:</code> line with the day. From then on that lesson needs the user's words too. The program cannot know whether the user really said it, so look at the words in the file. A lesson in the log itself is not overruled by <code>--said</code>; it needs <code>confirm</code>.</p>
+</li>
+<li>
+<p>Let only one program write to a registered file. Stop using any other tool that added lessons to it.</p>
+</li>
+<li>
+<p>Keep the work for one company apart: <code>anc log apart add ~/office --kb ~/office/log --name office</code>. Below <code>~/office</code>, and in worktrees of clones that lie there, every <code>anc log</code> command uses that log. No other log takes a file or a path from there (exit code <code>4</code>), and from other folders nothing of it is seen, not even a count. Your lessons for every project can still be read there. Sharing a lesson out of it always asks a person, and so does <code>anc log apart remove ~/office</code>. What somebody writes in plain words without a path is not noticed: put names that must not get out into <code>patterns</code> of <code>[personal_data]</code> in the <code>kb.toml</code> of your own log.</p>
+</li>
+<li>
+<p>Collect your own Git commits without network access via <code>anc log collect --since 2026-12-14 --write</code>.</p>
+</li>
+<li>
+<p>Share one clean lesson into a private, trusted team wiki (<code>packs/work-log</code>) via <code>anc log share l2x6 --to @team-lessons</code>.</p>
+</li>
+</ul>
+<h3 id="when-hooks-recall-lessons">When hooks recall lessons</h3>
+<p>Lesson hooks run in Claude Code, Codex CLI, Antigravity, and Gemini CLI.</p>
+<ul>
+<li>After compaction or clear, <code>SessionStart</code> resets the session's <code>shown.tsv</code> and prompts the agent to reload lessons.</li>
+<li>Prompt hooks show matching project and shared lessons verbatim. Inside a clone, they select the current project as the <code>--project</code> scope.</li>
+<li><code>PreToolUse</code> / <code>BeforeTool</code> recalls file-scoped lessons before reads or edits. The hook respects <code>ApartLog</code> isolation and skips <code>shown.tsv</code> if it is a symbolic link.</li>
 </ul>
 <h2 id="asking-and-weekly-reports">Asking and Weekly Reports</h2>
 <div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-sh">anc log ask --type done --project shop --when last-week
@@ -218,11 +274,11 @@ anc log report --week last --check report.md
 </tr>
 <tr>
 <td><code>5</code></td>
-<td>Some lines/commits were skipped (secret-like text or malformed syntax); the rest succeeded</td>
+<td>A file of lessons could not be read, or some lines, commits or lessons were skipped (secret-like text or malformed syntax); the rest succeeded</td>
 </tr>
 <tr>
 <td><code>4</code></td>
-<td>Human terminal action required (<code>init</code>, Git remote confirmation, <code>by: person</code>, <code>confirm</code>, unknown repo, non-private <code>share</code>)</td>
+<td>Human terminal action required (<code>init</code>, Git remote confirmation, <code>by: person</code>, <code>confirm</code>, unknown repo, <code>files add</code>, non-private <code>share</code>)</td>
 </tr>
 <tr>
 <td><code>1</code></td>
@@ -236,6 +292,7 @@ anc log report --week last --check report.md
 <a class="lvl-2" href="#line-format-and-supported-keys">Line Format and Supported Keys</a>
 <a class="lvl-2" href="#authorship-and-confidence-badges">Authorship and Confidence Badges</a>
 <a class="lvl-2" href="#auto-capture-and-file-scoped-recall">Auto-Capture and File-Scoped Recall</a>
+<a class="lvl-3" href="#when-hooks-recall-lessons">When hooks recall lessons</a>
 <a class="lvl-2" href="#asking-and-weekly-reports">Asking and Weekly Reports</a>
 <a class="lvl-2" href="#exit-codes">Exit Codes</a></aside></div>
   <footer class="site-footer">

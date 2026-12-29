@@ -36,6 +36,7 @@
 <a class="nav-link" href="one-wiki-or-many.html">One wiki or many</a>
 <a class="nav-link" href="company-security.html">Company security by Git host</a>
 <a class="nav-link active" href="large-files.html">Large files (git-annex, S3, NCP, Drive)</a>
+<a class="nav-link" href="hooks-and-prompts.html">Hooks, skills &amp; prompt guide</a>
 <a class="nav-link" href="import-items.html">Import from another tool</a>
 </div>
 <div class="nav-group"><div class="nav-title">How It Works &amp; Reference</div>
@@ -43,9 +44,10 @@
 <a class="nav-link" href="../../architecture.html">Architecture (KO)</a>
 <a class="nav-link" href="../../diagrams/kag-architecture.html">Interactive diagram (KO)</a>
 <a class="nav-link" href="../../reference.html">Reference &amp; connectors (KO)</a>
+<a class="nav-link" href="../../impact-report-format.html">Impact report format (KO)</a>
 <a class="nav-link" href="../../../CHANGELOG.html">Changelog</a>
 <a class="nav-link" href="../../i18n/CONTRIBUTING.en.html">Contributing guide</a>
-</div></nav><main class="content"><details class="mobile-toc"><summary>On this page</summary><div class="mtoc-list"><a class="lvl-2" href="#1-which-tool-fits-best">1. Which Tool Fits Best?</a><a class="lvl-2" href="#2-rules-when-using-together-with-anchorwiki">2. Rules When Using Together with AnchorWiki</a><a class="lvl-2" href="#3-git-annex-examples-aws-s3-ncp-object-storage-google-drive">3. `git-annex` Examples (AWS S3 · NCP Object Storage · Google Drive)</a><a class="lvl-3" href="#aws-s3-types3">AWS S3 (`type=S3`)</a><a class="lvl-3" href="#ncp-object-storage-types3-compatible-endpoint">NCP Object Storage (`type=S3` + compatible endpoint)</a><a class="lvl-3" href="#google-drive-native-typerclone">Google Drive (native `type=rclone`)</a><a class="lvl-3" href="#everyday-commands">Everyday Commands</a><a class="lvl-2" href="#4-using-git-lfs-alongside-anchorwikis-push_check-hook">4. Using `Git LFS` Alongside AnchorWiki&#x27;s `push_check` Hook</a></div></details><h1 id="large-files-and-cloud-storage-git-annex-s3-ncp-google-drive">Large Files and Cloud Storage (git-annex · S3 · NCP · Google Drive)</h1>
+</div></nav><main class="content"><details class="mobile-toc"><summary>On this page</summary><div class="mtoc-list"><a class="lvl-2" href="#1-which-tool-fits-best">1. Which Tool Fits Best?</a><a class="lvl-2" href="#2-rules-when-using-together-with-anchorwiki">2. Rules When Using Together with AnchorWiki</a><a class="lvl-2" href="#3-git-annex-examples-aws-s3-ncp-object-storage-google-drive">3. `git-annex` Examples (AWS S3 · NCP Object Storage · Google Drive)</a><a class="lvl-3" href="#aws-s3-types3">AWS S3 (`type=S3`)</a><a class="lvl-3" href="#ncp-object-storage-types3-compatible-endpoint">NCP Object Storage (`type=S3` + compatible endpoint)</a><a class="lvl-3" href="#google-drive-native-typerclone">Google Drive (native `type=rclone`)</a><a class="lvl-3" href="#everyday-commands">Everyday Commands</a><a class="lvl-3" href="#notes-for-unity-and-game-engines">Notes for Unity and Game Engines</a><a class="lvl-2" href="#4-using-git-lfs-alongside-anchorwikis-push_check-hook">4. Using `Git LFS` Alongside AnchorWiki&#x27;s `push_check` Hook</a></div></details><h1 id="large-files-and-cloud-storage-git-annex-s3-ncp-google-drive">Large Files and Cloud Storage (git-annex · S3 · NCP · Google Drive)</h1>
 <p>Committing large binaries, videos, design masters, or datasets directly into Git slows down clones and pushes and hits repository size limits. AnchorWiki's own <code>dumps/</code> directory is automatically sharded per table to stay below Git's 100 MB file limit.</p>
 <p>Keep large assets in <strong>external cloud storage</strong> and commit only lightweight pointers and metadata documents to Git.</p>
 <h2 id="1-which-tool-fits-best">1. Which Tool Fits Best?</h2>
@@ -92,6 +94,7 @@
 <li><strong>Keep DDL and code sources as regular Git files.</strong> Symlinks are skipped during DDL scanning; apply <code>git-annex</code> only to separate heavy asset directories such as <code>assets/</code>.</li>
 <li>Index lightweight summaries, purposes, paths, and links in AnchorWiki instead of raw binaries. (See issue <code>#127</code> for external Drive/video URL citations and issue <code>#364</code> for <code>git-annex</code> pointer detection.)</li>
 <li><strong>Never commit credentials.</strong> Keep access keys, secret keys, and <code>rclone.conf</code> in environment variables or local config only.</li>
+<li><strong>One-time trust approval (<code>anc trust</code>):</strong> <code>git-annex</code> writes <code>annex.*</code>, <code>remote.*.annex-*</code>, and <code>filter.annex.*</code> keys into <code>.git/config</code>, which can make <code>anc check</code>, <code>anc eval</code>, or <code>anc update</code> stop with <code>exit 4</code> (<code>not_trusted</code>). After checking that you or your tool wrote those settings, run <code>anc trust --kb &lt;kb-dir&gt;</code> once in your own terminal (agents do not approve it for you).</li>
 </ul>
 <h2 id="3-git-annex-examples-aws-s3-ncp-object-storage-google-drive">3. <code>git-annex</code> Examples (AWS S3 · NCP Object Storage · Google Drive)</h2>
 <p>Basic setup:</p>
@@ -142,6 +145,19 @@ git annex whereis assets/demo-video.mp4              # verify remote copies
 git annex drop assets/demo-video.mp4                 # free local disk after verifying
 </code></pre></div>
 <p>Always check <code>git annex whereis</code> before running <code>git annex drop</code> so you never delete the last copy.</p>
+<h3 id="notes-for-unity-and-game-engines">Notes for Unity and Game Engines</h3>
+<ul>
+<li><strong>Do not run <code>git annex drop</code> on unlocked files inside <code>Assets/</code>:</strong> Dropping replaces the asset with a ~100B pointer file, causing Unity import errors. Move unused assets outside <code>Assets/</code> (for example, into <code>ArchiveAssets/</code>) before running <code>git annex drop</code>.</li>
+<li><strong>Pin text and engine metadata to plain Git:</strong> Keep <code>.meta</code>, shader, and assembly definition files out of annex via <code>.gitattributes</code>:</li>
+</ul>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-gitattributes">*.meta annex.largefiles=nothing
+*.shader annex.largefiles=nothing
+*.hlsl annex.largefiles=nothing
+*.cginc annex.largefiles=nothing
+*.asmdef annex.largefiles=nothing
+*.cs annex.largefiles=nothing
+*.json annex.largefiles=nothing
+</code></pre></div>
 <h2 id="4-using-git-lfs-alongside-anchorwikis-push_check-hook">4. Using <code>Git LFS</code> Alongside AnchorWiki's <code>push_check</code> Hook</h2>
 <p>If you turn on <code>git-lfs</code> inside an AnchorWiki KB repo later, both tools touch <code>.git/hooks/pre-push</code>:</p>
 <ol>
@@ -159,6 +175,7 @@ git annex drop assets/demo-video.mp4                 # free local disk after ver
 <a class="lvl-3" href="#ncp-object-storage-types3-compatible-endpoint">NCP Object Storage (`type=S3` + compatible endpoint)</a>
 <a class="lvl-3" href="#google-drive-native-typerclone">Google Drive (native `type=rclone`)</a>
 <a class="lvl-3" href="#everyday-commands">Everyday Commands</a>
+<a class="lvl-3" href="#notes-for-unity-and-game-engines">Notes for Unity and Game Engines</a>
 <a class="lvl-2" href="#4-using-git-lfs-alongside-anchorwikis-push_check-hook">4. Using `Git LFS` Alongside AnchorWiki&#x27;s `push_check` Hook</a></aside></div>
   <footer class="site-footer">
     AnchorWiki · Elastic License 2.0 · <a href="https://github.com/ko-itbuddy/anchorwiki" target="_blank" rel="noopener noreferrer">github.com/ko-itbuddy/anchorwiki</a>

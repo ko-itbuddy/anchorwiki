@@ -23,7 +23,7 @@
 <a class="nav-link" href="../../overview.html">전체 개요 (README)</a>
 <a class="nav-link" href="install.html">설치 (AI 플러그인 · 한 줄)</a>
 </div>
-<div class="nav-group"><div class="nav-title">차례대로 따라 하기 (1~5단계)</div>
+<div class="nav-group"><div class="nav-title">차례대로 따라 하기 (1-5단계)</div>
 <a class="nav-link" href="start-a-team-kb.html">1. 팀 위키 시작·합류</a>
 <a class="nav-link" href="connect-repositories.html">2. 저장소 연결·지도 그리기</a>
 <a class="nav-link" href="fill-gaps.html">3. 빈 곳 채우기</a>
@@ -36,6 +36,7 @@
 <a class="nav-link" href="one-wiki-or-many.html">프로젝트별 vs 통합 위키</a>
 <a class="nav-link" href="company-security.html">회사·Git 서비스별 보안 설정</a>
 <a class="nav-link active" href="large-files.html">대용량 파일 (git-annex·S3·NCP·Drive)</a>
+<a class="nav-link" href="hooks-and-prompts.html">스킬·훅 동작과 프롬프트 가이드</a>
 <a class="nav-link" href="import-items.html">다른 도구에서 옮겨 오기</a>
 </div>
 <div class="nav-group"><div class="nav-title">원리와 상세 설정</div>
@@ -43,9 +44,10 @@
 <a class="nav-link" href="../architecture.html">구조와 저장 원리</a>
 <a class="nav-link" href="../diagrams/kag-architecture.html">대화형 구조 다이어그램</a>
 <a class="nav-link" href="../reference.html">자세한 설정·플러그인·커넥터</a>
+<a class="nav-link" href="../impact-report-format.html">영향 보고서 형식</a>
 <a class="nav-link" href="../grouper.html">묶음 계산 (grouper)</a>
 <a class="nav-link" href="../../CHANGELOG.html">변경 기록 (Changelog)</a>
-</div></nav><main class="content"><details class="mobile-toc"><summary>이 페이지 목차</summary><div class="mtoc-list"><a class="lvl-2" href="#1-어떤-도구를-고를까">1. 어떤 도구를 고를까?</a><a class="lvl-2" href="#2-anchorwiki와-함께-쓸-때-꼭-지킬-규칙">2. AnchorWiki와 함께 쓸 때 꼭 지킬 규칙</a><a class="lvl-2" href="#3-git-annex-설정-예시-aws-s3-ncp-object-storage-google-drive">3. `git-annex` 설정 예시 (AWS S3 · NCP Object Storage · Google Drive)</a><a class="lvl-3" href="#aws-s3-types3">AWS S3 (`type=S3`)</a><a class="lvl-3" href="#ncp-object-storage-types3-호환-endpoint">NCP Object Storage (`type=S3` + 호환 endpoint)</a><a class="lvl-3" href="#google-drive-typerclone-네이티브">Google Drive (`type=rclone` 네이티브)</a><a class="lvl-3" href="#일상-명령">일상 명령</a><a class="lvl-2" href="#4-git-lfs와-push_check-훅-함께-쓰기">4. `Git LFS`와 `push_check` 훅 함께 쓰기</a></div></details><h1 id="대용량-파일클라우드-저장소-연동-git-annex-s3-ncp-google-drive">대용량 파일·클라우드 저장소 연동 (git-annex · S3 · NCP · Google Drive)</h1>
+</div></nav><main class="content"><details class="mobile-toc"><summary>이 페이지 목차</summary><div class="mtoc-list"><a class="lvl-2" href="#1-어떤-도구를-고를까">1. 어떤 도구를 고를까?</a><a class="lvl-2" href="#2-anchorwiki와-함께-쓸-때-꼭-지킬-규칙">2. AnchorWiki와 함께 쓸 때 꼭 지킬 규칙</a><a class="lvl-2" href="#3-git-annex-설정-예시-aws-s3-ncp-object-storage-google-drive">3. `git-annex` 설정 예시 (AWS S3 · NCP Object Storage · Google Drive)</a><a class="lvl-3" href="#aws-s3-types3">AWS S3 (`type=S3`)</a><a class="lvl-3" href="#ncp-object-storage-types3-호환-endpoint">NCP Object Storage (`type=S3` + 호환 endpoint)</a><a class="lvl-3" href="#google-drive-typerclone-네이티브">Google Drive (`type=rclone` 네이티브)</a><a class="lvl-3" href="#일상-명령">일상 명령</a><a class="lvl-3" href="#unity-등-게임-엔진-주의사항">Unity 등 게임 엔진 주의사항</a><a class="lvl-2" href="#4-git-lfs와-push_check-훅-함께-쓰기">4. `Git LFS`와 `push_check` 훅 함께 쓰기</a></div></details><h1 id="대용량-파일클라우드-저장소-연동-git-annex-s3-ncp-google-drive">대용량 파일·클라우드 저장소 연동 (git-annex · S3 · NCP · Google Drive)</h1>
 <p>Git 저장소에 큰 바이너리·영상·디자인 원본·데이터셋을 직접 커밋하면 복제와 push가 느려지고 저장소 호스트의 용량 한도에 걸립니다. AnchorWiki의 <code>dumps/</code> 디렉터리도 Git 한도(100MB)를 피하려고 테이블별로 자동 분할 저장됩니다.</p>
 <p>대용량 파일은 <strong>Git 바깥의 클라우드 저장소</strong>에 두고, Git에는 작은 포인터 파일과 메타데이터 문서만 남기세요.</p>
 <h2 id="1-어떤-도구를-고를까">1. 어떤 도구를 고를까?</h2>
@@ -92,6 +94,7 @@
 <li><strong>DDL·코드 소스</strong>도 심볼릭 링크는 건너뛰므로 일반 Git 파일로 두고, 영상·이미지·원본 데이터 등 **대용량 자산 폴더(<code>assets/</code> 등)**에만 <code>git-annex</code>를 적용하세요.</li>
 <li>AnchorWiki에는 대용량 파일 자체가 아니라 요약·목적·경로·원본 링크를 담은 문서만 등록해 검색하세요. (외부 드라이브/영상 주소 링크 근거는 이슈 <code>#127</code>, 로컬 미보유 <code>git-annex</code> 포인터 감지는 이슈 <code>#364</code>에서 다룹니다.)</li>
 <li><strong>자격 증명은 Git에 넣지 마세요.</strong> 액세스 키·비밀 키·<code>rclone.conf</code>는 환경 변수나 로컬 설정에만 둡니다.</li>
+<li><strong>최초 1회 신뢰 승인(<code>anc trust</code>):</strong> <code>git-annex</code>는 저장소 <code>.git/config</code>에 <code>annex.*</code>, <code>remote.*.annex-*</code>, <code>filter.annex.*</code> 키를 추가하므로 AnchorWiki의 <code>anc check</code>/<code>anc eval</code>/<code>anc update</code>가 <code>exit 4</code>(<code>not_trusted</code>)로 멈출 수 있습니다. 본인이나 사용 중인 도구가 쓴 설정인지 확인한 뒤 사람 터미널에서 <code>anc trust --kb &lt;KB경로&gt;</code>를 한 번 실행해 승인하세요(에이전트가 대신 승인하지 않습니다).</li>
 </ul>
 <h2 id="3-git-annex-설정-예시-aws-s3-ncp-object-storage-google-drive">3. <code>git-annex</code> 설정 예시 (AWS S3 · NCP Object Storage · Google Drive)</h2>
 <p>기본 준비:</p>
@@ -142,6 +145,19 @@ git annex whereis assets/demo-video.mp4              # 원격 사본 확인
 git annex drop assets/demo-video.mp4                 # 사본 확인 후 로컬 비우기
 </code></pre></div>
 <p><code>git annex drop</code>을 실행하기 전에 반드시 <code>git annex whereis</code>로 다른 원격에 사본이 남아 있는지 확인하세요.</p>
+<h3 id="unity-등-게임-엔진-주의사항">Unity 등 게임 엔진 주의사항</h3>
+<ul>
+<li><strong><code>unlocked</code> 모드에서 <code>Assets/</code> 내부 <code>git annex drop</code> 금지:</strong> 파일을 비우면 약 100B 포인터 텍스트로 바뀌어 Unity 임포트 오류가 납니다. 쓰지 않는 에셋은 <code>Assets/</code> 바깥 아카이브 폴더(예: <code>ArchiveAssets/</code>)로 옮긴 뒤 <code>git annex drop</code>하세요.</li>
+<li><strong>텍스트·엔진 메타 파일 제외:</strong> <code>.gitattributes</code>에 아래 확장자를 <code>annex.largefiles=nothing</code>으로 고정해 일반 Git 추적을 유지하세요.</li>
+</ul>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-gitattributes">*.meta annex.largefiles=nothing
+*.shader annex.largefiles=nothing
+*.hlsl annex.largefiles=nothing
+*.cginc annex.largefiles=nothing
+*.asmdef annex.largefiles=nothing
+*.cs annex.largefiles=nothing
+*.json annex.largefiles=nothing
+</code></pre></div>
 <h2 id="4-git-lfs와-push_check-훅-함께-쓰기">4. <code>Git LFS</code>와 <code>push_check</code> 훅 함께 쓰기</h2>
 <p>AnchorWiki KB 저장소에서 나중에 <code>git-lfs</code>를 켜면 <code>pre-push</code> 훅이 겹칠 수 있습니다.</p>
 <ol>
@@ -159,6 +175,7 @@ git annex drop assets/demo-video.mp4                 # 사본 확인 후 로컬 
 <a class="lvl-3" href="#ncp-object-storage-types3-호환-endpoint">NCP Object Storage (`type=S3` + 호환 endpoint)</a>
 <a class="lvl-3" href="#google-drive-typerclone-네이티브">Google Drive (`type=rclone` 네이티브)</a>
 <a class="lvl-3" href="#일상-명령">일상 명령</a>
+<a class="lvl-3" href="#unity-등-게임-엔진-주의사항">Unity 등 게임 엔진 주의사항</a>
 <a class="lvl-2" href="#4-git-lfs와-push_check-훅-함께-쓰기">4. `Git LFS`와 `push_check` 훅 함께 쓰기</a></aside></div>
   <footer class="site-footer">
     AnchorWiki · Elastic License 2.0 · <a href="https://github.com/ko-itbuddy/anchorwiki" target="_blank" rel="noopener noreferrer">github.com/ko-itbuddy/anchorwiki</a>

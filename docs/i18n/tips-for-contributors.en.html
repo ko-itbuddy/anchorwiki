@@ -36,6 +36,7 @@
 <a class="nav-link" href="../guide/en/one-wiki-or-many.html">One wiki or many</a>
 <a class="nav-link" href="../guide/en/company-security.html">Company security by Git host</a>
 <a class="nav-link" href="../guide/en/large-files.html">Large files (git-annex, S3, NCP, Drive)</a>
+<a class="nav-link" href="../guide/en/hooks-and-prompts.html">Hooks, skills &amp; prompt guide</a>
 <a class="nav-link" href="../guide/en/import-items.html">Import from another tool</a>
 </div>
 <div class="nav-group"><div class="nav-title">How It Works &amp; Reference</div>
@@ -43,9 +44,10 @@
 <a class="nav-link" href="../architecture.html">Architecture (KO)</a>
 <a class="nav-link" href="../diagrams/kag-architecture.html">Interactive diagram (KO)</a>
 <a class="nav-link" href="../reference.html">Reference &amp; connectors (KO)</a>
+<a class="nav-link" href="../impact-report-format.html">Impact report format (KO)</a>
 <a class="nav-link" href="../../CHANGELOG.html">Changelog</a>
 <a class="nav-link" href="CONTRIBUTING.en.html">Contributing guide</a>
-</div></nav><main class="content"><details class="mobile-toc"><summary>On this page</summary><div class="mtoc-list"><a class="lvl-2" href="#when-you-write-a-test">When you write a test</a><a class="lvl-3" href="#after-the-last-edit-of-a-test-see-it-fail-on-the-old-code-again">After the last edit of a test, see it fail on the old code again</a><a class="lvl-3" href="#count-that-the-input-you-test-really-got-in">Count that the input you test really got in</a><a class="lvl-3" href="#for-a-command-that-has-to-fail-look-at-more-than-the-exit-code">For a command that has to fail, look at more than the exit code</a><a class="lvl-3" href="#a-test-that-commits-needs-an-invented-name-and-mail-address">A test that commits needs an invented name and mail address</a><a class="lvl-2" href="#when-you-run-tests">When you run tests</a><a class="lvl-3" href="#look-for-asked-for-ran-passed-not-for-no-failure">Look for &quot;asked for = ran = passed&quot;, not for &quot;no failure&quot;</a><a class="lvl-3" href="#after-a-change-of-output-run-the-tests-that-run-that-command">After a change of output, run the tests that run that command</a><a class="lvl-3" href="#no-test-passes-or-fails-by-how-long-something-takes">No test passes or fails by how long something takes</a><a class="lvl-2" href="#when-you-add-a-file-or-change-a-function">When you add a file or change a function</a><a class="lvl-3" href="#after-adding-a-file-run-the-tests-that-walk-over-the-whole-source">After adding a file, run the tests that walk over the whole source</a><a class="lvl-3" href="#when-a-function-takes-other-arguments-look-for-its-stand-ins-in-tests">When a function takes other arguments, look for its stand-ins in tests</a><a class="lvl-3" href="#be-careful-with-new-python-syntax-in-files-that-every-command-loads">Be careful with new Python syntax in files that every command loads</a><a class="lvl-3" href="#after-you-change-a-function-run-the-type-check-before-the-tests">After you change a function, run the type check before the tests</a><a class="lvl-3" href="#keep-rules-in-kagkit-not-in-scripts-and-functions-within-100-lines">Keep rules in `kagkit/`, not in `scripts/`, and functions within 100 lines</a><a class="lvl-2" href="#when-you-add-an-option-or-show-rows-in-a-new-way">When you add an option or show rows in a new way</a><a class="lvl-3" href="#a-new-option-that-prints-rows-goes-into-the-masking-test-in-the-same-commit">A new option that prints rows goes into the masking test in the same commit</a><a class="lvl-3" href="#when-stored-rows-are-shown-in-a-new-way-test-everything-that-the-normal-answer-filters">When stored rows are shown in a new way, test everything that the normal answer filters</a><a class="lvl-3" href="#when-a-list-gets-shorter-look-for-every-field-that-it-showed-before">When a list gets shorter, look for every field that it showed before</a><a class="lvl-3" href="#when-you-join-two-searches-test-that-only-one-of-them-fails">When you join two searches, test that only one of them fails</a><a class="lvl-2" href="#when-you-change-how-the-state-of-a-fact-is-judged">When you change how the state of a fact is judged</a><a class="lvl-3" href="#when-the-rule-for-current-changed-refuted-changes-choose-tests-by-situation">When the rule for &quot;current, changed, refuted&quot; changes, choose tests by situation</a><a class="lvl-3" href="#keep-not-here-apart-from-deleted">Keep &quot;not here&quot; apart from &quot;deleted&quot;</a><a class="lvl-2" href="#when-you-work-on-text-patterns-large-input-or-speed">When you work on text patterns, large input or speed</a><a class="lvl-3" href="#no-repeat-inside-a-repeat-in-a-regular-expression">No repeat inside a repeat in a regular expression</a><a class="lvl-3" href="#where-somebody-elses-text-decides-the-amount-of-work-set-a-limit-from-the-start">Where somebody else&#x27;s text decides the amount of work, set a limit from the start</a><a class="lvl-3" href="#compare-speed-in-the-same-state-and-only-runs-that-succeeded">Compare speed in the same state, and only runs that succeeded</a><a class="lvl-3" href="#measure-what-is-slow-do-not-guess">Measure what is slow, do not guess</a><a class="lvl-2" href="#when-you-change-a-reader-or-the-stored-format">When you change a reader or the stored format</a><a class="lvl-3" href="#read-and-change-rows-through-sqlite">Read and change rows through SQLite</a><a class="lvl-3" href="#read-text-that-has-a-grammar-with-a-language-server-or-a-parser">Read text that has a grammar with a language server or a parser</a><a class="lvl-3" href="#when-you-change-to-a-library-test-broken-text-and-the-newest-python-too">When you change to a library, test broken text and the newest Python too</a><a class="lvl-3" href="#try-a-new-reader-on-two-public-projects">Try a new reader on two public projects</a><a class="lvl-3" href="#when-the-stored-format-changes-open-a-new-wiki-with-the-old-program">When the stored format changes, open a new wiki with the old program</a><a class="lvl-3" href="#write-shared-files-on-two-branches-and-really-merge-them">Write shared files on two branches and really merge them</a><a class="lvl-2" href="#when-you-change-a-document-or-look-at-somebodys-pull-request">When you change a document or look at somebody&#x27;s pull request</a><a class="lvl-3" href="#change-both-languages-together-and-run-the-commands-you-write-down">Change both languages together, and run the commands you write down</a><a class="lvl-3" href="#in-a-pull-request-look-first-at-the-lists-of-exceptions-in-the-tests">In a pull request, look first at the lists of exceptions in the tests</a></div></details><h1 id="tips-for-contributors">Tips for contributors</h1>
+</div></nav><main class="content"><details class="mobile-toc"><summary>On this page</summary><div class="mtoc-list"><a class="lvl-2" href="#when-you-write-a-test">When you write a test</a><a class="lvl-3" href="#after-the-last-edit-of-a-test-see-it-fail-on-the-old-code-again">After the last edit of a test, see it fail on the old code again</a><a class="lvl-3" href="#count-that-the-input-you-test-really-got-in">Count that the input you test really got in</a><a class="lvl-3" href="#for-a-command-that-has-to-fail-look-at-more-than-the-exit-code">For a command that has to fail, look at more than the exit code</a><a class="lvl-3" href="#a-test-that-commits-needs-an-invented-name-and-mail-address">A test that commits needs an invented name and mail address</a><a class="lvl-2" href="#when-you-run-tests">When you run tests</a><a class="lvl-3" href="#run-only-changed-scope-functional-tests-by-default-keep-heavy-load-runs-for-performance-releases">Run only changed-scope functional tests by default; keep heavy load runs for performance releases</a><a class="lvl-3" href="#look-for-asked-for-ran-passed-not-for-no-failure">Look for &quot;asked for = ran = passed&quot;, not for &quot;no failure&quot; &lt;!-- lesson:e15fb6 --&gt;</a><a class="lvl-3" href="#after-a-change-of-output-run-the-tests-that-run-that-command">After a change of output, run the tests that run that command</a><a class="lvl-3" href="#no-test-passes-or-fails-by-how-long-something-takes">No test passes or fails by how long something takes</a><a class="lvl-2" href="#when-you-add-a-file-or-change-a-function">When you add a file or change a function</a><a class="lvl-3" href="#after-adding-a-file-run-the-tests-that-walk-over-the-whole-source">After adding a file, run the tests that walk over the whole source</a><a class="lvl-3" href="#when-a-function-takes-other-arguments-look-for-its-stand-ins-in-tests">When a function takes other arguments, look for its stand-ins in tests</a><a class="lvl-3" href="#put-a-new-function-above-the-decorator-of-the-next-one">Put a new function above the decorator of the next one &lt;!-- lesson:8f50dc --&gt;</a><a class="lvl-3" href="#be-careful-with-new-python-syntax-in-files-that-every-command-loads">Be careful with new Python syntax in files that every command loads</a><a class="lvl-3" href="#after-you-change-a-function-run-the-type-check-before-the-tests">After you change a function, run the type check before the tests</a><a class="lvl-3" href="#keep-rules-in-kagkit-not-in-scripts-and-functions-within-100-lines">Keep rules in `kagkit/`, not in `scripts/`, and functions within 100 lines &lt;!-- lesson:f7e040 --&gt;</a><a class="lvl-2" href="#when-you-add-an-option-or-show-rows-in-a-new-way">When you add an option or show rows in a new way</a><a class="lvl-3" href="#a-new-option-that-prints-rows-goes-into-the-masking-test-in-the-same-commit">A new option that prints rows goes into the masking test in the same commit</a><a class="lvl-3" href="#when-stored-rows-are-shown-in-a-new-way-test-everything-that-the-normal-answer-filters">When stored rows are shown in a new way, test everything that the normal answer filters &lt;!-- lesson:7ae044 --&gt;</a><a class="lvl-3" href="#when-a-list-gets-shorter-look-for-every-field-that-it-showed-before">When a list gets shorter, look for every field that it showed before</a><a class="lvl-3" href="#when-you-join-two-searches-test-that-only-one-of-them-fails">When you join two searches, test that only one of them fails &lt;!-- lesson:93dd90 --&gt;</a><a class="lvl-2" href="#when-you-change-how-the-state-of-a-fact-is-judged">When you change how the state of a fact is judged</a><a class="lvl-3" href="#when-the-rule-for-current-changed-refuted-changes-choose-tests-by-situation">When the rule for &quot;current, changed, refuted&quot; changes, choose tests by situation &lt;!-- lesson:7c7bfc --&gt;</a><a class="lvl-3" href="#keep-not-here-apart-from-deleted">Keep &quot;not here&quot; apart from &quot;deleted&quot;</a><a class="lvl-2" href="#when-you-work-on-text-patterns-large-input-or-speed">When you work on text patterns, large input or speed</a><a class="lvl-3" href="#no-repeat-inside-a-repeat-in-a-regular-expression">No repeat inside a repeat in a regular expression &lt;!-- lesson:4e9e0d --&gt;</a><a class="lvl-3" href="#where-somebody-elses-text-decides-the-amount-of-work-set-a-limit-from-the-start">Where somebody else&#x27;s text decides the amount of work, set a limit from the start</a><a class="lvl-3" href="#compare-speed-in-the-same-state-and-only-runs-that-succeeded">Compare speed in the same state, and only runs that succeeded</a><a class="lvl-3" href="#measure-what-is-slow-do-not-guess">Measure what is slow, do not guess</a><a class="lvl-2" href="#when-you-change-a-reader-or-the-stored-format">When you change a reader or the stored format</a><a class="lvl-3" href="#read-and-change-rows-through-sqlite">Read and change rows through SQLite</a><a class="lvl-3" href="#read-text-that-has-a-grammar-with-a-language-server-or-a-parser">Read text that has a grammar with a language server or a parser</a><a class="lvl-3" href="#when-you-change-to-a-library-test-broken-text-and-the-newest-python-too">When you change to a library, test broken text and the newest Python too</a><a class="lvl-3" href="#try-a-new-reader-on-two-public-projects">Try a new reader on two public projects</a><a class="lvl-3" href="#when-the-stored-format-changes-open-a-new-wiki-with-the-old-program">When the stored format changes, open a new wiki with the old program &lt;!-- lesson:a3a847 --&gt;</a><a class="lvl-3" href="#write-shared-files-on-two-branches-and-really-merge-them">Write shared files on two branches and really merge them</a><a class="lvl-2" href="#when-you-change-a-document-or-look-at-somebodys-pull-request">When you change a document or look at somebody&#x27;s pull request</a><a class="lvl-3" href="#change-both-languages-together-and-run-the-commands-you-write-down">Change both languages together, and run the commands you write down</a><a class="lvl-3" href="#in-a-pull-request-look-first-at-the-lists-of-exceptions-in-the-tests">In a pull request, look first at the lists of exceptions in the tests &lt;!-- lesson:d93846 --&gt;</a></div></details><h1 id="tips-for-contributors">Tips for contributors</h1>
 <p><a href="../tips-for-contributors.html">한국어</a></p>
 <p>These are the places where a change to this repository easily goes wrong, sorted by situation. Do not read it all: find the heading that fits what you are doing now. The rules that you have to keep are in <a href="CONTRIBUTING.en.html">Contributing</a>.</p>
 <ul>
@@ -90,7 +92,17 @@ uv run python -m unittest discover -s tests -p test_&lt;name&gt;.py
 <div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">HOME=&quot;$(mktemp -d)&quot; GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=user.useConfigOnly GIT_CONFIG_VALUE_0=true .venv/bin/python -m unittest discover -s tests -p test_&lt;name&gt;.py
 </code></pre></div>
 <h2 id="when-you-run-tests">When you run tests</h2>
-<h3 id="look-for-asked-for-ran-passed-not-for-no-failure">Look for &quot;asked for = ran = passed&quot;, not for &quot;no failure&quot;</h3>
+<h3 id="run-only-changed-scope-functional-tests-by-default-keep-heavy-load-runs-for-performance-releases">Run only changed-scope functional tests by default; keep heavy load runs for performance releases</h3>
+<ul>
+<li>Do: During development and fixes, run only the 1-3 fast test files for the changed behavior, and run <code>tests/ready_for_pr.py</code> before opening a PR. Load tests (<code>tests/test_many_at_once.py</code>, <code>tests/test_bottlenecks.py</code>) run with small datasets for functional and regression checks by default. Heavy datasets (<code>--load</code>), every file (<code>--all</code>), and speed measurements (<code>tests/bench.py</code>) belong only to performance, dependency, or major releases.</li>
+<li>Why: Running every file or heavy load data on every edit wastes time and AI tokens. When changing a shared rule, list symmetric adapters and callers in one table first, fix them together, and review only the changed commit delta on follow-up rounds.</li>
+<li>Batch independent fixes for the same release into one PR with separate commits to save review context and CI runs.</li>
+</ul>
+<p>Label the milestone issue or pinned release issue with the affected areas (<code>perf:search</code>, <code>perf:store</code>, <code>perf:ingest</code>, <code>perf:map</code>, <code>perf:cli</code>). For example, at release time use <code>tests/verify.py COMMIT --base PREV --record DIR --perf search cli</code> and <code>tests/bench.py --area search cli --against PREV --json DIR/COMMIT/bench.json</code>. The <code>performance</code> label selects all five.</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">uv run python tests/verify.py --base &lt;previous public commit&gt;
+uv run python tests/verify.py --all --load
+</code></pre></div>
+<h3 id="look-for-asked-for-ran-passed-not-for-no-failure">Look for &quot;asked for = ran = passed&quot;, not for &quot;no failure&quot; <!-- lesson:e15fb6 --></h3>
 <ul>
 <li>Do: In <code>Ran N tests</code>, look that N is not 0 and is the number you expect. After several files, count that every file you asked for has passed. In the last line of <code>tests/verify.py</code>, <code>tests=n/n</code> counts what ran, so read <code>failed=</code> too.</li>
 <li>Why: A run that could not start any test has no failure either. With Python 3.11 the command below names a file that is not there, and still prints <code>Ran 0 tests</code> and <code>OK</code> and ends with exit code 0. From 3.12 on it ends with 5.</li>
@@ -132,6 +144,14 @@ uv run --isolated --python 3.14 python -m unittest discover -s tests -p test_&lt
 </ul>
 <div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">git grep -nE &quot;patch.*load|\.load = |def load\(&quot; -- tests
 </code></pre></div>
+<h3 id="put-a-new-function-above-the-decorator-of-the-next-one">Put a new function above the decorator of the next one <!-- lesson:8f50dc --></h3>
+<ul>
+<li>Do: A decorator is a line that begins with <code>@</code>, right above a function. Put a new function above that line, not above the <code>def</code> line. When you give a function a decorator such as <code>locks_dumps</code>, <code>in_step</code> or <code>cache</code> on purpose, or take one away, change the list in <code>tests/test_decorators_stay.py</code> too.</li>
+<li>Why: A function between the <code>@</code> line and the <code>def</code> line takes over the decorator of the other one. The type check and ruff still pass. The function that opens a wiki once lost its decorator this way.</li>
+<li>Check: The test below names the function that lost its decorator and the one that took it.</li>
+</ul>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">uv run python -m unittest discover -s tests -p test_decorators_stay.py
+</code></pre></div>
 <h3 id="be-careful-with-new-python-syntax-in-files-that-every-command-loads">Be careful with new Python syntax in files that every command loads</h3>
 <ul>
 <li>Do: In files that are read before the version is checked, use only syntax that an old Python (3.9) can read. These are <code>scripts/_python.py</code> and the files of the commands in <code>scripts/</code>.</li>
@@ -148,7 +168,7 @@ uv run --isolated --python 3.14 python -m unittest discover -s tests -p test_&lt
 </ul>
 <div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">uv run --group dev --extra map --extra ddl tests/test_mypy_errors.py
 </code></pre></div>
-<h3 id="keep-rules-in-kagkit-not-in-scripts-and-functions-within-100-lines">Keep rules in <code>kagkit/</code>, not in <code>scripts/</code>, and functions within 100 lines</h3>
+<h3 id="keep-rules-in-kagkit-not-in-scripts-and-functions-within-100-lines">Keep rules in <code>kagkit/</code>, not in <code>scripts/</code>, and functions within 100 lines <!-- lesson:f7e040 --></h3>
 <ul>
 <li>Do: Put code that decides something into <code>kagkit/domain</code> or <code>kagkit/application</code>. <code>scripts/</code> only reads the options and shows the result. Divide a long function by what it does.</li>
 <li>Why: Even when every import points the right way, a rule can sit inside a long function of <code>scripts/</code>. No other command can use it there, so somebody writes the same rule again.</li>
@@ -165,7 +185,7 @@ uv run --isolated --python 3.14 python -m unittest discover -s tests -p test_&lt
 </ul>
 <div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">uv run python -m unittest discover -s tests -p test_keys_stay_hidden.py
 </code></pre></div>
-<h3 id="when-stored-rows-are-shown-in-a-new-way-test-everything-that-the-normal-answer-filters">When stored rows are shown in a new way, test everything that the normal answer filters</h3>
+<h3 id="when-stored-rows-are-shown-in-a-new-way-test-everything-that-the-normal-answer-filters">When stored rows are shown in a new way, test everything that the normal answer filters <!-- lesson:7ae044 --></h3>
 <ul>
 <li>Do: Invent one row each: with a masked value, refuted, deleted, with a changed original. See what the new output makes of it. Look at titles of lists and names of groups too.</li>
 <li>Why: The row can be filtered and the title stay. A group may leave out the changed function <code>old_price</code> and still be called <code>old_price</code>.</li>
@@ -184,7 +204,7 @@ uv run scripts/query.py --kb examples/shop/kb &quot;환불&quot; --include-stale
 uv run scripts/answer.py --kb examples/shop/kb &quot;환불 가능 기간&quot; &gt; ../after.txt
 git diff --no-index ../before.txt ../after.txt
 </code></pre></div>
-<h3 id="when-you-join-two-searches-test-that-only-one-of-them-fails">When you join two searches, test that only one of them fails</h3>
+<h3 id="when-you-join-two-searches-test-that-only-one-of-them-fails">When you join two searches, test that only one of them fails <!-- lesson:93dd90 --></h3>
 <ul>
 <li>Do: Test one search that ends with an error, and separately one that finds nothing. Then change places and do both again.</li>
 <li>Why: If a wide search fails and takes the five places with it that the search by words had found, the user reads &quot;nothing found&quot;, which is wrong.</li>
@@ -193,7 +213,7 @@ git diff --no-index ../before.txt ../after.txt
 <div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">git grep -nE &quot;side_effect=|return_value=\[\]&quot; -- tests
 </code></pre></div>
 <h2 id="when-you-change-how-the-state-of-a-fact-is-judged">When you change how the state of a fact is judged</h2>
-<h3 id="when-the-rule-for-current-changed-refuted-changes-choose-tests-by-situation">When the rule for &quot;current, changed, refuted&quot; changes, choose tests by situation</h3>
+<h3 id="when-the-rule-for-current-changed-refuted-changes-choose-tests-by-situation">When the rule for &quot;current, changed, refuted&quot; changes, choose tests by situation <!-- lesson:7c7bfc --></h3>
 <ul>
 <li>Do: Find and run the tests that bring such a state about: they rewrite a commit, push by force, delete an original or rename it.</li>
 <li>Why: These tests do not hold the name of the function that judges. A test about the answer after <code>git commit --amend</code>, for example, is not found by file names.</li>
@@ -210,7 +230,7 @@ git diff --no-index ../before.txt ../after.txt
 <div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">uv run python -m unittest discover -s tests -p test_missing_folder.py
 </code></pre></div>
 <h2 id="when-you-work-on-text-patterns-large-input-or-speed">When you work on text patterns, large input or speed</h2>
-<h3 id="no-repeat-inside-a-repeat-in-a-regular-expression">No repeat inside a repeat in a regular expression</h3>
+<h3 id="no-repeat-inside-a-repeat-in-a-regular-expression">No repeat inside a repeat in a regular expression <!-- lesson:4e9e0d --></h3>
 <ul>
 <li>Do: Do not repeat a group that repeats itself, such as <code>(#+)*</code>. Write the pattern so that it passes over a line or a piece once.</li>
 <li>Why: On a line that does not match, such a pattern tries every way to cut it. A comment line of thirty <code>#</code> can take minutes.</li>
@@ -273,7 +293,7 @@ git diff --no-index ../before.txt ../after.txt
 </ul>
 <div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">git -C &lt;folder of the public project&gt; grep -cE &quot;&lt;sign in the original&gt;&quot;
 </code></pre></div>
-<h3 id="when-the-stored-format-changes-open-a-new-wiki-with-the-old-program">When the stored format changes, open a new wiki with the old program</h3>
+<h3 id="when-the-stored-format-changes-open-a-new-wiki-with-the-old-program">When the stored format changes, open a new wiki with the old program <!-- lesson:a3a847 --></h3>
 <ul>
 <li>Do: Make a wiki with the new program and run the commands of the old version on a copy of it, one by one. Try commands that read and commands that write.</li>
 <li>Why: <code>check.py</code> and <code>query.py</code> may stop at a format that they do not know while one command that writes goes on and damages the wiki.</li>
@@ -304,11 +324,11 @@ uv run scripts/check.py --kb &lt;copy&gt;
 <div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">uv run python -m unittest discover -s tests -p test_readme_example.py
 uv run python -m unittest discover -s tests -p test_ready_for_pr.py
 </code></pre></div>
-<h3 id="in-a-pull-request-look-first-at-the-lists-of-exceptions-in-the-tests">In a pull request, look first at the lists of exceptions in the tests</h3>
+<h3 id="in-a-pull-request-look-first-at-the-lists-of-exceptions-in-the-tests">In a pull request, look first at the lists of exceptions in the tests <!-- lesson:d93846 --></h3>
 <ul>
 <li>Do: Find the lines that were added to a list of exceptions in the tests. Run the program to see whether the reason given for each line is true. When you ask for a change, say where and why, how to repair it and how to check it.</li>
 <li>Why: If a new option is excepted &quot;because it prints nothing&quot; and does print rows, every check is green and nobody has looked at that output.</li>
-<li>Check: Look for lines with <code>+</code> in lists such as <code>LEFT_OUT</code>. Before you fetch the branch, see <a href="../releasing.html#%ED%95%A9%EC%B9%98%EA%B8%B0-%EC%A0%84%EC%97%90-%EC%9D%BD%EA%B3%A0-%EB%8B%A4%EB%A5%B8-%EB%B2%84%EC%A0%84%EC%97%90%EB%8F%84-%ED%95%A9%EC%B9%98%EA%B8%B0">which files to read first</a> (Korean).</li>
+<li>Check: Look for lines with <code>+</code> in lists such as <code>LEFT_OUT</code>. Before you fetch the branch, see <a href="https://github.com/ko-itbuddy/anchorwiki/blob/main/docs/releasing.md#%ED%95%A9%EC%B9%98%EA%B8%B0-%EC%A0%84%EC%97%90-%EC%9D%BD%EA%B3%A0-%EB%8B%A4%EB%A5%B8-%EB%B2%84%EC%A0%84%EC%97%90%EB%8F%84-%ED%95%A9%EC%B9%98%EA%B8%B0">which files to read first</a> (Korean).</li>
 </ul>
 <div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">git diff upstream/release/&lt;version&gt;...HEAD -- tests
 </code></pre></div>
@@ -319,25 +339,27 @@ uv run python -m unittest discover -s tests -p test_ready_for_pr.py
 <a class="lvl-3" href="#for-a-command-that-has-to-fail-look-at-more-than-the-exit-code">For a command that has to fail, look at more than the exit code</a>
 <a class="lvl-3" href="#a-test-that-commits-needs-an-invented-name-and-mail-address">A test that commits needs an invented name and mail address</a>
 <a class="lvl-2" href="#when-you-run-tests">When you run tests</a>
-<a class="lvl-3" href="#look-for-asked-for-ran-passed-not-for-no-failure">Look for &quot;asked for = ran = passed&quot;, not for &quot;no failure&quot;</a>
+<a class="lvl-3" href="#run-only-changed-scope-functional-tests-by-default-keep-heavy-load-runs-for-performance-releases">Run only changed-scope functional tests by default; keep heavy load runs for performance releases</a>
+<a class="lvl-3" href="#look-for-asked-for-ran-passed-not-for-no-failure">Look for &quot;asked for = ran = passed&quot;, not for &quot;no failure&quot; &lt;!-- lesson:e15fb6 --&gt;</a>
 <a class="lvl-3" href="#after-a-change-of-output-run-the-tests-that-run-that-command">After a change of output, run the tests that run that command</a>
 <a class="lvl-3" href="#no-test-passes-or-fails-by-how-long-something-takes">No test passes or fails by how long something takes</a>
 <a class="lvl-2" href="#when-you-add-a-file-or-change-a-function">When you add a file or change a function</a>
 <a class="lvl-3" href="#after-adding-a-file-run-the-tests-that-walk-over-the-whole-source">After adding a file, run the tests that walk over the whole source</a>
 <a class="lvl-3" href="#when-a-function-takes-other-arguments-look-for-its-stand-ins-in-tests">When a function takes other arguments, look for its stand-ins in tests</a>
+<a class="lvl-3" href="#put-a-new-function-above-the-decorator-of-the-next-one">Put a new function above the decorator of the next one &lt;!-- lesson:8f50dc --&gt;</a>
 <a class="lvl-3" href="#be-careful-with-new-python-syntax-in-files-that-every-command-loads">Be careful with new Python syntax in files that every command loads</a>
 <a class="lvl-3" href="#after-you-change-a-function-run-the-type-check-before-the-tests">After you change a function, run the type check before the tests</a>
-<a class="lvl-3" href="#keep-rules-in-kagkit-not-in-scripts-and-functions-within-100-lines">Keep rules in `kagkit/`, not in `scripts/`, and functions within 100 lines</a>
+<a class="lvl-3" href="#keep-rules-in-kagkit-not-in-scripts-and-functions-within-100-lines">Keep rules in `kagkit/`, not in `scripts/`, and functions within 100 lines &lt;!-- lesson:f7e040 --&gt;</a>
 <a class="lvl-2" href="#when-you-add-an-option-or-show-rows-in-a-new-way">When you add an option or show rows in a new way</a>
 <a class="lvl-3" href="#a-new-option-that-prints-rows-goes-into-the-masking-test-in-the-same-commit">A new option that prints rows goes into the masking test in the same commit</a>
-<a class="lvl-3" href="#when-stored-rows-are-shown-in-a-new-way-test-everything-that-the-normal-answer-filters">When stored rows are shown in a new way, test everything that the normal answer filters</a>
+<a class="lvl-3" href="#when-stored-rows-are-shown-in-a-new-way-test-everything-that-the-normal-answer-filters">When stored rows are shown in a new way, test everything that the normal answer filters &lt;!-- lesson:7ae044 --&gt;</a>
 <a class="lvl-3" href="#when-a-list-gets-shorter-look-for-every-field-that-it-showed-before">When a list gets shorter, look for every field that it showed before</a>
-<a class="lvl-3" href="#when-you-join-two-searches-test-that-only-one-of-them-fails">When you join two searches, test that only one of them fails</a>
+<a class="lvl-3" href="#when-you-join-two-searches-test-that-only-one-of-them-fails">When you join two searches, test that only one of them fails &lt;!-- lesson:93dd90 --&gt;</a>
 <a class="lvl-2" href="#when-you-change-how-the-state-of-a-fact-is-judged">When you change how the state of a fact is judged</a>
-<a class="lvl-3" href="#when-the-rule-for-current-changed-refuted-changes-choose-tests-by-situation">When the rule for &quot;current, changed, refuted&quot; changes, choose tests by situation</a>
+<a class="lvl-3" href="#when-the-rule-for-current-changed-refuted-changes-choose-tests-by-situation">When the rule for &quot;current, changed, refuted&quot; changes, choose tests by situation &lt;!-- lesson:7c7bfc --&gt;</a>
 <a class="lvl-3" href="#keep-not-here-apart-from-deleted">Keep &quot;not here&quot; apart from &quot;deleted&quot;</a>
 <a class="lvl-2" href="#when-you-work-on-text-patterns-large-input-or-speed">When you work on text patterns, large input or speed</a>
-<a class="lvl-3" href="#no-repeat-inside-a-repeat-in-a-regular-expression">No repeat inside a repeat in a regular expression</a>
+<a class="lvl-3" href="#no-repeat-inside-a-repeat-in-a-regular-expression">No repeat inside a repeat in a regular expression &lt;!-- lesson:4e9e0d --&gt;</a>
 <a class="lvl-3" href="#where-somebody-elses-text-decides-the-amount-of-work-set-a-limit-from-the-start">Where somebody else&#x27;s text decides the amount of work, set a limit from the start</a>
 <a class="lvl-3" href="#compare-speed-in-the-same-state-and-only-runs-that-succeeded">Compare speed in the same state, and only runs that succeeded</a>
 <a class="lvl-3" href="#measure-what-is-slow-do-not-guess">Measure what is slow, do not guess</a>
@@ -346,11 +368,11 @@ uv run python -m unittest discover -s tests -p test_ready_for_pr.py
 <a class="lvl-3" href="#read-text-that-has-a-grammar-with-a-language-server-or-a-parser">Read text that has a grammar with a language server or a parser</a>
 <a class="lvl-3" href="#when-you-change-to-a-library-test-broken-text-and-the-newest-python-too">When you change to a library, test broken text and the newest Python too</a>
 <a class="lvl-3" href="#try-a-new-reader-on-two-public-projects">Try a new reader on two public projects</a>
-<a class="lvl-3" href="#when-the-stored-format-changes-open-a-new-wiki-with-the-old-program">When the stored format changes, open a new wiki with the old program</a>
+<a class="lvl-3" href="#when-the-stored-format-changes-open-a-new-wiki-with-the-old-program">When the stored format changes, open a new wiki with the old program &lt;!-- lesson:a3a847 --&gt;</a>
 <a class="lvl-3" href="#write-shared-files-on-two-branches-and-really-merge-them">Write shared files on two branches and really merge them</a>
 <a class="lvl-2" href="#when-you-change-a-document-or-look-at-somebodys-pull-request">When you change a document or look at somebody&#x27;s pull request</a>
 <a class="lvl-3" href="#change-both-languages-together-and-run-the-commands-you-write-down">Change both languages together, and run the commands you write down</a>
-<a class="lvl-3" href="#in-a-pull-request-look-first-at-the-lists-of-exceptions-in-the-tests">In a pull request, look first at the lists of exceptions in the tests</a></aside></div>
+<a class="lvl-3" href="#in-a-pull-request-look-first-at-the-lists-of-exceptions-in-the-tests">In a pull request, look first at the lists of exceptions in the tests &lt;!-- lesson:d93846 --&gt;</a></aside></div>
   <footer class="site-footer">
     AnchorWiki · Elastic License 2.0 · <a href="https://github.com/ko-itbuddy/anchorwiki" target="_blank" rel="noopener noreferrer">github.com/ko-itbuddy/anchorwiki</a>
   </footer>

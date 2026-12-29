@@ -23,7 +23,7 @@
 <a class="nav-link" href="../overview.html">전체 개요 (README)</a>
 <a class="nav-link" href="guide/install.html">설치 (AI 플러그인 · 한 줄)</a>
 </div>
-<div class="nav-group"><div class="nav-title">차례대로 따라 하기 (1~5단계)</div>
+<div class="nav-group"><div class="nav-title">차례대로 따라 하기 (1-5단계)</div>
 <a class="nav-link" href="guide/start-a-team-kb.html">1. 팀 위키 시작·합류</a>
 <a class="nav-link" href="guide/connect-repositories.html">2. 저장소 연결·지도 그리기</a>
 <a class="nav-link" href="guide/fill-gaps.html">3. 빈 곳 채우기</a>
@@ -36,6 +36,7 @@
 <a class="nav-link" href="guide/one-wiki-or-many.html">프로젝트별 vs 통합 위키</a>
 <a class="nav-link" href="guide/company-security.html">회사·Git 서비스별 보안 설정</a>
 <a class="nav-link" href="guide/large-files.html">대용량 파일 (git-annex·S3·NCP·Drive)</a>
+<a class="nav-link" href="guide/hooks-and-prompts.html">스킬·훅 동작과 프롬프트 가이드</a>
 <a class="nav-link" href="guide/import-items.html">다른 도구에서 옮겨 오기</a>
 </div>
 <div class="nav-group"><div class="nav-title">원리와 상세 설정</div>
@@ -43,9 +44,10 @@
 <a class="nav-link" href="architecture.html">구조와 저장 원리</a>
 <a class="nav-link" href="diagrams/kag-architecture.html">대화형 구조 다이어그램</a>
 <a class="nav-link" href="reference.html">자세한 설정·플러그인·커넥터</a>
+<a class="nav-link" href="impact-report-format.html">영향 보고서 형식</a>
 <a class="nav-link" href="grouper.html">묶음 계산 (grouper)</a>
 <a class="nav-link" href="../CHANGELOG.html">변경 기록 (Changelog)</a>
-</div></nav><main class="content"><details class="mobile-toc"><summary>이 페이지 목차</summary><div class="mtoc-list"><a class="lvl-2" href="#시작하기">시작하기</a><a class="lvl-3" href="#git-저장소-안에-둘-때">git 저장소 안에 둘 때</a><a class="lvl-2" href="#ai-에이전트에게-말하기">AI 에이전트에게 말하기</a><a class="lvl-2" href="#한-줄-적는-법">한 줄 적는 법</a><a class="lvl-2" href="#누가-적었는지와-신뢰도">누가 적었는지와 신뢰도</a><a class="lvl-3" href="#다른-ai가-확인하기">다른 AI가 확인하기</a><a class="lvl-3" href="#막지-못하는-것">막지 못하는 것</a><a class="lvl-2" href="#내-커밋-모으기">내 커밋 모으기</a><a class="lvl-2" href="#묻기">묻기</a><a class="lvl-2" href="#교훈-다시-쓰기">교훈 다시 쓰기</a><a class="lvl-3" href="#ai가-바로-적는-교훈">AI가 바로 적는 교훈</a><a class="lvl-3" href="#교훈-바로잡기">교훈 바로잡기</a><a class="lvl-3" href="#아직-맞는지-확인하기">아직 맞는지 확인하기</a><a class="lvl-3" href="#다른-kb에-나누기">다른 KB에 나누기</a><a class="lvl-2" href="#보고서">보고서</a><a class="lvl-2" href="#읽지-못한-줄">읽지 못한 줄</a></div></details><div class="visual-card">
+</div></nav><main class="content"><details class="mobile-toc"><summary>이 페이지 목차</summary><div class="mtoc-list"><a class="lvl-2" href="#시작하기">시작하기</a><a class="lvl-3" href="#git-저장소-안에-둘-때">git 저장소 안에 둘 때</a><a class="lvl-2" href="#ai-에이전트에게-말하기">AI 에이전트에게 말하기</a><a class="lvl-2" href="#한-줄-적는-법">한 줄 적는 법</a><a class="lvl-2" href="#누가-적었는지와-신뢰도">누가 적었는지와 신뢰도</a><a class="lvl-3" href="#다른-ai가-확인하기">다른 AI가 확인하기</a><a class="lvl-3" href="#막지-못하는-것">막지 못하는 것</a><a class="lvl-2" href="#내-커밋-모으기">내 커밋 모으기</a><a class="lvl-2" href="#묻기">묻기</a><a class="lvl-2" href="#교훈-다시-쓰기">교훈 다시 쓰기</a><a class="lvl-3" href="#훅이-교훈을-다시-읽는-때">훅이 교훈을 다시 읽는 때</a><a class="lvl-3" href="#ai가-바로-적는-교훈">AI가 바로 적는 교훈</a><a class="lvl-3" href="#교훈-바로잡기">교훈 바로잡기</a><a class="lvl-3" href="#아직-맞는지-확인하기">아직 맞는지 확인하기</a><a class="lvl-3" href="#교훈-파일-등록하기">교훈 파일 등록하기</a><a class="lvl-3" href="#회사-일은-따로-적기">회사 일은 따로 적기</a><a class="lvl-3" href="#다른-kb에-나누기">다른 KB에 나누기</a><a class="lvl-2" href="#보고서">보고서</a><a class="lvl-2" href="#읽지-못한-줄">읽지 못한 줄</a></div></details><div class="visual-card">
   <h4>작업 일지·교훈 순환 &amp; 빠른 명령표 (<code>anc log</code>)</h4>
   <svg viewBox="0 0 640 90" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="작업 일지와 교훈 순환도">
     <rect x="4" y="14" width="136" height="60" rx="10" fill="var(--surface)" stroke="#2B7A9B" stroke-width="2"/>
@@ -66,23 +68,21 @@
   </svg>
   <p class="tab-note">아래 본문의 <code>uv run scripts/log.py ...</code>는 한 줄 설치·플러그인 환경에서 <code>anc log ...</code>와 같습니다. (예: <code>anc log ask --when 7d</code>, <code>anc log report --week this</code>)</p>
 </div><h1 id="작업-일지">작업 일지</h1>
-<p>하루에 한 일, 결정, 미룬 일, 답을 기다리는 일, 교훈을 날짜별 파일에 한 줄씩 적으면, <code>anc log index</code>가 한 줄을 KB의 행 하나로 옮깁니다. 그러면 날짜·프로젝트·마감일로 찾을 수 있고, 답에 파일과 줄 번호가 나옵니다. AI와 네트워크를 쓰지 않고, git이 없는 컴퓨터에서도 됩니다.</p>
+<p>하루에 한 일, 결정, 미룬 일, 답을 기다리는 일, 교훈을 날짜별 파일에 한 줄씩 적으면, <code>anc log</code>가 한 줄을 KB의 행 하나로 옮깁니다. 그러면 날짜·프로젝트·마감일로 찾을 수 있고, 답에 파일과 줄 번호가 나옵니다. AI와 네트워크를 쓰지 않고, git이 없는 컴퓨터에서도 됩니다.</p>
 <h2 id="시작하기">시작하기</h2>
-<p>첫 줄을 적으면 일지가 저절로 만들어집니다. AI가 적어도 됩니다. <code>~/anchorwiki/work</code>에 <code>work</code>라는 비공개 KB가 생깁니다. macOS와 Linux에서는 폴더와 파일을 나만 읽을 수 있게 만듭니다. 그 폴더에 이미 무엇이 있거나 원격 저장소가 있는 git 저장소 안이면 만들지 않고 알려 줍니다. 다른 자리나 이름을 쓰려면 터미널에서 <code>anc log init --kb &lt;폴더&gt; --name &lt;이름&gt;</code>을 실행하고 <code>y</code>로 답합니다. 이미 있는 일지 폴더를 <code>--kb</code>로 주면 내용을 바꾸지 않고 그 일지를 다시 씁니다. 질문에 답하는 기본 KB는 바뀌지 않습니다.</p>
+<p>첫 줄을 적으면 일지가 저절로 만들어집니다. AI가 적어도 됩니다. <code>~/anchorwiki/work</code>에 <code>work</code>라는 비공개 KB가 생깁니다. macOS와 Linux에서는 폴더와 파일을 나만 읽을 수 있게 만듭니다. 그 폴더에 이미 무엇이 있거나 원격 저장소가 있는 git 저장소 안이면 만들지 않고 알려 줍니다. 다른 자리나 이름을 쓰려면 터미널에서 <code>anc log init --kb &lt;폴더&gt; --name &lt;이름&gt;</code>을 실행하고 <code>y</code>로 답합니다. 처음 만든 일지가 기본 일지입니다. 기본 일지가 있으면 이 명령은 그 폴더에 일지를 두어도 된다는 허락만 받고, 기본 일지는 바꾸지 않습니다. 허락은 일지마다 따로 남고, 그 일지에는 <code>--kb</code>를 붙일 때만 적습니다. 기본 일지를 바꾸려면 <code>--as-default</code>를 붙입니다. 그러면 모든 프로젝트의 줄이 새 기본 일지로 갑니다. 이미 있는 일지 폴더를 <code>--kb</code>로 주면 <code>init</code>은 KB 설정만 다시 씁니다. <code>add</code>와 <code>learn</code>은 새 줄에 번호(<code>^k3f9</code>)를 붙이고, 다른 도구가 쓴 기존 줄 중 번호가 없는 줄은 그대로 둡니다. 그 줄까지 검색하려면 <code>anc log index --write-ids</code>로 번호를 붙이세요. 이 명령은 기존 Markdown 파일을 바꿉니다. 질문에 답하는 기본 KB는 바뀌지 않습니다.</p>
 <p>한 줄 설치나 플러그인을 쓰면 어느 폴더에서나 <code>anc log ...</code>로 실행합니다. 저장소를 직접 clone 한 폴더에서는 <code>anc log</code> 대신 <code>uv run scripts/log.py</code>(<code>build</code>·<code>review</code>는 <code>uv run scripts/build.py</code>·<code>review.py</code>)로 바꿔 쓰면 같습니다.</p>
-<p>한 줄을 적고 KB에 넣습니다.</p>
+<p>한 줄을 적으면 KB에도 바로 들어가서, 다음 질문에서 찾을 수 있습니다.</p>
 <div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">anc log add done &quot;[shop] 환불 기한 계산을 고침 (result: 시험 12개 통과)&quot;
-anc log index
-anc build --kb @work
 </code></pre></div>
 <ul>
 <li><code>add</code> 뒤에는 <code>done</code>(한 일), <code>decision</code>(결정), <code>todo</code>(미룬 일), <code>waiting</code>(답 대기), <code>lesson</code>(교훈) 가운데 하나를 씁니다. 한국어 제목을 그대로 써도 됩니다.</li>
 <li>오늘이 아닌 날에 적으려면 <code>--day 2026-12-14</code>를 붙입니다.</li>
-<li>여러 줄을 한 번에 적을 수 있습니다. 한 줄이라도 틀리면 아무것도 적지 않습니다.</li>
-<li><code>log</code> 폴더의 <code>2026-12-14.md</code> 같은 파일을 편집기로 직접 고쳐도 됩니다.</li>
+<li>여러 줄을 한 번에 적을 수 있습니다. 한 줄이라도 틀리면 아무것도 적지 않습니다. 이메일 주소, 휴대전화 번호, 주민등록번호가 들어 있어도 적지 않습니다.</li>
+<li><code>log</code> 폴더의 <code>2026-12-14.md</code> 같은 파일을 편집기로 직접 고쳐도 됩니다. 고친 뒤에는 <code>anc log index</code>를 실행합니다.</li>
 </ul>
 <h3 id="git-저장소-안에-둘-때">git 저장소 안에 둘 때</h3>
-<p>일지 폴더가 원격 저장소가 있는 git 저장소 안에 있으면 모든 명령이 멈춥니다. push하면 그 저장소를 읽는 사람이 일지도 읽기 때문입니다. 그래도 두려면 터미널에서 <code>init --kb &lt;폴더&gt;</code>를 다시 실행해 한 번 더 <code>y</code>로 답합니다. 원격 저장소가 늘거나 주소가 바뀌면 다시 묻습니다.</p>
+<p>일지 폴더가 원격 저장소가 있는 git 저장소 안에 있으면 모든 명령이 멈춥니다. push하면 그 저장소를 읽는 사람이 일지도 읽기 때문입니다. 그래도 두려면 터미널에서 <code>init --kb &lt;폴더&gt;</code>를 다시 실행해 한 번 더 <code>y</code>로 답합니다. 원격 저장소가 늘거나 주소가 바뀌면 다시 묻습니다. 아직 이 컴퓨터에 기본 일지가 없을 때 <code>anc log init --kb &lt;폴더&gt;</code>를 실행하면 그 위키가 모든 폴더의 기본 일지로 지정됩니다. 특정 프로젝트 폴더에서만 따로 쓰려면 <code>anc log apart add '&lt;폴더&gt;' --name &lt;이름&gt; --kb &lt;위키 폴더&gt;</code>로 분리해 등록하세요.</p>
 <p>일지가 git 저장소 안에 있으면, 일지에 적거나 <code>index</code>를 실행할 때 푸시 검사가 없으면 넣습니다. 이 검사는 일지를 공개 저장소로 push하려고 하면 멈춥니다. <code>git init</code>을 한 뒤 일지 명령을 한 번도 실행하지 않고 push하면 막지 못합니다.</p>
 <h2 id="ai-에이전트에게-말하기">AI 에이전트에게 말하기</h2>
 <p>명령을 외우지 않아도 됩니다. 평소 말로 하면 에이전트의 <code>log</code> 스킬이 줄을 만들어 보여 주고, 그러라고 하면 적습니다.</p>
@@ -116,6 +116,7 @@ anc build --kb @work
 <li>들여 쓴 줄은 바로 위 줄에 딸린 설명이 됩니다.</li>
 <li>프로젝트 이름은 대문자와 소문자를 구별합니다. <code>[Shop]</code>과 <code>[shop]</code>처럼 대소문자만 다른 이름이 있으면 <code>index</code>가 알려 줍니다.</li>
 <li>교훈은 <code>일어난 일 -&gt; 다음에 할 일</code>로 적고, 양쪽이 다 있어야 합니다.</li>
+<li>한 일과 결정은 한 문장으로 적습니다. 300자를 넘으면 그대로 저장하되, 자세한 내용은 커밋이나 문서에 두고 <code>commit:</code>이나 <code>link:</code>로 가리키라고 알려 줍니다.</li>
 </ul>
 <table>
 <thead>
@@ -198,7 +199,7 @@ anc build --kb @work
 </ul>
 <h3 id="막지-못하는-것">막지 못하는 것</h3>
 <p>파일에 직접 적은 <code>by: person</code>은 누가 적었는지 프로그램이 알 수 없어서 그대로 <code>tool-checked</code>가 됩니다. AI 도구가 연 터미널의 답은 사람의 답으로 치지 않습니다. 도구가 남기는 세션 번호로 알아보므로, 번호를 남기지 않는 도구나 번호를 지우고 실행한 명령은 사람과 구별하지 못합니다.</p>
-<p>그래서 보호 장치가 AI의 <code>init</code>, <code>confirm</code>과 날짜 파일을 직접 고치는 일을 막습니다. 저장소를 clone 한 폴더에서도, 플러그인으로 설치했을 때도 같습니다. <code>add</code>와 <code>index</code>, 읽기와 질문은 막지 않습니다. <code>share</code>와 <code>repos add</code>는 AI도 실행할 수 있고, 사람의 답이 필요하면 프로그램이 종료코드 4로 멈춥니다. 실수를 막는 장치라서 모두 막지는 못합니다. <code>python -c</code>로 파일을 고치는 것은 알아채지 못합니다.</p>
+<p>그래서 보호 장치가 AI의 <code>init</code>, <code>confirm</code>과 날짜 파일을 직접 고치는 일을 막습니다. 저장소를 clone 한 폴더에서도, 플러그인으로 설치했을 때도 같습니다. <code>add</code>와 <code>index</code>, 읽기와 질문은 막지 않습니다. <code>share</code>, <code>repos add</code>, <code>files add</code>는 AI도 실행할 수 있고, 사람의 답이 필요하면 프로그램이 종료코드 4로 멈춥니다. 실수를 막는 장치라서 모두 막지는 못합니다. <code>python -c</code>로 파일을 고치는 것은 알아채지 못합니다.</p>
 <h2 id="내-커밋-모으기">내 커밋 모으기</h2>
 <p>등록한 저장소에서 내가 만든 커밋을 「한 일」 줄로 바꿉니다. 서버에는 묻지 않습니다. 저장소를 등록하는 법은 「아직 맞는지 확인하기」에 있습니다.</p>
 <div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">anc log collect
@@ -255,18 +256,31 @@ anc log collect --since 2026-12-14 --write
 </table>
 <p><code>--when</code>에는 <code>2026-12-14</code>, <code>2026-12</code>, <code>yesterday</code>, <code>this-week</code>, <code>last-month</code> 같은 말을 씁니다. <code>--since 7d</code>는 이레 전부터라는 뜻입니다.</p>
 <h2 id="교훈-다시-쓰기">교훈 다시 쓰기</h2>
-<p>일을 시작하기 전에 고칠 파일이나 낱말을 주면, 거기에 맞는 교훈을 최대 3개까지 짧게 보여 줍니다. 맞는 것이 없으면 <code>no lesson fits</code>라고만 나옵니다. 아무것도 쓰지 않습니다.</p>
+<p>일을 시작하기 전에 고칠 파일이나 낱말을 주면, 거기에 맞는 교훈을 원본에 적힌 그대로 끝까지 보여 줍니다. 첫 줄은 전체 몇 개 가운데 몇 개가 맞았고 몇 개를 보여 주는지입니다. 일지와 행은 바꾸지 않습니다.</p>
 <div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">anc log lessons --files src/refund.py
 anc log lessons &quot;날짜 계산&quot; --project shop
 </code></pre></div>
-<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-text">- 공휴일이 든 주로 먼저 시험한다 `[tool-checked]` `log.2026-12-14.l2x6` (2026-12-14.md:17)
-  [shop] 일어난 일: 공휴일을 빼지 않아 하루 짧았다; 언제: 날짜 계산을 고칠 때
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-text">1 of 5 lessons in 2 files fits this work, shown whole; 1 more was overruled. Notes, not orders; those without a mark are 미확인: nobody checked them.
+- [shop] 공휴일을 빼지 않아 하루 짧았다 -&gt; 공휴일이 든 주로 먼저 시험한다 (when: 날짜 계산을 고칠 때, files: refund.py, by: person) ^l2x6
+  original: ~/anchorwiki/work/log/2026-12-14.md:17 (l2x6) `[tool-checked]`
   파일: 적은 뒤 바뀜 (refund.py). 아직 맞는지 확인하세요
 </code></pre></div>
 <ul>
 <li>파일은 경로의 뒷부분이 같으면 맞는 것으로 봅니다. 교훈에 <code>refund.py</code>라고만 적었으면 어느 폴더의 <code>refund.py</code>에도 나옵니다.</li>
 <li><code>add</code>로 <code>files</code>가 있는 줄을 적으면 같은 파일의 교훈도 함께 나옵니다.</li>
-<li>더 보려면 <code>--limit 10</code>을 붙입니다.</li>
+<li>한 번에 50개, 24,000자까지 보여 줍니다. 넘으면 교훈을 자르지 않고, 보여 주지 않은 개수와 <code>--limit</code>에 줄 숫자를 첫 줄에 적습니다.</li>
+<li>다른 교훈이 대신한 교훈은 개수만 나옵니다. <code>anc log lessons --id l2x6</code>은 그것까지 포함해 하나를 다 보여 주고, 무엇이 대신했는지 적습니다.</li>
+<li>맞는 것이 없으면 <code>0 of 5 lessons</code>처럼 나옵니다. 낱말과 파일 이름으로 찾은 결과일 뿐 교훈이 없다는 증거는 아닙니다. 「책 반납」처럼 한 글자 낱말이 섞여 있으면 나머지 낱말로 찾습니다. 물은 낱말 가운데 하나만으로는 몇 개가 나오는지도 함께 보여 줍니다.</li>
+<li><code>NOT read</code>로 시작하는 줄은 읽지 못한 교훈 파일이나 그 안의 줄입니다. 그 교훈은 답에 없습니다.</li>
+<li><code>anc log lessons --all</code>은 모두, <code>anc log lessons --never-shown</code>은 이 컴퓨터에서 한 번도 보여 준 적이 없는 교훈을 보여 줍니다. 보여 준 교훈은 날짜와 id만 <code>~/.cache/kag-harness/lessons/shown.tsv</code>에 90일 동안 적어 둡니다. 교훈의 글은 적지 않습니다.</li>
+<li>파일이나 프로젝트별로 교훈이 3개 이상 쌓인 졸업(규칙·스킬 승격) 후보는 <code>anc log lessons --clusters</code>로 확인합니다.</li>
+</ul>
+<h3 id="훅이-교훈을-다시-읽는-때">훅이 교훈을 다시 읽는 때</h3>
+<p>Claude Code, Codex CLI, Antigravity, Gemini CLI에서 훅이 교훈을 불러옵니다.</p>
+<ul>
+<li><code>SessionStart</code>는 대화 압축이나 초기화 뒤 세션의 <code>shown.tsv</code>를 초기화하고 교훈을 다시 읽도록 안내합니다.</li>
+<li>프롬프트 훅은 질문과 맞는 프로젝트·공용 교훈을 원문 그대로 보여 줍니다. 클론 안에서는 현재 프로젝트를 <code>--project</code> 범위로 자동 선택합니다.</li>
+<li><code>PreToolUse</code> / <code>BeforeTool</code>은 파일을 읽거나 고치기 전에 해당 파일의 교훈을 불러옵니다. <code>ApartLog</code>의 분리 범위를 적용하고, <code>shown.tsv</code>가 심볼릭 링크면 따라가지 않습니다.</li>
 </ul>
 <h3 id="ai가-바로-적는-교훈">AI가 바로 적는 교훈</h3>
 <p>일지를 만들어 두었으면 「적어 둬」라고 하지 않아도 AI가 교훈을 적습니다. AI의 잘못을 바로잡았을 때, 같은 실패가 두 번 나서 원인을 찾았을 때, 방법을 바꾸자 풀렸을 때입니다. 적은 뒤에는 무엇을 적었는지 한 문장으로 알려 줍니다.</p>
@@ -288,7 +302,54 @@ anc log lessons &quot;날짜 계산&quot; --project shop
 anc log repos list
 anc log repos remove shop
 </code></pre></div>
-<p>내 목록(<code>peers.py list</code>)에 있는 위키가 이미 소스로 읽는 저장소는 묻지 않고 등록합니다. 처음 보는 저장소이거나 <code>--email</code>로 다른 주소를 더하면 터미널에서 <code>y</code>라고 답해야 합니다. 교훈의 <code>repo</code>와 이름이 같은 저장소를 보고, <code>repo</code>가 없으면 프로젝트 이름으로 찾습니다. 교훈에 <code>commit</code>이 있으면 그 커밋부터, 없으면 적은 날 다음부터 봅니다. 교훈마다 「파일」 줄에 결과가 나옵니다. 등록하지 않았거나 읽을 수 없는 저장소의 교훈은 「비교 안 함」이나 「비교 못 함」이라고 나옵니다. 아직 커밋하지 않은 변경은 보지 않습니다. <code>check_on</code>에 적은 날이 되어도 다시 보라고 알려 줍니다.</p>
+<p>내 목록(<code>peers.py list</code>)에 있는 위키가 이미 소스로 읽는 저장소는 묻지 않고 등록합니다. 처음 보는 저장소이거나 <code>--email</code>로 다른 주소를 더하면 터미널에서 <code>y</code>라고 답해야 합니다. 교훈의 <code>repo</code>와 이름이 같은 저장소를 보고, <code>repo</code>가 없으면 프로젝트 이름으로 찾습니다. 교훈에 <code>commit</code>이 있으면 그 커밋부터, 없으면 적은 날 다음부터 봅니다. 교훈마다 「파일」 줄에 결과가 나옵니다. 등록하지 않았거나 읽을 수 없는 저장소의 교훈은 「비교 안 함」이나 「비교 못 함」이라고 나옵니다. <code>--files</code>로 물었는데 맞는 교훈이 없을 때도, 그 파일의 저장소가 등록되지 않았거나 등록한 폴더가 없어졌으면 <code>NOT compared</code> 줄이 알려 주고 등록하는 명령을 보여 줍니다. 파일 이름과 낱말은 등록하지 않아도 비교합니다. 아직 커밋하지 않은 변경은 보지 않습니다. <code>check_on</code>에 적은 날이 되어도 다시 보라고 알려 줍니다.</p>
+<h3 id="교훈-파일-등록하기">교훈 파일 등록하기</h3>
+<p>교훈을 <code>lessons.md</code>나 <code>2026-12.md</code> 같은 파일에 적어 두었다면, 옮겨 적지 않고 그 파일을 등록합니다. 원본은 그 파일 하나입니다. 일지에는 교훈의 위치와 상태만 들어가고 문장은 들어가지 않습니다.</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">anc log files add ~/code/shop/.agents/lessons.md --project shop
+anc log files list
+anc log files remove shop-lessons
+</code></pre></div>
+<ul>
+<li>터미널에서 사람이 <code>y</code>라고 답해야 등록됩니다. 그 파일을 고칠 수 있는 사람은 AI가 일하는 방법도 바꿀 수 있기 때문입니다. 저장소를 이미 소스로 읽고 있어도 묻습니다.</li>
+<li>폴더를 등록하면 바로 아래의 <code>lessons.md</code>와 달별 파일을 모두 읽고, 나중에 생긴 파일도 읽습니다. 다른 파일은 열지 않습니다. 모든 프로젝트에 쓰는 교훈이면 <code>--project all</code>을 붙입니다.</li>
+<li>등록할 때와 <code>index</code>를 할 때마다 교훈이 몇 개인지, 새것은 몇 개인지, 빠진 것은 몇 번째 줄이고 왜 빠졌는지 알려 줍니다.</li>
+<li>등록한 교훈은 그 파일에만 둡니다. 등록을 묻는 글이 일지에서 몇 줄, 몇 KB가 빠지는지 알려 주고, 같은 <code>y</code> 한 번으로 정리합니다.
+<ul>
+<li>파일에 이미 있는 교훈의 사본은 일지 파일에서도 위키에서도 빠집니다. 다른 도구가 옮겨 적으면서 붙인 날짜, 프로젝트 이름, <code>when</code>은 다른 점으로 보지 않습니다.</li>
+<li>그 프로젝트의 교훈인데 일지에만 있던 것은 날짜와 함께 파일로 옮깁니다. 옮길 글은 묻는 글에 모두 보여 줍니다. 직접 적은 교훈은 <code>· user</code> 표시도 그대로 갑니다.</li>
+<li><code>ticket</code>처럼 파일에 적을 자리가 없는 항목이 있거나, 검토나 다른 줄이 이어진 교훈은 일지에 남기고 까닭을 알려 줍니다.</li>
+<li>빠지기 전의 일지는 위키 폴더의 <code>.state/log-before-1</code>에 그대로 남습니다. 되돌리려면 거기 있는 줄을 일지에 다시 넣고 <code>restore.py 'node:log.&lt;날짜&gt;.&lt;번호&gt;' --apply --kb @work</code>를 실행합니다. <code>files remove</code>가 어느 줄인지와 실행할 명령을 알려 줍니다.</li>
+</ul>
+</li>
+<li>까닭이나 <code>files</code>처럼 일지 줄에만 있는 것이 있거나 낱말이 조금 다르면 아무것도 지우지 않습니다. <code>index</code>가 둘을 나란히 보여 주고 하나로 합치는 명령을 알려 줍니다. 합칠 때까지 둘 다 보이고, <code>lessons</code>와 <code>check</code>가 몇 개 남았는지(<code>open doubles</code>) 알려 줍니다.</li>
+<li>스킬이나 규칙에 같은 내용이 있으면 교훈에 <code>반영: &lt;스킬 이름&gt;</code>을 적을 수 있습니다. AI 도구가 그 스킬을 불러오는 자리를 찾지 못하면 <code>anc check</code>가 그 표시를 알려 줍니다. 홈 폴더, 그 파일이 있는 프로젝트, <code>anc log repos add</code>로 등록한 프로젝트를 봅니다. 스킬을 설치하거나 표시를 고칩니다.</li>
+<li>이미 등록한 파일의 사본이 일지에 다시 생기면 같은 <code>files add</code>를 한 번 더 실행합니다. 이번에는 빠질 줄만 묻습니다.</li>
+<li>파일은 언제든 직접 고쳐도 됩니다. <code>anc check</code>와 <code>files list</code>가 그 파일이 바뀌었다고 알려 주고, <code>anc log index</code>가 다시 읽습니다. 교훈을 지웠거나 문장을 바꿨으면 옛 교훈의 행이 남습니다. <code>index</code>가 그 행을 지우는 명령을 알려 주고, 지울 때까지 <code>check</code>는 1로 끝납니다.</li>
+<li>파일이 이 컴퓨터에 없으면 「NOT read」라고 알리고, 알고 있던 교훈의 행은 그대로 둡니다.</li>
+<li>worktree 안의 파일은 등록하지 않습니다. 원래 clone에 있는 파일을 알려 주니 그것을 등록하세요. 그러면 모든 worktree에 함께 적용됩니다.</li>
+<li>등록한 뒤에는 <code>learn</code>과 <code>add lesson</code>이 그 프로젝트의 교훈을 이 파일에 쓰고, 일지에는 쓰지 않습니다. 폴더를 등록했으면 이번 달 파일에 쓰고, 폴더에 <code>lessons.md</code>만 있으면 거기에 씁니다. 파일이 git 저장소 안에 있으면 push할 때 함께 올라갑니다.</li>
+<li><code>learn</code>에 <code>--corrects &lt;번호&gt;</code>를 붙이면 파일의 옛 교훈에 <code>[overruled by &lt;새 번호&gt;]</code>를 적고, 그때부터 새 교훈만 보여 줍니다. AI가 적은 교훈이면 <code>confirm</code>을 기다리지 않습니다.</li>
+<li>사용자가 적었거나(<code>· user</code>) 사람이 확정한 교훈은 AI 혼자 뒤집지 못합니다. <code>--corrects</code>만 붙이면 옛 교훈을 그대로 쓰고, 새 교훈에는 제안이라는 표시 <code>[proposed instead of &lt;옛 번호&gt;]</code>를 붙입니다. <code>lessons</code>는 둘을 함께 보여 줍니다.</li>
+<li>사용자가 새 교훈이 맞다고 하면 AI가 <code>--said &quot;&lt;사용자가 한 말&gt;&quot;</code>을 더해 다시 적습니다. 그때부터 새 교훈만 쓰고, 그 말은 날짜와 함께 파일의 <code>because:</code> 줄에 남습니다. 이 교훈도 다음부터는 사용자의 말이 있어야 뒤집힙니다.</li>
+<li>사용자가 정말 그렇게 말했는지는 프로그램이 알 수 없습니다. 파일에 남은 말을 직접 확인하세요. 일지에 있는 교훈은 <code>--said</code>로 뒤집지 못하고, <code>confirm</code>이 필요합니다.</li>
+<li><code>check_on</code>이나 <code>ticket</code>처럼 파일에 적을 자리가 없는 항목이 든 줄은 일지에 들어갑니다. 파일이 이 컴퓨터에 없을 때 배운 교훈도 일지에 들어가고, 그렇다고 알려 줍니다.</li>
+<li>등록한 파일에는 프로그램 하나만 써야 합니다. 다른 도구로 교훈을 적고 있었다면 멈추세요.</li>
+<li><code>remove</code>는 읽기를 멈추고 답했던 <code>y</code>를 거둡니다. 파일과 행, 검토는 남고, <code>files add</code>로 다시 읽을 수 있습니다. 파일과 똑같아서 <code>delete.py</code>로 지운 일지 줄이 있으면 되살리는 명령을 알려 줍니다. <code>check</code>는 이 파일의 교훈이 몇 개인지만 적고 실패로 보지 않습니다.</li>
+</ul>
+<h3 id="회사-일은-따로-적기">회사 일은 따로 적기</h3>
+<p>한 폴더 아래에서 한 일을 다른 일지와 섞고 싶지 않으면 그 폴더에 일지를 따로 둡니다. 회사 일을 개인 일지와 나눌 때 씁니다.</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">anc log apart add ~/office --kb ~/office/log --name office
+anc log apart list
+anc log apart remove ~/office
+</code></pre></div>
+<ul>
+<li><code>~/office</code> 아래에서 실행한 <code>anc log</code> 명령은 모두 <code>office</code> 일지를 씁니다. <code>~/office</code>에 있는 clone의 worktree에서 실행해도 같습니다.</li>
+<li>다른 일지는 그 폴더의 것을 받지 않습니다. 거기서 <code>--kb</code>로 다른 일지에 적으려 하거나, 다른 곳에서 그 폴더의 파일이나 경로를 적으려 하면 종료 코드 4로 멈춥니다. 경로 없이 말로만 적은 내용은 알아채지 못합니다. 회사 이름처럼 적으면 안 되는 말은 내 일지의 <code>kb.toml</code>에 <code>[personal_data]</code>의 <code>patterns</code>로 넣어 두세요.</li>
+<li>다른 폴더에서는 <code>office</code> 일지의 교훈도, 개수도 보이지 않습니다. 이 일지는 내 목록(<code>peers.py list</code>)에 넣지 않으므로 <code>--every-kb</code>로 물어도 나오지 않습니다.</li>
+<li>모든 프로젝트에 쓰는 내 교훈은 <code>~/office</code>에서도 볼 수 있습니다. <code>lessons</code>가 그 명령을 알려 줍니다. <code>office</code> 일지에는 그 폴더 아래의 교훈 파일만 등록할 수 있습니다.</li>
+<li><code>share</code>로 교훈을 밖에 넣을 때는 늘 사람에게 묻습니다.</li>
+<li><code>apart add</code>는 묻지 않으므로 AI가 실행해도 됩니다. 내 일지가 그 폴더에서 이미 읽는 교훈 파일이나 clone이 있으면 멈추고, 먼저 뺄 명령을 알려 줍니다. <code>apart remove</code>는 터미널에서 사람이 <code>y</code>라고 답해야 합니다. 일지는 지워지지 않습니다.</li>
+</ul>
 <h3 id="다른-kb에-나누기">다른 KB에 나누기</h3>
 <p>교훈 하나를 다른 KB에 넣을 수 있습니다. 넣을 줄을 그대로 보여 주고, 터미널에서 <code>y</code>라고 답해야 넣습니다. 다음이 모두 맞으면 묻지 않습니다.</p>
 <div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">anc log share l2x6 --to @team-lessons
@@ -331,11 +392,11 @@ anc log report --week last
 </tr>
 <tr>
 <td>5</td>
-<td>일부 줄이나 커밋이 빠지고 나머지는 들어감</td>
+<td>일부 줄이나 커밋, 교훈이 빠졌거나 교훈 파일을 읽지 못했고, 나머지는 들어감</td>
 </tr>
 <tr>
 <td>4</td>
-<td>사람이 터미널에서 먼저 답해야 함(<code>init</code> 전, 원격 저장소가 있는 git 저장소 안, <code>by: person</code>, <code>confirm</code>, 처음 보는 저장소의 <code>repos add</code>, 비공개인 내 KB가 아닌 곳으로 <code>share</code>, 등록한 저장소 없이 <code>collect</code>)</td>
+<td>사람이 터미널에서 먼저 답해야 함(<code>init</code> 전, 원격 저장소가 있는 git 저장소 안, <code>by: person</code>, <code>confirm</code>, 처음 보는 저장소의 <code>repos add</code>, <code>files add</code>, 비공개인 내 KB가 아닌 곳으로 <code>share</code>, 등록한 저장소 없이 <code>collect</code>)</td>
 </tr>
 <tr>
 <td>1</td>
@@ -359,9 +420,12 @@ anc log report --week last
 <a class="lvl-2" href="#내-커밋-모으기">내 커밋 모으기</a>
 <a class="lvl-2" href="#묻기">묻기</a>
 <a class="lvl-2" href="#교훈-다시-쓰기">교훈 다시 쓰기</a>
+<a class="lvl-3" href="#훅이-교훈을-다시-읽는-때">훅이 교훈을 다시 읽는 때</a>
 <a class="lvl-3" href="#ai가-바로-적는-교훈">AI가 바로 적는 교훈</a>
 <a class="lvl-3" href="#교훈-바로잡기">교훈 바로잡기</a>
 <a class="lvl-3" href="#아직-맞는지-확인하기">아직 맞는지 확인하기</a>
+<a class="lvl-3" href="#교훈-파일-등록하기">교훈 파일 등록하기</a>
+<a class="lvl-3" href="#회사-일은-따로-적기">회사 일은 따로 적기</a>
 <a class="lvl-3" href="#다른-kb에-나누기">다른 KB에 나누기</a>
 <a class="lvl-2" href="#보고서">보고서</a>
 <a class="lvl-2" href="#읽지-못한-줄">읽지 못한 줄</a></aside></div>

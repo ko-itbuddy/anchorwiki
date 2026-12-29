@@ -36,6 +36,7 @@
 <a class="nav-link" href="one-wiki-or-many.html">One wiki or many</a>
 <a class="nav-link" href="company-security.html">Company security by Git host</a>
 <a class="nav-link" href="large-files.html">Large files (git-annex, S3, NCP, Drive)</a>
+<a class="nav-link" href="hooks-and-prompts.html">Hooks, skills &amp; prompt guide</a>
 <a class="nav-link" href="import-items.html">Import from another tool</a>
 </div>
 <div class="nav-group"><div class="nav-title">How It Works &amp; Reference</div>
@@ -43,6 +44,7 @@
 <a class="nav-link" href="../../architecture.html">Architecture (KO)</a>
 <a class="nav-link" href="../../diagrams/kag-architecture.html">Interactive diagram (KO)</a>
 <a class="nav-link" href="../../reference.html">Reference &amp; connectors (KO)</a>
+<a class="nav-link" href="../../impact-report-format.html">Impact report format (KO)</a>
 <a class="nav-link" href="../../../CHANGELOG.html">Changelog</a>
 <a class="nav-link" href="../../i18n/CONTRIBUTING.en.html">Contributing guide</a>
 </div></nav><main class="content"><nav class="step-bar" aria-label="Guide steps"><a class="step-item done" href="start-a-team-kb.html"><span class="step-num">1</span><span>Start KB</span></a><a class="step-item done" href="connect-repositories.html"><span class="step-num">2</span><span>Repos &amp; Map</span></a><a class="step-item current" href="fill-gaps.html"><span class="step-num">3</span><span>Fill Gaps</span></a><a class="step-item " href="ask.html"><span class="step-num">4</span><span>Ask &amp; Impact</span></a><a class="step-item " href="update.html"><span class="step-num">5</span><span>Catch Up</span></a></nav><details class="mobile-toc"><summary>On this page</summary><div class="mtoc-list"><a class="lvl-2" href="#1-hand-it-over">1. Hand it over</a><a class="lvl-2" href="#2-see-the-result">2. See the result</a><a class="lvl-2" href="#3-have-a-person-confirm">3. Have a person confirm</a><a class="lvl-2" href="#how-much-can-you-trust-it">How much can you trust it</a></div></details><h1 id="fill-the-gaps">Fill the gaps</h1>
@@ -79,6 +81,7 @@
 </tbody>
 </table>
 <p>Once these two were decided, the 2 requests from the screen were linked to the server, and 2 server functions were linked to tables. The tool drew the links. The AI only decided which server <code>/api</code> is and which schema the DB is.</p>
+<p>When a cited code line names a new table in the source or gives an HTTP method and route path, use <code>--gap GAP_ID</code> and <code>--name NAME</code> with <code>record.py</code> to fill the gap with that item. Pair <code>--gaps-file FILE</code> with <code>--dry-run</code> to validate and count a batch of answers before writing.</p>
 <h2 id="2-see-the-result">2. See the result</h2>
 <div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">uv run scripts/update.py --kb ../team-wiki/kb
 uv run scripts/map.py --kb ../team-wiki/kb --status
@@ -104,9 +107,10 @@ uv run scripts/promote.py &quot;node:bind.web//api&quot; --kb ../team-wiki/kb
 </code></pre></div>
 <p>The reason in the first command is in Korean and means &quot;I checked it in the deployment settings.&quot;</p>
 <p>If it is wrong, write <code>refuted</code> instead of <code>pass</code>. Every connection made by that address is then left out of answers at once, and the address becomes a gap again. In that case run <code>update.py</code> instead of <code>promote.py</code>, which draws the map again.</p>
-<p>When the AI session that wrote an item also records its review, <code>review.py</code> and <code>promote.py</code> say so in one line. Nothing is stopped. If a helper such as <code>kb-reviewer</code> gave the verdict, all is well. The line only compares the session numbers that the tools hand over; it is a hint and no evidence of anything. It appears only in wikis of the format <code>sqldump-5</code>.</p>
+<p>When the AI session that wrote an item also records its review, <code>review.py</code> and <code>promote.py</code> say so in one line. Nothing is stopped. If a helper such as <code>kb-reviewer</code> gave the verdict, all is well. The line only compares the session numbers that the tools hand over; it is a hint and no evidence of anything. It appears only in wikis of the format <code>sqldump-5</code> or <code>sqldump-6</code>.</p>
 <p>The name of the person who confirmed is not stored. Only the fact that a person confirmed, the reason and the time remain. You can see who did it in the commits of <code>team-wiki</code>.</p>
 <p>In the following two cases an AI review alone does not confirm the row, so a person's confirmation is required: when two servers can receive the same address equally, and when the chosen server can receive only some of the requests for that address. If the address has a host such as <code>https://api.example.org</code>, it is confirmed only if that host is written in the server's settings or a person confirms it.</p>
+<p>Pass several row keys to <code>promote.py</code>, or use <code>--all-passed</code> to promote every eligible row whose latest review passed. <code>--dry-run</code> lists eligible and refused rows without writing. If a person refuted a row, the preflight shows the refutation reason before the general review check. Adding parameter signatures preserves existing reviews.</p>
 <h2 id="how-much-can-you-trust-it">How much can you trust it</h2>
 <p>The test results are in the <a href="../../../en/overview.html#how-far-it-has-been-checked">README</a>. If a link will be used for an important decision, open the evidence line yourself.</p>
 <p>After filling the gaps, commit and push as in <a href="update.html#share-with-the-team">Catch up after changes</a> so that team members can see them too.</p>

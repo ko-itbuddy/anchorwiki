@@ -36,6 +36,7 @@
 <a class="nav-link" href="one-wiki-or-many.html">One wiki or many</a>
 <a class="nav-link active" href="company-security.html">Company security by Git host</a>
 <a class="nav-link" href="large-files.html">Large files (git-annex, S3, NCP, Drive)</a>
+<a class="nav-link" href="hooks-and-prompts.html">Hooks, skills &amp; prompt guide</a>
 <a class="nav-link" href="import-items.html">Import from another tool</a>
 </div>
 <div class="nav-group"><div class="nav-title">How It Works &amp; Reference</div>
@@ -43,6 +44,7 @@
 <a class="nav-link" href="../../architecture.html">Architecture (KO)</a>
 <a class="nav-link" href="../../diagrams/kag-architecture.html">Interactive diagram (KO)</a>
 <a class="nav-link" href="../../reference.html">Reference &amp; connectors (KO)</a>
+<a class="nav-link" href="../../impact-report-format.html">Impact report format (KO)</a>
 <a class="nav-link" href="../../../CHANGELOG.html">Changelog</a>
 <a class="nav-link" href="../../i18n/CONTRIBUTING.en.html">Contributing guide</a>
 </div></nav><main class="content"><details class="mobile-toc"><summary>On this page</summary><div class="mtoc-list"><a class="lvl-2" href="#1-local-anchorwiki-guards-vs-what-your-team-must-configure">1. Local AnchorWiki Guards vs. What Your Team Must Configure</a><a class="lvl-2" href="#2-protection-matrix-by-git-host-and-ai-endpoint">2. Protection Matrix by Git Host and AI Endpoint</a><a class="lvl-2" href="#3-four-step-team-onboarding-checklist">3. Four-Step Team Onboarding Checklist</a><a class="lvl-2" href="#4-troubleshooting">4. Troubleshooting</a></div></details><h1 id="company-security-settings-by-git-host">Company Security Settings by Git Host</h1>
@@ -132,6 +134,7 @@
 <li><strong>Configure corporate certs and verify the hook</strong>: Document any required <code>UV_SYSTEM_CERTS=1</code>, <code>SSL_CERT_FILE</code>, or <code>NODE_EXTRA_CA_CERTS</code> variables for your network, and verify the hook with <code>anc push_check --status --kb &lt;path&gt;</code>.</li>
 <li><strong>Define approved AI endpoints</strong>: Write down allowed corporate AI accounts and restricted repositories in your team instructions, and encourage running zero-AI commands (<code>anc answer</code>, <code>anc query</code>, <code>anc check</code>) first.</li>
 </ol>
+<p>For a repository on github.com, AnchorWiki also asks <code>api.github.com</code> whether there is a new commit, with the token of <code>gh</code>. <a href="../../../SECURITY.html#githubcom%EC%97%90-%EC%A7%81%EC%A0%91-%EB%AC%BB%EB%8A%94-%EC%9A%94%EC%B2%AD">SECURITY.md</a> says when, and which token.</p>
 <h2 id="4-troubleshooting">4. Troubleshooting</h2>
 <ul>
 <li>If <code>anc push_check --status --kb &lt;path&gt;</code> reports that the hook is off or conflicts with an existing <code>pre-push</code> hook, keep your existing hook and add the printed single line near the top.</li>

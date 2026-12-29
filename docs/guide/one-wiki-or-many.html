@@ -23,7 +23,7 @@
 <a class="nav-link" href="../../overview.html">전체 개요 (README)</a>
 <a class="nav-link" href="install.html">설치 (AI 플러그인 · 한 줄)</a>
 </div>
-<div class="nav-group"><div class="nav-title">차례대로 따라 하기 (1~5단계)</div>
+<div class="nav-group"><div class="nav-title">차례대로 따라 하기 (1-5단계)</div>
 <a class="nav-link" href="start-a-team-kb.html">1. 팀 위키 시작·합류</a>
 <a class="nav-link" href="connect-repositories.html">2. 저장소 연결·지도 그리기</a>
 <a class="nav-link" href="fill-gaps.html">3. 빈 곳 채우기</a>
@@ -36,6 +36,7 @@
 <a class="nav-link active" href="one-wiki-or-many.html">프로젝트별 vs 통합 위키</a>
 <a class="nav-link" href="company-security.html">회사·Git 서비스별 보안 설정</a>
 <a class="nav-link" href="large-files.html">대용량 파일 (git-annex·S3·NCP·Drive)</a>
+<a class="nav-link" href="hooks-and-prompts.html">스킬·훅 동작과 프롬프트 가이드</a>
 <a class="nav-link" href="import-items.html">다른 도구에서 옮겨 오기</a>
 </div>
 <div class="nav-group"><div class="nav-title">원리와 상세 설정</div>
@@ -43,6 +44,7 @@
 <a class="nav-link" href="../architecture.html">구조와 저장 원리</a>
 <a class="nav-link" href="../diagrams/kag-architecture.html">대화형 구조 다이어그램</a>
 <a class="nav-link" href="../reference.html">자세한 설정·플러그인·커넥터</a>
+<a class="nav-link" href="../impact-report-format.html">영향 보고서 형식</a>
 <a class="nav-link" href="../grouper.html">묶음 계산 (grouper)</a>
 <a class="nav-link" href="../../CHANGELOG.html">변경 기록 (Changelog)</a>
 </div></nav><main class="content"><details class="mobile-toc"><summary>이 페이지 목차</summary><div class="mtoc-list"><a class="lvl-2" href="#어느-쪽이-나은가">어느 쪽이 나은가</a><a class="lvl-2" href="#명령으로-만들기">명령으로 만들기</a><a class="lvl-3" href="#프로젝트마다-하나씩">프로젝트마다 하나씩</a><a class="lvl-3" href="#하나로-묶기">하나로 묶기</a><a class="lvl-2" href="#나중에-바꾸기">나중에 바꾸기</a><a class="lvl-3" href="#옆에-만든-위키를-저장소-안으로">옆에 만든 위키를 저장소 안으로</a><a class="lvl-3" href="#프로젝트마다에서-하나로">프로젝트마다에서 하나로</a><a class="lvl-3" href="#하나에서-프로젝트마다로">하나에서 프로젝트마다로</a><a class="lvl-2" href="#떨어져-있는-위키끼리-잇기">떨어져 있는 위키끼리 잇기</a></div></details><h1 id="위키를-프로젝트마다-둘까-하나로-묶을까">위키를 프로젝트마다 둘까, 하나로 묶을까</h1>
@@ -80,6 +82,7 @@
 </tbody>
 </table>
 <p>위키의 SQL 파일에는 원문이 없고 원문의 위치만 남습니다. 그래서 위키를 받은 사람에게도 읽는 저장소가 있어야 합니다.</p>
+<p>업무 일지는 어느 쪽에도 넣지 않습니다. 일지는 혼자 쓰는 위키로 따로 있고, <code>uv run scripts/log.py add done '[프로젝트] 한 일'</code>로 적습니다(<a href="../work-log.html">업무 일지</a>).</p>
 <p>어느 방법이든, 위키가 든 저장소를 공개 저장소로 push 하면 멈춥니다. 위키가 저장소 안 어느 폴더에 있어도 같습니다.</p>
 <h2 id="명령으로-만들기">명령으로 만들기</h2>
 <p>아래 명령은 AnchorWiki 폴더에서 실행합니다. 예시의 저장소는 <code>$HOME/work/shop</code> 과 <code>$HOME/work/billing</code> 이고, 둘 다 커밋이 있습니다. 명령은 macOS·Linux 의 셸과 PowerShell 에서 그대로 씁니다. <code>~</code> 는 따옴표 안에서 홈 폴더로 바뀌지 않으므로 <code>$HOME</code> 을 씁니다.</p>
@@ -116,7 +119,7 @@ uv run scripts/query.py &#x27;late fee&#x27; --kb billing
 git -C &quot;$HOME/work/billing&quot; add kb
 git -C &quot;$HOME/work/billing&quot; commit -m &quot;move the wiki in&quot;
 </code></pre></div>
-<p>검토 기록과 지운 기록은 그대로 옮겨집니다. 새 위키가 저장소 밖의 폴더를 읽으면 <code>update.py</code> 가 그 폴더를 허락하라고 합니다. 나온 명령을 직접 터미널에서 실행합니다. 옛 폴더는 바뀌지 않고 남습니다. 새 위키가 답하는 것을 확인한 뒤 직접 휴지통으로 옮깁니다. 옛 폴더가 따로 git 저장소였다면 바뀐 기록은 거기에만 있으니, 기록이 필요하면 지우지 않습니다.</p>
+<p>검토 기록과 지운 기록은 그대로 옮겨집니다. 새 위키가 저장소 밖의 폴더를 읽으면 <code>update.py</code> 가 그 폴더를 허락하라고 합니다. 나온 명령을 직접 터미널에서 실행합니다. 옛 폴더의 파일은 바뀌지 않고, 새 위치를 적은 표시만 더해집니다. 새 위키가 답하는 것을 확인한 뒤 직접 휴지통으로 옮깁니다. 옛 폴더가 따로 git 저장소였다면 바뀐 기록은 거기에만 있으니, 기록이 필요하면 지우지 않습니다.</p>
 <h3 id="프로젝트마다에서-하나로">프로젝트마다에서 하나로</h3>
 <p>위의 「하나로 묶기」를 그대로 합니다. 코드에서 읽는 내용은 다시 읽힙니다. 손으로 적은 사실, 검토 기록, 지운 기록은 따라오지 않습니다. 옛 위키를 지우지 않으면 이름으로 계속 물을 수 있습니다.</p>
 <h3 id="하나에서-프로젝트마다로">하나에서 프로젝트마다로</h3>

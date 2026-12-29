@@ -23,7 +23,7 @@
 <a class="nav-link" href="overview.html">전체 개요 (README)</a>
 <a class="nav-link" href="docs/guide/install.html">설치 (AI 플러그인 · 한 줄)</a>
 </div>
-<div class="nav-group"><div class="nav-title">차례대로 따라 하기 (1~5단계)</div>
+<div class="nav-group"><div class="nav-title">차례대로 따라 하기 (1-5단계)</div>
 <a class="nav-link" href="docs/guide/start-a-team-kb.html">1. 팀 위키 시작·합류</a>
 <a class="nav-link" href="docs/guide/connect-repositories.html">2. 저장소 연결·지도 그리기</a>
 <a class="nav-link" href="docs/guide/fill-gaps.html">3. 빈 곳 채우기</a>
@@ -36,6 +36,7 @@
 <a class="nav-link" href="docs/guide/one-wiki-or-many.html">프로젝트별 vs 통합 위키</a>
 <a class="nav-link" href="docs/guide/company-security.html">회사·Git 서비스별 보안 설정</a>
 <a class="nav-link" href="docs/guide/large-files.html">대용량 파일 (git-annex·S3·NCP·Drive)</a>
+<a class="nav-link" href="docs/guide/hooks-and-prompts.html">스킬·훅 동작과 프롬프트 가이드</a>
 <a class="nav-link" href="docs/guide/import-items.html">다른 도구에서 옮겨 오기</a>
 </div>
 <div class="nav-group"><div class="nav-title">원리와 상세 설정</div>
@@ -43,12 +44,13 @@
 <a class="nav-link" href="docs/architecture.html">구조와 저장 원리</a>
 <a class="nav-link" href="docs/diagrams/kag-architecture.html">대화형 구조 다이어그램</a>
 <a class="nav-link" href="docs/reference.html">자세한 설정·플러그인·커넥터</a>
+<a class="nav-link" href="docs/impact-report-format.html">영향 보고서 형식</a>
 <a class="nav-link" href="docs/grouper.html">묶음 계산 (grouper)</a>
 <a class="nav-link" href="CHANGELOG.html">변경 기록 (Changelog)</a>
 </div></nav><div class="landing-main">
 <section class="hero">
   <div>
-    <div class="hero-badge">v0.8.2 · 로컬 KAG 지식 베이스 · 플러그인 우선</div>
+    <div class="hero-badge">v0.9.5 · 로컬 KAG 지식 베이스 · 플러그인 우선</div>
     <h1>모든 답에 근거를 <br>걸어 둡니다</h1>
     <p class="hero-sub">서버·벡터 DB·API 키 없이, 여러 저장소의 코드·문서·티켓·화면과 자가 발전 교훈(<code>anc log</code>)을 <code>파일:줄·커밋</code>으로 잇습니다.</p>
     <div class="hero-actions">
@@ -72,8 +74,12 @@ anc install parsers --yes</code></pre></div>
       <p class="tab-note">Claude Code · Codex · Antigravity · Gemini CLI에서 어느 폴더에서나 바로 묻습니다. <a href="docs/guide/install.html#ai-플러그인으로-설치하기">플러그인 안내 →</a></p>
     </div>
     <div class="tab-panel" data-panel="one-line">
-      <div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-sh">curl -fsSL https://raw.githubusercontent.com/ko-itbuddy/anchorwiki/main/install.sh | sh</code></pre></div>
-      <p class="tab-note">macOS · Linux용 CLI. Windows는 git clone + uv를 사용하세요. <a href="docs/guide/install.html">설치 안내 →</a></p>
+      <div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-sh">curl -fsSL https://raw.githubusercontent.com/ko-itbuddy/anchorwiki/main/install.sh | sh
+irm https://raw.githubusercontent.com/ko-itbuddy/anchorwiki/main/install.ps1 | iex
+anc install parsers --yes
+anc self update
+anc self uninstall --dry-run</code></pre></div>
+      <p class="tab-note">macOS·Linux(install.sh)와 Windows PowerShell(install.ps1) 자동 설치로 CLI와 AI 플러그인·훅을 한 번에 설정하고 업데이트·깔끔 삭제합니다. <a href="docs/guide/install.html">설치 안내 →</a></p>
     </div>
     <div class="tab-panel" data-panel="clone">
       <div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-sh">git clone https://github.com/ko-itbuddy/anchorwiki.git
@@ -143,7 +149,7 @@ uv run scripts/answer.py --kb examples/shop/kb &quot;환불 가능 기간은 어
 </section>
 
 <section class="section">
-  <div class="section-head"><span class="section-kicker">Interactive Explorer</span><h2>질문 하나, 교훈 3줄로 무엇까지 달라지나요?</h2></div>
+  <div class="section-head"><span class="section-kicker">Interactive Explorer</span><h2>질문 하나, 원문 그대로의 교훈으로 무엇까지 달라지나요?</h2></div>
   <div class="explorer-card" data-tab-group="features">
     <div class="tab-bar">
       <button class="tab-btn active" type="button" data-tab="log">1. 자가 발전 (anc log)</button>
@@ -156,7 +162,7 @@ uv run scripts/answer.py --kb examples/shop/kb &quot;환불 가능 기간은 어
         <div><div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-sh">anc log learn &quot;Duplicate webhook&quot; &quot;Check idempotency key first&quot; --files src/pay/webhook.py
 anc log lessons --files src/pay/webhook.py
 anc log add done &quot;[pay] Timeout retry rules&quot;
-anc log ask --when 7d</code></pre></div><p class="tab-note">틀린 길로 밤새 10만 토큰을 태우지 마세요. 시작 전 0.5초·수백 토큰으로 지금 만지는 파일의 교훈만 꺼냅니다. <a href="docs/work-log.html">작업 일지 안내 →</a></p></div>
+anc log ask --when 7d</code></pre></div><p class="tab-note">4개 CLI의 훅이 컨텍스트 압축 뒤와 파일 편집 전에 관련 교훈을 자동으로 불러옵니다. 최대 50건·24,000자. <a href="docs/work-log.html">작업 일지 안내 →</a></p></div>
         <div><svg viewBox="0 0 460 214" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Self-improving anc log loop">
   <rect x="16" y="20" width="186" height="62" rx="12" fill="var(--bg-alt)" stroke="#D95D2E" stroke-width="2.2"/>
   <text x="109" y="45" text-anchor="middle" font-size="11" font-weight="800" fill="#D95D2E">1. AUTO-CAPTURE</text>
@@ -167,7 +173,7 @@ anc log ask --when 7d</code></pre></div><p class="tab-note">틀린 길로 밤새
   <text x="353" y="66" text-anchor="middle" font-size="12" font-weight="700" fill="var(--text)">review / confirm</text>
   <line x1="353" y1="82" x2="353" y2="114" stroke="#2B7A9B" stroke-width="2.4"/><polygon points="347,114 353,126 359,114" fill="#2B7A9B"/>
   <rect x="262" y="126" width="182" height="64" rx="12" fill="var(--surface)" stroke="#1A7F37" stroke-width="2.4"/>
-  <text x="353" y="151" text-anchor="middle" font-size="11" font-weight="800" fill="#1A7F37">3. 0.5s RECALL</text>
+  <text x="353" y="151" text-anchor="middle" font-size="11" font-weight="800" fill="#1A7F37">3. RECALL</text>
   <text x="353" y="172" text-anchor="middle" font-size="12" font-weight="700" fill="var(--text)">anc log lessons --files</text>
   <line x1="262" y1="158" x2="214" y2="158" stroke="#1A7F37" stroke-width="2.4"/><polygon points="214,152 202,158 214,164" fill="#1A7F37"/>
   <rect x="16" y="126" width="186" height="64" rx="12" fill="var(--surface)" stroke="#9A6700" stroke-width="2"/>
@@ -180,7 +186,7 @@ anc log ask --when 7d</code></pre></div><p class="tab-note">틀린 길로 밤새
     <div class="tab-panel" data-panel="impact">
       <div class="explorer-grid">
         <div><div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-sh">anc answer &quot;check_refund_window 지우면 어디가 깨져?&quot;
-anc answer &quot;orders 테이블 바꾸면 뭐 봐야 해?&quot; </code></pre></div><p class="tab-note">함수·API·테이블에서 시작해 몇 단계 떨어진 화면·API·예약 작업·큐까지 저장소별로 찾습니다. <a href="docs/guide/ask.html">4. 물어보기 →</a></p></div>
+anc answer &quot;orders 테이블 바꾸면 뭐 봐야 해?&quot; </code></pre></div><p class="tab-note">1a는 직접 관계와 이 항목으로 들어오는 화면·API·작업을 보여 줍니다. impact-report의 mark_diagram과 mark_screen으로 HTML/SVG 보고서를 만듭니다. <a href="docs/guide/ask.html">4. 물어보기 →</a></p></div>
         <div><svg viewBox="0 0 460 220" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Blast radius multi-hop graph">
   <rect x="16" y="84" width="118" height="52" rx="10" fill="#FDEEE8" stroke="#D95D2E" stroke-width="2.5"/>
   <text x="75" y="106" text-anchor="middle" font-size="10" font-weight="800" fill="#D95D2E">TARGET</text>
@@ -266,7 +272,7 @@ anc link list</code></pre></div><p class="tab-note">GitHub·GitLab 무관(kb.id 
   <div class="compare-matrix-wrap">
     <table class="compare-matrix">
       <thead><tr><th>비교 항목</th><th>수동 팀 위키</th><th>클라우드 AI 위키</th><th>벡터 RAG</th><th>로컬 마크다운</th><th class="col-aw">AnchorWiki</th></tr></thead>
-      <tbody><tr><th>실행 위치·보안</th><td>클라우드</td><td>외부 업로드</td><td>임베딩 API·DB</td><td>로컬 파일</td><td class="col-aw"><strong>100% 로컬 · API 키 0</strong></td></tr><tr><th>화면→API→DB 추적</th><td>수동 작성</td><td>AI 요약 문장</td><td>비슷한 조각</td><td>없음</td><td class="col-aw"><strong>멀티홉·CRUD·NULL 확정</strong></td></tr><tr><th>근거·환각 통제</th><td>수동 링크</td><td>추측 혼재 가능</td><td>근처 청크</td><td>프롬프트 의존</td><td class="col-aw"><strong>파일:줄·커밋 + 미확인/gap</strong></td></tr><tr><th>변경 다음 날</th><td>즉시 낡음</td><td>재색인 전 구판</td><td>신/구 혼재</td><td>직접 수정 전 구판</td><td class="col-aw"><strong>AI 0회 SHA-256 비교</strong></td></tr><tr><th>교훈·자가 발전</th><td>수동 정리</td><td>없음</td><td>없음</td><td>토큰 비대화</td><td class="col-aw"><strong>파일별 3줄·유통기한 경고</strong></td></tr></tbody>
+      <tbody><tr><th>실행 위치·보안</th><td>클라우드</td><td>외부 업로드</td><td>임베딩 API·DB</td><td>로컬 파일</td><td class="col-aw"><strong>100% 로컬 · API 키 0</strong></td></tr><tr><th>화면→API→DB 추적</th><td>수동 작성</td><td>AI 요약 문장</td><td>비슷한 조각</td><td>없음</td><td class="col-aw"><strong>멀티홉·CRUD·NULL 확정</strong></td></tr><tr><th>근거·환각 통제</th><td>수동 링크</td><td>추측 혼재 가능</td><td>근처 청크</td><td>프롬프트 의존</td><td class="col-aw"><strong>파일:줄·커밋 + 미확인/gap</strong></td></tr><tr><th>변경 다음 날</th><td>즉시 낡음</td><td>재색인 전 구판</td><td>신/구 혼재</td><td>직접 수정 전 구판</td><td class="col-aw"><strong>AI 0회 SHA-256 비교</strong></td></tr><tr><th>교훈·자가 발전</th><td>수동 정리</td><td>없음</td><td>없음</td><td>토큰 비대화</td><td class="col-aw"><strong>맞는 교훈을 원문 그대로·유통기한 경고</strong></td></tr></tbody>
     </table>
   </div>
 </section>
@@ -302,7 +308,7 @@ anc link list</code></pre></div><p class="tab-note">GitHub·GitLab 무관(kb.id 
 
 <section class="section">
   <div class="section-head"><span class="section-kicker">Documentation Hub</span><h2>목적에 맞는 문서부터 바로 여세요</h2></div>
-  <div class="diataxis-grid"><div class="role-card"><span class="badge badge-tool">튜토리얼 (학습)</span><h3>5분·1~5단계 따라 하기</h3><p>처음 설치하고 서점 예제로 팀 위키를 만들어 봅니다.</p><div class="role-links"><a href="docs/guide/install.html#ai-플러그인으로-설치하기">AI 플러그인 설치 →</a><a href="docs/guide/start-a-team-kb.html">1. 팀 위키 시작 →</a><a href="docs/guide/connect-repositories.html">2. 저장소 연결·지도 →</a></div></div><div class="role-card"><span class="badge badge-tool">가이드 (문제 해결)</span><h3>실전 과업 레시피</h3><p>지금 겪는 문제(영향 추적·교훈·보안·대용량 파일)를 바로 해결합니다.</p><div class="role-links"><a href="docs/guide/ask.html">4. 물어보기·영향 추적 →</a><a href="docs/work-log.html">작업 일지·자가 발전 루프 →</a><a href="docs/guide/company-security.html">회사·Git 서비스별 보안 →</a><a href="docs/guide/large-files.html">대용량 파일 (git-annex·S3·NCP·Drive) →</a></div></div><div class="role-card"><span class="badge badge-tool">레퍼런스 (조회)</span><h3>명령·배지·설정 규격</h3><p>배지 뜻, 헥사고날 커넥터, 다중 위키 연결 규격을 빠르게 찾습니다.</p><div class="role-links"><a href="docs/guide/badges.html">답에 붙는 표시 (배지) →</a><a href="docs/reference.html">자세한 설정과 규격 →</a><a href="CHANGELOG.html">변경 기록 (Changelog) →</a></div></div><div class="role-card"><span class="badge badge-tool">원리 (이해)</span><h3>왜 정적 KAG인가</h3><p>RAG·CAG와의 차이, 위키 분리 기준, 저장 구조를 이해합니다.</p><div class="role-links"><a href="docs/rag-vs-cag-vs-kag.html">RAG vs CAG vs KAG →</a><a href="docs/architecture.html">아키텍처 설명 →</a><a href="docs/guide/one-wiki-or-many.html">프로젝트별 vs 통합 위키 →</a></div></div></div>
+  <div class="diataxis-grid"><div class="role-card"><span class="badge badge-tool">튜토리얼 (학습)</span><h3>5분·1-5단계 따라 하기</h3><p>처음 설치하고 서점 예제로 팀 위키를 만들어 봅니다.</p><div class="role-links"><a href="docs/guide/install.html#ai-플러그인으로-설치하기">AI 플러그인 설치 →</a><a href="docs/guide/start-a-team-kb.html">1. 팀 위키 시작 →</a><a href="docs/guide/connect-repositories.html">2. 저장소 연결·지도 →</a></div></div><div class="role-card"><span class="badge badge-tool">가이드 (문제 해결)</span><h3>실전 과업 레시피</h3><p>지금 겪는 문제(영향 추적·교훈·보안·대용량 파일)를 바로 해결합니다.</p><div class="role-links"><a href="docs/guide/ask.html">4. 물어보기·영향 추적 →</a><a href="docs/guide/hooks-and-prompts.html">스킬·훅·프롬프트 가이드 →</a><a href="docs/work-log.html">작업 일지·자가 발전 루프 →</a><a href="docs/guide/company-security.html">회사·Git 서비스별 보안 →</a><a href="docs/guide/large-files.html">대용량 파일 (git-annex·S3·NCP·Drive) →</a></div></div><div class="role-card"><span class="badge badge-tool">레퍼런스 (조회)</span><h3>명령·배지·설정 규격</h3><p>배지 뜻, 헥사고날 커넥터, 다중 위키 연결 규격을 빠르게 찾습니다.</p><div class="role-links"><a href="docs/guide/badges.html">답에 붙는 표시 (배지) →</a><a href="docs/reference.html">자세한 설정과 규격 →</a><a href="docs/impact-report-format.html">영향 보고서 형식 →</a><a href="CHANGELOG.html">변경 기록 (Changelog) →</a></div></div><div class="role-card"><span class="badge badge-tool">원리 (이해)</span><h3>왜 정적 KAG인가</h3><p>RAG·CAG와의 차이, 위키 분리 기준, 저장 구조를 이해합니다.</p><div class="role-links"><a href="docs/rag-vs-cag-vs-kag.html">RAG vs CAG vs KAG →</a><a href="docs/architecture.html">아키텍처 설명 →</a><a href="docs/guide/one-wiki-or-many.html">프로젝트별 vs 통합 위키 →</a></div></div></div>
 </section>
 </div>
   <footer class="site-footer">

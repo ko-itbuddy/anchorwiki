@@ -36,6 +36,7 @@
 <a class="nav-link" href="../guide/en/one-wiki-or-many.html">One wiki or many</a>
 <a class="nav-link" href="../guide/en/company-security.html">Company security by Git host</a>
 <a class="nav-link" href="../guide/en/large-files.html">Large files (git-annex, S3, NCP, Drive)</a>
+<a class="nav-link" href="../guide/en/hooks-and-prompts.html">Hooks, skills &amp; prompt guide</a>
 <a class="nav-link" href="../guide/en/import-items.html">Import from another tool</a>
 </div>
 <div class="nav-group"><div class="nav-title">How It Works &amp; Reference</div>
@@ -43,6 +44,7 @@
 <a class="nav-link" href="../architecture.html">Architecture (KO)</a>
 <a class="nav-link" href="../diagrams/kag-architecture.html">Interactive diagram (KO)</a>
 <a class="nav-link" href="../reference.html">Reference &amp; connectors (KO)</a>
+<a class="nav-link" href="../impact-report-format.html">Impact report format (KO)</a>
 <a class="nav-link" href="../../CHANGELOG.html">Changelog</a>
 <a class="nav-link active" href="CONTRIBUTING.en.html">Contributing guide</a>
 </div></nav><main class="content"><details class="mobile-toc"><summary>On this page</summary><div class="mtoc-list"><a class="lvl-2" href="#what-we-are-looking-for">What we are looking for</a><a class="lvl-2" href="#work-begins-with-an-issue">Work begins with an issue</a><a class="lvl-2" href="#branches">Branches</a><a class="lvl-2" href="#turn-on-the-maintenance-skills">Turn on the maintenance skills</a><a class="lvl-2" href="#sign-off-dco">Sign-off (DCO)</a><a class="lvl-2" href="#adapters-and-domain-packs">Adapters and domain packs</a><a class="lvl-2" href="#conduct-and-security">Conduct and security</a><a class="lvl-2" href="#before-a-pull-request">Before a pull request</a><a class="lvl-2" href="#measuring-speed">Measuring speed</a><a class="lvl-2" href="#rules-of-the-code">Rules of the code</a><a class="lvl-3" href="#comments-say-what-holds-now">Comments say what holds now</a></div></details><h1 id="contributing">Contributing</h1>
@@ -50,6 +52,7 @@
 <p>Contributions to <code>anchorwiki</code> are welcome.</p>
 <p><strong>New here?</strong> <a href="../contributing/first-contribution.en.html">Your first contribution</a> leads from a fork to a draft pull request, command by command. <a href="../contributing/areas.html">Which files to change</a> shows the folders of each kind of work.</p>
 <p><strong>In the middle of a change?</strong> <a href="tips-for-contributors.en.html">Tips for contributors</a> are sorted by situation, such as tests, new arguments, a new option or speed. Read only the heading that fits.</p>
+<p>Run <code>uv run scripts/project.py</code> in a fresh clone to install the 15 shared skills and <code>contribute</code> locally. Run <code>uv run scripts/project.py --maintainer</code> to include six maintainer skills. The default command removes unchanged maintainer copies. Git ignores all local skills.</p>
 <h2 id="what-we-are-looking-for">What we are looking for</h2>
 <ul>
 <li><strong>Domain packs (<code>packs/&lt;name&gt;/</code>)</strong>: law, medicine, research papers, game design, operations and others</li>
@@ -68,30 +71,31 @@
 </ul>
 <ol>
 <li><strong>Issue:</strong> <a href="https://github.com/ko-itbuddy/anchorwiki/issues/new/choose">Open one</a>. Say what you want to change and why.</li>
-<li><strong>Task:</strong> From the <a href="https://github.com/ko-itbuddy/anchorwiki/issues?q=is%3Aissue+is%3Aopen+no%3Aparent-issue+-label%3Atask+-label%3Arelease">issues in no task yet</a> take those that change the same place or are tested together, and add them as sub-issues. No more than one person can finish in one version. Write down which places it changes and which other tasks change the same ones. An improvement, a rebuild or an experiment has no sub-issues and says what proves that it is done.</li>
+<li><strong>Task:</strong> From the <a href="https://github.com/ko-itbuddy/anchorwiki/issues?q=is%3Aissue+is%3Aopen+no%3Aparent-issue+-label%3Atask+-label%3Arelease">issues in no task yet</a> take those that change the same place or are tested together, and add them as sub-issues. There is no issue count limit. Never split a fix or request to postpone part of it. Write down which places it changes and which other tasks change the same ones. An improvement, a rebuild or an experiment has no sub-issues and says what proves that it is done.</li>
 <li><strong>Take it:</strong> Before you start, assign yourself, move the card to 하는 중, and comment &quot;I'll take this&quot; with what you do first, which folders you change and the name of your branch. Does it touch the same files as a task in 하는 중 or 확인 중, talk to that person first. Finish one task before you take the next; take a second one only while you wait for somebody.</li>
 <li><strong>Branch:</strong> The milestone names the branch: <code>vX.Y.Z</code> is <code>release/X.Y.Z</code>. Make your own branch from its newest commit, and commit with <code>git commit -s</code>. Sub-issues follow the milestone of their task. No milestone, or no branch <code>release/X.Y.Z</code> for it yet, means that the version has not begun: ask the maintainer who leads it, or the owner. Work that you already have on your computer goes onto a new branch from the newest <code>release/X.Y.Z</code> (<code>git cherry-pick -s</code>), and its numbers are measured again.</li>
 <li><strong>Pull request:</strong> Open a draft into the same <code>release/X.Y.Z</code> early, even if it is not finished, with the numbers of the task and its issues. GitHub picks <code>main</code> first, so change the base. A maintainer has to approve the checks of a first pull request.</li>
-<li><strong>Progress:</strong> When you stop for the day, get stuck or change the plan, comment once in the task: what is done, what comes next, what you need. What comes to mind on the way becomes a new issue, not a part of the task.</li>
+<li><strong>Progress:</strong> When you stop for the day, get stuck or change the plan, comment once in the task: what is done, what comes next, what you need. File new findings and link them to related work.</li>
 <li><strong>Finish:</strong> Take the draft mark off and name a reviewer. Somebody else than the writer reviews, and the maintainer who leads the version merges. A pull request of that maintainer is merged by another one. The <a href="https://github.com/ko-itbuddy/anchorwiki/issues">pinned issue</a> of a version names who leads it.</li>
 </ol>
-<p>Whoever does the task moves its card at once: 할 일 (nobody has it), 하는 중 (assigned and begun), 확인 중 (waits for review), 합침 (merged into <code>release/X.Y.Z</code>, not released), 끝 (released, or closed because it will not be done; GitHub closes the task when its card comes here). If you cannot go on, say how far it is, take your name off and move the card back to 할 일.</p>
+<p>Whoever does the task moves its card at once: 할 일 (nobody has it), 하는 중 (assigned and begun), 확인 중 (waits for review), 합침 (merged into <code>release/X.Y.Z</code>, not released), 끝 (released, or closed because it will not be done). If you cannot go on, say how far it is, take your name off and move the card back to 할 일.</p>
+<p>Immediately after each merge into <code>release/X.Y.Z</code>, the merger closes resolved sub-issues with the version and PR number. GitHub only closes <code>Fixes #N</code> automatically on <code>main</code>. Comment on the parent <code>[작업]</code> and check its counts. If <code>total &gt; 0</code> and <code>completed == total</code>, close it immediately and move its card to 합침. Otherwise keep unfinished work in 하는 중. For a task without sub-issues, verify its completion criteria before closing it. Move the card to 끝 on publication.</p>
 <p>What to do when:</p>
 <ul>
 <li><strong>Data gets lost or a command hangs:</strong> do not bundle it. Make it a task at once, for the version that comes out first. A security fault is reported <a href="../../SECURITY.html">in private</a>.</li>
 <li><strong>A task has an assignee but has not begun:</strong> that person plans to do it. Ask in a comment before you begin. A task without an assignee is free to take.</li>
 <li><strong>Two tasks change the same place:</strong> the one that began first merges first. The order written in a task is advice for the time when neither has begun. To do it differently, agree and write it in both. If you cannot agree, the maintainer who leads the version decides, and the owner when the versions differ.</li>
-<li><strong>A related issue appears after a task has begun:</strong> it waits for the next task.</li>
-<li><strong>The version comes before the task is finished:</strong> merge what is done and leave that task in 합침. The rest becomes a new task for the next version with the same person. Is nothing done, the task, its sub-issues and the pull request move together. The maintainer who leads the version does this.</li>
+<li><strong>A related issue appears during development.</strong> Coordinate with the assignee and update the task and the pinned checklist.</li>
+<li><strong>Separate versions</strong> are reserved for genuine external blockers, dedicated performance work (<code>perf:*</code>) and major architecture changes such as a Rust port.</li>
 <li><strong>An experiment is worth it:</strong> write the numbers and the version they were measured on, and let somebody confirm them. Code for users becomes a new task that names the experiment. Close the experiment as completed.</li>
 <li><strong>It turns out not to be worth it:</strong> write what you measured and why, and close it as not planned.</li>
 <li><strong>No review for more than two days:</strong> ask once more. Then the maintainer who leads the version may merge after a review by somebody else or by a fresh AI session. A change about data loss or security waits for a person.</li>
 <li><strong>No word from a task in work for more than three days:</strong> ask in a comment. The maintainer who leads the version decides, nobody just takes it.</li>
 </ul>
 <p>Without the right to change the board, comment &quot;I'll take this&quot; on the issue or task. A maintainer assigns it and names your files and the tests to run. If it is one issue of a task, the maintainer also says so in a comment there. The owner gives maintainers the right to change the board; to move cards by command, run <code>gh auth refresh -s project</code> once.</p>
-<p>The maintainer who leads the version bundles new issues whenever the task in hand is finished. The owner agrees which version they go into.</p>
+<p>The release lead bundles as many open bugs, features and improvements as possible into <code>release/X.Y.Z</code>. Add new issues to the pinned checklist during development. Aim to resolve nearly all actionable issues in one release with a single verification cycle across three operating systems. Once final verification starts, accept only release-blocking repairs.</p>
 <p>A typo needs no issue. Send it to the open <code>release/X.Y.Z</code> with the lowest number.</p>
-<p>If your work is not finished when the version comes out, a maintainer moves the issue and the pull request to the next version and says so in the pull request. Your branch stays as it is: merge the new <code>release/X.Y.Z</code> into it and go on.</p>
+<p>For a separate version, a maintainer explains why in the pull request and transfers the whole issue and pull request together. Keep your branch and merge the new <code>release/X.Y.Z</code> into it.</p>
 <h2 id="branches">Branches</h2>
 <table>
 <thead>
@@ -116,10 +120,10 @@
 </tbody>
 </table>
 <ul>
-<li>The owner and the maintainers make <code>release/X.Y.Z</code>. Several versions can be open side by side, and one maintainer leads each of them. The rule for the maintainers is in <a href="../releasing.html#%EB%B0%98%EB%93%9C%EC%8B%9C-%EB%B3%B4%EC%9D%B4%EB%8A%94-%EA%B3%B3%EC%97%90%EC%84%9C-%EB%A7%8C%EB%93%A4%EA%B8%B0">releasing.md</a> (Korean); a <a href="https://github.com/ko-itbuddy/anchorwiki/issues">pinned issue</a> shows the work of each version and who leads it.</li>
+<li>The owner and the maintainers make <code>release/X.Y.Z</code>. Several versions can be open side by side, and one maintainer leads each of them. The rule for the maintainers is in <a href="https://github.com/ko-itbuddy/anchorwiki/blob/main/docs/releasing.md#%EB%B0%98%EB%93%9C%EC%8B%9C-%EB%B3%B4%EC%9D%B4%EB%8A%94-%EA%B3%B3%EC%97%90%EC%84%9C-%EB%A7%8C%EB%93%A4%EA%B8%B0">releasing.md</a> (Korean); a <a href="https://github.com/ko-itbuddy/anchorwiki/issues">pinned issue</a> shows the work of each version and who leads it.</li>
 <li>Work happens on a branch named <code>feat/</code>, <code>fix/</code>, <code>perf/</code> or <code>docs/</code> and two to four English words that say what changes, for example <code>fix/stale-fetch</code>. Leave out versions and words of order such as <code>second</code> or <code>next</code>. The name stays in the merge message and becomes public.</li>
-<li>A pull request is merged when CI passes. One to <code>main</code> or <code>next</code> gets a note that the base is wrong. The CI of a pull request runs the check <code>ready</code> and every test on Linux.</li>
-<li>A push starts no check on GitHub. Version 0.8.0 and all from 1.0.0 on have to pass on Windows, Linux and macOS; the others on macOS. See <a href="../releasing.html">releasing.md</a> (Korean).</li>
+<li>A pull request is merged when CI passes. One to <code>main</code> or <code>next</code> gets a note that the base is wrong. The CI of a pull request runs the check <code>ready</code> and, divided between eight Linux computers, the tests that belong to your change. A new push ends the run of the commit before it.</li>
+<li>A push starts no check on GitHub. Version 0.8.0 and all from 1.0.0 on have to pass on Windows, Linux and macOS; the others on macOS. See <a href="https://github.com/ko-itbuddy/anchorwiki/blob/main/docs/releasing.md">releasing.md</a> (Korean).</li>
 <li><code>main</code> moves only with a release. The exception is <code>.github/ISSUE_TEMPLATE/</code>, because GitHub reads the forms for issues only from <code>main</code>.</li>
 <li><code>main</code> and <code>release/X.Y.Z</code> are never pushed by force.</li>
 <li>Commit messages follow Conventional Commits. A breaking change gets a <code>!</code>.</li>
@@ -150,8 +154,16 @@
 <p>To run chosen test files yourself, also with changes that are not committed (macOS and Linux):</p>
 <div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">uv run python tests/verify.py --files test_version test_guard
 </code></pre></div>
-<p>On Windows run one file at a time with <code>uv run python -m unittest discover -s tests -p test_version.py</code>. Do not write a test runner of your own; <a href="https://github.com/ko-itbuddy/anchorwiki/blob/main/docs/maintainers/scripts.md">scripts.md</a> says why.</p>
+<p>The tests are sorted by subject, and a subject can be run as a whole. <code>systems</code> holds the tests of what differs between Windows, macOS and Linux.</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">uv run python tests/list_tests.py                    # subjects and how many tests
+uv run python tests/list_tests.py systems.names      # its files and what they test
+uv run python tests/list_tests.py --not-on windows   # tests that do not run on Windows, and why
+uv run python tests/verify.py --group systems.names  # run this subject alone
+</code></pre></div>
+<p>On Windows run one file at a time with <code>uv run python -m unittest discover -s tests -p test_version.py</code>. Do not write a test runner of your own; <a href="https://github.com/ko-itbuddy/anchorwiki/blob/main/docs/maintainers/scripts.md">scripts.md</a> says why. <code>tests/verify.py --base &lt;previous public commit&gt;</code> runs only changed-scope functional tests without single-machine sharding (ignoring version-only <code>pyproject.toml</code>/<code>uv.lock</code> bumps) and keeps load tests in small-data mode; pass <code>--all --load</code> only for full, dependency, or performance releases.</p>
 <h2 id="measuring-speed">Measuring speed</h2>
+<p>While coding, run only 1-3 fast test files for the changed behavior. Batch independent fixes for the same release into one PR with separate commits to save review context and CI runs.</p>
+<p>Label the milestone issue or pinned release issue with the affected areas (<code>perf:search</code>, <code>perf:store</code>, <code>perf:ingest</code>, <code>perf:map</code>, <code>perf:cli</code>). For example, at release time use <code>tests/verify.py COMMIT --base PREV --record DIR --perf search cli</code> and <code>tests/bench.py --area search cli --against PREV --json DIR/COMMIT/bench.json</code>. The <code>performance</code> label selects all five.</p>
 <p>A person runs this before and after a change of storage or search. No test, CI job or release list starts it, and no time in its result makes anything pass or fail. It invents a wiki in a temporary folder and measures the daily work (build, question, record, review, delete and restore, update); load is measured only with <code>load</code> or by name. <code>--against</code> measures another commit in turn with yours. Exit code 1 means that a result was wrong, 2 that it could not measure.</p>
 <div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">uv run python tests/bench.py --against &lt;commit before your change&gt;
 uv run python tests/bench.py --list

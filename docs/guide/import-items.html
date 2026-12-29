@@ -23,7 +23,7 @@
 <a class="nav-link" href="../../overview.html">전체 개요 (README)</a>
 <a class="nav-link" href="install.html">설치 (AI 플러그인 · 한 줄)</a>
 </div>
-<div class="nav-group"><div class="nav-title">차례대로 따라 하기 (1~5단계)</div>
+<div class="nav-group"><div class="nav-title">차례대로 따라 하기 (1-5단계)</div>
 <a class="nav-link" href="start-a-team-kb.html">1. 팀 위키 시작·합류</a>
 <a class="nav-link" href="connect-repositories.html">2. 저장소 연결·지도 그리기</a>
 <a class="nav-link" href="fill-gaps.html">3. 빈 곳 채우기</a>
@@ -36,6 +36,7 @@
 <a class="nav-link" href="one-wiki-or-many.html">프로젝트별 vs 통합 위키</a>
 <a class="nav-link" href="company-security.html">회사·Git 서비스별 보안 설정</a>
 <a class="nav-link" href="large-files.html">대용량 파일 (git-annex·S3·NCP·Drive)</a>
+<a class="nav-link" href="hooks-and-prompts.html">스킬·훅 동작과 프롬프트 가이드</a>
 <a class="nav-link active" href="import-items.html">다른 도구에서 옮겨 오기</a>
 </div>
 <div class="nav-group"><div class="nav-title">원리와 상세 설정</div>
@@ -43,6 +44,7 @@
 <a class="nav-link" href="../architecture.html">구조와 저장 원리</a>
 <a class="nav-link" href="../diagrams/kag-architecture.html">대화형 구조 다이어그램</a>
 <a class="nav-link" href="../reference.html">자세한 설정·플러그인·커넥터</a>
+<a class="nav-link" href="../impact-report-format.html">영향 보고서 형식</a>
 <a class="nav-link" href="../grouper.html">묶음 계산 (grouper)</a>
 <a class="nav-link" href="../../CHANGELOG.html">변경 기록 (Changelog)</a>
 </div></nav><main class="content"><details class="mobile-toc"><summary>이 페이지 목차</summary><div class="mtoc-list"><a class="lvl-2" href="#1-파일-만들기">1. 파일 만들기</a><a class="lvl-2" href="#2-시험해-보기">2. 시험해 보기</a><a class="lvl-2" href="#3-저장하기">3. 저장하기</a><a class="lvl-2" href="#4-파일에-든-검토-받기">4. 파일에 든 검토 받기</a><a class="lvl-2" href="#무엇이-확인된-것이-되나">무엇이 확인된 것이 되나</a><a class="lvl-2" href="#옮기지-않는-것">옮기지 않는 것</a></div></details><h1 id="다른-도구의-지식-베이스-옮겨-오기">다른 도구의 지식 베이스 옮겨 오기</h1>
@@ -133,6 +135,7 @@ def charge(order):
 new: 3 item(s), 2 relation(s); of these 2 only in the imported list
 there already: 0 item(s), 0 relation(s)
 not taken over: 0
+reviews in the file: 2 = 1 that hold and are not taken + 1 that do not hold + 0 not used
 reviews that do not hold: 1
   line 15: method charge: its review lacks by, on, reason, saw
 whole reviews in the file: 1 by backend lead; not taken, so nothing is confirmed. A person can take them in a terminal: uv run scripts/import_items.py ../shop/old-wiki.json --apply --with-reviews --kb ../team-wiki/kb
@@ -143,6 +146,7 @@ whole reviews in the file: 1 by backend lead; not taken, so nothing is confirmed
 uv run scripts/build.py --kb ../team-wiki/kb
 </code></pre></div>
 <p>시험에서 보여 준 만큼만 한 번에 저장합니다. 같은 파일을 다시 넣어도 늘지 않습니다. 이미 있는 항목은 고치지 않습니다. 저장한 것은 모두 <code>미확인</code>입니다.</p>
+<p>지도(<code>map.py</code>)가 이미 그린 표·API 주소·스키마·DB·열과 같은 식별 정보(<code>database</code>/<code>schema</code>/이름, <code>method</code>/<code>path</code>)를 적으면 같은 ID로 합쳐지며, 도구 행은 덮어쓰지 않고 가져온 관계만 붙입니다. 예전 버전에서 이미 두 개로 갈라진 위키는 <code>record.py</code>로 관계를 지도 쪽 ID에 옮긴 뒤 <code>delete.py --apply</code>로 중복 행을 정리하세요.</p>
 <h2 id="4-파일에-든-검토-받기">4. 파일에 든 검토 받기</h2>
 <p>그쪽에서 이미 확인한 항목을 여기서도 확인된 것으로 받으려면 터미널에서 직접 실행합니다.</p>
 <div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">uv run scripts/import_items.py ../shop/old-wiki.json --apply --with-reviews --kb ../team-wiki/kb
@@ -151,6 +155,9 @@ uv run scripts/build.py --kb ../team-wiki/kb
 <h2 id="무엇이-확인된-것이-되나">무엇이 확인된 것이 되나</h2>
 <ul>
 <li>4번에서 받은 검토만 셉니다. <code>review</code>의 다섯 칸이 모두 있고 <code>saw</code>가 지금 코드와 같아야 합니다. 나머지는 <code>미확인</code>입니다.</li>
+<li>파일에 든 검토는 하나도 빠짐없이 셉니다. <code>reviews in the file</code> = 받은 수(4번을 하기 전에는 받을 수 있는 수) + 맞지 않는 수 + 쓰지 않는 수입니다. 뒤의 둘은 까닭과 함께 보여 주고, <code>--all</code>을 붙이면 줄마다 보입니다.</li>
+<li>코드를 읽어 저장한 행은 검토를 받지 않습니다. 까닭은 <code>already certain from the code</code>(코드로 이미 확실함)입니다. 여기서 이미 검토했거나 확인된 행도 그대로 둡니다.</li>
+<li>이미 있는 <code>미확인</code> 행(전에 가져온 것, 손으로 적은 것)은, 파일과 같은 내용이고 <code>saw</code>의 바로 그 줄을 근거로 두고 있으면 4번에서 그 검토를 받습니다. 행의 내용은 고치지 않습니다.</li>
 <li>옮겨 온 함수 호출은 AI가 검토해서 확인할 수 없습니다. <code>map.py</code>가 코드에서 같은 호출을 찾으면 도구가 찾은 것으로 바뀝니다. 찾지 못하면 사람이 확인합니다.</li>
 <li>코드 줄이 없는 항목은 요약에 <code>only in the imported list</code>(옮겨 온 목록에만 있음)가 붙고 늘 <code>미확인</code>입니다.</li>
 <li>함수 호출은 근거로 든 줄에 그 호출이 보여야 확인된 것이 됩니다.</li>

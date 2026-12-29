@@ -36,6 +36,7 @@
 <a class="nav-link" href="../guide/en/one-wiki-or-many.html">One wiki or many</a>
 <a class="nav-link" href="../guide/en/company-security.html">Company security by Git host</a>
 <a class="nav-link" href="../guide/en/large-files.html">Large files (git-annex, S3, NCP, Drive)</a>
+<a class="nav-link" href="../guide/en/hooks-and-prompts.html">Hooks, skills &amp; prompt guide</a>
 <a class="nav-link" href="../guide/en/import-items.html">Import from another tool</a>
 </div>
 <div class="nav-group"><div class="nav-title">How It Works &amp; Reference</div>
@@ -43,17 +44,57 @@
 <a class="nav-link" href="../architecture.html">Architecture (KO)</a>
 <a class="nav-link" href="../diagrams/kag-architecture.html">Interactive diagram (KO)</a>
 <a class="nav-link" href="../reference.html">Reference &amp; connectors (KO)</a>
+<a class="nav-link" href="../impact-report-format.html">Impact report format (KO)</a>
 <a class="nav-link" href="../../CHANGELOG.html">Changelog</a>
 <a class="nav-link" href="CONTRIBUTING.en.html">Contributing guide</a>
-</div></nav><main class="content"><details class="mobile-toc"><summary>이 페이지 목차</summary><div class="mtoc-list"><a class="lvl-2" href="#60-秒で開始-ai-プラグインで使う推奨">60 秒で開始 — AI プラグインで使う（推奨）</a><a class="lvl-2" href="#強み-1-画面からテーブルまでの根拠影響追跡wiki-間リンク">強み 1 · 画面からテーブルまでの根拠・影響追跡・Wiki 間リンク</a><a class="lvl-2" href="#強み-2-間違った方向で一晩溶かさない自己改善ループanc-log">強み 2 · 間違った方向で一晩溶かさない自己改善ループ（`anc log`）</a><a class="lvl-2" href="#他ツールとの比較">他ツールとの比較</a><a class="lvl-2" href="#目的別ガイド">目的別ガイド</a><a class="lvl-2" href="#免責ライセンス">免責・ライセンス</a></div></details><img src="../assets/banner.svg" alt="AnchorWiki: すべての回答に根拠を付ける" width="100%">
+</div></nav><main class="content"><details class="mobile-toc"><summary>이 페이지 목차</summary><div class="mtoc-list"><a class="lvl-2" href="#60-秒で開始-自動インストールアップデートクリーン削除claude-code-codex-antigravity">60 秒で開始 — 自動インストール・アップデート・クリーン削除（Claude Code · Codex · Antigravity）</a><a class="lvl-2" href="#強み-1-画面からテーブルまでの根拠影響追跡wiki-間リンク">強み 1 · 画面からテーブルまでの根拠・影響追跡・Wiki 間リンク</a><a class="lvl-2" href="#強み-2-間違った方向で一晩溶かさない自己改善ループanc-log">強み 2 · 間違った方向で一晩溶かさない自己改善ループ（`anc log`）</a><a class="lvl-2" href="#他ツールとの比較">他ツールとの比較</a><a class="lvl-2" href="#目的別ガイド">目的別ガイド</a><a class="lvl-2" href="#免責ライセンス">免責・ライセンス</a></div></details><img src="../assets/banner.svg" alt="AnchorWiki: すべての回答に根拠を付ける" width="100%">
 <h1 id="anchorwiki">AnchorWiki</h1>
 <blockquote>
 <p><a href="../../overview.html">한국어</a> | <a href="../../en/overview.html">English</a> | <strong>日本語</strong> | <a href="README.zh-CN.html">简体中文</a> | <a href="README.es.html">Español</a> | <a href="README.de.html">Deutsch</a> · <a href="https://ko-itbuddy.github.io/anchorwiki/ja/">ドキュメントサイト</a></p>
 </blockquote>
 <p>AI エージェントは会話がリセット・要約されるたびに昨日の決定を忘れ、似た名前を推測でつなぎ、同じミスで一晩中トークンを消費します。手書きの Wiki はコード変更の翌日から古くなり、クラウド AI コード Wiki には非公開リポジトリを上げにくいのが現実です。</p>
-<p><strong>AnchorWiki</strong> は、<strong>ローカルの静的解析で複数リポジトリのコード・文書・チケット・画面・作業日誌をつなぎ、すべての回答に <code>ファイル:行番号・コミットハッシュ</code> を付ける KAG ナレッジベース</strong>です。サーバーもベクトル DB も追加 API キーも不要で、未確認の項目には <code>미확인</code>（未確認）と記します。</p>
-<h2 id="60-秒で開始-ai-プラグインで使う推奨">60 秒で開始 — AI プラグインで使う（推奨）</h2>
-<p>リポジトリごとに clone する必要はありません。プラグインを一度入れれば、どのフォルダーからでも普段の言葉で質問し、教訓を残せます。</p>
+<p><strong>AnchorWiki</strong> は、<strong>ローカルの静的解析で複数リポジトリのコード・文書・チケット・画面・作業日誌をつなぎ、すべての回答に <code>ファイル:行番号・コミットハッシュ</code> を付けるローカルKAG（知識拡張生成）・ハルシネーション抑制グラウンディング ナレッジベース</strong>です。サーバーもベクトル DB も必須 API キーもありません（オプションの低コスト Jev 分類器は既定で公開 Wiki のみ有効で、個人の非公開 Wiki はユーザーが明示的に許可した場合のみ、社内 Wiki は <code>deny_kbs</code> で最優先ブロックできます）。未確認の項目には <code>미확인</code>（未確認）と記します。</p>
+<h2 id="60-秒で開始-自動インストールアップデートクリーン削除claude-code-codex-antigravity">60 秒で開始 — 自動インストール・アップデート・クリーン削除（Claude Code · Codex · Antigravity）</h2>
+<p>1 行インストールを実行すると <code>anc</code> CLI の導入と同時に、この端末で初期化済みの <strong>Claude Code (<code>claude</code>)、Codex CLI (<code>codex</code>)、Antigravity (<code>agy</code>)</strong> を自動検出し、<strong>15 個のスキル・5 個のフック・サブエージェント・指示文</strong>を一括設定します（Codex は初回に <code>/hooks</code> で 1 回許可し、各 AI ツールを再起動してください）。</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-sh"># macOS / Linux 自動インストール（CLI + Claude Code・Codex・Antigravity プラグイン・スキル・フック自動設定）
+curl -fsSL https://raw.githubusercontent.com/ko-itbuddy/anchorwiki/main/install.sh | sh
+
+# Windows (PowerShell) 自動インストール
+irm https://raw.githubusercontent.com/ko-itbuddy/anchorwiki/main/install.ps1 | iex
+
+# パーサーパッケージを 1 回準備
+anc install parsers --yes
+</code></pre></div>
+<p>導入後は次の 3 コマンドで全 AI ツールのプラグイン・スキル・フックをまとめて管理できます。</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-sh">anc self plugins --yes        # 検出した AI ツール(claude・codex・agy)のプラグイン・スキル・フックを同期
+anc self update               # CLI + 全 AI ツールのプラグイン・フック・Wiki pre-push フックをまとめて更新
+anc self uninstall --dry-run  # 削除対象と保護される Wiki(KB)・作業日誌・GitHub データを事前確認（--yes で削除）
+</code></pre></div>
+<p><strong>AI にそのまま頼む（コピー＆ペースト）</strong></p>
+<table>
+<thead>
+<tr>
+<th>やりたいこと</th>
+<th>AI に送るプロンプト</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>自動インストール・設定</strong></td>
+<td><code>macOS/Linux なら &quot;curl -fsSL https://raw.githubusercontent.com/ko-itbuddy/anchorwiki/main/install.sh | sh&quot;、Windows なら &quot;irm https://raw.githubusercontent.com/ko-itbuddy/anchorwiki/main/install.ps1 | iex&quot; を実行して AnchorWiki と AI ツール(Claude Code, Codex, Antigravity)のプラグイン・スキル・フックを自動設定し、&quot;anc install parsers --yes&quot; と &quot;anc doctor --no-lsp&quot; の結果を教えてください。</code></td>
+</tr>
+<tr>
+<td><strong>アップデート</strong></td>
+<td><code>&quot;anc self update&quot; と &quot;anc doctor --no-lsp&quot; を実行して AnchorWiki と全 AI ツール(Claude Code, Codex, Antigravity)のプラグイン・スキル・フックを最新版に揃え、終了コードと結果を教えてください。</code></td>
+</tr>
+<tr>
+<td><strong>クリーン削除</strong></td>
+<td><code>まず &quot;anc self uninstall --dry-run&quot; で削除対象とそのまま保護される Wiki(KB)・作業日誌・GitHub データを表示し、私が確認してから &quot;anc self uninstall --yes&quot; で削除してください。</code></td>
+</tr>
+</tbody>
+</table>
+<details>
+<summary><b>プラグインのみ手動で個別に導入する場合</b></summary>
 <div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-sh"># Claude Code
 claude plugin marketplace add ko-itbuddy/anchorwiki
 claude plugin install anchorwiki@anchorwiki-marketplace
@@ -65,17 +106,32 @@ codex plugin add anchorwiki@anchorwiki-marketplace
 # Antigravity (agy) / Gemini CLI（展開済みフォルダー）
 agy plugin install &lt;folder&gt;
 gemini extensions install &lt;folder&gt;
-
-# パーサーパッケージを 1 回準備
-anc install parsers --yes
 </code></pre></div>
-<p>詳しくは <a href="../guide/en/install.html#install-as-an-ai-plugin">AI プラグインでインストール（英語）</a> を参照してください。</p>
-<p><strong>1 行 CLI インストール（macOS / Linux）</strong></p>
-<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-sh">curl -fsSL https://raw.githubusercontent.com/ko-itbuddy/anchorwiki/main/install.sh | sh
-</code></pre></div>
-<p>Windows では <code>git clone</code> + <code>uv</code> を利用します。AI にインストールを任せる場合:</p>
-<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-text">https://github.com/ko-itbuddy/anchorwiki を現在のフォルダーに clone し、`uv run scripts/install.py --verify` を実行して検証結果を日本語で教えてください。
-</code></pre></div>
+</details>
+<p>詳しくは <a href="../guide/en/install.html#install-as-an-ai-plugin">インストール・アップデート・削除ガイド（英語）</a> と <a href="../guide/en/hooks-and-prompts.html">フック・スキル・プロンプトガイド（英語）</a> を参照してください。</p>
+<p><strong>2 つの使い方</strong></p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>開き方</th>
+<th>使う場面</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>共同作業セッション</td>
+<td><code>anc claude</code> / <code>anc codex</code> / <code>anc agy</code></td>
+<td>Wiki を作る、直す、レビューするとき</td>
+</tr>
+<tr>
+<td>プラグイン</td>
+<td>作業中のフォルダーで AI ツールをいつもどおり起動</td>
+<td>自分のコードで作業しながら Wiki に質問したり記録したりするとき</td>
+</tr>
+</tbody>
+</table>
+<p>共同作業セッションについては <a href="https://github.com/ko-itbuddy/anchorwiki/blob/main/docs/guide/en/open-ai.md">AnchorWiki フォルダーで AI ツールを開く（英語）</a> を参照してください。</p>
 <details>
 <summary><b>AI なしでショップサンプルを試す（5 分）</b></summary>
 <div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-sh">git clone https://github.com/ko-itbuddy/anchorwiki.git
@@ -89,18 +145,24 @@ uv run scripts/answer.py --kb examples/shop/kb &quot;환불 가능 기간은 어
 <div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-sh">anc answer &quot;check_refund_window 지우면 어디가 깨져?&quot;
 anc answer &quot;orders 테이블 바꾸면 뭐 봐야 해?&quot;
 anc map --follow orders.receiver_name
+anc answer &quot;orders.receiver_name 이 비면 어디서 문제가 돼?&quot;
 anc answer --every-kb &quot;환불 규정이 뭐야?&quot;
 anc link add rule.refund_api team-docs rule.refund_policy --rel refers_to
 </code></pre></div>
 <ul>
-<li><strong>画面 → API → 関数 → DB テーブル:</strong> 各ホップにファイル・行・コミットを固定して追跡します。</li>
-<li><strong>マルチホップ影響（<code>1b</code>）・<code>CRUD</code>・<code>NULL</code> 伝播（<code>1c</code>):</strong> 変更前に影響する画面・API・ジョブ・キューと空値の経路を特定します。</li>
-<li><strong>推測禁止と SHA-256 変更検知（<code>4b</code>):</strong> 似た名前ではつながず、未接続は <code>gap</code> として残します。原本が変わると AI 呼び出し 0 回で旧・新を並べて表示します。</li>
+<li><strong>画面 → API → 関数 → DB テーブル:</strong> 各ホップにファイル・行・コミットを固定して追跡します（ハイブリッド検索／静的グラフ走査）。</li>
+<li><strong>直接の関係と入口（<code>1a</code>）</strong>。最初のホップで直接つながるすべての関係と、対象につながる画面・API・ジョブの入口を表示します。</li>
+<li><strong>マルチホップ影響（<code>1b</code>）・<code>CRUD</code>・<code>NULL</code> 伝播（<code>1c</code>):</strong> 変更前に影響するリポジトリ間影響グラフ（波及範囲: 画面・API・ジョブ・キュー）と空値の経路を特定します。</li>
+<li><strong>影響の可視化</strong>。<code>impact-report</code> スキルと <code>anc mark_diagram</code>、<code>anc mark_screen</code> で影響マップと画面変更を HTML/SVG に描画します。<a href="../impact-report-format.html">影響レポートの形式（韓国語）</a></li>
+<li><strong>v0.9.5 の静的解析の拡充</strong>。Java の Lombok・ラムダ・メソッド参照（<code>Class::method</code>）、独自の <code>NamingStrategy</code>、JPA の <code>cascade</code>・<code>orphanRemoval</code>、インターフェースのない MyBatis XML と <code>SqlSession</code>、Laravel の <code>Facade</code>（<code>getFacadeAccessor</code>）、Python の基底クラスの <code>@property</code> と依存性注入、複数のソースで共有する DB の <code>group</code> に対応します。ルート解析では <code>.tsx</code> のテンプレートリテラル、Spring の <code>profiles.group</code>・<code>include</code>、Express の <code>export namespace</code>、環境変数による <code>baseURL</code> にも対応します。</li>
+<li><strong>推測禁止と SHA-256 変更検知（<code>4b</code>):</strong> 似た名前ではつながず、未接続は <code>gap</code> として残します。原本が変わると AI 呼び出し 0 回で静的ドリフト検知により旧・新を並べて表示します。</li>
 <li><strong>Wiki 間リンク（<code>anc link</code>):</strong> 原文をコピーせず <code>kb.id</code> で <code>refers_to</code> / <code>same_as</code> を管理し、<code>C20_links</code> で <code>same</code>・<code>changed</code>・<code>gone</code>・<code>unchecked</code> を監視します。GitHub・GitLab が混在しても同名衝突は <code>--as</code> で回避できます。</li>
 <li><strong>外部連携とプライバシー:</strong> Figma・Confluence・Jira と連携可能。プログラム本体はコードを外部へ送信せず、AI エージェント利用時のみ各サービスの規約に従います。</li>
+<li><strong>オプションのキーワード分類・自動化（Jev / <code>anc words --auto</code>, 既定オフ）:</strong> 索引・質問・影響追跡・変更検知・点検は API キーなしでローカル完結します。<code>use = &quot;jev&quot;</code>（<code>anc words --ask</code>）と読み取り専用 AI CLI 自動化（<code>auto_cli = &quot;codex&quot; | &quot;agy&quot;</code>, <code>anc words --auto</code>）は既定で <strong>公開（<code>public</code>）Wiki のみ</strong>有効で、個人の非公開 Wiki は保護設定 <code>keyword-chooser.toml</code> で <code>allow_private = true</code> または <code>allow_kbs</code> を明示したときのみ利用でき、<code>deny_kbs</code> が最優先でブロックします（詳細: <a href="../reference.html#%EC%84%A0%ED%83%9D%ED%98%95-%ED%82%A4%EC%9B%8C%EB%93%9C-%EB%B6%84%EB%A5%98%EA%B8%B0-jev">Jev 分類器（韓国語）</a>）。 Jev が有効なら、モデルを呼び出す前に <code>anc words --jev</code> を実行します。社内の TLS 検査環境では <code>ca_file</code> を設定し、<code>anc doctor</code> で接続を確認します。</li>
+<li><strong>分野・除外フィルター、実行ステータス、クリーン削除:</strong> <code>anc query</code> / <code>anc answer</code> で <code>--category</code> / <code>--only</code>・<code>--exclude-category</code>・<code>--exclude-source</code> により範囲を絞り込めます。プラグインフックが <code>SessionStart</code> バナーと <code>anc</code> / <code>kb-*</code> の状態・所要時間を表示し、<code>anc self uninstall --dry-run</code> は Wiki・作業日誌・GitHub データを一切削除しません。</li>
 </ul>
 <h2 id="強み-2-間違った方向で一晩溶かさない自己改善ループanc-log">強み 2 · 間違った方向で一晩溶かさない自己改善ループ（<code>anc log</code>）</h2>
-<p><strong>間違った方向で一晩かけて 10 万トークンを無駄にするより、作業前の 0.5 秒・数百トークンで正しい道を確認するほうが安く確実です。</strong></p>
+<p><strong>間違った方向で一晩かけて 10 万トークンを無駄にするより、作業前に教訓を読んで正しい道を確認するほうが安く確実です。</strong></p>
 <table>
 <thead>
 <tr>
@@ -111,11 +173,11 @@ anc link add rule.refund_api team-docs rule.refund_policy --rel refers_to
 <tbody>
 <tr>
 <td>1. トークン節約のため過去の教訓を読まず着手</td>
-<td>1. 編集前に <code>anc log lessons --files &lt;対象&gt;</code> を <strong>0.5 秒</strong> で実行</td>
+<td>1. 編集前に <code>anc log lessons --files &lt;対象&gt;</code> を実行</td>
 </tr>
 <tr>
 <td>2. 先週と同じ環境・例外の罠を踏む</td>
-<td>2. <strong>対象ファイルに関係する教訓だけ最大 3 行</strong> 注入</td>
+<td>2. <strong>対象ファイルに関係する教訓だけを原文のまま全文</strong> 注入</td>
 </tr>
 <tr>
 <td>3. 誤った仮説で一晩回して手戻り</td>
@@ -123,6 +185,7 @@ anc link add rule.refund_api team-docs rule.refund_policy --rel refers_to
 </tr>
 </tbody>
 </table>
+<p><strong>4 つの CLI の自動取得フック</strong>が、Claude Code、Codex、Antigravity、Gemini CLI に関連する教訓を再投入します。<code>SessionStart</code> はコンテキストの圧縮・クリア後に復元し、新しいプロンプトでは単語で照合し、<code>PreToolUse</code> または <code>BeforeTool</code> は編集前に対象ファイルの教訓を取得します。現在のクローンからプロジェクトの範囲を自動で判断し、1 回につき <strong>最大 50 件・24,000 文字</strong>を表示します。</p>
 <div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-sh">anc log learn &quot;重複 Webhook で二重課金された&quot; &quot;最初に冪等キーを検査する&quot; \
   --project pay --when &quot;決済 Webhook 修正時&quot; --files src/pay/webhook.py
 anc log lessons --files src/pay/webhook.py
@@ -130,7 +193,7 @@ anc log add done &quot;[pay] タイムアウト再試行ルールを整理&quot;
 anc log ask --when 7d
 anc log share &lt;id&gt; --to @team-lessons
 </code></pre></div>
-<p>修正指示や再発した失敗を自動記録し、書いたセッション自身では確定できない独立レビュー・コード変更後の鮮度警告・<code>--corrects</code> 提案を備えています。詳細: <a href="../guide/en/work-log.html">作業日誌と教訓（英語）</a></p>
+<p>修正指示や再発した失敗を自動記録し、書いたセッション自身では確定できない独立レビュー・コード変更後の鮮度警告を備えています。ユーザーが書いた、または確定した教訓は、本人の言葉なしには覆されません（<code>--corrects</code> と <code>--said</code>）。詳細: <a href="../guide/en/work-log.html">作業日誌と教訓（英語）</a></p>
 <h2 id="他ツールとの比較">他ツールとの比較</h2>
 <table>
 <thead>
@@ -185,12 +248,12 @@ anc log share &lt;id&gt; --to @team-lessons
 <td><strong>複数 Git + Figma・Confluence・Jira</strong></td>
 </tr>
 <tr>
-<td><strong>教訓・自己改善</strong></td>
+<td><strong>教訓・自己改善</strong>（エピソード・手続き記憶）</td>
 <td>手動整理</td>
 <td>なし</td>
 <td>なし</td>
 <td>肥大化で高コスト</td>
-<td><strong>ファイル別 3 行呼び出し + 鮮度警告</strong></td>
+<td><strong><code>anc log lessons</code> 該当する教訓を全文表示、未表示の件数も明示＋ドリフト警告</strong></td>
 </tr>
 </tbody>
 </table>
@@ -199,7 +262,7 @@ anc log share &lt;id&gt; --to @team-lessons
 <ol>
 <li><a href="../guide/en/start-a-team-kb.html">チーム KB 開始</a> · 2. <a href="../guide/en/connect-repositories.html">リポジトリ接続・マップ</a> · 3. <a href="../guide/en/fill-gaps.html">ギャップ埋め</a> · 4. <a href="../guide/en/ask.html">質問する</a> · 5. <a href="../guide/en/update.html">変更後の同期</a></li>
 <li><a href="../guide/en/badges.html">バッジの読み方</a> · 7. <a href="../guide/en/import-items.html">他ツールから移行</a> · 8. <a href="../guide/en/one-wiki-or-many.html">分割か統合か</a></li>
-<li><a href="../guide/en/work-log.html">作業日誌と教訓</a> · 10. <a href="../guide/en/company-security.html">Git サービス別セキュリティ</a> · 11. <a href="../guide/en/large-files.html">大容量ファイル (git-annex・S3・NCP・Drive)</a></li>
+<li><a href="../guide/en/work-log.html">作業日誌と教訓</a> · 10. <a href="../guide/en/company-security.html">Git サービス別セキュリティ</a> · 11. <a href="../guide/en/large-files.html">大容量ファイル (git-annex・S3・NCP・Drive)</a> · 12. <a href="../guide/en/hooks-and-prompts.html">フック・スキル・プロンプトガイド（英語）</a></li>
 </ol>
 <details>
 <summary><b>必要環境・言語サーバー・検証範囲</b></summary>
@@ -215,13 +278,13 @@ anc log share &lt;id&gt; --to @team-lessons
 <li><strong>終了コード <code>4</code>:</strong> リモート確認不可で停止しています。接続確認、または初回信頼確認（<a href="../reference.html#%EC%B2%98%EC%9D%8C-%EC%97%AC%EB%8A%94-%ED%8F%B4%EB%8D%94%EC%99%80-%EB%B0%9B%EC%9D%80-kb">参考（韓国語）</a>）。</li>
 <li><strong><code>UnknownIssuer</code>:</strong> 社内プロキシ環境では <code>UV_SYSTEM_CERTS=1</code>、<code>anc install parsers --yes --system-certificates</code>、<code>SSL_CERT_FILE</code> / <code>NODE_EXTRA_CA_CERTS</code> を指定してください。</li>
 <li><strong>Windows PowerShell 文字化け:</strong> <code>[Console]::OutputEncoding = [Text.Encoding]::UTF8</code> を実行します。</li>
-<li><strong>保存形式:</strong> 正本は Git 共有の分割 <code>dumps/*.sql</code> テキストで、検索用 <code>kb.db</code>（SQLite）は各端末で再構築します。原文全体は Git に含めません。</li>
+<li><strong>保存形式:</strong> 正本は Git 共有の分割 <code>dumps/*.sql</code>（<code>sqldump-6</code>, JSON 列ゼロ）テキストで、検索用 <code>kb.db</code>（SQLite）は各端末で再構築します。すべての参照はヘキサゴナル <code>StorePort</code> を経由し、ドメイン・アプリケーション層を変更せずに外部 RDBMS アダプターへ差し替えられます。原文全体は Git に含めません。</li>
 </ul>
 </details>
 <h2 id="免責ライセンス">免責・ライセンス</h2>
 <p>現状有姿で提供されます（<a href="../../SECURITY.html">SECURITY.md</a>）。ライセンスは <strong><a href="https://github.com/ko-itbuddy/anchorwiki/blob/main/LICENSE">Elastic License 2.0</a></strong> です（社内利用・変更・再配布無料、ホスティング提供と Anthropic, PBC および関連会社は有償ライセンスが必要 · <a href="https://github.com/ko-itbuddy/anchorwiki/blob/main/THIRD_PARTY_LICENSES.md">THIRD_PARTY_LICENSES.md</a>）。</p>
 </main><aside class="toc" aria-label="Table of contents"><div class="toc-title">이 페이지 목차</div>
-<a class="lvl-2" href="#60-秒で開始-ai-プラグインで使う推奨">60 秒で開始 — AI プラグインで使う（推奨）</a>
+<a class="lvl-2" href="#60-秒で開始-自動インストールアップデートクリーン削除claude-code-codex-antigravity">60 秒で開始 — 自動インストール・アップデート・クリーン削除（Claude Code · Codex · Antigravity）</a>
 <a class="lvl-2" href="#強み-1-画面からテーブルまでの根拠影響追跡wiki-間リンク">強み 1 · 画面からテーブルまでの根拠・影響追跡・Wiki 間リンク</a>
 <a class="lvl-2" href="#強み-2-間違った方向で一晩溶かさない自己改善ループanc-log">強み 2 · 間違った方向で一晩溶かさない自己改善ループ（`anc log`）</a>
 <a class="lvl-2" href="#他ツールとの比較">他ツールとの比較</a>

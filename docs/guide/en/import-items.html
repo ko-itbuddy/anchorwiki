@@ -36,6 +36,7 @@
 <a class="nav-link" href="one-wiki-or-many.html">One wiki or many</a>
 <a class="nav-link" href="company-security.html">Company security by Git host</a>
 <a class="nav-link" href="large-files.html">Large files (git-annex, S3, NCP, Drive)</a>
+<a class="nav-link" href="hooks-and-prompts.html">Hooks, skills &amp; prompt guide</a>
 <a class="nav-link active" href="import-items.html">Import from another tool</a>
 </div>
 <div class="nav-group"><div class="nav-title">How It Works &amp; Reference</div>
@@ -43,6 +44,7 @@
 <a class="nav-link" href="../../architecture.html">Architecture (KO)</a>
 <a class="nav-link" href="../../diagrams/kag-architecture.html">Interactive diagram (KO)</a>
 <a class="nav-link" href="../../reference.html">Reference &amp; connectors (KO)</a>
+<a class="nav-link" href="../../impact-report-format.html">Impact report format (KO)</a>
 <a class="nav-link" href="../../../CHANGELOG.html">Changelog</a>
 <a class="nav-link" href="../../i18n/CONTRIBUTING.en.html">Contributing guide</a>
 </div></nav><main class="content"><details class="mobile-toc"><summary>On this page</summary><div class="mtoc-list"><a class="lvl-2" href="#1-write-the-file">1. Write the file</a><a class="lvl-2" href="#2-try-it">2. Try it</a><a class="lvl-2" href="#3-store-it">3. Store it</a><a class="lvl-2" href="#4-take-the-reviews-of-the-file">4. Take the reviews of the file</a><a class="lvl-2" href="#what-becomes-confirmed">What becomes confirmed</a><a class="lvl-2" href="#what-is-not-taken-over">What is not taken over</a></div></details><h1 id="take-over-a-knowledge-base-of-another-tool">Take over a knowledge base of another tool</h1>
@@ -133,6 +135,7 @@ def charge(order):
 new: 3 item(s), 2 relation(s); of these 2 only in the imported list
 there already: 0 item(s), 0 relation(s)
 not taken over: 0
+reviews in the file: 2 = 1 that hold and are not taken + 1 that do not hold + 0 not used
 reviews that do not hold: 1
   line 15: method charge: its review lacks by, on, reason, saw
 whole reviews in the file: 1 by backend lead; not taken, so nothing is confirmed. A person can take them in a terminal: uv run scripts/import_items.py ../shop/old-wiki.json --apply --with-reviews --kb ../team-wiki/kb
@@ -143,6 +146,7 @@ whole reviews in the file: 1 by backend lead; not taken, so nothing is confirmed
 uv run scripts/build.py --kb ../team-wiki/kb
 </code></pre></div>
 <p>Exactly what the trial counted is stored, all at once. The same file a second time adds nothing, and an item that is there already is not changed. All of it is <code>미확인</code> (unconfirmed).</p>
+<p>Tables, routes, schemas, databases, and columns with the same identity fields (<code>database</code>/<code>schema</code>/name or <code>method</code>/<code>path</code>) reuse the exact ID drawn by <code>map.py</code>—relations attach to the existing tool node without overwriting it. If an earlier import already created a duplicate, record the relation on the map node with <code>record.py</code> and remove the old duplicate with <code>delete.py --apply</code>.</p>
 <h2 id="4-take-the-reviews-of-the-file">4. Take the reviews of the file</h2>
 <p>To take what was checked over there as confirmed here, run this yourself in a terminal.</p>
 <div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">uv run scripts/import_items.py ../shop/old-wiki.json --apply --with-reviews --kb ../team-wiki/kb
@@ -151,6 +155,9 @@ uv run scripts/build.py --kb ../team-wiki/kb
 <h2 id="what-becomes-confirmed">What becomes confirmed</h2>
 <ul>
 <li>Only what step 4 took. The <code>review</code> needs all five fields, and its <code>saw</code> has to be the same as the code of today. Everything else stays unconfirmed.</li>
+<li>Every review of the file is counted: <code>reviews in the file</code> = those taken (without step 4: those that hold) + those that do not hold + those not used. The last two are listed with why; <code>--all</code> names each line.</li>
+<li>A row that reading the code stored takes no review: it is <code>already certain from the code</code>. A row that has a review or is confirmed here keeps what it has.</li>
+<li>An unconfirmed row that is there already, from an earlier import or written by hand, takes the review in step 4 when it says what the file says and cites the very lines of <code>saw</code>. The row itself is not changed.</li>
 <li>No AI can confirm a function call that came over by reviewing it. When <code>map.py</code> finds the same call in the code, it becomes one that the tool found. Otherwise a person confirms it.</li>
 <li>An item without a line of code says <code>only in the imported list</code> in its summary and always stays unconfirmed.</li>
 <li>A function call is confirmed only when the line it cites shows that call.</li>

@@ -36,6 +36,7 @@
 <a class="nav-link" href="one-wiki-or-many.html">One wiki or many</a>
 <a class="nav-link" href="company-security.html">Company security by Git host</a>
 <a class="nav-link" href="large-files.html">Large files (git-annex, S3, NCP, Drive)</a>
+<a class="nav-link" href="hooks-and-prompts.html">Hooks, skills &amp; prompt guide</a>
 <a class="nav-link" href="import-items.html">Import from another tool</a>
 </div>
 <div class="nav-group"><div class="nav-title">How It Works &amp; Reference</div>
@@ -43,11 +44,12 @@
 <a class="nav-link" href="../../architecture.html">Architecture (KO)</a>
 <a class="nav-link" href="../../diagrams/kag-architecture.html">Interactive diagram (KO)</a>
 <a class="nav-link" href="../../reference.html">Reference &amp; connectors (KO)</a>
+<a class="nav-link" href="../../impact-report-format.html">Impact report format (KO)</a>
 <a class="nav-link" href="../../../CHANGELOG.html">Changelog</a>
 <a class="nav-link" href="../../i18n/CONTRIBUTING.en.html">Contributing guide</a>
 </div></nav><main class="content"><details class="mobile-toc"><summary>On this page</summary><div class="mtoc-list"><a class="lvl-2" href="#install-as-an-ai-plugin">Install as an AI plugin</a><a class="lvl-2" href="#install-with-one-line-cli">Install with one line (CLI)</a><a class="lvl-2" href="#what-changes-on-your-computer">What changes on your computer</a><a class="lvl-2" href="#what-is-checked-and-what-is-not">What is checked, and what is not</a><a class="lvl-2" href="#get-a-new-version">Get a new version</a><a class="lvl-2" href="#uninstall">Uninstall</a></div></details><h1 id="install-ai-plugin-one-line-cli">Install (AI Plugin &amp; One-line CLI)</h1>
 <h2 id="install-as-an-ai-plugin">Install as an AI plugin</h2>
-<p>This is the recommended way to use AnchorWiki. Install the plugin once in your AI agent, and you can ask grounded questions and keep work logs/lessons from any project folder without cloning AnchorWiki into every repo. You need Git and uv (or Python 3.11+ without uv); the first run fetches the parser packages once (~5 MB).</p>
+<p>This is the recommended way to use AnchorWiki. Running the <a href="#install-with-one-line-cli">one-line installer</a> (<code>install.sh</code> on macOS/Linux, <code>install.ps1</code> on Windows) or <code>anc self plugins --yes</code> automatically configures plugins, skills, and hooks for detected <code>claude</code>, <code>codex</code>, and <code>agy</code> homes in one shot—the commands below are only for manual per-CLI installation. Install the plugin once in your AI agent, and you can ask grounded questions and keep work logs/lessons from any project folder without cloning AnchorWiki into every repo. You need Git and uv (or Python 3.11+ without uv); the first run fetches the parser packages once (~5 MB).</p>
 <div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-sh"># Claude Code
 claude plugin marketplace add ko-itbuddy/anchorwiki
 claude plugin install anchorwiki@anchorwiki-marketplace
@@ -70,18 +72,23 @@ anc install parsers --yes
 <li>Refer to a KB by its folder path or its local name from <code>anc peers list</code>.</li>
 <li>Whenever an agent asks for <code>trust</code>, paste the printed command into your own terminal. Only a person approves trust.</li>
 <li>Removing or reinstalling the plugin leaves your knowledge bases and <code>@work</code> log untouched.</li>
+<li>For the 5 automatic hooks, 15 skills, and copy-paste prompts, see <a href="hooks-and-prompts.html">How Hooks &amp; Skills Work — Practical Prompt Guide</a>.</li>
+<li>To make and change wikis, you can <a href="https://github.com/ko-itbuddy/anchorwiki/blob/main/docs/guide/en/open-ai.md">open an AI tool in the folder of AnchorWiki</a>.</li>
 </ul>
 <hr />
 <h2 id="install-with-one-line-cli">Install with one line (CLI)</h2>
 <p>On macOS and Linux, one line installs AnchorWiki, and <code>anc</code> then works in any folder. <a href="https://git-scm.com/">Git</a> and <a href="https://docs.astral.sh/uv/">uv</a> have to be there first. If one is missing, the script says which and stops. It does not install them for you.</p>
 <div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">curl -fsSL https://raw.githubusercontent.com/ko-itbuddy/anchorwiki/main/install.sh | sh
 </code></pre></div>
-<p>You can read <a href="https://github.com/ko-itbuddy/anchorwiki/blob/main/install.sh">install.sh</a> before you run it. To choose a version, end the line with <code>| sh -s -- X.Y.Z</code>. This works from version 0.8.0 on.</p>
+<p>You can read <a href="https://github.com/ko-itbuddy/anchorwiki/blob/main/install.sh">install.sh</a> before you run it. To choose a version, end the line with <code>| sh -s -- X.Y.Z</code>. This works from version 0.8.0 on.
+To install only the CLI and skip automatic plugin setup, set <code>ANCHORWIKI_SKIP_PLUGINS=1</code>; you can sync plugins later with <code>anc self plugins --yes</code>.</p>
 <p>Then ask like this.</p>
 <div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">anc ask &quot;where is the refund period checked?&quot; --kb ../team-wiki/kb
 </code></pre></div>
 <ul>
-<li><strong>Windows:</strong> there is no one-line install yet. Use <code>git clone</code> as in the <a href="../../../en/overview.html#try-it-in-5-minutes">README</a>, then run <code>uv run scripts/anc.py setup</code> in that folder to get <code>anc</code>.</li>
+<li><strong>Windows (PowerShell):</strong> install with one line below. You can read <a href="https://github.com/ko-itbuddy/anchorwiki/blob/main/install.ps1">install.ps1</a> before you run it.<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-powershell">irm https://raw.githubusercontent.com/ko-itbuddy/anchorwiki/main/install.ps1 | iex
+</code></pre></div>
+Or use <code>git clone</code> as in the <a href="../../../en/overview.html#try-it-in-5-minutes">README</a>, then run <code>uv run scripts/anc.py setup</code> in that folder.</li>
 <li><strong>Homebrew and winget:</strong> not there yet. They are planned for later.</li>
 <li><strong>The example knowledge bases:</strong> a program installed this way holds no examples and no tests. To try an example, get <a href="https://github.com/ko-itbuddy/anchorwiki-examples">anchorwiki-examples</a> and follow its README.</li>
 </ul>
@@ -116,9 +123,27 @@ anc install parsers --yes
 <li><strong>What it does not show:</strong> who made it. Both files come from the same place, so whoever can change the release can change both. <code>install.sh</code> comes from the same repository too. In the end you trust this GitHub repository.</li>
 </ul>
 <h2 id="get-a-new-version">Get a new version</h2>
-<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">anc self           # the version, its folder, and whether it updates by itself
-anc self update    # installs a higher version when one is published
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-sh">anc self           # the version, its folder, and whether it updates by itself
+anc self update    # installs a higher version and syncs detected AI plugins/skills/hooks (claude, codex, agy)
+anc self update --no-plugins  # update only the CLI
+anc self plugins --yes  # detect &amp; sync AI tool plugins, instructions, skills, and hooks (--dry-run to preview)
 </code></pre></div>
+<p><code>anc self update</code> updates the CLI and then synchronizes plugins, instructions, skills, and hooks for initialized AI tools (Antigravity, Claude Code, Codex, and existing local Gemini CLI extensions) in both interactive terminals and AI sessions (pass <code>--no-plugins</code> to skip). Only the background daily updater (<code>anc self auto on</code>) leaves a <code>anc self plugins</code> reminder instead of modifying plugin folders. Restart each changed AI tool after syncing plugins so the new instructions load.</p>
+<p><strong>Copy-paste prompts for your AI:</strong></p>
+<ul>
+<li>
+<p>Auto-install &amp; wire: <code>Run install.sh (or install.ps1 on Windows) to auto-configure AnchorWiki plugins, skills, and hooks for Claude Code, Codex, and Antigravity, then run &quot;anc install parsers --yes&quot; and &quot;anc doctor --no-lsp&quot; and report the result.</code></p>
+</li>
+<li>
+<p>Update: <code>Run &quot;anc self update&quot; and &quot;anc doctor --no-lsp&quot; to update AnchorWiki and every detected AI tool's plugins, skills, and hooks to the latest version.</code></p>
+</li>
+<li>
+<p>Clean uninstall (preserves KBs, @work logs, and GitHub repos): <code>Run &quot;anc self uninstall --dry-run&quot; first to show what will be removed and preserved; after I confirm, run &quot;anc self uninstall --yes&quot;.</code></p>
+</li>
+<li>
+<p><strong>Antigravity (<code>agy plugin install</code>):</strong> <code>program/versions/&lt;version&gt;/</code> may contain a <code>.venv</code> symlink that <code>agy</code> refuses. <code>anc self plugins</code> stages a clean copy without <code>.venv</code>, <code>.git</code>, or symlinks before installing. If installing manually, use a fresh release archive or a copy without <code>.venv</code>.</p>
+</li>
+</ul>
 <p>Automatic update is <strong>off</strong>. Only a person can turn it on, in a terminal.</p>
 <div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">anc self auto on
 anc self auto off
@@ -129,13 +154,16 @@ anc self auto off
 <li>It changes nothing while another <code>anc</code> command is running. The new version is used from the next command on. It cannot see a script that was started without <code>anc</code>, but the new version goes into another folder, so the files of that script do not change.</li>
 <li>If the new version does not start, you keep the one you had. The version just before stays, older ones are deleted.</li>
 <li>The next command tells you once what was done, or why it could not be done. <code>anc self</code> shows it again.</li>
-<li>Knowledge bases are not moved or changed. If a new version needs something from you, the <a href="../../../CHANGELOG.html">change log</a> says so (Korean).</li>
+<li>Knowledge bases are not moved or changed. If a new version needs something from you, the <a href="https://github.com/ko-itbuddy/anchorwiki/blob/main/CHANGELOG.md">change log</a> says so (Korean).</li>
 </ul>
 <p>If you installed with <code>git clone</code> or as a plugin, <code>anc self</code> changes nothing. A clone gets new versions with <code>git pull</code>, a plugin through the AI tool.</p>
 <h2 id="uninstall">Uninstall</h2>
-<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">anc self uninstall
+<p><strong>Your knowledge bases (KBs), work logs (<code>@work</code>), and GitHub repositories are never deleted under any flag.</strong></p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-sh">anc self uninstall --dry-run   # preview what will be removed and what stays safe
+anc self uninstall             # remove program, anc command, and AI tool plugins/hooks
+anc self uninstall --all       # also remove cache, language servers, and settings
 </code></pre></div>
-<p>This deletes the program and the command <code>anc</code>. Knowledge bases, settings (<code>~/.config/anchorwiki</code>), temporary files and language servers stay. To delete the language servers as well, run <code>anc uninstall all</code> first. If you made files of your own inside the folder of the program, that version's folder is kept and you are told where it is.</p>
+<p>Pick specific parts with <code>--cache</code>, <code>--lsp</code>, <code>--config</code>, <code>--no-plugins</code>, or <code>--yes</code>. Non-interactive runs require <code>--yes</code>, and active <code>commands.lock</code> prevents removal while printing leftover items and manual cleanup commands. If you made files of your own inside the program folder, that version's folder is kept and you are told where it is.</p>
 </main><aside class="toc" aria-label="Table of contents"><div class="toc-title">On this page</div>
 <a class="lvl-2" href="#install-as-an-ai-plugin">Install as an AI plugin</a>
 <a class="lvl-2" href="#install-with-one-line-cli">Install with one line (CLI)</a>

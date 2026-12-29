@@ -23,7 +23,7 @@
 <a class="nav-link" href="../../overview.html">전체 개요 (README)</a>
 <a class="nav-link" href="install.html">설치 (AI 플러그인 · 한 줄)</a>
 </div>
-<div class="nav-group"><div class="nav-title">차례대로 따라 하기 (1~5단계)</div>
+<div class="nav-group"><div class="nav-title">차례대로 따라 하기 (1-5단계)</div>
 <a class="nav-link" href="start-a-team-kb.html">1. 팀 위키 시작·합류</a>
 <a class="nav-link" href="connect-repositories.html">2. 저장소 연결·지도 그리기</a>
 <a class="nav-link" href="fill-gaps.html">3. 빈 곳 채우기</a>
@@ -36,6 +36,7 @@
 <a class="nav-link" href="one-wiki-or-many.html">프로젝트별 vs 통합 위키</a>
 <a class="nav-link" href="company-security.html">회사·Git 서비스별 보안 설정</a>
 <a class="nav-link" href="large-files.html">대용량 파일 (git-annex·S3·NCP·Drive)</a>
+<a class="nav-link" href="hooks-and-prompts.html">스킬·훅 동작과 프롬프트 가이드</a>
 <a class="nav-link" href="import-items.html">다른 도구에서 옮겨 오기</a>
 </div>
 <div class="nav-group"><div class="nav-title">원리와 상세 설정</div>
@@ -43,9 +44,10 @@
 <a class="nav-link" href="../architecture.html">구조와 저장 원리</a>
 <a class="nav-link" href="../diagrams/kag-architecture.html">대화형 구조 다이어그램</a>
 <a class="nav-link" href="../reference.html">자세한 설정·플러그인·커넥터</a>
+<a class="nav-link" href="../impact-report-format.html">영향 보고서 형식</a>
 <a class="nav-link" href="../grouper.html">묶음 계산 (grouper)</a>
 <a class="nav-link" href="../../CHANGELOG.html">변경 기록 (Changelog)</a>
-</div></nav><main class="content"><nav class="step-bar" aria-label="Guide steps"><a class="step-item done" href="start-a-team-kb.html"><span class="step-num">1</span><span>팀 위키 시작</span></a><a class="step-item done" href="connect-repositories.html"><span class="step-num">2</span><span>저장소·지도</span></a><a class="step-item done" href="fill-gaps.html"><span class="step-num">3</span><span>빈 곳 채우기</span></a><a class="step-item current" href="ask.html"><span class="step-num">4</span><span>물어보기</span></a><a class="step-item " href="update.html"><span class="step-num">5</span><span>바뀐 뒤 맞추기</span></a></nav><details class="mobile-toc"><summary>이 페이지 목차</summary><div class="mtoc-list"><a class="lvl-2" href="#평소-말로-묻기">평소 말로 묻기</a><a class="lvl-2" href="#날짜나-담당으로-묻기">날짜나 담당으로 묻기</a><a class="lvl-2" href="#명령으로-묻기">명령으로 묻기</a><a class="lvl-2" href="#값이-비면-어떻게-되는지-묻기">값이 비면 어떻게 되는지 묻기</a><a class="lvl-2" href="#여러-위키에-한-번에-묻기">여러 위키에 한 번에 묻기</a><a class="lvl-2" href="#화면에서-테이블까지-한-번에-보기">화면에서 테이블까지 한 번에 보기</a><a class="lvl-2" href="#짧게-받거나-빠르게넓게-찾기">짧게 받거나 빠르게·넓게 찾기</a><a class="lvl-2" href="#알아-둘-점">알아 둘 점</a></div></details><div class="visual-card">
+</div></nav><main class="content"><nav class="step-bar" aria-label="Guide steps"><a class="step-item done" href="start-a-team-kb.html"><span class="step-num">1</span><span>팀 위키 시작</span></a><a class="step-item done" href="connect-repositories.html"><span class="step-num">2</span><span>저장소·지도</span></a><a class="step-item done" href="fill-gaps.html"><span class="step-num">3</span><span>빈 곳 채우기</span></a><a class="step-item current" href="ask.html"><span class="step-num">4</span><span>물어보기</span></a><a class="step-item " href="update.html"><span class="step-num">5</span><span>바뀐 뒤 맞추기</span></a></nav><details class="mobile-toc"><summary>이 페이지 목차</summary><div class="mtoc-list"><a class="lvl-2" href="#평소-말로-묻기">평소 말로 묻기</a><a class="lvl-2" href="#날짜나-담당으로-묻기">날짜나 담당으로 묻기</a><a class="lvl-2" href="#명령으로-묻기">명령으로 묻기</a><a class="lvl-2" href="#값이-비면-어떻게-되는지-묻기">값이 비면 어떻게 되는지 묻기</a><a class="lvl-2" href="#여러-위키에-한-번에-묻기">여러 위키에 한 번에 묻기</a><a class="lvl-2" href="#화면에서-테이블까지-한-번에-보기">화면에서 테이블까지 한 번에 보기</a><a class="lvl-2" href="#없다를-확인하기">「없다」를 확인하기</a><a class="lvl-2" href="#짧게-받거나-빠르게넓게-찾기">짧게 받거나 빠르게·넓게 찾기</a><a class="lvl-2" href="#알아-둘-점">알아 둘 점</a></div></details><div class="visual-card">
   <h4>답변 구조와 배지 한눈에 보기</h4>
   <div class="anatomy-grid">
     <div class="anatomy-row"><span class="badge badge-tool">1</span><div><strong>핵심 결과:</strong> 근거 사실·관계 경로 건수 요약</div></div>
@@ -110,7 +112,7 @@
 </tr>
 <tr>
 <td>1a. 물은 이름의 관계</td>
-<td>질문에 테이블이나 함수의 정확한 이름이 있을 때만 나옵니다. 그 이름과 바로 이어진 관계를 하나도 빼지 않고 한 줄에 하나씩 보여 줍니다</td>
+<td>질문에 테이블이나 함수의 정확한 이름이 있을 때 나옵니다. 그 이름과 직접 이어진 첫 단계 관계를 모두 보여 주고, 그쪽으로 들어오는 진입점도 화면·API·작업별로 표시합니다</td>
 </tr>
 <tr>
 <td>1b. 지우거나 바꾸면 깨질 수 있는 곳</td>
@@ -138,7 +140,7 @@
 </tr>
 <tr>
 <td>4b. 바뀐 원본</td>
-<td>기록한 뒤 원본이 바뀐 근거. 바뀐 것이 있을 때만 나옵니다</td>
+<td>기록한 뒤 원본이 바뀐 근거(허용되지 않은 새 개인정보가 있으면 현재 원문을 빼고 파일·줄·종류만 표시). 바뀐 것이 있을 때만 나옵니다</td>
 </tr>
 <tr>
 <td>4d. 확인하지 못한 원본</td>
@@ -167,6 +169,8 @@
 <li><code>30개 중 28개, 2개는 원본이 바뀜</code>이면 28개만 지금 믿을 수 있습니다. <code>--include-stale</code>을 붙이면 바뀐 것도 표시와 함께 나옵니다.</li>
 <li><code>order</code>처럼 평소에 쓰는 낱말이 이름이면 <code>order 테이블</code>처럼 종류를 붙이거나 이름만 적습니다.</li>
 </ul>
+<p>일부 문서가 온전히 저장되지 않았으면 답에 문서 수를 표시합니다. 이름이 가려졌거나 파일 이름 규칙으로 건너뛴 문서도 서로 다른 문서로 셉니다. 구형 DB를 처음 복사할 때 나온 경고도 표시합니다.</p>
+<p>영향을 한눈에 보려면 <code>impact-report</code> 스킬에 영향 지도와 전후 화면 보고서를 요청하세요. <code>mark_diagram.py</code>와 <code>mark_screen.py</code>는 보고서 데이터를 HTML로 그립니다. <a href="../impact-report-format.html">영향 보고서 형식</a></p>
 <h2 id="값이-비면-어떻게-되는지-묻기">값이 비면 어떻게 되는지 묻기</h2>
 <p>열 하나를 골라 그 값이 비었을 때(NULL) 어떻게 되는지, 애초에 빌 수 있는지 묻습니다. 열은 <code>테이블.열</code>로 적습니다.</p>
 <div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">anc answer --kb ../team-wiki/kb &quot;orders.receiver_name 이 비면 어디서 문제가 돼?&quot;
@@ -196,6 +200,10 @@ anc answer --kb ../team-wiki/kb &quot;score.receiver_name 이 비어 있을 수 
   fn.api/src/main/java/bookshop/OrderStore.java::OrderStore.save -creates-&gt; table.api/bookshop/orders  [tool-checked] api:src/main/java/bookshop/OrderStore.java:14
 </code></pre></div>
 <p>화면의 <code>placeOrder</code>가 <code>orders</code> 테이블에 행을 넣습니다(<code>creates</code>). 줄마다 끝에 근거 위치가 있습니다. <code>fn.</code>은 함수, <code>route.</code>는 서버가 받는 API, <code>table.</code>은 테이블입니다. 이름이 같은 함수가 여럿이면 이름 대신 답의 근거 명세표 둘째 열(ID)에 나온 값(<code>fn.web/src/api.ts::placeOrder</code>)을 넣으세요.</p>
+<p>함수 이름 대신 시안 화면의 제목을 넣어도 됩니다(<code>--touched-by &quot;주문 상세&quot;</code>). 그 화면을 그리는 코드에서 출발해 시안, 화면 코드, API, 테이블이 한 줄로 나옵니다. 이어진 코드가 없으면 그렇다고 알려 줍니다.</p>
+<h2 id="없다를-확인하기">「없다」를 확인하기</h2>
+<p>이름이나 값 하나를 등록된 원본 전체에서 끝까지 찾습니다. 명령은 <code>anc search_originals --kb &lt;위키&gt; &quot;&lt;이름이나 값&gt;&quot;</code>입니다.</p>
+<p>찾은 곳은 위키가 이미 아는 곳과 아직 모르는 곳으로 나뉘고, 저장소마다 몇 개 파일을 읽었는지와 읽지 못한 파일이 함께 나옵니다. 저장소마다 위키의 항목이 가리키는 글이 검색에도 잡히는지 먼저 확인합니다. 잡히지 않으면 찾는 방법이 틀린 것이라 <code>FAIL</code>로 끝납니다. 읽지 못한 것이 있거나 확인할 항목이 없는 저장소가 있으면 「없다」고 하지 않습니다.</p>
 <h2 id="짧게-받거나-빠르게넓게-찾기">짧게 받거나 빠르게·넓게 찾기</h2>
 <p>기본 답은 가장 잘 맞는 5행 발췌를 먼저 보여 주고 최대 20행까지 냅니다. 모든 행을 보려면 <code>--all-rows</code>를 붙이세요. AI 에이전트에 넘기는 글자 수(토큰)를 줄이려면 <code>--max-bytes 4000</code>처럼 상한을 줍니다. 최소 값은 <code>3000</code>바이트이며, <code>--format json</code>과는 함께 쓸 수 없습니다(JSON은 중간을 자르지 않기 때문입니다).</p>
 <div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">anc query --kb ../team-wiki/kb --quick &quot;환불&quot;
@@ -203,7 +211,10 @@ anc answer --kb ../team-wiki/kb &quot;score.receiver_name 이 비어 있을 수 
 <ul>
 <li><code>--quick</code>: 질문의 낱말과 위키 단어 사전을 써서 관련 위치만 빠르게 뽑습니다.</li>
 <li><code>--global</code>: <code>kb.toml</code>에 <code>grouper</code>를 설정하고 묶음을 계산해 둔 위키에서는 <code>anc query --kb &lt;폴더&gt; --global &quot;환불&quot;</code>로 묶음까지 함께 찾아 넓은 주제를 훑습니다. 자세한 옵션은 <a href="../reference.html#%EB%84%93%EC%9D%80-%EC%A3%BC%EC%A0%9C%EB%A1%9C-%EC%B0%BE%EA%B8%B0">자세한 설정과 규격</a>에 있습니다.</li>
+<li><strong>분야·제외 필터 (0.9.1):</strong> <code>--category</code>(<code>--only</code>)로 상위 분류(<code>code</code>, <code>doc</code>, <code>db</code>, <code>design</code>, <code>ticket</code>, <code>decision</code>, <code>log</code>)를 고르고, <code>--exclude-category</code>·<code>--exclude-source</code>로 불필요한 범위를 빼서 출력과 토큰을 줄입니다. <code>--quick</code>·<code>--global</code>과 함께 쓸 수 있으며, 여러 위키에 물을 때 해당 분류가 없는 위키는 오류 대신 0건으로 건너뜁니다.</li>
 </ul>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-sh">anc query --kb ../team-wiki/kb --category code,decision --exclude-category log &quot;환불&quot;
+</code></pre></div>
 <h2 id="알아-둘-점">알아 둘 점</h2>
 <ul>
 <li><strong>답이 없는 질문에도 가까운 내용이 나옵니다.</strong> 쇼핑몰 예제에 없는 &quot;쿠폰 유효기간 정책&quot;을 물으면 쿠폰과 환불에 관한 근거가 여러 건 나옵니다. 원문 발췌에 정말 답이 있는지 보고, 읽기 어려우면 개발자에게 물어보세요.</li>
@@ -219,6 +230,7 @@ anc answer --kb ../team-wiki/kb &quot;score.receiver_name 이 비어 있을 수 
 <a class="lvl-2" href="#값이-비면-어떻게-되는지-묻기">값이 비면 어떻게 되는지 묻기</a>
 <a class="lvl-2" href="#여러-위키에-한-번에-묻기">여러 위키에 한 번에 묻기</a>
 <a class="lvl-2" href="#화면에서-테이블까지-한-번에-보기">화면에서 테이블까지 한 번에 보기</a>
+<a class="lvl-2" href="#없다를-확인하기">「없다」를 확인하기</a>
 <a class="lvl-2" href="#짧게-받거나-빠르게넓게-찾기">짧게 받거나 빠르게·넓게 찾기</a>
 <a class="lvl-2" href="#알아-둘-점">알아 둘 점</a></aside></div>
   <footer class="site-footer">

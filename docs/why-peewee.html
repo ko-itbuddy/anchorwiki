@@ -23,7 +23,7 @@
 <a class="nav-link" href="../overview.html">전체 개요 (README)</a>
 <a class="nav-link" href="guide/install.html">설치 (AI 플러그인 · 한 줄)</a>
 </div>
-<div class="nav-group"><div class="nav-title">차례대로 따라 하기 (1~5단계)</div>
+<div class="nav-group"><div class="nav-title">차례대로 따라 하기 (1-5단계)</div>
 <a class="nav-link" href="guide/start-a-team-kb.html">1. 팀 위키 시작·합류</a>
 <a class="nav-link" href="guide/connect-repositories.html">2. 저장소 연결·지도 그리기</a>
 <a class="nav-link" href="guide/fill-gaps.html">3. 빈 곳 채우기</a>
@@ -36,6 +36,7 @@
 <a class="nav-link" href="guide/one-wiki-or-many.html">프로젝트별 vs 통합 위키</a>
 <a class="nav-link" href="guide/company-security.html">회사·Git 서비스별 보안 설정</a>
 <a class="nav-link" href="guide/large-files.html">대용량 파일 (git-annex·S3·NCP·Drive)</a>
+<a class="nav-link" href="guide/hooks-and-prompts.html">스킬·훅 동작과 프롬프트 가이드</a>
 <a class="nav-link" href="guide/import-items.html">다른 도구에서 옮겨 오기</a>
 </div>
 <div class="nav-group"><div class="nav-title">원리와 상세 설정</div>
@@ -43,6 +44,7 @@
 <a class="nav-link" href="architecture.html">구조와 저장 원리</a>
 <a class="nav-link" href="diagrams/kag-architecture.html">대화형 구조 다이어그램</a>
 <a class="nav-link" href="reference.html">자세한 설정·플러그인·커넥터</a>
+<a class="nav-link" href="impact-report-format.html">영향 보고서 형식</a>
 <a class="nav-link" href="grouper.html">묶음 계산 (grouper)</a>
 <a class="nav-link" href="../CHANGELOG.html">변경 기록 (Changelog)</a>
 </div></nav><main class="content"><details class="mobile-toc"><summary>이 페이지 목차</summary><div class="mtoc-list"><a class="lvl-2" href="#코드를-고칠-때">코드를 고칠 때</a><a class="lvl-2" href="#필요한-것">필요한 것</a><a class="lvl-2" href="#비교한-결과">비교한 결과</a><a class="lvl-2" href="#다른-것을-고르지-않은-이유">다른 것을 고르지 않은 이유</a><a class="lvl-2" href="#peewee를-써서-생기는-부담">Peewee를 써서 생기는 부담</a><a class="lvl-2" href="#다시-따져-볼-때">다시 따져 볼 때</a><a class="lvl-2" href="#다른-라이브러리로-바꾸는-방법">다른 라이브러리로 바꾸는 방법</a></div></details><h1 id="sqlite를-peewee로-다루는-이유">SQLite를 Peewee로 다루는 이유</h1>
@@ -213,7 +215,7 @@
 <div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code>uv run python -m unittest discover -s tests -p &quot;test_rows_contract.py&quot;
 </code></pre></div>
 <ol start="6">
-<li>PR을 올리기 전에 전체 시험을 돌린다. 방법은 <a href="../CONTRIBUTING.html">기여 안내</a>에 있다.</li>
+<li>PR을 올리기 전에 바꾼 기능의 시험과 <code>tests/ready_for_pr.py</code>를 돌린다(전체 시험과 부하·속도 벤치마크는 릴리스 직전에만 돌린다). 방법은 <a href="../CONTRIBUTING.html">기여 안내</a>에 있다.</li>
 </ol>
 <p>AnchorWiki의 원본은 git에 저장하는 <code>dumps/*.sql</code> 파일이고 SQLite 데이터베이스는 그 파일에서 만든다. 파일의 모양은 Peewee가 아니라 AnchorWiki가 정한다. 그래서 라이브러리를 바꿔도 같은 자료는 바이트까지 같은 파일로 저장되어야 한다. <code>tests/test_codec_contract.py</code>가 이것을 확인한다.</p>
 </main><aside class="toc" aria-label="Table of contents"><div class="toc-title">이 페이지 목차</div>

@@ -23,7 +23,7 @@
 <a class="nav-link" href="../../overview.html">전체 개요 (README)</a>
 <a class="nav-link" href="install.html">설치 (AI 플러그인 · 한 줄)</a>
 </div>
-<div class="nav-group"><div class="nav-title">차례대로 따라 하기 (1~5단계)</div>
+<div class="nav-group"><div class="nav-title">차례대로 따라 하기 (1-5단계)</div>
 <a class="nav-link" href="start-a-team-kb.html">1. 팀 위키 시작·합류</a>
 <a class="nav-link" href="connect-repositories.html">2. 저장소 연결·지도 그리기</a>
 <a class="nav-link active" href="fill-gaps.html">3. 빈 곳 채우기</a>
@@ -36,6 +36,7 @@
 <a class="nav-link" href="one-wiki-or-many.html">프로젝트별 vs 통합 위키</a>
 <a class="nav-link" href="company-security.html">회사·Git 서비스별 보안 설정</a>
 <a class="nav-link" href="large-files.html">대용량 파일 (git-annex·S3·NCP·Drive)</a>
+<a class="nav-link" href="hooks-and-prompts.html">스킬·훅 동작과 프롬프트 가이드</a>
 <a class="nav-link" href="import-items.html">다른 도구에서 옮겨 오기</a>
 </div>
 <div class="nav-group"><div class="nav-title">원리와 상세 설정</div>
@@ -43,6 +44,7 @@
 <a class="nav-link" href="../architecture.html">구조와 저장 원리</a>
 <a class="nav-link" href="../diagrams/kag-architecture.html">대화형 구조 다이어그램</a>
 <a class="nav-link" href="../reference.html">자세한 설정·플러그인·커넥터</a>
+<a class="nav-link" href="../impact-report-format.html">영향 보고서 형식</a>
 <a class="nav-link" href="../grouper.html">묶음 계산 (grouper)</a>
 <a class="nav-link" href="../../CHANGELOG.html">변경 기록 (Changelog)</a>
 </div></nav><main class="content"><nav class="step-bar" aria-label="Guide steps"><a class="step-item done" href="start-a-team-kb.html"><span class="step-num">1</span><span>팀 위키 시작</span></a><a class="step-item done" href="connect-repositories.html"><span class="step-num">2</span><span>저장소·지도</span></a><a class="step-item current" href="fill-gaps.html"><span class="step-num">3</span><span>빈 곳 채우기</span></a><a class="step-item " href="ask.html"><span class="step-num">4</span><span>물어보기</span></a><a class="step-item " href="update.html"><span class="step-num">5</span><span>바뀐 뒤 맞추기</span></a></nav><details class="mobile-toc"><summary>이 페이지 목차</summary><div class="mtoc-list"><a class="lvl-2" href="#1-맡기기">1. 맡기기</a><a class="lvl-2" href="#2-결과-보기">2. 결과 보기</a><a class="lvl-2" href="#3-사람이-확인하기">3. 사람이 확인하기</a><a class="lvl-2" href="#얼마나-믿을-수-있나">얼마나 믿을 수 있나</a></div></details><h1 id="빈-곳-채우기">빈 곳 채우기</h1>
@@ -58,7 +60,7 @@
 <li>남은 곳만 하나씩 받아 코드를 읽고 답을 적습니다. 근거가 모자라면 적지 않고 비워 둡니다.</li>
 <li>다른 에이전트가 그 답이 틀렸다는 근거를 찾아봅니다. 찾지 못한 답만 확정합니다.</li>
 </ol>
-<p>Claude Code(Sonnet)로 실행했을 때 서점 예제의 빈 곳 2개는 약 3분 20초에 0.65~0.97달러, 빈 곳 60개는 12분에 2.43달러가 들었습니다. 한두 번 재어 본 값입니다.</p>
+<p>Claude Code(Sonnet)로 실행했을 때 서점 예제의 빈 곳 2개는 약 3분 20초에 0.65-0.97달러, 빈 곳 60개는 12분에 2.43달러가 들었습니다. 한두 번 재어 본 값입니다.</p>
 <p>서점 예제에서는 빈 곳 2개를 모두 채웠습니다. 실행할 때마다 결과가 조금 다를 수 있습니다. 채우지 못한 곳은 <a href="#3-%EC%82%AC%EB%9E%8C%EC%9D%B4-%ED%99%95%EC%9D%B8%ED%95%98%EA%B8%B0">사람이 알려 주면 됩니다</a>.</p>
 <table>
 <thead>
@@ -79,6 +81,7 @@
 </tbody>
 </table>
 <p>이 둘이 정해지자 화면의 요청 2개가 서버와 이어지고, 서버 함수 2개가 테이블과 이어졌습니다. 연결을 그은 것은 도구입니다. AI는 <code>/api</code>가 어느 서버인지, DB가 어느 스키마인지만 정했습니다.</p>
+<p>근거로 인용한 코드 줄에 소스 안의 새 테이블 이름이나 HTTP 메서드와 경로가 적혀 있으면, <code>record.py</code>에 <code>--gap GAP_ID</code>와 <code>--name NAME</code>을 주어 그 항목으로 빈 곳을 채울 수 있습니다. 답을 여러 건 모아 둔 경우 <code>--gaps-file FILE</code>과 <code>--dry-run</code>을 함께 주면 저장 전에 답을 검사하고 건수를 보여 줍니다.</p>
 <h2 id="2-결과-보기">2. 결과 보기</h2>
 <div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">uv run scripts/update.py --kb ../team-wiki/kb
 uv run scripts/map.py --kb ../team-wiki/kb --status
@@ -103,9 +106,10 @@ uv run scripts/map.py --kb ../team-wiki/kb --status
 uv run scripts/promote.py &quot;node:bind.web//api&quot; --kb ../team-wiki/kb
 </code></pre></div>
 <p>틀렸으면 <code>pass</code> 대신 <code>refuted</code>를 적습니다. 그러면 그 주소로 이은 연결이 바로 답에서 빠지고, 주소는 다시 빈 곳이 됩니다. 이때는 <code>promote.py</code> 대신 <code>update.py</code>를 실행해 지도를 다시 그립니다.</p>
-<p>AI가 쓴 항목을 그 AI 세션이 검토까지 기록하면 <code>review.py</code>와 <code>promote.py</code>가 한 줄로 알려 줍니다. 막지는 않습니다. <code>kb-reviewer</code> 같은 도우미가 판정했다면 그대로 두어도 됩니다. 이 표시는 도구가 알려 준 세션 번호를 비교한 참고일 뿐이고, 무엇의 증거도 아닙니다. 형식이 <code>sqldump-5</code>인 위키에서만 나옵니다.</p>
+<p>AI가 쓴 항목을 그 AI 세션이 검토까지 기록하면 <code>review.py</code>와 <code>promote.py</code>가 한 줄로 알려 줍니다. 막지는 않습니다. <code>kb-reviewer</code> 같은 도우미가 판정했다면 그대로 두어도 됩니다. 이 표시는 도구가 알려 준 세션 번호를 비교한 참고일 뿐이고, 무엇의 증거도 아닙니다. 형식이 <code>sqldump-5</code>나 <code>sqldump-6</code>인 위키에서만 나옵니다.</p>
 <p>확인한 사람의 이름은 저장되지 않습니다. 사람이 확인했다는 것과 이유, 시각만 남습니다. 누가 했는지는 <code>team-wiki</code>의 커밋에서 볼 수 있습니다.</p>
 <p>다음 두 경우는 AI의 검토만으로 확정되지 않아 사람의 확인이 꼭 있어야 합니다. 같은 주소를 두 서버가 똑같이 받을 수 있을 때, 그리고 고른 서버가 그 주소의 요청 중 일부만 받을 수 있을 때입니다. 주소에 <code>https://api.example.org</code> 같은 호스트가 있으면, 그 서버의 설정에 이 호스트가 적혀 있거나 사람이 확인해야 확정됩니다.</p>
+<p><code>promote.py</code>에 행 키를 여러 개 주거나 <code>--all-passed</code>로 아직 확정되지 않은 검토 통과 행을 한꺼번에 확정할 수 있습니다. <code>--dry-run</code>은 확정할 행과 거절 사유를 쓰기 전에 보여 줍니다. 사람이 반박한 행에는 일반적인 검토 미통과 안내보다 반박 사유를 먼저 표시합니다. 인자 시그니처가 추가되어도 기존 검토는 유지됩니다.</p>
 <h2 id="얼마나-믿을-수-있나">얼마나 믿을 수 있나</h2>
 <p>시험 결과는 <a href="../../overview.html#%EC%96%B4%EB%94%94%EA%B9%8C%EC%A7%80-%ED%99%95%EC%9D%B8%ED%96%88%EB%82%98">README</a>에 있습니다. 중요한 결정에 쓸 연결이라면 근거 줄을 직접 열어 보세요.</p>
 <p>채운 뒤에는 <a href="update.html#%ED%8C%80%EC%97%90-%EB%82%98%EB%88%84%EA%B8%B0">바뀐 뒤에 맞추기</a>처럼 커밋하고 올려야 팀원에게도 보입니다.</p>

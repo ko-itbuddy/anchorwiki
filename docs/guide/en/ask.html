@@ -36,6 +36,7 @@
 <a class="nav-link" href="one-wiki-or-many.html">One wiki or many</a>
 <a class="nav-link" href="company-security.html">Company security by Git host</a>
 <a class="nav-link" href="large-files.html">Large files (git-annex, S3, NCP, Drive)</a>
+<a class="nav-link" href="hooks-and-prompts.html">Hooks, skills &amp; prompt guide</a>
 <a class="nav-link" href="import-items.html">Import from another tool</a>
 </div>
 <div class="nav-group"><div class="nav-title">How It Works &amp; Reference</div>
@@ -43,9 +44,10 @@
 <a class="nav-link" href="../../architecture.html">Architecture (KO)</a>
 <a class="nav-link" href="../../diagrams/kag-architecture.html">Interactive diagram (KO)</a>
 <a class="nav-link" href="../../reference.html">Reference &amp; connectors (KO)</a>
+<a class="nav-link" href="../../impact-report-format.html">Impact report format (KO)</a>
 <a class="nav-link" href="../../../CHANGELOG.html">Changelog</a>
 <a class="nav-link" href="../../i18n/CONTRIBUTING.en.html">Contributing guide</a>
-</div></nav><main class="content"><nav class="step-bar" aria-label="Guide steps"><a class="step-item done" href="start-a-team-kb.html"><span class="step-num">1</span><span>Start KB</span></a><a class="step-item done" href="connect-repositories.html"><span class="step-num">2</span><span>Repos &amp; Map</span></a><a class="step-item done" href="fill-gaps.html"><span class="step-num">3</span><span>Fill Gaps</span></a><a class="step-item current" href="ask.html"><span class="step-num">4</span><span>Ask &amp; Impact</span></a><a class="step-item " href="update.html"><span class="step-num">5</span><span>Catch Up</span></a></nav><details class="mobile-toc"><summary>On this page</summary><div class="mtoc-list"><a class="lvl-2" href="#ask-in-everyday-language">Ask in everyday language</a><a class="lvl-2" href="#ask-by-date-or-by-who-decided">Ask by date or by who decided</a><a class="lvl-2" href="#ask-with-a-command">Ask with a command</a><a class="lvl-2" href="#ask-what-becomes-of-an-empty-value">Ask what becomes of an empty value</a><a class="lvl-2" href="#ask-several-wikis-at-once">Ask several wikis at once</a><a class="lvl-2" href="#see-from-screen-to-table-at-once">See from screen to table at once</a><a class="lvl-2" href="#short-answers-fast-search-and-wide-topics">Short answers, fast search and wide topics</a><a class="lvl-2" href="#things-to-know">Things to know</a></div></details><div class="visual-card">
+</div></nav><main class="content"><nav class="step-bar" aria-label="Guide steps"><a class="step-item done" href="start-a-team-kb.html"><span class="step-num">1</span><span>Start KB</span></a><a class="step-item done" href="connect-repositories.html"><span class="step-num">2</span><span>Repos &amp; Map</span></a><a class="step-item done" href="fill-gaps.html"><span class="step-num">3</span><span>Fill Gaps</span></a><a class="step-item current" href="ask.html"><span class="step-num">4</span><span>Ask &amp; Impact</span></a><a class="step-item " href="update.html"><span class="step-num">5</span><span>Catch Up</span></a></nav><details class="mobile-toc"><summary>On this page</summary><div class="mtoc-list"><a class="lvl-2" href="#ask-in-everyday-language">Ask in everyday language</a><a class="lvl-2" href="#ask-by-date-or-by-who-decided">Ask by date or by who decided</a><a class="lvl-2" href="#ask-with-a-command">Ask with a command</a><a class="lvl-2" href="#ask-what-becomes-of-an-empty-value">Ask what becomes of an empty value</a><a class="lvl-2" href="#ask-several-wikis-at-once">Ask several wikis at once</a><a class="lvl-2" href="#see-from-screen-to-table-at-once">See from screen to table at once</a><a class="lvl-2" href="#check-that-there-is-none">Check that there is none</a><a class="lvl-2" href="#short-answers-fast-search-and-wide-topics">Short answers, fast search and wide topics</a><a class="lvl-2" href="#things-to-know">Things to know</a></div></details><div class="visual-card">
   <h4>Answer Anatomy &amp; Badges at a Glance</h4>
   <div class="anatomy-grid">
     <div class="anatomy-row"><span class="badge badge-tool">1</span><div><strong>Key results:</strong> count of matched facts and edges</div></div>
@@ -111,7 +113,7 @@ Only what the planning team decided, please.
 </tr>
 <tr>
 <td><code>1a. 물은 이름의 관계</code> (relations of the name)</td>
-<td>Appears only when the question has the exact name of a table or function. Every direct relation of it, one on a line, none left out</td>
+<td>Appears when the question has the exact name of a table or function. Lists all first-hop direct relations and shows incoming entry points by screen, API, and job</td>
 </tr>
 <tr>
 <td><code>1b. 지우거나 바꾸면 깨질 수 있는 곳</code> (what may break)</td>
@@ -139,7 +141,7 @@ Only what the planning team decided, please.
 </tr>
 <tr>
 <td><code>4b. 바뀐 원본</code> (changed originals)</td>
-<td>Evidence whose original changed after it was recorded. Appears only when something changed</td>
+<td>Evidence whose original changed after it was recorded (omits current text and notes only file, line and kind when unallowed new personal data was added). Appears only when something changed</td>
 </tr>
 <tr>
 <td><code>4d. 확인하지 못한 원본</code> (could not be checked)</td>
@@ -168,6 +170,8 @@ Only what the planning team decided, please.
 <li><code>30개 중 28개, 2개는 원본이 바뀜</code> means that 28 of 30 hold now and that the original of 2 has changed. <code>--include-stale</code> lists those too, marked.</li>
 <li>If the name is an everyday word such as <code>order</code>, add its type (<code>the order table</code>) or ask with the name alone.</li>
 </ul>
+<p>When documents were not stored in full, the answer reports how many. It counts distinct documents even when their names are masked or a filename rule excluded them. The answer also shows the warning from the first copy of a legacy database.</p>
+<p>Ask the <code>impact-report</code> skill for an impact map and a before/after screen report. <code>mark_diagram.py</code> and <code>mark_screen.py</code> render the report data as HTML. <a href="../../impact-report-format.html">Impact report format</a></p>
 <h2 id="ask-what-becomes-of-an-empty-value">Ask what becomes of an empty value</h2>
 <p>Pick one column and ask what becomes of its value when it is empty (NULL), or whether it can be empty at all. Write the column as <code>table.column</code>.</p>
 <div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">anc answer --kb ../team-wiki/kb &quot;what if orders.receiver_name is empty?&quot;
@@ -197,6 +201,10 @@ anc answer --kb ../team-wiki/kb &quot;can score.receiver_name be null?&quot;
   fn.api/src/main/java/bookshop/OrderStore.java::OrderStore.save -creates-&gt; table.api/bookshop/orders  [tool-checked] api:src/main/java/bookshop/OrderStore.java:14
 </code></pre></div>
 <p>The screen's <code>placeOrder</code> adds rows to the <code>orders</code> table (<code>creates</code>). Each line ends with the location of its evidence. <code>fn.</code> is a function, <code>route.</code> is an API the server receives, and <code>table.</code> is a table. If several functions have the same name, give the value from the second column (ID) of the answer's evidence table (<code>fn.web/src/api.ts::placeOrder</code>) instead of the name.</p>
+<p>The title of a design screen works in place of a function name (<code>--touched-by &quot;Order detail&quot;</code>). The path then starts at the code that draws that screen and shows design, screen code, API and table in one line. When no code is linked to the screen, it says so.</p>
+<h2 id="check-that-there-is-none">Check that there is none</h2>
+<p>Search one name or value to the end through all registered originals. The command is <code>anc search_originals --kb &lt;wiki&gt; &quot;&lt;name or value&gt;&quot;</code>.</p>
+<p>The places found are split into those the wiki already points at and those it does not know yet, with the number of files read in each source and the files that could not be read. In each source the search first has to find words that a row of the wiki points at. If it does not, the way of searching is wrong and the command ends with <code>FAIL</code>. It does not say &quot;there is none&quot; while something was not read or a source has no row to check with.</p>
 <h2 id="short-answers-fast-search-and-wide-topics">Short answers, fast search and wide topics</h2>
 <p>By default, an answer shows the top 5 excerpts first and lists up to 20 rows. Add <code>--all-rows</code> to see every row. To cap the size sent to an AI agent and save tokens, pass <code>--max-bytes 4000</code>. The minimum is <code>3000</code> bytes, and it cannot be combined with <code>--format json</code> because JSON output is never truncated.</p>
 <div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">anc query --kb ../team-wiki/kb --quick &quot;환불&quot;
@@ -204,7 +212,10 @@ anc answer --kb ../team-wiki/kb &quot;can score.receiver_name be null?&quot;
 <ul>
 <li><code>--quick</code>: uses the words in the question and the wiki's word tables to return matching places quickly.</li>
 <li><code>--global</code>: on a wiki where <code>grouper</code> is configured in <code>kb.toml</code> and groups are calculated, <code>anc query --kb &lt;dir&gt; --global &quot;환불&quot;</code> also searches calculated clusters for wide topics. Details are in <a href="../../reference.html#%EB%84%93%EC%9D%80-%EC%A3%BC%EC%A0%9C%EB%A1%9C-%EC%B0%BE%EA%B8%B0">Detailed settings and specifications</a> (Korean).</li>
+<li><strong>Category &amp; exclusion filters (0.9.1):</strong> narrow searches with <code>--category</code> / <code>--only</code> (<code>code</code>, <code>doc</code>, <code>db</code>, <code>design</code>, <code>ticket</code>, <code>decision</code>, <code>log</code>) and drop noisy scopes with <code>--exclude-category</code> or <code>--exclude-source</code>. Works with <code>--quick</code>, <code>--global</code>, and multi-KB queries (KBs lacking a category are skipped cleanly with 0 matches instead of failing).</li>
 </ul>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-sh">anc query --kb ../team-wiki/kb --category code,decision --exclude-category log &quot;환불&quot;
+</code></pre></div>
 <h2 id="things-to-know">Things to know</h2>
 <ul>
 <li><strong>A question with no answer still returns content close to it.</strong> If you ask the shop example about a &quot;coupon expiry policy&quot; (<code>&quot;쿠폰 유효기간 정책&quot;</code>), which it does not have, you get several pieces of evidence about coupons and refunds. Check whether the answer is really in the original excerpts, and if they are hard to read, ask a developer.</li>
@@ -220,6 +231,7 @@ anc answer --kb ../team-wiki/kb &quot;can score.receiver_name be null?&quot;
 <a class="lvl-2" href="#ask-what-becomes-of-an-empty-value">Ask what becomes of an empty value</a>
 <a class="lvl-2" href="#ask-several-wikis-at-once">Ask several wikis at once</a>
 <a class="lvl-2" href="#see-from-screen-to-table-at-once">See from screen to table at once</a>
+<a class="lvl-2" href="#check-that-there-is-none">Check that there is none</a>
 <a class="lvl-2" href="#short-answers-fast-search-and-wide-topics">Short answers, fast search and wide topics</a>
 <a class="lvl-2" href="#things-to-know">Things to know</a></aside></div>
   <footer class="site-footer">

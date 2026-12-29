@@ -36,6 +36,7 @@
 <a class="nav-link active" href="one-wiki-or-many.html">One wiki or many</a>
 <a class="nav-link" href="company-security.html">Company security by Git host</a>
 <a class="nav-link" href="large-files.html">Large files (git-annex, S3, NCP, Drive)</a>
+<a class="nav-link" href="hooks-and-prompts.html">Hooks, skills &amp; prompt guide</a>
 <a class="nav-link" href="import-items.html">Import from another tool</a>
 </div>
 <div class="nav-group"><div class="nav-title">How It Works &amp; Reference</div>
@@ -43,6 +44,7 @@
 <a class="nav-link" href="../../architecture.html">Architecture (KO)</a>
 <a class="nav-link" href="../../diagrams/kag-architecture.html">Interactive diagram (KO)</a>
 <a class="nav-link" href="../../reference.html">Reference &amp; connectors (KO)</a>
+<a class="nav-link" href="../../impact-report-format.html">Impact report format (KO)</a>
 <a class="nav-link" href="../../../CHANGELOG.html">Changelog</a>
 <a class="nav-link" href="../../i18n/CONTRIBUTING.en.html">Contributing guide</a>
 </div></nav><main class="content"><details class="mobile-toc"><summary>On this page</summary><div class="mtoc-list"><a class="lvl-2" href="#which-way-is-better">Which way is better</a><a class="lvl-2" href="#make-it-with-commands">Make it with commands</a><a class="lvl-3" href="#one-in-each-project">One in each project</a><a class="lvl-3" href="#one-for-all">One for all</a><a class="lvl-2" href="#change-later">Change later</a><a class="lvl-3" href="#move-a-wiki-beside-a-repository-into-it">Move a wiki beside a repository into it</a><a class="lvl-3" href="#from-one-in-each-project-to-one-for-all">From one in each project to one for all</a><a class="lvl-3" href="#from-one-for-all-to-one-in-each-project">From one for all to one in each project</a><a class="lvl-2" href="#link-items-across-separate-wikis">Link items across separate wikis</a></div></details><h1 id="one-wiki-in-each-project-or-one-for-all">One wiki in each project, or one for all</h1>
@@ -80,6 +82,7 @@
 </tbody>
 </table>
 <p>The SQL files of a wiki hold no text of the originals, only where it is. So someone who gets the wiki also needs the repositories it reads.</p>
+<p>The work log goes into neither. It is a private wiki of its own, and <code>uv run scripts/log.py add done '[project] what you did'</code> writes into it (<a href="../../work-log.html">Work log</a>, in Korean).</p>
 <p>Either way, a push that would bring a repository with a wiki into a public repository is stopped, in whatever folder of the repository the wiki is.</p>
 <h2 id="make-it-with-commands">Make it with commands</h2>
 <p>Run these in the AnchorWiki folder. The example repositories are <code>$HOME/work/shop</code> and <code>$HOME/work/billing</code>, and both have commits. The commands work as they are in the shells of macOS and Linux and in PowerShell. <code>~</code> inside quotes does not become the home folder, so they say <code>$HOME</code>.</p>
@@ -116,7 +119,7 @@ uv run scripts/query.py &#x27;late fee&#x27; --kb billing
 git -C &quot;$HOME/work/billing&quot; add kb
 git -C &quot;$HOME/work/billing&quot; commit -m &quot;move the wiki in&quot;
 </code></pre></div>
-<p>Reviews and records of deletions move as they are. If the new wiki reads a folder outside the repository, <code>update.py</code> asks for that folder to be trusted: run the printed command in a terminal yourself. The old folder stays unchanged. Move it to the trash yourself after the new wiki has answered you. If the old folder was a git repository of its own, its history is only there: keep it if you need that history.</p>
+<p>Reviews and records of deletions move as they are. If the new wiki reads a folder outside the repository, <code>update.py</code> asks for that folder to be trusted: run the printed command in a terminal yourself. The files of the old folder stay unchanged; only a mark with the new place is added. Move it to the trash yourself after the new wiki has answered you. If the old folder was a git repository of its own, its history is only there: keep it if you need that history.</p>
 <h3 id="from-one-in-each-project-to-one-for-all">From one in each project to one for all</h3>
 <p>Do &quot;One for all&quot; above. What is read from code is read again. Facts written by hand, reviews and records of deletions do not come along. Old wikis that you keep can still be asked by name.</p>
 <h3 id="from-one-for-all-to-one-in-each-project">From one for all to one in each project</h3>

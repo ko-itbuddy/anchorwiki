@@ -23,7 +23,7 @@
 <a class="nav-link" href="../../overview.html">전체 개요 (README)</a>
 <a class="nav-link" href="install.html">설치 (AI 플러그인 · 한 줄)</a>
 </div>
-<div class="nav-group"><div class="nav-title">차례대로 따라 하기 (1~5단계)</div>
+<div class="nav-group"><div class="nav-title">차례대로 따라 하기 (1-5단계)</div>
 <a class="nav-link" href="start-a-team-kb.html">1. 팀 위키 시작·합류</a>
 <a class="nav-link" href="connect-repositories.html">2. 저장소 연결·지도 그리기</a>
 <a class="nav-link" href="fill-gaps.html">3. 빈 곳 채우기</a>
@@ -36,6 +36,7 @@
 <a class="nav-link" href="one-wiki-or-many.html">프로젝트별 vs 통합 위키</a>
 <a class="nav-link" href="company-security.html">회사·Git 서비스별 보안 설정</a>
 <a class="nav-link" href="large-files.html">대용량 파일 (git-annex·S3·NCP·Drive)</a>
+<a class="nav-link" href="hooks-and-prompts.html">스킬·훅 동작과 프롬프트 가이드</a>
 <a class="nav-link" href="import-items.html">다른 도구에서 옮겨 오기</a>
 </div>
 <div class="nav-group"><div class="nav-title">원리와 상세 설정</div>
@@ -43,6 +44,7 @@
 <a class="nav-link" href="../architecture.html">구조와 저장 원리</a>
 <a class="nav-link" href="../diagrams/kag-architecture.html">대화형 구조 다이어그램</a>
 <a class="nav-link" href="../reference.html">자세한 설정·플러그인·커넥터</a>
+<a class="nav-link" href="../impact-report-format.html">영향 보고서 형식</a>
 <a class="nav-link" href="../grouper.html">묶음 계산 (grouper)</a>
 <a class="nav-link" href="../../CHANGELOG.html">변경 기록 (Changelog)</a>
 </div></nav><main class="content"><details class="mobile-toc"><summary>이 페이지 목차</summary><div class="mtoc-list"><a class="lvl-2" href="#연결에-붙는-표시">연결에 붙는 표시</a><a class="lvl-2" href="#질문과-맞는지-알려-주는-표시">질문과 맞는지 알려 주는 표시</a><a class="lvl-2" href="#결정에-붙는-표시">결정에 붙는 표시</a><a class="lvl-2" href="#표에서-빠지는-것">표에서 빠지는 것</a><a class="lvl-2" href="#버전-표시">버전 표시</a></div></details><h1 id="답에-붙는-표시-읽기">답에 붙는 표시 읽기</h1>
@@ -118,6 +120,11 @@
 <td><code>이 지식 베이스에 없는 낱말: ...</code> (표 위)</td>
 <td>질문에 나온 이름이 지식 베이스 어디에도 없습니다.</td>
 <td>아래 행은 그 이름에 대한 답이 아닙니다. 이름을 잘못 적었는지도 보세요.</td>
+</tr>
+<tr>
+<td><code>질문의 낱말 가운데 위키 어디에도 없는 것: ...</code> (표 위)</td>
+<td>이름은 아닌 낱말이 지식 베이스 어디에도 없습니다.</td>
+<td>아래 행이 답일 수 있습니다. 그 낱말이 가리키는 부분은 원본에서 확인하세요.</td>
 </tr>
 <tr>
 <td><code>[맞는 낱말: 환불, 기간]</code></td>

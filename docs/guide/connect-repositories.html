@@ -23,7 +23,7 @@
 <a class="nav-link" href="../../overview.html">전체 개요 (README)</a>
 <a class="nav-link" href="install.html">설치 (AI 플러그인 · 한 줄)</a>
 </div>
-<div class="nav-group"><div class="nav-title">차례대로 따라 하기 (1~5단계)</div>
+<div class="nav-group"><div class="nav-title">차례대로 따라 하기 (1-5단계)</div>
 <a class="nav-link" href="start-a-team-kb.html">1. 팀 위키 시작·합류</a>
 <a class="nav-link active" href="connect-repositories.html">2. 저장소 연결·지도 그리기</a>
 <a class="nav-link" href="fill-gaps.html">3. 빈 곳 채우기</a>
@@ -36,6 +36,7 @@
 <a class="nav-link" href="one-wiki-or-many.html">프로젝트별 vs 통합 위키</a>
 <a class="nav-link" href="company-security.html">회사·Git 서비스별 보안 설정</a>
 <a class="nav-link" href="large-files.html">대용량 파일 (git-annex·S3·NCP·Drive)</a>
+<a class="nav-link" href="hooks-and-prompts.html">스킬·훅 동작과 프롬프트 가이드</a>
 <a class="nav-link" href="import-items.html">다른 도구에서 옮겨 오기</a>
 </div>
 <div class="nav-group"><div class="nav-title">원리와 상세 설정</div>
@@ -43,9 +44,10 @@
 <a class="nav-link" href="../architecture.html">구조와 저장 원리</a>
 <a class="nav-link" href="../diagrams/kag-architecture.html">대화형 구조 다이어그램</a>
 <a class="nav-link" href="../reference.html">자세한 설정·플러그인·커넥터</a>
+<a class="nav-link" href="../impact-report-format.html">영향 보고서 형식</a>
 <a class="nav-link" href="../grouper.html">묶음 계산 (grouper)</a>
 <a class="nav-link" href="../../CHANGELOG.html">변경 기록 (Changelog)</a>
-</div></nav><main class="content"><nav class="step-bar" aria-label="Guide steps"><a class="step-item done" href="start-a-team-kb.html"><span class="step-num">1</span><span>팀 위키 시작</span></a><a class="step-item current" href="connect-repositories.html"><span class="step-num">2</span><span>저장소·지도</span></a><a class="step-item " href="fill-gaps.html"><span class="step-num">3</span><span>빈 곳 채우기</span></a><a class="step-item " href="ask.html"><span class="step-num">4</span><span>물어보기</span></a><a class="step-item " href="update.html"><span class="step-num">5</span><span>바뀐 뒤 맞추기</span></a></nav><details class="mobile-toc"><summary>이 페이지 목차</summary><div class="mtoc-list"><a class="lvl-2" href="#1-언어-서버-준비하기">1. 언어 서버 준비하기</a><a class="lvl-3" href="#python-코드만-읽을-때">Python 코드만 읽을 때</a><a class="lvl-2" href="#2-저장소-등록하기">2. 저장소 등록하기</a><a class="lvl-3" href="#내-저장소를-등록할-때">내 저장소를 등록할 때</a><a class="lvl-2" href="#3-지도-그리기">3. 지도 그리기</a><a class="lvl-3" href="#읽지-못하는-프레임워크의-api">읽지 못하는 프레임워크의 API</a><a class="lvl-3" href="#값-하나를-따라가기">값 하나를 따라가기</a><a class="lvl-2" href="#4-못-이은-곳-보기">4. 못 이은 곳 보기</a><a class="lvl-2" href="#5-다른-팀-위키와-잇기">5. 다른 팀 위키와 잇기</a></div></details><h1 id="저장소를-연결하고-지도-그리기">저장소를 연결하고 지도 그리기</h1>
+</div></nav><main class="content"><nav class="step-bar" aria-label="Guide steps"><a class="step-item done" href="start-a-team-kb.html"><span class="step-num">1</span><span>팀 위키 시작</span></a><a class="step-item current" href="connect-repositories.html"><span class="step-num">2</span><span>저장소·지도</span></a><a class="step-item " href="fill-gaps.html"><span class="step-num">3</span><span>빈 곳 채우기</span></a><a class="step-item " href="ask.html"><span class="step-num">4</span><span>물어보기</span></a><a class="step-item " href="update.html"><span class="step-num">5</span><span>바뀐 뒤 맞추기</span></a></nav><details class="mobile-toc"><summary>이 페이지 목차</summary><div class="mtoc-list"><a class="lvl-2" href="#1-언어-서버-준비하기">1. 언어 서버 준비하기</a><a class="lvl-3" href="#python-코드만-읽을-때">Python 코드만 읽을 때</a><a class="lvl-2" href="#2-저장소-등록하기">2. 저장소 등록하기</a><a class="lvl-3" href="#내-저장소를-등록할-때">내 저장소를 등록할 때</a><a class="lvl-2" href="#3-지도-그리기">3. 지도 그리기</a><a class="lvl-3" href="#서버-여러-개가-db를-같이-쓸-때">서버 여러 개가 DB를 같이 쓸 때</a><a class="lvl-3" href="#095에서-더-읽는-코드와-설정">0.9.5에서 더 읽는 코드와 설정</a><a class="lvl-3" href="#읽지-못하는-프레임워크의-api">읽지 못하는 프레임워크의 API</a><a class="lvl-3" href="#값-하나를-따라가기">값 하나를 따라가기</a><a class="lvl-2" href="#4-못-이은-곳-보기">4. 못 이은 곳 보기</a><a class="lvl-2" href="#5-다른-팀-위키와-잇기">5. 다른 팀 위키와 잇기</a><a class="lvl-2" href="#6-github-이슈와-pr-가져오기">6. GitHub 이슈와 PR 가져오기</a></div></details><h1 id="저장소를-연결하고-지도-그리기">저장소를 연결하고 지도 그리기</h1>
 <p>화면 저장소와 서버 저장소를 지식 베이스에 등록하고, 화면의 요청이 서버를 지나 테이블까지 가는 길을 그립니다. 이 길을 &quot;지도&quot;라고 부릅니다.</p>
 <p><a href="start-a-team-kb.html">팀 지식 베이스 시작하기</a>에서 만든 <code>team-wiki</code>를 이어서 씁니다. 예제는 지어낸 서점(<code>examples/bookshop</code>)이고, 화면은 TypeScript, 서버는 Spring입니다.</p>
 <h2 id="1-언어-서버-준비하기">1. 언어 서버 준비하기</h2>
@@ -120,6 +122,14 @@ uv run scripts/build.py --kb ../team-wiki/kb
 ok tables table=2 column=4 references=1 reads=0 creates=0 updates=0 deletes=0 writes=0 open_gaps=1 ...
 </code></pre></div>
 <p>화면의 요청 2개, 서버가 받는 API 2개, 테이블 2개를 찾았습니다. 그런데 이어진 것(<code>links</code>)은 0개입니다. 화면 코드에는 <code>/api</code>라고만 적혀 있어서, 그 요청이 어느 서버로 가는지 도구가 확신할 수 없기 때문입니다. <code>reads</code>는 함수가 테이블을 읽는 연결의 수이고, <code>creates</code>·<code>updates</code>·<code>deletes</code>는 행을 넣고 고치고 지우는 연결의 수입니다. <code>writes</code>는 <code>save</code>처럼 넣는지 고치는지 코드에 적혀 있지 않은 연결입니다. 어느 DB인지 아직 정해지지 않아 0입니다.</p>
+<h3 id="서버-여러-개가-db를-같이-쓸-때">서버 여러 개가 DB를 같이 쓸 때</h3>
+<p>같은 DB를 쓰는 서버 소스에는 각 소스의 <code>ddl</code> 설정에서 같은 <code>group</code> 값을 지정합니다. 별도 DB는 다른 값으로 구분합니다. 지도는 다른 DB 그룹의 테이블을 연결 후보에서 제외합니다. 설정을 바꾼 뒤에는 <code>uv run --extra map --extra ddl scripts/ddl.py --kb ../team-wiki/kb --dry-run</code>으로 재배치 건수를 먼저 확인할 수 있습니다.</p>
+<h3 id="095에서-더-읽는-코드와-설정">0.9.5에서 더 읽는 코드와 설정</h3>
+<ul>
+<li>Java의 Lombok, 람다, 메서드 참조, 사용자 정의 <code>NamingStrategy</code>, JPA의 <code>cascade</code>와 <code>orphanRemoval</code>, 매퍼 인터페이스 없이 쓰는 MyBatis <code>SqlSession</code>, Spring의 <code>profiles.group</code>과 <code>include</code></li>
+<li>Laravel <code>Facade</code>, Python 기본 클래스의 <code>@property</code>와 의존성 주입</li>
+<li><code>.tsx</code> 템플릿 리터럴, Express의 <code>export namespace</code>, 환경 변수에서 가져오는 <code>baseURL</code></li>
+</ul>
 <h3 id="읽지-못하는-프레임워크의-api">읽지 못하는 프레임워크의 API</h3>
 <p>AnchorWiki가 직접 읽는 서버 API는 Spring, Laravel, FastAPI, NestJS, Express의 것입니다. Gin, Rails, Flask, Fastify 같은 다른 프레임워크의 API는 <a href="https://owasp.org/www-project-noir/">OWASP Noir</a>가 설치돼 있으면 그 결과로 채웁니다. 1.6.0으로 시험했습니다. Noir는 직접 설치해야 하고, 없으면 이 API 없이 지도를 그립니다.</p>
 <p>Noir에는 커밋된 파일만 줍니다. AI를 쓰거나 서버에 요청을 보내는 기능은 켜지 않으며, 내 Noir 설정 파일도 읽지 않습니다. Noir가 읽은 API에는 <code>read by OWASP Noir 1.6.0</code>이라고 표시하고 <code>미확인</code>으로 둡니다. 다음과 같은 한계가 있기 때문입니다.</p>
@@ -176,6 +186,8 @@ ok tables table=2 column=4 references=1 reads=0 creates=0 updates=0 deletes=0 wr
 <p>본문의 어느 항목에 그 컬럼 값이 들어가는지는 도구가 증명하지 못합니다. 그래서 항목 목록을 단 빈 곳(<code>field-not-tied</code>)으로 남깁니다. 어느 항목인지 알면 그 항목도 따라가게 하세요. <code>map.py --follow</code>에 컬럼과 함께 항목의 id를 적으면 됩니다. 그러면 그 항목과 <code>same_value</code>로 이어진 항목을 어느 함수가 쓰고 어느 함수가 채우는지 언어 서버에 묻습니다. 빈 값일 때를 나타내는 말은 위 표와 같습니다. 언어 서버가 답하지 못한 것은 <code>field-use-open</code> 빈 곳으로 남고, 언어 서버가 없을 때도 마찬가지입니다. 그러니 관계가 없다고 해서 그 항목을 쓰지 않는다는 뜻은 아닙니다.</p>
 <p>SQL이 보이지 않는 접근(JPA 등)에는 이 관계 대신 확인하지 못한 곳(<code>value-unread</code>)이 남습니다. <code>map.py --kb &lt;dir&gt; --gaps --reason value-unread</code>로 볼 수 있습니다. 관계가 없다고 그 값을 쓰지 않는다고 볼 수는 없습니다. 그만 따라가려면 <code>kb.toml</code>의 <code>[values]</code> 아래 <code>follow</code> 목록에서 열을 빼고 지도를 다시 그리세요.</p>
 <h2 id="4-못-이은-곳-보기">4. 못 이은 곳 보기</h2>
+<p>지도에서 여러 곳을 하나로 묶으면 첫 위치 아래에 나머지 파일과 줄을 표시합니다. 한 건만 보려면 <code>--gaps</code> 대신 <code>--gap &lt;id&gt;</code>를 쓰세요. <code>--gaps --json</code>의 <code>places</code>에 전체 위치가 들어갑니다. 이전에 만든 지도는 <code>--full</code>로 다시 그려야 빠진 위치를 복구할 수 있습니다.</p>
+<p><code>check</code>의 C15는 소스와 사유별로 빈 곳과 제외 건수를 보여 줍니다. <code>map --status</code>에서 제외한 폼과 라이브러리 호출의 위치를 확인할 수 있습니다. HTML 폼만 읽는 도구에는 <code>[fallback_ok]</code> 사유가 필요 없습니다.</p>
 <div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">uv run scripts/map.py --kb ../team-wiki/kb --gaps
 </code></pre></div>
 <div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-text">open gaps (2)
@@ -192,6 +204,37 @@ uv run scripts/link.py scan &lt;상대 위키 이름&gt; --kb ../team-wiki/kb --
 <p>AI에게는 &quot;다른 위키랑 연결해 줘&quot;라고 말하면 됩니다. 이을 수 있는 항목을 먼저 보여 주고, 좋다고 하면 저장합니다. &quot;최신으로 맞춰 줘&quot;라고 한 뒤에도 이을 항목이 있으면 알려 줍니다.</p>
 <p>저장한 뒤에는 <code>build.py</code>를 실행합니다. 이렇게 이은 연결은 검토를 통과해야 확정됩니다.</p>
 <p>상대 항목이 바뀌거나 없어지면 답에 <code>changed</code>나 <code>gone</code>으로 나오고 <code>check.py</code>가 실패합니다. 내용을 확인한 뒤 <code>link.py add</code>를 다시 실행하면 지금 내용으로 맞춰집니다. 상대 위키가 내 컴퓨터에 없으면 <code>unchecked</code>로 나옵니다. 직접 잇는 방법은 <a href="../reference.html">참고 문서</a>에 있습니다.</p>
+<h2 id="6-github-이슈와-pr-가져오기">6. GitHub 이슈와 PR 가져오기</h2>
+<p>이슈, PR, 마일스톤, Discussion, Projects의 글을 위키에서 찾고 원본 링크와 함께 답하게 합니다. 코드 저장소를 등록하는 것과는 따로입니다.</p>
+<p>먼저 터미널에서 <code>gh auth login</code>으로 GitHub에 로그인합니다. <code>gh</code>가 없으면 환경 변수 <code>GITHUB_TOKEN</code>에 토큰을 설정합니다. 토큰을 AI와의 대화에 붙여 넣지 마세요. 요청은 <code>github.com</code>과 <code>GH_HOST</code>에 적은 서버로만 보냅니다.</p>
+<p>먼저 <code>packs/github-projects</code> 팩을 추가해 <code>design</code> 소스 종류를 쓸 수 있게 하고, 가져온 글을 담을 폴더를 위키 저장소에 만들어 한 번만 등록합니다.</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">uv run scripts/pack.py add packs/github-projects --kb ../team-wiki/kb
+mkdir -p ../team-wiki/github
+uv run scripts/add_source.py github ../github --kind design --kb ../team-wiki/kb
+</code></pre></div>
+<p>가져오는 명령은 하나이고, 한 번에 한 항목을 가져옵니다.</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">uv run scripts/connect.py github sync &#x27;https://github.com/&lt;소유자&gt;/&lt;저장소&gt;/issues/&lt;번호&gt;&#x27; --kb ../team-wiki/kb --source github
+</code></pre></div>
+<p>PR은 주소의 <code>issues</code> 자리가 <code>pull</code>, 마일스톤은 <code>milestone</code>, Discussion은 <code>discussions</code>입니다. Projects는 <code>https://github.com/orgs/&lt;조직&gt;/projects/&lt;번호&gt;</code>처럼 적습니다.</p>
+<p>가져온 파일을 커밋한 뒤 위키에 반영합니다. 커밋한 내용만 읽습니다.</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">git -C ../team-wiki add github kb
+git -C ../team-wiki commit -m &quot;GitHub 이슈 가져오기&quot;
+uv run scripts/update.py --kb ../team-wiki/kb
+</code></pre></div>
+<p><strong>어디에 무엇이 남나</strong></p>
+<ul>
+<li>가져온 글은 <code>team-wiki/github/</code>에 항목마다 파일 하나(<code>gh-&lt;소유자&gt;-&lt;저장소&gt;-issue-&lt;번호&gt;.unit.md</code>)로 남습니다. 커밋하면 위키 저장소를 읽을 수 있는 사람이 모두 이 글을 읽습니다. 비공개 이슈를 공개 저장소에 올리지 마세요.</li>
+<li>위키의 <code>kb/dumps/</code>에는 어느 파일의 어디인지만 적고 글은 옮겨 적지 않습니다. 검색에 쓰는 글은 내 컴퓨터의 데이터베이스에 있습니다.</li>
+<li>토큰은 AnchorWiki가 저장하지 않습니다.</li>
+<li>댓글의 글은 가져오지 않습니다. 이슈에 댓글이 있으면 <code>WARN</code> 줄로 개수를 알려 줍니다. PR의 리뷰는 판정만, Project는 처음 50개 항목의 번호와 제목만 가져옵니다. 키처럼 보이는 글이 있는 항목은 저장하지 않고 <code>refused</code> 줄로 알려 줍니다.</li>
+</ul>
+<p>원본이 바뀌면 같은 <code>sync</code> 명령을 다시 실행하고 커밋한 뒤 <code>update.py</code>를 실행합니다.</p>
+<p><strong>되돌리기</strong></p>
+<p>항목 하나를 빼려면 그 파일을 지우고 커밋한 뒤 <code>update.py</code>를 실행합니다(폴더에 다른 파일이 남아 있을 때만 됩니다; 마지막 파일이었다면 <code>update.py</code>가 빈 폴더를 거부(종료 코드 4)하므로 아래처럼 소스를 뺍니다). 모두 빼려면 소스를 뺍니다. 첫 줄은 빠질 것을 보여 주기만 합니다.</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">uv run scripts/add_source.py github --remove --kb ../team-wiki/kb
+uv run scripts/add_source.py github --remove --apply --kb ../team-wiki/kb
+</code></pre></div>
+<p><code>team-wiki/github/</code>의 파일은 남으므로 직접 지우고 커밋합니다. git 이력에는 지난 글이 남습니다. GitHub 로그인까지 끝내려면 <code>gh auth logout</code>을 실행합니다.</p>
 <p>다음: <a href="fill-gaps.html">빈 곳 채우기</a></p>
 <nav class="guide-pager" aria-label="Step navigation"><a class="pager-card prev" href="start-a-team-kb.html"><span class="pager-label">← 이전 단계</span><span class="pager-title">1. 팀 위키 시작</span></a><a class="pager-card next" href="fill-gaps.html"><span class="pager-label">다음 단계 →</span><span class="pager-title">3. 빈 곳 채우기</span></a></nav></main><aside class="toc" aria-label="Table of contents"><div class="toc-title">이 페이지 목차</div>
 <a class="lvl-2" href="#1-언어-서버-준비하기">1. 언어 서버 준비하기</a>
@@ -199,10 +242,13 @@ uv run scripts/link.py scan &lt;상대 위키 이름&gt; --kb ../team-wiki/kb --
 <a class="lvl-2" href="#2-저장소-등록하기">2. 저장소 등록하기</a>
 <a class="lvl-3" href="#내-저장소를-등록할-때">내 저장소를 등록할 때</a>
 <a class="lvl-2" href="#3-지도-그리기">3. 지도 그리기</a>
+<a class="lvl-3" href="#서버-여러-개가-db를-같이-쓸-때">서버 여러 개가 DB를 같이 쓸 때</a>
+<a class="lvl-3" href="#095에서-더-읽는-코드와-설정">0.9.5에서 더 읽는 코드와 설정</a>
 <a class="lvl-3" href="#읽지-못하는-프레임워크의-api">읽지 못하는 프레임워크의 API</a>
 <a class="lvl-3" href="#값-하나를-따라가기">값 하나를 따라가기</a>
 <a class="lvl-2" href="#4-못-이은-곳-보기">4. 못 이은 곳 보기</a>
-<a class="lvl-2" href="#5-다른-팀-위키와-잇기">5. 다른 팀 위키와 잇기</a></aside></div>
+<a class="lvl-2" href="#5-다른-팀-위키와-잇기">5. 다른 팀 위키와 잇기</a>
+<a class="lvl-2" href="#6-github-이슈와-pr-가져오기">6. GitHub 이슈와 PR 가져오기</a></aside></div>
   <footer class="site-footer">
     AnchorWiki · Elastic License 2.0 · <a href="https://github.com/ko-itbuddy/anchorwiki" target="_blank" rel="noopener noreferrer">github.com/ko-itbuddy/anchorwiki</a>
   </footer>

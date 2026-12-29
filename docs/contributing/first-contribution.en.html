@@ -36,6 +36,7 @@
 <a class="nav-link" href="../guide/en/one-wiki-or-many.html">One wiki or many</a>
 <a class="nav-link" href="../guide/en/company-security.html">Company security by Git host</a>
 <a class="nav-link" href="../guide/en/large-files.html">Large files (git-annex, S3, NCP, Drive)</a>
+<a class="nav-link" href="../guide/en/hooks-and-prompts.html">Hooks, skills &amp; prompt guide</a>
 <a class="nav-link" href="../guide/en/import-items.html">Import from another tool</a>
 </div>
 <div class="nav-group"><div class="nav-title">How It Works &amp; Reference</div>
@@ -43,6 +44,7 @@
 <a class="nav-link" href="../architecture.html">Architecture (KO)</a>
 <a class="nav-link" href="../diagrams/kag-architecture.html">Interactive diagram (KO)</a>
 <a class="nav-link" href="../reference.html">Reference &amp; connectors (KO)</a>
+<a class="nav-link" href="../impact-report-format.html">Impact report format (KO)</a>
 <a class="nav-link" href="../../CHANGELOG.html">Changelog</a>
 <a class="nav-link" href="../i18n/CONTRIBUTING.en.html">Contributing guide</a>
 </div></nav><main class="content"><details class="mobile-toc"><summary>On this page</summary><div class="mtoc-list"><a class="lvl-2" href="#1-what-you-need">1. What you need</a><a class="lvl-2" href="#2-choose-an-issue">2. Choose an issue</a><a class="lvl-2" href="#3-fork-and-make-a-branch">3. Fork and make a branch</a><a class="lvl-2" href="#4-test-first-then-change">4. Test first, then change</a><a class="lvl-2" href="#5-check-whether-it-is-ready">5. Check whether it is ready</a><a class="lvl-2" href="#6-open-a-draft-pull-request">6. Open a draft pull request</a><a class="lvl-2" href="#7-afterwards">7. Afterwards</a></div></details><h1 id="your-first-contribution">Your first contribution</h1>
@@ -73,11 +75,16 @@ git switch --no-track -c feat/&lt;what-changes&gt; upstream/release/&lt;version&
 <div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">git config user.name &quot;&lt;name&gt;&quot;
 git config user.email &quot;&lt;mail address&gt;&quot;
 </code></pre></div>
-<p>If you work with an AI, open it in this folder now and say, for example, &quot;I want to try issue 12&quot;. Open it after you made the branch, because a fresh clone stands on <code>main</code>, which may not have the skill <code>contribute</code> yet. Claude Code, Codex, Gemini CLI and Antigravity read that skill and follow the remaining steps. The AI asks you before it pushes or opens a pull request.</p>
+<p>If you use an AI assistant, run this command on your new branch to install the contributor skills in this clone.</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">uv run scripts/project.py
+</code></pre></div>
+<p>Then open Claude Code, Codex, Gemini CLI or Antigravity in this folder and say, for example, &quot;I want to open a PR for issue 12.&quot; The assistant reads <code>contribute</code> and follows the remaining steps. It asks before pushing or opening a pull request.</p>
 <h2 id="4-test-first-then-change">4. Test first, then change</h2>
+<p>While coding, run only 1-3 fast test files for the changed behavior. Batch independent fixes for the same release into one PR with separate commits to save review context and CI runs.</p>
+<p>Label the milestone issue or pinned release issue with the affected areas (<code>perf:search</code>, <code>perf:store</code>, <code>perf:ingest</code>, <code>perf:map</code>, <code>perf:cli</code>). For example, at release time use <code>tests/verify.py COMMIT --base PREV --record DIR --perf search cli</code> and <code>tests/bench.py --area search cli --against PREV --json DIR/COMMIT/bench.json</code>. The <code>performance</code> label selects all five.</p>
 <ol>
 <li>
-<p>Write a test in <code>tests/test_&lt;what it is about&gt;.py</code>. Put <code>import tests</code> at its beginning, so that the test does not touch your own settings. Use invented data only and no network.</p>
+<p>Write a test in <code>tests/test_&lt;what it is about&gt;.py</code>. Put <code>import tests</code> at its beginning, so that the test does not touch your own settings. Use invented data only and no network. A new file says in its first line what it tests, and gets one line under the subject that fits in <code>tests/groups.toml</code>. <code>uv run python tests/list_tests.py</code> shows whether a test like it is there already.</p>
 </li>
 <li>
 <p>See the test fail for the reason you expect.</p>
@@ -113,7 +120,7 @@ gh pr create --repo ko-itbuddy/anchorwiki --base release/&lt;version&gt; --draft
 <h2 id="7-afterwards">7. Afterwards</h2>
 <ul>
 <li>
-<p><strong>Checks:</strong> A maintainer has to approve the checks of your first pull request. <code>ready</code> looks at the same things as step 5, and <code>verify</code> runs every test on Linux. If one is red, read its log, repair and push again.</p>
+<p><strong>Checks:</strong> A maintainer has to approve the checks of your first pull request. <code>ready</code> looks at the same things as step 5, and <code>tests</code> runs the tests that belong to your change, divided between eight Linux computers. If one is red, its summary gives the command that runs only that test: repair it and push again.</p>
 </li>
 <li>
 <p><strong>When <code>release/&lt;version&gt;</code> has moved:</strong> Merge it into your branch and repeat step 5. In a conflict, keep the meaning of both sides.</p>

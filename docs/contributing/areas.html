@@ -23,7 +23,7 @@
 <a class="nav-link" href="../../overview.html">전체 개요 (README)</a>
 <a class="nav-link" href="../guide/install.html">설치 (AI 플러그인 · 한 줄)</a>
 </div>
-<div class="nav-group"><div class="nav-title">차례대로 따라 하기 (1~5단계)</div>
+<div class="nav-group"><div class="nav-title">차례대로 따라 하기 (1-5단계)</div>
 <a class="nav-link" href="../guide/start-a-team-kb.html">1. 팀 위키 시작·합류</a>
 <a class="nav-link" href="../guide/connect-repositories.html">2. 저장소 연결·지도 그리기</a>
 <a class="nav-link" href="../guide/fill-gaps.html">3. 빈 곳 채우기</a>
@@ -36,6 +36,7 @@
 <a class="nav-link" href="../guide/one-wiki-or-many.html">프로젝트별 vs 통합 위키</a>
 <a class="nav-link" href="../guide/company-security.html">회사·Git 서비스별 보안 설정</a>
 <a class="nav-link" href="../guide/large-files.html">대용량 파일 (git-annex·S3·NCP·Drive)</a>
+<a class="nav-link" href="../guide/hooks-and-prompts.html">스킬·훅 동작과 프롬프트 가이드</a>
 <a class="nav-link" href="../guide/import-items.html">다른 도구에서 옮겨 오기</a>
 </div>
 <div class="nav-group"><div class="nav-title">원리와 상세 설정</div>
@@ -43,6 +44,7 @@
 <a class="nav-link" href="../architecture.html">구조와 저장 원리</a>
 <a class="nav-link" href="../diagrams/kag-architecture.html">대화형 구조 다이어그램</a>
 <a class="nav-link" href="../reference.html">자세한 설정·플러그인·커넥터</a>
+<a class="nav-link" href="../impact-report-format.html">영향 보고서 형식</a>
 <a class="nav-link" href="../grouper.html">묶음 계산 (grouper)</a>
 <a class="nav-link" href="../../CHANGELOG.html">변경 기록 (Changelog)</a>
 </div></nav><main class="content"><details class="mobile-toc"><summary>이 페이지 목차</summary><div class="mtoc-list"><a class="lvl-2" href="#일의-종류-kinds-of-work">일의 종류 / Kinds of work</a><a class="lvl-2" href="#검색을-고칠-때-when-you-change-search">검색을 고칠 때 / When you change search</a><a class="lvl-2" href="#모두가-고치는-곳-places-that-everybody-touches">모두가 고치는 곳 / Places that everybody touches</a><a class="lvl-2" href="#관리자가-지키는-것-what-the-maintainers-keep-to">관리자가 지키는 것 / What the maintainers keep to</a></div></details><h1 id="어느-파일을-고치나-which-files-to-change">어느 파일을 고치나 / Which files to change</h1>
@@ -139,7 +141,7 @@
 </tr>
 <tr>
 <td><code>.claude/</code>, <code>.agents/</code>, <code>.codex/</code>, <code>.gemini/</code>, <code>skills/</code>, <code>agents/</code>, <code>hooks/</code>, <code>rules/</code>, <code>AGENTS.md</code>, <code>CLAUDE.md</code>, <code>GEMINI.md</code></td>
-<td>프로그램이 만드는 파일입니다. <code>agent-src/</code>를 고치고 <code>uv run scripts/project.py</code>를 실행합니다. 충돌하면 아무 쪽이나 고른 뒤 다시 실행합니다. / Generated. Change <code>agent-src/</code> and run <code>uv run scripts/project.py</code>. In a conflict take either side and run it again.</td>
+<td>프로그램이 만드는 파일입니다. <code>agent-src/</code>를 고치고 <code>uv run scripts/project.py</code>를 실행합니다(관리자 스킬까지 설치하려면 <code>--maintainer</code>, 로컬 스킬 사본은 Git이 추적하지 않습니다). 충돌하면 아무 쪽이나 고른 뒤 다시 실행합니다. / Generated. Change <code>agent-src/</code> and run <code>uv run scripts/project.py</code> (<code>--maintainer</code> installs maintainer skills locally; local skill copies are gitignored). In a conflict take either side and run it again.</td>
 </tr>
 <tr>
 <td><code>kagkit/ports/</code>, <code>kagkit/domain/</code>, <code>kagkit/application/</code></td>

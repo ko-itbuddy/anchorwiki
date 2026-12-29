@@ -23,7 +23,7 @@
 <a class="nav-link" href="../../overview.html">전체 개요 (README)</a>
 <a class="nav-link" href="install.html">설치 (AI 플러그인 · 한 줄)</a>
 </div>
-<div class="nav-group"><div class="nav-title">차례대로 따라 하기 (1~5단계)</div>
+<div class="nav-group"><div class="nav-title">차례대로 따라 하기 (1-5단계)</div>
 <a class="nav-link" href="start-a-team-kb.html">1. 팀 위키 시작·합류</a>
 <a class="nav-link" href="connect-repositories.html">2. 저장소 연결·지도 그리기</a>
 <a class="nav-link" href="fill-gaps.html">3. 빈 곳 채우기</a>
@@ -36,6 +36,7 @@
 <a class="nav-link" href="one-wiki-or-many.html">프로젝트별 vs 통합 위키</a>
 <a class="nav-link active" href="company-security.html">회사·Git 서비스별 보안 설정</a>
 <a class="nav-link" href="large-files.html">대용량 파일 (git-annex·S3·NCP·Drive)</a>
+<a class="nav-link" href="hooks-and-prompts.html">스킬·훅 동작과 프롬프트 가이드</a>
 <a class="nav-link" href="import-items.html">다른 도구에서 옮겨 오기</a>
 </div>
 <div class="nav-group"><div class="nav-title">원리와 상세 설정</div>
@@ -43,6 +44,7 @@
 <a class="nav-link" href="../architecture.html">구조와 저장 원리</a>
 <a class="nav-link" href="../diagrams/kag-architecture.html">대화형 구조 다이어그램</a>
 <a class="nav-link" href="../reference.html">자세한 설정·플러그인·커넥터</a>
+<a class="nav-link" href="../impact-report-format.html">영향 보고서 형식</a>
 <a class="nav-link" href="../grouper.html">묶음 계산 (grouper)</a>
 <a class="nav-link" href="../../CHANGELOG.html">변경 기록 (Changelog)</a>
 </div></nav><main class="content"><details class="mobile-toc"><summary>이 페이지 목차</summary><div class="mtoc-list"><a class="lvl-2" href="#1-anchorwiki-기본-보호-vs-직접-챙겨야-하는-것">1. AnchorWiki 기본 보호 vs 직접 챙겨야 하는 것</a><a class="lvl-2" href="#2-git-서비스ai-엔드포인트별-보안-설정-체크표">2. Git 서비스·AI 엔드포인트별 보안 설정 체크표</a><a class="lvl-2" href="#3-팀-도입-시-4단계-점검-순서">3. 팀 도입 시 4단계 점검 순서</a><a class="lvl-2" href="#4-문제가-생겼을-때-확인-위치">4. 문제가 생겼을 때 확인 위치</a></div></details><h1 id="회사-환경git-서비스별-보안-설정">회사 환경·Git 서비스별 보안 설정</h1>
@@ -125,6 +127,7 @@
 <blockquote>
 <p><strong>참고</strong>: <code>anc push_check --not-public &lt;주소&gt;</code>는 터미널에서 사람이 직접 실행해야 하며, AI 에이전트가 대신 실행할 수 없습니다. 사내 주소라도 실제로 익명 열람이 차단된 것을 브라우저 시크릿 창이나 비인증 요청으로 확인한 뒤에만 등록하세요.</p>
 </blockquote>
+<p>사내 TLS 검사 때문에 Jev 인증서 검증에 실패하면 회사에서 제공한 CA 인증서 묶음의 경로를 <code>SSL_CERT_FILE</code>에 지정하세요. Jev에만 적용하려면 사용자 설정 폴더의 <code>keyword-chooser.toml</code>에 <code>ca_file = &quot;/path/to/company-ca.crt&quot;</code>를 추가하세요. 상대 경로는 이 설정 폴더를 기준으로 찾습니다. <code>UV_SYSTEM_CERTS=1</code>은 uv에만 적용됩니다. <code>anc doctor</code>는 Jev를 켠 경우 API 키나 질문을 보내지 않고 TLS 연결을 확인합니다.</p>
 <h2 id="3-팀-도입-시-4단계-점검-순서">3. 팀 도입 시 4단계 점검 순서</h2>
 <ol>
 <li><strong>저장소부터 잠그기</strong>: 팀 KB 저장소를 <code>Private</code>으로 만들고(GitLab <code>Internal</code>·Bitbucket 전역 읽기 제외), 기본 브랜치 보호와 Secret Scanning을 켭니다.</li>
@@ -132,6 +135,7 @@
 <li><strong>사내 인증서·프록시 환경 맞추기</strong>: 보안 검사 프록시나 자가서명 Git 서버가 있다면 <code>UV_SYSTEM_CERTS=1</code>, <code>SSL_CERT_FILE</code>, <code>NODE_EXTRA_CA_CERTS</code> 중 필요한 값을 팀 온보딩 안내에 적고 <code>anc push_check --status --kb &lt;경로&gt;</code>로 훅이 살아 있는지 확인합니다.</li>
 <li><strong>AI 계정·전송 정책 확정</strong>: 에이전트별로 허용된 회사 엔드포인트·계정과 금지 저장소 목록을 팀 지침에 적고, AI 호출이 필요 없는 검색·검증은 <code>anc answer</code> / <code>anc query</code> / <code>anc check</code>로 먼저 실행하도록 안내합니다.</li>
 </ol>
+<p>github.com 저장소는 새 커밋이 있는지 <code>api.github.com</code>에도 묻고, 이때 <code>gh</code>의 토큰을 씁니다. 언제 어떤 토큰을 보내는지는 <a href="../../SECURITY.html#githubcom%EC%97%90-%EC%A7%81%EC%A0%91-%EB%AC%BB%EB%8A%94-%EC%9A%94%EC%B2%AD">SECURITY.md</a>에 있습니다.</p>
 <h2 id="4-문제가-생겼을-때-확인-위치">4. 문제가 생겼을 때 확인 위치</h2>
 <ul>
 <li><code>anc push_check --status --kb &lt;경로&gt;</code>가 꺼져 있거나 다른 <code>pre-push</code> 훅과 겹친다고 나오면, 기존 훅을 지우지 말고 출력된 한 줄을 기존 훅 상단에 덧붙이세요.</li>

@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="ko" data-base="../">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>영향 보고서 형식 · AnchorWiki</title>
+  <meta name="description" content="Every answer, pinned to its source. Zero vector DB, zero API key local KAG knowledge base.">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="영향 보고서 형식 · AnchorWiki">
+  <meta property="og:description" content="Every answer, pinned to its source. Zero vector DB, zero API key local KAG knowledge base.">
+  <meta property="og:image" content="https://ko-itbuddy.github.io/anchorwiki/docs/assets/banner.svg">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:image" content="https://ko-itbuddy.github.io/anchorwiki/docs/assets/banner.svg">
+  <link rel="icon" type="image/svg+xml" href="assets/logo.svg">
+  <link rel="stylesheet" href="../assets/site.css">
+</head>
+<body>
+  <header class="topbar"><button class="menu-btn" id="menu-btn" type="button" aria-label="Menu">☰</button><a class="brand" href="../index.html"><svg class="brand-icon" viewBox="0 0 36 36" width="24" height="24" aria-hidden="true"><path d="M10 6H4V30H10M26 6H32V30H26" fill="none" stroke="#2B7A9B" stroke-width="3.2" stroke-linecap="square"/><circle cx="18" cy="10" r="3" fill="none" stroke="#D95D2E" stroke-width="2.6"/><line x1="18" y1="13" x2="18" y2="27" stroke="#D95D2E" stroke-width="2.8" stroke-linecap="round"/><line x1="12.5" y1="17" x2="23.5" y2="17" stroke="#D95D2E" stroke-width="2.5" stroke-linecap="round"/><path d="M11 23L18 28.5L25 23" fill="none" stroke="#D95D2E" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span>AnchorWiki</span></a><nav class="topbar-nav" aria-label="Primary"><a class="" href="../index.html">소개</a><a class="" href="guide/start-a-team-kb.html">안내서</a><a class="" href="work-log.html">작업 일지</a><a class="active" href="reference.html">상세 규격</a></nav><div class="topbar-spacer"></div><button class="search-trigger" id="search-trigger" type="button" aria-label="문서 검색..."><span class="search-icon" aria-hidden="true">⌕</span><span class="search-label">문서 검색...</span><kbd>/</kbd></button><a class="lang-quick" href="../en/index.html" aria-label="Switch language">EN</a><select class="lang-select" aria-label="Language"><option value="../index.html" selected>한국어</option><option value="../en/index.html">English</option><option value="../ja/index.html">日本語</option><option value="../zh-CN/index.html">简体中文</option><option value="../es/index.html">Español</option><option value="../de/index.html">Deutsch</option></select><button class="theme-btn" id="theme-toggle" type="button" aria-label="Toggle theme"><span class="theme-label-desktop">Dark</span><span class="theme-icon-mobile" aria-hidden="true">☾</span></button><a class="gh-link" href="https://github.com/ko-itbuddy/anchorwiki" target="_blank" rel="noopener noreferrer">GitHub</a></header>
+  <div class="sidebar-backdrop" id="sidebar-backdrop"></div>
+  <div class="layout"><nav class="sidebar" id="sidebar" aria-label="Navigation"><div class="sidebar-mobile-head"><select class="lang-select" aria-label="Language"><option value="../index.html" selected>한국어</option><option value="../en/index.html">English</option><option value="../ja/index.html">日本語</option><option value="../zh-CN/index.html">简体中文</option><option value="../es/index.html">Español</option><option value="../de/index.html">Deutsch</option></select><a class="gh-link" href="https://github.com/ko-itbuddy/anchorwiki" target="_blank" rel="noopener noreferrer">GitHub ↗</a></div>
+<div class="nav-group"><div class="nav-title">소개 · 빠른 시작</div>
+<a class="nav-link" href="../index.html">홈 · 제품 소개</a>
+<a class="nav-link" href="../overview.html">전체 개요 (README)</a>
+<a class="nav-link" href="guide/install.html">설치 (AI 플러그인 · 한 줄)</a>
+</div>
+<div class="nav-group"><div class="nav-title">차례대로 따라 하기 (1-5단계)</div>
+<a class="nav-link" href="guide/start-a-team-kb.html">1. 팀 위키 시작·합류</a>
+<a class="nav-link" href="guide/connect-repositories.html">2. 저장소 연결·지도 그리기</a>
+<a class="nav-link" href="guide/fill-gaps.html">3. 빈 곳 채우기</a>
+<a class="nav-link" href="guide/ask.html">4. 물어보기·영향 추적</a>
+<a class="nav-link" href="guide/update.html">5. 바뀐 뒤 맞추기</a>
+</div>
+<div class="nav-group"><div class="nav-title">더 잘 쓰기</div>
+<a class="nav-link" href="guide/badges.html">답에 붙는 표시 (배지)</a>
+<a class="nav-link" href="work-log.html">작업 일지와 교훈 (anc log)</a>
+<a class="nav-link" href="guide/one-wiki-or-many.html">프로젝트별 vs 통합 위키</a>
+<a class="nav-link" href="guide/company-security.html">회사·Git 서비스별 보안 설정</a>
+<a class="nav-link" href="guide/large-files.html">대용량 파일 (git-annex·S3·NCP·Drive)</a>
+<a class="nav-link" href="guide/hooks-and-prompts.html">스킬·훅 동작과 프롬프트 가이드</a>
+<a class="nav-link" href="guide/import-items.html">다른 도구에서 옮겨 오기</a>
+</div>
+<div class="nav-group"><div class="nav-title">원리와 상세 설정</div>
+<a class="nav-link" href="rag-vs-cag-vs-kag.html">RAG vs CAG vs KAG</a>
+<a class="nav-link" href="architecture.html">구조와 저장 원리</a>
+<a class="nav-link" href="diagrams/kag-architecture.html">대화형 구조 다이어그램</a>
+<a class="nav-link" href="reference.html">자세한 설정·플러그인·커넥터</a>
+<a class="nav-link active" href="impact-report-format.html">영향 보고서 형식</a>
+<a class="nav-link" href="grouper.html">묶음 계산 (grouper)</a>
+<a class="nav-link" href="../CHANGELOG.html">변경 기록 (Changelog)</a>
+</div></nav><main class="content"><details class="mobile-toc"><summary>이 페이지 목차</summary><div class="mtoc-list"><a class="lvl-2" href="#화면-구성">화면 구성</a><a class="lvl-2" href="#데이터">데이터</a><a class="lvl-2" href="#판정과-근거">판정과 근거</a><a class="lvl-2" href="#사용성">사용성</a><a class="lvl-2" href="#범위와-보정">범위와 보정</a></div></details><h1 id="영향-보고서-형식">영향 보고서 형식</h1>
+<p>이 문서는 이슈 #528의 GUI 밑그림과 검토된 사용 예를 담습니다. 예시는 모두 지어낸 값입니다. 현재는 HTML 두 파일로 나누어 만듭니다.</p>
+<h2 id="화면-구성">화면 구성</h2>
+<p>영향 지도에는 종류별 켜기·끄기 버튼과 개수, 항목 상자와 연결선, 같은 종류의 목록을 둡니다. <code>code</code>는 분홍 실선, <code>hit</code>는 파랑 점선, <code>data</code>는 주황 실선, <code>wait</code>는 보라 실선으로 표시합니다. 이름표도 함께 보여 색만으로 판단하지 않게 합니다. <code>none</code>은 흐리게 표시합니다.</p>
+<p>화면 바뀜에는 들어가는 길, 수정 표시, 지금 화면과 고친 뒤 화면, 번호가 붙은 표시와 각 표시의 설명 및 파일 목록을 둡니다. 지도 항목을 누르면 대응하는 화면 보고서를 열 수 있게 합니다.</p>
+<h2 id="데이터">데이터</h2>
+<p>통합 JSON에는 <code>title</code>, <code>items</code>, <code>edges</code>, <code>screens</code>가 있습니다. 항목은 <code>id</code>, <code>type</code>, <code>name</code>, <code>source</code>, 명시적인 <code>kind</code>, <code>what</code>을 가집니다. <code>badge</code>, <code>state</code>, <code>way_in</code>, <code>evidence</code>, <code>decided_by</code>, <code>screen</code>은 필요할 때 둡니다. 화면의 <code>marks</code>와 <code>cards</code>에도 종류를 명시합니다.</p>
+<p>가능하면 통합 JSON 하나를 씁니다. 기존 두 파일 입력도 지원합니다. 지도는 <code>architecture.json</code>과 id별 표시를 담은 <code>marks.json</code>, 화면은 <code>screen.json</code>을 받습니다. 화면 위치는 그림 크기에 대한 백분율입니다. 높이가 없으면 빈 줄을 가리키는 선으로 그립니다.</p>
+<h2 id="판정과-근거">판정과 근거</h2>
+<table>
+<thead>
+<tr>
+<th>kind</th>
+<th>뜻</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>code</code></td>
+<td>소스를 바꾸고 배포합니다. 아직 고치지 않은 상태도 적습니다.</td>
+</tr>
+<tr>
+<td><code>hit</code></td>
+<td>코드는 그대로이고 보이는 값이나 결과가 달라집니다.</td>
+</tr>
+<tr>
+<td><code>data</code></td>
+<td>데이터 행만 추가하거나 바꿉니다.</td>
+</tr>
+<tr>
+<td><code>wait</code></td>
+<td>상대와 질문을 적고 답을 기다립니다.</td>
+</tr>
+<tr>
+<td><code>none</code></td>
+<td>영향이 없습니다. 사람이 정합니다.</td>
+</tr>
+</tbody>
+</table>
+<p>위키는 연결과 근거를 모을 수 있지만 종류를 추측하지 않습니다. 모든 항목은 종류를 가져야 하며 <code>frontend</code>에는 들어가는 길이 필요합니다. 근거는 <code>file:line</code> 형식으로 적습니다. PNG의 실제 가로·세로와 선언한 <code>size</code>가 다르면 위치 측정이 무효이므로 생성이 멈춥니다.</p>
+<h2 id="사용성">사용성</h2>
+<p>종류 버튼은 표시를 켜고 끕니다. 목록 항목은 도면의 상자로 이동하고 강조합니다. 키보드로 조작할 수 있어야 하며 좁은 화면에서는 목록이 그림 아래로 갑니다. 티켓에 첨부할 때는 원하는 표시 상태를 그림으로 내보냅니다.</p>
+<p>화면에 나오지 않는 코드·타입 파일도 목록에 넣고, 제외한 파일과 빈 구간도 설명합니다. 전후 스크린샷에는 지어낸 자료만 사용하고 그 사실을 밝힙니다.</p>
+<h2 id="범위와-보정">범위와 보정</h2>
+<p>예시 좌표는 검토 중 고친 값입니다. <code>top</code>은 <code>45.0</code>, <code>height</code>는 <code>18.7</code>입니다. 도면 상자 위치는 외부 도구가 만든 그림 위에 수동으로 맞춥니다. 실제 사용에서 가장 큰 지도는 22개 항목이었으며 더 많은 항목의 배치는 검증하지 않았습니다. 밝은 배경에서만 확인했습니다.</p>
+<p>GUI 확장 후보는 근거 줄 열기, 저장소·티켓·상태 필터, 빈 구간 표시, 사람 판정 기록, 원본이 바뀐 보고서의 낡은 항목 표시입니다.</p>
+</main><aside class="toc" aria-label="Table of contents"><div class="toc-title">이 페이지 목차</div>
+<a class="lvl-2" href="#화면-구성">화면 구성</a>
+<a class="lvl-2" href="#데이터">데이터</a>
+<a class="lvl-2" href="#판정과-근거">판정과 근거</a>
+<a class="lvl-2" href="#사용성">사용성</a>
+<a class="lvl-2" href="#범위와-보정">범위와 보정</a></aside></div>
+  <footer class="site-footer">
+    AnchorWiki · Elastic License 2.0 · <a href="https://github.com/ko-itbuddy/anchorwiki" target="_blank" rel="noopener noreferrer">github.com/ko-itbuddy/anchorwiki</a>
+  </footer>
+  <div class="modal-backdrop" id="search-modal-backdrop" role="dialog" aria-modal="true" aria-label="Search">
+    <div class="search-modal">
+      <input class="search-input" id="search-input" type="search" placeholder="문서 검색..." autocomplete="off">
+      <div class="search-results" id="search-results"></div>
+    </div>
+  </div>
+  <script src="../assets/site.js"></script>
+  <script type="module">
+  if (document.querySelector('pre.mermaid')) {
+    import('https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs').then(({ default: mermaid }) => {
+      const dark = document.documentElement.getAttribute('data-theme') === 'dark';
+      mermaid.initialize({ startOnLoad: true, theme: dark ? 'dark' : 'default' });
+    }).catch(() => {});
+  }
+</script>
+</body>
+</html>

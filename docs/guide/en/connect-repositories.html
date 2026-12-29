@@ -36,6 +36,7 @@
 <a class="nav-link" href="one-wiki-or-many.html">One wiki or many</a>
 <a class="nav-link" href="company-security.html">Company security by Git host</a>
 <a class="nav-link" href="large-files.html">Large files (git-annex, S3, NCP, Drive)</a>
+<a class="nav-link" href="hooks-and-prompts.html">Hooks, skills &amp; prompt guide</a>
 <a class="nav-link" href="import-items.html">Import from another tool</a>
 </div>
 <div class="nav-group"><div class="nav-title">How It Works &amp; Reference</div>
@@ -43,9 +44,10 @@
 <a class="nav-link" href="../../architecture.html">Architecture (KO)</a>
 <a class="nav-link" href="../../diagrams/kag-architecture.html">Interactive diagram (KO)</a>
 <a class="nav-link" href="../../reference.html">Reference &amp; connectors (KO)</a>
+<a class="nav-link" href="../../impact-report-format.html">Impact report format (KO)</a>
 <a class="nav-link" href="../../../CHANGELOG.html">Changelog</a>
 <a class="nav-link" href="../../i18n/CONTRIBUTING.en.html">Contributing guide</a>
-</div></nav><main class="content"><nav class="step-bar" aria-label="Guide steps"><a class="step-item done" href="start-a-team-kb.html"><span class="step-num">1</span><span>Start KB</span></a><a class="step-item current" href="connect-repositories.html"><span class="step-num">2</span><span>Repos &amp; Map</span></a><a class="step-item " href="fill-gaps.html"><span class="step-num">3</span><span>Fill Gaps</span></a><a class="step-item " href="ask.html"><span class="step-num">4</span><span>Ask &amp; Impact</span></a><a class="step-item " href="update.html"><span class="step-num">5</span><span>Catch Up</span></a></nav><details class="mobile-toc"><summary>On this page</summary><div class="mtoc-list"><a class="lvl-2" href="#1-prepare-the-language-servers">1. Prepare the language servers</a><a class="lvl-3" href="#when-you-only-read-python-code">When you only read Python code</a><a class="lvl-2" href="#2-register-the-repositories">2. Register the repositories</a><a class="lvl-3" href="#when-you-register-your-own-repositories">When you register your own repositories</a><a class="lvl-2" href="#3-draw-the-map">3. Draw the map</a><a class="lvl-3" href="#apis-of-frameworks-that-anchorwiki-does-not-read">APIs of frameworks that AnchorWiki does not read</a><a class="lvl-3" href="#follow-one-value">Follow one value</a><a class="lvl-2" href="#4-see-what-was-not-linked">4. See what was not linked</a><a class="lvl-2" href="#5-link-to-the-wiki-of-another-team">5. Link to the wiki of another team</a></div></details><h1 id="connect-repositories-and-draw-the-map">Connect repositories and draw the map</h1>
+</div></nav><main class="content"><nav class="step-bar" aria-label="Guide steps"><a class="step-item done" href="start-a-team-kb.html"><span class="step-num">1</span><span>Start KB</span></a><a class="step-item current" href="connect-repositories.html"><span class="step-num">2</span><span>Repos &amp; Map</span></a><a class="step-item " href="fill-gaps.html"><span class="step-num">3</span><span>Fill Gaps</span></a><a class="step-item " href="ask.html"><span class="step-num">4</span><span>Ask &amp; Impact</span></a><a class="step-item " href="update.html"><span class="step-num">5</span><span>Catch Up</span></a></nav><details class="mobile-toc"><summary>On this page</summary><div class="mtoc-list"><a class="lvl-2" href="#1-prepare-the-language-servers">1. Prepare the language servers</a><a class="lvl-3" href="#when-you-only-read-python-code">When you only read Python code</a><a class="lvl-2" href="#2-register-the-repositories">2. Register the repositories</a><a class="lvl-3" href="#when-you-register-your-own-repositories">When you register your own repositories</a><a class="lvl-2" href="#3-draw-the-map">3. Draw the map</a><a class="lvl-3" href="#when-several-servers-share-a-database">When several servers share a database</a><a class="lvl-3" href="#more-code-and-settings-recognized-in-095">More code and settings recognized in 0.9.5</a><a class="lvl-3" href="#apis-of-frameworks-that-anchorwiki-does-not-read">APIs of frameworks that AnchorWiki does not read</a><a class="lvl-3" href="#follow-one-value">Follow one value</a><a class="lvl-2" href="#4-see-what-was-not-linked">4. See what was not linked</a><a class="lvl-2" href="#5-link-to-the-wiki-of-another-team">5. Link to the wiki of another team</a><a class="lvl-2" href="#6-bring-in-github-issues-and-pull-requests">6. Bring in GitHub issues and pull requests</a></div></details><h1 id="connect-repositories-and-draw-the-map">Connect repositories and draw the map</h1>
 <p>Register a screen repository and a server repository in the knowledge base, and draw the path a request from the screen takes through the server to a table. This path is called the &quot;map&quot;.</p>
 <p>This page continues with the <code>team-wiki</code> made in <a href="start-a-team-kb.html">Start a team knowledge base</a>. The example is a made-up bookshop (<code>examples/bookshop</code>); the screen is in TypeScript and the server uses Spring.</p>
 <h2 id="1-prepare-the-language-servers">1. Prepare the language servers</h2>
@@ -120,6 +122,14 @@ uv run scripts/build.py --kb ../team-wiki/kb
 ok tables table=2 column=4 references=1 reads=0 creates=0 updates=0 deletes=0 writes=0 open_gaps=1 ...
 </code></pre></div>
 <p>It found 2 requests from the screen, 2 APIs the server receives and 2 tables. But the number of links made (<code>links</code>) is 0. The screen code says only <code>/api</code>, so the tool cannot be sure which server the request goes to. <code>reads</code> is the number of links where a function reads a table; <code>creates</code>, <code>updates</code> and <code>deletes</code> count those where it adds, changes or removes rows. <code>writes</code> counts those where the code does not say which, such as <code>save</code>. They are 0 because which DB it is has not been decided yet.</p>
+<h3 id="when-several-servers-share-a-database">When several servers share a database</h3>
+<p>Set the same <code>group</code> in each server source's <code>ddl</code> settings when those sources share a database. Use distinct groups for separate databases. The map excludes tables in other database groups from its candidates. After changing the settings, use <code>uv run --extra map --extra ddl scripts/ddl.py --kb ../team-wiki/kb --dry-run</code> to preview reassignment counts.</p>
+<h3 id="more-code-and-settings-recognized-in-095">More code and settings recognized in 0.9.5</h3>
+<ul>
+<li>Java Lombok, lambdas, method references, custom <code>NamingStrategy</code>, JPA <code>cascade</code> and <code>orphanRemoval</code>, MyBatis <code>SqlSession</code> without mapper interfaces, and Spring <code>profiles.group</code> and <code>include</code></li>
+<li>Laravel <code>Facade</code>, Python base-class <code>@property</code> and dependency injection</li>
+<li><code>.tsx</code> template literals, Express <code>export namespace</code>, and <code>baseURL</code> from environment variables</li>
+</ul>
 <h3 id="apis-of-frameworks-that-anchorwiki-does-not-read">APIs of frameworks that AnchorWiki does not read</h3>
 <p>AnchorWiki itself reads the server APIs of Spring, Laravel, FastAPI, NestJS and Express. For other frameworks, such as Gin, Rails, Flask and Fastify, it uses <a href="https://owasp.org/www-project-noir/">OWASP Noir</a> when that is installed. It was tried with 1.6.0. You install Noir yourself; without it, the map is drawn without these APIs.</p>
 <p>Noir gets only committed files. Its features that use AI or send requests to a server stay off, and your own Noir settings file is not read. An API that Noir read is marked <code>read by OWASP Noir 1.6.0</code> and stays unconfirmed (<code>미확인</code>), because Noir has limits:</p>
@@ -176,6 +186,8 @@ ok tables table=2 column=4 references=1 reads=0 creates=0 updates=0 deletes=0 wr
 <p>No tool can prove which item of a body holds the column. The map says so with an open place (<code>field-not-tied</code>) that lists the items. If you know the item, follow it too: give its id to <code>map.py --follow</code> beside the column. Then the map asks the language server which functions use the item and which set it, for this item and for those tied to it by <code>same_value</code>. The words are those of the table above. What the server could not tell stays an open place (<code>field-use-open</code>), also when no language server is there. An item without relations is therefore not proved to be unused.</p>
 <p>Access without a visible SQL text (JPA, for example) leaves an open place (<code>value-unread</code>) instead of such a relation. <code>map.py --kb &lt;dir&gt; --gaps --reason value-unread</code> lists them. A missing relation does not prove that the value is not used. To stop, take the column out of the <code>follow</code> list below <code>[values]</code> in <code>kb.toml</code> and draw the map again.</p>
 <h2 id="4-see-what-was-not-linked">4. See what was not linked</h2>
+<p>For a group of waiting sites the map lists the remaining files and lines below the first location. Use <code>--gap &lt;id&gt;</code> instead of <code>--gaps</code> for one entry. With <code>--gaps --json</code>, look in <code>places</code> for all locations. Redraw older maps with <code>--full</code> to recover missing locations.</p>
+<p>C15 in <code>check</code> shows gaps and exclusions by source and reason. Use <code>map --status</code> to see where forms and library calls were excluded. A reader that only reads HTML forms needs no <code>[fallback_ok]</code> reason.</p>
 <div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">uv run scripts/map.py --kb ../team-wiki/kb --gaps
 </code></pre></div>
 <div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-text">open gaps (2)
@@ -192,6 +204,37 @@ uv run scripts/link.py scan &lt;name of the other wiki&gt; --kb ../team-wiki/kb 
 <p>Or tell the AI &quot;link this wiki with another wiki&quot;: it shows what could be linked first and stores it after your yes. After &quot;bring it up to date&quot; it also tells you when there is something to link.</p>
 <p>Run <code>build.py</code> after storing. A link made this way counts only after a review.</p>
 <p>When the other item changes or is gone, answers show <code>changed</code> or <code>gone</code> and <code>check.py</code> fails. Look at it, then run <code>link.py add</code> again to match what it says now. When the other wiki is not on your computer, the state is <code>unchecked</code>. The <a href="../../reference.html">reference</a> tells how to link by hand.</p>
+<h2 id="6-bring-in-github-issues-and-pull-requests">6. Bring in GitHub issues and pull requests</h2>
+<p>The text of issues, pull requests, milestones, discussions and projects is found in the wiki and answered with a link to the original. This is apart from registering a code repository.</p>
+<p>First sign in to GitHub with <code>gh auth login</code> in a terminal. Without <code>gh</code>, set a token in the environment variable <code>GITHUB_TOKEN</code>. Do not paste a token into a chat with an AI. Requests go to <code>github.com</code> and to the server named in <code>GH_HOST</code>, and nowhere else.</p>
+<p>First add <code>packs/github-projects</code> so the <code>design</code> source kind is allowed, then make a folder in the wiki repository for what is fetched and register it once.</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">uv run scripts/pack.py add packs/github-projects --kb ../team-wiki/kb
+mkdir -p ../team-wiki/github
+uv run scripts/add_source.py github ../github --kind design --kb ../team-wiki/kb
+</code></pre></div>
+<p>There is one command that fetches, and it fetches one item at a time.</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">uv run scripts/connect.py github sync &#x27;https://github.com/&lt;owner&gt;/&lt;repository&gt;/issues/&lt;number&gt;&#x27; --kb ../team-wiki/kb --source github
+</code></pre></div>
+<p>For a pull request the address has <code>pull</code> in place of <code>issues</code>, for a milestone <code>milestone</code>, for a discussion <code>discussions</code>. A project is written as <code>https://github.com/orgs/&lt;organisation&gt;/projects/&lt;number&gt;</code>.</p>
+<p>Commit the fetched file, then bring it into the wiki. Only committed content is read.</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">git -C ../team-wiki add github kb
+git -C ../team-wiki commit -m &quot;bring in an issue from GitHub&quot;
+uv run scripts/update.py --kb ../team-wiki/kb
+</code></pre></div>
+<p><strong>What is kept where</strong></p>
+<ul>
+<li>What is fetched stays in <code>team-wiki/github/</code>, one file for each item (<code>gh-&lt;owner&gt;-&lt;repository&gt;-issue-&lt;number&gt;.unit.md</code>). Once committed, everyone who can read the wiki repository reads that text. Do not put a private issue into a public repository.</li>
+<li><code>kb/dumps/</code> of the wiki says which file and which part of it, and does not copy the text. The text that search uses is in the database on your computer.</li>
+<li>AnchorWiki does not store the token.</li>
+<li>The text of comments is not fetched. For an issue with comments a <code>WARN</code> line says how many there are. Of the reviews of a pull request only the verdict is taken, and of a project only the number and title of its first 50 items. An item with text that looks like a key is not stored, and a <code>refused</code> line says so.</li>
+</ul>
+<p>When the original changes, run the same <code>sync</code> command again, commit, and run <code>update.py</code>.</p>
+<p><strong>Take it back</strong></p>
+<p>To take one item out, delete its file, commit, and run <code>update.py</code> (this works while another file remains in the folder; if it was the only file, <code>update.py</code> refuses the empty folder with exit code 4, so remove the source below instead). To take all of them out, remove the source. The first line only shows what would go.</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">uv run scripts/add_source.py github --remove --kb ../team-wiki/kb
+uv run scripts/add_source.py github --remove --apply --kb ../team-wiki/kb
+</code></pre></div>
+<p>The files in <code>team-wiki/github/</code> stay: delete them yourself and commit. The history of git still holds the earlier text. To end the sign-in to GitHub as well, run <code>gh auth logout</code>.</p>
 <p>Next: <a href="fill-gaps.html">Fill the gaps</a></p>
 <nav class="guide-pager" aria-label="Step navigation"><a class="pager-card prev" href="start-a-team-kb.html"><span class="pager-label">← Previous</span><span class="pager-title">1. Start KB</span></a><a class="pager-card next" href="fill-gaps.html"><span class="pager-label">Next →</span><span class="pager-title">3. Fill Gaps</span></a></nav></main><aside class="toc" aria-label="Table of contents"><div class="toc-title">On this page</div>
 <a class="lvl-2" href="#1-prepare-the-language-servers">1. Prepare the language servers</a>
@@ -199,10 +242,13 @@ uv run scripts/link.py scan &lt;name of the other wiki&gt; --kb ../team-wiki/kb 
 <a class="lvl-2" href="#2-register-the-repositories">2. Register the repositories</a>
 <a class="lvl-3" href="#when-you-register-your-own-repositories">When you register your own repositories</a>
 <a class="lvl-2" href="#3-draw-the-map">3. Draw the map</a>
+<a class="lvl-3" href="#when-several-servers-share-a-database">When several servers share a database</a>
+<a class="lvl-3" href="#more-code-and-settings-recognized-in-095">More code and settings recognized in 0.9.5</a>
 <a class="lvl-3" href="#apis-of-frameworks-that-anchorwiki-does-not-read">APIs of frameworks that AnchorWiki does not read</a>
 <a class="lvl-3" href="#follow-one-value">Follow one value</a>
 <a class="lvl-2" href="#4-see-what-was-not-linked">4. See what was not linked</a>
-<a class="lvl-2" href="#5-link-to-the-wiki-of-another-team">5. Link to the wiki of another team</a></aside></div>
+<a class="lvl-2" href="#5-link-to-the-wiki-of-another-team">5. Link to the wiki of another team</a>
+<a class="lvl-2" href="#6-bring-in-github-issues-and-pull-requests">6. Bring in GitHub issues and pull requests</a></aside></div>
   <footer class="site-footer">
     AnchorWiki · Elastic License 2.0 · <a href="https://github.com/ko-itbuddy/anchorwiki" target="_blank" rel="noopener noreferrer">github.com/ko-itbuddy/anchorwiki</a>
   </footer>

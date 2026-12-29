@@ -36,6 +36,7 @@
 <a class="nav-link" href="one-wiki-or-many.html">One wiki or many</a>
 <a class="nav-link" href="company-security.html">Company security by Git host</a>
 <a class="nav-link" href="large-files.html">Large files (git-annex, S3, NCP, Drive)</a>
+<a class="nav-link" href="hooks-and-prompts.html">Hooks, skills &amp; prompt guide</a>
 <a class="nav-link" href="import-items.html">Import from another tool</a>
 </div>
 <div class="nav-group"><div class="nav-title">How It Works &amp; Reference</div>
@@ -43,15 +44,16 @@
 <a class="nav-link" href="../../architecture.html">Architecture (KO)</a>
 <a class="nav-link" href="../../diagrams/kag-architecture.html">Interactive diagram (KO)</a>
 <a class="nav-link" href="../../reference.html">Reference &amp; connectors (KO)</a>
+<a class="nav-link" href="../../impact-report-format.html">Impact report format (KO)</a>
 <a class="nav-link" href="../../../CHANGELOG.html">Changelog</a>
 <a class="nav-link" href="../../i18n/CONTRIBUTING.en.html">Contributing guide</a>
-</div></nav><main class="content"><nav class="step-bar" aria-label="Guide steps"><a class="step-item done" href="start-a-team-kb.html"><span class="step-num">1</span><span>Start KB</span></a><a class="step-item done" href="connect-repositories.html"><span class="step-num">2</span><span>Repos &amp; Map</span></a><a class="step-item done" href="fill-gaps.html"><span class="step-num">3</span><span>Fill Gaps</span></a><a class="step-item done" href="ask.html"><span class="step-num">4</span><span>Ask &amp; Impact</span></a><a class="step-item current" href="update.html"><span class="step-num">5</span><span>Catch Up</span></a></nav><details class="mobile-toc"><summary>On this page</summary><div class="mtoc-list"><a class="lvl-2" href="#if-you-ask-before-it-is-updated">If you ask before it is updated</a><a class="lvl-2" href="#update">Update</a><a class="lvl-2" href="#turn-the-rules-and-decisions-in-documents-into-items">Turn the rules and decisions in documents into items</a><a class="lvl-2" href="#delete-something-wrong-and-bring-it-back">Delete something wrong, and bring it back</a><a class="lvl-2" href="#check-that-the-usual-questions-are-still-answered">Check that the usual questions are still answered</a><a class="lvl-2" href="#share-with-the-team">Share with the team</a><a class="lvl-3" href="#when-the-merge-button-reports-a-conflict">When the merge button reports a conflict</a><a class="lvl-2" href="#move-a-knowledge-base-of-an-older-format">Move a knowledge base of an older format</a><a class="lvl-3" href="#from-050-to-080">From 0.5.0 to 0.8.0</a><a class="lvl-2" href="#common-messages">Common messages</a></div></details><h1 id="catch-up-after-changes">Catch up after changes</h1>
+</div></nav><main class="content"><nav class="step-bar" aria-label="Guide steps"><a class="step-item done" href="start-a-team-kb.html"><span class="step-num">1</span><span>Start KB</span></a><a class="step-item done" href="connect-repositories.html"><span class="step-num">2</span><span>Repos &amp; Map</span></a><a class="step-item done" href="fill-gaps.html"><span class="step-num">3</span><span>Fill Gaps</span></a><a class="step-item done" href="ask.html"><span class="step-num">4</span><span>Ask &amp; Impact</span></a><a class="step-item current" href="update.html"><span class="step-num">5</span><span>Catch Up</span></a></nav><details class="mobile-toc"><summary>On this page</summary><div class="mtoc-list"><a class="lvl-2" href="#if-you-ask-before-it-is-updated">If you ask before it is updated</a><a class="lvl-2" href="#update">Update</a><a class="lvl-2" href="#turn-the-rules-and-decisions-in-documents-into-items">Turn the rules and decisions in documents into items</a><a class="lvl-2" href="#delete-something-wrong-and-bring-it-back">Delete something wrong, and bring it back</a><a class="lvl-2" href="#check-that-the-usual-questions-are-still-answered">Check that the usual questions are still answered</a><a class="lvl-2" href="#share-with-the-team">Share with the team</a><a class="lvl-3" href="#auto-pull-new-commits-opt-in">Auto-pull new commits (opt-in)</a><a class="lvl-3" href="#when-the-merge-button-reports-a-conflict">When the merge button reports a conflict</a><a class="lvl-2" href="#move-a-knowledge-base-of-an-older-format">Move a knowledge base of an older format</a><a class="lvl-3" href="#from-08x-to-090-moving-is-optional">From 0.8.x to 0.9.0 (moving is optional)</a><a class="lvl-3" href="#several-wikis-at-once">Several wikis at once</a><a class="lvl-3" href="#go-back-to-the-state-before-the-move">Go back to the state before the move</a><a class="lvl-3" href="#from-050-to-080">From 0.5.0 to 0.8.0</a><a class="lvl-3" href="#when-updating-anchorwiki-stops">When updating AnchorWiki stops</a><a class="lvl-3" href="#scripts-of-your-own">Scripts of your own</a><a class="lvl-2" href="#common-messages">Common messages</a></div></details><h1 id="catch-up-after-changes">Catch up after changes</h1>
 <p>When code or documents change, bring the knowledge base up to date again. Only what changed is read again.</p>
 <h2 id="if-you-ask-before-it-is-updated">If you ask before it is updated</h2>
 <p>If you only ask questions, you do not have to run the commands under &quot;Update&quot; below. Before answering, <code>answer.py</code> compares the latest content of the remote repository with the records.</p>
 <ul>
 <li><strong>If lines have only shifted,</strong> it answers with the new line numbers.</li>
-<li><strong>If the content has changed,</strong> it takes that evidence out of the table and shows both the content at the time of recording and the content now under &quot;4b. 바뀐 원본&quot; (changed originals).</li>
+<li><strong>If the content has changed,</strong> it takes that evidence out of the table and shows both the content at the time of recording and the content now under &quot;4b. 바뀐 원본&quot; (changed originals), omitting the current text and naming only the file, line and kind when unallowed new personal data is present.</li>
 <li><strong>If the original cannot be opened,</strong> it does not call it changed. It shows the evidence with the reason under &quot;4d. 확인하지 못한 원본&quot; (could not be checked). A folder on a drive that is not connected is one example.</li>
 </ul>
 <p>Newly added functions and links appear only after the person who maintains the knowledge base updates it as below. If a recently built feature does not show up, ask that person to update it.</p>
@@ -60,10 +62,11 @@
 <p>Tell the agent &quot;Bring the KB up to date. The KB folder is ../team-wiki/kb.&quot;, or run the commands yourself.</p>
 <div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">uv run scripts/update.py --kb ../team-wiki/kb
 </code></pre></div>
-<p>It looks for new commits, reads the documents, draws the map, prepares the search and runs the checks, and prints one line per step. Drawing the map again needs the language servers. To leave the map as it is, add <code>--no-map</code>.</p>
+<p>It looks for new commits, reads the documents, draws the map, prepares the search and runs the checks, and prints one line per step. Drawing the map again needs the language servers. To leave the map as it is, add <code>--no-map</code>. When <code>keyword-chooser.toml</code> enables <code>use = &quot;jev&quot;</code> or <code>auto_cli</code> (<code>codex</code> or <code>agy</code>), waiting words also continue automatically into classification (and with <code>auto_cli</code>, independent review).</p>
 <p>At the end it shows how much is left for a person or an AI. When everything is fine the exit code is 0. A new knowledge base can show <code>NOT YET</code>: nothing was recorded or reviewed yet, so that check had nothing to look at. The exit code is still 0, and the next step is shown beside it. If <code>FAIL C3_inputs_present</code> names a source after <code>chunks=0 from</code> or <code>nodes=0 from</code>, nothing in that source could be read. Check its folder and the kind you registered it as.</p>
 <p>If a repository or file cannot be read, the rest is still updated. What could not be read is listed under <code>NOT UP TO DATE</code>, one line each with the reason, and keeps what was stored before. Solve the reason and run the same command again. If it stops with <code>STOPPED at</code>, the files of the knowledge base itself have a problem, and running it again does not help. Show the <code>FAIL</code> line above it to your agent and ask it to find the cause.</p>
 <p>When an original cited as evidence changes, a confirmed answer drops to <code>미확인</code> (unverified). The same goes for answers a person confirmed. Hand it to the AI again with the words in <a href="fill-gaps.html">Fill the gaps</a>, and leave the person's confirmation again too.</p>
+<p>Add <code>--auto-commit</code> to <code>update.py</code> to commit document changes in local source folders where auto-commit is enabled before updating.</p>
 <h2 id="turn-the-rules-and-decisions-in-documents-into-items">Turn the rules and decisions in documents into items</h2>
 <p>When an update ends with a line <code>to read: ... document(s) ...</code>, there are documents that nobody has read for their meaning yet. Tell the AI to go on: a light model reads them part by part and writes each rule, duty and decision down as an item of one sentence. The text is not copied; the item points to the passage it rests on.</p>
 <ul>
@@ -118,16 +121,31 @@ git -C ../team-wiki commit -m &quot;Update the team wiki&quot;
 git -C ../team-wiki push
 </code></pre></div>
 <p>Now team members only need to get it with <code>git -C ../team-wiki pull</code> and can ask right away.</p>
+<h3 id="auto-pull-new-commits-opt-in">Auto-pull new commits (opt-in)</h3>
+<p>Off by default. When turned on, read and update commands check a behind team wiki repository and fast-forward validated commits automatically.</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">uv run scripts/fetch.py --auto-pull on --kb ../team-wiki/kb
+uv run scripts/fetch.py --auto-pull status --kb ../team-wiki/kb
+uv run scripts/fetch.py --auto-pull off --kb ../team-wiki/kb
+</code></pre></div>
+<ul>
+<li>The switch lives only in this computer's settings folder (<code>auto-pull.toml</code>), never in <code>kb.toml</code> or Git. Turning it <code>on</code> requires a human terminal.</li>
+<li>Runs only when on a branch (not detached HEAD), the working tree is clean, and there are no unpushed commits or in-progress Git operations (merge/rebase, etc.).</li>
+<li>Accepts only commits that change the wiki's row files (<code>dumps/**/*.sql</code>) and <code>questions.jsonl</code>, all of them regular files. Changes to <code>kb.toml</code>, packs, links or any other file, or removing <code>dumps/</code>, are skipped with a notice to pull manually.</li>
+<li>Where the new rows name a source that you have not accepted, no source is read and the command ends with exit code <code>4</code>. The rows are already here by then.</li>
+<li>Builds SQLite end-to-end in a temporary folder before fast-forwarding, so an unbuildable wiki is never pulled. When it updates, it prints a one-line notice.</li>
+</ul>
+<p>For periodic synchronization, use the scheduler recipe printed by <code>sync.py schedule</code>. On Windows it prints Task Scheduler commands (<code>schtasks</code>) for PowerShell.</p>
 <h3 id="when-the-merge-button-reports-a-conflict">When the merge button reports a conflict</h3>
 <p>If the merge button of GitHub or a similar service reports a conflict in <code>deleted_row.sql</code>, <code>row_time.sql</code>, <code>note.sql</code> or <code>review.sql</code>, merge on your own computer. Git on your computer keeps both sides of these files.</p>
 <div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">git -C ../team-wiki fetch origin
 git -C ../team-wiki switch &lt;your branch&gt;
 git -C ../team-wiki merge origin/main
-uv run scripts/build.py --kb ../team-wiki/kb
-uv run scripts/check.py --kb ../team-wiki/kb
+uv run scripts/update.py --kb ../team-wiki/kb
+git -C ../team-wiki add -A
+git -C ../team-wiki commit -m &quot;Update after the merge&quot;
 git -C ../team-wiki push
 </code></pre></div>
-<p>After the push the merge button works again.</p>
+<p><code>update.py</code> puts lines back in order that the merge has mixed, and runs the checks. If no file has changed, leave out the commit. After the push the merge button works again.</p>
 <p>If the third command stops with <code>CONFLICT</code>, do not repair the files by hand but run <code>migrate.py --merge</code>. The first command only shows the result; the one with <code>--apply</code> writes the files and runs the checks.
 It joins by itself what one side changed, what both changed alike, and what one side deleted while the other left it alone.
 A row that both changed differently is shown with both versions. In the command that it prints, choose <code>ours</code> (your branch) or <code>theirs</code> (the branch that comes in) for each row and run it again. The row is taken whole, with its evidence, and the reviews of both sides stay. Until all are chosen, nothing is written.</p>
@@ -147,7 +165,6 @@ git -C ../team-wiki/kb rm -r --cached --ignore-unmatch .state kb.db &#x27;kb.db-
 git -C ../team-wiki add -A
 git -C ../team-wiki commit -m &quot;Keep the files of one computer out of git&quot;
 uv run scripts/migrate.py --format --kb ../team-wiki/kb
-uv run scripts/build.py --kb ../team-wiki/kb
 git -C ../team-wiki add -A
 git -C ../team-wiki commit -m &quot;Move the knowledge base to the new format&quot;
 </code></pre></div>
@@ -161,35 +178,61 @@ git -C ../team-wiki commit -m &quot;Move the knowledge base to the new format&qu
 <li><strong>A knowledge base outside Git</strong> has nothing to commit: leave out the <code>git</code> lines. <code>--format</code> keeps the old files in <code>kb/.state/backup/</code>, and a copy of the whole knowledge base folder made before the move is enough as a second safety.</li>
 <li><strong>With a pack of your own</strong>, a line that begins with <code>note:</code> names the types and relations that this version can draw and your pack lacks, with the lines to copy. The knowledge base works without them.</li>
 </ul>
+<h3 id="from-08x-to-090-moving-is-optional">From 0.8.x to 0.9.0 (moving is optional)</h3>
+<blockquote>
+<p>This section applies when upgrading from <code>0.8.x</code> to <code>0.9.0</code> or any <code>0.9.x</code> (<code>0.9.1+</code>). On an unmigrated <code>sqldump-5</code> wiki, <code>anc query</code> and <code>anc answer</code> work right away, whereas read-only <code>anc check</code> exits <code>1</code> on <code>C4_store_fresh</code> until you run <code>anc build --kb &lt;dir&gt;</code> (<code>uv run scripts/build.py --kb &lt;dir&gt;</code>) once to refresh the local SQLite store schema.</p>
+</blockquote>
+<p>A wiki made with 0.8.x (<code>sqldump-5</code>) is read and written by 0.9.0 as it is, and 0.8.3 still reads it after 0.9.0 has written to it. A wiki made new by 0.9.0 has the new storage format <code>sqldump-6</code>. It does not pack the values that differ by type, the place and the original's marks of evidence and passages, or the settings of a source into one JSON column, but writes them to files of side tables.</p>
+<p><strong>0.8.3 does not open a moved wiki, or one made new by 0.9.0.</strong> It says <code>unknown codec adapter: 'sqldump-6'</code> and ends with <code>1</code>. When everybody who shares the wiki has updated AnchorWiki, one person runs this, with nothing left uncommitted.</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">git -C ../team-wiki pull
+uv run scripts/migrate.py --format --kb ../team-wiki/kb
+uv run scripts/check.py --kb ../team-wiki/kb
+git -C ../team-wiki add -A
+git -C ../team-wiki commit -m &quot;Move the wiki to sqldump-6&quot;
+git -C ../team-wiki push
+</code></pre></div>
+<ul>
+<li><strong><code>migrate.py</code></strong> moves <code>sqldump-2</code> up to <code>sqldump-5</code> with this one command and ends with the search database built. Its last line is <code>all N rows moved</code>. The old files stay in the folder under <code>kb/.state/backup/</code> whose name ends in the old format (<code>-sqldump-5</code> and the like). Delete it when all is well: text that is removed from the wiki later stays in it.</li>
+<li><strong>A copy <code>kb.db-legacy-...</code> is made</strong> only when the old database holds something that cannot be told from the files, or a text that was not taken over, and you are told then. Delete it when nothing is missing. With more than three copies <code>check.py</code> names their number and size. If you use 0.8.3 in turn with it, each build of 0.8.3 makes a copy.</li>
+<li><strong>For a wiki that you do not move,</strong> run <code>build.py</code> once after updating to 0.9.0, too. The new version keeps the text of the passages that this computer had, and <code>build.py</code> reads what is still missing from the originals.</li>
+<li><strong>If you use 0.8.3 and 0.9.0 in turn on a wiki that was not moved,</strong> run <code>build.py</code> once after each switch before <code>check.py</code> passes. Questions work either way.</li>
+<li><strong>Update every copy of AnchorWiki on a computer together,</strong> such as a clone and a plugin. With a private wiki of the new format on your list (moved, or made by 0.9.0, the work log too), 0.8.3 stops <code>add_source.py</code>, <code>update.py</code> and <code>check.py</code> of a public wiki with exit code <code>1</code>.</li>
+<li><strong>Everyone else</strong> updates AnchorWiki, runs <code>git -C ../team-wiki pull</code> and then <code>build.py</code> once.</li>
+<li><strong>On Windows</strong> the git that AnchorWiki starts is given <code>core.longpaths=true</code>. If a <code>git</code> that you run yourself says that a file name is too long, turn on <code>git config --global core.longpaths true</code>.</li>
+<li><strong>A script of yours that reads <code>kb.db</code>, and a <code>SELECT</code> of <code>--global-sql</code>,</strong> cannot read the column <code>attrs_json</code>. The columns <code>locator_json</code>, <code>anchor_json</code> and <code>settings_json</code> are not in the database either. This holds for a wiki that was not moved, too.</li>
+</ul>
+<h3 id="several-wikis-at-once">Several wikis at once</h3>
+<p>This moves the wikis on your list in one go. The first command only shows for each wiki its format, whether it can move, and what stops it.</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">uv run scripts/migrate.py --format --all
+uv run scripts/migrate.py --format --all --apply
+</code></pre></div>
+<ul>
+<li>Each wiki gets a backup, the move, a new search database and a check, in this order. One that fails is put back as it was, and the next one follows. A check that failed before the move does not count. For a wiki of 0.5.0 or older the originals may have to be read again: its line then names the <code>update.py</code> command to run.</li>
+<li>A wiki with changes in <code>dumps/</code> or <code>kb.toml</code> that are not committed does not move. Commit them first.</li>
+<li><strong>A wiki that others may share moves only when you name it.</strong> Once the moved one is pushed, nobody with 0.8.3 or older can read it. That is any wiki whose repository has a remote, or whose <code>kb.toml</code> says <code>team</code>. The same holds for a wiki that git does not keep. Add <code>--also &lt;name&gt;</code> to move it.</li>
+<li>Nothing is committed or pushed. In the end there is one line for each wiki with the result, the place of the backup and the command that goes back.</li>
+<li>When it was broken off, run the same command again. A wiki that has moved is left alone.</li>
+<li>The exit code is 1 while a wiki on the list has not the new format.</li>
+</ul>
+<h3 id="go-back-to-the-state-before-the-move">Go back to the state before the move</h3>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">uv run scripts/migrate.py --back --kb ../team-wiki/kb
+uv run scripts/migrate.py --back --kb ../team-wiki/kb --apply
+</code></pre></div>
+<ul>
+<li>This puts <code>dumps/</code> and <code>kb.toml</code> of the backup in their old place, byte for byte. <code>--all</code> instead of <code>--kb</code> does it for every wiki on your list. The search database of the new version gets the name <code>kb.db-legacy-...</code>. Then run <code>update.py</code> with the version you had. If the move was committed, commit <code>dumps/</code> and <code>kb.toml</code> again.</li>
+<li>The backup does not hold what was written into the wiki after the move. When there is such a thing, the command stops and says so. To go back all the same, add <code>--without-later-rows &lt;name&gt;</code>: the state of now gets a backup of its own.</li>
+</ul>
 <h3 id="from-050-to-080">From 0.5.0 to 0.8.0</h3>
-<p>Every wiki made with 0.5.0 has an older format. When everybody who shares the wiki has updated AnchorWiki, one person runs this once for each wiki. The first line is for a <code>git clone</code>; a plugin gets the new version in your AI tool.</p>
-<p>If the first line fails, your clone may be on a branch such as <code>release/0.8.0</code>, which was used to make one version. That branch is deleted when the version is published. In the folder of AnchorWiki run the lines below, one after the other. From then on <code>git pull</code> is enough.</p>
+<p>From 0.9.0 a wiki of 0.2.0 to 0.5.0 is moved by one command too, with the <a href="#from-08x-to-090-moving-is-optional">steps above</a>. In place of <code>check.py</code>, run <code>uv run --extra map --extra ddl scripts/update.py --kb ../team-wiki/kb</code>, which reads the originals again. Before that <code>check.py</code> may fail with <code>C8_evidence_servable</code>.</p>
+<h3 id="when-updating-anchorwiki-stops">When updating AnchorWiki stops</h3>
+<p>If <code>git pull</code> fails in the folder of AnchorWiki, your clone may be on a branch such as <code>release/0.8.0</code>, which was used to make one version. That branch is deleted when the version is published. In the folder of AnchorWiki run the lines below, one after the other. From then on <code>git pull</code> is enough.</p>
 <div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">git remote set-branches origin &quot;*&quot;
 git fetch origin
 git checkout main
 git pull
 </code></pre></div>
 <p>Where a security program of your company inspects internet traffic, <code>migrate.py</code>, which you run after <code>git pull</code>, may end with <code>invalid peer certificate</code>: the packages it needs could not be fetched. In the folder of AnchorWiki run <code>sh scripts/anc install parsers --yes --system-certificates</code> once. On Windows it is <code>scripts\anc.cmd install parsers --yes --system-certificates</code>. For this one download it uses the certificates that your computer trusts. It fetches from <code>pypi.org</code> and <code>files.pythonhosted.org</code>, also when your computer is set to a package server of your company.</p>
-<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">git pull
-git -C ../team-wiki pull
-uv run scripts/migrate.py --format --kb ../team-wiki/kb
-uv run scripts/build.py --kb ../team-wiki/kb
-uv run --extra map --extra ddl scripts/update.py --kb ../team-wiki/kb
-git -C ../team-wiki add -A
-git -C ../team-wiki commit -m &quot;Move the wiki to AnchorWiki 0.8.0&quot;
-git -C ../team-wiki push
-</code></pre></div>
-<ul>
-<li><strong>When <code>migrate.py</code> is done,</strong> its last line says <code>all N rows moved</code>. Until then the other commands say <code>older format (sqldump-3)</code> and end with exit code 1. They change nothing.</li>
-<li><strong><code>build.py</code></strong> says once that it copied the old database to <code>kb.db-legacy-...</code>. When nothing is missing, you can delete that copy and the folder in <code>kb/.state/backup/</code>. Both hold text copied from your originals.</li>
-<li><strong><code>update.py</code></strong> reads every source once more. If the wiki has a map, it is drawn again, which takes as long as the first time.</li>
-<li><strong>When you see <code>holds personal data and was not stored</code>,</strong> the document holds a value that looks like a mobile number or a resident registration number, for example. If it may be stored, write the four lines from the message into <code>kb.toml</code> and run the command again.</li>
-<li><strong>What came from Confluence, Jira or Figma</strong> has to be fetched once more with <code>connect.py ... sync</code>.</li>
-<li><strong>Do not keep two versions on one computer.</strong> 0.5.0 cannot open a wiki that was moved (<code>unknown codec adapter: 'sqldump-5'</code>), and with such a wiki on your list it cannot register a source in any other wiki either. Update a clone and a plugin together.</li>
-<li><strong>If you installed the language server for PHP,</strong> take it out before <code>update.py</code> with <code>uv run scripts/anc.py uninstall php</code> and get the new one with <code>uv run scripts/anc.py install php --yes</code>.</li>
-<li><strong>Everybody else</strong> only needs <code>git -C ../team-wiki pull</code>. Each computer reads the text of the passages from the registered originals, so these repositories have to be in their places too.</li>
-</ul>
-<h4 id="scripts-of-your-own">Scripts of your own</h4>
+<h3 id="scripts-of-your-own">Scripts of your own</h3>
 <p>A script that imports the Python code of AnchorWiki has to be changed for 0.8.0. Everything is now stored through SQLite, so <code>codec.read</code> and <code>codec.write</code> are gone. Without the change you see <code>'SqlDumpCodec' object has no attribute 'read'</code>.</p>
 <table>
 <thead>
@@ -248,8 +291,8 @@ sys.exit(1 if refused else 0)
 </thead>
 <tbody>
 <tr>
-<td><code>... 커밋 안 한 ... 빠졌습니다</code> · <code>커밋 안 된 파일 N개는 빠졌습니다</code></td>
-<td>Only committed content is read (with a remote, only what is pushed). Commit, push if there is a remote, then update again.</td>
+<td><code>... 커밋 안 한 ... 빠졌습니다</code> · <code>커밋 안 된 파일 N개는 빠졌습니다</code> · <code>커밋했지만 push 안 한 파일 N개는 빠졌습니다</code></td>
+<td>Only committed content is read (with a remote, only what is pushed). The names and the count take only files of a kind that the source reads. Commit, push if there is a remote, then update again.</td>
 </tr>
 <tr>
 <td><code>추적 안 함</code></td>
@@ -264,8 +307,16 @@ sys.exit(1 if refused else 0)
 <td>Settings or a folder that this computer has not accepted yet. See <a href="../../reference.html#%EC%B2%98%EC%9D%8C-%EC%97%AC%EB%8A%94-%ED%8F%B4%EB%8D%94%EC%99%80-%EB%B0%9B%EC%9D%80-kb">Folders opened for the first time</a> (Korean).</td>
 </tr>
 <tr>
+<td><code>unknown codec adapter: 'sqldump-6'</code></td>
+<td>The AnchorWiki of this computer is older than 0.9.0. Update it.</td>
+</tr>
+<tr>
+<td><code>FAIL C4_store_fresh</code> (right after <code>0.8.x → 0.9.x</code>)</td>
+<td>The local <code>kb.db</code> of an unmigrated <code>sqldump-5</code> wiki still has the older schema. Run <code>anc build --kb &lt;dir&gt;</code> (<code>uv run scripts/build.py --kb &lt;dir&gt;</code>) once before running <code>anc check</code>.</td>
+</tr>
+<tr>
 <td><code>KB repository is behind</code></td>
-<td>The team repository has newer knowledge. Get it first with <code>git -C ../team-wiki pull</code>.</td>
+<td>The team repository has newer knowledge. Get it first with <code>git -C ../team-wiki pull</code>. (Or enable <code>dumps/</code>-only fast-forward updates with <code>fetch.py --auto-pull on</code>.)</td>
 </tr>
 </tbody>
 </table>
@@ -277,9 +328,15 @@ sys.exit(1 if refused else 0)
 <a class="lvl-2" href="#delete-something-wrong-and-bring-it-back">Delete something wrong, and bring it back</a>
 <a class="lvl-2" href="#check-that-the-usual-questions-are-still-answered">Check that the usual questions are still answered</a>
 <a class="lvl-2" href="#share-with-the-team">Share with the team</a>
+<a class="lvl-3" href="#auto-pull-new-commits-opt-in">Auto-pull new commits (opt-in)</a>
 <a class="lvl-3" href="#when-the-merge-button-reports-a-conflict">When the merge button reports a conflict</a>
 <a class="lvl-2" href="#move-a-knowledge-base-of-an-older-format">Move a knowledge base of an older format</a>
+<a class="lvl-3" href="#from-08x-to-090-moving-is-optional">From 0.8.x to 0.9.0 (moving is optional)</a>
+<a class="lvl-3" href="#several-wikis-at-once">Several wikis at once</a>
+<a class="lvl-3" href="#go-back-to-the-state-before-the-move">Go back to the state before the move</a>
 <a class="lvl-3" href="#from-050-to-080">From 0.5.0 to 0.8.0</a>
+<a class="lvl-3" href="#when-updating-anchorwiki-stops">When updating AnchorWiki stops</a>
+<a class="lvl-3" href="#scripts-of-your-own">Scripts of your own</a>
 <a class="lvl-2" href="#common-messages">Common messages</a></aside></div>
   <footer class="site-footer">
     AnchorWiki · Elastic License 2.0 · <a href="https://github.com/ko-itbuddy/anchorwiki" target="_blank" rel="noopener noreferrer">github.com/ko-itbuddy/anchorwiki</a>

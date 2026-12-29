@@ -36,6 +36,7 @@
 <a class="nav-link" href="../guide/en/one-wiki-or-many.html">One wiki or many</a>
 <a class="nav-link" href="../guide/en/company-security.html">Company security by Git host</a>
 <a class="nav-link" href="../guide/en/large-files.html">Large files (git-annex, S3, NCP, Drive)</a>
+<a class="nav-link" href="../guide/en/hooks-and-prompts.html">Hooks, skills &amp; prompt guide</a>
 <a class="nav-link" href="../guide/en/import-items.html">Import from another tool</a>
 </div>
 <div class="nav-group"><div class="nav-title">How It Works &amp; Reference</div>
@@ -43,17 +44,57 @@
 <a class="nav-link" href="../architecture.html">Architecture (KO)</a>
 <a class="nav-link" href="../diagrams/kag-architecture.html">Interactive diagram (KO)</a>
 <a class="nav-link" href="../reference.html">Reference &amp; connectors (KO)</a>
+<a class="nav-link" href="../impact-report-format.html">Impact report format (KO)</a>
 <a class="nav-link" href="../../CHANGELOG.html">Changelog</a>
 <a class="nav-link" href="CONTRIBUTING.en.html">Contributing guide</a>
-</div></nav><main class="content"><details class="mobile-toc"><summary>이 페이지 목차</summary><div class="mtoc-list"><a class="lvl-2" href="#60-秒上手-安装-ai-插件推荐">60 秒上手 — 安装 AI 插件（推荐）</a><a class="lvl-2" href="#核心-1-页面到数据库表的静态证据-影响追踪-跨-wiki-链接">核心 1 · 页面到数据库表的静态证据 · 影响追踪 · 跨 Wiki 链接</a><a class="lvl-2" href="#核心-2-防止整夜走错路的自我进化闭环anc-log">核心 2 · 防止整夜走错路的自我进化闭环（`anc log`）</a><a class="lvl-2" href="#与其他工具对比">与其他工具对比</a><a class="lvl-2" href="#按任务阅读指南">按任务阅读指南</a><a class="lvl-2" href="#免责声明与许可证">免责声明与许可证</a></div></details><img src="../assets/banner.svg" alt="AnchorWiki: 每个回答都附上证据" width="100%">
+</div></nav><main class="content"><details class="mobile-toc"><summary>이 페이지 목차</summary><div class="mtoc-list"><a class="lvl-2" href="#60-秒上手-自动安装-更新-干净卸载claude-code-codex-antigravity">60 秒上手 — 自动安装 · 更新 · 干净卸载（Claude Code · Codex · Antigravity）</a><a class="lvl-2" href="#核心-1-页面到数据库表的静态证据-影响追踪-跨-wiki-链接">核心 1 · 页面到数据库表的静态证据 · 影响追踪 · 跨 Wiki 链接</a><a class="lvl-2" href="#核心-2-防止整夜走错路的自我进化闭环anc-log">核心 2 · 防止整夜走错路的自我进化闭环（`anc log`）</a><a class="lvl-2" href="#与其他工具对比">与其他工具对比</a><a class="lvl-2" href="#按任务阅读指南">按任务阅读指南</a><a class="lvl-2" href="#免责声明与许可证">免责声明与许可证</a></div></details><img src="../assets/banner.svg" alt="AnchorWiki: 每个回答都附上证据" width="100%">
 <h1 id="anchorwiki">AnchorWiki</h1>
 <blockquote>
 <p><a href="../../overview.html">한국어</a> | <a href="../../en/overview.html">English</a> | <a href="README.ja.html">日本語</a> | <strong>简体中文</strong> | <a href="README.es.html">Español</a> | <a href="README.de.html">Deutsch</a> · <a href="https://ko-itbuddy.github.io/anchorwiki/zh-CN/">文档站点</a></p>
 </blockquote>
 <p>AI 智能体每次重置或压缩对话都会忘记昨天的决定，把相似名称猜成错误关联，并在重复踩坑中整夜烧掉令牌。人工维护的 Wiki 改完代码第二天就过时，而云端 AI 代码 Wiki 又难以放心上传私有仓库。</p>
-<p><strong>AnchorWiki</strong> 是一个 <strong>100% 本地运行的 KAG 知识库：通过静态分析打通多仓库代码、政策文档、工单、界面与工作日志，并把每个回答钉死在 <code>文件:行号</code> 与提交哈希上</strong>。无需服务器、向量数据库或额外 API 密钥，未验证的内容统一标记为 <code>미확인</code>（未确认）。</p>
-<h2 id="60-秒上手-安装-ai-插件推荐">60 秒上手 — 安装 AI 插件（推荐）</h2>
-<p>无需把 AnchorWiki 克隆到每个项目里。装好插件后，可以在任意项目文件夹用自然语言提问、记录教训并追踪改动影响。</p>
+<p><strong>AnchorWiki</strong> 是一个 <strong>100% 本地运行的 KAG（知识增强生成）知识库（防幻觉锚定）：通过静态分析打通多仓库代码、政策文档、工单、界面与工作日志，并把每个回答钉死在 <code>文件:行号</code> 与提交哈希上</strong>。无需服务器、向量数据库或必需 API 密钥（可选的低成本 Jev 分类器默认仅对公开 Wiki 启用；个人私有 Wiki 需用户显式开启，企业 Wiki 可通过 <code>deny_kbs</code> 最高优先级拦截）。未验证的内容统一标记为 <code>미확인</code>（未确认）。</p>
+<h2 id="60-秒上手-自动安装-更新-干净卸载claude-code-codex-antigravity">60 秒上手 — 自动安装 · 更新 · 干净卸载（Claude Code · Codex · Antigravity）</h2>
+<p>执行一行安装命令即可同时安装 <code>anc</code> CLI，并自动检测本机已初始化的 <strong>Claude Code（<code>claude</code>）、Codex CLI（<code>codex</code>）、Antigravity（<code>agy</code>）</strong>，一次性配置 <strong>15 个技能 · 5 个钩子 · 子代理 · 指令文件</strong>（Codex 首次安装后需在 <code>/hooks</code> 中批准一次，然后重启各 AI 工具）。</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-sh"># macOS / Linux 自动安装（CLI + Claude Code · Codex · Antigravity 插件·技能·钩子）
+curl -fsSL https://raw.githubusercontent.com/ko-itbuddy/anchorwiki/main/install.sh | sh
+
+# Windows (PowerShell) 自动安装
+irm https://raw.githubusercontent.com/ko-itbuddy/anchorwiki/main/install.ps1 | iex
+
+# 一次性准备解析器依赖
+anc install parsers --yes
+</code></pre></div>
+<p>安装后可用以下三条命令统一管理所有 AI 工具的插件、技能与钩子：</p>
+<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-sh">anc self plugins --yes        # 检测并同步 claude·codex·agy 的插件·技能·钩子
+anc self update               # 一次性更新 CLI + 全部 AI 工具插件·钩子·Wiki pre-push 钩子
+anc self uninstall --dry-run  # 预览将删除的程序·插件·钩子与保留的 Wiki(KB)·日志·GitHub 数据（加 --yes 删除）
+</code></pre></div>
+<p><strong>直接复制发给 AI</strong></p>
+<table>
+<thead>
+<tr>
+<th>目标</th>
+<th>发送给 AI 的指令</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>自动安装与配置</strong></td>
+<td><code>macOS/Linux 执行 &quot;curl -fsSL https://raw.githubusercontent.com/ko-itbuddy/anchorwiki/main/install.sh | sh&quot;，Windows 执行 &quot;irm https://raw.githubusercontent.com/ko-itbuddy/anchorwiki/main/install.ps1 | iex&quot;，自动配置 AnchorWiki 与 Claude Code、Codex、Antigravity 的插件、技能与钩子，然后执行 &quot;anc install parsers --yes&quot; 与 &quot;anc doctor --no-lsp&quot; 并汇报结果。</code></td>
+</tr>
+<tr>
+<td><strong>全部更新</strong></td>
+<td><code>执行 &quot;anc self update&quot; 和 &quot;anc doctor --no-lsp&quot;，把 AnchorWiki 与所有已安装 AI 工具（Claude Code、Codex、Antigravity）的插件、技能与钩子更新到最新版本，并汇报退出码。</code></td>
+</tr>
+<tr>
+<td><strong>干净卸载</strong></td>
+<td><code>先执行 &quot;anc self uninstall --dry-run&quot; 列出将被删除的程序·插件·钩子以及保留的 Wiki(KB)·工作日志·GitHub 数据，等我确认后再执行 &quot;anc self uninstall --yes&quot; 干净卸载。</code></td>
+</tr>
+</tbody>
+</table>
+<details>
+<summary><b>仅手动逐个安装插件</b></summary>
 <div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-sh"># Claude Code
 claude plugin marketplace add ko-itbuddy/anchorwiki
 claude plugin install anchorwiki@anchorwiki-marketplace
@@ -65,17 +106,32 @@ codex plugin add anchorwiki@anchorwiki-marketplace
 # Antigravity (agy) / Gemini CLI（解压后的目录路径）
 agy plugin install &lt;folder&gt;
 gemini extensions install &lt;folder&gt;
-
-# 一次性准备解析器依赖
-anc install parsers --yes
 </code></pre></div>
-<p>详见 <a href="../guide/en/install.html#install-as-an-ai-plugin">AI 插件安装指南（英文）</a>。</p>
-<p><strong>一行 CLI 安装（macOS / Linux）</strong></p>
-<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-sh">curl -fsSL https://raw.githubusercontent.com/ko-itbuddy/anchorwiki/main/install.sh | sh
-</code></pre></div>
-<p>Windows 暂用 <code>git clone</code> + <code>uv</code>。也可以直接复制下面这段话让 AI 帮你安装：</p>
-<div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-text">请将 https://github.com/ko-itbuddy/anchorwiki clone 到当前目录，运行 `uv run scripts/install.py --verify`，并用简体中文汇报验证结果。
-</code></pre></div>
+</details>
+<p>详见 <a href="../guide/en/install.html#install-as-an-ai-plugin">安装·更新·卸载指南（英文）</a> 与 <a href="../guide/en/hooks-and-prompts.html">钩子·技能与提示词指南（英文）</a>。</p>
+<p><strong>两种使用方式</strong></p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>打开方式</th>
+<th>适用场景</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>协作会话</td>
+<td><code>anc claude</code> / <code>anc codex</code> / <code>anc agy</code></td>
+<td>创建、修改或审阅 Wiki 时</td>
+</tr>
+<tr>
+<td>插件</td>
+<td>在当前工作文件夹照常启动 AI 工具</td>
+<td>在自己的代码中工作，同时向 Wiki 提问或做记录时</td>
+</tr>
+</tbody>
+</table>
+<p>协作会话的说明见<a href="https://github.com/ko-itbuddy/anchorwiki/blob/main/docs/guide/en/open-ai.md">在 AnchorWiki 文件夹中打开 AI 工具（英文）</a>。</p>
 <details>
 <summary><b>不用 AI，5 分钟体验内置商城示例</b></summary>
 <div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-sh">git clone https://github.com/ko-itbuddy/anchorwiki.git
@@ -89,18 +145,24 @@ uv run scripts/answer.py --kb examples/shop/kb &quot;환불 가능 기간은 어
 <div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-sh">anc answer &quot;check_refund_window 지우면 어디가 깨져?&quot;
 anc answer &quot;orders 테이블 바꾸면 뭐 봐야 해?&quot;
 anc map --follow orders.receiver_name
+anc answer &quot;orders.receiver_name 이 비면 어디서 문제가 돼?&quot;
 anc answer --every-kb &quot;환불 규정이 뭐야?&quot;
 anc link add rule.refund_api team-docs rule.refund_policy --rel refers_to
 </code></pre></div>
 <ul>
-<li><strong>页面 → API → 函数 → 表：</strong> 每一跳都附带文件、行号与提交哈希。</li>
-<li><strong>多跳影响（<code>1b</code>）、<code>CRUD</code> 与 <code>NULL</code> 传播（<code>1c</code>):</strong> 修改前定位受影响的页面、接口、定时任务、队列及空值流向。</li>
-<li><strong>拒绝猜测 &amp; SHA-256 变更隔离（<code>4b</code>):</strong> 绝不因名字相似乱连，未连通处保留为 <code>gap</code>；原文变更时零 AI 调用即把新旧内容并排展示。</li>
+<li><strong>页面 → API → 函数 → 表：</strong> 每一跳都附带文件、行号与提交哈希（混合检索 / 静态图遍历）。</li>
+<li><strong>直接关系与入口（<code>1a</code>）</strong>。显示第一跳的全部直接关系，以及通往目标的页面、API 和任务入口。</li>
+<li><strong>多跳影响（<code>1b</code>）、<code>CRUD</code> 与 <code>NULL</code> 传播（<code>1c</code>):</strong> 修改前通过跨库影响图（爆炸半径）定位受影响的页面、接口、定时任务、队列及空值流向。</li>
+<li><strong>可视化影响报告</strong>。<code>impact-report</code> 技能通过 <code>anc mark_diagram</code> 和 <code>anc mark_screen</code> 将影响图和页面变更渲染为 HTML/SVG。<a href="../impact-report-format.html">影响报告格式（韩文）</a></li>
+<li><strong>v0.9.5 扩展静态分析</strong>。支持 Java Lombok、Lambda 和方法引用（<code>Class::method</code>）、自定义 <code>NamingStrategy</code>、JPA 的 <code>cascade</code> 和 <code>orphanRemoval</code>、无接口的 MyBatis XML 和 <code>SqlSession</code>、Laravel <code>Facade</code>（<code>getFacadeAccessor</code>）、Python 基类的 <code>@property</code> 和依赖注入，以及多个来源共享的数据库 <code>group</code>。路由分析覆盖 <code>.tsx</code> 模板字面量、Spring 的 <code>profiles.group</code> 和 <code>include</code>、Express 的 <code>export namespace</code> 以及通过环境变量设置的 <code>baseURL</code>。</li>
+<li><strong>拒绝猜测 &amp; SHA-256 变更隔离（<code>4b</code>):</strong> 绝不因名字相似乱连，未连通处保留为 <code>gap</code>；原文变更时零 AI 调用进行静态漂移检测并把新旧内容并排展示。</li>
 <li><strong>跨 Wiki 链接（<code>anc link</code>):</strong> 不复制对方原文，只通过稳定 <code>kb.id</code> 记录 <code>refers_to</code>/<code>same_as</code>，由 <code>C20_links</code> 监控 <code>same</code>/<code>changed</code>/<code>gone</code>/<code>unchecked</code>。兼容 GitHub、GitLab 及私有 Git，同名冲突用 <code>--as</code> 区分。</li>
 <li><strong>外部连接器与隐私边界：</strong> 支持 Figma、Confluence、Jira。程序本体不外发代码；仅在通过 AI 代理提问时，所读内容按该 AI 产品条款发送。</li>
+<li><strong>可选关键词分类与自动化（Jev / <code>anc words --auto</code>，默认关闭）：</strong> 索引、查询、影响追踪、变更检测与检查全部无需 API 密钥本地完成。<code>use = &quot;jev&quot;</code>（<code>anc words --ask</code>）及只读 AI CLI 自动化（<code>auto_cli = &quot;codex&quot; | &quot;agy&quot;</code>，<code>anc words --auto</code>）默认仅允许<strong>公开（<code>public</code>）Wiki</strong>；个人私有 Wiki 需在受保护的 <code>keyword-chooser.toml</code> 中显式设置 <code>allow_private = true</code> 或 <code>allow_kbs</code>，<code>deny_kbs</code> 始终最优先拦截（详见 <a href="../reference.html#%EC%84%A0%ED%83%9D%ED%98%95-%ED%82%A4%EC%9B%8C%EB%93%9C-%EB%B6%84%EB%A5%98%EA%B8%B0-jev">Jev 分类器（韩文）</a>）。 启用 Jev 时，调用模型前须先运行 <code>anc words --jev</code>。在企业 TLS 检查环境中，设置 <code>ca_file</code> 后用 <code>anc doctor</code> 验证连接。</li>
+<li><strong>分类与排除筛选、实时状态、干净卸载：</strong> <code>anc query</code> / <code>anc answer</code> 支持 <code>--category</code>/<code>--only</code>、<code>--exclude-category</code>、<code>--exclude-source</code>；插件钩子显示 <code>SessionStart</code> 横幅及 <code>anc</code>/<code>kb-*</code> 运行状态与耗时；<code>anc self uninstall --dry-run</code> 绝不删除 Wiki、工作日志或 GitHub 数据。</li>
 </ul>
 <h2 id="核心-2-防止整夜走错路的自我进化闭环anc-log">核心 2 · 防止整夜走错路的自我进化闭环（<code>anc log</code>）</h2>
-<p><strong>与其为了省令牌跳过复盘、结果走错方向整夜烧掉十几万令牌，不如开工前花 0.5 秒、几百令牌先看清正确的路。</strong></p>
+<p><strong>与其为了省令牌跳过复盘、结果走错方向整夜烧掉十几万令牌，不如开工前先读教训，看清正确的路。</strong></p>
 <table>
 <thead>
 <tr>
@@ -111,11 +173,11 @@ anc link add rule.refund_api team-docs rule.refund_policy --rel refers_to
 <tbody>
 <tr>
 <td>1. 为省令牌跳过历史教训直接动手</td>
-<td>1. 改代码前 0.5 秒调用 <code>anc log lessons --files &lt;文件&gt;</code></td>
+<td>1. 改代码前先调用 <code>anc log lessons --files &lt;文件&gt;</code></td>
 </tr>
 <tr>
 <td>2. 再次踩中上周踩过的环境或边界坑</td>
-<td>2. <strong>只注入与当前文件匹配的最多 3 条教训</strong></td>
+<td>2. <strong>只注入与这些文件相关的教训，原文完整呈现</strong></td>
 </tr>
 <tr>
 <td>3. 错误方向跑一整夜，最后全部回滚</td>
@@ -123,6 +185,7 @@ anc link add rule.refund_api team-docs rule.refund_policy --rel refers_to
 </tr>
 </tbody>
 </table>
+<p><strong>四种 CLI 的自动教训检索钩子</strong>会把匹配的教训重新注入 Claude Code、Codex、Antigravity 和 Gemini CLI。<code>SessionStart</code> 在压缩或清除上下文后恢复教训，新提示按词匹配，<code>PreToolUse</code> 或 <code>BeforeTool</code> 在编辑前按目标文件查找教训。钩子根据当前克隆自动确定项目范围，每次最多显示 <strong>50 条、24,000 字符</strong>。</p>
 <div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-sh">anc log learn &quot;重复 Webhook 导致重复扣款&quot; &quot;先检查幂等键&quot; \
   --project pay --when &quot;修改支付 Webhook 时&quot; --files src/pay/webhook.py
 anc log lessons --files src/pay/webhook.py
@@ -130,7 +193,7 @@ anc log add done &quot;[pay] 整理支付超时重试规则&quot;
 anc log ask --when 7d
 anc log share &lt;id&gt; --to @team-lessons
 </code></pre></div>
-<p>遇到纠错或重复失败自动记录，写入会话不能自我确认（需独立审查或人工 <code>confirm</code>），相关文件改动后自动提醒可能过期，且通过 <code>--corrects</code> 提议修正而非覆盖已确认规则。详见 <a href="../guide/en/work-log.html">工作日志与教训（英文）</a>。</p>
+<p>遇到纠错或重复失败自动记录，写入会话不能自我确认（需独立审查或人工 <code>confirm</code>），相关文件改动后自动提醒可能过期；用户写下或确认过的教训，没有用户本人的话不会被推翻（<code>--corrects</code> 与 <code>--said</code>）。详见 <a href="../guide/en/work-log.html">工作日志与教训（英文）</a>。</p>
 <h2 id="与其他工具对比">与其他工具对比</h2>
 <table>
 <thead>
@@ -185,12 +248,12 @@ anc log share &lt;id&gt; --to @team-lessons
 <td><strong>多 Git + Figma·Confluence·Jira</strong></td>
 </tr>
 <tr>
-<td><strong>教训与自我进化</strong></td>
+<td><strong>教训与自我进化</strong>（情景与程序记忆）</td>
 <td>人工整理</td>
 <td>无</td>
 <td>无</td>
 <td>越长越费令牌</td>
-<td><strong>按文件调 3 条 + 过期告警</strong></td>
+<td><strong><code>anc log lessons</code> 完整显示每条匹配教训，并注明未显示的数量 + 漂移告警</strong></td>
 </tr>
 </tbody>
 </table>
@@ -199,7 +262,7 @@ anc log share &lt;id&gt; --to @team-lessons
 <ol>
 <li><a href="../guide/en/start-a-team-kb.html">启动团队知识库</a> · 2. <a href="../guide/en/connect-repositories.html">连接仓库并绘地图</a> · 3. <a href="../guide/en/fill-gaps.html">填补缺口</a> · 4. <a href="../guide/en/ask.html">提问与影响追踪</a> · 5. <a href="../guide/en/update.html">变更后同步</a></li>
 <li><a href="../guide/en/badges.html">解读可信度标记</a> · 7. <a href="../guide/en/import-items.html">迁移其他工具知识库</a> · 8. <a href="../guide/en/one-wiki-or-many.html">分库还是合库</a></li>
-<li><a href="../guide/en/work-log.html">工作日志与教训</a> · 10. <a href="../guide/en/company-security.html">企业 Git 平台安全设置</a> · 11. <a href="../guide/en/large-files.html">大文件与云存储 (git-annex · S3 · NCP · Drive)</a></li>
+<li><a href="../guide/en/work-log.html">工作日志与教训</a> · 10. <a href="../guide/en/company-security.html">企业 Git 平台安全设置</a> · 11. <a href="../guide/en/large-files.html">大文件与云存储 (git-annex · S3 · NCP · Drive)</a> · 12. <a href="../guide/en/hooks-and-prompts.html">钩子・技能与提示词指南（英文）</a></li>
 </ol>
 <details>
 <summary><b>环境要求 · 语言服务器 · 验证范围</b></summary>
@@ -215,13 +278,13 @@ anc log share &lt;id&gt; --to @team-lessons
 <li><strong>退出码 <code>4</code>：</strong> 无法确认远程仓库最新状态，已安全中止（见 <a href="../reference.html#%EC%B2%98%EC%9D%8C-%EC%97%AC%EB%8A%94-%ED%8F%B4%EB%8D%94%EC%99%80-%EB%B0%9B%EC%9D%80-kb">首次打开文件夹</a>）。</li>
 <li><strong><code>UnknownIssuer</code>：</strong> 企业代理环境请加 <code>UV_SYSTEM_CERTS=1</code>，解析器加 <code>--system-certificates</code>，语言服务器设 <code>SSL_CERT_FILE</code> / <code>NODE_EXTRA_CA_CERTS</code>。</li>
 <li><strong>Windows PowerShell 乱码：</strong> 先运行 <code>[Console]::OutputEncoding = [Text.Encoding]::UTF8</code>。</li>
-<li><strong>存储方式：</strong> Git 保存分片 <code>dumps/*.sql</code> 文本，每台机器本地重建 SQLite <code>kb.db</code>，源码全文不入 Git。</li>
+<li><strong>存储方式：</strong> Git 保存分片 <code>dumps/*.sql</code>（<code>sqldump-6</code>，零 JSON 列）文本，每台机器本地重建 SQLite <code>kb.db</code>。所有读写均经六边形 <code>StorePort</code>，无需修改领域与应用层即可接入外部 RDBMS 适配器；源码全文不入 Git。</li>
 </ul>
 </details>
 <h2 id="免责声明与许可证">免责声明与许可证</h2>
 <p>按原样提供（<a href="../../SECURITY.html">SECURITY.md</a>）。采用 <strong><a href="https://github.com/ko-itbuddy/anchorwiki/blob/main/LICENSE">Elastic License 2.0</a></strong>（支持免费用于工作与公司内部、修改及再分发；对外托管云服务及 Anthropic, PBC 及其关联公司须购买商业许可 · <a href="https://github.com/ko-itbuddy/anchorwiki/blob/main/THIRD_PARTY_LICENSES.md">THIRD_PARTY_LICENSES.md</a>）。</p>
 </main><aside class="toc" aria-label="Table of contents"><div class="toc-title">이 페이지 목차</div>
-<a class="lvl-2" href="#60-秒上手-安装-ai-插件推荐">60 秒上手 — 安装 AI 插件（推荐）</a>
+<a class="lvl-2" href="#60-秒上手-自动安装-更新-干净卸载claude-code-codex-antigravity">60 秒上手 — 自动安装 · 更新 · 干净卸载（Claude Code · Codex · Antigravity）</a>
 <a class="lvl-2" href="#核心-1-页面到数据库表的静态证据-影响追踪-跨-wiki-链接">核心 1 · 页面到数据库表的静态证据 · 影响追踪 · 跨 Wiki 链接</a>
 <a class="lvl-2" href="#核心-2-防止整夜走错路的自我进化闭环anc-log">核心 2 · 防止整夜走错路的自我进化闭环（`anc log`）</a>
 <a class="lvl-2" href="#与其他工具对比">与其他工具对比</a>

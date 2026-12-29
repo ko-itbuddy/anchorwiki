@@ -23,7 +23,7 @@
 <a class="nav-link" href="overview.html">전체 개요 (README)</a>
 <a class="nav-link" href="docs/guide/install.html">설치 (AI 플러그인 · 한 줄)</a>
 </div>
-<div class="nav-group"><div class="nav-title">차례대로 따라 하기 (1~5단계)</div>
+<div class="nav-group"><div class="nav-title">차례대로 따라 하기 (1-5단계)</div>
 <a class="nav-link" href="docs/guide/start-a-team-kb.html">1. 팀 위키 시작·합류</a>
 <a class="nav-link" href="docs/guide/connect-repositories.html">2. 저장소 연결·지도 그리기</a>
 <a class="nav-link" href="docs/guide/fill-gaps.html">3. 빈 곳 채우기</a>
@@ -36,6 +36,7 @@
 <a class="nav-link" href="docs/guide/one-wiki-or-many.html">프로젝트별 vs 통합 위키</a>
 <a class="nav-link" href="docs/guide/company-security.html">회사·Git 서비스별 보안 설정</a>
 <a class="nav-link" href="docs/guide/large-files.html">대용량 파일 (git-annex·S3·NCP·Drive)</a>
+<a class="nav-link" href="docs/guide/hooks-and-prompts.html">스킬·훅 동작과 프롬프트 가이드</a>
 <a class="nav-link" href="docs/guide/import-items.html">다른 도구에서 옮겨 오기</a>
 </div>
 <div class="nav-group"><div class="nav-title">원리와 상세 설정</div>
@@ -43,13 +44,507 @@
 <a class="nav-link" href="docs/architecture.html">구조와 저장 원리</a>
 <a class="nav-link" href="docs/diagrams/kag-architecture.html">대화형 구조 다이어그램</a>
 <a class="nav-link" href="docs/reference.html">자세한 설정·플러그인·커넥터</a>
+<a class="nav-link" href="docs/impact-report-format.html">영향 보고서 형식</a>
 <a class="nav-link" href="docs/grouper.html">묶음 계산 (grouper)</a>
 <a class="nav-link active" href="CHANGELOG.html">변경 기록 (Changelog)</a>
-</div></nav><main class="content"><details class="mobile-toc"><summary>이 페이지 목차</summary><div class="mtoc-list"><a class="lvl-2" href="#083">0.8.3</a><a class="lvl-3" href="#고친-것">고친 것</a><a class="lvl-3" href="#문서">문서</a><a class="lvl-3" href="#083-in-english">0.8.3 in English</a><a class="lvl-2" href="#082">0.8.2</a><a class="lvl-3" href="#고친-것-1">고친 것</a><a class="lvl-3" href="#082-in-english">0.8.2 in English</a><a class="lvl-2" href="#081">0.8.1</a><a class="lvl-3" href="#고친-것-2">고친 것</a><a class="lvl-3" href="#나아진-점">나아진 점</a><a class="lvl-3" href="#알아-둘-점">알아 둘 점</a><a class="lvl-3" href="#081-in-english">0.8.1 in English</a><a class="lvl-2" href="#080">0.8.0</a><a class="lvl-3" href="#업데이트하기-전에">업데이트하기 전에</a><a class="lvl-3" href="#새로워진-점">새로워진 점</a><a class="lvl-3" href="#더-나아진-점">더 나아진 점</a><a class="lvl-3" href="#고친-점">고친 점</a><a class="lvl-3" href="#080의-알려진-한계">0.8.0의 알려진 한계</a><a class="lvl-3" href="#080-in-english">0.8.0 in English</a><a class="lvl-2" href="#050">0.5.0</a><a class="lvl-3" href="#새로워진-점-1">새로워진 점</a><a class="lvl-3" href="#고친-점-1">고친 점</a><a class="lvl-3" href="#050-in-english">0.5.0 in English</a><a class="lvl-2" href="#043">0.4.3</a><a class="lvl-3" href="#새로워진-점-2">새로워진 점</a><a class="lvl-3" href="#고친-점-2">고친 점</a><a class="lvl-3" href="#043-in-english">0.4.3 in English</a><a class="lvl-2" href="#042">0.4.2</a><a class="lvl-3" href="#새로워진-점-3">새로워진 점</a><a class="lvl-3" href="#고친-점-3">고친 점</a><a class="lvl-3" href="#042-in-english">0.4.2 in English</a><a class="lvl-2" href="#041">0.4.1</a><a class="lvl-3" href="#고친-점-4">고친 점</a><a class="lvl-3" href="#041-in-english">0.4.1 in English</a><a class="lvl-2" href="#040">0.4.0</a><a class="lvl-3" href="#새로워진-점-4">새로워진 점</a><a class="lvl-3" href="#고친-점-5">고친 점</a><a class="lvl-3" href="#040의-알려진-한계">0.4.0의 알려진 한계</a><a class="lvl-3" href="#040-in-english">0.4.0 in English</a><a class="lvl-2" href="#031">0.3.1</a><a class="lvl-3" href="#새로워진-점-5">새로워진 점</a><a class="lvl-3" href="#고친-점-6">고친 점</a><a class="lvl-3" href="#031의-알려진-한계">0.3.1의 알려진 한계</a><a class="lvl-3" href="#031-in-english">0.3.1 in English</a><a class="lvl-2" href="#030">0.3.0</a><a class="lvl-3" href="#새로워진-점-6">새로워진 점</a><a class="lvl-3" href="#02x에서-올릴-때">0.2.x에서 올릴 때</a><a class="lvl-3" href="#030의-알려진-한계">0.3.0의 알려진 한계</a><a class="lvl-3" href="#030-in-english">0.3.0 in English</a><a class="lvl-2" href="#022">0.2.2</a><a class="lvl-3" href="#022-in-english">0.2.2 in English</a><a class="lvl-2" href="#021">0.2.1</a><a class="lvl-3" href="#보안-남이-만든-kb가-명령과-답을-속일-수-있었습니다">보안: 남이 만든 KB가 명령과 답을 속일 수 있었습니다</a><a class="lvl-3" href="#021-in-english">0.2.1 in English</a><a class="lvl-2" href="#020">0.2.0</a><a class="lvl-3" href="#남에게-받은-kb나-폴더를-여는-사람은-바로-올리세요">남에게 받은 KB나 폴더를 여는 사람은 바로 올리세요</a><a class="lvl-3" href="#라이선스가-바뀝니다">라이선스가 바뀝니다</a><a class="lvl-3" href="#새로워진-점-7">새로워진 점</a><a class="lvl-3" href="#010에서-올리기">0.1.0에서 올리기</a><a class="lvl-3" href="#알려진-한계">알려진 한계</a><a class="lvl-3" href="#020-in-english">0.2.0 in English</a><a class="lvl-3" href="#자세한-변경">자세한 변경</a><a class="lvl-2" href="#010">0.1.0</a></div></details><h1 id="변경-기록-changelog">변경 기록 (Changelog)</h1>
+</div></nav><main class="content"><details class="mobile-toc"><summary>이 페이지 목차</summary><div class="mtoc-list"><a class="lvl-2" href="#095">0.9.5</a><a class="lvl-3" href="#업데이트-안내">업데이트 안내</a><a class="lvl-3" href="#더한-것">더한 것</a><a class="lvl-3" href="#고친-것">고친 것</a><a class="lvl-3" href="#095-in-english">0.9.5 in English</a><a class="lvl-2" href="#094">0.9.4</a><a class="lvl-3" href="#업데이트-안내-1">업데이트 안내</a><a class="lvl-3" href="#보안">보안</a><a class="lvl-3" href="#고친-것-1">고친 것</a><a class="lvl-3" href="#094-in-english">0.9.4 in English</a><a class="lvl-2" href="#093">0.9.3</a><a class="lvl-3" href="#업데이트-안내-2">업데이트 안내</a><a class="lvl-3" href="#고친-것-2">고친 것</a><a class="lvl-3" href="#093-in-english">0.9.3 in English</a><a class="lvl-2" href="#092">0.9.2</a><a class="lvl-3" href="#업데이트-안내-3">업데이트 안내</a><a class="lvl-3" href="#더한-것-1">더한 것</a><a class="lvl-3" href="#고친-것-3">고친 것</a><a class="lvl-3" href="#092-in-english">0.9.2 in English</a><a class="lvl-2" href="#091">0.9.1</a><a class="lvl-3" href="#업데이트-안내-4">업데이트 안내</a><a class="lvl-3" href="#더한-것-2">더한 것</a><a class="lvl-3" href="#고친-것-4">고친 것</a><a class="lvl-3" href="#성능-090-대비-동일-명령-재측정">성능 (0.9.0 대비 동일 명령 재측정)</a><a class="lvl-3" href="#091-in-english">0.9.1 in English</a><a class="lvl-2" href="#090">0.9.0</a><a class="lvl-3" href="#업데이트하기-전에">업데이트하기 전에</a><a class="lvl-3" href="#달라진-것">달라진 것</a><a class="lvl-3" href="#더한-것-3">더한 것</a><a class="lvl-3" href="#고친-것-5">고친 것</a><a class="lvl-3" href="#문서">문서</a><a class="lvl-3" href="#090-in-english">0.9.0 in English</a><a class="lvl-2" href="#083">0.8.3</a><a class="lvl-3" href="#고친-것-6">고친 것</a><a class="lvl-3" href="#문서-1">문서</a><a class="lvl-3" href="#083-in-english">0.8.3 in English</a><a class="lvl-2" href="#082">0.8.2</a><a class="lvl-3" href="#고친-것-7">고친 것</a><a class="lvl-3" href="#082-in-english">0.8.2 in English</a><a class="lvl-2" href="#081">0.8.1</a><a class="lvl-3" href="#고친-것-8">고친 것</a><a class="lvl-3" href="#나아진-점">나아진 점</a><a class="lvl-3" href="#알아-둘-점">알아 둘 점</a><a class="lvl-3" href="#081-in-english">0.8.1 in English</a><a class="lvl-2" href="#080">0.8.0</a><a class="lvl-3" href="#업데이트하기-전에-1">업데이트하기 전에</a><a class="lvl-3" href="#새로워진-점">새로워진 점</a><a class="lvl-3" href="#더-나아진-점">더 나아진 점</a><a class="lvl-3" href="#고친-점">고친 점</a><a class="lvl-3" href="#080의-알려진-한계">0.8.0의 알려진 한계</a><a class="lvl-3" href="#080-in-english">0.8.0 in English</a><a class="lvl-2" href="#050">0.5.0</a><a class="lvl-3" href="#새로워진-점-1">새로워진 점</a><a class="lvl-3" href="#고친-점-1">고친 점</a><a class="lvl-3" href="#050-in-english">0.5.0 in English</a><a class="lvl-2" href="#043">0.4.3</a><a class="lvl-3" href="#새로워진-점-2">새로워진 점</a><a class="lvl-3" href="#고친-점-2">고친 점</a><a class="lvl-3" href="#043-in-english">0.4.3 in English</a><a class="lvl-2" href="#042">0.4.2</a><a class="lvl-3" href="#새로워진-점-3">새로워진 점</a><a class="lvl-3" href="#고친-점-3">고친 점</a><a class="lvl-3" href="#042-in-english">0.4.2 in English</a><a class="lvl-2" href="#041">0.4.1</a><a class="lvl-3" href="#고친-점-4">고친 점</a><a class="lvl-3" href="#041-in-english">0.4.1 in English</a><a class="lvl-2" href="#040">0.4.0</a><a class="lvl-3" href="#새로워진-점-4">새로워진 점</a><a class="lvl-3" href="#고친-점-5">고친 점</a><a class="lvl-3" href="#040의-알려진-한계">0.4.0의 알려진 한계</a><a class="lvl-3" href="#040-in-english">0.4.0 in English</a><a class="lvl-2" href="#031">0.3.1</a><a class="lvl-3" href="#새로워진-점-5">새로워진 점</a><a class="lvl-3" href="#고친-점-6">고친 점</a><a class="lvl-3" href="#031의-알려진-한계">0.3.1의 알려진 한계</a><a class="lvl-3" href="#031-in-english">0.3.1 in English</a><a class="lvl-2" href="#030">0.3.0</a><a class="lvl-3" href="#새로워진-점-6">새로워진 점</a><a class="lvl-3" href="#02x에서-올릴-때">0.2.x에서 올릴 때</a><a class="lvl-3" href="#030의-알려진-한계">0.3.0의 알려진 한계</a><a class="lvl-3" href="#030-in-english">0.3.0 in English</a><a class="lvl-2" href="#022">0.2.2</a><a class="lvl-3" href="#022-in-english">0.2.2 in English</a><a class="lvl-2" href="#021">0.2.1</a><a class="lvl-3" href="#보안-남이-만든-kb가-명령과-답을-속일-수-있었습니다">보안: 남이 만든 KB가 명령과 답을 속일 수 있었습니다</a><a class="lvl-3" href="#021-in-english">0.2.1 in English</a><a class="lvl-2" href="#020">0.2.0</a><a class="lvl-3" href="#남에게-받은-kb나-폴더를-여는-사람은-바로-올리세요">남에게 받은 KB나 폴더를 여는 사람은 바로 올리세요</a><a class="lvl-3" href="#라이선스가-바뀝니다">라이선스가 바뀝니다</a><a class="lvl-3" href="#새로워진-점-7">새로워진 점</a><a class="lvl-3" href="#010에서-올리기">0.1.0에서 올리기</a><a class="lvl-3" href="#알려진-한계">알려진 한계</a><a class="lvl-3" href="#020-in-english">0.2.0 in English</a><a class="lvl-3" href="#자세한-변경">자세한 변경</a><a class="lvl-2" href="#010">0.1.0</a></div></details><h1 id="변경-기록-changelog">변경 기록 (Changelog)</h1>
+<h2 id="095">0.9.5</h2>
+<p><a href="#095-in-english">English</a></p>
+<p>남아 있던 일반 기능·개선·버그 이슈 32건을 한 번의 통합 검증으로 묶어 해결한 마이너 버전입니다. 4개 CLI 교훈 재노출 훅, 영향 조사 보고서(<code>impact-report</code>) 스킬과 HTML/SVG 렌더러, Jev 전수 질의 게이트, 스킬 출처·모델·커밋 추적, 영역별 성능 태그 검증 분리, 코드·라우트·DB 지도 추출과 검색/일지/운영 도구의 정확도를 함께 보강했습니다.</p>
+<h3 id="업데이트-안내">업데이트 안내</h3>
+<ul>
+<li>기존 <code>0.9.x</code>(<code>sqldump-6</code>) 및 <code>0.8.x</code>(<code>sqldump-5</code>) 위키는 마이그레이션 없이 그대로 호환됩니다.</li>
+<li>공개 스킬이 14개에서 15개(<code>impact-report</code> 추가)로 늘었습니다. 저장소 clone에서는 <code>uv run scripts/project.py</code>(관리자 스킬 포함 시 <code>--maintainer</code>)로 로컬 사본을 갱신하고, 플러그인 사용자는 <code>anc self update</code>로 새 버전을 받습니다.</li>
+<li>설치 스크립트가 CLI만 설치하고 플러그인 설치·동기화를 건너뛰게 하려면 <code>ANCHORWIKI_SKIP_PLUGINS=1</code>을 지정하세요 (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/507">#507</a>).</li>
+<li>사내 TLS 검사 환경에서 Jev 호출이 인증서 오류로 실패하면 사용자 설정 폴더의 <code>keyword-chooser.toml</code>에 <code>ca_file</code>을 지정하거나 <code>SSL_CERT_FILE</code>을 설정한 뒤 <code>anc doctor</code>로 핸드셰이크를 확인할 수 있습니다 (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/508">#508</a>).</li>
+</ul>
+<h3 id="더한-것">더한 것</h3>
+<ul>
+<li><strong>4개 CLI 교훈 재노출 훅과 범위·상한 확대:</strong> <code>SessionStart</code>(compact/clear 복구 및 세션별 <code>shown.tsv</code> 초기화), <code>UserPromptSubmit</code>, <code>PreToolUse</code>/<code>BeforeTool</code> 훅에서 프로젝트별·전역 교훈을 재노출하며, <code>ApartLog</code> 격리·신뢰 철회/공개 위키 차단·<code>lesson-places.json</code> 타입 검증·<code>shown.tsv</code> 심볼릭 링크 차단을 적용했습니다. 페이지 상한(<code>MOST_SHOWN=50</code>, <code>MOST_LETTERS=24000</code>) 확대와 현재 clone 자동 범위 지정을 포함합니다. Windows에서 기본 Python(<code>sys._base_executable</code>)으로 훅 자식을 재실행할 때도 서드파티 의존성 없이 동작하도록 지연 임포트와 UTF-8 바이트 출력을 적용했습니다 (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/482">#482</a>).</li>
+<li><strong>영향 조사 보고서 스킬 및 렌더러:</strong> 공개 스킬 <code>impact-report</code>(고칠 곳 · 영향받는 곳 · 들어가는 길)와 트리거(<code>triggers.toml</code>), 단일 JSON 데이터 계약(명시적 <code>kind</code>, <code>way_in</code>, PNG 크기 검증), 마스킹(<code>mask_output</code>)을 적용한 <code>scripts/mark_diagram.py</code>·<code>scripts/mark_screen.py</code>를 추가했습니다 (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/527">#527</a>, <a href="https://github.com/ko-itbuddy/anchorwiki/issues/528">#528</a>).</li>
+<li><strong>스킬 출처·모델·커밋 추적:</strong> <code>uv run scripts/skill_share.py provenance [--check] [--plugins] [--stamp] [--history] [--json]</code>으로 저장소 origin·브랜치·커밋·버전·모델 설정 해시와 투영 스킬 드리프트를 추적합니다. 기본 <code>--check</code>는 현재 체크아웃만 검사하고 외부 사용자 플러그인 비교는 <code>--plugins</code>로 켭니다 (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/531">#531</a>).</li>
+<li><strong>영역별 성능 태그 검증 분리:</strong> <code>tests/perf_areas.py</code>, <code>verify.py --perf</code>, <code>bench.py --area</code>/<code>--list-areas</code>, <code>check_release.py</code> 라벨 연동으로 성능 전용(<code>perf:*</code>) 릴리스와 일반 기능·버그 릴리스 검증을 분리해 기여자 토큰과 실행 시간을 줄였습니다 (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/530">#530</a>).</li>
+<li><strong>Jev 전수 질의 게이트와 배치 메모이제이션:</strong> Jev가 켜진 상태에서 미질의 단어가 남아 있으면 모델 분류(<code>--ask</code>/<code>--answers</code>/<code>--auto</code>)로 넘어가지 못하게 막고, 200단어 슬라이싱·<code>SAYS_NOTHING</code>·키워드 목록 해시 기준 메모이제이션을 적용했습니다 (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/502">#502</a>).</li>
+<li><strong>문서 추가·<code>anc record</code> 후 동기화 및 Windows 주기 동기화:</strong> <code>anc update --auto-commit</code>으로 명시적 로컬 문서 커밋을 선행할 수 있고, <code>scripts/sync.py schedule</code>에 Windows 작업 스케줄러(<code>schtasks</code>, 261자 <code>/TR</code> 제한 검사) 레시피를 추가했으며 macOS <code>launchd</code> 로그 경로를 POSIX 형식으로 맞췄습니다 (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/493">#493</a>).</li>
+<li><strong>답변 1차 직접 관계 + 들어오는 진입점, 가져온 관계 체 거르기:</strong> <code>answer.py</code>가 직접 관계 전부(1차)와 들어오는 API·화면·작업을 함께 보여 주며(<code>--json</code> 포함, 키 가림 검증), <code>check</code>/<code>review</code>가 가져온 관계를 읽기 전용 체(<code>same_as_tool</code>, <code>different_caller</code>, <code>different_db</code>, <code>mismatch</code>, <code>named_on_line</code>, <code>not_visible</code>)로 분류합니다 (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/515">#515</a>, <a href="https://github.com/ko-itbuddy/anchorwiki/issues/517">#517</a>).</li>
+<li><strong>공유 DB <code>group</code>·빈 곳 새 이름 수용·일괄 확정 UX:</strong> 다중 소스 공유 데이터베이스 <code>group</code> 설정과 다른 DB 후보 차단·재할당 미리보기, 빈 곳 답으로 새 테이블·경로 이름을 받는 일괄 dry-run, <code>promote.py</code> 다중 키/<code>--all-passed</code>/<code>--dry-run</code> 일괄 확정을 지원합니다 (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/507">#507</a>, <a href="https://github.com/ko-itbuddy/anchorwiki/issues/518">#518</a>, <a href="https://github.com/ko-itbuddy/anchorwiki/issues/519">#519</a>).</li>
+</ul>
+<h3 id="고친-것">고친 것</h3>
+<ul>
+<li><strong>코드·라우트·호출 그래프 정확도:</strong> <code>.tsx</code> 객체 타입 인자 뒤 템플릿 문자열(<code>MISSING !</code>) 허용 및 문법 오류가 있는 파일의 깨진 문장 단위 복구, <code>spring.profiles.group</code>·<code>include</code> 상속 체인 읽기, TypeScript <code>export namespace</code> Express 처리 함수 연결, 환경 변수 <code>baseURL</code> 요청 경로 보존 및 서버 소스 바인딩, 전역 복사 함수 묶음 호출 연결, Laravel 파사드(<code>getFacadeAccessor</code>) 호출 연결, Python 부모 <code>@property</code>·DI 객체 호출 연결, Java 메서드 참조(<code>Class::method</code>)·다중 오버로드 확정 차단·Lombok 생성 멤버 체인 및 외부 람다 내부 호출 연결을 고쳤습니다 (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/509">#509</a>, <a href="https://github.com/ko-itbuddy/anchorwiki/issues/510">#510</a>, <a href="https://github.com/ko-itbuddy/anchorwiki/issues/513">#513</a>, <a href="https://github.com/ko-itbuddy/anchorwiki/issues/514">#514</a>, <a href="https://github.com/ko-itbuddy/anchorwiki/issues/520">#520</a>, <a href="https://github.com/ko-itbuddy/anchorwiki/issues/521">#521</a>, <a href="https://github.com/ko-itbuddy/anchorwiki/issues/522">#522</a>, <a href="https://github.com/ko-itbuddy/anchorwiki/issues/523">#523</a>, <a href="https://github.com/ko-itbuddy/anchorwiki/issues/524">#524</a>, <a href="https://github.com/ko-itbuddy/anchorwiki/issues/525">#525</a>, <a href="https://github.com/ko-itbuddy/anchorwiki/issues/529">#529</a>).</li>
+<li><strong>DB·엔티티·MyBatis 정확도:</strong> 인터페이스 없는 MyBatis XML 문장과 <code>SqlSession</code> 호출 연결, 커스텀 <code>NamingStrategy</code> 환경에서의 명시적 엔티티명·해석 가능 전략·후보명 유지, JPA <code>cascade</code>·<code>orphanRemoval</code> 전이 쓰기·삭제 연결, 다중 소스 DDL 중복 및 클래스 전용 열 무음 누락 방지를 고쳤습니다 (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/511">#511</a>, <a href="https://github.com/ko-itbuddy/anchorwiki/issues/512">#512</a>, <a href="https://github.com/ko-itbuddy/anchorwiki/issues/516">#516</a>, <a href="https://github.com/ko-itbuddy/anchorwiki/issues/526">#526</a>).</li>
+<li><strong>검색·일지·미저장 문서·TLS·운영 안정성:</strong> 반박된 단어가 키워드 <code>phrase</code>·<code>key</code>와 같을 때(대소문자 구분 조회 포함) 검색을 넓히던 문제, 미저장 문서 안내(가려진 파일명·닫힌 이름 건수 충돌 수정 포함) 및 옛 DB 복사본 1개부터 경고, 외부 ID 없는 일지 줄에 안내 없이 <code>^id</code>를 적던 문제, 필터 일치+낱말 불일치 안내·일반 질문 관계 우선 정렬·<code>--limit</code> 안내, Jev TLS 진단·<code>~</code> 경로 확장·실패 시 비0 종료 및 저장소 재빌드, <code>promote.py</code> 사전 검사에서 사람 반박(<code>_refused</code>) 사유 보존, 함수 시그니처 추가 후 기존 검토 유지, 리더별 <code>[fallback_ok]</code>·서버 상태 요약, 지도 3단계 소요 시간 및 설치·업그레이드 안내를 보강했습니다 (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/504">#504</a>, <a href="https://github.com/ko-itbuddy/anchorwiki/issues/505">#505</a>, <a href="https://github.com/ko-itbuddy/anchorwiki/issues/506">#506</a>, <a href="https://github.com/ko-itbuddy/anchorwiki/issues/507">#507</a>, <a href="https://github.com/ko-itbuddy/anchorwiki/issues/508">#508</a>, <a href="https://github.com/ko-itbuddy/anchorwiki/issues/532">#532</a>).</li>
+<li><strong>문서·기여 규칙 정리:</strong> <code>CONTRIBUTING.md</code>(한/영), <code>docs/releasing.md</code>, 유지관리자 스킬에서 작은 릴리스 분할·이월 지시문을 통합 릴리스 및 병합 직후 이슈 정리 규칙으로 개편했습니다.</li>
+</ul>
+<h3 id="095-in-english">0.9.5 in English</h3>
+<p>Minor consolidated release resolving 32 open feature, improvement, and bug issues in a single verification pass. Adds 4-CLI lesson-retrieval hooks, the <code>impact-report</code> skill and HTML/SVG renderers, a Jev-first model gate, skill provenance tracking, area-scoped performance verification gates, and wide fixes across code/route/DB mapping, search, work logs, and operational tooling.</p>
+<h4 id="upgrading">Upgrading</h4>
+<ul>
+<li>Existing <code>0.9.x</code> (<code>sqldump-6</code>) and <code>0.8.x</code> (<code>sqldump-5</code>) wikis work as-is with no migration required.</li>
+<li>Public skills grew from 14 to 15 (<code>impact-report</code> added). In a repository clone run <code>uv run scripts/project.py</code> (or <code>--maintainer</code> to include maintainer skills); plugin users update via <code>anc self update</code>.</li>
+<li>Set <code>ANCHORWIKI_SKIP_PLUGINS=1</code> to install only the CLI and skip automatic plugin setup (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/507">#507</a>).</li>
+<li>Behind corporate TLS inspection, set <code>ca_file</code> in user-owned <code>keyword-chooser.toml</code> or <code>SSL_CERT_FILE</code>, then verify the handshake with <code>anc doctor</code> (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/508">#508</a>).</li>
+</ul>
+<h4 id="added">Added</h4>
+<ul>
+<li><strong>4-CLI lesson-retrieval hooks with expanded limits and auto-scope:</strong> <code>SessionStart</code> (compact/clear recovery and per-session <code>shown.tsv</code> reset), <code>UserPromptSubmit</code>, and <code>PreToolUse</code>/<code>BeforeTool</code> hooks surface project and global lessons with <code>ApartLog</code> isolation, revoked-trust/public-KB blocking, <code>lesson-places.json</code> scalar validation, and <code>shown.tsv</code> symlink rejection. Expands page bounds (<code>MOST_SHOWN=50</code>, <code>MOST_LETTERS=24000</code>), adds clone-based auto-scope, keeps hook lazy imports strictly stdlib-only for Windows <code>sys._base_executable</code>, moves advisory work outside Windows fail-closed child checks, and writes UTF-8 bytes in <code>guard.py</code> (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/482">#482</a>).</li>
+<li><strong>Impact report skill and renderers:</strong> adds public skill <code>impact-report</code> with <code>triggers.toml</code> entries, unified JSON contract (explicit <code>kind</code>, <code>way_in</code>, PNG size checks), and <code>mask_output</code>-protected <code>scripts/mark_diagram.py</code> and <code>scripts/mark_screen.py</code> (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/527">#527</a>, <a href="https://github.com/ko-itbuddy/anchorwiki/issues/528">#528</a>).</li>
+<li><strong>Skill provenance tracking:</strong> <code>uv run scripts/skill_share.py provenance [--check] [--plugins] [--stamp] [--history] [--json]</code> tracks repository origin, branch, commit, version, model config hash, and projection drift. Default <code>--check</code> stays checkout-hermetic; external user plugin checks are gated behind <code>--plugins</code> (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/531">#531</a>).</li>
+<li><strong>Area-scoped performance verification gates:</strong> separates <code>perf:*</code> releases from ordinary feature/bug releases via <code>tests/perf_areas.py</code>, <code>verify.py --perf</code>, <code>bench.py --area</code>/<code>--list-areas</code>, and <code>check_release.py</code> label enforcement (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/530">#530</a>).</li>
+<li><strong>Jev-first model gate and batch memoization:</strong> blocks model classification (<code>--ask</code>/<code>--answers</code>/<code>--auto</code>) until all eligible words have been asked of Jev, with 200-word slicing, <code>SAYS_NOTHING</code>, and keyword-list hash memoization (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/502">#502</a>).</li>
+<li><strong>Opt-in doc commit and Windows schedule support:</strong> adds <code>anc update --auto-commit</code>, Windows Task Scheduler (<code>schtasks</code>, 261-char <code>/TR</code> guard) recipes in <code>scripts/sync.py schedule</code>, and POSIX <code>launchd</code> log paths (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/493">#493</a>).</li>
+<li><strong>Direct relations plus entry points, and imported-relation sieve:</strong> <code>answer.py</code> reports all first-hop direct relations plus incoming APIs, screens, and jobs (with <code>--json</code> key-masking coverage); <code>check</code>/<code>review</code> classify imported relations read-only (<code>same_as_tool</code>, <code>different_caller</code>, <code>different_db</code>, <code>mismatch</code>, <code>named_on_line</code>, <code>not_visible</code>) (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/515">#515</a>, <a href="https://github.com/ko-itbuddy/anchorwiki/issues/517">#517</a>).</li>
+<li><strong>Shared DB <code>group</code>, gap-introduced names, and batch promotion UX:</strong> documents shared database groups, blocks cross-DB candidates, previews reassignments, accepts new source-local table/path names from gap answers with dry-run previews, and adds multi-key/<code>--all-passed</code>/<code>--dry-run</code> batch promotion in <code>promote.py</code> (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/507">#507</a>, <a href="https://github.com/ko-itbuddy/anchorwiki/issues/518">#518</a>, <a href="https://github.com/ko-itbuddy/anchorwiki/issues/519">#519</a>).</li>
+</ul>
+<h4 id="fixed">Fixed</h4>
+<ul>
+<li><strong>Code, route, and call-graph accuracy:</strong> allows <code>.tsx</code> template literals after object-type args (<code>MISSING !</code>) and recovers intact statements around syntax errors, resolves <code>spring.profiles.group</code>/<code>include</code> inheritance, links TypeScript <code>export namespace</code> Express handlers, preserves env-based <code>baseURL</code> request paths and server bindings, resolves copied global JS bundles, follows Laravel <code>getFacadeAccessor</code> facades and Python base <code>@property</code>/DI providers, and fixes Java method references (<code>Class::method</code>), ambiguous multi-overload demotion, Lombok member chains, and external-lambda bodies (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/509">#509</a>, <a href="https://github.com/ko-itbuddy/anchorwiki/issues/510">#510</a>, <a href="https://github.com/ko-itbuddy/anchorwiki/issues/513">#513</a>, <a href="https://github.com/ko-itbuddy/anchorwiki/issues/514">#514</a>, <a href="https://github.com/ko-itbuddy/anchorwiki/issues/520">#520</a>, <a href="https://github.com/ko-itbuddy/anchorwiki/issues/521">#521</a>, <a href="https://github.com/ko-itbuddy/anchorwiki/issues/522">#522</a>, <a href="https://github.com/ko-itbuddy/anchorwiki/issues/523">#523</a>, <a href="https://github.com/ko-itbuddy/anchorwiki/issues/524">#524</a>, <a href="https://github.com/ko-itbuddy/anchorwiki/issues/525">#525</a>, <a href="https://github.com/ko-itbuddy/anchorwiki/issues/529">#529</a>).</li>
+<li><strong>DB, entity, and MyBatis accuracy:</strong> links interface-less MyBatis XML statements to <code>SqlSession</code> calls, preserves explicit entity names, readable strategies, and candidates alongside custom <code>NamingStrategy</code>, links transitive JPA <code>cascade</code>/<code>orphanRemoval</code> writes/deletes, and prevents silent loss of duplicate DDL or entity-only columns across sources (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/511">#511</a>, <a href="https://github.com/ko-itbuddy/anchorwiki/issues/512">#512</a>, <a href="https://github.com/ko-itbuddy/anchorwiki/issues/516">#516</a>, <a href="https://github.com/ko-itbuddy/anchorwiki/issues/526">#526</a>).</li>
+<li><strong>Search, work-log, unstored-doc, TLS, and operational reliability:</strong> stops refuted terms matching concept <code>phrase</code>/<code>key</code> (including mixed-case lookup) from expanding search, surfaces unstored-doc notices without masked/closed count collisions and warns from the first legacy DB copy, stops <code>log learn</code> from adding <code>^id</code> to unnumbered external lines unasked, improves filter/word-mismatch notices and <code>seed_rank</code> ordering and <code>--limit</code> guidance, adds Jev TLS diagnostics/<code>~</code> <code>ca_file</code> expansion/exit-1/store rebuild on failure, preserves person-refutation reasons in <code>promote.py</code> preflight, keeps reviews across added parameter signatures, scopes <code>[fallback_ok]</code> and server summaries per reader, logs 3-phase map timings, and updates install/upgrade hints (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/504">#504</a>, <a href="https://github.com/ko-itbuddy/anchorwiki/issues/505">#505</a>, <a href="https://github.com/ko-itbuddy/anchorwiki/issues/506">#506</a>, <a href="https://github.com/ko-itbuddy/anchorwiki/issues/507">#507</a>, <a href="https://github.com/ko-itbuddy/anchorwiki/issues/508">#508</a>, <a href="https://github.com/ko-itbuddy/anchorwiki/issues/532">#532</a>).</li>
+<li><strong>Release and contributor guidance:</strong> updated <code>CONTRIBUTING.md</code> (ko/en), <code>docs/releasing.md</code>, and maintainer skills for consolidated releases and post-merge issue sweeps.</li>
+</ul>
+<h2 id="094">0.9.4</h2>
+<p><a href="#094-in-english">English</a></p>
+<p>기록한 뒤 바뀐 문서 원본에 새로 들어간 개인정보가 출력·캐시·교체 인용으로 새지 않도록 차단하고, 코드 추출·지도 빈 곳 집계, 검색·작업 일지, 무결성·병합 오류와 공개 스킬 표준화(관리자 스킬 선택 설치 분리)를 함께 고친 패치 버전입니다.</p>
+<h3 id="업데이트-안내-1">업데이트 안내</h3>
+<ul>
+<li>기존 <code>0.9.x</code>(<code>sqldump-6</code>) 및 <code>0.8.x</code>(<code>sqldump-5</code>) 위키는 마이그레이션 없이 그대로 호환됩니다.</li>
+<li>저장소 clone에서는 <code>uv run scripts/project.py</code>를 실행하면 공용 스킬 14개와 <code>contribute</code>가 로컬에 설치됩니다. 관리자 스킬 6개도 함께 쓰려면 <code>uv run scripts/project.py --maintainer</code>를 실행하세요. 로컬 스킬 사본은 Git이 추적하지 않습니다 (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/491">#491</a>).</li>
+<li>플러그인 사용자는 <code>anc self update</code>로 새 버전을 받습니다.</li>
+</ul>
+<h3 id="보안">보안</h3>
+<ul>
+<li><strong>바뀐 비코드 원본 및 웹 스냅샷의 새 개인정보 노출 차단 (<code>GHSA-mhhr-mjg9-3vr9</code>):</strong> <code>answer.py</code>(<code>4b. 바뀐 원본</code>, <code>--place</code>), <code>query.py</code>(<code>--include-stale</code>, <code>Source</code>, <code>Drift</code>), <code>review.py changed</code>, <code>refresh.py</code>, <code>update.py</code>, <code>record.py</code>/<code>promote.py</code> 근거 검사, <code>check.py</code>, <code>SourceCache</code>에서 허용되지 않은 새 개인정보가 들어간 원본·교체 판(<code>SUPERSEDED</code>)·웹 스냅샷(링크·메타데이터·닫힌 폴더 경계 포함)의 현재 본문과 새 판 인용을 비우고 <code>drift.detail</code>·예외 메시지를 가린 뒤 파일·줄 번호·종류만 표시합니다. <code>doc</code>/<code>paper</code>/<code>design</code>/<code>law</code>/웹 스냅샷의 내부 심볼릭 링크 별칭(<code>leak.py -&gt; private.md</code>, <code>public.* -&gt; private.*</code>, <code>p.md -&gt; raw.html</code> 등)과 단일 파일 <code>doc_id</code> 불일치로 인한 권한 우회도 함께 차단하며, 가려진 구판의 교체 상태는 유지합니다.</li>
+</ul>
+<h3 id="고친-것-1">고친 것</h3>
+<ul>
+<li><strong>공개 스킬 영문 표준화 및 관리자 스킬 선택 설치 분리:</strong> 공용 스킬 14개만 추적하고 <code>project.py [--maintainer]</code>로 로컬 CLI 스킬 사본(<code>15</code>/<code>21</code>개)을 설치하며, <code>skill_hint.py</code>가 실제로 설치된 스킬만 안내하도록 고쳤습니다. <code>build-terms</code>·<code>refresh</code>·<code>ask</code> 스킬이 요청 없는 모델 분류를 시작하지 않고 남은 단어와 다음 명령만 알리고 멈추게 했습니다 (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/491">#491</a>, <a href="https://github.com/ko-itbuddy/anchorwiki/issues/502">#502</a>, <a href="https://github.com/ko-itbuddy/anchorwiki/issues/500">#500</a>).</li>
+<li><strong>코드 추출 및 지도(<code>map</code>) 빈 곳 집계:</strong> 패키지 루트로 등록된 Python 소스의 절대 <code>import</code>를 풀고 미해석 건수를 호출자 옆에 표시하며, 병합된 빈 곳의 모든 대기 위치를 보존하고 JSX 폼의 동적 제출과 의도한 제외를 구분했습니다. 마크업 전용 소스를 언어 서버 검사에서 제외하고 소스별 빈 곳·제외 위치와 같은 줄 호출 범위를 빠짐없이 남깁니다 (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/483">#483</a>, <a href="https://github.com/ko-itbuddy/anchorwiki/issues/484">#484</a>, <a href="https://github.com/ko-itbuddy/anchorwiki/issues/485">#485</a>, <a href="https://github.com/ko-itbuddy/anchorwiki/issues/486">#486</a>, <a href="https://github.com/ko-itbuddy/anchorwiki/issues/487">#487</a>, <a href="https://github.com/ko-itbuddy/anchorwiki/issues/494">#494</a>, <a href="https://github.com/ko-itbuddy/anchorwiki/issues/497">#497</a>).</li>
+<li><strong>답변·검색·작업 일지:</strong> 빈 곳 근거 조회를 일괄 처리하고 체크아웃·리다이렉트 별칭 조회 중복을 제거했으며, 점이 포함된 전체 라우트 경로·HTTP 메서드를 우선 일치시키고 같은 일치도에서는 <code>documents</code>/<code>describes</code> 대상을 설명 행보다 먼저 보여 줍니다. 관계 목록에 <code>0/N</code>과 생략 사유를 표시하고, 작업 일지 비교 생략 사유·읽기 전용 저장소 fallback·허용 키 안내를 고쳤습니다 (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/477">#477</a>, <a href="https://github.com/ko-itbuddy/anchorwiki/issues/488">#488</a>, <a href="https://github.com/ko-itbuddy/anchorwiki/issues/489">#489</a>, <a href="https://github.com/ko-itbuddy/anchorwiki/issues/490">#490</a>, <a href="https://github.com/ko-itbuddy/anchorwiki/issues/495">#495</a>, <a href="https://github.com/ko-itbuddy/anchorwiki/issues/499">#499</a>).</li>
+<li><strong>무결성·삭제/병합·가림·캐시 갱신:</strong> 일반 문장에 대한 비밀값 가림 오탐을 줄이고, 추출 행·개념어 검토와 단어 삭제/복구를 바로잡았습니다. <code>git_merge --take</code>가 <code>id-migration</code> 이름 변경을 넘어 삭제 사유·가림 상태·현재 복구 키와 동반 <code>evidence</code>/<code>review</code>를 정확히 검사하도록 고치고, <code>record.py</code>/<code>migrate.py</code> 오류 문구를 가리며 후속 안내가 실패해도 로컬 SQLite 캐시 지문을 갱신합니다. 또한 <code>record.py</code>가 배치 안에서 <code>StoredPieces</code>를 재사용하고 깨끗한 본문의 <code>chunk</code> 전체 스캔을 건너뛰게 했으며, <code>tests/verify.py</code>가 일반 릴리스에서 단일 머신 샤딩 없이 <code>--base</code> 변경 범위의 기능 테스트만(자체 버전 변경 무시, 부하 시험 소량 기본 모드) 돌리고 <code>--all --load</code> 대량 검증은 성능·의존성·메이저 릴리스에서만 쓰도록 분리했습니다 (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/465">#465</a>, <a href="https://github.com/ko-itbuddy/anchorwiki/issues/478">#478</a>, <a href="https://github.com/ko-itbuddy/anchorwiki/issues/496">#496</a>, <a href="https://github.com/ko-itbuddy/anchorwiki/issues/498">#498</a>).</li>
+</ul>
+<h3 id="094-in-english">0.9.4 in English</h3>
+<p>Patch release fixing new personal-data exposure from changed non-code originals, code extraction and map gap accounting, search and work-log bugs, integrity/merge handling, and public skill standardization with opt-in local maintainer skill projection.</p>
+<h4 id="upgrading-1">Upgrading</h4>
+<ul>
+<li>Existing <code>0.9.x</code> (<code>sqldump-6</code>) and <code>0.8.x</code> (<code>sqldump-5</code>) wikis work as-is with no migration required.</li>
+<li>In a repository clone, run <code>uv run scripts/project.py</code> to install the 14 public skills plus <code>contribute</code> locally, or <code>uv run scripts/project.py --maintainer</code> to include the 6 maintainer skills. Local skill copies are gitignored (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/491">#491</a>).</li>
+<li>Plugin users update via <code>anc self update</code>.</li>
+</ul>
+<h4 id="security">Security</h4>
+<ul>
+<li><strong>Withhold new personal data in changed non-code originals and web snapshots (<code>GHSA-mhhr-mjg9-3vr9</code>):</strong> across <code>answer.py</code> (<code>4b</code>, <code>--place</code>), <code>query.py</code> (<code>--include-stale</code>, <code>Source</code>, <code>Drift</code>), <code>review.py changed</code>, <code>refresh.py</code>, <code>update.py</code>, <code>record.py</code>/<code>promote.py</code> evidence gates, <code>check.py</code>, and <code>SourceCache</code>, changed originals, superseding versions (<code>SUPERSEDED</code>), and web snapshots (including symlink, metadata sidecar, and closed-folder boundaries) containing new unallowed personal data withhold current text and superseding citations, sanitize <code>drift.detail</code> and exception messages, and report only file, line, and kind. Blocks intra-source symlink alias bypasses (<code>leak.py -&gt; private.md</code>, <code>public.* -&gt; private.*</code>, <code>p.md -&gt; raw.html</code>) and single-file <code>doc_id</code> mismatches while preserving inactive <code>superseded</code> standing.</li>
+</ul>
+<h4 id="fixed-1">Fixed</h4>
+<ul>
+<li><strong>English public skills and opt-in maintainer projection:</strong> tracks only the 14 public skills, installs local CLI copies (<code>15</code> default / <code>21</code> <code>--maintainer</code>) via <code>project.py [--maintainer]</code>, limits <code>skill_hint.py</code> to installed skills, and stops <code>build-terms</code>, <code>refresh</code>, and <code>ask</code> with open-word status and next commands instead of starting unrequested model classification (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/491">#491</a>, <a href="https://github.com/ko-itbuddy/anchorwiki/issues/502">#502</a>, <a href="https://github.com/ko-itbuddy/anchorwiki/issues/500">#500</a>).</li>
+<li><strong>Code extraction and map gap accounting:</strong> resolves absolute Python imports from package-root sources and prints unresolved counts beside callers, preserves all pending locations on merged gaps, separates dynamic JSX form submissions from intentional exclusions, excludes markup-only sources from LSP checks, and preserves per-source gaps, exclusions, and same-line call spans (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/483">#483</a>, <a href="https://github.com/ko-itbuddy/anchorwiki/issues/484">#484</a>, <a href="https://github.com/ko-itbuddy/anchorwiki/issues/485">#485</a>, <a href="https://github.com/ko-itbuddy/anchorwiki/issues/486">#486</a>, <a href="https://github.com/ko-itbuddy/anchorwiki/issues/487">#487</a>, <a href="https://github.com/ko-itbuddy/anchorwiki/issues/494">#494</a>, <a href="https://github.com/ko-itbuddy/anchorwiki/issues/497">#497</a>).</li>
+<li><strong>Answer, search, and work-log fixes:</strong> batches gap evidence and deduplicates source checkout/redirect lookups, prioritizes dotted/full route paths and HTTP methods, ranks items targeted by <code>documents</code>/<code>describes</code> ahead of description rows at equal match strength, prints <code>0/N</code> and omission reasons on relations, and fixes skipped-comparison notices, read-only repo fallback, and allowed keys in <code>log</code> (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/477">#477</a>, <a href="https://github.com/ko-itbuddy/anchorwiki/issues/488">#488</a>, <a href="https://github.com/ko-itbuddy/anchorwiki/issues/489">#489</a>, <a href="https://github.com/ko-itbuddy/anchorwiki/issues/490">#490</a>, <a href="https://github.com/ko-itbuddy/anchorwiki/issues/495">#495</a>, <a href="https://github.com/ko-itbuddy/anchorwiki/issues/499">#499</a>).</li>
+<li><strong>Integrity, deletion/merge, redaction, and cache freshness:</strong> reduces prose false positives in secret redaction, fixes review/promotion of extracted rows and term delete/restore, screens <code>git_merge --take</code> across <code>id-migration</code> renames (including deletion reasons, post-take <code>still hides</code> notes with current restore keys, and renamed <code>evidence</code>/<code>review</code> companions), masks <code>record.py</code>/<code>migrate.py</code> errors, and refreshes SQLite cache fingerprints even when post-write notes fail. Also reuses <code>StoredPieces</code> across <code>record.py</code> batches while skipping full <code>chunk</code> walks on clean text, and updates <code>tests/verify.py</code> to run changed-scope functional tests without single-machine sharding on ordinary releases (ignoring version-only <code>pyproject.toml</code>/<code>uv.lock</code> bumps, keeping load tests in small-data mode) while reserving <code>--all --load</code> for full, dependency, and performance releases (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/465">#465</a>, <a href="https://github.com/ko-itbuddy/anchorwiki/issues/478">#478</a>, <a href="https://github.com/ko-itbuddy/anchorwiki/issues/496">#496</a>, <a href="https://github.com/ko-itbuddy/anchorwiki/issues/498">#498</a>).</li>
+</ul>
+<h2 id="093">0.9.3</h2>
+<p><a href="#093-in-english">English</a></p>
+<p><code>HtmlFormReader</code>가 Thymeleaf(<code>th:action</code>, <code>data-th-action</code>), Angular(<code>[action]</code>), <code>action</code>이 없거나 빈 <code>&lt;form&gt;</code>을 침묵 속에 버리거나 소스 전체를 <code>&quot;none was read&quot;</code>로 실패시키던 문제를 고쳤습니다.</p>
+<h3 id="업데이트-안내-2">업데이트 안내</h3>
+<ul>
+<li>기존 <code>0.9.x</code>(<code>sqldump-6</code>) 및 <code>0.8.x</code>(<code>sqldump-5</code>) 위키는 마이그레이션 없이 그대로 호환됩니다.</li>
+<li><code>HtmlFormReader</code> 버전이 <code>2+</code>로 올라가므로 다음 <code>anc map</code> / <code>anc update</code> 실행 시 캐시된 HTML/Vue/Blade 폼 결과를 자동으로 다시 읽습니다.</li>
+</ul>
+<h3 id="고친-것-2">고친 것</h3>
+<ul>
+<li><strong>Thymeleaf <code>th:action</code>·<code>action</code> 누락 <code>&lt;form&gt;</code> 빈 곳 기록 및 비요청 폼 소스 실패 방지:</strong> 단일 <code>O(N)</code> AST 순회로 중첩 <code>&lt;form&gt;</code>과 외부 <code>form=&quot;&lt;id&gt;&quot;</code> 버튼/입력 덮어쓰기까지 처리합니다. <code>th:action</code>, <code>data-th-action</code>, <code>[action]</code>, 프로토콜 상대 <code>action=&quot;//...&quot;</code>, 자손 또는 외부 <code>form=&quot;&lt;id&gt;&quot;</code> 제출 컨트롤에 <code>formaction</code>/<code>formmethod</code> 덮어쓰기가 있는 폼은 <code>url-dynamic</code>(<code>dynamic_url</code>), <code>th:method</code>·<code>data-th-method</code>·<code>[method]</code>(<code>method=&quot;dialog&quot;</code>와 함께 선언된 경우 포함)는 <code>url-dynamic</code>(<code>dynamic_method</code>), <code>action</code>이 없거나 빈(<code>action=&quot;&quot;</code>), <code>action=&quot;#...&quot;</code>, 인라인 <code>onsubmit</code> 폼, <code>.prevent</code> 없는 <code>@submit</code> 폼은 <code>url-dynamic</code>(<code>relative_url</code>) 빈 곳으로 <code>file:line</code>과 함께 기록합니다. 임의의 인라인 JS 문자열을 추측하지 않고 문법으로 비제출이 보장되는 <code>.vue</code>의 <code>@submit.prevent</code>/<code>v-on:submit.prevent</code> 폼(<code>action</code> 유무와 무관), 동적 메서드와 버튼 덮어쓰기가 없는 <code>method=&quot;dialog&quot;</code>, 동적 액션과 버튼 덮어쓰기가 없는 <code>action=&quot;javascript:...&quot;</code>, 주석·<code>&lt;script&gt;</code> 문자열·<code>&lt;form-group&gt;</code> 태그만 <code>count_sites</code>에서 제외해 해당 폼만 있는 소스가 <code>&quot;text search finds 1 call sites, none was read&quot;</code>로 실패하지 않도록 고쳤습니다 (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/479">#479</a>).</li>
+</ul>
+<h3 id="093-in-english">0.9.3 in English</h3>
+<p>Fixes <code>HtmlFormReader</code> dropping Thymeleaf (<code>th:action</code>, <code>data-th-action</code>), Angular (<code>[action]</code>), and actionless/empty <code>&lt;form&gt;</code> tags or failing an entire source with <code>&quot;none was read&quot;</code>.</p>
+<h4 id="upgrading-2">Upgrading</h4>
+<ul>
+<li>Existing <code>0.9.x</code> (<code>sqldump-6</code>) and <code>0.8.x</code> (<code>sqldump-5</code>) wikis work as-is with no migration required.</li>
+<li><code>HtmlFormReader.version</code> bumped to <code>2+</code>, so the next <code>anc map</code> / <code>anc update</code> automatically refreshes cached HTML/Vue/Blade form results.</li>
+</ul>
+<h4 id="fixed-2">Fixed</h4>
+<ul>
+<li><strong>Record <code>th:action</code> and actionless <code>&lt;form&gt;</code> tags as gaps and stop non-HTTP forms from failing sources:</strong> uses a single <code>O(N)</code> AST scan that handles nested <code>&lt;form&gt;</code> tags and external <code>form=&quot;&lt;id&gt;&quot;</code> submit-control overrides without quadratic re-walking. Records <code>th:action</code>, <code>data-th-action</code>, <code>[action]</code>, protocol-relative <code>action=&quot;//...&quot;</code>, and forms with descendant or external <code>form=&quot;&lt;id&gt;&quot;</code> <code>formaction</code>/<code>formmethod</code> overrides as <code>url-dynamic</code> (<code>dynamic_url</code>) gaps, <code>th:method</code>/<code>data-th-method</code>/<code>[method]</code> (including alongside <code>method=&quot;dialog&quot;</code>) as <code>url-dynamic</code> (<code>dynamic_method</code>) gaps, and actionless/<code>action=&quot;&quot;</code>, <code>action=&quot;#...&quot;</code>, inline <code>onsubmit</code>, and unprevented <code>@submit</code> forms as <code>url-dynamic</code> (<code>relative_url</code>) gaps with exact <code>file:line</code>. Drops inline JS string heuristics and excludes only syntax-guaranteed non-HTTP forms (<code>.vue</code> <code>@submit.prevent</code>/<code>v-on:submit.prevent</code> regardless of <code>action</code>, <code>method=&quot;dialog&quot;</code> without dynamic method or submit-control override, and <code>action=&quot;javascript:...&quot;</code> without dynamic action or submit-control override), plus comments, <code>&lt;script&gt;</code> strings, and non-form tags such as <code>&lt;form-group&gt;</code>, from <code>count_sites</code> so single-form sources no longer fail with <code>&quot;text search finds 1 call sites, none was read&quot;</code> (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/479">#479</a>).</li>
+</ul>
+<h2 id="092">0.9.2</h2>
+<p><a href="#092-in-english">English</a></p>
+<p>읽기 전용 AI CLI(<code>codex</code>, <code>agy</code>)로 키워드 고르기와 독립 검토를 자동화했고, 비대화형 업데이트 시 플러그인 자동 동기화와 Codex·Gemini CLI 업데이트 안정성을 보강했습니다. 멀티 CLI 1줄 설치·업데이트·완전 삭제 명령과 AI 복붙 프롬프트를 안내 문서에 정리했습니다.</p>
+<h3 id="업데이트-안내-3">업데이트 안내</h3>
+<ul>
+<li><code>anc self update</code> 실행 시 TTY가 없는 환경에서도 설치된 AI 도구의 플러그인·훅을 자동으로 동기화합니다.</li>
+<li>기존 <code>0.9.x</code>(<code>sqldump-6</code>) 및 <code>0.8.x</code>(<code>sqldump-5</code>) 위키는 별도 마이그레이션 없이 그대로 호환됩니다. <code>0.8.x</code>에서 <code>0.9.x</code>로 바로 올린 뒤 옮기지 않은(<code>sqldump-5</code>) 위키는 질문(<code>anc query</code>/<code>anc answer</code>)은 바로 되지만, <code>anc check</code> 전에는 <code>anc build --kb &lt;dir&gt;</code>를 한 번 실행해 로컬 SQLite 스키마를 맞춰야 합니다 (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/476">#476</a>).</li>
+</ul>
+<h3 id="더한-것-1">더한 것</h3>
+<ul>
+<li><strong>키워드 자동화 (<code>anc words --auto</code>, <code>anc update</code> 연결):</strong> <code>keyword-chooser.toml</code>에 <code>auto_cli</code>(<code>codex</code> 또는 <code>agy</code>)와 선택적 <code>auto_model</code>을 설정하면 <code>anc words --auto [--cli codex|agy] [--model M]</code> 및 <code>anc update</code>가 대기 중인 낱말의 키워드 분류·새 키워드 제안·독립 검토를 자동으로 이어 갑니다. 기본값은 공개 위키만 허용하며, 명시적 <code>--cli</code>를 포함한 모든 호출에서 개인 비공개 위키는 <code>allow_private = true</code> 또는 <code>allow_kbs</code>로 명시적으로 켜야 하고 <code>deny_kbs</code>가 최우선으로 차단합니다. 자식 AI CLI에는 최소 환경변수 허용목록만 전달해 비밀 환경변수를 차단하며, 쓰기 권한을 여는 <code>--add-dir</code> 없이 읽기 전용 격리 실행(<code>codex</code>: <code>--sandbox read-only --skip-git-repo-check --ephemeral</code>, <code>agy</code>: <code>--sandbox</code>)만 사용합니다 (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/420">#420</a>).</li>
+<li><strong>전체 문서·다국어·랜딩·스킬 동기화 및 복붙 프롬프트:</strong> <a href="overview.html">README.md</a>, 다국어 README 5종(<a href="en/overview.html">en</a>, <a href="docs/i18n/README.ja.html">ja</a>, <a href="docs/i18n/README.zh-CN.html">zh-CN</a>, <a href="docs/i18n/README.es.html">es</a>, <a href="docs/i18n/README.de.html">de</a>), GitHub Pages 6개 언어 랜딩, <a href="docs/reference.html">레퍼런스</a>, <a href="https://github.com/ko-itbuddy/anchorwiki/blob/main/docs/design.md">설계 문서</a>, <a href="docs/guide/install.html">설치 가이드</a>, <a href="docs/guide/hooks-and-prompts.html">스킬·훅·프롬프트 가이드</a>, <a href="docs/guide/update.html">업데이트 가이드</a>(#476), <a href="docs/work-log.html">작업 일지 가이드</a>(#472) 및 영문 가이드, <code>build-terms</code>·<code>refresh</code> 스킬 본문을 <code>0.9.2</code> 기능(<code>install.ps1</code>, <code>anc self update</code>/<code>uninstall</code>, <code>anc words --auto</code>, 분야·제외 필터, <code>0.8.x → 0.9.x</code> <code>anc build</code> 선행 안내)에 맞춰 전수 동기화했습니다 (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/476">#476</a>).</li>
+</ul>
+<h3 id="고친-것-3">고친 것</h3>
+<ul>
+<li><strong>비대화형 <code>anc self update</code> 및 Codex·Gemini CLI 플러그인 동기화:</strong> TTY가 없는 <code>anc self update</code>에서도 플러그인 동기화를 실행합니다. Codex 로컬 마켓플레이스 번들은 <code>marketplace remove</code>/<code>add</code> + <code>plugin add --enable hooks</code>로 갱신합니다. Gemini CLI는 <code>~/.gemini/extensions</code> 폴더가 없을 때 <code>settings.json</code>만으로 설치된 것으로 오판해 60초 타임아웃이 나던 문제를 막았고, 로컬 확장은 디렉터리 원자적 교체로 갱신하며, 비대화형 첫 설치는 <code>manual</code> 안내로 돌려줍니다 (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/474">#474</a>).</li>
+<li><strong>기본 일지가 없을 때 <code>anc log add</code> 안내 보강:</strong> 원격 저장소가 있는 일지에 기본 일지가 없을 때 기본 일지로 지정된다는 경고와 프로젝트별 등록 명령(<code>apart add '&lt;folder&gt;' --name &lt;name&gt;</code>)을 함께 보여 줍니다 (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/472">#472</a>).</li>
+<li><strong><code>kb.toml</code> 표 오타 경고 및 비슷한 이름 제안:</strong> 알 수 없는 표 이름을 적었을 때 가장 가까운 표 이름을 함께 제안합니다([newer] 예외 유지) (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/468">#468</a>).</li>
+<li><strong><code>tests/folders.py:remove_tree</code> 경쟁 조건 처리:</strong> 백그라운드 <code>git maintenance</code> 잠금 파일이 삭제 도중 먼저 사라져 발생하는 하위 경로 <code>FileNotFoundError</code>를 무시합니다(최상위 대상이 없는 오류는 그대로 유지) (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/473">#473</a>).</li>
+</ul>
+<h3 id="092-in-english">0.9.2 in English</h3>
+<p>Automates keyword choosing and independent review via read-only AI CLIs (<code>codex</code>, <code>agy</code>), hardens non-TTY plugin syncing plus Codex and Gemini CLI updates, and adds 1-line multi-CLI lifecycle commands with copy-paste AI prompts to the guides.</p>
+<h4 id="upgrading-3">Upgrading</h4>
+<ul>
+<li><code>anc self update</code> now syncs installed AI tool plugins and hooks even without a TTY.</li>
+<li>Existing <code>0.9.x</code> (<code>sqldump-6</code>) and <code>0.8.x</code> (<code>sqldump-5</code>) wikis remain compatible with no migration required. After upgrading directly from <code>0.8.x</code> to <code>0.9.x</code> on an unmigrated (<code>sqldump-5</code>) wiki, <code>anc query</code>/<code>anc answer</code> work right away, while <code>anc check</code> requires running <code>anc build --kb &lt;dir&gt;</code> once to refresh the local SQLite schema (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/476">#476</a>).</li>
+</ul>
+<h4 id="added-1">Added</h4>
+<ul>
+<li><strong>Automated keyword mapping (<code>anc words --auto</code> &amp; <code>anc update</code>):</strong> when <code>auto_cli</code> (<code>codex</code> or <code>agy</code>) and optional <code>auto_model</code> are configured in <code>keyword-chooser.toml</code>, <code>anc words --auto [--cli codex|agy] [--model M]</code> and <code>anc update</code> classify waiting words, propose new keywords, and run a separate independent review call. Public wikis only by default—including explicit <code>--cli</code> calls; personal private wikis require <code>allow_private = true</code> or <code>allow_kbs</code>, with <code>deny_kbs</code> always blocking first. Child AI CLIs receive only a minimal environment allowlist so unrelated secret variables are never forwarded, and run strictly read-only with zero <code>--add-dir</code> (<code>codex</code>: <code>--sandbox read-only --skip-git-repo-check --ephemeral</code>; <code>agy</code>: <code>--sandbox</code>) (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/420">#420</a>).</li>
+<li><strong>Full docs, i18n, landing &amp; skill synchronization:</strong> synced <a href="overview.html">README.md</a>, all 5 translated READMEs (<a href="en/overview.html">en</a>, <a href="docs/i18n/README.ja.html">ja</a>, <a href="docs/i18n/README.zh-CN.html">zh-CN</a>, <a href="docs/i18n/README.es.html">es</a>, <a href="docs/i18n/README.de.html">de</a>), 6-language GitHub Pages landings, <a href="docs/reference.html">reference.md</a>, <a href="https://github.com/ko-itbuddy/anchorwiki/blob/main/docs/design.md">design.md</a>, <a href="docs/guide/en/install.html">install.md</a>, <a href="docs/guide/en/hooks-and-prompts.html">hooks-and-prompts.md</a>, <a href="docs/guide/en/update.html">update.md</a> (#476), <a href="docs/guide/en/work-log.html">work-log.md</a> (#472) and their Korean counterparts, plus <code>build-terms</code>/<code>refresh</code> skill bodies with <code>0.9.2</code> (<code>install.ps1</code>, <code>anc self update</code>/<code>uninstall</code>, <code>anc words --auto</code>, category/exclusion filters, and <code>0.8.x → 0.9.x</code> <code>anc build</code> before <code>anc check</code>) (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/476">#476</a>).</li>
+</ul>
+<h4 id="fixed-3">Fixed</h4>
+<ul>
+<li><strong>Non-TTY <code>anc self update</code> and Codex/Gemini CLI plugin sync:</strong> runs plugin sync on manual <code>anc self update</code> regardless of TTY; updates local Codex marketplace bundles via <code>marketplace remove</code>/<code>add</code> + <code>plugin add --enable hooks</code>; prevents 60s Gemini CLI timeouts when <code>~/.gemini/extensions</code> is missing; updates local Gemini extension directories atomically; and returns <code>manual</code> guidance for non-TTY first-time Gemini installs (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/474">#474</a>).</li>
+<li><strong><code>anc log add</code> hint without a default log:</strong> warns that accepting turns the wiki into the default log for every folder and prints <code>apart add '&lt;folder&gt;' --name &lt;name&gt;</code> for project-scoped registration (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/472">#472</a>).</li>
+<li><strong><code>kb.toml</code> unknown table warning:</strong> suggests the closest known table name while leaving <code>[newer]</code> unchanged (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/468">#468</a>).</li>
+<li><strong><code>tests/folders.py:remove_tree</code> race condition:</strong> ignores transient sub-path <code>FileNotFoundError</code> from background <code>git maintenance</code> lock cleanup while still raising when the top-level target does not exist (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/473">#473</a>).</li>
+</ul>
+<h2 id="091">0.9.1</h2>
+<p><a href="#091-in-english">English</a></p>
+<p>검색과 점검, 일괄 판정의 주요 병목을 줄였고, 분야·제외 검색 필터와 위키를 지우지 않는 깔끔한 제거 명령을 더했습니다. 플러그인 훅·스킬 동작과 실전 프롬프트 가이드, 선택형 Jev 분류기 안내를 정리했습니다.</p>
+<h3 id="업데이트-안내-4">업데이트 안내</h3>
+<ul>
+<li><code>anc self update</code> 뒤 터미널에서 <code>anc self plugins</code>를 실행해 AI 도구의 플러그인·훅을 <code>0.9.1</code>로 맞춥니다.</li>
+<li><code>0.9.0</code>(<code>sqldump-6</code>) 및 <code>0.8.x</code>(<code>sqldump-5</code>) 위키는 별도 마이그레이션 없이 그대로 호환됩니다.</li>
+</ul>
+<h3 id="더한-것-2">더한 것</h3>
+<ul>
+<li><strong>분야·제외 검색 필터:</strong> <code>anc query</code>와 <code>anc answer</code>에 <code>--category</code> / <code>--only</code>(<code>code</code>, <code>doc</code>, <code>db</code>, <code>design</code>, <code>ticket</code>, <code>decision</code>, <code>log</code>), <code>--exclude-category</code>, <code>--exclude-source</code>를 더했습니다. <code>--quick</code>·<code>--global</code>·다중 KB 검색에서도 동작하며, 해당 분류가 없는 KB는 오류 대신 0건으로 건너뜁니다 (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/354">#354</a>).</li>
+<li><strong>깔끔한 제거 (<code>anc self uninstall</code>):</strong> <code>--dry-run</code>, <code>--all</code>, <code>--cache</code>, <code>--lsp</code>, <code>--config</code>, <code>--no-plugins</code>, <code>--yes</code> 옵션을 더했습니다. AI 도구의 플러그인·훅을 지우되 공용 설정 파일의 다른 도구 항목은 유지하며, 사용자 위키·작업 일지·GitHub 자료는 어떤 옵션으로도 절대 지우지 않습니다 (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/469">#469</a>).</li>
+<li><strong>플러그인 연결 배너·실행 상태·소요 시간 표시:</strong> <code>SessionStart</code>에서 버전·위키 수·기본 위키·Jev 상태를 한 줄로 표시하고, <code>PostToolUse</code>/<code>PreInvocation</code> 훅(<code>activity.py</code>)과 로컬 <code>current.json</code> 기록(<code>kagkit/adapters/activity_log.py</code>)으로 Claude Code·Codex CLI·Antigravity에서 <code>anc</code> 명령 및 <code>kb-*</code> 에이전트의 작업 상태와 소요 시간(<code>0.4s</code>, <code>1m23s</code>)을 보여 줍니다.</li>
+<li><strong>멀티 CLI 플러그인 자동 설치·동기화·완전 제거:</strong> <code>install.sh</code>·<code>install.ps1</code>·<code>anc self update</code>·<code>anc self plugins</code>가 감지된 <code>agy</code>·<code>claude</code>·<code>codex</code>·<code>gemini</code>에 플러그인과 훅을 자동으로 설치·갱신합니다(<code>--only-installed</code>, <code>--yes</code> 옵션 지원). <code>anc self uninstall</code>은 Codex <code>marketplaces</code>·<code>hooks.state</code>·<code>hooks.json</code>과 로컬 스테이징 번들까지 함께 정리합니다.</li>
+<li><strong>소스 저장소 전용 유지보수·기여자 훅:</strong> AnchorWiki 소스 클론 안에서만 동작하는 <code>SessionStart</code>·<code>skill_hint</code>·<code>activity</code> 알림을 더해 <code>main</code>/<code>next</code> 직접 커밋 경고, 헥사곤 계층·죽은 코드 점검, GitHub 이슈·Project #7 동기화, <code>scripts/project.py</code> 갱신 안내를 자동으로 띄웁니다.</li>
+<li><strong>선택형 Jev 비공개 위키 opt-in 및 제외 규칙:</strong> <code>keyword-chooser.toml</code>에 <code>allow_private = true</code>, <code>allow_kbs = [&quot;&lt;이름&gt;&quot;]</code>, 최우선 차단 <code>deny_kbs = [&quot;&lt;패턴&gt;&quot;]</code>을 지원합니다. 기본 <code>use = &quot;jev&quot;</code>는 기존처럼 공개 위키만 허용하며, AI 에이전트가 <code>keyword-chooser.toml</code>을 직접 수정하지 못하도록 양쪽 가드(<code>guard.py</code>, <code>plugin_guard.py</code>)에 보호 파일로 추가했습니다.</li>
+<li><strong>문서·가이드:</strong> 설치 뒤 자동으로 동작하는 4개 훅·14개 스킬의 흐름과 프롬프트 예시를 모은 <a href="docs/guide/hooks-and-prompts.html">스킬·훅 동작과 실전 프롬프트 가이드</a>, <a href="docs/reference.html#%EC%84%A0%ED%83%9D%ED%98%95-%ED%82%A4%EC%9B%8C%EB%93%9C-%EB%B6%84%EB%A5%98%EA%B8%B0-jev">선택형 키워드 분류기 (Jev)</a> 안내를 더했습니다.</li>
+</ul>
+<h3 id="고친-것-4">고친 것</h3>
+<ul>
+<li><strong>고정 버전 <code>pre-push</code> 훅 갱신:</strong> <code>anc self update</code> 뒤 지워진 옛 버전 경로를 가리키던 기존 위키 <code>pre-push</code> 훅을 안정적인 <code>anc</code> 경로로 갱신합니다.</li>
+<li><strong>문단-항목 연결 반박 판정 일괄 조회:</strong> 답변 조립 시 문단과 항목 연결마다 반박 여부를 한 건씩 묻던 조회를 한 번에 묶어 읽습니다. <a href="https://github.com/ysu7120-lab">@ysu7120-lab</a> 님이 만들었습니다 (<a href="https://github.com/ko-itbuddy/anchorwiki/pull/428">#428</a>).</li>
+<li><strong>Linux <code>0002</code> umask 캐시 폴더 권한:</strong> <code>umask 0002</code> 환경에서 캐시 상위 폴더가 <code>0775</code>로 만들어져 뷰 캐시와 상주 DB 재사용이 꺼지던 문제를 <code>0700</code> 생성으로 고쳤습니다.</li>
+<li><strong><code>anc query</code> 텍스트 출력 절단:</strong> <code>--limit 100</code>처럼 더 큰 값을 줘도 20줄만 나오던 텍스트 출력 절단을 고쳤습니다.</li>
+<li><strong>일괄 판정·승격 단일 트랜잭션화:</strong> <code>anc words --judge</code>, <code>anc review batch</code>, <code>anc log confirm</code>이 항목마다 덤프 전체를 두 번씩 다시 읽고 쓰던 병목을 고쳐 한 번의 트랜잭션으로 검증·기록·승격합니다(<code>words --judge</code> 오류 시 전체 롤백, <code>review batch</code> 결합 스크리닝 거부 시 건별 폴백) (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/466">#466</a>).</li>
+<li><strong><code>anc self uninstall</code> 설정 파싱·안전 가드 보강:</strong> 인라인 <code>#</code> 주석이 붙은 Codex <code>config.toml</code> 섹션 보존, 공용 설정 파일 원자적 교체 쓰기, AnchorWiki 훅 스크립트 정밀 식별, KB 폴더 삭제 차단 가드를 보강했습니다 (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/469">#469</a>).</li>
+<li><strong>Windows 전체 검증 CPU 점유 상한 통일:</strong> <code>tests/verify.py</code>의 Windows 기본 병렬 수를 macOS·Linux와 같은 <code>default_jobs()</code>(<code>min(6, 코어 수 // 2)</code>)로 낮춰 다른 작업을 방해하지 않도록 했습니다.</li>
+<li><strong>Windows SQLite 핸들 정리:</strong> 임시 테스트·파일 교체 시 열려 있던 SQLite 핸들을 닫도록 정리했습니다.</li>
+</ul>
+<h3 id="성능-090-대비-동일-명령-재측정">성능 (0.9.0 대비 동일 명령 재측정)</h3>
+<p><code>v0.9.0</code>(<code>2b583408</code>)과 <code>0.9.1</code>을 같은 Mac, 격리된 <code>HOME</code>·캐시·설정 폴더, 같은 <code>sqldump-6</code> 데이터셋에서 동일 명령으로 나란히 측정했습니다(커버링 인덱스 <code>edge_by_dst</code>·<code>concept_rel_by_dst</code>, 52곳 배치 페칭, <code>cached_rows_in</code>, <code>C13_layers</code> 문장 블록 순회·<code>layers-v1.json</code> 캐시, <code>sqldump-6</code> 헤더 캐시, <code>FollowingStore.verified_for</code>, 일괄 판정 단일 트랜잭션화, <a href="https://github.com/ysu7120-lab">@ysu7120-lab</a> 님의 PR <a href="https://github.com/ko-itbuddy/anchorwiki/pull/428">#428</a> 통합 반영).</p>
+<table>
+<thead>
+<tr>
+<th>워크로드 (<code>sqldump-6</code>)</th>
+<th style="text-align:right"><code>v0.9.0</code></th>
+<th style="text-align:right"><code>0.9.1</code></th>
+<th>변화</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>examples/shop</code> <code>check --offline</code> (콜드)</td>
+<td style="text-align:right"><code>6.973s</code> · <code>SELECT 74</code> · <code>CREATE 239</code> · <code>INSERT 37</code></td>
+<td style="text-align:right"><strong><code>1.380s</code></strong> · <code>SELECT 52</code> · <strong><code>CREATE 0</code> · <code>INSERT 0</code></strong></td>
+<td><strong>5.1x</strong>, <code>SELECT</code> -30%, <code>CREATE</code> 제거</td>
+</tr>
+<tr>
+<td><code>examples/shop</code> <code>check --offline</code> (웜)</td>
+<td style="text-align:right"><code>2.390s</code> · <code>SELECT 74</code> · <code>CREATE 239</code> · <code>INSERT 37</code></td>
+<td style="text-align:right"><strong><code>0.132s</code></strong> · <code>SELECT 52</code> · <strong><code>CREATE 0</code> · <code>INSERT 0</code></strong></td>
+<td><strong>18.1x</strong>, <code>SELECT</code> -30%, <code>CREATE</code> 제거</td>
+</tr>
+<tr>
+<td>합성 <code>code-repo</code> (<code>N=40</code>) <code>check --offline</code> (웜)</td>
+<td style="text-align:right"><code>1.752s</code> · <code>SELECT 50</code> · <code>CREATE 239</code> · <code>INSERT 35</code></td>
+<td style="text-align:right"><strong><code>0.165s</code></strong> · <code>SELECT 32</code> · <strong><code>CREATE 0</code> · <code>INSERT 0</code></strong></td>
+<td><strong>10.6x</strong>, <code>SELECT</code> -36%, <code>CREATE</code> 제거</td>
+</tr>
+<tr>
+<td><code>examples/shop</code> <code>query &quot;환불 가능 기간&quot;</code> (웜)</td>
+<td style="text-align:right"><code>0.333s</code> · <code>SELECT 269</code> · <code>CREATE 255</code></td>
+<td style="text-align:right"><code>0.346s</code> · <strong><code>SELECT 251</code></strong> · <code>CREATE 257</code></td>
+<td><code>SELECT</code> -7% (소규모 위키 벽시계 동일)</td>
+</tr>
+<tr>
+<td><code>examples/shop</code> <code>answer &quot;환불 가능 기간은 어디서 검사해?&quot;</code> (웜)</td>
+<td style="text-align:right"><code>0.348s</code> · <code>SELECT 254</code> · <code>CREATE 255</code></td>
+<td style="text-align:right"><code>0.387s</code> · <strong><code>SELECT 244</code></strong> · <code>CREATE 257</code></td>
+<td><code>SELECT</code> -4% (소규모 위키 벽시계 동일)</td>
+</tr>
+<tr>
+<td><code>sqldump6.parse_insert</code> 10만 행 (3회 중앙값)</td>
+<td style="text-align:right"><code>0.973s</code></td>
+<td style="text-align:right"><strong><code>0.441s</code></strong></td>
+<td><strong>2.2x</strong></td>
+</tr>
+<tr>
+<td><code>words --judge</code> 50건 (<code>code-repo</code>, <code>N=50</code>)</td>
+<td style="text-align:right"><code>10.475s</code> · <code>codec.change 100회</code></td>
+<td style="text-align:right"><strong><code>0.111s</code> · <code>codec.change 1회</code></strong></td>
+<td><strong>94.4x</strong>, 트랜잭션 -99%</td>
+</tr>
+</tbody>
+</table>
+<blockquote>
+<p><code>query</code>/<code>answer</code>의 <code>CREATE 255 -&gt; 257</code> 증가는 역방향 커버링 인덱스 2개 추가 때문이며, 소규모 예제 위키에서는 조회 시간보다 뷰 DB 준비 비용이 대부분입니다.</p>
+</blockquote>
+<h3 id="091-in-english">0.9.1 in English</h3>
+<p>Cuts major bottlenecks in checking, batch judging, and <code>sqldump-6</code> parsing, adds category/exclude search filters, expands safe uninstallation without touching wikis, and documents hooks, skills, practical prompts, and the optional Jev classifier.</p>
+<h4 id="upgrading-4">Upgrading</h4>
+<ul>
+<li>After <code>anc self update</code>, run <code>anc self plugins</code> in a terminal to bring AI tool plugins and hooks to <code>0.9.1</code>.</li>
+<li>Existing <code>0.9.0</code> (<code>sqldump-6</code>) and <code>0.8.x</code> (<code>sqldump-5</code>) wikis work as-is with no migration required.</li>
+</ul>
+<h4 id="added-2">Added</h4>
+<ul>
+<li><strong>Category &amp; exclusion filters:</strong> <code>--category</code> / <code>--only</code> (<code>code</code>, <code>doc</code>, <code>db</code>, <code>design</code>, <code>ticket</code>, <code>decision</code>, <code>log</code>), <code>--exclude-category</code>, and <code>--exclude-source</code> across <code>anc query</code> and <code>anc answer</code>, including <code>--quick</code>, <code>--global</code>, and multi-KB runs (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/354">#354</a>).</li>
+<li><strong>Clean uninstall (<code>anc self uninstall</code>):</strong> <code>--dry-run</code>, <code>--all</code>, <code>--cache</code>, <code>--lsp</code>, <code>--config</code>, <code>--no-plugins</code>, and <code>--yes</code>. Removes AI tool plugins/hooks while preserving other tools' entries in shared settings, and never deletes KBs, work logs, or GitHub repositories (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/469">#469</a>).</li>
+<li><strong>Plugin banner, live activity &amp; elapsed time:</strong> <code>SessionStart</code> shows a concise attachment line (version, wiki count, default KB, Jev status), and the new <code>activity.py</code> <code>PostToolUse</code>/<code>PreInvocation</code> hook plus local <code>current.json</code> tracking (<code>kagkit/adapters/activity_log.py</code>) display action status and elapsed time (<code>0.4s</code>, <code>1m23s</code>) for <code>anc</code> commands and <code>kb-*</code> subagents across Claude Code, Codex CLI, and Antigravity.</li>
+<li><strong>Automatic multi-CLI plugin setup, sync &amp; full cleanup:</strong> <code>install.sh</code>, <code>install.ps1</code>, <code>anc self update</code>, and <code>anc self plugins</code> automatically install and sync detected <code>agy</code>, <code>claude</code>, <code>codex</code>, and <code>gemini</code> plugins and hooks (with <code>--only-installed</code> and <code>--yes</code>). <code>anc self uninstall</code> also cleans Codex <code>marketplaces</code>, <code>hooks.state</code>, <code>hooks.json</code>, and the staged <code>plugin-bundle</code>.</li>
+<li><strong>Clone-only contributor &amp; maintainer hooks:</strong> inside an AnchorWiki source clone, <code>session_start</code>, <code>skill_hint</code>, and <code>activity</code> automatically warn against committing on <code>main</code>/<code>next</code> and remind agents to verify hexagonal layers, dead code, <code>scripts/project.py</code>, and GitHub issues / Project #7.</li>
+<li><strong>Optional Jev private-wiki opt-in &amp; exclusions:</strong> adds <code>allow_private = true</code>, <code>allow_kbs = [&quot;&lt;name&gt;&quot;]</code>, and overriding <code>deny_kbs = [&quot;&lt;pattern&gt;&quot;]</code> in <code>keyword-chooser.toml</code>. Plain <code>use = &quot;jev&quot;</code> still allows public wikis only, and <code>keyword-chooser.toml</code> is now protected from AI edits by both guards (<code>guard.py</code>, <code>plugin_guard.py</code>).</li>
+<li><strong>Guides &amp; docs:</strong> added <a href="docs/guide/en/hooks-and-prompts.html">Hooks, skills &amp; prompt guide</a> and documented the optional <a href="docs/reference.html#%EC%84%A0%ED%83%9D%ED%98%95-%ED%82%A4%EC%9B%8C%EB%93%9C-%EB%B6%84%EB%A5%98%EA%B8%B0-jev">Jev keyword classifier</a> (KO).</li>
+</ul>
+<h4 id="fixed-4">Fixed</h4>
+<ul>
+<li><strong>Pinned <code>pre-push</code> hook paths:</strong> refreshes existing wiki <code>pre-push</code> hooks that pointed to removed version folders after <code>anc self update</code>.</li>
+<li><strong>Batched refuted-link reads in answers:</strong> reads refuted verdicts for passage-to-row links in one lookup instead of one query per link. Made by <a href="https://github.com/ysu7120-lab">@ysu7120-lab</a> (<a href="https://github.com/ko-itbuddy/anchorwiki/pull/428">#428</a>).</li>
+<li><strong>Cache directory permissions under <code>0002</code> umask:</strong> creates the cache root explicitly with <code>0700</code> so <code>umask 0002</code> Linux systems do not create a <code>0775</code> folder and disable view-cache reuse.</li>
+<li><strong><code>anc query</code> text output truncation:</strong> fixes text output capping at 20 lines even when <code>--limit</code> is higher.</li>
+<li><strong>Single-transaction batch verdicts &amp; promotions:</strong> <code>anc words --judge</code>, <code>anc review batch</code>, and <code>anc log confirm</code> now validate, record, and promote in one dump transaction instead of reloading and rewriting the full dump twice per item (atomic rollback on <code>words --judge</code> errors, per-item fallback only if combined screening rejects <code>review batch</code>) (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/466">#466</a>).</li>
+<li><strong>Hardened <code>anc self uninstall</code> parsing &amp; safety guards:</strong> preserves Codex <code>config.toml</code> sections with inline <code>#</code> comments, writes shared configs atomically, narrows hook matching to AnchorWiki hook scripts, and refuses to delete KB directories (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/469">#469</a>).</li>
+<li><strong>Aligned Windows <code>verify.py</code> CPU cap:</strong> lowered Windows default parallelism from <code>cores - 1</code> to <code>default_jobs()</code> (<code>min(6, cores // 2)</code>), matching macOS and Linux so whole-suite verification leaves headroom for other work.</li>
+<li><strong>Windows SQLite handle cleanup:</strong> ensures SQLite handles are closed before replacing/removing files.</li>
+</ul>
+<h4 id="performance-re-measured-against-090">Performance (re-measured against 0.9.0)</h4>
+<p>Measured side by side on the same Mac with isolated <code>HOME</code>, cache, and config directories on identical <code>sqldump-6</code> datasets (<code>v0.9.0</code> <code>2b583408</code> vs <code>0.9.1</code>; covering indexes, 52-site batched fetches, <code>cached_rows_in</code>, statement-block AST walk + <code>layers-v1.json</code> cache, <code>sqldump-6</code> header cache, <code>FollowingStore.verified_for</code>, single-transaction batch verdicts, and PR <a href="https://github.com/ko-itbuddy/anchorwiki/pull/428">#428</a> by <a href="https://github.com/ysu7120-lab">@ysu7120-lab</a>).</p>
+<table>
+<thead>
+<tr>
+<th>Workload (<code>sqldump-6</code>)</th>
+<th style="text-align:right"><code>v0.9.0</code></th>
+<th style="text-align:right"><code>0.9.1</code></th>
+<th>Change</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>examples/shop</code> <code>check --offline</code> (cold)</td>
+<td style="text-align:right"><code>6.973s</code> · <code>SELECT 74</code> · <code>CREATE 239</code> · <code>INSERT 37</code></td>
+<td style="text-align:right"><strong><code>1.380s</code></strong> · <code>SELECT 52</code> · <strong><code>CREATE 0</code> · <code>INSERT 0</code></strong></td>
+<td><strong>5.1x</strong>, <code>SELECT</code> -30%, no rebuild</td>
+</tr>
+<tr>
+<td><code>examples/shop</code> <code>check --offline</code> (warm)</td>
+<td style="text-align:right"><code>2.390s</code> · <code>SELECT 74</code> · <code>CREATE 239</code> · <code>INSERT 37</code></td>
+<td style="text-align:right"><strong><code>0.132s</code></strong> · <code>SELECT 52</code> · <strong><code>CREATE 0</code> · <code>INSERT 0</code></strong></td>
+<td><strong>18.1x</strong>, <code>SELECT</code> -30%, no rebuild</td>
+</tr>
+<tr>
+<td>Synthetic <code>code-repo</code> (<code>N=40</code>) <code>check --offline</code> (warm)</td>
+<td style="text-align:right"><code>1.752s</code> · <code>SELECT 50</code> · <code>CREATE 239</code> · <code>INSERT 35</code></td>
+<td style="text-align:right"><strong><code>0.165s</code></strong> · <code>SELECT 32</code> · <strong><code>CREATE 0</code> · <code>INSERT 0</code></strong></td>
+<td><strong>10.6x</strong>, <code>SELECT</code> -36%, no rebuild</td>
+</tr>
+<tr>
+<td><code>examples/shop</code> <code>query</code> (warm)</td>
+<td style="text-align:right"><code>0.333s</code> · <code>SELECT 269</code> · <code>CREATE 255</code></td>
+<td style="text-align:right"><code>0.346s</code> · <strong><code>SELECT 251</code></strong> · <code>CREATE 257</code></td>
+<td><code>SELECT</code> -7% (tiny KB wall time flat)</td>
+</tr>
+<tr>
+<td><code>examples/shop</code> <code>answer</code> (warm)</td>
+<td style="text-align:right"><code>0.348s</code> · <code>SELECT 254</code> · <code>CREATE 255</code></td>
+<td style="text-align:right"><code>0.387s</code> · <strong><code>SELECT 244</code></strong> · <code>CREATE 257</code></td>
+<td><code>SELECT</code> -4% (tiny KB wall time flat)</td>
+</tr>
+<tr>
+<td><code>sqldump6.parse_insert</code> 100k lines (median of 3)</td>
+<td style="text-align:right"><code>0.973s</code></td>
+<td style="text-align:right"><strong><code>0.441s</code></strong></td>
+<td><strong>2.2x</strong></td>
+</tr>
+<tr>
+<td><code>words --judge</code> 50 verdicts (<code>code-repo</code>, <code>N=50</code>)</td>
+<td style="text-align:right"><code>10.475s</code> · <code>100 codec.change</code></td>
+<td style="text-align:right"><strong><code>0.111s</code> · <code>1 codec.change</code></strong></td>
+<td><strong>94.4x</strong>, -99% transactions</td>
+</tr>
+</tbody>
+</table>
+<h2 id="090">0.9.0</h2>
+<p><a href="#090-in-english">English</a></p>
+<p>저장 형식을 새로 정리했고, 새로 적는 항목은 이웃과 일상어와 질문이 함께 있어야 받습니다. 켜 두면 낡은 근거를 AI가 스스로 고칩니다. 작업 일지의 교훈을 원본 그대로 꺼내 쓰고, 팀 위키를 합치기 전에 서버에서 검사합니다. Windows 설치 스크립트를 더했고 Unity 프로젝트, GitHub 이슈, 오피스 문서를 읽습니다.</p>
+<h3 id="업데이트하기-전에">업데이트하기 전에</h3>
+<p>차례대로 하세요.</p>
+<ol>
+<li><strong>함께 쓰는 모든 컴퓨터를 먼저 0.9.0으로 올립니다.</strong> 0.9.0에서 새로 만든 위키와 새 형식으로 옮긴 위키는 0.8.3 이하에서 열리지 않습니다. 0.8.3은 <code>unknown codec adapter: 'sqldump-6'</code>라고 알리고 멈춥니다. 따라서 그 위키를 쓰는 모든 컴퓨터를 0.9.0으로 먼저 올린 뒤에 새 형식으로 옮깁니다.</li>
+<li><strong>내 스크립트를 고칩니다.</strong> 데이터베이스(<code>kb.db</code>)를 직접 여는 스크립트와 <code>--global-sql</code>의 <code>SELECT</code>가 <code>settings_json</code>, <code>attrs_json</code>, <code>locator_json</code>, <code>anchor_json</code>을 읽으면 실패합니다. 옮기지 않은 위키에서도 같습니다. <code>anc log init --kb &lt;폴더&gt;</code>는 기본 일지를 더는 바꾸지 않으므로, 바꾸던 스크립트에는 <code>--as-default</code>를 붙입니다. <code>anc</code>를 부르는 스크립트가 있으면 「달라진 것」의 새 항목 거절, 종료 코드, 옛 일지 항목을 확인합니다.</li>
+<li><strong>프로그램을 올립니다.</strong> <code>anc self update</code>로 올린 뒤 터미널에서 <code>anc self plugins</code>를 한 번 실행합니다. 0.8.3의 업데이트는 AI 도구의 플러그인을 함께 올리지 않습니다 (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/410">#410</a>). <code>anc install parsers</code>로 파서 꾸러미를 받아 둔 설치는 <code>anc install parsers --yes</code>를 다시 실행합니다. 한 컴퓨터의 AnchorWiki(clone, 플러그인)는 함께 올립니다. 내 목록에 새 형식의 비공개 위키가 있으면 0.8.3은 공개 위키의 등록, 갱신, 점검을 멈춥니다.</li>
+<li><strong>위키는 옮기지 않아도 됩니다.</strong> 0.8.x의 위키는 0.9.0이 그대로 읽고 쓰며 0.8.3도 계속 읽습니다. 새 버전이 데이터베이스를 처음 새로 만들 때 이 컴퓨터에 있던 문단 글을 이어받고, 원본에서 다시 읽어야 하는 것은 <code>anc build</code>가 읽습니다. 옮기지 않은 위키를 한 컴퓨터에서 0.8.3과 새 버전으로 번갈아 쓰면, 버전을 바꾼 뒤 <code>anc build</code>를 한 번 돌려야 <code>anc check</code>가 통과합니다. 질문은 그대로 됩니다.</li>
+<li><strong>새 형식으로 옮기려면</strong> 모두 올린 뒤 한 사람이 <code>anc migrate --format --kb &lt;위키 폴더&gt;</code>를 실행하고, <code>kb.toml</code>과 <code>dumps/</code>를 커밋해 올립니다. 이 명령 하나가 <code>sqldump-2</code>부터 <code>sqldump-5</code>까지의 위키를 옮기고 검색용 데이터베이스까지 만듭니다. 0.2.0부터 0.5.0까지의 위키는 옮겨야만 열리며, 옮긴 뒤 <code>anc update</code>를 한 번 실행합니다. 옛 파일은 위키의 <code>.state/backup/</code>에 남으니 이상이 없으면 그 폴더를 지웁니다 (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/369">#369</a>). 목록의 위키를 한꺼번에 옮기려면 <code>anc migrate --format --all</code>로 먼저 보고 <code>--apply</code>를 붙입니다. 위키마다 백업, 옮기기, 검색 데이터베이스 새로 만들기, 점검을 차례로 하고, 실패한 위키는 원래대로 둡니다. 커밋하지 않은 변경이 있는 위키는 옮기지 않습니다. 다른 사람이 함께 쓸 수 있는 위키(원격 저장소가 있거나, <code>kb.toml</code>에 <code>team</code>이라고 적혔거나, git으로 관리하지 않는 위키)는 <code>--also &lt;이름&gt;</code>으로 이름을 적어야 옮깁니다. 커밋과 push는 하지 않습니다. 되돌릴 때는 <code>anc migrate --back --kb &lt;위키 폴더&gt;</code>로 먼저 보고 <code>--apply</code>를 붙입니다. 옮긴 뒤에 적은 것은 백업에 없으므로, 그런 것이 있으면 멈추고 알려 줍니다.</li>
+</ol>
+<p><code>policy-docs</code> 위키는 등록한 문서 폴더에 <code>.docx</code>, <code>.xlsx</code> 같은 파일이 있으면 다음 <code>anc update</code>부터 함께 읽습니다. 0.5.0 이전 버전에서 올린다면 <a href="docs/guide/update.html#050%EC%97%90%EC%84%9C-080%EC%9C%BC%EB%A1%9C">안내</a>를 먼저 읽으세요.</p>
+<h3 id="달라진-것">달라진 것</h3>
+<ul>
+<li><strong>저장 형식 <code>sqldump-6</code>:</strong> 새 위키는 이 형식으로 만듭니다. 항목, 근거, 문단, 삭제 기록의 모든 부가 값을 JSON 한 칸에 담지 않고 이름 있는 칸과 표로 나눠 적어, <code>dumps/</code>의 파일이 종류별로 늘어납니다. 큰 표는 파일로 나눠 담고, 한 행의 세부 값을 요약한 값이 함께 적혀 서로 다른 행이 섞이는 합치기는 git이 멈춥니다 (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/369">#369</a>). 세부 표와 행별 요약 값이 따로 적히므로 <code>dumps/</code> 폴더는 이전 형식보다 커집니다. 점검은 git 이력에 있는 행 파일을 모두 살펴봅니다.</li>
+<li><strong>옛 데이터베이스의 사본:</strong> 새 버전이 옛 데이터베이스를 바꿀 때, 그 안에만 있는 것이 없으면 사본을 남기지 않습니다. 사본이 세 개를 넘으면 <code>anc check</code>가 수와 크기를 알려 줍니다.</li>
+<li><strong>이어지지 않는 새 항목은 받지 않습니다:</strong> <code>anc record node</code>로 새 항목을 적을 때 이웃(<code>--to</code>, <code>--from</code>, 없으면 그 까닭을 <code>--alone</code>), 사람들이 쓰는 말(<code>--say</code>), 이 항목이 먼저 나와야 할 질문(<code>--ask</code>)을 함께 줍니다. 빠지면 더할 것을 알려 주고 종료 코드 2로, 그 질문에 다른 항목이 먼저 나오면 6으로 끝나며 아무것도 저장하지 않습니다. 7은 저장했지만 일상어가 검토를 통과해야 그 항목이 먼저 나온다는 뜻입니다. 이미 있는 항목, 지도의 빈 곳 채우기, 문서에서 읽은 줄, <code>anc import_items</code>로 가져온 항목은 전처럼 저장하고 <code>anc check</code>가 이어지지 않은 것을 셉니다. id나 조건으로만 찾는 기록의 종류는 팩에 <code>looked_up_by_fields = true</code>를 적으면 요구하지 않고 세지도 않습니다 (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/422">#422</a>).</li>
+<li><strong>꾸러미가 없을 때의 종료 코드:</strong> 4에서 3으로 바뀌었습니다. 4는 사람이 먼저 할 일이 있다는 뜻으로만 씁니다 (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/343">#343</a>). <code>--help</code>는 꾸러미가 없어도 나옵니다 (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/344">#344</a>).</li>
+<li><strong>교훈을 보여 주는 방식:</strong> <code>anc log lessons</code>는 맞는 교훈을 요약하지 않고 원본에서 읽어 파일, 줄, 번호와 함께 보여 줍니다. 기본으로 12개, 합쳐 6,000자까지이며 첫 줄에 맞는 수와 보여 준 수를 적습니다. 나머지는 <code>--all</code>, 하나는 <code>--id</code>, 90일 동안 안 보인 것은 <code>--never-shown</code>으로 봅니다 (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/401">#401</a>).</li>
+<li><strong>등록한 프로젝트의 교훈은 그 파일에만 둡니다:</strong> 새 교훈은 등록한 파일에 적습니다. 등록할 때 <code>y</code> 한 번이면 일지의 사본이 빠지고, 일지에만 있던 교훈은 파일로 옮겨집니다. 300자가 넘는 한 일과 결정에는 안내가 나옵니다 (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/401">#401</a>).</li>
+<li><strong>일지마다 따로 받는 허락:</strong> 업무 일지의 원격 저장소 허락은 일지마다 따로 남습니다. 기본 일지는 <code>anc log init</code>에 <code>--as-default</code>를 붙일 때만 바뀌며, 묻는 말이 옛 일지와 새 일지의 이름을 보여 줍니다 (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/464">#464</a>).</li>
+<li><strong>사용자의 교훈은 사용자의 말로만 거둡니다:</strong> 등록한 교훈 파일에 있는 사용자의 교훈을 AI가 <code>anc log learn --corrects</code>로 틀렸다고 적으면, 사용자가 한 말을 <code>--said</code>로 함께 적기 전까지 그 교훈은 그대로이고 새 줄은 제안으로 옆에 보입니다.</li>
+<li><strong>같은 교훈은 하나로:</strong> 하루 일지의 줄과 등록한 파일의 교훈이 같은 말이면, 사람의 <code>y</code>로 똑같은 것은 일지에서 빠지고 일지에만 있던 교훈은 파일로 옮겨집니다. 더 적힌 것이 있는 줄은 나란히 보여 주며, 합치기 전까지는 둘 다 보이고 셉니다.</li>
+<li><strong>교훈 찾기가 불러오는 것:</strong> <code>anc log lessons</code>는 교훈을 찾는 데 필요한 것만 불러옵니다. 다른 일지 명령이 쓰는 것과 웹 클라이언트는 쓸 때 불러옵니다 (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/443">#443</a>).</li>
+<li><strong>번호 없는 옛 일지를 처음 읽을 때:</strong> 파일이 둘 이상이거나 줄이 다섯 이상이면 <code>anc log index</code>가 바로 고치지 않고 바뀔 파일과 줄 수를 알려 준 뒤 종료 코드 4로 멈춥니다. <code>anc log index --write-ids</code>를 실행해야 줄 끝에 번호를 적습니다 (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/383">#383</a>).</li>
+<li><strong>소스로 받지 않는 폴더:</strong> 임시 폴더와, Claude Code·Codex·Gemini CLI·Antigravity가 대화나 작업 사본을 두는 폴더는 <code>anc add_source</code>, <code>anc log files add</code>, <code>anc log repos add</code>가 받지 않고 대신 쓸 폴더를 알려 줍니다. 이미 그런 곳에 있는 소스는 <code>anc check</code>가 옮기는 명령과 함께 알려 주며 바꾸지는 않습니다 (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/445">#445</a>).</li>
+<li><strong>같은 파일은 한 소스만 읽습니다:</strong> <code>anc add_source</code>가 같은 위키의 다른 소스가 이미 읽는 파일을 읽는 등록을 거절하고 그 소스의 이름을 알려 줍니다. 이미 겹쳐 있는 위키는 <code>anc check</code>가 경고하며 저절로 지우지 않습니다. <code>anc add_source &lt;이름&gt; --remove --kb &lt;위키&gt;</code>로 빠질 것을 먼저 보고 <code>--apply</code>를 붙여 뺍니다 (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/457">#457</a>).</li>
+<li><strong>옮긴 위키의 옛 폴더:</strong> <code>anc move_wiki --apply</code> 뒤 옛 폴더에 표시가 남습니다. 옛 폴더를 고치는 명령은 새 위치를 알려 주고 멈추고, 읽는 명령은 새 위치를 먼저 알려 줍니다. 다시 쓰려면 <code>anc move_wiki --kb &lt;옛 폴더&gt; --use-again</code>을 실행합니다 (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/448">#448</a>).</li>
+<li><strong>GitHub 소스의 변경 확인:</strong> 브랜치를 정해 등록한 GitHub 소스는 새 커밋을 GitHub API로 먼저 확인합니다. <code>gh</code>에 로그인돼 있으면 그 토큰을 <code>api.github.com</code>에 보냅니다. 답을 받지 못하면 전처럼 <code>git ls-remote</code>를 씁니다 (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/385">#385</a>).</li>
+<li><strong>메모리:</strong> 큰 위키를 열고 물을 때 메모리를 덜 씁니다 (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/332">#332</a>).</li>
+<li><strong>프로그램 업데이트 뒤:</strong> 앞으로는 AnchorWiki의 버전만 바뀌고 꾸러미 목록이 같으면 파서 꾸러미를 다시 받지 않습니다 (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/330">#330</a>).</li>
+<li><strong>배포 묶음 크기:</strong> 설치할 때 받아 가는 묶음에서 개발자만 읽는 문서를 빼 크기를 줄였습니다.</li>
+</ul>
+<h3 id="더한-것-3">더한 것</h3>
+<ul>
+<li><strong>낡은 근거를 AI가 스스로 고치기(기본 꺼짐):</strong> 켜 둔 위키는 <code>anc update</code> 뒤에 원본이 바뀌어 낡은 근거, 채울 수 있는 지도의 빈 곳, 일상어를 기다리는 낱말이 남아 있으면 Claude Code를 한 번 띄워 고치게 합니다. 사람이 터미널에서 <code>anc update --repair-auto on --repair claude --kb &lt;위키&gt;</code>로 켜고 <code>off</code>로 끕니다. 한 번만 하려면 <code>anc update --repair claude --kb &lt;위키&gt;</code>입니다. 띄운 Claude는 위키와 이 컴퓨터에 등록한 원본 폴더를 읽고, 사용량은 내 계정에서 나갑니다. 항목을 삭제하지 말고, 자기가 고친 것을 자기가 확인하지 말라고 지시합니다. Codex는 아직 안 됩니다 (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/447">#447</a>).</li>
+<li><strong>「없다」고 말하기 전에 끝까지 찾기:</strong> <code>anc search_originals --kb &lt;위키&gt; &quot;&lt;이름이나 값&gt;&quot;</code>이 등록한 원본 전체를 찾아, 어디에 있는지(위키의 항목이 가리키는 곳과 아닌 곳), 무엇을 읽었고 무엇을 못 읽었는지 알려 줍니다. 원본을 모두 읽었고, 있다고 아는 낱말이 함께 찾아진 때에만 없다고 말합니다. 못 읽은 것이 있으면 종료 코드 3입니다. AI에게 「하나도 없어?」라고 물으면 이 명령을 먼저 씁니다 (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/303">#303</a>).</li>
+<li><strong>디자인 화면에서 표까지:</strong> <code>anc ddl --kb &lt;위키&gt; --touched-by &lt;화면&gt;</code>이 그 화면을 그리는 코드에서 API와 표까지 한 길로 보여 줍니다. <code>anc map</code>은 앱이 화면을 등록한 주소를 <code>:id</code>, <code>{id}</code> 같은 칸까지 맞춰 비교하고, 요청이 없는 버튼의 글자도 비교해 화면과 코드를 잇습니다. 화면을 열기만 하는 파일은 그 화면의 코드로 보지 않습니다 (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/113">#113</a>).</li>
+<li><strong>기다리는 허락을 한자리에서:</strong> <code>anc trust</code>만 실행하면 허락을 기다리는 폴더를 하나씩 읽고 하나씩 묻습니다. 여기에는 모두 허락하는 답이 없습니다. 여러 폴더를 번호로 보여 주는 화면(<code>anc trust --kb &lt;폴더&gt; --also &lt;폴더&gt;</code>)에서는 번호 대신 <code>all</code>로 화면에 보인 것을 모두 허락할 수 있습니다. 한글 입력 상태에서 친 답처럼 읽을 수 없는 답은 다시 묻습니다. AI 도구의 세션에서는 보기만 하며, <code>anc doctor</code>가 무엇이 기다리는지 알려 줍니다 (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/451">#451</a>).</li>
+<li><strong>원본에서 지운 글 지우기:</strong> <code>anc clear_old_text --source &lt;소스&gt; --kb &lt;위키&gt;</code>는 원본에 더는 없는 글이 이 컴퓨터에 AnchorWiki가 둔 것 어디에 남았는지 보여 주고, <code>--apply</code>를 붙이면 지운 뒤 다시 읽어 확인합니다. 남으면 종료 코드 1입니다. git 이력과 다른 컴퓨터의 사본은 지우지 않습니다. <code>anc update</code>보다 먼저 실행하세요. 먼저 갱신하면 옛 구절이 빠져서 파일에서 찾을 낱말을 알 수 없습니다. 옮기기 전의 백업과 데이터베이스 복구본은 <code>--backups-too</code>를 붙일 때만, 터미널에 있는 사람에게 묻고 지웁니다. <code>anc delete --purge</code>는 글이 남아 있을 수 있는 백업의 위치와 날짜, 크기를 알려 주되 지우지 않고, <code>anc cache purge</code>는 0.8.3의 캐시 파일도 비웁니다 (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/455">#455</a>).</li>
+<li><strong>교훈 파일 등록:</strong> 이미 적어 둔 <code>lessons.md</code>나 <code>2026-12.md</code>를 옮겨 적지 않고 업무 일지에 등록합니다. 터미널에서 <code>anc log files add &lt;파일이나 폴더&gt; --project &lt;이름&gt;</code>을 실행하고 <code>y</code>라고 답합니다. 비공개 일지에서만 됩니다. <code>anc log lessons --clusters</code>는 교훈이 셋 이상 모인 파일과 프로젝트를 보여 줍니다 (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/401">#401</a>, <a href="https://github.com/ko-itbuddy/anchorwiki/issues/392">#392</a>). 등록한 파일은 언제든 손으로 고쳐도 됩니다. <code>anc check</code>와 <code>anc log files list</code>가 바뀌었다고 알려 주고 <code>anc log index</code>가 다시 읽습니다. 지웠거나 새로 쓴 교훈의 옛 행은 <code>index</code>가 빼는 명령을 알려 주며, 뺄 때까지 <code>check</code>는 1로 끝납니다.</li>
+<li><strong>폴더를 따로 떼어 둔 일지:</strong> <code>anc log apart add</code>로 정한 폴더 아래의 일은 그 폴더만의 일지에 남습니다. 다른 일지는 거기서 아무것도 가져가지 않고, 그 내용은 다른 곳에서 보이지 않습니다. 다시 풀 때는 터미널에 있는 사람에게 묻습니다.</li>
+<li><strong>AnchorWiki 폴더에서 바로 열기:</strong> <code>anc claude</code>, <code>anc codex</code>, <code>anc agy</code>가 <code>~/anchorwiki</code>에서 도구를 엽니다. 위키 이름을 주면 세션에 어느 위키를 말하는지 알려 주며, 위키 폴더의 지시 파일과 설정은 세션의 지침이 되지 않습니다. Claude Code는 그 세션에 AnchorWiki의 스킬과 보호 장치를 함께 읽고, Codex와 Antigravity는 플러그인을 설치해야 합니다. <code>anc clone &lt;주소&gt;</code>는 팀 위키를 받아 내 위키 목록에 올립니다. 저장소를 믿을지는 전처럼 사람이 정합니다 (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/281">#281</a>).</li>
+<li><strong>팀 위키를 합치기 전 검사:</strong> <code>anc init --ci github --kb &lt;폴더&gt;</code>(GitLab은 <code>--ci gitlab</code>)가 서버 검사 파일을 만듭니다. <code>anc check --as-merged</code>는 어긋난 파일과 줄을 알려 줍니다. 합친 뒤 SQL 파일의 줄 순서가 어긋나면 <code>anc update</code>가 바로잡습니다 (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/287">#287</a>).</li>
+<li><strong>자동으로 받기와 커밋(기본 꺼짐):</strong> <code>anc fetch --auto-pull on --kb &lt;폴더&gt;</code>를 켜면, 합칠 것이 없고 바뀐 것이 <code>dumps/</code>의 SQL 파일과 적어 둔 질문뿐일 때 팀 위키의 새 커밋을 읽기 전에 스스로 받습니다. 새로 받은 행에 허락이 더 필요하면 종료 코드 4로 알려 줍니다 (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/288">#288</a>). <code>anc auto_commit on --repo &lt;저장소&gt; --folder &lt;폴더&gt;</code>는 고른 폴더의 문서를 <code>anc update</code> 때 로컬에 커밋합니다 (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/276">#276</a>). 둘 다 사람이 터미널에서 켭니다.</li>
+<li><strong>GitHub 이슈와 프로젝트:</strong> 새 팩 <code>github-projects</code>와 <code>anc connect github</code>로 이슈, PR, 마일스톤, Discussion, Projects 항목을 가져옵니다. <code>gh</code> 로그인이나 <code>GITHUB_TOKEN</code>이 필요합니다. <code>github.com</code>과 <code>GH_HOST</code>에 적은 서버에만 묻습니다 (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/361">#361</a>).</li>
+<li><strong>Unity 프로젝트:</strong> <code>anc map</code>이 C# 코드의 호출과 상속, 장면과 프리팹에 연결한 스크립트와 자산을 읽습니다. C# 언어 서버는 <code>anc install csharp</code>로 받으며 .NET 10이 필요합니다 (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/353">#353</a>).</li>
+<li><strong>HTML 폼:</strong> <code>anc map</code>이 HTML, Vue 템플릿, Blade의 <code>&lt;form action&gt;</code> 요청을 읽습니다. 실행해야 알 수 있는 주소는 추측하지 않고 빈 곳으로 남깁니다 (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/305">#305</a>).</li>
+<li><strong>오피스 문서와 자막:</strong> <code>policy-docs</code> 팩이 <code>.hwpx</code>, <code>.docx</code>, <code>.pptx</code>, <code>.xlsx</code>, <code>.csv</code>, <code>.tsv</code>, <code>.srt</code>, <code>.vtt</code>를 읽습니다. 깨진 파일은 이름을 알려 주고 나머지를 읽습니다. <code>.pdf</code>는 파이썬 꾸러미 <code>pypdf</code>가 있어야 하며 함께 설치되지 않습니다. 옛 <code>.hwp</code>는 <code>.hwpx</code>나 <code>.pdf</code>로 저장해야 합니다 (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/409">#409</a>).</li>
+<li><strong>검토와 점검:</strong> <code>anc review batch --file &lt;파일&gt;</code>로 여러 판정을 한 번에 넣고, <code>anc review siblings --row-key &lt;키&gt;</code>로 같은 방식으로 만든 항목을 찾습니다. <code>anc review next --count</code>와 <code>--with-evidence</code>를 더했습니다 (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/304">#304</a>, <a href="https://github.com/ko-itbuddy/anchorwiki/issues/349">#349</a>). <code>anc check --save-baseline &lt;파일&gt;</code> 뒤 <code>--baseline &lt;파일&gt;</code>은 새로 생긴 실패만 알리고, <code>--hygiene</code>은 외딴 항목과 겹친 근거를 보여 줍니다 (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/304">#304</a>).</li>
+<li><strong>갱신 끝에 확인할 것:</strong> 원본이 바뀌거나 없어진 사실이 있으면 <code>anc update</code>가 마지막에 3개까지 옛 글, 새 글, 확인하는 명령과 함께 보여 줍니다. 더 있으면 모두 보는 명령을 알려 줍니다 (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/461">#461</a>).</li>
+<li><strong>답의 관계:</strong> <code>anc query --json</code>에 <code>--relations</code>를 붙이면 답의 항목마다 관계의 종류, 방향, 상대 항목, 근거의 자리를 함께 줍니다. 빠진 파일은 커밋하지 않은 것과 push하지 않은 것을 나누어 알려 주고, 그 소스가 읽는 파일만 셉니다 (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/458">#458</a>).</li>
+<li><strong>Windows 설치:</strong> PowerShell에서 <code>irm https://raw.githubusercontent.com/ko-itbuddy/anchorwiki/main/install.ps1 | iex</code>로 설치하고 <code>anc self update</code>로 올립니다 (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/338">#338</a>, <a href="https://github.com/ko-itbuddy/anchorwiki/issues/410">#410</a>).</li>
+<li><strong>플러그인 맞추기와 알림:</strong> <code>anc self plugins</code>가 설치한 AI 도구의 플러그인을 지금 버전으로 맞춥니다. Codex나 Antigravity에 새 플러그인을 넣지 못하면 전 것을 되돌려 놓습니다. 세션을 시작할 때 버전이 어긋났거나 새 소식이 있으면 알려 주며, 이 알림은 네트워크를 쓰지 않습니다 (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/410">#410</a>, <a href="https://github.com/ko-itbuddy/anchorwiki/issues/415">#415</a>).</li>
+<li><strong>그 밖의 명령:</strong> <code>anc check --offline</code>, <code>anc eval --offline</code>은 git 소스를 읽지 않고 점검합니다 (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/368">#368</a>). <code>anc doctor --no-lsp</code>는 언어 서버 확인을 건너뜁니다 (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/350">#350</a>). <code>anc own_reader add|list|remove</code>로 직접 만든 프로그램이 읽는 소스를 적습니다 (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/351">#351</a>). <code>anc move_wiki --with-pack</code>은 직접 만든 팩도 함께 옮깁니다 (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/345">#345</a>).</li>
+</ul>
+<h3 id="고친-것-5">고친 것</h3>
+<ul>
+<li><strong>위키를 처음 만들 때:</strong> 허락이 필요하면 <code>anc init</code>이 바로 알려 주고, 어느 명령이든 종료 코드 4와 <code>anc trust --kb &lt;전체 경로&gt;</code> 한 줄로 끝납니다. 빈 위키의 <code>anc check</code>는 아직 아무것도 없다는 한 줄과 다음 명령을 알려 줍니다. 받아 온 위키에 이 컴퓨터의 데이터베이스가 아직 없는 것은 실패가 아니라 <code>NOT YET</code>과 만드는 명령으로 알려 줍니다 (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/450">#450</a>).</li>
+<li><strong>다른 도구와 함께 쓰는 설정 파일:</strong> 위키 폴더의 <code>.claude/settings.json</code>에 다른 도구가 설정을 더해도 <code>anc check</code>가 실패하지 않습니다. <code>anc add_source</code>와 <code>anc update</code>는 읽지 않은 파일을 끝 이름별 개수로, 답은 질문의 낱말 가운데 위키 어디에도 없는 것을 알려 줍니다. 보호 장치를 끄는 설정(<code>disableAllHooks</code>, <code>allowManagedHooksOnly</code>)이 있으면 <code>anc check</code>가 그 이름을 알려 줍니다 (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/454">#454</a>). <code>anc add_source</code>는 아무것도 읽지 않는 파일과 지도만 읽는 파일을 나눠 알려 줍니다.</li>
+<li><strong>첫 실행:</strong> <code>anc --version</code>은 환경을 만들지 않고 바로 답합니다. 환경을 만들어야 하는 명령은 준비 중이라고 먼저 알려 주고, <code>anc doctor</code>의 마지막 줄이 맞지 않는 항목의 이름을 적습니다 (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/456">#456</a>).</li>
+<li><strong>가져오기의 검토 결과:</strong> <code>anc import_items</code>가 파일의 검토 가운데 몇 건을 쓸 수 있고 몇 건이 왜 빠지는지 알려 줍니다. 사람이 <code>--with-reviews</code>로 검토까지 가져오면 확인 전인 기존 행에도 붙습니다 (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/446">#446</a>).</li>
+<li><strong>위키 목록:</strong> 기본 위키를 <code>anc peers remove</code>로 빼면 기본 설정도 지워지고, 목록의 위키는 어느 폴더에서 물어도 같은 이름으로 나옵니다 (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/460">#460</a>).</li>
+<li><strong>세 운영체제에서 한 위키 쓰기:</strong> Windows, macOS, Linux에서 함께 쓰는 위키가 파일 이름 때문에 문서를 빠뜨리거나 갱신을 멈추지 않습니다. 이 컴퓨터에 둘 수 없는 이름은 까닭을 알려 줍니다 (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/398">#398</a>, <a href="https://github.com/ko-itbuddy/anchorwiki/issues/400">#400</a>).</li>
+<li><strong>Windows:</strong> <code>anc</code> 명령 여러 개를 함께 실행해도 서로 기다리지 않습니다 (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/402">#402</a>). <code>uv</code>가 받아 둔 Python만 있어도 <code>anc</code>가 찾고, <code>uv</code>와 <code>py</code> 없이 <code>python</code>만 있어도 플러그인의 보호 장치가 실행됩니다.</li>
+<li><strong>작업 일지:</strong> 번호 없는 줄이 섞여 있어도 <code>anc log add</code>와 <code>anc log learn</code>이 <code>^ is taken</code>으로 멈추지 않습니다 (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/382">#382</a>).</li>
+<li><strong>교훈 찾기:</strong> 한 글자 낱말이 섞여도 맞는 교훈을 찾습니다. 교훈이 들어 있다고 적힌 스킬을 AI 도구가 읽는 곳에서 찾지 못하면 <code>anc check</code>가 알려 줍니다 (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/401">#401</a>).</li>
+<li><strong>비교하지 못한 교훈 파일:</strong> 교훈 파일이 있는 clone이 등록돼 있지 않거나 없어져 비교하지 못하면, 맞는 교훈이 없을 때도 알려 주고 등록하는 명령을 보여 줍니다 (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/444">#444</a>).</li>
+<li><strong>일지 팩을 위키에 더하려 할 때:</strong> 업무 일지는 따로 있는 위키라고 알려 주고, 일지에 적는 명령을 보여 줍니다 (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/463">#463</a>).</li>
+<li><strong>표와 API 가져오기:</strong> <code>anc import_items</code>가 지도와 같은 ID를 써서 같은 표나 API가 둘로 생기지 않습니다 (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/384">#384</a>). 큰 파일의 정의도 읽고, 못 읽으면 실제 까닭을 알려 줍니다 (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/389">#389</a>).</li>
+<li><strong>값이 비는 경우:</strong> 더 많은 ORM, 직접 조립한 SQL, REST 주소, dbt 모델, 이름을 바꾼 표에서 찾고, 되돌리기 폴더와 <code>V&lt;버전&gt;__</code> 파일의 순서를 바로 읽습니다 (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/307">#307</a>).</li>
+<li><strong>답:</strong> 색인에 없는 이름을 바꾸기 전에 물으면 관계없는 결과 대신 없다고 말합니다 (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/347">#347</a>). 빠진 낱말 목록과 개수 안내의 어색한 문구를 고쳤고 (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/352">#352</a>), <code>--every-kb</code>의 허락 안내는 한 줄로 나옵니다 (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/346">#346</a>). Python docstring 요약은 다른 언어처럼 코드 주석으로 표시합니다 (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/247">#247</a>).</li>
+<li><strong>큰 파일과 원격 저장소:</strong> <code>git-annex</code>가 남긴 자리표시 파일을 알아보고 <code>git annex get</code>을 안내합니다 (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/364">#364</a>). 사내 인증서나 사내 git 서버 때문에 <code>anc push_check</code>가 멈추면 할 일을 알려 줍니다 (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/363">#363</a>). 위키를 옮길 때 옛 소스의 시각이 없어 멈추던 것을 고쳤습니다 (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/366">#366</a>).</li>
+<li><strong>저장할 때의 값 가리기:</strong> 요약, 주석, 제목, 삭제 기록에 들어간 값은 쓰기 전에 가린 뒤 저장하고, 이미 저장된 행은 다시 쓰지 않습니다.</li>
+</ul>
+<h3 id="문서">문서</h3>
+<ul>
+<li><a href="docs/guide/link-when-writing.html">적을 때 바로 잇기</a>, <a href="https://github.com/ko-itbuddy/anchorwiki/blob/main/docs/guide/open-ai.md">AI 도구 바로 열기</a> 안내를 더했습니다.</li>
+<li><a href="docs/guide/connect-repositories.html#6-github-%EC%9D%B4%EC%8A%88%EC%99%80-pr-%EA%B0%80%EC%A0%B8%EC%98%A4%EA%B8%B0">저장소 연결 안내</a>에 GitHub 이슈와 PR을 가져오는 절을 더했습니다.</li>
+<li><a href="docs/guide/large-files.html">대용량 파일 가이드</a>에 Unity와 <code>git-annex</code>를 함께 쓸 때의 주의점을 더하고 (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/364">#364</a>), README의 용어와 교훈 설명을 고쳤습니다.</li>
+<li>기여자에게: PR에서는 바꾼 것과 관련된 시험만 여덟 대에 나눠 돌리고, 실패하면 직접 돌릴 명령을 알려 줍니다. 시험은 주제별로 나눴고, 운영체제마다 다른 코드는 한 폴더에만 둘 수 있습니다 (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/398">#398</a>, <a href="https://github.com/ko-itbuddy/anchorwiki/issues/402">#402</a>).</li>
+</ul>
+<h3 id="090-in-english">0.9.0 in English</h3>
+<p>The storage format was tidied up, and a new item is taken only with a neighbour, everyday words and a question. When you turn it on, an AI repairs stale evidence by itself. Lessons of the work log are shown whole from their original, and a server can check a team wiki before a merge. There is a Windows installer, and AnchorWiki now reads Unity projects, GitHub issues and office documents.</p>
+<h4 id="before-you-update">Before you update</h4>
+<p>Do these in order.</p>
+<ol>
+<li><strong>Update every computer that uses a wiki to 0.9.0 first.</strong> A wiki made new by 0.9.0, or moved to the new format, does not open in 0.8.3 or earlier. 0.8.3 says <code>unknown codec adapter: 'sqldump-6'</code> and stops. Update every computer that uses the wiki to 0.9.0 before anyone moves it to <code>sqldump-6</code>.</li>
+<li><strong>Fix your own scripts.</strong> A script that opens the database (<code>kb.db</code>) and a <code>SELECT</code> of <code>--global-sql</code> that read <code>settings_json</code>, <code>attrs_json</code>, <code>locator_json</code> or <code>anchor_json</code> fail, in wikis that were not moved as well. <code>anc log init --kb &lt;folder&gt;</code> no longer changes the default log, so a script that relied on that adds <code>--as-default</code>. For a script that calls <code>anc</code>, read the entries on refused new items, the exit code and old logs under &quot;Changed&quot;.</li>
+<li><strong>Update the program.</strong> After <code>anc self update</code>, run <code>anc self plugins</code> once in a terminal. The update of 0.8.3 does not bring the plugins of your AI tools along (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/410">#410</a>). If you fetched parser packages with <code>anc install parsers</code>, run <code>anc install parsers --yes</code> again. Update every copy of AnchorWiki on a computer (clone, plugin) together: with a private wiki of the new format on your list, 0.8.3 stops registering, updating and checking in a public wiki.</li>
+<li><strong>Your wikis do not have to be moved.</strong> 0.9.0 reads and writes a wiki of 0.8.x as it is, and 0.8.3 still reads it. The first time the new version builds a database again it keeps the passage texts this computer already had, and <code>anc build</code> reads what is still missing from the originals. A computer that runs 0.8.3 and the new version in turn on a wiki that was not moved has to run <code>anc build</code> once after each switch before <code>anc check</code> passes; questions work either way.</li>
+<li><strong>To move to the new format,</strong> let everyone update, then one person runs <code>anc migrate --format --kb &lt;wiki folder&gt;</code>, commits <code>kb.toml</code> and <code>dumps/</code>, and pushes. This one command moves a wiki of <code>sqldump-2</code> up to <code>sqldump-5</code> and ends with the search database built. A wiki of 0.2.0 to 0.5.0 opens only after the move; run <code>anc update</code> once after it. The old files stay in <code>.state/backup/</code> of the wiki; delete that folder when all is well (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/369">#369</a>). To move the wikis on your list in one go, look first with <code>anc migrate --format --all</code> and add <code>--apply</code>. Each wiki gets a backup, the move, a new search database and a check, in this order, and one that fails is put back as it was. A wiki with changes that are not committed does not move. A wiki that others may share (it has a remote, its <code>kb.toml</code> says <code>team</code>, or git does not keep it) moves only when you name it with <code>--also &lt;name&gt;</code>. Nothing is committed or pushed. To go back, look first with <code>anc migrate --back --kb &lt;wiki folder&gt;</code> and add <code>--apply</code>. What was written after the move is not in the backup, so when there is such a thing the command stops and says so.</li>
+</ol>
+<p>A <code>policy-docs</code> wiki reads files such as <code>.docx</code> or <code>.xlsx</code> in a registered folder from the next <code>anc update</code>. From 0.5.0 or earlier, read the <a href="docs/guide/en/update.html#from-050-to-080">update guide</a> first.</p>
+<h4 id="changed">Changed</h4>
+<ul>
+<li><strong>Storage format <code>sqldump-6</code>:</strong> a new wiki is made in it. Every further value of items, evidence, passages and deletions stands in a named column or table of its own instead of a JSON column, so <code>dumps/</code> holds more files, by type. Large tables are split into parts, and each row carries a digest of its details so that git stops a merge that would mix two rows (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/369">#369</a>). Because detail tables and per-row digests are written separately, <code>dumps/</code> is larger than in earlier formats. The check looks through every file of rows in the git history.</li>
+<li><strong>Copies of an older database:</strong> when the new version replaces an older database, it keeps a copy only if something stands in that database alone. <code>anc check</code> names number and size when there are more than three copies.</li>
+<li><strong>A new item that would not be linked is not taken:</strong> when you write a new item with <code>anc record node</code>, give a neighbour (<code>--to</code>, <code>--from</code>, or why there is none with <code>--alone</code>), the words people use (<code>--say</code>) and a question that must find it (<code>--ask</code>). If one is missing you are told what to add and it ends with 2; if another item answers the question first it ends with 6; nothing is stored. 7 means it was stored, but the words have to pass a review before the item comes first. Items that exist, gap fills of the map, lines read from documents and items taken by <code>anc import_items</code> are stored as before, and <code>anc check</code> counts what is not linked. A pack says <code>looked_up_by_fields = true</code> for a type of records that are only looked up by id or condition; it is then not asked for and not counted (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/422">#422</a>).</li>
+<li><strong>Exit code for missing packages:</strong> 3 instead of 4. 4 now means only that a person has to do something first (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/343">#343</a>). <code>--help</code> works without the packages (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/344">#344</a>).</li>
+<li><strong>How lessons are shown:</strong> <code>anc log lessons</code> no longer summarises. It reads each lesson that fits from its original and shows it with file, line and id: by default 12, up to 6,000 characters together. The first line counts what fits and what is shown. <code>--all</code> shows the rest, <code>--id</code> one, <code>--never-shown</code> those not shown for 90 days (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/401">#401</a>).</li>
+<li><strong>A lesson of a registered project stands in its file alone:</strong> a new lesson is written into the registered file. At registration, one yes takes the copies out of the log and moves what stood only there into the file. A done or decision over 300 letters gets a note (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/401">#401</a>).</li>
+<li><strong>A yes for each log:</strong> the yes to the remotes around a work log is kept for each log. Only <code>--as-default</code> of <code>anc log init</code> moves the default log, and its question names the old and the new one (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/464">#464</a>).</li>
+<li><strong>A lesson of the user is given up only in the user's words:</strong> when an AI says with <code>anc log learn --corrects</code> that a lesson of the user in a registered file is wrong, the lesson holds until the line is written with what the user said (<code>--said</code>), and the new line stands beside it as a proposal.</li>
+<li><strong>One lesson for one thing:</strong> when a line of a day and a lesson of a registered file say the same, the yes of a person takes exact copies out of the log and moves what stood only there into the file. A line that says more is shown beside the other; until then both are shown and counted.</li>
+<li><strong>What a look-up of lessons loads:</strong> <code>anc log lessons</code> loads only what it needs. What only the other verbs of the log use, and the web client, are loaded where they are used (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/443">#443</a>).</li>
+<li><strong>First reading of an old log without ids:</strong> with two files or more, or five lines or more, <code>anc log index</code> changes nothing, says how many files and lines would change and ends with 4. <code>anc log index --write-ids</code> writes the ids at the end of the lines (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/383">#383</a>).</li>
+<li><strong>Folders that are not taken as a source:</strong> <code>anc add_source</code>, <code>anc log files add</code> and <code>anc log repos add</code> refuse a folder for temporary files, and one where Claude Code, Codex, Gemini CLI or Antigravity keeps conversations or a working copy, and name the folder to use instead. <code>anc check</code> names sources that lie in such a place already, with the command that moves them, and changes nothing (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/445">#445</a>).</li>
+<li><strong>The same files are read by one source only:</strong> <code>anc add_source</code> refuses a source that reads files which another source of the wiki reads already, and names that source. A wiki that has such doubles is warned by <code>anc check</code>; nothing is removed by itself. <code>anc add_source &lt;name&gt; --remove --kb &lt;wiki&gt;</code> shows what would go, and with <code>--apply</code> takes it out (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/457">#457</a>).</li>
+<li><strong>The old folder of a moved wiki:</strong> <code>anc move_wiki --apply</code> leaves a mark in it. A command that would change the old folder names the new place and stops; one that reads names it first. <code>anc move_wiki --kb &lt;old folder&gt; --use-again</code> takes the mark away (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/448">#448</a>).</li>
+<li><strong>Looking for changes on GitHub:</strong> a GitHub source registered with a branch is asked through the GitHub API first. If <code>gh</code> is logged in, its token is sent to <code>api.github.com</code>. Without an answer <code>git ls-remote</code> is used as before (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/385">#385</a>).</li>
+<li><strong>Memory:</strong> opening and asking a large wiki needs less of it (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/332">#332</a>).</li>
+<li><strong>After updates of the program:</strong> from now on parser packages are not fetched again when only the version of AnchorWiki changed (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/330">#330</a>).</li>
+<li><strong>Release archive:</strong> documents that only maintainers read are left out of the installed archive.</li>
+</ul>
+<h4 id="added-3">Added</h4>
+<ul>
+<li><strong>An AI repairs stale evidence by itself (off by default):</strong> for a wiki where it is on, after <code>anc update</code>, when evidence is stale because an original changed, gaps of the map can be filled or words wait for everyday words, Claude Code is started once to repair them. A person turns it on in a terminal with <code>anc update --repair-auto on --repair claude --kb &lt;wiki&gt;</code>, and off with <code>off</code>. For one time only: <code>anc update --repair claude --kb &lt;wiki&gt;</code>. That Claude reads the wiki and the source folders registered on this computer, and uses your account. It is told not to delete items and not to confirm its own repairs. Codex cannot do this yet (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/447">#447</a>).</li>
+<li><strong>Searching to the end before saying &quot;none&quot;:</strong> <code>anc search_originals --kb &lt;wiki&gt; &quot;&lt;name or value&gt;&quot;</code> searches all registered originals and says where it stands (where an item of the wiki points and where none does), what was read and what could not be read. It says there is none only when every original was read and words known to be there were found too. When something could not be read it ends with 3. Ask your AI &quot;is there none at all?&quot; and it runs this command first (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/303">#303</a>).</li>
+<li><strong>From a design screen to tables:</strong> <code>anc ddl --kb &lt;wiki&gt; --touched-by &lt;screen&gt;</code> shows one path from the code that draws the screen to the APIs and tables. <code>anc map</code> compares the address under which the app registers a screen part by part, including parts such as <code>:id</code> or <code>{id}</code>, and compares the words on buttons that send nothing. A file that only opens a screen is not taken as its code (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/113">#113</a>).</li>
+<li><strong>All waiting approvals in one place:</strong> <code>anc trust</code> alone reads each folder that waits for your yes and asks one at a time. No answer there accepts all. On the numbered screen for several folders (<code>anc trust --kb &lt;folder&gt; --also &lt;folder&gt;</code>) <code>all</code> accepts everything that is shown, instead of the numbers. An answer that cannot be read, for example one typed with a Korean input method on, is asked again. In a session of an AI tool it only shows; <code>anc doctor</code> says what waits (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/451">#451</a>).</li>
+<li><strong>Removing text that left its original:</strong> <code>anc clear_old_text --source &lt;source&gt; --kb &lt;wiki&gt;</code> shows where text that its original no longer holds is still kept by AnchorWiki on this computer; with <code>--apply</code> it removes it and reads every place again. It ends with 1 when something is left. Git history and copies on other computers are not removed. Run it before <code>anc update</code>: an update takes the old passages out, and then the words to look for in files are not known any more. Backups from before a move and recovery copies of the database are deleted only with <code>--backups-too</code>, after a person at a terminal is asked. <code>anc delete --purge</code> names the backups that may still hold the text, with date and size, and deletes none; <code>anc cache purge</code> empties the cache files of 0.8.3 too (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/455">#455</a>).</li>
+<li><strong>Registering files of lessons:</strong> a <code>lessons.md</code> or <code>2026-12.md</code> you already keep is registered with the work log and read where it lies. Run <code>anc log files add &lt;file or folder&gt; --project &lt;name&gt;</code> in a terminal and answer <code>y</code>. Only a private log takes one. <code>anc log lessons --clusters</code> shows files and projects with three lessons or more (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/401">#401</a>, <a href="https://github.com/ko-itbuddy/anchorwiki/issues/392">#392</a>). You may edit a registered file by hand at any time: <code>anc check</code> and <code>anc log files list</code> say that it has changed, and <code>anc log index</code> reads it again. When you removed a lesson or worded it anew, <code>index</code> prints the command that takes its old row out, and <code>check</code> ends with 1 until then.</li>
+<li><strong>A log apart for a folder:</strong> what is done below a folder set with <code>anc log apart add</code> stays in a log of its own. No other log takes anything from there, and nothing of it is seen elsewhere. Taking it back asks a person at a terminal.</li>
+<li><strong>Open a tool in the folder of AnchorWiki:</strong> <code>anc claude</code>, <code>anc codex</code> and <code>anc agy</code> open the tool in <code>~/anchorwiki</code>. Name a wiki and the session is told which one is meant; instructions and settings in the folder of that wiki are not those of the session. Claude Code also loads the skills and guards of AnchorWiki; Codex and Antigravity need the plugin. <code>anc clone &lt;address&gt;</code> gets a team wiki and puts it on your list. Whether to trust it is still yours to decide (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/281">#281</a>).</li>
+<li><strong>Checking a team wiki before a merge:</strong> <code>anc init --ci github --kb &lt;folder&gt;</code> (or <code>--ci gitlab</code>) writes the file for the server. <code>anc check --as-merged</code> names the file and line of what does not fit. After a merge <code>anc update</code> puts the lines of the SQL files back in order (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/287">#287</a>).</li>
+<li><strong>Pull and commit by itself (off by default):</strong> <code>anc fetch --auto-pull on --kb &lt;folder&gt;</code> takes new commits of a team wiki before reading it, when that needs no merge and only the SQL files of <code>dumps/</code> and the kept questions changed. When new rows need a further approval it says so and ends with 4 (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/288">#288</a>). <code>anc auto_commit on --repo &lt;repository&gt; --folder &lt;folder&gt;</code> commits the documents of a chosen folder locally during <code>anc update</code> (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/276">#276</a>). A person turns both on in a terminal.</li>
+<li><strong>GitHub issues and projects:</strong> a new pack <code>github-projects</code> and <code>anc connect github</code> bring in issues, pull requests, milestones, discussions and Projects items. It needs a <code>gh</code> login or <code>GITHUB_TOKEN</code>. Only <code>github.com</code> and the server named in <code>GH_HOST</code> are asked (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/361">#361</a>).</li>
+<li><strong>Unity projects:</strong> <code>anc map</code> reads calls and inheritance in C#, and the scripts and assets wired into scenes and prefabs. <code>anc install csharp</code> gets the C# language server, which needs .NET 10 (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/353">#353</a>).</li>
+<li><strong>HTML forms:</strong> <code>anc map</code> reads <code>&lt;form action&gt;</code> requests of HTML, Vue templates and Blade. An address known only when the code runs is left as a gap (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/305">#305</a>).</li>
+<li><strong>Office documents and subtitles:</strong> the <code>policy-docs</code> pack reads <code>.hwpx</code>, <code>.docx</code>, <code>.pptx</code>, <code>.xlsx</code>, <code>.csv</code>, <code>.tsv</code>, <code>.srt</code> and <code>.vtt</code>. A damaged file is named and the rest is read. <code>.pdf</code> needs the Python package <code>pypdf</code>, which is not installed with AnchorWiki. An old <code>.hwp</code> has to be saved as <code>.hwpx</code> or <code>.pdf</code> (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/409">#409</a>).</li>
+<li><strong>Review and check:</strong> <code>anc review batch --file &lt;file&gt;</code> records many verdicts at once, <code>anc review siblings --row-key &lt;key&gt;</code> lists rows made the same way, and <code>anc review next</code> takes <code>--count</code> and <code>--with-evidence</code> (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/304">#304</a>, <a href="https://github.com/ko-itbuddy/anchorwiki/issues/349">#349</a>). After <code>anc check --save-baseline &lt;file&gt;</code>, <code>--baseline &lt;file&gt;</code> fails only on new problems; <code>--hygiene</code> lists orphan items and doubled evidence places (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/304">#304</a>).</li>
+<li><strong>What to look at after an update:</strong> when the original of a fact changed or is gone, <code>anc update</code> ends with up to 3 of them, each with the old text, the new text and the command to look at it, and names the command that shows all when there are more (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/461">#461</a>).</li>
+<li><strong>Relations in an answer:</strong> with <code>--json</code>, <code>anc query --relations</code> gives the kind, direction, other item and evidence place of the relations of every item. Files left out are told apart as not committed and not pushed, and only those the source reads are counted (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/458">#458</a>).</li>
+<li><strong>Windows installer:</strong> install in PowerShell with <code>irm https://raw.githubusercontent.com/ko-itbuddy/anchorwiki/main/install.ps1 | iex</code>, update with <code>anc self update</code> (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/338">#338</a>, <a href="https://github.com/ko-itbuddy/anchorwiki/issues/410">#410</a>).</li>
+<li><strong>Plugins in step:</strong> <code>anc self plugins</code> brings the plugins of your AI tools to this version. When a new plugin cannot be added to Codex or Antigravity, the old one is put back. At the start of a session you are told of a version that differs or of news; this notice uses no network (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/410">#410</a>, <a href="https://github.com/ko-itbuddy/anchorwiki/issues/415">#415</a>).</li>
+<li><strong>Further commands:</strong> <code>anc check --offline</code> and <code>anc eval --offline</code> work without reading git sources (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/368">#368</a>). <code>anc doctor --no-lsp</code> skips the language servers (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/350">#350</a>). <code>anc own_reader add|list|remove</code> names sources that your own program reads (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/351">#351</a>). <code>anc move_wiki --with-pack</code> takes your own pack along (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/345">#345</a>).</li>
+</ul>
+<h4 id="repaired">Repaired</h4>
+<ul>
+<li><strong>Making a first wiki:</strong> when an approval is needed, <code>anc init</code> says so at once, and every command ends with 4 and one line, <code>anc trust --kb &lt;full path&gt;</code>. On an empty wiki <code>anc check</code> says in one line that there is nothing yet and what comes next. A wiki you have just fetched, whose database this computer has not built yet, is <code>NOT YET</code> with the command that builds it, not a failure (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/450">#450</a>).</li>
+<li><strong>A settings file shared with other tools:</strong> <code>anc check</code> no longer fails when another tool adds settings to <code>.claude/settings.json</code> in the folder of a wiki. <code>anc add_source</code> and <code>anc update</code> count the files they did not read by ending, and an answer names the words of your question that stand nowhere in the wiki. A setting that turns the guard off (<code>disableAllHooks</code>, <code>allowManagedHooksOnly</code>) is named by <code>anc check</code> (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/454">#454</a>). <code>anc add_source</code> says apart which files nothing reads and which only the map reads.</li>
+<li><strong>First run:</strong> <code>anc --version</code> answers at once without building an environment. A command that has to build one says so first, and the last line of <code>anc doctor</code> names what does not fit (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/456">#456</a>).</li>
+<li><strong>Reviews in an import:</strong> <code>anc import_items</code> says how many reviews of the file can be taken and why the others cannot. When a person takes the reviews too with <code>--with-reviews</code>, an existing row that is not confirmed yet takes its review (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/446">#446</a>).</li>
+<li><strong>List of wikis:</strong> <code>anc peers remove</code> of the default wiki also takes the default back, and a listed wiki is called by the same name from every folder (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/460">#460</a>).</li>
+<li><strong>One wiki on three systems:</strong> a wiki shared between Windows, macOS and Linux no longer loses documents or stops updating because of a file name. A name that this computer cannot hold is told with the reason (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/398">#398</a>, <a href="https://github.com/ko-itbuddy/anchorwiki/issues/400">#400</a>).</li>
+<li><strong>Windows:</strong> several <code>anc</code> commands no longer wait for each other (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/402">#402</a>). <code>anc</code> finds a Python fetched by <code>uv</code>, and the guards of a plugin run with <code>python</code> alone, without <code>uv</code> or <code>py</code>.</li>
+<li><strong>Work log:</strong> lines without an id no longer stop <code>anc log add</code> and <code>anc log learn</code> with <code>^ is taken</code> (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/382">#382</a>).</li>
+<li><strong>Finding lessons:</strong> a word of one letter no longer hides a lesson that fits. <code>anc check</code> names skills that are said to hold a lesson and were not found where an AI tool loads them (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/401">#401</a>).</li>
+<li><strong>Lesson files that could not be compared:</strong> when the clone of a lesson file is not registered or is gone, you are told, also when no lesson fits, with the command that registers it (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/444">#444</a>).</li>
+<li><strong>Adding the work log pack to a wiki:</strong> the message says that the log is a wiki of its own and gives the command that writes into it (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/463">#463</a>).</li>
+<li><strong>Importing tables and APIs:</strong> <code>anc import_items</code> uses the same ids as the map, so a table or API is not stored twice (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/384">#384</a>). Definitions in large files are read, and a failure names the real reason (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/389">#389</a>).</li>
+<li><strong>Empty values:</strong> found in more places (more ORMs, SQL built from variables, REST addresses, dbt models, renamed tables), and undo folders and <code>V&lt;version&gt;__</code> files are read in the right order (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/307">#307</a>).</li>
+<li><strong>Answers:</strong> asked before a change about a name that is not indexed, the answer says so instead of showing unrelated results (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/347">#347</a>). Odd words in the list of missing words and in the count note are gone (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/352">#352</a>), the approval notice of <code>--every-kb</code> is one line (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/346">#346</a>), and Python docstring summaries are marked as code comments like those of other languages (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/247">#247</a>).</li>
+<li><strong>Large files and remotes:</strong> a placeholder file of <code>git-annex</code> is recognised and <code>git annex get</code> is suggested (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/364">#364</a>). When <code>anc push_check</code> stops because of a company certificate or git server, it says what to do (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/363">#363</a>). Moving a wiki no longer stops over an old source without a time (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/366">#366</a>).</li>
+<li><strong>Masking values before writing:</strong> values in summaries, comments, titles and deletion records are masked before a row is written, while rows stored already are left alone.</li>
+</ul>
+<h4 id="docs">Docs</h4>
+<ul>
+<li>New guides: <a href="docs/guide/en/link-when-writing.html">link while writing</a>, <a href="https://github.com/ko-itbuddy/anchorwiki/blob/main/docs/guide/en/open-ai.md">open an AI tool</a>.</li>
+<li>The <a href="docs/guide/en/connect-repositories.html#6-bring-in-github-issues-and-pull-requests">connect repositories guide</a> adds a section on bringing in GitHub issues and pull requests.</li>
+<li>The <a href="docs/guide/en/large-files.html">large files guide</a> names what to watch with Unity and <code>git-annex</code> (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/364">#364</a>); wording about terms and lessons in the README was corrected.</li>
+<li>For contributors: a pull request runs only the tests that belong to the change, on eight computers, and names the command to run a red one. Tests are sorted by subject, and code that differs between systems has one folder (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/398">#398</a>, <a href="https://github.com/ko-itbuddy/anchorwiki/issues/402">#402</a>).</li>
+</ul>
 <h2 id="083">0.8.3</h2>
 <p><a href="#083-in-english">English</a></p>
 <p>0.8.2를 쓰면서 찾은 플러그인·설치 점검·작업 일지·<code>git-annex</code> 연동 고장을 고치고, 문서와 소개 페이지를 새로 정리했습니다. 위키의 형식은 그대로라서 옮기지 않아도 됩니다. macOS에서만 전체 검사(<code>tests/verify.py</code> 및 Apple Git)를 실행했습니다 (Linux·Windows 전체 검사는 이번 패치 버전에서 생략).</p>
-<h3 id="고친-것">고친 것</h3>
+<h3 id="고친-것-6">고친 것</h3>
 <ul>
 <li><strong>플러그인 설치 점검과 업데이트 안내:</strong> <code>examples/</code>가 없는 플러그인/배포판에서도 <code>anc doctor</code> 가드 점검이 정상 동작하고, 다른 AI 도구에 설치된 플러그인의 버전 불일치를 알립니다. <code>anc self</code>는 설치 폴더 경로와 플러그인 업데이트 방법을 출력하며, 비-클론 shim은 <code>UV_PROJECT_ENVIRONMENT</code>를 캐시 폴더로 격리합니다(<a href="https://github.com/ko-itbuddy/anchorwiki/issues/358">#358</a>).</li>
 <li><strong>상대 팩 경로 및 <code>anc doctor --kb</code>:</strong> <code>anc doctor</code>가 KB 폴더 기준 상대 팩 경로를 찾고, <code>--kb &lt;dir&gt;</code> 옵션으로 특정 KB만 점검할 수 있습니다(<a href="https://github.com/ko-itbuddy/anchorwiki/issues/359">#359</a>).</li>
@@ -61,14 +556,14 @@
 <li><strong>작업 일지 저장소 자동 동기화:</strong> <code>anc log index</code>·<code>learn</code>·<code>confirm</code>·<code>collect --write</code> 직후 <code>kb.db</code>를 자동으로 맞춰 <code>anc check</code>의 <code>C4_store_fresh</code>가 바로 통과합니다(<a href="https://github.com/ko-itbuddy/anchorwiki/issues/365">#365</a>).</li>
 <li><strong><code>git-annex</code> 임시 worktree 신뢰 해시 변동:</strong> 임시 worktree 생성 시 <code>filter.annex.*</code>를 비활성화해 <code>.git</code> 포인터가 심볼릭 링크로 바뀌거나 <code>trusted-folders.txt</code> SHA-256이 매 실행마다 달라지던 문제를 고쳤습니다(<a href="https://github.com/ko-itbuddy/anchorwiki/issues/367">#367</a>).</li>
 </ul>
-<h3 id="문서">문서</h3>
+<h3 id="문서-1">문서</h3>
 <ul>
 <li>6개 언어 README와 GitHub Pages 소개 페이지를 플러그인 우선 설치와 <code>anc log</code> 자가 발전 루프 중심으로 개편하고, 모바일 화면을 정리했습니다.</li>
 <li><a href="docs/guide/company-security.html">회사 보안 가이드</a>, <a href="docs/guide/large-files.html">대용량 파일 가이드</a>, <a href="docs/guide/en/work-log.html">영문 작업 일지 가이드</a>를 추가했습니다.</li>
 </ul>
 <h3 id="083-in-english">0.8.3 in English</h3>
 <p>This version repairs plugin, doctor, work log, and <code>git-annex</code> issues found while 0.8.2 was used, and refreshes the READMEs and docs site. The format of a wiki is unchanged, so nothing has to be moved. Full verification (<code>tests/verify.py</code> and Apple Git) was run on macOS only (Linux and Windows full runs were skipped for this patch release).</p>
-<h4 id="repaired">Repaired</h4>
+<h4 id="repaired-1">Repaired</h4>
 <ul>
 <li><strong>Plugin doctor and update guidance:</strong> <code>anc doctor</code>'s guard probe works without <code>examples/</code> and reports installed AI plugin version drift. <code>anc self</code> prints its installation folder and plugin update guidance, and non-clone shims isolate <code>UV_PROJECT_ENVIRONMENT</code> in the cache folder (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/358">#358</a>).</li>
 <li><strong>Relative pack paths and <code>anc doctor --kb</code>:</strong> <code>anc doctor</code> resolves relative pack paths against the KB folder and supports checking a single KB with <code>--kb &lt;dir&gt;</code> (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/359">#359</a>).</li>
@@ -80,7 +575,7 @@
 <li><strong>Work log store sync:</strong> <code>anc log index</code>, <code>learn</code>, <code>confirm</code>, and <code>collect --write</code> keep <code>kb.db</code> synced so <code>C4_store_fresh</code> passes immediately (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/365">#365</a>).</li>
 <li><strong><code>git-annex</code> snapshot worktree trust hash:</strong> disables <code>filter.annex.*</code> in git commands so snapshot worktrees do not turn <code>.git</code> into a symlink and change the <code>trusted-folders.txt</code> SHA-256 on every run (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/367">#367</a>).</li>
 </ul>
-<h4 id="docs">Docs</h4>
+<h4 id="docs-1">Docs</h4>
 <ul>
 <li>Redesigned all six READMEs and the GitHub Pages showcase around plugin-first setup and the self-improving <code>anc log</code> loop, with mobile layout fixes.</li>
 <li>Added <a href="docs/guide/en/company-security.html">company security guide</a>, <a href="docs/guide/en/large-files.html">large files guide</a>, and <a href="docs/guide/en/work-log.html">English work log guide</a>.</li>
@@ -88,7 +583,7 @@
 <h2 id="082">0.8.2</h2>
 <p><a href="#082-in-english">English</a></p>
 <p>0.8.1을 쓰면서 찾은 고장을 고쳤습니다. 위키의 형식은 그대로라서 옮기지 않아도 됩니다. 0.5.0에서 올린다면 <a href="docs/guide/update.html#050%EC%97%90%EC%84%9C-080%EC%9C%BC%EB%A1%9C">0.8.0의 안내</a>를 따르세요.</p>
-<h3 id="고친-것-1">고친 것</h3>
+<h3 id="고친-것-7">고친 것</h3>
 <ul>
 <li><strong>설치 점검(<code>anc doctor</code>):</strong> 위키 폴더 안에 둔 상대 팩 경로(<code>pack = &quot;pack&quot;</code>)를 <code>anc doctor</code>가 찾지 못하던 문제를 고쳤습니다(<a href="https://github.com/ko-itbuddy/anchorwiki/issues/331">#331</a>).</li>
 <li><strong>플러그인 <code>anc doctor</code>:</strong> 플러그인에서 <code>anc doctor</code>를 실행할 때 설치된 패키지 환경을 쓰도록 고쳐, 패키지가 있는데도 누락 오류(종료코드 4)로 멈추던 문제를 없앴습니다. 플러그인 모드에서 패키지가 없을 때도 <code>anc install parsers --yes</code>를 안내합니다(<a href="https://github.com/ko-itbuddy/anchorwiki/issues/333">#333</a>).</li>
@@ -98,7 +593,7 @@
 </ul>
 <h3 id="082-in-english">0.8.2 in English</h3>
 <p>This version repairs what was found while 0.8.1 was used. The format of a wiki is the same, so nothing has to be moved. If you come from 0.5.0, follow <a href="docs/guide/en/update.html#from-050-to-080">the guide for 0.8.0</a>.</p>
-<h4 id="repaired-1">Repaired</h4>
+<h4 id="repaired-2">Repaired</h4>
 <ul>
 <li><strong>Checking the installation (<code>anc doctor</code>):</strong> repaired <code>anc doctor</code> not finding a relative pack path (<code>pack = &quot;pack&quot;</code>) placed inside the wiki folder (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/331">#331</a>).</li>
 <li><strong>Plugin <code>anc doctor</code>:</strong> <code>anc doctor</code> in a plugin now uses the installed package environment instead of stopping with exit code 4 when packages are missing in bare system Python. In plugin mode the missing-packages message now points to <code>anc install parsers --yes</code> (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/333">#333</a>).</li>
@@ -110,7 +605,7 @@
 <p><a href="#081-in-english">English</a></p>
 <p>0.8.0을 쓰면서 찾은 고장을 고쳤습니다. 위키의 형식은 그대로라서 옮기지 않아도 됩니다. 0.5.0에서 올린다면 <a href="docs/guide/update.html#050%EC%97%90%EC%84%9C-080%EC%9C%BC%EB%A1%9C">0.8.0의 안내</a>를 따르세요.</p>
 <p>플러그인으로 쓴다면 업데이트한 뒤 <code>anc install parsers --yes</code>를 한 번 실행하세요. 문서와 코드를 읽는 패키지를 버전마다 따로 받습니다.</p>
-<h3 id="고친-것-2">고친 것</h3>
+<h3 id="고친-것-8">고친 것</h3>
 <ul>
 <li><strong>회사 네트워크:</strong> 보안 프로그램이 인터넷 통신을 검사하는 곳에서 패키지를 받지 못하면, 무엇을 실행해야 하는지 알려 줍니다. <code>anc install parsers --yes --system-certificates</code>를 한 번 실행하면 이 컴퓨터가 믿는 인증서로 받습니다(<a href="https://github.com/ko-itbuddy/anchorwiki/issues/319">#319</a>).</li>
 <li><strong>위키 검사:</strong> 프로그램 폴더의 파일을 고쳐 두어도 다른 폴더에 있는 위키의 <code>check.py</code>가 실패하지 않습니다(<a href="https://github.com/ko-itbuddy/anchorwiki/issues/314">#314</a>).</li>
@@ -133,7 +628,7 @@
 <h3 id="081-in-english">0.8.1 in English</h3>
 <p>This version repairs what was found while 0.8.0 was used. The format of a wiki is the same, so nothing has to be moved. If you come from 0.5.0, follow <a href="docs/guide/en/update.html#from-050-to-080">the guide for 0.8.0</a>.</p>
 <p>If you use the plugin, run <code>anc install parsers --yes</code> once after the update. The packages that read documents and code are fetched for each version.</p>
-<h4 id="repaired-2">Repaired</h4>
+<h4 id="repaired-3">Repaired</h4>
 <ul>
 <li><strong>Company networks:</strong> where a security program inspects internet traffic and the packages cannot be fetched, the program says what to run. Run <code>anc install parsers --yes --system-certificates</code> once, and they are fetched with the certificates that your computer trusts (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/319">#319</a>).</li>
 <li><strong>Checking a wiki:</strong> <code>check.py</code> no longer fails for a wiki in another folder when files of the program folder were changed (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/314">#314</a>).</li>
@@ -156,7 +651,7 @@
 <h2 id="080">0.8.0</h2>
 <p><a href="#080-in-english">English</a></p>
 <p>0.6.0과 0.7.0은 내지 않았습니다. 그 버전에 넣으려던 것은 모두 0.8.0에 있습니다.</p>
-<h3 id="업데이트하기-전에">업데이트하기 전에</h3>
+<h3 id="업데이트하기-전에-1">업데이트하기 전에</h3>
 <p><strong>0.5.0까지 만든 위키는 한 번 옮겨야 열립니다.</strong> 위키를 함께 쓰는 사람이 모두 AnchorWiki를 올린 뒤, 한 사람이 위키마다 아래를 실행하고 커밋합니다. 옮기기 전에는 다른 명령이 <code>older format (sqldump-3)</code>이라고 알리고 종료코드 1로 멈춥니다. 자세한 순서는 <a href="docs/guide/update.html#050%EC%97%90%EC%84%9C-080%EC%9C%BC%EB%A1%9C">0.5.0에서 0.8.0으로</a>에 있습니다(<a href="https://github.com/ko-itbuddy/anchorwiki/issues/295">#295</a>).</p>
 <div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">uv run scripts/migrate.py --format --kb ../team-wiki/kb
 uv run scripts/build.py --kb ../team-wiki/kb
@@ -246,7 +741,7 @@ uv run --extra map --extra ddl scripts/update.py --kb ../team-wiki/kb
 </ul>
 <h3 id="080-in-english">0.8.0 in English</h3>
 <p>0.6.0 and 0.7.0 were never published. All that was meant for them is in 0.8.0.</p>
-<h4 id="before-you-update">Before you update</h4>
+<h4 id="before-you-update-1">Before you update</h4>
 <p><strong>A wiki made with 0.5.0 or earlier has to be moved once before it opens.</strong> When everybody who shares the wiki has updated AnchorWiki, one person runs this for each wiki and commits the result. Until then the other commands say <code>older format (sqldump-3)</code> and stop with exit code 1. All steps are in <a href="docs/guide/en/update.html#from-050-to-080">From 0.5.0 to 0.8.0</a> (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/295">#295</a>).</p>
 <div class="code-wrap"><button class="copy-btn" type="button">Copy</button><pre><code class="language-bash">uv run scripts/migrate.py --format --kb ../team-wiki/kb
 uv run scripts/build.py --kb ../team-wiki/kb
@@ -306,7 +801,7 @@ uv run --extra map --extra ddl scripts/update.py --kb ../team-wiki/kb
 <li><strong>The two guards agree:</strong> the guard of a clone and the guard of the plugin read a command by the same rules, so the same command gets the same answer in every folder.</li>
 <li><strong>Key files are known by their names:</strong> a file whose name says that it holds keys or passwords is left closed by every command alike, and the reason is given. Only the name of the file is looked at: a password in a file with an ordinary name is not recognized. Program code with such a word in its name can be cited as before.</li>
 </ul>
-<h4 id="fixed">Fixed</h4>
+<h4 id="fixed-5">Fixed</h4>
 <ul>
 <li><strong>Rows that came in were lost:</strong> in 0.5.0, rows that a pull or merge brought in while a command was running could disappear. If you still use 0.5.0, pull only after the command has ended (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/297">#297</a>, <a href="https://github.com/ko-itbuddy/anchorwiki/issues/289">#289</a>).</li>
 <li><strong>A missing SQL file:</strong> it is no longer taken for an empty table; the command stops (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/290">#290</a>).</li>
@@ -354,7 +849,7 @@ uv run --extra map --extra ddl scripts/update.py --kb ../team-wiki/kb
 <li><strong>The word tables first:</strong> when you ask something like &quot;where are refunds handled?&quot;, the word tables of the wiki turn everyday words into those of the code and look there first (<code>query.py --quick</code>). The first line shows the words they added. For a question about several places, <code>--global --quick</code> puts this and the wide search into one list (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/217">#217</a>).</li>
 <li><strong>Wide questions:</strong> when you ask about something spread over many files, the AI searches with SQL and with groups of functions together, and shows more of the files that matter, sooner (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/210">#210</a>).</li>
 </ul>
-<h4 id="fixed-1">Fixed</h4>
+<h4 id="fixed-6">Fixed</h4>
 <ul>
 <li><strong>Speed of large wikis:</strong> a question finds its rows through indexes and no longer reads whole tables of the store. In a wiki of 25,000 rows a question of two words takes 0.7 s of CPU time instead of 2.0 s. The wide search (<code>--global</code>) still reads whole tables (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/193">#193</a>).</li>
 <li><strong>The first question after the update:</strong> it builds the local store anew once. This takes about 13 seconds at 25,000 rows, and the store grows by 15% (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/193">#193</a>).</li>
@@ -415,7 +910,7 @@ uv run --extra map --extra ddl scripts/update.py --kb ../team-wiki/kb
 <li><strong>A command to check with your own account:</strong> give <code>connect.py figma|confluence|jira check</code> one to three addresses: it reads them, stores nothing and tells only how much would be missing. <strong>Reading Figma, Confluence and Jira was tested with invented examples only, not yet with real accounts.</strong> Check important screens and pages with this command first (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/149">#149</a>).</li>
 <li><strong>Read-only tokens:</strong> Jira and Confluence Cloud can be read with a token that has scopes. Use one that may only read; <a href="docs/conventions.html">the conventions page</a> names the scopes (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/158">#158</a>).</li>
 </ul>
-<h4 id="fixed-2">Fixed</h4>
+<h4 id="fixed-7">Fixed</h4>
 <ul>
 <li><strong>After the update:</strong> run <code>connect.py … sync</code> again for screens, pages and tickets you already have: only then the missing text is filled in. <code>connect.py … status</code> calls them <code>stale</code>. Facts that quote a changed text may be shown as changed. Any other knowledge base needs only <code>update.py</code>.</li>
 <li><strong>Figma text:</strong> at most 30 texts of a screen were taken and the rest was dropped without a word. Now all of them are taken. Hidden text is left out and counted. Screens inside sections are listed too (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/146">#146</a>).</li>
@@ -482,7 +977,7 @@ uv run --extra map --extra ddl scripts/update.py --kb ../team-wiki/kb
 <ul>
 <li><strong>A tool that goes well with it:</strong> the README introduces JAO, a plugin that picks the AI model for each request. It also says what leaves your computer when you set a key (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/68">#68</a>).</li>
 </ul>
-<h4 id="fixed-3">Fixed</h4>
+<h4 id="fixed-8">Fixed</h4>
 <ul>
 <li><strong>Names with a Korean particle:</strong> when <code>answer.py --validate-file --against</code> checked an answer, it missed a name with a particle right behind it, as in <code>decision.refund-days에</code>. An answer that stated an open decision as settled could pass. Such names are now found (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/48">#48</a>).</li>
 <li><strong>The reader in the plugin:</strong> installed as a plugin in Claude Code, <code>kb-reader</code> read with the model of the main conversation. It now reads with the light model (Haiku), as it does in a clone. How to change the model is in <a href="docs/reference.html#%EC%97%90%EC%9D%B4%EC%A0%84%ED%8A%B8%EB%B3%84-%EA%B8%B0%EB%B3%B8-%EB%AA%A8%EB%8D%B8">Detailed settings</a> (Korean) (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/80">#80</a>).</li>
@@ -504,7 +999,7 @@ uv run --extra map --extra ddl scripts/update.py --kb ../team-wiki/kb
 <li><strong><code>#</code>이 길게 이어진 줄:</strong> 주석의 구분선처럼 <code>#</code>이 수십 개 이어진 줄이 있으면 그 파일을 읽는 명령이 끝나지 않았습니다. 이제 바로 읽습니다. 비밀번호와 키는 전과 똑같이 찾아냅니다. 0.1.0부터 0.4.0까지 모든 버전에 있던 문제입니다(<a href="https://github.com/ko-itbuddy/anchorwiki/issues/75">#75</a>).</li>
 </ul>
 <h3 id="041-in-english">0.4.1 in English</h3>
-<h4 id="fixed-4">Fixed</h4>
+<h4 id="fixed-9">Fixed</h4>
 <ul>
 <li><strong>Long lines of <code>#</code>:</strong> a line with some dozens of <code>#</code>, such as a ruler in a comment, kept the command that read the file running without end. Such a file is now read at once. Passwords and keys are found exactly as before. All versions from 0.1.0 to 0.4.0 have this fault (<a href="https://github.com/ko-itbuddy/anchorwiki/issues/75">#75</a>).</li>
 </ul>
@@ -533,7 +1028,7 @@ uv run --extra map --extra ddl scripts/update.py --kb ../team-wiki/kb
 <li><strong>Reading in parts:</strong> when many passages or written facts fit a question, they are cut into parts and all of them are read. <code>answer.py --in-parts</code> makes the parts, and the skill <code>ask</code> gives each one to a <code>kb-reader</code>. The answer says how many of the parts were read. What holds no word of the question is not read. See the <a href="docs/reference.html#%EB%A7%8E%EC%9D%80-%EB%AC%B8%EB%8B%A8%EC%9D%84-%EB%82%98%EB%88%A0-%EC%9D%BD%EA%B8%B0">reference</a> (Korean).</li>
 <li><strong>Groups by calls:</strong> <code>grouper = &quot;by-calls&quot;</code> in <code>kb.toml</code> puts functions that call each other much into one group. It works for Java and Python code. Without that line nothing is grouped, as before. See <a href="docs/grouper.html">groups</a> (Korean). Made by <a href="https://github.com/ysu7120-lab">@ysu7120-lab</a> (<a href="https://github.com/ko-itbuddy/anchorwiki/pull/69">#69</a>).</li>
 </ul>
-<h4 id="fixed-5">Fixed</h4>
+<h4 id="fixed-10">Fixed</h4>
 <ul>
 <li><strong>Relations without a gap:</strong> When a question has the exact name of a table or function, every direct relation of it is shown. &quot;Who writes&quot;, &quot;who reads&quot; and &quot;who calls&quot; show that kind only; the name alone shows every kind. Each relation is on one line with its name and place, with a count such as &quot;30 of 30&quot;. The date of recording is given too, once above the list when it is the same for all. Relations whose original has changed or could not be checked, or that a review refuted, are not in the list, and their number is given. Before, <code>answer.py</code> stopped at 200 and <code>query.py</code> at about 20.</li>
 <li><strong>Rows that only share words:</strong> When you ask with an exact name, rows that only have words of the question stand below in a part of their own. Their relations are not listed, so the answer is shorter.</li>
@@ -579,7 +1074,7 @@ uv run --extra map --extra ddl scripts/update.py --kb ../team-wiki/kb
 <ul>
 <li><strong>Fewer git starts for an answer:</strong> when the originals are in a git repository, a question usually starts git fewer times. When several folders of one repository are read, its settings are examined once for all of them. No safety check was left out, and the answers are the same.</li>
 </ul>
-<h4 id="fixed-6">Fixed</h4>
+<h4 id="fixed-11">Fixed</h4>
 <ul>
 <li><strong>Search with a filter:</strong> a filter such as <code>--source</code> or <code>--updated-since</code> now finds passages of documents too, also in a knowledge base without rows. While there are passages that a filter cannot judge, the result is <code>weak</code> with their number, and not <code>nothing</code>.</li>
 <li><strong>Exact names:</strong> a name such as <code>AB-12</code> or <code>Node.js</code>, a short key or a Korean word written together counts as found only where its parts stand side by side. When they only stand here and there, the answer says that the name is not in this knowledge base. When the name is written in another way than in the question, the answer shows how. Two words joined by a slash, such as <code>refund/cancel</code>, are searched as two words.</li>
@@ -1142,20 +1637,52 @@ uv run scripts/check.py --kb &lt;dir&gt;
 <li>Claude Code·Codex CLI·Antigravity·Gemini CLI용 플러그인과 설정을 <code>agent-src/</code> 하나에서 만듭니다.</li>
 </ul>
 </main><aside class="toc" aria-label="Table of contents"><div class="toc-title">이 페이지 목차</div>
-<a class="lvl-2" href="#083">0.8.3</a>
+<a class="lvl-2" href="#095">0.9.5</a>
+<a class="lvl-3" href="#업데이트-안내">업데이트 안내</a>
+<a class="lvl-3" href="#더한-것">더한 것</a>
 <a class="lvl-3" href="#고친-것">고친 것</a>
+<a class="lvl-3" href="#095-in-english">0.9.5 in English</a>
+<a class="lvl-2" href="#094">0.9.4</a>
+<a class="lvl-3" href="#업데이트-안내-1">업데이트 안내</a>
+<a class="lvl-3" href="#보안">보안</a>
+<a class="lvl-3" href="#고친-것-1">고친 것</a>
+<a class="lvl-3" href="#094-in-english">0.9.4 in English</a>
+<a class="lvl-2" href="#093">0.9.3</a>
+<a class="lvl-3" href="#업데이트-안내-2">업데이트 안내</a>
+<a class="lvl-3" href="#고친-것-2">고친 것</a>
+<a class="lvl-3" href="#093-in-english">0.9.3 in English</a>
+<a class="lvl-2" href="#092">0.9.2</a>
+<a class="lvl-3" href="#업데이트-안내-3">업데이트 안내</a>
+<a class="lvl-3" href="#더한-것-1">더한 것</a>
+<a class="lvl-3" href="#고친-것-3">고친 것</a>
+<a class="lvl-3" href="#092-in-english">0.9.2 in English</a>
+<a class="lvl-2" href="#091">0.9.1</a>
+<a class="lvl-3" href="#업데이트-안내-4">업데이트 안내</a>
+<a class="lvl-3" href="#더한-것-2">더한 것</a>
+<a class="lvl-3" href="#고친-것-4">고친 것</a>
+<a class="lvl-3" href="#성능-090-대비-동일-명령-재측정">성능 (0.9.0 대비 동일 명령 재측정)</a>
+<a class="lvl-3" href="#091-in-english">0.9.1 in English</a>
+<a class="lvl-2" href="#090">0.9.0</a>
+<a class="lvl-3" href="#업데이트하기-전에">업데이트하기 전에</a>
+<a class="lvl-3" href="#달라진-것">달라진 것</a>
+<a class="lvl-3" href="#더한-것-3">더한 것</a>
+<a class="lvl-3" href="#고친-것-5">고친 것</a>
 <a class="lvl-3" href="#문서">문서</a>
+<a class="lvl-3" href="#090-in-english">0.9.0 in English</a>
+<a class="lvl-2" href="#083">0.8.3</a>
+<a class="lvl-3" href="#고친-것-6">고친 것</a>
+<a class="lvl-3" href="#문서-1">문서</a>
 <a class="lvl-3" href="#083-in-english">0.8.3 in English</a>
 <a class="lvl-2" href="#082">0.8.2</a>
-<a class="lvl-3" href="#고친-것-1">고친 것</a>
+<a class="lvl-3" href="#고친-것-7">고친 것</a>
 <a class="lvl-3" href="#082-in-english">0.8.2 in English</a>
 <a class="lvl-2" href="#081">0.8.1</a>
-<a class="lvl-3" href="#고친-것-2">고친 것</a>
+<a class="lvl-3" href="#고친-것-8">고친 것</a>
 <a class="lvl-3" href="#나아진-점">나아진 점</a>
 <a class="lvl-3" href="#알아-둘-점">알아 둘 점</a>
 <a class="lvl-3" href="#081-in-english">0.8.1 in English</a>
 <a class="lvl-2" href="#080">0.8.0</a>
-<a class="lvl-3" href="#업데이트하기-전에">업데이트하기 전에</a>
+<a class="lvl-3" href="#업데이트하기-전에-1">업데이트하기 전에</a>
 <a class="lvl-3" href="#새로워진-점">새로워진 점</a>
 <a class="lvl-3" href="#더-나아진-점">더 나아진 점</a>
 <a class="lvl-3" href="#고친-점">고친 점</a>
