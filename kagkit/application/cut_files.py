@@ -165,10 +165,10 @@ def personal_document(
             return str(file)
     if loc.kind == "paper" and not (loc.data.get("doc_id") or loc.data.get("path")) and anc.data.get("file"):
         return str(anc.data["file"])
-    doc = document_of(loc.data)
-    if loc.kind == "web" and (not doc or find_personal(doc, settings.patterns)):
+    if loc.kind == "web":
         snap = str(anc.data.get("snapshot") or loc.data.get("snapshot") or "")
-        return f"snapshots/{snap}" if snap else ""
+        return f"snapshots/{snap}" if snap and not unsafe_relpath(snap) else ""
+    doc = document_of(loc.data)
     return doc or str(anc.data.get("file") or "")
 
 
@@ -214,11 +214,18 @@ def screened_drift(
 def cut_snapshots(cutting: Cutting, stored: StoredPieces, src: Source, fs: WorkspaceFS, kb_dir: str) -> None:
     """The saved web pages under <kb_dir>/snapshots."""
     folder = fs.join_path(kb_dir, "snapshots")
+    inside_metas = set(fs.list_files(folder, "*.meta.json"))
+    resolved_folder = fs.resolve_path(folder, ".")
     closed: list[str] = []
+
+    def closed_file(relative: str) -> bool:
+        resolved = fs.resolve_path(folder, relative).removeprefix(resolved_folder)[1:].replace("\\", "/")
+        return bool(closed_name(relative) or closed_name(resolved))
+
     for path in fs.list_files(folder, "*.txt") + fs.list_files(folder, "*.md"):
         page = path.removeprefix(folder)[1:].replace("\\", "/")
         name = f"snapshots/{page}"
-        if closed_name(page):
+        if closed_file(page):
             closed.append(name)
             continue
         try:
@@ -226,8 +233,25 @@ def cut_snapshots(cutting: Cutting, stored: StoredPieces, src: Source, fs: Works
         except (OSError, ValueError) as exc:
             cutting.unread[(src.name, name)] = why_unreadable(exc)
             continue
-        meta = fs.read_json(path + ".meta.json") if fs.exists(path + ".meta.json") else {}
-        url = str(meta.get("url", src.location))
+        meta_path, meta_name = path + ".meta.json", f"{name}.meta.json"
+        meta: dict[str, Any] = {}
+        if meta_path in inside_metas:
+            if closed_file(page + ".meta.json"):
+                closed.append(meta_name)
+                continue
+            try:
+                loaded = fs.read_json(meta_path)
+            except (OSError, ValueError) as exc:
+                cutting.unread[(src.name, meta_name)] = why_unreadable(exc)
+                continue
+            if not isinstance(loaded, dict) or ("url" in loaded and not isinstance(loaded["url"], str)):
+                cutting.unread[(src.name, meta_name)] = "expected a JSON object with a text URL if supplied"
+                continue
+            meta = loaded
+        elif fs.exists(meta_path):
+            cutting.unread[(src.name, meta_name)] = NAME_OF_ANOTHER_PLACE
+            continue
+        url = meta.get("url", src.location)
         if personal := personal_on_page(stored, src.name, name, url, text):
             cutting.personal += personal
             continue

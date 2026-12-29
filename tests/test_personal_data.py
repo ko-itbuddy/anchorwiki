@@ -466,6 +466,76 @@ class ScreenedReadTest(unittest.TestCase):
                     self.assertIn(f"not shown: {private} line 1", notice)
                     self.assertNotIn(MAIL, notice)
 
+            private_meta = Path(folder) / "private.txt.meta.json"
+            private_anc = Anchor("web", {"snapshot": "private.txt"})
+
+            def check_fallback() -> None:
+                full, text = adapter.read_full(src, loc, private_anc)
+                notice = original_notice(src, loc, private_anc, full, text, settings, stored.personal, adapter=adapter)
+                self.assertIn("not shown: snapshots/private.txt line 1", notice)
+                self.assertNotIn(MAIL, notice)
+                self.assertNotIn("outside.example.invalid", notice)
+
+            for contents in ("{broken", "[1]", '{"url": null}', '{"url": ""}'):
+                with self.subTest(contents=contents):
+                    private_meta.write_text(contents, encoding="utf-8")
+                    check_fallback()
+            private_meta.write_text('{"retrieved_at": "2026-12-21"}', encoding="utf-8")
+            self.assertEqual(adapter.document_of(src, loc, private_anc), public)
+            if hasattr(os, "symlink"):
+                with self.subTest(link="outside"), tempfile.TemporaryDirectory() as other:
+                    outside = Path(other) / "outside.json"
+                    outside.write_text('{"url": "https://outside.example.invalid/secret"}', encoding="utf-8")
+                    private_meta.unlink()
+                    try:
+                        private_meta.symlink_to(outside)
+                    except OSError as exc:
+                        self.skipTest(f"cannot make a symlink: {exc}")
+                    with mock.patch("kagkit.adapters.evidence.web_adapter.read_json") as read:
+                        check_fallback()
+                        read.assert_not_called()
+
+    def test_cut_snapshots_rejects_unusable_metadata_before_storing_a_page(self) -> None:
+        from kagkit.adapters.fs import LocalFS
+        from kagkit.application.cut_files import Cutting, StoredPieces, cut_snapshots
+        from kagkit.domain.model import Rows, Source
+        from kagkit.domain.not_seen import NAME_OF_ANOTHER_PLACE
+        from kagkit.domain.personal_data import Settings
+
+        src = Source("pages", "web", "https://shop.example.invalid/public")
+        stored = StoredPieces(Rows(), Settings(allowed=frozenset({(src.name, src.location)})), ())
+        fs = LocalFS()
+        with tempfile.TemporaryDirectory() as folder:
+            pages = Path(folder) / "snapshots"
+            pages.mkdir()
+            (pages / "private.txt").write_text(f"Refund {MAIL}", encoding="utf-8")
+            meta = pages / "private.txt.meta.json"
+            key = (src.name, "snapshots/private.txt.meta.json")
+            for contents in ("{broken", "[1]", '{"url": null}'):
+                with self.subTest(contents=contents):
+                    meta.write_text(contents, encoding="utf-8")
+                    cutting = Cutting()
+                    cut_snapshots(cutting, stored, src, fs, folder)
+                    self.assertIn(key, cutting.unread)
+                    self.assertEqual(cutting.pieces, [])
+            if hasattr(os, "symlink"):
+                with self.subTest(link="outside"):
+                    outside = Path(folder) / "outside.json"
+                    outside.write_text('{"url": "https://outside.example.invalid/secret"}', encoding="utf-8")
+                    meta.unlink()
+                    try:
+                        meta.symlink_to(outside)
+                    except OSError as exc:
+                        self.skipTest(f"cannot make a symlink: {exc}")
+                    cutting = Cutting()
+                    with mock.patch.object(fs, "read_json") as read:
+                        cut_snapshots(cutting, stored, src, fs, folder)
+                        read.assert_not_called()
+                    self.assertEqual(cutting.unread, {key: NAME_OF_ANOTHER_PLACE})
+                    self.assertEqual(cutting.pieces, [])
+                    self.assertNotIn("outside.example.invalid", str(cutting))
+                    self.assertNotIn(MAIL, str(cutting))
+
     def test_paper_review_and_view_use_the_file_read_without_the_old_hash(self) -> None:
         from kagkit.adapters.evidence.paper_adapter import PaperEvidenceAdapter, text_sha256
         from kagkit.application.changed_evidence_uc import Compared, _piece
@@ -542,6 +612,12 @@ class ScreenedReadTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             adapter = WebEvidenceAdapter(folder)
             self.assertEqual(personal_document(loc, anc, Settings(), src, adapter=adapter), "")
+            public = adapter.parse("https://shop.example.invalid/public#Refund")
+            for data, expected in (({}, ""), ({"snapshot": "../public.txt"}, ""), ({"snapshot": "p.txt"}, "snapshots/p.txt")):
+                with self.subTest(data=data):
+                    unresolved = Anchor("web", data)
+                    self.assertEqual(adapter.document_of(src, public, unresolved), expected)
+                    self.assertEqual(personal_document(public, unresolved, Settings()), expected)
             page = Path(folder) / "nested" / "p.txt"
             page.parent.mkdir()
             page.write_text("Refund", encoding="utf-8")

@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 from datetime import date
-from os.path import isfile  # those of Path stop with an error below a closed folder
+from os.path import isfile, lexists  # those of Path stop with an error below a closed folder
 from pathlib import Path
 
+from kagkit.adapters.system.any_link import is_link
 from kagkit.adapters.vcs.git_facts import once
 from kagkit.adapters.vcs.inside import is_inside
 from kagkit.adapters.vcs.source_files import content_state, files_under, read_json, read_text, sha256_text, text_sha256, with_text
@@ -116,13 +117,17 @@ class WebEvidenceAdapter:
         real_url = src.location
         if self.snapshots_dir and is_inside(self.snapshots_dir, path):
             meta_path = Path(f"{path}.meta.json")
-            if meta_path.is_file():
-                try:
-                    meta = read_json(meta_path)
+            if is_link(meta_path) or lexists(meta_path):
+                real_url = ""
+                if meta_path.is_file() and is_inside(self.snapshots_dir, meta_path):
+                    try:
+                        meta = read_json(meta_path)
+                    except (OSError, ValueError):
+                        meta = None
                     if isinstance(meta, dict):
-                        real_url = str(meta.get("url", src.location))
-                except (OSError, ValueError):
-                    pass
+                        url = meta.get("url", src.location)
+                        if isinstance(url, str):
+                            real_url = url
         return f"snapshots/{self._snapshot_name(path)}" if not real_url or find_personal(real_url, patterns) else real_url
 
     def document_of(
@@ -134,10 +139,7 @@ class WebEvidenceAdapter:
             except (OSError, ValueError):
                 continue
         snap = str(anc.data.get("snapshot") or loc.data.get("snapshot") or "")
-        url = str(loc.data.get("url") or src.location or "")
-        if not url or find_personal(url, patterns):
-            return f"snapshots/{snap}" if snap else ""
-        return url
+        return f"snapshots/{snap}" if snap and not unsafe_relpath(snap) else ""
 
     def read_full(self, src: Source, loc: Locator, anc: Anchor) -> tuple[str, str]:
         path, fragment = self._page(src, loc, anc), str(loc.data.get("fragment", ""))
