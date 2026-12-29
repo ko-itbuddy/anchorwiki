@@ -6,7 +6,9 @@ is plainly a comment is blanked.
 
 from __future__ import annotations
 
+import ast
 import io
+import re
 import tokenize
 from bisect import bisect_left
 from collections.abc import Iterator
@@ -35,25 +37,44 @@ _AROUND = frozenset({"parenthesized_expression", "binary_expression"})  # `requi
 Range = tuple[int, int]
 
 
-def without_comments(path: str, text: str, *, strings: bool = False) -> str:
+def without_comments(path: str, text: str, *, strings: bool = False, imports: bool = True) -> str:
     """`text` with its comments blanked, and the contents of its strings too unless `strings` keeps them.
 
-    The path of an import stays: it says which file a name comes from.
+    The path of an import stays unless imports is False.
     """
     suffix = "." + path.rpartition(".")[2].lower()
     try:
         if suffix == ".py":
-            return _blank(text, _python(text, strings))
+            return _blank(text, _python(text, strings) + ([] if imports else _python_imports(text)))
         if suffix == ".vue":
             script, grammar = script_of(text)
-            return _markup(_blank(text, _moved(_parsed(parse(grammar, script), strings), script, text)), script, strings)
+            return _markup(_blank(text, _moved(_parsed(parse(grammar, script), strings, imports), script, text)), script, strings)
         if suffix in (".html", ".htm"):
             return _markup(text, "", strings)
         if suffix in _GRAMMARS and not path.endswith(".blade.php"):
-            return _blank(text, _parsed(parse(_GRAMMARS[suffix], text), strings))
+            return _blank(text, _parsed(parse(_GRAMMARS[suffix], text), strings, imports))
     except (MissingParsers, ParseFailed, SyntaxError, tokenize.TokenError):
         pass
-    return _plainly(text)
+    return _plainly(text) if imports else _plain_code(text)
+
+
+def _plain_code(text: str) -> str:
+    # Preserve line numbers even for languages without a parser.
+    text = re.sub(r"/\*.*?(?:\*/|\Z)|<!--.*?(?:-->|\Z)", lambda m: "\n" * m[0].count("\n"), text, flags=re.S)
+    return "\n".join(
+        "" if re.match(r"\s*(?:from|import|use|using|package|#\s*include|require(?:_once)?|include(?:_once)?)\b", line)
+        else re.split(r"//|(?<!\w)#|--", line, maxsplit=1)[0]
+        for line in _plainly(text).split("\n")
+    )
+
+
+def _python_imports(text: str) -> list[Range]:
+    starts = [0, *accumulate(len(line.encode("utf-8")) for line in text.splitlines(keepends=True))]
+    return [
+        (starts[node.lineno - 1] + node.col_offset, starts[node.end_lineno - 1] + node.end_col_offset)
+        for node in ast.walk(ast.parse(text)) if isinstance(node, (ast.Import, ast.ImportFrom))
+        and node.end_lineno is not None and node.end_col_offset is not None
+    ]
 
 
 def _markup(text: str, script: str, strings: bool) -> str:
@@ -97,10 +118,10 @@ def _moved(ranges: list[Range], script: str, text: str) -> list[Range]:
     return [(there[bisect_left(here, start)], there[bisect_left(here, end)]) for start, end in ranges]
 
 
-def _parsed(root: Node, strings: bool) -> list[Range]:
+def _parsed(root: Node, strings: bool, imports: bool = True) -> list[Range]:
     found: list[Range] = []
     for node in walk(root):
-        if node.type in _COMMENTS:
+        if node.type in _COMMENTS or not imports and node.type in _IMPORTS:
             found.append((node.start_byte, node.end_byte))
         elif node.type in _STRINGS and not strings and not _names_a_file(node):
             found.extend(_said(node))

@@ -21,6 +21,7 @@ from kagkit.adapters.call_graph.plain_code import without_comments  # noqa: E402
 from kagkit.adapters.program import as_commands_for  # noqa: E402
 from kagkit.adapters.route_map.commit_tree import CommitSourceTree  # noqa: E402
 from kagkit.domain.model import Rows  # noqa: E402
+from kagkit.domain.imported_sieve import CLASSES  # noqa: E402
 from kagkit.domain.redaction import is_code_path, mask_tree, mask_values  # noqa: E402
 from kagkit.domain import shell_words  # noqa: E402
 from kagkit.domain.shell_words import in_powershell, quoted  # noqa: E402
@@ -50,6 +51,7 @@ from kagkit.domain.links import links_of  # noqa: E402
 from kagkit.domain.pack_merge import pack_of  # noqa: E402
 from kagkit.domain.pack_schema import Pack  # noqa: E402
 from kagkit.ports.route_map import SourceFiles  # noqa: E402
+from scripts._imported_sieve import print_findings  # noqa: E402
 from scripts._terminal import answered, somebody_there  # noqa: E402
 from scripts._wiring import (  # noqa: E402
     KBContext,
@@ -315,6 +317,11 @@ def _build_parser() -> argparse.ArgumentParser:
     p_changed.add_argument("--row-key", help="only this row")
     p_changed.add_argument("--limit", type=int, default=20, help="how many rows at most (default 20)")
     add_kb_option(p_changed, reads=True)
+
+    p_sieve = sub.add_parser("sieve", help="Classify imported heuristic relations without changing them")
+    p_sieve.add_argument("--class", dest="relation_class", choices=CLASSES, help="show only rows of this class")
+    p_sieve.add_argument("--json", action="store_true", help="print class counts and matching rows as JSON")
+    add_kb_option(p_sieve, reads=True)
     return parser
 
 
@@ -332,6 +339,9 @@ def main(argv: list[str] | None = None) -> int:
         print(f"FAIL review {exc}", file=sys.stderr)
         return 1
 
+    if args.cmd == "sieve":
+        print_findings(ctx, args.relation_class, as_json=args.json)
+        return 0
     if args.cmd == "batch":
         return _run_batch(ctx, args)
     if args.cmd == "siblings":
