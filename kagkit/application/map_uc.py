@@ -252,8 +252,11 @@ def _read_routes(
     if shelf and servers is not None and not kept:
         shelf.keep(repo, reader.name, key, reader.servers, read, sites, servers.uses(), code)
     facts = read.calls if reader.side == "call" else read.routes
-    seen.text[reader.side] += sites
-    seen.read[reader.side] += len({(x.file, x.line) for x in facts}) + sum(g.side == reader.side for g in read.gaps)
+    # Client setup and local methods match the name search but send no request.
+    seen.text[reader.side] += sites - sum(kind in ("client-setup", "local-call") for kind, _, _ in read.excluded)
+    # A name alone leaves a location to inspect, but does not prove the reader understood the client.
+    seen.read[reader.side] += len({(x.file, x.line) for x in facts}) + sum(
+        g.side == reader.side and g.reason != "unrecognized_site" for g in read.gaps)
     return read, list(kept.servers) if kept else []
 
 

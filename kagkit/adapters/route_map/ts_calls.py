@@ -1255,35 +1255,41 @@ def _unknown_client(project: Project, repo: str, call: Ref, result: ReadResult) 
     function, args = _function(call.node), _arguments(call.node)
     if function is None:
         return
-    if not args:
-        if function.type == "identifier" and text(function) == "fetch" and not project.lookup("fetch", call):
-            owner, span = enclosing_function(call)
-            result.gaps.append(Gap("call", "dynamic_url", repo, call.file, line(call.node), detail="fetch",
-                                   line_end=lines(call.node)[1], function=owner, function_lines=span))
-        return
+    counted = _is_site(call.node)
     if function.type == "member_expression":
         verb = text(child(function, "property"))
-        if verb not in _VERBS and verb != "request":
+        if not counted and verb not in _VERBS and verb != "request":
             return
         label = text(child(function, "object"))
-    elif function.type == "identifier" and any(word in text(function).lower() for word in _HTTPISH):
+        if label == "axios" and verb == "create":
+            result.excluded.append(("client-setup", call.file, _site_line(call)))
+            return
+    elif function.type == "identifier" and (counted or any(word in text(function).lower() for word in _HTTPISH)):
         verb, label = "", text(function)
     else:
         return
     if project.function_of(call.at(function)) is not None:
+        if counted:
+            result.excluded.append(("local-call", call.file, _site_line(call)))
         return
-    value = project.value(call.at(args[0]))
+    value = project.value(call.at(args[0])) if args else ()
     if any(p[0] == "lit" and p[1].startswith("/") for p in value[:2]):
         label = label if all(c.isalnum() or c in "_$." for c in label) else ""
         verb = verb.upper() if verb != "request" else ""
         name, name_lines = enclosing_function(call)
         result.gaps.append(Gap("call", "unknown_client", repo, call.file, _site_line(call), verb, "", label,
                                line_end=lines(call.node)[1], function=name, function_lines=name_lines))
+    elif counted:
+        owner, span = enclosing_function(call)
+        fetch = verb == "fetch" or label == "fetch"
+        reason = "dynamic_url" if fetch or label == "axios" else "unrecognized_site"
+        result.gaps.append(Gap("call", reason, repo, call.file, _site_line(call), detail="fetch" if fetch else "HTTP request",
+                               line_end=lines(call.node)[1], function=owner, function_lines=span))
 
 
 class TsCallReader:
     name = "ts-calls"
-    version = f"9+{grammar_version('tree-sitter-typescript')}+{grammar_version('tree-sitter-html')}"
+    version = f"10+{grammar_version('tree-sitter-typescript')}+{grammar_version('tree-sitter-html')}"
     side = "call"
     servers: tuple[str, ...] = ("typescript",)
 
@@ -1343,14 +1349,13 @@ class TsCallReader:
         for name, number, specifier in project.unresolved_imports(result.excluded):
             result.gaps.append(Gap("import", "unresolved_import", repo, name, number, detail=specifier))
 
+        forms = {name: form_requests(module.root.node) for name, module in project.modules.items()}
         calls = [
             module.root.at(node)
-            for module in project.modules.values()
-            for node in walk(module.root.node) if node.type == "call_expression" or may_ask(node)
+            for name, module in project.modules.items()
+            for node in walk(module.root.node) if node.type == "call_expression" or may_ask(node, forms[name])
         ]
         sent: list[Request] = []
-        forms = {name: form_requests(module.root.node) for name, module in project.modules.items()}
-        form_sites: set[tuple[str, int, int]] = set()
         sends: dict[tuple[str, int, int], set[Call | Gap]] = {}  # call expression -> what it sends
         for call in calls:
             if call.node.type.startswith("jsx_"):
@@ -1362,7 +1367,6 @@ class TsCallReader:
                     result.gaps.append(Gap("call", "dynamic_url", repo, call.file, line(call.node), detail="form action",
                                            line_end=lines(call.node)[1], function=owner, function_lines=span))
                 else:
-                    form_sites.add(call.ident)
                     sent.append(Request(lit(verb), project.value(call.at(address)), Client("fetch"), call))
                 continue
             requests = project.requests(call)
@@ -1390,14 +1394,11 @@ class TsCallReader:
         parsed = {n: t for n, t in files.items() if n in project.modules}
         said = words.said(vue_buttons(parsed))
         result.screens = words.screens(repo) + vue_screens(repo, parsed)
-        seen: set[Call | Gap] = set()
+        seen: set[tuple[tuple[str, int, int], Call | Gap]] = set()
         for ident, item in finished:
             if isinstance(item, Call):
                 item = replace(item, said=said.get((ident, item), ()))
-            if ident in form_sites or item not in seen:
-                seen.add(item)
-                if isinstance(item, Call):
-                    result.calls.append(item)
-                else:
-                    result.gaps.append(item)
+            if (ident, item) not in seen:
+                seen.add((ident, item))
+                result.request(item)
         return result

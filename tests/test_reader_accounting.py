@@ -4,15 +4,85 @@ from __future__ import annotations
 
 import importlib.util
 import unittest
+from unittest.mock import Mock
 
 import tests  # noqa: F401
 from kagkit.adapters.call_graph.reader import JavaCallReader
+from kagkit.application.map_uc import build_route_map
 from kagkit.domain.route_map import MapConfig
+from kagkit.ports.route_map import SourceFiles
 from scripts import ddl, map as draw
 
 
 @unittest.skipUnless(importlib.util.find_spec("tree_sitter_typescript"), "needs map parsers")
 class ReaderAccounting(unittest.TestCase):
+    def test_distinct_call_spans(self) -> None:
+        reader = next(r for r in draw.make_readers() if r.name == "ts-calls")
+        for code, calls, gaps in (
+            ("fetch(url); fetch(url);", 0, 2),
+            ("fetch('/a'); fetch('/a');", 2, 0),
+            ("axios.get();", 0, 1),
+            ("window.fetch(url); globalThis.fetch(url); self.fetch(url);", 0, 3),
+            ("window.fetch(); globalThis.fetch(); self.fetch();", 0, 3),
+            ("window.fetch('/a'); globalThis.fetch('/a'); self.fetch('/a');", 3, 0),
+        ):
+            with self.subTest(code):
+                files = {"calls.ts": code}
+                result = reader.read("web", files, MapConfig())
+                self.assertFalse(result.unread)
+                self.assertEqual(reader.count_sites(files), calls + gaps)
+                self.assertEqual((len(result.calls), len(result.gaps), len(result.excluded)), (calls, gaps, 0))
+
+    def test_dynamic_owners_and_absent_handlers(self) -> None:
+        reader = next(r for r in draw.make_readers() if r.name == "ts-calls")
+        for form in (
+            '<form method="dialog" id={id}/><button form={id} formMethod="post" formAction="/pay"/>',
+            '<input form={key} formAction={url}/><form id="pay" onSubmit={handle}/>',
+            '<form id={key} method="dialog"/><button form="pay" formMethod={method}/>',
+            '<form id="pay" onSubmit={handle}/><input form="pay" formAction={url}/>',
+            '<form id="pay" onSubmit={handle}/><button form={id}/>',
+            '<form onSubmit={null}/>', '<form onSubmit={undefined}/>',
+            '<button form={id} formAction={url}/>',
+        ):
+            with self.subTest(form):
+                files = {"pay.tsx": "const page = <>\n" + form + "\n</>"}
+                result = reader.read("web", files, MapConfig())
+                self.assertFalse(result.unread or result.excluded or result.calls)
+                self.assertEqual([(g.file, g.line, g.reason) for g in result.gaps], [("pay.tsx", 2, "dynamic_url")])
+                self.assertEqual(reader.count_sites(files), 1)
+
+    def test_compound_sites_with_client_setup(self) -> None:
+        reader = next(r for r in draw.make_readers() if r.name == "ts-calls")
+        files = {"pay.tsx": (
+            "const client = axios.create({});\n"
+            "fetch(url); fetch(url); window.fetch(url); axios.get();\n"
+            "const page = <><form method='dialog' id={id}/><button form={id} formMethod='post' formAction='/pay'/>\n"
+            "<form onSubmit={null}/><form action='/save'/></>;"
+        )}
+        result = reader.read("web", files, MapConfig())
+        self.assertFalse(result.unread)
+        self.assertEqual(reader.count_sites(files), 8)
+        self.assertEqual([c.line for c in result.calls], [4])
+        self.assertCountEqual([g.line for g in result.gaps], [2, 2, 2, 2, 3, 4])
+        self.assertEqual(result.excluded, [("client-setup", "pay.tsx", 1)])
+        self.assertEqual(reader.count_sites(files), len(result.calls) + len(result.gaps) + len(result.excluded))
+
+    def test_setup_alone_is_accounted_for(self) -> None:
+        reader = next(r for r in draw.make_readers() if r.name == "ts-calls")
+        tree = Mock()
+        tree.load.return_value = SourceFiles({"api.ts": "const api = axios.create({});"})
+        found = build_route_map([("web", ".")], tree, (reader,), MapConfig())
+        self.assertEqual(found.excluded["web"], [("client-setup", "api.ts", 1)])
+        self.assertFalse([h for h in found.health if h.status != "ok"])
+
+    def test_name_alone_leaves_a_gap_without_claiming_a_successful_parse(self) -> None:
+        reader = next(r for r in draw.make_readers() if r.name == "ts-calls")
+        tree = Mock()
+        tree.load.return_value = SourceFiles({"api.ts": "api.get(1);"})
+        found = build_route_map([("web", ".")], tree, (reader,), MapConfig())
+        self.assertEqual([(g.file, g.line) for g in found.gaps], [("api.ts", 1)])
+        self.assertEqual([h.status for h in found.health], ["empty"])
+
     def test_routes_and_requests(self) -> None:
         examples = {
             "ts-calls": ("A.tsx", "const x = <form action={url}/>;"),

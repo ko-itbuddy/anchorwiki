@@ -11,11 +11,11 @@ _WINDOWS = ("", "window.", "globalThis.", "self.")
 _STATED = ("string", "template_string")
 
 
-def may_ask(node: Node) -> bool:
+def may_ask(node: Node, forms: dict[int, tuple[str, Node | None]]) -> bool:
     """Whether this node, which is no call, may send a request."""
     if node.type == "new_expression":
         return _named(child(node, "constructor"), "EventSource")
-    return node.type in _FORMS and (tag := child(node, "name")) is not None and text(tag) == "form"
+    return node.type in _FORMS and node.start_byte in forms
 
 
 def _named(node: Node | None, name: str) -> bool:
@@ -45,12 +45,17 @@ def _literal(value: Node | None) -> str:
     return text(value)[1:-1].strip() if value is not None and value.type in _STATED else ""
 
 
+def _owner(value: Node | None) -> str:
+    name = _literal(value)
+    return "" if "${" in name else name
+
+
 def form_requests(root: Node) -> dict[int, tuple[str, Node | None]]:
     """Opening byte -> verb and address. Empty verb excludes a form. No address means a gap."""
     forms: dict[int, dict[str, Node]] = {}
     parents: list[tuple[int, int]] = []
     changed: set[int] = set()
-    external: set[str] = set()
+    external: dict[str, list[int]] = {}
     for node in walk(root):
         if node.type not in _FORMS:
             continue
@@ -64,26 +69,41 @@ def form_requests(root: Node) -> dict[int, tuple[str, Node | None]]:
                 parents.append((node.parent.end_byte, node.start_byte))
         elif name in ("button", "input"):
             attrs = _attributes(node)
-            if not any(k.lower() in ("formaction", "formmethod", "...") for k in attrs):
+            dynamic_owner = "form" in attrs and not _owner(attrs["form"])
+            if not dynamic_owner and not any(k.lower() in ("formaction", "formmethod", "...") for k in attrs):
                 continue
             if "..." not in attrs and _literal(attrs.get("type")).lower() in ("button", "reset"):
                 continue
-            if owner := _literal(attrs.get("form")):
-                external.add(owner)
+            if "form" in attrs:
+                external.setdefault(_owner(attrs["form"]), []).append(node.start_byte)
             elif parents:
                 changed.add(parents[-1][1])
     result: dict[int, tuple[str, Node | None]] = {}
+    owners: set[str] = set()
     for start, given in forms.items():
+        if "id" in given:
+            owner = _owner(given["id"])
+            owners.add(owner)
+            if owner in external or "" in external or (not owner and external):
+                changed.add(start)
         action = given.get("action")
         address = _literal(action)
         verb = _literal(given.get("method")).upper() if "method" in given else "GET"
-        if start in changed or "..." in given or _literal(given.get("id")) in external or not verb or "${" in verb:
+        handler = given.get("onSubmit")
+        handles = handler is not None and handler.type not in ("null", "undefined") and not (
+            handler.type == "identifier" and text(handler) == "undefined")
+        if start in changed or "..." in given or not verb or "${" in verb:
             result[start] = ("?", None)
-        elif (verb == "DIALOG" or address.lower().startswith("javascript:") or (action is None and "onSubmit" in given)
+        elif (verb == "DIALOG" or address.lower().startswith("javascript:") or (action is None and handles)
               or action is not None and action.type in ("arrow_function", "function_expression")):
             result[start] = ("", None)
         else:
             result[start] = (verb, action if address and not address.startswith("#") else None)
+    # A control can target a form rendered elsewhere. Keep its own position if no form can own it.
+    for owner, controls in external.items():
+        if owner not in owners and "" not in owners and (owner or not owners):
+            for start in controls:
+                result[start] = ("?", None)
     return result
 
 
