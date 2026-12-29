@@ -221,6 +221,11 @@ def draw_tables_into_kb(
         + (f" refuted={len(run.written.refuted)}" if run.written.refuted else "")
     )
     tell_renamed(run.written.renamed, run.written.unclear, run.written.again, str(ctx.kb_dir))
+    if run.written.reassigned:
+        print("  " + " ".join(f"{name}={count}" for name, count in run.written.reassigned.items()))
+        if dry_run:
+            for item in run.written.deleted:
+                print(one_line(f"  dropped {item}"))
     for label, items in (("lowered", run.written.lowered), ("contradicted", run.written.contradicted), ("refuted, not stored:", run.written.refuted)):
         for item in items:
             print(one_line(f"  {label} {item}"))

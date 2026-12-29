@@ -1,5 +1,5 @@
 """CLI: uv run scripts/words.py --row ID --add "word; two words" | --file words.json | --missing | --review | --judge FILE
-     | --ask | --answers FILE | --auto [--cli codex|agy] [--model M] | --decisions [--last 20] [--kb DIR]
+     | --jev | --ask | --answers FILE | --auto [--cli codex|agy] [--model M] | --decisions [--last 20] [--kb DIR]
 
 Everyday words of single rows: a search finds the row by them, an answer never cites them.
 `--file` takes {"<node id>": ["word", ...]}; `--missing` lists the rows without words as JSON.
@@ -14,8 +14,8 @@ Keywords, few of them for the whole wiki, each with many words: `--ask` prints t
 lead to no keyword, with places; `--answers FILE` takes
 {"choices": [{"word", "choice", "sure": true|false}], "new": [{"key", "words", "from", "reason"}]}.
 `--decisions` shows who gave which word its place.
-Before `--ask` prints, the program joins the words that are certain: the same word as one of a keyword, in
-another form. What is left goes to Jev, a paid service of TypeSafe, only if you turn it on: write
+The program joins the words that are certain: the same word as one of a keyword, in another form.
+Run `--jev` before asking the model when Jev is on. To turn on this paid service of TypeSafe, write
 `use = "jev"` into keyword-chooser.toml in your own settings folder (~/.config/anchorwiki), and set
 TYPESAFE_API_KEY in the terminal. A knowledge base cannot turn it on. Then words of names and names of keywords
 go to api.typesafe.ai: no code, path, id or text, no word that looks like a key or personal data, and
@@ -29,8 +29,10 @@ from __future__ import annotations
 import argparse
 import json
 import sys
-from dataclasses import asdict
+from collections.abc import Sequence
+from dataclasses import asdict, dataclass
 from pathlib import Path
+from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -42,22 +44,23 @@ stop_if_too_old("words", packages=True)  # before an import that such a Python c
 
 from kagkit.adapters.auto_repair import WORD_AUTO_CLIS, ask_readonly_json  # noqa: E402
 from kagkit.adapters.chooser.files import FileChooser  # noqa: E402
-from kagkit.adapters.chooser.jev import WHAT_LEAVES, cli_chooser_of_this_user, jev_of_this_user  # noqa: E402
+from kagkit.adapters.chooser.jev import WHAT_LEAVES, cli_chooser_of_this_user, jev_enabled, jev_of_this_user  # noqa: E402
 from kagkit.adapters.peers import read_list  # noqa: E402
 from kagkit.adapters.system.on_path import on_path  # noqa: E402
 from kagkit.application.build_uc import build_kb  # noqa: E402
-from kagkit.application.keywords_uc import ask_outside, decisions, join_sure, keywords_of, open_questions, take_in  # noqa: E402
+from kagkit.application.keywords_uc import Taken, ask_outside, decisions, join_sure, keywords_of, model_state, open_questions, take_in  # noqa: E402
 from kagkit.application.review_uc import review_and_promote_many, review_items  # noqa: E402
 from kagkit.application.words_uc import add_words, count_without_words, judge_words, next_words_review, without_words  # noqa: E402
 from kagkit.domain.alignment import OWN_WORDS  # noqa: E402
 from kagkit.domain.keyword_choice import Answer, Limits, Question, looks_private, may_be_sent  # noqa: E402
+from kagkit.domain.keyword_words import spoken  # noqa: E402
+from kagkit.domain.model import Rows  # noqa: E402
 from kagkit.domain.peers import PUBLIC  # noqa: E402
 from kagkit.domain.redaction import mask_tree  # noqa: E402
 from kagkit.domain.row_hash import latest_verdicts  # noqa: E402
-from kagkit.domain.told import one_line  # noqa: E402
-from collections.abc import Sequence  # noqa: E402
-from typing import Any  # noqa: E402
+from kagkit.domain.told import one_line, option_in_text  # noqa: E402
 
+from scripts._terminal import answered, somebody_sees, somebody_there  # noqa: E402
 from scripts._linked import ask_waiting  # noqa: E402
 from scripts._wiring import KBContext, add_kb_option, closes_snapshots, load_kb_context, named_row  # noqa: E402
 
@@ -75,6 +78,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--reason", default="", help="Why a word may also be a term or a word of another row")
     parser.add_argument("--review", action="store_true", help="Print a row (the one of --row) with its unreviewed words, as JSON")
     parser.add_argument("--judge", default="", metavar="FILE", help="JSON list of verdicts of an independent reviewer")
+    parser.add_argument("--jev", action="store_true", help="Ask Jev about all sendable open words when enabled")
     parser.add_argument("--ask", action="store_true", help="Print the words of names that lead to no keyword, and the keywords, as JSON")
     parser.add_argument("--answers", default="", metavar="FILE", help="Choices for the words of --ask, and new keywords, as JSON")
     parser.add_argument("--auto", action="store_true", help="Run deterministic + Jev + read-only codex/agy keyword generation, mapping, independent review, and build")
@@ -87,9 +91,9 @@ def main(argv: list[str] | None = None) -> int:
     reviewed, args.row = args.row, args.row[-1] if args.row else ""
     if len(reviewed) > 1 and not args.review:
         parser.error("--row is given once, except with --review")
-    asked = (args.add, args.file, args.missing, args.review, args.judge, args.ask, args.answers, args.auto, args.decisions)
+    asked = (args.add, args.file, args.missing, args.review, args.judge, args.jev, args.ask, args.answers, args.auto, args.decisions)
     if sum(map(bool, asked)) != 1 or bool(args.row) != (bool(args.add) or args.review and bool(args.row)):
-        print("FAIL words give --row with --add, or --file, --missing, --review, --judge, --ask, --answers, --auto or --decisions", file=sys.stderr)
+        print("FAIL words give --row with --add, or --file, --missing, --review, --judge, --jev, --ask, --answers, --auto or --decisions", file=sys.stderr)
         return 2
     if args.count and not args.missing:
         print("FAIL words --count goes with --missing", file=sys.stderr)
@@ -108,7 +112,7 @@ def main(argv: list[str] | None = None) -> int:
             ok, summary = auto_keywords(ctx, cli=args.cli, model=args.model)
             print(summary, file=sys.stdout if ok else sys.stderr)
             return 0 if ok else 1
-        if args.ask or args.answers or args.decisions:
+        if args.jev or args.ask or args.answers or args.decisions:
             return _keywords(ctx, args)
         if args.review:
             return _review(ctx, reviewed or [""])
@@ -166,23 +170,30 @@ def _keywords(ctx: KBContext, args: argparse.Namespace) -> int:
     if args.decisions:
         print(json.dumps(mask_tree(decisions(ctx.codec, dumps, args.last)), ensure_ascii=False, indent=1))
         return 0
+    if getattr(args, "jev", False):
+        settled = _settle_count(ctx, limits)
+        settled.report()
+        return 0 if settled.ok else 1
+    on = jev_enabled()
+    if not on:
+        print("note words Jev is off", file=sys.stderr)
     if args.answers:
-        return _take(ctx, FileChooser(Path(args.answers)), limits, args.answers)
-    ok, _ = _settle_count(ctx, limits)
-    if ok is None:
-        return 1
-    with ctx.codec.look(dumps) as unit:
-        rows = unit.everything()
-        keywords = keywords_of(rows, limits)
-        asked = open_questions(rows, limits, FileChooser.most_options)[: FileChooser.most_questions]
-    questions = []
-    for q in asked:
-        item = {"word": q.word, "rows": q.rows, "places": list(q.places)}
-        if len(q.options) < len(keywords):  # else every keyword is an option
-            item["options"] = list(q.options)
-        questions.append(item)
-    print(json.dumps(mask_tree({"keywords": keywords, "questions": questions}), ensure_ascii=False, indent=1))
-    return 0 if ok else 1
+        return _take(ctx, FileChooser(Path(args.answers)), limits, args.answers, on=on)
+    program = 0
+    if not on:
+        sure = join_sure(ctx.codec, dumps, ctx.pack, ctx.check_rows, limits=limits)
+        if sure.error:
+            print(one_line(f"FAIL words {sure.error}"), file=sys.stderr)
+            return 1
+        program = sure.joined
+    try:
+        packet = _build_chooser_packet(ctx, limits, on=on)
+    except _ModelGate as exc:
+        print(one_line(str(exc)), file=sys.stderr)
+        return _MODEL_BLOCKED
+    print(json.dumps(packet, ensure_ascii=False, indent=1))
+    _counts(program=program, jev="ready" if on else "off", model=len(packet["questions"]))
+    return 0
 
 
 def _jev_scope(ctx: Any) -> tuple[tuple[str, ...], tuple[str, ...], str]:
@@ -216,42 +227,69 @@ def _jev_scope(ctx: Any) -> tuple[tuple[str, ...], tuple[str, ...], str]:
     return tuple(dict.fromkeys(names)), tuple(dict.fromkeys(p for p in places if p)), ""
 
 
-def _settle_count(ctx: KBContext, limits: Limits) -> tuple[bool | None, int]:
-    """None stops before Jev. False leaves the open questions available after a Jev failure."""
+def _jev_command(ctx: KBContext) -> str:
+    kb = getattr(ctx, "named", None)
+    where = f" {option_in_text('--kb', kb, 'DIR')}" if kb else ""
+    return f"uv run scripts/words.py --jev{where}"
+
+
+def _counts(*, program: int = 0, jev: int | str = 0, model: int = 0, unasked: int = 0) -> None:
+    print(f"words: program={program} jev={jev} model={model} unasked={unasked}", file=sys.stderr)
+
+
+@dataclass(frozen=True)
+class _Settled:
+    ok: bool
+    program: int = 0
+    jev: int | str = 0
+    joined: int = 0
+    unasked: int = 0
+
+    def report(self, model: int = 0) -> None:
+        _counts(program=self.program, jev=self.jev, model=model, unasked=self.unasked)
+
+
+def _settle_count(ctx: KBContext, limits: Limits) -> _Settled:
+    """Run the program, then Jev if enabled."""
     dumps = str(ctx.dump_dir)
     sure = join_sure(ctx.codec, dumps, ctx.pack, ctx.check_rows, limits=limits)
     if sure.error:
-        print(one_line(f"FAIL words {sure.error}; nothing is changed"), file=sys.stderr)
-        return None, 0
+        print(one_line(f"FAIL words {sure.error}"), file=sys.stderr)
+        return _Settled(False)
+    if not jev_enabled():
+        print("note words Jev is off", file=sys.stderr)
+        return _Settled(True, sure.joined, "off", sure.joined)
+    with ctx.codec.look(dumps) as unit:
+        _, _, pending, prior_error = _state(ctx, unit.everything(), limits, on=True)
+    if not pending and not prior_error:
+        return _Settled(True, sure.joined, joined=sure.joined)
     names, places, source_err = _jev_scope(ctx)
     if source_err:
-        jev, why = None, f"Jev off: could not inspect sources ({source_err})"
-    else:
-        jev, why = jev_of_this_user(
-            lambda: str(getattr(getattr(getattr(ctx, "cfg", None), "identity", None), "visibility", "")),
-            names=names,
-            places=places,
-        )
-    by_jev = 0
-    if jev:
-        print(f"note words {WHAT_LEAVES}", file=sys.stderr)
-        done = ask_outside(ctx.codec, dumps, ctx.pack, ctx.check_rows, jev, ctx.cfg.personal, limits=limits)
-        by_jev, why = done.joined, "; ".join(filter(None, (done.error, jev.problem)))
-    if why:
-        print(one_line(f"WARN words {why}"), file=sys.stderr)
+        print(one_line(f"FAIL words could not inspect sources ({source_err}); run {_jev_command(ctx)}"), file=sys.stderr)
+        return _Settled(False, sure.joined, joined=sure.joined, unasked=len(pending))
+    jev, why = jev_of_this_user(lambda: _visibility(ctx), names=names, places=places)
+    if jev is None:
+        print(one_line(f"FAIL words {why}; run {_jev_command(ctx)}"), file=sys.stderr)
+        return _Settled(False, sure.joined, joined=sure.joined, unasked=len(pending))
+    print(f"note words {WHAT_LEAVES}", file=sys.stderr)
+    done = ask_outside(ctx.codec, dumps, ctx.pack, ctx.check_rows, jev, ctx.cfg.personal, limits=limits,
+                       notes=ctx.fs, kb_dir=str(ctx.kb_dir), timestamp=ctx.clock.now().isoformat())
     with ctx.codec.look(dumps) as unit:
-        left = len(open_questions(unit.everything(), limits))
-    total = sure.joined + by_jev
-    more = "; run build.py" if total else ""
-    print(f"words: program {sure.joined}, Jev {by_jev if jev else 'off'}, left {left}{more}", file=sys.stderr)
-    return not (jev and why), total
+        _, _, unasked, error = _state(ctx, unit.everything(), limits, on=True)
+    if why := done.error or error or ("Jev has unasked words" if unasked else ""):
+        print(one_line(f"FAIL words {why}; run {_jev_command(ctx)}"), file=sys.stderr)
+    return _Settled(not why, sure.joined, done.asked, sure.joined + done.joined, len(unasked))
 
 
-def _take(ctx: KBContext, chooser: FileChooser, limits: Limits, file: str) -> int:
+def _take(ctx: KBContext, chooser: FileChooser, limits: Limits, file: str, *, on: bool) -> int:
     if not chooser.readable:
         print(f"FAIL words {file} cannot be read as an object of choices; nothing is changed", file=sys.stderr)
         return 1
-    done = take_in(ctx.codec, str(ctx.dump_dir), ctx.pack, ctx.check_rows, chooser, chooser.new, limits=limits)
+    try:
+        done = _take_model(ctx, chooser, chooser.new, limits, on=on)
+    except _ModelGate as exc:
+        print(one_line(str(exc)), file=sys.stderr)
+        return _MODEL_BLOCKED
     if done.error:
         print(one_line(f"FAIL words {done.error}; nothing is changed"), file=sys.stderr)
         return 1
@@ -260,6 +298,7 @@ def _take(ctx: KBContext, chooser: FileChooser, limits: Limits, file: str) -> in
     for word, why in done.waits:
         print(one_line(f"waits {word}: {why}"))
     written = done.joined + done.nothing + len(done.made)
+    _counts(jev="ready" if on else "off", model=written)
     if not written:
         print("ok words nothing written" if not done.refused else "FAIL words every answer was refused; nothing is changed")
         return 1 if done.refused else 0
@@ -293,28 +332,82 @@ class _JsonChooser:
         return out
 
 
-def _build_chooser_packet(ctx: KBContext, limits: Limits) -> dict[str, Any]:
+_MODEL_BLOCKED = 5
+
+
+class _ModelGate(ValueError):
+    """The whole model batch is refused before any row is written."""
+
+
+def _visibility(ctx: KBContext) -> str:
+    return str(getattr(getattr(ctx.cfg, "identity", None), "visibility", ""))
+
+
+def _state(
+    ctx: KBContext, rows: Rows, limits: Limits, *, on: bool,
+) -> tuple[dict[str, list[str]], list[Question], list[str], str]:
+    return model_state(rows, limits, ctx.cfg.personal, ctx.fs, str(ctx.kb_dir), jev=on)
+
+
+def _check_jev(ctx: KBContext, unasked: list[str], error: str) -> None:
+    if unasked or error:
+        _counts(unasked=len(unasked))
+        detail = error or f"Jev has not answered {len(unasked)} sendable word(s)"
+        raise _ModelGate(f"FAIL words {detail}; run {_jev_command(ctx)}")
+
+
+def _confirm_batch(size: int, cap: int) -> None:
+    if size <= cap:
+        return
+    prompt = f"{size} words exceed the model cap of {cap}. Continue? [y/N] "
+    if not (somebody_there() and somebody_sees() and answered(prompt, file=sys.stderr).lower() == "y"):
+        _counts(jev="off")
+        raise _ModelGate(f"FAIL words Jev is off and {size} words exceed the model cap of {cap}; a person must confirm at a terminal")
+
+
+def _build_chooser_packet(ctx: KBContext, limits: Limits, *, on: bool) -> dict[str, Any]:
     with ctx.codec.look(str(ctx.dump_dir)) as unit:
-        rows = unit.everything()
-        keywords = keywords_of(rows, limits)
-        asked = open_questions(rows, limits, FileChooser.most_options)[: FileChooser.most_questions]
+        keywords, asked, unasked, error = _state(ctx, unit.everything(), limits, on=on)
+    _check_jev(ctx, unasked, error)
+    if on:
+        asked = asked[:limits.words_per_run]
+    else:
+        _confirm_batch(len(asked), limits.words_per_run)
     own = ctx.cfg.personal.patterns
-    is_public = str(getattr(getattr(ctx.cfg, "identity", None), "visibility", "")) == PUBLIC
-    safe_keywords = {
-        key: [w for w in words if may_be_sent(w, own)]
-        for key, words in keywords.items()
-        if may_be_sent(key, own)
-    }
-    questions = []
-    for q in asked:
-        if not may_be_sent(q.word, own):
-            continue
-        places = [p for p in q.places if not looks_private(p, own)] if is_public else []
-        item: dict[str, Any] = {"word": q.word, "rows": q.rows, "places": places}
-        if len(q.options) < len(keywords):
-            item["options"] = [opt for opt in q.options if opt in safe_keywords]
-        questions.append(item)
-    return mask_tree({"keywords": safe_keywords, "questions": questions})
+    questions = [
+        {
+            "word": q.word, "rows": q.rows, "options": list(q.options),
+            "places": [p for p in q.places if not looks_private(p, own)] if _visibility(ctx) == PUBLIC else [],
+        }
+        for q in asked
+    ]
+    return mask_tree({"keywords": keywords, "questions": questions})
+
+
+def _take_model(
+    ctx: KBContext, chooser: FileChooser | _JsonChooser, new: list[dict[str, Any]], limits: Limits, *,
+    on: bool, sent: set[str] | None = None,
+) -> Taken:
+    incoming = {a.word for a in chooser.choose([])}
+    incoming.update(spoken(w) for item in new if isinstance(item.get("from"), list) for w in item["from"] if isinstance(w, str))
+    aliases = {spoken(w) for item in new if isinstance(item.get("words"), list) for w in item["words"] if isinstance(w, str)}
+
+    def allowed(rows: Rows) -> list[Question]:
+        _, questions, unasked, error = _state(ctx, rows, limits, on=on)
+        _check_jev(ctx, unasked, error)
+        used = incoming | (aliases & {q.word for q in open_questions(rows, limits)} if aliases else set())
+        if on:
+            questions = questions[:limits.words_per_run]
+        elif sent is None:
+            _confirm_batch(len(used), limits.words_per_run)
+        questions = [q for q in questions if sent is None or q.word in sent]
+        if unoffered := used - {q.word for q in questions}:
+            _counts(jev="ready" if on else "off", unasked=len(unoffered))
+            follow = f"; run {_jev_command(ctx)}, then --ask" if on else "; run --ask"
+            raise _ModelGate(f"FAIL words answers contain words outside the current model batch{follow}")
+        return questions
+
+    return take_in(ctx.codec, str(ctx.dump_dir), ctx.pack, ctx.check_rows, chooser, new, limits=limits, allowed=allowed)
 
 
 def _chooser_prompt(packet: dict[str, Any]) -> str:
@@ -427,10 +520,13 @@ def auto_keywords(
 ) -> tuple[bool, str]:
     """Run deterministic + opt-in Jev + opted-in read-only codex/agy keyword generation, mapping, review, and build."""
     use_limits = limits or Limits()
-    ok_settle, settled = _settle_count(ctx, use_limits)
-    if not ok_settle:
+    settled = _settle_count(ctx, use_limits)
+    if not settled.ok:
+        settled.report()
+        if build_err := _rebuild_if_changed(ctx, settled.joined > 0):
+            return False, build_err
         return False, "FAIL words auto: deterministic/Jev settle failed"
-    changed = settled > 0
+    changed = settled.joined > 0
     names, places, source_err = _jev_scope(ctx)
     if source_err:
         chosen, why = None, f"automated keyword CLI off: could not inspect sources ({source_err})"
@@ -445,13 +541,17 @@ def auto_keywords(
     if why:
         print(one_line(f"WARN words auto: {why}"), file=sys.stderr)
     chosen_cli, chosen_model = chosen if chosen else ("", "")
-    joined = settled
+    joined = settled.joined
+    on = settled.jev != "off"
     made: list[str] = []
     judged = 0
     rounds = 0
     if chosen_cli and (runner is not None or on_path(chosen_cli) is not None):
         for _ in range(max_rounds):
-            packet = _build_chooser_packet(ctx, use_limits)
+            try:
+                packet = _build_chooser_packet(ctx, use_limits, on=on)
+            except _ModelGate as exc:
+                return False, _rebuild_if_changed(ctx, changed) or str(exc)
             if not packet["questions"]:
                 break
             rounds += 1
@@ -464,15 +564,11 @@ def auto_keywords(
                 break
             raw_new = raw.get("new")
             new_kws = [item for item in raw_new if isinstance(item, dict)] if isinstance(raw_new, list) else []
-            done = take_in(
-                ctx.codec,
-                str(ctx.dump_dir),
-                ctx.pack,
-                ctx.check_rows,
-                _JsonChooser(chosen_cli, raw),
-                new_kws,
-                limits=use_limits,
-            )
+            try:
+                done = _take_model(ctx, _JsonChooser(chosen_cli, raw), new_kws, use_limits, on=on,
+                                   sent={q["word"] for q in packet["questions"]})
+            except _ModelGate as exc:
+                return False, _rebuild_if_changed(ctx, changed) or str(exc)
             if done.error:
                 if build_err := _rebuild_if_changed(ctx, changed):
                     return False, build_err
@@ -488,6 +584,7 @@ def auto_keywords(
         return False, build_err
     with ctx.codec.look(str(ctx.dump_dir)) as unit:
         left = len(open_questions(unit.everything(), use_limits))
+    settled.report(model=joined - settled.joined + len(made))
     summary = f"ok words auto: cli={chosen_cli or 'none'} rounds={rounds} joined={joined} new={len(made)} judged={judged} left={left}"
     return True, summary
 

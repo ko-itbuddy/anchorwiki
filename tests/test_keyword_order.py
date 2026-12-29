@@ -1,36 +1,36 @@
-"""Who gives a word its keyword: the program where it is certain, then Jev when the user turned it on,
-and the assistant gets what both leave open."""
+"""Exercise deterministic keyword choices, opt-in Jev, and the model gate."""
 
 from __future__ import annotations
 
+import argparse
 import contextlib
 import io
 import json
 import os
-import sys
 import tempfile
 import threading
 import unittest
 import urllib.request
+from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from types import SimpleNamespace
+from collections.abc import Sequence
+from typing import cast
 from unittest import mock
 
-ROOT = Path(__file__).resolve().parents[1]
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
-
-import tests  # noqa: E402,F401
-from kagkit.adapters.chooser import jev  # noqa: E402
-from kagkit.adapters.store.sqlite_store import faults_of  # noqa: E402
-from kagkit.application.keywords_uc import ask_outside, join_sure, open_questions  # noqa: E402
-from kagkit.domain.keyword_choice import Answer, Question  # noqa: E402
-from kagkit.domain.model import Rows  # noqa: E402
-from kagkit.domain.personal_data import Settings  # noqa: E402
-from kagkit.domain.row_hash import row_key_for_row  # noqa: E402
-from scripts import words as words_script  # noqa: E402
-from tests.test_keyword_choice import LIMITS, PACK, _Held, _rows, _shop  # noqa: E402
+import tests  # noqa: F401
+from kagkit.adapters.chooser import jev
+from kagkit.adapters.fs import LocalFS
+from kagkit.adapters.store.sqlite_store import faults_of
+from kagkit.application.keywords_uc import ask_outside, join_sure, open_questions
+from kagkit.domain.keyword_choice import Answer, Question
+from kagkit.domain.model import Rows
+from kagkit.domain.personal_data import Settings
+from kagkit.domain.row_hash import row_key_for_row
+from scripts import words as words_script
+from scripts._wiring import KBContext
+from tests.test_keyword_choice import LIMITS, PACK, _Held, _rows, _shop
 
 KEY = "invented-key-for-the-stand-in"
 
@@ -44,7 +44,7 @@ class ProgramTest(unittest.TestCase):
 
     def _join(self, keywords: dict[str, list[str]]) -> _Held:
         held = _Held(_rows(self.FILES, keywords))
-        self.joined = join_sure(held, "", PACK, faults_of, limits=LIMITS)
+        self.joined = join_sure(held.codec, "", PACK, faults_of, limits=LIMITS)
         return held
 
     def test_the_same_word_in_another_form_is_joined_and_says_who_did_it(self) -> None:
@@ -55,7 +55,7 @@ class ProgramTest(unittest.TestCase):
 
     def test_a_second_run_writes_nothing(self) -> None:
         held = self._join({"refund": ["chargebacks"]})
-        self.assertEqual((join_sure(held, "", PACK, faults_of, limits=LIMITS).joined, held.writes), (0, 1))
+        self.assertEqual((join_sure(held.codec, "", PACK, faults_of, limits=LIMITS).joined, held.writes), (0, 1))
 
     def test_a_word_that_leads_there_as_it_stands_needs_no_row(self) -> None:
         self.assertEqual(self._join({"refund": ["chargeback"]}).writes, 0)
@@ -72,7 +72,7 @@ class ProgramTest(unittest.TestCase):
         with mock.patch("kagkit.application.keywords_uc.refuted_rows", return_value={
                 key for key in _keys(rows) if "chargeback" in key and "chargebacks" not in key}):
             held = _Held(rows)
-            self.assertEqual((join_sure(held, "", PACK, faults_of, limits=LIMITS).joined, held.writes), (0, 0))
+            self.assertEqual((join_sure(held.codec, "", PACK, faults_of, limits=LIMITS).joined, held.writes), (0, 0))
 
 
 def _keys(rows: Rows) -> list[str]:
@@ -82,7 +82,7 @@ def _keys(rows: Rows) -> list[str]:
 class _StandIn:
     """A server on this computer that answers as the service is documented to."""
 
-    def __init__(self, choices: dict[str, tuple[str, object]] | None = None, *, status: int = 200, raw: bytes | None = None) -> None:
+    def __init__(self, choices: dict[str, tuple[object, object]] | None = None, *, status: int = 200, raw: bytes | None = None) -> None:
         self.bodies: list[dict] = []
         self.headers: list[dict[str, str]] = []
         outer = self
@@ -118,15 +118,13 @@ class _StandIn:
         opener = jev._opener()
         opener.add_handler(urllib.request.HTTPHandler())  # the stand-in speaks no TLS
         opener.add_handler(urllib.request.ProxyHandler({}))
-        self.patches = [mock.patch.object(jev, "ADDRESS", f"http://127.0.0.1:{self.port}/v1/systemone"),
-                        mock.patch.object(jev, "_opener", return_value=opener)]
-        for patch in self.patches:
-            patch.start()
+        self.patches = contextlib.ExitStack()
+        self.patches.enter_context(mock.patch.object(jev, "ADDRESS", f"http://127.0.0.1:{self.port}/v1/systemone"))
+        self.patches.enter_context(mock.patch.object(jev, "_opener", return_value=opener))
         return self
 
     def __exit__(self, *_: object) -> None:
-        for patch in self.patches:
-            patch.stop()
+        self.patches.close()
         self.server.shutdown()
         self.server.server_close()
 
@@ -140,7 +138,7 @@ class JevTest(unittest.TestCase):
         with _StandIn({"chargeback": ("refund", 0.93), "coupon": ("none", 0.9)}) as service:
             answers = jev.JevChooser(KEY).choose(QUESTIONS)
         self.assertEqual(answers, [Answer("chargeback", "refund", 0.93), Answer("coupon", "none", 0.9)])
-        criteria = {"order": "order", "refund": "refund", "none": jev.NONE_OF_THEM}
+        criteria = {"order": "order", "refund": "refund", "none": jev.NONE_OF_THEM, "nothing": jev.NO_SUBJECT}
         self.assertEqual(service.bodies, [{
             "model": jev.MODEL, "state": jev.STATE,
             "questions": {
@@ -198,9 +196,10 @@ class _Says:
     name, most_options, most_questions = "Jev", 254, 200
 
     def __init__(self, *answers: Answer) -> None:
-        self.answers, self.asked = list(answers), []
+        self.answers = list(answers)
+        self.asked: list[Question] = []
 
-    def choose(self, questions):
+    def choose(self, questions: Sequence[Question]) -> list[Answer]:
         self.asked = list(questions)
         return self.answers
 
@@ -208,14 +207,14 @@ class _Says:
 class AskOutsideTest(unittest.TestCase):
     def test_a_sure_choice_is_written_unreviewed_and_the_rest_stays_open(self) -> None:
         held = _Held(_shop())
-        done = ask_outside(held, "", PACK, faults_of, _Says(Answer("chargeback", "refund", 0.95), Answer("coupon", "refund", 0.5)), Settings(), limits=LIMITS)
+        done = ask_outside(held.codec, "", PACK, faults_of, _Says(Answer("chargeback", "refund", 0.95), Answer("coupon", "refund", 0.5)), Settings(), limits=LIMITS)
         self.assertEqual((done.joined, _made(held.rows, "Jev")), (1, {"chargeback": "refund"}))
         self.assertEqual({t["confidence"] for t in held.rows.table("term")}, {"heuristic"})
         self.assertIn("coupon", [q.word for q in open_questions(held.rows, LIMITS)])
 
     def test_a_keyword_is_never_made(self) -> None:
         held = _Held(_shop())
-        ask_outside(held, "", PACK, faults_of, _Says(Answer("chargeback", "dispute", 1.0), Answer("coupon", "none", 1.0)), Settings(), limits=LIMITS)
+        ask_outside(held.codec, "", PACK, faults_of, _Says(Answer("chargeback", "dispute", 1.0), Answer("coupon", "none", 1.0)), Settings(), limits=LIMITS)
         self.assertEqual((held.writes, [c["key"] for c in held.rows.table("concept")]), (0, ["refund"]))
 
     def test_words_that_look_private_are_not_asked(self) -> None:
@@ -224,17 +223,17 @@ class AskOutsideTest(unittest.TestCase):
                       "b.py": ["send_reminder", "read_walnut", "close_parcel"],
                       "people.py": ["list_guest", "drop_guest"]}, {"refund": ["환불"], "stf_oak": ["oak"]})
         says = _Says()
-        ask_outside(_Held(rows), "", PACK, faults_of, says, own, limits=LIMITS)
+        ask_outside(_Held(rows).codec, "", PACK, faults_of, says, own, limits=LIMITS)
         self.assertEqual([(q.word, q.options) for q in says.asked], [("parcel", ("refund",))])
 
-    def test_without_a_keyword_nothing_is_asked(self) -> None:
+    def test_without_a_keyword_only_the_fixed_choices_are_offered(self) -> None:
         says = _Says()
-        ask_outside(_Held(_rows({"a.py": ["open_parcel", "close_parcel"]})), "", PACK, faults_of, says, Settings(), limits=LIMITS)
-        self.assertEqual(says.asked, [])
+        ask_outside(_Held(_rows({"a.py": ["open_parcel", "close_parcel"]})).codec, "", PACK, faults_of, says, Settings(), limits=LIMITS)
+        self.assertEqual([(q.word, q.options) for q in says.asked], [("parcel", ())])
 
 
 class CommandTest(unittest.TestCase):
-    """`words.py --ask`, with the settings of a user of its own."""
+    """Run the explicit Jev phase before asking for a model packet."""
 
     def setUp(self) -> None:
         folder = tempfile.TemporaryDirectory()
@@ -271,21 +270,26 @@ class CommandTest(unittest.TestCase):
             dump_dir="",
             pack=PACK,
             check_rows=faults_of,
-            kb_dir=kb_dir,
+            kb_dir=kb_dir or Path(self.enterContext(tempfile.TemporaryDirectory())),
+            fs=LocalFS(),
+            clock=SimpleNamespace(now=lambda: datetime.now(timezone.utc)),
             cfg=SimpleNamespace(personal=Settings(), identity=identity),
         )
         out, err = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-            self.assertEqual(words_script._keywords(ctx, SimpleNamespace(ask=True, answers="", decisions=False)), expected)
+            if jev.jev_enabled():
+                settled = words_script._keywords(cast(KBContext, ctx), argparse.Namespace(jev=True, ask=False, answers="", decisions=False))
+                self.assertEqual(settled, int(expected != 0))
+            self.assertEqual(words_script._keywords(cast(KBContext, ctx), argparse.Namespace(ask=True, answers="", decisions=False)), expected)
         self.assertNotIn(KEY, out.getvalue() + err.getvalue())
-        return json.loads(out.getvalue()), err.getvalue()
+        return json.loads(out.getvalue() or "{}"), err.getvalue()
 
     def test_program_then_jev_then_the_rest(self) -> None:
         self._on()
         with _StandIn({"coupon": ("discount", 0.97), "parcel": ("none", 0.97)}) as service:
             said, told = self._ask()
         self.assertEqual([q["word"] for q in said["questions"]], ["parcel"])
-        self.assertIn("words: program 1, Jev 1, left 1; run build.py", told)
+        self.assertIn("words: program=1 jev=2 model=0 unasked=0", told)
         self.assertIn("api.typesafe.ai", told)
         self.assertEqual((_made(self.held.rows, "program"), _made(self.held.rows, "Jev")),
                          ({"chargeback": "refund"}, {"coupon": "discount"}))
@@ -296,39 +300,39 @@ class CommandTest(unittest.TestCase):
         with _StandIn() as service:
             said, told = self._ask()
         self.assertEqual((service.bodies, len(said["questions"])), ([], 2))
-        self.assertIn("words: program 1, Jev off, left 2", told)
+        self.assertIn("words: program=1 jev=off model=2 unasked=0", told)
 
     def test_nothing_is_sent_for_a_wiki_that_does_not_say_it_is_public(self) -> None:
         self._on()
         for visibility in ("private", ""):
             with self.subTest(visibility), _StandIn() as service:
-                _, told = self._ask(visibility)
+                _, told = self._ask(visibility, expected=5)
                 self.assertEqual(service.bodies, [])
                 self.assertIn("nothing was sent", told)
 
     def test_private_wiki_opts_in_with_allow_private_or_allow_kbs(self) -> None:
         self._on('use = "jev"\nallow_private = true\n')
-        with _StandIn({"coupon": ("discount", 0.97)}) as service:
+        with _StandIn({"coupon": ("discount", 0.97), "parcel": ("none", 0.97)}) as service:
             said, told = self._ask("private")
         self.assertTrue(service.bodies)
-        self.assertIn("words: program 1, Jev 1", told)
+        self.assertIn("words: program=1 jev=2", told)
         self.assertNotIn("coupon", [q["word"] for q in said["questions"]])
 
         self._on('use = "jev"\nallow_kbs = ["my-notes"]\n')
-        with _StandIn({"coupon": ("discount", 0.97)}) as service:
+        with _StandIn({"coupon": ("discount", 0.97), "parcel": ("none", 0.97)}) as service:
             _, told = self._ask("private", name="my-notes")
         self.assertTrue(service.bodies)
-        self.assertIn("words: program 1, Jev 1", told)
+        self.assertIn("words: program=1 jev=2", told)
 
         with _StandIn() as service:
-            _, told = self._ask("private", name="other-notes")
+            _, told = self._ask("private", name="other-notes", expected=5)
         self.assertEqual(service.bodies, [])
         self.assertIn("nothing was sent", told)
 
     def test_deny_kbs_blocks_even_public_or_opted_in_wikis(self) -> None:
         self._on('use = "jev"\nallow_private = true\nallow_kbs = ["work-internal"]\ndeny_kbs = ["*internal*"]\n')
         with _StandIn() as service:
-            _, told = self._ask("public", name="work-internal")
+            _, told = self._ask("public", name="work-internal", expected=5)
         self.assertEqual(service.bodies, [])
         self.assertIn("excluded by deny_kbs", told)
 
@@ -336,17 +340,17 @@ class CommandTest(unittest.TestCase):
             kb_dir = Path(folder) / "team-internal" / "kb"
             kb_dir.mkdir(parents=True)
             with _StandIn() as service:
-                _, told = self._ask("public", name="harmless", kb_dir=kb_dir)
+                _, told = self._ask("public", name="harmless", kb_dir=kb_dir, expected=5)
         self.assertEqual(service.bodies, [])
         self.assertIn("excluded by deny_kbs", told)
 
-        rows = _rows({"pay.py": ["settle_chargeback", "drop_coupon"]}, {"refund": ["chargebacks"]})
+        rows = _rows({"pay.py": ["settle_chargeback", "drop_coupon", "show_coupon"]}, {"refund": ["chargebacks"]})
         rows.set_table("source", [{
             "name": "src-internal", "kind": "code", "location": "../internal-repo",
             "main_branch": "main", "settings_json": "{}",
         }])
         with _StandIn() as service:
-            _, told = self._ask("public", rows=rows, name="harmless")
+            _, told = self._ask("public", rows=rows, name="harmless", expected=5)
         self.assertEqual(service.bodies, [])
         self.assertIn("excluded by deny_kbs", told)
 
@@ -358,7 +362,7 @@ class CommandTest(unittest.TestCase):
         ):
             with self.subTest(text=text), _StandIn() as service:
                 self._on(text)
-                _, told = self._ask("public", name="my-notes")
+                _, told = self._ask("public", name="my-notes", expected=5)
                 self.assertEqual(service.bodies, [])
                 self.assertIn("nothing was sent", told)
 
@@ -368,9 +372,15 @@ class CommandTest(unittest.TestCase):
             with self.subTest(text=text, key=bool(key)), _StandIn() as service:
                 os.environ.pop(jev.KEY_NAME, None)
                 self._on(text, key)
-                said, told = self._ask()
-                self.assertEqual((service.bodies, len(said["questions"])), ([], 2))
-                self.assertIn("nothing was sent", told)
+                enabled = jev.jev_enabled()
+                said, told = self._ask(expected=5 if enabled else 0)
+                self.assertEqual(service.bodies, [])
+                if enabled:
+                    self.assertEqual(said, {})
+                    self.assertIn("nothing was sent", told)
+                else:
+                    self.assertEqual(len(said["questions"]), 2)
+                    self.assertIn("Jev is off", told)
 
     @unittest.skipUnless(hasattr(os, "getuid"), "no such rights here")
     def test_a_setting_that_others_can_write_does_not_count(self) -> None:
@@ -379,14 +389,15 @@ class CommandTest(unittest.TestCase):
         with _StandIn() as service:
             _, told = self._ask()
         self.assertEqual(service.bodies, [])
-        self.assertIn("nothing was sent", told)
+        self.assertIn("Jev is off", told)
+        self.assertIn("does not count", jev.jev_of_this_user(lambda: "public")[1])
 
-    def test_when_jev_fails_the_words_are_left_for_the_assistant(self) -> None:
+    def test_when_jev_fails_the_model_is_blocked(self) -> None:
         self._on()
         with _StandIn(status=401):
-            said, told = self._ask(expected=1)
-        self.assertEqual(len(said["questions"]), 2)
-        self.assertIn("words: program 1, Jev 0, left 2", told)
+            said, told = self._ask(expected=5)
+        self.assertEqual(said, {})
+        self.assertIn("words: program=1 jev=2 model=0 unasked=2", told)
         self.assertIn("401", told)
 
     def test_the_help_says_what_leaves_the_computer(self) -> None:

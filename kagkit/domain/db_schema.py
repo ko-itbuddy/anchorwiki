@@ -427,6 +427,8 @@ class Catalog:
             if table is not None:
                 if not s.if_exists:
                     table.incomplete = True
+                    if s.action == "create" and table.place.source != s.place.source:
+                        table.changed_at.append(s.place)
                     detail = self._duplicate_columns(table, s) if s.action == "create" else s.table.name
                     raise _Refused("duplicate-table", detail)
                 return
@@ -467,8 +469,7 @@ class Catalog:
         table.incomplete = table.incomplete or bool(s.gaps)
         self._change(table, s, current)
 
-    @staticmethod
-    def _duplicate_columns(table: Table, statement: Statement) -> str:
+    def _duplicate_columns(self, table: Table, statement: Statement) -> str:
         """Keep the first definition of each column. Never replay keys or options of a refused CREATE."""
         known = {c.name.casefold(): c for c in table.columns}
         incoming: set[str] = set()
@@ -486,6 +487,12 @@ class Catalog:
                 added.append(column.name)
             elif replace(column, name=old.name, place=old.place) != old:
                 different.append(column.name)
+                if column.type.casefold() != old.type.casefold():
+                    first = old.place
+                    self._gap(
+                        "column-type-mismatch", statement,
+                        f"{table.name}.{column.name}: {old.type} ({first.source}/{first.file}:{first.line}) vs {column.type}",
+                    )
         different.extend(c.name for key, c in known.items() if key not in incoming)
         detail = table.name
         if added:

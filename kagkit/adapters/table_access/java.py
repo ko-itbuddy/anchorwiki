@@ -7,7 +7,6 @@ only when `repository` is declared as a repository of an entity whose `@Table` n
 from __future__ import annotations
 
 import functools
-import re
 from collections import Counter
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
@@ -58,6 +57,10 @@ from kagkit.domain.table_access import (
     direction,
 )
 
+_SQL_SESSION = frozenset({"org.apache.ibatis.session.SqlSession", "org.mybatis.spring.SqlSessionTemplate"})
+_SESSION_READS = frozenset({"selectOne", "selectList", "selectMap"})
+_SESSION_WRITES = frozenset({"insert", "update", "delete"})
+
 READS = {"java": (
     "jakarta.persistence", "org.hibernate", "org.springframework.data.jpa", "org.springframework.jdbc", "java.sql",
     "org.apache.ibatis", "com.querydsl")}  # the libraries it reads, as adapters/libraries/known.toml names them
@@ -105,7 +108,7 @@ _MANAGED = {"persist": CREATE, "merge": WRITE, "save": WRITE, "saveOrUpdate": WR
 _NO_TABLE = frozenset({"flush"})
 _DERIVED_READ = ("find", "read", "get", "query", "search", "stream", "count", "exists")  # first words of a query name
 _DERIVED_WRITE = ("delete", "remove")
-_SITE_TYPES = frozenset({"EntityManager", "JdbcTemplate", "JdbcClient"})
+_SITE_TYPES = frozenset({"EntityManager", "JdbcTemplate", "JdbcClient", "SqlSession", "SqlSessionTemplate"})
 _SITE_ANNOTATIONS = frozenset({"Select", "Insert", "Update", "Delete"})
 _OWN_BEANS = ("LocalContainerEntityManagerFactoryBean", "LocalSessionFactoryBean")
 _OWN_TYPES = ("PhysicalNamingStrategy", "ImplicitNamingStrategy")
@@ -163,7 +166,7 @@ class _Around:
 
 class JavaTableReader:
     name = "java-tables"
-    version = f"12+{grammar_version('tree-sitter-java')}+{SQL_VERSION}"
+    version = f"13+{grammar_version('tree-sitter-java')}+{SQL_VERSION}"
 
     def language(self, rel_path: str) -> str | None:
         if rel_path.endswith(".java"):
@@ -189,7 +192,7 @@ def _is_settings(path: str) -> bool:
 
 
 def _sites(source: str) -> int:
-    if not any(word in source for word in ("Repository", "@", "EntityManager", "Jdbc")):
+    if not any(word in source for word in ("Repository", "@", "EntityManager", "Jdbc", "SqlSession")):
         return 0  # cheap: none of the places below can be in such a file
     count = 0
     for node in walk(parse_loosely("java", source.encode("utf-8"))):
@@ -292,6 +295,58 @@ class _NamingGap(Unsure):
     candidates: tuple[str, ...] = ()
 
 
+def _replace_ident(raw: str, ident: str, replacement: str) -> str:
+    def is_id(ch: str) -> bool:
+        return ch.isalnum() or ch in "_$"
+
+    at, n = 0, len(ident)
+    while (pos := raw.find(ident, at)) != -1:
+        before_ok = pos == 0 or not is_id(raw[pos - 1])
+        after_ok = pos + n == len(raw) or not is_id(raw[pos + n])
+        if before_ok and after_ok:
+            return raw[:pos] + replacement + raw[pos + n:]
+        at = pos + 1
+    return raw
+
+
+def _quoted_prefix(raw: str) -> tuple[str, str]:
+    stripped = raw.lstrip()
+    if not stripped.startswith('"'):
+        return "", raw
+    end = stripped.find('"', 1)
+    if end <= 1:
+        return "", raw
+    lit, rest = stripped[1:end], stripped[end + 1:].lstrip()
+    if rest.startswith("+") and all(c.isascii() and (c.isalnum() or c == "_") for c in lit):
+        return lit, rest[1:]
+    return "", raw
+
+
+def _camel_underscores(name: str, *, digits: bool) -> str:
+    out: list[str] = []
+    for idx, ch in enumerate(name):
+        if idx and ch.isascii() and ch.isupper():
+            prev = name[idx - 1]
+            if prev.isascii() and (prev.islower() or (digits and prev.isdigit())):
+                out.append("_")
+        out.append(ch)
+    return "".join(out)
+
+
+def _session_fragments(value: str) -> list[str]:
+    head, *tails = value.split(HOLE)
+    fragments = [head]
+    for tail in tails:
+        end = 0
+        while end < len(tail) and "0" <= tail[end] <= "9":
+            end += 1
+        if end:
+            fragments.append(tail[end:])
+        else:
+            fragments[-1] += HOLE + tail
+    return fragments
+
+
 def _physical_rule(kind: JavaType, inherited: bool) -> tuple[str, str] | None:
     """Read only straight-line transformations of the identifier parameter."""
     methods = kind.named("toPhysicalTableName")
@@ -327,18 +382,18 @@ def _physical_rule(kind: JavaType, inherited: bool) -> tuple[str, str] | None:
         for key, val in reversed(local.items()):
             if len(raw) > 2048:
                 return None
-            raw = re.sub(r"\b" + re.escape(key) + r"\b", lambda _: val, raw, count=1)
-        prefix = re.match(r'^"([A-Za-z0-9_]+)"\s*\+\s*', raw)
-        value_text = "".join(raw[prefix.end() if prefix else 0:].split())
+            raw = _replace_ident(raw, key, val)
+        prefix, rest = _quoted_prefix(raw)
+        value_text = "".join(rest.split())
         start = name + ".getText()"
         if inherited and value_text.startswith("super.toPhysicalTableName(" + name + ",") and value_text.endswith(").getText()"):
-            return "snake", prefix[1] if prefix else ""
+            return "snake", prefix
         for lower in (".toLowerCase()", ".toLowerCase(Locale.ROOT)", ".toLowerCase(Locale.ENGLISH)"):
             if value_text == start + lower:
-                return "lower", prefix[1] if prefix else ""
+                return "lower", prefix
             if value_text in {start + f'.replaceAll("{pattern}","$1_$2")' + lower for pattern in (
                 "([a-z])([A-Z])", "([a-z0-9])([A-Z])", "([a-z\\\\d])([A-Z])")}:
-                return "letters" if "([a-z])" in value_text else "split", prefix[1] if prefix else ""
+                return "letters" if "([a-z])" in value_text else "split", prefix
     return None
 
 
@@ -364,6 +419,10 @@ class _Source:
             except (ParseFailed, XmlUnread) as error:
                 self.use.unread[name] = f"parse_error: {error}"
         self.used_text: set[tuple[str, int]] = set()  # literals a rule has read
+        self.xml_statements: dict[str, list[MapperStatement]] = {}
+        for item in self.mappers.statements():
+            self.xml_statements.setdefault(f"{item.namespace}.{item.id}", []).append(item)
+        self.called_xml: set[str] = set()
         self.path_of_root = {f.root.id: f.path for f in self.types.files.values()}
         self.connections = self._connections()
         self.deletes = JavaDeletes(self.types, self._constant)
@@ -508,11 +567,10 @@ class _Source:
             if self.rule:
                 mode, prefix = self.rule
                 if mode in ("split", "letters"):
-                    pattern = "([a-z])([A-Z])" if mode == "letters" else "([a-z0-9])([A-Z])"
-                    name = re.sub(pattern, r"\1_\2", name)
+                    name = _camel_underscores(name, digits=mode == "split")
                 name = prefix + (spring_physical(name) if mode == "snake" else name.lower())
                 self.inferred[kind.full_name] = "table name derived from a custom naming strategy"
-            elif explicit and re.fullmatch("[a-z0-9_]+", name):
+            elif explicit and name and all(c.isascii() and (c.islower() or c.isdigit() or c == "_") for c in name):
                 self.inferred[kind.full_name] = "explicit entity table name; source configures a custom naming strategy"
             else:
                 choices = tuple(dict.fromkeys((spring_physical(name) or name.lower(), name)))
@@ -692,12 +750,14 @@ class _Source:
     def _is_entity_like(self, entity: str) -> bool:
         return self.types.get(entity) is None  # defined twice: which one is meant is not known
 
-    def _sql_use(self, spot: Spot, value: str, package: str, rel: str) -> None:
+    def _sql_use(self, spot: Spot, value: str, package: str, rel: str, xml: NamedAt | None = None) -> None:
         found, base = read_sql(value), self._base(package)
         if not base and found.uses:
             self.use.unsure += [Unsure(spot, r, "one of several connections") for r in sorted({direction(r) for r, _, _ in found.uses})]
             return
-        self.use.accesses += [Access(spot, r, t, base, said=word) for r, t, word in found.uses]
+        if xml is not None:
+            self.use.named.extend(NamedTable(t, xml, base=base) for t in dict.fromkeys(t for _, t, _ in found.uses))
+        self.use.accesses += [Access(spot, direction(r) if xml else r, t, base, named=xml, said=word) for r, t, word in found.uses]
         self.use.statements.append(sql_at(spot, base, value))
         if found.unsure:
             self.use.unsure.append(Unsure(spot, found.open_rel(value, rel), found.unsure))
@@ -1009,7 +1069,7 @@ class _Source:
         return "", False
 
     def _known(self, node: Node, around: JavaType) -> tuple[str, bool]:
-        library = self.types.could_be(around.file, node, _MANAGER | _JDBC | _INSERT, around)
+        library = self.types.could_be(around.file, node, _MANAGER | _JDBC | _INSERT | _SQL_SESSION, around)
         full = library or self.types.full_name(around.file, node, around)
         return full, bool(full)
 
@@ -1032,6 +1092,8 @@ class _Source:
                 self.use.unsure.append(Unsure(spot, EITHER, f"{owner.qualname}.{method}"))
         elif kind in _MANAGER:
             self._managed(method, given, spot, around)
+        elif kind in _SQL_SESSION and given and method in _SESSION_READS | _SESSION_WRITES:
+            self._session_call(spot, around, given[0], READ if method in _SESSION_READS else WRITE)
         elif kind in _JDBC:
             if method in _JDBC_CALLS and given:
                 found = self._text(given[0], around)
@@ -1178,28 +1240,70 @@ class _Source:
 
     # mapper files and what is left
 
+    def _session_call(self, spot: Spot, around: _Around, argument: Node, rel: str) -> None:
+        found = self._text(argument, around)
+        if found and found.whole and (items := self.xml_statements.get(found.value)):
+            self.called_xml.add(found.value)
+            for item in items:
+                xml = NamedAt(item.file, item.line, item.line_end)
+                self._xml_use(item, spot, around.type.file.package, xml)
+            return
+        among: list[str] = []
+        tables: set[str] = set()
+        if found and not found.whole:
+            fragments = _session_fragments(found.value)
+            among = sorted(name for name in self.xml_statements if self._matches_statement(name, fragments))
+            for name in among:
+                tables.update(t.name for item in self.xml_statements[name] for t in self._xml_tables(item))
+        message = "SqlSession statement name is dynamic" if not found or not found.whole else "SqlSession statement has no matching XML"
+        if among:
+            message += f"; matching statements: {', '.join(among)}"
+        self.use.unsure.append(_NamingGap(spot, rel, message, candidates=tuple(sorted(tables))))
+
+    @staticmethod
+    def _matches_statement(name: str, parts: list[str]) -> bool:
+        first, *middle, last_part = parts if len(parts) > 1 else [parts[0], ""]
+        end = len(name) - len(last_part)
+        if end < len(first) or not name.startswith(first) or not name.endswith(last_part):
+            return False
+        start = len(first)
+        for part in middle:
+            at = name.find(part, start, end)
+            if at < 0:
+                return False
+            start = at + len(part)
+        return True
+
+    def _xml_use(self, item: MapperStatement, spot: Spot, package: str, xml: NamedAt | None = None) -> None:
+        rel = READ if item.tag == "select" else WRITE
+        for value, unsure in self._readable(item.texts):
+            if value:
+                self._sql_use(spot, value, package, rel, xml)
+            if unsure:
+                self.use.unsure.append(Unsure(spot, rel, unsure))
+
+    def _xml_tables(self, item: MapperStatement) -> set[TableName]:
+        return {table for value, _ in self._readable(item.texts) if value for _, table, _ in read_sql(value).uses}
+
     def _xml(self) -> None:
-        groups: dict[tuple[str, str], list[MapperStatement]] = {}
-        for item in self.mappers.statements():
-            groups.setdefault((item.namespace, item.id), []).append(item)
-        for (namespace, name), items in groups.items():
+        for statement, items in self.xml_statements.items():
+            namespace, name = items[0].namespace, items[0].id
             owner = self.types.get(namespace)
             methods = without_a_body(owner.named(name)) if owner is not None else []
             for item in items:
                 rel = READ if item.tag == "select" else WRITE
                 if owner is None or len(methods) != 1:
+                    if statement in self.called_xml:
+                        continue
                     spot = Spot(item.file, "", "function", (1, 1), item.line, item.line_end)
                     among = ", ".join(last_with_types(owner.name_of(m)) for m in methods) if owner is not None else ""
                     why = f"is the name of several methods: {among}" if methods else "has no method in this source"
-                    self.use.unsure.append(Unsure(spot, rel, f"{namespace}.{name} {why}"))
+                    tables = ", ".join(sorted(f"{t.schema}.{t.name}" if t.schema else t.name for t in self._xml_tables(item)))
+                    self.use.unsure.append(Unsure(spot, rel, f"{statement} {why}" + (f"; {rel} {tables}" if tables else "")))
                     continue
                 spot = Spot(
                     owner.file.path, owner.name_of(methods[0]), "function", lines(methods[0]), item.line, item.line_end, item.file)
-                for value, unsure in self._readable(item.texts):
-                    if value:
-                        self._sql_use(spot, value, owner.file.package, rel)
-                    if unsure:
-                        self.use.unsure.append(Unsure(spot, rel, unsure))
+                self._xml_use(item, spot, owner.file.package)
 
     def _left_over(self) -> None:
         """Text that is SQL by its look and went to no call that is known to run it."""
