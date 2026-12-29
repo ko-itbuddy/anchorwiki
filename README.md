@@ -126,11 +126,14 @@ anc link add rule.refund_api team-docs rule.refund_policy --rel refers_to
 ```
 
 - **화면 → API → 함수 → 테이블 연결:** 요청이 어느 서버의 어느 함수를 거쳐 어떤 테이블을 읽고 쓰는지 단계마다 결정론적 인용(Deterministic Citation)으로 근거를 겁니다.
+- **직접 관계와 진입점 (`1a`)**. 첫 홉에서 직접 이어지는 모든 관계와 이 항목으로 들어오는 화면·API·작업을 보여 줍니다.
 - **멀티홉 영향(`1b`) · `CRUD` · `NULL` 흐름(`1c`):** 지우거나 바꾸면 닿는 저장소 간 영향 그래프(Cross-Repo Impact Graph / 변경 파급 범위, 화면·API·예약 작업·큐)와 열이 빌 때의 전파 경로까지 정적으로 추적합니다.
+- **시각적 영향 보고서**. `impact-report` 스킬과 `anc mark_diagram`, `anc mark_screen`으로 영향 지도와 화면 변경을 HTML/SVG로 그립니다. [영향 보고서 형식](docs/impact-report-format.md)
+- **v0.9.5 정적 분석 범위 확대**. Java Lombok·람다·메서드 참조(`Class::method`), 사용자 지정 `NamingStrategy`, JPA `cascade`·`orphanRemoval`, 인터페이스 없는 MyBatis XML과 `SqlSession`, Laravel `Facade`(`getFacadeAccessor`), Python 상위 클래스의 `@property`와 의존성 주입, 여러 소스가 공유하는 DB `group`을 분석합니다. 라우트 분석에는 `.tsx` 템플릿 리터럴, Spring `profiles.group`·`include`, Express `export namespace`, 환경 변수 기반 `baseURL`이 추가됐습니다.
 - **추측 금지 & 변경 즉시 감지(`4b`):** 이름이 비슷하다고 잇지 않고 못 이은 곳은 `gap`으로 남깁니다(환각 방지 그라운딩). 원본이 바뀌면 AI 호출 0회로 SHA-256을 대조해 정적 드리프트 감지(Static Drift Detection)로 옛 내용과 지금 내용을 나란히 보여 줍니다.
 - **위키 간 연결 (`anc link`):** 상대 위키 원문을 복사하지 않고 고유 `kb.id`로 `refers_to`/`same_as` 연결을 관리하며, `C20_links`가 `same`·`changed`·`gone`·`unchecked` 상태를 감시합니다. GitHub·GitLab·사내 Git이 섞이거나 이름이 겹쳐도 `--as <별칭>`으로 충돌 없이 잇습니다.
 - **외부 도구 & 보안 경계:** Figma·Confluence·Jira를 함께 잇습니다. AnchorWiki 프로그램 자체는 코드를 외부로 보내지 않으며, AI 에이전트로 질문할 때만 읽은 내용이 그 AI 제공사 약관을 따라 전송됩니다.
-- **선택형 키워드 분류기 (Jev, 기본 꺼짐):** 색인·조회·영향 추적·변경 감지·점검은 모두 API 키 없이 로컬에서 끝납니다. 기본 `use = "jev"`는 **공개(`public`) 위키**의 키워드 매핑(`anc words --ask`)만 허용하고, 개인 비공개 위키는 사용자가 가드로 보호되는 `keyword-chooser.toml`에 `allow_private = true` 또는 `allow_kbs = ["<이름>"]`으로 직접 opt-in할 때만 씁니다(회사 위키는 `deny_kbs`로 최우선 차단, 이름의 단어와 키워드 이름만 전송, 코드·경로·본문 제외). 자세한 내용: [Jev 분류기](docs/reference.md#선택형-키워드-분류기-jev)
+- **선택형 키워드 분류기 (Jev, 기본 꺼짐):** 색인·조회·영향 추적·변경 감지·점검은 모두 API 키 없이 로컬에서 끝납니다. 기본 `use = "jev"`는 **공개(`public`) 위키**의 키워드 매핑(`anc words --ask`)만 허용하고, 개인 비공개 위키는 사용자가 가드로 보호되는 `keyword-chooser.toml`에 `allow_private = true` 또는 `allow_kbs = ["<이름>"]`으로 직접 opt-in할 때만 씁니다(회사 위키는 `deny_kbs`로 최우선 차단, 이름의 단어와 키워드 이름만 전송, 코드·경로·본문 제외). 자세한 내용: [Jev 분류기](docs/reference.md#선택형-키워드-분류기-jev) Jev를 켜면 모델 호출 전에 `anc words --jev`를 실행해야 합니다. 사내 TLS 검사 환경에서는 `ca_file`을 지정한 뒤 `anc doctor`로 연결을 확인합니다.
 - **분야·제외 필터, 실행 상태, 깔끔한 제거:** `anc query`/`anc answer`에서 `--category`/`--only`, `--exclude-category`, `--exclude-source`로 원하는 영역만 빠르게 거르고, 플러그인 훅이 `SessionStart` 배너와 `anc`/`kb-*` 실행 상태·소요 시간을 보여 줍니다. `anc self uninstall --dry-run`으로 플러그인·훅·캐시·LSP를 정리할 때도 위키·작업 일지·GitHub 자료는 절대 지우지 않습니다.
 
 ## 핵심 2 · 틀린 길로 밤새지 않는 자가 발전 루프 (`anc log`)
@@ -142,6 +145,8 @@ anc link add rule.refund_api team-docs rule.refund_policy --rel refers_to
 | 1. 토큰을 아낀다며 지난 실수를 안 보고 바로 착수 | 1. 시작 전 `anc log lessons --files <수정 파일>` 호출 |
 | 2. 이미 겪었던 환경·예외 함정을 다시 밟음 | 2. **지금 만지는 파일에 걸린 교훈만 원문 그대로**(원본 위치·전체 가운데 몇 건인지·클러스터 승격) 정확히 주입(컨텍스트 엔지니어링) |
 | 3. 틀린 가설로 밤새 돌며 시간·토큰을 날리고 원복 | 3. 첫 턴부터 맞는 방향으로 진행해 재작업 차단 |
+
+**4개 CLI의 자동 교훈 조회 훅**이 Claude Code, Codex, Antigravity, Gemini CLI에 관련 교훈을 다시 넣습니다. `SessionStart`는 컨텍스트를 압축하거나 지운 뒤 교훈을 복구하고, 새 프롬프트는 단어로 교훈을 찾으며, `PreToolUse`·`BeforeTool`은 편집 전에 대상 파일의 교훈을 찾습니다. 현재 clone에 맞춰 프로젝트 범위를 자동으로 정하며, 한 번에 최대 **50건·24,000자**를 보여 줍니다.
 
 ```sh
 anc log learn "중복 웹훅으로 결제가 두 번 잡혔다" "결제 웹훅은 멱등성 키를 먼저 검사한다" \

@@ -289,8 +289,8 @@ LANDINGS: dict[str, dict[str, Any]] = {
         "feat_h2": "질문 하나, 원문 그대로의 교훈으로 무엇까지 달라지나요?",
         "feat_tabs": ("1. 자가 발전 (anc log)", "2. 영향 추적", "3. CRUD·빈 값", "4. 위키 간 연결"),
         "feat_notes": (
-            ("틀린 길로 밤새 10만 토큰을 태우지 마세요. 시작 전에 지금 만지는 파일의 교훈만 꺼냅니다. ", "작업 일지 안내 →", "docs/work-log.html"),
-            ("함수·API·테이블에서 시작해 몇 단계 떨어진 화면·API·예약 작업·큐까지 저장소별로 찾습니다. ", "4. 물어보기 →", "docs/guide/ask.html"),
+            ("4개 CLI의 훅이 컨텍스트 압축 뒤와 파일 편집 전에 관련 교훈을 자동으로 불러옵니다. 최대 50건·24,000자. ", "작업 일지 안내 →", "docs/work-log.html"),
+            ("1a는 직접 관계와 이 항목으로 들어오는 화면·API·작업을 보여 줍니다. impact-report의 mark_diagram과 mark_screen으로 HTML/SVG 보고서를 만듭니다. ", "4. 물어보기 →", "docs/guide/ask.html"),
             ("테이블 이름만 물으면 함수별 C/R/U/D 줄 번호 표와 NULL 전파 경로가 나옵니다. ", "4. 물어보기 →", "docs/guide/ask.html"),
             ("GitHub·GitLab 무관(kb.id 식별, --as 별칭). 원문 복사 없이 refers_to/same_as와 C20_links 상태를 감시합니다. ", "위키 간 연결 →", "docs/reference.html#다른-kb의-항목과-잇기"),
         ),
@@ -316,12 +316,12 @@ LANDINGS: dict[str, dict[str, Any]] = {
         "dx_kicker": "Documentation Hub",
         "dx_h2": "목적에 맞는 문서부터 바로 여세요",
         "dx_cards": (
-            ("튜토리얼 (학습)", "5분·1~5단계 따라 하기", "처음 설치하고 서점 예제로 팀 위키를 만들어 봅니다.", [("AI 플러그인 설치 →", "docs/guide/install.html#ai-플러그인으로-설치하기"), ("1. 팀 위키 시작 →", "docs/guide/start-a-team-kb.html"), ("2. 저장소 연결·지도 →", "docs/guide/connect-repositories.html")]),
+            ("튜토리얼 (학습)", "5분·1-5단계 따라 하기", "처음 설치하고 서점 예제로 팀 위키를 만들어 봅니다.", [("AI 플러그인 설치 →", "docs/guide/install.html#ai-플러그인으로-설치하기"), ("1. 팀 위키 시작 →", "docs/guide/start-a-team-kb.html"), ("2. 저장소 연결·지도 →", "docs/guide/connect-repositories.html")]),
             ("가이드 (문제 해결)", "실전 과업 레시피", "지금 겪는 문제(영향 추적·교훈·보안·대용량 파일)를 바로 해결합니다.", [("4. 물어보기·영향 추적 →", "docs/guide/ask.html"), ("스킬·훅·프롬프트 가이드 →", "docs/guide/hooks-and-prompts.html"), ("작업 일지·자가 발전 루프 →", "docs/work-log.html"), ("회사·Git 서비스별 보안 →", "docs/guide/company-security.html"), ("대용량 파일 (git-annex·S3·NCP·Drive) →", "docs/guide/large-files.html")]),
-            ("레퍼런스 (조회)", "명령·배지·설정 규격", "배지 뜻, 헥사고날 커넥터, 다중 위키 연결 규격을 빠르게 찾습니다.", [("답에 붙는 표시 (배지) →", "docs/guide/badges.html"), ("자세한 설정과 규격 →", "docs/reference.html"), ("변경 기록 (Changelog) →", "CHANGELOG.html")]),
+            ("레퍼런스 (조회)", "명령·배지·설정 규격", "배지 뜻, 헥사고날 커넥터, 다중 위키 연결 규격을 빠르게 찾습니다.", [("답에 붙는 표시 (배지) →", "docs/guide/badges.html"), ("자세한 설정과 규격 →", "docs/reference.html"), ("영향 보고서 형식 →", "docs/impact-report-format.html"), ("변경 기록 (Changelog) →", "CHANGELOG.html")]),
             ("원리 (이해)", "왜 정적 KAG인가", "RAG·CAG와의 차이, 위키 분리 기준, 저장 구조를 이해합니다.", [("RAG vs CAG vs KAG →", "docs/rag-vs-cag-vs-kag.html"), ("아키텍처 설명 →", "docs/architecture.html"), ("프로젝트별 vs 통합 위키 →", "docs/guide/one-wiki-or-many.html")]),
         ),
-        "search_plain": "AnchorWiki 모든 답에 근거를 걸어 둡니다 AI 플러그인 자가 발전 루프 anc log 영향 추적 CRUD 위키 간 연결 대용량 파일 git-annex 보안",
+        "search_plain": "AnchorWiki 모든 답에 근거를 걸어 둡니다 AI 플러그인 자가 발전 루프 anc log 영향 추적 CRUD 위키 간 연결 대용량 파일 git-annex 보안 impact-report 영향 보고서 교훈 자동 조회 훅",
     },
     "en": {
         "out": "en/index.html",
@@ -351,8 +351,8 @@ LANDINGS: dict[str, dict[str, Any]] = {
         "feat_h2": "One query, every fitting lesson in its own words: what changes?",
         "feat_tabs": ("1. Self-Improving (anc log)", "2. Impact Tracing", "3. CRUD & NULL", "4. Cross-Wiki Links"),
         "feat_notes": (
-            ("Stop burning 100k+ tokens overnight in the wrong direction. Recall the lessons on your files before editing. ", "Work Log guide →", "docs/guide/en/work-log.html"),
-            ("Trace affected screens, APIs, jobs, and queues across repositories before changing or deleting anything. ", "4. Ask questions →", "docs/guide/en/ask.html"),
+            ("Hooks in four CLIs automatically recall relevant lessons after compaction and before file edits, up to 50 lessons or 24,000 characters. ", "Work Log guide →", "docs/guide/en/work-log.html"),
+            ("See direct relations and incoming entry points from screens, APIs, and jobs in 1a. Use impact-report to render HTML/SVG with mark_diagram and mark_screen. ", "4. Ask questions →", "docs/guide/en/ask.html"),
             ("Get per-function C/R/U/D line tables and deterministic NULL propagation without connecting to your live DB. ", "4. Ask questions →", "docs/guide/en/ask.html"),
             ("Works across GitHub, GitLab & self-hosted Git (kb.id identity, --as aliases). Zero private text copied; C20_links tracks drift. ", "Reference (KO) →", "docs/reference.html"),
         ),
@@ -380,10 +380,10 @@ LANDINGS: dict[str, dict[str, Any]] = {
         "dx_cards": (
             ("Tutorials (Learn)", "Start in 5 minutes", "Install the plugin and walk through the guided bookshop example.", [("Install AI Plugin →", "docs/guide/en/install.html#install-as-an-ai-plugin"), ("1. Start a team KB →", "docs/guide/en/start-a-team-kb.html"), ("2. Connect repos & map →", "docs/guide/en/connect-repositories.html")]),
             ("How-To Guides (Do)", "Task recipes", "Solve real jobs: impact analysis, work logs, security, and large files.", [("4. Ask & trace impact →", "docs/guide/en/ask.html"), ("Hooks, skills & prompts →", "docs/guide/en/hooks-and-prompts.html"), ("Work Log & lessons →", "docs/guide/en/work-log.html"), ("Company security by Git host →", "docs/guide/en/company-security.html"), ("Large files (git-annex, S3, NCP, Drive) →", "docs/guide/en/large-files.html")]),
-            ("Reference (Look up)", "Specs & badges", "Check badge meanings, connector specs, and release history.", [("Read answer marks →", "docs/guide/en/badges.html"), ("Reference (KO) →", "docs/reference.html"), ("Changelog →", "CHANGELOG.html")]),
+            ("Reference (Look up)", "Specs & badges", "Check badge meanings, connector specs, and release history.", [("Read answer marks →", "docs/guide/en/badges.html"), ("Reference (KO) →", "docs/reference.html"), ("Impact report format (KO) →", "docs/impact-report-format.html"), ("Changelog →", "CHANGELOG.html")]),
             ("Explanation (Understand)", "Architecture & trade-offs", "See why static KAG beats pure RAG/CAG and how to split wikis.", [("One wiki or many →", "docs/guide/en/one-wiki-or-many.html"), ("RAG vs CAG vs KAG (KO) →", "docs/rag-vs-cag-vs-kag.html"), ("Architecture (KO) →", "docs/architecture.html")]),
         ),
-        "search_plain": "AnchorWiki Every answer pinned to its source Why KAG AI plugin Work Log anc log impact CRUD cross-wiki git-annex security",
+        "search_plain": "AnchorWiki Every answer pinned to its source Why KAG AI plugin Work Log anc log impact CRUD cross-wiki git-annex security impact-report automatic lesson retrieval hooks impact reports",
     },
     "ja": {
         "out": "ja/index.html",
@@ -413,8 +413,8 @@ LANDINGS: dict[str, dict[str, Any]] = {
         "feat_h2": "1つの質問、原文のままの教訓で何が変わる？",
         "feat_tabs": ("1. 自己改善 (anc log)", "2. 影響追跡", "3. CRUD・NULL", "4. Wiki 間リンク"),
         "feat_notes": (
-            ("間違った方向で一晩 10 万トークンを溶かす前に、作業前に対象ファイルの教訓だけ引き出します。", "Work Log (EN) →", "docs/guide/en/work-log.html"),
-            ("変更前に影響する画面・API・ジョブ・キューを複数リポジトリ横断で特定します。", "4. Ask (EN) →", "docs/guide/en/ask.html"),
+            ("4 つの CLI のフックが、コンテキスト圧縮後とファイル編集前に関連する教訓を自動で取得します。最大 50 件・24,000 文字。 ", "Work Log (EN) →", "docs/guide/en/work-log.html"),
+            ("1a で直接の関係と画面・API・ジョブからの入口を確認できます。impact-report の mark_diagram と mark_screen で HTML/SVG のレポートを作成します。 ", "4. Ask (EN) →", "docs/guide/en/ask.html"),
             ("関数ごとの C/R/U/D 行表と NULL 伝播を本番 DB 接続なしで判定します。", "4. Ask (EN) →", "docs/guide/en/ask.html"),
             ("GitHub・GitLab 混在でも kb.id で安全に参照し、C20_links で変化を検知します。", "Reference (KO) →", "docs/reference.html"),
         ),
@@ -440,12 +440,12 @@ LANDINGS: dict[str, dict[str, Any]] = {
         "dx_kicker": "Documentation Hub",
         "dx_h2": "目的に合わせたガイドから始めましょう",
         "dx_cards": (
-            ("チュートリアル", "学習", "プラグイン導入と 1〜5 ステップの案内です。", [("AI プラグイン導入 (EN) →", "docs/guide/en/install.html#install-as-an-ai-plugin"), ("1. チーム KB 開始 (EN) →", "docs/guide/en/start-a-team-kb.html")]),
+            ("チュートリアル", "学習", "プラグイン導入と 1-5 ステップの案内です。", [("AI プラグイン導入 (EN) →", "docs/guide/en/install.html#install-as-an-ai-plugin"), ("1. チーム KB 開始 (EN) →", "docs/guide/en/start-a-team-kb.html")]),
             ("ガイド", "実践", "影響追跡・自己改善ログ・セキュリティ・大容量ファイル。", [("Work Log (EN) →", "docs/guide/en/work-log.html"), ("セキュリティ (EN) →", "docs/guide/en/company-security.html"), ("大容量ファイル (EN) →", "docs/guide/en/large-files.html")]),
             ("リファレンス", "参照", "バッジ・設定・変更履歴。", [("バッジ (EN) →", "docs/guide/en/badges.html"), ("Changelog →", "CHANGELOG.html")]),
             ("解説", "理解", "設計思想と Wiki 分割の考え方。", [("分割か統合か (EN) →", "docs/guide/en/one-wiki-or-many.html"), ("Architecture (KO) →", "docs/architecture.html")]),
         ),
-        "search_plain": "AnchorWiki 日本語 ローカル KAG プラグイン 自己改善 anc log 影響追跡 CRUD Wiki 間リンク 大容量ファイル",
+        "search_plain": "AnchorWiki 日本語 ローカル KAG プラグイン 自己改善 anc log 影響追跡 CRUD Wiki 間リンク 大容量ファイル impact-report 影響レポート 教訓の自動取得フック",
     },
     "zh-CN": {
         "out": "zh-CN/index.html",
@@ -475,8 +475,8 @@ LANDINGS: dict[str, dict[str, Any]] = {
         "feat_h2": "一个查询、原文完整的教训：能改变什么？",
         "feat_tabs": ("1. 自我进化 (anc log)", "2. 影响追踪", "3. CRUD·NULL", "4. 跨 Wiki 链接"),
         "feat_notes": (
-            ("别在错误方向整夜烧掉十几万令牌；开工前只调取当前文件相关的教训。", "Work Log (EN) →", "docs/guide/en/work-log.html"),
-            ("修改前跨仓库追踪受影响的页面、接口、任务和队列。", "4. Ask (EN) →", "docs/guide/en/ask.html"),
+            ("四种 CLI 的钩子会在压缩上下文后和编辑文件前自动检索相关教训，每次最多 50 条、24,000 字符。 ", "Work Log (EN) →", "docs/guide/en/work-log.html"),
+            ("1a 显示直接关系及来自页面、API 和任务的入口。用 impact-report 的 mark_diagram 和 mark_screen 生成 HTML/SVG 报告。 ", "4. Ask (EN) →", "docs/guide/en/ask.html"),
             ("无需直连数据库，获取函数级 C/R/U/D 行号表与 NULL 流向。", "4. Ask (EN) →", "docs/guide/en/ask.html"),
             ("兼容 GitHub/GitLab 混合，通过 kb.id 关联并由 C20_links 监测漂移。", "Reference (KO) →", "docs/reference.html"),
         ),
@@ -507,7 +507,7 @@ LANDINGS: dict[str, dict[str, Any]] = {
             ("参考", "查询", "徽章说明、规格与更新日志。", [("徽章说明 (EN) →", "docs/guide/en/badges.html"), ("Changelog →", "CHANGELOG.html")]),
             ("原理解析", "理解", "静态 KAG 设计与分库/合库权衡。", [("分库还是合库 (EN) →", "docs/guide/en/one-wiki-or-many.html"), ("Architecture (KO) →", "docs/architecture.html")]),
         ),
-        "search_plain": "AnchorWiki 简体中文 本地 KAG 插件 自我进化 anc log 影响追踪 CRUD 跨 Wiki 大文件",
+        "search_plain": "AnchorWiki 简体中文 本地 KAG 插件 自我进化 anc log 影响追踪 CRUD 跨 Wiki 大文件 impact-report 影响报告 教训自动检索钩子",
     },
     "es": {
         "out": "es/index.html",
@@ -537,8 +537,8 @@ LANDINGS: dict[str, dict[str, Any]] = {
         "feat_h2": "Una consulta, cada lección con sus propias palabras: ¿qué cambia?",
         "feat_tabs": ("1. Automejora (anc log)", "2. Impacto", "3. CRUD · NULL", "4. Entre wikis"),
         "feat_notes": (
-            ("Deja de quemar 100k+ tokens toda la noche. Recupera antes de editar las lecciones ligadas al archivo.", "Work Log (EN) →", "docs/guide/en/work-log.html"),
-            ("Localiza pantallas, APIs, tareas y colas afectadas antes de editar.", "4. Ask (EN) →", "docs/guide/en/ask.html"),
+            ("Los hooks de cuatro CLI recuperan automáticamente las lecciones al compactar el contexto y antes de editar archivos, con un máximo de 50 lecciones y 24.000 caracteres. ", "Work Log (EN) →", "docs/guide/en/work-log.html"),
+            ("1a muestra relaciones directas y entradas desde pantallas, API y tareas. Genera informes HTML/SVG con mark_diagram y mark_screen de impact-report. ", "4. Ask (EN) →", "docs/guide/en/ask.html"),
             ("Tabla C/R/U/D por función y propagación NULL sin tocar la BD en vivo.", "4. Ask (EN) →", "docs/guide/en/ask.html"),
             ("Funciona entre GitHub y GitLab por kb.id; C20_links vigila cambios.", "Reference (KO) →", "docs/reference.html"),
         ),
@@ -569,7 +569,7 @@ LANDINGS: dict[str, dict[str, Any]] = {
             ("Referencia", "Consultar", "Etiquetas, especificaciones y cambios.", [("Etiquetas (EN) →", "docs/guide/en/badges.html"), ("Changelog →", "CHANGELOG.html")]),
             ("Explicación", "Entender", "Por qué KAG estático y cómo dividir wikis.", [("Una wiki o varias (EN) →", "docs/guide/en/one-wiki-or-many.html"), ("Architecture (KO) →", "docs/architecture.html")]),
         ),
-        "search_plain": "AnchorWiki Español KAG local plugin anc log impacto CRUD enlaces entre wikis archivos grandes",
+        "search_plain": "AnchorWiki Español KAG local plugin anc log impacto CRUD enlaces entre wikis archivos grandes impact-report informes de impacto hooks de recuperación automática de lecciones",
     },
     "de": {
         "out": "de/index.html",
@@ -599,8 +599,8 @@ LANDINGS: dict[str, dict[str, Any]] = {
         "feat_h2": "Eine Anfrage, jede passende Lehre im Wortlaut: was ändert sich?",
         "feat_tabs": ("1. Lern-Schleife (anc log)", "2. Impact", "3. CRUD · NULL", "4. Cross-Wiki"),
         "feat_notes": (
-            ("Keine 100k+ Tokens über Nacht verbrennen: vor dem Edit die Lehren zu den Dateien abrufen.", "Work Log (EN) →", "docs/guide/en/work-log.html"),
-            ("Betroffene Screens, APIs, Jobs und Queues über Repos hinweg finden.", "4. Ask (EN) →", "docs/guide/en/ask.html"),
+            ("Hooks in vier CLIs rufen nach der Kontextkomprimierung und vor Dateiänderungen passende Lehren automatisch ab, bis zu 50 Lehren und 24.000 Zeichen. ", "Work Log (EN) →", "docs/guide/en/work-log.html"),
+            ("1a zeigt direkte Beziehungen und Einstiegspunkte aus Screens, APIs und Jobs. impact-report erzeugt mit mark_diagram und mark_screen HTML/SVG-Berichte. ", "4. Ask (EN) →", "docs/guide/en/ask.html"),
             ("C/R/U/D-Zeilentabelle und NULL-Verlauf ohne Live-DB-Zugriff.", "4. Ask (EN) →", "docs/guide/en/ask.html"),
             ("Über GitHub & GitLab per kb.id verknüpfen; C20_links erkennt Drift.", "Reference (KO) →", "docs/reference.html"),
         ),
@@ -631,7 +631,7 @@ LANDINGS: dict[str, dict[str, Any]] = {
             ("Referenz", "Nachschlagen", "Markierungen, Spezifikation und Changelog.", [("Markierungen (EN) →", "docs/guide/en/badges.html"), ("Changelog →", "CHANGELOG.html")]),
             ("Erklärung", "Verstehen", "Statisches KAG und Wiki-Aufteilung.", [("Ein Wiki oder mehrere (EN) →", "docs/guide/en/one-wiki-or-many.html"), ("Architecture (KO) →", "docs/architecture.html")]),
         ),
-        "search_plain": "AnchorWiki Deutsch lokales KAG Plugin anc log Impact CRUD Cross-Wiki große Dateien",
+        "search_plain": "AnchorWiki Deutsch lokales KAG Plugin anc log Impact CRUD Cross-Wiki große Dateien impact-report Auswirkungsberichte Hooks zum automatischen Abruf von Lehren",
     },
 }
 
