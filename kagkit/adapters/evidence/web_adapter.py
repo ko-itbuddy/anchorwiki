@@ -110,32 +110,43 @@ class WebEvidenceAdapter:
         return holding[0]
 
     def _snapshot_name(self, path: Path) -> str:
-        folder = self.snapshots_dir.resolve() if self.snapshots_dir else None
-        return path.resolve().relative_to(folder).as_posix() if folder and is_inside(folder, path) else path.name
+        if self.snapshots_dir and self._inside_snapshots(path):
+            try:
+                return path.resolve().relative_to(self.snapshots_dir.resolve()).as_posix()
+            except (OSError, RuntimeError, ValueError):
+                pass
+        return path.name
 
     def _inside_snapshots(self, candidate: Path) -> bool:
         try:
             return bool(self.snapshots_dir and is_inside(self.snapshots_dir, candidate))
-        except OSError:
+        except (OSError, RuntimeError):
             return False
 
     def _page_document(self, src: Source, path: Path, patterns: tuple[tuple[str, str], ...]) -> str:
         real_url = src.location.strip()
-        if self._inside_snapshots(path):
-            meta_path = Path(f"{path}.meta.json")
-            if not (is_link(meta_path) or lexists(meta_path)):
-                meta_path = Path(f"{path.resolve()}.meta.json")
-            if is_link(meta_path) or lexists(meta_path):
+        if self.snapshots_dir:
+            if not self._inside_snapshots(path):
                 real_url = ""
-                if self._inside_snapshots(meta_path) and isfile(meta_path):
+            else:
+                meta_path = Path(f"{path}.meta.json")
+                resolved_ok = True
+                if not (is_link(meta_path) or lexists(meta_path)):
                     try:
-                        meta = read_json(meta_path)
-                    except (OSError, ValueError):
-                        meta = None
-                    if isinstance(meta, dict):
-                        url = meta.get("url", src.location)
-                        if isinstance(url, str):
-                            real_url = url.strip()
+                        meta_path = Path(f"{path.resolve()}.meta.json")
+                    except (OSError, RuntimeError):
+                        real_url, resolved_ok = "", False
+                if resolved_ok and (is_link(meta_path) or lexists(meta_path)):
+                    real_url = ""
+                    if self._inside_snapshots(meta_path) and isfile(meta_path):
+                        try:
+                            meta = read_json(meta_path)
+                        except (OSError, ValueError):
+                            meta = None
+                        if isinstance(meta, dict):
+                            url = meta.get("url", src.location)
+                            if isinstance(url, str):
+                                real_url = url.strip()
         return f"snapshots/{self._snapshot_name(path)}" if not real_url or find_personal(real_url, patterns) else real_url
 
     def document_of(
@@ -144,7 +155,7 @@ class WebEvidenceAdapter:
         for candidate in (anc, anc.file_alone()):
             try:
                 return self._page_document(src, self._page(src, loc, candidate), patterns)
-            except (OSError, ValueError):
+            except (OSError, RuntimeError, ValueError):
                 continue
         snap = str(anc.data.get("snapshot") or loc.data.get("snapshot") or "")
         return f"snapshots/{snap}" if snap and not unsafe_relpath(snap) else ""

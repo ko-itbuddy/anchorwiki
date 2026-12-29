@@ -208,6 +208,16 @@ class _StubFS:
     def lexists(self, path: str) -> bool:
         return False
 
+    def is_file(self, path: str) -> bool:
+        return False
+
+    def rel_posix(self, base: str, path: str) -> str:
+        return Path(path).relative_to(Path(base)).as_posix()
+
+    def resolved_inside(self, base: str, path: str) -> tuple[str, str] | None:
+        root, real = Path(base).resolve(), Path(path).resolve()
+        return (str(real), real.relative_to(root).as_posix()) if real.is_relative_to(root) else None
+
     def is_dir(self, path: str) -> bool:
         return False
 

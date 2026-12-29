@@ -111,6 +111,22 @@ class LocalFS:
     def lexists(self, path: str) -> bool:
         return is_link(Path(path)) or lexists(path)
 
+    def is_file(self, path: str) -> bool:
+        return isfile(path)
+
+    def rel_posix(self, base: str, path: str) -> str:
+        return Path(path).relative_to(Path(base)).as_posix()
+
+    def resolved_inside(self, base: str, path: str) -> tuple[str, str] | None:
+        try:
+            root = Path(self.resolve_path(base, "."))
+            real = Path(self.resolve_path(path, "."))
+            if not real.is_relative_to(root):
+                return None
+            return str(real), real.relative_to(root).as_posix()
+        except (OSError, RuntimeError, ValueError):
+            return None
+
     def is_dir(self, path: str) -> bool:
         return isdir(path)
 
@@ -140,7 +156,7 @@ class LocalFS:
         return sorted(
             str(p)
             for p in inside(base, base.rglob(pattern))
-            if p.is_file() and "__pycache__" not in p.parts
+            if isfile(p) and "__pycache__" not in p.parts
         )
 
     def read_kb_config(self, kb_dir: str) -> KBConfig:

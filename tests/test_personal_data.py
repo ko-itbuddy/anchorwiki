@@ -345,6 +345,154 @@ class UpdateAndSyncTest(KnowledgeBase):
         self.assertNotIn("Not stored", err)
 
 
+class SnapshotBoundaryTest(unittest.TestCase):
+    closed_target = "." + "env"  # Only a dangling link target, never created.
+
+    def setUp(self) -> None:
+        from kagkit.adapters.evidence.web_adapter import WebEvidenceAdapter
+        from kagkit.adapters.fs import LocalFS
+        from kagkit.application.cut_files import Cutting, StoredPieces
+        from kagkit.domain.model import Rows, Source
+        from kagkit.domain.personal_data import Settings
+
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = folder.name
+        self.pages = Path(self.folder) / "snapshots"
+        self.pages.mkdir()
+        self.page = self.pages / "private.txt"
+        self.meta = self.pages / "private.txt.meta.json"
+        self.page.write_text(f"Refund {MAIL}", encoding="utf-8")
+        self.src = Source("pages", "web", "https://shop.example.invalid/public")
+        settings = Settings(allowed=frozenset({(self.src.name, self.src.location)}))
+        self.stored = StoredPieces(Rows(), settings, ())
+        self.adapter = WebEvidenceAdapter(str(self.pages))
+        self.fs, self.cutting = LocalFS(), Cutting()
+        self.metadata_entry = (self.src.name, "snapshots/private.txt.meta.json")
+
+    def link(self, path: Path, target: str) -> None:
+        if not hasattr(os, "symlink"):
+            self.skipTest("requires symbolic links")
+        try:
+            path.symlink_to(target)
+        except OSError as exc:
+            self.skipTest(f"cannot make a symlink: {exc}")
+
+    def assert_no_metadata_read(self) -> None:
+        from kagkit.application.cut_files import cut_snapshots
+
+        with mock.patch.object(self.fs, "read_json") as read:
+            cut_snapshots(self.cutting, self.stored, self.src, self.fs, self.folder)
+            read.assert_not_called()
+        self.assertEqual(self.cutting.pieces, [])
+
+    def test_metadata_directory_is_not_opened(self) -> None:
+        self.meta.mkdir()
+        self.assert_no_metadata_read()
+        self.assertEqual(self.cutting.unread[self.metadata_entry], "it is not a regular file")
+
+    @unittest.skipUnless(hasattr(os, "mkfifo"), "requires named pipes")
+    def test_metadata_pipe_is_not_opened(self) -> None:
+        try:
+            os.mkfifo(self.meta)
+        except OSError as exc:
+            self.skipTest(f"cannot make a named pipe: {exc}")
+        self.assert_no_metadata_read()
+        self.assertEqual(self.cutting.unread[self.metadata_entry], "it is not a regular file")
+
+    def test_closed_target_of_metadata_link_is_reported_without_opening_it(self) -> None:
+        self.link(self.meta, self.closed_target)
+        self.assert_no_metadata_read()
+        self.assertIn(self.metadata_entry[1], " ".join(self.cutting.told))
+
+    def test_closed_metadata_of_a_linked_page_outside_the_listing_is_not_opened(self) -> None:
+        target = self.pages / "__pycache__" / "private.txt"
+        target.parent.mkdir()
+        self.page.rename(target)
+        self.link(self.pages / "latest.txt", "__pycache__/private.txt")
+        self.link(target.parent / self.meta.name, "../" + self.closed_target)
+        self.assert_no_metadata_read()
+        self.assertIn("snapshots/__pycache__/private.txt.meta.json", " ".join(self.cutting.told))
+
+    def test_valid_metadata_of_a_linked_page_outside_the_listing_is_used(self) -> None:
+        from kagkit.application.cut_files import cut_snapshots
+
+        target = self.pages / "__pycache__" / "private.txt"
+        target.parent.mkdir()
+        self.page.rename(target)
+        private = "https://shop.example.invalid/private"
+        (target.parent / self.meta.name).write_text(json.dumps({"url": private}), encoding="utf-8")
+        self.link(self.pages / "latest.txt", "__pycache__/private.txt")
+        cut_snapshots(self.cutting, self.stored, self.src, self.fs, self.folder)
+        self.assertEqual(self.cutting.unread, {})
+        self.assertEqual(self.cutting.personal, [(self.src.name, private, 1, "email")])
+        self.assertEqual(self.cutting.pieces, [])
+
+    def test_metadata_loop_is_unreadable_and_does_not_grant_permission(self) -> None:
+        from kagkit.application.cut_files import original_notice
+        from kagkit.domain.model import Anchor
+
+        self.link(self.meta, self.meta.name)
+        loc = self.adapter.parse(self.src.location + "#Refund")
+        anc = Anchor("web", {"snapshot": self.page.name})
+        self.assertEqual(self.adapter.document_of(self.src, loc, anc), "snapshots/private.txt")
+        full, text = self.adapter.read_full(self.src, loc, anc)
+        notice = original_notice(self.src, loc, anc, full, text, self.stored.settings, self.stored.personal, adapter=self.adapter)
+        self.assertIn("not shown: snapshots/private.txt line 1", notice)
+        self.assertNotIn(MAIL, notice)
+        self.assert_no_metadata_read()
+        self.assertIn(self.metadata_entry, self.cutting.unread)
+
+    def test_unresolved_page_does_not_inherit_the_public_url(self) -> None:
+        from kagkit.adapters.evidence import web_adapter
+        from kagkit.application.cut_files import original_notice
+        from kagkit.domain.model import Anchor
+        from kagkit.domain.not_seen import NAME_OF_ANOTHER_PLACE
+
+        loc = self.adapter.parse(self.src.location + "#Refund")
+        anc = Anchor("web", {"snapshot": self.page.name})
+        full, text = self.adapter.read_full(self.src, loc, anc)
+        with mock.patch.object(web_adapter, "is_inside", side_effect=PermissionError):
+            self.assertEqual(self.adapter._page_document(self.src, self.page, ()), "snapshots/private.txt")
+            notice = original_notice(self.src, loc, anc, full, text, self.stored.settings, self.stored.personal, adapter=self.adapter)
+            self.assertIn("not shown: snapshots/private.txt line 1", notice)
+            self.assertNotIn(MAIL, notice)
+
+        resolve = self.fs.resolve_path
+
+        def denied(base: str, rel: str) -> str:
+            if Path(base) == self.page:
+                raise PermissionError
+            return resolve(base, rel)
+
+        with mock.patch.object(self.fs, "resolve_path", side_effect=denied), mock.patch.object(self.fs, "read_text") as read:
+            self.assert_no_metadata_read()
+            read.assert_not_called()
+        self.assertEqual(self.cutting.unread[(self.src.name, "snapshots/private.txt")], NAME_OF_ANOTHER_PLACE)
+
+    @unittest.skipIf(os.name == "nt", "backslash is a path separator")
+    def test_literal_backslash_in_the_target_name_preserves_its_metadata(self) -> None:
+        from kagkit.application.cut_files import cut_snapshots
+        from kagkit.domain.model import Anchor
+
+        target = self.pages / r"a\b.txt"
+        self.page.rename(target)
+        private = "https://shop.example.invalid/private"
+        (self.pages / r"a\b.txt.meta.json").write_text(json.dumps({"url": private}), encoding="utf-8")
+        self.assertEqual(self.fs.rel_posix(str(self.pages), str(target)), target.name)
+        names = [target.name]
+        if hasattr(os, "symlink"):
+            with self.subTest(link="latest.txt"):
+                self.link(self.pages / "latest.txt", target.name)
+                names.append("latest.txt")
+        loc = self.adapter.parse(self.src.location + "#Refund")
+        for name in names:
+            self.assertEqual(self.adapter.document_of(self.src, loc, Anchor("web", {"snapshot": name})), private)
+        cut_snapshots(self.cutting, self.stored, self.src, self.fs, self.folder)
+        self.assertEqual(self.cutting.pieces, [])
+        self.assertEqual(self.cutting.personal, [(self.src.name, private, 1, "email")] * len(names))
+
+
 class ScreenedReadTest(unittest.TestCase):
     def test_web_proof_and_fragment_use_one_read(self) -> None:
         from kagkit.adapters.evidence import web_adapter

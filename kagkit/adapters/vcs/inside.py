@@ -17,16 +17,26 @@ def is_inside(base: Path, path: Path) -> bool:
     return path.resolve().is_relative_to(base.resolve())
 
 
+def _resolves_inside(real: Path, candidate: Path) -> bool:
+    try:
+        return candidate.resolve().is_relative_to(real)
+    except (OSError, RuntimeError):
+        return False
+
+
 def inside(base: Path, paths: Iterable[Path]) -> Iterator[Path]:
     """The paths below the folder `base` that do not lead out of it when links are followed."""
-    real = base.resolve()
+    try:
+        real = base.resolve()
+    except (OSError, RuntimeError):
+        return
     folders: dict[Path, bool] = {}
     left_out: list[str] = []
     for path in paths:
         folder = path.parent
         if folder not in folders:
-            folders[folder] = folder.resolve().is_relative_to(real)
-        if folders[folder] and (not is_link(path) or path.resolve().is_relative_to(real)):
+            folders[folder] = _resolves_inside(real, folder)
+        if folders[folder] and (not is_link(path) or _resolves_inside(real, path)):
             yield path
         elif folders[folder]:
             left_out.append(shown(path.relative_to(base)))

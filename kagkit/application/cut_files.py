@@ -211,63 +211,72 @@ def screened_drift(
     return drift, ""
 
 
+def _read_snapshot_meta(
+    cutting: Cutting, src_name: str, folder: str, path: str, page: str, real_page_path: str, target_page: str,
+    inside_metas: set[str], closed: list[str], fs: WorkspaceFS,
+) -> dict[str, Any] | None:
+    own_meta = path + ".meta.json"
+    target_meta = real_page_path + ".meta.json"
+    if own_meta in inside_metas or fs.lexists(own_meta):
+        meta_path, meta_rel = own_meta, f"{page}.meta.json"
+    elif target_page != page and (target_meta in inside_metas or fs.lexists(target_meta)):
+        meta_path, meta_rel = target_meta, f"{target_page}.meta.json"
+    else:
+        return {}
+    meta_name = f"snapshots/{meta_rel}"
+    if closed_name(meta_rel):
+        closed.append(meta_name)
+        return None
+    inside_meta = fs.resolved_inside(folder, meta_path)
+    if inside_meta is None:
+        cutting.unread[(src_name, meta_name)] = NAME_OF_ANOTHER_PLACE
+        return None
+    if closed_name(inside_meta[1]):
+        closed.append(meta_name)
+        return None
+    if not fs.is_file(meta_path):
+        cutting.unread[(src_name, meta_name)] = FILE_GONE if not fs.exists(meta_path) else "it is not a regular file"
+        return None
+    try:
+        loaded = fs.read_json(meta_path)
+    except (OSError, ValueError) as exc:
+        cutting.unread[(src_name, meta_name)] = why_unreadable(exc)
+        return None
+    if not isinstance(loaded, dict) or ("url" in loaded and (not isinstance(loaded["url"], str) or not loaded["url"].strip())):
+        cutting.unread[(src_name, meta_name)] = "expected a JSON object with a text URL if supplied"
+        return None
+    return loaded
+
+
 def cut_snapshots(cutting: Cutting, stored: StoredPieces, src: Source, fs: WorkspaceFS, kb_dir: str) -> None:
     """The saved web pages under <kb_dir>/snapshots."""
     folder = fs.join_path(kb_dir, "snapshots")
     inside_metas = set(fs.list_files(folder, "*.meta.json"))
-    resolved_folder = fs.resolve_path(folder, ".")
-    folder_prefix = resolved_folder.replace("\\", "/").rstrip("/") + "/"
     closed: list[str] = []
-
-    def rel_inside(relative: str) -> str | None:
-        try:
-            resolved = fs.resolve_path(folder, relative).replace("\\", "/")
-        except OSError:
-            return None
-        return resolved.removeprefix(folder_prefix) if resolved.startswith(folder_prefix) else None
-
-    def closed_file(relative: str) -> bool:
-        target = rel_inside(relative)
-        return bool(closed_name(relative) or (target is not None and closed_name(target)))
-
     for path in fs.list_files(folder, "*.txt") + fs.list_files(folder, "*.md"):
-        page = path.removeprefix(folder).lstrip("/\\").replace("\\", "/")
+        page = fs.rel_posix(folder, path)
         name = f"snapshots/{page}"
-        if closed_file(page):
+        if closed_name(page):
             closed.append(name)
+            continue
+        inside_page = fs.resolved_inside(folder, path)
+        if inside_page is None:
+            cutting.unread[(src.name, name)] = NAME_OF_ANOTHER_PLACE
+            continue
+        real_page_path, target_page = inside_page
+        if closed_name(target_page):
+            closed.append(name)
+            continue
+        if not fs.is_file(path):
+            cutting.unread[(src.name, name)] = FILE_GONE if not fs.exists(path) else "it is not a regular file"
             continue
         try:
             text = fs.read_text(path)
         except (OSError, ValueError) as exc:
             cutting.unread[(src.name, name)] = why_unreadable(exc)
             continue
-        meta_page, meta_path = page, path + ".meta.json"
-        if meta_path not in inside_metas and not fs.lexists(meta_path) and (target_page := rel_inside(page)) and target_page != page:
-            meta_page = target_page
-            meta_path = fs.join_path(folder, *target_page.split("/")) + ".meta.json"
-        meta_name = f"snapshots/{meta_page}.meta.json"
-        meta: dict[str, Any] = {}
-        if meta_path in inside_metas:
-            if closed_file(meta_page + ".meta.json"):
-                closed.append(meta_name)
-                continue
-            try:
-                loaded = fs.read_json(meta_path)
-            except (OSError, ValueError) as exc:
-                cutting.unread[(src.name, meta_name)] = why_unreadable(exc)
-                continue
-            if not isinstance(loaded, dict) or ("url" in loaded and (not isinstance(loaded["url"], str) or not loaded["url"].strip())):
-                cutting.unread[(src.name, meta_name)] = "expected a JSON object with a text URL if supplied"
-                continue
-            meta = loaded
-        elif fs.lexists(meta_path):
-            reason = NAME_OF_ANOTHER_PLACE
-            if rel_inside(meta_page + ".meta.json") is not None:
-                try:
-                    fs.read_json(meta_path)
-                except (OSError, ValueError) as exc:
-                    reason = why_unreadable(exc)
-            cutting.unread[(src.name, meta_name)] = reason
+        meta = _read_snapshot_meta(cutting, src.name, folder, path, page, real_page_path, target_page, inside_metas, closed, fs)
+        if meta is None:
             continue
         url = str(meta.get("url", src.location)).strip()
         if personal := personal_on_page(stored, src.name, name, url, text):
