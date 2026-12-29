@@ -280,6 +280,8 @@ def _look_up(
         return _call(site, None, SEVERAL, java.among)
     target = fallback(file, site)
     if target is None and site.name in read.names and receivers is not None:
+        if isinstance(receivers, PythonReceivers) and (wired := receivers.wired_target(file, site)) is not None:
+            return replace(_call(site, wired), exact=False)
         verdict = receivers.judge(file, site)
         if verdict is not None:
             if verdict.external:
@@ -620,7 +622,7 @@ _NO_SOURCE = Source(name="", kind="", location="")  # for the analyzer on `ast`,
 
 class PythonCallReader(_Reader):
     name = "python-calls"
-    version = "4"
+    version = "5"
     server = "python"
 
     def language(self, rel_path: str) -> str | None:
@@ -657,7 +659,10 @@ class PythonCallReader(_Reader):
         return list(PythonAstAnalyzer(_Given(files)).imports_below(_NO_SOURCE, "", own, folders))
 
     def _receivers(self, read: _Read, files: dict[str, str]) -> Receivers:
-        return PythonReceivers(read.codes, lambda name: ast.parse(files[name]), files)
+        from kagkit.adapters.analyzer.python_ast import _Source
+
+        modules = _Source(_Given(files), _NO_SOURCE, "")
+        return PythonReceivers(read.codes, lambda name: ast.parse(files[name]), files, modules.resolve)
 
 
 class _Given:
