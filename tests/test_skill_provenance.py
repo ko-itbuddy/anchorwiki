@@ -9,6 +9,7 @@ from pathlib import Path
 from unittest import mock
 
 import tests  # noqa: F401
+
 from kagkit.domain import skill_provenance
 from kagkit.domain.layer_rules import check_module_imports
 from kagkit.domain.skill_provenance import RepoStamp, classify_skill
@@ -94,7 +95,8 @@ class TestSkillProvenance(unittest.TestCase):
         with mock.patch.object(skill_share, "installed_plugins", return_value=[("cli", Path("plugin"), "1")]), mock.patch.object(
             skill_share, "LocalFS", side_effect=[self.fs, plugin]
         ):
-            report = self.report(code=1)
+            self.assertTrue(self.report()["ok"])
+            report = self.report("--plugins", code=1)
         missing = [t["name"] for t in report["targets"] if t["status"] == "missing"]
         self.assertEqual(missing, ["ask"])
 

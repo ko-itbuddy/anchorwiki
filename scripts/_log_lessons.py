@@ -48,6 +48,7 @@ from kagkit.domain.lesson_page import (
     not_compared,
     not_read,
     nothing_fits,
+    overflow_index,
     only_proposed,
     open_doubles_line,
     original,
@@ -323,6 +324,37 @@ def _clone_called(name: str, files: Iterable[str]) -> str:
     return next((one for one in (_clone_at_hand(files), _clone_around(Path.cwd())) if one and _name_of(one) == name), FOLDER)
 
 
+def _file_projects(ctx: KBContext, clone: str) -> set[str]:
+    """Projects whose registered lesson files lie in this git clone."""
+    if not clone:
+        return set()
+    found: set[str] = set()
+    for raw in sources_of_lessons(ctx):
+        settings = json.loads(str(raw.get("settings_json") or "{}"))
+        project = str(settings.get("project") or "")
+        if not project:
+            continue
+        source = resolve_source(raw, str(ctx.kb_dir), ctx.fs)
+        if (folder := _clone_around(Path(source.location))) and os.path.samefile(folder, clone):
+            found.add(project)
+    return found
+
+
+def _auto_project(ctx: KBContext) -> str:
+    """A unique registered project for the current clone, or empty when it is unclear."""
+    clone = _clone_around(Path.cwd())
+    if not clone:
+        return ""
+    known = settings_of(ctx)
+    matches = {repo.name for repo in known.repos if _is_the_clone(repo.folder, clone)} | _file_projects(ctx, clone)
+    return next(iter(matches)) if len(matches) == 1 else ""
+
+
+def project_for_question(ctx: KBContext, project: str, all_projects: bool) -> str:
+    """An explicit project, or the unique project of this clone unless all were requested."""
+    return project or ("" if all_projects else _auto_project(ctx))
+
+
 def _to_register(named: str | None, folder: str, name: str, *, gone: bool = False) -> list[str]:
     """The commands. A name belongs to one folder, so one that is gone is taken away first."""
     more = ["--name", name] if name and name != _name_of(folder) else []
@@ -385,7 +417,14 @@ def _for_files(ctx: KBContext, asked: Asked, names: set[str]) -> OwnLog | ApartL
     """Temporary lookups for this request. Never replace an explicit registration, even one that is away."""
     own = settings_of(ctx)
     missing = {name for name in names if name and not own.repo(name)}
-    if not asked.files or not missing:
+    if not missing:
+        return own
+    if not asked.files:
+        clone = _clone_around(Path.cwd())
+        project_matches = _file_projects(ctx, clone)
+        if clone and asked.project in project_matches:
+            common = _clone_around(Path(clone)) or clone
+            return replace(own, repos=(*own.repos, OwnRepo(asked.project, common)))
         return own
     repos = list(own.repos)
     here = _clone_at_hand(asked.files, worktree=True)
@@ -506,6 +545,8 @@ def print_lessons(ctx: KBContext, log_folder: Path, asked: Asked, now: date, *, 
             print(never_shown_line(counts, room, since) if asked.never_shown else fitting_line(counts, room, more) if asked.names_work else listed_line(counts, room))
         for text in texts[:room]:
             print(text)
+        if hidden := overflow_index(chosen, room):
+            print(hidden)
         if asked.every and room:
             print(f"The files of these lessons were not compared; {command(ctx.named, 'lessons', '--id', '<id>')} does that.")
         for said in known.not_read:

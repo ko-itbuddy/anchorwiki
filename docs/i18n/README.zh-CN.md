@@ -10,7 +10,7 @@ AI 智能体每次重置或压缩对话都会忘记昨天的决定，把相似�
 
 ## 60 秒上手 — 自动安装 · 更新 · 干净卸载（Claude Code · Codex · Antigravity）
 
-执行一行安装命令即可同时安装 `anc` CLI，并自动检测本机已初始化的 **Claude Code（`claude`）、Codex CLI（`codex`）、Antigravity（`agy`）**，一次性配置 **14 个技能 · 5 个钩子 · 子代理 · 指令文件**（Codex 首次安装后需在 `/hooks` 中批准一次，然后重启各 AI 工具）。
+执行一行安装命令即可同时安装 `anc` CLI，并自动检测本机已初始化的 **Claude Code（`claude`）、Codex CLI（`codex`）、Antigravity（`agy`）**，一次性配置 **15 个技能 · 5 个钩子 · 子代理 · 指令文件**（Codex 首次安装后需在 `/hooks` 中批准一次，然后重启各 AI 工具）。
 
 ```sh
 # macOS / Linux 自动安装（CLI + Claude Code · Codex · Antigravity 插件·技能·钩子）

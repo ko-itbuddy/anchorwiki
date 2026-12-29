@@ -11,7 +11,7 @@
 | Antigravity (`agy`) | clone: `.agents/` · 플러그인 `.antigravity-plugin/plugin.json` |
 | Gemini CLI | clone: `GEMINI.md` · `.gemini/` · 플러그인 `gemini-extension.json` |
 
-clone 한 폴더에서는 `uv run scripts/project.py`를 한 번 실행하면 공용 스킬 14개와 `contribute`가 로컬에 설치되어 플러그인 없이도 보입니다(관리자 스킬 6개까지 설치하려면 `--maintainer`, 로컬 스킬 사본은 Git이 추적하지 않습니다).
+clone 한 폴더에서는 `uv run scripts/project.py`를 한 번 실행하면 공용 스킬 15개와 `contribute`가 로컬에 설치되어 플러그인 없이도 보입니다(관리자 스킬 6개까지 설치하려면 `--maintainer`, 로컬 스킬 사본은 Git이 추적하지 않습니다).
 
 ### 스킬 출처와 설치 상태 확인
 
@@ -26,7 +26,7 @@ clone 한 폴더에서는 `uv run scripts/project.py`를 한 번 실행하면 �
 
 플러그인에는 프로그램, 스킬, 보호 장치가 모두 들어 있어서 저장소를 따로 clone 하지 않아도 됩니다. 설치하면 어느 폴더에서나 평소 말로 물어볼 수 있습니다. Git과 uv는 있어야 합니다. uv가 없으면 Python 3.11 이상으로 실행합니다. 필요한 패키지가 없으면 멈추고 설치하는 명령(`anc install parsers --yes`)을 알려 줍니다.
 
-가장 빠른 방법은 OS별 한 줄 자동 설치입니다. `anc` CLI 설치와 동시에 감지된 **Claude Code(`claude`), Codex CLI(`codex`), Antigravity(`agy`), 기존 로컬 Gemini CLI 확장**의 플러그인·스킬 14개·훅 5개·서브에이전트·지시문을 한 번에 설정합니다.
+가장 빠른 방법은 OS별 한 줄 자동 설치입니다. `anc` CLI 설치와 동시에 감지된 **Claude Code(`claude`), Codex CLI(`codex`), Antigravity(`agy`), 기존 로컬 Gemini CLI 확장**의 플러그인·스킬 15개·훅 5개·서브에이전트·지시문을 한 번에 설정합니다.
 
 ```bash
 # macOS · Linux 자동 설치
@@ -41,6 +41,16 @@ anc self plugins --yes        # 설치된 AI 도구 플러그인·스킬·훅 �
 anc self update               # CLI + 모든 AI 도구 플러그인·훅·위키 pre-push 훅 통합 업데이트 (비대화형에서도 동기화)
 anc self uninstall --dry-run  # 제거할 항목과 보존될 위키·일지·GitHub 자료 미리 보기 (--all --yes로 깔끔 제거)
 ```
+
+설치 스크립트에서 플러그인 설치·동기화를 건너뛰려면 `ANCHORWIKI_SKIP_PLUGINS=1`을 환경에 설정합니다. CLI만 설치한 뒤 나중에 `anc self plugins --yes`로 동기화할 수 있습니다.
+
+### clone에서 CLI 업데이트
+
+clone으로 실행 중인 `anc self update`는 설치 프로그램을 바꾸지 않습니다. 해당 저장소에서 `git pull`로 코드를 받은 뒤 `uv sync --all-groups`로 환경을 맞추고 `uv run scripts/project.py`를 실행해 스킬 사본을 갱신합니다. 플러그인은 `anc self plugins --yes`로 동기화합니다. `anc check`가 `C4_store_fresh`로 멈추고 KB가 `sqldump-5`라면 `anc build --kb <KB 경로>`를 한 번 실행해 로컬 SQLite 저장소를 새로 만듭니다.
+
+새로 만든 `sqldump-6` KB는 0.8.3에서 열리지 않습니다. `unknown codec adapter: 'sqldump-6'`로 멈춥니다. 공유하는 모든 사용자가 업데이트한 뒤 새 형식을 함께 사용하세요.
+
+운영 KB를 건드리지 않고 연습하려면 신뢰하지 않는 별도 폴더에 저장소와 KB를 복사하고, 복사한 KB 경로를 모든 명령에 `--kb`로 지정합니다. 복사본에만 쓰고, 원본 경로를 가리키는 링크가 없는지 확인합니다. `anc trust`가 필요하다는 안내가 나오면 복사본의 저장소 소유자가 직접 처리합니다.
 
 플러그인만 수동으로 개별 설치할 때는 아래 명령을 씁니다.
 
@@ -65,7 +75,7 @@ gemini extensions install <폴더>
 - 에이전트가 `trust`를 직접 실행하라고 하면, 에이전트가 보여 준 명령을 터미널 창에 붙여 넣으세요. 허락은 사람만 합니다.
 - 처음 쓸 때 필요한 패키지(약 5 MB)를 한 번 내려받습니다. 에이전트가 먼저 물어봅니다.
 - 플러그인을 지우거나 `anc self uninstall`로 깔끔하게 제거해도 위키(KB)·작업 일지(`@work`)·GitHub 저장소 자료는 절대 지워지지 않습니다.
-- Claude Code, Codex CLI, Antigravity, Gemini CLI 네 도구 모두 플러그인 설치·동기화(`anc self plugins`)와 14개 스킬·5개 훅(`SessionStart` 연결 배너, `activity.py` 작업·소요 시간 표시, 스킬·교훈 힌트, 가드, `pre-push` 검사), 그리고 `anc self uninstall` 정리를 검증했습니다. Codex·Gemini CLI는 번들 스테이징 실패 시 fail-closed로 중단하고, 로컬 Gemini 확장은 디렉터리 원자적 교체로 갱신합니다.
+- Claude Code, Codex CLI, Antigravity, Gemini CLI 네 도구 모두 플러그인 설치·동기화(`anc self plugins`)와 15개 스킬·5개 훅(`SessionStart` 연결 배너, `activity.py` 작업·소요 시간 표시, 스킬·교훈 힌트, 가드, `pre-push` 검사), 그리고 `anc self uninstall` 정리를 검증했습니다. Codex·Gemini CLI는 번들 스테이징 실패 시 fail-closed로 중단하고, 로컬 Gemini 확장은 디렉터리 원자적 교체로 갱신합니다.
 
 ## 다른 도구 연결하기
 

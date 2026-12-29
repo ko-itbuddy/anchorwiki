@@ -40,3 +40,10 @@ def note_shown(ids: Collection[str], today: date) -> None:
         return
     with os.fdopen(os.open(file, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600), "a", encoding="utf-8", newline="\n") as out:
         out.write(written(new))
+
+
+def reset_shown() -> None:
+    """Clears this computer's shown-session history so file lessons can appear again."""
+    file = shown_file()
+    if file.exists():
+        file.unlink()
