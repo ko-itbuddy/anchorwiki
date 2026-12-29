@@ -156,9 +156,9 @@ class TestTheHook(unittest.TestCase):
         for agent in skill_hint.EVENTS:
             with self.subTest(agent=agent):
                 self.assertEqual(self.said(prompt, agent=agent, skills=()), "")
-        said = self.said(prompt, skills=("map",))
-        self.assertIn("`map`", said)
-        self.assertNotIn("`log`", said)
+                said = self.said(prompt, agent=agent, skills=("map",))
+                self.assertIn("`map`", said)
+                self.assertNotIn("`log`", said)
 
     def test_only_a_correction_gets_the_line_even_before_log_exists(self) -> None:
         for agent in skill_hint.EVENTS:
