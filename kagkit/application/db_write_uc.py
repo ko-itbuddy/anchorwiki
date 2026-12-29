@@ -31,7 +31,7 @@ from kagkit.domain.qualified_name import types_of
 from kagkit.domain.redaction import Refusal
 from kagkit.domain.relation_values import COLUMN as VALUES
 from kagkit.domain.relation_values import MOVE, VALUES_OF_RELATIONS
-from kagkit.domain.row_hash import confirmed_problems, latest_verdicts, row_key_for_row
+from kagkit.domain.row_hash import compute_row_sha256, confirmed_problems, latest_verdicts, row_key_for_row
 from kagkit.domain.same_value import is_edge_of_items
 from kagkit.domain.signatures import one_per_name
 from kagkit.domain.table_access import (
@@ -441,8 +441,8 @@ class _Merge:
                 if by and by in self.stored and by not in self.drawn:
                     row = {**row, "attrs_json": canonical_json({**attrs_of(row), "state": FILLED, "filled_by": by})}
             elif old is not None:
-                same = table != "edge" or old[1].get(VALUES) == row.get(VALUES)  # a definition alone can change what becomes of a value
-                if same and old[1]["confidence"] == "confirmed" and key not in self.unbacked and self._current(key):
+                if (old[1]["confidence"] == "confirmed" and key not in self.unbacked
+                        and compute_row_sha256(table, old[1], []) == compute_row_sha256(table, row, []) and self._current(key)):
                     continue
                 if old[1]["origin"] != "extract":
                     self.taken.add(key)

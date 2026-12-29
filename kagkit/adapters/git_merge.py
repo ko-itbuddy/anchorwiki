@@ -6,6 +6,7 @@ files of the wiki, all of them or none.
 
 from __future__ import annotations
 
+import json
 import tomllib
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from contextlib import suppress
@@ -29,7 +30,7 @@ from kagkit.domain.faults import ChangedMeanwhile
 from kagkit.domain.model import DUMP_FORMATS, TABLE_ORDER, DumpState, Rows, canonical_json, row_pk_tuple
 from kagkit.domain.personal_data import find_personal
 from kagkit.domain.redaction import mask_values, refuse_rows
-from kagkit.domain.removal import DELETED, PURGED, Deletions
+from kagkit.domain.removal import DELETABLE, DELETED, PURGED, Deletions, Move, _moved_key, follow, in_order, parent_nodes
 from kagkit.domain.row_hash import format_row_key, parse_row_key
 from kagkit.domain.row_merge import GONE, NOTE, OURS, THEIRS, TIME, Joined, Side, name_in, side_of, written
 from kagkit.domain.row_uids import COLUMN as UID
@@ -129,7 +130,7 @@ def parse_take_key(key: str) -> tuple[str, tuple[Any, ...]]:
         if len(parts) != 2 or not parts[1].isascii() or not parts[1].isdigit() or int(parts[1]) < 1:
             raise ValueError(f"invalid evidence key: {key!r}")
         return "evidence", (parts[0], int(parts[1]))
-    if tbl not in ("source", "node", "edge", "chunk"):
+    if tbl not in ("source", *DELETABLE, "chunk"):
         raise ValueError(f"table {tbl!r} is not supported by --take KEY=COMMIT: {key!r}")
     return tbl, parts
 
@@ -378,24 +379,23 @@ def _resolve_torn(kb_dir: Path, raw_torn: list[dict[str, Any]]) -> list[TornRow]
 def _refuse_if_purged(kb_dir: Path, key: str, tbl: str, pk: tuple[Any, ...], cur_del_lines: list[dict[str, Any]]) -> None:
     if not cur_del_lines:
         return
-    dels = Deletions(cur_del_lines, deleted._moves(kb_dir, cur_del_lines))
-    check_keys: list[str] = []
-    if tbl in ("node", "edge"):
-        check_keys.append(key)
-        if tbl == "edge":
-            check_keys.extend((f"node:{pk[0]}", f"node:{pk[2]}"))
-    elif tbl in ("evidence", "deleted_row"):
-        owner = str(pk[0])
-        check_keys.append(owner)
-        try:
-            otbl, opk = parse_row_key(owner)
-            if otbl == "edge":
-                check_keys.extend((f"node:{opk[0]}", f"node:{opk[2]}"))
-        except ValueError:
-            pass
+    if tbl not in (*DELETABLE, "evidence", "deleted_row"):
+        return
+    dels = Deletions(cur_del_lines, deleted._moves(kb_dir, cur_del_lines, include_seen=True))
+    owner = key if tbl in DELETABLE else str(pk[0])
+    # The taken commit can predate a move that all current deletion lines have seen.
+    current = _moved_key(owner, follow(dels.moves, ()))
+    check_keys = list(dict.fromkeys((owner, current)))
+    for name in tuple(check_keys):
+        check_keys.extend(f"node:{node}" for node in parent_nodes(*parse_row_key(name)))
     for ck in check_keys:
         if dels.status(ck) == PURGED:
             raise ValueError(f"{key} was purged ({ck}) and cannot be restored from an older commit")
+
+
+def _line_moved_key(ln: Mapping[str, Any], ordered_moves: Sequence[Move]) -> str:
+    seen = json.loads(str(ln.get("moves") or "[]"))
+    return _moved_key(str(ln["row_key"]), follow(ordered_moves, seen))
 
 
 def _screen_taken_rows(
@@ -405,6 +405,7 @@ def _screen_taken_rows(
     del_lines: Sequence[dict[str, Any]],
     guard: Callable[[Rows, Rows, Any], Any] | None,
     personal: Any,
+    moves: Sequence[Move] = (),
 ) -> list[str]:
     taken_set = {(tbl, pk) for _, tbl, pk, _, _ in resolved_takes if tbl in TABLE_ORDER}
     taken_keys = list(taken_set)
@@ -417,29 +418,42 @@ def _screen_taken_rows(
     _, refused = refuse_rows(after_obj, stored_without, others)
     errs = [r.format() for r in refused]
     patterns = getattr(personal, "patterns", ()) if personal is not None else ()
+    ordered = in_order(moves)
+    to_current = follow(ordered, ())
+
+    def check_personal(key: str, table: str, row: dict[str, Any]) -> None:
+        if personal is not None:
+            for txt in texts_of(table, row):
+                if found := find_personal(txt, patterns):
+                    errs.append(f"{key}: personal data found ({found[0].kind})")
+
     for key, tbl, pk, _, _ in resolved_takes:
-        if tbl == "deleted_row":
-            for ln in del_lines:
-                if str(ln["row_key"]) != pk[0]:
-                    continue
-                for entries in Deletions([ln]).entries.values():
-                    for entry in entries:
-                        c_rows = Rows(entry.content.rows)
-                        c_guard = guard(c_rows, Rows.empty(), ()) if guard is not None else None
-                        errs.extend(r.format() for r in refuse_rows(c_rows, Rows.empty(), c_guard)[1])
-                        if patterns:
-                            for ct, items in entry.content.rows.items():
-                                for item in items:
-                                    for txt in texts_of(ct, item):
-                                        if found := find_personal(txt, patterns):
-                                            errs.append(f"{key}: personal data found ({found[0].kind})")
-        elif patterns:
-            for row in rows_by_table.get(tbl, ()):
-                if row_pk_tuple(tbl, row) != pk:
-                    continue
-                for txt in texts_of(tbl, row):
-                    if found := find_personal(txt, patterns):
-                        errs.append(f"{key}: personal data found ({found[0].kind})")
+        owner = str(pk[0]) if tbl == "deleted_row" else key
+        owner_cur = _moved_key(owner, to_current) if tbl == "deleted_row" or tbl in DELETABLE else owner
+        cur_pk = parse_row_key(owner_cur)[1] if tbl in DELETABLE else pk
+        live = [row for row in rows_by_table.get(tbl, ()) if row_pk_tuple(tbl, row) in (pk, cur_pk)]
+        if tbl != "deleted_row" and (live or tbl not in DELETABLE):
+            for row in live:
+                check_personal(key, tbl, row)
+            continue
+        for ln in del_lines:
+            if _line_moved_key(ln, ordered) != owner_cur:
+                continue
+            for entries in Deletions([ln]).entries.values():
+                for entry in entries:
+                    held_rows = {t: list(items) for t, items in entry.content.rows.items()}
+                    if entry.line.get("reason"):
+                        # Like Deletions.held(), but check every line copied verbatim from the commit.
+                        held_rows.setdefault("node", []).append({
+                            "id": "", "type": "", "label": "", "summary": str(entry.line["reason"]),
+                            "attrs_json": "{}", "origin": "owner", "confidence": "heuristic",
+                        })
+                    content = Rows(held_rows)
+                    others = guard(content, Rows.empty(), ()) if guard is not None else None
+                    errs.extend(r.format() for r in refuse_rows(content, Rows.empty(), others)[1])
+                    for table, items in held_rows.items():
+                        for item in items:
+                            check_personal(key, table, item)
     return list(dict.fromkeys(errs))
 
 
@@ -447,35 +461,38 @@ def _companion_notes(
     kb_dir: Path,
     resolved_takes: Sequence[tuple[str, str, tuple[Any, ...], str, DumpState]],
     rows_by_table: Mapping[str, list[dict[str, Any]]],
-    cur_del_lines: list[dict[str, Any]],
+    del_lines: Sequence[dict[str, Any]],
+    moves: Sequence[Move] | None = None,
 ) -> list[str]:
     notes: list[str] = []
-    dels = Deletions(cur_del_lines, deleted._moves(kb_dir, cur_del_lines)) if cur_del_lines else None
+    resolved_moves = in_order(deleted._moves(kb_dir, del_lines, include_seen=True) if moves is None else moves)
+    dels = Deletions(del_lines, resolved_moves) if del_lines else None
     for key, tbl, _, _, cstate in resolved_takes:
-        if tbl not in ("node", "edge"):
+        if tbl not in DELETABLE:
             continue
-        is_deleted = dels is not None and dels.status(key) == DELETED
-        cur_ev = {canonical_json({k: v for k, v in r.items() if k != "seq"}) for r in rows_by_table.get("evidence", ()) if r.get("row_key") == key}
-        cur_rev = {canonical_json({k: v for k, v in r.items() if k != "round"}) for r in rows_by_table.get("review", ()) if r.get("row_key") == key}
+        cur_key = _moved_key(key, follow(resolved_moves, ()))
+        is_deleted = dels is not None and dels.status(cur_key) == DELETED
+        cur_ev = {canonical_json({k: v for k, v in r.items() if k not in ("row_key", "seq")}) for r in rows_by_table.get("evidence", ()) if r.get("row_key") in (key, cur_key)}
+        cur_rev = {canonical_json({k: v for k, v in r.items() if k not in ("row_key", "round")}) for r in rows_by_table.get("review", ()) if r.get("row_key") in (key, cur_key)}
         miss_ev = sum(
             1 for r in cstate.rows.table("evidence")
-            if r.get("row_key") == key and canonical_json({k: v for k, v in r.items() if k != "seq"}) not in cur_ev
+            if r.get("row_key") in (key, cur_key) and canonical_json({k: v for k, v in r.items() if k not in ("row_key", "seq")}) not in cur_ev
         )
         miss_rev = sum(
             1 for r in cstate.rows.table("review")
-            if r.get("row_key") == key and canonical_json({k: v for k, v in r.items() if k != "round"}) not in cur_rev
+            if r.get("row_key") in (key, cur_key) and canonical_json({k: v for k, v in r.items() if k not in ("row_key", "round")}) not in cur_rev
         )
         if is_deleted:
             notes.append(
                 f"note {key}: --take brings the row and its details; a deletion record still hides it "
                 f"(missing here: {miss_ev} evidence, {miss_rev} review). "
-                f"To restore the rest, run: uv run scripts/restore.py {quoted(key)} --kb {quoted(str(kb_dir))}"
+                f"To restore the rest, run: uv run scripts/restore.py {quoted(cur_key)} --kb {quoted(str(kb_dir))}"
             )
         elif miss_ev or miss_rev:
             notes.append(
                 f"note {key}: --take brings the row and its details only; "
                 f"{miss_ev} evidence and {miss_rev} review row(s) from that commit are not brought back "
-                f"(use --take {quoted(f'evidence:{key}#<seq>=<commit>')} for evidence, or uv run scripts/restore.py {quoted(key)} --kb {quoted(str(kb_dir))} if deleted)"
+                f"(use --take {quoted(f'evidence:{key}#<seq>=<commit>')} for evidence, or uv run scripts/restore.py {quoted(cur_key)} --kb {quoted(str(kb_dir))} if deleted)"
             )
     return notes
 
@@ -489,15 +506,9 @@ def _replace_row_from_commit(
     rows_by_table: dict[str, list[dict[str, Any]]],
     uids_by_table: dict[str, list[int]],
     del_lines: list[dict[str, Any]],
+    moves: Sequence[Move] = (),
 ) -> None:
-    if tbl == "deleted_row":
-        target_rk = pk[0]
-        src_lines = [ln for ln in (cstate.deletions.lines() if cstate.deletions else ()) if str(ln["row_key"]) == target_rk]
-        if not src_lines:
-            raise ValueError(f"commit {sha[:12]} does not hold {key}")
-        del_lines[:] = [ln for ln in del_lines if str(ln["row_key"]) != target_rk] + src_lines
-        return
-    src_rows = [r for r in cstate.rows.table(tbl) if row_pk_tuple(tbl, r) == pk]
+    src_rows = [] if tbl == "deleted_row" else [r for r in cstate.rows.table(tbl) if row_pk_tuple(tbl, r) == pk]
     if src_rows:
         src_row = src_rows[0]
         src_uid = cstate.uids[(tbl, pk)]
@@ -512,18 +523,20 @@ def _replace_row_from_commit(
         rows_by_table[tbl] = keep_r
         uids_by_table[tbl] = keep_u
         return
-    if tbl in ("node", "edge") and cstate.deletions is not None and key in cstate.deletions.entries:
-        src_del = [ln for ln in cstate.deletions.lines() if str(ln["row_key"]) == key]
-        keep_r = []
-        keep_u = []
-        for r, u in zip(rows_by_table[tbl], uids_by_table[tbl], strict=True):
-            if row_pk_tuple(tbl, r) != pk:
-                keep_r.append(r)
-                keep_u.append(u)
-        rows_by_table[tbl] = keep_r
-        uids_by_table[tbl] = keep_u
-        del_lines[:] = [ln for ln in del_lines if str(ln["row_key"]) != key] + src_del
-        return
+    if (tbl == "deleted_row" or tbl in DELETABLE) and cstate.deletions is not None:
+        ordered = in_order(moves)
+        owner = str(pk[0]) if tbl == "deleted_row" else key
+        current = _moved_key(owner, follow(ordered, ()))
+        src_del = [ln for ln in cstate.deletions.lines() if _line_moved_key(ln, ordered) == current]
+        if src_del:
+            if tbl in DELETABLE:
+                cur_pk = parse_row_key(current)[1]
+                kept = [(r, u) for r, u in zip(rows_by_table[tbl], uids_by_table[tbl], strict=True)
+                        if row_pk_tuple(tbl, r) not in (pk, cur_pk)]
+                rows_by_table[tbl] = [r for r, _ in kept]
+                uids_by_table[tbl] = [u for _, u in kept]
+            del_lines[:] = [ln for ln in del_lines if _line_moved_key(ln, ordered) != current] + src_del
+            return
     raise ValueError(f"commit {sha[:12]} does not hold {key}")
 
 
@@ -589,12 +602,13 @@ def plan_commit_takes(
             return {}, [], [], [f"{path_of(tbl)}: row/uid count mismatch; cannot rewrite safely"]
     before_rows = {tbl: list(rows_by_table[tbl]) for tbl in TABLE_ORDER}
     del_lines = list(cur_del_lines)
+    moves = in_order(deleted._moves(kb_dir, (), include_seen=True))
     for key, tbl, pk, sha, cstate in resolved_takes:
-        _replace_row_from_commit(key, tbl, pk, sha, cstate, rows_by_table, uids_by_table, del_lines)
-    screened = _screen_taken_rows(resolved_takes, before_rows, rows_by_table, del_lines, guard, personal)
+        _replace_row_from_commit(key, tbl, pk, sha, cstate, rows_by_table, uids_by_table, del_lines, moves=moves)
+    screened = _screen_taken_rows(resolved_takes, before_rows, rows_by_table, del_lines, guard, personal, moves=moves)
     if screened:
         return {}, [], [], screened
-    notes = _companion_notes(kb_dir, resolved_takes, rows_by_table, cur_del_lines)
+    notes = _companion_notes(kb_dir, resolved_takes, rows_by_table, del_lines, moves=moves)
     emitted = _layout_v6_merge_files(
         sqldump6.encode_tables(
             rows_by_table,

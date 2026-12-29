@@ -8,13 +8,13 @@ Until a word is confirmed, a row that only it leads to says so; a refuted word l
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Collection, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
 from kagkit.application.gateway import apply_gateway_changes
 from kagkit.application.locking import locks_dumps
-from kagkit.application.review_uc import review_and_promote_many, review_items
+from kagkit.application.review_uc import ReviewItem, review_and_promote_many, review_items
 from kagkit.domain.alignment import OWN_WORDS, letter_pairs, squeeze
 from kagkit.domain.derived import is_searchable, row_words
 from kagkit.domain.grouping import hand_problem
@@ -69,27 +69,53 @@ class WordsReview:
     beside: tuple[dict[str, str], ...]  # the other rows that one of the words could mean
 
 
-def waiting_words(rows: Rows, nodes: Collection[str]) -> dict[str, list[dict[str, str]]]:
-    """The everyday words of these rows that nobody has judged yet, as a reviewer gets them; rows without one are left out."""
-    wanted = set(nodes)
+def _pending(rows: Rows) -> Iterator[ReviewItem]:
+    """Row words and keyword decisions, excluding verdicts on the current content."""
     judged = {key: str(review["row_sha256"]) for key, review in latest_verdicts(rows).items()}
     gone = refuted_rows(rows)
-    found: dict[str, list[dict[str, str]]] = {}
     for item in review_items(rows, "term"):
+        if judged.get(item.row_key) == item.row_sha256 or item.row_key in gone:
+            continue
+        if str(item.row["concept"]).startswith(OWN_WORDS) or str(item.row["evidence"]).startswith(("chosen by ", "made by ")):
+            yield item
+
+
+def _word(item: ReviewItem) -> dict[str, str]:
+    return {"row_key": item.row_key, "word": item.row["term"], "row_sha256": item.row_sha256, "reason": item.row["evidence"]}
+
+
+def waiting_words(rows: Rows, nodes: Collection[str]) -> dict[str, list[dict[str, str]]]:
+    """The everyday words of these rows that nobody has judged yet, as a reviewer gets them; rows without one are left out."""
+    return _waiting(rows, nodes, None)
+
+
+def _waiting(
+    rows: Rows, nodes: Collection[str], keywords: dict[str, list[dict[str, str]]] | None,
+) -> dict[str, list[dict[str, str]]]:
+    wanted = set(nodes)
+    found: dict[str, list[dict[str, str]]] = {}
+    for item in _pending(rows):
         concept = str(item.row["concept"])
         node = concept.removeprefix(OWN_WORDS)
-        if concept.startswith(OWN_WORDS) and node in wanted and judged.get(item.row_key) != item.row_sha256 and item.row_key not in gone:
-            found.setdefault(node, []).append({
-                "row_key": item.row_key, "word": item.row["term"], "row_sha256": item.row_sha256, "reason": item.row["evidence"]})
+        if concept.startswith(OWN_WORDS):
+            if node in wanted:
+                found.setdefault(node, []).append(_word(item))
+        elif keywords is not None:
+            keywords.setdefault(concept, []).append(_word(item))
     return found
 
 
 def next_words_review(rows: Rows, pack: Pack, node_id: str = "") -> WordsReview | None:
     """The next row (or this one) with words that nobody has judged yet."""
     nodes = {n["id"]: n for n in rows.table("node") if is_searchable(n, pack)}
-    open_words = waiting_words(rows, [node for node in nodes if node_id in ("", node)])
+    keywords: dict[str, list[dict[str, str]]] = {}
+    open_words = _waiting(rows, [node for node in nodes if node_id in ("", node)], None if node_id else keywords)
     if not open_words:
-        return None
+        if not keywords:
+            return None
+        key = min(keywords)
+        label = rows.by_key("concept")[(key,)]["phrase"]
+        return WordsReview({"id": key, "type": "concept", "label": label, "summary": ""}, tuple(keywords[key]), ())
 
     def shown(node: str) -> dict[str, str]:
         return {k: nodes[node][k] for k in ("id", "type", "label", "summary")}
@@ -203,7 +229,7 @@ def judge_words(codec: DumpCodec, clock: Clock, dump_dir: str, pack: Pack, check
         return ["empty input: a list of verdicts is needed"]
 
     def check_waiting(rows: Rows) -> list[str]:
-        waiting = {i.row_key: i.row_sha256 for i in review_items(rows, "term") if str(i.row["concept"]).startswith(OWN_WORDS)}
+        waiting = {i.row_key: i.row_sha256 for i in _pending(rows)}
         found: list[str] = []
         for v in verdicts:
             if not isinstance(v, dict) or not all(isinstance(v.get(k), str) and v[k].strip() for k in ("row_key", "row_sha256", "verdict", "reason")):

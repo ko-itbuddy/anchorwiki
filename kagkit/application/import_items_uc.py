@@ -323,7 +323,7 @@ class _Import:
 
     def _closed(self, key: str, there: Mapping[str, Any]) -> str:
         """Why no review of a file goes to this stored row; "": one can."""
-        if there["origin"] == "extract" or there["confidence"] == "tool-checked":
+        if there["confidence"] == "tool-checked":
             return "already certain from the code"
         if key in self.reviewed:
             return "it has a review in this wiki already"

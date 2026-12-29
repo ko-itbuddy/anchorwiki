@@ -67,7 +67,6 @@ from scripts._copies import tell_cleared  # noqa: E402
 from scripts._wiring import add_kb_option, closes_snapshots, load_kb_context, make_code_analyzers, make_evidence_adapters, make_vcs_by_kind, named_row, packs_that_know, tell_personal  # noqa: E402
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
     from kagkit.application.gateway import Batch
     from kagkit.ports.rows import Change as Unit
     from kagkit.ports.rows import Look
@@ -123,9 +122,9 @@ def _read_again(ctx: KBContext, source: str) -> None:
         source, ctx.fs, ctx.codec, ctx.clock, ctx.pack, make_vcs_by_kind(ctx.kb_dir), make_evidence_adapters(ctx.kb_dir),
         kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir),
     )
-    print(f"note record source {source!r} was read again, because a place asked for is not in the pieces read last")
+    print(f"note record source {mask_values(source, words=True)!r} was read again, because a place asked for is not in the pieces read last")
     for entry in done.refused:
-        print(f"note record {one_line(entry.format())}")
+        print(f"note record {one_line(mask_values(entry.format(), words=True))}")
     tell_personal(done.personal)
     tell_cleared(ctx, "record", done.gone, done.held)
 
@@ -138,7 +137,7 @@ def _masked_fields(row: dict) -> list[str]:
             continue
         attrs = json.loads(row[name]) if name in JSON_COLUMNS else None
         inner = [f"{name}.{k}" for k, v in mask_tree(attrs).items() if v != attrs[k]] if isinstance(attrs, dict) else []
-        found += [mask_values(n) for n in inner] or [name]
+        found += [mask_values(n, words=True) for n in inner] or [name]
     return found
 
 
@@ -173,10 +172,10 @@ def _show(key: str, kb: str) -> int:
         with ctx.codec.look(str(ctx.dump_dir), table) as seen:
             row = seen.get(table, pk)
     except Exception as exc:  # noqa: BLE001
-        print(f"FAIL record show {exc}", file=sys.stderr)
+        print(f"FAIL record show {mask_values(str(exc), words=True)}", file=sys.stderr)
         return 1
     if row is None:
-        print(f"FAIL record show row not found: {key}", file=sys.stderr)
+        print(f"FAIL record show row not found: {mask_values(key, words=True)}", file=sys.stderr)
         return 1
     if "confidence" in row:
         row = {**row, "confidence": "heuristic"}  # a row is written unconfirmed, and confirmed by a review
@@ -238,7 +237,8 @@ def _deleted_ends(seen: Look | Batch, table: str, row: dict[str, Any]) -> str:
 
 def _with_hints(ctx: KBContext, seen: Look | Batch, error: str, table: str, row: dict[str, Any]) -> str:
     """Why the row was refused, and what helps."""
-    return f"{mask_values(error)}{_deleted_ends(seen, table, row)}{_pack_for(ctx, table, row)}{_relations_for(ctx, seen, table, row)}"
+    hints = _deleted_ends(seen, table, row) + _pack_for(ctx, table, row) + _relations_for(ctx, seen, table, row)
+    return mask_values(error + hints, words=True)
 
 
 def _none_fits(gap_id: str, kb: str, values: list[str], argv: list[str] | None) -> int:
@@ -264,12 +264,13 @@ def _none_fits(gap_id: str, kb: str, values: list[str], argv: list[str] | None) 
             problem = "" if done.ok else done.error
         said = f"ok record none of {len(among)} candidate(s) for {gap_id}"
     except Exception as exc:  # noqa: BLE001
-        problem, said = str(exc) or type(exc).__name__, ""
+        print(f"FAIL record {mask_values(str(exc) or type(exc).__name__, words=True)}", file=sys.stderr)
+        return 1
     if problem:
-        print(f"FAIL record {problem}", file=sys.stderr)
+        print(f"FAIL record {mask_values(problem, words=True)}", file=sys.stderr)
         return 1
     print(said)
-    return 0
+    return _told(ctx, 0)
 
 
 def _unwritable(table: str, row: Any) -> str:
@@ -285,7 +286,7 @@ def _unwritable(table: str, row: Any) -> str:
     try:
         normalize_row(table, row)
     except (ValueError, KeyError, TypeError) as exc:
-        return f"invalid row for {table}: {exc}"
+        return f"invalid row for {table}: {mask_values(str(exc), words=True)}"
     return ""
 
 
@@ -300,11 +301,11 @@ def _line(text: str) -> tuple[str, dict[str, Any], dict[str, Any]]:
     try:
         given = json.loads(text)
     except ValueError as exc:
-        raise ValueError(f"invalid JSON: {exc}") from None
+        raise ValueError(f"invalid JSON: {mask_values(str(exc), words=True)}") from None
     if not isinstance(given, dict):
         raise ValueError("a line must be a JSON object with table and row")
     if unknown := sorted(set(given) - {"table", "row", *_LINE_PARTS}):
-        raise ValueError(f"unknown part: {mask_values(', '.join(unknown))}; there are table, row, {', '.join(_LINE_PARTS)}")
+        raise ValueError(f"unknown part: {mask_values(', '.join(unknown), words=True)}; there are table, row, {', '.join(_LINE_PARTS)}")
     for part, kind in _LINE_PARTS.items():
         if part in given and not isinstance(given[part], kind):
             raise ValueError(f"{part} must be {({list: 'a list', str: 'a text', dict: 'an object'})[kind]}")
@@ -338,7 +339,7 @@ def _unsayable(said: dict[str, str], label: str) -> str:
     for part in ("ask", "alone"):
         if has_control(said[part]):
             return f"{part} holds a line end or another control character; write it on one line"
-        if said[part] != mask_values(said[part]):
+        if said[part] != mask_values(said[part], words=True):
             return f"{part} holds a value that is masked in every output; write it without that value"
     if said["alone"] and not said["ask"]:
         return "alone goes with ask"
@@ -371,7 +372,7 @@ def _add(
     except NotInDocument:
         raise
     except (ValueError, KeyError, TypeError) as exc:
-        raise _Refused(f"invalid --evidence: {exc}") from exc
+        raise _Refused(f"invalid --evidence: {mask_values(str(exc), words=True)}") from exc
     ready = _ready(ctx, batch.rows, table, row, cited, **options)
     older = _older(ctx, batch.rows, table, row, ready)
     done = batch.add(ctx.pack, ctx.check_rows, table, row, ready.evidence, gap_id=ready.gap, found=ready.found, also=ready.also)
@@ -399,17 +400,17 @@ def _say(ctx: KBContext, batch: Batch, node_id: str, said: dict[str, str]) -> No
     for change in changes:
         done = batch.add(ctx.pack, ctx.check_rows, change.table, dict(change.row))
         if not done.ok:
-            raise _Refused(mask_values(done.error))
+            raise _Refused(mask_values(done.error, words=True))
 
 
 def _both_shown(rows: Rows, node_id: str, older: dict[str, list[str]]) -> list[str]:
     def shown(of: str) -> str:
         node = rows.get("node", (of,)) or {}
-        return one_line(mask_values(f"{of}: {node.get('label')} | {node.get('summary')}"))
+        return one_line(mask_values(f"{of}: {node.get('label')} | {node.get('summary')}", words=True))
 
     shared = "; ".join(f"{other} ({', '.join(words)})" for other, words in older.items())
     return [
-        one_line(mask_values(f"{node_id} uses words that an older item has: {shared}. Nothing was written")),
+        one_line(mask_values(f"{node_id} uses words that an older item has: {shared}. Nothing was written", words=True)),
         *(f"  older  {shown(other)}" for other in older),
         f"  this   {shown(node_id)}",
         f"Say which it is. The same thing: --merge-into {quoted(next(iter(older)))} (nothing new is stored; the older item gets "
@@ -447,11 +448,11 @@ def _round(ctx: KBContext, lines: list[Line], write: bool, form: str = "options"
                     applied, notes = _add(ctx, batch, table, row, **options)
             except NotInDocument as exc:
                 done.behind.setdefault(exc.source, number)
-                done.refused[number] = f"invalid --evidence: {exc}"
+                done.refused[number] = f"invalid --evidence: {mask_values(str(exc), words=True)}"
             except _Refused as exc:
                 done.refused[number] = "\n".join(exc.args) or told.getvalue().strip()
             except Exception as exc:  # noqa: BLE001  the line is named, and nothing is written
-                done.refused[number] = mask_values(str(exc))
+                done.refused[number] = mask_values(str(exc), words=True)
             else:
                 done.applied += applied
                 done.notes += [f"note record line {number}: {note}" for note in notes]
@@ -485,14 +486,26 @@ def _written(ctx: KBContext, lines: list[Line], write: bool, form: str = "option
             try:
                 read[source] = _read_for_line(ctx, source, number)
             except ValueError as exc:
-                failed[number], write = f"invalid --evidence: {exc}", False
+                failed[number], write = f"invalid --evidence: {mask_values(str(exc), words=True)}", False
 
 
 def _told(ctx: KBContext, code: int) -> int:
-    """`code`, after what was written without a value has been told."""
+    """Report masking and refresh the search store once per successful write."""
+    from kagkit.application.build_uc import build_kb
+    from scripts._wiring import with_texts_to_build
+
     for line in masked_said(ctx.codec.masked):
-        print(one_line(f"note record {line.strip()}"))
-    return code
+        print(one_line(f"note record {mask_values(line.strip(), words=True)}"))
+    try:
+        ctx = with_texts_to_build(ctx)
+        built = build_kb(ctx.codec, ctx.store, ctx.clock, str(ctx.dump_dir), ctx.pack, personal=ctx.cfg.personal)
+        if built.ok:
+            return code
+        problem = "; ".join(built.errors or ["build failed"])
+    except Exception as exc:  # noqa: BLE001
+        problem = str(exc) or type(exc).__name__
+    print(one_line(f"FAIL record the rows are written, but the store was not built: {mask_values(problem, words=True)}; run build.py"), file=sys.stderr)
+    return 1
 
 
 def _many(kb: str, path: str) -> int:
@@ -513,31 +526,40 @@ def _many(kb: str, path: str) -> int:
         except ValueError as exc:
             refused[number] = str(exc)
     done = _Round()
-    then: Callable[[list[tuple[str, dict[str, str]]]], int] = lambda _: 0
     ctx = None
     if lines:
         try:
             reads = any(o["places"] or o["options"]["gap"] or table in CITES_BY_ITSELF for _, table, _, o in lines)
             ctx = load_kb_context(kb, sources="read" if reads else "skip")
         except Exception as exc:  # noqa: BLE001
-            print(f"FAIL record {exc}", file=sys.stderr)
+            print(f"FAIL record {mask_values(str(exc), words=True)}", file=sys.stderr)
             return 1
-        then = partial(_after, ctx)
         try:
             done = _written(ctx, lines, write=not refused, form="parts")
         except (ValueError, OSError, RuntimeError) as exc:
-            print(f"FAIL record many: nothing was written; {mask_values(str(exc))}", file=sys.stderr)
+            print(f"FAIL record many: nothing was written; {mask_values(str(exc), words=True)}", file=sys.stderr)
             return 1
     if refused := refused | done.refused:
         for number, why in sorted(refused.items()):
-            print(f"FAIL record line {number}: {why}", file=sys.stderr)
+            print(f"FAIL record line {number}: {mask_values(why, words=True)}", file=sys.stderr)
         print(f"FAIL record many: nothing was written; {len(refused)} of {len(texts)} rows were refused", file=sys.stderr)
         return done.code or 1
     print(f"ok record many rows={len(texts)} applied={done.applied}")
     for note in done.notes:
-        print(note)
-    code = then([(normalize_row(table, row)["id"], o["said"]) for _, table, row, o in lines if table == "node"])
-    return code if ctx is None else _told(ctx, code)
+        print(mask_values(note, words=True))
+    if ctx is None:
+        return 0
+    return _finish(ctx, [(normalize_row(table, row)["id"], o["said"]) for _, table, row, o in lines if table == "node"])
+
+
+def _finish(ctx: KBContext, written: list[tuple[str, dict[str, str]]]) -> int:
+    """A failed follow-up must not leave the search store behind the written rows."""
+    try:
+        code = _after(ctx, written)
+    except Exception as exc:  # noqa: BLE001
+        print(f"FAIL record the rows are stored, but follow-up failed: {mask_values(str(exc), words=True)}", file=sys.stderr)
+        code = 1
+    return _told(ctx, code)
 
 
 def _after(ctx: KBContext, written: list[tuple[str, dict[str, str]]]) -> int:
@@ -552,7 +574,7 @@ def _after(ctx: KBContext, written: list[tuple[str, dict[str, str]]]) -> int:
     try:
         return ask_and_keep(ctx, asked, words)
     except Exception as exc:  # noqa: BLE001  the rows are written; what failed is the asking
-        print(f"FAIL record the rows are stored, but their questions were not asked ({type(exc).__name__}): {mask_values(str(exc))}", file=sys.stderr)
+        print(f"FAIL record the rows are stored, but their questions were not asked ({type(exc).__name__}): {mask_values(str(exc), words=True)}", file=sys.stderr)
         return 1
 
 
@@ -570,7 +592,7 @@ def _write_linked(
         if said["ask"]:
             questions_of(ctx).read()  # a file that cannot be read stops the write, not only the asking
     except ValueError as exc:
-        print(f"FAIL record {exc}", file=sys.stderr)
+        print(f"FAIL record {mask_values(str(exc), words=True)}", file=sys.stderr)
         return 2
     node = normalize_row("node", row)
     plain = {"gap": "", "instead_of": [], "keywords": "", "new_keyword": ""}
@@ -581,19 +603,19 @@ def _write_linked(
     try:
         done = _written(ctx, lines, write=True)
     except (ValueError, OSError, RuntimeError) as exc:
-        print(f"FAIL record nothing was written; {mask_values(str(exc))}", file=sys.stderr)
+        print(f"FAIL record nothing was written; {mask_values(str(exc), words=True)}", file=sys.stderr)
         return 1
     if done.refused:
         # Without the row no relation of it stands, so only why the row was refused is said.
         for number, why in sorted({1: done.refused[1]}.items() if 1 in done.refused else done.refused.items()):
-            of = f"the relation {one_line(mask_values(str(lines[number - 1][2].get('rel'))))}: " if number > 1 else ""
-            print(f"FAIL record {of}{why}", file=sys.stderr)
+            of = f"the relation {one_line(mask_values(str(lines[number - 1][2].get('rel')), words=True))}: " if number > 1 else ""
+            print(f"FAIL record {of}{mask_values(why, words=True)}", file=sys.stderr)
         return done.code or 1
     print(f"ok record node applied={done.applied}")
     for note in done.notes:
         head, _, rest = note.partition(": ")
-        print(f"note record {rest}" if head.startswith("note record line ") else note)
-    return _after(ctx, [(node["id"], said)])
+        print(mask_values(f"note record {rest}" if head.startswith("note record line ") else note, words=True))
+    return _finish(ctx, [(node["id"], said)])
 
 
 def _write_merged(
@@ -607,14 +629,14 @@ def _write_merged(
         with ctx.codec.look(str(ctx.dump_dir), "node") as unit:
             there = unit.get("node", (old,))
         if there is None:
-            raise ValueError(f"--merge-into: there is no item {mask_values(one_line(old))}")
+            raise ValueError(f"--merge-into: there is no item {mask_values(one_line(old), words=True)}")
         if problem := _unsayable(said, str(there["label"])):
             raise ValueError(problem)
         if said["ask"]:
             questions_of(ctx).read()
         cited = _cited(ctx, places)
     except (ValueError, KeyError, TypeError) as exc:
-        print(f"FAIL record {exc}", file=sys.stderr)
+        print(f"FAIL record {mask_values(str(exc), words=True)}", file=sys.stderr)
         return 2
     try:
         with ctx.codec.change(str(ctx.dump_dir)) as unit:
@@ -630,13 +652,13 @@ def _write_merged(
                 raise _Refused("; ".join(p.format() for p in problems))
     except _Refused as exc:
         for why in exc.args:
-            print(f"FAIL record {why}", file=sys.stderr)
+            print(f"FAIL record {mask_values(why, words=True)}", file=sys.stderr)
         return 1
     except (ValueError, OSError, RuntimeError) as exc:
-        print(f"FAIL record nothing was written; {mask_values(str(exc))}", file=sys.stderr)
+        print(f"FAIL record nothing was written; {mask_values(str(exc), words=True)}", file=sys.stderr)
         return 1
-    print(one_line(mask_values(f"ok record merged into {old}: {row.get('id')} is not stored; new pieces of evidence: {added}")))
-    return _after(ctx, [(old, said)])
+    print(one_line(mask_values(f"ok record merged into {old}: {row.get('id')} is not stored; new pieces of evidence: {added}", words=True)))
+    return _finish(ctx, [(old, said)])
 
 
 def _cite_also(ctx: KBContext, batch: Batch, node_id: str, cited: list[dict]) -> int:
@@ -650,7 +672,7 @@ def _cite_also(ctx: KBContext, batch: Batch, node_id: str, cited: list[dict]) ->
         if (piece["source"], piece["locator_json"]) in seen:
             continue
         if not (done := batch.add(ctx.pack, ctx.check_rows, "evidence", piece)).ok:
-            raise _Refused(mask_values(done.error))
+            raise _Refused(mask_values(done.error, words=True))
         seq, added = seq + 1, added + 1
     return added
 
@@ -742,7 +764,7 @@ def main(argv: list[str] | None = None) -> int:
         try:
             print("\n".join(_between(load_kb_context(args.kb, sources="skip"), args.between)))
         except Exception as exc:  # noqa: BLE001
-            print(f"FAIL record relations {exc}", file=sys.stderr)
+            print(f"FAIL record relations {mask_values(str(exc), words=True)}", file=sys.stderr)
             return 1
         return 0
     if args.table == "none":
@@ -752,23 +774,23 @@ def main(argv: list[str] | None = None) -> int:
     if args.row_json is None:
         parser.error("--json is required")
     if args.table in ("review", "schema_migration") or args.table not in TABLE_SPECS:
-        print(f"FAIL record {_unwritable(args.table, {})}", file=sys.stderr)
+        print(f"FAIL record {mask_values(_unwritable(args.table, {}), words=True)}", file=sys.stderr)
         return 2
     try:
         row_data = json.loads(args.row_json)
         if not isinstance(row_data, dict):
             raise ValueError("--json must be a JSON object")
     except ValueError as exc:
-        print(f"FAIL record invalid JSON: {exc}", file=sys.stderr)
+        print(f"FAIL record invalid JSON: {mask_values(str(exc), words=True)}", file=sys.stderr)
         return 2
     if problem := _unwritable(args.table, row_data):
-        print(f"FAIL record {problem}", file=sys.stderr)
+        print(f"FAIL record {mask_values(problem, words=True)}", file=sys.stderr)
         return 2
 
     try:
         ctx = load_kb_context(args.kb, sources="read" if args.places or args.gap or args.table in CITES_BY_ITSELF else "skip")
     except Exception as exc:  # noqa: BLE001
-        print(f"FAIL record {exc}", file=sys.stderr)
+        print(f"FAIL record {mask_values(str(exc), words=True)}", file=sys.stderr)
         return 1
 
     options = {"gap": args.gap, "instead_of": args.instead_of, "keywords": args.keywords, "new_keyword": args.new_keyword}
@@ -776,10 +798,10 @@ def main(argv: list[str] | None = None) -> int:
         said = {"say": args.say, "reason": args.reason, "ask": args.ask, "alone": args.alone, "replaces": args.replaces}
         relations = [(rel, "", other) for rel, other in args.to] + [(rel, other, "") for rel, other in args.from_]
         if args.merge_into:
-            return _told(ctx, _write_merged(ctx, row_data, args.merge_into, args.places, said, relations))
+            return _write_merged(ctx, row_data, args.merge_into, args.places, said, relations)
         relations += [("replaces", "", args.replaces)] if args.replaces else []
-        return _told(ctx, _write_linked(ctx, row_data, args.places, {**options, "argv": argv}, said, relations))
-    return _told(ctx, _write(ctx, args.table, row_data, places=args.places, argv=argv, **options))
+        return _write_linked(ctx, row_data, args.places, {**options, "argv": argv}, said, relations)
+    return _write(ctx, args.table, row_data, places=args.places, argv=argv, **options)
 
 
 @dataclass(frozen=True)
@@ -841,9 +863,9 @@ def _keywords(rows: Rows, row: dict[str, Any], keywords: str, new_keyword: str) 
             raise ValueError("--new-keyword must be an object")
         also, problem = given_when_saved(rows, row, keywords, new, limits=Limits())
     except ValueError as exc:
-        raise _Refused(mask_values(str(exc))) from exc
+        raise _Refused(mask_values(str(exc), words=True)) from exc
     if problem:
-        raise _Refused(mask_values(problem))
+        raise _Refused(mask_values(problem, words=True))
     return also
 
 
@@ -872,7 +894,7 @@ def _read_first(ctx: KBContext, rows: Rows, row_data: dict[str, Any], cited: lis
     elif not tool_draws(ctx.pack, src, path, vcs, analyzers):
         why = f"no program has read source {source!r} yet, so a model adds no function or class of it"
         after = f"then send the same row again: no tool draws {path!r}, so it is yours to add"
-    return mask_values(one_line(f"{why}. Nothing was written; keep your row, run {command}{in_powershell(source)}, {after}"))
+    return mask_values(one_line(f"{why}. Nothing was written; keep your row, run {command}{in_powershell(source)}, {after}"), words=True)
 
 
 def _ready(
@@ -902,7 +924,7 @@ def _ready(
     if instead_of:
         replaced, problem = _replaced(ctx, rows, table, row_data, instead_of)
         if problem:
-            raise _Refused(mask_values(problem))
+            raise _Refused(mask_values(problem, words=True))
         found = [*found, *(c for c in replaced if c.row not in [known.row for known in found])]
 
     if claims := cited + ([row_data] if table in CITES_BY_ITSELF else []):
@@ -930,9 +952,9 @@ def _notes(ctx: KBContext, rows: Rows, table: str, row_data: dict[str, Any], rea
 
     notes = []
     if ready.before:
-        notes.append(mask_values(f"{in_words(table, row_data)} was there already and is replaced. Before it said: {ready.before}"))
+        notes.append(mask_values(f"{in_words(table, row_data)} was there already and is replaced. Before it said: {ready.before}", words=True))
     if table == "node" and not ready.also and (lost := words_leading_nowhere(rows, normalize_row("node", row_data), Limits())):
-        notes.append(f"words of the name that lead to no keyword: {mask_values(', '.join(lost))}")
+        notes.append(f"words of the name that lead to no keyword: {mask_values(', '.join(lost), words=True)}")
     if table == "node" and row_data.get("type") in decision_types(ctx.pack):
         notes += [f"{name} looks like an e-mail address; write a role (for example \"product owner\") instead"
                   for name in named_by_mail(attrs_of(normalize_row("node", row_data)))]
@@ -965,7 +987,7 @@ def _copied(ctx: KBContext, rows: Rows, table: str, row_data: dict[str, Any]) ->
         return []
     key = row_key_for_row(table, normalize_row(table, row_data))
     looked = copied_originals(ctx.fs, rows, ctx.pack, str(ctx.kb_dir), partial(in_same_repository, ctx.kb_dir), only=(key,))
-    return [mask_values(line) for line in [*(copy.said() for copy in looked.copies), *looked.not_compared()]]
+    return [mask_values(line, words=True) for line in [*(copy.said() for copy in looked.copies), *looked.not_compared()]]
 
 
 def _is_new(ctx: KBContext, row: dict[str, Any]) -> bool:
@@ -979,14 +1001,14 @@ def _write(ctx: KBContext, table: str, row_data: dict[str, Any], places: list[st
     from kagkit.application.gateway import record_row
 
     if table == "source" and _brings_an_address(ctx, normalize_row("source", row_data)):
-        name = str(row_data["name"])
+        name = mask_values(str(row_data["name"]), words=True)
         print(f"FAIL record {REPOSITORY!r} may not stand in settings_json: it is read from the folder. When the source is registered{in_powershell(name)}: "
               f"uv run scripts/add_source.py {quoted(name)} --address", file=sys.stderr)
         return 2
     try:
         cited = _cited(ctx, places)
     except (ValueError, KeyError, TypeError) as exc:
-        print(f"FAIL record invalid --evidence: {exc}", file=sys.stderr)
+        print(f"FAIL record invalid --evidence: {mask_values(str(exc), words=True)}", file=sys.stderr)
         return 2
     codec, dump_dir = ctx.codec, str(ctx.dump_dir)
     if table == "node" and not options["gap"] and _is_new(ctx, row_data):  # tried first: unlinked, it is not written
@@ -994,10 +1016,10 @@ def _write(ctx: KBContext, table: str, row_data: dict[str, Any], places: list[st
         try:
             tried = _written(ctx, [line], write=False)
         except (ValueError, OSError, RuntimeError) as exc:
-            print(f"FAIL record nothing was written; {mask_values(str(exc))}", file=sys.stderr)
+            print(f"FAIL record nothing was written; {mask_values(str(exc), words=True)}", file=sys.stderr)
             return 1
         if tried.code:  # any other refusal is said below, by the write itself
-            print(f"FAIL record {tried.refused[1]}", file=sys.stderr)
+            print(f"FAIL record {mask_values(tried.refused[1], words=True)}", file=sys.stderr)
             return tried.code
     try:
         with codec.look(dump_dir) as seen:
@@ -1005,15 +1027,15 @@ def _write(ctx: KBContext, table: str, row_data: dict[str, Any], places: list[st
             older = _older(ctx, seen.everything(), table, row_data, ready)
     except _Refused as exc:
         for said in exc.args:
-            print(f"FAIL record {said}", file=sys.stderr)
+            print(f"FAIL record {mask_values(said, words=True)}", file=sys.stderr)
         return exc.code
     for note in older:
-        print(f"note record {note}")
+        print(f"note record {mask_values(note, words=True)}")
     try:
         res = record_row(
             codec, dump_dir, ctx.pack, ctx.check_rows, table, row_data, ready.evidence, gap_id=ready.gap, found=ready.found, also=ready.also)
     except ValueError as exc:  # such as a row that was deleted: the message names restore.py
-        print(f"FAIL record {mask_values(str(exc))}", file=sys.stderr)
+        print(f"FAIL record {mask_values(str(exc), words=True)}", file=sys.stderr)
         return 1
     with codec.look(dump_dir) as seen:
         if not res.ok:
@@ -1021,10 +1043,10 @@ def _write(ctx: KBContext, table: str, row_data: dict[str, Any], places: list[st
             return 1
         print(f"ok record {table} applied={res.applied}")
         for note in _notes(ctx, seen.everything(), table, row_data, ready):
-            print(f"note record {note}")
+            print(f"note record {mask_values(note, words=True)}")
     if table == "node":
-        return _after(ctx, [(normalize_row(table, row_data)["id"], dict.fromkeys(_LINKING, ""))])
-    return 0
+        return _finish(ctx, [(normalize_row(table, row_data)["id"], dict.fromkeys(_LINKING, ""))])
+    return _told(ctx, 0)
 
 
 if __name__ == "__main__":

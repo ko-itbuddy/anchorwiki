@@ -13,7 +13,7 @@ from kagkit.domain.grouping import is_calculated
 from kagkit.domain.links import without_unused
 from kagkit.domain.model import Rows
 from kagkit.domain.pack_schema import Pack
-from kagkit.domain.removal import DELETED, LIVE, PURGED, Deletions, take_out
+from kagkit.domain.removal import DELETABLE, DELETED, LIVE, PURGED, Deletions, take_out
 from kagkit.domain.row_hash import parse_row_key
 from kagkit.domain.row_time import as_text, times_of
 from kagkit.domain.shell_words import in_powershell, quoted
@@ -45,8 +45,8 @@ def _known(keys: Collection[str]) -> tuple[str, ...]:
     if not keys:
         raise ValueError("empty input: no row key was given")
     for key in keys:
-        if parse_row_key(key)[0] not in ("node", "edge"):
-            raise ValueError(f"{key}: only a node or a relation is deleted or restored; what hangs on it goes with it")
+        if parse_row_key(key)[0] not in DELETABLE:
+            raise ValueError(f"{key}: only a node, relation or term is deleted or restored; what hangs on it goes with it")
     return tuple(sorted(set(keys)))
 
 
@@ -157,7 +157,7 @@ def purge_rows(codec: DumpCodec, dump_dir: str, clock: Clock, keys: Collection[s
             known: Deletions = unit.deletions()
             if lost := set(known.lost(rows)) & set(named):
                 raise ValueError(f"only a deletion still holds {min(lost)}: settle it first with restore.py or delete.py")
-            with_it = known.relations_of(key for key in named if known.status(key) == DELETED)
+            with_it = known.dependents_of(key for key in named if known.status(key) == DELETED)
             taken = [e for key in {*named, *with_it} if known.status(key) != PURGED for e in known.entries.get(key, ())]
             held = {*with_it, *(k for e in taken for k in e.content.keys())}
             notes = tuple(f"{key}: the row itself stays, only the text of its earlier deletions goes" for key in named if known.status(key) == LIVE)
