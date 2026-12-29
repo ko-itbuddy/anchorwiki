@@ -46,6 +46,7 @@ from kagkit.application.hygiene_uc import baseline_entries, find_duplicate_locat
 from kagkit.application.missing_text_uc import missing_in  # noqa: E402
 from kagkit.application.update_uc import not_begun, why_unread  # noqa: E402
 from kagkit.application.sources import own_sources, resolve_source  # noqa: E402
+from kagkit.application.unstored_docs_uc import notice, unstored_docs  # noqa: E402
 from kagkit.domain.checks import pack_valid  # noqa: E402
 from kagkit.domain.lesson_files import LESSONS  # noqa: E402
 from kagkit.domain.model import Rows, local_columns  # noqa: E402
@@ -213,7 +214,7 @@ def print_checks(ctx: KBContext, results: Collection[CheckResult], *, offline: b
         print(f"REFUSED {one_line(mask_values(f'dumps/{place} {key}: {reason}{hint}'))}")
     if missing:
         print(f"WARN {missing.sentence(str(ctx.kb_dir))}")
-    if len(copies := database_copies(ctx.kb_dir)) > 3:
+    if copies := database_copies(ctx.kb_dir):
         size = sum(path.stat().st_size for path in copies) / 1_000_000
         print(f"WARN {len(copies)} older copies of the database, {size:.1f} MB, lie in {ctx.kb_dir} and hold text of the wiki as it was "
               "(kb.db-legacy-*, kb.db-recovery-*): delete them when nothing is missing")
@@ -235,6 +236,9 @@ def print_checks(ctx: KBContext, results: Collection[CheckResult], *, offline: b
         tail = f": {', '.join(own_names)}" if own_names else ""
         print(f"WARN --offline: skipped source checks ({len(own_names)} source(s) unchecked{tail})")
     else:
+        if message := notice(unstored_docs(ctx.fs, ctx.codec, ctx.pack, make_vcs_by_kind(ctx.kb_dir),
+                                           str(ctx.kb_dir), str(ctx.dump_dir), ctx.cfg.personal, ctx.unseen())):
+            print(f"WARN {message}")
         _print_copies(ctx, rows)
         _print_not_in_git(ctx, rows)
         for said in notes_of_check(ctx, rows, deleted):

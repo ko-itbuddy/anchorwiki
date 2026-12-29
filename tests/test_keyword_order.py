@@ -260,6 +260,7 @@ class CommandTest(unittest.TestCase):
         name: str = "my-notes",
         kb_id: str = "",
         kb_dir: Path | None = None,
+        expected: int = 0,
     ) -> tuple[dict, str]:
         self.held = _Held(rows or _rows(
             {"pay.py": ["settle_chargeback", "drop_coupon"], "desk.py": ["open_chargeback", "show_coupon", "add_parcel", "send_parcel"]},
@@ -275,7 +276,7 @@ class CommandTest(unittest.TestCase):
         )
         out, err = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-            self.assertEqual(words_script._keywords(ctx, SimpleNamespace(ask=True, answers="", decisions=False)), 0)
+            self.assertEqual(words_script._keywords(ctx, SimpleNamespace(ask=True, answers="", decisions=False)), expected)
         self.assertNotIn(KEY, out.getvalue() + err.getvalue())
         return json.loads(out.getvalue()), err.getvalue()
 
@@ -383,7 +384,7 @@ class CommandTest(unittest.TestCase):
     def test_when_jev_fails_the_words_are_left_for_the_assistant(self) -> None:
         self._on()
         with _StandIn(status=401):
-            said, told = self._ask()
+            said, told = self._ask(expected=1)
         self.assertEqual(len(said["questions"]), 2)
         self.assertIn("words: program 1, Jev 0, left 2", told)
         self.assertIn("401", told)

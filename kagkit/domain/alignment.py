@@ -189,12 +189,36 @@ def _ends(tokens: list[Token], at: int, rest: str, whole: str) -> Iterator[tuple
             yield from _ends(tokens, at + 1, rest[len(form) :], whole)
 
 
+def term_review_keys(rows: Rows) -> list[str]:
+    keys = {f"term:{t['term']}|{t['concept']}" for t in rows.table("term")}
+    keys.update(f"term:{w}|{c['key']}" for c in rows.table("concept")
+                for w in (c["phrase"].lower(), c["key"].lower(), c["key"].lower().replace("_", " ")))
+    return sorted(keys)
+
+
+def _refuted_names(rows: Rows) -> set[tuple[str, str]]:
+    latest: dict[str, tuple[int, str]] = {}
+    for review in rows.table("review"):
+        key = str(review["row_key"])
+        if key.startswith("term:") and (number := int(review["round"])) > latest.get(key, (-1, ""))[0]:
+            latest[key] = number, review["verdict"]
+    blocked: set[tuple[str, str]] = set()
+    for key, (_, verdict) in latest.items():
+        word, sep, concept = key[5:].rpartition("|")
+        if sep and verdict == "refuted":
+            blocked.update((name, concept) for name in (word.lower(), squeeze(word)) if name)
+            if word.lower() == concept.lower():
+                blocked.add((squeeze(word.replace("_", " ")), concept))
+    return blocked
+
+
 def names_of_concepts(rows: Rows) -> set[tuple[str, str]]:
     """(name as `squeeze` writes it, concept) for all that `find_named` can find."""
+    blocked = _refuted_names(rows)
     said = [(phrase, str(c["key"])) for c in rows.table("concept") if not c["key"].startswith(OWN_WORDS) and c["key"] != NOTHING
             for phrase in (str(c["phrase"]), str(c["key"]).replace("_", " "))]
     said += [(str(t["term"]), str(t["concept"])) for t in rows.table("term") if t["concept"] != NOTHING]
-    return {(name, concept) for phrase, concept in said if (name := squeeze(phrase))}
+    return {(name, concept) for phrase, concept in said if (name := squeeze(phrase)) and (name, concept) not in blocked}
 
 
 def may_be_named(question: str, longest: int) -> set[str]:
@@ -480,6 +504,7 @@ def expand(question: str, rows: Rows, term_rules: TermRules | None = None) -> Ex
     result = Expansion(tokenize_question(question))
     if not result.typed:
         return result
+    blocked = _refuted_names(rows)
     phrases: dict[str, set[str]] = defaultdict(set)
     words_of: dict[str, set[str]] = defaultdict(set)
     own_words: dict[bool, dict[str, set[str]]] = {True: defaultdict(set), False: defaultdict(set)}  # reviewed?
@@ -487,11 +512,11 @@ def expand(question: str, rows: Rows, term_rules: TermRules | None = None) -> Ex
         if row["key"].startswith(OWN_WORDS) or row["key"] == NOTHING:
             continue  # the words of a single row are looked for in a pass of their own
         for phrase in (str(row["phrase"]), str(row["key"]).replace("_", " ")):
-            if phrase.strip():
+            if phrase.strip() and (squeeze(phrase), row["key"]) not in blocked:
                 phrases[phrase.lower().strip()].add(row["key"])
                 words_of[row["key"]].add(phrase.lower().strip())
     for term in rows.table("term"):
-        if term["concept"] == NOTHING:
+        if term["concept"] == NOTHING or (squeeze(term["term"]), term["concept"]) in blocked or (term["term"].lower(), term["concept"]) in blocked:
             continue
         if term["concept"].startswith(OWN_WORDS):
             own_words[term["confidence"] == "confirmed"][term["term"].lower()].add(term["concept"])

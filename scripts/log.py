@@ -386,13 +386,13 @@ class _Done:
     seen: Mapping[str, list[int]]  # the days as they were read
 
 
-def _index(ctx: KBContext, *, write_ids: bool = False, may_be_empty: bool = False) -> _Done:
+def _index(ctx: KBContext, *, assign_missing_ids: bool = True, write_ids: bool = False, may_be_empty: bool = False) -> _Done:
     before = states(_folder(ctx))
     days = index_log(
         ctx.fs, ctx.codec, ctx.pack, ctx.check_rows, make_vcs_by_kind(ctx.kb_dir), make_evidence_adapters(ctx.kb_dir),
         kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir), new_id=new_line_id,
         look_up=lambda lines, known: look_up(lines, _clones(ctx), known), today=_today(ctx).isoformat(),
-        write_ids=write_ids, may_be_empty=may_be_empty)
+        assign_missing_ids=assign_missing_ids, write_ids=write_ids, may_be_empty=may_be_empty)
     return _index_lessons(ctx, days, {} if days.refused else before)
 
 
@@ -606,18 +606,17 @@ def _refuse_personal(ctx: KBContext, doc: str, texts: list[str]) -> None:
 
 def _find_from_now_on(ctx: KBContext, nodes: list[str], where: str) -> str:
     """Indexes what was just written, so that the next question finds it. Returns what is told of that, and of other lines."""
-    try:
-        indexed = _index(ctx, may_be_empty=True)
-    except NeedsIdWrite as exc:
-        return (f", not found before {_command(ctx.named, 'index', '--write-ids')}: that writes an id behind {many(exc.lines, 'older line')} in {many(exc.files, 'file')}, "
-                "so look first whether another program reads them")
+    indexed = _index(ctx, may_be_empty=True, assign_missing_ids=False)
     if indexed.sync_error:
         raise CannotIndex(_sync_fail(ctx, indexed.sync_error))
     done = indexed.days
     if not _stored(ctx, nodes):
         raise CannotIndex(f"it stands in {where} and is not found yet: {'; '.join((*done.refused, *indexed.lessons.refused)) or 'see'} {_command(ctx.named, 'index')}")
     left = len(done.wrong) + len(done.unread)
-    return FOUND + (f"; {left} other line(s) of the log are left out, see {_command(ctx.named, 'index')}" if left else "")
+    more = FOUND + (f"; {left} other line(s) of the log are left out, see {_command(ctx.named, 'index')}" if left else "")
+    if done.unnumbered:
+        more += f"; {done.unnumbered} unnumbered line(s) left untouched, see {_command(ctx.named, 'index', '--write-ids')}"
+    return more
 
 
 def _sync_fail(ctx: KBContext, sync_error: str) -> str:
@@ -711,7 +710,7 @@ def _learn_in_a_day(ctx: KBContext, kb: str, line: Line, doc: str) -> int:
 
 
 def _say_nothing_stored(ctx: KBContext, there: SaidAlready) -> int:
-    if sync_error := _index(ctx, may_be_empty=True).sync_error:  # it may have been written by hand and be in no row yet
+    if sync_error := _index(ctx, may_be_empty=True, assign_missing_ids=False).sync_error:  # it may have been written by hand and be in no row yet
         raise CannotIndex(_sync_fail(ctx, sync_error))
     out = "" if _stored(ctx, [there.line.node]) else ", and it was taken out or cannot be read"
     print(f"ok log learn: nothing stored, {there}{out}: {shown(there.line.said, 300)}")

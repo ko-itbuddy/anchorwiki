@@ -388,7 +388,15 @@ def main(argv: list[str] | None = None) -> int:
         print(f"ok review add {args.row_key} verdict={args.verdict}")
         if args.verdict == "refuted":
             with ctx.codec.look(str(ctx.dump_dir)) as unit:
-                siblings = same_origin_siblings(unit.everything(), args.row_key)
+                rows = unit.everything()
+                siblings = same_origin_siblings(rows, args.row_key)
+                word, _, concept = args.row_key.removeprefix("term:").rpartition("|")
+                if args.row_key.startswith("term:") and any(
+                    c["key"] == concept and c["phrase"].lower() == word.lower() for c in rows.table("concept")
+                ):
+                    data = json.dumps({"key": concept, "phrase": "<new>", "confidence": "heuristic"}, ensure_ascii=False)
+                    print(as_commands_for(ROOT, f"Replace the phrase{in_powershell(data, args.kb)}: "
+                                          f"uv run scripts/record.py concept --json {quoted(data)} --kb {quoted(args.kb)}"))
             if siblings:
                 print(f"siblings (same origin/type): {', '.join(siblings)}")
         if args.verdict == "pass" and told_of_sessions(ctx.codec, str(ctx.dump_dir), args.row_key) == ONE_SESSION:  # there is still time to hand it to another

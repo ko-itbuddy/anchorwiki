@@ -15,7 +15,7 @@ from kagkit.adapters.store.read_models import (
     CHUNK, CHUNK_FTS, CHUNK_FTS_KEY, DOCUMENT_LETTERS, NODE, NODE_FTS, NODE_FTS_KEY, SAID_FTS,
     WORD_PAIR, cols, stored_columns,
 )
-from kagkit.domain.alignment import KOREAN_PARTICLES, OWN_WORDS, may_be_named
+from kagkit.domain.alignment import KOREAN_PARTICLES, OWN_WORDS, may_be_named, term_review_keys
 from kagkit.domain.derived import chunk_title, node_id_tokens
 from kagkit.domain.model import Rows
 
@@ -203,6 +203,7 @@ class ByName(Opened):
             sorted_reached = sorted(uid_to_key.values())
             for table, key in (("term", "concept"), ("node_concept", "concept")):
                 rows.set_table(table, dicts_in_cached(conn, table, stored_columns(table), key, sorted_reached))
+            rows.set_table("review", dicts_in_cached(conn, "review", stored_columns("review"), "row_key", term_review_keys(rows)))
         return rows
 
     def under_names(self, names: Collection[str]) -> list[dict[str, Any]]:

@@ -26,6 +26,7 @@ from kagkit.adapters.vcs.questions import open_questions, refusal  # noqa: E402
 from kagkit.adapters.vcs.trust import Question  # noqa: E402
 from kagkit.application.config_uc import explain_kag_config, load_effective_kag_config  # noqa: E402
 from kagkit.application.sources import source_place  # noqa: E402
+from kagkit.application.unstored_docs_uc import safe_label, unstored_docs  # noqa: E402
 from kagkit.application.sync_uc import plan_sync_kb, sync_kb  # noqa: E402
 from kagkit.domain.redaction import holds_value  # noqa: E402
 from kagkit.domain import shell_words  # noqa: E402
@@ -116,11 +117,22 @@ def _run_once(args: argparse.Namespace) -> int:
         auto_refresh=bool(sync_cfg["auto_refresh_on_drift"]),
         auto_rebuild=bool(sync_cfg["rebuild_on_drift"]),
     )
-    tell_personal(res.personal)
+    def safe(value: str) -> str:
+        return safe_label(value, ctx.cfg.personal)
+
+    personal = [(safe(src), safe(doc), line, kind) for src, doc, line, kind in res.personal]
+    tell_personal(personal)
     tell_cleared(ctx, "sync")
     away, unseen = ctx.away(), ctx.unseen()
     for name, reason in unseen.items():
         print(f"WARN {ctx.not_checked(name, reason, away.get(name, ''))}", file=sys.stderr)
+    excluded = unstored_docs(ctx.fs, ctx.codec, ctx.pack, make_vcs_by_kind(ctx.kb_dir),
+                             str(ctx.kb_dir), str(ctx.dump_dir), ctx.cfg.personal, unseen)
+    excluded.extend((src, doc, kind) for src, doc, _, kind in personal)
+    for refusal_row in res.refused:
+        if not refusal_row.kept and refusal_row.table == "chunk":
+            path, _, line = refusal_row.where.rpartition(":")
+            excluded.append((safe(refusal_row.source), safe(path if line.isdigit() else refusal_row.where), "secret_value"))
     payload = {
         "ok": res.ok,
         "mode": res.mode,
@@ -132,10 +144,10 @@ def _run_once(args: argparse.Namespace) -> int:
         "store_fingerprint": res.store_fingerprint,
         "synced_at": res.synced_at,
         "errors": res.errors,
-        "refused": [r.format() for r in res.refused],
+        "refused": [safe(r.format()) for r in res.refused],
         "not_stored": [
             {"source": source, "document": document, "kind": kind}
-            for source, document, kind in dict.fromkeys((source, document, kind) for source, document, _, kind in res.personal)
+            for source, document, kind in dict.fromkeys(excluded)
         ],
         "not_checked": [{"source": name, "reason": reason} for name, reason in unseen.items()],
     }

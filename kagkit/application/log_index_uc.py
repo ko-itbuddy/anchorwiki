@@ -75,6 +75,8 @@ class Indexed:
     alike: tuple[str, ...] = ()  # projects whose names differ only in letter case
     kept: tuple[str, ...] = ()  # ties that a line does not say any more, but that were reviewed
 
+    unnumbered: int = 0
+
     @property
     def whole(self) -> bool:
         return not (self.wrong or self.unread or self.refused)
@@ -262,6 +264,7 @@ def index_log(
     new_id: Callable[[], str],
     look_up: LookUp | None = None,
     today: str = "",
+    assign_missing_ids: bool = True,
     write_ids: bool = False,
     may_be_empty: bool = False,
 ) -> Indexed:
@@ -272,7 +275,7 @@ def index_log(
     with codec.look(dump_dir) as seen:  # git is asked for much here: the change opens after it
         updated, found = _indexed(
             fs, codec, pack, check_rows, vcs_by_kind, evidence_adapters, seen.everything(), seen.deletions().keys(),
-            kb_dir=kb_dir, new_id=new_id, look_up=look_up, today=today, write_ids=write_ids, may_be_empty=may_be_empty)
+            kb_dir=kb_dir, new_id=new_id, look_up=look_up, today=today, assign_missing_ids=assign_missing_ids, write_ids=write_ids, may_be_empty=may_be_empty)
         mark = seen.mark()
     with codec.change(dump_dir) as unit:
         unit.become(updated, of=mark)
@@ -293,6 +296,7 @@ def _indexed(
     new_id: Callable[[], str],
     look_up: LookUp | None,
     today: str,
+    assign_missing_ids: bool = True,
     write_ids: bool = False,
     may_be_empty: bool = False,
 ) -> tuple[Rows, Indexed]:
@@ -315,11 +319,15 @@ def _indexed(
     days, lines, wrong = read()
     missing = [line for line in lines if not line.line_id]
     missing_docs = tuple(sorted({line.doc for line in missing}))
-    # The few lines with an id may be those that `add` and `learn` have just written into an older log.
-    if not write_ids and not in_kb and len(missing) * 2 > len(lines) and (len(missing_docs) >= 2 or len(missing) >= FIRST_BULK_LINES):
+    bulk = len(missing) * 2 > len(lines) and (len(missing_docs) >= 2 or len(missing) >= FIRST_BULK_LINES)
+    if assign_missing_ids and not write_ids and missing and (in_kb or bulk):
         raise NeedsIdWrite(len(missing_docs), len(missing), missing_docs)
-    taken = ({i.rpartition(".")[2] for i in in_kb} | {x.line_id for day in days for x in day.lines} | {i for day in days for i in day.left_out}) - {""}
-    new_ids = _give_ids(fs, folder, log.texts, lines, taken, new_id)
+    new_ids: list[tuple[str, int, str]] = []
+    if assign_missing_ids and missing:
+        taken = ({i.rpartition(".")[2] for i in in_kb} | {x.line_id for day in days for x in day.lines} | {i for day in days for i in day.left_out}) - {""}
+        new_ids = _give_ids(fs, folder, log.texts, lines, taken, new_id)
+    elif not assign_missing_ids:
+        lines = [line for line in lines if line.line_id]
     if new_ids:
         days, lines, wrong = read()
 
@@ -359,11 +367,13 @@ def _indexed(
     left = take_out(updated, deleted)[0] if deleted and written else updated
 
     in_file = {f"log.{doc[:10]}.{i}" for doc, day in zip(docs, days, strict=True) for i in (*day.left_out, *(x.line_id for x in day.lines))}
-    unread = tuple(f"log.{doc[:10]}." for doc in log.unread)
+    uncertain = set(log.unread) | (set() if assign_missing_ids else set(missing_docs))
+    unread = tuple(f"log.{doc[:10]}." for doc in uncertain)
     names: dict[str, set[str]] = {}
     for line in lines:
         names.setdefault(line.project.casefold(), set()).add(line.project)
     return updated, Indexed(
+        unnumbered=0 if assign_missing_ids else len(missing),
         alike=tuple(sorted(", ".join(sorted(same)) for same in names.values() if len(same) > 1)),
         lines=len(lines), rows=sum(left.get(one.table, row_pk_tuple(one.table, one.row)) is not None for one in written), removed=len(unsaid), wrong=tuple(wrong), unread=tuple(log.unread), skipped=tuple(log.skipped),
         new_ids=tuple(new_ids), gone=tuple(sorted(i for i in in_kb - in_file if not i.startswith(unread))),

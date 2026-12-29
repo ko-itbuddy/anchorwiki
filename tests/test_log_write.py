@@ -439,17 +439,19 @@ class TestAdd(LogThere):
         for given in (("add", "done", "[shop] 고침 ^a1", "--day", DAY), ("learn", "짧았다", "먼저 시험한다", "--project", "shop", "--when", "x")):
             with self.subTest(given[0]):
                 out = self.run_as(0, *given)
-                self.assertIn("not found before", out)
-                self.assertIn("--write-ids: that writes an id behind 30 older lines in 1 file", out)
+                self.assertIn("found from now on", out)
+                self.assertIn("30 unnumbered line(s) left untouched", out)
+                self.assertIn("--write-ids", out)
         self.run_as(4, "index")
         self.assertTrue(self.day.read_text(encoding="utf-8").startswith(text))
-        self.assertEqual(self.grades(), {})
+        self.assertEqual(len(self.grades()), 2)
         self.run_as(0, "index", "--write-ids")
         self.assertEqual(len(self.grades()), 32)
 
     def test_what_somebody_writes_meanwhile_stays(self) -> None:
         self.day.write_text("## 한 일\n- [shop] 하나 ^a1\n", encoding="utf-8")
-        real, times = LocalFS.exchange_bytes, []
+        real = LocalFS.exchange_bytes
+        times: list[int] = []
 
         def slow(fs: LocalFS, path: str, before: bytes, after: bytes) -> bool:
             if not times:
@@ -462,7 +464,8 @@ class TestAdd(LogThere):
         self.assertEqual(self.day.read_text(encoding="utf-8"), "## 한 일\n- [shop] 하나 ^a1\n- [shop] 그 사이 ^a2\n- [shop] 셋 (by: agent) ^a3\n")
 
     def test_a_day_that_somebody_begins_meanwhile_stays(self) -> None:
-        real, times = LocalFS.create_private, []
+        real = LocalFS.create_private
+        times: list[int] = []
 
         def slow(fs: LocalFS, path: str, data: bytes) -> bool:
             if not times:
@@ -535,6 +538,7 @@ class TestConfirm(LogThere):
         out = self.run_as(0, "confirm", "t1", typed="t1\n")
         self.assertIn("다듬음", out)
         node = self.rows().get("node", (f"log.{DAY}.t1",))
+        assert node is not None
         self.assertEqual((node["confidence"], json.loads(node["attrs_json"])["status"]), ("confirmed", "ended"))
 
     def test_an_id_that_is_not_there_or_needs_nothing(self) -> None:
