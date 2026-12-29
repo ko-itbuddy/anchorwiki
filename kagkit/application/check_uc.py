@@ -352,6 +352,11 @@ def _sources_indexed(
     found = missing + behind
     counts = f"open gaps={n_gaps}" + (f", read without a language server={len(parsed)}" if parsed else "")
     detail = "; ".join([*found[:5], fix]) if found else f"{len(statuses)} ({counts})"
+    for status in statuses:
+        if status.open_gaps:
+            detail += f"; {status.source}: " + ", ".join(f"{reason}={n}" for reason, n in sorted(status.open_gaps.items()))
+        if status.excluded:
+            detail += f"; {status.source} excluded: " + ", ".join(f"{kind}={len(at)}" for kind, at in sorted(status.excluded.items()))
     look = [f"kb.toml [own_reader] names {name!r}, which is no registered code source" for name in sorted(own_reader.keys() - {s.source for s in statuses} - set(waived))]
     look += [f"source {name!r} was not looked at" for name in waived]
     look += [f"{s.source}: AnchorWiki can read {s.left_out} of its files, and [own_reader] leaves them out" for s in statuses if s.left_out]

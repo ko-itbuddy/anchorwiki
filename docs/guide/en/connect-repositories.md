@@ -129,6 +129,10 @@ Access without a visible SQL text (JPA, for example) leaves an open place (`valu
 
 ## 4. See what was not linked
 
+For a group of waiting sites the map lists the remaining files and lines below the first location. Use `--gap <id>` instead of `--gaps` for one entry. With `--gaps --json`, look in `places` for all locations. Redraw older maps with `--full` to recover missing locations.
+
+C15 in `check` shows gaps and exclusions by source and reason. Use `map --status` to see where forms and library calls were excluded. A reader that only reads HTML forms needs no `[fallback_ok]` reason.
+
 ```bash
 uv run scripts/map.py --kb ../team-wiki/kb --gaps
 ```

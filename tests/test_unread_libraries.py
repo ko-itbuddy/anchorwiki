@@ -146,6 +146,7 @@ class MapTest(unittest.TestCase):
             out = self.run_it(draw, *args)
             for place in expected:
                 self.assertIn(place, out)
+        self.assertIn("form=1", self.run_it(draw, "--status"))
 
     def test_incomplete_callers(self) -> None:
         from scripts import answer, extract

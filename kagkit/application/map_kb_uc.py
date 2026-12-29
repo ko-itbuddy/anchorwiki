@@ -24,7 +24,7 @@ from kagkit.domain.code_files import NOT_READ, language_without_reader
 from kagkit.domain.code_facts import USES_COMPONENT, FileFacts, RefFact
 from kagkit.domain.code_map import (
     CallKey, CodeMap, CodePlace, MapCall, MapGap, MapLink, MapRoute, MapScreen, MapUse, OpenCall, SourceIndex,
-    is_test_file,
+    exclusion_entries, is_test_file,
 )
 from kagkit.domain.libraries import Libraries
 from kagkit.domain.model import Rows, Source, canonical_json
@@ -282,7 +282,7 @@ class _Translator:
 
     def _method(self, name: str, side: str, seen: bool) -> str:
         ways: set[str] = set()
-        for reader in (r for r in self.readers if r.side == side):
+        for reader in (r for r in self.readers if r.side == side and r.servers):
             states = {u.state for u in self.uses[name] if u.language in reader.servers}
             ways |= {"server" if state == "used" else "parse" for state in states}
             if not states and self.found.read_by.get(name, {}).get(reader.name) and self._found_any(name, reader):
@@ -700,6 +700,13 @@ class _Translator:
             return None
         return frozenset(f.path for files in self.found.facts[name].values() for f in files if not f.error)
 
+    def _index_inputs(self, name: str) -> dict[str, str]:
+        facts = self.found.facts.get(name, {})
+        places = list(self.found.excluded.get(name, ()))
+        places.extend(("receiver", f.path, line) for files in facts.values() for f in files for line in f.receiver_lines)
+        given = {k: v for k, v in self.inputs.get(name, {}).items() if k != _CALLS or name in self.found.facts}
+        return given | exclusion_entries(places)
+
     def translate(self) -> Translated:
         for name, facts in self.found.declared.items():  # first: routes and requests are named by these
             self._define(name, facts, self.declared)
@@ -719,7 +726,7 @@ class _Translator:
                 methods=self.methods[name],
                 called=self._called_files(name),
                 unaccounted=self.inside[name].unaccounted if name in self.inside else None,
-                inputs={k: v for k, v in self.inputs.get(name, {}).items() if k != _CALLS or name in self.found.facts},
+                inputs=self._index_inputs(name),
             )
             for name in read
         )
@@ -795,7 +802,7 @@ def _inputs(
     }
     routes = digest(tools((r.name, r.version, r.servers) for r in readers), dict(trees), config, *([] if holds_schedules(pack) else ["no schedules"]),
                     *([scan.version] if scan else []), *([[program.name, program.version]] if program else []))
-    calls = [tools((r.name, r.version, (r.server,)) for r in callers), *([] if holds_components(pack) else ["no components"]),
+    calls = ["receiver locations", tools((r.name, r.version, (r.server,)) for r in callers), *([] if holds_components(pack) else ["no components"]),
              *(["signatures"] if stores(pack) else [])]
 
     def of_submodules(name: str) -> list[object]:

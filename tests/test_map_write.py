@@ -13,6 +13,7 @@ from contextlib import redirect_stderr, redirect_stdout
 from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import TypedDict, Unpack
 
 ROOT = Path(__file__).resolve().parents[1]
 for folder in (ROOT, ROOT / "tests"):
@@ -20,7 +21,7 @@ for folder in (ROOT, ROOT / "tests"):
         sys.path.insert(0, str(folder))
 
 import tests  # noqa: E402, F401 - settings of its own
-from built_once import copy_of  # noqa: E402
+from tests.built_once import copy_of  # noqa: E402
 from kagkit.adapters.clock import FixedClock  # noqa: E402
 from tests.living_codec import WikiCodec  # noqa: E402
 from kagkit.adapters.fs import LocalFS  # noqa: E402
@@ -107,7 +108,17 @@ def _sources_and_kb(template: Path) -> None:
         assert done.ok, done.error
 
 
+class MapParts(TypedDict, total=False):
+    routes: tuple[MapRoute, ...]
+    links: tuple[MapLink, ...]
+    gaps: tuple[MapGap, ...]
+    uses: tuple[MapUse, ...]
+    defined: dict[tuple[str, str], tuple[CodePlace, ...]]
+
+
 class MapCase(unittest.TestCase):
+    template: Path
+
     @classmethod
     def setUpClass(cls) -> None:
         cls.template = Path(cls.enterClassContext(tempfile.TemporaryDirectory()))
@@ -136,11 +147,14 @@ class MapCase(unittest.TestCase):
         adapter = make_evidence_adapters(self.kb)["code"]
         return write_map(self.fs, self.codec, PACK, faults_of, self.vcs, adapter, found, kb_dir=str(self.kb), dump_dir=self.dumps)
 
-    def write(self, indexed: tuple[str, ...] = ("web", "api"), **parts: tuple):
+    def write(self, indexed: tuple[str, ...] = ("web", "api"), **parts: Unpack[MapParts]):
         return self.write_found(CodeMap(self.index(*indexed), **parts))
 
-    def draw(self, **parts: tuple):
-        done = self.write(**{"routes": (ONE, CART), "links": (LINK,), "gaps": (DYNAMIC,), **parts})
+    def draw(self, **parts: Unpack[MapParts]):
+        parts.setdefault("routes", (ONE, CART))
+        parts.setdefault("links", (LINK,))
+        parts.setdefault("gaps", (DYNAMIC,))
+        done = self.write(**parts)
         self.assertTrue(done.ok, done.errors)
         return done
 
@@ -301,6 +315,7 @@ class TestQueues(MapCase):
 
     def test_two_sources_meet_only_at_the_same_owner(self) -> None:
         cart = CART.handler
+        assert cart is not None
         sends, takes = self.use("publishes", LOAD_ANY, 5, "api"), self.use("consumes", cart, 5, "api")
         self.draw(uses=(sends, takes))
         queue = "queue.api/orders.made"
@@ -490,7 +505,7 @@ class TestChecks(MapCase):
         self.assertIn("web: not indexed", red.detail)
         self.draw()
         green = self.check("C15")
-        self.assertEqual((green.ok, green.detail), (True, "2 (open gaps=1)"))
+        self.assertEqual((green.ok, green.detail), (True, "2 (open gaps=1); web: url-dynamic=1"))
         commit(self.root / "web", {"src/more.ts": "export const x = 1;\n"})
         behind = self.check("C15")
         self.assertTrue(behind.ok)

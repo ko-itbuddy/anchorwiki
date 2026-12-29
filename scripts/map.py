@@ -418,6 +418,10 @@ def print_status(ctx: KBContext) -> int:
             f" | read by {' '.join(f'{k}@{v}' for k, v in s.analyzers.items()) or 'none'}"
             f" | links {s.links} | calls {s.calls}{f' | components {s.components}' if s.components else ''} | drawn by {_pairs(s.drawn_by)} | open gaps {_pairs(s.open_gaps)}"
         ))
+        for kind, places in sorted(s.excluded.items()):
+            print(told(one_line(f"  excluded {kind}={len(places)}")))
+            for place in sorted(places):
+                print(told(one_line(f"    {s.source}:{place}")))
         if s.not_read:
             print(_other_languages(list(s.not_read), s.not_read))
         if s.parsed:

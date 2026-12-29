@@ -65,6 +65,7 @@ class RouteMap:
     not_started: set[tuple[str, str]] = field(default_factory=set)  # (repo, language): only earlier answers were used
     reused: dict[str, list[str]] = field(default_factory=dict)  # repo -> readers whose last reading still holds
     libraries: dict[str, Libraries] = field(default_factory=dict)  # repo -> what it uses that no reader reads
+    excluded: dict[str, list[tuple[str, str, int]]] = field(default_factory=dict)
     programs: dict[str, ProgramRead] = field(default_factory=dict)  # repo -> what a program that is not ours read of it
     left: dict[str, frozenset[str] | None] = field(default_factory=dict)  # repo with rows of it -> files it did not look at; None: all
 
@@ -237,6 +238,7 @@ def _read_routes(
     result.prefixes += read.prefixes
     result.screens += read.screens
     result.nameless += read.nameless
+    result.excluded.setdefault(repo, []).extend(read.excluded)
     lost = {u.file for u in read.unread}
     code = sorted(f for f in wanted if f not in lost and not str(reader.language(f)).endswith("-config"))
     result.read_by.setdefault(repo, {})[reader.name] = len(code)

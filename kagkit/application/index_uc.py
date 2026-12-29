@@ -10,6 +10,7 @@ from typing import Any
 
 from kagkit.application.sources import own_sources, resolve_source
 from kagkit.domain.code_files import map_reads, without_reader
+from kagkit.domain.code_map import excluded_places
 from kagkit.domain.index_type import INDEX
 from kagkit.domain.model import TOOL_CHECKED, Rows, Source, SourceUnreachableError, canonical_json
 from kagkit.domain.node_id import new_id
@@ -69,7 +70,11 @@ def index_row(
         analyzers = {**_pairs(old["analyzers"], "@"), **analyzers}
         coverage = {**_pairs(old["coverage"], "="), **coverage}
         methods = {**_pairs(old.get("methods", ""), "="), **methods}
-        inputs = {**_pairs(old.get("inputs", ""), "="), **inputs}
+        prior = index_inputs(old)
+        if "map" in inputs:
+            prior = {k: v for k, v in prior.items() if not k.startswith("excluded.") or
+                     (k.startswith("excluded.receiver.") and "calls" not in inputs)}
+        inputs = {**prior, **inputs}
     else:
         coverage = {**dict.fromkeys(_pairs(old.get("coverage", ""), "="), STALE), **coverage}
     attrs = {
@@ -165,6 +170,7 @@ class SourceStatus:
     calls: int = 0  # relations inside the source
     components: int = 0  # relations from a part of the source to a component that it shows
     open_gaps: dict[str, int] = field(default_factory=dict)  # reason -> rows; uncertain calls are counted one by one
+    excluded: dict[str, list[str]] = field(default_factory=dict)
     drawn_by: dict[str, int] = field(default_factory=dict)  # tool | model | person -> relations
     unreviewed: int = 0  # relations of a model or a person that did not pass review (yet)
     error: str = ""  # the tip could not be read
@@ -327,6 +333,7 @@ def _state_now(raw: Mapping[str, Any], index: Mapping[str, Any], vcs: VersionCon
         analyzers=_pairs(index.get("analyzers", ""), "@"),
         coverage={kind: "partial" if not_read and state == "full" and kind != "ddl" else state for kind, state in _pairs(index.get("coverage", ""), "=").items()},
         methods=_pairs(index.get("methods", ""), "="),
+        excluded=excluded_places(index_inputs(index)),
         error=error,
         mixed=tuple(mixed),
         not_read=not_read,
