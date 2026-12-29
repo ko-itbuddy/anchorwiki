@@ -860,7 +860,7 @@ class _Page:
     @staticmethod
     def version_of(ev: EvidencePin) -> str:
         if ev.drift_status == "superseded":
-            return f"{_code(ev.version)} [superseded -> {_code(ev.superseded_by)}]"
+            return f"{_code(ev.version)} [superseded -> {_code(ev.superseded_by)}]" if ev.superseded_by else f"{_code(ev.version)} [superseded]"
         return f"{_code(ev.version)} [{ev.drift_status}]" if ev.drift_status in NOT_CURRENT else _code(ev.version)
 
     def pinned(self, fact: CitedFact) -> str:

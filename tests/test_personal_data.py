@@ -871,6 +871,7 @@ class OriginalIdentityTest(unittest.TestCase):
         from kagkit.application.cut_files import StoredPieces, screened_drift
         from kagkit.application.view_uc import View, _Inspection, warnings_of_rows
         from kagkit.application.wiki_reads import Wiki
+        from kagkit.domain.answer_schema import EvidencePin, _Page
         from kagkit.domain.model import DriftStatus, Rows, Source
         from kagkit.domain.personal_data import Settings
 
@@ -903,6 +904,9 @@ class OriginalIdentityTest(unittest.TestCase):
             warnings = warnings_of_rows((), {}, {"node:x": {"1": view.superseded[("node:x", 1)]}}, ["node:x"])
             self.assertIn(" (새 인용 가림)", warnings[0])
             self.assertNotIn("->", warnings[0])
+            pin = EvidencePin("docs", "law", "환불규정 제1조", version="v1", drift_status="superseded", superseded_by="")
+            self.assertEqual(_Page.version_of(pin), "v1 [superseded]")
+            self.assertEqual(_Page.version_of(replace(pin, superseded_by="v2")), "v1 [superseded -> v2]")
             wiki = Wiki(store, pack, sources, adapters, mock.Mock(), {}, (), None, {})
             self.assertEqual(wiki.citation(ev), adapter.format(loc, anc))
             self.assertFalse(wiki.is_in_force("x"))
