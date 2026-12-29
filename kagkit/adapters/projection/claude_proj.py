@@ -6,14 +6,12 @@ import json
 import tomllib
 
 from kagkit.adapters.projection._frontmatter import (
+    CloneProjection,
     READERS,
     diff_trees,
-    is_skill_ignored,
     model_key,
-    normalize_skill_frontmatter,
     parse_frontmatter,
     parse_models_toml_text,
-    parse_skillignore,
 )
 from kagkit.adapters.projection._hook_command import activity_command, guard_command, hint_command, session_command
 
@@ -31,13 +29,13 @@ def agent_head(rel: str, meta: dict[str, str], models: dict[str, str]) -> str:
     return f"---\nname: {name}\ndescription: {meta.get('description', '')}\ntools: {tools}\n{model_line}{omit_line}---\n\n"
 
 
-class ClaudeProjection:
+class ClaudeProjection(CloneProjection):
     agent = "claude"
 
     def render(self, agent_src: dict[str, str]) -> dict[str, str]:
         out: dict[str, str] = {}
         models = parse_models_toml_text(agent_src.get("models.toml", ""))["claude"]
-        ignored = parse_skillignore(agent_src.get(".skillignore", ""))
+        out.update(self.local_skills(agent_src, ".claude"))
         off: dict[str, str] = tomllib.loads(agent_src.get("skill_overrides.toml", "")).get("claude", {})
 
         if "instructions.md" in agent_src:
@@ -48,19 +46,11 @@ class ClaudeProjection:
             )
 
         for rel, content in sorted(agent_src.items()):
-            if rel.startswith(("skills/", "contributor/")) and rel.endswith("/SKILL.md"):
-                skill_name = rel.split("/")[1]
-                if is_skill_ignored(skill_name, ignored):
-                    continue
-                out[f".claude/skills/{skill_name}/SKILL.md"] = normalize_skill_frontmatter(content)
-            elif rel.startswith("maintainer/") and rel.endswith("/SKILL.md"):
-                # For work on this repository: not in the plugin bundles, and out of every user's context. One with
-                # `disable-model-invocation` stays so; the others a contributor turns on with /skills, for themselves.
+            if rel.startswith("maintainer/") and rel.endswith("/skill.src.md"):
                 text = content.replace("\r\n", "\n")
-                out[f".claude/skills/{rel.removeprefix('maintainer/')}"] = text
                 if "\ndisable-model-invocation: true\n" not in text.split("\n---\n")[0] + "\n" and rel.split("/")[1] not in off:
                     raise ValueError(f"agent-src/{rel} is offered to every user: name it in agent-src/skill_overrides.toml")
-            elif rel.startswith("agents/") and rel.endswith(".md"):
+            if rel.startswith("agents/") and rel.endswith(".md"):
                 meta, body = parse_frontmatter(content)
                 out[f".claude/{rel}"] = f"{agent_head(rel, meta, models)}{body}\n"
 

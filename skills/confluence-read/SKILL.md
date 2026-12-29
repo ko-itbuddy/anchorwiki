@@ -1,6 +1,6 @@
 ---
 name: confluence-read
-description: Sync Confluence pages. "컨플루언스 가져와", "confluence page".
+description: Sync Confluence pages. "confluence page".
 ---
 
 **`anc` below is short for `sh "<folder of this SKILL.md>/../../scripts/anc"`**, on Windows for `& "<folder of this SKILL.md>\..\..\scripts\anc.cmd"`. Write the whole path out each time; it works from every folder, so stay where you are. Give the whole path to an agent that you start, too.
@@ -27,7 +27,7 @@ A `WARN connect ... not taken` line names what was not read: tell the user.
    anc connect confluence status '<url-or-id>' --kb <dir> --source '<src>' --unit-id '<id>'
    ```
    Skip syncing when `status` is `"unchanged"`.
-3. Sync page HTML -> standard template (`개요` / `결정 및 규칙` / `연관 코드·화면`), mandatory `origin_url`, labels -> `keywords`, and attached images -> external cache (`<= 4096px`):
+3. Sync page HTML -> standard template (`Overview` / `Decisions & Rules` / `Related code and screens`), mandatory `origin_url`, labels -> `keywords`, and attached images -> external cache (`<= 4096px`):
    ```bash
    anc connect confluence sync '<url-or-id>' --kb <dir> --source '<src>'
    ```

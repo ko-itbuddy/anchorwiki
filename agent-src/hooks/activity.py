@@ -256,12 +256,12 @@ def _in_a_clone(folder: str) -> bool:
     return any((place / "agent-src" / "hooks" / "activity.py").is_file() for place in (here, *here.parents))
 
 
-def _is_maintainer_clone(folder: str) -> bool:
+def _maintainer_skills(folder: str, agent: str) -> Path | None:
     here = Path(folder)
-    return any(
-        (place / "agent-src" / "contributor").is_dir() and (place / "agent-src" / "hooks" / "activity.py").is_file()
-        for place in (here, *here.parents)
-    )
+    for place in (here, *here.parents):
+        if (place / "agent-src/contributor").is_dir() and (place / "agent-src/hooks/activity.py").is_file():
+            return place / (".agents" if agent in ("codex", "agy") else f".{agent}") / "skills"
+    return None
 
 
 def _maintainer_reminder(agent: str, data: Mapping[str, Any]) -> str:
@@ -270,7 +270,8 @@ def _maintainer_reminder(agent: str, data: Mapping[str, Any]) -> str:
     if name not in _SHELL_TOOLS:
         return ""
     cwd = str(inp.get("Cwd") or inp.get("cwd") or data.get("cwd") or Path.cwd())
-    if not _is_maintainer_clone(cwd):
+    skills = _maintainer_skills(cwd, agent)
+    if skills is None:
         return ""
     cmd = str(inp.get("command") or inp.get("CommandLine") or "")
     tokens = _tokens(cmd)
@@ -279,16 +280,16 @@ def _maintainer_reminder(agent: str, data: Mapping[str, Any]) -> str:
     lowered = [_basename(t) for t in tokens]
     for idx, base in enumerate(lowered):
         nxt = lowered[idx + 1] if idx + 1 < len(lowered) else ""
-        if base == "git" and nxt in ("commit", "merge"):
+        if base == "git" and nxt in ("commit", "merge") and (skills / "who-does-what/SKILL.md").is_file():
             return (
                 "AnchorWiki (clone): check hexagonal imports, dead code, `scripts/project.py --check`, "
                 "and linked GitHub issues / Project #7 (`who-does-what`)."
             )
-        if base == "gh" and nxt in ("pr", "issue"):
+        if base == "gh" and nxt in ("pr", "issue") and (skills / "who-does-what/SKILL.md").is_file():
             return (
                 "AnchorWiki (clone): keep Project #7 (`AnchorWiki 현황판`) status and milestone aligned (`who-does-what`)."
             )
-        if base == "check_release.py":
+        if base == "check_release.py" and all((skills / name / "SKILL.md").is_file() for name in ("release", "publish")):
             return (
                 "AnchorWiki (clone): verify all `release`/`publish` gate records before tagging or publishing."
             )

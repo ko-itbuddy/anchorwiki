@@ -72,7 +72,7 @@ class SkillExamplesTest(PeersCase):
         return kb
 
     def rule(self, pack_name: str) -> dict:
-        skill = text_of("skills/record/SKILL.md")
+        skill = text_of("skills/record/skill.src.md")
         row = next(o for o in objects(skill) if o.get("type") == "policy_rule")
         row |= {"id": "rule.refund", "label": "refund", "summary": "A refund takes seven days."}
         if pack_name == "code-repo":
@@ -92,7 +92,7 @@ class SkillExamplesTest(PeersCase):
             if any(t.get("writer") != "tool" for t in tomllib.loads(types.read_text(encoding="utf-8"))["types"].values()):
                 by_hand.add(types.parent.name)
         self.assertEqual(set(RULE_TYPES), by_hand)
-        states = [o for o in objects(text_of("skills/record/SKILL.md")) if "state" in o]
+        states = [o for o in objects(text_of("skills/record/skill.src.md")) if "state" in o]
         self.assertEqual([o["state"] for o in states], ["open", "valid"])
         for pack_name in RULE_TYPES:
             with self.subTest(pack=pack_name):
@@ -113,7 +113,7 @@ class SkillExamplesTest(PeersCase):
     def test_the_rows_of_words(self) -> None:
         kb = self.wiki("policy-docs")
         self.record(kb, "node", self.rule("policy-docs"), "--evidence", "docs:refund.md:Refund")
-        rows = {table: json.loads(text) for table, text in re.findall(r"- `(\w+)`: `(\{.*\})`", text_of("skills/build-terms/SKILL.md"))}
+        rows = {table: json.loads(text) for table, text in re.findall(r"- `(\w+)`: `(\{.*\})`", text_of("skills/build-terms/skill.src.md"))}
         self.assertEqual(set(rows), {"concept", "term", "node_concept", "concept_rel"})
         self.record(kb, "concept", rows["concept"] | {"key": "money", "phrase": "money"})
         said = {"<key>": "refund", "<word>": "refund", "<other word>": "money back", "<id>": "rule.refund", "<place>": "docs:refund.md"}
@@ -149,7 +149,7 @@ class SkillExamplesTest(PeersCase):
         made = self.tmp / "tea"
         self.ok(pack, "new", "tea", "--dest", str(made))
         self.ok(pack, "lint", str(made))
-        lines = re.findall(r"^   \d\. `uv run scripts/(\w+)\.py ([^`]*)`", text_of("skills/new-pack/SKILL.md"), re.M)
+        lines = re.findall(r"^   \d\. `uv run scripts/(\w+)\.py ([^`]*)`", text_of("skills/new-pack/skill.src.md"), re.M)
         self.assertEqual([name for name, _ in lines], ["init", "add_source", "update", "check", "eval"])
         subprocess.run(["git", "-C", str(self.tmp), "add", "."], check=True)
         subprocess.run(["git", "-C", str(self.tmp), "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "a pack"], check=True)

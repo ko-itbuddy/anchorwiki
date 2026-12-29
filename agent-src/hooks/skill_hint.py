@@ -1,7 +1,7 @@
 """Prompt hook for Claude Code, Codex CLI and Gemini CLI: name the skill that fits the user's words.
 
 Reads the hook JSON on stdin, looks the prompt up in `agent-src/triggers.toml` and prints one
-line of context naming at most one skill. A second line, only for a user who has a work log, says that
+line of context naming at most one skill. A second line, only when the log skill is available, says that
 the message looks like a correction, so that a lesson is stored at once; the hook itself writes nothing.
 It never blocks: any failure ends in exit 0 and no output.
 `scripts/project.py` registers it for each of them, in the clone and in the plugin (`--plugin`).
@@ -93,20 +93,22 @@ def in_a_clone(folder: str) -> bool:
 
 _CLONE_SKILL_WORDS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("who-does-what", ("현황판", "이슈", "마일스톤", "프로젝트 보드", "project #7", "project board", "milestone", "issue")),
+    ("plan-release", ("plan a release", "릴리스 계획", "릴리즈 계획")),
+    ("newcomer-trial", ("newcomer trial", "신규 사용자 시험")),
     ("release", ("릴리즈", "릴리스", "release note", "release gate", "tag v", "배포")),
     ("publish", ("푸시 감사", "공개 점검", "security_audit", "check_release", "publish")),
     ("change", ("헥사곤", "죽은 코드", "데드 코드", "아키텍처", "dead code", "hexagonal")),
-    ("contribute", ("pr 올", "pr 열", "ready_for_pr", "open pr", "submit pr", "기여")),
+    ("contribute", ("pr 올", "pr 열", "ready_for_pr", "open pr", "open a pr", "submit pr", "기여")),
 )
 
 
-def pick_clone_skill(prompt: str) -> str | None:
-    """Pure-string hint for contributor/maintainer skills inside an AnchorWiki source clone."""
+def pick_clone_skill(prompt: str, skills_dir: Path) -> str | None:
+    """Return the first matching contributor or maintainer skill installed for this CLI."""
     text = prompt.strip().lower()
     if not text or text.startswith("/") or len(text) > MAX_PROMPT:
         return None
     for skill, words in _CLONE_SKILL_WORDS:
-        if any(word in text for word in words):
+        if any(word in text for word in words) and (skills_dir / skill / "SKILL.md").is_file():
             return skill
     return None
 
@@ -123,7 +125,7 @@ def render(
     hints = [f"AnchorWiki: if this message is about the knowledge base or its sources, use the `{skill}` skill{whose}."] if skill else []
     if clone_skill:
         hints.append(
-            f"AnchorWiki (clone): use the `{clone_skill}` skill in `agent-src/maintainer/` or `agent-src/contributor/`."
+            f"AnchorWiki (clone): use the `{clone_skill}` skill installed in this clone."
         )
     if corrects:
         hints.append(f"AnchorWiki: if this message corrects your work, store the lesson now, unasked: `log` skill{whose}, \"Learn at once\".")
@@ -174,9 +176,16 @@ def main(argv: list[str] | None = None) -> int:
         disabled = disabled_skills()
         skill = pick_skill(prompt, load_table(), disabled)
         clone_skill = None
-        if skill is None and not args.plugin and (AGENT_SRC / "contributor").is_dir():
-            clone_skill = pick_clone_skill(prompt)
-        corrects = looks_like_a_correction(prompt) and not any(fnmatch("log", pattern) for pattern in disabled)
+        log_ok = args.plugin
+        if not args.plugin:
+            folder = ".agents" if args.agent in ("codex", "agy") else f".{args.agent}"
+            skills_dir = AGENT_SRC.parent / folder / "skills"
+            log_ok = (skills_dir / "log" / "SKILL.md").is_file()
+            if skill and not (skills_dir / skill / "SKILL.md").is_file():
+                skill = None
+            if skill is None and (AGENT_SRC / "contributor").is_dir():
+                clone_skill = pick_clone_skill(prompt, skills_dir)
+        corrects = log_ok and looks_like_a_correction(prompt) and not any(fnmatch("log", pattern) for pattern in disabled)
         if skill or clone_skill or corrects or activity_lines:
             sys.stdout.buffer.write((render(args.agent, skill, args.plugin, corrects, activity_lines, clone_skill) + "\n").encode("utf-8"))
     except Exception:  # noqa: BLE001 - a hint must never stop the user's message

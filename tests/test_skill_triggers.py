@@ -7,6 +7,7 @@ import json
 import re
 import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -27,22 +28,50 @@ skill_hint = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(skill_hint)
 
 
-def _run(agent: str, raw: bytes) -> tuple[int, str]:
-    done = subprocess.run([sys.executable, str(HOOK), "--agent", agent], input=raw, capture_output=True)
-    return done.returncode, done.stdout.decode("utf-8")
-
-
 class TestSkillTriggers(unittest.TestCase):
     def setUp(self) -> None:
         self.table = skill_hint.load_table()
 
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+        self.hook = self.root / "agent-src/hooks/skill_hint.py"
+        self.hook.parent.mkdir(parents=True)
+        self.hook.write_bytes(HOOK.read_bytes())
+        (self.root / "agent-src/contributor").mkdir()
+        (self.root / "agent-src/triggers.toml").write_bytes((HOOK.parent.parent / "triggers.toml").read_bytes())
+
+    def run_hook(self, agent: str, raw: bytes) -> tuple[int, str]:
+        done = subprocess.run([sys.executable, str(self.hook), "--agent", agent], input=raw, capture_output=True)
+        return done.returncode, done.stdout.decode("utf-8")
+
+    def install(self, folder: str, name: str) -> None:
+        path = self.root / folder / "skills" / name / "SKILL.md"
+        path.parent.mkdir(parents=True)
+        path.touch()
+
+    def test_unprojected_clone_does_not_advertise_a_public_skill(self) -> None:
+        raw = json.dumps({"prompt": "지도 채워 줘"}).encode()
+        command = [sys.executable, str(self.hook), "--agent", "codex"]
+        self.assertEqual(subprocess.check_output(command, input=raw), b"")
+        self.install(".agents", "map")
+        self.assertIn(b"`map`", subprocess.check_output(command, input=raw))
+
+    def test_uninstalled_maintainer_skill_cannot_hide_contribute(self) -> None:
+        self.install(".claude", "contribute")
+        for prompt in ("I want to open PR for issue 12", "이슈 12번 기여해서 PR 올리고 싶어", "open PR for issue 500", "I want to open a PR for issue 12."):
+            with self.subTest(prompt=prompt):
+                raw = json.dumps({"prompt": prompt}).encode()
+                out = subprocess.check_output([sys.executable, str(self.hook)], input=raw)
+                self.assertIn(b"`contribute`", out)
+
     def test_table_and_descriptions_hold_the_same_phrases(self) -> None:
-        skills = {p.parent.name: p for p in (ROOT / "agent-src/skills").glob("*/SKILL.md")}
+        skills = {p.parent.name: p for p in (ROOT / "agent-src/skills").glob("*/skill.src.md")}
         self.assertEqual(set(self.table), set(skills))
         for name, path in skills.items():
             with self.subTest(skill=name):
                 meta, _ = parse_frontmatter(path.read_text(encoding="utf-8"))
-                self.assertEqual(re.findall(r'"([^"]+)"', meta["description"]), self.table[name]["say"])
+                self.assertEqual(re.findall(r'"([^"]+)"', meta["description"]), [s for s in self.table[name]["say"] if s.isascii()])
                 said = " ".join(self.table[name]["say"])
                 self.assertRegex(said, r"[가-힣]")
                 self.assertRegex(said, r"[a-z]")
@@ -68,26 +97,27 @@ class TestSkillTriggers(unittest.TestCase):
         self.assertIsNone(skill_hint.pick_skill("지도 채워", self.table, ["ma*"]))
 
     def test_output_shape_per_cli(self) -> None:
+        for folder in (".claude", ".agents", ".gemini"):
+            self.install(folder, "map")
         raw = json.dumps({"prompt": "지도 채워 줘"}, ensure_ascii=False).encode("utf-8")
         for agent, event in {"claude": "UserPromptSubmit", "codex": "UserPromptSubmit", "gemini": "BeforeAgent"}.items():
             with self.subTest(agent=agent):
-                code, out = _run(agent, raw)
+                code, out = self.run_hook(agent, raw)
                 self.assertEqual(code, 0)
                 output = json.loads(out)["hookSpecificOutput"]
                 self.assertEqual(output["hookEventName"], event)
                 self.assertIn("`map`", output["additionalContext"])
         agy_raw = json.dumps({"lastUserInput": "지도 채워 줘", "invocationNum": 0}, ensure_ascii=False).encode("utf-8")
-        code, out = _run("agy", agy_raw)
+        code, out = self.run_hook("agy", agy_raw)
         self.assertEqual(code, 0)
         agy_out = json.loads(out)
         self.assertLessEqual(set(agy_out), {"injectSteps", "terminationBehavior"})
         self.assertIn("`map`", agy_out["injectSteps"][0]["systemMessage"]["systemMessage"])
         agy_follow = json.dumps({"lastUserInput": "지도 채워 줘", "invocationNum": 1}, ensure_ascii=False).encode("utf-8")
-        self.assertEqual(_run("agy", agy_follow), (0, ""))
+        self.assertEqual(self.run_hook("agy", agy_follow), (0, ""))
 
     def test_correction_hint_fires_without_work_log_toml(self) -> None:
         import os
-        import tempfile
         with tempfile.TemporaryDirectory() as tmp:
             raw = json.dumps({"lastUserInput": "아니 그게 아니라 테스트부터 돌려", "invocationNum": 0, "cwd": tmp}, ensure_ascii=False).encode("utf-8")
             env = {**os.environ, "KAG_CONFIG_DIR": str(Path(tmp) / "no-such-config-dir")}
@@ -118,18 +148,22 @@ class TestSkillTriggers(unittest.TestCase):
     def test_hook_never_blocks(self) -> None:
         for raw in (b"", b"not json", b"[]", b"\xff", b'{"prompt": null}', b'{"prompt": "hello"}'):
             with self.subTest(raw=raw):
-                self.assertEqual(_run("claude", raw), (0, ""))
+                self.assertEqual(self.run_hook("claude", raw), (0, ""))
 
     def test_clone_maintainer_skill_hint_only_without_plugin_flag(self) -> None:
-        self.assertEqual(skill_hint.pick_clone_skill("이슈랑 현황판 정리해줘"), "who-does-what")
-        self.assertEqual(skill_hint.pick_clone_skill("죽은 코드랑 헥사곤 구조 확인해"), "change")
-        self.assertEqual(skill_hint.pick_clone_skill("릴리즈 노트 준비해"), "release")
-        self.assertIsNone(skill_hint.pick_clone_skill("/release"))
-        raw = json.dumps({"prompt": "이슈랑 현황판 정리해줘"}, ensure_ascii=False).encode("utf-8")
-        code, out = _run("claude", raw)
+        raw = json.dumps({"prompt": "이슈랑 현황판 정리해줘"}).encode()
+        self.assertEqual(self.run_hook("claude", raw), (0, ""))
+        for name in ("who-does-what", "change", "release"):
+            self.install(".claude", name)
+        skills = self.root / ".claude/skills"
+        self.assertEqual(skill_hint.pick_clone_skill("이슈랑 현황판 정리해줘", skills), "who-does-what")
+        self.assertEqual(skill_hint.pick_clone_skill("죽은 코드랑 헥사곤 구조 확인해", skills), "change")
+        self.assertEqual(skill_hint.pick_clone_skill("릴리즈 노트 준비해", skills), "release")
+        self.assertIsNone(skill_hint.pick_clone_skill("/release", skills))
+        code, out = self.run_hook("claude", raw)
         self.assertEqual(code, 0)
         self.assertIn("`who-does-what`", json.loads(out)["hookSpecificOutput"]["additionalContext"])
-        done = subprocess.run([sys.executable, str(HOOK), "--agent", "claude", "--plugin"], input=raw, capture_output=True)
+        done = subprocess.run([sys.executable, str(self.hook), "--agent", "claude", "--plugin"], input=raw, capture_output=True, cwd=self.root.parent)
         self.assertEqual((done.returncode, done.stdout), (0, b""))
 
 

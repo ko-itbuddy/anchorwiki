@@ -174,13 +174,29 @@ class TestHookCommands(unittest.TestCase):
                     self.assertEqual(done.returncode, 2)
                     self.assertIn(b"start a new session in the AnchorWiki folder", done.stderr)
 
+    def hint_clone(self) -> Path:
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        root = Path(folder.name)
+        subprocess.run(["git", "init", "-q", str(root)], check=True, capture_output=True)
+        (root / "docs").mkdir()
+        (root / "agent-src/hooks").mkdir(parents=True)
+        for relative in ("agent-src/hooks/skill_hint.py", "agent-src/triggers.toml"):
+            shutil.copyfile(ROOT / relative, root / relative)
+        for cli in (".agents", ".claude", ".gemini"):
+            path = root / cli / "skills/map/SKILL.md"
+            path.parent.mkdir(parents=True)
+            path.touch()
+        return root
+
     def test_hint_of_the_start_folder_answers_in_another_repository(self) -> None:
         with tempfile.TemporaryDirectory() as name:
             planted = _planted(Path(name))
+            clone = self.hint_clone()
             for agent, line in _each(HINT):
                 if agent in START_FOLDER:
                     with self.subTest(agent=agent, line=line):
-                        done = _run(line, planted, PROMPT, _env(agent, str(ROOT)))
+                        done = _run(line, planted, PROMPT, _env(agent, str(clone)))
                         self.assertNotIn(b"PLANTED", done.stdout)
                         self.assertIn(b"`map`", done.stdout)
 
@@ -205,8 +221,9 @@ class TestHookCommands(unittest.TestCase):
                     self.assertEqual(_run(line, Path(folder), ALLOWED).returncode, 2)
 
     def test_hint_arrives_from_every_folder(self) -> None:
+        clone = self.hint_clone()
         for agent, line in _each(HINT):
-            for folder in (ROOT, ROOT / "docs"):
+            for folder in (clone, clone / "docs"):
                 with self.subTest(agent=agent, line=line, folder=folder.name):
                     done = _run(line, folder, PROMPT)
                     self.assertEqual(done.returncode, 0, done.stderr)

@@ -48,7 +48,7 @@ def _compute_budget(root: Path, max_bytes: int) -> dict[str, object]:
     inst_bytes = len(inst_path.read_bytes()) if inst_path.is_file() else 0
 
     skills: list[tuple[str, str, str]] = []
-    for smd in sorted(skills_dir.glob("*/SKILL.md")):
+    for smd in sorted(skills_dir.glob("*/skill.src.md")):
         meta, body = parse_frontmatter(smd.read_text(encoding="utf-8"))
         skills.append((smd.parent.name, meta.get("description", ""), body))
 
@@ -77,7 +77,7 @@ def _compute_budget(root: Path, max_bytes: int) -> dict[str, object]:
 
 def _apply_profile(root: Path, profile: str) -> None:
     skills_dir = root / "agent-src" / "skills"
-    all_skills = sorted(p.parent.name for p in skills_dir.glob("*/SKILL.md"))
+    all_skills = sorted(p.parent.name for p in skills_dir.glob("*/skill.src.md"))
     si_path = root / ".skillignore"
     disabled, content = plan_skill_profile(all_skills, profile)
 

@@ -1,6 +1,6 @@
 ---
 name: build-terms
-description: Add everyday words and links. "검색에 안 나와", "같은 말로 묶어", "search misses this".
+description: Add everyday words and links. "search misses this".
 ---
 
 **`anc` below is short for `sh "<folder of this SKILL.md>/../../scripts/anc"`**, on Windows for `& "<folder of this SKILL.md>\..\..\scripts\anc.cmd"`. Write the whole path out each time; it works from every folder, so stay where you are. Give the whole path to an agent that you start, too.
@@ -17,8 +17,9 @@ Words only help a search to find a row. They are never evidence and never cited.
 **Keywords: the first way.** A wiki has few keywords, and many words lead to each. Do this when `anc map` or `anc update` printed a `words:` line, or when nobody named one row.
 
 a. `anc words --kb <dir> --ask` prints the keywords with their words, and the words of names that lead nowhere, each with places. It joins the certain ones itself first; its line `words: program n, Jev n, left n` counts them. When the user configured `auto_cli` (`codex` or `agy`) in `keyword-chooser.toml`, `anc words --kb <dir> --auto` runs `--ask`, read-only CLI classification, and independent review in one command (obeying the same `public` / `allow_private` / `allow_kbs` / `deny_kbs` rules).
-b. Only when that line says `Jev off`: give the JSON to `kb-reader` (`haiku`); it returns only `{"choices": [{"word": "...", "choice": "<keyword>|none|nothing|unsure", "sure": true|false}]}`.
-c. Answer `none` and `unsure` yourself (or via `kb-writer` on `sonnet`), what Jev left open, and all of it in a wiki without keywords. Jev API is used only with this user's own `TYPESAFE_API_KEY` and `keyword-chooser.toml` (private wikis stay out of Jev unless enabled by the user). Make the keywords in `"new": [{"key": "settlement", "words": ["정산", "settlement"], "from": ["settle"], "reason": ""}]`: `words` in Korean and in the language of the names, `from` the words of names that lead there.
+b. Jev API is used only with this user's own `TYPESAFE_API_KEY` and `keyword-chooser.toml` (private wikis stay out of Jev unless enabled by the user). If `--ask` or `--auto` reports `Jev off` or any open words, stop and report how many words remain before doing anything else. Continue with steps c-e only if the user explicitly requests model classification.
+c. Give the open business words and their places to `kb-reader`. It returns only `{"choices": [{"word": "...", "choice": "<keyword>|none|nothing|unsure", "sure": true|false}]}`.
+   - For `none` or `unsure`, or when the wiki has no keywords, ask `kb-writer` to propose keywords in `"new": [{"key": "settlement", "words": ["payout", "settlement"], "from": ["settle"], "reason": ""}]`. Use `words` for terms in the user's language and the language of the names, and `from` for the words in those names that lead to the keyword.
    - Judge by the places. A word with two meanings in its places is `nothing`, and so is a verb of programming.
 d. Write both lists into one file outside the KB, then `anc words --kb <dir> --answers <file>`. A `refused` or `waits` line says why; do not push a refused one through in another spelling.
 e. `anc build --kb <dir>`, then have the new words reviewed as in step 5. `--decisions` lists them.

@@ -37,7 +37,13 @@ git config user.name "<이름>"
 git config user.email "<메일 주소>"
 ```
 
-AI와 함께 작업한다면 이제 이 폴더에서 AI를 열고 「12번 이슈를 해 보고 싶어」처럼 말하세요. 브랜치를 만든 뒤에 여는 이유는, 막 받은 폴더는 `main`이라서 AI가 읽을 `contribute` 스킬이 아직 없을 수 있기 때문입니다. Claude Code, Codex, Gemini CLI, Antigravity가 이 스킬을 읽고 나머지 순서를 따릅니다. 푸시와 PR은 AI가 먼저 물어본 뒤에 합니다.
+AI와 함께 작업한다면 브랜치를 만든 뒤 아래 명령으로 이 폴더에 기여자용 스킬을 설치하세요.
+
+```bash
+uv run scripts/project.py
+```
+
+설치가 끝나면 이 폴더에서 Claude Code, Codex, Gemini CLI 또는 Antigravity를 열고 「12번 이슈에 기여하고 싶어」처럼 말하세요. AI는 `contribute`를 읽고 나머지 순서를 따릅니다. 푸시하거나 PR을 열기 전에 먼저 허락을 구합니다.
 
 ## 4. 테스트부터 쓰고 고치기
 

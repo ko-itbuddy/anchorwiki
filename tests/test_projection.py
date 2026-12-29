@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import io
 import json
 import re
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -23,7 +25,7 @@ from kagkit.adapters.projection.claude_proj import ClaudeProjection  # noqa: E40
 from kagkit.adapters.projection.plugin_proj import AGENT_START, RULES_START, SKILL_START, PluginProjection  # noqa: E402
 from kagkit.application.project_uc import project_agents  # noqa: E402
 from kagkit.domain import shared_settings  # noqa: E402
-from scripts import check  # noqa: E402
+from scripts import check, project  # noqa: E402
 from scripts._wiring import make_projections  # noqa: E402
 from tests.test_peers import run  # noqa: E402
 
@@ -88,11 +90,92 @@ class SharedSettingsTest(unittest.TestCase):
 
 
 class TestProjection(unittest.TestCase):
+    def test_public_files_are_english(self) -> None:
+        skills = sorted(ROOT.glob("skills/*/SKILL.md"))
+        self.assertEqual(len(skills), 14)
+        for path in [*skills, ROOT / "rules/AGENTS.md", ROOT / "agent-src/instructions.md",
+                     ROOT / "agent-src/contributor/contribute/skill.src.md",
+                     *ROOT.glob("agents/*.md"), *ROOT.glob("claude-agents/*.md")]:
+            self.assertNotRegex(path.read_text(encoding="utf-8"), r"[가-힣ᄀ-ᇿ㄰-㆏]", str(path))
+
+    @unittest.skipUnless((ROOT / ".git").exists(), "needs the git index")
+    def test_only_public_skills_are_tracked(self) -> None:
+        tracked = subprocess.check_output(["git", "ls-files", "*SKILL.md"], cwd=ROOT, text=True).splitlines()
+        self.assertEqual(tracked, sorted(p.relative_to(ROOT).as_posix() for p in ROOT.glob("skills/*/SKILL.md")))
+
     def test_committed_projections_match_agent_src(self) -> None:
         fs = LocalFS(ROOT)
         res = project_agents(fs, make_projections(), check_only=True)
         self.assertTrue(res.ok, res.diffs)
         self.assertGreaterEqual(res.files, 70)
+
+    def test_check_in_fresh_default_and_maintainer_clones(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(project, "ROOT", Path(tmp)):
+            root = Path(tmp)
+            shutil.copytree(ROOT / "agent-src", root / "agent-src", ignore=shutil.ignore_patterns("__pycache__"))
+            fs = LocalFS(root)
+            folders = (".agents", ".claude", ".gemini")
+            names = {p.parent.name for p in root.glob("agent-src/maintainer/*/skill.src.md")}
+            self.assertEqual(len(names), 6)
+            self.assertEqual(project.main([]), 0)
+            for folder in folders:
+                shutil.rmtree(root / folder / "skills")
+            self.assertEqual(project.main(["--check"]), 0)
+            tracked = {p: (root / p).read_bytes() for p in ("hooks.json", "hooks/hooks.json", ".claude/settings.json", ".agents/hooks.json", ".gemini/settings.json")}
+            for flags in ([], ["--maintainer"], []):
+                self.assertEqual(project.main(flags), 0)
+                self.assertEqual(project.main(["--check"]), 0)
+                self.assertEqual(len(fs.list_projected_skill_files()), 14 + 3 * (21 if flags else 15))
+                for folder in folders:
+                    installed = {p.parent.name for p in (root / folder).glob("skills/*/SKILL.md")}
+                    self.assertEqual(installed & names, names if flags else set())
+                for path, content in tracked.items():
+                    self.assertEqual((root / path).read_bytes(), content)
+            (root / "skills/ask/SKILL.md").unlink()
+            result = project_agents(fs, make_projections(), check_only=True)
+            self.assertFalse(result.ok)
+            self.assertIn("skills/ask/SKILL.md", str(result.diffs))
+
+    def test_check_distinguishes_empty_incomplete_and_edited_local_roots(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(project, "ROOT", Path(tmp)):
+            root = Path(tmp)
+            shutil.copytree(ROOT / "agent-src", root / "agent-src", ignore=shutil.ignore_patterns("__pycache__"))
+            self.assertEqual(project.main([]), 0)
+            skills = root / ".claude/skills"
+
+            def refused(flags: list[str], why: str) -> None:
+                with self.subTest(why=why, flags=flags), mock.patch("sys.stderr", new_callable=io.StringIO) as err:
+                    self.assertEqual(project.main(["--check", *flags]), 1)
+                    self.assertIn(why, err.getvalue())
+
+            refused(["--maintainer"], "missing projected file: .claude/skills/change/SKILL.md")
+            (skills / "contribute/SKILL.md").unlink()
+            refused([], "missing projected file: .claude/skills/contribute/SKILL.md")
+            shutil.rmtree(skills)
+            self.assertEqual(project.main(["--check"]), 0)
+            refused(["--maintainer"], "missing projected file: .claude/skills/contribute/SKILL.md")
+            self.assertEqual(project.main(["--maintainer"]), 0)
+            self.assertEqual(project.main(["--check", "--maintainer"]), 0)
+            (skills / "change/SKILL.md").write_text("edited", encoding="utf-8")
+            for flags in ([], ["--maintainer"]):
+                refused(flags, "drift in projected file: .claude/skills/change/SKILL.md")
+
+    def test_cleanup_preserves_edited_skills_and_unrelated_files(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source = root / "agent-src/maintainer/change/skill.src.md"
+            edited = root / ".agents/skills/change/SKILL.md"
+            copy = root / ".claude/skills/change/SKILL.md"
+            for path in (source, edited, copy):
+                path.parent.mkdir(parents=True)
+                path.write_bytes(b"original\n")
+            edited.write_bytes(b"edited\n")
+            extra = copy.with_name("notes.md")
+            extra.touch()
+            LocalFS(root).remove_maintainer_skills()
+            self.assertEqual(edited.read_bytes(), b"edited\n")
+            self.assertTrue(extra.is_file())
+            self.assertFalse(copy.exists())
 
     def test_hand_edit_drift_fails_check(self) -> None:
         fs = LocalFS(ROOT)
@@ -111,8 +194,8 @@ class TestProjection(unittest.TestCase):
         rendered = [p for proj in make_projections() for p in proj.render(agent_src)]
         for name in names:
             places = [p for p in rendered if f"/{name}/" in p]
-            self.assertEqual(places, [f".claude/skills/{name}/SKILL.md"])
-        claude = ClaudeProjection().render(agent_src)
+            self.assertEqual(places, [])
+        claude = ClaudeProjection(include_maintainer=True).render(agent_src)
         locked = {n for n in names if "\ndisable-model-invocation: true\n" in claude[f".claude/skills/{n}/SKILL.md"].split("\n---\n")[0] + "\n"}
         self.assertLessEqual({"release", "publish"}, locked)  # nobody turns these on by a setting
         self.assertEqual(json.loads(claude[".claude/settings.json"])["skillOverrides"], dict.fromkeys(sorted(set(names) - locked), "user-invocable-only"))

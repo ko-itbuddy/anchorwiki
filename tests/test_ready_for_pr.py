@@ -436,7 +436,7 @@ class StandInsTest(unittest.TestCase):
 
 class PagesTest(unittest.TestCase):
     PAGES = ("CONTRIBUTING.md", "docs/i18n/CONTRIBUTING.en.md", "docs/contributing/first-contribution.md", "docs/contributing/first-contribution.en.md",
-             "docs/contributing/areas.md", "docs/tips-for-contributors.md", "docs/i18n/tips-for-contributors.en.md", "agent-src/contributor/contribute/SKILL.md")
+             "docs/contributing/areas.md", "docs/tips-for-contributors.md", "docs/i18n/tips-for-contributors.en.md", "agent-src/contributor/contribute/skill.src.md")
 
     def test_every_link_and_every_file_is_there(self) -> None:
         for page in self.PAGES:
@@ -445,6 +445,16 @@ class PagesTest(unittest.TestCase):
                 self.assertTrue(((ROOT / page).parent / target).exists(), f"{page}: {target}")
             for name in re.findall(r"`((?:kagkit|scripts|tests|docs|packs|agent-src)/[\w./-]+)`", text):
                 self.assertTrue((ROOT / name).exists(), f"{page}: {name}")
+
+    def test_first_contribution_installs_skills_before_opening_the_ai(self) -> None:
+        for page in ("first-contribution.md", "first-contribution.en.md"):
+            with self.subTest(page=page):
+                text = (ROOT / "docs/contributing" / page).read_text(encoding="utf-8")
+                step = text.split("## 3.", 1)[1].split("## 4.", 1)[0]
+                commands = re.findall(r"^uv run scripts/project\.py$", step, re.M)
+                self.assertEqual(commands, ["uv run scripts/project.py"])
+                self.assertLess(step.index("git switch"), step.index(commands[0]))
+                self.assertLess(step.index(commands[0]), step.index("`contribute`"))
 
     def test_both_languages_name_the_same_commands_and_steps(self) -> None:
         commands = lambda text: [re.sub(r"<[^>]*>", "<>", line.strip()) for block in re.findall(r"```bash\n(.*?)```", text, re.S) for line in block.splitlines()]

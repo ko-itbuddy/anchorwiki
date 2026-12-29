@@ -1,6 +1,6 @@
 ---
 name: log
-description: Work log, lessons. "오늘 한 일 적어 둬", "지난주에 뭐 했지?", "what did I do?".
+description: Work log, lessons. "what did I do?".
 ---
 
 **`anc` below is short for `sh "<folder of this SKILL.md>/../../scripts/anc"`**, on Windows for `& "<folder of this SKILL.md>\..\..\scripts\anc.cmd"`. Write the whole path out each time; it works from every folder, so stay where you are. Give the whole path to an agent that you start, too.
@@ -34,7 +34,7 @@ The work log is the user's private knowledge base of what they did, decided, put
    `done` and `decision` take one sentence, 300 letters at most: details belong into the commit or a document, named with `commit:` or `link:`.
    Another day than today: `--day YYYY-MM-DD`. The program marks your lines `by: agent`; never write `by: person`.
 3. `anc log index`, then `anc build --kb @work`. Exit 5: some lines were left out; tell the user each one with its reason.
-4. Say that the lines stay `미확인` until an AI of another session has checked them (see below) or the user confirms them: `anc log confirm <id> <id>` with the ids that `add` printed.
+4. Say that the lines stay unconfirmed until an AI of another session has checked them (see below) or the user confirms them: `anc log confirm <id> <id>` with the ids that `add` printed.
    - `ends` closes the other line at once. When the user wrote that one, put its id into the command too.
    - `replaces` changes a decision of the user only after that command, not after the check of an AI. Until then the old decision holds: say so.
 
@@ -63,11 +63,11 @@ anc log learn '<what happened>' '<what to do next time>' --project '<project>' -
 
 | Asked | Options |
 |---|---|
-| "지난주에 shop에서 뭐 했지?" | `--type done --project 'shop' --when last-week` |
-| "답 기다리는 거 뭐 있어?" | `--type waiting --open` |
-| "사흘 안에 끝낼 거 있어?" | `--due-within 3`; it shows what is overdue too |
-| "왜 7일로 했지?" | `'7일' --type decision`; a decision that was replaced is no longer the reason |
-| "shop에서 얻은 교훈 있어?" | `--type lesson --project 'shop'`; without `--type lesson` no lesson is shown |
+| "What did I do on shop last week?" | `--type done --project 'shop' --when last-week` |
+| "What replies am I waiting for?" | `--type waiting --open` |
+| "What is due within three days?" | `--due-within 3`; it shows what is overdue too |
+| "Why did we choose seven days?" | `'seven days' --type decision`; a decision that was replaced is no longer the reason |
+| "What did we learn on shop?" | `--type lesson --project 'shop'`; without `--type lesson` no lesson is shown |
 
 - Cite file and line for each thing and keep the marks. `tool-checked` says that the log says so, not that it is true.
 - When it names lines that are not in the index yet, run `index` and `anc build` as above and ask again.
@@ -83,6 +83,6 @@ anc log learn '<what happened>' '<what to do next time>' --project '<project>' -
 
 When the user wants it as a text:
 
-1. Write it into a file outside every repository. Each line names the `log.<date>.<id>` it rests on, and says `미확인` where the row does.
+1. Write it into a file outside every repository. Each line names the `log.<date>.<id>` it rests on, and says unconfirmed where the row does.
 2. Run the same command with `--check '<file>'` added. Show the text only after exit 0; on exit 1 mend the lines it names.
 3. The check does not see whether a sentence means what its line says: compare them yourself.

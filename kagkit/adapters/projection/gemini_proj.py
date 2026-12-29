@@ -6,25 +6,23 @@ import json
 
 from kagkit import __version__
 from kagkit.adapters.projection._frontmatter import (
+    CloneProjection,
     diff_trees,
-    is_skill_ignored,
     model_key,
-    normalize_skill_frontmatter,
     only_reads,
     parse_frontmatter,
     parse_models_toml_text,
-    parse_skillignore,
 )
 from kagkit.adapters.projection._hook_command import guard_command, hint_command, session_command
 
 
-class GeminiProjection:
+class GeminiProjection(CloneProjection):
     agent = "gemini"
 
     def render(self, agent_src: dict[str, str]) -> dict[str, str]:
         out: dict[str, str] = {}
         models = parse_models_toml_text(agent_src.get("models.toml", ""))["gemini"]
-        ignored = parse_skillignore(agent_src.get(".skillignore", ""))
+        out.update(self.local_skills(agent_src, ".gemini"))
 
         if "instructions.md" in agent_src:
             out["GEMINI.md"] = (
@@ -85,12 +83,7 @@ class GeminiProjection:
         out["gemini-extension.json"] = json.dumps(extension, indent=2, ensure_ascii=False) + "\n"
 
         for rel, content in sorted(agent_src.items()):
-            if rel.startswith(("skills/", "contributor/")) and rel.endswith("/SKILL.md"):
-                skill_name = rel.split("/")[1]
-                if is_skill_ignored(skill_name, ignored):
-                    continue
-                out[f".gemini/skills/{skill_name}/SKILL.md"] = normalize_skill_frontmatter(content)
-            elif rel.startswith("agents/") and rel.endswith(".md"):
+            if rel.startswith("agents/") and rel.endswith(".md"):
                 meta, body = parse_frontmatter(content)
                 name = meta.get("name", rel.rsplit("/", 1)[-1][:-3])
                 desc = meta.get("description", "")
