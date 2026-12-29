@@ -10,9 +10,11 @@ from types import SimpleNamespace
 from unittest import mock
 
 from kagkit.adapters import git_merge
+from kagkit.adapters.codec import sqldump6
 from kagkit.adapters.git_merge import _refuse_if_purged, _screen_taken_rows, parse_take_key
 from kagkit.domain.model import DumpState, Rows
 from kagkit.domain.redaction import MASK
+from kagkit.domain.shell_words import quoted
 from scripts import eval as evaluate
 from scripts import migrate, record
 from tests.test_peers import run
@@ -41,10 +43,45 @@ class DeletedTakeTest(unittest.TestCase):
                     self.assertEqual(lines, original)
                     if take[1] == "term":
                         self.assertEqual((rows["term"], uids["term"]), ([], []))
-                        self.assertIn("still hides", " ".join(git_merge._companion_notes(root, [take], rows, lines)))
+                        notes = " ".join(git_merge._companion_notes(root, [take], rows, lines))
+                        self.assertIn("still hides", notes)
+                        self.assertIn(f"restore.py {quoted(current)}", notes)
                     personal = SimpleNamespace(patterns=(("garden", "gardenmarker"),))
                     errors = _screen_taken_rows([take], {}, rows, lines, None, personal, moves=moves)
                     self.assertIn(problem, " ".join(errors))
+
+    def test_plan_uses_deletion_state_after_takes(self) -> None:
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        (root / "id-migration-1.json").write_text(json.dumps({"moved_paths": {"x": "y"}}), encoding="utf-8")
+        old, current = "term:pear|say.x", "term:pear|say.y"
+        term = {"term": "pear", "concept": "say.x", "evidence": "pear", "origin": "agent", "confidence": "heuristic"}
+        kb = KB(rows_of(term=[term])).delete(old)
+        deletion = dict(kb.deleted.lines()[0], uid="0000000000002")
+        restoration = dict(kb.deleted._line(old, 2, restored_at="2026-06"), uid="0000000000003")
+        gone = sqldump6.encode_tables({}, {}, deleted_lines=[deletion])
+        restored = sqldump6.encode_tables(
+            {"term": [term]}, {"term": [1]}, deleted_lines=[deletion, restoration]
+        )
+        fmt = "sqldump-6"
+        codec = mock.MagicMock()
+        codec.change.return_value.__enter__.return_value.keep.return_value = []
+        self.enterContext(mock.patch.object(git_merge, "_git_in", return_value=b"abc"))
+        for hidden, before, source in ((True, restored, gone), (False, gone, restored)):
+            chosen = {old: "abc"}
+            if not hidden:
+                chosen[f"deleted_row:{old}"] = "abc"
+            with self.subTest(hidden=hidden), git_merge.files_apart(before, root) as dumps, mock.patch.object(
+                git_merge, "_commit_in", return_value=git_merge.Commit(source, fmt)
+            ):
+                _, torn, summary, refused = git_merge.plan_commit_takes(dumps.parent, fmt, lambda: codec, chosen)
+                self.assertEqual((torn, refused), ([], []))
+                notes = " ".join(summary)
+                self.assertIn("term:", notes)
+                if hidden:
+                    self.assertIn("still hides", notes)
+                    self.assertIn(f"restore.py {quoted(current)}", notes)
+                else:
+                    self.assertNotIn("still hides", notes)
 
     def test_live_email_and_deletion_reasons(self) -> None:
         key = "term:pear|fruit"

@@ -461,36 +461,38 @@ def _companion_notes(
     kb_dir: Path,
     resolved_takes: Sequence[tuple[str, str, tuple[Any, ...], str, DumpState]],
     rows_by_table: Mapping[str, list[dict[str, Any]]],
-    cur_del_lines: list[dict[str, Any]],
+    del_lines: Sequence[dict[str, Any]],
+    moves: Sequence[Move] | None = None,
 ) -> list[str]:
     notes: list[str] = []
-    dels = Deletions(cur_del_lines, deleted._moves(kb_dir, cur_del_lines, include_seen=True)) if cur_del_lines else None
+    resolved_moves = in_order(deleted._moves(kb_dir, del_lines, include_seen=True) if moves is None else moves)
+    dels = Deletions(del_lines, resolved_moves) if del_lines else None
     for key, tbl, _, _, cstate in resolved_takes:
         if tbl not in DELETABLE:
             continue
-        cur_key = _moved_key(key, follow(dels.moves, ())) if dels is not None else key
+        cur_key = _moved_key(key, follow(resolved_moves, ()))
         is_deleted = dels is not None and dels.status(cur_key) == DELETED
-        cur_ev = {canonical_json({k: v for k, v in r.items() if k != "seq"}) for r in rows_by_table.get("evidence", ()) if r.get("row_key") == key}
-        cur_rev = {canonical_json({k: v for k, v in r.items() if k != "round"}) for r in rows_by_table.get("review", ()) if r.get("row_key") == key}
+        cur_ev = {canonical_json({k: v for k, v in r.items() if k != "seq"}) for r in rows_by_table.get("evidence", ()) if r.get("row_key") in (key, cur_key)}
+        cur_rev = {canonical_json({k: v for k, v in r.items() if k != "round"}) for r in rows_by_table.get("review", ()) if r.get("row_key") in (key, cur_key)}
         miss_ev = sum(
             1 for r in cstate.rows.table("evidence")
-            if r.get("row_key") == key and canonical_json({k: v for k, v in r.items() if k != "seq"}) not in cur_ev
+            if r.get("row_key") in (key, cur_key) and canonical_json({k: v for k, v in r.items() if k != "seq"}) not in cur_ev
         )
         miss_rev = sum(
             1 for r in cstate.rows.table("review")
-            if r.get("row_key") == key and canonical_json({k: v for k, v in r.items() if k != "round"}) not in cur_rev
+            if r.get("row_key") in (key, cur_key) and canonical_json({k: v for k, v in r.items() if k != "round"}) not in cur_rev
         )
         if is_deleted:
             notes.append(
                 f"note {key}: --take brings the row and its details; a deletion record still hides it "
                 f"(missing here: {miss_ev} evidence, {miss_rev} review). "
-                f"To restore the rest, run: uv run scripts/restore.py {quoted(key)} --kb {quoted(str(kb_dir))}"
+                f"To restore the rest, run: uv run scripts/restore.py {quoted(cur_key)} --kb {quoted(str(kb_dir))}"
             )
         elif miss_ev or miss_rev:
             notes.append(
                 f"note {key}: --take brings the row and its details only; "
                 f"{miss_ev} evidence and {miss_rev} review row(s) from that commit are not brought back "
-                f"(use --take {quoted(f'evidence:{key}#<seq>=<commit>')} for evidence, or uv run scripts/restore.py {quoted(key)} --kb {quoted(str(kb_dir))} if deleted)"
+                f"(use --take {quoted(f'evidence:{key}#<seq>=<commit>')} for evidence, or uv run scripts/restore.py {quoted(cur_key)} --kb {quoted(str(kb_dir))} if deleted)"
             )
     return notes
 
@@ -606,7 +608,7 @@ def plan_commit_takes(
     screened = _screen_taken_rows(resolved_takes, before_rows, rows_by_table, del_lines, guard, personal, moves=moves)
     if screened:
         return {}, [], [], screened
-    notes = _companion_notes(kb_dir, resolved_takes, rows_by_table, cur_del_lines)
+    notes = _companion_notes(kb_dir, resolved_takes, rows_by_table, del_lines, moves=moves)
     emitted = _layout_v6_merge_files(
         sqldump6.encode_tables(
             rows_by_table,
