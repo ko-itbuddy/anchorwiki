@@ -213,9 +213,9 @@ def _lookup(scope: _Scope, name: str) -> set[Binding] | None:
     current: _Scope | None = scope
     while current is not None:
         if name in current.global_names and current.parent is not None:
+            current = current.parent
             while current.parent is not None:
                 current = current.parent
-            continue
         # A class body's names are not visible inside its methods.
         if (current.kind != "class" or current is scope) and name in current.bindings:
             return current.bindings[name]
@@ -251,6 +251,7 @@ class _Source:
     def __init__(self, vcs: Files, src: Source, sha: str) -> None:
         self.vcs, self.src, self.sha = vcs, src, sha
         self.files = frozenset(vcs.list_files(src, sha))
+        self.folder = src.location.replace("\\", "/").rstrip("/").rsplit("/", 1)[-1]
         configured = src.settings.get("import_roots") or []
         if isinstance(configured, str):
             configured = [configured]
@@ -285,13 +286,19 @@ class _Source:
             bases = ["/".join(base[: len(base) - (level - 1)])]
         else:
             bases = ["", self._package_root(importer), *self.import_roots]
-        return ["/".join(p for p in [base_path, *dotted.split(".")] if p) for base_path in bases]
+        stems = ["/".join(p for p in [base_path, *dotted.split(".")] if p) for base_path in bases]
+        # A registration may start inside the package. Keep both interpretations so
+        # that two different files with the same import name stay ambiguous.
+        first, _, rest = dotted.partition(".")
+        if not level and first and first == self.folder:
+            stems.append(rest.replace(".", "/"))
+        return stems
 
     def resolve(self, importer: str, level: int, dotted: str) -> str | None:
         """The one file that module `dotted` can mean from `importer`, else None."""
         found: set[str] = set()
         for stem in self._stems(importer, level, dotted):
-            candidates = [f"{stem}.py", f"{stem}/__init__.py"] if dotted else [f"{stem}/__init__.py".lstrip("/")]
+            candidates = [f"{stem}.py", f"{stem}/__init__.py"] if dotted and stem else [f"{stem}/__init__.py".lstrip("/")]
             found.update(c for c in candidates if c in self.files)
         return found.pop() if len(found) == 1 else None
 
@@ -415,7 +422,7 @@ class _Source:
 
 class PythonAstAnalyzer:
     name = "python_ast"
-    version = "1"
+    version = "2"
 
     def __init__(self, vcs: Files) -> None:
         self.vcs = vcs

@@ -113,7 +113,7 @@ class Candidate:
 class CodeCandidates:
     nodes: list[Candidate]
     edges: list[Candidate]
-    unresolved: int  # calls whose target could not be confirmed
+    unresolved: int  # calls and imports whose target could not be confirmed
     redefined: int  # names defined again; the first definition is used
     unparsed: list[str]
 
@@ -213,7 +213,7 @@ def code_candidates(source: str, files: list[FileFacts], pack: Pack) -> CodeCand
             if not rel:
                 continue
             if ref.target is None:
-                unresolved += ref.rel == "calls"
+                unresolved += 1
                 continue
             src_id = ids.get((path, ref.from_qualname))
             if ref.rel == "imports":

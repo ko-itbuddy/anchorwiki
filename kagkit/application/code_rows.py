@@ -174,7 +174,8 @@ def extract_code_rows(
                     src,
                     sha,
                     {analyzers[name].name: analyzers[name].version for name in sorted(used)},
-                    {} if src.name in mapped else {"calls": "full" if whole else "partial" if "python" in used else "none"},
+                    {**({} if src.name in mapped else {"calls": "full" if whole else "partial" if "python" in used else "none"}),
+                     **({"unresolved": str(found.unresolved)} if "python" in used else {})},
                 )
             )
 

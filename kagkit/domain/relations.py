@@ -274,9 +274,13 @@ def _name(group: Mapping[str, Any], korean: bool = True) -> str:
 
 
 def _number(group: Mapping[str, Any], korean: bool) -> str:
-    if not group["total"]:
+    if count := group.get("unresolved"):
+        said = (f"확인한 {group['total']}개 가운데 {group['shown']}개 표시, 이 소스에 미해석 참조 {count}건" if korean
+                else f"{group['shown']} shown, {group['total']} known, {count} unresolved references in this source")
+    elif not group["total"]:
         return "0개" if korean else "0"
-    said = f"{group['total']}개 중 {group['shown']}개" if korean else f"{group['shown']} of {group['total']}"
+    else:
+        said = f"{group['total']}개 중 {group['shown']}개" if korean else f"{group['shown']} of {group['total']}"
     return ", ".join([said, *((ko if korean else en).format(group[why]) for why, ko, en in LEFT_OUT if group[why])])
 
 

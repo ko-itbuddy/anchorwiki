@@ -36,6 +36,11 @@ def index_inputs(attrs: Mapping[str, Any]) -> dict[str, str]:
     return _pairs(str(attrs.get("inputs", "")), "=")
 
 
+def unresolved_count(index: Mapping[str, Any]) -> int:
+    value = _pairs(attrs_of(index).get("coverage", ""), "=").get("unresolved", "")
+    return int(value) if value.isdecimal() and len(value) < 20 else 0
+
+
 def index_row(
     rows: Rows,
     vcs: VersionControl,

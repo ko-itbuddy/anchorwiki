@@ -134,6 +134,18 @@ class MapTest(unittest.TestCase):
         self.assertNotIn("Fastify", self.draw())
         self.assertNotIn("may be short", self.run_it(query, "--type", "route"))
 
+    def test_incomplete_callers(self) -> None:
+        from scripts import answer, extract
+
+        commit(self.api, {"prices.py": "from absent import cost\ndef price_of(): return 3\ndef local(): return price_of() + cost()\n"})
+        self.run_it(fetch)
+        self.run_it(extract)
+        self.run_it(build)
+        text = self.run_it(answer, "who calls price_of?")
+        self.assertIn("local", text)
+        self.assertIn("미해석 참조 2건", text)
+        self.assertNotIn("1개 중 1개", text)
+
     def test_a_kind_that_falls_by_more_than_half_is_said_with_the_numbers(self) -> None:
         routes = "".join(f"app.get('/r{n}', (q, r) => r.end());\n" for n in range(4))
         head = "import express from 'express';\nconst app = express();\n"
