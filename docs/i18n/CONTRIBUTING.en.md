@@ -28,22 +28,24 @@ The [board](https://github.com/users/ko-itbuddy/projects/7) shows who does what.
 - A **task** is what one person does in one go: an issue with the label `task` whose title begins with `[작업]`. It bundles related issues as sub-issues, or it is an improvement, a rebuild or an experiment that comes from no issue. Only tasks are on the board.
 
 1. **Issue:** [Open one](https://github.com/ko-itbuddy/anchorwiki/issues/new/choose). Say what you want to change and why.
-2. **Task:** From the [issues in no task yet](https://github.com/ko-itbuddy/anchorwiki/issues?q=is%3Aissue+is%3Aopen+no%3Aparent-issue+-label%3Atask+-label%3Arelease) take those that change the same place or are tested together, and add them as sub-issues. No more than one person can finish in one version. Write down which places it changes and which other tasks change the same ones. An improvement, a rebuild or an experiment has no sub-issues and says what proves that it is done.
+2. **Task:** From the [issues in no task yet](https://github.com/ko-itbuddy/anchorwiki/issues?q=is%3Aissue+is%3Aopen+no%3Aparent-issue+-label%3Atask+-label%3Arelease) take those that change the same place or are tested together, and add them as sub-issues. There is no issue count limit. Never split a fix or request to postpone part of it. Write down which places it changes and which other tasks change the same ones. An improvement, a rebuild or an experiment has no sub-issues and says what proves that it is done.
 3. **Take it:** Before you start, assign yourself, move the card to 하는 중, and comment "I'll take this" with what you do first, which folders you change and the name of your branch. Does it touch the same files as a task in 하는 중 or 확인 중, talk to that person first. Finish one task before you take the next; take a second one only while you wait for somebody.
 4. **Branch:** The milestone names the branch: `vX.Y.Z` is `release/X.Y.Z`. Make your own branch from its newest commit, and commit with `git commit -s`. Sub-issues follow the milestone of their task. No milestone, or no branch `release/X.Y.Z` for it yet, means that the version has not begun: ask the maintainer who leads it, or the owner. Work that you already have on your computer goes onto a new branch from the newest `release/X.Y.Z` (`git cherry-pick -s`), and its numbers are measured again.
 5. **Pull request:** Open a draft into the same `release/X.Y.Z` early, even if it is not finished, with the numbers of the task and its issues. GitHub picks `main` first, so change the base. A maintainer has to approve the checks of a first pull request.
-6. **Progress:** When you stop for the day, get stuck or change the plan, comment once in the task: what is done, what comes next, what you need. What comes to mind on the way becomes a new issue, not a part of the task.
+6. **Progress:** When you stop for the day, get stuck or change the plan, comment once in the task: what is done, what comes next, what you need. File new findings and link them to related work.
 7. **Finish:** Take the draft mark off and name a reviewer. Somebody else than the writer reviews, and the maintainer who leads the version merges. A pull request of that maintainer is merged by another one. The [pinned issue](https://github.com/ko-itbuddy/anchorwiki/issues) of a version names who leads it.
 
-Whoever does the task moves its card at once: 할 일 (nobody has it), 하는 중 (assigned and begun), 확인 중 (waits for review), 합침 (merged into `release/X.Y.Z`, not released), 끝 (released, or closed because it will not be done; GitHub closes the task when its card comes here). If you cannot go on, say how far it is, take your name off and move the card back to 할 일.
+Whoever does the task moves its card at once: 할 일 (nobody has it), 하는 중 (assigned and begun), 확인 중 (waits for review), 합침 (merged into `release/X.Y.Z`, not released), 끝 (released, or closed because it will not be done). If you cannot go on, say how far it is, take your name off and move the card back to 할 일.
+
+Immediately after each merge into `release/X.Y.Z`, the merger closes resolved sub-issues with the version and PR number. GitHub only closes `Fixes #N` automatically on `main`. Comment on the parent `[작업]` and check its counts. If `total > 0` and `completed == total`, close it immediately and move its card to 합침. Otherwise keep unfinished work in 하는 중. For a task without sub-issues, verify its completion criteria before closing it. Move the card to 끝 on publication.
 
 What to do when:
 
 - **Data gets lost or a command hangs:** do not bundle it. Make it a task at once, for the version that comes out first. A security fault is reported [in private](../../SECURITY.md).
 - **A task has an assignee but has not begun:** that person plans to do it. Ask in a comment before you begin. A task without an assignee is free to take.
 - **Two tasks change the same place:** the one that began first merges first. The order written in a task is advice for the time when neither has begun. To do it differently, agree and write it in both. If you cannot agree, the maintainer who leads the version decides, and the owner when the versions differ.
-- **A related issue appears after a task has begun:** it waits for the next task.
-- **The version comes before the task is finished:** merge what is done and leave that task in 합침. The rest becomes a new task for the next version with the same person. Is nothing done, the task, its sub-issues and the pull request move together. The maintainer who leads the version does this.
+- **A related issue appears during development.** Coordinate with the assignee and update the task and the pinned checklist.
+- **Separate versions** are reserved for genuine external blockers, dedicated performance work (`perf:*`) and major architecture changes such as a Rust port.
 - **An experiment is worth it:** write the numbers and the version they were measured on, and let somebody confirm them. Code for users becomes a new task that names the experiment. Close the experiment as completed.
 - **It turns out not to be worth it:** write what you measured and why, and close it as not planned.
 - **No review for more than two days:** ask once more. Then the maintainer who leads the version may merge after a review by somebody else or by a fresh AI session. A change about data loss or security waits for a person.
@@ -51,11 +53,11 @@ What to do when:
 
 Without the right to change the board, comment "I'll take this" on the issue or task. A maintainer assigns it and names your files and the tests to run. If it is one issue of a task, the maintainer also says so in a comment there. The owner gives maintainers the right to change the board; to move cards by command, run `gh auth refresh -s project` once.
 
-The maintainer who leads the version bundles new issues whenever the task in hand is finished. The owner agrees which version they go into.
+The release lead bundles as many open bugs, features and improvements as possible into `release/X.Y.Z`. Add new issues to the pinned checklist during development. Aim to resolve nearly all actionable issues in one release with a single verification cycle across three operating systems. Once final verification starts, accept only release-blocking repairs.
 
 A typo needs no issue. Send it to the open `release/X.Y.Z` with the lowest number.
 
-If your work is not finished when the version comes out, a maintainer moves the issue and the pull request to the next version and says so in the pull request. Your branch stays as it is: merge the new `release/X.Y.Z` into it and go on.
+For a separate version, a maintainer explains why in the pull request and transfers the whole issue and pull request together. Keep your branch and merge the new `release/X.Y.Z` into it.
 
 ## Branches
 
