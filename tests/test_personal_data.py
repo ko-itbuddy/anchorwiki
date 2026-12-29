@@ -501,6 +501,45 @@ class SnapshotBoundaryTest(unittest.TestCase):
                 self.link(self.pages / name, target)
                 self.assertEqual(self.adapter.document_of(self.src, loc, Anchor("web", {"snapshot": name})), "")
 
+    def test_dangling_and_looping_links_have_no_resolved_snapshot(self) -> None:
+        from kagkit.domain.model import Anchor
+
+        loc = self.adapter.parse(self.src.location + "#Refund")
+        for name, target in (("dangling.txt", "missing.txt"), ("loop.txt", "loop.txt")):
+            with self.subTest(name=name):
+                path = self.pages / name
+                self.link(path, target)
+                self.assertIsNone(self.adapter._resolved_snapshot(path))
+                self.assertEqual(self.adapter._page_document(self.src, path, ()), "")
+                self.assertEqual(self.adapter.document_of(self.src, loc, Anchor("web", {"snapshot": name})), "")
+
+    def test_missing_page_under_a_linked_directory_has_no_document_name(self) -> None:
+        from kagkit.domain.model import Anchor
+
+        if not hasattr(os, "symlink"):
+            self.skipTest("symlinks unavailable")
+        (self.pages / "inside").mkdir()
+        (Path(self.folder) / "outside").mkdir()
+        loc = self.adapter.parse(self.src.location + "#Refund")
+        for alias, target in (("linked_dir", "inside"), ("external_dir", "../outside"), ("dangling_dir", "missing")):
+            with self.subTest(alias=alias):
+                try:
+                    (self.pages / alias).symlink_to(target, target_is_directory=True)
+                except OSError as exc:
+                    self.skipTest(f"cannot make a symlink: {exc}")
+                for leaf in ("public.txt", "nested/public.txt"):
+                    anc = Anchor("web", {"snapshot": f"{alias}/{leaf}"})
+                    self.assertEqual(self.adapter.document_of(self.src, loc, anc), "")
+
+    def test_missing_page_under_a_plain_directory_keeps_its_name(self) -> None:
+        from kagkit.domain.model import Anchor
+
+        loc = self.adapter.parse(self.src.location + "#Refund")
+        anc = Anchor("web", {"snapshot": "plain_dir/public.txt"})
+        self.assertEqual(self.adapter.document_of(self.src, loc, anc), "snapshots/plain_dir/public.txt")
+        (self.pages / "plain_dir").mkdir()
+        self.assertEqual(self.adapter.document_of(self.src, loc, anc), "snapshots/plain_dir/public.txt")
+
     def test_standalone_web_file_keeps_its_own_document_name(self) -> None:
         from kagkit.domain.model import Anchor, Locator, Source
 
@@ -856,6 +895,7 @@ class ScreenedReadTest(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as folder:
             page = Path(folder) / "private.txt"
+            page.write_text("Refund", encoding="utf-8")
             meta = Path(f"{page}.meta.json")
             meta.write_text("{}", encoding="utf-8")
             src = Source("pages", "web", "https://shop.example.invalid/public")

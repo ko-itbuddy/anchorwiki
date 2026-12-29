@@ -113,7 +113,7 @@ class WebEvidenceAdapter:
         if not (self.snapshots_dir and self._inside_snapshots(path)):
             return None
         try:
-            return path.resolve().relative_to(self.snapshots_dir.resolve()).as_posix()
+            return path.resolve(strict=True).relative_to(self.snapshots_dir.resolve(strict=True)).as_posix()
         except (OSError, RuntimeError, ValueError):
             return None
 
@@ -168,6 +168,11 @@ class WebEvidenceAdapter:
             return ""
         if self.snapshots_dir is not None:
             candidate_path = self.snapshots_dir / snap
+            parent = candidate_path.parent
+            while parent != self.snapshots_dir and self.snapshots_dir in parent.parents:
+                if is_link(parent) or (lexists(parent) and not self._inside_snapshots(parent)):
+                    return ""
+                parent = parent.parent
             if not self._inside_snapshots(candidate_path) or is_link(candidate_path) or lexists(candidate_path):
                 return ""
         return f"snapshots/{snap}"
