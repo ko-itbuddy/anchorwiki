@@ -8,7 +8,7 @@ from pathlib import Path
 
 from kagkit.adapters.vcs.git_facts import once
 from kagkit.adapters.vcs.inside import is_inside
-from kagkit.adapters.vcs.source_files import content_state, files_under, read_text, sha256_text, text_sha256, with_text
+from kagkit.adapters.vcs.source_files import content_state, files_under, read_json, read_text, sha256_text, text_sha256, with_text
 from kagkit.domain.cache_policy import check_cache_path_admission
 from kagkit.domain.chunking import chunk_web_sections
 from kagkit.domain.model import (
@@ -20,6 +20,7 @@ from kagkit.domain.model import (
     Locator,
     Source,
 )
+from kagkit.domain.personal_data import find_personal
 from kagkit.domain.source_date import NO_PAGE_DATE, SourceDate, unknown
 
 
@@ -111,13 +112,32 @@ class WebEvidenceAdapter:
         folder = self.snapshots_dir.resolve() if self.snapshots_dir else None
         return path.resolve().relative_to(folder).as_posix() if folder and is_inside(folder, path) else path.name
 
-    def document_of(self, src: Source, loc: Locator, anc: Anchor) -> str:
-        if snap := str(anc.data.get("snapshot") or loc.data.get("snapshot") or ""):
-            return f"snapshots/{snap}"
-        try:
-            return f"snapshots/{self._snapshot_name(self._page(src, loc, anc))}"
-        except (OSError, ValueError):
-            return ""
+    def _page_document(self, src: Source, path: Path, patterns: tuple[tuple[str, str], ...]) -> str:
+        real_url = src.location
+        if self.snapshots_dir and is_inside(self.snapshots_dir, path):
+            meta_path = Path(f"{path}.meta.json")
+            if meta_path.is_file():
+                try:
+                    meta = read_json(meta_path)
+                    if isinstance(meta, dict):
+                        real_url = str(meta.get("url", src.location))
+                except (OSError, ValueError):
+                    pass
+        return f"snapshots/{self._snapshot_name(path)}" if not real_url or find_personal(real_url, patterns) else real_url
+
+    def document_of(
+        self, src: Source, loc: Locator, anc: Anchor, patterns: tuple[tuple[str, str], ...] = (),
+    ) -> str:
+        for candidate in (anc, anc.file_alone()):
+            try:
+                return self._page_document(src, self._page(src, loc, candidate), patterns)
+            except (OSError, ValueError):
+                continue
+        snap = str(anc.data.get("snapshot") or loc.data.get("snapshot") or "")
+        url = str(loc.data.get("url") or src.location or "")
+        if not url or find_personal(url, patterns):
+            return f"snapshots/{snap}" if snap else ""
+        return url
 
     def read_full(self, src: Source, loc: Locator, anc: Anchor) -> tuple[str, str]:
         path, fragment = self._page(src, loc, anc), str(loc.data.get("fragment", ""))

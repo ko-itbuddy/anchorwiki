@@ -124,16 +124,20 @@ def _compare_revisions(
         cur_rev = rev_port.current_revision(src, doc_id)
         if cur_rev is None:
             continue
-        handled.update(indices)
-        anchored_revs = {str(json.loads(ev_list[i]["anchor_json"]).get("revision", "")) for i in indices}
+        anchors = {i: json.loads(ev_list[i]["anchor_json"]) for i in indices}
+        anchored_revs = {str(anchor.get("revision", "")) for anchor in anchors.values()}
         if anchored_revs == {str(cur_rev)}:
-            run.skipped_docs.append(f"{src_name}:{doc_id}@{cur_rev}")
+            hashed = [i for i, anchor in anchors.items() if anchor.get("sha256")]
+            handled.update(hashed)
+            if len(hashed) == len(indices):
+                run.skipped_docs.append(f"{src_name}:{doc_id}@{cur_rev}")
             if run.compared:
-                for i in indices:
+                for i in hashed:
                     run.compared.saw(ev_list[i], differs=False)
             continue
 
         # Revision changed: fetch THIS doc once, re-split deterministically, diff block hashes.
+        handled.update(indices)
         run.refetched_docs.append(f"{src_name}:{doc_id}@{cur_rev}")
         try:
             raw_text = rev_port.fetch_doc(src, doc_id, str(cur_rev))

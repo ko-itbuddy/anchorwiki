@@ -158,6 +158,8 @@ class StoredPieces:
 def personal_document(
     loc: Locator, anc: Anchor, settings: Settings, src: Source | None = None, *, adapter: EvidenceAdapter | None = None,
 ) -> str:
+    if src is not None and loc.kind == "web" and callable(ask := getattr(adapter, "document_of", None)):
+        return str(ask(src, loc, anc, settings.patterns))
     if src is not None and loc.kind in ("law", "design", "paper") and callable(ask := getattr(adapter, "document_of", None)):
         if file := ask(src, loc, anc):
             return str(file)
@@ -165,8 +167,6 @@ def personal_document(
         return str(anc.data["file"])
     doc = document_of(loc.data)
     if loc.kind == "web" and (not doc or find_personal(doc, settings.patterns)):
-        if src is not None and callable(ask := getattr(adapter, "document_of", None)):
-            return str(ask(src, loc, anc))
         snap = str(anc.data.get("snapshot") or loc.data.get("snapshot") or "")
         return f"snapshots/{snap}" if snap else ""
     return doc or str(anc.data.get("file") or "")
@@ -196,14 +196,15 @@ def screened_drift(
         return drift, ""
     moved = drift.new_locator or loc
     target_anc = drift.new_anchor or anc
+    read_anc = target_anc if drift.new_anchor else target_anc.file_alone()
     try:
-        full, current = adapter.read_full(src, moved, target_anc if drift.new_anchor else target_anc.file_alone())
+        full, current = adapter.read_full(src, moved, read_anc)
     except (OSError, RuntimeError, KeyError, ValueError) as exc:
         return Drift(status=DriftStatus.CHANGED, detail=str(exc)), ""
-    notice = original_notice(src, moved, target_anc, full, current, stored_pieces.settings, stored_pieces.personal, adapter=adapter)
+    notice = original_notice(src, moved, read_anc, full, current, stored_pieces.settings, stored_pieces.personal, adapter=adapter)
     # These adapters may fall back to the text at the requested place when the block disappeared.
     expected = target_anc.data.get("sha256")
-    mismatch = adapter_name in ("doc", "doc_lines", "law", "design") and expected and sha256_text(current) != expected
+    mismatch = adapter_name in ("doc", "doc_lines", LESSONS, "law", "design") and expected and sha256_text(current) != expected
     if not current or notice or mismatch:
         detail = f"{drift.detail} ({notice})" if detail_with_notice and notice else drift.detail
         return Drift(status=DriftStatus.CHANGED, detail=detail), notice

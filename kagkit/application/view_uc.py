@@ -599,9 +599,10 @@ class _Inspection:
             recorded = _recorded(adapter, src, loc, anc, self.history) if adapter and src and loc and anc else ""
             full, current, version = "", "", ""
             if not not_shown and adapter and src and status != DriftStatus.GONE and loc and anc:
-                full, current, version = _current(adapter, src, loc, anc.file_alone(), recorded, self.cut_code)
+                bare = anc.file_alone()
+                full, current, version = _current(adapter, src, loc, bare, recorded, self.cut_code)
                 if current and adapter_name not in ("code", "kb"):
-                    not_shown = self._notice(adapter, src, loc, anc, full, current)
+                    not_shown = self._notice(adapter, src, loc, bare, full, current)
                     if not_shown:
                         current = ""
             self.view.stale.setdefault(item, []).append(

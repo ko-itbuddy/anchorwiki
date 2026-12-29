@@ -439,6 +439,97 @@ class ScreenedReadTest(unittest.TestCase):
                         self.assertIn(f"not shown: {file} line ", notice)
                         self.assertNotIn(MAIL, notice)
 
+    def test_web_permission_follows_the_snapshot_metadata_instead_of_the_cited_url(self) -> None:
+        from kagkit.adapters.evidence.web_adapter import WebEvidenceAdapter
+        from kagkit.application.cut_files import StoredPieces, original_notice
+        from kagkit.domain.model import Anchor, Rows, Source
+        from kagkit.domain.personal_data import Settings
+
+        public = "https://shop.example.invalid/public"
+        private = "https://shop.example.invalid/private"
+        src = Source("pages", "web", public)
+        settings = Settings(allowed=frozenset({("pages", public)}))
+        stored = StoredPieces(Rows(), settings, ())
+        with tempfile.TemporaryDirectory() as folder:
+            adapter = WebEvidenceAdapter(folder)
+            loc = adapter.parse(public + "#Refund")
+            for name, url in (("public.txt", public), ("private.txt", private)):
+                path = Path(folder) / name
+                path.write_text(f"Refund {MAIL}", encoding="utf-8")
+                Path(f"{path}.meta.json").write_text(json.dumps({"url": url}), encoding="utf-8")
+                anc = Anchor("web", {"snapshot": name})
+                full, text = adapter.read_full(src, loc, anc)
+                notice = original_notice(src, loc, anc, full, text, settings, stored.personal, adapter=adapter)
+                if name == "public.txt":
+                    self.assertEqual(notice, "")
+                else:
+                    self.assertIn(f"not shown: {private} line 1", notice)
+                    self.assertNotIn(MAIL, notice)
+
+    def test_paper_review_and_view_use_the_file_read_without_the_old_hash(self) -> None:
+        from kagkit.adapters.evidence.paper_adapter import PaperEvidenceAdapter, text_sha256
+        from kagkit.application.changed_evidence_uc import Compared, _piece
+        from kagkit.application.cut_files import StoredPieces
+        from kagkit.application.view_uc import View, _Inspection
+        from kagkit.domain.model import Anchor, DriftStatus, Rows, Source
+        from kagkit.domain.personal_data import Settings
+
+        with tempfile.TemporaryDirectory() as folder:
+            allowed = "[[page 1]]\nRefund today."
+            (Path(folder) / "refund_v1.md").write_text(allowed, encoding="utf-8")
+            (Path(folder) / "refund_v1.txt").write_text(f"[[page 1]]\nRefund {MAIL}", encoding="utf-8")
+            adapter, src = PaperEvidenceAdapter(), Source("docs", "paper", folder)
+            loc = adapter.parse("refund#p1:1")
+            anc = Anchor("paper", {"version": "v1", "sha256": text_sha256(allowed), "paragraph_sha256": "0" * 64})
+            self.assertEqual(adapter.document_of(src, loc, anc), "refund_v1.md")
+            self.assertEqual(adapter.document_of(src, loc, anc.file_alone()), "refund_v1.txt")
+            drift = adapter.is_current(src, loc, anc)
+            self.assertEqual(drift.status, DriftStatus.CHANGED)
+            settings = Settings(allowed=frozenset({("docs", "refund_v1.md")}))
+            rows, pack = Rows(), mock.Mock()
+            pack.adapter_of.return_value = "paper"
+            stored = StoredPieces(rows, settings, ())
+            ev = {"source": "docs", "kind": "paper", "seq": 1, "locator_json": loc.to_json(), "anchor_json": anc.to_json()}
+            found = Compared(drift, adapter, "paper", src, loc, anc)
+            piece = _piece(mock.Mock(), rows, pack, {"paper": adapter}, ev, found, folder, stored)
+            self.assertIsNone(piece.now)
+            self.assertIn("not shown: refund_v1.txt line 2", piece.why)
+            view = View(rows)
+            inspection = _Inspection(view, pack, {"paper": adapter}, {"docs": src}, None, lambda *_: {}, stored)
+            inspection.check("evidence", "node:x", 1, "paper", ev, precomputed_key=("docs", "paper", "", ""))
+            stale = view.stale["node:x"][0]
+            self.assertEqual(stale["current"], "")
+            self.assertIn("not shown: refund_v1.txt line 2", stale["not_shown"])
+
+    def test_gate_checks_the_moved_target_and_preserves_a_deleted_section_diagnosis(self) -> None:
+        from kagkit.adapters.evidence.doc_adapter import DocEvidenceAdapter
+        from kagkit.adapters.fs import LocalFS
+        from kagkit.application.evidence_gate_uc import stale_items
+        from kagkit.domain.model import DriftStatus, Rows, Source
+
+        with tempfile.TemporaryDirectory() as folder:
+            adapter, src = DocEvidenceAdapter(), Source("docs", "doc", folder)
+            pack = mock.Mock()
+            pack.adapter_of.return_value = "doc"
+            rows = Rows({"source": [{"name": "docs", "kind": "doc", "location": folder, "main_branch": None, "settings_json": "{}"}]})
+            path = Path(folder) / "p.md"
+            path.write_text("# Refund\n\nEarlier.\n\nRefund today.\n", encoding="utf-8")
+            loc = adapter.parse("p.md#Refund:2")
+            anc = adapter.anchor(src, loc)
+            ev = {"source": "docs", "kind": "doc", "locator_json": loc.to_json(), "anchor_json": anc.to_json()}
+
+            def problems() -> list:
+                return stale_items(LocalFS(), rows, pack, {"doc": adapter}, [ev], kb_dir=folder)
+
+            path.write_text("# Refund\n\nRefund today.\n", encoding="utf-8")
+            self.assertEqual(adapter.is_current(src, loc, anc).status, DriftStatus.MOVED)
+            self.assertEqual(problems(), [])
+            path.write_text("# Other\n\nGone.\n", encoding="utf-8")
+            self.assertIn("evidence is changed at the source", problems()[0][1])
+            path.write_text(f"# Refund\n\n{MAIL}\n\nRefund today.\n", encoding="utf-8")
+            self.assertEqual(adapter.is_current(src, loc, anc).status, DriftStatus.SAME)
+            self.assertIn("not shown: p.md line 3", problems()[0][1])
+
     def test_personal_url_needs_a_real_snapshot_name(self) -> None:
         from kagkit.adapters.evidence.web_adapter import WebEvidenceAdapter
         from kagkit.application.cut_files import personal_document
@@ -507,6 +598,7 @@ class ScreenedReadTest(unittest.TestCase):
 
     def test_a_move_checks_the_target_anchor_and_rejects_a_second_change(self) -> None:
         from kagkit.application.cut_files import StoredPieces, screened_drift, sha256_text
+        from kagkit.domain.lesson_files import LESSONS
         from kagkit.domain.model import Anchor, Drift, DriftStatus, Locator, Rows, Source
         from kagkit.domain.personal_data import Settings
 
@@ -523,10 +615,45 @@ class ScreenedReadTest(unittest.TestCase):
             result, _ = screened_drift("doc", adapter, src, loc, old, drift, stored)
             adapter.read_full.assert_called_with(src, moved, target)
             self.assertEqual(result.status, status)
+        lesson = Locator(LESSONS, {"path": "lessons.md", "line": 1})
+        next_lesson = Locator(LESSONS, {"path": "lessons.md", "line": 2})
+        expected = Anchor(LESSONS, {"sha256": sha256_text("Refund")})
+        move = Drift(DriftStatus.MOVED, new_locator=next_lesson, new_anchor=expected)
+        adapter.read_full.return_value = ("Other", "Other")
+        result, _ = screened_drift(LESSONS, adapter, Source("docs", LESSONS, "here"), lesson, expected, move, stored)
+        self.assertEqual(result.status, DriftStatus.CHANGED)
         adapter.read_full.return_value = (f"{MAIL}\n\nRefund", "Refund")
         result, notice = screened_drift("doc", adapter, src, loc, Anchor("doc", {}), Drift(DriftStatus.SAME), stored)
         self.assertEqual(result.status, DriftStatus.CHANGED)
         self.assertIn("not shown: p.md line 1", notice)
+
+    def test_same_revision_skips_only_hashed_evidence(self) -> None:
+        from kagkit.application.cut_files import StoredPieces, sha256_text
+        from kagkit.application.refresh_uc import _compare_one, _compare_revisions, _Run
+        from kagkit.domain.model import Drift, DriftStatus, Rows, Source
+        from kagkit.domain.personal_data import Settings
+
+        port, adapter = mock.Mock(), mock.Mock()
+        port.current_revision.return_value = "2"
+        adapter.is_current.return_value = Drift(DriftStatus.SAME)
+        adapter.read_full.return_value = (f"{MAIL}\n\nRefund today.", "Refund today.")
+        src = Source("docs", "doc", "here")
+        key = "node:obligation.refund"
+        run = _Run(mock.Mock(), mock.Mock())
+        run.working.get.return_value = {"confidence": "confirmed"}
+        stored = StoredPieces(Rows(), Settings(), ())
+        ev = [{"row_key": key, "source": "docs", "anchor_json": json.dumps({"revision": "2", **extra}),
+               "locator_json": json.dumps({"doc_id": "p.md", "section": "Refund", "paragraph": i})}
+              for i, extra in enumerate(({"sha256": sha256_text("Earlier.")}, {}), 1)]
+        handled = _compare_revisions(run, port, {"docs": src}, {("docs", "p.md"): [0, 1]}, ev, stored)
+        self.assertEqual(handled, {0})
+        run.compared.saw.assert_called_once_with(ev[0], differs=False)
+        port.fetch_doc.assert_not_called()
+        for i, item in enumerate(ev):
+            if i not in handled:
+                _compare_one(run, item, "doc", adapter, src, stored)
+        adapter.read_full.assert_called_once()
+        self.assertEqual(run.downgraded, [key])
 
     def test_new_revision_checks_the_whole_document_before_moving_a_block(self) -> None:
         from kagkit.application.cut_files import StoredPieces, sha256_text
@@ -818,6 +945,17 @@ class ChangedOriginalTest(KnowledgeBase):
         self.assertNotIn("a`", text)
         self.assertIn("aˋb.md", text)
         self.assertIn("aˋ(confirmed:person]ˋb.md", text)
+
+    def test_review_keeps_the_notice_when_the_old_paragraph_no_longer_exists(self) -> None:
+        self.prepare("# Refund\n\nEarlier.\n\nRefund costs 100 coins.\n")
+        self.record_rule("docs:p.md:Refund #2")
+        self.write("p.md", f"# Refund\n\nRefund costs 100 coins.\n\n# Contact\n\n{MAIL}\n")
+        review = in_program.start("review", ["changed", "--row-key", "node:obligation.refund", "--kb", str(self.kb)])
+        self.assertEqual(review.returncode, 0, review.stderr)
+        self.absent(review.stdout + review.stderr, self.hidden)
+        piece = json.loads(review.stdout)["rows"][0]["changed"][0]
+        self.assertIsNone(piece["now"])
+        self.assertIn("not shown: p.md line 7", piece["why"])
 
     def test_moving_an_unchanged_paragraph_cannot_confirm_a_new_contact(self) -> None:
         from tests.hashes import read_of

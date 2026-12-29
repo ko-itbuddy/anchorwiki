@@ -56,8 +56,8 @@ def stale_items(
             anc = Anchor(kind=adapter_name, data=json.loads(str(ev["anchor_json"])))
             drift = adapter.is_current(src, loc, anc)
             drift, notice = screened_drift(adapter_name, adapter, src, loc, anc, drift, stored_pieces, detail_with_notice=True)
-            if not notice and adapter_name not in ("code", "kb") and drift.status not in (DriftStatus.GONE, DriftStatus.UNCHECKED):
-                full, snippet = adapter.read_full(src, loc, anc.file_alone())
+            if not notice and adapter_name not in ("code", "kb") and drift.status in (DriftStatus.SAME, DriftStatus.SUPERSEDED):
+                full, snippet = adapter.read_full(src, loc, anc)
                 notice = original_notice(src, loc, anc, full, snippet, stored_pieces.settings, stored_pieces.personal, adapter=adapter)
             if notice:
                 problems.append((ev, f"source {name!r}: {notice}"))

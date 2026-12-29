@@ -32,6 +32,7 @@ class Compared:
     src: Source | None = None
     loc: Locator | None = None
     anc: Anchor | None = None
+    not_shown: str = ""
 
 
 @dataclass(frozen=True)
@@ -97,12 +98,13 @@ def compare(
         loc = Locator(kind=adapter_name, data=json.loads(str(ev["locator_json"])))
         anc = Anchor(kind=adapter_name, data=json.loads(str(ev["anchor_json"])))
         drift = adapter.is_current(src, loc, anc)
+        not_shown = ""
         if drift.status == DriftStatus.MOVED or (drift.status == DriftStatus.SAME and not anc.data.get("sha256")):
             pieces = stored_pieces or StoredPieces(rows, personal_rules(fs, kb_dir), ())
-            drift, _ = screened_drift(adapter_name, adapter, src, loc, anc, drift, pieces)
+            drift, not_shown = screened_drift(adapter_name, adapter, src, loc, anc, drift, pieces)
     except Exception as exc:  # noqa: BLE001
         return unchecked(str(exc))
-    return Compared(drift, adapter, adapter_name, src, loc, anc)
+    return Compared(drift, adapter, adapter_name, src, loc, anc, not_shown)
 
 
 def _citable(
@@ -146,14 +148,17 @@ def _piece(
     why = f"{found.drift.status.value}: {found.drift.detail}"
     now: str | None
     try:
-        if found.adapter_name in ("code", "kb"):
+        if found.not_shown:
+            full, now = "", None
+            why += f" ({found.not_shown})"
+        elif found.adapter_name in ("code", "kb"):
             full, now = "", adapter.read(src, loc, bare) or None
         else:
             full, now = adapter.read_full(src, loc, bare)
             now = now or None
     except (OSError, RuntimeError, KeyError, ValueError):
         full, now = "", None
-    if now is not None and (notice := original_notice(src, loc, anc, full, now, stored_pieces.settings, stored_pieces.personal, adapter=adapter)):
+    if now is not None and (notice := original_notice(src, loc, bare, full, now, stored_pieces.settings, stored_pieces.personal, adapter=adapter)):
         now = None
         why += f" ({notice})"
     shown, _, version = adapter.format(loc, bare).rpartition("@")
