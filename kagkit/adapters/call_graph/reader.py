@@ -23,10 +23,11 @@ from kagkit.adapters.call_graph.server_types import difference, typed
 from kagkit.adapters.call_graph.sites import Definition, FileCode, Site, parse_code, syntax_code
 from kagkit.adapters.call_graph.templates import Component, components, template_sites
 from kagkit.adapters.call_graph.templates import for_server as template_server_text
+from kagkit.adapters.call_graph.ts_globals import copies
 from kagkit.adapters.call_graph.vue import vue_sites
 from kagkit.adapters.route_map import ts_calls
 from kagkit.adapters.route_map.react import FUNCTIONS, is_context, names_around, within
-from kagkit.adapters.route_map.syntax import Node, ParseFailed, grammar_version, parse, point, recover_ts, required, text
+from kagkit.adapters.route_map.syntax import Node, ParseFailed, grammar_version, line, parse, point, recover_ts, required, text
 from kagkit.adapters.route_map.syntax import field as child
 from kagkit.domain.code_facts import USES_COMPONENT, FileFacts, RefFact, SymbolFact
 from kagkit.domain.model import Source
@@ -78,6 +79,7 @@ class _Read:
         self.names: set[str] = set()
         self.others: dict[tuple[str, int, int], tuple[str, int, int]] = {}  # place -> the place that is meant
         self.members: dict[Target, list[Definition]] = {}  # (file, name without types) -> the definitions
+        self.global_call: Callable[[str, Site], RefFact | None] | None = None
 
     def add(self, file: str, code: FileCode) -> None:
         self.codes[file] = code
@@ -193,6 +195,8 @@ def _resolve(
     read: _Read, file: str, site: Site, server: LanguageServer | None,
     fallback: Fallback, receivers: Receivers | None, components: Components | None,
 ) -> RefFact | Outside:
+    if read.global_call and (copied := read.global_call(file, site)):
+        return copied
     named_here = site.name in read.names or site.name in read.codes[file].aliases
     if server is not None and site.written is not None and server.templates and named_here:
         if (told := _in_template(read, file, site, site.written, server)) is not None:
@@ -437,9 +441,47 @@ class PhpCallReader(_Reader):
         return PhpReceivers(read.codes, lambda name: parse("php", files[name]))
 
 
+def _global_target(read: _Read, function: ts_calls.Ref) -> Target | None:
+    node = function.node
+    path = function.file
+    place = read.others.get((path, *point(node)))
+    if place is None:
+        holder = node.parent
+        if holder != None and holder.type in ("variable_declarator", "pair"):
+            name = child(holder, "name") or child(holder, "key")
+        else:
+            name = child(node, "name")
+        if name == None:
+            return None
+        place = (path, *point(name))
+    item = read.places.get(place)
+    return (place[0], item.symbol.qualname) if item else None
+
+
+def _global_calls(read: _Read, project: ts_calls.Project) -> Callable[[str, Site], RefFact | None]:
+    installed: dict[str, list[tuple[Target, tuple[str, int]]]] = {}
+    for name, function, site in copies(project):
+        if target := _global_target(read, function):
+            installed.setdefault(name, []).append((target, (site.file, line(site.node))))
+
+    def find(file: str, site: Site) -> RefFact | None:
+        options = installed.get(site.name)
+        if not options or site.form != "bare" or site.rel != "calls" or site.unsure:
+            return None
+        root = project.modules[file].root
+        end = site.column + len(site.name.encode("utf-8"))
+        node = root.node.descendant_for_point_range((site.row, site.column), (site.row, end))
+        if project.lookup(site.name, root.at(node)) or _own_name(node, site.name) != None:
+            return None
+        target, copy = options[-1]
+        return replace(_call(site, target), exact=False, copy=copy, among=tuple(dict.fromkeys(t for t, _ in options)))
+
+    return find
+
+
 class TsFunctionCallReader(_Reader):
     name = "ts-function-calls"
-    version = f"12+{grammar_version('tree-sitter-typescript')}+{grammar_version('tree-sitter-html')}"
+    version = f"13+{grammar_version('tree-sitter-typescript')}+{grammar_version('tree-sitter-html')}"
     server = "typescript"
     asks_types = True
     asks_implementations = True
@@ -483,6 +525,7 @@ class TsFunctionCallReader(_Reader):
     def _fallback(self, read: _Read, files: dict[str, str]) -> Fallback:
         project = self._project(read, files)
         self._followed = project  # for `_components`, which follows names in the same way
+        read.global_call = _global_calls(read, project)
 
         def answer(file: str, site: Site) -> Target | None:
             if site.form == "self":

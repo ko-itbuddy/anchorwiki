@@ -269,8 +269,16 @@ class _Drawer:
     def call(self, call: MapCall) -> None:
         evidence = self._evidence(call.src.source, call.src.path, call.line, call.line_end, call.src.qualname)
         edge = {"src": self.place(call.src, True), "rel": call.rel, "dst": self.place(call.dst, True)}
-        self._put("edge", edge, [evidence], True)
-        self.drawn.calls.setdefault((edge["src"], call.rel, call.name, _text_hash(evidence)), set()).add(edge["dst"])
+        proof = [evidence]
+        if call.copy:
+            path, line = call.copy
+            proof.append(self._evidence(call.src.source, path, line, line, ""))
+            proof.append(self._evidence(call.dst.source, call.dst.path, call.dst.line, call.dst.line, call.dst.qualname))
+        if call.candidates:
+            evidence["locator_json"] = canonical_json({**json.loads(evidence["locator_json"]), "candidates": call.candidates})
+        self._put("edge", edge, proof, call.exact)
+        if call.exact:
+            self.drawn.calls.setdefault((edge["src"], call.rel, call.name, _text_hash(evidence)), set()).add(edge["dst"])
 
     def call_statement(self, call: OpenCall) -> tuple[str, dict[str, Any]]:
         """(gap id, evidence). The id has the text of the statement: a function may call one name twice."""
@@ -688,6 +696,7 @@ def _cited(found: CodeMap) -> dict[str, set[str]]:
     """source -> the files that a fact of `found` points into."""
     places = [p for c in found.calls for p in (c.src, c.dst)] + [link.caller for link in found.links] + [u.src for u in found.uses] + [c.at for c in found.open_calls] + [g.at for g in found.gaps]
     pairs = [(p.source, p.path) for p in places] + [(r.source, r.path) for r in found.routes] + [(x.source, x.path) for x in found.screens]
+    pairs.extend((c.src.source, c.copy[0]) for c in found.calls if c.copy)
     cited: dict[str, set[str]] = {}
     for source, path in pairs:
         cited.setdefault(source, set()).add(path)

@@ -362,7 +362,7 @@ class _Translator:
         return (self._place_of(holds[0]) if len(holds) == 1 else None) or self._place(repo, file, function, function_lines)
 
     def _inside(self, name: str) -> tuple[list[MapCall], list[MapGap]]:
-        """The certain calls and implementations of one source, and one gap for the uncertain ones."""
+        """The calls and implementations of one source, and gaps for the unresolved ones."""
         count = self.inside[name] = CallCount()
         facts = [f for files in self.found.facts[name].values() for f in files if not f.error]
         places = self._define(name, facts, self.defined) | self._in_submodules(name)
@@ -421,12 +421,15 @@ class _Translator:
                     continue
                 handler = self._handler_around(name, item.path, ref)
                 source = handler or around(item.path, ref.from_qualname)
-                count.certain += ref.rel == _CALLS
+                count.certain += ref.rel == _CALLS and ref.exact
+                count.uncertain += ref.rel == _CALLS and not ref.exact
                 count.components_linked += component
                 if source == target:  # a component that shows itself is repeated in the same way
-                    count.repeated += not component
+                    count.repeated += not component and ref.exact
                     continue
-                calls.append(MapCall(_REL_OF_FACT[ref.rel], source, target, ref.line, ref.line_end, ref.name))
+                candidates = tuple(places[t].node_id for t in ref.among if t in places)
+                calls.append(MapCall(_REL_OF_FACT[ref.rel], source, target, ref.line, ref.line_end, ref.name,
+                                     ref.exact, ref.copy, candidates))
                 if ref.rel == _CALLS and ref.nameless and not source.qualname and not is_test_file(item.path):  # who runs the tests starts a test
                     gaps.append(MapGap(source, ref.line, ref.line_end, _CALLER, CALLER_UNKNOWN, _CALLS, raw=ref.name, candidates=(target.node_id,),
                                        tool=f"{reader.name}@{reader.version}"))
