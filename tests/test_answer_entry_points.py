@@ -4,6 +4,8 @@ import unittest
 from collections.abc import Collection
 from typing import Any, cast
 
+import tests  # noqa: F401
+
 from kagkit.application.entry_points_uc import relation_layers
 from kagkit.domain.entry_points import path_grade, seed_kinds, upstream
 from kagkit.domain.filters import Where

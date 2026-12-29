@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import ast
 import io
-import re
 import tokenize
 from bisect import bisect_left
 from collections.abc import Iterator
@@ -16,7 +15,7 @@ from itertools import accumulate
 
 from kagkit.adapters.route_map.syntax import MissingParsers, Node, ParseFailed, parse, parse_loosely, text as written, walk
 from kagkit.adapters.route_map.ts_calls import script_of
-from kagkit.domain.signs import leading_word
+from kagkit.domain.signs import is_word, leading_word
 
 _GRAMMARS = {
     ".java": "java", ".php": "php", ".ts": "typescript", ".mts": "typescript", ".cts": "typescript",
@@ -59,13 +58,37 @@ def without_comments(path: str, text: str, *, strings: bool = False, imports: bo
 
 
 def _plain_code(text: str) -> str:
-    # Preserve line numbers even for languages without a parser.
-    text = re.sub(r"/\*.*?(?:\*/|\Z)|<!--.*?(?:-->|\Z)", lambda m: "\n" * m[0].count("\n"), text, flags=re.S)
-    return "\n".join(
-        "" if re.match(r"\s*(?:from|import|use|using|package|#\s*include|require(?:_once)?|include(?:_once)?)\b", line)
-        else re.split(r"//|(?<!\w)#|--", line, maxsplit=1)[0]
-        for line in _plainly(text).split("\n")
-    )
+    return "\n".join(_code_line(line) for line in _plainly(_without_blocks(text)).split("\n"))
+
+
+def _without_blocks(text: str) -> str:
+    parts: list[str] = []
+    start = at = 0
+    while at < len(text):
+        if text.startswith("/*", at):
+            opening, closing = "/*", "*/"
+        elif text.startswith("<!--", at):
+            opening, closing = "<!--", "-->"
+        else:
+            at += 1
+            continue
+        end = text.find(closing, at + len(opening))
+        end = len(text) if end < 0 else end + len(closing)
+        parts.extend((text[start:at], "\n" * text.count("\n", at, end)))
+        start = at = end
+    return "".join((*parts, text[start:]))
+
+
+def _code_line(line: str) -> str:
+    left = line.lstrip()
+    if leading_word(left) in ("from", "import", "use", "using", "package", "require", "require_once", "include", "include_once"):
+        return ""
+    if left.startswith("#") and leading_word(left[1:].lstrip()) == "include":
+        return ""
+    for at, ch in enumerate(line):
+        if line.startswith(("//", "--"), at) or ch == "#" and not is_word(line[max(0, at - 1):at]):
+            return line[:at]
+    return line
 
 
 def _python_imports(text: str) -> list[Range]:

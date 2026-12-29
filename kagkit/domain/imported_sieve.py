@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import re
 from collections import defaultdict, deque
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
@@ -29,7 +28,17 @@ class Import:
 
 
 def names(text: str, name: str) -> bool:
-    return bool(name and re.search(rf"(?<![\w$]){re.escape(name)}(?![\w$])", text))
+    if not name:
+        return False
+    at = text.find(name)
+    while at >= 0:
+        end = at + len(name)
+        left = at > 0 and (text[at - 1].isalnum() or text[at - 1] in "_$")
+        right = end < len(text) and (text[end].isalnum() or text[end] in "_$")
+        if not left and not right:
+            return True
+        at = text.find(name, at + 1)
+    return False
 
 
 class Sieve:

@@ -12,6 +12,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+import tests  # noqa: F401
+
 from tests.living_codec import WikiCodec
 from kagkit.application import answer_uc
 from kagkit.domain.relation_catalogue import read_catalogue

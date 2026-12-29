@@ -6,6 +6,8 @@ import unittest
 from contextlib import redirect_stderr
 from unittest.mock import Mock, call, patch
 
+import tests  # noqa: F401
+
 from scripts import sync, update
 
 
