@@ -35,6 +35,7 @@ WHAT_LEAVES = ("Jev is on: words of names and names of keywords go to api.typesa
 STATE = "Words out of the names in one software project, and the subjects of that project."
 ASKED = 'Which subject does the word "{word}" mean? Choose a subject only if the word means the same or is a usual word for it.'
 NONE_OF_THEM = "None of these subjects, or the word has several meanings"
+NO_SUBJECT = "The word says nothing about any subject, such as a generic operation"
 
 SECONDS = 10  # for one request
 ALL_SECONDS = 30  # for all of them
@@ -208,6 +209,12 @@ def cli_chooser_of_this_user(
     return (chosen, model), ""
 
 
+def jev_enabled() -> bool:
+    """Only the user's own settings can enable Jev."""
+    cfg, _ = _read_chooser_cfg()
+    return cfg is not None and cfg.get("use") == "jev"
+
+
 def word_auto_enabled() -> bool:
     """True when user-local `keyword-chooser.toml` turns on Jev or an automated keyword CLI."""
     cfg, _ = _read_chooser_cfg()
@@ -220,7 +227,7 @@ def word_auto_enabled() -> bool:
 
 class JevChooser:
     name = "Jev"
-    most_options = 254  # and "none"
+    most_options = 254  # and two fixed choices
     most_questions = 200
 
     def __init__(self, key: str, ca_file: str = "") -> None:
@@ -230,6 +237,7 @@ class JevChooser:
 
     def choose(self, questions: Sequence[Question]) -> list[Answer]:
         """The answers that can be used. A word without one stays open; after a failure nothing more is asked."""
+        self.problem = ""
         until = time.monotonic() + ALL_SECONDS
         answers: list[Answer] = []
         for some in _requests(questions):
@@ -295,11 +303,15 @@ def _options(question: Question) -> list[str]:
 
 def _requests(questions: Sequence[Question]) -> Iterator[list[Question]]:
     some: list[Question] = []
+    criteria_count = 0
     for question in questions:
-        if some and sum(len(q.options) for q in (*some, question)) > MOST_OPTIONS_IN_ONE:
+        count = len(_options(question)) + 2
+        if some and (len(some) >= JevChooser.most_questions or criteria_count + count > MOST_OPTIONS_IN_ONE):
             yield some
             some = []
+            criteria_count = 0
         some.append(question)
+        criteria_count += count
     if some:
         yield some
 
@@ -310,7 +322,7 @@ def _body(questions: Sequence[Question]) -> dict[str, Any]:
         f"w{at}": {
             "type": "choice",
             "instructions": ASKED.format(word=q.word),
-            "criteria": {**{key: key.replace("_", " ") for key in _options(q)}, NONE: NONE_OF_THEM},
+            "criteria": {**{key: key.replace("_", " ") for key in _options(q)}, NONE: NONE_OF_THEM, SAYS_NOTHING: NO_SUBJECT},
         }
         for at, q in enumerate(questions)
     }}
@@ -326,6 +338,6 @@ def _answers(questions: Sequence[Question], said: Any) -> list[Answer]:
         if not isinstance(one, dict):
             continue
         choice, sure = one.get("choice"), one.get("confidence")
-        if isinstance(choice, str) and choice in (*_options(question), NONE) and isinstance(sure, (int, float)) and not isinstance(sure, bool) and 0 <= sure <= 1:
+        if isinstance(choice, str) and choice in (*_options(question), NONE, SAYS_NOTHING) and isinstance(sure, (int, float)) and not isinstance(sure, bool) and 0 <= sure <= 1:
             found.append(Answer(question.word, choice, float(sure)))
     return found

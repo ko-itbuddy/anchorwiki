@@ -9,6 +9,7 @@ from pathlib import Path
 from unittest.mock import MagicMock, patch
 from urllib.error import URLError
 
+import tests  # noqa: F401
 from kagkit.adapters.chooser import jev
 from scripts import doctor, words
 
@@ -60,12 +61,12 @@ class JevTLS(unittest.TestCase):
         chooser = MagicMock(problem="certificate verify failed")
         self.enterContext(patch.object(words, "load_kb_context", return_value=MagicMock()))
         self.enterContext(patch.object(words, "join_sure", return_value=MagicMock(error="", joined=0)))
+        self.enterContext(patch.object(words, "jev_enabled", return_value=True))
         self.enterContext(patch.object(words, "_jev_scope", return_value=((), (), "")))
         self.enterContext(patch.object(words, "jev_of_this_user", return_value=(chooser, "")))
-        self.enterContext(patch.object(words, "ask_outside", return_value=MagicMock(error="", joined=0)))
-        self.enterContext(patch.object(words, "open_questions", return_value=[]))
-        self.enterContext(patch.object(words, "keywords_of", return_value=[]))
+        self.enterContext(patch.object(words, "ask_outside", return_value=MagicMock(error=chooser.problem, joined=0, asked=1)))
+        self.enterContext(patch.object(words, "_state", return_value=({}, [], ["coupon"], "")))
         err = self.enterContext(patch("sys.stderr", new=io.StringIO()))
         with patch("sys.stdout", new=io.StringIO()):
-            self.assertEqual(words.main(["--ask", "--kb", "."]), 1)
+            self.assertEqual(words.main(["--jev", "--kb", "."]), 1)
         self.assertIn(chooser.problem, err.getvalue())
