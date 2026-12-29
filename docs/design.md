@@ -627,6 +627,14 @@ Sources:
 [13] https://geminicli.com/docs/hooks/reference/
 [14] https://antigravity.google/docs/build-plugins.md
 
+### 10.5 Skill provenance
+
+`skill_share.py provenance` renders the same projections as `project.py`, including the checkout's `.skillignore`. The inventory keeps a source hash per public, contributor or maintainer skill and a separate hash for each rendered path. Hashes use UTF-8 with LF line endings. The public plugin tree is always active. A local tree becomes active when it contains an enabled AnchorWiki skill. Other user skills are listed as external and never repaired. Each detected plugin is checked against the public projection.
+
+The CLI supplies Git metadata, installed plugin workspaces and TOML parsing to the application. The domain compares origin, branch, commit, version, the digest of `models.toml`, per-CLI sections and `skill_overrides.toml`. Dirty status is informational. CI uses `--check` so a clean clone needs no cache. With `--strict-stamp`, a missing or changed stamp also fails.
+
+A successful projection write refreshes the local stamp. Explicit `--stamp` also checks installed plugins before recording. The key under `<cache_dir>/skill-provenance/` hashes the resolved checkout path so switching branches preserves the timeline. The first stamp and subsequent changes to branch, commit, version or model digest add a JSONL entry with the previous and current values. Repeating a stamp leaves history unchanged. `--history` reads this local timeline.
+
 ## 11. Checks (`check.py`) — each fails on empty input
 
 | # | Check | Fails when |

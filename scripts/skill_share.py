@@ -1,12 +1,14 @@
-"""Thin CLI driving adapter: uv run scripts/skill_share.py budget [--max-bytes N] | profile ..."""
+"""Thin CLI driving adapter: uv run scripts/skill_share.py budget [--max-bytes N] | profile ... | provenance"""
 
 from __future__ import annotations
 
 import argparse
 import json
+import re
 import shutil
 import subprocess
 import sys
+from dataclasses import asdict
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -17,9 +19,14 @@ from scripts._python import stop_if_too_old  # noqa: E402
 
 stop_if_too_old("skill_share", packages=True)  # before an import that such a Python cannot do
 
+from kagkit import __version__  # noqa: E402
+from kagkit.adapters.cache._paths import default_cache_dir  # noqa: E402
+from kagkit.adapters.program import installed_plugins  # noqa: E402
 from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.adapters.system.on_path import on_path  # noqa: E402
 from kagkit.adapters.projection._frontmatter import (  # noqa: E402
+    CloneProjection,
+    parse_models_toml_text,
     is_skill_ignored,
     parse_frontmatter,
     parse_skillignore,
@@ -32,6 +39,9 @@ from kagkit.application.skill_budget_uc import (  # noqa: E402
     compute_skill_budget,
     plan_skill_profile,
 )
+from kagkit.application.skill_provenance_uc import StampStore, inspect_provenance  # noqa: E402
+from kagkit.domain.skill_provenance import RepoStamp  # noqa: E402
+from kagkit.ports.protocols import Projection  # noqa: E402
 from scripts._output import plain_output  # noqa: E402
 from scripts._wiring import make_projections  # noqa: E402
 
@@ -104,10 +114,65 @@ def _apply_profile(root: Path, profile: str) -> None:
         raise RuntimeError("; ".join(res.diffs))
 
 
+def repo_stamp(root: Path) -> RepoStamp:
+    def git(*args: str) -> str:
+        result = subprocess.run(["git", *args], cwd=root, capture_output=True, encoding="utf-8", errors="replace")
+        return result.stdout.strip() if result.returncode == 0 else ""
+
+    if not (root / ".git").exists():
+        return RepoStamp("", "", "", __version__, False)
+    origin = git("remote", "get-url", "origin").split("?", 1)[0].split("#", 1)[0]
+    origin = re.sub(r"^([a-zA-Z0-9+.-]+://)[^/]*@", r"\1", origin)
+    return RepoStamp(origin, git("branch", "--show-current"), git("rev-parse", "--verify", "HEAD"),
+                     __version__, bool(git("status", "--porcelain")))
+
+
+def refresh_stamp(root: Path, fs: LocalFS, projections: list[Projection]) -> None:
+    store = StampStore(fs, str(default_cache_dir()), str(root.resolve()))
+    result = inspect_provenance(store, projections, repo_stamp(root), parse_models_toml_text, stamp=True)
+    if not result.ok:
+        raise ValueError("projected skills differ from source, provenance stamp unchanged")
+
+
+def _provenance(root: Path, args: argparse.Namespace) -> int:
+    fs = LocalFS(root)
+    store = StampStore(fs, str(default_cache_dir()), str(root.resolve()))
+    projections = make_projections()
+    maintainers = {p.parent.name for p in (root / "agent-src/maintainer").glob("*/skill.src.md")}
+    if any(p.startswith(".") and p.split("/")[-2] in maintainers for p in fs.list_projected_skill_files()):
+        for projection in projections:
+            if isinstance(projection, CloneProjection):
+                projection.include_maintainer = True
+    plugins = ((f"{tool}@{version}#{index}", LocalFS(path))
+               for index, (tool, path, version) in enumerate(installed_plugins()) if path.resolve() != root.resolve())
+    result = inspect_provenance(store, projections, repo_stamp(root), parse_models_toml_text, plugins,
+                                stamp=args.stamp, strict_stamp=args.strict_stamp)
+    history = store.history() if args.history else []
+    if args.json:
+        report = asdict(result)
+        if args.history:
+            report["history"] = history
+        print(json.dumps(report, ensure_ascii=False, indent=2))
+    else:
+        repo = result.repo
+        print(f"{'ok' if result.ok else 'FAIL'} provenance {repo.origin_url} {repo.branch} {repo.commit} {repo.version}")
+        print(f"stamp={result.stamp_state} dirty={repo.dirty} models={result.models.models_sha256}")
+        for axis in result.changed_axes:
+            print(f"changed {axis}")
+        for target in result.targets:
+            if not args.check or target.status in ("drifted", "missing"):
+                print(f"{target.status} {target.target}")
+        for repair in result.repairs:
+            print(repair)
+        for entry in history:
+            print(json.dumps(entry, ensure_ascii=False))
+    return int(not result.ok and (args.check or args.strict_stamp or args.stamp))
+
+
 @plain_output()
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Measure and trim startup skill context via skillshare-compatible .skillignore profiles."
+        description="Check skill provenance, measure startup context and choose a .skillignore profile."
     )
     sub = parser.add_subparsers(dest="cmd", required=True)
 
@@ -117,7 +182,19 @@ def main(argv: list[str] | None = None) -> int:
     p_p = sub.add_parser("profile", help="Switch active skill profile and re-project agents.")
     p_p.add_argument("name", choices=sorted(PROFILES.keys()))
 
+    provenance = sub.add_parser("provenance", help="Compare projected and installed skills with their sources.")
+    provenance.add_argument("--json", action="store_true", help="Print the full inventory as JSON")
+    provenance.add_argument("--check", action="store_true", help="Fail on missing or altered AnchorWiki skills")
+    provenance.add_argument("--strict-stamp", action="store_true", help="Require the current repository and model stamp")
+    provenance.add_argument("--stamp", action="store_true", help="Record this checkout if all active skills match")
+    provenance.add_argument("--history", action="store_true", help="Include transitions recorded for this checkout")
     args = parser.parse_args(argv)
+    if args.cmd == "provenance":
+        try:
+            return _provenance(ROOT, args)
+        except (OSError, ValueError, KeyError) as exc:
+            print(f"FAIL skill_share provenance {exc}", file=sys.stderr)
+            return 1
     if args.cmd == "budget":
         max_bytes = args.max_bytes
         if max_bytes is None:
