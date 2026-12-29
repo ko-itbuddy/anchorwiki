@@ -414,6 +414,24 @@ class SnapshotBoundaryTest(unittest.TestCase):
         cut_snapshots(cutting, self.stored, self.src, self.fs, self.folder)
         self.assertIn("different URLs", cutting.unread[(self.src.name, "snapshots/latest.txt")])
 
+        with self.subTest(target_metadata=False):
+            self.meta.unlink()
+            src = replace(self.src, location=private)
+            self.page.write_text(f"Refund {MAIL}", encoding="utf-8")
+            self.assertEqual(self.adapter.document_of(src, loc, anc), "")
+            full, text = self.adapter.read_full(src, loc, anc)
+            notice = original_notice(src, loc, anc, full, text, self.stored.settings, self.stored.personal, adapter=self.adapter)
+            self.assertIn("not shown:", notice)
+            self.assertNotIn(MAIL, notice)
+            cutting = Cutting()
+            cut_snapshots(cutting, self.stored, src, self.fs, self.folder)
+            self.assertEqual(cutting.pieces, [])
+            self.assertEqual(cutting.personal, [(src.name, private, 1, "email")] * 2)
+            self.page.write_text("Refund today.", encoding="utf-8")
+            cutting = Cutting()
+            cut_snapshots(cutting, self.stored, src, self.fs, self.folder)
+            self.assertIn("different URLs", cutting.unread[(src.name, "snapshots/latest.txt")])
+
     @unittest.skipUnless(CLOSES_FOLDERS, NEVER_CLOSED)
     def test_closed_parent_does_not_prove_a_missing_page(self) -> None:
         from kagkit.domain.model import Anchor
@@ -648,6 +666,103 @@ class SnapshotBoundaryTest(unittest.TestCase):
 
 
 class OriginalIdentityTest(unittest.TestCase):
+    def link(self, path: Path, target: str) -> None:
+        if not hasattr(os, "symlink"):
+            self.skipTest("requires symbolic links")
+        try:
+            path.symlink_to(target)
+        except OSError as exc:
+            self.skipTest(f"cannot make a symlink: {exc}")
+
+    def test_document_link_to_html_still_checks_the_body(self) -> None:
+        from kagkit.adapters.evidence.doc_adapter import DocEvidenceAdapter
+        from kagkit.application.cut_files import StoredPieces, original_notice
+        from kagkit.domain.model import Anchor, Rows, Source
+        from kagkit.domain.personal_data import Settings
+
+        with tempfile.TemporaryDirectory() as folder:
+            src, adapter = Source("docs", "doc", folder), DocEvidenceAdapter()
+            (Path(folder) / "raw.html").write_text(f"# Refund\n\n{MAIL}", encoding="utf-8")
+            self.link(Path(folder) / "p.md", "raw.html")
+            loc, anc = adapter.parse("p.md#Refund:1"), Anchor("doc", {})
+            full, text = adapter.read_full(src, loc, anc)
+            self.assertIn(MAIL, full)
+            stored = StoredPieces(Rows(), Settings(), ())
+            notice = original_notice(src, loc, anc, full, text, stored.settings, stored.personal, adapter=adapter)
+            self.assertIn("not shown:", notice)
+            self.assertNotIn(MAIL, notice)
+
+            (Path(folder) / "clean.md").write_text("# Refund\n\nRefund today.", encoding="utf-8")
+            self.link(Path(folder) / f"{MAIL}.md", "clean.md")
+            loc = adapter.parse(f"{MAIL}.md#Refund:1")
+            full, text = adapter.read_full(src, loc, anc)
+            self.assertNotIn(MAIL, full)
+            notice = original_notice(src, loc, anc, full, text, stored.settings, stored.personal, adapter=adapter)
+            self.assertIn("not shown:", notice)
+            self.assertNotIn(MAIL, notice)
+
+    def test_pack_places_with_personal_aliases_are_hidden_even_for_allowed_targets(self) -> None:
+        from kagkit.adapters.fs import LocalFS
+        from kagkit.domain.personal_data import Settings
+        from scripts import answer
+
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "clean.md").write_text("Refund today.", encoding="utf-8")
+            (root / "contacts.md").write_text(MOBILE, encoding="utf-8")
+            self.link(root / f"{MAIL}.py", "clean.md")
+            self.link(root / f"{MAIL}.md", "contacts.md")
+            ctx = mock.MagicMock()
+            ctx.kb_dir, ctx.fs = root, LocalFS()
+            ctx.cfg.personal = Settings(allowed=frozenset({("docs", "contacts.md")}))
+            ctx.pack.adapter_of.return_value = "doc"
+            source = {"name": "docs", "kind": "minutes", "location": folder, "main_branch": None, "settings_json": "{}"}
+            unit = ctx.codec.look.return_value.__enter__.return_value
+            unit.find.side_effect = lambda table: [source] if table == "source" else []
+            with redirect_stdout(io.StringIO()) as out:
+                code = answer._places([f"docs:{MAIL}.py:1", f"docs:{MAIL}.md:1"], ctx, "test", True)
+            self.assertEqual(code, 1)
+            result = json.loads(out.getvalue())
+            self.assertEqual(result["places"], [])
+            self.assertEqual(len(result["dropped"]), 2)
+            for dropped in result["dropped"]:
+                self.assertIn("not shown:", dropped["why"])
+            for value in (MAIL, MOBILE):
+                self.assertNotIn(value, out.getvalue())
+
+    def test_unreadable_design_filename_is_hidden_in_all_three_checks(self) -> None:
+        from kagkit.adapters.evidence.design_adapter import DesignEvidenceAdapter
+        from kagkit.adapters.fs import LocalFS
+        from kagkit.application.check_uc import _Looked, _look_at
+        from kagkit.application.cut_files import StoredPieces
+        from kagkit.application.evidence_gate_uc import stale_items
+        from kagkit.application.refresh_uc import _Run, _compare_one
+        from kagkit.domain.model import Rows, Source
+        from kagkit.domain.personal_data import Settings
+        from kagkit.domain.stale_note import Compared
+
+        with tempfile.TemporaryDirectory() as folder:
+            src, adapter = Source("docs", "design", folder), DesignEvidenceAdapter()
+            path = Path(folder) / "old.unit.md"
+            path.write_text("# Refund\n\nRefund today.", encoding="utf-8")
+            loc = adapter.parse("design:old")
+            anc = adapter.anchor(src, loc)
+            path.rename(Path(folder) / f"{MAIL}.unit.md").write_bytes(b"\xff")
+            ev = {"row_key": "node:x", "seq": 1, "source": "docs", "kind": "design",
+                  "locator_json": loc.to_json(), "anchor_json": anc.to_json()}
+            rows = Rows({"source": [{"name": "docs", "kind": "design", "location": folder, "main_branch": None, "settings_json": "{}"}]})
+            stored = StoredPieces(rows, Settings(), ())
+            found = _Looked()
+            _look_at(ev, found, "design", adapter, src, stored, "node", {"confidence": "confirmed"})
+            run = _Run(rows, Compared(()))
+            _compare_one(run, ev, "design", adapter, src, stored)
+            pack = mock.Mock()
+            pack.adapter_of.return_value = "design"
+            problems = stale_items(LocalFS(), rows, pack, {"design": adapter}, [ev], kb_dir=folder)
+            for message in (found.moved_on[0], run.unchecked["docs"][1], problems[0][1]):
+                self.assertNotIn(MAIL, message)
+                self.assertIn("detail withheld (personal data)", message)
+
     def test_single_file_requires_its_own_name(self) -> None:
         from kagkit.adapters.evidence.doc_adapter import DocEvidenceAdapter
         from kagkit.domain.model import Anchor, Source
@@ -754,7 +869,7 @@ class OriginalIdentityTest(unittest.TestCase):
     def test_new_law_with_personal_data_does_not_replace_the_old_citation(self) -> None:
         from kagkit.adapters.evidence.law_adapter import LawEvidenceAdapter
         from kagkit.application.cut_files import StoredPieces, screened_drift
-        from kagkit.application.view_uc import View, _Inspection
+        from kagkit.application.view_uc import View, _Inspection, warnings_of_rows
         from kagkit.application.wiki_reads import Wiki
         from kagkit.domain.model import DriftStatus, Rows, Source
         from kagkit.domain.personal_data import Settings
@@ -778,13 +893,22 @@ class OriginalIdentityTest(unittest.TestCase):
             pack.adapter_of.return_value = "law"
             store.passages_in.return_value = []
             sources, adapters = {"docs": src}, {"law": adapter}
-            ev = {"source": "docs", "kind": "law", "locator_json": loc.to_json(), "anchor_json": anc.to_json()}
+            ev = {"row_key": "node:x", "seq": 1, "source": "docs", "kind": "law",
+                  "locator_json": loc.to_json(), "anchor_json": anc.to_json()}
+            store.evidence.return_value = [ev]
             view = View(Rows())
             inspection = _Inspection(view, pack, {"law": adapter}, sources, None, lambda *_: {}, stored)
             inspection.check("evidence", "node:x", 1, "law", ev, precomputed_key=("docs", "law", "", ""))
-            self.assertEqual(view.superseded, {})
+            self.assertEqual(view.superseded, {("node:x", 1): ""})
+            warnings = warnings_of_rows((), {}, {"node:x": {"1": view.superseded[("node:x", 1)]}}, ["node:x"])
+            self.assertIn(" (새 인용 가림)", warnings[0])
+            self.assertNotIn("->", warnings[0])
             wiki = Wiki(store, pack, sources, adapters, mock.Mock(), {}, (), None, {})
             self.assertEqual(wiki.citation(ev), adapter.format(loc, anc))
+            self.assertFalse(wiki.is_in_force("x"))
+            checked = replace(wiki, superseded=view.superseded)
+            self.assertEqual(checked.citation(ev), adapter.format(loc, anc))
+            self.assertFalse(checked.is_in_force("x"))
             for value in (MAIL, MOBILE):
                 self.assertNotIn(value, str(drift) + str(view.superseded) + wiki.citation(ev))
 

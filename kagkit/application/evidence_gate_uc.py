@@ -6,7 +6,7 @@ import json
 from collections.abc import Iterable, Mapping
 from typing import Any
 
-from kagkit.application.cut_files import StoredPieces, original_notice, screened_drift
+from kagkit.application.cut_files import StoredPieces, _clean_detail, original_notice, screened_drift
 from kagkit.application.texts_uc import personal_rules
 from kagkit.application.sources import resolve_source
 from kagkit.domain.disclosure import PEER_KIND
@@ -65,7 +65,10 @@ def stale_items(
             if ev.get("text") is not None and adapter.read(src, loc, anc).strip() != str(ev["text"]).strip():
                 problems.append((ev, f"source {name!r}: chunk text is not what the source says at its locator"))
         except Exception as exc:  # noqa: BLE001
-            problems.append((ev, f"source {name!r}: evidence cannot be checked ({exc})"))
+            detail = str(exc)
+            if adapter_name not in ("code", "kb"):
+                detail = _clean_detail(detail, stored_pieces.settings.patterns)
+            problems.append((ev, f"source {name!r}: evidence cannot be checked ({detail})"))
             continue
         if drift.status in (DriftStatus.CHANGED, DriftStatus.GONE, DriftStatus.UNCHECKED):
             problems.append((ev, f"source {name!r}: evidence is {drift.status.value} at the source ({drift.detail})"))

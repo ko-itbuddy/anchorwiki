@@ -22,7 +22,7 @@ from kagkit.application.prefetch import prefetch_cited
 from kagkit.application.project_uc import project_agents
 from kagkit.application.proof_uc import CitedCode, kept_without_call, rows_without_proof
 from kagkit.application.links_uc import all_states
-from kagkit.application.cut_files import StoredPieces, screened_drift
+from kagkit.application.cut_files import StoredPieces, _clean_detail, screened_drift
 from kagkit.application.texts_uc import personal_rules
 from kagkit.application.sources import own_sources, resolve_source
 from kagkit.application.times_check_uc import times_and_deletions, unusable_keys
@@ -184,7 +184,10 @@ def _look_at(ev: dict[str, Any], found: _Looked, adapter_name: str, adapter: Evi
         drift, _ = screened_drift(adapter_name, adapter, src, loc, anc, drift, stored_pieces, detail_with_notice=True)
         servable = adapter.is_servable(src, anc, as_of=None)
     except (RuntimeError, OSError, ValueError) as exc:
-        drift, servable = Drift(status=DriftStatus.UNCHECKED, detail=str(exc)), True
+        detail = str(exc)
+        if adapter_name not in ("code", "kb"):
+            detail = _clean_detail(detail, stored_pieces.settings.patterns)
+        drift, servable = Drift(status=DriftStatus.UNCHECKED, detail=detail), True
     if drift.status == DriftStatus.UNCHECKED and (part := closed_place(loc.data, anc.data)):
         found.closed.append(f"{ev['row_key']}#{ev['seq']} ({part!r})")
         return

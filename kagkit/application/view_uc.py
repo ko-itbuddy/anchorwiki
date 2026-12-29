@@ -512,7 +512,7 @@ def warnings_of_rows(
             found.append(f"{why} `heuristic` 으로 취급 (덤프는 그대로): `{span(rk)}`")
     for item in asked:
         for seq, cite in sorted(newer.get(item, {}).items(), key=lambda one: int(one[0])):
-            found.append(f"대체된 구판 근거: `{span(item)}#{seq}` -> {told(cite)}")
+            found.append(f"대체된 구판 근거: `{span(item)}#{seq}`" + (f" -> {told(cite)}" if cite else " (새 인용 가림)"))
     return found
 
 
@@ -588,11 +588,15 @@ class _Inspection:
                     status, detail = again.status, again.detail
                 else:
                     self.view.same.pop(key, None)
-                    if again.status == DriftStatus.SUPERSEDED and again.new_anchor is not None:
-                        self.view.superseded[(item, seq)] = adapter.format(again.new_locator or drift.new_locator, again.new_anchor)
+                    if again.status == DriftStatus.SUPERSEDED:
+                        self.view.superseded[(item, seq)] = (
+                            adapter.format(again.new_locator or drift.new_locator, again.new_anchor) if again.new_anchor is not None else ""
+                        )
                     return dict(record, locator_json=drift.new_locator.to_json(), anchor_json=drift.new_anchor.to_json())
-            if status == DriftStatus.SUPERSEDED and drift.new_anchor is not None:
-                self.view.superseded[(item, seq)] = adapter.format(drift.new_locator or loc, drift.new_anchor)
+            if status == DriftStatus.SUPERSEDED:
+                self.view.superseded[(item, seq)] = (
+                    adapter.format(drift.new_locator or loc, drift.new_anchor) if drift.new_anchor is not None else ""
+                )
         except Exception as exc:  # noqa: BLE001  # unverifiable is "could not check", never "gone"
             status, detail, drift = DriftStatus.UNCHECKED, str(exc), None
             if adapter_name not in ("code", "kb"):

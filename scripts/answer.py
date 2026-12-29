@@ -111,7 +111,11 @@ def _places(places: list[str], ctx: KBContext, badge: str, as_json: bool) -> int
         stored_pieces = StoredPieces(Rows({"chunk": unit.find("chunk")}), ctx.cfg.personal, ())
         sources = {str(r["name"]): resolve_source(r, str(ctx.kb_dir), ctx.fs) for r in own_sources(unit.find("source"))}
 
-    by_kind = make_vcs_by_kind(ctx.kb_dir)
+    raw_vcs = make_vcs_by_kind(ctx.kb_dir)
+    by_kind = raw_vcs.copy()
+    for src in sources.values():
+        if src.kind not in by_kind:
+            by_kind[src.kind] = raw_vcs.get(ctx.pack.adapter_of(src.kind)) or raw_vcs["none"]
 
     def resolved_target(name: str, path: str) -> str | None:
         if name not in folders:
@@ -142,7 +146,9 @@ def _places(places: list[str], ctx: KBContext, badge: str, as_json: bool) -> int
             return []
         held = stored_pieces.personal(name, target, whole)
         if not held and target and not is_code_path(target) and find_personal(target, ctx.cfg.personal.patterns):
-            return stored_pieces.personal(name, target, target)
+            held = stored_pieces.personal(name, target, target)
+        if not held and find_personal(path, ctx.cfg.personal.patterns):
+            return stored_pieces.personal(name, path, path)
         return held
 
     found, dropped = look_up(

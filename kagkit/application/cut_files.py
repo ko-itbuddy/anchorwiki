@@ -177,13 +177,19 @@ def original_notice(
 ) -> str:
     """Use the same document and line numbers for a view, a live excerpt and a review."""
     doc = personal_document(loc, anc, settings, src, adapter=adapter)
-    if loc.kind in ("code", "kb") or (loc.kind != "web" and "url" not in loc.data and doc and is_code_path(doc)):
+    cited = str(loc.data.get("doc_id") or loc.data.get("path") or loc.data.get("file") or anc.data.get("file") or "")
+    if loc.kind in ("code", "kb") or (
+        loc.kind != "web" and "url" not in loc.data
+        and cited and is_code_path(cited) and doc and is_code_path(doc)
+    ):
         return ""
     found = check(src.name, doc, text if loc.kind == LESSONS else (full or text))
     if loc.kind == LESSONS:
         found = [(s, d, int(loc.data.get("line", 1)) + ln - 1, k) for s, d, ln, k in found]
     elif not found and doc and find_personal(doc, settings.patterns):
         found = check(src.name, doc, doc)
+    if loc.kind != LESSONS and not found and cited and cited != doc and find_personal(cited, settings.patterns):
+        found = check(src.name, cited, cited)
     return personal_notice(found, patterns=settings.patterns)
 
 
@@ -289,7 +295,7 @@ def _snapshot_urls(
     if personal:
         cutting.personal += personal
         return None
-    if target_has and own_has and url != target_url:
+    if own_has and url != target_url:
         cutting.unread[(src.name, f"snapshots/{page}")] = "the link and its target name different URLs"
         return None
     return url, {**target, **own}

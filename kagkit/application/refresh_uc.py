@@ -12,7 +12,7 @@ from typing import Any
 from kagkit.application.fetch_uc import load_fetch_stamp
 from kagkit.application.ingest_uc import NAMES_FILE
 from kagkit.application.prefetch import prefetch_cited
-from kagkit.application.cut_files import StoredPieces, screened_drift
+from kagkit.application.cut_files import StoredPieces, _clean_detail, screened_drift
 from kagkit.application.texts_uc import personal_rules
 from kagkit.application.sources import own_sources, resolve_source
 from kagkit.domain.chunking import chunk_markdown_sections
@@ -160,7 +160,10 @@ def _compare_one(run: _Run, ev: dict[str, Any], adapter_name: str, adapter: Evid
         drift = adapter.is_current(src, loc, anc)
         drift, _ = screened_drift(adapter_name, adapter, src, loc, anc, drift, stored_pieces, detail_with_notice=True)
     except (OSError, RuntimeError, ValueError) as exc:
-        drift = Drift(status=DriftStatus.UNCHECKED, detail=why_unreadable(exc))
+        detail = why_unreadable(exc)
+        if adapter_name not in ("code", "kb"):
+            detail = _clean_detail(detail, stored_pieces.settings.patterns)
+        drift = Drift(status=DriftStatus.UNCHECKED, detail=detail)
     if drift.status == DriftStatus.UNCHECKED:
         count, why = run.unchecked.get(src.name, (0, drift.detail))
         run.unchecked[src.name] = (count + 1, why)

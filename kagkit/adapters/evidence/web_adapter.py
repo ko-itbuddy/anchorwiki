@@ -155,10 +155,10 @@ class WebEvidenceAdapter:
             target = self._metadata_url(real_path, url)
             if target is None:
                 return ""
-            has_target, url = target
+            _, url = target
             if path != real_path:
                 own = self._metadata_url(path, url)
-                if own is None or (has_target and own[0] and own[1] != url):
+                if own is None or (own[0] and own[1] != url):
                     return ""
                 url = own[1]
         except (OSError, RuntimeError, ValueError):
