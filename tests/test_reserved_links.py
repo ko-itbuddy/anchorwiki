@@ -15,7 +15,7 @@ from kagkit.adapters.pack_toml import TomlPackLoader
 from kagkit.adapters.peers import read_identity
 from kagkit.application.pack_service import lint_pack_at
 from scripts import (
-    add_source, answer, build, cache, check, connect, ddl, delete, design_unit, extract, fetch, group, import_items, ingest, init, link, log, migrate, move_wiki, own_reader, pack, peers, promote, push_check, query,
+    add_source, answer, build, cache, check, connect, ddl, delete, design_unit, extract, fetch, group, import_items, ingest, init, link, log, migrate, move_wiki, own_reader, pack, peers, pick, promote, push_check, query,
     read_documents, record, refresh, restore, review, split, sync, trust, update, words,
 )
 from scripts import clear_old_text, search_originals
@@ -63,7 +63,7 @@ class TestReserved(PeersCase):
         row = {"id": "rule.a", "type": "policy_rule", "label": "a", "summary": "", "attrs_json": "{}", "origin": "agent", "confidence": "heuristic"}
         url = "https://www.figma.com/design/abc/x?node-id=1-2"
         return [
-            (query, "refund"), (answer, "refund"), (answer, "refund", "--format", "json"), (check,), (check, "--gate", "merge"),
+            (query, "refund"), (answer, "refund"), (answer, "refund", "--format", "json"), (pick, "--sql", str(self.tmp / "pick.sql"), "refund"), (check,), (check, "--gate", "merge"),
             (build,), (build, "--discard-db-changes"), (fetch,), (update,), (update, "--no-map"), (refresh,), (ingest,), (extract,), (map_script,),
             (map_script, "--gaps"), (sync, "once"), (sync, "plan"), (migrate,), (migrate, "--ids"), (migrate, "--ids", "--apply"),
             (review, "next"), (review, "add", "--row-key", key, "--sha256", "0" * 64, "--verdict", "pass", "--reason", "x"), (promote, key),
@@ -82,6 +82,7 @@ class TestReserved(PeersCase):
 
     def test_every_command_says_it_and_changes_nothing(self) -> None:
         (self.tmp / "docs" / "u-1").mkdir(parents=True)
+        (self.tmp / "pick.sql").write_text("SELECT id FROM node", encoding="utf-8")
         (self.tmp / "docs" / "u-1" / "doc.md").write_text("# a\n", encoding="utf-8")
         (self.tmp / "items.json").write_text('{"format": 1, "tool": "old", "items": []}', encoding="utf-8")
         for table in ("source", "evidence"):

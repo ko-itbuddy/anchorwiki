@@ -10,7 +10,6 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
-import re
 import sys
 import unicodedata
 from pathlib import Path
@@ -30,6 +29,7 @@ from kagkit.application.view_uc import CheckedView, open_view, refresh_stamp  # 
 from kagkit.domain.code_to_read import ASK, candidates, shorter  # noqa: E402
 from kagkit.domain.freshness import sync_mode_of  # noqa: E402
 from kagkit.domain.redaction import mask_output, mask_values  # noqa: E402
+from kagkit.domain.shell_words import in_powershell, quoted  # noqa: E402
 from kagkit.domain.told import one_line  # noqa: E402
 from scripts._wiring import (  # noqa: E402
     KBContext,
@@ -54,7 +54,7 @@ File = tuple[str, str]  # (source, path)
 def _options() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Hand the code of the files that SELECTs return to a reader, and name those that it marks.")
     parser.add_argument("question", nargs="?", default=None)
-    add_kb_option(parser, may_default=True)
+    add_kb_option(parser)
     parser.add_argument("--sql", action="append", default=[], metavar="FILE", help="A file holding one read-only SELECT whose first column holds node ids; once for each SELECT")
     parser.add_argument("--of", metavar="ID", help="The reading, as the first call printed it")
     parser.add_argument("--marks", action="append", metavar="'N:MARK ...'", help="With --of: what the readers answered; marks 2 and 3 are the answer")
@@ -62,7 +62,7 @@ def _options() -> argparse.ArgumentParser:
 
 
 def _marked(ctx: KBContext, reading: str, said: list[str]) -> int:
-    if not re.fullmatch(r"[0-9a-f]{10}", reading):
+    if len(reading) != 10 or set(reading) - set("0123456789abcdef"):
         print("FAIL pick --of is not the id of a reading", file=sys.stderr)
         return 2
     root = ctx.fs.join_path(str(ctx.kb_dir), ".state", "reading")
@@ -71,7 +71,8 @@ def _marked(ctx: KBContext, reading: str, said: list[str]) -> int:
         print("FAIL pick there is no such reading here; it may be over, so ask again", file=sys.stderr)
         return 2
     files: list[str] = json.loads(ctx.fs.read_text(lists[0]))
-    marks = {int(n): int(m) for text in said for n, m in re.findall(r"\b(\d+)\s*:\s*([0-3])\b", text) if 0 < int(n) <= len(files)}
+    pairs = (word.partition(":") for text in said for word in text.replace(",", " ").split())
+    marks = {int(n): int(m) for n, _, m in pairs if n.isdecimal() and m in ("0", "1", "2", "3") and 0 < int(n) <= len(files)}
     chosen = [files[n - 1] for n, m in sorted(marks.items(), key=lambda one: (-one[1], one[0])) if m >= 2]
     print(f"[heuristic] {len(chosen)} of {len(files)} file(s) do a part of the job, by an AI that read them just now; nobody reviewed this")
     for one in chosen:
@@ -190,7 +191,7 @@ def main(argv: list[str] | None = None) -> int:
     print(f"{len(names)} candidate file(s) in {len(paths)} part(s). Give each part to a kb-part-reader of its own:")
     for path in paths:
         print(f"  {path}")
-    print(f"Then: uv run scripts/pick.py --kb <dir> --of {reading} --marks '<what each reader answered>'")
+    print(f"Then: uv run scripts/pick.py --kb <dir> --of {quoted(reading)} --marks '<what each reader answered>'{in_powershell(reading)}")
     return 0
 
 

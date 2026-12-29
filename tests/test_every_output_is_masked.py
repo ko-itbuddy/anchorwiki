@@ -43,6 +43,7 @@ WALK: dict[str, list[tuple[tuple[str, ...], bool]]] = {
                (("--group-of", NODE, "--format", "json"), True), (("open the lamp",), True), (("--type", "decision", "--format", "json"), True)],
     "query": [((FN,), True), (("--group-of", NODE), True), (("--group", NODE), True), (("--type", "decision"), True), (("--type", "decision", "--json"), True)],
     "ask": [((FN,), True), ((FN, "--json"), True)],
+    "pick": [(("--sql", "{KB}/every.sql", FN), False)],
     "group": [(("--status",), False), (("--dry-run",), False), (("--dry-run", "--json"), False)],
     "check": [((), True)],
     "review": [(("next",), True), (("add", "--row-key", f"node:{DECISION}x", "--verdict", "pass", "--reason", "x"), True)],
@@ -123,6 +124,7 @@ class EveryOutputTest(unittest.TestCase):
                 cls.ok(kb, "delete", f"node:decision.gone_{INVENTED}", "--reason", INVENTED, "--apply")
                 cls.ok(kb, "group")
                 cls.ok(kb, "build")
+            Path(cls.kb, "every.sql").write_text("SELECT id FROM node", encoding="utf-8")
             cls.ok(cls.kb, "peers", "add", str(top / "other"))
             cls.ok(cls.kb, "link", "add", DECISION, OTHER, DECISION, "--rel", "same_as")
             cls.ok(cls.kb, "build")
@@ -131,7 +133,7 @@ class EveryOutputTest(unittest.TestCase):
     def call(cls, kb: str, script: str, *args: str) -> tuple[int, str]:
         here = () if script in NO_KB or f"{script} {args[0] if args else ''}" in NO_KB else ("--kb", kb)
         command = __import__(f"scripts.{script}", fromlist=["main"])
-        code, *said = run(command, *args, *here)
+        code, *said = run(command, *(a.replace("{KB}", kb) for a in args), *here)
         return code, "".join(map(str, said))
 
     @classmethod
