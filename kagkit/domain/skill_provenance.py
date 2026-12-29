@@ -84,7 +84,7 @@ def compare_provenance(repo: RepoStamp, models: ModelStamp, skills: list[SkillPr
     repairs = []
     if any(not t.target.startswith("plugin:") for t in broken):
         maintainers = {s.name for s in skills if s.tier == "maintainer" and s.enabled}
-        repairs.append("uv run scripts/project.py" + (" --maintainer" if maintainers else ""))
+        repairs.append("uv run scripts/project.py --maintainer" if maintainers else "uv run scripts/project.py")
     if any(t.target.startswith("plugin:") for t in broken):
         repairs.append("Update the installed AnchorWiki plugin and check again.")
     if state != "current" and not broken:

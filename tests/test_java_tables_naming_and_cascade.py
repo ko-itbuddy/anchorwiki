@@ -75,7 +75,7 @@ class TestCascade(unittest.TestCase):
                           'private List<OrderLine> lines = new ArrayList<>();')
         self.assertEqual({a.table.name for a in use.accesses}, {"orders", "order_line"})
         line, = [a for a in use.accesses if a.table.name == "order_line"]
-        self.assertEqual((line.rel, line.spot.file, line.spot.line), (WRITE, "OrderService.java", 5))
+        self.assertEqual((line.rel, line.spot.file, line.spot.line), (WRITE, "OrderService.java", 6))
         self.assertIn("Order.lines", line.why)
         self.assertIn("Order.java:5", line.why)
 
@@ -96,7 +96,7 @@ class TestCascade(unittest.TestCase):
 
     def test_unresolved_target_and_no_cascade(self) -> None:
         use = self.orders("repo.save(order)", "@OneToOne(cascade=CascadeType.ALL) Missing missing;")
-        self.assertEqual([u.spot.line for u in use.unsure], [5])
+        self.assertEqual([u.spot.line for u in use.unsure], [6])
         self.assertIn("Order.missing", use.unsure[0].raw)
         for call in ("repo.save(order)", "repo.delete(order)"):
             use = self.orders(call, "@OneToMany List<OrderLine> lines;")

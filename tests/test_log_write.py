@@ -612,7 +612,7 @@ class TestShare(WriteCase):
         self.day.write_text("## 한 일\n- [shop] 번호 없는 기존 줄\n", encoding="utf-8")
         out = self.add("done", "[shop] 새로 추가한 줄")
         self.assertIn("새로 추가한 줄", out)
-        self.assertRegex(self.day.read_text(encoding="utf-8"), r"- \[shop\] 번호 없는 기존 줄 \^[a-z0-9]{4}\n")
+        self.assertIn("\n- [shop] 번호 없는 기존 줄\n", self.day.read_text(encoding="utf-8"))
         learn_out = self.run_as(0, "learn", "같은 실수", "먼저 확인한다", "--project", "shop", "--when", "수정 전")
         self.assertIn("ok log learn:", learn_out)
         self.assertIn("번호 없는 기존 줄", self.day.read_text(encoding="utf-8"))

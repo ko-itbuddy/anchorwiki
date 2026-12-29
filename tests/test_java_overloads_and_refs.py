@@ -10,6 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+import tests  # noqa: E402, F401
 from kagkit.adapters.call_graph.reader import JavaCallReader, NO_ANSWER, SEVERAL
 from kagkit.ports.lsp import Place
 

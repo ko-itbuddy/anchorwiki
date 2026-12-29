@@ -1,5 +1,6 @@
 """Automatic log indexing leaves external unnumbered lines untouched."""
 
+import tests  # noqa: F401
 from tests.test_log_write import LogThere
 
 

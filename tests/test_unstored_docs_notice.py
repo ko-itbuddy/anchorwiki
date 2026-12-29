@@ -3,6 +3,7 @@
 import unittest
 from unittest.mock import MagicMock, patch
 
+import tests  # noqa: F401
 from kagkit.application.unstored_docs_uc import notice, unstored_docs
 from kagkit.domain.pack_schema import ChunkerRule
 from kagkit.domain.personal_data import Settings

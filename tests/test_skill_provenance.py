@@ -26,6 +26,7 @@ class TestSkillProvenance(unittest.TestCase):
             "skills/map/skill.src.md": "map",
         }
         self.fs = mock.create_autospec(WorkspaceFS, instance=True)
+        self.fs.remove_maintainer_skills = mock.Mock()
         self.fs.load_agent_src.return_value = self.src
         self.fs.list_projected_skill_files.side_effect = lambda: [p for p in self.files if p.endswith("/SKILL.md")]
         self.fs.read_projected_files.side_effect = lambda paths: {p: self.files[p] for p in paths if p in self.files}

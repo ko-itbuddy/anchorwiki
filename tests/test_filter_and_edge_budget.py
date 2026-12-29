@@ -3,6 +3,7 @@
 import unittest
 from unittest.mock import Mock, patch
 
+import tests  # noqa: F401
 from kagkit.application.query_uc import _expand
 from kagkit.application.wiki_reads import SoFar
 from kagkit.domain.answer_lines import result_warnings

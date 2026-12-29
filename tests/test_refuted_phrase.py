@@ -6,6 +6,7 @@ import unittest
 from contextlib import closing
 from pathlib import Path
 
+import tests  # noqa: F401
 from kagkit.adapters.pack_toml import TomlPackLoader
 from kagkit.adapters.store.rows import Writing
 from kagkit.adapters.store.sqlite_store import SqliteStore
