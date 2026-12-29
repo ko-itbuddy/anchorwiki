@@ -6,6 +6,7 @@ from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 
+from kagkit.application.entry_points_uc import relation_layers
 from kagkit.application.fetch_uc import load_fetch_stamp
 from kagkit.application.findings import KeepsFindings, read_ahead
 from kagkit.application.index_uc import never_read
@@ -155,7 +156,7 @@ def _cited(
 
 def _of_rows(view: CheckedView, result: ViewQuery, packet: AnswerPacket, said: list[str], all_warnings: bool) -> list[str]:
     """The warnings about the rows that the answer shows, or about all with `all_warnings`, and how many more there are."""
-    named = ids_on_lines(result.relations)
+    named = ids_on_lines(result.relations, full=True)
     shown = {
         *said,
         *(fact.id for fact in packet.facts if fact.node_type == "chunk"),
@@ -303,6 +304,16 @@ def _relations_said(
     return (*result.relations, *relations_of_found(view, result.store, pack, rest, result.outcome, dates))
 
 
+def _with_relation_layers(packet: AnswerPacket, view: CheckedView, result: ViewQuery, budget: int) -> AnswerPacket:
+    if not result.relations:
+        return packet
+    layers, direct, used = relation_layers(view.current, result.relations, budget)
+    named = tuple(e for e in packet.edges if (e["src"], e["rel"], e["dst"]) in direct)
+    other = tuple(e for e in packet.edges if (e["src"], e["rel"], e["dst"]) not in direct)
+    kept = (*named, *other[:max(0, budget - used)])
+    return replace(packet, relation_layers=layers, edges=kept, edges_left_out=packet.edges_left_out + len(packet.edges) - len(kept))
+
+
 @in_step("answer")
 def produce_answer(
     *,
@@ -394,6 +405,7 @@ def produce_answer(
     if where and not question and plan is None:  # a list: nothing was asked, rows were chosen
         packet = replace(packet, facts=with_fields(packet.facts, qres.bundle))
     packet = _without_impact_boilerplate(question, packet)
+    packet = _with_relation_layers(packet, view, result, pack.max_rows)
     if unread := never_read(view.current, pack, [source for source in sources if source["name"] not in own_reader]):
         line = f"아직 도구로 읽지 않은 저장소: {', '.join(told(u) for u in unread)} (그 코드의 함수와 관계는 답에 없음. 먼저 extract.py, 지도는 map.py)"
         packet = replace(packet, about=(*packet.about, line))
