@@ -31,3 +31,9 @@ Tests cannot see this: a wording that passes every test can make a small model a
 4. Count apart: right answers to recorded things, and invented answers to unrecorded ones. One sum hides which of the two moved. Check that every answer has a verdict.
 5. Write the numbers into the issue, with how many questions and runs, also when the idea is dropped. Then nobody has to try it again.
 6. Keep the new state only when neither count is worse. With few questions, say that it is no proof.
+
+## Performance areas
+
+While coding, run only 1-3 fast test files for the changed behavior. Batch independent fixes for the same release into one PR with separate commits to save review context and CI runs.
+
+Label the milestone issue or pinned release issue with the affected areas (`perf:search`, `perf:store`, `perf:ingest`, `perf:map`, `perf:cli`). For example, at release time use `tests/verify.py COMMIT --base PREV --record DIR --perf search cli` and `tests/bench.py --area search cli --against PREV --json DIR/COMMIT/bench.json`. The `performance` label selects all five.

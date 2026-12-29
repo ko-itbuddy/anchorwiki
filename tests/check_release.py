@@ -45,6 +45,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from kagkit.adapters.projection.plugin_proj import REPO_URL  # noqa: E402
+from perf_areas import bench_names_for_areas, perf_labels_from_github  # noqa: E402
 from scripts.release_notes import MAX_CHARS  # noqa: E402
 
 RUNS = "ANCHORWIKI_SCRIPT_RUNS"  # see docs/maintainers/scripts.md
@@ -98,10 +99,10 @@ def record_file(records: Path, commit: str, check: str) -> Path:
     return records / commit / f"{check}.json"
 
 
-def write_record(records: Path, commit: str, check: str, said: str) -> Path:
+def write_record(records: Path, commit: str, check: str, said: str, *, perf_areas: list[str] | None = None) -> Path:
     file = record_file(records, commit, check)
     file.parent.mkdir(parents=True, exist_ok=True)
-    told = {"commit": commit, "check": check, "passed_at": datetime.now(timezone.utc).isoformat(timespec="seconds"), "said": said}
+    told = {"commit": commit, "check": check, "passed_at": datetime.now(timezone.utc).isoformat(timespec="seconds"), "said": said, "perf_areas": list(perf_areas or [])}
     file.write_text(json.dumps(told, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n")
     return file
 
@@ -189,7 +190,11 @@ def _git(version: str, commit: str) -> Iterator[str]:
 
 
 _PLACES = """query($owner: String!, $name: String!, $version: String!) { repository(owner: $owner, name: $name) {
-  milestones(first: 100, query: $version) { nodes { title } } pinnedIssues(first: 10) { nodes { issue { title } } } } }"""
+  milestones(first: 100, query: $version) { nodes {
+    title issues(first: 100) { nodes { labels(first: 20) { nodes { name } } } }
+  } }
+  pinnedIssues(first: 10) { nodes { issue { title labels(first: 20) { nodes { name } } } } }
+} }"""
 
 
 def _branch(version: str) -> tuple[str, str]:
@@ -202,13 +207,44 @@ def _branch(version: str) -> tuple[str, str]:
     return (there[0], "") if there else ("", "it is not there")
 
 
-def _in_public(version: str, commit: str) -> Iterator[str]:
+def _performance(records: Path, commit: str, required: tuple[str, ...]) -> Iterator[str]:
+    folder = records / commit
+    try:
+        mac = json.loads((folder / "macos.json").read_text(encoding="utf-8"))
+        areas = mac.get("perf_areas", []) if isinstance(mac, dict) else []
+    except (OSError, ValueError):
+        areas = []
+    if not isinstance(areas, list) or not set(required).issubset(a for a in areas if isinstance(a, str)):
+        yield f"macos.json: run verify.py with --perf {' '.join(required)}"
+    try:
+        bench = json.loads((folder / "bench.json").read_text(encoding="utf-8"))
+        against = bench["against"]
+        rows = bench["measured"]
+        if not isinstance(against, str) or not against.strip() or against.strip() == commit:
+            yield "bench.json: compare against a different commit"
+        if not isinstance(rows, list):
+            raise ValueError
+        missing_names = set(bench_names_for_areas(required))
+        for row in rows:
+            missing_names.discard(row["name"])
+            for side in ("new", "old"):
+                if row[side].get("wrong"):
+                    yield f"bench.json: wrong result for {row['name']} ({side})"
+        if missing_names:
+            yield f"bench.json: missing {', '.join(sorted(missing_names))}"
+    except (OSError, ValueError, TypeError, KeyError, AttributeError):
+        yield f"bench.json: supply a comparison for {' '.join(required)} in {folder}"
+
+
+def _in_public(version: str, commit: str, records: Path) -> Iterator[str]:
     """What everybody has to be able to see while a version is made."""
     there, why = _branch(version)
     if there != commit:
         yield f"release/{version} on GitHub at this commit: {why or f'it is at {there}'}"
     owner, name = _REPO.split("/")
     code, out = _run(["gh", "api", "graphql", "-f", f"query={_PLACES}", "-f", f"owner={owner}", "-f", f"name={name}", "-f", f"version=v{version}"])
+    milestones: list[str] = []
+    pinned: list[str] = []
     try:
         told = json.loads(out)["data"]["repository"] if code == 0 else None
         milestones = [one["title"] for one in told["milestones"]["nodes"]] if told else []
@@ -220,8 +256,23 @@ def _in_public(version: str, commit: str) -> Iterator[str]:
         return
     if f"v{version}" not in milestones:
         yield f"the milestone v{version} on GitHub"
-    if not any(re.search(rf"(?<![\d.]){re.escape(version)}(?!\.?\d)", title) for title in pinned):
+    matches = re.compile(rf"(?<![\d.]){re.escape(version)}(?!\.?\d)")
+    if not any(matches.search(title) for title in pinned):
         yield f"a pinned issue with {version} in its title"
+    issues = [node["issue"] for node in told["pinnedIssues"]["nodes"] if matches.search(node["issue"]["title"])]
+    for milestone in told["milestones"]["nodes"]:
+        if milestone["title"] == f"v{version}":
+            issues.extend((milestone.get("issues") or {}).get("nodes") or [])
+    try:
+        required_perf = perf_labels_from_github(
+            label.get("name", "") for issue in issues for label in ((issue.get("labels") or {}).get("nodes") or [])
+        )
+    except ValueError as exc:
+        yield str(exc)
+        return
+    if required_perf:
+        yield from _performance(records, commit, required_perf)
+
 
 
 def _every_system(version: str) -> bool:
@@ -260,7 +311,7 @@ def missing(version: str, commit: str, notes: Path, records: Path, words: list[r
         ("linux", "Linux", f"`uv run python tests/verify.py {commit} --record DIR` on Linux and copy the record here"),
         (APPLE_GIT, "Apple's git", f"`uv run python tests/check_release.py apple-git {commit} --records DIR` on a Mac"),
     ) if (every_system or check != "linux") and not _has_record(records, commit, check)]
-    return [*found, *_security(records, commit, text), *(_windows(commit, records) if every_system else ()), *_git(version, commit), *_in_public(version, commit), *_examples(commit)]
+    return [*found, *_security(records, commit, text), *(_windows(commit, records) if every_system else ()), *_git(version, commit), *_in_public(version, commit, records), *_examples(commit)]
 
 
 def _examples(commit: str) -> Iterator[str]:
@@ -331,8 +382,8 @@ def push(version: str, commit: str, words: list[re.Pattern[str]], authors: list[
         print(f"ok release/{version} is at {commit} already")
         return 0
     found = list(_unfit(version, commit, there, words, authors)) if there else [f"release/{version} on GitHub: {why}"]
-    for one in found:
-        print(f"MISSING {one}")
+    for problem in found:
+        print(f"MISSING {problem}")
     if found:
         print(f"nothing was pushed: {len(found)} missing for {commit}")
         return 1
@@ -417,10 +468,10 @@ def main(argv: list[str] | None = None) -> int:
     except CannotStart as why:
         print(f"FAILED could not start: {why}", file=sys.stderr)
         return 2
-    for one in not_run(args.version, commit, args.records):
-        print(f"NOTE {one}")
-    for one in found:
-        print(f"MISSING {one}")
+    for note in not_run(args.version, commit, args.records):
+        print(f"NOTE {note}")
+    for problem in found:
+        print(f"MISSING {problem}")
     if found:
         print(f"no tag: {len(found)} missing for {commit}")
         return 1

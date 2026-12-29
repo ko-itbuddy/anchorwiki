@@ -47,6 +47,10 @@ Then open Claude Code, Codex, Gemini CLI or Antigravity in this folder and say, 
 
 ## 4. Test first, then change
 
+While coding, run only 1-3 fast test files for the changed behavior. Batch independent fixes for the same release into one PR with separate commits to save review context and CI runs.
+
+Label the milestone issue or pinned release issue with the affected areas (`perf:search`, `perf:store`, `perf:ingest`, `perf:map`, `perf:cli`). For example, at release time use `tests/verify.py COMMIT --base PREV --record DIR --perf search cli` and `tests/bench.py --area search cli --against PREV --json DIR/COMMIT/bench.json`. The `performance` label selects all five.
+
 1. Write a test in `tests/test_<what it is about>.py`. Put `import tests` at its beginning, so that the test does not touch your own settings. Use invented data only and no network. A new file says in its first line what it tests, and gets one line under the subject that fits in `tests/groups.toml`. `uv run python tests/list_tests.py` shows whether a test like it is there already.
 2. See the test fail for the reason you expect.
 

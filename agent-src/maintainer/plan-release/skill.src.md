@@ -54,3 +54,9 @@ Once a week, or when asked: `gh issue list --milestone vX.Y.Z --state all --json
 1. The list of open issues is empty **and** the list of all issues is not: a milestone that never had an issue looks finished too. For each closed one, name the commit on `release/X.Y.Z`.
 2. When the stored format changed: make a knowledge base with the last release (a clone at its tag), take it through the steps in `CHANGELOG.md` as a user would, and run `check.py` on it.
 3. Then the skill `release`.
+
+## Performance areas
+
+While coding, run only 1-3 fast test files for the changed behavior. Batch independent fixes for the same release into one PR with separate commits to save review context and CI runs.
+
+Label the milestone issue or pinned release issue with the affected areas (`perf:search`, `perf:store`, `perf:ingest`, `perf:map`, `perf:cli`). For example, at release time use `tests/verify.py COMMIT --base PREV --record DIR --perf search cli` and `tests/bench.py --area search cli --against PREV --json DIR/COMMIT/bench.json`. The `performance` label selects all five.

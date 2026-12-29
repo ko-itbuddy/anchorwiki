@@ -43,10 +43,34 @@ class TestCheckRelease(unittest.TestCase):
         self.public = (0, self.seen(["v1.2.0"], ["What goes into 1.2.0"]))
         self.ran: list[list[str]] = []
         self.enterContext(mock.patch.object(script, "_run", self.answer))
-        self.examples, self.of_examples = script._examples, []  # what `ready` hears of the public example repository
+        self.examples = script._examples
+        self.of_examples: list[str] = []  # what `ready` hears of the public example repository
         self.enterContext(mock.patch.object(script, "_examples", lambda commit: iter(self.of_examples)))
         self.enterContext(mock.patch.dict(os.environ))
         os.environ.pop(script.RUNS, None)
+
+    def test_only_matching_release_labels_require_load_and_comparison(self) -> None:
+        data = json.loads(self.public[1])
+        repo = data["data"]["repository"]
+        repo["pinnedIssues"]["nodes"][0]["issue"]["labels"] = {"nodes": [{"name": "perf:search"}]}
+        repo["milestones"]["nodes"][0]["issues"] = {"nodes": [{"labels": {"nodes": [{"name": "perf:cli"}]}}]}
+        repo["pinnedIssues"]["nodes"].append({"issue": {"title": "1.2.01", "labels": {"nodes": [{"name": "performance"}]}}})
+        self.public = (0, json.dumps(data))
+
+        def problems() -> list[str]:
+            return list(script._in_public("1.2.0", COMMIT, self.records))
+
+        self.assertEqual(len(problems()), 2)
+        script.write_record(self.records, COMMIT, "macos", "ok", perf_areas=["perf:cli", "perf:search"])
+        path = self.records / COMMIT / "bench.json"
+        rows: list[dict[str, object]] = [{"name": n, "new": {}, "old": {}} for n in ("ask", "look", "record")]
+        for against, measured, expected in [(COMMIT, rows, 1), (OTHER, rows[:2], 1), (OTHER, rows, 0)]:
+            path.write_text(json.dumps({"against": against, "measured": measured}), encoding="utf-8")
+            self.assertEqual(len(problems()), expected)
+        path.write_text(path.read_text(encoding="utf-8").replace('"old": {}', '"old": {"wrong": "failed"}'), encoding="utf-8")
+        self.assertEqual(len(problems()), 3)
+        path.write_text("{", encoding="utf-8")
+        self.assertIn("bench.json", problems()[0])
 
     def look(self, text: str) -> None:
         (self.records / COMMIT / "security-look.txt").write_text(text, encoding="utf-8")

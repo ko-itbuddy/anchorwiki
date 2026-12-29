@@ -47,6 +47,10 @@ uv run scripts/project.py
 
 ## 4. 테스트부터 쓰고 고치기
 
+개발 중에는 고친 동작을 확인하는 빠른 테스트 파일 1-3개만 실행합니다. 같은 버전의 서로 독립적인 수정은 커밋을 나눠 PR 하나로 묶으면 검토할 때 같은 설명을 반복하거나 CI를 여러 번 돌릴 필요가 없습니다.
+
+마일스톤에 속한 이슈나 고정한 릴리스 이슈에 해당 영역을 표시합니다(`perf:search`, `perf:store`, `perf:ingest`, `perf:map`, `perf:cli`). 예를 들어 검색과 CLI를 바꿨다면 릴리스 직전에 `tests/verify.py COMMIT --base PREV --record DIR --perf search cli`와 `tests/bench.py --area search cli --against PREV --json DIR/COMMIT/bench.json`을 실행합니다. `performance` 라벨은 다섯 영역을 모두 선택합니다.
+
 1. `tests/test_<무엇에 관한 것>.py`에 테스트를 씁니다. 첫 부분에 `import tests`를 넣습니다. 그래야 테스트가 내 설정을 건드리지 않습니다. 자료는 지어낸 것만 쓰고 네트워크에 접속하지 않습니다. 새 파일은 첫 줄에 무엇을 시험하는지 적고, `tests/groups.toml`에서 맞는 주제에 이름을 한 줄 넣습니다. 비슷한 시험이 이미 있는지는 `uv run python tests/list_tests.py`로 봅니다.
 2. 테스트가 예상한 이유로 실패하는지 봅니다.
 

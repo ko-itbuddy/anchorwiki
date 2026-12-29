@@ -30,7 +30,7 @@ In a contribution you may change every file that the area map gives to the kind 
 1. A branch from the newest `release/X.Y.Z` of the repository itself, never from `main` or `next`: `feat/`, `fix/`, `perf/` or `docs/` and two to four English words that say what changes.
 2. Write the test first (prefer fast in-memory checks over slow temp-git subprocesses) and see it fail for the reason you expect. Invented data only, no network. Before changing a shared rule, list all symmetric adapters and callers in one table and update them together so review finishes in one delta pass.
 3. Rows are read, created, changed and deleted through SQLite (`codec.look`, `codec.change`); new code never opens, parses or writes `dumps/*.sql`.
-4. Make the smallest change that passes. Run only the 1-3 fast test files for the changed behavior while editing; leave `--all`, `--load` heavy datasets, and `tests/bench.py` to performance or major releases. Small commits, each `git commit -s -m "feat(area): what changes"`. The sign-off is the user's statement and shows their name and address to everybody: before the first commit show `git config user.name` and `git config user.email` and let the user say that these are right.
+4. Make the smallest change that passes. Run only the 1-3 fast test files for the changed behavior while editing; leave `--all`, `--load` heavy datasets, and `tests/bench.py` to release checks. Small commits, each `git commit -s -m "feat(area): what changes"`. The sign-off is the user's statement and shows their name and address to everybody: before the first commit show `git config user.name` and `git config user.email` and let the user say that these are right.
    Write files with your editing tool, not with a shell command: the guard hook of this folder reads the whole text of a command and can take code in it, such as the attribute `key` of a group, for a file with a key. Leave the hook as it is.
    Before you change the arguments of a function, add an option, show rows in a new way, write a text pattern, compare speed or change a stored format, list the headings with `grep -n "^##" docs/i18n/tips-for-contributors.en.md` and read only the one that fits.
 5. Commit, then `uv run --extra map --extra ddl python tests/ready_for_pr.py`. Its first line says with which `release/X.Y.Z` it compared: that has to be the milestone's; if not, add `--base release/X.Y.Z`. Do what stands behind each `->` until the last line says `READY`. Do not call it ready without that line.
@@ -75,3 +75,9 @@ Run `uv run scripts/project.py` in a new clone to install contributor skills loc
 - `CHANGELOG.md` and the version number: the maintainers write them.
 - `examples/*/eval.blind.json`: never open it. It measures the search only as long as nobody has read it.
 - A security fault in an issue or PR: `SECURITY.md` names the private way.
+
+## Performance areas
+
+While coding, run only 1-3 fast test files for the changed behavior. Batch independent fixes for the same release into one PR with separate commits to save review context and CI runs.
+
+Label the milestone issue or pinned release issue with the affected areas (`perf:search`, `perf:store`, `perf:ingest`, `perf:map`, `perf:cli`). For example, at release time use `tests/verify.py COMMIT --base PREV --record DIR --perf search cli` and `tests/bench.py --area search cli --against PREV --json DIR/COMMIT/bench.json`. The `performance` label selects all five.

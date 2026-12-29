@@ -174,6 +174,10 @@ uv run python tests/verify.py --group systems.names  # 그 주제만 돌리기
 
 ## 속도 재기
 
+개발 중에는 고친 동작을 확인하는 빠른 테스트 파일 1-3개만 실행합니다. 같은 버전의 서로 독립적인 수정은 커밋을 나눠 PR 하나로 묶으면 검토할 때 같은 설명을 반복하거나 CI를 여러 번 돌릴 필요가 없습니다.
+
+마일스톤에 속한 이슈나 고정한 릴리스 이슈에 해당 영역을 표시합니다(`perf:search`, `perf:store`, `perf:ingest`, `perf:map`, `perf:cli`). 예를 들어 검색과 CLI를 바꿨다면 릴리스 직전에 `tests/verify.py COMMIT --base PREV --record DIR --perf search cli`와 `tests/bench.py --area search cli --against PREV --json DIR/COMMIT/bench.json`을 실행합니다. `performance` 라벨은 다섯 영역을 모두 선택합니다.
+
 저장이나 검색을 바꾸기 전과 후에 사람이 직접 돌립니다. 테스트, CI, 릴리스 목록은 이 명령을 부르지 않고, 결과의 시간으로 통과와 실패를 정하지 않습니다. 지어낸 위키를 임시 폴더에 만들어 매일 하는 일(빌드, 질문, 기록, 검토, 삭제와 복구, 갱신)을 재고, 부하는 `load`나 이름을 붙였을 때만 잽니다. `--against`는 다른 커밋을 번갈아 함께 잽니다. 종료 코드 1은 결과가 틀렸다는 뜻이고, 2는 재지 못했다는 뜻입니다.
 
 ```bash

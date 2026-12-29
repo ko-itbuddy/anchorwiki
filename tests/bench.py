@@ -26,6 +26,7 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 
+from perf_areas import PERF_AREAS, bench_names_for_areas, normalize_perf_areas
 from benching.everyday import EVERYDAY
 from benching.load import LOAD
 from benching.world import ITEMS, ROOT, SIZES, CannotMeasure, Job, World, make_wiki
@@ -123,7 +124,17 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--runs", type=int, default=3)
     parser.add_argument("--json", metavar="FILE", help="write the numbers there as well")
     parser.add_argument("--list", action="store_true", help="name the measurements and stop")
+    parser.add_argument("--area", nargs="+", metavar="AREA")
+    parser.add_argument("--list-areas", action="store_true")
     args = parser.parse_args(argv)
+    if args.list_areas:
+        for tag, area in PERF_AREAS.items():
+            print(f"{tag:14} {area.summary}: {', '.join(area.bench_names)}")
+        return 0
+    try:
+        areas = normalize_perf_areas(args.area or [])
+    except ValueError as exc:
+        parser.error(str(exc))
     if args.list:
         print("\n".join(f"{name:22} {group:9} {what}" for name, group, what, _ in MEASUREMENTS))
         return 0
@@ -133,11 +144,12 @@ def main(argv: list[str] | None = None) -> int:
     with tempfile.TemporaryDirectory(prefix="bench-", ignore_cleanup_errors=True) as temporary:
         top = Path(temporary).resolve()
         try:
-            picked = chosen(args.names)
+            picked = chosen([*args.names, *bench_names_for_areas(areas)])
             sides = {"new": ROOT}
             if args.against:
                 other = top / "other-code"
-                git("worktree", "add", "--quiet", "--detach", str(other), git("rev-parse", "--verify", f"{args.against}^{{commit}}"))
+                args.against = git("rev-parse", "--verify", f"{args.against}^{{commit}}")
+                git("worktree", "add", "--quiet", "--detach", str(other), args.against)
                 sides["old"] = other
             found = measure(picked, args.size, max(1, args.runs), sides, top)
         except (CannotMeasure, OSError) as exc:
@@ -149,7 +161,7 @@ def main(argv: list[str] | None = None) -> int:
     print(machine)
     print(table(found, args.against or ""))
     if args.json:
-        Path(args.json).write_text(json.dumps({"machine": machine, "against": args.against, "measured": found}, indent=2) + "\n", encoding="utf-8")
+        Path(args.json).write_text(json.dumps({"machine": machine, "areas": list(areas), "against": args.against, "measured": found}, indent=2) + "\n", encoding="utf-8")
     return 1 if any(row[side]["wrong"] for row in found for side in ("new", "old") if side in row) else 0
 
 

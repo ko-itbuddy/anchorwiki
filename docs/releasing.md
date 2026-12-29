@@ -80,7 +80,13 @@ GitHub에 아직 없는 커밋마다 쓴 사람의 주소와 비공개 낱말을
 
 바꾼 것을 커밋한 뒤, macOS 컴퓨터에서 차례로 돌립니다. 둘 다 종료코드 0이어야 합니다. `<커밋>`은 `git rev-parse HEAD`가 알려 주는 전체 번호이고, `<직전 공개 커밋>`은 이전 태그가 가리키는 커밋 번호입니다. `<기록 폴더>`는 저장소 밖에 둔 폴더이고, 통과했다는 기록이 여기에 커밋별로 쌓입니다. 5단계의 명령이 이 기록을 봅니다.
 
-일반 기능·개선·버그 수정 릴리스는 `--base <직전 공개 커밋>`으로 바뀐 범위의 기능 테스트와 CI 검사만 돌립니다(단일 머신에서 파일을 잘게 나누지 않고, `pyproject.toml`/`uv.lock`의 자체 버전 번호 변경은 전체 실행 사유로 보지 않으며, 부하 시험은 작은 데이터로 기능·회귀만 확인합니다). 성능 개선 전용 릴리스·외부 의존성 변경·메이저 릴리스에서만 `--all --load`와 `uv run python tests/bench.py --against <직전 공개 커밋>`을 함께 돌립니다.
+개발 중에는 고친 동작을 확인하는 빠른 테스트 파일 1-3개만 실행합니다. 같은 버전의 서로 독립적인 수정은 커밋을 나눠 PR 하나로 묶으면 검토할 때 같은 설명을 반복하거나 CI를 여러 번 돌릴 필요가 없습니다.
+
+마일스톤에 속한 이슈나 고정한 릴리스 이슈에 해당 영역을 표시합니다(`perf:search`, `perf:store`, `perf:ingest`, `perf:map`, `perf:cli`). 예를 들어 검색과 CLI를 바꿨다면 릴리스 직전에 `tests/verify.py COMMIT --base PREV --record DIR --perf search cli`와 `tests/bench.py --area search cli --against PREV --json DIR/COMMIT/bench.json`을 실행합니다. `performance` 라벨은 다섯 영역을 모두 선택합니다.
+
+`COMMIT`은 공개할 커밋 전체 ID, `PREV`는 직전 공개 커밋 ID입니다. 두 명령 앞에 `uv run python`을 붙이고 해당 커밋의 깨끗한 체크아웃에서 실행합니다. `--perf`는 바뀐 범위에 선택한 부하 파일을 더하고 그 파일에만 큰 데이터를 씁니다. `--area`는 겹치는 측정을 한 번만 합니다. `uv run python tests/bench.py --list-areas`로 목록을 봅니다. `ready`와 `tag`는 해당 버전의 라벨을 합쳐 `DIR/COMMIT/macos.json`의 영역과 `bench.json`의 측정 이름을 대조합니다. 양쪽 결과에 오류가 있거나 비교 대상이 같은 커밋이면 공개를 막습니다.
+
+일반 기능·개선·버그 수정 릴리스는 `--base <직전 공개 커밋>`으로 바뀐 범위의 기능 테스트와 CI 검사만 돌립니다(단일 머신에서 파일을 잘게 나누지 않고, `pyproject.toml`/`uv.lock`의 자체 버전 번호 변경은 전체 실행 사유로 보지 않으며, 부하 시험은 작은 데이터로 기능·회귀만 확인합니다). 성능 개선 전용 릴리스·외부 의존성 변경·메이저 릴리스에서만 `--all --load`와 `uv run python tests/bench.py --area all --against PREV --json DIR/COMMIT/bench.json`을 함께 돌립니다.
 
 ```bash
 uv run python tests/verify.py <커밋> --base <직전 공개 커밋> --record <기록 폴더>

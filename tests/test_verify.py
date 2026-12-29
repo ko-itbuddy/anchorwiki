@@ -31,6 +31,16 @@ class TestVerify(unittest.TestCase):
         self.enterContext(mock.patch.dict(os.environ))
         os.environ.pop(verify.RUNS, None)  # a whole run sets it, and these tests start small runs of their own
 
+    def test_perf_extends_changed_scope_without_enabling_other_jobs(self) -> None:
+        with mock.patch.object(verify, "_resolved_base", return_value="base"), mock.patch.object(
+            verify, "files_since", return_value=["test_verify.py"]
+        ):
+            files, selected = verify._selection(ROOT, None, True, False, False, "base", "head", {}, ["perf:cli"])
+        self.assertEqual(set(files), selected | {"test_verify.py"})
+        self.assertIn("test_anc_speed.py", selected)
+        self.assertEqual(verify.job_env({}, "test_verify.py", selected), {})
+        self.assertEqual(verify.job_env({}, "test_anc_speed.py", selected), {"ANCHORWIKI_LOAD_TESTS": "1"})
+
     def test_every_command_of_the_ci_checks_is_taken(self) -> None:
         action = (ROOT / ".github/actions/verify/action.yml").read_text(encoding="utf-8")
         found = verify.ci_checks(action)
@@ -90,7 +100,7 @@ class TestVerify(unittest.TestCase):
                 return mapping[args]
             return call
 
-        same_deps = {
+        same_deps: dict[tuple[str, ...], str] = {
             ("show", "BASE:pyproject.toml"): old_toml,
             ("show", "HEAD:pyproject.toml"): new_toml,
             ("show", "BASE:uv.lock"): old_lock,
