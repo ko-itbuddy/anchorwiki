@@ -56,6 +56,43 @@ class TestPropertiesLines(unittest.TestCase):
 
 
 class TestPathsFromSettings(unittest.TestCase):
+    grouped = """spring:
+  profiles:
+    group:
+      dev: [dev, common]
+      prod: [prod, common]
+---
+spring.config.activate.on-profile: common
+shop.api: /api/v1
+"""
+
+    def test_shared_group_setting(self) -> None:
+        found = read({RES + "application.yml": self.grouped})
+        self.assertEqual([show_path(r.path) for r in found.routes], ["/api/v1/orders"])
+        self.assertEqual(found.gaps, [])
+        self.assertTrue(found.routes[0].settings)
+
+    def test_group_override_and_unrelated_profile(self) -> None:
+        extra = "---\nspring.config.activate.on-profile: prod\nshop.api: /api/v2\n"
+        files = {RES + "application.yml": self.grouped + extra}
+        self.assertEqual(paths(files), {"/api/v1/orders": "dev", "/api/v2/orders": "prod"})
+        files[RES + "application-qa.properties"] = "other=1"
+        self.assertEqual([g.reason for g in read(files).gaps], ["setting_not_found"])
+
+    def test_include_chain_and_group_cycle(self) -> None:
+        source = """spring.profiles.group.dev: [bridge]
+spring.profiles.group.bridge: dev
+---
+spring.config.activate.on-profile: bridge
+spring.profiles.include: [common]
+---
+spring.config.activate.on-profile: common
+shop.api: /api/v1
+"""
+        found = read({RES + "application.yml": source})
+        self.assertEqual([show_path(r.path) for r in found.routes], ["/api/v1/orders"])
+        self.assertEqual(found.gaps, [])
+
     def test_one_value_and_the_line_that_sets_it(self) -> None:
         for name, source, line in (
             ("application.yml", "shop:\n  api: /v1\n", 2),
