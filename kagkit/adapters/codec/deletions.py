@@ -41,12 +41,12 @@ def nodes_of(table: dict[str, Any]) -> dict[str, str]:
     return {old: new for old, new in nodes.items() if old != new}
 
 
-def _moves(kb_dir: Path, lines: Collection[dict[str, Any]]) -> list[Move]:
-    """Every run, but the big files are only read for a line that has not seen them."""
+def _moves(kb_dir: Path, lines: Collection[dict[str, Any]], *, include_seen: bool = False) -> list[Move]:
+    """A key from an older commit may predate even the moves every local line has seen."""
     seen = [set(json.loads(line["moves"] or "[]")) for line in lines]
     moves = []
     for path in sorted(kb_dir.glob("id-migration-*.json")):
-        if all(path.name in names for names in seen):
+        if not include_seen and all(path.name in names for names in seen):
             moves.append(Move(path.name, {}))
             continue
         try:

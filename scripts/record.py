@@ -264,10 +264,10 @@ def _none_fits(gap_id: str, kb: str, values: list[str], argv: list[str] | None) 
             problem = "" if done.ok else done.error
         said = f"ok record none of {len(among)} candidate(s) for {gap_id}"
     except Exception as exc:  # noqa: BLE001
-        print(f"FAIL record {str(exc) or type(exc).__name__}", file=sys.stderr)
+        print(f"FAIL record {mask_values(str(exc) or type(exc).__name__, words=True)}", file=sys.stderr)
         return 1
     if problem:
-        print(f"FAIL record {problem}", file=sys.stderr)
+        print(f"FAIL record {mask_values(problem, words=True)}", file=sys.stderr)
         return 1
     print(said)
     return _told(ctx, 0)
@@ -496,17 +496,15 @@ def _told(ctx: KBContext, code: int) -> int:
 
     for line in masked_said(ctx.codec.masked):
         print(one_line(f"note record {line.strip()}"))
-    if code:
-        return code
     try:
         ctx = with_texts_to_build(ctx)
         built = build_kb(ctx.codec, ctx.store, ctx.clock, str(ctx.dump_dir), ctx.pack, personal=ctx.cfg.personal)
         if built.ok:
-            return 0
+            return code
         problem = "; ".join(built.errors or ["build failed"])
     except Exception as exc:  # noqa: BLE001
         problem = str(exc) or type(exc).__name__
-    print(one_line(f"FAIL record the rows are written, but the store was not built: {mask_values(problem)}; run build.py"), file=sys.stderr)
+    print(one_line(f"FAIL record the rows are written, but the store was not built: {mask_values(problem, words=True)}; run build.py"), file=sys.stderr)
     return 1
 
 
@@ -567,7 +565,7 @@ def _after(ctx: KBContext, written: list[tuple[str, dict[str, str]]]) -> int:
     try:
         return ask_and_keep(ctx, asked, words)
     except Exception as exc:  # noqa: BLE001  the rows are written; what failed is the asking
-        print(f"FAIL record the rows are stored, but their questions were not asked ({type(exc).__name__}): {mask_values(str(exc))}", file=sys.stderr)
+        print(f"FAIL record the rows are stored, but their questions were not asked ({type(exc).__name__}): {mask_values(str(exc), words=True)}", file=sys.stderr)
         return 1
 
 
@@ -608,7 +606,7 @@ def _write_linked(
     for note in done.notes:
         head, _, rest = note.partition(": ")
         print(f"note record {rest}" if head.startswith("note record line ") else note)
-    return _after(ctx, [(node["id"], said)])
+    return _told(ctx, _after(ctx, [(node["id"], said)]))
 
 
 def _write_merged(
@@ -651,7 +649,7 @@ def _write_merged(
         print(f"FAIL record nothing was written; {mask_values(str(exc))}", file=sys.stderr)
         return 1
     print(one_line(mask_values(f"ok record merged into {old}: {row.get('id')} is not stored; new pieces of evidence: {added}")))
-    return _after(ctx, [(old, said)])
+    return _told(ctx, _after(ctx, [(old, said)]))
 
 
 def _cite_also(ctx: KBContext, batch: Batch, node_id: str, cited: list[dict]) -> int:
@@ -791,10 +789,10 @@ def main(argv: list[str] | None = None) -> int:
         said = {"say": args.say, "reason": args.reason, "ask": args.ask, "alone": args.alone, "replaces": args.replaces}
         relations = [(rel, "", other) for rel, other in args.to] + [(rel, other, "") for rel, other in args.from_]
         if args.merge_into:
-            return _told(ctx, _write_merged(ctx, row_data, args.merge_into, args.places, said, relations))
+            return _write_merged(ctx, row_data, args.merge_into, args.places, said, relations)
         relations += [("replaces", "", args.replaces)] if args.replaces else []
-        return _told(ctx, _write_linked(ctx, row_data, args.places, {**options, "argv": argv}, said, relations))
-    return _told(ctx, _write(ctx, args.table, row_data, places=args.places, argv=argv, **options))
+        return _write_linked(ctx, row_data, args.places, {**options, "argv": argv}, said, relations)
+    return _write(ctx, args.table, row_data, places=args.places, argv=argv, **options)
 
 
 @dataclass(frozen=True)
@@ -1038,8 +1036,8 @@ def _write(ctx: KBContext, table: str, row_data: dict[str, Any], places: list[st
         for note in _notes(ctx, seen.everything(), table, row_data, ready):
             print(f"note record {note}")
     if table == "node":
-        return _after(ctx, [(normalize_row(table, row_data)["id"], dict.fromkeys(_LINKING, ""))])
-    return 0
+        return _told(ctx, _after(ctx, [(normalize_row(table, row_data)["id"], dict.fromkeys(_LINKING, ""))]))
+    return _told(ctx, 0)
 
 
 if __name__ == "__main__":

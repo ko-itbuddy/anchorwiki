@@ -14,6 +14,7 @@ INSERT INTO "term" ("term", "concept", "origin", "evidence", "confidence", "uid"
 INSERT INTO "term" ("term", "concept", "origin", "evidence", "confidence", "uid") VALUES ('결제 후 일주일', 'say.rule.refund_window', 'agent', '', 'confirmed', '04KS8Z3HBQYP8');
 INSERT INTO "term" ("term", "concept", "origin", "evidence", "confidence", "uid") VALUES ('결제완료 주문 등록', 'say.fn.shop-code/orders.py::create_order', 'agent', '', 'confirmed', '0RW28R0H29X55');
 INSERT INTO "term" ("term", "concept", "origin", "evidence", "confidence", "uid") VALUES ('공짜 배송 금액', 'say.rule.free_shipping', 'agent', '', 'confirmed', '0BSKGDKCWFPSR');
+INSERT INTO "term" ("term", "concept", "origin", "evidence", "confidence", "uid") VALUES ('금액 없는 결제 거절', 'say.fn.shop-code/payments.py::charge', 'agent', '', 'confirmed', '036MN27178HHG');
 INSERT INTO "term" ("term", "concept", "origin", "evidence", "confidence", "uid") VALUES ('금액 없는 주문 거절', 'say.fn.shop-code/orders.py::create_order', 'agent', '', 'confirmed', '0EMNG73STMA19');
 INSERT INTO "term" ("term", "concept", "origin", "evidence", "confidence", "uid") VALUES ('기간 확인 후 환불', 'say.fn.shop-code/refunds.py::request_refund', 'agent', '', 'confirmed', '09S9Q01HBV5MV');
 INSERT INTO "term" ("term", "concept", "origin", "evidence", "confidence", "uid") VALUES ('기본 택배 요금', 'say.rule.free_shipping', 'agent', '', 'confirmed', '049KP91KH2V61');

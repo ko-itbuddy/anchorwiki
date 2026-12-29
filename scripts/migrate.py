@@ -170,37 +170,26 @@ def _move_format(kb: str, answers_file: str | None = None, without: Sequence[str
         print(f"FAIL migrate format: {exc}".replace("<dir>", quoted(folder)), file=sys.stderr)
         print(f"then run this{command(answers_file, without)}", file=sys.stderr)
         return 1
-    ok, message = _build_moved(folder, moved=len(said) > 1)
-    built = [message] if message else []
+    built = [_build_moved(folder)[1]] if len(said) > 1 else []  # one line: nothing was moved
     for line in (*said[:-1], *lacking, *built, *masked, said[-1]):
         print(one_line(line))
-    return 0 if ok else 1
+    return 0
 
 
-def _build_moved(folder: str, *, moved: bool = True) -> tuple[bool, str]:
+def _build_moved(folder: str) -> tuple[bool, str]:
     """The database of this computer, made right after the move: the old one still holds the texts, and nobody has to think of it. The
     files are moved whether or not this works. (whether it was built, what to say)"""
     from kagkit.adapters.vcs.push_hook import refresh_owned_hooks
-    from kagkit.domain.derived import compute_fingerprint
-    from kagkit.domain.model import StoreUnreadableError
 
-    if moved:
-        refresh_owned_hooks([Path(folder)], ROOT)
+    refresh_owned_hooks([Path(folder)], ROOT)
     again = f"uv run scripts/build.py --kb {quoted(folder)}"
     try:
-        ctx = load_kb_context(folder, sources="skip")
-        if not moved:
-            try:
-                if ctx.store.fingerprint() == compute_fingerprint(ctx.pack.raw_fingerprint, ctx.codec.fingerprint(str(ctx.dump_dir))):
-                    return True, ""
-            except StoreUnreadableError:
-                pass
-        ctx = with_texts_to_build(ctx)
+        ctx = with_texts_to_build(load_kb_context(folder, sources="skip"))
         made = build_kb(ctx.codec, ctx.store, ctx.clock, str(ctx.dump_dir), ctx.pack, personal=ctx.cfg.personal)
     except Exception as exc:  # noqa: BLE001
-        return False, f"WARN the database of this computer was not built: {mask_values(str(exc))}. Run{in_powershell(folder)}: {again}"
+        return False, f"WARN the database of this computer was not built: {mask_values(str(exc), words=True)}. Run{in_powershell(folder)}: {again}"
     if not made.ok:
-        return False, f"WARN the database of this computer was not built: {mask_values('; '.join(made.errors or []))}. Run{in_powershell(folder)}: {again}"
+        return False, f"WARN the database of this computer was not built: {mask_values('; '.join(made.errors or []), words=True)}. Run{in_powershell(folder)}: {again}"
     if missing := missing_texts(ctx.codec, str(ctx.dump_dir)):
         return True, f"WARN {missing.after_a_build(folder)}"
     return True, "the database of this computer is built"
@@ -223,7 +212,7 @@ def _several(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
             places = [(read_identity(folder).name or folder.name, folder)]
         return go_back(places, args.without_later_rows, args.apply)
     except (OSError, ValueError) as exc:
-        print(f"FAIL migrate {mask_values(str(exc))}", file=sys.stderr)
+        print(f"FAIL migrate {mask_values(str(exc), words=True)}", file=sys.stderr)
         return 1
 
 
@@ -232,7 +221,7 @@ def _mask_read(kb: str) -> list[str]:
     try:
         return masked_older_rows(kb)
     except Exception as exc:  # noqa: BLE001
-        return [f"WARN the rows were not looked over for values: {mask_values(str(exc))}. Run{in_powershell(kb)}: uv run scripts/update.py --kb {quoted(kb)}"]
+        return [f"WARN the rows were not looked over for values: {mask_values(str(exc), words=True)}. Run{in_powershell(kb)}: uv run scripts/update.py --kb {quoted(kb)}"]
 
 
 def _tidy(ctx: KBContext) -> None:

@@ -29,7 +29,7 @@ from kagkit.domain.faults import ChangedMeanwhile
 from kagkit.domain.model import DUMP_FORMATS, TABLE_ORDER, DumpState, Rows, canonical_json, row_pk_tuple
 from kagkit.domain.personal_data import find_personal
 from kagkit.domain.redaction import mask_values, refuse_rows
-from kagkit.domain.removal import DELETABLE, DELETED, PURGED, Deletions, parent_nodes
+from kagkit.domain.removal import DELETABLE, DELETED, PURGED, Deletions, _moved_key, follow, parent_nodes
 from kagkit.domain.row_hash import format_row_key, parse_row_key
 from kagkit.domain.row_merge import GONE, NOTE, OURS, THEIRS, TIME, Joined, Side, name_in, side_of, written
 from kagkit.domain.row_uids import COLUMN as UID
@@ -378,18 +378,15 @@ def _resolve_torn(kb_dir: Path, raw_torn: list[dict[str, Any]]) -> list[TornRow]
 def _refuse_if_purged(kb_dir: Path, key: str, tbl: str, pk: tuple[Any, ...], cur_del_lines: list[dict[str, Any]]) -> None:
     if not cur_del_lines:
         return
-    dels = Deletions(cur_del_lines, deleted._moves(kb_dir, cur_del_lines))
-    check_keys: list[str] = []
-    if tbl in DELETABLE:
-        check_keys.append(key)
-        check_keys.extend(f"node:{node}" for node in parent_nodes(tbl, pk))
-    elif tbl in ("evidence", "deleted_row"):
-        owner = str(pk[0])
-        check_keys.append(owner)
-        try:
-            check_keys.extend(f"node:{node}" for node in parent_nodes(*parse_row_key(owner)))
-        except ValueError:
-            pass
+    if tbl not in (*DELETABLE, "evidence", "deleted_row"):
+        return
+    dels = Deletions(cur_del_lines, deleted._moves(kb_dir, cur_del_lines, include_seen=True))
+    owner = key if tbl in DELETABLE else str(pk[0])
+    # The taken commit can predate a move that all current deletion lines have seen.
+    current = _moved_key(owner, follow(dels.moves, ()))
+    check_keys = list(dict.fromkeys((owner, current)))
+    for name in tuple(check_keys):
+        check_keys.extend(f"node:{node}" for node in parent_nodes(*parse_row_key(name)))
     for ck in check_keys:
         if dels.status(ck) == PURGED:
             raise ValueError(f"{key} was purged ({ck}) and cannot be restored from an older commit")
@@ -415,16 +412,17 @@ def _screen_taken_rows(
     errs = [r.format() for r in refused]
     patterns = getattr(personal, "patterns", ()) if personal is not None else ()
     for key, tbl, pk, _, _ in resolved_takes:
-        if tbl == "deleted_row":
+        if tbl == "deleted_row" or tbl in DELETABLE and not any(row_pk_tuple(tbl, row) == pk for row in rows_by_table.get(tbl, ())):
+            owner = pk[0] if tbl == "deleted_row" else key
             for ln in del_lines:
-                if str(ln["row_key"]) != pk[0]:
+                if str(ln["row_key"]) != owner:
                     continue
                 for entries in Deletions([ln]).entries.values():
                     for entry in entries:
                         c_rows = Rows(entry.content.rows)
                         c_guard = guard(c_rows, Rows.empty(), ()) if guard is not None else None
                         errs.extend(r.format() for r in refuse_rows(c_rows, Rows.empty(), c_guard)[1])
-                        if patterns:
+                        if personal is not None:
                             for ct, items in entry.content.rows.items():
                                 for item in items:
                                     for txt in texts_of(ct, item):

@@ -30,6 +30,7 @@ from kagkit.adapters.store.bigram import match_expr  # noqa: E402
 from kagkit.adapters.store.sqlite_store import SqliteStore  # noqa: E402
 from kagkit.application.eval_searches import GLOBAL, QUICK, USUAL  # noqa: E402
 from kagkit.application.eval_uc import WORN_OUT, SetScore, count_blind_use, parse_set, run_eval, search_version  # noqa: E402
+from kagkit.application.missing_text_uc import missing_texts  # noqa: E402
 from kagkit.domain.derived import compute_fingerprint  # noqa: E402
 from kagkit.domain.model import UntrustedRepositoryError  # noqa: E402
 from scripts._wiring import add_kb_option, closes_snapshots, load_kb_context, make_evidence_adapters, named_row  # noqa: E402
@@ -96,6 +97,8 @@ def main(argv: list[str] | None = None) -> int:
                 item["expected"] = [named_row(ctx, i, rows=rows) or i for i in item["expected"]]
         if args.offline:
             print("WARN eval --offline: skipped source/evidence freshness checks (local dumps only)", file=sys.stderr)
+            if missing := missing_texts(ctx.codec, str(ctx.dump_dir)):
+                print(f"WARN eval --offline scores may be lower. {missing.sentence(str(ctx.kb_dir))}", file=sys.stderr)
         if ctx.store.fingerprint() != compute_fingerprint(ctx.pack.raw_fingerprint, ctx.codec.fingerprint(str(ctx.dump_dir))):
             print("WARN eval the index of this KB is missing or older than its dumps or this program: run build.py. "
                   "The scores below are of the dumps.", file=sys.stderr)

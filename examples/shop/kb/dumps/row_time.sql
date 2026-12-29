@@ -1,0 +1,1 @@
+INSERT INTO "row_time" ("row_key", "created_at", "updated_at", "said") VALUES ('term:금액 없는 결제 거절|say.fn.shop-code/payments.py::charge', '2026-12-29T01:09:23Z', '2026-12-29T01:09:23Z', '4941fcb37b35df6a.ae1bf9ae006b.ae1bf9ae006b');

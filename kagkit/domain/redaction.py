@@ -249,7 +249,8 @@ def _value_in_words(
         return ""
     # A literal field in a pipe-delimited template. Inspect only the adjacent pair,
     # never the rest of the comment, which can contain another assignment.
-    if found[0] == "token=value" and text.endswith("name=value|", 0, found.start()):
+    if (found[0] == "token=value" and text.endswith("name=value|", 0, found.start())
+            and (found.end() == len(text) or text[found.end()].isspace())):
         start = found.start() - len("name=value|")
         if not start or text[start - 1].isspace() or text[start - 1] == "|":
             return ""

@@ -27,7 +27,8 @@ class StoredTemplateTest(unittest.TestCase):
     def test_only_literal_in_a_template(self) -> None:
         prefix = "* 예: name=value|name=value|token="
         for text, safe in ((prefix + "value", True), (prefix + "orchardplum", False), ("username=value|token=value", False),
-                           (prefix + "value token=orchardplum", False), ("example: token=value", False)):
+                           (prefix + "value token=orchardplum", False), ("example: token=value", False),
+                           ("* 예: name=value|token=value#orchardplum", False)):
             with self.subTest(text=text):
                 rows = Rows({"node": [{**node("a", text), "origin": "extract"}]})
                 self.assertEqual(_stored_values(LocalFS(), "unused", rows, []).ok, safe)
@@ -76,6 +77,11 @@ class ExtractionReviewTest(unittest.TestCase):
             merge.draw()
             grades = [c.row["confidence"] for c in merge.changes if c.table == "node"]
             self.assertEqual(grades, [] if status == DriftStatus.SAME else ["heuristic"])
+        adapter.is_current.return_value = Drift(DriftStatus.SAME)
+        drawer.rows[key] = ("node", {**row, "summary": "changed"}, [proposed.evidence])
+        changed = _Merge(reviewed, drawer, code.sources, adapter, PACK)
+        changed.draw()
+        self.assertEqual([c.row["confidence"] for c in changed.changes if c.table == "node"], ["heuristic"])
         for other in (replace(item, summary="different"), replace(item, review=replace(review, saw="orders = {}"))):
             self.assertEqual(take("heuristic", other).outcome().confirmed, 0)
 
@@ -114,11 +120,18 @@ class RecordStoreTest(CachedWikiCase):
 
 
 class MigratedStoreTest(CachedWikiCase):
-    def test_current_format_with_stale_store(self) -> None:
+    def new_kb(self, folder: str, *args: str) -> Path:
+        kb = self.tmp / folder
+        kb.mkdir()
+        (kb / "kb.toml").write_text('pack = "packs/code-repo"\nstore = "sqlite"\ncodec = "sqldump-4"\ncache = "sqlite-cache"\n', encoding="utf-8")
+        return kb
+
+    def test_format_move_with_stale_store(self) -> None:
         rows = read_rows(self.ctx.codec, self.folder)
         rows.upsert("concept", self.concept)
         self.assertFalse(write_rows(self.ctx.codec, self.folder, rows))
         self.ok(migrate, "--format", *self.args)
+        self.assertEqual(load_kb_context(self.args[1], sources="skip").cfg.codec, "sqldump-6")
         self.fresh()
 
 
