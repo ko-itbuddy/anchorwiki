@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from kagkit.application.cite_uc import evidence_at
-from kagkit.application.cut_files import StoredPieces, original_notice, screened_drift
+from kagkit.application.cut_files import StoredPieces, _clean_detail, original_notice, screened_drift
 from kagkit.application.gateway import same_place
 from kagkit.application.sources import resolve_source
 from kagkit.application.texts_uc import personal_rules
@@ -99,11 +99,14 @@ def compare(
         anc = Anchor(kind=adapter_name, data=json.loads(str(ev["anchor_json"])))
         drift = adapter.is_current(src, loc, anc)
         not_shown = ""
-        if drift.status == DriftStatus.MOVED or (drift.status == DriftStatus.SAME and not anc.data.get("sha256")):
+        if adapter_name not in ("code", "kb"):
             pieces = stored_pieces or StoredPieces(rows, personal_rules(fs, kb_dir), ())
             drift, not_shown = screened_drift(adapter_name, adapter, src, loc, anc, drift, pieces)
     except Exception as exc:  # noqa: BLE001
-        return unchecked(str(exc))
+        detail = str(exc)
+        if adapter_name not in ("code", "kb"):
+            detail = _clean_detail(detail, personal_rules(fs, kb_dir).patterns)
+        return unchecked(detail)
     return Compared(drift, adapter, adapter_name, src, loc, anc, not_shown)
 
 

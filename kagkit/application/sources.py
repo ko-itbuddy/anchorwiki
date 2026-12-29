@@ -8,12 +8,17 @@ from typing import Any
 from kagkit.domain.disclosure import PEER_KIND, own_sources as own_sources  # noqa: PLC0414
 from kagkit.domain.lesson_files import LESSONS
 from kagkit.domain.model import TABLE_ORDER, Rows, Source
-from kagkit.ports.protocols import WorkspaceFS
+from kagkit.ports.protocols import KnowledgeStore, WorkspaceFS
 
 
 def all_but(*needed: str) -> tuple[str, ...]:
     """For `load_all(without=...)`: every table that is not needed. `source` is the one that does not grow with the wiki."""
     return tuple(table for table in TABLE_ORDER if table not in needed)
+
+
+def registered_sources(store: KnowledgeStore) -> list[dict[str, Any]]:
+    """Read only the small source registry, never the passages or nodes."""
+    return chosen_sources(store.load_all(without=all_but("source")), None)
 
 
 def chosen_sources(rows: Rows, names: str | Collection[str] | None) -> list[dict[str, Any]]:

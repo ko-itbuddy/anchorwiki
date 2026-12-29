@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from kagkit.adapters.vcs.git_facts import once
-from kagkit.adapters.vcs.inside import is_inside
+from kagkit.adapters.vcs.inside import is_inside, source_file_name
 from kagkit.adapters.vcs.source_files import content_state, files_under, read_text, sha256_text, text_sha256, with_text
 from kagkit.domain.cache_policy import check_cache_path_admission
 from kagkit.domain.chunking import chunk_paper_paragraphs
@@ -92,7 +92,16 @@ class PaperEvidenceAdapter:
 
     def _papers(self, src: Source) -> list[_Paper]:
         base = Path(src.location).resolve()
-        found = [_paper_at(src, p.name if p == base else p.relative_to(base).as_posix(), p) for p in files_under(base, "*.txt", "*.md")]
+        found = []
+        seen: set[str] = set()
+        for p in files_under(base, "*.txt", "*.md"):
+            try:
+                file = p.name if isfile(base) else p.resolve(strict=True).relative_to(base.resolve(strict=True)).as_posix()
+            except (OSError, RuntimeError, ValueError):
+                continue
+            if file not in seen:
+                seen.add(file)
+                found.append(_paper_at(src, file, p))
         return sorted(found, key=lambda paper: (_parse_version_num(paper.version), paper.file))
 
     def _named(self, src: Source, file: str) -> _Paper:
@@ -100,7 +109,10 @@ class PaperEvidenceAdapter:
         path = base if isfile(base) and base.name == file else base / file
         if unsafe_relpath(file) or not isfile(path) or not is_inside(base, path):
             raise FileNotFoundError(f"the paper {file!r} is not there")
-        return _paper_at(src, file, path)
+        real = source_file_name(src.location, file)
+        if not real:
+            raise FileNotFoundError(f"the paper {file!r} is not there")
+        return _paper_at(src, real, path)
 
     def _paper(self, src: Source, loc: Locator, anc: Anchor) -> _Paper:
         """The file of this evidence: the one it names, else the one that has the text it was taken from.
@@ -134,9 +146,10 @@ class PaperEvidenceAdapter:
         for candidate in (anc, anc.file_alone()):
             try:
                 return self._paper(src, loc, candidate).file
-            except (OSError, ValueError):
+            except (OSError, RuntimeError, ValueError):
                 continue
-        return str(anc.data.get("file") or loc.data.get("file") or "")
+        file = str(anc.data.get("file") or loc.data.get("file") or "")
+        return source_file_name(src.location, file, fallback=True) if file else ""
 
     def read_full(self, src: Source, loc: Locator, anc: Anchor) -> tuple[str, str]:
         paper = self._paper(src, loc, anc)

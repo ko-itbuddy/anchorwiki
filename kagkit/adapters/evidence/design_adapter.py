@@ -7,10 +7,12 @@ existing callers keep working without cross-adapter coupling in connectors.
 from __future__ import annotations
 
 from datetime import date
+from os.path import isfile
 from pathlib import Path
 
 from kagkit.adapters.cache.image_cache import DesignImageCache
 from kagkit.adapters.vcs.git_facts import once
+from kagkit.adapters.vcs.inside import source_file_name
 from kagkit.adapters.vcs.source_files import content_state, files_under, read_text, sha256_text
 from kagkit.domain.cache_policy import check_cache_path_admission
 from kagkit.domain.design_unit import (
@@ -117,14 +119,21 @@ class DesignEvidenceAdapter:
         base = Path(src.location).resolve()
         out: list[tuple[str, DesignUnitSpec, str]] = []
         unread: dict[str, str] = {}
+        seen: set[str] = set()
         for p in files_under(base, "*.unit.md"):
-            rel = p.name if base.is_file() else p.relative_to(base).as_posix()
+            try:
+                rel = p.name if isfile(base) else p.resolve(strict=True).relative_to(base.resolve(strict=True)).as_posix()
+            except (OSError, RuntimeError, ValueError):
+                continue
+            if rel in seen:
+                continue
+            seen.add(rel)
             try:
                 raw = read_text(p)
             except (OSError, UnicodeDecodeError) as exc:
                 unread[rel] = why_unreadable(exc)
                 continue
-            fallback = p.name.split(".", 1)[0]
+            fallback = Path(rel).name.split(".", 1)[0]
             spec = parse_unit_markdown(raw, fallback_unit_id=fallback)
             out.append((rel, spec, raw))
         return out, unread
@@ -132,6 +141,8 @@ class DesignEvidenceAdapter:
     def _resolve_unit(self, src: Source, loc: Locator) -> tuple[str, DesignUnitSpec, str]:
         units, unread = self._iter_units(src)
         target_file = str(loc.data.get("file") or "")
+        if target_file:
+            target_file = source_file_name(src.location, target_file) or target_file
         target_uid = str(loc.data.get("unit_id") or "")
         target_fk = str(loc.data.get("file_key") or "")
         target_nid = str(loc.data.get("node_id") or "")
@@ -173,8 +184,9 @@ class DesignEvidenceAdapter:
     def document_of(self, src: Source, loc: Locator, anc: Anchor) -> str:
         try:
             return self._resolve_unit(src, loc)[0]
-        except (OSError, ValueError):
-            return str(loc.data.get("file") or anc.data.get("file") or "")
+        except (OSError, RuntimeError, ValueError):
+            file = str(loc.data.get("file") or anc.data.get("file") or "")
+            return source_file_name(src.location, file, fallback=True) if file else ""
 
     def read_full(self, src: Source, loc: Locator, anc: Anchor) -> tuple[str, str]:
         _, spec, raw = self._resolve_unit(src, loc)

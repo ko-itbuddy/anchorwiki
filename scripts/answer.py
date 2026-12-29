@@ -48,6 +48,7 @@ from kagkit.domain.key_files import named  # noqa: E402
 from kagkit.domain.logical_form import QueryPlan  # noqa: E402
 from kagkit.domain.not_seen import ClosedByName  # noqa: E402
 from kagkit.domain.model import Rows  # noqa: E402
+from kagkit.domain.personal_data import find_personal  # noqa: E402
 from kagkit.domain.redaction import is_code_path, mask_output, mask_values  # noqa: E402
 from kagkit.domain.short_answer import LEAST, fit  # noqa: E402
 from kagkit.domain.shown_groups import list_table  # noqa: E402
@@ -110,18 +111,42 @@ def _places(places: list[str], ctx: KBContext, badge: str, as_json: bool) -> int
         stored_pieces = StoredPieces(Rows({"chunk": unit.find("chunk")}), ctx.cfg.personal, ())
         sources = {str(r["name"]): resolve_source(r, str(ctx.kb_dir), ctx.fs) for r in own_sources(unit.find("source"))}
 
-    def in_folder(name: str, path: str) -> str | None:
-        file = folders[name] / path if name in folders else None
-        if file is None or not file.is_file():
+    by_kind = make_vcs_by_kind(ctx.kb_dir)
+
+    def resolved_target(name: str, path: str) -> str | None:
+        if name not in folders:
+            return path
+        try:
+            root = folders[name]
+            if root.is_file():
+                return root.name if path == root.name else None
+            real = (root / path).resolve(strict=True)
+            return real.relative_to(root).as_posix() if real.is_relative_to(root) and real.is_file() else None
+        except (OSError, RuntimeError, ValueError):
             return None
-        if part := named(path) or named(file.resolve().relative_to(folders[name]).as_posix()):
+
+    def in_folder(name: str, path: str) -> str | None:
+        target = resolved_target(name, path)
+        if target is None or name not in folders:
+            return None
+        if part := named(path) or named(target):
             raise ClosedByName(part)
-        return file.read_text(encoding="utf-8", errors="replace")
+        root = folders[name]
+        return (root if root.is_file() else root / path).read_text(encoding="utf-8", errors="replace")
+
+    def personal(name: str, path: str, whole: str) -> list[tuple[str, str, int, str]]:
+        src = sources[name]
+        real = getattr(by_kind[src.kind], "real_path", None)
+        target = str(real(src, path)) if callable(real) else path
+        if ctx.pack.adapter_of(src.kind) == "code" or (is_code_path(path) and target and is_code_path(target)):
+            return []
+        held = stored_pieces.personal(name, target, whole)
+        if not held and target and not is_code_path(target) and find_personal(target, ctx.cfg.personal.patterns):
+            return stored_pieces.personal(name, target, target)
+        return held
 
     found, dropped = look_up(
-        places, sources, make_vcs_by_kind(ctx.kb_dir), in_folder,
-        personal=lambda name, path, whole: () if ctx.pack.adapter_of(sources[name].kind) == "code" or is_code_path(path)
-        else stored_pieces.personal(name, path, whole),
+        places, sources, by_kind, in_folder, personal=personal,
         patterns=ctx.cfg.personal.patterns,
     )
     if as_json:

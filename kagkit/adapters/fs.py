@@ -109,7 +109,10 @@ class LocalFS:
         return exists(path)
 
     def lexists(self, path: str) -> bool:
-        return is_link(Path(path)) or lexists(path)
+        with suppress(OSError, ValueError):
+            if is_link(Path(path)):
+                return True
+        return lexists(path)
 
     def is_file(self, path: str) -> bool:
         return isfile(path)

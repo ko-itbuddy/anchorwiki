@@ -21,6 +21,7 @@ if str(ROOT) not in sys.path:
 
 import tests  # noqa: E402, F401 - settings of its own
 from tests import in_program  # noqa: E402
+from tests.closed_here import CLOSES_FOLDERS, NEVER_CLOSED, open_again, shut  # noqa: E402
 from tests.living_codec import rows_here  # noqa: E402
 from kagkit.domain.personal_data import find_personal, values_of  # noqa: E402
 
@@ -386,6 +387,57 @@ class SnapshotBoundaryTest(unittest.TestCase):
             read.assert_not_called()
         self.assertEqual(self.cutting.pieces, [])
 
+    def test_link_metadata_cannot_override_the_target_url(self) -> None:
+        from kagkit.application.cut_files import Cutting, cut_snapshots, original_notice
+        from kagkit.domain.model import Anchor
+
+        self.link(self.pages / "latest.txt", self.page.name)
+        private = "https://shop.example.invalid/private"
+        self.meta.write_text(json.dumps({"url": private}), encoding="utf-8")
+        own = self.pages / "latest.txt.meta.json"
+        loc = self.adapter.parse(self.src.location + "#Refund")
+        anc = Anchor("web", {"snapshot": "latest.txt"})
+        for meta, expected in (({}, private), ({"url": self.src.location}, "")):
+            with self.subTest(meta=meta):
+                own.write_text(json.dumps(meta), encoding="utf-8")
+                self.assertEqual(self.adapter.document_of(self.src, loc, anc), expected)
+                full, text = self.adapter.read_full(self.src, loc, anc)
+                notice = original_notice(self.src, loc, anc, full, text, self.stored.settings, self.stored.personal, adapter=self.adapter)
+                self.assertIn("not shown:", notice)
+                self.assertNotIn(MAIL, notice)
+                cutting = Cutting()
+                cut_snapshots(cutting, self.stored, self.src, self.fs, self.folder)
+                self.assertEqual(cutting.pieces, [])
+                self.assertEqual(cutting.personal, [(self.src.name, private, 1, "email")] * 2)
+        self.page.write_text("Refund today.", encoding="utf-8")
+        cutting = Cutting()
+        cut_snapshots(cutting, self.stored, self.src, self.fs, self.folder)
+        self.assertIn("different URLs", cutting.unread[(self.src.name, "snapshots/latest.txt")])
+
+    @unittest.skipUnless(CLOSES_FOLDERS, NEVER_CLOSED)
+    def test_closed_parent_does_not_prove_a_missing_page(self) -> None:
+        from kagkit.domain.model import Anchor
+
+        closed = self.pages / "closed_dir"
+        (closed / "sub").mkdir(parents=True)
+        loc = self.adapter.parse(self.src.location + "#Refund")
+        shut(closed)
+        try:
+            for name in ("closed_dir/public.txt", "closed_dir/sub/public.txt"):
+                candidate = self.pages / name
+                self.assertFalse(self.fs.lexists(str(candidate)))
+                self.assertEqual(self.adapter._page_document(self.src, candidate, ()), "")
+                self.assertEqual(self.adapter.document_of(self.src, loc, Anchor("web", {"snapshot": name})), "")
+        finally:
+            open_again(closed)
+
+    def test_invalid_or_non_directory_parent_has_no_snapshot_name(self) -> None:
+        from kagkit.domain.model import Anchor
+
+        loc = self.adapter.parse(self.src.location + "#Refund")
+        for name in ("private.txt/public.txt", "a\x00b.txt"):
+            self.assertEqual(self.adapter.document_of(self.src, loc, Anchor("web", {"snapshot": name})), "")
+
     def test_metadata_directory_is_not_opened(self) -> None:
         self.meta.mkdir()
         self.assert_no_metadata_read()
@@ -435,10 +487,10 @@ class SnapshotBoundaryTest(unittest.TestCase):
         self.link(self.meta, self.meta.name)
         loc = self.adapter.parse(self.src.location + "#Refund")
         anc = Anchor("web", {"snapshot": self.page.name})
-        self.assertEqual(self.adapter.document_of(self.src, loc, anc), "snapshots/private.txt")
+        self.assertEqual(self.adapter.document_of(self.src, loc, anc), "")
         full, text = self.adapter.read_full(self.src, loc, anc)
         notice = original_notice(self.src, loc, anc, full, text, self.stored.settings, self.stored.personal, adapter=self.adapter)
-        self.assertIn("not shown: snapshots/private.txt line 1", notice)
+        self.assertEqual(notice, "not shown: line 1: looks like an e-mail address")
         self.assertNotIn(MAIL, notice)
         self.assert_no_metadata_read()
         self.assertIn(self.metadata_entry, self.cutting.unread)
@@ -595,6 +647,148 @@ class SnapshotBoundaryTest(unittest.TestCase):
         self.assertEqual(self.cutting.personal, [(self.src.name, private, 1, "email")] * len(names))
 
 
+class OriginalIdentityTest(unittest.TestCase):
+    def test_single_file_requires_its_own_name(self) -> None:
+        from kagkit.adapters.evidence.doc_adapter import DocEvidenceAdapter
+        from kagkit.domain.model import Anchor, Source
+
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "private.md"
+            path.write_text(f"# Refund\n\n{MAIL}", encoding="utf-8")
+            src, adapter = Source("docs", "doc", str(path)), DocEvidenceAdapter()
+            anc = Anchor("doc", {})
+            wrong = adapter.parse("public.md#Refund:1")
+            self.assertEqual(adapter.document_of(src, wrong, anc), "")
+            with self.assertRaises(FileNotFoundError):
+                adapter.read_full(src, wrong, anc)
+            right = adapter.parse("private.md#Refund:1")
+            self.assertEqual(adapter.document_of(src, right, anc), path.name)
+            self.assertEqual(adapter.read_full(src, right, anc)[1], MAIL)
+
+    def test_linked_sources_check_the_target_on_read_and_ingest(self) -> None:
+        from kagkit.adapters.evidence.design_adapter import DesignEvidenceAdapter
+        from kagkit.adapters.evidence.doc_adapter import DocEvidenceAdapter
+        from kagkit.adapters.evidence.law_adapter import LawEvidenceAdapter
+        from kagkit.adapters.evidence.paper_adapter import PaperEvidenceAdapter
+        from kagkit.adapters.vcs.none_vcs import NoneVersionControl
+        from kagkit.application.cut_files import SourceAt, StoredPieces, original_notice, personal_in
+        from kagkit.domain.model import Anchor, Locator, Rows, Source
+        from kagkit.domain.personal_data import Settings
+
+        if not hasattr(os, "symlink"):
+            self.skipTest("symlinks unavailable")
+        for adapter, ext, citation, header in (
+            (DocEvidenceAdapter(), "md", "public.md#Refund:1", "# Refund\n\n"),
+            (DesignEvidenceAdapter(), "unit.md", "jira:SHOP-1", "# Refund\nticket_key: SHOP-1\n\n"),
+            (LawEvidenceAdapter(), "md", "환불규정 제1조", "# 환불규정\n## 제1조\n"),
+            (PaperEvidenceAdapter(), "txt", "public.txt#p1:1", "[[page 1]]\n"),
+        ):
+            with self.subTest(kind=adapter.kind), tempfile.TemporaryDirectory() as folder:
+                alias, target = f"public.{ext}", f"private.{ext}"
+                (Path(folder) / target).write_text(header + MAIL, encoding="utf-8")
+                try:
+                    (Path(folder) / alias).symlink_to(target)
+                except OSError as exc:
+                    self.skipTest(f"cannot make a symlink: {exc}")
+                src = Source("docs", adapter.kind, folder)
+                settings = Settings(allowed=frozenset({(src.name, alias)}))
+                stored = StoredPieces(Rows(), settings, ())
+                loc, anc = adapter.parse(citation), Anchor(adapter.kind, {})
+                if adapter.kind != "doc":
+                    loc = Locator(adapter.kind, {**loc.data, "file": alias})
+                full, text = adapter.read_full(src, loc, anc)
+                self.assertIn(MAIL, full)
+                self.assertEqual(adapter.document_of(src, loc, anc), target)
+                notice = original_notice(src, loc, anc, full, text, settings, stored.personal, adapter=adapter)
+                self.assertIn(f"not shown: {target} line ", notice)
+                self.assertNotIn(MAIL, notice)
+                at = SourceAt(src, adapter.kind, mock.Mock(wraps=NoneVersionControl()), "", {})
+                self.assertEqual(personal_in(stored, at, alias, "", full), [(src.name, target, len(full.splitlines()), "email")])
+
+    def test_fenced_heading_move_does_not_repeat_the_new_parent(self) -> None:
+        from kagkit.adapters.evidence.doc_adapter import DocEvidenceAdapter
+        from kagkit.application.cut_files import StoredPieces, screened_drift, sha256_text
+        from kagkit.domain.model import Anchor, DriftStatus, Rows, Source
+        from kagkit.domain.personal_data import Settings
+
+        with tempfile.TemporaryDirectory() as folder:
+            src, adapter = Source("docs", "doc", folder), DocEvidenceAdapter()
+            text = "Refund today."
+            path = Path(folder) / "p.md"
+            path.write_text(f"## Contact {MAIL}\n\n~~~\n# Code\n\n{text}\n\n~~~\n", encoding="utf-8")
+            loc = adapter.parse("p.md#Code:1")
+            anc = Anchor("doc", {"sha256": sha256_text(text)})
+            raw = adapter.is_current(src, loc, anc)
+            self.assertEqual(raw.status, DriftStatus.MOVED)
+            self.assertIn(MAIL, raw.detail)
+            drift, notice = screened_drift("doc", adapter, src, loc, anc, raw, StoredPieces(Rows(), Settings(), ()), detail_with_notice=True)
+            self.assertEqual(drift.status, DriftStatus.CHANGED)
+            self.assertIsNone(drift.new_anchor)
+            self.assertIn("not shown:", notice)
+            self.assertNotIn(MAIL, str(drift))
+
+    def test_design_move_to_a_personal_filename_is_withheld_even_with_a_clean_body(self) -> None:
+        from kagkit.adapters.evidence.design_adapter import DesignEvidenceAdapter
+        from kagkit.application.cut_files import StoredPieces, screened_drift
+        from kagkit.domain.model import DriftStatus, Rows, Source
+        from kagkit.domain.personal_data import Settings
+
+        for body in ("Refund today.", MOBILE):
+            with self.subTest(body=body), tempfile.TemporaryDirectory() as folder:
+                src, adapter = Source("docs", "design", folder), DesignEvidenceAdapter()
+                path = Path(folder) / "old.unit.md"
+                path.write_text(f"# Refund\n\n{body}", encoding="utf-8")
+                loc = adapter.parse("design:old")
+                anc = adapter.anchor(src, loc)
+                path.rename(Path(folder) / f"{MAIL}.unit.md")
+                raw = adapter.is_current(src, loc, anc)
+                self.assertEqual(raw.status, DriftStatus.MOVED)
+                drift, notice = screened_drift("design", adapter, src, loc, anc, raw, StoredPieces(Rows(), Settings(), ()))
+                self.assertEqual(drift.status, DriftStatus.CHANGED)
+                self.assertIsNone(drift.new_locator)
+                self.assertIsNone(drift.new_anchor)
+                self.assertIn("not shown:", notice)
+                for value in (MAIL, MOBILE):
+                    self.assertNotIn(value, str(drift) + notice)
+
+    def test_new_law_with_personal_data_does_not_replace_the_old_citation(self) -> None:
+        from kagkit.adapters.evidence.law_adapter import LawEvidenceAdapter
+        from kagkit.application.cut_files import StoredPieces, screened_drift
+        from kagkit.application.view_uc import View, _Inspection
+        from kagkit.application.wiki_reads import Wiki
+        from kagkit.domain.model import DriftStatus, Rows, Source
+        from kagkit.domain.personal_data import Settings
+
+        with tempfile.TemporaryDirectory() as folder:
+            src, adapter = Source("docs", "law", folder), LawEvidenceAdapter()
+            (Path(folder) / "old.md").write_text("# 환불규정\neffective_from: 2021-01-01\nversion: v1\n## 제1조\nRefund.", encoding="utf-8")
+            loc = adapter.parse("환불규정 제1조")
+            anc = adapter.anchor(src, loc)
+            (Path(folder) / "new.md").write_text(
+                f"# 개정규정 {MAIL}\namends: 환불규정\neffective_from: 2022-01-01\nversion: v2\n## 제1조\n{MOBILE}", encoding="utf-8")
+            raw = adapter.is_current(src, loc, anc)
+            self.assertEqual(raw.status, DriftStatus.SUPERSEDED)
+            stored = StoredPieces(Rows(), Settings(), ())
+            drift, notice = screened_drift("law", adapter, src, loc, anc, raw, stored)
+            self.assertEqual((drift.status, notice), (DriftStatus.SUPERSEDED, ""))
+            self.assertIsNone(drift.new_anchor)
+            self.assertIsNone(drift.new_locator)
+            self.assertIn("not shown:", drift.detail)
+            pack, store = mock.Mock(), mock.Mock()
+            pack.adapter_of.return_value = "law"
+            store.passages_in.return_value = []
+            sources, adapters = {"docs": src}, {"law": adapter}
+            ev = {"source": "docs", "kind": "law", "locator_json": loc.to_json(), "anchor_json": anc.to_json()}
+            view = View(Rows())
+            inspection = _Inspection(view, pack, {"law": adapter}, sources, None, lambda *_: {}, stored)
+            inspection.check("evidence", "node:x", 1, "law", ev, precomputed_key=("docs", "law", "", ""))
+            self.assertEqual(view.superseded, {})
+            wiki = Wiki(store, pack, sources, adapters, mock.Mock(), {}, (), None, {})
+            self.assertEqual(wiki.citation(ev), adapter.format(loc, anc))
+            for value in (MAIL, MOBILE):
+                self.assertNotIn(value, str(drift) + str(view.superseded) + wiki.citation(ev))
+
+
 class ScreenedReadTest(unittest.TestCase):
     def test_web_proof_and_fragment_use_one_read(self) -> None:
         from kagkit.adapters.evidence import web_adapter
@@ -650,6 +844,7 @@ class ScreenedReadTest(unittest.TestCase):
         from kagkit.domain.model import Anchor, Drift, DriftStatus, Locator, Source
 
         adapter, cache = mock.Mock(), mock.Mock()
+        adapter.document_of.return_value = "p.md"
         src = Source("docs", "doc", "here")
         loc = Locator("doc", {"doc_id": "p.md"})
         good = "Refund today."
@@ -750,7 +945,7 @@ class ScreenedReadTest(unittest.TestCase):
             def check_fallback() -> None:
                 full, text = adapter.read_full(src, loc, private_anc)
                 notice = original_notice(src, loc, private_anc, full, text, settings, stored.personal, adapter=adapter)
-                self.assertIn("not shown: snapshots/private.txt line 1", notice)
+                self.assertEqual(notice, "not shown: line 1: looks like an e-mail address")
                 self.assertNotIn(MAIL, notice)
                 self.assertNotIn("outside.example.invalid", notice)
 
@@ -843,7 +1038,7 @@ class ScreenedReadTest(unittest.TestCase):
                 with mock.patch("kagkit.adapters.evidence.web_adapter.read_json") as read:
                     notice = original_notice(src, loc, anc, full, text, settings, stored.personal, adapter=adapter)
                     read.assert_not_called()
-                self.assertIn("not shown: snapshots/private.txt line 1", notice)
+                self.assertEqual(notice, "not shown: line 1: looks like an e-mail address")
                 self.assertNotIn(MAIL, notice)
                 fs, cutting = LocalFS(), Cutting()
                 key = (src.name, "snapshots/private.txt.meta.json")
@@ -910,7 +1105,7 @@ class ScreenedReadTest(unittest.TestCase):
             with (mock.patch.object(web_adapter, "is_inside", side_effect=resolve),
                   mock.patch.object(web_adapter, "isfile") as is_file,
                   mock.patch.object(web_adapter, "read_json") as read):
-                self.assertEqual(adapter._page_document(src, page, ()), "snapshots/private.txt")
+                self.assertEqual(adapter._page_document(src, page, ()), "")
                 is_file.assert_not_called()
                 read.assert_not_called()
 
@@ -1080,6 +1275,7 @@ class ScreenedReadTest(unittest.TestCase):
         target = Anchor("doc", {**old.data, "revision": "2"})
         drift = Drift(DriftStatus.MOVED, new_locator=moved, new_anchor=target)
         adapter = mock.Mock()
+        adapter.document_of.return_value = "p.md"
         stored = StoredPieces(Rows(), Settings(), ())
         for text, status in (("Refund", DriftStatus.MOVED), ("Other", DriftStatus.CHANGED)):
             adapter.read_full.return_value = (text, text)
@@ -1258,6 +1454,49 @@ class ChangedOriginalTest(KnowledgeBase):
             {"op": "Output", "args": {"vars": ["rows", "sources"]}},
         ]}), encoding="utf-8")
         return plan
+
+    def test_drift_plan_withholds_a_moved_paragraph_in_a_dirty_document(self) -> None:
+        self.prepare(node=True)
+        self.write("p.md", f"# Refund\n\n{MAIL}\n\nRefund costs 100 coins.\n")
+        plan = self.source_plan()
+        request = json.loads(plan.read_text(encoding="utf-8"))
+        request["steps"][1]["op"] = "Drift"
+        plan.write_text(json.dumps(request), encoding="utf-8")
+        text, packet = self.read_both("query", "--plan", str(plan), "--include-stale", forbidden=self.hidden)
+        self.assertIn("not shown:", text)
+        self.assertEqual(packet["stale"][0]["status"], "changed")
+        self.assertEqual(packet["stale"][0]["current"], "")
+        self.assertEqual(packet["drifts"][0]["status"], "changed")
+        self.assertEqual(packet["drifts"][0]["new_anchor"], "")
+        self.assertIn("not shown:", packet["drifts"][0]["detail"])
+
+    def test_ingest_does_not_apply_a_link_permission_to_its_target(self) -> None:
+        if not hasattr(os, "symlink"):
+            self.skipTest("symlinks unavailable")
+        self.write("private.md", f"# Refund\n\nRefund costs 900 coins. {MAIL}")
+        try:
+            (self.docs / "public.md").symlink_to("private.md")
+        except OSError as exc:
+            self.skipTest(f"cannot make a symlink: {exc}")
+        self.register()
+        self.settings(ALLOW.replace("contacts.md", "public.md"))
+        output = self.ingest(code=1)
+        self.assertIn("private.md", output)
+        self.absent(output, self.hidden)
+
+    def test_code_named_link_cannot_expose_a_document_in_a_place(self) -> None:
+        if not hasattr(os, "symlink"):
+            self.skipTest("symlinks unavailable")
+        self.prepare()
+        self.write("private.md", f"Refund costs 900 coins. {MAIL}")
+        try:
+            (self.docs / "leak.py").symlink_to("private.md")
+        except OSError as exc:
+            self.skipTest(f"cannot make a symlink: {exc}")
+        text, packet = self.read_both("answer", "--place", "docs:leak.py:1", forbidden=self.hidden, code=1)
+        self.assertIn("not shown: private.md line 1", text)
+        self.assertEqual(packet["places"], [])
+        self.assertIn("not shown: private.md line 1", packet["dropped"][0]["why"])
 
     def test_folder_after_refused_ingest_and_direct_reads(self) -> None:
         self.prepare(node=True)

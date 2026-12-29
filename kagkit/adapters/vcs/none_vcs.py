@@ -89,6 +89,15 @@ class NoneVersionControl:
     def ancestry(self, src: Source, sha: str, branch: str | None = None) -> bool | None:
         return None  # a plain folder has no history
 
+    def real_path(self, src: Source, rel_path: str) -> str:
+        try:
+            base = Path(src.location).resolve(strict=True)
+            if isfile(base):
+                return base.name if rel_path == base.name else ""
+            return (base / rel_path).resolve(strict=True).relative_to(base).as_posix()
+        except (OSError, RuntimeError, ValueError):
+            return ""
+
     def show(self, src: Source, sha: str, rel_path: str) -> str:
         base = self._base(src)
         if not isfile(base):

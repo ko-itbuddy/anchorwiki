@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import date
-from os.path import isfile, lexists  # those of Path stop with an error below a closed folder
+from os.path import isdir, isfile, lexists  # those of Path stop with an error below a closed folder
 from pathlib import Path
 
 from kagkit.adapters.system.any_link import is_link
@@ -126,34 +126,44 @@ class WebEvidenceAdapter:
         except (OSError, RuntimeError):
             return False
 
-    def _page_document(self, src: Source, path: Path, patterns: tuple[tuple[str, str], ...]) -> str:
-        real_url = src.location.strip()
-        if self.snapshots_dir is None:
-            return f"snapshots/{path.name}" if not real_url or find_personal(real_url, patterns) else real_url
-        snap = self._resolved_snapshot(path)
-        if snap is None:
-            if (not path.is_relative_to(self.snapshots_dir) and real_url
-                    and not is_link(path) and isfile(real_url) and path == Path(real_url)):
-                return "" if find_personal(real_url, patterns) else real_url
-            return ""
+    def _metadata_url(self, path: Path, default: str) -> tuple[bool, str] | None:
         meta_path = Path(f"{path}.meta.json")
         if not (is_link(meta_path) or lexists(meta_path)):
-            try:
-                meta_path = Path(f"{path.resolve()}.meta.json")
-            except (OSError, RuntimeError):
+            return False, default
+        if not self._inside_snapshots(meta_path) or not isfile(meta_path):
+            return None
+        meta = read_json(meta_path)
+        if not isinstance(meta, dict):
+            return None
+        if "url" not in meta:
+            return True, default
+        url = meta["url"]
+        return (True, url.strip()) if isinstance(url, str) and url.strip() else None
+
+    def _page_document(self, src: Source, path: Path, patterns: tuple[tuple[str, str], ...]) -> str:
+        url = src.location.strip()
+        if self.snapshots_dir is None:
+            return f"snapshots/{path.name}" if not url or find_personal(url, patterns) else url
+        snap = self._resolved_snapshot(path)
+        try:
+            if snap is None:
+                if (not path.is_relative_to(self.snapshots_dir) and url and path == Path(url)
+                        and isfile(url) and not is_link(path) and not find_personal(url, patterns)):
+                    return url
                 return ""
-        if is_link(meta_path) or lexists(meta_path):
-            real_url = ""
-            if self._inside_snapshots(meta_path) and isfile(meta_path):
-                try:
-                    meta = read_json(meta_path)
-                except (OSError, ValueError):
-                    meta = None
-                if isinstance(meta, dict):
-                    url = meta.get("url", src.location)
-                    if isinstance(url, str):
-                        real_url = url.strip()
-        return f"snapshots/{snap}" if not real_url or find_personal(real_url, patterns) else real_url
+            real_path = path.resolve(strict=True)
+            target = self._metadata_url(real_path, url)
+            if target is None:
+                return ""
+            has_target, url = target
+            if path != real_path:
+                own = self._metadata_url(path, url)
+                if own is None or (has_target and own[0] and own[1] != url):
+                    return ""
+                url = own[1]
+        except (OSError, RuntimeError, ValueError):
+            return ""
+        return f"snapshots/{snap}" if not url or find_personal(url, patterns) else url
 
     def document_of(
         self, src: Source, loc: Locator, anc: Anchor, patterns: tuple[tuple[str, str], ...] = (),
@@ -164,17 +174,26 @@ class WebEvidenceAdapter:
             except (OSError, RuntimeError, ValueError):
                 continue
         snap = str(anc.data.get("snapshot") or loc.data.get("snapshot") or "")
-        if not snap or unsafe_relpath(snap):
+        if not snap or "\x00" in snap or unsafe_relpath(snap):
             return ""
-        if self.snapshots_dir is not None:
-            candidate_path = self.snapshots_dir / snap
-            parent = candidate_path.parent
-            while parent != self.snapshots_dir and self.snapshots_dir in parent.parents:
-                if is_link(parent) or (lexists(parent) and not self._inside_snapshots(parent)):
+        try:
+            if self.snapshots_dir is not None:
+                candidate_path = self.snapshots_dir / snap
+                parent = candidate_path.parent
+                while parent != self.snapshots_dir and self.snapshots_dir in parent.parents:
+                    if is_link(parent) or (lexists(parent) and (not isdir(parent) or not self._inside_snapshots(parent))):
+                        return ""
+                    parent = parent.parent
+                if not self._inside_snapshots(candidate_path) or is_link(candidate_path) or lexists(candidate_path):
                     return ""
-                parent = parent.parent
-            if not self._inside_snapshots(candidate_path) or is_link(candidate_path) or lexists(candidate_path):
+                # A failed permission check can look like a missing file to lexists.
+                try:
+                    candidate_path.lstat()
+                except FileNotFoundError:
+                    return f"snapshots/{snap}"
                 return ""
+        except (OSError, RuntimeError, ValueError):
+            return ""
         return f"snapshots/{snap}"
 
     def read_full(self, src: Source, loc: Locator, anc: Anchor) -> tuple[str, str]:

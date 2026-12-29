@@ -11,7 +11,7 @@ from datetime import datetime
 from typing import Any
 
 from kagkit.application.cache_uc import prune_unservable
-from kagkit.application.cut_files import original_notice
+from kagkit.application.cut_files import _clean_detail, original_notice
 from kagkit.application.fetch_uc import load_fetch_stamp
 from kagkit.application.findings import Made, read_ahead
 from kagkit.application.query_text import PASSAGES, ROWS, ResultText, lines_of_dates, lines_of_filter, lines_of_what_is_missing
@@ -21,7 +21,7 @@ from kagkit.application.seed_uc import Question, in_order, seed, sort_value
 from kagkit.application.snapshot_uc import folders_away
 from kagkit.application.passage_dates_uc import passage_dates
 from kagkit.application.source_dates_uc import Cited, chunk_as_cited
-from kagkit.application.sources import all_but, own_sources, resolve_source
+from kagkit.application.sources import registered_sources, resolve_source
 from kagkit.application.stated_links_uc import documents_of, stated_links
 from kagkit.application.texts_uc import personal_rules
 from kagkit.application.wiki_reads import Search, SoFar, Wiki
@@ -204,7 +204,7 @@ def _text_of(original: Original, cache: SourceCache | None, wiki: Wiki | None = 
         if keep is not None and same:
             keep.put(key, path, text, {"source": src.name, "kind": loc.kind, "anchor_json": anc.to_json(), "locator_path": path}, full_text=full_text)
     except Exception as exc:  # noqa: BLE001
-        return "", str(exc)
+        return "", _clean_detail(str(exc), personal.patterns) if screen else str(exc)
     return text, ""
 
 
@@ -242,7 +242,7 @@ def _source(wiki: Wiki, so_far: SoFar, args: Args, cache: SourceCache | None, pe
 def _drift(wiki: Wiki, so_far: SoFar, args: Args) -> Row:
     drifts = []
     for _, key, _, _, (adapter, src, loc, anc) in _readable(wiki, so_far.results[str(args["var"])].get("items", [])):
-        found = adapter.is_current(src, loc, anc)
+        found = wiki.checked_drift(adapter, src, loc, anc)
         drifts.append({"row_key": key, "citation": adapter.format(loc, anc), "status": found.status.value, "detail": found.detail,
                        "new_anchor": adapter.format(found.new_locator or loc, found.new_anchor) if found.new_anchor is not None else ""})
     return {"kind": "drifts", "items": drifts}
@@ -451,9 +451,10 @@ def execute_query(
     if listing and page and not page.by:
         page = replace(page, by=TIMES["updated"], desc=True)
     asked = plan or (list_plan() if listing else default_plan(question or ""))
-    sources = own_sources(store.load_all(without=all_but("source")).table("source"))
+    sources = registered_sources(store)
+    personal = personal_rules(fs, kb_dir)
     wiki = Wiki(store, pack, {s["name"]: resolve_source(s, kb_dir, fs) for s in sources}, evidence_adapters, clock, decisions, refuted, superseded, drift,
-                lambda ids: passage_dates(codec, dump_dir, ids, clock.now()))
+                lambda ids: passage_dates(codec, dump_dir, ids, clock.now()), personal=personal)
     stamp = load_fetch_stamp(fs, kb_dir, clock.now())
     if cache is not None and stamp:
         newest, last = max(stamp.values()), cache.last_pruned()
@@ -464,7 +465,6 @@ def execute_query(
     if error := _source_fresh(wiki, asked, fs, kb_dir, sources, stamp):
         return error
     so_far = SoFar(QueryOutcome(True, 0, asked.question), [Search(wiki, where, allowed=())])
-    personal = personal_rules(fs, kb_dir)
     _run(wiki, so_far, Question(asked.question, where, page, start, listing, use_alignment), asked, cache, known_fields, personal)
     _say_what_is_known(wiki, so_far, where)
     _cite(wiki, so_far)

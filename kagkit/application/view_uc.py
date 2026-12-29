@@ -11,7 +11,7 @@ from functools import lru_cache, partial
 from typing import TYPE_CHECKING, Any
 
 from kagkit.application.breaks_uc import breaks_of
-from kagkit.application.cut_files import StoredPieces, original_notice, screened_drift
+from kagkit.application.cut_files import StoredPieces, _clean_detail, original_notice, screened_drift
 from kagkit.application.fetch_uc import fetch_sources, load_fetch_stamp
 from kagkit.application.findings import Found, KeepsFindings, Made, read_ahead
 from kagkit.application.ingest_uc import chunk_rows, cut_mark
@@ -581,18 +581,24 @@ class _Inspection:
             drift = adapter.is_current(src, loc, anc)
             drift, not_shown = screened_drift(adapter_name, adapter, src, loc, anc, drift, self.stored_pieces)
             status, detail = drift.status, drift.detail
+            if status == DriftStatus.MOVED and drift.new_locator and drift.new_anchor:
+                again = adapter.is_current(src, drift.new_locator, drift.new_anchor)
+                again, not_shown = screened_drift(adapter_name, adapter, src, drift.new_locator, drift.new_anchor, again, self.stored_pieces)
+                if again.status in _STALE:
+                    status, detail = again.status, again.detail
+                else:
+                    self.view.same.pop(key, None)
+                    if again.status == DriftStatus.SUPERSEDED and again.new_anchor is not None:
+                        self.view.superseded[(item, seq)] = adapter.format(again.new_locator or drift.new_locator, again.new_anchor)
+                    return dict(record, locator_json=drift.new_locator.to_json(), anchor_json=drift.new_anchor.to_json())
+            if status == DriftStatus.SUPERSEDED and drift.new_anchor is not None:
+                self.view.superseded[(item, seq)] = adapter.format(drift.new_locator or loc, drift.new_anchor)
         except Exception as exc:  # noqa: BLE001  # unverifiable is "could not check", never "gone"
             status, detail, drift = DriftStatus.UNCHECKED, str(exc), None
+            if adapter_name not in ("code", "kb"):
+                detail = _clean_detail(detail, self.stored_pieces.settings.patterns)
         if status != DriftStatus.SAME:
             self.view.same.pop(key, None)
-        if status == DriftStatus.MOVED and adapter and src and drift and drift.new_locator and drift.new_anchor:
-            again = adapter.is_current(src, drift.new_locator, drift.new_anchor)
-            if again.status == DriftStatus.SUPERSEDED and again.new_anchor is not None:
-                self.view.superseded[(item, seq)] = adapter.format(drift.new_locator, again.new_anchor)
-            return dict(record, locator_json=drift.new_locator.to_json(), anchor_json=drift.new_anchor.to_json())
-        if status == DriftStatus.SUPERSEDED and adapter and loc and drift:
-            new = adapter.format(loc, drift.new_anchor) if drift.new_anchor else detail
-            self.view.superseded[(item, seq)] = new
         if status in _STALE:
             data = loc.data if loc else {}
             where, _ = extract_version_and_locator(adapter_name, data, anc.data if anc else {})
