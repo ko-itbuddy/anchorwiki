@@ -14,7 +14,6 @@ A value is a tuple of parts:
 
 from __future__ import annotations
 
-import re
 from dataclasses import dataclass
 from string import ascii_uppercase, digits
 from urllib.parse import urlsplit
@@ -174,13 +173,15 @@ def _shapes(parts: list, fn: object) -> bool:
     return False
 
 
-_ENV_NAME = re.compile(r"(?:process[.]env|import[.]meta[.]env)[.][A-Za-z_$][\w$]*", re.ASCII)
+def _env_name(name: str) -> bool:
+    prefix, _, key = name.rpartition(".")
+    return prefix in ("process.env", "import.meta.env") and key.isascii() and key.replace("$", "_").isidentifier()
 
 
 def environment_base(base: Value | None) -> str:
     """Stable key for an Axios base assembled from environment names and source literals."""
     parts = _merged(settle(base)) if base else []
-    env = [p for p in parts if p[0] == "name" and _ENV_NAME.fullmatch(p[1])]
+    env = [p for p in parts if p[0] == "name" and _env_name(p[1])]
     if not env or any(p[0] != "lit" and p not in env for p in parts):
         return ""
     if len(parts) == 1:

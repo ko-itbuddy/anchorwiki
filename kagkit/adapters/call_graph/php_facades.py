@@ -2,7 +2,6 @@
 
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
-import re
 
 from kagkit.adapters.call_graph.receivers import ClassInfo
 from kagkit.adapters.route_map.syntax import Node, named, text, walk
@@ -11,10 +10,29 @@ from kagkit.adapters.route_map.syntax import field as child
 _NAMES = ("name", "qualified_name", "relative_name")
 _FACADE = r"Illuminate\Support\Facades\Facade"
 _BIND = frozenset(("bind", "singleton", "scoped", "instance"))
-_DOC_CLASS = re.compile(r"@(?:see|mixin)\s+([\w\\]+)(?:::([\w]+))?")
 _OWN = frozenset(("fake", "swap", "shouldreceive", "spy", "clearresolvedinstances",
                   "clearresolvedinstance", "getfacaderoot", "getfacadeapplication", "setfacadeapplication",
                   "partialmock", "expects", "isfake", "resolved", "defaultaliases"))
+
+
+def _doc_targets(doc: str, method: str) -> Iterator[str]:
+    for line in doc.splitlines():
+        words = line.lstrip(" /*\t").split()
+        if len(words) < 2 or words[0] not in ("@see", "@mixin"):
+            continue
+        target, _, member = words[1].partition("::")
+        if not member or member.removesuffix("()").casefold() == method.casefold():
+            yield target
+
+
+def _doc_method(doc: str, method: str) -> bool:
+    for line in doc.splitlines():
+        head, found, signature = line.lstrip(" /*\t").partition("@method")
+        before, paren, _ = signature.partition("(")
+        words = before.split()
+        if found and not head and signature[:1].isspace() and paren and words and words[-1].casefold() == method.casefold():
+            return True
+    return False
 
 
 def _string(node: Node) -> str:
@@ -148,9 +166,8 @@ class Facades:
             if previous is None or previous.type != "comment":
                 continue
             doc = text(previous)
-            targets.update(self.full(info.file, target) for target, member in _DOC_CLASS.findall(doc)
-                           if not member or member.lower() == method.lower())
-            annotated |= bool(re.search(r"@method[^\r\n]*\b" + re.escape(method) + r"\s*\(", doc, re.IGNORECASE))
+            targets.update(self.full(info.file, target) for target in _doc_targets(doc, method))
+            annotated |= _doc_method(doc, method)
         return Forward(frozenset(targets), documented_method=annotated and not targets)
 
     def forward(self, file: str, written: str, method: str) -> Forward | None:
