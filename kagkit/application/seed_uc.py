@@ -33,7 +33,7 @@ from kagkit.domain.decision import arranged, not_in_force
 from kagkit.domain.filters import TIMES, FilterError, Filtered, Page, Where, parse_condition, settled
 from kagkit.domain.found_rows import by_name_first
 from kagkit.domain.model import Rows
-from kagkit.domain.names import Name, asked_numbers, cuts, either_or, exact_names, is_called, joined_to, keys_of_name, rest_of, together, words_with, written_alike
+from kagkit.domain.names import Name, asked_numbers, cuts, either_or, exact_names, exact_title, is_called, joined_to, keys_of_name, rest_of, together, words_with, written_alike
 from kagkit.domain.passages import Hit, beside_rows, best_first, document_of, in_different_places, more_in_file, one_for_each_heading, spread
 from kagkit.domain.relations import TABLE_WORDS, beside_its_type
 from kagkit.domain.row_hash import format_row_key
@@ -371,6 +371,8 @@ def _called(search: Search, text: str, names: _Names, align: bool) -> tuple[set[
     tables = {nid: word for word in everyday for nid, node in just_so.items() if node["type"] == "table"
               and is_called(nid, str(node["label"]), word) and (word == alone or beside(word, "table"))}
     called |= set(tables)
+    if any(key.startswith("/") or " /" in key for key in whole):
+        called = {nid for nid in called if not nid.startswith("description.") or nid.lower() == alone}
     if len(whole_id := {nid for nid in called if nid.lower() == alone}) == 1 and any(sign in alone for sign in "./:#"):
         called = whole_id  # who asks for one of several by its full id wants that one
     return called, tables, meant[: search.limit]
@@ -460,6 +462,25 @@ def _shown_passages(
     return sorted((by_id[i] for i in firm or all_sides(list(by_id), {} if scale.long else faint, WEAK_ROWS)), key=lambda c: c["chunk_id"] in longer), ordered
 
 
+def _targets_first(wiki: Wiki, shown: list[str], strong: Collection[str]) -> list[str]:
+    """Move a target to its first description, within the same strength of match only."""
+    if len(shown) < 2:
+        return shown
+    positions = {nid: n for n, nid in enumerate(shown)}
+    kinds = {kind for rel in ("describes", "documents") if rel in wiki.pack.rels for kind in wiki.pack.rels[rel].src}
+    descriptions = [nid for nid in shown if nid.startswith("description.") or wiki.nodes[nid]["type"] in kinds]
+    if not descriptions:
+        return shown
+    edges = wiki.store.edges_of(descriptions, rel=("describes", "documents"), direction="out")
+    before = positions.copy()
+    for edge in edges:
+        src, dst = edge["src"], edge["dst"]
+        if src in positions and dst in positions and (src in strong) == (dst in strong) and positions[src] < before[dst]:
+            if format_row_key("edge", (src, edge["rel"], dst)) not in wiki.refuted:
+                before[dst] = positions[src]
+    return sorted(shown, key=lambda nid: (before[nid], before[nid] == positions[nid]))
+
+
 def seed(wiki: Wiki, so_far: SoFar, question: Question, args: Mapping[str, Any], out: str) -> Row:
     text, page, outcome = str(args.get("text", question.text)), question.page, so_far.outcome
     limit = page.limit if page else min(int(args.get("limit", 10)), wiki.pack.max_rows)
@@ -495,12 +516,16 @@ def seed(wiki: Wiki, so_far: SoFar, question: Question, args: Mapping[str, Any],
         _note_leads(search, words, scale, strong, alike, so_far)
     so_far.answers.update(() if halves else strong)
     so_far.weak = (so_far.weak | faint.keys() | (strong.keys() if halves else set())) - so_far.answers  # one search of the plan is enough
-    order = sorted((nid for nid in scored if nid in wiki.nodes), key=lambda nid: (nid in names.longer, nid not in rows.called, nid not in strong, -scored[nid], nid))
+    alone = text.strip(" \t\n?!.,\"'`").lower()
+    exact = {nid for nid in rows.called if exact_title(nid, str(wiki.nodes[nid]["label"]), alone)}
+    order = sorted((nid for nid in scored if nid in wiki.nodes), key=lambda nid: (nid in names.longer, nid not in rows.called, nid not in exact, nid not in strong, -scored[nid], nid))
     for nid in filter(rows.called.__contains__, order):
         label = str(wiki.nodes[nid]["label"])
         outcome.called[nid] = next((name.typed for key, name in names.known.items() if is_called(nid, label, key)), rows.tables.get(nid) or label)
     shown = [nid for nid in order if nid in strong]
     shown += all_sides([nid for nid in order if nid not in strong], {} if scale.long else faint, max(0, WEAK_ROWS - len(shown)))
+    if not page or not page.by:
+        shown = _targets_first(wiki, shown, strong)
     passages, ordered = _shown_passages(  # who filters by what only a row has asks for rows
         wiki, [c for c in hits if c["chunk_id"] in keep], strong, faint, scale, limit, halves=halves, longer=names.longer,
         beside=shown if search.free or not search.where else [], so_far=so_far)

@@ -999,10 +999,16 @@ class _Page:
             out.append("- 물은 이름의 관계는 1a 에 모두 있습니다" + (". 아래는 거기 있는 것들의 다른 관계입니다" if shown else ""))
         if not self.all_rows:
             shown = [] if unsure else shown[:OTHER_RELATIONS]  # relations of rows that may not belong to the question
-        if not packet.edges and not packet.relations:
+        if not packet.edges and not packet.relations and not beyond:
             return [*out, "- 연결된 관계 경로 없음"]
         out += [self.edge_line(e) for e in shown]
         if more := len(edges) - len(shown) + beyond:
+            if unsure and not self.all_rows:
+                count = sum(not f.is_open for f in packet.facts)
+                reason = (f"맞은 행이 {ROWS}건을 넘어 생략함" if count > ROWS else
+                          "약한 일치만 있어 생략함" if packet.result == "weak" else
+                          "맞은 행이 없어 생략함" if packet.result == "nothing" else "질문 낱말을 충분히 담은 행이 없어 생략함")
+                return [*out, f"- 관계 {more}건 중 0건 표시 (0/{more}). {reason}. 같은 명령에 `{ALL_ROWS}`"]
             out.append(f"- 다른 행들의 관계 {more}건은 적지 않음 (left out: {more} relation(s) of other rows)" if packet.relations
                        else f"- 관계 {more}건 더 있음 (left out: {more} more relation(s))" + ("" if len(edges) == len(shown) else f". 같은 명령에 `{ALL_ROWS}`"))
         return out

@@ -61,7 +61,7 @@ class TestAnswerLength(unittest.TestCase):
         short, whole = said(facts, edges), said(facts, edges, all_rows=True)
         self.assertEqual(sum(f"`rule.r{n}`" in short for n in range(ROWS + 1)), ROWS)
         self.assertNotIn("`fn.a1`", short)
-        self.assertIn("left out: 1 more relation(s)). 같은 명령에 `--all-rows`", short)
+        self.assertIn(f"관계 1건 중 0건 표시 (0/1). 맞은 행이 {ROWS}건을 넘어 생략함. 같은 명령에 `--all-rows`", short)
         self.assertIn("`fn.a1`", whole)
         self.assertIn("text 0-39", short)
         self.assertNotIn("text 1-6\n", short)
