@@ -20,6 +20,7 @@ class ReadResult:
     registered: list[Registration] = field(default_factory=list)  # also those that gave no route
     screens: list[Screen] = field(default_factory=list)
     nameless: list[Nameless] = field(default_factory=list)  # also those of a route whose address is not known
+    excluded: list[tuple[str, str, int]] = field(default_factory=list)  # reason, file, line
 
     def request(self, found: Call | Gap) -> None:
         """What was made of one request: a call, or why it is none."""

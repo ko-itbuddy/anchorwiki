@@ -418,7 +418,7 @@ def _resolve_all_cs(
                         line_no = sym.line if sym is not None else 1
                         refs.append(RefFact("implements", mqual, (base[0], base_methods[mname]), line_no, sym.line_end if sym else line_no, name=mname))
         outside_server = 0
-        outside_receiver = 0
+        receiver_lines: list[int] = []
         for site in pf.sites:
             target, by_server = _resolve_cs_site(path, pf, site, parsed_files, class_index, symbol_at_line, server)
             if target is not None:
@@ -426,7 +426,7 @@ def _resolve_all_cs(
             elif by_server:
                 outside_server += 1
             else:
-                outside_receiver += 1
+                receiver_lines.append(site.line)
         out.append(
             FileFacts(
                 path=path,
@@ -435,7 +435,7 @@ def _resolve_all_cs(
                 line_count=pf.line_count,
                 calls_read=len(pf.sites),
                 outside_by_server=outside_server,
-                outside_by_receiver=outside_receiver,
+                outside_by_receiver=len(receiver_lines), receiver_lines=tuple(receiver_lines),
             )
         )
     return out

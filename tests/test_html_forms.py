@@ -12,7 +12,7 @@ import unittest
 import tests  # noqa: F401 - settings of its own
 from kagkit.adapters.route_map.html_forms import HtmlFormReader
 from kagkit.domain.route_map import SAME_ORIGIN, Binding, MapConfig, Route, join, show_path, split_path
-from scripts import add_source, fetch, init
+from scripts import add_source, check, fetch, init
 from scripts import map as map_script
 from tests.test_peers import PeersCase
 
@@ -126,14 +126,15 @@ class HtmlFormMapIntegrationTest(PeersCase):
         for name, rel_file, body in sources:
             folder = self._make_source(name, rel_file, body)
             self.ok(add_source, name, str(folder), "--kind", "code", "--kb", str(kb))
-        with (kb / "kb.toml").open("a", encoding="utf-8") as cfg:
-            cfg.write('\n[fallback_ok]\nthsrc = "html test"\nsamesrc = "html test"\nnoopsrc = "html test"\n')
         self.ok(fetch, "--kb", str(kb))
         out, err = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             rc = map_script.main(["--kb", str(kb)])
         self.assertEqual(rc, 0, out.getvalue() + err.getvalue())
         self.assertNotIn("none was read", out.getvalue() + err.getvalue())
+        checked = self.ok(check, "--kb", str(kb))
+        self.assertIn("thsrc: url-dynamic=1", checked)
+        self.assertIn("noopsrc excluded: form=2", checked)
 
         text_out, text_err = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(text_out), contextlib.redirect_stderr(text_err):

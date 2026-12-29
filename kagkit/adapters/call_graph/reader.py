@@ -274,7 +274,7 @@ def _implementations(read: _Read, server: LanguageServer) -> dict[str, list[RefF
 
 def _facts(
     read: _Read, files: dict[str, str], refs: dict[str, list[RefFact]], left: Mapping[str, Counter[tuple[str, Outside]]],
-    tags: Mapping[str, int], symbols: Mapping[str, tuple[SymbolFact, ...]],
+    tags: Mapping[str, int], symbols: Mapping[str, tuple[SymbolFact, ...]], receiver_lines: Mapping[str, tuple[int, ...]],
 ) -> list[FileFacts]:
     result = [FileFacts(name, error=error) for name, error in read.errors.items()]
     for name, code in read.codes.items():
@@ -283,6 +283,7 @@ def _facts(
             name, symbols[name], tuple(sorted(refs.get(name, []), key=lambda r: r.line)),
             line_count=files[name].count("\n") + 1, calls_read=len(code.sites) - shown,
             outside_by_server=outside["calls", Outside.BY_SERVER], outside_by_receiver=outside["calls", Outside.BY_RECEIVER],
+            receiver_lines=receiver_lines[name],
             components_read=shown + tags.get(name, 0),
             components_outside=outside[USES_COMPONENT, Outside.BY_SERVER] + outside[USES_COMPONENT, Outside.BY_RECEIVER]))
     return sorted(result, key=lambda f: f.path)
@@ -368,8 +369,10 @@ class _Reader:
         refs = _implementations(read, server) if server and self.asks_implementations else {}
         left: dict[str, Counter[tuple[str, Outside]]] = {}
         tags: dict[str, int] = {}
+        receiver_lines: dict[str, tuple[int, ...]] = {}
         for file, code in read.codes.items():
             made = [(s.rel, _resolve(read, file, s, server, fallback, receivers, components)) for s in code.sites]
+            receiver_lines[file] = tuple(s.line for s, (rel, r) in zip(code.sites, made) if rel == "calls" and r is Outside.BY_RECEIVER)
             if server is not None and code.tags and server.templates:
                 told = [(t.rel, one) for t in code.tags if (one := _component(read, file, t, server)) is not None]
                 tags[file], made = len(told), made + told
@@ -382,7 +385,7 @@ class _Reader:
                 symbols[file], differ[file] = typed(server, file, code.definitions, self._grammar(file))
             if said := difference(differ):
                 server.tell(said)
-        return _facts(read, files, refs, left, tags, symbols)
+        return _facts(read, files, refs, left, tags, symbols, receiver_lines)
 
 
 class JavaCallReader(_Reader):

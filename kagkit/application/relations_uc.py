@@ -8,6 +8,8 @@ from contextlib import nullcontext
 from typing import TYPE_CHECKING, Any
 
 from kagkit.application.blocked_uc import blocking_of, named_by_key
+from kagkit.application.index_uc import INDEX, unresolved_count
+from kagkit.domain.node_id import new_id
 from kagkit.domain.alignment import strip_korean_particle
 from kagkit.domain.asked_words import Asked
 from kagkit.domain.code_facts import USES_COMPONENT
@@ -298,8 +300,23 @@ def _collected(
             "confidence": str(node.get("confidence", "heuristic")), **mark, **_state(view, f"node:{nid}"), "groups": grouped(listed_once[nid], asked[nid], labels, names[nid]),
             **({"table": True} if (spec := pack.node_types.get(str(node.get("type", "")))) and spec.part == "data" else {}),
         })
+    _note_unresolved(shown, out)
     _add_callers_above(view, shown, [one for one in out[:OPENED] if walk and not one.get("not_current")])
     return mask_tree([{**marked(pack, one), "look": {}} for one in out] if look else out)
+
+
+def _note_unresolved(shown: KnowledgeStore, relations: Collection[dict[str, Any]]) -> None:
+    callers: dict[str, list[dict[str, Any]]] = {}
+    for one in relations:
+        if not one.get("source") or one.get("not_current"):
+            continue
+        for group in one["groups"]:
+            if group["rel"] == "calls" and group["direction"] == IN:
+                callers.setdefault(new_id(INDEX, one["source"], ""), []).append(group)
+    for index in shown.neighbours(list(callers), depth=0)[0] if callers else []:
+        if count := unresolved_count(index):
+            for group in callers.get(index["id"], []):
+                group["unresolved"] = count
 
 
 def _add_callers_above(view: CheckedView, shown: KnowledgeStore, relations: Collection[dict[str, Any]]) -> None:

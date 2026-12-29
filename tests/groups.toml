@@ -334,6 +334,8 @@ files = [
     "test_noir_routes",
     "test_passed_options",
     "test_requests_of_a_browser",
+    "test_map_gaps",
+    "test_reader_accounting",
     "test_route_map",
     "test_same_value",
     "test_same_value_in_a_wiki",

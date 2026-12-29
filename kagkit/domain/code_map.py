@@ -7,10 +7,26 @@ the file itself. `exact` means the analyzer is certain; otherwise the row is onl
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
+from urllib.parse import quote, unquote
 
 from kagkit.domain.node_id import new_id
+
+
+def exclusion_entries(places: Iterable[tuple[str, str, int]]) -> dict[str, str]:
+    """One index entry per excluded site. The ordinal distinguishes calls on the same line."""
+    return {f"excluded.{kind}.{i}.{quote(path)}": str(line) for i, (kind, path, line) in enumerate(places)}
+
+
+def excluded_places(inputs: Mapping[str, str]) -> dict[str, list[str]]:
+    places: dict[str, list[str]] = {}
+    for key, line in inputs.items():
+        if key.startswith("excluded.") and line.isdecimal():
+            parts = key.split(".", 3)
+            if len(parts) == 4:
+                places.setdefault(parts[1], []).append(f"{unquote(parts[3])}:{line}")
+    return places
 
 
 @dataclass(frozen=True)
@@ -160,6 +176,7 @@ class MapGap:
     tool: str = ""
     per_source: bool = False
     route: str = ""
+    places: tuple[tuple[str, int, int], ...] = ()  # path, first and last line, representative first
 
 
 @dataclass(frozen=True)

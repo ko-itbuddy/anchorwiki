@@ -57,6 +57,7 @@ class FileFacts:
     # The uses of components (`<X/>`) are counted apart, in the same way:
     components_read: int = 0
     components_outside: int = 0  # of a library, said by the language server or by what holds them
+    receiver_lines: tuple[int, ...] = ()  # one line per call excluded by the receiver type
 
     @property
     def unaccounted(self) -> int:

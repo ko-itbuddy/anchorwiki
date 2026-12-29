@@ -193,9 +193,7 @@ def _scan_forms(file_path: str, source: str) -> list[_FormEntry]:
 
 
 def _split_action(raw: str) -> tuple[str, Path] | str:
-    """Return `(base, path)` for absolute/same-origin URLs, or `'relative'`/`'dynamic'`/`'ignore'`."""
-    if _is_javascript_url(raw):
-        return "ignore"
+    """Split an action after non-HTTP forms have been excluded."""
     cleaned = raw.strip()
     if not cleaned or cleaned.startswith("#"):
         return "relative"
@@ -266,7 +264,7 @@ class HtmlFormReader:
     """Read `<form action>` requests from `.html`, `.htm`, `.vue`, and `.blade.php` files."""
 
     name = "html-forms"
-    version = f"2+{grammar_version('tree-sitter-html')}"
+    version = f"3+{grammar_version('tree-sitter-html')}"
     side = "call"
     servers: tuple[str, ...] = ()
 
@@ -295,6 +293,7 @@ class HtmlFormReader:
     def _handle_entry(result: ReadResult, repo: str, file_path: str, entry: _FormEntry) -> None:
         kind = _classify_entry(file_path, entry)
         if kind == "ignore":
+            result.excluded.append(("form", file_path, entry.start))
             return
         if kind == "dynamic":
             result.gaps.append(
@@ -308,8 +307,6 @@ class HtmlFormReader:
             return
         parsed = _split_action(entry.attrs["action"])
         if isinstance(parsed, str):
-            if parsed == "ignore":
-                return
             if parsed == "dynamic":
                 result.gaps.append(
                     Gap(side="call", reason="dynamic_url", repo=repo, file=file_path, line=entry.start, line_end=entry.end, detail="form action")

@@ -59,7 +59,8 @@ class Shelf:
         try:
             found: Any = (
                 [_facts(x) for x in data["facts"]] if "facts" in data
-                else ReadResult(**{part: [_made(cls, x) for x in data[part]] for part, cls in _PARTS.items()}))
+                else ReadResult(excluded=[tuple(x) for x in data["excluded"]],
+                                **{part: [_made(cls, x) for x in data[part]] for part, cls in _PARTS.items()}))
             uses = tuple(ServerUse(source, language, server, version, "used") for language, server, version in data["servers"])
             return Kept(found, int(data["sites"]), uses)
         except (KeyError, TypeError, ValueError):
@@ -79,11 +80,12 @@ class Shelf:
             return
         data: dict[str, Any] = {"sites": sites, "servers": sorted({(u.language, u.server, u.version) for u in mine})}
         if isinstance(found, ReadResult):
+            data["excluded"] = found.excluded
             data.update({part: [_flat(x) for x in getattr(found, part)] for part in _PARTS})
         else:
             data["facts"] = [
                 [f.path, [_flat(s) for s in f.symbols], [_flat(r) for r in f.refs], f.error, f.doc, f.line_count,
-                 f.calls_read, f.outside_by_server, f.outside_by_receiver, f.components_read, f.components_outside]
+                 f.calls_read, f.outside_by_server, f.outside_by_receiver, f.components_read, f.components_outside, f.receiver_lines]
                 for f in found]
         self.store.put(source, name, key, data)
 
@@ -104,7 +106,8 @@ def _made(cls: type, values: list[Any]) -> Any:
 
 def _facts(item: list[Any]) -> FileFacts:
     path, symbols, refs, error, doc, *counts = item
-    if len(counts) != 6:
+    if len(counts) != 7:
         raise ValueError("FileFacts has other fields")
+    counts[-1] = tuple(counts[-1])
     return FileFacts(
         path, tuple(_made(SymbolFact, s) for s in symbols), tuple(_made(RefFact, r) for r in refs), error, doc, *counts)

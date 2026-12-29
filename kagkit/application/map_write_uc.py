@@ -330,12 +330,17 @@ class _Drawer:
             attrs["raw"] = gap.raw
         if gap.candidates:
             attrs["candidates"] = canonical_json(sorted(gap.candidates))
-        if earlier is not None:
-            del self.drawn.rows[f"node:{node_id}"]
-            attrs = {**attrs_of(earlier[1]), "waits": attrs_of(earlier[1])["waits"] + gap.waits}
-        what = " ".join(v for v in (gap.key.method, gap.key.path or gap.raw or gap.key.base) if v)
-        label = f"{gap.reason} {what}".strip()
-        self._node(node_id, GAP, label, "", attrs, earlier[2][0] if earlier else evidence, True)
+        if earlier:
+            _, row, proofs = earlier
+            combined = attrs_of(row)
+            combined["waits"] += gap.waits
+            row["attrs_json"] = canonical_json(combined)
+            proofs.append(evidence)
+        else:
+            what = " ".join(v for v in (gap.key.method, gap.key.path or gap.raw or gap.key.base) if v)
+            self._node(node_id, GAP, f"{gap.reason} {what}".strip(), "", attrs, evidence, True)
+            proofs = self.drawn.rows[f"node:{node_id}"][2]
+        proofs.extend(self._evidence(gap.at.source, path, first, last, "") for path, first, last in gap.places[1:])
 
 
 def _text_hash(evidence: dict[str, Any]) -> str:
