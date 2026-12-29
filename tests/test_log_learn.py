@@ -128,16 +128,17 @@ class TestNearlyTheSame(unittest.TestCase):
 
 
 class TestTheHook(unittest.TestCase):
-    def said(self, prompt: str, with_log: bool = True, agent: str = "claude") -> str:
+    def said(self, prompt: str, with_log: bool = True, agent: str = "claude", *, skills: tuple[str, ...] = ("map", "log")) -> str:
         with tempfile.TemporaryDirectory() as folder:
             hook = Path(folder) / "agent-src/hooks/skill_hint.py"
             hook.parent.mkdir(parents=True)
             hook.write_bytes(HOOK.read_bytes())
             (hook.parent.parent / "triggers.toml").write_bytes((HOOK.parent.parent / "triggers.toml").read_bytes())
             cli = ".agents" if agent in ("codex", "agy") else f".{agent}"
-            skill = Path(folder) / cli / "skills/map/SKILL.md"
-            skill.parent.mkdir(parents=True)
-            skill.touch()
+            for name in skills:
+                skill = Path(folder) / cli / "skills" / name / "SKILL.md"
+                skill.parent.mkdir(parents=True)
+                skill.touch()
             if with_log:
                 (Path(folder) / "work-log.toml").write_text('kb = "work"\n', encoding="utf-8")
             payload = {"lastUserInput": prompt, "invocationNum": 0} if agent == "agy" else {"prompt": prompt}
@@ -149,6 +150,15 @@ class TestTheHook(unittest.TestCase):
             return ""
         data = json.loads(done.stdout)
         return data["injectSteps"][0]["systemMessage"]["systemMessage"] if agent == "agy" else data["hookSpecificOutput"]["additionalContext"]
+
+    def test_clone_correction_hint_requires_the_log_skill(self) -> None:
+        prompt = "그게 아니라 지도 채워 줘"
+        for agent in skill_hint.EVENTS:
+            with self.subTest(agent=agent):
+                self.assertEqual(self.said(prompt, agent=agent, skills=()), "")
+        said = self.said(prompt, skills=("map",))
+        self.assertIn("`map`", said)
+        self.assertNotIn("`log`", said)
 
     def test_only_a_correction_gets_the_line_even_before_log_exists(self) -> None:
         for agent in skill_hint.EVENTS:

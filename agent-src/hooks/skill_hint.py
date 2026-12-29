@@ -1,7 +1,7 @@
 """Prompt hook for Claude Code, Codex CLI and Gemini CLI: name the skill that fits the user's words.
 
 Reads the hook JSON on stdin, looks the prompt up in `agent-src/triggers.toml` and prints one
-line of context naming at most one skill. A second line, only for a user who has a work log, says that
+line of context naming at most one skill. A second line, only when the log skill is available, says that
 the message looks like a correction, so that a lesson is stored at once; the hook itself writes nothing.
 It never blocks: any failure ends in exit 0 and no output.
 `scripts/project.py` registers it for each of them, in the clone and in the plugin (`--plugin`).
@@ -176,14 +176,16 @@ def main(argv: list[str] | None = None) -> int:
         disabled = disabled_skills()
         skill = pick_skill(prompt, load_table(), disabled)
         clone_skill = None
+        log_ok = args.plugin
         if not args.plugin:
             folder = ".agents" if args.agent in ("codex", "agy") else f".{args.agent}"
             skills_dir = AGENT_SRC.parent / folder / "skills"
+            log_ok = (skills_dir / "log" / "SKILL.md").is_file()
             if skill and not (skills_dir / skill / "SKILL.md").is_file():
                 skill = None
             if skill is None and (AGENT_SRC / "contributor").is_dir():
                 clone_skill = pick_clone_skill(prompt, skills_dir)
-        corrects = looks_like_a_correction(prompt) and not any(fnmatch("log", pattern) for pattern in disabled)
+        corrects = log_ok and looks_like_a_correction(prompt) and not any(fnmatch("log", pattern) for pattern in disabled)
         if skill or clone_skill or corrects or activity_lines:
             sys.stdout.buffer.write((render(args.agent, skill, args.plugin, corrects, activity_lines, clone_skill) + "\n").encode("utf-8"))
     except Exception:  # noqa: BLE001 - a hint must never stop the user's message
