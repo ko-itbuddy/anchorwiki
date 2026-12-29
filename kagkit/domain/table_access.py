@@ -218,7 +218,13 @@ class OwnTables:
         return near.pop() if len(near) == 1 else None
 
 
-def own_tables(source: str, named: Sequence[NamedTable], tables: Collection[TableKey]) -> OwnTables:
+def code_table_key(source: str, table: TableName, group: str = "", schema: str = "") -> TableKey:
+    return group or _IN_CODE + source, table.schema or schema or UNKNOWN, table.name
+
+
+def own_tables(
+    source: str, named: Sequence[NamedTable], tables: Collection[TableKey], *, group: str = "", default_schema: str = "",
+) -> OwnTables:
     own = OwnTables()
     schemas: dict[str, set[str]] = {}
     for item in named:
@@ -230,12 +236,12 @@ def own_tables(source: str, named: Sequence[NamedTable], tables: Collection[Tabl
             own.shown.setdefault(ref, CodeTable(source, ref, engine="MongoDB")).places.append(item.at)
             continue
         name, known = item.table.name, schemas[item.table.name]
-        schema = item.table.schema or (next(iter(known)) if len(known) == 1 else "")
+        schema = item.table.schema or (next(iter(known)) if len(known) == 1 else default_schema)
         defined = tuple(sorted(k for k in tables if k[2] == name and schema in ("", k[1])))
         if len(defined) == 1:
             own.refs[item.table] = defined[0]
             continue
-        ref = own.refs[item.table] = (_IN_CODE + source, schema or UNKNOWN, name)
+        ref = own.refs[item.table] = code_table_key(source, item.table, group, schema)
         table = own.shown.setdefault(ref, CodeTable(source, ref, defined))
         table.places.append(item.at)
         for column, line, line_end in item.columns:
@@ -259,7 +265,8 @@ def direction(rel: str) -> str:
 
 
 def join(
-    use: TableUse, targets: Mapping[str, Target], tables: Collection[TableKey], own: OwnTables | None = None
+    use: TableUse, targets: Mapping[str, Target], tables: Collection[TableKey], own: OwnTables | None = None,
+    *, fallback: Target | None = None,
 ) -> tuple[list[TableLink], list[AccessGap]]:
     """Link each access to exactly one table; `targets` maps a connection to its database. Without
     a target, `own` tells what a name stands for; a defined table found that way is not certain."""
@@ -269,6 +276,12 @@ def join(
     unbound: dict[str, list[Access]] = {}
     for access in use.accesses:
         target = targets.get(access.base)
+        if target is None and fallback is not None and access.base == DEFAULT_BASE:
+            ref = own.of(access) if own else None
+            if ref is not None:
+                links.append(TableLink(access, ref, ref in tables or bool(own and not own.shown[ref].among)))
+                continue
+            target = fallback
         if target is None:
             ref = own.of(access) if own else None
             shown = own.shown.get(ref) if own and ref else None
