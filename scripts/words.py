@@ -429,6 +429,8 @@ def auto_keywords(
     use_limits = limits or Limits()
     ok_settle, settled = _settle_count(ctx, use_limits)
     if not ok_settle:
+        if build_err := _rebuild_if_changed(ctx, settled > 0):
+            return False, build_err
         return False, "FAIL words auto: deterministic/Jev settle failed"
     changed = settled > 0
     names, places, source_err = _jev_scope(ctx)

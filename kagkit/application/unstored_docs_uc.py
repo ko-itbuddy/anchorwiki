@@ -6,7 +6,7 @@ from functools import cache
 from kagkit.application.cut_files import SourceAt, StoredPieces, personal_in, rules_for
 from kagkit.application.sources import own_sources, resolve_source
 from kagkit.domain.model import Rows, unsafe_relpath
-from kagkit.domain.not_seen import ClosedByName, closed_because, closed_name
+from kagkit.domain.not_seen import ClosedByName, closed_name
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.personal_data import Settings, find_personal
 from kagkit.domain.pieces import rule_of
@@ -49,10 +49,12 @@ def unstored_docs(
         at = SourceAt(src, kind, reader, "", {})
         rules = rules_for(pack, src.kind)
         source = safe_label(src.name, settings)
-        for path in files:
+        masked_seen = 0
+        for path in dict.fromkeys(files):
             if unsafe_relpath(path):
                 continue
             label = safe_label(path, settings)
+            kinds: list[str] = []
             try:
                 if part := closed_name(path):
                     raise ClosedByName(part)
@@ -60,13 +62,18 @@ def unstored_docs(
                     continue
                 text = at.text(path)
                 if find_personal(text, settings.patterns) and (held := personal_in(stored(), at, path, rule.strategy, text)):
-                    entries.extend((source, label, k) for k in dict.fromkeys(item[3] for item in held))
-                elif find_values(text, code=is_code_path(path)):
-                    entries.append((source, label, "secret_value"))
-            except ClosedByName as exc:
-                entries.append((source, closed_because(safe_label(exc.part, settings)), "skipped_name"))
+                    kinds.extend(dict.fromkeys(item[3] for item in held))
+                if find_values(text, code=is_code_path(path)):
+                    kinds.append("secret_value")
+            except ClosedByName:
+                kinds.append("skipped_name")
             except (OSError, RuntimeError, ValueError):
                 continue
+            if kinds and label == "<path not shown>":
+                masked_seen += 1
+                if masked_seen > 1:
+                    label = f"<path not shown #{masked_seen}>"
+            entries.extend((source, label, kind) for kind in kinds)
     return entries
 
 

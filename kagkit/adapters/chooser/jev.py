@@ -103,15 +103,16 @@ def jev_of_this_user(
 def _ca_file(cfg: dict[str, Any]) -> tuple[str, str]:
     value = cfg.get("ca_file", "")
     if isinstance(value, str):
-        if not value:
+        cleaned = value.strip()
+        if not cleaned:
             return "", ""
         try:
-            path = Path(value)
+            path = Path(cleaned).expanduser()
             if not path.is_absolute():
                 path = settings_dir() / path
             if path.is_file():
                 return str(path), ""
-        except (OSError, ValueError):
+        except (OSError, RuntimeError, ValueError):
             pass
     return "", f"ca_file in {SETTING} must name a CA certificate file"
 

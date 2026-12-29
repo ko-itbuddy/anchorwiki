@@ -177,7 +177,7 @@ def wants_wide(args: argparse.Namespace, ctx: KBContext) -> bool:
     if args.global_sql is not None and not args.wide:
         raise FilterError("--global-sql goes with --global")
     if args.limit is not None and not 1 <= args.limit <= ctx.pack.max_rows:
-        raise FilterError(f"--limit goes from 1 to {ctx.pack.max_rows}, the row budget of the pack; use --after <next> for the next page")
+        raise FilterError(f"--limit goes from 1 to {ctx.pack.max_rows}, the row budget of the pack")
     return True
 
 

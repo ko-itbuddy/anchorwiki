@@ -191,8 +191,11 @@ def _ends(tokens: list[Token], at: int, rest: str, whole: str) -> Iterator[tuple
 
 def term_review_keys(rows: Rows) -> list[str]:
     keys = {f"term:{t['term']}|{t['concept']}" for t in rows.table("term")}
-    keys.update(f"term:{w}|{c['key']}" for c in rows.table("concept")
-                for w in (c["phrase"].lower(), c["key"].lower(), c["key"].lower().replace("_", " ")))
+    keys.update(
+        f"term:{w}|{c['key']}" for c in rows.table("concept")
+        for raw in (str(c["phrase"]).strip(), str(c["key"]).strip(), str(c["key"]).replace("_", " ").strip())
+        for w in (raw, raw.lower()) if w
+    )
     return sorted(keys)
 
 
