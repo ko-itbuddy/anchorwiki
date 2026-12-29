@@ -122,7 +122,7 @@ def store_fresh(pack: Pack, dumps_fingerprint: str, stored: str | None, unreadab
     if stored == expected + LACKS_TEXTS:
         return CheckResult(C4, False, STORE_LACKS_TEXTS, empty=True)
     if stored != expected:
-        return CheckResult(C4, False, f"stale store (got {stored[:12]}, expected {expected[:12]}): uv run scripts/build.py --kb <dir>")
+        return CheckResult(C4, False, f"stale store (got {stored[:12]}, expected {expected[:12]}): uv run scripts/build.py --kb <dir> (run once after a version upgrade or schema change)")
     return CheckResult(C4, True, stored[:12])
 
 

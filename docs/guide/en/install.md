@@ -41,6 +41,7 @@ curl -fsSL https://raw.githubusercontent.com/ko-itbuddy/anchorwiki/main/install.
 ```
 
 You can read [install.sh](../../../install.sh) before you run it. To choose a version, end the line with `| sh -s -- X.Y.Z`. This works from version 0.8.0 on.
+To install only the CLI and skip automatic plugin setup, set `ANCHORWIKI_SKIP_PLUGINS=1`; you can sync plugins later with `anc self plugins --yes`.
 
 Then ask like this.
 

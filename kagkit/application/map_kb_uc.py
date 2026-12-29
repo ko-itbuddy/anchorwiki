@@ -8,6 +8,8 @@ server is missing, failed or was not asked), keeps its stored rows and gets no n
 from __future__ import annotations
 
 import hashlib
+import time
+from collections import Counter
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from contextlib import suppress
 from dataclasses import dataclass, field, replace
@@ -114,6 +116,8 @@ class DrawOutcome:
     calls: int = 0
     inside: dict[str, CallCount] = field(default_factory=dict)
     unchanged: tuple[str, ...] = ()  # sources whose calls (all of it, when nothing was read) were kept
+    timings: dict[str, dict[str, float]] = field(default_factory=dict)  # source -> {"server_start": s, "query": s, "write": s}
+    open_gaps_by_source: dict[str, int] = field(default_factory=dict)
 
 
 def _source_config(src: Source, bindings: dict[str, Binding]) -> SourceConfig:
@@ -250,13 +254,19 @@ class _Translator:
             other = [server_problem(u, pinned) for u in uses if u.state == "used"]
             if any(other):
                 self.failed.setdefault(name, "; ".join(filter(None, other)))
-            if {"parse", "mixed"} & set(self.methods[name].values()) and not fallback_ok.get(name):
-                why = "; ".join(server_problem(u, {}) for u in uses if u.state != "used")
-                self.failed.setdefault(
-                    name,
-                    f"{why or 'no language server reads its framework, only parsing'}; to accept parsing instead, "
-                    f'give a reason in kb.toml: [fallback_ok] {name} = "<why>"',
-                )
+            if {"parse", "mixed"} & set(self.methods[name].values()):
+                uncovered = [u for u in uses if u.state != "used" and not _fallback_reason(fallback_ok, name, u.language)]
+                no_server_ok = bool(fallback_ok.get(name))
+                if uncovered or (not uses and not no_server_ok):
+                    why = "; ".join(server_problem(u, {}) for u in uncovered)
+                    missing_key = f"{name}.{uncovered[0].language}" if len(uses) > 1 and uncovered else name
+                    self.failed.setdefault(
+                        name,
+                        f"{why or 'no language server reads its framework, only parsing'}; to accept parsing instead, "
+                        f'give a reason in kb.toml: [fallback_ok] "{missing_key}" = "<why>"' if "." in missing_key else
+                        f"{why or 'no language server reads its framework, only parsing'}; to accept parsing instead, "
+                        f'give a reason in kb.toml: [fallback_ok] {missing_key} = "<why>"',
+                    )
         self._hold(leads_to or {})
 
     def _sides(self, file: str) -> set[str]:
@@ -779,6 +789,13 @@ class _Translator:
         )
 
 
+def _fallback_reason(fallback_ok: Mapping[str, str], source: str, language: str = "") -> str:
+    """Return a per-reader `[fallback_ok]` reason (`<source>.<language>`) or the source-level reason."""
+    if language and (scoped := fallback_ok.get(f"{source}.{language}")):
+        return scoped
+    return fallback_ok.get(source, "")
+
+
 def translate(
     found: RouteMap,
     plan: MapPlan,
@@ -896,9 +913,13 @@ def draw_map(
         return DrawOutcome(MapOutcome(ok=False, errors=(error,)), drawn.failed, found, drawn.calls)
     if not drawn.map.indexes:
         return DrawOutcome(MapOutcome(ok=False), drawn.failed, found)
+    write_started = time.monotonic()
     written = write_map(
         fs, codec, pack, check_rows, vcs, adapter, drawn.map, kb_dir=kb_dir, dump_dir=dump_dir, dry_run=dry_run
     )
+    write_s = round(max(0.0, time.monotonic() - write_started), 3)
+    timings = {name: {**parts, "write": write_s} for name, parts in found.timings.items()}
+    gaps_by_source = dict(sorted(Counter(g.at.source for g in drawn.map.gaps).items()))
     if written.ok and not written.refused and not dry_run:
         by_source: dict[str, dict[str, OpenCall]] = {n: {} for n in found.facts if n not in drawn.failed}
         for key, call in written.open_calls.items():
@@ -909,4 +930,4 @@ def draw_map(
         save_requests(fs, kb_dir, {n: Requests(
             trees[n], tuple(c for c in found.requests if c.repo == n), tuple(p for p in found.prefixes if p.repo == n),
         ) for n in plan.sources if n not in drawn.failed}, registered)
-    return DrawOutcome(written, drawn.failed, found, drawn.calls, drawn.inside, tuple(sorted(kept)))
+    return DrawOutcome(written, drawn.failed, found, drawn.calls, drawn.inside, tuple(sorted(kept)), timings, gaps_by_source)

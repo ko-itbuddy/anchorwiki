@@ -594,6 +594,14 @@ def _tell_run(done: DrawOutcome) -> None:
         if (use.source, use.language) in done.found.not_started:
             continue  # it was not started: its earlier answers still hold
         print(one_line(f"language server {server_line(use)}"))
+    active_uses = [u for u in done.found.servers if (u.source, u.language) not in done.found.not_started]
+    if active_uses:
+        used_n = sum(1 for u in active_uses if u.state == "used")
+        unavailable_n = len(active_uses) - used_n
+        fallback_n = sum(1 for u in active_uses if u.state != "used" and u.source not in done.failed)
+        print(f"servers: used={used_n} unavailable={unavailable_n} fallback={fallback_n}")
+    for name, parts in sorted(done.timings.items()):
+        print(one_line(f"timing {name}: server_start={parts.get('server_start', 0.0):.2f}s query={parts.get('query', 0.0):.2f}s write={parts.get('write', 0.0):.2f}s"))
     for line in program_lines(done.found):
         print(line, file=sys.stderr if line.startswith("WARN") else sys.stdout)
     for name, why in done.failed.items():
@@ -675,6 +683,9 @@ def draw_into_kb(
         f" refused={len(written.refused)}"
         f"{f' renamed={len(written.renamed)}' if written.renamed else ''}"
     )
+    if done.open_gaps_by_source:
+        per_source = " ".join(f"{name}={count}" for name, count in done.open_gaps_by_source.items())
+        print(one_line(f"open gaps by source: {per_source} (total={sum(done.open_gaps_by_source.values())})"))
     if written.without_comment:
         print(f"  {len(written.without_comment)} reviewed definitions keep the words that were reviewed; the comment in the code is added"
               " when their code changes")

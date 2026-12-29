@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field, replace
+import time
 from typing import TypeVar
 
 from kagkit.application.readings_uc import Shelf
@@ -68,6 +69,7 @@ class RouteMap:
     excluded: dict[str, list[tuple[str, str, int]]] = field(default_factory=dict)
     programs: dict[str, ProgramRead] = field(default_factory=dict)  # repo -> what a program that is not ours read of it
     left: dict[str, frozenset[str] | None] = field(default_factory=dict)  # repo with rows of it -> files it did not look at; None: all
+    timings: dict[str, dict[str, float]] = field(default_factory=dict)  # repo -> {"server_start": s, "query": s}
 
 
 def server_problem(use: ServerUse, pinned: Mapping[str, str]) -> str:
@@ -306,6 +308,8 @@ def build_route_map(
     calls, routes = [], []
     earlier: list[ServerUse] = []  # servers that gave the readings taken from the shelf
     for repo, root in sources:
+        started_at = time.monotonic()
+        uses_before = len(servers.uses()) if servers is not None else 0
         inside = callers if repo in call_sources else ()
         loaded = tree.load(repo, root, (*readers, *inside))
         result.unread += loaded.unread
@@ -337,6 +341,10 @@ def build_route_map(
         for name, language in loaded.languages.items():
             if name not in failed:
                 counts[language] = counts.get(language, 0) + 1
+        elapsed = max(0.0, time.monotonic() - started_at)
+        repo_uses = servers.uses()[uses_before:] if servers is not None else []
+        server_s = sum(max(0.0, u.seconds) for u in repo_uses if u.source == repo)
+        result.timings[repo] = {"server_start": round(min(server_s, elapsed), 3), "query": round(max(0.0, elapsed - server_s), 3)}
     needed = [(r.name, r.servers[0]) for r in readers if r.servers] + [(c.name, c.server) for c in callers]
     _account_servers(result, servers, earlier, needed)
     result.routes, result.requests = routes, calls
