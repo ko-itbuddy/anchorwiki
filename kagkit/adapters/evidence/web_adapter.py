@@ -109,13 +109,16 @@ class WebEvidenceAdapter:
                 f"{len(holding)} saved pages hold {fragment[:40]!r}" + ("; name one of them as \"snapshot\"" if holding else ""))
         return holding[0]
 
+    def _resolved_snapshot(self, path: Path) -> str | None:
+        if not (self.snapshots_dir and self._inside_snapshots(path)):
+            return None
+        try:
+            return path.resolve().relative_to(self.snapshots_dir.resolve()).as_posix()
+        except (OSError, RuntimeError, ValueError):
+            return None
+
     def _snapshot_name(self, path: Path) -> str:
-        if self.snapshots_dir and self._inside_snapshots(path):
-            try:
-                return path.resolve().relative_to(self.snapshots_dir.resolve()).as_posix()
-            except (OSError, RuntimeError, ValueError):
-                pass
-        return path.name
+        return self._resolved_snapshot(path) or path.name
 
     def _inside_snapshots(self, candidate: Path) -> bool:
         try:
@@ -125,29 +128,32 @@ class WebEvidenceAdapter:
 
     def _page_document(self, src: Source, path: Path, patterns: tuple[tuple[str, str], ...]) -> str:
         real_url = src.location.strip()
-        if self.snapshots_dir:
-            if not self._inside_snapshots(path):
-                real_url = ""
-            else:
-                meta_path = Path(f"{path}.meta.json")
-                resolved_ok = True
-                if not (is_link(meta_path) or lexists(meta_path)):
-                    try:
-                        meta_path = Path(f"{path.resolve()}.meta.json")
-                    except (OSError, RuntimeError):
-                        real_url, resolved_ok = "", False
-                if resolved_ok and (is_link(meta_path) or lexists(meta_path)):
-                    real_url = ""
-                    if self._inside_snapshots(meta_path) and isfile(meta_path):
-                        try:
-                            meta = read_json(meta_path)
-                        except (OSError, ValueError):
-                            meta = None
-                        if isinstance(meta, dict):
-                            url = meta.get("url", src.location)
-                            if isinstance(url, str):
-                                real_url = url.strip()
-        return f"snapshots/{self._snapshot_name(path)}" if not real_url or find_personal(real_url, patterns) else real_url
+        if self.snapshots_dir is None:
+            return f"snapshots/{path.name}" if not real_url or find_personal(real_url, patterns) else real_url
+        snap = self._resolved_snapshot(path)
+        if snap is None:
+            if (not path.is_relative_to(self.snapshots_dir) and real_url
+                    and not is_link(path) and isfile(real_url) and path == Path(real_url)):
+                return "" if find_personal(real_url, patterns) else real_url
+            return ""
+        meta_path = Path(f"{path}.meta.json")
+        if not (is_link(meta_path) or lexists(meta_path)):
+            try:
+                meta_path = Path(f"{path.resolve()}.meta.json")
+            except (OSError, RuntimeError):
+                return ""
+        if is_link(meta_path) or lexists(meta_path):
+            real_url = ""
+            if self._inside_snapshots(meta_path) and isfile(meta_path):
+                try:
+                    meta = read_json(meta_path)
+                except (OSError, ValueError):
+                    meta = None
+                if isinstance(meta, dict):
+                    url = meta.get("url", src.location)
+                    if isinstance(url, str):
+                        real_url = url.strip()
+        return f"snapshots/{snap}" if not real_url or find_personal(real_url, patterns) else real_url
 
     def document_of(
         self, src: Source, loc: Locator, anc: Anchor, patterns: tuple[tuple[str, str], ...] = (),
@@ -158,7 +164,13 @@ class WebEvidenceAdapter:
             except (OSError, RuntimeError, ValueError):
                 continue
         snap = str(anc.data.get("snapshot") or loc.data.get("snapshot") or "")
-        return f"snapshots/{snap}" if snap and not unsafe_relpath(snap) else ""
+        if not snap or unsafe_relpath(snap):
+            return ""
+        if self.snapshots_dir is not None:
+            candidate_path = self.snapshots_dir / snap
+            if not self._inside_snapshots(candidate_path) or is_link(candidate_path) or lexists(candidate_path):
+                return ""
+        return f"snapshots/{snap}"
 
     def read_full(self, src: Source, loc: Locator, anc: Anchor) -> tuple[str, str]:
         path, fragment = self._page(src, loc, anc), str(loc.data.get("fragment", ""))

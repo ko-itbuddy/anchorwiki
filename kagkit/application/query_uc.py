@@ -188,15 +188,19 @@ def _text_of(original: Original, cache: SourceCache | None, wiki: Wiki | None = 
         if not screen and keep is not None and (kept := keep.get(key, path)):
             return kept, ""
         same = adapter.is_current(src, loc, anc).status == DriftStatus.SAME
+        cached = ""
         if screen and same and keep is not None and (kept := keep.get(key, path)) and _matches_anchor(loc, anc, kept, kept):
             if notice := _personal_notice(original, wiki, personal, kept, kept):
                 return "", notice
-            return kept, ""
+            cached = kept
+        # A matching excerpt says nothing about new personal data elsewhere in the document.
         full_text, text = adapter.read_full(src, loc, anc)
         if screen:
             same = same and _matches_anchor(loc, anc, full_text, text)
             if notice := _personal_notice(original, wiki, personal, full_text, text):
                 return "", notice
+            if cached and same:
+                return cached, ""
         if keep is not None and same:
             keep.put(key, path, text, {"source": src.name, "kind": loc.kind, "anchor_json": anc.to_json(), "locator_path": path}, full_text=full_text)
     except Exception as exc:  # noqa: BLE001

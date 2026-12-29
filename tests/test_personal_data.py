@@ -453,9 +453,9 @@ class SnapshotBoundaryTest(unittest.TestCase):
         anc = Anchor("web", {"snapshot": self.page.name})
         full, text = self.adapter.read_full(self.src, loc, anc)
         with mock.patch.object(web_adapter, "is_inside", side_effect=PermissionError):
-            self.assertEqual(self.adapter._page_document(self.src, self.page, ()), "snapshots/private.txt")
+            self.assertEqual(self.adapter._page_document(self.src, self.page, ()), "")
             notice = original_notice(self.src, loc, anc, full, text, self.stored.settings, self.stored.personal, adapter=self.adapter)
-            self.assertIn("not shown: snapshots/private.txt line 1", notice)
+            self.assertIn("not shown: line 1", notice)
             self.assertNotIn(MAIL, notice)
 
         resolve = self.fs.resolve_path
@@ -469,6 +469,69 @@ class SnapshotBoundaryTest(unittest.TestCase):
             self.assert_no_metadata_read()
             read.assert_not_called()
         self.assertEqual(self.cutting.unread[(self.src.name, "snapshots/private.txt")], NAME_OF_ANOTHER_PLACE)
+
+        settings = replace(self.stored.settings, allowed=frozenset({
+            (self.src.name, self.src.location), (self.src.name, "snapshots/public.txt"),
+        }))
+        stored = replace(self.stored, settings=settings)
+        nested = self.pages / "nested" / "public.txt"
+        nested.parent.mkdir()
+        nested.write_text(full, encoding="utf-8")
+        for path in (nested, self.pages / "public.txt"):
+            with self.subTest(path=path):
+                if path.parent == self.pages:
+                    self.link(path, self.page.name)
+                candidate = Anchor("web", {"snapshot": path.relative_to(self.pages).as_posix()})
+                raw, snippet = self.adapter.read_full(self.src, loc, candidate)
+                with mock.patch.object(web_adapter, "is_inside", side_effect=PermissionError):
+                    self.assertEqual(self.adapter._page_document(self.src, path, ()), "")
+                    self.assertEqual(self.adapter.document_of(self.src, loc, candidate), "")
+                    notice = original_notice(self.src, loc, candidate, raw, snippet, settings, stored.personal, adapter=self.adapter)
+                    self.assertIn("not shown: line 1", notice)
+                    self.assertNotIn(MAIL, notice)
+
+    def test_external_and_dangling_links_are_not_missing_plain_snapshots(self) -> None:
+        from kagkit.domain.model import Anchor
+
+        outside = Path(self.folder) / "outside.txt"
+        outside.write_text("Refund today.", encoding="utf-8")
+        loc = self.adapter.parse(self.src.location + "#Refund")
+        for name, target in (("external.txt", "../outside.txt"), ("dangling.txt", "missing.txt")):
+            with self.subTest(name=name):
+                self.link(self.pages / name, target)
+                self.assertEqual(self.adapter.document_of(self.src, loc, Anchor("web", {"snapshot": name})), "")
+
+    def test_standalone_web_file_keeps_its_own_document_name(self) -> None:
+        from kagkit.domain.model import Anchor, Locator, Source
+
+        local_file = Path(self.folder) / "local.txt"
+        local_file.write_text("Refund today.", encoding="utf-8")
+        src = Source("pages", "web", str(local_file))
+        loc = Locator("web", {"fragment": "Refund"})
+        anc = Anchor("web", {"snapshot": local_file.name})
+        self.assertEqual(self.adapter.document_of(src, loc, anc), str(local_file))
+
+    def test_web_links_use_the_target_permission_even_for_html(self) -> None:
+        from kagkit.application.cut_files import cut_snapshots
+        from kagkit.domain.model import Anchor, Source
+
+        src = Source("pages", "web", f"https://shop.example.invalid/contact/{MAIL}")
+        settings = replace(self.stored.settings, allowed=frozenset({(src.name, "snapshots/public.txt")}))
+        stored = replace(self.stored, settings=settings)
+        loc = self.adapter.parse(src.location + "#Refund")
+        for alias, target in (("public.txt", "private.txt"), ("latest.txt", "raw.html")):
+            (self.pages / target).write_text(f"Refund {MOBILE}", encoding="utf-8")
+            self.link(self.pages / alias, target)
+            anc = Anchor("web", {"snapshot": alias})
+            self.assertEqual(self.adapter.document_of(src, loc, anc), f"snapshots/{target}")
+        cut_snapshots(self.cutting, stored, src, self.fs, self.folder)
+        self.assertEqual(self.cutting.pieces, [])
+        self.assertEqual(self.cutting.unread, {})
+        self.assertCountEqual(self.cutting.personal, [
+            (src.name, "snapshots/private.txt", 1, "kr_mobile"),
+            (src.name, "snapshots/private.txt", 1, "kr_mobile"),
+            (src.name, "snapshots/raw.html", 1, "kr_mobile"),
+        ])
 
     @unittest.skipIf(os.name == "nt", "backslash is a path separator")
     def test_literal_backslash_in_the_target_name_preserves_its_metadata(self) -> None:
@@ -513,6 +576,33 @@ class ScreenedReadTest(unittest.TestCase):
                     else:
                         assert isinstance(result, web_adapter.Drift)
                         self.assertEqual(result.status, DriftStatus.SAME)
+
+    def test_cached_excerpt_is_withheld_when_another_paragraph_gains_personal_data(self) -> None:
+        from kagkit.adapters.evidence.doc_adapter import DocEvidenceAdapter
+        from kagkit.application.query_uc import _text_of
+        from kagkit.domain.model import DriftStatus, Source
+
+        with tempfile.TemporaryDirectory() as folder:
+            adapter = DocEvidenceAdapter()
+            src = Source("docs", "doc", folder)
+            path = Path(folder) / "p.md"
+            excerpt = "Refund costs 100 coins."
+            original = f"# Refund\n\n{excerpt}\n"
+            path.write_text(original, encoding="utf-8")
+            loc = adapter.parse("p.md#Refund:1")
+            anc = adapter.anchor(src, loc)
+            path.write_text(original + f"\n# Contact\n\n{MAIL}\n", encoding="utf-8")
+            self.assertEqual(adapter.is_current(src, loc, anc).status, DriftStatus.SAME)
+            for cached in (excerpt, None):
+                with self.subTest(cached=cached):
+                    cache = mock.Mock()
+                    cache.get.return_value = cached
+                    text, notice = _text_of((adapter, src, loc, anc), cache)
+                    cache.get.assert_called_once()
+                    cache.put.assert_not_called()
+                    self.assertEqual(text, "")
+                    self.assertIn("not shown: p.md line 7", notice)
+                    self.assertNotIn(MAIL, notice)
 
     def test_unverified_cache_entries_are_read_again_and_hashless_text_is_never_kept(self) -> None:
         import hashlib

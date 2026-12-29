@@ -279,7 +279,7 @@ def cut_snapshots(cutting: Cutting, stored: StoredPieces, src: Source, fs: Works
         if meta is None:
             continue
         url = str(meta.get("url", src.location)).strip()
-        if personal := personal_on_page(stored, src.name, name, url, text):
+        if personal := personal_on_page(stored, src.name, f"snapshots/{target_page}", url, text):
             cutting.personal += personal
             continue
         if not url:
@@ -299,8 +299,6 @@ def cut_snapshots(cutting: Cutting, stored: StoredPieces, src: Source, fs: Works
 
 def personal_on_page(stored: StoredPieces, source: str, name: str, url: str, text: str) -> list[tuple[str, str, int, str]]:
     """The personal data that keeps this text of a saved page from being stored. `name`: its file, seen from the knowledge base."""
-    if is_code_path(name):
-        return []
     # A piece of a web page names its address; an address that holds personal data is not said.
     return stored.personal(source, name if not url or find_personal(url, stored.settings.patterns) else url, text)
 
