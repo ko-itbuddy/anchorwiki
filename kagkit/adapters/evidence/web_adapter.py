@@ -113,13 +113,21 @@ class WebEvidenceAdapter:
         folder = self.snapshots_dir.resolve() if self.snapshots_dir else None
         return path.resolve().relative_to(folder).as_posix() if folder and is_inside(folder, path) else path.name
 
+    def _inside_snapshots(self, candidate: Path) -> bool:
+        try:
+            return bool(self.snapshots_dir and is_inside(self.snapshots_dir, candidate))
+        except OSError:
+            return False
+
     def _page_document(self, src: Source, path: Path, patterns: tuple[tuple[str, str], ...]) -> str:
-        real_url = src.location
-        if self.snapshots_dir and is_inside(self.snapshots_dir, path):
+        real_url = src.location.strip()
+        if self._inside_snapshots(path):
             meta_path = Path(f"{path}.meta.json")
+            if not (is_link(meta_path) or lexists(meta_path)):
+                meta_path = Path(f"{path.resolve()}.meta.json")
             if is_link(meta_path) or lexists(meta_path):
                 real_url = ""
-                if meta_path.is_file() and is_inside(self.snapshots_dir, meta_path):
+                if self._inside_snapshots(meta_path) and isfile(meta_path):
                     try:
                         meta = read_json(meta_path)
                     except (OSError, ValueError):
@@ -127,7 +135,7 @@ class WebEvidenceAdapter:
                     if isinstance(meta, dict):
                         url = meta.get("url", src.location)
                         if isinstance(url, str):
-                            real_url = url
+                            real_url = url.strip()
         return f"snapshots/{self._snapshot_name(path)}" if not real_url or find_personal(real_url, patterns) else real_url
 
     def document_of(

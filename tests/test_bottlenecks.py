@@ -7,6 +7,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from typing import Literal
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -36,8 +37,8 @@ from kagkit.domain.pack_schema import EvidenceKindSpec, NodeTypeSpec, Pack  # no
 from kagkit.domain.removal import Deletions  # noqa: E402
 from kagkit.domain.row_hash import format_row_key  # noqa: E402
 from kagkit.domain.table_files import name_of  # noqa: E402
-from old_form import commit  # noqa: E402
-from test_id_migration import _KB, sha_of  # noqa: E402
+from tests.old_form import commit  # noqa: E402
+from tests.test_id_migration import _KB, sha_of  # noqa: E402
 
 
 def _tiny_pack(raw_fingerprint: str = "fp") -> Pack:
@@ -204,6 +205,9 @@ class _StubFS:
     def exists(self, path: str) -> bool:
         return False
 
+    def lexists(self, path: str) -> bool:
+        return False
+
     def is_dir(self, path: str) -> bool:
         return False
 
@@ -245,7 +249,7 @@ class _StubCodec:
                         return state
                 return _Look()
 
-            def __exit__(self, *_: object) -> bool:
+            def __exit__(self, *_: object) -> Literal[False]:
                 return False
 
         return _Ctx()
@@ -370,10 +374,10 @@ class BatchedWriteAndPartLayoutTest(unittest.TestCase):
             orig_change = kb.codec.change
             calls = 0
 
-            def count_change(*args: object, **kwargs: object):
+            def count_change(dump_dir: str):
                 nonlocal calls
                 calls += 1
-                return orig_change(*args, **kwargs)
+                return orig_change(dump_dir)
 
             with mock.patch.object(kb.codec, "change", side_effect=count_change):
                 errors = judge_words(kb.codec, kb.clock, kb.dumps, kb.pack, faults_of, verdicts)
@@ -426,10 +430,10 @@ class BatchedWriteAndPartLayoutTest(unittest.TestCase):
             orig_change = kb.codec.change
             calls = 0
 
-            def count_change(*args: object, **kwargs: object):
+            def count_change(dump_dir: str):
                 nonlocal calls
                 calls += 1
-                return orig_change(*args, **kwargs)
+                return orig_change(dump_dir)
 
             with mock.patch.object(kb.codec, "change", side_effect=count_change):
                 res = apply_batch_reviews(kb.codec, kb.clock, kb.dumps, kb.pack, faults_of, items)
@@ -466,10 +470,12 @@ class BatchedWriteAndPartLayoutTest(unittest.TestCase):
             first = store_unit._layout_v6_files({"node": data}, {}, keep_deleted=False)
             part_paths = sorted(first)
             self.assertTrue(len(part_paths) > 1 and all(p.startswith("node/") for p in part_paths), part_paths)
-            known = {
-                name_of(path): Stamp(len(content), 1, 1, "1", blob_of(content), 2)
-                for path, content in first.items() if content is not None
-            }
+            known = {}
+            for path, content in first.items():
+                if content is not None:
+                    name = name_of(path)
+                    assert name is not None, path
+                    known[name] = Stamp(len(content), 1, 1, "1", blob_of(content), 2)
             second = store_unit._layout_v6_files({"node": data}, known, keep_deleted=False)
             self.assertEqual(second, {})
 

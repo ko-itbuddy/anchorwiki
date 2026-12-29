@@ -178,7 +178,7 @@ def original_notice(
 ) -> str:
     """Use the same document and line numbers for a view, a live excerpt and a review."""
     doc = personal_document(loc, anc, settings, src, adapter=adapter)
-    if loc.kind in ("code", "kb") or ("url" not in loc.data and doc and is_code_path(doc)):
+    if loc.kind in ("code", "kb") or (loc.kind != "web" and "url" not in loc.data and doc and is_code_path(doc)):
         return ""
     found = check(src.name, doc, text if loc.kind == LESSONS else (full or text))
     if loc.kind == LESSONS:
@@ -216,14 +216,22 @@ def cut_snapshots(cutting: Cutting, stored: StoredPieces, src: Source, fs: Works
     folder = fs.join_path(kb_dir, "snapshots")
     inside_metas = set(fs.list_files(folder, "*.meta.json"))
     resolved_folder = fs.resolve_path(folder, ".")
+    folder_prefix = resolved_folder.replace("\\", "/").rstrip("/") + "/"
     closed: list[str] = []
 
+    def rel_inside(relative: str) -> str | None:
+        try:
+            resolved = fs.resolve_path(folder, relative).replace("\\", "/")
+        except OSError:
+            return None
+        return resolved.removeprefix(folder_prefix) if resolved.startswith(folder_prefix) else None
+
     def closed_file(relative: str) -> bool:
-        resolved = fs.resolve_path(folder, relative).removeprefix(resolved_folder)[1:].replace("\\", "/")
-        return bool(closed_name(relative) or closed_name(resolved))
+        target = rel_inside(relative)
+        return bool(closed_name(relative) or (target is not None and closed_name(target)))
 
     for path in fs.list_files(folder, "*.txt") + fs.list_files(folder, "*.md"):
-        page = path.removeprefix(folder)[1:].replace("\\", "/")
+        page = path.removeprefix(folder).lstrip("/\\").replace("\\", "/")
         name = f"snapshots/{page}"
         if closed_file(page):
             closed.append(name)
@@ -233,10 +241,14 @@ def cut_snapshots(cutting: Cutting, stored: StoredPieces, src: Source, fs: Works
         except (OSError, ValueError) as exc:
             cutting.unread[(src.name, name)] = why_unreadable(exc)
             continue
-        meta_path, meta_name = path + ".meta.json", f"{name}.meta.json"
+        meta_page, meta_path = page, path + ".meta.json"
+        if meta_path not in inside_metas and not fs.lexists(meta_path) and (target_page := rel_inside(page)) and target_page != page:
+            meta_page = target_page
+            meta_path = fs.join_path(folder, *target_page.split("/")) + ".meta.json"
+        meta_name = f"snapshots/{meta_page}.meta.json"
         meta: dict[str, Any] = {}
         if meta_path in inside_metas:
-            if closed_file(page + ".meta.json"):
+            if closed_file(meta_page + ".meta.json"):
                 closed.append(meta_name)
                 continue
             try:
@@ -244,16 +256,25 @@ def cut_snapshots(cutting: Cutting, stored: StoredPieces, src: Source, fs: Works
             except (OSError, ValueError) as exc:
                 cutting.unread[(src.name, meta_name)] = why_unreadable(exc)
                 continue
-            if not isinstance(loaded, dict) or ("url" in loaded and not isinstance(loaded["url"], str)):
+            if not isinstance(loaded, dict) or ("url" in loaded and (not isinstance(loaded["url"], str) or not loaded["url"].strip())):
                 cutting.unread[(src.name, meta_name)] = "expected a JSON object with a text URL if supplied"
                 continue
             meta = loaded
-        elif fs.exists(meta_path):
-            cutting.unread[(src.name, meta_name)] = NAME_OF_ANOTHER_PLACE
+        elif fs.lexists(meta_path):
+            reason = NAME_OF_ANOTHER_PLACE
+            if rel_inside(meta_page + ".meta.json") is not None:
+                try:
+                    fs.read_json(meta_path)
+                except (OSError, ValueError) as exc:
+                    reason = why_unreadable(exc)
+            cutting.unread[(src.name, meta_name)] = reason
             continue
-        url = meta.get("url", src.location)
+        url = str(meta.get("url", src.location)).strip()
         if personal := personal_on_page(stored, src.name, name, url, text):
             cutting.personal += personal
+            continue
+        if not url:
+            cutting.unread[(src.name, name)] = "no URL is given for this saved page"
             continue
         chunks = chunk_web_sections(src.name, url, text)
         if find_values(url):
@@ -272,7 +293,7 @@ def personal_on_page(stored: StoredPieces, source: str, name: str, url: str, tex
     if is_code_path(name):
         return []
     # A piece of a web page names its address; an address that holds personal data is not said.
-    return stored.personal(source, name if find_personal(url, stored.settings.patterns) else url, text)
+    return stored.personal(source, name if not url or find_personal(url, stored.settings.patterns) else url, text)
 
 
 def rules_for(pack: Pack, kind: str) -> list[ChunkerRule]:
