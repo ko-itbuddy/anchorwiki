@@ -184,8 +184,12 @@ class _Drawer:
             self._has(database_id(group), schema_id(group, schema), proof)
         for table in self.facts.tables:
             self._table(table)
+        defined = {t.key: t for t in self.facts.tables}
         for shown in self.facts.code_tables:
-            self._code_table(shown)
+            if shown.ref in defined:
+                self._extra_columns(defined[shown.ref], shown)
+            else:
+                self._code_table(shown)
         for ref in self.facts.references:
             self._put("edge", {"src": ref.src, "rel": "references", "dst": ref.dst}, [self._at(ref.place)])
 
@@ -225,6 +229,14 @@ class _Drawer:
             column_id = new_id("column", group, f"{schema}/{name}", column)
             self._node(column_id, "column", f"{name}.{column}", f"Column {name}.{column}: {said}", {"type": UNKNOWN}, proof)
             self._has(node_id, column_id, proof)
+
+    def _extra_columns(self, table: Table, shown: CodeTable) -> None:
+        for column, at in shown.columns.items():
+            proof = [self._evidence(shown.source, at.file, at.line, at.line_end)]
+            node_id = table.column_id(column)
+            summary = f"Column {table.schema}.{table.name}.{column}: 코드에 이름이 있고, 정의에는 없음"
+            self._node(node_id, "column", f"{table.name}.{column}", summary, {"type": UNKNOWN}, proof)
+            self._has(table.id, node_id, proof)
 
     def _column(self, table: Table, column: Column) -> None:
         kinds = {k.kind for k in table.keys for c in k.columns if c.casefold() == column.name.casefold()}
@@ -460,6 +472,10 @@ class _Merge:
         """All of its files were read this time; for the use of a table, also the file of the function
         when the statement is in another one."""
         items, row = self.evidence.get(key, []), self.stored[key][1]
+        # A field attached to a DDL table shares its id prefix, but only rereading code can retire it.
+        if not uses and (row.get("type") == "column" or row.get("rel") == "has"):
+            column = self.stored.get(f"node:{row.get('dst')}") if row.get("rel") == "has" else self.stored[key]
+            uses = bool(column and column[1].get("type") == "column" and attrs_of(column[1]).get("type") == UNKNOWN)
         function = self.stored.get(f"node:{row.get('src') or attrs_of(row).get('from')}") if uses else None
         if function and items and (read := self.read.get(items[0]["source"])) and attrs_of(function[1]).get("path") in read.unread:
             return False

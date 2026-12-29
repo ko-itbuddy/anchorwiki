@@ -277,6 +277,12 @@ class _Relation:
     via: str
 
 
+@dataclass(frozen=True)
+class _EntityTable(NamedTable):
+    # Unannotated fields supplement a resolved definition, never establish a table by themselves.
+    fields: tuple[tuple[str, int, int], ...] = ()
+
+
 class _Inferred(Access):
     heuristic = True
 
@@ -523,11 +529,13 @@ class _Source:
         return TableName(schema, name) if schema is not None else f"{kind.qualname} names its schema with a variable"
 
     def _named_tables(self) -> None:
-        found = []
+        found: list[NamedTable] = []
         for kind in self.types.all():
             table = self.entities.get(kind.full_name)
-            if isinstance(table, TableName) and not self.named[kind.full_name].by_default and self._marked(kind, kind.node, _ENTITY):
-                found.append(NamedTable(table, self.named[kind.full_name], tuple(self._entity_columns(kind))))
+            named_here = kind.full_name in self.inferred or (kind.full_name in self.named and not self.named[kind.full_name].by_default)
+            if isinstance(table, TableName) and named_here and self._marked(kind, kind.node, _ENTITY):
+                found.append(_EntityTable(table, self.named[kind.full_name], tuple(self._entity_columns(kind)),
+                                          fields=tuple(self._field_columns(kind))))
             elif any(self.types.could_be(kind.file, split_generic(p)[0], _QUERYDSL_TABLE, kind) for p in kind.parents()):
                 for item in self._querydsl_table(kind):
                     found.append(item)
@@ -535,6 +543,22 @@ class _Source:
         # With several connections nothing says that two classes mean the same table.
         times = Counter(item.table.name for item in found)
         self.use.named = [item for item in found if not self.connections or times[item.table.name] == 1]
+
+    def _field_columns(self, kind: JavaType) -> Iterator[tuple[str, int, int]]:
+        excluded = _names(_JPA, "Transient Embedded EmbeddedId ElementCollection JoinColumn JoinColumns") | _TO_MANY.keys()
+        for member in kind.members:
+            if member.type != "field_declaration" or self._marked(kind, member, excluded):
+                continue
+            mark = self._marked(kind, member, _COLUMN)
+            if mark is not None and argument(mark, "name") is not None:
+                continue
+            if any(c.type in ("static", "transient") for m in named(member) if m.type == "modifiers" for c in m.children):
+                continue
+            for variable in named(member):
+                if variable.type == "variable_declarator":
+                    name = text(child(variable, "name"))
+                    if name := spring_physical(name) if self.naming == "snake" else name:
+                        yield name, *lines(variable)
 
     def _entity_columns(self, kind: JavaType) -> Iterator[tuple[str, int, int]]:
         for member in kind.members:
