@@ -16,7 +16,7 @@ KO_NAV: tuple[tuple[str, tuple[tuple[str, str], ...]], ...] = (
         ("전체 개요 (README)", "overview.html"),
         ("설치 (AI 플러그인 · 한 줄)", "docs/guide/install.html"),
     )),
-    ("차례대로 따라 하기 (1~5단계)", (
+    ("차례대로 따라 하기 (1-5단계)", (
         ("1. 팀 위키 시작·합류", "docs/guide/start-a-team-kb.html"),
         ("2. 저장소 연결·지도 그리기", "docs/guide/connect-repositories.html"),
         ("3. 빈 곳 채우기", "docs/guide/fill-gaps.html"),
@@ -37,6 +37,7 @@ KO_NAV: tuple[tuple[str, tuple[tuple[str, str], ...]], ...] = (
         ("구조와 저장 원리", "docs/architecture.html"),
         ("대화형 구조 다이어그램", "docs/diagrams/kag-architecture.html"),
         ("자세한 설정·플러그인·커넥터", "docs/reference.html"),
+        ("영향 보고서 형식", "docs/impact-report-format.html"),
         ("묶음 계산 (grouper)", "docs/grouper.html"),
         ("변경 기록 (Changelog)", "CHANGELOG.html"),
     )),
@@ -69,6 +70,7 @@ EN_NAV: tuple[tuple[str, tuple[tuple[str, str], ...]], ...] = (
         ("Architecture (KO)", "docs/architecture.html"),
         ("Interactive diagram (KO)", "docs/diagrams/kag-architecture.html"),
         ("Reference & connectors (KO)", "docs/reference.html"),
+        ("Impact report format (KO)", "docs/impact-report-format.html"),
         ("Changelog", "CHANGELOG.html"),
         ("Contributing guide", "docs/i18n/CONTRIBUTING.en.html"),
     )),

@@ -95,11 +95,14 @@ anc link add rule.refund_api team-docs rule.refund_policy --rel refers_to
 ```
 
 - **Pantalla → API → función → tabla:** rastrea cada salto con archivo, línea y commit (recuperación híbrida / recorrido de grafo estático).
+- **Relaciones directas y puntos de entrada (`1a`)**. Muestra todas las relaciones del primer salto y las pantallas, API y tareas por las que se llega al elemento.
 - **Radio de impacto (`1b`), `CRUD` y `NULL` (`1c`):** grafo de impacto entre repos (radio de explosión) que detecta pantallas, APIs, tareas y colas afectadas y el flujo de valores vacíos.
+- **Informes visuales de impacto**. La skill `impact-report` usa `anc mark_diagram` y `anc mark_screen` para representar mapas de impacto y cambios de pantalla en HTML/SVG. [Formato del informe de impacto (KO)](../impact-report-format.md)
+- **Análisis estático ampliado en v0.9.5**. Abarca Lombok, lambdas y referencias a métodos de Java (`Class::method`), `NamingStrategy` personalizada, `cascade` y `orphanRemoval` de JPA, XML de MyBatis sin interfaz y `SqlSession`, `Facade` de Laravel (`getFacadeAccessor`), `@property` de clases base de Python e inyección de dependencias, y el grupo de BD compartida (`group`) entre fuentes. Las rutas incluyen literales de plantilla `.tsx`, `profiles.group` e `include` de Spring, `export namespace` de Express y `baseURL` por variables de entorno.
 - **Sin adivinanzas y drift SHA-256 (`4b`):** nunca enlaza por parecido de nombre; lo no resuelto queda como `gap`. Si cambia el original, aísla y compara antes y ahora mediante detección de deriva estática sin llamar a ninguna IA.
 - **Enlaces entre wikis (`anc link`):** apunta con `refers_to`/`same_as` mediante `kb.id` sin copiar texto privado; `C20_links` vigila `same`/`changed`/`gone`/`unchecked`. Funciona entre GitHub, GitLab y Git propio (`--as` resuelve nombres duplicados).
 - **Conectores y privacidad:** integra Figma, Confluence y Jira. El programa no envía código fuera; solo las consultas hechas vía agente de IA siguen los términos de ese proveedor.
-- **Clasificador opcional y automatización de palabras clave (Jev / `anc words --auto`, desactivado por defecto):** indexado, consultas, impacto, deriva y comprobaciones funcionan en local sin claves API. `use = "jev"` (`anc words --ask`) y la automatización de solo lectura (`auto_cli = "codex" | "agy"`, `anc words --auto`) solo admiten **wikis públicas (`public`)** por defecto; las privadas personales requieren `allow_private = true` o `allow_kbs` en `keyword-chooser.toml` protegido, y `deny_kbs` bloquea siempre primero ([clasificador Jev, KO](../reference.md#선택형-키워드-분류기-jev)).
+- **Clasificador opcional y automatización de palabras clave (Jev / `anc words --auto`, desactivado por defecto):** indexado, consultas, impacto, deriva y comprobaciones funcionan en local sin claves API. `use = "jev"` (`anc words --ask`) y la automatización de solo lectura (`auto_cli = "codex" | "agy"`, `anc words --auto`) solo admiten **wikis públicas (`public`)** por defecto; las privadas personales requieren `allow_private = true` o `allow_kbs` en `keyword-chooser.toml` protegido, y `deny_kbs` bloquea siempre primero ([clasificador Jev, KO](../reference.md#선택형-키워드-분류기-jev)). Si Jev está habilitado, ejecuta `anc words --jev` antes de llamar al modelo. Con inspección TLS corporativa, configura `ca_file` y verifica la conexión con `anc doctor`.
 - **Filtros por categoría/exclusión, estado en vivo y desinstalación limpia:** filtra `anc query`/`anc answer` con `--category`/`--only`, `--exclude-category` y `--exclude-source`; los hooks muestran el banner `SessionStart` y la duración de `anc`/`kb-*`; `anc self uninstall --dry-run` nunca borra wikis, registros ni datos de GitHub.
 
 ## Pilar 2 · Bucle de automejora que evita noches quemando tokens (`anc log`)
@@ -111,6 +114,8 @@ anc link add rule.refund_api team-docs rule.refund_policy --rel refers_to
 | 1. Omite lecciones pasadas para «ahorrar tokens» | 1. Ejecuta primero `anc log lessons --files <rutas>` |
 | 2. Vuelve a caer en la trampa de la semana pasada | 2. Inyecta **solo las lecciones de estos archivos, completas y literales** |
 | 3. Una noche entera deshaciendo cambios erróneos | 3. Arranca en la dirección correcta desde el primer turno |
+
+**Los hooks de recuperación automática de cuatro CLI** reinsertan las lecciones pertinentes en Claude Code, Codex, Antigravity y Gemini CLI. `SessionStart` las recupera tras compactar o limpiar el contexto, las nuevas peticiones se cotejan por palabras y `PreToolUse` o `BeforeTool` busca lecciones de los archivos antes de editarlos. Los hooks deducen el proyecto del clon actual y muestran hasta **50 lecciones y 24.000 caracteres** por consulta.
 
 ```sh
 anc log learn "Webhook duplicado cobró dos veces" "Validar clave de idempotencia primero" \

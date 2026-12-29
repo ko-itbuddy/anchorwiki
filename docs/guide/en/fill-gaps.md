@@ -29,6 +29,8 @@ In the bookshop example both gaps were filled. Results can differ a little from 
 
 Once these two were decided, the 2 requests from the screen were linked to the server, and 2 server functions were linked to tables. The tool drew the links. The AI only decided which server `/api` is and which schema the DB is.
 
+When a cited code line names a new table in the source or gives an HTTP method and route path, use `--gap GAP_ID` and `--name NAME` with `record.py` to fill the gap with that item. Pair `--gaps-file FILE` with `--dry-run` to validate and count a batch of answers before writing.
+
 ## 2. See the result
 
 ```bash
@@ -76,6 +78,8 @@ When the AI session that wrote an item also records its review, `review.py` and 
 The name of the person who confirmed is not stored. Only the fact that a person confirmed, the reason and the time remain. You can see who did it in the commits of `team-wiki`.
 
 In the following two cases an AI review alone does not confirm the row, so a person's confirmation is required: when two servers can receive the same address equally, and when the chosen server can receive only some of the requests for that address. If the address has a host such as `https://api.example.org`, it is confirmed only if that host is written in the server's settings or a person confirms it.
+
+Pass several row keys to `promote.py`, or use `--all-passed` to promote every eligible row whose latest review passed. `--dry-run` lists eligible and refused rows without writing. If a person refuted a row, the preflight shows the refutation reason before the general review check. Adding parameter signatures preserves existing reviews.
 
 ## How much can you trust it
 

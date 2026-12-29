@@ -89,6 +89,16 @@ ok tables table=2 column=4 references=1 reads=0 creates=0 updates=0 deletes=0 wr
 
 화면의 요청 2개, 서버가 받는 API 2개, 테이블 2개를 찾았습니다. 그런데 이어진 것(`links`)은 0개입니다. 화면 코드에는 `/api`라고만 적혀 있어서, 그 요청이 어느 서버로 가는지 도구가 확신할 수 없기 때문입니다. `reads`는 함수가 테이블을 읽는 연결의 수이고, `creates`·`updates`·`deletes`는 행을 넣고 고치고 지우는 연결의 수입니다. `writes`는 `save`처럼 넣는지 고치는지 코드에 적혀 있지 않은 연결입니다. 어느 DB인지 아직 정해지지 않아 0입니다.
 
+### 서버 여러 개가 DB를 같이 쓸 때
+
+같은 DB를 쓰는 서버 소스에는 각 소스의 `ddl` 설정에서 같은 `group` 값을 지정합니다. 별도 DB는 다른 값으로 구분합니다. 지도는 다른 DB 그룹의 테이블을 연결 후보에서 제외합니다. 설정을 바꾼 뒤에는 `uv run --extra map --extra ddl scripts/ddl.py --kb ../team-wiki/kb --dry-run`으로 재배치 건수를 먼저 확인할 수 있습니다.
+
+### 0.9.5에서 더 읽는 코드와 설정
+
+- Java의 Lombok, 람다, 메서드 참조, 사용자 정의 `NamingStrategy`, JPA의 `cascade`와 `orphanRemoval`, 매퍼 인터페이스 없이 쓰는 MyBatis `SqlSession`, Spring의 `profiles.group`과 `include`
+- Laravel `Facade`, Python 기본 클래스의 `@property`와 의존성 주입
+- `.tsx` 템플릿 리터럴, Express의 `export namespace`, 환경 변수에서 가져오는 `baseURL`
+
 ### 읽지 못하는 프레임워크의 API
 
 AnchorWiki가 직접 읽는 서버 API는 Spring, Laravel, FastAPI, NestJS, Express의 것입니다. Gin, Rails, Flask, Fastify 같은 다른 프레임워크의 API는 [OWASP Noir](https://owasp.org/www-project-noir/)가 설치돼 있으면 그 결과로 채웁니다. 1.6.0으로 시험했습니다. Noir는 직접 설치해야 하고, 없으면 이 API 없이 지도를 그립니다.

@@ -24,7 +24,7 @@ AnchorWiki records what you did, decided, deferred, wait on, and learned—one l
 
 ## Getting Started
 
-The very first entry creates a private KB named `work` at `~/anchorwiki/work` automatically (owner-only permissions on macOS/Linux). To pick a custom folder or name, run `anc log init --kb <dir> --name <name>` in your terminal and answer `y`. The first log is the default one. When there is a default log, this command only takes your yes for a log in that folder and leaves the default as it is: the yes is kept for each log, and lines go into that one only with `--kb`. `--as-default` moves the default, and from then on the lines of all projects go there. Note that `anc log index`, `add` and `learn` append `^k3f9`-style IDs to the end of lines without one—if another program also reads those Markdown files, run against a copy. When more than half of the lines of an existing log have no ID, the first `anc log index` stops after printing the affected file and line counts until you pass `--write-ids`. Until then `add` and `learn` write their line into the file and say that it is not found yet.
+The very first entry creates a private KB named `work` at `~/anchorwiki/work` automatically (owner-only permissions on macOS/Linux). To pick a custom folder or name, run `anc log init --kb <dir> --name <name>` in your terminal and answer `y`. The first log is the default one. When there is a default log, this command only takes your yes for a log in that folder and leaves the default as it is: the yes is kept for each log, and lines go into that one only with `--kb`. `--as-default` moves the default, and from then on the lines of all projects go there. `add` and `learn` give each new line an ID such as `^k3f9` and leave existing unnumbered lines written by other tools alone. Run `anc log index --write-ids` to add IDs to those lines and make them searchable. This command changes the existing Markdown files.
 
 ```sh
 anc log add done "[shop] Fix refund window calculation (result: 12 tests pass)"
@@ -107,7 +107,7 @@ anc log lessons --never-shown    # those that nobody has seen on this computer
 anc log lessons --clusters
 ```
 
-- The first line counts: how many of all lessons fit, how many are shown and how many were overruled by a newer one. Up to 12 lessons or 6,000 letters are shown; beyond that no lesson is cut, and the line names the `--limit` that shows the rest.
+- The first line reports how many lessons match, how many are shown, and how many a newer lesson overruled. Each page shows up to 50 lessons or 24,000 letters. It keeps each lesson whole and gives the `--limit` for seeing the rest.
 - `0 of 5 lessons` is the result of a search by words and names of files, no proof that there is none. It also says what each of your words finds alone.
 - A line that begins with `NOT read` names a file of lessons, or lines in it, that could not be read: those lessons are not in the answer.
 - Which lessons were shown is noted for 90 days in `~/.cache/kag-harness/lessons/shown.tsv`, with the day and the id and none of their words.
@@ -124,6 +124,14 @@ anc log lessons --clusters
 - Keep the work for one company apart: `anc log apart add ~/office --kb ~/office/log --name office`. Below `~/office`, and in worktrees of clones that lie there, every `anc log` command uses that log. No other log takes a file or a path from there (exit code `4`), and from other folders nothing of it is seen, not even a count. Your lessons for every project can still be read there. Sharing a lesson out of it always asks a person, and so does `anc log apart remove ~/office`. What somebody writes in plain words without a path is not noticed: put names that must not get out into `patterns` of `[personal_data]` in the `kb.toml` of your own log.
 - Collect your own Git commits without network access via `anc log collect --since 2026-12-14 --write`.
 - Share one clean lesson into a private, trusted team wiki (`packs/work-log`) via `anc log share l2x6 --to @team-lessons`.
+
+### When hooks recall lessons
+
+Lesson hooks run in Claude Code, Codex CLI, Antigravity, and Gemini CLI.
+
+- After compaction or clear, `SessionStart` resets the session's `shown.tsv` and prompts the agent to reload lessons.
+- Prompt hooks show matching project and shared lessons verbatim. Inside a clone, they select the current project as the `--project` scope.
+- `PreToolUse` / `BeforeTool` recalls file-scoped lessons before reads or edits. The hook respects `ApartLog` isolation and skips `shown.tsv` if it is a symbolic link.
 
 ## Asking and Weekly Reports
 

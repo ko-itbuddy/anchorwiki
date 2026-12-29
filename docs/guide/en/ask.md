@@ -61,7 +61,7 @@ Read the result like this. The section names are printed in Korean.
 | Section | Content |
 |---|---|
 | `1. 핵심 결과` (key results) | How many pieces of evidence were found |
-| `1a. 물은 이름의 관계` (relations of the name) | Appears only when the question has the exact name of a table or function. Every direct relation of it, one on a line, none left out |
+| `1a. 물은 이름의 관계` (relations of the name) | Appears when the question has the exact name of a table or function. Lists all first-hop direct relations and shows incoming entry points by screen, API, and job |
 | `1b. 지우거나 바꾸면 깨질 수 있는 곳` (what may break) | Follows links across any number of steps to list every screen, API, schedule and queue that removing or changing the item can reach |
 | `1c. 값이 비면` (if the value is empty) | Only when you ask about an empty value and give the exact name of the column. See "Ask what becomes of an empty value" below |
 | `2. 근거 명세표` (evidence table) | For each piece of evidence, how far it can be trusted, file and line number, commit |
@@ -85,6 +85,10 @@ When you ask with an exact name, you can rely on the number of relations.
   - A link that review refuted is not followed. Rules, tickets and documents stand in `1a` only.
 - `30개 중 28개, 2개는 원본이 바뀜` means that 28 of 30 hold now and that the original of 2 has changed. `--include-stale` lists those too, marked.
 - If the name is an everyday word such as `order`, add its type (`the order table`) or ask with the name alone.
+
+When documents were not stored in full, the answer reports how many. It counts distinct documents even when their names are masked or a filename rule excluded them. The answer also shows the warning from the first copy of a legacy database.
+
+Ask the `impact-report` skill for an impact map and a before/after screen report. `mark_diagram.py` and `mark_screen.py` render the report data as HTML. [Impact report format](../../impact-report-format.md)
 
 ## Ask what becomes of an empty value
 
