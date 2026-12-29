@@ -329,7 +329,7 @@ def _plan(args: argparse.Namespace) -> int:
 def _schedule(args: argparse.Namespace) -> int:
     kb_abs = (
         str(PureWindowsPath(args.kb))
-        if shell_words.on_windows and os.name != "nt" and PureWindowsPath(args.kb).is_absolute()
+        if shell_words.on_windows and not isinstance(Path(args.kb), PureWindowsPath) and PureWindowsPath(args.kb).is_absolute()
         else str(Path(args.kb).resolve())
     )
     if args.every_minutes < 1:
