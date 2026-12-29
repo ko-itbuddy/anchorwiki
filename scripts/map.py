@@ -635,6 +635,7 @@ def draw_into_kb(
             lambda pinned: CommitSourceTree(vcs, pinned), make_readers(servers),
             kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir), only=only,
             fallback_ok=ctx.cfg.fallback_ok, servers=servers, pinned=pinned_versions(),
+            source_bindings=ctx.cfg.source_bindings,
             callers=make_callers(servers), full=full, dry_run=dry_run,
             readings=readings, leave=leave, scan=ImportScan(), program=find_noir(),
         )

@@ -128,6 +128,7 @@ def _source_config(src: Source, bindings: dict[str, Binding]) -> SourceConfig:
 def plan_map(
     rows: Rows, pack: Pack, vcs: VersionControl, fs: WorkspaceFS, kb_dir: str, only: Sequence[str] = (),
     leave: Mapping[str, str] | None = None,
+    source_bindings: Mapping[str, Mapping[str, Binding]] | None = None,
 ) -> MapPlan:
     """The code sources to read, each at one commit, and the bindings stored in the KB.
 
@@ -154,6 +155,13 @@ def plan_map(
         bindings.setdefault(client, {})[base] = Binding(str(attrs["server"]), str(attrs.get("prefix") or ""))
         if node["confidence"] == "confirmed":
             reviewed.add((client, base))
+
+    for client, entries in (source_bindings or {}).items():
+        for base, binding in entries.items():
+            previous = bindings.setdefault(client, {}).get(base)
+            if previous != binding:
+                reviewed.discard((client, base))
+            bindings[client][base] = binding
 
     wanted, queue = set(only), list(only)
     while queue:
@@ -849,6 +857,7 @@ def draw_map(
     leave: Mapping[str, str] | None = None,
     scan: LibraryScan | None = None,
     program: RouteProgram | None = None,
+    source_bindings: Mapping[str, Mapping[str, Binding]] | None = None,
 ) -> DrawOutcome:
     """Read the sources and store their map. What is stored already and would come out the same is
     not read again: a source's calls, and everything when no source of the run changed (`full` reads all).
@@ -856,7 +865,7 @@ def draw_map(
     with codec.look(dump_dir) as look:
         rows = look.everything()
     try:
-        plan = plan_map(rows, pack, vcs, fs, kb_dir, only, leave)
+        plan = plan_map(rows, pack, vcs, fs, kb_dir, only, leave, source_bindings)
     except ValueError as exc:
         return DrawOutcome(MapOutcome(ok=False, errors=(str(exc),)))
     trees = {name: vcs.blob_sha(src, commit, "") for name, (src, commit) in plan.sources.items()}

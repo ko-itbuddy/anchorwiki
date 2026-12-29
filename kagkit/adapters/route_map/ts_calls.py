@@ -26,6 +26,7 @@ from kagkit.adapters.route_map.ts_values import (
     Unreadable,
     Value,
     assemble,
+    environment_base,
     clean_base,
     is_baseish,
     lit,
@@ -1257,11 +1258,13 @@ def _finish(project: Project, repo: str, request: Request) -> Call | Gap:
             bases = set(project.default_bases)
             base = bases.pop() if len(bases) == 1 else OPAQUE
         interceptor = project.interceptor if client.kind == "angular" else None
-        front, path = assemble(request.url, base, interceptor)
+        env = environment_base(base) if client.kind == "axios" else ""
+        front, path = assemble(request.url, base, interceptor, env)
     except Unreadable as error:
         return Gap("call", error.reason, *where, verb, "", error.detail, line_end=line_end,
                    function=function, function_lines=function_lines)
-    return Call(*where, verb, path, front, function, request.via, line_end, function_lines)
+    return Call(*where, verb, path, front, function, request.via, line_end, function_lines,
+                env_base=bool(env and front == env))
 
 
 def _unknown_client(project: Project, repo: str, call: Ref, result: ReadResult) -> None:
@@ -1303,7 +1306,7 @@ def _unknown_client(project: Project, repo: str, call: Ref, result: ReadResult) 
 
 class TsCallReader:
     name = "ts-calls"
-    version = f"11+{grammar_version('tree-sitter-typescript')}+{grammar_version('tree-sitter-html')}"
+    version = f"12+{grammar_version('tree-sitter-typescript')}+{grammar_version('tree-sitter-html')}"
     side = "call"
     servers: tuple[str, ...] = ("typescript",)
 

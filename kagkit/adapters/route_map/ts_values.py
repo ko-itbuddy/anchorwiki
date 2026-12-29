@@ -14,6 +14,7 @@ A value is a tuple of parts:
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from string import ascii_uppercase, digits
 from urllib.parse import urlsplit
@@ -173,7 +174,23 @@ def _shapes(parts: list, fn: object) -> bool:
     return False
 
 
-def _client_base(base: Value) -> str:
+_ENV_NAME = re.compile(r"(?:process[.]env|import[.]meta[.]env)[.][A-Za-z_$][\w$]*", re.ASCII)
+
+
+def environment_base(base: Value | None) -> str:
+    """Stable key for an Axios base assembled from environment names and source literals."""
+    parts = _merged(settle(base)) if base else []
+    env = [p for p in parts if p[0] == "name" and _ENV_NAME.fullmatch(p[1])]
+    if not env or any(p[0] != "lit" and p not in env for p in parts):
+        return ""
+    if len(parts) == 1:
+        return env[0][1]
+    return "".join(p[1] if p[0] == "lit" else "${" + p[1] + "}" for p in parts)
+
+
+def _client_base(base: Value, env: str) -> str:
+    if env:
+        return env
     parts = _merged(settle(base))
     if len(parts) == 1 and parts[0][0] in ("lit", "base"):
         text = parts[0][1]
@@ -235,7 +252,7 @@ def _segments(parts: list) -> Path:
     return tuple(found)
 
 
-def assemble(url: Value, base: Value | None, interceptor: Interceptor | None) -> tuple[str, Path]:
+def assemble(url: Value, base: Value | None, interceptor: Interceptor | None, env: str = "") -> tuple[str, Path]:
     """(base, path segments) of one request, or `Unreadable` with the reason."""
     parts = _merged(settle(url))
     if not any(p[0] in ("lit", "base", "name") for p in parts):
@@ -262,7 +279,7 @@ def assemble(url: Value, base: Value | None, interceptor: Interceptor | None) ->
             raise Unreadable("interceptor_conflict", "interceptor")
     if not front:
         if base is not None:
-            front = _client_base(base)
+            front = _client_base(base, env)
         elif rooted:
             front = SAME_ORIGIN
         elif head[0] == "lit":
