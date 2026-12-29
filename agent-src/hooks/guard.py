@@ -922,6 +922,15 @@ def main(argv: list[str] | None = None) -> int:
             note_start(agent, data)
         except Exception:  # noqa: BLE001
             pass
+        try:
+            from lesson_support import tool_context
+
+            if context := tool_context(agent, data, tool_name, tool_input, folder):
+                sys.stdout.write(context + "\n")
+                sys.stdout.flush()
+                return 0
+        except Exception:  # noqa: BLE001
+            pass
         return _emit(agent, "allow")
     except bounds.Late:
         return _emit(agent, "deny", _TOO_LATE)

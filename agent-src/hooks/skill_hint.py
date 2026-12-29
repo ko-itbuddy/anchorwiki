@@ -1,8 +1,8 @@
-"""Prompt hook for Claude Code, Codex CLI and Gemini CLI: name the skill that fits the user's words.
+"""Prompt hook for Claude Code, Codex CLI, Gemini CLI and Antigravity: name the skill that fits the user's words.
 
 Reads the hook JSON on stdin, looks the prompt up in `agent-src/triggers.toml` and prints one
 line of context naming at most one skill. A second line, only when the log skill is available, says that
-the message looks like a correction, so that a lesson is stored at once; the hook itself writes nothing.
+the message looks like a correction, so that a lesson is stored at once. Matching lessons are shown once per conversation.
 It never blocks: any failure ends in exit 0 and no output.
 `scripts/project.py` registers it for each of them, in the clone and in the plugin (`--plugin`).
 """
@@ -120,6 +120,7 @@ def render(
     corrects: bool = False,
     user_lines: list[str] | None = None,
     clone_skill: str | None = None,
+    lessons: str = "",
 ) -> str:
     whose = " of the plugin anchorwiki" if plugin else ""
     hints = [f"AnchorWiki: if this message is about the knowledge base or its sources, use the `{skill}` skill{whose}."] if skill else []
@@ -129,6 +130,8 @@ def render(
         )
     if corrects:
         hints.append(f"AnchorWiki: if this message corrects your work, store the lesson now, unasked: `log` skill{whose}, \"Learn at once\".")
+    if lessons:
+        hints.append(lessons)
     message = "\n".join(hints)
     if agent == "agy":
         step: dict[str, object] = {"systemMessage": message}
@@ -151,6 +154,21 @@ def _pop_agy_activity(data: dict[str, object]) -> list[str]:
         return []
 
 
+def _prompt_lessons(prompt: str, data: dict[str, object], folder: str) -> str:
+    before = sys.dont_write_bytecode
+    sys.path.insert(0, str(AGENT_SRC / "hooks"))
+    try:
+        sys.dont_write_bytecode = True
+        from lesson_support import lesson_use_case, session_id
+
+        return lesson_use_case().lessons_for_prompt(prompt, folder, session_id(data))
+    except Exception:  # noqa: BLE001
+        return ""
+    finally:
+        sys.dont_write_bytecode = before
+        sys.path.pop(0)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Name the skill that fits a prompt.")
     parser.add_argument("--agent", choices=list(EVENTS), default="claude")
@@ -161,7 +179,8 @@ def main(argv: list[str] | None = None) -> int:
         data = json.loads(sys.stdin.buffer.read().decode("utf-8"))
         if not isinstance(data, dict):
             return 0
-        if args.plugin and in_a_clone(str(data.get("cwd") or args.folder or Path.cwd())):
+        session_folder = str(data.get("cwd") or args.folder or Path.cwd())
+        if args.plugin and in_a_clone(session_folder):
             return 0
         if args.agent == "agy":
             activity_lines = _pop_agy_activity(data)
@@ -186,8 +205,10 @@ def main(argv: list[str] | None = None) -> int:
             if skill is None and (AGENT_SRC / "contributor").is_dir():
                 clone_skill = pick_clone_skill(prompt, skills_dir)
         corrects = log_ok and looks_like_a_correction(prompt) and not any(fnmatch("log", pattern) for pattern in disabled)
-        if skill or clone_skill or corrects or activity_lines:
-            sys.stdout.buffer.write((render(args.agent, skill, args.plugin, corrects, activity_lines, clone_skill) + "\n").encode("utf-8"))
+        lessons = _prompt_lessons(prompt, data, session_folder)
+        if skill or clone_skill or corrects or activity_lines or lessons:
+            output = render(args.agent, skill, args.plugin, corrects, activity_lines, clone_skill, lessons)
+            sys.stdout.buffer.write((output + "\n").encode("utf-8"))
     except Exception:  # noqa: BLE001 - a hint must never stop the user's message
         return 0
     return 0

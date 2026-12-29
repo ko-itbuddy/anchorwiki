@@ -1,8 +1,7 @@
 """SessionStart hook for Claude Code, Codex CLI, Gemini CLI and Antigravity.
 
-Read-only, zero subprocesses, zero network, zero disk writes, fail-open exit 0.
-Each notice is its own helper function so lesson retrieval can add one part to
-`collect_parts` without changing the shell wiring or other notices.
+Notices are read-only. Compact and clear reset this conversation's local lesson history.
+No subprocess or network calls, and all failures leave the session open.
 """
 
 from __future__ import annotations
@@ -339,6 +338,28 @@ def ready_banner(
             sys.path.remove(added)
 
 
+def _recover_lessons(
+    data: Mapping[str, object], folder: str, home: Path | None = None, env: Mapping[str, str] | None = None,
+    *, reset: bool = False,
+) -> str:
+    before = sys.dont_write_bytecode
+    sys.path.insert(0, str(AGENT_SRC / "hooks"))
+    try:
+        sys.dont_write_bytecode = True
+        from lesson_support import lesson_use_case, session_id
+
+        use_case = lesson_use_case()
+        if reset:
+            use_case.clear_session_shown(session_id(data))
+            return ""
+        return use_case.compact_recovery_notice(folder, home=str(home) if home is not None else None, env=env)
+    except Exception:  # noqa: BLE001
+        return ""
+    finally:
+        sys.dont_write_bytecode = before
+        sys.path.pop(0)
+
+
 def collect_parts(
     root: Path,
     data: Mapping[str, object],
@@ -348,7 +369,7 @@ def collect_parts(
     home: Path | None = None,
     env: Mapping[str, str] | None = None,
 ) -> list[str]:
-    """Assemble all SessionStart notices; future parts (such as lesson retrieval) append one call here."""
+    """Assemble SessionStart notices without creating or changing files."""
     resolved_home = home if home is not None else Path.home()
     resolved_env = env if env is not None else os.environ
     parts = [
@@ -357,6 +378,8 @@ def collect_parts(
         wikis_of_this_computer(data, resolved_env),
         maintainer_notice(root, data, plugin=plugin, agent=agent),
     ]
+    if data.get("source") in ("compact", "clear"):
+        parts.append(_recover_lessons(data, str(data.get("cwd") or Path.cwd()), resolved_home, resolved_env))
     return [part for part in parts if part]
 
 
@@ -380,7 +403,7 @@ def render(agent: str, parts: Sequence[str], banner: str = "") -> str:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Emit read-only AnchorWiki SessionStart notices.")
+    parser = argparse.ArgumentParser(description="Emit AnchorWiki SessionStart notices.")
     parser.add_argument("--agent", choices=list(EVENTS), default="claude")
     parser.add_argument("--plugin", action="store_true", help="started by the plugin, for a session in any folder")
     parser.add_argument("--folder", default="", help="where that session is, when the message does not say it")
@@ -390,8 +413,12 @@ def main(argv: list[str] | None = None) -> int:
         data = json.loads(raw.decode("utf-8")) if raw.strip() else {}
         if not isinstance(data, dict):
             return 0
-        if args.plugin and in_a_clone(str(data.get("cwd") or args.folder or Path.cwd())):
+        folder = str(data.get("cwd") or args.folder or Path.cwd())
+        if args.plugin and in_a_clone(folder):
             return 0
+        if data.get("source") in ("compact", "clear"):
+            _recover_lessons(data, folder, reset=True)
+            data = {**data, "cwd": folder}
         parts = collect_parts(PLUGIN_ROOT, data, plugin=args.plugin, agent=args.agent)
         banner = ready_banner(PLUGIN_ROOT, data)
         if parts or banner:
