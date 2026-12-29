@@ -9,6 +9,8 @@ from contextlib import redirect_stdout
 from io import StringIO
 from pathlib import Path
 
+import tests  # noqa: F401
+
 from scripts import mark_diagram, mark_screen
 
 

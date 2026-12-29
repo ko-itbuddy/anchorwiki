@@ -8,6 +8,8 @@ from io import StringIO
 from types import SimpleNamespace
 from unittest.mock import patch
 
+import tests  # noqa: F401
+
 from kagkit.domain.model import Rows
 from scripts import promote
 

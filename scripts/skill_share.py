@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import re
 import shutil
 import subprocess
 import sys
@@ -122,7 +121,10 @@ def repo_stamp(root: Path) -> RepoStamp:
     if not (root / ".git").exists():
         return RepoStamp("", "", "", __version__, False)
     origin = git("remote", "get-url", "origin").split("?", 1)[0].split("#", 1)[0]
-    origin = re.sub(r"^([a-zA-Z0-9+.-]+://)[^/]*@", r"\1", origin)
+    scheme, marker, rest = origin.partition("://")
+    if marker:
+        host, slash, path = rest.partition("/")
+        origin = f"{scheme}://{host.rpartition('@')[2]}{slash}{path}"
     return RepoStamp(origin, git("branch", "--show-current"), git("rev-parse", "--verify", "HEAD"),
                      __version__, bool(git("status", "--porcelain")))
 
@@ -144,7 +146,7 @@ def _provenance(root: Path, args: argparse.Namespace) -> int:
             if isinstance(projection, CloneProjection):
                 projection.include_maintainer = True
     plugins = ((f"{tool}@{version}#{index}", LocalFS(path))
-               for index, (tool, path, version) in enumerate(installed_plugins()) if path.resolve() != root.resolve())
+               for index, (tool, path, version) in enumerate(installed_plugins()) if path.resolve() != root.resolve()) if args.plugins else ()
     result = inspect_provenance(store, projections, repo_stamp(root), parse_models_toml_text, plugins,
                                 stamp=args.stamp, strict_stamp=args.strict_stamp)
     history = store.history() if args.history else []
@@ -188,6 +190,7 @@ def main(argv: list[str] | None = None) -> int:
     provenance.add_argument("--strict-stamp", action="store_true", help="Require the current repository and model stamp")
     provenance.add_argument("--stamp", action="store_true", help="Record this checkout if all active skills match")
     provenance.add_argument("--history", action="store_true", help="Include transitions recorded for this checkout")
+    provenance.add_argument("--plugins", action="store_true", help="Also check installed plugins")
     args = parser.parse_args(argv)
     if args.cmd == "provenance":
         try:
