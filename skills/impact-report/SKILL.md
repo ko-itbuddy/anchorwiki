@@ -1,6 +1,6 @@
 ---
 name: impact-report
-description: Map code, data, screen, and review impacts with cited evidence.
+description: Map code, data, and screen impacts with cited evidence. "impact report".
 ---
 
 **`anc` below is short for `sh "<folder of this SKILL.md>/../../scripts/anc"`**, on Windows for `& "<folder of this SKILL.md>\..\..\scripts\anc.cmd"`. Write the whole path out each time; it works from every folder, so stay where you are. Give the whole path to an agent that you start, too.

@@ -70,6 +70,18 @@ class TestImpactReport(unittest.TestCase):
             mark_screen.main(["--help"])
         self.assertEqual(caught.exception.code, 0)
 
+    def test_cli_masks_secret_tokens_in_html_output(self) -> None:
+        import json
+        token = "sk-" + "A" * 24
+        with tempfile.TemporaryDirectory() as folder:
+            base = Path(folder)
+            src = base / "diagram.json"
+            out = base / "diagram.html"
+            src.write_text(json.dumps({"title": f"leak {token}", "items": [{"id": "a", "kind": "code", "what": token}]}), encoding="utf-8")
+            self.assertEqual(mark_diagram.main([str(src), str(out)]), 0)
+            written = out.read_text(encoding="utf-8")
+            self.assertNotIn(token, written)
+
 
 if __name__ == "__main__":
     unittest.main()

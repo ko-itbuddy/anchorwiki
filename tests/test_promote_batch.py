@@ -54,7 +54,8 @@ def _node_rows() -> Rows:
 class TestPromoteBatch(unittest.TestCase):
     def _run(self, context: SimpleNamespace, args: list[str], gate: list[str]) -> tuple[int, str]:
         output = StringIO()
-        with patch.object(promote, "load_kb_context", return_value=context), \
+        with patch("scripts._wiring.kb_or_exit", return_value="kb"), \
+             patch.object(promote, "load_kb_context", return_value=context), \
              patch.object(promote, "named_row", side_effect=lambda _ctx, key, *_a, **_k: key), \
              patch.object(promote, "_preflight", side_effect=lambda _ctx, key: [] if key not in gate else ["review gate"]), \
              redirect_stdout(output):
@@ -63,7 +64,8 @@ class TestPromoteBatch(unittest.TestCase):
 
     def test_multiple_keys_reach_promotion(self) -> None:
         context = _context(Rows.empty())
-        with patch.object(promote, "load_kb_context", return_value=context), \
+        with patch("scripts._wiring.kb_or_exit", return_value="kb"), \
+             patch.object(promote, "load_kb_context", return_value=context), \
              patch.object(promote, "named_row", side_effect=lambda _ctx, key, *_a, **_k: key), \
              patch.object(promote, "_preflight", return_value=[]), \
              patch.object(promote, "promote_row", return_value=SimpleNamespace(ok=True)) as write, \
@@ -73,7 +75,8 @@ class TestPromoteBatch(unittest.TestCase):
 
     def test_all_passed_selects_unpromoted_pass_rows(self) -> None:
         context = _context(_node_rows())
-        with patch.object(promote, "load_kb_context", return_value=context), \
+        with patch("scripts._wiring.kb_or_exit", return_value="kb"), \
+             patch.object(promote, "load_kb_context", return_value=context), \
              patch.object(promote, "latest_verdicts", return_value={"node:a": {"verdict": "pass"}}), \
              patch.object(promote, "_preflight", return_value=[]), \
              patch.object(promote, "promote_row", return_value=SimpleNamespace(ok=True)), \
@@ -82,7 +85,8 @@ class TestPromoteBatch(unittest.TestCase):
 
     def test_dry_run_has_no_writes(self) -> None:
         context = _context(Rows.empty())
-        with patch.object(promote, "load_kb_context", return_value=context), \
+        with patch("scripts._wiring.kb_or_exit", return_value="kb"), \
+             patch.object(promote, "load_kb_context", return_value=context), \
              patch.object(promote, "named_row", side_effect=lambda _ctx, key, *_a, **_k: key), \
              patch.object(promote, "_preflight", return_value=[]), \
              patch.object(promote, "promote_row") as write, redirect_stdout(StringIO()) as output:
@@ -111,6 +115,7 @@ class TestOps507Regressions(unittest.TestCase):
         ev_row = {
             "row_key": f"node:{old_id}", "seq": 1, "source": "api", "kind": "code",
             "locator_json": canonical_json({"path": "src/Pay.java", "line": 10, "line_end": 14, "symbol": "Pay.apply"}),
+            "anchor_json": "{}",
             "excerpt": "void apply(String id)", "content_sha256": "abc", "retrieved_at": "2026-12-29T00:00:00Z",
         }
         old_sha = compute_row_sha256("node", node_row, [ev_row])

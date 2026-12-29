@@ -69,6 +69,7 @@ class JevGate(unittest.TestCase):
         self.enabled = self.enterContext(patch.object(words, "jev_enabled", return_value=True))
         self.service = self.enterContext(patch.object(words, "jev_of_this_user", return_value=(self.chooser, "")))
         self.enterContext(patch.object(words, "_jev_scope", return_value=((), (), "")))
+        self.enterContext(patch("scripts._wiring.kb_or_exit", return_value="."))
         self.enterContext(patch.object(words, "load_kb_context", return_value=self.ctx))
 
     def command(self, *args: str) -> tuple[int, str, str]:

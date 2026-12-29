@@ -39,7 +39,7 @@ WRITES = {
 }
 WRITES_NO_ROWS = {
     "anc", "answer", "ask", "auto_commit", "build", "cache", "check", "clone", "collab", "connect", "default", "design_unit", "doctor", "eval", "fetch", "install",
-    "lsp", "open_ai", "own_reader", "pack", "peers", "project", "push_check", "query", "reader", "release_notes", "search_originals", "security_audit", "self", "show_times",
+    "lsp", "mark_diagram", "mark_screen", "open_ai", "own_reader", "pack", "peers", "project", "push_check", "query", "reader", "release_notes", "search_originals", "security_audit", "self", "show_times",
     "skill_share", "trust",
 }
 

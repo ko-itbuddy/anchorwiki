@@ -9,9 +9,16 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from scripts._python import stop_if_too_old
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from scripts._python import stop_if_too_old  # noqa: E402
 
 stop_if_too_old("mark_diagram")
+
+from kagkit.domain.redaction import mask_output  # noqa: E402
+from scripts._output import plain_output  # noqa: E402
 
 KINDS = ("code", "hit", "data", "wait", "none")
 COLORS = {"code": "#ff1fa8", "hit": "#0a7cff", "data": "#ff8a00", "wait": "#7a3ff2", "none": "#7a828b"}
@@ -99,6 +106,7 @@ def render(data: dict[str, Any], marks: dict[str, Any] | None = None) -> str:
 <script>document.querySelectorAll('button[data-kind]').forEach(b=>b.onclick=()=>{{b.setAttribute('aria-pressed',b.getAttribute('aria-pressed')!=='true');document.querySelectorAll('.k-'+b.dataset.kind).forEach(n=>n.classList.toggle('off',b.getAttribute('aria-pressed')!=='true'))}});</script></html>'''
 
 
+@plain_output()
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("architecture", help="unified JSON or architecture.json")
@@ -116,7 +124,7 @@ def main(argv: list[str] | None = None) -> int:
             marks = _load(marks_path)
         else:
             parser.error("use architecture.json [marks.json] OUT.html")
-        Path(output).write_text(render(data, marks), encoding="utf-8")
+        Path(output).write_text(mask_output(render(data, marks)), encoding="utf-8")
     except (OSError, ValueError, KeyError, TypeError) as exc:
         print(f"FAIL mark_diagram {exc}", file=sys.stderr)
         return 1

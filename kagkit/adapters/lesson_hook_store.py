@@ -16,6 +16,7 @@ from kagkit.adapters.fs import LocalFS
 from kagkit.adapters.lesson_folder import LessonFolder
 from kagkit.adapters.lesson_places import files_for, read_lesson_places
 from kagkit.adapters.lessons_shown import clear_session_shown as _clear_shown, note_shown, shown_lately
+from kagkit.adapters.own_log import read_own_log
 from kagkit.adapters.system.any_link import is_link
 from kagkit.adapters.vcs.trust import only_mine
 from kagkit.domain.lesson_files import Lesson, read_lessons
@@ -26,23 +27,37 @@ _CACHE_FORM = 1
 _LESSON_FIELDS = {field.name: field.type for field in fields(Lesson)}
 _SCALAR_TYPES = {"str": str, "int": int, "bool": bool}
 
-def _places(cwd: str, home: Path | None = None, env: Mapping[str, str] | None = None) -> list[ListedFiles]:
-    listed = read_lesson_places(home=home, env=env)
-    return files_for(listed, Path(cwd)) if listed else []
+def _places(
+    cwd: str, home: Path | None = None, env: Mapping[str, str] | None = None,
+) -> tuple[str, list[ListedFiles]]:
+    folder = Path(cwd)
+    try:
+        apart = read_own_log(home=home, env=env).apart_at(folder)
+    except ValueError:
+        return "", []  # corrupt work-log.toml fails closed so main log never touches an apart folder
+    listed = read_lesson_places(apart.name if apart else "", home=home, env=env)
+    return (listed.kb, files_for(listed, folder)) if listed else ("", [])
 
 
-def _original_files(places: Sequence[ListedFiles]) -> Iterator[tuple[ListedFiles, Path]]:
+def _original_files(
+    kb: str, places: Sequence[ListedFiles], *, home: Path | None = None, env: Mapping[str, str] | None = None,
+) -> Iterator[tuple[ListedFiles, Path]]:
+    guard = LessonFolder(Path(kb)) if kb else None
     for entry in places:
-        place = Path(entry.place)
         try:
+            if not isinstance(entry.place, str):
+                continue
+            place = Path(entry.place)
             if not place.is_absolute() or is_link(place):
+                continue
+            if guard is not None and guard.why_closed(place, home=home, env=env):
                 continue
             for name in LessonFolder.names_at(place):
                 file = place / name if place.is_dir() else place
                 if not is_link(file) and file.is_file():
                     only_open(str(file), str(file.resolve()))
                     yield entry, file
-        except (OSError, ValueError):
+        except (OSError, ValueError, TypeError):
             continue
 
 
@@ -105,14 +120,14 @@ def _save_cache(file: Path, entries: dict[str, object]) -> None:
 
 
 def _lessons(cwd: str) -> list[Lesson]:
-    places = _places(cwd)
+    kb, places = _places(cwd)
     if not places:
         return []
     cache_file = default_cache_dir() / "lessons" / "index-cache.json"
     cache = _cache_records(cache_file)
     refreshed: dict[str, object] = {}
     lessons: list[Lesson] = []
-    for entry, file in _original_files(places):
+    for entry, file in _original_files(kb, places):
         path = str(file)
         try:
             stamp = _file_stamp(file)
@@ -145,7 +160,9 @@ def _shell_paths(text: str) -> Iterator[str]:
 
 class LocalLessonHookStore:
     def original_files(self, cwd: str, home: str | None, env: Mapping[str, str] | None) -> Iterator[str]:
-        yield from (str(file) for _, file in _original_files(_places(cwd, Path(home) if home else None, env)))
+        home_path = Path(home) if home else None
+        kb, places = _places(cwd, home_path, env)
+        yield from (str(file) for _, file in _original_files(kb, places, home=home_path, env=env))
 
     def read(self, cwd: str) -> Sequence[Lesson]:
         return _lessons(cwd)

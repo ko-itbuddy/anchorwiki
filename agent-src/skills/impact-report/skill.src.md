@@ -1,6 +1,6 @@
 ---
 name: impact-report
-description: Map code, data, screen, and review impacts with cited evidence.
+description: Map code, data, and screen impacts with cited evidence. "impact report".
 ---
 
 # Impact report

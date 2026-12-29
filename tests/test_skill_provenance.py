@@ -94,7 +94,7 @@ class TestSkillProvenance(unittest.TestCase):
         plugin.list_projected_skill_files.return_value = ["skills/map/SKILL.md"]
         plugin.read_projected_files.return_value = {"skills/map/SKILL.md": "map"}
         with mock.patch.object(skill_share, "installed_plugins", return_value=[("cli", Path("plugin"), "1")]), mock.patch.object(
-            skill_share, "LocalFS", side_effect=[self.fs, plugin]
+            skill_share, "LocalFS", side_effect=[self.fs, self.fs, plugin]
         ):
             self.assertTrue(self.report()["ok"])
             report = self.report("--plugins", code=1)

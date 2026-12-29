@@ -49,7 +49,7 @@ class TestSharedDatabaseGroups(unittest.TestCase):
         self.assertIn("add_source.py --settings", notice)
 
     def test_entity_only_source_uses_group_identity(self) -> None:
-        use = JavaTableReader().read({"Item.java": '@Entity @Table(name="item") public class Item { private Long id; }'})
+        use = JavaTableReader().read({"Item.java": 'import jakarta.persistence.*; @Entity @Table(name="item") public class Item { private Long id; }'})
         local = own_tables("api", use.named, (), group="shared", default_schema="shop")
         self.assertEqual(set(local.shown), {("shared", "shop", "item")})
 

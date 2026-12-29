@@ -1356,6 +1356,41 @@ def answer(agent: str, why: str | None) -> str:
         "hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": f"AnchorWiki: {why}"}}, ensure_ascii=False)
 
 
+def _allow_with_advisory(agent: str, text: str, folder: str, fallback: bytes = b"") -> int:
+    parsed: Any = {}
+    try:
+        from activity import note_start
+
+        parsed = json.loads(text)
+        if isinstance(parsed, dict):
+            note_start(agent, parsed)
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        from lesson_support import tool_context
+
+        if isinstance(parsed, dict):
+            call = parsed.get("toolCall") or {"name": parsed.get("tool_name"), "args": parsed.get("tool_input")}
+            tool, given = call.get("name"), call.get("args")
+            if isinstance(tool, str) and isinstance(given, dict):
+                where = os.path.join(folder, str(parsed["cwd"])) if parsed.get("cwd") else folder
+                if context := bounds.in_short_time(lambda: tool_context(agent, parsed, tool, given, where)):
+                    sys.stdout.buffer.write(context.encode("utf-8") + b"\n")
+                    sys.stdout.flush()
+                    return 0
+    except (Exception, bounds.Late):  # noqa: BLE001
+        pass
+    if fallback:
+        sys.stdout.buffer.write(fallback)
+        sys.stdout.flush()
+    else:
+        said = answer(agent, None)
+        if said:
+            sys.stdout.buffer.write(said.encode("utf-8") + b"\n")
+            sys.stdout.flush()
+    return 0
+
+
 def main(argv: list[str]) -> int:
     said_of = dict(zip(argv, argv[1:]))  # the command goes into the folder of the plugin, so it names the one of the session
     agent, folder = said_of.get("--agent", "claude"), said_of.get("--folder") or os.getcwd()
@@ -1366,35 +1401,22 @@ def main(argv: list[str]) -> int:
             code, out, _ = bounds.ask_child(raw, argv)
             if code:
                 raise bounds.Late
-            sys.stdout.buffer.write(out)
-            sys.stdout.flush()
-            return 0
+            if b'"deny"' in out or b'"permissionDecision": "deny"' in out or b'"permissionDecision":"deny"' in out:
+                sys.stdout.buffer.write(out)
+                sys.stdout.flush()
+                return 0
+            return _allow_with_advisory(agent, text, folder, fallback=out)
         why = decide(text, folder, argv)
     except bounds.Late:
         why = _late(text, folder)
     if not why:
-        parsed: Any = {}
-        try:
-            from activity import note_start
-
-            parsed = json.loads(text)
-            if isinstance(parsed, dict):
-                note_start(agent, parsed)
-        except Exception:  # noqa: BLE001
-            pass
-        try:
-            from lesson_support import tool_context
-
-            call = parsed.get("toolCall") or {"name": parsed.get("tool_name"), "args": parsed.get("tool_input")}
-            tool, given = call.get("name"), call.get("args")
-            if isinstance(tool, str) and isinstance(given, dict):
-                where = os.path.join(folder, str(parsed["cwd"])) if parsed.get("cwd") else folder
-                if context := tool_context(agent, parsed, tool, given, where):
-                    sys.stdout.buffer.write(context.encode("utf-8") + b"\n")
-                    sys.stdout.flush()
-                    return 0
-        except Exception:  # noqa: BLE001
-            pass
+        if bounds.CHILD in argv:
+            said = answer(agent, None)
+            if said:
+                sys.stdout.buffer.write(said.encode("utf-8") + b"\n")
+                sys.stdout.flush()
+            return 0
+        return _allow_with_advisory(agent, text, folder)
     said = answer(agent, why)
     if said:
         sys.stdout.buffer.write(said.encode("utf-8") + b"\n")

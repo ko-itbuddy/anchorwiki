@@ -32,7 +32,7 @@ class LessonPageBounds(unittest.TestCase):
 
 class LessonScope(unittest.TestCase):
     def test_registered_files_in_current_clone_auto_scope_and_support_comparison(self) -> None:
-        ctx = cast(KBContext, SimpleNamespace())
+        ctx = cast(KBContext, SimpleNamespace(kb_dir="/kb", fs=object()))
         own = OwnLog()
         with mock.patch.object(_log_lessons, "_clone_around", return_value="/repo"), mock.patch.object(
             _log_lessons, "settings_of", return_value=own
@@ -49,12 +49,12 @@ class LessonScope(unittest.TestCase):
 
     def test_all_projects_opt_out_keeps_scope_empty(self) -> None:
         with mock.patch.object(_log_lessons, "_auto_project", return_value="shop"):
-            ctx = cast(KBContext, SimpleNamespace())
+            ctx = cast(KBContext, SimpleNamespace(kb_dir="/kb", fs=object()))
             self.assertEqual(_log_lessons.project_for_question(ctx, "", True), "")
             self.assertEqual(_log_lessons.project_for_question(ctx, "manual", True), "manual")
 
     def test_existing_registered_repo_also_sets_project_scope(self) -> None:
-        ctx = cast(KBContext, SimpleNamespace())
+        ctx = cast(KBContext, SimpleNamespace(kb_dir="/kb", fs=object()))
         with mock.patch.object(_log_lessons, "_clone_around", return_value="/repo"), mock.patch.object(
             _log_lessons, "settings_of", return_value=OwnLog(repos=(OwnRepo("shop", "/repo"),))
         ), mock.patch.object(_log_lessons, "_is_the_clone", return_value=True), mock.patch.object(

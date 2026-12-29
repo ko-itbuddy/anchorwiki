@@ -114,3 +114,10 @@ match = [
   "교훈 적어", "교훈 남겨", "교훈 뭐", "교훈 있", "얻은 교훈", "배운 거", "배운 것",
   "what did i do", "weekly report", "work log", "worklog", "log what did", "lesson* learned", "lessons from", "put off todo*", "waiting for answer*",
 ]
+
+[impact-report]
+say = ["영향 지도 그려 줘", "화면 바뀜 보고서", "impact report"]
+match = [
+  "영향 지도", "영향 도면", "영향 보고서", "영향도 보고서", "화면 바뀜 보고", "전후 화면 비교",
+  "impact report*", "impact map", "impact diagram", "screen change report*",
+]

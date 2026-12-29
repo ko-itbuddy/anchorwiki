@@ -59,7 +59,7 @@ class JevTLS(unittest.TestCase):
 
     def test_failed_choice_exits_one_and_prints_problem(self) -> None:
         chooser = MagicMock(problem="certificate verify failed")
-        self.enterContext(patch.object(words, "load_kb_context", return_value=MagicMock()))
+        self.enterContext(patch.object(words, "load_kb_context", return_value=MagicMock(named=".")))
         self.enterContext(patch.object(words, "join_sure", return_value=MagicMock(error="", joined=0)))
         self.enterContext(patch.object(words, "jev_enabled", return_value=True))
         self.enterContext(patch.object(words, "_jev_scope", return_value=((), (), "")))

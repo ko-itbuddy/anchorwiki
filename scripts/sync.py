@@ -7,11 +7,11 @@ import hashlib
 import json
 import os
 import plistlib
+import subprocess
 import sys
 import time
 from os.path import isdir  # those of Path stop with an error below a closed folder
 from pathlib import Path
-from subprocess import list2cmdline
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -190,10 +190,10 @@ def _windows_schedules(minutes: int, root: str, kb: str, uv: str, label: str) ->
     if (interval := _windows_interval(minutes)) is None:
         raise ValueError("choose an interval that Windows Task Scheduler can represent")
     unit, repeat = interval
-    task = list2cmdline([uv, "run", "--directory", root, "scripts/sync.py", "once", "--kb", kb, "--mode", "always"])
-    if len(task.encode("utf-16-le")) // 2 > 262:
-        raise ValueError("Windows Task Scheduler limits the task command to 262 characters; use shorter paths")
-    create = list2cmdline(["/Create", "/SC", unit, "/MO", str(repeat), "/TN", label, "/TR", task, "/F"])
+    task = subprocess.list2cmdline([uv, "run", "--directory", root, "scripts/sync.py", "once", "--kb", kb, "--mode", "always"])
+    if len(task.encode("utf-16-le")) // 2 > 261:
+        raise ValueError("Windows Task Scheduler limits the task command to 261 characters; use shorter paths")
+    create = subprocess.list2cmdline(["/Create", "/SC", unit, "/MO", str(repeat), "/TN", label, "/TR", task, "/F"])
     return {
         "windows_schtasks_create": f"schtasks --% {create}",
         "windows_schtasks_delete": f"schtasks /Delete /TN {label} /F",
@@ -215,7 +215,7 @@ def _schedules(minutes: int, root: str, kb: str) -> dict[str, str]:
 
 def _posix_schedules(minutes: int, root: str, kb: str, uv: str, label: str) -> dict[str, str]:
     near = min(_CRON, key=lambda one: (abs(one - minutes), one))
-    log, place = str(Path.home() / "Library" / "Logs" / f"{label}.log"), f"~/Library/LaunchAgents/{label}.plist"
+    log, place = f"{Path.home().as_posix()}/Library/Logs/{label}.log", f"~/Library/LaunchAgents/{label}.plist"
     job = {
         "Label": label, "ProgramArguments": [uv, "run", "scripts/sync.py", "once", "--kb", kb, "--mode", "always"],
         "WorkingDirectory": root, "StartInterval": minutes * 60, "StandardOutPath": log, "StandardErrorPath": log,

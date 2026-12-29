@@ -11,6 +11,7 @@ import os
 import stat
 from os.path import isdir, isfile
 from pathlib import Path
+from collections.abc import Mapping
 
 from kagkit.adapters.system.any_link import is_link
 from kagkit.adapters.peers import read_identity
@@ -44,7 +45,7 @@ class LessonFolder(NoneVersionControl):
     def __init__(self, kb_dir: Path | None = None) -> None:
         self._kb_dir = kb_dir
 
-    def why_closed(self, place: Path) -> str:
+    def why_closed(self, place: Path, *, home: Path | None = None, env: Mapping[str, str] | None = None) -> str:
         """Why nothing may be read there, "" when it may."""
         if self._kb_dir is None:
             return NOBODY
@@ -58,7 +59,7 @@ class LessonFolder(NoneVersionControl):
             return LINK
         if not os.path.lexists(place):
             return NOT_HERE
-        return "" if is_trusted(place.resolve(), lesson_fact(kb_dir)) else NOT_ACCEPTED
+        return "" if is_trusted(place.resolve(), lesson_fact(kb_dir), home=home, env=env) else NOT_ACCEPTED
 
     def _open(self, src: Source) -> Path:
         place = Path(src.location)

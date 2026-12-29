@@ -11,9 +11,16 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from scripts._python import stop_if_too_old
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from scripts._python import stop_if_too_old  # noqa: E402
 
 stop_if_too_old("mark_screen")
+
+from kagkit.domain.redaction import mask_output  # noqa: E402
+from scripts._output import plain_output  # noqa: E402
 
 KINDS = ("code", "hit", "data", "wait", "none")
 
@@ -97,6 +104,7 @@ body{{font:15px system-ui;margin:0;background:#eef0f3;color:#19212a}}header{{bac
 <header><h1>{_esc(spec.get("title", "화면 바뀜"))}</h1><div class="way">{way}</div><p>{_esc(spec.get("note", ""))}</p>{body}</header><main><div class="shot"><img id="screen"><div id="marks">{"".join(marks_html)}</div></div><aside>{"".join(cards)}</aside></main><script type="application/json" id="images">{data}</script><script>const I=JSON.parse(document.querySelector('#images').textContent),img=document.querySelector('#screen');function show(v){{img.src=I[v];document.querySelectorAll('.mark').forEach(m=>m.hidden=m.dataset.view!==v)}}document.querySelectorAll('button[data-view]').forEach(b=>b.onclick=()=>show(b.dataset.view));show('after')</script></html>'''
 
 
+@plain_output()
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("spec", help="screen.json or unified impact JSON")
@@ -106,7 +114,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         path = Path(args.spec)
         spec = _screen(json.loads(path.read_text(encoding="utf-8")), args.screen)
-        Path(args.output).write_text(render(spec, path.parent), encoding="utf-8")
+        Path(args.output).write_text(mask_output(render(spec, path.parent)), encoding="utf-8")
     except (OSError, ValueError, KeyError, TypeError) as exc:
         print(f"FAIL mark_screen {exc}", file=sys.stderr)
         return 1

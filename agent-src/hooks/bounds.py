@@ -56,6 +56,23 @@ def in_time(work: Callable[[], Any], args: List[str]) -> Any:
         signal.signal(signal.SIGALRM, before)
 
 
+def in_short_time(work: Callable[[], Any], seconds: float = 1.5) -> Any:
+    """Best-effort short timer for non-security advisory work on POSIX."""
+    if BY_CHILD:
+        return work()
+
+    def ring(*_: object) -> None:
+        raise Late
+
+    before = signal.signal(signal.SIGALRM, ring)
+    signal.setitimer(signal.ITIMER_REAL, seconds)
+    try:
+        return work()
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, before)
+
+
 def needs_child(args: List[str]) -> bool:
     """Every call does, a short one too: it can name a file that takes long to read. Only an argument says who is the child, so there is never a third one."""
     return BY_CHILD and CHILD not in args

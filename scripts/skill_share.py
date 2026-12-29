@@ -23,6 +23,8 @@ from kagkit.adapters.cache._paths import default_cache_dir  # noqa: E402
 from kagkit.adapters.program import installed_plugins  # noqa: E402
 from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.adapters.system.on_path import on_path  # noqa: E402
+from kagkit.adapters.vcs.git_env import run_git  # noqa: E402
+from kagkit.domain.model import SourceUnreachableError  # noqa: E402
 from kagkit.adapters.projection._frontmatter import (  # noqa: E402
     CloneProjection,
     parse_models_toml_text,
@@ -115,17 +117,20 @@ def _apply_profile(root: Path, profile: str) -> None:
 
 def repo_stamp(root: Path) -> RepoStamp:
     def git(*args: str) -> str:
-        result = subprocess.run(["git", *args], cwd=root, capture_output=True, encoding="utf-8", errors="replace")
-        return result.stdout.strip() if result.returncode == 0 else ""
+        try:
+            result = run_git(root, list(args), text=True, encoding="utf-8", errors="replace")
+            return result.stdout.strip() if result.returncode == 0 else ""
+        except SourceUnreachableError:
+            return ""
 
     if not (root / ".git").exists():
         return RepoStamp("", "", "", __version__, False)
-    origin = git("remote", "get-url", "origin").split("?", 1)[0].split("#", 1)[0]
+    origin = git("config", "--get", "remote.origin.url").split("?", 1)[0].split("#", 1)[0]
     scheme, marker, rest = origin.partition("://")
     if marker:
         host, slash, path = rest.partition("/")
         origin = f"{scheme}://{host.rpartition('@')[2]}{slash}{path}"
-    return RepoStamp(origin, git("branch", "--show-current"), git("rev-parse", "--verify", "HEAD"),
+    return RepoStamp(origin, git("symbolic-ref", "--quiet", "--short", "HEAD"), git("rev-parse", "HEAD"),
                      __version__, bool(git("status", "--porcelain")))
 
 

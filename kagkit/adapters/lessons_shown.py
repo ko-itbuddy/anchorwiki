@@ -9,6 +9,8 @@ from pathlib import Path
 from kagkit.adapters.ai_session import session_here
 from kagkit.adapters.cache._paths import default_cache_dir
 from kagkit.adapters.fs import LocalFS
+from kagkit.adapters.system.any_link import is_link
+from kagkit.adapters.vcs.trust import only_mine
 from kagkit.domain.lessons_shown import Shown, first_day, history_cell, read_shown, written
 
 
@@ -16,9 +18,24 @@ def shown_file() -> Path:
     return default_cache_dir() / "lessons" / "shown.tsv"
 
 
-def _all_shown() -> list[Shown]:
+def _safe_shown_file() -> Path | None:
+    file = shown_file()
     try:
-        return read_shown(shown_file().read_text(encoding="utf-8", errors="replace"))
+        if is_link(file) or is_link(file.parent):
+            return None
+        if file.exists() and not (only_mine(file) and only_mine(file.parent)):
+            return None
+    except OSError:
+        return None
+    return file
+
+
+def _all_shown() -> list[Shown]:
+    file = _safe_shown_file()
+    if file is None:
+        return []
+    try:
+        return read_shown(file.read_text(encoding="utf-8", errors="replace"))
     except FileNotFoundError:
         return []
 
@@ -31,6 +48,9 @@ def note_shown(ids: Collection[str], today: date, *, session_id: str | None = No
     """Adds shown lessons and takes out what is too old."""
     if not ids:
         return
+    file = _safe_shown_file()
+    if file is None:
+        return
     conversation = session_here() if session_id is None else session_id
     new = [Shown(today.isoformat(), conversation, "", one) for one in dict.fromkeys(ids)]
 
@@ -38,14 +58,14 @@ def note_shown(ids: Collection[str], today: date, *, session_id: str | None = No
         kept = [one for one in read_shown(before) if one.day >= first_day(today)]
         return written([*kept, *new])
 
-    LocalFS().change_private(str(shown_file()), keep)
+    LocalFS().change_private(str(file), keep)
 
 
 def clear_session_shown(session_id: str = "") -> None:
     """Clear only the given conversation, or the current one if the hook did not name it."""
     conversation = history_cell(session_id or session_here())
-    file = shown_file()
-    if not conversation or not file.is_file():
+    file = _safe_shown_file()
+    if not conversation or file is None or not file.is_file():
         return
 
     def keep(before: str) -> str:
@@ -57,6 +77,6 @@ def clear_session_shown(session_id: str = "") -> None:
 
 def reset_shown() -> None:
     """Clears this computer's shown-session history so file lessons can appear again."""
-    file = shown_file()
-    if file.exists():
+    file = _safe_shown_file()
+    if file is not None and file.exists():
         file.unlink()

@@ -198,3 +198,59 @@ class TestLessonHooks(unittest.TestCase):
                 self.assertIn(f"other-{source}", rows)
                 self.assertIn(SENTENCE, edit(source))
                 self.assertEqual(edit(f"other-{source}"), "")
+
+    def test_apart_log_isolation_and_corrupt_config_fail_closed(self) -> None:
+        apart_dir = self.home / "work-apart"
+        apart_dir.mkdir()
+        work_log = self.config / "work-log.toml"
+        work_log.write_text(
+            f'kb = "main"\n[[apart]]\nname = "corp"\nkb = "{(self.home / "corp-kb").as_posix()}"\nfolders = ["{apart_dir.as_posix()}"]\n',
+            encoding="utf-8",
+        )
+        work_log.chmod(0o600)
+        global_entry = ListedFiles("global", str(self.source.parent), "")
+        self.config_file.write_text(as_json(LessonList(files=(global_entry,))), encoding="utf-8")
+        self.assertEqual(lessons.lessons_for_tool("Edit", {"file_path": FILE}, str(apart_dir), "apart-empty"), "")
+        apart_source = self.home / "apart-originals" / "lessons.md"
+        apart_source.parent.mkdir()
+        apart_text = "Keep apart lessons isolated."
+        apart_lesson = new_lesson(apart_text, "Separate company log.", "2026-01-31", when="isolated check", files=(FILE,))
+        apart_source.write_text(apart_lesson.raw + "\n", encoding="utf-8")
+        apart_list = self.config / "lesson-places-apart.json"
+        apart_list.write_text(json.dumps({"corp": json.loads(as_json(LessonList(files=(ListedFiles("corp", str(apart_source.parent), ""),))))}), encoding="utf-8")
+        apart_list.chmod(0o600)
+        got = lessons.lessons_for_tool("Edit", {"file_path": FILE}, str(apart_dir), "apart-ok")
+        self.assertIn(apart_text, got)
+        self.assertNotIn(SENTENCE, got)
+        work_log.write_text("not = [valid toml", encoding="utf-8")
+        self.assertEqual(lessons.lessons_for_tool("Edit", {"file_path": FILE}, str(self.project), "corrupt-log"), "")
+
+    def test_revoked_trust_or_public_kb_silences_hook_reads(self) -> None:
+        kb = self.home / "log-kb"
+        kb.mkdir()
+        (kb / "kb.toml").write_text('[kb]\nid = "log"\nname = "log"\nvisibility = "public"\n', encoding="utf-8")
+        entry = ListedFiles("lessons", str(self.source.parent), "shop", clones=(str(self.project / ".git"),))
+        self.config_file.write_text(as_json(LessonList(kb=str(kb), files=(entry,))), encoding="utf-8")
+        self.assertEqual(lessons.lessons_for_tool("Edit", {"file_path": FILE}, str(self.project), "public-kb"), "")
+        (kb / "kb.toml").write_text('[kb]\nid = "log"\nname = "log"\nvisibility = "private"\n', encoding="utf-8")
+        self.assertEqual(lessons.lessons_for_tool("Edit", {"file_path": FILE}, str(self.project), "untrusted-kb"), "")
+
+    def test_malformed_lesson_list_scalar_types_return_none(self) -> None:
+        from kagkit.domain.lesson_list import from_json
+
+        bad = json.dumps({"form": 1, "files": [{"source": "s", "place": 123, "hidden": [], "clones": []}], "lines": []})
+        self.assertIsNone(from_json(bad))
+        bad_bool = json.dumps({"form": 1, "files": [{"source": "s", "place": "/a", "lessons": True, "hidden": [], "clones": []}], "lines": []})
+        self.assertIsNone(from_json(bad_bool))
+
+    @unittest.skipUnless(hasattr(os, "symlink"), "needs symlink support")
+    def test_symlinked_shown_tsv_is_ignored(self) -> None:
+        from kagkit.adapters.lessons_shown import _safe_shown_file
+
+        folder = self.cache / "lessons"
+        folder.mkdir(parents=True, exist_ok=True)
+        target = self.home / "victim.tsv"
+        target.write_text("2026-01-31\ts\t\tl1\n", encoding="utf-8")
+        link = folder / "shown.tsv"
+        os.symlink(target, link)
+        self.assertIsNone(_safe_shown_file())

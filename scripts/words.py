@@ -58,7 +58,8 @@ from kagkit.domain.model import Rows  # noqa: E402
 from kagkit.domain.peers import PUBLIC  # noqa: E402
 from kagkit.domain.redaction import mask_tree  # noqa: E402
 from kagkit.domain.row_hash import latest_verdicts  # noqa: E402
-from kagkit.domain.told import one_line, option_in_text  # noqa: E402
+from kagkit.domain.shell_words import in_powershell, quoted  # noqa: E402
+from kagkit.domain.told import one_line  # noqa: E402
 
 from scripts._terminal import answered, somebody_sees, somebody_there  # noqa: E402
 from scripts._linked import ask_waiting  # noqa: E402
@@ -229,8 +230,9 @@ def _jev_scope(ctx: Any) -> tuple[tuple[str, ...], tuple[str, ...], str]:
 
 def _jev_command(ctx: KBContext) -> str:
     kb = getattr(ctx, "named", None)
-    where = f" {option_in_text('--kb', kb, 'DIR')}" if kb else ""
-    return f"uv run scripts/words.py --jev{where}"
+    if isinstance(kb, str) and kb:
+        return f"uv run scripts/words.py --jev --kb {quoted(kb)}{in_powershell(kb)}"
+    return "uv run scripts/words.py --jev"
 
 
 def _counts(*, program: int = 0, jev: int | str = 0, model: int = 0, unasked: int = 0) -> None:
