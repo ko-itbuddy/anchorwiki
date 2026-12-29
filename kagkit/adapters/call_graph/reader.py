@@ -199,6 +199,12 @@ def _resolve(
     # What holds a component may show that it is a library's, whatever is called the same here.
     if judge is not None and site.holder and judge(file, site, "") is Outside.BY_RECEIVER:
         return Outside.BY_RECEIVER
+    if site.method_reference and isinstance(receivers, JavaReceivers):
+        verdict = receivers.judge(file, site)
+        candidates = {one for t in verdict.among for one in read.meant(t)} if verdict else set()
+        if len(candidates) == 1:
+            return _call(site, candidates.pop())
+        return _call(site, None, SEVERAL if candidates else NO_ANSWER, candidates)
     found = _look_up(read, file, site, server, fallback, receivers)
     if judge is not None and not isinstance(found, Outside) and found.target is None and found.reason == NOT_HERE:
         reason = judge(file, site, NOT_HERE)  # no such name is defined here, yet the tag may hold a value of ours
@@ -206,6 +212,11 @@ def _resolve(
             found = replace(found, reason=reason)
     if not isinstance(found, Outside):
         found = _by_definitions(read, site, found)
+        if found.target and isinstance(receivers, JavaReceivers):
+            origin, name = found.target
+            siblings = read.members.get((origin, without_types(name)), [])
+            if len(siblings) > 1 and (choices := receivers.uncertain_overloads(file, site, origin, siblings)):
+                return _call(site, None, SEVERAL, choices)
     if isinstance(found, Outside) or not site.unsure:
         return found
     return _call(site, None, site.unsure, (found.target,) if found.target else found.among)
@@ -390,7 +401,7 @@ class _Reader:
 
 class JavaCallReader(_Reader):
     name = "java-calls"
-    version = f"5+{grammar_version('tree-sitter-java')}"
+    version = f"6+{grammar_version('tree-sitter-java')}"
     server = "java"
     asks_types = True
     asks_implementations = True

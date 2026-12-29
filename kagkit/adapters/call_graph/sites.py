@@ -48,6 +48,7 @@ class Site:
     holder: str = ""  # `<a.b.C/>`: the object the component is taken from, `a.b`
     written: tuple[int, int] | None = None  # row and column where a template writes the name
     nameless: tuple[tuple[int, int], ...] = ()  # as in `RefFact`
+    method_reference: bool = False
 
 
 @dataclass(frozen=True)
@@ -217,6 +218,14 @@ def _called(node: Node) -> tuple[Node, str] | None:
         made = required(node, "constructor")
         made = required(made, "property") if made.type == "member_expression" else made
         return (made, "new") if made.type in ("identifier", "property_identifier") else None
+    elif kind == "method_reference":
+        parts = [p for p in named(node) if p.type not in ("line_comment", "block_comment", "type_arguments")]
+        holder = parts[0]
+        if node.children[-1].type == "new":
+            while holder.type in ("generic_type", "scoped_type_identifier", "array_type", "field_access"):
+                holder = named(holder)[-1 if holder.type in ("scoped_type_identifier", "field_access") else 0]
+            return holder, "new"
+        return parts[-1], "self" if text(holder) in ("this", "super") else "other"
     elif kind == "method_invocation":
         holder = child(node, "object")
         return child(node, "name"), "bare" if holder is None else "self" if holder.type == "this" else "other"
@@ -315,7 +324,8 @@ def syntax_code(root: Node, types: Callable[[Node], str] | None = None, grammar:
             first, last = lines(node)
             code.sites.append(Site(
                 text(name), name.start_point.row, name.start_point.column, first, last, around.caller, around.owner,
-                "other" if form == "self" and around.rebound else form, nameless=around.nameless))
+                "other" if form == "self" and around.rebound else form, nameless=around.nameless,
+                method_reference=node.type == "method_reference"))
         if (used := _component(node)) is not None:
             code.sites.append(replace(used, caller=around.caller, owner=around.owner))
         for name, form, unsure in _handlers(node, react):
