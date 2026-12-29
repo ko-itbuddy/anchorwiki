@@ -13,7 +13,7 @@ from collections import Counter
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field
 
-from kagkit.adapters.route_map.syntax import Node, named, parse_loosely, text, walk, required
+from kagkit.adapters.route_map.syntax import Node, has_syntax_error, named, parse_loosely, text, walk, required
 from kagkit.adapters.route_map.syntax import field as child
 
 _TURNS = 12  # of reading again after covering; the first ones cover one piece each
@@ -336,9 +336,9 @@ class Expression:
     def __init__(self, source: Piece, *, statements: bool = False, around: tuple[bytes, bytes] = (b"(", b"\n)")) -> None:
         self.source, self._before = source, len(around[0])
         self.root = _parsed(around[0] + source.data + around[1])
-        if self.root.has_error and statements:
+        if has_syntax_error("typescript", self.root) and statements:
             self.root, self._before = _parsed(source.data), 0
-        self.broken = self.root.has_error
+        self.broken = has_syntax_error("typescript", self.root)
 
     def _use(self, called: Node | None, scope: Scope, sure: bool) -> Use | None:
         while called is not None and called.type in ("non_null_expression", "parenthesized_expression") and named(called):

@@ -10,7 +10,7 @@ from __future__ import annotations
 import re
 from collections.abc import Mapping
 
-from kagkit.adapters.route_map.syntax import field, parse_loosely, text, walk
+from kagkit.adapters.route_map.syntax import field, has_syntax_error, parse_loosely, text, walk
 from kagkit.adapters.route_map.ts_calls import _arguments, _string, grammar_of
 
 CODE = (".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs")
@@ -81,4 +81,7 @@ def loads_mongoose(files: Mapping[str, str]) -> bool:
 
 
 def _is_damaged(name: str, source: str) -> bool:
-    return "mongoose" in source and name.endswith(CODE) and parse_loosely(grammar_of(name), source.encode("utf-8")).has_error
+    if "mongoose" not in source or not name.endswith(CODE):
+        return False
+    grammar = grammar_of(name)
+    return has_syntax_error(grammar, parse_loosely(grammar, source.encode("utf-8")))

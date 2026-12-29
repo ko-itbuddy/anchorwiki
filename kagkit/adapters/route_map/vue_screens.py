@@ -9,7 +9,7 @@ from __future__ import annotations
 import html
 from collections.abc import Iterator, Mapping
 
-from kagkit.adapters.route_map.syntax import Node, lines, named, parse_loosely, text, walk
+from kagkit.adapters.route_map.syntax import Node, has_syntax_error, lines, named, parse_loosely, text, walk
 from kagkit.adapters.route_map.syntax import field as child
 from kagkit.adapters.route_map.ts_calls import _arguments
 from kagkit.adapters.route_map.ts_screens import _BUTTON_ENDS, _BUTTONS, _NO_WORDS, _TITLES, Run, TemplateButton, _short
@@ -102,7 +102,7 @@ def _label(element: Node) -> str:
 def _called(expression: str) -> Run | None:
     """What an event is given, as TypeScript; None when what it runs is not known by a name."""
     root = parse_loosely("typescript", expression.encode("utf-8", "surrogateescape"))
-    if root.has_error:
+    if has_syntax_error("typescript", root):
         return None
     statements = named(root)
     only = named(statements[0]) if len(statements) == 1 and statements[0].type == "expression_statement" else []
