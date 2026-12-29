@@ -3,6 +3,8 @@
 import importlib.util
 import unittest
 
+import tests  # noqa: F401
+
 from kagkit.adapters.call_graph.reader import TsFunctionCallReader
 from kagkit.adapters.route_map.express_routes import ExpressRouteReader
 from kagkit.adapters.route_map.ts_calls import TsCallReader

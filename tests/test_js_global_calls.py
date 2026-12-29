@@ -5,6 +5,8 @@ import json
 import unittest
 from unittest.mock import Mock
 
+import tests  # noqa: F401
+
 from kagkit.adapters.call_graph.reader import TsFunctionCallReader
 from kagkit.application.map_kb_uc import MapPlan, translate
 from kagkit.application.map_uc import RouteMap

@@ -5,6 +5,8 @@ import tomllib
 import unittest
 from pathlib import Path
 
+import tests  # noqa: F401
+
 from kagkit.adapters.route_map.ts_calls import TsCallReader
 from kagkit.adapters.store.kb_toml import kb_config
 from kagkit.domain.route_map import MapConfig, Route, SourceConfig, join
