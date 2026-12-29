@@ -6,6 +6,8 @@ import sys
 import unittest
 from pathlib import Path
 
+import tests  # noqa: F401
+
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
@@ -76,7 +78,7 @@ public class Use<T> {
     store.find().save(); // own_result save
     var made = store.find();
     made.save(); // inferred save
-    store.find().getTag().save(); // generated_getter save
+    store.find().getTag().save(); // missing_getter save
     Client client = null;
     for (Tag t : tags()) { t.save(); } // loop save
     items.forEach(x -> x.save()); // lambda save
@@ -89,8 +91,8 @@ public class Use<T> {
         self.assertEqual(told(JavaCallReader(), files, "p/Use.java"), {
             "field": None, "same_name_elsewhere": None, "interface": ["SqlStore.save(Item)", "Store.save(Item)"],
             "may_be_a_job": ["Job.run()"], "list": None, "element": OPEN, "type_parameter": OPEN, "library_result": None,
-            "given_a_class": OPEN, "own_result": ["Item.save()"], "inferred": ["Item.save()"], "generated_getter": ["Tag.save()"],
-            "loop": ["Tag.save()"], "lambda": OPEN, "shadowed": ["Tag.save()"], "not_a_member": "nothing",
+            "given_a_class": OPEN, "own_result": LINKED, "inferred": LINKED, "missing_getter": OPEN,
+            "loop": LINKED, "lambda": OPEN, "shadowed": LINKED, "not_a_member": "nothing",
         })
 
     def test_php(self) -> None:

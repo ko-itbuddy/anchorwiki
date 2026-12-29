@@ -114,6 +114,7 @@ class TableUse:
     files: int = 0  # files that were read
     named: list[NamedTable] = field(default_factory=list)
     statements: list[SqlAt] = field(default_factory=list)
+    broken: list[tuple[str, int, int]] = field(default_factory=list)
 
 
 @dataclass(frozen=True)

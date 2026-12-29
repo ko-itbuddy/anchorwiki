@@ -8,6 +8,7 @@ in by method name when it does not know a type.
 from __future__ import annotations
 
 import ast
+import logging
 from collections import Counter
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field, replace
@@ -15,18 +16,19 @@ from enum import Enum
 
 from kagkit.adapters.call_graph.csharp_calls import CSharpCallReader
 from kagkit.adapters.call_graph.receivers import Receivers
-from kagkit.adapters.call_graph.receivers_java import JavaReceivers
+from kagkit.adapters.call_graph.receivers_java import JavaReceivers, uses_lombok
 from kagkit.adapters.call_graph.receivers_php import PhpReceivers
 from kagkit.adapters.call_graph.receivers_python import PythonReceivers
 from kagkit.adapters.call_graph.receivers_ts import TsReceivers
 from kagkit.adapters.call_graph.server_types import difference, typed
-from kagkit.adapters.call_graph.sites import Definition, FileCode, Site, parse_code
+from kagkit.adapters.call_graph.sites import Definition, FileCode, Site, parse_code, syntax_code
 from kagkit.adapters.call_graph.templates import Component, components, template_sites
 from kagkit.adapters.call_graph.templates import for_server as template_server_text
+from kagkit.adapters.call_graph.ts_globals import copies
 from kagkit.adapters.call_graph.vue import vue_sites
 from kagkit.adapters.route_map import ts_calls
 from kagkit.adapters.route_map.react import FUNCTIONS, is_context, names_around, within
-from kagkit.adapters.route_map.syntax import Node, ParseFailed, grammar_version, parse, point, required, text
+from kagkit.adapters.route_map.syntax import Node, ParseFailed, grammar_version, line, parse, point, recover_ts, required, text
 from kagkit.adapters.route_map.syntax import field as child
 from kagkit.domain.code_facts import USES_COMPONENT, FileFacts, RefFact, SymbolFact
 from kagkit.domain.model import Source
@@ -69,6 +71,8 @@ class Outside(Enum):
 class _Read:
     codes: dict[str, FileCode] = field(default_factory=dict)
     errors: dict[str, str] = field(default_factory=dict)
+    broken: dict[str, tuple[tuple[int, int], ...]] = field(default_factory=dict)
+    roots: dict[str, Node] = field(default_factory=dict)
     beside: frozenset[str] = frozenset()  # files that only may be called: nothing written in them is asked about
 
     def __post_init__(self) -> None:
@@ -76,6 +80,7 @@ class _Read:
         self.names: set[str] = set()
         self.others: dict[tuple[str, int, int], tuple[str, int, int]] = {}  # place -> the place that is meant
         self.members: dict[Target, list[Definition]] = {}  # (file, name without types) -> the definitions
+        self.global_call: Callable[[str, Site], RefFact | None] | None = None
 
     def add(self, file: str, code: FileCode) -> None:
         self.codes[file] = code
@@ -153,7 +158,7 @@ def _by_definitions(read: _Read, site: Site, found: RefFact) -> RefFact:
     if found.target is None:
         return _call(site, None, found.reason, {one for t in found.among for one in read.meant(t)})
     ends = read.meant(found.target)
-    return _call(site, ends[0]) if len(ends) == 1 else _call(site, None, SEVERAL, ends)
+    return replace(found, target=ends[0]) if len(ends) == 1 else _call(site, None, SEVERAL, ends)
 
 
 def _in_template(read: _Read, file: str, site: Site, written: tuple[int, int], server: LanguageServer) -> RefFact | Outside | None:
@@ -191,6 +196,16 @@ def _resolve(
     read: _Read, file: str, site: Site, server: LanguageServer | None,
     fallback: Fallback, receivers: Receivers | None, components: Components | None,
 ) -> RefFact | Outside:
+    if read.global_call and (copied := read.global_call(file, site)):
+        return copied
+    if isinstance(receivers, PhpReceivers) and (facade := receivers.facade(file, site)):
+        exact, forwarding = facade
+        if forwarding.external:
+            return Outside.BY_RECEIVER
+        targets = {one for target in forwarding.among for one in read.meant(target)}
+        if exact and len(targets) == 1 and not site.unsure:
+            return _call(site, targets.pop())
+        return _call(site, None, NO_ANSWER if targets else NOT_SHOWN, targets)
     named_here = site.name in read.names or site.name in read.codes[file].aliases
     if server is not None and site.written is not None and server.templates and named_here:
         if (told := _in_template(read, file, site, site.written, server)) is not None:
@@ -212,7 +227,7 @@ def _resolve(
             found = replace(found, reason=reason)
     if not isinstance(found, Outside):
         found = _by_definitions(read, site, found)
-        if found.target and isinstance(receivers, JavaReceivers):
+        if found.target and found.exact and isinstance(receivers, JavaReceivers):
             origin, name = found.target
             siblings = read.members.get((origin, without_types(name)), [])
             if len(siblings) > 1 and (choices := receivers.uncertain_overloads(file, site, origin, siblings)):
@@ -257,8 +272,16 @@ def _look_up(
                 found = {_constructor(read, one) for one in found}
             if not unknown:
                 return _call(site, next(iter(found)) if len(found) == 1 else None, SEVERAL, found)
+    if isinstance(receivers, JavaReceivers) and (java := receivers.fallback_call(file, site)) is not None:
+        if java.external:
+            return Outside.BY_RECEIVER
+        if len(java.among) == 1:
+            return replace(_call(site, java.among[0]), exact=False)
+        return _call(site, None, SEVERAL, java.among)
     target = fallback(file, site)
     if target is None and site.name in read.names and receivers is not None:
+        if isinstance(receivers, PythonReceivers) and (wired := receivers.wired_target(file, site)) is not None:
+            return replace(_call(site, wired), exact=False)
         verdict = receivers.judge(file, site)
         if verdict is not None:
             if verdict.external:
@@ -287,14 +310,14 @@ def _facts(
     read: _Read, files: dict[str, str], refs: dict[str, list[RefFact]], left: Mapping[str, Counter[tuple[str, Outside]]],
     tags: Mapping[str, int], symbols: Mapping[str, tuple[SymbolFact, ...]], receiver_lines: Mapping[str, tuple[int, ...]],
 ) -> list[FileFacts]:
-    result = [FileFacts(name, error=error) for name, error in read.errors.items()]
+    result = [FileFacts(name, error=error, broken=read.broken.get(name, ())) for name, error in read.errors.items()]
     for name, code in read.codes.items():
         shown, outside = sum(s.rel == USES_COMPONENT for s in code.sites), left[name]
         result.append(FileFacts(
             name, symbols[name], tuple(sorted(refs.get(name, []), key=lambda r: r.line)),
             line_count=files[name].count("\n") + 1, calls_read=len(code.sites) - shown,
             outside_by_server=outside["calls", Outside.BY_SERVER], outside_by_receiver=outside["calls", Outside.BY_RECEIVER],
-            receiver_lines=receiver_lines[name],
+            receiver_lines=receiver_lines[name], broken=read.broken.get(name, ()),
             components_read=shown + tags.get(name, 0),
             components_outside=outside[USES_COMPONENT, Outside.BY_SERVER] + outside[USES_COMPONENT, Outside.BY_RECEIVER]))
     return sorted(result, key=lambda f: f.path)
@@ -316,6 +339,12 @@ class _Reader:
         for name in read.beside & read.codes.keys():
             read.codes[name].sites, read.codes[name].tags = [], []
         server = self._servers.open(source, self.server, self._given(files)) if self._servers is not None else None
+        if self.server == "java" and any(uses_lombok(parse("java", files[file])) for file in read.codes):
+            message = "Lombok agent unverified. Generated members inferred from source."
+            if server is not None:
+                server.tell(message)
+            else:
+                logging.getLogger(__name__).warning("%s: %s", source, message)
         if self._servers is None or server is None:
             return self._answer(read, files, None)
         try:
@@ -344,6 +373,9 @@ class _Reader:
     def _more(self, name: str, source: str, code: FileCode) -> None:
         """Adds call sites that the syntax tree of the script does not show."""
 
+    def _parse_one(self, name: str, source: str, read: _Read) -> FileCode:
+        return parse_code(name, self._text(name, source), self._grammar(name))
+
     def _parse(self, files: dict[str, str]) -> _Read:
         read = _Read()
         for name, source in one_by_one(sorted(files.items())):
@@ -353,7 +385,7 @@ class _Reader:
                 read.errors[name] = "generated_file"
                 continue
             try:
-                code = parse_code(name, self._text(name, source), self._grammar(name))
+                code = self._parse_one(name, source, read)
                 self._more(name, source, code)
                 read.add(name, code)
             except ParseFailed as error:
@@ -401,7 +433,7 @@ class _Reader:
 
 class JavaCallReader(_Reader):
     name = "java-calls"
-    version = f"6+{grammar_version('tree-sitter-java')}"
+    version = f"7+{grammar_version('tree-sitter-java')}"
     server = "java"
     asks_types = True
     asks_implementations = True
@@ -418,7 +450,7 @@ class JavaCallReader(_Reader):
 
 class PhpCallReader(_Reader):
     name = "php-calls"
-    version = f"6+{grammar_version('tree-sitter-php')}"
+    version = f"7+{grammar_version('tree-sitter-php')}"
     server = "php"
     asks_types = True
 
@@ -432,9 +464,47 @@ class PhpCallReader(_Reader):
         return PhpReceivers(read.codes, lambda name: parse("php", files[name]))
 
 
+def _global_target(read: _Read, function: ts_calls.Ref) -> Target | None:
+    node = function.node
+    path = function.file
+    place = read.others.get((path, *point(node)))
+    if place is None:
+        holder = node.parent
+        if holder != None and holder.type in ("variable_declarator", "pair"):
+            name = child(holder, "name") or child(holder, "key")
+        else:
+            name = child(node, "name")
+        if name == None:
+            return None
+        place = (path, *point(name))
+    item = read.places.get(place)
+    return (place[0], item.symbol.qualname) if item else None
+
+
+def _global_calls(read: _Read, project: ts_calls.Project) -> Callable[[str, Site], RefFact | None]:
+    installed: dict[str, list[tuple[Target, tuple[str, int]]]] = {}
+    for name, function, site in copies(project):
+        if target := _global_target(read, function):
+            installed.setdefault(name, []).append((target, (site.file, line(site.node))))
+
+    def find(file: str, site: Site) -> RefFact | None:
+        options = installed.get(site.name)
+        if not options or site.form != "bare" or site.rel != "calls" or site.unsure:
+            return None
+        root = project.modules[file].root
+        end = site.column + len(site.name.encode("utf-8"))
+        node = root.node.descendant_for_point_range((site.row, site.column), (site.row, end))
+        if project.lookup(site.name, root.at(node)) or _own_name(node, site.name) != None:
+            return None
+        target, copy = options[-1]
+        return replace(_call(site, target), exact=False, copy=copy, among=tuple(dict.fromkeys(t for t, _ in options)))
+
+    return find
+
+
 class TsFunctionCallReader(_Reader):
     name = "ts-function-calls"
-    version = f"11+{grammar_version('tree-sitter-typescript')}+{grammar_version('tree-sitter-html')}"
+    version = f"13+{grammar_version('tree-sitter-typescript')}+{grammar_version('tree-sitter-html')}"
     server = "typescript"
     asks_types = True
     asks_implementations = True
@@ -445,22 +515,27 @@ class TsFunctionCallReader(_Reader):
     def _grammar(self, name: str) -> str:
         return "typescript" if name.endswith((".ts", ".mts", ".cts")) else "tsx"
 
-    def _text(self, name: str, source: str) -> str:
-        return ts_calls.script_of(source)[0] if name.endswith(".vue") else source
-
     def _more(self, name: str, source: str, code: FileCode) -> None:
         if name.endswith(".vue"):
             script, grammar = ts_calls.script_of(source)
             code.sites += vue_sites(source, parse(grammar, script), code)
             code.sites = [replace(site, nameless=()) for site in code.sites]  # the file is the component: it starts what it hands on
 
+    def _parse_one(self, name: str, source: str, read: _Read) -> FileCode:
+        script, grammar = ts_calls.script_of(source) if name.endswith(".vue") else (source, self._grammar(name))
+        root, broken = (parse(grammar, script), ()) if name.endswith(".vue") else recover_ts(grammar, script)
+        if broken:
+            read.broken[name] = broken
+            if not any(n.type not in ("empty_statement", "comment") for n in root.named_children):
+                raise ParseFailed("syntax error")
+        code = syntax_code(root, grammar=grammar)
+        read.roots[name] = root
+        return code
+
     def _project(self, read: _Read, files: dict[str, str]) -> ts_calls.Project:
         project = ts_calls.Project()
         for name in read.codes:
-            source, grammar = files[name], self._grammar(name)
-            if name.endswith(".vue"):
-                source, grammar = ts_calls.script_of(source)
-            project.load(name, parse(grammar, source))
+            project.load(name, read.roots[name])
         return project
 
     def imports_below(self, files: dict[str, str], folders: tuple[str, ...]) -> list[tuple[str, int, str]]:
@@ -473,6 +548,7 @@ class TsFunctionCallReader(_Reader):
     def _fallback(self, read: _Read, files: dict[str, str]) -> Fallback:
         project = self._project(read, files)
         self._followed = project  # for `_components`, which follows names in the same way
+        read.global_call = _global_calls(read, project)
 
         def answer(file: str, site: Site) -> Target | None:
             if site.form == "self":
@@ -546,7 +622,7 @@ _NO_SOURCE = Source(name="", kind="", location="")  # for the analyzer on `ast`,
 
 class PythonCallReader(_Reader):
     name = "python-calls"
-    version = "4"
+    version = "5"
     server = "python"
 
     def language(self, rel_path: str) -> str | None:
@@ -583,7 +659,10 @@ class PythonCallReader(_Reader):
         return list(PythonAstAnalyzer(_Given(files)).imports_below(_NO_SOURCE, "", own, folders))
 
     def _receivers(self, read: _Read, files: dict[str, str]) -> Receivers:
-        return PythonReceivers(read.codes, lambda name: ast.parse(files[name]), files)
+        from kagkit.adapters.analyzer.python_ast import _Source
+
+        modules = _Source(_Given(files), _NO_SOURCE, "")
+        return PythonReceivers(read.codes, lambda name: ast.parse(files[name]), files, modules.resolve)
 
 
 class _Given:

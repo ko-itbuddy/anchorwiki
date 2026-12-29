@@ -11,6 +11,7 @@ from enum import Enum
 from functools import cache
 from typing import Any
 
+from kagkit.domain.route_map import Binding
 from kagkit.domain.peers import Identity
 from kagkit.domain.personal_data import Settings as PersonalData
 from kagkit.domain.table_files import path_of
@@ -285,6 +286,7 @@ class KBConfig:
     personal: PersonalData = PersonalData()  # own patterns, and the documents that may hold personal data
     follow: tuple[str, ...] = ()  # ids of the columns whose value is followed through the statements of the code
     unread: tuple[str, ...] = ()  # one sentence for each key of kb.toml that is not read where it stands
+    source_bindings: Mapping[str, Mapping[str, Binding]] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         if isinstance(self.pack, str):

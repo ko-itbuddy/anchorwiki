@@ -150,6 +150,10 @@ def _read_calls(
     if code:
         result.first_file.setdefault(repo, {})[caller.name] = code[0]
     for item in facts:
+        for span in item.broken:
+            gap = Unread(repo, item.path, "parse_error: syntax error", span)
+            if gap not in result.unread:
+                result.unread.append(gap)
         if item.error and item.path not in failed:
             result.unread.append(Unread(repo, item.path, item.error))
             failed.add(item.path)
@@ -239,7 +243,7 @@ def _read_routes(
     result.screens += read.screens
     result.nameless += read.nameless
     result.excluded.setdefault(repo, []).extend(read.excluded)
-    lost = {u.file for u in read.unread}
+    lost = {u.file for u in read.unread if not u.span[0]}
     code = sorted(f for f in wanted if f not in lost and not str(reader.language(f)).endswith("-config"))
     result.read_by.setdefault(repo, {})[reader.name] = len(code)
     if code:

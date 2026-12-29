@@ -93,7 +93,8 @@ class Call:
     via: str = ""  # file:line of the request inside a wrapper
     line_end: int = 0
     function_lines: Lines = (0, 0)
-    said: tuple[tuple[str, str], ...] = ()  # (file, text) of the buttons that start this request and no other
+    said: tuple[tuple[str, str], ...] = ()
+    env_base: bool = False  # a symbolic Axios base built from environment variable names  # (file, text) of the buttons that start this request and no other
 
 
 @dataclass(frozen=True)
@@ -225,6 +226,7 @@ class Unread:
     repo: str
     file: str
     reason: str
+    span: Lines = (0, 0)
 
 
 def _path_matches(call: Path, route: Path) -> bool:
@@ -323,8 +325,12 @@ def join(
         # A screen is opened by the app that has it; no setting says so.
         binding = Binding(call.repo) if call.verb == SCREEN else config.binding(call.repo, call.base)
         if binding is None:
-            needed = f'[sources.{call.repo}.bindings] "{call.base}" = {{ server = "?" }}'
-            gap(call, "unbound_base", call.path, needed, [r for r in routes if _could_serve(call, r)])
+            candidates = [r for r in routes if _could_serve(call, r)]
+            if call.env_base:
+                gap(call, "url_dynamic", call.path, call.base, candidates)
+            else:
+                needed = f'[sources.{call.repo}.bindings] "{call.base}" = {{ server = "?" }}'
+                gap(call, "unbound_base", call.path, needed, candidates)
             continue
         path = split_path(binding.prefix) + call.path
         same_path = _matching(path, [r for r in routes if r.repo == binding.server and (r.verb == SCREEN) == (call.verb == SCREEN)])

@@ -49,7 +49,7 @@ class CodePlace:
 
 @dataclass(frozen=True)
 class MapCall:
-    """A certain relation inside one source: `calls`, or `overrides` (a method and the interface
+    """A relation inside one source: `calls`, or `overrides` (a method and the interface
     method it stands for). `line` is the statement that shows it."""
 
     rel: str
@@ -58,6 +58,9 @@ class MapCall:
     line: int
     line_end: int
     name: str = ""  # the called name as written
+    exact: bool = True
+    copy: tuple[str, int] | None = None
+    candidates: tuple[str, ...] = ()  # node IDs of the possible targets
 
 
 _TEST_FOLDERS = frozenset("test tests testing __tests__ __mocks__ mocks stubs e2e cypress".split())

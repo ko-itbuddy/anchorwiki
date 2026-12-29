@@ -27,7 +27,7 @@ class SymbolFact:
 
 @dataclass(frozen=True)
 class RefFact:
-    """One call or import statement. `target` is set only when the analyzer is certain."""
+    """One call or import statement. A selected target is certain when `exact` is set."""
 
     rel: str  # calls | uses_component | imports | a pack's own relation
     from_qualname: str
@@ -39,6 +39,8 @@ class RefFact:
     among: tuple[tuple[str, str], ...] = ()  # the only targets possible, when the analyzer knows them
     # Row and column, from 0 and in UTF-8 bytes, where each function without a name begins that is around it, the outermost first.
     nameless: tuple[tuple[int, int], ...] = ()
+    exact: bool = True
+    copy: tuple[str, int] | None = None  # path and line of the global bundle copy
 
 
 @dataclass(frozen=True)
@@ -58,6 +60,7 @@ class FileFacts:
     components_read: int = 0
     components_outside: int = 0  # of a library, said by the language server or by what holds them
     receiver_lines: tuple[int, ...] = ()  # one line per call excluded by the receiver type
+    broken: tuple[tuple[int, int], ...] = ()  # spans of statements skipped during recovery
 
     @property
     def unaccounted(self) -> int:

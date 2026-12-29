@@ -128,6 +128,7 @@ def _source_config(src: Source, bindings: dict[str, Binding]) -> SourceConfig:
 def plan_map(
     rows: Rows, pack: Pack, vcs: VersionControl, fs: WorkspaceFS, kb_dir: str, only: Sequence[str] = (),
     leave: Mapping[str, str] | None = None,
+    source_bindings: Mapping[str, Mapping[str, Binding]] | None = None,
 ) -> MapPlan:
     """The code sources to read, each at one commit, and the bindings stored in the KB.
 
@@ -154,6 +155,13 @@ def plan_map(
         bindings.setdefault(client, {})[base] = Binding(str(attrs["server"]), str(attrs.get("prefix") or ""))
         if node["confidence"] == "confirmed":
             reviewed.add((client, base))
+
+    for client, entries in (source_bindings or {}).items():
+        for base, binding in entries.items():
+            previous = bindings.setdefault(client, {}).get(base)
+            if previous != binding:
+                reviewed.discard((client, base))
+            bindings[client][base] = binding
 
     wanted, queue = set(only), list(only)
     while queue:
@@ -222,8 +230,9 @@ class _Translator:
         self.coverage: dict[str, dict[str, str]] = {}
         self.methods: dict[str, dict[str, str]] = {}
         self.unread: dict[str, dict[str, str]] = {name: {} for name in plan.sources}  # file -> reason
+        self.broken = {(item.repo, item.file, *item.span) for item in found.unread if item.span[0]}
         for item in found.unread:
-            if item.reason in NOT_READ or item.reason.startswith("parse_error"):
+            if not item.span[0] and (item.reason in NOT_READ or item.reason.startswith("parse_error")):
                 self.unread[item.repo][item.file] = item.reason
         for health in found.health:
             if health.status == "empty":
@@ -255,7 +264,8 @@ class _Translator:
 
     def _cover(self, name: str) -> None:
         low = {h.side for h in self.found.health if h.repo == name and h.status == "low"}
-        unread = {side for file in self.unread[name] for side in self._sides(file)}
+        broken = {file for repo, file, _, _ in self.broken if repo == name}
+        unread = {side for file in self.unread[name].keys() | broken for side in self._sides(file)}
         gaps = {g.side for g in self.found.gaps if g.repo == name}
         read = self.found.read_by.get(name, {})
         seen = {
@@ -299,7 +309,7 @@ class _Translator:
             for r in self.callers for u in self.uses[name] if u.language == r.server and self._read(name, r)
         }
         seen = any(f.refs or f.symbols for files in facts.values() for f in files)
-        broken = any(f.error for files in facts.values() for f in files)
+        broken = any(f.error or f.broken for files in facts.values() for f in files)
         partial = name in self.other_code or broken or "parse" in ways or bool(self.inside[name].uncertain)
         self.coverage[name][_CALLS] = "partial" if partial else "full" if seen else "none"
         self.methods[name][_CALLS] = "mixed" if len(ways) == 2 else next(iter(ways), "none")
@@ -352,7 +362,7 @@ class _Translator:
         return (self._place_of(holds[0]) if len(holds) == 1 else None) or self._place(repo, file, function, function_lines)
 
     def _inside(self, name: str) -> tuple[list[MapCall], list[MapGap]]:
-        """The certain calls and implementations of one source, and one gap for the uncertain ones."""
+        """The calls and implementations of one source, and gaps for the unresolved ones."""
         count = self.inside[name] = CallCount()
         facts = [f for files in self.found.facts[name].values() for f in files if not f.error]
         places = self._define(name, facts, self.defined) | self._in_submodules(name)
@@ -411,12 +421,15 @@ class _Translator:
                     continue
                 handler = self._handler_around(name, item.path, ref)
                 source = handler or around(item.path, ref.from_qualname)
-                count.certain += ref.rel == _CALLS
+                count.certain += ref.rel == _CALLS and ref.exact
+                count.uncertain += ref.rel == _CALLS and not ref.exact
                 count.components_linked += component
                 if source == target:  # a component that shows itself is repeated in the same way
-                    count.repeated += not component
+                    count.repeated += not component and ref.exact
                     continue
-                calls.append(MapCall(_REL_OF_FACT[ref.rel], source, target, ref.line, ref.line_end, ref.name))
+                candidates = tuple(places[t].node_id for t in ref.among if t in places)
+                calls.append(MapCall(_REL_OF_FACT[ref.rel], source, target, ref.line, ref.line_end, ref.name,
+                                     ref.exact, ref.copy, candidates))
                 if ref.rel == _CALLS and ref.nameless and not source.qualname and not is_test_file(item.path):  # who runs the tests starts a test
                     gaps.append(MapGap(source, ref.line, ref.line_end, _CALLER, CALLER_UNKNOWN, _CALLS, raw=ref.name, candidates=(target.node_id,),
                                        tool=f"{reader.name}@{reader.version}"))
@@ -609,9 +622,22 @@ class _Translator:
 
     def _files(self) -> Iterable[MapGap]:
         """One gap per source and kind for the files that could not be read; a file is told once for its addresses, and once for the calls in it."""
+        located = {(name, file) for name, file, _, _ in self.broken}
+        for name, file, start, end in sorted(self.broken):
+            if name in self.failed:
+                continue
+            sides = self._sides(file)
+            side = next((side for side in _KIND_OF_SIDE if side in sides), "")
+            if side:
+                yield MapGap(
+                    self._place(name, file), start, end, f"files-{side}", "parse-error",
+                    "requests" if side == "call" else "route", tool=self._tool(file, side))
+            if not sides or any(c.language(file) is not None for c in self.callers):
+                yield MapGap(self._place(name, file), start, end, "files-calls", "parse-error", _CALLS)
         for name, files in self.unread.items():
             if name in self.failed:
                 continue
+            files = {path: why for path, why in files.items() if (name, path) not in located}
             told: set[str] = set()
             for side, kind in _KIND_OF_SIDE.items():
                 # A sensitive file is never opened, not even to cite it.
@@ -834,6 +860,7 @@ def draw_map(
     leave: Mapping[str, str] | None = None,
     scan: LibraryScan | None = None,
     program: RouteProgram | None = None,
+    source_bindings: Mapping[str, Mapping[str, Binding]] | None = None,
 ) -> DrawOutcome:
     """Read the sources and store their map. What is stored already and would come out the same is
     not read again: a source's calls, and everything when no source of the run changed (`full` reads all).
@@ -841,7 +868,7 @@ def draw_map(
     with codec.look(dump_dir) as look:
         rows = look.everything()
     try:
-        plan = plan_map(rows, pack, vcs, fs, kb_dir, only, leave)
+        plan = plan_map(rows, pack, vcs, fs, kb_dir, only, leave, source_bindings)
     except ValueError as exc:
         return DrawOutcome(MapOutcome(ok=False, errors=(str(exc),)))
     trees = {name: vcs.blob_sha(src, commit, "") for name, (src, commit) in plan.sources.items()}

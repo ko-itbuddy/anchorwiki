@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 
 from kagkit.adapters.route_map.backend import with_server
 from kagkit.adapters.route_map.colon_address import colon_segments
-from kagkit.adapters.route_map.syntax import Node, ParseFailed, grammar_version, lines, named, parse, parse_loosely, required, text, walk
+from kagkit.adapters.route_map.syntax import Node, ParseFailed, grammar_version, lines, named, recover_ts, parse_loosely, required, text, walk
 from kagkit.adapters.route_map.syntax import field as child
 from kagkit.adapters.route_map.ts_calls import Project, Ref, TsCallReader, _arguments, _function, _unwrap, grammar_of
 from kagkit.adapters.route_map.ts_values import literal_text
@@ -76,7 +76,7 @@ def _above_wildcard(written: str) -> str:
 
 class NestRouteReader:
     name = "nest-routes"
-    version = f"1+{grammar_version('tree-sitter-typescript')}"
+    version = f"2+{grammar_version('tree-sitter-typescript')}"
     side = "route"
     servers: tuple[str, ...] = ("typescript",)
 
@@ -104,7 +104,9 @@ class NestRouteReader:
             if name.endswith(".json"):
                 continue
             try:
-                project.load(name, parse("typescript" if name.endswith((".ts", ".mts", ".cts")) else "tsx", source))
+                root, broken = recover_ts("typescript" if name.endswith((".ts", ".mts", ".cts")) else "tsx", source)
+                project.load(name, root)
+                result.unread.extend(Unread(repo, name, "parse_error: syntax error", span) for span in broken)
             except ParseFailed as error:
                 result.unread.append(Unread(repo, name, f"parse_error: {error}"))
         _Reading(repo, project, config, result).run()

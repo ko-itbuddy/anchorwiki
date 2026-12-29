@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 
 from kagkit.adapters.call_graph.sites import nameless_around
 from kagkit.adapters.route_map.express_routes import ExpressRouteReader
-from kagkit.adapters.route_map.syntax import Node, ParseFailed, grammar_version, lines, named, parse, parse_loosely, required, text, walk
+from kagkit.adapters.route_map.syntax import Node, ParseFailed, grammar_version, lines, named, recover_ts, parse_loosely, required, text, walk
 from kagkit.adapters.route_map.syntax import field as child
 from kagkit.adapters.route_map.ts_calls import _FUNCTIONS, Ref, Symbol, _arguments, _string, _unwrap, configures_typescript, enclosing_function, grammar_of
 from kagkit.adapters.route_map.ts_packages import Linked
@@ -213,7 +213,7 @@ def _is_site(node: Node) -> bool:
 
 class TypeScriptTableReader:
     name = "ts-tables"
-    version = f"6+{grammar_version('tree-sitter-typescript')}+{SQL_VERSION}+{HANDLERS}"
+    version = f"7+{grammar_version('tree-sitter-typescript')}+{SQL_VERSION}+{HANDLERS}"
 
     def language(self, rel_path: str) -> str | None:
         if rel_path.endswith(".prisma"):
@@ -249,7 +249,9 @@ class _Reader:
             if _configures(name):
                 continue
             try:
-                self.project.load(name, parse("typescript" if name.endswith((".ts", ".mts", ".cts")) else "tsx", source))
+                root, broken = recover_ts("typescript" if name.endswith((".ts", ".mts", ".cts")) else "tsx", source)
+                self.project.load(name, root)
+                use.broken.extend((name, start, end) for start, end in broken)
                 use.files += 1
             except ParseFailed as error:
                 use.unread[name] = f"parse_error: {error}"
