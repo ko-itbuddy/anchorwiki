@@ -197,6 +197,14 @@ def _resolve(
 ) -> RefFact | Outside:
     if read.global_call and (copied := read.global_call(file, site)):
         return copied
+    if isinstance(receivers, PhpReceivers) and (facade := receivers.facade(file, site)):
+        exact, forwarding = facade
+        if forwarding.external:
+            return Outside.BY_RECEIVER
+        targets = {one for target in forwarding.among for one in read.meant(target)}
+        if exact and len(targets) == 1 and not site.unsure:
+            return _call(site, targets.pop())
+        return _call(site, None, NO_ANSWER if targets else NOT_SHOWN, targets)
     named_here = site.name in read.names or site.name in read.codes[file].aliases
     if server is not None and site.written is not None and server.templates and named_here:
         if (told := _in_template(read, file, site, site.written, server)) is not None:
@@ -427,7 +435,7 @@ class JavaCallReader(_Reader):
 
 class PhpCallReader(_Reader):
     name = "php-calls"
-    version = f"6+{grammar_version('tree-sitter-php')}"
+    version = f"7+{grammar_version('tree-sitter-php')}"
     server = "php"
     asks_types = True
 
