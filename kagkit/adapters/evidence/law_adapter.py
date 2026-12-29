@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 from datetime import date
+from os.path import isfile
 from pathlib import Path
 from typing import Any
 
 from kagkit.adapters.vcs.git_facts import once
+from kagkit.adapters.vcs.inside import source_file_name
 from kagkit.adapters.vcs.source_files import content_state, files_under, read_text, sha256_text
 from kagkit.domain.cache_policy import check_cache_path_admission
 from kagkit.domain.chunking import chunk_law_articles
@@ -95,8 +97,15 @@ class LawEvidenceAdapter:
         error: Exception | None = None
         base = Path(src.location).resolve()
         entries: list[dict[str, Any]] = []
+        seen: set[str] = set()
         for p in files_under(base, "*.md", "*.txt"):
-            rel = p.name if base.is_file() else p.relative_to(base).as_posix()
+            try:
+                rel = p.name if isfile(base) else p.resolve(strict=True).relative_to(base.resolve(strict=True)).as_posix()
+            except (OSError, RuntimeError, ValueError):
+                continue
+            if rel in seen:
+                continue
+            seen.add(rel)
             try:
                 full = read_text(p)
             except (OSError, ValueError) as exc:
@@ -136,26 +145,42 @@ class LawEvidenceAdapter:
         family.sort(key=lambda e: (e["effective_from"], e["version"], e["file"]))
         return family
 
-    def read_full(self, src: Source, loc: Locator, anc: Anchor) -> tuple[str, str]:
+    def _article(self, src: Source, loc: Locator, anc: Anchor) -> dict[str, Any]:
         act = str(loc.data.get("act", ""))
         art = str(loc.data.get("article", ""))
         eff = str(anc.data.get("effective_from", loc.data.get("effective_from", "")))
         ver = str(anc.data.get("version", loc.data.get("version", "")))
+        file = str(loc.data.get("file") or anc.data.get("file") or "")
+        if file:
+            file = source_file_name(src.location, file) or file
         entries = self._scan_versions(src)
         for e in entries:
+            if file and e["file"] != file:
+                continue
             if e["act"] == act and e["article"] == art:
                 if eff and e["effective_from"] != eff:
                     continue
                 if ver and e["version"] != ver:
                     continue
-                return e["full_text"], e["text"]
+                return e
         family = self._family_entries(entries, act, art)
         for e in family:
             if eff and e["effective_from"] == eff:
-                return e["full_text"], e["text"]
+                return e
         if family:
-            return family[-1]["full_text"], family[-1]["text"]
+            return family[-1]
         raise FileNotFoundError(f"article not found: {act} {art} ({eff})")
+
+    def document_of(self, src: Source, loc: Locator, anc: Anchor) -> str:
+        try:
+            return str(self._article(src, loc, anc)["file"])
+        except (OSError, RuntimeError, ValueError):
+            file = str(loc.data.get("file") or anc.data.get("file") or "")
+            return source_file_name(src.location, file, fallback=True) if file else ""
+
+    def read_full(self, src: Source, loc: Locator, anc: Anchor) -> tuple[str, str]:
+        entry = self._article(src, loc, anc)
+        return entry["full_text"], entry["text"]
 
     def read(self, src: Source, loc: Locator, anc: Anchor) -> str:
         _, snippet = self.read_full(src, loc, anc)

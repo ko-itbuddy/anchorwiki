@@ -8,8 +8,10 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from kagkit.application.cite_uc import evidence_at
+from kagkit.application.cut_files import StoredPieces, _clean_detail, original_notice, screened_drift
 from kagkit.application.gateway import same_place
 from kagkit.application.sources import resolve_source
+from kagkit.application.texts_uc import personal_rules
 from kagkit.domain.disclosure import PEER_KIND
 from kagkit.domain.model import REVIEWABLE_TABLES, Anchor, Drift, DriftStatus, Locator, Rows, Source
 from kagkit.domain.pack_schema import Pack
@@ -30,6 +32,7 @@ class Compared:
     src: Source | None = None
     loc: Locator | None = None
     anc: Anchor | None = None
+    not_shown: str = ""
 
 
 @dataclass(frozen=True)
@@ -70,7 +73,8 @@ class ChangedFacts:
 
 
 def compare(
-    fs: WorkspaceFS, rows: Rows, pack: Pack, adapters: Mapping[str, EvidenceAdapter], ev: Mapping[str, Any], *, kb_dir: str
+    fs: WorkspaceFS, rows: Rows, pack: Pack, adapters: Mapping[str, EvidenceAdapter], ev: Mapping[str, Any], *, kb_dir: str,
+    stored_pieces: StoredPieces | None = None,
 ) -> Compared:
     """As `stale_items` of evidence_gate_uc.py judges it, with the answer of the adapter kept."""
 
@@ -94,9 +98,16 @@ def compare(
         loc = Locator(kind=adapter_name, data=json.loads(str(ev["locator_json"])))
         anc = Anchor(kind=adapter_name, data=json.loads(str(ev["anchor_json"])))
         drift = adapter.is_current(src, loc, anc)
+        not_shown = ""
+        if adapter_name not in ("code", "kb"):
+            pieces = stored_pieces or StoredPieces(rows, personal_rules(fs, kb_dir), ())
+            drift, not_shown = screened_drift(adapter_name, adapter, src, loc, anc, drift, pieces)
     except Exception as exc:  # noqa: BLE001
-        return unchecked(str(exc))
-    return Compared(drift, adapter, adapter_name, src, loc, anc)
+        detail = str(exc)
+        if adapter_name not in ("code", "kb"):
+            detail = _clean_detail(detail, personal_rules(fs, kb_dir).patterns)
+        return unchecked(detail)
+    return Compared(drift, adapter, adapter_name, src, loc, anc, not_shown)
 
 
 def _citable(
@@ -129,23 +140,36 @@ def _citable(
 
 
 def _piece(
-    fs: WorkspaceFS, rows: Rows, pack: Pack, adapters: Mapping[str, EvidenceAdapter], ev: Mapping[str, Any], found: Compared, kb_dir: str
+    fs: WorkspaceFS, rows: Rows, pack: Pack, adapters: Mapping[str, EvidenceAdapter], ev: Mapping[str, Any], found: Compared, kb_dir: str,
+    stored_pieces: StoredPieces,
 ) -> Piece:
     adapter, src, loc, anc = found.adapter, found.src, found.loc, found.anc
     assert adapter is not None and src is not None and loc is not None and anc is not None  # it was compared
     ask = getattr(adapter, "text_then", None)
     then, day = (ask(src, loc, anc) if ask else None) or ("", "")
     bare = anc.file_alone()
+    why = f"{found.drift.status.value}: {found.drift.detail}"
+    now: str | None
     try:
-        now = adapter.read(src, loc, bare) or None
+        if found.not_shown:
+            full, now = "", None
+            why += f" ({found.not_shown})"
+        elif found.adapter_name in ("code", "kb"):
+            full, now = "", adapter.read(src, loc, bare) or None
+        else:
+            full, now = adapter.read_full(src, loc, bare)
+            now = now or None
     except (OSError, RuntimeError, KeyError, ValueError):
+        full, now = "", None
+    if now is not None and (notice := original_notice(src, loc, bare, full, now, stored_pieces.settings, stored_pieces.personal, adapter=adapter)):
         now = None
+        why += f" ({notice})"
     shown, _, version = adapter.format(loc, bare).rpartition("@")
     place = f"{src.name}:" + (shown if version and all(c.isalnum() or c in "_.:-" for c in version) and shown else adapter.format(loc, bare))
     cite, replaces = ("", False) if now is None else _citable(fs, rows, pack, adapters, ev, found.adapter_name, kb_dir)
     return Piece(
         int(ev["seq"]), src.name, str(ev["kind"]), place, then, day, now,
-        f"{found.drift.status.value}: {found.drift.detail}", cite, replaces,
+        why, cite, replaces,
     )
 
 
@@ -160,6 +184,7 @@ def changed_rows(
         key = str(ev["row_key"])
         if (only is None or key in only) and str(ev["source"]) not in linked:
             by_row.setdefault(key, []).append(ev)
+    stored_pieces = StoredPieces(rows, personal_rules(fs, kb_dir), ())
     facts = ChangedFacts()
     for key in sorted(by_row):
         try:
@@ -172,7 +197,7 @@ def changed_rows(
         of_tool = row.get("origin") == "extract"
         changed: list[tuple[dict[str, Any], Compared]] = []
         for ev in sorted(by_row[key], key=lambda e: int(e["seq"])):
-            found = compare(fs, rows, pack, adapters, ev, kb_dir=kb_dir)
+            found = compare(fs, rows, pack, adapters, ev, kb_dir=kb_dir, stored_pieces=stored_pieces)
             if found.drift.status in NO_LONGER_STANDS:
                 changed.append((ev, found))
             elif found.drift.status == DriftStatus.UNCHECKED and not of_tool:
@@ -184,5 +209,5 @@ def changed_rows(
         elif limit is not None and len(facts.rows) >= limit:
             facts.more += 1
         else:
-            facts.rows.append(ChangedRow(key, table, tuple(_piece(fs, rows, pack, adapters, ev, found, kb_dir) for ev, found in changed)))
+            facts.rows.append(ChangedRow(key, table, tuple(_piece(fs, rows, pack, adapters, ev, found, kb_dir, stored_pieces) for ev, found in changed)))
     return facts

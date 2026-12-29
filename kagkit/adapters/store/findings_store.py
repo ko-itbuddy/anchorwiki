@@ -71,6 +71,7 @@ def _collect_stale_entry(
         str(entry.get("recorded", "")),
         str(entry.get("current", "")),
         str(entry.get("current_version", "")),
+        str(entry.get("not_shown", "")),
         1 if "read_again" in entry else 0,
         str(adapter_name),
     ))
@@ -192,7 +193,7 @@ def _read_stale_findings(conn: sqlite3.Connection, sorted_keys: list[str] | None
     ts: Any = FINDING_STALE
     col_names = (
         "row_key", "idx", "item_id", "ev_seq", "source", "locator",
-        "status", "detail", "recorded", "current", "current_version",
+        "status", "detail", "recorded", "current", "current_version", "not_shown",
         "read_again", "place_adapter",
     )
     cols_s = tuple(getattr(ts, name) for name in col_names)
@@ -216,7 +217,7 @@ def _read_stale_findings(conn: sqlite3.Connection, sorted_keys: list[str] | None
     for rk, idx, part, field, vt, vt_s, vi, vr in place_rows:
         places.setdefault((str(rk), int(idx)), {}).setdefault(str(part), {})[str(field)] = _decode_scalar(str(vt), vt_s, vi, vr)
     out_stale: dict[str, list[dict[str, str]]] = {}
-    for rk, idx, item_id, ev_seq, source, locator, status, detail, recorded, current, current_version, read_again, adapter_name in sorted(rows_s, key=lambda r: (str(r[0]), int(r[1]))):
+    for rk, idx, item_id, ev_seq, source, locator, status, detail, recorded, current, current_version, not_shown, read_again, adapter_name in sorted(rows_s, key=lambda r: (str(r[0]), int(r[1]))):
         entry: dict[str, str] = {
             "id": str(item_id),
             "seq": str(ev_seq),
@@ -233,6 +234,8 @@ def _read_stale_findings(conn: sqlite3.Connection, sorted_keys: list[str] | None
             loc_json = json.dumps(parts.get("locator", {}), ensure_ascii=False, sort_keys=True, separators=(",", ":"))
             anc_json = json.dumps(parts.get("anchor", {}), ensure_ascii=False, sort_keys=True, separators=(",", ":"))
             entry["place"] = json.dumps([loc_json, anc_json, str(adapter_name)])
+        if not_shown:
+            entry["not_shown"] = str(not_shown)
         if read_again:
             entry["read_again"] = "yes"
         out_stale.setdefault(str(rk), []).append(entry)

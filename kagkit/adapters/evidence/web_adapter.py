@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 from datetime import date
-from os.path import isfile  # those of Path stop with an error below a closed folder
+from os.path import isdir, isfile, lexists  # those of Path stop with an error below a closed folder
 from pathlib import Path
 
+from kagkit.adapters.system.any_link import is_link
 from kagkit.adapters.vcs.git_facts import once
 from kagkit.adapters.vcs.inside import is_inside
-from kagkit.adapters.vcs.source_files import content_state, files_under, read_text, sha256_text, text_sha256, with_text
+from kagkit.adapters.vcs.source_files import content_state, files_under, read_json, read_text, sha256_text, text_sha256, with_text
 from kagkit.domain.cache_policy import check_cache_path_admission
 from kagkit.domain.chunking import chunk_web_sections
 from kagkit.domain.model import (
@@ -20,17 +21,21 @@ from kagkit.domain.model import (
     Locator,
     Source,
 )
+from kagkit.domain.personal_data import find_personal
 from kagkit.domain.source_date import NO_PAGE_DATE, SourceDate, unknown
 
 
 def _paragraph(page: Path, fragment: str) -> str:
     """The paragraph of the page that begins with this fragment, else the first that holds it; "" for none."""
+    try:
+        return _paragraph_in(read_text(page), fragment)
+    except (OSError, ValueError):
+        return ""
+
+
+def _paragraph_in(raw: str, fragment: str) -> str:
     wanted = " ".join(fragment.split())
     if not wanted:
-        return ""
-    try:
-        raw = read_text(page)
-    except (OSError, ValueError):
         return ""
     texts = once(("web_paragraphs", raw), lambda: [(" ".join(c.text.split()), c.text) for c in chunk_web_sections("", "", raw)])
     first = next((text for line, text in texts if line.startswith(wanted)), "")
@@ -104,10 +109,97 @@ class WebEvidenceAdapter:
                 f"{len(holding)} saved pages hold {fragment[:40]!r}" + ("; name one of them as \"snapshot\"" if holding else ""))
         return holding[0]
 
+    def _resolved_snapshot(self, path: Path) -> str | None:
+        if not (self.snapshots_dir and self._inside_snapshots(path)):
+            return None
+        try:
+            return path.resolve(strict=True).relative_to(self.snapshots_dir.resolve(strict=True)).as_posix()
+        except (OSError, RuntimeError, ValueError):
+            return None
+
+    def _snapshot_name(self, path: Path) -> str:
+        return self._resolved_snapshot(path) or path.name
+
+    def _inside_snapshots(self, candidate: Path) -> bool:
+        try:
+            return bool(self.snapshots_dir and is_inside(self.snapshots_dir, candidate))
+        except (OSError, RuntimeError):
+            return False
+
+    def _metadata_url(self, path: Path, default: str) -> tuple[bool, str] | None:
+        meta_path = Path(f"{path}.meta.json")
+        if not (is_link(meta_path) or lexists(meta_path)):
+            return False, default
+        if not self._inside_snapshots(meta_path) or not isfile(meta_path):
+            return None
+        meta = read_json(meta_path)
+        if not isinstance(meta, dict):
+            return None
+        if "url" not in meta:
+            return True, default
+        url = meta["url"]
+        return (True, url.strip()) if isinstance(url, str) and url.strip() else None
+
+    def _page_document(self, src: Source, path: Path, patterns: tuple[tuple[str, str], ...]) -> str:
+        url = src.location.strip()
+        if self.snapshots_dir is None:
+            return f"snapshots/{path.name}" if not url or find_personal(url, patterns) else url
+        snap = self._resolved_snapshot(path)
+        try:
+            if snap is None:
+                if (not path.is_relative_to(self.snapshots_dir) and url and path == Path(url)
+                        and isfile(url) and not is_link(path) and not find_personal(url, patterns)):
+                    return url
+                return ""
+            real_path = path.resolve(strict=True)
+            target = self._metadata_url(real_path, url)
+            if target is None:
+                return ""
+            _, url = target
+            if path != real_path:
+                own = self._metadata_url(path, url)
+                if own is None or (own[0] and own[1] != url):
+                    return ""
+                url = own[1]
+        except (OSError, RuntimeError, ValueError):
+            return ""
+        return f"snapshots/{snap}" if not url or find_personal(url, patterns) else url
+
+    def document_of(
+        self, src: Source, loc: Locator, anc: Anchor, patterns: tuple[tuple[str, str], ...] = (),
+    ) -> str:
+        for candidate in (anc, anc.file_alone()):
+            try:
+                return self._page_document(src, self._page(src, loc, candidate), patterns)
+            except (OSError, RuntimeError, ValueError):
+                continue
+        snap = str(anc.data.get("snapshot") or loc.data.get("snapshot") or "")
+        if not snap or "\x00" in snap or unsafe_relpath(snap):
+            return ""
+        try:
+            if self.snapshots_dir is not None:
+                candidate_path = self.snapshots_dir / snap
+                parent = candidate_path.parent
+                while parent != self.snapshots_dir and self.snapshots_dir in parent.parents:
+                    if is_link(parent) or (lexists(parent) and (not isdir(parent) or not self._inside_snapshots(parent))):
+                        return ""
+                    parent = parent.parent
+                if not self._inside_snapshots(candidate_path) or is_link(candidate_path) or lexists(candidate_path):
+                    return ""
+                # A failed permission check can look like a missing file to lexists.
+                try:
+                    candidate_path.lstat()
+                except FileNotFoundError:
+                    return f"snapshots/{snap}"
+                return ""
+        except (OSError, RuntimeError, ValueError):
+            return ""
+        return f"snapshots/{snap}"
+
     def read_full(self, src: Source, loc: Locator, anc: Anchor) -> tuple[str, str]:
         path, fragment = self._page(src, loc, anc), str(loc.data.get("fragment", ""))
         raw = read_text(path)
-        text = _paragraph(path, fragment) if fragment else raw
+        text = _paragraph_in(raw, fragment) if fragment else raw
         if not text:
             raise FileNotFoundError(f"fragment not found in {path.name}: {fragment[:40]!r}")
         if not _proved(anc, raw, text):
@@ -121,8 +213,7 @@ class WebEvidenceAdapter:
     def anchor(self, src: Source, loc: Locator) -> Anchor:
         path = self._page(src, loc, Anchor(kind=self.kind, data={}))
         ret = str(src.settings.get("retrieved_at") or "")  # never invented: without one there is no date
-        folder = self.snapshots_dir.resolve() if self.snapshots_dir else None
-        name = path.resolve().relative_to(folder).as_posix() if folder and is_inside(folder, path) else path.name
+        name = self._snapshot_name(path)
         return Anchor(
             kind=self.kind,
             data={**({"retrieved_at": ret} if ret else {}), "snapshot": name, "sha256": text_sha256(read_text(path))},
@@ -137,7 +228,7 @@ class WebEvidenceAdapter:
         except ValueError as exc:
             return Drift(status=DriftStatus.UNCHECKED, detail=str(exc))
         fragment = str(loc.data.get("fragment", ""))
-        text = _paragraph(path, fragment) if fragment else raw
+        text = _paragraph_in(raw, fragment) if fragment else raw
         if not text:
             return Drift(status=DriftStatus.CHANGED, detail=f"fragment absent from {path.name}")
         if not _proved(anc, raw, text):

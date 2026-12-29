@@ -21,6 +21,7 @@ from typing import Any
 
 from kagkit.adapters.vcs.git_facts import once
 from kagkit.adapters.vcs.git_vcs import GitVersionControl
+from kagkit.adapters.vcs.inside import source_file_name
 from kagkit.adapters.vcs.source_files import content_state, files_under, read_doc_text, read_json, sha256_text
 from kagkit.domain.cache_policy import check_cache_path_admission
 from kagkit.domain.chunking import RawChunk, chunk_list_lines, chunk_markdown_sections, places_by_line
@@ -33,6 +34,7 @@ from kagkit.domain.model import (
     DriftStatus,
     Locator,
     Source,
+    unsafe_relpath,
 )
 from kagkit.domain.not_seen import ClosedByName
 from kagkit.domain.signs import is_number
@@ -177,13 +179,23 @@ class DocEvidenceAdapter:
         return full_text, cache_ok
 
     def _doc_path(self, src: Source, doc_id: str) -> Path:
-        base = Path(src.location).resolve()
+        base = Path(src.location).resolve(strict=True)
         if isfile(base):
+            if doc_id and doc_id != base.name:
+                raise FileNotFoundError(f"doc not found: {doc_id}")
             return base
-        target = (base / doc_id).resolve()
+        if unsafe_relpath(doc_id):
+            raise ValueError(f"doc_id leaves the source: {doc_id!r}")
+        target = (base / doc_id).resolve(strict=True)
         if not target.is_relative_to(base):
             raise ValueError(f"doc_id leaves the source: {doc_id!r}")
         return target
+
+    def document_of(self, src: Source, loc: Locator, anc: Anchor) -> str:
+        doc_id = str(loc.data.get("doc_id") or "")
+        if self.revision_port is not None and (anc.data.get("revision") or self.revision_port.current_revision(src, doc_id) is not None):
+            return "" if not doc_id or unsafe_relpath(doc_id) else doc_id
+        return source_file_name(src.location, doc_id)
 
     def _load_raw_doc(self, src: Source, doc_id: str, revision: str | None = None) -> str:
         if revision is not None and self.revision_port is not None:
@@ -211,12 +223,16 @@ class DocEvidenceAdapter:
         full, blocks = self._load_chunks(src, doc_id, revision=rev)
         section = str(loc.data.get("section", "root"))
         para = int(loc.data.get(self.number, 1))
+        expected = str(anc.data.get("sha256", ""))
+        same = blocks.by_sha.get(expected) if expected else None
+        for locator, text in same or ():
+            if (locator["section"], locator[self.number]) == (section, para):
+                return full, text
         if (section, para) in blocks.by_place:
             return full, blocks.by_place[section, para]
         masked_sec = mask_values(section, words=True)
         if masked_sec != section and (masked_sec, para) in blocks.by_place:
             return full, blocks.by_place[masked_sec, para]
-        same = blocks.by_sha.get(str(anc.data.get("sha256", "")))
         if same:
             return full, same[0][1]
         raise FileNotFoundError(f"doc block not found: {doc_id}#{section}:{para}")

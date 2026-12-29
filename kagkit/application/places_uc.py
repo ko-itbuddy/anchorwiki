@@ -16,7 +16,8 @@ from dataclasses import dataclass
 from kagkit.domain.model import Source
 from kagkit.domain.key_files import named
 from kagkit.domain.not_seen import ClosedByName, closed_because, why_unreadable
-from kagkit.domain.redaction import find_values
+from kagkit.domain.personal_data import find_personal, personal_notice
+from kagkit.domain.redaction import find_values, is_code_path
 from kagkit.domain.short_answer import PLACE_LINES
 from kagkit.ports.protocols import VersionControl
 
@@ -43,6 +44,8 @@ class Dropped:
 
 def look_up(
     places: Sequence[str], sources: Mapping[str, Source], vcs_by_kind: Mapping[str, VersionControl], in_folder: Callable[[str, str], str | None],
+    personal: Callable[[str, str, str], Sequence[tuple[str, str, int, str]]] = lambda _s, _p, _t: (),
+    patterns: tuple[tuple[str, str], ...] = (),
 ) -> tuple[list[Found], list[Dropped]]:
     """`in_folder` gives the text of a file as whoever looked saw it; None when there is none, ClosedByName when nobody may read it."""
     found: list[Found] = []
@@ -50,19 +53,38 @@ def look_up(
     files: dict[str, tuple[str, frozenset[str]]] = {}
     for place in dict.fromkeys(places[:MOST_PLACES]):
         try:
-            one = _one(place, sources, vcs_by_kind, in_folder, files)
+            one = _one(place, sources, vcs_by_kind, in_folder, files, personal, patterns)
         except (OSError, ValueError) as exc:
             one = Dropped(place, f"the original cannot be read ({type(exc).__name__})")
         if isinstance(one, Dropped):
             dropped.append(one)
         elif one not in found:
             found.append(one)
-    return found, dropped
+    return found, [Dropped(_shown_place(d.place, patterns), d.why) for d in dropped]
+
+
+def _shown_place(place: str, patterns: tuple[tuple[str, str], ...]) -> str:
+    if not (match := _PLACE.fullmatch(place.strip())):
+        return "<path not shown>" if find_personal(place, patterns) else place
+    source, path = match["source"], match["path"]
+    if find_personal(source, patterns):
+        source = "<source not shown>"
+    if find_personal(path, patterns):
+        path = "<path not shown>"
+    if (source, path) == (match["source"], match["path"]):
+        return place
+    return f"{source}:{path}:{match['line']}-{match['end'] or match['line']}"
+
+
+def _closed_why(part: str, patterns: tuple[tuple[str, str], ...]) -> str:
+    return closed_because("<path not shown>" if find_personal(part, patterns) else part)
 
 
 def _one(
     place: str, sources: Mapping[str, Source], vcs_by_kind: Mapping[str, VersionControl], in_folder: Callable[[str, str], str | None],
     files: dict[str, tuple[str, frozenset[str]]],
+    personal: Callable[[str, str, str], Sequence[tuple[str, str, int, str]]] = lambda _s, _p, _t: (),
+    patterns: tuple[tuple[str, str], ...] = (),
 ) -> Found | Dropped:
     if not (m := _PLACE.fullmatch(place.strip())):
         return Dropped(place, "no place: it is written as source:path:line or source:path:line-line")
@@ -79,11 +101,16 @@ def _one(
     if path not in there:  # also a path that leads out of the source
         return Dropped(place, "the original has no such file; it may stand only in the folder on this computer")
     if part := named(path):  # nobody reviewed this place: a word in the name is enough here, also for code
-        return Dropped(place, closed_because(part))
+        return Dropped(place, _closed_why(part, patterns))
     try:
-        lines, seen = vcs.show(src, head, path).splitlines(), in_folder(name, path)
-    except (UnicodeDecodeError, ClosedByName) as exc:
+        raw_file = vcs.show(src, head, path).replace("\r\n", "\n")
+        lines, seen = raw_file.splitlines(), in_folder(name, path)
+    except ClosedByName as exc:
+        return Dropped(place, _closed_why(exc.part, patterns))
+    except UnicodeDecodeError as exc:
         return Dropped(place, why_unreadable(exc))
+    if seen is not None:
+        seen = seen.replace("\r\n", "\n")
     moved = False
     if seen is not None and (wanted := seen.splitlines()[line - 1:end]) != lines[line - 1:end]:
         size = len(wanted)
@@ -96,4 +123,10 @@ def _one(
         return Dropped(place, "there is no text at these lines")
     if find_values(text):
         return Dropped(place, "it holds a value that looks like a key or a password")
-    return Found(name, path, line, min(end, len(lines)), ("git:" if src.kind == "code" else "rev:") + head[:12], text, moved)
+    if held_back := personal(name, path, raw_file):
+        return Dropped(_shown_place(place, patterns), personal_notice(held_back, patterns=patterns))
+    if src.kind != "code" and not is_code_path(path) and find_personal(path, patterns):
+        if path_held := personal(name, path, path):
+            return Dropped(_shown_place(place, patterns), personal_notice(path_held, patterns=patterns))
+    shown_name = "<source not shown>" if find_personal(name, patterns) else name
+    return Found(shown_name, path, line, min(end, len(lines)), ("git:" if src.kind == "code" else "rev:") + head[:12], text, moved)

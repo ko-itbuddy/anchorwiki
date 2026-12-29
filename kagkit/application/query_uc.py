@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import functools
+import hashlib
 from collections import Counter
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
 from dataclasses import replace
@@ -10,6 +11,7 @@ from datetime import datetime
 from typing import Any
 
 from kagkit.application.cache_uc import prune_unservable
+from kagkit.application.cut_files import _clean_detail, original_notice
 from kagkit.application.fetch_uc import load_fetch_stamp
 from kagkit.application.findings import Made, read_ahead
 from kagkit.application.query_text import PASSAGES, ROWS, ResultText, lines_of_dates, lines_of_filter, lines_of_what_is_missing
@@ -19,8 +21,9 @@ from kagkit.application.seed_uc import Question, in_order, seed, sort_value
 from kagkit.application.snapshot_uc import folders_away
 from kagkit.application.passage_dates_uc import passage_dates
 from kagkit.application.source_dates_uc import Cited, chunk_as_cited
-from kagkit.application.sources import all_but, own_sources, resolve_source
+from kagkit.application.sources import registered_sources, resolve_source
 from kagkit.application.stated_links_uc import documents_of, stated_links
+from kagkit.application.texts_uc import personal_rules
 from kagkit.application.wiki_reads import Search, SoFar, Wiki
 from kagkit.domain.addresses import Address
 from kagkit.domain.alignment import LEADS, WEAK, nearest
@@ -35,6 +38,8 @@ from kagkit.domain.model import Anchor, DriftStatus, Locator, Source
 from kagkit.domain.names import another_number
 from kagkit.domain.not_seen import NO_TEXT
 from kagkit.domain.pack_schema import Pack
+from kagkit.domain.personal_data import Settings, find_personal
+from kagkit.domain.pieces import new_personal_data
 from kagkit.domain.read_from import repository_names
 from kagkit.domain.record_date import RecordDate
 from kagkit.domain.redaction import mask_tree, mask_values
@@ -149,21 +154,57 @@ def _table(wiki: Wiki, so_far: SoFar, question: Question, known_fields: bool, op
     return {"kind": data.get("kind", "items"), "items": items[:most]}
 
 
-def _text_of(original: Original, cache: SourceCache | None) -> tuple[str, str]:
+def _personal_notice(original: Original, wiki: Wiki | None, personal: Settings, full: str, text: str) -> str:
+    adapter, src, loc, anc = original
+
+    def check(name: str, doc: str, content: str) -> list[tuple[str, str, int, str]]:
+        if (name, doc) in personal.allowed or not find_personal(content, personal.patterns):
+            return []
+        stored = wiki.store.passages_in([(name, doc)]) if wiki is not None and doc else []
+        return new_personal_data(personal, name, doc, content, stored)
+
+    return original_notice(src, loc, anc, full, text, personal, check, adapter=adapter)
+
+
+def _matches_anchor(loc: Locator, anc: Anchor, full: str, text: str) -> bool:
+    expected = str(anc.data.get("sha256", ""))
+    if not expected:
+        return False
+    if loc.kind == "web":
+        candidates = (full, full.replace("\r\n", "\n").strip(), text.strip())
+    else:
+        candidates = (text, text.strip(), full.strip())
+    return any(hashlib.sha256(value.encode("utf-8")).hexdigest() == expected for value in candidates)
+
+
+def _text_of(original: Original, cache: SourceCache | None, wiki: Wiki | None = None, personal: Settings = Settings()) -> tuple[str, str]:
     """(the text of the original at this place, why it could not be read)."""
     adapter, src, loc, anc = original
     key = f"{src.name}|{loc.kind}|{anc.anchor_id()}|{anc.data.get('blob_sha') or anc.data.get('sha256', '')}|{loc.key()}"
     path = next((str(loc.data[k]) for k in ("path", "doc_id", "file", "url") if loc.data.get(k)), "")
     keep = cache if cache is not None and adapter.cache_policy(src, loc).allowed else None
-    if keep is not None and (kept := keep.get(key, path)):
-        return kept, ""
+    screen = loc.kind not in ("code", "kb")
     try:
+        if not screen and keep is not None and (kept := keep.get(key, path)):
+            return kept, ""
+        same = adapter.is_current(src, loc, anc).status == DriftStatus.SAME
+        cached = ""
+        if screen and same and keep is not None and (kept := keep.get(key, path)) and _matches_anchor(loc, anc, kept, kept):
+            if notice := _personal_notice(original, wiki, personal, kept, kept):
+                return "", notice
+            cached = kept
+        # A matching excerpt says nothing about new personal data elsewhere in the document.
         full_text, text = adapter.read_full(src, loc, anc)
-        # What the original does not say any more is shown, but not kept: it may have been a password.
-        if keep is not None and adapter.is_current(src, loc, anc).status == DriftStatus.SAME:
+        if screen:
+            same = same and _matches_anchor(loc, anc, full_text, text)
+            if notice := _personal_notice(original, wiki, personal, full_text, text):
+                return "", notice
+            if cached and same:
+                return cached, ""
+        if keep is not None and same:
             keep.put(key, path, text, {"source": src.name, "kind": loc.kind, "anchor_json": anc.to_json(), "locator_path": path}, full_text=full_text)
     except Exception as exc:  # noqa: BLE001
-        return "", str(exc)
+        return "", _clean_detail(str(exc), personal.patterns) if screen else str(exc)
     return text, ""
 
 
@@ -178,7 +219,7 @@ def _readable(wiki: Wiki, items: Iterable[Row]) -> Iterator[tuple[Row, str, int,
                 yield item, format_row_key("node", (item["id"],)), n, ev, (adapter, src, loc, anc)
 
 
-def _source(wiki: Wiki, so_far: SoFar, args: Args, cache: SourceCache | None) -> Row:
+def _source(wiki: Wiki, so_far: SoFar, args: Args, cache: SourceCache | None, personal: Settings) -> Row:
     from contextlib import nullcontext
 
     data, limit = so_far.results[str(args["var"])], min(int(args.get("context", 5)), wiki.pack.max_rows)
@@ -187,7 +228,7 @@ def _source(wiki: Wiki, so_far: SoFar, args: Args, cache: SourceCache | None) ->
     with ctx:
         for item, key, n, ev, original in _readable(wiki, items[:limit]):
             if n < limit:
-                text, error = _text_of(original, cache)
+                text, error = _text_of(original, cache, wiki, personal)
                 excerpts.append({"id": item["id"], "row_key": key, "seq": int(ev["seq"]), "label": item.get("label", ""), "confidence": item.get("confidence", "heuristic"),
                                  "citation": wiki.citation(ev), "text": text, "read_error": error})
     # Passages: beside rows those that answer too, without any row all that were found.
@@ -201,7 +242,7 @@ def _source(wiki: Wiki, so_far: SoFar, args: Args, cache: SourceCache | None) ->
 def _drift(wiki: Wiki, so_far: SoFar, args: Args) -> Row:
     drifts = []
     for _, key, _, _, (adapter, src, loc, anc) in _readable(wiki, so_far.results[str(args["var"])].get("items", [])):
-        found = adapter.is_current(src, loc, anc)
+        found = wiki.checked_drift(adapter, src, loc, anc)
         drifts.append({"row_key": key, "citation": adapter.format(loc, anc), "status": found.status.value, "detail": found.detail,
                        "new_anchor": adapter.format(found.new_locator or loc, found.new_anchor) if found.new_anchor is not None else ""})
     return {"kind": "drifts", "items": drifts}
@@ -306,14 +347,14 @@ def _leads(wiki: Wiki, so_far: SoFar, bundle: Mapping[str, Row], shown: Collecti
     return [dict(wiki.nodes[nid], found_by=leads[nid][1], weak=False, decision=wiki.decisions.get(nid), in_answer=nid in in_answer) for nid in behind[:LEADS]]
 
 
-def _run(wiki: Wiki, so_far: SoFar, question: Question, plan: QueryPlan, cache: SourceCache | None, known_fields: bool) -> None:
+def _run(wiki: Wiki, so_far: SoFar, question: Question, plan: QueryPlan, cache: SourceCache | None, known_fields: bool, personal: Settings) -> None:
     steps: dict[str, Callable[[Args, str], Row]] = {
         "Seed": lambda args, out: seed(wiki, so_far, question, args, out),
         "Expand": lambda args, _: _expand(wiki, so_far, args),
         "Path": lambda args, _: _path(wiki, so_far, args),
         "Chunks": lambda args, _: _chunks(wiki, so_far, args, question),
         **{op: functools.partial(_table, wiki, so_far, question, known_fields, op) for op in ("Filter", "Sort", "Count")},
-        "Source": lambda args, _: _source(wiki, so_far, args, cache),
+        "Source": lambda args, _: _source(wiki, so_far, args, cache, personal),
         "Drift": lambda args, _: _drift(wiki, so_far, args),
         "Output": lambda args, _: {"kind": "bundle", "bundle": {v: so_far.results[v] for v in map(str, args.get("vars", [])) if v in so_far.results}},
     }
@@ -334,6 +375,32 @@ def _reads_in_one_go(search: Callable[..., QueryOutcome]) -> Callable[..., Query
             return QueryOutcome(ok=False, exit_code=2, question=str(asked or ""), errors=[str(exc)])
 
     return run
+
+
+def _check_plan(wiki: Wiki, asked: QueryPlan, where: Where, page: Page | None) -> tuple[Any, str] | None:
+    if where and not any(s.op == "Seed" for s in asked.steps):
+        raise FilterError("a filter works on a search, and this plan has no Seed step")
+    if wrong := [s for s in where.sources if s not in wiki.sources]:
+        raise FilterError(f"unknown source {', '.join(map(repr, wrong))}; there are: {', '.join(map(in_text, sorted(wiki.sources))) or 'none'}")
+    start = None
+    if page and page.after:
+        if page.after not in wiki.nodes:
+            raise FilterError(f"--after {page.after!r}: there is no such row any more; start again without --after")
+        start = sort_value(wiki, page.by, page.after), page.after
+    return start
+
+
+def _source_fresh(
+    wiki: Wiki, asked: QueryPlan, fs: WorkspaceFS, kb_dir: str, sources: Collection[Mapping[str, Any]], stamp: dict[str, str] | None,
+) -> QueryOutcome | None:
+    if any(s.op in ("Source", "Drift") for s in asked.steps):
+        # Nothing is read from a folder that is away, and its facts are said to be unchecked: its age stops no question.
+        away = folders_away(fs, sources, kb_dir, lambda table: wiki.store.sources_read() if table == "chunk" else ())
+        if there := sorted(name for name in wiki.sources if name not in away):
+            fresh = require_fresh_fetch(there, stamp, wiki.clock.now())
+            if not fresh.ok:
+                return QueryOutcome(False, 4, asked.question, errors=[fresh.message])
+    return None
 
 
 @_reads_in_one_go
@@ -384,33 +451,21 @@ def execute_query(
     if listing and page and not page.by:
         page = replace(page, by=TIMES["updated"], desc=True)
     asked = plan or (list_plan() if listing else default_plan(question or ""))
-    sources = own_sources(store.load_all(without=all_but("source")).table("source"))
+    sources = registered_sources(store)
+    personal = personal_rules(fs, kb_dir)
     wiki = Wiki(store, pack, {s["name"]: resolve_source(s, kb_dir, fs) for s in sources}, evidence_adapters, clock, decisions, refuted, superseded, drift,
-                lambda ids: passage_dates(codec, dump_dir, ids, clock.now()))
+                lambda ids: passage_dates(codec, dump_dir, ids, clock.now()), personal=personal)
     stamp = load_fetch_stamp(fs, kb_dir, clock.now())
     if cache is not None and stamp:
         newest, last = max(stamp.values()), cache.last_pruned()
         if last is None or newest > last:
             prune_unservable(cache, wiki.sources, evidence_adapters)
             cache.mark_pruned(newest)
-    if where and not any(s.op == "Seed" for s in asked.steps):
-        raise FilterError("a filter works on a search, and this plan has no Seed step")
-    if wrong := [s for s in where.sources if s not in wiki.sources]:
-        raise FilterError(f"unknown source {', '.join(map(repr, wrong))}; there are: {', '.join(map(in_text, sorted(wiki.sources))) or 'none'}")
-    start = None
-    if page and page.after:
-        if page.after not in wiki.nodes:
-            raise FilterError(f"--after {page.after!r}: there is no such row any more; start again without --after")
-        start = sort_value(wiki, page.by, page.after), page.after
-    if any(s.op in ("Source", "Drift") for s in asked.steps):
-        # Nothing is read from a folder that is away, and its facts are said to be unchecked: its age stops no question.
-        away = folders_away(fs, sources, kb_dir, lambda table: store.sources_read() if table == "chunk" else ())
-        if there := sorted(name for name in wiki.sources if name not in away):
-            fresh = require_fresh_fetch(there, stamp, clock.now())
-            if not fresh.ok:
-                return QueryOutcome(False, 4, asked.question, errors=[fresh.message])
+    start = _check_plan(wiki, asked, where, page)
+    if error := _source_fresh(wiki, asked, fs, kb_dir, sources, stamp):
+        return error
     so_far = SoFar(QueryOutcome(True, 0, asked.question), [Search(wiki, where, allowed=())])
-    _run(wiki, so_far, Question(asked.question, where, page, start, listing, use_alignment), asked, cache, known_fields)
+    _run(wiki, so_far, Question(asked.question, where, page, start, listing, use_alignment), asked, cache, known_fields, personal)
     _say_what_is_known(wiki, so_far, where)
     _cite(wiki, so_far)
 

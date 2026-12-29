@@ -8,15 +8,18 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime
 from typing import Any
 
+from kagkit.application.cut_files import _clean_detail, screened_drift
 from kagkit.application.findings import Found, read_ahead
 from kagkit.application.source_dates_uc import Cited, chunk_as_cited, date_citations
 from kagkit.domain.alignment import Named
 from kagkit.domain.decision import NOT_RECORDED, Standing, is_open, not_in_force
 from kagkit.domain.filters import STEP_TIMES, TIMES, Filtered, Where, fields_of
 from kagkit.domain.found_rows import QueryOutcome
-from kagkit.domain.model import Anchor, DriftStatus, Locator, Rows, Source
+from kagkit.domain.model import Anchor, Drift, DriftStatus, Locator, Rows, Source
 from kagkit.domain.names import Name
 from kagkit.domain.pack_schema import Pack
+from kagkit.domain.personal_data import Settings, find_personal
+from kagkit.domain.pieces import new_personal_data
 from kagkit.domain.record_date import RecordDate
 from kagkit.domain.row_hash import format_row_key, row_key_for_row
 from kagkit.domain.row_time import as_text
@@ -138,6 +141,24 @@ class Wiki:
     drift: Mapping[Cited, str]
     passage_dates: Callable[[Collection[str]], Mapping[str, RecordDate]] = lambda ids: {}  # row key of a passage -> since when it is here
 
+    personal: Settings = field(default_factory=Settings)
+
+    def personal_check(self, name: str, doc: str, content: str) -> list[tuple[str, str, int, str]]:
+        if (name, doc) in self.personal.allowed or not find_personal(content, self.personal.patterns):
+            return []
+        stored = self.store.passages_in([(name, doc)]) if doc else []
+        return new_personal_data(self.personal, name, doc, content, stored)
+
+    def checked_drift(self, adapter: EvidenceAdapter, src: Source, loc: Locator, anc: Anchor) -> Drift:
+        try:
+            found = adapter.is_current(src, loc, anc)
+            return screened_drift(loc.kind, adapter, src, loc, anc, found, settings=self.personal,
+                                  check=self.personal_check, detail_with_notice=True)[0]
+        except (OSError, RuntimeError, KeyError, ValueError) as exc:
+            if loc.kind in ("code", "kb"):
+                raise
+            return Drift(DriftStatus.UNCHECKED, _clean_detail(str(exc), self.personal.patterns))
+
     def __post_init__(self) -> None:
         self.nodes, self.passages = ById(self.store, "node"), ById(self.store, "chunk")
         self.evidence, self.links = CitedEvidence(self.store), Links(self.store, self.refuted)
@@ -207,8 +228,8 @@ class Wiki:
         cite, new_cite = adapter.format(loc, anc), ""
         if self.superseded is not None:
             new_cite = self.superseded.get((str(ev["row_key"]), int(ev["seq"])), "")
-        elif src is not None and (drift := adapter.is_current(src, loc, anc)).status == DriftStatus.SUPERSEDED and drift.new_anchor is not None:
-            new_cite = adapter.format(loc, drift.new_anchor)
+        elif src is not None and (drift := self.checked_drift(adapter, src, loc, anc)).status == DriftStatus.SUPERSEDED and drift.new_anchor is not None:
+            new_cite = adapter.format(drift.new_locator or loc, drift.new_anchor)
         return f"{cite} [superseded -> {new_cite}]" if new_cite else cite
 
     def place_of(self, passage: Mapping[str, Any]) -> str:
@@ -228,7 +249,7 @@ class Wiki:
             self.read_newer(evs)
             return not any((key, int(ev["seq"])) in self.superseded for ev in evs)
         places = map(self.original, self.evidence_of(nid))
-        return not any(adapter and src and adapter.is_current(src, loc, anc).status == DriftStatus.SUPERSEDED for adapter, src, loc, anc in places)
+        return not any(adapter and src and self.checked_drift(adapter, src, loc, anc).status == DriftStatus.SUPERSEDED for adapter, src, loc, anc in places)
 
     def dates_of(self, cited: Iterable[Mapping[str, Any]]) -> dict[Cited, SourceDate]:
         cited = list(cited)

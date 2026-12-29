@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import cached_property
 from typing import Any
 
@@ -27,13 +27,13 @@ from kagkit.domain.doc_formats import extension_of, is_extra_doc
 from kagkit.domain.documents import DOCUMENT, FILE_HASH
 from kagkit.domain.left_out import CODE_ENDINGS
 from kagkit.domain.lesson_files import LESSONS, read_lessons
-from kagkit.domain.model import Anchor, Locator, Rows, Source, canonical_json, unsafe_relpath
+from kagkit.domain.model import Anchor, Drift, DriftStatus, Locator, Rows, Source, canonical_json, unsafe_relpath
 from kagkit.domain.not_seen import FILE_GONE, FOLDER_CLOSED, NAME_OF_ANOTHER_PLACE, SOURCES_SHOWN, ClosedByName, closed_name, why_unreadable
 from kagkit.domain.now_reading import one_by_one
 from kagkit.domain.pack_schema import ChunkerRule, Pack
 from kagkit.domain.paper_files import title_and_version
 from kagkit.domain.path_pattern import path_matches
-from kagkit.domain.personal_data import Settings, document_of, find_personal
+from kagkit.domain.personal_data import Settings, document_of, find_personal, personal_notice
 from kagkit.domain.pieces import Piece, cut_elsewhere, new_personal_data, rule_of, types_no_rule_takes, without_sensitive
 from kagkit.domain.read_from import with_branch
 from kagkit.domain.redaction import Refusal, find_values, is_code_path
@@ -96,6 +96,20 @@ class StoredPieces:
         return found
 
     @cached_property
+    def _by_anchor(self) -> dict[tuple[str, str], list[Piece]]:
+        """Alternative names for screening only. They do not add to the list of files for ingest."""
+        found: dict[tuple[str, str], list[Piece]] = {}
+        for c in self.rows.table("chunk"):
+            if not c.get("anchor_json") or json.loads(str(c["locator_json"])).get("doc_id"):
+                continue
+            anchor = json.loads(str(c["anchor_json"]))
+            if anchor.get("file"):
+                found.setdefault((str(c["source"]), str(anchor["file"])), []).append(c)
+            if anchor.get("snapshot"):
+                found.setdefault((str(c["source"]), f"snapshots/{anchor['snapshot']}"), []).append(c)
+        return found
+
+    @cached_property
     def _hashes(self) -> dict[tuple[str, str], str]:
         """(source, document) -> the hash of the file that the row of the document was drawn from."""
         found = {}
@@ -121,7 +135,12 @@ class StoredPieces:
         return [dict(c) for c in pieces] if whole else []
 
     def personal(self, source: str, document: str, text: str) -> list[tuple[str, str, int, str]]:
-        return new_personal_data(self.settings, source, document, text, self.of(source, document))
+        stored = self.of(source, document) if document else []
+        if not stored and document:
+            if (source, document) in self.settings.allowed or not find_personal(text, self.settings.patterns):
+                return []
+            stored = self._by_anchor.get((source, document), [])
+        return new_personal_data(self.settings, source, document, text, stored)
 
     def had_text(self, source: str, names_file: str, file: str, pointer: str) -> bool:
         """Whether the real text of this file was read before. A pointer that was always one is stored as it is; where the stored text is
@@ -136,25 +155,185 @@ class StoredPieces:
             for c in self.rows.table("chunk"))
 
 
+def personal_document(
+    loc: Locator, anc: Anchor, settings: Settings, src: Source | None = None, *, adapter: EvidenceAdapter | None = None,
+) -> str:
+    if src is not None and loc.kind == "web" and callable(ask := getattr(adapter, "document_of", None)):
+        return str(ask(src, loc, anc, settings.patterns))
+    if src is not None and loc.kind in ("doc", "doc_lines", "law", "design", "paper") and callable(ask := getattr(adapter, "document_of", None)):
+        return str(ask(src, loc, anc))
+    if loc.kind == "paper" and not (loc.data.get("doc_id") or loc.data.get("path")) and anc.data.get("file"):
+        return str(anc.data["file"])
+    if loc.kind == "web":
+        snap = str(anc.data.get("snapshot") or loc.data.get("snapshot") or "")
+        return f"snapshots/{snap}" if snap and not unsafe_relpath(snap) else ""
+    doc = document_of(loc.data)
+    return doc or str(anc.data.get("file") or "")
+
+
+def original_notice(
+    src: Source, loc: Locator, anc: Anchor, full: str, text: str, settings: Settings,
+    check: Callable[[str, str, str], list[tuple[str, str, int, str]]], *, adapter: EvidenceAdapter | None = None,
+) -> str:
+    """Use the same document and line numbers for a view, a live excerpt and a review."""
+    doc = personal_document(loc, anc, settings, src, adapter=adapter)
+    cited = str(loc.data.get("doc_id") or loc.data.get("path") or loc.data.get("file") or anc.data.get("file") or "")
+    if loc.kind in ("code", "kb") or (
+        loc.kind != "web" and "url" not in loc.data
+        and cited and is_code_path(cited) and doc and is_code_path(doc)
+    ):
+        return ""
+    found = check(src.name, doc, text if loc.kind == LESSONS else (full or text))
+    if loc.kind == LESSONS:
+        found = [(s, d, int(loc.data.get("line", 1)) + ln - 1, k) for s, d, ln, k in found]
+    elif not found and doc and find_personal(doc, settings.patterns):
+        found = check(src.name, doc, doc)
+    if loc.kind != LESSONS and not found and cited and cited != doc and find_personal(cited, settings.patterns):
+        found = check(src.name, cited, cited)
+    return personal_notice(found, patterns=settings.patterns)
+
+
+def _clean_detail(detail: str, patterns: tuple[tuple[str, str], ...], replacement: str = "detail withheld (personal data)") -> str:
+    return replacement if find_personal(detail, patterns) else detail
+
+
+def screened_drift(
+    adapter_name: str, adapter: EvidenceAdapter, src: Source, loc: Locator, anc: Anchor, drift: Drift,
+    stored_pieces: StoredPieces | None = None, *, detail_with_notice: bool = False, settings: Settings | None = None,
+    check: Callable[[str, str, str], list[tuple[str, str, int, str]]] | None = None,
+) -> tuple[Drift, str]:
+    """Screen the target before reporting a move or a replacement citation."""
+    if adapter_name in ("code", "kb"):
+        return drift, ""
+    if stored_pieces is not None:
+        settings = settings or stored_pieces.settings
+        check = check or stored_pieces.personal
+    if settings is None or check is None:
+        raise ValueError("personal settings and a check are required")
+    patterns = settings.patterns
+    if drift.status == DriftStatus.SUPERSEDED:
+        target_loc, target_anc = drift.new_locator or loc, drift.new_anchor
+        notice = ""
+        if target_anc is not None:
+            try:
+                full, current = adapter.read_full(src, target_loc, target_anc)
+                notice = original_notice(src, target_loc, target_anc, full, current, settings, check, adapter=adapter)
+                if current and not notice and not find_personal(adapter.format(target_loc, target_anc), patterns):
+                    return replace(drift, detail=_clean_detail(drift.detail, patterns, "superseded")), ""
+            except (OSError, RuntimeError, KeyError, ValueError):
+                pass
+        detail = f"superseded ({notice})" if detail_with_notice and notice else notice or "superseded"
+        return Drift(DriftStatus.SUPERSEDED, detail), ""
+    hashless_same = drift.status == DriftStatus.SAME and not anc.data.get("sha256")
+    if drift.status != DriftStatus.MOVED and not hashless_same:
+        return replace(drift, detail=_clean_detail(drift.detail, patterns)), ""
+    moved = drift.new_locator or loc
+    target_anc = drift.new_anchor or anc
+    read_anc = target_anc if drift.new_anchor else target_anc.file_alone()
+    try:
+        full, current = adapter.read_full(src, moved, read_anc)
+    except (OSError, RuntimeError, KeyError, ValueError) as exc:
+        return Drift(status=DriftStatus.CHANGED, detail=_clean_detail(str(exc), patterns)), ""
+    notice = original_notice(src, moved, read_anc, full, current, settings, check, adapter=adapter)
+    # These adapters may fall back to the text at the requested place when the block disappeared.
+    expected = target_anc.data.get("sha256")
+    mismatch = adapter_name in ("doc", "doc_lines", LESSONS, "law", "design") and expected and sha256_text(current) != expected
+    base = _clean_detail(drift.detail, patterns, "cited text moved")
+    if not current or notice or mismatch:
+        detail = f"{base} ({notice})" if detail_with_notice and notice else base
+        return Drift(status=DriftStatus.CHANGED, detail=detail), notice
+    return replace(drift, detail=base), ""
+
+
+def _read_snapshot_meta(
+    cutting: Cutting, src_name: str, folder: str, meta_path: str, meta_rel: str, closed: list[str], fs: WorkspaceFS,
+) -> dict[str, Any] | None:
+    meta_name = f"snapshots/{meta_rel}"
+    if closed_name(meta_rel):
+        closed.append(meta_name)
+        return None
+    inside_meta = fs.resolved_inside(folder, meta_path)
+    if inside_meta is None:
+        cutting.unread[(src_name, meta_name)] = NAME_OF_ANOTHER_PLACE
+        return None
+    if closed_name(inside_meta[1]):
+        closed.append(meta_name)
+        return None
+    if not fs.is_file(meta_path):
+        cutting.unread[(src_name, meta_name)] = FILE_GONE if not fs.exists(meta_path) else "it is not a regular file"
+        return None
+    try:
+        loaded = fs.read_json(meta_path)
+    except (OSError, ValueError) as exc:
+        cutting.unread[(src_name, meta_name)] = why_unreadable(exc)
+        return None
+    if not isinstance(loaded, dict) or ("url" in loaded and (not isinstance(loaded["url"], str) or not loaded["url"].strip())):
+        cutting.unread[(src_name, meta_name)] = "expected a JSON object with a text URL if supplied"
+        return None
+    return loaded
+
+
+def _snapshot_urls(
+    cutting: Cutting, stored: StoredPieces, src: Source, folder: str, path: str, page: str, real_path: str, target_page: str,
+    text: str, inside_metas: set[str], closed: list[str], fs: WorkspaceFS,
+) -> tuple[str, dict[str, Any]] | None:
+    target_path, own_path = real_path + ".meta.json", path + ".meta.json"
+    target_has = target_path in inside_metas or fs.lexists(target_path)
+    target = _read_snapshot_meta(cutting, src.name, folder, target_path, target_page + ".meta.json", closed, fs) if target_has else {}
+    if target is None:
+        return None
+    own_has = target_page != page and (own_path in inside_metas or fs.lexists(own_path))
+    own = _read_snapshot_meta(cutting, src.name, folder, own_path, page + ".meta.json", closed, fs) if own_has else {}
+    if own is None:
+        return None
+    target_url = str(target.get("url", src.location)).strip()
+    url = str(own.get("url", target_url)).strip()
+    name = f"snapshots/{target_page}"
+    personal = personal_on_page(stored, src.name, name, target_url, text)
+    if not personal and url != target_url:
+        personal = personal_on_page(stored, src.name, name, url, text)
+    if personal:
+        cutting.personal += personal
+        return None
+    if own_has and url != target_url:
+        cutting.unread[(src.name, f"snapshots/{page}")] = "the link and its target name different URLs"
+        return None
+    return url, {**target, **own}
+
+
 def cut_snapshots(cutting: Cutting, stored: StoredPieces, src: Source, fs: WorkspaceFS, kb_dir: str) -> None:
     """The saved web pages under <kb_dir>/snapshots."""
     folder = fs.join_path(kb_dir, "snapshots")
+    inside_metas = set(fs.list_files(folder, "*.meta.json"))
     closed: list[str] = []
     for path in fs.list_files(folder, "*.txt") + fs.list_files(folder, "*.md"):
-        page = path.removeprefix(folder)[1:].replace("\\", "/")
+        page = fs.rel_posix(folder, path)
         name = f"snapshots/{page}"
         if closed_name(page):
             closed.append(name)
+            continue
+        inside_page = fs.resolved_inside(folder, path)
+        if inside_page is None:
+            cutting.unread[(src.name, name)] = NAME_OF_ANOTHER_PLACE
+            continue
+        real_page_path, target_page = inside_page
+        if closed_name(target_page):
+            closed.append(name)
+            continue
+        if not fs.is_file(path):
+            cutting.unread[(src.name, name)] = FILE_GONE if not fs.exists(path) else "it is not a regular file"
             continue
         try:
             text = fs.read_text(path)
         except (OSError, ValueError) as exc:
             cutting.unread[(src.name, name)] = why_unreadable(exc)
             continue
-        meta = fs.read_json(path + ".meta.json") if fs.exists(path + ".meta.json") else {}
-        url = str(meta.get("url", src.location))
-        if personal := personal_on_page(stored, src.name, name, url, text):
-            cutting.personal += personal
+        checked = _snapshot_urls(cutting, stored, src, folder, path, page, real_page_path, target_page, text, inside_metas, closed, fs)
+        if checked is None:
+            continue
+        url, meta = checked
+        if not url:
+            cutting.unread[(src.name, name)] = "no URL is given for this saved page"
             continue
         chunks = chunk_web_sections(src.name, url, text)
         if find_values(url):
@@ -170,10 +349,8 @@ def cut_snapshots(cutting: Cutting, stored: StoredPieces, src: Source, fs: Works
 
 def personal_on_page(stored: StoredPieces, source: str, name: str, url: str, text: str) -> list[tuple[str, str, int, str]]:
     """The personal data that keeps this text of a saved page from being stored. `name`: its file, seen from the knowledge base."""
-    if is_code_path(name):
-        return []
     # A piece of a web page names its address; an address that holds personal data is not said.
-    return stored.personal(source, name if find_personal(url, stored.settings.patterns) else url, text)
+    return stored.personal(source, name if not url or find_personal(url, stored.settings.patterns) else url, text)
 
 
 def rules_for(pack: Pack, kind: str) -> list[ChunkerRule]:
@@ -341,8 +518,12 @@ def _cut_file(cutting: Cutting, stored: StoredPieces, at: SourceAt, file: str, s
 def personal_in(stored: StoredPieces, at: SourceAt, file: str, strategy: str, text: str) -> list[tuple[str, str, int, str]]:
     """The personal data that keeps this text of a file from being stored. Code is not looked at."""
     # As the pieces name it: those of web sections name the place of the source and no file.
-    document = at.src.location if strategy == "web_sections" else file
-    return [] if is_code_path(file) else stored.personal(at.src.name, document, text)
+    real_fn = getattr(at.vcs, "real_path", None)
+    real_file = str(real_fn(at.src, file)) if callable(real_fn) else file
+    document = at.src.location if strategy == "web_sections" else real_file
+    if is_code_path(file) and real_file and is_code_path(real_file):
+        return []
+    return stored.personal(at.src.name, document, text)
 
 
 def lessons_without_personal(

@@ -747,7 +747,12 @@ def render_stale(entries: tuple[dict[str, str], ...] | list[dict[str, str]]) -> 
         lines.extend(quotation(s["recorded"], 6, "    ") if s["recorded"] else ["    (저장된 원문 없음)"])
         version = f" {_cell(s['current_version'])}" if s["current_version"] else ""
         lines.append(f"  - 현재 (current{version}):")
-        lines.extend(quotation(s["current"], 6, "    ") if s["current"] else ["    (could not check: 지금 원문을 읽지 못함)"])
+        if s.get("not_shown"):
+            lines.append(f"    ({_cell(s['not_shown'])})")
+        elif s["current"]:
+            lines.extend(quotation(s["current"], 6, "    "))
+        else:
+            lines.append("    (could not check: 지금 원문을 읽지 못함)")
     return [" ".join(line.splitlines()) for line in lines]
 
 
@@ -855,7 +860,7 @@ class _Page:
     @staticmethod
     def version_of(ev: EvidencePin) -> str:
         if ev.drift_status == "superseded":
-            return f"{_code(ev.version)} [superseded -> {_code(ev.superseded_by)}]"
+            return f"{_code(ev.version)} [superseded -> {_code(ev.superseded_by)}]" if ev.superseded_by else f"{_code(ev.version)} [superseded]"
         return f"{_code(ev.version)} [{ev.drift_status}]" if ev.drift_status in NOT_CURRENT else _code(ev.version)
 
     def pinned(self, fact: CitedFact) -> str:

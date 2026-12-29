@@ -168,7 +168,7 @@ def address(url: str) -> str:
 
 
 NEXT_IN_JSON = "after the value of next in the JSON answer"
-_WORDS = frozenset({"label", "summary", "name", "name_when_linked", "says", "question", "owner", "default", "detail", "read_error", "warnings", "about", "found_by"})
+_WORDS = frozenset({"label", "summary", "name", "name_when_linked", "says", "question", "owner", "default", "detail", "not_shown", "read_error", "warnings", "about", "found_by"})
 
 
 def told_in_json(value: Any, words: bool = False) -> Any:

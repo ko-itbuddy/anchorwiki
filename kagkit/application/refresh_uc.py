@@ -12,6 +12,8 @@ from typing import Any
 from kagkit.application.fetch_uc import load_fetch_stamp
 from kagkit.application.ingest_uc import NAMES_FILE
 from kagkit.application.prefetch import prefetch_cited
+from kagkit.application.cut_files import StoredPieces, _clean_detail, screened_drift
+from kagkit.application.texts_uc import personal_rules
 from kagkit.application.sources import own_sources, resolve_source
 from kagkit.domain.chunking import chunk_markdown_sections
 from kagkit.domain.freshness import require_fresh_fetch
@@ -110,7 +112,8 @@ def _compare_block(run: _Run, ev: dict[str, Any], sha_to_loc: Mapping[str, Mappi
 
 
 def _compare_revisions(
-    run: _Run, rev_port: Any, src_map: Mapping[str, Source], groups: Mapping[tuple[str, str], list[int]], ev_list: list[dict[str, Any]]
+    run: _Run, rev_port: Any, src_map: Mapping[str, Source], groups: Mapping[tuple[str, str], list[int]], ev_list: list[dict[str, Any]],
+    stored_pieces: StoredPieces,
 ) -> set[int]:
     """Revisioned documents: ONE current_revision() call per (source, doc_id). Where in `ev_list` what was settled here stands."""
     handled: set[int] = set()
@@ -121,20 +124,24 @@ def _compare_revisions(
         cur_rev = rev_port.current_revision(src, doc_id)
         if cur_rev is None:
             continue
-        handled.update(indices)
-        anchored_revs = {str(json.loads(ev_list[i]["anchor_json"]).get("revision", "")) for i in indices}
+        anchors = {i: json.loads(ev_list[i]["anchor_json"]) for i in indices}
+        anchored_revs = {str(anchor.get("revision", "")) for anchor in anchors.values()}
         if anchored_revs == {str(cur_rev)}:
-            run.skipped_docs.append(f"{src_name}:{doc_id}@{cur_rev}")
+            hashed = [i for i, anchor in anchors.items() if anchor.get("sha256")]
+            handled.update(hashed)
+            if len(hashed) == len(indices):
+                run.skipped_docs.append(f"{src_name}:{doc_id}@{cur_rev}")
             if run.compared:
-                for i in indices:
+                for i in hashed:
                     run.compared.saw(ev_list[i], differs=False)
             continue
 
         # Revision changed: fetch THIS doc once, re-split deterministically, diff block hashes.
+        handled.update(indices)
         run.refetched_docs.append(f"{src_name}:{doc_id}@{cur_rev}")
         try:
             raw_text = rev_port.fetch_doc(src, doc_id, str(cur_rev))
-            new_chunks = chunk_markdown_sections(src_name, doc_id, raw_text)
+            new_chunks = [] if stored_pieces.personal(src_name, doc_id, raw_text) else chunk_markdown_sections(src_name, doc_id, raw_text)
             sha_to_loc = {_sha256_text(c.text): c.locator for c in new_chunks}
             was_read = True
         except FileNotFoundError:
@@ -145,14 +152,18 @@ def _compare_revisions(
     return handled
 
 
-def _compare_one(run: _Run, ev: dict[str, Any], adapter_name: str, adapter: EvidenceAdapter, src: Source) -> dict[str, Any]:
+def _compare_one(run: _Run, ev: dict[str, Any], adapter_name: str, adapter: EvidenceAdapter, src: Source, stored_pieces: StoredPieces) -> dict[str, Any]:
     """Ask the original of one piece of evidence; the evidence as it is kept."""
     loc = Locator(kind=adapter_name, data=json.loads(ev["locator_json"]))
     anc = Anchor(kind=adapter_name, data=json.loads(ev["anchor_json"]))
     try:
         drift = adapter.is_current(src, loc, anc)
+        drift, _ = screened_drift(adapter_name, adapter, src, loc, anc, drift, stored_pieces, detail_with_notice=True)
     except (OSError, RuntimeError, ValueError) as exc:
-        drift = Drift(status=DriftStatus.UNCHECKED, detail=why_unreadable(exc))
+        detail = why_unreadable(exc)
+        if adapter_name not in ("code", "kb"):
+            detail = _clean_detail(detail, stored_pieces.settings.patterns)
+        drift = Drift(status=DriftStatus.UNCHECKED, detail=detail)
     if drift.status == DriftStatus.UNCHECKED:
         count, why = run.unchecked.get(src.name, (0, drift.detail))
         run.unchecked[src.name] = (count + 1, why)
@@ -183,6 +194,7 @@ def _compare(
             skipped_docs=[], refetched_docs=[])
 
     src_map = {s["name"]: resolve_source(s, kb_dir, fs) for s in sources}
+    stored_pieces = StoredPieces(rows, personal_rules(fs, kb_dir), ())
     run = _Run(rows.copy(), Compared(notes))
     ev_list = list(run.working.table("evidence"))
 
@@ -191,7 +203,7 @@ def _compare(
     rev_port: Any = revisioned_doc
     if rev_port is None and getattr(doc_adapter, "revision_port", None) is not None:
         rev_port = doc_adapter
-    handled = set() if rev_port is None else _compare_revisions(run, rev_port, src_map, doc_groups, ev_list)
+    handled = set() if rev_port is None else _compare_revisions(run, rev_port, src_map, doc_groups, ev_list, stored_pieces)
 
     if code_vcs is not None:
         code_kinds = {k for k, spec in pack.evidence_kinds.items() if spec.adapter == "code"} | {"code"}
@@ -204,7 +216,7 @@ def _compare(
             adapter = evidence_adapters.get(adapter_name)
             src = src_map.get(ev["source"])
             if adapter is not None and src is not None:
-                ev = _compare_one(run, ev, adapter_name, adapter, src)
+                ev = _compare_one(run, ev, adapter_name, adapter, src, stored_pieces)
         updated_ev.append(ev)
 
     run.working.set_table("evidence", updated_ev)

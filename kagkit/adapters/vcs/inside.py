@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import sys
 from collections.abc import Iterable, Iterator
+from os.path import isdir, isfile, lexists
 from pathlib import Path
 
 from kagkit.adapters.system.any_link import is_link
 from kagkit.adapters.vcs.trust import Question, how_to_accept, is_trusted, shown, spelled
+from kagkit.domain.model import unsafe_relpath
 
 _TOLD: set[Path] = set()
 KB_FOLDERS = ("dumps", "snapshots", ".state", "kb.db")  # what the program reads and writes in a KB
@@ -17,16 +19,53 @@ def is_inside(base: Path, path: Path) -> bool:
     return path.resolve().is_relative_to(base.resolve())
 
 
+def source_file_name(location: str, file: str, *, fallback: bool = False) -> str:
+    """A real source-relative name. A missing file can keep its name only under plain folders."""
+    try:
+        base = Path(location).resolve(strict=True)
+        if isfile(base):
+            return base.name if not file or file == base.name else ""
+        if not file or unsafe_relpath(file):
+            return ""
+        path = base / file
+        for parent in path.parents:
+            if parent == base:
+                break
+            if is_link(parent) or (lexists(parent) and (not isdir(parent) or not is_inside(base, parent))):
+                return ""
+        if is_link(path) or lexists(path):
+            if fallback and is_link(path):
+                return ""
+            return path.resolve(strict=True).relative_to(base).as_posix() if isfile(path) and is_inside(base, path) else ""
+        try:
+            path.lstat()
+        except FileNotFoundError:
+            return file
+    except (OSError, RuntimeError, ValueError):
+        pass
+    return ""
+
+
+def _resolves_inside(real: Path, candidate: Path) -> bool:
+    try:
+        return candidate.resolve().is_relative_to(real)
+    except (OSError, RuntimeError):
+        return False
+
+
 def inside(base: Path, paths: Iterable[Path]) -> Iterator[Path]:
     """The paths below the folder `base` that do not lead out of it when links are followed."""
-    real = base.resolve()
+    try:
+        real = base.resolve()
+    except (OSError, RuntimeError):
+        return
     folders: dict[Path, bool] = {}
     left_out: list[str] = []
     for path in paths:
         folder = path.parent
         if folder not in folders:
-            folders[folder] = folder.resolve().is_relative_to(real)
-        if folders[folder] and (not is_link(path) or path.resolve().is_relative_to(real)):
+            folders[folder] = _resolves_inside(real, folder)
+        if folders[folder] and (not is_link(path) or _resolves_inside(real, path)):
             yield path
         elif folders[folder]:
             left_out.append(shown(path.relative_to(base)))

@@ -31,6 +31,7 @@ from kagkit.application.answer_uc import (  # noqa: E402
     produce_answer,
 )
 from kagkit.application.config_uc import load_effective_kag_config  # noqa: E402
+from kagkit.application.cut_files import StoredPieces  # noqa: E402
 from kagkit.application.part_files_uc import remove_old_parts, write_parts  # noqa: E402
 from kagkit.application.places_uc import MOST_LINES, look_up  # noqa: E402
 from kagkit.application.sources import own_sources, resolve_source  # noqa: E402
@@ -46,11 +47,13 @@ from kagkit.domain.freshness import sync_mode_of  # noqa: E402
 from kagkit.domain.key_files import named  # noqa: E402
 from kagkit.domain.logical_form import QueryPlan  # noqa: E402
 from kagkit.domain.not_seen import ClosedByName  # noqa: E402
-from kagkit.domain.redaction import mask_output, mask_values  # noqa: E402
+from kagkit.domain.model import Rows  # noqa: E402
+from kagkit.domain.personal_data import find_personal  # noqa: E402
+from kagkit.domain.redaction import is_code_path, mask_output, mask_values  # noqa: E402
 from kagkit.domain.short_answer import LEAST, fit  # noqa: E402
 from kagkit.domain.shown_groups import list_table  # noqa: E402
 from kagkit.domain.steps import count, step  # noqa: E402
-from kagkit.domain.told import one_line, quotation, told  # noqa: E402
+from kagkit.domain.told import cell_code, one_line, plain, quotation, told  # noqa: E402
 from scripts._filters import (  # noqa: E402
     add_filter_options,
     add_relations_option,
@@ -104,30 +107,66 @@ def _fitted(whole: str, most: int, ctx: KBContext) -> str:
 
 def _places(places: list[str], ctx: KBContext, badge: str, as_json: bool) -> int:
     folders = _folders(ctx)
-    with ctx.codec.look(str(ctx.dump_dir), "source") as unit:
+    with ctx.codec.look(str(ctx.dump_dir), "source", "chunk") as unit:
+        stored_pieces = StoredPieces(Rows({"chunk": unit.find("chunk")}), ctx.cfg.personal, ())
         sources = {str(r["name"]): resolve_source(r, str(ctx.kb_dir), ctx.fs) for r in own_sources(unit.find("source"))}
 
-    def in_folder(name: str, path: str) -> str | None:
-        file = folders[name] / path if name in folders else None
-        if file is None or not file.is_file():
-            return None
-        if part := named(path) or named(file.resolve().relative_to(folders[name]).as_posix()):
-            raise ClosedByName(part)
-        return file.read_text(encoding="utf-8", errors="replace")
+    raw_vcs = make_vcs_by_kind(ctx.kb_dir)
+    by_kind = raw_vcs.copy()
+    for src in sources.values():
+        if src.kind not in by_kind:
+            by_kind[src.kind] = raw_vcs.get(ctx.pack.adapter_of(src.kind)) or raw_vcs["none"]
 
-    found, dropped = look_up(places, sources, make_vcs_by_kind(ctx.kb_dir), in_folder)
+    def resolved_target(name: str, path: str) -> str | None:
+        if name not in folders:
+            return path
+        try:
+            root = folders[name]
+            if root.is_file():
+                return root.name if path == root.name else None
+            real = (root / path).resolve(strict=True)
+            return real.relative_to(root).as_posix() if real.is_relative_to(root) and real.is_file() else None
+        except (OSError, RuntimeError, ValueError):
+            return None
+
+    def in_folder(name: str, path: str) -> str | None:
+        target = resolved_target(name, path)
+        if target is None or name not in folders:
+            return None
+        if part := named(path) or named(target):
+            raise ClosedByName(part)
+        root = folders[name]
+        return (root if root.is_file() else root / path).read_text(encoding="utf-8", errors="replace")
+
+    def personal(name: str, path: str, whole: str) -> list[tuple[str, str, int, str]]:
+        src = sources[name]
+        real = getattr(by_kind[src.kind], "real_path", None)
+        target = str(real(src, path)) if callable(real) else path
+        if ctx.pack.adapter_of(src.kind) == "code" or (is_code_path(path) and target and is_code_path(target)):
+            return []
+        held = stored_pieces.personal(name, target, whole)
+        if not held and target and not is_code_path(target) and find_personal(target, ctx.cfg.personal.patterns):
+            held = stored_pieces.personal(name, target, target)
+        if not held and find_personal(path, ctx.cfg.personal.patterns):
+            return stored_pieces.personal(name, path, path)
+        return held
+
+    found, dropped = look_up(
+        places, sources, by_kind, in_folder, personal=personal,
+        patterns=ctx.cfg.personal.patterns,
+    )
     if as_json:
         print(json.dumps({"places": [asdict(f) | {"text": told(f.text), "badge": f"heuristic:{badge}", "found_by": "model"} for f in found],
-                          "dropped": [{"place": told(d.place), "why": d.why} for d in dropped]}, ensure_ascii=False, indent=2))
+                          "dropped": [{"place": told(d.place), "why": told(d.why)} for d in dropped]}, ensure_ascii=False, indent=2))
         return 0 if found else 1
     print(f"원본에서 찾은 곳 {len(found) + len(dropped)}개 중 {len(found)}개. AI가 찾았고 아무도 검토하지 않았습니다. 위키에 적힌 사실이 아닙니다.")
     for f in found:
         moved = " (이 컴퓨터의 폴더에서는 다른 줄에 있음)" if f.moved else ""
-        print(f"\n- `[heuristic:{badge}]` `{one_line(f.source)}` `{one_line(f.path)}:{f.line}-{f.end}` (`{f.version}`){moved}:")
+        print(f"\n- `[heuristic:{badge}]` `{cell_code(f.source)}` `{cell_code(f.path)}:{f.line}-{f.end}` (`{cell_code(f.version)}`){moved}:")
         print("\n".join(quotation(f.text, MOST_LINES, "  ")))
     if dropped:
         print(f"\n뺀 곳 {len(dropped)}개 (left out):")
-        print("\n".join(f"- `{one_line(d.place)}`: {d.why}" for d in dropped))
+        print("\n".join(f"- `{cell_code(d.place)}`: {plain(one_line(d.why))}" for d in dropped))
     return 0 if found else 1
 
 
