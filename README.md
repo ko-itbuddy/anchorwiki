@@ -10,7 +10,7 @@ AI 에이전트는 대화가 초기화되거나 요약될 때마다 어제 정�
 
 ## 60초 시작 — 자동 설치 · 업데이트 · 깔끔 삭제 (Claude Code · Codex · Antigravity)
 
-한 줄 설치를 실행하면 `anc` CLI 설치와 동시에 내 컴퓨터에 초기화된 **Claude Code(`claude`), Codex CLI(`codex`), Antigravity(`agy`)**를 자동 감지해 **14개 스킬 · 5개 훅 · 서브에이전트 · 지시문**을 한 번에 설정합니다(Codex는 첫 설치 후 `/hooks` 1회 허용, 각 AI 도구 재시작).
+한 줄 설치를 실행하면 `anc` CLI 설치와 동시에 내 컴퓨터에 초기화된 **Claude Code(`claude`), Codex CLI(`codex`), Antigravity(`agy`)**를 자동 감지해 **15개 스킬 · 5개 훅 · 서브에이전트 · 지시문**을 한 번에 설정합니다(Codex는 첫 설치 후 `/hooks` 1회 허용, 각 AI 도구 재시작).
 
 ```sh
 # macOS · Linux 자동 설치 (CLI + Claude Code · Codex · Antigravity 플러그인·스킬·훅 자동 설정)
@@ -30,6 +30,8 @@ anc self plugins --yes        # 설치된 AI 도구(claude·codex·agy) 플러�
 anc self update               # CLI + 모든 AI 도구 플러그인·훅·위키 pre-push 훅을 한 번에 최신 버전으로 업데이트
 anc self uninstall --dry-run  # 제거할 프로그램·플러그인·훅과 보존될 위키(KB)·일지·GitHub 자료 미리 보기 (--yes로 깔끔 제거)
 ```
+
+설치 스크립트가 CLI만 설치하고 플러그인 설치·동기화를 건너뛰게 하려면 `ANCHORWIKI_SKIP_PLUGINS=1`을 설정한 뒤 설치 명령을 실행하세요. 나중에 동기화하려면 `anc self plugins --yes`를 실행합니다.
 
 **AI에게 그대로 시키기 (복사해서 붙여 넣기)**
 
