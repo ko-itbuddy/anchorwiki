@@ -130,11 +130,19 @@ class TestNearlyTheSame(unittest.TestCase):
 class TestTheHook(unittest.TestCase):
     def said(self, prompt: str, with_log: bool = True, agent: str = "claude") -> str:
         with tempfile.TemporaryDirectory() as folder:
+            hook = Path(folder) / "agent-src/hooks/skill_hint.py"
+            hook.parent.mkdir(parents=True)
+            hook.write_bytes(HOOK.read_bytes())
+            (hook.parent.parent / "triggers.toml").write_bytes((HOOK.parent.parent / "triggers.toml").read_bytes())
+            cli = ".agents" if agent in ("codex", "agy") else f".{agent}"
+            skill = Path(folder) / cli / "skills/map/SKILL.md"
+            skill.parent.mkdir(parents=True)
+            skill.touch()
             if with_log:
                 (Path(folder) / "work-log.toml").write_text('kb = "work"\n', encoding="utf-8")
             payload = {"lastUserInput": prompt, "invocationNum": 0} if agent == "agy" else {"prompt": prompt}
             done = subprocess.run(
-                [sys.executable, "-I", str(HOOK), "--agent", agent], input=json.dumps(payload).encode(), capture_output=True,
+                [sys.executable, "-I", str(hook), "--agent", agent], input=json.dumps(payload).encode(), capture_output=True,
                 env={**os.environ, "KAG_CONFIG_DIR": folder})
         self.assertEqual((done.returncode, done.stderr), (0, b""))
         if not done.stdout:

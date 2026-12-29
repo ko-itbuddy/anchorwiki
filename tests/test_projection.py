@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import io
 import json
 import re
 import shutil
@@ -134,6 +135,30 @@ class TestProjection(unittest.TestCase):
             result = project_agents(fs, make_projections(), check_only=True)
             self.assertFalse(result.ok)
             self.assertIn("skills/ask/SKILL.md", str(result.diffs))
+
+    def test_check_distinguishes_empty_incomplete_and_edited_local_roots(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(project, "ROOT", Path(tmp)):
+            root = Path(tmp)
+            shutil.copytree(ROOT / "agent-src", root / "agent-src", ignore=shutil.ignore_patterns("__pycache__"))
+            self.assertEqual(project.main([]), 0)
+            skills = root / ".claude/skills"
+
+            def refused(flags: list[str], why: str) -> None:
+                with self.subTest(why=why, flags=flags), mock.patch("sys.stderr", new_callable=io.StringIO) as err:
+                    self.assertEqual(project.main(["--check", *flags]), 1)
+                    self.assertIn(why, err.getvalue())
+
+            refused(["--maintainer"], "missing projected file: .claude/skills/change/SKILL.md")
+            (skills / "contribute/SKILL.md").unlink()
+            refused([], "missing projected file: .claude/skills/contribute/SKILL.md")
+            shutil.rmtree(skills)
+            self.assertEqual(project.main(["--check"]), 0)
+            refused(["--maintainer"], "missing projected file: .claude/skills/contribute/SKILL.md")
+            self.assertEqual(project.main(["--maintainer"]), 0)
+            self.assertEqual(project.main(["--check", "--maintainer"]), 0)
+            (skills / "change/SKILL.md").write_text("edited", encoding="utf-8")
+            for flags in ([], ["--maintainer"]):
+                refused(flags, "drift in projected file: .claude/skills/change/SKILL.md")
 
     def test_cleanup_preserves_edited_skills_and_unrelated_files(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

@@ -58,6 +58,18 @@ def violation(name: str, text: str) -> str | None:
 
 
 class TestSkillStaticFirst(unittest.TestCase):
+    def test_open_words_do_not_trigger_a_model_without_a_request(self) -> None:
+        for skill in ("refresh", "ask", "build-terms"):
+            with self.subTest(skill=skill):
+                text = (ROOT / "agent-src/skills" / skill / "skill.src.md").read_text(encoding="utf-8")
+                self.assertIn("report how many words remain", text)
+                self.assertIn("only if the user explicitly requests model classification", text)
+                self.assertNotRegex(text, r"(?i)\b(haiku|sonnet)\b")
+                if skill == "build-terms":
+                    self.assertLess(text.index("report how many words remain"), text.index("`kb-reader`"))
+                    self.assertIn("TYPESAFE_API_KEY", text)
+                    self.assertIn("private wikis stay out of Jev unless enabled by the user", text)
+
     def test_every_skill_and_projection_runs_the_static_step_first(self) -> None:
         paths = [p.relative_to(ROOT).as_posix() for p in sorted((ROOT / "agent-src/skills").glob("*/skill.src.md"))]
         self.assertGreaterEqual(len(paths), 12)

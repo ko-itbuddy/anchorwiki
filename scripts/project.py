@@ -24,8 +24,8 @@ from scripts._wiring import make_projections  # noqa: E402
 @plain_output()
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Render or check agent projections from agent-src/.")
-    parser.add_argument("--check", action="store_true", help="Fail if committed projections drift")
-    parser.add_argument("--maintainer", action="store_true", help="Also install the six local maintainer skills")
+    parser.add_argument("--check", action="store_true", help="Check tracked files and installed local skills")
+    parser.add_argument("--maintainer", action="store_true", help="Also install or require all six local maintainer skills")
     args = parser.parse_args(argv)
 
     fs = LocalFS(ROOT)

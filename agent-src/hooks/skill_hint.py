@@ -98,17 +98,17 @@ _CLONE_SKILL_WORDS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("release", ("릴리즈", "릴리스", "release note", "release gate", "tag v", "배포")),
     ("publish", ("푸시 감사", "공개 점검", "security_audit", "check_release", "publish")),
     ("change", ("헥사곤", "죽은 코드", "데드 코드", "아키텍처", "dead code", "hexagonal")),
-    ("contribute", ("pr 올", "pr 열", "ready_for_pr", "open pr", "submit pr", "기여")),
+    ("contribute", ("pr 올", "pr 열", "ready_for_pr", "open pr", "open a pr", "submit pr", "기여")),
 )
 
 
-def pick_clone_skill(prompt: str) -> str | None:
-    """Pure-string hint for contributor/maintainer skills inside an AnchorWiki source clone."""
+def pick_clone_skill(prompt: str, skills_dir: Path) -> str | None:
+    """Return the first matching contributor or maintainer skill installed for this CLI."""
     text = prompt.strip().lower()
     if not text or text.startswith("/") or len(text) > MAX_PROMPT:
         return None
     for skill, words in _CLONE_SKILL_WORDS:
-        if any(word in text for word in words):
+        if any(word in text for word in words) and (skills_dir / skill / "SKILL.md").is_file():
             return skill
     return None
 
@@ -176,11 +176,13 @@ def main(argv: list[str] | None = None) -> int:
         disabled = disabled_skills()
         skill = pick_skill(prompt, load_table(), disabled)
         clone_skill = None
-        if skill is None and not args.plugin and (AGENT_SRC / "contributor").is_dir():
-            candidate = pick_clone_skill(prompt)
+        if not args.plugin:
             folder = ".agents" if args.agent in ("codex", "agy") else f".{args.agent}"
-            if candidate and (AGENT_SRC.parent / folder / "skills" / candidate / "SKILL.md").is_file():
-                clone_skill = candidate
+            skills_dir = AGENT_SRC.parent / folder / "skills"
+            if skill and not (skills_dir / skill / "SKILL.md").is_file():
+                skill = None
+            if skill is None and (AGENT_SRC / "contributor").is_dir():
+                clone_skill = pick_clone_skill(prompt, skills_dir)
         corrects = looks_like_a_correction(prompt) and not any(fnmatch("log", pattern) for pattern in disabled)
         if skill or clone_skill or corrects or activity_lines:
             sys.stdout.buffer.write((render(args.agent, skill, args.plugin, corrects, activity_lines, clone_skill) + "\n").encode("utf-8"))
