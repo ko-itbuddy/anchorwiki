@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import hashlib
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from kagkit.application.db_schema_uc import DdlSource, read_db_schema
 from kagkit.application.db_write_uc import (
@@ -26,7 +26,10 @@ from kagkit.domain.model import Rows, Source, canonical_json
 from kagkit.domain.node_id import new_id
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.refuted import without_refuted
-from kagkit.domain.table_access import MONGO_BASE, DELETE, READ, VALUE_UNREAD, AccessGap, CodeTable, Spot, SqlAt, TableLink, Target, join, own_tables
+from kagkit.domain.table_access import (
+    MONGO_BASE, DELETE, READ, VALUE_UNREAD, AccessGap, CodeTable, NamedAt, NamedTable, OwnTables, Spot, SqlAt,
+    TableLink, Target, join, own_tables,
+)
 from kagkit.domain.value_use import RULES, SETS_VALUE, USES_VALUE, ColumnOf, NotNamed, ValueLink, value_links
 from kagkit.domain.writer_rules import CALLER_UNKNOWN, GAP, attrs_of
 from kagkit.ports.ddl import DdlReader
@@ -244,6 +247,34 @@ def _column_id(table: TableKey, column: str) -> str:
     return new_id("column", group, f"{schema}/{name}", column)
 
 
+def _supplements(
+    source: str, named: Sequence[NamedTable], own: OwnTables, targets: Mapping[str, Target], tables: Mapping[TableKey, Table],
+) -> list[CodeTable]:
+    """Use a resolved table's id for extra columns, retaining the source of each field."""
+    found: dict[TableKey, CodeTable] = {}
+    for item in named:
+        if item.base == MONGO_BASE:
+            continue
+        ref = own.refs.get(item.table)
+        if target := targets.get(item.base):
+            schema = item.table.schema or target.schema
+            name = item.table.name
+            if target.folds and item.table.folds:
+                schema, name = schema.lower(), name.lower()
+            matches = [k for k in tables if k[0] in target.groups and k[2] == name and (not schema or schema == k[1])]
+            ref = matches[0] if len(matches) == 1 else None
+        if ref is None or ref not in tables:
+            continue
+        known = {c.name.casefold() for c in tables[ref].columns}
+        if ref in found:
+            known.update(c.casefold() for c in found[ref].columns)
+        for column, line, end in (*item.columns, *getattr(item, "fields", ())):
+            if column.casefold() not in known:
+                known.add(column.casefold())
+                found.setdefault(ref, CodeTable(source, ref)).columns[column] = NamedAt(item.at.file, line, end)
+    return list(found.values())
+
+
 def _read_use(
     name: str, tree: SourceTree, readers: tuple[TableReader, ...], bound: Mapping[str, tuple[str, str, bool]],
     targets_of: Callable[[str, str, bool], Target], tables: list[TableKey], values: _Values,
@@ -258,7 +289,13 @@ def _read_use(
         # A binding says where the tables of the statements are; collections are in no bound database.
         own = own_tables(name, [n for n in use.named if not targets or n.base == MONGO_BASE], tables)
         used.code_tables += own.shown.values()
+        used.code_tables += _supplements(name, use.named, own, targets, values.tables)
         made, missed = join(use, targets, tables, own)
+        made = [replace(link, exact=False) if getattr(link.access, "heuristic", False) else link for link in made]
+        choices = {(u.spot, u.raw): getattr(u, "candidates", ()) for u in use.unsure}
+        for i, gap in enumerate(missed):
+            if candidates := choices.get((gap.spot, gap.raw)):
+                missed[i] = replace(gap, candidates=tuple(sorted(k for k in tables if k[2] in candidates)))
         used.links += made
         values.sqlite = any("sqlite" in text.lower() for text in loaded.files.values())
         said, unread, silent = values.of(use.statements, made, list(own.shown.values()))
