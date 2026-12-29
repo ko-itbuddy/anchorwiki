@@ -398,7 +398,12 @@ class _Source:
         found: list[tuple[int, int, RefFact]] = []
         for scope, node in module.imports:
             end = node.end_lineno or node.lineno
-            for file in dict.fromkeys(self.import_targets(path, node)):
+            resolved_files: set[str] = set()
+            for file in self.import_targets(path, node):
+                if file is not None:
+                    if file in resolved_files:
+                        continue
+                    resolved_files.add(file)
                 target = (file, "") if file else None
                 reason = "" if file else "no single file in this source"
                 ref = RefFact("imports", scope.qualname, target, node.lineno, end, reason)
@@ -422,7 +427,7 @@ class _Source:
 
 class PythonAstAnalyzer:
     name = "python_ast"
-    version = "2"
+    version = "3"
 
     def __init__(self, vcs: Files) -> None:
         self.vcs = vcs

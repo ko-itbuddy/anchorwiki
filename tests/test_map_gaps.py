@@ -58,6 +58,16 @@ class SourceGaps(unittest.TestCase):
         facts = PythonAstAnalyzer(_Given(files)).analyze(Source("inventory", "code", "shop"), "", list(files))
         self.assertEqual(code_candidates("inventory", facts, TomlPackLoader().load("packs/code-repo")).unresolved, 2)
 
+    def test_imports_only_merge_confirmed_files(self) -> None:
+        files = {"orders.py": "import missing1, missing2\nfrom prices import cost, tax\n",
+                 "prices.py": "def cost(): pass\ndef tax(): pass\n"}
+        facts = PythonAstAnalyzer(_Given(files)).analyze(Source("inventory", "code", "shop"), "", list(files))
+        orders = next(f for f in facts if f.path == "orders.py")
+        self.assertEqual([r.target for r in orders.refs], [None, None, ("prices.py", "")])
+        found = code_candidates("inventory", facts, TomlPackLoader().load("packs/code-repo"))
+        self.assertEqual(found.unresolved, 2)
+        self.assertEqual(sum(e.row["rel"] == "imports" for e in found.edges), 1)
+
     def test_source_totals(self) -> None:
         statuses = [SourceStatus(name, "main", indexed="a", open_gaps={reason: n})
                     for name, reason, n in (("web", "url-dynamic", 2), ("api", "call-unresolved", 3))]
