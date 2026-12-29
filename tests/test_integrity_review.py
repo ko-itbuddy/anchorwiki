@@ -18,10 +18,31 @@ from kagkit.domain.shell_words import quoted
 from scripts import eval as evaluate
 from scripts import migrate, record
 from tests.test_peers import run
-from tests.test_removal import KB, rows_of
+from tests.test_removal import KB, proof, rows_of, verdict
 
 
 class DeletedTakeTest(unittest.TestCase):
+    def test_take_counts_missing_companions_after_rename(self) -> None:
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        move = root / "id-migration-1.json"
+        move.write_text(json.dumps({"moved_paths": {"x": "y"}}), encoding="utf-8")
+        moves = git_merge.deleted._moves(root, (), include_seen=True)
+        old, current = "term:pear|say.x", "term:pear|say.y"
+        original = Rows({"evidence": [proof(old, 1)], "review": [verdict(old, 1)]})
+        state = DumpState(original, "", [])
+        take = (old, *parse_take_key(old), "abc", state)
+        rows = {
+            "evidence": [dict(original.table("evidence")[0], row_key=current, seq=2)],
+            "review": [dict(original.table("review")[0], row_key=current, round=2)],
+        }
+        term = {"term": "pear", "concept": "say.y", "evidence": "pear", "origin": "agent", "confidence": "heuristic"}
+        lines = KB(rows_of(term=[term])).delete(current).deleted.lines()
+        self.assertEqual(git_merge._companion_notes(root, [take], rows, [], moves=moves), [])
+        notes = git_merge._companion_notes(root, [take], rows, lines, moves=moves)
+        self.assertIn("missing here: 0 evidence, 0 review", " ".join(notes))
+        missing = git_merge._companion_notes(root, [take], {}, lines, moves=moves)
+        self.assertIn("missing here: 1 evidence, 1 review", " ".join(missing))
+
     def test_take_renamed_deletion_by_any_name(self) -> None:
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         move = root / "id-migration-1.json"

@@ -472,15 +472,15 @@ def _companion_notes(
             continue
         cur_key = _moved_key(key, follow(resolved_moves, ()))
         is_deleted = dels is not None and dels.status(cur_key) == DELETED
-        cur_ev = {canonical_json({k: v for k, v in r.items() if k != "seq"}) for r in rows_by_table.get("evidence", ()) if r.get("row_key") in (key, cur_key)}
-        cur_rev = {canonical_json({k: v for k, v in r.items() if k != "round"}) for r in rows_by_table.get("review", ()) if r.get("row_key") in (key, cur_key)}
+        cur_ev = {canonical_json({k: v for k, v in r.items() if k not in ("row_key", "seq")}) for r in rows_by_table.get("evidence", ()) if r.get("row_key") in (key, cur_key)}
+        cur_rev = {canonical_json({k: v for k, v in r.items() if k not in ("row_key", "round")}) for r in rows_by_table.get("review", ()) if r.get("row_key") in (key, cur_key)}
         miss_ev = sum(
             1 for r in cstate.rows.table("evidence")
-            if r.get("row_key") in (key, cur_key) and canonical_json({k: v for k, v in r.items() if k != "seq"}) not in cur_ev
+            if r.get("row_key") in (key, cur_key) and canonical_json({k: v for k, v in r.items() if k not in ("row_key", "seq")}) not in cur_ev
         )
         miss_rev = sum(
             1 for r in cstate.rows.table("review")
-            if r.get("row_key") in (key, cur_key) and canonical_json({k: v for k, v in r.items() if k != "round"}) not in cur_rev
+            if r.get("row_key") in (key, cur_key) and canonical_json({k: v for k, v in r.items() if k not in ("row_key", "round")}) not in cur_rev
         )
         if is_deleted:
             notes.append(
