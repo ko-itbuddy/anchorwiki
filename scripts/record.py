@@ -32,7 +32,6 @@ import argparse
 import contextlib
 import io
 import json
-import re
 import sys
 from collections import Counter
 from pathlib import Path
@@ -881,8 +880,33 @@ class _Ready:
     before: str = ""  # what a stored row of this name said, as far as it is replaced
 
 
-_TABLE_NAME = re.compile(r"[\w$]+(?:\.[\w$]+)?")
 _TABLE_RELS = {"reads", "writes", "creates", "updates", "deletes"}
+
+
+def _word_char(ch: str) -> bool:
+    return ch.isalnum() or ch == "_"
+
+
+def _table_name(name: str) -> bool:
+    parts = name.split(".")
+    return len(parts) <= 2 and all(part and all(_word_char(ch) or ch == "$" for ch in part) for part in parts)
+
+
+def _file_line(place: str) -> bool:
+    path, colon, line = place.partition(":")
+    return bool(colon and path and path[0] not in "}/" and not any(ch in path for ch in "{\n") and line.isdecimal())
+
+
+def _contains_name(text: str, name: str, extra: str) -> bool:
+    def adjacent(index: int) -> bool:
+        return 0 <= index < len(text) and (_word_char(text[index]) or text[index] in extra)
+
+    start = 0
+    while (at := text.find(name, start)) != -1:
+        if not adjacent(at - 1) and not adjacent(at + len(name)):
+            return True
+        start = at + 1
+    return False
 
 
 def _new_gap_name(rows: Rows, table: str, row: dict[str, Any], name: str) -> str:
@@ -902,18 +926,17 @@ def _gap_places(rows: Rows, table: str, row: dict[str, Any], places: list[str], 
     source = source_of(options.get("gap", ""))
     if not source or not _new_gap_name(rows, table, row, options.get("name", "")):
         return places
-    return [f"{source}:{place}" if re.fullmatch(r"[^:{}/][^:{\n]*:\d+", place) else place for place in places]
+    return [f"{source}:{place}" if _file_line(place) else place for place in places]
 
 
 def _literal_gap_evidence(
     code: CitedCode, source: str, literal: str, cited: list[dict[str, Any]], *, table: bool,
 ) -> dict[str, Any]:
-    boundary = r"[\w$]" if table else r"[\w./?=&%#-]"
-    match = re.compile(rf"(?<!{boundary}){re.escape(literal)}(?!{boundary})")
+    extra = "$" if table else "./?=&%#-"
     for item in cited:
         if item["source"] != source:
             continue
-        if any(lines.first == lines.last and match.search(text) for lines, text in code.read([item])):
+        if any(lines.first == lines.last and _contains_name(text, literal, extra) for lines, text in code.read([item])):
             return item
     raise _Refused("name missing from cited line: cite one file:line in the gap source that literally contains the name")
 
@@ -935,7 +958,7 @@ def _gap_target(
         raise _Refused("gap source is not registered")
     is_table = table == "edge" and row.get("rel") in _TABLE_RELS
     if is_table:
-        if not _TABLE_NAME.fullmatch(name):
+        if not _table_name(name):
             raise _Refused("invalid table name: use a table name or schema.table")
         schema, _, label = name.rpartition(".")
         setting = ddl_setting(resolve_source(raw, str(ctx.kb_dir), ctx.fs))

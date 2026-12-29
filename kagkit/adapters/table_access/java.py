@@ -7,7 +7,6 @@ only when `repository` is declared as a repository of an entity whose `@Table` n
 from __future__ import annotations
 
 import functools
-import re
 from collections import Counter
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
@@ -61,7 +60,6 @@ from kagkit.domain.table_access import (
 _SQL_SESSION = frozenset({"org.apache.ibatis.session.SqlSession", "org.mybatis.spring.SqlSessionTemplate"})
 _SESSION_READS = frozenset({"selectOne", "selectList", "selectMap"})
 _SESSION_WRITES = frozenset({"insert", "update", "delete"})
-_SESSION_HOLE = re.compile(rf"{HOLE}[0-9]+")
 
 READS = {"java": (
     "jakarta.persistence", "org.hibernate", "org.springframework.data.jpa", "org.springframework.jdbc", "java.sql",
@@ -297,6 +295,58 @@ class _NamingGap(Unsure):
     candidates: tuple[str, ...] = ()
 
 
+def _replace_ident(raw: str, ident: str, replacement: str) -> str:
+    def is_id(ch: str) -> bool:
+        return ch.isalnum() or ch in "_$"
+
+    at, n = 0, len(ident)
+    while (pos := raw.find(ident, at)) != -1:
+        before_ok = pos == 0 or not is_id(raw[pos - 1])
+        after_ok = pos + n == len(raw) or not is_id(raw[pos + n])
+        if before_ok and after_ok:
+            return raw[:pos] + replacement + raw[pos + n:]
+        at = pos + 1
+    return raw
+
+
+def _quoted_prefix(raw: str) -> tuple[str, str]:
+    stripped = raw.lstrip()
+    if not stripped.startswith('"'):
+        return "", raw
+    end = stripped.find('"', 1)
+    if end <= 1:
+        return "", raw
+    lit, rest = stripped[1:end], stripped[end + 1:].lstrip()
+    if rest.startswith("+") and all(c.isascii() and (c.isalnum() or c == "_") for c in lit):
+        return lit, rest[1:]
+    return "", raw
+
+
+def _camel_underscores(name: str, *, digits: bool) -> str:
+    out: list[str] = []
+    for idx, ch in enumerate(name):
+        if idx and ch.isascii() and ch.isupper():
+            prev = name[idx - 1]
+            if prev.isascii() and (prev.islower() or (digits and prev.isdigit())):
+                out.append("_")
+        out.append(ch)
+    return "".join(out)
+
+
+def _session_fragments(value: str) -> list[str]:
+    head, *tails = value.split(HOLE)
+    fragments = [head]
+    for tail in tails:
+        end = 0
+        while end < len(tail) and "0" <= tail[end] <= "9":
+            end += 1
+        if end:
+            fragments.append(tail[end:])
+        else:
+            fragments[-1] += HOLE + tail
+    return fragments
+
+
 def _physical_rule(kind: JavaType, inherited: bool) -> tuple[str, str] | None:
     """Read only straight-line transformations of the identifier parameter."""
     methods = kind.named("toPhysicalTableName")
@@ -332,18 +382,18 @@ def _physical_rule(kind: JavaType, inherited: bool) -> tuple[str, str] | None:
         for key, val in reversed(local.items()):
             if len(raw) > 2048:
                 return None
-            raw = re.sub(r"\b" + re.escape(key) + r"\b", lambda _: val, raw, count=1)
-        prefix = re.match(r'^"([A-Za-z0-9_]+)"\s*\+\s*', raw)
-        value_text = "".join(raw[prefix.end() if prefix else 0:].split())
+            raw = _replace_ident(raw, key, val)
+        prefix, rest = _quoted_prefix(raw)
+        value_text = "".join(rest.split())
         start = name + ".getText()"
         if inherited and value_text.startswith("super.toPhysicalTableName(" + name + ",") and value_text.endswith(").getText()"):
-            return "snake", prefix[1] if prefix else ""
+            return "snake", prefix
         for lower in (".toLowerCase()", ".toLowerCase(Locale.ROOT)", ".toLowerCase(Locale.ENGLISH)"):
             if value_text == start + lower:
-                return "lower", prefix[1] if prefix else ""
+                return "lower", prefix
             if value_text in {start + f'.replaceAll("{pattern}","$1_$2")' + lower for pattern in (
                 "([a-z])([A-Z])", "([a-z0-9])([A-Z])", "([a-z\\\\d])([A-Z])")}:
-                return "letters" if "([a-z])" in value_text else "split", prefix[1] if prefix else ""
+                return "letters" if "([a-z])" in value_text else "split", prefix
     return None
 
 
@@ -517,11 +567,10 @@ class _Source:
             if self.rule:
                 mode, prefix = self.rule
                 if mode in ("split", "letters"):
-                    pattern = "([a-z])([A-Z])" if mode == "letters" else "([a-z0-9])([A-Z])"
-                    name = re.sub(pattern, r"\1_\2", name)
+                    name = _camel_underscores(name, digits=mode == "split")
                 name = prefix + (spring_physical(name) if mode == "snake" else name.lower())
                 self.inferred[kind.full_name] = "table name derived from a custom naming strategy"
-            elif explicit and re.fullmatch("[a-z0-9_]+", name):
+            elif explicit and name and all(c.isascii() and (c.islower() or c.isdigit() or c == "_") for c in name):
                 self.inferred[kind.full_name] = "explicit entity table name; source configures a custom naming strategy"
             else:
                 choices = tuple(dict.fromkeys((spring_physical(name) or name.lower(), name)))
@@ -1202,7 +1251,7 @@ class _Source:
         among: list[str] = []
         tables: set[str] = set()
         if found and not found.whole:
-            fragments = _SESSION_HOLE.split(found.value)
+            fragments = _session_fragments(found.value)
             among = sorted(name for name in self.xml_statements if self._matches_statement(name, fragments))
             for name in among:
                 tables.update(t.name for item in self.xml_statements[name] for t in self._xml_tables(item))

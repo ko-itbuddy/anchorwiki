@@ -9,6 +9,8 @@ from contextlib import nullcontext, redirect_stdout
 from typing import Any
 from unittest.mock import Mock, patch
 
+import tests  # noqa: F401
+
 from kagkit.adapters.pack_toml import TomlPackLoader
 from kagkit.application.gateway import put_row
 from kagkit.domain.db_schema import TableName, table_id

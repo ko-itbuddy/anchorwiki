@@ -5,6 +5,8 @@ from __future__ import annotations
 import unittest
 from typing import Any
 
+import tests  # noqa: F401
+
 from kagkit.adapters.table_access.java import JavaTableReader
 from kagkit.application.db_kb_uc import DdlSetting, _connection_targets, _same_name_notices
 from kagkit.application.db_write_uc import DbFacts, _reassign

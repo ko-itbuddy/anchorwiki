@@ -2,6 +2,8 @@
 
 import unittest
 
+import tests  # noqa: F401
+
 from kagkit.adapters.table_access.java import JavaTableReader
 from kagkit.domain.table_access import READ, WRITE, TableUse, join, own_tables
 
