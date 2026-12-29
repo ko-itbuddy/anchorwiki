@@ -269,6 +269,14 @@ def _naming(files: dict[str, str]) -> str:
     return "snake" if boot else "without Spring Boot its naming rule is not known"
 
 
+@dataclass(frozen=True)
+class _Relation:
+    target: str
+    cascade: frozenset[str]
+    orphan: bool
+    via: str
+
+
 class _Inferred(Access):
     heuristic = True
 
@@ -364,6 +372,7 @@ class _Source:
         self.repositories = {
             t.full_name: e for t in self.types.all() if t.is_interface and (e := self._entity_of(t, {}, 0)) is not None
         }
+        self.relations = {t.full_name: tuple(self._relations(t)) for t in self.types.all() if t.full_name in self.entities}
         self._named_tables()
         self.dsl, self.managed = QueryDsl(self), ManagedChanges(self)
         for kind in self.types.all():
@@ -583,21 +592,74 @@ class _Source:
     def _spot(self, around: _Around, node: Node) -> Spot:
         return Spot(around.type.file.path, around.name, "class" if around.routine is None else "function", around.spot_lines, *lines(node))
 
+    def _relations(self, kind: JavaType) -> Iterator[_Relation]:
+        for member in kind.members:
+            if member.type not in ("field_declaration", "method_declaration"):
+                continue
+            mark = self._marked(kind, member, _TO_MANY)
+            if mark is None or (declared := child(member, "type")) is None:
+                continue
+            cascade = argument(mark, "cascade")
+            orphan = argument(mark, "orphanRemoval")
+            if cascade is None and orphan is None:
+                continue
+            options = frozenset(text(n) for n in walk(cascade) if n.type == "identifier") if cascade is not None else frozenset()
+            target = argument(mark, "targetEntity")
+            raw, args = split_generic(declared)
+            node = named(target)[0] if target is not None and target.type == "class_literal" else args[-1] if args else raw
+            entity = self.types.full_name(kind.file, node, kind)
+            if member.type == "method_declaration":
+                getter = text(child(member, "name"))
+                if not getter.startswith("get") or len(getter) <= 3 or named(child(member, "parameters")):
+                    continue
+                fields = [getter[3].lower() + getter[4:]]
+            else:
+                fields = [text(child(v, "name")) for v in named(member) if v.type == "variable_declarator"]
+            for field in fields:
+                via = f"cascade via {kind.qualname}.{field} ({kind.file.path}:{lines(mark)[0]})"
+                yield _Relation(entity, options, orphan is not None and text(orphan).lower() == "true", via)
+
+    def _cascade(self, spot: Spot, entity: str, package: str, word: str, deleting: bool) -> None:
+        allowed = {"ALL", "REMOVE"} if deleting else {"ALL", "PERSIST", "MERGE"}
+        visited: set[str] = {entity}
+        pending = [entity]
+        while pending:
+            for edge in self.relations.get(pending.pop(), ()):
+                if not (allowed & edge.cascade or deleting and edge.orphan):
+                    continue
+                if edge.target in visited:
+                    continue
+                if edge.target in self.entities:
+                    visited.add(edge.target)
+                    pending.append(edge.target)
+                self._record_entity(spot, DELETE if deleting else WRITE, edge.target, package, word, via=edge.via)
+
     def _entity_use(
         self, spot: Spot, rel: str, entity: str, package: str, word: str = "", *, in_query: bool = False, by_repository: bool = False,
+    ) -> None:
+        self._record_entity(spot, rel, entity, package, word, in_query=in_query, by_repository=by_repository)
+        if not in_query and word in ("save", "saveAll", "saveAndFlush", "saveAllAndFlush", "persist", "merge",
+                                     "delete", "deleteById", "deleteAll", "deleteAllById", "remove"):
+            self._cascade(spot, entity, package, word, rel == DELETE)
+
+    def _record_entity(
+        self, spot: Spot, rel: str, entity: str, package: str, word: str, *, in_query: bool = False,
+        by_repository: bool = False, via: str = "",
     ) -> None:
         table = self.entities.get(entity)
         base, why = self._base_of(entity, package), ""
         if rel == DELETE:
             rel, word, why = self.deletes.of(entity, word, by_repository=by_repository, in_query=in_query)
         if isinstance(table, TableName) and base:
-            access = _Inferred if entity in self.inferred else Access
-            why = "; ".join(filter(None, (why, self.inferred.get(entity))))
+            access = _Inferred if via or entity in self.inferred else Access
+            why = "; ".join(filter(None, (via, why, self.inferred.get(entity))))
             self.use.accesses.append(access(spot, rel, table, base, self.named[entity], word if rel != READ else "", why))
-        elif entity in self.types.types and table is None and not self._is_entity_like(entity):
+        elif not via and entity in self.types.types and table is None and not self._is_entity_like(entity):
             return  # a document or another store: no table of a database
         else:
             reason = "one of several connections" if isinstance(table, TableName) else table or "the entity is not in this source"
+            if via:
+                reason = f"{via}: {reason}"
             if entity in self.candidates:
                 self.use.unsure.append(_NamingGap(spot, rel, reason, candidates=self.candidates[entity]))
             else:
