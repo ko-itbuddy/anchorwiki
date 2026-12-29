@@ -63,11 +63,13 @@ class DbRun:
 
 
 class NamingFiles:
-    """The code that may name its tables itself: Java classes, and the models of Mongoose."""
+    """Files that can name their own tables or collections."""
 
     def language(self, rel_path: str) -> str | None:
         if rel_path.endswith(".java"):
             return "java"
+        if rel_path.endswith(".xml") and rel_path.rsplit("/", 1)[-1] != "pom.xml":
+            return "mapper-config"
         if rel_path.endswith((".d.ts", ".min.js")):
             return None
         return "typescript" if rel_path.endswith((".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs")) else None
