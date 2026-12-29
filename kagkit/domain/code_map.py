@@ -160,6 +160,7 @@ class MapGap:
     tool: str = ""
     per_source: bool = False
     route: str = ""
+    places: tuple[tuple[str, int, int], ...] = ()  # path, first and last line, representative first
 
 
 @dataclass(frozen=True)

@@ -26,6 +26,7 @@ class Missing:
     files: int  # that import it; 0 = only a manifest declares it
     path: str
     line: int
+    places: tuple[tuple[str, int], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -71,5 +72,8 @@ def compare(
             continue
         found = sorted(places.get(one, ()))
         path, line = found[0] if found else listed[one]
-        missing.append(Missing(one.name, one.does, len({p for p, _ in found}), path, line))
+        per_file: dict[str, int] = {}
+        for file, number in found:
+            per_file.setdefault(file, number)
+        missing.append(Missing(one.name, one.does, len(per_file), path, line, tuple(per_file.items())))
     return Libraries(tuple(sorted(missing, key=lambda m: m.name)), len(unknown), tuple(sorted(not_read)))

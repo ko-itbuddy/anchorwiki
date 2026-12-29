@@ -134,6 +134,19 @@ class MapTest(unittest.TestCase):
         self.assertNotIn("Fastify", self.draw())
         self.assertNotIn("may be short", self.run_it(query, "--type", "route"))
 
+    def test_each_waiting_file_is_stored_and_printed(self) -> None:
+        commit(self.api, {"a.ts": SERVER, "b.ts": SERVER, "page.html": '<form method="dialog"/>'})
+        self.draw()
+        gaps = json.loads(self.run_it(draw, "--gaps", "--json"))
+        gap = next(g for g in gaps if g["reason"] == "library-unread" and g["raw"] == "Fastify")
+        self.assertEqual(gap["waits"], 3)
+        expected = ["api:a.ts:1", "api:b.ts:1", "api:src/server.ts:1"]
+        self.assertEqual(gap.get("places"), expected)
+        for args in (("--gap", gap["id"]), ("--gaps",)):
+            out = self.run_it(draw, *args)
+            for place in expected:
+                self.assertIn(place, out)
+
     def test_incomplete_callers(self) -> None:
         from scripts import answer, extract
 

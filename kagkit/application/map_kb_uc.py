@@ -431,7 +431,7 @@ class _Translator:
                 path, line, line_end = min(open_places)
                 gaps.append(MapGap(
                     self._place(name, path), line, line_end, kind, reason, rel, waits=len(open_places), tool=readers,
-                    per_source=True,
+                    per_source=True, places=tuple(sorted(open_places)),
                 ))
         calls.sort(key=lambda c: (c.src.path, c.line, c.line_end, c.rel, c.src.qualname, c.dst.path, c.dst.qualname))
         return calls, gaps
@@ -545,6 +545,7 @@ class _Translator:
                 key=CallKey(base=base),
                 candidates=self._stored(candidates),
                 waits=len(items),
+                places=tuple((g.file, g.line, max(g.line, g.line_end)) for g in items),
                 per_source=True,
             ))
         return links, gaps
@@ -621,12 +622,14 @@ class _Translator:
                         self._place(name, lost[0]), 1, 1, f"files-{side}", "parse-error",
                         "requests" if kind == "requests" else "route",
                         waits=len(lost), tool=self._tool(lost[0], side), per_source=True,
+                        places=tuple((path, 1, 1) for path in lost),
                     )
             lost = sorted(f for f, why in files.items() if why != "sensitive_name" and (
                 not self._sides(f) or any(c.language(f) is not None for c in self.callers)))
             if lost:  # who calls a function may stand in one of them
                 yield MapGap(
                     self._place(name, lost[0]), 1, 1, "files-calls", "parse-error", _CALLS, waits=len(lost), per_source=True,
+                    places=tuple((path, 1, 1) for path in lost),
                 )
 
     def _servers(self) -> Iterable[MapGap]:
@@ -663,7 +666,7 @@ class _Translator:
             if name not in self.failed:
                 path, line = at[0]
                 yield MapGap(self._place(name, path), line, line, SUBMODULE, "target-not-indexed", _CALLS, raw=folder,
-                             waits=len(at), per_source=True)
+                             waits=len(at), per_source=True, places=tuple((p, n, n) for p, n in at))
 
     def _libraries(self) -> Iterable[MapGap]:
         """One gap per source and library that it uses and no reader reads."""
@@ -672,6 +675,7 @@ class _Translator:
                 yield MapGap(
                     CodePlace(name, item.path, "", item.line, item.line), item.line, item.line, "library", "library-unread",
                     _REL_OF_LIBRARY[item.does], raw=item.name, waits=max(item.files, 1), per_source=True,
+                    places=tuple((p, n, n) for p, n in item.places),
                 )
 
     def _programs(self) -> Iterable[MapGap]:

@@ -56,6 +56,7 @@ from collections import Counter
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import asdict, replace
 from pathlib import Path
+from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -276,7 +277,7 @@ def kb_main(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
         after = named_row(ctx, args.after) if args.after else args.after
         return 0 if after is None else print_fillable(ctx, args.reason, args.source, args.limit or 20, after)
     if args.gaps:
-        return print_gaps(ctx, args.reason, args.json)
+        return print_gaps(ctx, args.reason, args.json, args.gap)
     if args.status:
         return print_status(ctx)
     if args.follow:
@@ -473,23 +474,36 @@ def _to_read_submodule(ctx: KBContext, rows: Rows, source: str, inner: str) -> s
                     f"uv run scripts/add_source.py {quoted(name)} {quoted(str(folder))} --kind code --kb {quoted(str(ctx.kb_dir))}, then run map.py again")
 
 
-def print_gaps(ctx: KBContext, reason: str | None, as_json: bool) -> int:
+def print_gaps(ctx: KBContext, reason: str | None, as_json: bool, gap_id: str | None = None) -> int:
     rows = _rows(ctx)
     if reason and reason not in ctx.pack.gap_reasons:
         print(f"FAIL map unknown reason {reason!r}; known: {', '.join(ctx.pack.gap_reasons)}", file=sys.stderr)
         return 2
-    first = {e["row_key"]: e for e in rows.table("evidence") if int(e["seq"]) == 1}
+    keys = {f"node:{n['id']}" for n in rows.table("node") if n["type"] == GAP and gap_id in (None, n["id"])}
+    proofs: dict[str, list[dict[str, Any]]] = {}
+    for evidence in rows.table("evidence"):
+        if evidence["row_key"] in keys:
+            proofs.setdefault(evidence["row_key"], []).append(evidence)
     gaps, earlier = [], answered_before(rows)
     for node in rows.table("node"):
         if node["type"] != GAP or (attrs := attrs_of(node))["state"] != OPEN or reason not in (None, attrs["reason"]):
             continue
-        proof = first.get(f"node:{node['id']}")
-        where = json.loads(proof["locator_json"]) if proof else {}
-        at = f"{proof['source']}:{where.get('path')}:{where.get('line')}" if proof else "?"
+        if gap_id is not None and gap_id != node["id"]:
+            continue
+        ordered = sorted(proofs.get(f"node:{node['id']}", []), key=lambda e: int(e["seq"]))
+        proof = ordered[0] if ordered else None
+        places = []
+        for e in ordered:
+            where = json.loads(e["locator_json"])
+            places.append(f"{e['source']}:{where.get('path')}:{where.get('line')}")
+        at = places[0] if places else "?"
         closer = ctx.pack.gap_reasons.get(attrs["reason"], "tool")
-        gaps.append({"id": node["id"], "at": at, "closed_by": closer, **attrs,
+        gaps.append({"id": node["id"], "at": at, "places": places, "closed_by": closer, **attrs,
                      **({"to_read_it": _to_read_submodule(ctx, rows, str(proof["source"]), attrs["raw"])} if proof and attrs.get("kind") == SUBMODULE else {}),
                      **({"answered_before": told_before} if (told_before := earlier(node["id"])) else {})})
+    if gap_id is not None and not gaps:
+        print(f"FAIL map no open gap {told(one_line(gap_id))}", file=sys.stderr)
+        return 1
     if as_json:
         print(json.dumps(gaps, ensure_ascii=False, indent=2))
         return 0
@@ -501,6 +515,8 @@ def print_gaps(ctx: KBContext, reason: str | None, as_json: bool) -> int:
             f"  [{g['reason']}] {told(one_line(g['at']))} {told(one_line(request))} (needs {g['rel']}, closed by {g['closed_by']}, waits {g['waits']})"
             + (f" candidates: {told(one_line(candidates))}" if candidates else "")
         )
+        for place in g["places"][1:]:
+            print(f"    {told(one_line(place))}")
         if g.get("answered_before"):
             print(f"    answered before: {told(one_line(', '.join(g['answered_before'])))}, which does not fit what is asked now")
         print(f"    --gap {quoted(g['id'])}{in_powershell(g['id'])}")
@@ -703,11 +719,16 @@ def main(argv: list[str] | None = None) -> int:
                         help="with --kb: store what the code does with this value, also when it is empty; takes the id of an item of a body too")
     parser.add_argument("--status", action="store_true", help="with --kb: what is indexed and linked")
     parser.add_argument("--gaps", action="store_true", help="with --kb: list the open gaps")
+    parser.add_argument("--gap", metavar="ID", help="with --kb: show all locations of one open gap")
     parser.add_argument("--fillable", action="store_true", help="with --gaps: JSON of those a model may fill")
     parser.add_argument("--limit", type=int, help="with --fillable: gaps in one batch (default 20)")
     parser.add_argument("--after", default="", metavar="GAP_ID", help="with --fillable: go on after this gap")
     parser.add_argument("--reason", help="with --gaps: only this reason code")
     args = parser.parse_args(argv)
+    if args.gap is not None:
+        if args.fillable:
+            parser.error("--gap cannot be combined with --fillable")
+        args.gaps = True
     if args.kb:
         return kb_main(parser, args)
     if args.dry_run or args.full or args.status or args.gaps or args.reason or args.fillable or args.follow:
