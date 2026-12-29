@@ -176,6 +176,8 @@ files = [
     "test_deletion",
     "test_former_names",
     "test_git_moves_the_rows",
+    "test_integrity",
+    "test_integrity_review",
     "test_merge_follows_the_side",
     "test_merge_keeps_what_was_written",
     "test_merge_row_by_row",
@@ -412,6 +414,7 @@ files = [
 about = "Finding and answering: words, dates, filters, what an answer says and leaves out"
 files = [
     "test_answer_length",
+    "test_answer_regressions",
     "test_ask_by_day_put_in",
     "test_asked_name",
     "test_called_by_name",
