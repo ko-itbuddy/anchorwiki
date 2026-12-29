@@ -180,6 +180,11 @@ class TestSessionStartHook(unittest.TestCase):
             (clone / ".git").mkdir()
             (clone / ".git" / "HEAD").write_text("ref: refs/heads/main\n", encoding="utf-8")
 
+            self.assertEqual(session_start.maintainer_notice(clone, {}, plugin=False), "")
+            for name in ("who-does-what", "change"):
+                path = clone / ".claude/skills" / name / "SKILL.md"
+                path.parent.mkdir(parents=True)
+                path.touch()
             msg = session_start.maintainer_notice(clone, {"cwd": str(clone), "source": "startup"}, plugin=False)
             self.assertIn("do not commit directly on `main`", msg)
             self.assertIn("Project #7", msg)
@@ -195,6 +200,10 @@ class TestSessionStartHook(unittest.TestCase):
             real_gitdir.mkdir()
             (real_gitdir / "HEAD").write_text("ref: refs/heads/release/0.9.1\n", encoding="utf-8")
             (wt / ".git").write_text(f"gitdir: {real_gitdir}\n", encoding="utf-8")
+            for name in ("who-does-what", "change"):
+                path = wt / ".claude/skills" / name / "SKILL.md"
+                path.parent.mkdir(parents=True)
+                path.touch()
             wt_msg = session_start.maintainer_notice(wt, {"cwd": str(wt), "source": "startup"}, plugin=False)
             self.assertIn("branch `release/0.9.1`", wt_msg)
             self.assertNotIn("do not commit directly", wt_msg)

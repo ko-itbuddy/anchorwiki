@@ -46,7 +46,7 @@ FILLED = {
 
 def commands_of(skill: str) -> list[tuple[str, str]]:
     """Every command of a script that a skill shows: the script and what stands behind it."""
-    text = (SKILLS / skill / "SKILL.md").read_text(encoding="utf-8")
+    text = (SKILLS / skill / "skill.src.md").read_text(encoding="utf-8")
     shown = re.findall(r"`([^`\n]+)`", text) + [line.strip() for block in re.findall(r"```bash\n(.*?)```", text, re.S) for line in block.splitlines()]
     found = (re.match(r"(?:uv run (?:--extra \w+ )*scripts/)?(\w+)\.py (.+)$", one) for one in shown)
     return [(match[1], match[2]) for match in found if match and match[1] in COMMANDS]

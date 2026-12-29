@@ -436,7 +436,7 @@ class StandInsTest(unittest.TestCase):
 
 class PagesTest(unittest.TestCase):
     PAGES = ("CONTRIBUTING.md", "docs/i18n/CONTRIBUTING.en.md", "docs/contributing/first-contribution.md", "docs/contributing/first-contribution.en.md",
-             "docs/contributing/areas.md", "docs/tips-for-contributors.md", "docs/i18n/tips-for-contributors.en.md", "agent-src/contributor/contribute/SKILL.md")
+             "docs/contributing/areas.md", "docs/tips-for-contributors.md", "docs/i18n/tips-for-contributors.en.md", "agent-src/contributor/contribute/skill.src.md")
 
     def test_every_link_and_every_file_is_there(self) -> None:
         for page in self.PAGES:

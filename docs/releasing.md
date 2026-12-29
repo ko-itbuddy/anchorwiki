@@ -4,6 +4,8 @@ AnchorWiki 관리자가 새 버전을 낼 때 따라 하는 순서입니다. Anc
 
 사용자는 `main`에서 `git pull`을 받고, 플러그인도 `main`에서 설치됩니다. 작업은 버전마다 하나씩 있는 `release/X.Y.Z`에 모으고 **`main`은 버전을 낼 때만 옮깁니다.** 그래서 사용자는 전체 검사를 통과한 버전만 받습니다. 어느 운영체제에서 통과해야 하는지는 [3단계](#3-같은-커밋을-linux와-windows에서도-검사하기)에 있습니다.
 
+새 클론에서 `uv run scripts/project.py`를 실행하면 공용 스킬 14개와 `contribute`를 로컬에 설치합니다. 관리자 스킬 6개도 쓰려면 `uv run scripts/project.py --maintainer`를 실행하세요. 기본 명령을 다시 실행하면 수정하지 않은 관리자 스킬 사본을 지웁니다. Git은 로컬 스킬을 추적하지 않습니다.
+
 ## 누가 하나
 
 | 할 일 | 누가 |
@@ -16,7 +18,7 @@ AnchorWiki 관리자가 새 버전을 낼 때 따라 하는 순서입니다. Anc
 
 `next`에서는 더 작업하지 않습니다. 전에 받아 둔 사람을 위해 남겨 두고, 버전을 낼 때 `main`과 함께 옮기기만 합니다.
 
-어떤 기능을 어느 버전에 넣을지는 GitHub 마일스톤에 있습니다. 계획하는 방법은 [계획 순서](../agent-src/maintainer/plan-release/SKILL.md)(영어)를 보세요.
+어떤 기능을 어느 버전에 넣을지는 GitHub 마일스톤에 있습니다. 계획하는 방법은 [계획 순서](../agent-src/maintainer/plan-release/skill.src.md)(영어)를 보세요.
 
 ## 반드시 보이는 곳에서 만들기
 
@@ -91,7 +93,7 @@ uv run python tests/check_release.py apple-git <커밋> --records <기록 폴더
 
 새로 받은 폴더에서 git 관련 테스트와 설치 확인, 첫 질문까지 해 봅니다. 컴퓨터의 git 설정을 그대로 쓰는 것이 다른 테스트와 다른 점입니다.
 
-`push`가 돌리는 보안 점검은 다른 브랜치의 커밋도 봅니다. 푸시하기 전에 볼 것은 [게시 순서](../agent-src/maintainer/publish/SKILL.md)(영어)에 자세히 있습니다.
+`push`가 돌리는 보안 점검은 다른 브랜치의 커밋도 봅니다. 푸시하기 전에 볼 것은 [게시 순서](../agent-src/maintainer/publish/skill.src.md)(영어)에 자세히 있습니다.
 
 ## 3. 같은 커밋을 Linux와 Windows에서도 검사하기
 
@@ -126,7 +128,7 @@ uv run python tests/check_release.py apple-git <커밋> --records <기록 폴더
 
    둘째 명령에 나온 `databaseId`를 셋째 명령의 `<번호>`에 넣습니다. 조금 기다려도 목록이 비어 있으면 그사이 `release/X.Y.Z`가 나아가 다른 커밋을 검사하고 있는 것입니다. 그 커밋으로 버전을 내려면 2단계부터 다시 합니다.
 
-하나라도 실패하면 이미 푸시한 커밋을 지우지 말고, 고친 새 커밋을 올려 2단계부터 다시 돌립니다. 원인을 찾는 순서는 [검사가 실패했을 때](../agent-src/maintainer/release/SKILL.md#when-a-run-is-red)(영어)에 있습니다.
+하나라도 실패하면 이미 푸시한 커밋을 지우지 말고, 고친 새 커밋을 올려 2단계부터 다시 돌립니다. 원인을 찾는 순서는 [검사가 실패했을 때](../agent-src/maintainer/release/skill.src.md#when-a-run-is-red)(영어)에 있습니다.
 
 쓸 수 있는 Mac이 없으면 푸시한 뒤 `gh workflow run macos.yml --ref release/X.Y.Z`로 미리 볼 수 있습니다. GitHub가 컴퓨터를 배정하지 않아 시작하지 못할 때가 많습니다. 태그를 붙이려면 Mac에서 만든 기록 두 개가 필요하므로 이것으로 대신하지는 못합니다.
 

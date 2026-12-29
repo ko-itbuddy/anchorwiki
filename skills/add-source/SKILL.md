@@ -1,6 +1,6 @@
 ---
 name: add-source
-description: Make, split or move a wiki, add a repo or document. "위키 만들어 줘", "이 부분만 나눠 줘", "add this repo".
+description: Make, split or move a wiki, add a repo or document. "add this repo".
 ---
 
 **`anc` below is short for `sh "<folder of this SKILL.md>/../../scripts/anc"`**, on Windows for `& "<folder of this SKILL.md>\..\..\scripts\anc.cmd"`. Write the whole path out each time; it works from every folder, so stay where you are. Give the whole path to an agent that you start, too.
@@ -33,6 +33,6 @@ In a command, put every id and every name in single quotes. One that itself hold
 3. For a code repository that calls or serves HTTP APIs, continue with the `map` skill to see what it connects to.
 4. On a brand-new KB, `anc update` prints `NOT YET` for each check that has nothing to look at so far, with the next step, and ends with 0: nothing was checked there, so do not call it passed. `anc check` says the same. Before the first `anc update` it ends with 1 and `empty input`. `FAIL C3_inputs_present` with `chunks=0 from <source>` or `nodes=0 from <source>` in `anc update` is not: nothing in that source could be read. Look at its folder and its `--kind`, and tell the user.
 5. Keywords: when `anc update` or `anc map` printed a `words:` line, do one run of the keyword way of `build-terms` without asking, once in a conversation, and tell the user in one sentence what was added. Words of a single row are for a row that a question has missed.
-6. A `to read:` line of `anc update`: go on without asking. Tell the user how many documents a light model reads, and that "stop" ends it: what is recorded stays. `anc read_documents --next --kb <dir>`; give each file to a `kb-part-reader` of its own (its path, nothing else), put all lines they return into one file outside the KB and run the printed command. Correct `refused` lines once. Repeat until none waits or the same come back. Then say: read, items, nothing found, refused; items stay `미확인` until `review`.
+6. A `to read:` line of `anc update`: go on without asking. Tell the user how many documents a light model reads, and that "stop" ends it: what is recorded stays. `anc read_documents --next --kb <dir>`; give each file to a `kb-part-reader` of its own (its path, nothing else), put all lines they return into one file outside the KB and run the printed command. Correct `refused` lines once. Repeat until none waits or the same come back. Then say: read, items, nothing found, refused; items stay unconfirmed until `review`.
 7. Try it: one question of the user, or one on a name that was just read, with the `ask` skill. The wiki is ready when that gives a cited row.
 8. A knowledge base of another tool: `anc import_items FILE --kb <dir>`, `--apply` after the user's yes, `--with-reviews` never. Format: `docs/guide/import-items.md`.

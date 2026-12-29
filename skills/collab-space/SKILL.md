@@ -1,6 +1,6 @@
 ---
 name: collab-space
-description: Hand a task to another space. "다른 탭에 맡겨", "in another space".
+description: Hand a task to another space. "in another space".
 ---
 
 **`anc` below is short for `sh "<folder of this SKILL.md>/../../scripts/anc"`**, on Windows for `& "<folder of this SKILL.md>\..\..\scripts\anc.cmd"`. Write the whole path out each time; it works from every folder, so stay where you are. Give the whole path to an agent that you start, too.

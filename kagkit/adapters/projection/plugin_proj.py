@@ -47,10 +47,10 @@ RULES_START = """`anc` below is the program `scripts/anc` in the folder of this 
 # What holds in a clone only: (its text in agent-src, what the plugin says instead). Each has to be there, or the
 # change that took it away is told of.
 CLONE_ONLY = {
-    "skills/ask/SKILL.md": (("   To try it: `examples/shop/kb`, `examples/town-library/kb`.\n", ""),),
-    "skills/map/SKILL.md": (("the command needs `--extra map`", "`anc install parsers` shows what it would fetch; add `--yes` once the user agrees"),),
+    "skills/ask/skill.src.md": (("   To try it: `examples/shop/kb`, `examples/town-library/kb`.\n", ""),),
+    "skills/map/skill.src.md": (("the command needs `--extra map`", "`anc install parsers` shows what it would fetch; add `--yes` once the user agrees"),),
     # Without --dest a pack lands in the folder of the plugin, which the next update of the plugin takes away.
-    "skills/new-pack/SKILL.md": (
+    "skills/new-pack/skill.src.md": (
         ("scripts/pack.py new <name>`", "scripts/pack.py new <name> --dest <folder of the user>/<name>`"),
         ("scripts/pack.py lint packs/<name>`", "scripts/pack.py lint <folder of the user>/<name>`"),
     ),
@@ -172,11 +172,11 @@ class PluginProjection:
             out["rules/AGENTS.md"] = for_plugin("instructions.md", agent_src["instructions.md"]).rstrip() + "\n"
 
         for rel, content in sorted(agent_src.items()):
-            if rel.startswith("skills/") and rel.endswith("/SKILL.md"):
+            if rel.startswith("skills/") and rel.endswith("/skill.src.md"):
                 skill_name = rel.split("/")[1]
                 if is_skill_ignored(skill_name, ignored):
                     continue
-                out[rel] = _skill(rel, content)
+                out[f"skills/{skill_name}/SKILL.md"] = _skill(rel, content)
             elif rel.startswith("agents/") and rel.endswith(".md"):
                 meta, body = parse_frontmatter(for_plugin(rel, content))
                 name = meta.get("name", rel.rsplit("/", 1)[-1][:-3])

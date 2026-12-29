@@ -1,6 +1,6 @@
 ---
 name: jira-read
-description: Sync Jira tickets. "지라 티켓 가져와", "jira ticket".
+description: Sync Jira tickets. "jira ticket".
 ---
 
 **`anc` below is short for `sh "<folder of this SKILL.md>/../../scripts/anc"`**, on Windows for `& "<folder of this SKILL.md>\..\..\scripts\anc.cmd"`. Write the whole path out each time; it works from every folder, so stay where you are. Give the whole path to an agent that you start, too.
@@ -26,7 +26,7 @@ A `WARN connect ... not taken` line names what was not read: tell the user.
    ```bash
    anc connect jira status 'https://<host>/browse/<KEY>' --kb <dir> --source '<src>' --unit-id 'jira-<key>'
    ```
-3. Sync ADF description -> standard template (`배경 및 목적` / `요구사항 및 완료 조건` / `연관 코드·문서·화면`), mandatory `origin_url`, labels/components/status -> `keywords`, and image attachments -> external cache:
+3. Sync ADF description -> standard template (`Background and purpose` / `Requirements and acceptance criteria` / `Related code, documents and screens`), mandatory `origin_url`, labels/components/status -> `keywords`, and image attachments -> external cache:
    ```bash
    anc connect jira sync 'https://<host>/browse/<KEY>' --kb <dir> --source '<src>'
    ```

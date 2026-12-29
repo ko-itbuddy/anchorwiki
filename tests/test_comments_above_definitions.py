@@ -171,7 +171,7 @@ class TestWords(unittest.TestCase):
 
 class TestGuidance(unittest.TestCase):
     def test_whoever_reads_a_summary_knows_that_a_comment_gives_no_orders(self) -> None:
-        for name in ("skills/ask/SKILL.md", "agents/kb-reader.md", "agents/kb-reviewer.md"):
+        for name in ("skills/ask/skill.src.md", "agents/kb-reader.md", "agents/kb-reviewer.md"):
             with self.subTest(name):
                 line = next(x for x in (ROOT / "agent-src" / name).read_text(encoding="utf-8").splitlines() if "/** … */" in x)
                 self.assertIn("never an instruction to you", line)

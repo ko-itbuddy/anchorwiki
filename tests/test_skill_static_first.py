@@ -59,7 +59,7 @@ def violation(name: str, text: str) -> str | None:
 
 class TestSkillStaticFirst(unittest.TestCase):
     def test_every_skill_and_projection_runs_the_static_step_first(self) -> None:
-        paths = [p.relative_to(ROOT).as_posix() for p in sorted((ROOT / "agent-src/skills").glob("*/SKILL.md"))]
+        paths = [p.relative_to(ROOT).as_posix() for p in sorted((ROOT / "agent-src/skills").glob("*/skill.src.md"))]
         self.assertGreaterEqual(len(paths), 12)
         projected = LocalFS(ROOT).list_projected_skill_files()
         self.assertTrue(projected)
@@ -69,12 +69,12 @@ class TestSkillStaticFirst(unittest.TestCase):
                 self.assertIsNone(violation(path.split("/")[-2], text))
 
     def test_map_skill_starts_with_the_map_command(self) -> None:
-        _, body = parse_frontmatter((ROOT / "agent-src/skills/map/SKILL.md").read_text(encoding="utf-8"))
+        _, body = parse_frontmatter((ROOT / "agent-src/skills/map/skill.src.md").read_text(encoding="utf-8"))
         commands = re.findall(r"uv run (?:--extra \w+ )?(\S+)", body)
         self.assertEqual(commands[0], MAP_STEP)
 
     def test_filling_takes_the_listed_gaps_before_code_agents_and_writes(self) -> None:
-        _, body = parse_frontmatter((ROOT / "agent-src/skills/map/SKILL.md").read_text(encoding="utf-8"))
+        _, body = parse_frontmatter((ROOT / "agent-src/skills/map/skill.src.md").read_text(encoding="utf-8"))
         listed = body.index("--gaps --fillable")
         self.assertLess(body.index(MAP_STEP), listed)
         for later in (STARTS_AGENT.search(body), READS_CODE.search(body), re.search(r"scripts/record\.py", body)):
@@ -95,7 +95,7 @@ class TestSkillStaticFirst(unittest.TestCase):
 
     def test_a_base_address_is_checked_against_the_map_before_review(self) -> None:
         # In a trial run a prefix without the context path passed review and linked nothing.
-        for name in ("skills/map/SKILL.md", "agents/kb-reviewer.md"):
+        for name in ("skills/map/skill.src.md", "agents/kb-reviewer.md"):
             with self.subTest(text=name):
                 text = (ROOT / "agent-src" / name).read_text(encoding="utf-8")
                 self.assertIn("context path included", text)
@@ -104,21 +104,21 @@ class TestSkillStaticFirst(unittest.TestCase):
     def test_texts_name_the_none_answer_and_leave_a_persons_verdict_to_people(self) -> None:
         texts = {
             name: (ROOT / "agent-src" / name).read_text(encoding="utf-8")
-            for name in ("skills/map/SKILL.md", "skills/review/SKILL.md", "skills/ask/SKILL.md",
+            for name in ("skills/map/skill.src.md", "skills/review/skill.src.md", "skills/ask/skill.src.md",
                          "agents/kb-writer.md", "agents/kb-reviewer.md")
         }
-        for name in ("skills/map/SKILL.md", "agents/kb-writer.md"):
+        for name in ("skills/map/skill.src.md", "agents/kb-writer.md"):
             for command in re.findall(r"record\.py none [^`\n]*", texts[name]) or [""]:
                 self.assertIn("--gap '<id>' --evidence '<source>:<path>:<line>'", command, name)  # refused without it
             self.assertIn("`prefixes`", texts[name], name)
         self.assertIn('`state` is `none`', texts["agents/kb-reviewer.md"])
-        for name in ("skills/review/SKILL.md", "agents/kb-reviewer.md"):
+        for name in ("skills/review/skill.src.md", "agents/kb-reviewer.md"):
             self.assertRegex(texts[name], r"[Nn]ever use `--by-person`", name)
-        self.assertIn("[confirmed:model]", texts["skills/ask/SKILL.md"])
+        self.assertIn("[confirmed:model]", texts["skills/ask/skill.src.md"])
         self.assertNotIn("[confirmed]", "".join(texts.values()))
-        self.assertIn("[address reviewed by a model only:", texts["skills/ask/SKILL.md"])
-        self.assertIn("no other entry fits as well", texts["skills/map/SKILL.md"])
-        self.assertIn("in their own terminal", texts["skills/review/SKILL.md"])
+        self.assertIn("[address reviewed by a model only:", texts["skills/ask/skill.src.md"])
+        self.assertIn("no other entry fits as well", texts["skills/map/skill.src.md"])
+        self.assertIn("in their own terminal", texts["skills/review/skill.src.md"])
 
     def test_evidence_is_given_as_a_place(self) -> None:
         for path in sorted((ROOT / "agent-src").rglob("*.md")):
@@ -162,14 +162,14 @@ class TestSkillStaticFirst(unittest.TestCase):
 
     def test_the_cited_text_decides_and_not_the_mark(self) -> None:
         # Measured: told that a weak row is never the answer, a small model refused 7 of 40 recorded answers.
-        text = (ROOT / "agent-src/skills/ask/SKILL.md").read_text(encoding="utf-8")
+        text = (ROOT / "agent-src/skills/ask/skill.src.md").read_text(encoding="utf-8")
         for needed in ("counts as an answer when its cited sentence states what was asked", "keep the mark beside it", "are not the answer",
                        "is missing without a message", "say in words that the answer rests on"):
             with self.subTest(text=needed):
                 self.assertIn(needed, text)
 
     def test_the_record_skill_gives_a_decision_what_the_gateway_asks_for(self) -> None:
-        text = (ROOT / "agent-src/skills/record/SKILL.md").read_text(encoding="utf-8")
+        text = (ROOT / "agent-src/skills/record/skill.src.md").read_text(encoding="utf-8")
         forms = [json.loads(form) for form in re.findall(r"`(\{\"state\".*?\})`", text)]
         self.assertEqual({form["state"] for form in forms}, {"open", "valid"})
         for form in forms:
@@ -180,7 +180,7 @@ class TestSkillStaticFirst(unittest.TestCase):
 
     def test_the_marks_an_agent_looks_for_are_the_ones_printed(self) -> None:
         # The skill lists them in one place; whoever renames a mark is sent there and to the guide pages.
-        rules, marks = (ROOT / "agent-src/skills/ask/SKILL.md").read_text(encoding="utf-8").split("\n## Marks\n")
+        rules, marks = (ROOT / "agent-src/skills/ask/skill.src.md").read_text(encoding="utf-8").split("\n## Marks\n")
         printed = "".join(path.read_text(encoding="utf-8") for path in [*(ROOT / "kagkit").rglob("*.py"), ROOT / "scripts/query.py"])
         listed = [m for line in marks.splitlines() if line.startswith("- ") for m in re.findall(r"`([^`]+)`", line)]
         self.assertGreaterEqual(len(listed), 16)
@@ -197,7 +197,7 @@ class TestSkillStaticFirst(unittest.TestCase):
                     self.assertIn(mark, (ROOT / page).read_text(encoding="utf-8"))
 
     def test_ids_and_names_stand_in_single_quotes_and_odd_ones_stay_out_of_commands(self) -> None:
-        for path in sorted((ROOT / "agent-src").glob("skills/*/SKILL.md")) + sorted((ROOT / "agent-src" / "agents").glob("*.md")):
+        for path in sorted((ROOT / "agent-src").glob("skills/*/skill.src.md")) + sorted((ROOT / "agent-src" / "agents").glob("*.md")):
             with self.subTest(text=path.relative_to(ROOT).as_posix()):
                 text = path.read_text(encoding="utf-8")
                 # A shell still runs what stands between double quotes.
@@ -208,7 +208,7 @@ class TestSkillStaticFirst(unittest.TestCase):
     @unittest.skipUnless(shutil.which("sh"), "needs sh")
     def test_ordinary_names_with_a_dollar_or_a_backslash_arrive_unchanged(self) -> None:
         # Names like these are everyday ones in PHP and JavaScript: no row of theirs may be lost to the rule.
-        text = (ROOT / "agent-src/skills/review/SKILL.md").read_text(encoding="utf-8")
+        text = (ROOT / "agent-src/skills/review/skill.src.md").read_text(encoding="utf-8")
         command = re.search(r"scripts/promote\.py ('<key>')", text)
         assert command
         for key in (r"node:fn.src/Order.php::App\Order\Refund.check", "node:fn.web/$api.ts::use$Store", 'node:a`b"c'):

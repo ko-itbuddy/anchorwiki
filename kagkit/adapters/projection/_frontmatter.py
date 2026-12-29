@@ -8,6 +8,29 @@ from typing import Any
 from kagkit.adapters.yaml_text import read_head
 
 
+class CloneProjection:
+    """Only a local projection can include the repository's maintainer skills."""
+
+    def __init__(self, *, include_maintainer: bool = False) -> None:
+        self.include_maintainer = include_maintainer
+
+    def local_skills(self, agent_src: dict[str, str], folder: str) -> dict[str, str]:
+        ignored = parse_skillignore(agent_src.get(".skillignore", ""))
+        skills = {}
+        for rel, content in agent_src.items():
+            if not rel.endswith("/skill.src.md"):
+                continue
+            kind, name, _ = rel.split("/")
+            if kind == "maintainer" and self.include_maintainer:
+                text = content.replace("\r\n", "\n")
+            elif kind in ("skills", "contributor") and not is_skill_ignored(name, ignored):
+                text = normalize_skill_frontmatter(content)
+            else:
+                continue
+            skills[f"{folder}/skills/{name}/SKILL.md"] = text
+        return skills
+
+
 def parse_frontmatter(text: str) -> tuple[dict[str, str], str]:
     """The names and values of the YAML head of a Markdown file, and its body."""
     norm = text.replace("\r\n", "\n")

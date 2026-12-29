@@ -1,6 +1,6 @@
 ---
 name: figma-read
-description: Save Figma screens. "피그마 읽어", "시안 가져와", "read this figma".
+description: Save Figma screens. "read this figma".
 ---
 
 **`anc` below is short for `sh "<folder of this SKILL.md>/../../scripts/anc"`**, on Windows for `& "<folder of this SKILL.md>\..\..\scripts\anc.cmd"`. Write the whole path out each time; it works from every folder, so stay where you are. Give the whole path to an agent that you start, too.
@@ -113,7 +113,7 @@ return { total: texts.length, excludedHidden, hash, from: FROM, next: i < texts.
    PY
    ```
    On any failure, re-fetch. List whatever still was not read as `unchecked:`.
-2. Build the text file from the chunk files with a script (do not retype text). Put the source text under `## 구성 및 문구` as `text_hash: <hash>` plus a fenced `json` block holding `ancestors` and `texts`. Your interpretation goes under `## 요약` / `## 상태 및 동작`; a summary never replaces source text.
+2. Build the text file from the chunk files with a script (do not retype text). Put the source text under `## Layout and text` as `text_hash: <hash>` plus a fenced `json` block holding `ancestors` and `texts`. Your interpretation goes under `## Summary` / `## States and behavior`; a summary never replaces source text.
 3. Save:
    ```bash
    anc design_unit save \

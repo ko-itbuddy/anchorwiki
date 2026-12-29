@@ -7,6 +7,7 @@ import json
 import re
 import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -37,12 +38,12 @@ class TestSkillTriggers(unittest.TestCase):
         self.table = skill_hint.load_table()
 
     def test_table_and_descriptions_hold_the_same_phrases(self) -> None:
-        skills = {p.parent.name: p for p in (ROOT / "agent-src/skills").glob("*/SKILL.md")}
+        skills = {p.parent.name: p for p in (ROOT / "agent-src/skills").glob("*/skill.src.md")}
         self.assertEqual(set(self.table), set(skills))
         for name, path in skills.items():
             with self.subTest(skill=name):
                 meta, _ = parse_frontmatter(path.read_text(encoding="utf-8"))
-                self.assertEqual(re.findall(r'"([^"]+)"', meta["description"]), self.table[name]["say"])
+                self.assertEqual(re.findall(r'"([^"]+)"', meta["description"]), [s for s in self.table[name]["say"] if s.isascii()])
                 said = " ".join(self.table[name]["say"])
                 self.assertRegex(said, r"[가-힣]")
                 self.assertRegex(said, r"[a-z]")
@@ -126,9 +127,19 @@ class TestSkillTriggers(unittest.TestCase):
         self.assertEqual(skill_hint.pick_clone_skill("릴리즈 노트 준비해"), "release")
         self.assertIsNone(skill_hint.pick_clone_skill("/release"))
         raw = json.dumps({"prompt": "이슈랑 현황판 정리해줘"}, ensure_ascii=False).encode("utf-8")
-        code, out = _run("claude", raw)
-        self.assertEqual(code, 0)
-        self.assertIn("`who-does-what`", json.loads(out)["hookSpecificOutput"]["additionalContext"])
+        with tempfile.TemporaryDirectory() as tmp:
+            hook = Path(tmp) / "agent-src/hooks/skill_hint.py"
+            hook.parent.mkdir(parents=True)
+            hook.write_bytes(HOOK.read_bytes())
+            (hook.parent.parent / "contributor").mkdir()
+            (hook.parent.parent / "triggers.toml").write_bytes((HOOK.parent.parent / "triggers.toml").read_bytes())
+            command = [sys.executable, str(hook), "--agent", "claude"]
+            self.assertEqual(subprocess.check_output(command, input=raw), b"")
+            path = Path(tmp) / ".claude/skills/who-does-what/SKILL.md"
+            path.parent.mkdir(parents=True)
+            path.touch()
+            out = subprocess.check_output(command, input=raw)
+            self.assertIn("`who-does-what`", json.loads(out)["hookSpecificOutput"]["additionalContext"])
         done = subprocess.run([sys.executable, str(HOOK), "--agent", "claude", "--plugin"], input=raw, capture_output=True)
         self.assertEqual((done.returncode, done.stdout), (0, b""))
 

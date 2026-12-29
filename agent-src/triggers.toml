@@ -1,5 +1,5 @@
 # One table from ordinary talk to a skill. Two readers:
-# - `say`: phrases quoted in that skill's SKILL.md description (tests/test_skill_triggers.py keeps them equal).
+# - `say`: bilingual examples, with English phrases quoted in the skill description (tests/test_skill_triggers.py keeps them equal).
 # - `match`: used by hooks/skill_hint.py. Every word of an entry must occur in the message.
 #   ASCII words match whole words, `word*` matches a prefix; Korean words match anywhere, so use stems.
 # The entry with the most words wins; on a tie the skill listed first wins.

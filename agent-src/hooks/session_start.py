@@ -182,7 +182,7 @@ def read_git_branch(folder: Path) -> str:
     return ""
 
 
-def maintainer_notice(root: Path, data: Mapping[str, object], *, plugin: bool) -> str:
+def maintainer_notice(root: Path, data: Mapping[str, object], *, plugin: bool, agent: str = "claude") -> str:
     """Short checklist reminder only for sessions working directly inside an AnchorWiki source clone."""
     if plugin or data.get("source") in ("resume", "compact"):
         return ""
@@ -190,6 +190,9 @@ def maintainer_notice(root: Path, data: Mapping[str, object], *, plugin: bool) -
     start = Path(str(cwd_raw)) if cwd_raw else root
     clone = _clone_root(start) or _clone_root(root)
     if clone is None:
+        return ""
+    folder = ".agents" if agent in ("codex", "agy") else f".{agent}"
+    if not all((clone / folder / "skills" / name / "SKILL.md").is_file() for name in ("who-does-what", "change")):
         return ""
     branch = read_git_branch(clone)
     if branch in ("main", "next"):
@@ -341,6 +344,7 @@ def collect_parts(
     data: Mapping[str, object],
     *,
     plugin: bool,
+    agent: str = "claude",
     home: Path | None = None,
     env: Mapping[str, str] | None = None,
 ) -> list[str]:
@@ -351,7 +355,7 @@ def collect_parts(
         drift_notice(root, resolved_home, resolved_env),
         pending_news(root, resolved_home, resolved_env),
         wikis_of_this_computer(data, resolved_env),
-        maintainer_notice(root, data, plugin=plugin),
+        maintainer_notice(root, data, plugin=plugin, agent=agent),
     ]
     return [part for part in parts if part]
 
@@ -388,7 +392,7 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if args.plugin and in_a_clone(str(data.get("cwd") or args.folder or Path.cwd())):
             return 0
-        parts = collect_parts(PLUGIN_ROOT, data, plugin=args.plugin)
+        parts = collect_parts(PLUGIN_ROOT, data, plugin=args.plugin, agent=args.agent)
         banner = ready_banner(PLUGIN_ROOT, data)
         if parts or banner:
             sys.stdout.buffer.write((render(args.agent, parts, banner) + "\n").encode("utf-8"))

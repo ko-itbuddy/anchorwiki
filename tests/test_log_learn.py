@@ -155,7 +155,7 @@ class TestTheHook(unittest.TestCase):
         self.assertIn("`map`", self.said("그게 아니라 지도 채워 줘", with_log=False))
 
     def test_the_skill_has_the_part_that_the_line_names(self) -> None:
-        self.assertIn("\n## Learn at once\n", (ROOT / "agent-src/skills/log/SKILL.md").read_text(encoding="utf-8"))
+        self.assertIn("\n## Learn at once\n", (ROOT / "agent-src/skills/log/skill.src.md").read_text(encoding="utf-8"))
 
     def test_sentences(self) -> None:
         """`yes` and `no` as they are to be judged; `no?` sounds like a correction and is none, which costs one line."""

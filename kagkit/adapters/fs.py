@@ -329,6 +329,18 @@ class LocalFS:
     def write_projected_file(self, rel_path: str, text: str) -> None:
         self.write_text(str((self.repo_root / rel_path).resolve()), text)
 
+    def remove_maintainer_skills(self) -> None:
+        """Remove only unmodified local copies. Leave unrelated files and links alone."""
+        for source in (self.repo_root / "agent-src/maintainer").glob("*/skill.src.md"):
+            for folder in (".claude", ".agents", ".gemini"):
+                target = self.repo_root / folder / "skills" / source.parent.name / "SKILL.md"
+                if not target.is_file() or target.resolve() != target.absolute():
+                    continue
+                if target.read_bytes().replace(b"\r\n", b"\n") == source.read_bytes().replace(b"\r\n", b"\n"):
+                    target.unlink()
+                    if not any(target.parent.iterdir()):
+                        target.parent.rmdir()
+
     def list_projected_skill_files(self) -> list[str]:
         skill_roots = (
             ".claude/skills",

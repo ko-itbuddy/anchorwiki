@@ -280,7 +280,11 @@ class TestActivityHook(unittest.TestCase):
             (clone / "agent-src" / "hooks").mkdir(parents=True)
             (clone / "agent-src" / "hooks" / "activity.py").write_text("", encoding="utf-8")
             env = {"KAG_CACHE_DIR": str(Path(tmp) / "cache")}
-            payload = {"cwd": str(clone), "tool_name": "Bash", "tool_use_id": "git-1", "tool_input": {"command": "git commit -s -m test"}}
+            payload: dict[str, object] = {"cwd": str(clone), "tool_name": "Bash", "tool_use_id": "git-1", "tool_input": {"command": "git commit -s -m test"}}
+            self.assertEqual(self._run_hook(activity, ["--agent", "claude"], payload, env), "")
+            path = clone / ".claude/skills/who-does-what/SKILL.md"
+            path.parent.mkdir(parents=True)
+            path.touch()
             raw = self._run_hook(activity, ["--agent", "claude"], payload, env)
             parsed = json.loads(raw)
             self.assertIn("Project #7", parsed["systemMessage"])

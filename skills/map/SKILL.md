@@ -1,6 +1,6 @@
 ---
 name: map
-description: Show how screens and APIs connect and what is unlinked. "지도 채워", "다 연결됐어?", "is everything connected?".
+description: Show how screens and APIs connect and what is unlinked. "is everything connected?".
 ---
 
 **`anc` below is short for `sh "<folder of this SKILL.md>/../../scripts/anc"`**, on Windows for `& "<folder of this SKILL.md>\..\..\scripts\anc.cmd"`. Write the whole path out each time; it works from every folder, so stay where you are. Give the whole path to an agent that you start, too.
@@ -54,7 +54,7 @@ The tool draws the map; you fill only what it could not decide. Never guess a re
    - A screen (`screen-ambiguous`): `agree` says what a candidate shares with the design. Read the design and the candidates, then write `fill` with the `id` as `src` and `--evidence` with the lines that show the texts of the screen; the gateway cites the design. Shown by none of them: `none`, with a line you read. An equal name or one common button decides nothing: leave it open. "What does this screen use?": `anc ddl --kb <dir> --touched-by '<screen title or id>'` shows design, code, API and table in one path.
    - Not enough evidence: write nothing. The gap stays open; go on to the next row. A candidate is only a definition with the called name, even when it is the only one: if the code shows neither that the receiver's type is the candidate's class nor that it is something else, leave the gap open. "I could not find it" is open, not `none`.
 6. When `next` is null, or the user's limit is reached, rebuild with `anc build --kb <dir>` and have only the filled rows reviewed: `review` skill, `anc review next --filled --kb <dir>`. Never review rows you filled yourself. After the last `anc promote`, run `anc update --kb <dir>`: until then links over a confirmed address still show as unconfirmed and the search database is stale.
-7. Report: links the tool made, rows filled and confirmed by a model (not by a person), calls answered with none of the candidates, rows filled but still `미확인`, and gaps left open with the reason, each kind apart.
+7. Report: links the tool made, rows filled and confirmed by a model (not by a person), calls answered with none of the candidates, rows filled but still unconfirmed, and gaps left open with the reason, each kind apart.
 8. Keywords: when a `words:` line stands at the end of the map, do one run of the keyword way of `build-terms` without asking, once in a conversation, and tell the user in one sentence what was added.
 9. Then other wikis: `anc peers list`; for each other one on the list `anc link scan '<name>' --kb <dir> --limit 5`. It only shows. Say how many items would be linked and by which keys; add `--apply` after the yes. A linked wiki that is not on this computer: say where it can be fetched, when the output names it, and give the user `anc peers find <folder>` for their own terminal. They allow the folder, not you.
 
