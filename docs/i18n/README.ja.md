@@ -10,7 +10,7 @@ AI エージェントは会話がリセット・要約されるたびに昨日�
 
 ## 60 秒で開始 — 自動インストール・アップデート・クリーン削除（Claude Code · Codex · Antigravity）
 
-1 行インストールを実行すると `anc` CLI の導入と同時に、この端末で初期化済みの **Claude Code (`claude`)、Codex CLI (`codex`)、Antigravity (`agy`)** を自動検出し、**14 個のスキル・5 個のフック・サブエージェント・指示文**を一括設定します（Codex は初回に `/hooks` で 1 回許可し、各 AI ツールを再起動してください）。
+1 行インストールを実行すると `anc` CLI の導入と同時に、この端末で初期化済みの **Claude Code (`claude`)、Codex CLI (`codex`)、Antigravity (`agy`)** を自動検出し、**15 個のスキル・5 個のフック・サブエージェント・指示文**を一括設定します（Codex は初回に `/hooks` で 1 回許可し、各 AI ツールを再起動してください）。
 
 ```sh
 # macOS / Linux 自動インストール（CLI + Claude Code・Codex・Antigravity プラグイン・スキル・フック自動設定）

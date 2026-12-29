@@ -10,7 +10,7 @@ AI agents forget yesterday's decisions whenever a conversation resets or compact
 
 ## Start in 60 Seconds — Auto Install, Update & Clean Uninstall (Claude Code · Codex · Antigravity)
 
-One command installs `anc` and automatically detects initialized **Claude Code (`claude`), Codex CLI (`codex`), and Antigravity (`agy`)** homes on your machine—wiring all **14 skills, 5 hooks, subagents, and instructions** together (approve `/hooks` once in Codex and restart each AI tool).
+One command installs `anc` and automatically detects initialized **Claude Code (`claude`), Codex CLI (`codex`), and Antigravity (`agy`)** homes on your machine—wiring all **15 skills, 5 hooks, subagents, and instructions** together (approve `/hooks` once in Codex and restart each AI tool).
 
 ```sh
 # macOS & Linux (auto-sets up CLI + Claude Code, Codex, and Antigravity plugins/skills/hooks)

@@ -8,7 +8,7 @@ Contributions to `anchorwiki` are welcome.
 
 **In the middle of a change?** [Tips for contributors](tips-for-contributors.en.md) are sorted by situation, such as tests, new arguments, a new option or speed. Read only the heading that fits.
 
-Run `uv run scripts/project.py` in a fresh clone to install the 14 shared skills and `contribute` locally. Run `uv run scripts/project.py --maintainer` to include six maintainer skills. The default command removes unchanged maintainer copies. Git ignores all local skills.
+Run `uv run scripts/project.py` in a fresh clone to install the 15 shared skills and `contribute` locally. Run `uv run scripts/project.py --maintainer` to include six maintainer skills. The default command removes unchanged maintainer copies. Git ignores all local skills.
 
 ## What we are looking for
 

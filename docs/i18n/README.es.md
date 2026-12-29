@@ -10,7 +10,7 @@ Los agentes de IA olvidan las decisiones de ayer cada vez que se reinicia o resu
 
 ## Empieza en 60 segundos — Instalación automática, actualización y desinstalación limpia (Claude Code · Codex · Antigravity)
 
-Un solo comando instala `anc` y detecta automáticamente **Claude Code (`claude`), Codex CLI (`codex`) y Antigravity (`agy`)** ya inicializados en tu equipo, configurando las **14 skills, 5 hooks, subagentes e instrucciones** de una vez (aprueba `/hooks` una vez en Codex y reinicia cada herramienta de IA).
+Un solo comando instala `anc` y detecta automáticamente **Claude Code (`claude`), Codex CLI (`codex`) y Antigravity (`agy`)** ya inicializados en tu equipo, configurando las **15 skills, 5 hooks, subagentes e instrucciones** de una vez (aprueba `/hooks` una vez en Codex y reinicia cada herramienta de IA).
 
 ```sh
 # macOS y Linux (CLI + plugins, skills y hooks de Claude Code, Codex y Antigravity)
