@@ -21,7 +21,7 @@ from kagkit.adapters.store.opened import ask, ask_chunked, ask_in_cached, chunks
 from kagkit.adapters.store.read_models import stored_columns
 from kagkit.adapters.store.rows import Writing, add, forget, note, put, take, take_lines
 from kagkit.adapters.store.subtypes import delete_child_details, write_details
-from kagkit.domain.alignment import OWN_WORDS, names_of_concepts, shared_pairs
+from kagkit.domain.alignment import OWN_WORDS, names_of_concepts, shared_pairs, term_review_keys
 from kagkit.domain.chunking import says_something
 from kagkit.domain.derived import chunk_title, derive_chunk_node_rules, derive_term_rules, is_searchable, node_id_tokens, row_words
 from kagkit.domain.model import TABLE_ORDER, Rows, row_pk_tuple
@@ -102,8 +102,9 @@ def _part(conn: sqlite3.Connection, nodes: Collection[str], concepts: Collection
     own = {x["concept"] for x in part.table("node_concept") if x["concept"].startswith(OWN_WORDS)} | set(concepts)
     bring("term", "concept", own)
     bring("concept", "key", own)
-    for table in ("evidence", "review"):
-        bring(table, "row_key", [f"node:{n}" for n in nodes])
+    node_keys = [f"node:{n}" for n in nodes]
+    bring("evidence", "row_key", node_keys)
+    bring("review", "row_key", node_keys + term_review_keys(part))
     bring("chunk", "chunk_id", chunks)
     return part
 
@@ -123,6 +124,7 @@ def _made(part: Rows, pack: Pack, concepts: Collection[str]) -> _Made:
     of_concepts = Rows.empty()
     of_concepts.set_table("concept", [c for c in part.table("concept") if c["key"] in concepts])
     of_concepts.set_table("term", [t for t in part.table("term") if t["concept"] in concepts])
+    of_concepts.set_table("review", [r for r in part.table("review") if r["row_key"].startswith("term:")])
     return _Made(
         {n["id"]: (tuple(map(index_text, (node_id_tokens(n["id"]), n["label"], n["summary"], own.get(n["id"], "")))),
                    index_text(said[n["id"]]) if said.get(n["id"]) else None) for n in part.table("node") if is_searchable(n, pack)},
@@ -210,6 +212,8 @@ def apply(db: Writing, pack: Pack, change: Change) -> None:
     # What has to be made again. Asked before and after the change: a row that is gone has left its traces.
     chunks = {c["chunk_id"] for c in both["chunk"]}
     concepts = {c["key"] for c in both["concept"]} | {t["concept"] for t in both["term"]}
+    concepts |= {r["row_key"].split("|", 1)[1] for r in both["review"]
+                 if r["row_key"].startswith("term:") and "|" in r["row_key"]}
     nodes = {n["id"] for n in both["node"]} | {x["node_id"] for x in both["node_concept"]}
     nodes |= {e["row_key"].removeprefix("node:") for t in ("evidence", "review") for e in both[t] if e["row_key"].startswith("node:")}
     nodes |= {n for (n,) in ask_in_cached(conn, "node_concept", ("node_id",), "concept", sorted(c for c in concepts if c.startswith(OWN_WORDS)))}
