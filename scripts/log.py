@@ -551,7 +551,8 @@ def _add(ctx: KBContext, kb: str, kind: str, texts: list[str], on: date | None) 
         try:
             given.append(given_line(kind, text))
         except WrongLine as exc:
-            raise CannotIndex(f"line {number}: {exc}; nothing was written") from None
+            reason = str(exc).replace("; it can have: ", "; allowed keys: ")
+            raise CannotIndex(f"line {number}: {reason}; nothing was written") from None
     _refuse_from_elsewhere(ctx, [line.text for line in given], [name for line in given for value in line.keys.get("files", ()) for name in _comma(value)])
     _refuse_personal(ctx, f"{day}.md", [line.text for line in given])
     if any(line.by == GIT for line in given):

@@ -46,6 +46,45 @@ class RepoCase(WriteCase):
         return self.git(at, "rev-parse", "HEAD")
 
 
+class FileFallback(RepoCase):
+    def test_read_only(self) -> None:
+        self.day.write_text("## 교훈\n- [shop] 짧았다 -> 더한다 (files: src/refund.py, by: person) ^l1\n", encoding="utf-8")
+        self.run_as(0, "index")
+        before = own_log_file().read_bytes()
+        self.assertIn(SAME, self.run_as(0, "lessons", "--files", str(self.shop / "src/refund.py")))
+        self.assertEqual(own_log_file().read_bytes(), before)
+
+
+class LogMessages(RepoCase):
+    def test_warning_first(self) -> None:
+        out = self.run_as(0, "lessons", "--files", "nowhere/new.py")
+        self.assertLess(out.index("NOT compared"), out.index("0 of "))
+
+    def test_allowed_keys(self) -> None:
+        code, out = self.call("add", "done", "[shop] repaired (other: x)")
+        self.assertNotEqual(code, 0)
+        self.assertIn("allowed keys: result, ends, by, on", out)
+
+
+class PeerFallback(RepoCase):
+    def test_source_of_listed_wiki(self) -> None:
+        from kagkit.domain.peers import Identity, ListedKB
+
+        self.day.write_text("## 교훈\n- [shop] 짧았다 -> 더한다 (files: src/refund.py, by: person) ^l1\n", encoding="utf-8")
+        self.run_as(0, "index")
+        before = own_log_file().read_bytes()
+        peer = self.tmp / "code" / "manual"
+        peer.mkdir()
+        (peer / "kb.toml").write_bytes((self.kb / "kb.toml").read_bytes())
+        with mock.patch("scripts._log_lessons.read_list", return_value=(ListedKB("manual", str(peer), "abc"),)), \
+                mock.patch("scripts._log_lessons.read_identity", return_value=Identity("abc", "manual")), \
+                mock.patch("scripts._log_lessons.make_codec") as codec:
+            codec.return_value.look_at_some.return_value.__enter__.return_value.find.return_value = [
+                dict(kind="code", name="shop", location="../shop")]
+            self.assertIn(SAME, self.run_as(0, "lessons", "--files", "src/refund.py", "--project", "shop"))
+        self.assertEqual(own_log_file().read_bytes(), before)
+
+
 class TestRepos(RepoCase):
     def test_nothing_without_a_yes(self) -> None:
         before = own_log_file().read_bytes()
@@ -157,14 +196,11 @@ class TestNoneFits(RepoCase):
         lines = out.partition("NOT compared: ")[2].splitlines()[1:]
         return [words_of(line)[3:] for line in lines if line.startswith("uv run scripts/log.py ")]
 
-    def test_no_clone_is_registered(self) -> None:
+    def test_local_clone_needs_no_registration(self) -> None:
         out = self.asked(self.shop)
-        self.assertIn("because no clone is registered on this computer. Names of files and words were compared. To register it", out)
-        self.assertEqual(self.printed(out), [["repos", "add", str(self.shop)]])
-        self.run_as(0, *self.printed(out)[0], typed="y\n")
-        self.assertNotIn("NOT compared", self.asked(self.shop))
+        self.assertNotIn("NOT compared", out)
         self.assertNotIn("NOT compared", self.asked(self.shop, "--project", "shop"))
-        self.run_as(0, "repos", "remove", "shop")
+        self.assertEqual(read_own_log().repos, ())
         self.assertNotIn("NOT compared", self.run_as(0, "lessons", "아무것도"))  # no file is named
 
     def test_where_the_files_lie_is_not_known(self) -> None:
@@ -178,8 +214,8 @@ class TestNoneFits(RepoCase):
         self.run_as(0, "repos", "add", str(self.shop), typed="y\n")
         till = self.clone("till")
         out = self.asked(till)
-        self.assertIn("till is not registered on this computer", out)
-        self.assertEqual(self.printed(out), [["repos", "add", str(till)]])
+        self.assertNotIn("NOT compared", out)
+        self.assertIsNone(read_own_log().repo("till"))
 
     def test_a_worktree_counts_as_its_clone(self) -> None:
         self.run_as(0, "repos", "add", str(self.shop), typed="y\n")
@@ -198,15 +234,15 @@ class TestNoneFits(RepoCase):
         self.assertIn(SAME, self.run_as(0, "lessons", "--files", "src/refund.py"))
 
     def test_the_printed_command_keeps_the_log(self) -> None:
-        self.assertEqual(self.printed(self.asked(self.shop, "--kb", str(self.kb))), [["repos", "add", str(self.shop), "--kb", str(self.kb)]])
+        self.assertEqual(self.printed(self.asked(self.tmp, "--kb", str(self.kb))), [["repos", "add", "<folder>", "--kb", str(self.kb)]])
         self.run_as(0, "repos", "add", str(self.shop), "--kb", str(self.kb), typed="y\n")
         self.assertIn("shop: ", self.run_as(0, "repos", "list", "--kb", str(self.kb)))
         self.run_as(0, "repos", "remove", "shop", "--kb", str(self.kb))
         self.assertEqual(read_own_log().repos, ())
 
-    def test_beside_a_lesson_the_clone_is_named_where_it_is_known(self) -> None:
+    def test_beside_a_lesson_the_clone_is_compared_where_it_is_known(self) -> None:
         out = self.run_as(0, "lessons", "--files", str(self.shop / "src" / "refund.py"))
-        self.assertEqual(words_of(out.partition("등록: ")[2].splitlines()[0])[3:], ["repos", "add", str(self.shop)])
+        self.assertIn(SAME, out)
         self.assertNotIn("NOT compared", out)
 
 

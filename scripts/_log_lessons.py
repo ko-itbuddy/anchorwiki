@@ -19,18 +19,21 @@ from typing import Any
 
 from kagkit.adapters.lesson_folder import NOT_HERE, LessonFolder
 from kagkit.adapters.lessons_shown import note_shown, shown_lately
-from kagkit.adapters.own_log import ApartLog, OwnLog, read_own_log
+from kagkit.adapters.own_log import ApartLog, OwnLog, OwnRepo, read_own_log
+from kagkit.adapters.peers import read_identity, read_list
+from kagkit.adapters.store.first import RowsFirst
 from kagkit.adapters.vcs.own_clone import changed_since, top_of
 from kagkit.adapters.vcs.push_hook import checkout_of
+from kagkit.adapters.vcs.questions import linked_folders
 from kagkit.adapters.vcs.source_files import sha256_text
-from kagkit.adapters.vcs.trust import shown
+from kagkit.adapters.vcs.trust import may_read, shown
 from kagkit.application.lesson_doubles_uc import OF_A_FILE, OF_A_LINE
 from kagkit.application.log_index_uc import CannotIndex
 from kagkit.application.sources import own_sources, resolve_source
 from kagkit.application.view_uc import CheckedView
 from kagkit.domain.answer_schema import grade_badge
 from kagkit.domain.lesson_doubles import Doubles, doubles, twins
-from kagkit.domain.lesson_files import Lesson, read_lessons
+from kagkit.domain.lesson_files import LESSONS, Lesson, read_lessons
 from kagkit.domain.lesson_fit import alone, fitting, holding
 from kagkit.domain.lesson_page import (
     MOST_LETTERS,
@@ -52,12 +55,13 @@ from kagkit.domain.lesson_page import (
 )
 from kagkit.domain.log_lessons import Lessons, clusters, files_of, render_clusters
 from kagkit.domain.log_lines import PERSON
-from kagkit.domain.model import Anchor, Locator, SourceUnreachableError
+from kagkit.domain.model import Anchor, Locator, SourceUnreachableError, StoreUnreadableError
+from kagkit.domain.pack_schema import NO_PACK
 from kagkit.domain.personal_data import find_personal
 from kagkit.domain.shell_words import in_powershell
 from kagkit.domain.source_state import is_read
 from scripts._log_shared import checked_view, command, rows_of, settings_of, sources_of_lessons
-from scripts._wiring import KBContext, make_evidence_adapters
+from scripts._wiring import KBContext, make_codec, make_evidence_adapters
 
 EVERY = 1_000_000  # `--all`: as many as there are
 FOLDER = "<folder>"  # in a printed command, where nothing says which one it is
@@ -293,13 +297,17 @@ def _clone_around(place: Path) -> str:
     return str(shared.parent if shared.name == ".git" else top)
 
 
-def _clone_at_hand(files: Iterable[str]) -> str:
+def _clone_at_hand(files: Iterable[str], *, worktree: bool = False) -> str:
     """The clone in which the files of the work lie, or will. The folder of the command alone says nothing: it may be the one of this program."""
     for name in files:
         try:
             place = Path.cwd() / Path(name).expanduser()
-            if (place.exists() or len(Path(name).parts) > 1 and place.parent.is_dir()) and (found := _clone_around(place)):
-                return found
+            if place.exists() or len(Path(name).parts) > 1 and place.parent.is_dir():
+                if worktree:
+                    if checkout := checkout_of(place):
+                        return str(checkout[0])
+                elif found := _clone_around(place):
+                    return found
         except (OSError, RuntimeError, ValueError):  # a name that no file can have, or a folder that is closed to this user
             continue
     return ""
@@ -336,11 +344,69 @@ def _can_be_read(folder: str) -> bool:
         return False
 
 
+def _peer_folders(ctx: KBContext, own: OwnLog, names: set[str]) -> dict[str, set[str]]:
+    """Only local sources of listed wikis whose identity and folder permissions still match."""
+    found: dict[str, set[str]] = {}
+    try:
+        listed = read_list()
+    except ValueError:
+        return found
+    for entry in listed:
+        kb = Path(entry.path)
+        try:
+            if kb == ctx.kb_dir or own.apart_at(kb) or linked_folders(kb):
+                continue
+            identity = read_identity(kb)
+            if (identity.id, identity.name) != (entry.id, entry.name):
+                continue
+            cfg = ctx.fs.read_kb_config(str(kb))
+            codec = make_codec(cfg.codec, first=RowsFirst(lambda: None, NO_PACK))
+            with codec.look_at_some(str(kb / "dumps"), "source") as unit:
+                sources = own_sources(unit.find("source"))
+            for row in sources:
+                location = str(row["location"])
+                if row["kind"] in ("web", LESSONS) or not is_read(row) or "://" in location or not location:
+                    continue
+                place = Path(ctx.fs.place_here(str(kb), location))
+                if not may_read(kb, place) or own.apart_at(place) or not place.is_dir():
+                    continue
+                if (checkout := checkout_of(place)) and not own.apart_at(checkout[0]) and not own.apart_at(checkout[1]):
+                    for name in names & {str(row["name"]), _name_of(str(checkout[0]))}:
+                        found.setdefault(name, set()).add(str(checkout[0]))
+        except (ValueError, OSError, RuntimeError, StoreUnreadableError, SourceUnreachableError):
+            continue
+    return found
+
+
+def _for_files(ctx: KBContext, asked: Asked, names: set[str]) -> OwnLog | ApartLog:
+    """Temporary lookups for this request. Never replace an explicit registration, even one that is away."""
+    own = settings_of(ctx)
+    missing = {name for name in names if name and not own.repo(name)}
+    if not asked.files or not missing:
+        return own
+    repos = list(own.repos)
+    here = _clone_at_hand(asked.files, worktree=True)
+    if here:
+        common = _clone_around(Path(here)) or here
+        logs = read_own_log()
+        if any(logs.apart_at(Path(place)) != (own if isinstance(own, ApartLog) else None) for place in (here, common)):
+            return own
+        name = asked.project or _name_of(common)
+        if name in missing and _can_be_read(here):
+            repos.append(OwnRepo(name, here))
+    elif isinstance(own, OwnLog):
+        for name, folders in _peer_folders(ctx, own, missing).items():
+            if len(folders) == 1 and _can_be_read(folder := next(iter(folders))):
+                repos.append(OwnRepo(name, folder))
+    return replace(own, repos=tuple(repos))
+
+
 def _never_compared(ctx: KBContext, asked: Asked) -> list[str]:
     """What the log cannot say about the files of this work. Said where no lesson is shown; beside each one that is, `_look_again` says it."""
-    own, here, project = settings_of(ctx), _clone_at_hand(asked.files), asked.project
-    if here and (log := read_own_log().apart_at(Path(here))) and log != own:
+    here, project = _clone_at_hand(asked.files), asked.project
+    if here and (log := read_own_log().apart_at(Path(here))) and log != settings_of(ctx):
         return not_compared(f"{from_home(Path(here))} belongs to the log {log.name}; ask again in that folder, without --kb", [])
+    own = _for_files(ctx, asked, {project or _name_of(here)})
     folder = here or _clone_called(project, ())
     if project:
         meant = [one for one in own.repos if one.name == project]
@@ -423,15 +489,16 @@ def print_lessons(ctx: KBContext, log_folder: Path, asked: Asked, now: date, *, 
         if silent and not chosen:
             return 0
         most, letters = (asked.limit, None) if asked.limit else (EVERY, None) if asked.every else (MOST_SHOWN, MOST_LETTERS)
-        printer = _Printer(ctx, view, known, now, settings_of(ctx), asked.files)
+        names = {str(known.lines.attrs.get(one.id, {}).get("repo") or one.project) for one in chosen[:most]}
+        printer = _Printer(ctx, view, known, now, _for_files(ctx, asked, names), asked.files)
         texts = [printer.lesson(one, compare=not asked.every) for one in chosen[:most]]
         room = with_room(texts, most, letters)
         if asked.names_work and not chosen:
             words = " ".join([asked.words, *(Path(name.replace("\\", "/")).stem for name in asked.files)])
-            print("\n".join(nothing_fits(counts, alone(lessons, words), command(ctx.named, "lessons", "--all"))))
             if asked.files:
                 for line in _never_compared(ctx, asked):
                     print(line)
+            print("\n".join(nothing_fits(counts, alone(lessons, words), command(ctx.named, "lessons", "--all"))))
         else:
             print(never_shown_line(counts, room, since) if asked.never_shown else fitting_line(counts, room, more) if asked.names_work else listed_line(counts, room))
         for text in texts[:room]:
