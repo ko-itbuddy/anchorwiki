@@ -30,6 +30,8 @@ If a repository or file cannot be read, the rest is still updated. What could no
 
 When an original cited as evidence changes, a confirmed answer drops to `미확인` (unverified). The same goes for answers a person confirmed. Hand it to the AI again with the words in [Fill the gaps](fill-gaps.md), and leave the person's confirmation again too.
 
+Add `--auto-commit` to `update.py` to commit document changes in local source folders where auto-commit is enabled before updating.
+
 ## Turn the rules and decisions in documents into items
 
 When an update ends with a line `to read: ... document(s) ...`, there are documents that nobody has read for their meaning yet. Tell the AI to go on: a light model reads them part by part and writes each rule, duty and decision down as an item of one sentence. The text is not copied; the item points to the passage it rests on.
@@ -121,6 +123,8 @@ uv run scripts/fetch.py --auto-pull off --kb ../team-wiki/kb
 - Accepts only commits that change the wiki's row files (`dumps/**/*.sql`) and `questions.jsonl`, all of them regular files. Changes to `kb.toml`, packs, links or any other file, or removing `dumps/`, are skipped with a notice to pull manually.
 - Where the new rows name a source that you have not accepted, no source is read and the command ends with exit code `4`. The rows are already here by then.
 - Builds SQLite end-to-end in a temporary folder before fast-forwarding, so an unbuildable wiki is never pulled. When it updates, it prints a one-line notice.
+
+For periodic synchronization, use the scheduler recipe printed by `sync.py schedule`. On Windows it prints Task Scheduler commands (`schtasks`) for PowerShell.
 
 ### When the merge button reports a conflict
 

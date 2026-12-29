@@ -147,7 +147,8 @@ uv run scripts/answer.py --validate-file ./reply.md
 - `always`: 매 실행마다 강제 동기화
 - `ttl`: 지정 초(`ttl_seconds`) 경과 시만 갱신
 - `periodic`: `uv run scripts/sync.py watch --kb kb --interval 300`
-- 스케줄 생성: `uv run scripts/sync.py schedule --kb kb --every-minutes 5` (`herdr-core`, `cron`, `systemd --user`, `launchd`에 붙여 넣을 내용 출력). cron이 나타낼 수 없는 간격이면 가까운 간격으로 적고 `cron_note`에 알립니다. macOS에서는 `macos_launchd_text`를 `macos_launchd_file`에 저장한 뒤 `macos_launchd_start`를 실행합니다. 폴더 이름에 따옴표, `%`, 백슬래시(Windows 제외)가 있으면 명령을 내지 않고 이름을 바꾸라고 알립니다
+- `uv run scripts/sync.py schedule --kb kb --every-minutes 5`는 `herdr-core`와 운영체제별 예약 설정을 출력합니다. Linux에서는 `cron`과 `systemd --user`를 쓸 수 있습니다. cron이 선택한 간격을 표현하지 못하면 가까운 간격을 `cron_note`에 알립니다. macOS에서는 `macos_launchd_text`를 `macos_launchd_file`에 저장한 뒤 `macos_launchd_start`를 실행합니다. 표준 출력과 오류는 `~/Library/Logs/<작업 이름>.log`에 남습니다. Windows에서는 PowerShell용 `schtasks` 생성·삭제 명령을 출력합니다. `/TR`에 들어갈 명령이 261자를 넘으면 경로를 줄이라고 알립니다. 폴더 이름에 따옴표, `%`, 백슬래시(Windows 제외)가 있으면 이름을 바꾸라고 알립니다.
+- `update.py --auto-commit`을 쓰면 자동 커밋을 허용한 로컬 소스 폴더의 문서 변경을 갱신 전에 커밋합니다. 옵션을 붙여야 실행됩니다.
 - 자동 갱신을 어디서 돌리는지는 `kb.toml` 맨 위에 `refresh = "컴퓨터 이름, cron"`처럼 한 줄로 적습니다. 원본이 있는데 이 줄이 없으면 `doctor.py`가 알려 줍니다. 일정이 실제로 있는지는 찾지 않습니다.
 - 여럿이 쓰는 지식 베이스는 `kb.toml` 맨 위에 `team = true`를 적습니다. 적지 않으면 혼자 쓰는 것으로 봅니다. 공개 저장소로 올리는 것을 막는 검사가 꺼져 있으면 `doctor.py`가 실패로 알립니다. 혼자 쓰고 그 git 저장소에 원격 저장소가 하나도 없을 때만 안내합니다. 두 줄은 `init.py --refresh "<어디>" --team`으로 만들 때 함께 적을 수도 있습니다.
 - 팩이 읽지 못하는 언어의 코드를 직접 만든 프로그램으로 읽는다면 `kb.toml`에 `[own_reader]`를 만들고 `<소스 이름> = "<읽는 프로그램과 까닭>"`을 적습니다. `anc own_reader add <소스> "<읽는 프로그램과 까닭>" --kb <폴더>`, `anc own_reader list --kb <폴더>`, `anc own_reader remove <소스> --kb <폴더>`로도 다룰 수 있습니다. 그러면 `check.py`가 그 소스에 `extract.py`를 실행하라고 하지 않습니다. 대신 소스가 바뀌어도 알려 주지 않으니, 바뀌면 그 프로그램을 직접 다시 실행하세요. 그 소스를 근거로 한 행이 하나도 없으면 실패로 알려 줍니다. AnchorWiki가 읽을 수 있는 파일이 그 소스에 있거나 등록하지 않은 이름을 적었으면 경고합니다.
@@ -882,6 +883,19 @@ uv run scripts/pack.py remove jira-tickets --kb <dir>
 - 팩을 빼는 일은 그 팩이 필요한 사실이 하나라도 있으면 거절됩니다. 팩이 가져온 단어는 남습니다.
 - 두 사람이 서로 다른 브랜치에서 팩을 하나씩 더했다면 합칠 때 `kb.toml`과 `dumps/`에서 충돌이 납니다. 먼저 `kb.toml`에 두 팩 이름을 모두 적고, `dumps/`는 손으로 고치지 말고 [안내서](guide/update.md#병합-버튼이-충돌이라고-할-때)대로 `migrate.py --merge`로 합치세요. 팩 이름 하나를 빠뜨리면 어느 팩이 빠졌는지 알려 줍니다. `pack.py add`로 다시 더하면 됩니다.
 
+## 영향 보고서 렌더러 (`mark_diagram.py`, `mark_screen.py`)
+
+- `uv run scripts/mark_diagram.py IMPACT.json OUT.html`은 통합 영향 JSON을 HTML 지도로 그립니다. 파일을 나눈 경우 `uv run scripts/mark_diagram.py architecture.json marks.json OUT.html`을 실행합니다. 기존 호출 형식인 `uv run scripts/mark_diagram.py architecture.json diagram.html marks.json OUT.html`도 받습니다. 이때 `diagram.html` 인자는 호환을 위해 받으며 출력은 `OUT.html`에 씁니다.
+- `uv run scripts/mark_screen.py [--screen SCREEN] spec output`은 `screen.json` 또는 통합 영향 JSON으로 전후 화면 HTML을 만듭니다. 통합 JSON에서 특정 화면을 고를 때 `--screen`에 화면 ID를 줍니다.
+
+[영향 보고서 JSON 형식](impact-report-format.md)
+
+## 검토한 행 확정과 가져온 관계 분류
+
+`uv run scripts/promote.py [row_key ...] [--all-passed] [--dry-run] [--kb KB]`는 행 키를 여러 개 받습니다. `--all-passed`는 최신 검토가 통과한 미확정 행을 대상으로 삼고, `--dry-run`은 확정 가능 여부와 거절 사유만 보여 줍니다.
+
+`check`와 `review`는 가져온 관계를 읽기 전용으로 분류합니다. 도구가 같은 관계를 찾았는지(`same_as_tool`), 호출자가 다른지(`different_caller`), DB 그룹이 다른지(`different_db`), 도구 결과와 어긋나는지(`mismatch`), 근거 줄에 이름이 있는지(`named_on_line`), 코드에서 확인할 수 없는지(`not_visible`)를 표시합니다.
+
 ## Figma·Confluence·Jira 규격
 
 모든 외부 출처 단위(`.unit.md`)는 **원본 링크(`origin_url`)가 필수**이며 `scripts/answer.py` 근거 명세표에 클릭 가능한 링크로 출력됩니다.
@@ -947,6 +961,10 @@ AnchorWiki의 기본 원칙은 **Zero API Key**입니다. 색인, `query`, `answ
    ```
 
    출력 형식: `words: program <규칙 처리 수>, Jev <Jev 처리 수 또는 off>, left <남은 수>`. 규칙이 확실한 단어를 먼저 처리하고, 남은 단어만 Jev로 보내며, 처리하지 못한 단어는 열려 남아 `build-terms` 스킬로 이어집니다.
+
+모델에 맡기기 전에 `anc words --jev`를 실행하면 전송할 수 있는 미분류 단어를 모두 Jev에 먼저 묻습니다. 한 묶음에는 최대 200개를 담습니다. 주제를 나타내지 않는다는 답(`SAYS_NOTHING`)과 그 밖의 답은 키워드 목록 해시를 기준으로 기억합니다. 같은 목록에서는 기억한 답을 재사용하고, `SAYS_NOTHING`으로 분류된 단어는 모델에도 보내지 않습니다.
+
+별도 CA 인증서가 필요한 환경에서는 `keyword-chooser.toml`의 `ca_file`에 인증서 경로를 지정할 수 있습니다. 경로의 `~`는 홈 디렉터리로 펼칩니다. `ca_file`을 따로 지정하지 않을 때는 `SSL_CERT_FILE`도 사용할 수 있습니다. `anc doctor`는 Jev에 대한 TLS 핸드셰이크를 확인합니다.
 
 ### 보안·공개 범위 가드 (`kagkit/adapters/chooser/jev.py`)
 
