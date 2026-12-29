@@ -98,7 +98,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.offline:
             print("WARN eval --offline: skipped source/evidence freshness checks (local dumps only)", file=sys.stderr)
             if missing := missing_texts(ctx.codec, str(ctx.dump_dir)):
-                print(f"WARN eval --offline scores may be lower. {missing.sentence(str(ctx.kb_dir))}", file=sys.stderr)
+                print(f"WARN eval scores may be lower: {missing.sentence(str(ctx.kb_dir))}", file=sys.stderr)
         if ctx.store.fingerprint() != compute_fingerprint(ctx.pack.raw_fingerprint, ctx.codec.fingerprint(str(ctx.dump_dir))):
             print("WARN eval the index of this KB is missing or older than its dumps or this program: run build.py. "
                   "The scores below are of the dumps.", file=sys.stderr)

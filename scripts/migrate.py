@@ -100,7 +100,7 @@ def _may_stand(ctx, rows, texts: list[str]) -> list[bool]:  # noqa: ANN001
     named = re.compile("|".join([r"ext\.kb\.|\bkb\.[a-z0-9-]+/", *(rf"(?<![a-z0-9]){re.escape(name)}(?![a-z0-9])" for name in names)]), re.I)
     told = ctx.peers.telling(rows, {("left", (str(at),)): [text] for at, text in enumerate(texts)})
     return [
-        mask_values(text) == text and not find_personal(text, ctx.cfg.personal.patterns) and not named.search(text)
+        mask_values(text, words=True) == text and not find_personal(text, ctx.cfg.personal.patterns) and not named.search(text)
         and ("left", (str(at),)) not in told
         for at, text in enumerate(texts)
     ]
@@ -143,23 +143,23 @@ def _move_format(kb: str, answers_file: str | None = None, without: Sequence[str
     except LinesLeft as left:
         print("FAIL migrate format: nothing was changed. These lines cannot be moved as they stand:", file=sys.stderr)
         for line in left.said:
-            print(one_line(line), file=sys.stderr)
+            print(one_line(mask_values(line, words=True)), file=sys.stderr)
         answers = str(Path(str(left.path)).with_name(ANSWERS))
         print(f"Answer each number of the list below in {one_line(answers)}, then run this{command(answers, without)}", file=sys.stderr)
-        print(one_line(str(left)), file=sys.stderr)
+        print(one_line(mask_values(str(left), words=True)), file=sys.stderr)
         return NEED_LOOK
     except TextsLeft as left:
         print("FAIL migrate format: nothing was changed. The new files hold no text of passages, and these did not come back from their "
               "originals as they are here:", file=sys.stderr)
         for line in left.said:
-            print(one_line(line), file=sys.stderr)
+            print(one_line(mask_values(line, words=True)), file=sys.stderr)
         if left.said:
             print(f"Put the originals back where the sources say, then run this{command(answers_file, without)}", file=sys.stderr)
         if left.closed:
             print("AnchorWiki never opens a file whose name looks like keys or passwords, also when it is an ordinary document. These originals "
                   "may stand where they were:", file=sys.stderr)
             for line in left.closed:
-                print(one_line(line), file=sys.stderr)
+                print(one_line(mask_values(line, words=True)), file=sys.stderr)
             print("Move without their texts first, as said below. Then give each of these files, or the folder that is named beside it, another "
                   "name in its repository, commit and push it, and run update.py: the text is read under the new name", file=sys.stderr)
         print(f"{'Or let' if left.said else 'Let'} these texts leave the files: they stay in the database and the backup of this computer, and other "
@@ -167,12 +167,12 @@ def _move_format(kb: str, answers_file: str | None = None, without: Sequence[str
         print(HISTORY, file=sys.stderr)
         return 1
     except Exception as exc:  # noqa: BLE001
-        print(f"FAIL migrate format: {exc}".replace("<dir>", quoted(folder)), file=sys.stderr)
+        print(f"FAIL migrate format: {mask_values(str(exc), words=True)}".replace("<dir>", quoted(folder)), file=sys.stderr)
         print(f"then run this{command(answers_file, without)}", file=sys.stderr)
         return 1
     built = [_build_moved(folder)[1]] if len(said) > 1 else []  # one line: nothing was moved
     for line in (*said[:-1], *lacking, *built, *masked, said[-1]):
-        print(one_line(line))
+        print(one_line(mask_values(line, words=True)))
     return 0
 
 
@@ -191,7 +191,7 @@ def _build_moved(folder: str) -> tuple[bool, str]:
     if not made.ok:
         return False, f"WARN the database of this computer was not built: {mask_values('; '.join(made.errors or []), words=True)}. Run{in_powershell(folder)}: {again}"
     if missing := missing_texts(ctx.codec, str(ctx.dump_dir)):
-        return True, f"WARN {missing.after_a_build(folder)}"
+        return True, f"WARN {mask_values(missing.after_a_build(folder), words=True)}"
     return True, "the database of this computer is built"
 
 
@@ -257,10 +257,10 @@ def _migrate_ids(ctx: KBContext, args: argparse.Namespace) -> int:
         return report_refused(res.refused)
     if not res.ok:
         for err in res.errors:
-            print(one_line(f"FAIL migrate --ids {err}"), file=sys.stderr)
+            print(one_line(mask_values(f"FAIL migrate --ids {err}", words=True)), file=sys.stderr)
         return res.exit_code
     for key, reason in sorted(res.held.items()):
-        print(one_line(f"held: {key} ({reason})"))
+        print(one_line(mask_values(f"held: {key} ({reason})", words=True)))
     if res.held:
         print("to choose, add --resolve '<row>=<new id>'; the relations of a function follow the choice made for it")
     for label, items in (("lowered", res.lowered), ("deleted", res.deleted), ("replaced", res.replaced)):
@@ -337,10 +337,10 @@ def main(argv: list[str] | None = None) -> int:
         if args.ids:
             code = _migrate_ids(ctx, args)
             for line in _mask_read(args.kb) if args.apply and not code else ():
-                print(one_line(line))
+                print(one_line(mask_values(line, words=True)))
             return code
     except Exception as exc:  # noqa: BLE001
-        print(f"FAIL migrate {exc}", file=sys.stderr)
+        print(f"FAIL migrate {mask_values(str(exc), words=True)}", file=sys.stderr)
         return 1
 
     res = apply_pending_migrations(ctx.codec, ctx.clock, str(ctx.dump_dir), ctx.pack)
@@ -349,10 +349,10 @@ def main(argv: list[str] | None = None) -> int:
         return report_refused(res.refused)
     if not res.ok:
         for err in res.errors:
-            print(one_line(f"FAIL migrate {err}"), file=sys.stderr)
+            print(one_line(f"FAIL migrate {mask_values(err, words=True)}"), file=sys.stderr)
         return 1
     for line in _mask_read(args.kb):
-        print(one_line(line))
+        print(one_line(mask_values(line, words=True)))
     print(f"ok migrate applied={len(res.applied)}")
     return 0
 

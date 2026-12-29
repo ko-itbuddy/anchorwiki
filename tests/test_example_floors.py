@@ -10,6 +10,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+from kagkit.adapters.vcs.git_env import git_env
 from scripts import eval as eval_script
 from scripts import update
 from tests.test_peers import run
@@ -20,6 +21,33 @@ CHECKED = ("shop", "town-library")
 
 
 class MeasurementOrderTest(unittest.TestCase):
+    def test_outer_git_paths_never_reach_the_copy(self) -> None:
+        top = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        (top / "sample").mkdir()
+        outer = {name: str(top / name) for name in (
+            "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR",
+            "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+        )}
+        seen: list[dict[str, str]] = []
+
+        def capture(*args: object, **kwargs: object) -> tuple[int, str]:
+            seen.append(dict(os.environ))
+            return 0, ""
+
+        with mock.patch.dict(os.environ, outer), mock.patch(__name__ + ".EXAMPLES", top), \
+                mock.patch.object(subprocess, "run", side_effect=capture), mock.patch(__name__ + ".run", side_effect=capture):
+            case = ExampleFloorsTest()
+            try:
+                case.meets_its_floors("sample")
+            finally:
+                case.doCleanups()
+            self.assertEqual(len(seen), 6)
+            for env in seen:
+                self.assertFalse(outer.keys() & env.keys())
+            for name, path in outer.items():
+                self.assertEqual(os.environ[name], path)
+                self.assertFalse(Path(path).exists())
+
     def test_each_copy_is_measured_before_and_after_update(self) -> None:
         top = Path(self.enterContext(tempfile.TemporaryDirectory()))
         for name in CHECKED:
@@ -43,9 +71,10 @@ class ExampleFloorsTest(unittest.TestCase):
         """eval.py with the sources on a copy, so that the folder of the example is not written."""
         top = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
         self.enterContext(mock.patch.dict(os.environ, {
+            **git_env(),
             "KAG_CONFIG_DIR": str(top / "config"), "KAG_CACHE_DIR": str(top / "cache"),
             "GIT_CONFIG_GLOBAL": str(top / "gitconfig"), "GIT_CONFIG_NOSYSTEM": "1",
-        }))
+        }, clear=True))
         copy = top / example
         shutil.copytree(EXAMPLES / example, copy, ignore=shutil.ignore_patterns("kb.db*", ".state", "eval.blind.json"))
         for args in (("init", "-q", "-b", "main"), ("add", "-A"),

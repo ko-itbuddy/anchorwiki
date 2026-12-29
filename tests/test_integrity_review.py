@@ -20,6 +20,52 @@ from tests.test_removal import KB, rows_of
 
 
 class DeletedTakeTest(unittest.TestCase):
+    def test_take_renamed_deletion_by_any_name(self) -> None:
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        move = root / "id-migration-1.json"
+        move.write_text(json.dumps({"moved_paths": {"x": "y"}}), encoding="utf-8")
+        moves = git_merge.deleted._moves(root, (), include_seen=True)
+        old, current = "term:pear|say.x", "term:pear|say.y"
+        for text, problem in (("token=orchardplum", "assignment"), ("gardenmarker", "personal data")):
+            term = {"term": "pear", "concept": "say.x", "evidence": text, "origin": "agent", "confidence": "heuristic"}
+            kb = KB(rows_of(term=[term])).delete(old)
+            state = DumpState(kb.rows, "", [], deletions=kb.deleted)
+            original = kb.deleted.lines()
+            for name in (old, current, f"deleted_row:{old}", f"deleted_row:{current}"):
+                with self.subTest(name=name, problem=problem):
+                    take = (name, *parse_take_key(name), "abc", state)
+                    lines = [dict(original[0], row_key=current, moves=json.dumps([move.name]), reason="later")]
+                    rows = {"term": [dict(term, concept="say.y", evidence="safe")]}
+                    uids = {"term": [1]}
+                    git_merge._replace_row_from_commit(*take, rows, uids, lines, moves=moves)
+                    self.assertEqual(lines, original)
+                    if take[1] == "term":
+                        self.assertEqual((rows["term"], uids["term"]), ([], []))
+                        self.assertIn("still hides", " ".join(git_merge._companion_notes(root, [take], rows, lines)))
+                    personal = SimpleNamespace(patterns=(("garden", "gardenmarker"),))
+                    errors = _screen_taken_rows([take], {}, rows, lines, None, personal, moves=moves)
+                    self.assertIn(problem, " ".join(errors))
+
+    def test_live_email_and_deletion_reasons(self) -> None:
+        key = "term:pear|fruit"
+        email = "alice@company.co.kr"
+        personal = SimpleNamespace(patterns=())
+        for reason in ("", email, "token=orchardplum"):
+            with self.subTest(reason=reason):
+                term = {"term": "pear", "concept": "fruit", "evidence": "pear" if reason else email,
+                        "origin": "agent", "confidence": "heuristic"}
+                kb = KB(rows_of(term=[term]))
+                if reason:
+                    kb.delete(key)
+                state = DumpState(kb.rows, "", [], deletions=kb.deleted)
+                taken = [(key, *parse_take_key(key), "abc", state)]
+                # Older commits can hold raw reasons that delete() now masks on write.
+                lines = [dict(line, reason=reason) for line in kb.deleted.lines()]
+                if reason:
+                    self.assertEqual(lines[0]["reason"], reason)
+                errors = _screen_taken_rows(taken, {}, {"term": [] if reason else [term]}, lines, None, personal)
+                self.assertIn("assignment" if reason.startswith("token") else "personal data found (email)", " ".join(errors))
+
     def test_before_and_after_rename(self) -> None:
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         move = root / "id-migration-1.json"
@@ -56,6 +102,8 @@ class DeletedTakeTest(unittest.TestCase):
 
 
 class WriteOutcomeTest(unittest.TestCase):
+    term = {"term": "pear", "concept": "fruit", "origin": "agent", "evidence": "pear", "confidence": "heuristic"}
+
     def setUp(self) -> None:
         self.ctx = mock.MagicMock()
         self.ctx.codec.masked = {}
@@ -68,6 +116,35 @@ class WriteOutcomeTest(unittest.TestCase):
                 self.build.reset_mock()
                 self.assertEqual(record._told(self.ctx, status), status)
                 self.build.assert_called_once()
+
+    def _batch(self) -> tuple[str, str, str]:
+        path = Path(self.enterContext(tempfile.TemporaryDirectory())) / "input"
+        path.write_text(json.dumps({"table": "term", "row": self.term}), encoding="utf-8")
+        return "many", "--file", str(path)
+
+    def test_link_notice_failure_still_builds(self) -> None:
+        with mock.patch.object(record, "load_kb_context", return_value=self.ctx), \
+                mock.patch.object(record, "_written", return_value=record._Round(applied=1)), \
+                mock.patch("scripts._linked.tell_not_linked", side_effect=RuntimeError("boom token=orchardplum")):
+            code, out = run(record, *self._batch(), "--kb", "./wiki")
+        self.build.assert_called_once()
+        self.assertEqual(code, 1)
+        self.assertIn("token=" + MASK, out)
+        self.assertNotIn("orchardplum", out)
+
+    def test_context_and_batch_errors_mask_inline_assignments(self) -> None:
+        failure = RuntimeError("invalid input token=orchardplum")
+        batch = self._batch()
+        for script, args, writing in ((record, batch, False), (record, batch, True),
+                                      (record, ("term", "--json", json.dumps(self.term)), False),
+                                      (migrate, ("--format",), False), (migrate, (), False)):
+            with self.subTest(script=script.__name__, args=args, writing=writing), \
+                    mock.patch.object(script, "load_kb_context", side_effect=None if writing else failure), \
+                    mock.patch.object(record, "_written", side_effect=failure):
+                code, out = run(script, *args, "--kb", "./wiki")
+                self.assertEqual(code, 1, out)
+                self.assertIn("invalid input token=" + MASK, out)
+                self.assertNotIn("orchardplum", out)
 
     def test_failed_question_masks_inline_assignment(self) -> None:
         out = io.StringIO()
@@ -132,5 +209,5 @@ class OfflineScoreTest(unittest.TestCase):
             self.assertEqual(code, 0, out)
             self.assertIn("WARN eval --offline", out)
             self.assertEqual("no text on this computer" in out, bool(missing))
-            self.assertEqual("scores may be lower" in out, bool(missing))
+            self.assertEqual("WARN eval scores may be lower:" in out, bool(missing))
             self.assertEqual("ingest.py --kb" in out, bool(missing))
