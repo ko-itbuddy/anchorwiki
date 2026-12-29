@@ -16,6 +16,7 @@ from dataclasses import dataclass
 from kagkit.domain.model import Source
 from kagkit.domain.key_files import named
 from kagkit.domain.not_seen import ClosedByName, closed_because, why_unreadable
+from kagkit.domain.personal_data import personal_notice
 from kagkit.domain.redaction import find_values
 from kagkit.domain.short_answer import PLACE_LINES
 from kagkit.ports.protocols import VersionControl
@@ -43,6 +44,7 @@ class Dropped:
 
 def look_up(
     places: Sequence[str], sources: Mapping[str, Source], vcs_by_kind: Mapping[str, VersionControl], in_folder: Callable[[str, str], str | None],
+    personal: Callable[[str, str, str], Sequence[tuple[str, str, int, str]]] = lambda _s, _p, _t: (),
 ) -> tuple[list[Found], list[Dropped]]:
     """`in_folder` gives the text of a file as whoever looked saw it; None when there is none, ClosedByName when nobody may read it."""
     found: list[Found] = []
@@ -50,7 +52,7 @@ def look_up(
     files: dict[str, tuple[str, frozenset[str]]] = {}
     for place in dict.fromkeys(places[:MOST_PLACES]):
         try:
-            one = _one(place, sources, vcs_by_kind, in_folder, files)
+            one = _one(place, sources, vcs_by_kind, in_folder, files, personal)
         except (OSError, ValueError) as exc:
             one = Dropped(place, f"the original cannot be read ({type(exc).__name__})")
         if isinstance(one, Dropped):
@@ -63,6 +65,7 @@ def look_up(
 def _one(
     place: str, sources: Mapping[str, Source], vcs_by_kind: Mapping[str, VersionControl], in_folder: Callable[[str, str], str | None],
     files: dict[str, tuple[str, frozenset[str]]],
+    personal: Callable[[str, str, str], Sequence[tuple[str, str, int, str]]] = lambda _s, _p, _t: (),
 ) -> Found | Dropped:
     if not (m := _PLACE.fullmatch(place.strip())):
         return Dropped(place, "no place: it is written as source:path:line or source:path:line-line")
@@ -81,7 +84,8 @@ def _one(
     if part := named(path):  # nobody reviewed this place: a word in the name is enough here, also for code
         return Dropped(place, closed_because(part))
     try:
-        lines, seen = vcs.show(src, head, path).splitlines(), in_folder(name, path)
+        raw_file = vcs.show(src, head, path)
+        lines, seen = raw_file.splitlines(), in_folder(name, path)
     except (UnicodeDecodeError, ClosedByName) as exc:
         return Dropped(place, why_unreadable(exc))
     moved = False
@@ -96,4 +100,6 @@ def _one(
         return Dropped(place, "there is no text at these lines")
     if find_values(text):
         return Dropped(place, "it holds a value that looks like a key or a password")
+    if held_back := personal(name, path, raw_file):
+        return Dropped(place, personal_notice(held_back))
     return Found(name, path, line, min(end, len(lines)), ("git:" if src.kind == "code" else "rev:") + head[:12], text, moved)

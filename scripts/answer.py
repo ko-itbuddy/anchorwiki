@@ -31,6 +31,7 @@ from kagkit.application.answer_uc import (  # noqa: E402
     produce_answer,
 )
 from kagkit.application.config_uc import load_effective_kag_config  # noqa: E402
+from kagkit.application.cut_files import StoredPieces  # noqa: E402
 from kagkit.application.part_files_uc import remove_old_parts, write_parts  # noqa: E402
 from kagkit.application.places_uc import MOST_LINES, look_up  # noqa: E402
 from kagkit.application.sources import own_sources, resolve_source  # noqa: E402
@@ -46,7 +47,8 @@ from kagkit.domain.freshness import sync_mode_of  # noqa: E402
 from kagkit.domain.key_files import named  # noqa: E402
 from kagkit.domain.logical_form import QueryPlan  # noqa: E402
 from kagkit.domain.not_seen import ClosedByName  # noqa: E402
-from kagkit.domain.redaction import mask_output, mask_values  # noqa: E402
+from kagkit.domain.model import Rows  # noqa: E402
+from kagkit.domain.redaction import is_code_path, mask_output, mask_values  # noqa: E402
 from kagkit.domain.short_answer import LEAST, fit  # noqa: E402
 from kagkit.domain.shown_groups import list_table  # noqa: E402
 from kagkit.domain.steps import count, step  # noqa: E402
@@ -104,7 +106,8 @@ def _fitted(whole: str, most: int, ctx: KBContext) -> str:
 
 def _places(places: list[str], ctx: KBContext, badge: str, as_json: bool) -> int:
     folders = _folders(ctx)
-    with ctx.codec.look(str(ctx.dump_dir), "source") as unit:
+    with ctx.codec.look(str(ctx.dump_dir), "source", "chunk") as unit:
+        stored_pieces = StoredPieces(Rows({"chunk": unit.find("chunk")}), ctx.cfg.personal, ())
         sources = {str(r["name"]): resolve_source(r, str(ctx.kb_dir), ctx.fs) for r in own_sources(unit.find("source"))}
 
     def in_folder(name: str, path: str) -> str | None:
@@ -115,7 +118,11 @@ def _places(places: list[str], ctx: KBContext, badge: str, as_json: bool) -> int
             raise ClosedByName(part)
         return file.read_text(encoding="utf-8", errors="replace")
 
-    found, dropped = look_up(places, sources, make_vcs_by_kind(ctx.kb_dir), in_folder)
+    found, dropped = look_up(
+        places, sources, make_vcs_by_kind(ctx.kb_dir), in_folder,
+        personal=lambda name, path, whole: () if ctx.pack.adapter_of(sources[name].kind) == "code" or is_code_path(path)
+        else stored_pieces.personal(name, path, whole),
+    )
     if as_json:
         print(json.dumps({"places": [asdict(f) | {"text": told(f.text), "badge": f"heuristic:{badge}", "found_by": "model"} for f in found],
                           "dropped": [{"place": told(d.place), "why": d.why} for d in dropped]}, ensure_ascii=False, indent=2))

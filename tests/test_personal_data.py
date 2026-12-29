@@ -21,7 +21,7 @@ if str(ROOT) not in sys.path:
 import tests  # noqa: E402, F401 - settings of its own
 from tests import in_program  # noqa: E402
 from tests.living_codec import rows_here  # noqa: E402
-from kagkit.domain.personal_data import find_personal, values_of  # noqa: E402
+from kagkit.domain.personal_data import find_personal, personal_notice, values_of  # noqa: E402
 
 # Invented values. No top-level domain `zz` exists, and no number with 0000 in its middle is given out.
 MAIL = "reader@site.zz"
@@ -38,6 +38,12 @@ def kinds(text: str, own: tuple[tuple[str, str], ...] = ()) -> list[str]:
 
 
 class FindPersonalTest(unittest.TestCase):
+    def test_notice_lists_only_locations_and_kinds_up_to_the_limit(self) -> None:
+        self.assertEqual(personal_notice([]), "")
+        found = [(MAIL, "one\r\ntwo", 3, "email"), (MAIL, "", 4, "member_no"), (MAIL, "last", 5, "email")]
+        self.assertEqual(personal_notice(found, 2), "not shown: one two line 3: looks like an e-mail address; "
+                         "line 4: matches the pattern 'member_no' of kb.toml; 1 more")
+
     def test_an_email_address_is_found(self) -> None:
         for text in (MAIL, f"write to {MAIL}.", f"<{MAIL}>", "first.last+tag@mail.site.zz", f"{MAIL}으로 보내 주세요",
                      "git@site.zz", "git@site.zz: the address of a person"):
@@ -327,6 +333,143 @@ class UpdateAndSyncTest(KnowledgeBase):
         code, out, err = self.sync()
         self.assertEqual((code, json.loads(out)["not_stored"]), (0, []), out + err)
         self.assertNotIn("Not stored", err)
+
+
+class ChangedOriginalTest(KnowledgeBase):
+    old = "# Refund\n\nRefund costs 100 coins.\n"
+    changed = f"# Refund\n\nRefund costs 900 coins on Maple Street.\n\n{MAIL}\n{MOBILE} {MEMBER}\n"
+    hidden = (MAIL, MOBILE, MEMBER, "900 coins", "Maple Street")
+    email = "p.md line 5: looks like an e-mail address"
+    allowed = ALLOW.replace("contacts.md", "p.md")
+
+    def prepare(self, text: str = old, *, git: bool = False, node: bool = False) -> None:
+        self.write("p.md", text)
+        if git:
+            self.git("init", "-q")
+            self.git("add", "p.md")
+            self.git("commit", "-qm", "initial")
+        self.register()
+        self.ingest()
+        if node:
+            self.record_rule()
+        self.run_script("build")
+
+    def git(self, *args: str) -> None:
+        subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.com", *args],
+                       cwd=self.docs, check=True, capture_output=True)
+
+    def record_rule(self) -> None:
+        row = {"id": "obligation.refund", "type": "obligation", "label": "Refund", "summary": "Refund costs 100 coins.",
+               "attrs_json": "{}", "origin": "agent", "confidence": "heuristic"}
+        self.run_script("record", "node", "--json", json.dumps(row), "--evidence", "docs:p.md:Refund")
+
+    def absent(self, output: str, values: tuple[str, ...]) -> None:
+        self.assert_nowhere(output, *values)
+        for file in (self.top / "cache").rglob("*"):
+            if file.is_file():
+                content = file.read_bytes()
+                for value in values:
+                    self.assertNotIn(value.encode(), content, str(file))
+
+    def read_both(self, script: str, *args: str, forbidden: tuple[str, ...] = (), code: int = 0) -> tuple[str, dict]:
+        text = self.run_script(script, *args, code=code)
+        flags = ["--json"] if script == "query" else ["--format", "json"]
+        done = in_program.start(script, [*args, *flags, "--kb", str(self.kb)])
+        self.assertEqual(done.returncode, code, done.stdout + done.stderr)
+        packet = json.loads(done.stdout)
+        if forbidden:
+            self.absent(text + done.stdout + done.stderr + json.dumps(packet, ensure_ascii=False), forbidden)
+        return text, packet
+
+    def withheld(self, *args: str, notice: str = email, forbidden: tuple[str, ...] = hidden) -> None:
+        for script in ("answer", "query"):
+            with self.subTest(script=script, args=args):
+                text, packet = self.read_both(script, "Refund", *args, forbidden=forbidden)
+                self.assertIn("not shown:", text)
+                self.assertIn(notice, text)
+                entry = packet["stale"][0]
+                self.assertEqual(entry["current"], "")
+                self.assertIn(notice, entry["not_shown"])
+                self.assertIn("100 coins", entry["recorded"])
+                self.assertIn("100 coins", text)
+
+    def visible(self, words: str) -> None:
+        for script in ("answer", "query"):
+            text, packet = self.read_both(script, "Refund")
+            self.assertIn(words, text)
+            entry = packet["stale"][0]
+            self.assertIn(words, entry["current"])
+            self.assertNotIn("not_shown", entry)
+
+    def test_folder_after_refused_ingest_and_direct_reads(self) -> None:
+        self.prepare(node=True)
+        self.write("p.md", self.changed)
+        self.absent(self.ingest(code=1) + self.run_script("build"), self.hidden)
+        self.withheld()
+        text, packet = self.read_both("query", "Refund", "--include-stale", forbidden=self.hidden)
+        self.assertIn("read error: not shown:", text)
+        self.assertIn("100 coins", packet["stale"][0]["recorded"])
+        plan = self.top / "plan.json"
+        plan.write_text(json.dumps({"question": "Refund", "steps": [
+            {"op": "Seed", "args": {"text": "Refund"}, "out": "rows"},
+            {"op": "Source", "args": {"var": "rows"}, "out": "sources"},
+            {"op": "Output", "args": {"vars": ["rows", "sources"]}},
+        ]}), encoding="utf-8")
+        text, packet = self.read_both("query", "--plan", str(plan), "--include-stale", forbidden=self.hidden)
+        self.assertIn("read error: not shown:", text)
+        self.assertIn(self.email, packet["stale"][0]["not_shown"])
+        text, packet = self.read_both("answer", "--place", "docs:p.md:1-6", forbidden=self.hidden, code=1)
+        self.assertIn(self.email, text)
+        self.assertEqual(packet["places"], [])
+        self.assertIn(self.email, packet["dropped"][0]["why"])
+
+    def test_committed_edit_before_and_after_refused_ingest(self) -> None:
+        self.prepare(git=True)
+        self.write("p.md", self.changed)
+        self.git("commit", "-qam", "edit")
+        self.withheld()
+        self.absent(self.ingest(code=1) + self.run_script("build"), self.hidden)
+        self.withheld()
+
+    def test_edit_without_ingest_and_with_each_sync_mode(self) -> None:
+        self.prepare()
+        self.write("p.md", self.changed)
+        self.withheld()
+        for mode in ("manual", "always"):
+            self.withheld("--sync", mode)
+
+    def test_pattern_added_after_a_view_was_kept(self) -> None:
+        self.prepare()
+        # Warm the view with an innocuous excerpt. Only the next paragraph matches.
+        self.write("p.md", f"# Refund\n\nRefund at the desk.\n\n{MEMBER}\n")
+        self.visible("Refund at the desk.")
+        self.settings(PATTERN)
+        notice = "p.md line 5: matches the pattern 'member_no' of kb.toml"
+        self.withheld(notice=notice)
+        self.write("p.md", f"# Refund\n\nRefund costs 900 coins on Maple Street.\n\n{MEMBER}\n")
+        self.withheld(notice=notice)
+
+    def test_allowed_document_is_read_and_then_stored(self) -> None:
+        self.prepare()
+        self.settings(self.allowed)
+        self.write("p.md", f"# Refund\n\nRefund costs 900 coins on Maple Street. Contact {MAIL}\n")
+        self.visible(MAIL)
+        self.ingest()
+        self.assertIn(MAIL, " ".join(self.pieces()))
+        self.run_script("build")
+        for script in ("answer", "query"):
+            text, packet = self.read_both(script, "Refund")
+            self.assertIn("900 coins", text)
+            self.assertIn("900 coins", json.dumps(packet["facts"]))
+
+    def test_stored_number_is_accepted_until_another_value_appears(self) -> None:
+        self.settings(self.allowed)
+        self.prepare(f"# Refund\n\nRefund costs 100 coins. Call {MOBILE}\n")
+        self.settings("")
+        self.write("p.md", f"# Refund\n\nRefund costs 100 coins. Call {MOBILE}. Open on weekends.\n")
+        self.visible("Open on weekends.")
+        self.write("p.md", f"# Refund\n\nRefund costs 900 coins on Maple Street. Call {MOBILE}\n\n{MAIL}\n")
+        self.withheld(forbidden=(MAIL, MEMBER, "900 coins", "Maple Street"))
 
 
 class CodeIsNotLookedAtTest(unittest.TestCase):

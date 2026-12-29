@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import functools
+import json
 from collections import Counter
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
 from dataclasses import replace
@@ -30,14 +31,17 @@ from kagkit.domain.derived import compute_fingerprint
 from kagkit.domain.filters import STEP_TIMES, TIMES, FilterError, Page, Where, argument, check_field, declared_for, in_order_of, in_time, matches
 from kagkit.domain.found_rows import NOTHING, UNDECIDED, QueryOutcome, graded, shortest_path, widened
 from kagkit.domain.freshness import require_fresh_fetch
+from kagkit.domain.lesson_files import LESSONS
 from kagkit.domain.logical_form import QueryPlan, default_plan, list_plan
 from kagkit.domain.model import Anchor, DriftStatus, Locator, Source
 from kagkit.domain.names import another_number
 from kagkit.domain.not_seen import NO_TEXT
 from kagkit.domain.pack_schema import Pack
+from kagkit.domain.personal_data import Settings, document_of, find_personal, personal_notice
+from kagkit.domain.pieces import new_personal_data
 from kagkit.domain.read_from import repository_names
 from kagkit.domain.record_date import RecordDate
-from kagkit.domain.redaction import mask_tree, mask_values
+from kagkit.domain.redaction import is_code_path, mask_tree, mask_values
 from kagkit.domain.row_hash import format_row_key, row_key_for_row
 from kagkit.domain.same_name import SEVERAL
 from kagkit.domain.told import in_text
@@ -149,7 +153,28 @@ def _table(wiki: Wiki, so_far: SoFar, question: Question, known_fields: bool, op
     return {"kind": data.get("kind", "items"), "items": items[:most]}
 
 
-def _text_of(original: Original, cache: SourceCache | None) -> tuple[str, str]:
+def _personal_notice(original: Original, wiki: Wiki | None, personal: Settings, full: str, text: str) -> str:
+    _, src, loc, anc = original
+    doc = check_doc = document_of(loc.data)
+    if loc.kind == "web" and find_personal(doc, personal.patterns):
+        check_doc = f"snapshots/{anc.data.get('snapshot') or loc.data.get('snapshot') or ''}"
+    check_text = text if loc.kind == LESSONS else (full or text)
+    if (src.name, check_doc) in personal.allowed or not find_personal(check_text, personal.patterns):
+        return ""
+    stored: list[Row] = []
+    if wiki is not None:
+        if loc.kind in ("doc", "doc_lines", LESSONS) and doc:
+            stored = wiki.store.passages_in([(src.name, doc)])
+        else:
+            stored = [c for c in wiki.store.load_all(without=all_but("chunk")).table("chunk")
+                      if c["source"] == src.name and document_of(json.loads(str(c["locator_json"]))) == doc]
+    found = new_personal_data(personal, src.name, check_doc, check_text, stored)
+    if loc.kind == LESSONS:
+        found = [(s, d, int(loc.data.get("line", 1)) + ln - 1, k) for s, d, ln, k in found]
+    return personal_notice(found)
+
+
+def _text_of(original: Original, cache: SourceCache | None, wiki: Wiki | None = None, personal: Settings = Settings()) -> tuple[str, str]:
     """(the text of the original at this place, why it could not be read)."""
     adapter, src, loc, anc = original
     key = f"{src.name}|{loc.kind}|{anc.anchor_id()}|{anc.data.get('blob_sha') or anc.data.get('sha256', '')}|{loc.key()}"
@@ -159,8 +184,11 @@ def _text_of(original: Original, cache: SourceCache | None) -> tuple[str, str]:
         return kept, ""
     try:
         full_text, text = adapter.read_full(src, loc, anc)
-        # What the original does not say any more is shown, but not kept: it may have been a password.
-        if keep is not None and adapter.is_current(src, loc, anc).status == DriftStatus.SAME:
+        same = adapter.is_current(src, loc, anc).status == DriftStatus.SAME
+        if not same and loc.kind not in ("code", "kb") and not (path and is_code_path(path)):
+            if notice := _personal_notice(original, wiki, personal, full_text, text):
+                return "", notice
+        if keep is not None and same:
             keep.put(key, path, text, {"source": src.name, "kind": loc.kind, "anchor_json": anc.to_json(), "locator_path": path}, full_text=full_text)
     except Exception as exc:  # noqa: BLE001
         return "", str(exc)
@@ -178,7 +206,7 @@ def _readable(wiki: Wiki, items: Iterable[Row]) -> Iterator[tuple[Row, str, int,
                 yield item, format_row_key("node", (item["id"],)), n, ev, (adapter, src, loc, anc)
 
 
-def _source(wiki: Wiki, so_far: SoFar, args: Args, cache: SourceCache | None) -> Row:
+def _source(wiki: Wiki, so_far: SoFar, args: Args, cache: SourceCache | None, personal: Settings) -> Row:
     from contextlib import nullcontext
 
     data, limit = so_far.results[str(args["var"])], min(int(args.get("context", 5)), wiki.pack.max_rows)
@@ -187,7 +215,7 @@ def _source(wiki: Wiki, so_far: SoFar, args: Args, cache: SourceCache | None) ->
     with ctx:
         for item, key, n, ev, original in _readable(wiki, items[:limit]):
             if n < limit:
-                text, error = _text_of(original, cache)
+                text, error = _text_of(original, cache, wiki, personal)
                 excerpts.append({"id": item["id"], "row_key": key, "seq": int(ev["seq"]), "label": item.get("label", ""), "confidence": item.get("confidence", "heuristic"),
                                  "citation": wiki.citation(ev), "text": text, "read_error": error})
     # Passages: beside rows those that answer too, without any row all that were found.
@@ -306,14 +334,14 @@ def _leads(wiki: Wiki, so_far: SoFar, bundle: Mapping[str, Row], shown: Collecti
     return [dict(wiki.nodes[nid], found_by=leads[nid][1], weak=False, decision=wiki.decisions.get(nid), in_answer=nid in in_answer) for nid in behind[:LEADS]]
 
 
-def _run(wiki: Wiki, so_far: SoFar, question: Question, plan: QueryPlan, cache: SourceCache | None, known_fields: bool) -> None:
+def _run(wiki: Wiki, so_far: SoFar, question: Question, plan: QueryPlan, cache: SourceCache | None, known_fields: bool, personal: Settings) -> None:
     steps: dict[str, Callable[[Args, str], Row]] = {
         "Seed": lambda args, out: seed(wiki, so_far, question, args, out),
         "Expand": lambda args, _: _expand(wiki, so_far, args),
         "Path": lambda args, _: _path(wiki, so_far, args),
         "Chunks": lambda args, _: _chunks(wiki, so_far, args, question),
         **{op: functools.partial(_table, wiki, so_far, question, known_fields, op) for op in ("Filter", "Sort", "Count")},
-        "Source": lambda args, _: _source(wiki, so_far, args, cache),
+        "Source": lambda args, _: _source(wiki, so_far, args, cache, personal),
         "Drift": lambda args, _: _drift(wiki, so_far, args),
         "Output": lambda args, _: {"kind": "bundle", "bundle": {v: so_far.results[v] for v in map(str, args.get("vars", [])) if v in so_far.results}},
     }
@@ -410,7 +438,8 @@ def execute_query(
             if not fresh.ok:
                 return QueryOutcome(False, 4, asked.question, errors=[fresh.message])
     so_far = SoFar(QueryOutcome(True, 0, asked.question), [Search(wiki, where, allowed=())])
-    _run(wiki, so_far, Question(asked.question, where, page, start, listing, use_alignment), asked, cache, known_fields)
+    personal = fs.read_kb_config(kb_dir).personal if fs.exists(fs.join_path(kb_dir, "kb.toml")) else Settings()
+    _run(wiki, so_far, Question(asked.question, where, page, start, listing, use_alignment), asked, cache, known_fields, personal)
     _say_what_is_known(wiki, so_far, where)
     _cite(wiki, so_far)
 

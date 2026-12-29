@@ -111,7 +111,7 @@ FINDING_SUPERSEDED = _built("finding_superseded", ("row_key", "seq"), row_key=_t
 FINDING_STALE = _built(
     "finding_stale", ("row_key", "idx"),
     row_key=_text(), idx=_number(), item_id=_text(), ev_seq=_text(), source=_text(), locator=_text(),
-    status=_text(), detail=_text(), recorded=_text(), current=_text(), current_version=_text(),
+    status=_text(), detail=_text(), recorded=_text(), current=_text(), current_version=_text(), not_shown=_text(),
     read_again=_number(), place_adapter=_text(),
 )
 FINDING_STALE_PLACE = _built(
