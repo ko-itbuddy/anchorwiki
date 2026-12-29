@@ -162,13 +162,15 @@ def looks_like(kind: str) -> str:
     return f"looks like {_LOOKS[kind]}" if kind in _LOOKS else f"matches the pattern {kind!r} of kb.toml"
 
 
-def personal_notice(found: Sequence[tuple[str, str, int, str]], most: int = 20) -> str:
+def personal_notice(found: Sequence[tuple[str, str, int, str]], most: int = 5, patterns: tuple[tuple[str, str], ...] = ()) -> str:
     """Report only the location and kind of each find."""
     if not found:
         return ""
     places = []
     for _source, document, line, kind in found[:most]:
         doc_clean = " ".join(str(document).splitlines())
+        if doc_clean and find_personal(doc_clean, patterns):
+            doc_clean = ""
         places.append(f"{doc_clean} line {line}: {looks_like(kind)}" if doc_clean else f"line {line}: {looks_like(kind)}")
     joined = "; ".join(places)
     if (more := len(found) - most) > 0:

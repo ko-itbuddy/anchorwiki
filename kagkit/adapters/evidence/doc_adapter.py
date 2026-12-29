@@ -211,12 +211,16 @@ class DocEvidenceAdapter:
         full, blocks = self._load_chunks(src, doc_id, revision=rev)
         section = str(loc.data.get("section", "root"))
         para = int(loc.data.get(self.number, 1))
+        expected = str(anc.data.get("sha256", ""))
+        same = blocks.by_sha.get(expected) if expected else None
+        for locator, text in same or ():
+            if (locator["section"], locator[self.number]) == (section, para):
+                return full, text
         if (section, para) in blocks.by_place:
             return full, blocks.by_place[section, para]
         masked_sec = mask_values(section, words=True)
         if masked_sec != section and (masked_sec, para) in blocks.by_place:
             return full, blocks.by_place[masked_sec, para]
-        same = blocks.by_sha.get(str(anc.data.get("sha256", "")))
         if same:
             return full, same[0][1]
         raise FileNotFoundError(f"doc block not found: {doc_id}#{section}:{para}")

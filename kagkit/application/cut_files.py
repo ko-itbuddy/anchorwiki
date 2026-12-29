@@ -33,7 +33,7 @@ from kagkit.domain.now_reading import one_by_one
 from kagkit.domain.pack_schema import ChunkerRule, Pack
 from kagkit.domain.paper_files import title_and_version
 from kagkit.domain.path_pattern import path_matches
-from kagkit.domain.personal_data import Settings, document_of, find_personal
+from kagkit.domain.personal_data import Settings, document_of, find_personal, personal_notice
 from kagkit.domain.pieces import Piece, cut_elsewhere, new_personal_data, rule_of, types_no_rule_takes, without_sensitive
 from kagkit.domain.read_from import with_branch
 from kagkit.domain.redaction import Refusal, find_values, is_code_path
@@ -96,6 +96,20 @@ class StoredPieces:
         return found
 
     @cached_property
+    def _by_anchor(self) -> dict[tuple[str, str], list[Piece]]:
+        """Alternative names for screening only. They do not add to the list of files for ingest."""
+        found: dict[tuple[str, str], list[Piece]] = {}
+        for c in self.rows.table("chunk"):
+            if not c.get("anchor_json") or json.loads(str(c["locator_json"])).get("doc_id"):
+                continue
+            anchor = json.loads(str(c["anchor_json"]))
+            if anchor.get("file"):
+                found.setdefault((str(c["source"]), str(anchor["file"])), []).append(c)
+            if anchor.get("snapshot"):
+                found.setdefault((str(c["source"]), f"snapshots/{anchor['snapshot']}"), []).append(c)
+        return found
+
+    @cached_property
     def _hashes(self) -> dict[tuple[str, str], str]:
         """(source, document) -> the hash of the file that the row of the document was drawn from."""
         found = {}
@@ -121,7 +135,12 @@ class StoredPieces:
         return [dict(c) for c in pieces] if whole else []
 
     def personal(self, source: str, document: str, text: str) -> list[tuple[str, str, int, str]]:
-        return new_personal_data(self.settings, source, document, text, self.of(source, document))
+        stored = self.of(source, document)
+        if not stored and document:
+            if (source, document) in self.settings.allowed or not find_personal(text, self.settings.patterns):
+                return []
+            stored = self._by_anchor.get((source, document), [])
+        return new_personal_data(self.settings, source, document, text, stored)
 
     def had_text(self, source: str, names_file: str, file: str, pointer: str) -> bool:
         """Whether the real text of this file was read before. A pointer that was always one is stored as it is; where the stored text is
@@ -134,6 +153,29 @@ class StoredPieces:
         return any(
             c["source"] == source and json.loads(str(c["locator_json"])).get(names_file) == file and not is_pointer_piece(c)
             for c in self.rows.table("chunk"))
+
+
+def personal_document(loc: Locator, anc: Anchor, settings: Settings) -> str:
+    if loc.kind == "paper" and not (loc.data.get("doc_id") or loc.data.get("path")) and anc.data.get("file"):
+        return str(anc.data["file"])
+    doc = document_of(loc.data)
+    if loc.kind == "web" and (not doc or find_personal(doc, settings.patterns)):
+        return f"snapshots/{anc.data.get('snapshot') or loc.data.get('snapshot') or ''}"
+    return doc or str(anc.data.get("file") or "")
+
+
+def original_notice(
+    src: Source, loc: Locator, anc: Anchor, full: str, text: str, settings: Settings,
+    check: Callable[[str, str, str], list[tuple[str, str, int, str]]],
+) -> str:
+    """Use the same document and line numbers for a view, a live excerpt and a review."""
+    doc = personal_document(loc, anc, settings)
+    if loc.kind in ("code", "kb") or ("url" not in loc.data and doc and is_code_path(doc)):
+        return ""
+    found = check(src.name, doc, text if loc.kind == LESSONS else (full or text))
+    if loc.kind == LESSONS:
+        found = [(s, d, int(loc.data.get("line", 1)) + ln - 1, k) for s, d, ln, k in found]
+    return personal_notice(found, patterns=settings.patterns)
 
 
 def cut_snapshots(cutting: Cutting, stored: StoredPieces, src: Source, fs: WorkspaceFS, kb_dir: str) -> None:

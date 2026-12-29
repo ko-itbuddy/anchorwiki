@@ -11,7 +11,7 @@ from functools import lru_cache, partial
 from typing import TYPE_CHECKING, Any
 
 from kagkit.application.breaks_uc import breaks_of
-from kagkit.application.cut_files import StoredPieces
+from kagkit.application.cut_files import StoredPieces, original_notice
 from kagkit.application.fetch_uc import fetch_sources, load_fetch_stamp
 from kagkit.application.findings import Found, KeepsFindings, Made, read_ahead
 from kagkit.application.ingest_uc import chunk_rows, cut_mark
@@ -35,6 +35,7 @@ from kagkit.application.relations_uc import Dates, direct_relations
 from kagkit.application.snapshot_uc import folders_away
 from kagkit.application.sources import own_sources, resolve_source
 from kagkit.application.sync_uc import needs_fetch
+from kagkit.application.texts_uc import personal_rules
 from kagkit.domain.addresses import Address, addresses
 from kagkit.domain.answer_lines import with_notices
 from kagkit.domain.answer_schema import extract_version_and_locator, grade_badge
@@ -73,10 +74,10 @@ from kagkit.domain.model import (
 )
 from kagkit.domain.not_seen import closed_passage
 from kagkit.domain.pack_schema import Pack
-from kagkit.domain.personal_data import Settings, document_of, find_personal, personal_notice
+from kagkit.domain.personal_data import Settings, document_of
 from kagkit.domain.reach_text import breaks_as_dict, lines_of_breaks, with_ended_ends
 from kagkit.domain.record_date import RecordDate, RowTimes, all_times, filter_times
-from kagkit.domain.redaction import is_code_path, mask_tree, mask_values, refuse_rows
+from kagkit.domain.redaction import mask_tree, mask_values, refuse_rows
 from kagkit.domain.refuted import refuted_rows, with_doubts, without
 from kagkit.domain.relations import OPENED, lines_of_relations, with_ended
 from kagkit.domain.row_hash import (
@@ -242,7 +243,7 @@ def _with_old_text(
     if "read_again" not in entry:
         if entry.get("not_shown") and not entry["recorded"]:
             locator, anchor, name = json.loads(entry["place"])
-            if name in ("doc", "doc_lines") and (doc := document_of(json.loads(locator))):
+            if name in ("doc", "doc_lines", LESSONS) and (doc := document_of(json.loads(locator))):
                 expected = str(json.loads(anchor).get("sha256", ""))
                 for piece in store.passages_in([(entry["source"], doc)]):
                     if (text := piece["text"]) and _matches(text, expected):
@@ -318,6 +319,38 @@ def _fill(
     return current, groups, known_times is not None
 
 
+def _view_key(
+    latest_sources: frozenset[str], peers: PeerGuard | None, include_refuted: bool, personal: Settings,
+    fingerprint: str, program: str, passages: Iterable[Mapping[str, Any]],
+) -> str:
+    screening = [list(personal.patterns), sorted(map(list, personal.allowed))]
+    no_text = sorted(str(row["chunk_id"]) for row in passages if row["text"] is None)
+    parts = json.dumps([fingerprint, program, sorted(latest_sources), peers.state() if peers else "", no_text, screening])
+    return hashlib.sha256(parts.encode("utf-8")).hexdigest()[:32] + ("-refuted" if include_refuted else "")
+
+
+def _source_states(
+    rows: Rows, pack: Pack, sources: Mapping[str, Source], adapters: dict[str, EvidenceAdapter],
+) -> Callable[[], list[list[str | None]]]:
+    used = {(str(e["source"]), pack.adapter_of(str(e["kind"]))) for e in rows.table("evidence")}
+    used |= {(n, pack.adapter_of(sources[n].kind)) for c in rows.table("chunk") if (n := str(c["source"])) in sources}
+
+    def states() -> list[list[str | None]]:
+        return [[n, a, _state(adapters, a, sources[n])] for n, a in sorted(used) if n in sources and a in adapters]
+
+    return states
+
+
+def _restore_view(
+    cache: ViewCache, view_key: Callable[[str, str, Iterable[Mapping[str, Any]]], str], codec: DumpCodec,
+    dump_dir: str, pack: Pack, kb_dir: str, fs: WorkspaceFS, evidence_adapters: dict[str, EvidenceAdapter],
+) -> dict[str, Any] | None:
+    with codec.look(dump_dir, "source", "chunk") as seen:
+        key = view_key(compute_fingerprint(pack.raw_fingerprint, seen.mark()), cache.program, seen.missing_texts())
+        named = {str(s["name"]): resolve_source(s, kb_dir, fs) for s in own_sources(seen.find("source"))}
+    return cache.restore(key, lambda meta: all(n in named and _state(evidence_adapters, a, named[n]) == state for n, a, state in meta["inputs"]))
+
+
 def open_view(    fs: WorkspaceFS,
     codec: DumpCodec,
     clock: Clock,
@@ -345,19 +378,9 @@ def open_view(    fs: WorkspaceFS,
     A view with the refuted rows is kept beside the one without them.
     """
 
-    personal = fs.read_kb_config(kb_dir).personal if fs.exists(fs.join_path(kb_dir, "kb.toml")) else Settings()
-    screening = [list(personal.patterns), sorted(map(list, personal.allowed))]
-
-    def view_key(fingerprint: str, program: str, passages: Iterable[Mapping[str, Any]]) -> str:
-        no_text = sorted(str(row["chunk_id"]) for row in passages if row["text"] is None)
-        parts = json.dumps([fingerprint, program, sorted(latest_sources), peers.state() if peers else "", no_text, screening])
-        return hashlib.sha256(parts.encode("utf-8")).hexdigest()[:32] + ("-refuted" if include_refuted else "")
-
+    view_key = partial(_view_key, latest_sources, peers, include_refuted, personal_rules(fs, kb_dir))
     if cache is not None:
-        with codec.look(dump_dir, "source", "chunk") as seen:
-            key = view_key(compute_fingerprint(pack.raw_fingerprint, seen.mark()), cache.program, seen.missing_texts())
-            named = {str(s["name"]): resolve_source(s, kb_dir, fs) for s in own_sources(seen.find("source"))}
-        kept = cache.restore(key, lambda meta: all(n in named and _state(evidence_adapters, a, named[n]) == state for n, a, state in meta["inputs"]))
+        kept = _restore_view(cache, view_key, codec, dump_dir, pack, kb_dir, fs, evidence_adapters)
         if kept is not None:
             full = stores("full")
             # The same object when nothing is stale: what is not stale is then searched once.
@@ -374,13 +397,7 @@ def open_view(    fs: WorkspaceFS,
     # Links are looked at when an answer shows them: a teammate without the other KB gets the same view.
     shown = peers.compared(dump.rows) if peers else Readable(dump.rows)
     links, passed = view_links(shown.rows)
-    used = {(str(e["source"]), pack.adapter_of(str(e["kind"]))) for e in dump.rows.table("evidence")}
-    used |= {(n, pack.adapter_of(sources[n].kind)) for c in dump.rows.table("chunk") if (n := str(c["source"])) in sources}
-
-    def states() -> list[list[str | None]]:
-        # Evidence without a registered source or a reader is never checked: nothing to compare.
-        return [[n, a, _state(evidence_adapters, a, sources[n])] for n, a in sorted(used) if n in sources and a in evidence_adapters]
-
+    states = _source_states(dump.rows, pack, sources, evidence_adapters)
     before = states() if cache is not None else []
     rules = ""
     proven = None
@@ -541,17 +558,7 @@ class _Inspection:
     stored_pieces: StoredPieces = field(default_factory=lambda: StoredPieces(Rows(), Settings(), ()))
 
     def _notice(self, src: Source, loc: Locator, anc: Anchor, full: str, current: str) -> str:
-        doc = document_of(loc.data)
-        if doc and is_code_path(doc):
-            return ""
-        if loc.kind == "web" and find_personal(doc, self.stored_pieces.settings.patterns):
-            doc = f"snapshots/{anc.data.get('snapshot') or loc.data.get('snapshot') or ''}"
-        if loc.kind == LESSONS:
-            found = [(s, d, int(loc.data.get("line", 1)) + ln - 1, k)
-                     for s, d, ln, k in self.stored_pieces.personal(src.name, doc, current)]
-        else:
-            found = self.stored_pieces.personal(src.name, doc, full or current)
-        return personal_notice(found)
+        return original_notice(src, loc, anc, full, current, self.stored_pieces.settings, self.stored_pieces.personal)
 
     def check(self, table: str, item: str, seq: int, kind: str, record: dict, precomputed_key: Key | None = None) -> dict:
         """The record as it holds now: the same one, or re-anchored when its text has moved."""
@@ -573,6 +580,14 @@ class _Inspection:
             status, detail, drift = DriftStatus.UNCHECKED, str(exc), None
         if status != DriftStatus.SAME:
             self.view.same.pop(key, None)
+        not_shown = ""
+        if (status == DriftStatus.MOVED and adapter and src and loc and anc and adapter_name not in ("code", "kb")
+                and drift and drift.new_anchor and drift.new_anchor.data.get("sha256") != anc.data.get("sha256")):
+            moved = drift.new_locator or loc
+            full, current, _ = _current(adapter, src, moved, anc.file_alone(), "", self.cut_code)
+            not_shown = self._notice(src, moved, drift.new_anchor, full, current)
+            if not current or not_shown:
+                status = DriftStatus.CHANGED
         if status == DriftStatus.MOVED and adapter and src and drift and drift.new_locator and drift.new_anchor:
             again = adapter.is_current(src, drift.new_locator, drift.new_anchor)
             if again.status == DriftStatus.SUPERSEDED and again.new_anchor is not None:
@@ -586,8 +601,7 @@ class _Inspection:
             where, _ = extract_version_and_locator(adapter_name, data, anc.data if anc else {})
             recorded = _recorded(adapter, src, loc, anc, self.history) if adapter and src and loc and anc else ""
             full, current, version = "", "", ""
-            not_shown = ""
-            if adapter and src and status != DriftStatus.GONE and loc and anc:
+            if not not_shown and adapter and src and status != DriftStatus.GONE and loc and anc:
                 full, current, version = _current(adapter, src, loc, anc.file_alone(), recorded, self.cut_code)
                 if current and adapter_name not in ("code", "kb"):
                     not_shown = self._notice(src, loc, anc, full, current)
@@ -711,8 +725,7 @@ def build_view(    fs: WorkspaceFS,
     view = View(rows, refuted=refuted, by_person=checked_by_person(stored), cut=cut)
 
     cut_code = lru_cache(maxsize=64)(partial(_symbol_texts, lambda path, text: of_code(evidence_adapters["code"]).defined(path, text)))  # many rows cite one file, and they stand together
-    personal = fs.read_kb_config(kb_dir).personal if fs.exists(fs.join_path(kb_dir, "kb.toml")) else Settings()
-    stored_pieces = StoredPieces(stored, personal, ())
+    stored_pieces = StoredPieces(stored, personal_rules(fs, kb_dir), ())
     _check_all(_Inspection(view, pack, evidence_adapters, sources, history, cut_code, stored_pieces), rows, vcs_by_kind, proven, states or {})
     _lower(view, rows, unbacked)
     view.addresses = addresses(rows, view.by_person)
@@ -879,6 +892,23 @@ def _read_on(
     return relations, breaks, empty
 
 
+def _view_labels(view: CheckedView) -> tuple[Made, Made]:
+    def label(item: str) -> str | None:
+        entries = view.stale.get(item)
+        said = f" [{entries[0]['status']}]" if entries else ""
+        return (f"{said} [refuted]" if item in view.refuted else said) or None
+
+    def status_of(node_id: str) -> str | None:
+        entries = view.stale.get(f"node:{node_id}")
+        return entries[0]["status"] if entries else None
+
+    def labels_ahead(items: list[str]) -> None:
+        view.stale.read(items)
+        view.refuted.read(items)
+
+    return Made(label, labels_ahead), Made(status_of, lambda ids: view.stale.read(f"node:{i}" for i in ids))
+
+
 def query_view(
     fs: WorkspaceFS,
     codec: DumpCodec,
@@ -903,21 +933,7 @@ def query_view(
 ) -> ViewQuery:
     """Search the view. Stale items that match are reported apart unless `include_stale`."""
     include_stale = include_stale or bool(plan and any(step.op == "Drift" for step in plan.steps))
-    def label(item: str) -> str | None:
-        entries = view.stale.get(item)
-        said = f" [{entries[0]['status']}]" if entries else ""
-        return (f"{said} [refuted]" if item in view.refuted else said) or None
-
-    def status_of(node_id: str) -> str | None:
-        entries = view.stale.get(f"node:{node_id}")
-        return entries[0]["status"] if entries else None
-
-    def labels_ahead(items: list[str]) -> None:
-        view.stale.read(items)
-        view.refuted.read(items)
-
-    labels, outdated = Made(label, labels_ahead), Made(status_of, lambda ids: view.stale.read(f"node:{i}" for i in ids))
-
+    labels, outdated = _view_labels(view)
     store = view.full if include_stale else view.current
     if where.group:
         try:

@@ -14,6 +14,7 @@ from kagkit.adapters.store.opened import CHUNK_SIZE, Opened, _ordered, ask_in_ca
 from kagkit.adapters.store.read_models import CHUNK, CHUNK_LOCATOR, ITEM, ROW_TIME, TERM_RULE, VIEW, cols, stored_columns
 from kagkit.domain.model import TABLE_ORDER, Rows, StoreUnreadableError
 from kagkit.domain.passages import document_of
+from kagkit.domain.personal_data import document_of as personal_document
 from kagkit.domain.record_date import RowTimes
 from kagkit.domain.relation_values import COLUMN as VALUES
 
@@ -96,6 +97,12 @@ def passages_beside(conn: sqlite3.Connection, documents: Collection[tuple[str, s
         name_set = set(names)
         found += [row for _, row in uid_rows if document_of(row["locator_json"]) in name_set]
     return found
+
+
+def _in_documents(row: dict[str, Any], names: set[str]) -> bool:
+    locator, anchor = json.loads(row["locator_json"]), json.loads(row["anchor_json"])
+    return ("" in names or personal_document(locator) in names or document_of(row["locator_json"]) in names
+            or str(anchor.get("file") or "") in names or f"snapshots/{anchor.get('snapshot') or ''}" in names)
 
 
 class Stored(Opened):
@@ -289,6 +296,10 @@ class Stored(Opened):
             out: list[dict[str, Any]] = []
             for source, names in of_source.items():
                 rows = self.hydrated_dicts_chunked("chunk", names, lambda chunk: query.where(CHUNK.source == source, CHUNK_LOCATOR.doc_id.in_(chunk)))
+                others = self.hydrated_dicts("chunk", query.where(CHUNK.source == source, CHUNK_LOCATOR.doc_id.is_null()))
+                name_set = set(names)
+                rows.extend(row for row in others if _in_documents(row, name_set))
+                rows = list({row["chunk_id"]: row for row in rows}.values())
                 rows.sort(key=lambda r: r["chunk_id"])
                 out.extend(rows)
             return out

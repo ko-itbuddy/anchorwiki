@@ -52,7 +52,7 @@ from kagkit.domain.redaction import is_code_path, mask_output, mask_values  # no
 from kagkit.domain.short_answer import LEAST, fit  # noqa: E402
 from kagkit.domain.shown_groups import list_table  # noqa: E402
 from kagkit.domain.steps import count, step  # noqa: E402
-from kagkit.domain.told import one_line, quotation, told  # noqa: E402
+from kagkit.domain.told import one_line, plain, quotation, told  # noqa: E402
 from scripts._filters import (  # noqa: E402
     add_filter_options,
     add_relations_option,
@@ -122,10 +122,11 @@ def _places(places: list[str], ctx: KBContext, badge: str, as_json: bool) -> int
         places, sources, make_vcs_by_kind(ctx.kb_dir), in_folder,
         personal=lambda name, path, whole: () if ctx.pack.adapter_of(sources[name].kind) == "code" or is_code_path(path)
         else stored_pieces.personal(name, path, whole),
+        patterns=ctx.cfg.personal.patterns,
     )
     if as_json:
         print(json.dumps({"places": [asdict(f) | {"text": told(f.text), "badge": f"heuristic:{badge}", "found_by": "model"} for f in found],
-                          "dropped": [{"place": told(d.place), "why": d.why} for d in dropped]}, ensure_ascii=False, indent=2))
+                          "dropped": [{"place": told(d.place), "why": told(d.why)} for d in dropped]}, ensure_ascii=False, indent=2))
         return 0 if found else 1
     print(f"원본에서 찾은 곳 {len(found) + len(dropped)}개 중 {len(found)}개. AI가 찾았고 아무도 검토하지 않았습니다. 위키에 적힌 사실이 아닙니다.")
     for f in found:
@@ -134,7 +135,7 @@ def _places(places: list[str], ctx: KBContext, badge: str, as_json: bool) -> int
         print("\n".join(quotation(f.text, MOST_LINES, "  ")))
     if dropped:
         print(f"\n뺀 곳 {len(dropped)}개 (left out):")
-        print("\n".join(f"- `{one_line(d.place)}`: {d.why}" for d in dropped))
+        print("\n".join(f"- `{one_line(d.place)}`: {plain(one_line(d.why))}" for d in dropped))
     return 0 if found else 1
 
 

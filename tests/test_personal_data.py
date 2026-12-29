@@ -5,6 +5,7 @@ from __future__ import annotations
 import io
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -21,7 +22,7 @@ if str(ROOT) not in sys.path:
 import tests  # noqa: E402, F401 - settings of its own
 from tests import in_program  # noqa: E402
 from tests.living_codec import rows_here  # noqa: E402
-from kagkit.domain.personal_data import find_personal, personal_notice, values_of  # noqa: E402
+from kagkit.domain.personal_data import find_personal, values_of  # noqa: E402
 
 # Invented values. No top-level domain `zz` exists, and no number with 0000 in its middle is given out.
 MAIL = "reader@site.zz"
@@ -39,10 +40,19 @@ def kinds(text: str, own: tuple[tuple[str, str], ...] = ()) -> list[str]:
 
 class FindPersonalTest(unittest.TestCase):
     def test_notice_lists_only_locations_and_kinds_up_to_the_limit(self) -> None:
+        from kagkit.domain.personal_data import personal_notice
+
         self.assertEqual(personal_notice([]), "")
         found = [(MAIL, "one\r\ntwo", 3, "email"), (MAIL, "", 4, "member_no"), (MAIL, "last", 5, "email")]
         self.assertEqual(personal_notice(found, 2), "not shown: one two line 3: looks like an e-mail address; "
                          "line 4: matches the pattern 'member_no' of kb.toml; 1 more")
+
+        hidden = [(MAIL, f"{MAIL}.md", 1, "email"), (MAIL, MEMBER, 2, "email")] * 3
+        notice = personal_notice(hidden, patterns=(("member_no", "M-[0-9]{8}"),))
+        self.assertNotIn(MAIL, notice)
+        self.assertNotIn(MEMBER, notice)
+        self.assertEqual(notice.count("looks like an e-mail address"), 5)
+        self.assertTrue(notice.endswith("; 1 more"))
 
     def test_an_email_address_is_found(self) -> None:
         for text in (MAIL, f"write to {MAIL}.", f"<{MAIL}>", "first.last+tag@mail.site.zz", f"{MAIL}으로 보내 주세요",
@@ -358,27 +368,43 @@ class ChangedOriginalTest(KnowledgeBase):
         subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.com", *args],
                        cwd=self.docs, check=True, capture_output=True)
 
-    def record_rule(self) -> None:
+    def record_rule(self, evidence: str = "docs:p.md:Refund") -> None:
         row = {"id": "obligation.refund", "type": "obligation", "label": "Refund", "summary": "Refund costs 100 coins.",
                "attrs_json": "{}", "origin": "agent", "confidence": "heuristic"}
-        self.run_script("record", "node", "--json", json.dumps(row), "--evidence", "docs:p.md:Refund")
+        self.run_script("record", "node", "--json", json.dumps(row), "--evidence", evidence)
 
     def absent(self, output: str, values: tuple[str, ...]) -> None:
         self.assert_nowhere(output, *values)
+        self.absent_from_cache(values)
+
+    def absent_from_cache(self, values: tuple[str, ...]) -> None:
         for file in (self.top / "cache").rglob("*"):
             if file.is_file():
                 content = file.read_bytes()
                 for value in values:
                     self.assertNotIn(value.encode(), content, str(file))
 
-    def read_both(self, script: str, *args: str, forbidden: tuple[str, ...] = (), code: int = 0) -> tuple[str, dict]:
+    def read_both(
+        self, script: str, *args: str, forbidden: tuple[str, ...] = (), code: int = 0, snapshot: Path | None = None,
+    ) -> tuple[str, dict]:
         text = self.run_script(script, *args, code=code)
         flags = ["--json"] if script == "query" else ["--format", "json"]
         done = in_program.start(script, [*args, *flags, "--kb", str(self.kb)])
         self.assertEqual(done.returncode, code, done.stdout + done.stderr)
         packet = json.loads(done.stdout)
         if forbidden:
-            self.absent(text + done.stdout + done.stderr + json.dumps(packet, ensure_ascii=False), forbidden)
+            output = text + done.stdout + done.stderr + json.dumps(packet, ensure_ascii=False)
+            if snapshot is None:
+                self.absent(output, forbidden)
+            else:
+                self.absent_from_cache(forbidden)
+                for value in forbidden:
+                    self.assertNotIn(value, output)
+                for file in self.kb.rglob("*"):
+                    if file.is_file() and file != snapshot:
+                        content = file.read_bytes()
+                        for value in forbidden:
+                            self.assertNotIn(value.encode(), content, str(file))
         return text, packet
 
     def withheld(self, *args: str, notice: str = email, forbidden: tuple[str, ...] = hidden) -> None:
@@ -401,6 +427,15 @@ class ChangedOriginalTest(KnowledgeBase):
             self.assertIn(words, entry["current"])
             self.assertNotIn("not_shown", entry)
 
+    def source_plan(self) -> Path:
+        plan = self.top / "plan.json"
+        plan.write_text(json.dumps({"question": "Refund", "steps": [
+            {"op": "Seed", "args": {"text": "Refund"}, "out": "rows"},
+            {"op": "Source", "args": {"var": "rows"}, "out": "sources"},
+            {"op": "Output", "args": {"vars": ["rows", "sources"]}},
+        ]}), encoding="utf-8")
+        return plan
+
     def test_folder_after_refused_ingest_and_direct_reads(self) -> None:
         self.prepare(node=True)
         self.write("p.md", self.changed)
@@ -409,12 +444,7 @@ class ChangedOriginalTest(KnowledgeBase):
         text, packet = self.read_both("query", "Refund", "--include-stale", forbidden=self.hidden)
         self.assertIn("read error: not shown:", text)
         self.assertIn("100 coins", packet["stale"][0]["recorded"])
-        plan = self.top / "plan.json"
-        plan.write_text(json.dumps({"question": "Refund", "steps": [
-            {"op": "Seed", "args": {"text": "Refund"}, "out": "rows"},
-            {"op": "Source", "args": {"var": "rows"}, "out": "sources"},
-            {"op": "Output", "args": {"vars": ["rows", "sources"]}},
-        ]}), encoding="utf-8")
+        plan = self.source_plan()
         text, packet = self.read_both("query", "--plan", str(plan), "--include-stale", forbidden=self.hidden)
         self.assertIn("read error: not shown:", text)
         self.assertIn(self.email, packet["stale"][0]["not_shown"])
@@ -422,6 +452,106 @@ class ChangedOriginalTest(KnowledgeBase):
         self.assertIn(self.email, text)
         self.assertEqual(packet["places"], [])
         self.assertIn(self.email, packet["dropped"][0]["why"])
+
+    def test_update_and_review_explain_why_the_current_text_is_missing(self) -> None:
+        self.prepare(node=True)
+        self.write("p.md", self.changed)
+        update = self.run_script("update", code=1)
+        self.absent(update, self.hidden)
+        self.assertIn("not shown: " + self.email, update)
+        review = in_program.start("review", ["changed", "--kb", str(self.kb)])
+        self.assertEqual(review.returncode, 0, review.stderr)
+        self.absent(review.stdout + review.stderr, self.hidden)
+        piece = json.loads(review.stdout)["rows"][0]["changed"][0]
+        self.assertIsNone(piece["now"])
+        self.assertIn("not shown: " + self.email, piece["why"])
+
+    def test_warm_source_and_plan_check_the_edit_without_fetch(self) -> None:
+        self.prepare(node=True)
+        plan = self.source_plan()
+        self.assertIn("100 coins", self.run_script("query", "--plan", str(plan), "--include-stale"))
+        self.write("p.md", self.changed)
+        for args in (("Refund",), ("--plan", str(plan))):
+            text, packet = self.read_both("query", *args, "--include-stale", forbidden=self.hidden)
+            self.assertIn("read error: not shown:", text)
+            self.assertIn(self.email, packet["stale"][0]["not_shown"])
+
+    def test_second_heading_with_personal_data_does_not_replace_a_cited_block(self) -> None:
+        from kagkit.adapters.evidence.doc_adapter import DocEvidenceAdapter
+        from kagkit.application.query_uc import _text_of
+        from kagkit.domain.model import Locator, Source
+
+        adapter = DocEvidenceAdapter()
+        src = Source("docs", "doc", str(self.docs))
+        loc = Locator("doc", {"doc_id": "p.md", "section": "Refund", "paragraph": 1})
+        self.write("p.md", self.old)
+        anc = adapter.anchor(src, loc)
+        private = f"# Refund\n\nRefund costs 900 coins on Maple Street. {MAIL}\n"
+        self.write("p.md", "# Refund\n\nRefund at the desk.\n\n" + private)
+        text, why = _text_of((adapter, src, loc, anc), None)
+        self.assertEqual(text, "")
+        self.assertIn("not shown: p.md line 7", why)
+        self.absent(why, self.hidden)
+        self.write("p.md", private + "\n" + self.old)
+        self.assertEqual(adapter.read_full(src, loc, anc)[1], "Refund costs 100 coins.")
+
+    def test_cache_hit_is_checked_and_a_mismatched_read_is_never_kept(self) -> None:
+        from kagkit.adapters.evidence.doc_adapter import DocEvidenceAdapter
+        from kagkit.application.query_uc import _text_of
+        from kagkit.domain.model import Locator, Source
+        from kagkit.domain.personal_data import Settings
+
+        adapter = DocEvidenceAdapter()
+        src = Source("docs", "doc", str(self.docs))
+        loc = Locator("doc", {"doc_id": "p.md", "section": "Refund", "paragraph": 1})
+        self.write("p.md", self.old)
+        original = (adapter, src, loc, adapter.anchor(src, loc))
+        cache = mock.Mock()
+        cache.get.return_value = MEMBER
+        settings = Settings(patterns=(("member_no", "M-[0-9]{8}"),))
+        text, why = _text_of(original, cache, None, settings)
+        self.assertEqual(text, "")
+        self.assertIn("not shown: p.md line 1", why)
+        cache.get.return_value = None
+        with mock.patch.object(adapter, "read_full", return_value=(self.changed, "900 coins")):
+            text, why = _text_of(original, cache)
+        self.assertEqual(text, "")
+        self.assertIn(self.email, why)
+        cache.put.assert_not_called()
+
+    def test_web_fragment_still_matches_but_the_snapshot_changed(self) -> None:
+        pack = shutil.copytree(ROOT / "packs/policy-docs", self.top / "web-pack")
+        with (pack / "evidence.toml").open("a", encoding="utf-8") as f:
+            f.write('\n[kinds.web]\nadapter = "web"\nnode_types = ["*"]\nlocator_schema = { url = "text", fragment = "text" }\n')
+        with (pack / "extract.toml").open("a", encoding="utf-8") as f:
+            f.write('\n[[chunkers]]\nname = "pages"\nsource_kind = "web"\nglobs = ["*.txt"]\nstrategy = "web_sections"\n')
+        self.kb = self.top / "web-wiki" / "kb"
+        self.run_script("init", "--pack", str(pack))
+        url = "https://shop.example.invalid/refund.html"
+        page = self.kb / "snapshots" / "page.txt"
+        page.parent.mkdir(exist_ok=True)
+        prefix = "Refund costs 100 coins."
+        page.write_text(prefix, encoding="utf-8")
+        self.run_script("add_source", "pages", url, "--kind", "web")
+        self.ingest()
+        self.record_rule(json.dumps({"source": "pages", "locator_json": {"url": url, "fragment": prefix}}))
+        self.run_script("build")
+        self.assertIn("100 coins", self.run_script("answer", "Refund"))
+        page.write_text(f"{prefix} Now 900 coins on Maple Street. {MAIL}\n", encoding="utf-8")
+        for script in ("answer", "query"):
+            text, packet = self.read_both(script, "Refund", "--include-stale", forbidden=self.hidden, snapshot=page)
+            self.assertIn("not shown:", text)
+            entry = packet["stale"][0]
+            self.assertEqual((entry["status"], entry["current"]), ("changed", ""))
+            self.assertIn(f"{url} line 1: looks like an e-mail address", entry["not_shown"])
+
+    def test_place_with_personal_filename_is_not_echoed(self) -> None:
+        self.prepare()
+        self.write(f"{MAIL}.md", f"Refund costs 900 coins on Maple Street.\r\nCall {MOBILE}\r\n")
+        text, packet = self.read_both("answer", "--place", f"docs:{MAIL}.md:1", forbidden=self.hidden, code=1)
+        self.assertIn("not shown: line 2", text)
+        self.assertEqual(packet["dropped"][0]["place"], "docs:<path not shown>:1-1")
+        self.assertIn("line 2: looks like a mobile number", packet["dropped"][0]["why"])
 
     def test_committed_edit_before_and_after_refused_ingest(self) -> None:
         self.prepare(git=True)
