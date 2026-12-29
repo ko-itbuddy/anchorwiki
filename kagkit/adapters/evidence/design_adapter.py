@@ -171,12 +171,10 @@ class DesignEvidenceAdapter:
         )
 
     def document_of(self, src: Source, loc: Locator, anc: Anchor) -> str:
-        if file := str(loc.data.get("file") or anc.data.get("file") or ""):
-            return file
         try:
             return self._resolve_unit(src, loc)[0]
         except (OSError, ValueError):
-            return ""
+            return str(loc.data.get("file") or anc.data.get("file") or "")
 
     def read_full(self, src: Source, loc: Locator, anc: Anchor) -> tuple[str, str]:
         _, spec, raw = self._resolve_unit(src, loc)

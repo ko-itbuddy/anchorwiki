@@ -141,8 +141,11 @@ class LawEvidenceAdapter:
         art = str(loc.data.get("article", ""))
         eff = str(anc.data.get("effective_from", loc.data.get("effective_from", "")))
         ver = str(anc.data.get("version", loc.data.get("version", "")))
+        file = str(loc.data.get("file") or anc.data.get("file") or "")
         entries = self._scan_versions(src)
         for e in entries:
+            if file and e["file"] != file:
+                continue
             if e["act"] == act and e["article"] == art:
                 if eff and e["effective_from"] != eff:
                     continue
@@ -158,12 +161,10 @@ class LawEvidenceAdapter:
         raise FileNotFoundError(f"article not found: {act} {art} ({eff})")
 
     def document_of(self, src: Source, loc: Locator, anc: Anchor) -> str:
-        if file := str(loc.data.get("file") or anc.data.get("file") or ""):
-            return file
         try:
             return str(self._article(src, loc, anc)["file"])
         except (OSError, ValueError):
-            return ""
+            return str(loc.data.get("file") or anc.data.get("file") or "")
 
     def read_full(self, src: Source, loc: Locator, anc: Anchor) -> tuple[str, str]:
         entry = self._article(src, loc, anc)

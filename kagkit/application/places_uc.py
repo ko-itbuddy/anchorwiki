@@ -17,7 +17,7 @@ from kagkit.domain.model import Source
 from kagkit.domain.key_files import named
 from kagkit.domain.not_seen import ClosedByName, closed_because, why_unreadable
 from kagkit.domain.personal_data import find_personal, personal_notice
-from kagkit.domain.redaction import find_values
+from kagkit.domain.redaction import find_values, is_code_path
 from kagkit.domain.short_answer import PLACE_LINES
 from kagkit.ports.protocols import VersionControl
 
@@ -125,4 +125,8 @@ def _one(
         return Dropped(place, "it holds a value that looks like a key or a password")
     if held_back := personal(name, path, raw_file):
         return Dropped(_shown_place(place, patterns), personal_notice(held_back, patterns=patterns))
-    return Found(name, path, line, min(end, len(lines)), ("git:" if src.kind == "code" else "rev:") + head[:12], text, moved)
+    if src.kind != "code" and not is_code_path(path) and find_personal(path, patterns):
+        if path_held := personal(name, path, path):
+            return Dropped(_shown_place(place, patterns), personal_notice(path_held, patterns=patterns))
+    shown_name = "<source not shown>" if find_personal(name, patterns) else name
+    return Found(shown_name, path, line, min(end, len(lines)), ("git:" if src.kind == "code" else "rev:") + head[:12], text, moved)

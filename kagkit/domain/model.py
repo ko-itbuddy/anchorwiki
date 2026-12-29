@@ -238,7 +238,8 @@ class Anchor:
 
     def file_alone(self) -> Anchor:
         """Without a commit, a revision or a hash: what stands in this file now."""
-        return Anchor(self.kind, {k: self.data[k] for k in ("file", "snapshot") if k in self.data})
+        keep = ("file", "snapshot", "effective_from", "version") if self.kind in ("law", "paper") else ("file", "snapshot")
+        return Anchor(self.kind, {k: self.data[k] for k in keep if k in self.data})
 
     def anchor_id(self) -> str:
         for field_name in ("commit", "revision", "version", "retrieved_at", "sha256"):

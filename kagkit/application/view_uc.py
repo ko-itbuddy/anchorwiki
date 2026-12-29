@@ -581,11 +581,6 @@ class _Inspection:
             drift = adapter.is_current(src, loc, anc)
             drift, not_shown = screened_drift(adapter_name, adapter, src, loc, anc, drift, self.stored_pieces)
             status, detail = drift.status, drift.detail
-            if status == DriftStatus.SAME and adapter_name not in ("code", "kb") and not anc.data.get("sha256"):
-                full, current = adapter.read_full(src, loc, anc.file_alone())
-                not_shown = self._notice(adapter, src, loc, anc, full, current)
-                if not current or not_shown:
-                    status = DriftStatus.CHANGED
         except Exception as exc:  # noqa: BLE001  # unverifiable is "could not check", never "gone"
             status, detail, drift = DriftStatus.UNCHECKED, str(exc), None
         if status != DriftStatus.SAME:

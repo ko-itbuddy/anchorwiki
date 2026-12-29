@@ -131,12 +131,12 @@ class PaperEvidenceAdapter:
         return fits[-1]
 
     def document_of(self, src: Source, loc: Locator, anc: Anchor) -> str:
-        if file := str(anc.data.get("file") or loc.data.get("file") or ""):
-            return file
-        try:
-            return self._paper(src, loc, anc.file_alone()).file
-        except (OSError, ValueError):
-            return ""
+        for candidate in (anc, anc.file_alone()):
+            try:
+                return self._paper(src, loc, candidate).file
+            except (OSError, ValueError):
+                continue
+        return str(anc.data.get("file") or loc.data.get("file") or "")
 
     def read_full(self, src: Source, loc: Locator, anc: Anchor) -> tuple[str, str]:
         paper = self._paper(src, loc, anc)

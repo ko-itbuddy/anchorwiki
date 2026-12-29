@@ -396,6 +396,10 @@ class ScreenedReadTest(unittest.TestCase):
 
         row = {"locator_json": '{"file":"public.md"}', "anchor_json": "{}"}
         self.assertFalse(_in_documents(row, {""}))
+        self.assertFalse(_in_documents(row, {"snapshots/"}))
+        self.assertFalse(_in_documents(row, {"snapshots/", "private.md"}))
+        page = {"locator_json": "{}", "anchor_json": '{"snapshot":"p.txt"}'}
+        self.assertTrue(_in_documents(page, {"snapshots/p.txt"}))
         self.assertFalse(_in_documents(row, {"", "private.md"}))
         self.assertTrue(_in_documents(row, {"public.md"}))
 
@@ -421,7 +425,10 @@ class ScreenedReadTest(unittest.TestCase):
                 loc, anc = adapter.parse(citation), Anchor(adapter.kind, {})
                 self.assertEqual(adapter.document_of(src, loc, anc), file)
                 full, snippet = adapter.read_full(src, loc, anc)
-                rows = Rows({"chunk": [{"source": "docs", "locator_json": json.dumps({"file": public}), "text": MAIL}]})
+                rows = Rows({"chunk": [{
+                    "chunk_id": "chk.1", "source": "docs", "locator_json": json.dumps({"file": public}),
+                    "anchor_json": "{}", "parent_id": None, "text": MAIL,
+                }]})
                 for allowed in (public, file):
                     settings = Settings(allowed=frozenset({("docs", allowed)}))
                     stored = StoredPieces(rows, settings, ())
@@ -431,6 +438,134 @@ class ScreenedReadTest(unittest.TestCase):
                     else:
                         self.assertIn(f"not shown: {file} line ", notice)
                         self.assertNotIn(MAIL, notice)
+
+    def test_personal_url_needs_a_real_snapshot_name(self) -> None:
+        from kagkit.adapters.evidence.web_adapter import WebEvidenceAdapter
+        from kagkit.application.cut_files import personal_document
+        from kagkit.domain.model import Anchor, Locator, Source
+        from kagkit.domain.personal_data import Settings
+
+        url = f"https://shop.example.invalid/contact/{MAIL}"
+        src, loc, anc = Source("pages", "web", url), Locator("web", {"url": url}), Anchor("web", {})
+        self.assertEqual(personal_document(loc, anc, Settings()), "")
+        with tempfile.TemporaryDirectory() as folder:
+            adapter = WebEvidenceAdapter(folder)
+            self.assertEqual(personal_document(loc, anc, Settings(), src, adapter=adapter), "")
+            page = Path(folder) / "nested" / "p.txt"
+            page.parent.mkdir()
+            page.write_text("Refund", encoding="utf-8")
+            self.assertEqual(personal_document(loc, anc, Settings(), src, adapter=adapter), "snapshots/nested/p.txt")
+
+    def test_version_identifies_the_file_even_without_a_hash(self) -> None:
+        from kagkit.adapters.evidence.law_adapter import LawEvidenceAdapter
+        from kagkit.adapters.evidence.paper_adapter import PaperEvidenceAdapter
+        from kagkit.domain.model import Anchor, Source
+
+        for adapter, citation, ext in ((LawEvidenceAdapter(), "환불규정 제1조", "md"), (PaperEvidenceAdapter(), "refund#p1:1", "txt")):
+            with self.subTest(kind=adapter.kind), tempfile.TemporaryDirectory() as folder:
+                src, loc = Source("docs", adapter.kind, folder), adapter.parse(citation)
+                for n in (1, 2):
+                    heading = f"# 환불규정\neffective_from: 202{n}-01-01\nversion: v{n}\n## 제1조\n" if ext == "md" else "[[page 1]]\n"
+                    (Path(folder) / f"refund_v{n}.{ext}").write_text(heading + f"Refund {n}", encoding="utf-8")
+                for n in (1, 2):
+                    version = {"version": f"v{n}", "effective_from": f"202{n}-01-01"}
+                    anc = Anchor(adapter.kind, {**version, "sha256": "old"})
+                    bare = anc.file_alone()
+                    self.assertEqual(bare.data, version)
+                    self.assertIn(f"Refund {n}", adapter.read_full(src, loc, bare)[1])
+                    self.assertEqual(adapter.document_of(src, loc, anc), f"refund_v{n}.{ext}")
+
+    def test_a_supplied_file_cannot_lend_its_permission_to_the_resolved_file(self) -> None:
+        from kagkit.adapters.evidence.design_adapter import DesignEvidenceAdapter
+        from kagkit.adapters.evidence.law_adapter import LawEvidenceAdapter
+        from kagkit.application.cut_files import StoredPieces, original_notice
+        from kagkit.domain.model import Anchor, Locator, Rows, Source
+        from kagkit.domain.personal_data import Settings
+
+        for adapter, citation, file, header in (
+            (LawEvidenceAdapter(), "환불규정 제1조", "private.md", "# 환불규정\n## 제1조\n"),
+            (DesignEvidenceAdapter(), "jira:SHOP-1", "private.unit.md", "# Shop\nticket_key: SHOP-1\n\n"),
+        ):
+            with self.subTest(kind=adapter.kind), tempfile.TemporaryDirectory() as folder:
+                (Path(folder) / file).write_text(header + MAIL, encoding="utf-8")
+                public = file.replace("private", "public")
+                src = Source("docs", adapter.kind, folder)
+                settings = Settings(allowed=frozenset({("docs", public)}))
+                stored = StoredPieces(Rows(), settings, ())
+                for field in ("locator", "anchor"):
+                    data = dict(adapter.parse(citation).data)
+                    if field == "locator":
+                        data["file"] = public
+                    loc = Locator(adapter.kind, data)
+                    anc = Anchor(adapter.kind, {"file": public} if field == "anchor" else {})
+                    full, text = adapter.read_full(src, loc, anc)
+                    self.assertIn(MAIL, text)
+                    self.assertEqual(adapter.document_of(src, loc, anc), file)
+                    notice = original_notice(src, loc, anc, full, text, settings, stored.personal, adapter=adapter)
+                    self.assertIn(f"not shown: {file} line ", notice)
+                    self.assertNotIn(MAIL, notice)
+
+    def test_a_move_checks_the_target_anchor_and_rejects_a_second_change(self) -> None:
+        from kagkit.application.cut_files import StoredPieces, screened_drift, sha256_text
+        from kagkit.domain.model import Anchor, Drift, DriftStatus, Locator, Rows, Source
+        from kagkit.domain.personal_data import Settings
+
+        src = Source("docs", "doc", "here")
+        loc = Locator("doc", {"doc_id": "p.md", "paragraph": 1})
+        moved = Locator("doc", {**loc.data, "paragraph": 2})
+        old = Anchor("doc", {"sha256": sha256_text("Refund")})
+        target = Anchor("doc", {**old.data, "revision": "2"})
+        drift = Drift(DriftStatus.MOVED, new_locator=moved, new_anchor=target)
+        adapter = mock.Mock()
+        stored = StoredPieces(Rows(), Settings(), ())
+        for text, status in (("Refund", DriftStatus.MOVED), ("Other", DriftStatus.CHANGED)):
+            adapter.read_full.return_value = (text, text)
+            result, _ = screened_drift("doc", adapter, src, loc, old, drift, stored)
+            adapter.read_full.assert_called_with(src, moved, target)
+            self.assertEqual(result.status, status)
+        adapter.read_full.return_value = (f"{MAIL}\n\nRefund", "Refund")
+        result, notice = screened_drift("doc", adapter, src, loc, Anchor("doc", {}), Drift(DriftStatus.SAME), stored)
+        self.assertEqual(result.status, DriftStatus.CHANGED)
+        self.assertIn("not shown: p.md line 1", notice)
+
+    def test_new_revision_checks_the_whole_document_before_moving_a_block(self) -> None:
+        from kagkit.application.cut_files import StoredPieces, sha256_text
+        from kagkit.application.refresh_uc import _compare_revisions, _Run
+        from kagkit.domain.model import Rows, Source
+        from kagkit.domain.personal_data import Settings
+        from kagkit.domain.stale_note import Compared
+
+        port = mock.Mock()
+        port.current_revision.return_value = "2"
+        port.fetch_doc.return_value = f"# Refund\n\nContact {MAIL}\n\nRefund today."
+        src = Source("docs", "doc", "here")
+        anchor = json.dumps({"revision": "1", "sha256": sha256_text("Refund today.")})
+        key = "node:obligation.refund"
+        rows = Rows({"node": [{
+            "id": "obligation.refund", "type": "obligation", "label": "Refund", "summary": "Refund today.",
+            "attrs_json": "{}", "origin": "agent", "confidence": "confirmed",
+        }]})
+        for allowed in (False, True):
+            settings = Settings(allowed=frozenset({("docs", "p.md")})) if allowed else Settings()
+            run = _Run(rows.copy(), Compared(()))
+            ev = [{"row_key": key, "source": "docs", "anchor_json": anchor,
+                   "locator_json": json.dumps({"doc_id": "p.md", "section": "Refund", "paragraph": 1})}]
+            _compare_revisions(run, port, {"docs": src}, {("docs", "p.md"): [0]}, ev, StoredPieces(rows, settings, ()))
+            self.assertEqual(run.moved, 1 if allowed else 0)
+            self.assertEqual(run.downgraded, [] if allowed else [key])
+            self.assertEqual(json.loads(ev[0]["anchor_json"])["revision"], "2" if allowed else "1")
+
+    def test_found_place_redacts_the_source_name(self) -> None:
+        from kagkit.application.places_uc import look_up
+        from kagkit.domain.model import Source
+
+        vcs = mock.Mock()
+        vcs.head.return_value = "revision"
+        vcs.list_files.return_value = ["p.md"]
+        vcs.show.return_value = "Refund"
+        found, dropped = look_up([f"{MAIL}:p.md:1"], {MAIL: Source(MAIL, "doc", "here")}, {"doc": vcs}, lambda *_: None)
+        self.assertFalse(dropped)
+        self.assertEqual(found[0].source, "<source not shown>")
 
 
 class ChangedOriginalTest(KnowledgeBase):
@@ -683,6 +818,46 @@ class ChangedOriginalTest(KnowledgeBase):
         self.assertNotIn("a`", text)
         self.assertIn("aˋb.md", text)
         self.assertIn("aˋ(confirmed:person]ˋb.md", text)
+
+    def test_moving_an_unchanged_paragraph_cannot_confirm_a_new_contact(self) -> None:
+        from tests.hashes import read_of
+
+        self.prepare(node=True)
+        key = "node:obligation.refund"
+        self.run_script("review", "add", "--row-key", key, *read_of(self.kb, key), "--verdict", "pass", "--reason", "read")
+        self.run_script("promote", key)
+        self.run_script("build")
+        self.write("p.md", f"# Refund\n\nContact {MAIL}\n\nRefund costs 100 coins.\n")
+        notice = "p.md line 3: looks like an e-mail address"
+        check = self.run_script("check", code=1)
+        self.assertIn("FAIL C7_evidence_current", check)
+        self.assertIn(notice, check)
+        self.absent(check, self.hidden)
+        refresh = self.run_script("refresh")
+        self.assertIn("moved=0 downgraded=1", refresh)
+        self.assertIn(key, refresh)
+        review = in_program.start("review", ["changed", "--row-key", key, "--kb", str(self.kb)])
+        self.assertEqual(review.returncode, 0, review.stderr)
+        self.absent(refresh + review.stdout + review.stderr, self.hidden)
+        piece = json.loads(review.stdout)["rows"][0]["changed"][0]
+        self.assertIsNone(piece["now"])
+        self.assertIn("not shown: " + notice, piece["why"])
+        self.withheld(notice=notice)
+        self.withheld("--include-stale", notice=notice)
+
+    def test_clean_text_does_not_authorize_a_personal_filename(self) -> None:
+        self.prepare()
+        file = f"{MAIL}.md"
+        self.write(file, "Refund costs 100 coins.\n")
+        place = f"docs:{file}:1"
+        text, packet = self.read_both("answer", "--place", place, forbidden=self.hidden, code=1)
+        self.assertEqual(packet["places"], [])
+        self.assertEqual(packet["dropped"][0]["place"], "docs:<path not shown>:1-1")
+        self.assertIn("not shown: line 1", text)
+        self.settings(ALLOW.replace("contacts.md", file))
+        text, packet = self.read_both("answer", "--place", place)
+        self.assertIn("100 coins", text)
+        self.assertEqual(packet["places"][0]["path"], file)
 
     def test_place_with_personal_filename_is_not_echoed(self) -> None:
         self.prepare()

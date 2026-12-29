@@ -165,7 +165,10 @@ def personal_document(
         return str(anc.data["file"])
     doc = document_of(loc.data)
     if loc.kind == "web" and (not doc or find_personal(doc, settings.patterns)):
-        return f"snapshots/{anc.data.get('snapshot') or loc.data.get('snapshot') or ''}"
+        if src is not None and callable(ask := getattr(adapter, "document_of", None)):
+            return str(ask(src, loc, anc))
+        snap = str(anc.data.get("snapshot") or loc.data.get("snapshot") or "")
+        return f"snapshots/{snap}" if snap else ""
     return doc or str(anc.data.get("file") or "")
 
 
@@ -187,17 +190,21 @@ def screened_drift(
     adapter_name: str, adapter: EvidenceAdapter, src: Source, loc: Locator, anc: Anchor, drift: Drift,
     stored_pieces: StoredPieces, *, detail_with_notice: bool = False,
 ) -> tuple[Drift, str]:
-    """A move to different content needs the same check as a changed original before it can be cited again."""
-    if (drift.status != DriftStatus.MOVED or adapter_name in ("code", "kb")
-            or not drift.new_anchor or drift.new_anchor.data.get("sha256") == anc.data.get("sha256")):
+    """Screen the whole target even when the cited paragraph has the same hash."""
+    hashless_same = drift.status == DriftStatus.SAME and not anc.data.get("sha256")
+    if adapter_name in ("code", "kb") or (drift.status != DriftStatus.MOVED and not hashless_same):
         return drift, ""
     moved = drift.new_locator or loc
+    target_anc = drift.new_anchor or anc
     try:
-        full, current = adapter.read_full(src, moved, anc.file_alone())
+        full, current = adapter.read_full(src, moved, target_anc if drift.new_anchor else target_anc.file_alone())
     except (OSError, RuntimeError, KeyError, ValueError) as exc:
         return Drift(status=DriftStatus.CHANGED, detail=str(exc)), ""
-    notice = original_notice(src, moved, drift.new_anchor, full, current, stored_pieces.settings, stored_pieces.personal, adapter=adapter)
-    if not current or notice:
+    notice = original_notice(src, moved, target_anc, full, current, stored_pieces.settings, stored_pieces.personal, adapter=adapter)
+    # These adapters may fall back to the text at the requested place when the block disappeared.
+    expected = target_anc.data.get("sha256")
+    mismatch = adapter_name in ("doc", "doc_lines", "law", "design") and expected and sha256_text(current) != expected
+    if not current or notice or mismatch:
         detail = f"{drift.detail} ({notice})" if detail_with_notice and notice else drift.detail
         return Drift(status=DriftStatus.CHANGED, detail=detail), notice
     return drift, ""

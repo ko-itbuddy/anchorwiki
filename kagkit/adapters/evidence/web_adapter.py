@@ -107,6 +107,18 @@ class WebEvidenceAdapter:
                 f"{len(holding)} saved pages hold {fragment[:40]!r}" + ("; name one of them as \"snapshot\"" if holding else ""))
         return holding[0]
 
+    def _snapshot_name(self, path: Path) -> str:
+        folder = self.snapshots_dir.resolve() if self.snapshots_dir else None
+        return path.resolve().relative_to(folder).as_posix() if folder and is_inside(folder, path) else path.name
+
+    def document_of(self, src: Source, loc: Locator, anc: Anchor) -> str:
+        if snap := str(anc.data.get("snapshot") or loc.data.get("snapshot") or ""):
+            return f"snapshots/{snap}"
+        try:
+            return f"snapshots/{self._snapshot_name(self._page(src, loc, anc))}"
+        except (OSError, ValueError):
+            return ""
+
     def read_full(self, src: Source, loc: Locator, anc: Anchor) -> tuple[str, str]:
         path, fragment = self._page(src, loc, anc), str(loc.data.get("fragment", ""))
         raw = read_text(path)
@@ -124,8 +136,7 @@ class WebEvidenceAdapter:
     def anchor(self, src: Source, loc: Locator) -> Anchor:
         path = self._page(src, loc, Anchor(kind=self.kind, data={}))
         ret = str(src.settings.get("retrieved_at") or "")  # never invented: without one there is no date
-        folder = self.snapshots_dir.resolve() if self.snapshots_dir else None
-        name = path.resolve().relative_to(folder).as_posix() if folder and is_inside(folder, path) else path.name
+        name = self._snapshot_name(path)
         return Anchor(
             kind=self.kind,
             data={**({"retrieved_at": ret} if ret else {}), "snapshot": name, "sha256": text_sha256(read_text(path))},

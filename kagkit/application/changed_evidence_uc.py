@@ -97,7 +97,7 @@ def compare(
         loc = Locator(kind=adapter_name, data=json.loads(str(ev["locator_json"])))
         anc = Anchor(kind=adapter_name, data=json.loads(str(ev["anchor_json"])))
         drift = adapter.is_current(src, loc, anc)
-        if drift.status == DriftStatus.MOVED:
+        if drift.status == DriftStatus.MOVED or (drift.status == DriftStatus.SAME and not anc.data.get("sha256")):
             pieces = stored_pieces or StoredPieces(rows, personal_rules(fs, kb_dir), ())
             drift, _ = screened_drift(adapter_name, adapter, src, loc, anc, drift, pieces)
     except Exception as exc:  # noqa: BLE001

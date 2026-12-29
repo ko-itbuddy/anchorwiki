@@ -112,7 +112,8 @@ def _compare_block(run: _Run, ev: dict[str, Any], sha_to_loc: Mapping[str, Mappi
 
 
 def _compare_revisions(
-    run: _Run, rev_port: Any, src_map: Mapping[str, Source], groups: Mapping[tuple[str, str], list[int]], ev_list: list[dict[str, Any]]
+    run: _Run, rev_port: Any, src_map: Mapping[str, Source], groups: Mapping[tuple[str, str], list[int]], ev_list: list[dict[str, Any]],
+    stored_pieces: StoredPieces,
 ) -> set[int]:
     """Revisioned documents: ONE current_revision() call per (source, doc_id). Where in `ev_list` what was settled here stands."""
     handled: set[int] = set()
@@ -136,7 +137,7 @@ def _compare_revisions(
         run.refetched_docs.append(f"{src_name}:{doc_id}@{cur_rev}")
         try:
             raw_text = rev_port.fetch_doc(src, doc_id, str(cur_rev))
-            new_chunks = chunk_markdown_sections(src_name, doc_id, raw_text)
+            new_chunks = [] if stored_pieces.personal(src_name, doc_id, raw_text) else chunk_markdown_sections(src_name, doc_id, raw_text)
             sha_to_loc = {_sha256_text(c.text): c.locator for c in new_chunks}
             was_read = True
         except FileNotFoundError:
@@ -195,7 +196,7 @@ def _compare(
     rev_port: Any = revisioned_doc
     if rev_port is None and getattr(doc_adapter, "revision_port", None) is not None:
         rev_port = doc_adapter
-    handled = set() if rev_port is None else _compare_revisions(run, rev_port, src_map, doc_groups, ev_list)
+    handled = set() if rev_port is None else _compare_revisions(run, rev_port, src_map, doc_groups, ev_list, stored_pieces)
 
     if code_vcs is not None:
         code_kinds = {k for k, spec in pack.evidence_kinds.items() if spec.adapter == "code"} | {"code"}
