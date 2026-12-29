@@ -19,7 +19,7 @@ from dataclasses import dataclass, field, replace
 from kagkit.adapters.route_map.react import names_around, wrapped
 from kagkit.adapters.route_map.syntax import Node, ParseFailed, grammar_version, line, lines, named, parse, parse_loosely, required, text, walk
 from kagkit.adapters.route_map.syntax import field as child
-from kagkit.adapters.route_map.ts_browser import asked, is_xhr, may_ask
+from kagkit.adapters.route_map.ts_browser import asked, form_requests, is_xhr, may_ask
 from kagkit.adapters.route_map.ts_values import (
     OPAQUE,
     Interceptor,
@@ -419,11 +419,12 @@ class Project:
             stem = self._stem(name, _string(source))
             yield from ((name, line(node), folder) for folder in folders if f"{stem}/".startswith(f"{folder}/"))
 
-    def unresolved_imports(self) -> Iterator[tuple[str, int, str]]:
+    def unresolved_imports(self, excluded: list[tuple[str, str, int]]) -> Iterator[tuple[str, int, str]]:
         """(file, line, specifier) of imports that name repository code this run did not find."""
         roots = {name.split("src/", 1)[1].split("/", 1)[0] for name in self.modules if "src/" in name}
         for name, node, source in self._import_sources():
             if (where := _string(source)).endswith(_ASSETS) or where.partition("?")[0].endswith(_ASSETS):
+                excluded.append(("asset", name, line(node)))
                 continue
             local = where.startswith((".", "@/", "~/", "src/")) or (
                 "/" in where and where.split("/", 1)[0] in roots)
@@ -1252,7 +1253,13 @@ def _finish(project: Project, repo: str, request: Request) -> Call | Gap:
 def _unknown_client(project: Project, repo: str, call: Ref, result: ReadResult) -> None:
     """A call that looks like HTTP but whose client is not one that is read."""
     function, args = _function(call.node), _arguments(call.node)
-    if function is None or not args:
+    if function is None:
+        return
+    if not args:
+        if function.type == "identifier" and text(function) == "fetch" and not project.lookup("fetch", call):
+            owner, span = enclosing_function(call)
+            result.gaps.append(Gap("call", "dynamic_url", repo, call.file, line(call.node), detail="fetch",
+                                   line_end=lines(call.node)[1], function=owner, function_lines=span))
         return
     if function.type == "member_expression":
         verb = text(child(function, "property"))
@@ -1276,7 +1283,7 @@ def _unknown_client(project: Project, repo: str, call: Ref, result: ReadResult) 
 
 class TsCallReader:
     name = "ts-calls"
-    version = f"8+{grammar_version('tree-sitter-typescript')}+{grammar_version('tree-sitter-html')}"
+    version = f"9+{grammar_version('tree-sitter-typescript')}+{grammar_version('tree-sitter-html')}"
     side = "call"
     servers: tuple[str, ...] = ("typescript",)
 
@@ -1284,10 +1291,15 @@ class TsCallReader:
         self._servers = servers
 
     def count_sites(self, files: dict[str, str]) -> int:
-        return sum(
-            _is_site(node) for name, source in files.items() if not name.endswith(".json")
-            for script, grammar in [script_of(source) if name.endswith(".vue") else (source, grammar_of(name))]
-            for node in walk(parse_loosely(grammar, script.encode("utf-8"))))
+        total = 0
+        for name, source in files.items():
+            if name.endswith(".json"):
+                continue
+            script, grammar = script_of(source) if name.endswith(".vue") else (source, grammar_of(name))
+            root = parse_loosely(grammar, script.encode("utf-8"))
+            total += sum(_is_site(node) for node in walk(root))
+            total += sum(bool(verb) for verb, _ in form_requests(root).values())
+        return total
 
     def language(self, rel_path: str) -> str | None:
         if self._servers is not None and configures_typescript(rel_path):
@@ -1328,7 +1340,7 @@ class TsCallReader:
             except ParseFailed as error:
                 result.unread.append(Unread(repo, name, f"parse_error: {error}"))
         project.settings()
-        for name, number, specifier in project.unresolved_imports():
+        for name, number, specifier in project.unresolved_imports(result.excluded):
             result.gaps.append(Gap("import", "unresolved_import", repo, name, number, detail=specifier))
 
         calls = [
@@ -1337,8 +1349,22 @@ class TsCallReader:
             for node in walk(module.root.node) if node.type == "call_expression" or may_ask(node)
         ]
         sent: list[Request] = []
+        forms = {name: form_requests(module.root.node) for name, module in project.modules.items()}
+        form_sites: set[tuple[str, int, int]] = set()
         sends: dict[tuple[str, int, int], set[Call | Gap]] = {}  # call expression -> what it sends
         for call in calls:
+            if call.node.type.startswith("jsx_"):
+                verb, address = forms[call.file][call.node.start_byte]
+                if not verb:
+                    result.excluded.append(("form", call.file, line(call.node)))
+                elif address is None:
+                    owner, span = enclosing_function(call)
+                    result.gaps.append(Gap("call", "dynamic_url", repo, call.file, line(call.node), detail="form action",
+                                           line_end=lines(call.node)[1], function=owner, function_lines=span))
+                else:
+                    form_sites.add(call.ident)
+                    sent.append(Request(lit(verb), project.value(call.at(address)), Client("fetch"), call))
+                continue
             requests = project.requests(call)
             around = list(_enclosing(call))
             sent += [r for r in requests if not any(project.is_template(r, f) for f in around)]
@@ -1349,6 +1375,8 @@ class TsCallReader:
                     sends[call.ident] = {result.gaps[-1]}
         # A wrapper nobody here calls still sends its own request: report it where it is.
         for call in calls:
+            if call.node.type.startswith("jsx_"):
+                continue
             for function in _enclosing(call):
                 mine = [r for r in project.requests(call) if project.is_template(r, function)]
                 if mine and function.ident not in project.applied:
@@ -1366,7 +1394,7 @@ class TsCallReader:
         for ident, item in finished:
             if isinstance(item, Call):
                 item = replace(item, said=said.get((ident, item), ()))
-            if item not in seen:
+            if ident in form_sites or item not in seen:
                 seen.add(item)
                 if isinstance(item, Call):
                     result.calls.append(item)
