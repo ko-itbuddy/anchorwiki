@@ -58,6 +58,7 @@ class FileFacts:
     components_read: int = 0
     components_outside: int = 0  # of a library, said by the language server or by what holds them
     receiver_lines: tuple[int, ...] = ()  # one line per call excluded by the receiver type
+    broken: tuple[tuple[int, int], ...] = ()  # spans of statements skipped during recovery
 
     @property
     def unaccounted(self) -> int:

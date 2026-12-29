@@ -20,13 +20,13 @@ from kagkit.adapters.call_graph.receivers_php import PhpReceivers
 from kagkit.adapters.call_graph.receivers_python import PythonReceivers
 from kagkit.adapters.call_graph.receivers_ts import TsReceivers
 from kagkit.adapters.call_graph.server_types import difference, typed
-from kagkit.adapters.call_graph.sites import Definition, FileCode, Site, parse_code
+from kagkit.adapters.call_graph.sites import Definition, FileCode, Site, parse_code, syntax_code
 from kagkit.adapters.call_graph.templates import Component, components, template_sites
 from kagkit.adapters.call_graph.templates import for_server as template_server_text
 from kagkit.adapters.call_graph.vue import vue_sites
 from kagkit.adapters.route_map import ts_calls
 from kagkit.adapters.route_map.react import FUNCTIONS, is_context, names_around, within
-from kagkit.adapters.route_map.syntax import Node, ParseFailed, grammar_version, parse, point, required, text
+from kagkit.adapters.route_map.syntax import Node, ParseFailed, grammar_version, parse, point, recover_ts, required, text
 from kagkit.adapters.route_map.syntax import field as child
 from kagkit.domain.code_facts import USES_COMPONENT, FileFacts, RefFact, SymbolFact
 from kagkit.domain.model import Source
@@ -69,6 +69,8 @@ class Outside(Enum):
 class _Read:
     codes: dict[str, FileCode] = field(default_factory=dict)
     errors: dict[str, str] = field(default_factory=dict)
+    broken: dict[str, tuple[tuple[int, int], ...]] = field(default_factory=dict)
+    roots: dict[str, Node] = field(default_factory=dict)
     beside: frozenset[str] = frozenset()  # files that only may be called: nothing written in them is asked about
 
     def __post_init__(self) -> None:
@@ -287,14 +289,14 @@ def _facts(
     read: _Read, files: dict[str, str], refs: dict[str, list[RefFact]], left: Mapping[str, Counter[tuple[str, Outside]]],
     tags: Mapping[str, int], symbols: Mapping[str, tuple[SymbolFact, ...]], receiver_lines: Mapping[str, tuple[int, ...]],
 ) -> list[FileFacts]:
-    result = [FileFacts(name, error=error) for name, error in read.errors.items()]
+    result = [FileFacts(name, error=error, broken=read.broken.get(name, ())) for name, error in read.errors.items()]
     for name, code in read.codes.items():
         shown, outside = sum(s.rel == USES_COMPONENT for s in code.sites), left[name]
         result.append(FileFacts(
             name, symbols[name], tuple(sorted(refs.get(name, []), key=lambda r: r.line)),
             line_count=files[name].count("\n") + 1, calls_read=len(code.sites) - shown,
             outside_by_server=outside["calls", Outside.BY_SERVER], outside_by_receiver=outside["calls", Outside.BY_RECEIVER],
-            receiver_lines=receiver_lines[name],
+            receiver_lines=receiver_lines[name], broken=read.broken.get(name, ()),
             components_read=shown + tags.get(name, 0),
             components_outside=outside[USES_COMPONENT, Outside.BY_SERVER] + outside[USES_COMPONENT, Outside.BY_RECEIVER]))
     return sorted(result, key=lambda f: f.path)
@@ -344,6 +346,9 @@ class _Reader:
     def _more(self, name: str, source: str, code: FileCode) -> None:
         """Adds call sites that the syntax tree of the script does not show."""
 
+    def _parse_one(self, name: str, source: str, read: _Read) -> FileCode:
+        return parse_code(name, self._text(name, source), self._grammar(name))
+
     def _parse(self, files: dict[str, str]) -> _Read:
         read = _Read()
         for name, source in one_by_one(sorted(files.items())):
@@ -353,7 +358,7 @@ class _Reader:
                 read.errors[name] = "generated_file"
                 continue
             try:
-                code = parse_code(name, self._text(name, source), self._grammar(name))
+                code = self._parse_one(name, source, read)
                 self._more(name, source, code)
                 read.add(name, code)
             except ParseFailed as error:
@@ -434,7 +439,7 @@ class PhpCallReader(_Reader):
 
 class TsFunctionCallReader(_Reader):
     name = "ts-function-calls"
-    version = f"11+{grammar_version('tree-sitter-typescript')}+{grammar_version('tree-sitter-html')}"
+    version = f"12+{grammar_version('tree-sitter-typescript')}+{grammar_version('tree-sitter-html')}"
     server = "typescript"
     asks_types = True
     asks_implementations = True
@@ -445,22 +450,27 @@ class TsFunctionCallReader(_Reader):
     def _grammar(self, name: str) -> str:
         return "typescript" if name.endswith((".ts", ".mts", ".cts")) else "tsx"
 
-    def _text(self, name: str, source: str) -> str:
-        return ts_calls.script_of(source)[0] if name.endswith(".vue") else source
-
     def _more(self, name: str, source: str, code: FileCode) -> None:
         if name.endswith(".vue"):
             script, grammar = ts_calls.script_of(source)
             code.sites += vue_sites(source, parse(grammar, script), code)
             code.sites = [replace(site, nameless=()) for site in code.sites]  # the file is the component: it starts what it hands on
 
+    def _parse_one(self, name: str, source: str, read: _Read) -> FileCode:
+        script, grammar = ts_calls.script_of(source) if name.endswith(".vue") else (source, self._grammar(name))
+        root, broken = (parse(grammar, script), ()) if name.endswith(".vue") else recover_ts(grammar, script)
+        if broken:
+            read.broken[name] = broken
+            if not any(n.type not in ("empty_statement", "comment") for n in root.named_children):
+                raise ParseFailed("syntax error")
+        code = syntax_code(root, grammar=grammar)
+        read.roots[name] = root
+        return code
+
     def _project(self, read: _Read, files: dict[str, str]) -> ts_calls.Project:
         project = ts_calls.Project()
         for name in read.codes:
-            source, grammar = files[name], self._grammar(name)
-            if name.endswith(".vue"):
-                source, grammar = ts_calls.script_of(source)
-            project.load(name, parse(grammar, source))
+            project.load(name, read.roots[name])
         return project
 
     def imports_below(self, files: dict[str, str], folders: tuple[str, ...]) -> list[tuple[str, int, str]]:

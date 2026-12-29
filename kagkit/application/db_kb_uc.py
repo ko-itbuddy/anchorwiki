@@ -281,6 +281,7 @@ def _read_use(
 ) -> _Use:
     """`bound` is where the connections of this source lead."""
     used = _Use()
+    broken: set[tuple[str, int, int]] = set()
     unread_code: set[str] = set()
     for reader in readers:
         loaded = tree.load(name, "", (reader,))
@@ -310,7 +311,12 @@ def _read_use(
         if not made and not missed:
             used.sites += reader.count_sites(loaded.files)
         if use.files:
-            used.partly.append(bool(lost_files or use.unsure))
+            used.partly.append(bool(lost_files or use.unsure or use.broken))
+        broken.update(use.broken)
+    used.gaps += [
+        AccessGap(Spot(f, "", "function", (1, 1), start, end), "parse-error", READ, "statement not read")
+        for f, start, end in sorted(broken)
+    ]
     used.gaps += [AccessGap(Spot(f, "", "function", (1, 1), 1, 1), "parse-error", READ, "file not read") for f in sorted(unread_code)]
     used.gaps = _one_binding_gap(used.gaps)
     return used

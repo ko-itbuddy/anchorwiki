@@ -17,7 +17,7 @@ from collections.abc import Callable, Collection, Iterator
 from dataclasses import dataclass, field, replace
 
 from kagkit.adapters.route_map.react import names_around, wrapped
-from kagkit.adapters.route_map.syntax import Node, ParseFailed, grammar_version, line, lines, named, parse, parse_loosely, required, text, walk
+from kagkit.adapters.route_map.syntax import Node, ParseFailed, grammar_version, line, lines, named, recover_ts, required, text, walk
 from kagkit.adapters.route_map.syntax import field as child
 from kagkit.adapters.route_map.ts_browser import asked, form_requests, is_xhr, may_ask
 from kagkit.adapters.route_map.ts_values import (
@@ -1303,7 +1303,7 @@ def _unknown_client(project: Project, repo: str, call: Ref, result: ReadResult) 
 
 class TsCallReader:
     name = "ts-calls"
-    version = f"10+{grammar_version('tree-sitter-typescript')}+{grammar_version('tree-sitter-html')}"
+    version = f"11+{grammar_version('tree-sitter-typescript')}+{grammar_version('tree-sitter-html')}"
     side = "call"
     servers: tuple[str, ...] = ("typescript",)
 
@@ -1316,7 +1316,10 @@ class TsCallReader:
             if name.endswith(".json"):
                 continue
             script, grammar = script_of(source) if name.endswith(".vue") else (source, grammar_of(name))
-            root = parse_loosely(grammar, script.encode("utf-8"))
+            try:
+                root, _ = recover_ts(grammar, script)
+            except ParseFailed:
+                continue
             total += sum(_is_site(node) for node in walk(root))
             total += sum(bool(verb) for verb, _ in form_requests(root).values())
         return total
@@ -1356,7 +1359,9 @@ class TsCallReader:
             if name.endswith(".vue"):
                 source, grammar = script_of(source)
             try:
-                project.load(name, parse(grammar, source))
+                root, broken = recover_ts(grammar, source)
+                project.load(name, root)
+                result.unread.extend(Unread(repo, name, "parse_error: syntax error", span) for span in broken)
             except ParseFailed as error:
                 result.unread.append(Unread(repo, name, f"parse_error: {error}"))
         project.settings()

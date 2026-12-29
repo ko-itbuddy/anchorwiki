@@ -225,6 +225,7 @@ class Unread:
     repo: str
     file: str
     reason: str
+    span: Lines = (0, 0)
 
 
 def _path_matches(call: Path, route: Path) -> bool:

@@ -102,6 +102,73 @@ def parse_loosely(grammar: str, data: bytes) -> Node:
     return _parser(grammar).parse(data).root_node
 
 
+_STATEMENT_LISTS = {"program", "statement_block"}
+
+
+def _broken_statements(root: Node) -> Iterator[tuple[Node, Node]]:
+    stack = list(reversed(named(root)))
+    while stack:
+        node = stack.pop()
+        if not has_syntax_error("typescript", node):
+            continue
+        blocks = []
+        pending = [node]
+        while pending:
+            part = pending.pop()
+            if part != node and part.type == "statement_block" and has_syntax_error("typescript", part):
+                if any(c.is_missing or c.is_error for c in part.children if not c.is_named):
+                    break
+                blocks.append(part)
+            elif part.is_error or (part.is_missing and not _missing_tag_bang(part)):
+                break
+            else:
+                pending.extend(c for c in part.children if c.has_error or c.is_error or c.is_missing)
+        else:
+            if blocks:
+                stack.extend(reversed([c for block in sorted(blocks, key=lambda b: b.start_byte) for c in named(block)]))
+                continue
+        end = node
+        # An ERROR can be followed by fragments of the same statement (e.g. `const = 3;`).
+        if node.is_error and node.parent != None and node.parent.type in _STATEMENT_LISTS:
+            for sibling in _same_line_tail(node):
+                end = sibling
+                if sibling.type == "empty_statement" or sibling.text.rstrip().endswith(b";"):
+                    break
+        yield node, end
+
+
+def _same_line_tail(node: Node) -> Iterator[Node]:
+    while not node.text.rstrip().endswith(b";"):
+        sibling = node.next_named_sibling
+        if sibling == None or sibling.start_point.row != node.end_point.row:
+            return
+        yield sibling
+        node = sibling
+
+
+def recover_ts(grammar: str, source: str) -> tuple[Node, tuple[tuple[int, int], ...]]:
+    """Read intact statements and report broken spans, preserving UTF-8 positions."""
+    original = source.encode("utf-8")
+    root = parse_loosely(grammar, original)
+    if not has_syntax_error(grammar, root):
+        return root, ()
+    masked = bytearray(original)
+    spans: list[tuple[int, int]] = []
+    until = 0
+    for start, end in _broken_statements(root):
+        if start.start_byte < until:
+            continue
+        begin, until = start.start_byte, end.end_byte
+        spans.append((line(start), lines(end)[1]))
+        masked[begin:until] = bytes(c if c in (10, 13) else 32 for c in original[begin:until])
+        if begin < until:
+            masked[begin] = ord(";")
+    root = parse_loosely(grammar, bytes(masked))
+    if has_syntax_error(grammar, root):
+        raise ParseFailed("syntax error")
+    return root, tuple(spans)
+
+
 def walk(node: Node) -> Iterator[Node]:
     """`node` and every named node below it, in source order."""
     stack = [node]

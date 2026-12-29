@@ -222,8 +222,9 @@ class _Translator:
         self.coverage: dict[str, dict[str, str]] = {}
         self.methods: dict[str, dict[str, str]] = {}
         self.unread: dict[str, dict[str, str]] = {name: {} for name in plan.sources}  # file -> reason
+        self.broken = {(item.repo, item.file, *item.span) for item in found.unread if item.span[0]}
         for item in found.unread:
-            if item.reason in NOT_READ or item.reason.startswith("parse_error"):
+            if not item.span[0] and (item.reason in NOT_READ or item.reason.startswith("parse_error")):
                 self.unread[item.repo][item.file] = item.reason
         for health in found.health:
             if health.status == "empty":
@@ -255,7 +256,8 @@ class _Translator:
 
     def _cover(self, name: str) -> None:
         low = {h.side for h in self.found.health if h.repo == name and h.status == "low"}
-        unread = {side for file in self.unread[name] for side in self._sides(file)}
+        broken = {file for repo, file, _, _ in self.broken if repo == name}
+        unread = {side for file in self.unread[name].keys() | broken for side in self._sides(file)}
         gaps = {g.side for g in self.found.gaps if g.repo == name}
         read = self.found.read_by.get(name, {})
         seen = {
@@ -299,7 +301,7 @@ class _Translator:
             for r in self.callers for u in self.uses[name] if u.language == r.server and self._read(name, r)
         }
         seen = any(f.refs or f.symbols for files in facts.values() for f in files)
-        broken = any(f.error for files in facts.values() for f in files)
+        broken = any(f.error or f.broken for files in facts.values() for f in files)
         partial = name in self.other_code or broken or "parse" in ways or bool(self.inside[name].uncertain)
         self.coverage[name][_CALLS] = "partial" if partial else "full" if seen else "none"
         self.methods[name][_CALLS] = "mixed" if len(ways) == 2 else next(iter(ways), "none")
@@ -609,9 +611,22 @@ class _Translator:
 
     def _files(self) -> Iterable[MapGap]:
         """One gap per source and kind for the files that could not be read; a file is told once for its addresses, and once for the calls in it."""
+        located = {(name, file) for name, file, _, _ in self.broken}
+        for name, file, start, end in sorted(self.broken):
+            if name in self.failed:
+                continue
+            sides = self._sides(file)
+            side = next((side for side in _KIND_OF_SIDE if side in sides), "")
+            if side:
+                yield MapGap(
+                    self._place(name, file), start, end, f"files-{side}", "parse-error",
+                    "requests" if side == "call" else "route", tool=self._tool(file, side))
+            if not sides or any(c.language(file) is not None for c in self.callers):
+                yield MapGap(self._place(name, file), start, end, "files-calls", "parse-error", _CALLS)
         for name, files in self.unread.items():
             if name in self.failed:
                 continue
+            files = {path: why for path, why in files.items() if (name, path) not in located}
             told: set[str] = set()
             for side, kind in _KIND_OF_SIDE.items():
                 # A sensitive file is never opened, not even to cite it.
