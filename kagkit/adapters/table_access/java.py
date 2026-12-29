@@ -7,6 +7,7 @@ only when `repository` is declared as a repository of an entity whose `@Table` n
 from __future__ import annotations
 
 import functools
+import re
 from collections import Counter
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
@@ -162,7 +163,7 @@ class _Around:
 
 class JavaTableReader:
     name = "java-tables"
-    version = f"11+{grammar_version('tree-sitter-java')}+{SQL_VERSION}"
+    version = f"12+{grammar_version('tree-sitter-java')}+{SQL_VERSION}"
 
     def language(self, rel_path: str) -> str | None:
         if rel_path.endswith(".java"):
@@ -268,6 +269,65 @@ def _naming(files: dict[str, str]) -> str:
     return "snake" if boot else "without Spring Boot its naming rule is not known"
 
 
+class _Inferred(Access):
+    heuristic = True
+
+
+@dataclass(frozen=True)
+class _NamingGap(Unsure):
+    candidates: tuple[str, ...] = ()
+
+
+def _physical_rule(kind: JavaType, inherited: bool) -> tuple[str, str] | None:
+    """Read only straight-line transformations of the identifier parameter."""
+    methods = kind.named("toPhysicalTableName")
+    if not methods and inherited:
+        return "snake", ""
+    if len(methods) != 1:
+        return None
+    method = methods[0]
+    params = named(child(method, "parameters"))
+    body = child(method, "body")
+    if not params or child(params[0], "name") is None or body is None:
+        return None
+    name = text(child(params[0], "name"))
+    local: dict[str, str] = {}
+    for statement in named(body):
+        if statement.type == "local_variable_declaration":
+            variables = [v for v in named(statement) if v.type == "variable_declarator"]
+            if len(variables) != 1 or (value := child(variables[0], "value")) is None:
+                return None
+            local[text(child(variables[0], "name"))] = text(value)
+            continue
+        if statement.type != "return_statement" or not named(statement):
+            return None
+        expr = named(statement)[0]
+        if expr.type in ("method_invocation", "object_creation_expression"):
+            constructor = child(expr, "name") or child(expr, "type")
+            if constructor is not None and text(constructor) in ("Identifier", "toIdentifier", "getIdentifier"):
+                args = named(child(expr, "arguments"))
+                if not args:
+                    return None
+                expr = args[0]
+        raw = text(expr)
+        for key, val in reversed(local.items()):
+            if len(raw) > 2048:
+                return None
+            raw = re.sub(r"\b" + re.escape(key) + r"\b", lambda _: val, raw, count=1)
+        prefix = re.match(r'^"([A-Za-z0-9_]+)"\s*\+\s*', raw)
+        value_text = "".join(raw[prefix.end() if prefix else 0:].split())
+        start = name + ".getText()"
+        if inherited and value_text.startswith("super.toPhysicalTableName(" + name + ",") and value_text.endswith(").getText()"):
+            return "snake", prefix[1] if prefix else ""
+        for lower in (".toLowerCase()", ".toLowerCase(Locale.ROOT)", ".toLowerCase(Locale.ENGLISH)"):
+            if value_text == start + lower:
+                return "lower", prefix[1] if prefix else ""
+            if value_text in {start + f'.replaceAll("{pattern}","$1_$2")' + lower for pattern in (
+                "([a-z])([A-Z])", "([a-z0-9])([A-Z])", "([a-z\\\\d])([A-Z])")}:
+                return "letters" if "([a-z])" in value_text else "split", prefix[1] if prefix else ""
+    return None
+
+
 class _Source:
     def __init__(self, files: dict[str, str]) -> None:
         self.use = TableUse()
@@ -294,6 +354,9 @@ class _Source:
         self.connections = self._connections()
         self.deletes = JavaDeletes(self.types, self._constant)
         self.named: dict[str, NamedAt] = {}
+        self.inferred: dict[str, str] = {}
+        self.candidates: dict[str, tuple[str, ...]] = {}
+        self.rule = self._custom_rule(files)
         self.entities: dict[str, TableName | str] = {
             t.full_name: self._table_of(t) for t in self.types.all() if self._marked(t, t.node, _ENTITY | _ROW_TABLE)
         }
@@ -392,6 +455,19 @@ class _Source:
         names = {n for packages, n in self.connections if any(f"{package}.".startswith(f"{p}.") for p in packages)}
         return names.pop() if len(names) == 1 else ""
 
+    def _custom_rule(self, files: dict[str, str]) -> tuple[str, str] | None:
+        chosen = _chosen_strategies(files) - _NEUTRAL
+        found = []
+        for kind in self.types.all():
+            parents = {last(text(p)) for p in kind.parents()}
+            if parents & (_SNAKE | _AS_WRITTEN | {"PhysicalNamingStrategy"}) and (not chosen or last(kind.qualname) in chosen):
+                found.append((kind, bool(parents & _SNAKE)))
+        if found and len(chosen) <= 1:
+            self.naming = "the code sets its own naming strategy"
+            if len(found) == 1:
+                return _physical_rule(*found[0])
+        return None
+
     def _table_of(self, kind: JavaType) -> TableName | str:
         """The table an entity names, or why it is not known."""
         mark = self._marked(kind, kind.node, _JPA_TABLE)
@@ -404,13 +480,31 @@ class _Source:
         if value is not None and not name:
             return f"{kind.qualname} names its table with a variable"
         is_jpa = self._marked(kind, kind.node, _ENTITY) is not None
+        explicit = bool(name)
         if not name:
             entity = self._marked(kind, kind.node, _ENTITY)
             given = argument(entity, "name") if entity is not None else None
             name = self._constant(given, kind) if given is not None else last(kind.qualname)
-            if not is_jpa or not name or self.naming not in ("snake", "as written"):
+            explicit = given is not None
+            if not is_jpa or not name or self.naming.startswith("without Spring Boot"):
                 return f"{kind.qualname} names no table; {self.naming if is_jpa else 'its naming rule is not known'}"
         name = name.strip("`\"")
+        if is_jpa and self.naming not in ("snake", "as written") and not self.naming.startswith("without Spring Boot"):
+            if self.rule:
+                mode, prefix = self.rule
+                if mode in ("split", "letters"):
+                    pattern = "([a-z])([A-Z])" if mode == "letters" else "([a-z0-9])([A-Z])"
+                    name = re.sub(pattern, r"\1_\2", name)
+                name = prefix + (spring_physical(name) if mode == "snake" else name.lower())
+                self.inferred[kind.full_name] = "table name derived from a custom naming strategy"
+            elif explicit and re.fullmatch("[a-z0-9_]+", name):
+                self.inferred[kind.full_name] = "explicit entity table name; source configures a custom naming strategy"
+            else:
+                choices = tuple(dict.fromkeys((spring_physical(name) or name.lower(), name)))
+                self.candidates[kind.full_name] = choices
+                return f"{kind.qualname}: {self.naming}; candidates: {', '.join(choices)}"
+            if explicit and self.named[kind.full_name].by_default:
+                self.named[kind.full_name] = NamedAt(kind.file.path, *lines(self._marked(kind, kind.node, _ENTITY)))
         if is_jpa and self.naming == "snake" and not (name := spring_physical(name)):
             return f"{kind.qualname}: the default name differs between versions"
         if mark is None:
@@ -497,12 +591,17 @@ class _Source:
         if rel == DELETE:
             rel, word, why = self.deletes.of(entity, word, by_repository=by_repository, in_query=in_query)
         if isinstance(table, TableName) and base:
-            self.use.accesses.append(Access(spot, rel, table, base, self.named[entity], word if rel != READ else "", why))
+            access = _Inferred if entity in self.inferred else Access
+            why = "; ".join(filter(None, (why, self.inferred.get(entity))))
+            self.use.accesses.append(access(spot, rel, table, base, self.named[entity], word if rel != READ else "", why))
         elif entity in self.types.types and table is None and not self._is_entity_like(entity):
             return  # a document or another store: no table of a database
         else:
             reason = "one of several connections" if isinstance(table, TableName) else table or "the entity is not in this source"
-            self.use.unsure.append(Unsure(spot, rel, reason))
+            if entity in self.candidates:
+                self.use.unsure.append(_NamingGap(spot, rel, reason, candidates=self.candidates[entity]))
+            else:
+                self.use.unsure.append(Unsure(spot, rel, reason))
 
     def _is_entity_like(self, entity: str) -> bool:
         return self.types.get(entity) is None  # defined twice: which one is meant is not known
