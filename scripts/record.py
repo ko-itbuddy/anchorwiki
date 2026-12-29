@@ -32,7 +32,9 @@ import argparse
 import contextlib
 import io
 import json
+import re
 import sys
+from collections import Counter
 from pathlib import Path
 from dataclasses import dataclass, field
 from functools import partial
@@ -56,7 +58,7 @@ from kagkit.domain.keyword_choice import Limits  # noqa: E402
 from kagkit.domain.faults import in_words  # noqa: E402
 from kagkit.application.mask_uc import masked_said  # noqa: E402
 from kagkit.domain.model import JSON_COLUMNS, TABLE_SPECS, Change, DriftStatus, Rows, normalize_row, row_pk_tuple  # noqa: E402
-from kagkit.domain.node_id import new_id  # noqa: E402
+from kagkit.domain.node_id import new_id, source_of  # noqa: E402
 from kagkit.domain.removal import PURGED  # noqa: E402
 from kagkit.domain.repository import REPOSITORY, repository_in  # noqa: E402
 from kagkit.domain.row_hash import parse_row_key, row_key_for_row  # noqa: E402
@@ -68,6 +70,7 @@ from scripts._wiring import add_kb_option, closes_snapshots, load_kb_context, ma
 
 if TYPE_CHECKING:
     from kagkit.application.gateway import Batch
+    from kagkit.application.proof_uc import CitedCode
     from kagkit.ports.rows import Change as Unit
     from kagkit.ports.rows import Look
     from scripts._wiring import KBContext
@@ -291,7 +294,7 @@ def _unwritable(table: str, row: Any) -> str:
 
 
 # What a line of --file may hold beside its table and row, with the option of a single call that it stands for.
-_LINE_PARTS = {"evidence": list, "gap": str, "instead_of": list, "keywords": str, "new_keyword": dict,
+_LINE_PARTS = {"evidence": list, "gap": str, "name": str, "instead_of": list, "keywords": str, "new_keyword": dict,
                "say": str, "reason": str, "ask": str, "alone": str}
 _LINKING = ("say", "reason", "ask", "alone")
 
@@ -327,7 +330,8 @@ def _line(text: str) -> tuple[str, dict[str, Any], dict[str, Any]]:
     if problem := _unsayable(said, str(row.get("label") or "")):
         raise ValueError(problem)
     return table, row, {"places": places, "said": said, "options": {
-        "gap": given.get("gap", ""), "instead_of": numbers, "keywords": given.get("keywords", ""), "new_keyword": "" if new is None else json.dumps(new)}}
+        "gap": given.get("gap", ""), "name": given.get("name", ""), "instead_of": numbers,
+        "keywords": given.get("keywords", ""), "new_keyword": "" if new is None else json.dumps(new)}}
 
 
 def _unsayable(said: dict[str, str], label: str) -> str:
@@ -368,11 +372,12 @@ def _add(
     from kagkit.application.cite_uc import NotInDocument
 
     try:
-        cited = _cited_in(ctx, batch.rows, places)
+        cited = _cited_in(ctx, batch.rows, _gap_places(batch.rows, table, row, places, options))
     except NotInDocument:
         raise
     except (ValueError, KeyError, TypeError) as exc:
         raise _Refused(f"invalid --evidence: {mask_values(str(exc), words=True)}") from exc
+    row = dict(row)
     ready = _ready(ctx, batch.rows, table, row, cited, stored_pieces=stored_pieces, adapters=adapters, **options)
     older = _older(ctx, batch.rows, table, row, ready)
     done = batch.add(ctx.pack, ctx.check_rows, table, row, ready.evidence, gap_id=ready.gap, found=ready.found, also=ready.also)
@@ -556,6 +561,51 @@ def _many(kb: str, path: str) -> int:
     return _finish(ctx, [(normalize_row(table, row)["id"], o["said"]) for _, table, row, o in lines if table == "node"])
 
 
+def _gap_lines(text: str) -> tuple[list[Line], dict[int, str]]:
+    lines: list[Line] = []
+    refused: dict[int, str] = {}
+    if text.lstrip().startswith("["):
+        texts = enumerate((json.dumps(item) for item in json.loads(text)), 1)
+    else:
+        texts = enumerate(text.splitlines(), 1)
+    for number, item in texts:
+        if not item.strip():
+            continue
+        try:
+            table, row, options = _line(item)
+            if not options["options"]["gap"] or table not in ("node", "edge"):
+                raise ValueError("a gap answer needs gap and a node or edge row")
+            lines.append((number, table, row, options))
+        except ValueError as exc:
+            refused[number] = str(exc)
+    return lines, refused
+
+
+def _gap_summary(total: int, refused: dict[int, str]) -> None:
+    reasons = Counter((why.partition("\n")[0].partition(":")[0] or "invalid gap") for why in refused.values())
+    print(f"record gaps accepted={total - len(refused)} rejected={len(refused)}")
+    for reason, count in sorted(reasons.items()):
+        print(f"  {mask_values(reason, words=True)}: {count}")
+
+
+def _gaps_file(kb: str, path: str, dry_run: bool) -> int:
+    try:
+        lines, refused = _gap_lines(Path(path).read_text(encoding="utf-8-sig"))
+        ctx = load_kb_context(kb, sources="read") if lines else None
+        done = _round(ctx, lines, write=not dry_run and not refused, form="") if ctx else _Round()
+    except (ValueError, OSError, RuntimeError) as exc:
+        print(f"FAIL record gaps: {mask_values(str(exc), words=True)}", file=sys.stderr)
+        return 2
+    total = len(lines) + len(refused)
+    refused.update(done.refused)
+    _gap_summary(total, refused)
+    if dry_run:
+        return 0
+    for number, why in sorted(refused.items()):
+        print(f"FAIL record line {number}: {mask_values(why, words=True)}", file=sys.stderr)
+    return 1 if refused else _told(ctx, 0) if ctx else 0
+
+
 def _finish(ctx: KBContext, written: list[tuple[str, dict[str, str]]]) -> int:
     """A failed follow-up must not leave the search store behind the written rows."""
     try:
@@ -694,11 +744,14 @@ def _parser() -> argparse.ArgumentParser:
         description="Write a validated row through the gateway.",
         epilog=(__doc__ or "").partition("\n\n")[2], formatter_class=argparse.RawDescriptionHelpFormatter,
     )
-    parser.add_argument("table", help="Target table name; `none`: the call of --gap means none of its candidates; `show`: print --row; `relations`: those that join --between; `many`: the rows of --file")
+    parser.add_argument("table", nargs="?", help="Target table name; `none`: the call of --gap means none of its candidates; `show`: print --row; `relations`: those that join --between; `many`: the rows of --file")
     parser.add_argument("--between", nargs=2, default=None, metavar=("A", "B"), help="With relations: two items or types")
     parser.add_argument("--row", default="", metavar="ROW_KEY", help="With show: the stored row to print, as `edge:<src>|calls|<dst>`")
     parser.add_argument("--json", dest="row_json", default=None, help="Row data as JSON object")
     parser.add_argument("--file", default="", metavar="FILE", help="With many: one row on each line, see below")
+    parser.add_argument("--gaps-file", default="", metavar="FILE", help="Gap answers as a JSON array or one object per line, with table, row, gap and evidence")
+    parser.add_argument("--dry-run", action="store_true", help="With --gaps-file: validate and count answers without writing")
+    parser.add_argument("--name", default="", help="With --gap: new table name or HTTP method and route path, quoted on a cited code line")
     parser.add_argument(
         "--evidence",
         dest="places",
@@ -734,6 +787,14 @@ def _parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     parser = _parser()
     args = parser.parse_args(argv)
+    if args.gaps_file:
+        if args.table or args.file or args.gap or args.row_json or args.places or args.name:
+            parser.error("--gaps-file takes --kb and optionally --dry-run; put answers in the file")
+        return _gaps_file(args.kb, args.gaps_file, args.dry_run)
+    if args.dry_run or not args.table:
+        parser.error("--dry-run needs --gaps-file, otherwise specify a table")
+    if args.name and (not args.gap or args.table not in ("node", "edge")):
+        parser.error("--name needs --gap and a node or edge row")
     if (args.keywords or args.new_keyword) and args.table != "node":
         parser.error("--keywords and --new-keyword go with node")
     linked = bool(args.to or args.from_ or args.alone or args.say or args.ask or args.merge_into or args.replaces)
@@ -797,7 +858,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"FAIL record {mask_values(str(exc), words=True)}", file=sys.stderr)
         return 1
 
-    options = {"gap": args.gap, "instead_of": args.instead_of, "keywords": args.keywords, "new_keyword": args.new_keyword}
+    options = {"gap": args.gap, "name": args.name, "instead_of": args.instead_of, "keywords": args.keywords, "new_keyword": args.new_keyword}
     if linked:
         said = {"say": args.say, "reason": args.reason, "ask": args.ask, "alone": args.alone, "replaces": args.replaces}
         relations = [(rel, "", other) for rel, other in args.to] + [(rel, other, "") for rel, other in args.from_]
@@ -818,6 +879,99 @@ class _Ready:
     also: list[Change]  # links to keywords
     unproven: str  # why promote.py will refuse this binding
     before: str = ""  # what a stored row of this name said, as far as it is replaced
+
+
+_TABLE_NAME = re.compile(r"[\w$]+(?:\.[\w$]+)?")
+_TABLE_RELS = {"reads", "writes", "creates", "updates", "deletes"}
+
+
+def _new_gap_name(rows: Rows, table: str, row: dict[str, Any], name: str) -> str:
+    if name:
+        return name
+    if table == "edge" and row.get("rel") in (*_TABLE_RELS, "requests"):
+        dst = str(row.get("dst", ""))
+        if dst and rows.get("node", (dst,)) is None and not dst.startswith(("table.", "route.")):
+            return dst
+    if table == "node" and row.get("type") == "route" and rows.get("node", (row["id"],)) is None:
+        return str(attrs_of(normalize_row("node", row)).get("path") or "")
+    return ""
+
+
+def _gap_places(rows: Rows, table: str, row: dict[str, Any], places: list[str], options: dict[str, Any]) -> list[str]:
+    """A gap gives file:line shorthand its source."""
+    source = source_of(options.get("gap", ""))
+    if not source or not _new_gap_name(rows, table, row, options.get("name", "")):
+        return places
+    return [f"{source}:{place}" if re.fullmatch(r"[^:{}/][^:{\n]*:\d+", place) else place for place in places]
+
+
+def _literal_gap_evidence(
+    code: CitedCode, source: str, literal: str, cited: list[dict[str, Any]], *, table: bool,
+) -> dict[str, Any]:
+    boundary = r"[\w$]" if table else r"[\w./?=&%#-]"
+    match = re.compile(rf"(?<!{boundary}){re.escape(literal)}(?!{boundary})")
+    for item in cited:
+        if item["source"] != source:
+            continue
+        if any(lines.first == lines.last and match.search(text) for lines, text in code.read([item])):
+            return item
+    raise _Refused("name missing from cited line: cite one file:line in the gap source that literally contains the name")
+
+
+def _gap_target(
+    ctx: KBContext, rows: Rows, table: str, row: dict[str, Any], gap: str,
+    name: str, cited: list[dict[str, Any]],
+) -> list[Change]:
+    """Resolve a new name within the gap source and stage it with its own proof."""
+    from kagkit.application.db_kb_uc import ddl_setting
+    from kagkit.application.proof_uc import CitedCode
+    from kagkit.application.sources import resolve_source
+    from kagkit.domain.db_schema import TableName, table_id
+    from kagkit.domain.table_access import UNKNOWN, code_table_key
+
+    source = source_of(gap)
+    raw = rows.get("source", (source,))
+    if raw is None:
+        raise _Refused("gap source is not registered")
+    is_table = table == "edge" and row.get("rel") in _TABLE_RELS
+    if is_table:
+        if not _TABLE_NAME.fullmatch(name):
+            raise _Refused("invalid table name: use a table name or schema.table")
+        schema, _, label = name.rpartition(".")
+        setting = ddl_setting(resolve_source(raw, str(ctx.kb_dir), ctx.fs))
+        group = setting.group if setting and setting.shared else ""
+        default = setting.schema if setting else ""
+        ref = code_table_key(source, TableName(schema, label), group, default)
+        node_id = table_id(ref)
+        if group and rows.get("node", (node_id,)) and not rows.find("evidence", row_key=f"node:{node_id}", source=source):
+            ref = code_table_key(source, TableName(schema, label), schema=default)
+            node_id = table_id(ref)
+        kind, literal, attrs = "table", name, {"database": UNKNOWN, "schema": ref[1]}
+    elif (table == "edge" and row.get("rel") == "requests") or (table == "node" and row.get("type") == "route"):
+        gap_row = rows.get("node", (gap,))
+        gap_attrs = attrs_of(gap_row) if gap_row else {}
+        method, path = name.split(" ", 1) if " " in name else (
+            str(gap_attrs.get("method") or (attrs_of(normalize_row("node", row)).get("method") if table == "node" else "") or ""), name)
+        if not method.isalpha() or not path.startswith("/") or any(ch.isspace() for ch in path):
+            raise _Refused("invalid route name: use HTTP_METHOD /path")
+        method = method.upper()
+        kind, label, literal = "route", f"{method} {path}", path
+        attrs = {"method": method, "path": path}
+        node_id = new_id(kind, source, label)
+    else:
+        raise _Refused("new names are for table access and route gaps")
+    adapter = make_evidence_adapters(ctx.kb_dir)["code"]
+    proof = _literal_gap_evidence(CitedCode(ctx.fs, rows, ctx.pack, adapter, str(ctx.kb_dir)), source, literal, cited, table=is_table)
+    node = {"id": node_id, "type": kind, "label": label, "summary": "", "attrs_json": attrs,
+            "origin": "agent", "confidence": "heuristic"}
+    if table == "node":
+        row.update(node)
+        return []
+    row["dst"] = node_id
+    if rows.get("node", (node_id,)) is not None:
+        return []
+    item = {k: proof[k] for k in ("kind", "source", "locator_json", "anchor_json")}
+    return [Change("upsert", "node", node), Change("upsert", "evidence", {**item, "row_key": f"node:{node_id}", "seq": 1})]
 
 
 def _fills(ctx: KBContext, rows: Rows, table: str, row: dict[str, Any], cited: list[dict], gap: str) -> tuple[list[dict], list[Change], str]:
@@ -903,7 +1057,7 @@ def _read_first(ctx: KBContext, rows: Rows, row_data: dict[str, Any], cited: lis
 
 def _ready(
     ctx: KBContext, rows: Rows, table: str, row_data: dict[str, Any], cited: list[dict], *, gap: str, instead_of: list[int],
-    keywords: str, new_keyword: str, argv: list[str] | None = None, stored_pieces: Any = None, adapters: Any = None,
+    keywords: str, new_keyword: str, name: str = "", argv: list[str] | None = None, stored_pieces: Any = None, adapters: Any = None,
 ) -> _Ready:
     """The row checked against the originals and `rows`, the stored ones. Writes nothing; `_Refused` says why it may not be written."""
     from kagkit.application.evidence_gate_uc import stale_items
@@ -911,6 +1065,8 @@ def _ready(
 
     found: list[Change] = []
     unproven = ""
+    if name and not gap:
+        raise _Refused("--name needs --gap")
     if gap:
         if (now := named_row(ctx, gap, ("record.py", argv), rows=rows)) is None:
             raise _Refused(code=2)
@@ -921,7 +1077,10 @@ def _ready(
                 raise _Refused(problem)
             gap = ""
         else:
+            target = _new_gap_name(rows, table, row_data, name)
+            new_rows = _gap_target(ctx, rows, table, row_data, gap, target, cited) if target else []
             cited, found, unproven = _fills(ctx, rows, table, row_data, cited, gap)
+            found = [*found, *new_rows]
     elif table == "edge" and cited and row_data.get("rel") == "calls" and row_data.get("origin") == "agent":
         found = _of_a_call(ctx, rows, row_data, cited)
 
@@ -1013,6 +1172,9 @@ def _write(ctx: KBContext, table: str, row_data: dict[str, Any], places: list[st
               f"uv run scripts/add_source.py {quoted(name)} --address", file=sys.stderr)
         return 2
     try:
+        if options["gap"]:
+            with ctx.codec.look(str(ctx.dump_dir)) as seen:
+                places = _gap_places(seen.everything(), table, row_data, places, options)
         cited = _cited(ctx, places)
     except (ValueError, KeyError, TypeError) as exc:
         print(f"FAIL record invalid --evidence: {mask_values(str(exc), words=True)}", file=sys.stderr)

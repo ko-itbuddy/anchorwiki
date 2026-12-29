@@ -478,6 +478,15 @@ def _to_read_submodule(ctx: KBContext, rows: Rows, source: str, inner: str) -> s
                     f"uv run scripts/add_source.py {quoted(name)} {quoted(str(folder))} --kind code --kb {quoted(str(ctx.kb_dir))}, then run map.py again")
 
 
+def _tool_gap_hint(reason: str, kind: str) -> str:
+    script = "ddl.py" if kind in ("ddl", "db", "table") else "map.py"
+    if reason == "parse-error":
+        return f"Fix the syntax or parser configuration at the cited file, then rerun {script}."
+    if reason == "target-not-indexed":
+        return f"Index the target source and rerun {script}."
+    return f"Make the cited file or definition readable by its analyzer, then rerun {script}."
+
+
 def print_gaps(ctx: KBContext, reason: str | None, as_json: bool, gap_id: str | None = None) -> int:
     rows = _rows(ctx)
     if reason and reason not in ctx.pack.gap_reasons:
@@ -503,6 +512,7 @@ def print_gaps(ctx: KBContext, reason: str | None, as_json: bool, gap_id: str | 
         at = places[0] if places else "?"
         closer = ctx.pack.gap_reasons.get(attrs["reason"], "tool")
         gaps.append({"id": node["id"], "at": at, "places": places, "closed_by": closer, **attrs,
+                     **({"tool_only": True, "hint": _tool_gap_hint(attrs["reason"], attrs["kind"])} if closer == "tool" else {}),
                      **({"to_read_it": _to_read_submodule(ctx, rows, str(proof["source"]), attrs["raw"])} if proof and attrs.get("kind") == SUBMODULE else {}),
                      **({"answered_before": told_before} if (told_before := earlier(node["id"])) else {})})
     if gap_id is not None and not gaps:
@@ -523,8 +533,11 @@ def print_gaps(ctx: KBContext, reason: str | None, as_json: bool, gap_id: str | 
             print(f"    {told(one_line(place))}")
         if g.get("answered_before"):
             print(f"    answered before: {told(one_line(', '.join(g['answered_before'])))}, which does not fit what is asked now")
-        print(f"    --gap {quoted(g['id'])}{in_powershell(g['id'])}")
-        if g.get("to_read_it"):
+        if g.get("tool_only"):
+            print(f"    tool-only: {g.get('to_read_it') or g['hint']}")
+        else:
+            print(f"    --gap {quoted(g['id'])}{in_powershell(g['id'])}")
+        if g.get("to_read_it") and not g.get("tool_only"):
             print(f"    {g['to_read_it']}")
     return 0
 
