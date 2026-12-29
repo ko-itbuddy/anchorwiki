@@ -459,7 +459,7 @@ class _Reading:
             return
         handler = self._handler(given[-1])
         if handler is None:
-            self._gap("handler_unresolved", call, verb, paths[0])
+            self._gap("handler_unresolved", call, verb, paths[0], text(_unwrap(given[-1].node)))
             return
         name = handler.name
         before, elsewhere = self._before(call, given[1:])
@@ -485,6 +485,9 @@ class _Reading:
         found: list[Before] = []
         elsewhere = []
         for one in flat[:-1]:
+            if _unwrap(one.node).type == "call_expression":
+                found.append(Before(text(_unwrap(one.node))))
+                continue
             if _unwrap(one.node).type not in ("identifier", "member_expression"):
                 continue  # written here, or made by a call
             function = self._handler(one)

@@ -139,7 +139,7 @@ class Ref:
 
 @dataclass(frozen=True)
 class Symbol:
-    kind: str  # var | func | class | param | value | import
+    kind: str  # var | func | class | namespace | param | value | import
     ref: Ref | None = None  # declarator value, function, class or parameter
     index: int = 0
     source: str = ""  # import specifier
@@ -334,6 +334,10 @@ class Project:
                 else:
                     ref = scope.at(value) if value is not None else None
                     found[text(target)] = Symbol("var", ref, owner=scope)
+        elif kind in ("internal_module", "module"):
+            target, body = child(node, "name"), child(node, "body")
+            if target is not None and target.type == "identifier" and body is not None:
+                found[text(target)] = Symbol("namespace", scope.at(body))
         elif kind in ("function_declaration", "generator_function_declaration", *_CLASSES):
             if (target := child(node, "name")) is not None:
                 found[text(target)] = Symbol("class" if "class" in kind else "func", scope.at(node))
@@ -491,8 +495,18 @@ class Project:
         if name is None or holder.type != "identifier":
             return None
         module = self.lookup(text(holder), access)
-        if module is None or module.kind != "import" or module.name != "*":
+        if module is None:
             return None
+        if module.kind != "import" or module.name != "*":
+            space = self.follow(module, access, 0)
+            if space.kind != "namespace" or space.ref is None:
+                return None
+            exports: dict[str, object] = {}
+            for statement in named(space.ref.node):
+                if statement.type == "export_statement":
+                    self._export(exports, space.ref, statement)
+            local = exports.get(text(name))
+            return self.table(space.ref).get(local) if isinstance(local, str) else None
         found = self.follow(replace(module, name=text(name)), access, 0)
         return found if found.kind != "import" else None
 
@@ -1199,7 +1213,7 @@ def enclosing_function(call: Ref) -> tuple[str, Lines]:
     while node is not None:
         label, value = None, node
         made = wrapped(node, names_around(node)) if _may_wrap(node) else None
-        if node.type in ("function_declaration", "class_declaration", "method_definition"):
+        if node.type in ("function_declaration", "class_declaration", "method_definition", "internal_module", "module"):
             label = child(node, "name")
         elif node.type == "variable_declarator":
             value = child(node, "value")
