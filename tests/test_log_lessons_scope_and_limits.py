@@ -74,4 +74,3 @@ class ShownReset(unittest.TestCase):
                 reset_shown()
             self.assertFalse(shown.exists())
             self.assertEqual(kept.read_text(encoding="utf-8"), "keep\n")
-

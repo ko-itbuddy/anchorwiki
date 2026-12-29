@@ -52,6 +52,7 @@ import contextlib
 import json
 import os
 import sys
+import time
 from collections import Counter
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import asdict, replace
@@ -659,6 +660,7 @@ def draw_into_kb(
             source_bindings=ctx.cfg.source_bindings,
             callers=make_callers(servers), full=full, dry_run=dry_run,
             readings=readings, leave=leave, scan=ImportScan(), program=find_noir(),
+            timer=time.monotonic,
         )
     finally:
         if servers is not None:
@@ -796,7 +798,7 @@ def main(argv: list[str] | None = None) -> int:
     servers = make_servers(args.servers)
     try:
         found = build_route_map(readable, LocalSourceTree(), make_readers(servers), config, servers, scan=ImportScan(),
-                                program=find_noir())
+                                program=find_noir(), timer=time.monotonic)
     finally:
         if servers is not None:
             servers.close()

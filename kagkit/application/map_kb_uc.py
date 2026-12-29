@@ -8,7 +8,6 @@ server is missing, failed or was not asked), keeps its stored rows and gets no n
 from __future__ import annotations
 
 import hashlib
-import time
 from collections import Counter
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from contextlib import suppress
@@ -878,6 +877,7 @@ def draw_map(
     scan: LibraryScan | None = None,
     program: RouteProgram | None = None,
     source_bindings: Mapping[str, Mapping[str, Binding]] | None = None,
+    timer: Callable[[], float] | None = None,
 ) -> DrawOutcome:
     """Read the sources and store their map. What is stored already and would come out the same is
     not read again: a source's calls, and everything when no source of the run changed (`full` reads all).
@@ -903,6 +903,7 @@ def draw_map(
         callers, set(trees) - kept,
         Shelf(readings, pinned or {}, full) if readings is not None and servers is not None else None,
         scan, plan.submodules, program, routes_before(rows_of_program(rows, {n: vcs.list_files(*plan.sources[n]) for n in trees})),
+        timer=timer,
     )
     if program and any(read.problem for read in found.programs.values()):  # the next run is to ask it again
         without = _inputs(plan, trees, readers, callers, pinned or {}, pack, scan)
@@ -913,11 +914,11 @@ def draw_map(
         return DrawOutcome(MapOutcome(ok=False, errors=(error,)), drawn.failed, found, drawn.calls)
     if not drawn.map.indexes:
         return DrawOutcome(MapOutcome(ok=False), drawn.failed, found)
-    write_started = time.monotonic()
+    write_started = timer() if timer is not None else 0.0
     written = write_map(
         fs, codec, pack, check_rows, vcs, adapter, drawn.map, kb_dir=kb_dir, dump_dir=dump_dir, dry_run=dry_run
     )
-    write_s = round(max(0.0, time.monotonic() - write_started), 3)
+    write_s = round(max(0.0, timer() - write_started), 3) if timer is not None else 0.0
     timings = {name: {**parts, "write": write_s} for name, parts in found.timings.items()}
     gaps_by_source = dict(sorted(Counter(g.at.source for g in drawn.map.gaps).items()))
     if written.ok and not written.refused and not dry_run:
