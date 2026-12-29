@@ -8,12 +8,12 @@ from kagkit.adapters.call_graph.receivers import (
     DEPTH, EXTERNAL, LOOSE, OUT, Classes, ClassInfo, Origin, Receivers, Verdict, around, call_at,
     has_type_parameter, inside, outside,
 )
-from kagkit.adapters.call_graph.sites import Site
+from kagkit.adapters.call_graph.sites import Definition, Site
 from kagkit.adapters.route_map.syntax import Node, named, text, walk
 from kagkit.adapters.route_map.syntax import field as child
 
 _CLASSES = ("class_declaration", "interface_declaration", "record_declaration", "enum_declaration")
-_CALLS = ("method_invocation", "object_creation_expression")
+_CALLS = ("method_invocation", "object_creation_expression", "method_reference")
 _LITERALS = ("string_literal", "class_literal", "decimal_integer_literal", "character_literal", "true", "false", "null_literal")
 
 
@@ -23,6 +23,15 @@ def _simple(node: Node) -> Node | None:
         parts = [n for n in named(node) if n.type != "type_arguments" and "annotation" not in n.type]
         node = parts[0] if parts and node.type == "generic_type" else parts[-1] if parts else None
     return node
+
+
+def _arity(method: Node, count: int) -> bool:
+    params = [p for p in named(child(method, "parameters")) if p.type in ("formal_parameter", "spread_parameter")]
+    return count == len(params) or bool(params and params[-1].type == "spread_parameter" and count >= len(params) - 1)
+
+
+def _arguments(call: Node) -> list[Node]:
+    return [n for n in named(child(call, "arguments")) if n.type not in ("line_comment", "block_comment")]
 
 
 class JavaReceivers(Receivers):
@@ -93,12 +102,21 @@ class JavaReceivers(Receivers):
         if call is None:
             return None
         if site.form == "new":
+            if site.method_reference:
+                found = self._type_named(file, site.name)
+                if found is None or not found.names:
+                    return None
+                constructors = []
+                for info in self.classes.by_name[site.name]:
+                    constructor = (info.file, f"{info.qualname}.{site.name}")
+                    constructors.append(constructor if constructor in self.members else (info.file, info.qualname))
+                return Verdict(among=tuple(constructors))
             made = child(call, "type")
             found = self._typed(file, made)
             if found is None or not found.names:
                 return EXTERNAL if found is not None else None
             return Verdict(among=tuple(sorted((c.file, c.qualname) for n in found.names for c in self.classes.by_name[n])))
-        holder = child(call, "object")
+        holder = named(call)[0] if site.method_reference else child(call, "object")
         if holder is None:
             if site.name in (static := self._imports(file)[1]):
                 owner = static[site.name].split(".")[-2]
@@ -219,6 +237,61 @@ class JavaReceivers(Receivers):
     def _field(self, owner: Origin, name: str, depth: int) -> Origin | None:
         found = [f for n in owner.names if (f := self._field_type(n, name)) is not None]
         return self._typed(*found[0]) if len(found) == 1 else None
+
+    def uncertain_overloads(
+        self, file: str, site: Site, target_file: str, siblings: list[Definition],
+    ) -> list[tuple[str, str]]:
+        """Only a choice among arity-compatible methods needs argument evidence."""
+        call = call_at(self.tree(file), site, _CALLS)
+        if call is None or call.type != "method_invocation":
+            return []
+        args = _arguments(call)
+        root: Node = self.tree(target_file)
+        choices = []
+        for item in siblings:
+            pos = (item.row, item.column)
+            label = root.descendant_for_point_range(pos, pos)
+            method = label.parent if label is not None else None
+            if method is not None and method.type == "method_declaration" and _arity(method, len(args)):
+                choices.append((target_file, item.symbol.qualname))
+        if len(choices) < 2 or all(self._known(file, arg, 0) for arg in args):
+            return []
+        return choices
+
+    def _known(self, file: str, node: Node, depth: int) -> bool:
+        if depth > DEPTH:
+            return False
+        kind = node.type
+        if kind in ("string_literal", "character_literal", "true", "false", "this"):
+            return True
+        if kind.endswith(("_integer_literal", "_floating_point_literal")):
+            return True
+        if kind in ("parenthesized_expression", "unary_expression"):
+            return self._known(file, named(node)[-1], depth + 1)
+        if kind in ("cast_expression", "object_creation_expression", "array_creation_expression"):
+            return child(node, "type") is not None
+        if kind == "identifier":
+            for typed, value in self._declared(node, text(node)):
+                if typed is not None and text(typed) != "var":
+                    return True
+                return value is not None and self._known(file, value, depth + 1)
+            return any(self._field_type(owner, text(node)) is not None for owner in self._enclosing(node))
+        if kind not in ("field_access", "method_invocation"):
+            return False
+        holder = child(node, "object")
+        origin = self._origin(file, holder, depth + 1) if holder is not None else None
+        owners = self._enclosing(node)[:1] if holder is None else list(origin.names) if origin else []
+        if kind == "field_access":
+            return any(self._field_type(owner, text(child(node, "field"))) is not None for owner in owners)
+        # A generated accessor and an external method have no declared return type here.
+        name, count = text(child(node, "name")), len(_arguments(node))
+        returns = {
+            text(child(part, "type"))
+            for info in self.classes.family(owners)
+            for part in named(child(info.node, "body") or info.node)
+            if part.type == "method_declaration" and text(child(part, "name")) == name and _arity(part, count)
+        }
+        return len(returns) == 1
 
     def _result(self, file: str, call: Node, depth: int) -> Origin | None:
         """The type a call returns."""

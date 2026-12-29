@@ -56,16 +56,49 @@ def require_parsers() -> None:
         raise MissingParsers(f"parsers are not installed ({error.name}); run with `uv run --extra map`") from error
 
 
+def _missing_tag_bang(node: Node) -> bool:
+    # The TS grammars insert a non-null assertion between an object type and a template.
+    parent = node.parent
+    if node.type != "!" or parent is None or parent.type != "non_null_expression" or parent.child_count != 2:
+        return False
+    if not any(c != node and c.type == "instantiation_expression" for c in parent.children):
+        return False
+    call = parent.parent
+    if call is None or call.type != "call_expression" or call.child_by_field_name("function") != parent:
+        return False
+    args = call.child_by_field_name("arguments")
+    return args is not None and args.type == "template_string"
+
+
+def has_syntax_error(grammar: str, root: Node) -> bool:
+    if not root.has_error:
+        return False
+    if grammar not in ("tsx", "typescript"):
+        return True
+    found = False
+    stack = [root]
+    while stack:
+        node = stack.pop()
+        if node.is_error:
+            return True
+        if node.is_missing:
+            if not _missing_tag_bang(node):
+                return True
+            found = True
+        stack.extend(c for c in node.children if c.has_error or c.is_missing or c.is_error)
+    return not found
+
+
 def parse(grammar: str, text: str) -> Node:
     """Root node; a file with any syntax error is not read at all."""
     root = _parser(grammar).parse(text.encode("utf-8")).root_node
-    if root.has_error:
+    if has_syntax_error(grammar, root):
         raise ParseFailed("syntax error")
     return root
 
 
 def parse_loosely(grammar: str, data: bytes) -> Node:
-    """Root node, errors and all: `has_error` says whether the text was read whole."""
+    """Root node, errors and all: `has_syntax_error` says whether the text was read whole."""
     return _parser(grammar).parse(data).root_node
 
 

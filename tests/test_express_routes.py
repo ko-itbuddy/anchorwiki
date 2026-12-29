@@ -43,6 +43,37 @@ WANTED = {"GET /api/orders/{} show", "POST /api/orders create"}
 
 @NEEDS_PARSERS
 class TestExpressRoutes(unittest.TestCase):
+    def test_namespace_handlers_follow_the_import(self) -> None:
+        for keyword in ("namespace", "module"):
+            handlers = f"export {keyword} OrdersHandler {{\n" \
+                       "export const list = (req, res) => {};\nexport function create(req, res) {}\n}"
+            files = {
+                "app.ts": """import express from 'express';
+import { OrdersHandler } from './orders.handler';
+const app = express();
+app.get('/orders', OrdersHandler.list);
+app.post('/orders', upload.single('file'), OrdersHandler.create);
+""",
+                "orders.handler.ts": handlers,
+                "other.ts": handlers,
+            }
+            result = ExpressRouteReader().read("api", files, MapConfig())
+            self.assertEqual(result.gaps, [])
+            self.assertEqual({(r.handler, r.handler_file) for r in result.routes},
+                             {("OrdersHandler.list", "orders.handler.ts"), ("OrdersHandler.create", "orders.handler.ts")})
+            post, = [r for r in result.routes if r.verb == "POST"]
+            self.assertEqual([b.name for b in post.before], ["upload.single('file')"])
+
+    def test_missing_namespace_handler_keeps_name(self) -> None:
+        files = {"app.ts": """import express from 'express';
+import { OrdersHandler } from './orders.handler';
+const app = express();
+app.get('/orders', (OrdersHandler.list));
+""", "orders.handler.ts": "export namespace OrdersHandler { const list = () => {}; }"}
+        result = ExpressRouteReader().read("api", files, MapConfig())
+        self.assertEqual(result.routes, [])
+        self.assertEqual([(g.reason, g.detail) for g in result.gaps], [("handler_unresolved", "OrdersHandler.list")])
+
     def read(self, config: MapConfig | None = None, **files: str):
         given = {name.replace("__", "/") + ".js": source for name, source in files.items()}
         return ExpressRouteReader().read("api", given, config or MapConfig())
