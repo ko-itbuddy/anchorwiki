@@ -107,7 +107,7 @@ class NodesByKey(Mapping[str, Mapping[str, Any]]):
 def groups_of(args: argparse.Namespace, ctx: KBContext, view: CheckedView) -> GroupList:
     """What `--group-of` lists."""
     if args.limit is not None and not 1 <= args.limit <= ctx.pack.max_rows:
-        raise FilterError(f"--limit goes from 1 to {ctx.pack.max_rows}, the row budget of the pack")
+        raise FilterError(f"--limit goes from 1 to {ctx.pack.max_rows}, the row budget of the pack; use --after <next> for the next page")
     order: list[str] = []
     if view.groups:
         inside = view.groups.of(args.group_of) or [g for g in (view.groups.named(args.group_of),) if g]
@@ -177,7 +177,7 @@ def wants_wide(args: argparse.Namespace, ctx: KBContext) -> bool:
     if args.global_sql is not None and not args.wide:
         raise FilterError("--global-sql goes with --global")
     if args.limit is not None and not 1 <= args.limit <= ctx.pack.max_rows:
-        raise FilterError(f"--limit goes from 1 to {ctx.pack.max_rows}, the row budget of the pack")
+        raise FilterError(f"--limit goes from 1 to {ctx.pack.max_rows}, the row budget of the pack; use --after <next> for the next page")
     return True
 
 

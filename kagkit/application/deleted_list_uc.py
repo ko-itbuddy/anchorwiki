@@ -37,7 +37,7 @@ def page_of_deleted(
 ) -> DeletedList:
     """`gone` comes with the latest first. `given`: `since` and `until` -> what was written."""
     if limit is not None and not 1 <= limit <= most:
-        raise FilterError(f"--limit goes from 1 to {most}, the row budget of the pack")
+        raise FilterError(f"--limit goes from 1 to {most}, the row budget of the pack; use --after <next> for the next page")
     asked, bounds = [], []
     for way, text in given.items():
         if text is not None:
