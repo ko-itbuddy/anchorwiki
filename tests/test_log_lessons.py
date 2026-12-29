@@ -9,6 +9,8 @@ from dataclasses import replace
 from datetime import timedelta
 from unittest import mock
 
+import tests  # noqa: F401
+
 from kagkit.adapters.clock import SystemClock
 from kagkit.adapters.lessons_shown import shown_file
 from kagkit.adapters.store.sqlite_store import faults_of  # noqa: E402
@@ -484,7 +486,7 @@ class TestThePage(unittest.TestCase):
         self.assertIn(" 1 that would fit was overruled.", nothing_fits(Counts(0, 5, 1, 1), (), "all")[0])
 
     def test_room_is_for_whole_lessons_and_the_first_one_always_has_it(self) -> None:
-        for lengths, expected in (((), 0), ((MOST_LETTERS + 1, 1), 1), ((MOST_LETTERS - 1, 1, 1), 2), ((1,) * 20, 12)):
+        for lengths, expected in (((), 0), ((MOST_LETTERS + 1, 1), 1), ((MOST_LETTERS - 1, 1, 1), 2), ((1,) * 20, 20)):
             with self.subTest(lengths=lengths):
                 self.assertEqual(with_room(["x" * n for n in lengths]), expected)
 

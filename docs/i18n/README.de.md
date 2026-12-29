@@ -10,7 +10,7 @@ KI-Agenten vergessen nach jedem Reset oder Compaction die Entscheidungen von ges
 
 ## In 60 Sekunden starten — Auto-Installation, Update & saubere Deinstallation (Claude Code · Codex · Antigravity)
 
-Ein Befehl installiert `anc` und erkennt automatisch initialisierte **Claude Code (`claude`), Codex CLI (`codex`) und Antigravity (`agy`)** auf deinem Rechner — inklusive aller **14 Skills, 5 Hooks, Subagenten und Anweisungen** (in Codex einmal unter `/hooks` freigeben und jedes KI-Tool neu starten).
+Ein Befehl installiert `anc` und erkennt automatisch initialisierte **Claude Code (`claude`), Codex CLI (`codex`) und Antigravity (`agy`)** auf deinem Rechner — inklusive aller **15 Skills, 5 Hooks, Subagenten und Anweisungen** (in Codex einmal unter `/hooks` freigeben und jedes KI-Tool neu starten).
 
 ```sh
 # macOS & Linux (CLI + Plugins, Skills & Hooks für Claude Code, Codex und Antigravity)

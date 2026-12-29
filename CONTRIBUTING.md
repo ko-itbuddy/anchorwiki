@@ -8,7 +8,7 @@
 
 **고치다가 막히면** [기여할 때 도움이 되는 팁](docs/tips-for-contributors.md)에서 지금 하는 일에 맞는 제목만 읽어 보세요. 테스트, 인자 바꾸기, 새 옵션, 속도 같은 상황별로 있습니다.
 
-새 클론에서 `uv run scripts/project.py`를 실행하면 공용 스킬 14개와 `contribute`를 로컬에 설치합니다. 관리자 스킬 6개도 쓰려면 `uv run scripts/project.py --maintainer`를 실행하세요. 기본 명령을 다시 실행하면 수정하지 않은 관리자 스킬 사본을 지웁니다. Git은 로컬 스킬을 추적하지 않습니다.
+새 클론에서 `uv run scripts/project.py`를 실행하면 공용 스킬 15개와 `contribute`를 로컬에 설치합니다. 관리자 스킬 6개도 쓰려면 `uv run scripts/project.py --maintainer`를 실행하세요. 기본 명령을 다시 실행하면 수정하지 않은 관리자 스킬 사본을 지웁니다. Git은 로컬 스킬을 추적하지 않습니다.
 
 ## 환영하는 기여 분야
 - **새 도메인 팩 (`packs/<이름>/`)**: 법률, 의료, 연구 논문, 게임 기획, 인프라 운영 등

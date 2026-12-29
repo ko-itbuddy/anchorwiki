@@ -1,6 +1,6 @@
 # How Hooks & Skills Work — Practical Prompt Guide
 
-When you install the AnchorWiki plugin in Claude Code, Codex CLI, Antigravity, or Gemini CLI, **14 skills** and **5 automatic hooks** wire into your agent automatically. This guide explains what runs behind the scenes and how to prompt AnchorWiki for accurate answers with minimal tokens.
+When you install the AnchorWiki plugin in Claude Code, Codex CLI, Antigravity, or Gemini CLI, **15 skills** and **5 automatic hooks** wire into your agent automatically. This guide explains what runs behind the scenes and how to prompt AnchorWiki for accurate answers with minimal tokens.
 
 ## 1. What Runs Automatically After Installing the Plugin
 
@@ -24,7 +24,7 @@ flowchart LR
 
 > **Why hooks matter:** You do not have to paste "never edit SQL dumps directly" or "check lessons first" into every prompt. Hooks handle the guardrails and routing so you can focus on questions and decisions.
 
-## 2. The 14 Installed Skills (Triggered by Everyday Language)
+## 2. The 15 Installed Skills (Triggered by Everyday Language)
 
 | Area | Skill | Everyday phrases that trigger it |
 |---|---|---|
