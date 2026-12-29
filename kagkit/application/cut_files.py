@@ -27,7 +27,7 @@ from kagkit.domain.doc_formats import extension_of, is_extra_doc
 from kagkit.domain.documents import DOCUMENT, FILE_HASH
 from kagkit.domain.left_out import CODE_ENDINGS
 from kagkit.domain.lesson_files import LESSONS, read_lessons
-from kagkit.domain.model import Anchor, Locator, Rows, Source, canonical_json, unsafe_relpath
+from kagkit.domain.model import Anchor, Drift, DriftStatus, Locator, Rows, Source, canonical_json, unsafe_relpath
 from kagkit.domain.not_seen import FILE_GONE, FOLDER_CLOSED, NAME_OF_ANOTHER_PLACE, SOURCES_SHOWN, ClosedByName, closed_name, why_unreadable
 from kagkit.domain.now_reading import one_by_one
 from kagkit.domain.pack_schema import ChunkerRule, Pack
@@ -135,7 +135,7 @@ class StoredPieces:
         return [dict(c) for c in pieces] if whole else []
 
     def personal(self, source: str, document: str, text: str) -> list[tuple[str, str, int, str]]:
-        stored = self.of(source, document)
+        stored = self.of(source, document) if document else []
         if not stored and document:
             if (source, document) in self.settings.allowed or not find_personal(text, self.settings.patterns):
                 return []
@@ -155,7 +155,12 @@ class StoredPieces:
             for c in self.rows.table("chunk"))
 
 
-def personal_document(loc: Locator, anc: Anchor, settings: Settings) -> str:
+def personal_document(
+    loc: Locator, anc: Anchor, settings: Settings, src: Source | None = None, *, adapter: EvidenceAdapter | None = None,
+) -> str:
+    if src is not None and loc.kind in ("law", "design", "paper") and callable(ask := getattr(adapter, "document_of", None)):
+        if file := ask(src, loc, anc):
+            return str(file)
     if loc.kind == "paper" and not (loc.data.get("doc_id") or loc.data.get("path")) and anc.data.get("file"):
         return str(anc.data["file"])
     doc = document_of(loc.data)
@@ -166,16 +171,36 @@ def personal_document(loc: Locator, anc: Anchor, settings: Settings) -> str:
 
 def original_notice(
     src: Source, loc: Locator, anc: Anchor, full: str, text: str, settings: Settings,
-    check: Callable[[str, str, str], list[tuple[str, str, int, str]]],
+    check: Callable[[str, str, str], list[tuple[str, str, int, str]]], *, adapter: EvidenceAdapter | None = None,
 ) -> str:
     """Use the same document and line numbers for a view, a live excerpt and a review."""
-    doc = personal_document(loc, anc, settings)
+    doc = personal_document(loc, anc, settings, src, adapter=adapter)
     if loc.kind in ("code", "kb") or ("url" not in loc.data and doc and is_code_path(doc)):
         return ""
     found = check(src.name, doc, text if loc.kind == LESSONS else (full or text))
     if loc.kind == LESSONS:
         found = [(s, d, int(loc.data.get("line", 1)) + ln - 1, k) for s, d, ln, k in found]
     return personal_notice(found, patterns=settings.patterns)
+
+
+def screened_drift(
+    adapter_name: str, adapter: EvidenceAdapter, src: Source, loc: Locator, anc: Anchor, drift: Drift,
+    stored_pieces: StoredPieces, *, detail_with_notice: bool = False,
+) -> tuple[Drift, str]:
+    """A move to different content needs the same check as a changed original before it can be cited again."""
+    if (drift.status != DriftStatus.MOVED or adapter_name in ("code", "kb")
+            or not drift.new_anchor or drift.new_anchor.data.get("sha256") == anc.data.get("sha256")):
+        return drift, ""
+    moved = drift.new_locator or loc
+    try:
+        full, current = adapter.read_full(src, moved, anc.file_alone())
+    except (OSError, RuntimeError, KeyError, ValueError) as exc:
+        return Drift(status=DriftStatus.CHANGED, detail=str(exc)), ""
+    notice = original_notice(src, moved, drift.new_anchor, full, current, stored_pieces.settings, stored_pieces.personal, adapter=adapter)
+    if not current or notice:
+        detail = f"{drift.detail} ({notice})" if detail_with_notice and notice else drift.detail
+        return Drift(status=DriftStatus.CHANGED, detail=detail), notice
+    return drift, ""
 
 
 def cut_snapshots(cutting: Cutting, stored: StoredPieces, src: Source, fs: WorkspaceFS, kb_dir: str) -> None:

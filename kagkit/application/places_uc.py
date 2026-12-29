@@ -66,9 +66,18 @@ def look_up(
 def _shown_place(place: str, patterns: tuple[tuple[str, str], ...]) -> str:
     if not (match := _PLACE.fullmatch(place.strip())):
         return "<path not shown>" if find_personal(place, patterns) else place
-    if not find_personal(match["path"], patterns):
+    source, path = match["source"], match["path"]
+    if find_personal(source, patterns):
+        source = "<source not shown>"
+    if find_personal(path, patterns):
+        path = "<path not shown>"
+    if (source, path) == (match["source"], match["path"]):
         return place
-    return f"{match['source']}:<path not shown>:{match['line']}-{match['end'] or match['line']}"
+    return f"{source}:{path}:{match['line']}-{match['end'] or match['line']}"
+
+
+def _closed_why(part: str, patterns: tuple[tuple[str, str], ...]) -> str:
+    return closed_because("<path not shown>" if find_personal(part, patterns) else part)
 
 
 def _one(
@@ -92,11 +101,13 @@ def _one(
     if path not in there:  # also a path that leads out of the source
         return Dropped(place, "the original has no such file; it may stand only in the folder on this computer")
     if part := named(path):  # nobody reviewed this place: a word in the name is enough here, also for code
-        return Dropped(place, closed_because(part))
+        return Dropped(place, _closed_why(part, patterns))
     try:
         raw_file = vcs.show(src, head, path).replace("\r\n", "\n")
         lines, seen = raw_file.splitlines(), in_folder(name, path)
-    except (UnicodeDecodeError, ClosedByName) as exc:
+    except ClosedByName as exc:
+        return Dropped(place, _closed_why(exc.part, patterns))
+    except UnicodeDecodeError as exc:
         return Dropped(place, why_unreadable(exc))
     if seen is not None:
         seen = seen.replace("\r\n", "\n")

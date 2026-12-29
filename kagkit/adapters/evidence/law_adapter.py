@@ -136,7 +136,7 @@ class LawEvidenceAdapter:
         family.sort(key=lambda e: (e["effective_from"], e["version"], e["file"]))
         return family
 
-    def read_full(self, src: Source, loc: Locator, anc: Anchor) -> tuple[str, str]:
+    def _article(self, src: Source, loc: Locator, anc: Anchor) -> dict[str, Any]:
         act = str(loc.data.get("act", ""))
         art = str(loc.data.get("article", ""))
         eff = str(anc.data.get("effective_from", loc.data.get("effective_from", "")))
@@ -148,14 +148,26 @@ class LawEvidenceAdapter:
                     continue
                 if ver and e["version"] != ver:
                     continue
-                return e["full_text"], e["text"]
+                return e
         family = self._family_entries(entries, act, art)
         for e in family:
             if eff and e["effective_from"] == eff:
-                return e["full_text"], e["text"]
+                return e
         if family:
-            return family[-1]["full_text"], family[-1]["text"]
+            return family[-1]
         raise FileNotFoundError(f"article not found: {act} {art} ({eff})")
+
+    def document_of(self, src: Source, loc: Locator, anc: Anchor) -> str:
+        if file := str(loc.data.get("file") or anc.data.get("file") or ""):
+            return file
+        try:
+            return str(self._article(src, loc, anc)["file"])
+        except (OSError, ValueError):
+            return ""
+
+    def read_full(self, src: Source, loc: Locator, anc: Anchor) -> tuple[str, str]:
+        entry = self._article(src, loc, anc)
+        return entry["full_text"], entry["text"]
 
     def read(self, src: Source, loc: Locator, anc: Anchor) -> str:
         _, snippet = self.read_full(src, loc, anc)

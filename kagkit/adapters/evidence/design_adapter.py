@@ -170,6 +170,14 @@ class DesignEvidenceAdapter:
             f"figma={target_fk}/{target_nid} page_id={target_pid!r} ticket_key={target_tkey!r}"
         )
 
+    def document_of(self, src: Source, loc: Locator, anc: Anchor) -> str:
+        if file := str(loc.data.get("file") or anc.data.get("file") or ""):
+            return file
+        try:
+            return self._resolve_unit(src, loc)[0]
+        except (OSError, ValueError):
+            return ""
+
     def read_full(self, src: Source, loc: Locator, anc: Anchor) -> tuple[str, str]:
         _, spec, raw = self._resolve_unit(src, loc)
         return raw, _unit_snippet(spec)

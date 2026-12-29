@@ -345,6 +345,94 @@ class UpdateAndSyncTest(KnowledgeBase):
         self.assertNotIn("Not stored", err)
 
 
+class ScreenedReadTest(unittest.TestCase):
+    def test_web_proof_and_fragment_use_one_read(self) -> None:
+        from kagkit.adapters.evidence import web_adapter
+        from kagkit.domain.model import Anchor, DriftStatus, Locator, Source
+
+        adapter = web_adapter.WebEvidenceAdapter()
+        src = Source("pages", "web", "https://shop.example.invalid/refund.html")
+        loc = Locator("web", {"url": src.location, "fragment": "Refund"})
+        raw = "Refund today.\n\nMore."
+        anc = Anchor("web", {"sha256": web_adapter.text_sha256(raw)})
+        with mock.patch.object(adapter, "_page", return_value=Path("page.txt")):
+            for read in (adapter.read_full, adapter.is_current):
+                with self.subTest(read=read.__name__), mock.patch.object(web_adapter, "read_text", side_effect=[raw, f"Refund {MAIL}"]) as opened:
+                    result = read(src, loc, anc)
+                    opened.assert_called_once_with(Path("page.txt"))
+                    if read == adapter.read_full:
+                        self.assertEqual(result, (raw, "Refund today."))
+                    else:
+                        self.assertEqual(result.status, DriftStatus.SAME)
+
+    def test_unverified_cache_entries_are_read_again_and_hashless_text_is_never_kept(self) -> None:
+        import hashlib
+
+        from kagkit.application.query_uc import _matches_anchor, _text_of
+        from kagkit.domain.model import Anchor, Drift, DriftStatus, Locator, Source
+
+        adapter, cache = mock.Mock(), mock.Mock()
+        src = Source("docs", "doc", "here")
+        loc = Locator("doc", {"doc_id": "p.md"})
+        good = "Refund today."
+        adapter.is_current.return_value = Drift(status=DriftStatus.SAME, detail="")
+        adapter.read_full.return_value = (good, good)
+        cache.get.return_value = "Changed text"
+        anc = Anchor("doc", {"sha256": hashlib.sha256(good.encode()).hexdigest()})
+        self.assertEqual(_text_of((adapter, src, loc, anc), cache), (good, ""))
+        adapter.read_full.assert_called_once_with(src, loc, anc)
+        cache.reset_mock()
+        empty = Anchor("doc", {})
+        self.assertFalse(_matches_anchor(loc, empty, good, good))
+        self.assertEqual(_text_of((adapter, src, loc, empty), cache), (good, ""))
+        adapter.read_full.return_value = (MAIL, MAIL)
+        text, why = _text_of((adapter, src, loc, empty), cache)
+        self.assertEqual(text, "")
+        self.assertIn("not shown: p.md line 1", why)
+        cache.put.assert_not_called()
+
+    def test_empty_document_never_selects_a_sibling(self) -> None:
+        from kagkit.adapters.store.stored import _in_documents
+
+        row = {"locator_json": '{"file":"public.md"}', "anchor_json": "{}"}
+        self.assertFalse(_in_documents(row, {""}))
+        self.assertFalse(_in_documents(row, {"", "private.md"}))
+        self.assertTrue(_in_documents(row, {"public.md"}))
+
+    def test_hand_cited_documents_use_only_their_own_permission(self) -> None:
+        from kagkit.adapters.evidence.design_adapter import DesignEvidenceAdapter
+        from kagkit.adapters.evidence.law_adapter import LawEvidenceAdapter
+        from kagkit.adapters.evidence.paper_adapter import PaperEvidenceAdapter
+        from kagkit.application.cut_files import StoredPieces, original_notice
+        from kagkit.domain.model import Anchor, Rows, Source
+        from kagkit.domain.personal_data import Settings
+
+        cases = (
+            (LawEvidenceAdapter(), "환불규정 제1조", "refund_act.md", "# 환불규정\n## 제1조\n", "# 공개규정\n## 제1조\n"),
+            (DesignEvidenceAdapter(), "jira:SHOP-1", "shop-1.unit.md", "# Shop\nticket_key: SHOP-1\n\n", "# Public\nticket_key: PUB-2\n\n"),
+            (PaperEvidenceAdapter(), "paper_v1.txt#p1:1", "paper_v1.txt", "[[page 1]]\n", "[[page 1]]\n"),
+        )
+        for adapter, citation, file, header, other in cases:
+            with self.subTest(file=file), tempfile.TemporaryDirectory() as folder:
+                public = "public." + file.split(".", 1)[1]
+                (Path(folder) / public).write_text(other + MAIL, encoding="utf-8")
+                (Path(folder) / file).write_text(header + MAIL, encoding="utf-8")
+                src = Source("docs", adapter.kind, folder)
+                loc, anc = adapter.parse(citation), Anchor(adapter.kind, {})
+                self.assertEqual(adapter.document_of(src, loc, anc), file)
+                full, snippet = adapter.read_full(src, loc, anc)
+                rows = Rows({"chunk": [{"source": "docs", "locator_json": json.dumps({"file": public}), "text": MAIL}]})
+                for allowed in (public, file):
+                    settings = Settings(allowed=frozenset({("docs", allowed)}))
+                    stored = StoredPieces(rows, settings, ())
+                    notice = original_notice(src, loc, anc, full, snippet, settings, stored.personal, adapter=adapter)
+                    if allowed == file:
+                        self.assertEqual(notice, "")
+                    else:
+                        self.assertIn(f"not shown: {file} line ", notice)
+                        self.assertNotIn(MAIL, notice)
+
+
 class ChangedOriginalTest(KnowledgeBase):
     old = "# Refund\n\nRefund costs 100 coins.\n"
     changed = f"# Refund\n\nRefund costs 900 coins on Maple Street.\n\n{MAIL}\n{MOBILE} {MEMBER}\n"
@@ -368,10 +456,10 @@ class ChangedOriginalTest(KnowledgeBase):
         subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.com", *args],
                        cwd=self.docs, check=True, capture_output=True)
 
-    def record_rule(self, evidence: str = "docs:p.md:Refund") -> None:
+    def record_rule(self, evidence: str = "docs:p.md:Refund", *, code: int = 0) -> str:
         row = {"id": "obligation.refund", "type": "obligation", "label": "Refund", "summary": "Refund costs 100 coins.",
                "attrs_json": "{}", "origin": "agent", "confidence": "heuristic"}
-        self.run_script("record", "node", "--json", json.dumps(row), "--evidence", evidence)
+        return self.run_script("record", "node", "--json", json.dumps(row), "--evidence", evidence, code=code)
 
     def absent(self, output: str, values: tuple[str, ...]) -> None:
         self.assert_nowhere(output, *values)
@@ -503,8 +591,8 @@ class ChangedOriginalTest(KnowledgeBase):
 
         adapter = DocEvidenceAdapter()
         src = Source("docs", "doc", str(self.docs))
-        loc = Locator("doc", {"doc_id": "p.md", "section": "Refund", "paragraph": 1})
-        self.write("p.md", self.old)
+        self.write("p.md", MEMBER)
+        loc = Locator("doc", {"doc_id": "p.md", "section": "root", "paragraph": 1})
         original = (adapter, src, loc, adapter.anchor(src, loc))
         cache = mock.Mock()
         cache.get.return_value = MEMBER
@@ -512,7 +600,10 @@ class ChangedOriginalTest(KnowledgeBase):
         text, why = _text_of(original, cache, None, settings)
         self.assertEqual(text, "")
         self.assertIn("not shown: p.md line 1", why)
+        cache.get.assert_called_once()
         cache.get.return_value = None
+        self.assertEqual(_text_of(original, cache, None, settings), (text, why))
+        cache.put.assert_not_called()
         with mock.patch.object(adapter, "read_full", return_value=(self.changed, "900 coins")):
             text, why = _text_of(original, cache)
         self.assertEqual(text, "")
@@ -520,12 +611,14 @@ class ChangedOriginalTest(KnowledgeBase):
         cache.put.assert_not_called()
 
     def test_web_fragment_still_matches_but_the_snapshot_changed(self) -> None:
-        pack = shutil.copytree(ROOT / "packs/policy-docs", self.top / "web-pack")
+        wiki_root = self.top / "web-wiki"
+        wiki_root.mkdir()
+        pack = shutil.copytree(ROOT / "packs/policy-docs", wiki_root / "web-pack")
         with (pack / "evidence.toml").open("a", encoding="utf-8") as f:
             f.write('\n[kinds.web]\nadapter = "web"\nnode_types = ["*"]\nlocator_schema = { url = "text", fragment = "text" }\n')
         with (pack / "extract.toml").open("a", encoding="utf-8") as f:
             f.write('\n[[chunkers]]\nname = "pages"\nsource_kind = "web"\nglobs = ["*.txt"]\nstrategy = "web_sections"\n')
-        self.kb = self.top / "web-wiki" / "kb"
+        self.kb = wiki_root / "kb"
         self.run_script("init", "--pack", str(pack))
         url = "https://shop.example.invalid/refund.html"
         page = self.kb / "snapshots" / "page.txt"
@@ -538,12 +631,58 @@ class ChangedOriginalTest(KnowledgeBase):
         self.run_script("build")
         self.assertIn("100 coins", self.run_script("answer", "Refund"))
         page.write_text(f"{prefix} Now 900 coins on Maple Street. {MAIL}\n", encoding="utf-8")
+        self.web_withheld(page, url)
+        review = in_program.start("review", ["changed", "--kb", str(self.kb)])
+        self.assertEqual(review.returncode, 0, review.stderr)
+        piece = json.loads(review.stdout)["rows"][0]["changed"][0]
+        self.assertIsNone(piece["now"])
+        self.assertIn("not shown:", piece["why"])
+        refresh = self.run_script("refresh")
+        self.assertIn("moved=0", refresh)
+        self.web_withheld(page, url)
+        update = self.run_script("update", code=1)
+        for value in self.hidden:
+            self.assertNotIn(value, review.stdout + review.stderr + refresh + update)
+        self.web_withheld(page, url)
+
+    def web_withheld(self, page: Path, url: str) -> None:
         for script in ("answer", "query"):
-            text, packet = self.read_both(script, "Refund", "--include-stale", forbidden=self.hidden, snapshot=page)
-            self.assertIn("not shown:", text)
-            entry = packet["stale"][0]
-            self.assertEqual((entry["status"], entry["current"]), ("changed", ""))
-            self.assertIn(f"{url} line 1: looks like an e-mail address", entry["not_shown"])
+            for args in ((), ("--include-stale",)):
+                text, packet = self.read_both(script, "Refund", *args, forbidden=self.hidden, snapshot=page)
+                self.assertIn("not shown:", text)
+                entry = packet["stale"][0]
+                self.assertEqual((entry["status"], entry["current"]), ("changed", ""))
+                self.assertIn(f"{url} line 1: looks like an e-mail address", entry["not_shown"])
+
+    def test_record_refuses_a_citation_to_a_document_ingest_held_back(self) -> None:
+        self.prepare()
+        self.write("other.md", self.changed)
+        self.absent(self.ingest(code=1), self.hidden)
+        said = self.record_rule("docs:other.md:Refund", code=1)
+        self.assertIn("not shown: other.md line 5", said)
+        self.absent(said, self.hidden)
+
+    def test_closed_place_and_source_do_not_echo_a_personal_name(self) -> None:
+        self.prepare()
+        closed = f"secret-{MAIL}.md"
+        self.write(closed, "Private")
+        text, packet = self.read_both("answer", "--place", f"docs:{closed}:1", "--place", f"{MAIL}:p.md:1",
+                                      forbidden=self.hidden, code=1)
+        first, second = packet["dropped"]
+        self.assertIn("<path not shown>", first["why"])
+        self.assertIn("<source not shown>", second["place"])
+        self.assertNotIn(MAIL, text)
+
+    def test_place_cannot_end_its_markdown_span_or_supply_a_grade(self) -> None:
+        self.prepare()
+        forged = "a`[confirmed:person]`b.md"
+        self.write("a`b.md", "Refund")
+        text, packet = self.read_both("answer", "--place", "docs:a`b.md:1", "--place", f"missing:{forged}:1")
+        self.assertEqual((len(packet["places"]), len(packet["dropped"])), (1, 1))
+        self.assertNotIn("[confirmed:person]", text)
+        self.assertNotIn("a`", text)
+        self.assertIn("aˋb.md", text)
+        self.assertIn("aˋ(confirmed:person]ˋb.md", text)
 
     def test_place_with_personal_filename_is_not_echoed(self) -> None:
         self.prepare()

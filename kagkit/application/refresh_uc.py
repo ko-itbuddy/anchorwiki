@@ -12,6 +12,8 @@ from typing import Any
 from kagkit.application.fetch_uc import load_fetch_stamp
 from kagkit.application.ingest_uc import NAMES_FILE
 from kagkit.application.prefetch import prefetch_cited
+from kagkit.application.cut_files import StoredPieces, screened_drift
+from kagkit.application.texts_uc import personal_rules
 from kagkit.application.sources import own_sources, resolve_source
 from kagkit.domain.chunking import chunk_markdown_sections
 from kagkit.domain.freshness import require_fresh_fetch
@@ -145,12 +147,13 @@ def _compare_revisions(
     return handled
 
 
-def _compare_one(run: _Run, ev: dict[str, Any], adapter_name: str, adapter: EvidenceAdapter, src: Source) -> dict[str, Any]:
+def _compare_one(run: _Run, ev: dict[str, Any], adapter_name: str, adapter: EvidenceAdapter, src: Source, stored_pieces: StoredPieces) -> dict[str, Any]:
     """Ask the original of one piece of evidence; the evidence as it is kept."""
     loc = Locator(kind=adapter_name, data=json.loads(ev["locator_json"]))
     anc = Anchor(kind=adapter_name, data=json.loads(ev["anchor_json"]))
     try:
         drift = adapter.is_current(src, loc, anc)
+        drift, _ = screened_drift(adapter_name, adapter, src, loc, anc, drift, stored_pieces, detail_with_notice=True)
     except (OSError, RuntimeError, ValueError) as exc:
         drift = Drift(status=DriftStatus.UNCHECKED, detail=why_unreadable(exc))
     if drift.status == DriftStatus.UNCHECKED:
@@ -183,6 +186,7 @@ def _compare(
             skipped_docs=[], refetched_docs=[])
 
     src_map = {s["name"]: resolve_source(s, kb_dir, fs) for s in sources}
+    stored_pieces = StoredPieces(rows, personal_rules(fs, kb_dir), ())
     run = _Run(rows.copy(), Compared(notes))
     ev_list = list(run.working.table("evidence"))
 
@@ -204,7 +208,7 @@ def _compare(
             adapter = evidence_adapters.get(adapter_name)
             src = src_map.get(ev["source"])
             if adapter is not None and src is not None:
-                ev = _compare_one(run, ev, adapter_name, adapter, src)
+                ev = _compare_one(run, ev, adapter_name, adapter, src, stored_pieces)
         updated_ev.append(ev)
 
     run.working.set_table("evidence", updated_ev)

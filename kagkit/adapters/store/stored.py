@@ -100,9 +100,12 @@ def passages_beside(conn: sqlite3.Connection, documents: Collection[tuple[str, s
 
 
 def _in_documents(row: dict[str, Any], names: set[str]) -> bool:
+    wanted = names - {""}
+    if not wanted:
+        return False
     locator, anchor = json.loads(row["locator_json"]), json.loads(row["anchor_json"])
-    return ("" in names or personal_document(locator) in names or document_of(row["locator_json"]) in names
-            or str(anchor.get("file") or "") in names or f"snapshots/{anchor.get('snapshot') or ''}" in names)
+    return (personal_document(locator) in wanted or document_of(row["locator_json"]) in wanted
+            or str(anchor.get("file") or "") in wanted or f"snapshots/{anchor.get('snapshot') or ''}" in wanted)
 
 
 class Stored(Opened):

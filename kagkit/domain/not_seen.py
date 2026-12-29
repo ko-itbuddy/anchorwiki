@@ -45,6 +45,7 @@ class ClosedByName(PermissionError):
     """The name of a file says that it keeps keys or passwords: its text is given to nobody. It says nothing about whether the file changed."""
 
     def __init__(self, part: str) -> None:
+        self.part = part
         super().__init__(closed_because(part))
 
 

@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from kagkit.application.cite_uc import evidence_at
-from kagkit.application.cut_files import StoredPieces, original_notice
+from kagkit.application.cut_files import StoredPieces, original_notice, screened_drift
 from kagkit.application.gateway import same_place
 from kagkit.application.sources import resolve_source
 from kagkit.application.texts_uc import personal_rules
@@ -72,7 +72,8 @@ class ChangedFacts:
 
 
 def compare(
-    fs: WorkspaceFS, rows: Rows, pack: Pack, adapters: Mapping[str, EvidenceAdapter], ev: Mapping[str, Any], *, kb_dir: str
+    fs: WorkspaceFS, rows: Rows, pack: Pack, adapters: Mapping[str, EvidenceAdapter], ev: Mapping[str, Any], *, kb_dir: str,
+    stored_pieces: StoredPieces | None = None,
 ) -> Compared:
     """As `stale_items` of evidence_gate_uc.py judges it, with the answer of the adapter kept."""
 
@@ -96,6 +97,9 @@ def compare(
         loc = Locator(kind=adapter_name, data=json.loads(str(ev["locator_json"])))
         anc = Anchor(kind=adapter_name, data=json.loads(str(ev["anchor_json"])))
         drift = adapter.is_current(src, loc, anc)
+        if drift.status == DriftStatus.MOVED:
+            pieces = stored_pieces or StoredPieces(rows, personal_rules(fs, kb_dir), ())
+            drift, _ = screened_drift(adapter_name, adapter, src, loc, anc, drift, pieces)
     except Exception as exc:  # noqa: BLE001
         return unchecked(str(exc))
     return Compared(drift, adapter, adapter_name, src, loc, anc)
@@ -149,7 +153,7 @@ def _piece(
             now = now or None
     except (OSError, RuntimeError, KeyError, ValueError):
         full, now = "", None
-    if now is not None and (notice := original_notice(src, loc, anc, full, now, stored_pieces.settings, stored_pieces.personal)):
+    if now is not None and (notice := original_notice(src, loc, anc, full, now, stored_pieces.settings, stored_pieces.personal, adapter=adapter)):
         now = None
         why += f" ({notice})"
     shown, _, version = adapter.format(loc, bare).rpartition("@")
@@ -185,7 +189,7 @@ def changed_rows(
         of_tool = row.get("origin") == "extract"
         changed: list[tuple[dict[str, Any], Compared]] = []
         for ev in sorted(by_row[key], key=lambda e: int(e["seq"])):
-            found = compare(fs, rows, pack, adapters, ev, kb_dir=kb_dir)
+            found = compare(fs, rows, pack, adapters, ev, kb_dir=kb_dir, stored_pieces=stored_pieces)
             if found.drift.status in NO_LONGER_STANDS:
                 changed.append((ev, found))
             elif found.drift.status == DriftStatus.UNCHECKED and not of_tool:

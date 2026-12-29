@@ -6,6 +6,8 @@ import json
 from collections.abc import Iterable, Mapping
 from typing import Any
 
+from kagkit.application.cut_files import StoredPieces, original_notice, screened_drift
+from kagkit.application.texts_uc import personal_rules
 from kagkit.application.sources import resolve_source
 from kagkit.domain.disclosure import PEER_KIND
 from kagkit.domain.model import Anchor, DriftStatus, Locator, Rows, Source
@@ -35,6 +37,7 @@ def stale_items(
 ) -> list[tuple[dict[str, Any], str]]:
     """Each evidence item that is changed, gone or cannot be checked, and why."""
     sources = {str(s["name"]): s for s in rows.table("source")}  # with PEER_KIND: it gets no place below
+    stored_pieces = StoredPieces(rows, personal_rules(fs, kb_dir), ())
     problems: list[tuple[dict[str, Any], str]] = []
     for ev in evidence:
         name = str(ev["source"])
@@ -52,6 +55,13 @@ def stale_items(
             loc = Locator(kind=adapter_name, data=json.loads(str(ev["locator_json"])))
             anc = Anchor(kind=adapter_name, data=json.loads(str(ev["anchor_json"])))
             drift = adapter.is_current(src, loc, anc)
+            drift, notice = screened_drift(adapter_name, adapter, src, loc, anc, drift, stored_pieces, detail_with_notice=True)
+            if not notice and adapter_name not in ("code", "kb") and drift.status not in (DriftStatus.GONE, DriftStatus.UNCHECKED):
+                full, snippet = adapter.read_full(src, loc, anc.file_alone())
+                notice = original_notice(src, loc, anc, full, snippet, stored_pieces.settings, stored_pieces.personal, adapter=adapter)
+            if notice:
+                problems.append((ev, f"source {name!r}: {notice}"))
+                continue
             if ev.get("text") is not None and adapter.read(src, loc, anc).strip() != str(ev["text"]).strip():
                 problems.append((ev, f"source {name!r}: chunk text is not what the source says at its locator"))
         except Exception as exc:  # noqa: BLE001

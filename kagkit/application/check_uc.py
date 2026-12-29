@@ -22,6 +22,8 @@ from kagkit.application.prefetch import prefetch_cited
 from kagkit.application.project_uc import project_agents
 from kagkit.application.proof_uc import CitedCode, kept_without_call, rows_without_proof
 from kagkit.application.links_uc import all_states
+from kagkit.application.cut_files import StoredPieces, screened_drift
+from kagkit.application.texts_uc import personal_rules
 from kagkit.application.sources import own_sources, resolve_source
 from kagkit.application.times_check_uc import times_and_deletions, unusable_keys
 from kagkit.domain import checks, copied_text
@@ -171,13 +173,15 @@ def _cited_row(rows: Rows, by_key: dict[str, dict[tuple[Any, ...], dict[str, Any
     return table, by_key[table].get(key)
 
 
-def _look_at(ev: dict[str, Any], found: _Looked, adapter_name: str, adapter: EvidenceAdapter, src: Source, table: str, row: dict[str, Any] | None) -> None:
+def _look_at(ev: dict[str, Any], found: _Looked, adapter_name: str, adapter: EvidenceAdapter, src: Source, stored_pieces: StoredPieces,
+             table: str, row: dict[str, Any] | None) -> None:
     """Ask the original of one piece of evidence whether it still says this and may be shown."""
     loc = Locator(kind=adapter_name, data=json.loads(ev["locator_json"]))
     anc = Anchor(kind=adapter_name, data=json.loads(ev["anchor_json"]))
     conf = row.get("confidence", "heuristic") if row is not None else "heuristic"
     try:
         drift = adapter.is_current(src, loc, anc)
+        drift, _ = screened_drift(adapter_name, adapter, src, loc, anc, drift, stored_pieces, detail_with_notice=True)
         servable = adapter.is_servable(src, anc, as_of=None)
     except (RuntimeError, OSError, ValueError) as exc:
         drift, servable = Drift(status=DriftStatus.UNCHECKED, detail=str(exc)), True
@@ -204,7 +208,7 @@ def _look_at(ev: dict[str, Any], found: _Looked, adapter_name: str, adapter: Evi
 
 def _compare_evidence(
     rows: Rows, ev_rows: list[dict[str, Any]], pack: Pack, adapters: Mapping[str, EvidenceAdapter],
-    src_map: Mapping[str, Source], unreached: Mapping[str, str], may_be_unread: Collection[str],
+    src_map: Mapping[str, Source], unreached: Mapping[str, str], may_be_unread: Collection[str], stored_pieces: StoredPieces,
 ) -> _Looked:
     found = _Looked()
     for name, why in unreached.items():
@@ -230,7 +234,7 @@ def _compare_evidence(
             found.unservable.append(why)
             continue
         _look_at(ev, found.lessons.setdefault(src.name, _Looked()) if src.kind == LESSONS else found, adapter_name, adapter, src,
-                 *_cited_row(rows, by_key, ev["row_key"]))
+                 stored_pieces, *_cited_row(rows, by_key, ev["row_key"]))
     return found
 
 
@@ -271,7 +275,8 @@ def _evidence(
         code_kinds = {k for k, spec in pack.evidence_kinds.items() if spec.adapter == "code"} | {"code"}
         code = {n: s for n, s in src_map.items() if s.kind in code_kinds and n not in unreached}
         prefetch_cited(code_vcs, code, ev_rows)
-    found = _compare_evidence(rows, ev_rows, pack, adapters, src_map, unreached, may_be_unread)
+    stored_pieces = StoredPieces(rows, personal_rules(fs, kb_dir), ())
+    found = _compare_evidence(rows, ev_rows, pack, adapters, src_map, unreached, may_be_unread, stored_pieces)
     changed = _with_lessons(
         found, (s for n, s in src_map.items() if s.kind == LESSONS and n not in unreached and REMOVED not in s.settings), adapters.get(LESSONS), lessons_read, kb_dir)
     if code_vcs is not None and (wrong := misread_rows(without_refuted(rows), code_vcs, code)):

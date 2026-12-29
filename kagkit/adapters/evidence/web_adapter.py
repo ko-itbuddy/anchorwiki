@@ -25,12 +25,15 @@ from kagkit.domain.source_date import NO_PAGE_DATE, SourceDate, unknown
 
 def _paragraph(page: Path, fragment: str) -> str:
     """The paragraph of the page that begins with this fragment, else the first that holds it; "" for none."""
+    try:
+        return _paragraph_in(read_text(page), fragment)
+    except (OSError, ValueError):
+        return ""
+
+
+def _paragraph_in(raw: str, fragment: str) -> str:
     wanted = " ".join(fragment.split())
     if not wanted:
-        return ""
-    try:
-        raw = read_text(page)
-    except (OSError, ValueError):
         return ""
     texts = once(("web_paragraphs", raw), lambda: [(" ".join(c.text.split()), c.text) for c in chunk_web_sections("", "", raw)])
     first = next((text for line, text in texts if line.startswith(wanted)), "")
@@ -107,7 +110,7 @@ class WebEvidenceAdapter:
     def read_full(self, src: Source, loc: Locator, anc: Anchor) -> tuple[str, str]:
         path, fragment = self._page(src, loc, anc), str(loc.data.get("fragment", ""))
         raw = read_text(path)
-        text = _paragraph(path, fragment) if fragment else raw
+        text = _paragraph_in(raw, fragment) if fragment else raw
         if not text:
             raise FileNotFoundError(f"fragment not found in {path.name}: {fragment[:40]!r}")
         if not _proved(anc, raw, text):
@@ -137,7 +140,7 @@ class WebEvidenceAdapter:
         except ValueError as exc:
             return Drift(status=DriftStatus.UNCHECKED, detail=str(exc))
         fragment = str(loc.data.get("fragment", ""))
-        text = _paragraph(path, fragment) if fragment else raw
+        text = _paragraph_in(raw, fragment) if fragment else raw
         if not text:
             return Drift(status=DriftStatus.CHANGED, detail=f"fragment absent from {path.name}")
         if not _proved(anc, raw, text):

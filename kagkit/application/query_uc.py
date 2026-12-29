@@ -155,21 +155,21 @@ def _table(wiki: Wiki, so_far: SoFar, question: Question, known_fields: bool, op
 
 
 def _personal_notice(original: Original, wiki: Wiki | None, personal: Settings, full: str, text: str) -> str:
-    _, src, loc, anc = original
+    adapter, src, loc, anc = original
 
     def check(name: str, doc: str, content: str) -> list[tuple[str, str, int, str]]:
         if (name, doc) in personal.allowed or not find_personal(content, personal.patterns):
             return []
-        stored = wiki.store.passages_in([(name, doc)]) if wiki is not None else []
+        stored = wiki.store.passages_in([(name, doc)]) if wiki is not None and doc else []
         return new_personal_data(personal, name, doc, content, stored)
 
-    return original_notice(src, loc, anc, full, text, personal, check)
+    return original_notice(src, loc, anc, full, text, personal, check, adapter=adapter)
 
 
 def _matches_anchor(loc: Locator, anc: Anchor, full: str, text: str) -> bool:
     expected = str(anc.data.get("sha256", ""))
     if not expected:
-        return True
+        return False
     if loc.kind == "web":
         candidates = (full, full.replace("\r\n", "\n").strip(), text.strip())
     else:
@@ -188,13 +188,13 @@ def _text_of(original: Original, cache: SourceCache | None, wiki: Wiki | None = 
         if not screen and keep is not None and (kept := keep.get(key, path)):
             return kept, ""
         same = adapter.is_current(src, loc, anc).status == DriftStatus.SAME
-        if screen and same and keep is not None and (kept := keep.get(key, path)):
+        if screen and same and keep is not None and (kept := keep.get(key, path)) and _matches_anchor(loc, anc, kept, kept):
             if notice := _personal_notice(original, wiki, personal, kept, kept):
                 return "", notice
             return kept, ""
         full_text, text = adapter.read_full(src, loc, anc)
-        if screen and (not same or not _matches_anchor(loc, anc, full_text, text)):
-            same = False
+        if screen:
+            same = same and _matches_anchor(loc, anc, full_text, text)
             if notice := _personal_notice(original, wiki, personal, full_text, text):
                 return "", notice
         if keep is not None and same:

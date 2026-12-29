@@ -11,7 +11,7 @@ from functools import lru_cache, partial
 from typing import TYPE_CHECKING, Any
 
 from kagkit.application.breaks_uc import breaks_of
-from kagkit.application.cut_files import StoredPieces, original_notice
+from kagkit.application.cut_files import StoredPieces, original_notice, screened_drift
 from kagkit.application.fetch_uc import fetch_sources, load_fetch_stamp
 from kagkit.application.findings import Found, KeepsFindings, Made, read_ahead
 from kagkit.application.ingest_uc import chunk_rows, cut_mark
@@ -378,7 +378,8 @@ def open_view(    fs: WorkspaceFS,
     A view with the refuted rows is kept beside the one without them.
     """
 
-    view_key = partial(_view_key, latest_sources, peers, include_refuted, personal_rules(fs, kb_dir))
+    personal = personal_rules(fs, kb_dir)
+    view_key = partial(_view_key, latest_sources, peers, include_refuted, personal)
     if cache is not None:
         kept = _restore_view(cache, view_key, codec, dump_dir, pack, kb_dir, fs, evidence_adapters)
         if kept is not None:
@@ -402,7 +403,9 @@ def open_view(    fs: WorkspaceFS,
     rules = ""
     proven = None
     if cache is not None:
-        rules = hashlib.sha256(json.dumps([pack.raw_fingerprint, cache.program]).encode("utf-8")).hexdigest()
+        # A previous SAME result for a hashless citation depends on the screening settings too.
+        inputs = [pack.raw_fingerprint, cache.program, personal.patterns, sorted(personal.allowed)]
+        rules = hashlib.sha256(json.dumps(inputs).encode("utf-8")).hexdigest()
         proven = read_note(cache.last(), rules)
     known = {(str(n), str(a)): state for n, a, state in before}
     stored = without_links(shown.rows)
@@ -557,8 +560,8 @@ class _Inspection:
     cut_code: Cut
     stored_pieces: StoredPieces = field(default_factory=lambda: StoredPieces(Rows(), Settings(), ()))
 
-    def _notice(self, src: Source, loc: Locator, anc: Anchor, full: str, current: str) -> str:
-        return original_notice(src, loc, anc, full, current, self.stored_pieces.settings, self.stored_pieces.personal)
+    def _notice(self, adapter: EvidenceAdapter, src: Source, loc: Locator, anc: Anchor, full: str, current: str) -> str:
+        return original_notice(src, loc, anc, full, current, self.stored_pieces.settings, self.stored_pieces.personal, adapter=adapter)
 
     def check(self, table: str, item: str, seq: int, kind: str, record: dict, precomputed_key: Key | None = None) -> dict:
         """The record as it holds now: the same one, or re-anchored when its text has moved."""
@@ -569,25 +572,24 @@ class _Inspection:
         if key in self.view.carried:
             return record
         loc = anc = None
+        not_shown = ""
         try:
             loc = Locator(kind=adapter_name, data=json.loads(str(record["locator_json"])))
             anc = Anchor(kind=adapter_name, data=json.loads(str(record["anchor_json"])))
             if adapter is None or src is None:
                 raise LookupError(f"nothing here reads {adapter_name!r}" if src else "the source is not registered")
             drift = adapter.is_current(src, loc, anc)
+            drift, not_shown = screened_drift(adapter_name, adapter, src, loc, anc, drift, self.stored_pieces)
             status, detail = drift.status, drift.detail
+            if status == DriftStatus.SAME and adapter_name not in ("code", "kb") and not anc.data.get("sha256"):
+                full, current = adapter.read_full(src, loc, anc.file_alone())
+                not_shown = self._notice(adapter, src, loc, anc, full, current)
+                if not current or not_shown:
+                    status = DriftStatus.CHANGED
         except Exception as exc:  # noqa: BLE001  # unverifiable is "could not check", never "gone"
             status, detail, drift = DriftStatus.UNCHECKED, str(exc), None
         if status != DriftStatus.SAME:
             self.view.same.pop(key, None)
-        not_shown = ""
-        if (status == DriftStatus.MOVED and adapter and src and loc and anc and adapter_name not in ("code", "kb")
-                and drift and drift.new_anchor and drift.new_anchor.data.get("sha256") != anc.data.get("sha256")):
-            moved = drift.new_locator or loc
-            full, current, _ = _current(adapter, src, moved, anc.file_alone(), "", self.cut_code)
-            not_shown = self._notice(src, moved, drift.new_anchor, full, current)
-            if not current or not_shown:
-                status = DriftStatus.CHANGED
         if status == DriftStatus.MOVED and adapter and src and drift and drift.new_locator and drift.new_anchor:
             again = adapter.is_current(src, drift.new_locator, drift.new_anchor)
             if again.status == DriftStatus.SUPERSEDED and again.new_anchor is not None:
@@ -604,7 +606,7 @@ class _Inspection:
             if not not_shown and adapter and src and status != DriftStatus.GONE and loc and anc:
                 full, current, version = _current(adapter, src, loc, anc.file_alone(), recorded, self.cut_code)
                 if current and adapter_name not in ("code", "kb"):
-                    not_shown = self._notice(src, loc, anc, full, current)
+                    not_shown = self._notice(adapter, src, loc, anc, full, current)
                     if not_shown:
                         current = ""
             self.view.stale.setdefault(item, []).append(
