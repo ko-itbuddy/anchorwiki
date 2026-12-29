@@ -135,10 +135,10 @@ class StoredPieces:
         return [dict(c) for c in pieces] if whole else []
 
     def personal(self, source: str, document: str, text: str) -> list[tuple[str, str, int, str]]:
+        if (document and (source, document) in self.settings.allowed) or not find_personal(text, self.settings.patterns):
+            return []
         stored = self.of(source, document) if document else []
         if not stored and document:
-            if (source, document) in self.settings.allowed or not find_personal(text, self.settings.patterns):
-                return []
             stored = self._by_anchor.get((source, document), [])
         return new_personal_data(self.settings, source, document, text, stored)
 

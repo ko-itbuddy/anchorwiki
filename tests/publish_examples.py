@@ -16,6 +16,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tomllib
@@ -161,6 +162,7 @@ def publish(folder: Path, source: Path = ROOT, address: str | None = None) -> No
 def _make_wiki(folder: Path, wiki: str, source: Path, made: dict[str, tuple[str, str]]) -> None:
     """The wiki of this repository, then `update` there: it moves the evidence to the commits of that clone."""
     who = read_identity(folder / wiki) if (folder / wiki / "kb.toml").is_file() else None
+    shutil.rmtree(folder / wiki, ignore_errors=True)
     for path, (_, blob) in made.items():
         if path.startswith(f"{wiki}/"):
             file = folder / path

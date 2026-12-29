@@ -9,7 +9,7 @@ Do not write a runner of your own.
 ```bash
 uv run python tests/verify.py --files test_guard test_peers   # these files, with what is not committed yet
 uv run python tests/verify.py COMMIT --files test_guard       # these files of one commit
-uv run python tests/verify.py COMMIT                          # everything, before a push
+uv run python tests/verify.py COMMIT                          # everything, once before a release
 ```
 
 With `--files` the tests run in a copy, so you can go on editing. At most three run at a time unless you give `--jobs`. The last line says `only-chosen`: it is no whole run. On Windows use `uv run python -m unittest discover -s tests -p test_guard.py`.

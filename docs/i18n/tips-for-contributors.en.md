@@ -55,6 +55,17 @@ HOME="$(mktemp -d)" GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=user.useConfigOnly GIT_C
 
 ## When you run tests
 
+### Run only changed-scope functional tests by default; keep heavy load runs for performance releases
+
+- Do: During development and fixes, run only the 1-3 fast test files for the changed behavior, and run `tests/ready_for_pr.py` before opening a PR. Load tests (`tests/test_many_at_once.py`, `tests/test_bottlenecks.py`) run with small datasets for functional and regression checks by default. Heavy datasets (`--load`), every file (`--all`), and speed measurements (`tests/bench.py`) belong only to performance, dependency, or major releases.
+- Why: Running every file or heavy load data on every edit wastes time and AI tokens. When changing a shared rule, list symmetric adapters and callers in one table first, fix them together, and review only the changed commit delta on follow-up rounds.
+- Check: Pass `--base` on ordinary releases, and add `--all --load` only on performance releases.
+
+```bash
+uv run python tests/verify.py --base <previous public commit>
+uv run python tests/verify.py --all --load
+```
+
 ### Look for "asked for = ran = passed", not for "no failure" <!-- lesson:e15fb6 -->
 
 - Do: In `Ran N tests`, look that N is not 0 and is the number you expect. After several files, count that every file you asked for has passed. In the last line of `tests/verify.py`, `tests=n/n` counts what ran, so read `failed=` too.

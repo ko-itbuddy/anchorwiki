@@ -28,9 +28,9 @@ In a contribution you may change every file that the area map gives to the kind 
 ## 2. Branch, test, change
 
 1. A branch from the newest `release/X.Y.Z` of the repository itself, never from `main` or `next`: `feat/`, `fix/`, `perf/` or `docs/` and two to four English words that say what changes.
-2. Write the test first and see it fail for the reason you expect. Invented data only, no network.
+2. Write the test first (prefer fast in-memory checks over slow temp-git subprocesses) and see it fail for the reason you expect. Invented data only, no network. Before changing a shared rule, list all symmetric adapters and callers in one table and update them together so review finishes in one delta pass.
 3. Rows are read, created, changed and deleted through SQLite (`codec.look`, `codec.change`); new code never opens, parses or writes `dumps/*.sql`.
-4. Make the smallest change that passes. Small commits, each `git commit -s -m "feat(area): what changes"`. The sign-off is the user's statement and shows their name and address to everybody: before the first commit show `git config user.name` and `git config user.email` and let the user say that these are right.
+4. Make the smallest change that passes. Run only the 1-3 fast test files for the changed behavior while editing; leave `--all`, `--load` heavy datasets, and `tests/bench.py` to performance or major releases. Small commits, each `git commit -s -m "feat(area): what changes"`. The sign-off is the user's statement and shows their name and address to everybody: before the first commit show `git config user.name` and `git config user.email` and let the user say that these are right.
    Write files with your editing tool, not with a shell command: the guard hook of this folder reads the whole text of a command and can take code in it, such as the attribute `key` of a group, for a file with a key. Leave the hook as it is.
    Before you change the arguments of a function, add an option, show rows in a new way, write a text pattern, compare speed or change a stored format, list the headings with `grep -n "^##" docs/i18n/tips-for-contributors.en.md` and read only the one that fits.
 5. Commit, then `uv run --extra map --extra ddl python tests/ready_for_pr.py`. Its first line says with which `release/X.Y.Z` it compared: that has to be the milestone's; if not, add `--base release/X.Y.Z`. Do what stands behind each `->` until the last line says `READY`. Do not call it ready without that line.
@@ -39,7 +39,7 @@ In a contribution you may change every file that the area map gives to the kind 
 
 The pages lie in `agent-src/contributor/contribute/`. Read only the one that fits.
 
-- Choosing or running tests: `testing.md`. <!-- lesson:af1c82 --><!-- lesson:73cc16 --><!-- lesson:042273 --><!-- lesson:beaf5f --><!-- lesson:9eada6 --><!-- lesson:23ccee --><!-- lesson:0a492a --><!-- lesson:5151de --><!-- lesson:10e874 --><!-- lesson:12b556 --><!-- lesson:6118d9 -->
+- Choosing or running tests: `testing.md`. <!-- lesson:af1c82 --><!-- lesson:73cc16 --><!-- lesson:042273 --><!-- lesson:beaf5f --><!-- lesson:9eada6 --><!-- lesson:23ccee --><!-- lesson:0a492a --><!-- lesson:5151de --><!-- lesson:10e874 --><!-- lesson:12b556 --><!-- lesson:6118d9 --><!-- lesson:7a5e46 --><!-- lesson:34266d --><!-- lesson:1a5b02 --><!-- lesson:ac28c8 --><!-- lesson:9c165d --><!-- lesson:e72fb7 -->
 - Merging or pushing: `merging.md`. <!-- lesson:17d7be --><!-- lesson:c03919 --><!-- lesson:3cd86c --><!-- lesson:66fcc2 --><!-- lesson:10e874 -->
 - Changing what is stored or indexed: `stored.md`. <!-- lesson:091a5d --><!-- lesson:b46eaf --><!-- lesson:719085 --><!-- lesson:44d41b --><!-- lesson:557f62 -->
 - Reading text of strangers, limits, or sending data out: `limits.md`. <!-- lesson:e8ff0b --><!-- lesson:5b59d6 -->

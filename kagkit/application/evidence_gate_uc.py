@@ -33,11 +33,11 @@ def stale_evidence(
 
 def stale_items(
     fs: WorkspaceFS, rows: Rows, pack: Pack, evidence_adapters: Mapping[str, EvidenceAdapter], evidence: Iterable[dict[str, Any]],
-    *, kb_dir: str,
+    *, kb_dir: str, stored_pieces: StoredPieces | None = None,
 ) -> list[tuple[dict[str, Any], str]]:
     """Each evidence item that is changed, gone or cannot be checked, and why."""
     sources = {str(s["name"]): s for s in rows.table("source")}  # with PEER_KIND: it gets no place below
-    stored_pieces = StoredPieces(rows, personal_rules(fs, kb_dir), ())
+    stored_pieces = stored_pieces or StoredPieces(rows, personal_rules(fs, kb_dir), ())
     problems: list[tuple[dict[str, Any], str]] = []
     for ev in evidence:
         name = str(ev["source"])

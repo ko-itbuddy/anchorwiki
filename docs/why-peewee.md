@@ -76,6 +76,6 @@ AnchorWiki는 터미널에서 명령으로 쓰는 지식 베이스다. 자료를
 uv run python -m unittest discover -s tests -p "test_rows_contract.py"
 ```
 
-6. PR을 올리기 전에 전체 시험을 돌린다. 방법은 [기여 안내](../CONTRIBUTING.md)에 있다.
+6. PR을 올리기 전에 바꾼 기능의 시험과 `tests/ready_for_pr.py`를 돌린다(전체 시험과 부하·속도 벤치마크는 릴리스 직전에만 돌린다). 방법은 [기여 안내](../CONTRIBUTING.md)에 있다.
 
 AnchorWiki의 원본은 git에 저장하는 `dumps/*.sql` 파일이고 SQLite 데이터베이스는 그 파일에서 만든다. 파일의 모양은 Peewee가 아니라 AnchorWiki가 정한다. 그래서 라이브러리를 바꿔도 같은 자료는 바이트까지 같은 파일로 저장되어야 한다. `tests/test_codec_contract.py`가 이것을 확인한다.

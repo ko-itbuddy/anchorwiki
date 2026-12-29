@@ -78,10 +78,12 @@ GitHub에 아직 없는 커밋마다 쓴 사람의 주소와 비공개 낱말을
 
 ## 2. 검사하고 `release/X.Y.Z`에 푸시하기
 
-바꾼 것을 커밋한 뒤, macOS 컴퓨터에서 차례로 돌립니다. 둘 다 종료코드 0이어야 합니다. `<커밋>`은 `git rev-parse HEAD`가 알려 주는 전체 번호입니다. `<기록 폴더>`는 저장소 밖에 둔 폴더이고, 통과했다는 기록이 여기에 커밋별로 쌓입니다. 5단계의 명령이 이 기록을 봅니다.
+바꾼 것을 커밋한 뒤, macOS 컴퓨터에서 차례로 돌립니다. 둘 다 종료코드 0이어야 합니다. `<커밋>`은 `git rev-parse HEAD`가 알려 주는 전체 번호이고, `<직전 공개 커밋>`은 이전 태그가 가리키는 커밋 번호입니다. `<기록 폴더>`는 저장소 밖에 둔 폴더이고, 통과했다는 기록이 여기에 커밋별로 쌓입니다. 5단계의 명령이 이 기록을 봅니다.
+
+일반 기능·개선·버그 수정 릴리스는 `--base <직전 공개 커밋>`으로 바뀐 범위의 기능 테스트와 CI 검사만 돌립니다(단일 머신에서 파일을 잘게 나누지 않고, `pyproject.toml`/`uv.lock`의 자체 버전 번호 변경은 전체 실행 사유로 보지 않으며, 부하 시험은 작은 데이터로 기능·회귀만 확인합니다). 성능 개선 전용 릴리스·외부 의존성 변경·메이저 릴리스에서만 `--all --load`와 `uv run python tests/bench.py --against <직전 공개 커밋>`을 함께 돌립니다.
 
 ```bash
-uv run python tests/verify.py <커밋> --record <기록 폴더>
+uv run python tests/verify.py <커밋> --base <직전 공개 커밋> --record <기록 폴더>
 uv run python tests/check_release.py push X.Y.Z <커밋> --private-words <비공개 낱말 파일>
 ```
 
@@ -103,7 +105,7 @@ uv run python tests/check_release.py apple-git <커밋> --records <기록 폴더
 
    ```bash
    git fetch origin
-   uv run python tests/verify.py <커밋> --record <기록 폴더>
+   uv run python tests/verify.py <커밋> --base <직전 공개 커밋> --record <기록 폴더>
    ```
 
    생긴 `<커밋>/linux.json`을 Mac의 기록 폴더에 같은 이름으로 복사합니다.
@@ -115,7 +117,7 @@ uv run python tests/check_release.py apple-git <커밋> --records <기록 폴더
    cd anchorwiki-check
    git checkout <커밋>
    uv sync --extra map --extra ddl --group dev
-   uv run python tests/verify.py <커밋> --record <기록 폴더>
+   uv run python tests/verify.py <커밋> --base <직전 공개 커밋> --record <기록 폴더>
    ```
 
    Windows 컴퓨터가 없으면 GitHub에서 돌립니다.

@@ -170,7 +170,7 @@ uv run python tests/list_tests.py --not-on windows   # Windows에서 돌지 않�
 uv run python tests/verify.py --group systems.names  # 그 주제만 돌리기
 ```
 
-전체를 직접 돌려 보고 싶으면 커밋한 뒤 `uv run python tests/verify.py`를 실행하세요. macOS와 Linux에서 됩니다. 커밋을 임시 폴더에 새로 받아 돌리고, 끝나면 그 폴더를 지웁니다. 마지막 줄에 결과가 나오고, 실패한 기록은 위치를 알려 줍니다. 그 기록은 다음 실행 때 지워집니다.
+바뀐 범위의 검증을 직접 돌려 보고 싶으면 커밋한 뒤 `uv run python tests/verify.py --base <직전 공개 커밋>`을 실행하세요. macOS와 Linux에서 됩니다. 단일 머신에서는 파일을 잘게 나누지 않고, `pyproject.toml`/`uv.lock`의 자체 버전 번호만 바뀐 경우 전체 실행으로 넘어가지 않으며, 부하 시험도 작은 데이터로 기능·회귀만 확인합니다. 전체 파일과 대량 부하 데이터는 `--all --load`를 붙일 때(성능·의존성·메이저 릴리스)만 돕니다. 커밋을 임시 폴더에 새로 받아 돌리고, 끝나면 그 폴더를 지웁니다. 마지막 줄에 결과가 나오고, 실패한 기록은 위치를 알려 줍니다. 그 기록은 다음 실행 때 지워집니다.
 
 ## 속도 재기
 

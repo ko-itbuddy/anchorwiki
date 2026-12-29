@@ -606,7 +606,7 @@ class TestFillingUncertainCalls(KbCase):
         self.assertIn("name the open gap", self.record("edge", old)[2])  # nobody writes a new one like that
         rows = self.rows()
         for one in (self.RUN, self.MAIL):
-            rows.upsert("node", {"id": one, "type": "function", "label": one, "summary": "", "attrs_json": "{}",
+            rows.upsert("node", {"id": one, "type": "function", "label": one, "summary": "", "attrs_json": json.dumps({"path": "src/Jobs.java", "symbol": one.split("::")[-1]}),
                                  "origin": "extract", "confidence": "tool-checked"})
         rows.upsert("evidence", {"row_key": f"node:{self.MAIL}", "seq": 1, **self.cite(2)[0]})
         rows.upsert("edge", old)
@@ -678,7 +678,7 @@ class Job {
         spans = {"Mail": (3, 4), "Mail.constructor": (3, 3), "Mail.send": (4, 4), "Fax": (5, 5), "Job": (6, 13), "Job.make": (7, 7),
                  "Job.run": (10, 12)}
         for name, (first, last) in spans.items():
-            rows.upsert("node", {"id": base + name, "type": "function", "label": name, "summary": "", "attrs_json": "{}",
+            rows.upsert("node", {"id": base + name, "type": "function", "label": name, "summary": "", "attrs_json": json.dumps({"path": "src/Jobs.java", "symbol": name}),
                                  "origin": "extract", "confidence": "tool-checked"})
             rows.upsert("evidence", {"row_key": f"node:{base}{name}", "seq": 1, **self.cite(first, last)[0]})
         WikiCodec().write(self.dumps, rows)
@@ -704,7 +704,7 @@ class Job {
     def test_a_kept_call_leaves_its_stale_lines_behind(self) -> None:
         rows = self.rows()
         for one in (self.RUN, self.MAIL):
-            rows.upsert("node", {"id": one, "type": "function", "label": one, "summary": "", "attrs_json": "{}",
+            rows.upsert("node", {"id": one, "type": "function", "label": one, "summary": "", "attrs_json": json.dumps({"path": "src/Jobs.java", "symbol": one.split("::")[-1]}),
                                  "origin": "extract", "confidence": "tool-checked"})
         WikiCodec().write(self.dumps, rows)
         row = self.old_call(self.RUN, self.MAIL, self.cite(6))
@@ -729,7 +729,7 @@ class Job {
     def test_a_review_alone_does_not_keep_a_call_that_no_line_shows(self) -> None:
         rows = self.rows()
         for one in (self.RUN, self.MAIL):
-            rows.upsert("node", {"id": one, "type": "function", "label": one, "summary": "", "attrs_json": "{}",
+            rows.upsert("node", {"id": one, "type": "function", "label": one, "summary": "", "attrs_json": json.dumps({"path": "src/Jobs.java", "symbol": one.split("::")[-1]}),
                                  "origin": "extract", "confidence": "tool-checked"})
         WikiCodec().write(self.dumps, rows)
         key = f"edge:{self.RUN}|calls|{self.MAIL}"

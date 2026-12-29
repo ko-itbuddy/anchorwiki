@@ -1,5 +1,49 @@
 # 변경 기록 (Changelog)
 
+## 0.9.4
+
+[English](#094-in-english)
+
+기록한 뒤 바뀐 문서 원본에 새로 들어간 개인정보가 출력·캐시·교체 인용으로 새지 않도록 차단하고, 코드 추출·지도 빈 곳 집계, 검색·작업 일지, 무결성·병합 오류와 공개 스킬 표준화(관리자 스킬 선택 설치 분리)를 함께 고친 패치 버전입니다.
+
+### 업데이트 안내
+
+- 기존 `0.9.x`(`sqldump-6`) 및 `0.8.x`(`sqldump-5`) 위키는 마이그레이션 없이 그대로 호환됩니다.
+- 저장소 clone에서는 `uv run scripts/project.py`를 실행하면 공용 스킬 14개와 `contribute`가 로컬에 설치됩니다. 관리자 스킬 6개도 함께 쓰려면 `uv run scripts/project.py --maintainer`를 실행하세요. 로컬 스킬 사본은 Git이 추적하지 않습니다 ([#491](https://github.com/ko-itbuddy/anchorwiki/issues/491)).
+- 플러그인 사용자는 `anc self update`로 새 버전을 받습니다.
+
+### 보안
+
+- **바뀐 비코드 원본 및 웹 스냅샷의 새 개인정보 노출 차단 (`GHSA-mhhr-mjg9-3vr9`):** `answer.py`(`4b. 바뀐 원본`, `--place`), `query.py`(`--include-stale`, `Source`, `Drift`), `review.py changed`, `refresh.py`, `update.py`, `record.py`/`promote.py` 근거 검사, `check.py`, `SourceCache`에서 허용되지 않은 새 개인정보가 들어간 원본·교체 판(`SUPERSEDED`)·웹 스냅샷(링크·메타데이터·닫힌 폴더 경계 포함)의 현재 본문과 새 판 인용을 비우고 `drift.detail`·예외 메시지를 가린 뒤 파일·줄 번호·종류만 표시합니다. `doc`/`paper`/`design`/`law`/웹 스냅샷의 내부 심볼릭 링크 별칭(`leak.py -> private.md`, `public.* -> private.*`, `p.md -> raw.html` 등)과 단일 파일 `doc_id` 불일치로 인한 권한 우회도 함께 차단하며, 가려진 구판의 교체 상태는 유지합니다.
+
+### 고친 것
+
+- **공개 스킬 영문 표준화 및 관리자 스킬 선택 설치 분리:** 공용 스킬 14개만 추적하고 `project.py [--maintainer]`로 로컬 CLI 스킬 사본(`15`/`21`개)을 설치하며, `skill_hint.py`가 실제로 설치된 스킬만 안내하도록 고쳤습니다. `build-terms`·`refresh`·`ask` 스킬이 요청 없는 모델 분류를 시작하지 않고 남은 단어와 다음 명령만 알리고 멈추게 했습니다 ([#491](https://github.com/ko-itbuddy/anchorwiki/issues/491), [#502](https://github.com/ko-itbuddy/anchorwiki/issues/502), [#500](https://github.com/ko-itbuddy/anchorwiki/issues/500)).
+- **코드 추출 및 지도(`map`) 빈 곳 집계:** 패키지 루트로 등록된 Python 소스의 절대 `import`를 풀고 미해석 건수를 호출자 옆에 표시하며, 병합된 빈 곳의 모든 대기 위치를 보존하고 JSX 폼의 동적 제출과 의도한 제외를 구분했습니다. 마크업 전용 소스를 언어 서버 검사에서 제외하고 소스별 빈 곳·제외 위치와 같은 줄 호출 범위를 빠짐없이 남깁니다 ([#483](https://github.com/ko-itbuddy/anchorwiki/issues/483), [#484](https://github.com/ko-itbuddy/anchorwiki/issues/484), [#485](https://github.com/ko-itbuddy/anchorwiki/issues/485), [#486](https://github.com/ko-itbuddy/anchorwiki/issues/486), [#487](https://github.com/ko-itbuddy/anchorwiki/issues/487), [#494](https://github.com/ko-itbuddy/anchorwiki/issues/494), [#497](https://github.com/ko-itbuddy/anchorwiki/issues/497)).
+- **답변·검색·작업 일지:** 빈 곳 근거 조회를 일괄 처리하고 체크아웃·리다이렉트 별칭 조회 중복을 제거했으며, 점이 포함된 전체 라우트 경로·HTTP 메서드를 우선 일치시키고 같은 일치도에서는 `documents`/`describes` 대상을 설명 행보다 먼저 보여 줍니다. 관계 목록에 `0/N`과 생략 사유를 표시하고, 작업 일지 비교 생략 사유·읽기 전용 저장소 fallback·허용 키 안내를 고쳤습니다 ([#477](https://github.com/ko-itbuddy/anchorwiki/issues/477), [#488](https://github.com/ko-itbuddy/anchorwiki/issues/488), [#489](https://github.com/ko-itbuddy/anchorwiki/issues/489), [#490](https://github.com/ko-itbuddy/anchorwiki/issues/490), [#495](https://github.com/ko-itbuddy/anchorwiki/issues/495), [#499](https://github.com/ko-itbuddy/anchorwiki/issues/499)).
+- **무결성·삭제/병합·가림·캐시 갱신:** 일반 문장에 대한 비밀값 가림 오탐을 줄이고, 추출 행·개념어 검토와 단어 삭제/복구를 바로잡았습니다. `git_merge --take`가 `id-migration` 이름 변경을 넘어 삭제 사유·가림 상태·현재 복구 키와 동반 `evidence`/`review`를 정확히 검사하도록 고치고, `record.py`/`migrate.py` 오류 문구를 가리며 후속 안내가 실패해도 로컬 SQLite 캐시 지문을 갱신합니다. 또한 `record.py`가 배치 안에서 `StoredPieces`를 재사용하고 깨끗한 본문의 `chunk` 전체 스캔을 건너뛰게 했으며, `tests/verify.py`가 일반 릴리스에서 단일 머신 샤딩 없이 `--base` 변경 범위의 기능 테스트만(자체 버전 변경 무시, 부하 시험 소량 기본 모드) 돌리고 `--all --load` 대량 검증은 성능·의존성·메이저 릴리스에서만 쓰도록 분리했습니다 ([#465](https://github.com/ko-itbuddy/anchorwiki/issues/465), [#478](https://github.com/ko-itbuddy/anchorwiki/issues/478), [#496](https://github.com/ko-itbuddy/anchorwiki/issues/496), [#498](https://github.com/ko-itbuddy/anchorwiki/issues/498)).
+
+### 0.9.4 in English
+
+Patch release fixing new personal-data exposure from changed non-code originals, code extraction and map gap accounting, search and work-log bugs, integrity/merge handling, and public skill standardization with opt-in local maintainer skill projection.
+
+#### Upgrading
+
+- Existing `0.9.x` (`sqldump-6`) and `0.8.x` (`sqldump-5`) wikis work as-is with no migration required.
+- In a repository clone, run `uv run scripts/project.py` to install the 14 public skills plus `contribute` locally, or `uv run scripts/project.py --maintainer` to include the 6 maintainer skills. Local skill copies are gitignored ([#491](https://github.com/ko-itbuddy/anchorwiki/issues/491)).
+- Plugin users update via `anc self update`.
+
+#### Security
+
+- **Withhold new personal data in changed non-code originals and web snapshots (`GHSA-mhhr-mjg9-3vr9`):** across `answer.py` (`4b`, `--place`), `query.py` (`--include-stale`, `Source`, `Drift`), `review.py changed`, `refresh.py`, `update.py`, `record.py`/`promote.py` evidence gates, `check.py`, and `SourceCache`, changed originals, superseding versions (`SUPERSEDED`), and web snapshots (including symlink, metadata sidecar, and closed-folder boundaries) containing new unallowed personal data withhold current text and superseding citations, sanitize `drift.detail` and exception messages, and report only file, line, and kind. Blocks intra-source symlink alias bypasses (`leak.py -> private.md`, `public.* -> private.*`, `p.md -> raw.html`) and single-file `doc_id` mismatches while preserving inactive `superseded` standing.
+
+#### Fixed
+
+- **English public skills and opt-in maintainer projection:** tracks only the 14 public skills, installs local CLI copies (`15` default / `21` `--maintainer`) via `project.py [--maintainer]`, limits `skill_hint.py` to installed skills, and stops `build-terms`, `refresh`, and `ask` with open-word status and next commands instead of starting unrequested model classification ([#491](https://github.com/ko-itbuddy/anchorwiki/issues/491), [#502](https://github.com/ko-itbuddy/anchorwiki/issues/502), [#500](https://github.com/ko-itbuddy/anchorwiki/issues/500)).
+- **Code extraction and map gap accounting:** resolves absolute Python imports from package-root sources and prints unresolved counts beside callers, preserves all pending locations on merged gaps, separates dynamic JSX form submissions from intentional exclusions, excludes markup-only sources from LSP checks, and preserves per-source gaps, exclusions, and same-line call spans ([#483](https://github.com/ko-itbuddy/anchorwiki/issues/483), [#484](https://github.com/ko-itbuddy/anchorwiki/issues/484), [#485](https://github.com/ko-itbuddy/anchorwiki/issues/485), [#486](https://github.com/ko-itbuddy/anchorwiki/issues/486), [#487](https://github.com/ko-itbuddy/anchorwiki/issues/487), [#494](https://github.com/ko-itbuddy/anchorwiki/issues/494), [#497](https://github.com/ko-itbuddy/anchorwiki/issues/497)).
+- **Answer, search, and work-log fixes:** batches gap evidence and deduplicates source checkout/redirect lookups, prioritizes dotted/full route paths and HTTP methods, ranks items targeted by `documents`/`describes` ahead of description rows at equal match strength, prints `0/N` and omission reasons on relations, and fixes skipped-comparison notices, read-only repo fallback, and allowed keys in `log` ([#477](https://github.com/ko-itbuddy/anchorwiki/issues/477), [#488](https://github.com/ko-itbuddy/anchorwiki/issues/488), [#489](https://github.com/ko-itbuddy/anchorwiki/issues/489), [#490](https://github.com/ko-itbuddy/anchorwiki/issues/490), [#495](https://github.com/ko-itbuddy/anchorwiki/issues/495), [#499](https://github.com/ko-itbuddy/anchorwiki/issues/499)).
+- **Integrity, deletion/merge, redaction, and cache freshness:** reduces prose false positives in secret redaction, fixes review/promotion of extracted rows and term delete/restore, screens `git_merge --take` across `id-migration` renames (including deletion reasons, post-take `still hides` notes with current restore keys, and renamed `evidence`/`review` companions), masks `record.py`/`migrate.py` errors, and refreshes SQLite cache fingerprints even when post-write notes fail. Also reuses `StoredPieces` across `record.py` batches while skipping full `chunk` walks on clean text, and updates `tests/verify.py` to run changed-scope functional tests without single-machine sharding on ordinary releases (ignoring version-only `pyproject.toml`/`uv.lock` bumps, keeping load tests in small-data mode) while reserving `--all --load` for full, dependency, and performance releases ([#465](https://github.com/ko-itbuddy/anchorwiki/issues/465), [#478](https://github.com/ko-itbuddy/anchorwiki/issues/478), [#496](https://github.com/ko-itbuddy/anchorwiki/issues/496), [#498](https://github.com/ko-itbuddy/anchorwiki/issues/498)).
+
 ## 0.9.3
 
 [English](#093-in-english)

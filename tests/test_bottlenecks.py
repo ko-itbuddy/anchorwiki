@@ -40,6 +40,10 @@ from kagkit.domain.table_files import name_of  # noqa: E402
 from tests.old_form import commit  # noqa: E402
 from tests.test_id_migration import _KB, sha_of  # noqa: E402
 
+LOAD = os.environ.get("ANCHORWIKI_LOAD_TESTS") == "1"
+WORDS_BATCH = 40 if LOAD else 6
+REVIEWS_BATCH = 30 if LOAD else 5
+
 
 def _tiny_pack(raw_fingerprint: str = "fp") -> Pack:
     return Pack(
@@ -339,13 +343,13 @@ class BatchedWriteAndPartLayoutTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             repo = root / "app"
-            code = "\n".join(f"def fn_{i:02d}():\n    return {i}\n" for i in range(40))
+            code = "\n".join(f"def fn_{i:02d}():\n    return {i}\n" for i in range(WORDS_BATCH))
             commit(repo, {"mod.py": code})
             kb = _KB(root)
             kb.source("app", repo)
             kb.extract()
             nodes = sorted(n["id"] for n in kb.rows().table("node") if n["type"] == "function")
-            self.assertEqual(len(nodes), 40)
+            self.assertEqual(len(nodes), WORDS_BATCH)
             added = add_words(kb.codec, kb.dumps, kb.pack, faults_of, {nid: [f"word_{idx:02d}"] for idx, nid in enumerate(nodes)})
             self.assertTrue(added.ok, added.errors)
 
@@ -353,7 +357,7 @@ class BatchedWriteAndPartLayoutTest(unittest.TestCase):
                 (item for item in review_items(kb.rows(), "term") if str(item.row["concept"]).startswith("say.")),
                 key=lambda item: item.row_key,
             )
-            self.assertEqual(len(waiting), 40)
+            self.assertEqual(len(waiting), WORDS_BATCH)
             verdicts = [
                 {
                     "row_key": item.row_key,
@@ -404,7 +408,7 @@ class BatchedWriteAndPartLayoutTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             repo = root / "app"
-            code = "\n".join(f"def fn_{i:02d}():\n    return {i}\n" for i in range(30))
+            code = "\n".join(f"def fn_{i:02d}():\n    return {i}\n" for i in range(REVIEWS_BATCH))
             commit(repo, {"mod.py": code})
             kb = _KB(root)
             kb.source("app", repo)
@@ -448,7 +452,7 @@ class BatchedWriteAndPartLayoutTest(unittest.TestCase):
             with mock.patch.object(kb.codec, "change", side_effect=count_change):
                 res = apply_batch_reviews(kb.codec, kb.clock, kb.dumps, kb.pack, faults_of, items)
             self.assertEqual(calls, 1)
-            self.assertEqual((res["total"], res["recorded"], res["rejected"]), (30, 29, 1))
+            self.assertEqual((res["total"], res["recorded"], res["rejected"]), (REVIEWS_BATCH, REVIEWS_BATCH - 1, 1))
             self.assertIn(refuted_key, res["refuted_siblings"])
             gap_after = kb.rows().get("node", (gap_id,))
             assert gap_after is not None

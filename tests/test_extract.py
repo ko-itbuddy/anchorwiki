@@ -126,7 +126,7 @@ class TestExtract(unittest.TestCase):
 
         src = resolve_source(source, str(self.kb.dir), self.kb.fs)
         loc = Locator("code", {"path": "store.py", "line": 1, "line_end": 1, "symbol": "Dog.save"})
-        text, _ = _current(make_evidence_adapters(self.kb.dir)["code"], src, loc, Anchor("code"), "", lambda *_: {})
+        _, text, _ = _current(make_evidence_adapters(self.kb.dir)["code"], src, loc, Anchor("code"), "", lambda *_: {})
         self.assertTrue(text.startswith("    def save(self, obj):"), text)
 
     def test_ids_escape_separators_and_search_only_file_and_name(self) -> None:

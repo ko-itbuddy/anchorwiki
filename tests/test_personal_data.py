@@ -375,7 +375,7 @@ class SnapshotBoundaryTest(unittest.TestCase):
         if not hasattr(os, "symlink"):
             self.skipTest("requires symbolic links")
         try:
-            path.symlink_to(target)
+            path.symlink_to(target.replace("/", os.sep) if os.name == "nt" else target)
         except OSError as exc:
             self.skipTest(f"cannot make a symlink: {exc}")
 
@@ -434,6 +434,7 @@ class SnapshotBoundaryTest(unittest.TestCase):
 
     @unittest.skipUnless(CLOSES_FOLDERS, NEVER_CLOSED)
     def test_closed_parent_does_not_prove_a_missing_page(self) -> None:
+        from kagkit.adapters.vcs.inside import source_file_name
         from kagkit.domain.model import Anchor
 
         closed = self.pages / "closed_dir"
@@ -446,6 +447,7 @@ class SnapshotBoundaryTest(unittest.TestCase):
                 self.assertFalse(self.fs.lexists(str(candidate)))
                 self.assertEqual(self.adapter._page_document(self.src, candidate, ()), "")
                 self.assertEqual(self.adapter.document_of(self.src, loc, Anchor("web", {"snapshot": name})), "")
+                self.assertEqual(source_file_name(str(self.pages), name), "")
         finally:
             open_again(closed)
 
@@ -594,7 +596,7 @@ class SnapshotBoundaryTest(unittest.TestCase):
         for alias, target in (("linked_dir", "inside"), ("external_dir", "../outside"), ("dangling_dir", "missing")):
             with self.subTest(alias=alias):
                 try:
-                    (self.pages / alias).symlink_to(target, target_is_directory=True)
+                    (self.pages / alias).symlink_to(target.replace("/", os.sep) if os.name == "nt" else target, target_is_directory=True)
                 except OSError as exc:
                     self.skipTest(f"cannot make a symlink: {exc}")
                 for leaf in ("public.txt", "nested/public.txt"):
@@ -670,7 +672,7 @@ class OriginalIdentityTest(unittest.TestCase):
         if not hasattr(os, "symlink"):
             self.skipTest("requires symbolic links")
         try:
-            path.symlink_to(target)
+            path.symlink_to(target.replace("/", os.sep) if os.name == "nt" else target)
         except OSError as exc:
             self.skipTest(f"cannot make a symlink: {exc}")
 
@@ -1902,6 +1904,38 @@ class CodeIsNotLookedAtTest(unittest.TestCase):
         rows = [{"source": "app", "text": f'OWNER = "{MAIL}"', "locator_json": '{"path": "owner.py"}'},
                 {"source": "docs", "text": MAIL, "locator_json": '{"doc_id": "contacts.md"}'}]
         self.assertEqual(stored_personal(rows, Settings()), [("docs", "contacts.md", "email", 1)])
+
+    def test_clean_text_does_not_walk_chunks_and_stale_items_reuses_pieces(self) -> None:
+        from kagkit.application.cut_files import StoredPieces
+        from kagkit.application.evidence_gate_uc import stale_items
+        from kagkit.domain.model import Drift, DriftStatus, Rows
+        from kagkit.domain.pack_schema import EvidenceKindSpec, Pack
+        from kagkit.domain.personal_data import Settings
+
+        rows = Rows({
+            "source": [{"name": "docs", "kind": "doc", "location": "/invented/docs", "main_branch": None, "settings_json": "{}"}],
+            "chunk": [{"chunk_id": "c1", "source": "docs", "locator_json": '{"doc_id": "p.md", "section": "A", "paragraph": 1}',
+                       "anchor_json": '{"sha256": "0"}', "parent_id": None, "text": "clean"}],
+        })
+        pieces = StoredPieces(rows, Settings(), ())
+        with mock.patch.object(rows, "table", side_effect=AssertionError("chunk table should not be read")):
+            self.assertEqual(pieces.personal("docs", "p.md", "plain text with no personal data"), [])
+        pack = Pack(
+            name="p", version="1", description_ko="", checklist_version="1", max_steps=1, max_rows=10,
+            node_types={}, rels={}, concept_rels=(), evidence_kinds={"doc": EvidenceKindSpec(key="doc", adapter="doc")},
+            chunkers=(), extractors=(), term_rules=(), term_seeds=(), reviewer_md="", migrations=(),
+            has_examples=False, has_eval=False, raw_fingerprint="fp",
+        )
+        adapter = mock.Mock()
+        adapter.is_current.return_value = Drift(DriftStatus.SAME)
+        adapter.read_full.return_value = (MAIL, MAIL)
+        adapter.document_of.return_value = "p.md"
+        ev = [{"source": "docs", "kind": "doc", "locator_json": '{"doc_id": "p.md", "section": "A", "paragraph": 1}',
+               "anchor_json": '{"sha256": "0"}'}]
+        with mock.patch.object(rows, "table", wraps=rows.table) as seen:
+            stale_items(mock.Mock(load_kb_config=mock.Mock()), rows, pack, {"doc": adapter}, ev, kb_dir="/invented", stored_pieces=pieces)
+            stale_items(mock.Mock(load_kb_config=mock.Mock()), rows, pack, {"doc": adapter}, ev, kb_dir="/invented", stored_pieces=pieces)
+        self.assertEqual(sum(1 for c in seen.call_args_list if c.args == ("chunk",)), 1)
 
 
 if __name__ == "__main__":

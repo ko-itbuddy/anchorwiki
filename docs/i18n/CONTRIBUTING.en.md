@@ -120,7 +120,7 @@ uv run python tests/list_tests.py --not-on windows   # tests that do not run on 
 uv run python tests/verify.py --group systems.names  # run this subject alone
 ```
 
-On Windows run one file at a time with `uv run python -m unittest discover -s tests -p test_version.py`. Do not write a test runner of your own; [scripts.md](https://github.com/ko-itbuddy/anchorwiki/blob/main/docs/maintainers/scripts.md) says why.
+On Windows run one file at a time with `uv run python -m unittest discover -s tests -p test_version.py`. Do not write a test runner of your own; [scripts.md](https://github.com/ko-itbuddy/anchorwiki/blob/main/docs/maintainers/scripts.md) says why. `tests/verify.py --base <previous public commit>` runs only changed-scope functional tests without single-machine sharding (ignoring version-only `pyproject.toml`/`uv.lock` bumps) and keeps load tests in small-data mode; pass `--all --load` only for full, dependency, or performance releases.
 
 ## Measuring speed
 

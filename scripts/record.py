@@ -362,7 +362,7 @@ class _Round:
 
 def _add(
     ctx: KBContext, batch: Batch, table: str, row: dict[str, Any], places: list[str], options: dict[str, Any],
-    said: dict[str, str] | None = None,
+    said: dict[str, str] | None = None, *, stored_pieces: Any = None, adapters: Any = None,
 ) -> tuple[int, list[str]]:
     """One line, taken into the batch: how many rows it changes, and what is to be said of it."""
     from kagkit.application.cite_uc import NotInDocument
@@ -373,7 +373,7 @@ def _add(
         raise
     except (ValueError, KeyError, TypeError) as exc:
         raise _Refused(f"invalid --evidence: {mask_values(str(exc), words=True)}") from exc
-    ready = _ready(ctx, batch.rows, table, row, cited, **options)
+    ready = _ready(ctx, batch.rows, table, row, cited, stored_pieces=stored_pieces, adapters=adapters, **options)
     older = _older(ctx, batch.rows, table, row, ready)
     done = batch.add(ctx.pack, ctx.check_rows, table, row, ready.evidence, gap_id=ready.gap, found=ready.found, also=ready.also)
     if not done.ok:
@@ -436,16 +436,20 @@ def _round(ctx: KBContext, lines: list[Line], write: bool, form: str = "options"
     `form`: how a node that would not be linked is told what to add, "options" of a call or "parts" of a line of a file;
     "" where nodes need not be linked, as what a reader took from documents."""
     from kagkit.application.cite_uc import NotInDocument
+    from kagkit.application.cut_files import StoredPieces
     from kagkit.application.gateway import Batch
+    from kagkit.application.texts_uc import personal_rules
 
     done = _Round()
+    adapters = make_evidence_adapters(ctx.kb_dir)
     with ctx.codec.change(str(ctx.dump_dir)) as unit:
         batch = Batch(ctx.codec, unit)
+        pieces = StoredPieces(batch.rows, personal_rules(ctx.fs, str(ctx.kb_dir)), ())
         for number, table, row, options in lines:
             told = io.StringIO()  # what an id that means several rows can stand for
             try:
                 with contextlib.redirect_stderr(told):
-                    applied, notes = _add(ctx, batch, table, row, **options)
+                    applied, notes = _add(ctx, batch, table, row, stored_pieces=pieces, adapters=adapters, **options)
             except NotInDocument as exc:
                 done.behind.setdefault(exc.source, number)
                 done.refused[number] = f"invalid --evidence: {mask_values(str(exc), words=True)}"
@@ -899,7 +903,7 @@ def _read_first(ctx: KBContext, rows: Rows, row_data: dict[str, Any], cited: lis
 
 def _ready(
     ctx: KBContext, rows: Rows, table: str, row_data: dict[str, Any], cited: list[dict], *, gap: str, instead_of: list[int],
-    keywords: str, new_keyword: str, argv: list[str] | None = None,
+    keywords: str, new_keyword: str, argv: list[str] | None = None, stored_pieces: Any = None, adapters: Any = None,
 ) -> _Ready:
     """The row checked against the originals and `rows`, the stored ones. Writes nothing; `_Refused` says why it may not be written."""
     from kagkit.application.evidence_gate_uc import stale_items
@@ -930,7 +934,10 @@ def _ready(
     if claims := cited + ([row_data] if table in CITES_BY_ITSELF else []):
         kinds = {str(s["name"]): str(s["kind"]) for s in rows.table("source")}
         claims = [dict(c, kind=c.get("kind") or kinds.get(str(c.get("source")), "")) for c in claims]
-        if stale := stale_items(ctx.fs, rows, ctx.pack, make_evidence_adapters(ctx.kb_dir), claims, kb_dir=str(ctx.kb_dir)):
+        if stale := stale_items(
+            ctx.fs, rows, ctx.pack, adapters if adapters is not None else make_evidence_adapters(ctx.kb_dir), claims,
+            kb_dir=str(ctx.kb_dir), stored_pieces=stored_pieces,
+        ):
             raise _Refused(*(said for _, said in stale))
     if table == "node" and (waits := _read_first(ctx, rows, row_data, cited)):
         raise _Refused(waits)

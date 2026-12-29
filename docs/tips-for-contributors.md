@@ -55,6 +55,17 @@ HOME="$(mktemp -d)" GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=user.useConfigOnly GIT_C
 
 ## 테스트를 돌릴 때
 
+### 평소에는 바뀐 범위의 기능 테스트만 돌리고, 대량 부하 시험은 성능 릴리스에서만 돌립니다
+
+- 할 일: 개발과 수정 중에는 고친 동작과 맞는 빠른 테스트 파일 1-3개만 돌리고, PR 전에는 `tests/ready_for_pr.py`를 돌립니다. 부하 시험(`tests/test_many_at_once.py`, `tests/test_bottlenecks.py`)은 평소와 일반 릴리스에서 작은 데이터로 기능·회귀만 확인합니다. 대량 데이터(`--load`), 전체 실행(`--all`), 속도 측정(`tests/bench.py`)은 성능 개선·의존성 변경·메이저 릴리스에서만 돌립니다.
+- 이유: 매 수정마다 전체 파일이나 대량 부하 시험을 돌리면 시간과 AI 토큰이 크게 듭니다. 같은 규칙을 고칠 때는 대칭 어댑터와 호출부를 표로 먼저 모아 한 번에 수정하고, 재검토는 바뀐 커밋의 차이만 확인하면 왕복이 줄어듭니다.
+- 확인: 일반 릴리스에서는 `--base`를 주고, 성능 릴리스에서만 `--all --load`를 붙입니다.
+
+```bash
+uv run python tests/verify.py --base <직전 공개 커밋>
+uv run python tests/verify.py --all --load
+```
+
 ### "실패 0개"가 아니라 "부탁한 수 = 돌린 수 = 통과한 수"를 봅니다 <!-- lesson:e15fb6 -->
 
 - 할 일: 결과의 `Ran N tests`에서 N이 0이 아닌지, 예상한 수인지 봅니다. 여러 파일을 돌렸으면 부탁한 파일이 모두 통과했는지 셉니다. `tests/verify.py`의 `tests=n/n`은 돌린 수이니 `failed=`도 함께 읽습니다.

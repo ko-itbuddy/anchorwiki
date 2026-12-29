@@ -7,6 +7,7 @@ from os.path import isdir, isfile, lexists  # those of Path stop with an error b
 from pathlib import Path
 
 from kagkit.adapters.system.any_link import is_link
+from kagkit.adapters.system.may_open import can_list
 from kagkit.adapters.vcs.git_facts import once
 from kagkit.adapters.vcs.inside import is_inside
 from kagkit.adapters.vcs.source_files import content_state, files_under, read_json, read_text, sha256_text, text_sha256, with_text
@@ -181,7 +182,7 @@ class WebEvidenceAdapter:
                 candidate_path = self.snapshots_dir / snap
                 parent = candidate_path.parent
                 while parent != self.snapshots_dir and self.snapshots_dir in parent.parents:
-                    if is_link(parent) or (lexists(parent) and (not isdir(parent) or not self._inside_snapshots(parent))):
+                    if is_link(parent) or (lexists(parent) and (not isdir(parent) or not can_list(parent) or not self._inside_snapshots(parent))):
                         return ""
                     parent = parent.parent
                 if not self._inside_snapshots(candidate_path) or is_link(candidate_path) or lexists(candidate_path):

@@ -212,10 +212,12 @@ class ExampleKBsStayAsTheyAre(unittest.TestCase):
                     return {p.name: p.read_bytes().replace(b"\r\n", b"\n") for p in dumps.iterdir() if p.name != "row_time.sql"}
 
                 before = content()
+                times_before = (dumps / "row_time.sql").read_bytes() if (dumps / "row_time.sql").exists() else None
                 codec = WikiCodec(dump_format=format_of(str(ROOT / "examples" / name / "kb" / "dumps")))
                 rows = codec.read(str(dumps))
                 codec.write(str(dumps), rows)
-                self.assertFalse((dumps / "row_time.sql").exists(), "a write of what was read writes nothing")
+                times_after = (dumps / "row_time.sql").read_bytes() if (dumps / "row_time.sql").exists() else None
+                self.assertEqual(times_after, times_before, "a write of what was read writes nothing")
                 changed = {**rows.table("node")[0], "summary": "another"}
                 codec.write(str(dumps), Rows({**rows.to_dict(), "node": [changed, *rows.table("node")[1:]]}))
                 codec.write(str(dumps), rows)

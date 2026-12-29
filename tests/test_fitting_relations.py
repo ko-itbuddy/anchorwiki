@@ -17,7 +17,7 @@ from scripts._wiring import load_kb_context
 from tests import sourced  # noqa: E402
 from tests.test_files_opened import reading
 from tests.test_map_kb import run as run_script
-from tests.living_codec import read_rows
+from tests.living_codec import read_rows, write_rows
 
 SOME = {"origin": "agent", "confidence": "heuristic"}
 
@@ -109,8 +109,10 @@ class FittingRelations(unittest.TestCase):
     def test_an_older_store_says_what_to_do_and_types_still_work(self) -> None:
         kb = self.tmp / "older"
         shutil.copytree(self.kb, kb)
-        row = {"id": "ticket.new", "type": "ticket", "label": "n", "summary": "n", "attrs_json": json.loads(self.ticket["attrs_json"]), **SOME}
-        self.assertEqual(run_script(record.main, "node", "--json", json.dumps(row), *sourced.a_line(kb), "--kb", str(kb))[0], 0)
+        ctx = load_kb_context(str(kb), sources="skip")
+        rows = read_rows(ctx.codec, str(ctx.dump_dir))
+        rows.upsert("node", {"id": "ticket.new", "type": "ticket", "label": "n", "summary": "n", "attrs_json": self.ticket["attrs_json"], **SOME})
+        self.assertFalse(write_rows(ctx.codec, str(ctx.dump_dir), rows))
         code, _, err = run_script(record.main, "relations", "--between", "ticket.new", "fn.a", "--kb", str(kb))
         self.assertEqual(code, 1)
         self.assertIn("scripts/build.py", err)

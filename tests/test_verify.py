@@ -77,6 +77,70 @@ class TestVerify(unittest.TestCase):
         with mock.patch.object(ready_for_pr, "git", side_effect=ready_for_pr.CannotLook("no such commit")), self.assertRaises(verify.CannotRun):
             verify.files_since("HEAD^1")
 
+    def test_version_only_bump_does_not_force_every_test(self) -> None:
+        old_toml = '[project]\nname = "anchorwiki"\nversion = "0.9.3"\ndependencies = ["peewee>=3"]\n'
+        new_toml = old_toml.replace("0.9.3", "0.9.4")
+        dep_toml = old_toml.replace("peewee>=3", "peewee>=4")
+        old_lock = 'version = 1\n\n[[package]]\nname = "anchorwiki"\nversion = "0.9.3"\n\n[[package]]\nname = "peewee"\nversion = "3.0.0"\n'
+        new_lock = old_lock.replace('name = "anchorwiki"\nversion = "0.9.3"', 'name = "anchorwiki"\nversion = "0.9.4"')
+        dep_lock = old_lock.replace('name = "peewee"\nversion = "3.0.0"', 'name = "peewee"\nversion = "3.1.0"')
+
+        def fake(mapping: dict[tuple[str, ...], str]):
+            def call(*args: str, **_: object) -> str:
+                return mapping[args]
+            return call
+
+        same_deps = {
+            ("show", "BASE:pyproject.toml"): old_toml,
+            ("show", "HEAD:pyproject.toml"): new_toml,
+            ("show", "BASE:uv.lock"): old_lock,
+            ("show", "HEAD:uv.lock"): new_lock,
+        }
+        with mock.patch.object(ready_for_pr, "git", side_effect=fake(same_deps)):
+            self.assertFalse(verify._dependencies_changed(["pyproject.toml", "uv.lock"], "BASE", "HEAD"))
+        with mock.patch.object(ready_for_pr, "git", side_effect=fake({**same_deps, ("show", "HEAD:pyproject.toml"): dep_toml})):
+            self.assertTrue(verify._dependencies_changed(["pyproject.toml", "uv.lock"], "BASE", "HEAD"))
+        with mock.patch.object(ready_for_pr, "git", side_effect=fake({**same_deps, ("show", "HEAD:uv.lock"): dep_lock})):
+            self.assertTrue(verify._dependencies_changed(["pyproject.toml", "uv.lock"], "BASE", "HEAD"))
+
+    def test_plan_without_split_keeps_each_file_in_one_job(self) -> None:
+        names = {"test_a.py": [f"test_a.T.test_{i}" for i in range(7)]}
+        self.assertEqual(len(verify.plan(names, {"test_a.py": 3 * verify.SPLIT_OVER}, split=True)), 3)
+        self.assertEqual(verify.plan(names, {"test_a.py": 3 * verify.SPLIT_OVER}, split=False), [(3 * verify.SPLIT_OVER, "test_a.py", [])])
+
+    @unittest.skipIf(os.name == "nt", "a whole run on Windows is in the checkout itself")
+    def test_base_runs_changed_scope_while_all_runs_every_file_and_load_sets_env(self) -> None:
+        repo, _, commit, run = self.small_repository()
+        commit("good")
+        base_sha = subprocess.run(["git", "rev-parse", "HEAD"], cwd=repo, check=True, capture_output=True, text=True).stdout.strip()
+        (repo / "tests" / "test_extra.py").write_text(
+            "import os, unittest\n\nclass E(unittest.TestCase):\n    def test_load_flag(self):\n"
+            "        self.assertEqual(os.environ.get('ANCHORWIKI_LOAD_TESTS'), '1')\n",
+            encoding="utf-8",
+        )
+        subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.com", "add", "tests/test_extra.py"], cwd=repo, check=True)
+        subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "add extra"], cwd=repo, check=True)
+        with mock.patch.object(ready_for_pr, "ROOT", repo):
+            code, said = run("HEAD", "--base", base_sha, "--load")
+            self.assertEqual(code, 0, said)
+            self.assertIn("files=2 tests=2/2", said)
+            code, said = run("HEAD", "--base", base_sha, "--all")
+            self.assertEqual(code, 1, said)
+            self.assertIn("files=2 tests=2/2", said)
+            with mock.patch.object(ready_for_pr, "WHOLE_SOURCE", ()), mock.patch.object(ready_for_pr, "ALWAYS", ()):
+                (repo / "tests" / "test_small.py").write_text(
+                    "import unittest\n\nclass T(unittest.TestCase):\n    def test_it(self): pass\n",
+                    encoding="utf-8",
+                )
+                subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qam", "touch small"], cwd=repo, check=True)
+                prev_sha = subprocess.run(["git", "rev-parse", "HEAD~1"], cwd=repo, check=True, capture_output=True, text=True).stdout.strip()
+                code, said = run("HEAD", "--base", prev_sha)
+                self.assertEqual(code, 0, said)
+                self.assertIn("files=1 tests=1/1", said)
+        for bad in (["--all", "--files", "test_small"], ["--all", "--no-tests"]):
+            with self.subTest(bad=bad), self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+                verify.main(bad)
+
     def part(self, bodies: dict[str, str], part: str) -> tuple[int, str, str]:
         """(exit code, what is printed, what the job hands on) of a part in a checkout with these tests."""
         with tempfile.TemporaryDirectory() as tmp:

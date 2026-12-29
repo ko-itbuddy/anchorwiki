@@ -4,8 +4,10 @@ Two fresh clones of the commit, so nothing uncommitted takes part: the tests run
 .github/actions/verify/action.yml in the other. Git sees no settings of the user. Every test file is a
 process of its own and slow files are split. Nothing stops at the first failure; the last line sums up.
 To stop it, press Ctrl-C or end the process id of its first line: it ends what it started itself.
+`--all` runs every test file instead of only those for changes since `--base` (or when dependencies changed or `--load` is set).
+`--load` runs load and scale tests with heavy datasets (for performance releases).
 `--no-tests` leaves the tests out, for a change of text alone.
-`--record DIR` writes down that this commit passed whole on this system, for tests/check_release.py.
+`--record DIR` writes down that this commit passed on this system, for tests/check_release.py.
 
 `--files test_guard test_peers` runs only these test files and no checks. Without a COMMIT it takes the
 work folder as it is now, with what is not committed, as a copy: you can go on editing meanwhile.
@@ -21,7 +23,7 @@ The last job of ci.yml adds up what all parts ran: every test, and none of them 
 `--read-times LOG...` writes test-seconds.json anew from the logs of such a run (`gh run view ID --log`).
 
 Exit codes: 0 all passed, 1 something failed, 2 it could not run. It does not start inside itself.
-On Windows `COMMIT --record DIR` runs all tests and checks in the checkout itself, which has to be that commit without a change;
+On Windows `COMMIT --record DIR` runs the selected tests and checks in the checkout itself, which has to be that commit without a change;
 `--files` runs in a clone there, too.
 """
 from __future__ import annotations
@@ -40,6 +42,7 @@ import sys
 import tempfile
 import threading
 import time
+import tomllib
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -208,12 +211,12 @@ def ci_checks(action: str) -> list[str]:
     return re.findall(r"^\s+uv run (scripts/\S+\.py.*?)\s*$", action, re.M)
 
 
-def plan(names: dict[str, list[str]], seconds: dict[str, float]) -> list[tuple[float, str, list[str]]]:
+def plan(names: dict[str, list[str]], seconds: dict[str, float], *, split: bool = True) -> list[tuple[float, str, list[str]]]:
     """(seconds, file, its tests) for each job, the longest first; no tests named means the whole file."""
     jobs: list[tuple[float, str, list[str]]] = []
     for file, tests in names.items():
         took = seconds[file]
-        parts = min(math.ceil(took / SPLIT_OVER), len(tests))
+        parts = min(math.ceil(took / SPLIT_OVER), len(tests)) if split else 1
         if parts < 2 or len(set(tests)) != len(tests):
             jobs.append((took, file, []))
         else:
@@ -252,30 +255,77 @@ def tests_in(log: Path) -> int:
 # --- A part of all tests, for a job of ci.yml ------------------------------------------------
 
 
-def files_since(commit: str) -> list[str]:
+def _dependencies_changed(changed: list[str], commit: str, head: str = "HEAD") -> bool:
+    """True unless pyproject.toml and uv.lock only changed AnchorWiki's own version."""
+    import ready_for_pr
+
+    touched = {"pyproject.toml", "uv.lock"} & set(changed)
+    if not touched:
+        return False
+    try:
+        if "pyproject.toml" in touched:
+            old = tomllib.loads(ready_for_pr.git("show", f"{commit}:pyproject.toml"))
+            new = tomllib.loads(ready_for_pr.git("show", f"{head}:pyproject.toml"))
+            for data in (old, new):
+                if isinstance(project := data.get("project"), dict):
+                    project.pop("version", None)
+            if old != new:
+                return True
+        if "uv.lock" in touched:
+            old = tomllib.loads(ready_for_pr.git("show", f"{commit}:uv.lock"))
+            new = tomllib.loads(ready_for_pr.git("show", f"{head}:uv.lock"))
+            for data in (old, new):
+                for pkg in data.get("package", []):
+                    if isinstance(pkg, dict) and pkg.get("name") == "anchorwiki":
+                        pkg.pop("version", None)
+            if old != new:
+                return True
+    except (ready_for_pr.CannotLook, tomllib.TOMLDecodeError, KeyError, TypeError, AttributeError):
+        return True
+    return False
+
+
+def _resolved_base(base: str, sha: str, cwd: Path, env: dict[str, str]) -> str:
+    """Full commit id of `base` when it exists, differs from `sha`, and shares history with it."""
+    if not base:
+        return ""
+    try:
+        base_sha = _ask(["git", "rev-parse", "--verify", f"{base}^{{commit}}"], cwd, env).strip()
+        if not base_sha or base_sha == sha:
+            return ""
+        _ask(["git", "merge-base", base_sha, sha], cwd, env)
+    except CannotRun:
+        return ""
+    return base_sha
+
+
+def files_since(commit: str, head: str = "HEAD", *, direct_only: bool = False) -> list[str]:
     """The test files that belong to what changed since `commit`; all of them when a package of others changed."""
     import ready_for_pr  # it imports this file
 
     try:
-        changed = ready_for_pr.git("diff", "--name-only", f"{commit}...HEAD").split()
-        if not {"pyproject.toml", "uv.lock"} & set(changed):
-            run, left = ready_for_pr.tests_between(commit, "HEAD", ROOT / "tests")
-            return sorted(f"{name}.py" for name in {*run, *left, *ready_for_pr.WHOLE_SOURCE})
+        changed = ready_for_pr.git("diff", "--name-only", f"{commit}...{head}").split()
+        if not _dependencies_changed(changed, commit, head):
+            run, left = ready_for_pr.tests_between(commit, head, ROOT / "tests")
+            names = {*run, *ready_for_pr.ALWAYS, *ready_for_pr.WHOLE_SOURCE} if direct_only else {*run, *left, *ready_for_pr.WHOLE_SOURCE}
+            found = sorted(f"{name}.py" for name in names if not direct_only or (ROOT / "tests" / f"{name}.py").is_file())
+            if found:
+                return found
     except ready_for_pr.CannotLook as why:
         raise CannotRun(str(why)) from why
     return sorted(p.name for p in (ROOT / "tests").glob("test_*.py"))
 
 
-def run_part(part: str, jobs: int, logs: Path, since: str = "") -> int:
+def run_part(part: str, jobs: int, logs: Path, since: str = "", *, load: bool = False, direct_only: bool = False) -> int:
     """The tests of one part in this checkout, with the settings of this computer."""
     numbers = re.fullmatch(r"(\d+)/(\d+)", part)
     index, total = (int(numbers[1]), int(numbers[2])) if numbers else (0, 0)
     if not 1 <= index <= total:
         raise CannotRun(f"{part!r} is no part; write 2/8 for the second of eight")
-    start, env, processes = time.monotonic(), os.environ | {RUNS: "1"}, Processes()
-    files = files_since(since) if since else sorted(p.name for p in (ROOT / "tests").glob("test_*.py"))
+    start, env, processes = time.monotonic(), os.environ | {RUNS: "1"} | ({"ANCHORWIKI_LOAD_TESTS": "1"} if load else {}), Processes()
+    files = files_since(since, direct_only=direct_only) if since else sorted(p.name for p in (ROOT / "tests").glob("test_*.py"))
     names = json.loads(_ask([sys.executable, "-c", _LIST, *files], ROOT, env).splitlines()[-1])
-    parts = deal(plan(names, weights(ROOT / "tests", files)), total)
+    parts = deal(plan(names, weights(ROOT / "tests", files), split=total > 1), total)
     mark = hashlib.sha256(json.dumps(parts).encode()).hexdigest()[:12]  # the same in all parts, or they were not cut from one plan
     known, mine = sum(len(tests) for tests in names.values()), parts[index - 1]
     print(f"part {part}: {len(mine)} jobs, {jobs} at a time on {os.cpu_count()} cores, temporary files in {tempfile.gettempdir()}", flush=True)
@@ -312,9 +362,9 @@ def run_part(part: str, jobs: int, logs: Path, since: str = "") -> int:
     return 1 if bad else 0
 
 
-def run_checkout(commit: str, jobs: int, work: Path, record: Path) -> int:
-    """Every test and every check in this checkout as it is: the whole run where clones of our own cannot be used."""
-    env = os.environ | {RUNS: "1", "KAG_CACHE_DIR": str(work / "cache"), "KAG_CONFIG_DIR": str(work / "settings")}
+def run_checkout(commit: str, jobs: int, work: Path, record: Path, *, base: str = "origin/next", all_tests: bool = False, load: bool = False) -> int:
+    """Selected tests (or every test with --all/--load) and every check in this checkout as it is."""
+    env = os.environ | {RUNS: "1", "KAG_CACHE_DIR": str(work / "cache"), "KAG_CONFIG_DIR": str(work / "settings")} | ({"ANCHORWIKI_LOAD_TESTS": "1"} if load else {})
     sha = _ask(["git", "rev-parse", "--verify", f"{commit}^{{commit}}"], ROOT, env).strip()
     if _ask(["git", "rev-parse", "HEAD"], ROOT, env).strip() != sha or _ask(["git", "status", "--porcelain"], ROOT, env).strip():
         raise CannotRun(f"this folder is not {sha} without a change; check that commit out in a folder of its own")
@@ -323,7 +373,8 @@ def run_checkout(commit: str, jobs: int, work: Path, record: Path) -> int:
     commands = ci_checks((ROOT / ".github/actions/verify/action.yml").read_text(encoding="utf-8"))
     if not commands:
         raise CannotRun("the commit holds no checks")
-    bad = run_part("1/1", jobs, work)
+    since = "" if (all_tests or load) else _resolved_base(base, sha, ROOT, env)
+    bad = run_part("1/1", jobs, work, since, load=load, direct_only=True)
     for command in commands:
         code = subprocess.run([sys.executable, *command.split()], cwd=ROOT, env=env).returncode
         print(f"{'FAIL' if code else 'ok  '} {command} exit={code}", flush=True)
@@ -450,7 +501,7 @@ def git_itself(folder: Path, env: dict[str, str]) -> dict[str, str]:
 
 
 def verify(commit: str, base: str, words_file: Path | None, jobs: int, work: Path, with_tests: bool = True, chosen: list[str] | None = None,
-           record: Path | None = None) -> int:
+           record: Path | None = None, *, all_tests: bool = False, load: bool = False) -> int:
     """An empty `commit` is the work folder as it is, for `chosen` files only."""
     start, processes = time.monotonic(), Processes()
     settings, logs, temporary = work / "gitconfig", work / "log", work / "tmp"
@@ -467,7 +518,9 @@ def verify(commit: str, base: str, words_file: Path | None, jobs: int, work: Pat
     # at the end was written by a test that did not, and without them it would be the user's.
     nobodys = {"KAG_CACHE_DIR": str(work / "nobodys-cache"), "KAG_CONFIG_DIR": str(work / "nobodys-settings")}
     env |= {**nobodys, RUNS: "1"}
-    if not chosen:  # the whole run starts every command of a test as a process of its own (tests/in_program.py)
+    if load:
+        env["ANCHORWIKI_LOAD_TESTS"] = "1"
+    if not chosen and (all_tests or load):  # full/load runs start every command of a test as a process of its own (tests/in_program.py)
         env["KAG_TESTS_OWN_PROCESS"] = "1"
     env_of_checks = env | {"KAG_CACHE_DIR": str(work / "cache"), "KAG_CONFIG_DIR": str(work / "settings")}
 
@@ -492,6 +545,11 @@ def verify(commit: str, base: str, words_file: Path | None, jobs: int, work: Pat
         if unknown := [name for name in file_names(chosen) if name not in files]:
             raise CannotRun(f"no such test file: {', '.join(unknown)}")
         files = file_names(chosen)
+    elif with_tests and not (all_tests or load):
+        if base_sha := _resolved_base(base, sha, ROOT, env):
+            scoped = [name for name in files_since(base_sha, sha, direct_only=True) if (tests / "tests" / name).is_file()]
+            if scoped:
+                files = scoped
     commands = [] if chosen else ci_checks((checks / ".github/actions/verify/action.yml").read_text(encoding="utf-8"))
     if not chosen and not commands or with_tests and not files:
         raise CannotRun("the commit holds no tests or no checks")
@@ -512,7 +570,7 @@ def verify(commit: str, base: str, words_file: Path | None, jobs: int, work: Pat
     with ThreadPoolExecutor(jobs + bool(commands)) as pool:
         try:
             beside = pool.submit(all_checks)
-            running = [pool.submit(test_job, n, *job) for n, (_, *job) in enumerate(plan(names, seconds))]
+            running = [pool.submit(test_job, n, *job) for n, (_, *job) in enumerate(plan(names, seconds, split=False))]
             test_results = [r.result() for r in running]
             results = test_results + beside.result()
         except BaseException:
@@ -584,6 +642,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--base", default="origin/next", help="what is already public, for --private-words (default: origin/next)")
     parser.add_argument("--jobs", type=int, help=f"test processes at a time (with --files at most {CHOSEN_JOBS} unless you say so)")
     parser.add_argument("--no-tests", action="store_true", help="only the checks, for a change of text alone")
+    parser.add_argument("--all", dest="all_tests", action="store_true", help="run every test file (default: tests for changes since --base, or all when dependencies changed or --load is set)")
+    parser.add_argument("--load", action="store_true", help="run load and scale tests with full heavy datasets (for performance releases)")
     parser.add_argument("--record", type=Path, metavar="DIR", help="write down there that the whole run passed; a folder outside the repository")
     parser.add_argument("--part", metavar="N/TOTAL", help="run this part of all tests in the checkout as it is; for ci.yml")
     parser.add_argument("--since", metavar="COMMIT", help="with --part: only the tests that belong to what changed since then")
@@ -604,6 +664,8 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("--record is for a whole run of a COMMIT that you name")
     if args.files and (args.no_tests or args.private_words):
         parser.error("--files runs chosen tests only: leave --no-tests and --private-words out")
+    if args.all_tests and (args.files or args.no_tests or args.read_times):
+        parser.error("--all cannot be combined with --files, --group, --no-tests or --read-times")
     if os.environ.get(RUNS):
         print("FAILED could not run: verify.py was started by a script or test that is running already", file=sys.stderr)
         return 2
@@ -612,7 +674,7 @@ def main(argv: list[str] | None = None) -> int:
             if args.read_times:
                 return read_times(args.read_times, ROOT / "tests" / SECONDS)
             with tempfile.TemporaryDirectory(prefix="anchorwiki-part-", ignore_cleanup_errors=True) as logs:
-                return run_part(args.part, max(1, args.jobs or (os.cpu_count() or 2) - 1), Path(logs), args.since or "")
+                return run_part(args.part, max(1, args.jobs or (os.cpu_count() or 2) - 1), Path(logs), args.since or "", load=args.load)
         except CannotRun as why:
             print(f"FAILED could not run: {why}", file=sys.stderr)
             return 2
@@ -622,7 +684,7 @@ def main(argv: list[str] | None = None) -> int:
             return 2
         try:
             with tempfile.TemporaryDirectory(prefix="anchorwiki-whole-", ignore_cleanup_errors=True) as folder:
-                return run_checkout(args.commit, max(1, args.jobs or default_jobs()), Path(folder), args.record)
+                return run_checkout(args.commit, max(1, args.jobs or default_jobs()), Path(folder), args.record, base=args.base, all_tests=args.all_tests, load=args.load)
         except CannotRun as why:
             print(f"FAILED could not run: {why}", file=sys.stderr)
             return 2
@@ -635,7 +697,7 @@ def main(argv: list[str] | None = None) -> int:
     work = new_folder()
     code = 2
     try:
-        code = verify(args.commit or ("" if args.files else "HEAD"), args.base, args.private_words, max(1, jobs), work, not args.no_tests, args.files, args.record)
+        code = verify(args.commit or ("" if args.files else "HEAD"), args.base, args.private_words, max(1, jobs), work, not args.no_tests, args.files, args.record, all_tests=args.all_tests, load=args.load)
     except CannotRun as why:
         print(f"FAILED could not run: {why}", file=sys.stderr)
     except KeyboardInterrupt:

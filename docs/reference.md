@@ -11,7 +11,7 @@
 | Antigravity (`agy`) | clone: `.agents/` · 플러그인 `.antigravity-plugin/plugin.json` |
 | Gemini CLI | clone: `GEMINI.md` · `.gemini/` · 플러그인 `gemini-extension.json` |
 
-clone 한 폴더에서 에이전트를 열면 플러그인 없이도 스킬이 모두 보입니다.
+clone 한 폴더에서는 `uv run scripts/project.py`를 한 번 실행하면 공용 스킬 14개와 `contribute`가 로컬에 설치되어 플러그인 없이도 보입니다(관리자 스킬 6개까지 설치하려면 `--maintainer`, 로컬 스킬 사본은 Git이 추적하지 않습니다).
 
 ### 플러그인으로 설치하기
 
@@ -107,7 +107,7 @@ uv run scripts/answer.py --kb kb-test "질문"
 
 ## 답을 만드는 순서와 동기화
 
-AI가 추측해서 답하지 않도록, **정적 파이썬이 DB 조회 결과를 표준 마크다운/JSON으로 먼저 출력**합니다. `answer.py`는 답하기 전에 Git 저장소와 문서 폴더를 다시 확인합니다. `answer.py`·`query.py` 같은 읽기 명령은 **덤프를 고치지 않고** 지금 원문으로 만든 임시 화면에서 답합니다. 바뀌었거나 사라진 항목은 결과 표에서 빼고 「바뀐 원본」 칸에만 보여 주며, `--include-stale` 을 주면 표시를 달아 표에 넣습니다. KB 와 **다른** Git 저장소(`origin` 원격 있음)의 소스는 코드든 문서든 **읽고 쓸 때마다** fetch 해서 임시 worktree 에 만든 원격 최신 상태를 읽습니다(건너뛸 수 없고, 원격에 닿지 않으면 종료코드 4). 커밋·푸시하지 않은 내용은 읽지 않고 경고만 냅니다. KB 와 같은 저장소의 소스는 네트워크 없이 체크아웃한 커밋을 읽고(커밋하지 않은 내용은 읽지 않습니다), KB 브랜치가 upstream 보다 뒤처지면 경고합니다. 바뀐 원문은 검증된 발췌에 넣지 않고 기록 당시와 현재 원문을 함께 보여 줍니다. 같은 저장소이거나 `origin` 이 없는 소스는 기본 30분 주기를 따릅니다([`kag.yaml`](../kag.yaml)). Figma·Confluence·Jira 원본은 이때 확인하지 않으며, `connect.py <name> sync`로 새로 가져옵니다.
+AI가 추측해서 답하지 않도록, **정적 파이썬이 DB 조회 결과를 표준 마크다운/JSON으로 먼저 출력**합니다. `answer.py`는 답하기 전에 Git 저장소와 문서 폴더를 다시 확인합니다. `answer.py`·`query.py` 같은 읽기 명령은 **덤프를 고치지 않고** 지금 원문으로 만든 임시 화면에서 답합니다. 바뀌었거나 사라진 항목은 결과 표에서 빼고 「바뀐 원본」 칸에만 보여 주며, `--include-stale` 을 주면 표시를 달아 표에 넣습니다. KB 와 **다른** Git 저장소(`origin` 원격 있음)의 소스는 코드든 문서든 **읽고 쓸 때마다** fetch 해서 임시 worktree 에 만든 원격 최신 상태를 읽습니다(건너뛸 수 없고, 원격에 닿지 않으면 종료코드 4). 커밋·푸시하지 않은 내용은 읽지 않고 경고만 냅니다. KB 와 같은 저장소의 소스는 네트워크 없이 체크아웃한 커밋을 읽고(커밋하지 않은 내용은 읽지 않습니다), KB 브랜치가 upstream 보다 뒤처지면 경고합니다. 바뀐 원문은 검증된 발췌에 넣지 않고 기록 당시와 현재 원문을 함께 보여 줍니다. 다만 바뀐 문서 원본에 허용되지 않은 새 개인정보가 들어 있으면 현재 원문은 비우고 파일·줄 번호·종류만 바깥 안내 줄로 알려 줍니다. 같은 저장소이거나 `origin` 이 없는 소스는 기본 30분 주기를 따릅니다([`kag.yaml`](../kag.yaml)). Figma·Confluence·Jira 원본은 이때 확인하지 않으며, `connect.py <name> sync`로 새로 가져옵니다.
 
 ```bash
 # 읽기 전 원문 확인(--sync auto) + 표준 근거 명세표(Markdown 또는 JSON) 출력
@@ -213,6 +213,7 @@ uv run scripts/update.py --repair-auto list                                  # �
 - `update.py`는 저장하지 않은 문서를 읽지 못한 파일과 같이 셉니다. 나머지는 끝까지 하고, 다음에 실행하면 그 문서를 다시 읽습니다.
 - `sync.py`는 출력의 `not_stored`에도 소스, 문서, 종류를 적습니다.
 - `check.py`는 저장된 문단에 든 개인정보를 `NOTE` 줄로 알려 줍니다. 실패로 치지 않습니다.
+- 기록한 뒤 바뀐 문서 원본이나 새 판에 허용되지 않은 새 개인정보가 들어 있으면 `answer.py`(`4b. 바뀐 원본`, `--place`), `query.py`(`--include-stale`, `Source`, `Drift`), `review.py changed`, `refresh.py`, `update.py`, 로컬 캐시가 현재 원문과 새 판 인용을 비우고 파일 이름·줄 번호·종류만 알려 주며, 자동 재고정(`moved`)도 멈춥니다.
 
 더 찾을 것과 저장해도 되는 문서는 `kb.toml`에 적습니다. `reason`은 비워 둘 수 없습니다.
 

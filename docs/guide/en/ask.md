@@ -68,7 +68,7 @@ Read the result like this. The section names are printed in Korean.
 | `2a. 낱말만 겹치는 것` (only shares words) | Appears only together with 1a. Rows that only have words of the question and may be about something else |
 | `3. 관계 경로` (relation paths) | What calls, reads and writes what |
 | `4. 원문 발췌` (original excerpts) | What is actually written at that place. The text in the block is what the document says, not what AnchorWiki says |
-| `4b. 바뀐 원본` (changed originals) | Evidence whose original changed after it was recorded. Appears only when something changed |
+| `4b. 바뀐 원본` (changed originals) | Evidence whose original changed after it was recorded (omits current text and notes only file, line and kind when unallowed new personal data was added). Appears only when something changed |
 | `4d. 확인하지 못한 원본` (could not be checked) | Evidence whose original cannot be opened now, so nobody knows whether it changed. Appears only when there is some |
 | `5. 미확인 · 주의사항` (unverified items and cautions) | Things to read with care |
 

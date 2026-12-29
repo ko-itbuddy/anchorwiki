@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
 import unittest
 from collections import Counter
@@ -27,9 +28,10 @@ from test_changed_evidence import WikiCase  # noqa: E402
 from test_peers import run  # noqa: E402
 from test_split import SplitCase, row_of  # noqa: E402
 
-FEW, MANY = 5, 50
-STORED = 300  # sections and rows that are there before: a change of fifty is a small one, as one of five is
-WHOLE = 200  # rows that nothing has around it: who gets so many walked all of a table
+LOAD = os.environ.get("ANCHORWIKI_LOAD_TESTS") == "1"
+FEW, MANY = (5, 50) if LOAD else (2, 6)
+STORED = 300 if LOAD else 55  # sections and rows that are there before: a change of MANY is a small one, as one of FEW is
+WHOLE = 200 if LOAD else 40  # rows that nothing has around it: who gets so many walked all of a table
 WALKED = ("node", "edge", "evidence", "review", "chunk", "chunk_node", "concept", "term")  # the tables that grow with a wiki
 
 
@@ -147,7 +149,8 @@ class ManyAtOnceTest(WikiCase):
             self.assertEqual(many.table(table), single.table(table), table)
 
     def test_every_wrong_line_is_named_and_nothing_is_written(self) -> None:
-        lines = [rule(f"new.{n}", n) for n in range(MANY)]
+        total = 50
+        lines = [rule(f"new.{n}", n) for n in range(total)]
         lines[3]["row"]["type"] = "no_such_type"
         lines[17]["evidence"] = ["guide:many.md:Part 999"]
         lines[30] = {**joined(1), "row": {**joined(1)["row"], "dst": "nobody"}}
@@ -157,7 +160,7 @@ class ManyAtOnceTest(WikiCase):
         self.assertEqual(self.dumps_now(), self.before)
         for number, why in ((4, "no_such_type"), (18, "Part 999"), (31, "nobody"), (45, "confirmed")):
             self.assertRegex(cp.stderr, rf"FAIL record line {number}: .*{why}")
-        self.assertIn(f"nothing was written; 4 of {MANY}", cp.stderr)
+        self.assertIn(f"nothing was written; 4 of {total}", cp.stderr)
 
 
 class SplitManyTest(SplitCase):

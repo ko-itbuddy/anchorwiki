@@ -1,6 +1,6 @@
 [project]
 name = "anchorwiki"
-version = "0.9.3"
+version = "0.9.4"
 description = "Cross-Git-Repo hexagonal AnchorWiki with static sync, Figma/Confluence connectors, Haiku/Ollama readers, and multi-agent plugins."
 readme = "README.md"
 requires-python = ">=3.11"

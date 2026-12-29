@@ -8,7 +8,7 @@ resolution-markers = [
 
 [[package]]
 name = "anchorwiki"
-version = "0.9.3"
+version = "0.9.4"
 source = { virtual = "." }
 default-groups = []
 dependencies = [

@@ -7,6 +7,9 @@
 - When a test or a log names a caller by the innermost stack frame, skip the shared query helpers, and run that test after you move code behind a helper. <!-- lesson:9eada6 -->
 - Take a language server as ready only when it answers about a file that was never opened, and run a test that fails now and then many times, alone and side by side, until the answer is always the same. <!-- lesson:23ccee -->
 - While tests cannot be run, try by hand in a throwaway wiki: a new command from start to end, and `init.py` with one `record.py` on every joined base before anybody branches from it. <!-- lesson:0a492a --><!-- lesson:5151de -->
+- During feature or bug-fix work, run only the 1-3 fast functional/unit test files for the changed behavior (prefer in-memory tests over temp-git subprocesses); load tests run in small-data functional mode by default, and heavy datasets (`--load`), speed benchmarks (`tests/bench.py`), and `--all` belong only to performance, dependency, or major releases. <!-- lesson:7a5e46 --><!-- lesson:34266d --><!-- lesson:1a5b02 --><!-- lesson:ac28c8 -->
+- Before editing a shared rule, list all symmetric adapters and callers in one table and fix them together; ask the reviewer for a delta check of the changed commit, leaving a full-branch sweep to once before release. <!-- lesson:9c165d -->
+- Ordinary feature/improvement/bug-fix releases run `tests/verify.py COMMIT --base PREV --record DIR` (changed-scope functional tests, no single-machine file sharding, version-only `pyproject.toml`/`uv.lock` bumps ignored); performance, dependency, or major releases add `--all --load` and `tests/bench.py --against PREV`. <!-- lesson:e72fb7 -->
 
 ## Maintainers
 

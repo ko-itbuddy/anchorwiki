@@ -8,6 +8,7 @@ from os.path import isdir, isfile, lexists
 from pathlib import Path
 
 from kagkit.adapters.system.any_link import is_link
+from kagkit.adapters.system.may_open import can_list
 from kagkit.adapters.vcs.trust import Question, how_to_accept, is_trusted, shown, spelled
 from kagkit.domain.model import unsafe_relpath
 
@@ -31,7 +32,7 @@ def source_file_name(location: str, file: str, *, fallback: bool = False) -> str
         for parent in path.parents:
             if parent == base:
                 break
-            if is_link(parent) or (lexists(parent) and (not isdir(parent) or not is_inside(base, parent))):
+            if is_link(parent) or (lexists(parent) and (not isdir(parent) or not can_list(parent) or not is_inside(base, parent))):
                 return ""
         if is_link(path) or lexists(path):
             if fallback and is_link(path):

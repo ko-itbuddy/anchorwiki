@@ -162,6 +162,21 @@ class TestPublishExamples(unittest.TestCase):
         self.assertEqual(publisher.differences(folder, "HEAD", source), [])
         self.assertIn("three minutes", passages_here(folder / WIKI))
 
+    def test_a_changed_wiki_drops_an_old_file_left_by_an_earlier_build(self) -> None:
+        source = Path(self.enterContext(tempfile.TemporaryDirectory(ignore_cleanup_errors=True))).resolve() / "source"
+        git(self.top, "clone", "-q", str(self.source), str(source))
+        folder = self.fresh()
+        self.declare(folder)
+        stale = folder / WIKI / "dumps" / "chunk_locator_extra.sql"
+        write(stale, "INSERT INTO chunk_locator_extra VALUES ('07RR8KSHXY0DF', 'url', 'https://example.invalid');\n")
+        commit_all(folder, "leftover dump from an earlier build")
+        write(source / "examples" / "tea" / "docs" / "brew.md", "# Brewing\n\n## Time\n\nGreen tea steeps for four minutes.\n")
+        commit_all(source, "four")
+        with contextlib.redirect_stdout(io.StringIO()):
+            publisher.publish(folder, source)
+        self.assertFalse(stale.exists())
+        self.assertEqual(publisher.differences(folder, "HEAD", source), [])
+
     def test_a_folder_that_holds_something_else_is_left_alone(self) -> None:
         folder = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
         write(folder / "mine.txt", "mine\n")
