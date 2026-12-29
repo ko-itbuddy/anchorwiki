@@ -66,6 +66,39 @@ class LogMessages(RepoCase):
         self.assertIn("allowed keys: result, ends, by, on", out)
 
 
+class CheckoutBoundaries(unittest.TestCase):
+    def test_permission_for_a_subfolder_does_not_cover_the_checkout(self) -> None:
+        from kagkit.adapters.own_log import OwnLog
+        from kagkit.domain.peers import Identity, ListedKB
+        from scripts import _log_lessons as lessons
+
+        ctx = mock.MagicMock()
+        kb, root = Path("manual"), Path("shop")
+        place, shared = root / "src", root / ".git"
+        ctx.fs.place_here.return_value = str(place)
+        with mock.patch.object(lessons, "read_list", return_value=(ListedKB("manual", str(kb), "abc"),)), \
+                mock.patch.object(lessons, "read_identity", return_value=Identity("abc", "manual")), \
+                mock.patch.object(lessons, "linked_folders", return_value=[]), \
+                mock.patch.object(lessons, "make_codec") as codec, mock.patch.object(Path, "is_dir", return_value=True), \
+                mock.patch.object(lessons, "checkout_of", return_value=(root, shared)), mock.patch.object(lessons, "may_read") as allowed:
+            codec.return_value.look_at_some.return_value.__enter__.return_value.find.return_value = [
+                dict(kind="code", name="shop", location="../shop/src")]
+            for denied in (root, shared, None):
+                with self.subTest(denied=denied):
+                    allowed.side_effect = lambda folder, path: path != denied
+                    self.assertEqual(lessons._peer_folders(ctx, OwnLog(), {"shop"}), {} if denied else {"shop": {str(root)}})
+
+    def test_a_worktree_cannot_open_an_unreadable_common_clone(self) -> None:
+        from kagkit.adapters.own_log import OwnLog
+        from scripts import _log_lessons as lessons
+
+        with mock.patch.object(lessons, "settings_of", return_value=OwnLog()), mock.patch.object(lessons, "read_own_log", return_value=OwnLog()), \
+                mock.patch.object(lessons, "_clone_at_hand", return_value="side"), mock.patch.object(lessons, "_clone_around", return_value="shop"), \
+                mock.patch.object(lessons, "_can_be_read", side_effect=lambda folder: folder == "side"):
+            own = lessons._for_files(mock.MagicMock(), lessons.Asked(files=("side/refund.py",)), {"shop"})
+            self.assertIsNone(own.repo("shop"))
+
+
 class PeerFallback(RepoCase):
     def test_source_of_listed_wiki(self) -> None:
         from kagkit.domain.peers import Identity, ListedKB

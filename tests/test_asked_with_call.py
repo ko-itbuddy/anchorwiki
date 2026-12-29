@@ -99,6 +99,7 @@ class Uses(unittest.TestCase):
     def test_the_names_of_the_lists(self) -> None:
         entries = [entry("uses_component", IN, "a"), entry("uses_component", OUT, "b")]
         meant = read_catalogue(tomllib.loads(CATALOGUE.read_text(encoding="utf-8"))).relations["uses_component"]
+        assert meant.at_dst is not None and meant.at_src is not None
         names = {("uses_component", way): (end.ko, end.en, False) for way, end in ((IN, meant.at_dst), (OUT, meant.at_src))}
         groups = grouped(entries, {}, LABELS, names)
         items = [{**g, "items": [{"id": i["id"], "place": "", "confidence": "heuristic"} for i in g["items"]]} for g in groups]
@@ -132,7 +133,9 @@ class TheNameOfAnAddress(unittest.TestCase):
 
     def test_what_is_no_path_is_read_as_before(self) -> None:
         self.assertEqual([n.typed for n in either_or("api/cart 중 무엇?")], ["api/cart"])
-        self.assertEqual([n.typed for n in exact_names("/src/CartList.tsx 누가 불러?")], ["src/CartList.tsx"])
+        file, = exact_names("/src/CartList.tsx 누가 불러?")
+        self.assertEqual(file.typed, "/src/CartList.tsx")
+        self.assertEqual(file.in_text("src/CartList.tsx"), "src/CartList.tsx")
         self.assertEqual(exact_names("읽기 / 쓰기"), [])
 
     def test_a_path_calls_the_routes_at_that_address_of_every_method(self) -> None:
@@ -162,6 +165,9 @@ CLIENTS = {
 
 @NEEDS_PARSERS
 class AskedByTheAddress(unittest.TestCase):
+    root: Path
+    kb: Path
+
     @classmethod
     def setUpClass(cls) -> None:
         cls.root = Path(cls.enterClassContext(tempfile.TemporaryDirectory()))

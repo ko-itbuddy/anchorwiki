@@ -999,7 +999,7 @@ class _Page:
             out.append("- 물은 이름의 관계는 1a 에 모두 있습니다" + (". 아래는 거기 있는 것들의 다른 관계입니다" if shown else ""))
         if not self.all_rows:
             shown = [] if unsure else shown[:OTHER_RELATIONS]  # relations of rows that may not belong to the question
-        if not packet.edges and not packet.relations:
+        if not packet.edges and not packet.relations and not beyond:
             return [*out, "- 연결된 관계 경로 없음"]
         out += [self.edge_line(e) for e in shown]
         if more := len(edges) - len(shown) + beyond:

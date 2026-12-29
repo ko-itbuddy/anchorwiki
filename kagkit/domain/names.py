@@ -228,8 +228,7 @@ def _names(question: str) -> list[Name]:
             if key := _KEY.fullmatch(name):
                 parts, between = list(key.groups()), ["hump"]
             words = [part for part in parts if not _PLACE.fullmatch(part)]
-            # Keep a filename such as /src/CartList.tsx searchable by its relative name.
-            path = _SLASH_AHEAD.search(question[max(0, start - 2) : start]) and between[-1:] != ["."]
+            path = _SLASH_AHEAD.search(question[max(0, start - 2) : start])
             if len(parts) < 2 or not words or not (path or re.search("[A-Za-z가-힣]", words[0])) or set(between) == {"."} and all(len(p) == 1 for p in parts):
                 continue
             # Only an address goes on: `getOrders<Order>`, `$order_items` and `rows_of[0]` mean the thing itself.
@@ -289,7 +288,7 @@ def keys_of_name(name: str) -> set[str]:
     """Under which of `keys_of_row` the rows stand that `is_called` finds for this name (small letters)."""
     if "{}" in (address := _address(name)):
         return {address, address.removeprefix("/")}  # older indexes kept the suffix without its slash
-    return {name, _last_piece(name)} - {""}
+    return {name, name.removeprefix("/"), _last_piece(name)} - {""}
 
 
 def _route_title(end: str) -> str:
@@ -349,6 +348,9 @@ def is_called(row_id: str, label: str, name: str) -> bool:
             return name in (label, label.partition(" ")[2], _route_title(end).partition(" ")[2])
         if end.startswith("description."):
             return False
+        # A module may record the relative filename in its label or after its source id.
+        if "." in name.rpartition("/")[2] and name[1:] in (label, end.partition("/")[2]):
+            return True
     if label == name:
         return True
     return any(e.endswith(name) and e[: len(e) - len(name)][-1:] in ("", *_PARTS_AN_ID) for e in (end, _plain(end)))

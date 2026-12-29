@@ -53,6 +53,17 @@ class AnswerRegressions(unittest.TestCase):
                 self.assertEqual(called, {ROUTE})
                 self.assertEqual(order[0], ROUTE)
 
+    def test_dotted_routes_and_relative_files(self) -> None:
+        for path in ("/api/orders.json", "/api/v1.2"):
+            with self.subTest(path):
+                target = "route.shop/GET " + path
+                order, called = self.ranked(path, {"route.shop/GET /admin" + path: "GET /admin" + path, target: "GET " + path})
+                self.assertEqual(order[0], target)
+                self.assertEqual(called, {target})
+        module = "mod.web/src/CartList.tsx"
+        self.assertEqual(self.ranked("/src/CartList.tsx", {module: "CartList.tsx"})[1], {module})
+        self.assertEqual(self.ranked("/src/CartList.tsx", {"mod.web/cart": "src/CartList.tsx"})[1], {"mod.web/cart"})
+
     def test_methods_and_prefixes(self) -> None:
         path = "/api/orders/{order_id}"
         labels = {"route.shop-app/" + method + path: method + path for method in ("DELETE ", "PUT ", "GET ", "GET /v1", "GET /admin")}
@@ -85,6 +96,12 @@ class AnswerRegressions(unittest.TestCase):
                 answer = replace(packet, result=result)
                 self.assertIn(f"(0/1). {reason}", render_answer_markdown(answer))
                 self.assertIn("`fn.a1`", render_answer_markdown(answer, True))
+
+    def test_all_edges_omitted_before_rendering(self) -> None:
+        packet = AnswerPacket("주문", "shop", "", "", "", (), (), (), result="weak", edges_left_out=2)
+        text = render_answer_markdown(packet)
+        self.assertIn("관계 2건 중 0건 표시 (0/2). 약한 일치만 있어 생략함. 같은 명령에 `--all-rows`", text)
+        self.assertNotIn("연결된 관계 경로 없음", text)
 
     def test_one_batch(self) -> None:
         store = MagicMock()

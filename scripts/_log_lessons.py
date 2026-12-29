@@ -370,9 +370,12 @@ def _peer_folders(ctx: KBContext, own: OwnLog, names: set[str]) -> dict[str, set
                 place = Path(ctx.fs.place_here(str(kb), location))
                 if not may_read(kb, place) or own.apart_at(place) or not place.is_dir():
                     continue
-                if (checkout := checkout_of(place)) and not own.apart_at(checkout[0]) and not own.apart_at(checkout[1]):
-                    for name in names & {str(row["name"]), _name_of(str(checkout[0]))}:
-                        found.setdefault(name, set()).add(str(checkout[0]))
+                checkout = checkout_of(place)
+                if not checkout or any(not may_read(kb, folder) or own.apart_at(folder) for folder in checkout):
+                    continue
+                root = str(checkout[0])
+                for name in names & {str(row["name"]), _name_of(root)}:
+                    found.setdefault(name, set()).add(root)
         except (ValueError, OSError, RuntimeError, StoreUnreadableError, SourceUnreachableError):
             continue
     return found
@@ -392,7 +395,7 @@ def _for_files(ctx: KBContext, asked: Asked, names: set[str]) -> OwnLog | ApartL
         if any(logs.apart_at(Path(place)) != (own if isinstance(own, ApartLog) else None) for place in (here, common)):
             return own
         name = asked.project or _name_of(common)
-        if name in missing and _can_be_read(here):
+        if name in missing and (common == here or _can_be_read(common)) and _can_be_read(here):
             repos.append(OwnRepo(name, here))
     elif isinstance(own, OwnLog):
         for name, folders in _peer_folders(ctx, own, missing).items():
