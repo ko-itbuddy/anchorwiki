@@ -8,6 +8,7 @@ in by method name when it does not know a type.
 from __future__ import annotations
 
 import ast
+import logging
 from collections import Counter
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field, replace
@@ -15,7 +16,7 @@ from enum import Enum
 
 from kagkit.adapters.call_graph.csharp_calls import CSharpCallReader
 from kagkit.adapters.call_graph.receivers import Receivers
-from kagkit.adapters.call_graph.receivers_java import JavaReceivers
+from kagkit.adapters.call_graph.receivers_java import JavaReceivers, uses_lombok
 from kagkit.adapters.call_graph.receivers_php import PhpReceivers
 from kagkit.adapters.call_graph.receivers_python import PythonReceivers
 from kagkit.adapters.call_graph.receivers_ts import TsReceivers
@@ -157,7 +158,7 @@ def _by_definitions(read: _Read, site: Site, found: RefFact) -> RefFact:
     if found.target is None:
         return _call(site, None, found.reason, {one for t in found.among for one in read.meant(t)})
     ends = read.meant(found.target)
-    return _call(site, ends[0]) if len(ends) == 1 else _call(site, None, SEVERAL, ends)
+    return replace(found, target=ends[0]) if len(ends) == 1 else _call(site, None, SEVERAL, ends)
 
 
 def _in_template(read: _Read, file: str, site: Site, written: tuple[int, int], server: LanguageServer) -> RefFact | Outside | None:
@@ -226,7 +227,7 @@ def _resolve(
             found = replace(found, reason=reason)
     if not isinstance(found, Outside):
         found = _by_definitions(read, site, found)
-        if found.target and isinstance(receivers, JavaReceivers):
+        if found.target and found.exact and isinstance(receivers, JavaReceivers):
             origin, name = found.target
             siblings = read.members.get((origin, without_types(name)), [])
             if len(siblings) > 1 and (choices := receivers.uncertain_overloads(file, site, origin, siblings)):
@@ -271,6 +272,12 @@ def _look_up(
                 found = {_constructor(read, one) for one in found}
             if not unknown:
                 return _call(site, next(iter(found)) if len(found) == 1 else None, SEVERAL, found)
+    if isinstance(receivers, JavaReceivers) and (java := receivers.fallback_call(file, site)) is not None:
+        if java.external:
+            return Outside.BY_RECEIVER
+        if len(java.among) == 1:
+            return replace(_call(site, java.among[0]), exact=False)
+        return _call(site, None, SEVERAL, java.among)
     target = fallback(file, site)
     if target is None and site.name in read.names and receivers is not None:
         verdict = receivers.judge(file, site)
@@ -330,6 +337,12 @@ class _Reader:
         for name in read.beside & read.codes.keys():
             read.codes[name].sites, read.codes[name].tags = [], []
         server = self._servers.open(source, self.server, self._given(files)) if self._servers is not None else None
+        if self.server == "java" and any(uses_lombok(parse("java", files[file])) for file in read.codes):
+            message = "Lombok agent unverified. Generated members inferred from source."
+            if server is not None:
+                server.tell(message)
+            else:
+                logging.getLogger(__name__).warning("%s: %s", source, message)
         if self._servers is None or server is None:
             return self._answer(read, files, None)
         try:
@@ -418,7 +431,7 @@ class _Reader:
 
 class JavaCallReader(_Reader):
     name = "java-calls"
-    version = f"6+{grammar_version('tree-sitter-java')}"
+    version = f"7+{grammar_version('tree-sitter-java')}"
     server = "java"
     asks_types = True
     asks_implementations = True
