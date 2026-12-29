@@ -449,6 +449,7 @@ files = [
     "test_query_of_one_source",
     "test_query_scaling",
     "test_question_words",
+    "test_read_candidate_code",
     "test_read_in_parts",
     "test_relation_arrows",
     "test_relations_in_json",

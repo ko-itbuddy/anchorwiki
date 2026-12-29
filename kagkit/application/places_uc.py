@@ -63,6 +63,35 @@ def look_up(
     return found, [Dropped(_shown_place(d.place, patterns), d.why) for d in dropped]
 
 
+def read_whole(
+    name: str, path: str, sources: Mapping[str, Source], vcs_by_kind: Mapping[str, VersionControl],
+    personal: Callable[[str, str, str], Sequence[tuple[str, str, int, str]]], patterns: tuple[tuple[str, str], ...] = (),
+) -> str | Dropped:
+    """A whole file as answers read it, for a reader; the same files stay closed as for a place."""
+    shown = _shown_place(f"{name}:{path}:1", patterns).removesuffix(":1-1")
+    if name not in sources:
+        return Dropped(shown, "this knowledge base has no such source")
+    if part := named(path):
+        return Dropped(shown, _closed_why(part, patterns))
+    src, vcs = sources[name], vcs_by_kind[sources[name].kind]
+    try:
+        head = vcs.head(src)
+        if path not in vcs.list_files(src, head):
+            return Dropped(shown, "the original has no such file")
+        text = vcs.show(src, head, path).replace("\r\n", "\n")
+    except ClosedByName as exc:
+        return Dropped(shown, _closed_why(exc.part, patterns))
+    except UnicodeDecodeError as exc:
+        return Dropped(shown, why_unreadable(exc))
+    except (OSError, ValueError) as exc:
+        return Dropped(shown, f"the original cannot be read ({type(exc).__name__})")
+    if find_values(text, code=True):
+        return Dropped(shown, "it holds a value that looks like a key or a password")
+    if held_back := personal(name, path, text):
+        return Dropped(shown, personal_notice(held_back, patterns=patterns))
+    return text
+
+
 def _shown_place(place: str, patterns: tuple[tuple[str, str], ...]) -> str:
     if not (match := _PLACE.fullmatch(place.strip())):
         return "<path not shown>" if find_personal(place, patterns) else place

@@ -1,0 +1,198 @@
+"""CLI: uv run scripts/pick.py --kb <dir> --sql one.sql [--sql two.sql] '<question>' ; then --of ID --marks '1:3 2:0 ...'
+
+For a question about all places of a job. The files of the rows that the SELECTs return are the candidates. Their code
+goes, shortened, into private files for a reader, and the files that the reader marks 2 or 3 are the answer. A mark is
+the opinion of an AI that nobody reviewed, not a fact of the knowledge base.
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import re
+import sys
+import unicodedata
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from scripts._python import stop_if_too_old  # noqa: E402
+
+stop_if_too_old("pick", packages=True)
+
+from kagkit.adapters.cache.passing_folder import passing_folder  # noqa: E402
+from kagkit.application.part_files_uc import remove_old_parts, remove_parts, write_parts  # noqa: E402
+from kagkit.application.places_uc import Dropped, read_whole  # noqa: E402
+from kagkit.application.view_uc import CheckedView, open_view, refresh_stamp  # noqa: E402
+from kagkit.domain.code_to_read import ASK, candidates, shorter  # noqa: E402
+from kagkit.domain.freshness import sync_mode_of  # noqa: E402
+from kagkit.domain.redaction import mask_output, mask_values  # noqa: E402
+from kagkit.domain.told import one_line  # noqa: E402
+from scripts._wiring import (  # noqa: E402
+    KBContext,
+    add_kb_option,
+    closes_snapshots,
+    load_kb_context,
+    make_evidence_adapters,
+    make_history,
+    make_vcs_by_kind,
+    make_view,
+    with_fetch_line,
+)
+from scripts.answer import originals  # noqa: E402
+
+_ROWS = 14  # rows of the wiki shown with one file
+_PART = 100_000  # bytes of one file for a reader
+_SELECTED = 100  # rows of one SELECT that are taken in
+
+File = tuple[str, str]  # (source, path)
+
+
+def _options() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(description="Hand the code of the files that SELECTs return to a reader, and name those that it marks.")
+    parser.add_argument("question", nargs="?", default=None)
+    add_kb_option(parser, may_default=True)
+    parser.add_argument("--sql", action="append", default=[], metavar="FILE", help="A file holding one read-only SELECT whose first column holds node ids; once for each SELECT")
+    parser.add_argument("--of", metavar="ID", help="The reading, as the first call printed it")
+    parser.add_argument("--marks", action="append", metavar="'N:MARK ...'", help="With --of: what the readers answered; marks 2 and 3 are the answer")
+    return parser
+
+
+def _marked(ctx: KBContext, reading: str, said: list[str]) -> int:
+    if not re.fullmatch(r"[0-9a-f]{10}", reading):
+        print("FAIL pick --of is not the id of a reading", file=sys.stderr)
+        return 2
+    root = ctx.fs.join_path(str(ctx.kb_dir), ".state", "reading")
+    lists = [p for p in (ctx.fs.list_files(root) if ctx.fs.is_dir(root) else ()) if f"-{reading}" in p and p.endswith("files.json")]
+    if not lists:
+        print("FAIL pick there is no such reading here; it may be over, so ask again", file=sys.stderr)
+        return 2
+    files: list[str] = json.loads(ctx.fs.read_text(lists[0]))
+    marks = {int(n): int(m) for text in said for n, m in re.findall(r"\b(\d+)\s*:\s*([0-3])\b", text) if 0 < int(n) <= len(files)}
+    chosen = [files[n - 1] for n, m in sorted(marks.items(), key=lambda one: (-one[1], one[0])) if m >= 2]
+    print(f"[heuristic] {len(chosen)} of {len(files)} file(s) do a part of the job, by an AI that read them just now; nobody reviewed this")
+    for one in chosen:
+        print(f"  {one}")
+    if unread := [files[n - 1] for n in range(1, len(files) + 1) if n not in marks]:
+        print(f"no mark, so not judged ({len(unread)}): {', '.join(unread)}")
+    remove_parts(ctx.fs, str(ctx.kb_dir), reading)
+    return 0
+
+
+def _selected(view: CheckedView, ctx: KBContext, sqls: list[str]) -> tuple[list[list[File]], dict[File, list[dict]]]:
+    """For each SELECT the files of its rows, in its order, and for each file the rows that named it."""
+    store = view.current
+    rows = store.load_all()
+    nodes = {str(n["id"]): n for n in rows.table("node")}
+    code = {str(r["name"]) for r in rows.table("source") if ctx.pack.adapter_of(str(r["kind"])) == "code"}
+    at: dict[str, File] = {}
+    for one in rows.table("evidence"):
+        key = str(one["row_key"])
+        if key.startswith("node:") and one["source"] in code and (path := json.loads(one["locator_json"]).get("path")):
+            at.setdefault(key.removeprefix("node:"), (str(one["source"]), str(path)))
+    lists: list[list[File]] = []
+    found: dict[File, list[dict]] = {}
+    for sql in sqls:
+        ids = [i for i in dict.fromkeys(store.select_ids(sql, min(_SELECTED, ctx.pack.max_rows))) if i in at and i in nodes and f"node:{i}" not in view.refuted]
+        lists.append(list(dict.fromkeys(at[i] for i in ids)))
+        for i in ids:
+            named = found.setdefault(at[i], [])
+            if nodes[i] not in named:
+                named.append(nodes[i])
+    return lists, found
+
+
+def _packets(ctx: KBContext, question: str, files: list[File], found: dict[File, list[dict]]) -> tuple[list[str], list[str]]:
+    """(texts for the readers, the file behind each number); files that nobody may read are said and left out."""
+    _, sources, by_kind, personal = originals(ctx)
+    texts: list[list[str]] = [[]]
+    names: list[str] = []
+    size = 0
+    for source, path in files:
+        read = read_whole(source, path, sources, by_kind, personal, ctx.cfg.personal.patterns)
+        if isinstance(read, Dropped):
+            print(f"left out: {one_line(read.place)}: {one_line(read.why)}")
+            continue
+        names.append(f"{source}:{path}")
+        rows = found[(source, path)]
+        keep = {label.strip().split(".")[-1] for row in rows for label in str(row.get("label") or "").split(",")}
+        said = [f"- {one_line(str(row.get('label') or ''))} | {one_line(str(row.get('summary') or ''))}" for row in rows[:_ROWS]]
+        body = [f"| {line}" for line in shorter(read, keep).split("\n")]
+        text = mask_output("\n".join([f"=== {len(names)} {source}:{path}", *said, *body]))
+        length = len(text.encode("utf-8", "surrogateescape"))
+        if texts[-1] and size + length > _PART:
+            texts.append([])
+            size = 0
+        texts[-1].append(text)
+        size += length
+    ask = ASK.format(question=one_line(question))
+    return ["\n".join([ask, *part, f"end of part {n}"]) for n, part in enumerate(texts, 1) if part], names
+
+
+@closes_snapshots("pick")
+def main(argv: list[str] | None = None) -> int:
+    args = _options().parse_args(argv)
+    try:
+        ctx = load_kb_context(args.kb)
+    except Exception as exc:  # noqa: BLE001
+        print(f"FAIL pick {exc}", file=sys.stderr)
+        return 1
+    if args.of or args.marks:
+        if not (args.of and args.marks):
+            print("FAIL pick --of and --marks go together", file=sys.stderr)
+            return 2
+        return _marked(ctx, args.of, args.marks)
+    if not args.question or not args.sql:
+        print("FAIL pick a question and at least one --sql are needed", file=sys.stderr)
+        return 2
+    question = unicodedata.normalize("NFC", args.question)
+    try:
+        sqls = [Path(path).read_text(encoding="utf-8-sig") for path in args.sql]
+    except (OSError, UnicodeDecodeError) as exc:
+        print(f"FAIL pick --sql names a file that cannot be read: {exc}", file=sys.stderr)
+        return 2
+
+    adapters = make_evidence_adapters(ctx.kb_dir)
+    vcs_by_kind = make_vcs_by_kind()
+    mode = sync_mode_of(None, "manual", bool(ctx.snapshotted))
+    _, errors = refresh_stamp(ctx.fs, ctx.codec, ctx.clock, vcs_by_kind, kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir), mode=mode, ttl_seconds=1800)
+    if errors:
+        for err in errors:
+            print(f"FAIL pick sync {with_fetch_line(err, ctx.kb_dir)}", file=sys.stderr)
+        return 1
+    with passing_folder("kag-view-") as view_dir:
+        stores, view_cache, notes = make_view(ctx.cfg, ctx.kb_dir, view_dir)
+        view, errors = open_view(
+            ctx.fs, ctx.codec, ctx.clock, ctx.pack, vcs_by_kind, adapters,
+            kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir), stores=stores, notes=notes, cache=view_cache,
+            latest_sources=ctx.snapshotted, history=make_history(), peers=ctx.peers, include_refuted=False,
+        )
+        if view is None:
+            for err in errors:
+                print(f"FAIL pick {err}", file=sys.stderr)
+            return 1
+        try:
+            lists, found = _selected(view, ctx, sqls)
+        except ValueError as exc:
+            print(f"FAIL pick --sql did not run: {one_line(mask_values(str(exc), code=True))}", file=sys.stderr)
+            return 2
+        texts, names = _packets(ctx, question, candidates(lists), found)
+    if not names:
+        print("no file with code came from the SELECTs; this does not mean that the knowledge base has nothing")
+        return 1
+    reading = hashlib.sha256("\n".join([question, *sqls]).encode("utf-8", "surrogateescape")).hexdigest()[:10]
+    remove_old_parts(ctx.fs, ctx.clock, str(ctx.kb_dir))
+    paths = write_parts(ctx.fs, ctx.clock, str(ctx.kb_dir), reading, texts)
+    ctx.fs.change_private(ctx.fs.join_path(str(Path(paths[0]).parent), "files.json"), lambda _: json.dumps(names, ensure_ascii=False))
+    print(f"{len(names)} candidate file(s) in {len(paths)} part(s). Give each part to a kb-part-reader of its own:")
+    for path in paths:
+        print(f"  {path}")
+    print(f"Then: uv run scripts/pick.py --kb <dir> --of {reading} --marks '<what each reader answered>'")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
