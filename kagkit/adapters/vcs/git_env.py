@@ -205,7 +205,7 @@ _HARMLESS: tuple[tuple[str, str], ...] = (
     (r"lfs\.https?://[^\s]+\.locksverify", _BOOL),  # asked before a push, which is never done here
     # Notes of editors and of the GitHub command line; git does not know them.
     (r"branch\..+\.(?:vscode-merge-base|gh-merge-base|github-pr-owner-number|gk-[a-z-]+|description)", _ANY),
-    (rf"remote\.{_NAME}\.gh-resolved", _ANY),
+    (rf"remote\.{_NAME}\.(?:gh-resolved|glab-resolved-head)", _ANY),
 )
 # These name a file or folder: harmless only when it lies in the repository. The first is written by
 # `git flow init` and used by git-flow alone, the second lists commits that `git blame` skips.
@@ -595,7 +595,8 @@ def _why(settings: list[str], local: set[str], instead: str = "") -> str:
             f"the folder holds git settings that a plain clone does not have ({instead or _names(settings)}). Such settings can start "
             "programs, send logins elsewhere or open other folders. If someone else gave you this folder, clone the "
             "repository yourself instead. Accept them only when you, or a tool you use, wrote them (for example a deploy "
-            "key, a login helper or a filter)."
+            "key, a login helper or a filter). For a local setting you no longer need, run "
+            "`git config --unset <key>` in this folder."
         )
     return " Also, ".join(said)
 

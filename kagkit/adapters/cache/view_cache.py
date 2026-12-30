@@ -23,6 +23,7 @@ from typing import Any
 
 from kagkit.adapters.cache._paths import as_on_disk, is_same, kept_name, remove_inside
 from kagkit.adapters.store.living import holds_only
+from kagkit.adapters.system.any_link import is_link
 from kagkit.adapters.system.owner import belongs_to_me, files_have_owners
 
 _META = "view.json"
@@ -99,6 +100,75 @@ def wiki_of_copy(cache: Path, file: Path) -> Path | None:
         return Path((folder / _KB).read_text(encoding="utf-8"))
     except (OSError, UnicodeError):
         return None
+
+
+def _view_owner(folder: Path) -> Path | None:
+    with suppress(OSError, UnicodeError, ValueError):
+        note = folder / _KB
+        if not is_link(folder) and _private(folder) and stat.S_ISREG(note.lstat().st_mode):
+            owner = Path(note.read_text(encoding="utf-8"))
+            if owner.is_absolute() and kept_name(owner) == folder.name:
+                return owner
+    return None
+
+
+def _owned_views(base: Path) -> Iterable[tuple[Path, Path]]:
+    try:
+        folders = sorted(base.iterdir()) if not is_link(base) and _private(base.parent) and _private(base) else []
+    except FileNotFoundError:
+        return
+    for folder in folders:
+        if (owner := _view_owner(folder)) is not None:
+            yield folder, owner
+
+
+def view_stats(base: Path) -> dict[str, object]:
+    entries = []
+    total = 0
+    for folder, owner in _owned_views(base):
+        size = 0
+        try:
+            mtime = folder.lstat().st_mtime
+        except FileNotFoundError:
+            continue
+        for path, directories, files in os.walk(folder):
+            directories[:] = [name for name in directories if not is_link(Path(path) / name)]
+            for name in files:
+                with suppress(FileNotFoundError):
+                    info = (Path(path) / name).lstat()
+                    if stat.S_ISREG(info.st_mode):
+                        size += info.st_size
+                        mtime = max(mtime, info.st_mtime)
+        entries.append({"id": folder.name, "kb_path": str(owner), "bytes": size, "mtime": mtime})
+        total += size
+    return {"count": len(entries), "bytes": total, "entries": entries}
+
+
+def _wiki_is_gone(owner: Path) -> bool:
+    try:
+        (owner / "kb.toml").lstat()
+    except (FileNotFoundError, NotADirectoryError):
+        return True
+    except OSError:
+        return False
+    return False
+
+
+def prune_views(base: Path, tell: Callable[[list[Path]], None]) -> tuple[int, list[Path]]:
+    orphans = [(folder, owner) for folder, owner in _owned_views(base) if _wiki_is_gone(owner)]
+    tell([owner for _, owner in orphans])
+    removed = 0
+    failed = []
+    for folder, owner in orphans:
+        if _view_owner(folder) == owner and _wiki_is_gone(owner):
+            try:
+                if remove_inside(base, folder):
+                    removed += 1
+                else:
+                    failed.append(folder)
+            except ValueError:
+                failed.append(folder)
+    return removed, failed
 
 
 class FolderViewCache:

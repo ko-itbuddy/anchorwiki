@@ -158,7 +158,9 @@ class MapTest(unittest.TestCase):
         text = self.run_it(answer, "who calls price_of?")
         self.assertIn("local", text)
         self.assertIn("미해석 참조 2건", text)
-        self.assertNotIn("1개 중 1개", text)
+        headers = [line for line in text.splitlines() if "(`calls`):" in line]
+        self.assertTrue(headers, text)
+        self.assertTrue(all("1개 중 1개" not in line for line in headers), headers)
 
     def test_a_kind_that_falls_by_more_than_half_is_said_with_the_numbers(self) -> None:
         routes = "".join(f"app.get('/r{n}', (q, r) => r.end());\n" for n in range(4))

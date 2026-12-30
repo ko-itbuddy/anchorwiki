@@ -32,6 +32,7 @@ from kagkit.application.answer_uc import (  # noqa: E402
 )
 from kagkit.application.config_uc import load_effective_kag_config  # noqa: E402
 from kagkit.application.cut_files import StoredPieces  # noqa: E402
+from kagkit.application.fetch_uc import load_fetch_stamp  # noqa: E402
 from kagkit.application.part_files_uc import remove_old_parts, write_parts  # noqa: E402
 from kagkit.application.places_uc import MOST_LINES, look_up  # noqa: E402
 from kagkit.application.sources import own_sources, resolve_source  # noqa: E402
@@ -46,7 +47,7 @@ from kagkit.domain.answer_schema import (  # noqa: E402
     validate_ai_response_markdown,
 )
 from kagkit.domain.filters import FilterError, Page, Where  # noqa: E402
-from kagkit.domain.freshness import sync_mode_of  # noqa: E402
+from kagkit.domain.freshness import FETCH_FRESHNESS_MAX_SECONDS, require_fresh_fetch, sync_mode_of  # noqa: E402
 from kagkit.domain.key_files import named  # noqa: E402
 from kagkit.domain.logical_form import QueryPlan  # noqa: E402
 from kagkit.domain.not_seen import ClosedByName  # noqa: E402
@@ -190,6 +191,7 @@ def main(argv: list[str] | None = None, *, asked: bool = False, show_program: bo
     add_kb_option(parser, may_default=True, required=False, several=True, what="KB folder, or a name on your list; more than once to ask several")
     parser.add_argument("--every-kb", action="store_true", help="Ask every KB of your list (peers.py list), one after the other")
     parser.add_argument("--sync", default=None, choices=["auto", "always", "manual"])
+    parser.add_argument("--offline", action="store_true", help="Read already-fetched remote branches without contacting their servers")
     parser.add_argument("--format", dest="fmt", default=None, choices=["markdown", "json"])
     parser.add_argument("--json", dest="fmt", action="store_const", const="json", help="Write the answer as JSON.")
     parser.add_argument("--no-align", action="store_true")
@@ -205,6 +207,12 @@ def main(argv: list[str] | None = None, *, asked: bool = False, show_program: bo
     add_relations_option(parser)
     add_filter_options(parser)
     args = parser.parse_args(argv)
+    if args.offline:
+        if args.sync not in (None, "manual"):
+            parser.error("--offline can only be combined with --sync manual")
+        args.sync = "manual"
+    if args.debug:
+        print(f"DEBUG answer network: {'disabled' if args.sync == 'manual' else 'enabled'}", file=sys.stderr)
     if args.question:  # text copied on macOS can hold Korean syllables in pieces
         args.question = unicodedata.normalize("NFC", args.question)
         count("question", len(args.question))
@@ -293,10 +301,20 @@ def _validate_file(args: argparse.Namespace) -> int:
     return 0
 
 
+def _warn_offline_age(ctx: KBContext, ttl: int) -> None:
+    if not ctx.snapshotted:
+        return
+    now = ctx.clock.now()
+    stamp = load_fetch_stamp(ctx.fs, str(ctx.kb_dir), now)
+    age = require_fresh_fetch(sorted(ctx.snapshotted), stamp, now, max(0, min(ttl, FETCH_FRESHNESS_MAX_SECONDS)))
+    if not age.ok:
+        print(f"WARN answer {with_fetch_line(age.message, ctx.kb_dir)}", file=sys.stderr)
+
+
 def _answer(args: argparse.Namespace, kb: ChosenKB, kept: Kept | None = None, *, asked: bool = False, show_program: bool = True) -> int:
     """The answer of one KB: printed, or left in `kept` for an answer of several."""
     try:
-        ctx = load_kb_context(kb)
+        ctx = load_kb_context(kb, offline=args.sync == "manual")
         cfg, cfg_errs = load_effective_kag_config(ctx.fs, str(ROOT / "kag.yaml"), str(ctx.kb_dir / "kag.yaml"))
     except Exception as exc:  # noqa: BLE001
         print(f"FAIL answer {exc}", file=sys.stderr)
@@ -306,9 +324,8 @@ def _answer(args: argparse.Namespace, kb: ChosenKB, kept: Kept | None = None, *,
             print(f"FAIL answer config {e}", file=sys.stderr)
         return 2
 
-    if ctx.snapshotted and args.sync == "manual":
-        print("FAIL answer --sync manual cannot skip the re-check of git sources with an origin", file=sys.stderr)
-        return 2
+    if args.sync == "manual":
+        _warn_offline_age(ctx, int(cfg["sync"]["ttl_seconds"]))
 
     as_json = (args.fmt or str(cfg["answer"]["default_format"])) == "json"
     beside = sys.stderr if as_json else sys.stdout  # JSON stays whole
@@ -347,7 +364,7 @@ def _answer(args: argparse.Namespace, kb: ChosenKB, kept: Kept | None = None, *,
         print(f"FAIL answer invalid plan: {mask_values(str(exc))}", file=sys.stderr)
         return 2
 
-    mode = sync_mode_of(args.sync, str(cfg["sync"]["mode"]), bool(ctx.snapshotted))
+    mode = sync_mode_of(args.sync, str(cfg["sync"]["mode"]), bool(ctx.snapshotted) and args.sync != "manual")
     with passing_folder("kag-view-") as view_dir:
         made = make_view(ctx.cfg, ctx.kb_dir, view_dir)
         if listing or args.in_parts:

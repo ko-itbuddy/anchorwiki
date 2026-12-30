@@ -33,7 +33,7 @@ from kagkit.adapters.store.sqlite_store import SqliteStore  # noqa: E402
 from kagkit.domain.filters import Condition, Page, Where  # noqa: E402
 from kagkit.domain.model import TABLE_ORDER, Rows, StoreUnreadableError, canonical_json  # noqa: E402
 from kagkit.domain.record_date import RowTimes  # noqa: E402
-from kagkit.domain.row_hash import compute_row_sha256  # noqa: E402
+from kagkit.domain.row_hash import compute_row_sha256, parse_row_key  # noqa: E402
 from tests.test_lookups_use_an_index import whole_reads  # noqa: E402
 
 RECORDED = Path(__file__).with_name("same_reads.json")
@@ -221,8 +221,21 @@ def told(answer: Any, inside: bool = False) -> Any:
 
 def written(method: str, answer: Any) -> Any:
     said = told(sorted(answer) if method == "sharing" else answer)  # no order is promised for these
+    if method == "concepts_in":
+        said["review"] = []  # the recorded store predated reviews in this result
     text = json.dumps(said, ensure_ascii=False)
     return said if len(text) <= LONGEST else f"{len(text)} characters, sha256 {hashlib.sha256(text.encode()).hexdigest()}"
+
+
+def check_concept_reviews(picked: Rows, wiki: Rows) -> None:
+    terms = {(row["term"], row["concept"]) for row in picked.table("term")}
+    for row in picked.table("concept"):
+        for value in (row["key"], row["key"].replace("_", " "), row["phrase"]):
+            if word := value.strip():
+                terms.update(((word, row["key"]), (word.lower(), row["key"])))
+    expected = [r for r in wiki.table("review") if (key := parse_row_key(r["row_key"]))[0] == "term" and key[1] in terms]
+    if sorted(map(canonical_json, picked.table("review"))) != sorted(map(canonical_json, expected)):
+        raise AssertionError("concepts_in did not select the corresponding term reviews")
 
 
 def answers(place: Path) -> Iterator[tuple[str, list[tuple[Call, Any, list[str]]]]]:
@@ -243,6 +256,8 @@ def answers(place: Path) -> Iterator[tuple[str, list[tuple[Call, Any, list[str]]
                     conn.set_trace_callback(None)
                 if told(same) != told(answer):
                     raise AssertionError(f"{name}: {method} says something else on a connection that is shared")
+                if method == "concepts_in":
+                    check_concept_reviews(answer, rows)
                 selects = [sql for sql in asked if sql.startswith("SELECT") and not re.search(r"FROM 'main'\.'\w+_config'$", sql)]
                 found.append(((method, given), written(method, answer), sorted({t for sql in selects for t in whole_reads(look, sql)})))
         yield name, found

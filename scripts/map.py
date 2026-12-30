@@ -513,7 +513,7 @@ def print_gaps(ctx: KBContext, reason: str | None, as_json: bool, gap_id: str | 
         at = places[0] if places else "?"
         closer = ctx.pack.gap_reasons.get(attrs["reason"], "tool")
         gaps.append({"id": node["id"], "at": at, "places": places, "closed_by": closer, **attrs,
-                     **({"tool_only": True, "hint": _tool_gap_hint(attrs["reason"], attrs["kind"])} if closer == "tool" else {}),
+                     **({"tool_only": True, "hint": _tool_gap_hint(attrs["reason"], attrs.get("kind", ""))} if closer == "tool" else {}),
                      **({"to_read_it": _to_read_submodule(ctx, rows, str(proof["source"]), attrs["raw"])} if proof and attrs.get("kind") == SUBMODULE else {}),
                      **({"answered_before": told_before} if (told_before := earlier(node["id"])) else {})})
     if gap_id is not None and not gaps:
