@@ -11,6 +11,7 @@ from __future__ import annotations
 import ctypes
 import ctypes.util
 import errno
+import functools
 import ntpath
 import os
 import posixpath
@@ -78,21 +79,18 @@ def _developer_install(candidate: PurePosixPath) -> bool:
 _DARWIN_ADMIN_GID = 80
 _DARWIN_APPLICATIONS = Path("/Applications")
 _ACL_TYPE_EXTENDED = 0x100
-_LIBC: Any = False
 
 
+@functools.cache
 def _darwin_libc() -> Any:
-    global _LIBC
-    if _LIBC is False:
-        lib = ctypes.CDLL(ctypes.util.find_library("c") or "/usr/lib/libSystem.B.dylib", use_errno=True)
-        lib.acl_get_link_np.argtypes = [ctypes.c_char_p, ctypes.c_int]
-        lib.acl_get_link_np.restype = ctypes.c_void_p
-        lib.acl_to_text.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_ssize_t)]
-        lib.acl_to_text.restype = ctypes.c_void_p
-        lib.acl_free.argtypes = [ctypes.c_void_p]
-        lib.acl_free.restype = ctypes.c_int
-        _LIBC = lib
-    return _LIBC
+    lib = ctypes.CDLL(ctypes.util.find_library("c") or "/usr/lib/libSystem.B.dylib", use_errno=True)
+    lib.acl_get_link_np.argtypes = [ctypes.c_char_p, ctypes.c_int]
+    lib.acl_get_link_np.restype = ctypes.c_void_p
+    lib.acl_to_text.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_ssize_t)]
+    lib.acl_to_text.restype = ctypes.c_void_p
+    lib.acl_free.argtypes = [ctypes.c_void_p]
+    lib.acl_free.restype = ctypes.c_int
+    return lib
 
 
 def _extended_acl_text(path: Path) -> str | None:

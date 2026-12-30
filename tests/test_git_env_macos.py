@@ -32,7 +32,7 @@ class MacGitTest(unittest.TestCase):
         self.addCleanup(git_env._selected_developer_tool.cache_clear)
         git_env._selected_developer_tool.cache_clear()
         with (
-            mock.patch.object(git_env, "on_path", return_value=_WRAPPER),
+            mock.patch.object(git_env, "on_path", side_effect=lambda name: _WRAPPER if name == "git" else name),
             mock.patch("os.uname", return_value=SimpleNamespace(sysname="Darwin"), create=True),
             mock.patch("pathlib.Path.lstat", autospec=True, side_effect=_trusted_entry),
             mock.patch("os.access", return_value=True),
@@ -44,6 +44,14 @@ class MacGitTest(unittest.TestCase):
                 self.assertIn("core.fsmonitor=false", argv)
             run.assert_called_once()
             self.assertEqual(run.call_args.args[0], ["/usr/bin/xcrun", "--find", "git"])
+        git_env._selected_developer_tool.cache_clear()
+        with (
+            mock.patch.object(git_env, "on_path", side_effect=lambda name: _WRAPPER if name == "git" else None),
+            mock.patch("os.uname", return_value=SimpleNamespace(sysname="Darwin"), create=True),
+            mock.patch.object(git_env.subprocess, "run") as run,
+        ):
+            self.assertEqual(git_env._command(["status"])[0], _WRAPPER)
+            run.assert_not_called()
 
     def test_other_paths_and_platforms_do_not_consult_the_selector(self) -> None:
         selected = mock.Mock()

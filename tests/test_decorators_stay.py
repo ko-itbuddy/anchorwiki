@@ -29,6 +29,7 @@ UNDER = {
         kagkit/adapters/route_map/syntax.py:_parser
         kagkit/adapters/store/living.py:_program
         kagkit/adapters/store/subtypes.py:_cached_detail_models
+        kagkit/adapters/system/on_path.py:_darwin_libc
         kagkit/adapters/table_access/sql.py:_cutter
         kagkit/adapters/vcs/git_env.py:_pattern_harmless
         kagkit/adapters/vcs/git_env.py:_selected_developer_tool

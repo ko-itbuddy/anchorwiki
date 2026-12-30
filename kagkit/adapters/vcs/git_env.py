@@ -270,9 +270,11 @@ def _program() -> str:
 @functools.cache
 def _selected_developer_tool(name: str) -> str:
     """Ask the same Apple tool selector as the wrapper, once per process."""
+    if not (xcrun := on_path("/usr/bin/xcrun")):
+        return ""
     try:
         said = subprocess.run(
-            ["/usr/bin/xcrun", "--find", name], cwd="/", env=git_env(),
+            [xcrun, "--find", name], cwd="/", env=git_env(),
             capture_output=True, text=True, check=False, timeout=2,
         )
     except (OSError, subprocess.TimeoutExpired, UnicodeError):
