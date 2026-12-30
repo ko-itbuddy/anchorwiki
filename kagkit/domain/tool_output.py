@@ -34,7 +34,7 @@ def _load(text: str) -> Any:
         raise ValueError("tool output is malformed JSON") from None
 
 
-def _guard(value: Any) -> None:
+def _guard(value: Any, *, complete: bool = True) -> None:
     pending = [value]
     while pending:
         node = pending.pop()
@@ -45,6 +45,9 @@ def _guard(value: Any) -> None:
                     raise ValueError("the tool reported an error")
                 if name in _FLAGS and child is True:
                     raise ValueError("the tool output is truncated")
+                if complete and ((name == "islast" and child is False)
+                                 or (name in {"hasmore", "incomplete", "partial"} and child is True)):
+                    raise ValueError("the tool output is incomplete")
             pending.extend(node.values())
         elif isinstance(node, list):
             pending.extend(node)
@@ -78,9 +81,9 @@ def _figma_context(text: str) -> bool:
     return "export default function " in doc and "return" in doc and "<" in doc and ">" in doc and doc.endswith(("}", "};"))
 
 
-def tool_payload(value: Any, *, allow_list: bool = False, figma: bool = False) -> dict[str, Any]:
+def tool_payload(value: Any, *, allow_list: bool = False, figma: bool = False, complete: bool = True) -> dict[str, Any]:
     """Unwrap JSON-RPC and MCP results, including JSON encoded in a text block."""
-    _guard(value)
+    _guard(value, complete=complete)
     while isinstance(value, dict):
         if "jsonrpc" in value:
             if "error" in value:
@@ -97,7 +100,7 @@ def tool_payload(value: Any, *, allow_list: bool = False, figma: bool = False) -
             if len(blocks) != 1:
                 raise ValueError("the tool response needs one structured object or one document text block")
             value = _text_object(blocks[0])
-            _guard(value)
+            _guard(value, complete=complete)
         else:
             return value
     if allow_list and isinstance(value, list):
@@ -135,6 +138,24 @@ def confluence_body(page: dict[str, Any]) -> tuple[str, str] | None:
     return None
 
 
+def _valid_adf(node: Any) -> bool:
+    if not isinstance(node, dict) or node.get("type") != "doc" or not isinstance(node.get("content"), list):
+        return False
+    pending = [node]
+    while pending:
+        part = pending.pop()
+        if not isinstance(part, dict) or not isinstance(part.get("type"), str) or not part["type"].strip():
+            return False
+        if part["type"] == "text" and not isinstance(part.get("text"), str):
+            return False
+        for key in ("content", "marks"):
+            if key in part:
+                if not isinstance(part[key], list):
+                    return False
+                pending.extend(part[key])
+    return True
+
+
 def read_tool_output(kind: str, raw: str) -> dict[str, Any]:
     """Require the service's own body or document, including for a text export."""
     _guard(raw)
@@ -151,9 +172,7 @@ def read_tool_output(kind: str, raw: str) -> dict[str, Any]:
         )
     elif kind == "jira":
         body = jira_payload(payload)["fields"].get("description")
-        whole = (isinstance(body, str) and bool(body.strip())) or (
-            isinstance(body, dict) and body.get("type") == "doc" and isinstance(body.get("content"), list)
-        )
+        whole = (isinstance(body, str) and bool(body.strip())) or _valid_adf(body)
     elif kind == "confluence":
         part = confluence_body(confluence_payload(payload))
         whole = part is not None and bool(part[0].strip())

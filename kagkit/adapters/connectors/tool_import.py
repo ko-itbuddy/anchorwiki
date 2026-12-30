@@ -13,6 +13,8 @@ from pathlib import Path
 from typing import Any
 
 from kagkit.adapters.connectors._unit import refuse
+from kagkit.adapters.connectors.amplitude import CodeSources, linked_event_body
+from kagkit.adapters.system.any_link import is_link
 from kagkit.adapters.vcs.inside import refuse_link_out, write_unit
 from kagkit.domain.confluence_md import parse_confluence_url
 from kagkit.domain.design_unit import (
@@ -47,12 +49,12 @@ def _figma_spec(payload: dict[str, Any], url: str) -> DesignUnitSpec:
     if payload.get("file_key", file_key) != file_key:
         raise ValueError("the Figma document does not match the file in the URL")
     title = str(node.get("name") or f"Figma {node_id}")
-    uid = f"{title}-{node_id}" if node.get("name") else f"figma-{file_key}-{node_id}"
+    uid = f"figma-{file_key}-{node_id}"
     return DesignUnitSpec(sanitize_unit_slug(uid), title, unit_kind="screen", version=_revision(payload),
                           file_key=file_key, node_id=node_id)
 
 
-def _tool_spec(kind: str, payload: dict[str, Any], url: str) -> DesignUnitSpec:
+def _tool_spec(kind: str, payload: dict[str, Any], url: str, code_sources: CodeSources) -> DesignUnitSpec:
     if kind == "figma":
         return _figma_spec(payload, url)
     if kind == "jira":
@@ -76,15 +78,37 @@ def _tool_spec(kind: str, payload: dict[str, Any], url: str) -> DesignUnitSpec:
     place = doc.origin_url or marketing_url(url)
     digest = hashlib.sha256(place.encode()).hexdigest()[:16]
     return DesignUnitSpec(f"{kind}-{digest}", doc.title, unit_kind="page", version=doc.revision,
-                          origin_url=place, body=doc.body, keywords=doc.keywords)
+                          origin_url=place, body=linked_event_body(doc, code_sources), keywords=doc.keywords)
 
 
 def _same_revision(previous: DesignUnitSpec, spec: DesignUnitSpec) -> bool:
-    if previous.connector != spec.connector or previous.origin_url != spec.origin_url:
+    if previous.connector != spec.connector:
+        return False
+    if spec.connector == "figma":
+        return (previous.file_key, previous.node_id, previous.version) == (spec.file_key, spec.node_id, spec.version)
+    if previous.origin_url != spec.origin_url:
         return False
     if spec.connector == "confluence":
         return previous.version.removeprefix("v") == spec.version.removeprefix("v")
+    if spec.connector in ("amplitude", "braze") and previous.body != spec.body.strip():
+        return False
     return previous.version == spec.version
+
+
+def _existing_revision(path: Path, spec: DesignUnitSpec) -> Path | None:
+    if path.is_file() and _same_revision(parse_unit_markdown(path.read_text(encoding="utf-8")), spec):
+        return path
+    if spec.connector == "figma":
+        for legacy in sorted(path.parent.glob("*.unit.md")):
+            if legacy != path and not is_link(legacy) and legacy.is_file():
+                try:
+                    with legacy.open(encoding="utf-8") as handle:
+                        header, _, _ = handle.read(8192).partition("\n\n")
+                except (OSError, UnicodeError):
+                    continue
+                if _same_revision(parse_unit_markdown(header), spec):
+                    return legacy
+    return None
 
 
 def _render(spec: DesignUnitSpec, raw: str, received: str) -> str:
@@ -100,6 +124,7 @@ def _render(spec: DesignUnitSpec, raw: str, received: str) -> str:
 def import_tool(
     kind: str, file: Path, *, origin_url: str, source_name: str, source_dir: str,
     tells_of_others: Callable[[str, str, Iterable[str]], Refusal | None] | None = None,
+    code_sources: CodeSources = (),
 ) -> dict[str, Any]:
     """Validate the full export and store a unit only when its revision changes."""
     if not file.is_file():
@@ -114,7 +139,7 @@ def import_tool(
     if (not place.hostname or place.scheme not in ("http", "https") or place.username or place.password
             or not origin_url.isprintable() or any(char.isspace() for char in origin_url)):
         raise ValueError("the tool output needs a credential-free web origin_url")
-    spec = _tool_spec(kind, payload, origin_url)
+    spec = _tool_spec(kind, payload, origin_url, code_sources)
     if kind in ("amplitude", "braze"):
         raw = ""
         digest = hashlib.sha256(f"{spec.title}\n{spec.body}\n{spec.keywords}".encode()).hexdigest()
@@ -133,7 +158,7 @@ def import_tool(
     path = base / name
     refuse_link_out(base, path)
     result = {"unit_id": spec.unit_id, "version": spec.version, "origin_url": spec.origin_url}
-    if path.exists() and _same_revision(parse_unit_markdown(path.read_text(encoding="utf-8")), spec):
-        return {**result, "status": "unchanged", "writes": 0}
+    if (previous := _existing_revision(path, spec)) is not None:
+        return {**result, "unit_id": previous.name.removesuffix(".unit.md"), "status": "unchanged", "writes": 0}
     write_unit(base, name, text)
     return {**result, "status": "written", "writes": 1}

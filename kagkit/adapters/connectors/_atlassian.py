@@ -52,7 +52,7 @@ class AtlassianConnector:
 
     def _mcp_call(self, target: dict[str, Any], tool: str, **arguments: Any) -> dict[str, Any]:
         assert self._mcp is not None
-        return tool_payload(self._mcp.call(tool, {"cloudId": self._site_id(target), **arguments}))
+        return tool_payload(self._mcp.call(tool, {"cloudId": self._site_id(target), **arguments}), complete=False)
 
     def _site_id(self, target: dict[str, Any]) -> str:
         if self._cloud_id:

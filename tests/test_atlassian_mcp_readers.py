@@ -1,13 +1,15 @@
 """Exercise both readers against the local OAuth and MCP server."""
 
+import io
 import json
 import os
+from contextlib import redirect_stderr, redirect_stdout
 from unittest.mock import patch
 
 from kagkit.adapters.connectors._http import NotSetUp
 from kagkit.adapters.connectors.atlassian_mcp import TOOLS, AtlassianMcp
-from kagkit.adapters.connectors.atlassian_sign_in import TOKEN_WAY, SignInFailed
-from scripts.connect import _reader
+from kagkit.adapters.connectors.atlassian_sign_in import LOGIN, TOKEN_WAY, SignInFailed
+from scripts.connect import _reader, main
 from tests.test_atlassian_sign_in import Case
 
 SITE = "https://wiki.example.org"
@@ -90,6 +92,58 @@ class TestRead(Case):
             reader.current_revision(reader.parse_target(PAGE))
         self.assertIn(TOKEN_WAY, str(caught.exception))
         self.assertNotIn("tools/call", [message["method"] for message in self.fake.messages])
+
+    def test_bare_refresh_refusals_keep_guidance_in_list_and_check(self) -> None:
+        self.login()
+        self.fake.access.clear()
+        reader = self.reader("jira")
+        for status in (401, 403):
+            self.fake.answers["/token"] = (status, {}, b"")
+            for argv in (["list", JIRA], ["check"]):
+                with self.subTest(status=status, command=argv[0]):
+                    out = io.StringIO()
+                    with (patch("scripts.connect._reader", return_value=reader),
+                          patch("sys.stdin", io.StringIO(JIRA)), redirect_stdout(out), redirect_stderr(out)):
+                        self.assertEqual(main(["jira", *argv]), 1)
+                    self.assertIn(TOKEN_WAY, out.getvalue())
+                    self.assertIn(LOGIN, out.getvalue())
+
+    def test_check_prints_sign_in_failure_details(self) -> None:
+        self.login()
+        self.expire()
+        self.fake.answers["/token"] = (503, {}, b"")
+        reader = self.reader("jira")
+        out = io.StringIO()
+        with (patch("scripts.connect._reader", return_value=reader),
+              patch("sys.stdin", io.StringIO(JIRA)), redirect_stdout(out)):
+            self.assertEqual(main(["jira", "check"]), 1)
+        self.assertIn("the server answered 503: try again later", out.getvalue())
+
+    def _page_with_labels(self, next_link: str) -> dict:
+        return {"id": "11", "title": "Guide", "version": {"number": 3}, "space": {}, "ancestors": [],
+                "children": {"attachment": {}, "comment": {}}, "body": "Read the guide.",
+                "metadata": {"labels": {"results": [{"name": "first"}], "_links": {"next": next_link}}}}
+
+    def test_confluence_reads_remaining_label_pages(self) -> None:
+        self.login()
+        self.replies([{"id": "the-cloud", "url": SITE}], self._page_with_labels("?cursor=second"),
+                     {"results": [{"name": "second"}], "nextCursor": "third"},
+                     {"results": [{"name": "third"}]})
+        reader = self.reader("confluence")
+        spec = reader.sync_unit(reader.parse_target(PAGE), source_name="manual", source_dir=str(self.folder))
+        self.assertEqual(spec.keywords, ("first", "second", "third"))
+        self.assertEqual(reader.left_out, ())
+        calls = [message["params"] for message in self.fake.messages if message["method"] == "tools/call"]
+        self.assertEqual([one["name"] for one in calls[-2:]], ["getConfluenceContentLabels"] * 2)
+        self.assertEqual([one["arguments"]["cursor"] for one in calls[-2:]], ["second", "third"])
+
+    def test_confluence_warns_when_label_cursor_is_missing(self) -> None:
+        self.login()
+        self.replies([{"id": "the-cloud", "url": SITE}], self._page_with_labels("?start=50"))
+        reader = self.reader("confluence")
+        spec = reader.sync_unit(reader.parse_target(PAGE), source_name="manual", source_dir=str(self.folder))
+        self.assertEqual(spec.keywords, ("first",))
+        self.assertTrue(any("라벨" in notice for notice in reader.left_out), reader.left_out)
 
     def test_invalid_state_and_disallowed_tools_send_no_reader_request(self) -> None:
         with self.assertRaisesRegex(SignInFailed, "does not belong to this sign-in"):

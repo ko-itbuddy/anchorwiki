@@ -5,14 +5,75 @@ from __future__ import annotations
 import hashlib
 import os
 import urllib.parse
+from collections.abc import Iterator, Sequence
+from itertools import islice
 from pathlib import Path
 from typing import Any
 
 from kagkit.adapters.connectors._http import JsonGetter, NotSetUp, default_get_json
 from kagkit.adapters.connectors._unit import refuse, written
+from kagkit.adapters.system.any_link import is_link
+from kagkit.domain.code_files import CODE_ENDINGS, SKIPPED_FOLDERS
 from kagkit.domain.design_unit import MAX_UNIT_DIMENSION_PX, DesignUnitSpec, sanitize_unit_slug
-from kagkit.domain.marketing_md import MarketingDocument, marketing_document, marketing_url
+from kagkit.domain.key_files import named
+from kagkit.domain.marketing_md import MarketingDocument, event_code_links, marketing_document, marketing_url
+from kagkit.domain.redaction import find_values
 from kagkit.domain.tool_output import object_of
+
+
+CodeSources = Sequence[tuple[Path, str]]
+_CODE_ENTRIES = 4096
+_CODE_FILES = 512
+_CODE_BYTES = 256 * 1024
+_CODE_LINKS = 64
+
+
+def _code_files(sources: CodeSources) -> Iterator[tuple[Path, str]]:
+    remaining = _CODE_ENTRIES
+    for root, url in islice(sources, _CODE_FILES):
+        if any(is_link(folder) for folder in (root, *root.parents)) or named(root.as_posix()):
+            continue
+        folders = [root]
+        while folders and remaining:
+            try:
+                with os.scandir(folders.pop()) as listing:
+                    entries = sorted(islice(listing, remaining), key=lambda entry: entry.name)
+                remaining -= len(entries)
+                for entry in entries:
+                    if entry.name.startswith(".") or entry.name in SKIPPED_FOLDERS or named(entry.name) or is_link(entry):
+                        continue
+                    path = Path(entry.path)
+                    if entry.is_dir(follow_symlinks=False):
+                        folders.append(path)
+                    elif path.suffix.lower().removeprefix(".") in CODE_ENDINGS and entry.is_file(follow_symlinks=False):
+                        relative = urllib.parse.quote(path.relative_to(root).as_posix())
+                        yield path, f"{url.rstrip('/')}/{relative}"
+            except OSError:
+                continue
+        if not remaining:
+            return
+
+
+def linked_event_body(doc: MarketingDocument, sources: CodeSources) -> str:
+    if not doc.events:
+        return doc.body
+    links: set[str] = set()
+    for path, url in islice(_code_files(sources), _CODE_FILES):
+        try:
+            with path.open("rb") as handle:
+                raw = handle.read(_CODE_BYTES + 1)
+            if len(raw) > _CODE_BYTES or b"\x00" in raw:
+                continue
+            source = raw.decode("utf-8-sig")
+            matches = tuple(islice((link for event in doc.events[:128] for link in event_code_links(event, source, url)),
+                                    _CODE_LINKS))
+        except (OSError, ValueError):
+            continue
+        if matches and not find_values(source, code=True):
+            links.update(matches)
+            if len(links) >= _CODE_LINKS:
+                break
+    return "\n".join([doc.body, *(f"- 이벤트 코드: {link}" for link in sorted(links)[:_CODE_LINKS])])
 
 
 class MarketingConnector:
@@ -22,10 +83,14 @@ class MarketingConnector:
     default_base: str
     token_variable: str
 
-    def __init__(self, *, base_url: str | None = None, token: str | None = None, http_get_json: JsonGetter | None = None) -> None:
+    def __init__(
+        self, *, base_url: str | None = None, token: str | None = None, http_get_json: JsonGetter | None = None,
+        code_sources: CodeSources = (),
+    ) -> None:
         self._base = (base_url or os.environ.get(f"{self.kind.upper()}_BASE_URL", "") or self.default_base).rstrip("/")
         self._token = token
         self._get = http_get_json or default_get_json
+        self.code_sources = code_sources
         self.answer: dict[str, Any] = {}
         self.left_out: tuple[str, ...] = ()
 
@@ -82,8 +147,9 @@ class MarketingConnector:
     ) -> DesignUnitSpec:
         doc, url, revision = self._retrieve(target)
         uid = unit_id.strip() or sanitize_unit_slug(f"{self.kind}-{target['resource']}-{target['id']}")
-        refuse(source_name, uid, f"{doc.title}\n{doc.body}\n{url}\n{revision}\n{doc.keywords}")
-        return written(self, source_dir, uid=uid, title=" ".join(doc.title.split()), origin_url=url, raw_body=doc.body,
+        body = linked_event_body(doc, self.code_sources)
+        refuse(source_name, uid, f"{doc.title}\n{body}\n{url}\n{revision}\n{doc.keywords}")
+        return written(self, source_dir, uid=uid, title=" ".join(doc.title.split()), origin_url=url, raw_body=body,
                        unit_kind="page", version=" ".join(revision.split()), keywords=doc.keywords, facts={}, left_out=())
 
 
@@ -97,9 +163,9 @@ class AmplitudeConnector(MarketingConnector):
 
     def __init__(
         self, *, project_id: str | None = None, base_url: str | None = None,
-        token: str | None = None, http_get_json: JsonGetter | None = None,
+        token: str | None = None, http_get_json: JsonGetter | None = None, code_sources: CodeSources = (),
     ) -> None:
-        super().__init__(base_url=base_url, token=token, http_get_json=http_get_json)
+        super().__init__(base_url=base_url, token=token, http_get_json=http_get_json, code_sources=code_sources)
         self._project_id = project_id if project_id is not None else os.environ.get("AMPLITUDE_PROJECT_ID", "")
 
     def _address(self, resource: str, identifier: str) -> str:

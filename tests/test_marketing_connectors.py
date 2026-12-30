@@ -31,6 +31,58 @@ BRAZE = {
 
 
 class TestMarketing(unittest.TestCase):
+    def _braze_unit(self, fields: dict[str, Any]) -> tuple[str, tuple[str, ...]]:
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self) -> None:
+                raw = json.dumps({"name": "Campaign", **fields}).encode()
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(raw)))
+                self.end_headers()
+                self.wfile.write(raw)
+
+            def log_message(self, *args) -> None:
+                pass
+
+        with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server, tempfile.TemporaryDirectory() as tmp:
+            thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True)
+            thread.start()
+            try:
+                reader = BrazeConnector(base_url=f"http://127.0.0.1:{server.server_port}", token="test-only")
+                spec = reader.sync_unit(reader.parse_target(CAMPAIGN), source_name="manual", source_dir=tmp)
+                return (Path(tmp) / f"{spec.unit_id}.unit.md").read_text(), spec.keywords
+            finally:
+                server.shutdown()
+                thread.join()
+
+    def test_braze_webhook_json_keeps_only_reusable_customer_fields(self) -> None:
+        body = json.dumps({"nested": [{"customer_id": "synthetic-001", "user_id": "{{${user_id}}}"}]})
+        text, _ = self._braze_unit({"messages": {"webhook": {"body": body}}})
+        self.assertNotIn("synthetic-001", text)
+        self.assertIn("{{${user_id}}}", text)
+
+    def test_braze_conversion_behavior_and_push_alert(self) -> None:
+        text, keywords = self._braze_unit({
+            "conversion_behaviors": [{"type": "Clicks Email", "custom_event_name": EVENT}],
+            "messages": {"ios_push": {"alert": "Welcome back"},
+                         "push": {"alert": {"title": "Welcome", "subtitle": "Offer", "body": "Browse today's offers"}}},
+        })
+        for word in ("Clicks Email", EVENT, "Welcome back", "Welcome", "Offer", "Browse today's offers"):
+            self.assertIn(word, text)
+        self.assertIn("Clicks Email", keywords)
+        self.assertIn(EVENT, keywords)
+
+    def test_amplitude_sync_writes_links_for_documented_events(self) -> None:
+        url = "https://github.com/example/shop/blob/main"
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "events.py").write_text(f'track("{EVENT} 전")\ntrack("{EVENT}")\n', encoding="utf-8")
+            reader = AmplitudeConnector(project_id="34", token="test-only", http_get_json=lambda *_: AMPLITUDE,
+                                        code_sources=[(root, url)])
+            spec = reader.sync_unit(reader.parse_target(CHART), source_name="manual", source_dir=tmp)
+            saved = (root / f"{spec.unit_id}.unit.md").read_text()
+            self.assertIn(f"{url}/events.py#L2", saved)
+            self.assertIn(EVENT, spec.keywords)
+
     def test_live_adapters_only_get_and_store_documentation(self) -> None:
         seen: list[tuple[str, str]] = []
 

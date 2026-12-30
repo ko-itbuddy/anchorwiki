@@ -1,6 +1,7 @@
 """Check verbatim preservation and refusal before a unit is written."""
 
 import io
+import json
 import tempfile
 import unittest
 from contextlib import redirect_stdout
@@ -17,6 +18,50 @@ FIGMA = "https://www.figma.com/design/Abc123/Shop?node-id=1-2"
 
 
 class TestToolImport(unittest.TestCase):
+    def _figma(self, root: Path, file_key: str, name: str) -> dict:
+        saved = root / "response.json"
+        saved.write_text(json.dumps({"version": "4", "document": {"id": "1:2", "name": name, "type": "FRAME"}}))
+        return import_tool("figma", saved, origin_url=FIGMA.replace("Abc123", file_key),
+                           source_name="figma", source_dir=str(root))
+
+    def test_figma_rename_keeps_the_revision_even_at_a_legacy_path(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            first = self._figma(root, "Abc123", "Cart")
+            renamed = self._figma(root, "Abc123", "Trolley")
+            self.assertEqual((renamed["status"], renamed["writes"]), ("unchanged", 0))
+            unit = root / f"{first['unit_id']}.unit.md"
+            unit.rename(root / "Cart-1-2.unit.md")
+            legacy = self._figma(root, "Abc123", "Trolley")
+            self.assertEqual((legacy["status"], legacy["writes"]), ("unchanged", 0))
+            self.assertEqual(len(list(root.glob("*.unit.md"))), 1)
+
+    def test_figma_same_node_in_different_files(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            first = self._figma(root, "Abc123", "Cart")
+            second = self._figma(root, "Def456", "Cart")
+            self.assertNotEqual(first["unit_id"], second["unit_id"])
+            self.assertEqual(len(list(root.glob("*.unit.md"))), 2)
+
+    def _assert_jira_refused_before_writing(self, payload: dict) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            saved = root / "response.json"
+            saved.write_text(json.dumps(payload))
+            with patch("kagkit.adapters.connectors.tool_import.write_unit") as write:
+                with self.assertRaises(ValueError):
+                    import_tool("jira", saved, origin_url="https://jira.example.org/browse/DEMO-1",
+                                source_name="jira", source_dir=tmp)
+                self.assertEqual(write.call_count, 0)
+            self.assertEqual(list(root.glob("*.unit.md")), [])
+
+    def test_jira_export_with_pages_remaining(self) -> None:
+        self._assert_jira_refused_before_writing({"isLast": False, "fields": {"description": "A complete paragraph."}})
+
+    def test_jira_export_with_invalid_adf(self) -> None:
+        self._assert_jira_refused_before_writing({"fields": {"description": {"type": "doc", "content": [None]}}})
+
     def test_verbatim_and_revisions(self) -> None:
         original = b'{\r\n  "version":"4", "document":{"id":"1:2","name":"Cart","type":"FRAME"}\r\n}'
         with tempfile.TemporaryDirectory() as tmp:

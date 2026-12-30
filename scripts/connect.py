@@ -10,6 +10,7 @@ import json
 import os
 import sys
 import tempfile
+import urllib.parse
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -23,6 +24,7 @@ from scripts._python import stop_if_too_old  # noqa: E402
 stop_if_too_old("connect", packages=True)  # before an import that such a Python cannot do
 
 from kagkit.adapters.connectors._http import NotSetUp, ServiceRefused  # noqa: E402
+from kagkit.adapters.connectors.atlassian_sign_in import SignInFailed  # noqa: E402
 from kagkit.application.connect_uc import check_remote_unit_status, sync_remote_unit  # noqa: E402
 from kagkit.application.unit_uc import resolve_source_dir  # noqa: E402
 from kagkit.domain.redaction import RefusedContent  # noqa: E402
@@ -30,7 +32,7 @@ from kagkit.domain.design_unit import MAX_UNIT_DIMENSION_PX  # noqa: E402
 from kagkit.domain.given_and_stored import Given, adf_texts, compare, figma_texts, storage_texts  # noqa: E402
 from kagkit.domain.kinds import known_only  # noqa: E402
 from kagkit.domain.tool_output import IMPORT_KINDS  # noqa: E402
-from scripts._wiring import add_kb_option, closes_snapshots, load_kb_context, make_atlassian, make_connector, make_sign_in, report_refused  # noqa: E402
+from scripts._wiring import KBContext, add_kb_option, closes_snapshots, load_kb_context, make_atlassian, make_connector, make_sign_in, report_refused  # noqa: E402
 
 
 def _tell_left_out(connector: str, conn: Any) -> None:
@@ -61,7 +63,7 @@ def _why(exc: Exception) -> str:
     """Only words of our own: those of another fault could name the unit."""
     if isinstance(exc, RefusedContent):
         return "its text looks like it holds a key, so it would not be stored"
-    if isinstance(exc, (ServiceRefused, NotSetUp)):
+    if isinstance(exc, (ServiceRefused, NotSetUp, SignInFailed)):
         return str(exc)
     return "it is larger than --max-px" if "max_px" in str(exc) else f"stopped by {type(exc).__name__}"
 
@@ -207,6 +209,35 @@ def _parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _registered_code_sources(ctx: KBContext) -> tuple[tuple[Path, str], ...]:
+    from kagkit.adapters.vcs.github_tip import parse_github_repo
+    from kagkit.application.sources import own_sources, resolve_source
+    from kagkit.domain.repository import repository_in
+    from kagkit.domain.source_state import is_read
+    from scripts._wiring import read_at_origin
+
+    with ctx.codec.look(str(ctx.dump_dir), "source") as look:
+        rows = own_sources(look.find("source"))
+    sources = []
+    commits = {name: commit for name, commit, _ in ctx.read}
+    for row in rows:
+        kind = ctx.pack.evidence_kinds.get(row["kind"])
+        if kind is None or kind.adapter != "code" or not is_read(row):
+            continue
+        repo = repository_in(row)
+        github = parse_github_repo(str(repo.get("address", "")))
+        if not github or str(row["location"]).startswith(("http://", "https://")):
+            continue
+        src = resolve_source(row, str(ctx.kb_dir), ctx.fs)
+        root, commit = read_at_origin(src.name, src.location, src.main_branch)
+        commit = commit or commits.get(src.name, "")
+        if commit:
+            folder = urllib.parse.quote(str(repo.get("folder") or "").strip("/"))
+            base = f"https://github.com/{github[0]}/{github[1]}/blob/{commit}"
+            sources.append((Path(root), f"{base}/{folder}" if folder else base))
+    return tuple(sources)
+
+
 def _import_tool(args: argparse.Namespace) -> int:
     from kagkit.adapters.connectors.tool_import import import_tool
     from scripts.design_unit import _tells_of_others
@@ -216,8 +247,9 @@ def _import_tool(args: argparse.Namespace) -> int:
     source = args.source or args.connector
     ctx = load_kb_context(args.kb, sources="verify")
     src_dir = resolve_source_dir(ctx.fs, ctx.codec, str(ctx.kb_dir), str(ctx.dump_dir), source)
+    code_sources = _registered_code_sources(ctx) if args.connector in ("amplitude", "braze") else ()
     outcome = import_tool(args.connector, args.file, origin_url=args.url, source_name=source, source_dir=src_dir,
-                          tells_of_others=_tells_of_others(ctx) if ctx.peers else None)
+                          tells_of_others=_tells_of_others(ctx) if ctx.peers else None, code_sources=code_sources)
     print(json.dumps(outcome, ensure_ascii=False, sort_keys=True))
     return 0
 
@@ -275,6 +307,8 @@ def _read(args: argparse.Namespace, conn: Any) -> int:
         return res.exit_code
 
     if args.cmd == "sync":
+        if args.connector in ("amplitude", "braze"):
+            conn.code_sources = _registered_code_sources(ctx)
         res = sync_remote_unit(
             conn,
             target,

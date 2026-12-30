@@ -10,7 +10,7 @@ from typing import Any, Iterator
 from kagkit.adapters.cache.image_cache import DesignImageCache
 from kagkit.adapters.connectors._atlassian import AtlassianConnector
 from kagkit.adapters.connectors._cloud import is_cloud
-from kagkit.adapters.connectors._http import ServiceRefused, same_origin
+from kagkit.adapters.connectors._http import NotSetUp, ServiceRefused, same_origin
 from kagkit.adapters.connectors._unit import refuse, stored_images, written
 from kagkit.domain.confluence_md import confluence_storage_to_markdown, parse_confluence_url
 from kagkit.domain.tool_output import confluence_body, confluence_payload, object_of
@@ -24,6 +24,15 @@ from kagkit.domain.design_unit import (
 from kagkit.domain.model import Source
 from kagkit.domain.source_date import moment_of
 from kagkit.domain.unit_links import UnitLink, page_at
+
+
+def _next_cursor(batch: dict[str, Any]) -> tuple[str, bool]:
+    pagination = object_of(batch.get("pagination"))
+    next_url = str(object_of(batch.get("_links")).get("next") or "")
+    next_query = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(next_url).query))
+    cursor = str(batch.get("nextCursor") or batch.get("next_cursor") or pagination.get("next_cursor")
+                 or pagination.get("nextCursor") or next_query.get("cursor") or "")
+    return cursor, bool(cursor or next_url or pagination.get("has_more"))
 
 
 def _parent(page: dict[str, Any]) -> UnitLink | None:
@@ -128,16 +137,40 @@ class ConfluenceConnector(AtlassianConnector):
         if not isinstance(version, dict):
             version = {"number": version}
         children = object_of(page.get("children"))
+        metadata = object_of(page.get("metadata"))
         missing = [key for key in ("space", "ancestors") if key not in page]
-        if "labels" not in object_of(page.get("metadata")):
+        if "labels" not in metadata:
             missing.append("labels")
         missing.extend(key for key in ("attachment", "comment") if key not in children)
         if version.get("number") is None:
             missing.append("version")
         self.left_out = tuple(f"MCP에 {field} 필드 없음" for field in missing)
+        if "labels" in metadata:
+            metadata = {**metadata, "labels": self._mcp_labels(target, pid, object_of(metadata["labels"]))}
         text, fmt = body
-        return {**page, "version": {**version, "when": version.get("when") or version.get("createdAt")},
+        return {**page, "metadata": metadata, "version": {**version, "when": version.get("when") or version.get("createdAt")},
                 "body": {"markdown" if fmt == "markdown" else "storage": {"value": text}}}
+
+    def _mcp_labels(self, target: dict[str, Any], page_id: str, batch: dict[str, Any]) -> dict[str, Any]:
+        labels: list[dict[str, Any]] = []
+        seen: set[str] = set()
+        try:
+            for _ in range(100):
+                items = batch.get("results", batch.get("items"))
+                if not isinstance(items, list):
+                    break
+                labels.extend(item for item in items if isinstance(item, dict))
+                cursor, more = _next_cursor(batch)
+                if not more:
+                    return {"results": labels}
+                if not cursor or cursor in seen or len(seen) == 99:
+                    break
+                seen.add(cursor)
+                batch = self._mcp_call(target, "getConfluenceContentLabels", content_id=page_id, cursor=cursor)
+        except (ValueError, OSError, NotSetUp):
+            pass
+        self.left_out += ("MCP에서 Confluence 라벨 전체를 가져오지 못했습니다",)
+        return {"results": labels}
 
     def _mcp_list(self, target: dict[str, Any]) -> Iterator[dict[str, Any]]:
         space = self._mcp_call(target, "getConfluenceSpace", spaceKey=str(target["space_key"]))
@@ -152,12 +185,8 @@ class ConfluenceConnector(AtlassianConnector):
             if not isinstance(items, list):
                 raise ValueError("Atlassian MCP did not return a list of pages")
             yield from (item for item in items if isinstance(item, dict))
-            pagination = object_of(batch.get("pagination"))
-            next_url = str(object_of(batch.get("_links")).get("next") or "")
-            next_query = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(next_url).query))
-            cursor = str(batch.get("nextCursor") or batch.get("next_cursor") or pagination.get("next_cursor")
-                         or next_query.get("cursor") or "")
-            if not cursor and (next_url or pagination.get("has_more")):
+            cursor, more = _next_cursor(batch)
+            if not cursor and more:
                 raise ValueError("Atlassian MCP named another page of results without a cursor")
             if not cursor:
                 return

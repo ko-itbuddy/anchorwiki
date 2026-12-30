@@ -190,6 +190,8 @@ class AtlassianSignIn:
             try:
                 answer = self._token(now.token_url, {"grant_type": "refresh_token", "refresh_token": now.refresh, "client_id": now.client})
             except _Refused as exc:
+                if exc.code in (401, 403) and exc.word not in _ENDED:
+                    raise NotSetUp(f"Atlassian refused to renew the sign-in ({exc}). Sign in again: {LOGIN}. {TOKEN_WAY}") from None
                 if exc.word not in _ENDED:
                     raise SignInFailed(f"the sign-in could not be renewed, the server answered {exc}: try again later") from None
                 self._keys().delete(ACCOUNT)
