@@ -272,6 +272,48 @@ class DocumentPackLookupTest(unittest.TestCase):
         self.assertIs(codec_document_pack(outer), PACK)
         self.assertIs(codec_document_cache(outer), cache)
 
+    def test_ephemeral_wrappers_preserve_codec_attributes(self) -> None:
+        cache = object()
+
+        class Hop:
+            __slots__ = ("remaining",)
+
+            def __init__(self, remaining: int) -> None:
+                self.remaining = remaining
+
+            @property
+            def _mock_wraps(self) -> Hop | SimpleNamespace:
+                if self.remaining:
+                    return Hop(self.remaining - 1)
+                return SimpleNamespace(document_cache=cache, document_pack=PACK)
+
+        self.assertIs(codec_document_cache(Hop(5)), cache)
+        self.assertIs(codec_document_pack(Hop(5)), PACK)
+
+    def test_endless_wrappers_return_defaults_after_64_steps(self) -> None:
+        steps = 0
+
+        class Endless:
+            @property
+            def _mock_wraps(self) -> Endless:
+                nonlocal steps
+                steps += 1
+                if steps > 64:
+                    raise AssertionError("wrapper lookup exceeded 64 steps")
+                return Endless()
+
+        for lookup, expected in (
+            (codec_document_pack, None),
+            (codec_document_cache, None),
+            (codec_restore_documents, None),
+            (codec_text_keeper, None),
+            (lambda codec: codec_indexed_documents(codec, Rows.empty()), set()),
+        ):
+            with self.subTest(lookup=lookup):
+                steps = 0
+                self.assertEqual(lookup(Endless()), expected)
+                self.assertEqual(steps, 64)
+
 
 class CitedGitTest(GitKBCase):
     def test_citation_visibility_from_wiring(self) -> None:

@@ -90,10 +90,10 @@ class DocumentPassageCodec(Protocol):
 
 def _static_attr(obj: object, name: str) -> Any:
     """Read an explicitly defined attribute without dynamic `__getattr__` creation."""
-    seen: set[int] = set()
+    seen: dict[int, object] = {}
     current: object | None = obj
-    while current is not None and id(current) not in seen:
-        seen.add(id(current))
+    while current is not None and id(current) not in seen and len(seen) < 64:
+        seen[id(current)] = current
         try:
             return object.__getattribute__(current, name)
         except AttributeError:
