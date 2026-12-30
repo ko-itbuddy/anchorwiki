@@ -229,7 +229,7 @@ class LivingCodec:
             raise AttributeError(name)
         if name in _OF_THE_FILES:
             return getattr(self._files(), name)
-        if not hasattr(living_codec.LivingCodec, name):
+        if not (hasattr(living_codec.LivingCodec, name) or hasattr(SqlDumpCodec, name)):
             raise AttributeError(name)
         return lambda dump_dir, *given, **named: getattr(self._of(dump_dir), name)(dump_dir, *given, **named)
 
