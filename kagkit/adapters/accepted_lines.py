@@ -36,14 +36,26 @@ def _check_type(found: os.stat_result, directory: bool) -> None:
         raise OSError("unsafe comment acceptance path")
 
 
+def _checked_directory(path: Path, *, create: bool, parents: bool = False) -> None:
+    try:
+        found = path.lstat()
+    except FileNotFoundError:
+        if not create:
+            raise
+        try:
+            path.mkdir(mode=0o700, parents=parents)
+        except FileExistsError:
+            pass
+        found = path.lstat()
+    _check_type(found, directory=True)
+
+
 def _open_store(kb_dir: str | Path, *, append: bool = False) -> int:
     root, (*folders, name) = _store_parts(kb_dir)
     no_follow = getattr(os, "O_NOFOLLOW", 0)
     flags = os.O_WRONLY | os.O_APPEND | os.O_CREAT if append else os.O_RDONLY
     flags |= no_follow | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0)
-    if append:
-        root.mkdir(mode=0o700, parents=True, exist_ok=True)
-    _check_type(root.lstat(), directory=True)
+    _checked_directory(root, create=append, parents=True)
     with ExitStack() as stack:
         if no_follow and os.open in os.supports_dir_fd and os.mkdir in os.supports_dir_fd:
             directory_flags = os.O_RDONLY | os.O_DIRECTORY | no_follow
@@ -61,9 +73,7 @@ def _open_store(kb_dir: str | Path, *, append: bool = False) -> int:
         else:
             for part in folders:
                 root /= part
-                if append:
-                    root.mkdir(mode=0o700, exist_ok=True)
-                _check_type(root.lstat(), directory=True)
+                _checked_directory(root, create=append)
             path = root / name
             try:
                 _check_type(path.lstat(), directory=False)
