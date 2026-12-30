@@ -107,9 +107,54 @@ class AcceptCommentLineTest(unittest.TestCase):
                         remember_line("/wiki", "b" * 64)
                     self.assertEqual(store.read_bytes(), (original + "\n").encode("ascii"))
 
+    def test_fallback_creates_exclusively_and_rejects_a_changed_directory(self) -> None:
+        for changed in (False, True):
+            with self.subTest(changed=changed), tempfile.TemporaryDirectory() as folder:
+                config = Path(folder).resolve()
+                original = config / "existing.txt"
+                original.write_bytes(b"unchanged")
+                real_lstat = Path.lstat
+                real_open = os.open
+                opened = False
+
+                def open_new(path, flags, mode):
+                    nonlocal opened
+                    self.assertTrue(flags & os.O_EXCL)
+                    fd = real_open(path, flags, mode)
+                    opened = True
+                    return fd
+
+                def directory_stat(path):
+                    info = real_lstat(path)
+                    if changed and opened and path.name == "line-acceptances":
+                        return mock.Mock(st_mode=info.st_mode, st_dev=info.st_dev, st_ino=info.st_ino + 1,
+                                         st_file_attributes=getattr(info, "st_file_attributes", 0))
+                    return info
+
+                digest = "a" * 64
+                with (
+                    mock.patch.dict(os.environ, KAG_CONFIG_DIR=str(config)),
+                    mock.patch.object(os, "supports_dir_fd", set()),
+                    mock.patch.object(os, "open", side_effect=open_new),
+                    mock.patch.object(Path, "lstat", directory_stat),
+                ):
+                    if changed:
+                        with self.assertRaisesRegex(OSError, "path changed"):
+                            remember_line("/wiki", digest)
+                    else:
+                        remember_line("/wiki", digest)
+                self.assertTrue(opened)
+                stores = list(config.rglob(STORE_NAME))
+                if changed:
+                    self.assertEqual(stores, [])
+                else:
+                    (store,) = stores
+                    self.assertEqual(store.read_bytes(), (digest + "\n").encode("ascii"))
+                self.assertEqual(original.read_bytes(), b"unchanged")
+
     def test_cli_accepts_only_from_a_person_in_a_console_who_answers_yes(self) -> None:
         value = "mountain" + "240Scene"
-        exact = f"# password: {value}"
+        exact = f"# password: {value} # \x1b[2J"
         cases = [
             ("redirected stdin", False, True, {}, "y", 4, False),
             ("redirected stdout", True, False, {}, "y", 4, False),
@@ -144,9 +189,10 @@ class AcceptCommentLineTest(unittest.TestCase):
                 self.assertEqual(code, exit_code)
                 shown = screen.getvalue()
                 self.assertNotIn(value, shown)
+                self.assertNotIn("\x1b", shown)
                 self.assertEqual("Accept the comment" in shown, asks)
                 if asks:
-                    self.assertLess(shown.index("# password: [masked]"), shown.index("Accept the comment"))
+                    self.assertLess(shown.index(r"# password: [masked] # \x1b[2J"), shown.index("Accept the comment"))
                 if exit_code:
                     self.assertFalse(list(config.rglob(STORE_NAME)))
                 else:

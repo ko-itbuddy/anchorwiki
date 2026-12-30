@@ -233,7 +233,7 @@ def _accept_comment(kb_dir: Path, locator: str) -> int:
             preview.extend((exact[cursor:max(finding.start - offset, 0)], MASK))
             cursor = finding.end - offset
     preview.append(exact[cursor:])
-    print(f"  {''.join(preview).strip()}")
+    print(f"  {spelled(''.join(preview).strip())}")
     if answered(f"Accept the comment at {spelled(Path(path))}:{number}? [y/N] ").lower() not in {"y", "yes"}:
         return 4
     remember_line(kb_dir, comment_line_hash(name, path, number, exact))

@@ -8,7 +8,9 @@ from unittest import mock
 from kagkit.adapters.codec.sqldump6 import parse_values
 from kagkit.domain import _rust_accel as accel
 from kagkit.domain.derived import split_identifier, tokenize_text
-from kagkit.domain.personal_data import EMAIL, KR_MOBILE, KR_RESIDENT, Found, find_personal, mask_personal, values_by_kind
+from kagkit.domain.personal_data import (
+    EMAIL, KR_MOBILE, KR_RESIDENT, MAX_PATTERNS, Found, find_personal, mask_personal, read_settings, values_by_kind,
+)
 from kagkit.domain.redaction import find_values, mask_values
 
 
@@ -29,6 +31,15 @@ def _snapshot(text: str, sql: str) -> tuple[object, ...]:
 
 
 class RustParityTest(unittest.TestCase):
+    def test_personal_data_settings_limit_custom_patterns(self) -> None:
+        self.assertEqual(MAX_PATTERNS, 32)
+        patterns = {f"ref_{i}": f"REF-{i}" for i in range(MAX_PATTERNS)}
+        self.assertEqual(read_settings({"patterns": patterns}).patterns, tuple(patterns.items()))
+        patterns["extra"] = "EXTRA"
+        with self.assertRaises(ValueError) as caught:
+            read_settings({"patterns": patterns})
+        self.assertEqual(str(caught.exception), f"[personal_data] patterns has more than {MAX_PATTERNS} entries")
+
     def test_personal_matches_keep_line_numbers_across_thousands_of_lines(self) -> None:
         row = "REF-42 ABC fake.account@alpha.edu 010-2345-6789 830105-2345678"
         text = f"\n{row}\r\n" * 2_000

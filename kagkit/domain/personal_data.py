@@ -19,6 +19,7 @@ from kagkit.domain._rust_accel import Scanner
 
 EMAIL, KR_MOBILE, KR_RESIDENT = "email", "kr_mobile", "kr_resident_number"
 LONGEST_PATTERN = 200
+MAX_PATTERNS = 32
 _LOOKS = {EMAIL: "an e-mail address", KR_MOBILE: "a mobile number", KR_RESIDENT: "a resident registration number"}
 
 _EMAIL = re.compile(r"(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+")
@@ -52,8 +53,10 @@ class Found:
 class Settings:
     """The table [personal_data] of kb.toml.
 
-    User-supplied patterns are limited to LONGEST_PATTERN characters and should
-    run in linear time using non-nested repetitions.
+    For N input characters and M matches, find_personal runs in O(N + M)
+    with built-in patterns. With K user-supplied patterns it runs in
+    O(K*N + M log K), with K <= MAX_PATTERNS, if each pattern runs in
+    linear time. Each pattern is limited to LONGEST_PATTERN characters.
     """
 
     patterns: tuple[tuple[str, str], ...] = ()  # (name, regular expression)
@@ -72,6 +75,8 @@ def read_settings(table: object) -> Settings:
     patterns, allowed = table.get("patterns", {}), table.get("allowed", [])
     if not isinstance(patterns, dict):
         raise ValueError('[personal_data] patterns takes the form { <name> = "<regular expression>" }')
+    if len(patterns) > MAX_PATTERNS:
+        raise ValueError(f"[personal_data] patterns has more than {MAX_PATTERNS} entries")
     for name, pattern in patterns.items():
         if why := _unusable(pattern):
             raise ValueError(f"[personal_data] pattern {name!r} {why}")

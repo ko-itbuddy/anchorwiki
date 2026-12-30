@@ -94,31 +94,59 @@ def _open_store_at(anchor: Path, folders: tuple[str, ...], name: str, flags: int
         return os.open(name, flags, 0o600, dir_fd=parent)
 
 
-def _open_store_by_path(anchor: Path, folders: tuple[str, ...], name: str, flags: int, *, append: bool) -> int:
-    parent = anchor
-    info = _checked_directory(parent, create=False)
-    for part in folders:
-        parent /= part
-        info = _checked_directory(parent, create=append)
-    _check_owner(info)
-    path = parent / name
+def _identity(info: os.stat_result) -> tuple[int, int]:
+    return info.st_dev, info.st_ino
+
+
+def _open_path_file(path: Path, flags: int, *, append: bool) -> tuple[int, os.stat_result | None]:
     try:
         before = path.lstat()
     except FileNotFoundError:
         if not append:
             raise
-        before = None
-    if before is not None:
-        _check_type(before, directory=False)
+        _check_realpath(path)
+        try:
+            return os.open(path, flags | os.O_EXCL, 0o600), None
+        except FileExistsError:
+            before = path.lstat()
+    _check_type(before, directory=False)
     _check_realpath(path)
-    fd = os.open(path, flags, 0o600)
+    return os.open(path, flags & ~os.O_CREAT, 0o600), before
+
+
+def _open_store_by_path(anchor: Path, folders: tuple[str, ...], name: str, flags: int, *, append: bool) -> int:
+    parent = anchor
+    info = _checked_directory(parent, create=False)
+    directories = [(parent, _identity(info))]
+    for part in folders:
+        parent /= part
+        info = _checked_directory(parent, create=append)
+        directories.append((parent, _identity(info)))
+    _check_owner(info)
+    path = parent / name
+    fd, before = _open_path_file(path, flags, append=append)
+    created = before is None
+    after = None
     try:
         after = os.fstat(fd)
-        if before is not None and (before.st_dev, before.st_ino) != (after.st_dev, after.st_ino):
-            raise OSError("comment acceptance path changed while opening it")
+        for directory, original in directories:
+            current = directory.lstat()
+            _check_type(current, directory=True)
+            if _identity(current) != original:
+                raise OSError("comment acceptance path changed while opening it")
         _check_realpath(path)
+        current = path.lstat()
+        _check_type(current, directory=False)
+        if _identity(current) != _identity(after) or (before is not None and _identity(before) != _identity(after)):
+            raise OSError("comment acceptance path changed while opening it")
     except OSError:
         os.close(fd)
+        if created and after is not None:
+            try:
+                if _identity(path.lstat()) == _identity(after):
+                    path.unlink()
+            except OSError:
+                pass
         raise
     return fd
 
