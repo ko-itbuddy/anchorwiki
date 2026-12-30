@@ -10,7 +10,8 @@ from kagkit.application.entry_points_uc import relation_layers
 from kagkit.application.fetch_uc import load_fetch_stamp
 from kagkit.application.findings import KeepsFindings, read_ahead
 from kagkit.application.index_uc import never_read
-from kagkit.application.links_uc import ONLY_THERE, OpenOriginals, links_for
+from kagkit.application.linked_uc import linked_evidence
+from kagkit.application.links_uc import ONLY_THERE, OpenOriginals
 from kagkit.application.missed_uc import note_missed
 from kagkit.application.missing_text_uc import missing_texts
 from kagkit.application.parts_uc import waiting
@@ -104,13 +105,26 @@ def about_others(view: CheckedView) -> list[str]:
     return said
 
 
+def _peer_citations(links: Sequence[Mapping[str, Any]]) -> list[str]:
+    notes = []
+    for link in links:
+        for ev in link.get("evidence", ()):
+            place = ev["locator"]
+            where = place.get("path") or place.get("doc_id") or place.get("section") or ""
+            line = place.get("line") or place.get("start")
+            cited = f"{ev['kb']} / {ev['source']} {where}" + (f":{line}" if line else "")
+            check = "근거 확인" if ev["verified"] else f"근거 미확인 ({ev['drift_status']})"
+            notes.append(told(f"{link['item']} · {cited} · {check}"))
+    return notes
+
+
 def _of_others(view: CheckedView, links: Sequence[Mapping[str, Any]], result: str) -> list[str]:
     """What is said of other knowledge bases: what is only there, what was left out, and links that no longer fit."""
     out = [ONLY_THERE] if links and result == NOTHING else []
     out += about_others(view)
     if unfit := sum(1 for link in links if link["status"] in ("changed", "gone") and not link["waits_for_review"]):
         out.append(f"다른 지식 베이스로 이어진 항목 가운데 {unfit}개가 거기서 바뀌었거나 없습니다. 3a 를 확인하세요.")
-    return out
+    return [*out, *_peer_citations(links)]
 
 
 def _of_originals(result: ViewQuery, notes: tuple[str, ...]) -> list[str]:
@@ -218,6 +232,9 @@ def _packet(
         leads=qres.leads,
         unverified_badge=unverified_badge,
     )
+    first = {ch["chunk_id"] for ch in passages_in_answer(qres.bundle) if ch.get("document_first")}
+    if first:
+        packet = replace(packet, facts=tuple(sorted(packet.facts, key=lambda fact: (fact.weak, fact.id not in first))))
     return packet, said
 
 
@@ -229,11 +246,12 @@ def beside_the_text(view: CheckedView, found: QueryOutcome, folders: PeerKB | No
     if view.not_compared:
         out.append(f"not compared: {view.not_compared} knowledge base(s) of your list cannot be read, so a row may hold their content")
     listed = [str(n.get("id")) for v in found.bundle.values() if v.get("kind") in ("nodes", "graph") for n in v.get("items", [])]
-    links, more = links_for(content_words(found.question), view.links, listed, folders, originals, view.by_person)
+    links, more = linked_evidence(content_words(found.question), view.links, listed, folders, originals, view.by_person)
     if links:
         out.append(f"[links] {len(links)} of {len(links) + more} item(s) in other knowledge bases; no facts of this one, and in no count")
         out += [ONLY_THERE] if found.result == NOTHING else []
         out.append("\n".join(render_links(links, more)))
+        out.extend(_peer_citations(links))
     return out
 
 
@@ -384,7 +402,7 @@ def produce_answer(
     sources = own_sources(result.store.load_all(without=all_but("source")).table("source"))
     listed = [str(n.get("id")) for v in qres.bundle.values() if v.get("kind") in ("nodes", "graph") for n in v.get("items", [])]
     warnings = [*result_warnings(qres), *doubts(listed, view.decisions)]
-    links, more_links = links_for(content_words(qres.question), view.links, listed, folders, originals, view.by_person)
+    links, more_links = linked_evidence(content_words(qres.question), view.links, listed, folders, originals, view.by_person)
     warnings.extend(_of_others(view, links, qres.result))
     at = len(warnings)  # here stand the warnings about rows, once it is known which rows the answer shows
     warnings.extend(_of_originals(result, notes))

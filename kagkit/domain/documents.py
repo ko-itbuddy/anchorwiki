@@ -14,7 +14,7 @@ from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass, replace
 from typing import Any
 
-from kagkit.domain.chunking import chunk_markdown_sections
+from kagkit.domain.chunking import chunk_markdown_sections, chunk_markdown_titles
 from kagkit.domain.markdown import outline_of
 from kagkit.domain.pack_schema import FOLLOW, NodeTypeSpec, Pack, RelationMeaning, RelSpec, TermRuleSpec
 
@@ -72,8 +72,10 @@ class Block:
     said: str  # its lines without blocks of code and comments
 
 
-def blocks_of(source: str, path: str, text: str) -> list[Block]:
+def blocks_of(source: str, path: str, text: str, *, titles_only: bool = False) -> list[Block]:
     """The passages of a document in its order, as `chunk_markdown_sections` cuts them."""
+    if titles_only:
+        return [Block(c.chunk_id, str(c.locator["section"]), c.text, (), (), c.text) for c in chunk_markdown_titles(source, path, text)]
     outline = outline_of(text, inline=True)
     links: defaultdict[int, list[tuple[int, str]]] = defaultdict(list)
     spans: defaultdict[int, list[str]] = defaultdict(list)

@@ -4,19 +4,24 @@ items that already use its words."""
 from __future__ import annotations
 
 from collections.abc import Collection, Mapping, Sequence
+from functools import lru_cache
 from typing import Any
 
+from kagkit.application.links_uc import OpenOriginals, links_for
 from kagkit.application.query_uc import execute_query
 from kagkit.domain.alignment import OWN_WORDS, content_words, squeeze
 from kagkit.domain.decision import refuted_directly, standing
 from kagkit.domain.grouping import without_calculated
+from kagkit.domain.links import Link
 from kagkit.domain.logical_form import PlanStep, QueryPlan, default_plan
 from kagkit.domain.model import Rows
 from kagkit.domain.pack_schema import Pack
+from kagkit.domain.peer_items import attributed_evidence
+from kagkit.domain.redaction import mask_tree
 from kagkit.domain.refuted import refuted_rows, without_refuted
 from kagkit.domain.row_hash import row_key_for_row
 from kagkit.domain.row_uids import Key
-from kagkit.ports.protocols import Clock, DumpCodec, EvidenceAdapter, KnowledgeStore, WorkspaceFS
+from kagkit.ports.protocols import Clock, DumpCodec, EvidenceAdapter, KnowledgeStore, PeerKB, WorkspaceFS
 
 ASKED_MOST = 20  # kept questions that are asked again with one write
 
@@ -97,3 +102,28 @@ def with_answers(kept: Sequence[Mapping[str, Any]], answered: Sequence[Mapping[s
     """`kept` with the entries of `answered` in place of those of the same question and row, and the new ones added."""
     merged = {(q["question"], tuple(q["expected"])): dict(q) for q in [*kept, *answered]}
     return list(merged.values())
+
+
+def linked_evidence(
+    words: Collection[str], links: list[Link], listed: Collection[str], peers: PeerKB | None,
+    opened: OpenOriginals | None, by_person: Collection[str],
+) -> tuple[list[dict[str, Any]], int]:
+    """One hop, using the existing link and source trust checks. The peer rows stay in memory."""
+    open_once = lru_cache(maxsize=None)(opened) if opened else None
+    shown, more = links_for(words, links, listed, peers, open_once, by_person)
+    if peers is None or open_once is None:
+        return shown, more
+    by_link = {(link.node, link.rel, link.kb, link.item): link.kb_id for link in links}
+    read = lru_cache(maxsize=None)(peers.read)
+    for one in shown:
+        key = one["node"], one["rel"], one["kb"], one["item"]
+        if (kb_id := by_link.get(key)) is None or one["status"] not in ("same", "changed"):
+            continue
+        peer = read(kb_id)
+        item = peer.items.get(one["item"])
+        if peer.peer.listed and not peer.peer.problem and item and not isinstance(open_once(kb_id), str):
+            status = one["status"]
+            if status == "same" and not one["usable"]:
+                status = next((value for value in ("changed", "gone", "unreadable") if one["detail"].endswith(f" is {value} here")), "unchecked")
+            one["evidence"] = mask_tree(attributed_evidence(item, peer, one["kb"], usable=one["usable"], status=status))
+    return shown, more

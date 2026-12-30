@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import functools
 import hashlib
+import json
+import re
 from collections import Counter
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
 from dataclasses import replace
@@ -26,13 +28,14 @@ from kagkit.application.stated_links_uc import documents_of, stated_links
 from kagkit.application.texts_uc import personal_rules
 from kagkit.application.wiki_reads import Search, SoFar, Wiki
 from kagkit.domain.addresses import Address
-from kagkit.domain.alignment import LEADS, WEAK, nearest
+from kagkit.domain.alignment import LEADS, WEAK, asks_for_code, content_words, nearest
 from kagkit.domain.decision import Standing, is_open, place
 from kagkit.domain.decision import describe as describe_decision
 from kagkit.domain.derived import compute_fingerprint
 from kagkit.domain.filters import STEP_TIMES, TIMES, FilterError, Page, Where, argument, check_field, declared_for, in_order_of, in_time, matches
 from kagkit.domain.found_rows import NOTHING, UNDECIDED, QueryOutcome, graded, shortest_path, widened
 from kagkit.domain.freshness import require_fresh_fetch
+from kagkit.domain.korean_stem import asks_for_method, negated_terms, search_text
 from kagkit.domain.logical_form import QueryPlan, default_plan, list_plan
 from kagkit.domain.model import Anchor, DriftStatus, Locator, Source
 from kagkit.domain.names import another_number
@@ -52,6 +55,10 @@ from kagkit.ports.running_branch import FilesOnBranch
 Row = dict[str, Any]
 Args = Mapping[str, Any]
 Original = tuple[EvidenceAdapter, Source, Locator, Anchor]
+DOC_FIRST = "이름이 없어 문서부터 보여 줍니다"
+_NO_GUIDE = "방법을 적은 곳을 찾지 못했습니다"
+_PATH = re.compile(r"`[^`]+`|[\w.-]+/[\w./-]+|\b\w+\.(?:py|sql|ts|js|rs|go|java|kt|md)\b|\b\w+\(\)")
+_DOC_ADAPTERS = frozenset(("doc", "doc_lines"))
 
 
 def path_between(store: KnowledgeStore, a_ids: list[str], b_ids: set[str], max_hops: int, refuted: Collection[str]) -> list[Row]:
@@ -135,6 +142,51 @@ def _chunks(wiki: Wiki, so_far: SoFar, args: Args, question: Question) -> Row:
         words = question.words(wiki, question.text)[0]
         collect(search.best_of([*words.typed, *words.added], min(int(args.get("limit", 10)), most), at_hand, of_source))
     return {"kind": "chunks", "items": list(collected.values())[:most]}
+
+
+def passage_rank(chunk: Row, terms: set[str], negative: set[str], document: bool) -> tuple[bool, int]:
+    """Give a named heading more weight than incidental occurrences in prose."""
+    locator = json.loads(chunk["locator_json"])
+    title = " ".join(str(locator.get(key, "")) for key in ("doc_id", "section", "title"))
+    heading = set(content_words(search_text(title.replace("_", " ").replace("-", " "))))
+    text = str(chunk.get("text") or "")
+    body = set(content_words(search_text(text)))
+    polarity = negated_terms(text + " " + title)
+    wrong = bool(terms & (negative ^ polarity))
+    return document and not wrong, (8 * len(terms & heading) + len(terms & body)) if not wrong else -1
+
+
+def _document_order(wiki: Wiki, so_far: SoFar, question: str) -> None:
+    if not question or asks_for_code(question) or _PATH.search(question):
+        return
+    out = so_far.outcome
+    wiki.nodes.read(out.called)
+    if any(wiki.nodes[nid].get("type") in {"table", "class", "function", "method", "symbol", "view"} for nid in out.called if nid in wiki.nodes):
+        return
+    terms = set(content_words(search_text(question)))
+    negative = negated_terms(question)
+    guides = sorted(name for name, src in wiki.sources.items()
+                    if wiki.adapter_of_source(name) in _DOC_ADAPTERS and src.settings.get("mode") == "titles")
+    for data in so_far.results.values():
+        if data.get("kind") != "chunks":
+            continue
+        chunks = data["items"]
+        score = {ch["chunk_id"]: passage_rank(ch, terms, negative, wiki.adapter_of_source(ch["source"]) in _DOC_ADAPTERS) for ch in chunks}
+        chunks.sort(key=lambda ch: score[ch["chunk_id"]], reverse=True)
+        docs = [ch for ch in chunks if score[ch["chunk_id"]][0] and score[ch["chunk_id"]][1] > 0 and ch["chunk_id"] not in so_far.weak]
+        if docs:
+            data["search_notes"] = [DOC_FIRST]
+            for ch in docs:
+                ch.update(beside=True, document_first=True)
+        if asks_for_method(question) and not any(ch["source"] in guides for ch in docs):
+            names = guides or sorted(name for name in wiki.sources if wiki.adapter_of_source(name) in _DOC_ADAPTERS)
+            data.setdefault("search_notes", []).append(f"{_NO_GUIDE}. 확인한 원본: {', '.join(names) or '없음'}")
+
+
+def _word_plan(question: str) -> QueryPlan:
+    plan = default_plan(question)
+    first, *tail = plan.steps
+    return replace(plan, steps=(replace(first, args={**first.args, "text": search_text(question)}), *tail))
 
 
 def _table(wiki: Wiki, so_far: SoFar, question: Question, known_fields: bool, op: str, args: Args, out: str) -> Row:
@@ -453,7 +505,7 @@ def execute_query(
     page = page or (Page() if where and plan is None else None)
     if listing and page and not page.by:
         page = replace(page, by=TIMES["updated"], desc=True)
-    asked = plan or (list_plan() if listing else default_plan(question or ""))
+    asked = plan or (list_plan() if listing else (_word_plan if use_alignment else default_plan)(question or ""))
     sources = registered_sources(store)
     personal = personal_rules(fs, kb_dir)
     wiki = Wiki(store, pack, {s["name"]: resolve_source(s, kb_dir, fs) for s in sources}, evidence_adapters, clock, decisions, refuted, superseded, drift,
@@ -469,6 +521,8 @@ def execute_query(
         return error
     so_far = SoFar(QueryOutcome(True, 0, asked.question), [Search(wiki, where, allowed=())])
     _run(wiki, so_far, Question(asked.question, where, page, start, listing, use_alignment), asked, cache, known_fields, personal)
+    if plan is None and not listing and page is None and use_alignment:
+        _document_order(wiki, so_far, asked.question)
     _say_what_is_known(wiki, so_far, where)
     _cite(wiki, so_far)
 
@@ -554,8 +608,10 @@ def _answer(
         stated, text.dates = stated_links(cited, wiki.store.passages_in(documents_of(cited)), wiki.drift), wiki.dates_of(cited)
         text.written = recorded([format_row_key("node", (n["id"],)) for data in parts if data.get("kind") in ("nodes", "graph") for n in data["items"][:row_limit]])
         text.written = {**text.written, **wiki.passage_dates([ch["chunk_id"] for data in parts if data.get("kind") == "chunks" for ch in data["items"][:PASSAGES]])}
+    lines.extend(note for data in out.bundle.values() for note in data.get("search_notes", ()))
+    lines.extend(f"{match.replace(' as ', ' = ', 1)}로 찾음" for match in out.widened)
     out.body_at = len(lines)
-    for name, data in out.bundle.items():
+    for name, data in sorted(out.bundle.items(), key=lambda pair: not any(ch.get("document_first") for ch in pair[1].get("items", ()))):
         lines += text.step(name, data)
     if out.leads:
         lines.append(f"[leads] {len(out.leads)} of {len(out.leads) + out.leads_left_out} row(s) that only unreviewed everyday words lead to; no part of the answer unless marked, check what they are about")

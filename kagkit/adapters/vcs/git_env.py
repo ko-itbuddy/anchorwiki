@@ -94,6 +94,7 @@ _COMMANDS: dict[str, tuple[tuple[str, ...], frozenset[str]]] = {
     ),
     "clone": (("--no-recurse-submodules",), frozenset({"--quiet"})),
     "fetch": (("--no-recurse-submodules",), frozenset({"--quiet", "--no-prune", "--no-tags", "--refmap="})),
+    "for-each-ref": (("--format=%(objectname)",), frozenset()),
     "hash-object": ((), frozenset({"-w", "--stdin"})),
     "init": ((), frozenset({"--quiet"})),
     "log": (

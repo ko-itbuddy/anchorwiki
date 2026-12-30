@@ -24,10 +24,11 @@ from kagkit.application.proof_uc import CitedCode, kept_without_call, rows_witho
 from kagkit.application.links_uc import all_states
 from kagkit.application.cut_files import StoredPieces, _clean_detail, screened_drift
 from kagkit.application.texts_uc import personal_rules
-from kagkit.application.sources import own_sources, resolve_source
+from kagkit.application.sources import COMMIT_MISSING, LOCAL_ONLY, cited_commit_state, own_sources, resolve_source, stale_directive_notes
 from kagkit.application.times_check_uc import times_and_deletions, unusable_keys
 from kagkit.domain import checks, copied_text
 from kagkit.domain.checks import C3 as C3, C4 as C4, C6 as C6, C7, C8, C9 as C9, C10 as C10, CheckResult
+from kagkit.domain.chunking import TITLES_MODE
 from kagkit.domain.checks import missing_inputs as missing_inputs
 from kagkit.domain.documents import DOCUMENT, is_mention
 from kagkit.domain.decision import lost_originals, stored_problems
@@ -143,6 +144,8 @@ class _Looked:
 
     moved_on: list[str] = field(default_factory=list)  # C7
     unservable: list[str] = field(default_factory=list)  # C8
+    headings: list[str] = field(default_factory=list)
+    publication: list[str] = field(default_factory=list)
     warns: int = 0
     stale: int = 0
     unchecked: int = 0
@@ -155,6 +158,8 @@ class _Looked:
     def add(self, more: _Looked) -> None:
         self.moved_on += more.moved_on
         self.unservable += more.unservable
+        self.headings += more.headings
+        self.publication += more.publication
         self.warns += more.warns
         self.stale += more.stale
         self.unchecked += more.unchecked
@@ -174,7 +179,7 @@ def _cited_row(rows: Rows, by_key: dict[str, dict[tuple[Any, ...], dict[str, Any
 
 
 def _look_at(ev: dict[str, Any], found: _Looked, adapter_name: str, adapter: EvidenceAdapter, src: Source, stored_pieces: StoredPieces,
-             table: str, row: dict[str, Any] | None) -> None:
+             table: str, row: dict[str, Any] | None, code_vcs: VersionControl | None = None) -> None:
     """Ask the original of one piece of evidence whether it still says this and may be shown."""
     loc = Locator(kind=adapter_name, data=json.loads(ev["locator_json"]))
     anc = Anchor(kind=adapter_name, data=json.loads(ev["anchor_json"]))
@@ -200,18 +205,26 @@ def _look_at(ev: dict[str, Any], found: _Looked, adapter_name: str, adapter: Evi
             found.moved_on.append(f"{ev['row_key']}#{ev['seq']}: {drift.status.value} ({drift.detail})")
         else:
             found.warns += 1
+            if src.settings.get("mode") == TITLES_MODE and drift.status != DriftStatus.UNCHECKED:
+                found.headings.append(f"{src.name}: {drift.detail}")
     if drift.status == DriftStatus.GONE:
         found.gone[ev["row_key"]] = f"{ev['source']}:{loc.data.get('path') or loc.data.get('doc_id') or ''}"
     # The program's own row of a document that is not there, or whose folder is empty, waits for the commit or the file that settles it.
     waits = drift.status in (DriftStatus.GONE, DriftStatus.UNCHECKED) and row is not None and row.get("origin") == "extract" and conf != "confirmed" and (
         row.get("type") == DOCUMENT or is_mention(table, row))
-    if not servable and not waits:
-        found.unservable.append(f"{ev['row_key']}#{ev['seq']}: not servable")
+    commit_state = cited_commit_state(code_vcs, src, str(anc.data.get("commit", ""))) if adapter_name == "code" else ""
+    why = {"local_only": LOCAL_ONLY, "missing": COMMIT_MISSING}.get(commit_state, "not servable")
+    if not servable and not waits or commit_state == "missing":
+        detail = f"not servable ({why})" if commit_state in ("local_only", "missing") else why
+        found.unservable.append(f"{ev['row_key']}#{ev['seq']}: {detail}")
+    elif commit_state == "local_only":
+        found.publication.append(f"{ev['row_key']}#{ev['seq']}: {why}")
 
 
 def _compare_evidence(
     rows: Rows, ev_rows: list[dict[str, Any]], pack: Pack, adapters: Mapping[str, EvidenceAdapter],
     src_map: Mapping[str, Source], unreached: Mapping[str, str], may_be_unread: Collection[str], stored_pieces: StoredPieces,
+    code_vcs: VersionControl | None = None,
 ) -> _Looked:
     found = _Looked()
     for name, why in unreached.items():
@@ -237,7 +250,7 @@ def _compare_evidence(
             found.unservable.append(why)
             continue
         _look_at(ev, found.lessons.setdefault(src.name, _Looked()) if src.kind == LESSONS else found, adapter_name, adapter, src,
-                 stored_pieces, *_cited_row(rows, by_key, ev["row_key"]))
+                 stored_pieces, *_cited_row(rows, by_key, ev["row_key"]), code_vcs)
     return found
 
 
@@ -279,7 +292,7 @@ def _evidence(
         code = {n: s for n, s in src_map.items() if s.kind in code_kinds and n not in unreached}
         prefetch_cited(code_vcs, code, ev_rows)
     stored_pieces = StoredPieces(rows, personal_rules(fs, kb_dir), ())
-    found = _compare_evidence(rows, ev_rows, pack, adapters, src_map, unreached, may_be_unread, stored_pieces)
+    found = _compare_evidence(rows, ev_rows, pack, adapters, src_map, unreached, may_be_unread, stored_pieces, code_vcs)
     changed = _with_lessons(
         found, (s for n, s in src_map.items() if s.kind == LESSONS and n not in unreached and REMOVED not in s.settings), adapters.get(LESSONS), lessons_read, kb_dir)
     if code_vcs is not None and (wrong := misread_rows(without_refuted(rows), code_vcs, code)):
@@ -293,14 +306,14 @@ def _evidence(
     left = [f"{number} {why}" for number, why in ((found.waived, "not looked at"), (found.taken_out, "of a file that is no longer read")) if number]
     looked = f"{len(ev_rows) - found.waived - found.taken_out} of {', '.join([str(len(ev_rows)), *left])}" if left else str(len(ev_rows))
     if found.moved_on:
-        current = CheckResult(C7, False, "; ".join([*found.moved_on[:5], *filter(None, [closed])]), stale=found.stale, unchecked=found.unchecked)
+        current = CheckResult(C7, False, "; ".join([*found.moved_on[:5], *found.headings[:5], *filter(None, [closed])]), stale=found.stale, unchecked=found.unchecked)
     else:
-        detail = looked + (f" (warnings={found.warns})" if found.warns else "") + (f"; {closed}" if closed else "")
-        current = CheckResult(C7, True, detail, stale=found.stale, unchecked=found.unchecked, warning=bool(closed or found.waived))
+        detail = "; ".join([looked + (f" (warnings={found.warns})" if found.warns else ""), *found.headings[:5], *filter(None, [closed])])
+        current = CheckResult(C7, True, detail, stale=found.stale, unchecked=found.unchecked, warning=bool(closed or found.waived or found.headings))
     unservable = found.unservable
     gone.update(found.gone)
-    said = "; ".join([*(unservable[:5] or [looked]), *filter(None, [changed])])
-    return [current, CheckResult(C8, not unservable, said, warning=bool(found.waived or changed))]
+    said = "; ".join([*(unservable[:5] or [looked]), *found.publication[:5], *filter(None, [changed])])
+    return [current, CheckResult(C8, not unservable, said, warning=bool(found.waived or changed or found.publication))]
 
 
 def _projection(fs: WorkspaceFS, projections: list[Projection] | None) -> CheckResult:
@@ -402,12 +415,12 @@ def _hand_relations(
     return CheckResult("C16_hand_relations", not (unpaired or lost), detail, warning=bool(unproven or waiting))
 
 
-def _decisions(own: Rows, pack: Pack, gone: Mapping[str, str]) -> CheckResult:
+def _decisions(own: Rows, pack: Pack, gone: Mapping[str, str], directives: list[str]) -> CheckResult:
     """C17: decisions say what a reader needs, replace each other in no circle, and cite what is there."""
     wrong, unclear, n_decisions = stored_problems(own, pack)
     unclear = [*lost_originals(own, pack, gone), *unclear]
-    detail = "; ".join([*wrong[:5], *unclear[:5]]) or str(n_decisions)
-    return CheckResult("C17_decisions", not wrong, detail, warning=bool(unclear))
+    detail = "; ".join([*wrong[:5], *unclear[:5], *directives[:5]]) or str(n_decisions)
+    return CheckResult("C17_decisions", not wrong, detail, warning=bool(unclear or directives))
 
 
 def _other_kbs(peers: PeerGuard, rows: Rows, in_deletions: list[tuple[str, dict[str, Any]]], purged: Collection[str]) -> CheckResult:
@@ -529,7 +542,7 @@ def run_checks(
         results.append(_sources_indexed(fs, kb_dir, rows, pack, code_vcs, unreached, fallback_ok or {}, server_versions or {}, merge_gate, own_reader or {},
                                         may_be_unread))
     results.append(_hand_relations(fs, kb_dir, own, pack, (evidence_adapters or {}).get("code"), unreached))
-    results.append(_decisions(own, pack, gone))
+    results.append(_decisions(own, pack, gone, stale_directive_notes(fs, kb_dir, own, pack, skipped=unreached)))
     if peers is not None:
         results.append(_other_kbs(peers, rows, in_deletions, deletions.purged_keys()))
     results.append(_times(fs, kb_dir, codec, dumps, dump_dir, now, code_vcs, unreached))

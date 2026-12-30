@@ -19,6 +19,7 @@ from kagkit.application.removal_uc import delete_rows, restore_rows
 from kagkit.application.snapshot_uc import folders_away
 from kagkit.application.sources import own_sources, resolve_source
 from kagkit.application.drawing import SUMMARY
+from kagkit.domain.chunking import TITLES_MODE
 from kagkit.domain.documents import (
     ADAPTER, DOCUMENT, FILE_HASH, Block, NAMED_PARTS, NAMES, below, blocks_of, is_mention, linked_paths, names_of, path_below, quoted_names, ticket_keys, title_of,
 )
@@ -349,7 +350,7 @@ def draw_documents(fs: WorkspaceFS, pack: Pack, vcs: VersionControl, rows: Rows,
                 text, digest = vcs.show(src, sha, path), vcs.blob_sha(src, sha, path)
             except (OSError, RuntimeError, ValueError):
                 continue
-            blocks = [b for b in blocks_of(name, path, text) if b.chunk_id in stored]
+            blocks = [b for b in blocks_of(name, path, text, titles_only=src.settings.get("mode") == TITLES_MODE) if b.chunk_id in stored]
             if not blocks:
                 continue
             title = title_of(text)

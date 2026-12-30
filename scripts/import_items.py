@@ -73,6 +73,8 @@ def _tell(done: Outcome, every: bool, applied: bool, taken: bool = False) -> Non
     print(f"new: {done.new['node']} item(s), {done.new['edge']} relation(s); of these "
           f"{done.listed_only} only in the imported list")
     print(f"there already: {done.there['node']} item(s), {done.there['edge']} relation(s)")
+    for note in done.evidence_warnings:
+        print(f"note import_items {mask_values(note)}", file=sys.stderr)
     _list("not taken over", done.not_taken, every)
     if done.in_file:
         holding = "taken" if taken else "that hold and are not taken"

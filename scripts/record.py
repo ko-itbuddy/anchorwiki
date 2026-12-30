@@ -89,6 +89,7 @@ class _Refused(Exception):
 def _cited_in(ctx: KBContext, rows: Rows, values: list[str]) -> list[dict]:
     """The evidence rows of --evidence; ValueError when one cannot be cited or is not what the source says now."""
     from kagkit.application.cite_uc import evidence_at
+    from kagkit.application.sources import local_only_citations, own_sources, resolve_source
 
     if not values:
         return []
@@ -96,6 +97,12 @@ def _cited_in(ctx: KBContext, rows: Rows, values: list[str]) -> list[dict]:
     for ev in found:
         normalize_row("evidence", {"row_key": "node:_check", "seq": int(ev.get("seq", 1)), **{
             k: ev[k] for k in ("kind", "source", "locator_json", "anchor_json")}})
+    names = {ev["source"] for ev in found if ctx.pack.adapter_of(ev["kind"]) == "code"}
+    if names:
+        sources = {raw["name"]: resolve_source(raw, str(ctx.kb_dir), ctx.fs)
+                   for raw in own_sources(rows.table("source")) if raw["name"] in names}
+        for note in local_only_citations(found, sources, make_vcs_by_kind(offline=True)["code"], enforce=True):
+            print(f"note record {mask_values(note, words=True)}", file=sys.stderr)
     return found
 
 
@@ -631,6 +638,15 @@ def _after(ctx: KBContext, written: list[tuple[str, dict[str, str]]]) -> int:
         return 1
 
 
+def _warn_stale_directives(ctx: KBContext, replacement: str) -> None:
+    from kagkit.application.sources import stale_directive_notes
+
+    with ctx.codec.look(str(ctx.dump_dir)) as unit:
+        notes = stale_directive_notes(ctx.fs, str(ctx.kb_dir), unit.everything(), ctx.pack, replacement=replacement, skipped=ctx.unseen())
+    for note in notes:
+        print(f"warning C17_decisions {note}", file=sys.stderr)
+
+
 def _write_linked(
     ctx: KBContext, row: dict[str, Any], places: list[str], options: dict[str, Any], said: dict[str, str],
     relations: list[tuple[str, str, str]],
@@ -668,6 +684,8 @@ def _write_linked(
     for note in done.notes:
         head, _, rest = note.partition(": ")
         print(mask_values(f"note record {rest}" if head.startswith("note record line ") else note, words=True))
+    if said["replaces"]:
+        _warn_stale_directives(ctx, node["id"])
     return _finish(ctx, [(node["id"], said)])
 
 
@@ -852,7 +870,7 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     try:
-        ctx = load_kb_context(args.kb, sources="read" if args.places or args.gap or args.table in CITES_BY_ITSELF else "skip")
+        ctx = load_kb_context(args.kb, sources="read" if args.places or args.gap or args.replaces or args.table in CITES_BY_ITSELF else "skip")
     except Exception as exc:  # noqa: BLE001
         print(f"FAIL record {mask_values(str(exc), words=True)}", file=sys.stderr)
         return 1

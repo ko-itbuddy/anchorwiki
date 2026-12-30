@@ -45,7 +45,8 @@ from kagkit.adapters.store.living_codec import LivingCodec
 from kagkit.adapters.store.one_opening import let_go, one_opening
 from kagkit.adapters.store.sqlite_store import SqliteStore, faults_of
 from kagkit.adapters.system.names_here import one_name
-from kagkit.adapters.vcs.git_facts import command_scope, forget
+from kagkit.adapters.vcs.git_env import repository_at, run_git
+from kagkit.adapters.vcs.git_facts import command_scope, forget, once
 from kagkit.adapters.vcs.git_vcs import GitVersionControl
 from kagkit.adapters.vcs.last_fetched import last_fetched
 from kagkit.adapters.vcs.none_vcs import NoneVersionControl
@@ -520,7 +521,7 @@ def codec_apart(ctx: KBContext) -> Any:
     return make_codec(ctx.cfg.codec, None, ctx.clock, RowsFirst(lambda: None, ctx.pack))
 
 
-def make_first(cfg: KBConfig, kb_dir: Path, pack: Pack) -> RowsFirst | None:
+def make_first(cfg: KBConfig, kb_dir: Path, pack: Pack, *, offline: bool = False) -> RowsFirst | None:
     """Where the rows are held while commands work with them, and the rules of a write."""
     if cfg.store != "sqlite":
         return None
@@ -543,7 +544,7 @@ def make_first(cfg: KBConfig, kb_dir: Path, pack: Pack) -> RowsFirst | None:
         if questions := open_questions(kb_dir, _local_sources(kb_dir, choices)):
             raise _refused(kb_dir, questions)
         scoped: Any = SimpleNamespace(look=lambda *_: nullcontext(SimpleNamespace(find=lambda _: choices)))
-        snapshotter = GitWorktreeSnapshotter(_warn)
+        snapshotter = GitWorktreeSnapshotter(_warn, offline=offline or _offline_snapshot())
         _SNAPSHOTTERS.append(snapshotter)
         fs = LocalFS(REPO_ROOT)
         unreached: dict[str, str] = {}
@@ -712,9 +713,46 @@ def _offline_snapshot() -> bool:
     return bool(_SNAPSHOTTERS and _SNAPSHOTTERS[-1].offline)
 
 
+def _origin_tips(repo: Path) -> tuple[str, ...] | None:
+    found = run_git(repo, ["for-each-ref", "refs/remotes/origin/"], offline=True)
+    if found.returncode:
+        return None
+    return tuple(sorted(set(found.stdout.decode("ascii").split())))
+
+
+def _commit_state(repo: Path, sha: str, has_origin: bool) -> str:
+    if run_git(repo, ["cat-file", "-e", f"{sha}^{{commit}}"], offline=True).returncode:
+        return "missing"
+    tips = once(("origin-commits", str(repo)), lambda: _origin_tips(repo))
+    if tips is None or not (tips or has_origin):
+        return ""
+    results = set()
+    for tip in tips:
+        status = run_git(repo, ["merge-base", "--is-ancestor", sha, tip], offline=True).returncode
+        if status == 0:
+            return "reachable"
+        results.add(status)
+    shallow = run_git(repo, ["rev-parse", "--is-shallow-repository"], offline=True)
+    if results <= {1} and shallow.stdout.strip() == b"false":
+        return "local_only"
+    return ""
+
+
+class _CitedGit(GitVersionControl):
+    def cited_commit_state(self, src: Source, sha: str) -> str:
+        from kagkit.domain.signs import is_commit
+
+        if not is_commit(sha):
+            return ""
+        folder = Path(src.location)
+        if not folder.is_dir() or (repo := repository_at(folder)) is None:
+            return ""
+        return once(("cited-commit", str(repo.top), sha), lambda: _commit_state(repo.top, sha, bool(repo.settings.get("remote.origin.url"))))
+
+
 def make_vcs_by_kind(kb_dir: Path | None = None, *, offline: bool = False) -> dict[str, Any]:
     """`kb_dir`: who reads; without it no file of lessons is opened."""
-    git_vcs = GitVersionControl(_pinned_commit, _is_kb_repo, _pinned_branch, offline=offline or _offline_snapshot())
+    git_vcs = _CitedGit(_pinned_commit, _is_kb_repo, _pinned_branch, offline=offline or _offline_snapshot())
     none_vcs = NoneVersionControl()
     return {
         "code": git_vcs,
@@ -779,8 +817,8 @@ def make_evidence_adapters(
     adapters: dict[str, Any] = {
         "kb": KbItemEvidence(PeerFolders()),
         "code": CodeEvidenceAdapter(vcs, ServerDefinitions(servers) if servers is not None else None),
-        "doc": DocEvidenceAdapter(),
-        "doc_lines": DocLinesAdapter(),
+        "doc": DocEvidenceAdapter(vcs=GitVersionControl(offline=True) if offline else None),
+        "doc_lines": DocLinesAdapter(vcs=GitVersionControl(offline=True) if offline else None),
         LESSONS: LessonsAdapter(LessonFolder(kb_dir)),
     }
     try:
@@ -1045,6 +1083,18 @@ def _refused(kb_dir: Path, questions: Sequence[Question], arrived: str = "") -> 
     return refused
 
 
+class _SourceFS(LocalFS):
+    @staticmethod
+    def source_folder_exists(location: str) -> bool | None:
+        try:
+            Path(location).stat()
+        except (FileNotFoundError, NotADirectoryError):
+            return False
+        except OSError:
+            return None
+        return True
+
+
 @in_step("load")
 def load_kb_context(
     kb_arg: str, *, sources: str = "read", unreached: dict[str, str] | None = None, moving: bool = False,
@@ -1063,7 +1113,7 @@ def load_kb_context(
     works_on(str(kb_dir))
     if linked := linked_folders(kb_dir):  # before anything in the KB is read
         raise _refused(kb_dir, linked)
-    fs = LocalFS(REPO_ROOT)
+    fs = _SourceFS(REPO_ROOT)
     clock = SystemClock()
     loader = TomlPackLoader()
     cfg = fs.read_kb_config(str(kb_dir))
@@ -1078,7 +1128,7 @@ def load_kb_context(
     peers = PeersOfThisMachine(
         kb_dir, cfg.identity, cfg.identity_problems, None if cfg.cache == "null" else KeptFacts(default_cache_dir()))
     moves = moving and cfg.codec in OLD_FORMATS and cfg.codec != "sqldump"  # that one is moved with an older program first
-    codec = make_codec(_READ_WHILE_MOVED if moves else cfg.codec, peers.refuse, clock, None if moves else make_first(cfg, kb_dir, pack),
+    codec = make_codec(_READ_WHILE_MOVED if moves else cfg.codec, peers.refuse, clock, None if moves else make_first(cfg, kb_dir, pack, offline=offline),
                        sealed(cfg.identity.id, session_here()))
     codec.refuse_newer(str(kb_dir / "dumps"))
     store = make_kept_store(cfg, kb_dir, codec)
@@ -1123,7 +1173,7 @@ def load_kb_context(
             _warn(note)
         _say_left_out(_of_files_read(dict(plan.left), pack, kb_dir, codec), untracked, left_out_at_length)
         if sources == "read":
-            fs = LocalFS(REPO_ROOT, plan.redirects)
+            fs = _SourceFS(REPO_ROOT, plan.redirects)
             snapshotted = plan.names
     ctx = KBContext(
         snapshotted=snapshotted,
@@ -1148,7 +1198,7 @@ def load_kb_context(
     return ctx
 
 
-def with_texts_to_build(ctx: KBContext) -> KBContext:
+def with_texts_to_build(ctx: KBContext, *, offline: bool = False) -> KBContext:
     """`ctx`, for a command that opened no source and builds the store. Texts that this computer lacks are taken from its older databases;
     what is missing after that is read from the originals. Where they cannot be, it is built without them, and the build says which."""
     from kagkit.application.texts_uc import take_older_texts
@@ -1163,7 +1213,7 @@ def with_texts_to_build(ctx: KBContext) -> KBContext:
     if ctx.cfg.cache != "null" and take_older_texts(ctx.codec, ctx.store, str(ctx.dump_dir), rows, ctx.cfg.personal) and not lacking():
         return ctx
     try:
-        return load_kb_context(str(ctx.kb_dir), unreached={})
+        return load_kb_context(str(ctx.kb_dir), unreached={}, offline=offline)
     except (SourceUnreachableError, RuntimeError, OSError, ValueError, NotLiving, sqlite3.Error) as exc:
         _warn(f"texts that are missing on this computer were not read again: {one_line(mask_values(str(exc)))}")
         return ctx

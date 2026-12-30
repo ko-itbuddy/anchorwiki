@@ -20,17 +20,17 @@ for entry in (str(ROOT), str(ROOT / "tests")):
         sys.path.insert(0, entry)
 
 import tests  # noqa: E402, F401 - settings of its own
-from hosted import accept_places  # noqa: E402
 from kagkit.domain.grouping import Group  # noqa: E402
 from kagkit.domain.logical_form import VALID_OPERATORS  # noqa: E402
 from scripts import answer, build, fetch, query  # noqa: E402
 from scripts import eval as eval_cli  # noqa: E402
+from tests.hosted import accept_places  # noqa: E402
 from tests.test_groups_store import A, B, C, D, GroupCase  # noqa: E402
 from tests.test_query_alignment import _shop_kb_copy  # noqa: E402
 from tests.test_lookups_use_an_index import Watch  # noqa: E402
 
 LIBRARY, SHOP = ROOT / "examples" / "town-library", ROOT / "examples" / "shop"
-PLAN = {"question": "이용규칙", "steps": [
+PLAN_STEPS = [
     {"op": "Seed", "args": {"text": "이용규칙"}, "out": "s"},
     {"op": "Seed", "args": {"text": "연체료"}, "out": "t"},
     {"op": "Expand", "args": {"var": "s", "dir": "both", "depth": 2}, "out": "g"},
@@ -42,11 +42,13 @@ PLAN = {"question": "이용규칙", "steps": [
     {"op": "Source", "args": {"var": "s", "context": 5}, "out": "q"},
     {"op": "Drift", "args": {"var": "s"}, "out": "d"},
     {"op": "Output", "args": {"vars": ["s", "g", "p", "c", "f", "o", "n", "q", "d"]}, "out": "out"},
-]}
+]
+PLAN = {"question": "이용규칙", "steps": PLAN_STEPS}
 WORDS = "이용규칙"
 # Option -> what is asked with it. The question stands in front unless the first word is "".
 ASKED: dict[str, tuple[str, ...]] = {
     "question": (), "--no-align": ("--no-align",), "--include-stale": ("--include-stale",), "--include-refuted": ("--include-refuted",),
+    "--topic": ("--topic",), "--select": ("--topic", "--select", "1"),
     "--type": ("--type", "regulation"), "--category": ("--category", "doc"), "--exclude-category": ("--exclude-category", "code"),
     "--source": ("--source", "lib-rules"), "--exclude-source": ("--exclude-source", "other"), "--confidence": ("--confidence", "confirmed"),
     "--reviewed": ("--reviewed", "refuted"),
@@ -63,7 +65,7 @@ ONLY = {query: {"--quick": ("--quick",), "--json": ("", "--type", "regulation", 
         answer: {"--format": ("--format", "json"), "--json": ("--json",), "--all-rows": ("--all-rows",), "--relations": ("--format", "json", "--relations")}}
 # These need a pack with decisions and calculated groups.
 # answer.py searches as query.py does (`query_view`), so a few kinds show what it reads besides.
-OF_ANSWER = {"question", "--include-stale", "--where", "--sort", "--format", "--json", "--all-rows", "--relations", "--plan"}
+OF_ANSWER = {"question", "--include-stale", "--where", "--sort", "--format", "--json", "--all-rows", "--relations", "--plan", "--topic", "--select"}
 GROUPED = {"--state": ("--state", "valid"), "--in-force": ("--in-force",), "--group": ("--group", "reading"), "--group-of": ("--group-of", A), "--global": ("--global",),
            "--global-words": ("--global", "--global-words", "read"), "--global-sql": ("--global", "--global-sql", "FILE")}
 # Options that ask nothing of the store, or are asked elsewhere in this file or in test_lookups_use_an_index.py.
@@ -107,6 +109,8 @@ def options_of(command) -> set[str]:
 
 
 class Case(unittest.TestCase):
+    kb: Path
+
     def new(self, watch: Watch, known: dict[str, set[str]]) -> None:
         listed = {(table, who) for who, tables in known.items() for table in tables}
         new = {k: sql for k, sql in watch.found.items() if k not in listed}
@@ -123,18 +127,18 @@ class Case(unittest.TestCase):
 class EveryOption(Case):
     def setUp(self) -> None:
         home = Path(self.enterContext(tempfile.TemporaryDirectory())) / "town-library"
-        shutil.copytree(LIBRARY, home, ignore=shutil.ignore_patterns("kb.db*", ".state"))
+        shutil.copytree(LIBRARY, home, ignore=shutil.ignore_patterns("kb.db*", ".state", "eval.blind.json"))
         self.kb = home / "kb"
         accept_places(self, self.kb, home)
-        for command, *more in ((fetch,), (build,)):
-            code, said = self.run_command(command, *more)
+        for command in (fetch, build):
+            code, said = self.run_command(command)
             self.assertEqual(code, 0, said)
         self.assertEqual(self.run_command(query, WORDS)[0], 0)  # makes the view from all rows; every later question is looked at here
 
     def test_every_option_is_in_a_list(self) -> None:
         for command in (query, answer):
             self.assertEqual(options_of(command) - ELSEWHERE - ASKED.keys() - GROUPED.keys() - ONLY[command].keys(), set(), command.__name__)
-        self.assertEqual({step["op"] for step in PLAN["steps"]}, VALID_OPERATORS)
+        self.assertEqual({step["op"] for step in PLAN_STEPS}, VALID_OPERATORS)
 
     def test_each_reads_by_index(self) -> None:
         plan = self.kb.parent / "plan.json"
