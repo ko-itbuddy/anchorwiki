@@ -67,6 +67,8 @@ from scripts._python import stop_if_too_old  # noqa: E402
 
 stop_if_too_old("map", packages=True)  # before an import that such a Python cannot do
 
+from kagkit.adapters.cache._paths import default_cache_dir  # noqa: E402
+from kagkit.adapters.cache.roblox_asset_cache import RobloxAssetCache  # noqa: E402
 from kagkit.adapters.call_graph.reader import READERS as CALL_READERS  # noqa: E402
 from kagkit.adapters.libraries.registry import known  # noqa: E402
 from kagkit.adapters.libraries.scan import ImportScan  # noqa: E402
@@ -650,11 +652,12 @@ def draw_into_kb(
     failed = [] if failed is None else failed
     vcs = make_vcs_by_kind()["code"]
     readings = make_readings(ctx.cfg, ctx.kb_dir)
+    assets = None if ctx.cfg.cache == "null" else RobloxAssetCache(default_cache_dir())
     servers = make_servers(choice, readings, full)
     try:
         done = draw_map(
             ctx.fs, ctx.codec, ctx.pack, ctx.check_rows, vcs, make_evidence_adapters(ctx.kb_dir)["code"],
-            lambda pinned: CommitSourceTree(vcs, pinned), make_readers(servers),
+            lambda pinned: CommitSourceTree(vcs, pinned, assets), make_readers(servers),
             kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir), only=only,
             fallback_ok=ctx.cfg.fallback_ok, servers=servers, pinned=pinned_versions(),
             source_bindings=ctx.cfg.source_bindings,

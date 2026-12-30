@@ -1006,7 +1006,7 @@ def _roblox_projects(files: Mapping[str, str], beside: frozenset[str]) -> list[F
 
 class LuauCallReader:
     name = "luau-calls"
-    version = "3"
+    version = "4"
     server = "luau"
 
     def __init__(self, servers: Servers | None = None) -> None:

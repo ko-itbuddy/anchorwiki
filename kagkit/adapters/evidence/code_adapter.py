@@ -376,9 +376,10 @@ class CodeEvidenceAdapter:
         self.vcs.prefetch_all(src, files)
         for loc, anc in cited:
             drift = self.is_current(src, loc, anc)
-            if opaque_asset(str(loc.data.get("path", ""))):
-                found.append(unknown(NOT_CHECKED))
-            elif drift.status in (DriftStatus.SAME, DriftStatus.MOVED):
+            if drift.status in (DriftStatus.SAME, DriftStatus.MOVED):
+                if opaque_asset(str(loc.data.get("path", ""))):
+                    found.append(unknown(NOT_CHECKED))
+                    continue
                 place = (drift.new_locator or loc).data
                 line = int(place.get("line", 1))
                 found.append((str(place["path"]), (line, max(line, int(place.get("line_end") or line)))))
