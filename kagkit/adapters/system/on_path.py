@@ -11,7 +11,9 @@ from __future__ import annotations
 import ntpath
 import os
 import posixpath
-from pathlib import Path
+import stat
+from collections.abc import Callable
+from pathlib import Path, PurePosixPath
 
 from kagkit.adapters.system.kind import windows_or_here
 
@@ -35,6 +37,24 @@ def on_path(name: str) -> str | None:
             if os.path.isfile(found := os.path.join(folder, each)) and os.access(found, os.X_OK):
                 return found
     return None
+
+
+def real_git(path: str, selected: Callable[[str], str]) -> str:
+    """Use the developer tool selected for the macOS system wrapper, when executable."""
+    wrapper = PurePosixPath(path)
+    if wrapper.parent.as_posix() != "/usr/bin" or not hasattr(os, "uname") or os.uname().sysname != "Darwin":
+        return path
+    found = selected(wrapper.name)
+    candidate = PurePosixPath(found)
+    if not candidate.is_absolute() or candidate.name != wrapper.name or candidate == wrapper:
+        return path
+    try:
+        info = Path(found).lstat()
+    except (OSError, ValueError):
+        return path
+    if stat.S_ISREG(info.st_mode) and info.st_uid == 0 and not info.st_mode & 0o022 and os.access(found, os.X_OK):
+        return found
+    return path
 
 
 def leave_out_the_open_folder(windows: bool | None = None) -> None:

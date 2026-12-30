@@ -27,7 +27,7 @@ from pathlib import Path
 from typing import IO, Any
 
 from kagkit.adapters.system.any_link import is_link
-from kagkit.adapters.system.on_path import on_path, program_file
+from kagkit.adapters.system.on_path import on_path, program_file, real_git
 from kagkit.adapters.vcs import git_facts, settings_files
 from kagkit.adapters.vcs.all_settings import everything, short_name, short_place
 from kagkit.adapters.vcs.server_turns import ask_server
@@ -263,8 +263,21 @@ def git_env() -> dict[str, str]:
 def _program() -> str:
     name = program_file("git")
     if found := on_path(name):
-        return found
+        return real_git(found, _selected_developer_tool)
     raise FileNotFoundError(f"{name} is not on PATH")
+
+
+@functools.cache
+def _selected_developer_tool(name: str) -> str:
+    """Ask the same Apple tool selector as the wrapper, once per process."""
+    try:
+        said = subprocess.run(
+            ["/usr/bin/xcrun", "--find", name], cwd="/", env=git_env(),
+            capture_output=True, text=True, check=False, timeout=2,
+        )
+    except (OSError, subprocess.TimeoutExpired, UnicodeError):
+        return ""
+    return said.stdout.strip() if said.returncode == 0 else ""
 
 
 def _command(args: list[str]) -> list[str]:
