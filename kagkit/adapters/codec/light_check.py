@@ -207,7 +207,7 @@ def _parsed_config(data: bytes) -> dict[str, Any]:
 
 def _toml_statements(text: str) -> Iterator[tuple[int, str]]:
     """Locate statements in validated TOML, keeping quoted and bracketed newlines together."""
-    lines = text.split("\n")
+    lines = text.replace("\r\n", "\n").split("\n")
     quote = ""
     depth = start = 0
     for number, line in enumerate(lines):

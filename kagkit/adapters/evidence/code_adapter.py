@@ -151,7 +151,8 @@ class CodeEvidenceAdapter:
             key = rel_path, blob
             if key not in self._assets:
                 with self.vcs.stream_blob(src, blob) as stream:
-                    self._assets[key] = project_blob(rel_path, stream)
+                    projected = project_blob(rel_path, stream)
+                self._assets[key] = projected
             return "", asset_excerpt(self._assets[key], line, line_end)
         full = self.vcs.show(src, commit, rel_path)
         snippet = _slice_lines(full, line, line_end)
