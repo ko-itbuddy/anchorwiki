@@ -5,7 +5,9 @@ from __future__ import annotations
 import io
 import re
 import subprocess
+import tempfile
 from collections.abc import Callable, Collection, Iterable, Iterator
+from contextlib import contextmanager
 from os.path import isdir, isfile  # those of Path stop with an error below a closed folder
 from dataclasses import replace
 from pathlib import Path
@@ -17,6 +19,7 @@ from kagkit.adapters.vcs.commit_date import from_printed, from_seconds
 from kagkit.adapters.vcs.git_env import repository_at, run_git, stream_git
 from kagkit.adapters.vcs.submodules import pins
 from kagkit.adapters.vcs.trust import shown
+from kagkit.domain.roblox_project import opaque_asset
 from kagkit.domain.model import Source, SourceUnreachableError, unsafe_relpath
 from kagkit.domain.not_seen import ClosedByName, closed_name, only_open
 from kagkit.domain.shell_words import quoted
@@ -734,7 +737,11 @@ class GitVersionControl:
 
     def read_files(self, src: Source, sha: str, paths: list[str]) -> dict[str, bytes]:
         """Contents of many files of one commit from two git processes; symlinks and files that are closed by their name are left out."""
-        return {path: content for path, (_, content) in self._read_blobs(src, sha, paths).items()}
+        return {path: content for path, content in self._read_blobs(src, sha, paths).items() if content is not None}
+
+    def read_map_files(self, src: Source, sha: str, paths: list[str], most_bytes: int) -> dict[str, bytes | None]:
+        """Read committed text candidates, retaining contents only within the text limit."""
+        return self._read_blobs(src, sha, paths, most_bytes)
 
     def prefetch(self, src: Source, sha: str, paths: list[str]) -> None:
         self.prefetch_all(src, {sha: paths})
@@ -750,22 +757,25 @@ class GitVersionControl:
             return
         try:
             repo_root, _ = self._repo_and_prefix(src)
-            places = [(sha, self._path_at(src, sha, path)) for sha, paths in files.items() for path in sorted(set(paths))]
+            places = [(sha, self._path_at(src, sha, path), opaque_asset(path))
+                      for sha, paths in files.items() for path in sorted(set(paths))]
             places = [
-                (sha, full) for sha, full in places
+                (sha, full, asset) for sha, full, asset in places
                 if "\n" not in full and "\n" not in sha and not closed_name(full)
-                and not all(git_facts.known(("answer", str(repo_root), *args)) for args in _asked_of(sha, full))
+                and not all(git_facts.known(("answer", str(repo_root), *args))
+                            for args in _asked_of(sha, full)[1 if asset else 0:])
             ]
             if not places:
                 return  # this command has read them all
-            asked = "".join(f"{sha}:{full}\n" for sha, full in places).encode("utf-8", "surrogateescape")
+            asked = "".join(f"{sha}:{full}\n" for sha, full, _ in places).encode("utf-8", "surrogateescape")
             said = self._bytes(repo_root, ["cat-file", "--batch-check=%(objecttype) %(objectname)"], asked)
             blobs: dict[tuple[str, str], bytes] = {}
+            headers: dict[tuple[str, str], bytes] = {}
             missing: dict[str, list[str]] = {}
-            for (sha, full), line in zip(places, said.split(b"\n"), strict=False):
+            for (sha, full, asset), line in zip(places, said.split(b"\n"), strict=False):
                 kind, _, blob = line.partition(b" ")
                 if kind == b"blob":
-                    blobs[sha, full] = blob
+                    (headers if asset else blobs)[sha, full] = blob
                 elif line.endswith(b" missing"):  # also said of a submodule, and of every file of a commit that is not here
                     missing.setdefault(sha, []).append(full)
             self._know_missing(src, repo_root, missing)
@@ -776,6 +786,9 @@ class GitVersionControl:
         texts = {b: io.TextIOWrapper(io.BytesIO(c), encoding="utf-8", errors="surrogateescape").read() for b, c in contents.items()}
         for (sha, full), blob in blobs.items():
             for args, out in zip(_asked_of(sha, full), (texts[blob], f"{blob.decode('ascii')}\n", f"{full}\n"), strict=True):
+                git_facts.know(("answer", str(repo_root), *args), subprocess.CompletedProcess(args, 0, out, ""))
+        for (sha, full), blob in headers.items():
+            for args, out in zip(_asked_of(sha, full)[1:], (f"{blob.decode('ascii')}\n", f"{full}\n"), strict=True):
                 git_facts.know(("answer", str(repo_root), *args), subprocess.CompletedProcess(args, 0, out, ""))
 
     def _know_missing(self, src: Source, repo_root: Path, missing: dict[str, list[str]]) -> None:
@@ -811,7 +824,9 @@ class GitVersionControl:
         args = ["ls-tree", "-r", "-z", ref, *(["--", prefix] if prefix else [])]
         return git_facts.once(("listing", str(repo_root), ref, prefix), lambda: self._bytes(repo_root, args))
 
-    def _read_blobs(self, src: Source, sha: str, paths: list[str]) -> dict[str, tuple[str, bytes]]:
+    def _read_blobs(
+        self, src: Source, sha: str, paths: list[str], most_bytes: int | None = None,
+    ) -> dict[str, bytes | None]:
         if not paths:
             return {}
         repo_root, prefix = self._repo_and_prefix(src)
@@ -822,8 +837,68 @@ class GitVersionControl:
             if tab and meta.startswith(b"100"):  # regular files only
                 blobs[path.decode("utf-8", "replace")] = meta.split()[2]
         wanted = [(p, blobs[full]) for p in paths if (full := self._path_at(src, sha, p)) in blobs and not closed_name(full)]
-        contents = self._contents(repo_root, sorted({blob for _, blob in wanted}))
-        return {path: (blob.decode("ascii"), contents[blob]) for path, blob in wanted}
+        ids = sorted({blob for _, blob in wanted})
+        contents = (self._contents(repo_root, ids) if most_bytes is None else
+                    self._limited_contents(repo_root, ids, most_bytes))
+        return {path: contents.get(blob) for path, blob in wanted}
+
+    def _limited_contents(
+        self, repo_root: Path, blobs: list[bytes], most_bytes: int,
+    ) -> dict[bytes, bytes]:
+        if not blobs:
+            return {}
+        found: dict[bytes, bytes] = {}
+        with tempfile.TemporaryFile() as asked:
+            asked.writelines(blob + b"\n" for blob in blobs)
+            asked.seek(0)
+            with stream_git(repo_root, ["cat-file", "--batch"], asked) as answer:
+                for blob in blobs:
+                    header = answer.out.readline(256).split()
+                    if len(header) != 3 or header[:2] != [blob, b"blob"] or not header[2].isdigit():
+                        raise RuntimeError(f"git cat-file could not read {blob.decode('ascii')}")
+                    size = int(header[2])
+                    if size <= most_bytes:
+                        found[blob] = answer.out.read(size)
+                        if len(found[blob]) != size:
+                            raise RuntimeError("git cat-file truncated the blob")
+                    else:
+                        while size:
+                            chunk = answer.out.read(min(size, 64 * 1024))
+                            if not chunk:
+                                raise RuntimeError("git cat-file truncated the blob")
+                            size -= len(chunk)
+                    if answer.out.read(1) != b"\n":
+                        raise RuntimeError("git cat-file omitted the blob delimiter")
+        return found
+
+    def map_objects(self, src: Source, sha: str, paths: Collection[str]) -> dict[str, tuple[str, str]]:
+        """Modes and blob IDs of wanted regular files and links in the commit."""
+        if not paths:
+            return {}
+        repo_root, prefix = self._repo_and_prefix(src)
+        ref = self._ref(repo_root, src, sha)
+        by_full = {
+            full: path for path in paths
+            if (full := self._path_at(src, sha, path)) and not closed_name(full)
+        }
+        found = {}
+        for entry in self._listing(repo_root, ref, prefix).split(b"\0"):
+            meta, tab, name = entry.partition(b"\t")
+            if not tab or not (path := by_full.get(name.decode("utf-8", "replace"))):
+                continue
+            mode, kind, blob = meta.decode("ascii").split()
+            if kind == "blob":
+                found[path] = mode, blob
+        return found
+
+    @contextmanager
+    def stream_blob(self, src: Source, blob: str) -> Iterator[IO[bytes]]:
+        """Open an object from Git without resolving a filesystem link."""
+        if not is_commit(blob):
+            raise ValueError("expected a full blob ID")
+        repo_root, _ = self._repo_and_prefix(src)
+        with stream_git(repo_root, ["cat-file", "blob", blob]) as answer:
+            yield answer.out
 
     def _contents(self, repo_root: Path, blobs: list[bytes]) -> dict[bytes, bytes]:
         out = self._bytes(repo_root, ["cat-file", "--batch"], b"".join(blob + b"\n" for blob in blobs)) if blobs else b""

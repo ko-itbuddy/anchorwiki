@@ -15,7 +15,9 @@ from urllib.parse import urlsplit
 from urllib.request import url2pathname
 from xml.sax.saxutils import quoteattr
 
-from kagkit.adapters.call_graph.roblox_map import PROJECT, SOURCEMAP, workspace_sourcemap
+from kagkit.adapters.call_graph.roblox_assets import project_text
+from kagkit.adapters.call_graph.roblox_map import SOURCEMAP, workspace_sourcemap
+from kagkit.domain.roblox_project import project_file
 from kagkit.adapters.route_map.syntax import MissingParsers, Node, parse_loosely, text, walk
 from kagkit.adapters.route_map.syntax import field as child
 from kagkit.ports.lsp import ServerFailed
@@ -29,7 +31,7 @@ def is_ts_config(name: str) -> bool:
 
 
 def is_rojo_config(name: str) -> bool:
-    return posixpath.basename(name) in (PROJECT, SOURCEMAP)
+    return project_file(name) or posixpath.basename(name) == SOURCEMAP
 
 
 def read_jsonc(source: str) -> Any:
@@ -214,8 +216,8 @@ class Workspace:
     def _luau(self) -> None:
         files = {name: content for name, content in self.files.items() if _inside(posixpath.normpath(name))}
         for name, content in files.items():
-            if posixpath.basename(name) == PROJECT:
-                self._write(name, content)
+            if project_file(name):
+                self._write(name, project_text(content))
         self._write(SOURCEMAP, workspace_sourcemap(files) or '{"name":"game","className":"DataModel","children":[]}')
 
     def _java(self) -> None:

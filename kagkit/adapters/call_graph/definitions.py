@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from kagkit.adapters.call_graph.luau_calls import LUAU_ENDINGS, LuauLimit, parse_luau
 from kagkit.adapters.call_graph.sites import Definition, parse_code
 from kagkit.adapters.route_map.syntax import MissingParsers, ParseFailed
 from kagkit.adapters.route_map.ts_calls import script_of
@@ -34,7 +35,7 @@ def _suffix(path: str) -> str:
 
 
 def has_definitions(path: str) -> bool:
-    return _suffix(path) in _GRAMMARS and not path.endswith(".blade.php")
+    return path.lower().endswith(LUAU_ENDINGS) or (_suffix(path) in _GRAMMARS and not path.endswith(".blade.php"))
 
 
 def definitions_with_reason(
@@ -42,6 +43,17 @@ def definitions_with_reason(
 ) -> tuple[dict[tuple[str, str], tuple[int, ...]] | None, str]:
     """((function | class, name) -> first lines, reason). Reason is "" when the file was read;
     otherwise one of "too_large", "too_many_scripts", "too_deep", "missing_parser"."""
+    if path.lower().endswith(LUAU_ENDINGS):
+        if limit and len(text) > _MOST_LETTERS:
+            return None, "too_large"
+        try:
+            symbols = parse_luau(text.removeprefix("\ufeff").replace("\r\n", "\n").replace("\r", "\n")).symbols
+        except (LuauLimit, RecursionError, MemoryError):
+            return None, "too_deep"
+        luau_starts: dict[tuple[str, str], set[int]] = {}
+        for symbol in symbols:
+            luau_starts.setdefault(("function", symbol.qualname), set()).add(symbol.line)
+        return {key: tuple(sorted(lines)) for key, lines in luau_starts.items()}, ""
     grammar = _GRAMMARS[_suffix(path)]
     if why := _why_takes_long(path, text, limit=limit):
         return None, why
@@ -84,9 +96,22 @@ def defined_in(path: str, text: str) -> tuple[Defined, ...] | None:
     """
     if not has_definitions(path):
         return None
-    grammar = _GRAMMARS[_suffix(path)]
     # The parsers count lines by the line feed alone, and a mark of the byte order is no code.
     text = text.removeprefix("\ufeff").replace("\r\n", "\n").replace("\r", " ")
+    if path.lower().endswith(LUAU_ENDINGS):
+        try:
+            symbols = sorted(parse_luau(text).symbols, key=lambda item: (item.line, -item.line_end))
+            spans: list[int] = []
+            pieces = []
+            for symbol in symbols:
+                while spans and symbol.line > spans[-1]:
+                    spans.pop()
+                pieces.append(Defined(symbol.qualname, symbol.line, symbol.line_end, not spans, symbol.line))
+                spans.append(symbol.line_end)
+            return tuple(pieces)
+        except (LuauLimit, RecursionError, MemoryError):
+            return None
+    grammar = _GRAMMARS[_suffix(path)]
     if _suffix(path) == "vue":
         text, grammar = script_of(text)
     try:

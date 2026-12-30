@@ -12,6 +12,7 @@ from unittest.mock import Mock
 
 import tests  # noqa: F401
 from kagkit.adapters.call_graph import luau_calls, roblox_map
+from kagkit.adapters.call_graph.definitions import defined_in, definitions_with_reason, has_definitions
 from kagkit.adapters.call_graph.reader import LuauCallReader, _ROBLOX_STUB
 from kagkit.adapters.lsp.catalog import load_catalog
 from kagkit.adapters.lsp.client import LspClient
@@ -63,6 +64,32 @@ local collection = game:GetService("CollectionService")
 
 
 class LuauRobloxMapTest(unittest.TestCase):
+    def test_code_symbol_chunks_keep_nested_luau_functions_with_their_owner(self) -> None:
+        code = """local Module = {}
+function Module:outer()
+    local function inner()
+        return 1
+    end
+    return inner()
+end
+function Module.next()
+    return 2
+end
+return Module
+"""
+        for path in ("module.lua", "module.luau"):
+            with self.subTest(path=path):
+                self.assertTrue(has_definitions(path))
+                pieces = defined_in(path, code)
+                self.assertIsNotNone(pieces)
+                assert pieces is not None
+                self.assertEqual([(p.name, p.line, p.line_end) for p in pieces if p.piece], [
+                    ("Module.outer", 2, 7), ("Module.next", 8, 10),
+                ])
+                index, reason = definitions_with_reason(path, code)
+                self.assertEqual(reason, "")
+                self.assertEqual((index or {})["function", "Module.outer"], (2,))
+
     def test_extensions(self) -> None:
         self.assertFalse(without_reader(["script.lua", "helper.luau"]))
         for ending in (".lua", ".luau"):

@@ -9,6 +9,7 @@ from datetime import date, datetime, timezone
 from typing import Any
 
 from kagkit.adapters.call_graph.plain_code import without_comments
+from kagkit.adapters.call_graph.roblox_assets import asset_excerpt, project_blob
 from kagkit.adapters.vcs import git_facts
 from kagkit.adapters.call_graph.definitions import defined_in, definitions_with_reason, has_definitions
 from kagkit.adapters.lsp.definitions import ServerDefinitions
@@ -29,6 +30,8 @@ from kagkit.domain.model import (
     Source,
 )
 from kagkit.domain.read_from import taken_over_in, with_branch
+from kagkit.domain.not_seen import only_open
+from kagkit.domain.roblox_project import opaque_asset
 from kagkit.domain.signs import is_hex, is_number
 from kagkit.domain.source_date import CHANGED_SINCE, NO_GIT, NOT_CHECKED, NOT_ON_BRANCH, SHALLOW, SourceDate, since_missing, unknown
 
@@ -112,6 +115,7 @@ class CodeEvidenceAdapter:
         self.vcs = vcs or GitVersionControl()
         self._servers = servers
         self._confirmed: dict[tuple[str, str], tuple[Defined, ...] | None] = {}
+        self._assets: dict[tuple[str, str], str] = {}
         self._code: dict[tuple[bytes, str, bool], str] = {}
 
     def parse(self, text: str) -> Locator:
@@ -139,9 +143,17 @@ class CodeEvidenceAdapter:
     def read_full(self, src: Source, loc: Locator, anc: Anchor) -> tuple[str, str]:
         commit = str(anc.data.get("commit") or self.vcs.head(src))
         rel_path = _require_path(loc)
-        full = self.vcs.show(src, commit, rel_path)
         line = int(loc.data.get("line", 1))
         line_end = int(loc.data.get("line_end", line))
+        if opaque_asset(rel_path):
+            only_open(rel_path)
+            blob = self.vcs.blob_sha(src, commit, rel_path)
+            key = rel_path, blob
+            if key not in self._assets:
+                with self.vcs.stream_blob(src, blob) as stream:
+                    self._assets[key] = project_blob(rel_path, stream)
+            return "", asset_excerpt(self._assets[key], line, line_end)
+        full = self.vcs.show(src, commit, rel_path)
         snippet = _slice_lines(full, line, line_end)
         return full, snippet
 
@@ -151,6 +163,8 @@ class CodeEvidenceAdapter:
 
     def read_code(self, src: Source, loc: Locator, anc: Anchor, *, strings: bool = False) -> str:
         """The lines without comments, and without what their strings say unless `strings` keeps it."""
+        if opaque_asset(_require_path(loc)):
+            return ""
         full, _ = self.read_full(src, loc, anc)
         key = hashlib.sha256(full.encode("utf-8", "surrogateescape")).digest(), str(loc.data["path"]), strings
         if key not in self._code:
@@ -214,11 +228,14 @@ class CodeEvidenceAdapter:
         rel_path = _require_path(loc)
         line = int(loc.data.get("line", 1))
         line_end = int(loc.data.get("line_end", line))
+        only_open(rel_path)
+        blob = self.vcs.blob_sha(src, commit, rel_path)
         try:
-            snippet = _slice_lines(self.vcs.show(src, commit, rel_path), line, line_end)
+            snippet = f"{blob}:{line}:{line_end}" if opaque_asset(rel_path) else _slice_lines(
+                self.vcs.show(src, commit, rel_path), line, line_end,
+            )
         except UnicodeDecodeError:
             snippet = ""  # no text: a gap cites such a file as a whole, by its content id
-        blob = self.vcs.blob_sha(src, commit, rel_path)
         data = {"commit": commit, "blob_sha": blob, "sha256": _sha256_text(snippet)}
         # Of an older commit that somebody names, only the commit is known.
         branch = self.vcs.branch_read(src) if not requested or commit == self.vcs.head(src) else ""
@@ -228,6 +245,11 @@ class CodeEvidenceAdapter:
         if "path" not in loc.data:
             return Drift(status=DriftStatus.CHANGED, detail=_NO_PATH)
         rel_path = str(loc.data["path"])
+        if opaque_asset(rel_path):
+            return self._asset_drift(src, rel_path, anc)
+        return self._text_drift(src, rel_path, loc, anc)
+
+    def _text_drift(self, src: Source, rel_path: str, loc: Locator, anc: Anchor) -> Drift:
         line = int(loc.data.get("line", 1))
         line_end = int(loc.data.get("line_end", line))
         expected_sha = str(anc.data.get("sha256", ""))
@@ -325,6 +347,20 @@ class CodeEvidenceAdapter:
 
         return Drift(status=DriftStatus.CHANGED, detail=f"content differs at {rel_path}:{line}")
 
+    def _asset_drift(self, src: Source, path: str, anc: Anchor) -> Drift:
+        expected = str(anc.data.get("blob_sha") or "")
+        try:
+            tip = self.vcs.head(src)
+            if not self.vcs.exists(src, tip, path):
+                return Drift(status=DriftStatus.GONE, detail=f"{path} not found at {src.main_branch or 'HEAD'}")
+            if not expected:
+                return Drift(status=DriftStatus.UNCHECKED, detail="asset evidence has no recorded blob ID")
+            if self.vcs.blob_sha(src, tip, path) == expected:
+                return Drift(status=DriftStatus.SAME, detail="unchanged")
+            return Drift(status=DriftStatus.CHANGED, detail=f"asset blob differs at {path}")
+        except (RuntimeError, OSError, ValueError) as exc:
+            return Drift(status=DriftStatus.UNCHECKED, detail=f"could not check: {exc}")
+
     def source_dates(self, src: Source, cited: list[tuple[Locator, Anchor]]) -> list[SourceDate]:
         """Asked at the tip, where the cited text stands now: it may have been changed and put back."""
         found: list[SourceDate | tuple[str, tuple[int, int]]] = []
@@ -340,7 +376,9 @@ class CodeEvidenceAdapter:
         self.vcs.prefetch_all(src, files)
         for loc, anc in cited:
             drift = self.is_current(src, loc, anc)
-            if drift.status in (DriftStatus.SAME, DriftStatus.MOVED):
+            if opaque_asset(str(loc.data.get("path", ""))):
+                found.append(unknown(NOT_CHECKED))
+            elif drift.status in (DriftStatus.SAME, DriftStatus.MOVED):
                 place = (drift.new_locator or loc).data
                 line = int(place.get("line", 1))
                 found.append((str(place["path"]), (line, max(line, int(place.get("line_end") or line)))))

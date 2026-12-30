@@ -1,0 +1,5 @@
+[kinds.roblox]
+adapter = "code"
+node_types = ["module", "function", "class", "route", "queue", "schedule", "binding", "gap"]
+locator_schema = { path = "text", line = "int", line_end = "int", symbol = "text?" }
+settings = { allow_extensions = [".lua", ".luau", ".rbxlx", ".rbxmx", ".rbxl", ".rbxm", ".fbx", ".obj", ".png", ".ogg", ".mp3", ".json", ".toml", ".lock"] }
