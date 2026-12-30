@@ -58,7 +58,6 @@ stop_if_too_old("update", packages=True)  # before an import that such a Python 
 
 from kagkit.adapters import parser_packages  # noqa: E402
 from kagkit.adapters.accepted_lines import advice, comment_spans, read_accepted  # noqa: E402
-from kagkit.domain._rust_accel import sha256_text  # noqa: E402
 from kagkit.adapters.ai_session import session_here  # noqa: E402
 from kagkit.adapters.auto_repair import VALID_CLIS, auto_repair_config, list_auto_repair, run_auto_repair, set_auto_repair  # noqa: E402
 from kagkit.adapters.chooser.jev import word_auto_enabled  # noqa: E402
@@ -87,6 +86,7 @@ from kagkit.application.group_uc import is_current, run_grouping  # noqa: E402
 from kagkit.application.index_uc import source_status  # noqa: E402
 from kagkit.domain.keyword_choice import Limits  # noqa: E402
 from kagkit.domain.redaction import mask_values  # noqa: E402
+from kagkit.domain.text_hash import sha256_text  # noqa: E402
 from kagkit.domain.writer_rules import SOURCE_FIRST, unchecked_imports  # noqa: E402
 from kagkit.application.ingest_uc import ingest_sources  # noqa: E402
 from kagkit.application.keywords_uc import waiting_line  # noqa: E402
