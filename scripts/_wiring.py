@@ -625,7 +625,15 @@ def cache_or_none(name: str) -> Any:
         if name == "sqlite-cache":
             from kagkit.adapters.cache.lazy_cache import LazySourceCache
 
-            return LazySourceCache(lambda: make_cache(name))
+            def open_or_null() -> Any:
+                try:
+                    return make_cache(name)
+                except Exception:  # noqa: BLE001
+                    from kagkit.adapters.cache.null_cache import NullCache
+
+                    return NullCache()
+
+            return LazySourceCache(open_or_null)
         return make_cache(name)
     except Exception:  # noqa: BLE001
         return None

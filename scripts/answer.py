@@ -455,6 +455,9 @@ def _without_answer(
     try:
         if args.in_parts:
             said = in_parts(args, ctx, view, where, ctx.clock.now(), label, str(cfg["answer"]["unverified_badge"]), as_json)
+            if unindexed and said.parts == 0:
+                print(f"FAIL answer {unindexed_documents(unindexed, kb_dir)}", file=sys.stderr)
+                return 1
             if said.text:
                 print(said.text)
             if said.error:

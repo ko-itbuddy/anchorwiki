@@ -19,6 +19,7 @@ from unittest.mock import Mock, patch
 from kagkit.adapters.cache import view_cache
 from kagkit.adapters.cache.kept_copies import ASSETS, KeptCopies
 from kagkit.adapters.cache.lazy_cache import LazySourceCache
+from kagkit.adapters.cache.null_cache import NullCache
 from kagkit.adapters.cache.roblox_asset_cache import RobloxAssetCache
 from kagkit.adapters.cache.unity_asset_cache import UnityAssetCache
 from kagkit.adapters.cache.view_cache import FolderViewCache
@@ -44,6 +45,7 @@ from kagkit.application.query_uc import execute_query
 from kagkit.domain.logical_form import PlanStep, QueryPlan
 from kagkit.domain.model import Locator, Source
 from kagkit.domain.pieces import Piece
+from scripts import _wiring
 from scripts.cache import main as cache_main
 from tests.living_codec import WikiCodec
 from tests.rows_contract import evidence, source
@@ -210,6 +212,18 @@ class CacheDietTest(unittest.TestCase):
         factory = Mock()
         self._query_with_document(DocEvidenceAdapter(), LazySourceCache(factory))
         factory.assert_not_called()
+
+    def test_cache_or_none_falls_back_to_null_cache_once_when_open_fails(self) -> None:
+        self.assertIsInstance(_wiring.cache_or_none("null"), NullCache)
+        self.assertIsNone(_wiring.cache_or_none("unknown"))
+        with patch.object(_wiring, "make_cache", side_effect=OSError("cache unavailable")) as make:
+            cache = _wiring.cache_or_none("sqlite-cache")
+            make.assert_not_called()
+            self._query_with_document(DocEvidenceAdapter(), cache)
+            make.assert_not_called()
+            revision = Mock(current_revision=Mock(return_value="r1"), fetch_doc=Mock(return_value="Example document.\n"))
+            self._query_with_document(DocEvidenceAdapter(revision_port=revision), cache)
+            make.assert_called_once_with("sqlite-cache")
 
     def test_remote_query_prunes_once_inside_excerpt_reading(self) -> None:
         storage = Mock()

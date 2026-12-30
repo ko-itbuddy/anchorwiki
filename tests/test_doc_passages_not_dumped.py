@@ -2,12 +2,14 @@
 
 import hashlib
 import json
+import re
 import sqlite3
 import tempfile
 import tomllib
 import unittest
 from contextlib import closing
 from pathlib import Path
+from typing import Any
 from unittest.mock import patch
 
 from kagkit.adapters.codec.document_cache import DocumentCache, local_passages
@@ -58,8 +60,11 @@ class RetainedPassagesTest(unittest.TestCase):
             header + b"\n[]",
             b"broken json",
         ]
-        for bad in ({}, [{"text": "missing fields"}], [{**piece, "source": "other"}],
-                    [{**piece, "locator_json": '{"doc_id":"other.md"}'}], [{**piece, "text": None}]):
+        bad_pieces: tuple[object, ...] = (
+            {}, [{"text": "missing fields"}], [{**piece, "source": "other"}],
+            [{**piece, "locator_json": '{"doc_id":"other.md"}'}], [{**piece, "text": None}],
+        )
+        for bad in bad_pieces:
             body = json.dumps(bad).encode()
             corrupt.append(json.dumps([version, identity, hashlib.sha256(body).hexdigest()]).encode() + b"\n" + body)
         for bad_entry in corrupt:
@@ -167,25 +172,51 @@ class LocalPassagesTest(TwoComputers):
                 cut.reset_mock()
                 check_answer(answer, kb)
                 cut.assert_not_called()
-            modes = ((ask, ()), (query, ()), (query, ("--quick",)), (answer, ("--json",)), (answer, ("--topic",)))
+            modes: tuple[tuple[Any, tuple[str, ...]], ...] = ((ask, ()), (query, ()), (query, ("--quick",)), (answer, ("--json",)), (answer, ("--topic",)))
             for command, flags in modes:
                 with self.subTest(command=command.__name__, flags=flags):
                     check_answer(command, kb, *flags)
+            code, out, err = run(answer.main, WORD, "--kb", str(kb), "--offline", "--in-parts")
+            self.assertEqual(code, 0, (out, err))
+            self.assertIn("1 part(s)", out)
+            self.assertEqual(sum("'docs'" in line for line in (out + err).splitlines()), 1, (out, err))
+            reading = re.search(r"--of (\w+)", out)
+            assert reading is not None, out
+            code, out, err = run(answer.main, WORD, "--kb", str(kb), "--offline", "--in-parts", "--of", reading[1], "--part", "1")
+            self.assertEqual(code, 0, (out, err))
+            self.assertIn(fact, out)
+            code, out, err = run(answer.main, WORD, "--kb", str(kb), "--offline", "--in-parts", "--json")
+            self.assertEqual(code, 0, (out, err))
+            self.assertEqual(json.loads(out)["reading"]["parts"], 1)
+            self.assertEqual(sum("'docs'" in line for line in err.splitlines()), 1, err)
+            self.assertNotIn("'docs'", out)
             code, out, err = run(build.main, "--kb", str(kb), "--offline")
             self.assertEqual(code, 0, (out, err))
             self.assertIn("'docs'", err)
             check_answer(answer, kb)
-            modes = ((answer, ()), (ask, ()), (query, ()), (query, ("--quick",)))
-            for command, flags in modes:
+            missing_modes: tuple[tuple[Any, tuple[str, ...]], ...] = (
+                (answer, ()), (ask, ()), (query, ()), (query, ("--quick",)),
+                (answer, ("--json",)), (answer, ("--topic",)),
+                (answer, ("--in-parts",)), (answer, ("--in-parts", "--json")),
+                (answer, ("--in-parts", "--as-files")), (answer, ("--in-parts", "--as-files", "--json")),
+            )
+            for command, flags in missing_modes:
                 with self.subTest(command=command.__name__, flags=flags):
                     code, out, err = run(command.main, missing, "--kb", str(kb), "--offline", *flags)
                     self.assertEqual(code, 1, (out, err))
                     self.assertNotIn("Traceback", err)
                     self.assertIn("'docs'", err)
                     self.assertIn(f"anc build --kb {kb}", err)
+                    if "--in-parts" in flags:
+                        self.assertEqual(out, "")
                     code, out, err = run(command.main, missing, "--kb", str(kb), "--offline", "--source", "near", *flags)
                     self.assertEqual(code, 0, (out, err))
                     self.assertNotIn("'docs'", out + err)
+                    if flags == ("--in-parts",):
+                        self.assertIn("0 part(s)", out)
+                    if flags == ("--in-parts", "--json"):
+                        self.assertEqual(json.loads(out)["reading"]["parts"], 0)
+                        self.assertEqual(err, "")
 
     def test_fresh_clone_restores_an_offline_origin_snapshot(self) -> None:
         self._publish_unstored_passages()

@@ -60,6 +60,7 @@ class Said:
     code: int
     text: str = ""
     error: str = ""
+    parts: int | None = None
 
 
 def in_parts(args: argparse.Namespace, ctx: KBContext, view: CheckedView, where: Where, now: datetime, label: str, badge: str, as_json: bool) -> Said:
@@ -72,7 +73,7 @@ def in_parts(args: argparse.Namespace, ctx: KBContext, view: CheckedView, where:
     if args.as_files and args.of in (None, reading.id):
         return _as_files(args, ctx, got, as_json)
     if not args.of:
-        return Said(0, json.dumps({"reading": _begun(got)}, ensure_ascii=False, indent=2) if as_json else _begin(ctx, got))
+        return Said(0, json.dumps({"reading": _begun(got)}, ensure_ascii=False, indent=2) if as_json else _begin(ctx, got), parts=len(reading.parts))
     if args.of != reading.id:
         return Said(1, error="this reading is not the one of now: the question, a filter or the knowledge base is another. Nothing of it counts; begin again with --in-parts")
     if args.part is not None:
@@ -115,8 +116,8 @@ def _as_files(args: argparse.Namespace, ctx: KBContext, got: Collected, as_json:
         except OSError as exc:
             return Said(1, error=f"the parts could not be written to files: {one_line(exc)}. Read each with --part N")
     if as_json:
-        return Said(0, json.dumps({"reading": _begun(got) | {"files": paths}}, ensure_ascii=False, indent=2))
-    return Said(0, _begin(ctx, got, paths, as_files=True))
+        return Said(0, json.dumps({"reading": _begun(got) | {"files": paths}}, ensure_ascii=False, indent=2), parts=len(r.parts))
+    return Said(0, _begin(ctx, got, paths, as_files=True), parts=len(r.parts))
 
 
 def _begun(got: Collected) -> dict[str, Any]:
