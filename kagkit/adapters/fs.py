@@ -190,6 +190,8 @@ class LocalFS:
             content += "team = true\n"
         if cfg.identity.id:
             content += f"\n[kb]\n{identity_lines(cfg.identity)}"
+        if not cfg.store_doc_passages:
+            content += "\n[dumps]\nstore_doc_passages = false\n"
         self.write_text(str(Path(kb_dir) / "kb.toml"), content)
 
     def read_json(self, path: str) -> Any:

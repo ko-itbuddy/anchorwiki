@@ -61,7 +61,7 @@ from kagkit.adapters.which_kb import ChosenKB, WhichKBError, choose
 from kagkit.application.cut_files import files_not_taken, names_read  # noqa: E402
 from kagkit.application.fetch_uc import load_fetch_stamp  # noqa: E402
 from kagkit.application.once_uc import reading  # noqa: E402
-from kagkit.application.snapshot_uc import age_of_read, age_of_unread, folders_away, snapshot_sources
+from kagkit.application.snapshot_uc import SnapshotPlan, age_of_read, age_of_unread, folders_away, snapshot_sources
 from kagkit.domain.left_out import NOT_TRACKED, NOT_TRACKED_WHY, LeftOut, by_reason, in_short, only_read
 from kagkit.application.sources import own_sources, resolve_source, source_place
 from kagkit.ports.rows import Row  # noqa: E402
@@ -499,12 +499,28 @@ def add_kb_option(
                         action=_EachKB if several else "store")
 
 
+class _LocalDocumentCodec(LivingCodec):
+    @property
+    def document_pack(self) -> Pack:
+        return self._first.pack
+
+    def indexed_local_documents(self, rows: Rows) -> set[str]:
+        from kagkit.adapters.codec.document_cache import local_passages
+
+        kinds = {str(row["kind"]): self.document_pack.adapter_of(str(row["kind"])) for row in rows.table("source")}
+        indexed = local_passages(rows, kinds)
+        return {str(row["source"]) for row in rows.table("chunk") if row["chunk_id"] in indexed and row["text"] is not None}
+
+
 def make_codec(name: str, guard: Guard | None = None, clock: Clock | None = None, first: RowsFirst | None = None, session: str = "") -> Any:
     """With `first` the rows are found and changed in the living database. Without it the files are only moved, or looked at for their form.
     `session`: the AI session that writes, as `who_wrote.sealed` gives it."""
     if name in DUMP_FORMATS:
         files = SqlDumpCodec(name, guard, clock, first, session=session)
-        return files if first is None else LivingCodec(files, first, clock or SystemClock())
+        if first is None:
+            return files
+        living = _LocalDocumentCodec if first.restore_documents is not None else LivingCodec
+        return living(files, first, clock or SystemClock())
     if name in OLD_FORMATS:
         raise ValueError(older_format(name))
     raise ValueError(f"unknown codec adapter: {name!r} (supported: {', '.join(map(repr, DUMP_FORMATS))})")
@@ -1095,10 +1111,34 @@ class _SourceFS(LocalFS):
         return True
 
 
+def _snapshot_for_context(
+    fs: LocalFS, codec: Any, snapshotter: GitWorktreeSnapshotter, kb_dir: Path, *,
+    require_path: bool, unreached: dict[str, str] | None, document_query: bool,
+) -> SnapshotPlan:
+    dump_dir = str(kb_dir / "dumps")
+    try:
+        return snapshot_sources(
+            fs, codec, snapshotter, kb_dir=str(kb_dir), dump_dir=dump_dir,
+            require_path=require_path, unreached=unreached,
+            nowhere=str(Path(tempfile.gettempdir()).resolve() / f"kag-not-reached-{uuid.uuid4().hex}"),
+        )
+    except SourceUnreachableError as exc:
+        if document_query and isinstance(codec, _LocalDocumentCodec):
+            from kagkit.application.view_uc import local_documents, unindexed_documents
+
+            with codec.look(dump_dir) as unit:
+                rows = unit.everything()
+            documents = local_documents(rows.table("source"), codec.document_pack)
+            names = {name for name in documents if str(exc).startswith(f"source {name!r}: ")}
+            if names and (unindexed := names - codec.indexed_local_documents(rows)):
+                raise SourceUnreachableError(f"{exc}; {unindexed_documents(unindexed, str(kb_dir))}") from exc
+        raise
+
+
 @in_step("load")
 def load_kb_context(
     kb_arg: str, *, sources: str = "read", unreached: dict[str, str] | None = None, moving: bool = False,
-    left_out_at_length: bool = False, offline: bool = False,
+    left_out_at_length: bool = False, offline: bool = False, document_query: bool = False,
 ) -> KBContext:
     """Load the KB. This is the single place where git sources are fetched and snapshotted.
 
@@ -1106,6 +1146,7 @@ def load_kb_context(
     "verify" only fetches them (commands that write into the source folder);
     "skip" is for commands that never open a source. With `offline`, origin refs are read without contacting origin.
     With `unreached` a source whose origin fails is put there and the others go on; the caller leaves it out.
+    `document_query` adds indexing instructions if a document source cannot be snapshotted for a question.
     `moving` is for `migrate.py --format` alone: a KB of an older format gets the codec of `_READ_WHILE_MOVED`.
     """
     forget()  # `sync.py watch` loads the KB again on every run: read its files again too
@@ -1157,15 +1198,9 @@ def load_kb_context(
     untracked: frozenset[str] = frozenset()
     if snapshotter is not None:
         with step("originals"):
-            plan = snapshot_sources(
-                fs,
-                codec,
-                snapshotter,
-                kb_dir=str(kb_dir),
-                dump_dir=str(kb_dir / "dumps"),
-                require_path=sources == "read",
-                unreached=unreached,
-                nowhere=str(Path(tempfile.gettempdir()).resolve() / f"kag-not-reached-{uuid.uuid4().hex}"),
+            plan = _snapshot_for_context(
+                fs, codec, snapshotter, kb_dir, require_path=sources == "read", unreached=unreached,
+                document_query=document_query,
             )
         count("originals", len(plan.names))
         notes, read, branches, untracked = plan.notes, plan.read, plan.branches, plan.untracked

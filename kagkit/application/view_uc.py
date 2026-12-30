@@ -40,6 +40,7 @@ from kagkit.domain.addresses import Address, addresses
 from kagkit.domain.answer_lines import with_notices
 from kagkit.domain.answer_schema import extract_version_and_locator, grade_badge
 from kagkit.domain.asked_value import asks_if_empty
+from kagkit.domain.checks import LOCAL_DOCUMENTS
 from kagkit.domain.can_it_be_text import lines_of_asked
 from kagkit.domain.chunking import TITLES_MODE, Defined, chunk_code_symbols, chunk_markdown_sections, chunk_markdown_titles
 from kagkit.domain.decision import (
@@ -97,7 +98,8 @@ from kagkit.domain.shown_groups import (
     stored_groups,
 )
 from kagkit.domain.source_date import in_future
-from kagkit.domain.source_state import ended_of
+from kagkit.domain.shell_words import quoted
+from kagkit.domain.source_state import ended_of, is_read
 from kagkit.domain.steps import count, step
 from kagkit.domain.told import span, told
 from kagkit.ports.protocols import (
@@ -200,6 +202,13 @@ def refresh_stamp(
     sources = own_sources(_stored(codec, dump_dir, "source"))
     # A folder that is away cannot be looked at again, and must not end a question about the others.
     away = folders_away(fs, sources, kb_dir, lambda table: _stored(codec, dump_dir, table))
+    document_pack: Pack | None = getattr(codec, "document_pack", None)
+    if mode == "manual" and document_pack is not None:
+        # These readers inspect the folder or the snapshot already on disk.
+        documents = local_documents(sources, document_pack)
+        away.extend(str(source["name"]) for source in sources if source["name"] not in documents)
+        vcs_by_kind = {"none": vcs_by_kind["none"]}
+        mode = "auto_before_io"
     names = [str(s["name"]) for s in sources if s["name"] not in away]
     if away and not names:
         return [], []
@@ -331,24 +340,56 @@ def _fill(
 
 def _view_key(
     latest_sources: frozenset[str], peers: PeerGuard | None, include_refuted: bool, personal: Settings,
-    fingerprint: str, program: str, passages: Iterable[Mapping[str, Any]],
+    restore_documents: bool, fingerprint: str, program: str, passages: Iterable[Mapping[str, Any]],
 ) -> str:
     screening = [list(personal.patterns), sorted(map(list, personal.allowed))]
     no_text = sorted(str(row["chunk_id"]) for row in passages if row["text"] is None)
-    parts = json.dumps([fingerprint, program, sorted(latest_sources), peers.state() if peers else "", no_text, screening])
+    parts = json.dumps([fingerprint, program, sorted(latest_sources), peers.state() if peers else "", no_text, screening, restore_documents])
     return hashlib.sha256(parts.encode("utf-8")).hexdigest()[:32] + ("-refuted" if include_refuted else "")
 
 
 def _source_states(
     fs: WorkspaceFS, rows: Rows, pack: Pack, sources: Mapping[str, Source], adapters: dict[str, EvidenceAdapter],
+    documents: Mapping[str, str],
 ) -> Callable[[], list[list[str | None]]]:
     used = {(str(e["source"]), pack.adapter_of(str(e["kind"]))) for e in rows.table("evidence")}
     used |= {(n, pack.adapter_of(sources[n].kind)) for c in rows.table("chunk") if (n := str(c["source"])) in sources}
+    used.update(documents.items())
 
     def states() -> list[list[str | None]]:
         return [[n, a, _state(fs, adapters, a, sources[n])] for n, a in sorted(used) if n in sources and a in adapters]
 
     return states
+
+
+def local_documents(sources: Iterable[dict[str, Any]], pack: Pack) -> dict[str, str]:
+    return {
+        str(row["name"]): adapter for row in own_sources(sources) if is_read(row)
+        and (adapter := pack.adapter_of(str(row["kind"]))) in LOCAL_DOCUMENTS
+    }
+
+
+def unindexed_documents(names: Collection[str], kb_dir: str) -> str:
+    sources = ", ".join(repr(name) for name in sorted(names))
+    return mask_values(f"could not read unindexed document sources {sources}; make them available and run anc build --kb {quoted(kb_dir)}")
+
+
+def _restore_documents(
+    fs: WorkspaceFS, codec: DumpCodec, pack: Pack, vcs_by_kind: dict[str, VersionControl],
+    evidence_adapters: dict[str, EvidenceAdapter], rows: Rows, kb_dir: str, documents: Collection[str],
+) -> tuple[Rows, list[str]]:
+    if not documents:
+        return rows, []
+    restored, outcome = chunk_rows(
+        fs, pack, vcs_by_kind, evidence_adapters, rows, kb_dir=kb_dir, source_filter=documents,
+        only_if_changed=True, document_cache=getattr(codec, "document_cache", None),
+    )
+    indexed: set[str] = getattr(codec, "indexed_local_documents")(rows)
+    unread = (outcome.away.keys() | {name for name, _ in outcome.unread}) - indexed
+    errors = list(outcome.errors)
+    if unread:
+        errors.append(unindexed_documents(unread, kb_dir))
+    return restored, errors
 
 
 def _restore_view(
@@ -389,7 +430,8 @@ def open_view(    fs: WorkspaceFS,
     """
 
     personal = personal_rules(fs, kb_dir)
-    view_key = partial(_view_key, latest_sources, peers, include_refuted, personal)
+    restore_documents = getattr(codec, "document_pack", None) is not None
+    view_key = partial(_view_key, latest_sources, peers, include_refuted, personal, restore_documents)
     if cache is not None:
         kept = _restore_view(cache, view_key, codec, dump_dir, pack, kb_dir, fs, evidence_adapters)
         if kept is not None:
@@ -405,10 +447,11 @@ def open_view(    fs: WorkspaceFS,
     count("passages", len(dump.rows.table("chunk")))
     fingerprint = compute_fingerprint(pack.raw_fingerprint, dump.fingerprint)
     sources = {str(s["name"]): resolve_source(s, kb_dir, fs) for s in own_sources(dump.rows.table("source"))}
+    documents = local_documents(dump.rows.table("source"), pack) if restore_documents else {}
     # Links are looked at when an answer shows them: a teammate without the other KB gets the same view.
     shown = peers.compared(dump.rows) if peers else Readable(dump.rows)
     links, passed = view_links(shown.rows)
-    states = _source_states(fs, dump.rows, pack, sources, evidence_adapters)
+    states = _source_states(fs, dump.rows, pack, sources, evidence_adapters, documents)
     before = states() if cache is not None else []
     rules = ""
     proven = None
@@ -419,10 +462,13 @@ def open_view(    fs: WorkspaceFS,
         proven = read_note(cache.last(), rules)
     known = {(str(n), str(a)): state for n, a, state in before}
     stored = without_links(shown.rows)
+    restored, errors = _restore_documents(fs, codec, pack, vcs_by_kind, evidence_adapters, stored, kb_dir, documents)
+    if errors:
+        return None, errors
     with step("evidence"):
         view, errors = build_view(
-            fs, stored, clock, pack, vcs_by_kind, evidence_adapters,
-            kb_dir=kb_dir, latest_sources=latest_sources, history=history, include_refuted=include_refuted,
+            fs, restored, clock, pack, vcs_by_kind, evidence_adapters,
+            kb_dir=kb_dir, latest_sources=latest_sources - frozenset(documents), history=history, include_refuted=include_refuted,
             proven=proven, states=known, unbacked=confirmed_problems(dump.rows),
         )
     if errors:

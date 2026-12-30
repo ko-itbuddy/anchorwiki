@@ -327,7 +327,7 @@ def _answer(args: argparse.Namespace, kb: ChosenKB, kept: Kept | None = None, *,
     """The answer of one KB: printed, or left in `kept` for an answer of several."""
     offline = args.sync == "manual"
     try:
-        ctx = load_kb_context(kb, offline=offline)
+        ctx = load_kb_context(kb, offline=offline, document_query=not args.place and not wants_deleted(args))
         cfg, cfg_errs = load_effective_kag_config(ctx.fs, str(ROOT / "kag.yaml"), str(ctx.kb_dir / "kag.yaml"))
     except Exception as exc:  # noqa: BLE001
         print(f"FAIL answer {exc}", file=sys.stderr)
