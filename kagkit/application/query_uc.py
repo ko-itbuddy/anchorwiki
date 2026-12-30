@@ -187,7 +187,10 @@ def _readable_docs(
 
 def _document_order(wiki: Wiki, out: QueryOutcome, bundle: Mapping[str, Row], checked: Callable[[], list[str]]) -> None:
     question = out.question
-    registered_guides = {name for name, source in wiki.sources.items() if source.settings.get("mode") == TITLES_MODE}
+    registered_guides = {
+        name for name, source in wiki.sources.items()
+        if wiki.adapter_of_source(name) == "doc" and source.settings.get("mode") == TITLES_MODE
+    }
     code_sources = {name for name in wiki.sources if wiki.adapter_of_source(name) == "code"}
     if not question or not (registered_guides or code_sources):
         return

@@ -172,6 +172,14 @@ class EveryOutputTest(unittest.TestCase):
 
 
 class MaskOutputTest(unittest.TestCase):
+    def test_replacement_token_pattern_is_used_at_any_length(self) -> None:
+        self.assertEqual(redaction.mask_values(INVENTED), MASK)
+        with mock.patch.object(redaction, "_TOKEN", re.compile(r"(?!)")):
+            self.assertEqual(redaction.mask_values(INVENTED), INVENTED)
+        with mock.patch.object(redaction, "_TOKEN", re.compile(r"CUSTOM[0-9]+")):
+            self.assertEqual(redaction.mask_values("CUSTOM1"), MASK)
+            self.assertEqual(redaction.mask_values("prefix CUSTOM1 suffix"), f"prefix {MASK} suffix")
+
     def test_a_key_that_is_glued_to_something(self) -> None:
         for before in ("caller_", "x ", "키", "", "a\n", "a\\n", "::", "("):
             self.assertEqual(mask_output(f"{before}{INVENTED}"), before + MASK)
