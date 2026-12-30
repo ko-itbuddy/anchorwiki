@@ -91,6 +91,42 @@ class ServerTemplateMapTest(TestCase):
                 self.assertEqual([(show_path(call.path), call.line) for call in read.calls], [("/after", line)])
                 self.assertEqual(read.gaps, [])
 
+    def test_thymeleaf_prototype_continues_after_an_inner_comment(self):
+        prefix = '<!--/*/\n<a th:href="@{/real}"></a>\n<!-- ordinary -->\n'
+        cases = (
+            ('/*/-->', []),
+            ('<a th:href="@{/after}"></a>\n/*/-->', [("/after", 4)]),
+            ('<span>literal text</span>\n/*/-->', []),
+            ('<!-- ordinary two -->\n/*/-->', []),
+            ('<a title="/*/-->" th:href="@{/after}"></a>\n/*/-->', [("/after", 4)]),
+        )
+        for extension in ("html", "xhtml"):
+            for suffix, after in cases:
+                with self.subTest(extension=extension, suffix=suffix):
+                    file = f"views/cart.{extension}"
+                    read = ServerTemplateReader().read("shop", {file: prefix + suffix}, MapConfig())
+                    self.assertEqual([(show_path(call.path), call.line) for call in read.calls],
+                                     [("/real", 2), *after])
+                    self.assertEqual(read.gaps, [])
+
+    def test_thymeleaf_prototype_delimiters_inside_attributes_stay_literal(self):
+        double_quoted = '<div title="<!--/*/ <a href=/fake> th:example </a> /*/-->"></div>'
+        single_quoted = """<div title='<!--/*/ <a href="/fake"> th:example </a> /*/-->'></div>"""
+        cases = (
+            double_quoted,
+            single_quoted,
+            f'<html th:lang="ko">{double_quoted}</html>',
+            f'<html th:lang="ko">{single_quoted}</html>',
+            '<!--/*/ plain -->\n<div title="/*/-->"></div>',
+            '<!--/*/ <a th:href="@{/hidden}"></a> <!-- ordinary -->\n<div title="/*/-->"></div>',
+        )
+        for extension in ("html", "xhtml"):
+            for source in cases:
+                with self.subTest(extension=extension, source=source):
+                    data = source.encode()
+                    root = parse_loosely("html", data)
+                    self.assertEqual(_prototype_markup(f"views/cart.{extension}", data, root), data)
+
     def test_thymeleaf_prototype_comments_are_limited_to_html_templates(self):
         files = {
             "views/cart.jsp": '<!--/*/ <a href="${pageContext.request.contextPath}/hidden"></a> /*/-->',

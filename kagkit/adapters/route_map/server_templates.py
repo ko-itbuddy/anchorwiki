@@ -36,7 +36,7 @@ _CONTEXT_PATHS = ("${pageContext.request.contextPath}", "${request.contextPath}"
 _ROUTE_METHODS = frozenset({"get", "post", "put", "patch", "delete", "options"})
 _ROUTE_FACADE = "illuminate\\support\\facades\\route"
 _HELPERS = frozenset({"route", "url", "path", "asset"})
-_CACHE_VERSION = "9"
+_CACHE_VERSION = "10"
 
 
 @dataclass(frozen=True)
@@ -652,6 +652,15 @@ def _has_thymeleaf_attributes(root: Node) -> bool:
     return False
 
 
+def _in_attribute(node: Node) -> bool:
+    parent = node.parent
+    while parent is not None:
+        if parent.type in {"attribute", "quoted_attribute_value", "attribute_value"}:
+            return True
+        parent = parent.parent
+    return False
+
+
 def _prototype_markup(file: str, source: bytes, root: Node, *, xml_thymeleaf: bool | None = None) -> bytes:
     if not file.lower().endswith(_HTML_ENDINGS):
         return source
@@ -659,23 +668,28 @@ def _prototype_markup(file: str, source: bytes, root: Node, *, xml_thymeleaf: bo
     markers = (b"th:", b"data-th-", b"@{", b"~{")
     thymeleaf_document = xml_thymeleaf if file.lower().endswith(".xhtml") else None
     spans: list[tuple[int, int]] = []
+    unmasked_until = 0
     for node in _template_nodes(root):
-        if node.type != "comment":
+        if node.type != "comment" or node.start_byte < unmasked_until or _in_attribute(node):
             continue
         start, end = node.start_byte, node.end_byte
         block = source[start:end]
         if not block.startswith(opening) or block != node.text:
             continue
+        close = end - len(closing)
         if not block.endswith(closing):
             # An inner HTML comment ends the parser's node before the prototype closes.
             if block.find(b"<!--", len(opening)) < 0:
                 continue
-            while end < len(source) and source[end] in b" \t\r\n":
-                end += 1
-            if not source.startswith(closing, end):
+            close = source.find(closing, end)
+            while close >= 0:
+                candidate = root.descendant_for_byte_range(close, close + len(closing))
+                if candidate is None or not _in_attribute(candidate):
+                    break
+                close = source.find(closing, close + len(closing))
+            if close < 0:
                 continue
-            end += len(closing)
-        close = end - len(closing)
+            end = close + len(closing)
         if source.find(opening, start + len(opening), close) >= 0:
             continue
         body = source[start + len(opening):close].lower()
@@ -684,6 +698,7 @@ def _prototype_markup(file: str, source: bytes, root: Node, *, xml_thymeleaf: bo
             thymeleaf_document = _has_thymeleaf_attributes(root)
         if has_markers or thymeleaf_document:
             spans.extend(((start, start + len(opening)), (close, end)))
+            unmasked_until = end
     return _blank_spans(source, spans)
 
 
