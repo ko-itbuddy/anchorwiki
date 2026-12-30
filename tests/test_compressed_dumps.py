@@ -1,18 +1,29 @@
 """Stored SQL is unchanged by its representation in Git."""
 
 import importlib.util
+import io
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from kagkit.adapters.codec.compression import decode, dump_options, encode, read_dump, representation
 from kagkit.adapters.codec.light_check import check_merged
+from kagkit.adapters.git_merge import _held_in_commit, _read_commit_blob
 from scripts import answer, build, check, update
 from tests.test_fresh_read import git
+from tests.test_map_kb import run
 from tests.two_computers import WORD, TwoComputers
 
 
 class CompressionTest(unittest.TestCase):
+    def test_merge_refuses_an_oversized_git_blob_before_reading_it(self) -> None:
+        stream = io.BytesIO(b"a blob 65\n")
+        with patch("kagkit.adapters.git_merge.MAX_DUMP_BYTES", 64):
+            with self.assertRaisesRegex(ValueError, "Git blob exceeds 64 bytes"):
+                _read_commit_blob(stream, "dumps/node.sql", b"a")
+        self.assertEqual(stream.tell(), len(b"a blob 65\n"))
+
     def test_caps_corrupt_input_and_links(self) -> None:
         for mode in ("none", "gzip"):
             with self.subTest(mode=mode):
@@ -41,6 +52,37 @@ class CompressionTest(unittest.TestCase):
 
 
 class CompressedWikiTest(TwoComputers):
+    def test_line_boundary_matches_in_light_check_build_and_merge(self) -> None:
+        modes = ("gzip", "zstd") if importlib.util.find_spec("compression") is not None else ("gzip",)
+        with self.on("one") as kb:
+            dumps = kb / "dumps"
+            files = {f: read_dump(f) for f in dumps.rglob("*.sql")}
+            path, data = max(files.items(), key=lambda item: max(map(len, item[1].splitlines(keepends=True)), default=0))
+            longest = max(map(len, data.splitlines(keepends=True)))
+            label = f"dump line exceeds {longest - 1} decompressed bytes"
+            for mode in modes:
+                with self.subTest(mode=mode):
+                    path.write_bytes(encode(data, mode))
+                    git(kb, "add", str(path))
+                    git(kb, "commit", "-qm", f"store {mode}")
+                    with patch("kagkit.adapters.codec.compression.MAX_LINE_BYTES", longest):
+                        check_merged(kb, "installed")
+                        self.assertIn(data, _held_in_commit(kb, "HEAD").values())
+                        made, out, err = run(build.main, "--kb", str(kb))
+                        self.assertEqual(made, 0, (out, err))
+                    clone = f"line-cap-{mode}"
+                    self.clone(clone, "wiki", "rules")
+                    with patch("kagkit.adapters.codec.compression.MAX_LINE_BYTES", longest - 1):
+                        with self.assertRaisesRegex(ValueError, label):
+                            check_merged(kb, "installed")
+                        with self.assertRaisesRegex(ValueError, label):
+                            _held_in_commit(kb, "HEAD")
+                        with self.on(clone) as fresh:
+                            made, out, err = run(build.main, "--kb", str(fresh))
+                        self.assertEqual(made, 1, (out, err))
+                        self.assertIn(label, err)
+                        self.assertNotIn("Traceback", err)
+
     def test_round_trip_of_existing_wiki(self) -> None:
         modes = ("gzip", "zstd") if importlib.util.find_spec("compression") is not None else ("gzip",)
         for mode in modes:

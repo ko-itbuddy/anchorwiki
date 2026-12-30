@@ -4,45 +4,144 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
+import stat
 import tempfile
 from collections import defaultdict
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from time import perf_counter
 from typing import cast
 
+from kagkit.adapters.system.change_time import changed_ns
+from kagkit.adapters.vcs.git_env import run_git
 from kagkit.domain.checks import LOCAL_DOCUMENTS, reviewed_chunk_ids
 from kagkit.domain.model import Rows
+from kagkit.domain.personal_data import document_of
 from kagkit.domain.pieces import Piece
+
+_FORMAT = 1
+_LIMIT = 32 * 1024 * 1024
+_STRINGS = frozenset({"chunk_id", "source", "locator_json", "anchor_json", "text"})
+
+
+def _valid_piece(piece: object, source: str, file: str) -> bool:
+    if not isinstance(piece, dict) or piece.keys() != _STRINGS | {"parent_id"}:
+        return False
+    if not all(isinstance(piece[key], str) for key in _STRINGS) or piece["source"] != source or not piece["chunk_id"]:
+        return False
+    if piece["parent_id"] is not None and not isinstance(piece["parent_id"], str):
+        return False
+    locator, anchor = json.loads(piece["locator_json"]), json.loads(piece["anchor_json"])
+    return (
+        isinstance(locator, dict) and any(locator.get(key) == file for key in ("doc_id", "file", "doi"))
+        and document_of(locator) == file and isinstance(anchor, dict)
+    )
+
+
+def _read_pieces(path: Path, version: str, source: str, file: str) -> list[Piece] | None:
+    info = path.lstat()
+    if not stat.S_ISREG(info.st_mode) or info.st_size > _LIMIT:
+        return None
+    with path.open("rb") as cached:
+        raw = cached.read(_LIMIT + 1)
+    if len(raw) > _LIMIT:
+        return None
+    header, _, payload = raw.partition(b"\n")
+    if json.loads(header) != [_FORMAT, version, hashlib.sha256(payload).hexdigest()]:
+        return None
+    pieces = json.loads(payload)
+    if not isinstance(pieces, list) or not all(_valid_piece(piece, source, file) for piece in pieces):
+        return None
+    return cast(list[Piece], pieces)
+
+
+def _plain_blobs(root: Path, blobs: dict[str, str]) -> dict[str, str]:
+    """Working tree filters and encodings can give different bytes for the same Git blob."""
+    paths = list(blobs)
+    for start in range(0, len(paths), 128):
+        batch = paths[start:start + 128]
+        attrs = run_git(root, ["check-attr", "-z", "filter", "working-tree-encoding", "ident", "--", *batch])
+        fields = attrs.stdout.split(b"\0")
+        if attrs.returncode or len(fields) != 9 * len(batch) + 1:
+            return {}
+        for path, _, value in zip(fields[0::3], fields[1::3], fields[2::3]):
+            if value not in (b"unspecified", b"unset"):
+                blobs.pop(os.fsdecode(path), None)
+    return blobs
 
 
 class DocumentCache:
-    def __init__(self, folder: Path, policy: str) -> None:
+    def __init__(self, folder: Path, policy: str, pinned_commit: Callable[[str], str | None] | None = None) -> None:
         self._folder, self._policy = folder, policy
+        self._pinned_commit = pinned_commit
 
     now = staticmethod(perf_counter)
 
-    def pieces(self, key: str, digest: str, pieces: list[Piece] | None = None) -> list[Piece] | None:
-        name = hashlib.sha256((self._policy + key).encode("utf-8")).hexdigest()
+    @staticmethod
+    def file_version(location: str, file: str) -> str:
+        base = Path(location)
+        single = base.is_file()
+        path = base if single and base.name == file else base / file
+        try:
+            # An anchor can also depend on a revision manifest beside the source.
+            manifest = (base.parent if single else base) / ".revisions.json"
+            if manifest.exists() or manifest.is_symlink():
+                return ""
+            if path.resolve(strict=True) != path or not os.access(path, os.R_OK):
+                return ""
+            info = path.lstat()
+        except (OSError, RuntimeError, ValueError):
+            return ""
+        if not stat.S_ISREG(info.st_mode) or not (changed := changed_ns(path, info)):
+            return ""
+        return f"stat:{info.st_dev}:{info.st_ino}:{info.st_size}:{info.st_mtime_ns}:{changed}"
+
+    def blobs(self, location: str, files: Sequence[str]) -> dict[str, str]:
+        if self._pinned_commit is None:
+            return {}
+        place = Path(location).resolve()
+        for root in (place, *place.parents):
+            if not (root / ".git").exists() or not (commit := self._pinned_commit(str(root))):
+                continue
+            scope = place.relative_to(root)
+            result = run_git(root, ["ls-tree", "-r", "-z", commit, "--", scope.as_posix()])
+            if result.returncode:
+                return {}
+            prefix = "" if place.is_file() or scope == Path(".") else f"{scope.as_posix()}/"
+            wanted = set(files)
+            blobs = {}
+            for entry in result.stdout.split(b"\0"):
+                meta, _, name = entry.partition(b"\t")
+                parts = meta.split()
+                path = os.fsdecode(name)
+                file = Path(path).name if place.is_file() else path.removeprefix(prefix)
+                if len(parts) == 3 and parts[0] in (b"100644", b"100755") and file in wanted:
+                    blobs[path] = parts[2].decode("ascii")
+            plain = _plain_blobs(root, blobs)
+            return {(Path(path).name if place.is_file() else path.removeprefix(prefix)): sha for path, sha in plain.items()}
+        return {}
+
+    def pieces(self, key: str, version: str, source: str, file: str, pieces: list[Piece] | None = None) -> list[Piece] | None:
+        name = hashlib.sha256((self._policy + key).encode("utf-8", "surrogatepass")).hexdigest()
         path = self._folder / name
         try:
             if pieces is None:
-                if path.is_symlink() or path.stat().st_size > 32 * 1024 * 1024:
-                    return None
-                with path.open("rb") as cached:
-                    if cached.read(65) != digest.encode("ascii") + b"\n":
-                        return None
-                    return cast(list[Piece], json.load(cached))
+                return _read_pieces(path, version, source, file)
+            payload = json.dumps(pieces, ensure_ascii=True).encode("ascii")
+            if len(payload) > _LIMIT:
+                return None
             self._folder.mkdir(parents=True, exist_ok=True)
             with tempfile.NamedTemporaryFile(dir=self._folder, delete=False) as out:
                 pending = Path(out.name)
                 try:
-                    out.write(digest.encode("ascii") + b"\n")
-                    out.write(json.dumps(pieces, ensure_ascii=True).encode("ascii"))
+                    out.write(json.dumps([_FORMAT, version, hashlib.sha256(payload).hexdigest()]).encode("ascii") + b"\n")
+                    out.write(payload)
                     out.close()
                     pending.replace(path)
                 finally:
                     pending.unlink(missing_ok=True)
-        except (OSError, ValueError):
+        except (OSError, ValueError, RecursionError):
             pass  # an unavailable cache has no effect on the source
         return None
 

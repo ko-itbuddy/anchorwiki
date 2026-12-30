@@ -527,6 +527,9 @@ def make_first(cfg: KBConfig, kb_dir: Path, pack: Pack) -> RowsFirst | None:
     folder = (lambda: None) if cfg.cache == "null" else FolderViewCache(default_cache_dir() / "views", kb_dir, kb_dir).rows_folder
     if cfg.store_doc_passages:
         return RowsFirst(folder, pack)
+    from contextlib import nullcontext
+    from types import SimpleNamespace
+
     from kagkit.adapters.codec.document_cache import DocumentCache
     from kagkit.adapters.program import version_in
     from kagkit.application.ingest_uc import ingest_sources
@@ -539,15 +542,38 @@ def make_first(cfg: KBConfig, kb_dir: Path, pack: Pack) -> RowsFirst | None:
             return []
         if questions := open_questions(kb_dir, _local_sources(kb_dir, choices)):
             raise _refused(kb_dir, questions)
-        out = ingest_sources(
-            LocalFS(REPO_ROOT), codec, pack, make_vcs_by_kind(kb_dir), make_evidence_adapters(kb_dir),
-            kb_dir=str(kb_dir), dump_dir=dump_dir, source_filter=[str(row["name"]) for row in choices], only_if_changed=True,
-        )
-        return out.errors
+        scoped: Any = SimpleNamespace(look=lambda *_: nullcontext(SimpleNamespace(find=lambda _: choices)))
+        snapshotter = GitWorktreeSnapshotter(_warn)
+        _SNAPSHOTTERS.append(snapshotter)
+        fs = LocalFS(REPO_ROOT)
+        unreached: dict[str, str] = {}
+        try:
+            plan = snapshot_sources(
+                fs, scoped, snapshotter, kb_dir=str(kb_dir), dump_dir=dump_dir,
+                require_path=True, unreached=unreached,
+                nowhere=str(Path(tempfile.gettempdir()).resolve() / f"kag-not-reached-{uuid.uuid4().hex}"),
+            )
+            for note in plan.notes:
+                _warn(note)
+            for name, reason in unreached.items():
+                _warn(one_line(mask_values(f"source {name!r}: {reason}; document passages skipped")))
+            if not (names := [str(row["name"]) for row in choices if row["name"] not in unreached]):
+                return []
+            out = ingest_sources(
+                LocalFS(REPO_ROOT, plan.redirects), codec, pack, make_vcs_by_kind(kb_dir), make_evidence_adapters(kb_dir),
+                kb_dir=str(kb_dir), dump_dir=dump_dir, source_filter=names, only_if_changed=True,
+            )
+            for name in sorted(out.away.keys() | {source for source, _ in out.unread}):
+                _warn(one_line(mask_values(f"source {name!r}: some originals could not be read; document passages skipped")))
+            return out.errors
+        finally:
+            _SNAPSHOTTERS.remove(snapshotter)
+            snapshotter.close()
 
     cache = folder()
     policy = f"{version_in(REPO_ROOT)}:{pack.raw_fingerprint}:{(kb_dir / 'kb.toml').read_text(encoding='utf-8')}"
-    return RowsFirst(folder, pack, document_cache=DocumentCache(cache / "documents", policy) if cache else None, restore_documents=restore)
+    documents = DocumentCache(cache / "documents", policy, _pinned_commit) if cache else None
+    return RowsFirst(folder, pack, document_cache=documents, restore_documents=restore)
 
 
 def make_kept_store(cfg: KBConfig, kb_dir: Path, codec: Any) -> Any:

@@ -955,6 +955,7 @@ class TestValues(Case):
         ])
         self.assertEqual(starting, {
             "kagkit/adapters/auto_repair.py",  # explicit claude or codex CLI on PATH, fixed cwd, own process group
+            "kagkit/adapters/codec/light_check.py",  # isolated Python running the installed pattern scanner with a timeout
             "kagkit/adapters/collab/command.py",
             "kagkit/adapters/companions.py",  # `skillshare` and `claude` of a full folder of PATH list what they have, from the home folder
             "kagkit/adapters/connectors/github.py",  # `gh` of a full folder of PATH, calling the GitHub API

@@ -14,9 +14,11 @@ from dataclasses import dataclass
 from datetime import datetime
 from functools import cached_property
 from pathlib import Path
-from typing import Any
+from tempfile import TemporaryFile
+from typing import IO, Any
 
 from kagkit.adapters.codec import deletions as deleted
+from kagkit.adapters.codec.compression import MAX_DUMP_BYTES, decode_stream
 from kagkit.adapters.codec.journal import _replace
 from kagkit.adapters.codec.lines import row_of_line
 from kagkit.adapters.codec.old_dumps import OldWiki
@@ -24,7 +26,7 @@ from kagkit.adapters.codec.sqldump import _encoded, _files, _lines, state_in
 from kagkit.adapters.codec.with_git import _git_dir, refuse_while_git_writes
 from kagkit.adapters.store.dump_lines import columns_of, file_of
 from kagkit.adapters.store.made_anew import files_apart
-from kagkit.adapters.vcs.git_env import batch_contents, run_git
+from kagkit.adapters.vcs.git_env import run_git, stream_git
 from kagkit.domain import tsid
 from kagkit.domain.faults import ChangedMeanwhile
 from kagkit.domain.model import DUMP_FORMATS, TABLE_ORDER, DumpState, Rows, canonical_json, row_pk_tuple
@@ -87,8 +89,6 @@ def _git_in(kb_dir: Path, *args: str, given: bytes | None = None) -> bytes:
 
 def _held_in_commit(kb_dir: Path, commit: str, wanted: Callable[[str], bool] | None = None) -> Files:
     """The files of the wiki in a commit or a tree, and its kb.toml under that name."""
-    from kagkit.adapters.codec.compression import decode
-
     blobs: dict[str, bytes] = {}
     for entry in _git_in(kb_dir, "ls-tree", "-r", "-z", commit, "--", "dumps", "kb.toml").split(b"\0"):
         meta, tab, path = entry.partition(b"\t")
@@ -104,9 +104,39 @@ def _held_in_commit(kb_dir: Path, commit: str, wanted: Callable[[str], bool] | N
         if not meta.startswith(b"100"):
             raise ValueError(f"{place} is no plain file in the commit {commit[:12]}")
         blobs[place] = meta.split()[2]
-    out = _git_in(kb_dir, "cat-file", "--batch", given=b"".join(blob + b"\n" for blob in blobs.values())) if blobs else b""
-    return {name_of(place.removeprefix("dumps/")) or place: decode(content, place)
-            for place, content in zip(blobs, batch_contents(out, len(blobs)), strict=True)}
+    if not blobs:
+        return {}
+    with TemporaryFile() as request:
+        request.writelines(blob + b"\n" for blob in blobs.values())
+        request.seek(0)
+        with stream_git(kb_dir, ["cat-file", "--batch"], request) as answer:
+            files = {name_of(place.removeprefix("dumps/")) or place: _read_commit_blob(answer.out, place, blob)
+                     for place, blob in blobs.items()}
+            if answer.failed:
+                raise ValueError("git cat-file failed while reading dumps")
+    return files
+
+
+def _read_commit_blob(source: IO[bytes], place: str, blob: bytes) -> bytes:
+    header = source.readline(128)
+    fields = header.split()
+    if len(fields) != 3 or fields[:2] != [blob, b"blob"] or not fields[2].isdigit() or not header.endswith(b"\n"):
+        raise ValueError(f"{place}: cannot read the Git blob")
+    remaining = int(fields[2])
+    if remaining > MAX_DUMP_BYTES:
+        raise ValueError(f"{place}: Git blob exceeds {MAX_DUMP_BYTES} bytes")
+    block = 1024 * 1024
+    with TemporaryFile(mode="w+b") as raw:
+        while remaining:
+            chunk = source.read(min(remaining, block))
+            if not chunk:
+                raise ValueError(f"{place}: incomplete Git blob")
+            raw.write(chunk)
+            remaining -= len(chunk)
+        if source.read(1) != b"\n":
+            raise ValueError(f"{place}: incomplete Git blob")
+        raw.seek(0)
+        return decode_stream(raw, place)
 
 
 def _commit_in(kb_dir: Path, commit: str) -> Commit:

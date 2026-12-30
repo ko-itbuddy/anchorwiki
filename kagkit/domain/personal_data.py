@@ -47,6 +47,11 @@ class Settings:
     allowed: frozenset[tuple[str, str]] = frozenset()  # (source, document) that may hold personal data
 
 
+def has_custom_patterns(table: object) -> bool:
+    """Whether validating or scanning these settings may execute a user-supplied expression."""
+    return isinstance(table, dict) and bool(table.get("patterns"))
+
+
 def read_settings(table: object) -> Settings:
     """A setting that cannot be used is a ValueError that names it and quotes nothing of a pattern."""
     if not isinstance(table, dict):

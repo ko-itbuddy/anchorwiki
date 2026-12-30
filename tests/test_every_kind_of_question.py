@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import io
 import json
+import os
 import shutil
 import sys
 import tempfile
@@ -80,6 +81,11 @@ OF_EVAL = {
     f"{who} > rows_in": {"node", "edge", "chunk", "evidence", "concept", "concept_rel", "term", "node_concept", "chunk_node", "review", "former_name"}
     for who in ("eval.py main",)
 }
+
+
+def setUpModule() -> None:
+    cache = unittest.enterModuleContext(tempfile.TemporaryDirectory())
+    unittest.enterModuleContext(mock.patch.dict(os.environ, KAG_CACHE_DIR=cache))
 
 
 def options_of(command) -> set[str]:
