@@ -1,4 +1,4 @@
-"""Unity project paths and the SerializedFile external reference table."""
+"""Unity project paths and file types."""
 
 from __future__ import annotations
 
@@ -39,9 +39,11 @@ def unity_extension(path: str) -> str:
 
 def unity_language(path: str) -> str | None:
     ext = unity_extension(path)
-    if ext in YAML_EXTENSIONS | MEDIA_EXTENSIONS | TEXT_EXTENSIONS or path.endswith(
-        ("Packages/manifest.json", "Packages/packages-lock.json", "ProjectSettings/ProjectVersion.txt")
-    ):
+    parts = path.split("/")
+    if (ext in YAML_EXTENSIONS | MEDIA_EXTENSIONS | TEXT_EXTENSIONS
+            or parts[-2:] in (["Packages", "manifest.json"], ["Packages", "packages-lock.json"],
+                             ["ProjectSettings", "ProjectVersion.txt"])
+            or len(parts) >= 3 and parts[-3] == "Packages" and parts[-1] == "package.json"):
         return "unity"
     return None
 

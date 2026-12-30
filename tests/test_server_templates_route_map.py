@@ -18,13 +18,15 @@ class ServerTemplateMapTest(TestCase):
 <img th:src="@{/api/camera.png}" />
 <button th:onclick="|location.href='@{/checkout}'|">go</button>
 <script th:inline="javascript">const url = [[@{/api/options(q=${filter})}]];</script>
-<div th:replace="~{parts/head :: header}"></div>""",
+<div th:replace="~{parts/head :: header}"></div>
+<a th:href="@{'/items/' + ${item.id}}">item</a>
+<div th:insert="~{::local}"></div>""",
             "views/parts/head.html": "<header>heading</header>",
         }
         read = ServerTemplateReader().read("shop", files, MapConfig())
         self.assertEqual({(call.verb, show_path(call.path), call.line) for call in read.calls}, {
             ("POST", "/orders/{}", 1), ("GET", "/after", 4), ("GET", "/api/camera.png", 7),
-            ("GET", "/checkout", 8), ("GET", "/api/options", 9),
+            ("GET", "/checkout", 8), ("GET", "/api/options", 9), ("GET", "/items/{}", 11),
         })
         self.assertEqual([(gap.file, gap.line) for gap in read.gaps], [("views/cart.html", 2), ("views/cart.html", 3)])
         self.assertEqual(template_unread_counts(read.gaps), {"shop": 2})

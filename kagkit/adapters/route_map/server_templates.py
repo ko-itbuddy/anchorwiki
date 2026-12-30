@@ -33,8 +33,11 @@ _ATTR = re.compile(
 _TAG = re.compile(r"""<[\w:]+(?:[^<>"']|"[^"<>]*"|'[^'<>]*')*>|<[\w:]+[^<>]*""", re.S)
 _SCRIPT = re.compile(r"<script\b[^>]*>(.*?)</script\s*>", re.I | re.S)
 _METHOD = re.compile(r"""\b(?:data-th-method|th:method|method)\s*=\s*(['"])(.*?)\1""", re.I | re.S)
-_DIRECTIVE = re.compile(r"""(?:@include\s*\(\s*|(?:\{%\s*include|<#include|#(?:parse|include)\s*\()\s*)
-    (['"])(.*?)\1|\{\{>\s*([\w./-]+)|<%@\s*include\s+file\s*=\s*(['"])(.*?)\4""", re.X | re.S)
+_QUOTED_INCLUDE = re.compile(
+    r"""(?:@include\s*\(|\{%\s*include|<#include|#(?:parse|include)\s*\(|<%@\s*include\s+file\s*=)"""
+    r"""\s*(["'])([^\r\n]*?)\1"""
+)
+_PARTIAL_INCLUDE = re.compile(r"\{\{>\s*([\w./-]+)")
 _HELPER = re.compile(r"""\b(route|url|path|asset)\s*\(\s*(['"])(.*?)\2""", re.S)
 _JSP_URL = re.compile(r"""<c:url\b[^>]*\bvalue\s*=\s*(['"])(.*?)\1""", re.I)
 _LARAVEL_ROUTE = re.compile(
@@ -74,12 +77,42 @@ def _braced(raw: str, start: int) -> tuple[str, int]:
     return "", len(raw)
 
 
+_APPEND = re.compile(r"""\s*\+\s*(?:\$\{[^{}]+\}|\*\{[^{}]+\}|(['"])(.*?)\1)""")
+
+
+def _thyme_target(expression: str) -> str:
+    source = expression.split("(", 1)[0].strip()
+    if not source.startswith(("'", '"')):
+        return re.sub(r"\$\{[^{}]+\}", "{}", source) if source.startswith("/") else source
+    quote = source[0]
+    end = source.find(quote, 1)
+    if end < 0:
+        return ""
+    target = source[1:end]
+    at = end + 1
+    while source[at:].strip():
+        match = _APPEND.match(source, at)
+        if match is None:
+            return ""
+        target += match[2] if match[1] else "{}"
+        at = match.end()
+    return target
+
+
 def _thyme(raw: str, at: int, verb: str = "GET") -> Iterator[_Link]:
+    end = 0
     for match in re.finditer(r"[@~]\{", raw):
-        inner, _ = _braced(raw, match.start())
+        if match.start() < end:
+            continue
+        inner, after = _braced(raw, match.start())
         fragment = match[0].startswith("~")
-        target = inner.split("::", 1)[0] if fragment else inner.split("(", 1)[0]
-        target = target.strip().strip("\"'")
+        if fragment:
+            target, separator, _ = inner.partition("::")
+            target = target.strip().strip("\"'") or ("::" if separator else "")
+        else:
+            target = _thyme_target(inner)
+        if inner:
+            end = after
         yield _Link(at + match.start(), target, verb, fragment, not target or target.startswith(("${", "*{", "#{")))
 
 
@@ -94,7 +127,7 @@ def _tag_links(file: str, tag: str, offset: int, names: Mapping[str, str]) -> It
         if attr.start() and not tag[attr.start() - 1].isspace():
             continue
         raw = html.unescape(attr["value"] or attr["bad"] or "")
-        at = offset + attr.start("key")
+        at = offset + attr.start("value" if attr["value"] is not None else "bad")
         verb = _form_verb(tag) if key.endswith("action") else "GET"
         if key.startswith("th:"):
             if found := list(_thyme(raw, at, verb)):
@@ -130,8 +163,9 @@ def _links(file: str, source: str, names: Mapping[str, str]) -> Iterator[_Link]:
         yield from _tag_links(file, tag[0], tag.start(), names)
     for script in _SCRIPT.finditer(source):
         yield from _thyme(script[1], script.start(1))
-    for directive in _DIRECTIVE.finditer(source):
-        yield _Link(directive.start(), directive[2] or directive[3] or directive[5] or "", fragment=True)
+    for pattern, group in ((_QUOTED_INCLUDE, 2), (_PARTIAL_INCLUDE, 1)):
+        for directive in pattern.finditer(source):
+            yield _Link(directive.start(), directive[group], fragment=True)
     for jsp in _JSP_URL.finditer(source):
         raw = re.sub(r"^\$\{(?:pageContext.request.contextPath|request.contextPath)\}", "", jsp[2])
         yield _Link(jsp.start(), raw, bad=not raw.startswith("/"))
@@ -171,6 +205,8 @@ def _template(path: str) -> bool:
 
 
 def _fragment_target(file: str, target: str, files: Mapping[str, str]) -> str | None:
+    if target == "::":
+        return file
     if not target or any(ch in target for ch in "${}*#"):
         return None
     name = target.lstrip("/")
@@ -188,7 +224,7 @@ def _fragment_target(file: str, target: str, files: Mapping[str, str]) -> str | 
 
 class ServerTemplateReader:
     name = "server-templates"
-    version = "1"
+    version = "2"
     side = "call"
     servers: tuple[str, ...] = ()
 
@@ -225,7 +261,7 @@ class ServerTemplateReader:
 
 class ServerTemplateCallReader:
     name = "server-template-fragments"
-    version = "1"
+    version = "2"
     server = ""
 
     def __init__(self, servers: Servers | None = None) -> None:
@@ -248,7 +284,8 @@ class ServerTemplateCallReader:
             refs = []
             if file not in beside:
                 for item in _links(file, text, {}):
-                    if item.fragment and not item.bad and (target := _fragment_target(file, item.target, files)):
+                    if (item.fragment and not item.bad and (target := _fragment_target(file, item.target, files))
+                            and target != file):
                         line = 1 + text.count("\n", 0, item.at)
                         refs.append(RefFact("imports", "", (target, ""), line, line, name=target))
             facts.append(FileFacts(file, refs=tuple(dict.fromkeys(refs)), line_count=text.count("\n") + 1))

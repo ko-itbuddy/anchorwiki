@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import posixpath
 import re
 from collections.abc import Collection, Mapping
 from dataclasses import asdict
@@ -10,9 +11,8 @@ from dataclasses import asdict
 from kagkit.adapters.route_map.yaml_tree import Entry, YamlUnread, parse_yaml
 from kagkit.domain.code_facts import USES_COMPONENT, FileFacts, RefFact
 from kagkit.domain.route_map import Unread
-from kagkit.domain.unity_project import BINARY_NOTICE, BUILTIN_GUIDS, unity_language, unity_vendor
+from kagkit.domain.unity_project import BINARY_NOTICE, BUILTIN_GUIDS, unity_extension, unity_language, unity_vendor
 from kagkit.domain.unity_yaml import (
-    UNITY_ASSET_EXTENSIONS,
     UnityAssetRef,
     UnityEventCall,
     UnityFileMap,
@@ -86,9 +86,10 @@ def _walk_entry(
     *,
     field_name: str = "",
     in_root: bool = False,
+    scripted: bool = True,
 ) -> None:
     for key, child in entry.children.items():
-        if key == "m_Script" and child.children:
+        if scripted and key == "m_Script" and child.children:
             guid_entry = child.children.get("guid")
             guid = guid_entry.value.strip().lower() if guid_entry is not None else ""
             if is_unity_guid(guid):
@@ -104,10 +105,10 @@ def _walk_entry(
                 refs.append(UnityAssetRef(path, child.line or (guid_entry.line if guid_entry else 1), guid, key))
                 continue
         if child.children or child.members:
-            _walk_entry(child, path, file_id, scripts, events, refs, field_name=key)
+            _walk_entry(child, path, file_id, scripts, events, refs, field_name=key, scripted=scripted)
     for member in entry.members:
         if member.children:
-            _walk_entry(member, path, file_id, scripts, events, refs, field_name=field_name)
+            _walk_entry(member, path, file_id, scripts, events, refs, field_name=field_name, scripted=scripted)
 
 
 def extract_unity_file(path: str, text: str) -> UnityFileMap | None:
@@ -130,20 +131,22 @@ def extract_unity_file(path: str, text: str) -> UnityFileMap | None:
             docs = []
         for doc in docs:
             header = headers[0] if headers else None
-            _read_object(doc, path, header.file_id if header else "", before, scripts, events, refs)
+            file_id = header.file_id if header else ""
+            scripted = header is None or header.class_id in {"", "114", "2089858483"}
+            _read_object(doc, path, file_id, before, scripts, events, refs, scripted=scripted)
         before += chunk.count("\n")
     return UnityFileMap(tuple(scripts), tuple(events), tuple(refs))
 
 
 def _read_object(
     doc: Entry, path: str, file_id: str, before: int, scripts: list[UnityScriptLink],
-    events: list[UnityEventCall], refs: list[UnityAssetRef],
+    events: list[UnityEventCall], refs: list[UnityAssetRef], *, scripted: bool,
 ) -> None:
     local_scripts: list[UnityScriptLink] = []
     local_events: list[UnityEventCall] = []
     local_refs: list[UnityAssetRef] = []
     try:
-        _walk_entry(doc, path, file_id, local_scripts, local_events, local_refs, in_root=True)
+        _walk_entry(doc, path, file_id, local_scripts, local_events, local_refs, in_root=True, scripted=scripted)
     except RecursionError:
         return
     scripts.extend(UnityScriptLink(x.file, x.line + before, x.guid, x.file_id) for x in local_scripts)
@@ -202,6 +205,60 @@ def unity_diagnostics(repo: str, files: Mapping[str, str], inventory: Collection
     return notices
 
 
+def _json_objects(files: Mapping[str, str]) -> dict[str, dict[str, object]]:
+    objects = {}
+    for path, content in files.items():
+        if unity_extension(path) not in {".json", ".asmdef", ".asmref", ".inputactions", ".shadergraph"} or not unity_language(path):
+            continue
+        try:
+            value = json.loads(content)
+        except (ValueError, RecursionError):
+            continue
+        if isinstance(value, dict):
+            objects[path] = value
+    return objects
+
+
+def _named_targets(objects: Mapping[str, dict[str, object]]) -> dict[str, str]:
+    names: dict[str, list[str]] = {}
+    for path, obj in objects.items():
+        if path.endswith((".asmdef", "/package.json")) and isinstance(name := obj.get("name"), str):
+            names.setdefault(name, []).append(path)
+    return {name: paths[0] for name, paths in names.items() if len(paths) == 1}
+
+
+_INCLUDE = re.compile(r'^\s*#\s*include(?:_with_pragmas)?\s+"([^"]+)"')
+_UI_SOURCE = re.compile(r"""<(?:[\w.-]+:)?(?:Style|Template)\b[^>]*\bsrc=["']([^"']+)["']""")
+
+
+def _named_refs(path: str, content: str, obj: Mapping[str, object], names: Mapping[str, str], files: Mapping[str, str]) -> list[RefFact]:
+    refs: list[RefFact] = []
+    seen: set[tuple[int, str]] = set()
+    dependencies = obj.get("dependencies")
+    references = obj.get("references")
+    keys = [*dependencies] if isinstance(dependencies, dict) else []
+    if isinstance(references, list):
+        keys.extend(ref for ref in references if isinstance(ref, str))
+    if isinstance(reference := obj.get("reference"), str):
+        keys.append(reference)
+    candidates = {key: names[key] for key in keys if key in names}
+    ext = unity_extension(path)
+    for line, row in enumerate(content.splitlines(), 1):
+        targets = [target for name, target in candidates.items() if json.dumps(name) in row]
+        local = _INCLUDE.search(row) if ext in {".shader", ".hlsl", ".cginc", ".compute"} else (
+            _UI_SOURCE.search(row) if ext == ".uxml" else None
+        )
+        if local:
+            target = local[1]
+            targets.append(target if target.startswith(("Assets/", "Packages/")) else
+                           posixpath.normpath(posixpath.join(posixpath.dirname(path), target)))
+        for target in targets:
+            if target in files and target != path and (line, target) not in seen:
+                seen.add((line, target))
+                refs.append(RefFact("imports", "", (target, ""), line, line, name=target))
+    return refs
+
+
 def build_unity_facts(
     files: Mapping[str, str],
     cs_classes: Mapping[str, tuple[str, ...]],
@@ -213,6 +270,8 @@ def build_unity_facts(
     `cs_methods`: cs_path -> {short_method_name: method_qualname} (including inherited repo methods).
     """
     guids = read_meta_guids(files)
+    objects = _json_objects(files)
+    names = _named_targets(objects)
     facts: list[FileFacts] = []
     for rel_path in sorted(files):
         if not unity_language(rel_path):
@@ -225,6 +284,8 @@ def build_unity_facts(
                 for match in _REFERENCE.finditer(row)
             ))
         refs = _asset_imports(rel_path, parsed, files, guids)
+        if rel_path in objects or unity_extension(rel_path) in {".shader", ".hlsl", ".cginc", ".compute", ".uxml"}:
+            refs.extend(_named_refs(rel_path, content, objects.get(rel_path, {}), names, files))
         seen_components: set[tuple[int, tuple[str, str]]] = set()
         seen_calls: set[tuple[int, tuple[str, str]]] = set()
         file_id_to_cs: dict[str, tuple[str, str]] = {}

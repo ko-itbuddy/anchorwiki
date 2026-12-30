@@ -14,7 +14,7 @@ from kagkit.domain.unity_project import BINARY_NOTICE, MAX_METADATA, MEDIA_EXTEN
 
 _LINE_LIMIT = 8192
 _PROJECTION_LIMIT = 4 * 1024 * 1024
-_HEAVY = re.compile(rb"(?:typelessdata|m_DataSize|image data|m_IndexBuffer|m_VertexData|m_StreamData):", re.I)
+_HEAVY = re.compile(rb"(?:typelessdata|image data|m_IndexBuffer|m_VertexData):", re.I)
 _CURVES = frozenset({
     b"m_Curve", b"curve", b"m_RotationCurves", b"m_CompressedRotationCurves", b"m_EulerCurves",
     b"m_PositionCurves", b"m_ScaleCurves", b"m_FloatCurves", b"m_EditorCurves", b"m_EulerEditorCurves",
@@ -22,7 +22,7 @@ _CURVES = frozenset({
 
 
 def unity_key(path: str, mode: str, blob: str) -> tuple[str, str, str, str]:
-    return "unity-projection-1", path, mode, blob
+    return "unity-projection-2", path, mode, blob
 
 
 def _lines(head: bytes, stream: IO[bytes]) -> Iterator[tuple[bytes, bool]]:
@@ -113,12 +113,17 @@ def _serialized_type(meta: _Metadata, version: int, tree: bool) -> None:
     if class_id == 114 and version >= 16 or class_id < 0 and version < 16:
         meta.skip(16)
     meta.skip(16)
-    if tree:
+    if not tree:
+        return
+    if version >= 23:
+        meta.skip(16)
+        meta.skip(meta.number("I"))
+    else:
         nodes = meta.count()
         strings = meta.count()
         meta.skip(nodes * (32 if version >= 19 else 24) + strings)
-        if version >= 21:
-            meta.skip(meta.count() * 4)
+    if version >= 21:
+        meta.skip(meta.count() * 4)
 
 
 def serialized_externals(head: bytes, stream: IO[bytes]) -> tuple[tuple[str, str], ...] | None:
@@ -163,11 +168,12 @@ def _optional_externals(head: bytes, stream: IO[bytes]) -> tuple[tuple[str, str]
         if len(rest) > _PROJECTION_LIMIT:
             return None
         externals = []
-        for asset in unity.load(head + rest).assets:
+        unity_env = unity.load(head + rest)
+        for asset in unity_env.assets:
             for ext in asset.externals:
                 if isinstance(ext.guid, bytes) and len(ext.guid) == 16:
                     externals.append((ext.guid.hex(), str(ext.path)))
-        return tuple(externals) or None
+        return tuple(externals) if unity_env.assets else None
     except Exception:
         return None
 
