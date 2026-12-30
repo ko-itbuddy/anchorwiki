@@ -76,7 +76,8 @@ def _cut(
         if kind == "web":
             cut_snapshots(cutting, stored, src, fs, kb_dir)
         else:
-            cut_files(cutting, stored, src, kind, rules, vcs, evidence_adapters)
+            cut_files(cutting, stored, src, kind, rules, vcs, evidence_adapters,
+                      location=str(raw["location"]), on_disk=vcs is vcs_by_kind.get("none"))
     return cutting, of_text
 
 
@@ -199,7 +200,8 @@ def chunk_rows(
         new_ids = {c["chunk_id"] for c in new}
         old = [c for c in stored if c["source"] in affected and (c["chunk_id"] in new_ids or c["chunk_id"] not in reviewed)]
         if same_cut(old, [c for c in new if c["source"] in affected]):
-            return rows, IngestOutcome(ok=True, chunks_written=0, errors=[], refused=refused, unread=unread, personal=personal, told=tuple(cutting.told))
+            return rows, IngestOutcome(ok=True, chunks_written=0, errors=[], refused=refused, unread=unread, away=away,
+                                       personal=personal, told=tuple(cutting.told))
     made, held = _with_pieces(rows, new, affected, reviewed, cutting.moved)
     return made, IngestOutcome(
         ok=True, chunks_written=len(new), errors=[], refused=refused, unread=unread, without_text=tuple(without_text), away=away,

@@ -569,6 +569,8 @@ def state_in(base: Path, files: dict[str, bytes], known: tuple[str, ...], dump_f
 
 class SqlDumpCodec:
     name = "sqldump"
+    document_cache = None
+    restore_documents = None
 
     def __init__(
         self, dump_format: str = DEFAULT_FORMAT, guard: Guard | None = None, clock: Clock | None = None,

@@ -258,6 +258,9 @@ class WikiCodec(LivingCodec):
     """The same without a file for the database, with the time of now and the pack that the wiki names. `pack` goes before that one. Without
     it a write of whole rows takes whatever a pack could allow (`pack_that_takes`): the rules that no pack can lift stay."""
 
+    document_cache = None
+    restore_documents = None
+
     def __init__(self, clock: Clock | None = None, guard: Guard | None = None, attach: Attach | None = None, pack: Pack | None = None,
                  dump_format: str | None = None) -> None:
         super().__init__(clock=clock or SystemClock(), dump_format=dump_format)

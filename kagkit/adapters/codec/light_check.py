@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import hashlib
 import stat
+import subprocess
+import sys
 import tomllib
 from collections import defaultdict
 from pathlib import Path, PurePosixPath
@@ -15,14 +17,17 @@ from kagkit.adapters.codec.on_disk import files_in, refuse_linked
 from kagkit.adapters.codec.sqldump import parse_line
 from kagkit.adapters.vcs.git_env import run_git
 from kagkit.domain.model import SIDE_SPECS, TABLE_SPECS
-from kagkit.domain.personal_data import find_personal, read_settings
-from kagkit.domain.redaction import find_values
+from kagkit.domain.personal_data import EMAIL, KR_MOBILE, KR_RESIDENT, find_personal, has_custom_patterns, read_settings
+from kagkit.domain.redaction import find_values, is_code_path
 from kagkit.domain.row_hash import parse_row_key
 from kagkit.domain.row_uids import COLUMN as UID
-from kagkit.domain.table_files import table_of
+from kagkit.domain.table_files import name_of, path_of, refuse_faults, table_of
 
 STAMP = ".anchorwiki-check"
 _MARKERS = ("<<<<<<<", "=======", ">>>>>>>", "|||||||")
+MAX_CONFIG_BYTES = 1024 * 1024
+MAX_TEXT_BYTES = 16 * 1024 * 1024
+_PATTERN_TIMEOUT = 25
 
 
 def _key(table: str, row: dict[str, Any]) -> tuple[Any, ...]:
@@ -43,6 +48,11 @@ def _links(table: str, row: dict[str, Any]) -> tuple[tuple[str, tuple[Any, ...]]
         return (target, key), ("source", (row["source"],))
     if table == "chunk_node":
         return ("node", (row["node_id"],)), ("chunk", (row["chunk_id"],))
+    if table == "chunk" and row["parent_id"] is not None:
+        return (("chunk", (row["parent_id"],)),)
+    if detail := sqldump6._detail_parent_and_key(table, row):
+        parent, uid, _ = detail
+        return ((f"{parent}.{UID}", (uid,)),)
     return ()
 
 
@@ -64,16 +74,19 @@ def _parse(table: str, line: str, six: bool) -> dict[str, Any]:
 
 class _Scan:
     def __init__(self, config: dict[str, Any]) -> None:
-        self.six = config.get("codec", sqldump6.FORMAT) == sqldump6.FORMAT
-        self.personal = read_settings(config.get("personal_data", {}))
+        self.format = str(config.get("codec", sqldump6.FORMAT))
+        try:
+            self.personal = read_settings(config.get("personal_data", {}))
+        except ValueError:
+            raise ValueError("kb.toml: invalid personal-data settings") from None
         self.keys: dict[str, set[tuple[Any, ...]]] = defaultdict(set)
         self.links: dict[tuple[str, tuple[Any, ...]], str] = {}
 
     def add(self, name: str, number: int, raw: bytes) -> None:
-        table, where = table_of(name), f"{name}:{number}"
+        table, where = table_of(name), f"dumps/{path_of(name)}:{number}"
         try:
             line = raw.decode("utf-8")
-            row = _parse(table, line, self.six)
+            row = _parse(table, line, self.format == sqldump6.FORMAT)
             key = tuple(map(str, _key(table, row)))
             links = _links(table, row)
         except (ValueError, TypeError, KeyError, OverflowError) as exc:
@@ -81,48 +94,118 @@ class _Scan:
         if not sqldump6.is_union_table(table) and key in self.keys[table]:
             raise ValueError(f"{where}: duplicate primary key")
         self.keys[table].add(key)
+        if row.get(UID) is not None:
+            self.keys[f"{table}.{UID}"].add((str(row[UID]),))
         for target in links:
             self.links.setdefault(target, where)
         for value in row.values():
             if not isinstance(value, str) or not value:
                 continue
-            if find_values(value, words=True) or find_personal(value, self.personal.patterns):
-                raise ValueError(f"{where}: possible secret or personal data")
+            _scan_text(where, value, self.personal.patterns, row=True)
 
     def finish(self) -> None:
         for (table, key), where in self.links.items():
             if tuple(map(str, key)) not in self.keys[table]:
-                raise ValueError(f"{where}: missing {table} endpoint")
+                raise ValueError(f"{where}: missing {table.partition('.')[0]} endpoint")
 
 
-def _tracked(kb: Path) -> None:
+def _scan_text(
+    file: str, text: str, patterns: tuple[tuple[str, str], ...] = (), *, row: bool = False,
+) -> None:
+    secrets = find_values(text, words=row, code=not row and is_code_path(file))
+    if secrets:
+        found = secrets[0]
+        where = file if row else f"{file}:{found.line}"
+        raise ValueError(f"{where}: possible secret ({found.kind})")
+    personal = find_personal(text, patterns)
+    if personal:
+        found_data = personal[0]
+        where = file if row else f"{file}:{found_data.line}"
+        kind = found_data.kind if found_data.kind in (EMAIL, KR_MOBILE, KR_RESIDENT) else "configured pattern"
+        raise ValueError(f"{where}: possible personal data ({kind})")
+
+
+def _changed(root: Path) -> set[bytes] | None:
+    if run_git(root, ["rev-parse", "HEAD"]).returncode:
+        return None  # all paths in the first index are new
+    paths: set[bytes] = set()
+    for base, end in (("HEAD^1", ["HEAD"]), ("HEAD", [])):
+        if run_git(root, ["rev-parse", base]).returncode == 0:
+            diff = run_git(root, ["diff", "--name-only", "-z", base, *end, "--"])
+            if diff.returncode:
+                raise ValueError("cannot read changed Git paths")
+            paths.update(diff.stdout.split(b"\0"))
+    return paths
+
+
+def _tracked(kb: Path, patterns: tuple[tuple[str, str], ...]) -> None:
     root = run_git(kb, ["rev-parse", "--show-toplevel"])
     if root.returncode:
         raise ValueError("cannot find the merged Git worktree")
-    status = run_git(Path(root.stdout.decode().rstrip("\r\n")), ["ls-files", "-z", "--stage"])
+    top = Path(root.stdout.decode().rstrip("\r\n")).resolve()
+    status = run_git(top, ["ls-files", "-z", "--stage"])
     if status.returncode != 0:
         raise ValueError("cannot read the merged Git index")
+    changed = _changed(top)
     for entry in status.stdout.split(b"\0"):
         if not entry:
             continue
         info, _, name = entry.partition(b"\t")
-        file = PurePosixPath(name.decode("utf-8", "replace"))
-        if info.split()[-1] != b"0":
+        file = PurePosixPath(name.decode("utf-8", "surrogateescape"))
+        mode, _, stage = info.split()
+        if stage != b"0":
             raise ValueError("unresolved Git index entry")
         if file.name.startswith("kb.db"):
             raise ValueError("Git tracks a forbidden kb.db file")
+        path = top / file
+        if mode.startswith(b"100") and (path.is_relative_to(kb) or changed is None or name in changed):
+            _scan_file(kb, path, file.as_posix(), patterns)
 
 
-def fingerprint(kb: Path, *, scan: bool = False) -> str:
-    refuse_linked(kb)
-    config = kb / "kb.toml"
-    if not stat.S_ISREG(config.lstat().st_mode):
+def _scan_file(kb: Path, path: Path, name: str, patterns: tuple[tuple[str, str], ...]) -> None:
+    dumps = kb / "dumps"
+    if path == kb / "kb.toml" or path.is_relative_to(dumps) and name_of(path.relative_to(dumps).as_posix()) is not None:
+        return
+    if path.resolve() != path or not path.is_file():
+        return
+    with path.open("rb") as source:
+        header = source.read(8192)
+        if b"\0" in header:
+            return
+        data = header + source.read(MAX_TEXT_BYTES + 1 - len(header))
+        if len(data) > MAX_TEXT_BYTES:
+            raise ValueError(f"{name}:1: exceeds the text scan byte limit")
+    _scan_text(name, data.decode("utf-8", errors="replace"), patterns)
+
+
+def _config(kb: Path) -> bytes:
+    path = kb / "kb.toml"
+    if not stat.S_ISREG(path.lstat().st_mode):
         raise ValueError("kb.toml must be a regular file")
+    with path.open("rb") as source:
+        data = source.read(MAX_CONFIG_BYTES + 1)
+    if len(data) > MAX_CONFIG_BYTES:
+        raise ValueError("kb.toml:1: exceeds the text scan byte limit")
+    return data
+
+
+def _parsed_config(data: bytes) -> dict[str, Any]:
+    try:
+        text = data.decode("utf-8")
+        _scan_text("kb.toml", text)
+        return tomllib.loads(text)
+    except (UnicodeDecodeError, tomllib.TOMLDecodeError):
+        raise ValueError("kb.toml: invalid TOML") from None
+
+
+def _fingerprint(kb: Path, data: bytes, check: _Scan | None = None) -> str:
     dump_options(kb)
-    data = config.read_bytes()
-    check = _Scan(tomllib.loads(data.decode("utf-8"))) if scan else None
     digest = hashlib.sha256(data)
-    for name, path in files_in(kb / "dumps").items():
+    files = files_in(kb / "dumps")
+    if check is not None:
+        refuse_faults(files.keys(), check.format)
+        _tracked(kb.resolve(), check.personal.patterns)
+    for name, path in files.items():
         file = hashlib.sha256()
         for number, line in enumerate(dump_lines(path), 1):
             file.update(line)
@@ -134,13 +217,53 @@ def fingerprint(kb: Path, *, scan: bool = False) -> str:
     return digest.hexdigest()
 
 
+def fingerprint(kb: Path, *, scan: bool = False) -> str:
+    refuse_linked(kb)
+    data = _config(kb)
+    if not scan:
+        return _fingerprint(kb, data)
+    config = _parsed_config(data)
+    if not has_custom_patterns(config.get("personal_data")):
+        return _fingerprint(kb, data, _Scan(config))
+    # A regex may hold the interpreter's lock. Give the scan its own process so a timeout can stop it.
+    root = Path(__file__).resolve().parents[3]
+    worker = (
+        "import runpy, sys\n"
+        "sys.path.insert(0, sys.argv.pop(1))\n"
+        "runpy.run_module('kagkit.adapters.codec.light_check', run_name='__main__')"
+    )
+    try:
+        result = subprocess.run(
+            [sys.executable, "-I", "-c", worker, str(root), str(kb)], capture_output=True, text=True,
+            timeout=_PATTERN_TIMEOUT, check=False,
+        )
+    except subprocess.TimeoutExpired:
+        raise ValueError("kb.toml: personal-data pattern scan exceeded its time limit") from None
+    message = result.stdout.strip()
+    if result.returncode:
+        raise ValueError(message if result.returncode == 1 and message else "personal-data pattern scan failed")
+    if len(message) != 64 or not all(c in "0123456789abcdef" for c in message):
+        raise ValueError("personal-data pattern scan failed")
+    return message
+
+
+def _worker() -> int:
+    try:
+        kb = Path(sys.argv[1])
+        data = _config(kb)
+        print(_fingerprint(kb, data, _Scan(_parsed_config(data))))
+    except ValueError as exc:
+        print(exc)
+        return 1
+    return 0
+
+
 def stamp_text(kb: Path, version: str) -> str:
     return f"{version} {fingerprint(kb)}\n"
 
 
 def check_merged(kb: Path, version: str) -> bool:
     """Return whether the advisory record matches. A failed check raises."""
-    _tracked(kb)
     digest = fingerprint(kb, scan=True)
     stamp = kb / STAMP
     try:
@@ -150,3 +273,7 @@ def check_merged(kb: Path, version: str) -> bool:
             return file.read(256) == f"{version} {digest}\n".encode("ascii")
     except FileNotFoundError:
         return False
+
+
+if __name__ == "__main__":
+    raise SystemExit(_worker())

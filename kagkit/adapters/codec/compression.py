@@ -75,7 +75,7 @@ def _payload(source: BinaryIO, label: str) -> Iterator[BinaryIO]:
     source.seek(0)
     try:
         if mode == "gzip":
-            with gzip.GzipFile(fileobj=source) as decoded:
+            with gzip.GzipFile(fileobj=source, mode="rb") as decoded:
                 yield cast(BinaryIO, decoded)
         elif mode == "zstd":
             zstd = _zstd()
@@ -87,24 +87,37 @@ def _payload(source: BinaryIO, label: str) -> Iterator[BinaryIO]:
         raise ValueError(f"{label}: corrupt dump: {exc}") from exc
 
 
-def _limited(source: BinaryIO, label: str, cap: int) -> bytes:
-    data = source.read(cap + 1)
-    if len(data) > cap:
-        raise ValueError(f"{label}: dump exceeds {cap} decompressed bytes")
-    return data
+def _lines(source: BinaryIO, label: str, cap: int) -> Iterator[bytes]:
+    remaining = cap
+    while line := source.readline(min(MAX_LINE_BYTES, remaining) + 1):
+        remaining -= len(line)
+        if remaining < 0:
+            raise ValueError(f"{label}: dump exceeds {cap} decompressed bytes")
+        if len(line) > MAX_LINE_BYTES:
+            raise ValueError(f"{label}: dump line exceeds {MAX_LINE_BYTES} decompressed bytes")
+        yield line
+
+
+def decode_stream(raw: BinaryIO, label: str, cap: int = MAX_DUMP_BYTES) -> bytes:
+    with _payload(raw, label) as source:
+        return b"".join(_lines(source, label, cap))
 
 
 def decode(data: bytes, label: str, cap: int = MAX_DUMP_BYTES) -> bytes:
-    if representation(data) == "none" and len(data) <= cap:
-        return data
-    with _payload(io.BytesIO(data), label) as source:
-        return _limited(source, label, cap)
+    return decode_stream(io.BytesIO(data), label, cap)
+
+
+def _require_dump_file(path: Path) -> None:
+    mode = path.lstat().st_mode
+    if stat.S_ISLNK(mode):
+        raise ValueError(f"{path.name} is a link; a dump must be a regular file of its own")
+    if not stat.S_ISREG(mode):
+        raise ValueError(f"{path.name}: a dump must be a regular file of its own")
 
 
 @contextmanager
 def open_dump(path: Path) -> Iterator[BinaryIO]:
-    if not stat.S_ISREG(path.lstat().st_mode):
-        raise ValueError(f"{path.name}: a dump must be a regular file of its own")
+    _require_dump_file(path)
     refuse_linked(path.parent)
     with path.open("rb") as source, _payload(source, path.name) as decoded:
         yield decoded
@@ -112,22 +125,16 @@ def open_dump(path: Path) -> Iterator[BinaryIO]:
 
 def read_dump(path: Path, cap: int = MAX_DUMP_BYTES) -> bytes:
     with open_dump(path) as source:
-        return _limited(source, str(path.name), cap)
+        return b"".join(_lines(source, path.name, cap))
 
 
 def dump_lines(path: Path) -> Iterator[bytes]:
-    total = 0
     with open_dump(path) as source:
-        while line := source.readline(MAX_LINE_BYTES + 1):
-            total += len(line)
-            if total > MAX_DUMP_BYTES or len(line) > MAX_LINE_BYTES:
-                raise ValueError(f"{path.name}: dump or line exceeds decompressed byte limit")
-            yield line
+        yield from _lines(source, path.name, MAX_DUMP_BYTES)
 
 
 def disk_representation(path: Path) -> str:
-    if not stat.S_ISREG(path.lstat().st_mode):
-        raise ValueError(f"{path.name}: a dump must be a regular file of its own")
+    _require_dump_file(path)
     with path.open("rb") as source:
         return representation(source.read(4))
 
