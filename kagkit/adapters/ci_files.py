@@ -87,7 +87,7 @@ def write_ci(host: str, kb_dir: Path, version: str, get: Get = _download, *, ful
     main = _plain("the main branch", _main_branch(top))
     values = {"KB": _plain("the folder of the wiki", kb.relative_to(top).as_posix()), "MAIN": main,
               "VERSION": _plain("the version", version), "SHA256": sha256_of_release(version, get), "ADDED": _added(place),
-              "LIGHT": "" if full else "ANCHORWIKI_LIGHT_CHECK=1 ", "DEPTH": "0" if full else "1",
+              "LIGHT": "" if full else "ANCHORWIKI_LIGHT_CHECK=1 ", "DEPTH": "0" if full else "2",
               "GITLAB_DEPTH": '  variables:\n    GIT_DEPTH: "0"' if full else ""}
     place.parent.mkdir(parents=True, exist_ok=True)
     place.write_text(_filled(host, values), encoding="utf-8", newline="\n")

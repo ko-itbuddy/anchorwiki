@@ -8,6 +8,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from kagkit.adapters.codec.compression import decode, dump_options, encode, read_dump, representation
+from kagkit.adapters.codec.journal import _journal_dir, _replace
 from kagkit.adapters.codec.light_check import check_merged
 from kagkit.adapters.git_merge import _held_in_commit, _read_commit_blob
 from scripts import answer, build, check, update
@@ -17,6 +18,44 @@ from tests.two_computers import WORD, TwoComputers
 
 
 class CompressionTest(unittest.TestCase):
+    def test_write_caps_and_staged_validation_preserve_prior_dumps(self) -> None:
+        modes = ["none", "gzip"]
+        if importlib.util.find_spec("compression") is not None:
+            modes.append("zstd")
+        kb = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        dumps = kb / "dumps"
+        dumps.mkdir()
+        tables = ("chunk", "node")
+        boundary = b"abc\ndef\n"
+        too_much, long_line = b"a\nb\nc\nd\ne", b"abcd\n"
+        for mode in modes:
+            with self.subTest(mode=mode):
+                (kb / "kb.toml").write_text(f'codec = "sqldump-6"\n[dumps]\ncompression = "{mode}"\n', encoding="utf-8")
+                oversized_staged = encode(too_much, mode)
+                with patch("kagkit.adapters.codec.compression.MAX_DUMP_BYTES", 8), patch(
+                    "kagkit.adapters.codec.compression.MAX_LINE_BYTES", 4,
+                ):
+                    packed = encode(boundary, mode)
+                    self.assertEqual(representation(packed), mode)
+                    _replace(dumps, tables, {"chunk.sql": b"old\n", "node.sql": boundary})
+                    self.assertEqual(read_dump(dumps / "node.sql"), boundary)
+                    prior = {path.name: path.read_bytes() for path in dumps.iterdir()}
+                    for data, message in (
+                        (too_much, "dump exceeds 8 decompressed bytes"),
+                        (long_line, "dump line exceeds 4 decompressed bytes"),
+                    ):
+                        with self.assertRaisesRegex(ValueError, message):
+                            encode(data, mode)
+                        with self.assertRaisesRegex(ValueError, rf"^node\.sql: {message}$"):
+                            _replace(dumps, tables, {"chunk.sql": b"new\n", "node.sql": data})
+                        self.assertEqual({path.name: path.read_bytes() for path in dumps.iterdir()}, prior)
+                        self.assertFalse(_journal_dir(dumps).exists())
+                    with patch("kagkit.adapters.codec.compression.encode", side_effect=[packed, oversized_staged]):
+                        with self.assertRaisesRegex(ValueError, r"^node\.sql: dump exceeds 8 decompressed bytes$"):
+                            _replace(dumps, tables, {"chunk.sql": boundary, "node.sql": boundary})
+                    self.assertEqual({path.name: path.read_bytes() for path in dumps.iterdir()}, prior)
+                    self.assertFalse(_journal_dir(dumps).exists())
+
     def test_merge_refuses_an_oversized_git_blob_before_reading_it(self) -> None:
         stream = io.BytesIO(b"a blob 65\n")
         with patch("kagkit.adapters.git_merge.MAX_DUMP_BYTES", 64):

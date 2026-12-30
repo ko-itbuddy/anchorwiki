@@ -16,5 +16,6 @@ anchorwiki:
       if ! git merge-base HEAD FETCH_HEAD >/dev/null && [ "$(git rev-parse --is-shallow-repository)" = true ]; then
         git fetch -q --unshallow origin "refs/heads/@MAIN@"
       fi
-      git -c user.name=anchorwiki -c user.email=anchorwiki@example.invalid merge --no-edit FETCH_HEAD
+      anchorwiki_base=$(git rev-parse --verify FETCH_HEAD)
+      git -c user.name=anchorwiki -c user.email=anchorwiki@example.invalid merge --no-edit "$anchorwiki_base"
       @CHECK@

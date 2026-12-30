@@ -60,7 +60,16 @@ def dump_options(kb_dir: Path) -> tuple[str, bool]:
     return mode, passages
 
 
-def encode(data: bytes, mode: str) -> bytes:
+def encode(data: bytes, mode: str, *, label: str = "dump") -> bytes:
+    if len(data) > MAX_DUMP_BYTES:
+        raise ValueError(f"{label}: dump exceeds {MAX_DUMP_BYTES} decompressed bytes")
+    start = 0
+    while start < len(data):
+        newline = data.find(b"\n", start)
+        end = len(data) if newline < 0 else newline + 1
+        if end - start > MAX_LINE_BYTES:
+            raise ValueError(f"{label}: dump line exceeds {MAX_LINE_BYTES} decompressed bytes")
+        start = end
     if mode == "gzip":
         packed = gzip.compress(data, compresslevel=6, mtime=0)
         return packed[:9] + b"\xff" + packed[10:]
@@ -128,9 +137,9 @@ def read_dump(path: Path, cap: int = MAX_DUMP_BYTES) -> bytes:
         return b"".join(_lines(source, path.name, cap))
 
 
-def dump_lines(path: Path) -> Iterator[bytes]:
+def dump_lines(path: Path, *, label: str | None = None) -> Iterator[bytes]:
     with open_dump(path) as source:
-        yield from _lines(source, path.name, MAX_DUMP_BYTES)
+        yield from _lines(source, label or path.name, MAX_DUMP_BYTES)
 
 
 def disk_representation(path: Path) -> str:

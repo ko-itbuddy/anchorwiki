@@ -7,4 +7,4 @@ echo "@SHA256@  $work/anchorwiki.tar.gz" | sha256sum -c -
 mkdir "$work/uv" "$work/anchorwiki"
 tar -xzf "$work/uv.tar.gz" -C "$work/uv" --strip-components=1
 tar -xzf "$work/anchorwiki.tar.gz" -C "$work/anchorwiki" --strip-components=1
-@LIGHT@"$work/uv/uv" run --python 3.14 --project "$work/anchorwiki" --frozen --no-dev --no-config "$work/anchorwiki/scripts/check.py" --as-merged --kb "@KB@"@ADDED@
+@LIGHT@ANCHORWIKI_BASE_REF="${anchorwiki_base:-}" "$work/uv/uv" run --python 3.14 --project "$work/anchorwiki" --frozen --no-dev --no-config "$work/anchorwiki/scripts/check.py" --as-merged --kb "@KB@"@ADDED@
