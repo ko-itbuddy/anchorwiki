@@ -57,8 +57,11 @@ class KeptCopies:
         except (OSError, sqlite3.Error):
             left.append(EXCERPTS)
         assets = (RobloxAssetCache(self.base), UnityAssetCache(self.base))
-        if sum(cache.purge() for cache in assets if cache.folder.is_dir()):
+        results = [cache.clear() for cache in assets]
+        if any(removed for removed, _ in results):
             done.append(ASSETS)
+        if not all(ok for _, ok in results):
+            left.append(ASSETS)
         if not remove_left():
             left.append(PASSING)
         if not left and not building:

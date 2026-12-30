@@ -18,6 +18,8 @@ from kagkit.adapters.cache._paths import private_folder
 from kagkit.adapters.cache.view_cache import _owned_views
 from kagkit.adapters.system.any_link import is_link
 from kagkit.adapters.system.change_time import changed_ns
+from kagkit.adapters.system.kind import system_name
+from kagkit.adapters.system.owner import belongs_to_me, files_have_owners
 from kagkit.adapters.vcs.git_env import run_git
 from kagkit.domain.checks import LOCAL_DOCUMENTS, reviewed_chunk_ids
 from kagkit.domain.model import Rows
@@ -25,7 +27,6 @@ from kagkit.domain.personal_data import document_of
 from kagkit.domain.pieces import Piece
 from kagkit.domain.signs import is_hex
 
-MIN_CACHED_DOCUMENT_BYTES = 16 * 1024
 _FORMAT = 1
 _LIMIT = 32 * 1024 * 1024
 _CACHE_BYTES = 64 * 1024 * 1024
@@ -78,26 +79,66 @@ def _plain_blobs(root: Path, blobs: dict[str, str]) -> dict[str, str]:
     return blobs
 
 
-def _document_entries(folder: Path) -> Iterator[tuple[Path, os.stat_result]]:
+def _ready_folder(folder: Path, *, create: bool = False) -> Path | None:
+    path = folder.absolute()
+    if system_name() == "Darwin" and path.anchor == "/" and path.parts[1:2] in {("var",), ("tmp",), ("etc",)}:
+        if Path("/", path.parts[1]).lstat().st_uid == 0:
+            path = Path("/private", *path.parts[1:])
+    if any(is_link(part) for part in (path, *path.parents)):
+        return None
+    rows = path.parent
+    if rows.name == ".rows" and rows.exists() and not private_folder(rows):
+        return None
+    if create:
+        path.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if path.is_dir() and private_folder(path) and (rows.name != ".rows" or private_folder(rows)):
+        return path
+    return None
+
+
+def _document_entries(folder: Path, dir_fd: int | None = None) -> Iterator[tuple[Path, os.stat_result]]:
     with suppress(OSError):
-        if is_link(folder):
+        if dir_fd is None and is_link(folder):
             return
-        for path in folder.iterdir():
-            if is_hex(path.name, 64, 64):
+        for name in os.listdir(folder if dir_fd is None else dir_fd):
+            if is_hex(name, 64, 64):
+                path = folder / name
                 with suppress(FileNotFoundError):
-                    info = path.lstat()
+                    info = path.lstat() if dir_fd is None else os.stat(name, dir_fd=dir_fd, follow_symlinks=False)
                     if stat.S_ISREG(info.st_mode):
                         yield path, info
 
 
 def _evict_documents(folder: Path) -> None:
-    entries = list(_document_entries(folder))
+    with suppress(OSError):
+        ready = _ready_folder(folder)
+        if ready is None:
+            return
+        if not (hasattr(os, "O_DIRECTORY") and os.unlink in os.supports_dir_fd):
+            _evict_entries(ready)
+            return
+        dir_fd = os.open(ready, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0))
+        try:
+            opened, expected = os.fstat(dir_fd), ready.lstat()
+            if (opened.st_dev, opened.st_ino) != (expected.st_dev, expected.st_ino):
+                return
+            if not files_have_owners() or belongs_to_me(opened, 0o022):
+                _evict_entries(ready, dir_fd)
+        finally:
+            os.close(dir_fd)
+
+
+def _evict_entries(folder: Path, dir_fd: int | None = None) -> None:
+    entries = list(_document_entries(folder, dir_fd))
     size = sum(info.st_size for _, info in entries)
     if size <= _CACHE_BYTES:
         return
     for path, info in sorted(entries, key=lambda entry: entry[1].st_mtime_ns):
         with suppress(FileNotFoundError):
-            path.unlink()
+            if dir_fd is None:
+                path.unlink()
+            else:
+                os.unlink(path.name, dir_fd=dir_fd)
         size -= info.st_size
         if size <= _CACHE_BYTES:
             break
@@ -184,16 +225,18 @@ class DocumentCache:
         return {}
 
     def pieces(self, key: str, version: str, source: str, file: str, pieces: list[Piece] | None = None) -> list[Piece] | None:
-        name = hashlib.sha256((self._policy + key).encode("utf-8", "surrogatepass")).hexdigest()
-        path = self._folder / name
         try:
+            folder = _ready_folder(self._folder, create=pieces is not None)
+            if folder is None:
+                return None
+            name = hashlib.sha256((self._policy + key).encode("utf-8", "surrogatepass")).hexdigest()
+            path = folder / name
             if pieces is None:
                 return _read_pieces(path, version, source, file)
             payload = json.dumps(pieces, ensure_ascii=True).encode("ascii")
             if len(payload) > _LIMIT:
                 return None
-            self._folder.mkdir(mode=0o700, parents=True, exist_ok=True)
-            with tempfile.NamedTemporaryFile(dir=self._folder, delete=False) as out:
+            with tempfile.NamedTemporaryFile(dir=folder, delete=False) as out:
                 pending = Path(out.name)
                 try:
                     out.write(json.dumps([_FORMAT, version, hashlib.sha256(payload).hexdigest()]).encode("ascii") + b"\n")
@@ -202,7 +245,7 @@ class DocumentCache:
                     pending.replace(path)
                 finally:
                     pending.unlink(missing_ok=True)
-            _evict_documents(self._folder)
+            _evict_documents(folder)
         except (OSError, ValueError, RecursionError):
             pass  # an unavailable cache has no effect on the source
         return None

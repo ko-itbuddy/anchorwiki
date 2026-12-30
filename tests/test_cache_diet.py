@@ -9,12 +9,13 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from collections.abc import Iterator
-from contextlib import contextmanager
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager, redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from kagkit.adapters.cache.kept_copies import KeptCopies
+from kagkit.adapters.cache import view_cache
+from kagkit.adapters.cache.kept_copies import ASSETS, KeptCopies
 from kagkit.adapters.cache.roblox_asset_cache import RobloxAssetCache
 from kagkit.adapters.cache.unity_asset_cache import UnityAssetCache
 from kagkit.adapters.cache.view_cache import FolderViewCache
@@ -28,9 +29,11 @@ from kagkit.adapters.evidence.paper_adapter import PaperEvidenceAdapter
 from kagkit.adapters.evidence.web_adapter import WebEvidenceAdapter
 from kagkit.adapters.route_map.commit_tree import CommitSourceTree
 from kagkit.adapters.route_map.source_tree import LocalSourceTree
+from kagkit.adapters.system.owner import files_have_owners
 from kagkit.adapters.vcs.git_vcs import GitVersionControl
 from kagkit.domain.model import Locator, Source
 from kagkit.domain.pieces import Piece
+from scripts.cache import main as cache_main
 
 ROOT = Path(__file__).resolve().parents[1]
 ASSET = ("model", "Assets/model.asset", "local", "stamp")
@@ -124,6 +127,40 @@ class CacheDietTest(unittest.TestCase):
             cache.get.assert_called_once()
             cache.put.assert_called_once()
 
+    def test_lazy_prune_operations_start_and_share_reading(self) -> None:
+        from kagkit.adapters.cache.lazy_cache import LazySourceCache
+
+        for first in ("last_pruned", "prune", "mark_pruned"):
+            with self.subTest(first=first):
+                events: list[str] = []
+
+                @contextmanager
+                def reading() -> Iterator[None]:
+                    events.append("enter")
+                    yield
+                    events.append("exit")
+
+                storage = Mock()
+                storage.reading.side_effect = reading
+                storage.last_pruned.return_value = "stamp"
+                storage.prune.return_value = 2
+                cache = LazySourceCache(Mock(return_value=storage))
+                servable = Mock()
+                operations: dict[str, tuple[Callable[[], object], object]] = {
+                    "last_pruned": (cache.last_pruned, "stamp"),
+                    "prune": (lambda: cache.prune(servable), 2),
+                    "mark_pruned": (lambda: cache.mark_pruned("stamp"), None),
+                }
+                with cache.reading():
+                    for name in (first, *(name for name in operations if name != first)):
+                        method, expected = operations[name]
+                        self.assertEqual(method(), expected)
+                        self.assertEqual(events, ["enter"])
+                storage.last_pruned.assert_called_once_with()
+                storage.prune.assert_called_once_with(servable)
+                storage.mark_pruned.assert_called_once_with("stamp")
+                self.assertEqual(events, ["enter", "exit"])
+
     def test_commit_assets_bypass_small_unity_and_pointers(self) -> None:
         vcs = Mock(spec=GitVersionControl)
         roblox = Mock(spec=RobloxAssetCache)
@@ -193,6 +230,121 @@ class CacheDietTest(unittest.TestCase):
         assert rows is not None
         rows.mkdir(mode=0o700)
         return rows / "documents"
+
+    def _asset_purge_cli(self, base: Path) -> tuple[int, str, str]:
+        output, errors = io.StringIO(), io.StringIO()
+        with patch.dict(os.environ, {"KAG_CACHE_DIR": str(base)}), redirect_stdout(output), redirect_stderr(errors):
+            code = cache_main(["purge", "--kb", str(self.root / "wiki")])
+        return code, output.getvalue(), errors.getvalue()
+
+    def test_asset_clear_reports_linked_lock(self) -> None:
+        base = self.root / "cache"
+        caches = (RobloxAssetCache(base), UnityAssetCache(base))
+        for cache in caches:
+            cache.put(ASSET, "example")
+        lock = base / "roblox-assets.lock"
+        lock.unlink()
+        outside = self.root / "outside"
+        outside.write_text("keep", encoding="utf-8")
+        try:
+            lock.symlink_to(outside)
+        except (NotImplementedError, OSError):
+            self.skipTest("symbolic links are unavailable")
+        for cache in caches:
+            self.assertEqual(cache.clear(), (0, False))
+        kept = KeptCopies(base, self.root / "wiki")
+        with patch("kagkit.adapters.cache.kept_copies.remove_left", return_value=True):
+            self.assertEqual(kept.clear("stamp"), ([], [ASSETS]))
+        self.assertFalse(kept.cleared_for("stamp"))
+        code, _, errors = self._asset_purge_cli(base)
+        self.assertEqual(code, 1)
+        self.assertIn("FAIL cache purge removed=0", errors)
+        self.assertIn(ASSETS, errors)
+        self.assertEqual(outside.read_text(encoding="utf-8"), "keep")
+        self.assertTrue(lock.is_symlink())
+        for cache in caches:
+            self.assertEqual(cache.get(ASSET), "example")
+
+    def test_asset_clear_reports_partial_unlink_failure(self) -> None:
+        base = self.root / "cache"
+        caches = (RobloxAssetCache(base), UnityAssetCache(base))
+        blocked = set()
+        for cache in caches:
+            cache.put(ASSET, "example")
+            blocked.add(next(cache.folder.glob("*.z")))
+        real_unlink = Path.unlink
+
+        def refuse(path: Path, missing_ok: bool = False) -> None:
+            if path in blocked:
+                raise PermissionError(path)
+            real_unlink(path, missing_ok=missing_ok)
+
+        with patch.object(Path, "unlink", refuse):
+            for cache in caches:
+                (cache.folder / "abc").write_bytes(b"old")
+                self.assertEqual(cache.clear(), (1, False))
+                (cache.folder / "abc").write_bytes(b"old")
+            kept = KeptCopies(base, self.root / "wiki")
+            with patch("kagkit.adapters.cache.kept_copies.remove_left", return_value=True):
+                self.assertEqual(kept.clear("stamp"), ([ASSETS], [ASSETS]))
+            self.assertFalse(kept.cleared_for("stamp"))
+            for cache in caches:
+                (cache.folder / "abc").write_bytes(b"old")
+            code, _, errors = self._asset_purge_cli(base)
+            self.assertEqual(code, 1)
+            self.assertIn("FAIL cache purge removed=2", errors)
+            self.assertIn(ASSETS, errors)
+        for cache in caches:
+            self.assertEqual(cache.get(ASSET), "example")
+            self.assertFalse((cache.folder / "abc").exists())
+
+    def test_asset_clear_succeeds_for_empty_and_missing_folders(self) -> None:
+        for exists in (False, True):
+            with self.subTest(exists=exists):
+                base = self.root / str(exists)
+                for cache in (RobloxAssetCache(base), UnityAssetCache(base)):
+                    if exists:
+                        base.mkdir(mode=0o700, exist_ok=True)
+                        cache.folder.mkdir(mode=0o700)
+                    self.assertEqual(cache.clear(), (0, True))
+                kept = KeptCopies(base, self.root / "wiki")
+                with patch("kagkit.adapters.cache.kept_copies.remove_left", return_value=True):
+                    self.assertEqual(kept.clear("stamp"), ([], []))
+                self.assertTrue(kept.cleared_for("stamp"))
+                code, output, errors = self._asset_purge_cli(base)
+                self.assertEqual((code, errors), (0, ""))
+                self.assertIn("ok cache purge removed=0", output)
+
+    @unittest.skipUnless(files_have_owners(), "file ownership and POSIX modes are required")
+    def test_document_refuses_group_writable_folders(self) -> None:
+        direct = self.root / "documents"
+        direct.mkdir()
+        direct.chmod(0o775)
+        rows = self.root / ".rows"
+        nested = rows / "documents"
+        nested.mkdir(parents=True, mode=0o700)
+        rows.chmod(0o775)
+        self._assert_document_refused(direct, direct)
+        self._assert_document_refused(nested, nested)
+
+    def test_document_refuses_linked_rows_parent(self) -> None:
+        external = self.root / "external" / "documents"
+        external.mkdir(parents=True, mode=0o700)
+        rows = self.root / ".rows"
+        try:
+            rows.symlink_to(external.parent, target_is_directory=True)
+        except (NotImplementedError, OSError):
+            self.skipTest("symbolic links are unavailable")
+        self._assert_document_refused(rows / "documents", external)
+
+    def _assert_document_refused(self, access: Path, actual: Path) -> None:
+        item = actual / ("a" * 64)
+        item.write_bytes(b"example")
+        with patch.object(document_cache, "_CACHE_BYTES", 0):
+            document_cache._evict_documents(access)
+        self.assertEqual(item.read_bytes(), b"example")
+        DocumentCache(access, "policy").pieces("new", "one", "docs", "note.md", [PIECE])
+        self.assertEqual(list(actual.iterdir()), [item])
 
     def test_document_mtime_budget_and_owned_cache_maintenance(self) -> None:
         base = self.root / "cache"
@@ -279,3 +431,33 @@ class CacheDietTest(unittest.TestCase):
                     else:
                         continue
                     self.assertFalse(any(name == forbidden or name.startswith(forbidden + ".") for name in names))
+
+    def test_view_overwrite_recovers_from_copy_and_publish_failures(self) -> None:
+        work = self.root / "work"
+        work.mkdir()
+        wiki = self.root / "wiki"
+        wiki.mkdir()
+        source = work / "answer"
+        cache = FolderViewCache(self.root / "cache" / "views", wiki, work)
+        target = cache.kept / "key"
+        source.write_text("original", encoding="utf-8")
+        cache.keep("key", {"version": "original"}, {"ready": True})
+        real_replace = os.replace
+
+        def refuse_publish(src: Path, dst: Path) -> None:
+            if dst == target and src.name.startswith("new-"):
+                raise OSError("publish failed")
+            real_replace(src, dst)
+
+        for failure in (
+            patch.object(view_cache, "_copy_with_sha256", side_effect=OSError("copy failed")),
+            patch.object(os, "replace", refuse_publish),
+        ):
+            source.unlink()
+            source.write_text("replacement", encoding="utf-8")
+            with failure:
+                cache.keep("key", {"version": "replacement"})
+            self.assertEqual(cache.restore("key", lambda _: True), {"version": "original"})
+            self.assertEqual(source.read_text(encoding="utf-8"), "original")
+            self.assertEqual(cache.last(), {"ready": True})
+            self.assertEqual(list(cache.kept.glob("new-*")) + list(cache.kept.glob("old-*")), [])

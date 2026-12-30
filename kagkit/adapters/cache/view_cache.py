@@ -63,6 +63,25 @@ def _copy_with_sha256(src: Path, dst: Path) -> str:
     return digest.hexdigest()
 
 
+def _replace_view(fresh: Path, target: Path, parent: Path) -> None:
+    backup = None
+    try:
+        if os.path.lexists(target):
+            backup = Path(tempfile.mkdtemp(prefix="old-", dir=parent))
+            backup.rmdir()
+            os.replace(target, backup)
+        try:
+            os.replace(fresh, target)
+        except BaseException:
+            if backup is not None and not os.path.lexists(target):
+                os.replace(backup, target)
+                backup = None
+            raise
+    finally:
+        if backup is not None:
+            shutil.rmtree(backup, ignore_errors=True)
+
+
 def _last_write(folder: Path) -> float:
     """0.0 for a folder that is not there or holds nothing."""
     last = 0.0
@@ -187,7 +206,7 @@ class FolderViewCache:
 
     def last(self) -> dict[str, Any] | None:
         try:
-            folders = [f for f in self.kept.iterdir() if f.is_dir() and not f.name.startswith(("new-", "."))]
+            folders = [f for f in self.kept.iterdir() if f.is_dir() and not f.name.startswith(("new-", "old-", "."))]
             newest = max(folders, key=lambda f: f.stat().st_mtime_ns, default=None)
             if newest is None or self._note(newest) is None:  # as `restore` does: only from folders that are this user's own
                 return None
@@ -237,8 +256,7 @@ class FolderViewCache:
             (fresh / _META).write_text(note, encoding="utf-8")
             if proof is not None:
                 (fresh / _PROOF).write_text(json.dumps(proof, ensure_ascii=False), encoding="utf-8")
-            shutil.rmtree(self.kept / key, ignore_errors=True)
-            os.replace(fresh, self.kept / key)
+            _replace_view(fresh, self.kept / key, self.kept)
             self._touch()
             self._tidy(key)
         except (OSError, ValueError, TypeError):
@@ -317,8 +335,8 @@ class FolderViewCache:
         for old in self.kept.iterdir():
             if not old.is_dir() or old.name.partition("-")[0] == key.partition("-")[0] or old.name.startswith("."):
                 continue
-            # A young `new-*` may belong to a command that still runs.
-            if not old.name.startswith("new-") or self._now() - old.stat().st_mtime > _ABANDONED_SECONDS:
+            # Young staging and backup folders may belong to a command that still runs.
+            if not old.name.startswith(("new-", "old-")) or self._now() - old.stat().st_mtime > _ABANDONED_SECONDS:
                 shutil.rmtree(old, ignore_errors=True)
         for other in self.base.iterdir():
             note = other / _KB

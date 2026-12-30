@@ -116,22 +116,34 @@ class RobloxAssetCache:
                     size += info.st_size
         return {"entries": count, "bytes": size}
 
-    def purge(self) -> int:
-        removed = 0
+    def clear(self) -> tuple[int, bool]:
         lock = self.root / "roblox-assets.lock"
-        with suppress(OSError):
+        removed, ok = 0, True
+        try:
+            if not os.path.lexists(self.folder) and not any(is_link(path) for path in (self.root, *self.root.parents)):
+                return 0, True
             if not self._ready() or is_link(lock):
-                return 0
+                return 0, False
             with os.fdopen(os.open(lock, os.O_CREAT | os.O_RDWR | _SAFE_OPEN, 0o600), "r+b") as handle:
                 if not stat.S_ISREG(os.fstat(handle.fileno()).st_mode):
-                    return 0
+                    return 0, False
                 take_lock(handle)
-                if self._ready():
-                    for name, _ in self._entries():
-                        with suppress(FileNotFoundError):
-                            (self.folder / name).unlink()
-                            removed += 1
-        return removed
+                if not self._ready():
+                    return 0, False
+                for name, _ in self._entries():
+                    try:
+                        (self.folder / name).unlink()
+                        removed += 1
+                    except FileNotFoundError:
+                        pass
+                    except OSError:
+                        ok = False
+        except OSError:
+            return removed, False
+        return removed, ok
+
+    def purge(self) -> int:
+        return self.clear()[0]
 
     def _write(self, file: Path, payload: bytes) -> None:
         fresh = None

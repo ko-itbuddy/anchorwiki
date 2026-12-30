@@ -58,10 +58,10 @@ class LazySourceCache:
         return self._opened().purge()
 
     def prune(self, is_servable: Any) -> int:
-        return self._opened().prune(is_servable)
+        return self._for_excerpt().prune(is_servable)
 
     def mark_pruned(self, stamp_iso: str) -> None:
-        self._opened().mark_pruned(stamp_iso)
+        self._for_excerpt().mark_pruned(stamp_iso)
 
     def last_pruned(self) -> str | None:
-        return self._opened().last_pruned()
+        return self._for_excerpt().last_pruned()
