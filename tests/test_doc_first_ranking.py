@@ -90,6 +90,7 @@ class DocFirstRankingTest(unittest.TestCase):
             ([doc, confirmed_doc], [], ["confirmed_doc", "doc"]),
             ([code, plain_doc], [], ["code", "plain_doc"]),
             ([doc, policy], [beside_chunk], ["policy", "beside", "doc"]),
+            ([doc, code, policy], [chunk, beside_chunk], ["policy", "beside", "doc", "passage", "code"]),
         ):
             with self.subTest(expected=expected):
                 packet = build_answer_packet(

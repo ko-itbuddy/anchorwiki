@@ -563,15 +563,19 @@ def _order_facts(
             ordered.extend(bucket)
             continue
         units: list[tuple[int, list[CitedFact]]] = []
+        row_items: list[CitedFact] | None = None
         for fact in bucket:
             if fact.node_type == "chunk" and fact.id not in document_first:
-                if units:
-                    units[-1][1].append(fact)
+                if row_items is not None:
+                    row_items.append(fact)
                 else:
                     units.append((1, [fact]))
             else:
                 priority = 1 if is_document(fact) else 2 if _unconfirmed_code(fact, adapter_by_kind) else 0
-                units.append((priority, [fact]))
+                items = [fact]
+                units.append((priority, items))
+                if fact.node_type != "chunk":
+                    row_items = items
         units.sort(key=lambda item: item[0])
         for _, items in units:
             ordered.extend(items)
