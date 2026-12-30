@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from contextlib import closing
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from kagkit.adapters.store.living import LivingDatabase
 from kagkit.adapters.store.local_text import COLUMN, TABLE
@@ -13,13 +14,22 @@ from kagkit.domain.faults import RowsRefused
 from kagkit.domain.links import without_links
 from kagkit.domain.model import TABLE_ORDER, Rows, row_pk_tuple
 from kagkit.domain.pack_schema import Pack
+from kagkit.ports.protocols import DumpCodec
+
+if TYPE_CHECKING:
+    from kagkit.adapters.codec.document_cache import DocumentCache
 
 
 class RowsFirst:
     """`folder` gives the place of the living database, None where nothing may be kept."""
 
-    def __init__(self, folder: Callable[[], Path | None], pack: Pack) -> None:
+    def __init__(
+        self, folder: Callable[[], Path | None], pack: Pack, *,
+        document_cache: DocumentCache | None = None,
+        restore_documents: Callable[[DumpCodec, str], list[str]] | None = None,
+    ) -> None:
         self._folder, self.pack = folder, pack
+        self.document_cache, self.restore_documents = document_cache, restore_documents
         self._memory: LivingDatabase | None = None
         self._disk: tuple[Path, LivingDatabase] | None = None
 

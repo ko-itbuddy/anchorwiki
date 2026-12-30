@@ -4,14 +4,17 @@
 anchorwiki:
   image: buildpack-deps:bookworm-scm@sha256:f72a59dae9cb6862c944362ab93ec2d99cda8d2b8dbbabfb4b0b8a2ae832ebae
   interruptible: true
+  resource_group: anchorwiki
   timeout: 30 minutes
   rules:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_TARGET_BRANCH_NAME == "@MAIN@"
-  variables:
-    GIT_DEPTH: "0"
+@GITLAB_DEPTH@
   script:
     - |
       set -eu
       git fetch -q origin "refs/heads/@MAIN@"
+      if ! git merge-base HEAD FETCH_HEAD >/dev/null && [ "$(git rev-parse --is-shallow-repository)" = true ]; then
+        git fetch -q --unshallow origin "refs/heads/@MAIN@"
+      fi
       git -c user.name=anchorwiki -c user.email=anchorwiki@example.invalid merge --no-edit FETCH_HEAD
       @CHECK@

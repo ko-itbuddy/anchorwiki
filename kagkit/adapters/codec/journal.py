@@ -110,7 +110,9 @@ def _blob(data: bytes) -> str:
 
 
 def _content_id(path: Path) -> str:
-    return _blob(path.read_bytes()) if path.is_file() else _NONE
+    from kagkit.adapters.codec.compression import read_dump
+
+    return _blob(read_dump(path)) if path.is_file() else _NONE
 
 
 def _ways_out(base: Path, journal: Path, entries: list[list[str]]) -> str:
@@ -264,13 +266,16 @@ def _replace(
     _refuse_places(base.resolve(), changed)
     has_deleted = any(table_of(str(name_of(name))) == _DELETED for name in changed)
     changed = {name: changed[name] for name in sorted(changed, key=lambda name: _move_order(name, changed[name], restores, has_deleted))}
+    from kagkit.adapters.codec.compression import dump_options, encode
+
+    mode, _ = dump_options(base.parent)
     after = {name: _NONE if data is None else _blob(data) for name, data in changed.items()}
     journal = _journal_dir(base.resolve())
     journal.mkdir(parents=True, exist_ok=(journal / _IDS).is_file())
     try:
         for name, data in changed.items():
             if data is not None:
-                _fsync_write(journal / staged_as(name), data)
+                _fsync_write(journal / staged_as(name), encode(data, mode))
         if check:  # sees the staged files; when it raises, none of them is taken
             try:
                 check(journal)

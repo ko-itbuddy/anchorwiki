@@ -74,10 +74,10 @@ def _filled(host: str, values: dict[str, str]) -> str:
     text = text.replace(line, "\n".join(margin + said for said in (_FORMS / "check.sh").read_text(encoding="utf-8").splitlines()))
     for name, value in values.items():
         text = text.replace(f"@{name}@", value)
-    return text
+    return text.replace("\n\n  script:", "\n  script:")
 
 
-def write_ci(host: str, kb_dir: Path, version: str, get: Get = _download) -> list[str]:
+def write_ci(host: str, kb_dir: Path, version: str, get: Get = _download, *, full: bool = False) -> list[str]:
     """Writes the file, and returns what to say. ValueError: nothing was written."""
     kb = kb_dir.resolve()
     top = _repository(kb)
@@ -86,10 +86,14 @@ def write_ci(host: str, kb_dir: Path, version: str, get: Get = _download) -> lis
         raise ValueError(f"{place} is there and is not from AnchorWiki: move it away first")
     main = _plain("the main branch", _main_branch(top))
     values = {"KB": _plain("the folder of the wiki", kb.relative_to(top).as_posix()), "MAIN": main,
-              "VERSION": _plain("the version", version), "SHA256": sha256_of_release(version, get), "ADDED": _added(place)}
+              "VERSION": _plain("the version", version), "SHA256": sha256_of_release(version, get), "ADDED": _added(place),
+              "LIGHT": "" if full else "ANCHORWIKI_LIGHT_CHECK=1 ", "DEPTH": "0" if full else "1",
+              "GITLAB_DEPTH": '  variables:\n    GIT_DEPTH: "0"' if full else ""}
     place.parent.mkdir(parents=True, exist_ok=True)
     place.write_text(_filled(host, values), encoding="utf-8", newline="\n")
     said = [f"ok init wrote {place}: it checks each request to merge with AnchorWiki {version}. Commit it"]
+    if full:
+        said.append("Full CI rebuilds the database. Allow about 17 to 24 minutes per run for a wiki of 50,000 items on a shared runner.")
     if host == "gitlab":
         said.append(_include(top))
     said.append(f"Now protect {main} on the server and require this check: docs/guide/start-a-team-kb.md, section 6")

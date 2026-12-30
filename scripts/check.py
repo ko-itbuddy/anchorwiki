@@ -372,12 +372,43 @@ def _say_not_looked_at(ctx: KBContext, may_be_unread: Collection[str]) -> bool:
     return not unknown
 
 
+def _light(kb: str) -> int:
+    from kagkit.adapters.codec.light_check import check_merged
+    from kagkit.adapters.program import version_in
+
+    try:
+        matched = check_merged(Path(kb), version_in(ROOT))
+    except (OSError, ValueError, RuntimeError) as exc:
+        print(f"FAIL light check: {one_line(mask_values(str(exc)))}")
+        return 1
+    if not matched:
+        print("WARN local check stamp is missing or does not match these dumps")
+    print("ok light check")
+    return 0
+
+
+def _stamp(kb: Path) -> int:
+    from kagkit.adapters.codec.compression import write_text_atomically
+    from kagkit.adapters.codec.light_check import STAMP, stamp_text
+    from kagkit.adapters.program import version_in
+
+    try:
+        write_text_atomically(kb / STAMP, stamp_text(kb, version_in(ROOT)))
+    except (OSError, ValueError, RuntimeError) as exc:
+        print(f"FAIL local check stamp: {one_line(mask_values(str(exc)))}")
+        return 1
+    print(f"ok local check stamp {kb / STAMP}")
+    return 0
+
+
 @closes_snapshots("check")
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Run KB verification checks C1-C23.")
     add_kb_option(parser, reads=True)
     parser.add_argument("--gate", choices=["merge"], help="also fail when an index is behind its source, or the SQL files are not whole")
     parser.add_argument("--as-merged", action="store_true", help="What a server runs on the result of a merge: --gate merge, with the search database made first")
+    parser.add_argument("--stamp", action="store_true", help="Write an advisory record after a successful full check")
+    parser.add_argument("--light", action="store_true", help="Check the merged files without rebuilding the search database")
     parser.add_argument("--may-be-unread", action="append", default=[], metavar="SOURCE",
                         help="With --as-merged: this source fails nothing when its original cannot be read here; its evidence is counted as not looked at")
     parser.add_argument("--offline", "--no-fetch", dest="offline", action="store_true", help="Check local dumps and index only without reading git sources")
@@ -387,14 +418,18 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.may_be_unread and not args.as_merged:
         parser.error("--may-be-unread belongs to --as-merged")
-    gate = "merge" if args.as_merged else args.gate
+    if args.stamp and (args.light or args.offline):
+        parser.error("--stamp requires a full check")
+    if not args.stamp and (args.light or (args.as_merged and os.environ.get("ANCHORWIKI_LIGHT_CHECK") == "1")):
+        return _light(args.kb)
+    gate = "merge" if args.as_merged or args.stamp else args.gate
     if args.offline and gate == "merge":
         parser.error("--offline cannot be used with --gate merge or --as-merged")
 
     try:
         if gate == "merge" and not files_are_whole(args.kb):
             return 1
-        ctx = load_kb_context(args.kb, sources="skip" if args.offline else "read", unreached={} if args.as_merged else None)
+        ctx = load_kb_context(args.kb, sources="skip" if args.offline else "read", unreached={} if args.as_merged or args.stamp else None)
     except FileNotFoundError:
         print(pack_valid(None).format())
         return 1
@@ -403,17 +438,21 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     try:
-        if args.as_merged and not _build(ctx):
+        if (args.as_merged or args.stamp) and not _build(ctx):
             return 1
         code = check_kb(
-            ctx, gate, {**ctx.unseen(), **ctx.unreached} if args.as_merged else None, offline=args.offline, may_be_unread=args.may_be_unread,
+            ctx, gate, {**ctx.unseen(), **ctx.unreached} if args.as_merged or args.stamp else None, offline=args.offline, may_be_unread=args.may_be_unread,
             baseline_path=args.baseline, save_baseline_path=args.save_baseline, show_hygiene=args.hygiene,
         )
     except ValueError as exc:
         print(as_commands_for(ROOT, f"FAIL C2_dump_format {one_line(mask_values(str(exc).replace('<dir>', quoted(str(ctx.kb_dir)))))}"))
         return 1
+    if (args.as_merged or args.stamp) and not _say_not_looked_at(ctx, args.may_be_unread):
+        return 1
+    if args.stamp and not code:
+        return _stamp(ctx.kb_dir)
     if args.as_merged:
-        return code if _say_not_looked_at(ctx, args.may_be_unread) else 1
+        return code
     if args.offline:
         print("WARN push check: skipped (--offline)")
     elif said := missing_push_check(ctx.kb_dir):

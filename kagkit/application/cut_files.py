@@ -7,8 +7,9 @@ import json
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from functools import cached_property
-from typing import Any
+from typing import Any, Protocol
 
+from kagkit.domain.checks import LOCAL_DOCUMENTS
 from kagkit.domain.chunking import (
     Defined,
     RawChunk,
@@ -42,6 +43,12 @@ from kagkit.ports.protocols import CodeEvidence, EvidenceAdapter, VersionControl
 
 # Which part of a chunk's locator names its file; the chunks of other kinds name an act or a page.
 NAMES_FILE = {"code": "path", "doc": "doc_id", "doc_lines": "doc_id", LESSONS: "doc_id", "design": "file"}
+
+
+class PieceCache(Protocol):
+    def pieces(self, key: str, digest: str, pieces: list[Piece] | None = None) -> list[Piece] | None: ...
+
+    def now(self) -> float: ...
 
 
 @dataclass
@@ -87,6 +94,7 @@ class StoredPieces:
     rows: Rows
     settings: Settings
     settled: Collection[str]  # sources that this program read before with this pack
+    cache: PieceCache | None = None
 
     @cached_property
     def _by_document(self) -> dict[tuple[str, str], list[Piece]]:
@@ -462,7 +470,7 @@ def cut_files(
         if is_annex_pointer(text):
             not_here[file] = annex_pointer_message(file)
             continue
-        _cut_file(cutting, stored, at, file, rule.strategy, text)
+        _cut_document(cutting, stored, at, file, rule.strategy, text)
     cutting.tell_closed(src.name, closed)
     if kind == LESSONS:
         not_here |= dict.fromkeys(_lessons_away(cutting, stored, src.name, files), FILE_GONE)
@@ -487,6 +495,23 @@ def _confirm_code(cutting: Cutting, at: SourceAt, files: Iterable[str]) -> None:
             continue  # named when it is its turn to be cut
     if code:
         cutting.told += at.definitions.confirm(at.src.name, code)
+
+
+def _cut_document(cutting: Cutting, stored: StoredPieces, at: SourceAt, file: str, strategy: str, text: str) -> None:
+    if stored.cache is None or at.kind not in LOCAL_DOCUMENTS or strategy == "code_symbols":
+        _cut_file(cutting, stored, at, file, strategy, text)
+        return
+    digest = hashlib.sha256(text.encode("utf-8", "surrogatepass")).hexdigest()
+    key = canonical_json([at.src.name, at.src.location, at.src.settings, file, strategy])
+    if (pieces := stored.cache.pieces(key, digest)) is not None:
+        cutting.pieces.extend(pieces)
+        return
+    start, before = stored.cache.now(), len(cutting.pieces)
+    before_problems = (len(cutting.errors), len(cutting.refused), len(cutting.unread), len(cutting.personal))
+    _cut_file(cutting, stored, at, file, strategy, text)
+    if before_problems == (len(cutting.errors), len(cutting.refused), len(cutting.unread), len(cutting.personal)):
+        stored.cache.pieces(key, digest, cutting.pieces[before:])
+    cutting.told.append(f"document {at.src.name!r}/{file}: cut in {stored.cache.now() - start:.3f}s")
 
 
 def _cut_file(cutting: Cutting, stored: StoredPieces, at: SourceAt, file: str, strategy: str, text: str) -> None:

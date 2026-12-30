@@ -87,6 +87,8 @@ def _git_in(kb_dir: Path, *args: str, given: bytes | None = None) -> bytes:
 
 def _held_in_commit(kb_dir: Path, commit: str, wanted: Callable[[str], bool] | None = None) -> Files:
     """The files of the wiki in a commit or a tree, and its kb.toml under that name."""
+    from kagkit.adapters.codec.compression import decode
+
     blobs: dict[str, bytes] = {}
     for entry in _git_in(kb_dir, "ls-tree", "-r", "-z", commit, "--", "dumps", "kb.toml").split(b"\0"):
         meta, tab, path = entry.partition(b"\t")
@@ -103,7 +105,8 @@ def _held_in_commit(kb_dir: Path, commit: str, wanted: Callable[[str], bool] | N
             raise ValueError(f"{place} is no plain file in the commit {commit[:12]}")
         blobs[place] = meta.split()[2]
     out = _git_in(kb_dir, "cat-file", "--batch", given=b"".join(blob + b"\n" for blob in blobs.values())) if blobs else b""
-    return {name_of(place.removeprefix("dumps/")) or place: content for place, content in zip(blobs, batch_contents(out, len(blobs)), strict=True)}
+    return {name_of(place.removeprefix("dumps/")) or place: decode(content, place)
+            for place, content in zip(blobs, batch_contents(out, len(blobs)), strict=True)}
 
 
 def _commit_in(kb_dir: Path, commit: str) -> Commit:

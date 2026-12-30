@@ -35,13 +35,14 @@ from kagkit.adapters.push_answers import AnswersOfThisUser, answers_file  # noqa
 from kagkit.adapters.system.kind import windows_paths  # noqa: E402
 from kagkit.adapters.vcs.public_remote import AnonymousQuestion  # noqa: E402
 from kagkit.adapters.vcs.push_hook import LINE, GitPushedTrees, GitPushHook, by_id, kbs_here, kbs_in_checkout, pushed_repository, shared_git_folder  # noqa: E402
-from kagkit.adapters.vcs.git_env import NotAccepted  # noqa: E402
+from kagkit.adapters.vcs.git_env import NotAccepted, run_git  # noqa: E402
 from kagkit.adapters.vcs.inside import in_same_repository  # noqa: E402
 from kagkit.adapters.vcs.trust import quoted, shown  # noqa: E402
 from kagkit.application.check_uc import copied_originals  # noqa: E402
 from kagkit.application.push_check_uc import came_later, copied_said, judge_push, passages_in_files, keep_hook, public_addresses, pushed_kbs, switched_off  # noqa: E402
 from kagkit.domain.model import UntrustedRepositoryError  # noqa: E402
 from kagkit.domain.peers import PUBLIC  # noqa: E402
+from kagkit.domain.signs import is_commit  # noqa: E402
 from kagkit.domain.redaction import mask_values  # noqa: E402
 from kagkit.domain.publicity import Address, Commands, address_of, unseen_text  # noqa: E402
 from kagkit.ports.push_check import NotSeen  # noqa: E402
@@ -54,6 +55,7 @@ for _stream in (sys.stdout, sys.stderr):
         _stream.reconfigure(encoding="utf-8", errors="replace")
 
 STOP, ONLY_A_PERSON = 3, 4  # the hook file lets a push go on, with a warning, when this program does not start at all
+_LOCAL_CHECK = "anchorwiki-local-check"
 _PROBLEMS = (OSError, ValueError, RuntimeError, UntrustedRepositoryError)
 
 
@@ -212,11 +214,84 @@ def _copied(kb: Path, folder: str) -> str:
     return mask_values(said)
 
 
+def _full_for_ref(top: Path, commit: str, folder: str) -> str | None:
+    from kagkit.adapters.codec.compression import write_text_atomically
+    from kagkit.adapters.codec.light_check import STAMP, stamp_text
+    from kagkit.adapters.program import version_in
+    from kagkit.adapters.vcs.auto_pull import _validate_in_temp_worktree
+    from scripts.check import main as check
+
+    kb = top / folder
+
+    def validate(tmp: Path) -> str | None:
+        if check(["--as-merged", "--stamp", "--kb", str(tmp)]):
+            return f"full check failed for {folder or '.'}"
+        stamp = (tmp / STAMP).read_text(encoding="utf-8")
+        if (kb / "kb.toml").is_file() and stamp == stamp_text(kb, version_in(ROOT)):
+            write_text_atomically(kb / STAMP, stamp)
+        return None
+
+    if _checked_out(top, commit, kb / STAMP):
+        return None if check(["--as-merged", "--stamp", "--kb", str(kb)]) == 0 else f"full check failed for {folder or '.'}"
+    return _validate_in_temp_worktree(top, kb, folder, commit, validate)
+
+
+def _checked_out(top: Path, commit: str, stamp: Path) -> bool:
+    head = run_git(top, ["rev-parse", "HEAD"])
+    if head.returncode or head.stdout.decode("ascii").strip() != commit:
+        return False
+    status = run_git(top, ["status", "--porcelain", "-z", "--untracked-files=all"])
+    own_stamp = b"?? " + stamp.relative_to(top).as_posix().encode("utf-8")
+    return status.returncode == 0 and all(entry == own_stamp for entry in status.stdout.split(b"\0") if entry)
+
+
+def _local_push_check(top: Path, lines: Sequence[str], trees: GitPushedTrees) -> str | None:
+    objects = {parts[1] for line in lines if len(parts := line.split()) == 4 and parts[1].strip("0")}
+    for obj in sorted(objects):
+        if not is_commit(obj):
+            return "invalid Git object in pre-push input"
+        kbs = trees.kbs([obj])
+        if not kbs:
+            continue
+        peeled = run_git(top, ["rev-parse", "--verify", f"{obj}^{{commit}}"], text=True)
+        commit = peeled.stdout.strip()
+        if peeled.returncode != 0 or not is_commit(commit):
+            return "the KB is being pushed as a tree without a commit"
+        for folder in sorted({kb.folder for kb in kbs}):
+            if problem := _full_for_ref(top, commit, folder):
+                return problem
+    return None
+
+
+def _switch_local(kb: Path, enable: bool) -> int:
+    from kagkit.adapters.codec.compression import write_text_atomically
+
+    hook = GitPushHook(kb, ROOT)
+    if hook.common is None:
+        raise ValueError("the knowledge base has no Git repository")
+    flag = hook.common / _LOCAL_CHECK
+    if enable:
+        hook.put()
+        if hook.state() != "there":
+            print(_foreign(kb), file=sys.stderr)
+            return 1
+        write_text_atomically(flag, "on\n")
+    else:
+        flag.unlink(missing_ok=True)
+    print(f"ok pre-push full KB check {'on' if enable else 'off'}")
+    return 0
+
+
 def _hook(pushed_to: str) -> int:
     if hasattr(sys.stdin, "reconfigure"):
         sys.stdin.reconfigure(encoding="utf-8", errors="replace")  # names of branches
     lines, top, answers = sys.stdin.read().splitlines(), pushed_repository(), AnswersOfThisUser()
-    repository, trees = str(shared_git_folder(top) or ""), GitPushedTrees(top)
+    common, trees = shared_git_folder(top), GitPushedTrees(top)
+    repository = str(common or "")
+    if common is not None and (common / _LOCAL_CHECK).is_file():
+        if problem := _local_push_check(top, lines, trees):
+            print(f"FAIL push check: {mask_values(problem)}", file=sys.stderr)
+            return STOP
 
     def kbs() -> dict[str, str]:
         try:
@@ -260,7 +335,7 @@ def _switch(off: bool, kb_dir: Path | None) -> int:
             return _not_agreed(answer)
         answers.set_off(off, hook.repository if hook else "", hook.kbs() if hook else ())
     if off:
-        if hook:
+        if hook and hook.common and not (hook.common / _LOCAL_CHECK).is_file():
             hook.take_out()
         print(f"ok push_check is off for {where}; to switch it on: {_line('--on', kb_dir) if kb_dir else as_commands_for(ROOT, 'uv run scripts/push_check.py --on --all')}")
         return 0
@@ -328,6 +403,8 @@ def main(argv: list[str] | None = None) -> int:
     what.add_argument("--off", action="store_true", help="switch the check off, for you on this computer")
     what.add_argument("--on", action="store_true", help="switch it on again, or put the hook in where it is missing")
     what.add_argument("--not-public", metavar="ADDRESS", help="answer for one repository")
+    what.add_argument("--local-check-on", action="store_true", help="run a full KB check before each push from this repository")
+    what.add_argument("--local-check-off", action="store_true", help="disable the full KB check before pushing from this repository")
     what.add_argument("--hook", nargs=2, metavar=("REMOTE", "ADDRESS"), help="git's own call")
     add_kb_option(parser, required=False, reads=True)
     parser.add_argument("--all", action="store_true", help="with --status, --off, --on: every KB on this computer")
@@ -346,6 +423,10 @@ def main(argv: list[str] | None = None) -> int:
         if kb_dir and not (kb_dir / "kb.toml").is_file():
             print(f"FAIL push_check {kb_dir} is no knowledge base", file=sys.stderr)
             return 1
+        if args.local_check_on or args.local_check_off:
+            if kb_dir is None:
+                parser.error("the local check is set for one repository")
+            return _switch_local(kb_dir, args.local_check_on)
         return _status(kb_dir) if args.status else _switch(args.off, kb_dir)
     except _PROBLEMS as exc:
         print(f"FAIL push_check {exc}", file=sys.stderr)

@@ -524,7 +524,30 @@ def make_first(cfg: KBConfig, kb_dir: Path, pack: Pack) -> RowsFirst | None:
     """Where the rows are held while commands work with them, and the rules of a write."""
     if cfg.store != "sqlite":
         return None
-    return RowsFirst((lambda: None) if cfg.cache == "null" else FolderViewCache(default_cache_dir() / "views", kb_dir, kb_dir).rows_folder, pack)
+    folder = (lambda: None) if cfg.cache == "null" else FolderViewCache(default_cache_dir() / "views", kb_dir, kb_dir).rows_folder
+    if cfg.store_doc_passages:
+        return RowsFirst(folder, pack)
+    from kagkit.adapters.codec.document_cache import DocumentCache
+    from kagkit.adapters.program import version_in
+    from kagkit.application.ingest_uc import ingest_sources
+    from kagkit.domain.checks import LOCAL_DOCUMENTS
+
+    def restore(codec: Any, dump_dir: str) -> list[str]:
+        with codec.look(dump_dir, "source") as view:
+            choices = [row for row in own_sources(view.find("source")) if is_read(row) and pack.adapter_of(str(row["kind"])) in LOCAL_DOCUMENTS]
+        if not choices:
+            return []
+        if questions := open_questions(kb_dir, _local_sources(kb_dir, choices)):
+            raise _refused(kb_dir, questions)
+        out = ingest_sources(
+            LocalFS(REPO_ROOT), codec, pack, make_vcs_by_kind(kb_dir), make_evidence_adapters(kb_dir),
+            kb_dir=str(kb_dir), dump_dir=dump_dir, source_filter=[str(row["name"]) for row in choices], only_if_changed=True,
+        )
+        return out.errors
+
+    cache = folder()
+    policy = f"{version_in(REPO_ROOT)}:{pack.raw_fingerprint}:{(kb_dir / 'kb.toml').read_text(encoding='utf-8')}"
+    return RowsFirst(folder, pack, document_cache=DocumentCache(cache / "documents", policy) if cache else None, restore_documents=restore)
 
 
 def make_kept_store(cfg: KBConfig, kb_dir: Path, codec: Any) -> Any:

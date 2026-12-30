@@ -8,16 +8,16 @@ from collections.abc import Collection, Mapping
 from dataclasses import dataclass, field, replace
 from typing import Any
 
-from kagkit.application.cut_files import NAMES_FILE, Cutting, StoredPieces, cut_files, cut_snapshots, rules_for
+from kagkit.application.cut_files import NAMES_FILE, Cutting, PieceCache, StoredPieces, cut_files, cut_snapshots, rules_for
 from kagkit.application.keep_anchors import keep_stored_anchors
 from kagkit.application.snapshot_uc import folders_away
 from kagkit.application.sources import chosen_sources, own_sources, resolve_source, source_place
+from kagkit.domain.checks import reviewed_chunk_ids as _reviewed_chunk_ids
 from kagkit.domain.model import Rows
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.personal_data import Settings, document_of
 from kagkit.domain.pieces import Piece, links_now, not_replaced, number_repeats, of_unread, same_cut, texts_gone
 from kagkit.domain.redaction import Refusal
-from kagkit.domain.row_hash import parse_row_key
 from kagkit.domain.source_state import is_read
 from kagkit.ports.protocols import DumpCodec, EvidenceAdapter, VersionControl, WorkspaceFS
 
@@ -37,16 +37,6 @@ class IngestOutcome:
     # (source, document, line, kind) of the personal data that keeps a document from being stored; its pieces stay
     personal: list[tuple[str, str, int, str]] = field(default_factory=list)
     told: tuple[str, ...] = ()  # code that was read without its language server, or that the server and the parser read differently
-
-
-def _reviewed_chunk_ids(rows: Rows) -> set[str]:
-    pinned = {str(cn["chunk_id"]) for cn in rows.table("chunk_node") if cn.get("confidence") == "confirmed"}
-    for table in ("evidence", "review"):
-        for row in rows.table(table):
-            name, parts = parse_row_key(str(row["row_key"]))
-            if name == "chunk_node":
-                pinned.add(str(parts[0]))
-    return pinned
 
 
 def cut_mark(rows: Rows, name: str, state: str) -> str:
@@ -146,6 +136,7 @@ def chunk_rows(
     go_on: bool = False,
     settled: Collection[str] = (),
     as_empty: Collection[str] = (),
+    document_cache: PieceCache | None = None,
 ) -> tuple[Rows, IngestOutcome]:
     """Chunk sources in memory. `only_if_changed` leaves rows alone unless the text moved.
 
@@ -175,7 +166,7 @@ def chunk_rows(
     emptied = {str(s["name"]) for s in sources if s["name"] in as_empty and s["name"] in nothing_there and not _is_closed(fs, s, kb_dir)}
     away = {name: sum(c["source"] == name for c in stored) for name in nothing_there if name not in emptied}
     there = [s for s in sources if s["name"] not in nothing_there]
-    known = StoredPieces(rows, fs.read_kb_config(kb_dir).personal if has_config else Settings(), settled)
+    known = StoredPieces(rows, fs.read_kb_config(kb_dir).personal if has_config else Settings(), settled, document_cache)
     cutting, of_text = _cut(fs, pack, vcs_by_kind, evidence_adapters, there, known, kb_dir)
     refused, unread, personal = tuple(cutting.refused), cutting.unread, cutting.personal
     if cutting.errors:
@@ -208,7 +199,7 @@ def chunk_rows(
         new_ids = {c["chunk_id"] for c in new}
         old = [c for c in stored if c["source"] in affected and (c["chunk_id"] in new_ids or c["chunk_id"] not in reviewed)]
         if same_cut(old, [c for c in new if c["source"] in affected]):
-            return rows, IngestOutcome(ok=True, chunks_written=0, errors=[], refused=refused, unread=unread, personal=personal)
+            return rows, IngestOutcome(ok=True, chunks_written=0, errors=[], refused=refused, unread=unread, personal=personal, told=tuple(cutting.told))
     made, held = _with_pieces(rows, new, affected, reviewed, cutting.moved)
     return made, IngestOutcome(
         ok=True, chunks_written=len(new), errors=[], refused=refused, unread=unread, without_text=tuple(without_text), away=away,
@@ -246,6 +237,7 @@ def ingest_sources(
             go_on=go_on,
             settled=settled,
             as_empty=as_empty,
+            document_cache=getattr(codec, "document_cache", None),
         )
         if not (outcome.ok and (outcome.chunks_written or outcome.refused or go_on or (outcome.personal and not only_if_changed))):
             return None, outcome

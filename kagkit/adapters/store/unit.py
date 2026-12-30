@@ -14,8 +14,10 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
-
+from kagkit.adapters.codec.compression import disk_representation, dump_options, read_dump, update_attributes
+from kagkit.adapters.codec.document_cache import local_passages
 from kagkit.adapters.codec.journal import _replace, with_ids
+from kagkit.adapters.codec.on_disk import files_in
 from kagkit.adapters.codec.sqldump import Beside, refuse_newer, side_rows
 from kagkit.adapters.codec.units import Ending, changing, checked, refuse_other
 from kagkit.adapters.codec.with_git import refuse_while_git_writes
@@ -30,7 +32,7 @@ from kagkit.adapters.store.opened import ask, numbered, told
 from kagkit.adapters.store.read_models import NOTE, VIEW
 from kagkit.adapters.store.refused import any_refused, refused_in
 from kagkit.adapters.store.rows import Writing
-from kagkit.adapters.store.stamps import Stamp, blob_of, kept, migrations, placed, staged, untouched
+from kagkit.adapters.store.stamps import DUMP_POLICY, Stamp, blob_of, kept, migrations, placed, staged, untouched
 from kagkit.adapters.store.stored import passages_beside
 from kagkit.adapters.store.stored_text import unquoted
 from kagkit.adapters.store.sync import apply, difference
@@ -215,6 +217,8 @@ class LivingChange(Ending, LivingUnit):
 
     def _keep(self, why: Why) -> tuple[Refusal, ...]:
         self._known, self._tidy = kept(self._conn), told(self._conn, SAME) == [WRITTEN]
+        self._storage, self._store_documents = dump_options(self._files.parent)
+        old_policy = told(self._conn, DUMP_POLICY)
         around, new = self._around()
         self._codec.look_at_new(around.rows, new)
         if not self._moves_are(self._known):  # a table of moved ids has come: the deletions follow it
@@ -251,10 +255,27 @@ class LivingChange(Ending, LivingUnit):
                 self._begin_again()
             except (sqlite3.Error, NotLiving):  # no room, or held for too long
                 return self._anew(self._others, why)
+        if self._way.dump_format == "sqldump-6":
+            files = self._repack(files)
         if files:
             self._write(files, bool(why.restored))
             self._codec.masked.update(masked)  # written, so no part of what is refused
+        elif not self._store_documents or old_policy not in ([None], [f"{self._storage}:True"]):
+            self._keep_local()
         return refused
+
+    def _repack(self, files: dict[str, bytes | None]) -> dict[str, bytes | None]:
+        mismatched = {path_of(name): read_dump(path) for name, path in files_in(self._files).items()
+                      if path_of(name) not in files and disk_representation(path) != self._storage}
+        return mismatched | files
+
+    def _keep_local(self) -> None:
+        unit, self._unit = self._unit, ExitStack()
+        with unit:
+            if not untouched(self._files, self._known, migrations(self._files)):
+                raise ChangedMeanwhile("the dumps changed while document passages were being cut")
+            self._way.say(self._db, self._known, WRITTEN, wrote=True)
+            put_sum(self._db.connection())
 
     def _begin_again(self) -> None:
         self._take_back()
@@ -284,7 +305,7 @@ class LivingChange(Ending, LivingUnit):
         """Whether the rules need no more than the changed rows and what is around them. They do where names move or a row comes back, for
         notes on a text that any evidence may cite, while rows are refused, until a line says that all rows have times, and after a change that no write of ours made."""
         others = why.moved or why.restored or why.deletions is not None or why.seen.differs or around.notes or self._codec.attaches
-        return not others and not self._refused and SINCE in around.times and self._tidy
+        return self._store_documents and not others and not self._refused and SINCE in around.times and self._tidy
 
     def _around(self) -> tuple[DumpState, Rows]:
         """The changed rows with their owners, evidence, reviews, former names and all that they refer to: as they are stored, and as they
@@ -378,6 +399,8 @@ class LivingChange(Ending, LivingUnit):
                 scope.add("deleted_row")
         else:
             full_rows, full_uids_map = rows_in(conn)
+            if not self._store_documents:
+                rows = full_rows
             target_tables = list(TABLE_ORDER)
             rows_dict = {t: full_rows.table(t) for t in TABLE_ORDER}
             uids_dict = {t: [full_uids_map[key_of(t, r)] for r in rows_dict[t]] for t in TABLE_ORDER}
@@ -395,7 +418,9 @@ class LivingChange(Ending, LivingUnit):
                 {**n, UID: tsid.to_text(note_number(n))}
                 for n in note_lines(noticed(dict(zip(note_cols, line)) for line in ask(conn, NOTE.select())))
             ]
-        times_out = times_in_order(conn) if scope is None or "row_time" in scope else ()
+        times_out: Sequence[Row] = times_in_order(conn) if scope is None or "row_time" in scope else ()
+        if not self._store_documents:
+            times_out = self._omit_documents(state, rows, rows_dict, uids_dict, times_out)
         deleted_lines = None if beside.gone is None else list(beside.gone)
         if scope is None:
             raw_emitted = sqldump6.encode_tables(rows_dict, uids_dict, times=times_out, notes=full_notes, deleted_lines=deleted_lines)
@@ -405,6 +430,21 @@ class LivingChange(Ending, LivingUnit):
         files6 = _layout_v6_files(raw_emitted, self._known, keep_deleted=beside.gone is None, scope=scope)
         # The times of rows go out with a change of something, never alone: as in the other format.
         return files6 if any(table_of(name_of(place) or "") != "row_time" for place in files6) else {}
+
+    def _omit_documents(
+        self, state: DumpState, rows: Rows, emitted: dict[str, list[Row]], uids: dict[str, list[int]], times: Iterable[Row],
+    ) -> tuple[Row, ...]:
+        pack = self._way.database.pack
+        adapters = {str(source["kind"]): pack.adapter_of(str(source["kind"])) for source in (*state.rows.table("source"), *rows.table("source"))}
+        local = local_passages(rows, adapters)
+        pairs = [(row, uid) for row, uid in zip(emitted["chunk"], uids["chunk"], strict=True) if row["chunk_id"] not in local]
+        emitted["chunk"] = [row for row, _ in pairs]
+        uids["chunk"] = [uid for _, uid in pairs]
+        no_longer_stored = local_passages(state.rows, adapters)
+        private = keys_of([*(row for row in rows.table("chunk") if row["chunk_id"] in local),
+                           *(row for row in state.rows.table("chunk") if row["chunk_id"] in no_longer_stored)])
+        private -= keys_of(emitted["chunk"])
+        return tuple(row for row in times if str(row["row_key"]).removeprefix("gone:") not in private)
 
     def _into_sqlite(self, state: DumpState, rows: Rows, beside: Beside, alone: bool) -> dict[str, bytes | None]:
         """Puts the rows into the open transaction and gives the files that say something else then, by their places; None: this one goes."""
@@ -484,9 +524,11 @@ class LivingChange(Ending, LivingUnit):
                 folder.mkdir(parents=True, exist_ok=True)
                 _replace(folder, self._codec.tables, files, look_again, {path_of(name): stamp.blob for name, stamp in known.items()}, restores=restores)
                 written = True
+                if way.dump_format == "sqldump-6":
+                    update_attributes(folder, self._storage)
                 now, others = placed(folder, stamps)
                 stay = {name: stamp for name, stamp in known.items() if files.get(path_of(name), b"") is not None}
-                way.say(db, {**stay, **now}, WRITTEN)
+                way.say(db, {**stay, **now}, WRITTEN, wrote=True)
                 put_sum(db.connection())
         except sqlite3.Error:
             if not written:
