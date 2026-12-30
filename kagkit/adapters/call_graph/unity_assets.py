@@ -187,7 +187,8 @@ def unity_diagnostics(repo: str, files: Mapping[str, str], inventory: Collection
             continue
         content, facts = _unpack(path, raw)
         if facts is not None:
-            references = [(item.guid, item.line) for item in (*facts.refs, *facts.scripts)]
+            references = [(item.guid, item.line) for item in facts.refs]
+            references.extend((script.guid, script.line) for script in facts.scripts)
         else:
             references = [(match[1].lower(), line) for line, row in enumerate(content.splitlines(), 1)
                           for match in _REFERENCE.finditer(row)]

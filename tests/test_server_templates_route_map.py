@@ -3,7 +3,7 @@
 from unittest import TestCase
 
 from kagkit.adapters.route_map.server_templates import ServerTemplateCallReader, ServerTemplateReader, template_unread_counts
-from kagkit.domain.route_map import MapConfig, RouteMap, show_path
+from kagkit.domain.route_map import MapConfig, show_path
 
 
 class ServerTemplateMapTest(TestCase):
@@ -27,7 +27,7 @@ class ServerTemplateMapTest(TestCase):
             ("GET", "/checkout", 8), ("GET", "/api/options", 9),
         })
         self.assertEqual([(gap.file, gap.line) for gap in read.gaps], [("views/cart.html", 2), ("views/cart.html", 3)])
-        self.assertEqual(template_unread_counts(RouteMap(gaps=read.gaps)), {"shop": 2})
+        self.assertEqual(template_unread_counts(read.gaps), {"shop": 2})
         facts = ServerTemplateCallReader().read("shop", files)
         self.assertEqual(facts[0].refs[0].target, ("views/parts/head.html", ""))
 

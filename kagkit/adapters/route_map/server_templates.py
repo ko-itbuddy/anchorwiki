@@ -6,13 +6,13 @@ import html
 import posixpath
 import re
 from collections import Counter
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from urllib.parse import urlsplit
 
 from kagkit.domain.code_facts import FileFacts, RefFact
 from kagkit.domain.code_map import is_test_file
-from kagkit.domain.route_map import SAME_ORIGIN, Call, Gap, MapConfig, RouteMap, address_segments
+from kagkit.domain.route_map import SAME_ORIGIN, Call, Gap, MapConfig, address_segments
 from kagkit.ports.lsp import Servers
 from kagkit.ports.route_map import ReadResult
 
@@ -255,5 +255,5 @@ class ServerTemplateCallReader:
         return facts
 
 
-def template_unread_counts(found: RouteMap) -> dict[str, int]:
-    return dict(Counter(g.repo for g in found.gaps if g.reason == UNREAD_TEMPLATE))
+def template_unread_counts(gaps: Iterable[Gap]) -> dict[str, int]:
+    return dict(Counter(g.repo for g in gaps if g.reason == UNREAD_TEMPLATE))

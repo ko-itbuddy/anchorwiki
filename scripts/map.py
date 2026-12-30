@@ -201,7 +201,7 @@ def as_data(found: RouteMap, commits: dict[str, str]) -> dict[str, object]:
             "sites": [{**asdict(h), "status": h.status} for h in found.health],
             "servers": [asdict(u) for u in found.servers],
             **({"programs": program_lines(found)} if found.programs else {}),
-            **({"server_template_links_not_read": unread} if (unread := template_unread_counts(found)) else {}),
+            **({"server_template_links_not_read": unread} if (unread := template_unread_counts(found.gaps)) else {}),
         },
     }
 
@@ -598,7 +598,7 @@ def program_lines(found: RouteMap) -> list[str]:
 
 def _template_notices(found: RouteMap) -> list[str]:
     return [one_line(f"{repo}: server template links not read: {n}")
-            for repo, n in sorted(template_unread_counts(found).items())]
+            for repo, n in sorted(template_unread_counts(found.gaps).items())]
 
 
 def _tell_run(done: DrawOutcome) -> None:

@@ -154,9 +154,10 @@ def _collect_body_locals_and_sites(
                             receiver = "this"
                         else:
                             receiver = raw_expr.rsplit(".", 1)[-1] if "." in raw_expr else raw_expr
+                        unity_loader = receiver in ("Resources", "SceneManager")
                         sites.append(
                             _CsSite(
-                                name=text(name_node).partition("<")[0],
+                                name=text(name_node).partition("<")[0] if unity_loader else text(name_node),
                                 row=name_node.start_point.row,
                                 column=name_node.start_point.column,
                                 line=first,
@@ -164,7 +165,7 @@ def _collect_body_locals_and_sites(
                                 caller=caller,
                                 owner=owner,
                                 receiver=receiver,
-                                argument=_literal_argument(node) if receiver in ("Resources", "SceneManager") else "",
+                                argument=_literal_argument(node) if unity_loader else "",
                             )
                         )
                 elif fn.type == "identifier":
@@ -287,11 +288,11 @@ class CSharpCallReader:
             if Path(path).suffix.lower() != ".cs":
                 continue
             try:
-                parsed = _parse_cs_file(path, source)
+                symbols = csharp_symbols(path, source)
             except ParseFailed as exc:
                 out.append(FileFacts(path=path, error=str(exc)))
                 continue
-            out.append(FileFacts(path=path, symbols=tuple(parsed.symbols), line_count=parsed.line_count))
+            out.append(FileFacts(path=path, symbols=symbols, line_count=source.count("\n") + 1))
         return out
 
     def read(self, source: str, files: dict[str, str], beside: frozenset[str] = frozenset()) -> list[FileFacts]:
@@ -312,6 +313,10 @@ class CSharpCallReader:
         )
         cs_methods = _build_unity_methods(parsed_files, cs_classes, class_index)
         return [*cs_facts, *build_unity_facts(files, cs_classes, cs_methods)]
+
+
+def csharp_symbols(path: str, source: str) -> tuple[SymbolFact, ...]:
+    return tuple(_parse_cs_file(path, source).symbols)
 
 
 def _parse_all_cs(cs_files: Mapping[str, str]) -> tuple[dict[str, _CsFile], dict[str, str]]:
