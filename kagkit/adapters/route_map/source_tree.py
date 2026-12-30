@@ -15,7 +15,7 @@ from kagkit.adapters.call_graph.roblox_assets import (
 from kagkit.adapters.system.any_link import is_link
 from kagkit.domain.code_files import SKIPPED_FOLDERS, is_test
 from kagkit.domain.key_files import named
-from kagkit.domain.roblox_project import HEADER_BYTES, annex_pointer, project_marker, vendor_path, wally_roots
+from kagkit.domain.roblox_project import HEADER_BYTES, annex_pointer, project_marker, vendor_path, vendor_script, wally_roots
 from kagkit.domain.route_map import Unread
 from kagkit.ports.route_map import SourceFiles, Wants
 
@@ -24,7 +24,7 @@ _ROBLOX_LANGUAGES = ASSET_LANGUAGES | {MANIFEST_LANGUAGE}
 
 
 def skip_reason(
-    rel: str, readers: tuple[Wants, ...], *, roblox: bool = True, indexed: Collection[str] = (),
+    rel: str, readers: tuple[Wants, ...], *, roblox: bool = True,
 ) -> tuple[str, str]:
     """(language, "") for a file to read, ("", reason code) for one to leave out."""
     *folders, _ = rel.split("/")
@@ -34,7 +34,7 @@ def skip_reason(
     ), None)
     if SKIPPED_FOLDERS.intersection(folders):
         return "", "excluded_directory"
-    if language in _ROBLOX_LANGUAGES | {"luau", "rojo"} and vendor_path(rel, indexed):
+    if language in _ROBLOX_LANGUAGES | {"luau", "rojo"} and vendor_path(rel):
         return "", "excluded_directory"
     if language is None:
         return "", "no_reader"
@@ -55,9 +55,9 @@ def text_or_reason(content: bytes) -> tuple[str, str]:
         return "", "not_utf8"
 
 
-def has_project_marker(paths: Collection[str], indexed: Collection[str] = ()) -> bool:
+def has_project_marker(paths: Collection[str]) -> bool:
     return any(
-        project_marker(path) and not vendor_path(path, indexed) and not SKIPPED_FOLDERS.intersection(path.split("/")[:-1])
+        project_marker(path) and not vendor_path(path) and not SKIPPED_FOLDERS.intersection(path.split("/")[:-1])
         for path in paths
     )
 
@@ -108,9 +108,9 @@ class LocalSourceTree:
                 inventory.add(rel)
                 candidates[rel] = pointer
         indexed = wally_roots(inventory)
-        roblox = has_project_marker(candidates, indexed)
+        roblox = has_project_marker(candidates)
         for rel, pointer in candidates.items():
-            language, reason = skip_reason(rel, readers, roblox=roblox, indexed=indexed)
+            language, reason = skip_reason(rel, readers, roblox=roblox)
             if reason:
                 skip(rel, reason)
                 continue
@@ -121,6 +121,8 @@ class LocalSourceTree:
                 continue
             if reason:
                 skip(rel, reason)
+            elif language == "luau" and vendor_script(rel, indexed, text=text):
+                skip(rel, "excluded_directory")
             else:
                 loaded.files[rel], loaded.languages[rel] = text, language
         project_inventory(loaded.files, inventory)

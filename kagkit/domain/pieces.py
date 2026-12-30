@@ -33,9 +33,9 @@ def types_no_rule_takes(paths: Iterable[str], globs: Sequence[str], shown: int =
     return ", ".join(parts)
 
 
-def rule_of(file: str, rules: Iterable[ChunkerRule], *, indexed: Collection[str] = ()) -> ChunkerRule | None:
+def rule_of(file: str, rules: Iterable[ChunkerRule]) -> ChunkerRule | None:
     """The first rule that takes this file."""
-    vendor = vendor_script(file, indexed)
+    vendor = vendor_script(file)
     return next((
         rule for rule in rules
         if (not vendor or rule.source_kind not in ROBLOX_KINDS)

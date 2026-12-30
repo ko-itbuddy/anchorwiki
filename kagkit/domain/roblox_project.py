@@ -98,15 +98,27 @@ def wally_roots(paths: Iterable[str]) -> frozenset[str]:
     return frozenset(roots)
 
 
-def vendor_path(path: str, indexed: Collection[str] = ()) -> bool:
+def wally_wrapper(text: str) -> bool:
+    """Recognize Wally's single-return link to a package in an index."""
+    link = text.removeprefix("\ufeff").strip()
+    if not link.startswith("return require(") or not link.endswith('"])') or "\n" in link:
+        return False
+    _, index, target = link[:-3].partition('._Index["')
+    if not index:
+        return False
+    keys = target.split('"]["')
+    return len(keys) in (1, 2) and all(key and '"' not in key for key in keys)
+
+
+def vendor_path(path: str, indexed: Collection[str] = (), *, text: str = "") -> bool:
     parent, _, name = path.rpartition("/")
-    if parent in indexed and name.lower().endswith(LUA_ENDINGS):
+    if parent in indexed and name.lower().endswith(LUA_ENDINGS) and wally_wrapper(text):
         return True
     return not _VENDOR_FOLDERS.isdisjoint(path.lower().split("/")[:-1])
 
 
-def vendor_script(path: str, indexed: Collection[str] = ()) -> bool:
-    return path.lower().endswith(LUA_ENDINGS) and vendor_path(path, indexed)
+def vendor_script(path: str, indexed: Collection[str] = (), *, text: str = "") -> bool:
+    return path.lower().endswith(LUA_ENDINGS) and vendor_path(path, indexed, text=text)
 
 
 def script_class(path: str) -> str:

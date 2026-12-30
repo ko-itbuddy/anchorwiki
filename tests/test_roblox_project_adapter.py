@@ -146,12 +146,10 @@ class RobloxCommittedEvidenceTest(unittest.TestCase):
         repo = root / "game"
         repo.mkdir()
         git(repo, "init", "-q", "-b", "main")
-        (repo / "packages").mkdir()
-        if (repo / "Packages").exists():
-            self.skipTest("fixture needs Packages and packages as separate directories")
-        first_party = {"packages/combat/init.luau", "packages/Shared.lua", "games/Packages/Local.lua"}
+        first_party = {"Packages/Shared.lua", "Packages/combat/init.luau", "games/Packages/Local.lua"}
+        wrapper = "Packages/Wrapper.lua"
         vendor = {
-            "Packages/_Index/dependency/init.luau", "Packages/Wrapper.lua",
+            "Packages/_Index/dependency/init.luau",
             "ServerPackages/_Index/dependency/init.luau", "DevPackages/_Index/dependency/init.luau",
             "WallyPackages/dependency/init.luau",
         }
@@ -159,6 +157,9 @@ class RobloxCommittedEvidenceTest(unittest.TestCase):
             path = repo / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(f"local function action{index}() return 1 end\nreturn action{index}\n", encoding="utf-8")
+        (repo / wrapper).write_text(
+            'return require(script.Parent._Index["dependency"]["dependency"])\n', encoding="utf-8",
+        )
         git(repo, "add", ".")
         git(repo, "commit", "-qm", "game and Wally dependencies")
         vcs = GitVersionControl()
@@ -295,10 +296,14 @@ class RobloxCommittedEvidenceTest(unittest.TestCase):
         git(repo, "commit", "-qm", "world and empty model")
         blob = git(repo, "rev-parse", f"HEAD:{name}")
         empty = git(repo, "rev-parse", "HEAD:empty.rbxmx")
-        loose = repo / ".git" / "objects" / blob[:2] / blob[2:]
-        withheld = loose.rename(root / "withheld")
         source = Source("game", "roblox", str(repo), "main")
         vcs = GitVersionControl()
+        loc = Locator("roblox", {"path": name, "line": 3, "line_end": 3})
+        adapter = CodeEvidenceAdapter(vcs)
+        anchor = adapter.anchor(source, loc)
+        self.assertEqual(anchor.data["blob_sha"], blob)
+        loose = repo / ".git" / "objects" / blob[:2] / blob[2:]
+        withheld = loose.rename(root / "withheld")
         cache = RobloxAssetCache(root / "cache")
         tree = CommitSourceTree(vcs, {"game": (source, vcs.head(source))}, cache)
         reader = LuauCallReader()
@@ -307,8 +312,11 @@ class RobloxCommittedEvidenceTest(unittest.TestCase):
             self.assertIn((name, "unreadable_file"), {(row.file, row.reason) for row in loaded.unread})
             self.assertIsNone(cache.get(asset_key(name, "100644", blob)))
             self.assertEqual(cache.get(asset_key("empty.rbxmx", "100644", empty)), loaded.files["empty.rbxmx"])
+            with self.assertRaisesRegex(OSError, f"^git cat-file could not read blob {blob}$"):
+                adapter.read_full(source, loc, anchor)
         finally:
             withheld.rename(loose)
+        self.assertIn("Level", adapter.read_full(source, loc, anchor)[1])
         # A fresh cache reader must recover the same object ID.
         retry = CommitSourceTree(vcs, tree.sources, RobloxAssetCache(cache.root)).load("game", str(repo), (reader,))
         self.assertIn("Level", retry.files[name])

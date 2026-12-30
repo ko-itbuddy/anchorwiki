@@ -146,6 +146,16 @@ class LightCITest(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, r"^kb\.toml:2: possible personal data \(configured pattern\)$"):
                     check_merged(self.kb, "installed")
 
+    def test_custom_patterns_scan_crlf_config_with_original_line_numbers(self) -> None:
+        config = self.kb / "kb.toml"
+        stem = b'codec = "sqldump-6"\r\n'
+        declaration = b'[personal_data.patterns]\r\ninternal = "staff-12345"\r\n'
+        config.write_bytes(stem + declaration)
+        self.assertFalse(check_merged(self.kb, "installed"))
+        config.write_bytes(stem + b'\r\nlabel = "staff-12345"\r\n' + declaration)
+        with self.assertRaisesRegex(ValueError, r"^kb\.toml:3: possible personal data \(configured pattern\)$"):
+            check_merged(self.kb, "installed")
+
     def test_configured_pattern_detects_values_and_a_hostile_scan_times_out(self) -> None:
         config, doc = self.kb / "kb.toml", self.kb / "guide.md"
         stem = 'codec = "sqldump-6"\n[personal_data.patterns]\ninternal = '
