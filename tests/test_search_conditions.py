@@ -60,6 +60,7 @@ CONDITIONS = {
 }
 # These say how to search or how to show, and choose nothing.
 OTHERS = {
+    "--offline", "--select", "--topic",
     "--help", "--debug", "--plan", "--kb", "--no-align", "--sync", "--include-stale", "--include-refuted", "--global", "--quick", "--global-words", "--global-sql",
     "--deleted", "--deleted-since", "--deleted-until", "--group-of", "--json", "--tz", "--sort", "--desc", "--asc", "--limit", "--after", "--relations",
 }
