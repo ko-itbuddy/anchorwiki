@@ -274,9 +274,10 @@ def build_unity_facts(
     names = _named_targets(objects)
     facts: list[FileFacts] = []
     for rel_path in sorted(files):
-        if not unity_language(rel_path):
+        raw = files[rel_path]
+        if not unity_language(rel_path) or "\x00" in raw:
             continue
-        content, parsed = _unpack(rel_path, files[rel_path])
+        content, parsed = _unpack(rel_path, raw)
         if parsed is None:
             parsed = UnityFileMap((), (), tuple(
                 UnityAssetRef(rel_path, line, match[1].lower(), "guid")
