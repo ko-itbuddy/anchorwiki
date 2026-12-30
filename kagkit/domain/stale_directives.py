@@ -11,6 +11,7 @@ from kagkit.domain.not_seen import closed_place
 _HISTORY = ("history", "archive", "changelog", "release-notes", "release_notes", "release notes", "releasenotes", "releases")
 _CLAUSES = (";", ". ", "—", "–", " - ", ", but ")
 _KOREAN_CONNECTORS = frozenset(("그러나", "하지만", "대신", "대신에"))
+_KOREAN_PARTICLES = ("", "을", "를", "은", "는", "이", "가", "으로", "로", "에서", "에", "만", "도")
 _NEGATED = frozenset((
     "not", "never", "avoid", "deprecated", "previously", "formerly", "forbidden",
     "prohibited", "disallow", "disallowed", "ban", "banned", "cannot",
@@ -97,9 +98,7 @@ def _live_clauses(line: str) -> Iterator[str]:
 
 
 def _subject_forms(label: str) -> tuple[str, ...]:
-    if "가" <= label[-1] <= "힣":
-        return (f" {label} ", f" {label}을 ", f" {label}를 ")
-    return (f" {label} ",)
+    return tuple(f" {label}{particle} " for particle in _KOREAN_PARTICLES)
 
 
 def scan(

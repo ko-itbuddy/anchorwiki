@@ -62,6 +62,17 @@ class StaleDirectivesTest(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertEqual(len(scan("manual", "setup.md", text, replaced)), count)
 
+    def test_korean_particles_respect_identifier_and_clause_boundaries(self) -> None:
+        for label, text, count in (
+            ("대신증권 API", "대신증권 API를 사용합니다.", 1),
+            ("OAuth1", "OAuth1으로 설정합니다.", 1),
+            ("legacy", "Use legacy_v2.", 0),
+            ("대신증권 API", "대신증권 API는 금지입니다.", 0),
+        ):
+            with self.subTest(text=text):
+                replaced = [("old", label, "new")]
+                self.assertEqual(len(scan("manual", "setup.md", text, replaced)), count)
+
     def test_many_matches_are_emitted_in_line_order_without_sorting(self) -> None:
         replaced = [("old", "legacy storage", "current")] * 2
         text = "Use legacy storage; Keep legacy storage.\n" * 16_000
