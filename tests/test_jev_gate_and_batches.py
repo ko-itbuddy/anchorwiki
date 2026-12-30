@@ -188,6 +188,13 @@ class JevGate(unittest.TestCase):
                     self.assertIn(message, err)
                     self.assertEqual(self.held.writes, 0)
 
+    def test_new_keyword_rejects_two_row_source_below_the_model_threshold(self) -> None:
+        self.held.rows = _rows(
+            {"pay.py": ["settle_chargeback"], "desk.py": ["reverse_chargeback"]}, {"refund": ["환불"]},
+        )
+        with patch.object(words, "Limits", return_value=Limits(small_wiki=1)):
+            self._reject_new_keyword(["chargeback"], "outside the current model batch")
+
     def test_jev_stays_off_and_over_cap_requires_a_person_at_a_terminal(self) -> None:
         self.held.rows = many(41)
         self.enabled.return_value = False
