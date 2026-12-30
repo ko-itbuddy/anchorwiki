@@ -129,7 +129,7 @@ _DAY = re.compile(r"\d{4}-\d{2}-\d{2}\.md", re.IGNORECASE)
 
 def _is_day(folder: Path, name: str) -> bool:
     """A day, there already or not, or a pattern like `*.md` that takes one in."""
-    if re.search(r"[*?\[]", name):
+    if any(sign in name for sign in "*?["):
         try:
             days = [one for one in os.listdir(folder) if _DAY.fullmatch(one)]
         except OSError:
@@ -641,7 +641,7 @@ class _Shell:
                 if len(one) > 4096:
                     continue
                 name = os.path.basename(one)
-                if re.search(r"[*?\[]", folder):
+                if any(sign in folder for sign in "*?["):
                     found += self._starred(os.path.expanduser(one))
                 else:
                     found += [f"{folder or '.'}/{name}" for name in re.findall(r"[^{},]+", name)] if "," in name[name.find("{") + 1 : max(name.rfind("}"), 0)] and "{" in name else [one]

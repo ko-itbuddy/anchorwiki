@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import io
 import os
-import re
 import stat
 import tokenize
 from collections import defaultdict
@@ -17,9 +16,9 @@ from kagkit.adapters.vcs.trust import settings_dir
 from kagkit.domain._rust_accel import sha256_text
 from kagkit.domain.redaction import Refusal
 from kagkit.domain.shell_words import in_powershell, quoted
+from kagkit.domain.signs import is_hex
 
 STORE_NAME = "accepted-comment-lines.txt"
-_DIGEST = re.compile(r"[0-9a-f]{64}")
 _GRAMMAR = {".java": "java", ".cs": "csharp", ".php": "php", ".js": "typescript", ".ts": "typescript",
             ".jsx": "tsx", ".tsx": "tsx", ".html": "html"}
 Spans = dict[int, list[tuple[int, int]]]
@@ -93,13 +92,13 @@ def read_accepted(kb_dir: str | Path) -> frozenset[str]:
     try:
         with os.fdopen(_open_store(kb_dir), encoding="ascii", errors="replace") as stream:
             lines = (line.removesuffix("\n") for line in stream)
-            return frozenset(line for line in lines if _DIGEST.fullmatch(line))
+            return frozenset(line for line in lines if is_hex(line, 64))
     except OSError:
         return frozenset()
 
 
 def remember_line(kb_dir: str | Path, digest: str) -> None:
-    if not _DIGEST.fullmatch(digest):
+    if not is_hex(digest, 64):
         raise ValueError("invalid comment digest")
     with os.fdopen(_open_store(kb_dir, append=True), "ab", buffering=0) as stream:
         stream.write((digest + "\n").encode("ascii"))

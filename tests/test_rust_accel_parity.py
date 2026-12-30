@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import random
+import re
 import unittest
 from unittest import mock
 
@@ -78,7 +79,7 @@ class RustParityTest(unittest.TestCase):
                 accel.sha256_text(text)
             return (caught.exception.args, accel.dump_lines(text), accel.normalize_nfc(text),
                     tokenize_text(text), split_identifier(text), accel.plain_values(text),
-                    accel.bash_commands(text), list(accel.Scanner("\ud800").spans(text)))
+                    accel.bash_commands(text), list(accel.Scanner(re.compile("\ud800")).spans(text)))
 
         observed = snapshot()
         self.assertEqual(observed[:3], (("utf-8", text, 6, 7, "surrogates not allowed"), ["first", "\ud800"], text))

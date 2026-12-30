@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import hashlib
 import json
-import re
 import unicodedata
 from collections.abc import Iterator
+from re import UNICODE, Pattern
 from typing import Any
 
 try:
@@ -16,10 +16,11 @@ except ImportError:
 
 
 class Scanner:
-    def __init__(self, pattern: str) -> None:
-        self.python = re.compile(pattern)
+    def __init__(self, compiled: Pattern[str]) -> None:
+        self.python = compiled
         self.native: Any = None
-        if kagkit_rs is not None and pattern.isascii():
+        pattern = compiled.pattern
+        if kagkit_rs is not None and compiled.flags == UNICODE and pattern.isascii():
             try:
                 self.native = kagkit_rs.Scanner(pattern)
             except ValueError:

@@ -23,6 +23,11 @@ from kagkit.domain.table_parts import file_of_row
 
 MASK = "[masked]"
 
+
+def _compile_patterns(*patterns: str) -> tuple[re.Pattern[str], ...]:
+    return tuple(re.compile(pattern) for pattern in patterns)
+
+
 _CODE_EXTENSIONS = (
     ".py", ".js", ".jsx", ".ts", ".tsx", ".java", ".kt", ".go", ".rs", ".rb",
     ".php", ".swift", ".c", ".h", ".cpp", ".cs", ".meta", ".unity", ".prefab", ".asset", ".html",
@@ -40,8 +45,7 @@ _KEY_END = re.compile(r"-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----")
 # A key may also be glued behind `caller_`, behind a Korean word, or behind `\n` written as two signs. There a name of plain
 # words is likelier, as in `test_sk-learn-classifier`: a key whose rest may be words has to hold a digit or mix its letters.
 _MIXED = re.compile(r"\d|[a-z][A-Z]|[A-Z][a-z]")
-_VENDOR_REST = re.compile(r"[A-Za-z0-9_-]*")
-_CHAT_REST = re.compile(r"[A-Za-z0-9-]*")
+_VENDOR_REST, _CHAT_REST = _compile_patterns(r"[A-Za-z0-9_-]*", r"[A-Za-z0-9-]*")
 _VENDOR_PREFIXES = ("sk-", "glpat-", "figd_", "pypi-", "ATATT")
 _CHAT_PREFIXES = tuple(f"xox{kind}-" for kind in "abprs")
 _PREFIXES = (*_VENDOR_PREFIXES, *_CHAT_PREFIXES, "AKIA", "ASIA", "github_pat_", "sk_live_", "rk_live_",
@@ -53,7 +57,7 @@ _TOKEN_BODY = (
     r"|AIza[0-9A-Za-z_-]{35}|npm_[A-Za-z0-9]{36}|hf_[A-Za-z0-9]{30,}|pypi-[A-Za-z0-9_-]{50,})"
 )
 _TOKEN = re.compile(_TOKEN_BODY)
-_TOKEN_CANDIDATES = Scanner(_TOKEN_BODY)
+_TOKEN_CANDIDATES = Scanner(_TOKEN)
 _URL_CREDENTIAL = re.compile(
     r"""\b[a-zA-Z][a-zA-Z0-9+.-]{1,30}://[^/\s:@'"`<>]*:(?P<value>[^/\s@'"`]+)@"""
 )
@@ -166,9 +170,9 @@ def _is_bare_literal(value: str) -> bool:
 
 
 _KEY_HINTS = ("password", "passwd", "pwd", "secret", "token", "key")
-_TOKEN_HINTS = Scanner(
+_TOKEN_HINTS = Scanner(re.compile(
     r"(?:AKIA|ASIA|gh[pousr]_|github_pat_|glpat-|sk-|[sr]k_live_|figd_|ATATT|xox|AIza|npm_|hf_|pypi-)"
-)
+))
 
 
 def _next_comment_open(line: str, start: int) -> tuple[int, str] | None:
@@ -442,16 +446,16 @@ def mask_values(text: str, *, code: bool = False, words: bool = False) -> str:
 # below it, and not all up to an end that may stand in another row, or up to the end of everything.
 _KEY_HEADER = re.compile(r"(?:Proc-Type|DEK-Info|Version|Comment|Hash|Charset|MessageID):")
 # In a copied log anything may stand before and behind: there a long run counts that is not only hex, as an id is.
-_KEY_RUN = Scanner(r"[A-Za-z0-9+/=]{48,}")
+_KEY_RUN = Scanner(re.compile(r"[A-Za-z0-9+/=]{48,}"))
 _HEX = frozenset("0123456789abcdefABCDEF")
 # Without such a run a line may carry only a number, a quote sign, a diff sign or the quotes of code around it.
 _BEFORE = r"\+?[^A-Za-z0-9+/=]*+(?:\d+[^A-Za-z0-9+/=]++)?"
 _AFTER = r"(?:\\n)?[^A-Za-z0-9+/=]*+(?:\+[ \t\r]*+)?"
 _KEY_LINE = re.compile(_BEFORE + r"(?:[A-Za-z0-9+/=]{16,}+" + _AFTER + "|" + _KEY_HEADER.pattern + r".*)", re.DOTALL)
-_KEY_REST = re.compile(_BEFORE + r"[A-Za-z0-9+/=]{1,15}+" + _AFTER)
-_KEY_FRONT, _KEY_BEHIND = re.compile(_BEFORE), re.compile(_AFTER)
-_KEY_CHECK = re.compile(r"=[A-Za-z0-9+/]{4}")
-_NO_TEXT = re.compile(r"[^\w]*+(?:\d++[^\w]*+)?")
+_KEY_REST, _KEY_FRONT, _KEY_BEHIND, _KEY_CHECK, _NO_TEXT = _compile_patterns(
+    _BEFORE + r"[A-Za-z0-9+/=]{1,15}+" + _AFTER,
+    _BEFORE, _AFTER, r"=[A-Za-z0-9+/]{4}", r"[^\w]*+(?:\d++[^\w]*+)?",
+)
 
 
 def _has_key_run(line: str) -> bool:

@@ -28,8 +28,13 @@ _PICTURE_ENDS = ("png", "jpg", "jpeg", "gif", "webp", "svg", "avif")  # logo@2x.
 # A number stands alone: letters here are those of identifiers, so that a particle may follow it ("...1234로").
 _BEFORE, _AFTER = r"(?<![A-Za-z0-9])(?<![0-9][.-])", r"(?![A-Za-z0-9])(?![.-][0-9])"
 _MOBILE = re.compile(_BEFORE + r"(?P<start>\+82[-. ]?1[016789]|01[016789])(?P<a>[-. ]?)(?P<middle>[0-9]{3,4})(?P<b>[-. ]?)[0-9]{4}" + _AFTER)
-_RESIDENT = re.compile(_BEFORE + r"(?P<year>[0-9]{2})(?P<month>[0-9]{2})(?P<day>[0-9]{2})-?(?P<seventh>[1-8])[0-9]{6}" + _AFTER)
-_NUMERIC_CANDIDATE = Scanner(r"[0-9]{3}")
+_RESIDENT, _NUMERIC_PATTERN = (
+    re.compile(pattern) for pattern in (
+        _BEFORE + r"(?P<year>[0-9]{2})(?P<month>[0-9]{2})(?P<day>[0-9]{2})-?(?P<seventh>[1-8])[0-9]{6}" + _AFTER,
+        r"[0-9]{3}",
+    )
+)
+_NUMERIC_CANDIDATE = Scanner(_NUMERIC_PATTERN)
 
 # The parts of a locator that name the document, and the start of a web piece that its text holds in full.
 _NAMES_DOCUMENT = ("doc_id", "path", "file", "doi", "url")
