@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import posixpath
+from bisect import bisect_left
 from collections.abc import Collection, Iterator, Mapping
 from dataclasses import asdict
 
@@ -288,7 +289,7 @@ def _shader_include(row: str) -> str:
     return ""
 
 
-def _xml_source(attributes: str) -> str:
+def _xml_source(attributes: str) -> tuple[int, str] | None:
     at = 0
     while at < len(attributes):
         if attributes[at].isspace():
@@ -301,36 +302,39 @@ def _xml_source(attributes: str) -> str:
         while at < len(attributes) and attributes[at].isspace():
             at += 1
         if at == len(attributes) or attributes[at] != "=":
-            return ""
+            return None
         at += 1
         while at < len(attributes) and attributes[at].isspace():
             at += 1
         quote = attributes[at:at + 1]
         if quote not in ('"', "'") or (end := attributes.find(quote, at + 1)) < 0:
-            return ""
+            return None
         if name == "src":
-            return attributes[at + 1:end]
+            return at + 1, attributes[at + 1:end]
         at = end + 1
-    return ""
+    return None
 
 
-def _ui_source(row: str) -> str:
-    for markup in row.split("<")[1:]:
+def _ui_sources(content: str) -> Iterator[tuple[int, str]]:
+    newlines = [at for at, char in enumerate(content) if char == "\n"]
+    head, *tags = content.split("<")
+    at = len(head) + 1
+    line_start = head.count("\n")
+    for markup in tags:
+        line_end = line_start + markup.count("\n")
         tag, close, _ = markup.partition(">")
-        if not close:
-            continue
         stop = 0
         while stop < len(tag) and is_word(tag[stop], "_.:-"):
             stop += 1
-        if tag[:stop].rsplit(":", 1)[-1] in {"Style", "Template"}:
-            if source := _xml_source(tag[stop:]):
-                return source
-    return ""
+        if close and tag[:stop].rsplit(":", 1)[-1] in {"Style", "Template"}:
+            if (source := _xml_source(tag[stop:])) and source[1]:
+                offset, target = source
+                yield 1 + bisect_left(newlines, at + stop + offset, line_start, line_end), target
+        at += len(markup) + 1
+        line_start = line_end
 
 
-def _named_refs(path: str, content: str, obj: Mapping[str, object], names: Mapping[str, str], files: Mapping[str, str]) -> list[RefFact]:
-    refs: list[RefFact] = []
-    seen: set[tuple[int, str]] = set()
+def _named_references(path: str, content: str, obj: Mapping[str, object], names: Mapping[str, str]) -> Iterator[tuple[int, str]]:
     dependencies = obj.get("dependencies")
     references = obj.get("references")
     keys = [*dependencies] if isinstance(dependencies, dict) else []
@@ -340,19 +344,31 @@ def _named_refs(path: str, content: str, obj: Mapping[str, object], names: Mappi
         keys.append(reference)
     candidates = {key: names[key] for key in keys if key in names}
     ext = unity_extension(path)
+    if ext == ".uxml":
+        for line, target in _ui_sources(content):
+            yield line, _asset_relative(path, target)
+        return
+    shader = ext in {".shader", ".hlsl", ".cginc", ".compute"}
     for line, row in enumerate(content.splitlines(), 1):
-        targets = [target for name, target in candidates.items() if json.dumps(name) in row]
-        target = _shader_include(row) if ext in {".shader", ".hlsl", ".cginc", ".compute"} else (
-            _ui_source(row) if ext == ".uxml" else ""
-        )
-        if target:
-            targets.append(target if target.startswith(("Assets/", "Packages/")) else
-                           posixpath.normpath(posixpath.join(posixpath.dirname(path), target)))
-        for target in targets:
-            if target in files and target != path and (line, target) not in seen:
-                seen.add((line, target))
-                refs.append(RefFact("imports", "", (target, ""), line, line, name=target))
-    return refs
+        for name, target in candidates.items():
+            if json.dumps(name) in row:
+                yield line, target
+        if shader and (target := _shader_include(row)):
+            yield line, _asset_relative(path, target)
+
+
+def _asset_relative(path: str, target: str) -> str:
+    if target.startswith(("Assets/", "Packages/")):
+        return target
+    return posixpath.normpath(posixpath.join(posixpath.dirname(path), target))
+
+
+def _named_refs(path: str, content: str, obj: Mapping[str, object], names: Mapping[str, str], files: Mapping[str, str]) -> list[RefFact]:
+    return [
+        RefFact("imports", "", (target, ""), line, line, name=target)
+        for line, target in dict.fromkeys(_named_references(path, content, obj, names))
+        if target in files and target != path
+    ]
 
 
 def build_unity_facts(

@@ -32,7 +32,9 @@ _FRAGMENT_ATTRS = frozenset({"th:replace", "th:insert", "th:include"})
 _METHOD_ATTRS = frozenset({"data-th-method", "th:method", "method"})
 _CONTEXT_PATHS = ("${pageContext.request.contextPath}", "${request.contextPath}")
 _ROUTE_METHODS = frozenset({"get", "post", "put", "patch", "delete", "options"})
+_ROUTE_FACADE = "illuminate\\support\\facades\\route"
 _HELPERS = frozenset({"route", "url", "path", "asset"})
+_CACHE_VERSION = "6"
 
 
 @dataclass(frozen=True)
@@ -56,26 +58,43 @@ def _first_php_literal(call: Node) -> str | None:
     return "".join(text(segment) for segment in segments)
 
 
-def _route_scope(call: Node) -> bool:
+def _route_aliases(root: Node) -> set[str]:
+    aliases = set()
+    for node in walk(root):
+        if node.type != "namespace_use_clause":
+            continue
+        parts = named(node)
+        if len(parts) == 2 and text(parts[0]).lstrip("\\").lower() == _ROUTE_FACADE:
+            aliases.add(text(parts[1]).lower())
+    return aliases
+
+
+def _route_scope(call: Node, aliases: set[str]) -> bool:
     scope = call.child_by_field_name("scope")
     if scope is not None and scope.type in {"name", "qualified_name"}:
-        return text(scope).lstrip("\\").lower() == "route"
+        name = text(scope).lstrip("\\").lower()
+        return name in {"route", _ROUTE_FACADE} or (scope.type == "name" and name in aliases)
     # Without a semicolon the grammar may attach the following Route to the scope of ::get.
     separator = next((child for child in call.children if child.type == "::"), None)
     previous = separator.prev_named_sibling if separator is not None else None
-    return previous is not None and previous.is_error and text(previous).lower() == "route"
+    if previous is None or not previous.is_error:
+        return False
+    name = text(previous).lstrip("\\").lower()
+    return name in {"route", _ROUTE_FACADE} or name in aliases
 
 
 def _route_names(source: str) -> Iterator[tuple[str, str]]:
     if not source.lstrip().startswith(("<?php", "<?=")):
         source = "<?php " + source
-    for call in walk(parse_loosely("php", source.encode("utf-8", "surrogateescape"))):
+    root = parse_loosely("php", source.encode("utf-8", "surrogateescape"))
+    aliases = _route_aliases(root)
+    for call in walk(root):
         if call.type != "scoped_call_expression":
             continue
         name = call.child_by_field_name("name")
         if name is None or name.type != "name" or text(name).lower() not in _ROUTE_METHODS:
             continue
-        if not _route_scope(call) or (path := _first_php_literal(call)) is None:
+        if not _route_scope(call, aliases) or (path := _first_php_literal(call)) is None:
             continue
         link = call
         while (parent := link.parent) is not None and parent.type == "member_call_expression":
@@ -380,28 +399,110 @@ def _recover_script(source: bytes, raw: Node, masked: bytearray) -> Iterator[_Li
     yield from _raw_thyme(source, start, raw.end_byte)
 
 
+def _next_tag(source: bytes, start: int, end: int) -> int | None:
+    while (at := source.find(b"<", start, end)) >= 0:
+        following = source[at + 1:at + 2]
+        if following.isalpha() or following == b"/":
+            return at
+        start = at + 1
+    return None
+
+
+def _unclosed_quote(tag: Node) -> tuple[int, int] | None:
+    children = tag.children
+    if not tag.is_error or [child.type for child in children[:2]] != ["<", "tag_name"]:
+        return None
+    for index, attr in enumerate(children[2:-2], 2):
+        equals, quote = children[index + 1:index + 3]
+        if attr.type == "attribute_name" and equals.type == "=" and quote.type in {"'", '"'}:
+            return attr.start_byte, quote.end_byte
+    return None
+
+
+def _damaged_attribute(source: bytes, tag: Node) -> tuple[int, int] | None:
+    children = tag.children
+    if [child.type for child in children[:2]] != ["<", "tag_name"]:
+        return None
+    for attr in children[2:]:
+        if attr.type != "attribute":
+            continue
+        # A following tag's opening quote can be consumed as this value's closing quote.
+        parts = named(attr)
+        if len(parts) != 2 or parts[1].type != "quoted_attribute_value":
+            continue
+        value = parts[1]
+        end = value.end_byte - 1
+        boundary = _next_tag(source, value.start_byte + 1, end)
+        if boundary is not None and source[boundary:end].rstrip().endswith(b"="):
+            return attr.start_byte, boundary
+    if unclosed := _unclosed_quote(tag):
+        start, value_start = unclosed
+        if (boundary := _next_tag(source, value_start, tag.end_byte)) is not None:
+            return start, boundary
+    return None
+
+
+def _tag_repairs(source: bytes, node: Node) -> Iterator[tuple[int, int]]:
+    damage = _damaged_attribute(source, node)
+    if damage is None:
+        return
+    yield damage
+    _, start = damage
+    # An error node can absorb a chain of damaged tags on successive lines.
+    # Check each swallowed line separately, so recovery needs only one full reparse.
+    while (boundary := _next_tag(source, start + 1, node.end_byte)) is not None:
+        chunk = source[start:boundary]
+        if b"\n" not in chunk or b">" in chunk:
+            break
+        fragment = parse_loosely("html", chunk)
+        broken = next((quote for child in named(fragment) if (quote := _unclosed_quote(child))), None)
+        if broken is None:
+            break
+        yield start + broken[0], boundary
+        start = boundary
+
+
 def _recover_tags(source: bytes, root: Node) -> Node:
     masked = None
+    covered = 0
     for node in walk(root):
-        if node.type not in {"start_tag", "self_closing_tag"} or not node.has_error:
+        if node.start_byte < covered or not (node.is_error or node.has_error):
             continue
-        # The grammar can take the next line's opening quote as this value's closing quote.
-        after_line = source.find(b"\n", node.start_byte, node.end_byte)
-        if after_line < 0:
+        if not (node.is_error or node.type in {"start_tag", "self_closing_tag"}):
             continue
-        boundary = None
-        for cut, body in _line_tags(source, after_line + 1, node.end_byte):
-            boundary = cut
-            if b">" in body:
-                break
-        if boundary is not None:
+        for start, covered in _tag_repairs(source, node):
             if masked is None:
                 masked = bytearray(source)
-            _mask(masked, node.start_byte, boundary)
+            masked[start] = ord(">")
+            _mask(masked, start + 1, covered)
     return root if masked is None else parse_loosely("html", bytes(masked))
 
 
+def _prototype_markup(source: bytes) -> bytes:
+    opening, closing = b"<!--/*/", b"/*/-->"
+    masked = None
+    at = 0
+    close = 0
+    while (start := source.find(b"<!--", at)) >= 0:
+        if source.startswith(opening, start):
+            if 0 <= close < start + len(opening):
+                close = source.find(closing, start + len(opening))
+            if close >= 0 and source.find(opening, start + len(opening), close) < 0:
+                if masked is None:
+                    masked = bytearray(source)
+                at = close + len(closing)
+                masked[start:start + len(opening)] = b" " * len(opening)
+                masked[close:at] = b" " * len(closing)
+                continue
+        end = source.find(b"-->", start + 4)
+        if end < 0:
+            break
+        at = end + 3
+    return source if masked is None else bytes(masked)
+
+
 def _markup_links(file: str, source: bytes, names: Mapping[str, str]) -> Iterator[_Link]:
+    source = _prototype_markup(source)
     root = parse_loosely("html", source)
     recovered: list[_Link] = []
     if root.has_error:
@@ -535,7 +636,7 @@ def _fragment_target(file: str, target: str, files: Mapping[str, str]) -> str | 
 
 class ServerTemplateReader:
     name = "server-templates"
-    version = "5"
+    version = _CACHE_VERSION
     side = "call"
     servers: tuple[str, ...] = ()
 
@@ -574,7 +675,7 @@ class ServerTemplateReader:
 
 class ServerTemplateCallReader:
     name = "server-template-fragments"
-    version = "5"
+    version = _CACHE_VERSION
     server = ""
 
     def __init__(self, servers: Servers | None = None) -> None:

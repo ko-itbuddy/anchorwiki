@@ -3,6 +3,7 @@
 from unittest import TestCase
 
 from kagkit.adapters.route_map.server_templates import ServerTemplateCallReader, ServerTemplateReader, _route_names, template_unread_counts
+from kagkit.adapters.route_map.syntax import parse_loosely, walk
 from kagkit.application.map_uc import RouteMap
 from kagkit.domain.route_map import MapConfig, show_path
 from scripts.map import as_data, as_text
@@ -37,9 +38,41 @@ class ServerTemplateMapTest(TestCase):
 
     def test_unclosed_attribute_recovers_at_following_tag(self):
         files = {"views/cart.html": '<div title="장바구니\n<a th:href="@{/after}"></a>'}
+        self.assertTrue(any(node.type == "start_tag" and node.has_error
+                            for node in walk(parse_loosely("html", files["views/cart.html"].encode()))))
         read = ServerTemplateReader().read("shop", files, MapConfig())
         self.assertEqual([(show_path(call.path), call.line) for call in read.calls], [("/after", 2)])
         self.assertEqual(read.gaps, [])
+
+    def test_unclosed_attribute_in_error_node_keeps_surrounding_links(self):
+        cases = (
+            ("""<a th:href="@{/before}" title="broken\n<a th:href='@{/after}'></a>""", [
+                ("/before", 1), ("/after", 2),
+            ]),
+            ("""<div title="broken <a th:href='@{/after}'></a>""", [("/after", 1)]),
+        )
+        for source, expected in cases:
+            with self.subTest(source=source):
+                root = parse_loosely("html", source.encode())
+                self.assertTrue(any(node.is_error and node.start_byte == 0 for node in walk(root)))
+                read = ServerTemplateReader().read("shop", {"views/cart.html": source}, MapConfig())
+                self.assertEqual([(show_path(call.path), call.line) for call in read.calls], expected)
+                self.assertEqual(read.gaps, [])
+
+    def test_thymeleaf_prototype_only_comments_expose_links(self):
+        cases = (
+            ('<!--/*/ <a th:href="@{/real}"></a> /*/-->', [("/real", 1)]),
+            ('<!--/*/\n<a th:href="@{/real}"></a>\n<!-- <a th:href="@{/ignored}"></a> -->\n/*/-->',
+             [("/real", 2)]),
+            ('<!-- <a th:href="@{/ignored}"></a> -->', []),
+            ('<!--/* <a th:href="@{/ignored}"></a> */-->', []),
+            ('<!--/*/ <a th:href="@{/ignored}"></a> -->', []),
+        )
+        for source, expected in cases:
+            with self.subTest(source=source):
+                read = ServerTemplateReader().read("shop", {"views/cart.html": source}, MapConfig())
+                self.assertEqual([(show_path(call.path), call.line) for call in read.calls], expected)
+                self.assertEqual(read.gaps, [])
 
     def test_thymeleaf_entities_keep_original_line_offsets(self):
         files = {"views/cart.html": '<button th:onclick="장바구니 &amp;&amp;&amp;&amp;\n'
@@ -65,6 +98,19 @@ class ServerTemplateMapTest(TestCase):
         read = ServerTemplateReader().read("shop", files, MapConfig())
         self.assertEqual([show_path(call.path) for call in read.calls], ["/items"])
         self.assertEqual(read.gaps, [])
+
+    def test_blade_route_from_fully_qualified_facade_or_alias(self):
+        facade = r"Illuminate\Support\Facades\Route"
+        for import_, scope in (("", "\\" + facade), (f"use {facade} as Routes;\n", "Routes")):
+            with self.subTest(scope=scope):
+                files = {
+                    "routes/web.php": f"{import_}{scope}::get('/items', fn () => 'items')->name('items');",
+                    "views/cart.blade.php": """<a href="{{ route('items') }}"></a>""",
+                }
+                read = ServerTemplateReader().read("shop", files, MapConfig())
+                self.assertEqual([(call.verb, show_path(call.path), call.line) for call in read.calls],
+                                 [("GET", "/items", 1)])
+                self.assertEqual(read.gaps, [])
 
     def test_unclosed_php_literal_with_escaped_quotes_keeps_complete_route(self):
         prefix = "Route::get('/items;view=grid', ItemController::class)->name('items;list');\n"

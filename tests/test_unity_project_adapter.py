@@ -216,6 +216,19 @@ class UnityProjectTest(TestCase):
             with self.subTest(source=source):
                 self.assertEqual([(ref.target, ref.line) for ref in facts[source].refs], [((target, ""), 1)])
 
+    def test_uxml_sources_use_their_original_value_lines(self):
+        files = {
+            "Assets/Ui.uxml": '<Style\n src="Colours.uss"\n/>\n'
+                             '<ui:Template\n src="Card.uxml" />\n'
+                             '<Style src="Colours.uss"/><ui:Style src="Colours.uss"/>',
+            "Assets/Colours.uss": "",
+            "Assets/Card.uxml": "",
+        }
+        fact = next(fact for fact in build_unity_facts(files, {}, {}) if fact.path == "Assets/Ui.uxml")
+        self.assertEqual([(ref.target, ref.line) for ref in fact.refs], [
+            (("Assets/Colours.uss", ""), 2), (("Assets/Card.uxml", ""), 5), (("Assets/Colours.uss", ""), 6),
+        ])
+
     def test_full_project_inventory_links_and_projection(self):
         files = {
             "ProjectSettings/ProjectVersion.txt": "m_EditorVersion: 6000.0.32f1\n",
