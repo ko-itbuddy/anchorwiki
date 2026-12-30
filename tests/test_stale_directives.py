@@ -64,8 +64,11 @@ class StaleDirectivesTest(unittest.TestCase):
 
     def test_korean_particles_respect_identifier_and_clause_boundaries(self) -> None:
         for label, text, count in (
+            ("서비스 만족", "서비스 만족도 지표를 사용합니다.", 0),
+            ("서비스 만족", "서비스 만족을 사용합니다.", 1),
             ("대신증권 API", "대신증권 API를 사용합니다.", 1),
             ("OAuth1", "OAuth1으로 설정합니다.", 1),
+            ("OAuth1", "OAuth1을 설정합니다.", 1),
             ("legacy", "Use legacy_v2.", 0),
             ("대신증권 API", "대신증권 API는 금지입니다.", 0),
         ):
