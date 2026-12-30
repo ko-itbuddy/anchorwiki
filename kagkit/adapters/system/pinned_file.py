@@ -9,6 +9,8 @@ from collections.abc import Callable
 from contextlib import ExitStack
 from pathlib import Path
 
+from kagkit.adapters.system.owner import belongs_to_me, files_have_owners
+
 OwnerCheck = Callable[[os.stat_result], None]
 
 
@@ -23,6 +25,23 @@ def _open_posix_file(parent: int, name: str, *, append: bool) -> tuple[int, bool
         return os.open(name, flags, dir_fd=parent), False
 
 
+def _rollback_posix_file(parent: int, name: str, fd: int, check_owner: OwnerCheck | None) -> None:
+    changed = "comment acceptance path changed while opening it"
+    try:
+        fd_info = os.fstat(fd)
+        parent_after = os.fstat(parent)
+        if files_have_owners() and not belongs_to_me(parent_after, 0o022):
+            raise OSError("unsafe comment acceptance ownership or permissions")
+        if check_owner is not None:
+            check_owner(parent_after)
+        entry = os.stat(name, dir_fd=parent, follow_symlinks=False)
+    except OSError as exc:
+        raise OSError(changed) from exc
+    if not stat.S_ISREG(entry.st_mode) or (entry.st_dev, entry.st_ino) != (fd_info.st_dev, fd_info.st_ino):
+        raise OSError(changed)
+    os.unlink(name, dir_fd=parent)
+
+
 def _open_posix(
     anchor: Path, folders: tuple[str, ...], name: str, *, append: bool, check_owner: OwnerCheck | None,
 ) -> int:
@@ -30,6 +49,8 @@ def _open_posix(
         not getattr(os, "O_DIRECTORY", 0)
         or not getattr(os, "O_NOFOLLOW", 0)
         or not {os.open, os.mkdir, os.unlink} <= os.supports_dir_fd
+        or os.stat not in os.supports_dir_fd
+        or os.stat not in os.supports_follow_symlinks
     ):
         raise OSError("directory-bound open is required")
     flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
@@ -49,8 +70,11 @@ def _open_posix(
                 child = os.open(part, flags, dir_fd=parent)
             directories.callback(os.close, child)
             parent = child
+        parent_info = os.fstat(parent)
+        if files_have_owners() and not belongs_to_me(parent_info, 0o022):
+            raise OSError("unsafe comment acceptance ownership or permissions")
         if check_owner is not None:
-            check_owner(os.fstat(parent))
+            check_owner(parent_info)
         fd, created = _open_posix_file(parent, name, append=append)
         try:
             info = os.fstat(fd)
@@ -60,10 +84,10 @@ def _open_posix(
                 check_owner(info)
         except BaseException:
             try:
-                os.close(fd)
-            finally:
                 if created:
-                    os.unlink(name, dir_fd=parent)
+                    _rollback_posix_file(parent, name, fd, check_owner)
+            finally:
+                os.close(fd)
             raise
         return fd
 
@@ -133,6 +157,10 @@ if sys.platform == "win32":
         wintypes.HANDLE, ctypes.c_int, ctypes.POINTER(_FileDispositionInfo), wintypes.DWORD,
     )
     _set_file_info.restype = wintypes.BOOL
+
+    def _close_windows_handle(handle: int) -> None:
+        if not _close_handle(handle):
+            raise ctypes.WinError(ctypes.get_last_error())
 
     def _windows_handle(path: Path, access: int, disposition: int, *, directory: bool = False) -> int:
         flags = _FILE_FLAG_OPEN_REPARSE_POINT
@@ -208,29 +236,41 @@ if sys.platform == "win32":
                                           ctypes.sizeof(disposition)):
                         raise ctypes.WinError(ctypes.get_last_error())
             finally:
-                _close_handle(handle)
+                _close_windows_handle(handle)
             raise
 
     def _open_windows(anchor: Path, folders: tuple[str, ...], name: str, *, append: bool) -> int:
-        with ExitStack() as directories:
-            handle = _windows_directory(anchor, create=False)
-            directories.callback(_close_handle, handle)
-            parent = _windows_path(handle, directory=True)
-            path = anchor
-            for part in folders:
-                path /= part
-                handle = _windows_directory(path, create=append)
-                directories.callback(_close_handle, handle)
-                child = _windows_path(handle, directory=True)
-                _check_windows_child(parent, child, part)
-                parent = child
-            return _windows_fd(path / name, parent, append=append)
+        fd = None
+        try:
+            with ExitStack() as directories:
+                handle = _windows_directory(anchor, create=False)
+                directories.callback(_close_windows_handle, handle)
+                parent = _windows_path(handle, directory=True)
+                path = anchor
+                for part in folders:
+                    path /= part
+                    handle = _windows_directory(path, create=append)
+                    directories.callback(_close_windows_handle, handle)
+                    child = _windows_path(handle, directory=True)
+                    _check_windows_child(parent, child, part)
+                    parent = child
+                fd = _windows_fd(path / name, parent, append=append)
+        except BaseException:
+            if fd is not None:
+                os.close(fd)
+            raise
+        return fd
 
 
 def open_pinned_file(
     anchor: Path, folders: tuple[str, ...], name: str, *, append: bool, check_owner: OwnerCheck | None = None,
 ) -> int:
-    """Return a verified file descriptor, with an optional POSIX ownership check."""
+    """Return a verified file descriptor, with an optional POSIX ownership check.
+
+    POSIX lacks funlink(fd), so exclusive creation and dir_fd-scoped rollback
+    rely on the parent directory belonging to the current UID and having
+    group and other write bits (0o022) cleared.
+    """
     if not anchor.is_absolute() or anchor != Path(anchor.anchor):
         raise OSError("unsafe comment acceptance path")
     if any(part in {"", ".", ".."} or Path(part).parts != (part,) for part in (*folders, name)):

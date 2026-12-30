@@ -190,6 +190,8 @@ class PosixPinnedFileTest(unittest.TestCase):
         for missing, value in (
             ("supports_dir_fd", set()),
             ("supports_dir_fd", capabilities - {os.unlink}),
+            ("supports_dir_fd", capabilities - {os.stat}),
+            ("supports_follow_symlinks", os.supports_follow_symlinks - {os.stat}),
             ("O_DIRECTORY", 0),
             ("O_NOFOLLOW", 0),
         ):
@@ -199,6 +201,43 @@ class PosixPinnedFileTest(unittest.TestCase):
                     with self.assertRaisesRegex(OSError, "directory-bound open is required"):
                         pinned_file.open_pinned_file(Path(root.anchor), (*root.parts[1:], "new"), "file", append=True)
                 self.assertEqual(list(root.iterdir()), [])
+
+    @unittest.skipUnless(files_have_owners(), "file permissions require POSIX ownership")
+    def test_refuses_writable_parent_without_a_custom_owner_check(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            parent = Path(folder).resolve()
+            parent.chmod(0o777)
+            with self.assertRaisesRegex(OSError, "ownership or permissions"):
+                pinned_file.open_pinned_file(Path(parent.anchor), parent.parts[1:], "file", append=True)
+            self.assertEqual(list(parent.iterdir()), [])
+
+    @unittest.skipUnless(files_have_owners(), "file permissions require POSIX ownership")
+    def test_rollback_refuses_replaced_entry_or_writable_parent(self) -> None:
+        actual_unlink = os.unlink
+        for replaced in (True, False):
+            with self.subTest(replaced=replaced), tempfile.TemporaryDirectory() as folder:
+                parent = Path(folder).resolve()
+                file = parent / "file"
+
+                def reject_file(info):
+                    if stat.S_ISREG(info.st_mode):
+                        if replaced:
+                            file.rename(parent / "original")
+                            file.write_bytes(b"replacement")
+                        else:
+                            parent.chmod(0o777)
+                        raise OSError("file validation failed")
+
+                with mock.patch.object(os, "unlink", wraps=actual_unlink) as rolled_back:
+                    supported = (os.supports_dir_fd - {actual_unlink}) | {rolled_back}
+                    with mock.patch.object(os, "supports_dir_fd", supported), self.assertRaisesRegex(
+                        OSError, "comment acceptance path changed while opening it",
+                    ):
+                        pinned_file.open_pinned_file(
+                            Path(parent.anchor), parent.parts[1:], file.name, append=True, check_owner=reject_file,
+                        )
+                    rolled_back.assert_not_called()
+                self.assertEqual(file.read_bytes(), b"replacement" if replaced else b"")
 
     def test_exclusive_creation_and_directory_relative_rollback(self) -> None:
         actual_open, actual_unlink = os.open, os.unlink
@@ -250,6 +289,47 @@ class PosixPinnedFileTest(unittest.TestCase):
 
 @unittest.skipUnless(windows_paths(), "requires Windows directory handles and NTFS junctions")
 class WindowsPinnedFileTest(unittest.TestCase):
+    def test_close_handle_errors_are_raised_after_all_directory_handles_close(self) -> None:
+        actual_close = pinned_file._close_handle
+        for rollback in (True, False):
+            with self.subTest(rollback=rollback), tempfile.TemporaryDirectory() as folder:
+                parent = Path(folder).resolve()
+                closed = []
+                descriptors = []
+                actual_convert = pinned_file.msvcrt.open_osfhandle
+
+                def convert(handle, flags):
+                    if rollback:
+                        raise OSError("file conversion failed")
+                    fd = actual_convert(handle, flags)
+                    descriptors.append(fd)
+                    return fd
+
+                def close(handle):
+                    self.assertTrue(actual_close(handle))
+                    closed.append(handle)
+                    if len(closed) == 1:
+                        pinned_file.ctypes.set_last_error(6)
+                        return 0
+                    return 1
+
+                with (
+                    mock.patch.object(pinned_file.msvcrt, "open_osfhandle", side_effect=convert) as converted,
+                    mock.patch.object(pinned_file, "_close_handle", side_effect=close),
+                    self.assertRaises(OSError) as raised,
+                ):
+                    pinned_file.open_pinned_file(Path(parent.anchor), parent.parts[1:], "file", append=True)
+                self.assertEqual(raised.exception.winerror, 6)
+                self.assertEqual(len(closed), len(parent.parts) + rollback)
+                self.assertEqual((parent / "file").exists(), not rollback)
+                if rollback:
+                    self.assertEqual(closed[0], converted.call_args.args[0])
+                    self.assertEqual(str(raised.exception.__context__), "file conversion failed")
+                else:
+                    (fd,) = descriptors
+                    with self.assertRaises(OSError):
+                        os.fstat(fd)
+
     def test_refuses_junction_in_ancestors_and_in_parent(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder).resolve()
