@@ -8,12 +8,13 @@ from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from typing import Any
 
+from kagkit.application import cut_files as _cut_files_module
 from kagkit.application.cut_files import NAMES_FILE, Cutting, PieceCache, StoredPieces, cut_files, cut_snapshots, rules_for
 from kagkit.application.keep_anchors import keep_stored_anchors
 from kagkit.application.snapshot_uc import folders_away
 from kagkit.application.sources import chosen_sources, own_sources, resolve_source, source_place
 from kagkit.domain.checks import reviewed_chunk_ids as _reviewed_chunk_ids
-from kagkit.domain.chunking import RawChunk, says_something
+from kagkit.domain.chunking import RawChunk
 from kagkit.domain.model import Rows
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.personal_data import Settings, document_of
@@ -63,7 +64,7 @@ class _AcceptedCutting(Cutting):
 
     def safe(self, source: str, file: str, text: str, chunks: Iterable[RawChunk]) -> list[RawChunk]:
         kept, refused = without_sensitive(
-            source, file, text, (c for c in chunks if says_something(c.text)),
+            source, file, text, (c for c in chunks if _cut_files_module.says_something(c.text)),
             accepted_lines=self.accepted_lines, comment_spans=self.comment_spans,
         )
         self.refused += [entry for entry in refused if entry not in self.refused]
