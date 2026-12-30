@@ -46,7 +46,7 @@ from kagkit.application.review_uc import (  # noqa: E402
     told_of_sessions,
     why_not_offered,
 )
-from kagkit.application.sources import own_sources, resolve_source  # noqa: E402
+from kagkit.application.sources import own_sources, resolve_source, stale_directive_notes  # noqa: E402
 from kagkit.domain.links import links_of  # noqa: E402
 from kagkit.domain.pack_merge import pack_of  # noqa: E402
 from kagkit.domain.pack_schema import Pack  # noqa: E402
@@ -107,12 +107,19 @@ _LONGEST = 2000
 _SAME_PLACE = "`now` is what stands at the same place; if lines were added above, it may be about something else."
 
 
-def _changed(ctx: KBContext, only: set[str] | None, limit: int | None = None) -> ChangedFacts:
+def _changed(ctx: KBContext, only: set[str] | None, limit: int | None = None, *, warn_directives: bool = False) -> ChangedFacts:
     with ctx.codec.look(str(ctx.dump_dir)) as unit:
         rows = unit.everything()
         if ctx.peers:  # as in `next`
             rows = ctx.peers.readable(rows)
+        if warn_directives:
+            _warn_directives(ctx, rows)
         return _changed_in(ctx, rows, only, limit)
+
+
+def _warn_directives(ctx: KBContext, rows: Rows) -> None:
+    for note in stale_directive_notes(ctx.fs, str(ctx.kb_dir), rows, ctx.pack, skipped=ctx.unseen()):
+        print(f"WARN C17_decisions {one_line(note)}", file=sys.stderr)
 
 
 def _changed_in(ctx: KBContext, rows: Rows, only: set[str] | None, limit: int | None = None) -> ChangedFacts:
@@ -356,7 +363,7 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     if args.cmd == "changed":
-        _print_changed(_changed(ctx, {args.row_key} if args.row_key else None, args.limit), args.kb, args.limit)
+        _print_changed(_changed(ctx, {args.row_key} if args.row_key else None, args.limit, warn_directives=True), args.kb, args.limit)
         return 0
 
     if args.cmd == "next":
@@ -364,6 +371,8 @@ def main(argv: list[str] | None = None) -> int:
             rows = stored = unit.everything()
             if ctx.peers:  # nothing of a KB that this one may not name any more; C18 of check.py says which rows do
                 rows = ctx.peers.readable(stored)
+            if not args.sample and not args.count:
+                _warn_directives(ctx, rows)
             return _next(ctx, args, rows, partly_shown(stored, rows))
 
     if args.cmd == "add":

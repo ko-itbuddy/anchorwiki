@@ -13,6 +13,8 @@ from kagkit.domain.lesson_files import Lesson
 from kagkit.domain.markdown import Heading, Outline, headings_by_line, outline_of
 from kagkit.domain.redaction import mask_values
 
+TITLES_MODE = "titles"
+
 
 @dataclass(frozen=True)
 class RawChunk:
@@ -46,6 +48,25 @@ def _shown(title: str) -> str:
 def chunk_markdown_sections(source: str, doc_id: str, text: str, outline: Outline | None = None) -> list[RawChunk]:
     """Split markdown into heading-scoped paragraph chunks. Each line that is no heading and not empty stands in one."""
     return _sections(source, doc_id, text, (outline or outline_of(text)).headings)
+
+
+def chunk_markdown_titles(source: str, doc_id: str, text: str, outline: Outline | None = None) -> list[RawChunk]:
+    """One searchable entry for the path and each actual heading in the document."""
+    chunks: list[RawChunk] = []
+    occurrences: dict[str, int] = {}
+
+    def add(section: str, words: str, lines: range) -> None:
+        index = occurrences[section] = occurrences.get(section, 0) + 1
+        locator = {"doc_id": doc_id, "section": section, "paragraph": index}
+        cid = stable_chunk_id(source, f"title:{doc_id}#{section}:{index}", words)
+        chunks.append(RawChunk(cid, locator, None, words, lines))
+
+    add("root", doc_id, range(0))
+    headings: list[str] = []
+    for line, heading in sorted((outline or outline_of(text)).headings.items()):
+        headings = [*headings[: heading.level - 1], _shown(heading.title)]
+        add(" > ".join(headings), heading.title, range(line, heading.last + 1))
+    return chunks
 
 
 def places_by_line(source: str, doc_id: str, text: str) -> dict[tuple[str, int, str], dict[str, Any]]:

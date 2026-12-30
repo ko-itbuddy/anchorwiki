@@ -15,7 +15,7 @@ from kagkit.application.prefetch import prefetch_cited
 from kagkit.application.cut_files import StoredPieces, _clean_detail, screened_drift
 from kagkit.application.texts_uc import personal_rules
 from kagkit.application.sources import own_sources, resolve_source
-from kagkit.domain.chunking import chunk_markdown_sections
+from kagkit.domain.chunking import TITLES_MODE, chunk_markdown_sections, chunk_markdown_titles
 from kagkit.domain.freshness import require_fresh_fetch
 from kagkit.domain.model import Anchor, Drift, DriftStatus, Locator, Rows, Source
 from kagkit.domain.not_seen import FOLDER_CLOSED, why_unreadable
@@ -141,7 +141,8 @@ def _compare_revisions(
         run.refetched_docs.append(f"{src_name}:{doc_id}@{cur_rev}")
         try:
             raw_text = rev_port.fetch_doc(src, doc_id, str(cur_rev))
-            new_chunks = [] if stored_pieces.personal(src_name, doc_id, raw_text) else chunk_markdown_sections(src_name, doc_id, raw_text)
+            cut = chunk_markdown_titles if src.settings.get("mode") == TITLES_MODE else chunk_markdown_sections
+            new_chunks = [] if stored_pieces.personal(src_name, doc_id, raw_text) else cut(src_name, doc_id, raw_text)
             sha_to_loc = {_sha256_text(c.text): c.locator for c in new_chunks}
             was_read = True
         except FileNotFoundError:

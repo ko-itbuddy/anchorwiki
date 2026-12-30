@@ -384,6 +384,14 @@ def standing(
     return found
 
 
+def replaced_directives(rows: Rows, pack: Pack, replacement: str = "") -> list[tuple[str, str, str]]:
+    known = standing(rows, pack, refuted=refuted_directly(rows))
+    replaced = {old: str(state["replaced_by"]) for old, state in known.items()
+                if state["state"] == REPLACED and (not replacement or state["replaced_by"] == replacement)}
+    return sorted((str(row["id"]), str(row["label"]), replaced[str(row["id"])])
+                  for row in rows.find("node", id=set(replaced))) if replaced else []
+
+
 def _weight(found: Mapping[str, Standing], one: str) -> tuple[bool, int, str]:
     return found[one]["problem"] == REFUTED, -int(found[one]["authority"]), one
 

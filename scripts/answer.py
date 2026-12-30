@@ -41,7 +41,9 @@ from kagkit.domain.alignment import WEAK  # noqa: E402
 from kagkit.domain.found_rows import NOTHING  # noqa: E402
 from kagkit.application.view_uc import open_view, refresh_stamp  # noqa: E402
 from kagkit.domain.answer_lines import LOOK  # noqa: E402, F401 - said by the command
+from kagkit.domain.answer_set import render_topic, topic_bundle  # noqa: E402
 from kagkit.domain.answer_schema import (  # noqa: E402
+    AnswerPacket,
     render_answer_markdown,
     validate_ai_response_against_packet,
     validate_ai_response_markdown,
@@ -58,6 +60,7 @@ from kagkit.domain.short_answer import LEAST, fit  # noqa: E402
 from kagkit.domain.shown_groups import list_table  # noqa: E402
 from kagkit.domain.steps import count, step  # noqa: E402
 from kagkit.domain.told import cell_code, one_line, plain, quotation, told  # noqa: E402
+from scripts._output import write_json  # noqa: E402
 from scripts._filters import (  # noqa: E402
     add_filter_options,
     add_relations_option,
@@ -181,6 +184,11 @@ def _places(places: list[str], ctx: KBContext, badge: str, as_json: bool, *, off
     return 0 if found else 1
 
 
+def add_topic_options(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--topic", action="store_true", help="관련 항목, 관계, 결정, 근거를 한 묶음으로 표시")
+    parser.add_argument("--select", type=int, metavar="N", help="--topic 요약에서 N번 항목의 근거를 표시")
+
+
 @closes_snapshots("answer")
 def main(argv: list[str] | None = None, *, asked: bool = False, show_program: bool = True) -> int:
     parser = argparse.ArgumentParser(
@@ -194,6 +202,7 @@ def main(argv: list[str] | None = None, *, asked: bool = False, show_program: bo
     parser.add_argument("--offline", action="store_true", help="Read already-fetched remote branches without contacting their servers")
     parser.add_argument("--format", dest="fmt", default=None, choices=["markdown", "json"])
     parser.add_argument("--json", dest="fmt", action="store_const", const="json", help="Write the answer as JSON.")
+    add_topic_options(parser)
     parser.add_argument("--no-align", action="store_true")
     parser.add_argument("--include-stale", action="store_true", help="List changed/gone items in the tables, labelled")
     parser.add_argument("--include-refuted", action="store_true", help="List what review refuted in the tables, marked [refuted]")
@@ -207,6 +216,10 @@ def main(argv: list[str] | None = None, *, asked: bool = False, show_program: bo
     add_relations_option(parser)
     add_filter_options(parser)
     args = parser.parse_args(argv)
+    if args.select is not None and not args.topic:
+        parser.error("--select requires --topic")
+    if args.topic and (not args.question or args.every_kb or len(getattr(args, "kbs", ())) > 1 or args.place or args.in_parts or args.max_bytes):
+        parser.error("--topic requires one question and one knowledge base")
     if args.offline:
         if args.sync not in (None, "manual"):
             parser.error("--offline can only be combined with --sync manual")
@@ -314,7 +327,7 @@ def _answer(args: argparse.Namespace, kb: ChosenKB, kept: Kept | None = None, *,
     """The answer of one KB: printed, or left in `kept` for an answer of several."""
     offline = args.sync == "manual"
     try:
-        ctx = load_kb_context(kb, offline=offline)
+        ctx = load_kb_context(kb, offline=offline, document_query=not args.place and not wants_deleted(args))
         cfg, cfg_errs = load_effective_kag_config(ctx.fs, str(ROOT / "kag.yaml"), str(ctx.kb_dir / "kag.yaml"))
     except Exception as exc:  # noqa: BLE001
         print(f"FAIL answer {exc}", file=sys.stderr)
@@ -388,12 +401,26 @@ def _answer(args: argparse.Namespace, kb: ChosenKB, kept: Kept | None = None, *,
     if kept is not None:
         kept.packet, kept.ctx = packet, ctx
         return 0
-    if as_json:
-        print(json.dumps(packet.to_dict(), ensure_ascii=False, indent=2))
+    return _print_answer(packet, args, ctx, as_json, beside, asked and show_program)
+
+
+def _print_answer(packet: AnswerPacket, args: argparse.Namespace, ctx: KBContext, as_json: bool, beside: TextIO, program: bool) -> int:
+    if args.topic:
+        try:
+            bundle = topic_bundle(packet, args.select)
+        except ValueError as exc:
+            print(f"FAIL answer {exc}", file=sys.stderr)
+            return 2
+        if as_json:
+            write_json(bundle)
+        else:
+            print(render_topic(bundle))
+    elif as_json:
+        write_json(packet.to_dict())
     else:
         whole = as_commands_for(ROOT, render_answer_markdown(packet, args.all_rows))
         print(_fitted(whole, args.max_bytes, ctx) if args.max_bytes else whole, end="")
-    if asked and show_program:
+    if program:
         print(program_line(ROOT), file=beside)
     return 0
 

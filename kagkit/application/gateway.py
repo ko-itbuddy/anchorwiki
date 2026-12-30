@@ -236,7 +236,10 @@ def init_kb(
     if refused:
         raise ValueError("; ".join(r.format() for r in refused))
 
-    cfg = KBConfig(pack=(pack_rel,), store=store_name, codec=codec_name, cache=cache_name, identity=identity, refresh=refresh, team=team)
+    cfg = KBConfig(
+        pack=(pack_rel,), store=store_name, codec=codec_name, cache=cache_name, identity=identity,
+        refresh=refresh, team=team, store_doc_passages=not team,
+    )
     fs.write_kb_config(kb_dir, cfg)
     keep_out_of_git(fs, kb_dir)
 

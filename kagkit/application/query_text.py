@@ -194,8 +194,9 @@ class ResultText:
     def _passages(self, items: Sequence[Row]) -> list[str]:
         lines = []
         for ch in sorted(items[:PASSAGES], key=lambda ch: self.beside.gone([ch])):
+            kind = "[문서] " if ch.get("document_first") else ""
             key, first_line = ch["chunk_id"], NO_TEXT if ch["text"] is None else ch["text"].splitlines()[0] if ch["text"] else ""
-            lines.append(f"  - {in_text(self._at_origin(ch, self._wiki.place_of(ch) or key))}{self._when(key, 0)}{self._written(f'chunk:{key}')}{inert(self.beside.of(chunk_as_cited(ch, self._wiki.sources)) + self._marks.get(key, '') + marks_of(ch, self._said))}: {in_text(first_line[:100])}")
+            lines.append(f"  - {kind}{in_text(self._at_origin(ch, self._wiki.place_of(ch) or key))}{self._when(key, 0)}{self._written(f'chunk:{key}')}{inert(self.beside.of(chunk_as_cited(ch, self._wiki.sources)) + self._marks.get(key, '') + marks_of(ch, self._said))}: {in_text(first_line[:100])}")
         return lines
 
     def _drifts(self, items: Sequence[Row]) -> list[str]:

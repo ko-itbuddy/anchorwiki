@@ -1,4 +1,4 @@
-"""CLI: uv run scripts/build.py [--kb DIR]"""
+"""CLI: uv run scripts/build.py [--kb DIR] [--offline]"""
 
 from __future__ import annotations
 
@@ -29,6 +29,7 @@ from scripts._wiring import add_kb_option, closes_snapshots, load_kb_context, wi
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Rebuild derived KB query store from dumps.")
     add_kb_option(parser)
+    parser.add_argument("--offline", action="store_true", help="Read only the originals and fetched refs on this computer")
     parser.add_argument(
         "--discard-db-changes", action="store_true",
         help="Replace the database even if it was changed after its build (a recovery copy is not needed)",
@@ -36,7 +37,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     try:
-        ctx = with_texts_to_build(load_kb_context(args.kb, sources="skip"))
+        ctx = with_texts_to_build(load_kb_context(args.kb, sources="skip", offline=args.offline), offline=args.offline)
     except Exception as exc:  # noqa: BLE001
         print(f"FAIL build {exc}", file=sys.stderr)
         return 1

@@ -65,6 +65,7 @@ def _options() -> argparse.ArgumentParser:
     add_kb_option(parser, may_default=True)
     parser.add_argument("--no-align", action="store_true", help="Disable term alignment expansion")
     parser.add_argument("--sync", default=None, choices=["manual", "auto", "always"], help="Run static sync before querying")
+    parser.add_argument("--offline", action="store_true", help="Read already-fetched remote branches without contacting their servers")
     parser.add_argument("--include-stale", action="store_true", help="List changed/gone items in the results, labelled")
     parser.add_argument("--include-refuted", action="store_true", help="List what review refuted in the results, marked [refuted]")
     parser.add_argument("--global", dest="wide", action="store_true", help="For a question about a whole subject: list the places it touches, found by --global-sql and by the calculated groups (kb.toml: grouper)")
@@ -72,6 +73,9 @@ def _options() -> argparse.ArgumentParser:
     parser.add_argument("--global-words", metavar="W[,W]", default=None, help="With --global: words of the subject as the code writes them, for the groups")
     parser.add_argument("--json", action="store_true", help="For another program: the JSON object of answer.py --format json; a list of a filter has the field values of its rows")
     parser.add_argument("--global-sql", metavar="FILE", default=None, help="With --global: a file holding one read-only SELECT whose first column holds node ids, best first; tables node(id, type, label, summary, attrs_json), edge(src, rel, dst), node_fts joined through node_fts_key(docid, id)")
+    from scripts.answer import add_topic_options
+
+    add_topic_options(parser)
     add_relations_option(parser)
     add_filter_options(parser)
     return parser
@@ -104,32 +108,44 @@ def _print_found(ctx: KBContext, view: CheckedView, res: QueryOutcome) -> int:
     return 0
 
 
-def _as_json(args: argparse.Namespace, argv: list[str]) -> int:
+def _as_answer(args: argparse.Namespace, argv: list[str]) -> int:
     """There is one JSON shape for what a KB says, that of answer.py: this command has no second one."""
     if args.wide or args.quick or args.global_words or args.global_sql:
-        print("FAIL query --json does not go with --global or --quick: their lists of places are text only", file=sys.stderr)
+        flag = "--json" if args.json else "--topic"
+        print(f"FAIL query {flag} does not go with --global or --quick: their lists of places are text only", file=sys.stderr)
         return 2
     from scripts import answer
 
     return answer.main(["--format=json" if one == "--json" else one for one in argv])
 
 
-@closes_snapshots("query")
-def main(argv: list[str] | None = None) -> int:
-    args = _options().parse_args(argv)
+def _parse_args(argv: list[str] | None) -> argparse.Namespace:
+    parser = _options()
+    args = parser.parse_args(argv)
     if args.question:  # text copied on macOS can hold Korean syllables in pieces
         args.question = unicodedata.normalize("NFC", args.question)
         count("question", len(args.question))
-    if args.json:
-        return _as_json(args, sys.argv[1:] if argv is None else argv)
+    if args.select is not None and not args.topic:
+        parser.error("--select requires --topic")
+    if args.offline and args.sync not in (None, "manual"):
+        parser.error("--offline can only be combined with --sync manual")
+    return args
 
+
+@closes_snapshots("query")
+def main(argv: list[str] | None = None) -> int:
+    args = _parse_args(argv)
+    if args.json or args.topic:
+        return _as_answer(args, sys.argv[1:] if argv is None else argv)
+
+    offline = args.offline or args.sync == "manual"
     try:
-        ctx = load_kb_context(args.kb)
+        ctx = load_kb_context(args.kb, offline=offline, document_query=not wants_deleted(args))
     except Exception as exc:  # noqa: BLE001
         print(f"FAIL query {exc}", file=sys.stderr)
         return 1
 
-    if ctx.snapshotted and args.sync == "manual":
+    if ctx.snapshotted and args.sync == "manual" and not args.offline and ctx.cfg.store_doc_passages:
         print("FAIL query --sync manual cannot skip the re-check of git sources with an origin", file=sys.stderr)
         return 2
 
@@ -155,9 +171,10 @@ def main(argv: list[str] | None = None) -> int:
         print(f"FAIL query --global-sql names a file that cannot be read: {exc}", file=sys.stderr)
         return 2
 
-    adapters = make_evidence_adapters(ctx.kb_dir)
-    vcs_by_kind = make_vcs_by_kind()
-    mode = sync_mode_of(args.sync, "manual", bool(ctx.snapshotted))
+    adapters = make_evidence_adapters(ctx.kb_dir, offline=offline)
+    vcs_by_kind = make_vcs_by_kind(offline=offline)
+    history = make_history()
+    mode = sync_mode_of("manual" if offline else args.sync, "manual", bool(ctx.snapshotted) and not offline)
     with step("check"):
         _, errors = refresh_stamp(
             ctx.fs, ctx.codec, ctx.clock, vcs_by_kind,
@@ -173,7 +190,7 @@ def main(argv: list[str] | None = None) -> int:
             view, errors = open_view(
                 ctx.fs, ctx.codec, ctx.clock, ctx.pack, vcs_by_kind, adapters,
                 kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir), stores=stores, notes=notes, cache=view_cache,
-                latest_sources=ctx.snapshotted, history=make_history(), peers=ctx.peers,
+                latest_sources=ctx.snapshotted, history=history.offline_reader() if offline else history, peers=ctx.peers,
                 include_refuted=args.include_refuted or "refuted" in where.reviewed,  # otherwise no refuted row is in the view
             )
         if view is None:

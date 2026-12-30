@@ -300,7 +300,9 @@ def main(argv: list[str] | None = None) -> int:
 
         return doctor(rest)
     if verb == "install" and [word for word in rest if not word.startswith("-")] == ["parsers"]:
-        return _install_parsers("--yes" in rest, "--system-certificates" in rest)
+        from kagkit.domain.cli_contract import option_present
+
+        return _install_parsers(option_present(rest, "--yes"), option_present(rest, "--system-certificates"))
     if verb in _AI_TOOLS:
         from scripts.open_ai import main as open_ai
 

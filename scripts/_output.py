@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import errno
+import json
 import re
 import sys
 import traceback
@@ -11,6 +12,7 @@ from collections.abc import Iterable, Iterator
 from typing import Any
 
 from kagkit.adapters.vcs.waiting import note_refusal
+from kagkit.domain.cli_contract import ExitCode
 from kagkit.domain.model import UntrustedRepositoryError
 from kagkit.domain.redaction import mask_output
 
@@ -49,7 +51,7 @@ class _PlainStream:
 def in_full(text: str) -> bool:
     """For a question whose yes lets something start: whoever answers has to see all of it, a key too. Only on a terminal;
     anywhere else it is printed masked. False: a part is hidden, so no yes may be asked for."""
-    if sys.stdout.isatty() and isinstance(sys.stdout, _PlainStream):
+    if isinstance(sys.stdout, _PlainStream) and sys.stdout.isatty():
         sys.stdout.write_in_full(text + "\n")
         return True
     print(text)
@@ -87,7 +89,12 @@ def plain_output(refusals: bool = True) -> Iterator[None]:
                 raise
             note_refusal(exc)
             print(f"FAIL {exc}\nexit 4: not_trusted", file=sys.stderr)
-            raise SystemExit(4) from None
+            raise SystemExit(ExitCode.NOT_TRUSTED) from None
         except Exception:
             sys.excepthook = _masked_crash
             raise
+
+
+def write_json(payload: Any) -> None:
+    """Keep stdout to one JSON document, using the command's normal masked stream."""
+    print(json.dumps(payload, ensure_ascii=False, indent=2))
