@@ -22,7 +22,7 @@ _CURVES = frozenset({
 
 
 def unity_key(path: str, mode: str, blob: str) -> tuple[str, str, str, str]:
-    return "unity-projection-3", path, mode, blob
+    return "unity-projection-4", path, mode, blob
 
 
 def _lines(head: bytes, stream: IO[bytes]) -> Iterator[tuple[bytes, bool]]:
@@ -37,10 +37,11 @@ def _lines(head: bytes, stream: IO[bytes]) -> Iterator[tuple[bytes, bool]]:
             head = stream.readline(_LINE_LIMIT + 1)
 
 
-def _projection(head: bytes, stream: IO[bytes], *, animation: bool) -> tuple[str, bool]:
+def _projection(head: bytes, stream: IO[bytes], *, animation: bool) -> tuple[str, bool, int | None]:
     parts = bytearray()
     skipped: int | None = None
     truncated = False
+    at_document_boundary = False
     for line, long in _lines(head, stream):
         body = line.lstrip()
         indent = len(line) - len(body)
@@ -56,10 +57,12 @@ def _projection(head: bytes, stream: IO[bytes], *, animation: bool) -> tuple[str
             line = b" " * indent + key + b": []\n"
         if len(parts) + len(line) > _PROJECTION_LIMIT:
             truncated = True
+            at_document_boundary = line.startswith(b"--- !u!")
             break
         parts.extend(line)
     text = parts.decode("utf-8-sig", "replace").replace("\r\n", "\n").replace("\r", "\n")
-    return text, truncated
+    excluded_document = text.count("\n") + 1 if at_document_boundary else None
+    return text, truncated, excluded_document
 
 
 def _serialized_header(head: bytes, stream: IO[bytes], actual_size: int) -> tuple[int, int, int, str]:
@@ -200,12 +203,14 @@ def unity_blob(path: str, stream: IO[bytes], size: Callable[[], int]) -> str:
         return f"Unity media {ext[1:]} header {signature}"
     if ext in YAML_EXTENSIONS:
         if head.lstrip(b"\xef\xbb\xbf \r\n").startswith((b"%YAML", b"--- !u!")):
-            text, truncated = _projection(head, stream, animation=ext == ".anim")
-            return pack_unity(path, text, truncated=truncated)
+            text, truncated, excluded_document = _projection(head, stream, animation=ext == ".anim")
+            return pack_unity(path, text, truncated=truncated, excluded_document=excluded_document)
         if ext != ".asset" or b"\0" in head or head.startswith(b"Unity"):
             return _binary(path, head, stream, size)
-    text, truncated = _projection(head, stream, animation=False)
-    return pack_unity(path, text, truncated=truncated) if ext == ".meta" else text
+    text, truncated, excluded_document = _projection(head, stream, animation=False)
+    if ext == ".meta":
+        return pack_unity(path, text, truncated=truncated, excluded_document=excluded_document)
+    return text
 
 
 def unity_excerpt(raw: str, line: int, line_end: int) -> str:

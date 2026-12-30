@@ -28,7 +28,8 @@ _API = ("/api/", "/graphql/", "/rest/")
 _VERBS = frozenset({"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"})
 _TAG_NAME = re.compile(r"</?([a-z][\w:-]*)(?=[\s/>])", re.I)
 _SPACE = re.compile(r"\s*")
-_ATTR = re.compile(r"""([^\s<>=/"']+)(?:\s*=\s*("[^"<]*"?|'[^'<]*'?|[^\s<>]+))?""")
+_ATTR = re.compile(r"""([^\s<>=/"']+)(?:\s*=\s*("[^"]*"|'[^']*'|"[^"<\r\n]*|'[^'<\r\n]*|[^\s<>]+))?""")
+_SCRIPT_CLOSE = re.compile(r"</script(?=[\s>])", re.I)
 _LINK_ATTRS = frozenset({"action", "href", "src", "onclick", "replace", "insert", "include"})
 _FRAGMENT_ATTRS = frozenset({"th:replace", "th:insert", "th:include"})
 _METHOD_ATTRS = frozenset({"data-th-method", "th:method", "method"})
@@ -40,7 +41,7 @@ _QUOTED_INCLUDE = re.compile(
 )
 _PARTIAL_INCLUDE = re.compile(r"\{\{>\s*([\w./-]+)")
 _HELPER = re.compile(rf"\b(route|url|path|asset)\s*\(\s*(?:{_LITERAL})")
-_ROUTE_BOUNDARY = re.compile(r";|\bRoute::", re.I)
+_ROUTE_TOKENS = re.compile(r"""'(?:[^'\\]|\\[\s\S])*'|"(?:[^"\\]|\\[\s\S])*"|(;|\bRoute::)""", re.I)
 _ROUTE = re.compile(rf"(get|post|put|patch|delete|options)\s*\(\s*(?:{_LITERAL})", re.I)
 _ROUTE_NAME = re.compile(rf"->name\(\s*(?:{_LITERAL})", re.I)
 
@@ -56,7 +57,9 @@ class _Link:
 
 def _route_names(source: str) -> Iterator[tuple[str, str]]:
     start = None
-    for boundary in _ROUTE_BOUNDARY.finditer(source):
+    for boundary in _ROUTE_TOKENS.finditer(source):
+        if boundary[1] is None:
+            continue
         if start is not None:
             yield from _route_name(source, start, boundary.start())
         start = boundary.end() if boundary[0] != ";" else None
@@ -108,12 +111,11 @@ def _thyme(raw: str, offset: int, verb: str = "GET") -> Iterator[_Link]:
     while match := _THYME_START.search(raw, at):
         start = match.start()
         at = match.end()
-        depth, quote = 1, ""
-        starts = [start]
-        while at < len(raw):
+        quote = ""
+        frames: list[tuple[int, int] | None] = [(start, 0)]
+        closed: list[tuple[int, int]] = []
+        while frames and at < len(raw):
             ch = raw[at]
-            if ch in "@~" and raw.startswith("{", at + 1):
-                starts.append(at)
             if quote:
                 if ch == "\\":
                     at += 2
@@ -122,19 +124,28 @@ def _thyme(raw: str, offset: int, verb: str = "GET") -> Iterator[_Link]:
                     quote = ""
             elif ch in "\"'":
                 quote = ch
+            elif ch in "@~" and raw.startswith("{", at + 1):
+                frames.append((at, len(closed)))
+                at += 1
             elif ch == "{":
-                depth += 1
+                frames.append(None)
             elif ch == "}":
-                depth -= 1
-                if depth == 0:
-                    yield _thyme_link(raw[start + 2:at], offset + start, verb, raw[start] == "~")
-                    at += 1
-                    break
+                frame = frames.pop()
+                if frame is not None:
+                    opened, descendants = frame
+                    # A complete expression owns its nested text. Keep only its span for recovery.
+                    del closed[descendants:]
+                    if frames:
+                        closed.append((opened, at))
+                    else:
+                        yield _thyme_link(raw[opened + 2:at], offset + opened, verb, raw[opened] == "~")
             at += 1
-        if depth:
-            # The attribute or script text ends here, so every nested start is unread.
-            for broken in starts:
-                yield _Link(offset + broken, "", verb, raw[broken] == "~", True)
+        for frame in frames:
+            if frame is not None:
+                opened, _ = frame
+                yield _Link(offset + opened, "", verb, raw[opened] == "~", True)
+        for opened, end in closed:
+            yield _thyme_link(raw[opened + 2:end], offset + opened, verb, raw[opened] == "~")
 
 
 def _tag_attrs(source: str, at: int) -> tuple[list[tuple[str, str, int]], int]:
@@ -209,6 +220,7 @@ def _plain_link(file: str, key: str, raw: str, at: int, verb: str, names: Mappin
 
 def _markup_links(file: str, source: str, names: Mapping[str, str]) -> Iterator[_Link]:
     at, body, script = 0, 0, False
+    script_close_possible = True
     while (start := source.find("<", at)) >= 0:
         tag = _TAG_NAME.match(source, start)
         if tag is None:
@@ -222,6 +234,15 @@ def _markup_links(file: str, source: str, names: Mapping[str, str]) -> Iterator[
         yield from _tag_links(file, tag_name, attrs, names)
         script = tag_name == "script" and source[start + 1] != "/"
         body = at
+        if script and script_close_possible:
+            closing = _SCRIPT_CLOSE.search(source, body)
+            if closing is None:
+                script_close_possible = False
+            else:
+                yield from _thyme(source[body:closing.start()], body)
+                end = source.find(">", closing.end())
+                at = end + 1 if end >= 0 else len(source)
+                script = False
     if script:
         yield from _thyme(source[body:], body)
 
@@ -291,7 +312,7 @@ def _fragment_target(file: str, target: str, files: Mapping[str, str]) -> str | 
 
 class ServerTemplateReader:
     name = "server-templates"
-    version = "3"
+    version = "4"
     side = "call"
     servers: tuple[str, ...] = ()
 
@@ -329,7 +350,7 @@ class ServerTemplateReader:
 
 class ServerTemplateCallReader:
     name = "server-template-fragments"
-    version = "3"
+    version = "4"
     server = ""
 
     def __init__(self, servers: Servers | None = None) -> None:

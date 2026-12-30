@@ -29,8 +29,10 @@ _GUID = re.compile(r"^guid:\s*([0-9a-f]{32})\s*$", re.I | re.M)
 _REFERENCE = re.compile(r"\b(?:GUID:|guid\W{1,4})([0-9a-f]{32})\b", re.I)
 
 
-def pack_unity(path: str, projection: str, *, truncated: bool = False) -> str:
-    facts = extract_unity_file(path, projection, truncated=truncated)
+def pack_unity(
+    path: str, projection: str, *, truncated: bool = False, excluded_document: int | None = None,
+) -> str:
+    facts = extract_unity_file(path, projection, truncated=truncated, excluded_document=excluded_document)
     return projection + PACKED + json.dumps(asdict(facts) if facts else None, separators=(",", ":"))
 
 
@@ -112,9 +114,11 @@ def _walk_entry(
             _walk_entry(member, path, file_id, scripts, events, refs, field_name=field_name, scripted=scripted)
 
 
-def extract_unity_file(path: str, text: str, *, truncated: bool = False) -> UnityFileMap | None:
+def extract_unity_file(
+    path: str, text: str, *, truncated: bool = False, excluded_document: int | None = None,
+) -> UnityFileMap | None:
     """Parse each serialized object independently and preserve its file ID and line."""
-    if not is_unity_text_yaml(text) and not path.endswith(".meta"):
+    if excluded_document is None and not is_unity_text_yaml(text) and not path.endswith(".meta"):
         return None
     scripts: list[UnityScriptLink] = []
     events: list[UnityEventCall] = []
@@ -126,7 +130,7 @@ def extract_unity_file(path: str, text: str, *, truncated: bool = False) -> Unit
     before = text.count("\n", 0, cuts[0])
     for start, end in zip(cuts, [*cuts[1:], len(text)]):
         chunk = text[start:end]
-        if truncated and end == len(text):
+        if truncated and excluded_document is None and end == len(text):
             unread.append(before + 1)
             break
         normalized, headers = strip_unity_headers(chunk)
@@ -142,6 +146,8 @@ def extract_unity_file(path: str, text: str, *, truncated: bool = False) -> Unit
             if not _read_object(doc, path, file_id, before, scripts, events, refs, scripted=scripted):
                 unread.append(before + 1)
         before += chunk.count("\n")
+    if excluded_document is not None:
+        unread.append(excluded_document)
     return UnityFileMap(tuple(scripts), tuple(events), tuple(refs), tuple(dict.fromkeys(unread)))
 
 

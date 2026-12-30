@@ -16,6 +16,46 @@ class ServerTemplateMapTest(TestCase):
         self.assertEqual([show_path(call.path) for call in read.calls], ["/real"])
         self.assertEqual(read.gaps, [])
 
+    def test_tag_like_markup_inside_quoted_attribute_stays_text(self):
+        for attribute in ("title", "data-example"):
+            with self.subTest(attribute=attribute):
+                files = {"views/cart.html": f"""<a {attribute}="x <em th:href='@{{/fake}}' y"
+                         th:href="@{{/real}}"></a>"""}
+                read = ServerTemplateReader().read("shop", files, MapConfig())
+                self.assertEqual([show_path(call.path) for call in read.calls], ["/real"])
+                self.assertEqual(read.gaps, [])
+
+    def test_closed_script_keeps_tag_like_javascript_in_body(self):
+        for javascript in ('if (a<b && enabled) { const url = [[@{/api/script}]]; }',
+                           'const markup = "<p>"; const url = [[@{/api/script}]];'):
+            with self.subTest(javascript=javascript):
+                files = {"views/cart.html": f'<script>{javascript}</ScRiPt >\n<a th:href="@{{/after}}"></a>'}
+                read = ServerTemplateReader().read("shop", files, MapConfig())
+                self.assertEqual([(show_path(call.path), call.line) for call in read.calls],
+                                 [("/api/script", 1), ("/after", 2)])
+                self.assertEqual(read.gaps, [])
+
+    def test_unclosed_thymeleaf_outer_expression_keeps_closed_inner_expression(self):
+        files = {"views/cart.html": '<a th:href="@{/broken @{/valid}"></a>\n<a th:href="@{/after}"></a>'}
+        read = ServerTemplateReader().read("shop", files, MapConfig())
+        self.assertEqual([(show_path(call.path), call.line) for call in read.calls],
+                         [("/valid", 1), ("/after", 2)])
+        self.assertEqual(template_unread_counts(read.gaps), {"shop": 1})
+        self.assertEqual([gap.line for gap in read.gaps], [1])
+
+    def test_blade_route_names_resolve_with_quoted_semicolons(self):
+        files = {
+            "routes/web.php": r"""Route::get('/items;view=grid', ItemController::class)->name('items');
+Route::get("/catalog", CatalogController::class)->name("items;list");
+Route::get('/after', ItemController::class, "escaped \"quote; Route::")->name('after');""",
+            "views/cart.blade.php": """<a href="{{ route('items') }}"></a>
+<a href="{{ route('items;list') }}"></a>
+<a href="{{ route('after') }}"></a>""",
+        }
+        read = ServerTemplateReader().read("shop", files, MapConfig())
+        self.assertEqual([show_path(call.path) for call in read.calls], ["/items;view=grid", "/catalog", "/after"])
+        self.assertEqual(read.gaps, [])
+
     def test_jsp_context_path_in_url_attributes(self):
         files = {"views/cart.jsp": """<c:url value="${pageContext.request.contextPath}/basket" />
 <a href="${pageContext.request.contextPath}/basket">basket</a>

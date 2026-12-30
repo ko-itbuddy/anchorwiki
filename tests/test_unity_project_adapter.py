@@ -12,6 +12,7 @@ from unittest.mock import patch
 
 from kagkit.adapters.cache.unity_asset_cache import UnityAssetCache
 from kagkit.adapters.call_graph.csharp_calls import CSharpCallReader
+from kagkit.adapters.call_graph.unity_assets import unity_diagnostics
 from kagkit.adapters.call_graph.unity_map import unity_blob, unity_excerpt, unity_key
 from kagkit.adapters.evidence.code_adapter import CodeEvidenceAdapter
 from kagkit.adapters.route_map.commit_tree import CommitSourceTree
@@ -102,6 +103,26 @@ class UnityProjectTest(TestCase):
                 loaded = LocalSourceTree().load("game", root, (reader,))
             self.assertEqual([(item.reason, item.span) for item in loaded.unread if item.file == path],
                              [("U04_quality_floor", (5, 5)), ("U04_quality_floor", (8, 8))])
+
+    def test_projection_limit_at_document_boundary_keeps_completed_object(self):
+        path = "Assets/Mixed.asset"
+        target = "Assets/Target.prefab"
+        ref = f"  m_Target: {{fileID: 1, guid: {GUID}, type: 3}}\n"
+        first = ("%YAML 1.1\n--- !u!114 &1\nMonoBehaviour:\n" + ref).encode()
+        second = ("--- !u!114 &2\nMonoBehaviour:\n" + ref).encode()
+        reader = CSharpCallReader()
+        for limit, lines, unread in ((len(first), [4], 5), (len(first) - 1, [], 2)):
+            with self.subTest(limit=limit):
+                with patch("kagkit.adapters.call_graph.unity_map._PROJECTION_LIMIT", limit):
+                    projected = project(path, first + second)
+                files = {path: projected, path + ".meta": "guid: " + "a" * 32 + "\n",
+                         target: "GameObject: {}\n", target + ".meta": f"guid: {GUID}\n"}
+                gaps = unity_diagnostics("game", files, files)
+                self.assertEqual([(gap.reason, gap.span) for gap in gaps if gap.file == path],
+                                 [("U04_quality_floor", (unread, unread))])
+                fact = next(item for item in reader.read("game", files) if item.path == path)
+                self.assertEqual([(item.line, item.target) for item in fact.refs],
+                                 [(line, (target, "")) for line in lines])
 
     def test_symlink_markers_do_not_enable_local_or_committed_unity(self):
         with TemporaryDirectory() as root:
