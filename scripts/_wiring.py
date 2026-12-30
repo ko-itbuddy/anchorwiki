@@ -681,9 +681,14 @@ def other_wikis(kb_dir: Path) -> list[tuple[str, Path]]:
     return [(one.name, Path(one.path)) for one in listed if (Path(one.path) / "dumps").is_dir() and Path(one.path).resolve() != here]
 
 
-def make_vcs_by_kind(kb_dir: Path | None = None) -> dict[str, Any]:
+def _offline_snapshot() -> bool:
+    """Source readers created during loading follow the current snapshot's transport policy."""
+    return bool(_SNAPSHOTTERS and _SNAPSHOTTERS[-1].offline)
+
+
+def make_vcs_by_kind(kb_dir: Path | None = None, *, offline: bool = False) -> dict[str, Any]:
     """`kb_dir`: who reads; without it no file of lessons is opened."""
-    git_vcs = GitVersionControl(_pinned_commit, _is_kb_repo, _pinned_branch)
+    git_vcs = GitVersionControl(_pinned_commit, _is_kb_repo, _pinned_branch, offline=offline or _offline_snapshot())
     none_vcs = NoneVersionControl()
     return {
         "code": git_vcs,
@@ -698,7 +703,7 @@ def make_vcs_by_kind(kb_dir: Path | None = None) -> dict[str, Any]:
     }
 
 
-def originals_of(folders: PeerFolders) -> Callable[[str], Originals | str]:
+def originals_of(folders: PeerFolders, *, offline: bool = False) -> Callable[[str], Originals | str]:
     """Opens the sources of another KB as they lie here. Only of one the user trusts, and nothing is fetched for it."""
     from kagkit.application.links_uc import Originals
 
@@ -724,12 +729,14 @@ def originals_of(folders: PeerFolders) -> Callable[[str], Originals | str]:
             ])
         except Exception:  # noqa: BLE001  # the words of the error may hold a path of this machine
             return "its settings, its pack or its sources could not be opened here"
-        return Originals(fs, pack, make_evidence_adapters(kb_dir, vcs), str(kb_dir), closed)
+        return Originals(fs, pack, make_evidence_adapters(kb_dir, vcs, offline=offline), str(kb_dir), closed)
 
     return opened
 
 
-def make_evidence_adapters(kb_dir: Path | None = None, vcs: GitVersionControl | None = None, servers: Any = None) -> dict[str, Any]:
+def make_evidence_adapters(
+    kb_dir: Path | None = None, vcs: GitVersionControl | None = None, servers: Any = None, *, offline: bool = False,
+) -> dict[str, Any]:
     """`servers`: the language servers that confirm where the pieces of code begin; for a command that cuts and stores them."""
     from kagkit.adapters.evidence.code_adapter import CodeEvidenceAdapter
     from kagkit.adapters.evidence.doc_adapter import DocEvidenceAdapter, DocLinesAdapter
@@ -738,10 +745,14 @@ def make_evidence_adapters(kb_dir: Path | None = None, vcs: GitVersionControl | 
     from kagkit.adapters.evidence.lesson_adapter import LessonsAdapter
     from kagkit.adapters.lsp.definitions import ServerDefinitions
 
-    git_vcs = vcs or GitVersionControl(_pinned_commit, _is_kb_repo, _pinned_branch)
+    offline = offline or _offline_snapshot()
+    if vcs is None:
+        vcs = GitVersionControl(_pinned_commit, _is_kb_repo, _pinned_branch, offline=offline)
+    elif offline:
+        vcs = vcs.offline_reader()
     adapters: dict[str, Any] = {
         "kb": KbItemEvidence(PeerFolders()),
-        "code": CodeEvidenceAdapter(git_vcs, ServerDefinitions(servers) if servers is not None else None),
+        "code": CodeEvidenceAdapter(vcs, ServerDefinitions(servers) if servers is not None else None),
         "doc": DocEvidenceAdapter(),
         "doc_lines": DocLinesAdapter(),
         LESSONS: LessonsAdapter(LessonFolder(kb_dir)),

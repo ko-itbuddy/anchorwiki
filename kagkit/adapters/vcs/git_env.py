@@ -325,17 +325,22 @@ def batch_contents(out: bytes, count: int) -> list[bytes]:
     return found
 
 
-def run_git(cwd: Path | str, args: list[str], env: dict[str, str] | None = None, **how: Any) -> subprocess.CompletedProcess[Any]:
+def run_git(
+    cwd: Path | str, args: list[str], env: dict[str, str] | None = None, *, offline: bool = False, **how: Any,
+) -> subprocess.CompletedProcess[Any]:
     """Run git in `cwd`, unless that repository holds something the user has not accepted."""
-    command, given = _prepared(cwd, args)
+    command, given = _prepared(cwd, args, offline=True) if offline else _prepared(cwd, args)
 
     def start(more: dict[str, str]) -> subprocess.CompletedProcess[Any]:
+        settings = {**given, **(env or {}), **more}
+        if offline:
+            _block_transport(settings)
         with step("git"):
             return subprocess.run(
-                command, cwd=str(cwd), env={**given, **(env or {}), **more}, capture_output=True, check=False, **how
+                command, cwd=str(cwd), env=settings, capture_output=True, check=False, **how
             )
 
-    if args[0] not in ("fetch", "ls-remote"):
+    if offline or args[0] not in ("fetch", "ls-remote"):
         return start({})
     return ask_server(*_asked(Path(cwd), args), args, start)
 
@@ -364,12 +369,14 @@ class Answer:
 
 
 @contextmanager
-def stream_git(cwd: Path | str, args: list[str], given: IO[bytes] | None = None) -> Iterator[Answer]:
+def stream_git(cwd: Path | str, args: list[str], given: IO[bytes] | None = None, *, offline: bool = False) -> Iterator[Answer]:
     """The same for a long answer: its output as it comes. Git is stopped when the block ends.
 
     `given` is an open file for its standard input, written by the caller itself.
     """
-    command, env = _prepared(cwd, args)
+    command, env = _prepared(cwd, args, offline=True) if offline else _prepared(cwd, args)
+    if offline:
+        _block_transport(env)
     with step("git"), subprocess.Popen(
         command, cwd=str(cwd), env=env, stdin=given or subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL
     ) as process:
@@ -380,7 +387,12 @@ def stream_git(cwd: Path | str, args: list[str], given: IO[bytes] | None = None)
             process.kill()
 
 
-def _prepared(cwd: Path | str, args: list[str]) -> tuple[list[str], dict[str, str]]:
+def _block_transport(env: dict[str, str]) -> None:
+    # Git versions without GIT_NO_LAZY_FETCH must still refuse to start any transport.
+    env.update(GIT_NO_LAZY_FETCH="1", GIT_ALLOW_PROTOCOL="", GIT_LFS_SKIP_SMUDGE="1")
+
+
+def _prepared(cwd: Path | str, args: list[str], *, offline: bool = False) -> tuple[list[str], dict[str, str]]:
     command = _command(_checked(args))
     repo = repository_at(Path(cwd))
     given = git_env()
@@ -389,7 +401,7 @@ def _prepared(cwd: Path | str, args: list[str]) -> tuple[list[str], dict[str, st
     if repo is not None:
         if not (repo.trusted or repo.own_protocols):
             given.setdefault("GIT_ALLOW_PROTOCOL", _PROTOCOLS)
-        if repo.lazy or args[0] in ("fetch", "ls-remote"):
+        if not offline and (repo.lazy or args[0] in ("fetch", "ls-remote")):
             _tell_first_contact(repo)
     if args[0] == "blame":
         if repo is None or "blame.ignorerevsfile" in repo.settings:

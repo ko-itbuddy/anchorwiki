@@ -109,14 +109,14 @@ def _fitted(whole: str, most: int, ctx: KBContext) -> str:
     return fit(whole, path, most)
 
 
-def originals(ctx: KBContext):  # noqa: ANN201 - what a reader of whole files or lines needs
+def originals(ctx: KBContext, *, offline: bool = False):  # noqa: ANN201 - what a reader of whole files or lines needs
     """(folders of the originals here, the sources, their readers, the check for personal data of one file)."""
     folders = _folders(ctx)
     with ctx.codec.look(str(ctx.dump_dir), "source", "chunk") as unit:
         stored_pieces = StoredPieces(Rows({"chunk": unit.find("chunk")}), ctx.cfg.personal, ())
         sources = {str(r["name"]): resolve_source(r, str(ctx.kb_dir), ctx.fs) for r in own_sources(unit.find("source"))}
 
-    raw_vcs = make_vcs_by_kind(ctx.kb_dir)
+    raw_vcs = make_vcs_by_kind(ctx.kb_dir, offline=offline)
     by_kind = raw_vcs.copy()
     for src in sources.values():
         if src.kind not in by_kind:
@@ -138,8 +138,8 @@ def originals(ctx: KBContext):  # noqa: ANN201 - what a reader of whole files or
     return folders, sources, by_kind, personal
 
 
-def _places(places: list[str], ctx: KBContext, badge: str, as_json: bool) -> int:
-    folders, sources, by_kind, personal = originals(ctx)
+def _places(places: list[str], ctx: KBContext, badge: str, as_json: bool, *, offline: bool = False) -> int:
+    folders, sources, by_kind, personal = originals(ctx, offline=offline)
 
     def resolved_target(name: str, path: str) -> str | None:
         if name not in folders:
@@ -313,8 +313,9 @@ def _warn_offline_age(ctx: KBContext, ttl: int) -> None:
 
 def _answer(args: argparse.Namespace, kb: ChosenKB, kept: Kept | None = None, *, asked: bool = False, show_program: bool = True) -> int:
     """The answer of one KB: printed, or left in `kept` for an answer of several."""
+    offline = args.sync == "manual"
     try:
-        ctx = load_kb_context(kb, offline=args.sync == "manual")
+        ctx = load_kb_context(kb, offline=offline)
         cfg, cfg_errs = load_effective_kag_config(ctx.fs, str(ROOT / "kag.yaml"), str(ctx.kb_dir / "kag.yaml"))
     except Exception as exc:  # noqa: BLE001
         print(f"FAIL answer {exc}", file=sys.stderr)
@@ -324,7 +325,7 @@ def _answer(args: argparse.Namespace, kb: ChosenKB, kept: Kept | None = None, *,
             print(f"FAIL answer config {e}", file=sys.stderr)
         return 2
 
-    if args.sync == "manual":
+    if offline:
         _warn_offline_age(ctx, int(cfg["sync"]["ttl_seconds"]))
 
     as_json = (args.fmt or str(cfg["answer"]["default_format"])) == "json"
@@ -340,7 +341,7 @@ def _answer(args: argparse.Namespace, kb: ChosenKB, kept: Kept | None = None, *,
         return 2
 
     if args.place:
-        return _places(args.place, ctx, str(cfg["answer"]["unverified_badge"]), as_json)
+        return _places(args.place, ctx, str(cfg["answer"]["unverified_badge"]), as_json, offline=offline)
 
     try:
         check_part_options(args)
@@ -364,7 +365,7 @@ def _answer(args: argparse.Namespace, kb: ChosenKB, kept: Kept | None = None, *,
         print(f"FAIL answer invalid plan: {mask_values(str(exc))}", file=sys.stderr)
         return 2
 
-    mode = sync_mode_of(args.sync, str(cfg["sync"]["mode"]), bool(ctx.snapshotted) and args.sync != "manual")
+    mode = sync_mode_of(args.sync, str(cfg["sync"]["mode"]), bool(ctx.snapshotted) and not offline)
     with passing_folder("kag-view-") as view_dir:
         made = make_view(ctx.cfg, ctx.kb_dir, view_dir)
         if listing or args.in_parts:
@@ -376,7 +377,7 @@ def _answer(args: argparse.Namespace, kb: ChosenKB, kept: Kept | None = None, *,
             print(f"FAIL answer {with_fetch_line(e, ctx.kb_dir)}", file=sys.stderr)
         return res.exit_code
     if res.result in (NOTHING, WEAK):
-        if message := notice(unstored_docs(ctx.fs, ctx.codec, ctx.pack, make_vcs_by_kind(ctx.kb_dir),
+        if message := notice(unstored_docs(ctx.fs, ctx.codec, ctx.pack, make_vcs_by_kind(ctx.kb_dir, offline=offline),
                                            str(ctx.kb_dir), str(ctx.dump_dir), ctx.cfg.personal, ctx.unseen())):
             print(f"WARN answer {message}", file=sys.stderr)
     packet, warning = completed(
@@ -404,15 +405,19 @@ def _without_answer(
 ) -> int:
     """A calculated group, or the passages in parts: printed from the view."""
     stores, view_cache, notes = made
-    vcs_by_kind = make_vcs_by_kind(ctx.kb_dir)
+    offline = args.sync == "manual"
+    vcs_by_kind = make_vcs_by_kind(ctx.kb_dir, offline=offline)
+    history = make_history()
     kb_dir, dump_dir = str(ctx.kb_dir), str(ctx.dump_dir)
     _, errors = refresh_stamp(ctx.fs, ctx.codec, ctx.clock, vcs_by_kind, kb_dir=kb_dir, dump_dir=dump_dir, mode=mode, ttl_seconds=int(cfg["sync"]["ttl_seconds"]))
     view = None
     if not errors:
         with step("read"):
             view, errors = open_view(
-                ctx.fs, ctx.codec, ctx.clock, ctx.pack, vcs_by_kind, make_evidence_adapters(ctx.kb_dir), kb_dir=kb_dir, dump_dir=dump_dir,
-                stores=stores, notes=notes, cache=view_cache, latest_sources=ctx.snapshotted, history=make_history(), peers=ctx.peers)
+                ctx.fs, ctx.codec, ctx.clock, ctx.pack, vcs_by_kind, make_evidence_adapters(ctx.kb_dir, offline=offline),
+                kb_dir=kb_dir, dump_dir=dump_dir,
+                stores=stores, notes=notes, cache=view_cache, latest_sources=ctx.snapshotted,
+                history=history.offline_reader() if offline else history, peers=ctx.peers)
     if view is None:
         print("\n".join(f"FAIL answer {e}" for e in errors), file=sys.stderr)
         return 1
@@ -445,6 +450,8 @@ def _produced(
     made: tuple[Any, Any, Any],
 ) -> AnswerOutcome:
     stores, view_cache, notes = made
+    offline = args.sync == "manual"
+    history = make_history()
     return produce_answer(
         include_stale=args.include_stale,
         where=where,
@@ -456,10 +463,10 @@ def _produced(
         all_relations=args.relations,
         peers=ctx.peers,
         folders=ctx.folders,
-        originals=originals_of(ctx.folders),
+        originals=originals_of(ctx.folders, offline=offline),
         latest_sources=ctx.snapshotted,
         files_on=files_on,
-        history=make_history(),
+        history=history.offline_reader() if offline else history,
         notes=ctx.notes,
         own_reader=ctx.cfg.own_reader,
         about=lambda: tuple(f"{name}: {line}" for name, line in zip(("읽은 원본", "읽지 못한 원본"), ctx.age(), strict=True) if line),
@@ -470,8 +477,8 @@ def _produced(
         view_cache=view_cache,
         clock=ctx.clock,
         pack=ctx.pack,
-        vcs_by_kind=make_vcs_by_kind(ctx.kb_dir),
-        evidence_adapters=make_evidence_adapters(ctx.kb_dir),
+        vcs_by_kind=make_vcs_by_kind(ctx.kb_dir, offline=offline),
+        evidence_adapters=make_evidence_adapters(ctx.kb_dir, offline=offline),
         kb_label=label,
         kb_dir=str(ctx.kb_dir),
         dump_dir=str(ctx.dump_dir),

@@ -88,7 +88,6 @@ class GitWorktreeSnapshotter:
         self._warn = warn
         self._offline = offline
         self._tip_lookup = None if offline else tip_lookup if tip_lookup is not None else GitHubTipLookup()
-        self._local_git = {"GIT_ALLOW_PROTOCOL": "", "GIT_NO_LAZY_FETCH": "1", "GIT_LFS_SKIP_SMUDGE": "1"} if offline else {}
         self._validate_kb = validate_kb
         self.kb_pulled = False
         self._pull_notes: dict[str, str | None] = {}  # KB folder -> what `pull_kb_repo` found
@@ -116,10 +115,14 @@ class GitWorktreeSnapshotter:
     ) -> subprocess.CompletedProcess[str]:
         try:
             return run_git(
-                repo, list(args), {**(env or {}), **self._local_git}, text=True, encoding="utf-8", errors="replace", timeout=_TIMEOUT_SECONDS, input=given
+                repo, list(args), env, offline=self._offline, text=True, encoding="utf-8", errors="replace", timeout=_TIMEOUT_SECONDS, input=given
             )
         except (OSError, subprocess.TimeoutExpired) as exc:
             return subprocess.CompletedProcess(list(args), 127, "", str(exc))
+
+    @property
+    def offline(self) -> bool:
+        return self._offline
 
     def _require(self, name: str, repo: Path, what: str, *args: str, env: dict[str, str] | None = None) -> str:
         cp = self._git(repo, *args, env=env)
@@ -341,7 +344,7 @@ class GitWorktreeSnapshotter:
         """Name -> (its commit, when that was committed), from one start of git. One that names no commit here is left out."""
         asked = "".join(f"{name}^{{commit}}\n" for name in names).encode("utf-8", "surrogateescape")
         try:
-            done = run_git(repo, ["cat-file", "--batch"], self._local_git, input=asked, timeout=_TIMEOUT_SECONDS)
+            done = run_git(repo, ["cat-file", "--batch"], offline=self._offline, input=asked, timeout=_TIMEOUT_SECONDS)
         except (OSError, subprocess.TimeoutExpired):
             return {}
         if done.returncode != 0:
@@ -774,7 +777,7 @@ class GitWorktreeSnapshotter:
         """All files of a commit as `ls-tree -r -z` prints them, b"" when git cannot."""
         if (repo, commit) not in self._listings:
             try:
-                done = run_git(repo, ["ls-tree", "-r", "-z", commit], self._local_git, timeout=_TIMEOUT_SECONDS)
+                done = run_git(repo, ["ls-tree", "-r", "-z", commit], offline=self._offline, timeout=_TIMEOUT_SECONDS)
             except (OSError, subprocess.TimeoutExpired):
                 return b""
             if done.returncode != 0:

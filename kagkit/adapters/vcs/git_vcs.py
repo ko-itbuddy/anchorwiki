@@ -139,10 +139,15 @@ class GitVersionControl:
         pinned_commit: Callable[[str], str | None] | None = None,
         is_kb_repo: Callable[[str], bool] | None = None,
         pinned_branch: Callable[[str], str | None] | None = None,
+        *, offline: bool = False,
     ) -> None:
         self._pinned_commit = pinned_commit
         self._pinned_branch = pinned_branch
         self._is_kb_repo = is_kb_repo
+        self._offline = offline
+
+    def offline_reader(self) -> GitVersionControl:
+        return GitVersionControl(self._pinned_commit, self._is_kb_repo, self._pinned_branch, offline=True)
 
     def _pinned(self, repo_root: Path) -> str | None:
         """Asked for every piece of evidence; the answer ends with the command, and when a snapshot begins (`git_facts.forget`)."""
@@ -198,7 +203,7 @@ class GitVersionControl:
     def _spawn(self, cwd: Path, args: list[str]) -> subprocess.CompletedProcess[str]:
         # The bytes of a file are kept as they are, so that `show` can tell that they are not UTF-8.
         errors = "surrogateescape" if args[:2] == ["cat-file", "blob"] else "replace"
-        return run_git(cwd, args, text=True, encoding="utf-8", errors=errors)
+        return run_git(cwd, args, offline=self._offline, text=True, encoding="utf-8", errors=errors)
 
     def _repo_and_prefix(self, src: Source) -> tuple[Path, str]:
         return git_facts.once(("repo", src.location), lambda: self._locate(src))
@@ -454,7 +459,7 @@ class GitVersionControl:
         args = ["log", "--first-parent", "-m", "--no-renames", "--raw", "--no-abbrev", "-z", "--format=%x01%H"]
         args += [self._at(src, sha), "--", *([prefix] if prefix else [])]
         found: dict[str, str] = {}
-        with stream_git(repo_root, args) as log:
+        with stream_git(repo_root, args, offline=self._offline) as log:
             for commit, blob, full in _raw_changes(log.out):
                 for path in waiting.pop(full, ()):
                     if blob == blobs[path]:
@@ -600,7 +605,8 @@ class GitVersionControl:
         full_rel = self._path_at(src, sha, rel_path)
         only_open(full_rel)
         target = f"{self._at(src, sha)}:{full_rel}"
-        cp = git_facts.once(("answer_bytes", str(repo_root), target), lambda: run_git(repo_root, ["cat-file", "blob", target]))
+        cp = git_facts.once(("answer_bytes", str(repo_root), target),
+                            lambda: run_git(repo_root, ["cat-file", "blob", target], offline=self._offline))
         if cp.returncode != 0:
             err = cp.stderr.decode("utf-8", "replace").strip()
             raise FileNotFoundError(f"git cannot read {sha}:{full_rel}: {err}")
@@ -785,6 +791,8 @@ class GitVersionControl:
         # As `_spawn` decodes it: UTF-8, every line end as "\n".
         texts = {b: io.TextIOWrapper(io.BytesIO(c), encoding="utf-8", errors="surrogateescape").read() for b, c in contents.items()}
         for (sha, full), blob in blobs.items():
+            if blob not in texts:
+                continue
             for args, out in zip(_asked_of(sha, full), (texts[blob], f"{blob.decode('ascii')}\n", f"{full}\n"), strict=True):
                 git_facts.know(("answer", str(repo_root), *args), subprocess.CompletedProcess(args, 0, out, ""))
         for (sha, full), blob in headers.items():
@@ -851,9 +859,11 @@ class GitVersionControl:
         with tempfile.TemporaryFile() as asked:
             asked.writelines(blob + b"\n" for blob in blobs)
             asked.seek(0)
-            with stream_git(repo_root, ["cat-file", "--batch"], asked) as answer:
+            with stream_git(repo_root, ["cat-file", "--batch"], asked, offline=self._offline) as answer:
                 for blob in blobs:
                     header = answer.out.readline(256).split()
+                    if header == [blob, b"missing"]:
+                        continue
                     if len(header) != 3 or header[:2] != [blob, b"blob"] or not header[2].isdigit():
                         raise RuntimeError(f"git cat-file could not read {blob.decode('ascii')}")
                     size = int(header[2])
@@ -897,7 +907,7 @@ class GitVersionControl:
         if not is_commit(blob):
             raise ValueError("expected a full blob ID")
         repo_root, _ = self._repo_and_prefix(src)
-        with stream_git(repo_root, ["cat-file", "blob", blob]) as answer:
+        with stream_git(repo_root, ["cat-file", "blob", blob], offline=self._offline) as answer:
             yield answer.out
 
     def _contents(self, repo_root: Path, blobs: list[bytes]) -> dict[bytes, bytes]:
@@ -907,6 +917,9 @@ class GitVersionControl:
         for blob in blobs:
             end = out.index(b"\n", at)
             header = out[at:end].split()
+            if header == [blob, b"missing"]:
+                at = end + 1
+                continue
             if len(header) != 3 or header[0] != blob:
                 raise RuntimeError(f"git cat-file could not read {blob.decode('ascii')}")
             size = int(header[2])
@@ -964,9 +977,8 @@ class GitVersionControl:
                     found.setdefault(full[name], {})[blob] = None
         return {path: list(blobs) for path, blobs in found.items()}
 
-    @staticmethod
-    def _bytes(cwd: Path, args: list[str], given: bytes = b"", env: dict[str, str] | None = None) -> bytes:
-        cp = run_git(cwd, args, env, input=given)
+    def _bytes(self, cwd: Path, args: list[str], given: bytes = b"", env: dict[str, str] | None = None) -> bytes:
+        cp = run_git(cwd, args, env, offline=self._offline, input=given)
         if cp.returncode != 0:
             raise RuntimeError(f"git {args[0]} failed: {cp.stderr.decode('utf-8', 'replace').strip()}")
         return cp.stdout
@@ -978,6 +990,7 @@ class GitVersionControl:
         status = run_git(
             repo, ["status", "--porcelain", "-z", "--untracked-files=all", "--ignored=matching", "--", prefix or "."],
             env={"GIT_OPTIONAL_LOCKS": "0"},  # nothing of the user is written, the index neither
+            offline=self._offline,
             text=True, encoding="utf-8", errors="replace")
         if status.returncode:
             raise RuntimeError(status.stderr.strip())
