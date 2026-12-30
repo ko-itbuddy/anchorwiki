@@ -11,9 +11,12 @@ from pathlib import Path
 from kagkit.adapters.cache.former_files import clear_former_files
 from kagkit.adapters.cache.kept_facts import KeptFacts
 from kagkit.adapters.cache.passing_folder import remove_left
+from kagkit.adapters.cache.roblox_asset_cache import RobloxAssetCache
+from kagkit.adapters.cache.unity_asset_cache import UnityAssetCache
 from kagkit.adapters.cache.view_cache import FolderViewCache
 
 ANSWERS, EXCERPTS, PASSING = "the kept answers", "the kept excerpts", "a temporary folder"
+ASSETS = "the kept asset projections"
 
 
 class KeptCopies:
@@ -53,6 +56,12 @@ class KeptCopies:
                     done.append(EXCERPTS)
         except (OSError, sqlite3.Error):
             left.append(EXCERPTS)
+        assets = (RobloxAssetCache(self.base), UnityAssetCache(self.base))
+        results = [cache.clear() for cache in assets]
+        if any(removed for removed, _ in results):
+            done.append(ASSETS)
+        if not all(ok for _, ok in results):
+            left.append(ASSETS)
         if not remove_left():
             left.append(PASSING)
         if not left and not building:

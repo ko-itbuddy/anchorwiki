@@ -946,7 +946,7 @@ class ScreenedReadTest(unittest.TestCase):
         from kagkit.domain.model import DriftStatus, Source
 
         with tempfile.TemporaryDirectory() as folder:
-            adapter = DocEvidenceAdapter()
+            adapter = DocEvidenceAdapter(revision_port=mock.Mock(current_revision=mock.Mock(return_value=None)))
             src = Source("docs", "doc", folder)
             path = Path(folder) / "p.md"
             excerpt = "Refund costs 100 coins."
@@ -1693,7 +1693,7 @@ class ChangedOriginalTest(KnowledgeBase):
         from kagkit.domain.model import Locator, Source
         from kagkit.domain.personal_data import Settings
 
-        adapter = DocEvidenceAdapter()
+        adapter = DocEvidenceAdapter(revision_port=mock.Mock(current_revision=mock.Mock(return_value=None)))
         src = Source("docs", "doc", str(self.docs))
         self.write("p.md", MEMBER)
         loc = Locator("doc", {"doc_id": "p.md", "section": "root", "paragraph": 1})

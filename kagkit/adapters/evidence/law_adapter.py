@@ -10,7 +10,6 @@ from typing import Any
 from kagkit.adapters.vcs.git_facts import once
 from kagkit.adapters.vcs.inside import source_file_name
 from kagkit.adapters.vcs.source_files import content_state, files_under, read_text, sha256_text
-from kagkit.domain.cache_policy import check_cache_path_admission
 from kagkit.domain.chunking import chunk_law_articles
 from kagkit.domain.model import (
     Anchor,
@@ -315,11 +314,7 @@ class LawEvidenceAdapter:
         )
 
     def cache_policy(self, src: Source, loc: Locator) -> CachePolicy:
-        file_ref = str(loc.data.get("file", f"{loc.data.get('act', 'law')}.md"))
-        ok, reason = check_cache_path_admission(file_ref)
-        if not ok:
-            return CachePolicy(allowed=False, reason=reason)
-        return CachePolicy(allowed=True, key=f"{src.name}:law:{file_ref}", reason="ok")
+        return CachePolicy(allowed=False, reason="local source is read directly")
 
     def state(self, src: Source) -> str | None:
         return content_state(Path(src.location).resolve())

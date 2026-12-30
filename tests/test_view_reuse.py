@@ -19,7 +19,7 @@ for entry in (str(ROOT), str(ROOT / "tests")):
 import tests  # noqa: E402, F401 - settings of its own
 from tests import in_program  # noqa: E402
 from tests.links_here import LINKS, NO_LINKS  # noqa: E402
-from kagkit.adapters.cache import view_cache  # noqa: E402
+from kagkit.adapters import program  # noqa: E402
 from kagkit.adapters.cache.view_cache import FolderViewCache  # noqa: E402
 from kagkit.adapters.evidence.code_adapter import CodeEvidenceAdapter  # noqa: E402
 from kagkit.adapters.vcs import source_files  # noqa: E402
@@ -28,8 +28,8 @@ from kagkit.adapters.vcs.git_vcs import GitVersionControl  # noqa: E402
 from kagkit.application import view_uc  # noqa: E402
 from kagkit.domain.model import DriftStatus, Locator, Source  # noqa: E402
 from scripts._wiring import load_kb_context, make_evidence_adapters, make_vcs_by_kind, make_view  # noqa: E402
-from hosted import HOST, use_host  # noqa: E402
-from test_fresh_read import CODE_V1, CODE_V2, DOC_V1, DOC_V2, GitKBCase, commit_push, git  # noqa: E402
+from tests.hosted import HOST, use_host  # noqa: E402
+from tests.test_fresh_read import CODE_V1, CODE_V2, DOC_V1, DOC_V2, GitKBCase, commit_push, git  # noqa: E402
 
 
 def timeless(answer: str) -> str:
@@ -102,10 +102,10 @@ class ReuseTest(_KeptCase):
         first = self.ok("query", "apply_refund")
         self.assertNotIn("[Changed originals]", first)
         commit_push(self.author, {"code/app.py": CODE_V2}, "v2")
-        for _ in range(2):  # checked, then reused
-            changed = self.ok("query", "apply_refund")
-            self.assertIn("[Changed originals]", changed)
-            self.assertIn("return amount - 1", changed)
+        changed = self.ok("query", "apply_refund")
+        self.assertIn("[Changed originals]", changed)
+        self.assertIn("return amount - 1", changed)
+        self.assertEqual(timeless(changed), timeless(self.ok("query", "apply_refund")))
         self.assertEqual(timeless(changed), timeless(self.unkept("query", "apply_refund")))
         commit_push(self.author, {"code/app.py": CODE_V1}, "back")
         self.assertNotIn("[Changed originals]", self.ok("query", "apply_refund"))
@@ -259,16 +259,16 @@ class StateTest(unittest.TestCase):
         self.assertEqual(len(states - {None}), 3)
 
     def test_the_program_includes_the_command_line_scripts(self) -> None:
-        module = self.tmp / "kagkit" / "adapters" / "cache" / "view_cache.py"
+        module = self.tmp / "kagkit" / "adapters" / "program.py"
         script = self.tmp / "scripts" / "_wiring.py"
         for path in (module, script):
             path.parent.mkdir(parents=True)
             path.write_text("one = 1\n", encoding="utf-8")
-        with mock.patch.object(view_cache, "__file__", str(module)):
-            before = view_cache.program_id()
+        with mock.patch.object(program, "_ROOT", self.tmp):
+            before = program.program_id()
             script.write_text("one = 2\n", encoding="utf-8")
-            view_cache._hash_of.cache_clear()  # as in the next process
-            self.assertNotEqual(view_cache.program_id(), before)
+            program._hash_of.cache_clear()  # as in the next process
+            self.assertNotEqual(program.program_id(), before)
 
     def test_replaced_objects_and_grafts_do_not_change_what_a_commit_means(self) -> None:
         repo = self.repo()
@@ -299,6 +299,7 @@ class StateTest(unittest.TestCase):
             self.assertEqual(adapter.state(src), first)
             git(repo, "update-ref", "refs/heads/main", later)  # another command moves the branch meanwhile
             drift = adapter.is_current(src, loc, anchor)  # its commit came after that state; the same lines stand in it
+            assert drift.new_anchor is not None
             self.assertEqual((drift.status, drift.new_anchor.data["commit"]), (DriftStatus.MOVED, first))
 
     @unittest.skipUnless(hasattr(os, "getuid"), "POSIX owner and mode")

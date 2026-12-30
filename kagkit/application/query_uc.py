@@ -312,7 +312,10 @@ def _matches_anchor(loc: Locator, anc: Anchor, full: str, text: str) -> bool:
     return any(hashlib.sha256(value.encode("utf-8")).hexdigest() == expected for value in candidates)
 
 
-def _text_of(original: Original, cache: SourceCache | None, wiki: Wiki | None = None, personal: Settings = Settings()) -> tuple[str, str]:
+def _text_of(
+    original: Original, cache: SourceCache | None, wiki: Wiki | None = None, personal: Settings = Settings(),
+    ensure_pruned: Callable[[], None] = lambda: None,
+) -> tuple[str, str]:
     """(the text of the original at this place, why it could not be read)."""
     adapter, src, loc, anc = original
     key = f"{src.name}|{loc.kind}|{anc.anchor_id()}|{anc.data.get('blob_sha') or anc.data.get('sha256', '')}|{loc.key()}"
@@ -320,6 +323,8 @@ def _text_of(original: Original, cache: SourceCache | None, wiki: Wiki | None = 
     keep = cache if cache is not None and adapter.cache_policy(src, loc).allowed else None
     screen = loc.kind not in ("code", "kb")
     try:
+        if keep is not None:
+            ensure_pruned()
         if not screen and keep is not None and (kept := keep.get(key, path)):
             return kept, ""
         same = adapter.is_current(src, loc, anc).status == DriftStatus.SAME
@@ -354,7 +359,10 @@ def _readable(wiki: Wiki, items: Iterable[Row]) -> Iterator[tuple[Row, str, int,
                 yield item, format_row_key("node", (item["id"],)), n, ev, (adapter, src, loc, anc)
 
 
-def _source(wiki: Wiki, so_far: SoFar, args: Args, cache: SourceCache | None, personal: Settings) -> Row:
+def _source(
+    wiki: Wiki, so_far: SoFar, args: Args, cache: SourceCache | None, personal: Settings,
+    ensure_pruned: Callable[[], None] = lambda: None,
+) -> Row:
     from contextlib import nullcontext
 
     data, limit = so_far.results[str(args["var"])], min(int(args.get("context", 5)), wiki.pack.max_rows)
@@ -363,7 +371,7 @@ def _source(wiki: Wiki, so_far: SoFar, args: Args, cache: SourceCache | None, pe
     with ctx:
         for item, key, n, ev, original in _readable(wiki, items[:limit]):
             if n < limit:
-                text, error = _text_of(original, cache, wiki, personal)
+                text, error = _text_of(original, cache, wiki, personal, ensure_pruned)
                 excerpts.append({"id": item["id"], "row_key": key, "seq": int(ev["seq"]), "label": item.get("label", ""), "confidence": item.get("confidence", "heuristic"),
                                  "citation": wiki.citation(ev), "text": text, "read_error": error})
     # Passages: beside rows those that answer too, without any row all that were found.
@@ -482,14 +490,17 @@ def _leads(wiki: Wiki, so_far: SoFar, bundle: Mapping[str, Row], shown: Collecti
     return [dict(wiki.nodes[nid], found_by=leads[nid][1], weak=False, decision=wiki.decisions.get(nid), in_answer=nid in in_answer) for nid in behind[:LEADS]]
 
 
-def _run(wiki: Wiki, so_far: SoFar, question: Question, plan: QueryPlan, cache: SourceCache | None, known_fields: bool, personal: Settings) -> None:
+def _run(
+    wiki: Wiki, so_far: SoFar, question: Question, plan: QueryPlan, cache: SourceCache | None, known_fields: bool,
+    personal: Settings, ensure_pruned: Callable[[], None] = lambda: None,
+) -> None:
     steps: dict[str, Callable[[Args, str], Row]] = {
         "Seed": lambda args, out: seed(wiki, so_far, question, args, out),
         "Expand": lambda args, _: _expand(wiki, so_far, args),
         "Path": lambda args, _: _path(wiki, so_far, args),
         "Chunks": lambda args, _: _chunks(wiki, so_far, args, question),
         **{op: functools.partial(_table, wiki, so_far, question, known_fields, op) for op in ("Filter", "Sort", "Count")},
-        "Source": lambda args, _: _source(wiki, so_far, args, cache, personal),
+        "Source": lambda args, _: _source(wiki, so_far, args, cache, personal, ensure_pruned),
         "Drift": lambda args, _: _drift(wiki, so_far, args),
         "Output": lambda args, _: {"kind": "bundle", "bundle": {v: so_far.results[v] for v in map(str, args.get("vars", [])) if v in so_far.results}},
     }
@@ -591,21 +602,17 @@ def execute_query(
     wiki = Wiki(store, pack, {s["name"]: resolve_source(s, kb_dir, fs) for s in sources}, evidence_adapters, clock, decisions, refuted, superseded, drift,
                 lambda ids: passage_dates(codec, dump_dir, ids, clock.now()), personal=personal)
     stamp = load_fetch_stamp(fs, kb_dir, clock.now())
-    if cache is not None and stamp:
-        newest, last = max(stamp.values()), cache.last_pruned()
-        if last is None or newest > last:
-            prune_unservable(cache, wiki.sources, evidence_adapters)
-            cache.mark_pruned(newest)
+    ensure_pruned = _prune_before_using_cache(cache, stamp, wiki.sources, evidence_adapters)
     start = _check_plan(wiki, asked, where, page)
     if error := _source_fresh(wiki, asked, fs, kb_dir, sources, stamp):
         return error
     automatic = plan is None and not listing and use_alignment
     asked_question = Question(asked.question, where, page, start, listing, use_alignment)
     so_far = SoFar(QueryOutcome(True, 0, asked.question), [Search(wiki, where, allowed=())])
-    _run(wiki, so_far, asked_question, asked, cache, known_fields, personal)
+    _run(wiki, so_far, asked_question, asked, cache, known_fields, personal, ensure_pruned)
     if automatic and not so_far.answers and (stemmed := _stem_plan(store, asked)):
         fallback = SoFar(QueryOutcome(True, 0, asked.question), [Search(wiki, where, allowed=())])
-        _run(wiki, fallback, asked_question, stemmed, cache, known_fields, personal)
+        _run(wiki, fallback, asked_question, stemmed, cache, known_fields, personal, ensure_pruned)
         if fallback.answers:
             so_far = fallback
     _say_what_is_known(wiki, so_far, where)
@@ -635,6 +642,25 @@ def execute_query(
     return _answer(wiki, so_far, asked, listing, plan is None, as_shown, Made(mark_of, marks_ahead), repository_names(sources), recorded, with_dates,
                    files_on, row_limit, stemmed=automatic,
                    checked_docs=(lambda: _readable_docs(wiki, fs, kb_dir, sources)) if automatic and page is None else None)
+
+
+def _prune_before_using_cache(
+    cache: SourceCache | None, stamp: Mapping[str, str] | None, sources: Mapping[str, Source],
+    adapters: Mapping[str, EvidenceAdapter],
+) -> Callable[[], None]:
+    checked = False
+
+    def ensure_pruned() -> None:
+        nonlocal checked
+        if checked or cache is None or not stamp:
+            return
+        checked = True
+        newest, last = max(stamp.values()), cache.last_pruned()
+        if last is None or newest > last:
+            prune_unservable(cache, sources, adapters)
+            cache.mark_pruned(newest)
+
+    return ensure_pruned
 
 
 def _graded_keys(results: Mapping[str, Row]) -> list[str]:

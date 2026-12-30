@@ -11,7 +11,6 @@ from kagkit.adapters.system.may_open import can_list
 from kagkit.adapters.vcs.git_facts import once
 from kagkit.adapters.vcs.inside import is_inside
 from kagkit.adapters.vcs.source_files import content_state, files_under, read_json, read_text, sha256_text, text_sha256, with_text
-from kagkit.domain.cache_policy import check_cache_path_admission
 from kagkit.domain.chunking import chunk_web_sections
 from kagkit.domain.model import (
     unsafe_relpath,
@@ -255,11 +254,7 @@ class WebEvidenceAdapter:
         return bool(self._pages(src))
 
     def cache_policy(self, src: Source, loc: Locator) -> CachePolicy:
-        snap = str(loc.data.get("snapshot") or src.settings.get("snapshot", "snapshot.txt"))
-        ok, reason = check_cache_path_admission(snap)
-        if not ok:
-            return CachePolicy(allowed=False, reason=reason)
-        return CachePolicy(allowed=True, key=f"{src.name}:web:{snap}", reason="ok")
+        return CachePolicy(allowed=False, reason="local source is read directly")
 
     def state(self, src: Source) -> str | None:
         places = [Path(src.location)] if isfile(src.location) else []

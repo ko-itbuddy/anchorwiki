@@ -14,10 +14,10 @@ from kagkit.adapters.system.kind import system_name
 from kagkit.adapters.system.owner import belongs_to_me, files_have_owners
 from kagkit.adapters.system.pinned_file import open_pinned_file
 from kagkit.adapters.vcs.trust import settings_dir
-from kagkit.domain._rust_accel import sha256_text
 from kagkit.domain.redaction import Refusal
 from kagkit.domain.shell_words import in_powershell, quoted
 from kagkit.domain.signs import is_hex
+from kagkit.domain.text_hash import sha256_text
 
 STORE_NAME = "accepted-comment-lines.txt"
 _GRAMMAR = {".java": "java", ".cs": "csharp", ".php": "php", ".js": "typescript", ".ts": "typescript",

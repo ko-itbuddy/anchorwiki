@@ -1,4 +1,4 @@
-"""Parity between the optional Rust accelerator and the pure-Python domain fallback."""
+"""Parity between the optional Rust accelerators and their Python fallbacks."""
 
 from __future__ import annotations
 
@@ -8,6 +8,7 @@ import unittest
 from unittest import mock
 
 import tests  # noqa: F401 - settings of its own
+from kagkit.adapters.codec import sqldump6_accel as codec_accel
 from kagkit.adapters.codec.sqldump6 import parse_values
 from kagkit.domain import _rust_accel as accel
 from kagkit.domain.derived import split_identifier, tokenize_text
@@ -15,6 +16,7 @@ from kagkit.domain.personal_data import (
     EMAIL, KR_MOBILE, KR_RESIDENT, MAX_PATTERNS, Found, find_personal, mask_personal, read_settings, values_by_kind,
 )
 from kagkit.domain.redaction import find_values, mask_values
+from kagkit.domain.text_hash import sha256_text
 
 
 def _outcome(sql: str) -> tuple[object, ...]:
@@ -29,7 +31,7 @@ def _snapshot(text: str, sql: str) -> tuple[object, ...]:
         find_values(text, code=True), mask_values(text, words=True),
         find_personal(text), mask_personal(text), values_by_kind(text),
         split_identifier(text), tokenize_text(text), accel.normalize_nfc(text),
-        accel.dump_lines(text), accel.sha256_text(text), _outcome(sql),
+        codec_accel.dump_lines(text), sha256_text(text), _outcome(sql),
     )
 
 
@@ -84,7 +86,11 @@ class RustParityTest(unittest.TestCase):
             if case == 0:
                 sql = "0" * 5_000
             observed = _snapshot(text, sql)
-            with self.subTest(case=case), mock.patch.object(accel, "kagkit_rs", None):
+            with (
+                self.subTest(case=case),
+                mock.patch.object(accel, "kagkit_rs", None),
+                mock.patch.object(codec_accel, "kagkit_rs", None),
+            ):
                 self.assertEqual(observed, _snapshot(text, sql))
 
     def test_runtime_unicode_normalization(self) -> None:
@@ -93,7 +99,7 @@ class RustParityTest(unittest.TestCase):
         text = "A\u030a\u0897\u0300\u0327"
         expected = unicodedata.normalize("NFC", text)
         self.assertEqual(accel.normalize_nfc(text), expected)
-        with mock.patch.object(accel, "kagkit_rs", None):
+        with mock.patch.object(accel, "kagkit_rs", None), mock.patch.object(codec_accel, "kagkit_rs", None):
             self.assertEqual(accel.normalize_nfc(text), expected)
 
     def test_lone_surrogates_preserve_values_and_encoding_errors(self) -> None:
@@ -101,19 +107,19 @@ class RustParityTest(unittest.TestCase):
 
         def snapshot() -> tuple[object, ...]:
             with self.assertRaises(UnicodeEncodeError) as caught:
-                accel.sha256_text(text)
-            return (caught.exception.args, accel.dump_lines(text), accel.normalize_nfc(text),
-                    tokenize_text(text), split_identifier(text), accel.plain_values(text),
+                sha256_text(text)
+            return (caught.exception.args, codec_accel.dump_lines(text), accel.normalize_nfc(text),
+                    tokenize_text(text), split_identifier(text), codec_accel.plain_values(text),
                     accel.bash_commands(text), list(accel.Scanner(re.compile("\ud800")).spans(text)))
 
         observed = snapshot()
         self.assertEqual(observed[:3], (("utf-8", text, 6, 7, "surrogates not allowed"), ["first", "\ud800"], text))
-        with mock.patch.object(accel, "kagkit_rs", None):
+        with mock.patch.object(accel, "kagkit_rs", None), mock.patch.object(codec_accel, "kagkit_rs", None):
             self.assertEqual(snapshot(), observed)
 
-    @unittest.skipIf(accel.kagkit_rs is None, "native extension is optional")
+    @unittest.skipIf(accel.kagkit_rs is None or codec_accel.kagkit_rs is None, "native extension is optional")
     def test_extension_entry_points(self) -> None:
-        self.assertEqual(accel.plain_values("1, 'a''b', FALSE"), [1, "a'b", False])
+        self.assertEqual(codec_accel.plain_values("1, 'a''b', FALSE"), [1, "a'b", False])
         self.assertEqual(accel.identifier_parts("HTTPClient"), ["HTTP", "Client"])
         self.assertEqual(accel.bash_commands("printf '%s' 'echo x > y' > out"),
                          (["printf '%s' 'echo x > y'"], ["> out"]))

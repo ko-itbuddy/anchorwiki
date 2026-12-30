@@ -19,8 +19,11 @@ stop_if_too_old("cache", packages=True)  # before an import that such a Python c
 
 from kagkit.adapters.cache._paths import default_cache_dir  # noqa: E402
 from kagkit.adapters.cache.former_files import clear_former_files  # noqa: E402
-from kagkit.adapters.cache.kept_copies import KeptCopies  # noqa: E402
+from kagkit.adapters.cache.kept_copies import ASSETS, KeptCopies  # noqa: E402
+from kagkit.adapters.cache.roblox_asset_cache import RobloxAssetCache  # noqa: E402
+from kagkit.adapters.cache.unity_asset_cache import UnityAssetCache  # noqa: E402
 from kagkit.adapters.cache.view_cache import prune_views, view_stats  # noqa: E402
+from kagkit.adapters.codec.document_cache import document_cache_stats, purge_document_caches  # noqa: E402
 from kagkit.adapters.evidence.design_adapter import DesignImageCache  # noqa: E402
 from kagkit.application.cache_uc import cache_stats, prune_cache_for_kb, purge_cache  # noqa: E402
 from kagkit.domain.redaction import mask_output  # noqa: E402
@@ -48,24 +51,37 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         cache_name = ctx.cfg.cache
 
+    base = default_cache_dir()
+    views_base = base / "views"
     if args.action == "stats":
         cache = make_cache(cache_name, cap_bytes=args.cap)
-        data = {**cache_stats(cache), "views": view_stats(default_cache_dir() / "views")}
+        data = {
+            **cache_stats(cache),
+            "views": view_stats(views_base),
+            "assets": {"roblox": RobloxAssetCache(base).stats(), "unity": UnityAssetCache(base).stats()},
+            "documents": document_cache_stats(views_base),
+        }
         print(mask_output(json.dumps(data, ensure_ascii=False, sort_keys=True)))
         return 0
 
     if args.action == "purge":
         cache = make_cache(cache_name, cap_bytes=args.cap)
         removed = purge_cache(cache) + DesignImageCache().purge()
-        base = default_cache_dir()
-        if left := KeptCopies(base, ctx.kb_dir).clear_former() if ctx else [str(path) for path in clear_former_files(base, None)]:
+        removed += purge_document_caches(views_base)
+        left = KeptCopies(base, ctx.kb_dir).clear_former() if ctx else [str(path) for path in clear_former_files(base, None)]
+        assets = (RobloxAssetCache(base), UnityAssetCache(base))
+        results = [asset.clear() for asset in assets]
+        removed += sum(count for count, _ in results)
+        if not all(ok for _, ok in results):
+            left.append(ASSETS)
+        if left:
             print(f"FAIL cache purge removed={removed}, but could not empty {' and '.join(left)}: end the programs that use it and run this again", file=sys.stderr)
             return 1
         print(f"ok cache purge removed={removed}; the files of version 0.8.3 are empty too")
         return 0
 
     if args.action == "prune":
-        views, failed = prune_views(default_cache_dir() / "views", _show_orphans)
+        views, failed = prune_views(views_base, _show_orphans)
         pruned = 0 if ctx is None else prune_cache_for_kb(
             make_cache(cache_name, cap_bytes=args.cap),
             ctx.fs,

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import date, datetime
-from typing import Any, Callable, Collection, ContextManager as AbstractContextManager, Iterable, Mapping, Protocol, Sequence, runtime_checkable
+from typing import Any, Callable, Collection, ContextManager as AbstractContextManager, Iterable, Mapping, Protocol, Sequence, cast, runtime_checkable
 
 from kagkit.domain.chunking import Defined
 from kagkit.domain.left_out import LeftOut
@@ -27,7 +27,7 @@ from kagkit.domain.record_date import RecordDate, RowTimes
 from kagkit.domain.redaction import Refusal
 from kagkit.domain.removal import Content, Deletions, Held
 from kagkit.domain.disclosure import RowKey
-from kagkit.ports.rows import Change, Look
+from kagkit.ports.rows import Change, Look, TextKeeper
 
 
 class Clock(Protocol):
@@ -78,6 +78,51 @@ class DumpCodec(Protocol):
     def check_format(self, dump_dir: str) -> list[str]: ...
     def parse_table(self, table: str, text: str) -> list[dict[str, Any]]: ...
     def fingerprint(self, dump_dir: str) -> str: ...
+
+
+class DocumentPassageCodec(Protocol):
+    document_cache: Any | None
+    document_pack: Pack | None
+    restore_documents: Callable[[Any, str], list[str]] | None
+
+    def indexed_local_documents(self, rows: Rows) -> set[str]: ...
+
+
+def _static_attr(obj: object, name: str) -> Any:
+    """Read an explicitly defined attribute without dynamic `__getattr__` creation."""
+    seen: dict[int, object] = {}
+    current: object | None = obj
+    while current is not None and id(current) not in seen and len(seen) < 64:
+        seen[id(current)] = current
+        try:
+            return object.__getattribute__(current, name)
+        except AttributeError:
+            pass
+        try:
+            current = object.__getattribute__(current, "_mock_wraps")
+        except AttributeError:
+            return None
+    return None
+
+
+def codec_restore_documents(codec: DumpCodec) -> Callable[[Any, str], list[str]] | None:
+    return found if callable(found := _static_attr(codec, "restore_documents")) else None
+
+
+def codec_text_keeper(codec: DumpCodec) -> TextKeeper | None:
+    return cast(TextKeeper, codec) if callable(_static_attr(codec, "keep_texts")) else None
+
+
+def codec_document_cache(codec: DumpCodec) -> Any | None:
+    return _static_attr(codec, "document_cache")
+
+
+def codec_document_pack(codec: DumpCodec) -> Pack | None:
+    return found if isinstance(found := _static_attr(codec, "document_pack"), Pack) else None
+
+
+def codec_indexed_documents(codec: DumpCodec, rows: Rows) -> set[str]:
+    return set(found(rows)) if callable(found := _static_attr(codec, "indexed_local_documents")) else set()
 
 
 class PeerGuard(Protocol):
@@ -419,6 +464,8 @@ class RevisionedDocPort(Protocol):
 class VersionControl(Protocol):
     name: str
 
+    def cited_commit_state(self, src: Source, sha: str) -> str: ...
+    def closed_folders(self, src: Source) -> Collection[str]: ...
     def fetch(self, src: Source) -> tuple[bool, str]: ...
     def head(self, src: Source, branch: str | None = None) -> str: ...
     def is_ancestor(self, src: Source, sha: str, branch: str | None = None) -> bool: ...
@@ -458,6 +505,16 @@ class VersionControl(Protocol):
     def prefetch_all(self, src: Source, files: dict[str, list[str]]) -> None:
         """The same for files of many commits (commit -> paths)."""
         ...
+
+
+@runtime_checkable
+class DocumentReader(Protocol):
+    def show_doc(self, src: Source, sha: str, rel_path: str) -> str: ...
+
+
+@runtime_checkable
+class RealPathReader(Protocol):
+    def real_path(self, src: Source, rel_path: str) -> str: ...
 
 
 class SourceSnapshotter(Protocol):

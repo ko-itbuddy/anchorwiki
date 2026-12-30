@@ -19,8 +19,8 @@ from pathlib import Path
 from typing import Any
 
 from kagkit.adapters.codec import deletions as deleted
+from kagkit.adapters.codec.sqldump6_accel import dump_lines, plain_values
 from kagkit.domain import table_parts, tsid
-from kagkit.domain._rust_accel import dump_lines, plain_values, sha256_text
 from kagkit.domain.disclosure import needs_newer
 from kagkit.domain.joined_lines import OUT_OF_ORDER, LineOrder, each_once, say_differently
 from kagkit.domain.model import (
@@ -63,6 +63,7 @@ from kagkit.domain.sqldump6_names import (
 from kagkit.domain.stale_note import note_problem
 from kagkit.domain.table_files import NO_LINE, by_table, digits_of, fault, path_of, table_of
 from kagkit.domain.table_parts import file_of_row, in_order
+from kagkit.domain.text_hash import sha256_text
 
 FORMAT = "sqldump-6"
 

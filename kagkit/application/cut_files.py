@@ -42,7 +42,7 @@ from kagkit.domain.read_from import with_branch
 from kagkit.domain.redaction import Refusal, find_values, is_code_path
 from kagkit.domain.roblox_project import ROBLOX_KINDS, vendor_script, wally_roots
 from kagkit.domain.stand_in import IN_THE_CLOUD, LFS_POINTER, annex_pointer_message, in_the_cloud, is_annex_pointer, is_lfs_pointer, is_pointer
-from kagkit.ports.protocols import CodeEvidence, EvidenceAdapter, VersionControl, WorkspaceFS, of_code
+from kagkit.ports.protocols import CodeEvidence, DocumentReader, EvidenceAdapter, RealPathReader, VersionControl, WorkspaceFS, of_code
 
 # Which part of a chunk's locator names its file; the chunks of other kinds name an act or a page.
 NAMES_FILE = {"code": "path", "doc": "doc_id", "doc_lines": "doc_id", LESSONS: "doc_id", "design": "file"}
@@ -425,8 +425,8 @@ class SourceAt:
     adapters: Mapping[str, EvidenceAdapter]
 
     def text(self, file: str) -> str:
-        if is_extra_doc(file) and callable(show_doc := getattr(self.vcs, "show_doc", None)):
-            return str(show_doc(self.src, self.commit, file))
+        if is_extra_doc(file) and isinstance(self.vcs, DocumentReader):
+            return self.vcs.show_doc(self.src, self.commit, file)
         return self.vcs.show(self.src, self.commit, file)
 
     def blob(self, file: str) -> str:
@@ -452,7 +452,7 @@ def cut_files(
         else:
             cutting.errors.append(f"source {src.name!r}: {exc}")
         return
-    for folder in vcs.closed_folders(src) if hasattr(vcs, "closed_folders") else ():
+    for folder in vcs.closed_folders(src):
         cutting.unread[(src.name, f"{folder}/")] = FOLDER_CLOSED
     indexed = wally_roots(files)
     chosen = [(file, rule) for file in files if (rule := rule_of(file, rules))]
@@ -598,8 +598,7 @@ def _cut_file(cutting: Cutting, stored: StoredPieces, at: SourceAt, file: str, s
 def personal_in(stored: StoredPieces, at: SourceAt, file: str, strategy: str, text: str) -> list[tuple[str, str, int, str]]:
     """The personal data that keeps this text of a file from being stored. Code is not looked at."""
     # As the pieces name it: those of web sections name the place of the source and no file.
-    real_fn = getattr(at.vcs, "real_path", None)
-    real_file = str(real_fn(at.src, file)) if callable(real_fn) else file
+    real_file = at.vcs.real_path(at.src, file) if isinstance(at.vcs, RealPathReader) else file
     document = at.src.location if strategy == "web_sections" else real_file
     if is_code_path(file) and real_file and is_code_path(real_file):
         return []

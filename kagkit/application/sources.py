@@ -61,9 +61,8 @@ COMMIT_MISSING = "이 복제본에 해당 커밋이 없습니다"
 
 
 def cited_commit_state(vcs: VersionControl | None, src: Source, commit: str) -> str:
-    reader = getattr(vcs, "cited_commit_state", None)
     try:
-        return str(reader(src, commit)) if reader is not None and commit else ""
+        return vcs.cited_commit_state(src, commit) if vcs is not None and commit else ""
     except (OSError, RuntimeError, ValueError):
         return ""
 

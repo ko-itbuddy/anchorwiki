@@ -17,7 +17,7 @@ from collections.abc import Collection
 from pathlib import Path
 
 from kagkit.adapters.cache._paths import kept_name
-from kagkit.adapters.cache.view_cache import files_id
+from kagkit.adapters.program import files_id
 from kagkit.adapters.system.owner import belongs_to_me
 from kagkit.domain.redaction import find_values
 from kagkit.domain.telling import Facts

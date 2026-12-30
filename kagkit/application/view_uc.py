@@ -113,6 +113,9 @@ from kagkit.ports.protocols import (
     VersionControl,
     ViewCache,
     WorkspaceFS,
+    codec_document_cache,
+    codec_document_pack,
+    codec_indexed_documents,
     of_code,
 )
 from kagkit.ports.running_branch import FilesOnBranch
@@ -167,6 +170,15 @@ class CheckedView:
     groups: StoredGroups | None = None  # calculated, and in neither store: no search meets them
     left_out: int = 0  # as in `Readable`
     not_compared: int = 0
+    vcs_by_kind: Mapping[str, VersionControl] = field(default_factory=dict)
+    unindexed_documents: tuple[str, ...] = ()
+
+
+def unindexed_in_scope(view: CheckedView, sources: Collection[str] = ()) -> tuple[str, ...]:
+    if not sources:
+        return view.unindexed_documents
+    names = set(sources)
+    return tuple(name for name in view.unindexed_documents if name in names)
 
 
 @dataclass(frozen=True)
@@ -202,8 +214,7 @@ def refresh_stamp(
     sources = own_sources(_stored(codec, dump_dir, "source"))
     # A folder that is away cannot be looked at again, and must not end a question about the others.
     away = folders_away(fs, sources, kb_dir, lambda table: _stored(codec, dump_dir, table))
-    raw_pack = getattr(codec, "document_pack", None)
-    document_pack = raw_pack if isinstance(raw_pack, Pack) else None
+    document_pack = codec_document_pack(codec)
     if mode == "manual" and document_pack is not None:
         # These readers inspect the folder or the snapshot already on disk.
         documents = local_documents(sources, document_pack)
@@ -378,20 +389,16 @@ def unindexed_documents(names: Collection[str], kb_dir: str) -> str:
 def _restore_documents(
     fs: WorkspaceFS, codec: DumpCodec, pack: Pack, vcs_by_kind: dict[str, VersionControl],
     evidence_adapters: dict[str, EvidenceAdapter], rows: Rows, kb_dir: str, documents: Collection[str],
-) -> tuple[Rows, list[str]]:
+) -> tuple[Rows, tuple[str, ...], list[str]]:
     if not documents:
-        return rows, []
+        return rows, (), []
     restored, outcome = chunk_rows(
         fs, pack, vcs_by_kind, evidence_adapters, rows, kb_dir=kb_dir, source_filter=documents,
-        only_if_changed=True, document_cache=getattr(codec, "document_cache", None),
+        only_if_changed=True, document_cache=codec_document_cache(codec),
     )
-    indexed_fn = getattr(codec, "indexed_local_documents", None)
-    indexed: set[str] = indexed_fn(rows) if callable(indexed_fn) else set()
+    indexed = codec_indexed_documents(codec, rows)
     unread = (outcome.away.keys() | {name for name, _ in outcome.unread}) - indexed
-    errors = list(outcome.errors)
-    if unread:
-        errors.append(unindexed_documents(unread, kb_dir))
-    return restored, errors
+    return restored, tuple(sorted(unread)), list(outcome.errors)
 
 
 def _restore_view(
@@ -404,7 +411,8 @@ def _restore_view(
     return cache.restore(key, lambda meta: all(n in named and _state(fs, evidence_adapters, a, named[n]) == state for n, a, state in meta["inputs"]))
 
 
-def open_view(    fs: WorkspaceFS,
+def open_view(
+    fs: WorkspaceFS,
     codec: DumpCodec,
     clock: Clock,
     pack: Pack,
@@ -432,14 +440,14 @@ def open_view(    fs: WorkspaceFS,
     """
 
     personal = personal_rules(fs, kb_dir)
-    restore_documents = isinstance(getattr(codec, "document_pack", None), Pack)
+    restore_documents = codec_document_pack(codec) is not None
     view_key = partial(_view_key, latest_sources, peers, include_refuted, personal, restore_documents)
     if cache is not None:
         kept = _restore_view(cache, view_key, codec, dump_dir, pack, kb_dir, fs, evidence_adapters)
         if kept is not None:
             full = stores("full")
             # The same object when nothing is stale: what is not stale is then searched once.
-            return _opened(full, stores("current") if kept["current"] else full, notes, kept, history), []
+            return _opened(full, stores("current") if kept["current"] else full, notes, kept, history, vcs_by_kind), []
 
     # One read gives the rows and their fingerprint, and the states are taken before and after
     # the check: a file edited meanwhile must not pass for the state that was checked.
@@ -464,7 +472,7 @@ def open_view(    fs: WorkspaceFS,
         proven = read_note(cache.last(), rules)
     known = {(str(n), str(a)): state for n, a, state in before}
     stored = without_links(shown.rows)
-    restored, errors = _restore_documents(fs, codec, pack, vcs_by_kind, evidence_adapters, stored, kb_dir, documents)
+    restored, unindexed, errors = _restore_documents(fs, codec, pack, vcs_by_kind, evidence_adapters, stored, kb_dir, documents)
     if errors:
         return None, errors
     with step("evidence"):
@@ -485,6 +493,7 @@ def open_view(    fs: WorkspaceFS,
         "links": [asdict(link) for link in links],
         "groups": groups.to_meta() if groups else None,
         "beside": [shown.left_out, shown.not_compared],
+        "unindexed_documents": list(unindexed),
     }
     unsure = any(
         e["status"] == DriftStatus.UNCHECKED.value and e["detail"] != f"{e['source']}: {FOLDER_AWAY}"
@@ -499,7 +508,7 @@ def open_view(    fs: WorkspaceFS,
         and not refuse_rows(view.rows, stored)[1]  # text that may not enter the dumps is not kept either
     ):
         cache.keep(view_key(fingerprint, cache.program, dump.rows.table("chunk")), meta, {"rules": rules, "inputs": before, "same": same, "cut": view.cut})
-    return _opened(full, current, notes, meta, history), []
+    return _opened(full, current, notes, meta, history, vcs_by_kind), []
 
 
 def _noted(view: View, notes: KeepsFindings, noticed: Mapping[str, str], passed: Collection[str]) -> dict[str, Any]:
@@ -533,7 +542,8 @@ def _findings(
 
 
 def _opened(
-    full: KnowledgeStore, current: KnowledgeStore, notes: KeepsFindings, meta: Mapping[str, Any], history: SourceHistory | None
+    full: KnowledgeStore, current: KnowledgeStore, notes: KeepsFindings, meta: Mapping[str, Any], history: SourceHistory | None,
+    vcs_by_kind: Mapping[str, VersionControl],
 ) -> CheckedView:
     """The view of a new check and of a kept one: the stores, what `meta` holds, and the findings in `notes`."""
     newer = Found(notes, "superseded")
@@ -554,9 +564,11 @@ def _opened(
         links=[Link(**link) for link in meta["links"]],
         timed=meta["timed"],
         history=history,
+        vcs_by_kind=vcs_by_kind,
         groups=StoredGroups.from_meta(meta["groups"]) if meta["groups"] else None,
         left_out=meta["beside"][0],
         not_compared=meta["beside"][1],
+        unindexed_documents=tuple(meta.get("unindexed_documents", ())),
     )
 
 
@@ -1072,7 +1084,7 @@ def query_view(
     if plan is None and not (page and page.after):  # a named row whose own original has changed is found in the full view only
         relations = direct_relations(view, store, pack, question or "", {**outcome.called, **full.called}, outcome, dates)
     if relations:
-        code = getattr(evidence_adapters.get("code"), "vcs", None)
+        code = view.vcs_by_kind.get("code")
         registered = own_sources(_stored(codec, dump_dir, "source"))
         relations, breaks, empty = _read_on(view, store, pack, relations, question or "", outcome, dates, values, registered, code, fs, kb_dir, bool(files_on))
     if matched:

@@ -18,10 +18,6 @@ from kagkit.adapters.vcs.git_vcs import GitVersionControl
 from kagkit.domain.not_seen import why_unreadable
 from kagkit.domain.qualified_name import parts, without_types
 from kagkit.domain.chunking import Defined
-from kagkit.domain.cache_policy import (
-    DEFAULT_CODE_ALLOW_EXTENSIONS,
-    check_cache_path_admission,
-)
 from kagkit.domain.model import (
     Anchor,
     CachePolicy,
@@ -512,17 +508,7 @@ class CodeEvidenceAdapter:
         return self.vcs.is_ancestor(src, commit, src.main_branch)
 
     def cache_policy(self, src: Source, loc: Locator) -> CachePolicy:
-        rel_path = str(loc.data.get("path", ""))
-        allow_list = src.settings.get("allow_extensions")
-        allow_set = (
-            frozenset(e.lower() for e in allow_list)
-            if allow_list
-            else DEFAULT_CODE_ALLOW_EXTENSIONS
-        )
-        ok, reason = check_cache_path_admission(rel_path, allow_set)
-        if not ok:
-            return CachePolicy(allowed=False, reason=reason)
-        return CachePolicy(allowed=True, key=f"{src.name}:code:{rel_path}", reason="ok")
+        return CachePolicy(allowed=False, reason="local source is read directly")
 
     def state(self, src: Source) -> str | None:
         """The commit and folder that are read: they fix every file and which commits came before."""

@@ -11,8 +11,8 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-from kagkit.adapters.cache._paths import kept_name, remove_inside
-from kagkit.adapters.cache.view_cache import _private, program_id
+from kagkit.adapters.cache._paths import kept_name, private_folder, remove_inside
+from kagkit.adapters.program import program_id
 
 _KB = "kb.path"
 
@@ -29,7 +29,7 @@ class FolderReadings:
     def get(self, source: str, reader: str, key: str) -> dict[str, Any] | None:
         path = self._file(source, reader)
         try:
-            if not all(_private(f) for f in (self.base.parent, self.base, self.kept)) or path.is_symlink():
+            if not all(private_folder(f) for f in (self.base.parent, self.base, self.kept)) or path.is_symlink():
                 return None
             head, _, body = path.read_text(encoding="utf-8").partition("\n")
             if head != f"{key} {hashlib.sha256(body.encode('utf-8')).hexdigest()}":
@@ -46,7 +46,7 @@ class FolderReadings:
             self.base.parent.parent.mkdir(parents=True, exist_ok=True)
             for folder in (self.base.parent, self.base, self.kept):
                 folder.mkdir(mode=0o700, exist_ok=True)
-                if not _private(folder):
+                if not private_folder(folder):
                     return
             if not (self.kept / _KB).exists():
                 (self.kept / _KB).write_text(str(self.kb_dir), encoding="utf-8")

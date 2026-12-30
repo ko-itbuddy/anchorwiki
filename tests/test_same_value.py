@@ -131,6 +131,12 @@ class Programs:
     def blob_sha(self, src, commit: str, path: str) -> str:
         return commit
 
+    def cited_commit_state(self, src: object, sha: str) -> str:
+        return ""
+
+    def closed_folders(self, src: object) -> tuple[str, ...]:
+        return ()
+
     def list_files(self, src, commit: str) -> list[str]:
         return [*self.files[src.name]]
 

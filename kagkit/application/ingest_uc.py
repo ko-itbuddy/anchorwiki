@@ -21,7 +21,7 @@ from kagkit.domain.personal_data import Settings, document_of
 from kagkit.domain.pieces import CommentSpans, Piece, links_now, not_replaced, number_repeats, of_unread, same_cut, texts_gone, without_sensitive
 from kagkit.domain.redaction import Refusal
 from kagkit.domain.source_state import is_read
-from kagkit.ports.protocols import DumpCodec, EvidenceAdapter, VersionControl, WorkspaceFS
+from kagkit.ports.protocols import DumpCodec, EvidenceAdapter, VersionControl, WorkspaceFS, codec_document_cache
 
 
 @dataclass(frozen=True)
@@ -262,7 +262,7 @@ def ingest_sources(
             go_on=go_on,
             settled=settled,
             as_empty=as_empty,
-            document_cache=getattr(codec, "document_cache", None),
+            document_cache=codec_document_cache(codec),
             accepted_lines=accepted_lines,
             comment_spans=comment_spans,
         )

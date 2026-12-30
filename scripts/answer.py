@@ -39,7 +39,7 @@ from kagkit.application.sources import own_sources, resolve_source  # noqa: E402
 from kagkit.application.unstored_docs_uc import notice, unstored_docs  # noqa: E402
 from kagkit.domain.alignment import WEAK  # noqa: E402
 from kagkit.domain.found_rows import NOTHING  # noqa: E402
-from kagkit.application.view_uc import open_view, refresh_stamp  # noqa: E402
+from kagkit.application.view_uc import open_view, refresh_stamp, unindexed_documents, unindexed_in_scope  # noqa: E402
 from kagkit.domain.answer_lines import LOOK  # noqa: E402, F401 - said by the command
 from kagkit.domain.answer_set import render_topic, topic_bundle  # noqa: E402
 from kagkit.domain.answer_schema import (  # noqa: E402
@@ -451,13 +451,23 @@ def _without_answer(
         return 0
     for line in about_others(view):
         print(line, file=beside)
+    unindexed = unindexed_in_scope(view, where.sources)
     try:
         if args.in_parts:
             said = in_parts(args, ctx, view, where, ctx.clock.now(), label, str(cfg["answer"]["unverified_badge"]), as_json)
+            if unindexed and said.parts == 0:
+                print(f"FAIL answer {unindexed_documents(unindexed, kb_dir)}", file=sys.stderr)
+                return 1
             if said.text:
                 print(said.text)
             if said.error:
                 print(f"FAIL answer {mask_values(said.error)}", file=sys.stderr)
+            if unindexed:
+                notice = unindexed_documents(unindexed, kb_dir)
+                if said.code != 0 and not said.text:
+                    print(f"FAIL answer {notice}", file=sys.stderr)
+                    return said.code
+                print(as_commands_for(ROOT, notice), file=beside)
             if asked and show_program:
                 print(program_line(ROOT), file=beside)
             return said.code

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import hashlib
-import json
 import unicodedata
 from collections.abc import Iterator
 from re import UNICODE, Pattern
@@ -45,25 +44,6 @@ def sha256_text(text: str) -> str:
         except UnicodeEncodeError:
             pass
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
-
-
-def dump_lines(text: str) -> list[str]:
-    if kagkit_rs is not None:
-        try:
-            return list(kagkit_rs.dump_lines(text))
-        except UnicodeEncodeError:
-            pass
-    lines = text.split("\n")
-    if not lines[-1]:
-        lines.pop()
-    return lines
-
-
-def plain_values(text: str) -> list[Any] | None:
-    if kagkit_rs is not None and text.isascii() and (parsed := kagkit_rs.plain_values(text)) is not None:
-        values: list[Any] = json.loads(parsed)
-        return values
-    return None
 
 
 def identifier_parts(text: str) -> list[str] | None:
