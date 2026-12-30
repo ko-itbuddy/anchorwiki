@@ -909,6 +909,9 @@ class GitVersionControl:
         repo_root, _ = self._repo_and_prefix(src)
         with stream_git(repo_root, ["cat-file", "blob", blob], offline=self._offline) as answer:
             yield answer.out
+            # A reader may stop after a header. Check Git's status once the pipe reaches EOF.
+            if not answer.out.closed and not answer.out.read(1) and answer.failed:
+                raise OSError(f"git cat-file could not read blob {blob}")
 
     def _contents(self, repo_root: Path, blobs: list[bytes]) -> dict[bytes, bytes]:
         out = self._bytes(repo_root, ["cat-file", "--batch"], b"".join(blob + b"\n" for blob in blobs)) if blobs else b""

@@ -43,7 +43,7 @@ from kagkit.domain.code_facts import USES_COMPONENT, FileFacts, RefFact, SymbolF
 from kagkit.domain.model import Source
 from kagkit.domain.now_reading import one_by_one
 from kagkit.domain.qualified_name import around, last, without_types
-from kagkit.domain.roblox_project import project_file, vendor_path
+from kagkit.domain.roblox_project import project_file, vendor_path, wally_roots
 from kagkit.ports.lsp import LanguageServer, Place, ServerFailed, Servers
 
 
@@ -1037,7 +1037,8 @@ class LuauCallReader:
         ]
 
     def read(self, source: str, files: dict[str, str], beside: frozenset[str] = frozenset()) -> list[FileFacts]:
-        files = {path: text for path, text in files.items() if not vendor_path(path)}
+        indexed = wally_roots(files)
+        files = {path: text for path, text in files.items() if not vendor_path(path, indexed)}
         parsed, errors = _luau_parsed(files)
         projects = _roblox_projects(files, beside)
         failed = [FileFacts(path, error=error) for path, error in errors.items()]

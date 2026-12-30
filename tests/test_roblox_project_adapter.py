@@ -141,6 +141,39 @@ class RobloxProjectTest(unittest.TestCase):
 
 
 class RobloxCommittedEvidenceTest(unittest.TestCase):
+    def test_first_party_packages_remain_in_map_and_chunks(self) -> None:
+        root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        repo = root / "game"
+        repo.mkdir()
+        git(repo, "init", "-q", "-b", "main")
+        (repo / "packages").mkdir()
+        if (repo / "Packages").exists():
+            self.skipTest("fixture needs Packages and packages as separate directories")
+        first_party = {"packages/combat/init.luau", "packages/Shared.lua", "games/Packages/Local.lua"}
+        vendor = {
+            "Packages/_Index/dependency/init.luau", "Packages/Wrapper.lua",
+            "ServerPackages/_Index/dependency/init.luau", "DevPackages/_Index/dependency/init.luau",
+            "WallyPackages/dependency/init.luau",
+        }
+        for index, name in enumerate(sorted(first_party | vendor)):
+            path = repo / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(f"local function action{index}() return 1 end\nreturn action{index}\n", encoding="utf-8")
+        git(repo, "add", ".")
+        git(repo, "commit", "-qm", "game and Wally dependencies")
+        vcs = GitVersionControl()
+        source = Source("game", "roblox", str(repo), "main")
+        reader = LuauCallReader()
+        for tree in (LocalSourceTree(), CommitSourceTree(vcs, {"game": (source, vcs.head(source))})):
+            with self.subTest(tree=type(tree).__name__):
+                loaded = tree.load("game", str(repo), (reader,))
+                self.assertEqual(set(loaded.files), first_party)
+                self.assertEqual({fact.path for fact in reader.read("game", loaded.files)}, first_party)
+        kb = _KB(root, "roblox-project")
+        kb.source("game", repo, "roblox")
+        kb.ingest()
+        self.assertEqual({json.loads(chunk["locator_json"])["path"] for chunk in kb.rows().table("chunk")}, first_party)
+
     def test_committed_text_keeps_manifest_and_caps_large_script(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -222,6 +255,63 @@ class RobloxCommittedEvidenceTest(unittest.TestCase):
         self.assertIn('cache = "sqlite-cache"', settings)
         config.write_text(settings.replace('cache = "sqlite-cache"', 'cache = "null"'), encoding="utf-8")
         self.assertEqual(len(self._map_blobs(kb, cache)), 48)
+
+    def test_large_xml_projection_is_reused_across_map_commands(self) -> None:
+        root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        repo = root / "game"
+        repo.mkdir()
+        git(repo, "init", "-q", "-b", "main")
+        scripts = [
+            b'<Item class="ModuleScript"><Properties><string name="Name">Script%d</string>'
+            b'<ProtectedString name="Source"><![CDATA[--%s\nreturn %d]]></ProtectedString></Properties></Item>'
+            % (index, b"x" * 100_000, index) for index in range(12)
+        ]
+        xml = b"<roblox>" + b"".join(scripts) + b"</roblox>"
+        asset = repo / "world.rbxlx"
+        asset.write_bytes(xml)
+        self.assertGreater(len(project_blob(asset.name, io.BytesIO(xml)).encode("utf-8")), 1024 * 1024)
+        git(repo, "add", ".")
+        git(repo, "commit", "-qm", "large world")
+        kb = _KB(root, "roblox-project")
+        kb.source("game", repo, "roblox")
+        with (kb.dir / "kb.toml").open("a", encoding="utf-8") as settings:
+            settings.write('\n[fallback_ok]\ngame = "test without a language server"\n')
+        cache = root / "cache"
+        self.assertEqual(self._map_blobs(kb, cache), [git(repo, "rev-parse", f"HEAD:{asset.name}")])
+        (repo / "New.luau").write_text("return 1", encoding="utf-8")
+        git(repo, "add", ".")
+        git(repo, "commit", "-qm", "change another file")
+        self.assertEqual(self._map_blobs(kb, cache), [])
+
+    def test_missing_git_blob_is_retried_and_empty_blob_is_cached(self) -> None:
+        root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        repo = root / "game"
+        repo.mkdir()
+        git(repo, "init", "-q", "-b", "main")
+        name = "world.rbxlx"
+        (repo / name).write_bytes(_XML)
+        (repo / "empty.rbxmx").touch()
+        git(repo, "add", ".")
+        git(repo, "commit", "-qm", "world and empty model")
+        blob = git(repo, "rev-parse", f"HEAD:{name}")
+        empty = git(repo, "rev-parse", "HEAD:empty.rbxmx")
+        loose = repo / ".git" / "objects" / blob[:2] / blob[2:]
+        withheld = loose.rename(root / "withheld")
+        source = Source("game", "roblox", str(repo), "main")
+        vcs = GitVersionControl()
+        cache = RobloxAssetCache(root / "cache")
+        tree = CommitSourceTree(vcs, {"game": (source, vcs.head(source))}, cache)
+        reader = LuauCallReader()
+        try:
+            loaded = tree.load("game", str(repo), (reader,))
+            self.assertIn((name, "unreadable_file"), {(row.file, row.reason) for row in loaded.unread})
+            self.assertIsNone(cache.get(asset_key(name, "100644", blob)))
+            self.assertEqual(cache.get(asset_key("empty.rbxmx", "100644", empty)), loaded.files["empty.rbxmx"])
+        finally:
+            withheld.rename(loose)
+        # A fresh cache reader must recover the same object ID.
+        retry = CommitSourceTree(vcs, tree.sources, RobloxAssetCache(cache.root)).load("game", str(repo), (reader,))
+        self.assertIn("Level", retry.files[name])
 
     def _map_blobs(self, kb: _KB, cache: Path) -> list[str]:
         command = """
@@ -316,7 +406,7 @@ raise SystemExit(map_cli.main(["--kb", sys.argv[1], "--servers", "off", "--dry-r
         value = project_blob("model.rbxmx", io.BytesIO(_XML))
         cache.put(key, value)
         self.assertEqual(cache.get(key), value)
-        cache.put(key, "x" * (1024 * 1024 + 1))
+        cache.put(key, "x" * (16 * 1024 * 1024 + 1))
         self.assertEqual(cache.get(key), value)
         file, = cache.folder.iterdir()
         saved = root / "saved"
@@ -331,3 +421,18 @@ raise SystemExit(map_cli.main(["--kb", sys.argv[1], "--servers", "off", "--dry-r
         alias = root / "alias"
         alias.symlink_to(cache.root, target_is_directory=True)
         self.assertIsNone(RobloxAssetCache(alias).get(key))
+
+    def test_asset_cache_evicts_oldest_projection_under_budget(self) -> None:
+        root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        cache = RobloxAssetCache(root / "cache")
+        oldest, previous, latest = (asset_key("model.rbxmx", "100644", str(index)) for index in range(3))
+        value = project_blob("model.rbxmx", io.BytesIO(_XML))
+        cache.put(oldest, value)
+        old_file, = cache.folder.iterdir()
+        os.utime(old_file, (1, 1))
+        cache.put(previous, value)
+        with patch("kagkit.adapters.cache.roblox_asset_cache._CACHE_BYTES", 2 * old_file.stat().st_size):
+            cache.put(latest, value)
+        self.assertIsNone(cache.get(oldest))
+        self.assertEqual(cache.get(previous), value)
+        self.assertEqual(cache.get(latest), value)

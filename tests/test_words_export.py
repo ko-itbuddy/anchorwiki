@@ -17,6 +17,31 @@ from tests.test_peers import run
 
 
 class WordsExportTest(unittest.TestCase):
+    def test_export_rejects_case_alias_of_kb_ancestor(self) -> None:
+        root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        self.enterContext(mock.patch.dict(os.environ, KAG_CACHE_DIR=str(root / "cache"), KAG_CONFIG_DIR=str(root / "settings")))
+        kb = root / "wiki"
+        shutil.copytree(Path(__file__).resolve().parents[1] / "examples/shop/kb", kb)
+        alias = root / "WIKI"
+        (alias / "nested").mkdir(parents=True)
+        output = alias / "nested" / "export.tsv"
+        samefile = os.path.samefile
+
+        def same_object(left: Path, right: Path) -> bool:
+            return (left == alias and right == kb) or samefile(left, right)
+
+        # Preserve the spelling of the alias even on systems that canonicalize it.
+        resolve = Path.resolve
+
+        def spelled(path: Path, *args: bool, **kwargs: bool) -> Path:
+            return path if path.is_relative_to(alias) else resolve(path, *args, **kwargs)
+
+        with mock.patch.object(Path, "resolve", spelled), mock.patch.object(os.path, "samefile", same_object):
+            code, out = run(words, "--kb", str(kb), "--export", "--out", str(output))
+        self.assertEqual(code, 1, out)
+        self.assertIn("--out must be outside the KB", out)
+        self.assertFalse(output.exists())
+
     def test_export_and_status_agree_and_leave_the_wiki_alone(self) -> None:
         root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
         self.enterContext(mock.patch.dict(os.environ, KAG_CACHE_DIR=str(root / "cache"), KAG_CONFIG_DIR=str(root / "settings")))
