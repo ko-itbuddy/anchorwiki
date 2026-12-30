@@ -6,6 +6,7 @@ from collections.abc import Collection, Mapping
 from pathlib import Path
 
 from kagkit.adapters.codec.on_disk import files_in
+from kagkit.adapters.codec.compression import read_dump
 from kagkit.adapters.vcs.state_folder import tracked_once
 from kagkit.domain.model import SIDE_SPECS, SourceUnreachableError
 from kagkit.domain.stored_tables import REFERENCES
@@ -81,9 +82,9 @@ def refuse_gone(base: Path, tables: Collection[str], files: Mapping[str, bytes] 
         key = f"VALUES ('{table}:".encode()
         for other, name in ((other, name) for other, some in there.items() for name in some):
             path = base / path_of(name)
-            names_it = table in _NAMES.get(other, ()) and path.stat().st_size > 0
+            names_it = table in _NAMES.get(other, ()) and bool(read[name] if name in read else read.setdefault(name, read_dump(path)))
             if not names_it and other in _BY_KEY:
-                names_it = key in (read[name] if name in read else read.setdefault(name, path.read_bytes()))
+                names_it = key in (read[name] if name in read else read.setdefault(name, read_dump(path)))
             if names_it:
                 refuse_while_git_writes(base)
                 raise ValueError(f"{base / path_of(table)} is not there although {path_of(name)} names rows of it, "

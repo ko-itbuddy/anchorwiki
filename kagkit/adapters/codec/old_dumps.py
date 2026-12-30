@@ -342,7 +342,9 @@ class OldWiki:
 
         def looked_at(journal: Path) -> None:
             strange = sorted(path.name for path in journal.iterdir() if path.name not in ours or path.is_symlink())
-            staged = {name: path.read_bytes() for name, path in staged_in(journal).items() if path.name not in strange}
+            from kagkit.adapters.codec.compression import read_dump
+
+            staged = {name: read_dump(path) for name, path in staged_in(journal).items() if path.name not in strange}
             refuse_while_git_writes(self.dumps)
             stay = {name: data for name, data in self.files().items() if new.get(path_of(name), b"") is not None}
             check({**stay, **staged}, strange)

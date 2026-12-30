@@ -1,0 +1,178 @@
+"""Read dump payloads independently of their representation on disk."""
+
+from __future__ import annotations
+
+import gzip
+import importlib
+import io
+import stat
+import sys
+import tempfile
+import zlib
+import tomllib
+from collections.abc import Iterator
+from contextlib import contextmanager
+from pathlib import Path
+from types import ModuleType
+from typing import BinaryIO, cast
+
+from kagkit.adapters.codec.on_disk import refuse_linked
+
+MAX_DUMP_BYTES = 512 * 1024 * 1024
+MAX_LINE_BYTES = 16 * 1024 * 1024
+
+
+def representation(header: bytes) -> str:
+    if header.startswith(b"\x1f\x8b"):
+        return "gzip"
+    if header.startswith(b"\x28\xb5\x2f\xfd"):
+        return "zstd"
+    return "none"
+
+
+def _zstd() -> ModuleType:
+    try:
+        return importlib.import_module("compression.zstd")
+    except ModuleNotFoundError as exc:
+        raise ValueError("zstd dump compression requires Python 3.14 or later") from exc
+
+
+def dump_options(kb_dir: Path) -> tuple[str, bool]:
+    settings = kb_dir / "kb.toml"
+    if settings.is_symlink():
+        raise ValueError("kb.toml is a link")
+    try:
+        with settings.open("rb") as source:
+            data = tomllib.load(source)
+    except FileNotFoundError:
+        return "none", True
+    options = data.get("dumps", {})
+    if not isinstance(options, dict):
+        raise ValueError("[dumps] must be a table")
+    mode = options.get("compression", "none")
+    passages = options.get("store_doc_passages", True)
+    if mode not in ("none", "gzip", "zstd") or not isinstance(passages, bool):
+        raise ValueError("invalid [dumps] compression or store_doc_passages setting")
+    if (mode != "none" or not passages) and data.get("codec") != "sqldump-6":
+        raise ValueError("these [dumps] settings require sqldump-6")
+    if mode == "zstd":
+        _zstd()
+    return mode, passages
+
+
+def encode(data: bytes, mode: str) -> bytes:
+    if mode == "gzip":
+        packed = gzip.compress(data, compresslevel=6, mtime=0)
+        return packed[:9] + b"\xff" + packed[10:]
+    if mode == "zstd":
+        return bytes(_zstd().compress(data, level=3))
+    return data
+
+
+@contextmanager
+def _payload(source: BinaryIO, label: str) -> Iterator[BinaryIO]:
+    mode = representation(source.read(4))
+    source.seek(0)
+    try:
+        if mode == "gzip":
+            with gzip.GzipFile(fileobj=source) as decoded:
+                yield cast(BinaryIO, decoded)
+        elif mode == "zstd":
+            zstd = _zstd()
+            with zstd.ZstdFile(source, options={zstd.DecompressionParameter.window_log_max: 27}) as decoded:
+                yield decoded
+        else:
+            yield source
+    except (OSError, EOFError, zlib.error) as exc:
+        raise ValueError(f"{label}: corrupt dump: {exc}") from exc
+
+
+def _limited(source: BinaryIO, label: str, cap: int) -> bytes:
+    data = source.read(cap + 1)
+    if len(data) > cap:
+        raise ValueError(f"{label}: dump exceeds {cap} decompressed bytes")
+    return data
+
+
+def decode(data: bytes, label: str, cap: int = MAX_DUMP_BYTES) -> bytes:
+    if representation(data) == "none" and len(data) <= cap:
+        return data
+    with _payload(io.BytesIO(data), label) as source:
+        return _limited(source, label, cap)
+
+
+@contextmanager
+def open_dump(path: Path) -> Iterator[BinaryIO]:
+    if not stat.S_ISREG(path.lstat().st_mode):
+        raise ValueError(f"{path.name}: a dump must be a regular file of its own")
+    refuse_linked(path.parent)
+    with path.open("rb") as source, _payload(source, path.name) as decoded:
+        yield decoded
+
+
+def read_dump(path: Path, cap: int = MAX_DUMP_BYTES) -> bytes:
+    with open_dump(path) as source:
+        return _limited(source, str(path.name), cap)
+
+
+def dump_lines(path: Path) -> Iterator[bytes]:
+    total = 0
+    with open_dump(path) as source:
+        while line := source.readline(MAX_LINE_BYTES + 1):
+            total += len(line)
+            if total > MAX_DUMP_BYTES or len(line) > MAX_LINE_BYTES:
+                raise ValueError(f"{path.name}: dump or line exceeds decompressed byte limit")
+            yield line
+
+
+def disk_representation(path: Path) -> str:
+    if not stat.S_ISREG(path.lstat().st_mode):
+        raise ValueError(f"{path.name}: a dump must be a regular file of its own")
+    with path.open("rb") as source:
+        return representation(source.read(4))
+
+
+def update_attributes(folder: Path, mode: str) -> None:
+    path = folder / ".gitattributes"
+    if path.is_symlink():
+        raise ValueError("dump .gitattributes is a link")
+    before = path.read_text(encoding="utf-8") if path.is_file() else ""
+    prefix = "# AnchorWiki compressed SQL"
+    rule = "*.sql -text diff=anchorwiki-dump -merge"
+    lines = [line for line in before.splitlines() if not line.startswith(prefix) and line != rule]
+    if mode != "none":
+        recipe = 'from kagkit.adapters.codec.compression import textconv; raise SystemExit(textconv())'
+        lines.extend((
+            f'{prefix}: git config diff.anchorwiki-dump.textconv "python -c \'{recipe}\'"',
+            rule,
+        ))
+    after = "".join(f"{line}\n" for line in lines)
+    if after != before:
+        write_text_atomically(path, after)
+
+
+def write_text_atomically(path: Path, text: str) -> None:
+    if path.is_symlink():
+        raise ValueError(f"{path.name} is a link")
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as out:
+        temporary = Path(out.name)
+        try:
+            out.write(text.encode("utf-8"))
+            out.close()
+            temporary.replace(path)
+        finally:
+            temporary.unlink(missing_ok=True)
+
+
+def textconv() -> int:
+    args = sys.argv[1:]
+    if len(args) != 1:
+        print("usage: AnchorWiki dump textconv FILE", file=sys.stderr)
+        return 2
+    try:
+        for line in dump_lines(Path(args[0])):
+            sys.stdout.buffer.write(line)
+    except (OSError, ValueError) as exc:
+        print(exc, file=sys.stderr)
+        return 1
+    return 0

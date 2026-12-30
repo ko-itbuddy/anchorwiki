@@ -41,12 +41,12 @@ def _packs_of_the_program() -> dict[str, Path]:
     return {manifest.parent.name: manifest.parent for manifest in sorted((ROOT / "packs").glob("*/pack.toml"))}
 
 
-def _write_ci(host: str, kb_dir: Path) -> int:
+def _write_ci(host: str, kb_dir: Path, *, full: bool = False) -> int:
     if not (kb_dir / "kb.toml").is_file():
         print(f"FAIL init no knowledge base in {one_line(str(kb_dir))}", file=sys.stderr)
         return 1
     try:
-        said = write_ci(host, kb_dir, version_in(ROOT))
+        said = write_ci(host, kb_dir, version_in(ROOT), full=full)
     except (OSError, ValueError) as exc:
         print(f"FAIL init {one_line(str(exc))}; no file for CI was written", file=sys.stderr)
         return 1
@@ -62,8 +62,7 @@ def _to_accept(kb_dir: Path) -> list[Question]:
         return []  # the next command says what is wrong
 
 
-@plain_output()
-def main(argv: list[str] | None = None) -> int:
+def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Initialize a KB directory.")
     parser.add_argument("--pack", default=None, help="Domain pack: its name (code-repo) or its folder; '?' lists the packs")
     add_kb_option(parser, new=True, what="Folder of the new KB")
@@ -77,11 +76,20 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--team", action="store_true", help="Several people use this knowledge base; doctor.py asks more of it")
     parser.add_argument("--ci", default=None, choices=HOSTS, help="Write the file by which GitHub Actions or GitLab CI checks this wiki before a merge; "
                                                                   "without --pack for a wiki that is there")
+    parser.add_argument("--full", action="store_true", help="With --ci, rebuild and check the wiki on the server")
+    return parser
+
+
+@plain_output()
+def main(argv: list[str] | None = None) -> int:
+    parser = _parser()
     args = parser.parse_args(argv)
+    if args.full and args.ci is None:
+        parser.error("--full requires --ci")
     if args.pack is None:
         if args.ci is None:
             parser.error("the following arguments are required: --pack")
-        return _write_ci(args.ci, Path(args.kb))
+        return _write_ci(args.ci, Path(args.kb), full=args.full)
     if args.name is not None and (problem := problem_with("name", args.name)):
         parser.error(f"--{problem}")
     if args.refresh is not None and not args.refresh.isprintable():
@@ -162,7 +170,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"note init: before the next command, {len(waits)} thing(s) of this folder need your yes. {how_to_accept(kb_dir)}")
     else:
         keep_push_check(kb_dir, say_off=True)
-    return _write_ci(args.ci, kb_dir) if args.ci else 0
+    return _write_ci(args.ci, kb_dir, full=args.full) if args.ci else 0
 
 
 if __name__ == "__main__":

@@ -8,6 +8,7 @@ refuses files, and it reads them as the codec does, so there is one place that s
 
 from __future__ import annotations
 
+import hashlib
 import json
 import sqlite3
 from collections import Counter
@@ -18,6 +19,7 @@ from typing import Any
 
 import peewee as pw
 
+from kagkit.adapters.codec.compression import dump_options
 from kagkit.adapters.codec.sqldump import _encoded, state_in
 from kagkit.adapters.codec.with_git import refuse_gone
 from kagkit.adapters.store import dump_lines
@@ -29,7 +31,7 @@ from kagkit.adapters.store.opened import ask, ask_chunked, ask_in_cached, chunks
 from kagkit.adapters.store.read_models import VIEW
 from kagkit.adapters.store.refused import any_refused, refused_in
 from kagkit.adapters.store.rows import Writing, add, note, take
-from kagkit.adapters.store.stamps import EMPTY, Found, Stamp, clock_at, kept, look, migrations, state_of, still
+from kagkit.adapters.store.stamps import DUMP_POLICY, EMPTY, LOCAL_PASSAGES, Found, Stamp, clock_at, kept, look, migrations, state_of, still, with_passages
 from kagkit.adapters.store.stored_text import unquoted
 from kagkit.adapters.store.sync import Change, apply
 from kagkit.domain import tsid
@@ -173,8 +175,10 @@ class FileImport:
             return found
 
     def _read(self, name: str) -> bytes:
+        from kagkit.adapters.codec.compression import read_dump
+
         try:
-            return (self._files / path_of(name)).read_bytes()
+            return read_dump(self._files / path_of(name))
         except FileNotFoundError:
             raise _Changed from None
 
@@ -184,13 +188,27 @@ class FileImport:
             raise _Changed
         self.say(db, found.stamps, "1" if same else "")
 
-    def say(self, db: Writing, stamps: Mapping[str, Stamp], same: str) -> None:
+    def say(self, db: Writing, stamps: Mapping[str, Stamp], same: str, *, wrote: bool = False) -> None:
         """Which files the rows are of. `same`: the value of `SAME`, "" where the lines of the files are others than SQLite writes."""
-        since = since_of(by_key(_lines_of_times(db.connection(), [SINCE])))
-        self.database.note_state(db, compute_fingerprint(self.database.pack.raw_fingerprint, state_of(stamps)), RowTimes(since, {}))
+        conn = db.connection()
+        mode, stored = dump_options(self._files.parent)
+        local = "" if stored else _passage_digest(conn)
+        note(db, {LOCAL_PASSAGES: local})
+        if wrote:
+            note(db, {DUMP_POLICY: f"{mode}:{stored}"})
+        since = since_of(by_key(_lines_of_times(conn, [SINCE])))
+        fingerprint = with_passages(state_of(stamps), local)
+        self.database.note_state(db, compute_fingerprint(self.database.pack.raw_fingerprint, fingerprint), RowTimes(since, {}))
         if same:
             note(db, {SAME: same})
         keep_stamps(db, stamps)
+
+
+def _passage_digest(conn: sqlite3.Connection) -> str:
+    digest = hashlib.sha256()
+    for row in numbered(conn, "chunk", in_order=True).values():
+        digest.update(json.dumps(row, sort_keys=True).encode("ascii"))
+    return digest.hexdigest()
 
 
 class ShortWay:

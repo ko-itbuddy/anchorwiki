@@ -47,8 +47,11 @@ def build_kb(
 ) -> BuildResult:
     """`personal`: the rules of kb.toml. Without them no text is taken from an older database."""
     try:
+        if (restore := getattr(codec, "restore_documents", None)) is not None:
+            if errors := restore(codec, dump_dir):
+                return BuildResult(ok=False, errors=errors)
         rows, state, uids, times = _stored(codec, dump_dir)
-    except ValueError as exc:
+    except (ValueError, OSError) as exc:
         return BuildResult(ok=False, errors=[str(exc)])
     mig_res = apply_pending_migrations(codec, clock, dump_dir, pack, (rows, state))
     if not mig_res.ok:

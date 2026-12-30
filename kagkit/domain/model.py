@@ -9,12 +9,13 @@ from collections.abc import Callable, Collection, Iterable, Mapping
 from dataclasses import dataclass, field
 from enum import Enum
 from functools import cache
-from typing import Any
-
-from kagkit.domain.route_map import Binding
+from typing import TYPE_CHECKING, Any
 from kagkit.domain.peers import Identity
 from kagkit.domain.personal_data import Settings as PersonalData
 from kagkit.domain.table_files import path_of
+
+if TYPE_CHECKING:
+    from kagkit.domain.route_map import Binding
 
 # tool-checked: running the tool again on the indexed commit gives the same row. Not a review.
 TOOL_CHECKED = "tool-checked"
@@ -287,6 +288,8 @@ class KBConfig:
     follow: tuple[str, ...] = ()  # ids of the columns whose value is followed through the statements of the code
     unread: tuple[str, ...] = ()  # one sentence for each key of kb.toml that is not read where it stands
     source_bindings: Mapping[str, Mapping[str, Binding]] = field(default_factory=dict)
+    dump_compression: str = "none"
+    store_doc_passages: bool = True
 
     def __post_init__(self) -> None:
         if isinstance(self.pack, str):

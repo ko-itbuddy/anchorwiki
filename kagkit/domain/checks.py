@@ -18,7 +18,7 @@ from kagkit.domain.model import PERSON, REVIEWABLE_TABLES, Rows
 from kagkit.domain.pack_schema import Pack, lint_pack
 from kagkit.domain.qualified_name import named_twice
 from kagkit.domain.redaction import mask_values
-from kagkit.domain.row_hash import confirmed_problems, confirmed_without_evidence
+from kagkit.domain.row_hash import confirmed_problems, confirmed_without_evidence, parse_row_key
 from kagkit.domain.shell_words import quoted
 from kagkit.domain.told import one_line
 from kagkit.domain.writer_rules import SOURCE_FIRST, stored_without_source
@@ -29,6 +29,18 @@ C7, C8 = "C7_evidence_current", "C8_evidence_servable"
 C9, C10 = "C9_confirmed_reviewed", "C10_no_isa_cycles"
 NOTHING_YET = "empty input (expected on a new KB — clear with: add_source.py, then update.py)"
 NO_EVIDENCE_YET = "empty input (expected on a new KB until update.py or record.py --evidence adds some)"
+
+LOCAL_DOCUMENTS = frozenset({"doc", "doc_lines", "law", "paper", "design"})
+
+
+def reviewed_chunk_ids(rows: Rows) -> set[str]:
+    pinned = {str(link["chunk_id"]) for link in rows.table("chunk_node") if link.get("confidence") == "confirmed"}
+    for table in ("evidence", "review"):
+        for row in rows.table(table):
+            name, parts = parse_row_key(str(row["row_key"]))
+            if name in ("chunk_node", "chunk"):
+                pinned.add(parts[0])
+    return pinned
 
 
 @dataclass(frozen=True)
