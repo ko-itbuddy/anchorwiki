@@ -135,6 +135,23 @@ class RobloxProjectTest(unittest.TestCase):
 
 
 class RobloxCommittedEvidenceTest(unittest.TestCase):
+    def test_committed_text_keeps_manifest_and_caps_large_script(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            git(root, "init", "-q", "-b", "main")
+            (root / "default.project.json").write_text('{"tree":{"$path":"Big.luau"}}', encoding="utf-8")
+            (root / "Big.luau").write_bytes(b" " * (1024 * 1024 + 1))
+            (root / "Small.luau").write_text("return 1", encoding="utf-8")
+            git(root, "add", ".")
+            git(root, "commit", "-qm", "project")
+            source = Source("game", "roblox", tmp, "main")
+            vcs = GitVersionControl()
+            tree = CommitSourceTree(vcs, {"game": (source, vcs.head(source))})
+            loaded = tree.load("game", tmp, (LuauCallReader(),))
+            self.assertIn("default.project.json", loaded.files)
+            self.assertEqual(loaded.files["Small.luau"], "return 1")
+            self.assertIn(("Big.luau", "too_large"), [(row.file, row.reason) for row in loaded.unread])
+
     def test_pinned_blob_increment_and_drift_without_show(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

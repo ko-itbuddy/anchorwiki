@@ -5,6 +5,7 @@ from __future__ import annotations
 import io
 import re
 import subprocess
+import tempfile
 from collections.abc import Callable, Collection, Iterable, Iterator
 from contextlib import contextmanager
 from os.path import isdir, isfile  # those of Path stop with an error below a closed folder
@@ -739,7 +740,7 @@ class GitVersionControl:
         return {path: content for path, content in self._read_blobs(src, sha, paths).items() if content is not None}
 
     def read_map_files(self, src: Source, sha: str, paths: list[str], most_bytes: int) -> dict[str, bytes | None]:
-        """Read committed text candidates, marking files over the limit without reading their contents."""
+        """Read committed text candidates, retaining contents only within the text limit."""
         return self._read_blobs(src, sha, paths, most_bytes)
 
     def prefetch(self, src: Source, sha: str, paths: list[str]) -> None:
@@ -837,12 +838,38 @@ class GitVersionControl:
                 blobs[path.decode("utf-8", "replace")] = meta.split()[2]
         wanted = [(p, blobs[full]) for p in paths if (full := self._path_at(src, sha, p)) in blobs and not closed_name(full)]
         ids = sorted({blob for _, blob in wanted})
-        if most_bytes is not None and ids:
-            lengths = self._bytes(repo_root, ["cat-file", "--batch-check=%(objectsize)"], b"\n".join(ids) + b"\n")
-            ids = [blob for blob, size in zip(ids, lengths.splitlines(), strict=True)
-                   if size.isdigit() and int(size) <= most_bytes]
-        contents = self._contents(repo_root, ids)
+        contents = (self._contents(repo_root, ids) if most_bytes is None else
+                    self._limited_contents(repo_root, ids, most_bytes))
         return {path: contents.get(blob) for path, blob in wanted}
+
+    def _limited_contents(
+        self, repo_root: Path, blobs: list[bytes], most_bytes: int,
+    ) -> dict[bytes, bytes]:
+        if not blobs:
+            return {}
+        found: dict[bytes, bytes] = {}
+        with tempfile.TemporaryFile() as asked:
+            asked.writelines(blob + b"\n" for blob in blobs)
+            asked.seek(0)
+            with stream_git(repo_root, ["cat-file", "--batch"], asked) as answer:
+                for blob in blobs:
+                    header = answer.out.readline(256).split()
+                    if len(header) != 3 or header[:2] != [blob, b"blob"] or not header[2].isdigit():
+                        raise RuntimeError(f"git cat-file could not read {blob.decode('ascii')}")
+                    size = int(header[2])
+                    if size <= most_bytes:
+                        found[blob] = answer.out.read(size)
+                        if len(found[blob]) != size:
+                            raise RuntimeError("git cat-file truncated the blob")
+                    else:
+                        while size:
+                            chunk = answer.out.read(min(size, 64 * 1024))
+                            if not chunk:
+                                raise RuntimeError("git cat-file truncated the blob")
+                            size -= len(chunk)
+                    if answer.out.read(1) != b"\n":
+                        raise RuntimeError("git cat-file omitted the blob delimiter")
+        return found
 
     def map_objects(self, src: Source, sha: str, paths: Collection[str]) -> dict[str, tuple[str, str]]:
         """Modes and blob IDs of wanted regular files and links in the commit."""
