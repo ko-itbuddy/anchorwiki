@@ -97,16 +97,31 @@ def _top_level(name: str) -> str:
 _BODY_ATTRS: tuple[str, ...] = ("body", "orelse", "finalbody", "handlers", "cases")
 
 
-def _from_targets(node: ast.ImportFrom) -> list[str]:
+def _package_parts(layer: str, module: str) -> tuple[str, ...]:
+    parents = tuple(p for p in module.replace("\\", "/").split("/")[:-1] if p)
+    return ("scripts", *parents) if layer == "scripts" else ("kagkit", layer, *parents)
+
+
+def _from_targets(node: ast.ImportFrom, package: tuple[str, ...]) -> list[str]:
     module = node.module or ""
     targets = ["." * node.level + module]
-    if node.level == 0 and module == "kagkit.domain":
-        targets.extend(f"{module}.{alias.name}" for alias in node.names if alias.name.startswith("_"))
+    if node.level == 0:
+        resolved = module
+    else:
+        up = node.level - 1
+        resolved = ""
+        if up < len(package):
+            resolved = ".".join((*package[: len(package) - up], *(module.split(".") if module else ())))
+        if resolved.startswith("kagkit.domain._"):
+            targets.append(resolved)
+    if resolved == "kagkit.domain":
+        targets.extend(f"{resolved}.{alias.name}" for alias in node.names if alias.name.startswith("_"))
     return targets
 
 
-def _extract_imports(source: str, filename: str) -> list[tuple[int, str]]:
+def _extract_imports(source: str, filename: str, layer: str) -> list[tuple[int, str]]:
     tree = ast.parse(source, filename=filename)
+    package = _package_parts(layer, filename)
     imports: list[tuple[int, str]] = []
     if "__import__" in source:
         for node in ast.walk(tree):
@@ -114,7 +129,7 @@ def _extract_imports(source: str, filename: str) -> list[tuple[int, str]]:
                 for alias in node.names:
                     imports.append((node.lineno, alias.name))
             elif isinstance(node, ast.ImportFrom):
-                imports.extend((node.lineno, target) for target in _from_targets(node))
+                imports.extend((node.lineno, target) for target in _from_targets(node, package))
             elif isinstance(node, ast.Call):
                 if isinstance(node.func, ast.Name) and node.func.id == "__import__":
                     imports.append((node.lineno, "__import__"))
@@ -128,7 +143,7 @@ def _extract_imports(source: str, filename: str) -> list[tuple[int, str]]:
             for alias in node.names:
                 imports.append((node.lineno, alias.name))
         elif isinstance(node, ast.ImportFrom):
-            imports.extend((node.lineno, target) for target in _from_targets(node))
+            imports.extend((node.lineno, target) for target in _from_targets(node, package))
         else:
             for attr in reversed(_BODY_ATTRS):
                 children = getattr(node, attr, None)
@@ -206,7 +221,7 @@ def _check_adapters_import(layer: str, module: str, lineno: int, target: str) ->
 def _check_module_cached(layer: str, module: str, source: str) -> tuple[LayerViolation, ...]:
     violations: list[LayerViolation] = []
     try:
-        imports = _extract_imports(source, module)
+        imports = _extract_imports(source, module, layer)
     except SyntaxError as exc:
         return (
             LayerViolation(

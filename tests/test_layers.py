@@ -162,6 +162,41 @@ class TestLayers(unittest.TestCase):
                     violations = check_module_imports(layer, "foo.py", source)
                     self.assertEqual([v.imported for v in violations], [] if layer == "domain" else [target])
 
+    def test_adapters_cannot_import_private_domain_modules_relatively(self) -> None:
+        cases = (
+            ("sample.py", "..domain"),
+            ("codec/sample.py", "...domain"),
+            ("codec/__init__.py", "...domain"),
+        )
+        for module, relative in cases:
+            for source in (
+                f"from {relative} import _rust_accel as accel",
+                f"from {relative}._rust_accel import sha256_text",
+            ):
+                for code in (source, f"def f():\n    {source}\n"):
+                    for prefix in ("", "# __import__\n"):
+                        with self.subTest(module=module, source=prefix + code):
+                            violations = check_module_imports("adapters", module, prefix + code)
+                            self.assertEqual(
+                                [(v.imported, v.reason) for v in violations],
+                                [("kagkit.domain._rust_accel", "only domain may import its internal modules")],
+                            )
+
+    def test_relative_import_rules_still_apply(self) -> None:
+        for source in (
+            "from . import _paths",
+            "from ..domain import text_hash",
+            "from ..domain.text_hash import sha256_text",
+        ):
+            with self.subTest(source=source):
+                self.assertEqual(check_module_imports("adapters", "sample.py", source), [])
+
+        violations = check_module_imports("domain", "sample.py", "from . import _rust_accel")
+        self.assertEqual(
+            [(v.imported, v.reason) for v in violations],
+            [(".", "relative import not allowed in domain")],
+        )
+
     def test_only_adapters_hold_sql(self) -> None:
         """Another store could not take the place of this one while a statement stood in the rules, the steps or the commands."""
         self.assertEqual(
