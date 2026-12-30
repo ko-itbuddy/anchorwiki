@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-import hashlib
 import json
 from collections.abc import Collection, Iterable, Mapping
 from typing import Any
 
+from kagkit.domain._rust_accel import sha256_text
 from kagkit.domain.model import (
     JSON_COLUMNS,
     MODEL,
@@ -106,7 +106,7 @@ def _cited(locator_json: str, anchor_json: str) -> tuple[Any, Any]:
 def cited_subject(source: str, locator_json: str, anchor_json: str) -> str:
     """What a `stale` note is about: one text at one place, whichever rows cite it and in whatever order."""
     said = canonical_json(list(_cited(locator_json, anchor_json)))
-    return f"{source}{KEY_SEP}{hashlib.sha256(said.encode('utf-8')).hexdigest()}"
+    return f"{source}{KEY_SEP}{sha256_text(said)}"
 
 
 def content_key(table: str, row: dict[str, Any]) -> str:
@@ -124,7 +124,7 @@ def compute_row_sha256(
     sorted_ev = sorted(evidence_rows, key=lambda r: int(r["seq"]))
     payload = {"table": table, "row": _said_by_row(row), "evidence": [_said_by_evidence(e) for e in sorted_ev]}
     encoded = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")) + "\n"
-    return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+    return sha256_text(encoded)
 
 
 def refuted_by_person(reviews: Iterable[Mapping[str, Any]], row_sha256: str) -> Mapping[str, Any] | None:

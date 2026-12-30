@@ -121,6 +121,8 @@ def _is_secret_path(path: str) -> str | None:
     if not clean:
         return None
     base = _basename(clean)
+    if base.lower() == "accepted-comment-lines.txt":
+        return "accepted comment lines are managed by a person using anc trust in a terminal"
     if base.lower() == ".env.example":
         return None
     for pat in _SECRET_PATTERNS:
@@ -131,6 +133,8 @@ def _is_secret_path(path: str) -> str | None:
 
 def _is_protected_write_path(path: str) -> str | None:
     norm = path.replace("\\", "/").strip().strip("'\"")
+    if _basename(norm).lower() == "accepted-comment-lines.txt":
+        return "accepted comment lines are managed by a person using anc trust in a terminal"
     if "/dumps/" in norm or norm.startswith("dumps/") or norm.endswith("/dumps"):
         return f"direct write to KB dumps is blocked: {norm}"
     if _PROTECTED_WRITE_RE.search(norm):
@@ -305,7 +309,7 @@ def _answers_for_the_user(command: str) -> bool:
     for part in re.split(r"[;&|()\n]+", command.replace("\\\n", " ")):
         tokens = [token.strip("'\"") for token in _extract_tokens(part)]
         paths = [token.replace("\\", "/") for token in tokens]
-        if not paths or paths[0] in _READERS:
+        if not paths or paths[0] in (_READERS | _TALKERS):
             continue
         if any(_basename(p) == "trust.py" and not p.endswith("vcs/trust.py") for p in paths):
             return True
@@ -596,7 +600,7 @@ def _answered(command: str, depth: int) -> str | None:
 
 
 def _as_the_plugin(tool_name: str, tool_input: dict[str, Any], cwd: str) -> str | None:
-    """The guard of the plugin finds by file and program what a call does; words in a text do not count. One rule for both."""
+    """Use the plugin's standard-library shell policy in the checkout hook too."""
     here = os.path.dirname(os.path.abspath(__file__))
     if here not in sys.path:
         sys.path.insert(0, here)  # python -I leaves it out
@@ -642,7 +646,9 @@ def _after_the_edit(before: str, tool_input: dict[str, Any]) -> str | None:
     if isinstance(edits, list) and len(edits) > bounds.STEPS:
         raise bounds.TooMuch
     for edit in edits if isinstance(edits, list) else [None]:
-        old, new = (edit.get("old_string"), edit.get("new_string")) if isinstance(edit, dict) else (None, None)
+        if not isinstance(edit, dict):
+            return None
+        old, new = edit.get("old_string"), edit.get("new_string")
         if not (isinstance(old, str) and isinstance(new, str) and old and old in before):
             return None
         before = bounds.swapped(before, old, new, -1 if edit.get("replace_all") else 1)

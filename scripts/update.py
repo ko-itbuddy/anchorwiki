@@ -57,6 +57,8 @@ from scripts._python import stop_if_too_old  # noqa: E402
 stop_if_too_old("update", packages=True)  # before an import that such a Python cannot do
 
 from kagkit.adapters import parser_packages  # noqa: E402
+from kagkit.adapters.accepted_lines import advice, comment_spans, read_accepted  # noqa: E402
+from kagkit.domain._rust_accel import sha256_text  # noqa: E402
 from kagkit.adapters.ai_session import session_here  # noqa: E402
 from kagkit.adapters.auto_repair import VALID_CLIS, auto_repair_config, list_auto_repair, run_auto_repair, set_auto_repair  # noqa: E402
 from kagkit.adapters.chooser.jev import word_auto_enabled  # noqa: E402
@@ -222,6 +224,9 @@ class Update:
         self.kb_dir, self.dump_dir = str(ctx.kb_dir), str(ctx.dump_dir)
         self.vcs, self.adapters = make_vcs_by_kind(ctx.kb_dir), make_evidence_adapters(ctx.kb_dir)
         self.program, self.readings = program_version(), make_readings(ctx.cfg, ctx.kb_dir)
+        self.accepted_lines = read_accepted(ctx.kb_dir)
+        if self.accepted_lines:
+            self.program += ":" + sha256_text("\n".join(sorted(self.accepted_lines)))
         if not ctx.cfg.store_doc_passages:
             self.program += ":local-document-passages"
         self.known = {} if full else load_states(self.readings)
@@ -300,9 +305,12 @@ class Update:
         self.out |= dict.fromkeys(names, why)
 
     def _refused(self, step: str, refused: Iterable[Any]) -> None:
-        for item in refused:
+        items = tuple(refused)
+        for item in items:
             print(item.format())
             self.fail(step, item.source, item.format())
+        for command in advice(items, self.kb_dir):
+            print(command, file=sys.stderr)
 
     def fetch(self) -> str:
         ctx = self.ctx
@@ -400,6 +408,7 @@ class Update:
             res = ingest_sources(
                 ctx.fs, ctx.codec, ctx.pack, self.vcs, adapters, kb_dir=self.kb_dir, dump_dir=self.dump_dir,
                 source_filter=names, go_on=True, settled=self.known,
+                accepted_lines=self.accepted_lines, comment_spans=comment_spans,
             )
             if not res.ok:
                 raise ValueError("; ".join(res.errors))

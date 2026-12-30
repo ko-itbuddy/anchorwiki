@@ -39,6 +39,7 @@ from scripts._wiring import (  # noqa: E402
     SOURCE_NOT_READ,
     exit_4,
 )
+from kagkit.adapters.accepted_lines import advice, comment_spans, read_accepted  # noqa: E402
 
 
 @closes_snapshots("ingest")
@@ -65,7 +66,11 @@ def main(argv: list[str] | None = None) -> int:
             kb_dir=str(ctx.kb_dir),
             dump_dir=str(ctx.dump_dir),
             source_filter=args.source,
+            accepted_lines=read_accepted(ctx.kb_dir),
+            comment_spans=comment_spans,
         )
+    for command in advice(res.refused, str(ctx.kb_dir)):
+        print(command, file=sys.stderr)
     for line in res.told:
         print(f"note ingest: {one_line(line)}")
     if not res.ok:

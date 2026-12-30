@@ -10,6 +10,8 @@ from __future__ import annotations
 import re
 from shlex import quote
 
+from kagkit.domain._rust_accel import bash_commands as bash_commands
+
 _BARE = re.compile(r"\+?[A-Za-z0-9\\/:._][A-Za-z0-9\\/:._-]*|--[a-z]+(?:-[a-z]+)*")  # +: a refspec; or the name of an option
 # Between double quotes PowerShell, cmd.exe and Git Bash hand on the same text if it is made of these alone. What is left out:
 # $ ` " % ! and the curly quotes mean something in one of them, Git Bash makes one backslash of two and takes one at the end

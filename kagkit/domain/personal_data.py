@@ -9,13 +9,17 @@ from __future__ import annotations
 
 import hashlib
 import re
-from bisect import bisect_left
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
+from heapq import merge
+from itertools import chain
+
+from kagkit.domain._rust_accel import Scanner
 
 EMAIL, KR_MOBILE, KR_RESIDENT = "email", "kr_mobile", "kr_resident_number"
 LONGEST_PATTERN = 200
+MAX_PATTERNS = 32
 _LOOKS = {EMAIL: "an e-mail address", KR_MOBILE: "a mobile number", KR_RESIDENT: "a resident registration number"}
 
 _EMAIL = re.compile(r"(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+")
@@ -26,7 +30,13 @@ _PICTURE_ENDS = ("png", "jpg", "jpeg", "gif", "webp", "svg", "avif")  # logo@2x.
 # A number stands alone: letters here are those of identifiers, so that a particle may follow it ("...1234로").
 _BEFORE, _AFTER = r"(?<![A-Za-z0-9])(?<![0-9][.-])", r"(?![A-Za-z0-9])(?![.-][0-9])"
 _MOBILE = re.compile(_BEFORE + r"(?P<start>\+82[-. ]?1[016789]|01[016789])(?P<a>[-. ]?)(?P<middle>[0-9]{3,4})(?P<b>[-. ]?)[0-9]{4}" + _AFTER)
-_RESIDENT = re.compile(_BEFORE + r"(?P<year>[0-9]{2})(?P<month>[0-9]{2})(?P<day>[0-9]{2})-?(?P<seventh>[1-8])[0-9]{6}" + _AFTER)
+_RESIDENT, _NUMERIC_PATTERN = (
+    re.compile(pattern) for pattern in (
+        _BEFORE + r"(?P<year>[0-9]{2})(?P<month>[0-9]{2})(?P<day>[0-9]{2})-?(?P<seventh>[1-8])[0-9]{6}" + _AFTER,
+        r"[0-9]{3}",
+    )
+)
+_NUMERIC_CANDIDATE = Scanner(_NUMERIC_PATTERN)
 
 # The parts of a locator that name the document, and the start of a web piece that its text holds in full.
 _NAMES_DOCUMENT = ("doc_id", "path", "file", "doi", "url")
@@ -41,7 +51,13 @@ class Found:
 
 @dataclass(frozen=True)
 class Settings:
-    """The table [personal_data] of kb.toml."""
+    """The table [personal_data] of kb.toml.
+
+    For N input characters and M matches, find_personal runs in O(N + M)
+    with built-in patterns. With K user-supplied patterns it runs in
+    O(K*N + M log K), with K <= MAX_PATTERNS, if each pattern runs in
+    linear time. Each pattern is limited to LONGEST_PATTERN characters.
+    """
 
     patterns: tuple[tuple[str, str], ...] = ()  # (name, regular expression)
     allowed: frozenset[tuple[str, str]] = frozenset()  # (source, document) that may hold personal data
@@ -59,6 +75,8 @@ def read_settings(table: object) -> Settings:
     patterns, allowed = table.get("patterns", {}), table.get("allowed", [])
     if not isinstance(patterns, dict):
         raise ValueError('[personal_data] patterns takes the form { <name> = "<regular expression>" }')
+    if len(patterns) > MAX_PATTERNS:
+        raise ValueError(f"[personal_data] patterns has more than {MAX_PATTERNS} entries")
     for name, pattern in patterns.items():
         if why := _unusable(pattern):
             raise ValueError(f"[personal_data] pattern {name!r} {why}")
@@ -121,35 +139,49 @@ def _digits(value: str) -> str:
     return f"0{digits[2:]}" if value.startswith("+82") else digits
 
 
-def _matches(text: str, own: tuple[tuple[str, str], ...]) -> Iterator[tuple[int, int, str, str]]:
-    """(start, end, kind, the value in one form)."""
+Match = tuple[int, int, str, str]  # start, end, kind, normalized value
+
+
+def _verified_matches(
+    matches: Iterator[re.Match[str]], kind: str,
+    accepts: Callable[[re.Match[str]], bool], normalize: Callable[[str], str],
+) -> Iterator[Match]:
+    for match in matches:
+        if accepts(match):
+            yield match.start(), match.end(), kind, normalize(match.group())
+
+
+def _match_streams(text: str, own: tuple[tuple[str, str], ...]) -> Iterator[Iterator[Match]]:
     if "@" in text:
-        for match in _EMAIL.finditer(text):
-            if _is_address(text, match):
-                yield match.start(), match.end(), EMAIL, match.group().lower()
-    for match in _MOBILE.finditer(text):
-        if _is_mobile(match):
-            yield match.start(), match.end(), KR_MOBILE, _digits(match.group())
-    for match in _RESIDENT.finditer(text):
-        if _is_resident(match):
-            yield match.start(), match.end(), KR_RESIDENT, _digits(match.group())
-    yield from _configured_matches(text, own)
+        yield _verified_matches(_EMAIL.finditer(text), EMAIL, lambda match: _is_address(text, match), str.lower)
+    if _NUMERIC_CANDIDATE.has_match(text):
+        yield _verified_matches(_MOBILE.finditer(text), KR_MOBILE, _is_mobile, _digits)
+        yield _verified_matches(_RESIDENT.finditer(text), KR_RESIDENT, _is_resident, _digits)
+    yield from (_configured_matches(text, name, pattern) for name, pattern in own)
 
 
-def _configured_matches(text: str, own: tuple[tuple[str, str], ...]) -> Iterator[tuple[int, int, str, str]]:
-    for name, pattern in own:
-        for match in re.finditer(pattern, text):
-            if match.group():
-                yield match.start(), match.end(), name, match.group()
+def _matches(text: str, own: tuple[tuple[str, str], ...]) -> Iterator[Match]:
+    return chain.from_iterable(_match_streams(text, own))
+
+
+def _configured_matches(text: str, name: str, pattern: str) -> Iterator[Match]:
+    for match in re.finditer(pattern, text):
+        if value := match.group():
+            yield match.start(), match.end(), name, value
 
 
 def has_configured_match(text: str, own: tuple[tuple[str, str], ...]) -> bool:
-    return next(_configured_matches(text, own), None) is not None
+    return any(next(_configured_matches(text, name, pattern), None) is not None for name, pattern in own)
 
 
 def find_personal(text: str, own: tuple[tuple[str, str], ...] = ()) -> list[Found]:
-    ends = [at for at, ch in enumerate(text) if ch == "\n"]
-    return [Found(kind, bisect_left(ends, start) + 1) for start, _, kind, _ in sorted(_matches(text, own))]
+    found = []
+    pos, line = 0, 1
+    for start, _, kind, _ in merge(*_match_streams(text, own)):
+        line += text.count("\n", pos, start)
+        pos = start
+        found.append(Found(kind, line))
+    return found
 
 
 def values_by_kind(text: str, own: tuple[tuple[str, str], ...] = ()) -> set[tuple[str, str]]:
