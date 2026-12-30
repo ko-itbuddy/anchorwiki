@@ -63,6 +63,51 @@ def look_up(
     return found, [Dropped(_shown_place(d.place, patterns), d.why) for d in dropped]
 
 
+def shown_file(name: str, path: str, patterns: tuple[tuple[str, str], ...] = ()) -> str:
+    src = "<source not shown>" if find_personal(name, patterns) else name
+    rel = "<path not shown>" if find_personal(path, patterns) else path
+    return f"{src}:{rel}"
+
+
+def read_whole(
+    name: str, path: str, sources: Mapping[str, Source], vcs_by_kind: Mapping[str, VersionControl],
+    personal: Callable[[str, str, str], Sequence[tuple[str, str, int, str]]], patterns: tuple[tuple[str, str], ...] = (),
+    *, most_bytes: int | None = None,
+) -> str | Dropped:
+    """A whole file as answers read it, for a reader; the same files stay closed as for a place."""
+    shown = shown_file(name, path, patterns)
+    if name not in sources:
+        return Dropped(shown, "this knowledge base has no such source")
+    if part := named(path):
+        return Dropped(shown, _closed_why(part, patterns))
+    src, vcs = sources[name], vcs_by_kind[sources[name].kind]
+    try:
+        head = vcs.head(src)
+        if path not in vcs.list_files(src, head):
+            return Dropped(shown, "the original has no such file")
+        if most_bytes is not None and hasattr(vcs, "show_limited"):
+            loaded = vcs.show_limited(src, head, path, most_bytes)
+            if loaded is None:
+                return Dropped(shown, f"file is larger than {most_bytes} bytes")
+            text = loaded.replace("\r\n", "\n")
+        else:
+            raw_text = vcs.show(src, head, path)
+            if most_bytes is not None and len(raw_text.encode("utf-8", "replace")) > most_bytes:
+                return Dropped(shown, f"file is larger than {most_bytes} bytes")
+            text = raw_text.replace("\r\n", "\n")
+    except ClosedByName as exc:
+        return Dropped(shown, _closed_why(exc.part, patterns))
+    except UnicodeDecodeError as exc:
+        return Dropped(shown, why_unreadable(exc))
+    except (OSError, ValueError) as exc:
+        return Dropped(shown, f"the original cannot be read ({type(exc).__name__})")
+    if find_values(text, code=True):
+        return Dropped(shown, "it holds a value that looks like a key or a password")
+    if held_back := personal(name, path, text):
+        return Dropped(shown, personal_notice(held_back, patterns=patterns))
+    return text
+
+
 def _shown_place(place: str, patterns: tuple[tuple[str, str], ...]) -> str:
     if not (match := _PLACE.fullmatch(place.strip())):
         return "<path not shown>" if find_personal(place, patterns) else place

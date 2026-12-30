@@ -13,7 +13,7 @@ from kagkit.adapters.system import names_here
 from kagkit.adapters.system.any_link import is_link
 from kagkit.adapters.system.may_open import can_list
 from kagkit.adapters.vcs.inside import inside
-from kagkit.adapters.vcs.source_files import read_bytes, read_text
+from kagkit.adapters.vcs.source_files import read_bytes, read_text, read_text_limited
 from kagkit.domain.model import Source
 from kagkit.domain.not_seen import FOLDER_CLOSED
 from kagkit.domain.stand_in import is_annex_pointer
@@ -109,6 +109,18 @@ class NoneVersionControl:
         if not target.is_relative_to(base):
             raise ValueError(f"path leaves the source: {rel_path!r}")
         return read_text(target)
+
+    def show_limited(self, src: Source, sha: str, rel_path: str, most_bytes: int) -> str | None:
+        base = self._base(src)
+        if not isfile(base):
+            raw = base / rel_path
+            names_here.refuse(raw)
+            if raw.parent.resolve().is_relative_to(base) and (link_target := _annex_link_target(raw)):
+                return None if len(link_target.encode("utf-8")) > most_bytes else link_target
+        target = base if isfile(base) else (base / rel_path).resolve()
+        if not target.is_relative_to(base):
+            raise ValueError(f"path leaves the source: {rel_path!r}")
+        return read_text_limited(target, most_bytes)
 
     def show_bytes(self, src: Source, sha: str, rel_path: str) -> bytes:
         base = self._base(src)

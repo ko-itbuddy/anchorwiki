@@ -116,32 +116,54 @@ def _digits(value: str) -> str:
     return f"0{digits[2:]}" if value.startswith("+82") else digits
 
 
-def _matches(text: str, own: tuple[tuple[str, str], ...]) -> Iterator[tuple[int, str, str]]:
-    """(where it starts, kind, the value in one form)."""
+def _matches(text: str, own: tuple[tuple[str, str], ...]) -> Iterator[tuple[int, int, str, str]]:
+    """(start, end, kind, the value in one form)."""
     if "@" in text:
         for match in _EMAIL.finditer(text):
             if _is_address(text, match):
-                yield match.start(), EMAIL, match.group().lower()
+                yield match.start(), match.end(), EMAIL, match.group().lower()
     for match in _MOBILE.finditer(text):
         if _is_mobile(match):
-            yield match.start(), KR_MOBILE, _digits(match.group())
+            yield match.start(), match.end(), KR_MOBILE, _digits(match.group())
     for match in _RESIDENT.finditer(text):
         if _is_resident(match):
-            yield match.start(), KR_RESIDENT, _digits(match.group())
+            yield match.start(), match.end(), KR_RESIDENT, _digits(match.group())
     for name, pattern in own:
         for match in re.finditer(pattern, text):
             if match.group():
-                yield match.start(), name, match.group()
+                yield match.start(), match.end(), name, match.group()
 
 
 def find_personal(text: str, own: tuple[tuple[str, str], ...] = ()) -> list[Found]:
     ends = [at for at, ch in enumerate(text) if ch == "\n"]
-    return [Found(kind, bisect_left(ends, start) + 1) for start, kind, _ in sorted(_matches(text, own))]
+    return [Found(kind, bisect_left(ends, start) + 1) for start, _, kind, _ in sorted(_matches(text, own))]
 
 
 def values_by_kind(text: str, own: tuple[tuple[str, str], ...] = ()) -> set[tuple[str, str]]:
     """(kind, hash) of every different value."""
-    return {(kind, hashlib.sha256(f"{kind}\0{value}".encode()).hexdigest()) for _, kind, value in _matches(text, own)}
+    return {(kind, hashlib.sha256(f"{kind}\0{value}".encode()).hexdigest()) for _, _, kind, value in _matches(text, own)}
+
+
+def mask_personal(text: str, own: tuple[tuple[str, str], ...] = (), mask: str = "[REDACTED]") -> str:
+    """Replace every personal-data match in `text` with `mask`, merging overlapping spans."""
+    spans = sorted((start, end) for start, end, _, _ in _matches(text, own))
+    if not spans:
+        return text
+    merged: list[tuple[int, int]] = [spans[0]]
+    for start, end in spans[1:]:
+        prev_start, prev_end = merged[-1]
+        if start < prev_end:
+            merged[-1] = (prev_start, max(prev_end, end))
+        else:
+            merged.append((start, end))
+    pieces: list[str] = []
+    cursor = 0
+    for start, end in merged:
+        pieces.append(text[cursor:start])
+        pieces.append(mask)
+        cursor = end
+    pieces.append(text[cursor:])
+    return "".join(pieces)
 
 
 def values_of(text: str, own: tuple[tuple[str, str], ...] = ()) -> set[str]:

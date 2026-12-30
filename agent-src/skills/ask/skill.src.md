@@ -62,6 +62,11 @@ In a command, put every id and every name in single quotes. One that itself hold
      ```sql
      SELECT n.id FROM node_fts JOIN node_fts_key k ON k.docid = node_fts.rowid JOIN node n ON n.id = k.id WHERE node_fts MATCH '("refund"* OR "cancel"*) AND ("order"* OR "payment"*)' AND n.id NOT LIKE '%/tests/%' ORDER BY bm25(node_fts, 3.0, 4.0, 3.0, 1.0) LIMIT 100
      ```
+   - **Every place of a job, and the user wants the list checked** (it reads code with AI readers and costs more; say so before): write two SELECT files as above, a narrow one (about 10 to 25 files) and a wide one (about 15 to 35, also the files that prepare, store or show what the job needs), then:
+     ```bash
+     uv run scripts/pick.py --kb <dir> --sql '<one.sql>' --sql '<two.sql>' '<question>'
+     ```
+     It writes the shortened code of at most 35 candidates to private files. Give each file to a `kb-part-reader` of its own, at most four at a time: its path, nothing else. Then `uv run scripts/pick.py --kb <dir> --of ID --marks '<answer of reader 1>' --marks '<answer of reader 2>'`, with the marks as they came back; never add or guess one. Name the files that it prints as an AI's reading of the code that nobody reviewed, never as facts of the knowledge base, and say which were left out or got no mark.
    - A `[note]` says which part did not answer: go on with the rest and pass on the reason. Exit 2 or nothing that fits: step 1, not another try; it does not mean that the knowledge base has nothing.
 3. For custom multi-hop graph queries, pass `--plan <plan.json>` using `Seed`, `Expand`, `Path`, `Chunks`, `Filter`, `Sort`, `Count`, `Source`, `Drift`, `Output` (literal node IDs allowed in `Path.a`/`Path.b`).
 4. Asked by date or by a property ("Entries from last week", "Only items owned by Planning"): add filters to `answer.py`; without a question it lists the rows, the newest first. Another order: `--sort created`, `updated` or a property, with `--asc` or `--desc`; "oldest first" is `--created-until today --sort created --asc`, since an order alone is refused.

@@ -108,7 +108,8 @@ def _fitted(whole: str, most: int, ctx: KBContext) -> str:
     return fit(whole, path, most)
 
 
-def _places(places: list[str], ctx: KBContext, badge: str, as_json: bool) -> int:
+def originals(ctx: KBContext):  # noqa: ANN201 - what a reader of whole files or lines needs
+    """(folders of the originals here, the sources, their readers, the check for personal data of one file)."""
     folders = _folders(ctx)
     with ctx.codec.look(str(ctx.dump_dir), "source", "chunk") as unit:
         stored_pieces = StoredPieces(Rows({"chunk": unit.find("chunk")}), ctx.cfg.personal, ())
@@ -119,6 +120,25 @@ def _places(places: list[str], ctx: KBContext, badge: str, as_json: bool) -> int
     for src in sources.values():
         if src.kind not in by_kind:
             by_kind[src.kind] = raw_vcs.get(ctx.pack.adapter_of(src.kind)) or raw_vcs["none"]
+
+    def personal(name: str, path: str, whole: str) -> list[tuple[str, str, int, str]]:
+        src = sources[name]
+        real = getattr(by_kind[src.kind], "real_path", None)
+        target = str(real(src, path)) if callable(real) else path
+        if ctx.pack.adapter_of(src.kind) == "code" or (is_code_path(path) and target and is_code_path(target)):
+            return []
+        held = stored_pieces.personal(name, target, whole)
+        if not held and target and not is_code_path(target) and find_personal(target, ctx.cfg.personal.patterns):
+            held = stored_pieces.personal(name, target, target)
+        if not held and find_personal(path, ctx.cfg.personal.patterns):
+            return stored_pieces.personal(name, path, path)
+        return held
+
+    return folders, sources, by_kind, personal
+
+
+def _places(places: list[str], ctx: KBContext, badge: str, as_json: bool) -> int:
+    folders, sources, by_kind, personal = originals(ctx)
 
     def resolved_target(name: str, path: str) -> str | None:
         if name not in folders:
@@ -140,19 +160,6 @@ def _places(places: list[str], ctx: KBContext, badge: str, as_json: bool) -> int
             raise ClosedByName(part)
         root = folders[name]
         return (root if root.is_file() else root / path).read_text(encoding="utf-8", errors="replace")
-
-    def personal(name: str, path: str, whole: str) -> list[tuple[str, str, int, str]]:
-        src = sources[name]
-        real = getattr(by_kind[src.kind], "real_path", None)
-        target = str(real(src, path)) if callable(real) else path
-        if ctx.pack.adapter_of(src.kind) == "code" or (is_code_path(path) and target and is_code_path(target)):
-            return []
-        held = stored_pieces.personal(name, target, whole)
-        if not held and target and not is_code_path(target) and find_personal(target, ctx.cfg.personal.patterns):
-            held = stored_pieces.personal(name, target, target)
-        if not held and find_personal(path, ctx.cfg.personal.patterns):
-            return stored_pieces.personal(name, path, path)
-        return held
 
     found, dropped = look_up(
         places, sources, by_kind, in_folder, personal=personal,
