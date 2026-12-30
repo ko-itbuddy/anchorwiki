@@ -622,6 +622,10 @@ def program_version() -> str:
 def cache_or_none(name: str) -> Any:
     """The cache of excerpts; a question is answered without one too."""
     try:
+        if name == "sqlite-cache":
+            from kagkit.adapters.cache.lazy_cache import LazySourceCache
+
+            return LazySourceCache(lambda: make_cache(name))
         return make_cache(name)
     except Exception:  # noqa: BLE001
         return None

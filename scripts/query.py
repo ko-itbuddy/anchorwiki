@@ -22,7 +22,15 @@ from kagkit.application.answer_uc import beside_the_text  # noqa: E402
 from kagkit.application.missed_uc import note_missed  # noqa: E402
 from kagkit.application.missing_text_uc import missing_texts  # noqa: E402
 from kagkit.application.running_uc import beside_of  # noqa: E402
-from kagkit.application.view_uc import CheckedView, open_view, query_view, refresh_stamp  # noqa: E402
+from kagkit.application.view_uc import (  # noqa: E402
+    CheckedView,
+    ViewQuery,
+    open_view,
+    query_view,
+    refresh_stamp,
+    unindexed_documents,
+    unindexed_in_scope,
+)
 from kagkit.application.words_first_uc import subject_text  # noqa: E402
 from kagkit.domain.filters import FilterError  # noqa: E402
 from kagkit.domain.found_rows import NOTHING, QueryOutcome  # noqa: E402
@@ -105,6 +113,33 @@ def _print_found(ctx: KBContext, view: CheckedView, res: QueryOutcome) -> int:
                 print(f"kept this question in {kept} on this machine (kb.toml: missed)")
         except OSError as exc:  # a KB folder that cannot be written still answers
             print(f"WARN query the question was not kept in the missed list: {exc}", file=sys.stderr)
+    return 0
+
+
+def _print_view_query(ctx: KBContext, view: CheckedView, found: ViewQuery, unindexed: tuple[str, ...]) -> int:
+    res = found.outcome
+    if res.ok and unindexed:
+        has_any = res.result != NOTHING or bool(found.relations or found.breaks or found.values) or any(
+            v.get("items") or v.get("edges") or v.get("chunk_hits") for v in res.bundle.values()
+        )
+        notice = unindexed_documents(unindexed, str(ctx.kb_dir))
+        if not has_any:
+            print(f"FAIL query {notice}", file=sys.stderr)
+            return 1
+        print(notice)
+    return _print_found(ctx, view, res)
+
+
+def _print_wide_query(ctx: KBContext, said: str | None, unindexed: tuple[str, ...]) -> int:
+    if unindexed:
+        notice = unindexed_documents(unindexed, str(ctx.kb_dir))
+        if not said or any(line.startswith(("RESULT nothing", "RESULT: nothing")) for line in said.splitlines()):
+            print(f"FAIL query {notice}", file=sys.stderr)
+            return 1
+        print(notice)
+    if said is not None:
+        print(said)
+    _print_reading(ctx)
     return 0
 
 
@@ -208,6 +243,7 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if missing := missing_texts(ctx.codec, str(ctx.dump_dir), where.sources):
             print(missing.sentence(str(ctx.kb_dir)))
+        unindexed = unindexed_in_scope(view, where.sources)
         if wide:
             try:
                 said = subject_text(
@@ -219,18 +255,15 @@ def main(argv: list[str] | None = None) -> int:
             except FilterError as exc:
                 print(f"FAIL query {mask_values(str(exc))}", file=sys.stderr)
                 return 2
-            if said is not None:
-                print(said)
-            _print_reading(ctx)
-            return 0
+            return _print_wide_query(ctx, said, unindexed)
         with step("search"):
-            res = query_view(
+            found = query_view(
                 ctx.fs, ctx.codec, ctx.clock, ctx.pack, adapters, view,
                 kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir), include_stale=args.include_stale,
                 question=args.question, plan=plan, use_alignment=not args.no_align, cache=cache_or_none(ctx.cfg.cache), with_dates=True,
                 where=where, page=page and page_of(args, ctx.pack, where), grouper=ctx.cfg.grouper, files_on=files_on, values=lambda: asked_values(ctx),
-            ).outcome
-    return _print_found(ctx, view, res)
+            )
+    return _print_view_query(ctx, view, found, unindexed)
 
 
 if __name__ == "__main__":

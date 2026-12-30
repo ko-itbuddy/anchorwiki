@@ -171,6 +171,14 @@ class CheckedView:
     left_out: int = 0  # as in `Readable`
     not_compared: int = 0
     vcs_by_kind: Mapping[str, VersionControl] = field(default_factory=dict)
+    unindexed_documents: tuple[str, ...] = ()
+
+
+def unindexed_in_scope(view: CheckedView, sources: Collection[str] = ()) -> tuple[str, ...]:
+    if not sources:
+        return view.unindexed_documents
+    names = set(sources)
+    return tuple(name for name in view.unindexed_documents if name in names)
 
 
 @dataclass(frozen=True)
@@ -381,19 +389,16 @@ def unindexed_documents(names: Collection[str], kb_dir: str) -> str:
 def _restore_documents(
     fs: WorkspaceFS, codec: DumpCodec, pack: Pack, vcs_by_kind: dict[str, VersionControl],
     evidence_adapters: dict[str, EvidenceAdapter], rows: Rows, kb_dir: str, documents: Collection[str],
-) -> tuple[Rows, list[str]]:
+) -> tuple[Rows, tuple[str, ...], list[str]]:
     if not documents:
-        return rows, []
+        return rows, (), []
     restored, outcome = chunk_rows(
         fs, pack, vcs_by_kind, evidence_adapters, rows, kb_dir=kb_dir, source_filter=documents,
         only_if_changed=True, document_cache=codec_document_cache(codec),
     )
     indexed = codec_indexed_documents(codec, rows)
     unread = (outcome.away.keys() | {name for name, _ in outcome.unread}) - indexed
-    errors = list(outcome.errors)
-    if unread:
-        errors.append(unindexed_documents(unread, kb_dir))
-    return restored, errors
+    return restored, tuple(sorted(unread)), list(outcome.errors)
 
 
 def _restore_view(
@@ -406,7 +411,8 @@ def _restore_view(
     return cache.restore(key, lambda meta: all(n in named and _state(fs, evidence_adapters, a, named[n]) == state for n, a, state in meta["inputs"]))
 
 
-def open_view(    fs: WorkspaceFS,
+def open_view(
+    fs: WorkspaceFS,
     codec: DumpCodec,
     clock: Clock,
     pack: Pack,
@@ -466,7 +472,7 @@ def open_view(    fs: WorkspaceFS,
         proven = read_note(cache.last(), rules)
     known = {(str(n), str(a)): state for n, a, state in before}
     stored = without_links(shown.rows)
-    restored, errors = _restore_documents(fs, codec, pack, vcs_by_kind, evidence_adapters, stored, kb_dir, documents)
+    restored, unindexed, errors = _restore_documents(fs, codec, pack, vcs_by_kind, evidence_adapters, stored, kb_dir, documents)
     if errors:
         return None, errors
     with step("evidence"):
@@ -487,6 +493,7 @@ def open_view(    fs: WorkspaceFS,
         "links": [asdict(link) for link in links],
         "groups": groups.to_meta() if groups else None,
         "beside": [shown.left_out, shown.not_compared],
+        "unindexed_documents": list(unindexed),
     }
     unsure = any(
         e["status"] == DriftStatus.UNCHECKED.value and e["detail"] != f"{e['source']}: {FOLDER_AWAY}"
@@ -561,6 +568,7 @@ def _opened(
         groups=StoredGroups.from_meta(meta["groups"]) if meta["groups"] else None,
         left_out=meta["beside"][0],
         not_compared=meta["beside"][1],
+        unindexed_documents=tuple(meta.get("unindexed_documents", ())),
     )
 
 

@@ -30,6 +30,8 @@ from kagkit.application.view_uc import (
     open_view,
     query_view,
     refresh_stamp,
+    unindexed_documents,
+    unindexed_in_scope,
     warnings_of_rows,
 )
 from kagkit.application.wiki_reads import CitedEvidence
@@ -336,22 +338,27 @@ def _with_relation_layers(packet: AnswerPacket, view: CheckedView, result: ViewQ
     return replace(packet, relation_layers=layers, edges=kept, edges_left_out=packet.edges_left_out + len(packet.edges) - len(kept))
 
 
+def _answer_from_available(final: AnswerOutcome, warning: str) -> AnswerOutcome:
+    pkt = final.packet
+    has_any = pkt is not None and (
+        final.result != NOTHING or bool(pkt.facts or pkt.edges or pkt.relations or pkt.counts or pkt.drifts or pkt.breaks or pkt.values)
+    )
+    if warning and not has_any:
+        return AnswerOutcome(False, 1, errors=(warning,), result=NOTHING)
+    return final
+
+
 @in_step("answer")
 def produce_answer(
     *,
-    fs: WorkspaceFS,
-    codec: DumpCodec,
+    fs: WorkspaceFS, codec: DumpCodec,
     stores: Callable[[str], KnowledgeStore],
     findings: KeepsFindings,
-    clock: Clock,
-    pack: Pack,
+    clock: Clock, pack: Pack,
     vcs_by_kind: dict[str, VersionControl],
     evidence_adapters: dict[str, EvidenceAdapter],
-    kb_label: str,
-    kb_dir: str,
-    dump_dir: str,
-    question: str | None = None,
-    plan: QueryPlan | None = None,
+    kb_label: str, kb_dir: str, dump_dir: str,
+    question: str | None = None, plan: QueryPlan | None = None,
     use_alignment: bool = True,
     cache: SourceCache | None = None,
     view_cache: ViewCache | None = None,
@@ -367,8 +374,7 @@ def produce_answer(
     include_stale: bool = False,
     include_refuted: bool = False,
     peers: PeerGuard | None = None,
-    where: Where = Where(),
-    page: Page | None = None,
+    where: Where = Where(), page: Page | None = None,
     grouper: str = NO_GROUPER,
     folders: PeerKB | None = None,
     originals: OpenOriginals | None = None,
@@ -405,6 +411,10 @@ def produce_answer(
     sources = own_sources(result.store.load_all(without=all_but("source")).table("source"))
     listed = [str(n.get("id")) for v in qres.bundle.values() if v.get("kind") in ("nodes", "graph") for n in v.get("items", [])]
     warnings = [*result_warnings(qres), *doubts(listed, view.decisions)]
+    unindexed = unindexed_in_scope(view, where.sources)
+    warning = unindexed_documents(unindexed, kb_dir) if unindexed else ""
+    if warning:
+        warnings.append(told(warning))
     links, more_links = linked_evidence(content_words(qres.question), view.links, listed, folders, originals, view.by_person)
     warnings.extend(_of_others(view, links, qres.result))
     at = len(warnings)  # here stand the warnings about rows, once it is known which rows the answer shows
@@ -435,7 +445,8 @@ def produce_answer(
     if not result.breaks and looked and not any(can_break(pack, str(one["type"])) for one in looked):
         line = "1b 영향 추적은 코드·데이터 팩 항목에 적용됩니다 (이 팩의 해당 항목은 대상이 아닙니다)."
         packet = replace(packet, about=(*packet.about, line))
-    return _with_answer_tail(question, packet, result, where, plan, page, include_stale, include_refuted)
+    final = _with_answer_tail(question, packet, result, where, plan, page, include_stale, include_refuted)
+    return _answer_from_available(final, warning)
 
 
 def _has_document_first(found: QueryOutcome, facts: Sequence[CitedFact]) -> bool:

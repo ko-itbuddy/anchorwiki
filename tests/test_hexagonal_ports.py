@@ -160,7 +160,7 @@ class OptionalDocumentPortsTest(unittest.TestCase):
                         )
                     self.assertIsNone(cut.call_args.kwargs["document_cache"])
                     with patch("kagkit.application.view_uc.chunk_rows", return_value=(rows, outcome)) as cut:
-                        self.assertEqual(_restore_documents(fs, codec, PACK, {}, {}, rows, self.kb, {"guide"}), (rows, []))
+                        self.assertEqual(_restore_documents(fs, codec, PACK, {}, {}, rows, self.kb, {"guide"}), (rows, (), []))
                     self.assertIsNone(cut.call_args.kwargs["document_cache"])
                     if touched:
                         codec.restore_documents.assert_not_called()
@@ -205,7 +205,7 @@ class DocumentPackLookupTest(unittest.TestCase):
         with (
             patch.object(codec, "state", create=True, return_value=SimpleNamespace(rows=rows, fingerprint="mark")),
             patch("kagkit.application.view_uc.local_documents", return_value=documents) as select,
-            patch("kagkit.application.view_uc._restore_documents", return_value=(rows, ["stop"])) as restore,
+            patch("kagkit.application.view_uc._restore_documents", return_value=(rows, (), ["stop"])) as restore,
         ):
             self.assertEqual(open_view(
                 LocalFS(), codec, CLOCK, PACK, {}, {}, kb_dir=self.kb, dump_dir=self.dump_dir,

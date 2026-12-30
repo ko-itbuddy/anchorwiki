@@ -1,3 +1,5 @@
+"""Check which source data is cached and when cache reads and cleanup happen."""
+
 from __future__ import annotations
 
 import ast
@@ -16,10 +18,12 @@ from unittest.mock import Mock, patch
 
 from kagkit.adapters.cache import view_cache
 from kagkit.adapters.cache.kept_copies import ASSETS, KeptCopies
+from kagkit.adapters.cache.lazy_cache import LazySourceCache
 from kagkit.adapters.cache.roblox_asset_cache import RobloxAssetCache
 from kagkit.adapters.cache.unity_asset_cache import UnityAssetCache
 from kagkit.adapters.cache.view_cache import FolderViewCache
 from kagkit.adapters.call_graph.roblox_assets import HEADER_LANGUAGE, XML_LANGUAGE
+from kagkit.adapters.clock import SystemClock
 from kagkit.adapters.codec import document_cache
 from kagkit.adapters.codec.document_cache import DocumentCache
 from kagkit.adapters.evidence.code_adapter import CodeEvidenceAdapter
@@ -27,14 +31,23 @@ from kagkit.adapters.evidence.doc_adapter import DocEvidenceAdapter, DocLinesAda
 from kagkit.adapters.evidence.law_adapter import LawEvidenceAdapter
 from kagkit.adapters.evidence.paper_adapter import PaperEvidenceAdapter
 from kagkit.adapters.evidence.web_adapter import WebEvidenceAdapter
+from kagkit.adapters.fs import LocalFS
+from kagkit.adapters.pack_toml import TomlPackLoader
 from kagkit.adapters.route_map.commit_tree import CommitSourceTree
 from kagkit.adapters.route_map.source_tree import LocalSourceTree
+from kagkit.adapters.store.sqlite_store import SqliteStore
 from kagkit.adapters.system.file_lock import try_lock
 from kagkit.adapters.system.owner import files_have_owners
 from kagkit.adapters.vcs.git_vcs import GitVersionControl
+from kagkit.application.fetch_uc import STAMP_REL
+from kagkit.application.query_uc import execute_query
+from kagkit.domain.logical_form import PlanStep, QueryPlan
 from kagkit.domain.model import Locator, Source
 from kagkit.domain.pieces import Piece
 from scripts.cache import main as cache_main
+from tests.living_codec import WikiCodec
+from tests.rows_contract import evidence, source
+from tests.test_leads import small_kb
 
 ROOT = Path(__file__).resolve().parents[1]
 ASSET = ("model", "Assets/model.asset", "local", "stamp")
@@ -71,8 +84,6 @@ class CacheDietTest(unittest.TestCase):
         self.assertFalse(remote.cache_policy(src, Locator("doc", {"doc_id": ".env"})).allowed)
 
     def test_lazy_reading_opens_only_for_excerpts_and_reuses_context(self) -> None:
-        from kagkit.adapters.cache.lazy_cache import LazySourceCache
-
         events: list[str] = []
 
         @contextmanager
@@ -129,8 +140,6 @@ class CacheDietTest(unittest.TestCase):
             cache.put.assert_called_once()
 
     def test_lazy_prune_operations_start_and_share_reading(self) -> None:
-        from kagkit.adapters.cache.lazy_cache import LazySourceCache
-
         for first in ("last_pruned", "prune", "mark_pruned"):
             with self.subTest(first=first):
                 events: list[str] = []
@@ -161,6 +170,70 @@ class CacheDietTest(unittest.TestCase):
                 storage.prune.assert_called_once_with(servable)
                 storage.mark_pruned.assert_called_once_with("stamp")
                 self.assertEqual(events, ["enter", "exit"])
+
+    def _query_with_document(self, docs: DocEvidenceAdapter, cache: LazySourceCache) -> str:
+        fs, clock = LocalFS(), SystemClock()
+        stamp = clock.now().isoformat()
+        fs.write_json(str(self.root / STAMP_REL), {"app": stamp, "docs": stamp})
+        for name in ("note.md", "guide.md"):
+            (self.root / name).write_text("Example document.\n", encoding="utf-8")
+        pack = TomlPackLoader().load(str(ROOT / "packs" / "code-repo"))
+        rows = small_kb([("rule.example", "Example", "An example document")])
+        rows.set_table("source", [
+            {**source("app"), "location": str(self.root)},
+            {**source("docs"), "kind": "doc", "location": str(self.root)},
+        ])
+        src = Source("docs", "doc", str(self.root))
+        for seq, name in enumerate(("note.md", "guide.md"), 1):
+            loc = Locator("doc", {"doc_id": name})
+            rows.upsert("evidence", {
+                **evidence("node:rule.example"), "seq": seq, "kind": "doc", "source": "docs",
+                "locator_json": loc.to_json(), "anchor_json": docs.anchor(src, loc).to_json(),
+            })
+        store = SqliteStore(str(self.root / "index.sqlite"))
+        store.rebuild(rows, pack, "stamp", discard=True)
+        plan = QueryPlan("example", (
+            PlanStep("Seed", {"text": "example"}, "nodes"),
+            PlanStep("Source", {"var": "nodes"}, "sources"),
+            PlanStep("Output", {"vars": ["sources"]}, "out"),
+        ))
+        result = execute_query(
+            fs=fs, codec=WikiCodec(), store=store, clock=clock, pack=pack, decisions={},
+            evidence_adapters={"code": CodeEvidenceAdapter(), "doc": docs}, cache=cache,
+            kb_dir=str(self.root), dump_dir=str(self.root), plan=plan, check_store_fresh=False,
+        )
+        self.assertTrue(result.ok, result.errors)
+        self.assertEqual([item["text"].strip() for item in result.bundle["sources"]["items"]], ["Example document."] * 2)
+        return stamp
+
+    def test_local_query_with_fetch_stamp_never_opens_excerpt_cache(self) -> None:
+        factory = Mock()
+        self._query_with_document(DocEvidenceAdapter(), LazySourceCache(factory))
+        factory.assert_not_called()
+
+    def test_remote_query_prunes_once_inside_excerpt_reading(self) -> None:
+        storage = Mock()
+
+        @contextmanager
+        def reading() -> Iterator[None]:
+            storage.enter()
+            try:
+                yield
+            finally:
+                storage.exit()
+
+        storage.reading.side_effect = reading
+        storage.last_pruned.return_value = "2020-01-01T00:00:00+00:00"
+        storage.prune.return_value = 0
+        storage.get.return_value = None
+        factory = Mock(return_value=storage)
+        revision = Mock(current_revision=Mock(return_value="r1"), fetch_doc=Mock(return_value="Example document.\n"))
+        stamp = self._query_with_document(DocEvidenceAdapter(revision_port=revision), LazySourceCache(factory))
+        factory.assert_called_once_with()
+        storage.mark_pruned.assert_called_once_with(stamp)
+        self.assertEqual([entry[0] for entry in storage.mock_calls], [
+            "reading", "enter", "last_pruned", "prune", "mark_pruned", "get", "put", "get", "put", "exit",
+        ])
 
     def test_commit_assets_bypass_small_unity_and_pointers(self) -> None:
         vcs = Mock(spec=GitVersionControl)
