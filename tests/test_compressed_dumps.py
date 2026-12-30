@@ -81,6 +81,40 @@ class CompressionTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "exceeds 30 decompressed bytes"):
                 read_dump_with_mode(path, cap=30)
 
+    @unittest.skipUnless(os.name == "posix", "replaces a file while its descriptor is open")
+    def test_wrapped_read_bytes_still_reads_only_the_opened_dump(self) -> None:
+        folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        path = folder / "node.sql"
+        path.write_bytes(b"old\n")
+        replacement = folder / "replacement"
+        replacement.write_bytes(encode(b"new\n", "gzip"))
+        read_bytes = Path.read_bytes
+        raw_open = os.open
+
+        def wrapped_read_bytes(source: Path) -> bytes:
+            return read_bytes(source)
+
+        def open_and_replace(filename: str, flags: int) -> int:
+            fd = raw_open(filename, flags)
+            try:
+                os.replace(replacement, path)
+            except BaseException:
+                os.close(fd)
+                raise
+            return fd
+
+        with patch.object(Path, "read_bytes", wrapped_read_bytes):
+            with reading(folder) as opened, patch("os.open", side_effect=open_and_replace):
+                result = read_dump_with_mode(path)
+            self.assertEqual((dict(opened), result), ({"node.sql": 1}, (b"old\n", "none")))
+            path.write_bytes(b"line\n" * 7)
+            with self.assertRaisesRegex(ValueError, "exceeds 30 decompressed bytes"):
+                read_dump_with_mode(path, cap=30)
+            path.write_bytes(encode(b"short\n", "gzip") + b"\x00" * (1024 * 1024 + 32))
+            with patch("kagkit.adapters.codec.compression.MAX_DUMP_BYTES", 32):
+                with self.assertRaisesRegex(ValueError, "raw dump exceeds 1048608 bytes"):
+                    read_dump_with_mode(path, cap=30)
+
     def test_padded_gzip_has_separate_raw_and_decompressed_caps(self) -> None:
         path = Path(self.enterContext(tempfile.TemporaryDirectory())) / "node.sql"
         plain = b"short\n"
@@ -92,14 +126,6 @@ class CompressionTest(unittest.TestCase):
             path.write_bytes(packed + b"\x00" * (1024 * 1024))
             with self.assertRaisesRegex(ValueError, r"raw dump exceeds 1048608 bytes"):
                 read_dump_with_mode(path, cap=30)
-            read_bytes = Path.read_bytes
-
-            def wrapped_read_bytes(source: Path) -> bytes:
-                return read_bytes(source)
-
-            with patch.object(Path, "read_bytes", wrapped_read_bytes):
-                with self.assertRaisesRegex(ValueError, r"raw dump exceeds 1048608 bytes"):
-                    read_dump_with_mode(path, cap=30)
 
     @unittest.skipUnless(os.name == "posix", "checks POSIX open flags")
     def test_dump_open_checks_descriptor_before_buffering(self) -> None:

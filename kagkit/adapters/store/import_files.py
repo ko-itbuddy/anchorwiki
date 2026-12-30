@@ -19,7 +19,7 @@ from typing import Any
 
 import peewee as pw
 
-from kagkit.adapters.codec.compression import dump_options, read_dump_with_mode
+from kagkit.adapters.codec import compression
 from kagkit.adapters.codec.sqldump import _encoded, state_in
 from kagkit.adapters.codec.with_git import refuse_gone
 from kagkit.adapters.store import dump_lines
@@ -197,7 +197,7 @@ class FileImport:
 
     def _read_with_mode(self, name: str) -> tuple[bytes, str]:
         try:
-            return read_dump_with_mode(self._files / path_of(name))
+            return compression.read_dump_with_mode(self._files / path_of(name))
         except FileNotFoundError:
             raise _Changed from None
 
@@ -210,7 +210,7 @@ class FileImport:
     def say(self, db: Writing, stamps: Mapping[str, Stamp], same: str, *, wrote: bool = False, disk_mode: str | None = None) -> None:
         """Which files the rows are of. `same`: the value of `SAME`, "" where the lines of the files are others than SQLite writes."""
         conn = db.connection()
-        mode, stored = dump_options(self._files.parent)
+        mode, stored = compression.dump_options(self._files.parent)
         local = "" if stored else _passage_digest(conn)
         note(db, {LOCAL_PASSAGES: local})
         if wrote or disk_mode == "":

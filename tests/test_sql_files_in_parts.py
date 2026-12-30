@@ -20,7 +20,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402,F401 - settings of its own
-from kagkit.adapters.codec import journal, settled, sqldump  # noqa: E402
+from kagkit.adapters.codec import compression, journal, settled, sqldump  # noqa: E402
 from kagkit.adapters.codec.on_disk import files_in  # noqa: E402
 from kagkit.adapters.codec.sqldump import SqlDumpCodec, files_apart, parse_line  # noqa: E402
 from kagkit.adapters.codec.with_git import merge_is_open  # noqa: E402
@@ -88,14 +88,14 @@ def with_lines(folder: Path, table: str) -> list[Path]:
 def opened() -> Iterator[list[str]]:
     """The names of the SQL files that are read in the block."""
     names: list[str] = []
-    read = Path.read_bytes
+    read = compression.read_dump_with_mode
 
-    def noted(path: Path) -> bytes:
+    def noted(path: Path, cap: int = compression.MAX_DUMP_BYTES) -> tuple[bytes, str]:
         if path.suffix == ".sql":
             names.append(path.relative_to(path.parents[1]).as_posix())
-        return read(path)
+        return read(path, cap)
 
-    with mock.patch.object(Path, "read_bytes", noted):
+    with mock.patch.object(compression, "read_dump_with_mode", noted):
         yield names
 
 

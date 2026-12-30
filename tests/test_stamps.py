@@ -18,6 +18,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402, F401 - settings of its own
+from kagkit.adapters.codec import compression  # noqa: E402
 from kagkit.adapters.codec.on_disk import files_in  # noqa: E402
 from kagkit.adapters.system.change_time import changed_ns  # noqa: E402
 from kagkit.adapters.store import stamps  # noqa: E402
@@ -136,7 +137,7 @@ class StampsTest(unittest.TestCase):
         self._look(THEN + 19_999_999)
         self.assertFalse(self.known["node"].trusted)
         data = b"eno\n"
-        with mock.patch.object(Path, "read_bytes", lambda _: data):
+        with mock.patch.object(compression, "read_dump_with_mode", return_value=(data, "none")):
             found, _ = self._look(THEN + 20_000_000)
         self.assertEqual(found.contents, {"node": data, "edge": data})
         self.assertTrue(self.known["node"].trusted)
