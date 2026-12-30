@@ -87,6 +87,7 @@ class ReaderAccounting(unittest.TestCase):
         examples = {
             "ts-calls": ("A.tsx", "const x = <form action={url}/>;"),
             "html-forms": ("a.html", "<form action='/save'></form>"),
+            "server-templates": ("views/cart.html", '<a th:href="@{/a}"></a>'),
             "spring-routes": ("A.java", '@RestController class A { @GetMapping("/a") void a() {} }'),
             "laravel-routes": ("routes/web.php", "<?php Route::get('/a', function () {});"),
             "fastapi-routes": ("a.py", "from fastapi import FastAPI\napp = FastAPI()\n@app.get('/a')\ndef a(): pass"),
