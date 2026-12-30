@@ -10,5 +10,5 @@ locator_schema = { doc_id = "text", section = "text", paragraph = "int" }
 
 [kinds.media]
 adapter = "media"
-node_types = ["idea", "measurement", "incident"]
+node_types = ["idea", "measurement", "incident", "infra_resource"]
 locator_schema = { url = "text", timestamp = "text?" }

@@ -19,9 +19,10 @@ from kagkit.adapters.vcs.git_vcs import GitVersionControl
 from kagkit.application.ops_branch_uc import BranchDiff, check_default_branch_drift, compare_branch_refs, measurement_problem
 from kagkit.application.promote_uc import media_only_problem
 from kagkit.application.query_uc import execute_query
+from kagkit.application.review_uc import add_review_verdict
 from kagkit.domain.logical_form import PlanStep, QueryPlan
 from kagkit.domain.model import Anchor, DriftStatus, Rows, Source
-from kagkit.domain.ops_facts import find_connection_secret, is_unset_idea
+from kagkit.domain.ops_facts import CONNECTION_SECRET_MESSAGE, find_connection_secret, is_unset_idea
 from scripts import add_source, init, pack, promote, record
 from scripts._wiring import load_kb_context, open_packs
 from tests.living_codec import WikiCodec, read_rows, write_rows
@@ -45,10 +46,17 @@ class OpsAndMediaTests(unittest.TestCase):
             "mongodb+srv://alice:demo@db.example.test", "redis://:demo@cache.example.test",
             "amqp://alice:demo@queue.example.test", "https://demo@www.example.test", "Server=host;Password=demo;",
             'Server=host;Password=" ;example";',
+            "host=db password=\ndemo",
+            "host=db password\r\f=\v\t'demo'",
+            "postgresql://db.example.test/app?%70assword=%2B&mode=test",
         ):
             with self.subTest(uri=uri):
                 self.assertIn(find_connection_secret(uri), {"url credentials", "password field"})
-        for text in ("PAYMENT_DB_URL", "https://www.example.test/items/@alice", "postgres://db.example.test", "Password=;"):
+        for text in (
+            "PAYMENT_DB_URL", "https://www.example.test/items/@alice", "postgres://db.example.test",
+            "Password=;", "Password=''", 'Password=""', "Password\n=\n",
+            "postgresql://db.example.test/app?%70assword=&mode=test",
+        ):
             self.assertIsNone(find_connection_secret(text))
 
     def test_idea_and_measurement(self) -> None:
@@ -126,6 +134,95 @@ class PackWorkflowTests(unittest.TestCase):
         self.assertIn(new, self._ok(pack.main, "upgrade", "fictional-addon"))
         self.assertEqual(json.loads(pin.read_text(encoding="utf-8"))["commit"], new)
         self.assertIn("forecast", load_kb_context(str(self.kb), sources="skip").pack.node_types)
+        self.assertIn(new, self._ok(pack.main, "upgrade", "fictional-addon", "--rev", new))
+        saved_pin = pin.read_bytes()
+        installed_types = installed / "types.toml"
+        edited = installed_types.read_text(encoding="utf-8") + "\n# Local note\n"
+        installed_types.write_text(edited, encoding="utf-8")
+        code, out, err = run(pack.main, "upgrade", "fictional-addon", "--rev", new, "--kb", str(self.kb))
+        self.assertEqual(code, 1, out + err)
+        self.assertIn("the installed pack has local edits", err)
+        self.assertEqual(installed_types.read_text(encoding="utf-8"), edited)
+        self.assertEqual(pin.read_bytes(), saved_pin)
+
+    def _media_source(self, kind: str = "media") -> str:
+        url = "https://www.youtube.com/watch?v=demo"
+        self._ok(add_source.main, "clip", url, "--kind", kind,
+                 "--settings", json.dumps({"title": "Demo", "viewed_on": "2026-01-01"}))
+        return url
+
+    def test_record_refuses_multiline_and_encoded_passwords(self) -> None:
+        self._ok(init.main, "--pack", "code-repo")
+        url = self._media_source()
+        context = load_kb_context(str(self.kb), sources="skip")
+        value = "fictional-value"
+        for index, prefix in enumerate((
+            "host=db password=\n", "host=db password\n=\n",
+            "postgresql://db.example.test/app?%70assword=",
+            "postgresql://db.example.test/app?mode=test&%50ASSWORD=",
+            "postgresql://db.example.test/app?%70wd=",
+        )):
+            with self.subTest(prefix=prefix):
+                node_id = f"infra.db{index}"
+                row = {"id": node_id, "type": "infra_resource", "label": "데이터베이스",
+                       "summary": "", "origin": "agent", "confidence": "heuristic",
+                       "attrs_json": {"kind": "database", "endpoint_env": prefix + value}}
+                code, out, err = run(record.main, "node", "--json", json.dumps(row),
+                                     "--evidence", f"clip:{url}", "--kb", str(self.kb))
+                self.assertFalse(value in out + err, "the password appeared in CLI output")
+                with context.codec.look(str(context.dump_dir)) as unit:
+                    self.assertTrue(unit.get("node", (node_id,)) is None, "the rejected node was stored")
+                    self.assertFalse(bool(unit.find("evidence", row_key=f"node:{node_id}")), "evidence was stored")
+                self.assertEqual(code, 2)
+                self.assertIn(CONNECTION_SECRET_MESSAGE, err)
+
+    def test_policy_docs_records_an_idea_and_an_infra_resource_with_media(self) -> None:
+        self._ok(init.main, "--pack", "policy-docs")
+        url = self._media_source()
+        for kind, attrs in (("idea", {"status": "trying"}), ("infra_resource", {"kind": "database"})):
+            with self.subTest(kind=kind):
+                row = {"id": f"{kind}.demo", "type": kind, "label": "시험 항목", "attrs_json": attrs,
+                       "summary": "", "origin": "agent", "confidence": "heuristic"}
+                self._ok(record.main, "node", "--json", json.dumps(row), "--evidence", f"clip:{url}")
+
+    def test_custom_media_kind_needs_checkable_evidence_for_promotion(self) -> None:
+        self._ok(init.main, "--pack", "code-repo")
+        side = self.kb / "packs" / "extension"
+        self.loader.scaffold("extension", str(side))
+        (side / "evidence.toml").write_text(
+            '[kinds.video]\nadapter = "media"\nnode_types = ["idea"]\n'
+            'locator_schema = { url = "text", timestamp = "text?" }\n', encoding="utf-8",
+        )
+        self._ok(pack.main, "add", str(side))
+        url = self._media_source("video")
+        docs = self.folder / "docs"
+        docs.mkdir()
+        (docs / "guide.md").write_text("# 안내\n\n안내 문구를 시험한다.\n", encoding="utf-8")
+        self._ok(add_source.main, "docs", str(docs), "--kind", "doc")
+        row = {"id": "idea.notice", "type": "idea", "label": "안내 문구",
+               "summary": "안내 문구를 시험한다.", "attrs_json": {"status": "trying"},
+               "origin": "agent", "confidence": "heuristic"}
+        context = load_kb_context(str(self.kb), sources="skip")
+        dump_dir = str(context.dump_dir)
+        key = "node:idea.notice"
+        for citations in ([f"clip:{url}"], [f"clip:{url}", "docs:guide.md#안내:1"]):
+            with self.subTest(citations=citations):
+                args = [arg for citation in citations for arg in ("--evidence", citation)]
+                self._ok(record.main, "node", "--json", json.dumps(row), *args)
+                reviewed = add_review_verdict(
+                    context.codec, context.clock, dump_dir, context.pack, context.check_rows,
+                    row_key=key, verdict="pass", reason="checked", by_person=True,
+                )
+                self.assertTrue(reviewed.ok, reviewed.error)
+                code, out, err = run(promote.main, key, "--kb", str(self.kb))
+                if len(citations) == 1:
+                    self.assertEqual(code, 1, out + err)
+                    self.assertIn("미디어 근거만으로는 확정할 수 없습니다", err)
+                else:
+                    self.assertEqual(code, 0, out + err)
+                    with context.codec.look(dump_dir) as unit:
+                        node = unit.get("node", ("idea.notice",))
+                        self.assertEqual(node and node["confidence"], "confirmed")
 
     def test_team_setup_and_additive_local_pack(self) -> None:
         self.assertIn("marketing", self._ok(init.main, "--for-team", "marketing,infra"))
@@ -147,9 +244,7 @@ class PackWorkflowTests(unittest.TestCase):
 
     def test_record_and_promotion_with_a_media_source(self) -> None:
         self._ok(init.main, "--pack", "code-repo")
-        url = "https://www.youtube.com/watch?v=demo"
-        self._ok(add_source.main, "clip", url, "--kind", "media",
-                 "--settings", json.dumps({"title": "Demo", "viewed_on": "2026-01-01"}))
+        url = self._media_source()
         context = load_kb_context(str(self.kb), sources="skip")
         dumps = str(context.dump_dir)
         rows = read_rows(context.codec, dumps)

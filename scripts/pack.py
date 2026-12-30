@@ -246,6 +246,13 @@ def _git_pack(loader: TomlPackLoader, args: argparse.Namespace) -> int:
             _git(repo, "fetch", "--quiet", "--no-tags", url, args.rev)
             sha = _git(repo, "rev-parse", "FETCH_HEAD^{commit}").decode("ascii").strip()
             if previous and sha == previous.commit:
+                with ctx.codec.locked(str(ctx.dump_dir)):
+                    current = load_kb_context(args.kb, sources="skip")
+                    target = _upgrade_folder(current, home, args.name)
+                    if _pin_at(target) != previous:
+                        raise ValueError("the pack changed during download; retry the upgrade")
+                    if _pack_digest(target) != previous.digest:
+                        raise ValueError("the installed pack has local edits")
                 print(f"ok pack upgrade {args.name} commit={sha}")
                 return 0
             if previous:

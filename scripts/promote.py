@@ -33,9 +33,9 @@ def _preflight(ctx: KBContext, row_key: str) -> list[str]:
     problems: list[str] = []
     with ctx.codec.look(str(ctx.dump_dir), "evidence") as unit:
         evidence = unit.find("evidence", row_key=row_key)
-    if reason := media_only_problem(evidence):
+    if reason := media_only_problem(evidence, ctx.pack):
         problems.append(reason)
-    checkable = [item for item in evidence if item.get("kind") != "media"]
+    checkable = [item for item in evidence if ctx.pack.adapter_of(str(item.get("kind") or "")) != "media"]
     for problem in stale_evidence(ctx.fs, ctx.codec, ctx.pack, make_evidence_adapters(ctx.kb_dir), checkable,
                                   kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir)):
         problems.append(str(problem))
