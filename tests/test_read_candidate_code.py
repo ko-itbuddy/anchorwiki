@@ -141,16 +141,19 @@ class TestPick(unittest.TestCase):
         self.pick("--of", of, "--marks", "1:0")
 
     def test_multiline_boundary_secret_and_personal_data_in_question_are_masked(self) -> None:
-        token = "gh" + "p_" + "c3D4" * 9  # invented
+        token = "gh" + "p_" + "c3D4" * 9  # invented, 40 chars
+        unquoted = "S3cr3t" + "Val99xZ12"  # invented
         pem = "-----BEGIN " + "PRIVATE KEY-----\n" + "MIIB" * 8 + "\n-----END " + "PRIVATE KEY-----"
-        question = f"{pem}\nperson.one@company-internal.co.kr\n010-1234-5678\n" + "q " * 995 + token
+        # After masking, the header collapses to ~57 chars; 962 * "q " = 1924 chars so token straddles char 2000.
+        question = f"{pem}\napi_secret = {unquoted}\nperson.one@company-internal.co.kr\n010-1234-5678\n" + "q " * 962 + token
         said = self.pick("--sql", str(self.one), question)
         of = re.search(r"--of (\S+)", said)[1]  # type: ignore[index]
         paths = [line.strip() for line in said.splitlines() if line.strip().endswith(".txt")]
         text = "".join(Path(p).read_text(encoding="utf-8") for p in paths)
-        for hidden in (token, "MIIB" * 8, "person.one@company-internal.co.kr", "010-1234-5678"):
+        for hidden in (token, token[:10], unquoted, "MIIB" * 8, "person.one@company-internal.co.kr", "010-1234-5678"):
             self.assertNotIn(hidden, text)
-        self.assertIn(MASK, text)
+        q_line = next(line for line in text.splitlines() if line.startswith("Question: "))
+        self.assertTrue(q_line.endswith(f"q {MASK}"), q_line[-40:])
         self.pick("--of", of, "--marks", "1:0")
 
     def test_oversize_file_is_dropped_while_normal_file_succeeds(self) -> None:
@@ -172,7 +175,10 @@ class TestPick(unittest.TestCase):
         of2 = re.search(r"--of (\S+)", second)[1]  # type: ignore[index]
         self.assertNotEqual(of1, of2)
         paths1 = [line.strip() for line in first.splitlines() if line.strip().endswith(".txt")]
-        self.assertIn("FAIL", self.pick("--of", of1, "--marks", "bad", code=2))
+        bad_secret = "gh" + "p_" + "z9Y8" * 35  # invented
+        bad_err = self.pick("--of", of1, "--marks", bad_secret, code=2)
+        self.assertIn("position 1", bad_err)
+        self.assertNotIn("z9Y8", bad_err)
         self.assertIn("FAIL", self.pick("--of", of1, "--marks", "99:3", code=2))
         self.assertIn("FAIL", self.pick("--of", of1, "--marks", "9" * 5000 + ":2", code=2))
         self.assertTrue(all(Path(p).exists() for p in paths1))

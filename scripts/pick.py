@@ -89,14 +89,14 @@ def _marked(ctx: KBContext, reading: str, said: list[str]) -> int:
         return 2
     max_digits = max(1, len(str(len(files))))
     marks: dict[int, int] = {}
-    for word in tokens:
+    for pos, word in enumerate(tokens, 1):
         n_str, sep, m_str = word.partition(":")
         if sep != ":" or not (1 <= len(n_str) <= max_digits) or not n_str.isascii() or not n_str.isdecimal() or m_str not in ("0", "1", "2", "3"):
-            print(f"FAIL pick invalid mark entry: {one_line(word)[:120]}", file=sys.stderr)
+            print(f"FAIL pick invalid mark at position {pos} (expected N:0..3 for 1..{len(files)})", file=sys.stderr)
             return 2
         idx, score = int(n_str), int(m_str)
         if not (0 < idx <= len(files)):
-            print(f"FAIL pick invalid mark entry: {one_line(word)[:120]}", file=sys.stderr)
+            print(f"FAIL pick invalid mark at position {pos} (expected N:0..3 for 1..{len(files)})", file=sys.stderr)
             return 2
         if idx in marks and marks[idx] != score:
             print(f"FAIL pick conflicting marks for file {idx}", file=sys.stderr)
@@ -140,8 +140,8 @@ def _selected(view: CheckedView, ctx: KBContext, sqls: list[str]) -> tuple[list[
 def _packets(ctx: KBContext, question: str, files: list[File], found: dict[File, list[dict]]) -> tuple[list[str], list[str]]:
     """(texts for the readers, the file behind each number); files that nobody may read are said and left out."""
     _, sources, by_kind, personal = originals(ctx)
-    masked_q = mask_personal(mask_output(question), ctx.cfg.personal.patterns, MASK)
-    q_text = mask_output(one_line(masked_q)[:_MAX_QUESTION_CHARS])
+    masked_q = mask_personal(mask_values(mask_output(question), words=True), ctx.cfg.personal.patterns, MASK)
+    q_text = mask_values(mask_output(one_line(masked_q)[:_MAX_QUESTION_CHARS]), words=True)
     ask = ASK.format(question=q_text)
     budget = max(1, _PART - len(ask.encode("utf-8")) - 32)
     texts: list[list[str]] = [[]]
