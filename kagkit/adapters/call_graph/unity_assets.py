@@ -29,8 +29,8 @@ _GUID = re.compile(r"^guid:\s*([0-9a-f]{32})\s*$", re.I | re.M)
 _REFERENCE = re.compile(r"\b(?:GUID:|guid\W{1,4})([0-9a-f]{32})\b", re.I)
 
 
-def pack_unity(path: str, projection: str) -> str:
-    facts = extract_unity_file(path, projection)
+def pack_unity(path: str, projection: str, *, truncated: bool = False) -> str:
+    facts = extract_unity_file(path, projection, truncated=truncated)
     return projection + PACKED + json.dumps(asdict(facts) if facts else None, separators=(",", ":"))
 
 
@@ -45,6 +45,7 @@ def _unpack(path: str, raw: str) -> tuple[str, UnityFileMap | None]:
                 tuple(UnityScriptLink(**item) for item in facts["scripts"]),
                 tuple(UnityEventCall(**item) for item in facts["events"]),
                 tuple(UnityAssetRef(**item) for item in facts["refs"]),
+                tuple(facts.get("unread", ())),
             )
     except (ValueError, TypeError, KeyError):
         return projection, extract_unity_file(path, projection)
@@ -111,47 +112,54 @@ def _walk_entry(
             _walk_entry(member, path, file_id, scripts, events, refs, field_name=field_name, scripted=scripted)
 
 
-def extract_unity_file(path: str, text: str) -> UnityFileMap | None:
+def extract_unity_file(path: str, text: str, *, truncated: bool = False) -> UnityFileMap | None:
     """Parse each serialized object independently and preserve its file ID and line."""
     if not is_unity_text_yaml(text) and not path.endswith(".meta"):
         return None
     scripts: list[UnityScriptLink] = []
     events: list[UnityEventCall] = []
     refs: list[UnityAssetRef] = []
+    unread = []
     cuts = [m.start() for m in re.finditer(r"^--- !u!", text, re.M)]
     if not cuts:
         cuts = [0]
     before = text.count("\n", 0, cuts[0])
     for start, end in zip(cuts, [*cuts[1:], len(text)]):
         chunk = text[start:end]
+        if truncated and end == len(text):
+            unread.append(before + 1)
+            break
         normalized, headers = strip_unity_headers(chunk)
         try:
             docs = parse_yaml(normalized)
         except (YamlUnread, RecursionError):
+            unread.append(before + 1)
             docs = []
         for doc in docs:
             header = headers[0] if headers else None
             file_id = header.file_id if header else ""
             scripted = header is None or header.class_id in {"", "114", "2089858483"}
-            _read_object(doc, path, file_id, before, scripts, events, refs, scripted=scripted)
+            if not _read_object(doc, path, file_id, before, scripts, events, refs, scripted=scripted):
+                unread.append(before + 1)
         before += chunk.count("\n")
-    return UnityFileMap(tuple(scripts), tuple(events), tuple(refs))
+    return UnityFileMap(tuple(scripts), tuple(events), tuple(refs), tuple(dict.fromkeys(unread)))
 
 
 def _read_object(
     doc: Entry, path: str, file_id: str, before: int, scripts: list[UnityScriptLink],
     events: list[UnityEventCall], refs: list[UnityAssetRef], *, scripted: bool,
-) -> None:
+) -> bool:
     local_scripts: list[UnityScriptLink] = []
     local_events: list[UnityEventCall] = []
     local_refs: list[UnityAssetRef] = []
     try:
         _walk_entry(doc, path, file_id, local_scripts, local_events, local_refs, in_root=True, scripted=scripted)
     except RecursionError:
-        return
+        return False
     scripts.extend(UnityScriptLink(x.file, x.line + before, x.guid, x.file_id) for x in local_scripts)
     events.extend(UnityEventCall(x.file, x.line + before, x.target_file_id, x.method_name) for x in local_events)
     refs.extend(UnityAssetRef(x.file, x.line + before, x.guid, x.field_name) for x in local_refs)
+    return True
 
 
 def _asset_imports(
@@ -190,6 +198,7 @@ def unity_diagnostics(repo: str, files: Mapping[str, str], inventory: Collection
             continue
         content, facts = _unpack(path, raw)
         if facts is not None:
+            notices.extend(Unread(repo, path, "U04_quality_floor", (line, line)) for line in facts.unread)
             references = [(item.guid, item.line) for item in facts.refs]
             references.extend((script.guid, script.line) for script in facts.scripts)
         else:
@@ -198,7 +207,8 @@ def unity_diagnostics(repo: str, files: Mapping[str, str], inventory: Collection
         for guid, line in sorted(set(references)):
             if guid not in known:
                 notices.append(Unread(repo, path, "U02_broken_guid", (line, line)))
-        if path.endswith(".meta") and not _GUID.search(content) and not content.startswith("Unity asset pointer"):
+        if (path.endswith(".meta") and not _GUID.search(content) and not content.startswith("Unity asset pointer")
+                and not (facts and facts.unread)):
             unparsed.append(path)
     if unparsed:
         notices.append(Unread(repo, min(unparsed), "U04_quality_floor", (1, 1)))

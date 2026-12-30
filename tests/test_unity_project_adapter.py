@@ -1,24 +1,32 @@
 """Unity projects through the file loader, C# reader, and pinned evidence adapter."""
 
 import io
+import hashlib
 import struct
 from contextlib import nullcontext
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase
 from unittest.mock import Mock
+from unittest.mock import patch
 
 from kagkit.adapters.cache.unity_asset_cache import UnityAssetCache
 from kagkit.adapters.call_graph.csharp_calls import CSharpCallReader
 from kagkit.adapters.call_graph.unity_map import unity_blob, unity_excerpt, unity_key
 from kagkit.adapters.evidence.code_adapter import CodeEvidenceAdapter
+from kagkit.adapters.route_map.commit_tree import CommitSourceTree
 from kagkit.adapters.route_map.source_tree import LocalSourceTree
 from kagkit.adapters.vcs.git_vcs import GitVersionControl
-from kagkit.domain.model import DriftStatus, Locator, Source
+from kagkit.domain.model import Anchor, DriftStatus, Locator, Source
 from kagkit.domain.source_date import CHANGED_SINCE, unknown
 from kagkit.domain.unity_project import BINARY_NOTICE
+from tests.test_unity_map import _git
 
 GUID = "1258a9f3d421ef67015510967ede183c"
+
+
+def project(path: str, data: bytes) -> str:
+    return unity_blob(path, io.BytesIO(data), lambda: len(data))
 
 
 def scene(version: int, endian: str, guid: str = GUID, *, type_tree: bool = False) -> bytes:
@@ -55,10 +63,116 @@ class UnityProjectTest(TestCase):
         for version in (15, 16, 17, 19, 21, 22, 23):
             for order in ("big", "little"):
                 with self.subTest(version=version, order=order):
-                    text = unity_blob("Assets/Level.unity", io.BytesIO(scene(version, order, type_tree=True)))
+                    text = project("Assets/Level.unity", scene(version, order, type_tree=True))
                     self.assertIn(GUID, unity_excerpt(text, 1, 8))
-        self.assertEqual(unity_blob("Assets/Bad.unity", io.BytesIO(b"UnityFS\0unreadable")), BINARY_NOTICE)
-        self.assertEqual(unity_blob("Assets/Short.unity", io.BytesIO(scene(22, "little")[:-4])), BINARY_NOTICE)
+        self.assertEqual(project("Assets/Bad.unity", b"UnityFS\0unreadable"), BINARY_NOTICE)
+        valid = scene(22, "little")
+        inflated = bytearray(valid)
+        struct.pack_into(">QQ", inflated, 24, len(valid) + 4096, len(valid) + 4096)
+        self.assertEqual(project("Assets/Inflated.unity", bytes(inflated)), BINARY_NOTICE)
+        self.assertEqual(project("Assets/Short.unity", valid[:-4]), BINARY_NOTICE)
+        truncated = bytearray(valid[:-4])
+        struct.pack_into(">IQQ", truncated, 20, len(truncated) - 48, len(truncated), len(truncated))
+        self.assertEqual(project("Assets/Short.unity", bytes(truncated)), BINARY_NOTICE)
+
+    def test_unread_yaml_keeps_sibling_documents_and_original_lines(self):
+        path = "Assets/Mixed.asset"
+        ref = f"  m_Target: {{fileID: 1, guid: {GUID}, type: 3}}\n"
+        first = "%YAML 1.1\n--- !u!114 &1\nMonoBehaviour:\n" + ref
+        broken = "--- !u!114 &2\nMonoBehaviour:\n  m_Broken: [1, 2\n"
+        last = "--- !u!114 &3\nMonoBehaviour:\n" + ref
+        target = "Assets/Target.prefab"
+        with TemporaryDirectory() as root:
+            base = Path(root)
+            (base / "Assets").mkdir()
+            (base / "ProjectSettings").mkdir()
+            (base / "ProjectSettings/ProjectVersion.txt").write_text("m_EditorVersion: 6000.0.32f1\n")
+            (base / path).write_text(first + broken + last)
+            (base / (path + ".meta")).write_text("guid: " + "a" * 32 + "\n")
+            (base / (target + ".meta")).write_text(f"guid: {GUID}\n")
+            (base / target).write_text("%YAML 1.1\n--- !u!1 &1\nGameObject: {}\n")
+            reader = CSharpCallReader()
+            loaded = LocalSourceTree().load("game", root, (reader,))
+            self.assertEqual([(item.reason, item.span) for item in loaded.unread if item.file == path],
+                             [("U04_quality_floor", (5, 5))])
+            fact = next(item for item in reader.read("game", loaded.files) if item.path == path)
+            self.assertEqual([(item.line, item.target) for item in fact.refs], [(4, (target, "")), (10, (target, ""))])
+
+            with patch("kagkit.adapters.call_graph.unity_map._PROJECTION_LIMIT", len(first + broken) + 20):
+                loaded = LocalSourceTree().load("game", root, (reader,))
+            self.assertEqual([(item.reason, item.span) for item in loaded.unread if item.file == path],
+                             [("U04_quality_floor", (5, 5)), ("U04_quality_floor", (8, 8))])
+
+    def test_symlink_markers_do_not_enable_local_or_committed_unity(self):
+        with TemporaryDirectory() as root:
+            base = Path(root)
+            (base / "Assets").mkdir()
+            (base / "ProjectSettings").mkdir()
+            image = "Assets/Logo.png"
+            (base / image).write_bytes(b"PNG")
+            (base / "Assets/Sample.cs").write_text("class Sample {}\n")
+            (base / "README").write_text("sample\n")
+            marker = base / "ProjectSettings/ProjectVersion.txt"
+            meta = base / "Assets/Sample.cs.meta"
+            try:
+                marker.symlink_to("../README")
+                meta.symlink_to("../README")
+            except OSError:
+                self.skipTest("symlinks unavailable")
+            _git(base, "init", "-b", "main")
+            vcs = GitVersionControl()
+            source = Source("game", "code", root, "main")
+            reader = (CSharpCallReader(),)
+            for case in ("links", "marker", "pair"):
+                with self.subTest(case=case):
+                    if case == "marker":
+                        marker.unlink()
+                        marker.write_text("m_EditorVersion: 6000.0.32f1\n")
+                    if case == "pair":
+                        marker.unlink()
+                        meta.unlink()
+                        meta.write_text(f"guid: {GUID}\n")
+                    _git(base, "add", "-A")
+                    _git(base, "commit", "-m", case)
+                    commit = vcs.head(source)
+                    local = LocalSourceTree().load("game", root, reader)
+                    pinned = CommitSourceTree(vcs, {"game": (source, commit)}).load("game", root, reader)
+                    self.assertEqual(image in local.files, case != "links")
+                    self.assertEqual(image in pinned.files, case != "links")
+
+    def test_code_asset_text_anchor_survives_project_detection(self):
+        with TemporaryDirectory() as root:
+            base = Path(root)
+            (base / "Assets").mkdir()
+            (base / "ProjectSettings").mkdir()
+            path = "Assets/Fixture.asset"
+            block = "  typelessdata: 1234"
+            original = "%YAML 1.1\n--- !u!114 &1\nMonoBehaviour:\n" + block + "\n"
+            (base / path).write_text(original)
+            _git(base, "init", "-b", "main")
+            _git(base, "add", ".")
+            _git(base, "commit", "-m", "text")
+            adapter = CodeEvidenceAdapter()
+            source = Source("game", "code", root, "main")
+            loc = Locator("code", {"path": path, "line": 4})
+            text_anchor = adapter.anchor(source, loc)
+            self.assertEqual(adapter.read_full(source, loc, text_anchor), (original, block))
+            self.assertEqual(adapter.read_full(source, loc, Anchor("code", {})), (original, block))
+            self.assertEqual(adapter.text_then(source, loc, text_anchor)[0], block)
+            self.assertEqual(text_anchor.data["sha256"], hashlib.sha256(block.encode()).hexdigest())
+
+            (base / "ProjectSettings/ProjectVersion.txt").write_text("m_EditorVersion: 6000.0.32f1\n")
+            _git(base, "add", ".")
+            _git(base, "commit", "-m", "project")
+            projected = adapter.anchor(source, loc)
+            legacy_text = Anchor("code", {**text_anchor.data, "commit": projected.data["commit"]})
+            old_projection = Anchor("code", {key: val for key, val in projected.data.items() if key != "unity_projection"})
+            self.assertTrue(projected.data["unity_projection"])
+            self.assertEqual(adapter.read_full(source, loc, legacy_text), (original, block))
+            self.assertEqual(adapter.text_then(source, loc, legacy_text)[0], block)
+            for anchor in (projected, old_projection):
+                self.assertEqual(adapter.read_full(source, loc, anchor), ("", "  typelessdata: []"))
+                self.assertEqual(adapter.text_then(source, loc, anchor), ("  typelessdata: []", ""))
 
     def test_full_project_inventory_links_and_projection(self):
         files = {
@@ -112,6 +226,7 @@ class UnityProjectTest(TestCase):
         vcs.head.return_value = "original"
         vcs.branch_read.return_value = "main"
         vcs.blob_sha.return_value = "a" * 40
+        vcs.map_blob_size.return_value = len(scene(22, "little"))
         vcs.exists.return_value = True
         vcs.ancestry.return_value = True
         vcs.show.side_effect = AssertionError("binary scene was opened as text")
@@ -141,8 +256,8 @@ class UnityProjectTest(TestCase):
             loaded = LocalSourceTree().load("code", root, (CSharpCallReader(),))
             self.assertEqual(loaded.files, {})
             key = unity_key("Assets/Level.unity", "100644", "a" * 40)
-            projected = unity_blob(key[1], io.BytesIO(scene(22, "little")))
+            projected = project(key[1], scene(22, "little"))
             UnityAssetCache(path / "cache").put(key, projected)
             self.assertEqual(UnityAssetCache(path / "cache").get(key), projected)
         pointer = b"version https://git-lfs.github.com/spec/v1\noid sha256:1111111\nsize 8\n"
-        self.assertIn("Git LFS", unity_blob("Assets/Level.unity", io.BytesIO(pointer)))
+        self.assertIn("Git LFS", project("Assets/Level.unity", pointer))

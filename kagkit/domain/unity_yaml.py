@@ -49,6 +49,7 @@ class UnityFileMap:
     scripts: tuple[UnityScriptLink, ...]
     events: tuple[UnityEventCall, ...]
     refs: tuple[UnityAssetRef, ...]
+    unread: tuple[int, ...] = ()
 
 
 def is_unity_guid(value: str) -> bool:

@@ -23,13 +23,20 @@ def unity_vendor(path: str) -> bool:
     return bool(_VENDOR.intersection(folders[:-1] if not path.endswith("/") else folders))
 
 
+def unity_markers(paths: Collection[str]) -> set[str]:
+    markers = set()
+    for path in paths:
+        if unity_vendor(path):
+            continue
+        if path.split("/")[-2:] == ["ProjectSettings", "ProjectVersion.txt"]:
+            markers.add(path)
+        elif "/Assets/" in f"/{path}" and path.endswith(".cs.meta") and path[:-5] in paths:
+            markers.update((path, path[:-5]))
+    return markers
+
+
 def unity_project(paths: Collection[str]) -> bool:
-    return any(
-        path.split("/")[-2:] == ["ProjectSettings", "ProjectVersion.txt"]
-        or ("/Assets/" in f"/{path}" and path.endswith(".cs.meta")
-            and path[:-5] in paths)
-        for path in paths if not unity_vendor(path)
-    )
+    return bool(unity_markers(paths))
 
 
 def unity_extension(path: str) -> str:
@@ -46,11 +53,3 @@ def unity_language(path: str) -> str | None:
             or len(parts) >= 3 and parts[-3] == "Packages" and parts[-1] == "package.json"):
         return "unity"
     return None
-
-
-def unity_evidence(kind: str, path: str) -> bool:
-    # Legacy code sources can already have map evidence for Assets/ serialization.
-    return unity_language(path) is not None and (
-        kind == "unity" or ("Assets" in path.split("/")[:-1]
-                            and unity_extension(path) in YAML_EXTENSIONS)
-    )

@@ -2,10 +2,9 @@
 
 from __future__ import annotations
 
-import importlib
 import re
 import struct
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from typing import IO
 
 from kagkit.adapters.call_graph.unity_assets import PACKED, pack_unity
@@ -14,6 +13,7 @@ from kagkit.domain.unity_project import BINARY_NOTICE, MAX_METADATA, MEDIA_EXTEN
 
 _LINE_LIMIT = 8192
 _PROJECTION_LIMIT = 4 * 1024 * 1024
+_MAX_EXTERNALS = 16_384
 _HEAVY = re.compile(rb"(?:typelessdata|image data|m_IndexBuffer|m_VertexData):", re.I)
 _CURVES = frozenset({
     b"m_Curve", b"curve", b"m_RotationCurves", b"m_CompressedRotationCurves", b"m_EulerCurves",
@@ -22,7 +22,7 @@ _CURVES = frozenset({
 
 
 def unity_key(path: str, mode: str, blob: str) -> tuple[str, str, str, str]:
-    return "unity-projection-2", path, mode, blob
+    return "unity-projection-3", path, mode, blob
 
 
 def _lines(head: bytes, stream: IO[bytes]) -> Iterator[tuple[bytes, bool]]:
@@ -37,9 +37,10 @@ def _lines(head: bytes, stream: IO[bytes]) -> Iterator[tuple[bytes, bool]]:
             head = stream.readline(_LINE_LIMIT + 1)
 
 
-def _projection(head: bytes, stream: IO[bytes], *, animation: bool) -> str:
+def _projection(head: bytes, stream: IO[bytes], *, animation: bool) -> tuple[str, bool]:
     parts = bytearray()
     skipped: int | None = None
+    truncated = False
     for line, long in _lines(head, stream):
         body = line.lstrip()
         indent = len(line) - len(body)
@@ -53,22 +54,26 @@ def _projection(head: bytes, stream: IO[bytes], *, animation: bool) -> str:
             key = match.group()[:-1] if match else body.partition(b":")[0]
             skipped = indent
             line = b" " * indent + key + b": []\n"
-        parts.extend(line)
-        if len(parts) > _PROJECTION_LIMIT:
+        if len(parts) + len(line) > _PROJECTION_LIMIT:
+            truncated = True
             break
-    return parts.decode("utf-8-sig", "replace").replace("\r\n", "\n").replace("\r", "\n")
+        parts.extend(line)
+    text = parts.decode("utf-8-sig", "replace").replace("\r\n", "\n").replace("\r", "\n")
+    return text, truncated
 
 
-def _serialized_header(head: bytes, stream: IO[bytes]) -> tuple[int, int, int, int, str]:
+def _serialized_header(head: bytes, stream: IO[bytes], actual_size: int) -> tuple[int, int, int, str]:
     size, full_size, version, data_at = struct.unpack_from(">4I", head)
+    if not 15 <= version <= 23:
+        raise ValueError("unsupported SerializedFile version")
     offset = 20
     if version >= 22:
         size, full_size, data_at, _ = struct.unpack(">IQQQ", stream.read(28))
         offset += 28
-    if not (15 <= version <= 100 and 0 < size <= MAX_METADATA and head[16] in (0, 1)
-            and offset + size <= data_at <= full_size):
+    if not (0 < size <= MAX_METADATA and head[16] in (0, 1)
+            and offset + size <= data_at <= full_size == actual_size):
         raise ValueError("invalid SerializedFile header")
-    return size, version, offset, data_at, ">" if head[16] else "<"
+    return size, version, offset, ">" if head[16] else "<"
 
 
 class _Metadata:
@@ -101,9 +106,10 @@ class _Metadata:
     def align(self) -> None:
         self.skip(-(self.at + self.offset) % 4)
 
-    def string(self) -> bytes:
+    def string(self, limit: int | None = None) -> bytes:
         start = self.at
-        self.at = self.data.index(b"\0", start) + 1
+        stop = len(self.data) if limit is None else start + limit + 1
+        self.at = self.data.index(b"\0", start, stop) + 1
         return self.data[start:self.at - 1]
 
 
@@ -126,15 +132,15 @@ def _serialized_type(meta: _Metadata, version: int, tree: bool) -> None:
         meta.skip(meta.count() * 4)
 
 
-def serialized_externals(head: bytes, stream: IO[bytes]) -> tuple[tuple[str, str], ...] | None:
+def serialized_externals(head: bytes, stream: IO[bytes], actual_size: int) -> tuple[tuple[str, str], ...] | None:
     """Read only metadata. A valid table may contain zero external references."""
     try:
-        size, version, offset, _, order = _serialized_header(head, stream)
+        size, version, offset, order = _serialized_header(head, stream, actual_size)
         data = stream.read(size)
         if len(data) != size:
             return None
         meta = _Metadata(data, offset, order)
-        if re.fullmatch(rb"[0-9][ -~]{0,63}", meta.string()) is None:
+        if re.fullmatch(rb"[0-9][ -~]{0,63}", meta.string(64)) is None:
             return None
         meta.skip(4)
         tree = bool(meta.number("B"))
@@ -148,39 +154,30 @@ def serialized_externals(head: bytes, stream: IO[bytes]) -> tuple[tuple[str, str
             meta.skip(4)
             meta.align()
             meta.skip(8)
-        externals = []
-        for _ in range(meta.count()):
-            meta.string()
-            guid = meta.take(16).hex()
-            meta.skip(4)
-            externals.append((guid, meta.string().decode("utf-8", "replace")))
-        return tuple(externals)
+        return _external_table(meta)
     except (struct.error, ValueError, IndexError):
         return None
 
 
-def _optional_externals(head: bytes, stream: IO[bytes]) -> tuple[tuple[str, str], ...] | None:
-    if not head.startswith((b"UnityFS\0", b"UnityRaw\0", b"UnityWeb\0")):
+def _external_table(meta: _Metadata) -> tuple[tuple[str, str], ...] | None:
+    count = meta.count()
+    if count > min(_MAX_EXTERNALS, (len(meta.data) - meta.at) // 22):
         return None
-    try:
-        unity = importlib.import_module("UnityPy")
-        rest = stream.read(_PROJECTION_LIMIT + 1)
-        if len(rest) > _PROJECTION_LIMIT:
-            return None
-        externals = []
-        unity_env = unity.load(head + rest)
-        for asset in unity_env.assets:
-            for ext in asset.externals:
-                if isinstance(ext.guid, bytes) and len(ext.guid) == 16:
-                    externals.append((ext.guid.hex(), str(ext.path)))
-        return tuple(externals) if unity_env.assets else None
-    except Exception:
-        return None
+    externals = []
+    budget = _PROJECTION_LIMIT
+    for _ in range(count):
+        meta.string(budget // 4)
+        guid = meta.take(16).hex()
+        meta.skip(4)
+        path = meta.string(budget // 4)
+        budget -= 4 * len(path)
+        externals.append((guid, path.decode("utf-8", "replace")))
+    return tuple(externals)
 
 
-def _binary(path: str, head: bytes, stream: IO[bytes]) -> str:
-    bundle = head.startswith((b"UnityFS\0", b"UnityRaw\0", b"UnityWeb\0"))
-    externals = _optional_externals(head, stream) if bundle else serialized_externals(head, stream)
+def _binary(path: str, head: bytes, stream: IO[bytes], size: Callable[[], int]) -> str:
+    # Compressed bundles require a decoder that caps memory before expansion.
+    externals = serialized_externals(head, stream, size()) if not head.startswith(b"Unity") else None
     if externals is None:
         return BINARY_NOTICE if path.lower().endswith(".unity") else "Unity binary asset"
     lines = ["%YAML 1.1", "--- !u!0 &0", "SerializedFile:"]
@@ -191,7 +188,7 @@ def _binary(path: str, head: bytes, stream: IO[bytes]) -> str:
     return pack_unity(path, "\n".join(lines))
 
 
-def unity_blob(path: str, stream: IO[bytes]) -> str:
+def unity_blob(path: str, stream: IO[bytes], size: Callable[[], int]) -> str:
     ext = unity_extension(path)
     head = stream.read(20)
     if head.startswith(b"version https://git") or head.startswith(b"../") or b"annex" in head:
@@ -203,12 +200,12 @@ def unity_blob(path: str, stream: IO[bytes]) -> str:
         return f"Unity media {ext[1:]} header {signature}"
     if ext in YAML_EXTENSIONS:
         if head.lstrip(b"\xef\xbb\xbf \r\n").startswith((b"%YAML", b"--- !u!")):
-            text = _projection(head, stream, animation=ext == ".anim")
-            return pack_unity(path, text)
+            text, truncated = _projection(head, stream, animation=ext == ".anim")
+            return pack_unity(path, text, truncated=truncated)
         if ext != ".asset" or b"\0" in head or head.startswith(b"Unity"):
-            return _binary(path, head, stream)
-    text = _projection(head, stream, animation=False)
-    return pack_unity(path, text) if ext == ".meta" else text
+            return _binary(path, head, stream, size)
+    text, truncated = _projection(head, stream, animation=False)
+    return pack_unity(path, text, truncated=truncated) if ext == ".meta" else text
 
 
 def unity_excerpt(raw: str, line: int, line_end: int) -> str:

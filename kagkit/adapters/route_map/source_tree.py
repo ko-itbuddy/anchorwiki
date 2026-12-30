@@ -119,7 +119,7 @@ class LocalSourceTree:
                 candidates[rel] = pointer
         indexed = wally_roots(inventory)
         roblox = has_project_marker(candidates)
-        unity = unity_project(candidates.keys())
+        unity = unity_project({path for path, pointer in candidates.items() if pointer is None})
         for rel, pointer in candidates.items():
             language, reason = skip_reason(rel, readers, roblox=roblox, unity=unity)
             if reason:
@@ -169,7 +169,7 @@ class LocalSourceTree:
 
     def _unity_local(self, path: Path, name: str, pointer: bytes | None) -> tuple[str, str]:
         if pointer is not None:
-            return unity_blob(name, io.BytesIO(pointer)), ""
+            return unity_blob(name, io.BytesIO(pointer), lambda: len(pointer)), ""
         if is_link(path):
             return "", "symlink"
         with path.open("rb") as stream:
@@ -178,7 +178,7 @@ class LocalSourceTree:
             key = unity_key(name, "local", stamp)
             if self.unity_cache is not None and (cached := self.unity_cache.get(key)) is not None:
                 return cached, ""
-            text = unity_blob(name, stream)
+            text = unity_blob(name, stream, lambda: info.st_size)
             if self.unity_cache is not None and os.fstat(stream.fileno()) == info:
                 self.unity_cache.put(key, text)
             return text, ""

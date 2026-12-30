@@ -3,10 +3,61 @@
 from unittest import TestCase
 
 from kagkit.adapters.route_map.server_templates import ServerTemplateCallReader, ServerTemplateReader, template_unread_counts
+from kagkit.application.map_uc import RouteMap
 from kagkit.domain.route_map import MapConfig, show_path
+from scripts.map import as_data, as_text
 
 
 class ServerTemplateMapTest(TestCase):
+    def test_attributes_consume_quoted_values_before_reading_links(self):
+        files = {"views/cart.html": """<a title="Try th:href='@{/fake}'"
+          data-example='th:href="@{/also-fake}"' th:href="@{/real}">cart</a>"""}
+        read = ServerTemplateReader().read("shop", files, MapConfig())
+        self.assertEqual([show_path(call.path) for call in read.calls], ["/real"])
+        self.assertEqual(read.gaps, [])
+
+    def test_jsp_context_path_in_url_attributes(self):
+        files = {"views/cart.jsp": """<c:url value="${pageContext.request.contextPath}/basket" />
+<a href="${pageContext.request.contextPath}/basket">basket</a>
+<form method="post" action="${request.contextPath}/checkout"></form>
+<img src="${request.contextPath}/api/thumbnail">
+<a href="${unknown}/basket">unknown</a>"""}
+        read = ServerTemplateReader().read("shop", files, MapConfig())
+        self.assertEqual([(call.verb, show_path(call.path), call.line) for call in read.calls],
+                         [("GET", "/basket", 1), ("GET", "/basket", 2), ("POST", "/checkout", 3),
+                          ("GET", "/api/thumbnail", 4)])
+        self.assertEqual([gap.line for gap in read.gaps], [5])
+
+    def test_unread_counts_match_for_same_line_and_separate_lines(self):
+        reader = ServerTemplateReader()
+        read = RouteMap()
+        broken = '<a th:href="@{/broken"></a>'
+        for repo, separator in (("same", ""), ("separate", "\n")):
+            files = {"views/cart.html": separator.join((broken, broken, '<a th:href="@{/after}"></a>'))}
+            found = reader.read(repo, files, MapConfig())
+            self.assertEqual([show_path(call.path) for call in found.calls], ["/after"])
+            read.gaps.extend(found.gaps)
+        for repo in ("same", "separate"):
+            self.assertIn(f"{repo}: server template links not read: 2", as_text(read, {}))
+        self.assertEqual(as_data(read, {})["coverage"]["server_template_links_not_read"],  # type: ignore[index]
+                         {"same": 2, "separate": 2})
+
+    def test_unclosed_input_recovers_at_the_next_tag_or_route(self):
+        for size in (1000, 4000):
+            with self.subTest(size=size):
+                files = {
+                    "views/cart.html": ('<a th:href="' + "@{" * size + '"></a>\n'
+                                       + '<script>@{/broken\n' * size
+                                       + '<a title="unclosed\n' * size
+                                       + '<a th:href="@{/after}"></a>'),
+                    "routes/web.php": "Route::get('/bad', Handler::class)\n" * size
+                                      + "Route::get('/named', Handler::class)->name('cart');",
+                    "views/cart.blade.php": '<a href="{{ route(\'cart\') }}"></a>',
+                }
+                read = ServerTemplateReader().read("shop", files, MapConfig())
+                self.assertEqual([show_path(call.path) for call in read.calls], ["/named", "/after"])
+                self.assertEqual(template_unread_counts(read.gaps), {"shop": size * 2})
+
     def test_thymeleaf_requests_ignore_static_files_and_recover_per_tag(self):
         files = {
             "views/cart.html": """<form method="post" th:action="@{/orders/{id}(id=${o.id},confirm=${flag})}"></form>

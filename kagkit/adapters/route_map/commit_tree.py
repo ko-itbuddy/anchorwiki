@@ -18,7 +18,6 @@ from kagkit.domain.model import Source
 from kagkit.domain.roblox_project import ROBLOX_KINDS, annex_pointer, project_file, vendor_script, wally_roots
 from kagkit.domain.route_map import Unread
 from kagkit.domain.table_named import runs
-from kagkit.domain.unity_project import unity_project
 from kagkit.ports.route_map import SourceFiles, Wants
 
 
@@ -57,7 +56,7 @@ class CommitSourceTree:
         paths = set(self.vcs.list_files(src, sha))
         indexed = wally_roots(paths)
         roblox = src.kind in ROBLOX_KINDS or has_project_marker(paths)
-        unity = src.kind == "unity" or unity_project(paths)
+        unity = src.kind == "unity" or self.vcs.is_unity_project(src, sha, paths)
         for name in sorted(paths):
             language, reason = skip_reason(name, readers, roblox=roblox, unity=unity)
             if reason:
@@ -121,7 +120,10 @@ class CommitSourceTree:
                     if not annex_pointer(target):
                         return "", "symlink"
                     stream = io.BytesIO(target)
-                text = unity_blob(name, stream) if unity else project_blob(name, stream)
+                if unity:
+                    text = unity_blob(name, stream, lambda: self.vcs.map_blob_size(src, blob))
+                else:
+                    text = project_blob(name, stream)
         except (OSError, RuntimeError, ValueError):
             return "", "unreadable_file"
         if cache is not None:
