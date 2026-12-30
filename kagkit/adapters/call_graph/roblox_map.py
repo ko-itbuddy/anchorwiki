@@ -4,11 +4,11 @@ from __future__ import annotations
 
 import json
 import posixpath
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
-from kagkit.adapters.call_graph.luau_calls import LUAU_ENDINGS, Chain, Parsed, Site, module_name
+from kagkit.adapters.call_graph.luau_calls import LUAU_ENDINGS, Chain, Parsed, Site, module_name, required_module
 from kagkit.domain.code_facts import RefFact, SymbolFact
 
 _MAX_JSON = 1_000_000
@@ -127,7 +127,7 @@ class _Tree:
         return node
 
 
-def _trees(files: Mapping[str, str]) -> Iterator[_Node]:
+def _trees(files: Mapping[str, str]) -> Iterator[tuple[str, _Node]]:
     reader = _Tree(files)
     names = sorted(name for name in files if posixpath.basename(name) in {PROJECT, SOURCEMAP})
     for folder in sorted({posixpath.dirname(name) for name in names})[:64]:
@@ -136,10 +136,10 @@ def _trees(files: Mapping[str, str]) -> Iterator[_Node]:
         tree = project.get("tree")
         try:
             if sourcemap:
-                yield reader.sourcemap(sourcemap, folder)
+                yield folder, reader.sourcemap(sourcemap, folder)
             elif isinstance(tree, dict):
                 name = project.get("name")
-                yield reader.project(tree, folder, name if isinstance(name, str) else "game")
+                yield folder, reader.project(tree, folder, name if isinstance(name, str) else "game")
         except ValueError:
             continue
 
@@ -153,10 +153,11 @@ def _nodes(node: _Node, path: Chain = ()) -> Iterator[tuple[Chain, _Node]]:
 def workspace_sourcemap(files: Mapping[str, str]) -> str:
     """Build a source-only Rojo sourcemap for the copied files, with workspace-relative paths."""
     trees = _trees(files)
-    root = next(trees, None)
-    if root is None:
+    first = next(trees, None)
+    if first is None:
         return ""
-    for other in trees:
+    _, root = first
+    for _, other in trees:
         for name, child in other.children.items():
             root.children.setdefault(name, child)
     for _, node in _nodes(root):
@@ -165,18 +166,34 @@ def workspace_sourcemap(files: Mapping[str, str]) -> str:
     return json.dumps(root.as_json())
 
 
+_SERVICES = frozenset({
+    "ReplicatedStorage", "ReplicatedFirst", "ServerScriptService", "ServerStorage", "StarterGui",
+    "StarterPack", "StarterPlayer", "Workspace", "Players", "Lighting", "SoundService",
+    "Teams", "TextChatService", "DataStoreService", "MarketplaceService", "CollectionService",
+})
+
+
+@dataclass(frozen=True)
+class _Instance:
+    scope: Chain
+    path: Chain
+    kind: str = ""
+    file: str = ""
+
+
 class Modules:
     def __init__(self, files: Mapping[str, str]) -> None:
         self.files = {p for p in files if p.lower().endswith(LUAU_ENDINGS)}
-        self.trees: list[dict[Chain, str]] = []
+        self.trees: list[dict[Chain, _Node]] = []
+        self.folders: list[str] = []
         self.instances: dict[str, list[tuple[int, Chain]]] = {}
-        for index, root in enumerate(_trees(files)):
-            instances: dict[Chain, str] = {}
-            for chain, node in _nodes(root):
-                if node.file in self.files:
-                    instances[chain] = node.file
-                    self.instances.setdefault(node.file, []).append((index, chain))
+        for index, (folder, root) in enumerate(_trees(files)):
+            instances = dict(_nodes(root))
             self.trees.append(instances)
+            self.folders.append(folder)
+            for chain, node in instances.items():
+                if node.file in self.files:
+                    self.instances.setdefault(node.file, []).append((index, chain))
 
     def _relative(self, file: str, name: str) -> str:
         if not name.startswith(("./", "../")) or not (path := _inside(posixpath.dirname(file), name)):
@@ -189,27 +206,54 @@ class Modules:
     def resolve(self, file: str, chain: Chain) -> str:
         if len(chain) == 2 and chain[0] == "@string":
             return self._relative(file, chain[1])
-        if len(chain) < 2:
-            return ""
+        target = self.instance(file, chain)
+        return target.file if target and target.file in self.files else ""
+
+    def _origins(self, file: str, root: str) -> list[tuple[int, Chain]]:
+        if root == "@script":
+            return self.instances.get(file, [])
+        relevant = {index for index, _ in self.instances.get(file, ())}
+        if not relevant:
+            enclosing = [(len(folder), i) for i, folder in enumerate(self.folders)
+                         if not folder or file.startswith(folder + "/")]
+            if enclosing:
+                relevant.add(max(enclosing)[1])
+            elif len(self.trees) == 1:
+                relevant.add(0)
+        return [(i, ()) for i in sorted(relevant)] or [(-1, ())]
+
+    def instance(self, file: str, chain: Chain) -> _Instance | None:
+        if not chain or chain[0] not in {"@script", "@game"}:
+            return None
         root, *tail = chain
-        if root == "script":
-            origins = self.instances.get(file, ())
-        elif root == "game":
-            relevant = {index for index, _ in self.instances.get(file, ())}
-            origins = [(i, ()) for i in relevant or range(len(self.trees))]
+        hits = set()
+        for index, origin in self._origins(file, root):
+            path = _instance_path(origin, tail)
+            if not path:
+                continue
+            node = self.trees[index].get(path) if index >= 0 else None
+            if node is None and (root == "@script" or path[0] not in _SERVICES):
+                continue
+            kind = node.kind if node else ""
+            if len(path) == 1 and path[0] in _SERVICES and kind in {"", "Folder"}:
+                kind = path[0]
+            scope = ("@file", file) if index < 0 and self.trees else ("@tree", str(index))
+            hits.add(_Instance(scope, path, kind, node.file if node else ""))
+        return next(iter(hits)) if len(hits) == 1 else None
+
+
+def _instance_path(origin: Chain, tail: list[str]) -> Chain:
+    path = list(origin)
+    for part in tail:
+        if part.startswith("@parameter:"):
+            return ()
+        if part == "Parent":
+            if not path:
+                return ()
+            path.pop()
         else:
-            return ""
-        matches = set()
-        for index, origin in origins:
-            path = list(origin)
-            for part in tail:
-                if part == "Parent" and path:
-                    path.pop()
-                elif part != "Parent":
-                    path.append(part)
-            if target := self.trees[index].get(tuple(path)):
-                matches.add(target)
-        return next(iter(matches)) if len(matches) == 1 else ""
+            path.append(part.removeprefix("@child:"))
+    return tuple(path)
 
 
 _REMOTES = {
@@ -220,6 +264,11 @@ _REMOTES = {
     "OnClientInvoke": ("RemoteFunction", True),
 }
 _COLLECTION = {"AddTag", "RemoveTag", "GetTagged", "HasTag", "GetInstanceAddedSignal", "GetInstanceRemovedSignal"}
+_FACTORIES = {
+    "event": ("NetCore", "RemoteEvent"), "func": ("NetCore", "RemoteFunction"),
+    "newStore": ("ProfileCore", "DataStore"),
+}
+RobloxDeclaration = Callable[[str, Site, str], str]
 
 
 @dataclass(frozen=True)
@@ -236,41 +285,132 @@ class _Use:
         return self.site.name.row + 1
 
 
+class _Provenance:
+    def __init__(self, parsed: Mapping[str, Parsed], modules: Modules, declaration: RobloxDeclaration) -> None:
+        self.parsed = parsed
+        self.modules = modules
+        self.declaration = declaration
+
+    def factory(self, file: str, receiver: Chain, method: str, key: str, depth: int = 0) -> tuple[str, str] | None:
+        module, suffix = required_module(receiver)
+        if suffix or not module or method not in _FACTORIES or depth >= _MAX_PATH:
+            return None
+        target = self.modules.resolve(file, module)
+        owner, kind = _FACTORIES[method]
+        if target not in self.parsed or module_name(target) != owner:
+            return None
+        exported = self.parsed[target].exported
+        qualname = ".".join((*exported, method))
+        returns = self.parsed[target].returns.get(qualname, ())
+        marker = "@parameter:" + qualname
+        for value in returns:
+            resolved = tuple("@child:" + key if part == marker else part for part in value)
+            instance = self.receiver(target, resolved, depth + 1)
+            if instance is None or instance.kind not in ({"", kind} if kind != "DataStore" else {kind}):
+                return None
+        return (target, kind) if returns else None
+
+    def receiver(self, file: str, chain: Chain, depth: int = 0) -> _Instance | None:
+        if not chain or depth >= _MAX_PATH or len(chain) > _MAX_PATH:
+            return None
+        code = self.parsed[file]
+        if chain[0] == "@require":
+            module, suffix = required_module(chain)
+            target = self.modules.resolve(file, module)
+            if target in self.parsed and (export := self.parsed[target].export_value):
+                return self.receiver(target, (*export, *suffix), depth + 1)
+            return None
+        if chain[0] == "@factory":
+            _, method, key, *owner = chain
+            if factory := self.factory(file, tuple(owner), method, key, depth + 1):
+                return _Instance(("@module", factory[0]), (key,), factory[1])
+            return None
+        if chain[0] == "@new":
+            return self._created(file, chain, depth)
+        if chain[0] == "@store":
+            _, key, *owner = chain
+            parent = self.receiver(file, tuple(owner), depth + 1)
+            if parent and parent.kind == "DataStoreService":
+                return _Instance(parent.scope, (*parent.path, key), "DataStore")
+            return None
+        for end in range(len(chain), 0, -1):
+            if chain[:end] in code.members:
+                value = code.members[chain[:end]]
+                return self.receiver(file, (*value, *chain[end:]), depth + 1) if value else None
+        return self.modules.instance(file, chain)
+
+    def _created(self, file: str, chain: Chain, depth: int) -> _Instance | None:
+        if len(chain) != 3:
+            return None
+        members = self.parsed[file].members
+        kind, allocation = chain[1:]
+        name = _literal(members.get((*chain, "Name"), ())) or kind
+        parent = self.receiver(file, members.get((*chain, "Parent"), ()), depth + 1)
+        if parent and parent.scope[0] == "@tree":
+            return _Instance(parent.scope, (*parent.path, name), kind)
+        return _Instance(("@allocation", file, allocation), (name,), kind)
+
+
 def _literal(path: Chain) -> str:
     return path[1] if len(path) == 2 and path[0] == "@string" else ""
 
 
-def _remote(file: str, site: Site, call: str, receiver: Chain) -> _Use | None:
-    if not receiver:
-        return None
+def _remote(file: str, site: Site, call: str, receiver: Chain, proof: _Provenance) -> _Use | None:
     kind, handler = _REMOTES[call]
-    marker = "@event" if kind == "RemoteEvent" else "@func"
-    if receiver[0] in {"@event", "@func"} and receiver[0] != marker:
+    if handler and not (site.assigned or site.name.value == "Connect"):
         return None
-    remote = receiver[-1]
+    if not handler and site.access:
+        return None
+    instance = proof.receiver(file, receiver)
+    if instance is not None and instance.kind not in {"", kind}:
+        return None
+    if instance is None and proof.declaration(file, site, call) != kind:
+        return None
+    key = instance.path[-1] if instance else (receiver[-1] if receiver else call).removeprefix("@child:")
+    scope = (*instance.scope, *instance.path[:-1]) if instance else ("@file", file, *receiver)
     direction = "client" if call in {"FireClient", "FireAllClients", "OnClientEvent", "InvokeClient", "OnClientInvoke"} else "server"
-    return _Use(file, site, kind, remote, ("receive-" if handler else "send-") + direction, receiver[:-1])
+    return _Use(file, site, kind, key, ("receive-" if handler else "send-") + direction, scope)
 
 
-def _uses(file: str, site: Site) -> Iterator[_Use]:
+def _uses(file: str, site: Site, proof: _Provenance) -> Iterator[_Use]:
     call, receiver = site.name.value, site.receiver
     owner = receiver[-1] if receiver else ""
     key = _literal(site.arg)
     if call == "Connect" and owner in {"OnServerEvent", "OnClientEvent"}:
         call, receiver = owner, receiver[:-1]
-    if call in _REMOTES and (use := _remote(file, site, call, receiver)):
-        yield use
-    elif owner == "NetCore" and call in {"event", "func"} and key:
-        yield _Use(file, site, "RemoteEvent" if call == "event" else "RemoteFunction", key, scope=("@" + call,))
-    elif key and ((owner == "DataStoreService" and call in {"GetDataStore", "GetOrderedDataStore"})
-                  or (owner == "ProfileCore" and call == "newStore")):
-        yield _Use(file, site, "DataStore", key)
-    elif owner == "MarketplaceService" and call in {"ProcessReceipt", "UserOwnsGamePassAsync"}:
-        yield _Use(file, site, "MarketplaceService", call)
-    elif owner == "CollectionService" and call in _COLLECTION:
+    if call in _REMOTES:
+        if use := _remote(file, site, call, receiver, proof):
+            yield use
+        return
+    if key and (factory := proof.factory(file, receiver, call, key)):
+        yield _Use(file, site, factory[1], key, scope=("@module", factory[0]))
+        return
+    service = _service_kind(call)
+    if not service:
+        return
+    instance = proof.receiver(file, receiver)
+    if instance is None or not instance.kind:
+        if proof.declaration(file, site, call) != service:
+            return
+    elif instance.kind != service:
+        return
+    scope = (*instance.scope, *instance.path) if instance else ("@file", file, *receiver)
+    if service == "DataStoreService" and key:
+        yield _Use(file, site, "DataStore", key, scope=scope)
+    elif service == "MarketplaceService":
+        yield _Use(file, site, service, call, scope=scope)
+    elif service == "CollectionService":
         tag = _literal(site.second_arg) if call in {"AddTag", "RemoveTag", "HasTag"} else key
         if tag:
-            yield _Use(file, site, "CollectionService", tag, "declare" if call == "AddTag" else "")
+            yield _Use(file, site, service, tag, "declare" if call == "AddTag" else "", scope)
+
+
+def _service_kind(call: str) -> str:
+    if call in {"GetDataStore", "GetOrderedDataStore"}:
+        return "DataStoreService"
+    if call in {"ProcessReceipt", "UserOwnsGamePassAsync"}:
+        return "MarketplaceService"
+    return "CollectionService" if call in _COLLECTION else ""
 
 
 def _resource_name(use: _Use) -> str:
@@ -278,13 +418,14 @@ def _resource_name(use: _Use) -> str:
 
 
 def roblox_facts(
-    parsed: Mapping[str, Parsed], beside: frozenset[str],
+    parsed: Mapping[str, Parsed], beside: frozenset[str], modules: Modules, declaration: RobloxDeclaration,
 ) -> tuple[dict[str, list[SymbolFact]], dict[str, list[RefFact]]]:
     """Name resources at their source and link sends to a unique handler in the same scope."""
+    proof = _Provenance(parsed, modules, declaration)
     groups: dict[tuple[str, str, Chain], list[_Use]] = {}
     for file, code in parsed.items():
         for site in code.sites:
-            for use in _uses(file, site):
+            for use in _uses(file, site, proof):
                 if len(use.key) <= 256:
                     groups.setdefault((use.kind, use.key, use.scope), []).append(use)
     symbols: dict[str, list[SymbolFact]] = {}

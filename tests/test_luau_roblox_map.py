@@ -7,12 +7,15 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from typing import cast
 from unittest.mock import Mock
 
 import tests  # noqa: F401
 from kagkit.adapters.call_graph import luau_calls, roblox_map
-from kagkit.adapters.call_graph.reader import LuauCallReader
+from kagkit.adapters.call_graph.reader import LuauCallReader, _ROBLOX_STUB
 from kagkit.adapters.lsp.catalog import load_catalog
+from kagkit.adapters.lsp.client import LspClient
+from kagkit.adapters.lsp.pool import ServerSession
 from kagkit.adapters.lsp.workspace import Workspace
 from kagkit.domain.cache_policy import DEFAULT_CODE_ALLOW_EXTENSIONS
 from kagkit.domain.code_files import map_reads, without_reader
@@ -49,7 +52,7 @@ end
     "suite/server/Helper.luau": _MODULE,
     "suite/client/Client.luau": _MODULE,
 }
-_COMMON = """local NetCore = require(script.Parent.NetCore)
+_COMMON = """local NetCore = require("./NetCore")
 local remote = NetCore.event("BuyShipWithGold")
 local request = NetCore.func("ProfileSync")
 local actions = game:GetService("ReplicatedStorage"):WaitForChild("CombatImpact")
@@ -124,6 +127,12 @@ class LuauRobloxMapTest(unittest.TestCase):
 
     def test_remote_and_service_edges(self) -> None:
         files = {
+            "NetCore.luau": """local M = {}
+local root = game:GetService("ReplicatedStorage")
+function M.event(name) return root:WaitForChild(name) end
+function M.func(name) return root:WaitForChild(name) end
+return M
+""",
             "client.luau": _COMMON + """local function send()
     remote:FireServer()
     request:InvokeServer()
@@ -137,7 +146,6 @@ end
     request.OnServerInvoke = function() end
     actions.OnServerEvent:Connect(function() end)
     store:GetDataStore("Profiles")
-    ProfileCore.newStore("Profiles")
     collection:AddTag(actions, "Loot")
     collection:GetTagged("Loot")
     collection:GetInstanceAddedSignal("Loot")
@@ -156,6 +164,143 @@ end
             "Roblox.DataStore.Profiles", "Roblox.MarketplaceService.ProcessReceipt",
             "Roblox.MarketplaceService.UserOwnsGamePassAsync", "Roblox.CollectionService.Loot",
         } <= names)
+
+    def test_rojo_and_required_table_aliases_share_remote_identity(self) -> None:
+        project = {"tree": {
+            "ReplicatedStorage": {"CombatHit": {"$className": "RemoteEvent"}, "Remotes": {"$path": "Remotes.luau"}},
+            "ServerScriptService": {"Handler": {"$path": "server.luau"}},
+        }}
+        files = {
+            "default.project.json": json.dumps(project),
+            "Remotes.luau": 'return { hit = game.ReplicatedStorage:WaitForChild("CombatHit") }',
+            "client.luau": """local shared = game:GetService("ReplicatedStorage")
+local bus = require(shared.Remotes).hit
+local alias = bus
+local function send() alias:FireServer() end
+""",
+            "server.luau": """local root = script.Parent.Parent
+local bus = root.ReplicatedStorage.CombatHit
+local function receive() bus.OnServerEvent:Connect(function() end) end
+""",
+        }
+        facts = {f.path: f for f in LuauCallReader().read("game", files)}
+        self.assertIn(("server.luau", "receive"),
+                      [ref.target for ref in facts["client.luau"].refs if ref.name == "CombatHit"])
+        self.assertIn("Roblox.RemoteEvent.CombatHit", [s.qualname for s in facts["server.luau"].symbols])
+
+    def test_unverified_receivers_remain_ordinary_calls(self) -> None:
+        files = {
+            "client.luau": """local bus = {}
+local function send() bus:FireServer() end
+local game, Instance = {}, {}
+game.ReplicatedStorage.CombatHit:FireServer()
+local fake = Instance.new("RemoteEvent")
+fake:FireServer()
+local DataStoreService = {}
+DataStoreService:GetDataStore("Profiles")
+local NetCore = {}
+NetCore.event("CombatHit"):FireServer()
+NetCore.func("Sync"):InvokeServer()
+local ProfileCore = {}
+ProfileCore.newStore("Profiles")
+local MarketplaceService = {}
+MarketplaceService:UserOwnsGamePassAsync(1, 2)
+local CollectionService = {}
+CollectionService:GetTagged("Loot")
+local missing = require("./missing")
+missing.event("CombatHit"):FireServer()
+""",
+            "server.luau": """local bus = {}
+local function receive() bus.OnServerEvent:Connect(function() end) end
+""",
+            "NetCore.luau": 'local M = {}\nfunction M.event(name) return {} end\nreturn M',
+            "other.luau": 'local Net = require("./NetCore")\nNet.event("CombatHit"):FireServer()',
+        }
+        facts = LuauCallReader().read("game", files)
+        self.assertFalse([s.qualname for f in facts for s in f.symbols if s.qualname.startswith("Roblox.")])
+        calls = [ref for f in facts for ref in f.refs if ref.rel == "calls"]
+        self.assertIn("FireServer", [ref.name for ref in calls])
+        self.assertIn("Connect", [ref.name for ref in calls])
+        self.assertEqual([ref.target for f in facts for ref in f.refs
+                          if ref.rel == "calls" and ref.target and ref.target[0] != f.path],
+                         [("NetCore.luau", "M.event")])
+
+    def test_constructed_remotes_use_parent_path_or_allocation(self) -> None:
+        files = {
+            "client.luau": """local root = game:GetService("ReplicatedStorage")
+local bus = root.CombatHit
+local separate = Instance.new("RemoteFunction")
+local function send() bus:FireServer() separate:InvokeServer() end
+""",
+            "server.luau": """local bus = Instance.new("RemoteEvent", game.ReplicatedStorage)
+bus.Name = "CombatHit"
+local separate = Instance.new("RemoteFunction")
+local function receive()
+    bus.OnServerEvent:Connect(function() end)
+    separate.OnServerInvoke = function() end
+end
+""",
+        }
+        facts = {f.path: f for f in LuauCallReader().read("game", files)}
+        self.assertIn(("server.luau", "receive"), [ref.target for ref in facts["client.luau"].refs])
+        for file in facts.values():
+            self.assertIn("Roblox.RemoteFunction.RemoteFunction", [s.qualname for s in file.symbols])
+        self.assertFalse([r.target for r in facts["client.luau"].refs if r.name == "RemoteFunction"])
+
+    def test_conditional_expressions_preserve_scope_and_export(self) -> None:
+        source = """local M = {}
+function M.first(flag, other)
+    local x = if flag then a else if other then b else c
+    x = if flag and other then yes() elseif not other then maybe() else no()
+    use(0, if flag then one() else two(), {field = if other then three() else four()})
+    if flag then ordinary() else alternate() end
+    return (if other then result() else fallback())
+end
+function M.second() return 1 end
+return M
+"""
+        parsed = luau_calls.parse_luau(source)
+        self.assertEqual(parsed.exported, ("M",))
+        self.assertEqual([(s.qualname, s.line, s.line_end) for s in parsed.symbols],
+                         [("M.first", 2, 8), ("M.second", 9, 9)])
+        self.assertEqual([site.name.value for site in parsed.sites if site.caller == "M.first"], [
+            "yes", "maybe", "no", "one", "two", "three", "four", "use",
+            "ordinary", "alternate", "result", "fallback",
+        ])
+        facts = {f.path: f for f in LuauCallReader().read("game", {
+            "module.luau": source, "main.luau": 'local M = require("./module")\nM.second()',
+        })}
+        self.assertIn(("module.luau", "M.second"), [ref.target for ref in facts["main.luau"].refs])
+
+    def test_stub_definitions_verify_type_without_cross_file_identity(self) -> None:
+        files = {
+            "client.luau": "local function send(bus: RemoteEvent) bus:FireServer() end",
+            "server.luau": "local function receive(bus: RemoteEvent) bus.OnServerEvent:Connect(function() end) end",
+        }
+        lines = _ROBLOX_STUB.read_text(encoding="utf-8").splitlines()
+        send = next(row for row, line in enumerate(lines) if line.strip().startswith("function FireServer("))
+        event = next(row for row, line in enumerate(lines) if line.strip().startswith("OnServerEvent:"))
+
+        def request(method: str, params: dict) -> list[dict]:
+            if method != "textDocument/definition":
+                return []
+            uri = params["textDocument"]["uri"]
+            row = send if uri.endswith("/client.luau") else event
+            point = {"line": row, "character": 4}
+            return [{"uri": _ROBLOX_STUB.as_uri(), "range": {"start": point, "end": point}}]
+
+        with tempfile.TemporaryDirectory() as temp:
+            servers, client = Mock(), Mock()
+            client.request.side_effect = request
+            workspace = Workspace(Path(temp) / "workspace", "luau", files)
+            servers.open.return_value = ServerSession(
+                cast(LspClient, client), workspace, "luau", {"documentSymbolProvider": True},
+            )
+            facts = LuauCallReader(servers).read("game", files)
+        self.assertEqual(len(facts), 2)
+        for fact in facts:
+            self.assertIn("Roblox.RemoteEvent.bus", [s.qualname for s in fact.symbols])
+            self.assertFalse([ref.target for ref in fact.refs if ref.target and ref.target[0] != fact.path])
 
     def test_server_definitions_take_precedence_and_failure_falls_back(self) -> None:
         servers, server = Mock(), Mock()

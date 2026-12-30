@@ -14,6 +14,7 @@ from collections import Counter
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from enum import Enum
+from pathlib import Path
 
 from kagkit.adapters.call_graph.csharp_calls import CSharpCallReader
 from kagkit.adapters.call_graph import luau_calls
@@ -29,6 +30,7 @@ from kagkit.adapters.call_graph.templates import Component, components, template
 from kagkit.adapters.call_graph.templates import for_server as template_server_text
 from kagkit.adapters.call_graph.ts_globals import copies
 from kagkit.adapters.call_graph.vue import vue_sites
+from kagkit.adapters.lsp.pool import ServerSession
 from kagkit.adapters.route_map import ts_calls
 from kagkit.adapters.route_map.backend import with_server
 from kagkit.adapters.route_map.react import FUNCTIONS, is_context, names_around, within
@@ -811,16 +813,30 @@ class _LuauEdges:
         self.modules = Modules(files)
         self._references: dict[Target, set[tuple[str, int, int]]] = {}
 
+    def roblox_declaration(self, file: str, site: luau_calls.Site, member: str) -> str:
+        if self.server is None:
+            return ""
+        token = site.signal or site.name
+        places = self.server.definition(file, token.row, token.column)
+        if isinstance(self.server, ServerSession) and (not places or all(not place.file for place in places)):
+            # The shared Place mapping drops URIs outside the workspace, including this bundled stub.
+            places = _roblox_places(self.server, file, token)
+        if not places or any(place.file != str(_ROBLOX_STUB) for place in places):
+            return ""
+        classes = {_roblox_class(place.row, member) for place in places}
+        return next(iter(classes)) if len(classes) == 1 else ""
+
     def _static(self, file: str, site: luau_calls.Site) -> Target | None:
         name, receiver = site.name.value, site.receiver
         if receiver and receiver[0] == "@require":
-            path = self.modules.resolve(file, receiver[1:])
+            module, members = luau_calls.required_module(receiver)
+            path = self.modules.resolve(file, module)
             if path in self.parsed and (export := self.parsed[path].exported):
-                qualname = ".".join((*export, name))
+                qualname = ".".join((*export, *members, name))
                 if self.index.has(path, qualname):
                     return path, qualname
         elif receiver:
-            qualname = ".".join((*receiver, name))
+            qualname = ".".join((*luau_calls.named_chain(receiver), name))
             if self.index.has(file, qualname):
                 return file, qualname
         else:
@@ -876,9 +892,44 @@ class _LuauEdges:
         )
 
 
+_ROBLOX_STUB = Path(__file__).resolve().parents[1] / "lsp" / "stubs" / "luau" / "roblox.d.luau"
+
+
+def _roblox_places(server: ServerSession, file: str, token: luau_calls.Token) -> list[Place]:
+    result = server.client.request("textDocument/definition", {
+        "textDocument": {"uri": server.space.uri(file)},
+        "position": server.space.to_server(file, token.row, token.column),
+    })
+    places = result if isinstance(result, list) else [result] if result else []
+    found = []
+    for place in places:
+        uri = place.get("targetUri") or place.get("uri")
+        span = place.get("targetSelectionRange") or place.get("range")
+        if uri != _ROBLOX_STUB.as_uri() or span is None:
+            return []
+        position = span["start"]
+        found.append(Place(str(_ROBLOX_STUB), position["line"], position["character"], position["character"]))
+    return found
+
+
+def _roblox_class(row: int, member: str) -> str:
+    lines = _ROBLOX_STUB.read_text(encoding="utf-8").splitlines()
+    if not 0 <= row < len(lines):
+        return ""
+    declaration = lines[row].strip().removeprefix("function ")
+    if not declaration.startswith((member + "(", member + ":")):
+        return ""
+    for line in reversed(lines[:row]):
+        if line.startswith("declare class "):
+            return line.split()[2]
+        if line == "end":
+            break
+    return ""
+
+
 class LuauCallReader:
     name = "luau-calls"
-    version = "1"
+    version = "2"
     server = "luau"
 
     def __init__(self, servers: Servers | None = None) -> None:
@@ -913,10 +964,9 @@ class LuauCallReader:
         failed = [FileFacts(path, error=error) for path, error in errors.items()]
         if not parsed:
             return failed
-        symbols, refs = roblox_facts(parsed, beside)
-
         def answer(server: LanguageServer | None) -> list[FileFacts]:
             edges = _LuauEdges(files, parsed, server)
+            symbols, refs = roblox_facts(parsed, beside, edges.modules, edges.roblox_declaration)
             return [edges.file(file, code, beside, symbols.get(file, []), refs.get(file, [])) for file, code in parsed.items()]
 
         given = {file: text for file, text in files.items() if file in parsed or self.language(file) == "rojo"}
