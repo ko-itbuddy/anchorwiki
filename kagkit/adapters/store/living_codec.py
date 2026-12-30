@@ -11,7 +11,7 @@ from collections.abc import Collection, Iterator, Mapping
 from contextlib import AbstractContextManager, ExitStack, contextmanager
 from datetime import datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from kagkit.adapters.codec import units
 from kagkit.adapters.codec.compression import disk_representation, dump_options
@@ -113,7 +113,7 @@ class LivingCodec:
         if not mismatched and (policy == f"{mode}:{stored}" or (stored and policy in (None, "none:True"))):
             return False
         with self.change(dump_dir) as unit:
-            unit.keep()
+            cast(Any, unit).keep(repack=mismatched)
         return True
 
     def keep_texts(self, dump_dir: str, texts: Mapping[str, str], tried: Collection[Tried] = ()) -> int:

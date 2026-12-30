@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import stat
 import time
 from pathlib import Path
 
@@ -13,8 +14,13 @@ _LOOKS, _PAUSE = 20, 0.01  # seconds
 def files_in(base: Path) -> dict[str, Path]:
     """Name (`domain/table_files.py`) -> the file, in the order of the names. None is opened. A link among them is for the reader to
     refuse; a folder of parts that is one is refused here, for its files would look like ordinary ones."""
-    if base.exists():
-        refuse_linked(base)
+    try:
+        st = base.lstat()
+    except FileNotFoundError:
+        return {}
+    if stat.S_ISLNK(st.st_mode) or getattr(st, "st_file_attributes", 0) & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0):
+        raise ValueError(f"{base.name} is a link; the parts of a table must lie in a folder of its own")
+    refuse_linked(base)
     found = {}
     for path in (*base.glob("*.sql"), *base.glob("*/*.sql")):
         if (name := name_of(path.relative_to(base).as_posix())) is not None:

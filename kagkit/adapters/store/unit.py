@@ -207,22 +207,22 @@ class LivingChange(Ending, LivingUnit):
 
     # Keeping
 
-    def keep(self, why: Why = Why()) -> tuple[Refusal, ...]:
+    def keep(self, why: Why = Why(), *, repack: bool = False) -> tuple[Refusal, ...]:
         self._going_on()
         try:
             with with_ids(self._files, why.ids):
-                return self._keep(replace(why, ids=None))
+                return self._keep(replace(why, ids=None), repack=repack)
         finally:
             self.end()
 
-    def _keep(self, why: Why) -> tuple[Refusal, ...]:
+    def _keep(self, why: Why, *, repack: bool = False) -> tuple[Refusal, ...]:
         self._known, self._tidy = kept(self._conn), told(self._conn, SAME) == [WRITTEN]
         self._storage, self._store_documents = dump_options(self._files.parent)
         old_policy = told(self._conn, DUMP_POLICY)
         around, new = self._around()
         self._codec.look_at_new(around.rows, new)
         if not self._moves_are(self._known):  # a table of moved ids has come: the deletions follow it
-            return self._anew([self._way, *self._others], why)
+            return self._anew([self._way, *self._others], why, repack=repack)
         alone, files = self._is_enough(around, why), dict[str, bytes | None]()
         while True:
             state, rows = (around, new) if alone else (self._state(super().everything(), super().uids(), self.times()), self.everything())
@@ -254,9 +254,9 @@ class LivingChange(Ending, LivingUnit):
                 alone = False  # all rows go in anew then, which tells every one that is refused
                 self._begin_again()
             except (sqlite3.Error, NotLiving):  # no room, or held for too long
-                return self._anew(self._others, why)
+                return self._anew(self._others, why, repack=repack)
         old_mode = old_policy[0].partition(":")[0] if old_policy and old_policy[0] else None
-        if self._way.dump_format == "sqldump-6" and old_mode != self._storage:
+        if self._way.dump_format == "sqldump-6" and (repack or old_mode != self._storage):
             files = self._repack(files)
         if files:
             self._write(files, bool(why.restored))
@@ -287,7 +287,7 @@ class LivingChange(Ending, LivingUnit):
         self._known, self._tidy = kept(self._conn), told(self._conn, SAME) == [WRITTEN]
         self.__dict__.pop("_all", None)  # the rows that this has read before
 
-    def _anew(self, ways: Sequence[FileImport], why: Why) -> tuple[Refusal, ...]:
+    def _anew(self, ways: Sequence[FileImport], why: Why, *, repack: bool) -> tuple[Refusal, ...]:
         """The same change, in the first of these places that takes it."""
         self.end()
         unit = _begun(ways, self._codec, self._files, self._clock)
@@ -296,7 +296,7 @@ class LivingChange(Ending, LivingUnit):
             for table, new in self._new.items():
                 unit.put(table, [row for row in new.values() if row is not None])
                 unit.take(table, [key for key, row in new.items() if row is None])
-            return unit.keep(why)
+            return unit.keep(why, repack=repack)
         finally:
             unit.end()
 

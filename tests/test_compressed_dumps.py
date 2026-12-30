@@ -2,22 +2,90 @@
 
 import importlib.util
 import io
+import os
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from kagkit.adapters.codec.compression import decode, dump_options, encode, read_dump, representation
+from kagkit.adapters.codec.compression import decode, dump_options, encode, read_dump, read_dump_with_mode, representation
 from kagkit.adapters.codec.journal import _journal_dir, _replace
 from kagkit.adapters.codec.light_check import check_merged
 from kagkit.adapters.git_merge import _held_in_commit, _read_commit_blob
 from scripts import answer, build, check, update
+from scripts._wiring import close_snapshots, load_kb_context
 from tests.test_fresh_read import git
 from tests.test_map_kb import run
 from tests.two_computers import WORD, TwoComputers
 
 
 class CompressionTest(unittest.TestCase):
+    def test_small_cap_stops_reading_a_large_plain_dump(self) -> None:
+        path = Path(self.enterContext(tempfile.TemporaryDirectory())) / "node.sql"
+        path.write_bytes(b"x" * (2 * 1024 * 1024))
+        counts: list[int] = []
+
+        class CountingFile(io.FileIO):
+            def readinto(self, buffer) -> int | None:
+                count = super().readinto(buffer)
+                counts.append(count or 0)
+                return count
+
+        def counted_open(fd: int, mode: str, *, buffering: int) -> io.BufferedReader:
+            return io.BufferedReader(CountingFile(fd, mode), buffering)
+
+        with patch("kagkit.adapters.codec.compression.open", counted_open, create=True):
+            with self.assertRaisesRegex(ValueError, "exceeds 30 decompressed bytes"):
+                read_dump_with_mode(path, cap=30)
+        self.assertGreater(sum(counts), 0)
+        self.assertLessEqual(sum(counts), 1024)
+
+    def test_dump_that_grows_after_open_is_capped(self) -> None:
+        path = Path(self.enterContext(tempfile.TemporaryDirectory())) / "node.sql"
+        path.write_bytes(b"short\n")
+        real_open = os.open
+
+        def open_and_grow(filename: str, flags: int) -> int:
+            fd = real_open(filename, flags)
+            try:
+                with path.open("ab") as target:
+                    target.write(b"line\n" * 100)
+            except BaseException:
+                os.close(fd)
+                raise
+            return fd
+
+        with patch("os.open", side_effect=open_and_grow):
+            with self.assertRaisesRegex(ValueError, "exceeds 30 decompressed bytes"):
+                read_dump_with_mode(path, cap=30)
+
+    def test_padded_gzip_has_separate_raw_and_decompressed_caps(self) -> None:
+        path = Path(self.enterContext(tempfile.TemporaryDirectory())) / "node.sql"
+        plain = b"short\n"
+        packed = encode(plain, "gzip") + b"\x00" * 128
+        path.write_bytes(packed)
+        self.assertGreater(len(packed), 30)
+        self.assertEqual(read_dump_with_mode(path, cap=30), (plain, "gzip"))
+        with patch("kagkit.adapters.codec.compression.MAX_DUMP_BYTES", 32):
+            path.write_bytes(packed + b"\x00" * (1024 * 1024))
+            with self.assertRaisesRegex(ValueError, r"raw dump exceeds 1048608 bytes"):
+                read_dump_with_mode(path, cap=30)
+
+    def test_streaming_line_cap_in_each_representation(self) -> None:
+        path = Path(self.enterContext(tempfile.TemporaryDirectory())) / "node.sql"
+        modes = ["none", "gzip"]
+        if importlib.util.find_spec("compression") is not None:
+            modes.append("zstd")
+        boundary = b"abc\ndef\n"
+        for mode in modes:
+            with self.subTest(mode=mode):
+                path.write_bytes(encode(boundary, mode))
+                with patch("kagkit.adapters.codec.compression.MAX_LINE_BYTES", 4):
+                    self.assertEqual(read_dump_with_mode(path), (boundary, mode))
+                with patch("kagkit.adapters.codec.compression.MAX_LINE_BYTES", 3):
+                    with self.assertRaisesRegex(ValueError, "dump line exceeds 3 decompressed bytes"):
+                        read_dump_with_mode(path)
+
     def test_write_caps_and_staged_validation_preserve_prior_dumps(self) -> None:
         modes = ["none", "gzip"]
         if importlib.util.find_spec("compression") is not None:
@@ -91,6 +159,33 @@ class CompressionTest(unittest.TestCase):
 
 
 class CompressedWikiTest(TwoComputers):
+    def test_sync_repacks_mixed_dumps_with_a_warm_cache(self) -> None:
+        self._sync_mixed(cold=False)
+
+    def test_sync_repacks_mixed_dumps_with_a_cold_cache(self) -> None:
+        self._sync_mixed(cold=True)
+
+    def _sync_mixed(self, *, cold: bool) -> None:
+        with self.on("one") as kb:
+            config = kb / "kb.toml"
+            old = config.read_text(encoding="utf-8").split("\n[dumps]")[0]
+            config.write_text(old + '\n[dumps]\ncompression = "gzip"\n', encoding="utf-8")
+            ctx = load_kb_context(str(kb), sources="skip")
+            self.assertTrue(ctx.codec.sync_dump_options(str(ctx.dump_dir)))
+            close_snapshots()
+            dumps = sorted(ctx.dump_dir.rglob("*.sql"))
+            self.assertGreater(len(dumps), 1)
+            original = {path: read_dump(path) for path in dumps}
+            self.assertTrue(all(representation(path.read_bytes()[:4]) == "gzip" for path in dumps))
+            dumps[0].write_bytes(original[dumps[0]])
+            cache = self.home / "one" / ("fresh-cache" if cold else "cache")
+            with patch.dict(os.environ, KAG_CACHE_DIR=str(cache)):
+                ctx = load_kb_context(str(kb), sources="skip")
+                self.assertTrue(ctx.codec.sync_dump_options(str(ctx.dump_dir)))
+                self.assertTrue(all(representation(path.read_bytes()[:4]) == "gzip" for path in dumps))
+                self.assertEqual({path: read_dump(path) for path in dumps}, original)
+                self.assertFalse(ctx.codec.sync_dump_options(str(ctx.dump_dir)))
+
     def test_line_boundary_matches_in_light_check_build_and_merge(self) -> None:
         modes = ("gzip", "zstd") if importlib.util.find_spec("compression") is not None else ("gzip",)
         with self.on("one") as kb:

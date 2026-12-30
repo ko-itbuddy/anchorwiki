@@ -146,6 +146,31 @@ class JevGate(unittest.TestCase):
         self.assertEqual(code, 0, out + err)
         self.assertEqual(self.held.writes, 1)
 
+    def _reject_new_keyword(self, sources: list[str], message: str) -> None:
+        new = {"key": "dispute", "words": ["이의", "objection"], "from": sources, "reason": "asked often"}
+        chooser = SimpleNamespace(name="model", new=[new], readable=True, choose=lambda qs: [])
+        with patch.object(words, "FileChooser", return_value=chooser):
+            code, out, err = self.command("--answers", "in-memory")
+        self.assertEqual((code, out), (5, ""), err)
+        self.assertIn(message, err)
+        self.assertEqual(self.held.writes, 0)
+
+    def test_new_keyword_rejects_a_private_one_row_source(self) -> None:
+        self.held.rows = _rows({"pay.py": ["settle_chargeback"]}, {"refund": ["환불"]})
+        self.ctx.cfg.personal = Settings(allowed=frozenset({("app", "pay.py")}))
+        self._reject_new_keyword(["chargeback"], "outside the current model batch")
+
+    def test_new_keyword_requires_a_source_for_each_from_word(self) -> None:
+        self.held.rows = _rows({"pay.py": ["settle_chargeback"]}, {"refund": ["환불"]})
+        self._reject_new_keyword(["madeupword"], "word without a source")
+
+    def test_new_keyword_counts_one_row_sources_towards_the_batch_cap(self) -> None:
+        self.held.rows = _rows({"pay.py": ["chargeback receipt"]}, {"refund": ["환불"]})
+        with patch.object(words, "Limits", return_value=Limits(words_per_run=1)), \
+                patch.object(words, "somebody_there", return_value=False), patch.object(words, "answered") as prompt:
+            self._reject_new_keyword(["chargeback", "receipt"], "exceed the model batch cap of 1")
+        prompt.assert_not_called()
+
     def test_new_keyword_rejects_multi_row_words_outside_the_model_batch(self) -> None:
         private_settings = Settings(allowed=frozenset({("app", "pay.py"), ("app", "cart.py"), ("app", "desk.py")}))
         for private, settings, message in (

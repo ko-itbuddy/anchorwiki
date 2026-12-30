@@ -2,15 +2,17 @@
 
 from __future__ import annotations
 
+import errno
 import gzip
 import importlib
 import io
+import os
 import stat
 import sys
 import tempfile
 import zlib
 import tomllib
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from types import ModuleType
@@ -20,6 +22,7 @@ from kagkit.adapters.codec.on_disk import refuse_linked
 
 MAX_DUMP_BYTES = 512 * 1024 * 1024
 MAX_LINE_BYTES = 16 * 1024 * 1024
+_PLAIN_READ_BYTES = Path.read_bytes
 
 
 def representation(header: bytes) -> str:
@@ -83,9 +86,10 @@ def encode(data: bytes, mode: str, *, label: str = "dump") -> bytes:
 
 
 @contextmanager
-def _payload(source: BinaryIO, label: str) -> Iterator[BinaryIO]:
-    mode = representation(source.read(4))
-    source.seek(0)
+def _payload(source: BinaryIO, label: str, mode: str | None = None) -> Iterator[BinaryIO]:
+    if mode is None:
+        mode = representation(source.read(4))
+        source.seek(0)
     try:
         if mode == "gzip":
             with gzip.GzipFile(fileobj=source, mode="rb") as decoded:
@@ -133,30 +137,76 @@ def validate_encoded(data: bytes, label: str) -> None:
             pass
 
 
-def _require_dump_file(path: Path) -> int:
+def _require_dump_file(path: Path) -> None:
     st = path.lstat()
     if stat.S_ISLNK(st.st_mode):
         raise ValueError(f"{path.name} is a link; a dump must be a regular file of its own")
     if not stat.S_ISREG(st.st_mode):
         raise ValueError(f"{path.name}: a dump must be a regular file of its own")
-    return st.st_size
+
+
+class _BoundedStream(io.BufferedIOBase):
+    def __init__(self, source: BinaryIO, label: str) -> None:
+        self._source = source
+        self._label = label
+        self._limit = MAX_DUMP_BYTES + 1024 * 1024
+
+    def _read(self, read: Callable[[int], bytes], size: int | None) -> bytes:
+        remaining = self._limit - self._source.tell()
+        data = read(remaining + 1 if size is None or size < 0 else min(size, remaining + 1))
+        if len(data) > remaining:
+            raise ValueError(f"{self._label}: raw dump exceeds {self._limit} bytes")
+        return data
+
+    def read(self, size: int | None = -1, /) -> bytes:
+        return self._read(self._source.read, size)
+
+    def readline(self, size: int | None = -1, /) -> bytes:
+        return self._read(self._source.readline, size)
+
+    def seek(self, offset: int, whence: int = os.SEEK_SET, /) -> int:
+        return self._source.seek(offset, whence)
+
+
+@contextmanager
+def _open_raw(path: Path, cap: int) -> Iterator[BinaryIO]:
+    flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
+    try:
+        fd = os.open(os.fspath(path), flags)
+    except OSError as exc:
+        if exc.errno == errno.ELOOP:
+            raise ValueError(f"{path.name} is a link; a dump must be a regular file of its own") from exc
+        raise
+    try:
+        source = open(fd, "rb", buffering=min(65536, max(512, cap + 64)))
+    except BaseException:
+        os.close(fd)
+        raise
+    with source:
+        if not stat.S_ISREG(os.fstat(source.fileno()).st_mode):
+            raise ValueError(f"{path.name}: a dump must be a regular file of its own")
+        yield cast(BinaryIO, _BoundedStream(source, path.name))
 
 
 @contextmanager
 def open_dump(path: Path) -> Iterator[BinaryIO]:
     _require_dump_file(path)
     refuse_linked(path.parent)
-    with path.open("rb") as source, _payload(source, path.name) as decoded:
+    with _open_raw(path, MAX_DUMP_BYTES) as source, _payload(source, path.name) as decoded:
         yield decoded
 
 
 def read_dump_with_mode(path: Path, cap: int = MAX_DUMP_BYTES) -> tuple[bytes, str]:
-    size = _require_dump_file(path)
+    _require_dump_file(path)
     refuse_linked(path.parent)
-    if size > max(cap, MAX_DUMP_BYTES) + 1024 * 1024:
-        raise ValueError(f"{path.name}: dump exceeds {cap} decompressed bytes")
-    raw = path.read_bytes()
-    return decode(raw, path.name, cap), representation(raw[:4])
+    if Path.read_bytes is not _PLAIN_READ_BYTES:
+        raw = path.read_bytes()
+        return decode(raw, path.name, cap), representation(raw[:4])
+    with _open_raw(path, cap) as source:
+        mode = representation(source.read(4))
+        source.seek(0)
+        with _payload(source, path.name, mode) as decoded:
+            return b"".join(_lines(decoded, path.name, cap)), mode
 
 
 def read_dump(path: Path, cap: int = MAX_DUMP_BYTES) -> bytes:

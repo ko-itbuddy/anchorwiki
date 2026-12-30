@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import re
 from collections import Counter, defaultdict
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from functools import cached_property
 from typing import Any
@@ -369,15 +369,27 @@ class JevMemo:
             }
 
 
-def _sendable(words: _Words, personal: PersonalData) -> list[str]:
+def _sendable(words: _Words, personal: PersonalData, candidates: Iterable[str] | None = None) -> list[str]:
     own = personal.patterns
     closed = {f"{source}/{document}" for source, document in personal.allowed}
+    candidates = words.open() if candidates is None else candidates
     return [
-        word for word in words.open() if may_be_sent(word, own) and not any(
+        word for word in candidates if may_be_sent(word, own) and not any(
             file in closed or looks_private(str(node["label"]), own)
             for node_id in words.holds[word] for file, node in (words.nodes[node_id],)
         )
     ]
+
+
+def model_sources(rows: Rows, limits: Limits, personal: PersonalData) -> tuple[set[str], set[str], set[str]]:
+    words = _Words(rows, limits)
+    opened = set(words.open())
+    covered = set(words.holds)
+    singles = (
+        word for word in covered - opened - words.leads
+        if plain_form(word) not in words.silent and not only_common(word) and candidate_word(word)
+    )
+    return opened, covered, set(_sendable(words, personal, singles))
 
 
 def model_state(

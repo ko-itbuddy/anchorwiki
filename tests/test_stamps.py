@@ -18,6 +18,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402, F401 - settings of its own
+from kagkit.adapters.codec.on_disk import files_in  # noqa: E402
 from kagkit.adapters.system.change_time import changed_ns  # noqa: E402
 from kagkit.adapters.store import stamps  # noqa: E402
 from kagkit.adapters.store.file_tables import DumpFile, keep_stamps  # noqa: E402
@@ -58,7 +59,8 @@ class StampsTest(unittest.TestCase):
     def _look(self, now: int = LATER) -> tuple[stamps.Found, list[str]]:
         """What is found, and the files that were opened for it. The stamps are known from then on."""
         global _OPENED
-        _OPENED = opened = []
+        opened: list[str] = []
+        _OPENED = opened
         try:
             found = stamps.look(self.base, self.known, lambda: now)
         finally:
@@ -110,9 +112,15 @@ class StampsTest(unittest.TestCase):
 
     def test_each_part_of_the_stamp_tells_a_change(self) -> None:
         self._look()
-        for part, value in (("size", 5), ("mtime_ns", THEN - 1), ("ctime_ns", 1), ("inode", "1")):
+        stamp = self.known["node"]._replace(blob="x")
+        for part, changed in (
+            ("size", stamp._replace(size=5)),
+            ("mtime_ns", stamp._replace(mtime_ns=THEN - 1)),
+            ("ctime_ns", stamp._replace(ctime_ns=1)),
+            ("inode", stamp._replace(inode="1")),
+        ):
             with self.subTest(part):
-                known = {**self.known, "node": self.known["node"]._replace(**{part: value}, blob="x")}
+                known = {**self.known, "node": changed}
                 self.assertEqual(stamps.look(self.base, known, lambda: LATER).changed, {"node"})
 
     def test_a_copy_that_keeps_the_old_times(self) -> None:
@@ -182,6 +190,22 @@ class StampsTest(unittest.TestCase):
             self.skipTest("this machine lets nobody make links")
         with self.assertRaisesRegex(ValueError, "^term.sql is a link; a dump must be a file of its own$"):
             self._look()
+
+    def test_a_missing_dump_folder_has_no_files(self) -> None:
+        self.assertEqual(files_in(self.base.parent / "missing"), {})
+
+    def test_a_dump_folder_link_is_refused_with_or_without_its_target(self) -> None:
+        link = self.base.parent / "linked"
+        try:
+            link.symlink_to(self.base, target_is_directory=True)
+        except OSError:
+            self.skipTest("this machine lets nobody make links")
+        with self.assertRaisesRegex(ValueError, "^linked is a link"):
+            files_in(link)
+        self.base.rename(self.base.with_name("moved"))
+        self.assertFalse(link.exists())
+        with self.assertRaisesRegex(ValueError, "^linked is a link"):
+            files_in(link)
 
     def test_the_number_of_a_content_is_that_of_git(self) -> None:
         for data in (b"", b"one\n", "한글 '\n".encode()):
