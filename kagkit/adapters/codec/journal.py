@@ -266,7 +266,7 @@ def _replace(
     _refuse_places(base.resolve(), changed)
     has_deleted = any(table_of(str(name_of(name))) == _DELETED for name in changed)
     changed = {name: changed[name] for name in sorted(changed, key=lambda name: _move_order(name, changed[name], restores, has_deleted))}
-    from kagkit.adapters.codec.compression import dump_lines, dump_options, encode
+    from kagkit.adapters.codec.compression import dump_options, encode, validate_encoded
 
     mode, _ = dump_options(base.parent)
     after = {name: _NONE if data is None else _blob(data) for name, data in changed.items()}
@@ -277,9 +277,9 @@ def _replace(
             for name, data in changed.items():
                 if data is not None:
                     staged = journal / staged_as(name)
-                    _fsync_write(staged, encode(data, mode, label=name))
-                    for _ in dump_lines(staged, label=name):
-                        pass
+                    packed = encode(data, mode, label=name)
+                    validate_encoded(packed, name)
+                    _fsync_write(staged, packed)
             if check:
                 check(journal)
         except BaseException:

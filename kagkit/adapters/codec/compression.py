@@ -60,9 +60,9 @@ def dump_options(kb_dir: Path) -> tuple[str, bool]:
     return mode, passages
 
 
-def encode(data: bytes, mode: str, *, label: str = "dump") -> bytes:
-    if len(data) > MAX_DUMP_BYTES:
-        raise ValueError(f"{label}: dump exceeds {MAX_DUMP_BYTES} decompressed bytes")
+def _check_plain(data: bytes, label: str, cap: int) -> None:
+    if len(data) > cap:
+        raise ValueError(f"{label}: dump exceeds {cap} decompressed bytes")
     start = 0
     while start < len(data):
         newline = data.find(b"\n", start)
@@ -70,6 +70,10 @@ def encode(data: bytes, mode: str, *, label: str = "dump") -> bytes:
         if end - start > MAX_LINE_BYTES:
             raise ValueError(f"{label}: dump line exceeds {MAX_LINE_BYTES} decompressed bytes")
         start = end
+
+
+def encode(data: bytes, mode: str, *, label: str = "dump") -> bytes:
+    _check_plain(data, label, MAX_DUMP_BYTES)
     if mode == "gzip":
         packed = gzip.compress(data, compresslevel=6, mtime=0)
         return packed[:9] + b"\xff" + packed[10:]
@@ -113,15 +117,29 @@ def decode_stream(raw: BinaryIO, label: str, cap: int = MAX_DUMP_BYTES) -> bytes
 
 
 def decode(data: bytes, label: str, cap: int = MAX_DUMP_BYTES) -> bytes:
+    mode = representation(data[:4])
+    if mode == "none":
+        _check_plain(data, label, cap)
+        return data
     return decode_stream(io.BytesIO(data), label, cap)
 
 
-def _require_dump_file(path: Path) -> None:
-    mode = path.lstat().st_mode
-    if stat.S_ISLNK(mode):
+def validate_encoded(data: bytes, label: str) -> None:
+    if representation(data[:4]) == "none":
+        _check_plain(data, label, MAX_DUMP_BYTES)
+        return
+    with _payload(io.BytesIO(data), label) as source:
+        for _ in _lines(source, label, MAX_DUMP_BYTES):
+            pass
+
+
+def _require_dump_file(path: Path) -> int:
+    st = path.lstat()
+    if stat.S_ISLNK(st.st_mode):
         raise ValueError(f"{path.name} is a link; a dump must be a regular file of its own")
-    if not stat.S_ISREG(mode):
+    if not stat.S_ISREG(st.st_mode):
         raise ValueError(f"{path.name}: a dump must be a regular file of its own")
+    return st.st_size
 
 
 @contextmanager
@@ -132,9 +150,17 @@ def open_dump(path: Path) -> Iterator[BinaryIO]:
         yield decoded
 
 
+def read_dump_with_mode(path: Path, cap: int = MAX_DUMP_BYTES) -> tuple[bytes, str]:
+    size = _require_dump_file(path)
+    refuse_linked(path.parent)
+    if size > max(cap, MAX_DUMP_BYTES) + 1024 * 1024:
+        raise ValueError(f"{path.name}: dump exceeds {cap} decompressed bytes")
+    raw = path.read_bytes()
+    return decode(raw, path.name, cap), representation(raw[:4])
+
+
 def read_dump(path: Path, cap: int = MAX_DUMP_BYTES) -> bytes:
-    with open_dump(path) as source:
-        return b"".join(_lines(source, path.name, cap))
+    return read_dump_with_mode(path, cap)[0]
 
 
 def dump_lines(path: Path, *, label: str | None = None) -> Iterator[bytes]:

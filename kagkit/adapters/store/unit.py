@@ -255,7 +255,8 @@ class LivingChange(Ending, LivingUnit):
                 self._begin_again()
             except (sqlite3.Error, NotLiving):  # no room, or held for too long
                 return self._anew(self._others, why)
-        if self._way.dump_format == "sqldump-6":
+        old_mode = old_policy[0].partition(":")[0] if old_policy and old_policy[0] else None
+        if self._way.dump_format == "sqldump-6" and old_mode != self._storage:
             files = self._repack(files)
         if files:
             self._write(files, bool(why.restored))
