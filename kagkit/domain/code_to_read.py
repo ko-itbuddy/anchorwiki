@@ -57,26 +57,22 @@ def candidates(lists: Sequence[Sequence[_FILE]], most: int = MOST_FILES) -> list
 
 
 def cap_utf8(text: str, limit: int, note: str = "\n| ... shortened to byte limit") -> str:
-    """Trim `text` so its UTF-8 byte length stays within `limit` without breaking characters."""
+    """Trim `text` so its strict UTF-8 byte length stays within `limit` without breaking characters."""
     if limit <= 0:
         return ""
-    raw = text.encode("utf-8", "surrogateescape")
+    clean = text.encode("utf-8", "replace").decode("utf-8")
+    raw = clean.encode("utf-8")
     if len(raw) <= limit:
-        return text
-    note_raw = note.encode("utf-8", "surrogateescape")
+        return clean
+    note_clean = note.encode("utf-8", "replace").decode("utf-8")
+    note_raw = note_clean.encode("utf-8")
     if len(note_raw) >= limit:
-        return note_raw[:limit].decode("utf-8", "surrogateescape")[:limit]
-    keep_bytes = limit - len(note_raw)
-    cut = raw[:keep_bytes]
-    # Trim at a line boundary when possible so the reader receives whole lines.
+        return note_raw[:limit].decode("utf-8", "ignore")
+    cut = raw[: limit - len(note_raw)]
     if (nl := cut.rfind(b"\n")) > 0:
         cut = cut[:nl]
-    while cut:
-        try:
-            return cut.decode("utf-8", "surrogateescape") + note
-        except UnicodeDecodeError:
-            cut = cut[:-1]
-    return note.lstrip("\n")
+    head = cut.decode("utf-8", "ignore")
+    return head + note_clean if head else note_clean.lstrip("\n").encode("utf-8")[:limit].decode("utf-8", "ignore")
 
 
 def _strip_import_spans(line: str, spans: list[tuple[int, int]]) -> str:

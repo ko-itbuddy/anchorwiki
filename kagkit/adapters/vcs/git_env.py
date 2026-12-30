@@ -80,7 +80,7 @@ _COMMANDS: dict[str, tuple[tuple[str, ...], frozenset[str]]] = {
     "add": ((), frozenset({"--all"})),
     # The last option empties the user's list of commits to skip.
     "blame": (("--porcelain", "--no-textconv", "--ignore-revs-file="), frozenset({"-C"})),
-    "cat-file": ((), frozenset({"-e", "blob", "--batch", "--batch-all-objects", "--batch-check=%(objecttype) %(objectname)"})),
+    "cat-file": ((), frozenset({"-e", "-s", "blob", "--batch", "--batch-all-objects", "--batch-check=%(objecttype) %(objectname)"})),
     "check-attr": ((), frozenset({"-z"})),
     "check-ignore": ((), frozenset({"-q"})),
     "checkout-index": ((), frozenset({"--all", "--force", "--quiet"})),

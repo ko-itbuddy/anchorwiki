@@ -31,7 +31,8 @@ from kagkit.application.places_uc import Dropped, read_whole, shown_file  # noqa
 from kagkit.application.view_uc import CheckedView, open_view, refresh_stamp  # noqa: E402
 from kagkit.domain.code_to_read import ASK, candidates, cap_utf8, shorter  # noqa: E402
 from kagkit.domain.freshness import sync_mode_of  # noqa: E402
-from kagkit.domain.redaction import mask_output, mask_values  # noqa: E402
+from kagkit.domain.personal_data import mask_personal  # noqa: E402
+from kagkit.domain.redaction import MASK, mask_output, mask_values  # noqa: E402
 from kagkit.domain.shell_words import in_powershell, quoted  # noqa: E402
 from kagkit.domain.told import one_line  # noqa: E402
 from kagkit.ports.protocols import AsksInSql  # noqa: E402
@@ -54,6 +55,7 @@ _SELECTED = 100  # rows of one SELECT that are taken in
 _MAX_SQLS = 10  # SELECT files accepted in one call
 _MAX_RAW_BYTES = 1_000_000  # raw file bytes read into AST shortening
 _MAX_QUESTION_CHARS = 2_000  # characters of question copied into each part file
+_MAX_QUESTION_INPUT = 20_000  # characters of raw question accepted before masking
 
 File = tuple[str, str]  # (source, path)
 
@@ -85,13 +87,17 @@ def _marked(ctx: KBContext, reading: str, said: list[str]) -> int:
     if not tokens:
         print("FAIL pick --marks holds no number:mark", file=sys.stderr)
         return 2
+    max_digits = max(1, len(str(len(files))))
     marks: dict[int, int] = {}
     for word in tokens:
         n_str, sep, m_str = word.partition(":")
-        if sep != ":" or not n_str.isdecimal() or m_str not in ("0", "1", "2", "3") or not (0 < int(n_str) <= len(files)):
-            print(f"FAIL pick invalid mark entry: {one_line(word)}", file=sys.stderr)
+        if sep != ":" or not (1 <= len(n_str) <= max_digits) or not n_str.isascii() or not n_str.isdecimal() or m_str not in ("0", "1", "2", "3"):
+            print(f"FAIL pick invalid mark entry: {one_line(word)[:120]}", file=sys.stderr)
             return 2
         idx, score = int(n_str), int(m_str)
+        if not (0 < idx <= len(files)):
+            print(f"FAIL pick invalid mark entry: {one_line(word)[:120]}", file=sys.stderr)
+            return 2
         if idx in marks and marks[idx] != score:
             print(f"FAIL pick conflicting marks for file {idx}", file=sys.stderr)
             return 2
@@ -112,45 +118,40 @@ def _selected(view: CheckedView, ctx: KBContext, sqls: list[str]) -> tuple[list[
     rows = store.load_all()
     nodes = {str(n["id"]): n for n in rows.table("node")}
     code = {str(r["name"]) for r in rows.table("source") if ctx.pack.adapter_of(str(r["kind"])) == "code"}
-    at: dict[str, list[File]] = {}
+    at: dict[str, dict[File, None]] = {}
     for one in rows.table("evidence"):
         key = str(one["row_key"])
         raw_loc = one.get("locator_json") or "{}"
         loc = raw_loc if isinstance(raw_loc, dict) else json.loads(raw_loc)
         if key.startswith("node:") and one["source"] in code and (path := loc.get("path")):
             pair = (str(one["source"]), str(path))
-            bucket = at.setdefault(key.removeprefix("node:"), [])
-            if pair not in bucket:
-                bucket.append(pair)
+            at.setdefault(key.removeprefix("node:"), {})[pair] = None
     lists: list[list[File]] = []
-    found: dict[File, list[dict]] = {}
+    found: dict[File, dict[str, dict]] = {}
     for sql in sqls:
         ids = [i for i in dict.fromkeys(cast(AsksInSql, store).select_ids(sql, min(_SELECTED, ctx.pack.max_rows))) if i in at and i in nodes and f"node:{i}" not in view.refuted]
         lists.append(list(dict.fromkeys(pair for i in ids for pair in at[i])))
         for i in ids:
             for pair in at[i]:
-                named = found.setdefault(pair, [])
-                if nodes[i] not in named:
-                    named.append(nodes[i])
-    return lists, found
+                found.setdefault(pair, {})[i] = nodes[i]
+    return lists, {pair: list(by_id.values()) for pair, by_id in found.items()}
 
 
 def _packets(ctx: KBContext, question: str, files: list[File], found: dict[File, list[dict]]) -> tuple[list[str], list[str]]:
     """(texts for the readers, the file behind each number); files that nobody may read are said and left out."""
     _, sources, by_kind, personal = originals(ctx)
-    q_text = mask_output(one_line(question)[:_MAX_QUESTION_CHARS])
+    masked_q = mask_personal(mask_output(question), ctx.cfg.personal.patterns, MASK)
+    q_text = mask_output(one_line(masked_q)[:_MAX_QUESTION_CHARS])
     ask = ASK.format(question=q_text)
-    budget = max(1, _PART - len(ask.encode("utf-8", "surrogateescape")) - 32)
+    budget = max(1, _PART - len(ask.encode("utf-8")) - 32)
     texts: list[list[str]] = [[]]
     names: list[str] = []
     size = 0
     for source, path in files:
-        read = read_whole(source, path, sources, by_kind, personal, ctx.cfg.personal.patterns)
+        read = read_whole(source, path, sources, by_kind, personal, ctx.cfg.personal.patterns, most_bytes=_MAX_RAW_BYTES)
         if isinstance(read, Dropped):
             print(f"left out: {one_line(read.place)}: {one_line(read.why)}")
             continue
-        if len(read.encode("utf-8", "surrogateescape")) > _MAX_RAW_BYTES:
-            read = cap_utf8(read, _MAX_RAW_BYTES, "\n# ... file shortened")
         shown = mask_output(shown_file(source, path, ctx.cfg.personal.patterns))
         names.append(shown)
         rows = found[(source, path)]
@@ -158,9 +159,9 @@ def _packets(ctx: KBContext, question: str, files: list[File], found: dict[File,
         said = [f"- {one_line(str(row.get('label') or ''))} | {one_line(str(row.get('summary') or ''))}" for row in rows[:_ROWS]]
         body = [f"| {line}" for line in shorter(read, keep).split("\n")]
         text = mask_output("\n".join([f"=== {len(names)} {shown}", *said, *body]))
-        if len(text.encode("utf-8", "surrogateescape")) > budget:
+        if len(text.encode("utf-8")) > budget:
             text = mask_output(cap_utf8(text, budget))
-        length = len(text.encode("utf-8", "surrogateescape"))
+        length = len(text.encode("utf-8"))
         if texts[-1] and size + length + 1 > budget:
             texts.append([])
             size = 0
@@ -194,6 +195,9 @@ def main(argv: list[str] | None = None) -> int:
         print(f"FAIL pick {exc}", file=sys.stderr)
         return 1
     question = unicodedata.normalize("NFC", args.question)
+    if len(question) > _MAX_QUESTION_INPUT:
+        print(f"FAIL pick question is longer than {_MAX_QUESTION_INPUT} characters", file=sys.stderr)
+        return 2
     try:
         sqls = [Path(path).read_text(encoding="utf-8-sig") for path in args.sql]
     except (OSError, UnicodeDecodeError) as exc:

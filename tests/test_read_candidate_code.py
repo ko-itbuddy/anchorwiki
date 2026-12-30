@@ -64,7 +64,10 @@ class TestShorter(unittest.TestCase):
 
     def test_cap_utf8_respects_byte_limit(self) -> None:
         out = cap_utf8("x = '" + "가" * 100 + "'\n", 80)
-        self.assertLessEqual(len(out.encode("utf-8", "surrogateescape")), 80)
+        self.assertLessEqual(len(out.encode("utf-8")), 80)
+        for limit in (31, 35):
+            trimmed = cap_utf8("가" * 100, limit)
+            self.assertLessEqual(len(trimmed.encode("utf-8")), limit)
 
 
 class TestPick(unittest.TestCase):
@@ -79,13 +82,14 @@ class TestPick(unittest.TestCase):
         (code / "lamp.py").write_text(LAMP, encoding="utf-8")
         (code / "shed.py").write_text(SHED, encoding="utf-8")
         (code / "huge.py").write_text("def huge_line():\n    return '" + "a" * 120_000 + "'\n", encoding="utf-8")
+        (code / "oversize.py").write_text("def too_big():\n    return '" + "b" * 1_050_000 + "'\n", encoding="utf-8")
         for args in (("init", "-q", "-b", "main"), ("add", "-A"), ("commit", "-q", "-m", "x")):
             subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.com", *args], cwd=code, check=True, capture_output=True)
         for script, *args in ((init, "--pack", "packs/code-repo", "--name", "try", "--visibility", "private"), (add_source, "code", "../code", "--kind", "code"), (fetch,), (ingest,), (extract,), (build,)):
             status, said = run(script, *args, "--kb", str(cls.kb))
             assert status == 0, said
         row = {"id": "fn.code/both.py::pair", "type": "function", "label": "pair_rule", "summary": "both", "attrs_json": '{"path": "lamp.py", "symbol": "pair_rule"}', "origin": "owner", "confidence": "heuristic"}
-        status, said = run(record, "node", "--json", __import__("json").dumps(row), "--evidence", "code:lamp.py:1", "--evidence", "code:shed.py:1", "--kb", str(cls.kb))
+        status, said = run(record, "node", "--json", __import__("json").dumps(row), "--evidence", "code:lamp.py:1", "--evidence", "code:shed.py:1", "--evidence", "code:lamp.py:2", "--kb", str(cls.kb))
         assert status == 0, said
         status, said = run(build, "--kb", str(cls.kb))
         assert status == 0, said
@@ -136,6 +140,31 @@ class TestPick(unittest.TestCase):
         self.assertIn(MASK, text)
         self.pick("--of", of, "--marks", "1:0")
 
+    def test_multiline_boundary_secret_and_personal_data_in_question_are_masked(self) -> None:
+        token = "gh" + "p_" + "c3D4" * 9  # invented
+        pem = "-----BEGIN " + "PRIVATE KEY-----\n" + "MIIB" * 8 + "\n-----END " + "PRIVATE KEY-----"
+        question = f"{pem}\nperson.one@company-internal.co.kr\n010-1234-5678\n" + "q " * 995 + token
+        said = self.pick("--sql", str(self.one), question)
+        of = re.search(r"--of (\S+)", said)[1]  # type: ignore[index]
+        paths = [line.strip() for line in said.splitlines() if line.strip().endswith(".txt")]
+        text = "".join(Path(p).read_text(encoding="utf-8") for p in paths)
+        for hidden in (token, "MIIB" * 8, "person.one@company-internal.co.kr", "010-1234-5678"):
+            self.assertNotIn(hidden, text)
+        self.assertIn(MASK, text)
+        self.pick("--of", of, "--marks", "1:0")
+
+    def test_oversize_file_is_dropped_while_normal_file_succeeds(self) -> None:
+        mixed_sql = self.tmp / "mixed.sql"
+        mixed_sql.write_text("SELECT id FROM node WHERE id IN ('fn.code/oversize.py::too_big', 'fn.code/lamp.py::lamp')", encoding="utf-8")
+        said = self.pick("--sql", str(mixed_sql), "Check size limit?")
+        self.assertIn("left out: code:oversize.py: file is larger than 1000000 bytes", said)
+        of = re.search(r"--of (\S+)", said)[1]  # type: ignore[index]
+        paths = [line.strip() for line in said.splitlines() if line.strip().endswith(".txt")]
+        text = "".join(Path(p).read_text(encoding="utf-8") for p in paths)
+        self.assertIn("code:lamp.py", text)
+        self.assertNotIn("code:oversize.py", text)
+        self.pick("--of", of, "--marks", "1:0")
+
     def test_invalid_marks_keep_files_and_runs_get_distinct_ids(self) -> None:
         first = self.pick("--sql", str(self.one), "Where is the lamp?")
         second = self.pick("--sql", str(self.one), "Where is the lamp?")
@@ -145,6 +174,7 @@ class TestPick(unittest.TestCase):
         paths1 = [line.strip() for line in first.splitlines() if line.strip().endswith(".txt")]
         self.assertIn("FAIL", self.pick("--of", of1, "--marks", "bad", code=2))
         self.assertIn("FAIL", self.pick("--of", of1, "--marks", "99:3", code=2))
+        self.assertIn("FAIL", self.pick("--of", of1, "--marks", "9" * 5000 + ":2", code=2))
         self.assertTrue(all(Path(p).exists() for p in paths1))
         with mock.patch.object(pick, "load_kb_context", wraps=pick.load_kb_context) as spy:
             self.pick("--of", of1, "--marks", "1:2")
@@ -159,8 +189,8 @@ class TestPick(unittest.TestCase):
         of = re.search(r"--of (\S+)", said)[1]  # type: ignore[index]
         paths = [line.strip() for line in said.splitlines() if line.strip().endswith(".txt")]
         text = "".join(Path(p).read_text(encoding="utf-8") for p in paths)
-        self.assertIn("code:lamp.py", text)
-        self.assertIn("code:shed.py", text)
+        headers = re.findall(r"^=== \d+ (code:\S+)$", text, re.MULTILINE)
+        self.assertEqual(headers, ["code:lamp.py", "code:shed.py"])
         self.pick("--of", of, "--marks", "1:0 2:0")
 
 

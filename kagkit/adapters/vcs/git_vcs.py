@@ -576,6 +576,20 @@ class GitVersionControl:
         text = cp.stdout
         return text if text.isascii() else text.encode("utf-8", "surrogateescape").decode("utf-8")
 
+    def show_limited(self, src: Source, sha: str, rel_path: str, most_bytes: int) -> str | None:
+        """Read a blob at a commit only when its raw byte size stays within `most_bytes`; None otherwise."""
+        only_open(rel_path)
+        repo_root, _ = self._repo_and_prefix(src)
+        full_rel = self._path_at(src, sha, rel_path)
+        only_open(full_rel)
+        target = f"{self._at(src, sha)}:{full_rel}"
+        size_cp = self._run(repo_root, ["cat-file", "-s", target])
+        if size_cp.returncode != 0:
+            raise FileNotFoundError(f"git cannot read {sha}:{full_rel}: {size_cp.stderr.strip()}")
+        if int(size_cp.stdout.strip()) > most_bytes:
+            return None
+        return self.show(src, sha, rel_path)
+
     def show_bytes(self, src: Source, sha: str, rel_path: str) -> bytes:
         """The raw bytes of a file at a commit, with the same name guards as `show`."""
         only_open(rel_path)

@@ -72,6 +72,7 @@ def shown_file(name: str, path: str, patterns: tuple[tuple[str, str], ...] = ())
 def read_whole(
     name: str, path: str, sources: Mapping[str, Source], vcs_by_kind: Mapping[str, VersionControl],
     personal: Callable[[str, str, str], Sequence[tuple[str, str, int, str]]], patterns: tuple[tuple[str, str], ...] = (),
+    *, most_bytes: int | None = None,
 ) -> str | Dropped:
     """A whole file as answers read it, for a reader; the same files stay closed as for a place."""
     shown = shown_file(name, path, patterns)
@@ -84,7 +85,16 @@ def read_whole(
         head = vcs.head(src)
         if path not in vcs.list_files(src, head):
             return Dropped(shown, "the original has no such file")
-        text = vcs.show(src, head, path).replace("\r\n", "\n")
+        if most_bytes is not None and hasattr(vcs, "show_limited"):
+            loaded = vcs.show_limited(src, head, path, most_bytes)
+            if loaded is None:
+                return Dropped(shown, f"file is larger than {most_bytes} bytes")
+            text = loaded.replace("\r\n", "\n")
+        else:
+            raw_text = vcs.show(src, head, path)
+            if most_bytes is not None and len(raw_text.encode("utf-8", "replace")) > most_bytes:
+                return Dropped(shown, f"file is larger than {most_bytes} bytes")
+            text = raw_text.replace("\r\n", "\n")
     except ClosedByName as exc:
         return Dropped(shown, _closed_why(exc.part, patterns))
     except UnicodeDecodeError as exc:

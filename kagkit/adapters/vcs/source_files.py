@@ -34,6 +34,19 @@ def read_text(path: Path) -> str:
     return once(("file", str(path)), lambda: path.read_text(encoding="utf-8"))
 
 
+def read_text_limited(path: Path, most_bytes: int) -> str | None:
+    """Read at most `most_bytes` UTF-8 bytes from a file on disk; None when the file exceeds that limit."""
+    only_open(str(path), str(path.resolve()))
+    names_here.refuse(path)
+
+    def _load() -> str | None:
+        with path.open("rb") as fh:
+            raw = fh.read(most_bytes + 1)
+        return None if len(raw) > most_bytes else raw.decode("utf-8")
+
+    return once(("file_limited", str(path), most_bytes), _load)
+
+
 def read_bytes(path: Path) -> bytes:
     """The raw bytes of a file of a source on this disk with the same name and link guards as `read_text`."""
     only_open(str(path), str(path.resolve()))
