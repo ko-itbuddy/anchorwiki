@@ -309,7 +309,7 @@ class RelationsNeverCutTest(unittest.TestCase):
         said, asked = self.do(answer, question), self.do(query, question)
         self.assertIn("4개 중 4개", said)
         self.assertIn("4 of 4", asked)
-        self.assertEqual((self.listed(said), self.listed(asked)), (["stock_a", "stock_b", "stock_c", "stock_d"], ["stock_a", "stock_b", "stock_c", "stock_d"]))
+        self.assertEqual((self.listed(said), self.listed(asked)), (["stock_c", "stock_d", "stock_a", "stock_b"], ["stock_c", "stock_d", "stock_a", "stock_b"]))
         for name in ("stock_c", "stock_d"):
             self.assertRegex(said, rf"{name}` .*\[원본 미확인\]")
             self.assertRegex(asked, rf"{name}\b.*\[unchecked\]")

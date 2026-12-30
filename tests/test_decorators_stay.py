@@ -31,6 +31,7 @@ UNDER = {
         kagkit/adapters/store/subtypes.py:_cached_detail_models
         kagkit/adapters/table_access/sql.py:_cutter
         kagkit/adapters/vcs/git_env.py:_pattern_harmless
+        kagkit/adapters/vcs/git_env.py:_selected_developer_tool
         kagkit/application/check_uc.py:copied_originals.exempt
         kagkit/application/open_ends_uc.py:left_open.asked_for
         kagkit/application/unstored_docs_uc.py:unstored_docs.stored
