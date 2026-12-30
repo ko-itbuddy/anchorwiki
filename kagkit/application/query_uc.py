@@ -5,11 +5,11 @@ from __future__ import annotations
 import functools
 import hashlib
 import json
-import re
 from collections import Counter
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
 from dataclasses import replace
 from datetime import datetime
+from itertools import groupby
 from typing import Any
 
 from kagkit.application.cache_uc import prune_unservable
@@ -29,13 +29,14 @@ from kagkit.application.texts_uc import personal_rules
 from kagkit.application.wiki_reads import Search, SoFar, Wiki
 from kagkit.domain.addresses import Address
 from kagkit.domain.alignment import LEADS, WEAK, asks_for_code, content_words, nearest
+from kagkit.domain.answer_lines import search_notes
 from kagkit.domain.decision import Standing, is_open, place
 from kagkit.domain.decision import describe as describe_decision
 from kagkit.domain.derived import compute_fingerprint
 from kagkit.domain.filters import STEP_TIMES, TIMES, FilterError, Page, Where, argument, check_field, declared_for, in_order_of, in_time, matches
 from kagkit.domain.found_rows import NOTHING, UNDECIDED, QueryOutcome, graded, shortest_path, widened
 from kagkit.domain.freshness import require_fresh_fetch
-from kagkit.domain.korean_stem import asks_for_method, negated_terms, search_text
+from kagkit.domain.korean_stem import asks_for_method, negated_terms, predicate_matches, search_text
 from kagkit.domain.logical_form import QueryPlan, default_plan, list_plan
 from kagkit.domain.model import Anchor, DriftStatus, Locator, Source
 from kagkit.domain.names import another_number
@@ -57,8 +58,8 @@ Args = Mapping[str, Any]
 Original = tuple[EvidenceAdapter, Source, Locator, Anchor]
 DOC_FIRST = "이름이 없어 문서부터 보여 줍니다"
 _NO_GUIDE = "방법을 적은 곳을 찾지 못했습니다"
-_PATH = re.compile(r"`[^`]+`|[\w.-]+/[\w./-]+|\b\w+\.(?:py|sql|ts|js|rs|go|java|kt|md)\b|\b\w+\(\)")
 _DOC_ADAPTERS = frozenset(("doc", "doc_lines"))
+_FILE_SUFFIXES = frozenset(("py", "sql", "ts", "js", "rs", "go", "java", "kt", "md"))
 
 
 def path_between(store: KnowledgeStore, a_ids: list[str], b_ids: set[str], max_hops: int, refuted: Collection[str]) -> list[Row]:
@@ -144,10 +145,14 @@ def _chunks(wiki: Wiki, so_far: SoFar, args: Args, question: Question) -> Row:
     return {"kind": "chunks", "items": list(collected.values())[:most]}
 
 
+def _heading(chunk: Row) -> str:
+    locator = json.loads(chunk["locator_json"])
+    return " ".join(str(locator.get(key, "")) for key in ("doc_id", "section", "title"))
+
+
 def passage_rank(chunk: Row, terms: set[str], negative: set[str], document: bool) -> tuple[bool, int]:
     """Give a named heading more weight than incidental occurrences in prose."""
-    locator = json.loads(chunk["locator_json"])
-    title = " ".join(str(locator.get(key, "")) for key in ("doc_id", "section", "title"))
+    title = _heading(chunk)
     heading = set(content_words(search_text(title.replace("_", " ").replace("-", " "))))
     text = str(chunk.get("text") or "")
     body = set(content_words(search_text(text)))
@@ -156,8 +161,30 @@ def passage_rank(chunk: Row, terms: set[str], negative: set[str], document: bool
     return document and not wrong, (8 * len(terms & heading) + len(terms & body)) if not wrong else -1
 
 
-def _document_order(wiki: Wiki, so_far: SoFar, question: str) -> None:
-    if not question or asks_for_code(question) or _PATH.search(question):
+def _has_code_reference(question: str) -> bool:
+    if any(question.split("`")[1:-1:2]):
+        return True
+    for is_path, chars in groupby(question, key=lambda ch: ch.isalnum() or ch in "_./-"):
+        if is_path and "/" in "".join(chars)[1:-1]:
+            return True
+    parts = ["".join(chars) for _, chars in groupby(question, key=lambda ch: ch.isalnum() or ch == "_")]
+    for index, (left, separator) in enumerate(zip(parts, parts[1:])):
+        if left[-1].isalnum() or left[-1] == "_":
+            if separator.startswith("()") or (separator == "." and parts[index + 2:index + 3] and parts[index + 2] in _FILE_SUFFIXES):
+                return True
+    return False
+
+
+def _readable_docs(
+    wiki: Wiki, fs: WorkspaceFS, kb_dir: str, sources: Collection[Mapping[str, Any]],
+) -> list[str]:
+    docs = [s for s in sources if wiki.adapter_of_source(s["name"]) in _DOC_ADAPTERS]
+    away = set(folders_away(fs, docs, kb_dir, lambda table: wiki.store.sources_read() if table == "chunk" else ()))
+    return sorted(s["name"] for s in docs if s["name"] not in away)
+
+
+def _document_order(wiki: Wiki, so_far: SoFar, question: str, checked: Callable[[], list[str]]) -> None:
+    if not question or asks_for_code(question) or _has_code_reference(question):
         return
     out = so_far.outcome
     wiki.nodes.read(out.called)
@@ -165,8 +192,9 @@ def _document_order(wiki: Wiki, so_far: SoFar, question: str) -> None:
         return
     terms = set(content_words(search_text(question)))
     negative = negated_terms(question)
-    guides = sorted(name for name, src in wiki.sources.items()
-                    if wiki.adapter_of_source(name) in _DOC_ADAPTERS and src.settings.get("mode") == "titles")
+    method = asks_for_method(question)
+    names = checked() if method else []
+    guides = [name for name in names if wiki.sources[name].settings.get("mode") == "titles"]
     for data in so_far.results.values():
         if data.get("kind") != "chunks":
             continue
@@ -178,9 +206,30 @@ def _document_order(wiki: Wiki, so_far: SoFar, question: str) -> None:
             data["search_notes"] = [DOC_FIRST]
             for ch in docs:
                 ch.update(beside=True, document_first=True)
-        if asks_for_method(question) and not any(ch["source"] in guides for ch in docs):
-            names = guides or sorted(name for name in wiki.sources if wiki.adapter_of_source(name) in _DOC_ADAPTERS)
-            data.setdefault("search_notes", []).append(f"{_NO_GUIDE}. 확인한 원본: {', '.join(names) or '없음'}")
+        if method and not any(ch["source"] in guides for ch in docs):
+            data.setdefault("search_notes", []).append(f"{_NO_GUIDE}. 확인한 원본: {', '.join(guides or names) or '없음'}")
+
+
+def _note_stem_matches(bundle: Mapping[str, Row], question: str) -> None:
+    matches = predicate_matches(question)
+    if not matches:
+        return
+    for data in bundle.values():
+        kind = data.get("kind")
+        rows = data.get("items", ()) if kind in ("nodes", "graph", "chunks") else ()
+        if not rows:
+            continue
+        matched: set[str] = set()
+        for row in rows:
+            passage = kind == "chunks"
+            text = f'{_heading(row)} {row.get("text") or ""}' if passage else f'{row.get("label") or ""} {row.get("summary") or ""}'
+            original = set(content_words(text.replace("_", " ").replace("-", " ")))
+            terms = original | set(content_words(search_text(text)))
+            matched.update(word for word, stem in matches.items() if stem in terms and word not in original)
+        if matched:
+            data.setdefault("search_notes", []).extend(
+                f"{word} → {stem}로 찾음" for word, stem in matches.items() if word in matched
+            )
 
 
 def _word_plan(question: str) -> QueryPlan:
@@ -522,7 +571,7 @@ def execute_query(
     so_far = SoFar(QueryOutcome(True, 0, asked.question), [Search(wiki, where, allowed=())])
     _run(wiki, so_far, Question(asked.question, where, page, start, listing, use_alignment), asked, cache, known_fields, personal)
     if plan is None and not listing and page is None and use_alignment:
-        _document_order(wiki, so_far, asked.question)
+        _document_order(wiki, so_far, asked.question, lambda: _readable_docs(wiki, fs, kb_dir, sources))
     _say_what_is_known(wiki, so_far, where)
     _cite(wiki, so_far)
 
@@ -547,7 +596,8 @@ def execute_query(
         return {} if not with_dates else dates_of(keys, clock.now()) if dates_of else codec.record_dates(dump_dir, keys, clock.now())
 
     row_limit = max(ROWS, page.limit) if page is not None else ROWS
-    return _answer(wiki, so_far, asked, listing, plan is None, as_shown, Made(mark_of, marks_ahead), repository_names(sources), recorded, with_dates, files_on, row_limit)
+    return _answer(wiki, so_far, asked, listing, plan is None, as_shown, Made(mark_of, marks_ahead), repository_names(sources), recorded, with_dates,
+                   files_on, row_limit, stemmed=plan is None and not listing and use_alignment)
 
 
 def _graded_keys(results: Mapping[str, Row]) -> list[str]:
@@ -567,7 +617,7 @@ def _graded_keys(results: Mapping[str, Row]) -> list[str]:
 def _answer(
     wiki: Wiki, so_far: SoFar, plan: QueryPlan, listing: bool, by_words: bool, as_shown: Callable[[Mapping[str, Row]], dict[str, Row]],
     marks: Mapping[str, str], names: Mapping[str, str], recorded: Callable[[list[str]], dict[str, RecordDate]], with_dates: bool,
-    files_on: FilesOnBranch | None, row_limit: int = ROWS,
+    files_on: FilesOnBranch | None, row_limit: int = ROWS, *, stemmed: bool,
 ) -> QueryOutcome:
     """The outcome with all that the reader is told. `by_words`: asked with a question and not with a plan."""
     out, results = so_far.outcome, so_far.results
@@ -582,6 +632,8 @@ def _answer(
     lines += lines_of_what_is_missing(so_far, bool(direct))
     last = results[plan.steps[-1].out]
     out.bundle = as_shown(last.get("bundle", {plan.steps[-1].out: last}))
+    if stemmed:
+        _note_stem_matches(out.bundle, mask_values(plan.question))
     if not any(s.op == "Filter" for s in plan.steps):  # a plan that filters asked for other rows
         out.leads = as_shown({"leads": {"kind": "nodes", "items": _leads(wiki, so_far, out.bundle, {n["id"] for d in seeds for n in d["items"]})}})["leads"]["items"]
     parts = [*out.bundle.values(), {"kind": "nodes", "items": out.leads}]
@@ -608,7 +660,7 @@ def _answer(
         stated, text.dates = stated_links(cited, wiki.store.passages_in(documents_of(cited)), wiki.drift), wiki.dates_of(cited)
         text.written = recorded([format_row_key("node", (n["id"],)) for data in parts if data.get("kind") in ("nodes", "graph") for n in data["items"][:row_limit]])
         text.written = {**text.written, **wiki.passage_dates([ch["chunk_id"] for data in parts if data.get("kind") == "chunks" for ch in data["items"][:PASSAGES]])}
-    lines.extend(note for data in out.bundle.values() for note in data.get("search_notes", ()))
+    lines.extend(search_notes(out))
     lines.extend(f"{match.replace(' as ', ' = ', 1)}로 찾음" for match in out.widened)
     out.body_at = len(lines)
     for name, data in sorted(out.bundle.items(), key=lambda pair: not any(ch.get("document_first") for ch in pair[1].get("items", ()))):

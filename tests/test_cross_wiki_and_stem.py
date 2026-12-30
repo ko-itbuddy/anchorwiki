@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import unittest
 from dataclasses import replace
 from unittest.mock import Mock
@@ -12,6 +13,7 @@ from kagkit.domain.disclosure import PEER_KIND, Peer
 from kagkit.domain.korean_stem import negated_terms, search_text
 from kagkit.domain.links import Link
 from kagkit.domain.peer_items import PeerItem, PeerReading
+from tests.test_fresh_read import GitKBCase
 
 
 # action, recorded expression, synonym, English term
@@ -62,6 +64,24 @@ class KoreanWorklogTest(unittest.TestCase):
         self.assertEqual(negated_terms("삭제하지 않기로 했다"), {"삭제"})
         self.assertEqual(negated_terms("안 삭제했다"), {"삭제"})
         self.assertEqual(search_text("어떻게 삭제했던 거 방법"), "삭제")
+
+
+class StemmedFactTest(GitKBCase):
+    def test_stem_note_requires_a_matching_fact(self) -> None:
+        self.register()
+        row = {
+            "id": "rule.restore", "type": "policy_rule", "label": "복구", "summary": "백업을 확인한다.",
+            "confidence": "heuristic", "origin": "agent",
+            "attrs_json": json.dumps({"doc_id": "guide.md", "section": "Refund rule"}),
+        }
+        self.ok("record", "node", "--json", json.dumps(row), "--evidence", "guide:guide.md:Refund rule")
+        self.ok("build")
+        for question, expected in (("복구했다", True), ("복구", False), ("압축했다", False)):
+            with self.subTest(question=question):
+                result = json.loads(self.ok("answer", question, "--json", "--offline"))
+                self.assertEqual(any("rule.restore" in str(fact) for fact in result["facts"]), question != "압축했다")
+                notes = [line for line in result["about"] if " → " in line and line.endswith("로 찾음")]
+                self.assertEqual(notes, ["복구했다 → 복구로 찾음"] if expected else [])
 
 
 class CrossWikiTest(unittest.TestCase):

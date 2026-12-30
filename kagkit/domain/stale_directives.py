@@ -2,26 +2,27 @@
 
 from __future__ import annotations
 
-import re
 import unicodedata
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 
 from kagkit.domain.not_seen import closed_place
 
-_HISTORY = re.compile(r"(?:^|/)(?:history|archive|changelog|release[-_ ]?notes|releases)(?:[./_-]|$)", re.I)
-_NEGATED = re.compile(
-    r"\b(?:not|never|no longer|avoid|deprecated|previously|formerly|don't|do not|mustn't)\b"
-    r"|(?:하지\s*마|하지\s*않|금지|더\s*이상|폐기|예전에는|과거에는)",
-    re.I,
+_HISTORY = ("history", "archive", "changelog", "release-notes", "release_notes", "release notes", "releasenotes", "releases")
+_CLAUSES = (";", ". ", "—", "–", " - ", ", but ", "그러나", "하지만", "대신")
+_NEGATED = frozenset((
+    "not", "never", "avoid", "deprecated", "previously", "formerly", "forbidden",
+    "prohibited", "disallow", "disallowed", "ban", "banned", "cannot",
+))
+_CONTRACTIONS = ("don t", "mustn t", "shouldn t", "won t", "can t")
+_IMPERATIVE = frozenset(("use", "keep", "prefer", "run", "choose", "set", "enable", "disable", "write", "store", "send", "read", "deploy"))
+_REQUIRED = frozenset(("must", "shall", "always", "required"))
+_KOREAN_VERBS = ("사용", "설정", "선택", "유지", "실행", "저장")
+_KOREAN_ENDINGS = ("합니다", "한다", "할것", "하세요", "해야")
+_KOREAN_NEGATED = (
+    "하지마", "하지않", "금지", "더이상", "폐기", "예전에는", "과거에는",
+    "안됨", "안된다", "쓰지마", "쓰지않",
 )
-_DIRECTIVE = re.compile(
-    r"^(?:please\s+)?(?:use|keep|prefer|run|choose|set|enable|disable|write|store|send|read|deploy)\b"
-    r"|\b(?:must|shall|always|required)\b|(?:사용|설정|선택|유지|실행|저장)(?:합니다|한다|할\s*것|하세요|해야)",
-    re.I,
-)
-_MARKUP = re.compile(r"^(?:\s*(?:>+|[-*+]|\d+[.)]|\#{1,6})\s+)+")
-_WORDS = re.compile(r"[^\w]+", re.UNICODE)
 
 
 @dataclass(frozen=True, order=True)
@@ -37,11 +38,51 @@ class StaleDirective:
 
 
 def eligible_file(path: str) -> bool:
-    return path.lower().endswith(".md") and not _HISTORY.search(path) and not closed_place({"path": path}, {})
+    lower = path.lower()
+    if not lower.endswith(".md") or closed_place({"path": path}, {}):
+        return False
+    return not any(
+        part == name or part.startswith(tuple(name + suffix for suffix in "._-"))
+        for part in lower.split("/") for name in _HISTORY
+    )
 
 
 def _plain(text: str) -> str:
-    return _WORDS.sub(" ", unicodedata.normalize("NFKC", text).casefold()).strip()
+    normalized = unicodedata.normalize("NFKC", text).casefold()
+    return " ".join("".join(ch if ch.isalnum() or ch == "_" else " " for ch in normalized).split())
+
+
+def _strip_markup(line: str) -> str:
+    words = iter(line.split())
+    for word in words:
+        if word in "-*+" or (word.startswith(">") and not word.strip(">")):
+            continue
+        if word.startswith("#") and len(word) <= 6 and not word.strip("#"):
+            continue
+        if word[-1] in ".)" and word[:-1].isdecimal():
+            continue
+        return " ".join((word, *words))
+    return ""
+
+
+def _live_clauses(line: str) -> Iterator[str]:
+    for separator in _CLAUSES:
+        line = line.replace(separator, ";")
+    for clause in line.split(";"):
+        plain = _plain(clause)
+        words = plain.split()
+        if not words:
+            continue
+        joined, terms = "".join(words), set(words)
+        padded = f" {plain} "
+        if terms & _NEGATED or " no longer " in padded or any(f" {phrase} " in padded for phrase in _CONTRACTIONS):
+            continue
+        if any(phrase in joined for phrase in _KOREAN_NEGATED):
+            continue
+        first = words[1:2] if words[0] == "please" else words[:1]
+        if (_IMPERATIVE.intersection(first) or terms & _REQUIRED
+                or any(verb + end in joined for verb in _KOREAN_VERBS for end in _KOREAN_ENDINGS)):
+            yield padded
 
 
 def scan(
@@ -50,19 +91,23 @@ def scan(
     """The triples are old ID, old label and current replacement ID."""
     if not eligible_file(file):
         return []
-    subjects = [(old, f" {_plain(label)} ", new) for old, label, new in replaced if len(_plain(label)) >= 4]
-    found: set[StaleDirective] = set()
+    subjects = [(old, f" {words} ", new) for old, label, new in replaced if len(words := _plain(label)) >= 4]
+    found: list[StaleDirective] = []
     fence = ""
     for number, raw in enumerate(text.splitlines(), 1):
-        line = _MARKUP.sub("", raw).strip()
+        line = _strip_markup(raw.casefold())
         if line.startswith(("```", "~~~")):
             if not fence:
                 fence = line[:3]
             elif line.startswith(fence):
                 fence = ""
             continue
-        if fence or _NEGATED.search(line) or not _DIRECTIVE.search(line):
+        if fence:
             continue
-        words = f" {_plain(line)} "
-        found.update(StaleDirective(source, file, number, old, new) for old, label, new in subjects if label in words)
-    return sorted(found)
+        seen: set[tuple[str, str]] = set()
+        for clause in _live_clauses(line):
+            for old, label, new in subjects:
+                if (old, new) not in seen and label in clause:
+                    seen.add((old, new))
+                    found.append(StaleDirective(source, file, number, old, new))
+    return found

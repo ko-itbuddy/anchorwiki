@@ -85,6 +85,16 @@ class DocFirstRankingTest(unittest.TestCase):
 
 
 class TitleOnlyGuideTest(GitKBCase):
+    def test_missing_heading_source_is_only_reported_as_unread(self) -> None:
+        self.ok("add_source", "guide", str(self.user / "docs"), "--kind", "doc", "--titles-only")
+        for command in ("fetch", "ingest", "extract", "build"):
+            self.ok(command)
+        self.user.rename(self.tmp / "moved")
+        result = json.loads(self.ok("answer", "어떻게 영수증을 발행하나요", "--json", "--offline"))
+        self.assertFalse(result["facts"])
+        self.assertTrue(any(line.startswith("읽지 못한 원본: guide") for line in result["about"]), result["about"])
+        self.assertIn("방법을 적은 곳을 찾지 못했습니다. 확인한 원본: 없음", result["about"])
+
     def test_search_heading_without_body_and_check_after_rename(self) -> None:
         self.ok("add_source", "guide", str(self.user / "docs"), "--kind", "doc", "--titles-only")
         for command in ("fetch", "ingest", "extract", "build"):

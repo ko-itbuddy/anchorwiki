@@ -51,6 +51,10 @@ def look_there(words: Sequence[str], folders: Mapping[str, object]) -> str:
     return f"{LOOK} {lacking}. 원본 폴더: {', '.join(f'{name}={place}' for name, place in folders.items())}"
 
 
+def search_notes(found: QueryOutcome) -> tuple[str, ...]:
+    return tuple(dict.fromkeys(note for data in found.bundle.values() for note in data.get("search_notes", ())))
+
+
 def about_the_search(found: QueryOutcome, passages: int) -> tuple[str, ...]:
     """What the head of the answer says of the search: words that are missing, filters, other words that were searched."""
     listing = not (found.question or "").strip()
@@ -59,7 +63,7 @@ def about_the_search(found: QueryOutcome, passages: int) -> tuple[str, ...]:
         *((f"질문의 낱말 가운데 위키 어디에도 없는 것: {', '.join(found.nowhere)}",) if found.nowhere else ()),
         *(line for done in found.filtered for line in filter_lines(done, listing, passages)),
         *(f"{w.replace(' as ', ' = ', 1)}로 찾음" for w in found.widened),
-        *(note for data in found.bundle.values() for note in data.get("search_notes", ())),
+        *search_notes(found),
         *beside_the_rows(found),
     )
 

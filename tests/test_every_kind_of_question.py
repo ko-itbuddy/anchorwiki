@@ -26,6 +26,7 @@ from scripts import answer, build, fetch, query  # noqa: E402
 from scripts import eval as eval_cli  # noqa: E402
 from tests.hosted import accept_places  # noqa: E402
 from tests.test_groups_store import A, B, C, D, GroupCase  # noqa: E402
+from tests.test_fresh_read import GitKBCase, commit_push  # noqa: E402
 from tests.test_query_alignment import _shop_kb_copy  # noqa: E402
 from tests.test_lookups_use_an_index import Watch  # noqa: E402
 
@@ -122,6 +123,20 @@ class Case(unittest.TestCase):
         with redirect_stdout(out), redirect_stderr(out):
             code = command.main([*args, "--kb", str(self.kb)])
         return code, out.getvalue()
+
+
+class StemmedQuestion(GitKBCase):
+    def test_each_question_command_reports_the_passage_and_stem_match(self) -> None:
+        commit_push(self.author, {"docs/guide.md": "# 복구\n\n백업을 확인하세요.\n"}, "add recovery guide")
+        self.ok("add_source", "guide", str(self.user / "docs"), "--kind", "doc", "--titles-only")
+        for command in ("fetch", "ingest", "extract", "build"):
+            self.ok(command)
+        for command in ("answer", "ask", "query"):
+            with self.subTest(command=command):
+                result = json.loads(self.ok(command, "복구했다", "--json", "--offline"))
+                self.assertTrue(any("복구" in str(fact) for fact in result["facts"]), result["facts"])
+                self.assertIn("복구했다 → 복구로 찾음", result["about"])
+                self.assertIn("복구했다 → 복구로 찾음", self.ok(command, "복구했다", "--offline"))
 
 
 class EveryOption(Case):
