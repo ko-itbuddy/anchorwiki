@@ -487,11 +487,11 @@ uv run scripts/answer.py --kb kb --place 'code:src/lamp.py:12-30' --place 'docs:
 
 ```bash
 uv run scripts/pick.py --kb kb --sql one.sql --sql two.sql "질문"
-uv run scripts/pick.py --kb kb --of ID --marks "1:3 2:0 ..."
+uv run scripts/pick.py --kb kb --of ID --marks "1:3 2:0"
 ```
 
 - `SELECT` 둘이 돌려준 후보 파일(양쪽에 모두 나온 파일 먼저, 최대 35개)을 모읍니다.
-- `--place`와 같은 안전 막힘(비밀값처럼 보이는 값, 닫힌 파일 이름, 허용되지 않은 개인정보)을 적용하고, 통과한 코드만 import·빈 줄·지목되지 않은 긴 함수의 가운데를 줄여 `.state/reading/` 비공개 조각 파일로 써서 `kb-part-reader`에 넘깁니다.
+- `--place`와 같은 안전 막힘(비밀값처럼 보이는 값, 닫힌 파일 이름, 경로의 개인정보)을 적용하고, 통과한 코드만 import·빈 줄·지목되지 않은 긴 함수의 가운데를 줄여 `.state/reading/` 비공개 조각 파일로 써서 `kb-part-reader`에 넘깁니다.
 - 읽은 AI가 `2` 또는 `3`으로 표시한 파일만 `[heuristic]`(검토하지 않은 AI의 읽기, 위키에 저장하지 않음)으로 출력하고, `--marks`를 받으면 조각 파일을 바로 지웁니다.
 
 ## 느릴 때 까닭 찾기
