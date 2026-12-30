@@ -14,6 +14,12 @@ In a command, put every id and every name in single quotes. One that itself hold
 
 Accuracy first. Save tokens by not reading what is not needed, never by cutting, merging or paraphrasing what is needed.
 
+Reuse a complete design-context response already saved by the tool client. Export the raw response from the client and import the file directly. Never copy, summarize or retype it. Importing the same revision again performs zero writes and makes zero Figma calls.
+
+```bash
+anc connect figma import-tool '<raw-file>' --url '<node-url>' --source '<src>' --kb '<dir>'
+```
+
 ## Rule 0: Never Dump Full Canvases
 - Never capture a full Figma page/canvas screenshot or dump a deep recursive node tree into context.
 - Map cheaply first with shallow metadata only (`Page -> Section -> top-level Frame / Component` names, `node-id`s, `width x height`), then pick targets and fetch one unit (`<= 4096px`) at a time.

@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 import tempfile
 from collections.abc import Iterator
@@ -28,6 +29,7 @@ from kagkit.domain.redaction import RefusedContent  # noqa: E402
 from kagkit.domain.design_unit import MAX_UNIT_DIMENSION_PX  # noqa: E402
 from kagkit.domain.given_and_stored import Given, adf_texts, compare, figma_texts, storage_texts  # noqa: E402
 from kagkit.domain.kinds import known_only  # noqa: E402
+from kagkit.domain.tool_output import IMPORT_KINDS  # noqa: E402
 from scripts._wiring import add_kb_option, closes_snapshots, load_kb_context, make_atlassian, make_connector, make_sign_in, report_refused  # noqa: E402
 
 
@@ -48,6 +50,10 @@ def _texts(connector: str, answer: dict[str, Any]) -> Iterator[Given]:
     if connector == "github":
         body = answer.get("body") or answer.get("description") or answer.get("shortDescription") or ""
         return iter([(str(body), "text", False)]) if body else iter(())
+    if connector in ("amplitude", "braze"):
+        return iter((line, "text", False) for line in str(answer.get("body") or "").splitlines() if line.strip())
+    if markdown := ((answer.get("body") or {}).get("markdown") or {}).get("value"):
+        return iter((line, "text", False) for line in markdown.splitlines() if line.strip())
     return storage_texts(str(((answer.get("body") or {}).get("storage") or {}).get("value") or ""))
 
 
@@ -134,16 +140,39 @@ def _account(argv: list[str]) -> int:
     return 1
 
 
-@closes_snapshots("connect")
-def main(argv: list[str] | None = None) -> int:
-    argv = sys.argv[1:] if argv is None else argv
-    if argv and argv[0] in ACCOUNT_COMMANDS:
-        return _account(argv)
+def _reader(kind: str, command: str) -> Any:
+    if kind == "amplitude":
+        from kagkit.adapters.connectors.amplitude import AmplitudeConnector
+
+        return AmplitudeConnector()
+    if kind == "braze":
+        from kagkit.adapters.connectors.braze import BrazeConnector
+
+        return BrazeConnector()
+    if kind in ("jira", "confluence") and command != "parse-url" and not os.environ.get(f"{kind.upper()}_TOKEN"):
+        sign_in = make_sign_in()
+        try:
+            stored = sign_in.has_credentials()
+        except NotSetUp:
+            stored = False
+        if stored:
+            from kagkit.adapters.connectors.confluence import ConfluenceConnector
+            from kagkit.adapters.connectors.jira import JiraConnector
+            from scripts._wiring import make_asset_cache
+
+            cls = JiraConnector if kind == "jira" else ConfluenceConnector
+            return cls(mcp=make_atlassian(sign_in), image_cache=make_asset_cache())
+    return make_connector(kind)
+
+
+def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="Sync unit-level image+document bundles with mandatory origin_url from Figma, Confluence, or Jira.",
-        epilog="login atlassian signs in to Jira and Confluence in the browser, logout atlassian ends it. list, check, status and sync do not use that sign-in: they need the token.",
+        description="Read external documents and store units with their origin_url.",
+        epilog="login atlassian signs in to Jira and Confluence in the browser. list, check, status and sync use that sign-in "
+        "when the service's API token is unset. logout atlassian ends the sign-in. Amplitude uses AMPLITUDE_API_TOKEN and "
+        "AMPLITUDE_PROJECT_ID. Braze uses BRAZE_API_KEY and BRAZE_BASE_URL.",
     )
-    parser.add_argument("connector", choices=["figma", "confluence", "jira", "github"])
+    parser.add_argument("connector", choices=[*IMPORT_KINDS, "github"])
     sub = parser.add_subparsers(dest="cmd", required=True)
 
     p_parse = sub.add_parser("parse-url", help="Parse a Figma, Confluence, or Jira URL/ID.")
@@ -170,8 +199,48 @@ def main(argv: list[str] | None = None) -> int:
     p_sync.add_argument("--unit-id", default="", help="Optional unit id override")
     p_sync.add_argument("--max-px", type=int, default=MAX_UNIT_DIMENSION_PX, help="Max unit image px")
 
-    args = parser.parse_args(argv)
-    conn = make_connector(args.connector)
+    p_import = sub.add_parser("import-tool", help="Import a complete raw tool response saved directly by the tool client.")
+    p_import.add_argument("file", type=Path, help="Saved UTF-8 tool response")
+    p_import.add_argument("--url", required=True, help="Origin URL of the resource")
+    p_import.add_argument("--source", help="Registered source name, defaulting to the connector name")
+    add_kb_option(p_import)
+    return parser
+
+
+def _import_tool(args: argparse.Namespace) -> int:
+    from kagkit.adapters.connectors.tool_import import import_tool
+    from scripts.design_unit import _tells_of_others
+
+    if args.connector not in IMPORT_KINDS:
+        raise ValueError("this connector does not support import-tool")
+    source = args.source or args.connector
+    ctx = load_kb_context(args.kb, sources="verify")
+    src_dir = resolve_source_dir(ctx.fs, ctx.codec, str(ctx.kb_dir), str(ctx.dump_dir), source)
+    outcome = import_tool(args.connector, args.file, origin_url=args.url, source_name=source, source_dir=src_dir,
+                          tells_of_others=_tells_of_others(ctx) if ctx.peers else None)
+    print(json.dumps(outcome, ensure_ascii=False, sort_keys=True))
+    return 0
+
+
+@closes_snapshots("connect")
+def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
+    if argv and argv[0] in ACCOUNT_COMMANDS:
+        return _account(argv)
+    args = _parser().parse_args(argv)
+    try:
+        if args.cmd == "import-tool":
+            return _import_tool(args)
+        conn = _reader(args.connector, args.cmd)
+        return _read(args, conn)
+    except RefusedContent as exc:
+        return report_refused([exc.refusal])
+    except Exception as exc:  # noqa: BLE001
+        print(f"FAIL connect {args.connector} {args.cmd} {exc}", file=sys.stderr)
+        return 1
+
+
+def _read(args: argparse.Namespace, conn: Any) -> int:
     if args.cmd == "check":
         try:
             lines = sys.stdin.read() if args.addresses == "-" else Path(args.addresses).read_text(encoding="utf-8")
@@ -190,38 +259,33 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(target, ensure_ascii=False, sort_keys=True))
         return 0
 
-    try:
-        if args.cmd == "list":
-            units = conn.list_units(target)
-            _tell_left_out(args.connector, conn)
-            print(json.dumps({"connector": args.connector, "units": units}, ensure_ascii=False, indent=2))
-            return 0
+    if args.cmd == "list":
+        units = conn.list_units(target)
+        _tell_left_out(args.connector, conn)
+        print(json.dumps({"connector": args.connector, "units": units}, ensure_ascii=False, indent=2))
+        return 0
 
-        ctx = load_kb_context(args.kb, sources="verify" if args.cmd == "sync" else "read")
-        src_dir = resolve_source_dir(ctx.fs, ctx.codec, str(ctx.kb_dir), str(ctx.dump_dir), args.source)
+    ctx = load_kb_context(args.kb, sources="verify" if args.cmd == "sync" else "read")
+    src_dir = resolve_source_dir(ctx.fs, ctx.codec, str(ctx.kb_dir), str(ctx.dump_dir), args.source)
 
-        if args.cmd == "status":
-            res = check_remote_unit_status(ctx.fs, conn, target, source_dir=src_dir, unit_id=args.unit_id)
-            print(json.dumps(res.data, ensure_ascii=False, sort_keys=True))
-            return res.exit_code
+    if args.cmd == "status":
+        res = check_remote_unit_status(ctx.fs, conn, target, source_dir=src_dir, unit_id=args.unit_id)
+        _tell_left_out(args.connector, conn)
+        print(json.dumps(res.data, ensure_ascii=False, sort_keys=True))
+        return res.exit_code
 
-        if args.cmd == "sync":
-            res = sync_remote_unit(
-                conn,
-                target,
-                source_name=args.source,
-                source_dir=src_dir,
-                unit_id=args.unit_id,
-                max_px=args.max_px,
-            )
-            _tell_left_out(args.connector, conn)
-            print(f"ok connect {args.connector} sync {res.message}")
-            return res.exit_code
-    except RefusedContent as exc:
-        return report_refused([exc.refusal])
-    except Exception as exc:  # noqa: BLE001
-        print(f"FAIL connect {args.connector} {args.cmd} {exc}", file=sys.stderr)
-        return 1
+    if args.cmd == "sync":
+        res = sync_remote_unit(
+            conn,
+            target,
+            source_name=args.source,
+            source_dir=src_dir,
+            unit_id=args.unit_id,
+            max_px=args.max_px,
+        )
+        _tell_left_out(args.connector, conn)
+        print(f"ok connect {args.connector} sync {res.message}")
+        return res.exit_code
 
     return 2
 

@@ -1,4 +1,4 @@
-"""Jira REST connector implementing `ConnectorPort` (uses `BinaryAssetCachePort`)."""
+"""Read a Jira ticket using REST or the signed-in Atlassian MCP tools."""
 
 from __future__ import annotations
 
@@ -19,7 +19,9 @@ from kagkit.domain.design_unit import (
     sanitize_unit_slug,
 )
 from kagkit.domain.jira_md import jira_adf_to_markdown, parse_jira_url
+from kagkit.domain.confluence_md import confluence_storage_to_markdown
 from kagkit.domain.kinds import named
+from kagkit.domain.tool_output import jira_payload
 from kagkit.domain.unit_links import UnitLink, link_of, part_of
 
 _IN_KOREAN = {"blocks": "이 티켓이 막고 있음", "is blocked by": "이 티켓을 막고 있음"}
@@ -77,13 +79,29 @@ class JiraConnector(AtlassianConnector):
 
     def current_revision(self, target: dict[str, Any]) -> str | None:
         key = str(target["ticket_key"])
-        base = self._resolve_base_url()
-        data = self._door.json(
-            f"{base}/rest/api/3/issue/{urllib.parse.quote(key)}?fields=updated",
-            self._headers(),
-        )
+        if self._mcp is not None:
+            data = self._mcp_issue(target)
+        else:
+            base = self._resolve_base_url()
+            data = self._door.json(
+                f"{base}/rest/api/3/issue/{urllib.parse.quote(key)}?fields=updated",
+                self._headers(),
+            )
         updated = (data.get("fields") or {}).get("updated")
         return str(updated) if updated else None
+
+    def _mcp_issue(self, target: dict[str, Any]) -> dict[str, Any]:
+        key = str(target["ticket_key"])
+        raw = self._mcp_call(target, "getJiraIssue", issueIdOrKey=key, view="full")
+        issue = jira_payload(raw)
+        fields = issue["fields"]
+        if str(issue.get("key") or "").upper() != key.upper() or not fields.get("summary"):
+            raise ValueError("Atlassian MCP did not return the requested Jira ticket")
+        for field in ("status", "issuetype"):
+            if isinstance(fields.get(field), str):
+                fields[field] = {"name": fields[field]}
+        self.left_out = tuple(f"MCP에 {field} 필드 없음" for field in sorted(_READ - fields.keys()))
+        return issue
 
     def list_units(
         self, target: dict[str, Any], *, max_px: int = MAX_UNIT_DIMENSION_PX
@@ -109,20 +127,26 @@ class JiraConnector(AtlassianConnector):
         max_px: int = MAX_UNIT_DIMENSION_PX,
     ) -> DesignUnitSpec:
         key = str(target["ticket_key"]).upper()
-        base = self._resolve_base_url()
-        headers = self._headers()
+        base = self._mcp_base(target) if self._mcp is not None else self._resolve_base_url()
+        headers = {} if self._mcp is not None else self._headers()
         raw_origin = str(target.get("origin_url") or f"{base}/browse/{key}")
         origin_url = resolve_and_validate_origin_url("jira", raw_origin, ticket_key=key)
 
-        data = self._door.json(f"{base}/rest/api/3/issue/{urllib.parse.quote(key)}?fields=*all&expand=names", headers)
+        data = self._mcp_issue(target) if self._mcp is not None else self._door.json(
+            f"{base}/rest/api/3/issue/{urllib.parse.quote(key)}?fields=*all&expand=names", headers,
+        )
         fields = data.get("fields") or {}
         summary = " ".join(str(fields.get("summary") or key).split())  # one line: what is below the title is the header
         status_name = str((fields.get("status") or {}).get("name") or "").strip()
         updated = str(fields.get("updated") or "v1").strip()
         uid = unit_id.strip() or sanitize_unit_slug(f"jira-{key.lower()}")
 
-        away: list[str] = []
-        desc_md = jira_adf_to_markdown(fields.get("description"), away)
+        away = list(self.left_out) if self._mcp is not None else []
+        description = fields.get("description")
+        if self._mcp is not None and data.get("appliedContentFormat") == "html" and isinstance(description, str):
+            description, _ = confluence_storage_to_markdown(description, away)
+            fields["description"] = description
+        desc_md = jira_adf_to_markdown(description, away)
         refuse(source_name, uid, f"{summary}\n{desc_md}")
 
         def ticket(issue: Any) -> str:
@@ -150,10 +174,9 @@ class JiraConnector(AtlassianConnector):
             (str(att.get("content") or ""), Path(str(att.get("filename") or "")).suffix.lower())
             for att in fields.get("attachment") or [] if isinstance(att, dict)
         ]
-        wanted = [(url, ext) for url, ext in attached if ext in ALLOWED_IMAGE_EXTS and url]
-        unread = len(attached) - len(wanted)
-        pictures = ((number, self._door.bytes(url, headers, base), ext) for number, (url, ext) in enumerate(wanted))
-        images = stored_images(self._cache or DesignImageCache(), source_name, uid, pictures, version=updated, max_px=max_px)
+        if self._mcp is not None and fields.get("attachment"):
+            away.append("MCP의 첨부 파일 본체")
+        images, unread = self._issue_images(attached, headers, base, source_name, uid, updated, max_px)
 
         comment = fields.get("comment") or {}
         comments = max(int(comment.get("total") or 0), len(comment.get("comments") or []))
@@ -178,3 +201,14 @@ class JiraConnector(AtlassianConnector):
             keywords=keywords,
             **images,
         )
+
+    def _issue_images(
+        self, attached: list[tuple[str, str]], headers: dict[str, str], base: str,
+        source: str, uid: str, version: str, max_px: int,
+    ) -> tuple[dict[str, Any], int]:
+        if self._mcp is not None:
+            return {}, 0
+        wanted = [(url, ext) for url, ext in attached if ext in ALLOWED_IMAGE_EXTS and url]
+        pictures = ((number, self._door.bytes(url, headers, base), ext) for number, (url, ext) in enumerate(wanted))
+        images = stored_images(self._cache or DesignImageCache(), source, uid, pictures, version=version, max_px=max_px)
+        return images, len(attached) - len(wanted)
