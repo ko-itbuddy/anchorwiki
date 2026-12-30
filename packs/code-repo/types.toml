@@ -158,8 +158,8 @@ writer = "tool"
 
 [rels.requests]
 label_ko = "요청"
-src = ["function", "module"]
-dst = ["route"]
+src = ["function", "class", "module"]
+dst = ["route", "external_system"]
 writer = "tool"
 
 [rels.publishes]

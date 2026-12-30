@@ -49,15 +49,32 @@ class OpsAndMediaTests(unittest.TestCase):
             "host=db password=\ndemo",
             "host=db password\r\f=\v\t'demo'",
             "postgresql://db.example.test/app?%70assword=%2B&mode=test",
+            "postgresql://db.example.test/app?sslmode=require;%70assword=synthetic-pw",
+            "postgresql://db.example.test/app?%50wd=+",
+            "postgresql://db.example.test/app?passwd=synthetic-pw",
+            "dsn='postgresql://[::1]/app?mode=test;passwd=synthetic-pw'",
+            "host=db password=;synthetic-pw", "host=db password=;",
+            "host=db;local password=;",
+            "host=db password = ';synthetic-pw'", "password\n=\n;synthetic-pw",
+            r"host=db user=app password='foo\'bar'",
+            r'host=db passwd="\""', r"host=db pwd='\\'",
+            "Server=host;Password=;synthetic-pw;", "Server=host;Pwd={;synthetic-pw};",
+            "Server=https://host;Pwd=synthetic-pw;",
+            "Password=;synthetic-pw",
         ):
             with self.subTest(uri=uri):
                 self.assertIn(find_connection_secret(uri), {"url credentials", "password field"})
         for text in (
             "PAYMENT_DB_URL", "https://www.example.test/items/@alice", "postgres://db.example.test",
             "Password=;", "Password=''", 'Password=""', "Password\n=\n",
+            "Server=host;Password=;", "Server=host;Password=;Database=app", "Server=host;Pwd={};",
+            "host=db password='' user=app", 'host=db passwd=""',
             "postgresql://db.example.test/app?%70assword=&mode=test",
+            "https://www.example.test/items#%70assword=demo",
+            "[https://www.example.test/items?q=demo]; https://www.example.test/items/@alice",
         ):
-            self.assertIsNone(find_connection_secret(text))
+            with self.subTest(text=text):
+                self.assertIsNone(find_connection_secret(text))
 
     def test_idea_and_measurement(self) -> None:
         self.assertTrue(is_unset_idea({"type": "idea", "attrs_json": '{"status":"trying"}'}))
@@ -155,18 +172,20 @@ class PackWorkflowTests(unittest.TestCase):
         self._ok(init.main, "--pack", "code-repo")
         url = self._media_source()
         context = load_kb_context(str(self.kb), sources="skip")
-        value = "fictional-value"
-        for index, prefix in enumerate((
-            "host=db password=\n", "host=db password\n=\n",
-            "postgresql://db.example.test/app?%70assword=",
-            "postgresql://db.example.test/app?mode=test&%50ASSWORD=",
-            "postgresql://db.example.test/app?%70wd=",
+        value = "synthetic-pw"
+        for index, template in enumerate((
+            "host=db password=\n{}", "host=db password\n=\n{}",
+            "postgresql://db.example.test/app?%70assword={}",
+            "postgresql://db.example.test/app?mode=test&%50ASSWORD={}",
+            "postgresql://db.example.test/app?%70wd={}",
+            "host=db password=;{}", "Server=host;Password=;{};", "Server=host;Pwd={{;{}}};",
+            "postgresql://db.example.test/app?sslmode=require;%70assword={}",
         )):
-            with self.subTest(prefix=prefix):
+            with self.subTest(template=template):
                 node_id = f"infra.db{index}"
                 row = {"id": node_id, "type": "infra_resource", "label": "데이터베이스",
                        "summary": "", "origin": "agent", "confidence": "heuristic",
-                       "attrs_json": {"kind": "database", "endpoint_env": prefix + value}}
+                       "attrs_json": {"kind": "database", "endpoint_env": template.format(value)}}
                 code, out, err = run(record.main, "node", "--json", json.dumps(row),
                                      "--evidence", f"clip:{url}", "--kb", str(self.kb))
                 self.assertFalse(value in out + err, "the password appeared in CLI output")
@@ -175,6 +194,22 @@ class PackWorkflowTests(unittest.TestCase):
                     self.assertFalse(bool(unit.find("evidence", row_key=f"node:{node_id}")), "evidence was stored")
                 self.assertEqual(code, 2)
                 self.assertIn(CONNECTION_SECRET_MESSAGE, err)
+        for index, endpoint in enumerate((
+            "Password=;", "Server=host;Password=;", "Server=host;Password=;Database=app", "PAYMENT_DB_URL",
+        )):
+            with self.subTest(endpoint=endpoint):
+                row = {"id": f"infra.allowed{index}", "type": "infra_resource", "label": "데이터베이스",
+                       "summary": "", "origin": "agent", "confidence": "heuristic",
+                       "attrs_json": {"kind": "database", "endpoint_env": endpoint}}
+                self._ok(record.main, "node", "--json", json.dumps(row), "--evidence", f"clip:{url}")
+
+    def test_code_repo_supports_topics_and_external_requests(self) -> None:
+        self._ok(init.main, "--pack", "code-repo")
+        spec = load_kb_context(str(self.kb), sources="skip").pack
+        self.assertTrue({"topic", "external_system"} <= set(spec.evidence_kinds["code"].node_types))
+        for src in ("module", "function", "class"):
+            with self.subTest(src=src):
+                self.assertTrue(spec.rels["requests"].allows(src, "external_system"))
 
     def test_policy_docs_records_an_idea_and_an_infra_resource_with_media(self) -> None:
         self._ok(init.main, "--pack", "policy-docs")
