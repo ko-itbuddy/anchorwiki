@@ -27,7 +27,7 @@ from kagkit.adapters.store.file_tables import GONE, TIME_LINE, keep_stamps
 from kagkit.adapters.store.living import FORM_ERRORS, SAME, BeingChanged, Damaged, LivingDatabase, NotLiving, end_rows, fits, note_taken_out, put_sum, says_same
 from kagkit.adapters.store.local_text import TABLE as PASSAGES, held_texts, with_text
 from kagkit.adapters.store.models import MODELS
-from kagkit.adapters.store.opened import ask, ask_chunked, ask_in_cached, chunks_of, numbered
+from kagkit.adapters.store.opened import ask, ask_chunked, ask_in_cached, chunks_of, numbered, told
 from kagkit.adapters.store.read_models import VIEW
 from kagkit.adapters.store.refused import any_refused, refused_in
 from kagkit.adapters.store.rows import Writing, add, note, take
@@ -99,11 +99,20 @@ class FileImport:
             if found.gone:
                 refuse_gone(self._files, tuple(dump_lines.COLUMNS), had_rows=_had_rows(known, found))
             nothing_new = not found.changed and (bool(known) or says_same(conn))
-            if not nothing_new or found.stamps != known:
+            mixed_policy = ""
+            if nothing_new and found.modes:
+                old_policy, = told(conn, DUMP_POLICY)
+                if old_policy:
+                    old_mode, _, stored = old_policy.partition(":")
+                    if old_mode in ("none", "gzip", "zstd") and any(mode != old_mode for mode in found.modes.values()):
+                        mixed_policy = f"mixed:{stored or 'True'}"
+            if not nothing_new or found.stamps != known or mixed_policy:
                 if not fits(conn.serialize()):
                     raise Damaged(str(self.database.path))
                 if nothing_new:
                     keep_stamps(db, found.stamps)
+                    if mixed_policy:
+                        note(db, {DUMP_POLICY: mixed_policy})
                 else:
                     ShortWay(db, self.database, self.dump_format).go(found)
                     self._end(db, found, True)
@@ -205,7 +214,7 @@ class FileImport:
         note(db, {LOCAL_PASSAGES: local})
         if wrote or disk_mode == "":
             note(db, {DUMP_POLICY: f"{mode}:{stored}"})
-        elif disk_mode is not None and disk_mode != "mixed":
+        elif disk_mode is not None:
             note(db, {DUMP_POLICY: f"{disk_mode}:{stored}"})
         since = since_of(by_key(_lines_of_times(conn, [SINCE])))
         fingerprint = with_passages(state_of(stamps), local)

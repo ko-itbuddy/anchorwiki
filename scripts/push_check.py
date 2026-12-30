@@ -201,6 +201,8 @@ def _accept() -> list[str]:
 
 def _copied(kb: Path, folder: str) -> str:
     """What the KB still holds of its originals, as it lies here now. It is only said: it never stops a push."""
+    if not (kb / "dumps").is_dir():
+        return ""
     try:
         ctx = load_kb_context(str(kb), sources="skip")
         with ctx.codec.look(str(ctx.dump_dir)) as unit:
