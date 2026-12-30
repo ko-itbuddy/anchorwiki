@@ -67,12 +67,35 @@ class ServerTemplateMapTest(TestCase):
             ('<!-- <a th:href="@{/ignored}"></a> -->', []),
             ('<!--/* <a th:href="@{/ignored}"></a> */-->', []),
             ('<!--/*/ <a th:href="@{/ignored}"></a> -->', []),
+            ('<!--/*/ <a href="/ignored"></a> /*/-->', []),
         )
         for source, expected in cases:
             with self.subTest(source=source):
                 read = ServerTemplateReader().read("shop", {"views/cart.html": source}, MapConfig())
                 self.assertEqual([(show_path(call.path), call.line) for call in read.calls], expected)
                 self.assertEqual(read.gaps, [])
+
+    def test_consecutive_unclosed_attributes_recover_at_following_tag(self):
+        cases = (
+            ("""<div title="broken\n<div title="still broken\n<a th:href='@{/after}'></a>""", 3),
+            ('<div title="broken\n<div title="still broken\n<a th:href="@{/after}"></a>', 3),
+            ('<div title="broken <div title="still broken <a th:href="@{/after}"></a>', 1),
+        )
+        for source, line in cases:
+            with self.subTest(source=source):
+                read = ServerTemplateReader().read("shop", {"views/cart.html": source}, MapConfig())
+                self.assertEqual([(show_path(call.path), call.line) for call in read.calls], [("/after", line)])
+                self.assertEqual(read.gaps, [])
+
+    def test_thymeleaf_prototype_comments_are_limited_to_html_templates(self):
+        files = {
+            "views/cart.jsp": '<!--/*/ <a href="${pageContext.request.contextPath}/hidden"></a> /*/-->',
+            "views/cart.html": '<!--/*/\n<a th:href="@{/real}"></a>\n/*/-->',
+        }
+        read = ServerTemplateReader().read("shop", files, MapConfig())
+        self.assertEqual([(call.file, show_path(call.path), call.line) for call in read.calls],
+                         [("views/cart.html", "/real", 2)])
+        self.assertEqual(read.gaps, [])
 
     def test_thymeleaf_entities_keep_original_line_offsets(self):
         files = {"views/cart.html": '<button th:onclick="장바구니 &amp;&amp;&amp;&amp;\n'
@@ -118,6 +141,32 @@ class ServerTemplateMapTest(TestCase):
             with self.subTest(length=1 + 2 * pairs):
                 source = prefix + "'" + r"\'" * pairs
                 self.assertEqual(list(_route_names(source)), [("items;list", "/items;view=grid")])
+
+    def test_blade_route_aliases_are_scoped_to_each_php_namespace(self):
+        select = r"""use Illuminate\Support\Facades\Route as Routes;
+Route::get('/items', fn () => 'items')->name('items');
+Routes::get('/selected', fn () => 'selected')->name('selected');"""
+        shadow = r"""use App\Menu as Routes;
+use App\Route;
+Routes::get('/other', fn () => 'other')->name('items');
+Route::get('/shadowed', fn () => 'shadowed')->name('items');
+\Route::get('/global', fn () => 'global')->name('global');
+App\Route::get('/relative', fn () => 'relative')->name('items');"""
+        for namespaces in (
+            f"namespace A;\n{select}\nnamespace B;\n{shadow}",
+            f"namespace A {{\n{select}\n}}\nnamespace B {{\n{shadow}\n}}",
+        ):
+            with self.subTest(namespaces=namespaces):
+                files = {
+                    "routes/web.php": namespaces,
+                    "views/cart.blade.php": """<a href="{{ route('items') }}"></a>
+<a href="{{ route('selected') }}"></a>
+<a href="{{ route('global') }}"></a>""",
+                }
+                read = ServerTemplateReader().read("shop", files, MapConfig())
+                self.assertEqual([(call.verb, show_path(call.path), call.line) for call in read.calls],
+                                 [("GET", "/items", 1), ("GET", "/selected", 2), ("GET", "/global", 3)])
+                self.assertEqual(read.gaps, [])
 
     def test_unclosed_thymeleaf_outer_expression_keeps_closed_inner_expression(self):
         files = {"views/cart.html": '<a th:href="@{/broken @{/valid}"></a>\n<a th:href="@{/after}"></a>'}

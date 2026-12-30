@@ -18,7 +18,8 @@ from kagkit.domain.signs import is_word
 from kagkit.ports.lsp import Servers
 from kagkit.ports.route_map import ReadResult
 
-TEMPLATE_ENDINGS = (".html", ".htm", ".vm", ".blade.php", ".ftl", ".ftlh", ".jsp", ".twig", ".mustache", ".hbs")
+_HTML_ENDINGS = (".html", ".htm", ".xhtml")
+TEMPLATE_ENDINGS = (*_HTML_ENDINGS, ".vm", ".blade.php", ".ftl", ".ftlh", ".jsp", ".twig", ".mustache", ".hbs")
 UNREAD_TEMPLATE = "server_template_unread"
 _STATIC = frozenset({
     ".css", ".js", ".mjs", ".map", ".png", ".jpg", ".jpeg", ".gif", ".svg", ".webp", ".ico",
@@ -34,7 +35,7 @@ _CONTEXT_PATHS = ("${pageContext.request.contextPath}", "${request.contextPath}"
 _ROUTE_METHODS = frozenset({"get", "post", "put", "patch", "delete", "options"})
 _ROUTE_FACADE = "illuminate\\support\\facades\\route"
 _HELPERS = frozenset({"route", "url", "path", "asset"})
-_CACHE_VERSION = "6"
+_CACHE_VERSION = "7"
 
 
 @dataclass(frozen=True)
@@ -58,39 +59,57 @@ def _first_php_literal(call: Node) -> str | None:
     return "".join(text(segment) for segment in segments)
 
 
-def _route_aliases(root: Node) -> set[str]:
-    aliases = set()
+def _record_route_alias(clause: Node, aliases: dict[str, bool]) -> None:
+    parts = named(clause)
+    if not parts or parts[0].type not in {"name", "qualified_name"}:
+        return
+    target = text(parts[0]).lower()
+    if clause.parent.type == "namespace_use_group":
+        prefix = next((part for part in named(clause.parent.parent) if part.type == "namespace_name"), None)
+        if prefix is not None:
+            target = text(prefix).lower() + "\\" + target
+    alias = clause.child_by_field_name("alias")
+    name = text(alias).lower() if alias is not None else target.rsplit("\\", 1)[-1]
+    aliases[name] = target.lstrip("\\") == _ROUTE_FACADE
+
+
+def _route_calls(root: Node) -> Iterator[tuple[Node, dict[str, bool]]]:
+    aliases: dict[str, bool] = {}
+    outer: list[tuple[int, dict[str, bool]]] = []
     for node in walk(root):
-        if node.type != "namespace_use_clause":
-            continue
-        parts = named(node)
-        if len(parts) == 2 and text(parts[0]).lstrip("\\").lower() == _ROUTE_FACADE:
-            aliases.add(text(parts[1]).lower())
-    return aliases
+        while outer and node.start_byte >= outer[-1][0]:
+            _, aliases = outer.pop()
+        if node.type == "namespace_definition":
+            if (body := node.child_by_field_name("body")) is not None:
+                outer.append((body.end_byte, aliases))
+            aliases = {}
+        elif node.type == "namespace_use_clause":
+            _record_route_alias(node, aliases)
+        elif node.type == "scoped_call_expression":
+            yield node, aliases
 
 
-def _route_scope(call: Node, aliases: set[str]) -> bool:
+def _route_scope(call: Node, aliases: dict[str, bool]) -> bool:
     scope = call.child_by_field_name("scope")
-    if scope is not None and scope.type in {"name", "qualified_name"}:
-        name = text(scope).lstrip("\\").lower()
-        return name in {"route", _ROUTE_FACADE} or (scope.type == "name" and name in aliases)
-    # Without a semicolon the grammar may attach the following Route to the scope of ::get.
-    separator = next((child for child in call.children if child.type == "::"), None)
-    previous = separator.prev_named_sibling if separator is not None else None
-    if previous is None or not previous.is_error:
-        return False
-    name = text(previous).lstrip("\\").lower()
-    return name in {"route", _ROUTE_FACADE} or name in aliases
+    if scope is None or scope.type not in {"name", "qualified_name"}:
+        # A missing semicolon can move the following route scope into an error node.
+        separator = next((child for child in call.children if child.type == "::"), None)
+        scope = separator.prev_named_sibling if separator is not None else None
+        if scope is None or not scope.is_error:
+            return False
+    name = text(scope).lower()
+    if name.startswith("\\"):
+        return name in {"\\route", "\\" + _ROUTE_FACADE}
+    if "\\" in name:
+        return name == _ROUTE_FACADE
+    return aliases.get(name, name == "route")
 
 
 def _route_names(source: str) -> Iterator[tuple[str, str]]:
     if not source.lstrip().startswith(("<?php", "<?=")):
         source = "<?php " + source
     root = parse_loosely("php", source.encode("utf-8", "surrogateescape"))
-    aliases = _route_aliases(root)
-    for call in walk(root):
-        if call.type != "scoped_call_expression":
-            continue
+    for call, aliases in _route_calls(root):
         name = call.child_by_field_name("name")
         if name is None or name.type != "name" or text(name).lower() not in _ROUTE_METHODS:
             continue
@@ -408,22 +427,15 @@ def _next_tag(source: bytes, start: int, end: int) -> int | None:
     return None
 
 
-def _unclosed_quote(tag: Node) -> tuple[int, int] | None:
-    children = tag.children
-    if not tag.is_error or [child.type for child in children[:2]] != ["<", "tag_name"]:
-        return None
-    for index, attr in enumerate(children[2:-2], 2):
-        equals, quote = children[index + 1:index + 3]
+def _unclosed_quote(attributes: list[Node]) -> tuple[int, int] | None:
+    for attr, equals, quote in zip(attributes, attributes[1:], attributes[2:]):
         if attr.type == "attribute_name" and equals.type == "=" and quote.type in {"'", '"'}:
             return attr.start_byte, quote.end_byte
     return None
 
 
-def _damaged_attribute(source: bytes, tag: Node) -> tuple[int, int] | None:
-    children = tag.children
-    if [child.type for child in children[:2]] != ["<", "tag_name"]:
-        return None
-    for attr in children[2:]:
+def _attribute_damage(source: bytes, attributes: list[Node], tag_end: int) -> tuple[int, int] | None:
+    for attr in attributes:
         if attr.type != "attribute":
             continue
         # A following tag's opening quote can be consumed as this value's closing quote.
@@ -431,54 +443,72 @@ def _damaged_attribute(source: bytes, tag: Node) -> tuple[int, int] | None:
         if len(parts) != 2 or parts[1].type != "quoted_attribute_value":
             continue
         value = parts[1]
+        if value.children[-1].is_missing:
+            if (boundary := _next_tag(source, value.start_byte + 1, tag_end)) is not None:
+                return attr.start_byte, boundary
+            continue
         end = value.end_byte - 1
         boundary = _next_tag(source, value.start_byte + 1, end)
         if boundary is not None and source[boundary:end].rstrip().endswith(b"="):
             return attr.start_byte, boundary
-    if unclosed := _unclosed_quote(tag):
+    if unclosed := _unclosed_quote(attributes):
         start, value_start = unclosed
-        if (boundary := _next_tag(source, value_start, tag.end_byte)) is not None:
+        if (boundary := _next_tag(source, value_start, tag_end)) is not None:
             return start, boundary
     return None
 
 
-def _tag_repairs(source: bytes, node: Node) -> Iterator[tuple[int, int]]:
-    damage = _damaged_attribute(source, node)
-    if damage is None:
-        return
-    yield damage
-    _, start = damage
-    # An error node can absorb a chain of damaged tags on successive lines.
-    # Check each swallowed line separately, so recovery needs only one full reparse.
-    while (boundary := _next_tag(source, start + 1, node.end_byte)) is not None:
-        chunk = source[start:boundary]
-        if b"\n" not in chunk or b">" in chunk:
-            break
-        fragment = parse_loosely("html", chunk)
-        broken = next((quote for child in named(fragment) if (quote := _unclosed_quote(child))), None)
-        if broken is None:
-            break
-        yield start + broken[0], boundary
-        start = boundary
+def _damaged_attribute(source: bytes, tag: Node) -> tuple[int, int] | None:
+    children = tag.children
+    # An ERROR can contain intact start tags before the flat tokens of a damaged one.
+    starts = [at for at, (opening, name) in enumerate(zip(children, children[1:]))
+              if opening.type == "<" and name.type == "tag_name"]
+    for start, stop in zip(starts, [*starts[1:], len(children)]):
+        end = children[stop].start_byte if stop < len(children) else tag.end_byte
+        if damage := _attribute_damage(source, children[start + 2:stop], end):
+            return damage
+    return None
 
 
 def _recover_tags(source: bytes, root: Node) -> Node:
-    masked = None
-    covered = 0
-    for node in walk(root):
-        if node.start_byte < covered or not (node.is_error or node.has_error):
-            continue
-        if not (node.is_error or node.type in {"start_tag", "self_closing_tag"}):
-            continue
-        for start, covered in _tag_repairs(source, node):
-            if masked is None:
-                masked = bytearray(source)
+    current = source
+    masked: bytearray | None = None
+    for _ in range(16):
+        if not root.has_error:
+            break
+        spans: list[tuple[int, int]] = []
+        covered = 0
+        for node in walk(root):
+            if node.start_byte < covered or not (node.is_error or node.has_error):
+                continue
+            if not (node.is_error or node.type in {"start_tag", "self_closing_tag"}):
+                continue
+            if damage := _damaged_attribute(current, node):
+                start, boundary = damage
+                if covered <= start < boundary <= len(current):
+                    spans.append(damage)
+                    covered = boundary
+        if not spans:
+            break
+        if masked is None:
+            masked = bytearray(current)
+        for start, boundary in spans:
             masked[start] = ord(">")
-            _mask(masked, start + 1, covered)
-    return root if masked is None else parse_loosely("html", bytes(masked))
+            _mask(masked, start + 1, boundary)
+        updated = bytes(masked)
+        if updated == current:
+            break
+        current = updated
+        root = parse_loosely("html", current)
+    return root
 
 
-def _prototype_markup(source: bytes) -> bytes:
+def _prototype_markup(file: str, source: bytes) -> bytes:
+    if not file.lower().endswith(_HTML_ENDINGS):
+        return source
+    lower = source.lower()
+    if not any(marker in lower for marker in (b"th:", b"data-th-", b"thymeleaf", b"@{", b"~{")):
+        return source
     opening, closing = b"<!--/*/", b"/*/-->"
     masked = None
     at = 0
@@ -502,7 +532,7 @@ def _prototype_markup(source: bytes) -> bytes:
 
 
 def _markup_links(file: str, source: bytes, names: Mapping[str, str]) -> Iterator[_Link]:
-    source = _prototype_markup(source)
+    source = _prototype_markup(file, source)
     root = parse_loosely("html", source)
     recovered: list[_Link] = []
     if root.has_error:

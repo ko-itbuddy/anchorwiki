@@ -4,10 +4,10 @@ from __future__ import annotations
 
 import json
 import posixpath
-from bisect import bisect_left
 from collections.abc import Collection, Iterator, Mapping
 from dataclasses import asdict
 
+from kagkit.adapters.route_map.syntax import Node, line, named, parse_loosely, walk
 from kagkit.adapters.route_map.yaml_tree import Entry, YamlUnread, parse_yaml
 from kagkit.domain.code_facts import USES_COMPONENT, FileFacts, RefFact
 from kagkit.domain.route_map import Unread
@@ -289,49 +289,44 @@ def _shader_include(row: str) -> str:
     return ""
 
 
-def _xml_source(attributes: str) -> tuple[int, str] | None:
-    at = 0
-    while at < len(attributes):
-        if attributes[at].isspace():
-            at += 1
-            continue
-        start = at
-        while at < len(attributes) and is_word(attributes[at], "_.:-"):
-            at += 1
-        name = attributes[start:at]
-        while at < len(attributes) and attributes[at].isspace():
-            at += 1
-        if at == len(attributes) or attributes[at] != "=":
-            return None
-        at += 1
-        while at < len(attributes) and attributes[at].isspace():
-            at += 1
-        quote = attributes[at:at + 1]
-        if quote not in ('"', "'") or (end := attributes.find(quote, at + 1)) < 0:
-            return None
-        if name == "src":
-            return at + 1, attributes[at + 1:end]
-        at = end + 1
-    return None
+def _ui_tag_parts(node: Node) -> list[Node]:
+    if node.type in {"start_tag", "self_closing_tag"}:
+        return named(node)
+    if not node.is_error:
+        return []
+    # HTML treats unprefixed <Style> as raw text and rejects its self-closing token.
+    children = node.children
+    if [child.type for child in children[:2]] != ["<", "tag_name"] or children[1].text != b"Style":
+        return []
+    for at, child in enumerate(children[2:], 2):
+        if child.type == "/>":
+            return children[1:at]
+        if child.type != "attribute":
+            break
+    return []
 
 
 def _ui_sources(content: str) -> Iterator[tuple[int, str]]:
-    newlines = [at for at, char in enumerate(content) if char == "\n"]
-    head, *tags = content.split("<")
-    at = len(head) + 1
-    line_start = head.count("\n")
-    for markup in tags:
-        line_end = line_start + markup.count("\n")
-        tag, close, _ = markup.partition(">")
-        stop = 0
-        while stop < len(tag) and is_word(tag[stop], "_.:-"):
-            stop += 1
-        if close and tag[:stop].rsplit(":", 1)[-1] in {"Style", "Template"}:
-            if (source := _xml_source(tag[stop:])) and source[1]:
-                offset, target = source
-                yield 1 + bisect_left(newlines, at + stop + offset, line_start, line_end), target
-        at += len(markup) + 1
-        line_start = line_end
+    root = parse_loosely("html", content.encode("utf-8", "surrogateescape"))
+    for node in walk(root):
+        parts = _ui_tag_parts(node)
+        if not parts or parts[0].text.rsplit(b":", 1)[-1] not in {b"Style", b"Template"}:
+            continue
+        for attr in parts[1:]:
+            if attr.type != "attribute":
+                continue
+            fields = named(attr)
+            if len(fields) != 2 or fields[0].type != "attribute_name" or fields[0].text != b"src":
+                continue
+            key, value = fields
+            if value.type == "quoted_attribute_value" and not value.has_error:
+                raw = value.text[1:-1]
+            elif value.type == "attribute_value":
+                raw = value.text
+            else:
+                continue
+            if target := raw.decode("utf-8", "surrogateescape").strip():
+                yield line(key), target
 
 
 def _named_references(path: str, content: str, obj: Mapping[str, object], names: Mapping[str, str]) -> Iterator[tuple[int, str]]:

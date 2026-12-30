@@ -216,7 +216,7 @@ class UnityProjectTest(TestCase):
             with self.subTest(source=source):
                 self.assertEqual([(ref.target, ref.line) for ref in facts[source].refs], [((target, ""), 1)])
 
-    def test_uxml_sources_use_their_original_value_lines(self):
+    def test_uxml_sources_use_their_original_attribute_lines(self):
         files = {
             "Assets/Ui.uxml": '<Style\n src="Colours.uss"\n/>\n'
                              '<ui:Template\n src="Card.uxml" />\n'
@@ -228,6 +228,23 @@ class UnityProjectTest(TestCase):
         self.assertEqual([(ref.target, ref.line) for ref in fact.refs], [
             (("Assets/Colours.uss", ""), 2), (("Assets/Card.uxml", ""), 5), (("Assets/Colours.uss", ""), 6),
         ])
+
+    def test_uxml_sources_follow_attribute_nodes_and_ignore_comments(self):
+        cases = (
+            ('<!-- <ui:Style\n src="Colours.uss"\n/> -->', []),
+            ('<ui:Style\n src=\n "Colours.uss"\n/>', [3]),
+            ('<ui:Style\n name="a > b" src="Colours.uss"\n/>', [3]),
+            ('<ui:Style\n src=Colours.uss />', [3]),
+        )
+        for markup, lines in cases:
+            with self.subTest(markup=markup):
+                files = {
+                    "Assets/Ui.uxml": '<ui:UXML xmlns:ui="UnityEngine.UIElements">\n' + markup + "\n</ui:UXML>",
+                    "Assets/Colours.uss": "",
+                }
+                fact = next(fact for fact in build_unity_facts(files, {}, {}) if fact.path == "Assets/Ui.uxml")
+                self.assertEqual([(ref.target, ref.line) for ref in fact.refs],
+                                 [(("Assets/Colours.uss", ""), line) for line in lines])
 
     def test_full_project_inventory_links_and_projection(self):
         files = {
