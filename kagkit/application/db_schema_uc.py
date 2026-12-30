@@ -11,6 +11,7 @@ from kagkit.domain.db_schema import (
     Place,
     Reference,
     SourceDdl,
+    Statement,
     is_undo_file,
     order_files,
 )
@@ -30,6 +31,7 @@ class DdlSource:
 class DbSchema:
     reader: str
     catalog: Catalog
+    routines: list[Statement] = field(default_factory=list)
     references: list[Reference] = field(default_factory=list)
     gaps: list[Gap] = field(default_factory=list)
     undo_files: list[str] = field(default_factory=list)
@@ -56,7 +58,9 @@ def read_db_schema(sources: Sequence[DdlSource], reader: DdlReader) -> DbSchema:
             own = shown.get(file) or everywhere
             dialect = source.dialect or (next(iter(own)) if len(own) == 1 else "")
             ddl = reader.read(source.name, file, source.files[file], dialect)
-            read.append((file, ddl.statements))
+            result.routines.extend(s for s in ddl.statements if s.action == "routine")
+            read.append((file, tuple(s for s in ddl.statements if s.action != "routine")))
+            result.gaps.extend(gap for s in ddl.statements if s.action == "routine" for gap in s.gaps)
             made = sum(s.action in ("create", "like") for s in ddl.statements)
             result.create_tables_in_text += ddl.create_tables_in_text
             result.create_tables_read += made
@@ -65,6 +69,7 @@ def read_db_schema(sources: Sequence[DdlSource], reader: DdlReader) -> DbSchema:
                 place = Place(file, 1, 1, source.name)
                 result.gaps.append(Gap("create-table-count", place, "CREATE TABLE", detail))
         result.files_read += len(read)
+        read.sort(key=lambda item: bool(item[1]) and all(s.kind == "ORM TABLE" for s in item[1]))
         catalog.apply(SourceDdl(source.name, source.group or source.name, source.schema, tuple(read)))
     result.references, unresolved = catalog.references()
     result.gaps += catalog.gaps + unresolved

@@ -81,6 +81,25 @@ for _stream in (sys.stdout, sys.stderr):
         _stream.reconfigure(encoding="utf-8", errors="replace")
 
 
+def _routines(found: DbSchema) -> list[dict[str, object]]:
+    result: list[dict[str, object]] = []
+    for routine in found.routines:
+        names = set(routine.mentions)
+        if routine.table is not None:
+            names.add(".".join(filter(None, (routine.table.schema, routine.table.name))))
+        tables = []
+        for name in sorted(names):
+            schema, _, label = name.rpartition(".")
+            matches = [table.id for table in found.catalog.tables.values()
+                       if table.place.source == routine.place.source and table.name == label
+                       and (not schema or table.schema == schema)]
+            if len(matches) == 1:
+                tables.extend(matches)
+        result.append({"type": "trigger" if routine.kind == "TRIGGER" else "procedure", "name": routine.name,
+                       "place": asdict(routine.place), "tables": sorted(set(tables))})
+    return result
+
+
 def as_data(found: DbSchema) -> dict[str, object]:
     catalog = found.catalog
     schemas = catalog.all_schemas()
@@ -96,6 +115,7 @@ def as_data(found: DbSchema) -> dict[str, object]:
             for _, t in sorted(catalog.tables.items())
         ],
         "references": [asdict(r) for r in found.references],
+        **({"routines": _routines(found)} if found.routines else {}),
         "gaps": [asdict(g) for g in found.gaps],
         "coverage": {
             "files": found.files_read,
@@ -121,6 +141,8 @@ def as_text(found: DbSchema) -> str:
         lines.append(f"  {table.id} columns={len(table.columns)} keys={len(table.keys)} {place}{mark}")
     lines.append(f"references ({len(found.references)})")
     lines += [f"  {r.src} -> {r.dst}" for r in found.references]
+    for routine in _routines(found):
+        lines.append(f"  {routine['type']} {routine['name']} {routine['tables']}")
     lines.append(f"gaps ({len(found.gaps)})")
     lines += [_gap_line(g) for g in found.gaps]
     skipped = ", ".join(f"{k} {v}" for k, v in sorted(Counter(found.catalog.skipped).items())) or "none"
@@ -348,9 +370,9 @@ def main(argv: list[str] | None = None) -> int:
             parser.error(f"duplicate source name: {name}")
         wanted.append((name, folder, pairs))
     try:
-        from kagkit.adapters.ddl.sql_files import SqlDdlReader
+        from kagkit.adapters.ddl.by_file import DefinitionReader
 
-        reader = SqlDdlReader()
+        reader = DefinitionReader()
     except (ImportError, RuntimeError) as error:
         print(f"error: {error}. Run: uv run --extra ddl scripts/ddl.py ...", file=sys.stderr)
         return 1

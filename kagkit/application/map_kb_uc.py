@@ -8,6 +8,7 @@ server is missing, failed or was not asked), keeps its stored rows and gets no n
 from __future__ import annotations
 
 import hashlib
+import json
 from collections import Counter
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from contextlib import suppress
@@ -17,7 +18,7 @@ from kagkit.application.base_uc import Requests, save_requests
 from kagkit.application.gap_uc import OpenCalls, save_open_calls
 from kagkit.application.index_uc import SERVER, indexed_tree, up_to_date
 from kagkit.application.left_rows import routes_before, rows_of_program
-from kagkit.application.map_uc import RouteMap, Submodules, build_route_map, server_problem
+from kagkit.application.map_uc import ExtraMap, RouteMap, Submodules, build_route_map, server_problem
 from kagkit.application.readings_uc import Shelf
 from kagkit.application.map_write_uc import MapOutcome, holds_components, holds_schedules, stored_counts, write_map
 from kagkit.application.sources import own_sources, resolve_source
@@ -28,7 +29,8 @@ from kagkit.domain.code_map import (
     exclusion_entries, is_test_file,
 )
 from kagkit.domain.libraries import Libraries
-from kagkit.domain.model import Rows, Source, canonical_json
+from kagkit.domain.model import Change, Rows, Source, canonical_json
+from kagkit.domain.node_id import evidence_by_key
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.qualified_name import around as above, last, without_types
 from kagkit.domain.row_hash import row_key_for_row
@@ -36,11 +38,13 @@ from kagkit.domain.signatures import one_per_name, stores
 from kagkit.domain.table_access import EITHER
 from kagkit.domain.refuted import without_refuted
 from kagkit.domain.route_map import SCREEN, Binding, Gap, MapConfig, Nameless, Route, SourceConfig, show_path
-from kagkit.domain.writer_rules import CALLER_UNKNOWN, MAX_CANDIDATES, attrs_of
+from kagkit.domain.writer_rules import BEFORE, CALLER_UNKNOWN, MAX_CANDIDATES, attrs_of
 from kagkit.ports.call_graph import CallReader
 from kagkit.ports.lsp import Servers, ServerUse
 from kagkit.ports.protocols import DumpCodec, EvidenceAdapter, RowChecker, VersionControl, WorkspaceFS
-from kagkit.ports.route_map import NOIR, LibraryScan, Readings, RouteMapReader, RouteProgram, SourceTree
+from kagkit.ports.route_map import NOIR, LibraryScan, Readings, RouteMapReader, RouteProgram, SourceTree, Wants
+
+from kagkit.application.gateway import apply_gateway_changes
 
 Pinned = Mapping[str, tuple[Source, str]]  # source name -> (source, the one commit this run reads)
 
@@ -61,6 +65,8 @@ _REL_OF_FACT = {"calls": "calls", "implements": "overrides", USES_COMPONENT: USE
 # route reason `path-not-literal`.
 _ROUTE_REASONS = {
     "handler_unresolved": "handler-unresolved",
+    "middleware-unresolved": "handler-unresolved",
+    "copied-values-drift": "handler-unresolved",
     "not_a_controller": "handler-unresolved",
     "openapi_spec_not_read": "parse-error",
 }
@@ -626,7 +632,8 @@ class _Translator:
                 continue
             reason = _ROUTE_REASONS.get(gap.reason, "path-not-literal")
             key = CallKey(gap.verb, gap.path)
-            gaps.append(self._route_gap(gap.repo, gap.file, gap.line, reason, key=key, raw=gap.detail, read_by=gap.read_by))
+            gaps.append(self._route_gap(gap.repo, gap.file, gap.line, reason, key=key, raw=gap.detail, read_by=gap.read_by,
+                                        rel=gap.rel or "route", candidates=gap.candidates))
         return routes, gaps
 
     def _files(self) -> Iterable[MapGap]:
@@ -824,6 +831,7 @@ def stored_targets(rows: Rows) -> dict[str, set[str]]:
 def _inputs(
     plan: MapPlan, trees: Mapping[str, str], readers: Sequence[RouteMapReader], callers: Sequence[CallReader],
     pinned: Mapping[str, str], pack: Pack, scan: LibraryScan | None = None, program: RouteProgram | None = None,
+    extra: bool = False,
 ) -> dict[str, dict[str, str]]:
     """For each source a hash of everything besides its own files that its rows depend on.
 
@@ -843,7 +851,8 @@ def _inputs(
         for name, c in plan.config.sources.items()
     }
     routes = digest(tools((r.name, r.version, r.servers) for r in readers), dict(trees), config, *([] if holds_schedules(pack) else ["no schedules"]),
-                    *([scan.version] if scan else []), *([[program.name, program.version]] if program else []))
+                    *([scan.version] if scan else []), *([[program.name, program.version]] if program else []),
+                    *([["route-relations", sorted({"guards", "same_value", "references"} & pack.rels.keys())]] if extra else []))
     calls = ["receiver locations", tools((r.name, r.version, (r.server,)) for r in callers), *([] if holds_components(pack) else ["no components"]),
              *(["signatures"] if stores(pack) else [])]
 
@@ -881,6 +890,8 @@ def draw_map(
     program: RouteProgram | None = None,
     source_bindings: Mapping[str, Mapping[str, Binding]] | None = None,
     timer: Callable[[], float] | None = None,
+    extras: ExtraMap | None = None,
+    extra_files: Wants | None = None,
 ) -> DrawOutcome:
     """Read the sources and store their map. What is stored already and would come out the same is
     not read again: a source's calls, and everything when no source of the run changed (`full` reads all).
@@ -892,11 +903,11 @@ def draw_map(
     except ValueError as exc:
         return DrawOutcome(MapOutcome(ok=False, errors=(str(exc),)))
     trees = {name: vcs.blob_sha(src, commit, "") for name, (src, commit) in plan.sources.items()}
-    inputs = _inputs(plan, trees, readers, callers, pinned or {}, pack, scan, program)
+    inputs = _inputs(plan, trees, readers, callers, pinned or {}, pack, scan, program, extras is not None)
     nested = {name: vcs.has_nested(src, commit) for name, (src, commit) in plan.sources.items()}
     # A source that cannot be read now is no change for the others: they were joined to what it held last.
     last = {n: tree for n in plan.failed if (tree := indexed_tree(rows, n))}
-    before = _inputs(plan, {**trees, **last}, readers, callers, pinned or {}, pack, scan, program) if last else inputs
+    before = _inputs(plan, {**trees, **last}, readers, callers, pinned or {}, pack, scan, program, extras is not None) if last else inputs
     same = {n for n in trees if not full and any(up_to_date(rows, n, trees[n], i[n], nested[n]) for i in (inputs, before))}
     if trees and same == set(trees):
         return DrawOutcome(stored_counts(rows), plan.failed, unchanged=tuple(sorted(same)))
@@ -906,11 +917,11 @@ def draw_map(
         callers, set(trees) - kept,
         Shelf(readings, pinned or {}, full) if readings is not None and servers is not None else None,
         scan, plan.submodules, program, routes_before(rows_of_program(rows, {n: vcs.list_files(*plan.sources[n]) for n in trees})),
-        timer=timer,
+        timer=timer, extras=extras, extra_files=extra_files,
     )
     found.servers = [use for use in found.servers if use.language]
     if program and any(read.problem for read in found.programs.values()):  # the next run is to ask it again
-        without = _inputs(plan, trees, readers, callers, pinned or {}, pack, scan)
+        without = _inputs(plan, trees, readers, callers, pinned or {}, pack, scan, extra=extras is not None)
         inputs = {n: without[n] if n in found.programs and found.programs[n].problem else given for n, given in inputs.items()}
     drawn = translate(found, plan, readers, fallback_ok or {}, pinned, callers, inputs, stored_targets(rows))
     if not drawn.balanced:
@@ -918,10 +929,13 @@ def draw_map(
         return DrawOutcome(MapOutcome(ok=False, errors=(error,)), drawn.failed, found, drawn.calls)
     if not drawn.map.indexes:
         return DrawOutcome(MapOutcome(ok=False), drawn.failed, found)
+    drawn = replace(drawn, map=_extra_map(drawn.map, found, pack))
     write_started = timer() if timer is not None else 0.0
     written = write_map(
         fs, codec, pack, check_rows, vcs, adapter, drawn.map, kb_dir=kb_dir, dump_dir=dump_dir, dry_run=dry_run
     )
+    if written.ok and not written.refused and not dry_run and extras is not None:
+        written = _store_route_extras(codec, dump_dir, pack, check_rows, found, drawn.map, written)
     write_s = round(max(0.0, timer() - write_started), 3) if timer is not None else 0.0
     timings = {name: {**parts, "write": write_s} for name, parts in found.timings.items()}
     gaps_by_source = dict(sorted(Counter(g.at.source for g in drawn.map.gaps).items()))
@@ -936,3 +950,72 @@ def draw_map(
             trees[n], tuple(c for c in found.requests if c.repo == n), tuple(p for p in found.prefixes if p.repo == n),
         ) for n in plan.sources if n not in drawn.failed}, registered)
     return DrawOutcome(written, drawn.failed, found, drawn.calls, drawn.inside, tuple(sorted(kept)), timings, gaps_by_source)
+
+
+def _extra_map(mapped: CodeMap, found: RouteMap, pack: Pack) -> CodeMap:
+    joined = {(link.call.repo, link.call.file, link.call.line) for link in found.links}
+    uses = []
+    for use in mapped.uses:
+        if use.type == "external_system" or use.rel in {"publishes", "consumes"}:
+            spec = pack.rels.get(use.rel)
+            if use.type not in pack.node_types or spec is None or not spec.allows(use.src.kind if use.src.qualname else "module", use.type):
+                continue
+        if use.type != "external_system" or (use.src.source, use.src.path, use.line) not in joined:
+            uses.append(use)
+    extra = []
+    indexed = {i.source for i in mapped.indexes}
+    if "module" in pack.node_types and (spec := pack.rels.get("same_value")) and spec.allows("module", "module"):
+        for repo, left, one, right, other, same in found.copied:
+            if same and repo in indexed:
+                extra.append(MapCall("same_value", CodePlace(repo, left, "", one, one), CodePlace(repo, right, "", other, other),
+                                     one, one, copy=(left, one)))
+    return replace(mapped, uses=tuple(uses), calls=(*mapped.calls, *extra))
+
+
+def _route_changes(rows: Rows, pack: Pack, found: RouteMap, indexed: set[str]) -> list[Change]:
+    proof = evidence_by_key(rows)
+    reviewed = {r["row_key"] for r in rows.table("review")}
+    nodes = {row["id"]: row for row in rows.table("node")}
+    changes: list[Change] = []
+    for edge in rows.table("edge"):
+        if edge["rel"] not in {"routes", "requests"} or edge["origin"] != "extract":
+            continue
+        key = row_key_for_row("edge", edge)
+        for evidence in proof.get(key, []):
+            source = evidence["source"]
+            if source not in indexed or evidence["seq"] != 1:
+                continue
+            at = json.loads(evidence["locator_json"])
+            if edge["rel"] == "routes" and at.get(BEFORE) and (spec := pack.rels.get("guards")):
+                start, end = nodes[edge["dst"]], nodes[edge["src"]]
+                if spec.allows(start["type"], end["type"]):
+                    guard = {**edge, "src": start["id"], "dst": end["id"], "rel": "guards"}
+                    guard_key = row_key_for_row("edge", guard)
+                    if rows.get("edge", (guard["src"], guard["rel"], guard["dst"])) is None:
+                        changes.extend((Change("upsert", "edge", guard), Change("upsert", "evidence", {**evidence, "row_key": guard_key})))
+            elif edge["rel"] == "requests" and key not in reviewed and edge["confidence"] != "confirmed" and (
+                source, at.get("path"), at.get("line")
+            ) in found.waits:
+                value = found.waits[source, at["path"], at["line"]]
+                if at.get("waits") != value:
+                    changes.append(Change("upsert", "evidence", {**evidence, "locator_json": canonical_json({**at, "waits": value})}))
+    return changes
+
+
+def _store_route_extras(
+    codec: DumpCodec, dump_dir: str, pack: Pack, check_rows: RowChecker, found: RouteMap, mapped: CodeMap, outcome: MapOutcome,
+) -> MapOutcome:
+    if "guards" not in pack.rels and not found.waits:
+        return outcome
+    with codec.look(dump_dir) as look:
+        rows, mark = look.everything(), look.mark()
+    changes = _route_changes(rows, pack, found, {index.source for index in mapped.indexes})
+    if not changes:
+        return outcome
+    updated, result = apply_gateway_changes(rows, changes, pack, check_rows, by_tool=True)
+    if not result.ok:
+        return replace(outcome, ok=False, errors=(result.error,))
+    with codec.change(dump_dir) as unit:
+        unit.become(updated, of=mark)
+        refused = unit.keep()
+    return replace(outcome, refused=(*outcome.refused, *refused))

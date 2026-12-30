@@ -5,6 +5,8 @@ from __future__ import annotations
 from dataclasses import replace
 
 from kagkit.adapters.ddl.laravel_migrations import LaravelMigrationReader, is_migration
+from kagkit.adapters.ddl.orm_definitions import orm_kind, read_orm
+from kagkit.adapters.ddl.routines import read_routines
 from kagkit.adapters.ddl.sql_files import SqlDdlReader
 from kagkit.domain.db_schema import MYSQL, POSTGRES, Gap, Place, Statement
 from kagkit.ports.ddl import FileDdl
@@ -13,14 +15,17 @@ from kagkit.ports.ddl import FileDdl
 class DefinitionReader:
     def __init__(self) -> None:
         self.sql, self.migrations = SqlDdlReader(), LaravelMigrationReader()
-        self.name = f"{self.sql.name} {self.migrations.name}"
+        self.name = f"{self.sql.name} {self.migrations.name} orm-ddl/1"
 
     def dialects(self, file: str, text: str) -> frozenset[str]:
-        return frozenset() if is_migration(file) else self.sql.dialects(file, text)
+        return frozenset() if is_migration(file) or orm_kind(file) else self.sql.dialects(file, text)
 
     def read(self, source: str, file: str, text: str, dialect: str = "") -> FileDdl:
+        if orm_kind(file):
+            return read_orm(source, file, text, self.sql, dialect)
         if not is_migration(file):
-            return self.sql.read(source, file, text, dialect)
+            found = self.sql.read(source, file, text, dialect)
+            return replace(found, statements=(*found.statements, *read_routines(source, file, text, dialect)))
         found = self.migrations.read(source, file, text)
         if dialect != POSTGRES:
             return found

@@ -17,7 +17,7 @@ from kagkit.domain.route_map import Gap, MapConfig, Use
 
 PUBLISHES, CONSUMES = "publishes", "consumes"
 RABBITMQ, KAFKA, SQS, LARAVEL = "rabbitmq", "kafka", "sqs", "laravel"
-_KINDS = {RABBITMQ: "queue", KAFKA: "topic", SQS: "queue", LARAVEL: "job"}
+_KINDS = {RABBITMQ: "queue", KAFKA: "topic", SQS: "queue", "sns": "topic", LARAVEL: "job"}
 
 
 @dataclass(frozen=True)

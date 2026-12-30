@@ -1,0 +1,35 @@
+import json
+import unittest
+
+from kagkit.adapters.ddl.by_file import DefinitionReader
+from kagkit.application.db_schema_uc import DdlSource, read_db_schema
+from kagkit.domain.db_schema import POSTGRES
+
+
+class OrmDdlAndRoutinesTest(unittest.TestCase):
+    def test_schema_loads_prisma_entities_migrations_and_snapshots(self):
+        files = {
+            "schema.prisma": 'model Invoice {\n id Int @id\n note String?\n @@map("invoices")\n}\n',
+            "entry.ts": ('import { Entity, Column } from "typeorm";\n'
+                         '@Entity("entries")\nclass Entry { @Column("text") label!: string; }\n'),
+            "migration.ts": ("import { Migration } from '@mikro-orm/migrations';\n"
+                             "class Migration1 extends Migration { up() { this.addSql('CREATE TABLE receipts (id integer);'); }"
+                             " down() { this.addSql('DROP TABLE receipts;'); } }"),
+            ".snapshot-main.json": json.dumps({"tables": [{"name": "archive", "columns": {
+                "id": {"type": "integer", "primary": True}}, "schema": "public"}]}),
+        }
+        found = read_db_schema([DdlSource("sample", files, "sample", "public", POSTGRES)], DefinitionReader())
+        tables = {table.name: table for table in found.catalog.tables.values()}
+        self.assertEqual(set(tables), {"invoices", "entries", "receipts", "archive"})
+        self.assertEqual(tables["receipts"].place.file, "migration.ts")
+
+    def test_routines_have_exact_names_and_table_mentions(self):
+        sql = ("CREATE TABLE items (id integer);\n"
+               "CREATE FUNCTION item_count() RETURNS integer AS $$\n"
+               "SELECT COUNT(*) FROM items;\n$$ LANGUAGE SQL;\n"
+               "CREATE TRIGGER item_event AFTER INSERT ON items FOR EACH ROW EXECUTE FUNCTION notify();\n")
+        found = read_db_schema([DdlSource("sample", {"ddl.sql": sql}, "sample", "public", POSTGRES)], DefinitionReader())
+        routines = {item.name: item for item in found.routines}
+        self.assertEqual(set(routines), {"item_count", "item_event"})
+        self.assertEqual(routines["item_count"].mentions, {"items"})
+        self.assertEqual(routines["item_event"].table.name, "items")

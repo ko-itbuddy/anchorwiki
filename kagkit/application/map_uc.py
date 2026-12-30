@@ -13,7 +13,7 @@ from kagkit.domain.libraries import Libraries
 from kagkit.domain.route_map import Call, Gap, Link, MapConfig, Nameless, Prefix, Route, Screen, Unread, Use, join
 from kagkit.ports.call_graph import CallReader
 from kagkit.ports.lsp import Servers, ServerUse
-from kagkit.ports.route_map import LibraryScan, ProgramRead, ReadResult, RouteMapReader, RouteProgram, SourceTree
+from kagkit.ports.route_map import LibraryScan, ProgramRead, ReadResult, RouteMapReader, RouteProgram, SourceTree, Wants
 
 
 @dataclass
@@ -68,7 +68,12 @@ class RouteMap:
     excluded: dict[str, list[tuple[str, str, int]]] = field(default_factory=dict)
     programs: dict[str, ProgramRead] = field(default_factory=dict)  # repo -> what a program that is not ours read of it
     left: dict[str, frozenset[str] | None] = field(default_factory=dict)  # repo with rows of it -> files it did not look at; None: all
+    waits: dict[tuple[str, str, int], bool | str] = field(default_factory=dict)
+    copied: list[tuple[str, str, int, str, int, bool]] = field(default_factory=list)
     timings: dict[str, dict[str, float]] = field(default_factory=dict)  # repo -> {"server_start": s, "query": s}
+
+
+ExtraMap = Callable[[RouteMap, str, Mapping[str, str], Sequence[Call], Sequence[Route]], Sequence[Route]]
 
 
 def server_problem(use: ServerUse, pinned: Mapping[str, str]) -> str:
@@ -297,6 +302,8 @@ def build_route_map(
     program: RouteProgram | None = None,
     before: Mapping[str, Sequence[Route]] | None = None,
     timer: Callable[[], float] | None = None,
+    extras: ExtraMap | None = None,
+    extra_files: Wants | None = None,
 ) -> RouteMap:
     """`servers` is what the readers ask; it is given here only for its account of the run.
 
@@ -305,7 +312,8 @@ def build_route_map(
     those it found `before` stay when it does not run whole.
     """
     result = RouteMap()
-    calls, routes = [], []
+    calls: list[Call] = []
+    routes: list[Route] = []
     earlier: list[ServerUse] = []  # servers that gave the readings taken from the shelf
     for repo, root in sources:
         started_at = timer() if timer is not None else 0.0
@@ -316,6 +324,7 @@ def build_route_map(
         if scan:  # apart, so that a manifest does not count among the files that the readers read
             manifests = tree.load(repo, root, (scan,))
             result.libraries[repo] = scan.read({**loaded.files, **manifests.files})
+        start_calls, start_routes = len(calls), len(routes)
         failed: set[str] = set()
         seen = _Sites()
         registered: set[tuple[str, int, str, str]] = set()
@@ -329,6 +338,10 @@ def build_route_map(
         if program:
             routes += _read_by_program(result, tree, program, repo, root, routes)
         routes += _left_from_before(result, repo, before or {}, routes)
+        if extras is not None:
+            extra = tree.load(repo, root, (extra_files,)) if extra_files is not None else None
+            files = {**loaded.files, **extra.files} if extra is not None else loaded.files
+            routes[start_routes:] = extras(result, repo, files, calls[start_calls:], routes[start_routes:])
         if repo not in call_sources:
             _declare_named(result, repo, loaded.files, callers, _named_files(repo, calls, routes, result.gaps, result.uses))
         parts = (submodules or {}).get(repo, Submodules())
