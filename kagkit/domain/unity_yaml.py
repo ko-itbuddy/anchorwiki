@@ -7,8 +7,9 @@ from dataclasses import dataclass
 
 from kagkit.domain.qualified_name import last
 from kagkit.domain.signs import is_hex, is_number
+from kagkit.domain.unity_project import YAML_EXTENSIONS
 
-UNITY_ASSET_EXTENSIONS = frozenset({".unity", ".prefab", ".asset"})
+UNITY_ASSET_EXTENSIONS = YAML_EXTENSIONS
 
 
 @dataclass(frozen=True)
@@ -61,7 +62,7 @@ def is_unity_text_yaml(text: str) -> bool:
         stripped = line.strip()
         if not stripped:
             continue
-        return stripped.startswith("%YAML")
+        return stripped.startswith(("%YAML", "--- !u!"))
     return False
 
 

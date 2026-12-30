@@ -20,6 +20,7 @@ from kagkit.adapters.vcs.git_env import repository_at, run_git, stream_git
 from kagkit.adapters.vcs.submodules import pins
 from kagkit.adapters.vcs.trust import shown
 from kagkit.domain.roblox_project import opaque_asset
+from kagkit.domain.unity_project import unity_evidence
 from kagkit.domain.model import Source, SourceUnreachableError, unsafe_relpath
 from kagkit.domain.not_seen import ClosedByName, closed_name, only_open
 from kagkit.domain.shell_words import quoted
@@ -469,7 +470,9 @@ class GitVersionControl:
                     break
         return found
 
-    def dated_versions(self, src: Source, sha: str, rel_path: str) -> Iterator[tuple[str, str | None]]:
+    def dated_versions(
+        self, src: Source, sha: str, rel_path: str, *, blobs: bool = False,
+    ) -> Iterator[tuple[str, str | None]]:
         """(commit date, text) of each version of a file on the way to `sha`, the newest first.
 
         The text is None where the file was gone. They are read some at a time: most callers stop early.
@@ -483,7 +486,9 @@ class GitVersionControl:
             self.prefetch_all(src, {commit: [rel_path] for commit, _ in part})
             for commit, at in part:
                 try:
-                    yield from_printed(at), self.show(src, commit, rel_path)
+                    yield from_printed(at), (
+                        self.blob_sha(src, commit, rel_path) if blobs else self.show(src, commit, rel_path)
+                    )
                 except FileNotFoundError:
                     yield from_printed(at), None
                 except UnicodeDecodeError:
@@ -766,7 +771,7 @@ class GitVersionControl:
             return
         try:
             repo_root, _ = self._repo_and_prefix(src)
-            places = [(sha, self._path_at(src, sha, path), opaque_asset(path))
+            places = [(sha, self._path_at(src, sha, path), opaque_asset(path) or unity_evidence(src.kind, path))
                       for sha, paths in files.items() for path in sorted(set(paths))]
             places = [
                 (sha, full, asset) for sha, full, asset in places

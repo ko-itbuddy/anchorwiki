@@ -10,6 +10,7 @@ from typing import Any
 
 from kagkit.adapters.call_graph.plain_code import without_comments
 from kagkit.adapters.call_graph.roblox_assets import asset_excerpt, project_blob
+from kagkit.adapters.call_graph.unity_map import unity_blob, unity_excerpt
 from kagkit.adapters.vcs import git_facts
 from kagkit.adapters.call_graph.definitions import defined_in, definitions_with_reason, has_definitions
 from kagkit.adapters.lsp.definitions import ServerDefinitions
@@ -33,6 +34,7 @@ from kagkit.domain.read_from import taken_over_in, with_branch
 from kagkit.domain.not_seen import only_open
 from kagkit.domain.roblox_project import opaque_asset
 from kagkit.domain.signs import is_hex, is_number
+from kagkit.domain.unity_project import unity_evidence
 from kagkit.domain.source_date import CHANGED_SINCE, NO_GIT, NOT_CHECKED, NOT_ON_BRANCH, SHALLOW, SourceDate, since_missing, unknown
 
 _AT_ONCE = 4
@@ -44,6 +46,10 @@ def _today() -> str:
 
 def _sha256_text(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def _opaque(src: Source, path: str) -> bool:
+    return opaque_asset(path) or unity_evidence(src.kind, path)
 
 
 def _slice_lines(full_text: str, line: int, line_end: int) -> str:
@@ -115,7 +121,7 @@ class CodeEvidenceAdapter:
         self.vcs = vcs or GitVersionControl()
         self._servers = servers
         self._confirmed: dict[tuple[str, str], tuple[Defined, ...] | None] = {}
-        self._assets: dict[tuple[str, str], str] = {}
+        self._assets: dict[tuple[bool, str, str], str] = {}
         self._code: dict[tuple[bytes, str, bool], str] = {}
 
     def parse(self, text: str) -> Locator:
@@ -145,15 +151,17 @@ class CodeEvidenceAdapter:
         rel_path = _require_path(loc)
         line = int(loc.data.get("line", 1))
         line_end = int(loc.data.get("line_end", line))
-        if opaque_asset(rel_path):
+        if _opaque(src, rel_path):
             only_open(rel_path)
             blob = self.vcs.blob_sha(src, commit, rel_path)
-            key = rel_path, blob
+            unity = unity_evidence(src.kind, rel_path)
+            key = unity, rel_path, blob
             if key not in self._assets:
                 with self.vcs.stream_blob(src, blob) as stream:
-                    projected = project_blob(rel_path, stream)
+                    projected = unity_blob(rel_path, stream) if unity else project_blob(rel_path, stream)
                 self._assets[key] = projected
-            return "", asset_excerpt(self._assets[key], line, line_end)
+            excerpt = unity_excerpt if unity else asset_excerpt
+            return "", excerpt(self._assets[key], line, line_end)
         full = self.vcs.show(src, commit, rel_path)
         snippet = _slice_lines(full, line, line_end)
         return full, snippet
@@ -164,7 +172,7 @@ class CodeEvidenceAdapter:
 
     def read_code(self, src: Source, loc: Locator, anc: Anchor, *, strings: bool = False) -> str:
         """The lines without comments, and without what their strings say unless `strings` keeps it."""
-        if opaque_asset(_require_path(loc)):
+        if _opaque(src, _require_path(loc)):
             return ""
         full, _ = self.read_full(src, loc, anc)
         key = hashlib.sha256(full.encode("utf-8", "surrogateescape")).digest(), str(loc.data["path"]), strings
@@ -232,7 +240,7 @@ class CodeEvidenceAdapter:
         only_open(rel_path)
         blob = self.vcs.blob_sha(src, commit, rel_path)
         try:
-            snippet = f"{blob}:{line}:{line_end}" if opaque_asset(rel_path) else _slice_lines(
+            snippet = f"{blob}:{line}:{line_end}" if _opaque(src, rel_path) else _slice_lines(
                 self.vcs.show(src, commit, rel_path), line, line_end,
             )
         except UnicodeDecodeError:
@@ -246,7 +254,7 @@ class CodeEvidenceAdapter:
         if "path" not in loc.data:
             return Drift(status=DriftStatus.CHANGED, detail=_NO_PATH)
         rel_path = str(loc.data["path"])
-        if opaque_asset(rel_path):
+        if _opaque(src, rel_path):
             return self._asset_drift(src, rel_path, anc)
         return self._text_drift(src, rel_path, loc, anc)
 
@@ -378,7 +386,7 @@ class CodeEvidenceAdapter:
         for loc, anc in cited:
             drift = self.is_current(src, loc, anc)
             if drift.status in (DriftStatus.SAME, DriftStatus.MOVED):
-                if opaque_asset(str(loc.data.get("path", ""))):
+                if _opaque(src, str(loc.data.get("path", ""))):
                     found.append(unknown(NOT_CHECKED))
                     continue
                 place = (drift.new_locator or loc).data
@@ -404,6 +412,11 @@ class CodeEvidenceAdapter:
         path, sha = str(loc.data.get("path") or ""), str(anc.data.get("sha256") or "")
         line = int(loc.data.get("line", 1))
         span = max(1, int(loc.data.get("line_end") or line) - line + 1)
+        if path and unity_evidence(src.kind, path):
+            expected = str(anc.data.get("blob_sha") or "")
+            return since_missing(
+                self.vcs.dated_versions(src, self.vcs.head(src), path, blobs=True), lambda blob: blob == expected,
+            ) if expected else ""
 
         def has_it(text: str) -> bool:
             lines = text.replace("\r\n", "\n").split("\n")
@@ -418,6 +431,8 @@ class CodeEvidenceAdapter:
         if not (path and commit and sha):
             return None
         line = int(loc.data.get("line", 1))
+        if unity_evidence(src.kind, path):
+            return self._unity_text_then(src, loc, anc, path, commit, line, sha)
         try:
             full = self.vcs.show(src, commit, path)
         except (RuntimeError, OSError, ValueError):
@@ -430,6 +445,18 @@ class CodeEvidenceAdapter:
         except RuntimeError:  # without the parsers nobody knows the function around it
             return then, ""
         return then, self._last_day(src, path, then, scope)
+
+    def _unity_text_then(
+        self, src: Source, loc: Locator, anc: Anchor, path: str, commit: str, line: int, sha: str,
+    ) -> tuple[str, str] | None:
+        try:
+            blob = self.vcs.blob_sha(src, commit, path)
+            end = int(loc.data.get("line_end", line))
+            if _sha256_text(f"{blob}:{line}:{end}") == sha:
+                return self.read(src, loc, anc), ""
+        except (RuntimeError, OSError, ValueError):
+            pass
+        return None
 
     def _last_day(self, src: Source, path: str, block: str, scope: tuple[str, ...]) -> str:
         """The day of the newest version that has these lines in the same function or class."""

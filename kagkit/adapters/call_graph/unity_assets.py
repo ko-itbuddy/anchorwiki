@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
-from pathlib import Path
+import json
+import re
+from collections.abc import Collection, Mapping
+from dataclasses import asdict
 
 from kagkit.adapters.route_map.yaml_tree import Entry, YamlUnread, parse_yaml
 from kagkit.domain.code_facts import USES_COMPONENT, FileFacts, RefFact
+from kagkit.domain.route_map import Unread
+from kagkit.domain.unity_project import BINARY_NOTICE, BUILTIN_GUIDS, unity_language, unity_vendor
 from kagkit.domain.unity_yaml import (
     UNITY_ASSET_EXTENSIONS,
     UnityAssetRef,
@@ -20,6 +24,32 @@ from kagkit.domain.unity_yaml import (
     strip_unity_headers,
 )
 
+PACKED = "\n# kagkit unity projection "
+_GUID = re.compile(r"^guid:\s*([0-9a-f]{32})\s*$", re.I | re.M)
+_REFERENCE = re.compile(r"\b(?:GUID:|guid\W{1,4})([0-9a-f]{32})\b", re.I)
+
+
+def pack_unity(path: str, projection: str) -> str:
+    facts = extract_unity_file(path, projection)
+    return projection + PACKED + json.dumps(asdict(facts) if facts else None, separators=(",", ":"))
+
+
+def _unpack(path: str, raw: str) -> tuple[str, UnityFileMap | None]:
+    projection, sep, payload = raw.rpartition(PACKED)
+    if not sep:
+        return raw, extract_unity_file(path, raw)
+    try:
+        facts = json.loads(payload)
+        if facts is not None:
+            return projection, UnityFileMap(
+                tuple(UnityScriptLink(**item) for item in facts["scripts"]),
+                tuple(UnityEventCall(**item) for item in facts["events"]),
+                tuple(UnityAssetRef(**item) for item in facts["refs"]),
+            )
+    except (ValueError, TypeError, KeyError):
+        return projection, extract_unity_file(path, projection)
+    return projection, None
+
 
 def read_meta_guids(files: Mapping[str, str]) -> dict[str, str]:
     """Map lowercase Unity GUIDs from `.meta` files to their repo-relative asset paths."""
@@ -27,16 +57,8 @@ def read_meta_guids(files: Mapping[str, str]) -> dict[str, str]:
     for rel_path, content in sorted(files.items()):
         if not rel_path.endswith(".meta"):
             continue
-        try:
-            docs = parse_yaml(content)
-        except YamlUnread:
-            continue
-        guid_entry = docs[0].children.get("guid") if docs else None
-        if guid_entry is None:
-            continue
-        guid = guid_entry.value.strip().lower()
-        if is_unity_guid(guid):
-            guids[guid] = asset_path_from_meta(rel_path)
+        if match := _GUID.search(content):
+            guids[match[1].lower()] = asset_path_from_meta(rel_path)
     return guids
 
 
@@ -81,32 +103,102 @@ def _walk_entry(
             if is_unity_guid(guid):
                 refs.append(UnityAssetRef(path, child.line or (guid_entry.line if guid_entry else 1), guid, key))
                 continue
-        if child.children:
+        if child.children or child.members:
             _walk_entry(child, path, file_id, scripts, events, refs, field_name=key)
-        for member in child.members:
-            if member.children:
-                _walk_entry(member, path, file_id, scripts, events, refs, field_name=key)
     for member in entry.members:
         if member.children:
             _walk_entry(member, path, file_id, scripts, events, refs, field_name=field_name)
 
 
 def extract_unity_file(path: str, text: str) -> UnityFileMap | None:
-    """Parse a text-serialized `.unity`, `.prefab`, or `.asset` file; None if binary or unreadable."""
-    if not is_unity_text_yaml(text):
-        return None
-    normalized, headers = strip_unity_headers(text)
-    try:
-        docs = parse_yaml(normalized)
-    except YamlUnread:
+    """Parse each serialized object independently and preserve its file ID and line."""
+    if not is_unity_text_yaml(text) and not path.endswith(".meta"):
         return None
     scripts: list[UnityScriptLink] = []
     events: list[UnityEventCall] = []
     refs: list[UnityAssetRef] = []
-    for idx, doc in enumerate(docs):
-        file_id = headers[idx].file_id if idx < len(headers) else ""
-        _walk_entry(doc, path, file_id, scripts, events, refs, in_root=True)
+    cuts = [m.start() for m in re.finditer(r"^--- !u!", text, re.M)]
+    if not cuts:
+        cuts = [0]
+    before = text.count("\n", 0, cuts[0])
+    for start, end in zip(cuts, [*cuts[1:], len(text)]):
+        chunk = text[start:end]
+        normalized, headers = strip_unity_headers(chunk)
+        try:
+            docs = parse_yaml(normalized)
+        except (YamlUnread, RecursionError):
+            docs = []
+        for doc in docs:
+            header = headers[0] if headers else None
+            _read_object(doc, path, header.file_id if header else "", before, scripts, events, refs)
+        before += chunk.count("\n")
     return UnityFileMap(tuple(scripts), tuple(events), tuple(refs))
+
+
+def _read_object(
+    doc: Entry, path: str, file_id: str, before: int, scripts: list[UnityScriptLink],
+    events: list[UnityEventCall], refs: list[UnityAssetRef],
+) -> None:
+    local_scripts: list[UnityScriptLink] = []
+    local_events: list[UnityEventCall] = []
+    local_refs: list[UnityAssetRef] = []
+    try:
+        _walk_entry(doc, path, file_id, local_scripts, local_events, local_refs, in_root=True)
+    except RecursionError:
+        return
+    scripts.extend(UnityScriptLink(x.file, x.line + before, x.guid, x.file_id) for x in local_scripts)
+    events.extend(UnityEventCall(x.file, x.line + before, x.target_file_id, x.method_name) for x in local_events)
+    refs.extend(UnityAssetRef(x.file, x.line + before, x.guid, x.field_name) for x in local_refs)
+
+
+def _asset_imports(
+    path: str, parsed: UnityFileMap, files: Mapping[str, str], guids: Mapping[str, str],
+) -> list[RefFact]:
+    refs = []
+    seen: set[tuple[int, str]] = set()
+    for entry in parsed.refs:
+        target = guids.get(entry.guid)
+        if target and target != path and target in files and not target.lower().endswith(".cs"):
+            key = entry.line, target
+            if key not in seen:
+                seen.add(key)
+                refs.append(RefFact("imports", "", (target, ""), entry.line, entry.line, name=target))
+    return refs
+
+
+def unity_diagnostics(repo: str, files: Mapping[str, str], inventory: Collection[str]) -> list[Unread]:
+    guids = read_meta_guids(files)
+    known = guids.keys() | BUILTIN_GUIDS
+    notices = []
+    unparsed = []
+    vendors = sorted(path for path in inventory if unity_vendor(path))
+    if vendors:
+        notices.append(Unread(repo, vendors[0], "U05_unindexed_vendor_guard"))
+    for path, raw in files.items():
+        if not unity_language(path) and not path.lower().endswith(".cs"):
+            continue
+        if "Assets" in path.split("/")[:-1] and not path.endswith(".meta") and path + ".meta" not in inventory:
+            notices.append(Unread(repo, path, "U01_missing_meta", (1, 1)))
+        if raw == BINARY_NOTICE:
+            notices.append(Unread(repo, path, BINARY_NOTICE, (1, 1)))
+            unparsed.append(path)
+            continue
+        if not unity_language(path):
+            continue
+        content, facts = _unpack(path, raw)
+        if facts is not None:
+            references = [(item.guid, item.line) for item in (*facts.refs, *facts.scripts)]
+        else:
+            references = [(match[1].lower(), line) for line, row in enumerate(content.splitlines(), 1)
+                          for match in _REFERENCE.finditer(row)]
+        for guid, line in sorted(set(references)):
+            if guid not in known:
+                notices.append(Unread(repo, path, "U02_broken_guid", (line, line)))
+        if path.endswith(".meta") and not _GUID.search(content) and not content.startswith("Unity asset pointer"):
+            unparsed.append(path)
+    if unparsed:
+        notices.append(Unread(repo, min(unparsed), "U04_quality_floor", (1, 1)))
+    return notices
 
 
 def build_unity_facts(
@@ -122,16 +214,18 @@ def build_unity_facts(
     guids = read_meta_guids(files)
     facts: list[FileFacts] = []
     for rel_path in sorted(files):
-        ext = Path(rel_path).suffix.lower()
-        if ext not in UNITY_ASSET_EXTENSIONS:
+        if not unity_language(rel_path):
             continue
-        parsed = extract_unity_file(rel_path, files[rel_path])
+        content, parsed = _unpack(rel_path, files[rel_path])
         if parsed is None:
-            continue
-        refs: list[RefFact] = []
+            parsed = UnityFileMap((), (), tuple(
+                UnityAssetRef(rel_path, line, match[1].lower(), "guid")
+                for line, row in enumerate(content.splitlines(), 1)
+                for match in _REFERENCE.finditer(row)
+            ))
+        refs = _asset_imports(rel_path, parsed, files, guids)
         seen_components: set[tuple[int, tuple[str, str]]] = set()
         seen_calls: set[tuple[int, tuple[str, str]]] = set()
-        seen_imports: set[tuple[int, tuple[str, str]]] = set()
         file_id_to_cs: dict[str, tuple[str, str]] = {}
 
         for link in parsed.scripts:
@@ -173,13 +267,7 @@ def build_unity_facts(
                 if comp_key not in seen_components:
                     seen_components.add(comp_key)
                     refs.append(RefFact(USES_COMPONENT, "", (target_path, primary), asset_ref.line, asset_ref.line, name=primary))
-            elif Path(target_path).suffix.lower() in UNITY_ASSET_EXTENSIONS:
-                imp_key = (asset_ref.line, (target_path, ""))
-                if imp_key not in seen_imports:
-                    seen_imports.add(imp_key)
-                    refs.append(RefFact("imports", "", (target_path, ""), asset_ref.line, asset_ref.line, name=target_path))
-
-        line_count = files[rel_path].count("\n") + (1 if files[rel_path] else 0)
+        line_count = content.count("\n") + (1 if content else 0)
         calls_read = sum(r.rel == "calls" for r in refs)
         components_read = sum(r.rel == USES_COMPONENT for r in refs)
         facts.append(
