@@ -27,8 +27,9 @@ from kagkit.application.build_uc import BuildResult, build_kb, take_older_texts
 from kagkit.application.ingest_uc import IngestOutcome, ingest_sources
 from kagkit.application.migrate_uc import MigrationStatus
 from kagkit.application.restore_docs_uc import restore_local_documents
-from kagkit.application.view_uc import _restore_documents
+from kagkit.application.view_uc import _restore_documents, open_view, refresh_stamp
 from kagkit.domain.model import KBConfig, Rows, Source, SourceUnreachableError
+from kagkit.domain.pack_schema import Pack
 from kagkit.domain.personal_data import Settings
 from kagkit.ports.protocols import (
     SourceSnapshotter,
@@ -164,6 +165,89 @@ class OptionalDocumentPortsTest(unittest.TestCase):
                     if touched:
                         codec.restore_documents.assert_not_called()
                         codec.indexed_local_documents.assert_not_called()
+
+
+class DocumentPackLookupTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.kb = self.enterContext(tempfile.TemporaryDirectory())
+        self.dump_dir = str(Path(self.kb) / "dumps")
+
+    def test_unset_property_skips_refresh_and_view_restoration(self) -> None:
+        class Codec(SqlDumpCodec):
+            @property
+            def document_pack(self) -> Pack:
+                raise AttributeError("there is no document pack for this codec")
+
+        codec = Codec()
+        look = Mock()
+        look.find.return_value = []
+        codec.look = lambda *args: nullcontext(look)
+        self.assertEqual(refresh_stamp(
+            LocalFS(), codec, CLOCK, {}, kb_dir=self.kb, dump_dir=self.dump_dir,
+            mode="manual", ttl_seconds=0,
+        ), ([], []))
+        self.assertIsNone(codec_document_pack(codec))
+        self.assert_view_documents(codec, enabled=False)
+
+    def test_pack_property_enables_view_restoration(self) -> None:
+        class Codec(SqlDumpCodec):
+            @property
+            def document_pack(self) -> Pack:
+                return PACK
+
+        codec = Codec()
+        self.assertIs(codec_document_pack(codec), PACK)
+        self.assert_view_documents(codec, enabled=True)
+
+    def assert_view_documents(self, codec: SqlDumpCodec, *, enabled: bool) -> None:
+        rows = Rows.empty()
+        documents = {"guide": "doc"}
+        with (
+            patch.object(codec, "state", create=True, return_value=SimpleNamespace(rows=rows, fingerprint="mark")),
+            patch("kagkit.application.view_uc.local_documents", return_value=documents) as select,
+            patch("kagkit.application.view_uc._restore_documents", return_value=(rows, ["stop"])) as restore,
+        ):
+            self.assertEqual(open_view(
+                LocalFS(), codec, CLOCK, PACK, {}, {}, kb_dir=self.kb, dump_dir=self.dump_dir,
+                stores=Mock(), notes=Mock(),
+            ), (None, ["stop"]))
+        if enabled:
+            select.assert_called_once_with([], PACK)
+            self.assertIs(restore.call_args.args[-1], documents)
+        else:
+            select.assert_not_called()
+            self.assertEqual(restore.call_args.args[-1], {})
+
+    def test_runtime_error_from_property_propagates(self) -> None:
+        class Codec(SqlDumpCodec):
+            @property
+            def document_pack(self) -> Pack:
+                raise RuntimeError("could not load the document pack")
+
+        with self.assertRaisesRegex(RuntimeError, "could not load the document pack"):
+            codec_document_pack(Codec())
+
+    def test_mock_preserves_wrapped_codec_attributes(self) -> None:
+        codec = LocalDocumentCodec(SqlDumpCodec(), RowsFirst(lambda: None, PACK), CLOCK)
+        cache = object()
+        codec.document_cache = cache
+        wrapped = Mock(wraps=codec)
+        wrapped.document_pack
+        wrapped.document_cache
+        self.assertTrue(codec_document_pack(wrapped) is PACK)
+        self.assertIs(codec_document_cache(wrapped), cache)
+
+    def test_mock_ignores_dynamic_codec_attributes(self) -> None:
+        real_codec = LocalDocumentCodec(SqlDumpCodec(), RowsFirst(lambda: None, PACK), CLOCK)
+        for make_mock in (Mock, MagicMock, lambda: Mock(spec=real_codec)):
+            for touched in (False, True):
+                codec = make_mock()
+                with self.subTest(codec=make_mock, touched=touched):
+                    if touched:
+                        codec.document_pack
+                        codec.document_cache
+                    self.assertIsNone(codec_document_pack(codec))
+                    self.assertIsNone(codec_document_cache(codec))
 
 
 class CitedGitTest(GitKBCase):

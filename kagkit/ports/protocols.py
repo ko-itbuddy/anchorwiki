@@ -89,25 +89,16 @@ class DocumentPassageCodec(Protocol):
 
 
 def _static_attr(obj: object, name: str) -> Any:
-    """Read an explicitly defined attribute with normal descriptor precedence."""
-    cls_found: Any = None
-    has_cls = False
-    for cls in type(obj).__mro__:
-        if name in cls.__dict__:
-            cls_found = cls.__dict__[name]
-            has_cls = True
-            break
-    if has_cls and hasattr(cls_found, "__get__") and (hasattr(cls_found, "__set__") or hasattr(cls_found, "__delete__")):
-        return cls_found.__get__(obj, type(obj))
+    """Read an explicitly defined attribute without dynamic `__getattr__` creation."""
     try:
-        inst = object.__getattribute__(obj, "__dict__")
+        return object.__getattribute__(obj, name)
     except AttributeError:
-        inst = None
-    if isinstance(inst, dict) and name in inst:
-        return inst[name]
-    if has_cls:
-        return cls_found.__get__(obj, type(obj)) if hasattr(cls_found, "__get__") else cls_found
-    return None
+        pass
+    try:
+        wrapped = object.__getattribute__(obj, "_mock_wraps")
+    except AttributeError:
+        return None
+    return _static_attr(wrapped, name) if wrapped is not None else None
 
 
 def codec_restore_documents(codec: DumpCodec) -> Callable[[Any, str], list[str]] | None:
