@@ -4,12 +4,16 @@ from __future__ import annotations
 
 import io
 import os
+import sqlite3
+import struct
 import subprocess
 import sys
 import tempfile
 import types
 import unittest
 import zipfile
+import zlib
+from contextlib import closing
 from pathlib import Path
 from unittest import mock
 
@@ -24,6 +28,7 @@ from kagkit.adapters.vcs.git_vcs import GitVersionControl  # noqa: E402
 from kagkit.adapters.vcs.none_vcs import NoneVersionControl  # noqa: E402
 from kagkit.application.cut_files import Cutting, StoredPieces, cut_files, rules_for  # noqa: E402
 from kagkit.adapters.doc_formats import extract_document_text, normalize_text_doc  # noqa: E402
+from kagkit.domain.doc_formats import EXTRA_DOC_GLOBS, is_binary_doc  # noqa: E402
 from kagkit.domain.model import DriftStatus, Locator, Rows, Source  # noqa: E402
 from kagkit.domain.personal_data import Settings  # noqa: E402
 
@@ -34,6 +39,65 @@ def _zip_bytes(entries: dict[str, bytes]) -> bytes:
         for name, content in entries.items():
             archive.writestr(name, content)
     return buf.getvalue()
+
+
+def _sample_hwp(flags: int = 0, *, loop: str = "", regular: bool = False) -> bytes:
+    end, free = 0xFFFFFFFE, 0xFFFFFFFF
+    header = bytearray(512)
+    header[:8] = bytes.fromhex("D0 CF 11 E0 A1 B1 1A E1")
+    struct.pack_into("<HHHHH", header, 24, 62, 3, 0xFFFE, 9, 6)
+    struct.pack_into("<9I", header, 40, 0, 1, 1, 0, 4096, 2, 1, end, 0)
+    struct.pack_into("<109I", header, 76, 0, *([free] * 108))
+    file_header = bytearray(256)
+    file_header[:17] = b"HWP Document File"
+    struct.pack_into("<II", file_header, 32, 0x05000000, flags)
+    extended = struct.pack("<8H", 3, *([65] * 6), 3)
+    paragraph = "첫 ".encode("utf-16le") + extended + "단락\r 😀".encode("utf-16le")
+    record = struct.pack("<I", len(paragraph) << 20 | 67) + paragraph
+    if regular:
+        record += struct.pack("<II", 0xFFF00042, 4100) + bytes(4100)
+    if flags & 1:
+        compressor = zlib.compressobj(wbits=-15)
+        record = compressor.compress(record) + compressor.flush()
+    regular = len(record) >= 4096
+
+    def entry(name: str, kind: int, first: int, size: int, child: int = free) -> bytes:
+        result = bytearray(128)
+        encoded = (name + "\0").encode("utf-16le")
+        result[:len(encoded)] = encoded
+        struct.pack_into("<HBBIII", result, 64, len(encoded), kind, 1, free, free, child)
+        struct.pack_into("<IQ", result, 116, first, size)
+        return bytes(result)
+
+    directory = b"".join((
+        entry("Root Entry", 5, 3, 512, 1),
+        entry("BodyText", 1, end, 0, 3),
+        entry("FileHeader", 2, 0, 256),
+        entry("Section0", 2, 4, len(record)),
+    ))
+    directory = bytearray(directory)
+    struct.pack_into("<I", directory, 128 + 72, 2)
+    if loop == "directory":
+        struct.pack_into("<I", directory, 128 + 72, 1)
+    mini_fat = [1, 2, 3, 0 if loop == "mini FAT" else end, end, *([free] * 123)]
+    body = b""
+    if regular:
+        body = record.ljust((len(record) + 511) // 512 * 512, b"\0")
+    count = len(body) // 512
+    fat = [0xFFFFFFFD, 1 if loop == "FAT" else end, end, end]
+    fat += [*range(5, 4 + count), end] if count else []
+    fat += [free] * (128 - len(fat))
+    mini_stream = (file_header + (b"" if regular else record)).ljust(512, b"\0")
+    return bytes(header) + struct.pack("<128I", *fat) + directory + struct.pack("<128I", *mini_fat) + mini_stream + body
+
+
+def _anki_database(folder: Path, fields: str) -> bytes:
+    path = folder / "collection.db"
+    with closing(sqlite3.connect(path)) as database, database:
+        database.executescript("CREATE TABLE notes (id INTEGER PRIMARY KEY, flds TEXT); CREATE TABLE col (decks TEXT, models TEXT);")
+        database.execute("INSERT INTO notes VALUES (2, 'Second'), (1, ?)", (fields,))
+        database.execute("INSERT INTO col VALUES (?, ?)", ('{"1":{"name":"Unit &amp; Review"}}', '{"2":{"name":"Basic"}}'))
+    return path.read_bytes()
 
 
 def _sample_hwpx() -> bytes:
@@ -129,6 +193,63 @@ def _sample_xlsx() -> bytes:
 
 
 class TestDocFormats(unittest.TestCase):
+    def test_hwp_reads_mini_and_regular_sectors_and_raw_deflate(self) -> None:
+        self.assertIn("*.hwp", EXTRA_DOC_GLOBS)
+        for data in (_sample_hwp(), _sample_hwp(1), _sample_hwp(regular=True)):
+            with self.subTest(size=len(data)):
+                self.assertEqual(extract_document_text("lesson.hwp", data), "## Section 0\n\n첫 단락 😀")
+
+    def test_hwp_rejects_protection_and_malformed_chains(self) -> None:
+        for data, error in (
+            (_sample_hwp(2), "encrypted"),
+            (_sample_hwp(4), "distribution"),
+            (_sample_hwp(loop="FAT"), "looped OLE2 directory chain"),
+            (_sample_hwp(loop="mini FAT"), "mini FAT"),
+            (_sample_hwp(loop="directory"), "directory"),
+            (_sample_hwp()[:-1], "sector"),
+            (b"truncated", "OLE2"),
+        ):
+            with self.subTest(error=error), self.assertRaisesRegex(ValueError, error):
+                extract_document_text("bad.hwp", data)
+        with mock.patch("kagkit.adapters.doc_formats._MAX_ENTRY_BYTES", 256):
+            inflater_bomb = _sample_hwp(1, regular=True)
+            with self.assertRaisesRegex(ValueError, "limit"):
+                extract_document_text("bomb.hwp", inflater_bomb)
+
+    def test_apkg_prefers_anki21_and_reads_fields_in_note_order(self) -> None:
+        self.assertTrue(is_binary_doc("lesson.apkg"))
+        self.assertIn("*.apkg", EXTRA_DOC_GLOBS)
+        with tempfile.TemporaryDirectory() as tmp:
+            database = _anki_database(Path(tmp), '<b title="a > b">First &amp; foremost</b>\x1fSecond field')
+        for member in ("collection.anki21", "collection.anki2"):
+            entries = {member: database}
+            if member == "collection.anki21":
+                entries["collection.anki2"] = b"legacy placeholder"
+            output = extract_document_text("deck.apkg", _zip_bytes(entries))
+            self.assertEqual(output, "## Decks\n\nUnit & Review\n\n## Models\n\nBasic\n\n## Notes\n\nFirst & foremost\nSecond field\n\nSecond")
+
+    def test_apkg_rejects_missing_bad_and_oversized_databases(self) -> None:
+        for entries, error in (
+            ({"media": b"{}"}, "collection"),
+            ({"collection.anki2": b"bad database"}, "Anki database"),
+            ({"collection.anki21": b"x" * 16385}, "too large"),
+        ):
+            with self.subTest(error=error), self.assertRaisesRegex(ValueError, error):
+                with mock.patch("kagkit.adapters.doc_formats._MAX_ENTRY_BYTES", 16384):
+                    extract_document_text("bad.apkg", _zip_bytes(entries))
+
+    def test_apkg_never_reads_through_a_view_and_cleans_up_its_temporary_database(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            path = folder / "collection.db"
+            with closing(sqlite3.connect(path)) as database:
+                database.executescript("CREATE TABLE other (id INTEGER, flds TEXT); CREATE VIEW notes AS SELECT id, flds FROM other;")
+            package = _zip_bytes({"collection.anki2": path.read_bytes()})
+            with mock.patch("kagkit.adapters.doc_formats.tempfile.tempdir", tmp):
+                with self.assertRaisesRegex(ValueError, "Anki database"):
+                    extract_document_text("view.apkg", package)
+            self.assertEqual(list(folder.iterdir()), [path])
+
     def test_extracts_hwpx_docx_pptx_xlsx_and_text_formats(self) -> None:
         hwpx = extract_document_text("lesson.hwpx", _sample_hwpx())
         self.assertIn("# Section 1", hwpx)
@@ -237,6 +358,8 @@ class TestDocFormats(unittest.TestCase):
             repo = Path(tmp) / "materials"
             repo.mkdir()
             (repo / "lesson.hwpx").write_bytes(_sample_hwpx())
+            (repo / "legacy.hwp").write_bytes(_sample_hwp())
+            (repo / "cards.apkg").write_bytes(_zip_bytes({"collection.anki2": _anki_database(Path(tmp), "Anki note")}))
             (repo / "grammar.docx").write_bytes(_sample_docx())
             (repo / "deck.pptx").write_bytes(_sample_pptx())
             (repo / "words.xlsx").write_bytes(_sample_xlsx())
@@ -265,6 +388,10 @@ class TestDocFormats(unittest.TestCase):
             for cmd in (["git", "init"], ["git", "add", "."], ["git", "commit", "-m", "init"]):
                 subprocess.run(cmd, cwd=repo, env=env, check=True, capture_output=True)
             git_src = Source(name="repo", kind="doc", location=str(repo))
+            for vcs, src in ((NoneVersionControl(), folder_src), (GitVersionControl(), git_src)):
+                revision = vcs.head(src)
+                self.assertIn("첫 단락", vcs.show_doc(src, revision, "legacy.hwp"))
+                self.assertIn("Anki note", vcs.show_doc(src, revision, "cards.apkg"))
             git_cut = Cutting()
             cut_files(git_cut, stored, git_src, "doc", rules, GitVersionControl(), {})
             git_text = "\n".join(f"{piece['locator_json']} {piece['text']}" for piece in git_cut.pieces)

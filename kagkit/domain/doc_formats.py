@@ -6,10 +6,10 @@ from __future__ import annotations
 # of a sheet may stand in every cell, and the head of a table on every row.
 MOST_EXTRACTED_LETTERS = 32_000_000
 
-BINARY_DOC_EXTENSIONS = frozenset({".hwpx", ".docx", ".pptx", ".xlsx", ".pdf", ".hwp"})
+BINARY_DOC_EXTENSIONS = frozenset({".hwpx", ".docx", ".pptx", ".xlsx", ".pdf", ".hwp", ".apkg"})
 TEXT_DOC_EXTENSIONS = frozenset({".srt", ".vtt", ".csv", ".tsv"})
 EXTRA_DOC_EXTENSIONS = BINARY_DOC_EXTENSIONS | TEXT_DOC_EXTENSIONS
-EXTRA_DOC_GLOBS = ("*.hwpx", "*.docx", "*.pptx", "*.xlsx", "*.csv", "*.tsv", "*.srt", "*.vtt", "*.pdf")
+EXTRA_DOC_GLOBS = ("*.hwpx", "*.docx", "*.pptx", "*.xlsx", "*.csv", "*.tsv", "*.srt", "*.vtt", "*.pdf", "*.hwp", "*.apkg")
 
 
 def extension_of(path: str) -> str:
