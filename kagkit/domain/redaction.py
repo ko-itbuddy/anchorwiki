@@ -57,6 +57,7 @@ _TOKEN_BODY = (
     r"|AIza[0-9A-Za-z_-]{35}|npm_[A-Za-z0-9]{36}|hf_[A-Za-z0-9]{30,}|pypi-[A-Za-z0-9_-]{50,})"
 )
 _TOKEN = re.compile(_TOKEN_BODY)
+_DEFAULT_TOKEN = _TOKEN
 _TOKEN_CANDIDATES = Scanner(_TOKEN)
 _URL_CREDENTIAL = re.compile(
     r"""\b[a-zA-Z][a-zA-Z0-9+.-]{1,30}://[^/\s:@'"`<>]*:(?P<value>[^/\s@'"`]+)@"""
@@ -355,6 +356,10 @@ def _token_boundary(text: str, at: int, prefix: str) -> bool:
 
 
 def _token_spans(text: str) -> Iterator[tuple[int, int]]:
+    if _TOKEN is not _DEFAULT_TOKEN:
+        candidates = [m.span() for m in _TOKEN.finditer(text)]
+        yield from candidates
+        return
     candidates = list(_TOKEN_CANDIDATES.spans(text))
     if all(not _word_before(text, start) for start, _ in candidates):
         yield from candidates
@@ -384,7 +389,7 @@ def find_values(text: str, *, code: bool = False, words: bool = False) -> list[F
     spans: list[tuple[int, int, str]] = []
     if "PRIVATE KEY" in text:
         spans.extend((start, end, "private_key") for start, end in _private_key_spans(text))
-    if len(text) >= 15 and _TOKEN_HINTS.has_match(text):
+    if len(text) >= 15 and (_TOKEN_HINTS.has_match(text) if _TOKEN is _DEFAULT_TOKEN else True):
         for start, end in _token_spans(text):
             found_token = text[start:end]
             if not (found_token.endswith("EXAMPLE") or re.search(r"[xX]{12,}", found_token)):

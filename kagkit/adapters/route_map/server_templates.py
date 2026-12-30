@@ -14,10 +14,13 @@ from xml.parsers import expat
 from kagkit.adapters.route_map.syntax import Node, named, parse_loosely, text, walk
 from kagkit.domain.code_facts import FileFacts, RefFact
 from kagkit.domain.code_map import is_test_file
+from kagkit.domain.now_reading import one_by_one
 from kagkit.domain.route_map import SAME_ORIGIN, Call, Gap, MapConfig, address_segments
 from kagkit.domain.signs import is_word
 from kagkit.ports.lsp import Servers
 from kagkit.ports.route_map import ReadResult
+
+READS: dict[str, tuple[str, ...]] = {}
 
 _HTML_ENDINGS = (".html", ".htm", ".xhtml")
 TEMPLATE_ENDINGS = (*_HTML_ENDINGS, ".vm", ".blade.php", ".ftl", ".ftlh", ".jsp", ".twig", ".mustache", ".hbs")
@@ -878,12 +881,14 @@ class ServerTemplateReader:
 
     def read(self, repo: str, files: dict[str, str], config: MapConfig) -> ReadResult:
         del config
-        names = dict(pair for file, data in files.items()
-                     if self.language(file) == "server-template-config" for pair in _route_names(data))
+        config_files = sorted(f for f in files if self.language(f) == "server-template-config")
+        template_files = sorted(f for f in files if _template(f))
+        names: dict[str, str] = {}
+        for file in one_by_one(config_files):
+            names.update(_route_names(files[file]))
         result = ReadResult()
-        for file, text in sorted(files.items()):
-            if not _template(file):
-                continue
+        for file in one_by_one(template_files):
+            text = files[file]
             data = text.encode("utf-8", "surrogateescape")
             newlines = _newlines(data)
             # Distinct expressions on a line can produce identical Gap rows.

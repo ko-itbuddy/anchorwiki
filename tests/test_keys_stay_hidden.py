@@ -28,6 +28,7 @@ PLAN = {"question": Q, "steps": [
     {"op": "Output", "args": {"vars": ["a", "b", "c", "d"]}, "out": "out"}]}
 # Every way to ask. A new option has to be added here, so that somebody looks at what it prints.
 BOTH = [
+    (Q, "--offline"), (Q, "--topic"), (Q, "--topic", "--select", "1"),
     (Q,), (Q, "--no-align"), (Q, "--sync", "always"), (Q, "--include-stale"), (Q, "--include-refuted"), ("--plan", "PLAN"), (NAME,), (f"what replaces {NAME}",),
     (Q, "--type", "decision"), (Q, "--category", "decision"), (Q, "--exclude-category", "code"), (Q, "--source", SOURCE), (Q, "--exclude-source", "other"), (Q, "--confidence", "heuristic"), (Q, "--reviewed", "no"), (Q, "--state", "valid"), (Q, "--in-force"),
     ("--where", "decided_by = owner"), ("--created-since", "7d", "--created-until", "today", "--tz", "+09:00"), ("--updated-since", "7d", "--updated-until", "today"),
@@ -37,7 +38,7 @@ BOTH = [
 # The wide search: groups need a grouper, so it is tried with a SELECT only, which reaches the ids, places and words it shows
 ONLY_QUERY = [(Q, "--global", "--global-words", "lamp", "--global-sql", "SELECT"), (Q, "--quick"), (Q, "--quick", "--global", "--global-sql", "SELECT"),
               (Q, "--json"), (Q, "--json", "--relations"), ("--plan", "PLAN", "--json"), (Q, "--include-stale", "--json"), (Q, "--source", SOURCE, "--json"), ("--type", "decision", "--json"), ("--deleted", "--json")]
-ONLY_ANSWER = [(Q, "--offline"), (Q, "--json"), (Q, "--json", "--relations"), (Q, "--json", "--in-parts"), (Q, "--relations", "--format", "json"), (Q, "--all-rows"), (Q, "--all-warnings"), (Q, "--in-parts"), (Q, "--in-parts", "--every-passage"), (Q, "--in-parts", "--every-passage", "--source", SOURCE)]
+ONLY_ANSWER = [(Q, "--json"), (Q, "--json", "--relations"), (Q, "--json", "--in-parts"), (Q, "--relations", "--format", "json"), (Q, "--all-rows"), (Q, "--all-warnings"), (Q, "--in-parts"), (Q, "--in-parts", "--every-passage"), (Q, "--in-parts", "--every-passage", "--source", SOURCE)]
 WORD_EXPORTS = (
     ("--export",), ("--export", "--format", "tsv"), ("--export", "--format", "json"),
     ("--export", "--status", "pending"), ("--export", "--json"),
