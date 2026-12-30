@@ -18,7 +18,7 @@ from kagkit.adapters.cache._paths import private_folder
 from kagkit.adapters.cache.view_cache import _owned_views
 from kagkit.adapters.system.any_link import is_link
 from kagkit.adapters.system.change_time import changed_ns
-from kagkit.adapters.system.kind import system_name
+from kagkit.adapters.system.kind import system_name, windows_paths
 from kagkit.adapters.system.owner import belongs_to_me, files_have_owners
 from kagkit.adapters.vcs.git_env import run_git
 from kagkit.domain.checks import LOCAL_DOCUMENTS, reviewed_chunk_ids
@@ -181,7 +181,7 @@ def _document_folder(folder: Path, *, create: bool = False) -> Iterator[tuple[Pa
     if _supports_dir_fd():
         with _open_pinned_dir(folder, create=create) as dir_fd:
             yield (folder, dir_fd) if dir_fd is not None else None
-    elif os.name != "posix":
+    elif windows_paths():
         ready = _ready_folder(folder, create=create)
         yield (ready, None) if ready is not None else None
     else:

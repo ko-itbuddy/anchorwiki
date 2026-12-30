@@ -16,7 +16,7 @@ import tempfile
 import time
 from collections.abc import Callable, Iterable, Iterator
 from contextlib import ExitStack, contextmanager, suppress
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 from kagkit.adapters.cache._paths import as_on_disk, is_same, kept_name, private_folder, remove_inside
@@ -34,6 +34,28 @@ _AWAY_SECONDS = 30 * 24 * 3600  # how long it outlives its wiki, counted from it
 
 
 _private = private_folder
+
+
+def _clear_entry(path: Path) -> None:
+    try:
+        info = path.lstat()
+    except OSError:
+        return
+    if is_link(path) or not stat.S_ISDIR(info.st_mode):
+        with suppress(OSError):
+            path.unlink()
+        if os.path.lexists(path):
+            with suppress(OSError):
+                path.rmdir()
+        return
+    shutil.rmtree(path, ignore_errors=True)
+
+
+def _private_dir(folder: Path) -> bool:
+    try:
+        return stat.S_ISDIR(folder.lstat().st_mode) and not is_link(folder) and _private(folder)
+    except OSError:
+        return False
 
 
 def _file_sha256(path: Path) -> str:
@@ -199,12 +221,56 @@ class FolderViewCache:
             finally:
                 Path(path).unlink(missing_ok=True)
 
+    def _trusted_kept(self) -> bool:
+        return all(_private_dir(folder) for folder in (self.base.parent, self.base, self.kept))
+
     def _note(self, folder: Path) -> dict[str, Any] | None:
-        if not all(_private(f) for f in (self.base.parent, self.base, self.kept, folder)):
+        if not self._trusted_kept() or not _private_dir(folder):
             return None
-        return json.loads((folder / _META).read_text(encoding="utf-8"))
+        meta_path = folder / _META
+        if is_link(meta_path) or not stat.S_ISREG(meta_path.lstat().st_mode):
+            return None
+        note = json.loads(meta_path.read_text(encoding="utf-8"))
+        return note if isinstance(note, dict) else None
+
+    def _inspect_folder(
+        self, folder: Path, fits: Callable[[dict[str, Any]], bool] | None = None,
+    ) -> tuple[str, dict[str, Any], list[tuple[str, str]]]:
+        try:
+            note = self._note(folder)
+            if note is None or not isinstance(note.get("meta"), dict) or not isinstance(note.get("files"), dict):
+                return "bad", {}, []
+            meta = dict(note["meta"])
+            items: list[tuple[str, str]] = list(note["files"].items())
+            for name, digest in items:
+                if not isinstance(name, str) or not isinstance(digest, str):
+                    return "bad", {}, []
+                posix = PurePosixPath(name)
+                native = Path(name)
+                if (not posix.parts or posix.is_absolute() or ".." in posix.parts
+                        or native.anchor or ".." in native.parts):
+                    return "bad", {}, []
+            if fits is not None and not fits(meta):
+                return "unfit", meta, items
+            for name, digest in items:
+                entry = folder
+                for part in Path(name).parts:
+                    entry /= part
+                    if is_link(entry):
+                        return "bad", {}, []
+                if not stat.S_ISREG(entry.lstat().st_mode) or _file_sha256(entry) != digest:
+                    return "bad", {}, []
+            return "ok", meta, items
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            return "bad", {}, []
+
+    def _verified_note(self, folder: Path) -> dict[str, Any] | None:
+        status, meta, _ = self._inspect_folder(folder)
+        return meta if status == "ok" else None
 
     def last(self) -> dict[str, Any] | None:
+        if not self._trusted_kept():
+            return None
         try:
             folders = [f for f in self.kept.iterdir() if f.is_dir() and not f.name.startswith(("new-", "old-", ".backup-", "."))]
             newest = max(folders, key=lambda f: f.stat().st_mtime_ns, default=None)
@@ -216,27 +282,30 @@ class FolderViewCache:
 
     def restore(self, key: str, fits: Callable[[dict[str, Any]], bool]) -> dict[str, Any] | None:
         """Link or copy the kept files of `key` to the work folder; None when they do not fit or are damaged."""
+        if not self._trusted_kept():
+            return None
         placed: list[Path] = []
         try:
-            if not self.kept.is_dir() or not _private(self.kept):
-                return None
             with self._locked() as locked:
                 target = self.kept / key
                 backup = self.kept / f".backup-{key}"
-                if locked and not target.is_dir() and backup.is_dir():
+                if locked and not os.path.lexists(target) and _private_dir(backup):
                     with suppress(OSError):
                         os.replace(backup, target)
-                folder = target if target.is_dir() else backup
-                note = self._note(folder)
-                if note is None:
+                folder = target
+                status, meta, items = self._inspect_folder(target, fits)
+                if status == "unfit" and (not os.path.lexists(backup) or self._verified_note(target) is not None):
                     return None
-                meta = dict(note["meta"])
-                if not fits(meta):
-                    return None
-                items = list(note["files"].items())
-                for name, digest in items:
-                    if _file_sha256(folder / name) != digest:
+                if status != "ok":
+                    folder = backup
+                    status, meta, items = self._inspect_folder(backup, fits)
+                    if status != "ok":
                         return None
+                    if locked:
+                        _clear_entry(target)
+                        with suppress(OSError):
+                            os.replace(backup, target)
+                            folder = target
                 for name, _ in items:
                     path = self.work / name
                     _place_file(folder / name, path, link=True)
@@ -281,14 +350,18 @@ class FolderViewCache:
     def _publish_view(self, key: str, fresh: Path) -> None:
         target = self.kept / key
         backup = self.kept / f".backup-{key}"
-        try:
-            target.lstat()
-        except FileNotFoundError:
-            pass
-        else:
-            if backup.exists() and self._note(target) is not None:
-                shutil.rmtree(backup, ignore_errors=True)
+        has_target = os.path.lexists(target)
+        has_backup = os.path.lexists(backup)
+        valid_target = has_target and _private_dir(target) and (not has_backup or self._verified_note(target) is not None)
+        if valid_target:
+            _clear_entry(backup)
             os.replace(target, backup)
+        else:
+            if has_target:
+                _clear_entry(target)
+            if has_backup and self._verified_note(backup) is None:
+                _clear_entry(backup)
+        if _private_dir(backup):
             now = self._now()
             with suppress(OSError):
                 os.utime(backup, (now, now))
@@ -296,10 +369,10 @@ class FolderViewCache:
             os.replace(fresh, target)
         except OSError:
             with suppress(OSError):
-                if backup.exists() and not target.exists():
+                if _private_dir(backup) and not os.path.lexists(target):
                     os.replace(backup, target)
             raise
-        shutil.rmtree(backup, ignore_errors=True)
+        _clear_entry(backup)
 
     def _made(self) -> bool:
         """The folders for this KB are there, and for the user alone."""
@@ -372,14 +445,15 @@ class FolderViewCache:
         """Drop older copies of this KB (`<state>` and `<state>-refuted` belong together), and the copies of KBs whose folder is not here. Their databases stay for a while."""
         state = key.partition("-")[0]
         for old in self.kept.iterdir():
-            if not old.is_dir() or old.name in (_ROWS, ".view.lock", _LAST_USED, ".last_used"):
-                continue
             if old.name.startswith(".backup-"):
                 original = old.name.removeprefix(".backup-")
-                if (self.kept / original).is_dir() or (
-                    original.partition("-")[0] != state and self._now() - old.stat().st_mtime > _ABANDONED_SECONDS
-                ):
-                    shutil.rmtree(old, ignore_errors=True)
+                with suppress(OSError):
+                    if self._verified_note(self.kept / original) is not None or (
+                        original.partition("-")[0] != state and self._now() - old.lstat().st_mtime > _ABANDONED_SECONDS
+                    ):
+                        _clear_entry(old)
+            elif not old.is_dir() or old.name in (_ROWS, ".view.lock", _LAST_USED, ".last_used"):
+                continue
             elif old.name.startswith(("new-", "old-")):
                 if self._now() - old.stat().st_mtime > _ABANDONED_SECONDS:
                     shutil.rmtree(old, ignore_errors=True)

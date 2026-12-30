@@ -680,3 +680,119 @@ class CacheDietTest(unittest.TestCase):
         self.assertEqual(source.read_bytes(), b"original")
         self.assertFalse(backup.exists())
         self.assertEqual(list(cache.kept.glob("new-*")), [])
+
+    def _view_with_backup(self, case: str) -> FolderViewCache:
+        root = self.root / case
+        work = root / "work"
+        work.mkdir(parents=True)
+        wiki = root / "wiki"
+        wiki.mkdir()
+        (work / "answer").write_bytes(b"original")
+        cache = FolderViewCache(root / "cache" / "views", wiki, work)
+        cache.keep("key", {"version": "original"}, {"ready": True})
+        os.replace(cache.kept / "key", cache.kept / ".backup-key")
+        (work / "answer").unlink()
+        return cache
+
+    def _damaged_view(self, cache: FolderViewCache, damage: str) -> Path:
+        target = cache.kept / "key"
+        target.mkdir(mode=0o700)
+        if damage == "writable":
+            target.chmod(0o770)
+        elif damage == "corrupt":
+            (target / "view.json").write_text("{", encoding="utf-8")
+        elif damage == "tampered":
+            note = (cache.kept / ".backup-key" / "view.json").read_text(encoding="utf-8")
+            (target / "view.json").write_text(note, encoding="utf-8")
+            (target / "answer").write_bytes(b"tampered")
+        return target
+
+    def test_view_tidy_and_restore_recover_backup_beside_damaged_target(self) -> None:
+        variants = ["empty", "corrupt", "tampered"]
+        if files_have_owners():
+            variants.append("writable")
+        for damage in variants:
+            with self.subTest(damage=damage):
+                cache = self._view_with_backup(damage)
+                target = self._damaged_view(cache, damage)
+                backup = cache.kept / ".backup-key"
+                cache._tidy("key")
+                self.assertEqual((backup / "answer").read_bytes(), b"original")
+                self.assertEqual(cache.restore("key", lambda _: True), {"version": "original"})
+                self.assertEqual((cache.work / "answer").read_bytes(), b"original")
+                self.assertEqual((target / "answer").read_bytes(), b"original")
+                self.assertFalse(backup.exists())
+
+    def test_view_keep_replaces_damaged_target_beside_backup(self) -> None:
+        for damage in ("empty", "corrupt"):
+            with self.subTest(damage=damage):
+                cache = self._view_with_backup(damage)
+                target = self._damaged_view(cache, damage)
+                (cache.work / "answer").write_bytes(b"replacement")
+                cache.keep("key", {"version": "replacement"})
+                self.assertEqual((target / "answer").read_bytes(), b"replacement")
+                self.assertFalse((cache.kept / ".backup-key").exists())
+                self.assertEqual(cache.restore("key", lambda _: True), {"version": "replacement"})
+
+    def test_view_publish_failure_preserves_backup_beside_tampered_target(self) -> None:
+        cache = self._view_with_backup("tampered")
+        target = self._damaged_view(cache, "tampered")
+        backup = cache.kept / ".backup-key"
+        (cache.work / "answer").write_bytes(b"replacement")
+        real_replace = os.replace
+
+        def refuse_publish_and_rollback(src: Path, dst: Path) -> None:
+            if dst == target:
+                raise OSError("rename failed")
+            real_replace(src, dst)
+
+        with patch.object(os, "replace", refuse_publish_and_rollback):
+            cache.keep("key", {"version": "replacement"})
+        self.assertFalse(target.exists())
+        self.assertEqual((backup / "answer").read_bytes(), b"original")
+        self.assertEqual(cache.restore("key", lambda _: True), {"version": "original"})
+        self.assertEqual((cache.work / "answer").read_bytes(), b"original")
+
+    def _assert_view_reads_skip_untrusted_cache(self, cache: FolderViewCache) -> None:
+        lock = cache.kept / ".view.lock"
+        backup = cache.kept / ".backup-key"
+        self.assertFalse(lock.exists())
+        with patch.object(Path, "iterdir", side_effect=AssertionError("cache was listed")):
+            self.assertIsNone(cache.restore("key", lambda _: True))
+            self.assertIsNone(cache.last())
+        self.assertFalse(lock.exists())
+        self.assertFalse((cache.kept / "key").exists())
+        self.assertEqual((backup / "answer").read_bytes(), b"original")
+        self.assertFalse((cache.work / "answer").exists())
+
+    @unittest.skipUnless(files_have_owners(), "POSIX modes are required")
+    def test_view_reads_skip_group_writable_cache_ancestors(self) -> None:
+        for index in range(3):
+            with self.subTest(ancestor=index):
+                cache = self._view_with_backup(str(index))
+                (cache.kept / ".view.lock").unlink()
+                folder = (cache.base.parent, cache.base, cache.kept)[index]
+                folder.chmod(0o770)
+                self._assert_view_reads_skip_untrusted_cache(cache)
+
+    def test_view_reads_skip_linked_cache_ancestors(self) -> None:
+        for index in range(3):
+            with self.subTest(ancestor=index):
+                cache = self._view_with_backup(str(index))
+                (cache.kept / ".view.lock").unlink()
+                folder = (cache.base.parent, cache.base, cache.kept)[index]
+                moved = folder.with_name(folder.name + "-moved")
+                folder.rename(moved)
+                try:
+                    folder.symlink_to(moved, target_is_directory=True)
+                except (OSError, NotImplementedError):
+                    self.skipTest("directory symlinks are unavailable")
+                self._assert_view_reads_skip_untrusted_cache(cache)
+
+    def test_view_restore_rejects_unfit_target_without_hashing(self) -> None:
+        cache = self._view_with_backup("unfit")
+        os.replace(cache.kept / ".backup-key", cache.kept / "key")
+        with patch.object(view_cache, "_file_sha256", wraps=view_cache._file_sha256) as digest:
+            self.assertIsNone(cache.restore("key", lambda _: False))
+        digest.assert_not_called()
+        self.assertFalse((cache.work / "answer").exists())

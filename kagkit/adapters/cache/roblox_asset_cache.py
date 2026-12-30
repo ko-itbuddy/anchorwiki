@@ -125,7 +125,7 @@ class RobloxAssetCache:
             except FileNotFoundError:
                 for ancestor in (self.root, *self.root.parents):
                     with suppress(FileNotFoundError):
-                        if stat.S_ISLNK(ancestor.lstat().st_mode) or (os.name == "nt" and is_link(ancestor)):
+                        if not stat.S_ISDIR(ancestor.lstat().st_mode) or is_link(ancestor):
                             return 0, False
                 return 0, True
             if not self._ready() or is_link(lock):
