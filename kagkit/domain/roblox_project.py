@@ -98,16 +98,59 @@ def wally_roots(paths: Iterable[str]) -> frozenset[str]:
     return frozenset(roots)
 
 
+def _wally_index_link(link: str) -> bool:
+    prefix = 'require(script.Parent._Index["'
+    suffix = '"])'
+    if not link.startswith(prefix) or not link.endswith(suffix):
+        return False
+    keys = link[len(prefix):-len(suffix)].split('"]["')
+    return len(keys) in (1, 2) and all(key and '"' not in key and "\\" not in key for key in keys)
+
+
+def _wally_type_export(line: str) -> bool:
+    if not line.startswith("export type "):
+        return False
+    declaration, separator, reference = line.removeprefix("export type ").rpartition(" = REQUIRED_MODULE.")
+    name, generic, parameters = reference.partition("<")
+    if not separator or not name.isascii() or not name.isidentifier():
+        return False
+    if not generic:
+        return declaration == name
+    if not declaration.startswith(name + "<") or not parameters.endswith(">"):
+        return False
+    if not all(item.strip().removesuffix("...").isidentifier() for item in parameters[:-1].split(",")):
+        return False
+    generics = declaration[len(name):].replace("->", "")
+    depth = 0
+    for index, char in enumerate(generics):
+        if char == "<":
+            depth += 1
+        elif char == ">":
+            depth -= 1
+            if depth == 0:
+                return index == len(generics) - 1
+    return False
+
+
 def wally_wrapper(text: str) -> bool:
-    """Recognize Wally's single-return link to a package in an index."""
-    link = text.removeprefix("\ufeff").strip()
-    if not link.startswith("return require(") or not link.endswith('"])') or "\n" in link:
-        return False
-    _, index, target = link[:-3].partition('._Index["')
-    if not index:
-        return False
-    keys = target.split('"]["')
-    return len(keys) in (1, 2) and all(key and '"' not in key for key in keys)
+    """Recognize Wally's generated links to the sibling package index."""
+    lines = []
+    for line in text.removeprefix("\ufeff").split("\n"):
+        line = line.strip()
+        if line.startswith("--[") and line[3:].lstrip("=").startswith("["):
+            return False
+        if line and not line.startswith("--"):
+            lines.append(line.removesuffix(";").rstrip())
+    if len(lines) == 1:
+        return lines[0].startswith("return ") and _wally_index_link(lines[0].removeprefix("return "))
+    assignment = "local REQUIRED_MODULE = "
+    return (
+        len(lines) >= 2
+        and lines[0].startswith(assignment)
+        and _wally_index_link(lines[0].removeprefix(assignment))
+        and lines[-1] == "return REQUIRED_MODULE"
+        and all(_wally_type_export(line) for line in lines[1:-1])
+    )
 
 
 def vendor_path(path: str, indexed: Collection[str] = (), *, text: str = "") -> bool:

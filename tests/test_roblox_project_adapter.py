@@ -24,7 +24,7 @@ from kagkit.adapters.route_map.commit_tree import CommitSourceTree
 from kagkit.adapters.route_map.source_tree import LocalSourceTree
 from kagkit.adapters.vcs.git_vcs import GitVersionControl
 from kagkit.domain.model import DriftStatus, Locator, Source
-from kagkit.domain.roblox_project import BINARY_MAGIC, BROKEN_PATH, HEADER_BYTES
+from kagkit.domain.roblox_project import BINARY_MAGIC, BROKEN_PATH, HEADER_BYTES, wally_wrapper
 from kagkit.domain.source_date import CHANGED_SINCE, unknown
 from tests.test_fresh_read import git
 from tests.test_id_migration import _KB
@@ -58,6 +58,37 @@ Actions:call()
 
 
 class RobloxProjectTest(unittest.TestCase):
+    def test_wally_wrapper_requires_a_quoted_sibling_index_link(self) -> None:
+        local = 'require(script.Parent._Index["scope_dep@1.0.0"]["dep"])'
+        typed = (
+            f"local REQUIRED_MODULE = {local}\n"
+            "export type Alias = REQUIRED_MODULE.Alias\n"
+            "export type Generic<T, U = T> = REQUIRED_MODULE.Generic<T, U>\n"
+            "return REQUIRED_MODULE"
+        )
+        for text in (
+            'return require(script.Parent._Index["dep"])',
+            f"\n  -- Generated wrapper\n  return {local} ; \n-- End of wrapper\n",
+            f"local REQUIRED_MODULE = {local}\nreturn REQUIRED_MODULE",
+            typed,
+        ):
+            with self.subTest(text=text):
+                self.assertTrue(wally_wrapper(text))
+        for text in (
+            'return require(script.Parent.Parent.Core._Index["Shared"])',
+            'return require(other._Index["dep"])',
+            'return require(script.Parent._Index["dep"][key])',
+            'return require(script.Parent._Index["dep"]["mod"]["extra"])',
+            'return require(script.Parent._Index["dep"] .. extra)',
+            f"return {local}; print('extra')",
+            typed.replace("script.Parent", "script.Parent.Parent.Core"),
+            typed.replace("return REQUIRED_MODULE", "print('extra')\nreturn REQUIRED_MODULE"),
+            typed.replace("REQUIRED_MODULE.Alias", "REQUIRED_MODULE.Alias print('extra')"),
+            typed.replace("Generic<T, U = T>", "Generic<T> = number print('extra') export type Other<U>"),
+        ):
+            with self.subTest(text=text):
+                self.assertFalse(wally_wrapper(text))
+
     def test_xml_graph_uses_original_lines(self) -> None:
         path = "games/world.rbxlx"
         facts, = LuauCallReader().read("game", {path: _XML.decode()})
@@ -146,19 +177,21 @@ class RobloxCommittedEvidenceTest(unittest.TestCase):
         repo = root / "game"
         repo.mkdir()
         git(repo, "init", "-q", "-b", "main")
-        first_party = {"Packages/Shared.lua", "Packages/combat/init.luau", "games/Packages/Local.lua"}
+        shared = "Packages/Shared.lua"
+        first_party = {shared, "Packages/combat/init.luau", "games/Packages/Local.lua"}
         wrapper = "Packages/Wrapper.lua"
         vendor = {
             "Packages/_Index/dependency/init.luau",
             "ServerPackages/_Index/dependency/init.luau", "DevPackages/_Index/dependency/init.luau",
             "WallyPackages/dependency/init.luau",
         }
-        for index, name in enumerate(sorted(first_party | vendor)):
+        for index, name in enumerate(sorted((first_party - {shared}) | vendor)):
             path = repo / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(f"local function action{index}() return 1 end\nreturn action{index}\n", encoding="utf-8")
+        (repo / shared).write_text('return require(script.Parent.Parent.Core._Index["Shared"])\n', encoding="utf-8")
         (repo / wrapper).write_text(
-            'return require(script.Parent._Index["dependency"]["dependency"])\n', encoding="utf-8",
+            'return require(script.Parent._Index["scope_dep@1.0.0"]["dep"])\n', encoding="utf-8",
         )
         git(repo, "add", ".")
         git(repo, "commit", "-qm", "game and Wally dependencies")
