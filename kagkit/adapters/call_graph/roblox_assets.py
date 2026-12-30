@@ -10,7 +10,7 @@ import posixpath
 import struct
 import tomllib
 from collections import Counter, defaultdict, deque
-from collections.abc import Collection, Iterable, Iterator, Mapping
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
 from dataclasses import asdict, dataclass, field
 from typing import Any, IO
 from xml.parsers import expat
@@ -22,6 +22,7 @@ from kagkit.domain.roblox_project import (
     Diagnostic, Instance, Property, asset_id, pointer_kind, project_file, script_class,
 )
 
+ASSET_PARSER_VERSION = "1"
 XML_LANGUAGE = "roblox-xml"
 HEADER_LANGUAGE = "roblox-header"
 MANIFEST_LANGUAGE = "roblox-manifest"
@@ -78,6 +79,10 @@ def _metadata(name: str, text: str) -> str:
         return _attributes(raw) if raw else ""
     except (binascii.Error, ValueError, struct.error):
         return ""
+
+
+def asset_key(path: str, mode: str, digest: str) -> tuple[str, str, str, str]:
+    return ASSET_PARSER_VERSION, posixpath.splitext(path)[1].lower(), mode, digest
 
 
 def asset_language(path: str) -> str | None:
@@ -524,7 +529,9 @@ def project_text(text: str) -> str:
     return text.split(_PROJECT_PATHS, 1)[0]
 
 
-def project_inventory(files: dict[str, str], paths: Collection[str]) -> None:
+def project_inventory(
+    files: dict[str, str], paths: Collection[str], *, mountable: Callable[[str], bool] | None = None,
+) -> None:
     """Include committed existence in the cache key without adding unrelated files to the readers."""
     folders: set[str] = {"."}
     for path in paths:
@@ -543,7 +550,8 @@ def project_inventory(files: dict[str, str], paths: Collection[str]) -> None:
             mounts = {mount_path(folder, _mount_target(node.get("$path"))[0]) for _, node in _rojo_nodes(tree)}
         except (ValueError, RecursionError):
             continue
-        files[path] = text + _PROJECT_PATHS + json.dumps(sorted(m for m in mounts if m in paths or m + "/" in paths or m in folders))
+        known = [m for m in mounts if m in folders or m + "/" in paths or m in paths and (mountable is None or mountable(m))]
+        files[path] = text + _PROJECT_PATHS + json.dumps(sorted(known))
 
 
 def _known_class(path: str, files: Mapping[str, str]) -> str:

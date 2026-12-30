@@ -22,6 +22,8 @@ from kagkit.domain.cache_policy import DEFAULT_CODE_ALLOW_EXTENSIONS
 from kagkit.domain.code_files import map_reads, without_reader
 from kagkit.domain.left_out import CODE_ENDINGS
 from kagkit.ports.lsp import Place, ServerFailed
+from tests.test_fresh_read import git
+from tests.test_id_migration import _KB
 
 _MODULE = """local M = {}
 local function baz() return 1 end
@@ -89,6 +91,29 @@ return Module
                 index, reason = definitions_with_reason(path, code)
                 self.assertEqual(reason, "")
                 self.assertEqual((index or {})["function", "Module.outer"], (2,))
+
+    def test_ingest_keeps_game_chunks_and_excludes_wally_vendor_scripts(self) -> None:
+        root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        repo = root / "game"
+        repo.mkdir()
+        git(repo, "init", "-q", "-b", "main")
+        for folder, symbol in (
+            ("src", "gameAction"), ("Packages/_Index/provider", "packageAction"),
+            ("ServerPackages", "serverPackageAction"), ("DevPackages", "devPackageAction"),
+            ("nested/_Index", "indexedPackageAction"),
+        ):
+            module = repo / folder / "Module.luau"
+            module.parent.mkdir(parents=True)
+            module.write_text(f"local function {symbol}() return 1 end\nreturn {symbol}\n", encoding="utf-8")
+        git(repo, "add", ".")
+        git(repo, "commit", "-qm", "game and dependencies")
+        kb = _KB(root, "roblox-project")
+        kb.source("game", repo, "roblox")
+        kb.ingest()
+        chunks = list(kb.rows().table("chunk"))
+        locators = [json.loads(chunk["locator_json"]) for chunk in chunks]
+        self.assertEqual({locator["path"] for locator in locators}, {"src/Module.luau"})
+        self.assertIn("gameAction", {locator.get("symbol") for locator in locators})
 
     def test_extensions(self) -> None:
         self.assertFalse(without_reader(["script.lua", "helper.luau"]))

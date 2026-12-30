@@ -5,7 +5,10 @@ from __future__ import annotations
 import base64
 import io
 import json
+import os
 import struct
+import subprocess
+import sys
 import tempfile
 import time
 import unittest
@@ -13,15 +16,18 @@ from pathlib import Path
 from unittest.mock import patch
 
 import tests  # noqa: F401
+from kagkit.adapters.cache.roblox_asset_cache import RobloxAssetCache
 from kagkit.adapters.call_graph.reader import LuauCallReader
-from kagkit.adapters.call_graph.roblox_assets import project_blob, read_xml
+from kagkit.adapters.call_graph.roblox_assets import asset_key, project_blob, read_xml
 from kagkit.adapters.evidence.code_adapter import CodeEvidenceAdapter
 from kagkit.adapters.route_map.commit_tree import CommitSourceTree
 from kagkit.adapters.route_map.source_tree import LocalSourceTree
 from kagkit.adapters.vcs.git_vcs import GitVersionControl
 from kagkit.domain.model import DriftStatus, Locator, Source
-from kagkit.domain.roblox_project import BINARY_MAGIC, HEADER_BYTES
+from kagkit.domain.roblox_project import BINARY_MAGIC, BROKEN_PATH, HEADER_BYTES
+from kagkit.domain.source_date import CHANGED_SINCE, unknown
 from tests.test_fresh_read import git
+from tests.test_id_migration import _KB
 
 _XML = b"""<roblox>
   <Item class="Model" referent="root">
@@ -152,13 +158,12 @@ class RobloxCommittedEvidenceTest(unittest.TestCase):
             self.assertEqual(loaded.files["Small.luau"], "return 1")
             self.assertIn(("Big.luau", "too_large"), [(row.file, row.reason) for row in loaded.unread])
 
-    def test_pinned_blob_increment_and_drift_without_show(self) -> None:
+    def test_pinned_blob_drift_dates_without_show(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             git(root, "init", "-q", "-b", "main")
-            for i in range(48):
-                (root / f"model{i}.rbxmx").write_bytes(_XML.replace(b"Level", f"Level{i}".encode()))
-            path = root / "model0.rbxmx"
+            path = root / "model.rbxmx"
+            path.write_bytes(_XML)
             git(root, "add", ".")
             git(root, "commit", "-qm", "models")
             source = Source("game", "roblox", tmp, "main")
@@ -169,29 +174,160 @@ class RobloxCommittedEvidenceTest(unittest.TestCase):
 
     def _check_drift(self, root: Path, path: Path, source: Source, vcs: GitVersionControl, first: str) -> None:
         reader = (LuauCallReader(),)
-        pinned = {"game": (source, first)}
-        memo: dict[tuple[str, str], str] = {}
-        tree = CommitSourceTree(vcs, pinned, memo)
+        tree = CommitSourceTree(vcs, {"game": (source, first)})
         path.write_bytes(_XML.replace(b"Level", b"Changed"))
         loaded = tree.load("game", str(root), reader)
-        self.assertIn("Level0", loaded.files[path.name])
+        self.assertIn("Level", loaded.files[path.name])
         self.assertIn("Changed", LocalSourceTree().load("game", str(root), reader).files[path.name])
         loc = Locator("roblox", {"path": path.name, "line": 3, "line_end": 3, "commit": first})
         adapter = CodeEvidenceAdapter(vcs)
         anchor = adapter.anchor(source, loc)
         self.assertEqual(anchor.data["blob_sha"], vcs.blob_sha(source, first, path.name))
-        self.assertIn("Level0", adapter.read_full(source, loc, anchor)[1])
+        self.assertIn("Level", adapter.read_full(source, loc, anchor)[1])
         self.assertEqual(adapter.is_current(source, loc, anchor).status, DriftStatus.SAME)
         git(root, "add", ".")
         git(root, "commit", "-qm", "change one model")
-        pinned["game"] = source, vcs.head(source)
-        with patch.object(vcs, "stream_blob", wraps=vcs.stream_blob) as stream:
-            start = time.monotonic()
-            loaded = tree.load("game", str(root), reader)
-            self.assertLess(time.monotonic() - start, 5)
-            self.assertEqual(stream.call_count, 1)
-        self.assertIn("Changed", loaded.files[path.name])
         self.assertEqual(adapter.is_current(source, loc, anchor).status, DriftStatus.CHANGED)
+        self.assertEqual(adapter.source_dates(source, [(loc, anchor)]), [unknown(CHANGED_SINCE)])
         git(root, "rm", "-q", path.name)
         git(root, "commit", "-qm", "remove the model")
         self.assertEqual(adapter.is_current(source, loc, anchor).status, DriftStatus.GONE)
+        self.assertEqual(adapter.source_dates(source, [(loc, anchor)]), [unknown(CHANGED_SINCE)])
+
+    def test_two_map_commands_only_open_changed_xml_blob(self) -> None:
+        root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        repo = root / "game"
+        repo.mkdir()
+        git(repo, "init", "-q", "-b", "main")
+        for i in range(48):
+            (repo / f"model{i}.rbxmx").write_bytes(_XML.replace(b"Level", f"Level{i}".encode()))
+        git(repo, "add", ".")
+        git(repo, "commit", "-qm", "models")
+        kb = _KB(root, "roblox-project")
+        kb.source("game", repo, "roblox")
+        config = kb.dir / "kb.toml"
+        with config.open("a", encoding="utf-8") as settings:
+            settings.write('\n[fallback_ok]\ngame = "test without a language server"\n')
+        cache = root / "cache"
+        self.assertEqual(len(self._map_blobs(kb, cache)), 48)
+        path = repo / "model0.rbxmx"
+        path.write_bytes(_XML.replace(b"Level", b"Changed"))
+        git(repo, "add", path.name)
+        git(repo, "commit", "-qm", "change one model")
+        changed = git(repo, "rev-parse", f"HEAD:{path.name}")
+        start = time.monotonic()
+        self.assertEqual(self._map_blobs(kb, cache), [changed])
+        self.assertLess(time.monotonic() - start, 5)
+        settings = config.read_text(encoding="utf-8")
+        self.assertIn('cache = "sqlite-cache"', settings)
+        config.write_text(settings.replace('cache = "sqlite-cache"', 'cache = "null"'), encoding="utf-8")
+        self.assertEqual(len(self._map_blobs(kb, cache)), 48)
+
+    def _map_blobs(self, kb: _KB, cache: Path) -> list[str]:
+        command = """
+import sys
+from kagkit.adapters.vcs.git_vcs import GitVersionControl
+from scripts import map as map_cli
+
+stream = GitVersionControl.stream_blob
+
+def counted(self, source, blob):
+    print("opened blob", blob)
+    return stream(self, source, blob)
+
+GitVersionControl.stream_blob = counted
+raise SystemExit(map_cli.main(["--kb", sys.argv[1], "--servers", "off", "--dry-run"]))
+"""
+        run = subprocess.run(
+            [sys.executable, "-c", command, str(kb.dir)],
+            cwd=Path(__file__).resolve().parents[1],
+            env={**os.environ, "KAG_CACHE_DIR": str(cache)},
+            capture_output=True, text=True, timeout=30,
+        )
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+        return [line.removeprefix("opened blob ") for line in run.stdout.splitlines() if line.startswith("opened blob ")]
+
+    def test_plain_sources_keep_media_out_of_roblox_catalog(self) -> None:
+        repo = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        git(repo, "init", "-q", "-b", "main")
+        (repo / "main.py").write_text("print('hello')", encoding="utf-8")
+        (repo / "main.js").write_text("console.log('hello')", encoding="utf-8")
+        (repo / "cover.png").write_bytes(b"sample")
+        (repo / "sound.mp3").write_bytes(b"ID3")
+        (repo / "aftman.toml").write_text('[tools]\nrojo = "rojo-rbx/rojo@7.0.0"\n', encoding="utf-8")
+        git(repo, "add", ".")
+        git(repo, "commit", "-qm", "ordinary files and media")
+        vcs = GitVersionControl()
+        source = Source("game", "code", str(repo), "main")
+        reader = LuauCallReader()
+
+        def catalog(tree: CommitSourceTree | LocalSourceTree) -> set[tuple[str, str]]:
+            loaded = tree.load("game", str(repo), (reader,))
+            return {(fact.path, symbol.qualname) for fact in reader.read("game", loaded.files) for symbol in fact.symbols}
+
+        tip = vcs.head(source)
+        self.assertEqual(catalog(LocalSourceTree()), set())
+        self.assertEqual(catalog(CommitSourceTree(vcs, {"game": (source, tip)})), set())
+        explicit = Source("game", "roblox-project", str(repo), "main")
+        self.assertIn(("sound.mp3", "Asset"), catalog(CommitSourceTree(vcs, {"game": (explicit, tip)})))
+        (repo / "wally.toml").write_text("[package]", encoding="utf-8")
+        git(repo, "add", ".")
+        git(repo, "commit", "-qm", "declare a Roblox project")
+        for tree in (LocalSourceTree(), CommitSourceTree(vcs, {"game": (source, vcs.head(source))})):
+            self.assertLessEqual({("cover.png", "Asset"), ("sound.mp3", "Asset")}, catalog(tree))
+
+    def test_rojo_mounts_only_real_files_and_annex_pointers(self) -> None:
+        root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        git(root, "init", "-q", "-b", "main")
+        links = {
+            "broken.rbxmx": "missing.rbxmx",
+            "external.txt": str(root.parent / "outside"),
+            "annex.rbxmx": ".git/annex/objects/ab/cd/key/key",
+            "annex.txt": ".git/annex/objects/ab/cd/key/key",
+        }
+        try:
+            for name, target in links.items():
+                (root / name).symlink_to(target)
+        except OSError as error:
+            self.skipTest(f"symlinks unavailable: {error}")
+        rojo = "default.project.json"
+        (root / rojo).write_text(json.dumps({"tree": {
+            Path(name).stem + str(index): {"$path": name} for index, name in enumerate(links)
+        }}), encoding="utf-8")
+        git(root, "add", ".")
+        git(root, "commit", "-qm", "Rojo mounts")
+        source = Source("game", "code", str(root), "main")
+        vcs = GitVersionControl()
+        reader = LuauCallReader()
+        for tree in (LocalSourceTree(), CommitSourceTree(vcs, {"game": (source, vcs.head(source))})):
+            with self.subTest(tree=type(tree).__name__):
+                loaded = tree.load("game", str(root), (reader,))
+                self.assertIn("git-annex", loaded.files["annex.rbxmx"])
+                self.assertNotIn("broken.rbxmx", loaded.files)
+                facts = {fact.path: fact for fact in reader.read("game", loaded.files)}
+                broken = [symbol.doc for symbol in facts[rojo].symbols if symbol.qualname.startswith(BROKEN_PATH)]
+                self.assertEqual(len(broken), 2)
+                self.assertEqual({desc.rsplit(" → ", 1)[-1] for desc in broken}, {"broken.rbxmx", "external.txt"})
+
+    def test_asset_cache_caps_entries_and_refuses_links(self) -> None:
+        root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        cache = RobloxAssetCache(root / "cache")
+        key = asset_key("model.rbxmx", "100644", "blob")
+        value = project_blob("model.rbxmx", io.BytesIO(_XML))
+        cache.put(key, value)
+        self.assertEqual(cache.get(key), value)
+        cache.put(key, "x" * (1024 * 1024 + 1))
+        self.assertEqual(cache.get(key), value)
+        file, = cache.folder.iterdir()
+        saved = root / "saved"
+        file.rename(saved)
+        try:
+            file.symlink_to(saved)
+        except OSError as error:
+            self.skipTest(f"symlinks unavailable: {error}")
+        self.assertIsNone(cache.get(key))
+        cache.put(key, "replacement")
+        self.assertTrue(file.is_symlink())
+        alias = root / "alias"
+        alias.symlink_to(cache.root, target_is_directory=True)
+        self.assertIsNone(RobloxAssetCache(alias).get(key))

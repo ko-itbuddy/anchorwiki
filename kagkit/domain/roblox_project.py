@@ -4,6 +4,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+LUA_ENDINGS = (".lua", ".luau")
+ROBLOX_KINDS = frozenset({"roblox", "roblox-project"})
+_VENDOR_FOLDERS = frozenset({"packages", "serverpackages", "devpackages", "_index"})
 XML_ENDINGS = (".rbxlx", ".rbxmx")
 BINARY_ENDINGS = (".rbxl", ".rbxm")
 MEDIA_ENDINGS = (".fbx", ".obj", ".png", ".ogg", ".mp3")
@@ -77,9 +80,13 @@ def project_file(path: str) -> bool:
     return path.lower().endswith(".project.json")
 
 
+def project_marker(path: str) -> bool:
+    lower = path.lower()
+    return lower.endswith((".project.json", ".luau", *XML_ENDINGS, *BINARY_ENDINGS)) or lower.rsplit("/", 1)[-1] == "wally.toml"
+
+
 def vendor_path(path: str) -> bool:
-    parts = path.lower().split("/")[:-1]
-    return any(pair == ("packages", "_index") for pair in zip(parts, parts[1:]))
+    return not _VENDOR_FOLDERS.isdisjoint(path.lower().split("/")[:-1])
 
 
 def script_class(path: str) -> str:
