@@ -22,6 +22,7 @@ from kagkit.ports.route_map import SourceFiles, Wants
 
 
 _AT_ONCE = 500  # files whose text is held at the same time
+_MIN_UNITY_BLOB_BYTES = 16 * 1024
 
 
 class CommitSourceTree:
@@ -109,8 +110,18 @@ class CommitSourceTree:
         if obj is None:
             return "", "symlink"
         mode, blob = obj
-        key = unity_key(name, mode, blob) if unity else asset_key(name, mode, blob)
         cache = self.unity_cache if unity else self.asset_cache
+        size = None
+        if mode == "120000" or (unity and name.lower().endswith(".meta")):
+            cache = None
+        if unity and cache is not None:
+            try:
+                size = self.vcs.map_blob_size(src, blob)
+            except (OSError, RuntimeError, ValueError):
+                pass  # a cached projection may still be available
+            if size is not None and 0 <= size < _MIN_UNITY_BLOB_BYTES:
+                cache = None
+        key = unity_key(name, mode, blob) if unity else asset_key(name, mode, blob)
         if cache is not None and (cached := cache.get(key)) is not None:
             return cached, ""
         try:
@@ -121,7 +132,7 @@ class CommitSourceTree:
                         return "", "symlink"
                     stream = io.BytesIO(target)
                 if unity:
-                    text = unity_blob(name, stream, lambda: self.vcs.map_blob_size(src, blob))
+                    text = unity_blob(name, stream, lambda: size if size is not None else self.vcs.map_blob_size(src, blob))
                 else:
                     text = project_blob(name, stream)
         except (OSError, RuntimeError, ValueError):

@@ -18,12 +18,13 @@ from kagkit.adapters.call_graph.unity_assets import unity_diagnostics
 from kagkit.adapters.call_graph.unity_map import unity_blob, unity_key
 from kagkit.domain.code_files import SKIPPED_FOLDERS, is_test
 from kagkit.domain.key_files import named
-from kagkit.domain.roblox_project import HEADER_BYTES, annex_pointer, project_marker, vendor_path, vendor_script, wally_roots
+from kagkit.domain.roblox_project import annex_pointer, project_marker, vendor_path, vendor_script, wally_roots
 from kagkit.domain.route_map import Unread
 from kagkit.domain.unity_project import unity_project, unity_vendor
 from kagkit.ports.route_map import SourceFiles, Wants
 
 MAX_CODE_BYTES = 1_000_000
+MIN_LOCAL_ASSET_BYTES = 64 * 1024
 _ROBLOX_LANGUAGES = ASSET_LANGUAGES | {MANIFEST_LANGUAGE}
 
 
@@ -151,13 +152,12 @@ class LocalSourceTree:
         with path.open("rb") as stream:
             if language not in ASSET_LANGUAGES:
                 return text_or_reason(stream.read(MAX_CODE_BYTES + 1))
-            if self.asset_cache is None:
+            if language != XML_LANGUAGE or self.asset_cache is None:
                 return project_blob(name, stream), ""
-            limit = MAX_CODE_BYTES if language == XML_LANGUAGE else HEADER_BYTES
-            if os.fstat(stream.fileno()).st_size > limit:
+            if not MIN_LOCAL_ASSET_BYTES <= os.fstat(stream.fileno()).st_size <= MAX_CODE_BYTES:
                 return project_blob(name, stream), ""
-            content = stream.read(limit + 1 if language == XML_LANGUAGE else limit)
-            if len(content) > limit:
+            content = stream.read(MAX_CODE_BYTES + 1)
+            if not MIN_LOCAL_ASSET_BYTES <= len(content) <= MAX_CODE_BYTES:
                 stream.seek(0)
                 return project_blob(name, stream), ""
             key = asset_key(name, "100644", hashlib.sha256(content).hexdigest())
@@ -174,12 +174,14 @@ class LocalSourceTree:
             return "", "symlink"
         with path.open("rb") as stream:
             info = os.fstat(stream.fileno())
+            if self.unity_cache is None or name.lower().endswith(".meta") or info.st_size < MIN_LOCAL_ASSET_BYTES:
+                return unity_blob(name, stream, lambda: info.st_size), ""
             stamp = f"{info.st_dev}:{info.st_ino}:{info.st_size}:{info.st_mtime_ns}:{info.st_ctime_ns}"
             key = unity_key(name, "local", stamp)
-            if self.unity_cache is not None and (cached := self.unity_cache.get(key)) is not None:
+            if (cached := self.unity_cache.get(key)) is not None:
                 return cached, ""
             text = unity_blob(name, stream, lambda: info.st_size)
-            if self.unity_cache is not None and os.fstat(stream.fileno()) == info:
+            if os.fstat(stream.fileno()) == info:
                 self.unity_cache.put(key, text)
             return text, ""
 

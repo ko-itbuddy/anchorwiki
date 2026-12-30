@@ -6,13 +6,23 @@ import errno
 import hashlib
 import os
 import shutil
+import stat
 import unicodedata
 from pathlib import Path
 
 from kagkit.adapters.system.any_link import is_link
+from kagkit.adapters.system.owner import belongs_to_me, files_have_owners
 from kagkit.adapters.vcs.git_facts import once
 
 NO_WRITING = (errno.EACCES, errno.EPERM, errno.EROFS)  # the folder can be read, and nothing can be written there
+
+
+def private_folder(folder: Path) -> bool:
+    """Whether only this user can have put something into `folder`."""
+    if not files_have_owners():
+        return True
+    info = folder.lstat()
+    return stat.S_ISDIR(info.st_mode) and belongs_to_me(info, 0o022)
 
 
 def default_cache_dir() -> Path:
