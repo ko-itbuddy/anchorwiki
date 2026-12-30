@@ -89,7 +89,7 @@ class SkillExamplesTest(PeersCase):
     def test_a_rule_and_a_decision_can_be_recorded(self) -> None:
         by_hand = set()  # a pack whose rows are all written by a tool has nothing to record
         for types in (ROOT / "packs").glob("*/types.toml"):
-            if any(t.get("writer") != "tool" for t in tomllib.loads(types.read_text(encoding="utf-8"))["types"].values()):
+            if any(t.get("writer") not in ("tool", "tool-only") for t in tomllib.loads(types.read_text(encoding="utf-8"))["types"].values()):
                 by_hand.add(types.parent.name)
         self.assertEqual(set(RULE_TYPES), by_hand)
         states = [o for o in objects(text_of("skills/record/skill.src.md")) if "state" in o]

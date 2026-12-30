@@ -211,8 +211,7 @@ def main(argv: list[str] | None = None, *, asked: bool = False, show_program: bo
         if args.sync not in (None, "manual"):
             parser.error("--offline can only be combined with --sync manual")
         args.sync = "manual"
-    if args.debug:
-        print(f"DEBUG answer network: {'disabled' if args.sync == 'manual' else 'enabled'}", file=sys.stderr)
+    count("network", 0 if args.sync == "manual" else 1)
     if args.question:  # text copied on macOS can hold Korean syllables in pieces
         args.question = unicodedata.normalize("NFC", args.question)
         count("question", len(args.question))
