@@ -307,9 +307,12 @@ class RelationsNeverCutTest(unittest.TestCase):
         (self.top / "far").rename(self.top / "gone")
         self.addCleanup((self.top / "gone").rename, self.top / "far")
         said, asked = self.do(answer, question), self.do(query, question)
-        self.assertIn("4개 중 2개, 2개는 원본을 확인하지 못함", said)
-        self.assertIn("2 of 4, 2 could not be checked", asked)
-        self.assertEqual((self.listed(said), self.listed(asked)), (["stock_a", "stock_b"], ["stock_a", "stock_b"]))
+        self.assertIn("4개 중 4개", said)
+        self.assertIn("4 of 4", asked)
+        self.assertEqual((self.listed(said), self.listed(asked)), (["stock_a", "stock_b", "stock_c", "stock_d"], ["stock_a", "stock_b", "stock_c", "stock_d"]))
+        for name in ("stock_c", "stock_d"):
+            self.assertRegex(said, rf"{name}` .*\[원본 미확인\]")
+            self.assertRegex(asked, rf"{name}\b.*\[unchecked\]")
 
     def test_two_names_in_one_question_have_a_list_each(self) -> None:
         packet = self.packet("order_daily_info 와 month_total_sum 에 누가 써?")
