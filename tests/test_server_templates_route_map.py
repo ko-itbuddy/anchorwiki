@@ -2,7 +2,11 @@
 
 from unittest import TestCase
 
-from kagkit.adapters.route_map.server_templates import ServerTemplateCallReader, ServerTemplateReader, _route_names, template_unread_counts
+import tests  # noqa: F401 - settings of its own
+
+from kagkit.adapters.route_map.server_templates import (
+    ServerTemplateCallReader, ServerTemplateReader, _prototype_markup, _route_names, _scan_xhtml, template_unread_counts,
+)
 from kagkit.adapters.route_map.syntax import parse_loosely, walk
 from kagkit.application.map_uc import RouteMap
 from kagkit.domain.route_map import MapConfig, show_path
@@ -114,6 +118,84 @@ class ServerTemplateMapTest(TestCase):
                 read = ServerTemplateReader().read("shop", {"views/cart.xhtml": source}, MapConfig())
                 self.assertEqual([(show_path(call.path), call.line) for call in read.calls], expected)
                 self.assertEqual(read.gaps, [])
+
+    def test_xhtml_empty_elements_enable_thymeleaf_prototypes(self):
+        for element in ('<style data-th-media="screen" />', '<script th:nonce="token" />'):
+            with self.subTest(element=element):
+                source = f'<html>\n{element}\n<!--/*/ <a href="/cart"></a> /*/-->\n</html>'
+                self.assertEqual(_scan_xhtml(source.encode()), (True, []))
+                read = ServerTemplateReader().read("shop", {"views/cart.xhtml": source}, MapConfig())
+                self.assertEqual([(show_path(call.path), call.line) for call in read.calls], [("/cart", 3)])
+                self.assertEqual(read.gaps, [])
+
+    def test_html_fallback_recognizes_empty_style_and_script_attributes(self):
+        for element in ('<style th:media="screen" />', '<script th:nonce="token" />'):
+            source = f'<html>\n{element}\n<!--/*/ <a href="/cart"></a> /*/-->'
+            data = source.encode()
+            root = parse_loosely("html", data)
+            expected = data.replace(b"<!--/*/", b" " * 7).replace(b"/*/-->", b" " * 6)
+            for suffix in ("html", "htm", "xhtml"):
+                with self.subTest(suffix=suffix, element=element):
+                    self.assertEqual(_prototype_markup(f"views/cart.{suffix}", data, root), expected)
+            self.assertEqual(_scan_xhtml(data), (None, []))
+            read = ServerTemplateReader().read("shop", {"views/cart.xhtml": source}, MapConfig())
+            self.assertEqual([(show_path(call.path), call.line) for call in read.calls], [("/cart", 3)])
+            self.assertEqual(read.gaps, [])
+
+    def test_xhtml_cdata_cannot_enable_or_supply_prototypes(self):
+        hidden = '<!--/*/ <a href="/hidden"></a> /*/-->'
+        cases = (
+            f'<html><p><![CDATA[<em th:text="example"></em>]]></p>\n{hidden}</html>',
+            f'<html><p><![CDATA[{hidden}]]></p><div th:text="x"></div></html>',
+            f'<![CDATA[<div th:text="1"></div>]]>\n{hidden}',
+            f'<p><![CDATA[<em th:text="example"></em>]]>\n{hidden}',
+        )
+        for source in cases:
+            with self.subTest(source=source):
+                read = ServerTemplateReader().read("shop", {"views/cart.xhtml": source}, MapConfig())
+                self.assertEqual(read.calls, [])
+                self.assertEqual(read.gaps, [])
+
+    def test_xhtml_cdata_keeps_line_offsets_in_the_fallback(self):
+        source = ('<p title="<![CDATA[">장바구니\n<!-- <![CDATA[ -->\n'
+                  '<![CDATA[<a href="/fake"></a>\n]]>\n'
+                  '<div th:text="x"></div>\n<!--/*/ <a href="/cart"></a> /*/-->')
+        read = ServerTemplateReader().read("shop", {"views/cart.xhtml": source}, MapConfig())
+        self.assertEqual([(show_path(call.path), call.line) for call in read.calls], [("/cart", 6)])
+        self.assertEqual(read.gaps, [])
+
+    def test_xhtml_doctype_allows_undeclared_html_entities(self):
+        source = ('<!DOCTYPE html SYSTEM "example.dtd">\n'
+                  '<html>&nbsp;<style data-th-media="screen" />\n'
+                  '<!--/*/ <a href="/cart"></a> /*/--></html>')
+        self.assertEqual(_scan_xhtml(source.encode()), (True, []))
+        read = ServerTemplateReader().read("shop", {"views/cart.xhtml": source}, MapConfig())
+        self.assertEqual([(show_path(call.path), call.line) for call in read.calls], [("/cart", 3)])
+        self.assertEqual(read.gaps, [])
+
+    def test_xhtml_scan_refuses_entity_declarations(self):
+        source = b'<!DOCTYPE html [<!ENTITY label "cart">]><html th:text="&label;"/>'
+        self.assertEqual(_scan_xhtml(source), (None, []))
+
+    def test_xhtml_scan_uses_the_encoding_of_the_reader_bytes(self):
+        source = ('<?xml version="1.0" encoding="unknown-encoding"?>'
+                  '<html th:text="장바구니"/>').encode()
+        self.assertEqual(_scan_xhtml(source), (True, []))
+
+    def test_thymeleaf_prototypes_ignore_attribute_values_and_textarea_bodies(self):
+        hidden = '<!--/*/ <a href="/hidden"></a> /*/-->'
+        fake = "<!--/*/ <a href='/fake'> th:example </a> /*/-->"
+        cases = (
+            f'<div title="{fake}"></div>',
+            f'<textarea><div th:text="1"></div>{fake}</textarea>',
+        )
+        for suffix in ("html", "xhtml"):
+            for body in cases:
+                with self.subTest(suffix=suffix, body=body):
+                    source = f'<html>{body}\n{hidden}</html>'
+                    read = ServerTemplateReader().read("shop", {f"views/cart.{suffix}": source}, MapConfig())
+                    self.assertEqual(read.calls, [])
+                    self.assertEqual(read.gaps, [])
 
     def test_thymeleaf_entities_keep_original_line_offsets(self):
         files = {"views/cart.html": '<button th:onclick="장바구니 &amp;&amp;&amp;&amp;\n'

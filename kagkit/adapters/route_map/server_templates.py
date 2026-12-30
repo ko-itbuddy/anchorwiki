@@ -9,6 +9,7 @@ from collections import Counter
 from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from urllib.parse import urlsplit
+from xml.parsers import expat
 
 from kagkit.adapters.route_map.syntax import Node, named, parse_loosely, text, walk
 from kagkit.domain.code_facts import FileFacts, RefFact
@@ -35,7 +36,7 @@ _CONTEXT_PATHS = ("${pageContext.request.contextPath}", "${request.contextPath}"
 _ROUTE_METHODS = frozenset({"get", "post", "put", "patch", "delete", "options"})
 _ROUTE_FACADE = "illuminate\\support\\facades\\route"
 _HELPERS = frozenset({"route", "url", "path", "asset"})
-_CACHE_VERSION = "8"
+_CACHE_VERSION = "9"
 
 
 @dataclass(frozen=True)
@@ -512,56 +513,187 @@ def _recover_tags(source: bytes, root: Node) -> Node:
     return root
 
 
-def _has_thymeleaf_attributes(root: Node) -> bool:
+def _is_thymeleaf_attribute(name: str) -> bool:
+    name = name.lower()
+    return name == "xmlns:th" or name.startswith(("th:", "data-th-"))
+
+
+def _fallback_cdata_spans(source: bytes) -> list[tuple[int, int]]:
+    spans: list[tuple[int, int]] = []
+    if b"<![CDATA[" not in source:
+        return spans
+    at = 0
+    while (start := source.find(b"<", at)) >= 0:
+        if source.startswith(b"<!--", start):
+            end = source.find(b"-->", start + 4)
+            if end < 0:
+                break
+            at = end + 3
+        elif source.startswith(b"<![CDATA[", start):
+            end = source.find(b"]]>", start + 9)
+            if end < 0:
+                break
+            at = end + 3
+            spans.append((start, at))
+        else:
+            at = start + 1
+            if not (source[at:at + 1].isalpha() or source[at:at + 1] in (b"/", b"!", b"?")):
+                continue
+            while at < len(source) and source[at] not in b"<>":
+                if source[at] in b"\"'":
+                    end = source.find(source[at:at + 1], at + 1)
+                    if end < 0:
+                        return spans
+                    at = end
+                at += 1
+    return spans
+
+
+def _scan_xhtml(source: bytes) -> tuple[bool | None, list[tuple[int, int]]]:
+    def scan(data: bytes, offset: int) -> tuple[bool, list[tuple[int, int]]]:
+        parser = expat.ParserCreate(encoding="UTF-8")
+        parser.UseForeignDTD(True)
+        parser.SetParamEntityParsing(expat.XML_PARAM_ENTITY_PARSING_NEVER)
+        has_th = False
+        textarea_depth = 0
+        start = 0
+        spans: list[tuple[int, int]] = []
+
+        def start_element(name: str, attrs: dict[str, str]) -> None:
+            nonlocal has_th, textarea_depth
+            if offset and parser.CurrentByteIndex == 0:
+                return
+            if not textarea_depth and not has_th:
+                has_th = any(map(_is_thymeleaf_attribute, attrs))
+            if textarea_depth or name.lower() == "textarea":
+                textarea_depth += 1
+
+        def end_element(name: str) -> None:
+            nonlocal textarea_depth
+            if textarea_depth:
+                textarea_depth -= 1
+
+        def start_cdata() -> None:
+            nonlocal start
+            start = parser.CurrentByteIndex - offset
+
+        def end_cdata() -> None:
+            end = parser.CurrentByteIndex + 3 - offset
+            if 0 <= start < end <= len(source):
+                spans.append((start, end))
+
+        def refuse_entity(*_args: object) -> None:
+            raise expat.ExpatError("entity declaration refused")
+
+        parser.StartElementHandler = start_element
+        parser.EndElementHandler = end_element
+        parser.StartCdataSectionHandler = start_cdata
+        parser.EndCdataSectionHandler = end_cdata
+        parser.EntityDeclHandler = refuse_entity
+        parser.Parse(data, True)
+        return has_th, spans
+
+    try:
+        return scan(source, 0)
+    except expat.ExpatError:
+        try:
+            return scan(b"<r>" + source + b"</r>", 3)
+        except expat.ExpatError:
+            return None, _fallback_cdata_spans(source)
+
+
+def _blank_spans(source: bytes, spans: list[tuple[int, int]]) -> bytes:
+    if not spans:
+        return source
+    masked = bytearray(source)
+    for start, end in spans:
+        _mask(masked, start, end)
+    return bytes(masked)
+
+
+def _template_nodes(root: Node) -> Iterator[Node]:
+    body_start = body_end = 0
     for node in walk(root):
-        if node.type not in {"start_tag", "self_closing_tag"}:
+        if body_start <= node.start_byte < body_end:
             continue
-        for attr in named(node):
+        if node.type == "element":
+            opening = node.named_child(0)
+            if opening is not None and opening.type == "start_tag":
+                tag = opening.named_child(0)
+                if tag is not None and tag.type == "tag_name" and text(tag).lower() == "textarea":
+                    body_start, body_end = opening.end_byte, node.end_byte
+        yield node
+
+
+def _tag_parts(node: Node) -> Iterator[list[Node]]:
+    if node.type in {"start_tag", "self_closing_tag"}:
+        yield named(node)
+    elif node.is_error:
+        children = node.children
+        for at, child in enumerate(children):
+            if child.type != "<" or at + 1 >= len(children) or children[at + 1].type != "tag_name":
+                continue
+            end = at + 2
+            while end < len(children) and children[end].type == "attribute":
+                end += 1
+            if end < len(children) and children[end].type == "/>" and not children[end].is_missing:
+                yield children[at + 2:end]
+
+
+def _has_thymeleaf_attributes(root: Node) -> bool:
+    for node in _template_nodes(root):
+        for attr in (attr for parts in _tag_parts(node) for attr in parts):
             if attr.type != "attribute":
                 continue
             key = attr.named_child(0)
             if key is not None and key.type == "attribute_name":
-                name = text(key).lower()
-                if name == "xmlns:th" or name.startswith(("th:", "data-th-")):
+                if _is_thymeleaf_attribute(text(key)):
                     return True
     return False
 
 
-def _prototype_markup(file: str, source: bytes, root: Node) -> bytes:
+def _prototype_markup(file: str, source: bytes, root: Node, *, xml_thymeleaf: bool | None = None) -> bytes:
     if not file.lower().endswith(_HTML_ENDINGS):
         return source
     opening, closing = b"<!--/*/", b"/*/-->"
     markers = (b"th:", b"data-th-", b"@{", b"~{")
-    thymeleaf_document = None
-    masked = None
-    at = 0
-    close = 0
-    while (start := source.find(b"<!--", at)) >= 0:
-        if source.startswith(opening, start):
-            if 0 <= close < start + len(opening):
-                close = source.find(closing, start + len(opening))
-            if close >= 0 and source.find(opening, start + len(opening), close) < 0:
-                body = source[start + len(opening):close].lower()
-                has_markers = any(marker in body for marker in markers)
-                if not has_markers and thymeleaf_document is None:
-                    thymeleaf_document = _has_thymeleaf_attributes(root)
-                if has_markers or thymeleaf_document:
-                    if masked is None:
-                        masked = bytearray(source)
-                    at = close + len(closing)
-                    masked[start:start + len(opening)] = b" " * len(opening)
-                    masked[close:at] = b" " * len(closing)
-                    continue
-        end = source.find(b"-->", start + 4)
-        if end < 0:
-            break
-        at = end + 3
-    return source if masked is None else bytes(masked)
+    thymeleaf_document = xml_thymeleaf if file.lower().endswith(".xhtml") else None
+    spans: list[tuple[int, int]] = []
+    for node in _template_nodes(root):
+        if node.type != "comment":
+            continue
+        start, end = node.start_byte, node.end_byte
+        block = source[start:end]
+        if not block.startswith(opening) or block != node.text:
+            continue
+        if not block.endswith(closing):
+            # An inner HTML comment ends the parser's node before the prototype closes.
+            if block.find(b"<!--", len(opening)) < 0:
+                continue
+            while end < len(source) and source[end] in b" \t\r\n":
+                end += 1
+            if not source.startswith(closing, end):
+                continue
+            end += len(closing)
+        close = end - len(closing)
+        if source.find(opening, start + len(opening), close) >= 0:
+            continue
+        body = source[start + len(opening):close].lower()
+        has_markers = any(marker in body for marker in markers)
+        if not has_markers and thymeleaf_document is None:
+            thymeleaf_document = _has_thymeleaf_attributes(root)
+        if has_markers or thymeleaf_document:
+            spans.extend(((start, start + len(opening)), (close, end)))
+    return _blank_spans(source, spans)
 
 
 def _markup_links(file: str, source: bytes, names: Mapping[str, str]) -> Iterator[_Link]:
+    xml_thymeleaf = None
+    if file.lower().endswith(".xhtml"):
+        xml_thymeleaf, spans = _scan_xhtml(source)
+        source = _blank_spans(source, spans)
     root = parse_loosely("html", source)
-    markup = _prototype_markup(file, source, root)
+    markup = _prototype_markup(file, source, root, xml_thymeleaf=xml_thymeleaf)
     if markup is not source:
         source = markup
         root = parse_loosely("html", source)
