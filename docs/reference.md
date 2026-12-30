@@ -923,6 +923,7 @@ uv run scripts/connect.py jira sync "https://jira.example.com/browse/PROJ-101" -
 아래 표는 저장소를 clone 해서 쓸 때의 모델입니다. Claude Code에 플러그인으로 설치하면 `kb-reader`, `kb-part-reader`, `kb-finder`만 표와 같은 가벼운 모델을 쓰고, `kb-writer`와 `kb-reviewer`는 메인 대화의 모델을 씁니다. `kb-reader`의 모델은 이렇게 바꿉니다.
 
 - **clone:** `agent-src/models.toml`의 `[claude]`에서 `reader_model`을 고치고 `uv run scripts/project.py`를 실행합니다.
+- **Codex 계정 로그인:** OpenAI API 키 대신 ChatGPT 계정 로그인으로 Codex CLI를 쓸 때는 계정에서 지원하는 모델 이름이 다를 수 있으므로, `agent-src/models.toml`의 `[codex]` 항목을 바꾸거나 실행 시 `-m <모델>`로 지정합니다.
 - **플러그인:** 환경 변수 `CLAUDE_CODE_SUBAGENT_MODEL`에 모델 이름을, `CLAUDE_CODE_SUBAGENT_MODEL_FORCE`에 `1`을 넣고 Claude Code를 다시 켭니다. 그러면 다른 플러그인의 것까지 모든 보조 에이전트가 그 모델을 씁니다. Claude Code 2.1.257 이상에서 됩니다.
 
 | 역할 | Claude Code | Codex CLI | Antigravity (`agy`) | Gemini CLI | 로컬 무료 |

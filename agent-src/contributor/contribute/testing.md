@@ -10,6 +10,7 @@
 - During feature or bug-fix work, run only the 1-3 fast functional/unit test files for the changed behavior (prefer in-memory tests over temp-git subprocesses); load tests run in small-data functional mode by default, and heavy datasets (`--load`), and `--all` belong only to all-area performance, dependency, or major releases. <!-- lesson:7a5e46 --><!-- lesson:34266d --><!-- lesson:1a5b02 --><!-- lesson:ac28c8 -->
 - Before editing a shared rule, list all symmetric adapters and callers in one table and fix them together; ask the reviewer for a delta check of the changed commit, leaving a full-branch sweep to once before release. <!-- lesson:9c165d -->
 - Ordinary feature/improvement/bug-fix releases run `tests/verify.py COMMIT --base PREV --record DIR` (changed-scope functional tests, no single-machine file sharding, version-only `pyproject.toml`/`uv.lock` bumps ignored); all-area performance, dependency, or major releases add `--all --load` and `tests/bench.py --area all --against PREV --json DIR/COMMIT/bench.json`. <!-- lesson:e72fb7 -->
+- Keep heavy `GitKBCase` or end-to-end test files split into small classes (or run by `-k`) so a runner slot timeout never cuts off the final test with exit `143` or `124`. <!-- lesson:968e70 -->
 
 ## Maintainers
 
