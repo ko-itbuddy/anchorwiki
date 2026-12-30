@@ -63,7 +63,7 @@ def _doc_sources(rows: Rows, pack: Pack, leave: Collection[str] = ()) -> list[Ro
 def _files(vcs: VersionControl, src: Source) -> tuple[set[str], bool]:
     """(the files of the source, whether the list is complete). A file that waits in the cloud is there."""
     files = vcs.list_files(src, vcs.head(src))
-    closed = vcs.closed_folders(src) if hasattr(vcs, "closed_folders") else ()
+    closed = vcs.closed_folders(src)
     return {in_the_cloud(f) or f for f in files}, not closed
 
 

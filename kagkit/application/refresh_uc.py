@@ -295,7 +295,7 @@ def unread_originals(
             there = sorted(wanted.intersection(vcs.list_files(src, sha)))
         except (RuntimeError, OSError):
             continue  # the whole source is away or closed, and that is told already
-        for folder in vcs.closed_folders(src) if hasattr(vcs, "closed_folders") else ():
+        for folder in vcs.closed_folders(src):
             if any(name.startswith(f"{folder}/") for name in wanted):
                 unread[(source, f"{folder}/")] = FOLDER_CLOSED
         vcs.prefetch(src, sha, there)

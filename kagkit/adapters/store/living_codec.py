@@ -22,7 +22,8 @@ from kagkit.adapters.store.first import RowsFirst
 from kagkit.adapters.store.living import BeingChanged, LivingDatabase, NotLiving
 from kagkit.adapters.store.look import LivingUnit, look
 from kagkit.domain.redaction import Refusal
-from kagkit.domain.model import DumpState
+from kagkit.domain.model import DumpState, Rows
+from kagkit.domain.pack_schema import Pack
 from kagkit.domain.record_date import RecordDate, record_dates
 from kagkit.domain.row_hash import parse_row_key
 from kagkit.domain.row_time import SINCE
@@ -41,6 +42,11 @@ class LivingCodec:
         self._files, self._first, self._clock = files, first, clock
         self.document_cache = first.document_cache
         self.restore_documents = first.restore_documents
+
+    document_pack: Pack | None = None
+
+    def indexed_local_documents(self, rows: Rows) -> set[str]:
+        return set()
 
     def __getattr__(self, name: str) -> Any:
         if name.startswith("__"):  # `copy` asks for these before there is a `_files`
@@ -156,3 +162,18 @@ class LivingCodec:
     def record_dates(self, dump_dir: str, keys: Collection[str], now: datetime) -> dict[str, RecordDate]:
         with self.look(dump_dir) as unit:
             return record_dates(keys, unit.about([parse_row_key(key) for key in keys]), unit.times({*keys, SINCE}), now)
+
+
+class LocalDocumentCodec(LivingCodec):
+    document_pack: Pack
+
+    def __init__(self, files: SqlDumpCodec, first: RowsFirst, clock: Clock) -> None:
+        super().__init__(files, first, clock)
+        self.document_pack = first.pack
+
+    def indexed_local_documents(self, rows: Rows) -> set[str]:
+        from kagkit.adapters.codec.document_cache import local_passages
+
+        kinds = {str(row["kind"]): self.document_pack.adapter_of(str(row["kind"])) for row in rows.table("source")}
+        indexed = local_passages(rows, kinds)
+        return {str(row["source"]) for row in rows.table("chunk") if row["chunk_id"] in indexed and row["text"] is not None}

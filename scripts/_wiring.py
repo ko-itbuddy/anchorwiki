@@ -13,8 +13,8 @@ import sys
 import tempfile
 import threading
 import uuid
-from contextlib import suppress
-from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
+from contextlib import contextmanager, suppress
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -41,12 +41,12 @@ from kagkit.adapters.store.findings_store import FindingsStore
 from kagkit.adapters.store.first import RowsFirst
 from kagkit.adapters.store.following import seeded_view
 from kagkit.adapters.store.living import NAME as LIVING_DB_NAME, NotLiving
-from kagkit.adapters.store.living_codec import LivingCodec
+from kagkit.adapters.store.living_codec import LivingCodec, LocalDocumentCodec
 from kagkit.adapters.store.one_opening import let_go, one_opening
 from kagkit.adapters.store.sqlite_store import SqliteStore, faults_of
 from kagkit.adapters.system.names_here import one_name
-from kagkit.adapters.vcs.git_env import repository_at, run_git
-from kagkit.adapters.vcs.git_facts import command_scope, forget, once
+from kagkit.adapters.vcs.cited_git import CitedGit
+from kagkit.adapters.vcs.git_facts import command_scope, forget
 from kagkit.adapters.vcs.git_vcs import GitVersionControl
 from kagkit.adapters.vcs.last_fetched import last_fetched
 from kagkit.adapters.vcs.none_vcs import NoneVersionControl
@@ -499,19 +499,6 @@ def add_kb_option(
                         action=_EachKB if several else "store")
 
 
-class _LocalDocumentCodec(LivingCodec):
-    @property
-    def document_pack(self) -> Pack:
-        return self._first.pack
-
-    def indexed_local_documents(self, rows: Rows) -> set[str]:
-        from kagkit.adapters.codec.document_cache import local_passages
-
-        kinds = {str(row["kind"]): self.document_pack.adapter_of(str(row["kind"])) for row in rows.table("source")}
-        indexed = local_passages(rows, kinds)
-        return {str(row["source"]) for row in rows.table("chunk") if row["chunk_id"] in indexed and row["text"] is not None}
-
-
 def make_codec(name: str, guard: Guard | None = None, clock: Clock | None = None, first: RowsFirst | None = None, session: str = "") -> Any:
     """With `first` the rows are found and changed in the living database. Without it the files are only moved, or looked at for their form.
     `session`: the AI session that writes, as `who_wrote.sealed` gives it."""
@@ -519,7 +506,7 @@ def make_codec(name: str, guard: Guard | None = None, clock: Clock | None = None
         files = SqlDumpCodec(name, guard, clock, first, session=session)
         if first is None:
             return files
-        living = _LocalDocumentCodec if first.restore_documents is not None else LivingCodec
+        living = LocalDocumentCodec if first.restore_documents is not None else LivingCodec
         return living(files, first, clock or SystemClock())
     if name in OLD_FORMATS:
         raise ValueError(older_format(name))
@@ -537,6 +524,21 @@ def codec_apart(ctx: KBContext) -> Any:
     return make_codec(ctx.cfg.codec, None, ctx.clock, RowsFirst(lambda: None, ctx.pack))
 
 
+def _unreached_place() -> str:
+    return str(Path(tempfile.gettempdir()).resolve() / f"kag-not-reached-{uuid.uuid4().hex}")
+
+
+@contextmanager
+def _open_document_snapshotter(*, offline: bool) -> Iterator[GitWorktreeSnapshotter]:
+    snapshotter = GitWorktreeSnapshotter(_warn, offline=offline or _offline_snapshot())
+    _SNAPSHOTTERS.append(snapshotter)
+    try:
+        yield snapshotter
+    finally:
+        _SNAPSHOTTERS.remove(snapshotter)
+        snapshotter.close()
+
+
 def make_first(cfg: KBConfig, kb_dir: Path, pack: Pack, *, offline: bool = False) -> RowsFirst | None:
     """Where the rows are held while commands work with them, and the rules of a write."""
     if cfg.store != "sqlite":
@@ -544,49 +546,21 @@ def make_first(cfg: KBConfig, kb_dir: Path, pack: Pack, *, offline: bool = False
     folder = (lambda: None) if cfg.cache == "null" else FolderViewCache(default_cache_dir() / "views", kb_dir, kb_dir).rows_folder
     if cfg.store_doc_passages:
         return RowsFirst(folder, pack)
-    from contextlib import nullcontext
-    from types import SimpleNamespace
-
     from kagkit.adapters.codec.document_cache import DocumentCache
     from kagkit.adapters.program import version_in
-    from kagkit.application.ingest_uc import ingest_sources
-    from kagkit.domain.checks import LOCAL_DOCUMENTS
+    from kagkit.application.restore_docs_uc import restore_local_documents
 
-    def restore(codec: Any, dump_dir: str) -> list[str]:
-        with codec.look(dump_dir, "source") as view:
-            choices = [row for row in own_sources(view.find("source")) if is_read(row) and pack.adapter_of(str(row["kind"])) in LOCAL_DOCUMENTS]
-        if not choices:
-            return []
+    def refused(choices: list[Row]) -> None:
         if questions := open_questions(kb_dir, _local_sources(kb_dir, choices)):
             raise _refused(kb_dir, questions)
-        scoped: Any = SimpleNamespace(look=lambda *_: nullcontext(SimpleNamespace(find=lambda _: choices)))
-        snapshotter = GitWorktreeSnapshotter(_warn, offline=offline or _offline_snapshot())
-        _SNAPSHOTTERS.append(snapshotter)
-        fs = LocalFS(REPO_ROOT)
-        unreached: dict[str, str] = {}
-        try:
-            plan = snapshot_sources(
-                fs, scoped, snapshotter, kb_dir=str(kb_dir), dump_dir=dump_dir,
-                require_path=True, unreached=unreached,
-                nowhere=str(Path(tempfile.gettempdir()).resolve() / f"kag-not-reached-{uuid.uuid4().hex}"),
-            )
-            for note in plan.notes:
-                _warn(note)
-            for name, reason in unreached.items():
-                _warn(one_line(mask_values(f"source {name!r}: {reason}; document passages skipped")))
-            if not (names := [str(row["name"]) for row in choices if row["name"] not in unreached]):
-                return []
-            out = ingest_sources(
-                LocalFS(REPO_ROOT, plan.redirects), codec, pack, make_vcs_by_kind(kb_dir), make_evidence_adapters(kb_dir),
-                kb_dir=str(kb_dir), dump_dir=dump_dir, source_filter=names, only_if_changed=True,
-            )
-            for name in sorted(out.away.keys() | {source for source, _ in out.unread}):
-                _warn(one_line(mask_values(f"source {name!r}: some originals could not be read; document passages skipped")))
-            return out.errors
-        finally:
-            _SNAPSHOTTERS.remove(snapshotter)
-            snapshotter.close()
 
+    restore = functools.partial(
+        restore_local_documents, kb_dir=str(kb_dir), pack=pack,
+        make_fs=lambda redirects: LocalFS(REPO_ROOT, redirects),
+        open_snapshotter=functools.partial(_open_document_snapshotter, offline=offline),
+        make_vcs=lambda: make_vcs_by_kind(kb_dir),
+        make_adapters=lambda: make_evidence_adapters(kb_dir), nowhere=_unreached_place, warn=_warn, refused=refused,
+    )
     cache = folder()
     policy = f"{version_in(REPO_ROOT)}:{pack.raw_fingerprint}:{(kb_dir / 'kb.toml').read_text(encoding='utf-8')}"
     documents = DocumentCache(cache / "documents", policy, _pinned_commit) if cache else None
@@ -729,46 +703,9 @@ def _offline_snapshot() -> bool:
     return bool(_SNAPSHOTTERS and _SNAPSHOTTERS[-1].offline)
 
 
-def _origin_tips(repo: Path) -> tuple[str, ...] | None:
-    found = run_git(repo, ["for-each-ref", "refs/remotes/origin/"], offline=True)
-    if found.returncode:
-        return None
-    return tuple(sorted(set(found.stdout.decode("ascii").split())))
-
-
-def _commit_state(repo: Path, sha: str, has_origin: bool) -> str:
-    if run_git(repo, ["cat-file", "-e", f"{sha}^{{commit}}"], offline=True).returncode:
-        return "missing"
-    tips = once(("origin-commits", str(repo)), lambda: _origin_tips(repo))
-    if tips is None or not (tips or has_origin):
-        return ""
-    results = set()
-    for tip in tips:
-        status = run_git(repo, ["merge-base", "--is-ancestor", sha, tip], offline=True).returncode
-        if status == 0:
-            return "reachable"
-        results.add(status)
-    shallow = run_git(repo, ["rev-parse", "--is-shallow-repository"], offline=True)
-    if results <= {1} and shallow.stdout.strip() == b"false":
-        return "local_only"
-    return ""
-
-
-class _CitedGit(GitVersionControl):
-    def cited_commit_state(self, src: Source, sha: str) -> str:
-        from kagkit.domain.signs import is_commit
-
-        if not is_commit(sha):
-            return ""
-        folder = Path(src.location)
-        if not folder.is_dir() or (repo := repository_at(folder)) is None:
-            return ""
-        return once(("cited-commit", str(repo.top), sha), lambda: _commit_state(repo.top, sha, bool(repo.settings.get("remote.origin.url"))))
-
-
 def make_vcs_by_kind(kb_dir: Path | None = None, *, offline: bool = False) -> dict[str, Any]:
     """`kb_dir`: who reads; without it no file of lessons is opened."""
-    git_vcs = _CitedGit(_pinned_commit, _is_kb_repo, _pinned_branch, offline=offline or _offline_snapshot())
+    git_vcs = CitedGit(_pinned_commit, _is_kb_repo, _pinned_branch, offline=offline or _offline_snapshot())
     none_vcs = NoneVersionControl()
     return {
         "code": git_vcs,
@@ -1120,10 +1057,10 @@ def _snapshot_for_context(
         return snapshot_sources(
             fs, codec, snapshotter, kb_dir=str(kb_dir), dump_dir=dump_dir,
             require_path=require_path, unreached=unreached,
-            nowhere=str(Path(tempfile.gettempdir()).resolve() / f"kag-not-reached-{uuid.uuid4().hex}"),
+            nowhere=_unreached_place(),
         )
     except SourceUnreachableError as exc:
-        if document_query and isinstance(codec, _LocalDocumentCodec):
+        if document_query and isinstance(codec, LocalDocumentCodec):
             from kagkit.application.view_uc import local_documents, unindexed_documents
 
             with codec.look(dump_dir) as unit:

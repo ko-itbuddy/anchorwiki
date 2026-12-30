@@ -147,6 +147,12 @@ class GitVersionControl:
         self._is_kb_repo = is_kb_repo
         self._offline = offline
 
+    def cited_commit_state(self, src: Source, sha: str) -> str:
+        return ""
+
+    def closed_folders(self, src: Source) -> Collection[str]:
+        return ()
+
     def offline_reader(self) -> GitVersionControl:
         return GitVersionControl(self._pinned_commit, self._is_kb_repo, self._pinned_branch, offline=True)
 
