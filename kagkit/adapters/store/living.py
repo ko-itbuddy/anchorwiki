@@ -29,6 +29,7 @@ from itertools import groupby
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from kagkit.adapters.program import files_id
 from kagkit.adapters.state_lock import state_lock
 from kagkit.adapters.store.one_opening import Opening, lent, let_go
 from kagkit.adapters.store.opened import ask, numbered, told, things
@@ -78,8 +79,6 @@ class BeingChanged(ValueError):
 
 @functools.cache
 def _program() -> str:
-    from kagkit.adapters.cache.view_cache import files_id  # that module asks this one what a database holds
-
     root = Path(__file__).resolve().parents[3]
     return files_id(["uv.lock", *(f.relative_to(root).as_posix() for folder in MADE_IN for f in (root / folder).glob("*.py"))])
 

@@ -20,7 +20,7 @@ UNDER = {
         kagkit/application/query_uc.py:execute_query
     """,
     "cache": """
-        kagkit/adapters/cache/view_cache.py:_hash_of
+        kagkit/adapters/program.py:_hash_of
         kagkit/adapters/libraries/registry.py:declared
         kagkit/adapters/libraries/registry.py:known
         kagkit/adapters/markdown_outline.py:_inline_parser

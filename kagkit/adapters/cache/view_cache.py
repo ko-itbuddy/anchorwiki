@@ -7,13 +7,11 @@ Whether they still fit the dumps and the originals is decided by `application/vi
 
 from __future__ import annotations
 
-import functools
 import hashlib
 import json
 import os
 import shutil
 import stat
-import sys
 import tempfile
 import time
 from collections.abc import Callable, Iterable
@@ -21,10 +19,9 @@ from contextlib import suppress
 from pathlib import Path
 from typing import Any
 
-from kagkit.adapters.cache._paths import as_on_disk, is_same, kept_name, remove_inside
-from kagkit.adapters.store.living import holds_only
+from kagkit.adapters.cache._paths import as_on_disk, is_same, kept_name, private_folder, remove_inside
+from kagkit.adapters.program import files_id as files_id, program_id as program_id
 from kagkit.adapters.system.any_link import is_link
-from kagkit.adapters.system.owner import belongs_to_me, files_have_owners
 
 _META = "view.json"
 _PROOF = "proof.json"  # what only a new check reads
@@ -35,26 +32,7 @@ _ROWS = ".rows"  # the living database; it alone may hold the texts of passages
 _AWAY_SECONDS = 30 * 24 * 3600  # how long it outlives its wiki, counted from its last write: a disk may be connected again
 
 
-def program_id() -> str:
-    """Hash of the installed program: another version may check or index differently."""
-    return _hash_of(Path(__file__).resolve().parents[3])
-
-
-@functools.cache  # a process runs the program that it was started with
-def _hash_of(root: Path) -> str:
-    h = hashlib.sha256(sys.version.encode("utf-8") + b"\0")
-    for path in sorted(p for part in ("kagkit", "scripts") for p in (root / part).rglob("*.py")):
-        h.update(path.relative_to(root).as_posix().encode("utf-8") + b"\0" + path.read_bytes() + b"\0")
-    return h.hexdigest()
-
-
-def files_id(files: Iterable[str]) -> str:
-    """Hash of these files of the program alone, for what depends on nothing else."""
-    root = Path(__file__).resolve().parents[3]
-    h = hashlib.sha256()
-    for name in sorted(files):
-        h.update(name.encode("utf-8") + b"\0" + (root / name).read_bytes() + b"\0")
-    return h.hexdigest()
+_private = private_folder
 
 
 def _file_sha256(path: Path) -> str:
@@ -75,12 +53,14 @@ def _place_file(src: Path, dst: Path, *, link: bool) -> None:
     shutil.copyfile(src, dst)
 
 
-def _private(folder: Path) -> bool:
-    """Whether only this user can have put something into `folder`."""
-    if not files_have_owners():
-        return True
-    info = folder.lstat()
-    return stat.S_ISDIR(info.st_mode) and belongs_to_me(info, 0o022)
+def _copy_with_sha256(src: Path, dst: Path) -> str:
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    digest = hashlib.sha256()
+    with src.open("rb") as source, dst.open("xb") as target:
+        while chunk := source.read(256 * 1024):
+            digest.update(chunk)
+            target.write(chunk)
+    return digest.hexdigest()
 
 
 def _last_write(folder: Path) -> float:
@@ -178,11 +158,15 @@ def prune_views(base: Path, tell: Callable[[list[Path]], None]) -> tuple[int, li
 class FolderViewCache:
     """`work` is the folder a command searches in; one copy of it is kept per KB, named by its key."""
 
-    def __init__(self, base: Path, kb_dir: Path, work: Path, now: Callable[[], float] = time.time) -> None:
+    def __init__(
+        self, base: Path, kb_dir: Path, work: Path, now: Callable[[], float] = time.time,
+        holds_state: Callable[[Path, str], bool] | None = None,
+    ) -> None:
         self.base = base
         self.kb_dir = as_on_disk(kb_dir)
         self.kept = base / kept_name(self.kb_dir)
         self.work, self._now = work, now
+        self._holds_state = holds_state
         self.program = program_id()
 
     def _touch(self) -> None:
@@ -248,9 +232,7 @@ class FolderViewCache:
             files: dict[str, str] = {}
             for path in sorted(p for p in self.work.rglob("*") if p.is_file()):
                 name = path.relative_to(self.work).as_posix()
-                target = fresh / name
-                _place_file(path, target, link=False)
-                files[name] = _file_sha256(target)
+                files[name] = _copy_with_sha256(path, fresh / name)
             note = json.dumps({"files": files, "meta": meta}, ensure_ascii=False)
             (fresh / _META).write_text(note, encoding="utf-8")
             if proof is not None:
@@ -317,8 +299,16 @@ class FolderViewCache:
         return found
 
     def _forget_own(self, rows: str | None, building: bool) -> bool:
-        if not building and (rows is None or not holds_only(self.kept / _ROWS, rows)):
-            return self._remove(self.kept)
+        if not building:
+            if rows is None:
+                return self._remove(self.kept)
+            holds_state = self._holds_state
+            if holds_state is None:
+                from kagkit.adapters.store.living import holds_only
+
+                holds_state = holds_only
+            if not holds_state(self.kept / _ROWS, rows):
+                return self._remove(self.kept)
         views = [f for f in self.kept.iterdir() if f.is_dir() and f.name != _ROWS] if self.kept.is_dir() else []
         return all([self._remove(old) for old in views])
 

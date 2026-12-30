@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+import functools
+import hashlib
 import os
 import re
 import shlex
+import sys
+from collections.abc import Iterable
 from pathlib import Path, PurePath
 
 from kagkit import __version__
@@ -25,6 +29,27 @@ _PLUGIN_TOOLS = (
 )
 _SKIP_PLUGIN_DIRS = frozenset({".git", ".venv", "__pycache__", "node_modules", "marketplaces"})
 _ROOT = Path(__file__).resolve().parents[2]  # the folder of the program that runs
+
+
+def program_id() -> str:
+    """Hash of the installed program: another version may check or index differently."""
+    return _hash_of(_ROOT)
+
+
+@functools.cache  # a process runs the program that it was started with
+def _hash_of(root: Path) -> str:
+    h = hashlib.sha256(sys.version.encode("utf-8") + b"\0")
+    for path in sorted(p for part in ("kagkit", "scripts") for p in (root / part).rglob("*.py")):
+        h.update(path.relative_to(root).as_posix().encode("utf-8") + b"\0" + path.read_bytes() + b"\0")
+    return h.hexdigest()
+
+
+def files_id(files: Iterable[str]) -> str:
+    """Hash of these files of the program alone, for what depends on nothing else."""
+    h = hashlib.sha256()
+    for name in sorted(files):
+        h.update(name.encode("utf-8") + b"\0" + (_ROOT / name).read_bytes() + b"\0")
+    return h.hexdigest()
 
 
 def _is_word(ch: str) -> bool:

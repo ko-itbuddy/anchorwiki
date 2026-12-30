@@ -8,9 +8,11 @@ import os
 import stat
 import tempfile
 import zlib
+from collections.abc import Iterator
+from contextlib import suppress
 from pathlib import Path
 
-from kagkit.adapters.cache.view_cache import _private
+from kagkit.adapters.cache._paths import private_folder
 from kagkit.adapters.system.any_link import is_link
 from kagkit.adapters.system.file_lock import take_lock
 from kagkit.domain.signs import is_hex
@@ -35,11 +37,11 @@ class RobloxAssetCache:
             return False
         if create:
             self.root.mkdir(parents=True, mode=0o700, exist_ok=True)
-        if not self.root.is_dir() or not _private(self.root):
+        if not self.root.is_dir() or not private_folder(self.root):
             return False
         if create:
             self.folder.mkdir(mode=0o700, exist_ok=True)
-        return self.folder.is_dir() and _private(self.folder)
+        return self.folder.is_dir() and private_folder(self.folder)
 
     def get(self, key: tuple[str, str, str, str]) -> str | None:
         file = self._file(key)
@@ -83,22 +85,53 @@ class RobloxAssetCache:
 
     def _make_room(self, file: Path, size: int) -> None:
         entries = []
-        with os.scandir(self.folder) as listing:
-            for entry in listing:
-                if entry.name == file.name or not entry.is_file(follow_symlinks=False):
-                    continue
-                # Include old buckets in the budget as they are replaced by projections.
-                if not (is_hex(entry.name, 3, 3) or entry.name.endswith(".z") and is_hex(entry.name[:-2], 64, 64)):
-                    continue
-                info = entry.stat(follow_symlinks=False)
+        for name, info in self._entries():
+            if name != file.name:
                 size += info.st_size
-                entries.append((info.st_mtime_ns, entry.name, info.st_size))
+                entries.append((info.st_mtime_ns, name, info.st_size))
         if size > _CACHE_BYTES:
             for _, name, used in sorted(entries):
                 (self.folder / name).unlink()
                 size -= used
                 if size <= _CACHE_BYTES:
                     break
+
+    def _entries(self) -> Iterator[tuple[str, os.stat_result]]:
+        with os.scandir(self.folder) as listing:
+            for entry in listing:
+                # Include old buckets in the budget as they are replaced by projections.
+                if not (is_hex(entry.name, 3, 3) or entry.name.endswith(".z") and is_hex(entry.name[:-2], 64, 64)):
+                    continue
+                with suppress(FileNotFoundError):
+                    info = entry.stat(follow_symlinks=False)
+                    if stat.S_ISREG(info.st_mode):
+                        yield entry.name, info
+
+    def stats(self) -> dict[str, int]:
+        count = size = 0
+        with suppress(OSError):
+            if self._ready():
+                for _, info in self._entries():
+                    count += 1
+                    size += info.st_size
+        return {"entries": count, "bytes": size}
+
+    def purge(self) -> int:
+        removed = 0
+        lock = self.root / "roblox-assets.lock"
+        with suppress(OSError):
+            if not self._ready() or is_link(lock):
+                return 0
+            with os.fdopen(os.open(lock, os.O_CREAT | os.O_RDWR | _SAFE_OPEN, 0o600), "r+b") as handle:
+                if not stat.S_ISREG(os.fstat(handle.fileno()).st_mode):
+                    return 0
+                take_lock(handle)
+                if self._ready():
+                    for name, _ in self._entries():
+                        with suppress(FileNotFoundError):
+                            (self.folder / name).unlink()
+                            removed += 1
+        return removed
 
     def _write(self, file: Path, payload: bytes) -> None:
         fresh = None

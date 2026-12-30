@@ -8,20 +8,27 @@ import os
 import stat
 import tempfile
 from collections import defaultdict
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import suppress
 from pathlib import Path
 from time import perf_counter
 from typing import cast
 
+from kagkit.adapters.cache._paths import private_folder
+from kagkit.adapters.cache.view_cache import _owned_views
+from kagkit.adapters.system.any_link import is_link
 from kagkit.adapters.system.change_time import changed_ns
 from kagkit.adapters.vcs.git_env import run_git
 from kagkit.domain.checks import LOCAL_DOCUMENTS, reviewed_chunk_ids
 from kagkit.domain.model import Rows
 from kagkit.domain.personal_data import document_of
 from kagkit.domain.pieces import Piece
+from kagkit.domain.signs import is_hex
 
+MIN_CACHED_DOCUMENT_BYTES = 16 * 1024
 _FORMAT = 1
 _LIMIT = 32 * 1024 * 1024
+_CACHE_BYTES = 64 * 1024 * 1024
 _STRINGS = frozenset({"chunk_id", "source", "locator_json", "anchor_json", "text"})
 
 
@@ -69,6 +76,60 @@ def _plain_blobs(root: Path, blobs: dict[str, str]) -> dict[str, str]:
             if value not in (b"unspecified", b"unset"):
                 blobs.pop(os.fsdecode(path), None)
     return blobs
+
+
+def _document_entries(folder: Path) -> Iterator[tuple[Path, os.stat_result]]:
+    with suppress(OSError):
+        if is_link(folder):
+            return
+        for path in folder.iterdir():
+            if is_hex(path.name, 64, 64):
+                with suppress(FileNotFoundError):
+                    info = path.lstat()
+                    if stat.S_ISREG(info.st_mode):
+                        yield path, info
+
+
+def _evict_documents(folder: Path) -> None:
+    entries = list(_document_entries(folder))
+    size = sum(info.st_size for _, info in entries)
+    if size <= _CACHE_BYTES:
+        return
+    for path, info in sorted(entries, key=lambda entry: entry[1].st_mtime_ns):
+        with suppress(FileNotFoundError):
+            path.unlink()
+        size -= info.st_size
+        if size <= _CACHE_BYTES:
+            break
+
+
+def _view_documents(views_base: Path) -> Iterator[tuple[Path, os.stat_result]]:
+    with suppress(OSError):
+        if is_link(views_base.parent):
+            return
+        for view, _ in _owned_views(views_base):
+            rows = view / ".rows"
+            documents = rows / "documents"
+            with suppress(OSError):
+                if not is_link(rows) and private_folder(rows) and private_folder(documents):
+                    yield from _document_entries(documents)
+
+
+def document_cache_stats(views_base: Path) -> dict[str, int]:
+    count = size = 0
+    for _, info in _view_documents(views_base):
+        count += 1
+        size += info.st_size
+    return {"entries": count, "bytes": size}
+
+
+def purge_document_caches(views_base: Path) -> int:
+    removed = 0
+    for path, _ in _view_documents(views_base):
+        with suppress(OSError):
+            path.unlink()
+            removed += 1
+    return removed
 
 
 class DocumentCache:
@@ -131,7 +192,7 @@ class DocumentCache:
             payload = json.dumps(pieces, ensure_ascii=True).encode("ascii")
             if len(payload) > _LIMIT:
                 return None
-            self._folder.mkdir(parents=True, exist_ok=True)
+            self._folder.mkdir(mode=0o700, parents=True, exist_ok=True)
             with tempfile.NamedTemporaryFile(dir=self._folder, delete=False) as out:
                 pending = Path(out.name)
                 try:
@@ -141,6 +202,7 @@ class DocumentCache:
                     pending.replace(path)
                 finally:
                     pending.unlink(missing_ok=True)
+            _evict_documents(self._folder)
         except (OSError, ValueError, RecursionError):
             pass  # an unavailable cache has no effect on the source
         return None

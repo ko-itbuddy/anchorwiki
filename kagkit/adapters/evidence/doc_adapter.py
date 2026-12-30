@@ -402,6 +402,8 @@ class DocEvidenceAdapter:
         return expected_sha in once((f"{self.kind}_hashes", src.name, str(base)), hashes)
 
     def cache_policy(self, src: Source, loc: Locator) -> CachePolicy:
+        if self.revision_port is None:
+            return CachePolicy(allowed=False, reason="local document is read from disk")
         doc_id = str(loc.data.get("doc_id", ""))
         ok, reason = check_cache_path_admission(doc_id)
         if not ok:
