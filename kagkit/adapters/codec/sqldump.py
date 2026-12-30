@@ -39,6 +39,7 @@ from kagkit.domain.model import (
     local_columns,
     row_pk_tuple,
 )
+from kagkit.domain.pack_schema import Pack
 from kagkit.domain.redaction import Refusal, refuse_rows
 from kagkit.domain.removal import Content, Deletions, not_deleted
 from kagkit.domain.row_uids import COLUMN as UID, assign, drop_old_places, key_of, one_row_each, settle_lines
@@ -570,7 +571,14 @@ def state_in(base: Path, files: dict[str, bytes], known: tuple[str, ...], dump_f
 class SqlDumpCodec:
     name = "sqldump"
     document_cache = None
+    document_pack: Pack | None = None
     restore_documents = None
+
+    def indexed_local_documents(self, rows: Rows) -> set[str]:
+        return set()
+
+    def keep_texts(self, dump_dir: str, texts: Mapping[str, str], tried: Collection[Any] = ()) -> int:
+        return 0
 
     def __init__(
         self, dump_format: str = DEFAULT_FORMAT, guard: Guard | None = None, clock: Clock | None = None,

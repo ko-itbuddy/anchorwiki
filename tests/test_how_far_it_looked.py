@@ -71,6 +71,12 @@ class Git:
     def has_nested(self, src: Any, sha: str) -> bool:
         return False
 
+    def cited_commit_state(self, src: object, sha: str) -> str:
+        return ""
+
+    def closed_folders(self, src: object) -> tuple[str, ...]:
+        return ()
+
     def list_files(self, src: Any, sha: str) -> list[str]:
         return list(self.files)
 

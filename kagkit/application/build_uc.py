@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import cast
 
 from kagkit.application.locking import locks_dumps
 from kagkit.application.migrate_uc import apply_pending_migrations
@@ -14,8 +13,8 @@ from kagkit.domain.model import Rows, StoreDivergedError
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.personal_data import Settings
 from kagkit.domain.record_date import all_times
-from kagkit.ports.protocols import Clock, DumpCodec, KnowledgeStore
-from kagkit.ports.rows import Key, Row, TextKeeper
+from kagkit.ports.protocols import Clock, DocumentPassageCodec, DumpCodec, KnowledgeStore
+from kagkit.ports.rows import Key, Row
 
 
 @dataclass(frozen=True)
@@ -47,7 +46,7 @@ def build_kb(
 ) -> BuildResult:
     """`personal`: the rules of kb.toml. Without them no text is taken from an older database."""
     try:
-        if (restore := getattr(codec, "restore_documents", None)) is not None:
+        if isinstance(codec, DocumentPassageCodec) and (restore := codec.restore_documents) is not None:
             if errors := restore(codec, dump_dir):
                 return BuildResult(ok=False, errors=errors)
         rows, state, uids, times = _stored(codec, dump_dir)
@@ -60,8 +59,8 @@ def build_kb(
     if mig_res.applied:
         rows, state, uids, times = _stored(codec, dump_dir)
     # A database of the version before holds the texts of the passages, which no SQL file says. A codec that keeps none has no such thing.
-    if personal is not None and hasattr(codec, "keep_texts") and take_older_texts(
-        cast(TextKeeper, codec), store, dump_dir, rows.table("chunk"), personal,
+    if personal is not None and isinstance(codec, DocumentPassageCodec) and take_older_texts(
+        codec, store, dump_dir, rows.table("chunk"), personal,
     ):
         rows, state, uids, times = _stored(codec, dump_dir)
     fp = compute_fingerprint(pack.raw_fingerprint, state)

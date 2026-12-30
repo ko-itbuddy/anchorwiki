@@ -32,6 +32,9 @@ def _annex_link_target(path: Path) -> str:
 class NoneVersionControl:
     name = "none"
 
+    def cited_commit_state(self, src: Source, sha: str) -> str:
+        return ""
+
     def _base(self, src: Source) -> Path:
         return Path(src.location).resolve()
 
@@ -171,6 +174,9 @@ class NoneVersionControl:
 
     def prefetch(self, src: Source, sha: str, paths: list[str]) -> None:
         """Files on this machine are read where they are needed."""
+
+    def prefetch_all(self, src: Source, files: dict[str, list[str]]) -> None:
+        """Local files need no prefetch."""
 
     def list_files(self, src: Source, sha: str | None = None) -> list[str]:
         base = self._base(src)

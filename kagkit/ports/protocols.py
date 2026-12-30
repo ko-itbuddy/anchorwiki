@@ -80,6 +80,16 @@ class DumpCodec(Protocol):
     def fingerprint(self, dump_dir: str) -> str: ...
 
 
+@runtime_checkable
+class DocumentPassageCodec(Protocol):
+    document_cache: Any | None
+    document_pack: Pack | None
+    restore_documents: Callable[[Any, str], list[str]] | None
+
+    def keep_texts(self, dump_dir: str, texts: Mapping[str, str], tried: Collection[Any] = ()) -> int: ...
+    def indexed_local_documents(self, rows: Rows) -> set[str]: ...
+
+
 class PeerGuard(Protocol):
     """What this KB may say about other KBs, on this machine."""
 
@@ -419,6 +429,8 @@ class RevisionedDocPort(Protocol):
 class VersionControl(Protocol):
     name: str
 
+    def cited_commit_state(self, src: Source, sha: str) -> str: ...
+    def closed_folders(self, src: Source) -> Collection[str]: ...
     def fetch(self, src: Source) -> tuple[bool, str]: ...
     def head(self, src: Source, branch: str | None = None) -> str: ...
     def is_ancestor(self, src: Source, sha: str, branch: str | None = None) -> bool: ...
@@ -458,6 +470,16 @@ class VersionControl(Protocol):
     def prefetch_all(self, src: Source, files: dict[str, list[str]]) -> None:
         """The same for files of many commits (commit -> paths)."""
         ...
+
+
+@runtime_checkable
+class DocumentReader(Protocol):
+    def show_doc(self, src: Source, sha: str, rel_path: str) -> str: ...
+
+
+@runtime_checkable
+class RealPathReader(Protocol):
+    def real_path(self, src: Source, rel_path: str) -> str: ...
 
 
 class SourceSnapshotter(Protocol):
