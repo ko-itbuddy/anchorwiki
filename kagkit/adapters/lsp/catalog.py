@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from kagkit.adapters.system.kind import binary_target
 from kagkit.adapters.system.on_path import on_path
 from kagkit.domain.signs import is_hex, is_number, is_word
 from kagkit.ports.lsp import ServerFailed
@@ -19,11 +20,14 @@ from kagkit.ports.lsp import ServerFailed
 ROOT = Path(__file__).resolve().parents[3]
 CATALOG = ROOT / "lsp-servers.toml"
 LOCKS = Path(__file__).resolve().parent / "locks"
+_LUAU_DEFINITIONS = Path(__file__).resolve().parent / "stubs" / "luau" / "roblox.d.luau"
 _KINDS = ("npm", "file", "zip", "tar")
 _KEYS = {
     "title", "languages", "version", "license", "source", "kind", "sha256", "size", "command",
-    "needs", "java", "php", "php_extensions", "packages", "lock", "on_path", "version_flag", "version_from",
+    "needs", "java", "php", "php_extensions", "packages", "lock", "on_path", "version_flag", "version_from", "targets",
 }
+_ASSET_KEYS = {"source", "kind", "sha256", "size"}
+_TARGET_KEYS = _ASSET_KEYS | {"command", "on_path"}
 
 
 @dataclass(frozen=True)
@@ -47,6 +51,7 @@ class Pinned:
     on_path: tuple[str, ...] = ()
     version_flag: str = ""
     version_from: tuple[str, ...] = ()
+    target: str = ""  # empty for the original single-archive entries
 
     @property
     def lock_file(self) -> Path:
@@ -68,20 +73,44 @@ def share_dir(env: Mapping[str, str] = os.environ) -> Path:
     return Path(env.get("ANCHORWIKI_HOME") or Path.home() / ".local" / "share" / "anchorwiki")
 
 
-def load_catalog(path: Path = CATALOG) -> dict[str, Pinned]:
+def _asset(entry: Mapping[str, Any], label: str) -> None:
+    if entry["kind"] not in _KINDS or not is_hex(entry["sha256"], 64):
+        raise ValueError(f"{label}: needs a valid kind and sha256")
+    if not entry["source"].startswith("https://"):
+        raise ValueError(f"{label}: needs an https source")
+
+
+def _target_assets(entry: dict[str, Any], target: str, label: str) -> dict[str, Any]:
+    targets = entry.pop("targets")
+    if not isinstance(targets, dict) or not targets or _ASSET_KEYS.intersection(entry):
+        raise ValueError(f"{label}: expected targets or a single archive")
+    for name, asset in targets.items():
+        if (not isinstance(asset, dict) or set(asset) - _TARGET_KEYS or not _ASSET_KEYS <= asset.keys()
+                or asset["kind"] == "npm" or type(asset["size"]) is not int or asset["size"] <= 0
+                or not asset.get("command", entry.get("command"))):
+            raise ValueError(f"{label}: invalid archive for {name}")
+        _asset(asset, f"{label}.{name}")
+    return {**targets.get(target, {"source": "", "kind": "", "sha256": "", "size": 0, "command": ()}),
+            "target": target}
+
+
+def load_catalog(path: Path = CATALOG, *, target: str | None = None) -> dict[str, Pinned]:
     data: dict[str, Any] = tomllib.loads(path.read_text(encoding="utf-8")).get("servers", {})
     found = {}
     for name, entry in data.items():
         if unknown := sorted(set(entry) - _KEYS):
             raise ValueError(f"{path.name}: unknown keys in {name}: {unknown}")
+        label = f"{path.name}: {name}"
+        if "targets" in entry:
+            entry.update(_target_assets(entry, target or binary_target(), label))
+        elif _ASSET_KEYS <= entry.keys():
+            _asset(entry, label)
         lists: dict[str, Any] = {k: tuple(v) if isinstance(v, list) else v for k, v in entry.items()}
         server = Pinned(name=name, **lists)
-        if not name[:1].isalpha() or not is_word(name, "-") or name != name.lower() or server.kind not in _KINDS:
-            raise ValueError(f"{path.name}: bad name or kind of {name}")
-        if not is_hex(server.sha256, 64) or not is_word(server.version, "_.-"):
-            raise ValueError(f"{path.name}: {name} needs a sha256 and an exact version")
-        if not server.source.startswith("https://"):
-            raise ValueError(f"{path.name}: {name} needs an https source")
+        if not name[:1].isalpha() or not is_word(name, "-") or name != name.lower():
+            raise ValueError(f"{label}: bad name")
+        if not is_word(server.version, "_.-"):
+            raise ValueError(f"{label}: needs an exact version")
         found[name] = server
     return found
 
@@ -130,11 +159,15 @@ def find(server: Pinned, installed: Path | None) -> Ready:
     if installed is not None and (lacking := missing_programs(server)):
         raise ServerFailed(f"needs {', '.join(lacking)} on PATH")
     if installed is not None:
-        parts = [part.replace("{home}", str(installed)).replace("{python}", sys.executable) for part in server.command]
+        parts = [part.replace("{home}", str(installed)).replace("{python}", sys.executable)
+                 .replace("{luau-definitions}", str(_LUAU_DEFINITIONS)) for part in server.command]
         if (program := on_path(parts[0])) is None:
             raise ServerFailed(f"{parts[0]} is not there or cannot be started")
         parts[0] = program
         return Ready(server, tuple(parts), server.version, str(installed))
     if server.on_path and (program := on_path(server.on_path[0])):
-        return Ready(server, (program, *server.on_path[1:]), _version_on_path(server), program)
+        args = tuple(part.replace("{luau-definitions}", str(_LUAU_DEFINITIONS)) for part in server.on_path[1:])
+        return Ready(server, (program, *args), _version_on_path(server), program)
+    if server.target and not server.source:
+        raise ServerFailed(f"no pinned {server.name} archive for {server.target}")
     raise ServerFailed(f"not installed; run `anc install {server.name} --yes`")

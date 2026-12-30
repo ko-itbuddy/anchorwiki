@@ -28,6 +28,16 @@ def system_name() -> str:
     return platform.system()
 
 
+def binary_target() -> str:
+    """The operating system and architecture names used by binary releases."""
+    system = system_name().lower()
+    machine = platform.machine().lower()
+    if system == "darwin" and machine in {"arm64", "x86_64"}:
+        return "macos"
+    arch = {"aarch64": "arm64", "amd64": "x86_64"}.get(machine, machine)
+    return f"{system}-{arch}"
+
+
 def has_mac_keychain() -> bool:
     return sys.platform == "darwin"
 

@@ -87,6 +87,8 @@ def _unzip(archive: Path, home: Path) -> None:
             target.parent.mkdir(parents=True, exist_ok=True)
             with opened.open(member) as source, target.open("xb") as out:
                 shutil.copyfileobj(source, out)
+            if member.create_system == 3 and (member.external_attr >> 16) & stat.S_IXUSR:
+                target.chmod(0o755)
 
 
 def _untar(archive: Path, home: Path) -> None:
@@ -145,6 +147,8 @@ class Installer:
     # ---- install -----------------------------------------------------------
 
     def install(self, server: Pinned) -> Installed:
+        if server.target and not server.source:
+            raise ServerFailed(f"no pinned {server.name} archive for {server.target}")
         final = self.root / server.name / server.version
         if final.exists() or is_link(final):
             raise ServerFailed(f"{final} is already there; run `anc uninstall {server.name}` first")
@@ -186,6 +190,8 @@ class Installer:
             self._download(server.source, out)
         if (real := _sha256(archive)) != server.sha256:
             raise ServerFailed(f"checksum mismatch: expected {server.sha256}, got {real}; nothing was installed")
+        if server.target and (size := archive.stat().st_size) != server.size:
+            raise ServerFailed(f"size mismatch: expected {server.size}, got {size}; nothing was installed")
         if server.kind == "file":
             archive.rename(home / _inside(server.source.rsplit("/", 1)[-1]))
         elif server.kind == "zip":
