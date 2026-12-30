@@ -28,6 +28,8 @@ DEFAULT_CODE_ALLOW_EXTENSIONS: frozenset[str] = frozenset(
         ".cs",
         ".lua",
         ".luau",
+        ".rbxlx",
+        ".rbxmx",
         ".meta",
         ".unity",
         ".prefab",

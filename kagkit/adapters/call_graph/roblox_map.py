@@ -9,6 +9,8 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from kagkit.adapters.call_graph.luau_calls import LUAU_ENDINGS, Chain, Parsed, Site, module_name, required_module
+from kagkit.adapters.call_graph.roblox_assets import mount_path, project_text
+from kagkit.domain.roblox_project import project_file, script_class
 from kagkit.domain.code_facts import RefFact, SymbolFact
 
 _MAX_JSON = 1_000_000
@@ -33,22 +35,13 @@ class _Node:
         }
 
 
-def _kind(file: str) -> str:
-    stem = posixpath.splitext(file)[0]
-    if stem.endswith(".server"):
-        return "Script"
-    if stem.endswith(".client"):
-        return "LocalScript"
-    return "ModuleScript"
-
-
 def _mounted(file: str, names: tuple[str, ...], parent: _Node) -> None:
     for name in names[:-1]:
         parent = parent.children.setdefault(name, _Node(name, "Folder"))
     if names[-1].split(".", 1)[0] != "init":
         name = module_name(file)
-        parent = parent.children.setdefault(name, _Node(name, _kind(file)))
-    parent.kind = _kind(file)
+        parent = parent.children.setdefault(name, _Node(name, script_class(file)))
+    parent.kind = script_class(file)
     if parent.file != file:
         parent.file = file if not parent.file else "?"
 
@@ -61,13 +54,6 @@ def _read_json(text: str) -> dict[str, Any]:
     except (ValueError, RecursionError):
         return {}
     return decoded if isinstance(decoded, dict) else {}
-
-
-def _inside(folder: str, path: str) -> str:
-    if "\\" in path or ":" in path or path.startswith("/"):
-        return ""
-    joined = posixpath.normpath(posixpath.join(folder, path))
-    return "" if joined == ".." or joined.startswith("../") else joined
 
 
 class _Tree:
@@ -87,9 +73,9 @@ class _Tree:
             raise ValueError("Rojo tree limit")
 
     def _mount(self, node: _Node, folder: str, value: str, depth: int) -> None:
-        path = _inside(folder, value)
+        path = mount_path(folder, value)
         if path in self.files:
-            node.file, node.kind = path, _kind(path)
+            node.file, node.kind = path, script_class(path)
         else:
             for file in self.folders.get(path, ()):
                 parts = (file if path == "." else file[len(path) + 1:]).split("/")
@@ -100,6 +86,8 @@ class _Tree:
         self._use(depth)
         node = _Node(name, "Folder" if depth else "DataModel")
         path, kind = tree.get("$path"), tree.get("$className")
+        if isinstance(path, dict):
+            path = path.get("optional")
         if isinstance(path, str):
             self._mount(node, folder, path, depth)
         if isinstance(kind, str):
@@ -115,7 +103,7 @@ class _Tree:
         if not isinstance(name, str) or not isinstance(kind, str):
             raise ValueError("invalid Rojo sourcemap")
         paths = tree.get("filePaths")
-        matches = {p for value in paths if isinstance(value, str) and (p := _inside(folder, value)) in self.files} \
+        matches = {p for value in paths if isinstance(value, str) and (p := mount_path(folder, value)) in self.files} \
             if isinstance(paths, list) else set()
         node = _Node(name, kind, next(iter(matches)) if len(matches) == 1 else "")
         children = tree.get("children")
@@ -129,16 +117,17 @@ class _Tree:
 
 def _trees(files: Mapping[str, str]) -> Iterator[tuple[str, _Node]]:
     reader = _Tree(files)
-    names = sorted(name for name in files if posixpath.basename(name) in {PROJECT, SOURCEMAP})
-    for folder in sorted({posixpath.dirname(name) for name in names})[:64]:
-        sourcemap = _read_json(files.get(posixpath.join(folder, SOURCEMAP), ""))
-        project = _read_json(files.get(posixpath.join(folder, PROJECT), ""))
-        tree = project.get("tree")
+    names = sorted(name for name in files if project_file(name) or posixpath.basename(name) == SOURCEMAP)
+    mapped = {posixpath.dirname(name) for name in names if posixpath.basename(name) == SOURCEMAP and _read_json(files[name])}
+    for path in names[:128]:
+        folder = posixpath.dirname(path)
+        basename = posixpath.basename(path)
+        data = _read_json(project_text(files[path]))
         try:
-            if sourcemap:
-                yield folder, reader.sourcemap(sourcemap, folder)
-            elif isinstance(tree, dict):
-                name = project.get("name")
+            if basename == SOURCEMAP and data:
+                yield folder, reader.sourcemap(data, folder)
+            elif (basename != PROJECT or folder not in mapped) and isinstance(tree := data.get("tree"), dict):
+                name = data.get("name")
                 yield folder, reader.project(tree, folder, name if isinstance(name, str) else "game")
         except ValueError:
             continue
@@ -196,7 +185,7 @@ class Modules:
                     self.instances.setdefault(node.file, []).append((index, chain))
 
     def _relative(self, file: str, name: str) -> str:
-        if not name.startswith(("./", "../")) or not (path := _inside(posixpath.dirname(file), name)):
+        if not name.startswith(("./", "../")) or not (path := mount_path(posixpath.dirname(file), name)):
             return ""
         if path in self.files:
             return path
@@ -217,7 +206,8 @@ class Modules:
             enclosing = [(len(folder), i) for i, folder in enumerate(self.folders)
                          if not folder or file.startswith(folder + "/")]
             if enclosing:
-                relevant.add(max(enclosing)[1])
+                depth = max(length for length, _ in enclosing)
+                relevant.update(i for length, i in enclosing if length == depth)
             elif len(self.trees) == 1:
                 relevant.add(0)
         return [(i, ()) for i in sorted(relevant)] or [(-1, ())]

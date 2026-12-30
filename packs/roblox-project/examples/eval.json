@@ -1,0 +1,6 @@
+[
+  {
+    "question": "Display 모델의 PrimaryPart는 어느 인스턴스를 가리켜?",
+    "expected_citations": ["Display.rbxmx"]
+  }
+]

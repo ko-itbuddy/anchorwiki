@@ -1,0 +1,8 @@
+<roblox version="4">
+  <Item class="Model" referent="display">
+    <Properties><string name="Name">Display</string><Ref name="PrimaryPart">part</Ref></Properties>
+    <Item class="Part" referent="part">
+      <Properties><string name="Name">Panel</string><bool name="Anchored">true</bool></Properties>
+    </Item>
+  </Item>
+</roblox>
