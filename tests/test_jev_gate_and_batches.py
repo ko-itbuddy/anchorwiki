@@ -146,6 +146,36 @@ class JevGate(unittest.TestCase):
         self.assertEqual(code, 0, out + err)
         self.assertEqual(self.held.writes, 1)
 
+    def test_offered_word_does_not_clear_the_gate_for_a_one_row_source(self) -> None:
+        self.held.rows = _rows(
+            {"cart.py": ["coupon"], "pay.py": ["coupon"], "desk.py": ["chargeback"]},
+            {"refund": ["환불"]},
+        )
+        self.assertEqual(self.command("--jev")[0], 0)
+        code, out, err = self.command("--ask")
+        self.assertEqual(code, 0, err)
+        sent = {q["word"] for q in json.loads(out)["questions"]}
+        self.assertEqual(sent, {"coupon"})
+
+        new = {"key": "dispute", "words": ["이의", "objection"], "from": ["coupon", "chargeback"], "reason": ""}
+        chooser = words._JsonChooser("model", {"choices": []})
+        file_chooser = SimpleNamespace(name="model", new=[new], readable=True, choose=chooser.choose)
+        with patch.object(words, "FileChooser", return_value=file_chooser):
+            code, out, err = self.command("--answers", "in-memory")
+            self.assertEqual((code, out, self.held.writes), (5, "", 0), err)
+            self.assertIn("outside the current model batch", err)
+
+            new["reason"] = "asked often"
+            with patch("sys.stderr", io.StringIO()):
+                with self.assertRaisesRegex(words._ModelGate, "outside the current model batch"):
+                    words._take_model(self.ctx, chooser, [new], Limits(), on=True, sent=sent)
+            self.assertEqual(self.held.writes, 0)
+
+            new["from"] = ["chargeback"]
+            code, out, err = self.command("--answers", "in-memory")
+            self.assertEqual(code, 0, out + err)
+            self.assertEqual(self.held.writes, 1)
+
     def _reject_new_keyword(self, sources: list[str], message: str) -> None:
         new = {"key": "dispute", "words": ["이의", "objection"], "from": sources, "reason": "asked often"}
         chooser = SimpleNamespace(name="model", new=[new], readable=True, choose=lambda qs: [])

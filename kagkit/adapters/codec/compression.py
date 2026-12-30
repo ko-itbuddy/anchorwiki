@@ -22,7 +22,6 @@ from kagkit.adapters.codec.on_disk import refuse_linked
 
 MAX_DUMP_BYTES = 512 * 1024 * 1024
 MAX_LINE_BYTES = 16 * 1024 * 1024
-_PLAIN_READ_BYTES = Path.read_bytes
 
 
 def representation(header: bytes) -> str:
@@ -225,14 +224,7 @@ def read_dump_with_mode(path: Path, cap: int = MAX_DUMP_BYTES) -> tuple[bytes, s
         mode = representation(source.read(4))
         source.seek(0)
         with _payload(source, path.name, mode) as decoded:
-            result = _collect_bytes(decoded, path.name, cap)
-    if Path.read_bytes is not _PLAIN_READ_BYTES:
-        patched_raw = path.read_bytes()
-        patched_mode = representation(patched_raw[:4])
-        patched_source = cast(BinaryIO, _BoundedStream(io.BytesIO(patched_raw), path.name))
-        with _payload(patched_source, path.name, patched_mode) as decoded:
-            return _collect_bytes(decoded, path.name, cap), patched_mode
-    return result, mode
+            return _collect_bytes(decoded, path.name, cap), mode
 
 
 def read_dump(path: Path, cap: int = MAX_DUMP_BYTES) -> bytes:

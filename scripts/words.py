@@ -467,7 +467,7 @@ def _take_model(
             bad_new_words.update((refs & open_set) - offered)
             singles = refs - open_set
             bad_new_words.update(singles - sendable_single)
-            if not (refs & offered) and (sent is not None or not str(entry.get("reason") or "").strip()):
+            if singles and (sent is not None or not str(entry.get("reason") or "").strip()):
                 bad_new_words.update(singles)
         total_used = choice_words | all_refs
         if on or sent is not None:

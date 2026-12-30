@@ -18,7 +18,7 @@ from typing import NamedTuple
 
 from kagkit.adapters.system.change_time import changed_ns
 from kagkit.adapters.codec.on_disk import files_in
-from kagkit.adapters.codec.compression import read_dump, read_dump_with_mode
+from kagkit.adapters.codec import compression
 from kagkit.domain.table_files import path_of, staged_as
 
 _SECOND = 1_000_000_000
@@ -123,7 +123,9 @@ def still(folder: Path, known: Mapping[str, Stamp], beside: Iterable[Path]) -> b
 def unchanged(path: Path, known: Stamp) -> bool:
     """Whether a file holds what it held when its stamp was taken. It is opened only where the stamp cannot tell."""
     here = _look_at(path, 0)
-    return here is not None and (known.trusted and known.same_file(here) or blob_of(read_dump(path)) == known.blob)
+    return here is not None and (
+        known.trusted and known.same_file(here) or blob_of(compression.read_dump(path)) == known.blob
+    )
 
 
 def untouched(folder: Path, known: Mapping[str, Stamp], beside: Iterable[Path]) -> bool:
@@ -176,7 +178,7 @@ def look(folder: Path, known: Mapping[str, Stamp], now: Callable[[], int], besid
         if before is not None and before.trusted and before.same_file(here):
             stamps[name] = before
             continue
-        data, modes[name] = read_dump_with_mode(path)
+        data, modes[name] = compression.read_dump_with_mode(path)
         stamps[name] = here = here._replace(blob=blob_of(data))
         if before is None or before.blob != here.blob:
             contents[name] = data
