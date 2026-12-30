@@ -59,7 +59,7 @@ def definitions_with_reason(
         return None, why
     if _suffix(path) == "cs":
         try:
-            symbols = csharp_symbols(path, text)
+            csharp = csharp_symbols(path, text)
         except MissingParsers:
             return None, "missing_parser"
         except (MemoryError, RecursionError):
@@ -67,7 +67,7 @@ def definitions_with_reason(
         except ParseFailed:
             return {}, ""
         csharp_starts: dict[tuple[str, str], list[int]] = {}
-        for symbol in symbols:
+        for symbol in csharp:
             csharp_starts.setdefault((symbol.kind, symbol.qualname), []).append(symbol.line)
         return {key: tuple(sorted(set(lines))) for key, lines in csharp_starts.items()}, ""
     grammar = _GRAMMARS[_suffix(path)]
