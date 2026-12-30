@@ -134,6 +134,34 @@ class TestLayers(unittest.TestCase):
             msg="layer violations:\n" + "\n".join(v.format() for v in violations),
         )
 
+    def test_only_accelerator_modules_import_rust_extension(self) -> None:
+        cases = (
+            ("domain", "_rust_accel.py", True),
+            ("domain", "other.py", False),
+            ("adapters", "codec/sqldump6_accel.py", True),
+            ("adapters", "codec/other.py", False),
+            ("adapters", "sqldump6_accel.py", False),
+            ("ports", "other.py", False),
+            ("application", "other.py", False),
+            ("scripts", "other.py", False),
+        )
+        for layer, module, allowed in cases:
+            with self.subTest(layer=layer, module=module):
+                violations = check_module_imports(layer, module, "import kagkit_rs\n")
+                self.assertEqual([v.imported for v in violations], [] if allowed else ["kagkit_rs"])
+
+    def test_only_domain_imports_private_domain_modules(self) -> None:
+        target = "kagkit.domain._rust_accel"
+        for layer in REQUIRED_LAYERS:
+            for source in (
+                f"import {target}\n",
+                f"from {target} import sha256_text\n",
+                "from kagkit.domain import text_hash, _rust_accel as accel\n",
+            ):
+                with self.subTest(layer=layer, source=source):
+                    violations = check_module_imports(layer, "foo.py", source)
+                    self.assertEqual([v.imported for v in violations], [] if layer == "domain" else [target])
+
     def test_only_adapters_hold_sql(self) -> None:
         """Another store could not take the place of this one while a statement stood in the rules, the steps or the commands."""
         self.assertEqual(

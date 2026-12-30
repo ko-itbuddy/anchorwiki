@@ -64,7 +64,7 @@ FORBIDDEN_IO_MODULES: frozenset[str] = frozenset(
 
 # Modules beside the pure ones that the domain may import, by their whole name: they cut or quote text.
 DOMAIN_TEXT_ONLY: frozenset[str] = frozenset({"shlex", "urllib.parse"})
-DOMAIN_RUST_EXT = frozenset({"kagkit_rs"})
+RUST_IMPORTERS = frozenset({("domain", "_rust_accel.py"), ("adapters", "codec/sqldump6_accel.py")})
 
 # The libraries that map rows to objects and check them: only the store and the cache of excerpts import them, so nothing else depends on how rows are held.
 STORE_ONLY: frozenset[str] = frozenset({"peewee", "playhouse", "pydantic", "pydantic_core"})
@@ -97,6 +97,14 @@ def _top_level(name: str) -> str:
 _BODY_ATTRS: tuple[str, ...] = ("body", "orelse", "finalbody", "handlers", "cases")
 
 
+def _from_targets(node: ast.ImportFrom) -> list[str]:
+    module = node.module or ""
+    targets = ["." * node.level + module]
+    if node.level == 0 and module == "kagkit.domain":
+        targets.extend(f"{module}.{alias.name}" for alias in node.names if alias.name.startswith("_"))
+    return targets
+
+
 def _extract_imports(source: str, filename: str) -> list[tuple[int, str]]:
     tree = ast.parse(source, filename=filename)
     imports: list[tuple[int, str]] = []
@@ -106,12 +114,7 @@ def _extract_imports(source: str, filename: str) -> list[tuple[int, str]]:
                 for alias in node.names:
                     imports.append((node.lineno, alias.name))
             elif isinstance(node, ast.ImportFrom):
-                if node.level > 0:
-                    prefix = "." * node.level
-                    mod = f"{prefix}{node.module}" if node.module else prefix
-                    imports.append((node.lineno, mod))
-                elif node.module:
-                    imports.append((node.lineno, node.module))
+                imports.extend((node.lineno, target) for target in _from_targets(node))
             elif isinstance(node, ast.Call):
                 if isinstance(node.func, ast.Name) and node.func.id == "__import__":
                     imports.append((node.lineno, "__import__"))
@@ -125,12 +128,7 @@ def _extract_imports(source: str, filename: str) -> list[tuple[int, str]]:
             for alias in node.names:
                 imports.append((node.lineno, alias.name))
         elif isinstance(node, ast.ImportFrom):
-            if node.level > 0:
-                prefix = "." * node.level
-                mod = f"{prefix}{node.module}" if node.module else prefix
-                imports.append((node.lineno, mod))
-            elif node.module:
-                imports.append((node.lineno, node.module))
+            imports.extend((node.lineno, target) for target in _from_targets(node))
         else:
             for attr in reversed(_BODY_ATTRS):
                 children = getattr(node, attr, None)
@@ -143,7 +141,7 @@ def _check_domain_import(layer: str, module: str, lineno: int, target: str) -> L
     if target.startswith("."):
         return LayerViolation(layer, module, lineno, target, "relative import not allowed in domain")
     top = _top_level(target)
-    if target == "kagkit.domain" or target.startswith("kagkit.domain.") or target in DOMAIN_TEXT_ONLY | DOMAIN_RUST_EXT:
+    if target == "kagkit.domain" or target.startswith("kagkit.domain.") or target in DOMAIN_TEXT_ONLY:
         return None
     if top == "kagkit" or top == "scripts":
         return LayerViolation(layer, module, lineno, target, "domain must not import other layers")
@@ -222,8 +220,14 @@ def _check_module_cached(layer: str, module: str, source: str) -> tuple[LayerVio
 
     for lineno, target in imports:
         v: LayerViolation | None = None
-        if _top_level(target) in STORE_ONLY and not (layer == "adapters" and module.startswith(("store/", "cache/", "log_rows.py"))):
-            v = LayerViolation(layer, module, lineno, target, f"{_top_level(target)} may be imported only by store/, cache/ and log_rows.py of kagkit/adapters")
+        top = _top_level(target)
+        if top == "kagkit_rs":
+            if (layer, module) not in RUST_IMPORTERS:
+                v = LayerViolation(layer, module, lineno, target, "only accelerator modules may import kagkit_rs")
+        elif layer != "domain" and target.startswith("kagkit.domain._"):
+            v = LayerViolation(layer, module, lineno, target, "only domain may import its internal modules")
+        elif top in STORE_ONLY and not (layer == "adapters" and module.startswith(("store/", "cache/", "log_rows.py"))):
+            v = LayerViolation(layer, module, lineno, target, f"{top} may be imported only by store/, cache/ and log_rows.py of kagkit/adapters")
         elif layer == "domain":
             v = _check_domain_import(layer, module, lineno, target)
         elif layer == "ports":
