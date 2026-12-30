@@ -442,18 +442,25 @@ def _take_model(
     ctx: KBContext, chooser: FileChooser | _JsonChooser, new: list[dict[str, Any]], limits: Limits, *,
     on: bool, sent: set[str] | None = None,
 ) -> Taken:
-    incoming = {a.word for a in chooser.choose([])}
-    incoming.update(spoken(w) for item in new if isinstance(item.get("from"), list) for w in item["from"] if isinstance(w, str))
-    aliases = {spoken(w) for item in new if isinstance(item.get("words"), list) for w in item["words"] if isinstance(w, str)}
+    choice_words = {a.word for a in chooser.choose([])}
+    new_words = {
+        spoken(word)
+        for item in new
+        for field in ("from", "words")
+        if isinstance(item.get(field), list)
+        for word in item[field]
+        if isinstance(word, str)
+    }
 
     def allowed(rows: Rows) -> list[Question]:
         _, questions, unasked, error = _state(ctx, rows, limits, on=on)
         _check_jev(ctx, unasked, error)
-        used = incoming | (aliases & {q.word for q in open_questions(rows, limits)} if aliases else set())
+        open_set = {q.word for q in open_questions(rows, limits)}
+        used = choice_words | (new_words & open_set)
         if on:
             questions = questions[:limits.words_per_run]
         elif sent is None:
-            _confirm_batch(len(used), limits.words_per_run)
+            _confirm_batch(max(len(used), len(new)), limits.words_per_run)
         questions = [q for q in questions if sent is None or q.word in sent]
         if unoffered := used - {q.word for q in questions}:
             _counts(jev="ready" if on else "off", unasked=len(unoffered))

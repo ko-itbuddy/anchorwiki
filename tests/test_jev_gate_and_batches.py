@@ -137,6 +137,32 @@ class JevGate(unittest.TestCase):
         self.service.assert_not_called()
         self.assertEqual(self.held.writes, 0)
 
+    def test_new_keyword_accepts_a_one_row_source_with_a_reason(self) -> None:
+        self.held.rows = _rows({"pay.py": ["settle_chargeback"]}, {"refund": ["환불"]})
+        new = {"key": "dispute", "words": ["이의", "objection"], "from": ["chargeback"], "reason": "asked often"}
+        chooser = SimpleNamespace(name="model", new=[new], readable=True, choose=lambda qs: [])
+        with patch.object(words, "FileChooser", return_value=chooser):
+            code, out, err = self.command("--answers", "in-memory")
+        self.assertEqual(code, 0, out + err)
+        self.assertEqual(self.held.writes, 1)
+
+    def test_new_keyword_rejects_multi_row_words_outside_the_model_batch(self) -> None:
+        private_settings = Settings(allowed=frozenset({("app", "pay.py"), ("app", "cart.py"), ("app", "desk.py")}))
+        for private, settings, message in (
+            (False, Settings(), "Jev has not answered"),
+            (True, private_settings, "outside the current model batch"),
+        ):
+            self.ctx.cfg.personal = settings
+            for field, sources, aliases in (("from", ["coupon"], ["할인"]), ("words", [], ["할인", "coupon"])):
+                with self.subTest(private=private, field=field):
+                    new = {"key": "discount", "words": aliases, "from": sources, "reason": "asked often"}
+                    chooser = SimpleNamespace(name="model", new=[new], readable=True, choose=lambda qs: [])
+                    with patch.object(words, "FileChooser", return_value=chooser):
+                        code, out, err = self.command("--answers", "in-memory")
+                    self.assertEqual((code, out), (5, ""))
+                    self.assertIn(message, err)
+                    self.assertEqual(self.held.writes, 0)
+
     def test_jev_stays_off_and_over_cap_requires_a_person_at_a_terminal(self) -> None:
         self.held.rows = many(41)
         self.enabled.return_value = False

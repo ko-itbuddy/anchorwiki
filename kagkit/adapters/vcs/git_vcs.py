@@ -416,7 +416,8 @@ class GitVersionControl:
 
         def read() -> frozenset[str] | None:
             try:
-                return frozenset(self._bytes(repo_root, ["rev-list", commit, "--"]).decode("ascii").split())
+                out = self._bytes(repo_root, ["rev-list", commit, "--"], offline=self._offline)
+                return frozenset(out.decode("ascii").split())
             except (RuntimeError, OSError):
                 return None
 
@@ -726,7 +727,9 @@ class GitVersionControl:
             return {}
         args = ["blame", *(f"-L{start},{end}" for start, end in wanted)]
         try:
-            out = self._bytes(repo_root, [*args, self._at(src, sha), "--", self._path_at(src, sha, rel_path)])
+            out = self._bytes(
+                repo_root, [*args, self._at(src, sha), "--", self._path_at(src, sha, rel_path)], offline=self._offline,
+            )
         except (RuntimeError, OSError) as exc:
             if "object name list" in str(exc):  # missing, or outside: then nothing can be blamed
                 return dict.fromkeys(wanted, unknown(IGNORE_LIST))
@@ -774,7 +777,9 @@ class GitVersionControl:
             if not places:
                 return  # this command has read them all
             asked = "".join(f"{sha}:{full}\n" for sha, full, _ in places).encode("utf-8", "surrogateescape")
-            said = self._bytes(repo_root, ["cat-file", "--batch-check=%(objecttype) %(objectname)"], asked)
+            said = self._bytes(
+                repo_root, ["cat-file", "--batch-check=%(objecttype) %(objectname)"], asked, offline=self._offline,
+            )
             blobs: dict[tuple[str, str], bytes] = {}
             headers: dict[tuple[str, str], bytes] = {}
             missing: dict[str, list[str]] = {}
@@ -830,7 +835,9 @@ class GitVersionControl:
 
     def _listing(self, repo_root: Path, ref: str, prefix: str) -> bytes:
         args = ["ls-tree", "-r", "-z", ref, *(["--", prefix] if prefix else [])]
-        return git_facts.once(("listing", str(repo_root), ref, prefix), lambda: self._bytes(repo_root, args))
+        return git_facts.once(
+            ("listing", str(repo_root), ref, prefix), lambda: self._bytes(repo_root, args, offline=self._offline),
+        )
 
     def _read_blobs(
         self, src: Source, sha: str, paths: list[str], most_bytes: int | None = None,
@@ -914,7 +921,9 @@ class GitVersionControl:
                 raise OSError(f"git cat-file could not read blob {blob}")
 
     def _contents(self, repo_root: Path, blobs: list[bytes]) -> dict[bytes, bytes]:
-        out = self._bytes(repo_root, ["cat-file", "--batch"], b"".join(blob + b"\n" for blob in blobs)) if blobs else b""
+        out = self._bytes(
+            repo_root, ["cat-file", "--batch"], b"".join(blob + b"\n" for blob in blobs), offline=self._offline,
+        ) if blobs else b""
         found: dict[bytes, bytes] = {}
         at = 0
         for blob in blobs:
@@ -940,12 +949,18 @@ class GitVersionControl:
         asked = [blob for blob in wanted if is_commit(blob)]
 
         def answers() -> bytes:
-            return self._bytes(repo_root, ["cat-file", "--batch"], "".join(f"{blob}\n" for blob in asked).encode("ascii"), _FETCH_NOTHING)
+            return self._bytes(
+                repo_root, ["cat-file", "--batch"], "".join(f"{blob}\n" for blob in asked).encode("ascii"),
+                _FETCH_NOTHING, offline=self._offline,
+            )
 
         try:
             out = io.BytesIO(answers() if asked else b"")
         except RuntimeError:  # git before 2.44 stops at the first that a partial clone lacks
-            listed = self._bytes(repo_root, ["cat-file", "--batch-all-objects", "--batch-check=%(objecttype) %(objectname)"], b"", _FETCH_NOTHING)
+            listed = self._bytes(
+                repo_root, ["cat-file", "--batch-all-objects", "--batch-check=%(objecttype) %(objectname)"],
+                b"", _FETCH_NOTHING, offline=self._offline,
+            )
             here = set(listed.decode("ascii").splitlines())
             asked = [blob for blob in asked if f"blob {blob}" in here]
             out = io.BytesIO(answers() if asked else b"")
@@ -975,13 +990,17 @@ class GitVersionControl:
         names = sorted(full)
         for start in range(0, len(names), _PATHS_AT_ONCE):
             part = [name.decode("utf-8", "surrogateescape") for name in names[start : start + _PATHS_AT_ONCE]]
-            for _, blob, name in _raw_changes(io.BytesIO(self._bytes(repo_root, [*args, *part], env=_FETCH_NOTHING))):
+            out = self._bytes(repo_root, [*args, *part], env=_FETCH_NOTHING, offline=self._offline)
+            for _, blob, name in _raw_changes(io.BytesIO(out)):
                 if name in full and set(blob) != {"0"}:  # those are of a commit that took the file away
                     found.setdefault(full[name], {})[blob] = None
         return {path: list(blobs) for path, blobs in found.items()}
 
-    def _bytes(self, cwd: Path, args: list[str], given: bytes = b"", env: dict[str, str] | None = None) -> bytes:
-        cp = run_git(cwd, args, env, offline=self._offline, input=given)
+    @staticmethod
+    def _bytes(
+        cwd: Path, args: list[str], given: bytes = b"", env: dict[str, str] | None = None, *, offline: bool = False,
+    ) -> bytes:
+        cp = run_git(cwd, args, env, offline=offline, input=given)
         if cp.returncode != 0:
             raise RuntimeError(f"git {args[0]} failed: {cp.stderr.decode('utf-8', 'replace').strip()}")
         return cp.stdout
@@ -1012,7 +1031,9 @@ class GitVersionControl:
         args = ["ls-tree", "-r", "--name-only", "-z", ref]
         if prefix:
             args.extend(["--", prefix])
-        names = git_facts.once(("names", str(repo_root), ref, prefix), lambda: self._bytes(repo_root, args))
+        names = git_facts.once(
+            ("names", str(repo_root), ref, prefix), lambda: self._bytes(repo_root, args, offline=self._offline),
+        )
         files: list[str] = []
         for raw_part in names.split(b"\0"):
             p = raw_part.decode("utf-8", errors="replace").strip()

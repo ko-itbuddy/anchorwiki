@@ -2,15 +2,17 @@
 
 from __future__ import annotations
 
+import os
 import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from unittest import mock
 
+from kagkit.adapters import debug_log
+from kagkit.adapters.fs import LocalFS
 from kagkit.adapters.vcs.worktree_snapshot import GitWorktreeSnapshotter
 from kagkit.application.fetch_uc import STAMP
-from kagkit.adapters.fs import LocalFS
 from tests.hosted import HOST
 from tests.test_fresh_read import CODE_V1, GitKBCase, commit_push, git
 
@@ -41,6 +43,8 @@ def counting_remote() -> Iterator[tuple[str, list[str]]]:
 class AnswerWithoutNetwork(GitKBCase):
     def test_three_questions_use_only_fetched_refs(self) -> None:
         self.register()
+        self.enterContext(mock.patch.dict(os.environ, {"KAG_CACHE_DIR": str(self.tmp / "cache")}))
+        os.environ.pop(debug_log.VARIABLE, None)
         with counting_remote() as (address, requests):
             git(self.user, "remote", "set-url", "origin", address)
             guide = self.user / "docs" / "guide.md"
@@ -55,12 +59,16 @@ class AnswerWithoutNetwork(GitKBCase):
                     ("how long is the refund window?", ("--offline", "--sync", "manual")),
                 ):
                     with self.subTest(question=question):
+                        before = len(debug_log.read_log())
                         cp = self.cli("answer", question, "--debug", *options)
                         self.assertEqual(cp.returncode, 0, cp.stdout + cp.stderr)
                         self.assertIn("thirty days", cp.stdout)
                         self.assertNotIn("twenty days", cp.stdout)
                         self.assertNotIn("seven days", cp.stdout)
-                        self.assertEqual(cp.stderr.count("DEBUG answer network: disabled"), 1)
+                        self.assertNotIn("DEBUG answer network:", cp.stderr)
+                        records = debug_log.read_log()[before:]
+                        self.assertEqual([record["command"] for record in records], ["answer"])
+                        self.assertEqual(records[0]["counts"]["network"], 0)
                 self.assertEqual(requests, [])
                 interface = LocalFS(self.tmp)
                 interface.write_note(str(self.kb), STAMP, dict.fromkeys(("app", "guide"), "2000-01-01T00:00:00+00:00"))
