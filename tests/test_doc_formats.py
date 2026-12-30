@@ -274,9 +274,14 @@ class TestDocFormats(unittest.TestCase):
             extract_document_text("deck.apkg", _zip_bytes({"meta": b"\x08\x03", "collection.anki2": korean_stub}))
         with self.assertRaisesRegex(ValueError, "collection.anki21"):
             extract_document_text("deck.apkg", _zip_bytes({"meta": b"\x08\x02", "collection.anki2": korean_stub}))
-        for bad_meta in (b"\xff", b"\x08\x00"):
+        self.assertIn("Please update to the latest Anki version", extract_document_text("v2.apkg", _zip_bytes({
+            "meta": b"\x08\x02", "collection.anki21": english_note,
+        })))
+        with self.assertRaisesRegex(ValueError, "unsupported Anki package metadata version: 4"):
+            extract_document_text("v4.apkg", _zip_bytes({"meta": b"\x08\x04", "collection.anki21b": b"ignored"}))
+        for bad_meta in (b"\xff", b"\x08\x00", b"\x08\x80", b"\x08" + b"\x83" + b"\x80" * 8 + b"\x02", b"\x0a\x01\x03"):
             with self.subTest(bad_meta=bad_meta), self.assertRaisesRegex(ValueError, "invalid Anki package metadata"):
-                extract_document_text("deck.apkg", _zip_bytes({"meta": bad_meta, "collection.anki2": korean_stub}))
+                extract_document_text("deck.apkg", _zip_bytes({"meta": bad_meta, "collection.anki21b": b"ignored"}))
         for entries in ({"collection.anki2": english_note}, {"meta": b"\x08\x01", "collection.anki2": english_note}):
             with self.subTest(has_meta="meta" in entries):
                 self.assertIn("Please update to the latest Anki version", extract_document_text("legacy.apkg", _zip_bytes(entries)))

@@ -103,9 +103,9 @@ def _extended_acl_text(path: Path) -> str | None:
     acl = lib.acl_get_link_np(os.fsencode(path), _ACL_TYPE_EXTENDED)
     if not acl:
         err = ctypes.get_errno()
-        if err in (0, errno.ENOENT):
+        if err == errno.ENOENT:
             return None
-        raise OSError(err, os.strerror(err), str(path))
+        raise OSError(err or errno.EINVAL, os.strerror(err) if err else "acl_get_link_np failed", str(path))
     text_ptr = None
     try:
         length = ctypes.c_ssize_t()
@@ -133,10 +133,12 @@ def _trusted_mode(path: Path, is_kind: Callable[[int], bool]) -> bool:
     info = path.lstat()
     if not is_kind(info.st_mode) or info.st_uid != 0:
         return False
-    if path == _DARWIN_APPLICATIONS and is_kind is stat.S_ISDIR:
-        writable_ok = (info.st_mode & 0o002) == 0 and getattr(info, "st_gid", -1) == _DARWIN_ADMIN_GID
-    else:
-        writable_ok = (info.st_mode & 0o022) == 0
+    writable_ok = (info.st_mode & 0o022) == 0 or (
+        path == _DARWIN_APPLICATIONS
+        and is_kind is stat.S_ISDIR
+        and (info.st_mode & 0o002) == 0
+        and getattr(info, "st_gid", -1) == _DARWIN_ADMIN_GID
+    )
     return writable_ok and _no_allow_acl(path)
 
 

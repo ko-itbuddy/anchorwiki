@@ -386,7 +386,7 @@ class _Reader:
             self.take()
         elif self.has("<"):
             saved = self.at
-            ok = self._type_args(depth + 1) and self.has("(") and self._balanced_type_group(depth + 1) and self.has("->")
+            ok = self._generic_params(depth + 1) and self.has("(") and self._balanced_type_group(depth + 1) and self.has("->")
             if not ok:
                 if not inside_generic:
                     self.at = saved
@@ -405,6 +405,38 @@ class _Reader:
             return self._type_expr(depth + 1, inside_generic=inside_generic)
         return True
 
+    def _generic_params(self, depth: int) -> bool:
+        if depth >= MAX_DEPTH:
+            raise LuauLimit("type nesting")
+        if not self.has("<"):
+            return False
+        self.take()
+        if self.peek().kind != "name" and not (self.has("..") and self.has(".", 1)):
+            return False
+        while True:
+            if self.peek().kind == "name":
+                self.take()
+                if self.has("..") and self.has(".", 1):
+                    self.take()
+                    self.take()
+            elif self.has("..") and self.has(".", 1) and self.peek(2).kind == "name":
+                self.take()
+                self.take()
+                self.take()
+            else:
+                return False
+            if self.has("="):
+                self.take()
+                if not self._type_expr(depth + 1, inside_generic=True):
+                    return False
+            if self.has(","):
+                self.take()
+                continue
+            if self.has(">"):
+                self.take()
+                return True
+            return False
+
     def _type_args(self, depth: int) -> bool:
         if depth >= MAX_DEPTH:
             raise LuauLimit("type nesting")
@@ -412,7 +444,8 @@ class _Reader:
             return False
         self.take()
         if self.has(">"):
-            return False
+            self.take()
+            return True
         while True:
             if not self._type_expr(depth + 1, inside_generic=True):
                 return False
@@ -423,6 +456,19 @@ class _Reader:
                 self.take()
                 return True
             return False
+
+    def _type_alias(self, depth: int) -> None:
+        if self.has("export"):
+            self.take()
+        self.take()
+        self.take()
+        if self.has("<"):
+            saved = self.at
+            if not self._generic_params(depth + 1):
+                self.at = saved
+        if self.has("="):
+            self.take()
+            self._type_expr(depth + 1)
 
     def _balanced_type_group(self, depth: int) -> bool:
         if depth >= MAX_DEPTH:
@@ -658,6 +704,10 @@ class _Reader:
             self.function(self.take())
         elif self.has("end") or self.has("until"):
             self.pop(self.take().row)
+        elif (self.has("type") and self.peek(1).kind == "name") or (
+            self.has("export") and self.has("type", 1) and self.peek(2).kind == "name"
+        ):
+            self._type_alias(depth)
         elif self.has("local"):
             self.take()
             if self.peek().kind == "name":

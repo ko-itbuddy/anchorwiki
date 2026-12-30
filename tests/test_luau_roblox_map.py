@@ -282,12 +282,84 @@ end
         self.assertIn(("server/Sender.luau", "send"),
                       [r.target for r in facts["server/Lookup.luau"].refs if r.name == "UniquePing"])
 
+    def test_unknown_names_class_mismatch_and_rojo_overlap_isolate_remotes(self) -> None:
+        project = {"tree": {
+            "ReplicatedStorage": {
+                "$className": "ReplicatedStorage",
+                "UnnamedFolder": {"$className": "Folder"},
+                "RojoDup": {"$className": "RemoteEvent"},
+            },
+            "ServerScriptService": {"$path": "server"},
+        }}
+        files = {
+            "default.project.json": json.dumps(project),
+            "server/Dynamic.luau": """local rs = game:GetService("ReplicatedStorage")
+local dyn = Instance.new("RemoteEvent")
+dyn.Name = "Combat" .. "Hit"
+dyn.Parent = rs
+local conflict = Instance.new("RemoteEvent")
+conflict.Name = "Alpha"
+conflict.Name = "Beta"
+conflict.Parent = rs
+local sibling = Instance.new("RemoteEvent")
+sibling.Name = "FixedSibling"
+sibling.Parent = rs
+local function handle()
+    dyn.OnServerEvent:Connect(function() end)
+    conflict.OnServerEvent:Connect(function() end)
+    sibling.OnServerEvent:Connect(function() end)
+end
+""",
+            "server/Isolated.luau": """local target = game:GetService("ReplicatedStorage").UnnamedFolder
+local unnamed = Instance.new("RemoteEvent", target)
+local wrong = Instance.new("RemoteFunction", target)
+wrong.Name = "WrongKind"
+local dup = Instance.new("RemoteEvent", game:GetService("ReplicatedStorage"))
+dup.Name = "RojoDup"
+local function handle()
+    unnamed.OnServerEvent:Connect(function() end)
+    wrong.OnServerInvoke = function() end
+    dup.OnServerEvent:Connect(function() end)
+end
+""",
+            "server/Client.luau": """local rs = game:GetService("ReplicatedStorage")
+local target = rs.UnnamedFolder
+local function send()
+    rs:WaitForChild("RemoteEvent"):FireServer()
+    rs:WaitForChild("Alpha"):FireServer()
+    rs:WaitForChild("Beta"):FireServer()
+    rs:WaitForChild("FixedSibling"):FireServer()
+    rs:WaitForChild("RojoDup"):FireServer()
+    target:WaitForChild("RemoteEvent"):FireServer()
+    target:WaitForChild("WrongKind"):FireServer()
+end
+""",
+        }
+        facts = {f.path: f for f in LuauCallReader().read("game", files)}
+        client_refs = facts["server/Client.luau"].refs
+        for blocked in ("Alpha", "Beta", "FixedSibling", "RojoDup", "WrongKind"):
+            self.assertFalse([r.target for r in client_refs if r.name == blocked and r.target and r.target[0] != "server/Client.luau"], blocked)
+        self.assertFalse([r.target for r in client_refs if r.name == "RemoteEvent" and r.target == ("server/Dynamic.luau", "handle")])
+        self.assertIn(("server/Isolated.luau", "handle"), [r.target for r in client_refs if r.name == "RemoteEvent"])
+
+    def test_empty_generic_type_args_and_type_aliases_preserve_export(self) -> None:
+        box = """local M = {}
+type Box<T = any> = T
+export type Handler = <U>(U) -> U
+function M.second() return 1 end
+return if flag then M :: Box<> else M :: Box<>
+"""
+        facts = {f.path: f for f in LuauCallReader().read("game", {
+            "box.luau": box, "main.luau": 'local B = require("./box")\nB.second()',
+        })}
+        self.assertIn(("box.luau", "M.second"), [ref.target for ref in facts["main.luau"].refs])
+
     def test_conditional_expressions_preserve_scope_and_export(self) -> None:
         source = """local M = {}
 function M.first(flag, other)
     local x = if flag then a else if other then b else c
     local typed = if flag then 1 :: number else if other then (2 :: number | nil) else 3 :: any
-    local cmp = if flag :: any and 1 :: number < 2 then a :: Array<string> else b
+    local cmp = if flag :: any and 1 :: number < 2 then a :: Map<string, Array<number>> else b
     x = if flag and other then yes() elseif not other then maybe() else no()
     use(0, if flag then one() else two(), {field = if other then three() else four()})
     if flag then ordinary() else alternate() end

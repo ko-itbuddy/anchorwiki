@@ -391,17 +391,20 @@ def _anki_authorize(action: int, table: str | None, column: str | None, database
     return sqlite3.SQLITE_DENY
 
 
+_ANKI_META_COLLECTIONS = {1: "collection.anki2", 2: "collection.anki21", 3: "collection.anki21b"}
+
+
 def _read_varint(raw: bytes, offset: int) -> tuple[int, int]:
     value = shift = 0
     while offset < len(raw):
         byte = raw[offset]
         offset += 1
+        if shift == 63 and byte > 1:
+            raise ValueError("invalid Anki package metadata")
         value |= (byte & 0x7F) << shift
         if not (byte & 0x80):
             return value, offset
         shift += 7
-        if shift > 63:
-            raise ValueError("invalid Anki package metadata")
     raise ValueError("invalid Anki package metadata")
 
 
@@ -412,8 +415,12 @@ def _anki_meta_version(raw: bytes) -> int:
     version = 0
     while offset < len(raw):
         tag, offset = _read_varint(raw, offset)
+        if tag > 0xFFFFFFFF:
+            raise ValueError("invalid Anki package metadata")
         field_num, wire_type = tag >> 3, tag & 0x07
-        if field_num == 0:
+        if not (1 <= field_num <= 536_870_911) or 19000 <= field_num <= 19999:
+            raise ValueError("invalid Anki package metadata")
+        if field_num == 1 and wire_type != 0:
             raise ValueError("invalid Anki package metadata")
         if wire_type == 0:
             val, offset = _read_varint(raw, offset)
@@ -432,6 +439,8 @@ def _anki_meta_version(raw: bytes) -> int:
             raise ValueError("invalid Anki package metadata")
     if version <= 0:
         raise ValueError("invalid Anki package metadata")
+    if version not in _ANKI_META_COLLECTIONS:
+        raise ValueError(f"unsupported Anki package metadata version: {version}")
     return version
 
 
@@ -497,7 +506,7 @@ def _extract_apkg(data: bytes) -> str:
         members = set(archive.namelist())
         if "meta" in members:
             version = _anki_meta_version(_read_zip_bytes(archive, "meta"))
-            expected = "collection.anki2" if version == 1 else ("collection.anki21" if version == 2 else "collection.anki21b")
+            expected = _ANKI_META_COLLECTIONS[version]
             if expected not in members:
                 raise ValueError(f"Anki package metadata (v{version}) declares {expected}, which is missing")
             name = expected

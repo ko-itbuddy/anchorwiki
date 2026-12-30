@@ -291,6 +291,7 @@ class _Provenance:
         self.modules = modules
         self.declaration = declaration
         self.tree_creations: dict[tuple[Chain, str], list[tuple[str, str, str]]] = {}
+        self.unnamed_parents: set[Chain] = set()
         self._index_creations()
 
     def _index_creations(self) -> None:
@@ -303,12 +304,14 @@ class _Provenance:
                     continue
                 allocation = f"{site.name.row}:{site.name.column}"
                 chain = ("@new", kind, allocation)
-                name = _literal(code.members.get((*chain, "Name"), ())) or kind
+                name = _creation_name(code.members, chain, kind)
                 parent = self.receiver(file, code.members.get((*chain, "Parent"), ()), 1)
                 if parent is not None and parent.scope and parent.scope[0] == "@tree":
-                    self.tree_creations.setdefault(((*parent.scope, *parent.path), name), []).append(
-                        (file, allocation, kind),
-                    )
+                    parent_scope = (*parent.scope, *parent.path)
+                    if name is None:
+                        self.unnamed_parents.add(parent_scope)
+                    else:
+                        self.tree_creations.setdefault((parent_scope, name), []).append((file, allocation, kind))
 
     def remote_scope(self, file: str, site: Site, kind: str, instance: _Instance) -> Chain | None:
         base_scope = (*instance.scope, *instance.path[:-1])
@@ -320,7 +323,7 @@ class _Provenance:
             return base_scope
         tree_index = int(instance.scope[1])
         in_rojo = 0 <= tree_index < len(self.modules.trees) and instance.path in self.modules.trees[tree_index]
-        if len(candidates) == 1 and not in_rojo:
+        if len(candidates) == 1 and not in_rojo and base_scope not in self.unnamed_parents:
             alloc_file, allocation, alloc_kind = candidates[0]
             return ("@allocation", alloc_file, allocation) if alloc_kind == kind else None
         return ("@ambiguous", file, f"{site.name.row}:{site.name.column}")
@@ -378,8 +381,15 @@ class _Provenance:
             return None
         members = self.parsed[file].members
         kind, allocation = chain[1:]
-        name = _literal(members.get((*chain, "Name"), ())) or kind
+        name = _creation_name(members, chain, kind) or kind
         return _Instance(("@allocation", file, allocation), (name,), kind)
+
+
+def _creation_name(members: Mapping[Chain, Chain], chain: Chain, kind: str) -> str | None:
+    key = (*chain, "Name")
+    if key not in members:
+        return kind
+    return _literal(members[key]) or None
 
 
 def _literal(path: Chain) -> str:

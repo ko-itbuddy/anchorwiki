@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import os
 import stat
 import subprocess
@@ -86,6 +87,23 @@ class MacGitTest(unittest.TestCase):
             ):
                 self.assertEqual(real_git(_WRAPPER, lambda _: _XCODE), _WRAPPER)
                 access.assert_not_called()
+        with (
+            mock.patch("os.uname", return_value=SimpleNamespace(sysname="Darwin"), create=True),
+            mock.patch("pathlib.Path.lstat", autospec=True, side_effect=lambda p: (
+                SimpleNamespace(st_mode=stat.S_IFDIR | 0o755, st_uid=0, st_gid=0) if p == Path("/Applications") else _trusted_entry(p)
+            )),
+            mock.patch("kagkit.adapters.system.on_path._extended_acl_text", return_value=None),
+            mock.patch("os.access", return_value=True),
+        ):
+            self.assertEqual(real_git(_WRAPPER, lambda _: _XCODE), _XCODE)
+        with (
+            mock.patch("os.uname", return_value=SimpleNamespace(sysname="Darwin"), create=True),
+            mock.patch("pathlib.Path.lstat", autospec=True, side_effect=_trusted_entry),
+            mock.patch("kagkit.adapters.system.on_path._extended_acl_text", side_effect=OSError(errno.EACCES, "Permission denied")),
+            mock.patch("os.access", return_value=True) as access,
+        ):
+            self.assertEqual(real_git(_WRAPPER, lambda _: _XCODE), _WRAPPER)
+            access.assert_not_called()
         with (
             mock.patch("os.uname", return_value=SimpleNamespace(sysname="Darwin"), create=True),
             mock.patch("pathlib.Path.lstat", autospec=True, side_effect=_trusted_entry),
