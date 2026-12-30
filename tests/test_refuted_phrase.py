@@ -14,6 +14,12 @@ from kagkit.adapters.store.sync import apply, compare
 from kagkit.domain.alignment import expand, names_of_concepts, squeeze
 from kagkit.domain.model import Rows
 from kagkit.domain.stored_tables import numbers_for
+from scripts import answer, build, init, query, review
+from tests.hashes import read_of
+from tests.living_codec import WikiCodec
+from tests.test_map_kb import run
+
+ROOT = Path(__file__).resolve().parents[1]
 
 
 def reviewed(word: str, passed: bool = False) -> Rows:
@@ -29,6 +35,34 @@ def reviewed(word: str, passed: bool = False) -> Rows:
 
 
 class RefutedPhrase(unittest.TestCase):
+    def test_refuted_phrase_does_not_expand_in_answer_view(self) -> None:
+        kb = Path(self.enterContext(tempfile.TemporaryDirectory())) / "kb"
+
+        def ask(script, *args: str) -> str:
+            code, out, err = run(script.main, *args, "--kb", str(kb))
+            self.assertEqual(code, 0, out + err)
+            return out
+
+        ask(init, "--pack", str(ROOT / "packs" / "code-repo"))
+        key = "file_transfer"
+        codec, dumps = WikiCodec(), str(kb / "dumps")
+        rows = codec.read(dumps)
+        rows.upsert("concept", dict(key=key, phrase="file", confidence="heuristic"))
+        for word in ("file", "archive", "파일 전송"):
+            rows.upsert("term", dict(term=word, concept=key, evidence="x", origin="agent", confidence="heuristic"))
+        self.assertFalse(codec.write(dumps, rows))
+        ask(build)
+        self.assertIn("파일 전송", ask(answer, "file"))
+        row_key = f"term:file|{key}"
+        ask(review, "add", "--row-key", row_key, *read_of(kb, row_key), "--verdict", "refuted", "--reason", "read it")
+        ask(build)
+        for script, args in ((answer, ()), (answer, ("--sync", "manual")), (query, ())):
+            with self.subTest(script=script.__name__, args=args):
+                self.assertNotIn("파일 전송", ask(script, "file", *args))
+                sibling = ask(script, "archive", *args)
+                self.assertIn("파일 전송", sibling)
+                self.assertNotIn("file,", sibling)
+
     def test_incremental_review_updates_lookup_and_expansion(self) -> None:
         pack = TomlPackLoader().load(str(Path(__file__).resolve().parents[1] / "packs" / "code-repo"))
         word = "forest animal"

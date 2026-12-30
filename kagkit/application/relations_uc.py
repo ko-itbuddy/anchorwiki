@@ -233,7 +233,7 @@ class RelationLines:
 
 
 def why_left_out(view: CheckedView, edge: Mapping[str, Any]) -> str:
-    """Why a relation that the current view does not hold is in no list."""
+    """The strongest reason a relation is outside the current view."""
     return _worst([e["status"] for k in (edge_key(edge), f"node:{edge['src']}", f"node:{edge['dst']}") for e in view.stale.get(k, ())])
 
 
@@ -245,6 +245,9 @@ def _collected(
     here = edges if shown is view.full else shown.edges_of(list(called), depth=1)
     nodes = {str(n["id"]): n for n in found}
     keys = {edge_key(e) for e in here}
+    view.stale.read([*(edge_key(e) for e in edges), *(f"node:{nid}" for nid in nodes)])
+    unchecked = {edge_key(e) for e in edges if why_left_out(view, e) == "unchecked"}
+    keys |= unchecked
     lines = RelationLines(view, pack, nodes, edges, [e for e in edges if edge_key(e) in keys], outcome.several, dates)
     known, cited, place = lines.known, lines.cited, lines.place
 
@@ -260,8 +263,15 @@ def _collected(
         for nid, way, other in ((str(edge["dst"]), IN, str(edge["src"])), (str(edge["src"]), OUT, str(edge["dst"]))):
             if nid in entries:
                 about = {"rel": edge["rel"], "direction": way, "under": under(edge), "why": why, "other": other}
-                entries[nid] += [{**about, "apart": kind, "item": lines.item(row, other, proof, what)} for kind, proof, what in _statements(cited(edge_key(row)) if row["rel"] in WRITES else [])] if row else [
-                    {**about, "item": None}]
+                if row is None:
+                    entries[nid].append({**about, "item": None})
+                    continue
+                for kind, proof, what in _statements(cited(key) if row["rel"] in WRITES else []):
+                    item = lines.item(row, other, proof, what)
+                    if key in unchecked:
+                        item["status"] = "unchecked"
+                        item.pop("superseded_by", None)
+                    entries[nid].append({**about, "apart": kind, "item": item})
     view.refuted_at.read(called)
     _add_refuted(entries, {k for nid in called for k in view.refuted_at.get(nid, ())} - {edge_key(e) for e in edges})
 
@@ -289,7 +299,7 @@ def _collected(
         mark = {k: node[k] for k in GRADED if node.get(k)} | ({"several_definitions": outcome.several[nid]} if nid in outcome.several else {})
         if stands := describe(view.decisions.get(nid)).strip():
             mark["decisions"] = stands
-        if shown is not view.full and f"node:{nid}" in view.stale:  # named with its numbers only: nothing here may read like a fact that holds
+        if shown is not view.full and f"node:{nid}" in view.stale:
             out.append({"id": nid, "type": str(node.get("type", "")), "label": str(node.get("label", "")), "place": "", "not_current": True,
                         **_state(view, f"node:{nid}"), "groups": grouped(listed_once[nid], asked[nid], labels, names[nid])})
             continue

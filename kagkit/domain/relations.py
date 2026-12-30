@@ -245,15 +245,19 @@ def grouped(entries: Sequence[Mapping[str, Any]], asked: Mapping[str, str], labe
 def without_the_wider(entries: Sequence[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
     """One thing is listed once: a `writes` of which no kind is recorded goes when `deletes` between the same two is listed. What was
     confirmed of it stands there. A `writes` with the word of the code (`save`) is a statement of its own and stays."""
-    listed = {(e["under"], e["direction"], e["item"]["id"]): e["item"] for e in entries if e.get("under") and e["item"]}
+    def same_relation(rel: str, entry: Mapping[str, Any]) -> tuple[str, str, str, bool]:
+        item = entry["item"]
+        return rel, entry["direction"], item["id"], item.get("status") == "unchecked"
+
+    listed = {same_relation(e["under"], e): e["item"] for e in entries if e.get("under") and e["item"]}
     out = []
     for e in entries:
-        same = listed.get((e["rel"], e["direction"], e["item"]["id"])) if e["item"] and not e["item"].get("said") else None
+        same = listed.get(same_relation(e["rel"], e)) if e["item"] and not e["item"].get("said") else None
         if same is None:
             out.append(e)
         elif e["item"]["confidence"] == "confirmed" and same["confidence"] != "confirmed":
             for one in entries:
-                if one["item"] and (one.get("under"), one["direction"], one["item"]["id"]) == (e["rel"], e["direction"], e["item"]["id"]):
+                if one["item"] and same_relation(one.get("under", ""), one) == same_relation(e["rel"], e):
                     one["item"]["confirmed_as"] = {"rel": e["rel"], "confirmed_by": e["item"].get("confirmed_by", "")}
     return out
 
@@ -346,7 +350,9 @@ def _marks(item: Mapping[str, Any], code: Callable[[object], str], korean: bool)
     out = ""
     if ended := item.get("ended"):
         out += f" [{code(ended)}]"
-    if status := item.get("status"):
+    if item.get("status") == "unchecked":
+        out += " [원본 미확인]" if korean else " [unchecked]"
+    elif status := item.get("status"):
         out += f" [{status} -> {code(item['superseded_by'])}]" if item.get("superseded_by") else f" [{status}]"
     if item.get("no_source"):  # as the evidence table and the rows of `query.py` say it
         by_person = item.get("confirmed_by") == PERSON
