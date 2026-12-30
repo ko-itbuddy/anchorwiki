@@ -14,7 +14,7 @@ import tests  # noqa: F401 - settings of its own
 from kagkit.application import wide_uc, words_first_uc
 from kagkit.domain import redaction
 from kagkit.domain.themes import Place, Theme
-from scripts import add_source, answer, build, delete, fetch, ingest, init, peers, query, record, review
+from scripts import add_source, answer, build, delete, fetch, ingest, init, peers, query, record, review, words
 from tests.test_peers import run
 
 INVENTED = "gh" + "p_" + "a1B2" * 9  # invented
@@ -37,7 +37,12 @@ BOTH = [
 # The wide search: groups need a grouper, so it is tried with a SELECT only, which reaches the ids, places and words it shows
 ONLY_QUERY = [(Q, "--global", "--global-words", "lamp", "--global-sql", "SELECT"), (Q, "--quick"), (Q, "--quick", "--global", "--global-sql", "SELECT"),
               (Q, "--json"), (Q, "--json", "--relations"), ("--plan", "PLAN", "--json"), (Q, "--include-stale", "--json"), (Q, "--source", SOURCE, "--json"), ("--type", "decision", "--json"), ("--deleted", "--json")]
-ONLY_ANSWER = [(Q, "--json"), (Q, "--json", "--relations"), (Q, "--json", "--in-parts"), (Q, "--relations", "--format", "json"), (Q, "--all-rows"), (Q, "--all-warnings"), (Q, "--in-parts"), (Q, "--in-parts", "--every-passage"), (Q, "--in-parts", "--every-passage", "--source", SOURCE)]
+ONLY_ANSWER = [(Q, "--offline"), (Q, "--json"), (Q, "--json", "--relations"), (Q, "--json", "--in-parts"), (Q, "--relations", "--format", "json"), (Q, "--all-rows"), (Q, "--all-warnings"), (Q, "--in-parts"), (Q, "--in-parts", "--every-passage"), (Q, "--in-parts", "--every-passage", "--source", SOURCE)]
+WORD_EXPORTS = (
+    ("--export",), ("--export", "--format", "tsv"), ("--export", "--format", "json"),
+    ("--export", "--status", "pending"), ("--export", "--json"),
+    ("--export", "--format", "json", "--status", "pending", "--json"),
+)
 LEFT_OUT = {
     "--every-kb": "has a test of its own here",
     "--help": "prints no row", "--debug": "prints nothing; tests/test_debug_log.py looks into the log", "--kb": "added to every call", "--format": "every call runs in both forms", "--validate-file": "reads a file of the user", "--against": "the same",
@@ -72,6 +77,7 @@ class KeysStayHiddenTest(unittest.TestCase):
                 cls.ok(script)
             for name in ("lamp_hours", "lamp_old", "lamp_wrong", "lamp_gone"):
                 decide(name, f"{name} {INVENTED}")
+            cls.ok(words, "--row", NAME, "--add", INVENTED)
             decide("lamp_shed", f"lamp_shed {INVENTED}", "b.md:Shed > Lamp")
             decide(f"lamp_{INVENTED}", "lamp in a name")  # a key in an id, which the wide search shows as its place and row
             edge = {"src": NAME, "rel": "replaces", "dst": "decision.lamp_old", "origin": "agent", "confidence": "heuristic"}
@@ -104,6 +110,11 @@ class KeysStayHiddenTest(unittest.TestCase):
                 for form in ((), ("--format", "json")) if script is answer else ((),):
                     with self.subTest(script=script.__name__, way=way, form=form):
                         self.look(script, *way, *form, holds_text="--in-parts" not in way)  # that one only counts
+
+    def test_words_exports_mask_saved_terms(self) -> None:
+        for way in WORD_EXPORTS:
+            with self.subTest(way=way):
+                self.assertNotIn(INVENTED.lower(), self.look(words, *way))
 
     def test_the_wide_search_masks_its_rows_before_it_prints(self) -> None:
         # What it prints is masked once more, so this looks at what it hands on, with a value only the rows' strict masking knows.

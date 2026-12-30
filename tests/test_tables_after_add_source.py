@@ -219,14 +219,15 @@ class TestBinding(KbCase):
     def test_a_place_names_the_source_and_not_the_group(self) -> None:
         self.repo("tables", {"db/schema.sql": SCHEMA})
         self.repo("older", {"db/schema.sql": SCHEMA.replace("orders", "invoices")})
-        self.repo("api", ORDER_CODE)
+        # The default connection uses the shared group directly. An explicit driver still needs a binding.
+        self.repo("writer", {**ORDER_CODE, "src/other.ts": 'import { Pool } from "pg"; export const other = new Pool();\n'})
         self.add("tables", "--settings", ddl_settings(group="main"))
         self.add("older", "--settings", ddl_settings(group="main"))
-        self.add("api")
+        self.add("writer", "--settings", ddl_settings(group="main"))
         self.read()
         gap = self.gaps()[0]
         # "older" and "tables" define the same database: the first by name stands for it.
-        self.assertEqual(gap["places"], [{"server": "older", "schema": "shop"}])
+        self.assertEqual(gap["places"], [{"server": "older", "schema": "shop"}], gap)
         self.fill(gap, **gap["places"][0])
         self.assertIn("updates=1 ", self.read())
         self.assertEqual(self.updated(), ["table.main/shop/orders"])

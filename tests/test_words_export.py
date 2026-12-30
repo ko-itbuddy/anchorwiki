@@ -1,0 +1,51 @@
+"""Export words through the read-only CLI and keep stable columns."""
+
+from __future__ import annotations
+
+import csv
+import io
+import json
+import os
+import shutil
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from scripts import words
+from tests.test_peers import run
+
+
+class WordsExportTest(unittest.TestCase):
+    def test_export_and_status_agree_and_leave_the_wiki_alone(self) -> None:
+        root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        self.enterContext(mock.patch.dict(os.environ, KAG_CACHE_DIR=str(root / "cache"), KAG_CONFIG_DIR=str(root / "settings")))
+        kb = root / "kb"
+        shutil.copytree(Path(__file__).resolve().parents[1] / "examples/shop/kb", kb)
+
+        def snapshot() -> dict[str, tuple[int, int]]:
+            return {path.relative_to(kb).as_posix(): (info.st_size, info.st_mtime_ns)
+                    for path in kb.rglob("*") if path.is_file() and (info := path.stat())}
+
+        def read(*options: str) -> str:
+            code, out, *errors = run(words, "--kb", str(kb), *options)
+            self.assertEqual(code, 0, (out, errors))
+            return out
+
+        read("--status")  # initialize the ordinary read lock and its metadata
+        before = snapshot()
+        tsv = read("--export", "--status", "passed")
+        self.assertEqual(tsv, read("--export", "--status", "passed"))
+        parsed = csv.DictReader(io.StringIO(tsv), delimiter="\t")
+        rows = list(parsed)
+        status = json.loads(read("--status", "passed"))
+        self.assertGreater(status["count"], 0)
+        self.assertEqual(len(rows), status["count"])
+        self.assertEqual(parsed.fieldnames, ["keyword", "word", "verdict", "reason", "evidence", "confirmed"])
+        self.assertTrue(all(row["verdict"] == "passed" for row in rows))
+
+        file = root / "keywords.json"
+        read("--export", "--format", "json", "--status", "passed", "--out", str(file))
+        self.assertEqual(file.read_text(encoding="utf-8"), read("--export", "--status", "passed", "--json"))
+        self.assertEqual(json.loads(file.read_text(encoding="utf-8")), rows)
+        self.assertEqual(snapshot(), before)

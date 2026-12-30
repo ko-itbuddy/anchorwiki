@@ -159,7 +159,10 @@ class WhatAListMayMissTest(unittest.TestCase):
         written = self.run_it(answer, QUESTION)[1]
         self.assertIn("CopyJob.clean", written)
         self.assertIn("2개 중 2개", written)
-        self.assertNotIn("더 있을 수 있습니다", written)
+        packet = json.loads(self.run_it(answer, QUESTION, "--format", "json")[1])
+        requested = [g for one in packet["relations"] for g in one["groups"] if g["asked"]]
+        self.assertTrue(requested)
+        self.assertFalse([g for g in requested if g.get("open")], requested)
 
     def test_who_writes_names_the_same_places_as_with_the_old_relations(self) -> None:
         """The same code, once stored as `writes` only and once with the kind of change."""
@@ -168,15 +171,11 @@ class WhatAListMayMissTest(unittest.TestCase):
         commit(self.top / "api", {"src/Orders.java": code})
 
         def places() -> dict[str, set[str]]:
-            lines, found, group = self.run_it(answer, QUESTION)[1].splitlines(), {}, ""
-            for line in lines[lines.index(next(x for x in lines if x.startswith("## 1a."))) + 1:]:
-                if line.startswith("## "):
-                    break
-                if named := re.match(r"  - \*\*.*\(`(\w+)`\)", line):
-                    group = named[1]
-                elif where := re.search(r"Orders\.(?!java)(\w+)", line):
-                    found.setdefault(group, set()).add(where[1])
-            return found
+            packet = json.loads(self.run_it(answer, QUESTION, "--format", "json")[1])
+            return {
+                group["rel"]: {item["id"].split("::Orders.", 1)[1].partition("(")[0] for item in group["items"]}
+                for one in packet["relations"] for group in one["groups"] if group["asked"] and group["items"]
+            }
 
         read = JavaTableReader.read
 

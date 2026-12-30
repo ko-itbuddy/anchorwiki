@@ -59,14 +59,14 @@ ASKED: dict[str, tuple[str, ...]] = {
     "--after": ("--type", "regulation", "--limit", "1", "--after", "reg.이용규칙"),
 }
 ONLY = {query: {"--quick": ("--quick",), "--json": ("", "--type", "regulation", "--json"), "--relations": ("--json", "--relations")},
-        answer: {"--format": ("--format", "json"), "--all-rows": ("--all-rows",), "--relations": ("--format", "json", "--relations")}}
+        answer: {"--format": ("--format", "json"), "--json": ("--json",), "--all-rows": ("--all-rows",), "--relations": ("--format", "json", "--relations")}}
 # These need a pack with decisions and calculated groups.
 # answer.py searches as query.py does (`query_view`), so a few kinds show what it reads besides.
-OF_ANSWER = {"question", "--include-stale", "--where", "--sort", "--format", "--all-rows", "--relations", "--plan"}
+OF_ANSWER = {"question", "--include-stale", "--where", "--sort", "--format", "--json", "--all-rows", "--relations", "--plan"}
 GROUPED = {"--state": ("--state", "valid"), "--in-force": ("--in-force",), "--group": ("--group", "reading"), "--group-of": ("--group-of", A), "--global": ("--global",),
            "--global-words": ("--global", "--global-words", "read"), "--global-sql": ("--global", "--global-sql", "FILE")}
 # Options that ask nothing of the store, or are asked elsewhere in this file or in test_lookups_use_an_index.py.
-ELSEWHERE = {"--help", "--kb", "--sync", "--debug", "--plan", "--validate-file", "--against", "--max-bytes", "--all-warnings", "--place", "--as-files",
+ELSEWHERE = {"--help", "--kb", "--sync", "--offline", "--debug", "--plan", "--validate-file", "--against", "--max-bytes", "--all-warnings", "--place", "--as-files",
              "--in-parts", "--every-passage", "--part", "--of", "--read", "--every-kb"}
 # Who asks > method of the store: the tables read whole.
 READ_WHOLE = {

@@ -275,8 +275,9 @@ class TestSelfUninstallFlow(unittest.TestCase):
                     mock.patch.object(uninstall, "settings_dir", return_value=paths["cfg"]),
                     mock.patch.object(uninstall, "share_dir", return_value=paths["share"]),
                     mock.patch.object(uninstall, "installed_plugins", return_value=plugins),
-                    mock.patch.object(uninstall, "on_path", side_effect=lambda name: f"/bin/{name}"),
-                    mock.patch.object(uninstall, "collect_extras", wraps=uninstall.collect_extras),
+                    mock.patch.object(self_cli, "collect_extras", wraps=lambda **options: uninstall.collect_extras(
+                        **options, resolve=lambda name: f"/bin/{name}"
+                    )),
                     mock.patch("kagkit.adapters.plugin_sync._default_runner", side_effect=fake_run),
                     mock.patch.object(self_cli, "somebody_there", return_value=False),
                     mock.patch.object(self_cli, "somebody_sees", return_value=False),

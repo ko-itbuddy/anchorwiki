@@ -9,6 +9,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 for place in (str(ROOT), str(ROOT / "tests")):
@@ -22,6 +23,7 @@ from folders import remove_tree  # noqa: E402
 from hosted import HOST, hosted_at, use_host  # noqa: E402
 
 from kagkit.adapters.evidence.code_adapter import CodeEvidenceAdapter  # noqa: E402
+from kagkit.adapters.vcs import worktree_snapshot  # noqa: E402
 from kagkit.domain.model import DEFAULT_FORMAT, Anchor, DriftStatus, Locator, Source  # noqa: E402
 from kagkit.domain.row_time import with_merge_attributes  # noqa: E402
 
@@ -214,7 +216,7 @@ class FreshReadTest(GitKBCase):
             self.assertIn("could not be checked", cp.stderr)
         self.assertEqual(list(self.scratch.glob("kag-snapshot-*")), [])
 
-    def test_read_never_writes_record_is_gated_and_manual_is_rejected(self) -> None:
+    def test_read_never_writes_record_is_gated_and_query_rejects_manual(self) -> None:
         self.register()
         sha = git(self.user, "rev-parse", "HEAD")
         commit_push(self.author, {"code/app.py": CODE_V2}, "v2")
@@ -237,7 +239,24 @@ class FreshReadTest(GitKBCase):
         self.ok("sync", "once")
         self.assertNotEqual(before, self.dumps())  # the explicit write re-anchors to the remote state
         self.assertEqual(self.cli("query", "apply_refund", "--sync", "manual").returncode, 2)
-        self.assertEqual(self.cli("answer", "apply_refund", "--sync", "manual").returncode, 2)
+
+    def test_manual_answer_reads_the_fetched_ref_when_origin_is_gone(self) -> None:
+        self.register()
+        guide = self.user / "docs" / "guide.md"
+        guide.write_text(DOC_V2, encoding="utf-8")
+        git(self.user, "commit", "-qam", "not pushed")
+        guide.write_text(DOC_V1.replace("thirty days", "seven days"), encoding="utf-8")
+        git(self.user, "remote", "set-url", "origin", f"{HOST}gone.git")
+        with mock.patch.object(worktree_snapshot, "run_git", wraps=worktree_snapshot.run_git) as run:
+            cp = self.cli("answer", "refund window", "--sync", "manual")
+        self.assertEqual(cp.returncode, 0, cp.stdout + cp.stderr)
+        self.assertIn("thirty days", cp.stdout)
+        self.assertNotIn("fourteen days", cp.stdout)
+        self.assertNotIn("seven days", cp.stdout)
+        commands = {call.args[1][0] for call in run.call_args_list}
+        self.assertTrue(commands)
+        self.assertTrue(commands.isdisjoint({"ls-remote", "fetch", "pull", "clone"}), commands)
+        self.assert_no_leftovers()
 
     def test_unreachable_remote_exits_4_without_touching_the_kb(self) -> None:
         self.register()

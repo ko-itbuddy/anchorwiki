@@ -1011,13 +1011,13 @@ def _refused(kb_dir: Path, questions: Sequence[Question], arrived: str = "") -> 
 @in_step("load")
 def load_kb_context(
     kb_arg: str, *, sources: str = "read", unreached: dict[str, str] | None = None, moving: bool = False,
-    left_out_at_length: bool = False,
+    left_out_at_length: bool = False, offline: bool = False,
 ) -> KBContext:
     """Load the KB. This is the single place where git sources are fetched and snapshotted.
 
     `sources`: "read" reads git/origin sources from their latest remote state;
     "verify" only fetches them (commands that write into the source folder);
-    "skip" is for commands that never open a source.
+    "skip" is for commands that never open a source. With `offline`, origin refs are read without contacting origin.
     With `unreached` a source whose origin fails is put there and the others go on; the caller leaves it out.
     `moving` is for `migrate.py --format` alone: a KB of an older format gets the codec of `_READ_WHILE_MOVED`.
     """
@@ -1047,11 +1047,11 @@ def load_kb_context(
     store = make_kept_store(cfg, kb_dir, codec)
     snapshotter: GitWorktreeSnapshotter | None = None  # none: no source is read
     if sources != "skip":
-        snapshotter = GitWorktreeSnapshotter(_warn, validate_kb=_validate_pulled_kb(cfg, pack, clock))
+        snapshotter = GitWorktreeSnapshotter(_warn, validate_kb=_validate_pulled_kb(cfg, pack, clock), offline=offline)
         _SNAPSHOTTERS.append(snapshotter)
         # Before any row is read: every question below is then about the rows that this command goes on with.
         with step("originals"):
-            pulled = snapshotter.pull_kb_repo(str(kb_dir))
+            pulled = None if offline else snapshotter.pull_kb_repo(str(kb_dir))
         if snapshotter.kb_pulled:
             forget()
             if cfg.cache != "null" and (rows_dir := FolderViewCache(default_cache_dir() / "views", kb_dir, kb_dir).rows_folder()) is not None:

@@ -34,6 +34,27 @@ class WordsOutcome:
     errors: tuple[str, ...] = ()
 
 
+WORD_COLUMNS = ("keyword", "word", "verdict", "reason", "evidence", "confirmed")
+WORD_STATUSES = ("passed", "refuted", "unresolved", "pending")
+
+
+def export_words(rows: Rows, status: str | None) -> list[dict[str, str]]:
+    """Read the saved words with the verdicts that apply to their current content."""
+    verdicts = latest_verdicts(rows)
+    exported = []
+    for term in sorted(rows.table("term"), key=lambda row: (row["concept"], row["term"])):
+        review = verdicts.get(row_key_for_row("term", term), {})
+        verdict = str(review.get("verdict", "pending"))
+        if verdict == "pass":
+            verdict = "passed"
+        if status is None or status == verdict:
+            exported.append(dict(zip(WORD_COLUMNS, (
+                str(term["concept"]), str(term["term"]), verdict, str(review.get("reason", "")),
+                str(term["evidence"]), "true" if term["confidence"] == "confirmed" else "false",
+            ))))
+    return exported
+
+
 def without_words(rows: Rows, pack: Pack) -> list[dict[str, str]]:
     """Rows a search can offer that have no everyday words yet."""
     have = {str(t["concept"]) for t in rows.table("term")}
