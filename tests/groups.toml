@@ -52,6 +52,7 @@ files = [
 [subjects.safety]
 about = "What must never happen: keys and private text that get out, strangers' programs that start, writes past the gate"
 files = [
+    "test_accept_comment_line",
     "test_auto_commit",
     "test_auto_repair",
     "test_closed_files",
@@ -86,6 +87,7 @@ files = [
     "test_quoted_originals",
     "test_redaction",
     "test_security_audit",
+    "test_shell_grammar_guard",
     "test_source_address",
     "test_state_from_git",
     "test_stranger_answer",
@@ -167,6 +169,7 @@ files = [
     "test_uid_format",
     "test_view_after_changes",
     "test_view_cache",
+    "test_view_clone_cache",
     "test_view_reuse",
     "test_writes_in_the_way",
 ]
@@ -272,6 +275,7 @@ files = [
     "test_sync_schedule_windows",
     "test_tag_clone",
     "test_unchecked_is_not_changed",
+    "test_unpushed_evidence_c8",
     "test_unread_sources",
     "test_unstored_docs_notice",
     "test_what_was_not_read_is_told",
@@ -329,6 +333,7 @@ files = [
     "test_styled_templates",
     "test_text_that_is_no_code",
     "test_unity_map",
+    "test_unity_project_adapter",
     "test_unread_libraries",
     "test_untied_connections",
     "test_vue_names",
@@ -342,6 +347,7 @@ files = [
     "test_asked_with_call",
     "test_backend_calls",
     "test_bodies",
+    "test_cli_contract",
     "test_clients_from_elsewhere",
     "test_env_baseurl_requests",
     "test_express_routes",
@@ -363,6 +369,7 @@ files = [
     "test_route_map",
     "test_same_value",
     "test_same_value_in_a_wiki",
+    "test_server_templates_route_map",
     "test_spring_settings",
     "test_spring_sqs",
     "test_steps_of_a_value",
@@ -449,6 +456,7 @@ files = [
     "test_cite_places",
     "test_conditions_by_value",
     "test_confirmed_by",
+    "test_doc_first_ranking",
     "test_doc_search",
     "test_docs_beside_code",
     "test_e2e",
@@ -519,6 +527,7 @@ files = [
 [subjects.wikis]
 about = "Several wikis: links between them, reading another one, the list of a user"
 files = [
+    "test_cross_wiki_and_stem",
     "test_link_leaks",
     "test_link_places",
     "test_link_scan",
@@ -559,6 +568,7 @@ files = [
     "test_review_stands",
     "test_review_what_was_read",
     "test_reviews_stay_valid",
+    "test_stale_directives",
     "test_values_of_relations",
     "test_values_of_relations_in_commands",
 ]
@@ -628,6 +638,7 @@ files = [
     "test_ready_for_pr",
     "test_release_notes",
     "test_runs_on_windows",
+    "test_rust_accel_parity",
     "test_standard_library",
     "test_verify",
     "test_workflows",
