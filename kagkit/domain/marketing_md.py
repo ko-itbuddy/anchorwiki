@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import re
 import urllib.parse
 from dataclasses import dataclass
 from typing import Any, Iterator
@@ -12,39 +11,168 @@ from kagkit.domain.design_unit import normalize_keywords
 from kagkit.domain.signs import is_word
 from kagkit.domain.tool_output import object_of
 
-_PRIVATE = re.compile(
-    r"[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}|(?<!\w)\+\d[\d .()-]{7,}\d|"
-    r"(?<!\d)\d{2,3}[- .]\d{3,4}[- .]\d{4}(?!\d)",
-    re.IGNORECASE,
-)
 _PERSON = frozenset({
     "email", "emailaddress", "phone", "phonenumber", "userid", "deviceid", "externalid",
     "customerid", "brazeid", "amplitudeid", "firstname", "lastname", "fullname", "address", "ipaddress",
 })
 _MESSAGE_FIELDS = ("name", "channel", "subject", "title", "body", "text", "message", "html", "preheader", "template")
-_ASSIGNMENT = re.compile(
-    r"""(?<![\w.-])([a-zA-Z][\w.-]*(?: [a-zA-Z]+ [a-zA-Z]+| [a-zA-Z]+|))["']?\s*[:=]"""
-)
-_PLACEHOLDER = re.compile(r"\{\{\s*(?:\$\{[\w.-]+\}|[\w.-]+)\s*\}\}")
+_ALLOWED_TEMPLATE_KEYS = frozenset({
+    *_MESSAGE_FIELDS, "alert", "subtitle", "header", "footer", "cta", "button_text",
+    "greeting", "copy", "description", "label",
+})
+_MAX_TEMPLATE_BYTES = 65_536
+_MAX_TEMPLATE_DEPTH = 16
+_MAX_JSON_UNWRAPS = 4
+_MAX_TEMPLATE_NODES = 512
+_ASCII_ALNUM = frozenset("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789")
+_TOKEN = _ASCII_ALNUM | frozenset("_.-")
+_EMAIL_LOCAL = _TOKEN | {"+"}
+_EMAIL_DOMAIN = _ASCII_ALNUM | frozenset(".-")
+_ASSIGNMENT_END = frozenset(",;}]\n\r")
 
 
-def _placeholder_assignment(value: str) -> bool:
-    value = value.lstrip()
-    if value.startswith(('"', "'")):
-        head, quote, _ = value[1:].partition(value[0])
-        return bool(quote and _PLACEHOLDER.fullmatch(head.strip()))
-    match = _PLACEHOLDER.match(value)
-    return match is not None and value[match.end():].lstrip(" \t")[:1] in ("", ",", ";", "}", "]", "\n", "\r")
+def _skip(text: str, start: int, chars: str | frozenset[str]) -> int:
+    while start < len(text) and text[start] in chars:
+        start += 1
+    return start
+
+
+def _placeholder_end(text: str, start: int) -> int:
+    if not text.startswith("{{", start):
+        return -1
+    pos = start + 2
+    while pos < len(text) and text[pos].isspace():
+        pos += 1
+    wrapped = text.startswith("${", pos)
+    if wrapped:
+        pos += 2
+    end = _skip(text, pos, _TOKEN)
+    if end == pos or (wrapped and not text.startswith("}", end)):
+        return -1
+    pos = end + int(wrapped)
+    while pos < len(text) and text[pos].isspace():
+        pos += 1
+    return pos + 2 if text.startswith("}}", pos) else -1
+
+
+def _is_placeholder(text: str) -> bool:
+    return _placeholder_end(text, 0) == len(text)
+
+
+def _has_placeholder(text: str) -> bool:
+    start = text.find("{{")
+    while start != -1:
+        if _placeholder_end(text, start) != -1:
+            return True
+        start = text.find("{{", start + 1)
+    return False
+
+
+def _has_email(text: str) -> bool:
+    at = text.find("@")
+    while at != -1:
+        left = at
+        while left > max(0, at - 64) and text[left - 1] in _EMAIL_LOCAL:
+            left -= 1
+        if left < at:
+            end = at + 1
+            limit = min(len(text), end + 255)
+            while end < limit and text[end] in _EMAIL_DOMAIN:
+                end += 1
+            domain = text[at + 1:end]
+            # A sentence-ending period is outside the address.
+            if domain.endswith(".") and not domain.endswith(".."):
+                domain = domain[:-1]
+            host, dot, suffix = domain.rpartition(".")
+            if dot and host and not host.startswith(".") and ".." not in domain and len(suffix) >= 2 and suffix.isalpha():
+                return True
+        at = text.find("@", at + 1)
+    return False
+
+
+def _international_phone(text: str, start: int) -> bool:
+    if start and (text[start - 1].isalnum() or text[start - 1] == "_"):
+        return False
+    if start + 1 == len(text) or not text[start + 1].isdecimal():
+        return False
+    count = 0
+    for char in text[start + 1:start + 21]:
+        if char.isdecimal():
+            count += 1
+            if count >= 8:
+                return True
+        elif char not in " .()-":
+            break
+    return False
+
+
+def _local_phone(text: str, start: int) -> bool:
+    pos = start
+    for shortest, longest in ((2, 3), (3, 4), (4, 4)):
+        end = pos
+        while end < min(len(text), pos + longest) and text[end].isdecimal():
+            end += 1
+        if end - pos < shortest:
+            return False
+        if shortest == 4:
+            return end == len(text) or not text[end].isdecimal()
+        if end == len(text) or text[end] not in "- .":
+            return False
+        pos = end + 1
+    return False
+
+
+def _has_phone(text: str) -> bool:
+    after_digit = False
+    for index, char in enumerate(text):
+        digit = char.isdecimal()
+        if (char == "+" and _international_phone(text, index)
+                or digit and not after_digit and _local_phone(text, index)):
+            return True
+        after_digit = digit
+    return False
+
+
+def _placeholder_assignment(text: str, start: int) -> bool:
+    pos = _skip(text, start, " \t")
+    if pos < len(text) and text[pos] in ('"', "'"):
+        end = text.find(text[pos], pos + 1)
+        return end != -1 and _is_placeholder(text[pos + 1:end].strip())
+    end = _placeholder_end(text, pos)
+    if end == -1:
+        return False
+    end = _skip(text, end, " \t")
+    return end == len(text) or text[end] in _ASSIGNMENT_END
+
+
+def _has_private_assignment(text: str) -> bool:
+    if ":" not in text and "=" not in text:
+        return False
+    pos = 0
+    starts: list[int] = []
+    while pos < len(text):
+        if text[pos] not in _TOKEN:
+            starts.clear()
+            pos += 1
+            continue
+        starts = [*starts[-2:], pos]
+        end = _skip(text, pos, _TOKEN)
+        after_quote = end + int(end < len(text) and text[end] in ('"', "'"))
+        marker = _skip(text, after_quote, " \t")
+        if marker < len(text) and text[marker] in ":=" and _private_name(text[starts[0]:end]):
+            if not _placeholder_assignment(text, marker + 1):
+                return True
+        if end == marker or after_quote != end or "\t" in text[end:marker]:
+            starts.clear()
+        pos = marker
+    return False
 
 
 def safe_text(value: Any) -> str:
     if not isinstance(value, str):
         return ""
-    if _PRIVATE.search(value):
+    if not value.isalpha() and (_has_email(value) or _has_phone(value) or _has_private_assignment(value)):
         raise ValueError("marketing documentation appears to contain customer information")
-    for assignment in _ASSIGNMENT.finditer(value):
-        if _private_name(assignment[1]) and not _placeholder_assignment(value[assignment.end():]):
-            raise ValueError("marketing documentation appears to contain customer information")
     return value.strip()
 
 
@@ -90,9 +218,18 @@ def _name(value: Any) -> str:
 
 
 def _private_name(name: str) -> bool:
-    parts = re.findall(r"[a-z0-9]+", name.casefold())
-    return any("".join(parts[index:end]) in _PERSON
-               for index in range(len(parts)) for end in range(index + 1, min(index + 4, len(parts) + 1)))
+    pos = 0
+    words: list[str] = []
+    while pos < len(name):
+        if name[pos] not in _ASCII_ALNUM:
+            pos += 1
+            continue
+        end = _skip(name, pos, _ASCII_ALNUM)
+        words = [*words[-2:], name[pos:end].lower()]
+        if any("".join(words[index:]) in _PERSON for index in range(len(words))):
+            return True
+        pos = end
+    return False
 
 
 def _properties(value: Any) -> Iterator[str]:
@@ -143,25 +280,89 @@ def _amplitude(data: dict[str, Any]) -> MarketingDocument:
                              events=tuple(sorted(set(filter(None, events)))))
 
 
-def _screen_template(value: Any) -> Any:
-    if isinstance(value, dict):
-        return {safe_text(key): _screen_template(child) for key, child in value.items()
-                if not _private_name(key) or (isinstance(child, str) and _PLACEHOLDER.fullmatch(child.strip()))}
-    if isinstance(value, list):
-        return [_screen_template(child) for child in value]
-    if isinstance(value, str):
-        return _template_text(value)
+def _unwrap_json_str(value: Any) -> Any:
+    unwraps = 0
+    while isinstance(value, str):
+        start = value.lstrip()
+        if not (start.startswith(("{", "[")) or (start.startswith('"') and value.rstrip().endswith('"'))):
+            break
+        if len(value.encode("utf-8")) > _MAX_TEMPLATE_BYTES:
+            raise ValueError("Braze template exceeds size limit")
+        if unwraps >= _MAX_JSON_UNWRAPS:
+            raise ValueError("Braze template exceeds encoding depth")
+        try:
+            decoded = json.loads(value)
+        except RecursionError:
+            raise ValueError("Braze template exceeds nesting limit") from None
+        except ValueError:
+            break
+        if not isinstance(decoded, str):
+            return decoded
+        value = decoded
+        unwraps += 1
     return value
 
 
+def _contains_placeholder(value: Any) -> bool:
+    pending = [value]
+    while pending:
+        child = pending.pop()
+        if isinstance(child, dict):
+            pending.extend(child.values())
+        elif isinstance(child, list):
+            pending.extend(child)
+        elif _has_placeholder(child):
+            return True
+    return False
+
+
+def _keep_template_text(key: str | None, text: str) -> bool:
+    if key is None:
+        return _has_placeholder(text)
+    if _private_name(key):
+        return _is_placeholder(text.strip())
+    return key.casefold() in _ALLOWED_TEMPLATE_KEYS or _has_placeholder(text)
+
+
+def _screen_template(value: dict[str, Any] | list[Any]) -> Any:
+    result: list[Any] = []
+    # Revisit a container after its children so empty or private branches can be dropped.
+    pending: list[tuple[Any, str | None, Any, int, bool]] = [(result, None, value, 0, False)]
+    nodes = 1
+    while pending:
+        parent, key, child, depth, finished = pending.pop()
+        if depth > _MAX_TEMPLATE_DEPTH:
+            raise ValueError("Braze template exceeds nesting limit")
+        if not finished:
+            child = _unwrap_json_str(child)
+            if isinstance(child, (dict, list)):
+                nodes += len(child)
+                if nodes > _MAX_TEMPLATE_NODES:
+                    raise ValueError("Braze template exceeds node limit")
+                filtered: dict[str, Any] | list[Any] = {} if isinstance(child, dict) else []
+                pending.append((parent, key, filtered, depth, True))
+                entries = reversed(child.items()) if isinstance(child, dict) else ((None, item) for item in reversed(child))
+                pending.extend((filtered, name, item, depth + 1, False) for name, item in entries)
+                continue
+            if not isinstance(child, str) or not _keep_template_text(key, child):
+                continue
+            child = safe_text(child)
+        elif key is not None and _private_name(key) and not _contains_placeholder(child):
+            continue
+        if child:
+            if key is None:
+                parent.append(child)
+            else:
+                parent[safe_text(key)] = child
+    return result[0] if result else None
+
+
 def _template_text(value: Any) -> str:
-    if isinstance(value, str) and value.lstrip().startswith(("{", "[")):
-        try:
-            decoded = json.loads(value)
-        except ValueError:
-            return safe_text(value)
-        return json.dumps(_screen_template(decoded), ensure_ascii=False)
-    return safe_text(value)
+    decoded = _unwrap_json_str(value)
+    if isinstance(decoded, (dict, list)):
+        filtered = _screen_template(decoded)
+        return json.dumps(filtered, ensure_ascii=False) if filtered else ""
+    return safe_text(decoded)
 
 
 def _messages(data: dict[str, Any]) -> Iterator[str]:
@@ -177,9 +378,6 @@ def _messages(data: dict[str, Any]) -> Iterator[str]:
                 alert = message.get("alert")
                 if text := _template_text(alert):
                     yield f"- alert: {text}"
-                for field in ("title", "subtitle", "body"):
-                    if text := _template_text(object_of(alert).get(field)):
-                        yield f"- alert {field}: {text}"
 
 
 def _braze(data: dict[str, Any]) -> MarketingDocument:

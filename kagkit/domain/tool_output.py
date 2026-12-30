@@ -3,12 +3,10 @@
 from __future__ import annotations
 
 import json
-import re
 from typing import Any
 
 IMPORT_KINDS = ("figma", "jira", "confluence", "amplitude", "braze")
 MAX_TOOL_BYTES = 20_000_000
-_CUT = re.compile(r"\[\s*(?:truncated|cut off)\s*\]|\boutput (?:was )?truncated\b", re.IGNORECASE)
 _FLAGS = {"truncated", "istruncated", "outputtruncated", "cutoff"}
 
 
@@ -34,11 +32,55 @@ def _load(text: str) -> Any:
         raise ValueError("tool output is malformed JSON") from None
 
 
+def _word_char(char: str) -> bool:
+    return char.isalnum() or char == "_"
+
+
+def _cut(text: str) -> bool:
+    if "\x00" in text:
+        return True
+    folded = text.casefold()
+    start = folded.find("[")
+    while start != -1:
+        end = folded.find("]", start + 1, start + 33)
+        if end != -1 and " ".join(folded[start + 1:end].split()) in ("truncated", "cut off"):
+            return True
+        start = folded.find("[", start + 1)
+    start = folded.find("output ")
+    while start != -1:
+        if start == 0 or not _word_char(folded[start - 1]):
+            for phrase in ("output truncated", "output was truncated"):
+                end = start + len(phrase)
+                if folded.startswith(phrase, start) and (end == len(folded) or not _word_char(folded[end])):
+                    return True
+        start = folded.find("output ", start + 1)
+    return False
+
+
+def _incomplete_offset(node: dict[str, Any]) -> bool:
+    start = node.get("startAt", node.get("offset", 0))
+    if not isinstance(start, int) or isinstance(start, bool) or start != 0:
+        return True
+    total = node.get("total")
+    if not isinstance(total, int) or isinstance(total, bool) or total <= 0:
+        return False
+    count = next((len(node[key]) for key in ("issues", "values", "comments", "worklogs", "histories", "results", "items")
+                  if isinstance(node.get(key), list)), None)
+    if count is None:
+        count = next((node[key] for key in ("maxResults", "limit", "size")
+                      if isinstance(node.get(key), int) and not isinstance(node[key], bool)), None)
+    if count is None:
+        return any(key in node for key in ("startAt", "maxResults", "offset", "limit", "size"))
+    return count < total
+
+
 def _guard(value: Any, *, complete: bool = True) -> None:
     pending = [value]
     while pending:
         node = pending.pop()
         if isinstance(node, dict):
+            if complete and _incomplete_offset(node):
+                raise ValueError("the tool output is incomplete")
             for key, child in node.items():
                 name = key.casefold().replace("_", "").replace("-", "")
                 if name == "iserror" and child is True:
@@ -51,7 +93,7 @@ def _guard(value: Any, *, complete: bool = True) -> None:
             pending.extend(node.values())
         elif isinstance(node, list):
             pending.extend(node)
-        elif isinstance(node, str) and (_CUT.search(node) or "\x00" in node):
+        elif isinstance(node, str) and _cut(node):
             raise ValueError("the tool output is truncated or contains a NUL character")
 
 

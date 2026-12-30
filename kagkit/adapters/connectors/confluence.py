@@ -26,13 +26,31 @@ from kagkit.domain.source_date import moment_of
 from kagkit.domain.unit_links import UnitLink, page_at
 
 
+def _more_labels(page: dict[str, Any], batch: dict[str, Any]) -> bool:
+    if (any(page.get(key) is True for key in ("hasMore", "has_more", "incomplete", "partial"))
+            or any(page.get(key) is False for key in ("isLast", "is_last"))):
+        return True
+    total = page.get("total", page.get("totalSize"))
+    if not isinstance(total, int) or isinstance(total, bool) or total <= 0:
+        return False
+    start = page.get("start", page.get("startAt", 0))
+    if not isinstance(start, int) or isinstance(start, bool):
+        start = 0
+    count = page.get("size")
+    if not isinstance(count, int) or isinstance(count, bool):
+        items = page.get("results", page.get("items", batch.get("results", batch.get("items"))))
+        count = len(items) if isinstance(items, list) else None
+    return start > 0 or (count is not None and start + count < total)
+
+
 def _next_cursor(batch: dict[str, Any]) -> tuple[str, bool]:
-    pagination = object_of(batch.get("pagination"))
-    next_url = str(object_of(batch.get("_links")).get("next") or "")
+    pages = (batch, *(object_of(batch.get(key)) for key in ("pagination", "meta", "page")))
+    links = object_of(batch.get("_links"))
+    next_url = str(links.get("next") or "")
     next_query = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(next_url).query))
-    cursor = str(batch.get("nextCursor") or batch.get("next_cursor") or pagination.get("next_cursor")
-                 or pagination.get("nextCursor") or next_query.get("cursor") or "")
-    return cursor, bool(cursor or next_url or pagination.get("has_more"))
+    cursor = next((str(page[key]) for page in pages for key in ("nextCursor", "next_cursor") if page.get(key)),
+                  next_query.get("cursor", ""))
+    return cursor, bool(cursor or next_url or any(_more_labels(page, batch) for page in pages))
 
 
 def _parent(page: dict[str, Any]) -> UnitLink | None:

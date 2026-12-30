@@ -145,6 +145,26 @@ class TestRead(Case):
         self.assertEqual(spec.keywords, ("first",))
         self.assertTrue(any("라벨" in notice for notice in reader.left_out), reader.left_out)
 
+    def test_confluence_warns_when_label_pagination_has_no_next_link(self) -> None:
+        self.login()
+        warning = "MCP에서 Confluence 라벨 전체를 가져오지 못했습니다"
+        for flags in ({"hasMore": True}, {"meta": {"isLast": False}}, {"page": {"size": 1, "total": 2}},
+                      {"pagination": {"totalSize": 2}}):
+            with self.subTest(flags=flags):
+                page = self._page_with_labels("")
+                page["metadata"]["labels"].update(flags)
+                self.replies([{"id": "the-cloud", "url": SITE}], page)
+                reader = self.reader("confluence")
+                out = io.StringIO()
+                with (patch("scripts.connect._reader", return_value=reader),
+                      patch("scripts._wiring.kb_or_exit", return_value=self.folder),
+                      patch("scripts.connect.load_kb_context"),
+                      patch("scripts.connect.resolve_source_dir", return_value=str(self.folder)),
+                      redirect_stderr(out), redirect_stdout(io.StringIO())):
+                    self.assertEqual(main(["confluence", "sync", PAGE, "--source", "manual"]), 0)
+                self.assertEqual(reader.left_out, (warning,))
+                self.assertIn(f"WARN connect confluence not taken: {warning}", out.getvalue())
+
     def test_invalid_state_and_disallowed_tools_send_no_reader_request(self) -> None:
         with self.assertRaisesRegex(SignInFailed, "does not belong to this sign-in"):
             self.sign_in(lambda address: self.fake.allow(address, state="wrong")).login()

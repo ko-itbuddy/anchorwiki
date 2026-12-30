@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import hashlib
 import json
-import re
+import shutil
 import urllib.parse
 from collections.abc import Callable, Iterable
 from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Any
 
 from kagkit.adapters.connectors._unit import refuse
@@ -95,19 +96,24 @@ def _same_revision(previous: DesignUnitSpec, spec: DesignUnitSpec) -> bool:
     return previous.version == spec.version
 
 
-def _existing_revision(path: Path, spec: DesignUnitSpec) -> Path | None:
-    if path.is_file() and _same_revision(parse_unit_markdown(path.read_text(encoding="utf-8")), spec):
-        return path
+def _target_unit_path(path: Path, spec: DesignUnitSpec) -> tuple[Path, DesignUnitSpec] | None:
+    if not is_link(path) and path.is_file():
+        previous = parse_unit_markdown(path.read_text(encoding="utf-8"))
+        if previous.connector == spec.connector and (
+            spec.connector != "figma" or (previous.file_key, previous.node_id) == (spec.file_key, spec.node_id)
+        ):
+            return path, previous
     if spec.connector == "figma":
         for legacy in sorted(path.parent.glob("*.unit.md")):
             if legacy != path and not is_link(legacy) and legacy.is_file():
                 try:
-                    with legacy.open(encoding="utf-8") as handle:
-                        header, _, _ = handle.read(8192).partition("\n\n")
+                    with legacy.open("rb") as handle:
+                        header = handle.read(8192).replace(b"\r\n", b"\n").partition(b"\n\n")[0]
+                    previous = parse_unit_markdown(header.decode("utf-8"))
                 except (OSError, UnicodeError):
                     continue
-                if _same_revision(parse_unit_markdown(header), spec):
-                    return legacy
+                if (previous.connector, previous.file_key, previous.node_id) == ("figma", spec.file_key, spec.node_id):
+                    return legacy, previous
     return None
 
 
@@ -115,7 +121,14 @@ def _render(spec: DesignUnitSpec, raw: str, received: str) -> str:
     header, _, body = render_unit_markdown(spec).partition("\n\n")
     if not raw:
         return f"{header.rstrip()}\nretrieved_at: {received}\n\n{body}"
-    longest = max((len(run.group()) for run in re.finditer(r"`+", raw)), default=0)
+    longest = run = 0
+    for char in raw:
+        if char == "`":
+            run += 1
+            if run > longest:
+                longest = run
+        else:
+            run = 0
     fence = "`" * max(3, longest + 1)
     end = "" if raw.endswith("\n") else "\n"
     return f"{header.rstrip()}\nretrieved_at: {received}\nraw_bytes: {len(raw.encode())}\n\n{fence}\n{raw}{end}{fence}\n"
@@ -147,6 +160,15 @@ def import_tool(
         digest = hashlib.sha256(data).hexdigest()
     spec = replace(spec, connector=kind, reader="tool-import-1", title=" ".join(spec.title.split()),
                    origin_url=spec.origin_url or origin_url, version=" ".join(spec.version.split()) or digest)
+    base = Path(source_dir)
+    canonical = base / f"{spec.unit_id}.unit.md"
+    path = canonical
+    refuse_link_out(base, path)
+    existing = _target_unit_path(path, spec)
+    if existing is not None:
+        path, _ = existing
+        refuse_link_out(base, path)
+        spec = replace(spec, unit_id=path.name.removesuffix(".unit.md"))
     received = datetime.fromtimestamp(file.stat().st_mtime, timezone.utc).isoformat(timespec="seconds")
     text = _render(spec, raw, received)
     refuse(source_name, spec.unit_id, text)
@@ -154,11 +176,17 @@ def import_tool(
         refuse(source_name, spec.unit_id, json.dumps(payload, ensure_ascii=False))
     if tells_of_others and (refusal := tells_of_others(source_name, spec.unit_id, (text,))):
         raise RefusedContent(refusal)
-    base, name = Path(source_dir), f"{spec.unit_id}.unit.md"
-    path = base / name
-    refuse_link_out(base, path)
     result = {"unit_id": spec.unit_id, "version": spec.version, "origin_url": spec.origin_url}
-    if (previous := _existing_revision(path, spec)) is not None:
-        return {**result, "unit_id": previous.name.removesuffix(".unit.md"), "status": "unchanged", "writes": 0}
-    write_unit(base, name, text)
+    if existing is not None and _same_revision(existing[1], spec):
+        return {**result, "status": "unchanged", "writes": 0}
+    if path == canonical:
+        write_unit(base, path.name, text)
+    else:
+        # Stage on the same filesystem so a failed write leaves the legacy revision intact.
+        with TemporaryDirectory(dir=base) as staging:
+            staged = Path(staging) / path.name
+            write_unit(staged.parent, staged.name, text)
+            refuse_link_out(base, path)
+            shutil.copymode(path, staged)
+            staged.replace(path)
     return {**result, "status": "written", "writes": 1}

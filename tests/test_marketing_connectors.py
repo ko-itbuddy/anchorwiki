@@ -1,17 +1,20 @@
 """GET-only HTTP and privacy checks for marketing metadata."""
 
 import json
+import subprocess
+import sys
 import tempfile
 import threading
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
+from unittest.mock import patch
 
 from kagkit.adapters.connectors.amplitude import AmplitudeConnector
 from kagkit.adapters.connectors.braze import BrazeConnector
 from kagkit.adapters.connectors.tool_import import import_tool
-from kagkit.domain.marketing_md import event_code_links, marketing_document
+from kagkit.domain.marketing_md import event_code_links, marketing_document, safe_text
 
 EVENT = "가입 완료"
 CHART = "https://app.amplitude.com/analytics/demo/chart/cart"
@@ -55,10 +58,54 @@ class TestMarketing(unittest.TestCase):
                 thread.join()
 
     def test_braze_webhook_json_keeps_only_reusable_customer_fields(self) -> None:
-        body = json.dumps({"nested": [{"customer_id": "synthetic-001", "user_id": "{{${user_id}}}"}]})
-        text, _ = self._braze_unit({"messages": {"webhook": {"body": body}}})
-        self.assertNotIn("synthetic-001", text)
-        self.assertIn("{{${user_id}}}", text)
+        template = {"nested": [{"customer_id": "synthetic-001", "user_id": "{{${user_id}}}",
+                                "braze_id": "synthetic-002", "amplitude_id": "synthetic-003",
+                                "counts": [987654], "greeting": "Hi {{${first_name}}}",
+                                "unknown": "discard-me", "items": ["discard-me", True, None]}]}
+        encoded = json.dumps(template)
+        for body in (template, encoded, json.dumps(encoded), json.dumps(json.dumps(encoded)),
+                     json.dumps({"nested": json.dumps(encoded)})):
+            with self.subTest(body=body):
+                text, _ = self._braze_unit({"messages": {"webhook": {"body": body}}})
+                for excluded in ("customer_id", "braze_id", "amplitude_id", "987654", "counts",
+                                 "synthetic-", "discard-me", "unknown", "items"):
+                    self.assertNotIn(excluded, text)
+                self.assertIn("{{${user_id}}}", text)
+                self.assertIn("Hi {{${first_name}}}", text)
+
+    def test_braze_rejects_deep_body_before_writing(self) -> None:
+        body = "[" * 1100 + "0" + "]" * 1100
+        with patch("kagkit.adapters.connectors._unit.write_unit") as write:
+            with self.assertRaisesRegex(ValueError, "nesting limit"):
+                self._braze_unit({"messages": {"webhook": {"body": body}}})
+            write.assert_not_called()
+
+    def test_braze_template_limits_apply_before_writing(self) -> None:
+        encoded = '{"body": "Welcome"}'
+        for _ in range(4):
+            encoded = json.dumps(encoded)
+        for body, limit in (("[" * 17 + "0" + "]" * 17, "nesting"),
+                            ("[" + " " * 65_536 + "]", "size"),
+                            (encoded, "encoding depth"), ([0] * 512, "node")):
+            with self.subTest(limit=limit), patch("kagkit.adapters.connectors._unit.write_unit") as write:
+                with self.assertRaisesRegex(ValueError, f"exceeds {limit}"):
+                    self._braze_unit({"messages": {"webhook": {"body": body}}})
+                write.assert_not_called()
+
+    def test_safe_text_scans_long_input_in_linear_time(self) -> None:
+        code = """
+from time import perf_counter
+from kagkit.domain.marketing_md import safe_text
+
+for text in ('A reusable message for the campaign. ' * 30, 'a' * 1_048_576):
+    start = perf_counter()
+    assert safe_text(text) == text.strip()
+    elapsed = perf_counter() - start
+    print(f'{elapsed:.6f}', flush=True)
+    assert elapsed < 0.5, elapsed
+"""
+        run = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=2)
+        self.assertEqual(run.returncode, 0, run.stderr)
 
     def test_braze_conversion_behavior_and_push_alert(self) -> None:
         text, keywords = self._braze_unit({
@@ -72,7 +119,8 @@ class TestMarketing(unittest.TestCase):
         self.assertIn(EVENT, keywords)
 
     def test_amplitude_sync_writes_links_for_documented_events(self) -> None:
-        url = "https://github.com/example/shop/blob/main"
+        sha = "a1b2c3d4" * 5
+        url = f"https://github.com/example/shop/blob/{sha}"
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             (root / "events.py").write_text(f'track("{EVENT} 전")\ntrack("{EVENT}")\n', encoding="utf-8")
@@ -80,7 +128,14 @@ class TestMarketing(unittest.TestCase):
                                         code_sources=[(root, url)])
             spec = reader.sync_unit(reader.parse_target(CHART), source_name="manual", source_dir=tmp)
             saved = (root / f"{spec.unit_id}.unit.md").read_text()
-            self.assertIn(f"{url}/events.py#L2", saved)
+            link = f"{url}/events.py#L2"
+            self.assertIn(f"<{link}>", saved)
+            try:
+                from markdown_it import MarkdownIt
+            except ImportError:
+                pass
+            else:
+                self.assertEqual(MarkdownIt().render(saved).count(f'<a href="{link}">'), 1)
             self.assertIn(EVENT, spec.keywords)
 
     def test_live_adapters_only_get_and_store_documentation(self) -> None:
@@ -153,3 +208,12 @@ class TestMarketing(unittest.TestCase):
     def test_free_text_customer_information_is_refused(self) -> None:
         with self.assertRaisesRegex(ValueError, "customer information"):
             marketing_document("braze", {"name": "Campaign", "messages": [{"body": "Contact nobody@example.org"}]})
+
+    def test_private_assignments_require_a_complete_placeholder(self) -> None:
+        for value in ('user id = "customer-value"', '{"customer_id": "customer-value"',
+                      "braze-id: {{ user_id }} customer-value", "Call +1 (212) 555-0123 or 212-555-0123",
+                      "Contact nobody@example.org."):
+            with self.subTest(value=value), self.assertRaisesRegex(ValueError, "customer information"):
+                safe_text(value)
+        for value in ('user id = "{{ user_id }}"', "braze-id: {{ ${user_id} }};", "Preview output truncatedness"):
+            self.assertEqual(safe_text(value), value)

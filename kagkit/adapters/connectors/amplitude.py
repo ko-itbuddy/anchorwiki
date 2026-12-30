@@ -73,7 +73,7 @@ def linked_event_body(doc: MarketingDocument, sources: CodeSources) -> str:
             links.update(matches)
             if len(links) >= _CODE_LINKS:
                 break
-    return "\n".join([doc.body, *(f"- 이벤트 코드: {link}" for link in sorted(links)[:_CODE_LINKS])])
+    return "\n".join([doc.body, *(f"- 이벤트 코드: <{link}>" for link in sorted(links)[:_CODE_LINKS])])
 
 
 class MarketingConnector:
