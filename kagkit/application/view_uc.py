@@ -202,7 +202,8 @@ def refresh_stamp(
     sources = own_sources(_stored(codec, dump_dir, "source"))
     # A folder that is away cannot be looked at again, and must not end a question about the others.
     away = folders_away(fs, sources, kb_dir, lambda table: _stored(codec, dump_dir, table))
-    document_pack: Pack | None = getattr(codec, "document_pack", None)
+    raw_pack = getattr(codec, "document_pack", None)
+    document_pack = raw_pack if isinstance(raw_pack, Pack) else None
     if mode == "manual" and document_pack is not None:
         # These readers inspect the folder or the snapshot already on disk.
         documents = local_documents(sources, document_pack)
@@ -384,7 +385,8 @@ def _restore_documents(
         fs, pack, vcs_by_kind, evidence_adapters, rows, kb_dir=kb_dir, source_filter=documents,
         only_if_changed=True, document_cache=getattr(codec, "document_cache", None),
     )
-    indexed: set[str] = getattr(codec, "indexed_local_documents")(rows)
+    indexed_fn = getattr(codec, "indexed_local_documents", None)
+    indexed: set[str] = indexed_fn(rows) if callable(indexed_fn) else set()
     unread = (outcome.away.keys() | {name for name, _ in outcome.unread}) - indexed
     errors = list(outcome.errors)
     if unread:
@@ -430,7 +432,7 @@ def open_view(    fs: WorkspaceFS,
     """
 
     personal = personal_rules(fs, kb_dir)
-    restore_documents = getattr(codec, "document_pack", None) is not None
+    restore_documents = isinstance(getattr(codec, "document_pack", None), Pack)
     view_key = partial(_view_key, latest_sources, peers, include_refuted, personal, restore_documents)
     if cache is not None:
         kept = _restore_view(cache, view_key, codec, dump_dir, pack, kb_dir, fs, evidence_adapters)
@@ -447,7 +449,7 @@ def open_view(    fs: WorkspaceFS,
     count("passages", len(dump.rows.table("chunk")))
     fingerprint = compute_fingerprint(pack.raw_fingerprint, dump.fingerprint)
     sources = {str(s["name"]): resolve_source(s, kb_dir, fs) for s in own_sources(dump.rows.table("source"))}
-    documents = local_documents(dump.rows.table("source"), pack) if restore_documents else {}
+    documents = local_documents(own_sources(dump.rows.table("source")), pack) if restore_documents else {}
     # Links are looked at when an answer shows them: a teammate without the other KB gets the same view.
     shown = peers.compared(dump.rows) if peers else Readable(dump.rows)
     links, passed = view_links(shown.rows)

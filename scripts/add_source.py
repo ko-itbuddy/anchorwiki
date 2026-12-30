@@ -213,11 +213,11 @@ def _add_what_is_kept(ctx: KBContext, args: argparse.Namespace, settings: dict[s
     Returns why the address is not kept, or "".
     """
     why, before = "", json.loads(known.get("settings_json") or "{}")
+    before = before if isinstance(before, dict) else {}  # an older version took any JSON
     if args.titles_only:
         settings["mode"] = TITLES_MODE
     elif before.get("mode") == TITLES_MODE:
         settings.setdefault("mode", TITLES_MODE)
-    before = before if isinstance(before, dict) else {}  # an older version took any JSON
     if ctx.pack.evidence_kinds[args.kind].adapter in READ_FROM_A_FOLDER:
         address, top = repository_of(folder)
         place, why = place_to_keep(ctx.cfg.identity, address, top, repository_in(known), None)
@@ -290,7 +290,6 @@ def _say_registered(
             print(one_line(note))
 
 
-@closes_snapshots("add_source")
 def _valid_end(value: str) -> bool:
     try:
         date.fromisoformat(value)
@@ -305,6 +304,7 @@ def _valid_mode(ctx: KBContext, args: argparse.Namespace, settings: Any) -> bool
     return not titles or isinstance(settings, dict) and ctx.pack.adapter_of(args.kind) == "doc"
 
 
+@closes_snapshots("add_source")
 def main(argv: list[str] | None = None) -> int:
     parser = _parser()
     args = parser.parse_args(argv)
