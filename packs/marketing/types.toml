@@ -1,0 +1,50 @@
+[types.campaign]
+label_ko = "캠페인"
+category = "doc"
+fields = { status = "text?", goal = "text?", channel = "text?" }
+readable = ["status", "goal", "channel"]
+
+[types.spec_rule]
+label_ko = "명세 규칙"
+category = "doc"
+fields = {}
+
+[types.audience]
+label_ko = "대상 고객"
+category = "doc"
+fields = { criteria = "text?" }
+readable = ["criteria"]
+
+[types.analytics_event]
+label_ko = "분석 이벤트"
+category = "doc"
+fields = { description = "text?", properties = "text?", chart_url = "text?", sender_symbol = "text?" }
+readable = ["description", "properties", "chart_url", "sender_symbol"]
+
+[types.message_template]
+label_ko = "메시지 서식"
+category = "doc"
+fields = { channel = "text?", status = "text?" }
+readable = ["channel", "status"]
+
+[types.metric]
+label_ko = "지표"
+category = "doc"
+fields = { definition = "text?", chart_url = "text?" }
+readable = ["definition", "chart_url"]
+
+[rels.emits_event]
+label_ko = "보내는 이벤트"
+src = ["module", "class", "function", "procedure", "trigger"]
+dst = ["campaign", "audience", "analytics_event", "message_template", "metric"]
+
+[rels.uses_event]
+label_ko = "이벤트를 쓰는 캠페인"
+src = ["campaign"]
+dst = ["analytics_event"]
+purpose = "data"
+means = "the campaign uses the event"
+asked = { ko = ["쓰는 캠페인", "사용하는 캠페인"], en = ["campaign uses"] }
+way = "one"
+at_src = { ko = "쓰는 이벤트", en = "uses event" }
+at_dst = { ko = "쓰는 캠페인", en = "used by campaign" }

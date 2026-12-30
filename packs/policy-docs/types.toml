@@ -41,3 +41,21 @@ dst = ["penalty"]
 label_ko = "개정"
 src = ["regulation"]
 dst = ["regulation"]
+
+[types.idea]
+label_ko = "아이디어"
+category = "decision"
+fields = { status = "text", proposed_on = "date?", reason = "text?" }
+readable = ["status", "proposed_on", "reason"]
+
+[types.measurement]
+label_ko = "측정"
+category = "doc"
+fields = { value = "float", unit = "text?", measured_on = "date", method = "text", environment = "text", precision = "text" }
+readable = ["value", "unit", "measured_on", "method", "environment", "precision"]
+
+[types.incident]
+label_ko = "장애"
+category = "doc"
+fields = { severity = "text?", status = "text?", occurred_on = "date?", runbook = "text?" }
+readable = ["severity", "status", "occurred_on", "runbook"]

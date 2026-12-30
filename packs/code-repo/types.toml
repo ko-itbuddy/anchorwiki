@@ -132,8 +132,8 @@ dst = ["function", "class"]
 
 [rels.calls]
 label_ko = "호출"
-src = ["function", "class", "module"]
-dst = ["function", "class"]
+src = ["function", "class", "module", "procedure", "trigger"]
+dst = ["function", "class", "procedure"]
 writer = "tool"
 
 # `<CartList/>`: what is around the tag shows the component. That is no call, and one place is never both.
@@ -200,7 +200,7 @@ writer = "tool"
 
 [rels.reads]
 label_ko = "읽음"
-src = ["function", "class", "module"]
+src = ["function", "class", "module", "procedure", "trigger"]
 dst = ["table"]
 writer = "tool"
 
@@ -224,7 +224,7 @@ writer = "tool"
 
 [rels.writes]
 label_ko = "씀"
-src = ["function", "class", "module"]
+src = ["function", "class", "module", "procedure", "trigger"]
 dst = ["table"]
 writer = "tool"
 
@@ -322,3 +322,118 @@ value-unread = "tool"
 field-not-tied = "tool"
 field-use-open = "tool"
 no-table = "person"
+
+[types.job]
+label_ko = "작업"
+category = "code"
+writer = "tool"
+fields = { path = "text", summary_ko = "text", terms_en = "text", symbols = "text" }
+readable = ["path", "summary_ko", "terms_en", "symbols"]
+
+[types.topic]
+label_ko = "주제"
+category = "doc"
+writer = "tool"
+fields = { synonyms = "text" }
+readable = ["synonyms"]
+
+[types.procedure]
+label_ko = "프로시저"
+category = "db"
+writer = "tool"
+fields = { database = "text", schema = "text", body = "text?" }
+readable = ["database", "schema", "body"]
+
+[types.trigger]
+label_ko = "트리거"
+category = "db"
+writer = "tool"
+fields = { database = "text", schema = "text", table = "text", timing = "text?" }
+readable = ["database", "schema", "table", "timing"]
+
+[types.external_system]
+label_ko = "외부 시스템"
+category = "design"
+fields = { kind = "text?", endpoint_env = "text?" }
+readable = ["kind", "endpoint_env"]
+
+[types.idea]
+label_ko = "아이디어"
+category = "decision"
+fields = { status = "text", proposed_on = "date?", reason = "text?" }
+readable = ["status", "proposed_on", "reason"]
+
+[types.infra_resource]
+label_ko = "인프라 자원"
+category = "design"
+fields = { kind = "text", endpoint_env = "text?", environment = "text?" }
+readable = ["kind", "endpoint_env", "environment"]
+
+[types.environment]
+label_ko = "환경"
+category = "design"
+fields = { host_name = "text?", branch = "text?", description = "text?" }
+readable = ["host_name", "branch", "description"]
+
+[types.deployment]
+label_ko = "배포"
+category = "design"
+fields = { environment = "text", branch = "text", service = "text?" }
+readable = ["environment", "branch", "service"]
+
+[types.measurement]
+label_ko = "측정"
+category = "doc"
+fields = { value = "float", unit = "text?", measured_on = "date", method = "text", environment = "text", precision = "text" }
+readable = ["value", "unit", "measured_on", "method", "environment", "precision"]
+
+[types.incident]
+label_ko = "장애"
+category = "doc"
+fields = { severity = "text?", status = "text?", occurred_on = "date?", runbook = "text?" }
+readable = ["severity", "status", "occurred_on", "runbook"]
+
+[rels.does]
+label_ko = "실행하는 작업"
+src = ["module", "class", "function", "procedure", "trigger"]
+dst = ["job"]
+writer = "tool"
+
+[rels.done_by]
+label_ko = "실행하는 코드"
+src = ["job"]
+dst = ["module", "class", "function", "procedure", "trigger"]
+writer = "tool"
+
+[rels.about]
+label_ko = "다루는 주제"
+src = ["module", "class", "function", "procedure", "trigger", "job"]
+dst = ["topic"]
+writer = "tool"
+
+[rels.joined]
+label_ko = "조인하는"
+src = ["module", "class", "function", "procedure", "trigger"]
+dst = ["module", "class", "function", "procedure", "trigger"]
+writer = "tool"
+
+[rels.guards]
+label_ko = "보호하는"
+src = ["module", "class", "function", "procedure", "trigger"]
+dst = ["route"]
+writer = "tool"
+
+[rels.affects]
+label_ko = "영향"
+src = ["incident", "idea"]
+dst = ["module", "class", "function", "procedure", "trigger", "table", "infra_resource", "environment", "deployment", "external_system", "route"]
+
+[rels.adopts]
+label_ko = "채택"
+src = ["idea"]
+dst = ["decision"]
+
+[rels.emits_event]
+label_ko = "보내는 이벤트"
+src = ["module", "class", "function", "procedure", "trigger"]
+dst = ["campaign", "audience", "analytics_event", "message_template", "metric"]

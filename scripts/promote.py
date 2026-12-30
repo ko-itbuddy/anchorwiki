@@ -17,6 +17,7 @@ stop_if_too_old("promote", packages=True)  # before an import that such a Python
 
 from kagkit.application.base_uc import binding_problem  # noqa: E402
 from kagkit.application.evidence_gate_uc import stale_evidence  # noqa: E402
+from kagkit.application.promote_uc import media_only_problem  # noqa: E402
 from kagkit.application.proof_uc import CitedCode, host_problem, kept_call_problem  # noqa: E402
 from kagkit.application.review_uc import _refused, _unproven, hand_problem, import_problem, promote_row, told_of_sessions, why_no_ai  # noqa: E402
 from kagkit.domain.row_hash import compute_row_sha256, parse_row_key  # noqa: E402
@@ -32,7 +33,10 @@ def _preflight(ctx: KBContext, row_key: str) -> list[str]:
     problems: list[str] = []
     with ctx.codec.look(str(ctx.dump_dir), "evidence") as unit:
         evidence = unit.find("evidence", row_key=row_key)
-    for problem in stale_evidence(ctx.fs, ctx.codec, ctx.pack, make_evidence_adapters(ctx.kb_dir), evidence,
+    if reason := media_only_problem(evidence):
+        problems.append(reason)
+    checkable = [item for item in evidence if item.get("kind") != "media"]
+    for problem in stale_evidence(ctx.fs, ctx.codec, ctx.pack, make_evidence_adapters(ctx.kb_dir), checkable,
                                   kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir)):
         problems.append(str(problem))
     with ctx.codec.look(str(ctx.dump_dir)) as unit:
@@ -116,7 +120,9 @@ def main(argv: list[str] | None = None) -> int:
     reason_counts: Counter[str] = Counter()
     failures: list[str] = []
     for key in keys:
-        problems = _preflight(ctx, key)
+        with ctx.codec.locked(str(ctx.dump_dir)):
+            problems = _preflight(ctx, key)
+            res = None if problems or args.dry_run else promote_row(ctx.codec, str(ctx.dump_dir), ctx.pack, ctx.check_rows, key)
         if problems:
             refused += 1
             reason_counts.update(problems)
@@ -125,8 +131,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.dry_run:
             print(f"would promote {key}")
             continue
-        res = promote_row(ctx.codec, str(ctx.dump_dir), ctx.pack, ctx.check_rows, key)
-        if not res.ok:
+        if res is not None and not res.ok:
             refused += 1
             reason_counts.update([str(res.error)])
             failures.append(f"refused {key}: {res.error}")

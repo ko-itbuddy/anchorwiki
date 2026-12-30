@@ -72,7 +72,9 @@ class TestPackLint(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             dest = Path(tmp) / "p"
             shutil.copytree(ROOT / "packs" / "code-repo", dest)
-            (dest / "migrations" / "0003_gap.toml").write_text(
+            migrations = dest / "migrations"
+            last = max(int(p.stem.split("_", 1)[0]) for p in migrations.glob("*.toml"))
+            (migrations / f"{last + 2:04d}_gap.toml").write_text(
                 'description = "gap"\nsteps = []\n',
                 encoding="utf-8",
             )

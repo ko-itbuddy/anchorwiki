@@ -13,7 +13,7 @@ from kagkit.domain.model import CORE_CONCEPT_RELS, PERSON, says_person
 from kagkit.domain.path_pattern import fault_in
 
 VALID_FIELD_TYPES: frozenset[str] = frozenset({"text", "int", "float", "bool", "date"})
-VALID_EVIDENCE_ADAPTERS: frozenset[str] = frozenset({"code", "doc", "doc_lines", LESSONS, "law", "paper", "web", "design"})
+VALID_EVIDENCE_ADAPTERS: frozenset[str] = frozenset({"code", "doc", "doc_lines", LESSONS, "law", "paper", "web", "design", "media"})
 VALID_TERM_RULE_KINDS: frozenset[str] = frozenset({"identifier_split", "title_words", "field_value"})
 VALID_MIGRATION_OPS: frozenset[str] = frozenset(
     {
@@ -38,6 +38,7 @@ DECISION, REPLACES, SAME_SUBJECT, AMENDS = "decision", "replaces", "same-subject
 # What a type is, across domains. The catalogue of relations says which roles a relation joins.
 ROLES = (
     "code", "door", "queue", "clock", "store", "data", "column", "group", "work", "text", "view", "rule", "duty", "penalty", DECISION, "option",
+    "job", "topic", "idea", "infra", "marketing", "incident", "measurement",
 )
 # Top-level search categories shared across packs (`--category` / `--only` / `--exclude-category`).
 CATEGORIES: tuple[str, ...] = ("code", "doc", "db", "design", "ticket", "decision", "log")
@@ -134,6 +135,7 @@ class RelSpec:
     shared: tuple[tuple[str, RelationMeaning], ...] = ()
     # Of several packs read as one: the pairs of types that it joins, and who writes each. None: every `src` with every `dst`.
     pairs: dict[tuple[str, str], str] | None = None
+    external_types: dict[str, str] = field(default_factory=dict)
 
     def allows(self, src: str, dst: str) -> bool:
         return src in self.src and dst in self.dst if self.pairs is None else (src, dst) in self.pairs
@@ -253,7 +255,7 @@ class Pack:
         spec = self.rels.get(rel)
         if spec is None:
             return None
-        a, b = (self.node_types[t].part if t in self.node_types else "" for t in (src, dst))
+        a, b = (self.node_types[t].part if t in self.node_types else spec.external_types.get(t, "") for t in (src, dst))
         fits = (meant for role, meant in spec.shared if role in (ANY, a) and meant.joins(a, b))
         return next(fits, spec.own)
 
@@ -376,8 +378,8 @@ def _rel_errors(pack: Pack) -> list[str]:
             f"relation {rkey!r} field {fname!r} must be one of {', '.join(f'{kind}?' for kind in sorted(VALID_FIELD_TYPES))}: no relation has to have it"
             for fname, fspec in sorted(rspec.fields.items()) if fspec.required or fspec.field_type not in VALID_FIELD_TYPES]
         errors += [f"relation {rkey!r} has empty {end} types" for end, named in (("src", rspec.src), ("dst", rspec.dst)) if not named]
-        errors += _unknown_types(f"relation {rkey!r} src", rspec.src, pack.node_types)
-        errors += _unknown_types(f"relation {rkey!r} dst", rspec.dst, pack.node_types)
+        errors += _unknown_types(f"relation {rkey!r} src", rspec.src, pack.node_types.keys() | rspec.external_types)
+        errors += _unknown_types(f"relation {rkey!r} dst", rspec.dst, pack.node_types.keys() | rspec.external_types)
     return errors + _word_errors(pack)
 
 
