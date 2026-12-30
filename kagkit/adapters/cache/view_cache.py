@@ -29,6 +29,7 @@ from kagkit.adapters.system.owner import belongs_to_me, files_have_owners
 _META = "view.json"
 _PROOF = "proof.json"  # what only a new check reads
 _KB = "kb.path"
+_LAST_USED = "last_used"
 _ABANDONED_SECONDS = 3600
 _ROWS = ".rows"  # the living database; it alone may hold the texts of passages
 _AWAY_SECONDS = 30 * 24 * 3600  # how long it outlives its wiki, counted from its last write: a disk may be connected again
@@ -131,6 +132,10 @@ def view_stats(base: Path) -> dict[str, object]:
             mtime = folder.lstat().st_mtime
         except FileNotFoundError:
             continue
+        with suppress(OSError):
+            marker = (folder / _LAST_USED).lstat()
+            if stat.S_ISREG(marker.st_mode):
+                mtime = marker.st_mtime
         for path, directories, files in os.walk(folder):
             directories[:] = [name for name in directories if not is_link(Path(path) / name)]
             for name in files:
@@ -138,7 +143,6 @@ def view_stats(base: Path) -> dict[str, object]:
                     info = (Path(path) / name).lstat()
                     if stat.S_ISREG(info.st_mode):
                         size += info.st_size
-                        mtime = max(mtime, info.st_mtime)
         entries.append({"id": folder.name, "kb_path": str(owner), "bytes": size, "mtime": mtime})
         total += size
     return {"count": len(entries), "bytes": total, "entries": entries}
@@ -146,7 +150,7 @@ def view_stats(base: Path) -> dict[str, object]:
 
 def _wiki_is_gone(owner: Path) -> bool:
     try:
-        (owner / "kb.toml").lstat()
+        owner.lstat()
     except (FileNotFoundError, NotADirectoryError):
         return True
     except OSError:
@@ -180,6 +184,17 @@ class FolderViewCache:
         self.kept = base / kept_name(self.kb_dir)
         self.work, self._now = work, now
         self.program = program_id()
+
+    def _touch(self) -> None:
+        with suppress(OSError):
+            fd, path = tempfile.mkstemp(prefix=".last-used-", dir=self.kept)
+            try:
+                os.close(fd)
+                now = self._now()
+                os.utime(path, (now, now))
+                os.replace(path, self.kept / _LAST_USED)
+            finally:
+                Path(path).unlink(missing_ok=True)
 
     def _note(self, folder: Path) -> dict[str, Any] | None:
         if not all(_private(f) for f in (self.base.parent, self.base, self.kept, folder)):
@@ -215,6 +230,7 @@ class FolderViewCache:
                 target = self.work / name
                 _place_file(folder / name, target, link=True)
                 placed.append(target)
+            self._touch()
             return meta
         except (OSError, ValueError, KeyError, TypeError, AttributeError):
             for target in placed:
@@ -241,6 +257,7 @@ class FolderViewCache:
                 (fresh / _PROOF).write_text(json.dumps(proof, ensure_ascii=False), encoding="utf-8")
             shutil.rmtree(self.kept / key, ignore_errors=True)
             os.replace(fresh, self.kept / key)
+            self._touch()
             self._tidy(key)
         except (OSError, ValueError, TypeError):
             if fresh is not None:
@@ -315,7 +332,7 @@ class FolderViewCache:
                 shutil.rmtree(old, ignore_errors=True)
         for other in self.base.iterdir():
             note = other / _KB
-            if not note.is_file() or Path(note.read_text(encoding="utf-8")).is_dir():
+            if not note.is_file() or not _wiki_is_gone(Path(note.read_text(encoding="utf-8"))):
                 continue
             if self._now() - _last_write(other / _ROWS) > _AWAY_SECONDS:
                 shutil.rmtree(other, ignore_errors=True)

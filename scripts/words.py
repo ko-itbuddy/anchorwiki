@@ -160,6 +160,10 @@ def main(argv: list[str] | None = None) -> int:
 
 
 def _export(ctx: KBContext, args: argparse.Namespace) -> int:
+    output = Path(args.out) if args.out else None
+    if output is not None and (output.parent.resolve().is_relative_to(ctx.kb_dir)
+                               or output.resolve().is_relative_to(ctx.kb_dir)):
+        raise ValueError("--out must be outside the KB")
     with ctx.codec.look(str(ctx.dump_dir)) as unit:
         records = export_words(unit.everything(), None if args.status == "all" else args.status)
     if not args.export:
@@ -174,8 +178,8 @@ def _export(ctx: KBContext, args: argparse.Namespace) -> int:
         writer.writerow(WORD_COLUMNS)
         writer.writerows([row[column] for column in WORD_COLUMNS] for row in records)
         text = stream.getvalue()
-    if args.out:
-        with Path(args.out).open("x", encoding="utf-8", newline="") as file:
+    if output is not None:
+        with output.open("x", encoding="utf-8", newline="") as file:
             file.write(text)
     else:
         sys.stdout.write(text)

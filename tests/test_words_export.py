@@ -49,3 +49,21 @@ class WordsExportTest(unittest.TestCase):
         self.assertEqual(file.read_text(encoding="utf-8"), read("--export", "--status", "passed", "--json"))
         self.assertEqual(json.loads(file.read_text(encoding="utf-8")), rows)
         self.assertEqual(snapshot(), before)
+
+        link = root / "inside-kb"
+        try:
+            link.symlink_to(kb, target_is_directory=True)
+        except OSError:
+            if os.name != "nt":
+                raise
+
+        paths = [kb / "export.tsv"]
+        if link.is_symlink():
+            paths.append(link / "export.tsv")
+        for output in paths:
+            with self.subTest(output=output):
+                code, out = run(words, "--kb", str(kb), "--export", "--out", str(output))
+                self.assertEqual(code, 1, out)
+                self.assertIn("--out must be outside the KB", out)
+                self.assertFalse(output.exists())
+        self.assertEqual(snapshot(), before)

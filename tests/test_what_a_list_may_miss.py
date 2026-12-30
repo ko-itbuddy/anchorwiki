@@ -163,6 +163,21 @@ class WhatAListMayMissTest(unittest.TestCase):
         requested = [g for one in packet["relations"] for g in one["groups"] if g["asked"]]
         self.assertTrue(requested)
         self.assertFalse([g for g in requested if g.get("open")], requested)
+        for group in requested:
+            for section in self.markdown_groups(written, group["rel"]):
+                self.assertNotIn("더 있을 수 있습니다", section)
+
+    def markdown_groups(self, text: str, relation: str) -> list[str]:
+        sections: list[list[str]] = []
+        for line in text.splitlines():
+            if line.startswith("  - **") and f"(`{relation}`):" in line:
+                sections.append([line])
+            elif sections and line.startswith("    - ") and sections[-1]:
+                sections[-1].append(line)
+            elif sections and sections[-1]:
+                sections.append([])
+        self.assertTrue(any(sections), text)
+        return ["\n".join(section) for section in sections if section]
 
     def test_who_writes_names_the_same_places_as_with_the_old_relations(self) -> None:
         """The same code, once stored as `writes` only and once with the kind of change."""
@@ -171,11 +186,19 @@ class WhatAListMayMissTest(unittest.TestCase):
         commit(self.top / "api", {"src/Orders.java": code})
 
         def places() -> dict[str, set[str]]:
+            code, written = self.run_it(answer, QUESTION)
+            self.assertEqual(code, 0, written)
             packet = json.loads(self.run_it(answer, QUESTION, "--format", "json")[1])
-            return {
+            by_relation = {
                 group["rel"]: {item["id"].split("::Orders.", 1)[1].partition("(")[0] for item in group["items"]}
                 for one in packet["relations"] for group in one["groups"] if group["asked"] and group["items"]
             }
+            for relation, methods in by_relation.items():
+                section = "\n".join(self.markdown_groups(written, relation))
+                self.assertNotIn("더 있을 수 있습니다", section)
+                for method in methods:
+                    self.assertRegex(section, rf"Orders\.{method}\b[^\n]+src/Orders\.java:\d+")
+            return by_relation
 
         read = JavaTableReader.read
 

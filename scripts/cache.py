@@ -33,29 +33,29 @@ def main(argv: list[str] | None = None) -> int:
         description="Inspect the source cache and saved views, prune unused copies, or purge source copies.",
         epilog="KAG_CACHE_DIR sets the cache location, including its views directory.")
     parser.add_argument("action", choices=["stats", "prune", "purge"])
-    add_kb_option(parser, required=False, reads=True)
+    add_kb_option(parser, required=False, reads=True, preview=True)
     parser.add_argument("--cap", type=int, default=None, help="Cache cap in bytes")
     args = parser.parse_args(argv)
 
     cache_name = "sqlite-cache"
     ctx = None
-    kb_toml = Path(args.kb) / "kb.toml"
-    if kb_toml.is_file():
+    kb = args.kb if args.action == "prune" else args.kb or "kb"
+    if kb is not None and (Path(kb) / "kb.toml").is_file():
         try:
-            ctx = load_kb_context(args.kb, sources="read" if args.action == "prune" else "skip")
+            ctx = load_kb_context(kb, sources="read" if args.action == "prune" else "skip")
         except Exception as exc:  # noqa: BLE001
             print(f"FAIL cache {exc}", file=sys.stderr)
             return 1
         cache_name = ctx.cfg.cache
 
-    cache = make_cache(cache_name, cap_bytes=args.cap)
-
     if args.action == "stats":
+        cache = make_cache(cache_name, cap_bytes=args.cap)
         data = {**cache_stats(cache), "views": view_stats(default_cache_dir() / "views")}
         print(mask_output(json.dumps(data, ensure_ascii=False, sort_keys=True)))
         return 0
 
     if args.action == "purge":
+        cache = make_cache(cache_name, cap_bytes=args.cap)
         removed = purge_cache(cache) + DesignImageCache().purge()
         base = default_cache_dir()
         if left := KeptCopies(base, ctx.kb_dir).clear_former() if ctx else [str(path) for path in clear_former_files(base, None)]:
@@ -67,7 +67,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.action == "prune":
         views, failed = prune_views(default_cache_dir() / "views", _show_orphans)
         pruned = 0 if ctx is None else prune_cache_for_kb(
-            cache,
+            make_cache(cache_name, cap_bytes=args.cap),
             ctx.fs,
             ctx.codec,
             make_evidence_adapters(ctx.kb_dir),
