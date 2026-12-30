@@ -3,12 +3,17 @@ from __future__ import annotations
 import os
 import tempfile
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from io import StringIO
 from pathlib import Path
 from unittest import mock
 
 from kagkit.adapters.accepted_lines import STORE_NAME, advice, comment_spans, read_accepted, remember_line
+from kagkit.adapters.ai_session import NAMES
+from kagkit.adapters.system.owner import files_have_owners
 from kagkit.domain.chunking import RawChunk
 from kagkit.domain.pieces import comment_line_hash, without_sensitive
+from scripts import trust
 
 
 class AcceptCommentLineTest(unittest.TestCase):
@@ -62,10 +67,10 @@ class AcceptCommentLineTest(unittest.TestCase):
         self.assertEqual([(item.where, item.accept_line) for item in refused], [("module.py:3", True)])
 
     def test_refuses_links_to_the_store_and_each_directory(self) -> None:
-        for level in range(4):
+        for level in range(5):
             with self.subTest(level=level), tempfile.TemporaryDirectory() as folder:
                 root = Path(folder)
-                config = root / "settings"
+                config = root / "parent" / "settings"
                 with mock.patch.dict(os.environ, KAG_CONFIG_DIR=str(config)):
                     original, new = "a" * 64, "b" * 64
                     remember_line("/wiki", original)
@@ -84,3 +89,67 @@ class AcceptCommentLineTest(unittest.TestCase):
                     with self.assertRaises(OSError):
                         remember_line("/wiki", new)
                     self.assertEqual((outside / relative).read_bytes(), (original + "\n").encode("ascii"))
+
+    @unittest.skipUnless(files_have_owners(), "file permissions require POSIX ownership")
+    def test_refuses_store_or_parent_writable_by_others(self) -> None:
+        for writable_parent in (False, True):
+            with self.subTest(parent=writable_parent), tempfile.TemporaryDirectory() as folder:
+                with mock.patch.dict(os.environ, KAG_CONFIG_DIR=folder):
+                    original = "a" * 64
+                    remember_line("/wiki", original)
+                    (store,) = Path(folder).rglob(STORE_NAME)
+                    if writable_parent:
+                        store.parent.chmod(0o777)
+                    else:
+                        store.chmod(0o666)
+                    self.assertEqual(read_accepted("/wiki"), frozenset())
+                    with self.assertRaises(OSError):
+                        remember_line("/wiki", "b" * 64)
+                    self.assertEqual(store.read_bytes(), (original + "\n").encode("ascii"))
+
+    def test_cli_accepts_only_from_a_person_in_a_console_who_answers_yes(self) -> None:
+        value = "mountain" + "240Scene"
+        exact = f"# password: {value}"
+        cases = [
+            ("redirected stdin", False, True, {}, "y", 4, False),
+            ("redirected stdout", True, False, {}, "y", 4, False),
+            *((name, True, True, {name: "test-session"}, "y", 4, False) for name in NAMES),
+            ("declined", True, True, {}, "n", 4, True),
+            ("accepted", True, True, {}, "y", 0, True),
+        ]
+        for label, stdin, stdout, session, reply, exit_code, asks in cases:
+            with self.subTest(case=label), tempfile.TemporaryDirectory() as folder:
+                kb = Path(folder) / "wiki"
+                kb.mkdir()
+                config = Path(folder) / "settings"
+                env = dict.fromkeys(NAMES, "") | session | {"KAG_CONFIG_DIR": str(config)}
+                screen = StringIO()
+                vcs = mock.Mock()
+                vcs.show.return_value = f"x = 1\n{exact}\n"
+                ctx = mock.Mock(kb_dir=kb)
+                ctx.pack.adapter_of.return_value = "none"
+                with (
+                    mock.patch.dict(os.environ, env),
+                    mock.patch.object(trust, "somebody_there", return_value=stdin),
+                    mock.patch.object(trust, "somebody_sees", return_value=stdout),
+                    mock.patch.object(trust, "load_kb_context", return_value=ctx),
+                    mock.patch.object(trust, "registered_sources", return_value=[{"name": self.source}]),
+                    mock.patch.object(trust, "resolve_source"),
+                    mock.patch.object(trust, "make_vcs_by_kind", return_value={"none": vcs}),
+                    mock.patch("sys.stdin", StringIO(reply + "\n")),
+                    redirect_stdout(screen),
+                    redirect_stderr(StringIO()),
+                ):
+                    code = trust.main(["--kb", str(kb), "--accept-line", f"{self.source}:{self.path}:2"])
+                self.assertEqual(code, exit_code)
+                shown = screen.getvalue()
+                self.assertNotIn(value, shown)
+                self.assertEqual("Accept the comment" in shown, asks)
+                if asks:
+                    self.assertLess(shown.index("# password: [masked]"), shown.index("Accept the comment"))
+                if exit_code:
+                    self.assertFalse(list(config.rglob(STORE_NAME)))
+                else:
+                    (store,) = config.rglob(STORE_NAME)
+                    digest = comment_line_hash(self.source, self.path, 2, exact)
+                    self.assertEqual(store.read_bytes(), (digest + "\n").encode("ascii"))

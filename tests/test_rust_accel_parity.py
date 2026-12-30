@@ -8,7 +8,7 @@ from unittest import mock
 from kagkit.adapters.codec.sqldump6 import parse_values
 from kagkit.domain import _rust_accel as accel
 from kagkit.domain.derived import split_identifier, tokenize_text
-from kagkit.domain.personal_data import find_personal, mask_personal, values_by_kind
+from kagkit.domain.personal_data import EMAIL, KR_MOBILE, KR_RESIDENT, Found, find_personal, mask_personal, values_by_kind
 from kagkit.domain.redaction import find_values, mask_values
 
 
@@ -29,6 +29,17 @@ def _snapshot(text: str, sql: str) -> tuple[object, ...]:
 
 
 class RustParityTest(unittest.TestCase):
+    def test_personal_matches_keep_line_numbers_across_thousands_of_lines(self) -> None:
+        row = "REF-42 ABC fake.account@alpha.edu 010-2345-6789 830105-2345678"
+        text = f"\n{row}\r\n" * 2_000
+        patterns = (("z_ref", r"REF-[0-9]+"), ("short_ref", r"REF"), ("a_ref", r"REF-[0-9]+"), ("abc", r"ABC"))
+        expected = [
+            Found(kind, line)
+            for line in range(2, 4_001, 2)
+            for kind in ("short_ref", "a_ref", "z_ref", "abc", EMAIL, KR_MOBILE, KR_RESIDENT)
+        ]
+        self.assertEqual(find_personal(text, patterns), expected)
+
     def test_attached_token_boundaries_keep_the_original_rules(self) -> None:
         prefix = "s" + "k-"
         plain = prefix + "a" * 200
