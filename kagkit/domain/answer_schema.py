@@ -10,6 +10,7 @@ import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime
+from itertools import groupby
 from typing import Any
 
 from kagkit.domain.addresses import address_note
@@ -545,22 +546,36 @@ def _unconfirmed_code(fact: CitedFact, adapter_by_kind: Mapping[str, str]) -> bo
     )
 
 
-def _documents_before_code(
-    facts: list[CitedFact], documents: set[str], adapter_by_kind: Mapping[str, str],
+def _order_facts(
+    facts: list[CitedFact], document_first: set[str], adapter_by_kind: Mapping[str, str],
 ) -> list[CitedFact]:
-    """Let a document pass preceding unconfirmed code while keeping the order of other rows."""
+    """Order documents with recorded rows and code, carrying beside passages with their rows."""
+    def tier(fact: CitedFact) -> tuple[bool, int]:
+        return fact.weak, place(fact.decision)
+
+    def is_document(fact: CitedFact) -> bool:
+        return fact.id in document_first and fact.confidence != "confirmed"
+
     ordered: list[CitedFact] = []
-    code: list[CitedFact] = []
-    for fact in facts:
-        if fact.id in documents:
-            ordered.append(fact)
-        elif _unconfirmed_code(fact, adapter_by_kind):
-            code.append(fact)
-        else:
-            ordered.extend(code)
-            code.clear()
-            ordered.append(fact)
-    return [*ordered, *code]
+    for (_, standing), group in groupby(sorted(facts, key=tier), key=tier):
+        bucket = list(group)
+        if standing != 0 or not any(is_document(fact) for fact in bucket):
+            ordered.extend(bucket)
+            continue
+        units: list[tuple[int, list[CitedFact]]] = []
+        for fact in bucket:
+            if fact.node_type == "chunk" and fact.id not in document_first:
+                if units:
+                    units[-1][1].append(fact)
+                else:
+                    units.append((1, [fact]))
+            else:
+                priority = 1 if is_document(fact) else 2 if _unconfirmed_code(fact, adapter_by_kind) else 0
+                units.append((priority, [fact]))
+        units.sort(key=lambda item: item[0])
+        for _, items in units:
+            ordered.extend(items)
+    return ordered
 
 
 @dataclass
@@ -627,6 +642,7 @@ def _parts_of(bundle: Mapping[str, Any], packing: _Packing, question: str) -> _P
                     if ch.get("document_first"):
                         document_first.add(cid)
             out.facts = _among_the_rows(rows, passages, out.asked_for, question, packing.adapter_by_kind, document_first)
+            out.documents_first.update(document_first)
     return out
 
 
@@ -668,9 +684,8 @@ def build_answer_packet(
         {} if decisions is None else decisions, repositories or {}, home, running_by_ev or {},
     )
     parts = _parts_of(bundle, packing, question)
-    facts, edges = sorted(parts.facts, key=lambda f: (f.weak, place(f.decision))), list(parts.edges.values())
-    if parts.documents_first:
-        facts = _documents_before_code(facts, parts.documents_first, adapter_by_kind)
+    facts = _order_facts(parts.facts, parts.documents_first, adapter_by_kind)
+    edges = list(parts.edges.values())
     led = [packing.fact(n) for n in leads]
     everywhere = packing.origins.pop() if len(packing.origins) == 1 else ""
     if everywhere:  # said once, at the top

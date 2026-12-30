@@ -389,7 +389,7 @@ def find_values(text: str, *, code: bool = False, words: bool = False) -> list[F
     spans: list[tuple[int, int, str]] = []
     if "PRIVATE KEY" in text:
         spans.extend((start, end, "private_key") for start, end in _private_key_spans(text))
-    if len(text) >= 15 and (_TOKEN_HINTS.has_match(text) if _TOKEN is _DEFAULT_TOKEN else True):
+    if _TOKEN is not _DEFAULT_TOKEN or (len(text) >= 15 and _TOKEN_HINTS.has_match(text)):
         for start, end in _token_spans(text):
             found_token = text[start:end]
             if not (found_token.endswith("EXAMPLE") or re.search(r"[xX]{12,}", found_token)):
