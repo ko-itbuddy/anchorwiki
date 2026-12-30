@@ -120,7 +120,13 @@ class RobloxAssetCache:
         lock = self.root / "roblox-assets.lock"
         removed, ok = 0, True
         try:
-            if not os.path.lexists(self.folder) and not any(is_link(path) for path in (self.root, *self.root.parents)):
+            try:
+                self.folder.lstat()
+            except FileNotFoundError:
+                for ancestor in (self.root, *self.root.parents):
+                    with suppress(FileNotFoundError):
+                        if stat.S_ISLNK(ancestor.lstat().st_mode) or (os.name == "nt" and is_link(ancestor)):
+                            return 0, False
                 return 0, True
             if not self._ready() or is_link(lock):
                 return 0, False

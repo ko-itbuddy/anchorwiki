@@ -29,6 +29,7 @@ from kagkit.adapters.evidence.paper_adapter import PaperEvidenceAdapter
 from kagkit.adapters.evidence.web_adapter import WebEvidenceAdapter
 from kagkit.adapters.route_map.commit_tree import CommitSourceTree
 from kagkit.adapters.route_map.source_tree import LocalSourceTree
+from kagkit.adapters.system.file_lock import try_lock
 from kagkit.adapters.system.owner import files_have_owners
 from kagkit.adapters.vcs.git_vcs import GitVersionControl
 from kagkit.domain.model import Locator, Source
@@ -298,6 +299,56 @@ class CacheDietTest(unittest.TestCase):
             self.assertEqual(cache.get(ASSET), "example")
             self.assertFalse((cache.folder / "abc").exists())
 
+    def _assert_inaccessible_assets(self, base: Path) -> None:
+        for cache in (RobloxAssetCache(base), UnityAssetCache(base)):
+            self.assertEqual(cache.clear(), (0, False))
+        kept = KeptCopies(base, self.root / "wiki")
+        with patch("kagkit.adapters.cache.kept_copies.remove_left", return_value=True):
+            self.assertEqual(kept.clear("stamp"), ([], [ASSETS]))
+        self.assertFalse(kept.cleared_for("stamp"))
+        code, _, errors = self._asset_purge_cli(base)
+        self.assertEqual(code, 1)
+        self.assertIn(ASSETS, errors)
+
+    @unittest.skipUnless(os.name == "posix", "POSIX paths are required")
+    def test_asset_clear_reports_folder_lstat_failure(self) -> None:
+        base = self.root / "cache"
+        caches = (RobloxAssetCache(base), UnityAssetCache(base))
+        for cache in caches:
+            cache.put(ASSET, "example")
+        blocked = {cache.folder for cache in caches}
+        real_lstat = Path.lstat
+
+        def refuse(path: Path) -> os.stat_result:
+            if path in blocked:
+                raise PermissionError(path)
+            return real_lstat(path)
+
+        with patch.object(Path, "lstat", refuse):
+            self._assert_inaccessible_assets(base)
+        for cache in caches:
+            self.assertEqual(cache.get(ASSET), "example")
+
+    @unittest.skipUnless(files_have_owners(), "POSIX modes are required")
+    def test_asset_clear_reports_unsearchable_parent(self) -> None:
+        if getattr(os, "geteuid", lambda: 0)() == 0:
+            self.skipTest("root can search a directory without execute permission")
+        parent = self.root / "blocked"
+        base = parent / "cache"
+        caches = (RobloxAssetCache(base), UnityAssetCache(base))
+        for cache in caches:
+            cache.put(ASSET, "example")
+        parent.chmod(0o600)
+        try:
+            for cache in caches:
+                with self.assertRaises(PermissionError):
+                    cache.folder.lstat()
+                self.assertEqual(cache.clear(), (0, False))
+        finally:
+            parent.chmod(0o700)
+        for cache in caches:
+            self.assertEqual(cache.get(ASSET), "example")
+
     def test_asset_clear_succeeds_for_empty_and_missing_folders(self) -> None:
         for exists in (False, True):
             with self.subTest(exists=exists):
@@ -366,6 +417,84 @@ class CacheDietTest(unittest.TestCase):
         self.assertEqual(document_cache.purge_document_caches(views), 1)
         self.assertEqual(document_cache.document_cache_stats(views), {"entries": 0, "bytes": 0})
         self.assertTrue((unowned / old.name).is_file())
+
+    @unittest.skipUnless(document_cache._supports_dir_fd(), "directory descriptors are required")
+    def test_document_io_uses_pinned_descriptors(self) -> None:
+        base = self.root / "cache"
+        folder = self._document_folder(base)
+        cache = DocumentCache(folder, "policy")
+        cache.pieces("old", "one", "docs", "note.md", [PIECE])
+        old = next(folder.iterdir())
+        size = old.stat().st_size
+        os.utime(old, (1, 1))
+        name = hashlib.sha256(b"policynew").hexdigest()
+        supports = document_cache._supports_dir_fd
+        with (
+            patch.object(document_cache, "_supports_dir_fd", return_value=supports()),
+            patch.object(document_cache, "_CACHE_BYTES", size),
+            patch.object(os, "open", wraps=os.open) as opened,
+            patch.object(os, "replace", wraps=os.replace) as replaced,
+            patch.object(os, "listdir", wraps=os.listdir) as listed,
+            patch.object(os, "stat", wraps=os.stat) as stated,
+            patch.object(os, "unlink", wraps=os.unlink) as unlinked,
+        ):
+            cache.pieces("new", "one", "docs", "note.md", [PIECE])
+            tmp_call, = (c for c in opened.call_args_list if str(c.args[0]).startswith(".tmp-"))
+            dir_fd = tmp_call.kwargs["dir_fd"]
+            self.assertIsInstance(dir_fd, int)
+            replaced.assert_called_once_with(tmp_call.args[0], name, src_dir_fd=dir_fd, dst_dir_fd=dir_fd)
+            unlinked.assert_called_once_with(old.name, dir_fd=dir_fd)
+            listed.assert_any_call(dir_fd)
+            stated.assert_any_call(old.name, dir_fd=dir_fd, follow_symlinks=False)
+
+            self.assertEqual(cache.pieces("new", "one", "docs", "note.md"), [PIECE])
+            read_call, = (c for c in opened.call_args_list if c.args[0] == name)
+            self.assertIsInstance(read_call.kwargs["dir_fd"], int)
+            for call in opened.call_args_list:
+                if call.args[0] != Path(folder.anchor):
+                    self.assertIsInstance(call.kwargs["dir_fd"], int)
+                    self.assertEqual(Path(call.args[0]).name, call.args[0])
+
+            views = base / "views"
+            stated.reset_mock()
+            listed.reset_mock()
+            self.assertEqual(document_cache.document_cache_stats(views), {"entries": 1, "bytes": size})
+            stat_call, = (c for c in stated.call_args_list if c.args[0] == name)
+            self.assertIsInstance(stat_call.kwargs["dir_fd"], int)
+            listed.assert_any_call(stat_call.kwargs["dir_fd"])
+            self.assertEqual(document_cache.purge_document_caches(views), 1)
+            self.assertEqual(unlinked.call_args.args, (name,))
+            self.assertIsInstance(unlinked.call_args.kwargs["dir_fd"], int)
+
+    @unittest.skipUnless(document_cache._supports_dir_fd(), "directory descriptors are required")
+    @unittest.skipUnless(Path("/proc/self/fd").is_dir(), "descriptor counts require procfs")
+    def test_document_io_errors_close_descriptors(self) -> None:
+        folder = self._document_folder(self.root / "cache")
+        cache = DocumentCache(folder, "policy")
+        cache.pieces("old", "one", "docs", "note.md", [PIECE])
+        old = next(folder.iterdir())
+        real_open = os.open
+        before = len(os.listdir("/proc/self/fd"))
+        for fail_at in (folder.name, old.name, ".tmp-", "replace"):
+            with self.subTest(fail_at=fail_at):
+                def open_file(path, *args, **kwargs):
+                    if str(path).startswith(fail_at):
+                        raise PermissionError(path)
+                    return real_open(path, *args, **kwargs)
+
+                replacement = (
+                    patch.object(os, "replace", side_effect=PermissionError)
+                    if fail_at == "replace" else patch.object(os, "open", open_file)
+                )
+                with patch.object(document_cache, "_supports_dir_fd", return_value=True), replacement:
+                    for _ in range(5):
+                        if fail_at in (folder.name, old.name):
+                            self.assertIsNone(cache.pieces("old", "one", "docs", "note.md"))
+                        else:
+                            self.assertIsNone(cache.pieces("new", "one", "docs", "note.md", [PIECE]))
+                self.assertEqual(len(os.listdir("/proc/self/fd")), before)
+                self.assertEqual(list(folder.iterdir()), [old])
+                self.assertEqual(cache.pieces("old", "one", "docs", "note.md"), [PIECE])
 
     def test_cache_cli_counts_assets_and_documents(self) -> None:
         base = self.root / "cache"
@@ -460,4 +589,94 @@ class CacheDietTest(unittest.TestCase):
             self.assertEqual(cache.restore("key", lambda _: True), {"version": "original"})
             self.assertEqual(source.read_text(encoding="utf-8"), "original")
             self.assertEqual(cache.last(), {"ready": True})
-            self.assertEqual(list(cache.kept.glob("new-*")) + list(cache.kept.glob("old-*")), [])
+            for pattern in ("new-*", "old-*", ".backup-*"):
+                self.assertEqual(list(cache.kept.glob(pattern)), [])
+
+    def test_view_backup_survives_failed_publish_and_rollback(self) -> None:
+        work = self.root / "work"
+        work.mkdir()
+        source = work / "answer"
+        wiki = self.root / "wiki"
+        wiki.mkdir()
+        cache = FolderViewCache(self.root / "cache" / "views", wiki, work)
+        target = cache.kept / "key"
+        backup = cache.kept / ".backup-key"
+        source.write_bytes(b"original")
+        cache.keep("key", {"version": "original"})
+        source.write_bytes(b"replacement")
+        real_replace = os.replace
+
+        def refuse_publish_and_rollback(src: Path, dst: Path) -> None:
+            if dst == target:
+                raise OSError("rename failed")
+            real_replace(src, dst)
+
+        with patch.object(os, "replace", refuse_publish_and_rollback):
+            cache.keep("key", {"version": "replacement"})
+            self.assertFalse(target.exists())
+            self.assertTrue(backup.is_dir())
+            self.assertEqual(list(cache.kept.glob("new-*")), [])
+            self.assertIsNone(cache.last())
+            with patch.object(view_cache, "_file_sha256", wraps=view_cache._file_sha256) as digest:
+                self.assertEqual(cache.restore("key", lambda _: True), {"version": "original"})
+                digest.assert_called_once_with(backup / "answer")
+
+        self.assertEqual(source.read_bytes(), b"original")
+        self.assertEqual(cache.restore("key", lambda _: True), {"version": "original"})
+        self.assertFalse(backup.exists())
+
+    def test_view_restore_reads_verified_backup_when_lock_is_unavailable(self) -> None:
+        work = self.root / "work"
+        work.mkdir()
+        wiki = self.root / "wiki"
+        wiki.mkdir()
+        source = work / "answer"
+        source.write_bytes(b"original")
+        cache = FolderViewCache(self.root / "cache" / "views", wiki, work)
+        cache.keep("key", {"version": "original"})
+        target = cache.kept / "key"
+        backup = cache.kept / ".backup-key"
+        os.replace(target, backup)
+        with patch.object(view_cache, "take_lock", side_effect=PermissionError):
+            self.assertEqual(cache.restore("key", lambda _: True), {"version": "original"})
+            self.assertTrue(backup.is_dir())
+            self.assertFalse(target.exists())
+            (backup / "answer").unlink()
+            (backup / "answer").write_bytes(b"corrupted")
+            self.assertIsNone(cache.restore("key", lambda _: True))
+        self.assertEqual(source.read_bytes(), b"original")
+
+    def test_view_backup_is_refreshed_before_tidy_and_publish(self) -> None:
+        work = self.root / "work"
+        work.mkdir()
+        source = work / "answer"
+        now = view_cache._ABANDONED_SECONDS + 10
+        wiki = self.root / "wiki"
+        wiki.mkdir()
+        cache = FolderViewCache(self.root / "cache" / "views", wiki, work, now=lambda: now)
+        target = cache.kept / "key"
+        backup = cache.kept / ".backup-key"
+        source.write_bytes(b"original")
+        cache.keep("key", {"version": "original"})
+        os.utime(target, (1, 1))
+        source.write_bytes(b"replacement")
+        real_replace = os.replace
+
+        def tidy_then_refuse(src: Path, dst: Path) -> None:
+            if dst == target and src.name.startswith("new-"):
+                with (cache.kept / ".view.lock").open("r+b") as handle:
+                    self.assertFalse(try_lock(handle))
+                self.assertEqual(backup.stat().st_mtime, now)
+                cache._tidy("another-key")
+                self.assertTrue(backup.is_dir())
+                raise OSError("publish failed")
+            real_replace(src, dst)
+
+        with patch.object(os, "replace", tidy_then_refuse):
+            cache.keep("key", {"version": "replacement"})
+        with patch.object(view_cache, "_file_sha256", wraps=view_cache._file_sha256) as digest:
+            self.assertEqual(cache.restore("key", lambda _: True), {"version": "original"})
+            digest.assert_called_once_with(target / "answer")
+        self.assertEqual(source.read_bytes(), b"original")
+        self.assertFalse(backup.exists())
+        self.assertEqual(list(cache.kept.glob("new-*")), [])

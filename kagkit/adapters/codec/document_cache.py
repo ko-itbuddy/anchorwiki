@@ -9,7 +9,7 @@ import stat
 import tempfile
 from collections import defaultdict
 from collections.abc import Callable, Iterator, Sequence
-from contextlib import suppress
+from contextlib import ExitStack, contextmanager, suppress
 from pathlib import Path
 from time import perf_counter
 from typing import cast
@@ -53,6 +53,24 @@ def _read_pieces(path: Path, version: str, source: str, file: str) -> list[Piece
         return None
     with path.open("rb") as cached:
         raw = cached.read(_LIMIT + 1)
+    return _decode_pieces(raw, version, source, file)
+
+
+def _read_pieces_at(dir_fd: int, name: str, version: str, source: str, file: str) -> list[Piece] | None:
+    flags = os.O_RDONLY | os.O_NOFOLLOW | getattr(os, "O_NONBLOCK", 0)
+    fd = os.open(name, flags, dir_fd=dir_fd)
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_size > _LIMIT:
+            return None
+        with os.fdopen(fd, "rb", closefd=False) as stream:
+            raw = stream.read(_LIMIT + 1)
+    finally:
+        os.close(fd)
+    return _decode_pieces(raw, version, source, file)
+
+
+def _decode_pieces(raw: bytes, version: str, source: str, file: str) -> list[Piece] | None:
     if len(raw) > _LIMIT:
         return None
     header, _, payload = raw.partition(b"\n")
@@ -79,11 +97,60 @@ def _plain_blobs(root: Path, blobs: dict[str, str]) -> dict[str, str]:
     return blobs
 
 
-def _ready_folder(folder: Path, *, create: bool = False) -> Path | None:
+def _absolute_folder(folder: Path) -> Path:
     path = folder.absolute()
     if system_name() == "Darwin" and path.anchor == "/" and path.parts[1:2] in {("var",), ("tmp",), ("etc",)}:
         if Path("/", path.parts[1]).lstat().st_uid == 0:
             path = Path("/private", *path.parts[1:])
+    return path
+
+
+def _supports_dir_fd() -> bool:
+    # CPython lists rename for the shared rename/replace implementation.
+    return bool(
+        getattr(os, "O_DIRECTORY", 0) and getattr(os, "O_NOFOLLOW", 0)
+        and {os.open, os.mkdir, os.unlink, os.stat} <= os.supports_dir_fd
+        and (os.replace in os.supports_dir_fd or os.rename in os.supports_dir_fd)
+    )
+
+
+@contextmanager
+def _open_pinned_dir(folder: Path, *, create: bool) -> Iterator[int | None]:
+    with ExitStack() as dirs:
+        try:
+            parent = _walk_pinned_dir(folder, create, dirs)
+        except OSError:
+            parent = None
+        yield parent
+
+
+def _walk_pinned_dir(folder: Path, create: bool, dirs: ExitStack) -> int | None:
+    path = _absolute_folder(folder)
+    if not path.is_absolute() or ".." in path.parts:
+        return None
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    parent = os.open(Path(path.anchor), flags)
+    dirs.callback(os.close, parent)
+    for part in path.parts[1:]:
+        try:
+            child = os.open(part, flags, dir_fd=parent)
+        except FileNotFoundError:
+            if not create:
+                return None
+            with suppress(FileExistsError):
+                os.mkdir(part, mode=0o700, dir_fd=parent)
+            child = os.open(part, flags, dir_fd=parent)
+        dirs.callback(os.close, child)
+        parent = child
+        if part == ".rows" and files_have_owners() and not belongs_to_me(os.fstat(parent), 0o022):
+            return None
+    if files_have_owners() and not belongs_to_me(os.fstat(parent), 0o022):
+        return None
+    return parent
+
+
+def _ready_folder(folder: Path, *, create: bool = False) -> Path | None:
+    path = _absolute_folder(folder)
     if any(is_link(part) for part in (path, *path.parents)):
         return None
     rows = path.parent
@@ -109,23 +176,22 @@ def _document_entries(folder: Path, dir_fd: int | None = None) -> Iterator[tuple
                         yield path, info
 
 
+@contextmanager
+def _document_folder(folder: Path, *, create: bool = False) -> Iterator[tuple[Path, int | None] | None]:
+    if _supports_dir_fd():
+        with _open_pinned_dir(folder, create=create) as dir_fd:
+            yield (folder, dir_fd) if dir_fd is not None else None
+    elif os.name != "posix":
+        ready = _ready_folder(folder, create=create)
+        yield (ready, None) if ready is not None else None
+    else:
+        yield None
+
+
 def _evict_documents(folder: Path) -> None:
-    with suppress(OSError):
-        ready = _ready_folder(folder)
-        if ready is None:
-            return
-        if not (hasattr(os, "O_DIRECTORY") and os.unlink in os.supports_dir_fd):
-            _evict_entries(ready)
-            return
-        dir_fd = os.open(ready, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0))
-        try:
-            opened, expected = os.fstat(dir_fd), ready.lstat()
-            if (opened.st_dev, opened.st_ino) != (expected.st_dev, expected.st_ino):
-                return
-            if not files_have_owners() or belongs_to_me(opened, 0o022):
-                _evict_entries(ready, dir_fd)
-        finally:
-            os.close(dir_fd)
+    with suppress(OSError), _document_folder(folder) as opened:
+        if opened is not None:
+            _evict_entries(*opened)
 
 
 def _evict_entries(folder: Path, dir_fd: int | None = None) -> None:
@@ -144,21 +210,21 @@ def _evict_entries(folder: Path, dir_fd: int | None = None) -> None:
             break
 
 
-def _view_documents(views_base: Path) -> Iterator[tuple[Path, os.stat_result]]:
+def _view_documents(views_base: Path) -> Iterator[tuple[Path, os.stat_result, int | None]]:
     with suppress(OSError):
         if is_link(views_base.parent):
             return
         for view, _ in _owned_views(views_base):
-            rows = view / ".rows"
-            documents = rows / "documents"
-            with suppress(OSError):
-                if not is_link(rows) and private_folder(rows) and private_folder(documents):
-                    yield from _document_entries(documents)
+            with suppress(OSError), _document_folder(view / ".rows" / "documents") as opened:
+                if opened is not None:
+                    folder, dir_fd = opened
+                    for path, info in _document_entries(folder, dir_fd):
+                        yield path, info, dir_fd
 
 
 def document_cache_stats(views_base: Path) -> dict[str, int]:
     count = size = 0
-    for _, info in _view_documents(views_base):
+    for _, info, _ in _view_documents(views_base):
         count += 1
         size += info.st_size
     return {"entries": count, "bytes": size}
@@ -166,11 +232,44 @@ def document_cache_stats(views_base: Path) -> dict[str, int]:
 
 def purge_document_caches(views_base: Path) -> int:
     removed = 0
-    for path, _ in _view_documents(views_base):
+    for path, _, dir_fd in _view_documents(views_base):
         with suppress(OSError):
-            path.unlink()
+            if dir_fd is None:
+                path.unlink()
+            else:
+                os.unlink(path.name, dir_fd=dir_fd)
             removed += 1
     return removed
+
+
+def _write_pieces_at(dir_fd: int, name: str, data: bytes) -> None:
+    tmp = f".tmp-{os.getpid()}-{os.urandom(8).hex()}"
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
+    tmp_fd = os.open(tmp, flags, 0o600, dir_fd=dir_fd)
+    published = False
+    try:
+        try:
+            with os.fdopen(tmp_fd, "wb", closefd=False) as out:
+                out.write(data)
+        finally:
+            os.close(tmp_fd)
+        os.replace(tmp, name, src_dir_fd=dir_fd, dst_dir_fd=dir_fd)
+        published = True
+    finally:
+        if not published:
+            with suppress(FileNotFoundError):
+                os.unlink(tmp, dir_fd=dir_fd)
+
+
+def _write_pieces(path: Path, data: bytes) -> None:
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as out:
+        pending = Path(out.name)
+        try:
+            out.write(data)
+            out.close()
+            pending.replace(path)
+        finally:
+            pending.unlink(missing_ok=True)
 
 
 class DocumentCache:
@@ -226,26 +325,26 @@ class DocumentCache:
 
     def pieces(self, key: str, version: str, source: str, file: str, pieces: list[Piece] | None = None) -> list[Piece] | None:
         try:
-            folder = _ready_folder(self._folder, create=pieces is not None)
-            if folder is None:
-                return None
-            name = hashlib.sha256((self._policy + key).encode("utf-8", "surrogatepass")).hexdigest()
-            path = folder / name
-            if pieces is None:
-                return _read_pieces(path, version, source, file)
-            payload = json.dumps(pieces, ensure_ascii=True).encode("ascii")
-            if len(payload) > _LIMIT:
-                return None
-            with tempfile.NamedTemporaryFile(dir=folder, delete=False) as out:
-                pending = Path(out.name)
-                try:
-                    out.write(json.dumps([_FORMAT, version, hashlib.sha256(payload).hexdigest()]).encode("ascii") + b"\n")
-                    out.write(payload)
-                    out.close()
-                    pending.replace(path)
-                finally:
-                    pending.unlink(missing_ok=True)
-            _evict_documents(folder)
+            with _document_folder(self._folder, create=pieces is not None) as opened:
+                if opened is None:
+                    return None
+                folder, dir_fd = opened
+                name = hashlib.sha256((self._policy + key).encode("utf-8", "surrogatepass")).hexdigest()
+                path = folder / name
+                if pieces is None:
+                    if dir_fd is not None:
+                        return _read_pieces_at(dir_fd, name, version, source, file)
+                    return _read_pieces(path, version, source, file)
+                payload = json.dumps(pieces, ensure_ascii=True).encode("ascii")
+                header = json.dumps([_FORMAT, version, hashlib.sha256(payload).hexdigest()]).encode("ascii")
+                if len(header) + 1 + len(payload) > _LIMIT:
+                    return None
+                data = header + b"\n" + payload
+                if dir_fd is None:
+                    _write_pieces(path, data)
+                else:
+                    _write_pieces_at(dir_fd, name, data)
+                _evict_entries(folder, dir_fd)
         except (OSError, ValueError, RecursionError):
             pass  # an unavailable cache has no effect on the source
         return None
