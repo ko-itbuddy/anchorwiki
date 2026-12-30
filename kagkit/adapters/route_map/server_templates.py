@@ -4,16 +4,17 @@ from __future__ import annotations
 
 import html
 import posixpath
-import re
 from bisect import bisect_left
 from collections import Counter
 from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from urllib.parse import urlsplit
 
+from kagkit.adapters.route_map.syntax import Node, named, parse_loosely, text, walk
 from kagkit.domain.code_facts import FileFacts, RefFact
 from kagkit.domain.code_map import is_test_file
 from kagkit.domain.route_map import SAME_ORIGIN, Call, Gap, MapConfig, address_segments
+from kagkit.domain.signs import is_word
 from kagkit.ports.lsp import Servers
 from kagkit.ports.route_map import ReadResult
 
@@ -26,24 +27,12 @@ _STATIC = frozenset({
 _STATIC_ROOTS = ("/css/", "/js/", "/images/", "/img/", "/assets/", "/static/", "/webjars/")
 _API = ("/api/", "/graphql/", "/rest/")
 _VERBS = frozenset({"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"})
-_TAG_NAME = re.compile(r"</?([a-z][\w:-]*)(?=[\s/>])", re.I)
-_SPACE = re.compile(r"\s*")
-_ATTR = re.compile(r"""([^\s<>=/"']+)(?:\s*=\s*("[^"]*"|'[^']*'|"[^"<\r\n]*|'[^'<\r\n]*|[^\s<>]+))?""")
-_SCRIPT_CLOSE = re.compile(r"</script(?=[\s>])", re.I)
 _LINK_ATTRS = frozenset({"action", "href", "src", "onclick", "replace", "insert", "include"})
 _FRAGMENT_ATTRS = frozenset({"th:replace", "th:insert", "th:include"})
 _METHOD_ATTRS = frozenset({"data-th-method", "th:method", "method"})
 _CONTEXT_PATHS = ("${pageContext.request.contextPath}", "${request.contextPath}")
-_LITERAL = r'''"([^"\r\n]*)"|'([^'\r\n]*)\x27'''
-_QUOTED_INCLUDE = re.compile(
-    r"(?:@include\s*\(|\{%\s*include|<#include|#(?:parse|include)\s*\(|<%@\s*include\s+file\s*=)"
-    rf"\s*(?:{_LITERAL})"
-)
-_PARTIAL_INCLUDE = re.compile(r"\{\{>\s*([\w./-]+)")
-_HELPER = re.compile(rf"\b(route|url|path|asset)\s*\(\s*(?:{_LITERAL})")
-_ROUTE_TOKENS = re.compile(r"""'(?:[^'\\]|\\[\s\S])*'|"(?:[^"\\]|\\[\s\S])*"|(;|\bRoute::)""", re.I)
-_ROUTE = re.compile(rf"(get|post|put|patch|delete|options)\s*\(\s*(?:{_LITERAL})", re.I)
-_ROUTE_NAME = re.compile(rf"->name\(\s*(?:{_LITERAL})", re.I)
+_ROUTE_METHODS = frozenset({"get", "post", "put", "patch", "delete", "options"})
+_HELPERS = frozenset({"route", "url", "path", "asset"})
 
 
 @dataclass(frozen=True)
@@ -55,42 +44,128 @@ class _Link:
     bad: bool = False
 
 
+def _first_php_literal(call: Node) -> str | None:
+    arguments = call.child_by_field_name("arguments")
+    args = named(arguments) if arguments is not None else []
+    parts = named(args[0]) if args and args[0].type == "argument" else []
+    if len(parts) != 1 or parts[0].type not in {"string", "encapsed_string"} or parts[0].has_error:
+        return None
+    segments = named(parts[0])
+    if any(segment.type not in {"string_content", "escape_sequence"} for segment in segments):
+        return None
+    return "".join(text(segment) for segment in segments)
+
+
+def _route_scope(call: Node) -> bool:
+    scope = call.child_by_field_name("scope")
+    if scope is not None and scope.type in {"name", "qualified_name"}:
+        return text(scope).lstrip("\\").lower() == "route"
+    # Without a semicolon the grammar may attach the following Route to the scope of ::get.
+    separator = next((child for child in call.children if child.type == "::"), None)
+    previous = separator.prev_named_sibling if separator is not None else None
+    return previous is not None and previous.is_error and text(previous).lower() == "route"
+
+
 def _route_names(source: str) -> Iterator[tuple[str, str]]:
-    start = None
-    for boundary in _ROUTE_TOKENS.finditer(source):
-        if boundary[1] is None:
+    if not source.lstrip().startswith(("<?php", "<?=")):
+        source = "<?php " + source
+    for call in walk(parse_loosely("php", source.encode("utf-8", "surrogateescape"))):
+        if call.type != "scoped_call_expression":
             continue
-        if start is not None:
-            yield from _route_name(source, start, boundary.start())
-        start = boundary.end() if boundary[0] != ";" else None
-    if start is not None:
-        yield from _route_name(source, start, len(source))
+        name = call.child_by_field_name("name")
+        if name is None or name.type != "name" or text(name).lower() not in _ROUTE_METHODS:
+            continue
+        if not _route_scope(call) or (path := _first_php_literal(call)) is None:
+            continue
+        link = call
+        while (parent := link.parent) is not None and parent.type == "member_call_expression":
+            if parent.child_by_field_name("object") != link:
+                break
+            method = parent.child_by_field_name("name")
+            if method is not None and method.type == "name" and text(method).lower() == "name":
+                if (route := _first_php_literal(parent)) is not None:
+                    yield route, "/" + path.lstrip("/")
+                break
+            link = parent
 
 
-def _route_name(source: str, start: int, end: int) -> Iterator[tuple[str, str]]:
-    if (route := _ROUTE.match(source, start, end)) and (name := _ROUTE_NAME.search(source, route.end(), end)):
-        yield name[1] or name[2] or "", "/" + (route[2] or route[3] or "").lstrip("/")
+def _spaces(source: str, at: int) -> int:
+    while at < len(source) and source[at].isspace():
+        at += 1
+    return at
 
 
-_APPEND = re.compile(r"""\s*\+\s*(?:\$\{[^{}]+\}|\*\{[^{}]+\}|(['"])(.*?)\1)""")
-_TRAILING_SPACE = re.compile(r"\s*\Z")
+def _quoted(source: str, at: int) -> tuple[str, int] | None:
+    quote = source[at:at + 1]
+    if quote not in ("'", '"'):
+        return None
+    for end in range(at + 1, len(source)):
+        if source[end] == quote:
+            return source[at + 1:end], end + 1
+        if source[end] in "\r\n":
+            break
+    return None
+
+
+def _brace_end(source: str, start: int) -> int:
+    at = start
+    while at < len(source) and source[at] not in "{}":
+        at += 1
+    return at
+
+
+def _placeholders(source: str, thyme: bool = False) -> str:
+    parts: list[str] = []
+    start = at = 0
+    markers = ("${",) if thyme else ("${{", "{{", "${")
+    while at < len(source):
+        marker = next((m for m in markers if source.startswith(m, at)), "")
+        if marker:
+            inner = at + len(marker)
+            end = _brace_end(source, inner)
+            close = "}}" if marker.endswith("{{") else "}"
+            if (not thyme or inner != end) and source.startswith(close, end):
+                parts.extend((source[start:at], "{}"))
+                start = at = end + len(close)
+                continue
+        if not thyme and source[at] == "$":
+            end = at + (2 if source.startswith("$!", at) else 1)
+            word = end
+            while end < len(source) and is_word(source[end], "_."):
+                end += 1
+            if end > word:
+                parts.extend((source[start:at], "{}"))
+                start = at = end
+                continue
+        at += 1
+    parts.append(source[start:])
+    return "".join(parts)
 
 
 def _thyme_target(expression: str) -> str:
     source = expression.split("(", 1)[0].strip()
     if not source.startswith(("'", '"')):
-        return re.sub(r"\$\{[^{}]+\}", "{}", source) if source.startswith("/") else source
-    end = source.find(source[0], 1)
-    if end < 0:
+        return _placeholders(source, thyme=True) if source.startswith("/") else source
+    literal = _quoted(source, 0)
+    if literal is None:
         return ""
-    parts = [source[1:end]]
-    at = end + 1
-    while not _TRAILING_SPACE.match(source, at):
-        match = _APPEND.match(source, at)
-        if match is None:
+    head, at = literal
+    parts = [head]
+    while (at := _spaces(source, at)) < len(source):
+        if source[at] != "+":
             return ""
-        parts.append(match[2] if match[1] else "{}")
-        at = match.end()
+        at = _spaces(source, at + 1)
+        if source.startswith(("${", "*{"), at):
+            end = _brace_end(source, at + 2)
+            if end == at + 2 or source[end:end + 1] != "}":
+                return ""
+            parts.append("{}")
+            at = end + 1
+        elif (literal := _quoted(source, at)) is not None:
+            value, at = literal
+            parts.append(value)
+        else:
+            return ""
     return "".join(parts)
 
 
@@ -103,14 +178,18 @@ def _thyme_link(inner: str, at: int, verb: str, fragment: bool) -> _Link:
     return _Link(at, target, verb, fragment, not target or target.startswith(("${", "*{", "#{")))
 
 
-_THYME_START = re.compile(r"[@~]\{")
-
-
-def _thyme(raw: str, offset: int, verb: str = "GET") -> Iterator[_Link]:
+def _thyme(
+    raw: str, offset: int, verb: str = "GET", positions: list[int] | None = None,
+) -> Iterator[_Link]:
+    if positions is None:
+        positions = _byte_offsets(raw)
     at = 0
-    while match := _THYME_START.search(raw, at):
-        start = match.start()
-        at = match.end()
+    while at < len(raw):
+        if not raw.startswith(("@{", "~{"), at):
+            at += 1
+            continue
+        start = at
+        at += 2
         quote = ""
         frames: list[tuple[int, int] | None] = [(start, 0)]
         closed: list[tuple[int, int]] = []
@@ -138,37 +217,14 @@ def _thyme(raw: str, offset: int, verb: str = "GET") -> Iterator[_Link]:
                     if frames:
                         closed.append((opened, at))
                     else:
-                        yield _thyme_link(raw[opened + 2:at], offset + opened, verb, raw[opened] == "~")
+                        yield _thyme_link(raw[opened + 2:at], offset + _byte_at(positions, opened), verb, raw[opened] == "~")
             at += 1
         for frame in frames:
             if frame is not None:
                 opened, _ = frame
-                yield _Link(offset + opened, "", verb, raw[opened] == "~", True)
+                yield _Link(offset + _byte_at(positions, opened), "", verb, raw[opened] == "~", True)
         for opened, end in closed:
-            yield _thyme_link(raw[opened + 2:end], offset + opened, verb, raw[opened] == "~")
-
-
-def _tag_attrs(source: str, at: int) -> tuple[list[tuple[str, str, int]], int]:
-    attrs = []
-    while at < len(source):
-        if space := _SPACE.match(source, at):
-            at = space.end()
-        if at == len(source) or source[at] in "<>":
-            break
-        match = _ATTR.match(source, at)
-        if match is None:
-            at += 1
-            continue
-        key, value = match.groups()
-        at = match.end()
-        if value is None:
-            continue
-        offset = match.start(2)
-        if value.startswith(("\"", "'")):
-            value = value[1:-1] if len(value) > 1 and value[-1] == value[0] else value[1:]
-            offset += 1
-        attrs.append((key.lower(), value, offset))
-    return attrs, at + 1 if source[at:at + 1] == ">" else at
+            yield _thyme_link(raw[opened + 2:end], offset + _byte_at(positions, opened), verb, raw[opened] == "~")
 
 
 def _tag_links(file: str, tag: str, attrs: list[tuple[str, str, int]], names: Mapping[str, str]) -> Iterator[_Link]:
@@ -180,10 +236,10 @@ def _tag_links(file: str, tag: str, attrs: list[tuple[str, str, int]], names: Ma
             key = "th:" + key[3:]
         if key.removeprefix("th:") not in _LINK_ATTRS and not (jsp and tag == "c:url" and key == "value"):
             continue
-        raw = html.unescape(value)
         verb = method if key.endswith("action") else "GET"
         if key.startswith("th:"):
-            if found := list(_thyme(raw, at, verb)):
+            raw, positions = _unescape_positions(value)
+            if found := list(_thyme(raw, at, verb, positions)):
                 yield from found
             elif key in _FRAGMENT_ATTRS:
                 target = raw.split("::", 1)[0].strip()
@@ -191,6 +247,7 @@ def _tag_links(file: str, tag: str, attrs: list[tuple[str, str, int]], names: Ma
             else:
                 yield _Link(at, "", verb, bad=True)
         elif not file.endswith((".html", ".htm")):
+            raw = html.unescape(value)
             if jsp and key in {"action", "href", "src", "value"}:
                 for prefix in _CONTEXT_PATHS:
                     raw = raw.removeprefix(prefix)
@@ -200,11 +257,28 @@ def _tag_links(file: str, tag: str, attrs: list[tuple[str, str, int]], names: Ma
             yield from _plain_link(file, key, raw, at, verb, names)
 
 
+def _helper(source: str) -> tuple[str, str] | None:
+    at = 0
+    while at < len(source):
+        if not is_word(source[at]):
+            at += 1
+            continue
+        start = at
+        while at < len(source) and is_word(source[at]):
+            at += 1
+        name = source[start:at]
+        if name in _HELPERS:
+            opening = _spaces(source, at)
+            if source.startswith("(", opening) and (literal := _quoted(source, _spaces(source, opening + 1))):
+                return name, literal[0]
+    return None
+
+
 def _plain_link(file: str, key: str, raw: str, at: int, verb: str, names: Mapping[str, str]) -> Iterator[_Link]:
     absolute = raw.startswith(("/", "http://", "https://"))
     if "$" in raw or "{{" in raw or "{!!" in raw:
-        if helper := _HELPER.search(raw):
-            name, target = helper[1], helper[2] or helper[3] or ""
+        if helper := _helper(raw):
+            name, target = helper
             if name in {"route", "path"}:
                 target = names.get(target, "")
             if name != "asset":
@@ -212,51 +286,200 @@ def _plain_link(file: str, key: str, raw: str, at: int, verb: str, names: Mappin
         elif not absolute:
             yield _Link(at, "", verb, bad=True)
         else:
-            target = re.sub(r"\$?\{\{[^{}]*\}\}|\$\{[^{}]*\}|\$!?[\w.]+", "{}", raw)
-            yield _Link(at, target, verb)
+            yield _Link(at, _placeholders(raw), verb)
     elif absolute and key in {"href", "src", "action"} and not (file.endswith(".blade.php") and key == "action"):
         yield _Link(at, raw, verb)
 
 
-def _markup_links(file: str, source: str, names: Mapping[str, str]) -> Iterator[_Link]:
-    at, body, script = 0, 0, False
-    script_close_possible = True
-    while (start := source.find("<", at)) >= 0:
-        tag = _TAG_NAME.match(source, start)
-        if tag is None:
-            # Keep script text before non-tag uses of '<', such as a comparison.
-            at = start + 1
+def _byte_offsets(source: str) -> list[int] | None:
+    if source.isascii():
+        return None
+    offsets = [0]
+    for char in source:
+        offsets.append(offsets[-1] + len(char.encode("utf-8", "surrogateescape")))
+    return offsets
+
+
+def _byte_at(offsets: list[int] | None, at: int) -> int:
+    return at if offsets is None else offsets[at]
+
+
+def _unescape_positions(value: str) -> tuple[str, list[int] | None]:
+    if "&" not in value:
+        return value, None
+    source_offsets = _byte_offsets(value)
+    head, *references = value.split("&")
+    parts = [head]
+    positions = [_byte_at(source_offsets, at) for at in range(len(head))]
+    at = len(head)
+    for reference in references:
+        raw = "&" + reference
+        decoded = html.unescape(raw)
+        # Each chunk has at most one entity, at the start. Its suffix keeps its original offsets.
+        suffix = 0
+        while suffix < min(len(raw), len(decoded)) and raw[-suffix - 1] == decoded[-suffix - 1]:
+            suffix += 1
+        positions.extend([_byte_at(source_offsets, at)] * (len(decoded) - suffix))
+        positions.extend(_byte_at(source_offsets, index) for index in range(at + len(raw) - suffix, at + len(raw)))
+        parts.append(decoded)
+        at += len(raw)
+    return "".join(parts), positions
+
+
+def _attributes(tag: Node) -> Iterator[tuple[str, str, int]]:
+    for attr in named(tag):
+        if attr.type != "attribute":
             continue
-        if script:
-            yield from _thyme(source[body:start], body)
-        attrs, at = _tag_attrs(source, tag.end())
-        tag_name = tag[1].lower()
-        yield from _tag_links(file, tag_name, attrs, names)
-        script = tag_name == "script" and source[start + 1] != "/"
-        body = at
-        if script and script_close_possible:
-            closing = _SCRIPT_CLOSE.search(source, body)
-            if closing is None:
-                script_close_possible = False
-            else:
-                yield from _thyme(source[body:closing.start()], body)
-                end = source.find(">", closing.end())
-                at = end + 1 if end >= 0 else len(source)
-                script = False
-    if script:
-        yield from _thyme(source[body:], body)
+        children = named(attr)
+        if len(children) != 2 or children[0].type != "attribute_name":
+            continue
+        key, value = children
+        if value.type == "quoted_attribute_value":
+            contents = named(value)
+            if not contents and not value.has_error:
+                yield text(key).lower(), "", value.start_byte + 1
+                continue
+            if len(contents) != 1:
+                continue
+            value = contents[0]
+        if value.type == "attribute_value":
+            yield text(key).lower(), value.text.decode("utf-8", "surrogateescape"), value.start_byte
 
 
-def _links(file: str, source: str, names: Mapping[str, str]) -> Iterator[_Link]:
-    yield from _markup_links(file, source, names)
-    for directive in _QUOTED_INCLUDE.finditer(source):
-        yield _Link(directive.start(), directive[1] or directive[2] or "", fragment=True)
-    for partial in _PARTIAL_INCLUDE.finditer(source):
-        yield _Link(partial.start(), partial[1], fragment=True)
+def _line_tags(source: bytes, start: int, end: int) -> Iterator[tuple[int, bytes]]:
+    """Find possible recovery boundaries at the start of lines in a damaged span."""
+    at = start
+    for row in source[start:end].split(b"\n"):
+        body = row.lstrip(b" \t\r")
+        if body.startswith(b"<") and body[1:2].isalpha():
+            yield at + len(row) - len(body), body
+        at += len(row) + 1
 
 
-def _newlines(text: str) -> list[int]:
-    return [match.start() for match in re.finditer("\n", text)]
+def _mask(source: bytearray, start: int, end: int) -> None:
+    source[start:end] = b"\n".join(b" " * len(row) for row in source[start:end].split(b"\n"))
+
+
+def _is_script_start(body: bytes) -> bool:
+    return body[:7].lower() == b"<script" and body[7:8] in (b" ", b">", b"\t", b"\r")
+
+
+def _raw_thyme(source: bytes, start: int, end: int) -> Iterator[_Link]:
+    yield from _thyme(source[start:end].decode("utf-8", "surrogateescape"), start)
+
+
+def _recover_script(source: bytes, raw: Node, masked: bytearray) -> Iterator[_Link]:
+    start = raw.start_byte
+    for boundary, body in _line_tags(source, start, raw.end_byte):
+        yield from _raw_thyme(source, start, boundary)
+        if not _is_script_start(body) or (end := body.find(b">")) < 0:
+            _mask(masked, raw.prev_named_sibling.start_byte, boundary)
+            return
+        start = boundary + end + 1
+    _mask(masked, raw.prev_named_sibling.start_byte, raw.end_byte)
+    yield from _raw_thyme(source, start, raw.end_byte)
+
+
+def _recover_tags(source: bytes, root: Node) -> Node:
+    masked = None
+    for node in walk(root):
+        if node.type not in {"start_tag", "self_closing_tag"} or not node.has_error:
+            continue
+        # The grammar can take the next line's opening quote as this value's closing quote.
+        after_line = source.find(b"\n", node.start_byte, node.end_byte)
+        if after_line < 0:
+            continue
+        boundary = None
+        for cut, body in _line_tags(source, after_line + 1, node.end_byte):
+            boundary = cut
+            if b">" in body:
+                break
+        if boundary is not None:
+            if masked is None:
+                masked = bytearray(source)
+            _mask(masked, node.start_byte, boundary)
+    return root if masked is None else parse_loosely("html", bytes(masked))
+
+
+def _markup_links(file: str, source: bytes, names: Mapping[str, str]) -> Iterator[_Link]:
+    root = parse_loosely("html", source)
+    recovered: list[_Link] = []
+    if root.has_error:
+        masked = None
+        for node in walk(root):
+            if node.type == "raw_text" and node.parent.is_error and node.prev_named_sibling is not None:
+                opening = node.prev_named_sibling
+                tag = next((part for part in named(opening) if part.type == "tag_name"), None)
+                if tag is not None and text(tag).lower() == "script":
+                    if masked is None:
+                        masked = bytearray(source)
+                    recovered.extend(_tag_links(file, "script", list(_attributes(opening)), names))
+                    recovered.extend(_recover_script(source, node, masked))
+        if masked is not None:
+            source = bytes(masked)
+            root = parse_loosely("html", source)
+        if root.has_error:
+            root = _recover_tags(source, root)
+    yield from recovered
+    for node in walk(root):
+        if node.type in {"start_tag", "self_closing_tag"}:
+            tag = next((part for part in named(node) if part.type == "tag_name"), None)
+            if tag is not None:
+                yield from _tag_links(file, text(tag).lower(), list(_attributes(node)), names)
+        elif node.type == "raw_text" and node.parent.type == "script_element":
+            yield from _raw_thyme(source, node.start_byte, node.end_byte)
+
+
+def _include_argument(source: str, at: int) -> int | None:
+    for marker in ("@include", "#parse", "#include"):
+        if source.startswith(marker, at):
+            after = _spaces(source, at + len(marker))
+            return _spaces(source, after + 1) if source.startswith("(", after) else None
+    if source.startswith("<#include", at):
+        return _spaces(source, at + len("<#include"))
+    if source.startswith("{%", at):
+        after = _spaces(source, at + 2)
+        if source.startswith("include", after):
+            return _spaces(source, after + len("include"))
+    if source.startswith("<%@", at):
+        after = _spaces(source, at + 3)
+        if source.startswith("include", after) and source[after + 7:after + 8].isspace():
+            field = _spaces(source, after + 7)
+            if source.startswith("file", field):
+                equals = _spaces(source, field + 4)
+                if source.startswith("=", equals):
+                    return _spaces(source, equals + 1)
+    return None
+
+
+def _directives(source: str) -> Iterator[_Link]:
+    offsets = _byte_offsets(source)
+    at = 0
+    while at < len(source):
+        if source.startswith("{{>", at):
+            start = end = _spaces(source, at + 3)
+            while end < len(source) and is_word(source[end], "_./-"):
+                end += 1
+            if end > start:
+                yield _Link(_byte_at(offsets, at), source[start:end], fragment=True)
+                at = end
+                continue
+        if source[at] in "@#<{" and (argument := _include_argument(source, at)) is not None:
+            if (literal := _quoted(source, argument)) is not None:
+                target, end = literal
+                yield _Link(_byte_at(offsets, at), target, fragment=True)
+                at = end
+                continue
+        at += 1
+
+
+def _links(file: str, source: str, data: bytes, names: Mapping[str, str]) -> Iterator[_Link]:
+    yield from sorted(_markup_links(file, data, names), key=lambda item: item.at)
+    yield from _directives(source)
+
+
+def _newlines(data: bytes) -> list[int]:
+    return [at for at, byte in enumerate(data) if byte == 10]
 
 
 def _request(repo: str, file: str, line: int, item: _Link) -> Call | Gap | None:
@@ -312,7 +535,7 @@ def _fragment_target(file: str, target: str, files: Mapping[str, str]) -> str | 
 
 class ServerTemplateReader:
     name = "server-templates"
-    version = "4"
+    version = "5"
     side = "call"
     servers: tuple[str, ...] = ()
 
@@ -335,9 +558,10 @@ class ServerTemplateReader:
         for file, text in sorted(files.items()):
             if not _template(file):
                 continue
-            newlines = _newlines(text)
+            data = text.encode("utf-8", "surrogateescape")
+            newlines = _newlines(data)
             # Distinct expressions on a line can produce identical Gap rows.
-            for item in dict.fromkeys(_links(file, text, names)):
+            for item in dict.fromkeys(_links(file, text, data, names)):
                 line = 1 + bisect_left(newlines, item.at)
                 if item.fragment:
                     if item.bad or _fragment_target(file, item.target, files) is None:
@@ -350,7 +574,7 @@ class ServerTemplateReader:
 
 class ServerTemplateCallReader:
     name = "server-template-fragments"
-    version = "4"
+    version = "5"
     server = ""
 
     def __init__(self, servers: Servers | None = None) -> None:
@@ -371,9 +595,10 @@ class ServerTemplateCallReader:
         facts = []
         for file, text in sorted(files.items()):
             refs = []
-            newlines = _newlines(text)
+            data = text.encode("utf-8", "surrogateescape")
+            newlines = _newlines(data)
             if file not in beside:
-                for item in _links(file, text, {}):
+                for item in _links(file, text, data, {}):
                     if (item.fragment and not item.bad and (target := _fragment_target(file, item.target, files))
                             and target != file):
                         line = 1 + bisect_left(newlines, item.at)

@@ -12,7 +12,7 @@ from unittest.mock import patch
 
 from kagkit.adapters.cache.unity_asset_cache import UnityAssetCache
 from kagkit.adapters.call_graph.csharp_calls import CSharpCallReader
-from kagkit.adapters.call_graph.unity_assets import unity_diagnostics
+from kagkit.adapters.call_graph.unity_assets import build_unity_facts, unity_diagnostics
 from kagkit.adapters.call_graph.unity_map import unity_blob, unity_excerpt, unity_key
 from kagkit.adapters.evidence.code_adapter import CodeEvidenceAdapter
 from kagkit.adapters.route_map.commit_tree import CommitSourceTree
@@ -194,6 +194,27 @@ class UnityProjectTest(TestCase):
             for anchor in (projected, old_projection):
                 self.assertEqual(adapter.read_full(source, loc, anchor), ("", "  typelessdata: []"))
                 self.assertEqual(adapter.text_then(source, loc, anchor), ("  typelessdata: []", ""))
+
+    def test_text_asset_references_respect_token_and_attribute_boundaries(self):
+        files = {
+            "Assets/Tile.prefab": "%YAML 1.1\n--- !u!1 &1\nGameObject: {}\n",
+            "Assets/Tile.prefab.meta": f"fileFormatVersion: 2\r\nGuId: {GUID.upper()} \r\n",
+            "Assets/Main.asmdef": f'{{"references": ["GUID:{GUID.upper()}", "notGUID:{GUID}"]}}',
+            "Assets/Materials/Core.shader": ' # include_with_pragmas "Lighting.hlsl"\n#include_more "Fake.hlsl"',
+            "Assets/Materials/Lighting.hlsl": "",
+            "Assets/Materials/Fake.hlsl": "",
+            "Assets/Ui.uxml": """<ui:Style note="src='Fake.uss'" src = "Colours.uss" />""",
+            "Assets/Colours.uss": "",
+            "Assets/Fake.uss": "",
+        }
+        facts = {fact.path: fact for fact in build_unity_facts(files, {}, {})}
+        for source, target in (
+            ("Assets/Main.asmdef", "Assets/Tile.prefab"),
+            ("Assets/Materials/Core.shader", "Assets/Materials/Lighting.hlsl"),
+            ("Assets/Ui.uxml", "Assets/Colours.uss"),
+        ):
+            with self.subTest(source=source):
+                self.assertEqual([(ref.target, ref.line) for ref in facts[source].refs], [((target, ""), 1)])
 
     def test_full_project_inventory_links_and_projection(self):
         files = {

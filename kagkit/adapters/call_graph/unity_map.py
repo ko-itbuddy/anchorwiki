@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import re
 import struct
 from collections.abc import Callable, Iterator
 from typing import IO
@@ -14,7 +13,7 @@ from kagkit.domain.unity_project import BINARY_NOTICE, MAX_METADATA, MEDIA_EXTEN
 _LINE_LIMIT = 8192
 _PROJECTION_LIMIT = 4 * 1024 * 1024
 _MAX_EXTERNALS = 16_384
-_HEAVY = re.compile(rb"(?:typelessdata|image data|m_IndexBuffer|m_VertexData):", re.I)
+_HEAVY = frozenset({b"typelessdata", b"image data", b"m_indexbuffer", b"m_vertexdata"})
 _CURVES = frozenset({
     b"m_Curve", b"curve", b"m_RotationCurves", b"m_CompressedRotationCurves", b"m_EulerCurves",
     b"m_PositionCurves", b"m_ScaleCurves", b"m_FloatCurves", b"m_EditorCurves", b"m_EulerEditorCurves",
@@ -44,6 +43,7 @@ def _projection(head: bytes, stream: IO[bytes], *, animation: bool) -> tuple[str
     at_document_boundary = False
     for line, long in _lines(head, stream):
         body = line.lstrip()
+        key, colon, _ = body.partition(b":")
         indent = len(line) - len(body)
         if body and skipped is not None and (indent < skipped or indent == skipped and not body.startswith(b"- ")):
             skipped = None
@@ -51,8 +51,7 @@ def _projection(head: bytes, stream: IO[bytes], *, animation: bool) -> tuple[str
             line = b"\n"
         elif long:
             line = b"\n"
-        elif (match := _HEAVY.match(body)) or (animation and body.partition(b":")[0] in _CURVES):
-            key = match.group()[:-1] if match else body.partition(b":")[0]
+        elif (colon and key.lower() in _HEAVY) or (animation and key in _CURVES):
             skipped = indent
             line = b" " * indent + key + b": []\n"
         if len(parts) + len(line) > _PROJECTION_LIMIT:
@@ -143,7 +142,8 @@ def serialized_externals(head: bytes, stream: IO[bytes], actual_size: int) -> tu
         if len(data) != size:
             return None
         meta = _Metadata(data, offset, order)
-        if re.fullmatch(rb"[0-9][ -~]{0,63}", meta.string(64)) is None:
+        release = meta.string(64)
+        if not release[:1].isdigit() or any(byte < 32 or byte > 126 for byte in release):
             return None
         meta.skip(4)
         tree = bool(meta.number("B"))

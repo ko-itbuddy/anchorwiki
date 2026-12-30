@@ -2,7 +2,7 @@
 
 from unittest import TestCase
 
-from kagkit.adapters.route_map.server_templates import ServerTemplateCallReader, ServerTemplateReader, template_unread_counts
+from kagkit.adapters.route_map.server_templates import ServerTemplateCallReader, ServerTemplateReader, _route_names, template_unread_counts
 from kagkit.application.map_uc import RouteMap
 from kagkit.domain.route_map import MapConfig, show_path
 from scripts.map import as_data, as_text
@@ -34,6 +34,44 @@ class ServerTemplateMapTest(TestCase):
                 self.assertEqual([(show_path(call.path), call.line) for call in read.calls],
                                  [("/api/script", 1), ("/after", 2)])
                 self.assertEqual(read.gaps, [])
+
+    def test_unclosed_attribute_recovers_at_following_tag(self):
+        files = {"views/cart.html": '<div title="장바구니\n<a th:href="@{/after}"></a>'}
+        read = ServerTemplateReader().read("shop", files, MapConfig())
+        self.assertEqual([(show_path(call.path), call.line) for call in read.calls], [("/after", 2)])
+        self.assertEqual(read.gaps, [])
+
+    def test_thymeleaf_entities_keep_original_line_offsets(self):
+        files = {"views/cart.html": '<button th:onclick="장바구니 &amp;&amp;&amp;&amp;\n'
+                                    '[[&#64;{/cart}]]&#10; [[@{/after}]]">cart</button>'}
+        read = ServerTemplateReader().read("shop", files, MapConfig())
+        self.assertEqual([(show_path(call.path), call.line) for call in read.calls],
+                         [("/cart", 2), ("/after", 2)])
+        self.assertEqual(read.gaps, [])
+
+    def test_incomplete_script_end_tag_recovers_at_following_tag(self):
+        files = {"views/cart.html": '<script>const p = [[@{/api/script}]];</script \n<a th:href="@{/after}"></a>'}
+        read = ServerTemplateReader().read("shop", files, MapConfig())
+        self.assertEqual([(show_path(call.path), call.line) for call in read.calls],
+                         [("/api/script", 1), ("/after", 2)])
+        self.assertEqual(read.gaps, [])
+
+    def test_blade_route_after_apostrophe_in_php_comment(self):
+        files = {
+            "routes/web.php": "<?php\n// don't remove this route\n"
+                              "Route::get('/items', ItemController::class)->name('items');",
+            "views/cart.blade.php": """<a href="{{ route('items') }}"></a>""",
+        }
+        read = ServerTemplateReader().read("shop", files, MapConfig())
+        self.assertEqual([show_path(call.path) for call in read.calls], ["/items"])
+        self.assertEqual(read.gaps, [])
+
+    def test_unclosed_php_literal_with_escaped_quotes_keeps_complete_route(self):
+        prefix = "Route::get('/items;view=grid', ItemController::class)->name('items;list');\n"
+        for pairs in (1000, 2000, 4000):
+            with self.subTest(length=1 + 2 * pairs):
+                source = prefix + "'" + r"\'" * pairs
+                self.assertEqual(list(_route_names(source)), [("items;list", "/items;view=grid")])
 
     def test_unclosed_thymeleaf_outer_expression_keeps_closed_inner_expression(self):
         files = {"views/cart.html": '<a th:href="@{/broken @{/valid}"></a>\n<a th:href="@{/after}"></a>'}

@@ -4,13 +4,13 @@ from __future__ import annotations
 
 import json
 import posixpath
-import re
-from collections.abc import Collection, Mapping
+from collections.abc import Collection, Iterator, Mapping
 from dataclasses import asdict
 
 from kagkit.adapters.route_map.yaml_tree import Entry, YamlUnread, parse_yaml
 from kagkit.domain.code_facts import USES_COMPONENT, FileFacts, RefFact
 from kagkit.domain.route_map import Unread
+from kagkit.domain.signs import is_word
 from kagkit.domain.unity_project import BINARY_NOTICE, BUILTIN_GUIDS, unity_extension, unity_language, unity_vendor
 from kagkit.domain.unity_yaml import (
     UnityAssetRef,
@@ -25,8 +25,41 @@ from kagkit.domain.unity_yaml import (
 )
 
 PACKED = "\n# kagkit unity projection "
-_GUID = re.compile(r"^guid:\s*([0-9a-f]{32})\s*$", re.I | re.M)
-_REFERENCE = re.compile(r"\b(?:GUID:|guid\W{1,4})([0-9a-f]{32})\b", re.I)
+
+def _meta_guid(content: str) -> str:
+    waiting = False
+    for row in content.split("\n"):
+        if waiting and not row.strip():
+            continue
+        field = row[:5].lower() == "guid:"
+        candidate = row[5:] if field else row if waiting else ""
+        guid = candidate.strip().lower()
+        if is_unity_guid(guid):
+            return guid
+        waiting = field and not candidate.strip()
+    return ""
+
+
+def _guid_references(content: str) -> Iterator[tuple[int, str]]:
+    for line, row in enumerate(content.splitlines(), 1):
+        for at, char in enumerate(row):
+            if char not in "gG" or row[at:at + 4].lower() != "guid" or (at and is_word(row[at - 1])):
+                continue
+            start = at + 4
+            while start < min(at + 8, len(row)) and not is_word(row[start]):
+                start += 1
+            end = start + 32
+            guid = row[start:end].lower()
+            if start > at + 4 and is_unity_guid(guid) and (end == len(row) or not is_word(row[end])):
+                yield line, guid
+
+
+def _document_starts(content: str) -> Iterator[int]:
+    at = 0
+    for row in content.split("\n"):
+        if row.startswith("--- !u!"):
+            yield at
+        at += len(row) + 1
 
 
 def pack_unity(
@@ -60,8 +93,8 @@ def read_meta_guids(files: Mapping[str, str]) -> dict[str, str]:
     for rel_path, content in sorted(files.items()):
         if not rel_path.endswith(".meta"):
             continue
-        if match := _GUID.search(content):
-            guids[match[1].lower()] = asset_path_from_meta(rel_path)
+        if guid := _meta_guid(content):
+            guids[guid] = asset_path_from_meta(rel_path)
     return guids
 
 
@@ -124,9 +157,7 @@ def extract_unity_file(
     events: list[UnityEventCall] = []
     refs: list[UnityAssetRef] = []
     unread = []
-    cuts = [m.start() for m in re.finditer(r"^--- !u!", text, re.M)]
-    if not cuts:
-        cuts = [0]
+    cuts = list(_document_starts(text)) or [0]
     before = text.count("\n", 0, cuts[0])
     for start, end in zip(cuts, [*cuts[1:], len(text)]):
         chunk = text[start:end]
@@ -208,12 +239,11 @@ def unity_diagnostics(repo: str, files: Mapping[str, str], inventory: Collection
             references = [(item.guid, item.line) for item in facts.refs]
             references.extend((script.guid, script.line) for script in facts.scripts)
         else:
-            references = [(match[1].lower(), line) for line, row in enumerate(content.splitlines(), 1)
-                          for match in _REFERENCE.finditer(row)]
+            references = [(guid, line) for line, guid in _guid_references(content)]
         for guid, line in sorted(set(references)):
             if guid not in known:
                 notices.append(Unread(repo, path, "U02_broken_guid", (line, line)))
-        if (path.endswith(".meta") and not _GUID.search(content) and not content.startswith("Unity asset pointer")
+        if (path.endswith(".meta") and not _meta_guid(content) and not content.startswith("Unity asset pointer")
                 and not (facts and facts.unread)):
             unparsed.append(path)
     if unparsed:
@@ -243,8 +273,59 @@ def _named_targets(objects: Mapping[str, dict[str, object]]) -> dict[str, str]:
     return {name: paths[0] for name, paths in names.items() if len(paths) == 1}
 
 
-_INCLUDE = re.compile(r'^\s*#\s*include(?:_with_pragmas)?\s+"([^"]+)"')
-_UI_SOURCE = re.compile(r"""<(?:[\w.-]+:)?(?:Style|Template)\b[^>]*\bsrc=["']([^"']+)["']""")
+def _shader_include(row: str) -> str:
+    directive = row.lstrip()
+    if not directive.startswith("#"):
+        return ""
+    directive = directive[1:].lstrip()
+    for word in ("include_with_pragmas", "include"):
+        if directive.startswith(word) and directive[len(word):len(word) + 1].isspace():
+            value = directive[len(word):].lstrip()
+            if value.startswith('"'):
+                end = value.find('"', 1)
+                if end > 1:
+                    return value[1:end]
+    return ""
+
+
+def _xml_source(attributes: str) -> str:
+    at = 0
+    while at < len(attributes):
+        if attributes[at].isspace():
+            at += 1
+            continue
+        start = at
+        while at < len(attributes) and is_word(attributes[at], "_.:-"):
+            at += 1
+        name = attributes[start:at]
+        while at < len(attributes) and attributes[at].isspace():
+            at += 1
+        if at == len(attributes) or attributes[at] != "=":
+            return ""
+        at += 1
+        while at < len(attributes) and attributes[at].isspace():
+            at += 1
+        quote = attributes[at:at + 1]
+        if quote not in ('"', "'") or (end := attributes.find(quote, at + 1)) < 0:
+            return ""
+        if name == "src":
+            return attributes[at + 1:end]
+        at = end + 1
+    return ""
+
+
+def _ui_source(row: str) -> str:
+    for markup in row.split("<")[1:]:
+        tag, close, _ = markup.partition(">")
+        if not close:
+            continue
+        stop = 0
+        while stop < len(tag) and is_word(tag[stop], "_.:-"):
+            stop += 1
+        if tag[:stop].rsplit(":", 1)[-1] in {"Style", "Template"}:
+            if source := _xml_source(tag[stop:]):
+                return source
+    return ""
 
 
 def _named_refs(path: str, content: str, obj: Mapping[str, object], names: Mapping[str, str], files: Mapping[str, str]) -> list[RefFact]:
@@ -261,11 +342,10 @@ def _named_refs(path: str, content: str, obj: Mapping[str, object], names: Mappi
     ext = unity_extension(path)
     for line, row in enumerate(content.splitlines(), 1):
         targets = [target for name, target in candidates.items() if json.dumps(name) in row]
-        local = _INCLUDE.search(row) if ext in {".shader", ".hlsl", ".cginc", ".compute"} else (
-            _UI_SOURCE.search(row) if ext == ".uxml" else None
+        target = _shader_include(row) if ext in {".shader", ".hlsl", ".cginc", ".compute"} else (
+            _ui_source(row) if ext == ".uxml" else ""
         )
-        if local:
-            target = local[1]
+        if target:
             targets.append(target if target.startswith(("Assets/", "Packages/")) else
                            posixpath.normpath(posixpath.join(posixpath.dirname(path), target)))
         for target in targets:
@@ -296,9 +376,8 @@ def build_unity_facts(
         content, parsed = _unpack(rel_path, raw)
         if parsed is None:
             parsed = UnityFileMap((), (), tuple(
-                UnityAssetRef(rel_path, line, match[1].lower(), "guid")
-                for line, row in enumerate(content.splitlines(), 1)
-                for match in _REFERENCE.finditer(row)
+                UnityAssetRef(rel_path, line, guid, "guid")
+                for line, guid in _guid_references(content)
             ))
         refs = _asset_imports(rel_path, parsed, files, guids)
         if rel_path in objects or unity_extension(rel_path) in {".shader", ".hlsl", ".cginc", ".compute", ".uxml"}:
