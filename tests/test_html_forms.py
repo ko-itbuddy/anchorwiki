@@ -120,6 +120,7 @@ class HtmlFormMapIntegrationTest(PeersCase):
         self.ok(init, "--pack", "packs/code-repo", "--kb", str(kb), "--name", "forms", "--visibility", "private")
         sources = (
             ("thsrc", "th.html", '<form th:action="@{/save}" method="post"><button>Save</button></form>\n'),
+            ("dynsrc", "dyn.html", '<form [action]="saveUrl" method="post"><button>Save</button></form>\n'),
             ("samesrc", "same.html", '<form method="post"><input name="a"></form>\n'),
             ("noopsrc", "noop.html", '<form action="javascript:void(0)"></form><form method="dialog"></form>\n'),
         )
@@ -133,14 +134,15 @@ class HtmlFormMapIntegrationTest(PeersCase):
         self.assertEqual(rc, 0, out.getvalue() + err.getvalue())
         self.assertNotIn("none was read", out.getvalue() + err.getvalue())
         checked = self.ok(check, "--kb", str(kb))
-        self.assertIn("thsrc: url-dynamic=1", checked)
+        self.assertIn("dynsrc: url-dynamic=1", checked)
+        self.assertIn("thsrc: base-unbound=1", checked)
         self.assertIn("noopsrc excluded: form=2", checked)
 
         text_out, text_err = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(text_out), contextlib.redirect_stderr(text_err):
             rc = map_script.main(["--kb", str(kb), "--gaps"])
         self.assertEqual(rc, 0, text_out.getvalue() + text_err.getvalue())
-        self.assertIn("thsrc:th.html:1", text_out.getvalue())
+        self.assertIn("dynsrc:dyn.html:1", text_out.getvalue())
         self.assertIn("url-dynamic", text_out.getvalue())
 
         gaps_out, gaps_err = io.StringIO(), io.StringIO()
@@ -150,7 +152,8 @@ class HtmlFormMapIntegrationTest(PeersCase):
         gaps = json.loads(gaps_out.getvalue())
         self.assertEqual(
             sorted((g["reason"], g["at"]) for g in gaps),
-            [("url-dynamic", "samesrc:same.html:1"), ("url-dynamic", "thsrc:th.html:1")],
+            [("base-unbound", "thsrc:th.html:1"), ("url-dynamic", "dynsrc:dyn.html:1"),
+             ("url-dynamic", "samesrc:same.html:1")],
         )
 
 

@@ -23,6 +23,7 @@ PURE_STDLIB: frozenset[str] = frozenset(
         "functools",
         "graphlib",
         "hashlib",
+        "heapq",
         "html",
         "itertools",
         "json",
@@ -63,6 +64,7 @@ FORBIDDEN_IO_MODULES: frozenset[str] = frozenset(
 
 # Modules beside the pure ones that the domain may import, by their whole name: they cut or quote text.
 DOMAIN_TEXT_ONLY: frozenset[str] = frozenset({"shlex", "urllib.parse"})
+DOMAIN_RUST_EXT = frozenset({"kagkit_rs"})
 
 # The libraries that map rows to objects and check them: only the store and the cache of excerpts import them, so nothing else depends on how rows are held.
 STORE_ONLY: frozenset[str] = frozenset({"peewee", "playhouse", "pydantic", "pydantic_core"})
@@ -141,7 +143,7 @@ def _check_domain_import(layer: str, module: str, lineno: int, target: str) -> L
     if target.startswith("."):
         return LayerViolation(layer, module, lineno, target, "relative import not allowed in domain")
     top = _top_level(target)
-    if target == "kagkit.domain" or target.startswith("kagkit.domain.") or target in DOMAIN_TEXT_ONLY:
+    if target == "kagkit.domain" or target.startswith("kagkit.domain.") or target in DOMAIN_TEXT_ONLY | DOMAIN_RUST_EXT:
         return None
     if top == "kagkit" or top == "scripts":
         return LayerViolation(layer, module, lineno, target, "domain must not import other layers")

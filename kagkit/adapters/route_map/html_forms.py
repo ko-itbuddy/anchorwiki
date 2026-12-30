@@ -268,6 +268,21 @@ class HtmlFormReader:
     side = "call"
     servers: tuple[str, ...] = ()
 
+    def __init__(self, *, server_templates: bool = False) -> None:
+        self.server_templates = server_templates
+        if server_templates:
+            self.version += "+server-templates"
+
+    def _delegated(self, file: str, entry: _FormEntry) -> bool:
+        if not self.server_templates:
+            return False
+        attrs = entry.attrs
+        return any(key in attrs for key in ("th:action", "data-th-action")) or (
+            file.lower().endswith(".blade.php") and any(
+                mark in attrs.get("action", "") for mark in ("{{", "{!!", "<?", "$")
+            )
+        )
+
     def language(self, rel_path: str) -> str | None:
         if is_test_file(rel_path):
             return None
@@ -278,6 +293,7 @@ class HtmlFormReader:
             1
             for file_path, source in files.items()
             for entry in _scan_forms(file_path, source)
+            if not self._delegated(file_path, entry)
             if _classify_entry(file_path, entry) != "ignore"
         )
 
@@ -286,7 +302,8 @@ class HtmlFormReader:
         result = ReadResult()
         for file_path in one_by_one(sorted(files)):
             for entry in _scan_forms(file_path, files[file_path]):
-                self._handle_entry(result, repo, file_path, entry)
+                if not self._delegated(file_path, entry):
+                    self._handle_entry(result, repo, file_path, entry)
         return result
 
     @staticmethod

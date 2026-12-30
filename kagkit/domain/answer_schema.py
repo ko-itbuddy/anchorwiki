@@ -10,6 +10,7 @@ import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime
+from itertools import groupby
 from typing import Any
 
 from kagkit.domain.addresses import address_note
@@ -514,23 +515,71 @@ class _Packing:
         )
 
 
-def _among_the_rows(rows: list[CitedFact], passages: list[CitedFact], asked_for: set[str], question: str, adapter_by_kind: Mapping[str, str]) -> list[CitedFact]:
+def _among_the_rows(
+    rows: list[CitedFact], passages: list[CitedFact], asked_for: set[str], question: str,
+    adapter_by_kind: Mapping[str, str], document_first: set[str],
+) -> list[CitedFact]:
     """The passages behind the rows that the question itself found, before those that are only beside them."""
     first = sum(1 for f in rows if f.id in asked_for)
     line, code = rows[:first], asks_for_code(question)
 
     def gives_way(row: CitedFact, passage: CitedFact) -> bool:
         """Code that nobody confirmed and that holds no word more than the passage; without `holds` it is all of them."""
-        if code or passage.weak or row.confidence == "confirmed" or not row.evidence:
+        if code or passage.weak or not _unconfirmed_code(row, adapter_by_kind):
             return False
-        if any(adapter_by_kind.get(ev.kind, ev.kind) != "code" for ev in row.evidence):
-            return False
-        return row.weak or not passage.holds or bool(row.holds) and set(row.holds) <= set(passage.holds)
+        return passage.id in document_first or row.weak or not passage.holds or bool(row.holds) and set(row.holds) <= set(passage.holds)
 
+    tail = rows[first:]
     for passage in reversed(passages):
-        at = next((i for i in range(len(line), 0, -1) if line[i - 1].node_type != "chunk" and not gives_way(line[i - 1], passage)), 0)
-        line.insert(at, passage)
-    return [*line, *rows[first:]]
+        check = [*line, *tail] if passage.id in document_first else line
+        at = next((i for i in range(len(check), 0, -1) if check[i - 1].node_type != "chunk" and not gives_way(check[i - 1], passage)), 0)
+        if at > len(line):
+            tail.insert(at - len(line), passage)
+        else:
+            line.insert(at, passage)
+    return [*line, *tail]
+
+
+def _unconfirmed_code(fact: CitedFact, adapter_by_kind: Mapping[str, str]) -> bool:
+    return fact.confidence != "confirmed" and bool(fact.evidence) and all(
+        adapter_by_kind.get(ev.kind, ev.kind) == "code" for ev in fact.evidence
+    )
+
+
+def _order_facts(
+    facts: list[CitedFact], document_first: set[str], adapter_by_kind: Mapping[str, str],
+) -> list[CitedFact]:
+    """Order documents with recorded rows and code, carrying beside passages with their rows."""
+    def tier(fact: CitedFact) -> tuple[bool, int]:
+        return fact.weak, place(fact.decision)
+
+    def is_document(fact: CitedFact) -> bool:
+        return fact.id in document_first and fact.confidence != "confirmed"
+
+    ordered: list[CitedFact] = []
+    for (_, standing), group in groupby(sorted(facts, key=tier), key=tier):
+        bucket = list(group)
+        if standing != 0 or not any(is_document(fact) for fact in bucket):
+            ordered.extend(bucket)
+            continue
+        units: list[tuple[int, list[CitedFact]]] = []
+        row_items: list[CitedFact] | None = None
+        for fact in bucket:
+            if fact.node_type == "chunk" and fact.id not in document_first:
+                if row_items is not None:
+                    row_items.append(fact)
+                else:
+                    units.append((1, [fact]))
+            else:
+                priority = 1 if is_document(fact) else 2 if _unconfirmed_code(fact, adapter_by_kind) else 0
+                items = [fact]
+                units.append((priority, items))
+                if fact.node_type != "chunk":
+                    row_items = items
+        units.sort(key=lambda item: item[0])
+        for _, items in units:
+            ordered.extend(items)
+    return ordered
 
 
 @dataclass
@@ -542,6 +591,7 @@ class _Parts:
     counts: list[dict[str, Any]] = field(default_factory=list)
     drifts: list[dict[str, Any]] = field(default_factory=list)
     asked_for: set[str] = field(default_factory=set)  # rows that a search found, not only as a neighbour
+    documents_first: set[str] = field(default_factory=set)
 
 
 def _may_stand(passage: Mapping[str, Any], rows: bool) -> bool:
@@ -571,6 +621,8 @@ def _parts_of(bundle: Mapping[str, Any], packing: _Packing, question: str) -> _P
                 if (nid := str(n.get("id") or "")) and nid not in seen:
                     seen.add(nid)
                     out.facts.append(packing.fact(n))
+                    if n.get("document_first"):
+                        out.documents_first.add(nid)
                     if kind == "nodes":
                         out.asked_for.add(nid)
         for e in items if kind == "edges" else data.get("edges", []) if kind in ("nodes", "graph") else ():
@@ -583,6 +635,7 @@ def _parts_of(bundle: Mapping[str, Any], packing: _Packing, question: str) -> _P
             out.drifts.extend(dict(d) for d in items)
         elif kind == "chunks":
             rows, passages = out.facts, list[CitedFact]()
+            document_first: set[str] = set()
             for ch in items:
                 cid = str(ch.get("chunk_id") or "")
                 if cid in seen or not _may_stand(ch, bool(rows)):
@@ -590,7 +643,10 @@ def _parts_of(bundle: Mapping[str, Any], packing: _Packing, question: str) -> _P
                 seen.add(cid)
                 if passage := packing.passage(ch, cid, rows):
                     passages.append(passage)
-            out.facts = _among_the_rows(rows, passages, out.asked_for, question, packing.adapter_by_kind)
+                    if ch.get("document_first"):
+                        document_first.add(cid)
+            out.facts = _among_the_rows(rows, passages, out.asked_for, question, packing.adapter_by_kind, document_first)
+            out.documents_first.update(document_first)
     return out
 
 
@@ -632,7 +688,8 @@ def build_answer_packet(
         {} if decisions is None else decisions, repositories or {}, home, running_by_ev or {},
     )
     parts = _parts_of(bundle, packing, question)
-    facts, edges = sorted(parts.facts, key=lambda f: (f.weak, place(f.decision))), list(parts.edges.values())
+    facts = _order_facts(parts.facts, parts.documents_first, adapter_by_kind)
+    edges = list(parts.edges.values())
     led = [packing.fact(n) for n in leads]
     everywhere = packing.origins.pop() if len(packing.origins) == 1 else ""
     if everywhere:  # said once, at the top

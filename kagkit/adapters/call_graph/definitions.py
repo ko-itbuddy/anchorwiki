@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from kagkit.adapters.call_graph.csharp_calls import csharp_symbols
 from kagkit.adapters.call_graph.luau_calls import LUAU_ENDINGS, LuauLimit, parse_luau
 from kagkit.adapters.call_graph.sites import Definition, parse_code
 from kagkit.adapters.route_map.syntax import MissingParsers, ParseFailed
@@ -35,7 +36,7 @@ def _suffix(path: str) -> str:
 
 
 def has_definitions(path: str) -> bool:
-    return path.lower().endswith(LUAU_ENDINGS) or (_suffix(path) in _GRAMMARS and not path.endswith(".blade.php"))
+    return path.lower().endswith((*LUAU_ENDINGS, ".cs")) or (_suffix(path) in _GRAMMARS and not path.endswith(".blade.php"))
 
 
 def definitions_with_reason(
@@ -54,9 +55,22 @@ def definitions_with_reason(
         for symbol in symbols:
             luau_starts.setdefault(("function", symbol.qualname), set()).add(symbol.line)
         return {key: tuple(sorted(lines)) for key, lines in luau_starts.items()}, ""
-    grammar = _GRAMMARS[_suffix(path)]
     if why := _why_takes_long(path, text, limit=limit):
         return None, why
+    if _suffix(path) == "cs":
+        try:
+            csharp = csharp_symbols(path, text)
+        except MissingParsers:
+            return None, "missing_parser"
+        except (MemoryError, RecursionError):
+            return None, "too_deep"
+        except ParseFailed:
+            return {}, ""
+        csharp_starts: dict[tuple[str, str], list[int]] = {}
+        for symbol in csharp:
+            csharp_starts.setdefault((symbol.kind, symbol.qualname), []).append(symbol.line)
+        return {key: tuple(sorted(set(lines))) for key, lines in csharp_starts.items()}, ""
+    grammar = _GRAMMARS[_suffix(path)]
     if path.lower().endswith(".vue"):
         text, grammar = script_of(text)
     try:
@@ -110,6 +124,12 @@ def defined_in(path: str, text: str) -> tuple[Defined, ...] | None:
                 spans.append(symbol.line_end)
             return tuple(pieces)
         except (LuauLimit, RecursionError, MemoryError):
+            return None
+    if _suffix(path) == "cs":
+        try:
+            return tuple(Defined(s.qualname, s.line, s.line_end, True, s.line)
+                         for s in sorted(csharp_symbols(path, text), key=lambda s: (s.line, -s.line_end)))
+        except (ParseFailed, MemoryError, RecursionError):
             return None
     grammar = _GRAMMARS[_suffix(path)]
     if _suffix(path) == "vue":

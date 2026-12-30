@@ -9,14 +9,18 @@ from collections.abc import Collection
 from pathlib import Path
 
 from kagkit.adapters.cache.roblox_asset_cache import RobloxAssetCache
+from kagkit.adapters.cache.unity_asset_cache import UnityAssetCache
 from kagkit.adapters.call_graph.roblox_assets import (
     ASSET_LANGUAGES, MANIFEST_LANGUAGE, XML_LANGUAGE, asset_key, project_blob, project_inventory,
 )
 from kagkit.adapters.system.any_link import is_link
+from kagkit.adapters.call_graph.unity_assets import unity_diagnostics
+from kagkit.adapters.call_graph.unity_map import unity_blob, unity_key
 from kagkit.domain.code_files import SKIPPED_FOLDERS, is_test
 from kagkit.domain.key_files import named
 from kagkit.domain.roblox_project import HEADER_BYTES, annex_pointer, project_marker, vendor_path, vendor_script, wally_roots
 from kagkit.domain.route_map import Unread
+from kagkit.domain.unity_project import unity_project, unity_vendor
 from kagkit.ports.route_map import SourceFiles, Wants
 
 MAX_CODE_BYTES = 1_000_000
@@ -24,17 +28,20 @@ _ROBLOX_LANGUAGES = ASSET_LANGUAGES | {MANIFEST_LANGUAGE}
 
 
 def skip_reason(
-    rel: str, readers: tuple[Wants, ...], *, roblox: bool = True,
+    rel: str, readers: tuple[Wants, ...], *, roblox: bool = True, unity: bool = False,
 ) -> tuple[str, str]:
     """(language, "") for a file to read, ("", reason code) for one to leave out."""
     *folders, _ = rel.split("/")
     language = next((
         found for reader in readers
         if (found := reader.language(rel)) and (roblox or found not in _ROBLOX_LANGUAGES)
+        and (unity or found != "unity")
     ), None)
     if SKIPPED_FOLDERS.intersection(folders):
         return "", "excluded_directory"
     if language in _ROBLOX_LANGUAGES | {"luau", "rojo"} and vendor_path(rel):
+        return "", "excluded_directory"
+    if unity and unity_vendor(rel):
         return "", "excluded_directory"
     if language is None:
         return "", "no_reader"
@@ -63,8 +70,11 @@ def has_project_marker(paths: Collection[str]) -> bool:
 
 
 class LocalSourceTree:
-    def __init__(self, asset_cache: RobloxAssetCache | None = None) -> None:
+    def __init__(
+        self, asset_cache: RobloxAssetCache | None = None, unity_cache: UnityAssetCache | None = None,
+    ) -> None:
         self.asset_cache = asset_cache
+        self.unity_cache = unity_cache
 
     def load(self, repo: str, root: str, readers: tuple[Wants, ...]) -> SourceFiles:
         loaded = SourceFiles()
@@ -109,8 +119,9 @@ class LocalSourceTree:
                 candidates[rel] = pointer
         indexed = wally_roots(inventory)
         roblox = has_project_marker(candidates)
+        unity = unity_project({path for path, pointer in candidates.items() if pointer is None})
         for rel, pointer in candidates.items():
-            language, reason = skip_reason(rel, readers, roblox=roblox)
+            language, reason = skip_reason(rel, readers, roblox=roblox, unity=unity)
             if reason:
                 skip(rel, reason)
                 continue
@@ -126,9 +137,13 @@ class LocalSourceTree:
             else:
                 loaded.files[rel], loaded.languages[rel] = text, language
         project_inventory(loaded.files, inventory)
+        if unity:
+            loaded.unread.extend(unity_diagnostics(repo, loaded.files, inventory))
         return loaded
 
     def _read_local(self, path: Path, name: str, language: str, pointer: bytes | None) -> tuple[str, str]:
+        if language == "unity":
+            return self._unity_local(path, name, pointer)
         if pointer is not None:
             return (project_blob(name, io.BytesIO(pointer)), "") if language in ASSET_LANGUAGES else ("", "symlink")
         if is_link(path):
@@ -150,6 +165,22 @@ class LocalSourceTree:
                 return cached, ""
             text = project_blob(name, io.BytesIO(content))
             self.asset_cache.put(key, text)
+            return text, ""
+
+    def _unity_local(self, path: Path, name: str, pointer: bytes | None) -> tuple[str, str]:
+        if pointer is not None:
+            return unity_blob(name, io.BytesIO(pointer), lambda: len(pointer)), ""
+        if is_link(path):
+            return "", "symlink"
+        with path.open("rb") as stream:
+            info = os.fstat(stream.fileno())
+            stamp = f"{info.st_dev}:{info.st_ino}:{info.st_size}:{info.st_mtime_ns}:{info.st_ctime_ns}"
+            key = unity_key(name, "local", stamp)
+            if self.unity_cache is not None and (cached := self.unity_cache.get(key)) is not None:
+                return cached, ""
+            text = unity_blob(name, stream, lambda: info.st_size)
+            if self.unity_cache is not None and os.fstat(stream.fileno()) == info:
+                self.unity_cache.put(key, text)
             return text, ""
 
 

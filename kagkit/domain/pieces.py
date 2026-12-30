@@ -7,16 +7,18 @@ from __future__ import annotations
 from collections import Counter
 
 import json
-from collections.abc import Collection, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
+from dataclasses import replace
 from typing import Any
 
+from kagkit.domain._rust_accel import sha256_text
 from kagkit.domain.chunking import RawChunk, stable_chunk_id
 from kagkit.domain.doc_formats import extension_of
 from kagkit.domain.model import canonical_json
 from kagkit.domain.pack_schema import ChunkerRule
 from kagkit.domain.path_pattern import path_matches
 from kagkit.domain.personal_data import Settings, find_personal, piece_texts, values_of
-from kagkit.domain.redaction import Refusal, find_values, is_code_path
+from kagkit.domain.redaction import MASK, Finding, Refusal, find_values, is_code_path
 from kagkit.domain.roblox_project import ROBLOX_KINDS, vendor_script
 
 Piece = dict[str, Any]
@@ -43,7 +45,36 @@ def rule_of(file: str, rules: Iterable[ChunkerRule]) -> ChunkerRule | None:
     ), None)
 
 
-def without_sensitive(source: str, path: str, text: str, chunks: Iterable[RawChunk]) -> tuple[list[RawChunk], list[Refusal]]:
+CommentSpans = Callable[[str, str], Mapping[int, Sequence[tuple[int, int]]]]
+
+
+def comment_line_hash(source: str, path: str, number: int, line: str) -> str:
+    return sha256_text(canonical_json([source, path, number, line]))
+
+
+def _comment_place(
+    chunk: RawChunk, finding: Finding, lines: list[str], comments: Mapping[int, Sequence[tuple[int, int]]],
+) -> int | None:
+    first = chunk.locator.get("line")
+    if not isinstance(first, int):
+        return None
+    number = first + finding.line - 1
+    if finding.kind == "private_key" or not 1 <= number <= len(lines) or number not in comments:
+        return None
+    start = chunk.text.rfind("\n", 0, finding.start) + 1
+    row = chunk.text[start:].partition("\n")[0]
+    column = lines[number - 1].find(row)
+    if column < 0 or lines[number - 1].find(row, column + 1) >= 0:
+        return None
+    if any(a <= column + finding.start - start and column + finding.end - start <= b for a, b in comments[number]):
+        return number
+    return None
+
+
+def without_sensitive(
+    source: str, path: str, text: str, chunks: Iterable[RawChunk], *,
+    accepted_lines: Collection[str] = (), comment_spans: CommentSpans | None = None,
+) -> tuple[list[RawChunk], list[Refusal]]:
     """(the chunks of one file that hold no sensitive value, the others by the line of the file that holds it)."""
     code = is_code_path(path)
     # A multi-line private key may be split over chunks: match its long lines too.
@@ -56,6 +87,8 @@ def without_sensitive(source: str, path: str, text: str, chunks: Iterable[RawChu
     }
     kept: list[RawChunk] = []
     refused: dict[Refusal, None] = {}
+    comments: Mapping[int, Sequence[tuple[int, int]]] | None = None
+    lines: list[str] = []
     for chunk in chunks:
         inside = [finding for line, finding in key_lines.items() if line in chunk.text]
         own = find_values(chunk.text, code=code)
@@ -64,11 +97,25 @@ def without_sensitive(source: str, path: str, text: str, chunks: Iterable[RawChu
             continue
         if inside:
             at_line, kind = inside[0].line, inside[0].kind
-        else:
-            at = text.find(chunk.text[own[0].start : own[0].end])
-            at_line = text.count("\n", 0, at) + 1 if at >= 0 else own[0].line
-            kind = own[0].kind
-        refused[Refusal("chunk", "chunk", source, f"{path}:{at_line}", kind)] = None
+            refused[Refusal("chunk", "chunk", source, f"{path}:{at_line}", kind)] = None
+            continue
+        if code and comment_spans is not None and comments is None:
+            lines, comments = text.split("\n"), comment_spans(path, text)
+        masked: list[str] = []
+        start = 0
+        blocked = False
+        for finding in own:
+            number = _comment_place(chunk, finding, lines, comments) if comments else None
+            if number is not None and comment_line_hash(source, path, number, lines[number - 1]) in accepted_lines:
+                masked.extend((chunk.text[start:finding.start], MASK))
+                start = finding.end
+                continue
+            at = text.find(chunk.text[finding.start:finding.end]) if number is None else -1
+            at_line = number or (text.count("\n", 0, at) + 1 if at >= 0 else finding.line)
+            refused[Refusal("chunk", "chunk", source, f"{path}:{at_line}", finding.kind, accept_line=number is not None)] = None
+            blocked = True
+        if not blocked:
+            kept.append(replace(chunk, text="".join(masked) + chunk.text[start:]))
     return kept, list(refused)
 
 

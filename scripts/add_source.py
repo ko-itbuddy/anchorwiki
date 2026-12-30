@@ -29,6 +29,7 @@ from scripts._python import stop_if_too_old  # noqa: E402
 stop_if_too_old("add_source", packages=True)  # before an import that such a Python cannot do
 
 from kagkit.domain.model import SourceUnreachableError  # noqa: E402
+from kagkit.domain.chunking import TITLES_MODE  # noqa: E402
 from kagkit.domain.disclosure import PEER_EVIDENCE, PEER_KIND  # noqa: E402
 from kagkit.adapters.lasting_places import not_lasting  # noqa: E402
 from kagkit.adapters.own_source import folders_of  # noqa: E402
@@ -213,6 +214,10 @@ def _add_what_is_kept(ctx: KBContext, args: argparse.Namespace, settings: dict[s
     """
     why, before = "", json.loads(known.get("settings_json") or "{}")
     before = before if isinstance(before, dict) else {}  # an older version took any JSON
+    if args.titles_only:
+        settings["mode"] = TITLES_MODE
+    elif before.get("mode") == TITLES_MODE:
+        settings.setdefault("mode", TITLES_MODE)
     if ctx.pack.evidence_kinds[args.kind].adapter in READ_FROM_A_FOLDER:
         address, top = repository_of(folder)
         place, why = place_to_keep(ctx.cfg.identity, address, top, repository_in(known), None)
@@ -249,6 +254,7 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--running-branch", default=None, help="The branch that runs in production; answers say when another one is read. Kept until given again; '' takes it out")
     parser.add_argument("--ended", default=None, metavar="YYYY-MM-DD", help="The day the service of this source ended; answers mark its rows. Kept until given again; '' takes it out")
     parser.add_argument("--settings", default="{}", help="Optional JSON settings object")
+    parser.add_argument("--titles-only", action="store_true", help="Index document paths and headings")
     add_kb_option(parser)
     return parser
 
@@ -284,11 +290,25 @@ def _say_registered(
             print(one_line(note))
 
 
+def _valid_end(value: str) -> bool:
+    try:
+        date.fromisoformat(value)
+    except ValueError:
+        print("FAIL add_source --ended takes a day such as 2026-03-31, or '' to take it out", file=sys.stderr)
+        return False
+    return True
+
+
+def _valid_mode(ctx: KBContext, args: argparse.Namespace, settings: Any) -> bool:
+    titles = args.titles_only or isinstance(settings, dict) and settings.get("mode") == TITLES_MODE
+    return not titles or isinstance(settings, dict) and ctx.pack.adapter_of(args.kind) == "doc"
+
+
 @closes_snapshots("add_source")
 def main(argv: list[str] | None = None) -> int:
     parser = _parser()
     args = parser.parse_args(argv)
-    if args.address and (args.location or args.kind or args.branch or args.settings != "{}" or args.running_branch is not None or args.ended is not None):
+    if args.address and (args.location or args.kind or args.branch or args.settings != "{}" or args.running_branch is not None or args.ended is not None or args.titles_only):
         parser.error("--address takes only the name of a registered source")
     if args.apply and not args.remove:
         parser.error("--apply belongs to --remove")
@@ -344,13 +364,12 @@ def main(argv: list[str] | None = None) -> int:
     if isinstance(settings_obj, dict) and REPOSITORY in settings_obj:
         print(f"FAIL add_source {REPOSITORY!r} may not stand in --settings: it is read from the folder", file=sys.stderr)
         return 2
+    if not _valid_mode(ctx, args, settings_obj):
+        print("FAIL add_source --titles-only requires a Markdown document source and an object for --settings", file=sys.stderr)
+        return 2
 
-    if args.ended:
-        try:
-            date.fromisoformat(args.ended)
-        except ValueError:
-            print("FAIL add_source --ended takes a day such as 2026-03-31, or '' to take it out", file=sys.stderr)
-            return 2
+    if args.ended and not _valid_end(args.ended):
+        return 2
 
     known: Mapping[str, Any] = next(iter(_stored_sources(ctx, args.name)), {})
     if known and not args.move and not _same_place(ctx, str(known["location"]), args.location):

@@ -12,7 +12,6 @@ Core tables keep only scalar columns and `uid`. Typed metadata lives in:
 from __future__ import annotations
 
 import functools
-import hashlib
 import json
 import math
 from collections.abc import Iterable, Mapping, Sequence
@@ -21,6 +20,7 @@ from typing import Any
 
 from kagkit.adapters.codec import deletions as deleted
 from kagkit.domain import table_parts, tsid
+from kagkit.domain._rust_accel import dump_lines, plain_values, sha256_text
 from kagkit.domain.disclosure import needs_newer
 from kagkit.domain.joined_lines import OUT_OF_ORDER, LineOrder, each_once, say_differently
 from kagkit.domain.model import (
@@ -264,7 +264,7 @@ def detail_digest(table: str, row: Mapping[str, Any]) -> str | None:
             return None
     else:
         return None
-    return hashlib.sha256(canonical_json(payload).encode("utf-8")).hexdigest()[:16]
+    return sha256_text(canonical_json(payload))[:16]
 
 
 def core_columns(table: str) -> tuple[str, ...]:
@@ -371,6 +371,8 @@ def _parse_concat(expr: str, i: int, n: int, first: str | None) -> tuple[str, in
 
 def parse_values(expr: str) -> list[Any]:
     """Parses a single-line SQL VALUES list supporting NULL, TRUE/FALSE, int, float, strings, char(10)/char(13), ||."""
+    if (native := plain_values(expr)) is not None:
+        return native
     values: list[Any] = []
     n = len(expr)
     i = 0
@@ -1117,9 +1119,7 @@ def _parse_one_file(
     text = data.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")
     if text and not text.endswith("\n"):
         errors.append(f"{path_of(name)}: missing trailing newline")
-    lines = text.split("\n")
-    if lines and not lines[-1]:
-        lines.pop()
+    lines = dump_lines(text)
     of_this_file: list[dict[str, Any]] = []
     for lineno, line in enumerate(lines, start=1):
         if not line:

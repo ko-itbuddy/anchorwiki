@@ -24,7 +24,7 @@ from kagkit.adapters.vcs.git_vcs import GitVersionControl
 from kagkit.adapters.vcs.inside import source_file_name
 from kagkit.adapters.vcs.source_files import content_state, files_under, read_doc_text, read_json, sha256_text
 from kagkit.domain.cache_policy import check_cache_path_admission
-from kagkit.domain.chunking import RawChunk, chunk_list_lines, chunk_markdown_sections, places_by_line
+from kagkit.domain.chunking import TITLES_MODE, RawChunk, chunk_list_lines, chunk_markdown_sections, chunk_markdown_titles, places_by_line
 from kagkit.domain.redaction import mask_values
 from kagkit.domain.doc_formats import EXTRA_DOC_GLOBS
 from kagkit.domain.model import (
@@ -89,8 +89,10 @@ class DocEvidenceAdapter:
     def _span(self, source: str, text: str, loc: Locator, sha: str) -> tuple[int, int] | None:
         return _committed_span(source, text, loc, sha)
 
-    def _blocks(self, source: str, doc_id: str, raw: str) -> _Blocks:
-        return once((f"{self.kind}_blocks", source, doc_id, raw), lambda: _Blocks(self.cut(source, doc_id, raw), self.number))
+    def _blocks(self, src: Source, doc_id: str, raw: str) -> _Blocks:
+        titles = self.kind == "doc" and src.settings.get("mode") == TITLES_MODE
+        cut = chunk_markdown_titles if titles else self.cut
+        return once((f"{self.kind}_blocks", src.name, doc_id, raw, titles), lambda: _Blocks(cut(src.name, doc_id, raw), self.number))
 
     def __init__(
         self,
@@ -215,7 +217,7 @@ class DocEvidenceAdapter:
         self, src: Source, doc_id: str, revision: str | None = None
     ) -> tuple[str, _Blocks]:
         raw = self._load_raw_doc(src, doc_id, revision=revision)
-        return raw, self._blocks(src.name, doc_id, raw)
+        return raw, self._blocks(src, doc_id, raw)
 
     def read_full(self, src: Source, loc: Locator, anc: Anchor) -> tuple[str, str]:
         doc_id = str(loc.data["doc_id"])
@@ -297,6 +299,9 @@ class DocEvidenceAdapter:
                     return moved(mloc, f"revision {expected_rev} -> {cur_rev}, block unchanged")
                 return Drift(status=DriftStatus.SAME, detail="unchanged")
 
+        if self.kind == "doc" and src.settings.get("mode") == TITLES_MODE:
+            return Drift(DriftStatus.CHANGED, f"heading changed or removed: {doc_id}#{section}")
+
         # Moved only inside the same section, and only when the block is unambiguous.
         if len(hits) == 1 and hits[0].get("section") == section:
             return moved(hits[0], f"moved to {self.number} {hits[0].get(self.number)}")
@@ -320,7 +325,7 @@ class DocEvidenceAdapter:
             return ""
         place, path_of = self._as_files(src, {name})
         versions = self.vcs.dated_versions(place, self.vcs.head(place, "HEAD"), path_of[name])
-        return since_missing(versions, lambda text: sha in self._blocks(src.name, name, text).by_sha)
+        return since_missing(versions, lambda text: sha in self._blocks(src, name, text).by_sha)
 
     def text_then(self, src: Source, loc: Locator, anc: Anchor) -> tuple[str, str] | None:
         """The cited block as git last had it, and the day of that commit; None when it cannot be read any more."""
@@ -330,7 +335,7 @@ class DocEvidenceAdapter:
         try:
             place, path_of = self._as_files(src, {name})
             for at, text in self.vcs.dated_versions(place, self.vcs.head(place, "HEAD"), path_of[name]):
-                if text is not None and (same := self._blocks(src.name, name, text).by_sha.get(sha)):
+                if text is not None and (same := self._blocks(src, name, text).by_sha.get(sha)):
                     return same[0][1], at[:10]
         except (RuntimeError, OSError, ValueError):
             pass  # a folder outside git, or a history that cannot be read
@@ -350,7 +355,11 @@ class DocEvidenceAdapter:
         for loc, anc in cited:
             path = path_of[str(loc.data.get("doc_id") or "")]
             text = texts.get(path, b"").decode("utf-8", "replace").replace("\r\n", "\n")
-            span = self._span(src.name, text, loc, str(anc.data.get("sha256", "")))
+            if self.kind == "doc" and src.settings.get("mode") == TITLES_MODE:
+                span = next(((c.lines.start, c.lines.stop - 1) for c in chunk_markdown_titles(src.name, str(loc.data["doc_id"]), text)
+                             if c.lines and c.locator == loc.data and sha256_text(c.text) == anc.data.get("sha256")), None)
+            else:
+                span = self._span(src.name, text, loc, str(anc.data.get("sha256", "")))
             places.append((path, span) if span else None)
         with ThreadPoolExecutor(_AT_ONCE) as pool:  # one git process per file, as for code
             jobs = {
@@ -374,7 +383,7 @@ class DocEvidenceAdapter:
                 if cur_rev is None:
                     return False
                 raw = self._load_raw_doc(src, str(doc_id), revision=cur_rev)
-                return expected_sha in self._blocks(src.name, str(doc_id), raw).by_sha
+                return expected_sha in self._blocks(src, str(doc_id), raw).by_sha
             except FileNotFoundError:
                 return False
 
@@ -385,7 +394,7 @@ class DocEvidenceAdapter:
             for p in files_under(base, "*.md", "*.txt", *EXTRA_DOC_GLOBS):
                 doc = p.name if isfile(base) else p.relative_to(base).as_posix()
                 try:
-                    found.update(self._blocks(src.name, doc, read_doc_text(p)).by_sha)
+                    found.update(self._blocks(src, doc, read_doc_text(p)).by_sha)
                 except (ClosedByName, OSError, UnicodeDecodeError, ValueError):
                     continue
             return found

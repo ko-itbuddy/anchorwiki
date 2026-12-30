@@ -18,7 +18,7 @@ import argparse
 import os
 import sys
 from collections import Counter
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -29,12 +29,17 @@ from scripts._python import stop_if_too_old  # noqa: E402
 stop_if_too_old("trust", packages=True)  # before an import that such a Python cannot do
 
 from kagkit.adapters.ai_session import session_here  # noqa: E402
+from kagkit.adapters.accepted_lines import comment_spans, remember_line  # noqa: E402
 from kagkit.adapters.vcs.questions import open_questions, refusal  # noqa: E402
 from kagkit.adapters.vcs.waiting import no_longer_waiting, waiting  # noqa: E402
 from kagkit.adapters.vcs.trust import Question, accepted, is_trusted, missing, remember, spelled, take_back, trust_file, written_by_others  # noqa: E402
 from scripts._output import in_full  # noqa: E402
-from scripts._terminal import answered, somebody_there  # noqa: E402
-from scripts._wiring import _NotGiven, add_kb_option, closes_snapshots, what_is_open  # noqa: E402
+from scripts._terminal import answered, somebody_sees, somebody_there  # noqa: E402
+from scripts._wiring import _NotGiven, add_kb_option, closes_snapshots, load_kb_context, make_vcs_by_kind, what_is_open  # noqa: E402
+from kagkit.application.sources import registered_sources, resolve_source  # noqa: E402
+from kagkit.domain.pieces import comment_line_hash  # noqa: E402
+from kagkit.domain.redaction import MASK, find_values, is_code_path  # noqa: E402
+from kagkit.domain.source_state import is_read  # noqa: E402
 
 
 def _may_ask(question: Question) -> bool:
@@ -191,6 +196,51 @@ def _remove_missing() -> int:
     return 0
 
 
+def _accept_comment(kb_dir: Path, locator: str) -> int:
+    """The zero-daemon CLI relies on console stdin and stdout, no AI session, and
+    the PreToolUse guard.py and plugin_guard.py hooks for the human boundary.
+    """
+    name, _, rest = locator.partition(":")
+    path, _, line = rest.rpartition(":")
+    if (not name or not is_code_path(path) or not line.isascii() or not line.isdecimal() or len(line) > 10
+            or any(p in ("", ".", "..") for p in path.split("/")) or PureWindowsPath(path).anchor or "\\" in path):
+        raise ValueError("use --accept-line SOURCE:PATH:LINE with a relative source path")
+    number = int(line)
+    try:
+        ctx = load_kb_context(str(kb_dir))
+        raw = next(r for r in registered_sources(ctx.store) if r["name"] == name and is_read(r))
+        src = resolve_source(raw, str(ctx.kb_dir), ctx.fs)
+        vcs_by_kind = make_vcs_by_kind(ctx.kb_dir)
+        vcs = vcs_by_kind.get(ctx.pack.adapter_of(src.kind), vcs_by_kind["none"])
+        text = vcs.show(src, vcs.head(src), path)
+    except (OSError, RuntimeError, StopIteration, ValueError):
+        raise ValueError("the source file could not be read") from None
+    columns = comment_spans(path, text).get(number, [])
+    lines = text.split("\n")
+    if not columns or not 1 <= number <= len(lines):
+        raise ValueError("there is no code comment on that line")
+    exact = lines[number - 1]
+    offset = sum(len(row) + 1 for row in lines[:number - 1])
+    findings = find_values(text, code=True)
+    if not any(f.line == number and f.kind != "private_key" and any(
+        lo <= f.start - offset and f.end - offset <= hi for lo, hi in columns
+    ) for f in findings):
+        raise ValueError("no suspected value was found inside that comment")
+    preview: list[str] = []
+    cursor = 0
+    for finding in findings:
+        if finding.end > offset and finding.start < offset + len(exact):
+            preview.extend((exact[cursor:max(finding.start - offset, 0)], MASK))
+            cursor = finding.end - offset
+    preview.append(exact[cursor:])
+    print(f"  {spelled(''.join(preview).strip())}")
+    if answered(f"Accept the comment at {spelled(Path(path))}:{number}? [y/N] ").lower() not in {"y", "yes"}:
+        return 4
+    remember_line(kb_dir, comment_line_hash(name, path, number, exact))
+    print("ok accepted comment line")
+    return 0
+
+
 @closes_snapshots("trust")
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -198,19 +248,28 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--also", nargs="+", default=[], metavar="KB", help="more KB folders to ask about in the same run")
     what = parser.add_mutually_exclusive_group()
     what.add_argument("--list", action="store_true", help="show the folders accepted on this machine")
+    what.add_argument("--accept-line", metavar="SOURCE:PATH:LINE", help="accept one suspected value in a code comment")
     what.add_argument("--remove", metavar="FOLDER", help="take back everything accepted for this folder")
     what.add_argument("--remove-missing", action="store_true", help="show the accepted folders that are gone and ask once whether to take them out")
     args = parser.parse_args(argv)
-    if args.also and (args.list or args.remove or args.remove_missing):
+    if args.also and (args.list or args.remove or args.remove_missing or args.accept_line is not None):
         parser.error("--also goes with --kb only")
-    kb_dir, person = Path(args.kb).resolve(), somebody_there() and not session_here()
+    kb_dir = Path(args.kb).resolve()
     every = isinstance(args.kb, _NotGiven) and not (args.also or args.list or args.remove or args.remove_missing)
     kb_dirs = list(dict.fromkeys([kb_dir, *(Path(each).resolve() for each in args.also)]))
     try:
+        if args.accept_line is not None:
+            if isinstance(args.kb, _NotGiven):
+                parser.error("--accept-line needs --kb")
+            if not (somebody_there() and somebody_sees() and not session_here()):
+                print("FAIL trust --accept-line needs a person in a terminal", file=sys.stderr)
+                return 4
+            return _accept_comment(kb_dir, args.accept_line)
         if args.list:
             if folders := accepted():
                 print(_shown(folders))
             return 0
+        person = somebody_there() and not session_here()
         if (args.remove or args.remove_missing) and not person:
             print(f"FAIL trust --remove{'-missing' if args.remove_missing else ''} changes the list only for a person in a terminal; nothing was changed", file=sys.stderr)
             return 4

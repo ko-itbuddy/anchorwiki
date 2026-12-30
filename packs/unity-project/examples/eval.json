@@ -1,0 +1,3 @@
+[
+  {"question": "오브젝트를 회전시키는 메서드는 어디에 있나?", "expected_citations": ["Orbit.cs"]}
+]

@@ -4,6 +4,7 @@ import hashlib
 import json
 import sqlite3
 import tempfile
+import tomllib
 import unittest
 from contextlib import closing
 from pathlib import Path
@@ -14,8 +15,10 @@ from kagkit.adapters.codec.light_check import check_merged
 from kagkit.adapters.evidence import doc_adapter
 from kagkit.adapters.store import sync
 from kagkit.adapters.vcs.none_vcs import NoneVersionControl
+from kagkit.adapters.vcs import worktree_snapshot
+from kagkit.application import cut_files
 from kagkit.domain.model import Rows
-from scripts import add_source, answer, build, ingest, init, update
+from scripts import add_source, answer, ask, build, ingest, init, query, update
 from tests.hosted import HOST, hosted_at
 from tests.living_codec import rows_here
 from tests.rows_contract import chunk, evidence, review, source
@@ -25,6 +28,20 @@ from tests.two_computers import WORD, TwoComputers
 
 
 class RetainedPassagesTest(unittest.TestCase):
+    def test_team_init_omits_passages_and_plain_init_keeps_them(self) -> None:
+        from kagkit.adapters.fs import LocalFS
+
+        folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        for name, flags, stored in (("team", ("--team",), False), ("plain", (), True)):
+            with self.subTest(name=name):
+                kb = folder / name
+                code, out, err = run(init.main, "--kb", str(kb), "--pack", "policy-docs", *flags)
+                self.assertEqual(code, 0, (out, err))
+                self.assertIs(LocalFS().read_kb_config(str(kb)).store_doc_passages, stored)
+                if not stored:
+                    config = tomllib.loads((kb / "kb.toml").read_text(encoding="utf-8"))
+                    self.assertIs(config["dumps"]["store_doc_passages"], False)
+
     def test_invalid_cache_entries_miss_and_can_be_replaced(self) -> None:
         folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
         cache = DocumentCache(folder, "policy")
@@ -70,6 +87,70 @@ class RetainedPassagesTest(unittest.TestCase):
 
 
 class LocalPassagesTest(TwoComputers):
+    def _publish_unstored_passages(self) -> None:
+        with self.on("one") as kb:
+            config = kb / "kb.toml"
+            config.write_text(config.read_text(encoding="utf-8") + '\n[dumps]\nstore_doc_passages = false\n', encoding="utf-8")
+        self.does("one", update)
+        with self.on("one") as kb:
+            git(kb, "add", "-A")
+            git(kb, "commit", "-qm", "omit derived document passages")
+
+    def test_fresh_clone_answers_and_reuses_passages_without_writing_dumps(self) -> None:
+        expected = self.does("one", answer, WORD, "--all-rows")
+        self._publish_unstored_passages()
+        for command in (answer, ask, query):
+            with self.subTest(command=command.__name__):
+                computer = command.__name__.split(".")[-1]
+                self.clone(computer, "wiki", "rules")
+                with self.on(computer) as kb:
+                    dumps = kb / "dumps"
+                    before = {p.relative_to(dumps): p.read_bytes() for p in dumps.rglob("*") if p.is_file()}
+                with patch.object(cut_files, "chunk_markdown_sections", wraps=cut_files.chunk_markdown_sections) as cut:
+                    first = self.does(computer, command, WORD, "--sync", "manual")
+                    self.assertGreater(cut.call_count, 0)
+                    cut.reset_mock()
+                    second = self.does(computer, command, WORD, "--sync", "manual")
+                    cut.assert_not_called()
+                self.assertIn(f"The {WORD} shelf is for seven days only.", first)
+                first_facts = [line for line in first.splitlines() if WORD in line]
+                self.assertEqual(first_facts, [line for line in second.splitlines() if WORD in line])
+                if command is answer:
+                    self.assertEqual(first_facts, [line for line in expected.splitlines() if WORD in line])
+                with self.on(computer) as kb:
+                    self.assertFalse((kb / "kb.db").exists())
+                    self.assertEqual(before, {p.relative_to(dumps): p.read_bytes() for p in dumps.rglob("*") if p.is_file()})
+
+    def test_fresh_clone_names_unreachable_documents_and_build_command(self) -> None:
+        self._publish_unstored_passages()
+        self.clone("two", "wiki")
+        with self.on("two") as kb:
+            for command in (answer, ask, query):
+                with self.subTest(command=command.__name__):
+                    code, out, err = run(command.main, WORD, "--kb", str(kb), "--offline")
+                    self.assertNotEqual(code, 0, (out, err))
+                    self.assertNotIn("Traceback", err)
+                    self.assertIn("'rules'", err)
+                    self.assertIn(f"anc build --kb {kb}", err)
+
+    def test_fresh_clone_restores_an_offline_origin_snapshot(self) -> None:
+        self._publish_unstored_passages()
+        self.clone("two", "wiki", "rules")
+        rules = self.home / "two" / "rules"
+        git(rules, "remote", "add", "origin", f"{HOST}missing.git")
+        git(rules, "update-ref", "refs/remotes/origin/main", "HEAD")
+        git(rules, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+        guide = rules / "loans.md"
+        guide.write_text(guide.read_text(encoding="utf-8").replace("seven days", "two days"), encoding="utf-8")
+        git(rules, "commit", "-qam", "local edit")
+        with patch.object(worktree_snapshot, "run_git", wraps=worktree_snapshot.run_git) as calls:
+            actual = self.does("two", query, WORD, "--offline")
+        self.assertIn(f"The {WORD} shelf is for seven days only.", actual)
+        self.assertNotIn(f"The {WORD} shelf is for two days only.", actual)
+        commands = {call.args[1][0] for call in calls.call_args_list}
+        self.assertTrue(commands)
+        self.assertTrue(commands.isdisjoint({"ls-remote", "fetch", "pull", "clone"}), commands)
+
     def test_fresh_build_restores_only_the_pushed_external_original(self) -> None:
         with self.on("one") as kb:
             config = kb / "kb.toml"

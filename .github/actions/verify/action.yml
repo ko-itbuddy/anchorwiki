@@ -48,6 +48,8 @@ runs:
         uv run scripts/pack.py lint packs/ui-design
         uv run scripts/pack.py lint packs/confluence-wiki
         uv run scripts/pack.py lint packs/jira-tickets
+        uv run scripts/pack.py lint packs/roblox-project
+        uv run scripts/pack.py lint packs/unity-project
     - name: Check example KBs & projections
       if: inputs.checks == 'true'
       shell: bash

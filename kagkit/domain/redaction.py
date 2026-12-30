@@ -11,8 +11,10 @@ import re
 from collections import Counter
 from collections.abc import Collection, Iterable, Iterator, Mapping
 from dataclasses import dataclass, replace
+from heapq import merge
 from typing import Any
 
+from kagkit.domain._rust_accel import Scanner
 from kagkit.domain.changed_rows import with_differences
 from kagkit.domain.model import REVIEWABLE_TABLES, TABLE_ORDER, TABLE_SPECS, Rows, every_column, row_pk_tuple
 from kagkit.domain.row_hash import canonical_json, format_row_key, parse_row_key, row_key_for_row
@@ -20,6 +22,11 @@ from kagkit.domain.table_files import path_of
 from kagkit.domain.table_parts import file_of_row
 
 MASK = "[masked]"
+
+
+def _compile_patterns(*patterns: str) -> tuple[re.Pattern[str], ...]:
+    return tuple(re.compile(pattern) for pattern in patterns)
+
 
 _CODE_EXTENSIONS = (
     ".py", ".js", ".jsx", ".ts", ".tsx", ".java", ".kt", ".go", ".rs", ".rb",
@@ -30,36 +37,36 @@ _CODE_EXTENSIONS = (
 # A key ends with the keyword: `db_password` counts, `password_path` and `max_tokens` do not.
 _KEY = (
     r"[\w.-]{0,60}?(?:password|passwd|pwd|secret|token|api[_.-]?key|secret[_.-]?key"
-    r"|access[_.-]?key|private[_.-]?key)\d{0,3}(?![\w.-])"
+    r"|access[_.-]?key|private[_.-]?key)\d{0,3}"
 )
 
-_PRIVATE_KEY = re.compile(
-    r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----"
-    r"(?:.*?-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----|.*)",
-    re.DOTALL,
-)
+_KEY_BEGIN = re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----")
+_KEY_END = re.compile(r"-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----")
 # A key may also be glued behind `caller_`, behind a Korean word, or behind `\n` written as two signs. There a name of plain
 # words is likelier, as in `test_sk-learn-classifier`: a key whose rest may be words has to hold a digit or mix its letters.
-_MIXED = r"(?:\d|[a-z][A-Z]|[A-Z][a-z])"
-# Each start looks at 200 signs and not at the whole line, which may repeat it. A longer word is not judged: it counts as a key.
-_TOKEN_START = (
-    r"(?:\b|(?:(?<![A-Za-z0-9])|(?<=\\[nrt]))"
-    r"(?!(?:sk-|glpat-|figd_|pypi-|ATATT)(?![A-Za-z0-9_-]{0,200}" + _MIXED + r")[A-Za-z0-9_-]{0,200}(?![A-Za-z0-9_-])|xox[abprs]-(?![A-Za-z0-9-]{0,200}" + _MIXED + r")[A-Za-z0-9-]{0,200}(?![A-Za-z0-9-])))"
-)
-_TOKEN = re.compile(
-    _TOKEN_START + r"(?:(?:AKIA|ASIA)[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}"
+_MIXED = re.compile(r"\d|[a-z][A-Z]|[A-Z][a-z]")
+_VENDOR_REST, _CHAT_REST = _compile_patterns(r"[A-Za-z0-9_-]*", r"[A-Za-z0-9-]*")
+_VENDOR_PREFIXES = ("sk-", "glpat-", "figd_", "pypi-", "ATATT")
+_CHAT_PREFIXES = tuple(f"xox{kind}-" for kind in "abprs")
+_PREFIXES = (*_VENDOR_PREFIXES, *_CHAT_PREFIXES, "AKIA", "ASIA", "github_pat_", "sk_live_", "rk_live_",
+             "AIza", "npm_", "hf_", *(f"gh{kind}_" for kind in "pousr"))
+_TOKEN_BODY = (
+    r"(?:(?:AKIA|ASIA)[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}"
     r"|glpat-[A-Za-z0-9_-]{20,}|sk-[A-Za-z0-9_-]{20,}|(?:sk|rk)_live_[A-Za-z0-9]{16,}"
     r"|figd_[A-Za-z0-9_-]{20,}|ATATT[A-Za-z0-9_=-]{20,}|xox[abprs]-[A-Za-z0-9-]{10,}"
     r"|AIza[0-9A-Za-z_-]{35}|npm_[A-Za-z0-9]{36}|hf_[A-Za-z0-9]{30,}|pypi-[A-Za-z0-9_-]{50,})"
 )
+_TOKEN = re.compile(_TOKEN_BODY)
+_DEFAULT_TOKEN = _TOKEN
+_TOKEN_CANDIDATES = Scanner(_TOKEN)
 _URL_CREDENTIAL = re.compile(
     r"""\b[a-zA-Z][a-zA-Z0-9+.-]{1,30}://[^/\s:@'"`<>]*:(?P<value>[^/\s@'"`]+)@"""
 )
 _SQL_IDENTIFIED = re.compile(r"""(?i)\bIDENTIFIED\s+BY\s+['"](?P<value>[^'"\n]+)['"]""")
 _QUOTED = re.compile(
-    r"(?i)(?<![\w.-])" + _KEY + r"""["'`]?\]?"""
+    r"(?i)(?:^|[^\w.-])" + _KEY + r"""["'`]?\]?"""
     r"(?:\s*:\s*(?:str|String|Optional\[str\]|str \| None))?"
-    r"""\s*(?::=|=>|=|:)\s*[rbuf]?(?P<quote>["'])(?P<value>(?:\\.|(?!(?P=quote))[^\n\\]){4,})"""
+    r"""\s*(?::=|=>|=|:)\s*[rbuf]?(?:"(?P<double>(?:\\.|[^"\n\\]){4,})|'(?P<single>(?:\\.|[^'\n\\]){4,}))"""
 )
 # yaml / properties / env lines: the rest of the line is one bare word.
 # One sign each time round: with `\#+` in here a line of 40 `#` can be cut in 2^39 ways and takes days.
@@ -68,17 +75,16 @@ _UNQUOTED_LINE = re.compile(
     + r"""[ \t]*[:=][ \t]*(?P<value>[^\s"'`#]+)[ \t]*(?:[ \t]\#.*)?\r?$"""
 )
 # `PASSWORD=abc123` inside a command line or query string.
-_UNQUOTED_INLINE = re.compile(
-    r"(?i)(?<![\w.-])" + _KEY
-    + r"""=(?P<value>(?=[^\s"'&;,]*\d)(?=[^\s"'&;,]*[A-Za-z])[^\s"'&;,()\[\]{}]{8,})"""
-)
+_UNQUOTED_INLINE = re.compile(r"(?i)(?:^|[^\w.-])" + _KEY + "=")
+_INLINE_END = re.compile(r"""[\s"'&;,]""")
+_INLINE_VALUE = re.compile(r"""[^\s"'&;,()\[\]{}]{8,}""")
 
 # A text of words, as a summary or a heading is: the pair may stand anywhere in it, also between the marks of Markdown or of an
 # HTML comment. A name behind `?` or `&` is a part of a URL.
 _IN_WORDS = re.compile(
-    r"""(?i)(?:(?<![^\s(\[{*`"'>|])|(?<=<!--))""" + _KEY + r"""(?:\*\*|`)?[ \t]*(?P<sign>:(?![:=])|=(?![=>]))"""
-    r"""(?:\*\*|`)?[ \t]*(?:\*\*|[`"'])?(?P<value>[^\s"'`#]+)"""
+    r"""(?i)(?:^|[\s(\[{*`"'>|]|<!--)(?P<key>""" + _KEY + r""")(?:\*\*|`)?[ \t]*(?P<sign>[:=])"""
 )
+_WORDS_VALUE = re.compile(r"""(?:\*\*|`)?[ \t]*(?:\*\*|[`"'])?(?P<value>[^\s"'`#]+)""")
 # What may stand behind `name: value` in a sentence without the value being one word of it.
 _GOES_ON_AFTER_A_VALUE = (".", ",", ";", "(", "|", "@", "*", "-->")
 _TYPE_WORDS = frozenset({"bool", "boolean", "int", "integer", "float", "bytes", "number", "object"})  # `password: bool` says a type
@@ -86,7 +92,7 @@ _PLACEHOLDER = re.compile(r"^(?:\$|\{|<|%|\[|\*{3}|\.{3}|…)")
 _DUMMY = re.compile(
     r"(?i)^(?:x+|\*+|\.+|(?:your|my)[-_].*"
     r"|(?:dummy|example|sample|fake|changeme|change[-_]?me|placeholder|redacted|masked|test)"
-    r"(?:[-_](?:for|only|me|here|test|value|password|token|secret|key|api|pw|tok)|[-_]?\d++)*"
+    r"\d*(?:[-_](?:for|only|me|here|test|value|password|token|secret|key|api|pw|tok)\d*|[-_]\d+)*"
     r"|none|null|nil|true|false|undefined|required|optional|string|str|empty|unset|hidden"
     r"|password|passwd|pass|pwd|secret|token)$"
 )
@@ -114,6 +120,7 @@ class Refusal:
     where: str
     kind: str
     kept: bool = False  # the item is written, without the words that hold the value
+    accept_line: bool = False
 
     def format(self) -> str:
         said = f"{'masked' if self.kept else 'refused'} {self.source}:{self.where} ({self.kind}) item={self.item}"
@@ -164,11 +171,9 @@ def _is_bare_literal(value: str) -> bool:
 
 
 _KEY_HINTS = ("password", "passwd", "pwd", "secret", "token", "key")
-_TOKEN_HINTS = (
-    "AKIA", "ASIA", "ghp_", "gho_", "ghu_", "ghs_", "ghr_", "github_pat_",
-    "glpat-", "sk-", "sk_live_", "rk_live_", "figd_", "ATATT", "xox",
-    "AIza", "npm_", "hf_", "pypi-",
-)
+_TOKEN_HINTS = Scanner(re.compile(
+    r"(?:AKIA|ASIA|gh[pousr]_|github_pat_|glpat-|sk-|[sr]k_live_|figd_|ATATT|xox|AIza|npm_|hf_|pypi-)"
+))
 
 
 def _next_comment_open(line: str, start: int) -> tuple[int, str] | None:
@@ -238,24 +243,25 @@ def _ended(value: str, *, block_comment: bool = False, html_comment: bool = Fals
 
 
 def _value_in_words(
-    text: str, found: re.Match[str], *, block_comment: bool = False, html_comment: bool = False,
+    text: str, key: re.Match[str], found: re.Match[str], *, block_comment: bool = False, html_comment: bool = False,
 ) -> str:
     """The value of a pair that stands among words, "" when it is none. Behind `:` words go on as often as a value stands, so there it
     has to end the text, stand before a mark that ends it, or look like a key."""
     value = _ended(found["value"], block_comment=block_comment, html_comment=html_comment).rstrip(".,;:!?)]>|*")
     if value.startswith((":", "?", "@")) or not _is_bare_literal(value) or _is_dotted_name(value):
         return ""
-    key_word = found[0].split(found["sign"], 1)[0].strip(" *`\"'").lower()
+    start = key.start("key")
+    key_word = text[start:key.start("sign")].strip(" *`\"'").lower()
     if value.lower() == key_word:  # `token = token`: a name, not what it holds
         return ""
     # A literal field in a pipe-delimited template. Inspect only the adjacent pair,
     # never the rest of the comment, which can contain another assignment.
-    if (found[0] == "token=value" and text.endswith("name=value|", 0, found.start())
+    if (text[start:found.end()] == "token=value" and text.endswith("name=value|", 0, start)
             and (found.end() == len(text) or text[found.end()].isspace())):
-        start = found.start() - len("name=value|")
+        start -= len("name=value|")
         if not start or text[start - 1].isspace() or text[start - 1] == "|":
             return ""
-    if found["sign"] == ":" and not (len(value) >= 8 and any(c.isdigit() for c in value) and any(c.isalpha() for c in value)):
+    if key["sign"] == ":" and not (len(value) >= 8 and any(c.isdigit() for c in value) and any(c.isalpha() for c in value)):
         at = found.start("value") + len(value)
         rest = text[at : at + 64].split("\n", 1)[0].lstrip(" \t\r`\"')]}")
         if rest and not rest.startswith(_GOES_ON_AFTER_A_VALUE):
@@ -263,12 +269,45 @@ def _value_in_words(
     return value
 
 
+def _word_pairs(text: str) -> Iterator[tuple[re.Match[str], re.Match[str]]]:
+    at = end = 0
+    while found := _IN_WORDS.search(text, at):
+        after = text[found.end("sign"):found.end("sign") + 1]
+        invalid = ":=" if found["sign"] == ":" else "=>"
+        if found.start("key") >= end and (not after or after not in invalid) and (value := _WORDS_VALUE.match(text, found.end())):
+            yield found, value
+            end = value.end()
+            at = max(found.start() + 1, end - 4)
+        else:
+            at = found.start() + 1
+
+
+def _inline_values(text: str) -> Iterator[tuple[int, str]]:
+    at = end = 0
+    digit = letter = -1
+    while found := _UNQUOTED_INLINE.search(text, at):
+        start = found.end()
+        if start >= end:
+            stop = _INLINE_END.search(text, start)
+            end = stop.start() if stop else len(text)
+            for i in range(start, end):
+                if text[i].isdecimal():
+                    digit = i
+                if text[i].isascii() and text[i].isalpha():
+                    letter = i
+        if start <= min(digit, letter) and (value := _INLINE_VALUE.match(text, start)):
+            yield start, value[0]
+            at = value.end() - 1
+        else:
+            at = found.start() + 1
+
+
 def _find_in_words(text: str) -> list[tuple[int, int, str]]:
     spans: list[tuple[int, int, str]] = []
     prev, line_start, b_open, b_close, h_open, h_close = 0, 0, -1, -1, -1, -1
     has_block, has_html = "/*" in text, "<!--" in text
-    for match in _IN_WORDS.finditer(text):
-        at = match.start()
+    for key, match in _word_pairs(text):
+        at = key.start("key")
         if (nl := text.rfind("\n", prev, at)) >= 0:
             line_start = nl + 1
         if has_block:
@@ -284,9 +323,62 @@ def _find_in_words(text: str) -> list[tuple[int, int, str]]:
         prev = at
         in_block = b_open >= line_start and b_open > b_close
         in_html = h_open >= line_start and h_open > h_close
-        if value := _value_in_words(text, match, block_comment=in_block, html_comment=in_html):
+        if value := _value_in_words(text, key, match, block_comment=in_block, html_comment=in_html):
             spans.append((match.start("value"), match.start("value") + len(value), "assignment"))
     return spans
+
+
+def _word_before(text: str, at: int) -> bool:
+    return at > 0 and (text[at - 1].isalnum() or text[at - 1] == "_")
+
+
+def _prefix_places(text: str, prefix: str) -> Iterator[tuple[int, str]]:
+    at = -1
+    while (at := text.find(prefix, at + 1)) >= 0:
+        yield at, prefix
+
+
+def _token_boundary(text: str, at: int, prefix: str) -> bool:
+    if not _word_before(text, at):
+        return True
+    before = text[at - 1]
+    if before.isascii() and before.isalnum() and text[max(0, at - 2):at] not in (r"\n", r"\r", r"\t"):
+        return False
+    allowed = _CHAT_REST if prefix in _CHAT_PREFIXES else _VENDOR_REST if prefix in _VENDOR_PREFIXES else None
+    if allowed is None:
+        return True
+    tail = text[at + len(prefix):at + len(prefix) + 202]
+    run = allowed.match(tail)
+    assert run is not None
+    # A long run counts regardless of its character mix. A decimal digit
+    # immediately after the run also counts, including a non-ASCII digit.
+    return run.end() > 200 or _MIXED.search(tail, 0, run.end() + 1) is not None
+
+
+def _token_spans(text: str) -> Iterator[tuple[int, int]]:
+    if _TOKEN is not _DEFAULT_TOKEN:
+        candidates = [m.span() for m in _TOKEN.finditer(text)]
+        yield from candidates
+        return
+    candidates = list(_TOKEN_CANDIDATES.spans(text))
+    if all(not _word_before(text, start) for start, _ in candidates):
+        yield from candidates
+        return
+    # Rejecting one candidate can uncover another within it. Look for all
+    # prefix occurrences, including overlapping ones, before measuring a body.
+    end = 0
+    for at, prefix in merge(*(_prefix_places(text, prefix) for prefix in _PREFIXES)):
+        if at >= end and _token_boundary(text, at, prefix) and (match := _TOKEN.match(text, at)):
+            yield match.span()
+            end = match.end()
+
+
+def _private_key_spans(text: str) -> Iterator[tuple[int, int]]:
+    at = 0
+    while opening := _KEY_BEGIN.search(text, at):
+        closing = _KEY_END.search(text, opening.end())
+        at = closing.end() if closing else len(text)
+        yield opening.start(), at
 
 
 def find_values(text: str, *, code: bool = False, words: bool = False) -> list[Finding]:
@@ -296,13 +388,12 @@ def find_values(text: str, *, code: bool = False, words: bool = False) -> list[F
         return []
     spans: list[tuple[int, int, str]] = []
     if "PRIVATE KEY" in text:
-        for match in _PRIVATE_KEY.finditer(text):
-            spans.append((match.start(), match.end(), "private_key"))
-    if len(text) >= 15 and any(prefix in text for prefix in _TOKEN_HINTS):
-        for match in _TOKEN.finditer(text):
-            found_token = match.group(0)
+        spans.extend((start, end, "private_key") for start, end in _private_key_spans(text))
+    if _TOKEN is not _DEFAULT_TOKEN or (len(text) >= 15 and _TOKEN_HINTS.has_match(text)):
+        for start, end in _token_spans(text):
+            found_token = text[start:end]
             if not (found_token.endswith("EXAMPLE") or re.search(r"[xX]{12,}", found_token)):
-                spans.append((match.start(), match.end(), "token_prefix"))
+                spans.append((start, end, "token_prefix"))
     if "://" in text and "@" in text:
         for match in _URL_CREDENTIAL.finditer(text):
             if _is_value(match.group("value")):
@@ -314,8 +405,9 @@ def find_values(text: str, *, code: bool = False, words: bool = False) -> list[F
                 spans.append((*match.span("value"), "sql_password"))
     if (":" in text or "=" in text) and any(hint in low for hint in _KEY_HINTS):
         for match in _QUOTED.finditer(text):
-            if _is_value(match.group("value")):
-                spans.append((*match.span("value"), "assignment"))
+            group = "double" if match["double"] is not None else "single"
+            if _is_value(match[group]):
+                spans.append((*match.span(group), "assignment"))
         for match in _UNQUOTED_LINE.finditer(text):
             lead = match.group("lead")
             if code and "#" not in lead and "//" not in lead:
@@ -323,9 +415,9 @@ def find_values(text: str, *, code: bool = False, words: bool = False) -> list[F
             if _is_bare_literal(value := _ended(match.group("value"))):
                 spans.append((match.start("value"), match.start("value") + len(value), "assignment"))
         if not code:
-            for match in _UNQUOTED_INLINE.finditer(text):
-                if _is_bare_literal(value := _ended(match.group("value"))):
-                    spans.append((match.start("value"), match.start("value") + len(value), "assignment"))
+            for start, written in _inline_values(text):
+                if _is_bare_literal(value := _ended(written)):
+                    spans.append((start, start + len(value), "assignment"))
         if "/*" in text or "#" in text or "//" in text:
             for start, said in _comments(text):
                 trimmed = said.lstrip(" \t")
@@ -357,19 +449,22 @@ def mask_values(text: str, *, code: bool = False, words: bool = False) -> str:
 
 # In an output other rows and lines of ours follow. So a key block is its first line and what looks like the lines of a key
 # below it, and not all up to an end that may stand in another row, or up to the end of everything.
-_KEY_BEGIN = re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----")
-_KEY_END = re.compile(r"-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----")
 _KEY_HEADER = re.compile(r"(?:Proc-Type|DEK-Info|Version|Comment|Hash|Charset|MessageID):")
 # In a copied log anything may stand before and behind: there a long run counts that is not only hex, as an id is.
-_KEY_RUN = re.compile(r"(?<![A-Za-z0-9+/=])(?![0-9A-Fa-f]++(?![A-Za-z0-9+/=]))[A-Za-z0-9+/=]{48,}+")
+_KEY_RUN = Scanner(re.compile(r"[A-Za-z0-9+/=]{48,}"))
+_HEX = frozenset("0123456789abcdefABCDEF")
 # Without such a run a line may carry only a number, a quote sign, a diff sign or the quotes of code around it.
 _BEFORE = r"\+?[^A-Za-z0-9+/=]*+(?:\d+[^A-Za-z0-9+/=]++)?"
 _AFTER = r"(?:\\n)?[^A-Za-z0-9+/=]*+(?:\+[ \t\r]*+)?"
 _KEY_LINE = re.compile(_BEFORE + r"(?:[A-Za-z0-9+/=]{16,}+" + _AFTER + "|" + _KEY_HEADER.pattern + r".*)", re.DOTALL)
-_KEY_REST = re.compile(_BEFORE + r"[A-Za-z0-9+/=]{1,15}+" + _AFTER)
-_KEY_FRONT, _KEY_BEHIND = re.compile(_BEFORE), re.compile(_AFTER)
-_KEY_CHECK = re.compile(r"=[A-Za-z0-9+/]{4}")
-_NO_TEXT = re.compile(r"[^\w]*+(?:\d++[^\w]*+)?")
+_KEY_REST, _KEY_FRONT, _KEY_BEHIND, _KEY_CHECK, _NO_TEXT = _compile_patterns(
+    _BEFORE + r"[A-Za-z0-9+/=]{1,15}+" + _AFTER,
+    _BEFORE, _AFTER, r"=[A-Za-z0-9+/]{4}", r"[^\w]*+(?:\d++[^\w]*+)?",
+)
+
+
+def _has_key_run(line: str) -> bool:
+    return any(any(ch not in _HEX for ch in line[start:end]) for start, end in _KEY_RUN.spans(line))
 
 
 def _behind_empty(lines: list[str], at: int, front: str) -> int:
@@ -385,7 +480,7 @@ def _headers(lines: list[str], at: int, front: str) -> int:
         end += 1
     if end > at:
         for key in (_behind_empty(lines, end, front), end + 1):  # an empty line of a log holds what stands in front
-            if key < len(lines) and _KEY_RUN.search(lines[key]):
+            if key < len(lines) and _has_key_run(lines[key]):
                 return key
     return at
 
@@ -400,6 +495,9 @@ def _of_key(lines: list[str], at: int, inside: bool, front: str) -> int:
     def there(n: int, what: re.Pattern[str]) -> bool:
         return at + n < len(lines) and bool(what.search(lines[at + n]))
 
+    def has_run(n: int) -> bool:
+        return at + n < len(lines) and _has_key_run(lines[at + n])
+
     def alone(n: int, what: re.Pattern[str]) -> bool:
         return any(what.fullmatch(line) for line in ways(n))
 
@@ -410,9 +508,9 @@ def _of_key(lines: list[str], at: int, inside: bool, front: str) -> int:
 
     if closes(0) or inside and there(0, _KEY_END):
         return 1
-    if there(0, _KEY_RUN):  # the short last line and a checksum may stand between it and the end
+    if has_run(0):  # the short last line and a checksum may stand between it and the end
         for n in (3, 2, 1):
-            if there(n, _KEY_END) and not there(1, _KEY_RUN) and (n < 3 or there(2, _KEY_CHECK)):
+            if there(n, _KEY_END) and not has_run(1) and (n < 3 or there(2, _KEY_CHECK)):
                 return n + 1
         return 1
     if alone(0, _KEY_LINE):

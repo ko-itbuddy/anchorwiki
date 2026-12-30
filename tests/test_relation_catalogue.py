@@ -181,7 +181,7 @@ def bare(name: str) -> set[str]:
 
 class Shipped(unittest.TestCase):
     def test_every_pair_of_every_pack_has_a_meaning(self) -> None:
-        self.assertEqual(len(SHIPPED), 8)
+        self.assertEqual(len(SHIPPED), 9)
         without = set()
         for folder in SHIPPED:
             pack = TomlPackLoader().load(str(folder))
@@ -190,15 +190,20 @@ class Shipped(unittest.TestCase):
 
     def test_a_name_can_be_retired_for_one_role_alone(self) -> None:
         pack = TomlPackLoader().load(str(ROOT / "packs" / "jira-tickets"))
-        self.assertEqual(pack.meaning("specifies", "requirement", "ticket").name, "specifies")
+        requirement = pack.meaning("specifies", "requirement", "ticket")
+        assert requirement is not None
+        self.assertEqual(requirement.name, "specifies")
         for name in ("specifies", "decides"):
-            self.assertEqual(pack.meaning(name, "decision", "ticket").name, "decides")
+            decision = pack.meaning(name, "decision", "ticket")
+            assert decision is not None
+            self.assertEqual(decision.name, "decides")
 
     def test_the_names_tell_who_acts(self) -> None:
         for r in TomlPackLoader().catalogue().relations.values():
             if "*" in r.now or r.way == "two":
                 continue
             with self.subTest(r.name):
+                assert r.at_src is not None and r.at_dst is not None
                 for name in (r.at_src.ko, r.at_dst.ko):
                     self.assertRegex(name, r"이것|여기|(^|\s)이 \S")
                 self.assertNotEqual(bare(r.at_src.ko), bare(r.at_dst.ko))

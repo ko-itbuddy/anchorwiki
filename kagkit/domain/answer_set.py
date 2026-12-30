@@ -140,3 +140,49 @@ def in_brief(asked: Sequence[Asked], room: int) -> str:
                     lines[one.name].append(line)
                     left -= size
     return text + "".join(line for one, _ in waiting for line in lines[one.name])
+
+
+_TOPIC_LIMIT = 12
+
+
+def topic_bundle(packet: AnswerPacket, selection: int | None = None) -> dict[str, Any]:
+    """A topic's numbered items, with relations and original excerpts under their own item."""
+    facts = packet.facts
+    if selection is not None and not 1 <= selection <= len(facts):
+        raise ValueError(f"--select 범위는 1-{len(facts)}입니다")
+    numbered = list(enumerate(facts, 1))
+    shown = numbered if selection is None else [numbered[selection - 1]]
+    summary = selection is None and len(facts) > _TOPIC_LIMIT
+    relations = [*packet.relations, *packet.edges]
+    if selection is not None:
+        selected_id = shown[0][1].id
+        relations = [one for one in relations if selected_id in (one.get("src"), one.get("dst"))]
+    items = []
+    for number, fact in shown:
+        items.append({"number": number, "id": fact.id, "kind": fact.node_type, "label": fact.label, "summary": fact.summary}
+                     if summary else {"number": number, **fact.to_dict()})
+    return {
+        "question": packet.question, "result": packet.result, "items": items,
+        "relations": [] if summary else relations, "links": list(packet.links),
+        "left_out": len(facts) - len(items) + packet.left_out, "relations_left_out": packet.edges_left_out + (len(relations) if summary else 0),
+        "details_left_out": len(facts) if summary else 0,
+        "summary": summary, "warnings": list(packet.warnings), "about": list(packet.about),
+    }
+
+
+def render_topic(bundle: dict[str, Any]) -> str:
+    lines = [one_line(bundle["question"]), *map(one_line, bundle["about"]), *map(one_line, bundle["warnings"])]
+    for item in bundle["items"]:
+        lines.append(f"{item['number']}. [{one_line(item.get('kind', item.get('type', '')))}] {one_line(item['label'])} — {one_line(item['summary'])}")
+        if decision := item.get("decision"):
+            lines.append(f"   결정 · {one_line(str(decision.get('state', '')))}")
+        for ev in item.get("evidence", ()):
+            lines.append(f"   {one_line(ev['source'])} · {one_line(ev['locator'])} · {one_line(ev['drift_status'])}")
+            lines.extend(f"     {one_line(line)}" for line in str(ev.get("excerpt", "")).splitlines())
+    for relation in bundle["relations"]:
+        lines.append(f"- {one_line(str(relation.get('src', '')))} · {one_line(str(relation.get('rel', '')))} · {one_line(str(relation.get('dst', '')))}")
+    lines.append(f"생략한 항목 {bundle['left_out']}개, 관계 {bundle['relations_left_out']}개")
+    if bundle["summary"]:
+        lines.append(f"세부 근거 {bundle['details_left_out']}개를 요약했습니다.")
+        lines.append("같은 질문에 --select 번호를 붙이면 항목과 근거를 볼 수 있습니다.")
+    return "\n".join(lines)

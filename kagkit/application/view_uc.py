@@ -40,8 +40,9 @@ from kagkit.domain.addresses import Address, addresses
 from kagkit.domain.answer_lines import with_notices
 from kagkit.domain.answer_schema import extract_version_and_locator, grade_badge
 from kagkit.domain.asked_value import asks_if_empty
+from kagkit.domain.checks import LOCAL_DOCUMENTS
 from kagkit.domain.can_it_be_text import lines_of_asked
-from kagkit.domain.chunking import Defined, chunk_code_symbols, chunk_markdown_sections
+from kagkit.domain.chunking import TITLES_MODE, Defined, chunk_code_symbols, chunk_markdown_sections, chunk_markdown_titles
 from kagkit.domain.decision import (
     NOT_CHECKED,
     QUOTE_CHANGED,
@@ -66,13 +67,14 @@ from kagkit.domain.model import (
     REVIEWABLE_TABLES,
     TOOL_CHECKED,
     Anchor,
+    Drift,
     DriftStatus,
     Locator,
     Rows,
     Source,
     row_pk_tuple,
 )
-from kagkit.domain.not_seen import closed_passage
+from kagkit.domain.not_seen import FOLDER_AWAY, closed_passage
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.personal_data import Settings, document_of
 from kagkit.domain.reach_text import breaks_as_dict, lines_of_breaks, with_ended_ends
@@ -96,7 +98,8 @@ from kagkit.domain.shown_groups import (
     stored_groups,
 )
 from kagkit.domain.source_date import in_future
-from kagkit.domain.source_state import ended_of
+from kagkit.domain.shell_words import quoted
+from kagkit.domain.source_state import ended_of, is_read
 from kagkit.domain.steps import count, step
 from kagkit.domain.told import span, told
 from kagkit.ports.protocols import (
@@ -118,6 +121,7 @@ if TYPE_CHECKING:
     from kagkit.application.ask_value_uc import AskedValues
 
 _STALE = (DriftStatus.CHANGED, DriftStatus.GONE, DriftStatus.UNCHECKED)
+_FOLDER_ABSENT = "folder_absent"
 _WHOLE_FILE = 10**9
 
 
@@ -198,6 +202,14 @@ def refresh_stamp(
     sources = own_sources(_stored(codec, dump_dir, "source"))
     # A folder that is away cannot be looked at again, and must not end a question about the others.
     away = folders_away(fs, sources, kb_dir, lambda table: _stored(codec, dump_dir, table))
+    raw_pack = getattr(codec, "document_pack", None)
+    document_pack = raw_pack if isinstance(raw_pack, Pack) else None
+    if mode == "manual" and document_pack is not None:
+        # These readers inspect the folder or the snapshot already on disk.
+        documents = local_documents(sources, document_pack)
+        away.extend(str(source["name"]) for source in sources if source["name"] not in documents)
+        vcs_by_kind = {"none": vcs_by_kind["none"]}
+        mode = "auto_before_io"
     names = [str(s["name"]) for s in sources if s["name"] not in away]
     if away and not names:
         return [], []
@@ -223,7 +235,7 @@ def _recorded(
         pass
     doc_id = str(loc.data.get("doc_id") or "")
     if history is not None and doc_id:
-        cut = getattr(adapter, "cut", chunk_markdown_sections)
+        cut = chunk_markdown_titles if src.settings.get("mode") == TITLES_MODE else getattr(adapter, "cut", chunk_markdown_sections)
         for version in history.versions(src, doc_id):
             for chunk in cut(src.name, doc_id, version):
                 if _matches(chunk.text, expected):
@@ -294,8 +306,16 @@ def _current(adapter: EvidenceAdapter, src: Source, loc: Locator, bare: Anchor, 
         return "", "", ""
 
 
-def _state(adapters: dict[str, EvidenceAdapter], name: str, src: Source) -> str | None:
-    tell = getattr(adapters.get(name), "state", None)
+def _state(fs: WorkspaceFS, adapters: dict[str, EvidenceAdapter], name: str, src: Source) -> str | None:
+    adapter = adapters.get(name)
+    folder_exists = getattr(fs, "source_folder_exists", None)
+    if folder_exists and getattr(adapter, "reads_folder", True) and not src.location.startswith(("http://", "https://")):
+        present = folder_exists(src.location)
+        if present is False:
+            return _FOLDER_ABSENT
+        if present is None:
+            return None
+    tell = getattr(adapter, "state", None)
     return tell(src) if tell else None
 
 
@@ -321,24 +341,57 @@ def _fill(
 
 def _view_key(
     latest_sources: frozenset[str], peers: PeerGuard | None, include_refuted: bool, personal: Settings,
-    fingerprint: str, program: str, passages: Iterable[Mapping[str, Any]],
+    restore_documents: bool, fingerprint: str, program: str, passages: Iterable[Mapping[str, Any]],
 ) -> str:
     screening = [list(personal.patterns), sorted(map(list, personal.allowed))]
     no_text = sorted(str(row["chunk_id"]) for row in passages if row["text"] is None)
-    parts = json.dumps([fingerprint, program, sorted(latest_sources), peers.state() if peers else "", no_text, screening])
+    parts = json.dumps([fingerprint, program, sorted(latest_sources), peers.state() if peers else "", no_text, screening, restore_documents])
     return hashlib.sha256(parts.encode("utf-8")).hexdigest()[:32] + ("-refuted" if include_refuted else "")
 
 
 def _source_states(
-    rows: Rows, pack: Pack, sources: Mapping[str, Source], adapters: dict[str, EvidenceAdapter],
+    fs: WorkspaceFS, rows: Rows, pack: Pack, sources: Mapping[str, Source], adapters: dict[str, EvidenceAdapter],
+    documents: Mapping[str, str],
 ) -> Callable[[], list[list[str | None]]]:
     used = {(str(e["source"]), pack.adapter_of(str(e["kind"]))) for e in rows.table("evidence")}
     used |= {(n, pack.adapter_of(sources[n].kind)) for c in rows.table("chunk") if (n := str(c["source"])) in sources}
+    used.update(documents.items())
 
     def states() -> list[list[str | None]]:
-        return [[n, a, _state(adapters, a, sources[n])] for n, a in sorted(used) if n in sources and a in adapters]
+        return [[n, a, _state(fs, adapters, a, sources[n])] for n, a in sorted(used) if n in sources and a in adapters]
 
     return states
+
+
+def local_documents(sources: Iterable[dict[str, Any]], pack: Pack) -> dict[str, str]:
+    return {
+        str(row["name"]): adapter for row in own_sources(sources) if is_read(row)
+        and (adapter := pack.adapter_of(str(row["kind"]))) in LOCAL_DOCUMENTS
+    }
+
+
+def unindexed_documents(names: Collection[str], kb_dir: str) -> str:
+    sources = ", ".join(repr(name) for name in sorted(names))
+    return mask_values(f"could not read unindexed document sources {sources}; make them available and run anc build --kb {quoted(kb_dir)}")
+
+
+def _restore_documents(
+    fs: WorkspaceFS, codec: DumpCodec, pack: Pack, vcs_by_kind: dict[str, VersionControl],
+    evidence_adapters: dict[str, EvidenceAdapter], rows: Rows, kb_dir: str, documents: Collection[str],
+) -> tuple[Rows, list[str]]:
+    if not documents:
+        return rows, []
+    restored, outcome = chunk_rows(
+        fs, pack, vcs_by_kind, evidence_adapters, rows, kb_dir=kb_dir, source_filter=documents,
+        only_if_changed=True, document_cache=getattr(codec, "document_cache", None),
+    )
+    indexed_fn = getattr(codec, "indexed_local_documents", None)
+    indexed: set[str] = indexed_fn(rows) if callable(indexed_fn) else set()
+    unread = (outcome.away.keys() | {name for name, _ in outcome.unread}) - indexed
+    errors = list(outcome.errors)
+    if unread:
+        errors.append(unindexed_documents(unread, kb_dir))
+    return restored, errors
 
 
 def _restore_view(
@@ -348,7 +401,7 @@ def _restore_view(
     with codec.look(dump_dir, "source", "chunk") as seen:
         key = view_key(compute_fingerprint(pack.raw_fingerprint, seen.mark()), cache.program, seen.missing_texts())
         named = {str(s["name"]): resolve_source(s, kb_dir, fs) for s in own_sources(seen.find("source"))}
-    return cache.restore(key, lambda meta: all(n in named and _state(evidence_adapters, a, named[n]) == state for n, a, state in meta["inputs"]))
+    return cache.restore(key, lambda meta: all(n in named and _state(fs, evidence_adapters, a, named[n]) == state for n, a, state in meta["inputs"]))
 
 
 def open_view(    fs: WorkspaceFS,
@@ -379,7 +432,8 @@ def open_view(    fs: WorkspaceFS,
     """
 
     personal = personal_rules(fs, kb_dir)
-    view_key = partial(_view_key, latest_sources, peers, include_refuted, personal)
+    restore_documents = isinstance(getattr(codec, "document_pack", None), Pack)
+    view_key = partial(_view_key, latest_sources, peers, include_refuted, personal, restore_documents)
     if cache is not None:
         kept = _restore_view(cache, view_key, codec, dump_dir, pack, kb_dir, fs, evidence_adapters)
         if kept is not None:
@@ -395,10 +449,11 @@ def open_view(    fs: WorkspaceFS,
     count("passages", len(dump.rows.table("chunk")))
     fingerprint = compute_fingerprint(pack.raw_fingerprint, dump.fingerprint)
     sources = {str(s["name"]): resolve_source(s, kb_dir, fs) for s in own_sources(dump.rows.table("source"))}
+    documents = local_documents(own_sources(dump.rows.table("source")), pack) if restore_documents else {}
     # Links are looked at when an answer shows them: a teammate without the other KB gets the same view.
     shown = peers.compared(dump.rows) if peers else Readable(dump.rows)
     links, passed = view_links(shown.rows)
-    states = _source_states(dump.rows, pack, sources, evidence_adapters)
+    states = _source_states(fs, dump.rows, pack, sources, evidence_adapters, documents)
     before = states() if cache is not None else []
     rules = ""
     proven = None
@@ -409,10 +464,13 @@ def open_view(    fs: WorkspaceFS,
         proven = read_note(cache.last(), rules)
     known = {(str(n), str(a)): state for n, a, state in before}
     stored = without_links(shown.rows)
+    restored, errors = _restore_documents(fs, codec, pack, vcs_by_kind, evidence_adapters, stored, kb_dir, documents)
+    if errors:
+        return None, errors
     with step("evidence"):
         view, errors = build_view(
-            fs, stored, clock, pack, vcs_by_kind, evidence_adapters,
-            kb_dir=kb_dir, latest_sources=latest_sources, history=history, include_refuted=include_refuted,
+            fs, restored, clock, pack, vcs_by_kind, evidence_adapters,
+            kb_dir=kb_dir, latest_sources=latest_sources - frozenset(documents), history=history, include_refuted=include_refuted,
             proven=proven, states=known, unbacked=confirmed_problems(dump.rows),
         )
     if errors:
@@ -428,7 +486,10 @@ def open_view(    fs: WorkspaceFS,
         "groups": groups.to_meta() if groups else None,
         "beside": [shown.left_out, shown.not_compared],
     }
-    unsure = any(e["status"] == DriftStatus.UNCHECKED.value for entries in view.stale.values() for e in entries)
+    unsure = any(
+        e["status"] == DriftStatus.UNCHECKED.value and e["detail"] != f"{e['source']}: {FOLDER_AWAY}"
+        for entries in view.stale.values() for e in entries
+    )
     same = note(view.same, view.carried, sources, evidence_adapters) if cache is not None else []
     if (
         cache is not None
@@ -533,6 +594,8 @@ def _cut_again(
     for name in sorted(latest_sources & {str(c["source"]) for c in rows.table("chunk")}):
         # Without a state nobody can tell whether the source is what it was: it is cut again.
         state = states.get((name, adapter_of.get(name, "")))
+        if state == _FOLDER_ABSENT:
+            continue
         mark = cut_mark(rows, name, state) if state else ""
         if mark and proven is not None and proven.cut.get(name) == mark:
             cut[name] = mark
@@ -559,6 +622,7 @@ class _Inspection:
     history: SourceHistory | None
     cut_code: Cut
     stored_pieces: StoredPieces = field(default_factory=lambda: StoredPieces(Rows(), Settings(), ()))
+    absent: frozenset[tuple[str, str]] = frozenset()
 
     def _notice(self, adapter: EvidenceAdapter, src: Source, loc: Locator, anc: Anchor, full: str, current: str) -> str:
         return original_notice(src, loc, anc, full, current, self.stored_pieces.settings, self.stored_pieces.personal, adapter=adapter)
@@ -568,6 +632,7 @@ class _Inspection:
         adapter_name = self.pack.adapter_of(kind)
         adapter = self.adapters.get(adapter_name)
         src = self.sources.get(str(record["source"]))
+        absent = (str(record["source"]), adapter_name) in self.absent
         key = precomputed_key if precomputed_key is not None else key_of(adapter, adapter_name, table, record)
         if key in self.view.carried:
             return record
@@ -578,7 +643,7 @@ class _Inspection:
             anc = Anchor(kind=adapter_name, data=json.loads(str(record["anchor_json"])))
             if adapter is None or src is None:
                 raise LookupError(f"nothing here reads {adapter_name!r}" if src else "the source is not registered")
-            drift = adapter.is_current(src, loc, anc)
+            drift = Drift(DriftStatus.UNCHECKED, f"{src.name}: {FOLDER_AWAY}") if absent else adapter.is_current(src, loc, anc)
             drift, not_shown = screened_drift(adapter_name, adapter, src, loc, anc, drift, self.stored_pieces)
             status, detail = drift.status, drift.detail
             if status == DriftStatus.MOVED and drift.new_locator and drift.new_anchor:
@@ -606,9 +671,9 @@ class _Inspection:
         if status in _STALE:
             data = loc.data if loc else {}
             where, _ = extract_version_and_locator(adapter_name, data, anc.data if anc else {})
-            recorded = _recorded(adapter, src, loc, anc, self.history) if adapter and src and loc and anc else ""
+            recorded = _recorded(adapter, src, loc, anc, self.history) if not absent and adapter and src and loc and anc else ""
             full, current, version = "", "", ""
-            if not not_shown and adapter and src and status != DriftStatus.GONE and loc and anc:
+            if not absent and not not_shown and adapter and src and status != DriftStatus.GONE and loc and anc:
                 bare = anc.file_alone()
                 full, current, version = _current(adapter, src, loc, bare, recorded, self.cut_code)
                 if current and adapter_name not in ("code", "kb"):
@@ -647,7 +712,7 @@ def _check_all(
     view, pack, evidence_adapters, sources = inspection.view, inspection.pack, inspection.adapters, inspection.sources
     _without_closed(rows)
     code = {
-        n: s for n, s in sources.items() if pack.adapter_of(s.kind) == "code"
+        n: s for n, s in sources.items() if pack.adapter_of(s.kind) == "code" and (n, "code") not in inspection.absent
     }
     kind_of = {name: src.kind for name, src in sources.items()}
     found = {
@@ -734,7 +799,8 @@ def build_view(    fs: WorkspaceFS,
 
     cut_code = lru_cache(maxsize=64)(partial(_symbol_texts, lambda path, text: of_code(evidence_adapters["code"]).defined(path, text)))  # many rows cite one file, and they stand together
     stored_pieces = StoredPieces(stored, personal_rules(fs, kb_dir), ())
-    _check_all(_Inspection(view, pack, evidence_adapters, sources, history, cut_code, stored_pieces), rows, vcs_by_kind, proven, states or {})
+    absent = frozenset(key for key, value in (states or {}).items() if value == _FOLDER_ABSENT)
+    _check_all(_Inspection(view, pack, evidence_adapters, sources, history, cut_code, stored_pieces, absent), rows, vcs_by_kind, proven, states or {})
     _lower(view, rows, unbacked)
     view.addresses = addresses(rows, view.by_person)
     unchecked = {DriftStatus.UNCHECKED.value}

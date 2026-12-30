@@ -908,6 +908,7 @@ def draw_map(
         scan, plan.submodules, program, routes_before(rows_of_program(rows, {n: vcs.list_files(*plan.sources[n]) for n in trees})),
         timer=timer,
     )
+    found.servers = [use for use in found.servers if use.language]
     if program and any(read.problem for read in found.programs.values()):  # the next run is to ask it again
         without = _inputs(plan, trees, readers, callers, pinned or {}, pack, scan)
         inputs = {n: without[n] if n in found.programs and found.programs[n].problem else given for n, given in inputs.items()}

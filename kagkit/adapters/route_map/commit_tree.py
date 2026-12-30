@@ -7,7 +7,10 @@ import io
 from collections.abc import Collection, Mapping
 
 from kagkit.adapters.cache.roblox_asset_cache import RobloxAssetCache
+from kagkit.adapters.cache.unity_asset_cache import UnityAssetCache
 from kagkit.adapters.call_graph.roblox_assets import ASSET_LANGUAGES, asset_key, project_blob, project_inventory
+from kagkit.adapters.call_graph.unity_assets import unity_diagnostics
+from kagkit.adapters.call_graph.unity_map import unity_blob, unity_key
 from kagkit.adapters.route_map.source_tree import MAX_CODE_BYTES, has_project_marker, skip_reason, text_or_reason
 from kagkit.adapters.vcs.git_vcs import GitVersionControl
 from kagkit.domain.key_files import named
@@ -25,9 +28,11 @@ class CommitSourceTree:
     def __init__(
         self, vcs: GitVersionControl, sources: Mapping[str, tuple[Source, str]],
         asset_cache: RobloxAssetCache | None = None,
+        unity_cache: UnityAssetCache | None = None,
     ) -> None:
         self.vcs, self.sources = vcs, sources
         self.asset_cache = asset_cache
+        self.unity_cache = unity_cache
 
     def naming(self, repo: str, words: Collection[str]) -> dict[str, str]:
         """Every committed file that holds one of these texts, in any letters, and that something may run. "" for one that is not opened, see `named`."""
@@ -51,13 +56,14 @@ class CommitSourceTree:
         paths = set(self.vcs.list_files(src, sha))
         indexed = wally_roots(paths)
         roblox = src.kind in ROBLOX_KINDS or has_project_marker(paths)
+        unity = src.kind == "unity" or self.vcs.is_unity_project(src, sha, paths)
         for name in sorted(paths):
-            language, reason = skip_reason(name, readers, roblox=roblox)
+            language, reason = skip_reason(name, readers, roblox=roblox, unity=unity)
             if reason:
                 loaded.unread.append(Unread(repo, name, reason))
             else:
                 wanted[name] = language
-        assets = {name for name, language in wanted.items() if language in ASSET_LANGUAGES}
+        assets = {name for name, language in wanted.items() if language in ASSET_LANGUAGES or language == "unity"}
         rojo = any(project_file(name) for name in wanted)
         objects = self.vcs.map_objects(src, sha, paths if rojo else assets)
         names = list(wanted)
@@ -66,7 +72,7 @@ class CommitSourceTree:
             contents = self.vcs.read_map_files(src, sha, [name for name in chunk if name not in assets], MAX_CODE_BYTES)
             for name in chunk:
                 if name in assets:
-                    text, reason = self._asset(src, name, objects.get(name))
+                    text, reason = self._asset(src, name, objects.get(name), unity=wanted[name] == "unity")
                 elif name in contents:
                     content = contents[name]
                     text, reason = ("", "too_large") if content is None else text_or_reason(content)
@@ -95,14 +101,17 @@ class CommitSourceTree:
                     return False
 
             project_inventory(loaded.files, paths, mountable=mountable)
+        if unity:
+            loaded.unread.extend(unity_diagnostics(repo, loaded.files, paths))
         return loaded
 
-    def _asset(self, src: Source, name: str, obj: tuple[str, str] | None) -> tuple[str, str]:
+    def _asset(self, src: Source, name: str, obj: tuple[str, str] | None, *, unity: bool = False) -> tuple[str, str]:
         if obj is None:
             return "", "symlink"
         mode, blob = obj
-        key = asset_key(name, mode, blob)
-        if self.asset_cache is not None and (cached := self.asset_cache.get(key)) is not None:
+        key = unity_key(name, mode, blob) if unity else asset_key(name, mode, blob)
+        cache = self.unity_cache if unity else self.asset_cache
+        if cache is not None and (cached := cache.get(key)) is not None:
             return cached, ""
         try:
             with self.vcs.stream_blob(src, blob) as stream:
@@ -111,9 +120,12 @@ class CommitSourceTree:
                     if not annex_pointer(target):
                         return "", "symlink"
                     stream = io.BytesIO(target)
-                text = project_blob(name, stream)
+                if unity:
+                    text = unity_blob(name, stream, lambda: self.vcs.map_blob_size(src, blob))
+                else:
+                    text = project_blob(name, stream)
         except (OSError, RuntimeError, ValueError):
             return "", "unreadable_file"
-        if self.asset_cache is not None:
-            self.asset_cache.put(key, text)
+        if cache is not None:
+            cache.put(key, text)
         return text, ""

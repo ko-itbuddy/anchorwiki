@@ -209,6 +209,7 @@ class LivingCodec:
     """`cache`: the folder of the database, by default one beside each knowledge base. `dump_format`: by default the one of the kb.toml."""
 
     document_cache = None
+    document_pack = None
     restore_documents = None
 
     def __init__(self, cache: Path | None = None, clock: Clock = CLOCK, pack: Pack = PACK, dump_format: str | None = None) -> None:
@@ -228,6 +229,8 @@ class LivingCodec:
             raise AttributeError(name)
         if name in _OF_THE_FILES:
             return getattr(self._files(), name)
+        if not (hasattr(living_codec.LivingCodec, name) or hasattr(SqlDumpCodec, name)):
+            raise AttributeError(name)
         return lambda dump_dir, *given, **named: getattr(self._of(dump_dir), name)(dump_dir, *given, **named)
 
     def look(self, dump_dir: str, *tables: str) -> AbstractContextManager[Look]:
@@ -235,6 +238,9 @@ class LivingCodec:
 
     def change(self, dump_dir: str) -> AbstractContextManager[Change]:
         return self._of(dump_dir).change(dump_dir)
+
+    def locked(self, dump_dir: str) -> AbstractContextManager[bool]:
+        return self._files(dump_dir=dump_dir).locked(dump_dir)
 
     def read(self, dump_dir: str) -> Rows:
         return read_rows(self, dump_dir)

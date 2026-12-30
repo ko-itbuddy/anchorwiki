@@ -15,7 +15,7 @@ from typing import Any
 
 from kagkit.application.gateway import apply_gateway_changes, one_way_round
 from kagkit.application.proof_uc import CitedCode, kept_without_call
-from kagkit.application.sources import own_sources, resolve_source
+from kagkit.application.sources import local_only_citations, own_sources, resolve_source
 from kagkit.domain.db_schema import database_id, schema_id, table_id
 from kagkit.domain.decision import write_problem as decision_problem
 from kagkit.domain.faults import in_words
@@ -52,6 +52,7 @@ class Left:
 class Outcome:
     new: Counter[str] = field(default_factory=Counter)  # node | edge -> how many
     there: Counter[str] = field(default_factory=Counter)
+    evidence_warnings: list[str] = field(default_factory=list)
     confirmed: int = 0
     listed_only: int = 0
     not_taken: list[Left] = field(default_factory=list)
@@ -81,6 +82,9 @@ class CodeNow:
         self._vcs, self._adapter = vcs, adapter
         self._files: dict[tuple[str, str], _File | str] = {}
         self._spans: dict[tuple[str, str], dict[str, list[Span]]] = {}
+
+    def evidence_warnings(self, evidence: list[dict[str, Any]]) -> list[str]:
+        return local_only_citations(evidence, self.sources, self._vcs, enforce=True)
 
     def read(self, places: Iterable[tuple[str, str]]) -> None:
         """Reads these files in one go. What is wrong with one is said by `file`."""
@@ -567,6 +571,7 @@ def import_items(
         while refused := work.refused(codec, check_rows):
             work.drop(refused)
         changes = work.changes()
+        work.done.evidence_warnings = code.evidence_warnings([c.row for c in changes if c.table == "evidence"])
         if write and changes:
             updated, done = apply_gateway_changes(work.before, changes, pack, check_rows, allow_confirmed=with_reviews)
             if not done.ok:

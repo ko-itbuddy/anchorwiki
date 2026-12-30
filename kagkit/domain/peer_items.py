@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
-from kagkit.domain.disclosure import STAND_IN, Peer
+from kagkit.domain.disclosure import PEER_KIND, STAND_IN, Peer
+from kagkit.domain.not_seen import closed_place
 from kagkit.domain.model import Drift, DriftStatus, Rows
 from kagkit.domain.removal import LIVE, Deletions
 from kagkit.domain.row_hash import compute_row_sha256, confirmed_problems, latest_verdicts, row_key_for_row
@@ -98,3 +100,24 @@ def compared(reading: PeerReading, item_id: str, sha256: str) -> Drift:
     if item.sha256 != sha256:
         return Drift(DriftStatus.CHANGED, "it says something else there now, or cites something else")
     return Drift(DriftStatus.SAME)
+
+
+def attributed_evidence(item: PeerItem, reading: PeerReading, kb: str, *, usable: bool, status: str) -> list[dict[str, Any]]:
+    """Citations of a peer result, preserving the peer claim and the local check."""
+    evidence = []
+    for row in item.evidence:
+        source = str(row["source"])
+        raw = reading.sources.get(source)
+        if raw is None or raw["kind"] == PEER_KIND:
+            continue
+        try:
+            place = json.loads(str(row["locator_json"]))
+        except (TypeError, ValueError):
+            continue
+        if not isinstance(place, dict) or closed_place(place, {}):
+            continue
+        locator = {key: value for key, value in place.items() if key in ("path", "doc_id", "section", "line", "line_end", "start", "end")
+                   and isinstance(value, (str, int))}
+        evidence.append({"kb": kb, "source": source, "kind": str(row["kind"]), "locator": locator,
+                         "drift_status": status if status != "same" or usable else "unchecked", "verified": usable})
+    return evidence

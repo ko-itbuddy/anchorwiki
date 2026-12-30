@@ -10,7 +10,8 @@ from kagkit.application.entry_points_uc import relation_layers
 from kagkit.application.fetch_uc import load_fetch_stamp
 from kagkit.application.findings import KeepsFindings, read_ahead
 from kagkit.application.index_uc import never_read
-from kagkit.application.links_uc import ONLY_THERE, OpenOriginals, links_for
+from kagkit.application.linked_uc import linked_evidence
+from kagkit.application.links_uc import ONLY_THERE, OpenOriginals
 from kagkit.application.missed_uc import note_missed
 from kagkit.application.missing_text_uc import missing_texts
 from kagkit.application.parts_uc import waiting
@@ -34,11 +35,13 @@ from kagkit.application.view_uc import (
 from kagkit.application.wiki_reads import CitedEvidence
 from kagkit.domain.alignment import content_words
 from kagkit.domain.answer_lines import (
+    DOC_FIRST,
     about_the_search,
     excerpts_of,
     graded_edges,
     look_there,
     result_warnings,
+    search_notes,
 )
 from kagkit.domain.answer_schema import (
     AnswerPacket,
@@ -52,10 +55,12 @@ from kagkit.domain.answer_schema import (
 )
 from kagkit.domain.decision import doubts
 from kagkit.domain.derived import compute_fingerprint
+from kagkit.domain.documents import DOCUMENT
 from kagkit.domain.filters import Page, Where
 from kagkit.domain.found_rows import FOUND, NOTHING, QueryOutcome
 from kagkit.domain.grouping import NO_GROUPER
 from kagkit.domain.links import render_links
+from kagkit.domain.links import quoted as links_quoted
 from kagkit.domain.logical_form import QueryPlan
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.look_at import asks_what_to_look_at, boilerplate_words
@@ -65,7 +70,7 @@ from kagkit.domain.redaction import mask_tree
 from kagkit.domain.relations import edges_in, ids_on_lines
 from kagkit.domain.row_hash import format_row_key
 from kagkit.domain.steps import in_step, step
-from kagkit.domain.told import span, told
+from kagkit.domain.told import one_line, plain, span, told
 from kagkit.ports.protocols import (
     Clock,
     DumpCodec,
@@ -104,13 +109,29 @@ def about_others(view: CheckedView) -> list[str]:
     return said
 
 
+def _peer_citations(links: Sequence[Mapping[str, Any]]) -> list[str]:
+    def safe(value: object) -> str:
+        return plain(links_quoted(str(value)))
+
+    notes = []
+    for link in links:
+        for ev in link.get("evidence", ()):
+            place = ev["locator"]
+            where = place.get("path") or place.get("doc_id") or place.get("section") or ""
+            line = place.get("line") or place.get("start")
+            cited = f"{safe(ev['kb'])} / {safe(ev['source'])} {safe(where)}" + (f":{safe(line)}" if line else "")
+            check = "근거 확인" if ev["verified"] else f"근거 미확인 ({safe(ev['drift_status'])})"
+            notes.append(one_line(f"{safe(link['item'])} · {cited} · {check}"))
+    return notes
+
+
 def _of_others(view: CheckedView, links: Sequence[Mapping[str, Any]], result: str) -> list[str]:
     """What is said of other knowledge bases: what is only there, what was left out, and links that no longer fit."""
     out = [ONLY_THERE] if links and result == NOTHING else []
     out += about_others(view)
     if unfit := sum(1 for link in links if link["status"] in ("changed", "gone") and not link["waits_for_review"]):
         out.append(f"다른 지식 베이스로 이어진 항목 가운데 {unfit}개가 거기서 바뀌었거나 없습니다. 3a 를 확인하세요.")
-    return out
+    return [*out, *_peer_citations(links)]
 
 
 def _of_originals(result: ViewQuery, notes: tuple[str, ...]) -> list[str]:
@@ -229,11 +250,12 @@ def beside_the_text(view: CheckedView, found: QueryOutcome, folders: PeerKB | No
     if view.not_compared:
         out.append(f"not compared: {view.not_compared} knowledge base(s) of your list cannot be read, so a row may hold their content")
     listed = [str(n.get("id")) for v in found.bundle.values() if v.get("kind") in ("nodes", "graph") for n in v.get("items", [])]
-    links, more = links_for(content_words(found.question), view.links, listed, folders, originals, view.by_person)
+    links, more = linked_evidence(content_words(found.question), view.links, listed, folders, originals, view.by_person)
     if links:
         out.append(f"[links] {len(links)} of {len(links) + more} item(s) in other knowledge bases; no facts of this one, and in no count")
         out += [ONLY_THERE] if found.result == NOTHING else []
         out.append("\n".join(render_links(links, more)))
+        out.extend(_peer_citations(links))
     return out
 
 
@@ -278,7 +300,7 @@ def _unindexed_impact_symbol(question: str | None, packet: AnswerPacket, result:
         return None
     targets = ", ".join(packet.missing)
     notice = f"변경 전 영향도 질문의 대상 심볼({targets})이 이 위키에 색인되어 있지 않습니다."
-    return replace(packet, facts=(), parts={}, result=NOTHING, about=(notice, *packet.about))
+    return replace(packet, facts=(), parts={}, result=NOTHING, about=(notice, *(line for line in packet.about if line != DOC_FIRST)))
 
 
 def _with_answer_tail(
@@ -380,11 +402,10 @@ def produce_answer(
     qres = result.outcome
     if not qres.ok:
         return AnswerOutcome(False, qres.exit_code, errors=tuple(qres.errors))
-
     sources = own_sources(result.store.load_all(without=all_but("source")).table("source"))
     listed = [str(n.get("id")) for v in qres.bundle.values() if v.get("kind") in ("nodes", "graph") for n in v.get("items", [])]
     warnings = [*result_warnings(qres), *doubts(listed, view.decisions)]
-    links, more_links = links_for(content_words(qres.question), view.links, listed, folders, originals, view.by_person)
+    links, more_links = linked_evidence(content_words(qres.question), view.links, listed, folders, originals, view.by_person)
     warnings.extend(_of_others(view, links, qres.result))
     at = len(warnings)  # here stand the warnings about rows, once it is known which rows the answer shows
     warnings.extend(_of_originals(result, notes))
@@ -399,7 +420,8 @@ def produce_answer(
         packet, beside=result.beside, links=tuple(links), links_left_out=more_links, filter=tuple(f.to_dict() for f in qres.filtered),
         relations=_relations_said(view, result, pack, packet.facts, lambda keys: dates_of(view, codec, dump_dir, keys, clock.now()), all_relations), breaks=tuple(result.breaks), values=tuple(result.values), result=qres.result, missing=tuple(qres.missing), stands=tuple(qres.stands), near=tuple(qres.near),
         left_out=qres.left_out, edges_left_out=qres.edges_left_out, leads_left_out=qres.leads_left_out,
-        about=(*about_the_search(qres, passages), *about()), warnings=tuple(dict.fromkeys(warnings)),
+        about=(*about_the_search(qres, passages, document_first=_has_document_first(qres, packet.facts)), *about()),
+        warnings=tuple(dict.fromkeys(warnings)),
         missing_text=missing_texts(codec, dump_dir, where.sources),
     )
     if where and not question and plan is None:  # a list: nothing was asked, rows were chosen
@@ -414,3 +436,11 @@ def produce_answer(
         line = "1b 영향 추적은 코드·데이터 팩 항목에 적용됩니다 (이 팩의 해당 항목은 대상이 아닙니다)."
         packet = replace(packet, about=(*packet.about, line))
     return _with_answer_tail(question, packet, result, where, plan, page, include_stale, include_refuted)
+
+
+def _has_document_first(found: QueryOutcome, facts: Sequence[CitedFact]) -> bool:
+    if DOC_FIRST not in search_notes(found):
+        return False
+    first = {ch["chunk_id"] for ch in passages_in_answer(found.bundle) if ch.get("document_first")}
+    return any(not fact.weak and (fact.node_type == DOCUMENT or (fact.node_type == "chunk" and fact.id in first))
+               for fact in facts)

@@ -13,12 +13,14 @@ from kagkit.domain.checks import LOCAL_DOCUMENTS
 from kagkit.domain.chunking import (
     Defined,
     RawChunk,
+    TITLES_MODE,
     chunk_code_symbols,
     chunk_design_units,
     chunk_law_articles,
     chunk_lessons,
     chunk_list_lines,
     chunk_markdown_sections,
+    chunk_markdown_titles,
     chunk_paper_paragraphs,
     chunk_web_sections,
     says_something,
@@ -567,7 +569,9 @@ def _cut_document(
 
 def _cut_file(cutting: Cutting, stored: StoredPieces, at: SourceAt, file: str, strategy: str, text: str) -> None:
     source = at.src.name
-    if at.kind == "doc" and strategy == "markdown_sections" and (same := stored.unchanged(source, file, text, lambda: at.blob(file))):
+    if at.kind == "doc" and strategy == "markdown_sections" and at.src.settings.get("mode") != TITLES_MODE and (
+        same := stored.unchanged(source, file, text, lambda: at.blob(file))
+    ):
         cutting.pieces += same
         return
     if strategy != LESSONS and (personal := personal_in(stored, at, file, strategy, text)):
@@ -636,7 +640,8 @@ def _split(strategy: str, src: Source, file: str, text: str, defined: Sequence[D
     """None for a strategy that nobody knows."""
     match strategy:
         case "markdown_sections":
-            return chunk_markdown_sections(src.name, file, text)
+            cut = chunk_markdown_titles if src.settings.get("mode") == TITLES_MODE else chunk_markdown_sections
+            return cut(src.name, file, text)
         case "list_lines":
             return chunk_list_lines(src.name, file, text)
         case "code_symbols":

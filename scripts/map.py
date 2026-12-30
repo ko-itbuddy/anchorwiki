@@ -69,6 +69,7 @@ stop_if_too_old("map", packages=True)  # before an import that such a Python can
 
 from kagkit.adapters.cache._paths import default_cache_dir  # noqa: E402
 from kagkit.adapters.cache.roblox_asset_cache import RobloxAssetCache  # noqa: E402
+from kagkit.adapters.cache.unity_asset_cache import UnityAssetCache  # noqa: E402
 from kagkit.adapters.call_graph.reader import READERS as CALL_READERS  # noqa: E402
 from kagkit.adapters.libraries.registry import known  # noqa: E402
 from kagkit.adapters.libraries.scan import ImportScan  # noqa: E402
@@ -79,6 +80,7 @@ from kagkit.adapters.route_map.config_toml import load_config  # noqa: E402
 from kagkit.adapters.route_map.noir import find_noir  # noqa: E402
 from kagkit.adapters.route_map.express_routes import ExpressRouteReader  # noqa: E402
 from kagkit.adapters.route_map.html_forms import HtmlFormReader  # noqa: E402
+from kagkit.adapters.route_map.server_templates import ServerTemplateReader, template_unread_counts  # noqa: E402
 from kagkit.adapters.route_map.fastapi_routes import FastApiRouteReader  # noqa: E402
 from kagkit.adapters.route_map.laravel_routes import LaravelRouteReader  # noqa: E402
 from kagkit.adapters.route_map.native_screens import NativeScreenReader  # noqa: E402
@@ -146,7 +148,8 @@ def make_readers(servers: Servers | None = None) -> tuple[RouteMapReader, ...]:
         NestRouteReader(servers), \
         ExpressRouteReader(servers), \
         NativeScreenReader(servers), \
-        SpringClientReader(servers), PhpClientReader(servers), PythonClientReader(servers), HtmlFormReader()
+        SpringClientReader(servers), PhpClientReader(servers), PythonClientReader(servers), \
+        HtmlFormReader(server_templates=True), ServerTemplateReader()
 
 
 def make_callers(servers: Servers | None = None) -> tuple[CallReader, ...]:
@@ -198,6 +201,7 @@ def as_data(found: RouteMap, commits: dict[str, str]) -> dict[str, object]:
             "sites": [{**asdict(h), "status": h.status} for h in found.health],
             "servers": [asdict(u) for u in found.servers],
             **({"programs": program_lines(found)} if found.programs else {}),
+            **({"server_template_links_not_read": unread} if (unread := template_unread_counts(found.gaps)) else {}),
         },
     }
 
@@ -225,6 +229,7 @@ def as_text(found: RouteMap, commits: dict[str, str]) -> str:
         lines.append(f"  {r.repo}:{r.file}:{r.line} {r.verb} {show_path(r.path)} {r.handler}")
     lines += [line for repo, found_in in found.libraries.items() for line in library_lines(repo, found_in)]
     lines += program_lines(found)
+    lines += _template_notices(found)
     lines.append("coverage")
     for repo, counts in found.scanned.items():
         unread = [u for u in found.unread if u.repo == repo]
@@ -591,6 +596,11 @@ def program_lines(found: RouteMap) -> list[str]:
     return [told(one_line(mask_values(line))) for line in lines]
 
 
+def _template_notices(found: RouteMap) -> list[str]:
+    return [one_line(f"{repo}: server template links not read: {n}")
+            for repo, n in sorted(template_unread_counts(found.gaps).items())]
+
+
 def _tell_run(done: DrawOutcome) -> None:
     """What the run did with each source, before what it wrote."""
     for use in done.found.servers:
@@ -607,6 +617,11 @@ def _tell_run(done: DrawOutcome) -> None:
         print(one_line(f"timing {name}: server_start={parts.get('server_start', 0.0):.2f}s query={parts.get('query', 0.0):.2f}s write={parts.get('write', 0.0):.2f}s"))
     for line in program_lines(done.found):
         print(line, file=sys.stderr if line.startswith("WARN") else sys.stdout)
+    for line in _template_notices(done.found):
+        print(line)
+    for item in done.found.unread:
+        if item.reason.startswith(("U01_", "U02_", "U03_", "U04_", "U05_")):
+            print(one_line(f"WARN map {item.repo}: {item.file}:{item.span[0] or 1} {item.reason}"), file=sys.stderr)
     for name, why in done.failed.items():
         print(one_line(f"FAIL map {name}: {why}; its stored rows were left as they are"), file=sys.stderr)
     for h in done.found.health:
@@ -653,11 +668,12 @@ def draw_into_kb(
     vcs = make_vcs_by_kind()["code"]
     readings = make_readings(ctx.cfg, ctx.kb_dir)
     assets = None if ctx.cfg.cache == "null" else RobloxAssetCache(default_cache_dir())
+    unity_assets = None if ctx.cfg.cache == "null" else UnityAssetCache(default_cache_dir())
     servers = make_servers(choice, readings, full)
     try:
         done = draw_map(
             ctx.fs, ctx.codec, ctx.pack, ctx.check_rows, vcs, make_evidence_adapters(ctx.kb_dir)["code"],
-            lambda pinned: CommitSourceTree(vcs, pinned, assets), make_readers(servers),
+            lambda pinned: CommitSourceTree(vcs, pinned, assets, unity_assets), make_readers(servers),
             kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir), only=only,
             fallback_ok=ctx.cfg.fallback_ok, servers=servers, pinned=pinned_versions(),
             source_bindings=ctx.cfg.source_bindings,
