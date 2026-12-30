@@ -18,12 +18,12 @@ _NO_READER = {
     "kt": "Kotlin", "go": "Go", "cshtml": "C#", "razor": "C#", "vb": "Visual Basic", "fs": "F#", "rb": "Ruby", "erb": "Ruby",
     "rs": "Rust", "scala": "Scala", "groovy": "Groovy", "clj": "Clojure", "swift": "Swift", "m": "Objective-C", "mm": "Objective-C",
     "dart": "Dart", "c": "C", "h": "C", "cc": "C++", "cpp": "C++", "cxx": "C++", "hpp": "C++", "ex": "Elixir", "exs": "Elixir",
-    "erl": "Erlang", "pl": "Perl", "pm": "Perl", "lua": "Lua", "jl": "Julia", "r": "R", "jsp": "JSP", "svelte": "Svelte",
+    "erl": "Erlang", "pl": "Perl", "pm": "Perl", "jl": "Julia", "r": "R", "jsp": "JSP", "svelte": "Svelte",
 }
 
 # Files a reader wanted and could not have; other skipped files are left out on purpose.
 NOT_READ = frozenset({"not_utf8", "too_large", "unreadable_file", "sensitive_name", "generated_file"})
-_READ = frozenset("py java php vue ts tsx mts cts js jsx mjs cjs cs".split())
+_READ = frozenset("py java php vue ts tsx mts cts js jsx mjs cjs cs lua luau".split())
 CODE_ENDINGS = _READ.union(_NO_READER)
 
 

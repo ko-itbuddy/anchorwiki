@@ -51,6 +51,11 @@ PROBES: dict[str, Probe] = {
         "python",
         {"a.py": "def target():\n    return 1\n", "b.py": "from a import target\n\nused = target ()\n"},
         "b.py", "target ()", "a.py"),
+    "luau": Probe(
+        "luau",
+        {"a.luau": "local M = {}\nfunction M.target() return 1 end\nreturn M\n",
+         "b.luau": 'local M = require("./a")\nreturn M.target()\n'},
+        "b.luau", "target()", "a.luau"),
 }
 
 
@@ -74,7 +79,7 @@ def check(ready: Ready, folder: Path, patience: Patience = Patience()) -> tuple[
         if probe is None:
             return False, can
         for name, content in probe.files.items():
-            if name.endswith((".ts", ".java", ".php", ".py")):
+            if name.endswith((".ts", ".java", ".php", ".py")) or (probe.language == "luau" and name == probe.ask):
                 client.notify("textDocument/didOpen", {"textDocument": {
                     "uri": (root / name).as_uri(), "languageId": probe.language, "version": 1, "text": content}})
         before = probe.files[probe.ask][: probe.files[probe.ask].index(probe.word)]

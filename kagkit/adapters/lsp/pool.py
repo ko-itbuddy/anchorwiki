@@ -21,10 +21,11 @@ from kagkit.adapters.lsp.installer import Installer
 from kagkit.adapters.lsp.runtimes import unmet
 from kagkit.adapters.lsp.launch import start
 from kagkit.adapters.lsp.patience import Patience
+from kagkit.adapters.lsp.probe import PROBES
 from kagkit.adapters.lsp.refused_files import NotFound, find_refused
 from kagkit.adapters.lsp.spring import CANARY, SpringServer, bundles, libraries
 from kagkit.adapters.lsp.values import Asking, Edit, Finding
-from kagkit.adapters.lsp.workspace import STUB_DIR, Workspace, is_ts_config
+from kagkit.adapters.lsp.workspace import STUB_DIR, Workspace, is_rojo_config, is_ts_config
 from kagkit.adapters.route_map.ts_calls import script_of
 from kagkit.domain.now_reading import one_by_one
 from kagkit.domain.signs import is_word
@@ -38,10 +39,11 @@ _SUFFIXES = {
     "php": (".php",),
     "python": (".py",),
     "csharp": (".cs",),
+    "luau": (".lua", ".luau"),
 }
 _IDS = {".tsx": "typescriptreact", ".jsx": "javascriptreact", ".js": "javascript", ".mjs": "javascript",
         ".cjs": "javascript", ".java": "java", ".cs": "csharp",
-        ".html": "html", ".php": "php", ".py": "python", ".vue": "vue"}
+        ".html": "html", ".php": "php", ".py": "python", ".vue": "vue", ".lua": "luau", ".luau": "luau"}
 _SPRING = "org.springframework."
 
 
@@ -55,6 +57,7 @@ def _library_class(uri: str) -> str:
 
 
 # One question with a known answer for each source, asked before any answer is believed.
+_LUAU_CANARY = PROBES["luau"]
 _CANARY = {
     "typescript": (
         {"anchorwiki-canary/a.ts": "export function target() { return 1; }\n",
@@ -88,6 +91,9 @@ _CANARY = {
         {"anchorwiki-canary/A.cs": "namespace AnchorwikiCanary { class A { public static int Target() { return 1; } } }\n",
          "anchorwiki-canary/B.cs": "namespace AnchorwikiCanary { class B { int used = A.Target(); } }\n"},
         "anchorwiki-canary/B.cs", ((0, 51, "anchorwiki-canary/A.cs"),)),
+    "luau": (
+        {f"anchorwiki-canary/{name}": text for name, text in _LUAU_CANARY.files.items()},
+        f"anchorwiki-canary/{_LUAU_CANARY.ask}", ((1, 9, f"anchorwiki-canary/{_LUAU_CANARY.target}"),)),
 }
 
 # A use in a file that is never opened. Until this server has listed the folder it names only uses in open files, and does
@@ -480,6 +486,8 @@ class LocalServers:
             return None
         if language in ("typescript", "angular"):
             wanted |= {n: t for n, t in files.items() if n.endswith(".json")}  # tsconfig and what it extends
+        if language == "luau":
+            wanted |= {n: t for n, t in files.items() if is_rojo_config(n)}
         if (source, language, values) in self._lost:
             return None  # it would only fail again; its account is written down already
         for item in list(self._idle):
@@ -490,7 +498,11 @@ class LocalServers:
                 self._idle.remove(item)
                 self._stop(item[3])
         begun = time.monotonic()
-        server = self._catalog[language]
+        server = self._catalog.get(language)
+        if server is None:
+            self._lost.add((source, language, values))
+            self._uses.append(ServerUse(source, language, language, "", "missing", "no pinned server for this system"))
+            return None
         use = ServerUse(source, language, server.name, "", "missing")
         folder = Path(tempfile.mkdtemp(prefix="anchorwiki-")).resolve()
         client = None
