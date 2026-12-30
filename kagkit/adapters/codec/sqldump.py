@@ -577,9 +577,6 @@ class SqlDumpCodec:
     def indexed_local_documents(self, rows: Rows) -> set[str]:
         return set()
 
-    def keep_texts(self, dump_dir: str, texts: Mapping[str, str], tried: Collection[Any] = ()) -> int:
-        return 0
-
     def __init__(
         self, dump_format: str = DEFAULT_FORMAT, guard: Guard | None = None, clock: Clock | None = None,
         first: RowsFirst | None = None, attach: Attach | None = None, session: str = "",

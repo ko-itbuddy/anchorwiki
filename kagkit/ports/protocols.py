@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import date, datetime
-from typing import Any, Callable, Collection, ContextManager as AbstractContextManager, Iterable, Mapping, Protocol, Sequence, runtime_checkable
+from typing import Any, Callable, Collection, ContextManager as AbstractContextManager, Iterable, Mapping, Protocol, Sequence, cast, runtime_checkable
 
 from kagkit.domain.chunking import Defined
 from kagkit.domain.left_out import LeftOut
@@ -27,7 +27,7 @@ from kagkit.domain.record_date import RecordDate, RowTimes
 from kagkit.domain.redaction import Refusal
 from kagkit.domain.removal import Content, Deletions, Held
 from kagkit.domain.disclosure import RowKey
-from kagkit.ports.rows import Change, Look
+from kagkit.ports.rows import Change, Look, TextKeeper
 
 
 class Clock(Protocol):
@@ -80,14 +80,54 @@ class DumpCodec(Protocol):
     def fingerprint(self, dump_dir: str) -> str: ...
 
 
-@runtime_checkable
 class DocumentPassageCodec(Protocol):
     document_cache: Any | None
     document_pack: Pack | None
     restore_documents: Callable[[Any, str], list[str]] | None
 
-    def keep_texts(self, dump_dir: str, texts: Mapping[str, str], tried: Collection[Any] = ()) -> int: ...
     def indexed_local_documents(self, rows: Rows) -> set[str]: ...
+
+
+def _static_attr(obj: object, name: str) -> Any:
+    """Read an explicitly defined attribute with normal descriptor precedence."""
+    cls_found: Any = None
+    has_cls = False
+    for cls in type(obj).__mro__:
+        if name in cls.__dict__:
+            cls_found = cls.__dict__[name]
+            has_cls = True
+            break
+    if has_cls and hasattr(cls_found, "__get__") and (hasattr(cls_found, "__set__") or hasattr(cls_found, "__delete__")):
+        return cls_found.__get__(obj, type(obj))
+    try:
+        inst = object.__getattribute__(obj, "__dict__")
+    except AttributeError:
+        inst = None
+    if isinstance(inst, dict) and name in inst:
+        return inst[name]
+    if has_cls:
+        return cls_found.__get__(obj, type(obj)) if hasattr(cls_found, "__get__") else cls_found
+    return None
+
+
+def codec_restore_documents(codec: DumpCodec) -> Callable[[Any, str], list[str]] | None:
+    return found if callable(found := _static_attr(codec, "restore_documents")) else None
+
+
+def codec_text_keeper(codec: DumpCodec) -> TextKeeper | None:
+    return cast(TextKeeper, codec) if callable(_static_attr(codec, "keep_texts")) else None
+
+
+def codec_document_cache(codec: DumpCodec) -> Any | None:
+    return _static_attr(codec, "document_cache")
+
+
+def codec_document_pack(codec: DumpCodec) -> Pack | None:
+    return found if isinstance(found := _static_attr(codec, "document_pack"), Pack) else None
+
+
+def codec_indexed_documents(codec: DumpCodec, rows: Rows) -> set[str]:
+    return set(found(rows)) if callable(found := _static_attr(codec, "indexed_local_documents")) else set()
 
 
 class PeerGuard(Protocol):

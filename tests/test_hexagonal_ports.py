@@ -10,7 +10,8 @@ import unittest
 from collections.abc import Iterator
 from contextlib import contextmanager, nullcontext
 from pathlib import Path
-from unittest.mock import Mock, patch
+from types import SimpleNamespace
+from unittest.mock import MagicMock, Mock, patch
 
 from kagkit.adapters.codec.document_cache import DocumentCache
 from kagkit.adapters.codec.sqldump import SqlDumpCodec
@@ -22,14 +23,26 @@ from kagkit.adapters.vcs.cited_git import CitedGit
 from kagkit.adapters.vcs.git_facts import command_scope
 from kagkit.adapters.vcs.git_vcs import GitVersionControl
 from kagkit.adapters.vcs.none_vcs import NoneVersionControl
-from kagkit.application.ingest_uc import IngestOutcome
+from kagkit.application.build_uc import BuildResult, build_kb, take_older_texts
+from kagkit.application.ingest_uc import IngestOutcome, ingest_sources
+from kagkit.application.migrate_uc import MigrationStatus
 from kagkit.application.restore_docs_uc import restore_local_documents
+from kagkit.application.view_uc import _restore_documents
 from kagkit.domain.model import KBConfig, Rows, Source, SourceUnreachableError
-from kagkit.ports.protocols import DocumentPassageCodec, SourceSnapshotter, VersionControl
+from kagkit.domain.personal_data import Settings
+from kagkit.ports.protocols import (
+    SourceSnapshotter,
+    VersionControl,
+    codec_document_cache,
+    codec_document_pack,
+    codec_indexed_documents,
+    codec_restore_documents,
+    codec_text_keeper,
+)
 from kagkit.ports.rows import Row
 from scripts._wiring import make_first, make_vcs_by_kind
 from tests.living_codec import LivingCodec as TestCodec
-from tests.rows_contract import CLOCK, PACK, ROOT, source
+from tests.rows_contract import CLOCK, PACK, ROOT, chunk, source
 from tests.test_fresh_read import GitKBCase, git
 
 
@@ -62,9 +75,11 @@ class HexagonalPortsTest(unittest.TestCase):
             (LocalDocumentCodec(files, first, CLOCK), PACK), (TestCodec(), None),
         ):
             with self.subTest(codec=type(codec)):
-                self.assertIsInstance(codec, DocumentPassageCodec)
-                self.assertIs(codec.document_pack, pack)
-                self.assertEqual(codec.indexed_local_documents(Rows.empty()), set())
+                self.assertIsNone(codec_restore_documents(codec))
+                self.assertIs(codec_text_keeper(codec), None if codec is files else codec)
+                self.assertIsNone(codec_document_cache(codec))
+                self.assertIs(codec_document_pack(codec), pack)
+                self.assertEqual(codec_indexed_documents(codec, Rows.empty()), set())
 
     def test_version_control_defaults(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
@@ -74,6 +89,81 @@ class HexagonalPortsTest(unittest.TestCase):
                 with self.subTest(vcs=type(vcs)):
                     self.assertEqual(vcs.cited_commit_state(src, "a" * 40), "")
                     self.assertEqual(tuple(vcs.closed_folders(src)), ())
+
+
+class OptionalDocumentPortsTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.kb = self.enterContext(tempfile.TemporaryDirectory())
+        self.dump_dir = str(Path(self.kb) / "dumps")
+        self.enterContext(patch(
+            "kagkit.application.build_uc.apply_pending_migrations",
+            return_value=MigrationStatus(ok=True, applied=[], errors=[]),
+        ))
+
+    def test_build_reports_restore_errors(self) -> None:
+        restore = Mock(side_effect=lambda codec, dump_dir: ["read error"])
+        assigned = Mock()
+        assigned.restore_documents = restore
+        for codec in (SimpleNamespace(restore_documents=restore), Mock(restore_documents=restore), assigned):
+            with self.subTest(codec=type(codec)):
+                restore.reset_mock()
+                codec.locked = lambda _: nullcontext(True)
+                self.assertEqual(
+                    build_kb(codec, Mock(), CLOCK, self.dump_dir, PACK),
+                    BuildResult(ok=False, errors=["read error"]),
+                )
+                restore.assert_called_once_with(codec, self.dump_dir)
+
+    def test_build_reads_older_texts_only_with_a_keeper(self) -> None:
+        rows = Rows({"source": [source("app")], "chunk": [{**chunk("c1", None), "text": None}]})
+        files = SqlDumpCodec()
+        living = LivingCodec(files, RowsFirst(lambda: None, PACK), CLOCK)
+        for codec, expected in ((files, 0), (living, 1)):
+            with self.subTest(codec=type(codec)):
+                store = Mock()
+                store.older_texts.return_value = {}
+                with (
+                    patch.object(codec, "locked", return_value=nullcontext(True)),
+                    patch("kagkit.application.build_uc._stored", return_value=(rows, "mark", {}, {})),
+                    patch("kagkit.application.build_uc.take_older_texts", wraps=take_older_texts) as take,
+                ):
+                    result = build_kb(codec, store, CLOCK, self.dump_dir, PACK, personal=Settings())
+                self.assertTrue(result.ok, result.errors)
+                self.assertEqual(take.call_count, expected)
+                self.assertEqual(store.older_texts.call_count, expected)
+
+    def test_codec_doubles_need_no_document_ports(self) -> None:
+        rows = Rows.empty()
+        look = Mock()
+        look.everything.return_value = rows
+        look.mark.return_value = "mark"
+        look.uids.return_value = {}
+        look.times.return_value = {}
+        fs = LocalFS()
+        for codec in (Mock(), MagicMock(), SimpleNamespace()):
+            for touched in (False, True) if isinstance(codec, Mock) else (False,):
+                with self.subTest(codec=type(codec), touched=touched):
+                    if touched:
+                        codec.restore_documents
+                        codec.indexed_local_documents
+                    codec.locked = lambda _: nullcontext(True)
+                    codec.look = lambda _: nullcontext(look)
+                    result = build_kb(codec, Mock(), CLOCK, self.dump_dir, PACK)
+                    self.assertTrue(result.ok, result.errors)
+                    self.assertEqual(result.errors, [])
+                    outcome = IngestOutcome(True, 0, [])
+                    with patch("kagkit.application.ingest_uc.chunk_rows", return_value=(rows, outcome)) as cut:
+                        self.assertEqual(
+                            ingest_sources(fs, codec, PACK, {}, {}, kb_dir=self.kb, dump_dir=self.dump_dir),
+                            outcome,
+                        )
+                    self.assertIsNone(cut.call_args.kwargs["document_cache"])
+                    with patch("kagkit.application.view_uc.chunk_rows", return_value=(rows, outcome)) as cut:
+                        self.assertEqual(_restore_documents(fs, codec, PACK, {}, {}, rows, self.kb, {"guide"}), (rows, []))
+                    self.assertIsNone(cut.call_args.kwargs["document_cache"])
+                    if touched:
+                        codec.restore_documents.assert_not_called()
+                        codec.indexed_local_documents.assert_not_called()
 
 
 class CitedGitTest(GitKBCase):

@@ -104,7 +104,6 @@ from kagkit.domain.steps import count, step
 from kagkit.domain.told import span, told
 from kagkit.ports.protocols import (
     Clock,
-    DocumentPassageCodec,
     DumpCodec,
     EvidenceAdapter,
     KnowledgeStore,
@@ -114,6 +113,9 @@ from kagkit.ports.protocols import (
     VersionControl,
     ViewCache,
     WorkspaceFS,
+    codec_document_cache,
+    codec_document_pack,
+    codec_indexed_documents,
     of_code,
 )
 from kagkit.ports.running_branch import FilesOnBranch
@@ -204,8 +206,7 @@ def refresh_stamp(
     sources = own_sources(_stored(codec, dump_dir, "source"))
     # A folder that is away cannot be looked at again, and must not end a question about the others.
     away = folders_away(fs, sources, kb_dir, lambda table: _stored(codec, dump_dir, table))
-    raw_pack = codec.document_pack if isinstance(codec, DocumentPassageCodec) else None
-    document_pack = raw_pack if isinstance(raw_pack, Pack) else None
+    document_pack = codec_document_pack(codec)
     if mode == "manual" and document_pack is not None:
         # These readers inspect the folder or the snapshot already on disk.
         documents = local_documents(sources, document_pack)
@@ -385,9 +386,9 @@ def _restore_documents(
         return rows, []
     restored, outcome = chunk_rows(
         fs, pack, vcs_by_kind, evidence_adapters, rows, kb_dir=kb_dir, source_filter=documents,
-        only_if_changed=True, document_cache=codec.document_cache if isinstance(codec, DocumentPassageCodec) else None,
+        only_if_changed=True, document_cache=codec_document_cache(codec),
     )
-    indexed = codec.indexed_local_documents(rows) if isinstance(codec, DocumentPassageCodec) else set()
+    indexed = codec_indexed_documents(codec, rows)
     unread = (outcome.away.keys() | {name for name, _ in outcome.unread}) - indexed
     errors = list(outcome.errors)
     if unread:
@@ -433,7 +434,7 @@ def open_view(    fs: WorkspaceFS,
     """
 
     personal = personal_rules(fs, kb_dir)
-    restore_documents = isinstance(codec, DocumentPassageCodec) and isinstance(codec.document_pack, Pack)
+    restore_documents = codec_document_pack(codec) is not None
     view_key = partial(_view_key, latest_sources, peers, include_refuted, personal, restore_documents)
     if cache is not None:
         kept = _restore_view(cache, view_key, codec, dump_dir, pack, kb_dir, fs, evidence_adapters)
