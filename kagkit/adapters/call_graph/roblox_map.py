@@ -317,13 +317,15 @@ class _Provenance:
         base_scope = (*instance.scope, *instance.path[:-1])
         if not instance.scope or instance.scope[0] != "@tree":
             return base_scope
+        if base_scope in self.unnamed_parents:
+            return ("@ambiguous", file, f"{site.name.row}:{site.name.column}")
         key = instance.path[-1]
         candidates = self.tree_creations.get((base_scope, key), ())
         if not candidates:
             return base_scope
         tree_index = int(instance.scope[1])
         in_rojo = 0 <= tree_index < len(self.modules.trees) and instance.path in self.modules.trees[tree_index]
-        if len(candidates) == 1 and not in_rojo and base_scope not in self.unnamed_parents:
+        if len(candidates) == 1 and not in_rojo:
             alloc_file, allocation, alloc_kind = candidates[0]
             return ("@allocation", alloc_file, allocation) if alloc_kind == kind else None
         return ("@ambiguous", file, f"{site.name.row}:{site.name.column}")

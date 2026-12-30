@@ -342,6 +342,55 @@ end
         self.assertFalse([r.target for r in client_refs if r.name == "RemoteEvent" and r.target == ("server/Dynamic.luau", "handle")])
         self.assertIn(("server/Isolated.luau", "handle"), [r.target for r in client_refs if r.name == "RemoteEvent"])
 
+    def test_unnamed_sibling_blocks_rojo_and_tree_lookups_until_removed(self) -> None:
+        project = {"tree": {
+            "ReplicatedStorage": {
+                "$className": "ReplicatedStorage",
+                "Ping": {"$className": "RemoteEvent"},
+            },
+            "ServerScriptService": {"$path": "server"},
+        }}
+        base_files = {
+            "default.project.json": json.dumps(project),
+            "server/PingHandler.luau": """local rs = game:GetService("ReplicatedStorage")
+local function handle()
+    rs:WaitForChild("Ping").OnServerEvent:Connect(function() end)
+    rs:WaitForChild("Unlisted").OnServerEvent:Connect(function() end)
+end
+""",
+            "server/PingSender.luau": """local rs = game:GetService("ReplicatedStorage")
+local function send()
+    rs.Ping:FireServer()
+    rs.Unlisted:FireServer()
+end
+""",
+        }
+        with_dynamic = {
+            **base_files,
+            "server/Dynamic.luau": """local dyn = Instance.new("RemoteEvent", game:GetService("ReplicatedStorage"))
+dyn.Name = "Dyn" .. "Name"
+local function handleDyn()
+    dyn.OnServerEvent:Connect(function() end)
+end
+return dyn
+""",
+            "server/AliasSender.luau": """local dyn = require("./Dynamic")
+local function sendAlias()
+    dyn:FireServer()
+end
+""",
+        }
+        facts = {f.path: f for f in LuauCallReader().read("game", with_dynamic)}
+        sender_refs = facts["server/PingSender.luau"].refs
+        for name in ("Ping", "Unlisted"):
+            self.assertFalse([r.target for r in sender_refs if r.name == name and r.target and r.target[0] != "server/PingSender.luau"], name)
+        self.assertIn(("server/Dynamic.luau", "handleDyn"), [r.target for r in facts["server/AliasSender.luau"].refs])
+
+        clean_facts = {f.path: f for f in LuauCallReader().read("game", base_files)}
+        clean_refs = clean_facts["server/PingSender.luau"].refs
+        for name in ("Ping", "Unlisted"):
+            self.assertIn(("server/PingHandler.luau", "handle"), [r.target for r in clean_refs if r.name == name], name)
+
     def test_empty_generic_type_args_and_type_aliases_preserve_export(self) -> None:
         box = """local M = {}
 type Box<T = any> = T
