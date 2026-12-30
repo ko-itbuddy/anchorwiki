@@ -1,0 +1,13 @@
+[[rules]]
+kind = "identifier_split"
+node_types = ["function", "class", "module"]
+
+[[rules]]
+kind = "field_value"
+node_types = ["function", "class"]
+field_name = "symbol"
+
+[seed]
+"씬" = { concept = "scene", phrase = "scene" }
+"프리팹" = { concept = "prefab", phrase = "prefab" }
+"컴포넌트" = { concept = "component", phrase = "component" }
