@@ -246,6 +246,18 @@ class UnityProjectTest(TestCase):
                 self.assertEqual([(ref.target, ref.line) for ref in fact.refs],
                                  [(("Assets/Colours.uss", ""), line) for line in lines])
 
+    def test_consecutive_unprefixed_uxml_styles_keep_both_sources(self):
+        files = {
+            "Assets/Ui.uxml": '<ui:UXML xmlns:ui="UnityEngine.UIElements">\n'
+                             '<Style src="First.uss" />\n<Style src="Second.uss" />\n</ui:UXML>',
+            "Assets/First.uss": "",
+            "Assets/Second.uss": "",
+        }
+        fact = next(fact for fact in build_unity_facts(files, {}, {}) if fact.path == "Assets/Ui.uxml")
+        self.assertEqual([(ref.target, ref.line) for ref in fact.refs], [
+            (("Assets/First.uss", ""), 2), (("Assets/Second.uss", ""), 3),
+        ])
+
     def test_full_project_inventory_links_and_projection(self):
         files = {
             "ProjectSettings/ProjectVersion.txt": "m_EditorVersion: 6000.0.32f1\n",

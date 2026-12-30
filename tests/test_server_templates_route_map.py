@@ -91,11 +91,29 @@ class ServerTemplateMapTest(TestCase):
         files = {
             "views/cart.jsp": '<!--/*/ <a href="${pageContext.request.contextPath}/hidden"></a> /*/-->',
             "views/cart.html": '<!--/*/\n<a th:href="@{/real}"></a>\n/*/-->',
+            "views/cart.xhtml": '<!-- Thymeleaf is only mentioned here. -->\n'
+                                '<!--/*/ <a href="/hidden"></a> /*/-->',
         }
         read = ServerTemplateReader().read("shop", files, MapConfig())
         self.assertEqual([(call.file, show_path(call.path), call.line) for call in read.calls],
                          [("views/cart.html", "/real", 2)])
         self.assertEqual(read.gaps, [])
+
+    def test_thymeleaf_prototype_uses_block_markers_or_real_tag_attributes(self):
+        hidden = '<!--/*/ <a href="/hidden"></a> /*/-->'
+        cases = (
+            ('<!-- <html xmlns:th="http://www.thymeleaf.org"> -->\n' + hidden, []),
+            ('<div title="th:text"></div>\n' + hidden, []),
+            ('<!--/*/ <a th:href="@{/real}"></a> /*/-->\n' + hidden, [("/real", 1)]),
+            ('<html xmlns:th="http://www.thymeleaf.org">\n' + hidden + '</html>', [("/hidden", 2)]),
+            ('<div th:text></div>\n' + hidden, [("/hidden", 2)]),
+            ('<div data-th-text></div>\n' + hidden, [("/hidden", 2)]),
+        )
+        for source, expected in cases:
+            with self.subTest(source=source):
+                read = ServerTemplateReader().read("shop", {"views/cart.xhtml": source}, MapConfig())
+                self.assertEqual([(show_path(call.path), call.line) for call in read.calls], expected)
+                self.assertEqual(read.gaps, [])
 
     def test_thymeleaf_entities_keep_original_line_offsets(self):
         files = {"views/cart.html": '<button th:onclick="장바구니 &amp;&amp;&amp;&amp;\n'
@@ -166,6 +184,27 @@ App\Route::get('/relative', fn () => 'relative')->name('items');"""
                 read = ServerTemplateReader().read("shop", files, MapConfig())
                 self.assertEqual([(call.verb, show_path(call.path), call.line) for call in read.calls],
                                  [("GET", "/items", 1), ("GET", "/selected", 2), ("GET", "/global", 3)])
+                self.assertEqual(read.gaps, [])
+
+    def test_blade_route_class_is_not_shadowed_by_function_or_constant_imports(self):
+        cases = (
+            (r"use function App\helper as Route;", "Route"),
+            (r"use const App\HELPER as Route;", "Route"),
+            (r"use function App\{helper as Route};", "Route"),
+            (r"use const App\{HELPER as Route};", "Route"),
+            (r"use Foo\{function bar as Route, const BAZ as Route, Route as Routes};", "Route"),
+            (r"use Illuminate\Support\Facades\{function bar as Routes, const BAZ as Routes, Route as Routes};",
+             "Routes"),
+        )
+        for imports, scope in cases:
+            with self.subTest(imports=imports):
+                files = {
+                    "routes/web.php": f"namespace A; {imports} {scope}::get('/items', C::class)->name('items');",
+                    "views/cart.blade.php": """<a href="{{ route('items') }}"></a>""",
+                }
+                read = ServerTemplateReader().read("shop", files, MapConfig())
+                self.assertEqual([(call.verb, show_path(call.path), call.line) for call in read.calls],
+                                 [("GET", "/items", 1)])
                 self.assertEqual(read.gaps, [])
 
     def test_unclosed_thymeleaf_outer_expression_keeps_closed_inner_expression(self):

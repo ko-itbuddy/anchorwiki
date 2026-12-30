@@ -35,7 +35,7 @@ _CONTEXT_PATHS = ("${pageContext.request.contextPath}", "${request.contextPath}"
 _ROUTE_METHODS = frozenset({"get", "post", "put", "patch", "delete", "options"})
 _ROUTE_FACADE = "illuminate\\support\\facades\\route"
 _HELPERS = frozenset({"route", "url", "path", "asset"})
-_CACHE_VERSION = "7"
+_CACHE_VERSION = "8"
 
 
 @dataclass(frozen=True)
@@ -59,18 +59,27 @@ def _first_php_literal(call: Node) -> str | None:
     return "".join(text(segment) for segment in segments)
 
 
-def _record_route_alias(clause: Node, aliases: dict[str, bool]) -> None:
-    parts = named(clause)
-    if not parts or parts[0].type not in {"name", "qualified_name"}:
+def _record_route_alias(declaration: Node, aliases: dict[str, bool]) -> None:
+    modifiers = {"function", "const"}
+    if any(child.type in modifiers for child in declaration.children):
         return
-    target = text(parts[0]).lower()
-    if clause.parent.type == "namespace_use_group":
-        prefix = next((part for part in named(clause.parent.parent) if part.type == "namespace_name"), None)
-        if prefix is not None:
-            target = text(prefix).lower() + "\\" + target
-    alias = clause.child_by_field_name("alias")
-    name = text(alias).lower() if alias is not None else target.rsplit("\\", 1)[-1]
-    aliases[name] = target.lstrip("\\") == _ROUTE_FACADE
+    clauses = named(declaration)
+    prefix = ""
+    if (group := next((part for part in clauses if part.type == "namespace_use_group"), None)) is not None:
+        namespace = next((part for part in clauses if part.type == "namespace_name"), None)
+        if namespace is not None:
+            prefix = text(namespace).lower() + "\\"
+        clauses = named(group)
+    for clause in clauses:
+        if clause.type != "namespace_use_clause" or any(child.type in modifiers for child in clause.children):
+            continue
+        parts = named(clause)
+        if not parts or parts[0].type not in {"name", "qualified_name"}:
+            continue
+        target = prefix + text(parts[0]).lower()
+        alias = clause.child_by_field_name("alias")
+        name = text(alias).lower() if alias is not None else target.rsplit("\\", 1)[-1]
+        aliases[name] = target.lstrip("\\") == _ROUTE_FACADE
 
 
 def _route_calls(root: Node) -> Iterator[tuple[Node, dict[str, bool]]]:
@@ -83,7 +92,7 @@ def _route_calls(root: Node) -> Iterator[tuple[Node, dict[str, bool]]]:
             if (body := node.child_by_field_name("body")) is not None:
                 outer.append((body.end_byte, aliases))
             aliases = {}
-        elif node.type == "namespace_use_clause":
+        elif node.type == "namespace_use_declaration":
             _record_route_alias(node, aliases)
         elif node.type == "scoped_call_expression":
             yield node, aliases
@@ -503,13 +512,27 @@ def _recover_tags(source: bytes, root: Node) -> Node:
     return root
 
 
-def _prototype_markup(file: str, source: bytes) -> bytes:
+def _has_thymeleaf_attributes(root: Node) -> bool:
+    for node in walk(root):
+        if node.type not in {"start_tag", "self_closing_tag"}:
+            continue
+        for attr in named(node):
+            if attr.type != "attribute":
+                continue
+            key = attr.named_child(0)
+            if key is not None and key.type == "attribute_name":
+                name = text(key).lower()
+                if name == "xmlns:th" or name.startswith(("th:", "data-th-")):
+                    return True
+    return False
+
+
+def _prototype_markup(file: str, source: bytes, root: Node) -> bytes:
     if not file.lower().endswith(_HTML_ENDINGS):
         return source
-    lower = source.lower()
-    if not any(marker in lower for marker in (b"th:", b"data-th-", b"thymeleaf", b"@{", b"~{")):
-        return source
     opening, closing = b"<!--/*/", b"/*/-->"
+    markers = (b"th:", b"data-th-", b"@{", b"~{")
+    thymeleaf_document = None
     masked = None
     at = 0
     close = 0
@@ -518,12 +541,17 @@ def _prototype_markup(file: str, source: bytes) -> bytes:
             if 0 <= close < start + len(opening):
                 close = source.find(closing, start + len(opening))
             if close >= 0 and source.find(opening, start + len(opening), close) < 0:
-                if masked is None:
-                    masked = bytearray(source)
-                at = close + len(closing)
-                masked[start:start + len(opening)] = b" " * len(opening)
-                masked[close:at] = b" " * len(closing)
-                continue
+                body = source[start + len(opening):close].lower()
+                has_markers = any(marker in body for marker in markers)
+                if not has_markers and thymeleaf_document is None:
+                    thymeleaf_document = _has_thymeleaf_attributes(root)
+                if has_markers or thymeleaf_document:
+                    if masked is None:
+                        masked = bytearray(source)
+                    at = close + len(closing)
+                    masked[start:start + len(opening)] = b" " * len(opening)
+                    masked[close:at] = b" " * len(closing)
+                    continue
         end = source.find(b"-->", start + 4)
         if end < 0:
             break
@@ -532,8 +560,11 @@ def _prototype_markup(file: str, source: bytes) -> bytes:
 
 
 def _markup_links(file: str, source: bytes, names: Mapping[str, str]) -> Iterator[_Link]:
-    source = _prototype_markup(file, source)
     root = parse_loosely("html", source)
+    markup = _prototype_markup(file, source, root)
+    if markup is not source:
+        source = markup
+        root = parse_loosely("html", source)
     recovered: list[_Link] = []
     if root.has_error:
         masked = None

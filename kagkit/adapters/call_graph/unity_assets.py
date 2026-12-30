@@ -289,27 +289,30 @@ def _shader_include(row: str) -> str:
     return ""
 
 
-def _ui_tag_parts(node: Node) -> list[Node]:
+def _ui_tag_groups(node: Node) -> Iterator[list[Node]]:
     if node.type in {"start_tag", "self_closing_tag"}:
-        return named(node)
+        yield named(node)
+        return
     if not node.is_error:
-        return []
+        return
     # HTML treats unprefixed <Style> as raw text and rejects its self-closing token.
     children = node.children
-    if [child.type for child in children[:2]] != ["<", "tag_name"] or children[1].text != b"Style":
-        return []
-    for at, child in enumerate(children[2:], 2):
-        if child.type == "/>":
-            return children[1:at]
-        if child.type != "attribute":
-            break
-    return []
+    for at, child in enumerate(children):
+        if child.type != "<" or at + 1 >= len(children):
+            continue
+        tag = children[at + 1]
+        if tag.type != "tag_name" or tag.text != b"Style":
+            continue
+        end = at + 2
+        while end < len(children) and children[end].type == "attribute":
+            end += 1
+        if end < len(children) and children[end].type == "/>":
+            yield children[at + 1:end]
 
 
 def _ui_sources(content: str) -> Iterator[tuple[int, str]]:
     root = parse_loosely("html", content.encode("utf-8", "surrogateescape"))
-    for node in walk(root):
-        parts = _ui_tag_parts(node)
+    for parts in (group for node in walk(root) for group in _ui_tag_groups(node)):
         if not parts or parts[0].text.rsplit(b":", 1)[-1] not in {b"Style", b"Template"}:
             continue
         for attr in parts[1:]:
