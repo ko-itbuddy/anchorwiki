@@ -77,7 +77,7 @@ class AcceptCommentLineTest(unittest.TestCase):
                     try:
                         link.symlink_to(outside, target_is_directory=bool(level))
                     except OSError as exc:
-                        if os.name == "nt" and exc.winerror == 1314:
+                        if os.name == "nt" and getattr(exc, "winerror", None) == 1314:
                             self.skipTest("creating symlinks needs developer mode or administrator rights")
                         raise
                     self.assertEqual(read_accepted("/wiki"), frozenset())
