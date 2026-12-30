@@ -48,8 +48,8 @@ def rule_of(file: str, rules: Iterable[ChunkerRule]) -> ChunkerRule | None:
 CommentSpans = Callable[[str, str], Mapping[int, Sequence[tuple[int, int]]]]
 
 
-def comment_line_hash(source: str, path: str, line: str) -> str:
-    return sha256_text(canonical_json([source, path, line]))
+def comment_line_hash(source: str, path: str, number: int, line: str) -> str:
+    return sha256_text(canonical_json([source, path, number, line]))
 
 
 def _comment_place(
@@ -106,7 +106,7 @@ def without_sensitive(
         blocked = False
         for finding in own:
             number = _comment_place(chunk, finding, lines, comments) if comments else None
-            if number is not None and comment_line_hash(source, path, lines[number - 1]) in accepted_lines:
+            if number is not None and comment_line_hash(source, path, number, lines[number - 1]) in accepted_lines:
                 masked.extend((chunk.text[start:finding.start], MASK))
                 start = finding.end
                 continue

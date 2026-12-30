@@ -600,7 +600,7 @@ def _answered(command: str, depth: int) -> str | None:
 
 
 def _as_the_plugin(tool_name: str, tool_input: dict[str, Any], cwd: str) -> str | None:
-    """The guard of the plugin finds by file and program what a call does; words in a text do not count. One rule for both."""
+    """Use the plugin's standard-library shell policy in the checkout hook too."""
     here = os.path.dirname(os.path.abspath(__file__))
     if here not in sys.path:
         sys.path.insert(0, here)  # python -I leaves it out

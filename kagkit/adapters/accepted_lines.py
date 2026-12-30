@@ -5,9 +5,11 @@ from __future__ import annotations
 import io
 import os
 import re
+import stat
 import tokenize
 from collections import defaultdict
 from collections.abc import Iterable
+from contextlib import ExitStack
 from pathlib import Path
 
 from kagkit.adapters.route_map.syntax import MissingParsers, ParseFailed, parse
@@ -23,14 +25,63 @@ _GRAMMAR = {".java": "java", ".cs": "csharp", ".php": "php", ".js": "typescript"
 Spans = dict[int, list[tuple[int, int]]]
 
 
-def _store(kb_dir: str | Path) -> Path:
+def _store_parts(kb_dir: str | Path) -> tuple[Path, tuple[str, str, str]]:
     folder = sha256_text(os.path.normcase(str(Path(kb_dir).resolve())))
-    return settings_dir() / "line-acceptances" / folder / STORE_NAME
+    return settings_dir(), ("line-acceptances", folder, STORE_NAME)
+
+
+def _check_type(found: os.stat_result, directory: bool) -> None:
+    expected = stat.S_ISDIR if directory else stat.S_ISREG
+    if not expected(found.st_mode) or getattr(found, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+        raise OSError("unsafe comment acceptance path")
+
+
+def _open_store(kb_dir: str | Path, *, append: bool = False) -> int:
+    root, (*folders, name) = _store_parts(kb_dir)
+    no_follow = getattr(os, "O_NOFOLLOW", 0)
+    flags = os.O_WRONLY | os.O_APPEND | os.O_CREAT if append else os.O_RDONLY
+    flags |= no_follow | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0)
+    if append:
+        root.mkdir(mode=0o700, parents=True, exist_ok=True)
+    _check_type(root.lstat(), directory=True)
+    with ExitStack() as stack:
+        if no_follow and os.open in os.supports_dir_fd and os.mkdir in os.supports_dir_fd:
+            directory_flags = os.O_RDONLY | os.O_DIRECTORY | no_follow
+            parent = os.open(root, directory_flags)
+            stack.callback(os.close, parent)
+            for part in folders:
+                if append:
+                    try:
+                        os.mkdir(part, mode=0o700, dir_fd=parent)
+                    except FileExistsError:
+                        pass
+                parent = os.open(part, directory_flags, dir_fd=parent)
+                stack.callback(os.close, parent)
+            fd = os.open(name, flags, 0o600, dir_fd=parent)
+        else:
+            for part in folders:
+                root /= part
+                if append:
+                    root.mkdir(mode=0o700, exist_ok=True)
+                _check_type(root.lstat(), directory=True)
+            path = root / name
+            try:
+                _check_type(path.lstat(), directory=False)
+            except FileNotFoundError:
+                if not append:
+                    raise
+            fd = os.open(path, flags, 0o600)
+    try:
+        _check_type(os.fstat(fd), directory=False)
+    except OSError:
+        os.close(fd)
+        raise
+    return fd
 
 
 def read_accepted(kb_dir: str | Path) -> frozenset[str]:
     try:
-        with _store(kb_dir).open(encoding="ascii", errors="replace") as stream:
+        with os.fdopen(_open_store(kb_dir), encoding="ascii", errors="replace") as stream:
             lines = (line.removesuffix("\n") for line in stream)
             return frozenset(line for line in lines if _DIGEST.fullmatch(line))
     except OSError:
@@ -40,9 +91,7 @@ def read_accepted(kb_dir: str | Path) -> frozenset[str]:
 def remember_line(kb_dir: str | Path, digest: str) -> None:
     if not _DIGEST.fullmatch(digest):
         raise ValueError("invalid comment digest")
-    store = _store(kb_dir)
-    store.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    with os.fdopen(os.open(store, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600), "ab", buffering=0) as stream:
+    with os.fdopen(_open_store(kb_dir, append=True), "ab", buffering=0) as stream:
         stream.write((digest + "\n").encode("ascii"))
 
 

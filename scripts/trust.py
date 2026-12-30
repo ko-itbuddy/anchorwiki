@@ -224,7 +224,7 @@ def _accept_comment(kb_dir: Path, locator: str) -> int:
         raise ValueError("no suspected value was found inside that comment")
     if answered(f"Accept the comment at {spelled(Path(path))}:{number}? [y/N] ").lower() not in {"y", "yes"}:
         return 4
-    remember_line(kb_dir, comment_line_hash(name, path, exact))
+    remember_line(kb_dir, comment_line_hash(name, path, number, exact))
     print("ok accepted comment line")
     return 0
 

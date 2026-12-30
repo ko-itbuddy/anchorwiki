@@ -18,7 +18,12 @@ except ImportError:
 class Scanner:
     def __init__(self, pattern: str) -> None:
         self.python = re.compile(pattern)
-        self.native: Any = kagkit_rs.Scanner(pattern) if kagkit_rs is not None else None
+        self.native: Any = None
+        if kagkit_rs is not None and pattern.isascii():
+            try:
+                self.native = kagkit_rs.Scanner(pattern)
+            except ValueError:
+                pass
 
     def spans(self, text: str) -> Iterator[tuple[int, int]]:
         if kagkit_rs is not None and self.native is not None and text.isascii():
@@ -34,13 +39,19 @@ class Scanner:
 
 def sha256_text(text: str) -> str:
     if kagkit_rs is not None:
-        return str(kagkit_rs.sha256_text(text))
+        try:
+            return str(kagkit_rs.sha256_text(text))
+        except UnicodeEncodeError:
+            pass
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
 def dump_lines(text: str) -> list[str]:
     if kagkit_rs is not None:
-        return list(kagkit_rs.dump_lines(text))
+        try:
+            return list(kagkit_rs.dump_lines(text))
+        except UnicodeEncodeError:
+            pass
     lines = text.split("\n")
     if not lines[-1]:
         lines.pop()
@@ -63,9 +74,7 @@ def identifier_parts(text: str) -> list[str] | None:
 
 def normalize_nfc(text: str) -> str:
     # The runtime and the extension can implement different Unicode versions.
-    if kagkit_rs is not None and all(ord(ch) < 0x3000 for ch in text):
-        return str(kagkit_rs.normalize_nfc(text))
-    return unicodedata.normalize("NFC", text)
+    return text if text.isascii() else unicodedata.normalize("NFC", text)
 
 
 def text_tokens(text: str) -> list[str] | None:
@@ -80,7 +89,10 @@ def text_tokens(text: str) -> list[str] | None:
 def bash_commands(text: str) -> tuple[list[str], list[str]] | None:
     if kagkit_rs is None:
         return None
-    parsed = kagkit_rs.bash_commands(text)
+    try:
+        parsed = kagkit_rs.bash_commands(text)
+    except UnicodeEncodeError:
+        return None
     if parsed is None:
         raise ValueError("invalid shell syntax")
     commands, redirects = parsed

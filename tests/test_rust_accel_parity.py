@@ -61,6 +61,30 @@ class RustParityTest(unittest.TestCase):
             with self.subTest(case=case), mock.patch.object(accel, "kagkit_rs", None):
                 self.assertEqual(observed, _snapshot(text, sql))
 
+    def test_runtime_unicode_normalization(self) -> None:
+        import unicodedata
+
+        text = "A\u030a\u0897\u0300\u0327"
+        expected = unicodedata.normalize("NFC", text)
+        self.assertEqual(accel.normalize_nfc(text), expected)
+        with mock.patch.object(accel, "kagkit_rs", None):
+            self.assertEqual(accel.normalize_nfc(text), expected)
+
+    def test_lone_surrogates_preserve_values_and_encoding_errors(self) -> None:
+        text = "first\n\ud800\n"
+
+        def snapshot() -> tuple[object, ...]:
+            with self.assertRaises(UnicodeEncodeError) as caught:
+                accel.sha256_text(text)
+            return (caught.exception.args, accel.dump_lines(text), accel.normalize_nfc(text),
+                    tokenize_text(text), split_identifier(text), accel.plain_values(text),
+                    accel.bash_commands(text), list(accel.Scanner("\ud800").spans(text)))
+
+        observed = snapshot()
+        self.assertEqual(observed[:3], (("utf-8", text, 6, 7, "surrogates not allowed"), ["first", "\ud800"], text))
+        with mock.patch.object(accel, "kagkit_rs", None):
+            self.assertEqual(snapshot(), observed)
+
     @unittest.skipIf(accel.kagkit_rs is None, "native extension is optional")
     def test_extension_entry_points(self) -> None:
         self.assertEqual(accel.plain_values("1, 'a''b', FALSE"), [1, "a'b", False])

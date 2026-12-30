@@ -25,23 +25,13 @@ import os
 import re
 import sys
 import time
-from collections.abc import Iterator, Sequence
-from functools import lru_cache
-from importlib import import_module
+from collections.abc import Generator, Iterator, Sequence
 from itertools import dropwhile, islice, product, takewhile
 from pathlib import Path
 from typing import Any
 
 import bounds  # beside this file
 
-
-@lru_cache(maxsize=1)
-def _native_shell() -> Any:
-    try:
-        extension = import_module("kagkit_rs")
-    except ImportError:
-        return None
-    return getattr(extension, "bash_commands", None)
 
 REFUSE_KEY_FILES = True  # the owner has not decided yet whether the plugin does this in folders that are not ours
 
@@ -251,10 +241,6 @@ class _Unclear(Exception):
     """Not read: the call is allowed."""
 
 
-class _BadSyntax(Exception):
-    """The selected shell cannot parse the command."""
-
-
 class _Command:
     def __init__(self) -> None:
         self.words: list[str] = []
@@ -300,6 +286,42 @@ def _unescaped(text: str) -> str:
         return text
 
 
+def _here_documents(
+    text: str, i: int, waiting: list[tuple[_Command, str]], syntax: list[bool] | None,
+) -> int:
+    for owner, name in waiting:
+        closed = re.compile(rf"^[ \t]*{re.escape(name)}[ \t]*$", re.MULTILINE).search(text, i)
+        if closed is None and syntax is not None:
+            syntax.append(False)
+        owner.given = text[i : closed.start() if closed else len(text)]
+        i = min(closed.end() + 1, len(text)) if closed else len(text)
+    waiting.clear()
+    return i
+
+
+def _double_quoted(
+    text: str, i: int, depth: int, syntax: list[bool] | None,
+) -> Generator[_Command, None, tuple[str, int]]:
+    word, size = "", len(text)
+    while i < size and text[i] != '"':
+        if text[i] == "\\" and i + 1 < size:
+            after = text[i + 1]
+            word += {"$": _LITERAL, "\n": ""}.get(after, after if after in '"\\`' else "\\" + after)
+            i += 2
+        elif text.startswith("$(", i) or text[i] == "`":
+            begin = i + (2 if text[i] == "$" else 1)
+            end = _end_of(text, begin) if text[i] == "$" else text.find("`", begin) % (size + 1)
+            if end == size and syntax is not None:
+                syntax.append(False)
+            yield from _commands(text[begin:end], depth + 1, syntax)
+            word, i = word + f"$({text[begin:end]})", end + 1
+        else:
+            word, i = word + text[i], i + 1
+    if i == size and syntax is not None:
+        syntax.append(False)
+    return word, i + 1
+
+
 def _commands(text: str, depth: int = 0, syntax: list[bool] | None = None) -> Iterator[_Command]:
     """Each command of a shell text in order. Quoted text stays one word; what runs inside of `$(...)` comes first."""
     if depth > _DEEPEST:
@@ -309,6 +331,7 @@ def _commands(text: str, depth: int = 0, syntax: list[bool] | None = None) -> It
     done: list[_Command] = []
     i, size = 0, len(text)
     brackets = 0
+    needs_command = False
 
     def close() -> None:
         nonlocal word, into
@@ -337,24 +360,8 @@ def _commands(text: str, depth: int = 0, syntax: list[bool] | None = None) -> It
                 end = size
             word, i = (word or "") + text[i + 1 : end].replace("$", _LITERAL), end + 1
         elif c == '"':
-            word, i = word or "", i + 1
-            while i < size and text[i] != '"':
-                if text[i] == "\\" and i + 1 < size:
-                    after = text[i + 1]
-                    word += {"$": _LITERAL, "\n": ""}.get(after, after if after in '"\\`' else "\\" + after)
-                    i += 2
-                elif text.startswith("$(", i) or text[i] == "`":
-                    begin = i + (2 if text[i] == "$" else 1)
-                    end = _end_of(text, begin) if text[i] == "$" else text.find("`", begin) % (size + 1)
-                    if end == size and syntax is not None:
-                        syntax.append(False)
-                    yield from _commands(text[begin:end], depth + 1, syntax)
-                    word, i = word + f"$({text[begin:end]})", end + 1
-                else:
-                    word, i = word + text[i], i + 1
-            if i == size and syntax is not None:
-                syntax.append(False)
-            i += 1
+            quoted, i = yield from _double_quoted(text, i + 1, depth, syntax)
+            word = (word or "") + quoted
         elif c == "`" or text.startswith(("$(", "<(", ">("), i):
             begin = i + (1 if c == "`" else 2)
             end = text.find("`", begin) % (size + 1) if c == "`" else _end_of(text, begin)
@@ -391,16 +398,13 @@ def _commands(text: str, depth: int = 0, syntax: list[bool] | None = None) -> It
             if now.words or now.writes or now.reads:
                 done.append(now)
                 now = _Command()
-            now.piped = c == "|" and text[i - 1 : i] != "|" and text[i + 1 : i + 2] != "|"
-            i += 1
+                needs_command = False
+            pair = text[i : i + 2]
+            now.piped = c == "|" and pair != "||"
+            needs_command |= c == "|" or pair == "&&"
+            i += 2 if pair in {"&&", "||"} else 1
             if c == "\n":
-                for owner, name in waiting:
-                    closed = re.compile(rf"^[ \t]*{re.escape(name)}[ \t]*$", re.MULTILINE).search(text, i)
-                    if closed is None and syntax is not None:
-                        syntax.append(False)
-                    owner.given = text[i : closed.start() if closed else size]
-                    i = min(closed.end() + 1, size) if closed else size
-                waiting = []
+                i = _here_documents(text, i, waiting, syntax)
                 if i >= size:
                     i = size + 1
             if not waiting:
@@ -408,12 +412,32 @@ def _commands(text: str, depth: int = 0, syntax: list[bool] | None = None) -> It
                 done = []
         else:
             word, i = (word or "") + c, i + 1
-    if brackets and syntax is not None and not re.search(r"\bcase\b", text):
+    if syntax is not None and (needs_command or brackets and not re.search(r"\bcase\b", text)):
         syntax.append(False)
     yield from done
 
 
 _LIST = "\x02"  # the comma between the values of a list
+
+
+def _windows_double_quoted(
+    text: str, i: int, depth: int, syntax: list[bool] | None,
+) -> Generator[_Command, None, tuple[str, int]]:
+    word, size = "", len(text)
+    while i < size and (text[i] != '"' or text.startswith('""', i)):
+        if text[i] in '`"' and i + 1 < size:
+            word, i = word + (_LITERAL if text[i + 1] == "$" else text[i + 1]), i + 2
+        elif text.startswith("$(", i):
+            end = _end_of(text, i + 2, "`")
+            if end == size and syntax is not None:
+                syntax.append(False)
+            yield from _commands_of_windows(text[i + 2 : end], depth + 1, syntax)
+            word, i = word + text[i : end + 1], end + 1
+        else:
+            word, i = word + text[i], i + 1
+    if i == size and syntax is not None:
+        syntax.append(False)
+    return word, i + 1
 
 
 def _commands_of_windows(text: str, depth: int = 0, syntax: list[bool] | None = None) -> Iterator[_Command]:
@@ -450,21 +474,8 @@ def _commands_of_windows(text: str, depth: int = 0, syntax: list[bool] | None = 
                 syntax.append(False)
             word, i = (word or "") + text[i + 1 : end].replace("''", "'").replace("$", _LITERAL), end + 1
         elif c == '"':
-            word, i = word or "", i + 1
-            while i < size and (text[i] != '"' or text.startswith('""', i)):
-                if text[i] in '`"' and i + 1 < size:
-                    word, i = word + (_LITERAL if text[i + 1] == "$" else text[i + 1]), i + 2
-                elif text.startswith("$(", i):
-                    end = _end_of(text, i + 2, "`")
-                    if end == size and syntax is not None:
-                        syntax.append(False)
-                    yield from _commands_of_windows(text[i + 2 : end], depth + 1, syntax)
-                    word, i = word + text[i : end + 1], end + 1
-                else:
-                    word, i = word + text[i], i + 1
-            if i == size and syntax is not None:
-                syntax.append(False)
-            i += 1
+            quoted, i = yield from _windows_double_quoted(text, i + 1, depth, syntax)
+            word = (word or "") + quoted
         elif text.startswith("$(", i) or c == "(" and word is None and re.compile(r"\(\s*Join-Path\s", re.IGNORECASE).match(text, i):
             begin = i + (2 if c == "$" else 1)
             end = _end_of(text, begin, "`")
@@ -518,11 +529,7 @@ def _commands_of_windows(text: str, depth: int = 0, syntax: list[bool] | None = 
             blocks = max(0, blocks + (c == "{") - (c == "}"))
             i += 1
             if c == "\n" and waiting:
-                for owner, name in waiting:
-                    closed = re.compile(rf"^[ \t]*{re.escape(name)}[ \t]*$", re.MULTILINE).search(text, i)
-                    owner.given = text[i : closed.start() if closed else size]
-                    i = min(closed.end() + 1, size) if closed else size
-                waiting = []
+                i = _here_documents(text, i, waiting, syntax)
                 if now.words or now.writes or now.reads:
                     yield now
                     now = _Command()
@@ -698,31 +705,9 @@ class _Shell:
                 return _syntax_problem(text, self.cwd, _UNKNOWN_SHELL)
             if syntax:
                 return _syntax_problem(text, self.cwd)
-            return self._formal(text) if not self.windows and not _WINDOWS and shell != "zsh" else None
-        except (_BadSyntax, _Unclear, ValueError):
-            return _syntax_problem(text, self.cwd)
-
-    def _formal(self, text: str) -> str | None:
-        parse = _native_shell()
-        if parse is None:
             return None
-        if (parts := parse(text)) is None:
-            raise _BadSyntax
-        commands, redirects = parts
-        for source in commands:
-            for command in _commands(source):
-                if (named := self._ours(self._program(command.words))) and named[0] == "trust":
-                    if why := _answers(*named):
-                        return why
-        for source in redirects:
-            for command in _commands(source):
-                for path in self.files(command.writes):
-                    if why := _by_hand(path, self.cwd):
-                        return why
-                for path in self.files(command.reads):
-                    if why := _keys(path, self.cwd):
-                        return why
-        return None
+        except (_Unclear, ValueError):
+            return _syntax_problem(text, self.cwd)
 
     def _judge(self, command: _Command, text: str, depth: int) -> str | None:
         words = self._as_sh(command) if self.windows else command.words
