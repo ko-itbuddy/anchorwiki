@@ -109,6 +109,18 @@ def without(rows: Rows, keys: Collection[str]) -> Rows:
     return left
 
 
+def without_reviewed(rows: Rows, refuted: Collection[str]) -> Rows:
+    """Remove refuted rows and concept phrases that repeat a refuted term."""
+    left = without(rows, refuted)
+    blocked = {(concept, squeeze(term)) for key in refuted if key.startswith("term:")
+               for term, concept in (parse_row_key(key)[1],)}
+    if blocked:
+        for row in left.table("concept"):
+            if (row["key"], squeeze(str(row["phrase"]))) in blocked:
+                left.upsert("concept", {**row, "phrase": ""})
+    return left
+
+
 def with_doubts(rows: Rows, refuted: Collection[str]) -> Rows:
     """`rows` where no tool vouches any more for a relation whose address is in doubt."""
     lowered = [
@@ -125,4 +137,4 @@ def with_doubts(rows: Rows, refuted: Collection[str]) -> Rows:
 def without_refuted(rows: Rows) -> Rows:
     """What a reader may use."""
     refuted = refuted_rows(rows)
-    return without(with_doubts(rows, refuted), refuted)
+    return without_reviewed(with_doubts(rows, refuted), refuted)

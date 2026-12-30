@@ -78,7 +78,7 @@ from kagkit.domain.personal_data import Settings, document_of
 from kagkit.domain.reach_text import breaks_as_dict, lines_of_breaks, with_ended_ends
 from kagkit.domain.record_date import RecordDate, RowTimes, all_times, filter_times
 from kagkit.domain.redaction import mask_tree, mask_values, refuse_rows
-from kagkit.domain.refuted import refuted_rows, with_doubts, without
+from kagkit.domain.refuted import refuted_rows, with_doubts, without_reviewed
 from kagkit.domain.relations import OPENED, lines_of_relations, with_ended
 from kagkit.domain.row_hash import (
     checked_by_person,
@@ -725,7 +725,7 @@ def build_view(    fs: WorkspaceFS,
     refuted = frozenset().union(*map(refuted_rows, states_of_rows))
     everything, themselves = rows, frozenset().union(*map(refuted_directly, states_of_rows))
     shown = {k for k in refuted if include_refuted and k.startswith(("node:", "edge:"))}
-    rows = without_calculated(without(with_doubts(rows, refuted), refuted - shown), pack)  # a group is no fact: no answer is made of one
+    rows = without_calculated(without_reviewed(with_doubts(rows, refuted), refuted - shown), pack)  # a group is no fact: no answer is made of one
     rows, cut, failed = _cut_again(fs, pack, vcs_by_kind, evidence_adapters, rows, kb_dir=kb_dir, latest_sources=latest_sources, proven=proven, states=states or {})
     errors += failed
 
@@ -917,6 +917,25 @@ def _view_labels(view: CheckedView) -> tuple[Made, Made]:
     return Made(label, labels_ahead), Made(status_of, lambda ids: view.stale.read(f"node:{i}" for i in ids))
 
 
+def _missing_from_both(outcome: QueryOutcome, full: QueryOutcome) -> None:
+    """Stored names can be absent from the current search while their originals are unchecked."""
+    missing = [word for word in outcome.missing if word in full.missing]
+    if missing == outcome.missing:
+        return
+    outcome.missing = missing
+    outcome.only_parts = {word: outcome.only_parts[word] for word in missing if word in outcome.only_parts}
+    lines = outcome.rendered_text.splitlines()
+    prefix = "not in this knowledge base: "
+    for at in range(outcome.body_at):
+        if lines[at].startswith(prefix):
+            parts = {word: f" (only in parts: {', '.join(found)})" for word, found in outcome.only_parts.items()}
+            line = prefix + ", ".join(word + parts.get(word, "") for word in missing)
+            lines[at:at + 1] = [" ".join(line.splitlines())] if missing else []
+            outcome.body_at -= int(not missing)
+            outcome.rendered_text = "\n".join(lines)
+            break
+
+
 def query_view(
     fs: WorkspaceFS,
     codec: DumpCodec,
@@ -976,6 +995,7 @@ def query_view(
         _with_outdated_since(_with_old_text(entry, named, evidence_adapters, view.history, view.full), named, evidence_adapters, clock.now()) for entry in found], found, view, codec, dump_dir, clock.now())
     matched = mask_tree(matched)  # with the old and the new text of the original
     outcome = full if store is view.full else run(store)
+    _missing_from_both(outcome, full)
     unchecked = [e for e in matched if e["status"] == DriftStatus.UNCHECKED.value]
     changed = [e for e in matched if e["status"] not in (DriftStatus.GONE.value, DriftStatus.UNCHECKED.value)]
     gone = [e for e in matched if e["status"] == DriftStatus.GONE.value]
