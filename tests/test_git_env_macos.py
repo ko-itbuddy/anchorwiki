@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import os
 import stat
 import subprocess
 import unittest
+from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
@@ -14,6 +16,12 @@ from kagkit.adapters.vcs import git_env
 
 _WRAPPER = "/usr/bin/git"
 _DEVELOPER = "/Library/Developer/CommandLineTools/usr/bin/git"
+_XCODE = "/Applications/Xcode-beta.app/Contents/Developer/usr/bin/git"
+
+
+def _trusted_entry(path: Path) -> SimpleNamespace:
+    kind = stat.S_IFREG if path.name == "git" else stat.S_IFDIR
+    return SimpleNamespace(st_mode=kind | 0o755, st_uid=0)
 
 
 class MacGitTest(unittest.TestCase):
@@ -23,7 +31,7 @@ class MacGitTest(unittest.TestCase):
         with (
             mock.patch.object(git_env, "on_path", return_value=_WRAPPER),
             mock.patch("os.uname", return_value=SimpleNamespace(sysname="Darwin"), create=True),
-            mock.patch("pathlib.Path.lstat", return_value=SimpleNamespace(st_mode=stat.S_IFREG | 0o755, st_uid=0)),
+            mock.patch("pathlib.Path.lstat", autospec=True, side_effect=_trusted_entry),
             mock.patch("os.access", return_value=True),
             mock.patch.object(git_env.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, _DEVELOPER + "\n", "")) as run,
         ):
@@ -42,6 +50,45 @@ class MacGitTest(unittest.TestCase):
             self.assertEqual(real_git("/opt/homebrew/bin/git", selected), "/opt/homebrew/bin/git")
         selected.assert_not_called()
 
+    def test_trusted_developer_installations_check_every_ancestor_from_root(self) -> None:
+        for found in (_DEVELOPER, _XCODE):
+            with (
+                self.subTest(found=found),
+                mock.patch("os.uname", return_value=SimpleNamespace(sysname="Darwin"), create=True),
+                mock.patch("pathlib.Path.lstat", autospec=True, side_effect=_trusted_entry) as lstat,
+                mock.patch("os.access", return_value=True) as access,
+            ):
+                candidate = Path(found)
+                self.assertEqual(real_git(_WRAPPER, lambda _: found), found)
+                self.assertEqual(lstat.call_args_list, [mock.call(p) for p in (*reversed(candidate.parents), candidate)])
+                access.assert_called_once_with(found, os.X_OK)
+
+    def test_unsafe_ancestor_falls_back_to_the_wrapper(self) -> None:
+        for mode, uid in ((stat.S_IFLNK | 0o755, 0), (stat.S_IFDIR | 0o775, 0), (stat.S_IFDIR | 0o757, 0), (stat.S_IFDIR | 0o755, 501)):
+            def lstat(path: Path) -> SimpleNamespace:
+                return SimpleNamespace(st_mode=mode, st_uid=uid) if path == Path("/Library/Developer") else _trusted_entry(path)
+
+            with (
+                self.subTest(mode=mode, uid=uid),
+                mock.patch("os.uname", return_value=SimpleNamespace(sysname="Darwin"), create=True),
+                mock.patch("pathlib.Path.lstat", autospec=True, side_effect=lstat),
+                mock.patch("os.access", return_value=True) as access,
+            ):
+                self.assertEqual(real_git(_WRAPPER, lambda _: _DEVELOPER), _WRAPPER)
+                access.assert_not_called()
+
+    def test_other_installations_and_parent_segments_are_refused_before_checking_files(self) -> None:
+        for found in ("/opt/Xcode.app/Contents/Developer/usr/bin/git", "/Library/Developer/CommandLineTools-Alt/usr/bin/git",
+                      "/Applications/Xcode.app/Contents/usr/bin/git", "/Applications/Xcode.app/Contents/Developer/../usr/bin/git"):
+            with (
+                self.subTest(found=found),
+                mock.patch("os.uname", return_value=SimpleNamespace(sysname="Darwin"), create=True),
+                mock.patch("pathlib.Path.lstat", autospec=True, side_effect=_trusted_entry) as lstat,
+                mock.patch("os.access", return_value=True),
+            ):
+                self.assertEqual(real_git(_WRAPPER, lambda _: found), _WRAPPER)
+                lstat.assert_not_called()
+
     def test_unavailable_or_unsafe_binary_falls_back_to_the_wrapper(self) -> None:
         mode = stat.S_IFREG | 0o755
         for found, info, executable in (
@@ -52,10 +99,17 @@ class MacGitTest(unittest.TestCase):
             (_DEVELOPER, SimpleNamespace(st_mode=mode, st_uid=501), True),
             (_DEVELOPER, SimpleNamespace(st_mode=mode | 0o022, st_uid=0), True),
         ):
+            def lstat(path: Path) -> SimpleNamespace:
+                if path.name != "git":
+                    return _trusted_entry(path)
+                if info is None:
+                    raise FileNotFoundError(path)
+                return info
+
             with (
                 self.subTest(found=found, info=info, executable=executable),
                 mock.patch("os.uname", return_value=SimpleNamespace(sysname="Darwin"), create=True),
-                mock.patch("pathlib.Path.lstat", return_value=info, side_effect=FileNotFoundError if info is None else None),
+                mock.patch("pathlib.Path.lstat", autospec=True, side_effect=lstat),
                 mock.patch("os.access", return_value=executable),
             ):
                 self.assertEqual(real_git(_WRAPPER, lambda _: found), _WRAPPER)

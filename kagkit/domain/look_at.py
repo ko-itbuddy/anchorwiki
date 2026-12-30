@@ -86,6 +86,8 @@ def marked(pack: Pack, one: dict[str, Any]) -> dict[str, Any]:
     """The relations of one thing, with a mark on each list and item to look at, and on each list that says no reason for the link."""
     for group in one["groups"]:
         for item in group["items"]:
+            if item.get("status") == "unchecked":
+                continue
             way = item.get("end", group["direction"])
             meant = pack.meaning(group["rel"], *((item["type"], one["type"]) if way == IN else (one["type"], item["type"])))
             if leads_on(meant, way):

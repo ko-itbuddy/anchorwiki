@@ -13,6 +13,7 @@ from tests.test_map_kb import commit, git, run
 
 ROOT = Path(__file__).resolve().parents[1]
 WRITER = "fn.parcel-api/parcel.py::record_parcel"
+CALLER = "fn.parcel-api/parcel.py::receive_parcel"
 TABLE = "table.parcel-db/public/parcel_log"
 QUESTION = "who writes parcel_log"
 
@@ -27,7 +28,8 @@ class UncheckedCloneRelationsTest(unittest.TestCase):
         kb = root / "wiki" / "kb"
         self.script(init, kb, "--pack", str(ROOT / "packs" / "code-repo"))
         for name, file, body in (
-            ("parcel-api", "parcel.py", 'def record_parcel(db):\n    db.execute("INSERT INTO parcel_log VALUES (1)")\n'),
+            ("parcel-api", "parcel.py", 'def record_parcel(db):\n    db.execute("INSERT INTO parcel_log VALUES (1)")\n'
+             "\ndef receive_parcel(db):\n    record_parcel(db)\n"),
             ("parcel-db", "V1__start.sql", "CREATE TABLE parcel_log (id bigserial PRIMARY KEY);\n"),
         ):
             source = kb.parent / "src" / name
@@ -44,8 +46,11 @@ class UncheckedCloneRelationsTest(unittest.TestCase):
         rows = codec.read(dumps)
         self.assertIn(TABLE, {row["id"] for row in rows.table("node")}, drawn)
         writer_proof, = [row for row in rows.table("evidence") if row["row_key"] == f"node:{WRITER}"]
+        caller_proof, = [row for row in rows.table("evidence") if row["row_key"] == f"node:{CALLER}"]
         rows.upsert("edge", dict(src=WRITER, rel="creates", dst=TABLE, origin="extract", confidence="heuristic"))
         rows.upsert("evidence", {**writer_proof, "row_key": f"edge:{WRITER}|creates|{TABLE}"})
+        rows.upsert("edge", dict(src=CALLER, rel="calls", dst=WRITER, origin="extract", confidence="heuristic"))
+        rows.upsert("evidence", {**caller_proof, "row_key": f"edge:{CALLER}|calls|{WRITER}"})
         codec.write(dumps, rows)
         return kb
 
@@ -77,6 +82,30 @@ class UncheckedCloneRelationsTest(unittest.TestCase):
         self.assertEqual((group["shown"], group["total"]), (1, 1))
         item, = group["items"]
         self.assertNotIn("status", item)
+
+    def test_impact_does_not_follow_an_unchecked_relation_to_a_second_hop(self) -> None:
+        root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        original = self.make_wiki(root)
+        clone = root / "clone" / "kb"
+        shutil.copytree(original, clone, ignore=tests.AS_IN_GIT)
+        question = "what should I look at before I change parcel_log?"
+
+        for kb, checked in ((original, True), (clone, False)):
+            with self.subTest(checked=checked):
+                self.script(build, kb)
+                packet = json.loads(self.script(answer, kb, question, "--format", "json"))
+                table, = [one for one in packet["relations"] if one["id"] == TABLE]
+                group, = [g for g in table["groups"] if g["rel"] == "creates"]
+                item, = group["items"]
+                self.assertEqual(item["id"], WRITER)
+                if checked:
+                    self.assertTrue(item["look"])
+                    calls, = [g for g in table["look"]["further"] if g["rel"] == "calls"]
+                    self.assertIn((CALLER, WRITER), [(i["id"], i["via"]) for i in calls["items"]])
+                else:
+                    self.assertEqual(item["status"], "unchecked")
+                    self.assertNotIn("look", item)
+                    self.assertEqual(table["look"]["further"], [])
 
 
 if __name__ == "__main__":

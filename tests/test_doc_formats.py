@@ -14,6 +14,7 @@ import unittest
 import zipfile
 import zlib
 from contextlib import closing
+from importlib import import_module
 from pathlib import Path
 from unittest import mock
 
@@ -41,7 +42,7 @@ def _zip_bytes(entries: dict[str, bytes]) -> bytes:
     return buf.getvalue()
 
 
-def _sample_hwp(flags: int = 0, *, loop: str = "", regular: bool = False) -> bytes:
+def _sample_hwp(flags: int = 0, *, loop: str = "", regular: bool = False, paragraph: bytes | None = None) -> bytes:
     end, free = 0xFFFFFFFE, 0xFFFFFFFF
     header = bytearray(512)
     header[:8] = bytes.fromhex("D0 CF 11 E0 A1 B1 1A E1")
@@ -51,8 +52,9 @@ def _sample_hwp(flags: int = 0, *, loop: str = "", regular: bool = False) -> byt
     file_header = bytearray(256)
     file_header[:17] = b"HWP Document File"
     struct.pack_into("<II", file_header, 32, 0x05000000, flags)
-    extended = struct.pack("<8H", 3, *([65] * 6), 3)
-    paragraph = "첫 ".encode("utf-16le") + extended + "단락\r 😀".encode("utf-16le")
+    if paragraph is None:
+        extended = struct.pack("<8H", 3, *([65] * 6), 3)
+        paragraph = "첫 ".encode("utf-16le") + extended + "단락 😀\r".encode("utf-16le")
     record = struct.pack("<I", len(paragraph) << 20 | 67) + paragraph
     if regular:
         record += struct.pack("<II", 0xFFF00042, 4100) + bytes(4100)
@@ -91,11 +93,13 @@ def _sample_hwp(flags: int = 0, *, loop: str = "", regular: bool = False) -> byt
     return bytes(header) + struct.pack("<128I", *fat) + directory + struct.pack("<128I", *mini_fat) + mini_stream + body
 
 
-def _anki_database(folder: Path, fields: str) -> bytes:
+def _anki_database(folder: Path, fields: str, *, second: bool = True) -> bytes:
     path = folder / "collection.db"
     with closing(sqlite3.connect(path)) as database, database:
         database.executescript("CREATE TABLE notes (id INTEGER PRIMARY KEY, flds TEXT); CREATE TABLE col (decks TEXT, models TEXT);")
-        database.execute("INSERT INTO notes VALUES (2, 'Second'), (1, ?)", (fields,))
+        database.execute("INSERT INTO notes VALUES (1, ?)", (fields,))
+        if second:
+            database.execute("INSERT INTO notes VALUES (2, 'Second')")
         database.execute("INSERT INTO col VALUES (?, ?)", ('{"1":{"name":"Unit &amp; Review"}}', '{"2":{"name":"Basic"}}'))
     return path.read_bytes()
 
@@ -199,6 +203,11 @@ class TestDocFormats(unittest.TestCase):
             with self.subTest(size=len(data)):
                 self.assertEqual(extract_document_text("lesson.hwp", data), "## Section 0\n\n첫 단락 😀")
 
+    def test_hwp_preserves_line_breaks_spaces_and_tab(self) -> None:
+        tab = "\t" + "x" * 6 + "\t"  # A tab's extended control occupies eight UTF-16 units.
+        raw = f"신청\x0a기한\x0d연장\x1e가능\x1f여부{tab}확인".encode("utf-16le")
+        self.assertEqual(extract_document_text("lesson.hwp", _sample_hwp(paragraph=raw)), "## Section 0\n\n신청\n기한\n연장 가능 여부\t확인")
+
     def test_hwp_rejects_protection_and_malformed_chains(self) -> None:
         for data, error in (
             (_sample_hwp(2), "encrypted"),
@@ -227,6 +236,40 @@ class TestDocFormats(unittest.TestCase):
                 entries["collection.anki2"] = b"legacy placeholder"
             output = extract_document_text("deck.apkg", _zip_bytes(entries))
             self.assertEqual(output, "## Decks\n\nUnit & Review\n\n## Models\n\nBasic\n\n## Notes\n\nFirst & foremost\nSecond field\n\nSecond")
+
+    def test_apkg_modern_collection_takes_precedence_over_legacy_members(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            dummy = _anki_database(Path(tmp), "Please update to the latest Anki version to import this deck.", second=False)
+        with tempfile.TemporaryDirectory() as tmp:
+            real = _anki_database(Path(tmp), "Note from the modern collection", second=False)
+        entries = {"collection.anki21b": b"", "collection.anki21": b"unused", "collection.anki2": dummy}
+        with mock.patch("kagkit.adapters.doc_formats.importlib.import_module", side_effect=ImportError):
+            with self.assertRaisesRegex(ValueError, "requires Zstandard; re-export"):
+                extract_document_text("deck.apkg", _zip_bytes(entries))
+        try:
+            zstd = import_module("compression.zstd")
+        except ImportError:
+            return
+        entries["collection.anki21b"] = zstd.compress(real)
+        output = extract_document_text("deck.apkg", _zip_bytes(entries))
+        self.assertIn("Note from the modern collection", output)
+        self.assertNotIn("Please update", output)
+
+    def test_apkg_rejects_oversized_inflated_modern_collection(self) -> None:
+        try:
+            zstd = import_module("compression.zstd")
+        except ImportError:
+            self.skipTest("stdlib Zstandard is unavailable")
+        entry = zstd.compress(b"x" * 16385, options={zstd.CompressionParameter.window_log: 12})
+        with mock.patch("kagkit.adapters.doc_formats._MAX_ENTRY_BYTES", 16384):
+            with self.assertRaisesRegex(ValueError, "exceeds safety limit"):
+                extract_document_text("deck.apkg", _zip_bytes({"collection.anki21b": entry}))
+
+    def test_apkg_rejects_a_legacy_collection_with_only_the_upgrade_notice(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            database = _anki_database(Path(tmp), "Please update to the latest Anki version to import this deck.", second=False)
+        with self.assertRaisesRegex(ValueError, "contains only the modern-format upgrade notice"):
+            extract_document_text("deck.apkg", _zip_bytes({"collection.anki2": database}))
 
     def test_apkg_rejects_missing_bad_and_oversized_databases(self) -> None:
         for entries, error in (
