@@ -13,7 +13,8 @@ _LOOKS, _PAUSE = 20, 0.01  # seconds
 def files_in(base: Path) -> dict[str, Path]:
     """Name (`domain/table_files.py`) -> the file, in the order of the names. None is opened. A link among them is for the reader to
     refuse; a folder of parts that is one is refused here, for its files would look like ordinary ones."""
-    refuse_linked(base)
+    if base.exists():
+        refuse_linked(base)
     found = {}
     for path in (*base.glob("*.sql"), *base.glob("*/*.sql")):
         if (name := name_of(path.relative_to(base).as_posix())) is not None:

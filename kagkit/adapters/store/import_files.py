@@ -19,7 +19,7 @@ from typing import Any
 
 import peewee as pw
 
-from kagkit.adapters.codec.compression import dump_options
+from kagkit.adapters.codec.compression import dump_options, read_dump_with_mode
 from kagkit.adapters.codec.sqldump import _encoded, state_in
 from kagkit.adapters.codec.with_git import refuse_gone
 from kagkit.adapters.store import dump_lines
@@ -115,7 +115,18 @@ class FileImport:
     def _whole(self, found: Found) -> str:
         """All files, by the reader of the codec: it alone says what is wrong with them."""
         try:
-            files = {name: found.contents[name] if name in found.contents else self._read(name) for name in found.stamps if not name.endswith(".json")}
+            files: dict[str, bytes] = {}
+            modes: set[str] = set()
+            for name in found.stamps:
+                if name.endswith(".json"):
+                    continue
+                if name in found.contents:
+                    data, mode = found.contents[name], found.modes.get(name, "none")
+                else:
+                    data, mode = self._read_with_mode(name)
+                files[name] = data
+                modes.add(mode)
+            disk_mode = "mixed" if len(modes) > 1 else next(iter(modes), "")
             refuse_gone(self._files, tuple(dump_lines.COLUMNS), files)
             state = state_in(self._files, files, tuple(dump_lines.COLUMNS), self.dump_format)
 
@@ -135,7 +146,7 @@ class FileImport:
                         for table, names in by_table(files).items() if table in ORDER
                         for name, lines in files_in_database(db.connection(), table, digits_of(names[0]), self.dump_format).items()
                     )
-                self._end(db, found, same)
+                self._end(db, found, same, disk_mode=disk_mode)
                 if state.format_errors not in ([], ["empty input"]):  # that one the rows tell
                     note(db, {FORM_ERRORS: json.dumps(state.format_errors, ensure_ascii=False)})
 
@@ -174,28 +185,28 @@ class FileImport:
             found: tuple[ExitStack[bool | None], Writing] = self.database.even_when_damaged(begun)
             return found
 
-    def _read(self, name: str) -> bytes:
-        from kagkit.adapters.codec.compression import read_dump
-
+    def _read_with_mode(self, name: str) -> tuple[bytes, str]:
         try:
-            return read_dump(self._files / path_of(name))
+            return read_dump_with_mode(self._files / path_of(name))
         except FileNotFoundError:
             raise _Changed from None
 
-    def _end(self, db: Writing, found: Found, same: bool) -> None:
+    def _end(self, db: Writing, found: Found, same: bool, *, disk_mode: str | None = None) -> None:
         """What the database says of the files. The stamps are those of what was read, or everything is taken back."""
         if not still(self._files, found.stamps, migrations(self._files)):
             raise _Changed
-        self.say(db, found.stamps, "1" if same else "")
+        self.say(db, found.stamps, "1" if same else "", disk_mode=disk_mode)
 
-    def say(self, db: Writing, stamps: Mapping[str, Stamp], same: str, *, wrote: bool = False) -> None:
+    def say(self, db: Writing, stamps: Mapping[str, Stamp], same: str, *, wrote: bool = False, disk_mode: str | None = None) -> None:
         """Which files the rows are of. `same`: the value of `SAME`, "" where the lines of the files are others than SQLite writes."""
         conn = db.connection()
         mode, stored = dump_options(self._files.parent)
         local = "" if stored else _passage_digest(conn)
         note(db, {LOCAL_PASSAGES: local})
-        if wrote:
+        if wrote or disk_mode == "":
             note(db, {DUMP_POLICY: f"{mode}:{stored}"})
+        elif disk_mode is not None and disk_mode != "mixed":
+            note(db, {DUMP_POLICY: f"{disk_mode}:{stored}"})
         since = since_of(by_key(_lines_of_times(conn, [SINCE])))
         fingerprint = with_passages(state_of(stamps), local)
         self.database.note_state(db, compute_fingerprint(self.database.pack.raw_fingerprint, fingerprint), RowTimes(since, {}))

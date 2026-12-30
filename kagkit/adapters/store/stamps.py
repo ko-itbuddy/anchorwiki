@@ -12,13 +12,13 @@ import sqlite3
 import stat
 import time
 from collections.abc import Callable, Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import NamedTuple
 
 from kagkit.adapters.system.change_time import changed_ns
 from kagkit.adapters.codec.on_disk import files_in
-from kagkit.adapters.codec.compression import read_dump
+from kagkit.adapters.codec.compression import read_dump, read_dump_with_mode
 from kagkit.domain.table_files import path_of, staged_as
 
 _SECOND = 1_000_000_000
@@ -56,6 +56,7 @@ class Found:
     stamps: dict[str, Stamp]
     contents: dict[str, bytes]
     gone: frozenset[str]
+    modes: dict[str, str] = field(default_factory=dict)
 
     @property
     def changed(self) -> frozenset[str]:
@@ -167,6 +168,7 @@ def look(folder: Path, known: Mapping[str, Stamp], now: Callable[[], int], besid
     seen_ns = now()
     stamps: dict[str, Stamp] = {}
     contents: dict[str, bytes] = {}
+    modes: dict[str, str] = {}
     for name, path in _files(folder, beside).items():
         here, before = _look_at(path, seen_ns), known.get(name)
         if here is None:
@@ -174,11 +176,11 @@ def look(folder: Path, known: Mapping[str, Stamp], now: Callable[[], int], besid
         if before is not None and before.trusted and before.same_file(here):
             stamps[name] = before
             continue
-        data = read_dump(path)
+        data, modes[name] = read_dump_with_mode(path)
         stamps[name] = here = here._replace(blob=blob_of(data))
         if before is None or before.blob != here.blob:
             contents[name] = data
-    return Found(stamps, contents, frozenset(known.keys() - stamps.keys()))
+    return Found(stamps, contents, frozenset(known.keys() - stamps.keys()), modes)
 
 
 def state_of(stamps: Mapping[str, Stamp]) -> str:

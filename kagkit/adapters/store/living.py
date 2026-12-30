@@ -35,7 +35,7 @@ from kagkit.adapters.store.opened import ask, numbered, told, things
 from kagkit.adapters.store.read_models import ITEM, NODE, ROW_TIME, SCHEMA, VIEW
 from kagkit.adapters.store.refused import Refused, any_refused, parted, put_refused, refused_in, refused_texts, with_refused
 from kagkit.adapters.store.sqlite_store import SqliteStore, content_hash
-from kagkit.adapters.store.stamps import kept, migrations, still
+from kagkit.adapters.store.stamps import DUMP_POLICY, LOCAL_PASSAGES, kept, migrations, still
 from kagkit.adapters.store.stored_text import unquoted
 from kagkit.domain.derived import INDEX_VERSION
 from kagkit.domain.disclosure import PEER_ITEM, PEER_KIND
@@ -452,7 +452,7 @@ class LivingDatabase:
         with db.atomic():
             linked = rows_in(copy) if _has_links(copy) else None
             drop_file_tables(db)
-            take(db, BUILD_INFO, [SAME, FORM_ERRORS])
+            take(db, BUILD_INFO, [SAME, FORM_ERRORS, LOCAL_PASSAGES, DUMP_POLICY])
             if linked:
                 rows, uids = linked
                 apply(db, self.pack, compare(copy, without_links(rows), uids, None))
