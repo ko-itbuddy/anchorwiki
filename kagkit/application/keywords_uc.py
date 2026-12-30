@@ -387,7 +387,8 @@ def model_sources(rows: Rows, limits: Limits, personal: PersonalData) -> tuple[s
     covered = set(words.holds)
     singles = (
         word for word in covered - opened - words.leads
-        if plain_form(word) not in words.silent and not only_common(word) and candidate_word(word)
+        if len(words.holds[word]) == 1
+        and plain_form(word) not in words.silent and not only_common(word) and candidate_word(word)
     )
     return opened, covered, set(_sendable(words, personal, singles))
 

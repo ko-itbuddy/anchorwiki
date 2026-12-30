@@ -115,9 +115,31 @@ def _lines(source: BinaryIO, label: str, cap: int) -> Iterator[bytes]:
         yield line
 
 
+def _collect_bytes(source: BinaryIO, label: str, cap: int) -> bytes:
+    out = io.BytesIO()
+    remaining = cap
+    line_len = 0
+    while chunk := source.read(min(65536, remaining + 1)):
+        remaining -= len(chunk)
+        if remaining < 0:
+            raise ValueError(f"{label}: dump exceeds {cap} decompressed bytes")
+        pos = 0
+        while (nl := chunk.find(b"\n", pos)) >= 0:
+            if line_len + (nl + 1 - pos) > MAX_LINE_BYTES:
+                raise ValueError(f"{label}: dump line exceeds {MAX_LINE_BYTES} decompressed bytes")
+            line_len = 0
+            pos = nl + 1
+        if pos < len(chunk):
+            line_len += len(chunk) - pos
+            if line_len > MAX_LINE_BYTES:
+                raise ValueError(f"{label}: dump line exceeds {MAX_LINE_BYTES} decompressed bytes")
+        out.write(chunk)
+    return out.getvalue()
+
+
 def decode_stream(raw: BinaryIO, label: str, cap: int = MAX_DUMP_BYTES) -> bytes:
     with _payload(raw, label) as source:
-        return b"".join(_lines(source, label, cap))
+        return _collect_bytes(source, label, cap)
 
 
 def decode(data: bytes, label: str, cap: int = MAX_DUMP_BYTES) -> bytes:
@@ -170,7 +192,7 @@ class _BoundedStream(io.BufferedIOBase):
 
 @contextmanager
 def _open_raw(path: Path, cap: int) -> Iterator[BinaryIO]:
-    flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
+    flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
     try:
         fd = os.open(os.fspath(path), flags)
     except OSError as exc:
@@ -178,13 +200,13 @@ def _open_raw(path: Path, cap: int) -> Iterator[BinaryIO]:
             raise ValueError(f"{path.name} is a link; a dump must be a regular file of its own") from exc
         raise
     try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise ValueError(f"{path.name}: a dump must be a regular file of its own")
         source = open(fd, "rb", buffering=min(65536, max(512, cap + 64)))
     except BaseException:
         os.close(fd)
         raise
     with source:
-        if not stat.S_ISREG(os.fstat(source.fileno()).st_mode):
-            raise ValueError(f"{path.name}: a dump must be a regular file of its own")
         yield cast(BinaryIO, _BoundedStream(source, path.name))
 
 
@@ -199,14 +221,18 @@ def open_dump(path: Path) -> Iterator[BinaryIO]:
 def read_dump_with_mode(path: Path, cap: int = MAX_DUMP_BYTES) -> tuple[bytes, str]:
     _require_dump_file(path)
     refuse_linked(path.parent)
-    if Path.read_bytes is not _PLAIN_READ_BYTES:
-        raw = path.read_bytes()
-        return decode(raw, path.name, cap), representation(raw[:4])
     with _open_raw(path, cap) as source:
         mode = representation(source.read(4))
         source.seek(0)
         with _payload(source, path.name, mode) as decoded:
-            return b"".join(_lines(decoded, path.name, cap)), mode
+            result = _collect_bytes(decoded, path.name, cap)
+    if Path.read_bytes is not _PLAIN_READ_BYTES:
+        patched_raw = path.read_bytes()
+        patched_mode = representation(patched_raw[:4])
+        patched_source = cast(BinaryIO, _BoundedStream(io.BytesIO(patched_raw), path.name))
+        with _payload(patched_source, path.name, patched_mode) as decoded:
+            return _collect_bytes(decoded, path.name, cap), patched_mode
+    return result, mode
 
 
 def read_dump(path: Path, cap: int = MAX_DUMP_BYTES) -> bytes:

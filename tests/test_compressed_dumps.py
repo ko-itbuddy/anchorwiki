@@ -3,23 +3,45 @@
 import importlib.util
 import io
 import os
+import stat
 import tempfile
+import tracemalloc
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
+from typing import cast
 from unittest.mock import patch
 
 from kagkit.adapters.codec.compression import decode, dump_options, encode, read_dump, read_dump_with_mode, representation
 from kagkit.adapters.codec.journal import _journal_dir, _replace
 from kagkit.adapters.codec.light_check import check_merged
 from kagkit.adapters.git_merge import _held_in_commit, _read_commit_blob
+from kagkit.adapters.store.living_codec import LivingCodec
+from kagkit.adapters.store.opened import told
+from kagkit.adapters.store.stamps import DUMP_POLICY
 from scripts import answer, build, check, update
 from scripts._wiring import close_snapshots, load_kb_context
 from tests.test_fresh_read import git
+from tests.test_files_opened import reading
 from tests.test_map_kb import run
 from tests.two_computers import WORD, TwoComputers
 
 
 class CompressionTest(unittest.TestCase):
+    def test_many_short_lines_use_bounded_memory(self) -> None:
+        path = Path(self.enterContext(tempfile.TemporaryDirectory())) / "node.sql"
+        data = b"x\n" * (1024 * 1024)
+        path.write_bytes(data)
+
+        tracemalloc.start()
+        try:
+            result = read_dump_with_mode(path)
+            _, peak = tracemalloc.get_traced_memory()
+        finally:
+            tracemalloc.stop()
+        self.assertEqual(result, (data, "none"))
+        self.assertLess(peak, 12 * 1024 * 1024)
+
     def test_small_cap_stops_reading_a_large_plain_dump(self) -> None:
         path = Path(self.enterContext(tempfile.TemporaryDirectory())) / "node.sql"
         path.write_bytes(b"x" * (2 * 1024 * 1024))
@@ -70,6 +92,35 @@ class CompressionTest(unittest.TestCase):
             path.write_bytes(packed + b"\x00" * (1024 * 1024))
             with self.assertRaisesRegex(ValueError, r"raw dump exceeds 1048608 bytes"):
                 read_dump_with_mode(path, cap=30)
+            read_bytes = Path.read_bytes
+
+            def wrapped_read_bytes(source: Path) -> bytes:
+                return read_bytes(source)
+
+            with patch.object(Path, "read_bytes", wrapped_read_bytes):
+                with self.assertRaisesRegex(ValueError, r"raw dump exceeds 1048608 bytes"):
+                    read_dump_with_mode(path, cap=30)
+
+    @unittest.skipUnless(os.name == "posix", "checks POSIX open flags")
+    def test_dump_open_checks_descriptor_before_buffering(self) -> None:
+        path = Path(self.enterContext(tempfile.TemporaryDirectory())) / "node.sql"
+        path.write_bytes(b"x\n")
+        with (
+            patch("os.open", wraps=os.open) as raw_open,
+            patch("os.fstat", return_value=SimpleNamespace(st_mode=stat.S_IFIFO)) as fstat,
+            patch("os.close", wraps=os.close) as close,
+            patch("kagkit.adapters.codec.compression.open", create=True) as buffered_open,
+        ):
+            with self.assertRaisesRegex(ValueError, "node.sql: a dump must be a regular file of its own"):
+                read_dump_with_mode(path)
+            raw_open.assert_called_once()
+            _, flags = raw_open.call_args.args
+            for flag in ("O_NOFOLLOW", "O_NONBLOCK"):
+                if hasattr(os, flag):
+                    self.assertTrue(flags & getattr(os, flag), flag)
+            fstat.assert_called_once()
+            close.assert_called_once_with(*fstat.call_args.args)
+            buffered_open.assert_not_called()
 
     def test_streaming_line_cap_in_each_representation(self) -> None:
         path = Path(self.enterContext(tempfile.TemporaryDirectory())) / "node.sql"
@@ -159,6 +210,34 @@ class CompressionTest(unittest.TestCase):
 
 
 class CompressedWikiTest(TwoComputers):
+    def test_touching_migration_keeps_warm_gzip_policy(self) -> None:
+        with self.on("one") as kb:
+            config = kb / "kb.toml"
+            with config.open("a", encoding="utf-8") as settings:
+                settings.write('\n[dumps]\ncompression = "gzip"\n')
+            migration = kb / "id-migration-1.json"
+            migration.write_text("{}", encoding="utf-8")
+            ctx = load_kb_context(str(kb), sources="skip")
+            codec = cast(LivingCodec, ctx.codec)
+            dump_dir = str(ctx.dump_dir)
+
+            def policy() -> str | None:
+                with codec._living(dump_dir) as seen:
+                    value, = told(seen._conn, DUMP_POLICY)
+                    return value
+
+            self.assertTrue(codec.sync_dump_options(dump_dir))
+            self.assertEqual(policy(), "gzip:True")
+            before = migration.stat()
+            os.utime(migration, ns=(before.st_atime_ns, before.st_mtime_ns - 1_000_000_000))
+
+            with reading(ctx.dump_dir) as opened:
+                self.assertEqual(policy(), "gzip:True")
+                with codec.change(dump_dir) as unit:
+                    self.assertEqual(unit.keep(), ())
+            self.assertEqual(sum(opened.values()), 0, opened)
+            self.assertEqual(policy(), "gzip:True")
+
     def test_sync_repacks_mixed_dumps_with_a_warm_cache(self) -> None:
         self._sync_mixed(cold=False)
 

@@ -100,11 +100,12 @@ class FileImport:
                 refuse_gone(self._files, tuple(dump_lines.COLUMNS), had_rows=_had_rows(known, found))
             nothing_new = not found.changed and (bool(known) or says_same(conn))
             mixed_policy = ""
-            if nothing_new and found.modes:
+            sql_modes = [mode for name, mode in found.modes.items() if not name.endswith(".json")]
+            if nothing_new and sql_modes:
                 old_policy, = told(conn, DUMP_POLICY)
                 if old_policy:
                     old_mode, _, stored = old_policy.partition(":")
-                    if old_mode in ("none", "gzip", "zstd") and any(mode != old_mode for mode in found.modes.values()):
+                    if old_mode in ("none", "gzip", "zstd") and any(mode != old_mode for mode in sql_modes):
                         mixed_policy = f"mixed:{stored or 'True'}"
             if not nothing_new or found.stamps != known or mixed_policy:
                 if not fits(conn.serialize()):
