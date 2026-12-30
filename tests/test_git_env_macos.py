@@ -21,7 +21,9 @@ _XCODE = "/Applications/Xcode-beta.app/Contents/Developer/usr/bin/git"
 
 def _trusted_entry(path: Path) -> SimpleNamespace:
     kind = stat.S_IFREG if path.name == "git" else stat.S_IFDIR
-    return SimpleNamespace(st_mode=kind | 0o755, st_uid=0)
+    if path == Path("/Applications"):
+        return SimpleNamespace(st_mode=kind | 0o775, st_uid=0, st_gid=80)
+    return SimpleNamespace(st_mode=kind | 0o755, st_uid=0, st_gid=0)
 
 
 class MacGitTest(unittest.TestCase):
@@ -56,12 +58,49 @@ class MacGitTest(unittest.TestCase):
                 self.subTest(found=found),
                 mock.patch("os.uname", return_value=SimpleNamespace(sysname="Darwin"), create=True),
                 mock.patch("pathlib.Path.lstat", autospec=True, side_effect=_trusted_entry) as lstat,
+                mock.patch("kagkit.adapters.system.on_path._extended_acl_text", return_value=None),
                 mock.patch("os.access", return_value=True) as access,
             ):
                 candidate = Path(found)
                 self.assertEqual(real_git(_WRAPPER, lambda _: found), found)
                 self.assertEqual(lstat.call_args_list, [mock.call(p) for p in (*reversed(candidate.parents), candidate)])
                 access.assert_called_once_with(found, os.X_OK)
+
+    def test_applications_requires_admin_group_and_no_allow_acl(self) -> None:
+        deny_only = "!#acl 1\ngroup:ABCDEFAB-CDEF-ABCD-EFAB-CDEF0000000C:everyone:12:deny:delete\n"
+        allow_write = "!#acl 1\nuser:ABCDEFAB-CDEF-ABCD-EFAB-0000000001F5:staff:201:allow:add_subdirectory\n"
+        for target_path, mode, gid in (
+            (Path("/Applications"), stat.S_IFDIR | 0o775, 20),
+            (Path("/Applications"), stat.S_IFDIR | 0o777, 80),
+            (Path("/Applications/Xcode-beta.app"), stat.S_IFDIR | 0o775, 80),
+        ):
+            def lstat(path: Path) -> SimpleNamespace:
+                return SimpleNamespace(st_mode=mode, st_uid=0, st_gid=gid) if path == target_path else _trusted_entry(path)
+
+            with (
+                self.subTest(target=str(target_path), mode=oct(mode), gid=gid),
+                mock.patch("os.uname", return_value=SimpleNamespace(sysname="Darwin"), create=True),
+                mock.patch("pathlib.Path.lstat", autospec=True, side_effect=lstat),
+                mock.patch("kagkit.adapters.system.on_path._extended_acl_text", return_value=None),
+                mock.patch("os.access", return_value=True) as access,
+            ):
+                self.assertEqual(real_git(_WRAPPER, lambda _: _XCODE), _WRAPPER)
+                access.assert_not_called()
+        with (
+            mock.patch("os.uname", return_value=SimpleNamespace(sysname="Darwin"), create=True),
+            mock.patch("pathlib.Path.lstat", autospec=True, side_effect=_trusted_entry),
+            mock.patch("kagkit.adapters.system.on_path._extended_acl_text", return_value=deny_only),
+            mock.patch("os.access", return_value=True),
+        ):
+            self.assertEqual(real_git(_WRAPPER, lambda _: _XCODE), _XCODE)
+        with (
+            mock.patch("os.uname", return_value=SimpleNamespace(sysname="Darwin"), create=True),
+            mock.patch("pathlib.Path.lstat", autospec=True, side_effect=_trusted_entry),
+            mock.patch("kagkit.adapters.system.on_path._extended_acl_text", return_value=allow_write),
+            mock.patch("os.access", return_value=True) as access,
+        ):
+            self.assertEqual(real_git(_WRAPPER, lambda _: _XCODE), _WRAPPER)
+            access.assert_not_called()
 
     def test_unsafe_ancestor_falls_back_to_the_wrapper(self) -> None:
         for mode, uid in ((stat.S_IFLNK | 0o755, 0), (stat.S_IFDIR | 0o775, 0), (stat.S_IFDIR | 0o757, 0), (stat.S_IFDIR | 0o755, 501)):

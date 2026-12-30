@@ -391,7 +391,51 @@ def _anki_authorize(action: int, table: str | None, column: str | None, database
     return sqlite3.SQLITE_DENY
 
 
-def _anki_collection(path: Path, member: str) -> str:
+def _read_varint(raw: bytes, offset: int) -> tuple[int, int]:
+    value = shift = 0
+    while offset < len(raw):
+        byte = raw[offset]
+        offset += 1
+        value |= (byte & 0x7F) << shift
+        if not (byte & 0x80):
+            return value, offset
+        shift += 7
+        if shift > 63:
+            raise ValueError("invalid Anki package metadata")
+    raise ValueError("invalid Anki package metadata")
+
+
+def _anki_meta_version(raw: bytes) -> int:
+    if len(raw) > 4096:
+        raise ValueError("invalid Anki package metadata")
+    offset = 0
+    version = 0
+    while offset < len(raw):
+        tag, offset = _read_varint(raw, offset)
+        field_num, wire_type = tag >> 3, tag & 0x07
+        if field_num == 0:
+            raise ValueError("invalid Anki package metadata")
+        if wire_type == 0:
+            val, offset = _read_varint(raw, offset)
+            if field_num == 1:
+                version = val
+        elif wire_type == 1:
+            offset += 8
+        elif wire_type == 2:
+            length, offset = _read_varint(raw, offset)
+            offset += length
+        elif wire_type == 5:
+            offset += 4
+        else:
+            raise ValueError("invalid Anki package metadata")
+        if offset > len(raw):
+            raise ValueError("invalid Anki package metadata")
+    if version <= 0:
+        raise ValueError("invalid Anki package metadata")
+    return version
+
+
+def _anki_collection(path: Path) -> str:
     room = _Room()
     sections: list[str] = []
     try:
@@ -424,8 +468,6 @@ def _anki_collection(path: Path, member: str) -> str:
                 if lines:
                     room.take("")  # blank line before this note
                     notes.append("\n".join(lines))
-            if member == "collection.anki2" and len(notes) == 2 and notes[1].startswith("Please update to the latest Anki version"):
-                raise ValueError("Anki package contains only the modern-format upgrade notice; re-export with 'Support older Anki versions' enabled")
             if len(notes) > 1:
                 sections.append("\n\n".join(notes))
     except sqlite3.Error as exc:
@@ -453,9 +495,16 @@ def _inflate_anki(raw: bytes) -> bytes:
 def _extract_apkg(data: bytes) -> str:
     with _open_safe_zip(data) as archive:
         members = set(archive.namelist())
-        name = next((name for name in ("collection.anki21b", "collection.anki21", "collection.anki2") if name in members), "")
-        if not name:
-            raise ValueError("Anki package has no collection database")
+        if "meta" in members:
+            version = _anki_meta_version(_read_zip_bytes(archive, "meta"))
+            expected = "collection.anki2" if version == 1 else ("collection.anki21" if version == 2 else "collection.anki21b")
+            if expected not in members:
+                raise ValueError(f"Anki package metadata (v{version}) declares {expected}, which is missing")
+            name = expected
+        else:
+            name = next((name for name in ("collection.anki21b", "collection.anki21", "collection.anki2") if name in members), "")
+            if not name:
+                raise ValueError("Anki package has no collection database")
         raw = _read_zip_bytes(archive, name)
     if name == "collection.anki21b":
         raw = _inflate_anki(raw)
@@ -464,7 +513,7 @@ def _extract_apkg(data: bytes) -> str:
         with tempfile.NamedTemporaryFile(suffix=".db", delete=False) as handle:
             path = Path(handle.name).resolve()
             handle.write(raw)
-        return _anki_collection(path, name)
+        return _anki_collection(path)
     finally:
         if path is not None:
             path.unlink(missing_ok=True)

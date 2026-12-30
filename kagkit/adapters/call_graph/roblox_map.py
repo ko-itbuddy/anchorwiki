@@ -290,6 +290,40 @@ class _Provenance:
         self.parsed = parsed
         self.modules = modules
         self.declaration = declaration
+        self.tree_creations: dict[tuple[Chain, str], list[tuple[str, str, str]]] = {}
+        self._index_creations()
+
+    def _index_creations(self) -> None:
+        for file, code in self.parsed.items():
+            for site in code.sites:
+                if site.receiver != ("@instance",) or site.name.value != "new":
+                    continue
+                kind = _literal(site.arg)
+                if kind not in {"RemoteEvent", "RemoteFunction"}:
+                    continue
+                allocation = f"{site.name.row}:{site.name.column}"
+                chain = ("@new", kind, allocation)
+                name = _literal(code.members.get((*chain, "Name"), ())) or kind
+                parent = self.receiver(file, code.members.get((*chain, "Parent"), ()), 1)
+                if parent is not None and parent.scope and parent.scope[0] == "@tree":
+                    self.tree_creations.setdefault(((*parent.scope, *parent.path), name), []).append(
+                        (file, allocation, kind),
+                    )
+
+    def remote_scope(self, file: str, site: Site, kind: str, instance: _Instance) -> Chain | None:
+        base_scope = (*instance.scope, *instance.path[:-1])
+        if not instance.scope or instance.scope[0] != "@tree":
+            return base_scope
+        key = instance.path[-1]
+        candidates = self.tree_creations.get((base_scope, key), ())
+        if not candidates:
+            return base_scope
+        tree_index = int(instance.scope[1])
+        in_rojo = 0 <= tree_index < len(self.modules.trees) and instance.path in self.modules.trees[tree_index]
+        if len(candidates) == 1 and not in_rojo:
+            alloc_file, allocation, alloc_kind = candidates[0]
+            return ("@allocation", alloc_file, allocation) if alloc_kind == kind else None
+        return ("@ambiguous", file, f"{site.name.row}:{site.name.column}")
 
     def factory(self, file: str, receiver: Chain, method: str, key: str, depth: int = 0) -> tuple[str, str] | None:
         module, suffix = required_module(receiver)
@@ -345,9 +379,6 @@ class _Provenance:
         members = self.parsed[file].members
         kind, allocation = chain[1:]
         name = _literal(members.get((*chain, "Name"), ())) or kind
-        parent = self.receiver(file, members.get((*chain, "Parent"), ()), depth + 1)
-        if parent and parent.scope[0] == "@tree":
-            return _Instance(parent.scope, (*parent.path, name), kind)
         return _Instance(("@allocation", file, allocation), (name,), kind)
 
 
@@ -367,7 +398,13 @@ def _remote(file: str, site: Site, call: str, receiver: Chain, proof: _Provenanc
     if instance is None and proof.declaration(file, site, call) != kind:
         return None
     key = instance.path[-1] if instance else (receiver[-1] if receiver else call).removeprefix("@child:")
-    scope = (*instance.scope, *instance.path[:-1]) if instance else ("@file", file, *receiver)
+    if instance is not None:
+        resolved = proof.remote_scope(file, site, kind, instance)
+        if resolved is None:
+            return None
+        scope = resolved
+    else:
+        scope = ("@file", file, *receiver)
     direction = "client" if call in {"FireClient", "FireAllClients", "OnClientEvent", "InvokeClient", "OnClientInvoke"} else "server"
     return _Use(file, site, kind, key, ("receive-" if handler else "send-") + direction, scope)
 

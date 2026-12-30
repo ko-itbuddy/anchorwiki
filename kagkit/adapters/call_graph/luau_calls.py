@@ -327,12 +327,119 @@ class _Reader:
     def expression(self, depth: int, statement: bool = False) -> Chain:
         if depth >= MAX_DEPTH:
             raise LuauLimit("expression nesting")
-        value = self.atom(depth, statement)
+        value = self._typed_atom(depth, statement)
         while self.peek().kind in {"word", "punct"} and self.peek().value in _BINARY:
             self.take()
-            self.atom(depth, False)
+            self._typed_atom(depth, False)
             value = ()
         return value
+
+    def _typed_atom(self, depth: int, statement: bool) -> Chain:
+        value = self.atom(depth, statement)
+        while self.has("::"):
+            self.take()
+            if not self._type_expr(depth + 1):
+                break
+        return value
+
+    def _type_expr(self, depth: int, *, inside_generic: bool = False) -> bool:
+        if depth >= MAX_DEPTH:
+            raise LuauLimit("type nesting")
+        if self.has("|") or self.has("&"):
+            self.take()
+        if not self._simple_type(depth, inside_generic=inside_generic):
+            return False
+        while self.has("|") or self.has("&"):
+            self.take()
+            if not self._simple_type(depth + 1, inside_generic=inside_generic):
+                return False
+        return True
+
+    def _simple_type(self, depth: int, *, inside_generic: bool = False) -> bool:
+        if depth >= MAX_DEPTH:
+            raise LuauLimit("type nesting")
+        token = self.peek()
+        if self.has("..") and self.has(".", 1):
+            self.take()
+            self.take()
+            return self._simple_type(depth + 1, inside_generic=inside_generic)
+        if token.kind == "name" and token.value == "typeof" and self.has("(", 1):
+            self.take()
+            self.group(depth + 1)
+        elif token.kind == "name":
+            self.take()
+            while self.has(".") and self.peek(1).kind == "name":
+                self.take()
+                self.take()
+            if self.has("<"):
+                if inside_generic:
+                    if not self._type_args(depth + 1):
+                        return False
+                else:
+                    saved = self.at
+                    if not self._type_args(depth + 1):
+                        self.at = saved
+            if self.has("..") and self.has(".", 1):
+                self.take()
+                self.take()
+        elif token.kind == "string" or token.value in {"nil", "true", "false"}:
+            self.take()
+        elif self.has("<"):
+            saved = self.at
+            ok = self._type_args(depth + 1) and self.has("(") and self._balanced_type_group(depth + 1) and self.has("->")
+            if not ok:
+                if not inside_generic:
+                    self.at = saved
+                return False
+            self.take()
+            return self._type_expr(depth + 1, inside_generic=inside_generic)
+        elif self.has("{") or self.has("("):
+            if not self._balanced_type_group(depth + 1):
+                return False
+        else:
+            return False
+        while self.has("?"):
+            self.take()
+        if self.has("->"):
+            self.take()
+            return self._type_expr(depth + 1, inside_generic=inside_generic)
+        return True
+
+    def _type_args(self, depth: int) -> bool:
+        if depth >= MAX_DEPTH:
+            raise LuauLimit("type nesting")
+        if not self.has("<"):
+            return False
+        self.take()
+        if self.has(">"):
+            return False
+        while True:
+            if not self._type_expr(depth + 1, inside_generic=True):
+                return False
+            if self.has(","):
+                self.take()
+                continue
+            if self.has(">"):
+                self.take()
+                return True
+            return False
+
+    def _balanced_type_group(self, depth: int) -> bool:
+        if depth >= MAX_DEPTH:
+            raise LuauLimit("type nesting")
+        opener = self.peek().value
+        if opener not in _CLOSER:
+            return False
+        closes = [_CLOSER[self.take().value]]
+        while self.peek().kind and closes:
+            token = self.take()
+            if token.kind == "punct" and token.value == closes[-1]:
+                closes.pop()
+            elif token.kind == "punct" and token.value in _CLOSER:
+                closes.append(_CLOSER[token.value])
+                if len(closes) > MAX_DEPTH:
+                    raise LuauLimit("type nesting")
+        return not closes
 
     def conditional(self, depth: int) -> Chain:
         self.take()

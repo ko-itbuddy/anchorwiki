@@ -247,10 +247,47 @@ end
             self.assertIn("Roblox.RemoteFunction.RemoteFunction", [s.qualname for s in file.symbols])
         self.assertFalse([r.target for r in facts["client.luau"].refs if r.name == "RemoteFunction"])
 
+    def test_duplicate_constructed_remotes_under_same_parent_stay_separate(self) -> None:
+        project = {"tree": {
+            "ReplicatedStorage": {"$className": "ReplicatedStorage"},
+            "ServerScriptService": {"$path": "server"},
+        }}
+        files = {
+            "default.project.json": json.dumps(project),
+            "server/Sender.luau": """local bus = Instance.new("RemoteEvent")
+bus.Name = "CombatHit"
+bus.Parent = game:GetService("ReplicatedStorage")
+local unique = Instance.new("RemoteEvent")
+unique.Name = "UniquePing"
+unique.Parent = game:GetService("ReplicatedStorage")
+local function send() bus:FireServer() unique.OnServerEvent:Connect(function() end) end
+""",
+            "server/Receiver.luau": """local bus = Instance.new("RemoteEvent")
+bus.Name = "CombatHit"
+bus.Parent = game:GetService("ReplicatedStorage")
+local function receive() bus.OnServerEvent:Connect(function() end) end
+""",
+            "server/Lookup.luau": """local rs = game:GetService("ReplicatedStorage")
+local function lookup()
+    rs:WaitForChild("CombatHit"):FireServer()
+    rs:WaitForChild("UniquePing"):FireServer()
+end
+""",
+        }
+        facts = {f.path: f for f in LuauCallReader().read("game", files)}
+        self.assertFalse([r.target for r in facts["server/Sender.luau"].refs
+                          if r.name == "CombatHit" and r.target and r.target[0] != "server/Sender.luau"])
+        self.assertFalse([r.target for r in facts["server/Lookup.luau"].refs
+                          if r.name == "CombatHit" and r.target and r.target[0] != "server/Lookup.luau"])
+        self.assertIn(("server/Sender.luau", "send"),
+                      [r.target for r in facts["server/Lookup.luau"].refs if r.name == "UniquePing"])
+
     def test_conditional_expressions_preserve_scope_and_export(self) -> None:
         source = """local M = {}
 function M.first(flag, other)
     local x = if flag then a else if other then b else c
+    local typed = if flag then 1 :: number else if other then (2 :: number | nil) else 3 :: any
+    local cmp = if flag :: any and 1 :: number < 2 then a :: Array<string> else b
     x = if flag and other then yes() elseif not other then maybe() else no()
     use(0, if flag then one() else two(), {field = if other then three() else four()})
     if flag then ordinary() else alternate() end
@@ -262,7 +299,7 @@ return M
         parsed = luau_calls.parse_luau(source)
         self.assertEqual(parsed.exported, ("M",))
         self.assertEqual([(s.qualname, s.line, s.line_end) for s in parsed.symbols],
-                         [("M.first", 2, 8), ("M.second", 9, 9)])
+                         [("M.first", 2, 10), ("M.second", 11, 11)])
         self.assertEqual([site.name.value for site in parsed.sites if site.caller == "M.first"], [
             "yes", "maybe", "no", "one", "two", "three", "four", "use",
             "ordinary", "alternate", "result", "fallback",

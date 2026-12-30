@@ -8,12 +8,17 @@ for its `node` for example: they get a PATH without such entries, and Windows is
 
 from __future__ import annotations
 
+import ctypes
+import ctypes.util
+import errno
 import ntpath
 import os
 import posixpath
 import stat
+import sys
 from collections.abc import Callable
 from pathlib import Path, PurePosixPath
+from typing import Any
 
 from kagkit.adapters.system.kind import windows_or_here
 
@@ -70,9 +75,69 @@ def _developer_install(candidate: PurePosixPath) -> bool:
     )
 
 
+_DARWIN_ADMIN_GID = 80
+_DARWIN_APPLICATIONS = Path("/Applications")
+_ACL_TYPE_EXTENDED = 0x100
+_LIBC: Any = False
+
+
+def _darwin_libc() -> Any:
+    global _LIBC
+    if _LIBC is False:
+        lib = ctypes.CDLL(ctypes.util.find_library("c") or "/usr/lib/libSystem.B.dylib", use_errno=True)
+        lib.acl_get_link_np.argtypes = [ctypes.c_char_p, ctypes.c_int]
+        lib.acl_get_link_np.restype = ctypes.c_void_p
+        lib.acl_to_text.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_ssize_t)]
+        lib.acl_to_text.restype = ctypes.c_void_p
+        lib.acl_free.argtypes = [ctypes.c_void_p]
+        lib.acl_free.restype = ctypes.c_int
+        _LIBC = lib
+    return _LIBC
+
+
+def _extended_acl_text(path: Path) -> str | None:
+    if sys.platform != "darwin":
+        return None
+    lib = _darwin_libc()
+    ctypes.set_errno(0)
+    acl = lib.acl_get_link_np(os.fsencode(path), _ACL_TYPE_EXTENDED)
+    if not acl:
+        err = ctypes.get_errno()
+        if err in (0, errno.ENOENT):
+            return None
+        raise OSError(err, os.strerror(err), str(path))
+    text_ptr = None
+    try:
+        length = ctypes.c_ssize_t()
+        text_ptr = lib.acl_to_text(acl, ctypes.byref(length))
+        if not text_ptr:
+            raise OSError(ctypes.get_errno() or errno.EINVAL, "acl_to_text failed", str(path))
+        return ctypes.string_at(text_ptr, length.value).decode("utf-8", "strict")
+    finally:
+        if text_ptr:
+            lib.acl_free(text_ptr)
+        lib.acl_free(acl)
+
+
+def _no_allow_acl(path: Path) -> bool:
+    text = _extended_acl_text(path)
+    if text is None:
+        return True
+    lines = [line for line in text.splitlines() if line]
+    if not lines or not lines[0].startswith("!#acl "):
+        return False
+    return all(len(parts := line.split(":")) >= 6 and parts[4] == "deny" for line in lines[1:])
+
+
 def _trusted_mode(path: Path, is_kind: Callable[[int], bool]) -> bool:
     info = path.lstat()
-    return is_kind(info.st_mode) and info.st_uid == 0 and (info.st_mode & 0o022) == 0
+    if not is_kind(info.st_mode) or info.st_uid != 0:
+        return False
+    if path == _DARWIN_APPLICATIONS and is_kind is stat.S_ISDIR:
+        writable_ok = (info.st_mode & 0o002) == 0 and getattr(info, "st_gid", -1) == _DARWIN_ADMIN_GID
+    else:
+        writable_ok = (info.st_mode & 0o022) == 0
+    return writable_ok and _no_allow_acl(path)
 
 
 def leave_out_the_open_folder(windows: bool | None = None) -> None:

@@ -239,10 +239,10 @@ class TestDocFormats(unittest.TestCase):
 
     def test_apkg_modern_collection_takes_precedence_over_legacy_members(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            dummy = _anki_database(Path(tmp), "Please update to the latest Anki version to import this deck.", second=False)
+            dummy = _anki_database(Path(tmp), "최신 버전의 Anki로 업데이트해 주세요.", second=False)
         with tempfile.TemporaryDirectory() as tmp:
             real = _anki_database(Path(tmp), "Note from the modern collection", second=False)
-        entries = {"collection.anki21b": b"", "collection.anki21": b"unused", "collection.anki2": dummy}
+        entries = {"meta": b"\x08\x03", "collection.anki21b": b"", "collection.anki21": b"unused", "collection.anki2": dummy}
         with mock.patch("kagkit.adapters.doc_formats.importlib.import_module", side_effect=ImportError):
             with self.assertRaisesRegex(ValueError, "requires Zstandard; re-export"):
                 extract_document_text("deck.apkg", _zip_bytes(entries))
@@ -253,7 +253,7 @@ class TestDocFormats(unittest.TestCase):
         entries["collection.anki21b"] = zstd.compress(real)
         output = extract_document_text("deck.apkg", _zip_bytes(entries))
         self.assertIn("Note from the modern collection", output)
-        self.assertNotIn("Please update", output)
+        self.assertNotIn("업데이트", output)
 
     def test_apkg_rejects_oversized_inflated_modern_collection(self) -> None:
         try:
@@ -265,11 +265,21 @@ class TestDocFormats(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "exceeds safety limit"):
                 extract_document_text("deck.apkg", _zip_bytes({"collection.anki21b": entry}))
 
-    def test_apkg_rejects_a_legacy_collection_with_only_the_upgrade_notice(self) -> None:
+    def test_apkg_checks_meta_version_and_accepts_legacy_note_text(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            database = _anki_database(Path(tmp), "Please update to the latest Anki version to import this deck.", second=False)
-        with self.assertRaisesRegex(ValueError, "contains only the modern-format upgrade notice"):
-            extract_document_text("deck.apkg", _zip_bytes({"collection.anki2": database}))
+            korean_stub = _anki_database(Path(tmp), "최신 버전의 Anki로 업데이트해 주세요.", second=False)
+        with tempfile.TemporaryDirectory() as tmp:
+            english_note = _anki_database(Path(tmp), "Please update to the latest Anki version to import this deck.", second=False)
+        with self.assertRaisesRegex(ValueError, "collection.anki21b"):
+            extract_document_text("deck.apkg", _zip_bytes({"meta": b"\x08\x03", "collection.anki2": korean_stub}))
+        with self.assertRaisesRegex(ValueError, "collection.anki21"):
+            extract_document_text("deck.apkg", _zip_bytes({"meta": b"\x08\x02", "collection.anki2": korean_stub}))
+        for bad_meta in (b"\xff", b"\x08\x00"):
+            with self.subTest(bad_meta=bad_meta), self.assertRaisesRegex(ValueError, "invalid Anki package metadata"):
+                extract_document_text("deck.apkg", _zip_bytes({"meta": bad_meta, "collection.anki2": korean_stub}))
+        for entries in ({"collection.anki2": english_note}, {"meta": b"\x08\x01", "collection.anki2": english_note}):
+            with self.subTest(has_meta="meta" in entries):
+                self.assertIn("Please update to the latest Anki version", extract_document_text("legacy.apkg", _zip_bytes(entries)))
 
     def test_apkg_rejects_missing_bad_and_oversized_databases(self) -> None:
         for entries, error in (
