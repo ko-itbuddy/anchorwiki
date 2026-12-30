@@ -22,15 +22,12 @@ from kagkit.adapters.vcs.cited_git import CitedGit
 from kagkit.adapters.vcs.git_facts import command_scope
 from kagkit.adapters.vcs.git_vcs import GitVersionControl
 from kagkit.adapters.vcs.none_vcs import NoneVersionControl
-from kagkit.application.cut_files import Cutting, StoredPieces, cut_files
 from kagkit.application.ingest_uc import IngestOutcome
 from kagkit.application.restore_docs_uc import restore_local_documents
-from kagkit.domain.model import Rows, Source, SourceUnreachableError
-from kagkit.domain.pack_schema import ChunkerRule
-from kagkit.domain.personal_data import Settings
+from kagkit.domain.model import KBConfig, Rows, Source, SourceUnreachableError
 from kagkit.ports.protocols import DocumentPassageCodec, SourceSnapshotter, VersionControl
 from kagkit.ports.rows import Row
-from scripts._wiring import make_vcs_by_kind
+from scripts._wiring import make_first, make_vcs_by_kind
 from tests.living_codec import LivingCodec as TestCodec
 from tests.rows_contract import CLOCK, PACK, ROOT, source
 from tests.test_fresh_read import GitKBCase, git
@@ -160,34 +157,24 @@ class RestoreDocumentsTest(unittest.TestCase):
         self.snapshotter.close.assert_called_once()
 
 
-class CacheSizeTest(unittest.TestCase):
-    def test_disk_cache_only_reads_and_writes_large_documents(self) -> None:
+class DocumentCacheWiringTest(unittest.TestCase):
+    def test_cache_is_used_when_dumps_omit_document_passages(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
-            base = Path(folder).resolve()
-            src = Source("guide", "doc", str(base), None, "{}")
-            prefix = "# Guide\n\n"
-            for name, size in (("small.md", 16 * 1024 - 1), ("large.md", 16 * 1024)):
-                text = prefix + "é" * ((size - len(prefix)) // 2)
-                text += "a" * (size - len(text.encode("utf-8")))
-                (base / name).write_bytes(text.encode("utf-8"))
-            cache = DocumentCache(base / "cache", "policy")
-            stored = StoredPieces(Rows.empty(), Settings(), (), cache)
-            rule = ChunkerRule("guide", "doc", ("*.md",), "markdown_sections")
-            vcs = NoneVersionControl()
-            with patch.object(cache, "pieces", wraps=cache.pieces) as pieces, patch.object(vcs, "show", wraps=vcs.show) as show:
-                first = Cutting()
-                cut_files(first, stored, src, "doc", [rule], vcs, {}, on_disk=True)
-                self.assertEqual(first.errors, [])
-                self.assertEqual({call.args[3] for call in pieces.call_args_list}, {"large.md"})
-                self.assertEqual([len(call.args) for call in pieces.call_args_list], [4, 5])
-                self.assertEqual({call.args[2] for call in show.call_args_list}, {"small.md", "large.md"})
-                pieces.reset_mock()
-                show.reset_mock()
-
-                second = Cutting()
-                cut_files(second, stored, src, "doc", [rule], vcs, {}, on_disk=True)
-                self.assertEqual(first.pieces, second.pieces)
-                pieces.assert_called_once()
-                self.assertEqual(pieces.call_args.args[3], "large.md")
-                self.assertEqual(len(pieces.call_args.args), 4)
-                show.assert_called_once_with(src, "", "small.md")
+            base = Path(folder)
+            kb = base / "kb"
+            kb.mkdir()
+            config_file = kb / "kb.toml"
+            with patch("scripts._wiring.default_cache_dir", return_value=base / "cache"):
+                for store_passages in (True, False):
+                    with self.subTest(store_passages=store_passages):
+                        config_file.write_text(
+                            f'[dumps]\nstore_doc_passages = {str(store_passages).lower()}\n',
+                            encoding="utf-8",
+                        )
+                        cfg = KBConfig(("policy-docs",), store_doc_passages=store_passages)
+                        first = make_first(cfg, kb, PACK)
+                        assert first is not None
+                        if store_passages:
+                            self.assertIsNone(first.document_cache)
+                        else:
+                            self.assertIsInstance(first.document_cache, DocumentCache)

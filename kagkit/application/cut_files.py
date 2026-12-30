@@ -521,9 +521,6 @@ def _confirm_code(cutting: Cutting, at: SourceAt, files: Iterable[str]) -> None:
         cutting.told += at.definitions.confirm(at.src.name, code)
 
 
-_MIN_CACHED_DOCUMENT_BYTES = 16 * 1024
-
-
 def _cacheable(strategy: str) -> bool:
     return strategy not in ("code_symbols", "web_sections", LESSONS)
 
@@ -535,15 +532,11 @@ class CachedDocument:
     disk_version: str
 
 
-def _small_disk_document(version: str) -> bool:
-    return version.startswith("stat:") and int(version.split(":")[3]) < _MIN_CACHED_DOCUMENT_BYTES
-
-
 def _cached_document(
     cache: PieceCache, at: SourceAt, location: str | None, file: str, strategy: str, on_disk: bool, blob: str,
 ) -> CachedDocument | None:
     disk_version = cache.file_version(at.src.location, file) if on_disk else ""
-    if on_disk and (not disk_version or _small_disk_document(disk_version)):
+    if on_disk and not disk_version:
         return None
     if not on_disk:
         try:
@@ -561,11 +554,7 @@ def _cut_document(
     if cache is None or cached is None:
         _cut_file(cutting, stored, at, file, strategy, text)
         return
-    encoded = text.encode("utf-8", "surrogatepass")
-    if len(encoded) < _MIN_CACHED_DOCUMENT_BYTES:
-        _cut_file(cutting, stored, at, file, strategy, text)
-        return
-    version = cached.version or hashlib.sha256(encoded).hexdigest()
+    version = cached.version or hashlib.sha256(text.encode("utf-8", "surrogatepass")).hexdigest()
     if not cached.version and (pieces := cache.pieces(cached.key, version, at.src.name, file)) is not None:
         cutting.pieces.extend(pieces)
         return
