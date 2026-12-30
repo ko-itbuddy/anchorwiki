@@ -151,8 +151,8 @@ anc log share <id> --to @team-lessons
 <summary><b>环境要求 · 语言服务器 · 验证范围</b></summary>
 
 - 基础：Git、uv、Python 3.11+。绘地图时通过 `anc install <name> --yes` 安装语言服务器。
-- 支持：`typescript` (Node 20+)、`java`/`spring` (Java 21+)、`php` (PHP 8.2+，Windows 仅解析器)、`vue`、`angular`、`python`。
-- 实测范围：251 条表关联 0 误连，53/57 个缺口填补 0 误答（4 个留空），故意放入的 10 条错误行 0 条被确认（样本较小）。Kotlin/Go/C# 与动态 SQL 暂未支持。
+- 支持：`typescript` (Node 20+)、`java`/`spring` (Java 21+)、`php` (PHP 8.2+，Windows 仅解析器)、`vue`、`angular`、`python`、`csharp` (.NET 10+)、`luau` (Roblox / `luau-lsp` 1.71.0)。
+- 实测范围：251 条表关联 0 误连，53/57 个缺口填补 0 误答（4 个留空），故意放入的 10 条错误行 0 条被确认（样本较小）。Kotlin/Go 与动态 SQL 暂未支持。
 
 </details>
 

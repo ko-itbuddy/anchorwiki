@@ -26,6 +26,8 @@ DEFAULT_CODE_ALLOW_EXTENSIONS: frozenset[str] = frozenset(
         ".h",
         ".cpp",
         ".cs",
+        ".lua",
+        ".luau",
         ".meta",
         ".unity",
         ".prefab",

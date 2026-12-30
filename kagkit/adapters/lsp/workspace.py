@@ -15,6 +15,7 @@ from urllib.parse import urlsplit
 from urllib.request import url2pathname
 from xml.sax.saxutils import quoteattr
 
+from kagkit.adapters.call_graph.roblox_map import PROJECT, SOURCEMAP, workspace_sourcemap
 from kagkit.adapters.route_map.syntax import MissingParsers, Node, parse_loosely, text, walk
 from kagkit.adapters.route_map.syntax import field as child
 from kagkit.ports.lsp import ServerFailed
@@ -25,6 +26,10 @@ STUB_DIR = "anchorwiki-stubs"
 
 def is_ts_config(name: str) -> bool:
     return posixpath.basename(name) in ("tsconfig.json", "jsconfig.json")
+
+
+def is_rojo_config(name: str) -> bool:
+    return posixpath.basename(name) in (PROJECT, SOURCEMAP)
 
 
 def read_jsonc(source: str) -> Any:
@@ -122,7 +127,8 @@ class Workspace:
         for name, content in files.items():
             if _inside(posixpath.normpath(name)) and not name.endswith(".json"):
                 self._write(name, content)
-        layout = {"java": self._java, "typescript": self._typescript, "angular": self._angular, "csharp": self._csharp}
+        layout = {"java": self._java, "typescript": self._typescript, "angular": self._angular,
+                  "csharp": self._csharp, "luau": self._luau}
         try:
             layout.get(language, lambda: None)()  # Python and PHP need only their files
         except MissingParsers as error:  # without them the layout of a server cannot be made
@@ -204,6 +210,13 @@ class Workspace:
             '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net10.0</TargetFramework>'
             "<EnableDefaultCompileItems>true</EnableDefaultCompileItems></PropertyGroup></Project>\n",
         )
+
+    def _luau(self) -> None:
+        files = {name: content for name, content in self.files.items() if _inside(posixpath.normpath(name))}
+        for name, content in files.items():
+            if posixpath.basename(name) == PROJECT:
+                self._write(name, content)
+        self._write(SOURCEMAP, workspace_sourcemap(files) or '{"name":"game","className":"DataModel","children":[]}')
 
     def _java(self) -> None:
         for stub in sorted((_STUBS / "java").rglob("*.java")):

@@ -8,10 +8,18 @@ for its `node` for example: they get a PATH without such entries, and Windows is
 
 from __future__ import annotations
 
+import ctypes
+import ctypes.util
+import errno
+import functools
 import ntpath
 import os
 import posixpath
-from pathlib import Path
+import stat
+import sys
+from collections.abc import Callable
+from pathlib import Path, PurePosixPath
+from typing import Any
 
 from kagkit.adapters.system.kind import windows_or_here
 
@@ -35,6 +43,101 @@ def on_path(name: str) -> str | None:
             if os.path.isfile(found := os.path.join(folder, each)) and os.access(found, os.X_OK):
                 return found
     return None
+
+
+def real_git(path: str, selected: Callable[[str], str]) -> str:
+    """Use the developer tool selected for the macOS system wrapper, when executable."""
+    wrapper = PurePosixPath(path)
+    if wrapper.parent.as_posix() != "/usr/bin" or not hasattr(os, "uname") or os.uname().sysname != "Darwin":
+        return path
+    try:
+        found = selected(wrapper.name)
+        candidate = PurePosixPath(found)
+        if found != candidate.as_posix() or candidate.name != wrapper.name or not _developer_install(candidate):
+            return path
+        for parent in reversed(candidate.parents):
+            if not _trusted_mode(Path(parent), stat.S_ISDIR):
+                return path
+        if _trusted_mode(Path(found), stat.S_ISREG) and os.access(found, os.X_OK):
+            return found
+    except (OSError, ValueError):
+        return path
+    return path
+
+
+def _developer_install(candidate: PurePosixPath) -> bool:
+    parts = candidate.parts
+    if ".." in parts:
+        return False
+    return (
+        len(parts) > 4 and parts[:4] == ("/", "Library", "Developer", "CommandLineTools")
+        or len(parts) > 5 and parts[:2] == ("/", "Applications")
+        and parts[2].startswith("Xcode") and parts[2].endswith(".app") and parts[3:5] == ("Contents", "Developer")
+    )
+
+
+_DARWIN_ADMIN_GID = 80
+_DARWIN_APPLICATIONS = Path("/Applications")
+_ACL_TYPE_EXTENDED = 0x100
+
+
+@functools.cache
+def _darwin_libc() -> Any:
+    lib = ctypes.CDLL(ctypes.util.find_library("c") or "/usr/lib/libSystem.B.dylib", use_errno=True)
+    lib.acl_get_link_np.argtypes = [ctypes.c_char_p, ctypes.c_int]
+    lib.acl_get_link_np.restype = ctypes.c_void_p
+    lib.acl_to_text.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_ssize_t)]
+    lib.acl_to_text.restype = ctypes.c_void_p
+    lib.acl_free.argtypes = [ctypes.c_void_p]
+    lib.acl_free.restype = ctypes.c_int
+    return lib
+
+
+def _extended_acl_text(path: Path) -> str | None:
+    if sys.platform != "darwin":
+        return None
+    lib = _darwin_libc()
+    ctypes.set_errno(0)
+    acl = lib.acl_get_link_np(os.fsencode(path), _ACL_TYPE_EXTENDED)
+    if not acl:
+        err = ctypes.get_errno()
+        if err == errno.ENOENT:
+            return None
+        raise OSError(err or errno.EINVAL, os.strerror(err) if err else "acl_get_link_np failed", str(path))
+    text_ptr = None
+    try:
+        length = ctypes.c_ssize_t()
+        text_ptr = lib.acl_to_text(acl, ctypes.byref(length))
+        if not text_ptr:
+            raise OSError(ctypes.get_errno() or errno.EINVAL, "acl_to_text failed", str(path))
+        return ctypes.string_at(text_ptr, length.value).decode("utf-8", "strict")
+    finally:
+        if text_ptr:
+            lib.acl_free(text_ptr)
+        lib.acl_free(acl)
+
+
+def _no_allow_acl(path: Path) -> bool:
+    text = _extended_acl_text(path)
+    if text is None:
+        return True
+    lines = [line for line in text.splitlines() if line]
+    if not lines or not lines[0].startswith("!#acl "):
+        return False
+    return all(len(parts := line.split(":")) >= 6 and parts[4] == "deny" for line in lines[1:])
+
+
+def _trusted_mode(path: Path, is_kind: Callable[[int], bool]) -> bool:
+    info = path.lstat()
+    if not is_kind(info.st_mode) or info.st_uid != 0:
+        return False
+    writable_ok = (info.st_mode & 0o022) == 0 or (
+        path == _DARWIN_APPLICATIONS
+        and is_kind is stat.S_ISDIR
+        and (info.st_mode & 0o002) == 0
+        and getattr(info, "st_gid", -1) == _DARWIN_ADMIN_GID
+    )
+    return writable_ok and _no_allow_acl(path)
 
 
 def leave_out_the_open_folder(windows: bool | None = None) -> None:

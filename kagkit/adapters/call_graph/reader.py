@@ -9,24 +9,30 @@ from __future__ import annotations
 
 import ast
 import logging
+import posixpath
 from collections import Counter
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from enum import Enum
+from pathlib import Path
 
 from kagkit.adapters.call_graph.csharp_calls import CSharpCallReader
+from kagkit.adapters.call_graph import luau_calls
 from kagkit.adapters.call_graph.receivers import Receivers
 from kagkit.adapters.call_graph.receivers_java import JavaReceivers, uses_lombok
 from kagkit.adapters.call_graph.receivers_php import PhpReceivers
 from kagkit.adapters.call_graph.receivers_python import PythonReceivers
 from kagkit.adapters.call_graph.receivers_ts import TsReceivers
+from kagkit.adapters.call_graph.roblox_map import PROJECT, SOURCEMAP, Modules, roblox_facts
 from kagkit.adapters.call_graph.server_types import difference, typed
 from kagkit.adapters.call_graph.sites import Definition, FileCode, Site, parse_code, syntax_code
 from kagkit.adapters.call_graph.templates import Component, components, template_sites
 from kagkit.adapters.call_graph.templates import for_server as template_server_text
 from kagkit.adapters.call_graph.ts_globals import copies
 from kagkit.adapters.call_graph.vue import vue_sites
+from kagkit.adapters.lsp.pool import ServerSession
 from kagkit.adapters.route_map import ts_calls
+from kagkit.adapters.route_map.backend import with_server
 from kagkit.adapters.route_map.react import FUNCTIONS, is_context, names_around, within
 from kagkit.adapters.route_map.syntax import Node, ParseFailed, grammar_version, line, parse, point, recover_ts, required, text
 from kagkit.adapters.route_map.syntax import field as child
@@ -749,4 +755,224 @@ class AngularTemplateReader(_Reader):
         return [replace(f, symbols=()) for f in facts if f.refs or f.calls_read]
 
 
-READERS = (JavaCallReader, TsFunctionCallReader, AngularTemplateReader, PhpCallReader, PythonCallReader, CSharpCallReader)
+def _luau_parsed(files: Mapping[str, str]) -> tuple[dict[str, luau_calls.Parsed], dict[str, str]]:
+    parsed, errors = {}, {}
+    for file, source in sorted(files.items()):
+        if file.lower().endswith(luau_calls.LUAU_ENDINGS):
+            try:
+                parsed[file] = luau_calls.parse_luau(source)
+            except luau_calls.LuauLimit as error:
+                errors[file] = f"parse_error: Luau {error} limit"
+    return parsed, errors
+
+
+class _LuauIndex:
+    def __init__(self, parsed: Mapping[str, luau_calls.Parsed], server: LanguageServer | None) -> None:
+        self.names: dict[str, dict[str, list[SymbolFact]]] = {}
+        self.rows: dict[tuple[str, int], list[tuple[str, int]]] = {}
+        self.positions: dict[Target, tuple[int, int]] = {}
+        self.symbols: dict[str, tuple[SymbolFact, ...]] = {}
+        for file, code in parsed.items():
+            symbols = self.names[file] = {}
+            for symbol, token in zip(code.symbols, code.declarations):
+                symbols.setdefault(symbol.qualname, []).append(symbol)
+                self.rows.setdefault((file, token.row), []).append((symbol.qualname, token.column))
+                self.positions[(file, symbol.qualname)] = (token.row, token.column)
+            if server is not None:
+                pending = list(server.symbols(file))
+                while pending:
+                    record = pending.pop()
+                    pending.extend(record.children)
+                    if record.kind not in {6, 12}:
+                        continue
+                    hits = [name for name, _ in self.rows.get((file, record.row), ()) if last(name) == last(record.name)]
+                    if len(hits) == 1:
+                        name = hits[0]
+                        if len(symbols[name]) == 1:
+                            symbols[name] = [replace(symbols[name][0], line_end=record.end_row + 1)]
+                    elif not hits and record.name and record.name not in symbols:
+                        kind = "method" if record.kind == 6 else "function"
+                        symbols[record.name] = [SymbolFact(kind, record.name, record.row + 1, record.end_row + 1)]
+                        self.rows.setdefault((file, record.row), []).append((record.name, -1))
+            self.symbols[file] = tuple(sorted((s for group in symbols.values() for s in group), key=lambda s: s.line))
+
+    def at(self, place: Place, name: str) -> Target | None:
+        row = self.rows.get((place.file, place.row), ())
+        exact = {qualname for qualname, column in row if column == place.column}
+        named = exact or {qualname for qualname, _ in row if last(qualname) == name}
+        return (place.file, next(iter(named))) if len(named) == 1 else None
+
+    def has(self, file: str, name: str) -> bool:
+        return len(self.names.get(file, {}).get(name, ())) == 1
+
+
+class _LuauEdges:
+    def __init__(self, files: Mapping[str, str], parsed: Mapping[str, luau_calls.Parsed], server: LanguageServer | None) -> None:
+        self.parsed, self.server = parsed, server
+        self.index = _LuauIndex(parsed, server)
+        self.modules = Modules(files)
+        self._references: dict[Target, set[tuple[str, int, int]]] = {}
+
+    def roblox_declaration(self, file: str, site: luau_calls.Site, member: str) -> str:
+        if self.server is None:
+            return ""
+        token = site.signal or site.name
+        places = self.server.definition(file, token.row, token.column)
+        if isinstance(self.server, ServerSession) and (not places or all(not place.file for place in places)):
+            # The shared Place mapping drops URIs outside the workspace, including this bundled stub.
+            places = _roblox_places(self.server, file, token)
+        if not places or any(place.file != str(_ROBLOX_STUB) for place in places):
+            return ""
+        classes = {_roblox_class(place.row, member) for place in places}
+        return next(iter(classes)) if len(classes) == 1 else ""
+
+    def _static(self, file: str, site: luau_calls.Site) -> Target | None:
+        name, receiver = site.name.value, site.receiver
+        if receiver and receiver[0] == "@require":
+            module, members = luau_calls.required_module(receiver)
+            path = self.modules.resolve(file, module)
+            if path in self.parsed and (export := self.parsed[path].exported):
+                qualname = ".".join((*export, *members, name))
+                if self.index.has(path, qualname):
+                    return path, qualname
+        elif receiver:
+            qualname = ".".join((*luau_calls.named_chain(receiver), name))
+            if self.index.has(file, qualname):
+                return file, qualname
+        else:
+            parent = site.caller
+            while parent:
+                qualname = f"{parent}.{name}"
+                if self.index.has(file, qualname):
+                    return file, qualname
+                parent = parent.rpartition(".")[0]
+            if self.index.has(file, name):
+                return file, name
+        return None
+
+    def _called(self, file: str, site: luau_calls.Site) -> tuple[Target | None, bool]:
+        name, row, column = site.name.value, site.name.row, site.name.column
+        if self.server is None:
+            return self._static(file, site), False
+        places = self.server.definition(file, row, column)
+        hits = {target for place in places if (target := self.index.at(place, name)) is not None}
+        if len(hits) == 1:
+            return next(iter(hits)), False
+        if places:
+            return None, all(not place.file for place in places)
+        static = self._static(file, site)
+        if static is not None and (position := self.index.positions.get(static)) is not None:
+            if static not in self._references:
+                self._references[static] = {(p.file, p.row, p.column) for p in self.server.references(static[0], *position)}
+            if (file, row, column) in self._references[static]:
+                return static, False
+        return static, False
+
+    def file(self, file: str, code: luau_calls.Parsed, beside: frozenset[str],
+             symbols: list[SymbolFact], resources: list[RefFact]) -> FileFacts:
+        refs = list(resources)
+        outside = 0
+        if file not in beside:
+            for site in code.sites:
+                if site.access:
+                    continue
+                name, line, end = site.name.value, site.name.row + 1, site.end_row + 1
+                if site.requires:
+                    path = self.modules.resolve(file, site.arg)
+                    refs.append(RefFact("imports", site.caller, (path, "") if path else None, line, end,
+                                        "" if path else NOT_HERE, name=name))
+                    continue
+                target, leaves = self._called(file, site)
+                outside += leaves
+                if not leaves:
+                    refs.append(RefFact("calls", site.caller, target, line, end, "" if target else NO_ANSWER, name=name))
+        return FileFacts(
+            file, (*self.index.symbols[file], *symbols), tuple(refs), line_count=code.lines,
+            calls_read=outside + sum(ref.rel == "calls" for ref in refs), outside_by_server=outside,
+        )
+
+
+_ROBLOX_STUB = Path(__file__).resolve().parents[1] / "lsp" / "stubs" / "luau" / "roblox.d.luau"
+
+
+def _roblox_places(server: ServerSession, file: str, token: luau_calls.Token) -> list[Place]:
+    result = server.client.request("textDocument/definition", {
+        "textDocument": {"uri": server.space.uri(file)},
+        "position": server.space.to_server(file, token.row, token.column),
+    })
+    places = result if isinstance(result, list) else [result] if result else []
+    found = []
+    for place in places:
+        uri = place.get("targetUri") or place.get("uri")
+        span = place.get("targetSelectionRange") or place.get("range")
+        if uri != _ROBLOX_STUB.as_uri() or span is None:
+            return []
+        position = span["start"]
+        found.append(Place(str(_ROBLOX_STUB), position["line"], position["character"], position["character"]))
+    return found
+
+
+def _roblox_class(row: int, member: str) -> str:
+    lines = _ROBLOX_STUB.read_text(encoding="utf-8").splitlines()
+    if not 0 <= row < len(lines):
+        return ""
+    declaration = lines[row].strip().removeprefix("function ")
+    if not declaration.startswith((member + "(", member + ":")):
+        return ""
+    for line in reversed(lines[:row]):
+        if line.startswith("declare class "):
+            return line.split()[2]
+        if line == "end":
+            break
+    return ""
+
+
+class LuauCallReader:
+    name = "luau-calls"
+    version = "2"
+    server = "luau"
+
+    def __init__(self, servers: Servers | None = None) -> None:
+        self._servers = servers
+
+    def language(self, rel_path: str) -> str | None:
+        if rel_path.lower().endswith(luau_calls.LUAU_ENDINGS):
+            return "luau"
+        if posixpath.basename(rel_path) in {PROJECT, SOURCEMAP}:
+            return "rojo"
+        return None
+
+    def declared(self, files: dict[str, str]) -> list[FileFacts]:
+        parsed, errors = _luau_parsed(files)
+        return [
+            *(FileFacts(path, tuple(code.symbols), line_count=code.lines) for path, code in parsed.items()),
+            *(FileFacts(path, error=error) for path, error in errors.items()),
+        ]
+
+    def imports_below(self, files: dict[str, str], folders: tuple[str, ...]) -> list[tuple[str, int, str]]:
+        parsed, _ = _luau_parsed(files)
+        modules = Modules(files)
+        return [
+            (file, site.name.row + 1, folder)
+            for file, code in parsed.items() for site in code.sites
+            if site.requires and (target := modules.resolve(file, site.arg))
+            for folder in folders if target.startswith(folder.rstrip("/") + "/")
+        ]
+
+    def read(self, source: str, files: dict[str, str], beside: frozenset[str] = frozenset()) -> list[FileFacts]:
+        parsed, errors = _luau_parsed(files)
+        failed = [FileFacts(path, error=error) for path, error in errors.items()]
+        if not parsed:
+            return failed
+        def answer(server: LanguageServer | None) -> list[FileFacts]:
+            edges = _LuauEdges(files, parsed, server)
+            symbols, refs = roblox_facts(parsed, beside, edges.modules, edges.roblox_declaration)
+            return [edges.file(file, code, beside, symbols.get(file, []), refs.get(file, [])) for file, code in parsed.items()]
+
+        given = {file: text for file, text in files.items() if file in parsed or self.language(file) == "rojo"}
+        return [*failed, *with_server(self._servers, source, self.server, given, answer)]
+
+
+READERS = (
+    JavaCallReader, TsFunctionCallReader, AngularTemplateReader, PhpCallReader, PythonCallReader, CSharpCallReader, LuauCallReader,
+)

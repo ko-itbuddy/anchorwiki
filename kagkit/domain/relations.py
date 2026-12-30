@@ -245,15 +245,19 @@ def grouped(entries: Sequence[Mapping[str, Any]], asked: Mapping[str, str], labe
 def without_the_wider(entries: Sequence[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
     """One thing is listed once: a `writes` of which no kind is recorded goes when `deletes` between the same two is listed. What was
     confirmed of it stands there. A `writes` with the word of the code (`save`) is a statement of its own and stays."""
-    listed = {(e["under"], e["direction"], e["item"]["id"]): e["item"] for e in entries if e.get("under") and e["item"]}
+    def same_relation(rel: str, entry: Mapping[str, Any]) -> tuple[str, str, str, bool]:
+        item = entry["item"]
+        return rel, entry["direction"], item["id"], item.get("status") == "unchecked"
+
+    listed = {same_relation(e["under"], e): e["item"] for e in entries if e.get("under") and e["item"]}
     out = []
     for e in entries:
-        same = listed.get((e["rel"], e["direction"], e["item"]["id"])) if e["item"] and not e["item"].get("said") else None
+        same = listed.get(same_relation(e["rel"], e)) if e["item"] and not e["item"].get("said") else None
         if same is None:
             out.append(e)
         elif e["item"]["confidence"] == "confirmed" and same["confidence"] != "confirmed":
             for one in entries:
-                if one["item"] and (one.get("under"), one["direction"], one["item"]["id"]) == (e["rel"], e["direction"], e["item"]["id"]):
+                if one["item"] and same_relation(one.get("under", ""), one) == same_relation(e["rel"], e):
                     one["item"]["confirmed_as"] = {"rel": e["rel"], "confirmed_by": e["item"].get("confirmed_by", "")}
     return out
 
@@ -281,7 +285,10 @@ def _number(group: Mapping[str, Any], korean: bool) -> str:
         return "0개" if korean else "0"
     else:
         said = f"{group['total']}개 중 {group['shown']}개" if korean else f"{group['shown']} of {group['total']}"
-    return ", ".join([said, *((ko if korean else en).format(group[why]) for why, ko, en in LEFT_OUT if group[why])])
+    shown_unchecked = sum(item.get("status") == "unchecked" for item in group.get("items", ()))
+    counts = {why: group[why] for why, _, _ in LEFT_OUT}
+    counts["unchecked"] += shown_unchecked
+    return ", ".join([said, *((ko if korean else en).format(counts[why]) for why, ko, en in LEFT_OUT if counts[why])])
 
 
 def _what_may_be_missing(group: Mapping[str, Any], korean: bool) -> list[str]:
@@ -346,7 +353,9 @@ def _marks(item: Mapping[str, Any], code: Callable[[object], str], korean: bool)
     out = ""
     if ended := item.get("ended"):
         out += f" [{code(ended)}]"
-    if status := item.get("status"):
+    if item.get("status") == "unchecked":
+        out += " [원본 미확인]" if korean else " [unchecked]"
+    elif status := item.get("status"):
         out += f" [{status} -> {code(item['superseded_by'])}]" if item.get("superseded_by") else f" [{status}]"
     if item.get("no_source"):  # as the evidence table and the rows of `query.py` say it
         by_person = item.get("confirmed_by") == PERSON
@@ -436,6 +445,7 @@ def _table(one: Mapping[str, Any], rows: Sequence[Row], badge: Callable[[Mapping
     once = len(every) > 1 and len(dates) == 1  # the same date for all of them is said above them
     of_all = f" · {'모두' if korean else 'all'} {next(iter(dates))}" if once else ""
     sums = {key: sum(g[key] for g in groups) for key in ("total", "shown", *(why for why, _, _ in LEFT_OUT))}
+    sums["items"] = every
     head = f"`{_cell(one['label'])} ← *`" if korean else f"{in_text(one['label'])} ← *"
     lines = [f"  - **{head} CRUD: 만듦(C) · 읽음(R) · 고침(U) · 지움(D), 코드 {len(rows)}곳, 관계 {_number(sums, True)}**{_look_mark(groups, True)}{of_all}" if korean
              else f"    {head} CRUD (creates, reads, updates, deletes): {len(rows)} place(s) in the code, relations {_number(sums, False)}{_look_mark(groups, False)}{of_all}",

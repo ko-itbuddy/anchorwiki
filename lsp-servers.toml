@@ -8,6 +8,7 @@
 # command {python} = the Python that runs AnchorWiki, {home} = install folder, {data} = a private folder of one run
 # java    the oldest Java that runs it, php the oldest PHP and php_extensions what it must have loaded; the oldest Node of an npm server is read from its lock file
 # on_path a program already on this machine that is used when nothing is installed here
+# targets can replace the archive fields and override command and on_path for one platform
 
 [servers.typescript]
 title = "TypeScript Language Server"
@@ -120,3 +121,38 @@ needs = ["dotnet"]
 command = ["dotnet", "{home}/tools/net10.0/any/CSharpLanguageServer.dll"]
 on_path = ["csharp-ls"]
 version_flag = "--version"
+
+[servers.luau]
+title = "Luau Language Server"
+languages = ["luau", "lua"]
+version = "1.71.0"
+license = "MIT"
+command = ["{home}/luau-lsp", "lsp", "--definitions", "{luau-definitions}"]
+on_path = ["luau-lsp", "lsp", "--definitions", "{luau-definitions}"]
+version_flag = "--version"
+
+[servers.luau.targets.macos]
+source = "https://github.com/JohnnyMorganz/luau-lsp/releases/download/1.71.0/luau-lsp-macos.zip"
+kind = "zip"
+sha256 = "612629aebc90b80d5925409d42958bacbca4921879ed01474308af1324dea726"
+size = 7930866
+
+[servers.luau.targets.linux-x86_64]
+source = "https://github.com/JohnnyMorganz/luau-lsp/releases/download/1.71.0/luau-lsp-linux-x86_64.zip"
+kind = "zip"
+sha256 = "8da6ed202c577bca5907ba40d43eb8f50c8807f427a866622c8831fdc11418c2"
+size = 4592684
+
+[servers.luau.targets.linux-arm64]
+source = "https://github.com/JohnnyMorganz/luau-lsp/releases/download/1.71.0/luau-lsp-linux-arm64.zip"
+kind = "zip"
+sha256 = "840f1a91119fccf677bedebc695bc7ec74cb72be130cab890d7dcc733517036b"
+size = 4335149
+
+[servers.luau.targets.windows-x86_64]
+source = "https://github.com/JohnnyMorganz/luau-lsp/releases/download/1.71.0/luau-lsp-win64.zip"
+kind = "zip"
+sha256 = "161e790671463b39b2f5060df1846c2e7cb1caa62bb579d0e49c695045cf1693"
+size = 5505430
+command = ["{home}/luau-lsp.exe", "lsp", "--definitions", "{luau-definitions}"]
+on_path = ["luau-lsp.exe", "lsp", "--definitions", "{luau-definitions}"]

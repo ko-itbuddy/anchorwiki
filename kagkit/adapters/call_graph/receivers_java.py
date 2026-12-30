@@ -445,8 +445,8 @@ class JavaReceivers(Receivers):
             for part in named(child(info.node, "body") or info.node)
             if part.type == "method_declaration" and text(child(part, "name")) == name and _arity(part, count)
         }
-        return len(returns) == 1 or not returns and any(
-            self._generated(info, name, count)[1] is not None for info in self.classes.family(owners))
+        # jdtls without Lombok can pick the wrong overload for an argument from a generated getter.
+        return len(returns) == 1
 
     def _result(self, file: str, call: Node, depth: int) -> Origin | None:
         """The type a call returns."""

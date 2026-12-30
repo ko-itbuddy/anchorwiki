@@ -196,10 +196,12 @@ anc log share <id> --to @team-lessons
 | Java / Spring | `java` (51 MB) · `spring` (88 MB) | 내려받기 기준 | Java 21+ |
 | PHP·Laravel | `php` | 4.8 MB | PHP 8.2+ (`mbstring`, `posix`, `tokenizer`; Windows는 파서만 사용) |
 | Vue / Angular / Python | `vue` (48 MB) · `angular` (53 MB) · `python` (19 MB) | 설치 크기 | Node (`angular`는 22.22.3+, 24.15+, 26+) |
+| C# · Unity | `csharp` | 22 MB | .NET 10+ |
+| Lua · Luau (Roblox) | `luau` | 4.3-7.9 MB | 별도 런타임 불필요 (`luau-lsp` 1.71.0) |
 
 - **공개 실제 코드로 확인:** TS/Angular → Spring·Laravel 연결, FastAPI·NestJS·Express API, 함수 호출, Java/Laravel/Python 테이블 접근, MySQL·PostgreSQL DDL.
 - **지어낸 예제로만 확인:** Django·SQLAlchemy·Prisma·TypeORM, TS 내 SQL, 큐(RabbitMQ·Kafka·SQS), React Native, OWASP Noir 연동.
-- **측정 요약:** 함수-테이블 연결 251개 오탐 0개, 빈 곳 채우기 57개 중 53개 응답(정답 대조 오답 0개·4개 보류), 고의 오답 10개 중 확정 0개(표본이 작아 완전 무오류를 뜻하진 않음). Kotlin·Go·C# 및 동적 SQL은 아직 읽지 못합니다.
+- **측정 요약:** 함수-테이블 연결 251개 오탐 0개, 빈 곳 채우기 57개 중 53개 응답(정답 대조 오답 0개·4개 보류), 고의 오답 10개 중 확정 0개(표본이 작아 완전 무오류를 뜻하진 않음). Kotlin·Go 및 동적 SQL은 아직 읽지 못합니다.
 
 </details>
 

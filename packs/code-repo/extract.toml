@@ -5,6 +5,12 @@ globs = ["*.py"]
 strategy = "code_symbols"
 
 [[chunkers]]
+name = "luau-code"
+source_kind = "code"
+globs = ["*.lua", "*.luau"]
+strategy = "code_symbols"
+
+[[chunkers]]
 name = "markdown-docs"
 source_kind = "doc"
 globs = ["*.md", "*.txt"]

@@ -79,6 +79,8 @@ gemini extensions install <폴더>
 
 ## 다른 도구 연결하기
 
+`policy-docs` 팩은 Markdown·텍스트 외에도 `.hwpx`, `.docx`, `.pptx`, `.xlsx`, `.pdf`, `.hwp`(HWP 5.0 OLE/CFBF `BodyText`), `.apkg`(Anki 덱 ZIP/SQLite 노트), `.csv`, `.tsv`, `.srt`, `.vtt`를 표준 라이브러리 기반 추출기로 읽어 근거 조각을 만듭니다.
+
 이 프로젝트는 헥사고날 구조라서, 본체와 바깥 도구가 정해진 연결 규격(포트)으로 만납니다. 다른 도구는 그 규격에 맞는 어댑터를 만들어 씁니다. 규격은 `kagkit/ports/protocols.py`에 있습니다. 지금은 어댑터 파일 하나로 끝나지 않고, 등록하는 파일도 함께 고쳐야 합니다.
 
 1. **만들기**: `kagkit/adapters/connectors/<name>.py`에 `ConnectorPort`(`kind`, `parse_target`, `current_revision`, `list_units`, `sync_unit`)를 구현합니다.
