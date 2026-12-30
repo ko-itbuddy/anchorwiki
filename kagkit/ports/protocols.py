@@ -90,15 +90,19 @@ class DocumentPassageCodec(Protocol):
 
 def _static_attr(obj: object, name: str) -> Any:
     """Read an explicitly defined attribute without dynamic `__getattr__` creation."""
-    try:
-        return object.__getattribute__(obj, name)
-    except AttributeError:
-        pass
-    try:
-        wrapped = object.__getattribute__(obj, "_mock_wraps")
-    except AttributeError:
-        return None
-    return _static_attr(wrapped, name) if wrapped is not None else None
+    seen: set[int] = set()
+    current: object | None = obj
+    while current is not None and id(current) not in seen:
+        seen.add(id(current))
+        try:
+            return object.__getattribute__(current, name)
+        except AttributeError:
+            pass
+        try:
+            current = object.__getattribute__(current, "_mock_wraps")
+        except AttributeError:
+            return None
+    return None
 
 
 def codec_restore_documents(codec: DumpCodec) -> Callable[[Any, str], list[str]] | None:

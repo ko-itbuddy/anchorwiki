@@ -249,6 +249,29 @@ class DocumentPackLookupTest(unittest.TestCase):
                     self.assertIsNone(codec_document_pack(codec))
                     self.assertIsNone(codec_document_cache(codec))
 
+    def test_cyclic_mock_wrappers_return_defaults(self) -> None:
+        single = Mock()
+        single._mock_wraps = single
+        left, right = Mock(), Mock()
+        left._mock_wraps, right._mock_wraps = right, left
+
+        for cycle, codec in (("self", single), ("two-node", left)):
+            with self.subTest(cycle=cycle):
+                self.assertIsNone(codec_document_pack(codec))
+                self.assertIsNone(codec_document_cache(codec))
+                self.assertIsNone(codec_restore_documents(codec))
+                self.assertIsNone(codec_text_keeper(codec))
+                self.assertEqual(codec_indexed_documents(codec, Rows.empty()), set())
+
+    def test_mock_preserves_codec_attributes_across_multiple_wrappers(self) -> None:
+        codec = LocalDocumentCodec(SqlDumpCodec(), RowsFirst(lambda: None, PACK), CLOCK)
+        cache = object()
+        codec.document_cache = cache
+        outer = Mock(wraps=Mock(wraps=codec))
+
+        self.assertIs(codec_document_pack(outer), PACK)
+        self.assertIs(codec_document_cache(outer), cache)
+
 
 class CitedGitTest(GitKBCase):
     def test_citation_visibility_from_wiring(self) -> None:
