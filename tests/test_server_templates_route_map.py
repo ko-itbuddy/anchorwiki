@@ -109,6 +109,40 @@ class ServerTemplateMapTest(TestCase):
                                      [("/real", 2), *after])
                     self.assertEqual(read.gaps, [])
 
+    def test_thymeleaf_prototype_ignores_literal_delimiters_after_an_inner_comment(self):
+        opening, closing = b"<!--/*/", b"/*/-->"
+        prefix = b'\n<a th:href="@{/real}"></a>\n<!-- ordinary -->\n'
+        cases = (
+            (b'<a title="<!--/*/ literal /*/-->" th:href="@{/after}"></a>', [("/after", 4)]),
+            (b'<textarea><!--/*/ literal /*/--></textarea>', []),
+            (b'<script><!--/*/ literal /*/--></script>', []),
+        )
+        for extension in ("html", "xhtml"):
+            for body, after in cases:
+                with self.subTest(extension=extension, body=body):
+                    file = f"views/cart.{extension}"
+                    data = opening + prefix + body + b"\n" + closing
+                    expected = b" " * len(opening) + prefix + body + b"\n" + b" " * len(closing)
+                    root = parse_loosely("html", data)
+                    self.assertEqual(_prototype_markup(file, data, root), expected)
+                    read = ServerTemplateReader().read("shop", {file: data.decode()}, MapConfig())
+                    self.assertEqual([(show_path(call.path), call.line) for call in read.calls],
+                                     [("/real", 2), *after])
+                    self.assertEqual(read.gaps, [])
+
+    def test_thymeleaf_prototype_leaves_outer_block_masked_at_a_nested_opening(self):
+        outer = b'<!--/*/\n<a th:href="@{/outer}"></a>\n<!-- ordinary -->\n'
+        inner = b'\n<a th:href="@{/inner}"></a>\n'
+        data = outer + b"<!--/*/" + inner + b"/*/-->"
+        root = parse_loosely("html", data)
+        for extension in ("html", "xhtml"):
+            with self.subTest(extension=extension):
+                file = f"views/cart.{extension}"
+                self.assertEqual(_prototype_markup(file, data, root), outer + b"       " + inner + b"      ")
+                read = ServerTemplateReader().read("shop", {file: data.decode()}, MapConfig())
+                self.assertEqual([(show_path(call.path), call.line) for call in read.calls], [("/inner", 5)])
+                self.assertEqual(read.gaps, [])
+
     def test_thymeleaf_prototype_delimiters_inside_attributes_stay_literal(self):
         double_quoted = '<div title="<!--/*/ <a href=/fake> th:example </a> /*/-->"></div>'
         single_quoted = """<div title='<!--/*/ <a href="/fake"> th:example </a> /*/-->'></div>"""

@@ -36,7 +36,7 @@ _CONTEXT_PATHS = ("${pageContext.request.contextPath}", "${request.contextPath}"
 _ROUTE_METHODS = frozenset({"get", "post", "put", "patch", "delete", "options"})
 _ROUTE_FACADE = "illuminate\\support\\facades\\route"
 _HELPERS = frozenset({"route", "url", "path", "asset"})
-_CACHE_VERSION = "10"
+_CACHE_VERSION = "11"
 
 
 @dataclass(frozen=True)
@@ -611,17 +611,25 @@ def _blank_spans(source: bytes, spans: list[tuple[int, int]]) -> bytes:
     return bytes(masked)
 
 
+def _textarea_opening(node: Node) -> Node | None:
+    if node.type != "element":
+        return None
+    opening = node.named_child(0)
+    if opening is not None and opening.type == "start_tag":
+        tag = opening.named_child(0)
+        if tag is not None and tag.type == "tag_name" and text(tag).lower() == "textarea":
+            return opening
+    return None
+
+
 def _template_nodes(root: Node) -> Iterator[Node]:
     body_start = body_end = 0
     for node in walk(root):
         if body_start <= node.start_byte < body_end:
             continue
-        if node.type == "element":
-            opening = node.named_child(0)
-            if opening is not None and opening.type == "start_tag":
-                tag = opening.named_child(0)
-                if tag is not None and tag.type == "tag_name" and text(tag).lower() == "textarea":
-                    body_start, body_end = opening.end_byte, node.end_byte
+        opening = _textarea_opening(node)
+        if opening is not None:
+            body_start, body_end = opening.end_byte, node.end_byte
         yield node
 
 
@@ -652,13 +660,27 @@ def _has_thymeleaf_attributes(root: Node) -> bool:
     return False
 
 
-def _in_attribute(node: Node) -> bool:
-    parent = node.parent
-    while parent is not None:
-        if parent.type in {"attribute", "quoted_attribute_value", "attribute_value"}:
+def _in_non_markup(node: Node | None) -> bool:
+    current = node
+    while current is not None:
+        if current.type in {"attribute", "quoted_attribute_value", "attribute_value", "raw_text"}:
             return True
-        parent = parent.parent
+        # The HTML grammar can parse a textarea body as ordinary markup.
+        if _textarea_opening(current) is not None:
+            return True
+        current = current.parent
     return False
+
+
+def _find_delimiter(root: Node, source: bytes, token: bytes, start: int, end: int) -> int:
+    at = source.find(token, start, end)
+    while at >= 0:
+        candidate = root.descendant_for_byte_range(at, at + len(token))
+        if candidate is None or not _in_non_markup(candidate):
+            return at
+        start = at + len(token)
+        at = source.find(token, start, end)
+    return -1
 
 
 def _prototype_markup(file: str, source: bytes, root: Node, *, xml_thymeleaf: bool | None = None) -> bytes:
@@ -670,7 +692,7 @@ def _prototype_markup(file: str, source: bytes, root: Node, *, xml_thymeleaf: bo
     spans: list[tuple[int, int]] = []
     unmasked_until = 0
     for node in _template_nodes(root):
-        if node.type != "comment" or node.start_byte < unmasked_until or _in_attribute(node):
+        if node.type != "comment" or node.start_byte < unmasked_until or _in_non_markup(node):
             continue
         start, end = node.start_byte, node.end_byte
         block = source[start:end]
@@ -681,16 +703,11 @@ def _prototype_markup(file: str, source: bytes, root: Node, *, xml_thymeleaf: bo
             # An inner HTML comment ends the parser's node before the prototype closes.
             if block.find(b"<!--", len(opening)) < 0:
                 continue
-            close = source.find(closing, end)
-            while close >= 0:
-                candidate = root.descendant_for_byte_range(close, close + len(closing))
-                if candidate is None or not _in_attribute(candidate):
-                    break
-                close = source.find(closing, close + len(closing))
+            close = _find_delimiter(root, source, closing, end, len(source))
             if close < 0:
                 continue
             end = close + len(closing)
-        if source.find(opening, start + len(opening), close) >= 0:
+        if _find_delimiter(root, source, opening, start + len(opening), close) >= 0:
             continue
         body = source[start + len(opening):close].lower()
         has_markers = any(marker in body for marker in markers)
