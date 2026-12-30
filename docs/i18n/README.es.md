@@ -151,8 +151,8 @@ Registra correcciones y fallos repetidos automáticamente, impide la autoaprobac
 <summary><b>Requisitos, servidores de lenguaje y alcance verificado</b></summary>
 
 - Base: Git, uv, Python 3.11+. Servidores de lenguaje con `anc install <nombre> --yes`.
-- Soportados: `typescript` (Node 20+), `java`/`spring` (Java 21+), `php` (PHP 8.2+, solo parser en Windows), `vue`, `angular`, `python`.
-- Verificación: 251 enlaces de tabla (0 erróneos), 53/57 huecos resueltos (0 erróneos, 4 abiertos), 0/10 filas falsas confirmadas (muestra pequeña). Kotlin, Go, C# y SQL dinámico aún pendientes.
+- Soportados: `typescript` (Node 20+), `java`/`spring` (Java 21+), `php` (PHP 8.2+, solo parser en Windows), `vue`, `angular`, `python`, `csharp` (.NET 10+), `luau` (Roblox / `luau-lsp` 1.71.0).
+- Verificación: 251 enlaces de tabla (0 erróneos), 53/57 huecos resueltos (0 erróneos, 4 abiertos), 0/10 filas falsas confirmadas (muestra pequeña). Kotlin, Go y SQL dinámico aún pendientes.
 
 </details>
 

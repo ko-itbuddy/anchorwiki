@@ -99,6 +99,11 @@ ok tables table=2 column=4 references=1 reads=0 creates=0 updates=0 deletes=0 wr
 - Laravel `Facade`, Python 기본 클래스의 `@property`와 의존성 주입
 - `.tsx` 템플릿 리터럴, Express의 `export namespace`, 환경 변수에서 가져오는 `baseURL`
 
+### C# · Unity 및 Lua · Luau (Roblox)
+
+- **C# · Unity:** `anc install csharp --yes`로 `csharp-ls`를 설치하면(.NET 10 이상) C# 소스의 호출·관계 지도를 그릴 수 있습니다.
+- **Lua · Luau (Roblox):** `anc install luau --yes`로 `luau-lsp` 1.71.0을 설치하면(별도 런타임 불필요, 4.3-7.9 MB) `.lua`/`.luau` 호출 관계와 Rojo `default.project.json` 트리, `RemoteEvent`/`RemoteFunction`, `DataStoreService`, `MarketplaceService`, `CollectionService` 연결을 정규식 코드 파서 없이 읽습니다.
+
 ### 읽지 못하는 프레임워크의 API
 
 AnchorWiki가 직접 읽는 서버 API는 Spring, Laravel, FastAPI, NestJS, Express의 것입니다. Gin, Rails, Flask, Fastify 같은 다른 프레임워크의 API는 [OWASP Noir](https://owasp.org/www-project-noir/)가 설치돼 있으면 그 결과로 채웁니다. 1.6.0으로 시험했습니다. Noir는 직접 설치해야 하고, 없으면 이 API 없이 지도를 그립니다.

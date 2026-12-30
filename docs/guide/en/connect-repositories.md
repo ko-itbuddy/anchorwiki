@@ -99,6 +99,11 @@ Set the same `group` in each server source's `ddl` settings when those sources s
 - Laravel `Facade`, Python base-class `@property` and dependency injection
 - `.tsx` template literals, Express `export namespace`, and `baseURL` from environment variables
 
+### C# / Unity and Lua / Luau (Roblox)
+
+- **C# / Unity:** run `anc install csharp --yes` to install `csharp-ls` (.NET 10+) and map C# calls and relationships.
+- **Lua / Luau (Roblox):** run `anc install luau --yes` to install `luau-lsp` 1.71.0 (standalone binary, 4.3-7.9 MB) and read `.lua`/`.luau` calls, Rojo `default.project.json` trees, and Roblox `RemoteEvent`/`RemoteFunction`, `DataStoreService`, `MarketplaceService`, and `CollectionService` edges without regex code parsing.
+
 ### APIs of frameworks that AnchorWiki does not read
 
 AnchorWiki itself reads the server APIs of Spring, Laravel, FastAPI, NestJS and Express. For other frameworks, such as Gin, Rails, Flask and Fastify, it uses [OWASP Noir](https://owasp.org/www-project-noir/) when that is installed. It was tried with 1.6.0. You install Noir yourself; without it, the map is drawn without these APIs.

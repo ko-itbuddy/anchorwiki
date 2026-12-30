@@ -151,8 +151,8 @@ anc log share <id> --to @team-lessons
 <summary><b>必要環境・言語サーバー・検証範囲</b></summary>
 
 - 基本: Git, uv, Python 3.11+。マップ作成時は `anc install <name> --yes` で言語サーバーを取得。
-- 対応: `typescript` (Node 20+), `java` / `spring` (Java 21+), `php` (PHP 8.2+, Windows はパーサーのみ), `vue`, `angular`, `python`。
-- 公開実コード検証: TS/Angular → Spring/Laravel、FastAPI/NestJS/Express、Java/Laravel/Python テーブルアクセス、MySQL/PostgreSQL DDL。テーブル接続 251 件誤り 0、ギャップ 53/57 誤り 0（4 保留）、故意の誤り 10 件中確定 0（小標本）。Kotlin/Go/C#・動的 SQL は未対応。
+- 対応: `typescript` (Node 20+), `java` / `spring` (Java 21+), `php` (PHP 8.2+, Windows はパーサーのみ), `vue`, `angular`, `python`, `csharp` (.NET 10+), `luau` (Roblox / `luau-lsp` 1.71.0)。
+- 公開実コード検証: TS/Angular → Spring/Laravel、FastAPI/NestJS/Express、Java/Laravel/Python テーブルアクセス、MySQL/PostgreSQL DDL。テーブル接続 251 件誤り 0、ギャップ 53/57 誤り 0（4 保留）、故意の誤り 10 件中確定 0（小標本）。Kotlin/Go・動的 SQL は未対応。
 
 </details>
 

@@ -151,8 +151,8 @@ Erfasst Korrekturen und wiederholte Fehler automatisch, erlaubt keine Selbstfrei
 <summary><b>Voraussetzungen, Sprachserver & Prüfumfang</b></summary>
 
 - Basis: Git, uv, Python 3.11+. Sprachserver per `anc install <name> --yes`.
-- Unterstützt: `typescript` (Node 20+), `java`/`spring` (Java 21+), `php` (PHP 8.2+, unter Windows nur Parser), `vue`, `angular`, `python`.
-- Prüfstand: 251 Tabellen-Links (0 falsch), 53/57 Lücken gefüllt (0 falsch, 4 offen), 0/10 falsche Testzeilen bestätigt (kleine Stichprobe). Kotlin, Go, C# und dynamisches SQL noch nicht unterstützt.
+- Unterstützt: `typescript` (Node 20+), `java`/`spring` (Java 21+), `php` (PHP 8.2+, unter Windows nur Parser), `vue`, `angular`, `python`, `csharp` (.NET 10+), `luau` (Roblox / `luau-lsp` 1.71.0).
+- Prüfstand: 251 Tabellen-Links (0 falsch), 53/57 Lücken gefüllt (0 falsch, 4 offen), 0/10 falsche Testzeilen bestätigt (kleine Stichprobe). Kotlin, Go und dynamisches SQL noch nicht unterstützt.
 
 </details>
 
