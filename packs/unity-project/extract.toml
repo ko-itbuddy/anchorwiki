@@ -1,0 +1,5 @@
+[[chunkers]]
+name = "unity-csharp"
+source_kind = "unity"
+globs = ["*.cs"]
+strategy = "code_symbols"

@@ -12,7 +12,7 @@ from kagkit.adapters.route_map.syntax import Node, ParseFailed, grammar_version,
 from kagkit.adapters.route_map.syntax import field as child
 from kagkit.domain.code_facts import FileFacts, RefFact, SymbolFact
 from kagkit.domain.qualified_name import last
-from kagkit.domain.unity_yaml import UNITY_ASSET_EXTENSIONS
+from kagkit.domain.unity_project import unity_language
 from kagkit.ports.lsp import LanguageServer, Servers
 
 _TYPE_NODES = frozenset(
@@ -38,6 +38,7 @@ class _CsSite:
     caller: str
     owner: str
     receiver: str  # "" for bare, "this" for self, "new" for constructor, else identifier/type text
+    argument: str = ""
 
 
 @dataclass
@@ -95,6 +96,21 @@ def _collect_parameters(method_node: Node, target: dict[str, str]) -> None:
             target[text(n_node)] = type_name
 
 
+def _literal_argument(node: Node) -> str:
+    args = child(node, "arguments")
+    if args is None or not args.named_children:
+        return ""
+    arg = args.named_children[0]
+    value = arg.named_children[-1] if arg.named_children else arg
+    if value.type == "string_literal":
+        raw = text(value)
+        if "\\" not in raw:
+            return raw[1:-1]
+    if value.type == "verbatim_string_literal":
+        return text(value)[2:-1].replace('""', '"')
+    return ""
+
+
 def _collect_body_locals_and_sites(
     body: Node,
     caller: str,
@@ -138,9 +154,10 @@ def _collect_body_locals_and_sites(
                             receiver = "this"
                         else:
                             receiver = raw_expr.rsplit(".", 1)[-1] if "." in raw_expr else raw_expr
+                        unity_loader = receiver in ("Resources", "SceneManager")
                         sites.append(
                             _CsSite(
-                                name=text(name_node),
+                                name=text(name_node).partition("<")[0] if unity_loader else text(name_node),
                                 row=name_node.start_point.row,
                                 column=name_node.start_point.column,
                                 line=first,
@@ -148,6 +165,7 @@ def _collect_body_locals_and_sites(
                                 caller=caller,
                                 owner=owner,
                                 receiver=receiver,
+                                argument=_literal_argument(node) if unity_loader else "",
                             )
                         )
                 elif fn.type == "identifier":
@@ -249,7 +267,7 @@ class CSharpCallReader:
     """Reads C# declarations/calls and Unity `.meta`/`.unity`/`.prefab`/`.asset` links."""
 
     name = "csharp-calls"
-    version = f"1+{grammar_version('tree-sitter-c-sharp')}+{grammar_version('PyYAML')}"
+    version = f"2+{grammar_version('tree-sitter-c-sharp')}+{grammar_version('PyYAML')}"
     server = "csharp"
 
     def __init__(self, servers: Servers | None = None) -> None:
@@ -259,9 +277,7 @@ class CSharpCallReader:
         suffix = Path(rel_path).suffix.lower()
         if suffix == ".cs":
             return "csharp"
-        if suffix == ".meta" or suffix in UNITY_ASSET_EXTENSIONS:
-            return "unity"
-        return None
+        return unity_language(rel_path)
 
     def imports_below(self, files: dict[str, str], folders: tuple[str, ...]) -> list[tuple[str, int, str]]:
         return []
@@ -272,30 +288,35 @@ class CSharpCallReader:
             if Path(path).suffix.lower() != ".cs":
                 continue
             try:
-                parsed = _parse_cs_file(path, source)
+                symbols = csharp_symbols(path, source)
             except ParseFailed as exc:
                 out.append(FileFacts(path=path, error=str(exc)))
                 continue
-            out.append(FileFacts(path=path, symbols=tuple(parsed.symbols), line_count=parsed.line_count))
+            out.append(FileFacts(path=path, symbols=symbols, line_count=source.count("\n") + 1))
         return out
 
     def read(self, source: str, files: dict[str, str], beside: frozenset[str] = frozenset()) -> list[FileFacts]:
         cs_files = {p: t for p, t in sorted(files.items()) if Path(p).suffix.lower() == ".cs"}
         parsed_files, errors = _parse_all_cs(cs_files)
         class_index, cs_classes, symbol_at_line = _index_cs_files(parsed_files)
+        assets = _unity_load_targets(files)
         cs_facts = (
             with_server(
                 self._servers,
                 source,
                 "csharp",
                 cs_files,
-                lambda server: _resolve_all_cs(parsed_files, errors, beside, class_index, symbol_at_line, server),
+                lambda server: _resolve_all_cs(parsed_files, errors, beside, class_index, symbol_at_line, server, assets),
             )
             if cs_files
             else []
         )
         cs_methods = _build_unity_methods(parsed_files, cs_classes, class_index)
         return [*cs_facts, *build_unity_facts(files, cs_classes, cs_methods)]
+
+
+def csharp_symbols(path: str, source: str) -> tuple[SymbolFact, ...]:
+    return tuple(_parse_cs_file(path, source).symbols)
 
 
 def _parse_all_cs(cs_files: Mapping[str, str]) -> tuple[dict[str, _CsFile], dict[str, str]]:
@@ -392,6 +413,21 @@ def _resolve_cs_site(
     return None, False
 
 
+def _unity_load_targets(files: Mapping[str, str]) -> dict[tuple[str, str], str]:
+    candidates: dict[tuple[str, str], list[str]] = {}
+    for path in files:
+        if not unity_language(path) or path.lower().endswith(".meta"):
+            continue
+        name = Path(path).stem
+        if path.lower().endswith(".unity"):
+            for address in {name, path.rsplit(".", 1)[0]}:
+                candidates.setdefault(("SceneManager", address.casefold()), []).append(path)
+        if "/Resources/" in f"/{path}":
+            address = f"/{path}".rsplit("/Resources/", 1)[1].rsplit(".", 1)[0]
+            candidates.setdefault(("Resources", address.casefold()), []).append(path)
+    return {key: paths[0] for key, paths in candidates.items() if len(paths) == 1}
+
+
 def _resolve_all_cs(
     parsed_files: Mapping[str, _CsFile],
     errors: Mapping[str, str],
@@ -399,6 +435,7 @@ def _resolve_all_cs(
     class_index: Mapping[str, list[tuple[str, str]]],
     symbol_at_line: Mapping[tuple[str, int], tuple[str, str]],
     server: LanguageServer | None,
+    assets: Mapping[tuple[str, str], str],
 ) -> list[FileFacts]:
     out = [FileFacts(path=path, error=err) for path, err in sorted(errors.items())]
     for path, pf in sorted(parsed_files.items()):
@@ -420,6 +457,11 @@ def _resolve_all_cs(
         outside_server = 0
         receiver_lines: list[int] = []
         for site in pf.sites:
+            asset = assets.get((site.receiver, site.argument.casefold()))
+            if asset and (site.receiver, site.name) in {("Resources", "Load"), ("SceneManager", "LoadScene")}:
+                refs.append(RefFact("imports", "", (asset, ""), site.line, site.line_end, name=asset))
+                receiver_lines.append(site.line)
+                continue
             target, by_server = _resolve_cs_site(path, pf, site, parsed_files, class_index, symbol_at_line, server)
             if target is not None:
                 refs.append(RefFact("calls", site.caller, target, site.line, site.line_end, name=site.name))

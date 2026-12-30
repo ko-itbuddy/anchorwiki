@@ -1,0 +1,5 @@
+[kinds.unity]
+adapter = "code"
+node_types = ["module", "function", "class", "route", "queue", "schedule", "binding", "gap"]
+locator_schema = { path = "text", line = "int", line_end = "int", symbol = "text?" }
+settings = { allow_extensions = [".cs", ".meta", ".unity", ".prefab", ".mat", ".controller", ".playable", ".anim", ".asset", ".json", ".asmdef", ".asmref", ".shader", ".shadergraph", ".hlsl", ".cginc", ".compute", ".inputactions", ".uss", ".uxml", ".fbx", ".obj", ".blend", ".wav", ".ogg", ".mp3", ".png", ".jpg", ".tga"] }

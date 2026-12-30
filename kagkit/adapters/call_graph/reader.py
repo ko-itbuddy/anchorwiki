@@ -37,6 +37,7 @@ from kagkit.adapters.lsp.pool import ServerSession
 from kagkit.adapters.route_map import ts_calls
 from kagkit.adapters.route_map.backend import with_server
 from kagkit.adapters.route_map.react import FUNCTIONS, is_context, names_around, within
+from kagkit.adapters.route_map.server_templates import ServerTemplateCallReader
 from kagkit.adapters.route_map.syntax import Node, ParseFailed, grammar_version, line, parse, point, recover_ts, required, text
 from kagkit.adapters.route_map.syntax import field as child
 from kagkit.domain.code_facts import USES_COMPONENT, FileFacts, RefFact, SymbolFact
@@ -1056,4 +1057,5 @@ class LuauCallReader:
 
 READERS = (
     JavaCallReader, TsFunctionCallReader, AngularTemplateReader, PhpCallReader, PythonCallReader, CSharpCallReader, LuauCallReader,
+    ServerTemplateCallReader,
 )
