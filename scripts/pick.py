@@ -13,6 +13,7 @@ import json
 import sys
 import unicodedata
 from pathlib import Path
+from typing import cast
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -23,14 +24,16 @@ from scripts._python import stop_if_too_old  # noqa: E402
 stop_if_too_old("pick", packages=True)
 
 from kagkit.adapters.cache.passing_folder import passing_folder  # noqa: E402
+from kagkit.adapters.program import as_commands_for  # noqa: E402
 from kagkit.application.part_files_uc import remove_old_parts, remove_parts, write_parts  # noqa: E402
-from kagkit.application.places_uc import Dropped, read_whole  # noqa: E402
+from kagkit.application.places_uc import Dropped, read_whole, shown_file  # noqa: E402
 from kagkit.application.view_uc import CheckedView, open_view, refresh_stamp  # noqa: E402
 from kagkit.domain.code_to_read import ASK, candidates, shorter  # noqa: E402
 from kagkit.domain.freshness import sync_mode_of  # noqa: E402
 from kagkit.domain.redaction import mask_output, mask_values  # noqa: E402
 from kagkit.domain.shell_words import in_powershell, quoted  # noqa: E402
 from kagkit.domain.told import one_line  # noqa: E402
+from kagkit.ports.protocols import AsksInSql  # noqa: E402
 from scripts._wiring import (  # noqa: E402
     KBContext,
     add_kb_option,
@@ -92,12 +95,14 @@ def _selected(view: CheckedView, ctx: KBContext, sqls: list[str]) -> tuple[list[
     at: dict[str, File] = {}
     for one in rows.table("evidence"):
         key = str(one["row_key"])
-        if key.startswith("node:") and one["source"] in code and (path := json.loads(one["locator_json"]).get("path")):
+        raw_loc = one.get("locator_json") or "{}"
+        loc = raw_loc if isinstance(raw_loc, dict) else json.loads(raw_loc)
+        if key.startswith("node:") and one["source"] in code and (path := loc.get("path")):
             at.setdefault(key.removeprefix("node:"), (str(one["source"]), str(path)))
     lists: list[list[File]] = []
     found: dict[File, list[dict]] = {}
     for sql in sqls:
-        ids = [i for i in dict.fromkeys(store.select_ids(sql, min(_SELECTED, ctx.pack.max_rows))) if i in at and i in nodes and f"node:{i}" not in view.refuted]
+        ids = [i for i in dict.fromkeys(cast(AsksInSql, store).select_ids(sql, min(_SELECTED, ctx.pack.max_rows))) if i in at and i in nodes and f"node:{i}" not in view.refuted]
         lists.append(list(dict.fromkeys(at[i] for i in ids)))
         for i in ids:
             named = found.setdefault(at[i], [])
@@ -117,12 +122,13 @@ def _packets(ctx: KBContext, question: str, files: list[File], found: dict[File,
         if isinstance(read, Dropped):
             print(f"left out: {one_line(read.place)}: {one_line(read.why)}")
             continue
-        names.append(f"{source}:{path}")
+        shown = mask_output(shown_file(source, path, ctx.cfg.personal.patterns))
+        names.append(shown)
         rows = found[(source, path)]
         keep = {label.strip().split(".")[-1] for row in rows for label in str(row.get("label") or "").split(",")}
         said = [f"- {one_line(str(row.get('label') or ''))} | {one_line(str(row.get('summary') or ''))}" for row in rows[:_ROWS]]
         body = [f"| {line}" for line in shorter(read, keep).split("\n")]
-        text = mask_output("\n".join([f"=== {len(names)} {source}:{path}", *said, *body]))
+        text = mask_output("\n".join([f"=== {len(names)} {shown}", *said, *body]))
         length = len(text.encode("utf-8", "surrogateescape"))
         if texts[-1] and size + length > _PART:
             texts.append([])
@@ -191,7 +197,8 @@ def main(argv: list[str] | None = None) -> int:
     print(f"{len(names)} candidate file(s) in {len(paths)} part(s). Give each part to a kb-part-reader of its own:")
     for path in paths:
         print(f"  {path}")
-    print(f"Then: uv run scripts/pick.py --kb <dir> --of {quoted(reading)} --marks '<what each reader answered>'{in_powershell(reading)}")
+    kb_arg = str(ctx.kb_dir)
+    print(as_commands_for(ROOT, f"Then: uv run scripts/pick.py --kb {quoted(kb_arg)} --of {quoted(reading)} --marks '<what each reader answered>'{in_powershell(kb_arg, reading)}"))
     return 0
 
 

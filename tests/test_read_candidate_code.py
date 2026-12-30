@@ -85,6 +85,9 @@ class TestPick(unittest.TestCase):
 
     def test_the_code_goes_to_files_and_the_marks_name_the_answer(self) -> None:
         said = self.pick("--sql", str(self.one), "--sql", str(self.two), "Where is the lamp switched?")
+        then = next(line for line in said.splitlines() if line.startswith("Then: "))
+        self.assertIn("--kb ", then)
+        self.assertNotIn("<dir>", then)
         of = re.search(r"--of (\S+)", said)[1]  # type: ignore[index]
         paths = [line.strip() for line in said.splitlines() if line.strip().endswith(".txt")]
         text = "".join(Path(path).read_text(encoding="utf-8") for path in paths)
