@@ -1,3 +1,5 @@
+"""Parity between the optional Rust accelerator and the pure-Python domain fallback."""
+
 from __future__ import annotations
 
 import random
@@ -5,6 +7,7 @@ import re
 import unittest
 from unittest import mock
 
+import tests  # noqa: F401 - settings of its own
 from kagkit.adapters.codec.sqldump6 import parse_values
 from kagkit.domain import _rust_accel as accel
 from kagkit.domain.derived import split_identifier, tokenize_text

@@ -4,16 +4,15 @@ from __future__ import annotations
 
 import io
 import os
-import stat
 import tokenize
 from collections import defaultdict
 from collections.abc import Iterable
-from contextlib import ExitStack
 from pathlib import Path
 
 from kagkit.adapters.route_map.syntax import MissingParsers, ParseFailed, parse
 from kagkit.adapters.system.kind import system_name
 from kagkit.adapters.system.owner import belongs_to_me, files_have_owners
+from kagkit.adapters.system.pinned_file import open_pinned_file
 from kagkit.adapters.vcs.trust import settings_dir
 from kagkit.domain._rust_accel import sha256_text
 from kagkit.domain.redaction import Refusal
@@ -31,12 +30,6 @@ def _store_parts(kb_dir: str | Path) -> tuple[Path, tuple[str, str, str]]:
     return _settings_path(), ("line-acceptances", folder, STORE_NAME)
 
 
-def _check_type(found: os.stat_result, directory: bool) -> None:
-    expected = stat.S_ISDIR if directory else stat.S_ISREG
-    if not expected(found.st_mode) or getattr(found, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
-        raise OSError("unsafe comment acceptance path")
-
-
 def _settings_path() -> Path:
     path = settings_dir().absolute()
     if path.anchor == "/" and path.parts[1:2] in {("var",), ("tmp",), ("etc",)} and system_name() == "Darwin":
@@ -52,124 +45,11 @@ def _check_owner(found: os.stat_result) -> None:
         raise OSError("unsafe comment acceptance ownership or permissions")
 
 
-def _checked_directory(path: Path, *, create: bool) -> os.stat_result:
-    try:
-        found = path.lstat()
-    except FileNotFoundError:
-        if not create:
-            raise
-        try:
-            path.mkdir(mode=0o700)
-        except FileExistsError:
-            pass
-        found = path.lstat()
-    _check_type(found, directory=True)
-    return found
-
-
-def _check_realpath(path: Path) -> None:
-    if Path(os.path.realpath(path)) != Path(os.path.abspath(path)):
-        raise OSError("unsafe comment acceptance path")
-
-
-def _open_store_at(anchor: Path, folders: tuple[str, ...], name: str, flags: int, *, append: bool) -> int:
-    directory_flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
-    with ExitStack() as stack:
-        parent = os.open(anchor, directory_flags)
-        stack.callback(os.close, parent)
-        for part in folders:
-            try:
-                child = os.open(part, directory_flags, dir_fd=parent)
-            except FileNotFoundError:
-                if not append:
-                    raise
-                try:
-                    os.mkdir(part, mode=0o700, dir_fd=parent)
-                except FileExistsError:
-                    pass
-                child = os.open(part, directory_flags, dir_fd=parent)
-            parent = child
-            stack.callback(os.close, parent)
-        _check_owner(os.fstat(parent))
-        return os.open(name, flags, 0o600, dir_fd=parent)
-
-
-def _identity(info: os.stat_result) -> tuple[int, int]:
-    return info.st_dev, info.st_ino
-
-
-def _open_path_file(path: Path, flags: int, *, append: bool) -> tuple[int, os.stat_result | None]:
-    try:
-        before = path.lstat()
-    except FileNotFoundError:
-        if not append:
-            raise
-        _check_realpath(path)
-        try:
-            return os.open(path, flags | os.O_EXCL, 0o600), None
-        except FileExistsError:
-            before = path.lstat()
-    _check_type(before, directory=False)
-    _check_realpath(path)
-    return os.open(path, flags & ~os.O_CREAT, 0o600), before
-
-
-def _open_store_by_path(anchor: Path, folders: tuple[str, ...], name: str, flags: int, *, append: bool) -> int:
-    parent = anchor
-    info = _checked_directory(parent, create=False)
-    directories = [(parent, _identity(info))]
-    for part in folders:
-        parent /= part
-        info = _checked_directory(parent, create=append)
-        directories.append((parent, _identity(info)))
-    _check_owner(info)
-    path = parent / name
-    fd, before = _open_path_file(path, flags, append=append)
-    created = before is None
-    after = None
-    try:
-        after = os.fstat(fd)
-        for directory, original in directories:
-            current = directory.lstat()
-            _check_type(current, directory=True)
-            if _identity(current) != original:
-                raise OSError("comment acceptance path changed while opening it")
-        _check_realpath(path)
-        current = path.lstat()
-        _check_type(current, directory=False)
-        if _identity(current) != _identity(after) or (before is not None and _identity(before) != _identity(after)):
-            raise OSError("comment acceptance path changed while opening it")
-    except OSError:
-        os.close(fd)
-        if created and after is not None:
-            try:
-                if _identity(path.lstat()) == _identity(after):
-                    path.unlink()
-            except OSError:
-                pass
-        raise
-    return fd
-
-
 def _open_store(kb_dir: str | Path, *, append: bool = False) -> int:
     root, (acceptances, folder, name) = _store_parts(kb_dir)
     anchor = Path(root.anchor)
     folders = (*root.parts[1:], acceptances, folder)
-    no_follow = getattr(os, "O_NOFOLLOW", 0)
-    flags = os.O_WRONLY | os.O_APPEND | os.O_CREAT if append else os.O_RDONLY
-    flags |= no_follow | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0)
-    if no_follow and getattr(os, "O_DIRECTORY", 0) and os.open in os.supports_dir_fd and os.mkdir in os.supports_dir_fd:
-        fd = _open_store_at(anchor, folders, name, flags, append=append)
-    else:
-        fd = _open_store_by_path(anchor, folders, name, flags, append=append)
-    try:
-        info = os.fstat(fd)
-        _check_type(info, directory=False)
-        _check_owner(info)
-    except OSError:
-        os.close(fd)
-        raise
-    return fd
+    return open_pinned_file(anchor, folders, name, append=append, check_owner=_check_owner)
 
 
 def read_accepted(kb_dir: str | Path) -> frozenset[str]:

@@ -1,6 +1,10 @@
+"""Accepting a flagged comment line by hash, with console and path checks."""
+
 from __future__ import annotations
 
 import os
+import stat
+import subprocess
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
@@ -8,8 +12,11 @@ from io import StringIO
 from pathlib import Path
 from unittest import mock
 
+import tests  # noqa: F401 - settings of its own
 from kagkit.adapters.accepted_lines import STORE_NAME, advice, comment_spans, read_accepted, remember_line
 from kagkit.adapters.ai_session import NAMES
+from kagkit.adapters.system import pinned_file
+from kagkit.adapters.system.kind import windows_paths
 from kagkit.adapters.system.owner import files_have_owners
 from kagkit.domain.chunking import RawChunk
 from kagkit.domain.pieces import comment_line_hash, without_sensitive
@@ -82,7 +89,7 @@ class AcceptCommentLineTest(unittest.TestCase):
                     try:
                         link.symlink_to(outside, target_is_directory=bool(level))
                     except OSError as exc:
-                        if os.name == "nt" and getattr(exc, "winerror", None) == 1314:
+                        if windows_paths() and getattr(exc, "winerror", None) == 1314:
                             self.skipTest("creating symlinks needs developer mode or administrator rights")
                         raise
                     self.assertEqual(read_accepted("/wiki"), frozenset())
@@ -107,50 +114,25 @@ class AcceptCommentLineTest(unittest.TestCase):
                         remember_line("/wiki", "b" * 64)
                     self.assertEqual(store.read_bytes(), (original + "\n").encode("ascii"))
 
-    def test_fallback_creates_exclusively_and_rejects_a_changed_directory(self) -> None:
-        for changed in (False, True):
-            with self.subTest(changed=changed), tempfile.TemporaryDirectory() as folder:
-                config = Path(folder).resolve()
-                original = config / "existing.txt"
-                original.write_bytes(b"unchanged")
-                real_lstat = Path.lstat
-                real_open = os.open
-                opened = False
+    def test_creates_and_appends(self) -> None:
+        with tempfile.TemporaryDirectory() as folder, mock.patch.dict(os.environ, KAG_CONFIG_DIR=folder):
+            first, second = "a" * 64, "b" * 64
+            remember_line("/wiki", first)
+            remember_line("/wiki", second)
+            self.assertEqual(read_accepted("/wiki"), {first, second})
+            (store,) = Path(folder).rglob(STORE_NAME)
+            self.assertEqual(store.read_bytes(), f"{first}\n{second}\n".encode("ascii"))
 
-                def open_new(path, flags, mode):
-                    nonlocal opened
-                    self.assertTrue(flags & os.O_EXCL)
-                    fd = real_open(path, flags, mode)
-                    opened = True
-                    return fd
-
-                def directory_stat(path):
-                    info = real_lstat(path)
-                    if changed and opened and path.name == "line-acceptances":
-                        return mock.Mock(st_mode=info.st_mode, st_dev=info.st_dev, st_ino=info.st_ino + 1,
-                                         st_file_attributes=getattr(info, "st_file_attributes", 0))
-                    return info
-
-                digest = "a" * 64
-                with (
-                    mock.patch.dict(os.environ, KAG_CONFIG_DIR=str(config)),
-                    mock.patch.object(os, "supports_dir_fd", set()),
-                    mock.patch.object(os, "open", side_effect=open_new),
-                    mock.patch.object(Path, "lstat", directory_stat),
-                ):
-                    if changed:
-                        with self.assertRaisesRegex(OSError, "path changed"):
-                            remember_line("/wiki", digest)
-                    else:
-                        remember_line("/wiki", digest)
-                self.assertTrue(opened)
-                stores = list(config.rglob(STORE_NAME))
-                if changed:
-                    self.assertEqual(stores, [])
-                else:
-                    (store,) = stores
-                    self.assertEqual(store.read_bytes(), (digest + "\n").encode("ascii"))
-                self.assertEqual(original.read_bytes(), b"unchanged")
+    @unittest.skipIf(windows_paths(), "directory descriptors and ownership require POSIX")
+    def test_refuses_a_different_uid(self) -> None:
+        with tempfile.TemporaryDirectory() as folder, mock.patch.dict(os.environ, KAG_CONFIG_DIR=folder):
+            remember_line("/wiki", "a" * 64)
+            (store,) = Path(folder).rglob(STORE_NAME)
+            with mock.patch.object(os, "getuid", return_value=store.stat().st_uid + 1):
+                self.assertFalse(read_accepted("/wiki"))
+                with self.assertRaisesRegex(OSError, "ownership or permissions"):
+                    remember_line("/wiki", "b" * 64)
+            self.assertEqual(read_accepted("/wiki"), {"a" * 64})
 
     def test_cli_accepts_only_from_a_person_in_a_console_who_answers_yes(self) -> None:
         value = "mountain" + "240Scene"
@@ -199,3 +181,123 @@ class AcceptCommentLineTest(unittest.TestCase):
                     (store,) = config.rglob(STORE_NAME)
                     digest = comment_line_hash(self.source, self.path, 2, exact)
                     self.assertEqual(store.read_bytes(), (digest + "\n").encode("ascii"))
+
+
+@unittest.skipIf(windows_paths(), "directory-relative file operations require POSIX")
+class PosixPinnedFileTest(unittest.TestCase):
+    def test_refuses_before_making_directories_without_required_support(self) -> None:
+        capabilities = os.supports_dir_fd
+        for missing, value in (
+            ("supports_dir_fd", set()),
+            ("supports_dir_fd", capabilities - {os.unlink}),
+            ("O_DIRECTORY", 0),
+            ("O_NOFOLLOW", 0),
+        ):
+            with self.subTest(missing=missing, value=value), tempfile.TemporaryDirectory() as folder:
+                root = Path(folder).resolve()
+                with mock.patch.object(os, missing, value):
+                    with self.assertRaisesRegex(OSError, "directory-bound open is required"):
+                        pinned_file.open_pinned_file(Path(root.anchor), (*root.parts[1:], "new"), "file", append=True)
+                self.assertEqual(list(root.iterdir()), [])
+
+    def test_exclusive_creation_and_directory_relative_rollback(self) -> None:
+        actual_open, actual_unlink = os.open, os.unlink
+
+        def reject_file(info):
+            if stat.S_ISREG(info.st_mode):
+                raise OSError("file validation failed")
+
+        for existing, cleanup_fails in ((False, False), (True, False), (False, True)):
+            with self.subTest(existing=existing, cleanup_fails=cleanup_fails), tempfile.TemporaryDirectory() as folder:
+                parent = Path(folder).resolve()
+                file = parent / "file"
+                if existing:
+                    file.write_bytes(b"original")
+
+                def unlink(name, *, dir_fd):
+                    self.assertEqual(name, file.name)
+                    self.assertEqual(os.fstat(dir_fd), parent.stat())
+                    if cleanup_fails:
+                        raise OSError("rollback failed")
+                    actual_unlink(name, dir_fd=dir_fd)
+
+                with (
+                    mock.patch.object(os, "open", wraps=actual_open) as opened,
+                    mock.patch.object(os, "unlink", side_effect=unlink) as rolled_back,
+                    mock.patch.object(Path, "unlink", side_effect=AssertionError("pathname unlink")),
+                ):
+                    supported = (os.supports_dir_fd - {actual_open, actual_unlink}) | {opened, rolled_back}
+                    expected = "rollback failed" if cleanup_fails else "file validation failed"
+                    with mock.patch.object(os, "supports_dir_fd", supported), self.assertRaisesRegex(OSError, expected) as raised:
+                        pinned_file.open_pinned_file(
+                            Path(parent.anchor), parent.parts[1:], file.name, append=True, check_owner=reject_file,
+                        )
+                    file_calls = [call for call in opened.call_args_list if call.args[0] == file.name]
+                    self.assertEqual(len(file_calls), 2 if existing else 1)
+                    self.assertTrue(file_calls[0].args[1] & os.O_EXCL)
+                    self.assertTrue(file_calls[0].args[1] & os.O_CREAT)
+                    if existing:
+                        self.assertFalse(file_calls[1].args[1] & os.O_CREAT)
+                        rolled_back.assert_not_called()
+                    else:
+                        rolled_back.assert_called_once_with(file.name, dir_fd=file_calls[0].kwargs["dir_fd"])
+                    if cleanup_fails:
+                        self.assertEqual(str(raised.exception.__context__), "file validation failed")
+                self.assertEqual(file.exists(), existing or cleanup_fails)
+                if existing:
+                    self.assertEqual(file.read_bytes(), b"original")
+
+
+@unittest.skipUnless(windows_paths(), "requires Windows directory handles and NTFS junctions")
+class WindowsPinnedFileTest(unittest.TestCase):
+    def test_refuses_junction_in_ancestors_and_in_parent(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder).resolve()
+            outside = root / "outside"
+            outside.mkdir()
+            subprocess.run(
+                ["cmd.exe", "/d", "/c", "mklink", "/J", "junction", outside.name],
+                cwd=root, check=True, capture_output=True,
+            )
+            for parts in (("junction",), ("junction", "parent")):
+                with self.subTest(parts=parts), self.assertRaises(OSError):
+                    pinned_file.open_pinned_file(Path(root.anchor), (*root.parts[1:], *parts), "file", append=True)
+            self.assertEqual(list(outside.iterdir()), [])
+
+    def test_parent_cannot_be_renamed_during_file_open(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder).resolve()
+            parent, moved = root / "parent", root / "moved"
+            parent.mkdir()
+            open_file = pinned_file._open_windows_file
+
+            def check_pin(path, *, append):
+                with self.assertRaises(OSError):
+                    parent.rename(moved)
+                return open_file(path, append=append)
+
+            with mock.patch.object(pinned_file, "_open_windows_file", side_effect=check_pin) as opened:
+                fd = pinned_file.open_pinned_file(Path(parent.anchor), parent.parts[1:], "file", append=True)
+                os.close(fd)
+                opened.assert_called_once_with(parent / "file", append=True)
+            parent.rename(moved)
+            self.assertTrue((moved / "file").is_file())
+
+    def test_failed_file_validation_rolls_back_only_new_file(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            parent = Path(folder).resolve()
+            existing = parent / "existing"
+            existing.write_bytes(b"original")
+            windows_path = pinned_file._windows_path
+
+            def fail_file(handle, *, directory):
+                if not directory:
+                    raise OSError("file validation failed")
+                return windows_path(handle, directory=directory)
+
+            with mock.patch.object(pinned_file, "_windows_path", side_effect=fail_file):
+                for name in ("new", existing.name):
+                    with self.subTest(name=name), self.assertRaisesRegex(OSError, "file validation failed"):
+                        pinned_file.open_pinned_file(Path(parent.anchor), parent.parts[1:], name, append=True)
+            self.assertFalse((parent / "new").exists())
+            self.assertEqual(existing.read_bytes(), b"original")

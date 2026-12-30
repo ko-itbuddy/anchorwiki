@@ -1,3 +1,5 @@
+"""Shell grammar parsing in the hooks that guard terminal commands."""
+
 from __future__ import annotations
 
 import ast
