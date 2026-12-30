@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+from collections.abc import Collection, Iterable
 from dataclasses import dataclass
 
 LUA_ENDINGS = (".lua", ".luau")
 ROBLOX_KINDS = frozenset({"roblox", "roblox-project"})
-_VENDOR_FOLDERS = frozenset({"packages", "serverpackages", "devpackages", "_index"})
+_VENDOR_FOLDERS = frozenset({"serverpackages", "devpackages", "_index", "wallypackages"})
+_WALLY_ROOTS = frozenset({"packages", "serverpackages", "devpackages"})
 XML_ENDINGS = (".rbxlx", ".rbxmx")
 BINARY_ENDINGS = (".rbxl", ".rbxm")
 MEDIA_ENDINGS = (".fbx", ".obj", ".png", ".ogg", ".mp3")
@@ -85,8 +87,26 @@ def project_marker(path: str) -> bool:
     return lower.endswith((".project.json", ".luau", *XML_ENDINGS, *BINARY_ENDINGS)) or lower.rsplit("/", 1)[-1] == "wally.toml"
 
 
-def vendor_path(path: str) -> bool:
+def wally_roots(paths: Iterable[str]) -> frozenset[str]:
+    """Use the spelling of each indexed folder so Packages and packages can coexist."""
+    roots = set()
+    for path in paths:
+        folders = path.split("/")[:-1]
+        for index in range(1, len(folders)):
+            if folders[index].lower() == "_index" and folders[index - 1].lower() in _WALLY_ROOTS:
+                roots.add("/".join(folders[:index]))
+    return frozenset(roots)
+
+
+def vendor_path(path: str, indexed: Collection[str] = ()) -> bool:
+    parent, _, name = path.rpartition("/")
+    if parent in indexed and name.lower().endswith(LUA_ENDINGS):
+        return True
     return not _VENDOR_FOLDERS.isdisjoint(path.lower().split("/")[:-1])
+
+
+def vendor_script(path: str, indexed: Collection[str] = ()) -> bool:
+    return path.lower().endswith(LUA_ENDINGS) and vendor_path(path, indexed)
 
 
 def script_class(path: str) -> str:

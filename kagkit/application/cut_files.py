@@ -38,6 +38,7 @@ from kagkit.domain.personal_data import Settings, document_of, find_personal, pe
 from kagkit.domain.pieces import Piece, cut_elsewhere, new_personal_data, rule_of, types_no_rule_takes, without_sensitive
 from kagkit.domain.read_from import with_branch
 from kagkit.domain.redaction import Refusal, find_values, is_code_path
+from kagkit.domain.roblox_project import wally_roots
 from kagkit.domain.stand_in import IN_THE_CLOUD, LFS_POINTER, annex_pointer_message, in_the_cloud, is_annex_pointer, is_lfs_pointer, is_pointer
 from kagkit.ports.protocols import CodeEvidence, EvidenceAdapter, VersionControl, WorkspaceFS, of_code
 
@@ -451,8 +452,12 @@ def cut_files(
         return
     for folder in vcs.closed_folders(src) if hasattr(vcs, "closed_folders") else ():
         cutting.unread[(src.name, f"{folder}/")] = FOLDER_CLOSED
-    chosen = [(file, rule) for file in files if (rule := rule_of(file, rules))]
-    not_here = {real: IN_THE_CLOUD for file in files if (real := in_the_cloud(file)) and real not in files and rule_of(real, rules)}
+    indexed = wally_roots(files)
+    chosen = [(file, rule) for file in files if (rule := rule_of(file, rules, indexed=indexed))]
+    not_here = {
+        real: IN_THE_CLOUD for file in files
+        if (real := in_the_cloud(file)) and real not in files and rule_of(real, rules, indexed=indexed)
+    }
     vcs.prefetch(src, commit, [file for file, rule in chosen if cache is None or not _cacheable(rule.strategy)])
     at = SourceAt(src, kind, vcs, commit, adapters)
     closed: list[str] = []

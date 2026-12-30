@@ -12,7 +12,7 @@ from kagkit.adapters.route_map.source_tree import MAX_CODE_BYTES, has_project_ma
 from kagkit.adapters.vcs.git_vcs import GitVersionControl
 from kagkit.domain.key_files import named
 from kagkit.domain.model import Source
-from kagkit.domain.roblox_project import ROBLOX_KINDS, annex_pointer, project_file
+from kagkit.domain.roblox_project import ROBLOX_KINDS, annex_pointer, project_file, wally_roots
 from kagkit.domain.route_map import Unread
 from kagkit.domain.table_named import runs
 from kagkit.ports.route_map import SourceFiles, Wants
@@ -49,9 +49,10 @@ class CommitSourceTree:
         loaded = SourceFiles()
         wanted: dict[str, str] = {}
         paths = set(self.vcs.list_files(src, sha))
-        roblox = src.kind in ROBLOX_KINDS or has_project_marker(paths)
+        indexed = wally_roots(paths)
+        roblox = src.kind in ROBLOX_KINDS or has_project_marker(paths, indexed)
         for name in sorted(paths):
-            language, reason = skip_reason(name, readers, roblox=roblox)
+            language, reason = skip_reason(name, readers, roblox=roblox, indexed=indexed)
             if reason:
                 loaded.unread.append(Unread(repo, name, reason))
             else:

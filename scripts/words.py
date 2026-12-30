@@ -30,6 +30,7 @@ import argparse
 import csv
 import io
 import json
+import os
 import sys
 from collections.abc import Sequence
 from dataclasses import asdict, dataclass
@@ -159,10 +160,18 @@ def main(argv: list[str] | None = None) -> int:
     return 0 if done.ok else 1
 
 
+def _inside_kb(output: Path, kb_dir: Path) -> bool:
+    for path in (output.parent.resolve(), output.resolve()):
+        if path.is_relative_to(kb_dir):
+            return True
+        if any(cur.is_dir() and os.path.samefile(cur, kb_dir) for cur in (path, *path.parents)):
+            return True
+    return False
+
+
 def _export(ctx: KBContext, args: argparse.Namespace) -> int:
     output = Path(args.out) if args.out else None
-    if output is not None and (output.parent.resolve().is_relative_to(ctx.kb_dir)
-                               or output.resolve().is_relative_to(ctx.kb_dir)):
+    if output is not None and _inside_kb(output, ctx.kb_dir):
         raise ValueError("--out must be outside the KB")
     with ctx.codec.look(str(ctx.dump_dir)) as unit:
         records = export_words(unit.everything(), None if args.status == "all" else args.status)
