@@ -159,6 +159,8 @@ anc query --kb ../team-wiki/kb --quick "환불"
 anc query --kb ../team-wiki/kb --category code,decision --exclude-category log "환불"
 ```
 
+- **Reading candidate files (`anc pick`):** when you ask where every part of a job lives and want the candidate list checked, the `ask` skill gathers up to 35 candidate files from two read-only `SELECT` queries, runs `anc pick` to hand shortened code to readers, and lists the files that perform part of the job. The list is marked `[heuristic]` as an unreviewed AI reading and writes nothing to the wiki.
+
 ## Things to know
 
 - **A question with no answer still returns content close to it.** If you ask the shop example about a "coupon expiry policy" (`"쿠폰 유효기간 정책"`), which it does not have, you get several pieces of evidence about coupons and refunds. Check whether the answer is really in the original excerpts, and if they are hard to read, ask a developer.
