@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Collection, Mapping
+from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from typing import Any
 
@@ -13,10 +13,11 @@ from kagkit.application.keep_anchors import keep_stored_anchors
 from kagkit.application.snapshot_uc import folders_away
 from kagkit.application.sources import chosen_sources, own_sources, resolve_source, source_place
 from kagkit.domain.checks import reviewed_chunk_ids as _reviewed_chunk_ids
+from kagkit.domain.chunking import RawChunk, says_something
 from kagkit.domain.model import Rows
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.personal_data import Settings, document_of
-from kagkit.domain.pieces import Piece, links_now, not_replaced, number_repeats, of_unread, same_cut, texts_gone
+from kagkit.domain.pieces import CommentSpans, Piece, links_now, not_replaced, number_repeats, of_unread, same_cut, texts_gone, without_sensitive
 from kagkit.domain.redaction import Refusal
 from kagkit.domain.source_state import is_read
 from kagkit.ports.protocols import DumpCodec, EvidenceAdapter, VersionControl, WorkspaceFS
@@ -55,12 +56,29 @@ def cut_mark(rows: Rows, name: str, state: str) -> str:
     return hashlib.sha256(json.dumps(parts, sort_keys=True).encode("utf-8")).hexdigest()
 
 
+@dataclass
+class _AcceptedCutting(Cutting):
+    accepted_lines: Collection[str] = ()
+    comment_spans: CommentSpans | None = None
+
+    def safe(self, source: str, file: str, text: str, chunks: Iterable[RawChunk]) -> list[RawChunk]:
+        kept, refused = without_sensitive(
+            source, file, text, (c for c in chunks if says_something(c.text)),
+            accepted_lines=self.accepted_lines, comment_spans=self.comment_spans,
+        )
+        self.refused += [entry for entry in refused if entry not in self.refused]
+        if refused:
+            self.refused_sources.add(source)
+        return kept
+
+
 def _cut(
     fs: WorkspaceFS, pack: Pack, vcs_by_kind: dict[str, VersionControl], evidence_adapters: dict[str, EvidenceAdapter],
     sources: list[dict[str, Any]], stored: StoredPieces, kb_dir: str,
+    accepted_lines: Collection[str], comment_spans: CommentSpans | None,
 ) -> tuple[Cutting, set[str]]:
     """(what the originals of these sources give, the sources that give text; code in most languages gives rows and no pieces)."""
-    cutting, of_text = Cutting(), set()
+    cutting, of_text = _AcceptedCutting(accepted_lines=accepted_lines, comment_spans=comment_spans), set()
     for raw in sources:
         src = resolve_source(raw, kb_dir, fs)
         kind = pack.adapter_of(src.kind)
@@ -138,6 +156,8 @@ def chunk_rows(
     settled: Collection[str] = (),
     as_empty: Collection[str] = (),
     document_cache: PieceCache | None = None,
+    accepted_lines: Collection[str] = (),
+    comment_spans: CommentSpans | None = None,
 ) -> tuple[Rows, IngestOutcome]:
     """Chunk sources in memory. `only_if_changed` leaves rows alone unless the text moved.
 
@@ -168,7 +188,7 @@ def chunk_rows(
     away = {name: sum(c["source"] == name for c in stored) for name in nothing_there if name not in emptied}
     there = [s for s in sources if s["name"] not in nothing_there]
     known = StoredPieces(rows, fs.read_kb_config(kb_dir).personal if has_config else Settings(), settled, document_cache)
-    cutting, of_text = _cut(fs, pack, vcs_by_kind, evidence_adapters, there, known, kb_dir)
+    cutting, of_text = _cut(fs, pack, vcs_by_kind, evidence_adapters, there, known, kb_dir, accepted_lines, comment_spans)
     refused, unread, personal = tuple(cutting.refused), cutting.unread, cutting.personal
     if cutting.errors:
         return rows, IngestOutcome(ok=False, chunks_written=0, errors=cutting.errors, refused=refused, personal=personal)
@@ -222,6 +242,8 @@ def ingest_sources(
     go_on: bool = False,
     settled: Collection[str] = (),
     as_empty: Collection[str] = (),
+    accepted_lines: Collection[str] = (),
+    comment_spans: CommentSpans | None = None,
 ) -> IngestOutcome:
     """The originals are read before the unit of work opens; again inside it when somebody wrote to the KB meanwhile."""
 
@@ -240,6 +262,8 @@ def ingest_sources(
             settled=settled,
             as_empty=as_empty,
             document_cache=getattr(codec, "document_cache", None),
+            accepted_lines=accepted_lines,
+            comment_spans=comment_spans,
         )
         if not (outcome.ok and (outcome.chunks_written or outcome.refused or go_on or (outcome.personal and not only_if_changed))):
             return None, outcome

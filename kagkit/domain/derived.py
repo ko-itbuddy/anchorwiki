@@ -9,6 +9,7 @@ from collections import Counter
 from collections.abc import Mapping
 from typing import Any
 
+from kagkit.domain._rust_accel import identifier_parts, text_tokens
 from kagkit.domain.documents import DOCUMENT
 from kagkit.domain.alignment import OWN_WORDS
 from kagkit.domain.model import Rows
@@ -22,6 +23,8 @@ _CAMEL_RE = re.compile(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])")
 
 def split_identifier(name: str) -> list[str]:
     """Split camelCase / snake_case / dotted / hyphenated identifier into lowercase tokens."""
+    if (native := identifier_parts(name)) is not None:
+        return [part.lower() for part in native if len(part) >= 2]
     pieces: list[str] = []
     for chunk in re.split(r"[_\-./:\s]+", name):
         if not chunk:
@@ -41,6 +44,8 @@ def words_for_groups(row: Mapping[str, Any]) -> set[str]:
 
 def tokenize_text(text: str) -> list[str]:
     """Tokenize free text into lowercase unicode words (preserving Korean syllables)."""
+    if (native := text_tokens(text)) is not None:
+        return native
     tokens: list[str] = []
     for m in _WORD_RE.finditer(text):
         word = m.group(0)

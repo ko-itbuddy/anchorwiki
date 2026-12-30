@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+import re
 import sys
 import unittest
 from pathlib import Path
@@ -73,7 +74,8 @@ def _statements(source: str) -> list[str]:
         text = "".join(str(part.value) if isinstance(part, ast.Constant) else "{}" for part in parts if not isinstance(part, ast.Constant) or isinstance(part.value, str))
         for line in text.splitlines():
             first, second = (*line.split(maxsplit=2), "", "")[:2]
-            if first in STATEMENTS and second and (STATEMENTS[first] is None or second in STATEMENTS[first]):
+            followers = STATEMENTS.get(first)
+            if first in STATEMENTS and second and (followers is None or second in followers):
                 found.append(" ".join(text.split()))
                 break
     return found
@@ -83,9 +85,12 @@ def _long_functions() -> dict[str, int]:
     found: dict[str, int] = {}
     for path in sorted([*(ROOT / "kagkit").rglob("*.py"), *(ROOT / "scripts").rglob("*.py")]):
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
-            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.end_lineno - node.lineno + 1 > LONG:
+            if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) or node.end_lineno is None:
+                continue
+            length = node.end_lineno - node.lineno + 1
+            if length > LONG:
                 name = f"{path.relative_to(ROOT).as_posix()}:{node.name}"
-                found[name] = max(found.get(name, 0), node.end_lineno - node.lineno + 1)
+                found[name] = max(found.get(name, 0), length)
     return found
 
 
@@ -111,6 +116,14 @@ def _row_by_row(source: str) -> list[str]:
 
 
 class TestLayers(unittest.TestCase):
+    def test_native_sources_have_no_io(self) -> None:
+        sources = sorted((ROOT / "rust" / "kagkit_rs" / "src").rglob("*.rs"))
+        self.assertTrue(sources)
+        forbidden = re.compile(r"\b(?:fs|net|process|env)\b")
+        for source in sources:
+            with self.subTest(source=source.name):
+                self.assertIsNone(forbidden.search(source.read_text(encoding="utf-8")))
+
     def test_repo_layers_have_no_violations(self) -> None:
         fs = LocalFS(ROOT)
         sources = fs.load_layer_sources()

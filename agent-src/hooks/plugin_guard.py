@@ -26,11 +26,22 @@ import re
 import sys
 import time
 from collections.abc import Iterator, Sequence
+from functools import lru_cache
+from importlib import import_module
 from itertools import dropwhile, islice, product, takewhile
 from pathlib import Path
 from typing import Any
 
 import bounds  # beside this file
+
+
+@lru_cache(maxsize=1)
+def _native_shell() -> Any:
+    try:
+        extension = import_module("kagkit_rs")
+    except ImportError:
+        return None
+    return getattr(extension, "bash_commands", None)
 
 REFUSE_KEY_FILES = True  # the owner has not decided yet whether the plugin does this in folders that are not ours
 
@@ -51,6 +62,11 @@ _PATH_KEYS = (
     "dir_path", "paths", "Paths", "files",
 )
 _LISTS = frozenset({"knowledge-bases.toml", "trusted-folders.txt", "search-folders.txt", "defaults.toml", "push-check.txt", "work-log.toml", "auto-pull.toml", "auto-commit.toml", "auto-repair.toml", "waiting-for-trust.txt", "lesson-places.json", "lesson-places-apart.json", "keyword-chooser.toml"})
+_ACCEPTED_LINES = "accepted-comment-lines.txt"
+_LINE_ACCEPTANCE_DIR = "line-acceptances"
+_ACCEPTED_BY_HAND = "accepted comment lines are managed by a person using anc trust in a terminal"
+_BAD_SHELL = "the shell command could not be parsed; write it with complete shell syntax"
+_UNKNOWN_SHELL = "this shell is not recognized; use sh, bash, zsh, PowerShell or cmd"
 # Of those, the names that are ours alone: such a file is refused wherever it lies, for the folder of the settings can be any folder.
 # The other two are common names: they count below a folder that is named after AnchorWiki.
 _OUR_NAMES = _LISTS - {"defaults.toml", "work-log.toml"}
@@ -147,6 +163,8 @@ def _settings_dir() -> Path:
 def _by_hand(path: str, cwd: str, whole: bool = False) -> str | None:
     """Why this file is not changed by hand. `whole`: a folder goes with all that is in it."""
     for place in _both_ways(path, cwd):
+        if place.name.lower() == _ACCEPTED_LINES:
+            return _ACCEPTED_BY_HAND
         parts = place.parts  # `relative_to` of Python 3.12 looks at all folders for each folder
         for at in range(len(parts) - 1, 0, -1):
             below = len(parts) - at
@@ -162,6 +180,8 @@ def _by_hand(path: str, cwd: str, whole: bool = False) -> str | None:
         if name in _OUR_NAMES or name in _LISTS and any("anchorwiki" in part.lower() for part in place.parts[-3:-1]):
             return _CHOSEN.format(place)
         for own in _both_ways(str(_settings_dir()), cwd):
+            if own / _LINE_ACCEPTANCE_DIR in (place, *place.parents):
+                return _ACCEPTED_BY_HAND
             if place.parent == own and name in _LISTS or whole and place == own:
                 return _CHOSEN.format(place)
     return None
@@ -183,10 +203,11 @@ def _holds_keys(name: str) -> bool:
 
 def _keys(path: str, cwd: str) -> str | None:
     """The one place that says whether a file of keys and passwords may be read. Only a file that is there is opened."""
-    if REFUSE_KEY_FILES:
-        for place in _both_ways(path, cwd):
-            if _holds_keys(place.name) and place.is_file():
-                return _KEYS.format(place)
+    for place in _both_ways(path, cwd):
+        if place.name.lower() == _ACCEPTED_LINES:
+            return _ACCEPTED_BY_HAND
+        if REFUSE_KEY_FILES and _holds_keys(place.name) and place.is_file():
+            return _KEYS.format(place)
     return None
 
 
@@ -228,6 +249,10 @@ _MOST_NAMES = 2000  # of one folder, for a star
 
 class _Unclear(Exception):
     """Not read: the call is allowed."""
+
+
+class _BadSyntax(Exception):
+    """The selected shell cannot parse the command."""
 
 
 class _Command:
@@ -275,7 +300,7 @@ def _unescaped(text: str) -> str:
         return text
 
 
-def _commands(text: str, depth: int = 0) -> Iterator[_Command]:
+def _commands(text: str, depth: int = 0, syntax: list[bool] | None = None) -> Iterator[_Command]:
     """Each command of a shell text in order. Quoted text stays one word; what runs inside of `$(...)` comes first."""
     if depth > _DEEPEST:
         raise _Unclear
@@ -283,6 +308,7 @@ def _commands(text: str, depth: int = 0) -> Iterator[_Command]:
     waiting: list[tuple[_Command, str]] = []  # here-documents that begin on the next line
     done: list[_Command] = []
     i, size = 0, len(text)
+    brackets = 0
 
     def close() -> None:
         nonlocal word, into
@@ -300,10 +326,15 @@ def _commands(text: str, depth: int = 0) -> Iterator[_Command]:
             i += 2
         elif text.startswith("$'", i):
             end = _end_of_escaped(text, i + 2)
+            if end == size and syntax is not None:
+                syntax.append(False)
             word, i = (word or "") + _unescaped(text[i + 2 : end]).replace("$", _LITERAL), end + 1
         elif c == "'":
             end = text.find("'", i + 1)
-            end = size if end < 0 else end
+            if end < 0:
+                if syntax is not None:
+                    syntax.append(False)
+                end = size
             word, i = (word or "") + text[i + 1 : end].replace("$", _LITERAL), end + 1
         elif c == '"':
             word, i = word or "", i + 1
@@ -315,15 +346,21 @@ def _commands(text: str, depth: int = 0) -> Iterator[_Command]:
                 elif text.startswith("$(", i) or text[i] == "`":
                     begin = i + (2 if text[i] == "$" else 1)
                     end = _end_of(text, begin) if text[i] == "$" else text.find("`", begin) % (size + 1)
-                    yield from _commands(text[begin:end], depth + 1)
+                    if end == size and syntax is not None:
+                        syntax.append(False)
+                    yield from _commands(text[begin:end], depth + 1, syntax)
                     word, i = word + f"$({text[begin:end]})", end + 1
                 else:
                     word, i = word + text[i], i + 1
+            if i == size and syntax is not None:
+                syntax.append(False)
             i += 1
         elif c == "`" or text.startswith(("$(", "<(", ">("), i):
             begin = i + (1 if c == "`" else 2)
             end = text.find("`", begin) % (size + 1) if c == "`" else _end_of(text, begin)
-            yield from _commands(text[begin:end], depth + 1)
+            if end == size and syntax is not None:
+                syntax.append(False)
+            yield from _commands(text[begin:end], depth + 1, syntax)
             word, i = (word or "") + f"$({text[begin:end]})", end + 1
         elif c == "<" and (here := re.compile(r"<<-?[ \t]*(['\"]?)([\w.-]+)\1").match(text, i)):
             close()
@@ -348,6 +385,9 @@ def _commands(text: str, depth: int = 0) -> Iterator[_Command]:
             i += 1
         elif c in ";|&()\n":
             close()
+            if into != "words" and syntax is not None:
+                syntax.append(False)
+            brackets += (c == "(") - (c == ")")
             if now.words or now.writes or now.reads:
                 done.append(now)
                 now = _Command()
@@ -356,6 +396,8 @@ def _commands(text: str, depth: int = 0) -> Iterator[_Command]:
             if c == "\n":
                 for owner, name in waiting:
                     closed = re.compile(rf"^[ \t]*{re.escape(name)}[ \t]*$", re.MULTILINE).search(text, i)
+                    if closed is None and syntax is not None:
+                        syntax.append(False)
                     owner.given = text[i : closed.start() if closed else size]
                     i = min(closed.end() + 1, size) if closed else size
                 waiting = []
@@ -366,13 +408,15 @@ def _commands(text: str, depth: int = 0) -> Iterator[_Command]:
                 done = []
         else:
             word, i = (word or "") + c, i + 1
+    if brackets and syntax is not None and not re.search(r"\bcase\b", text):
+        syntax.append(False)
     yield from done
 
 
 _LIST = "\x02"  # the comma between the values of a list
 
 
-def _commands_of_windows(text: str, depth: int = 0) -> Iterator[_Command]:
+def _commands_of_windows(text: str, depth: int = 0, syntax: list[bool] | None = None) -> Iterator[_Command]:
     """The same for PowerShell, and for whoever writes a path with backslashes: they are signs of the path, a backtick takes their part.
 
     A here-document is none of PowerShell; it is known here too, so that its text is not taken for commands.
@@ -402,6 +446,8 @@ def _commands_of_windows(text: str, depth: int = 0) -> Iterator[_Command]:
             end = i + 1
             while (end := text.find("'", end) % (size + 1)) < size and text.startswith("''", end):
                 end += 2
+            if end == size and syntax is not None:
+                syntax.append(False)
             word, i = (word or "") + text[i + 1 : end].replace("''", "'").replace("$", _LITERAL), end + 1
         elif c == '"':
             word, i = word or "", i + 1
@@ -410,15 +456,21 @@ def _commands_of_windows(text: str, depth: int = 0) -> Iterator[_Command]:
                     word, i = word + (_LITERAL if text[i + 1] == "$" else text[i + 1]), i + 2
                 elif text.startswith("$(", i):
                     end = _end_of(text, i + 2, "`")
-                    yield from _commands_of_windows(text[i + 2 : end], depth + 1)
+                    if end == size and syntax is not None:
+                        syntax.append(False)
+                    yield from _commands_of_windows(text[i + 2 : end], depth + 1, syntax)
                     word, i = word + text[i : end + 1], end + 1
                 else:
                     word, i = word + text[i], i + 1
+            if i == size and syntax is not None:
+                syntax.append(False)
             i += 1
         elif text.startswith("$(", i) or c == "(" and word is None and re.compile(r"\(\s*Join-Path\s", re.IGNORECASE).match(text, i):
             begin = i + (2 if c == "$" else 1)
             end = _end_of(text, begin, "`")
-            inner = list(_commands_of_windows(text[begin:end], depth + 1))
+            if end == size and syntax is not None:
+                syntax.append(False)
+            inner = list(_commands_of_windows(text[begin:end], depth + 1, syntax))
             yield from inner
             if c == "(":
                 word = "/".join(part for part in inner[0].words[1:] if not part.startswith("-")) if inner else ""
@@ -457,6 +509,8 @@ def _commands_of_windows(text: str, depth: int = 0) -> Iterator[_Command]:
         elif c in ";|&()\n" or c == "}" and "{" not in (word or "") or (
                 c == "{" and (word is None or word in "%?") and not re.compile(r"\{[^{}\s]*,[^{}\s]*\}").match(text, i)):
             close()
+            if into != "words" and syntax is not None:
+                syntax.append(False)
             if now.words or now.writes or now.reads:
                 if c != "\n" or not waiting:
                     yield now
@@ -627,18 +681,48 @@ class _Shell:
                       for one in [os.path.join(folder, name)] if _by_hand(one, self.cwd, whole=True) or _is_push_hook(one, self.cwd)]
         return found
 
-    def judge(self, text: str, depth: int = 0) -> str | None:
+    def judge(self, text: str, depth: int = 0, shell: str = "") -> str | None:
+        if depth > _DEEPEST:
+            return _syntax_problem(text, self.cwd)
         try:
             before = None
-            for command in (_commands_of_windows if self.windows else _commands)(text, depth):
+            syntax: list[bool] = []
+            parsed = _commands_of_windows(text, depth, syntax) if self.windows else _commands(text, depth, syntax)
+            for command in parsed:
                 if command.piped and before is not None and not command.given:
                     command.given = _printed(before)
                 if why := self._judge(command, text, depth):
                     return why
                 before = command
+            if shell and shell not in {"bash", "sh", "zsh", "powershell", "pwsh", "cmd"}:
+                return _syntax_problem(text, self.cwd, _UNKNOWN_SHELL)
+            if syntax:
+                return _syntax_problem(text, self.cwd)
+            return self._formal(text) if not self.windows and not _WINDOWS and shell != "zsh" else None
+        except (_BadSyntax, _Unclear, ValueError):
+            return _syntax_problem(text, self.cwd)
+
+    def _formal(self, text: str) -> str | None:
+        parse = _native_shell()
+        if parse is None:
             return None
-        except _Unclear:
-            return None
+        if (parts := parse(text)) is None:
+            raise _BadSyntax
+        commands, redirects = parts
+        for source in commands:
+            for command in _commands(source):
+                if (named := self._ours(self._program(command.words))) and named[0] == "trust":
+                    if why := _answers(*named):
+                        return why
+        for source in redirects:
+            for command in _commands(source):
+                for path in self.files(command.writes):
+                    if why := _by_hand(path, self.cwd):
+                        return why
+                for path in self.files(command.reads):
+                    if why := _keys(path, self.cwd):
+                        return why
+        return None
 
     def _judge(self, command: _Command, text: str, depth: int) -> str | None:
         words = self._as_sh(command) if self.windows else command.words
@@ -792,17 +876,17 @@ class _Shell:
         only = [value for key, values in named.items() if len(key) > 2 and ("filter".startswith(key) or "include".startswith(key)) for value in values] or plain[1:2]
         return [f"{one}/{end}" if end else one for word in where for part in word.split(_LIST) for one in self.spelled(part) for end in (only or [""])]
 
-    def _shell_of_windows(self, rest: list[str], given: str, depth: int) -> str | None:
+    def _shell_of_windows(self, rest: list[str], given: str, depth: int, shell: str) -> str | None:
         """`powershell -Command ...` and `cmd /c ...`, from any shell."""
         while rest and (rest[0].startswith("-") or re.fullmatch(r"//?[A-Za-z](?::\w+)?", rest[0])):
             option = rest[0].lower().lstrip("-")
             if is_encoded(rest[0]):
                 told = _decoded(rest[1]) if len(rest) > 1 else ""
-                return _Shell(self.cwd, True).judge(told, depth + 1) if told else None
+                return _Shell(self.cwd, True).judge(told, depth + 1, shell) if told else None
             takes = rest[0].startswith("-") and any(one.startswith(option) for one in ("executionpolicy", "ep", "version", "windowstyle", "inputformat", "outputformat", "workingdirectory", "configurationname"))
             rest = rest[2 if takes and not "command".startswith(option) else 1 :]
         text = " ".join(rest) if rest and rest != ["-"] else given
-        return _Shell(self.cwd, True).judge(text.replace(_LITERAL, "$"), depth + 1) if text else None
+        return _Shell(self.cwd, True).judge(text.replace(_LITERAL, "$"), depth + 1, shell) if text else None
 
     def _started(self, words: list[str], text: str, depth: int) -> str | None:
         """`env -C FOLDER program ...` and `env -S 'program ...'`."""
@@ -823,9 +907,12 @@ class _Shell:
     def _runs_inside(self, name: str, rest: list[str], given: str, text: str, depth: int) -> str | None:
         """What a program that runs others is given to run."""
         if name in _SHELLS:
-            return self._shell(rest, given, depth)
+            why = self._shell(rest, given, depth, name)
+            if not why and name not in {"sh", "bash", "zsh"}:
+                return _syntax_problem("\n".join([*rest, given]), self.cwd, _UNKNOWN_SHELL)
+            return why
         if name.lower() in ("powershell", "pwsh", "cmd"):
-            return self._shell_of_windows(rest, given, depth)
+            return self._shell_of_windows(rest, given, depth, name.lower())
         if name == "script":
             return self._in_a_terminal(rest, text, depth)
         if name in ("flock", "xargs"):
@@ -930,12 +1017,12 @@ class _Shell:
                     return why
         return None
 
-    def _shell(self, rest: list[str], given: str, depth: int) -> str | None:
+    def _shell(self, rest: list[str], given: str, depth: int, shell: str) -> str | None:
         at = next((i for i, word in enumerate(rest) if re.fullmatch(r"-\w*c\w*", word)), None)
         if at is not None:  # other options may stand between `-c` and its text, and `-o` takes a name
             texts = [word for before, word in zip(rest[at:], rest[at + 1 :]) if word[:1] not in ("-", "+") and not re.fullmatch(r"[-+]\w*[oO]", before)]
-            return _Shell(self.cwd, self.windows).judge(texts[0].replace(_LITERAL, "$"), depth + 1) if texts else None
-        if given and (why := _Shell(self.cwd, self.windows).judge(given, depth + 1)):
+            return _Shell(self.cwd, self.windows).judge(texts[0].replace(_LITERAL, "$"), depth + 1, shell) if texts else None
+        if given and (why := _Shell(self.cwd, self.windows).judge(given, depth + 1, shell)):
             return why
         files = rest[next((i for i, word in enumerate(rest) if not word.startswith("-")), len(rest)) :]
         if files:  # `sh <folder>/scripts/anc ...`
@@ -1290,7 +1377,8 @@ def judge(tool: str, given: dict[str, Any], cwd: str) -> str | None:
         # Which shell runs the text is not told on Windows, only that `PowerShell` is no sh. What one of them would do counts.
         readings = (True,) if tool == "PowerShell" else (False, True) if _WINDOWS else (False,)
         ways = product(bounds.commands(given), folders, readings)
-        return next((why for text, folder, windows in ways if (why := _Shell(folder, windows).judge(text))), None)
+        shell = "powershell" if tool == "PowerShell" else ""
+        return next((why for text, folder, windows in ways if (why := _Shell(folder, windows).judge(text, shell=shell))), None)
     if tool == "apply_patch":
         return _patched(_new_text(given), cwd)
     if tool in _WRITE_TOOLS:
@@ -1305,12 +1393,32 @@ _OURS = re.compile(r"kb\.toml|dumps|kb\.db|jsonstore|anchorwiki|pre-push|hookspa
 _BETWEEN_NAMES = re.compile(r"""\\\\|\\u[0-9a-fA-F]{4}|\\.|[\s"'`/;|&<>(){}\[\],=:@$]+""")  # in JSON as the hook gets it, where a line end is two signs
 
 
+_PROTECTED_SYNTAX = re.compile(
+    r"\b(?:kb\.toml|kb\.db|dumps|jsonstore\.json|pre-push|hooksPath|trust\.py|scripts\.trust)\b|\banc\s+trust\b",
+    re.IGNORECASE,
+)
+
+
+def _syntax_problem(text: str, cwd: str, reason: str = _BAD_SHELL) -> str | None:
+    if _PROTECTED_SYNTAX.search(text):
+        return reason
+    names = _LISTS | {_ACCEPTED_LINES, _LINE_ACCEPTANCE_DIR}
+    if any(name in names or _holds_keys(name) for name in set(_BETWEEN_NAMES.split(text)) if 0 < len(name) < 256):
+        return reason
+    for word in islice(re.finditer(r"""[^\s"'<>|;&()]+""", text), _MOST_NAMES):
+        path = word[0]
+        if len(path) <= 4096 and ("/" in path or "\\" in path):
+            if _by_hand(path, cwd, whole=True) or _keys(path, cwd) or _is_push_hook(path, cwd):
+                return reason
+    return None
+
+
 def _names_ours(raw: str, folder: str) -> bool:
     """Whether a call that nobody could judge may be about a knowledge base or a file of keys; most calls in most folders are not."""
     if any(len(name) < 256 and _holds_keys(name) for name in set(_BETWEEN_NAMES.split(raw))):
         return True
     place = Path(os.path.abspath(folder))
-    return bool(_OURS.search(raw)) or any(name in raw for name in (*_LISTS, str(_settings_dir()))) or any(map(_is_ours, (place, *place.parents)))
+    return bool(_OURS.search(raw)) or any(name in raw for name in (*_LISTS, _ACCEPTED_LINES, str(_settings_dir()))) or any(map(_is_ours, (place, *place.parents)))
 
 
 def _late(raw: str, folder: str) -> str | None:
@@ -1328,7 +1436,7 @@ def in_a_clone(tool: str, given: dict[str, Any], cwd: str) -> str | None:
         why = judge(tool, given, cwd)
     except Exception:  # noqa: BLE001 - a call that cannot be read is left to the other rules
         return None
-    return why if why and (tool in _SHELL_TOOLS or why == _LOG_PERSON or why.startswith(_LOG_BY_HAND.partition("{}")[0]) and _LOG_BY_HAND.partition("{}")[2] in why) else None
+    return why if why and (tool in _SHELL_TOOLS or why in (_LOG_PERSON, _ACCEPTED_BY_HAND) or why.startswith(_LOG_BY_HAND.partition("{}")[0]) and _LOG_BY_HAND.partition("{}")[2] in why) else None
 
 
 def decide(raw: str, folder: str, args: Sequence[str] = ()) -> str | None:

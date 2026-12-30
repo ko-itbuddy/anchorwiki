@@ -14,6 +14,8 @@ from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
 
+from kagkit.domain._rust_accel import Scanner
+
 EMAIL, KR_MOBILE, KR_RESIDENT = "email", "kr_mobile", "kr_resident_number"
 LONGEST_PATTERN = 200
 _LOOKS = {EMAIL: "an e-mail address", KR_MOBILE: "a mobile number", KR_RESIDENT: "a resident registration number"}
@@ -27,6 +29,7 @@ _PICTURE_ENDS = ("png", "jpg", "jpeg", "gif", "webp", "svg", "avif")  # logo@2x.
 _BEFORE, _AFTER = r"(?<![A-Za-z0-9])(?<![0-9][.-])", r"(?![A-Za-z0-9])(?![.-][0-9])"
 _MOBILE = re.compile(_BEFORE + r"(?P<start>\+82[-. ]?1[016789]|01[016789])(?P<a>[-. ]?)(?P<middle>[0-9]{3,4})(?P<b>[-. ]?)[0-9]{4}" + _AFTER)
 _RESIDENT = re.compile(_BEFORE + r"(?P<year>[0-9]{2})(?P<month>[0-9]{2})(?P<day>[0-9]{2})-?(?P<seventh>[1-8])[0-9]{6}" + _AFTER)
+_NUMERIC_CANDIDATE = Scanner(r"[0-9]{3}")
 
 # The parts of a locator that name the document, and the start of a web piece that its text holds in full.
 _NAMES_DOCUMENT = ("doc_id", "path", "file", "doi", "url")
@@ -127,12 +130,13 @@ def _matches(text: str, own: tuple[tuple[str, str], ...]) -> Iterator[tuple[int,
         for match in _EMAIL.finditer(text):
             if _is_address(text, match):
                 yield match.start(), match.end(), EMAIL, match.group().lower()
-    for match in _MOBILE.finditer(text):
-        if _is_mobile(match):
-            yield match.start(), match.end(), KR_MOBILE, _digits(match.group())
-    for match in _RESIDENT.finditer(text):
-        if _is_resident(match):
-            yield match.start(), match.end(), KR_RESIDENT, _digits(match.group())
+    if _NUMERIC_CANDIDATE.has_match(text):
+        for match in _MOBILE.finditer(text):
+            if _is_mobile(match):
+                yield match.start(), match.end(), KR_MOBILE, _digits(match.group())
+        for match in _RESIDENT.finditer(text):
+            if _is_resident(match):
+                yield match.start(), match.end(), KR_RESIDENT, _digits(match.group())
     yield from _configured_matches(text, own)
 
 
