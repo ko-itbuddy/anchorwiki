@@ -29,10 +29,13 @@ from kagkit.application.texts_uc import personal_rules
 from kagkit.application.wiki_reads import Search, SoFar, Wiki
 from kagkit.domain.addresses import Address
 from kagkit.domain.alignment import LEADS, WEAK, asks_for_code, content_words, nearest
-from kagkit.domain.answer_lines import search_notes
+from kagkit.domain.answer_lines import DOC_FIRST, search_notes
+from kagkit.domain.answer_schema import passages_in_answer
+from kagkit.domain.chunking import TITLES_MODE
 from kagkit.domain.decision import Standing, is_open, place
 from kagkit.domain.decision import describe as describe_decision
 from kagkit.domain.derived import compute_fingerprint
+from kagkit.domain.documents import DOCUMENT
 from kagkit.domain.filters import STEP_TIMES, TIMES, FilterError, Page, Where, argument, check_field, declared_for, in_order_of, in_time, matches
 from kagkit.domain.found_rows import NOTHING, UNDECIDED, QueryOutcome, graded, shortest_path, widened
 from kagkit.domain.freshness import require_fresh_fetch
@@ -56,7 +59,6 @@ from kagkit.ports.running_branch import FilesOnBranch
 Row = dict[str, Any]
 Args = Mapping[str, Any]
 Original = tuple[EvidenceAdapter, Source, Locator, Anchor]
-DOC_FIRST = "이름이 없어 문서부터 보여 줍니다"
 _NO_GUIDE = "방법을 적은 곳을 찾지 못했습니다"
 _DOC_ADAPTERS = frozenset(("doc", "doc_lines"))
 _FILE_SUFFIXES = frozenset(("py", "sql", "ts", "js", "rs", "go", "java", "kt", "md"))
@@ -183,31 +185,47 @@ def _readable_docs(
     return sorted(s["name"] for s in docs if s["name"] not in away)
 
 
-def _document_order(wiki: Wiki, so_far: SoFar, question: str, checked: Callable[[], list[str]]) -> None:
-    if not question or asks_for_code(question) or _has_code_reference(question):
+def _document_order(wiki: Wiki, out: QueryOutcome, bundle: Mapping[str, Row], checked: Callable[[], list[str]]) -> None:
+    question = out.question
+    registered_guides = {name for name, source in wiki.sources.items() if source.settings.get("mode") == TITLES_MODE}
+    code_sources = {name for name in wiki.sources if wiki.adapter_of_source(name) == "code"}
+    if not question or not (registered_guides or code_sources):
         return
-    out = so_far.outcome
     wiki.nodes.read(out.called)
-    if any(wiki.nodes[nid].get("type") in {"table", "class", "function", "method", "symbol", "view"} for nid in out.called if nid in wiki.nodes):
-        return
+    named_code = any(wiki.nodes[nid].get("type") in {"table", "class", "function", "method", "symbol", "view"}
+                     for nid in out.called if nid in wiki.nodes)
+    prefer_docs = out.result != WEAK and not (named_code or asks_for_code(question) or _has_code_reference(question))
     terms = set(content_words(search_text(question)))
     negative = negated_terms(question)
-    method = asks_for_method(question)
-    names = checked() if method else []
-    guides = [name for name in names if wiki.sources[name].settings.get("mode") == "titles"]
-    for data in so_far.results.values():
-        if data.get("kind") != "chunks":
-            continue
+
+    shown = passages_in_answer(bundle)
+    strong = {ch["chunk_id"] for ch in shown if not ch.get("weak") and out.result != WEAK}
+    doc_nodes = [n for data in bundle.values() if data.get("kind") in ("nodes", "graph")
+                 for n in data.get("items", ()) if n.get("type") == DOCUMENT and not n.get("weak") and out.result != WEAK]
+    sections = [data for data in bundle.values() if data.get("kind") == "chunks"]
+    notes = next(iter(sections or bundle.values()), None)
+    if prefer_docs and doc_nodes and notes is not None:
+        for node in doc_nodes:
+            node["document_first"] = True
+        notes.setdefault("search_notes", []).append(DOC_FIRST)
+    for data in sections if prefer_docs else ():
         chunks = data["items"]
-        score = {ch["chunk_id"]: passage_rank(ch, terms, negative, wiki.adapter_of_source(ch["source"]) in _DOC_ADAPTERS) for ch in chunks}
-        chunks.sort(key=lambda ch: score[ch["chunk_id"]], reverse=True)
-        docs = [ch for ch in chunks if score[ch["chunk_id"]][0] and score[ch["chunk_id"]][1] > 0 and ch["chunk_id"] not in so_far.weak]
-        if docs:
-            data["search_notes"] = [DOC_FIRST]
-            for ch in docs:
-                ch.update(beside=True, document_first=True)
-        if method and not any(ch["source"] in guides for ch in docs):
-            data.setdefault("search_notes", []).append(f"{_NO_GUIDE}. 확인한 원본: {', '.join(guides or names) or '없음'}")
+        for ch in chunks:
+            if ch["chunk_id"] in strong and wiki.adapter_of_source(ch["source"]) in _DOC_ADAPTERS:
+                document, score = passage_rank(ch, terms, negative, True)
+                if document and score > 0:
+                    ch["document_first"] = True
+        if any(ch.get("document_first") for ch in chunks):
+            chunks.sort(key=lambda ch: (
+                not (ch.get("document_first") and ch["source"] in registered_guides), ch["source"] in code_sources,
+            ))
+            data.setdefault("search_notes", []).append(DOC_FIRST)
+    if notes is not None and registered_guides and asks_for_method(question):
+        guide_prefixes = tuple(f"{DOCUMENT}.{name}/" for name in registered_guides)
+        if not (any(str(n.get("id", "")).startswith(guide_prefixes) for n in doc_nodes)
+                or any(ch["source"] in registered_guides and ch["chunk_id"] in strong for ch in shown)):
+            readable_guides = [name for name in checked() if name in registered_guides]
+            notes.setdefault("search_notes", []).append(f"{_NO_GUIDE}. 확인한 원본: {', '.join(readable_guides) or '없음'}")
 
 
 def _note_stem_matches(bundle: Mapping[str, Row], question: str) -> None:
@@ -228,14 +246,24 @@ def _note_stem_matches(bundle: Mapping[str, Row], question: str) -> None:
             matched.update(word for word, stem in matches.items() if stem in terms and word not in original)
         if matched:
             data.setdefault("search_notes", []).extend(
-                f"{word} → {stem}로 찾음" for word, stem in matches.items() if word in matched
+                f"{in_text(word)} → {in_text(stem)}로 찾음" for word, stem in matches.items() if word in matched
             )
 
 
-def _word_plan(question: str) -> QueryPlan:
-    plan = default_plan(question)
+def _stem_plan(store: KnowledgeStore, plan: QueryPlan) -> QueryPlan | None:
+    """Retry with Korean predicate stems only when that keeps all indexed words."""
+    question = plan.question
+    candidate = search_text(question)
+    typed, normalized = set(content_words(question)), set(content_words(candidate))
+    if not normalized - typed:
+        return None
+    _, counts = store.holders(sorted(typed ^ normalized), [])
+    if any(counts.get(word, (0,))[0] for word in typed - normalized):
+        return None
+    if not any(counts.get(word, (0,))[0] for word in normalized - typed):
+        return None
     first, *tail = plan.steps
-    return replace(plan, steps=(replace(first, args={**first.args, "text": search_text(question)}), *tail))
+    return replace(plan, steps=(replace(first, args={**first.args, "text": candidate}), *tail))
 
 
 def _table(wiki: Wiki, so_far: SoFar, question: Question, known_fields: bool, op: str, args: Args, out: str) -> Row:
@@ -381,7 +409,7 @@ def _say_what_is_known(wiki: Wiki, so_far: SoFar, where: Where) -> None:
 
     def passage(c: Row) -> Row:
         by = linked_by.get(c["chunk_id"], set())
-        return dict(c, **so_far.found_how(c["chunk_id"]), weak=c["chunk_id"] in weak or not c.get("beside") and bool(by) and by <= weak, undecided=wiki.open_among(by))
+        return dict(c, **so_far.found_how(c["chunk_id"]), weak=c["chunk_id"] in weak or bool(by) and by <= weak, undecided=wiki.open_among(by))
 
     def excerpt(s: Row) -> Row:
         return dict(s, **so_far.found_how(s["id"]), weak=s["id"] in weak, decision=wiki.decisions.get(s["id"]), undecided=wiki.open_among(linked_by.get(s["id"], set())))
@@ -554,7 +582,7 @@ def execute_query(
     page = page or (Page() if where and plan is None else None)
     if listing and page and not page.by:
         page = replace(page, by=TIMES["updated"], desc=True)
-    asked = plan or (list_plan() if listing else (_word_plan if use_alignment else default_plan)(question or ""))
+    asked = plan or (list_plan() if listing else default_plan(question or ""))
     sources = registered_sources(store)
     personal = personal_rules(fs, kb_dir)
     wiki = Wiki(store, pack, {s["name"]: resolve_source(s, kb_dir, fs) for s in sources}, evidence_adapters, clock, decisions, refuted, superseded, drift,
@@ -568,10 +596,15 @@ def execute_query(
     start = _check_plan(wiki, asked, where, page)
     if error := _source_fresh(wiki, asked, fs, kb_dir, sources, stamp):
         return error
+    automatic = plan is None and not listing and use_alignment
+    asked_question = Question(asked.question, where, page, start, listing, use_alignment)
     so_far = SoFar(QueryOutcome(True, 0, asked.question), [Search(wiki, where, allowed=())])
-    _run(wiki, so_far, Question(asked.question, where, page, start, listing, use_alignment), asked, cache, known_fields, personal)
-    if plan is None and not listing and page is None and use_alignment:
-        _document_order(wiki, so_far, asked.question, lambda: _readable_docs(wiki, fs, kb_dir, sources))
+    _run(wiki, so_far, asked_question, asked, cache, known_fields, personal)
+    if automatic and not so_far.answers and (stemmed := _stem_plan(store, asked)):
+        fallback = SoFar(QueryOutcome(True, 0, asked.question), [Search(wiki, where, allowed=())])
+        _run(wiki, fallback, asked_question, stemmed, cache, known_fields, personal)
+        if fallback.answers:
+            so_far = fallback
     _say_what_is_known(wiki, so_far, where)
     _cite(wiki, so_far)
 
@@ -597,7 +630,8 @@ def execute_query(
 
     row_limit = max(ROWS, page.limit) if page is not None else ROWS
     return _answer(wiki, so_far, asked, listing, plan is None, as_shown, Made(mark_of, marks_ahead), repository_names(sources), recorded, with_dates,
-                   files_on, row_limit, stemmed=plan is None and not listing and use_alignment)
+                   files_on, row_limit, stemmed=automatic,
+                   checked_docs=(lambda: _readable_docs(wiki, fs, kb_dir, sources)) if automatic and page is None else None)
 
 
 def _graded_keys(results: Mapping[str, Row]) -> list[str]:
@@ -617,7 +651,7 @@ def _graded_keys(results: Mapping[str, Row]) -> list[str]:
 def _answer(
     wiki: Wiki, so_far: SoFar, plan: QueryPlan, listing: bool, by_words: bool, as_shown: Callable[[Mapping[str, Row]], dict[str, Row]],
     marks: Mapping[str, str], names: Mapping[str, str], recorded: Callable[[list[str]], dict[str, RecordDate]], with_dates: bool,
-    files_on: FilesOnBranch | None, row_limit: int = ROWS, *, stemmed: bool,
+    files_on: FilesOnBranch | None, row_limit: int = ROWS, *, stemmed: bool, checked_docs: Callable[[], list[str]] | None,
 ) -> QueryOutcome:
     """The outcome with all that the reader is told. `by_words`: asked with a question and not with a plan."""
     out, results = so_far.outcome, so_far.results
@@ -631,7 +665,10 @@ def _answer(
     direct = wiki.store.edges_of(list(out.called)) if out.called and by_words else []  # `relations_uc` lists them all
     lines += lines_of_what_is_missing(so_far, bool(direct))
     last = results[plan.steps[-1].out]
-    out.bundle = as_shown(last.get("bundle", {plan.steps[-1].out: last}))
+    bundle = last.get("bundle", {plan.steps[-1].out: last})
+    if checked_docs is not None:
+        _document_order(wiki, out, bundle, checked_docs)
+    out.bundle = as_shown(bundle)
     if stemmed:
         _note_stem_matches(out.bundle, mask_values(plan.question))
     if not any(s.op == "Filter" for s in plan.steps):  # a plan that filters asked for other rows
@@ -661,9 +698,8 @@ def _answer(
         text.written = recorded([format_row_key("node", (n["id"],)) for data in parts if data.get("kind") in ("nodes", "graph") for n in data["items"][:row_limit]])
         text.written = {**text.written, **wiki.passage_dates([ch["chunk_id"] for data in parts if data.get("kind") == "chunks" for ch in data["items"][:PASSAGES]])}
     lines.extend(search_notes(out))
-    lines.extend(f"{match.replace(' as ', ' = ', 1)}로 찾음" for match in out.widened)
     out.body_at = len(lines)
-    for name, data in sorted(out.bundle.items(), key=lambda pair: not any(ch.get("document_first") for ch in pair[1].get("items", ()))):
+    for name, data in out.bundle.items():
         lines += text.step(name, data)
     if out.leads:
         lines.append(f"[leads] {len(out.leads)} of {len(out.leads) + out.leads_left_out} row(s) that only unreviewed everyday words lead to; no part of the answer unless marked, check what they are about")

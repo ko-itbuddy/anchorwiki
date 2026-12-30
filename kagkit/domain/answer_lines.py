@@ -55,15 +55,18 @@ def search_notes(found: QueryOutcome) -> tuple[str, ...]:
     return tuple(dict.fromkeys(note for data in found.bundle.values() for note in data.get("search_notes", ())))
 
 
-def about_the_search(found: QueryOutcome, passages: int) -> tuple[str, ...]:
+DOC_FIRST = "이름이 없어 문서부터 보여 줍니다"
+
+
+def about_the_search(found: QueryOutcome, passages: int, *, document_first: bool = False) -> tuple[str, ...]:
     """What the head of the answer says of the search: words that are missing, filters, other words that were searched."""
     listing = not (found.question or "").strip()
     return (
         *((f"이 지식 베이스에 없는 낱말: {', '.join(map(_missing_as(found.only_parts), found.missing))}",) if found.missing else ()),
         *((f"질문의 낱말 가운데 위키 어디에도 없는 것: {', '.join(found.nowhere)}",) if found.nowhere else ()),
         *(line for done in found.filtered for line in filter_lines(done, listing, passages)),
-        *(f"{w.replace(' as ', ' = ', 1)}로 찾음" for w in found.widened),
-        *search_notes(found),
+        *(f"넓혀 찾은 말: {w.replace(' as ', ' → ', 1)}" for w in found.widened),
+        *(note for note in search_notes(found) if note != DOC_FIRST or document_first),
         *beside_the_rows(found),
     )
 
