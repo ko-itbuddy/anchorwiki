@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tomllib
 from collections import defaultdict
+from collections.abc import Iterator
 from pathlib import Path, PurePosixPath
 from typing import Any
 
@@ -17,7 +18,9 @@ from kagkit.adapters.codec.on_disk import files_in, refuse_linked
 from kagkit.adapters.codec.sqldump import parse_line
 from kagkit.adapters.vcs.git_env import run_git
 from kagkit.domain.model import SIDE_SPECS, TABLE_SPECS
-from kagkit.domain.personal_data import EMAIL, KR_MOBILE, KR_RESIDENT, find_personal, has_custom_patterns, read_settings
+from kagkit.domain.personal_data import (
+    EMAIL, KR_MOBILE, KR_RESIDENT, find_personal, has_configured_match, has_custom_patterns, read_settings,
+)
 from kagkit.domain.redaction import find_values, is_code_path
 from kagkit.domain.row_hash import parse_row_key
 from kagkit.domain.row_uids import COLUMN as UID
@@ -51,8 +54,13 @@ def _links(table: str, row: dict[str, Any]) -> tuple[tuple[str, tuple[Any, ...]]
     if table == "chunk" and row["parent_id"] is not None:
         return (("chunk", (row["parent_id"],)),)
     if detail := sqldump6._detail_parent_and_key(table, row):
-        parent, uid, _ = detail
-        return ((f"{parent}.{UID}", (uid,)),)
+        parent, uid, key = detail
+        owner = (f"{parent}.{UID}", (uid,))
+        if table == "node_function_param":
+            return owner, ("node_function_signature", (uid, key[0]))
+        if table == "node_table_key_column":
+            return owner, ("node_table_key", (uid, key[0]))
+        return (owner,)
     return ()
 
 
@@ -125,20 +133,19 @@ def _scan_text(
         raise ValueError(f"{where}: possible personal data ({kind})")
 
 
-def _changed(root: Path) -> set[bytes] | None:
-    if run_git(root, ["rev-parse", "HEAD"]).returncode:
-        return None  # all paths in the first index are new
-    paths: set[bytes] = set()
-    for base, end in (("HEAD^1", ["HEAD"]), ("HEAD", [])):
-        if run_git(root, ["rev-parse", base]).returncode == 0:
-            diff = run_git(root, ["diff", "--name-only", "-z", base, *end, "--"])
-            if diff.returncode:
-                raise ValueError("cannot read changed Git paths")
-            paths.update(diff.stdout.split(b"\0"))
-    return paths
+def _changed(root: Path, base_ref: str) -> set[bytes] | None:
+    if not base_ref or base_ref.startswith("-") or "\0" in base_ref:
+        return None
+    base = run_git(root, ["rev-parse", "--quiet", f"{base_ref}^{{commit}}"])
+    if base.returncode:
+        return None
+    diff = run_git(root, ["diff", "--name-only", "-z", base.stdout.decode("ascii").strip(), "--"])
+    if diff.returncode:
+        raise ValueError("cannot read changed Git paths")
+    return set(diff.stdout.split(b"\0"))
 
 
-def _tracked(kb: Path, patterns: tuple[tuple[str, str], ...]) -> None:
+def _tracked(kb: Path, patterns: tuple[tuple[str, str], ...], base_ref: str) -> None:
     root = run_git(kb, ["rev-parse", "--show-toplevel"])
     if root.returncode:
         raise ValueError("cannot find the merged Git worktree")
@@ -146,7 +153,7 @@ def _tracked(kb: Path, patterns: tuple[tuple[str, str], ...]) -> None:
     status = run_git(top, ["ls-files", "-z", "--stage"])
     if status.returncode != 0:
         raise ValueError("cannot read the merged Git index")
-    changed = _changed(top)
+    changed = _changed(top, base_ref)
     for entry in status.stdout.split(b"\0"):
         if not entry:
             continue
@@ -198,13 +205,77 @@ def _parsed_config(data: bytes) -> dict[str, Any]:
         raise ValueError("kb.toml: invalid TOML") from None
 
 
-def _fingerprint(kb: Path, data: bytes, check: _Scan | None = None) -> str:
+def _toml_statements(text: str) -> Iterator[tuple[int, str]]:
+    """Locate statements in validated TOML, keeping quoted and bracketed newlines together."""
+    lines = text.split("\n")
+    quote = ""
+    depth = start = 0
+    for number, line in enumerate(lines):
+        at = 0
+        while at < len(line):
+            char = line[at]
+            if quote:
+                if char == "\\" and quote[0] == '"':
+                    at += 2
+                    continue
+                if line.startswith(quote, at):
+                    at += len(quote)
+                    if len(quote) == 3:
+                        while at < len(line) and line[at] == quote[0]:
+                            at += 1
+                    quote = ""
+                    continue
+            elif char == "#":
+                break
+            elif char in ("'", '"'):
+                quote = char * 3 if line.startswith(char * 3, at) else char
+                at += len(quote)
+                continue
+            elif char in "[{":
+                depth += 1
+            elif char in "]}":
+                depth -= 1
+            at += 1
+        if not quote and depth == 0:
+            yield start + 1, "\n".join(lines[start:number + 1]).lstrip()
+            start = number + 1
+
+
+def _config_values(value: Any, path: tuple[str, ...] = ()) -> Iterator[str]:
+    if path == ("personal_data", "patterns"):
+        return
+    if isinstance(value, dict):
+        for key, child in value.items():
+            yield from _config_values(child, (*path, key))
+    elif isinstance(value, list):
+        for child in value:
+            yield from _config_values(child, path)
+    else:
+        yield str(value)
+
+
+def _scan_config_values(text: str, patterns: tuple[tuple[str, str], ...]) -> None:
+    if not patterns:
+        return
+    header = ""
+    for number, statement in _toml_statements(text):
+        if not statement or statement.startswith("#"):
+            continue
+        if statement.startswith("["):
+            header = statement + "\n"
+            continue
+        values = _config_values(tomllib.loads(header + statement))
+        if any(has_configured_match(value, patterns) for value in values):
+            raise ValueError(f"kb.toml:{number}: possible personal data (configured pattern)")
+
+
+def _fingerprint(kb: Path, data: bytes, check: _Scan | None = None, *, base_ref: str = "") -> str:
     dump_options(kb)
     digest = hashlib.sha256(data)
     files = files_in(kb / "dumps")
     if check is not None:
         refuse_faults(files.keys(), check.format)
-        _tracked(kb.resolve(), check.personal.patterns)
+        _tracked(kb.resolve(), check.personal.patterns, base_ref)
     for name, path in files.items():
         file = hashlib.sha256()
         for number, line in enumerate(dump_lines(path), 1):
@@ -217,14 +288,14 @@ def _fingerprint(kb: Path, data: bytes, check: _Scan | None = None) -> str:
     return digest.hexdigest()
 
 
-def fingerprint(kb: Path, *, scan: bool = False) -> str:
+def fingerprint(kb: Path, *, scan: bool = False, base_ref: str = "") -> str:
     refuse_linked(kb)
     data = _config(kb)
     if not scan:
         return _fingerprint(kb, data)
     config = _parsed_config(data)
     if not has_custom_patterns(config.get("personal_data")):
-        return _fingerprint(kb, data, _Scan(config))
+        return _fingerprint(kb, data, _Scan(config), base_ref=base_ref)
     # A regex may hold the interpreter's lock. Give the scan its own process so a timeout can stop it.
     root = Path(__file__).resolve().parents[3]
     worker = (
@@ -234,7 +305,7 @@ def fingerprint(kb: Path, *, scan: bool = False) -> str:
     )
     try:
         result = subprocess.run(
-            [sys.executable, "-I", "-c", worker, str(root), str(kb)], capture_output=True, text=True,
+            [sys.executable, "-I", "-c", worker, str(root), str(kb), base_ref], capture_output=True, text=True,
             timeout=_PATTERN_TIMEOUT, check=False,
         )
     except subprocess.TimeoutExpired:
@@ -251,7 +322,9 @@ def _worker() -> int:
     try:
         kb = Path(sys.argv[1])
         data = _config(kb)
-        print(_fingerprint(kb, data, _Scan(_parsed_config(data))))
+        scan = _Scan(_parsed_config(data))
+        _scan_config_values(data.decode("utf-8"), scan.personal.patterns)
+        print(_fingerprint(kb, data, scan, base_ref=sys.argv[2]))
     except ValueError as exc:
         print(exc)
         return 1
@@ -262,9 +335,9 @@ def stamp_text(kb: Path, version: str) -> str:
     return f"{version} {fingerprint(kb)}\n"
 
 
-def check_merged(kb: Path, version: str) -> bool:
+def check_merged(kb: Path, version: str, *, base_ref: str = "") -> bool:
     """Return whether the advisory record matches. A failed check raises."""
-    digest = fingerprint(kb, scan=True)
+    digest = fingerprint(kb, scan=True, base_ref=base_ref)
     stamp = kb / STAMP
     try:
         if not stat.S_ISREG(stamp.lstat().st_mode):

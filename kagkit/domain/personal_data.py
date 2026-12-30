@@ -133,10 +133,18 @@ def _matches(text: str, own: tuple[tuple[str, str], ...]) -> Iterator[tuple[int,
     for match in _RESIDENT.finditer(text):
         if _is_resident(match):
             yield match.start(), match.end(), KR_RESIDENT, _digits(match.group())
+    yield from _configured_matches(text, own)
+
+
+def _configured_matches(text: str, own: tuple[tuple[str, str], ...]) -> Iterator[tuple[int, int, str, str]]:
     for name, pattern in own:
         for match in re.finditer(pattern, text):
             if match.group():
                 yield match.start(), match.end(), name, match.group()
+
+
+def has_configured_match(text: str, own: tuple[tuple[str, str], ...]) -> bool:
+    return next(_configured_matches(text, own), None) is not None
 
 
 def find_personal(text: str, own: tuple[tuple[str, str], ...] = ()) -> list[Found]:

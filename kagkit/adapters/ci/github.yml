@@ -25,5 +25,7 @@ jobs:
           fetch-depth: @DEPTH@
           persist-credentials: false
       - name: Check the wiki
+        env:
+          anchorwiki_base: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
         run: |
           @CHECK@

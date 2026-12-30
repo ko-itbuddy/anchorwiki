@@ -377,7 +377,7 @@ def _light(kb: str) -> int:
     from kagkit.adapters.program import version_in
 
     try:
-        matched = check_merged(Path(kb), version_in(ROOT))
+        matched = check_merged(Path(kb), version_in(ROOT), base_ref=os.environ.get("ANCHORWIKI_BASE_REF", ""))
     except (OSError, ValueError, RuntimeError) as exc:
         print(f"FAIL light check: {one_line(mask_values(str(exc)))}")
         return 1
