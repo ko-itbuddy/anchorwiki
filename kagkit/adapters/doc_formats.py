@@ -256,6 +256,10 @@ def _hwp_paragraph(raw: memoryview) -> str:
         letters.extend(raw[start:offset])
         if low == 9:
             letters.extend(b"\t\0")
+        elif low in (10, 13):
+            letters.extend(b"\n\0")
+        elif low in (30, 31):
+            letters.extend(b" \0")
         offset += 16 if 1 <= low <= 23 and low not in (10, 13) else 2
         if offset > len(raw):
             raise ValueError("truncated HWP paragraph control")
@@ -387,7 +391,7 @@ def _anki_authorize(action: int, table: str | None, column: str | None, database
     return sqlite3.SQLITE_DENY
 
 
-def _anki_collection(path: Path) -> str:
+def _anki_collection(path: Path, member: str) -> str:
     room = _Room()
     sections: list[str] = []
     try:
@@ -420,6 +424,8 @@ def _anki_collection(path: Path) -> str:
                 if lines:
                     room.take("")  # blank line before this note
                     notes.append("\n".join(lines))
+            if member == "collection.anki2" and len(notes) == 2 and notes[1].startswith("Please update to the latest Anki version"):
+                raise ValueError("Anki package contains only the modern-format upgrade notice; re-export with 'Support older Anki versions' enabled")
             if len(notes) > 1:
                 sections.append("\n\n".join(notes))
     except sqlite3.Error as exc:
@@ -427,19 +433,38 @@ def _anki_collection(path: Path) -> str:
     return "\n\n".join(sections)
 
 
+def _inflate_anki(raw: bytes) -> bytes:
+    try:
+        zstd = importlib.import_module("compression.zstd")
+    except ImportError as exc:
+        raise ValueError("modern Anki package (collection.anki21b) requires Zstandard; re-export from Anki with 'Support older Anki versions' enabled") from exc
+    decoder = zstd.ZstdDecompressor(options={zstd.DecompressionParameter.window_log_max: _MAX_ENTRY_BYTES.bit_length() - 1})
+    try:
+        result = decoder.decompress(raw, max_length=_MAX_ENTRY_BYTES + 1)
+    except zstd.ZstdError as exc:
+        raise ValueError("invalid or oversized compressed Anki collection") from exc
+    if len(result) > _MAX_ENTRY_BYTES:
+        raise ValueError("inflated Anki collection exceeds safety limit")
+    if not decoder.eof or decoder.unused_data:
+        raise ValueError("invalid compressed Anki collection")
+    return result
+
+
 def _extract_apkg(data: bytes) -> str:
     with _open_safe_zip(data) as archive:
         members = set(archive.namelist())
-        name = next((name for name in ("collection.anki21", "collection.anki2") if name in members), "")
+        name = next((name for name in ("collection.anki21b", "collection.anki21", "collection.anki2") if name in members), "")
         if not name:
             raise ValueError("Anki package has no collection database")
         raw = _read_zip_bytes(archive, name)
+    if name == "collection.anki21b":
+        raw = _inflate_anki(raw)
     path: Path | None = None
     try:
         with tempfile.NamedTemporaryFile(suffix=".db", delete=False) as handle:
             path = Path(handle.name).resolve()
             handle.write(raw)
-        return _anki_collection(path)
+        return _anki_collection(path, name)
     finally:
         if path is not None:
             path.unlink(missing_ok=True)

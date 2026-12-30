@@ -44,17 +44,35 @@ def real_git(path: str, selected: Callable[[str], str]) -> str:
     wrapper = PurePosixPath(path)
     if wrapper.parent.as_posix() != "/usr/bin" or not hasattr(os, "uname") or os.uname().sysname != "Darwin":
         return path
-    found = selected(wrapper.name)
-    candidate = PurePosixPath(found)
-    if not candidate.is_absolute() or candidate.name != wrapper.name or candidate == wrapper:
-        return path
     try:
-        info = Path(found).lstat()
+        found = selected(wrapper.name)
+        candidate = PurePosixPath(found)
+        if found != candidate.as_posix() or candidate.name != wrapper.name or not _developer_install(candidate):
+            return path
+        for parent in reversed(candidate.parents):
+            if not _trusted_mode(Path(parent), stat.S_ISDIR):
+                return path
+        if _trusted_mode(Path(found), stat.S_ISREG) and os.access(found, os.X_OK):
+            return found
     except (OSError, ValueError):
         return path
-    if stat.S_ISREG(info.st_mode) and info.st_uid == 0 and not info.st_mode & 0o022 and os.access(found, os.X_OK):
-        return found
     return path
+
+
+def _developer_install(candidate: PurePosixPath) -> bool:
+    parts = candidate.parts
+    if ".." in parts:
+        return False
+    return (
+        len(parts) > 4 and parts[:4] == ("/", "Library", "Developer", "CommandLineTools")
+        or len(parts) > 5 and parts[:2] == ("/", "Applications")
+        and parts[2].startswith("Xcode") and parts[2].endswith(".app") and parts[3:5] == ("Contents", "Developer")
+    )
+
+
+def _trusted_mode(path: Path, is_kind: Callable[[int], bool]) -> bool:
+    info = path.lstat()
+    return is_kind(info.st_mode) and info.st_uid == 0 and (info.st_mode & 0o022) == 0
 
 
 def leave_out_the_open_folder(windows: bool | None = None) -> None:

@@ -73,7 +73,7 @@ def _further(
 ) -> dict[str, Any]:
     """What to look at when one of the things to look at has to change too, by kind. The way of `relates_to` is not gone, only named."""
     direct = items_in(listed)
-    ring = {str(i["id"]) for i in direct if i.get("look") and i["confidence"] != REFUTED} - {*starts}
+    ring = {str(i["id"]) for i in direct if i.get("look") and i.get("status") != "unchecked" and i["confidence"] != REFUTED} - {*starts}
     found, edges = view.full.neighbours(sorted(ring))
     here = {edge_key(e) for e in (edges if shown is view.full else shown.edges_of(sorted(ring)))}
     nodes = {str(n["id"]): n for n in found}

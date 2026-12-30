@@ -285,7 +285,10 @@ def _number(group: Mapping[str, Any], korean: bool) -> str:
         return "0개" if korean else "0"
     else:
         said = f"{group['total']}개 중 {group['shown']}개" if korean else f"{group['shown']} of {group['total']}"
-    return ", ".join([said, *((ko if korean else en).format(group[why]) for why, ko, en in LEFT_OUT if group[why])])
+    shown_unchecked = sum(item.get("status") == "unchecked" for item in group.get("items", ()))
+    counts = {why: group[why] for why, _, _ in LEFT_OUT}
+    counts["unchecked"] += shown_unchecked
+    return ", ".join([said, *((ko if korean else en).format(counts[why]) for why, ko, en in LEFT_OUT if counts[why])])
 
 
 def _what_may_be_missing(group: Mapping[str, Any], korean: bool) -> list[str]:
@@ -442,6 +445,7 @@ def _table(one: Mapping[str, Any], rows: Sequence[Row], badge: Callable[[Mapping
     once = len(every) > 1 and len(dates) == 1  # the same date for all of them is said above them
     of_all = f" · {'모두' if korean else 'all'} {next(iter(dates))}" if once else ""
     sums = {key: sum(g[key] for g in groups) for key in ("total", "shown", *(why for why, _, _ in LEFT_OUT))}
+    sums["items"] = every
     head = f"`{_cell(one['label'])} ← *`" if korean else f"{in_text(one['label'])} ← *"
     lines = [f"  - **{head} CRUD: 만듦(C) · 읽음(R) · 고침(U) · 지움(D), 코드 {len(rows)}곳, 관계 {_number(sums, True)}**{_look_mark(groups, True)}{of_all}" if korean
              else f"    {head} CRUD (creates, reads, updates, deletes): {len(rows)} place(s) in the code, relations {_number(sums, False)}{_look_mark(groups, False)}{of_all}",
