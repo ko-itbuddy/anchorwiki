@@ -1,0 +1,15 @@
+[[rules]]
+kind = "identifier_split"
+node_types = ["function", "class", "module"]
+
+[[rules]]
+kind = "field_value"
+node_types = ["function", "class"]
+field_name = "symbol"
+
+[seed]
+"인스턴스" = { concept = "instance", phrase = "instance" }
+"에셋" = { concept = "asset", phrase = "asset" }
+"원격 이벤트" = { concept = "remote_event", phrase = "RemoteEvent" }
+"원격 함수" = { concept = "remote_function", phrase = "RemoteFunction" }
+"플레이스" = { concept = "place", phrase = "place" }

@@ -8,6 +8,7 @@ refuses files, and it reads them as the codec does, so there is one place that s
 
 from __future__ import annotations
 
+import hashlib
 import json
 import sqlite3
 from collections import Counter
@@ -18,6 +19,7 @@ from typing import Any
 
 import peewee as pw
 
+from kagkit.adapters.codec import compression
 from kagkit.adapters.codec.sqldump import _encoded, state_in
 from kagkit.adapters.codec.with_git import refuse_gone
 from kagkit.adapters.store import dump_lines
@@ -25,11 +27,11 @@ from kagkit.adapters.store.file_tables import GONE, TIME_LINE, keep_stamps
 from kagkit.adapters.store.living import FORM_ERRORS, SAME, BeingChanged, Damaged, LivingDatabase, NotLiving, end_rows, fits, note_taken_out, put_sum, says_same
 from kagkit.adapters.store.local_text import TABLE as PASSAGES, held_texts, with_text
 from kagkit.adapters.store.models import MODELS
-from kagkit.adapters.store.opened import ask, ask_chunked, ask_in_cached, chunks_of, numbered
+from kagkit.adapters.store.opened import ask, ask_chunked, ask_in_cached, chunks_of, numbered, told
 from kagkit.adapters.store.read_models import VIEW
 from kagkit.adapters.store.refused import any_refused, refused_in
 from kagkit.adapters.store.rows import Writing, add, note, take
-from kagkit.adapters.store.stamps import EMPTY, Found, Stamp, clock_at, kept, look, migrations, state_of, still
+from kagkit.adapters.store.stamps import DUMP_POLICY, EMPTY, LOCAL_PASSAGES, Found, Stamp, clock_at, kept, look, migrations, state_of, still, with_passages
 from kagkit.adapters.store.stored_text import unquoted
 from kagkit.adapters.store.sync import Change, apply
 from kagkit.domain import tsid
@@ -97,11 +99,21 @@ class FileImport:
             if found.gone:
                 refuse_gone(self._files, tuple(dump_lines.COLUMNS), had_rows=_had_rows(known, found))
             nothing_new = not found.changed and (bool(known) or says_same(conn))
-            if not nothing_new or found.stamps != known:
+            mixed_policy = ""
+            sql_modes = [mode for name, mode in found.modes.items() if not name.endswith(".json")]
+            if nothing_new and sql_modes:
+                old_policy, = told(conn, DUMP_POLICY)
+                if old_policy:
+                    old_mode, _, stored = old_policy.partition(":")
+                    if old_mode in ("none", "gzip", "zstd") and any(mode != old_mode for mode in sql_modes):
+                        mixed_policy = f"mixed:{stored or 'True'}"
+            if not nothing_new or found.stamps != known or mixed_policy:
                 if not fits(conn.serialize()):
                     raise Damaged(str(self.database.path))
                 if nothing_new:
                     keep_stamps(db, found.stamps)
+                    if mixed_policy:
+                        note(db, {DUMP_POLICY: mixed_policy})
                 else:
                     ShortWay(db, self.database, self.dump_format).go(found)
                     self._end(db, found, True)
@@ -113,7 +125,18 @@ class FileImport:
     def _whole(self, found: Found) -> str:
         """All files, by the reader of the codec: it alone says what is wrong with them."""
         try:
-            files = {name: found.contents[name] if name in found.contents else self._read(name) for name in found.stamps if not name.endswith(".json")}
+            files: dict[str, bytes] = {}
+            modes: set[str] = set()
+            for name in found.stamps:
+                if name.endswith(".json"):
+                    continue
+                if name in found.contents:
+                    data, mode = found.contents[name], found.modes.get(name, "none")
+                else:
+                    data, mode = self._read_with_mode(name)
+                files[name] = data
+                modes.add(mode)
+            disk_mode = "mixed" if len(modes) > 1 else next(iter(modes), "")
             refuse_gone(self._files, tuple(dump_lines.COLUMNS), files)
             state = state_in(self._files, files, tuple(dump_lines.COLUMNS), self.dump_format)
 
@@ -133,7 +156,7 @@ class FileImport:
                         for table, names in by_table(files).items() if table in ORDER
                         for name, lines in files_in_database(db.connection(), table, digits_of(names[0]), self.dump_format).items()
                     )
-                self._end(db, found, same)
+                self._end(db, found, same, disk_mode=disk_mode)
                 if state.format_errors not in ([], ["empty input"]):  # that one the rows tell
                     note(db, {FORM_ERRORS: json.dumps(state.format_errors, ensure_ascii=False)})
 
@@ -172,25 +195,41 @@ class FileImport:
             found: tuple[ExitStack[bool | None], Writing] = self.database.even_when_damaged(begun)
             return found
 
-    def _read(self, name: str) -> bytes:
+    def _read_with_mode(self, name: str) -> tuple[bytes, str]:
         try:
-            return (self._files / path_of(name)).read_bytes()
+            return compression.read_dump_with_mode(self._files / path_of(name))
         except FileNotFoundError:
             raise _Changed from None
 
-    def _end(self, db: Writing, found: Found, same: bool) -> None:
+    def _end(self, db: Writing, found: Found, same: bool, *, disk_mode: str | None = None) -> None:
         """What the database says of the files. The stamps are those of what was read, or everything is taken back."""
         if not still(self._files, found.stamps, migrations(self._files)):
             raise _Changed
-        self.say(db, found.stamps, "1" if same else "")
+        self.say(db, found.stamps, "1" if same else "", disk_mode=disk_mode)
 
-    def say(self, db: Writing, stamps: Mapping[str, Stamp], same: str) -> None:
+    def say(self, db: Writing, stamps: Mapping[str, Stamp], same: str, *, wrote: bool = False, disk_mode: str | None = None) -> None:
         """Which files the rows are of. `same`: the value of `SAME`, "" where the lines of the files are others than SQLite writes."""
-        since = since_of(by_key(_lines_of_times(db.connection(), [SINCE])))
-        self.database.note_state(db, compute_fingerprint(self.database.pack.raw_fingerprint, state_of(stamps)), RowTimes(since, {}))
+        conn = db.connection()
+        mode, stored = compression.dump_options(self._files.parent)
+        local = "" if stored else _passage_digest(conn)
+        note(db, {LOCAL_PASSAGES: local})
+        if wrote or disk_mode == "":
+            note(db, {DUMP_POLICY: f"{mode}:{stored}"})
+        elif disk_mode is not None:
+            note(db, {DUMP_POLICY: f"{disk_mode}:{stored}"})
+        since = since_of(by_key(_lines_of_times(conn, [SINCE])))
+        fingerprint = with_passages(state_of(stamps), local)
+        self.database.note_state(db, compute_fingerprint(self.database.pack.raw_fingerprint, fingerprint), RowTimes(since, {}))
         if same:
             note(db, {SAME: same})
         keep_stamps(db, stamps)
+
+
+def _passage_digest(conn: sqlite3.Connection) -> str:
+    digest = hashlib.sha256()
+    for row in numbered(conn, "chunk", in_order=True).values():
+        digest.update(json.dumps(row, sort_keys=True).encode("ascii"))
+    return digest.hexdigest()
 
 
 class ShortWay:

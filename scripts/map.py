@@ -67,6 +67,8 @@ from scripts._python import stop_if_too_old  # noqa: E402
 
 stop_if_too_old("map", packages=True)  # before an import that such a Python cannot do
 
+from kagkit.adapters.cache._paths import default_cache_dir  # noqa: E402
+from kagkit.adapters.cache.roblox_asset_cache import RobloxAssetCache  # noqa: E402
 from kagkit.adapters.call_graph.reader import READERS as CALL_READERS  # noqa: E402
 from kagkit.adapters.libraries.registry import known  # noqa: E402
 from kagkit.adapters.libraries.scan import ImportScan  # noqa: E402
@@ -513,7 +515,7 @@ def print_gaps(ctx: KBContext, reason: str | None, as_json: bool, gap_id: str | 
         at = places[0] if places else "?"
         closer = ctx.pack.gap_reasons.get(attrs["reason"], "tool")
         gaps.append({"id": node["id"], "at": at, "places": places, "closed_by": closer, **attrs,
-                     **({"tool_only": True, "hint": _tool_gap_hint(attrs["reason"], attrs["kind"])} if closer == "tool" else {}),
+                     **({"tool_only": True, "hint": _tool_gap_hint(attrs["reason"], attrs.get("kind", ""))} if closer == "tool" else {}),
                      **({"to_read_it": _to_read_submodule(ctx, rows, str(proof["source"]), attrs["raw"])} if proof and attrs.get("kind") == SUBMODULE else {}),
                      **({"answered_before": told_before} if (told_before := earlier(node["id"])) else {})})
     if gap_id is not None and not gaps:
@@ -650,11 +652,12 @@ def draw_into_kb(
     failed = [] if failed is None else failed
     vcs = make_vcs_by_kind()["code"]
     readings = make_readings(ctx.cfg, ctx.kb_dir)
+    assets = None if ctx.cfg.cache == "null" else RobloxAssetCache(default_cache_dir())
     servers = make_servers(choice, readings, full)
     try:
         done = draw_map(
             ctx.fs, ctx.codec, ctx.pack, ctx.check_rows, vcs, make_evidence_adapters(ctx.kb_dir)["code"],
-            lambda pinned: CommitSourceTree(vcs, pinned), make_readers(servers),
+            lambda pinned: CommitSourceTree(vcs, pinned, assets), make_readers(servers),
             kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir), only=only,
             fallback_ok=ctx.cfg.fallback_ok, servers=servers, pinned=pinned_versions(),
             source_bindings=ctx.cfg.source_bindings,

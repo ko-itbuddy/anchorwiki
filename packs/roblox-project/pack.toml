@@ -1,0 +1,8 @@
+name = "roblox-project"
+version = "0.1.0"
+description_ko = "Roblox 인스턴스, Luau와 Rojo 프로젝트의 참조를 추적하는 도메인 팩"
+checklist_version = "1"
+
+[budget]
+max_steps = 12
+max_rows = 200

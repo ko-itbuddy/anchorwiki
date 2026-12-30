@@ -1,0 +1,5 @@
+[[chunkers]]
+name = "roblox-luau"
+source_kind = "roblox"
+globs = ["*.lua", "*.luau"]
+strategy = "code_symbols"

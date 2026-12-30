@@ -955,6 +955,7 @@ class TestValues(Case):
         ])
         self.assertEqual(starting, {
             "kagkit/adapters/auto_repair.py",  # explicit claude or codex CLI on PATH, fixed cwd, own process group
+            "kagkit/adapters/codec/light_check.py",  # isolated Python running the installed pattern scanner with a timeout
             "kagkit/adapters/collab/command.py",
             "kagkit/adapters/companions.py",  # `skillshare` and `claude` of a full folder of PATH list what they have, from the home folder
             "kagkit/adapters/connectors/github.py",  # `gh` of a full folder of PATH, calling the GitHub API
@@ -1031,7 +1032,8 @@ class TestOrdinaryClones(Case):
         tools = self.clone("tools")
         for key, value in {
             "core.hooksPath": ".husky/_", "branch.main.vscode-merge-base": "origin/main", "submodule.active": ".",
-            "remote.origin.gh-resolved": "base", "user.email": "t@example.invalid", "pull.rebase": "true",
+            "remote.origin.gh-resolved": "base", "remote.origin.glab-resolved-head": "head",
+            "user.email": "t@example.invalid", "pull.rebase": "true",
             "branch.main.rebase": "true", "push.autoSetupRemote": "true", "core.autocrlf": "input", "commit.gpgsign": "true",
             "branch.pr.remote": "https://github.example.invalid/a/b.git", "branch.pr.merge": "refs/pull/7/head",
             # git-flow, git-gui, scalar and habits of people
@@ -1069,6 +1071,16 @@ class TestOrdinaryClones(Case):
                 said = [s for s in self.use(folder).split("\n | ") if s and not s.startswith("WARN")]
                 self.assertEqual(said, [])
         self.assertFalse(self.list.exists())
+
+    def test_glab_head_does_not_allow_other_remote_settings(self) -> None:
+        self.register()
+        git(self.user, "config", "remote.origin.glab-resolved-head", "head")
+        self.ok("build")
+        git(self.user, "config", "remote.origin.unknown-marker", "head")
+        refused = self.use(self.user)
+        self.assertIn("git was not started", refused)
+        self.assertIn("remote.origin.unknown-marker", refused)
+        self.assertIn("git config --unset", refused)
 
     def test_what_starts_a_program_needs_one_line_once(self) -> None:
         for name, settings in {

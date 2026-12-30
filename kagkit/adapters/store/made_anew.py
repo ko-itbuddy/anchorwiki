@@ -19,7 +19,7 @@ from kagkit.adapters.codec import sqldump6
 from kagkit.adapters.codec.deletions import TABLE as DELETED
 from kagkit.adapters.codec.journal import _replace
 from kagkit.adapters.codec.lines import row_of_line
-from kagkit.adapters.codec.sqldump import _encoded, _files, _lines
+from kagkit.adapters.codec.sqldump import _encoded, _files, _lines, _read_dump
 from kagkit.adapters.store.dump_lines import columns_of, file_of
 from kagkit.domain.faults import ChangedMeanwhile
 from kagkit.domain.joined_lines import OUT_OF_ORDER
@@ -47,7 +47,7 @@ def line_of_key(dump_dir: Path, path: str, key: str, dump_format: str) -> str:
     if not target.is_file():
         return path
     table = table_of(name)
-    for number, line in enumerate(_lines(target.read_bytes().decode("utf-8")), start=1):
+    for number, line in enumerate(_lines(_read_dump(target).decode("utf-8")), start=1):
         try:
             row = row_of_line(line, table, dump_format)
             if "|".join(map(str, row_pk_tuple(table, row))) == key:

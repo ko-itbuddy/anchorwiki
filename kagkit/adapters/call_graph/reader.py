@@ -23,7 +23,10 @@ from kagkit.adapters.call_graph.receivers_java import JavaReceivers, uses_lombok
 from kagkit.adapters.call_graph.receivers_php import PhpReceivers
 from kagkit.adapters.call_graph.receivers_python import PythonReceivers
 from kagkit.adapters.call_graph.receivers_ts import TsReceivers
-from kagkit.adapters.call_graph.roblox_map import PROJECT, SOURCEMAP, Modules, roblox_facts
+from kagkit.adapters.call_graph.roblox_assets import (
+    ASSET_LANGUAGES, MANIFEST_LANGUAGE, EmbeddedScript, asset_facts, asset_language, manifest_facts, project_text,
+)
+from kagkit.adapters.call_graph.roblox_map import SOURCEMAP, Modules, roblox_facts
 from kagkit.adapters.call_graph.server_types import difference, typed
 from kagkit.adapters.call_graph.sites import Definition, FileCode, Site, parse_code, syntax_code
 from kagkit.adapters.call_graph.templates import Component, components, template_sites
@@ -40,6 +43,7 @@ from kagkit.domain.code_facts import USES_COMPONENT, FileFacts, RefFact, SymbolF
 from kagkit.domain.model import Source
 from kagkit.domain.now_reading import one_by_one
 from kagkit.domain.qualified_name import around, last, without_types
+from kagkit.domain.roblox_project import project_file, vendor_path, wally_roots
 from kagkit.ports.lsp import LanguageServer, Place, ServerFailed, Servers
 
 
@@ -927,9 +931,82 @@ def _roblox_class(row: int, member: str) -> str:
     return ""
 
 
+def _embedded_target(target: Target, scripts: Mapping[str, EmbeddedScript]) -> Target:
+    path, name = target
+    script = scripts.get(path)
+    return (script.path, f"{script.instance}.{name}" if name else script.instance) if script else target
+
+
+def _add_embedded(base: FileFacts, file: FileFacts, script: EmbeddedScript, all_scripts: Mapping[str, EmbeddedScript]) -> FileFacts:
+    symbols, refs = list(base.symbols), list(base.refs)
+    offset = script.offset
+    for symbol in file.symbols:
+        name = f"{script.instance}.{symbol.qualname}"
+        line = symbol.line + offset
+        symbols.append(replace(
+            symbol, qualname=name, line=line, line_end=symbol.line_end + offset,
+            signature_end=symbol.signature_end + offset if symbol.signature_end else 0,
+        ))
+        refs.append(RefFact(USES_COMPONENT, script.instance, (script.path, name), line, line))
+    for ref in file.refs:
+        target = _embedded_target(ref.target, all_scripts) if ref.target else None
+        caller = f"{script.instance}.{ref.from_qualname}" if ref.from_qualname else script.instance
+        relation = ref.rel
+        if relation == "imports" and target:
+            if target[1]:
+                relation = USES_COMPONENT
+            else:
+                caller = ""
+        refs.append(replace(
+            ref, rel=relation, from_qualname=caller, target=target, line=ref.line + offset, line_end=ref.line_end + offset,
+            among=tuple(_embedded_target(target, all_scripts) for target in ref.among),
+        ))
+    return replace(
+        base, symbols=tuple(symbols), refs=tuple(refs), calls_read=base.calls_read + file.calls_read,
+        components_read=sum(ref.rel == USES_COMPONENT for ref in refs),
+    )
+
+
+def _embedded(
+    graph: dict[str, FileFacts], scripts: Mapping[str, EmbeddedScript], maps: Mapping[str, str], beside: frozenset[str],
+) -> None:
+    if not scripts:
+        return
+    files = {path: script.source for path, script in scripts.items()}
+    parsed, errors = _luau_parsed(files)
+    edges = _LuauEdges({**files, **maps}, parsed, None)
+    outside = frozenset(path for path, script in scripts.items() if script.path in beside)
+    symbols, refs = roblox_facts(parsed, outside, edges.modules, edges.roblox_declaration)
+    for name, code in parsed.items():
+        script = scripts[name]
+        found = edges.file(name, code, outside, symbols.get(name, []), refs.get(name, []))
+        graph[script.path] = _add_embedded(graph[script.path], found, script, scripts)
+    for path in errors:
+        script = scripts[path]
+        base = graph[script.path]
+        graph[script.path] = replace(base, broken=(*base.broken, (script.offset + 1, script.offset + 1)))
+
+
+def _roblox_projects(files: Mapping[str, str], beside: frozenset[str]) -> list[FileFacts]:
+    graph: dict[str, FileFacts] = {}
+    scripts: dict[str, EmbeddedScript] = {}
+    maps = {}
+    for path, text in files.items():
+        language = asset_language(path)
+        if language in ASSET_LANGUAGES:
+            graph[path], found, sourcemap = asset_facts(path, text)
+            scripts.update(found)
+            if sourcemap:
+                maps[f"{path}/{SOURCEMAP}"] = sourcemap
+        elif language == MANIFEST_LANGUAGE:
+            graph[path] = manifest_facts(path, text, files)
+    _embedded(graph, scripts, maps, beside)
+    return list(graph.values())
+
+
 class LuauCallReader:
     name = "luau-calls"
-    version = "2"
+    version = "4"
     server = "luau"
 
     def __init__(self, servers: Servers | None = None) -> None:
@@ -938,9 +1015,9 @@ class LuauCallReader:
     def language(self, rel_path: str) -> str | None:
         if rel_path.lower().endswith(luau_calls.LUAU_ENDINGS):
             return "luau"
-        if posixpath.basename(rel_path) in {PROJECT, SOURCEMAP}:
+        if project_file(rel_path) or posixpath.basename(rel_path) == SOURCEMAP:
             return "rojo"
-        return None
+        return asset_language(rel_path)
 
     def declared(self, files: dict[str, str]) -> list[FileFacts]:
         parsed, errors = _luau_parsed(files)
@@ -960,17 +1037,21 @@ class LuauCallReader:
         ]
 
     def read(self, source: str, files: dict[str, str], beside: frozenset[str] = frozenset()) -> list[FileFacts]:
+        indexed = wally_roots(files)
+        files = {path: text for path, text in files.items() if not vendor_path(path, indexed)}
         parsed, errors = _luau_parsed(files)
+        projects = _roblox_projects(files, beside)
         failed = [FileFacts(path, error=error) for path, error in errors.items()]
         if not parsed:
-            return failed
+            return [*projects, *failed]
+
         def answer(server: LanguageServer | None) -> list[FileFacts]:
             edges = _LuauEdges(files, parsed, server)
             symbols, refs = roblox_facts(parsed, beside, edges.modules, edges.roblox_declaration)
             return [edges.file(file, code, beside, symbols.get(file, []), refs.get(file, [])) for file, code in parsed.items()]
 
-        given = {file: text for file, text in files.items() if file in parsed or self.language(file) == "rojo"}
-        return [*failed, *with_server(self._servers, source, self.server, given, answer)]
+        given = {file: project_text(text) for file, text in files.items() if file in parsed or self.language(file) == "rojo"}
+        return [*projects, *failed, *with_server(self._servers, source, self.server, given, answer)]
 
 
 READERS = (

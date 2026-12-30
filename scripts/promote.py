@@ -59,19 +59,22 @@ def _preflight(ctx: KBContext, row_key: str) -> list[str]:
         )
         if refused_problem:
             problems.append(str(refused_problem))
+        by_person = row_key in checked_by_person(rows)
+        taken_over = import_problem(rows, ctx.pack, row_key, evidence_rows) if not by_person else ""
+        if taken_over:
+            problems.append(taken_over)
         latest = latest_verdicts(rows).get(row_key)
         if latest is None or latest.get("verdict") != "pass":
-            if not refused_problem:
+            if not (refused_problem or taken_over):
                 problems.append(f"{row_key}: latest independent review verdict is not pass")
         elif target is None:
             problems.append(f"row not found: {row_key}")
         else:
             if problem := hand_problem(rows, ctx.pack, table, target):
                 problems.append(str(problem))
-            if row_key not in checked_by_person(rows):
-                if problem := import_problem(rows, ctx.pack, row_key) or why_no_ai(rows, table, target, evidence_rows):
-                    problems.append(str(problem))
-            if problem := _unproven(table, row_key, evidence_rows, not evidence_rows and row_key in checked_by_person(rows)):
+            if not by_person and not taken_over and (problem := why_no_ai(rows, table, target, evidence_rows)):
+                problems.append(str(problem))
+            if problem := _unproven(table, row_key, evidence_rows, not evidence_rows and by_person):
                 problems.append(str(problem))
     return problems
 

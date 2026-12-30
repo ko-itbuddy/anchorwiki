@@ -12,12 +12,13 @@ import sqlite3
 import stat
 import time
 from collections.abc import Callable, Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import NamedTuple
 
 from kagkit.adapters.system.change_time import changed_ns
 from kagkit.adapters.codec.on_disk import files_in
+from kagkit.adapters.codec import compression
 from kagkit.domain.table_files import path_of, staged_as
 
 _SECOND = 1_000_000_000
@@ -55,6 +56,7 @@ class Found:
     stamps: dict[str, Stamp]
     contents: dict[str, bytes]
     gone: frozenset[str]
+    modes: dict[str, str] = field(default_factory=dict)
 
     @property
     def changed(self) -> frozenset[str]:
@@ -68,6 +70,12 @@ def blob_of(data: bytes) -> str:
 
 
 EMPTY = blob_of(b"")
+LOCAL_PASSAGES = "local_passages"
+DUMP_POLICY = "dump_policy"
+
+
+def with_passages(state: str, local: str | None) -> str:
+    return hashlib.sha256(f"{state}:{local}".encode("ascii")).hexdigest() if local else state
 
 
 def clock_at(path: Path) -> Callable[[], int]:
@@ -115,7 +123,9 @@ def still(folder: Path, known: Mapping[str, Stamp], beside: Iterable[Path]) -> b
 def unchanged(path: Path, known: Stamp) -> bool:
     """Whether a file holds what it held when its stamp was taken. It is opened only where the stamp cannot tell."""
     here = _look_at(path, 0)
-    return here is not None and (known.trusted and known.same_file(here) or blob_of(path.read_bytes()) == known.blob)
+    return here is not None and (
+        known.trusted and known.same_file(here) or blob_of(compression.read_dump(path)) == known.blob
+    )
 
 
 def untouched(folder: Path, known: Mapping[str, Stamp], beside: Iterable[Path]) -> bool:
@@ -160,6 +170,7 @@ def look(folder: Path, known: Mapping[str, Stamp], now: Callable[[], int], besid
     seen_ns = now()
     stamps: dict[str, Stamp] = {}
     contents: dict[str, bytes] = {}
+    modes: dict[str, str] = {}
     for name, path in _files(folder, beside).items():
         here, before = _look_at(path, seen_ns), known.get(name)
         if here is None:
@@ -167,11 +178,11 @@ def look(folder: Path, known: Mapping[str, Stamp], now: Callable[[], int], besid
         if before is not None and before.trusted and before.same_file(here):
             stamps[name] = before
             continue
-        data = path.read_bytes()
+        data, modes[name] = compression.read_dump_with_mode(path)
         stamps[name] = here = here._replace(blob=blob_of(data))
         if before is None or before.blob != here.blob:
             contents[name] = data
-    return Found(stamps, contents, frozenset(known.keys() - stamps.keys()))
+    return Found(stamps, contents, frozenset(known.keys() - stamps.keys()), modes)
 
 
 def state_of(stamps: Mapping[str, Stamp]) -> str:

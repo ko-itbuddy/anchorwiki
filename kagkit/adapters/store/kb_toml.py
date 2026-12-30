@@ -17,7 +17,6 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field, ValidationErr
 from kagkit.domain.model import KBConfig
 from kagkit.domain.peers import Identity, identity_of, identity_problems
 from kagkit.domain.personal_data import read_settings
-from kagkit.domain.route_map import Binding
 from kagkit.domain.told import one_line
 
 
@@ -56,6 +55,13 @@ class _SourceMap(BaseModel):
     bindings: dict[_Folder, _Binding] = Field(default_factory=dict)
 
 
+class _Dumps(BaseModel):
+    model_config = ConfigDict(strict=True)
+
+    compression: Literal["none", "gzip", "zstd"] = "none"
+    store_doc_passages: bool = True
+
+
 class _KbToml(BaseModel):
     """The keys above the first table, and the tables. Of several wrong values the first in this order is told."""
 
@@ -74,6 +80,7 @@ class _KbToml(BaseModel):
     cache: Any = "sqlite-cache"
     grouper: Any = "none"
     values: _Values = Field(default_factory=_Values)
+    dumps: _Dumps = Field(default_factory=_Dumps)
     kb: Any = None  # a table with a mistake states nothing and does not stop a command: see `identity_of`
 
 
@@ -87,11 +94,14 @@ _WRONG = {
     "team": "team is true or false, not {!r}",
     "values": '[values] takes follow = ["<id of a column>", ...], as map.py --follow writes it',
     "pack": 'pack is one folder, or a list of folders like pack = ["packs/code-repo", "packs/jira-tickets"]',
+    "dumps": '[dumps] takes compression = "none", "gzip" or "zstd", and store_doc_passages = true or false',
 }
 
 
 def kb_config(data: Mapping[str, Any], path: Path) -> KBConfig:
     """The settings of the parsed `kb.toml` at `path`."""
+    from kagkit.domain.route_map import Binding
+
     try:
         said = _KbToml.model_validate(dict(data))
     except ValidationError as exc:
@@ -117,6 +127,8 @@ def kb_config(data: Mapping[str, Any], path: Path) -> KBConfig:
         personal=said.personal_data,
         follow=tuple(dict.fromkeys(said.values.follow)),
         unread=_unread(data),
+        dump_compression=said.dumps.compression,
+        store_doc_passages=said.dumps.store_doc_passages,
         source_bindings={
             source: {key: Binding(binding.server, binding.prefix) for key, binding in entry.bindings.items()}
             for source, entry in said.sources.items()
@@ -128,10 +140,10 @@ _ABOVE = "above the first table"
 _BELOW_KB = frozenset({*(field.name for field in fields(Identity)), "timezone"})
 _TOP = frozenset(_KbToml.model_fields)
 _BY_SOURCE = ("fallback_ok", "own_reader", "sources")  # tables whose keys are names of sources
-_SETTINGS = _TOP - {"kb", "personal_data", "values", *_BY_SOURCE}  # the keys above the first table that are no tables
+_SETTINGS = _TOP - {"kb", "personal_data", "values", "dumps", *_BY_SOURCE}  # the keys above the first table that are no tables
 
 
-_TABLES = ("kb", "personal_data", "values", *_BY_SOURCE)
+_TABLES = ("kb", "personal_data", "values", "dumps", *_BY_SOURCE)
 
 
 def _unknown_table(key: str) -> str:
@@ -148,6 +160,7 @@ def _unread(data: Mapping[str, Any]) -> tuple[str, ...]:
     personal = data.get("personal_data", {})
     tables = [("[kb]", data.get("kb"), _BELOW_KB), ("[personal_data]", personal, frozenset({"patterns", "allowed"}))]
     tables += [("[values]", data.get("values"), frozenset(_Values.model_fields))]
+    tables += [("[dumps]", data.get("dumps"), frozenset(_Dumps.model_fields))]
     tables += [("[[personal_data.allowed]]", entry, frozenset({"source", "document", "reason"})) for entry in personal.get("allowed", [])]
     # Any name can be a source there; these three are no likely names of a repository.
     tables += [(f"[{name}]", data.get(name), frozenset(data.get(name, {})) - {"missed", "refresh", "team"}) for name in _BY_SOURCE]

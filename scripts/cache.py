@@ -20,37 +20,42 @@ stop_if_too_old("cache", packages=True)  # before an import that such a Python c
 from kagkit.adapters.cache._paths import default_cache_dir  # noqa: E402
 from kagkit.adapters.cache.former_files import clear_former_files  # noqa: E402
 from kagkit.adapters.cache.kept_copies import KeptCopies  # noqa: E402
+from kagkit.adapters.cache.view_cache import prune_views, view_stats  # noqa: E402
 from kagkit.adapters.evidence.design_adapter import DesignImageCache  # noqa: E402
 from kagkit.application.cache_uc import cache_stats, prune_cache_for_kb, purge_cache  # noqa: E402
+from kagkit.domain.redaction import mask_output  # noqa: E402
 from scripts._wiring import add_kb_option, closes_snapshots, load_kb_context, make_cache, make_evidence_adapters  # noqa: E402
 
 
 @closes_snapshots("cache")
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Inspect, prune, or purge the local source cache.")
+    parser = argparse.ArgumentParser(
+        description="Inspect the source cache and saved views, prune unused copies, or purge source copies.",
+        epilog="KAG_CACHE_DIR sets the cache location, including its views directory.")
     parser.add_argument("action", choices=["stats", "prune", "purge"])
-    add_kb_option(parser, required=False, reads=True)
+    add_kb_option(parser, required=False, reads=True, preview=True)
     parser.add_argument("--cap", type=int, default=None, help="Cache cap in bytes")
     args = parser.parse_args(argv)
 
     cache_name = "sqlite-cache"
     ctx = None
-    kb_toml = Path(args.kb) / "kb.toml"
-    if kb_toml.is_file():
+    kb = args.kb if args.action == "prune" else args.kb or "kb"
+    if kb is not None and (Path(kb) / "kb.toml").is_file():
         try:
-            ctx = load_kb_context(args.kb, sources="read" if args.action == "prune" else "skip")
+            ctx = load_kb_context(kb, sources="read" if args.action == "prune" else "skip")
         except Exception as exc:  # noqa: BLE001
             print(f"FAIL cache {exc}", file=sys.stderr)
             return 1
         cache_name = ctx.cfg.cache
 
-    cache = make_cache(cache_name, cap_bytes=args.cap)
-
     if args.action == "stats":
-        print(json.dumps(cache_stats(cache), ensure_ascii=False, sort_keys=True))
+        cache = make_cache(cache_name, cap_bytes=args.cap)
+        data = {**cache_stats(cache), "views": view_stats(default_cache_dir() / "views")}
+        print(mask_output(json.dumps(data, ensure_ascii=False, sort_keys=True)))
         return 0
 
     if args.action == "purge":
+        cache = make_cache(cache_name, cap_bytes=args.cap)
         removed = purge_cache(cache) + DesignImageCache().purge()
         base = default_cache_dir()
         if left := KeptCopies(base, ctx.kb_dir).clear_former() if ctx else [str(path) for path in clear_former_files(base, None)]:
@@ -60,21 +65,27 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.action == "prune":
-        if ctx is None:
-            print(f"FAIL cache prune kb.toml not found at {kb_toml}", file=sys.stderr)
-            return 1
-        pruned = prune_cache_for_kb(
-            cache,
+        views, failed = prune_views(default_cache_dir() / "views", _show_orphans)
+        pruned = 0 if ctx is None else prune_cache_for_kb(
+            make_cache(cache_name, cap_bytes=args.cap),
             ctx.fs,
             ctx.codec,
             make_evidence_adapters(ctx.kb_dir),
             kb_dir=str(ctx.kb_dir),
             dump_dir=str(ctx.dump_dir),
         )
-        print(f"ok cache prune removed={pruned}")
+        if failed:
+            print(f"FAIL cache prune could not remove {len(failed)} orphan views", file=sys.stderr)
+            return 1
+        print(f"ok cache prune removed={pruned} orphan_views_removed={views}")
         return 0
 
     return 2
+
+
+def _show_orphans(owners: list[Path]) -> None:
+    for owner in owners:
+        print(mask_output(f"orphan view: {json.dumps(str(owner), ensure_ascii=False)}"), flush=True)
 
 
 if __name__ == "__main__":

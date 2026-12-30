@@ -222,6 +222,8 @@ class Update:
         self.kb_dir, self.dump_dir = str(ctx.kb_dir), str(ctx.dump_dir)
         self.vcs, self.adapters = make_vcs_by_kind(ctx.kb_dir), make_evidence_adapters(ctx.kb_dir)
         self.program, self.readings = program_version(), make_readings(ctx.cfg, ctx.kb_dir)
+        if not ctx.cfg.store_doc_passages:
+            self.program += ":local-document-passages"
         self.known = {} if full else load_states(self.readings)
         self.stale = self.unchecked = self.fillable_gaps = self.waiting_words = 0
         self.documents_changed = False
@@ -869,6 +871,8 @@ def main(argv: list[str] | None = None) -> int:
         ordered = _put_in_order(before)
         settled = _settle_deleted(before)
         ordered = ordered or settled
+        if before.cfg.codec == "sqldump-6":
+            ordered = before.codec.sync_dump_options(str(before.dump_dir)) or ordered
         _follow_folders(before, args.kb)
         if args.auto_commit:
             _auto_commit_sources(args.kb)

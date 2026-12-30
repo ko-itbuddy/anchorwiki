@@ -23,7 +23,7 @@ from kagkit.adapters.store.living import FORM_ERRORS, rows_in, says_same, times_
 from kagkit.adapters.store.opened import CHUNK_SIZE, ask, ask_in_cached, chunks_of, numbered, told
 from kagkit.adapters.store.read_models import NOTE, VIEW
 from kagkit.adapters.store.refused import any_refused, refused_in, with_refused
-from kagkit.adapters.store.stamps import Stamp, blob_of, kept, migrations, state_of, unchanged
+from kagkit.adapters.store.stamps import LOCAL_PASSAGES, Stamp, blob_of, kept, migrations, state_of, unchanged, with_passages
 from kagkit.domain.model import DEFAULT_FORMAT, SIDE_SPECS, TABLE_ORDER, TABLE_SPECS, DumpFormatError, DumpState, Rows, row_pk_tuple
 from kagkit.domain.record_date import all_times
 from kagkit.domain.removal import Deletions
@@ -115,7 +115,8 @@ class LivingUnit(Asked):
         return dict(self._all[1])
 
     def mark(self) -> str:
-        return state_of(kept(self._conn))
+        local, = told(self._conn, LOCAL_PASSAGES)
+        return with_passages(state_of(kept(self._conn)), local)
 
     def times(self, keys: Collection[str] | None = None) -> dict[str, list[Row]]:
         from kagkit.adapters.store.file_tables import TIME_LINE

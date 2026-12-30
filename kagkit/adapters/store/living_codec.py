@@ -11,9 +11,11 @@ from collections.abc import Collection, Iterator, Mapping
 from contextlib import AbstractContextManager, ExitStack, contextmanager
 from datetime import datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from kagkit.adapters.codec import units
+from kagkit.adapters.codec.compression import disk_representation, dump_options
+from kagkit.adapters.codec.on_disk import files_in
 from kagkit.adapters.codec.sqldump import SqlDumpCodec
 from kagkit.adapters.codec.with_git import RowsGone
 from kagkit.adapters.store.first import RowsFirst
@@ -37,6 +39,8 @@ class LivingCodec:
 
     def __init__(self, files: SqlDumpCodec, first: RowsFirst, clock: Clock) -> None:
         self._files, self._first, self._clock = files, first, clock
+        self.document_cache = first.document_cache
+        self.restore_documents = first.restore_documents
 
     def __getattr__(self, name: str) -> Any:
         if name.startswith("__"):  # `copy` asks for these before there is a `_files`
@@ -96,6 +100,21 @@ class LivingCodec:
         from kagkit.adapters.store.unit import change
 
         return change([self.way(database, dump_dir) for database in self._first.databases()], self._files, Path(dump_dir), self._clock)
+
+    def sync_dump_options(self, dump_dir: str) -> bool:
+        from kagkit.adapters.store.opened import told
+        from kagkit.adapters.store.stamps import DUMP_POLICY
+
+        folder = Path(dump_dir)
+        mode, stored = dump_options(folder.parent)
+        with self._living(dump_dir) as seen:
+            policy, = told(seen._conn, DUMP_POLICY)
+            mismatched = any(disk_representation(path) != mode for path in files_in(folder).values())
+        if not mismatched and (policy == f"{mode}:{stored}" or (stored and policy in (None, "none:True"))):
+            return False
+        with self.change(dump_dir) as unit:
+            cast(Any, unit).keep(repack=mismatched)
+        return True
 
     def keep_texts(self, dump_dir: str, texts: Mapping[str, str], tried: Collection[Tried] = ()) -> int:
         from kagkit.adapters.store.texts import keep

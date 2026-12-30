@@ -208,6 +208,9 @@ def pack_that_takes(rows: Rows, pack: Pack = PACK) -> Pack:
 class LivingCodec:
     """`cache`: the folder of the database, by default one beside each knowledge base. `dump_format`: by default the one of the kb.toml."""
 
+    document_cache = None
+    restore_documents = None
+
     def __init__(self, cache: Path | None = None, clock: Clock = CLOCK, pack: Pack = PACK, dump_format: str | None = None) -> None:
         self._cache, self._clock, self._pack, self._format = cache, clock, pack, dump_format
 

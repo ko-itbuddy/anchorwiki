@@ -137,6 +137,94 @@ class JevGate(unittest.TestCase):
         self.service.assert_not_called()
         self.assertEqual(self.held.writes, 0)
 
+    def test_new_keyword_accepts_a_one_row_source_with_a_reason(self) -> None:
+        self.held.rows = _rows({"pay.py": ["settle_chargeback"]}, {"refund": ["환불"]})
+        new = {"key": "dispute", "words": ["이의", "objection"], "from": ["chargeback"], "reason": "asked often"}
+        chooser = SimpleNamespace(name="model", new=[new], readable=True, choose=lambda qs: [])
+        with patch.object(words, "FileChooser", return_value=chooser):
+            code, out, err = self.command("--answers", "in-memory")
+        self.assertEqual(code, 0, out + err)
+        self.assertEqual(self.held.writes, 1)
+
+    def test_offered_word_does_not_clear_the_gate_for_a_one_row_source(self) -> None:
+        self.held.rows = _rows(
+            {"cart.py": ["coupon"], "pay.py": ["coupon"], "desk.py": ["chargeback"]},
+            {"refund": ["환불"]},
+        )
+        self.assertEqual(self.command("--jev")[0], 0)
+        code, out, err = self.command("--ask")
+        self.assertEqual(code, 0, err)
+        sent = {q["word"] for q in json.loads(out)["questions"]}
+        self.assertEqual(sent, {"coupon"})
+
+        new = {"key": "dispute", "words": ["이의", "objection"], "from": ["coupon", "chargeback"], "reason": ""}
+        chooser = words._JsonChooser("model", {"choices": []})
+        file_chooser = SimpleNamespace(name="model", new=[new], readable=True, choose=chooser.choose)
+        with patch.object(words, "FileChooser", return_value=file_chooser):
+            code, out, err = self.command("--answers", "in-memory")
+            self.assertEqual((code, out, self.held.writes), (5, "", 0), err)
+            self.assertIn("outside the current model batch", err)
+
+            new["reason"] = "asked often"
+            with patch("sys.stderr", io.StringIO()):
+                with self.assertRaisesRegex(words._ModelGate, "outside the current model batch"):
+                    words._take_model(self.ctx, chooser, [new], Limits(), on=True, sent=sent)
+            self.assertEqual(self.held.writes, 0)
+
+            new["from"] = ["chargeback"]
+            code, out, err = self.command("--answers", "in-memory")
+            self.assertEqual(code, 0, out + err)
+            self.assertEqual(self.held.writes, 1)
+
+    def _reject_new_keyword(self, sources: list[str], message: str) -> None:
+        new = {"key": "dispute", "words": ["이의", "objection"], "from": sources, "reason": "asked often"}
+        chooser = SimpleNamespace(name="model", new=[new], readable=True, choose=lambda qs: [])
+        with patch.object(words, "FileChooser", return_value=chooser):
+            code, out, err = self.command("--answers", "in-memory")
+        self.assertEqual((code, out), (5, ""), err)
+        self.assertIn(message, err)
+        self.assertEqual(self.held.writes, 0)
+
+    def test_new_keyword_rejects_a_private_one_row_source(self) -> None:
+        self.held.rows = _rows({"pay.py": ["settle_chargeback"]}, {"refund": ["환불"]})
+        self.ctx.cfg.personal = Settings(allowed=frozenset({("app", "pay.py")}))
+        self._reject_new_keyword(["chargeback"], "outside the current model batch")
+
+    def test_new_keyword_requires_a_source_for_each_from_word(self) -> None:
+        self.held.rows = _rows({"pay.py": ["settle_chargeback"]}, {"refund": ["환불"]})
+        self._reject_new_keyword(["madeupword"], "word without a source")
+
+    def test_new_keyword_counts_one_row_sources_towards_the_batch_cap(self) -> None:
+        self.held.rows = _rows({"pay.py": ["chargeback receipt"]}, {"refund": ["환불"]})
+        with patch.object(words, "Limits", return_value=Limits(words_per_run=1)), \
+                patch.object(words, "somebody_there", return_value=False), patch.object(words, "answered") as prompt:
+            self._reject_new_keyword(["chargeback", "receipt"], "exceed the model batch cap of 1")
+        prompt.assert_not_called()
+
+    def test_new_keyword_rejects_multi_row_words_outside_the_model_batch(self) -> None:
+        private_settings = Settings(allowed=frozenset({("app", "pay.py"), ("app", "cart.py"), ("app", "desk.py")}))
+        for private, settings, message in (
+            (False, Settings(), "Jev has not answered"),
+            (True, private_settings, "outside the current model batch"),
+        ):
+            self.ctx.cfg.personal = settings
+            for field, sources, aliases in (("from", ["coupon"], ["할인"]), ("words", [], ["할인", "coupon"])):
+                with self.subTest(private=private, field=field):
+                    new = {"key": "discount", "words": aliases, "from": sources, "reason": "asked often"}
+                    chooser = SimpleNamespace(name="model", new=[new], readable=True, choose=lambda qs: [])
+                    with patch.object(words, "FileChooser", return_value=chooser):
+                        code, out, err = self.command("--answers", "in-memory")
+                    self.assertEqual((code, out), (5, ""))
+                    self.assertIn(message, err)
+                    self.assertEqual(self.held.writes, 0)
+
+    def test_new_keyword_rejects_two_row_source_below_the_model_threshold(self) -> None:
+        self.held.rows = _rows(
+            {"pay.py": ["settle_chargeback"], "desk.py": ["reverse_chargeback"]}, {"refund": ["환불"]},
+        )
+        with patch.object(words, "Limits", return_value=Limits(small_wiki=1)):
+            self._reject_new_keyword(["chargeback"], "outside the current model batch")
+
     def test_jev_stays_off_and_over_cap_requires_a_person_at_a_terminal(self) -> None:
         self.held.rows = many(41)
         self.enabled.return_value = False

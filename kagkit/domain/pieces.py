@@ -17,6 +17,7 @@ from kagkit.domain.pack_schema import ChunkerRule
 from kagkit.domain.path_pattern import path_matches
 from kagkit.domain.personal_data import Settings, find_personal, piece_texts, values_of
 from kagkit.domain.redaction import Refusal, find_values, is_code_path
+from kagkit.domain.roblox_project import ROBLOX_KINDS, vendor_script
 
 Piece = dict[str, Any]
 
@@ -34,7 +35,12 @@ def types_no_rule_takes(paths: Iterable[str], globs: Sequence[str], shown: int =
 
 def rule_of(file: str, rules: Iterable[ChunkerRule]) -> ChunkerRule | None:
     """The first rule that takes this file."""
-    return next((rule for rule in rules if any(path_matches(file, glob) for glob in rule.globs)), None)
+    vendor = vendor_script(file)
+    return next((
+        rule for rule in rules
+        if (not vendor or rule.source_kind not in ROBLOX_KINDS)
+        and any(path_matches(file, glob) for glob in rule.globs)
+    ), None)
 
 
 def without_sensitive(source: str, path: str, text: str, chunks: Iterable[RawChunk]) -> tuple[list[RawChunk], list[Refusal]]:

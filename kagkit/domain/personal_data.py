@@ -47,6 +47,11 @@ class Settings:
     allowed: frozenset[tuple[str, str]] = frozenset()  # (source, document) that may hold personal data
 
 
+def has_custom_patterns(table: object) -> bool:
+    """Whether validating or scanning these settings may execute a user-supplied expression."""
+    return isinstance(table, dict) and bool(table.get("patterns"))
+
+
 def read_settings(table: object) -> Settings:
     """A setting that cannot be used is a ValueError that names it and quotes nothing of a pattern."""
     if not isinstance(table, dict):
@@ -128,10 +133,18 @@ def _matches(text: str, own: tuple[tuple[str, str], ...]) -> Iterator[tuple[int,
     for match in _RESIDENT.finditer(text):
         if _is_resident(match):
             yield match.start(), match.end(), KR_RESIDENT, _digits(match.group())
+    yield from _configured_matches(text, own)
+
+
+def _configured_matches(text: str, own: tuple[tuple[str, str], ...]) -> Iterator[tuple[int, int, str, str]]:
     for name, pattern in own:
         for match in re.finditer(pattern, text):
             if match.group():
                 yield match.start(), match.end(), name, match.group()
+
+
+def has_configured_match(text: str, own: tuple[tuple[str, str], ...]) -> bool:
+    return next(_configured_matches(text, own), None) is not None
 
 
 def find_personal(text: str, own: tuple[tuple[str, str], ...] = ()) -> list[Found]:

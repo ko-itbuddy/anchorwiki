@@ -82,9 +82,12 @@ class GitWorktreeSnapshotter:
         warn: Callable[[str], None],
         tip_lookup: RemoteTipLookup | None = None,
         validate_kb: Callable[[Path], str | None] | None = None,
+        *,
+        offline: bool = False,
     ) -> None:
         self._warn = warn
-        self._tip_lookup: RemoteTipLookup = tip_lookup if tip_lookup is not None else GitHubTipLookup()
+        self._offline = offline
+        self._tip_lookup = None if offline else tip_lookup if tip_lookup is not None else GitHubTipLookup()
         self._validate_kb = validate_kb
         self.kb_pulled = False
         self._pull_notes: dict[str, str | None] = {}  # KB folder -> what `pull_kb_repo` found
@@ -112,10 +115,14 @@ class GitWorktreeSnapshotter:
     ) -> subprocess.CompletedProcess[str]:
         try:
             return run_git(
-                repo, list(args), env, text=True, encoding="utf-8", errors="replace", timeout=_TIMEOUT_SECONDS, input=given
+                repo, list(args), env, offline=self._offline, text=True, encoding="utf-8", errors="replace", timeout=_TIMEOUT_SECONDS, input=given
             )
         except (OSError, subprocess.TimeoutExpired) as exc:
             return subprocess.CompletedProcess(list(args), 127, "", str(exc))
+
+    @property
+    def offline(self) -> bool:
+        return self._offline
 
     def _require(self, name: str, repo: Path, what: str, *args: str, env: dict[str, str] | None = None) -> str:
         cp = self._git(repo, *args, env=env)
@@ -337,7 +344,7 @@ class GitWorktreeSnapshotter:
         """Name -> (its commit, when that was committed), from one start of git. One that names no commit here is left out."""
         asked = "".join(f"{name}^{{commit}}\n" for name in names).encode("utf-8", "surrogateescape")
         try:
-            done = run_git(repo, ["cat-file", "--batch"], input=asked, timeout=_TIMEOUT_SECONDS)
+            done = run_git(repo, ["cat-file", "--batch"], offline=self._offline, input=asked, timeout=_TIMEOUT_SECONDS)
         except (OSError, subprocess.TimeoutExpired):
             return {}
         if done.returncode != 0:
@@ -490,9 +497,10 @@ class GitWorktreeSnapshotter:
     def _read_ahead(self, repo: Path, branches: list[str]) -> None:
         in_use = sorted(self._in_use.get(repo, ()))
         try:
-            self._ask(repo, [*branches, *in_use])
-            if in_use:
-                self._fetch_together(repo, branches, in_use)
+            if not self._offline:
+                self._ask(repo, [*branches, *in_use])
+                if in_use:
+                    self._fetch_together(repo, branches, in_use)
         except SourceUnreachableError:
             return  # `snapshot` raises it again for each source of this repository, and only for those
         for branch in branches:
@@ -548,7 +556,7 @@ class GitWorktreeSnapshotter:
         if repo in self._unreachable:
             return self._unreachable[repo]  # do not wait for the same remote twice
         explicit = [b for b in branches if b]
-        if explicit and len(explicit) == len(branches):
+        if self._tip_lookup is not None and explicit and len(explicit) == len(branches):
             origin = self._setting(repo, "remote.origin.url") or ""
             if found := self._tip_lookup.tips(origin, explicit):
                 if all(is_commit(found.get(b, "")) for b in explicit):
@@ -631,11 +639,11 @@ class GitWorktreeSnapshotter:
         except RuntimeError:
             return unchecked
         if is_address(remote):
-            return self._behind_address(repo, remote, merge, unchecked)
+            return None if self._offline else self._behind_address(repo, remote, merge, unchecked)
         tracking = self._git(repo, "rev-parse", "--symbolic-full-name", f"{branch}@{{upstream}}").stdout.strip()
         if not tracking:
             return unchecked
-        if remote != ".":
+        if remote != "." and not self._offline:
             in_use = sorted(self._in_use.get(repo, ())) if remote == "origin" else []  # compared with `origin/<branch>`
             cp = self._git(repo, "ls-remote", remote, merge, *(f"refs/heads/{b}" for b in in_use))
             tips = {ref: sha for sha, _, ref in (line.partition("\t") for line in cp.stdout.splitlines())}
@@ -681,6 +689,12 @@ class GitWorktreeSnapshotter:
         return self._kb_repo == Path(repo_root).resolve()
 
     def _default_branch(self, name: str, repo: Path) -> str:
+        if self._offline:
+            prefix = "refs/remotes/origin/"
+            ref = self._git(repo, "symbolic-ref", "--quiet", prefix + "HEAD").stdout.strip()
+            if not ref.startswith(prefix) or not ref.removeprefix(prefix):
+                self._fail(name, "origin/HEAD is missing offline; fetch or name the remote branch")
+            return ref.removeprefix(prefix)
         if repo not in self._default_branches and (error := self._ask(repo, ())):
             self._fail(name, f"cannot reach origin: {error}")
         if repo not in self._default_branches:
@@ -704,6 +718,10 @@ class GitWorktreeSnapshotter:
         """The commit origin has for the branch, fetched when it is not the one that is here."""
         self._plain(name, remote_branch)
         tracking = f"refs/remotes/origin/{remote_branch}"
+        if self._offline:
+            if cached := self._here(repo, tracking):
+                return cached
+            self._fail(name, f"{tracking} is missing offline; fetch the branch first")
         if (repo, remote_branch) not in self._tips:
             if error := self._ask(repo, [remote_branch]):
                 self._fail(name, f"cannot reach origin: {error}")
@@ -759,7 +777,7 @@ class GitWorktreeSnapshotter:
         """All files of a commit as `ls-tree -r -z` prints them, b"" when git cannot."""
         if (repo, commit) not in self._listings:
             try:
-                done = run_git(repo, ["ls-tree", "-r", "-z", commit], timeout=_TIMEOUT_SECONDS)
+                done = run_git(repo, ["ls-tree", "-r", "-z", commit], offline=self._offline, timeout=_TIMEOUT_SECONDS)
             except (OSError, subprocess.TimeoutExpired):
                 return b""
             if done.returncode != 0:

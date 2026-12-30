@@ -1,0 +1,11 @@
+{
+  "name": "Example",
+  "tree": {
+    "$className": "DataModel",
+    "ReplicatedStorage": {
+      "$className": "ReplicatedStorage",
+      "Counter": {"$path": "Counter.luau"},
+      "Display": {"$path": "Display.rbxmx"}
+    }
+  }
+}

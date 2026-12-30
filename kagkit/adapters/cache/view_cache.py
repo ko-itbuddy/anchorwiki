@@ -23,11 +23,13 @@ from typing import Any
 
 from kagkit.adapters.cache._paths import as_on_disk, is_same, kept_name, remove_inside
 from kagkit.adapters.store.living import holds_only
+from kagkit.adapters.system.any_link import is_link
 from kagkit.adapters.system.owner import belongs_to_me, files_have_owners
 
 _META = "view.json"
 _PROOF = "proof.json"  # what only a new check reads
 _KB = "kb.path"
+_LAST_USED = "last_used"
 _ABANDONED_SECONDS = 3600
 _ROWS = ".rows"  # the living database; it alone may hold the texts of passages
 _AWAY_SECONDS = 30 * 24 * 3600  # how long it outlives its wiki, counted from its last write: a disk may be connected again
@@ -101,6 +103,78 @@ def wiki_of_copy(cache: Path, file: Path) -> Path | None:
         return None
 
 
+def _view_owner(folder: Path) -> Path | None:
+    with suppress(OSError, UnicodeError, ValueError):
+        note = folder / _KB
+        if not is_link(folder) and _private(folder) and stat.S_ISREG(note.lstat().st_mode):
+            owner = Path(note.read_text(encoding="utf-8"))
+            if owner.is_absolute() and kept_name(owner) == folder.name:
+                return owner
+    return None
+
+
+def _owned_views(base: Path) -> Iterable[tuple[Path, Path]]:
+    try:
+        folders = sorted(base.iterdir()) if not is_link(base) and _private(base.parent) and _private(base) else []
+    except FileNotFoundError:
+        return
+    for folder in folders:
+        if (owner := _view_owner(folder)) is not None:
+            yield folder, owner
+
+
+def view_stats(base: Path) -> dict[str, object]:
+    entries = []
+    total = 0
+    for folder, owner in _owned_views(base):
+        size = 0
+        try:
+            mtime = folder.lstat().st_mtime
+        except FileNotFoundError:
+            continue
+        with suppress(OSError):
+            marker = (folder / _LAST_USED).lstat()
+            if stat.S_ISREG(marker.st_mode):
+                mtime = marker.st_mtime
+        for path, directories, files in os.walk(folder):
+            directories[:] = [name for name in directories if not is_link(Path(path) / name)]
+            for name in files:
+                with suppress(FileNotFoundError):
+                    info = (Path(path) / name).lstat()
+                    if stat.S_ISREG(info.st_mode):
+                        size += info.st_size
+        entries.append({"id": folder.name, "kb_path": str(owner), "bytes": size, "mtime": mtime})
+        total += size
+    return {"count": len(entries), "bytes": total, "entries": entries}
+
+
+def _wiki_is_gone(owner: Path) -> bool:
+    try:
+        owner.lstat()
+    except (FileNotFoundError, NotADirectoryError):
+        return True
+    except OSError:
+        return False
+    return False
+
+
+def prune_views(base: Path, tell: Callable[[list[Path]], None]) -> tuple[int, list[Path]]:
+    orphans = [(folder, owner) for folder, owner in _owned_views(base) if _wiki_is_gone(owner)]
+    tell([owner for _, owner in orphans])
+    removed = 0
+    failed = []
+    for folder, owner in orphans:
+        if _view_owner(folder) == owner and _wiki_is_gone(owner):
+            try:
+                if remove_inside(base, folder):
+                    removed += 1
+                else:
+                    failed.append(folder)
+            except ValueError:
+                failed.append(folder)
+    return removed, failed
+
+
 class FolderViewCache:
     """`work` is the folder a command searches in; one copy of it is kept per KB, named by its key."""
 
@@ -110,6 +184,17 @@ class FolderViewCache:
         self.kept = base / kept_name(self.kb_dir)
         self.work, self._now = work, now
         self.program = program_id()
+
+    def _touch(self) -> None:
+        with suppress(OSError):
+            fd, path = tempfile.mkstemp(prefix=".last-used-", dir=self.kept)
+            try:
+                os.close(fd)
+                now = self._now()
+                os.utime(path, (now, now))
+                os.replace(path, self.kept / _LAST_USED)
+            finally:
+                Path(path).unlink(missing_ok=True)
 
     def _note(self, folder: Path) -> dict[str, Any] | None:
         if not all(_private(f) for f in (self.base.parent, self.base, self.kept, folder)):
@@ -145,6 +230,7 @@ class FolderViewCache:
                 target = self.work / name
                 _place_file(folder / name, target, link=True)
                 placed.append(target)
+            self._touch()
             return meta
         except (OSError, ValueError, KeyError, TypeError, AttributeError):
             for target in placed:
@@ -171,6 +257,7 @@ class FolderViewCache:
                 (fresh / _PROOF).write_text(json.dumps(proof, ensure_ascii=False), encoding="utf-8")
             shutil.rmtree(self.kept / key, ignore_errors=True)
             os.replace(fresh, self.kept / key)
+            self._touch()
             self._tidy(key)
         except (OSError, ValueError, TypeError):
             if fresh is not None:
@@ -245,7 +332,7 @@ class FolderViewCache:
                 shutil.rmtree(old, ignore_errors=True)
         for other in self.base.iterdir():
             note = other / _KB
-            if not note.is_file() or Path(note.read_text(encoding="utf-8")).is_dir():
+            if not note.is_file() or not _wiki_is_gone(Path(note.read_text(encoding="utf-8"))):
                 continue
             if self._now() - _last_write(other / _ROWS) > _AWAY_SECONDS:
                 shutil.rmtree(other, ignore_errors=True)

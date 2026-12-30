@@ -27,7 +27,10 @@ nothing at all from a knowledge base that does not say `visibility = "public"` u
 from __future__ import annotations
 
 import argparse
+import csv
+import io
 import json
+import os
 import sys
 from collections.abc import Sequence
 from dataclasses import asdict, dataclass
@@ -48,15 +51,15 @@ from kagkit.adapters.chooser.jev import WHAT_LEAVES, cli_chooser_of_this_user, j
 from kagkit.adapters.peers import read_list  # noqa: E402
 from kagkit.adapters.system.on_path import on_path  # noqa: E402
 from kagkit.application.build_uc import build_kb  # noqa: E402
-from kagkit.application.keywords_uc import Taken, ask_outside, decisions, join_sure, keywords_of, model_state, open_questions, take_in  # noqa: E402
+from kagkit.application.keywords_uc import Taken, ask_outside, decisions, join_sure, keywords_of, model_sources, model_state, open_questions, take_in  # noqa: E402
 from kagkit.application.review_uc import review_and_promote_many, review_items  # noqa: E402
-from kagkit.application.words_uc import add_words, count_without_words, judge_words, next_words_review, without_words  # noqa: E402
+from kagkit.application.words_uc import WORD_COLUMNS, WORD_STATUSES, add_words, count_without_words, export_words, judge_words, next_words_review, without_words  # noqa: E402
 from kagkit.domain.alignment import OWN_WORDS  # noqa: E402
 from kagkit.domain.keyword_choice import Answer, Limits, Question, looks_private, may_be_sent  # noqa: E402
 from kagkit.domain.keyword_words import spoken  # noqa: E402
 from kagkit.domain.model import Rows  # noqa: E402
 from kagkit.domain.peers import PUBLIC  # noqa: E402
-from kagkit.domain.redaction import mask_tree  # noqa: E402
+from kagkit.domain.redaction import mask_output, mask_tree  # noqa: E402
 from kagkit.domain.row_hash import latest_verdicts  # noqa: E402
 from kagkit.domain.shell_words import in_powershell, quoted  # noqa: E402
 from kagkit.domain.told import one_line  # noqa: E402
@@ -87,20 +90,34 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--model", default="", help="With --auto: override model name for the read-only CLI")
     parser.add_argument("--decisions", action="store_true", help="The latest words that got their place: keyword, by whom, when, verdict")
     parser.add_argument("--last", type=int, default=20, help="With --decisions: how many")
+    parser.add_argument("--export", action="store_true", help="Export words and their current review in a stable order")
+    parser.add_argument("--status", nargs="?", const="all", choices=("all", *WORD_STATUSES), help="Count words by status, or filter the export")
+    parser.add_argument("--format", choices=("tsv", "json"), help="Export format (default: tsv)")
+    parser.add_argument("--json", action="store_true", help="Export JSON")
+    parser.add_argument("--out", metavar="FILE", help="Write the export to a new file")
     add_kb_option(parser)
     args = parser.parse_args(argv)
     reviewed, args.row = args.row, args.row[-1] if args.row else ""
     if len(reviewed) > 1 and not args.review:
         parser.error("--row is given once, except with --review")
-    asked = (args.add, args.file, args.missing, args.review, args.judge, args.jev, args.ask, args.answers, args.auto, args.decisions)
+    if args.export and args.status == "all":
+        args.status = None
+    listing = args.export or args.status is not None
+    asked = (args.add, args.file, args.missing, args.review, args.judge, args.jev, args.ask, args.answers, args.auto, args.decisions, listing)
     if sum(map(bool, asked)) != 1 or bool(args.row) != (bool(args.add) or args.review and bool(args.row)):
-        print("FAIL words give --row with --add, or --file, --missing, --review, --judge, --jev, --ask, --answers, --auto or --decisions", file=sys.stderr)
+        print("FAIL words give --row with --add, or --file, --missing, --review, --judge, --jev, --ask, --answers, --auto, --decisions, --export or --status", file=sys.stderr)
         return 2
     if args.count and not args.missing:
         print("FAIL words --count goes with --missing", file=sys.stderr)
         return 2
+    if (args.format or args.json or args.out) and not args.export:
+        parser.error("--format, --json and --out go with --export")
+    if args.json and args.format == "tsv":
+        parser.error("--json conflicts with --format tsv")
     try:
         ctx = load_kb_context(args.kb, sources="skip")
+        if listing:
+            return _export(ctx, args)
         if args.count:
             with ctx.codec.look(str(ctx.dump_dir)) as unit:
                 print(json.dumps(count_without_words(unit.everything(), ctx.pack), ensure_ascii=False))
@@ -141,6 +158,41 @@ def main(argv: list[str] | None = None) -> int:
     if done.ok:
         print(f"ok words rows={done.rows} new={done.words}; run build.py, then review them")
     return 0 if done.ok else 1
+
+
+def _inside_kb(output: Path, kb_dir: Path) -> bool:
+    for path in (output.parent.resolve(), output.resolve()):
+        if path.is_relative_to(kb_dir):
+            return True
+        if any(cur.is_dir() and os.path.samefile(cur, kb_dir) for cur in (path, *path.parents)):
+            return True
+    return False
+
+
+def _export(ctx: KBContext, args: argparse.Namespace) -> int:
+    output = Path(args.out) if args.out else None
+    if output is not None and _inside_kb(output, ctx.kb_dir):
+        raise ValueError("--out must be outside the KB")
+    with ctx.codec.look(str(ctx.dump_dir)) as unit:
+        records = export_words(unit.everything(), None if args.status == "all" else args.status)
+    if not args.export:
+        print(json.dumps({"count": len(records), **{s: sum(row["verdict"] == s for row in records) for s in WORD_STATUSES}}))
+        return 0
+    records = [{column: mask_output(value) for column, value in row.items()} for row in records]
+    if args.json or args.format == "json":
+        text = json.dumps(records, ensure_ascii=False) + "\n"
+    else:
+        stream = io.StringIO(newline="")
+        writer = csv.writer(stream, delimiter="\t", lineterminator="\n")
+        writer.writerow(WORD_COLUMNS)
+        writer.writerows([row[column] for column in WORD_COLUMNS] for row in records)
+        text = stream.getvalue()
+    if output is not None:
+        with output.open("x", encoding="utf-8", newline="") as file:
+            file.write(text)
+    else:
+        sys.stdout.write(text)
+    return 0
 
 
 def _review(ctx: KBContext, asked: list[str]) -> int:
@@ -390,20 +442,40 @@ def _take_model(
     ctx: KBContext, chooser: FileChooser | _JsonChooser, new: list[dict[str, Any]], limits: Limits, *,
     on: bool, sent: set[str] | None = None,
 ) -> Taken:
-    incoming = {a.word for a in chooser.choose([])}
-    incoming.update(spoken(w) for item in new if isinstance(item.get("from"), list) for w in item["from"] if isinstance(w, str))
-    aliases = {spoken(w) for item in new if isinstance(item.get("words"), list) for w in item["words"] if isinstance(w, str)}
-
     def allowed(rows: Rows) -> list[Question]:
         _, questions, unasked, error = _state(ctx, rows, limits, on=on)
         _check_jev(ctx, unasked, error)
-        used = incoming | (aliases & {q.word for q in open_questions(rows, limits)} if aliases else set())
         if on:
             questions = questions[:limits.words_per_run]
-        elif sent is None:
-            _confirm_batch(len(used), limits.words_per_run)
         questions = [q for q in questions if sent is None or q.word in sent]
-        if unoffered := used - {q.word for q in questions}:
+        offered = {q.word for q in questions}
+        choice_words = {a.word for a in chooser.choose([])}
+        open_set, covered, sendable_single = model_sources(rows, limits, ctx.cfg.personal)
+        own = ctx.cfg.personal.patterns
+        all_refs: set[str] = set()
+        bad_new_words: set[str] = set()
+        for entry in new:
+            from_list = entry["from"] if isinstance(entry.get("from"), list) else []
+            words_list = entry["words"] if isinstance(entry.get("words"), list) else []
+            if any(looks_private(value, own) for value in (entry.get("key"), *from_list, *words_list) if isinstance(value, str)):
+                raise _ModelGate("FAIL words new keyword contains private text")
+            sources = {spoken(word) for word in from_list if isinstance(word, str)}
+            if sources - covered:
+                raise _ModelGate("FAIL words new keyword contains a word without a source")
+            refs = sources | ({spoken(word) for word in words_list if isinstance(word, str)} & covered)
+            all_refs.update(refs)
+            bad_new_words.update((refs & open_set) - offered)
+            singles = refs - open_set
+            bad_new_words.update(singles - sendable_single)
+            if singles and (sent is not None or not str(entry.get("reason") or "").strip()):
+                bad_new_words.update(singles)
+        total_used = choice_words | all_refs
+        if on or sent is not None:
+            if len(total_used) > limits.words_per_run:
+                raise _ModelGate(f"FAIL words answers exceed the model batch cap of {limits.words_per_run}")
+        else:
+            _confirm_batch(max(len(total_used), len(new)), limits.words_per_run)
+        if unoffered := (choice_words - offered) | bad_new_words:
             _counts(jev="ready" if on else "off", unasked=len(unoffered))
             follow = f"; run {_jev_command(ctx)}, then --ask" if on else "; run --ask"
             raise _ModelGate(f"FAIL words answers contain words outside the current model batch{follow}")

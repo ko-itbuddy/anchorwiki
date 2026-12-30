@@ -524,7 +524,56 @@ def make_first(cfg: KBConfig, kb_dir: Path, pack: Pack) -> RowsFirst | None:
     """Where the rows are held while commands work with them, and the rules of a write."""
     if cfg.store != "sqlite":
         return None
-    return RowsFirst((lambda: None) if cfg.cache == "null" else FolderViewCache(default_cache_dir() / "views", kb_dir, kb_dir).rows_folder, pack)
+    folder = (lambda: None) if cfg.cache == "null" else FolderViewCache(default_cache_dir() / "views", kb_dir, kb_dir).rows_folder
+    if cfg.store_doc_passages:
+        return RowsFirst(folder, pack)
+    from contextlib import nullcontext
+    from types import SimpleNamespace
+
+    from kagkit.adapters.codec.document_cache import DocumentCache
+    from kagkit.adapters.program import version_in
+    from kagkit.application.ingest_uc import ingest_sources
+    from kagkit.domain.checks import LOCAL_DOCUMENTS
+
+    def restore(codec: Any, dump_dir: str) -> list[str]:
+        with codec.look(dump_dir, "source") as view:
+            choices = [row for row in own_sources(view.find("source")) if is_read(row) and pack.adapter_of(str(row["kind"])) in LOCAL_DOCUMENTS]
+        if not choices:
+            return []
+        if questions := open_questions(kb_dir, _local_sources(kb_dir, choices)):
+            raise _refused(kb_dir, questions)
+        scoped: Any = SimpleNamespace(look=lambda *_: nullcontext(SimpleNamespace(find=lambda _: choices)))
+        snapshotter = GitWorktreeSnapshotter(_warn)
+        _SNAPSHOTTERS.append(snapshotter)
+        fs = LocalFS(REPO_ROOT)
+        unreached: dict[str, str] = {}
+        try:
+            plan = snapshot_sources(
+                fs, scoped, snapshotter, kb_dir=str(kb_dir), dump_dir=dump_dir,
+                require_path=True, unreached=unreached,
+                nowhere=str(Path(tempfile.gettempdir()).resolve() / f"kag-not-reached-{uuid.uuid4().hex}"),
+            )
+            for note in plan.notes:
+                _warn(note)
+            for name, reason in unreached.items():
+                _warn(one_line(mask_values(f"source {name!r}: {reason}; document passages skipped")))
+            if not (names := [str(row["name"]) for row in choices if row["name"] not in unreached]):
+                return []
+            out = ingest_sources(
+                LocalFS(REPO_ROOT, plan.redirects), codec, pack, make_vcs_by_kind(kb_dir), make_evidence_adapters(kb_dir),
+                kb_dir=str(kb_dir), dump_dir=dump_dir, source_filter=names, only_if_changed=True,
+            )
+            for name in sorted(out.away.keys() | {source for source, _ in out.unread}):
+                _warn(one_line(mask_values(f"source {name!r}: some originals could not be read; document passages skipped")))
+            return out.errors
+        finally:
+            _SNAPSHOTTERS.remove(snapshotter)
+            snapshotter.close()
+
+    cache = folder()
+    policy = f"{version_in(REPO_ROOT)}:{pack.raw_fingerprint}:{(kb_dir / 'kb.toml').read_text(encoding='utf-8')}"
+    documents = DocumentCache(cache / "documents", policy, _pinned_commit) if cache else None
+    return RowsFirst(folder, pack, document_cache=documents, restore_documents=restore)
 
 
 def make_kept_store(cfg: KBConfig, kb_dir: Path, codec: Any) -> Any:
@@ -658,9 +707,14 @@ def other_wikis(kb_dir: Path) -> list[tuple[str, Path]]:
     return [(one.name, Path(one.path)) for one in listed if (Path(one.path) / "dumps").is_dir() and Path(one.path).resolve() != here]
 
 
-def make_vcs_by_kind(kb_dir: Path | None = None) -> dict[str, Any]:
+def _offline_snapshot() -> bool:
+    """Source readers created during loading follow the current snapshot's transport policy."""
+    return bool(_SNAPSHOTTERS and _SNAPSHOTTERS[-1].offline)
+
+
+def make_vcs_by_kind(kb_dir: Path | None = None, *, offline: bool = False) -> dict[str, Any]:
     """`kb_dir`: who reads; without it no file of lessons is opened."""
-    git_vcs = GitVersionControl(_pinned_commit, _is_kb_repo, _pinned_branch)
+    git_vcs = GitVersionControl(_pinned_commit, _is_kb_repo, _pinned_branch, offline=offline or _offline_snapshot())
     none_vcs = NoneVersionControl()
     return {
         "code": git_vcs,
@@ -675,7 +729,7 @@ def make_vcs_by_kind(kb_dir: Path | None = None) -> dict[str, Any]:
     }
 
 
-def originals_of(folders: PeerFolders) -> Callable[[str], Originals | str]:
+def originals_of(folders: PeerFolders, *, offline: bool = False) -> Callable[[str], Originals | str]:
     """Opens the sources of another KB as they lie here. Only of one the user trusts, and nothing is fetched for it."""
     from kagkit.application.links_uc import Originals
 
@@ -701,12 +755,14 @@ def originals_of(folders: PeerFolders) -> Callable[[str], Originals | str]:
             ])
         except Exception:  # noqa: BLE001  # the words of the error may hold a path of this machine
             return "its settings, its pack or its sources could not be opened here"
-        return Originals(fs, pack, make_evidence_adapters(kb_dir, vcs), str(kb_dir), closed)
+        return Originals(fs, pack, make_evidence_adapters(kb_dir, vcs, offline=offline), str(kb_dir), closed)
 
     return opened
 
 
-def make_evidence_adapters(kb_dir: Path | None = None, vcs: GitVersionControl | None = None, servers: Any = None) -> dict[str, Any]:
+def make_evidence_adapters(
+    kb_dir: Path | None = None, vcs: GitVersionControl | None = None, servers: Any = None, *, offline: bool = False,
+) -> dict[str, Any]:
     """`servers`: the language servers that confirm where the pieces of code begin; for a command that cuts and stores them."""
     from kagkit.adapters.evidence.code_adapter import CodeEvidenceAdapter
     from kagkit.adapters.evidence.doc_adapter import DocEvidenceAdapter, DocLinesAdapter
@@ -715,10 +771,14 @@ def make_evidence_adapters(kb_dir: Path | None = None, vcs: GitVersionControl | 
     from kagkit.adapters.evidence.lesson_adapter import LessonsAdapter
     from kagkit.adapters.lsp.definitions import ServerDefinitions
 
-    git_vcs = vcs or GitVersionControl(_pinned_commit, _is_kb_repo, _pinned_branch)
+    offline = offline or _offline_snapshot()
+    if vcs is None:
+        vcs = GitVersionControl(_pinned_commit, _is_kb_repo, _pinned_branch, offline=offline)
+    elif offline:
+        vcs = vcs.offline_reader()
     adapters: dict[str, Any] = {
         "kb": KbItemEvidence(PeerFolders()),
-        "code": CodeEvidenceAdapter(git_vcs, ServerDefinitions(servers) if servers is not None else None),
+        "code": CodeEvidenceAdapter(vcs, ServerDefinitions(servers) if servers is not None else None),
         "doc": DocEvidenceAdapter(),
         "doc_lines": DocLinesAdapter(),
         LESSONS: LessonsAdapter(LessonFolder(kb_dir)),
@@ -988,13 +1048,13 @@ def _refused(kb_dir: Path, questions: Sequence[Question], arrived: str = "") -> 
 @in_step("load")
 def load_kb_context(
     kb_arg: str, *, sources: str = "read", unreached: dict[str, str] | None = None, moving: bool = False,
-    left_out_at_length: bool = False,
+    left_out_at_length: bool = False, offline: bool = False,
 ) -> KBContext:
     """Load the KB. This is the single place where git sources are fetched and snapshotted.
 
     `sources`: "read" reads git/origin sources from their latest remote state;
     "verify" only fetches them (commands that write into the source folder);
-    "skip" is for commands that never open a source.
+    "skip" is for commands that never open a source. With `offline`, origin refs are read without contacting origin.
     With `unreached` a source whose origin fails is put there and the others go on; the caller leaves it out.
     `moving` is for `migrate.py --format` alone: a KB of an older format gets the codec of `_READ_WHILE_MOVED`.
     """
@@ -1024,11 +1084,11 @@ def load_kb_context(
     store = make_kept_store(cfg, kb_dir, codec)
     snapshotter: GitWorktreeSnapshotter | None = None  # none: no source is read
     if sources != "skip":
-        snapshotter = GitWorktreeSnapshotter(_warn, validate_kb=_validate_pulled_kb(cfg, pack, clock))
+        snapshotter = GitWorktreeSnapshotter(_warn, validate_kb=_validate_pulled_kb(cfg, pack, clock), offline=offline)
         _SNAPSHOTTERS.append(snapshotter)
         # Before any row is read: every question below is then about the rows that this command goes on with.
         with step("originals"):
-            pulled = snapshotter.pull_kb_repo(str(kb_dir))
+            pulled = None if offline else snapshotter.pull_kb_repo(str(kb_dir))
         if snapshotter.kb_pulled:
             forget()
             if cfg.cache != "null" and (rows_dir := FolderViewCache(default_cache_dir() / "views", kb_dir, kb_dir).rows_folder()) is not None:

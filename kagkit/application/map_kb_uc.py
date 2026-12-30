@@ -335,7 +335,7 @@ class _Translator:
         for item in facts:
             for s in one_per_name(item.symbols):  # a name defined twice (overloads) is one place
                 places.setdefault((item.path, s.qualname), CodePlace(
-                    name, item.path, s.qualname, s.line, s.line_end, s.kind, s.doc, s.signature))
+                    name, item.path, s.qualname, s.line, s.line_end, "function" if s.kind == "method" else s.kind, s.doc, s.signature))
         by_file: dict[str, list[CodePlace]] = {f.path: [] for f in facts}
         for (path, _), place in places.items():
             by_file[path].append(place)
@@ -851,7 +851,10 @@ def _inputs(
         parts = plan.submodules.get(name)
         return [[[folder, part, trees.get(part, "")] for folder, part in parts.read.items()], parts.unread] if parts else []
 
-    return {name: {"map": routes, **({_CALLS: digest(*calls, *of_submodules(name))} if callers else {})} for name in plan.sources}
+    return {
+        name: {"map": routes, **({_CALLS: digest(*calls, src.kind, *of_submodules(name))} if callers else {})}
+        for name, (src, _) in plan.sources.items()
+    }
 
 
 def draw_map(

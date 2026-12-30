@@ -11,6 +11,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 for place in (str(ROOT), str(ROOT / "tests")):
@@ -22,6 +23,7 @@ from tests import in_program  # noqa: E402
 from hosted import HOST, use_host  # noqa: E402
 
 from kagkit.adapters.route_map.laravel_routes import LaravelRouteReader  # noqa: E402
+from kagkit.adapters.route_map.source_tree import LocalSourceTree  # noqa: E402
 from kagkit.adapters.route_map.spring_routes import SpringRouteReader  # noqa: E402
 from kagkit.adapters.route_map.ts_calls import TsCallReader  # noqa: E402
 from kagkit.domain.route_map import (  # noqa: E402
@@ -60,6 +62,22 @@ def write(folder: Path, files: dict[str, str]) -> Path:
 def run_map(*args: str) -> subprocess.CompletedProcess[str]:
     """The preview by parsing; what the servers change is tested in test_map_kb and test_lsp."""
     return in_program.start("map", ["--servers=off", *args])
+
+
+class TestLocalSourceTree(unittest.TestCase):
+    def test_symlink_root_is_skipped_before_walk(self) -> None:
+        root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        target = write(root / "outside", {"app.ts": "const value = 1;"})
+        link = root / "linked-root"
+        try:
+            link.symlink_to(target, target_is_directory=True)
+        except OSError as error:
+            self.skipTest(f"symlinks unavailable: {error}")
+        with patch("kagkit.adapters.route_map.source_tree.os.walk") as walk:
+            loaded = LocalSourceTree().load("test", str(link), (TsCallReader(),))
+        walk.assert_not_called()
+        self.assertEqual(loaded.files, {})
+        self.assertEqual([(item.file, item.reason) for item in loaded.unread], [(".", "symlink")])
 
 
 class TestJoin(unittest.TestCase):
@@ -146,7 +164,7 @@ class TestFixtureMap(unittest.TestCase):
             coverage["scanned"],
             {"web": {"typescript": 3}, "orders": {"java": 2}, "catalog": {"php": 3}},
         )
-        self.assertIn({"repo": "catalog", "file": "README.md", "reason": "no_reader"}, coverage["not_read"])
+        self.assertIn({"repo": "catalog", "file": "README.md", "reason": "no_reader", "span": [0, 0]}, coverage["not_read"])
         self.assertEqual({s["status"] for s in coverage["sites"]}, {"ok"})
 
 

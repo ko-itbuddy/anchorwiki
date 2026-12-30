@@ -1,0 +1,113 @@
+"""Bounded, disposable projections of Roblox assets in the user's cache."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import stat
+import tempfile
+import zlib
+from pathlib import Path
+
+from kagkit.adapters.cache.view_cache import _private
+from kagkit.adapters.system.any_link import is_link
+from kagkit.adapters.system.file_lock import take_lock
+from kagkit.domain.signs import is_hex
+
+_ENTRY_BYTES = 16 * 1024 * 1024
+_STORED_BYTES = _ENTRY_BYTES + 64 * 1024  # compressed data and checksum
+_CACHE_BYTES = 64 * 1024 * 1024
+_SAFE_OPEN = getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+
+
+class RobloxAssetCache:
+    def __init__(self, root: Path) -> None:
+        self.root = root.absolute()
+        self.folder = self.root / "roblox-assets"
+
+    def _file(self, key: tuple[str, str, str, str]) -> Path:
+        digest = hashlib.sha256(json.dumps(key).encode("ascii")).hexdigest()
+        return self.folder / (digest + ".z")
+
+    def _ready(self, *, create: bool = False) -> bool:
+        if any(is_link(path) for path in (self.folder, self.root, *self.root.parents)):
+            return False
+        if create:
+            self.root.mkdir(parents=True, mode=0o700, exist_ok=True)
+        if not self.root.is_dir() or not _private(self.root):
+            return False
+        if create:
+            self.folder.mkdir(mode=0o700, exist_ok=True)
+        return self.folder.is_dir() and _private(self.folder)
+
+    def get(self, key: tuple[str, str, str, str]) -> str | None:
+        file = self._file(key)
+        try:
+            if not self._ready() or is_link(file) or not stat.S_ISREG(file.lstat().st_mode):
+                return None
+            with os.fdopen(os.open(file, os.O_RDONLY | _SAFE_OPEN), "rb") as stream:
+                raw = stream.read(_STORED_BYTES + 1)
+            if len(raw) > _STORED_BYTES:
+                return None
+            checksum, _, body = raw.partition(b"\n")
+            if checksum != hashlib.sha256(body).hexdigest().encode("ascii"):
+                return None
+            inflater = zlib.decompressobj()
+            data = inflater.decompress(body, _ENTRY_BYTES + 1)
+            if len(data) <= _ENTRY_BYTES and inflater.eof and not inflater.unused_data:
+                return data.decode("utf-8")
+        except (OSError, ValueError, zlib.error):
+            pass
+        return None
+
+    def put(self, key: tuple[str, str, str, str], value: str) -> None:
+        if len(value) > _ENTRY_BYTES:
+            return
+        file = self._file(key)
+        lock = self.root / "roblox-assets.lock"
+        try:
+            data = value.encode("utf-8")
+            if len(data) > _ENTRY_BYTES or not self._ready(create=True) or is_link(lock):
+                return
+            body = zlib.compress(data, level=1)
+            payload = hashlib.sha256(body).hexdigest().encode("ascii") + b"\n" + body
+            with os.fdopen(os.open(lock, os.O_CREAT | os.O_RDWR | _SAFE_OPEN, 0o600), "r+b") as handle:
+                if stat.S_ISREG(os.fstat(handle.fileno()).st_mode):
+                    take_lock(handle)
+                    if not is_link(file) and len(payload) <= _STORED_BYTES:
+                        self._make_room(file, len(payload))
+                        self._write(file, payload)
+        except (OSError, ValueError):
+            pass
+
+    def _make_room(self, file: Path, size: int) -> None:
+        entries = []
+        with os.scandir(self.folder) as listing:
+            for entry in listing:
+                if entry.name == file.name or not entry.is_file(follow_symlinks=False):
+                    continue
+                # Include old buckets in the budget as they are replaced by projections.
+                if not (is_hex(entry.name, 3, 3) or entry.name.endswith(".z") and is_hex(entry.name[:-2], 64, 64)):
+                    continue
+                info = entry.stat(follow_symlinks=False)
+                size += info.st_size
+                entries.append((info.st_mtime_ns, entry.name, info.st_size))
+        if size > _CACHE_BYTES:
+            for _, name, used in sorted(entries):
+                (self.folder / name).unlink()
+                size -= used
+                if size <= _CACHE_BYTES:
+                    break
+
+    def _write(self, file: Path, payload: bytes) -> None:
+        fresh = None
+        try:
+            handle, fresh = tempfile.mkstemp(dir=self.folder)
+            with os.fdopen(handle, "wb") as stream:
+                stream.write(payload)
+            os.replace(fresh, file)
+            fresh = None
+        finally:
+            if fresh is not None:
+                Path(fresh).unlink(missing_ok=True)

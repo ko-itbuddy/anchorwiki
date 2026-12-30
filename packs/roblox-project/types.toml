@@ -1,0 +1,137 @@
+concept_rels = []
+
+[types.module]
+label_ko = "모듈"
+category = "code"
+fields = { path = "text", language = "text?", titles = "text?", buttons = "text?" }
+
+[types.function]
+label_ko = "함수"
+category = "code"
+fields = { path = "text", symbol = "text", language = "text?", signature = "text?" }
+
+[types.class]
+label_ko = "클래스"
+category = "code"
+fields = { path = "text", symbol = "text", language = "text?" }
+
+[types.route]
+label_ko = "라우트"
+category = "code"
+fields = { method = "text", path = "text" }
+writer = "tool"
+
+[types.queue]
+label_ko = "큐"
+category = "code"
+fields = { broker = "text?", kind = "text?" }
+writer = "tool"
+
+[types.schedule]
+label_ko = "예약 시각"
+category = "code"
+fields = { when = "text", setting = "text?" }
+writer = "tool"
+
+[types.binding]
+label_ko = "주소 연결"
+category = "code"
+fields = { client = "text", base = "text", server = "text", prefix = "text?", schema = "text?" }
+writer = "tool"
+
+[types.gap]
+label_ko = "아직 잇지 못한 곳"
+category = "code"
+fields = { kind = "text", reason = "text", rel = "text", from = "text?", method = "text?", path = "text?", base = "text?", raw = "text?", candidates = "text?", waits = "int", tool = "text", state = "text", filled_by = "text?" }
+writer = "tool-only"
+
+[types.source_index]
+label_ko = "소스 색인"
+category = "code"
+fields = { source = "text", commit = "text", tree = "text", analyzers = "text", coverage = "text", methods = "text?", inputs = "text?", unaccounted = "text?" }
+writer = "tool-only"
+
+[rels.contains]
+label_ko = "포함"
+src = ["module", "class"]
+dst = ["function", "class"]
+
+[rels.calls]
+label_ko = "호출"
+src = ["function", "class", "module"]
+dst = ["function", "class"]
+writer = "tool"
+
+[rels.uses_component]
+label_ko = "컴포넌트 사용"
+src = ["function", "class", "module"]
+dst = ["function", "class"]
+writer = "tool"
+
+[rels.overrides]
+label_ko = "메서드 구현"
+src = ["function"]
+dst = ["function"]
+writer = "tool"
+
+[rels.imports]
+label_ko = "임포트"
+src = ["module"]
+dst = ["module"]
+writer = "tool"
+
+[rels.requests]
+label_ko = "요청"
+src = ["function", "module"]
+dst = ["route"]
+writer = "tool"
+
+[rels.publishes]
+label_ko = "메시지 보냄"
+src = ["function", "class", "module"]
+dst = ["queue"]
+writer = "tool"
+
+[rels.consumes]
+label_ko = "메시지 받음"
+src = ["function", "class", "module"]
+dst = ["queue"]
+writer = "tool"
+
+[rels.runs_at]
+label_ko = "정해진 시각에 시작"
+src = ["function"]
+dst = ["schedule"]
+writer = "tool"
+
+[rels.routes]
+label_ko = "라우트 처리"
+src = ["route"]
+dst = ["function"]
+writer = "tool"
+
+[gap_reasons]
+base-unbound = "model"
+base-ambiguous = "person"
+url-dynamic = "model"
+path-not-literal = "model"
+handler-unresolved = "model"
+call-unresolved = "tool"
+component-unresolved = "tool"
+call-ambiguous = "model"
+caller-unknown = "tool"
+screen-ambiguous = "model"
+route-ambiguous = "model"
+no-route = "person"
+target-not-indexed = "tool"
+parse-error = "tool"
+no-analyzer = "tool"
+library-unread = "tool"
+ddl-unsupported = "tool"
+table-dynamic = "model"
+queue-dynamic = "tool"
+field-untyped = "tool"
+value-unread = "tool"
+field-not-tied = "tool"
+field-use-open = "tool"
+no-table = "person"

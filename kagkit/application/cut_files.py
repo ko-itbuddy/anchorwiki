@@ -7,8 +7,9 @@ import json
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from functools import cached_property
-from typing import Any
+from typing import Any, Protocol
 
+from kagkit.domain.checks import LOCAL_DOCUMENTS
 from kagkit.domain.chunking import (
     Defined,
     RawChunk,
@@ -37,11 +38,22 @@ from kagkit.domain.personal_data import Settings, document_of, find_personal, pe
 from kagkit.domain.pieces import Piece, cut_elsewhere, new_personal_data, rule_of, types_no_rule_takes, without_sensitive
 from kagkit.domain.read_from import with_branch
 from kagkit.domain.redaction import Refusal, find_values, is_code_path
+from kagkit.domain.roblox_project import ROBLOX_KINDS, vendor_script, wally_roots
 from kagkit.domain.stand_in import IN_THE_CLOUD, LFS_POINTER, annex_pointer_message, in_the_cloud, is_annex_pointer, is_lfs_pointer, is_pointer
 from kagkit.ports.protocols import CodeEvidence, EvidenceAdapter, VersionControl, WorkspaceFS, of_code
 
 # Which part of a chunk's locator names its file; the chunks of other kinds name an act or a page.
 NAMES_FILE = {"code": "path", "doc": "doc_id", "doc_lines": "doc_id", LESSONS: "doc_id", "design": "file"}
+
+
+class PieceCache(Protocol):
+    def pieces(self, key: str, version: str, source: str, file: str, pieces: list[Piece] | None = None) -> list[Piece] | None: ...
+
+    def file_version(self, location: str, file: str) -> str: ...
+
+    def blobs(self, location: str, files: Sequence[str]) -> dict[str, str]: ...
+
+    def now(self) -> float: ...
 
 
 @dataclass
@@ -87,6 +99,7 @@ class StoredPieces:
     rows: Rows
     settings: Settings
     settled: Collection[str]  # sources that this program read before with this pack
+    cache: PieceCache | None = None
 
     @cached_property
     def _by_document(self) -> dict[tuple[str, str], list[Piece]]:
@@ -424,10 +437,11 @@ class SourceAt:
 
 def cut_files(
     cutting: Cutting, stored: StoredPieces, src: Source, kind: str, rules: Sequence[ChunkerRule], vcs: VersionControl,
-    adapters: Mapping[str, EvidenceAdapter],
+    adapters: Mapping[str, EvidenceAdapter], *, location: str | None = None, on_disk: bool = False,
 ) -> None:
+    cache = stored.cache if kind in LOCAL_DOCUMENTS else None
     try:
-        commit = vcs.head(src)
+        commit = "" if cache and on_disk and all(rule.strategy != "code_symbols" for rule in rules) else vcs.head(src)
         files = vcs.list_files(src, commit)
     except (RuntimeError, OSError) as exc:
         if kind == LESSONS:  # one that is closed keeps no other source from being read
@@ -438,16 +452,30 @@ def cut_files(
         return
     for folder in vcs.closed_folders(src) if hasattr(vcs, "closed_folders") else ():
         cutting.unread[(src.name, f"{folder}/")] = FOLDER_CLOSED
+    indexed = wally_roots(files)
     chosen = [(file, rule) for file in files if (rule := rule_of(file, rules))]
-    not_here = {real: IN_THE_CLOUD for file in files if (real := in_the_cloud(file)) and real not in files and rule_of(real, rules)}
-    vcs.prefetch(src, commit, [file for file, _ in chosen])
+    not_here = {
+        real: IN_THE_CLOUD for file in files
+        if (real := in_the_cloud(file)) and real not in files and rule_of(real, rules)
+    }
+    vcs.prefetch(src, commit, [file for file, rule in chosen if cache is None or not _cacheable(rule.strategy)])
     at = SourceAt(src, kind, vcs, commit, adapters)
     closed: list[str] = []
     _confirm_code(cutting, at, [file for file, rule in chosen if rule.strategy == "code_symbols"])
+    blobs = cache.blobs(src.location, [file for file, _ in chosen]) if cache and on_disk else {}
     for file, rule in one_by_one(chosen, src.name):
         if unsafe_relpath(file):
             cutting.unread[(src.name, file)] = NAME_OF_ANOTHER_PLACE
             continue
+        if closed_name(file):
+            closed.append(file)
+            continue
+        cached = None
+        if cache and _cacheable(rule.strategy):
+            cached = _cached_document(cache, at, location, file, rule.strategy, on_disk, blobs.get(file, ""))
+            if cached and (pieces := cache.pieces(cached.key, cached.version, src.name, file)) is not None:
+                cutting.pieces.extend(pieces)
+                continue
         try:
             text = at.text(file)
         except ClosedByName:
@@ -456,13 +484,15 @@ def cut_files(
         except (RuntimeError, OSError, ValueError) as exc:
             cutting.unread[(src.name, file)] = why_unreadable(exc)
             continue
+        if rule.source_kind in ROBLOX_KINDS and vendor_script(file, indexed, text=text):
+            continue
         if is_lfs_pointer(text) and stored.had_text(src.name, NAMES_FILE.get(kind, ""), file, text):
             not_here[file] = LFS_POINTER
             continue
         if is_annex_pointer(text):
             not_here[file] = annex_pointer_message(file)
             continue
-        _cut_file(cutting, stored, at, file, rule.strategy, text)
+        _cut_document(cutting, stored, at, file, rule.strategy, text, cached)
     cutting.tell_closed(src.name, closed)
     if kind == LESSONS:
         not_here |= dict.fromkeys(_lessons_away(cutting, stored, src.name, files), FILE_GONE)
@@ -487,6 +517,52 @@ def _confirm_code(cutting: Cutting, at: SourceAt, files: Iterable[str]) -> None:
             continue  # named when it is its turn to be cut
     if code:
         cutting.told += at.definitions.confirm(at.src.name, code)
+
+
+def _cacheable(strategy: str) -> bool:
+    return strategy not in ("code_symbols", "web_sections", LESSONS)
+
+
+@dataclass(frozen=True)
+class CachedDocument:
+    key: str
+    version: str
+    disk_version: str
+
+
+def _cached_document(
+    cache: PieceCache, at: SourceAt, location: str | None, file: str, strategy: str, on_disk: bool, blob: str,
+) -> CachedDocument | None:
+    disk_version = cache.file_version(at.src.location, file) if on_disk else ""
+    if on_disk and not disk_version:
+        return None
+    if not on_disk:
+        try:
+            blob = at.blob(file)
+        except (OSError, RuntimeError, ValueError):
+            blob = ""
+    key = canonical_json([at.src.name, location or at.src.location, at.src.main_branch, at.src.settings, file, strategy])
+    return CachedDocument(key, f"git:{blob}" if blob else disk_version, disk_version)
+
+
+def _cut_document(
+    cutting: Cutting, stored: StoredPieces, at: SourceAt, file: str, strategy: str, text: str, cached: CachedDocument | None,
+) -> None:
+    cache = stored.cache
+    if cache is None or cached is None:
+        _cut_file(cutting, stored, at, file, strategy, text)
+        return
+    version = cached.version or hashlib.sha256(text.encode("utf-8", "surrogatepass")).hexdigest()
+    if not cached.version and (pieces := cache.pieces(cached.key, version, at.src.name, file)) is not None:
+        cutting.pieces.extend(pieces)
+        return
+    start, before = cache.now(), len(cutting.pieces)
+    before_problems = (len(cutting.errors), len(cutting.refused), len(cutting.unread), len(cutting.personal))
+    _cut_file(cutting, stored, at, file, strategy, text)
+    stable = not cached.disk_version or cached.disk_version == cache.file_version(at.src.location, file)
+    if stable and before_problems == (len(cutting.errors), len(cutting.refused), len(cutting.unread), len(cutting.personal)):
+        cache.pieces(cached.key, version, at.src.name, file, cutting.pieces[before:])
+    cutting.told.append(f"document {at.src.name!r}/{file}: cut in {cache.now() - start:.3f}s")
 
 
 def _cut_file(cutting: Cutting, stored: StoredPieces, at: SourceAt, file: str, strategy: str, text: str) -> None:

@@ -2,23 +2,39 @@
 
 from __future__ import annotations
 
+import hashlib
+import io
 import os
+from collections.abc import Collection
 from pathlib import Path
 
+from kagkit.adapters.cache.roblox_asset_cache import RobloxAssetCache
+from kagkit.adapters.call_graph.roblox_assets import (
+    ASSET_LANGUAGES, MANIFEST_LANGUAGE, XML_LANGUAGE, asset_key, project_blob, project_inventory,
+)
 from kagkit.adapters.system.any_link import is_link
 from kagkit.domain.code_files import SKIPPED_FOLDERS, is_test
 from kagkit.domain.key_files import named
+from kagkit.domain.roblox_project import HEADER_BYTES, annex_pointer, project_marker, vendor_path, vendor_script, wally_roots
 from kagkit.domain.route_map import Unread
 from kagkit.ports.route_map import SourceFiles, Wants
 
-_MAX_BYTES = 1_000_000
+MAX_CODE_BYTES = 1_000_000
+_ROBLOX_LANGUAGES = ASSET_LANGUAGES | {MANIFEST_LANGUAGE}
 
 
-def skip_reason(rel: str, readers: tuple[Wants, ...]) -> tuple[str, str]:
+def skip_reason(
+    rel: str, readers: tuple[Wants, ...], *, roblox: bool = True,
+) -> tuple[str, str]:
     """(language, "") for a file to read, ("", reason code) for one to leave out."""
     *folders, _ = rel.split("/")
-    language = next((found for r in readers if (found := r.language(rel))), None)
+    language = next((
+        found for reader in readers
+        if (found := reader.language(rel)) and (roblox or found not in _ROBLOX_LANGUAGES)
+    ), None)
     if SKIPPED_FOLDERS.intersection(folders):
+        return "", "excluded_directory"
+    if language in _ROBLOX_LANGUAGES | {"luau", "rojo"} and vendor_path(rel):
         return "", "excluded_directory"
     if language is None:
         return "", "no_reader"
@@ -31,7 +47,7 @@ def skip_reason(rel: str, readers: tuple[Wants, ...]) -> tuple[str, str]:
 
 def text_or_reason(content: bytes) -> tuple[str, str]:
     """(text, "") or ("", reason code); line ends become `\\n`, as everywhere in the KB."""
-    if len(content) > _MAX_BYTES:
+    if len(content) > MAX_CODE_BYTES:
         return "", "too_large"
     try:
         return content.decode("utf-8-sig").replace("\r\n", "\n").replace("\r", "\n"), ""
@@ -39,7 +55,17 @@ def text_or_reason(content: bytes) -> tuple[str, str]:
         return "", "not_utf8"
 
 
+def has_project_marker(paths: Collection[str]) -> bool:
+    return any(
+        project_marker(path) and not vendor_path(path) and not SKIPPED_FOLDERS.intersection(path.split("/")[:-1])
+        for path in paths
+    )
+
+
 class LocalSourceTree:
+    def __init__(self, asset_cache: RobloxAssetCache | None = None) -> None:
+        self.asset_cache = asset_cache
+
     def load(self, repo: str, root: str, readers: tuple[Wants, ...]) -> SourceFiles:
         loaded = SourceFiles()
         base = Path(root)
@@ -47,36 +73,90 @@ class LocalSourceTree:
         def skip(name: str, reason: str) -> None:
             loaded.unread.append(Unread(repo, name, reason))
 
+        if is_link(base):
+            skip(".", "symlink")
+            return loaded
+
         def failed(error: OSError) -> None:
             skip(os.path.relpath(error.filename, base), "unreadable_directory")
 
+        inventory: set[str] = set()
+        candidates: dict[str, bytes | None] = {}
         for folder, directories, names in os.walk(base, onerror=failed):
             here = Path(folder)
             kept = []
             for directory in sorted(directories):
                 rel = (here / directory).relative_to(base).as_posix() + "/"
+                if is_link(here / directory):
+                    skip(rel, "symlink")
+                    continue
+                inventory.add(rel)
                 if directory in SKIPPED_FOLDERS:
                     skip(rel, "excluded_directory")
-                elif is_link(here / directory):
-                    skip(rel, "symlink")
                 else:
                     kept.append(directory)
             directories[:] = kept
             for name in sorted(names):
                 path = here / name
                 rel = path.relative_to(base).as_posix()
-                language, reason = skip_reason(rel, readers)
-                if not reason and path.is_symlink():
-                    reason = "symlink"
-                text = ""
-                if not reason:
-                    try:
-                        too_large = path.stat().st_size > _MAX_BYTES
-                        text, reason = ("", "too_large") if too_large else text_or_reason(path.read_bytes())
-                    except OSError:
-                        reason = "unreadable_file"
-                if reason:
-                    skip(rel, reason)
-                else:
-                    loaded.files[rel], loaded.languages[rel] = text, language
+                pointer = None
+                if is_link(path):
+                    pointer = _local_annex(path)
+                    if pointer is None:
+                        skip(rel, "symlink")
+                        continue
+                inventory.add(rel)
+                candidates[rel] = pointer
+        indexed = wally_roots(inventory)
+        roblox = has_project_marker(candidates)
+        for rel, pointer in candidates.items():
+            language, reason = skip_reason(rel, readers, roblox=roblox)
+            if reason:
+                skip(rel, reason)
+                continue
+            try:
+                text, reason = self._read_local(base / rel, rel, language, pointer)
+            except OSError:
+                skip(rel, "unreadable_file")
+                continue
+            if reason:
+                skip(rel, reason)
+            elif language == "luau" and vendor_script(rel, indexed, text=text):
+                skip(rel, "excluded_directory")
+            else:
+                loaded.files[rel], loaded.languages[rel] = text, language
+        project_inventory(loaded.files, inventory)
         return loaded
+
+    def _read_local(self, path: Path, name: str, language: str, pointer: bytes | None) -> tuple[str, str]:
+        if pointer is not None:
+            return (project_blob(name, io.BytesIO(pointer)), "") if language in ASSET_LANGUAGES else ("", "symlink")
+        if is_link(path):
+            return "", "symlink"
+        with path.open("rb") as stream:
+            if language not in ASSET_LANGUAGES:
+                return text_or_reason(stream.read(MAX_CODE_BYTES + 1))
+            if self.asset_cache is None:
+                return project_blob(name, stream), ""
+            limit = MAX_CODE_BYTES if language == XML_LANGUAGE else HEADER_BYTES
+            if os.fstat(stream.fileno()).st_size > limit:
+                return project_blob(name, stream), ""
+            content = stream.read(limit + 1 if language == XML_LANGUAGE else limit)
+            if len(content) > limit:
+                stream.seek(0)
+                return project_blob(name, stream), ""
+            key = asset_key(name, "100644", hashlib.sha256(content).hexdigest())
+            if (cached := self.asset_cache.get(key)) is not None:
+                return cached, ""
+            text = project_blob(name, io.BytesIO(content))
+            self.asset_cache.put(key, text)
+            return text, ""
+
+
+def _local_annex(path: Path) -> bytes | None:
+    try:
+        if path.is_symlink() and annex_pointer(target := os.fsencode(os.readlink(path))):
+            return target
+    except OSError:
+        pass
+    return None

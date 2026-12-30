@@ -110,7 +110,9 @@ def _blob(data: bytes) -> str:
 
 
 def _content_id(path: Path) -> str:
-    return _blob(path.read_bytes()) if path.is_file() else _NONE
+    from kagkit.adapters.codec.compression import read_dump
+
+    return _blob(read_dump(path)) if path.is_file() else _NONE
 
 
 def _ways_out(base: Path, journal: Path, entries: list[list[str]]) -> str:
@@ -264,20 +266,26 @@ def _replace(
     _refuse_places(base.resolve(), changed)
     has_deleted = any(table_of(str(name_of(name))) == _DELETED for name in changed)
     changed = {name: changed[name] for name in sorted(changed, key=lambda name: _move_order(name, changed[name], restores, has_deleted))}
+    from kagkit.adapters.codec.compression import dump_options, encode, validate_encoded
+
+    mode, _ = dump_options(base.parent)
     after = {name: _NONE if data is None else _blob(data) for name, data in changed.items()}
     journal = _journal_dir(base.resolve())
     journal.mkdir(parents=True, exist_ok=(journal / _IDS).is_file())
     try:
-        for name, data in changed.items():
-            if data is not None:
-                _fsync_write(journal / staged_as(name), data)
-        if check:  # sees the staged files; when it raises, none of them is taken
-            try:
+        try:
+            for name, data in changed.items():
+                if data is not None:
+                    staged = journal / staged_as(name)
+                    packed = encode(data, mode, label=name)
+                    validate_encoded(packed, name)
+                    _fsync_write(staged, packed)
+            if check:
                 check(journal)
-            except BaseException:
-                if journal.is_dir():
-                    _throw_away(base, journal)
-                raise
+        except BaseException:
+            if journal.is_dir():
+                _throw_away(base, journal)
+            raise
         held = [f"{name} {_content_id(base / name) if known is None else known.get(name, _NONE)} {blob}" for name, blob in after.items()]
         _fsync_write(journal / "COMMIT.tmp", "\n".join(held).encode("utf-8"))
         refuse_lost_lock(base.resolve().parent)

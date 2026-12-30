@@ -197,9 +197,9 @@ def _lines(text: str) -> list[str]:
 
 def _read_dump(path: Path) -> bytes:
     """A link could show a file of the user as if it were part of the KB."""
-    if path.is_symlink():
-        raise ValueError(f"{path.name} is a link; a dump must be a file of its own")
-    return path.read_bytes()
+    from kagkit.adapters.codec.compression import read_dump
+
+    return read_dump(path)
 
 
 def _new_or_changed(stored: Rows, rows: Rows) -> frozenset[RowKey]:
@@ -211,7 +211,7 @@ def _new_or_changed(stored: Rows, rows: Rows) -> frozenset[RowKey]:
 
 
 def _files(base: Path) -> dict[str, bytes]:
-    return {name: _read_dump(path) for name, path in files_in(base).items() if path.is_file()}
+    return {name: _read_dump(path) for name, path in files_in(base).items()}
 
 
 def _fingerprint(files: dict[str, bytes], tables: tuple[str, ...], dump_format: str) -> str:
@@ -553,6 +553,10 @@ def rows_in(files: dict[str, bytes], known: tuple[str, ...], dump_format: str = 
 
 def state_in(base: Path, files: dict[str, bytes], known: tuple[str, ...], dump_format: str = DEFAULT_FORMAT) -> DumpState:
     """What all files of the folder `base` say together, read under one lock. A row that a deletion hides stands beside the others."""
+    from kagkit.adapters.codec.compression import decode
+
+    if dump_format == "sqldump-6":
+        files = {name: decode(data, name) for name, data in files.items()}
     numbers: dict[str, list[int]] = {}
     tables, errors = _parse_files(
         files, known, strict=True, uids=numbers, dump_format=dump_format, merging=merge_is_open(base), kb_dir=base.resolve().parent,
@@ -565,6 +569,8 @@ def state_in(base: Path, files: dict[str, bytes], known: tuple[str, ...], dump_f
 
 class SqlDumpCodec:
     name = "sqldump"
+    document_cache = None
+    restore_documents = None
 
     def __init__(
         self, dump_format: str = DEFAULT_FORMAT, guard: Guard | None = None, clock: Clock | None = None,
