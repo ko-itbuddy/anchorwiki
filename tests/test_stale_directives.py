@@ -42,6 +42,26 @@ class StaleDirectivesTest(unittest.TestCase):
                 text = f"Do not use the replacement{separator}Use legacy storage."
                 self.assertEqual([row.old for row in scan("manual", "setup.md", text, replaced)], ["old"])
 
+    def test_korean_connector_substrings_in_names_do_not_split_clauses(self) -> None:
+        for label, text in (
+            ("대신증권 API", "대신증권 API 사용합니다."),
+            ("하지만봇", "하지만봇 설정합니다."),
+        ):
+            with self.subTest(label=label):
+                replaced = [("old", label, "new")]
+                self.assertEqual(len(scan("manual", "setup.md", text, replaced)), 1)
+
+    def test_standalone_korean_connectors_split_clauses(self) -> None:
+        replaced = [("old", "옛 저장소", "new")]
+        for text, count in (
+            ("옛 저장소 대신 새 저장소를 사용합니다.", 0),
+            ("옛 저장소 대신, 새 저장소를 사용합니다.", 0),
+            ("옛 저장소 대신에 새 저장소를 사용합니다.", 0),
+            ("새 방식은 피하세요; 그러나 옛 저장소를 사용합니다.", 1),
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(len(scan("manual", "setup.md", text, replaced)), count)
+
     def test_many_matches_are_emitted_in_line_order_without_sorting(self) -> None:
         replaced = [("old", "legacy storage", "current")] * 2
         text = "Use legacy storage; Keep legacy storage.\n" * 16_000

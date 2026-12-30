@@ -9,7 +9,8 @@ from dataclasses import dataclass
 from kagkit.domain.not_seen import closed_place
 
 _HISTORY = ("history", "archive", "changelog", "release-notes", "release_notes", "release notes", "releasenotes", "releases")
-_CLAUSES = (";", ". ", "—", "–", " - ", ", but ", "그러나", "하지만", "대신")
+_CLAUSES = (";", ". ", "—", "–", " - ", ", but ")
+_KOREAN_CONNECTORS = frozenset(("그러나", "하지만", "대신", "대신에"))
 _NEGATED = frozenset((
     "not", "never", "avoid", "deprecated", "previously", "formerly", "forbidden",
     "prohibited", "disallow", "disallowed", "ban", "banned", "cannot",
@@ -65,16 +66,26 @@ def _strip_markup(line: str) -> str:
     return ""
 
 
-def _live_clauses(line: str) -> Iterator[str]:
+def _clause_words(line: str) -> Iterator[list[str]]:
     for separator in _CLAUSES:
         line = line.replace(separator, ";")
-    for clause in line.split(";"):
-        plain = _plain(clause)
-        words = plain.split()
-        if not words:
-            continue
+    for segment in line.split(";"):
+        words: list[str] = []
+        for word in _plain(segment).split():
+            if word in _KOREAN_CONNECTORS:
+                if words:
+                    yield words
+                    words = []
+            else:
+                words.append(word)
+        if words:
+            yield words
+
+
+def _live_clauses(line: str) -> Iterator[str]:
+    for words in _clause_words(line):
         joined, terms = "".join(words), set(words)
-        padded = f" {plain} "
+        padded = f" {' '.join(words)} "
         if terms & _NEGATED or " no longer " in padded or any(f" {phrase} " in padded for phrase in _CONTRACTIONS):
             continue
         if any(phrase in joined for phrase in _KOREAN_NEGATED):
@@ -85,13 +96,22 @@ def _live_clauses(line: str) -> Iterator[str]:
             yield padded
 
 
+def _subject_forms(label: str) -> tuple[str, ...]:
+    if "가" <= label[-1] <= "힣":
+        return (f" {label} ", f" {label}을 ", f" {label}를 ")
+    return (f" {label} ",)
+
+
 def scan(
     source: str, file: str, text: str, replaced: Iterable[tuple[str, str, str]],
 ) -> list[StaleDirective]:
     """The triples are old ID, old label and current replacement ID."""
     if not eligible_file(file):
         return []
-    subjects = [(old, f" {words} ", new) for old, label, new in replaced if len(words := _plain(label)) >= 4]
+    subjects = [
+        (old, _subject_forms(words), new)
+        for old, label, new in replaced if len(words := _plain(label)) >= 4
+    ]
     found: list[StaleDirective] = []
     fence = ""
     for number, raw in enumerate(text.splitlines(), 1):
@@ -106,8 +126,8 @@ def scan(
             continue
         seen: set[tuple[str, str]] = set()
         for clause in _live_clauses(line):
-            for old, label, new in subjects:
-                if (old, new) not in seen and label in clause:
+            for old, labels, new in subjects:
+                if (old, new) not in seen and any(label in clause for label in labels):
                     seen.add((old, new))
                     found.append(StaleDirective(source, file, number, old, new))
     return found
