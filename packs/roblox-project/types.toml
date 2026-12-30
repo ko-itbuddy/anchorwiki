@@ -4,19 +4,16 @@ concept_rels = []
 label_ko = "모듈"
 category = "code"
 fields = { path = "text", language = "text?", titles = "text?", buttons = "text?" }
-writer = "tool"
 
 [types.function]
 label_ko = "함수"
 category = "code"
 fields = { path = "text", symbol = "text", language = "text?", signature = "text?" }
-writer = "tool"
 
 [types.class]
 label_ko = "클래스"
 category = "code"
 fields = { path = "text", symbol = "text", language = "text?" }
-writer = "tool"
 
 [types.route]
 label_ko = "라우트"
@@ -58,7 +55,6 @@ writer = "tool-only"
 label_ko = "포함"
 src = ["module", "class"]
 dst = ["function", "class"]
-writer = "tool"
 
 [rels.calls]
 label_ko = "호출"
