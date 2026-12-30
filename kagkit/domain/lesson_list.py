@@ -51,9 +51,26 @@ def from_json(text: str) -> LessonList | None:
     """None for a list of another form: a newer program wrote it, or somebody by hand."""
     try:
         data = json.loads(text)
-        if data.pop("form") != FORM:
+        if not isinstance(data, dict) or data.pop("form") != FORM:
             return None
-        files = tuple(ListedFiles(**{**one, "hidden": tuple(one["hidden"]), "clones": tuple(one["clones"])}) for one in data.pop("files"))
-        return LessonList(files=files, lines=tuple(ListedLine(**one) for one in data.pop("lines")), **data)
+        if not isinstance(data.get("kb", ""), str) or not isinstance(data.get("log", ""), str):
+            return None
+        files = tuple(
+            ListedFiles(
+                source=one["source"], place=one["place"], project=one.get("project", ""),
+                lessons=one.get("lessons", 0), hidden=tuple(one["hidden"]), clones=tuple(one["clones"]),
+            )
+            for one in data.pop("files")
+        )
+        if not all(
+            isinstance(f.source, str) and isinstance(f.place, str) and isinstance(f.project, str)
+            and type(f.lessons) is int and all(isinstance(x, str) for x in (*f.hidden, *f.clones))
+            for f in files
+        ):
+            return None
+        lines = tuple(ListedLine(**one) for one in data.pop("lines"))
+        if not all(isinstance(item.day, str) and isinstance(item.line_id, str) and isinstance(item.project, str) for item in lines):
+            return None
+        return LessonList(files=files, lines=lines, **data)
     except (ValueError, KeyError, TypeError, AttributeError):
         return None

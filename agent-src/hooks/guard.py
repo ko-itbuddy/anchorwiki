@@ -890,6 +890,30 @@ def _parse_agent(argv: list[str]) -> str:
     return agent if agent in ("claude", "codex", "agy", "gemini") else "claude"
 
 
+def _allow_with_advisory(
+    agent: str, data: dict[str, Any], tool_name: str, tool_input: dict[str, Any], folder: str, pre_stderr: bytes = b"",
+) -> int:
+    if pre_stderr:
+        sys.stderr.buffer.write(pre_stderr)
+        sys.stderr.flush()
+    try:
+        from activity import note_start
+
+        note_start(agent, data)
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        from lesson_support import tool_context
+
+        if context := bounds.in_short_time(lambda: tool_context(agent, data, tool_name, tool_input, folder)):
+            sys.stdout.buffer.write(context.encode("utf-8") + b"\n")
+            sys.stdout.flush()
+            return 0
+    except (Exception, bounds.Late):  # noqa: BLE001
+        pass
+    return _emit(agent, "allow")
+
+
 def main(argv: list[str] | None = None) -> int:
     args = sys.argv[1:] if argv is None else argv
     if args[:1] == ["--replay"]:
@@ -902,10 +926,15 @@ def main(argv: list[str] | None = None) -> int:
         given = sys.stdin.buffer.read()
         if bounds.needs_child(args):
             code, out, errors = bounds.ask_child(given, args)
-            for stream, said in ((sys.stdout, out), (sys.stderr, errors)):
-                stream.buffer.write(said)
-                stream.flush()
-            return code
+            if code or b'"deny"' in out or b'"permissionDecision": "deny"' in out or b'"permissionDecision":"deny"' in out or errors.startswith(b"BLOCKED:"):
+                for stream, said in ((sys.stdout, out), (sys.stderr, errors)):
+                    stream.buffer.write(said)
+                    stream.flush()
+                return code
+            data = json.loads(given.decode("utf-8"))
+            tool_name, tool_input = _normalize_input(agent, data)
+            folder = str(data.get("cwd") or os.getcwd())
+            return _allow_with_advisory(agent, data, tool_name, tool_input, folder, pre_stderr=errors)
         raw = given.decode("utf-8")
         if not raw.strip():
             return _emit(agent, "deny", "guard hook: empty input (fail-closed)")
@@ -916,13 +945,9 @@ def main(argv: list[str] | None = None) -> int:
         if deny_reason:
             return _emit(agent, "deny", deny_reason)
         _report(agent, tool_name, tool_input)
-        try:
-            from activity import note_start
-
-            note_start(agent, data)
-        except Exception:  # noqa: BLE001
-            pass
-        return _emit(agent, "allow")
+        if bounds.CHILD in args:
+            return _emit(agent, "allow")
+        return _allow_with_advisory(agent, data, tool_name, tool_input, folder)
     except bounds.Late:
         return _emit(agent, "deny", _TOO_LATE)
     except BaseException as exc:  # noqa: BLE001

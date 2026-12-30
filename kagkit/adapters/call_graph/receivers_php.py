@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+from functools import cached_property
+
+from kagkit.adapters.call_graph.php_facades import Facades
 from kagkit.adapters.call_graph.receivers import (
-    DEPTH, EXTERNAL, OUT, Classes, ClassInfo, Origin, Receivers, Verdict, around, call_at, inside, outside,
+    DEPTH, EXTERNAL, OUT, Classes, ClassInfo, Origin, Receivers, Target, Verdict, around, call_at, inside, outside,
 )
 from kagkit.adapters.call_graph.sites import Site
 from kagkit.adapters.route_map.syntax import Node, named, text, walk
@@ -30,6 +33,46 @@ _FACTORY_STEPS = frozenset("times state states afterMaking afterCreating connect
 
 
 class PhpReceivers(Receivers):
+    @cached_property
+    def _class_names(self) -> dict[str, ClassInfo]:
+        return {f"{space}\\{info.qualname}" if (space := self._namespace(info.file)) else info.qualname: info
+                for group in self.classes.by_name.values() for info in group}
+
+    @cached_property
+    def _facades(self) -> Facades:
+        return Facades(self._class_names, self._full, self.tree, self.codes)
+
+    def _facade_method(self, name: str, method: str) -> tuple[Target, ...]:
+        for parent in self._facades.chain(name):
+            if (info := self._class_names.get(parent)) is None:
+                continue
+            class_name = f"{info.qualname}."
+            hits = tuple(t for t in self.members if t[0] == info.file and
+                         t[1].lower() == (class_name + method).lower())
+            if hits:
+                return hits
+        return ()
+
+    def facade(self, file: str, site: Site) -> tuple[bool, Verdict] | None:
+        if site.form != "other":
+            return None
+        call = call_at(self.tree(file), site, _CALLS)
+        scope = child(call, "scope") if call is not None and call.type == "scoped_call_expression" else None
+        if scope is None or scope.type not in ("name", "qualified_name", "relative_name"):
+            return None
+        written = text(scope)
+        result = self._facades.forward(file, written, site.name)
+        if result is None:
+            return None
+        if result.own:
+            local = self._facade_method(self._full(file, written), site.name)
+            return (True, Verdict(among=local)) if local else (False, EXTERNAL)
+        choices = {t for owner in result.targets for t in self._facade_method(owner, site.name)}
+        if result.documented_method:
+            choices.update(t for t in self.members if t[1].lower().endswith("." + site.name.lower())
+                           and t not in self._facade_method(self._full(file, written), site.name))
+        return result.exact, Verdict(among=tuple(sorted(choices)))
+
     def _collect(self, file: str, classes: Classes) -> None:
         for node in walk(self.tree(file)):
             if node.type not in _CLASSES:

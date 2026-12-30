@@ -68,6 +68,7 @@ class RouteMap:
     excluded: dict[str, list[tuple[str, str, int]]] = field(default_factory=dict)
     programs: dict[str, ProgramRead] = field(default_factory=dict)  # repo -> what a program that is not ours read of it
     left: dict[str, frozenset[str] | None] = field(default_factory=dict)  # repo with rows of it -> files it did not look at; None: all
+    timings: dict[str, dict[str, float]] = field(default_factory=dict)  # repo -> {"server_start": s, "query": s}
 
 
 def server_problem(use: ServerUse, pinned: Mapping[str, str]) -> str:
@@ -150,6 +151,10 @@ def _read_calls(
     if code:
         result.first_file.setdefault(repo, {})[caller.name] = code[0]
     for item in facts:
+        for span in item.broken:
+            gap = Unread(repo, item.path, "parse_error: syntax error", span)
+            if gap not in result.unread:
+                result.unread.append(gap)
         if item.error and item.path not in failed:
             result.unread.append(Unread(repo, item.path, item.error))
             failed.add(item.path)
@@ -239,7 +244,7 @@ def _read_routes(
     result.screens += read.screens
     result.nameless += read.nameless
     result.excluded.setdefault(repo, []).extend(read.excluded)
-    lost = {u.file for u in read.unread}
+    lost = {u.file for u in read.unread if not u.span[0]}
     code = sorted(f for f in wanted if f not in lost and not str(reader.language(f)).endswith("-config"))
     result.read_by.setdefault(repo, {})[reader.name] = len(code)
     if code:
@@ -291,6 +296,7 @@ def build_route_map(
     submodules: Mapping[str, Submodules] | None = None,
     program: RouteProgram | None = None,
     before: Mapping[str, Sequence[Route]] | None = None,
+    timer: Callable[[], float] | None = None,
 ) -> RouteMap:
     """`servers` is what the readers ask; it is given here only for its account of the run.
 
@@ -302,6 +308,8 @@ def build_route_map(
     calls, routes = [], []
     earlier: list[ServerUse] = []  # servers that gave the readings taken from the shelf
     for repo, root in sources:
+        started_at = timer() if timer is not None else 0.0
+        uses_before = len(servers.uses()) if servers is not None else 0
         inside = callers if repo in call_sources else ()
         loaded = tree.load(repo, root, (*readers, *inside))
         result.unread += loaded.unread
@@ -333,6 +341,10 @@ def build_route_map(
         for name, language in loaded.languages.items():
             if name not in failed:
                 counts[language] = counts.get(language, 0) + 1
+        elapsed = max(0.0, timer() - started_at) if timer is not None else 0.0
+        repo_uses = servers.uses()[uses_before:] if servers is not None else []
+        server_s = sum(max(0.0, u.seconds) for u in repo_uses if u.source == repo)
+        result.timings[repo] = {"server_start": round(min(server_s, elapsed), 3), "query": round(max(0.0, elapsed - server_s), 3)}
     needed = [(r.name, r.servers[0]) for r in readers if r.servers] + [(c.name, c.server) for c in callers]
     _account_servers(result, servers, earlier, needed)
     result.routes, result.requests = routes, calls

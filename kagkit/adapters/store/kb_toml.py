@@ -17,6 +17,7 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field, ValidationErr
 from kagkit.domain.model import KBConfig
 from kagkit.domain.peers import Identity, identity_of, identity_problems
 from kagkit.domain.personal_data import read_settings
+from kagkit.domain.route_map import Binding
 from kagkit.domain.told import one_line
 
 
@@ -42,6 +43,19 @@ _Folder = Annotated[str, AfterValidator(_filled)]
 _Reason = Annotated[str, AfterValidator(_filled)]
 
 
+class _Binding(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid")
+
+    server: _Folder
+    prefix: str = ""
+
+
+class _SourceMap(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid")
+
+    bindings: dict[_Folder, _Binding] = Field(default_factory=dict)
+
+
 class _KbToml(BaseModel):
     """The keys above the first table, and the tables. Of several wrong values the first in this order is told."""
 
@@ -49,6 +63,7 @@ class _KbToml(BaseModel):
 
     fallback_ok: dict[str, str] = Field(default_factory=dict)
     own_reader: dict[str, _Reason] = Field(default_factory=dict)
+    sources: dict[_Folder, _SourceMap] = Field(default_factory=dict)
     missed: Literal["on", "off"] = "off"
     refresh: Annotated[str, AfterValidator(_one_line)] = ""
     team: bool = False
@@ -64,6 +79,7 @@ class _KbToml(BaseModel):
 
 # What a person is told of a wrong value; `read_settings` has words of its own.
 _WRONG = {
+    "sources": '[sources.<source>.bindings] takes a base key with server and optional prefix',
     "fallback_ok": '[fallback_ok] takes lines like <source> = "<why>"',
     "own_reader": '[own_reader] takes lines like <source> = "<your program that reads it, and why>"',
     "missed": 'missed is "on" or "off", not {!r}',
@@ -101,17 +117,21 @@ def kb_config(data: Mapping[str, Any], path: Path) -> KBConfig:
         personal=said.personal_data,
         follow=tuple(dict.fromkeys(said.values.follow)),
         unread=_unread(data),
+        source_bindings={
+            source: {key: Binding(binding.server, binding.prefix) for key, binding in entry.bindings.items()}
+            for source, entry in said.sources.items()
+        },
     )
 
 
 _ABOVE = "above the first table"
 _BELOW_KB = frozenset({*(field.name for field in fields(Identity)), "timezone"})
 _TOP = frozenset(_KbToml.model_fields)
-_BY_SOURCE = ("fallback_ok", "own_reader")  # tables whose keys are names of sources
+_BY_SOURCE = ("fallback_ok", "own_reader", "sources")  # tables whose keys are names of sources
 _SETTINGS = _TOP - {"kb", "personal_data", "values", *_BY_SOURCE}  # the keys above the first table that are no tables
 
 
-_TABLES = ("kb", "personal_data", "values", "fallback_ok", "own_reader")
+_TABLES = ("kb", "personal_data", "values", *_BY_SOURCE)
 
 
 def _unknown_table(key: str) -> str:

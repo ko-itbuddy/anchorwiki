@@ -4,6 +4,7 @@ an answer may do, and which new keywords are refused."""
 from __future__ import annotations
 
 import re
+from hashlib import sha256
 from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from typing import Any
@@ -11,6 +12,7 @@ from typing import Any
 from kagkit.domain.alignment import NOTHING, OWN_WORDS, shared_pairs, squeeze
 from kagkit.domain.keyword_words import Limits as WordLimits
 from kagkit.domain.keyword_words import spoken
+from kagkit.domain.model import canonical_json
 from kagkit.domain.personal_data import find_personal
 from kagkit.domain.redaction import holds_value
 
@@ -72,6 +74,16 @@ def judged(question: Question, answer: Answer, limits: Limits) -> Verdict:
     if answer.choice not in question.options:
         return Verdict("waits", reason=f"{answer.choice!r} was not offered")
     return Verdict("join", answer.choice)
+
+
+def candidate_word(word: str) -> bool:
+    """Ignore fragments of a rendered signature."""
+    return not any(char in word for char in "()[]{};:")
+
+
+def keyword_list_hash(keys: Collection[str]) -> str:
+    """Jev sees keyword keys. Adding an alias does not change that list."""
+    return sha256(canonical_json(sorted(keys)).encode("utf-8")).hexdigest()
 
 
 def looks_private(text: str, own: tuple[tuple[str, str], ...] = ()) -> bool:

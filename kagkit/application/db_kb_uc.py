@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import hashlib
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from kagkit.application.db_schema_uc import DdlSource, read_db_schema
 from kagkit.application.db_write_uc import (
@@ -26,7 +26,10 @@ from kagkit.domain.model import Rows, Source, canonical_json
 from kagkit.domain.node_id import new_id
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.refuted import without_refuted
-from kagkit.domain.table_access import MONGO_BASE, DELETE, READ, VALUE_UNREAD, AccessGap, CodeTable, Spot, SqlAt, TableLink, Target, join, own_tables
+from kagkit.domain.table_access import (
+    MONGO_BASE, DELETE, READ, VALUE_UNREAD, AccessGap, CodeTable, NamedAt, NamedTable, OwnTables, Spot, SqlAt,
+    TableLink, Target, join, own_tables,
+)
 from kagkit.domain.value_use import RULES, SETS_VALUE, USES_VALUE, ColumnOf, NotNamed, ValueLink, value_links
 from kagkit.domain.writer_rules import CALLER_UNKNOWN, GAP, attrs_of
 from kagkit.ports.ddl import DdlReader
@@ -48,6 +51,7 @@ class DdlSetting:
     schema: str
     paths: tuple[str, ...]
     dialect: str = ""
+    shared: bool = False
 
 
 @dataclass
@@ -60,11 +64,13 @@ class DbRun:
 
 
 class NamingFiles:
-    """The code that may name its tables itself: Java classes, and the models of Mongoose."""
+    """Files that can name their own tables or collections."""
 
     def language(self, rel_path: str) -> str | None:
         if rel_path.endswith(".java"):
             return "java"
+        if rel_path.endswith(".xml") and rel_path.rsplit("/", 1)[-1] != "pom.xml":
+            return "mapper-config"
         if rel_path.endswith((".d.ts", ".min.js")):
             return None
         return "typescript" if rel_path.endswith((".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs")) else None
@@ -90,7 +96,10 @@ def ddl_setting(src: Source) -> DdlSetting | None:
     paths = raw.get("paths", []) if ok else None
     if not isinstance(paths, list) or not all(isinstance(p, str) for p in paths):
         raise ValueError(f"source {src.name!r}: settings 'ddl' takes the texts 'group' and 'schema', a list 'paths' and a 'dialect' ({MYSQL} or {POSTGRES})")
-    return DdlSetting(raw.get("group") or src.name, raw.get("schema", ""), tuple(p.strip("/") for p in paths), raw.get("dialect", ""))
+    return DdlSetting(
+        raw.get("group") or src.name, raw.get("schema", ""), tuple(p.strip("/") for p in paths),
+        raw.get("dialect", ""), bool(raw.get("group")),
+    )
 
 
 def code_sources(rows: Rows, pack: Pack, fs: WorkspaceFS, kb_dir: str) -> dict[str, Source]:
@@ -244,21 +253,57 @@ def _column_id(table: TableKey, column: str) -> str:
     return new_id("column", group, f"{schema}/{name}", column)
 
 
+def _supplements(
+    source: str, named: Sequence[NamedTable], own: OwnTables, targets: Mapping[str, Target], tables: Mapping[TableKey, Table],
+) -> list[CodeTable]:
+    """Use a resolved table's id for extra columns, retaining the source of each field."""
+    found: dict[TableKey, CodeTable] = {}
+    for item in named:
+        if item.base == MONGO_BASE:
+            continue
+        ref = own.refs.get(item.table)
+        if target := targets.get(item.base):
+            schema = item.table.schema or target.schema
+            name = item.table.name
+            if target.folds and item.table.folds:
+                schema, name = schema.lower(), name.lower()
+            matches = [k for k in tables if k[0] in target.groups and k[2] == name and (not schema or schema == k[1])]
+            ref = matches[0] if len(matches) == 1 else None
+        if ref is None or ref not in tables:
+            continue
+        known = {c.name.casefold() for c in tables[ref].columns}
+        if ref in found:
+            known.update(c.casefold() for c in found[ref].columns)
+        for column, line, end in (*item.columns, *getattr(item, "fields", ())):
+            if column.casefold() not in known:
+                known.add(column.casefold())
+                found.setdefault(ref, CodeTable(source, ref)).columns[column] = NamedAt(item.at.file, line, end)
+    return list(found.values())
+
+
 def _read_use(
-    name: str, tree: SourceTree, readers: tuple[TableReader, ...], bound: Mapping[str, tuple[str, str, bool]],
-    targets_of: Callable[[str, str, bool], Target], tables: list[TableKey], values: _Values,
+    name: str, tree: SourceTree, readers: tuple[TableReader, ...], targets: Mapping[str, Target],
+    own_target: Target, values: _Values, available: set[str], shared: bool,
 ) -> _Use:
-    """`bound` is where the connections of this source lead."""
     used = _Use()
+    broken: set[tuple[str, int, int]] = set()
     unread_code: set[str] = set()
+    tables = [k for k in values.tables if k[0] in available]
+    group = own_target.groups[0] if shared and own_target.groups else ""
     for reader in readers:
         loaded = tree.load(name, "", (reader,))
         use = reader.read(loaded.files)
-        targets = {base: targets_of(server, schema, exact) for base, (server, schema, exact) in bound.items()}
         # A binding says where the tables of the statements are; collections are in no bound database.
-        own = own_tables(name, [n for n in use.named if not targets or n.base == MONGO_BASE], tables)
+        local = [n for n in use.named if n.base not in targets or n.base == MONGO_BASE]
+        own = own_tables(name, local, tables, group=group, default_schema=own_target.schema)
         used.code_tables += own.shown.values()
-        made, missed = join(use, targets, tables, own)
+        used.code_tables += _supplements(name, use.named, own, targets, values.tables)
+        made, missed = join(use, targets, tables, own, fallback=own_target if group else None)
+        made = [replace(link, exact=False) if getattr(link.access, "heuristic", False) else link for link in made]
+        choices = {(u.spot, u.raw): getattr(u, "candidates", ()) for u in use.unsure}
+        for i, gap in enumerate(missed):
+            if candidates := choices.get((gap.spot, gap.raw)):
+                missed[i] = replace(gap, candidates=tuple(sorted(k for k in tables if k[2] in candidates)))
         used.links += made
         values.sqlite = any("sqlite" in text.lower() for text in loaded.files.values())
         said, unread, silent = values.of(use.statements, made, list(own.shown.values()))
@@ -273,10 +318,51 @@ def _read_use(
         if not made and not missed:
             used.sites += reader.count_sites(loaded.files)
         if use.files:
-            used.partly.append(bool(lost_files or use.unsure))
+            used.partly.append(bool(lost_files or use.unsure or use.broken))
+        broken.update(use.broken)
+    used.gaps += [
+        AccessGap(Spot(f, "", "function", (1, 1), start, end), "parse-error", READ, "statement not read")
+        for f, start, end in sorted(broken)
+    ]
     used.gaps += [AccessGap(Spot(f, "", "function", (1, 1), 1, 1), "parse-error", READ, "file not read") for f in sorted(unread_code)]
     used.gaps = _one_binding_gap(used.gaps)
     return used
+
+
+def _connection_targets(
+    name: str, settings: Mapping[str, DdlSetting], bound: Mapping[str, tuple[str, str, bool]],
+    targets_of: Callable[[str, str, bool], Target],
+) -> tuple[Target, dict[str, Target]]:
+    caller = settings.get(name)
+    group = caller.group if caller and caller.shared else ""
+    own = targets_of(name, "", True)
+    targets: dict[str, Target] = {}
+    for base, (server, schema, exact) in bound.items():
+        target = settings.get(server)
+        other = target.group if target and target.shared else ""
+        if other != group:
+            targets[base] = Target((), schema, False, False)
+        else:
+            targets[base] = targets_of(server, schema, exact)
+    return own, targets
+
+
+def _same_name_notices(
+    facts: DbFacts, settings: Mapping[str, DdlSetting], tell: Callable[[str], None],
+) -> None:
+    by_name: dict[str, set[str]] = {}
+    shared = {source for source, setting in settings.items() if setting.shared}
+    for table in facts.tables:
+        for place in [table.place, *table.changed_at]:
+            if place.source not in shared:
+                by_name.setdefault(table.name.casefold(), set()).add(place.source)
+    for shown in facts.code_tables:
+        if not shown.engine and shown.source not in shared:
+            by_name.setdefault(shown.ref[2].casefold(), set()).add(shown.source)
+    for name, sources in sorted(by_name.items()):
+        if len(sources) > 1:
+            tell(f"{name}: same-name tables exist in {len(sources) - 1} other sources; DB sharing is unset. "
+                 'Set it with add_source.py --settings \'{"ddl": {"group": "..."}}\'.')
 
 
 def _started_by_nobody_known(links: Sequence[TableLink]) -> list[AccessGap]:
@@ -336,7 +422,7 @@ def draw_tables(
 
     ddl_reader, readers = make_readers()
     bindings = _bindings(rows)
-    ddl_input = _digest(ddl_reader.name, {n: [trees[n], s.group, s.schema, s.paths, s.dialect] for n, s in settings.items()})
+    ddl_input = _digest(ddl_reader.name, {n: [trees[n], s.group, s.schema, s.paths, s.dialect, s.shared] for n, s in settings.items()})
     use_tools = sorted([r.name, r.version] for r in readers)
     followed = [[RULES, *sorted(follow)]] if follow else []  # without any the input stays what it was
     inputs = {n: {USE_KIND: _digest(use_tools, ddl_input, bindings.get(n, {}), *followed)} for n in pinned}
@@ -348,7 +434,6 @@ def draw_tables(
         return DbRun(DbOutcome(True, counts=stored_counts(rows)), unchanged=True, failed=failed)
 
     facts, targets_of = _read_ddl(pinned, settings, tree_at, ddl_reader)
-    tables: list[TableKey] = [t.key for t in facts.tables]
     values = _Values(facts.tables, follow)
     links: dict[str, Sequence[TableLink]] = {}
     said: dict[str, Sequence[ValueLink]] = {}
@@ -371,7 +456,10 @@ def draw_tables(
             unread |= read.unread
         uses = name in wanted
         if uses and (settings or name in naming):
-            used = _read_use(name, tree, readers, bindings.get(name, {}), targets_of, tables, values)
+            own, targets = _connection_targets(name, settings, bindings.get(name, {}), targets_of)
+            shared = bool(name in settings and settings[name].shared)
+            available = set(own.groups) if shared else {s.group for s in settings.values() if not s.shared}
+            used = _read_use(name, tree, readers, targets, own, values, available, shared)
             code_tables += used.code_tables
             analyzers |= used.analyzers
             unread |= used.unread
@@ -383,6 +471,7 @@ def draw_tables(
             coverage[USE_KIND], given[USE_KIND] = "none", inputs[name][USE_KIND]
         sources[name] = ReadSource(pinned[name][1], analyzers, coverage, given, ddl=True, uses=uses, unread=frozenset(unread))
     facts.links, facts.gaps, facts.sources, facts.code_tables, facts.values = links, gaps, sources, code_tables, said
+    _same_name_notices(facts, settings, tell)
     known = {t.column_id(c.name) for t in facts.tables for c in t.columns} | {_column_id(t.ref, name) for t in code_tables for name in t.columns}
     for column in sorted(set(follow) - known) if len(wanted) == len(pinned) else ():
         tell(f"{column!r} is followed in kb.toml ([values] follow), but no table that was read has this column")

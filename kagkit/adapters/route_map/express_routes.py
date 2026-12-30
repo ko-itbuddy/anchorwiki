@@ -11,7 +11,7 @@ from dataclasses import dataclass, replace
 
 from kagkit.adapters.route_map.backend import with_server
 from kagkit.adapters.route_map.colon_address import colon_segments
-from kagkit.adapters.route_map.syntax import Node, ParseFailed, grammar_version, lines, named, outermost, parse, parse_loosely, point, registration, text, walk, required
+from kagkit.adapters.route_map.syntax import Node, ParseFailed, grammar_version, lines, named, outermost, recover_ts, parse_loosely, point, registration, text, walk, required
 from kagkit.adapters.route_map.syntax import field as child
 from kagkit.adapters.route_map.ts_calls import (
     _FUNCTIONS, Project, Ref, Symbol, TsCallReader, _arguments, _callee, _function, _site_line, _string, _unwrap,
@@ -67,7 +67,7 @@ def _each(node: Node) -> list[Node]:
 
 class ExpressRouteReader:
     name = "express-routes"
-    version = f"4+{grammar_version('tree-sitter-typescript')}"
+    version = f"5+{grammar_version('tree-sitter-typescript')}"
     side = "route"
     servers: tuple[str, ...] = ("typescript",)
 
@@ -103,7 +103,9 @@ class ExpressRouteReader:
             if name.endswith(".json"):
                 continue
             try:
-                project.load(name, parse(grammar_of(name), source))
+                root, broken = recover_ts(grammar_of(name), source)
+                project.load(name, root)
+                result.unread.extend(Unread(repo, name, "parse_error: syntax error", span) for span in broken)
             except ParseFailed as error:
                 result.unread.append(Unread(repo, name, f"parse_error: {error}"))
         _Reading(repo, project, config, result).run()
@@ -459,7 +461,7 @@ class _Reading:
             return
         handler = self._handler(given[-1])
         if handler is None:
-            self._gap("handler_unresolved", call, verb, paths[0])
+            self._gap("handler_unresolved", call, verb, paths[0], text(_unwrap(given[-1].node)))
             return
         name = handler.name
         before, elsewhere = self._before(call, given[1:])
@@ -485,6 +487,9 @@ class _Reading:
         found: list[Before] = []
         elsewhere = []
         for one in flat[:-1]:
+            if _unwrap(one.node).type == "call_expression":
+                found.append(Before(text(_unwrap(one.node))))
+                continue
             if _unwrap(one.node).type not in ("identifier", "member_expression"):
                 continue  # written here, or made by a call
             function = self._handler(one)

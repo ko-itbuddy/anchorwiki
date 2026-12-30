@@ -10,7 +10,7 @@ AI 智能体每次重置或压缩对话都会忘记昨天的决定，把相似�
 
 ## 60 秒上手 — 自动安装 · 更新 · 干净卸载（Claude Code · Codex · Antigravity）
 
-执行一行安装命令即可同时安装 `anc` CLI，并自动检测本机已初始化的 **Claude Code（`claude`）、Codex CLI（`codex`）、Antigravity（`agy`）**，一次性配置 **14 个技能 · 5 个钩子 · 子代理 · 指令文件**（Codex 首次安装后需在 `/hooks` 中批准一次，然后重启各 AI 工具）。
+执行一行安装命令即可同时安装 `anc` CLI，并自动检测本机已初始化的 **Claude Code（`claude`）、Codex CLI（`codex`）、Antigravity（`agy`）**，一次性配置 **15 个技能 · 5 个钩子 · 子代理 · 指令文件**（Codex 首次安装后需在 `/hooks` 中批准一次，然后重启各 AI 工具）。
 
 ```sh
 # macOS / Linux 自动安装（CLI + Claude Code · Codex · Antigravity 插件·技能·钩子）
@@ -95,11 +95,14 @@ anc link add rule.refund_api team-docs rule.refund_policy --rel refers_to
 ```
 
 - **页面 → API → 函数 → 表：** 每一跳都附带文件、行号与提交哈希（混合检索 / 静态图遍历）。
+- **直接关系与入口（`1a`）**。显示第一跳的全部直接关系，以及通往目标的页面、API 和任务入口。
 - **多跳影响（`1b`）、`CRUD` 与 `NULL` 传播（`1c`):** 修改前通过跨库影响图（爆炸半径）定位受影响的页面、接口、定时任务、队列及空值流向。
+- **可视化影响报告**。`impact-report` 技能通过 `anc mark_diagram` 和 `anc mark_screen` 将影响图和页面变更渲染为 HTML/SVG。[影响报告格式（韩文）](../impact-report-format.md)
+- **v0.9.5 扩展静态分析**。支持 Java Lombok、Lambda 和方法引用（`Class::method`）、自定义 `NamingStrategy`、JPA 的 `cascade` 和 `orphanRemoval`、无接口的 MyBatis XML 和 `SqlSession`、Laravel `Facade`（`getFacadeAccessor`）、Python 基类的 `@property` 和依赖注入，以及多个来源共享的数据库 `group`。路由分析覆盖 `.tsx` 模板字面量、Spring 的 `profiles.group` 和 `include`、Express 的 `export namespace` 以及通过环境变量设置的 `baseURL`。
 - **拒绝猜测 & SHA-256 变更隔离（`4b`):** 绝不因名字相似乱连，未连通处保留为 `gap`；原文变更时零 AI 调用进行静态漂移检测并把新旧内容并排展示。
 - **跨 Wiki 链接（`anc link`):** 不复制对方原文，只通过稳定 `kb.id` 记录 `refers_to`/`same_as`，由 `C20_links` 监控 `same`/`changed`/`gone`/`unchecked`。兼容 GitHub、GitLab 及私有 Git，同名冲突用 `--as` 区分。
 - **外部连接器与隐私边界：** 支持 Figma、Confluence、Jira。程序本体不外发代码；仅在通过 AI 代理提问时，所读内容按该 AI 产品条款发送。
-- **可选关键词分类与自动化（Jev / `anc words --auto`，默认关闭）：** 索引、查询、影响追踪、变更检测与检查全部无需 API 密钥本地完成。`use = "jev"`（`anc words --ask`）及只读 AI CLI 自动化（`auto_cli = "codex" | "agy"`，`anc words --auto`）默认仅允许**公开（`public`）Wiki**；个人私有 Wiki 需在受保护的 `keyword-chooser.toml` 中显式设置 `allow_private = true` 或 `allow_kbs`，`deny_kbs` 始终最优先拦截（详见 [Jev 分类器（韩文）](../reference.md#선택형-키워드-분류기-jev)）。
+- **可选关键词分类与自动化（Jev / `anc words --auto`，默认关闭）：** 索引、查询、影响追踪、变更检测与检查全部无需 API 密钥本地完成。`use = "jev"`（`anc words --ask`）及只读 AI CLI 自动化（`auto_cli = "codex" | "agy"`，`anc words --auto`）默认仅允许**公开（`public`）Wiki**；个人私有 Wiki 需在受保护的 `keyword-chooser.toml` 中显式设置 `allow_private = true` 或 `allow_kbs`，`deny_kbs` 始终最优先拦截（详见 [Jev 分类器（韩文）](../reference.md#선택형-키워드-분류기-jev)）。 启用 Jev 时，调用模型前须先运行 `anc words --jev`。在企业 TLS 检查环境中，设置 `ca_file` 后用 `anc doctor` 验证连接。
 - **分类与排除筛选、实时状态、干净卸载：** `anc query` / `anc answer` 支持 `--category`/`--only`、`--exclude-category`、`--exclude-source`；插件钩子显示 `SessionStart` 横幅及 `anc`/`kb-*` 运行状态与耗时；`anc self uninstall --dry-run` 绝不删除 Wiki、工作日志或 GitHub 数据。
 
 ## 核心 2 · 防止整夜走错路的自我进化闭环（`anc log`）
@@ -111,6 +114,8 @@ anc link add rule.refund_api team-docs rule.refund_policy --rel refers_to
 | 1. 为省令牌跳过历史教训直接动手 | 1. 改代码前先调用 `anc log lessons --files <文件>` |
 | 2. 再次踩中上周踩过的环境或边界坑 | 2. **只注入与这些文件相关的教训，原文完整呈现** |
 | 3. 错误方向跑一整夜，最后全部回滚 | 3. 从第一轮就沿着正确方向推进 |
+
+**四种 CLI 的自动教训检索钩子**会把匹配的教训重新注入 Claude Code、Codex、Antigravity 和 Gemini CLI。`SessionStart` 在压缩或清除上下文后恢复教训，新提示按词匹配，`PreToolUse` 或 `BeforeTool` 在编辑前按目标文件查找教训。钩子根据当前克隆自动确定项目范围，每次最多显示 **50 条、24,000 字符**。
 
 ```sh
 anc log learn "重复 Webhook 导致重复扣款" "先检查幂等键" \

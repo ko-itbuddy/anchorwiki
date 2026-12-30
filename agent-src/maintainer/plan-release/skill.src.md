@@ -28,7 +28,7 @@ Issues, milestones, comments and pull requests are public and are copied at once
 > 3. `git commit -s`로 커밋하고, 다 되지 않았어도 일찍 `release/<X.Y.Z>`로 draft PR을 열어 주세요. GitHub가 골라 둔 대상은 `main`이니 바꿔야 합니다.
 > 4. 테스트는 `<명령>`만 돌리면 됩니다. 나머지는 PR에서 돕니다. 처음 여는 PR은 관리자가 승인해야 검사가 시작됩니다.
 >
-> 그 버전을 낼 때까지 끝나지 않으면 다음 버전으로 옮깁니다. 서두르지 않으셔도 됩니다.
+> 이번 버전에 열린 문제와 개선 요청을 최대한 모아 한 번에 검증합니다. 이슈를 쪼개서 일부를 미루지 않고 함께 마무리합니다. 진행이 막히면 댓글로 알려 주세요.
 
 > Thank you for the proposal. `<X>` is planned for `<vX.Y.Z>`; this issue says what there is to do: `<address>`
 > 1. Comment on the issue that you take it. Then fork the repository and make a branch `feat/<what-changes>` from the newest `release/<X.Y.Z>`.
@@ -36,7 +36,7 @@ Issues, milestones, comments and pull requests are public and are copied at once
 > 3. Commit with `git commit -s` and open a draft pull request to `release/<X.Y.Z>` early, long before it is finished. GitHub proposes `main` as the target; change it.
 > 4. Run only `<command>`. The pull request runs the rest; on your first one the checks start after a maintainer has approved them.
 >
-> If it is not ready when that version comes out, it moves to the next one. There is no need to hurry.
+> We aim to finish nearly all actionable issues together in one verification cycle. Keep each fix whole and tell us in a comment if you get stuck.
 
 ## The first day of a version
 
@@ -44,13 +44,19 @@ A version must be made in the open: before the first issue is offered there are 
 
 ## While it is under way
 
-Once a week, or when asked: `gh issue list --milestone vX.Y.Z --state all --json number,title,state,assignees` and `gh pr list`. Answer in four lines: what is in the version, what is done, what blocks and who can clear it, what moves to the next.
+Once a week, or when asked: `gh issue list --milestone vX.Y.Z --state all --json number,title,state,assignees` and `gh pr list`. Answer in four lines: what is in the version, what is done, what blocks and who can clear it, what remains to finish.
 
-- What is not ready moves on, and the release does not wait, except when it was promised or others depend on it.
-- A half-done feature stays on its branch. What is in `release/X.Y.Z` goes out with the next release, finished or not.
+- Bundle open bugs, features and improvements into the active `release/X.Y.Z`, including new reports. Update the pinned checklist as scope changes. Finish whole issues without splitting off leftovers to defer them.
+- Reserve separate versions for genuine external blockers, dedicated `performance` / `perf:*` work and major architecture changes such as a Rust port. Keep incomplete work on its branch until finished. Freeze the batch at the start of final three-OS verification except for release-blocking repairs.
 
 ## Closing the plan
 
-1. The list of open issues is empty **and** the list of all issues is not: a milestone that never had an issue looks finished too. For each closed one, name the commit on `release/X.Y.Z`.
+1. Require a nonempty milestone. Match each planned issue to its commit in `git log origin/main..origin/release/X.Y.Z`. Check for resolved issues still open, including those outside the milestone. Close them with evidence and check each parent `[작업]`. Close parents with `total > 0` and `completed == total`, or verify completion separately for tasks without children. Confirm all planned issues and completed tasks are closed.
 2. When the stored format changed: make a knowledge base with the last release (a clone at its tag), take it through the steps in `CHANGELOG.md` as a user would, and run `check.py` on it.
-3. Then the skill `release`.
+3. Use the `release` skill for one consolidated verification cycle across all three operating systems.
+
+## Performance areas
+
+While coding, run only 1-3 fast test files for the changed behavior. Batch independent fixes for the same release into one PR with separate commits to save review context and CI runs.
+
+Label the milestone issue or pinned release issue with the affected areas (`perf:search`, `perf:store`, `perf:ingest`, `perf:map`, `perf:cli`). For example, at release time use `tests/verify.py COMMIT --base PREV --record DIR --perf search cli` and `tests/bench.py --area search cli --against PREV --json DIR/COMMIT/bench.json`. The `performance` label selects all five.

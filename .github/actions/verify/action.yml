@@ -60,5 +60,6 @@ runs:
         uv run scripts/check.py --kb examples/town-library/kb
         uv run scripts/project.py --check
         uv run scripts/skill_share.py budget
+        uv run scripts/skill_share.py provenance --check
         uv run scripts/install.py --verify
         uv run scripts/security_audit.py --include-git-history

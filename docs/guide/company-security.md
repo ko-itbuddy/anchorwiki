@@ -25,6 +25,8 @@ AnchorWiki 프로그램 자체는 코드나 지식을 외부 서버로 보내지
 
 > **참고**: `anc push_check --not-public <주소>`는 터미널에서 사람이 직접 실행해야 하며, AI 에이전트가 대신 실행할 수 없습니다. 사내 주소라도 실제로 익명 열람이 차단된 것을 브라우저 시크릿 창이나 비인증 요청으로 확인한 뒤에만 등록하세요.
 
+사내 TLS 검사 때문에 Jev 인증서 검증에 실패하면 회사에서 제공한 CA 인증서 묶음의 경로를 `SSL_CERT_FILE`에 지정하세요. Jev에만 적용하려면 사용자 설정 폴더의 `keyword-chooser.toml`에 `ca_file = "/path/to/company-ca.crt"`를 추가하세요. 상대 경로는 이 설정 폴더를 기준으로 찾습니다. `UV_SYSTEM_CERTS=1`은 uv에만 적용됩니다. `anc doctor`는 Jev를 켠 경우 API 키나 질문을 보내지 않고 TLS 연결을 확인합니다.
+
 ## 3. 팀 도입 시 4단계 점검 순서
 
 1. **저장소부터 잠그기**: 팀 KB 저장소를 `Private`으로 만들고(GitLab `Internal`·Bitbucket 전역 읽기 제외), 기본 브랜치 보호와 Secret Scanning을 켭니다.

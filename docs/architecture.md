@@ -26,6 +26,7 @@ flowchart TB
     S1["sync.py / answer.py / query.py / check.py / build.py / record.py"]
     S2["design_unit.py / connect.py / install.py / security_audit.py"]
     S3["reader.py / collab.py / skill_share.py / project.py"]
+    S4["mark_diagram.py / mark_screen.py"]
   end
 
   subgraph APP["Application Use Cases (kagkit/application/)"]
@@ -122,7 +123,7 @@ flowchart TB
 | 출처·조각 | `source`, `chunk`, `chunk_node` | 등록된 소스, 결정론적 청크, 청크-노드 연결 |
 | 지식 그래프 | `node`, `edge`, `evidence` | 개념/화면/페이지/함수 노드, 타입 검증 관계, 불변 근거 앵커 |
 | **키워드 스키마** | `concept`, `concept_rel`, `term`, `node_concept` | 동의어·상하위(`isA`, `partOf`, `causes`, `synonym`) 개념망과 일상어↔노드 정렬 |
-| 신뢰·이력 | `review`, `schema_migration`, `former_name` | 추가 전용(append-only) 독립 검토 판정(1~3라운드), 팩 마이그레이션 이력, 노드의 옛 이름 |
+| 신뢰·이력 | `review`, `schema_migration`, `former_name` | 추가 전용(append-only) 독립 검토 판정(1-3라운드), 팩 마이그레이션 이력, 노드의 옛 이름 |
 | 시간·삭제 | `row_time`, `note`, `deleted_row` | 행을 적고 고친 때, 원본이 바뀐 것을 알아챈 때, 지우고 되살린 기록. `note`와 `deleted_row`는 SQL 텍스트 파일에만 있음 |
 | 파생 인덱스 (SQLite) | `node_fts`, `chunk_fts`, `term_rule`, `chunk_node_rule` | `build.py`가 재생성하는 FTS5 전문 검색(한글은 두 글자씩 끊어 색인, 제목과 본문은 따로)과 규칙 기반 키워드 인덱스 |
 
@@ -140,6 +141,7 @@ flowchart TB
 - `packs/ui-design` (Figma·로컬 UI 화면/컴포넌트 단위 + `origin_url` + 키워드)
 - `packs/confluence-wiki` (Confluence 페이지·첨부 이미지·`origin_url`·라벨 키워드)
 - `packs/jira-tickets` (Jira 티켓·ADF→Markdown·`/browse/<KEY>` `origin_url`·라벨/상태 키워드)
+- `packs/github-projects` (GitHub 저장소의 이슈와 풀 리퀘스트)
 - `packs/work-log` (한 일·결정·미룬 일·답 대기·교훈을 한 줄씩 적는 작업 일지. 쓰는 법은 [작업 일지](work-log.md))
 
 ---

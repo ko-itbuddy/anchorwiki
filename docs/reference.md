@@ -11,13 +11,22 @@
 | Antigravity (`agy`) | clone: `.agents/` · 플러그인 `.antigravity-plugin/plugin.json` |
 | Gemini CLI | clone: `GEMINI.md` · `.gemini/` · 플러그인 `gemini-extension.json` |
 
-clone 한 폴더에서는 `uv run scripts/project.py`를 한 번 실행하면 공용 스킬 14개와 `contribute`가 로컬에 설치되어 플러그인 없이도 보입니다(관리자 스킬 6개까지 설치하려면 `--maintainer`, 로컬 스킬 사본은 Git이 추적하지 않습니다).
+clone 한 폴더에서는 `uv run scripts/project.py`를 한 번 실행하면 공용 스킬 15개와 `contribute`가 로컬에 설치되어 플러그인 없이도 보입니다(관리자 스킬 6개까지 설치하려면 `--maintainer`, 로컬 스킬 사본은 Git이 추적하지 않습니다).
+
+### 스킬 출처와 설치 상태 확인
+
+`uv run scripts/skill_share.py provenance`는 현재 저장소의 origin, 브랜치, 커밋, 버전, 작업 트리 변경 여부와 모델 설정의 SHA-256을 보여 줍니다. `--json`을 붙이면 스킬별 원본 경로와 해시, CLI별 설정과 설치 경로별 예상 해시·실제 해시도 볼 수 있습니다.
+
+- `--check`는 사용 중인 AnchorWiki 스킬이 빠졌거나(`missing`) 내용이 다르면(`drifted`) 종료 코드 1을 돌려줍니다. 외부 스킬(`external`)과 아직 설치하지 않은 로컬 폴더는 검사에서 제외합니다. 저장소의 `skills/`와 감지한 플러그인의 공용 스킬은 항상 확인합니다.
+- `--strict-stamp`는 현재 출처와 모델 설정이 마지막 기록과 일치해야 합니다. 기록이 없어도 일반 `--check`는 실행할 수 있습니다.
+- 복사본을 고치려면 `uv run scripts/project.py`를 실행합니다. 관리자 스킬도 쓰면 `--maintainer`를 붙입니다. 이 명령은 로컬 기록을 갱신합니다. 별도로 설치한 플러그인은 해당 CLI에서 업데이트하세요.
+- `--stamp`는 설치 상태가 일치할 때만 기록을 갱신합니다. `--history --json`으로 최초 기록과 브랜치·커밋·버전·모델 해시가 바뀐 내역을 봅니다. 기록은 캐시 폴더의 `skill-provenance/<repo_key>.json`과 `<repo_key>.history.jsonl`에 저장합니다.
 
 ### 플러그인으로 설치하기
 
 플러그인에는 프로그램, 스킬, 보호 장치가 모두 들어 있어서 저장소를 따로 clone 하지 않아도 됩니다. 설치하면 어느 폴더에서나 평소 말로 물어볼 수 있습니다. Git과 uv는 있어야 합니다. uv가 없으면 Python 3.11 이상으로 실행합니다. 필요한 패키지가 없으면 멈추고 설치하는 명령(`anc install parsers --yes`)을 알려 줍니다.
 
-가장 빠른 방법은 OS별 한 줄 자동 설치입니다. `anc` CLI 설치와 동시에 감지된 **Claude Code(`claude`), Codex CLI(`codex`), Antigravity(`agy`), 기존 로컬 Gemini CLI 확장**의 플러그인·스킬 14개·훅 5개·서브에이전트·지시문을 한 번에 설정합니다.
+가장 빠른 방법은 OS별 한 줄 자동 설치입니다. `anc` CLI 설치와 동시에 감지된 **Claude Code(`claude`), Codex CLI(`codex`), Antigravity(`agy`), 기존 로컬 Gemini CLI 확장**의 플러그인·스킬 15개·훅 5개·서브에이전트·지시문을 한 번에 설정합니다.
 
 ```bash
 # macOS · Linux 자동 설치
@@ -32,6 +41,16 @@ anc self plugins --yes        # 설치된 AI 도구 플러그인·스킬·훅 �
 anc self update               # CLI + 모든 AI 도구 플러그인·훅·위키 pre-push 훅 통합 업데이트 (비대화형에서도 동기화)
 anc self uninstall --dry-run  # 제거할 항목과 보존될 위키·일지·GitHub 자료 미리 보기 (--all --yes로 깔끔 제거)
 ```
+
+설치 스크립트에서 플러그인 설치·동기화를 건너뛰려면 `ANCHORWIKI_SKIP_PLUGINS=1`을 환경에 설정합니다. CLI만 설치한 뒤 나중에 `anc self plugins --yes`로 동기화할 수 있습니다.
+
+### clone에서 CLI 업데이트
+
+clone으로 실행 중인 `anc self update`는 설치 프로그램을 바꾸지 않습니다. 해당 저장소에서 `git pull`로 코드를 받은 뒤 `uv sync --all-groups`로 환경을 맞추고 `uv run scripts/project.py`를 실행해 스킬 사본을 갱신합니다. 플러그인은 `anc self plugins --yes`로 동기화합니다. `anc check`가 `C4_store_fresh`로 멈추고 KB가 `sqldump-5`라면 `anc build --kb <KB 경로>`를 한 번 실행해 로컬 SQLite 저장소를 새로 만듭니다.
+
+새로 만든 `sqldump-6` KB는 0.8.3에서 열리지 않습니다. `unknown codec adapter: 'sqldump-6'`로 멈춥니다. 공유하는 모든 사용자가 업데이트한 뒤 새 형식을 함께 사용하세요.
+
+운영 KB를 건드리지 않고 연습하려면 신뢰하지 않는 별도 폴더에 저장소와 KB를 복사하고, 복사한 KB 경로를 모든 명령에 `--kb`로 지정합니다. 복사본에만 쓰고, 원본 경로를 가리키는 링크가 없는지 확인합니다. `anc trust`가 필요하다는 안내가 나오면 복사본의 저장소 소유자가 직접 처리합니다.
 
 플러그인만 수동으로 개별 설치할 때는 아래 명령을 씁니다.
 
@@ -56,7 +75,7 @@ gemini extensions install <폴더>
 - 에이전트가 `trust`를 직접 실행하라고 하면, 에이전트가 보여 준 명령을 터미널 창에 붙여 넣으세요. 허락은 사람만 합니다.
 - 처음 쓸 때 필요한 패키지(약 5 MB)를 한 번 내려받습니다. 에이전트가 먼저 물어봅니다.
 - 플러그인을 지우거나 `anc self uninstall`로 깔끔하게 제거해도 위키(KB)·작업 일지(`@work`)·GitHub 저장소 자료는 절대 지워지지 않습니다.
-- Claude Code, Codex CLI, Antigravity, Gemini CLI 네 도구 모두 플러그인 설치·동기화(`anc self plugins`)와 14개 스킬·5개 훅(`SessionStart` 연결 배너, `activity.py` 작업·소요 시간 표시, 스킬·교훈 힌트, 가드, `pre-push` 검사), 그리고 `anc self uninstall` 정리를 검증했습니다. Codex·Gemini CLI는 번들 스테이징 실패 시 fail-closed로 중단하고, 로컬 Gemini 확장은 디렉터리 원자적 교체로 갱신합니다.
+- Claude Code, Codex CLI, Antigravity, Gemini CLI 네 도구 모두 플러그인 설치·동기화(`anc self plugins`)와 15개 스킬·5개 훅(`SessionStart` 연결 배너, `activity.py` 작업·소요 시간 표시, 스킬·교훈 힌트, 가드, `pre-push` 검사), 그리고 `anc self uninstall` 정리를 검증했습니다. Codex·Gemini CLI는 번들 스테이징 실패 시 fail-closed로 중단하고, 로컬 Gemini 확장은 디렉터리 원자적 교체로 갱신합니다.
 
 ## 다른 도구 연결하기
 
@@ -128,7 +147,8 @@ uv run scripts/answer.py --validate-file ./reply.md
 - `always`: 매 실행마다 강제 동기화
 - `ttl`: 지정 초(`ttl_seconds`) 경과 시만 갱신
 - `periodic`: `uv run scripts/sync.py watch --kb kb --interval 300`
-- 스케줄 생성: `uv run scripts/sync.py schedule --kb kb --every-minutes 5` (`herdr-core`, `cron`, `systemd --user`, `launchd`에 붙여 넣을 내용 출력). cron이 나타낼 수 없는 간격이면 가까운 간격으로 적고 `cron_note`에 알립니다. macOS에서는 `macos_launchd_text`를 `macos_launchd_file`에 저장한 뒤 `macos_launchd_start`를 실행합니다. 폴더 이름에 따옴표, `%`, 백슬래시(Windows 제외)가 있으면 명령을 내지 않고 이름을 바꾸라고 알립니다
+- `uv run scripts/sync.py schedule --kb kb --every-minutes 5`는 `herdr-core`와 운영체제별 예약 설정을 출력합니다. Linux에서는 `cron`과 `systemd --user`를 쓸 수 있습니다. cron이 선택한 간격을 표현하지 못하면 가까운 간격을 `cron_note`에 알립니다. macOS에서는 `macos_launchd_text`를 `macos_launchd_file`에 저장한 뒤 `macos_launchd_start`를 실행합니다. 표준 출력과 오류는 `~/Library/Logs/<작업 이름>.log`에 남습니다. Windows에서는 PowerShell용 `schtasks` 생성·삭제 명령을 출력합니다. `/TR`에 들어갈 명령이 261자를 넘으면 경로를 줄이라고 알립니다. 폴더 이름에 따옴표, `%`, 백슬래시(Windows 제외)가 있으면 이름을 바꾸라고 알립니다.
+- `update.py --auto-commit`을 쓰면 자동 커밋을 허용한 로컬 소스 폴더의 문서 변경을 갱신 전에 커밋합니다. 옵션을 붙여야 실행됩니다.
 - 자동 갱신을 어디서 돌리는지는 `kb.toml` 맨 위에 `refresh = "컴퓨터 이름, cron"`처럼 한 줄로 적습니다. 원본이 있는데 이 줄이 없으면 `doctor.py`가 알려 줍니다. 일정이 실제로 있는지는 찾지 않습니다.
 - 여럿이 쓰는 지식 베이스는 `kb.toml` 맨 위에 `team = true`를 적습니다. 적지 않으면 혼자 쓰는 것으로 봅니다. 공개 저장소로 올리는 것을 막는 검사가 꺼져 있으면 `doctor.py`가 실패로 알립니다. 혼자 쓰고 그 git 저장소에 원격 저장소가 하나도 없을 때만 안내합니다. 두 줄은 `init.py --refresh "<어디>" --team`으로 만들 때 함께 적을 수도 있습니다.
 - 팩이 읽지 못하는 언어의 코드를 직접 만든 프로그램으로 읽는다면 `kb.toml`에 `[own_reader]`를 만들고 `<소스 이름> = "<읽는 프로그램과 까닭>"`을 적습니다. `anc own_reader add <소스> "<읽는 프로그램과 까닭>" --kb <폴더>`, `anc own_reader list --kb <폴더>`, `anc own_reader remove <소스> --kb <폴더>`로도 다룰 수 있습니다. 그러면 `check.py`가 그 소스에 `extract.py`를 실행하라고 하지 않습니다. 대신 소스가 바뀌어도 알려 주지 않으니, 바뀌면 그 프로그램을 직접 다시 실행하세요. 그 소스를 근거로 한 행이 하나도 없으면 실패로 알려 줍니다. AnchorWiki가 읽을 수 있는 파일이 그 소스에 있거나 등록하지 않은 이름을 적었으면 경고합니다.
@@ -863,6 +883,19 @@ uv run scripts/pack.py remove jira-tickets --kb <dir>
 - 팩을 빼는 일은 그 팩이 필요한 사실이 하나라도 있으면 거절됩니다. 팩이 가져온 단어는 남습니다.
 - 두 사람이 서로 다른 브랜치에서 팩을 하나씩 더했다면 합칠 때 `kb.toml`과 `dumps/`에서 충돌이 납니다. 먼저 `kb.toml`에 두 팩 이름을 모두 적고, `dumps/`는 손으로 고치지 말고 [안내서](guide/update.md#병합-버튼이-충돌이라고-할-때)대로 `migrate.py --merge`로 합치세요. 팩 이름 하나를 빠뜨리면 어느 팩이 빠졌는지 알려 줍니다. `pack.py add`로 다시 더하면 됩니다.
 
+## 영향 보고서 렌더러 (`mark_diagram.py`, `mark_screen.py`)
+
+- `uv run scripts/mark_diagram.py IMPACT.json OUT.html`은 통합 영향 JSON을 HTML 지도로 그립니다. 파일을 나눈 경우 `uv run scripts/mark_diagram.py architecture.json marks.json OUT.html`을 실행합니다. 기존 호출 형식인 `uv run scripts/mark_diagram.py architecture.json diagram.html marks.json OUT.html`도 받습니다. 이때 `diagram.html` 인자는 호환을 위해 받으며 출력은 `OUT.html`에 씁니다.
+- `uv run scripts/mark_screen.py [--screen SCREEN] spec output`은 `screen.json` 또는 통합 영향 JSON으로 전후 화면 HTML을 만듭니다. 통합 JSON에서 특정 화면을 고를 때 `--screen`에 화면 ID를 줍니다.
+
+[영향 보고서 JSON 형식](impact-report-format.md)
+
+## 검토한 행 확정과 가져온 관계 분류
+
+`uv run scripts/promote.py [row_key ...] [--all-passed] [--dry-run] [--kb KB]`는 행 키를 여러 개 받습니다. `--all-passed`는 최신 검토가 통과한 미확정 행을 대상으로 삼고, `--dry-run`은 확정 가능 여부와 거절 사유만 보여 줍니다.
+
+`check`와 `review`는 가져온 관계를 읽기 전용으로 분류합니다. 도구가 같은 관계를 찾았는지(`same_as_tool`), 호출자가 다른지(`different_caller`), DB 그룹이 다른지(`different_db`), 도구 결과와 어긋나는지(`mismatch`), 근거 줄에 이름이 있는지(`named_on_line`), 코드에서 확인할 수 없는지(`not_visible`)를 표시합니다.
+
 ## Figma·Confluence·Jira 규격
 
 모든 외부 출처 단위(`.unit.md`)는 **원본 링크(`origin_url`)가 필수**이며 `scripts/answer.py` 근거 명세표에 클릭 가능한 링크로 출력됩니다.
@@ -890,6 +923,7 @@ uv run scripts/connect.py jira sync "https://jira.example.com/browse/PROJ-101" -
 아래 표는 저장소를 clone 해서 쓸 때의 모델입니다. Claude Code에 플러그인으로 설치하면 `kb-reader`, `kb-part-reader`, `kb-finder`만 표와 같은 가벼운 모델을 쓰고, `kb-writer`와 `kb-reviewer`는 메인 대화의 모델을 씁니다. `kb-reader`의 모델은 이렇게 바꿉니다.
 
 - **clone:** `agent-src/models.toml`의 `[claude]`에서 `reader_model`을 고치고 `uv run scripts/project.py`를 실행합니다.
+- **Codex 계정 로그인:** OpenAI API 키 대신 ChatGPT 계정 로그인으로 Codex CLI를 쓸 때는 계정에서 지원하는 모델 이름이 다를 수 있으므로, `agent-src/models.toml`의 `[codex]` 항목을 바꾸거나 실행 시 `-m <모델>`로 지정합니다.
 - **플러그인:** 환경 변수 `CLAUDE_CODE_SUBAGENT_MODEL`에 모델 이름을, `CLAUDE_CODE_SUBAGENT_MODEL_FORCE`에 `1`을 넣고 Claude Code를 다시 켭니다. 그러면 다른 플러그인의 것까지 모든 보조 에이전트가 그 모델을 씁니다. Claude Code 2.1.257 이상에서 됩니다.
 
 | 역할 | Claude Code | Codex CLI | Antigravity (`agy`) | Gemini CLI | 로컬 무료 |
@@ -928,6 +962,10 @@ AnchorWiki의 기본 원칙은 **Zero API Key**입니다. 색인, `query`, `answ
    ```
 
    출력 형식: `words: program <규칙 처리 수>, Jev <Jev 처리 수 또는 off>, left <남은 수>`. 규칙이 확실한 단어를 먼저 처리하고, 남은 단어만 Jev로 보내며, 처리하지 못한 단어는 열려 남아 `build-terms` 스킬로 이어집니다.
+
+모델에 맡기기 전에 `anc words --jev`를 실행하면 전송할 수 있는 미분류 단어를 모두 Jev에 먼저 묻습니다. 한 묶음에는 최대 200개를 담습니다. 주제를 나타내지 않는다는 답(`SAYS_NOTHING`)과 그 밖의 답은 키워드 목록 해시를 기준으로 기억합니다. 같은 목록에서는 기억한 답을 재사용하고, `SAYS_NOTHING`으로 분류된 단어는 모델에도 보내지 않습니다.
+
+별도 CA 인증서가 필요한 환경에서는 `keyword-chooser.toml`의 `ca_file`에 인증서 경로를 지정할 수 있습니다. 경로의 `~`는 홈 디렉터리로 펼칩니다. `ca_file`을 따로 지정하지 않을 때는 `SSL_CERT_FILE`도 사용할 수 있습니다. `anc doctor`는 Jev에 대한 TLS 핸드셰이크를 확인합니다.
 
 ### 보안·공개 범위 가드 (`kagkit/adapters/chooser/jev.py`)
 

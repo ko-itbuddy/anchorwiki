@@ -9,9 +9,12 @@ from __future__ import annotations
 import fnmatch
 import json
 import os
+import socket
+import ssl
 import time
 import tomllib
 from collections.abc import Callable, Iterator, Sequence
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from kagkit.adapters.vcs.trust import only_mine, settings_dir
@@ -32,6 +35,7 @@ WHAT_LEAVES = ("Jev is on: words of names and names of keywords go to api.typesa
 STATE = "Words out of the names in one software project, and the subjects of that project."
 ASKED = 'Which subject does the word "{word}" mean? Choose a subject only if the word means the same or is a usual word for it.'
 NONE_OF_THEM = "None of these subjects, or the word has several meanings"
+NO_SUBJECT = "The word says nothing about any subject, such as a generic operation"
 
 SECONDS = 10  # for one request
 ALL_SECONDS = 30  # for all of them
@@ -66,14 +70,9 @@ def jev_of_this_user(
     """(the chooser, "") when the user turned it on and this knowledge base may be asked about; else (None, why).
     No reason is given when it is simply off."""
     file = settings_dir() / SETTING
-    try:
-        if not (only_mine(file) and only_mine(file.parent)):
-            return None, f"others can write to {file} or its folder, so it does not count and nothing was sent"
-        cfg = tomllib.loads(file.read_text(encoding="utf-8"))
-    except FileNotFoundError:
-        return None, ""
-    except (OSError, ValueError):
-        return None, f"{file} cannot be read, so nothing was sent"
+    cfg, why = _read_chooser_cfg()
+    if cfg is None:
+        return None, why
     if cfg.get("use") != "jev":
         return None, f'{file} does not say use = "jev", so nothing was sent'
     allow_private = cfg.get("allow_private", False)
@@ -98,7 +97,42 @@ def jev_of_this_user(
         return None, f"Jev is on, but {KEY_NAME} is not set, so nothing was sent"
     if not (key.isascii() and key.isprintable() and " " not in key):
         return None, f"Jev is on, but {KEY_NAME} holds no usable key, so nothing was sent"
-    return JevChooser(key), ""
+    ca_file, problem = _ca_file(cfg)
+    return (None, problem) if problem else (JevChooser(key, ca_file), "")
+
+
+def _ca_file(cfg: dict[str, Any]) -> tuple[str, str]:
+    value = cfg.get("ca_file", "")
+    if isinstance(value, str):
+        cleaned = value.strip()
+        if not cleaned:
+            return "", ""
+        try:
+            path = Path(cleaned).expanduser()
+            if not path.is_absolute():
+                path = settings_dir() / path
+            if path.is_file():
+                return str(path), ""
+        except (OSError, RuntimeError, ValueError):
+            pass
+    return "", f"ca_file in {SETTING} must name a CA certificate file"
+
+
+def jev_tls_settings() -> tuple[str, str] | None:
+    cfg, _ = _read_chooser_cfg()
+    return _ca_file(cfg) if cfg and cfg.get("use") == "jev" else None
+
+
+def check_jev_tls(ca_file: str = "") -> str:
+    """Verify only the TLS handshake. No HTTP request or authorization header."""
+    host = "api.typesafe.ai"
+    try:
+        ctx = ssl.create_default_context(cafile=ca_file or None)
+        with socket.create_connection((host, 443), timeout=5) as tcp:
+            with ctx.wrap_socket(tcp, server_hostname=host):
+                return ""
+    except (OSError, ValueError) as exc:
+        return _kind(exc)
 
 
 def _read_chooser_cfg() -> tuple[dict[str, Any] | None, str]:
@@ -175,6 +209,12 @@ def cli_chooser_of_this_user(
     return (chosen, model), ""
 
 
+def jev_enabled() -> bool:
+    """Only the user's own settings can enable Jev."""
+    cfg, _ = _read_chooser_cfg()
+    return cfg is not None and cfg.get("use") == "jev"
+
+
 def word_auto_enabled() -> bool:
     """True when user-local `keyword-chooser.toml` turns on Jev or an automated keyword CLI."""
     cfg, _ = _read_chooser_cfg()
@@ -187,15 +227,17 @@ def word_auto_enabled() -> bool:
 
 class JevChooser:
     name = "Jev"
-    most_options = 254  # and "none"
+    most_options = 254  # and two fixed choices
     most_questions = 200
 
-    def __init__(self, key: str) -> None:
+    def __init__(self, key: str, ca_file: str = "") -> None:
+        self._ca_file = ca_file
         self._key = key
         self.problem = ""  # why some words got no answer; never holds the key
 
     def choose(self, questions: Sequence[Question]) -> list[Answer]:
         """The answers that can be used. A word without one stays open; after a failure nothing more is asked."""
+        self.problem = ""
         until = time.monotonic() + ALL_SECONDS
         answers: list[Answer] = []
         for some in _requests(questions):
@@ -213,7 +255,7 @@ class JevChooser:
         request = Request(ADDRESS, json.dumps(body, ensure_ascii=False).encode("utf-8"), method="POST")
         request.add_header("Content-Type", "application/json")
         request.add_unredirected_header("Authorization", f"Bearer {self._key}")
-        with _opener().open(request, timeout=_left(until)) as answer:
+        with _opener(self._ca_file).open(request, timeout=_left(until)) as answer:
             data = b""
             while part := answer.read1(1 << 16):
                 data += part
@@ -229,18 +271,22 @@ def _left(until: float) -> float:
     return seconds
 
 
-def _opener() -> OpenerDirector:
+def _opener(ca_file: str = "") -> OpenerDirector:
     """Only https, and no redirect is followed: one is an error like any other answer that is not 200."""
     from urllib import request
 
     opener = request.OpenerDirector()
-    for handler in (request.ProxyHandler, request.UnknownHandler, request.HTTPSHandler,
+    ctx = ssl.create_default_context(cafile=ca_file or None)
+    opener.add_handler(request.HTTPSHandler(context=ctx))
+    for handler in (request.ProxyHandler, request.UnknownHandler,
                     request.HTTPDefaultErrorHandler, request.HTTPErrorProcessor):
         opener.add_handler(handler())
     return opener
 
 
 def _kind(exc: Exception) -> str:
+    if isinstance(exc, ssl.SSLCertVerificationError) or isinstance(getattr(exc, "reason", None), ssl.SSLCertVerificationError):
+        return "certificate verify failed (company TLS inspection?): set ca_file in keyword-chooser.toml or SSL_CERT_FILE"
     code = getattr(exc, "code", None)
     if isinstance(code, int):
         exc.close()  # type: ignore[attr-defined]
@@ -257,11 +303,15 @@ def _options(question: Question) -> list[str]:
 
 def _requests(questions: Sequence[Question]) -> Iterator[list[Question]]:
     some: list[Question] = []
+    criteria_count = 0
     for question in questions:
-        if some and sum(len(q.options) for q in (*some, question)) > MOST_OPTIONS_IN_ONE:
+        count = len(_options(question)) + 2
+        if some and (len(some) >= JevChooser.most_questions or criteria_count + count > MOST_OPTIONS_IN_ONE):
             yield some
             some = []
+            criteria_count = 0
         some.append(question)
+        criteria_count += count
     if some:
         yield some
 
@@ -272,7 +322,7 @@ def _body(questions: Sequence[Question]) -> dict[str, Any]:
         f"w{at}": {
             "type": "choice",
             "instructions": ASKED.format(word=q.word),
-            "criteria": {**{key: key.replace("_", " ") for key in _options(q)}, NONE: NONE_OF_THEM},
+            "criteria": {**{key: key.replace("_", " ") for key in _options(q)}, NONE: NONE_OF_THEM, SAYS_NOTHING: NO_SUBJECT},
         }
         for at, q in enumerate(questions)
     }}
@@ -288,6 +338,6 @@ def _answers(questions: Sequence[Question], said: Any) -> list[Answer]:
         if not isinstance(one, dict):
             continue
         choice, sure = one.get("choice"), one.get("confidence")
-        if isinstance(choice, str) and choice in (*_options(question), NONE) and isinstance(sure, (int, float)) and not isinstance(sure, bool) and 0 <= sure <= 1:
+        if isinstance(choice, str) and choice in (*_options(question), NONE, SAYS_NOTHING) and isinstance(sure, (int, float)) and not isinstance(sure, bool) and 0 <= sure <= 1:
             found.append(Answer(question.word, choice, float(sure)))
     return found

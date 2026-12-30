@@ -7,10 +7,11 @@ import hashlib
 import json
 import os
 import plistlib
+import subprocess
 import sys
 import time
 from os.path import isdir  # those of Path stop with an error below a closed folder
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -26,6 +27,7 @@ from kagkit.adapters.vcs.questions import open_questions, refusal  # noqa: E402
 from kagkit.adapters.vcs.trust import Question  # noqa: E402
 from kagkit.application.config_uc import explain_kag_config, load_effective_kag_config  # noqa: E402
 from kagkit.application.sources import source_place  # noqa: E402
+from kagkit.application.unstored_docs_uc import safe_label, unstored_docs  # noqa: E402
 from kagkit.application.sync_uc import plan_sync_kb, sync_kb  # noqa: E402
 from kagkit.domain.redaction import holds_value  # noqa: E402
 from kagkit.domain import shell_words  # noqa: E402
@@ -116,11 +118,22 @@ def _run_once(args: argparse.Namespace) -> int:
         auto_refresh=bool(sync_cfg["auto_refresh_on_drift"]),
         auto_rebuild=bool(sync_cfg["rebuild_on_drift"]),
     )
-    tell_personal(res.personal)
+    def safe(value: str) -> str:
+        return safe_label(value, ctx.cfg.personal)
+
+    personal = [(safe(src), safe(doc), line, kind) for src, doc, line, kind in res.personal]
+    tell_personal(personal)
     tell_cleared(ctx, "sync")
     away, unseen = ctx.away(), ctx.unseen()
     for name, reason in unseen.items():
         print(f"WARN {ctx.not_checked(name, reason, away.get(name, ''))}", file=sys.stderr)
+    excluded = unstored_docs(ctx.fs, ctx.codec, ctx.pack, make_vcs_by_kind(ctx.kb_dir),
+                             str(ctx.kb_dir), str(ctx.dump_dir), ctx.cfg.personal, unseen)
+    excluded.extend((src, doc, kind) for src, doc, _, kind in personal)
+    for refusal_row in res.refused:
+        if not refusal_row.kept and refusal_row.table == "chunk":
+            path, _, line = refusal_row.where.rpartition(":")
+            excluded.append((safe(refusal_row.source), safe(path if line.isdigit() else refusal_row.where), "secret_value"))
     payload = {
         "ok": res.ok,
         "mode": res.mode,
@@ -132,10 +145,10 @@ def _run_once(args: argparse.Namespace) -> int:
         "store_fingerprint": res.store_fingerprint,
         "synced_at": res.synced_at,
         "errors": res.errors,
-        "refused": [r.format() for r in res.refused],
+        "refused": [safe(r.format()) for r in res.refused],
         "not_stored": [
             {"source": source, "document": document, "kind": kind}
-            for source, document, kind in dict.fromkeys((source, document, kind) for source, document, _, kind in res.personal)
+            for source, document, kind in dict.fromkeys(excluded)
         ],
         "not_checked": [{"source": name, "reason": reason} for name, reason in unseen.items()],
     }
@@ -165,18 +178,47 @@ _CRON = {
 }
 
 
+def _windows_interval(minutes: int) -> tuple[str, int] | None:
+    for unit, scale, maximum in (("MINUTE", 1, 1439), ("HOURLY", 60, 23), ("DAILY", 1440, 365), ("WEEKLY", 10080, 52)):
+        repeat, leftover = divmod(minutes, scale)
+        if not leftover and 1 <= repeat <= maximum:
+            return unit, repeat
+    return None
+
+
+def _windows_schedules(minutes: int, root: str, kb: str, uv: str, label: str) -> dict[str, str]:
+    if (interval := _windows_interval(minutes)) is None:
+        raise ValueError("choose an interval that Windows Task Scheduler can represent")
+    unit, repeat = interval
+    task = subprocess.list2cmdline([uv, "run", "--directory", root, "scripts/sync.py", "once", "--kb", kb, "--mode", "always"])
+    if len(task.encode("utf-16-le")) // 2 > 261:
+        raise ValueError("Windows Task Scheduler limits the task command to 261 characters; use shorter paths")
+    create = subprocess.list2cmdline(["/Create", "/SC", unit, "/MO", str(repeat), "/TN", label, "/TR", task, "/F"])
+    return {
+        "windows_schtasks_create": f"schtasks --% {create}",
+        "windows_schtasks_delete": f"schtasks /Delete /TN {label} /F",
+    }
+
+
 def _schedules(minutes: int, root: str, kb: str) -> dict[str, str]:
     """What to paste for each program that starts something again and again. A command that one of them starts stands
     in no folder and finds only the programs of the system, so the folder and the place of uv are written out."""
     uv, sec = on_path(os.environ.get("UV") or "uv") or on_path("uv") or "uv", minutes * 60
     if not _can_be_copied(uv):
         uv = "uv"
-    near = min(_CRON, key=lambda one: (abs(one - minutes), one))
     label = f"anchorwiki.sync.{hashlib.sha256(kb.encode()).hexdigest()[:8]}"
-    log, place = str(Path.home() / "Library" / "Logs" / f"{label}.log"), f"~/Library/LaunchAgents/{label}.plist"
+    herdr = {"herdr_core": f"hc run --bg --name kag-sync --cwd {quoted(root)} uv run scripts/sync.py watch --kb {quoted(kb)} --interval {sec}"}
+    if shell_words.on_windows:
+        return {**herdr, **_windows_schedules(minutes, root, kb, uv, label)}
+    return {**herdr, **_posix_schedules(minutes, root, kb, uv, label)}
+
+
+def _posix_schedules(minutes: int, root: str, kb: str, uv: str, label: str) -> dict[str, str]:
+    near = min(_CRON, key=lambda one: (abs(one - minutes), one))
+    log, place = f"{Path.home().as_posix()}/Library/Logs/{label}.log", f"~/Library/LaunchAgents/{label}.plist"
     job = {
         "Label": label, "ProgramArguments": [uv, "run", "scripts/sync.py", "once", "--kb", kb, "--mode", "always"],
-        "WorkingDirectory": root, "StartInterval": sec, "StandardOutPath": log, "StandardErrorPath": log,
+        "WorkingDirectory": root, "StartInterval": minutes * 60, "StandardOutPath": log, "StandardErrorPath": log,
     }
     # In one line, and without the declarations: JSON would write a line end and their double quotes in another way.
     lines = plistlib.dumps(job, sort_keys=False).decode().splitlines()
@@ -185,7 +227,6 @@ def _schedules(minutes: int, root: str, kb: str) -> dict[str, str]:
     if near != minutes:
         cron["cron_note"] = f"cron cannot start something every {minutes} minutes; this line does it every {near} minutes"
     return {
-        "herdr_core": f"hc run --bg --name kag-sync --cwd {quoted(root)} uv run scripts/sync.py watch --kb {quoted(kb)} --interval {sec}",
         **cron,
         "linux_systemd_user_exec": f"ExecStart={_for_systemd(uv)} run --directory {_for_systemd(root)} scripts/sync.py once --kb {_for_systemd(kb)} --mode always",
         "linux_systemd_user_timer": f"OnUnitActiveSec={minutes}min",
@@ -216,7 +257,7 @@ def _parser() -> argparse.ArgumentParser:
     p_watch.add_argument("--interval", type=int, default=None, help="Interval in seconds")
     p_watch.add_argument("--max-runs", type=int, default=0, help="Stop after N runs (0 = infinite)")
 
-    p_sched = sub.add_parser("schedule", help="Print ready-to-use periodic sync recipes.")
+    p_sched = sub.add_parser("schedule", help="Print periodic sync recipes (PowerShell on Windows).")
     add_kb_option(p_sched, reads=True)
     p_sched.add_argument("--every-minutes", type=int, default=5)
 
@@ -286,14 +327,23 @@ def _plan(args: argparse.Namespace) -> int:
 
 
 def _schedule(args: argparse.Namespace) -> int:
-    kb_abs = str(Path(args.kb).resolve())
+    kb_abs = (
+        str(PureWindowsPath(args.kb))
+        if shell_words.on_windows and not isinstance(Path(args.kb), PureWindowsPath) and PureWindowsPath(args.kb).is_absolute()
+        else str(Path(args.kb).resolve())
+    )
     if args.every_minutes < 1:
         print(f"FAIL sync schedule {args.every_minutes} minutes: it has to be 1 or more", file=sys.stderr)
         return 1
     if not (_can_be_copied(str(ROOT)) and _can_be_copied(kb_abs)):
         print("FAIL sync schedule a folder name has a quote, a percent sign, a backslash, a character that cannot be shown or a key, so no command can be printed for it: rename the folder first", file=sys.stderr)
         return 1
-    print(json.dumps(_schedules(args.every_minutes, str(ROOT), kb_abs), ensure_ascii=False, indent=2))
+    try:
+        recipes = _schedules(args.every_minutes, str(ROOT), kb_abs)
+    except ValueError as exc:
+        print(f"FAIL sync schedule {exc}", file=sys.stderr)
+        return 1
+    print(json.dumps(recipes, ensure_ascii=False, indent=2))
     return 0
 
 

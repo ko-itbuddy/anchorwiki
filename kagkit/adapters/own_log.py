@@ -133,13 +133,13 @@ def _same(one: Path, other: Path) -> bool:
         return False
 
 
-def own_log_file() -> Path:
+def own_log_file(*, home: Path | None = None, env: Mapping[str, str] | None = None) -> Path:
     """A file of its own: whoever writes `defaults.toml` keeps only the keys that it knows."""
-    return settings_dir() / "work-log.toml"
+    return settings_dir(home=home, env=env) / "work-log.toml"
 
 
-def read_own_log() -> OwnLog:
-    file = own_log_file()
+def read_own_log(*, home: Path | None = None, env: Mapping[str, str] | None = None) -> OwnLog:
+    file = own_log_file(home=home, env=env)
     try:
         if not (only_mine(file) and only_mine(file.parent)):
             raise ValueError(f"{file} can be written by others, so it does not say what you chose: take that right away")

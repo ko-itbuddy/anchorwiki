@@ -45,7 +45,7 @@ class ReleaseTest(unittest.TestCase):
         maintainers = [path.name for path in (ROOT / "agent-src" / "maintainer").iterdir()]
         self.assertIn("who-does-what", maintainers)
         self.assertFalse([name for name in files if name.startswith((".claude/skills/", ".agents/skills/", ".gemini/skills/"))])
-        self.assertEqual(sum(name.endswith("/SKILL.md") for name in files), 14)
+        self.assertEqual(sum(name.endswith("/SKILL.md") for name in files), 15)
         for needed in ("scripts/anc.py", "kagkit/__init__.py", "uv.lock", "LICENSE"):
             self.assertIn(needed, files)
 

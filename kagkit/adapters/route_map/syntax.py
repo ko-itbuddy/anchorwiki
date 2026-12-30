@@ -56,17 +56,117 @@ def require_parsers() -> None:
         raise MissingParsers(f"parsers are not installed ({error.name}); run with `uv run --extra map`") from error
 
 
+def _missing_tag_bang(node: Node) -> bool:
+    # The TS grammars insert a non-null assertion between an object type and a template.
+    parent = node.parent
+    if node.type != "!" or parent is None or parent.type != "non_null_expression" or parent.child_count != 2:
+        return False
+    if not any(c != node and c.type == "instantiation_expression" for c in parent.children):
+        return False
+    call = parent.parent
+    if call is None or call.type != "call_expression" or call.child_by_field_name("function") != parent:
+        return False
+    args = call.child_by_field_name("arguments")
+    return args is not None and args.type == "template_string"
+
+
+def has_syntax_error(grammar: str, root: Node) -> bool:
+    if not root.has_error:
+        return False
+    if grammar not in ("tsx", "typescript"):
+        return True
+    found = False
+    stack = [root]
+    while stack:
+        node = stack.pop()
+        if node.is_error:
+            return True
+        if node.is_missing:
+            if not _missing_tag_bang(node):
+                return True
+            found = True
+        stack.extend(c for c in node.children if c.has_error or c.is_missing or c.is_error)
+    return not found
+
+
 def parse(grammar: str, text: str) -> Node:
     """Root node; a file with any syntax error is not read at all."""
     root = _parser(grammar).parse(text.encode("utf-8")).root_node
-    if root.has_error:
+    if has_syntax_error(grammar, root):
         raise ParseFailed("syntax error")
     return root
 
 
 def parse_loosely(grammar: str, data: bytes) -> Node:
-    """Root node, errors and all: `has_error` says whether the text was read whole."""
+    """Root node, errors and all: `has_syntax_error` says whether the text was read whole."""
     return _parser(grammar).parse(data).root_node
+
+
+_STATEMENT_LISTS = {"program", "statement_block"}
+
+
+def _broken_statements(root: Node) -> Iterator[tuple[Node, Node]]:
+    stack = list(reversed(named(root)))
+    while stack:
+        node = stack.pop()
+        if not has_syntax_error("typescript", node):
+            continue
+        blocks = []
+        pending = [node]
+        while pending:
+            part = pending.pop()
+            if part != node and part.type == "statement_block" and has_syntax_error("typescript", part):
+                if any(c.is_missing or c.is_error for c in part.children if not c.is_named):
+                    break
+                blocks.append(part)
+            elif part.is_error or (part.is_missing and not _missing_tag_bang(part)):
+                break
+            else:
+                pending.extend(c for c in part.children if c.has_error or c.is_error or c.is_missing)
+        else:
+            if blocks:
+                stack.extend(reversed([c for block in sorted(blocks, key=lambda b: b.start_byte) for c in named(block)]))
+                continue
+        end = node
+        # An ERROR can be followed by fragments of the same statement (e.g. `const = 3;`).
+        if node.is_error and node.parent != None and node.parent.type in _STATEMENT_LISTS:
+            for sibling in _same_line_tail(node):
+                end = sibling
+                if sibling.type == "empty_statement" or sibling.text.rstrip().endswith(b";"):
+                    break
+        yield node, end
+
+
+def _same_line_tail(node: Node) -> Iterator[Node]:
+    while not node.text.rstrip().endswith(b";"):
+        sibling = node.next_named_sibling
+        if sibling == None or sibling.start_point.row != node.end_point.row:
+            return
+        yield sibling
+        node = sibling
+
+
+def recover_ts(grammar: str, source: str) -> tuple[Node, tuple[tuple[int, int], ...]]:
+    """Read intact statements and report broken spans, preserving UTF-8 positions."""
+    original = source.encode("utf-8")
+    root = parse_loosely(grammar, original)
+    if not has_syntax_error(grammar, root):
+        return root, ()
+    masked = bytearray(original)
+    spans: list[tuple[int, int]] = []
+    until = 0
+    for start, end in _broken_statements(root):
+        if start.start_byte < until:
+            continue
+        begin, until = start.start_byte, end.end_byte
+        spans.append((line(start), lines(end)[1]))
+        masked[begin:until] = bytes(c if c in (10, 13) else 32 for c in original[begin:until])
+        if begin < until:
+            masked[begin] = ord(";")
+    root = parse_loosely(grammar, bytes(masked))
+    if has_syntax_error(grammar, root):
+        raise ParseFailed("syntax error")
+    return root, tuple(spans)
 
 
 def walk(node: Node) -> Iterator[Node]:

@@ -17,6 +17,7 @@ from kagkit.domain.found_rows import QueryOutcome, graded
 from kagkit.domain.answer_schema import extract_version_and_locator
 from kagkit.domain.decision import describe, is_open, stands_beside
 from kagkit.domain.imported import imported_from
+from kagkit.domain.entry_points import seed_kinds
 from kagkit.domain.row_hash import format_row_key
 from kagkit.domain.look_at import asks_what_to_look_at, in_order, marked
 from kagkit.domain.pack_schema import Pack
@@ -273,6 +274,9 @@ def _collected(
             kind = str(nodes.get(nid, {}).get("type", ""))
             said = asked_for(question, written, called.values(), words_of_pack(pack, kind), _words_of_types(pack))
             asked[nid] = _without_empty_guesses(_that_it_can_have(said, pack, kind), listed_once[nid], pack)
+            seeds = seed_kinds(rel for rel, way in asked[nid].items() if way in ("", IN))
+            if seeds is None or seeds:
+                listed_once[nid] = list(entries[nid])
     if not look and not any(listed_once.values()) and not any(asked.values()):
         return []
     named = {f"node:{nid}": cited(f"node:{nid}") for nid in called}
@@ -296,6 +300,7 @@ def _collected(
         out.append({
             **({"blocking": blocking} if blocking else {}),
             **({"source": str(of[0]["source"])} if of else {}),
+            **({"asked_incoming": incoming} if (incoming := sorted(rel for rel, way in asked[nid].items() if way in ("", IN))) else {}),
             "id": nid, "type": str(node.get("type", "")), "label": str(node.get("label", "")), "place": place(format_row_key("node", (nid,))),
             "confidence": str(node.get("confidence", "heuristic")), **mark, **_state(view, f"node:{nid}"), "groups": grouped(listed_once[nid], asked[nid], labels, names[nid]),
             **({"table": True} if (spec := pack.node_types.get(str(node.get("type", "")))) and spec.part == "data" else {}),

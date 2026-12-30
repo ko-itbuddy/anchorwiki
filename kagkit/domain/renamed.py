@@ -318,7 +318,8 @@ def take_along(rows: Rows, renames: Renames) -> tuple[Rows, dict[str, list[str]]
             changed = moved_row(table, row, new_node) if table in _WITH_TIMES else row
             old = row_key_for_row(table, row) if table in _WITH_TIMES else ""
             if table == "edge" and old in renames.edges:
-                changed = dict(changed, src=parse_row_key(renames.edges[old])[1][0])
+                src, rel, dst = parse_row_key(renames.edges[old])[1]
+                changed = dict(changed, src=new_node(src), rel=rel, dst=new_node(dst))
             if table == "node" and row["type"] == GAP and (by := attrs_of(row).get("filled_by")) in renames.edges:
                 changed["attrs_json"] = canonical_json(
                     {**attrs_of(changed), "from": parse_row_key(renames.edges[by])[1][0], "filled_by": renames.edges[by]})

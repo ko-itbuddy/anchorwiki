@@ -123,3 +123,5 @@ ask all my wikis about refunds	ask
 위키를 저장소 안으로 옮겨 줘	add-source
 put these repositories into one wiki	add-source
 move the wiki into the repository	add-source
+이번 수정 영향 지도랑 전후 화면 비교 보고서로 그려 줘	impact-report
+Build an impact report with the diagram and screen change cards	impact-report

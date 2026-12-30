@@ -81,6 +81,8 @@ LEFT_OUT = {
     "show_times": "names, times and counts; tests/test_debug_log.py looks into the log itself",
     "open_ai": "prints its own words, paths in ~/anchorwiki and what the user typed; it reads no row of a KB, and would start an AI tool here",
     "auto_commit": "prints only its own status and paths of local document files; it reads no row of a KB",
+    "mark_diagram": "renders a user JSON file to HTML without opening a KB; written HTML and stderr pass through mask_output",
+    "mark_screen": "renders a user JSON file and PNGs to HTML without opening a KB; written HTML and stderr pass through mask_output",
 }
 NO_KB = {"clone", "default", "doctor", "peers add", "peers list", "peers find", "link find"}
 NO_LAYER = {"anc"}

@@ -33,7 +33,10 @@ STATEMENTS = ("node", "edge")  # they say something about the world; a search wo
 
 
 def attrs_of(row: Mapping[str, Any]) -> dict[str, Any]:
-    attrs = json.loads(row["attrs_json"] or "{}")
+    raw = row.get("attrs_json")
+    if isinstance(raw, Mapping):
+        return dict(raw)
+    attrs = json.loads(raw or "{}")
     return attrs if isinstance(attrs, dict) else {}
 
 

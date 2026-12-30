@@ -11,7 +11,7 @@ from dataclasses import dataclass
 
 from kagkit.domain.shell_words import quoted
 
-MOST_SHOWN, MOST_LETTERS = 12, 6_000  # at one question, unless somebody asks for more
+MOST_SHOWN, MOST_LETTERS = 50, 24_000  # at one question, unless somebody asks for more
 MOST_LINES = 5  # numbers of lines that are named one by one
 UNCHECKED = "미확인"
 
@@ -44,6 +44,17 @@ def with_room(texts: Sequence[str], most: int = MOST_SHOWN, letters: int | None 
         if number and letters is not None and used > letters:
             return number
     return min(len(texts), most)
+
+
+def overflow_index(lessons: Sequence[object], shown: int) -> str:
+    """One line naming each lesson that fit the selection but did not fit this page."""
+    entries = []
+    for lesson in lessons[shown:]:
+        lesson_id = str(getattr(lesson, "id", ""))
+        sentence = str(getattr(lesson, "sentence", ""))
+        first_words = " ".join(sentence.split()[:8])
+        entries.append(f"{lesson_id}: {first_words}")
+    return "More lessons: " + "; ".join(entries) if entries else ""
 
 
 def fitting_line(counts: Counts, shown: int, more: str = "") -> str:

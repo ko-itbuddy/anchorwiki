@@ -89,6 +89,16 @@ ok tables table=2 column=4 references=1 reads=0 creates=0 updates=0 deletes=0 wr
 
 It found 2 requests from the screen, 2 APIs the server receives and 2 tables. But the number of links made (`links`) is 0. The screen code says only `/api`, so the tool cannot be sure which server the request goes to. `reads` is the number of links where a function reads a table; `creates`, `updates` and `deletes` count those where it adds, changes or removes rows. `writes` counts those where the code does not say which, such as `save`. They are 0 because which DB it is has not been decided yet.
 
+### When several servers share a database
+
+Set the same `group` in each server source's `ddl` settings when those sources share a database. Use distinct groups for separate databases. The map excludes tables in other database groups from its candidates. After changing the settings, use `uv run --extra map --extra ddl scripts/ddl.py --kb ../team-wiki/kb --dry-run` to preview reassignment counts.
+
+### More code and settings recognized in 0.9.5
+
+- Java Lombok, lambdas, method references, custom `NamingStrategy`, JPA `cascade` and `orphanRemoval`, MyBatis `SqlSession` without mapper interfaces, and Spring `profiles.group` and `include`
+- Laravel `Facade`, Python base-class `@property` and dependency injection
+- `.tsx` template literals, Express `export namespace`, and `baseURL` from environment variables
+
 ### APIs of frameworks that AnchorWiki does not read
 
 AnchorWiki itself reads the server APIs of Spring, Laravel, FastAPI, NestJS and Express. For other frameworks, such as Gin, Rails, Flask and Fastify, it uses [OWASP Noir](https://owasp.org/www-project-noir/) when that is installed. It was tried with 1.6.0. You install Noir yourself; without it, the map is drawn without these APIs.

@@ -37,7 +37,7 @@ BOTH = [
 # The wide search: groups need a grouper, so it is tried with a SELECT only, which reaches the ids, places and words it shows
 ONLY_QUERY = [(Q, "--global", "--global-words", "lamp", "--global-sql", "SELECT"), (Q, "--quick"), (Q, "--quick", "--global", "--global-sql", "SELECT"),
               (Q, "--json"), (Q, "--json", "--relations"), ("--plan", "PLAN", "--json"), (Q, "--include-stale", "--json"), (Q, "--source", SOURCE, "--json"), ("--type", "decision", "--json"), ("--deleted", "--json")]
-ONLY_ANSWER = [(Q, "--relations", "--format", "json"), (Q, "--all-rows"), (Q, "--all-warnings"), (Q, "--in-parts"), (Q, "--in-parts", "--every-passage"), (Q, "--in-parts", "--every-passage", "--source", SOURCE)]
+ONLY_ANSWER = [(Q, "--json"), (Q, "--json", "--relations"), (Q, "--json", "--in-parts"), (Q, "--relations", "--format", "json"), (Q, "--all-rows"), (Q, "--all-warnings"), (Q, "--in-parts"), (Q, "--in-parts", "--every-passage"), (Q, "--in-parts", "--every-passage", "--source", SOURCE)]
 LEFT_OUT = {
     "--every-kb": "has a test of its own here",
     "--help": "prints no row", "--debug": "prints nothing; tests/test_debug_log.py looks into the log", "--kb": "added to every call", "--format": "every call runs in both forms", "--validate-file": "reads a file of the user", "--against": "the same",

@@ -11,7 +11,7 @@ import hashlib
 import json
 import os
 import tempfile
-from collections.abc import Callable, Collection, Iterable
+from collections.abc import Callable, Collection, Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -25,9 +25,9 @@ from kagkit.domain.signs import is_hex
 shell_words.on_windows = windows_shells()
 
 
-def settings_dir() -> Path:
-    base = os.environ.get("KAG_CONFIG_DIR")
-    return Path(base) if base else Path.home() / ".config" / "anchorwiki"
+def settings_dir(*, home: Path | None = None, env: Mapping[str, str] | None = None) -> Path:
+    base = (os.environ if env is None else env).get("KAG_CONFIG_DIR")
+    return Path(base) if base else (Path.home() if home is None else home) / ".config" / "anchorwiki"
 
 
 def make_settings_dir() -> None:
@@ -46,8 +46,8 @@ def add_to_own(file: Path, text: str) -> None:
         out.write(text)
 
 
-def trust_file() -> Path:
-    return settings_dir() / "trusted-folders.txt"
+def trust_file(*, home: Path | None = None, env: Mapping[str, str] | None = None) -> Path:
+    return settings_dir(home=home, env=env) / "trusted-folders.txt"
 
 
 def shown(text: object, limit: int = 120) -> str:
@@ -109,8 +109,10 @@ def written_by_others() -> str:
     return f"others can write to {file} or its folder, so the list does not count: `chmod go-w` both"
 
 
-def is_trusted(folder: Path, facts: Iterable[str]) -> bool:
-    file = trust_file()
+def is_trusted(
+    folder: Path, facts: Iterable[str], *, home: Path | None = None, env: Mapping[str, str] | None = None,
+) -> bool:
+    file = trust_file(home=home, env=env)
     try:
         if not (_nameable(folder) and only_mine(file) and only_mine(file.parent)):
             return False  # others can write to the list, so it does not say what the user accepted

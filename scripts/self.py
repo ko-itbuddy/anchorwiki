@@ -412,7 +412,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"It was not installed with install.sh, so it is not changed here. Update this plugin through the AI tool that installed {here}.", file=sys.stderr)
         else:
             print(f"It was not installed with install.sh, so it is not changed here. A clone gets a new version with `git pull` in {here},", file=sys.stderr)
-            print("and plugins sync with `anc self plugins`.", file=sys.stderr)
+            print("then `uv sync --all-groups` and `uv run scripts/project.py`, and plugins sync with `anc self plugins`.", file=sys.stderr)
         if drifted := _drifted_plugins(__version__):
             print(f"note plugins on other versions: {', '.join(drifted)}; run: anc self plugins")
         return 1 if args.verb else 0

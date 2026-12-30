@@ -1,35 +1,36 @@
-"""Few keywords, many words that lead to them: what an answer may do, which new keywords are refused,
-and what is written."""
+"""Exercise keyword answers, rejected keywords, and the rows that are written."""
 
 from __future__ import annotations
 
+import argparse
 import contextlib
 import io
 import json
-import sys
 import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from typing import cast
+from unittest.mock import patch
+
+import tests  # noqa: F401
+from kagkit.adapters.chooser.files import FileChooser
+from kagkit.adapters.pack_toml import TomlPackLoader
+from kagkit.adapters.store.sqlite_store import faults_of
+from kagkit.application.keywords_uc import (
+    Taken, given_when_saved, open_questions, take_in, waiting_line,
+)
+from kagkit.application.words_first_uc import marked_words
+from kagkit.domain.alignment import expand, known_words, names_of_concepts
+from kagkit.domain.definition_text import plain_summary, with_comment
+from kagkit.domain.keyword_choice import Limits, refused_keyword
+from kagkit.domain.model import Rows
+from kagkit.domain.personal_data import Settings
+from kagkit.ports.protocols import DumpCodec
+from scripts import words as words_script
+from scripts._wiring import KBContext
 
 ROOT = Path(__file__).resolve().parents[1]
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
-
-import tests  # noqa: E402,F401
-from kagkit.adapters.chooser.files import FileChooser  # noqa: E402
-from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
-from kagkit.adapters.store.sqlite_store import faults_of  # noqa: E402
-from kagkit.application.keywords_uc import (  # noqa: E402
-    given_when_saved, open_questions, take_in, waiting_line,
-)
-from kagkit.application.words_first_uc import marked_words  # noqa: E402
-from kagkit.domain.alignment import expand, known_words, names_of_concepts  # noqa: E402
-from kagkit.domain.definition_text import plain_summary, with_comment  # noqa: E402
-from kagkit.domain.keyword_choice import Limits, refused_keyword  # noqa: E402
-from kagkit.domain.model import Rows  # noqa: E402
-from scripts import words as words_script  # noqa: E402
-
 PACK = TomlPackLoader().load(str(ROOT / "packs" / "code-repo"))
 LIMITS = Limits()
 
@@ -66,6 +67,10 @@ class _Held:
 
     def __init__(self, rows: Rows) -> None:
         self.rows, self.writes = rows, 0
+
+    @property
+    def codec(self) -> DumpCodec:
+        return cast(DumpCodec, self)
 
     def locked(self, dump_dir: str):
         return contextlib.nullcontext()
@@ -120,8 +125,8 @@ def _say(test: unittest.TestCase, *choices: tuple[str, str], sure: bool = True, 
     return _files(test, json.dumps(given, ensure_ascii=False))
 
 
-def _take(store: _Held, chooser, **more) -> object:
-    return take_in(store, "dumps", PACK, faults_of, chooser, chooser.new if hasattr(chooser, "new") else (), limits=LIMITS, **more)
+def _take(store: _Held, chooser, **more) -> Taken:
+    return take_in(store.codec, "dumps", PACK, faults_of, chooser, chooser.new if hasattr(chooser, "new") else (), limits=LIMITS, **more)
 
 
 def _terms(store: _Held) -> dict[str, str]:
@@ -236,13 +241,17 @@ class CommandTest(unittest.TestCase):
 
     def test_what_ask_prints_is_masked(self) -> None:
         token = "ghp_" + "a1B2c3D4" * 5  # made here: no file holds a value of this shape
-        rows = _rows({"pay.py": ["settle_chargeback", "read_chargeback"]})
+        rows = _rows({"pay.py": ["settle_chargeback", "read_chargeback", "open_parcel", "close_parcel"]})
         rows.upsert("node", _node("fn.app/pay.py::chargeback", "function", f"chargeback {token}"))
-        ctx = SimpleNamespace(codec=_Held(rows), dump_dir="dumps", pack=PACK, check_rows=faults_of)
-        args = SimpleNamespace(ask=True, answers="", decisions=False, last=20)
-        with contextlib.redirect_stdout(io.StringIO()) as out:
-            self.assertEqual(words_script._keywords(ctx, args), 0)
-        self.assertIn('"word": "chargeback"', out.getvalue())
+        ctx = SimpleNamespace(
+            codec=_Held(rows), dump_dir="dumps", pack=PACK, check_rows=faults_of, kb_dir=".", fs=None,
+            cfg=SimpleNamespace(personal=Settings(), identity=SimpleNamespace(visibility="public")),
+        )
+        args = argparse.Namespace(ask=True, answers="", decisions=False, last=20)
+        with patch.object(words_script, "jev_enabled", return_value=False), contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(words_script._keywords(cast(KBContext, ctx), args), 0)
+        self.assertIn('"word": "parcel"', out.getvalue())
+        self.assertNotIn('"word": "chargeback"', out.getvalue())
         self.assertNotIn(token, out.getvalue())
         self.assertNotIn(token.lower(), out.getvalue())
 
@@ -310,13 +319,13 @@ class NewKeywordsTest(unittest.TestCase):
         store = _Held(_shop())
         new = [{"key": k, "words": [w, k], "from": [f], "reason": ""} for k, w, f in
                (("discount", "할인", "coupon"), ("dispute", "이의", "chargeback"))]
-        done = take_in(store, "dumps", PACK, faults_of, _say(self), new, limits=Limits(new_per_run=1))
+        done = take_in(store.codec, "dumps", PACK, faults_of, _say(self), new, limits=Limits(new_per_run=1))
         self.assertEqual((done.made, len(done.refused)), (("discount",), 1))
         self.assertIn("wait for the next run", done.refused[0])
 
     def test_a_join_that_makes_a_keyword_too_wide_waits(self) -> None:
         store = _Held(_shop())
-        done = take_in(store, "dumps", PACK, faults_of, _say(self, ("chargeback", "refund")), limits=Limits(always_allowed=2))
+        done = take_in(store.codec, "dumps", PACK, faults_of, _say(self, ("chargeback", "refund")), limits=Limits(always_allowed=2))
         self.assertEqual((store.writes, done.waits), (0, (("chargeback", "'refund' would cover 3 rows of 9"),)))
 
 

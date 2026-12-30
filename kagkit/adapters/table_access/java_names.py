@@ -11,7 +11,11 @@ _MARKS = {"Entity", "Table"}
 
 
 def names_tables(files: Mapping[str, str]) -> bool:
-    return any("RelationalPathBase" in source or _is_entity(source) for name, source in files.items() if name.endswith(".java"))
+    return any(
+        (name.endswith(".java") and ("RelationalPathBase" in source or _is_entity(source)))
+        or (name.endswith(".xml") and "<mapper" in source and "namespace" in source)
+        for name, source in files.items()
+    )
 
 
 def _is_entity(source: str) -> bool:

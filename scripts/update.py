@@ -851,6 +851,7 @@ def main(argv: list[str] | None = None) -> int:
     add_kb_option(parser)
     parser.add_argument("--full", action="store_true", help="read unchanged sources again too")
     parser.add_argument("--no-map", action="store_true", help="leave the map as it is")
+    parser.add_argument("--auto-commit", action="store_true", help="commit approved document changes in enabled local source folders before reading sources")
     parser.add_argument("--let-documents-go", action="append", default=[], metavar="SOURCE", help="delete the rows of its documents that are gone, however many")
     parser.add_argument(
         "--repair", default=None, choices=VALID_CLIS, metavar="CLI",
@@ -869,7 +870,8 @@ def main(argv: list[str] | None = None) -> int:
         settled = _settle_deleted(before)
         ordered = ordered or settled
         _follow_folders(before, args.kb)
-        _auto_commit_sources(args.kb)
+        if args.auto_commit:
+            _auto_commit_sources(args.kb)
         unreached: dict[str, str] = {}
         ctx = load_kb_context(args.kb, unreached=unreached, left_out_at_length=True)
     except SourceUnreachableError:

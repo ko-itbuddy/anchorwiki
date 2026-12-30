@@ -6,7 +6,7 @@ import ast
 import warnings
 from collections.abc import Iterator
 
-from kagkit.adapters.route_map.syntax import Node, field, lines, parse_loosely, text, walk
+from kagkit.adapters.route_map.syntax import Node, field, lines, has_syntax_error, parse_loosely, text, walk
 from kagkit.adapters.table_access.sql import hole, is_statement, looks_like_sql
 from kagkit.domain.code_files import map_reads
 from kagkit.domain.table_named import CodeText
@@ -80,7 +80,7 @@ def _of_vue(content: str) -> list[CodeText] | None:
 
 def _of_tree(grammar: str, data: bytes, read: bool) -> list[CodeText] | None:
     root = parse_loosely(grammar, data)
-    if root.has_error:
+    if has_syntax_error(grammar, root):
         return None
     found = [CodeText(said := _inner(node), lines(node), _owner(node), read and looks_like_sql(said) and is_statement(said)) for node in _texts(root)]
     for node in walk(root):

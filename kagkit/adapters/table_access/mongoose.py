@@ -12,7 +12,7 @@ from dataclasses import dataclass
 
 from kagkit.adapters.call_graph.sites import nameless_around
 from kagkit.adapters.route_map.express_routes import ExpressRouteReader
-from kagkit.adapters.route_map.syntax import Node, ParseFailed, grammar_version, lines, named, parse, parse_loosely, required, text, walk
+from kagkit.adapters.route_map.syntax import Node, ParseFailed, grammar_version, lines, named, recover_ts, parse_loosely, required, text, walk
 from kagkit.adapters.route_map.syntax import field as child
 from kagkit.adapters.route_map.ts_calls import Project, Ref, Symbol, _arguments, _string, _unwrap, enclosing_function, grammar_of
 from kagkit.adapters.table_access.handlers import VERSION as HANDLERS
@@ -130,7 +130,7 @@ def _is_site(node: Node) -> bool:
 
 class MongooseReader:
     name = "mongoose"
-    version = f"2+{grammar_version('tree-sitter-typescript')}+{HANDLERS}"
+    version = f"3+{grammar_version('tree-sitter-typescript')}+{HANDLERS}"
 
     def language(self, rel_path: str) -> str | None:
         if rel_path.endswith((".d.ts", ".min.js")) or not rel_path.endswith(CODE):
@@ -163,7 +163,9 @@ class _Reader:
         self.project = Project()
         for name, source in one_by_one(sorted(files.items())):
             try:
-                self.project.load(name, parse("typescript" if name.endswith((".ts", ".mts", ".cts")) else "tsx", source))
+                root, broken = recover_ts("typescript" if name.endswith((".ts", ".mts", ".cts")) else "tsx", source)
+                self.project.load(name, root)
+                use.broken.extend((name, start, end) for start, end in broken)
                 use.files += 1
             except ParseFailed as error:
                 use.unread[name] = f"parse_error: {error}"

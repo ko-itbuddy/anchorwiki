@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import replace
 from pathlib import Path
 
@@ -71,9 +71,12 @@ def _lists(data: bytes) -> dict[str, object]:
     return found if isinstance(found, dict) else {}
 
 
-def read_lesson_places(apart: str = "") -> LessonList | None:
+def read_lesson_places(
+    apart: str = "", *, home: Path | None = None, env: Mapping[str, str] | None = None,
+) -> LessonList | None:
     """None when there is no list, or one that somebody else could have written: it says what an AI follows."""
-    file = apart_places_file() if apart else lesson_places_file()
+    name = "lesson-places-apart.json" if apart else "lesson-places.json"
+    file = settings_dir(home=home, env=env) / name
     try:
         if not (only_mine(file) and only_mine(file.parent)):
             return None

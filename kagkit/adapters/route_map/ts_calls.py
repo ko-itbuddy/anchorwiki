@@ -17,7 +17,7 @@ from collections.abc import Callable, Collection, Iterator
 from dataclasses import dataclass, field, replace
 
 from kagkit.adapters.route_map.react import names_around, wrapped
-from kagkit.adapters.route_map.syntax import Node, ParseFailed, grammar_version, line, lines, named, parse, parse_loosely, required, text, walk
+from kagkit.adapters.route_map.syntax import Node, ParseFailed, grammar_version, line, lines, named, recover_ts, required, text, walk
 from kagkit.adapters.route_map.syntax import field as child
 from kagkit.adapters.route_map.ts_browser import asked, form_requests, is_xhr, may_ask
 from kagkit.adapters.route_map.ts_values import (
@@ -26,6 +26,7 @@ from kagkit.adapters.route_map.ts_values import (
     Unreadable,
     Value,
     assemble,
+    environment_base,
     clean_base,
     is_baseish,
     lit,
@@ -139,7 +140,7 @@ class Ref:
 
 @dataclass(frozen=True)
 class Symbol:
-    kind: str  # var | func | class | param | value | import
+    kind: str  # var | func | class | namespace | param | value | import
     ref: Ref | None = None  # declarator value, function, class or parameter
     index: int = 0
     source: str = ""  # import specifier
@@ -334,6 +335,10 @@ class Project:
                 else:
                     ref = scope.at(value) if value is not None else None
                     found[text(target)] = Symbol("var", ref, owner=scope)
+        elif kind in ("internal_module", "module"):
+            target, body = child(node, "name"), child(node, "body")
+            if target is not None and target.type == "identifier" and body is not None:
+                found[text(target)] = Symbol("namespace", scope.at(body))
         elif kind in ("function_declaration", "generator_function_declaration", *_CLASSES):
             if (target := child(node, "name")) is not None:
                 found[text(target)] = Symbol("class" if "class" in kind else "func", scope.at(node))
@@ -491,8 +496,18 @@ class Project:
         if name is None or holder.type != "identifier":
             return None
         module = self.lookup(text(holder), access)
-        if module is None or module.kind != "import" or module.name != "*":
+        if module is None:
             return None
+        if module.kind != "import" or module.name != "*":
+            space = self.follow(module, access, 0)
+            if space.kind != "namespace" or space.ref is None:
+                return None
+            exports: dict[str, object] = {}
+            for statement in named(space.ref.node):
+                if statement.type == "export_statement":
+                    self._export(exports, space.ref, statement)
+            local = exports.get(text(name))
+            return self.table(space.ref).get(local) if isinstance(local, str) else None
         found = self.follow(replace(module, name=text(name)), access, 0)
         return found if found.kind != "import" else None
 
@@ -1199,7 +1214,7 @@ def enclosing_function(call: Ref) -> tuple[str, Lines]:
     while node is not None:
         label, value = None, node
         made = wrapped(node, names_around(node)) if _may_wrap(node) else None
-        if node.type in ("function_declaration", "class_declaration", "method_definition"):
+        if node.type in ("function_declaration", "class_declaration", "method_definition", "internal_module", "module"):
             label = child(node, "name")
         elif node.type == "variable_declarator":
             value = child(node, "value")
@@ -1243,11 +1258,13 @@ def _finish(project: Project, repo: str, request: Request) -> Call | Gap:
             bases = set(project.default_bases)
             base = bases.pop() if len(bases) == 1 else OPAQUE
         interceptor = project.interceptor if client.kind == "angular" else None
-        front, path = assemble(request.url, base, interceptor)
+        env = environment_base(base) if client.kind == "axios" else ""
+        front, path = assemble(request.url, base, interceptor, env)
     except Unreadable as error:
         return Gap("call", error.reason, *where, verb, "", error.detail, line_end=line_end,
                    function=function, function_lines=function_lines)
-    return Call(*where, verb, path, front, function, request.via, line_end, function_lines)
+    return Call(*where, verb, path, front, function, request.via, line_end, function_lines,
+                env_base=bool(env and front == env))
 
 
 def _unknown_client(project: Project, repo: str, call: Ref, result: ReadResult) -> None:
@@ -1289,7 +1306,7 @@ def _unknown_client(project: Project, repo: str, call: Ref, result: ReadResult) 
 
 class TsCallReader:
     name = "ts-calls"
-    version = f"10+{grammar_version('tree-sitter-typescript')}+{grammar_version('tree-sitter-html')}"
+    version = f"12+{grammar_version('tree-sitter-typescript')}+{grammar_version('tree-sitter-html')}"
     side = "call"
     servers: tuple[str, ...] = ("typescript",)
 
@@ -1302,7 +1319,10 @@ class TsCallReader:
             if name.endswith(".json"):
                 continue
             script, grammar = script_of(source) if name.endswith(".vue") else (source, grammar_of(name))
-            root = parse_loosely(grammar, script.encode("utf-8"))
+            try:
+                root, _ = recover_ts(grammar, script)
+            except ParseFailed:
+                continue
             total += sum(_is_site(node) for node in walk(root))
             total += sum(bool(verb) for verb, _ in form_requests(root).values())
         return total
@@ -1342,7 +1362,9 @@ class TsCallReader:
             if name.endswith(".vue"):
                 source, grammar = script_of(source)
             try:
-                project.load(name, parse(grammar, source))
+                root, broken = recover_ts(grammar, source)
+                project.load(name, root)
+                result.unread.extend(Unread(repo, name, "parse_error: syntax error", span) for span in broken)
             except ParseFailed as error:
                 result.unread.append(Unread(repo, name, f"parse_error: {error}"))
         project.settings()

@@ -92,7 +92,8 @@ from kagkit.domain.source_state import REMOVED, is_read  # noqa: E402
 from kagkit.domain.who_wrote import sealed  # noqa: E402
 from scripts._filters import calendar_of  # noqa: E402
 from scripts._log_apart import belongs_elsewhere, cannot_be_apart, folders_of, lessons_for_every_project, not_from_here, only_for_this_one  # noqa: E402
-from scripts._log_lessons import Asked, print_clusters, print_lessons, print_one  # noqa: E402
+from scripts._log_lessons import Asked, print_clusters, print_lessons, print_one, project_for_question  # noqa: E402
+from kagkit.adapters.lessons_shown import reset_shown  # noqa: E402
 from scripts._log_shared import checked_view, command as _command, rows_of, settings_of, sources_of_lessons  # noqa: E402
 from scripts._terminal import answered, somebody_there  # noqa: E402
 from scripts._wiring import (  # noqa: E402
@@ -386,13 +387,13 @@ class _Done:
     seen: Mapping[str, list[int]]  # the days as they were read
 
 
-def _index(ctx: KBContext, *, write_ids: bool = False, may_be_empty: bool = False) -> _Done:
+def _index(ctx: KBContext, *, assign_missing_ids: bool = True, write_ids: bool = False, may_be_empty: bool = False) -> _Done:
     before = states(_folder(ctx))
     days = index_log(
         ctx.fs, ctx.codec, ctx.pack, ctx.check_rows, make_vcs_by_kind(ctx.kb_dir), make_evidence_adapters(ctx.kb_dir),
         kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir), new_id=new_line_id,
         look_up=lambda lines, known: look_up(lines, _clones(ctx), known), today=_today(ctx).isoformat(),
-        write_ids=write_ids, may_be_empty=may_be_empty)
+        assign_missing_ids=assign_missing_ids, write_ids=write_ids, may_be_empty=may_be_empty)
     return _index_lessons(ctx, days, {} if days.refused else before)
 
 
@@ -606,18 +607,17 @@ def _refuse_personal(ctx: KBContext, doc: str, texts: list[str]) -> None:
 
 def _find_from_now_on(ctx: KBContext, nodes: list[str], where: str) -> str:
     """Indexes what was just written, so that the next question finds it. Returns what is told of that, and of other lines."""
-    try:
-        indexed = _index(ctx, may_be_empty=True)
-    except NeedsIdWrite as exc:
-        return (f", not found before {_command(ctx.named, 'index', '--write-ids')}: that writes an id behind {many(exc.lines, 'older line')} in {many(exc.files, 'file')}, "
-                "so look first whether another program reads them")
+    indexed = _index(ctx, may_be_empty=True, assign_missing_ids=False)
     if indexed.sync_error:
         raise CannotIndex(_sync_fail(ctx, indexed.sync_error))
     done = indexed.days
     if not _stored(ctx, nodes):
         raise CannotIndex(f"it stands in {where} and is not found yet: {'; '.join((*done.refused, *indexed.lessons.refused)) or 'see'} {_command(ctx.named, 'index')}")
     left = len(done.wrong) + len(done.unread)
-    return FOUND + (f"; {left} other line(s) of the log are left out, see {_command(ctx.named, 'index')}" if left else "")
+    more = FOUND + (f"; {left} other line(s) of the log are left out, see {_command(ctx.named, 'index')}" if left else "")
+    if done.unnumbered:
+        more += f"; {done.unnumbered} unnumbered line(s) left untouched, see {_command(ctx.named, 'index', '--write-ids')}"
+    return more
 
 
 def _sync_fail(ctx: KBContext, sync_error: str) -> str:
@@ -711,7 +711,7 @@ def _learn_in_a_day(ctx: KBContext, kb: str, line: Line, doc: str) -> int:
 
 
 def _say_nothing_stored(ctx: KBContext, there: SaidAlready) -> int:
-    if sync_error := _index(ctx, may_be_empty=True).sync_error:  # it may have been written by hand and be in no row yet
+    if sync_error := _index(ctx, may_be_empty=True, assign_missing_ids=False).sync_error:  # it may have been written by hand and be in no row yet
         raise CannotIndex(_sync_fail(ctx, sync_error))
     out = "" if _stored(ctx, [there.line.node]) else ", and it was taken out or cannot be read"
     print(f"ok log learn: nothing stored, {there}{out}: {shown(there.line.said, 300)}")
@@ -1335,8 +1335,13 @@ def _add_files(ctx: KBContext, sources: list[dict[str, Any]], args: argparse.Nam
 
 def _lessons(ctx: KBContext, kb: str, args: argparse.Namespace) -> int:
     project, folder, now = unicodedata.normalize("NFC", args.project or ""), _folder(ctx), _today(ctx)
-    if not (args.words or args.files or args.project or args.all or args.id or args.never_shown or args.clusters):
+    if args.reset_shown:
+        reset_shown()
+        print("ok log lessons: shown history cleared")
+        return 0
+    if not (args.words or args.files or args.project or args.all or args.all_projects or args.id or args.never_shown or args.clusters):
         raise CannotIndex("say what the work is about: words, --files or --project; --all shows every lesson")
+    project = project_for_question(ctx, project, args.all_projects)
     _say_not_indexed(ctx)
     if args.clusters:
         print_clusters(ctx, folder, project)
@@ -1516,6 +1521,8 @@ def _parser() -> argparse.ArgumentParser:
     lessons.add_argument("words", nargs="?", default=None, metavar="WORDS")
     lessons.add_argument("--files", type=_comma, default=[], metavar="F[,F]", help="the files that are to be changed")
     lessons.add_argument("--project", default=None, help="only lessons of this project, and those of files for every project")
+    lessons.add_argument("--all-projects", action="store_true", help="do not infer a project from this registered git clone")
+    lessons.add_argument("--reset-shown", action="store_true", help="clear the local shown history so file lessons can appear again")
     lessons.add_argument("--limit", type=_count, default=None, help=f"at most so many, however long they are (default {MOST_SHOWN} with {MOST_LETTERS} letters together)")
     other = lessons.add_mutually_exclusive_group()
     other.add_argument("--all", action="store_true", help="every lesson that is in force, the newest first")

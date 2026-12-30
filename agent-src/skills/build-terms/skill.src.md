@@ -25,6 +25,8 @@ e. `uv run scripts/build.py --kb <dir>`, then have the new words reviewed as in 
 2. Choose the kind:
    - What people call **one row**: everyday words, step 3.
    - Two words that mean the same **everywhere**: rows via `uv run scripts/record.py <table> --kb <dir> --json '{...}'`, checked with `review`. Each table takes exactly these columns, `evidence` as `<source>:<document>`:
+     - To replace a refuted phrase on an existing keyword, keep its key and supply the new phrase with
+       `uv run scripts/record.py concept --json '{"key": "<concept>", "phrase": "<new>", "confidence": "heuristic"}' --kb <dir>`.
      - `concept`: `{"key": "<key>", "phrase": "<word>", "confidence": "heuristic"}`
      - `term`: `{"term": "<other word>", "concept": "<key>", "origin": "agent", "evidence": "<place>", "confidence": "heuristic"}`
      - `node_concept`: `{"node_id": "<id>", "concept": "<key>", "evidence": "<place>", "confidence": "heuristic"}`

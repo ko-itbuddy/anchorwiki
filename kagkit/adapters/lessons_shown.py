@@ -2,24 +2,37 @@
 
 from __future__ import annotations
 
-import os
 from collections.abc import Collection
 from datetime import date
 from pathlib import Path
 
 from kagkit.adapters.ai_session import session_here
 from kagkit.adapters.cache._paths import default_cache_dir
-from kagkit.adapters.peers import replace_file
-from kagkit.domain.lessons_shown import Shown, first_day, read_shown, written
+from kagkit.adapters.fs import LocalFS
+from kagkit.adapters.system.any_link import is_link
+from kagkit.domain.lessons_shown import Shown, first_day, history_cell, read_shown, written
 
 
 def shown_file() -> Path:
     return default_cache_dir() / "lessons" / "shown.tsv"
 
 
-def _all_shown() -> list[Shown]:
+def _safe_shown_file() -> Path | None:
+    file = shown_file()
     try:
-        return read_shown(shown_file().read_text(encoding="utf-8", errors="replace"))
+        if is_link(file) or is_link(file.parent):
+            return None
+    except OSError:
+        return None
+    return file
+
+
+def _all_shown() -> list[Shown]:
+    file = _safe_shown_file()
+    if file is None:
+        return []
+    try:
+        return read_shown(file.read_text(encoding="utf-8", errors="replace"))
     except FileNotFoundError:
         return []
 
@@ -28,15 +41,39 @@ def shown_lately(today: date) -> list[Shown]:
     return [one for one in _all_shown() if one.day >= first_day(today)]
 
 
-def note_shown(ids: Collection[str], today: date) -> None:
-    """Adds them, and takes out what is too old. A line that another program adds in that moment may be lost: then a lesson is shown twice."""
+def note_shown(ids: Collection[str], today: date, *, session_id: str | None = None) -> None:
+    """Adds shown lessons and takes out what is too old."""
     if not ids:
         return
-    file, before = shown_file(), _all_shown()
-    new = [Shown(today.isoformat(), session_here(), "", one) for one in dict.fromkeys(ids)]
-    file.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    if len(kept := shown_lately(today)) < len(before):
-        replace_file(file, written([*kept, *new]), mode=0o600)
+    file = _safe_shown_file()
+    if file is None:
         return
-    with os.fdopen(os.open(file, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600), "a", encoding="utf-8", newline="\n") as out:
-        out.write(written(new))
+    conversation = session_here() if session_id is None else session_id
+    new = [Shown(today.isoformat(), conversation, "", one) for one in dict.fromkeys(ids)]
+
+    def keep(before: str) -> str:
+        kept = [one for one in read_shown(before) if one.day >= first_day(today)]
+        return written([*kept, *new])
+
+    LocalFS().change_private(str(file), keep)
+
+
+def clear_session_shown(session_id: str = "") -> None:
+    """Clear only the given conversation, or the current one if the hook did not name it."""
+    conversation = history_cell(session_id or session_here())
+    file = _safe_shown_file()
+    if not conversation or file is None or not file.is_file():
+        return
+
+    def keep(before: str) -> str:
+        return "".join(line for line in before.splitlines(keepends=True)
+                       if line.split("\t", 2)[1:2] != [conversation])
+
+    LocalFS().change_private(str(file), keep)
+
+
+def reset_shown() -> None:
+    """Clears this computer's shown-session history so file lessons can appear again."""
+    file = _safe_shown_file()
+    if file is not None and file.exists():
+        file.unlink()

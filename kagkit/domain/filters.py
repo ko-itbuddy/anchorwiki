@@ -327,7 +327,7 @@ def read_page(pack: Pack, where: Where, *, sort: str | None, desc: bool, limit: 
         if len(fields[by]) > 1:
             raise FilterError(f"the field {by!r} is not the same in all types: name the type")
     if limit is not None and not 1 <= limit <= pack.max_rows:
-        raise FilterError(f"--limit goes from 1 to {pack.max_rows}, the row budget of the pack")
+        raise FilterError(f"--limit goes from 1 to {pack.max_rows}, the row budget of the pack; use --after <next> for the next page")
     if desc and not by:
         raise FilterError("--desc needs --sort with a field")
     return Page(by, desc, limit or min(20, pack.max_rows), after or "")

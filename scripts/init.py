@@ -155,6 +155,8 @@ def main(argv: list[str] | None = None) -> int:
             "To change them and keep the id, use scripts/peers.py name"
         )
     print(f"ok init {kb_dir} pack={pack_rel} store={args.store} codec={args.codec}")
+    if args.codec == "sqldump-6" and not args.ci:
+        print("note init: sqldump-6 wikis require AnchorWiki 0.9.0+ (0.8.3 cannot open sqldump-6).")
     if waits := _to_accept(kb_dir):  # said once, here: the push check is put in by the first command after the yes
         note_waiting(kb_dir)
         print(f"note init: before the next command, {len(waits)} thing(s) of this folder need your yes. {how_to_accept(kb_dir)}")

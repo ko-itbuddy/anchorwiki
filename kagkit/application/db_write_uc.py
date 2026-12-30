@@ -31,7 +31,8 @@ from kagkit.domain.qualified_name import types_of
 from kagkit.domain.redaction import Refusal
 from kagkit.domain.relation_values import COLUMN as VALUES
 from kagkit.domain.relation_values import MOVE, VALUES_OF_RELATIONS
-from kagkit.domain.row_hash import compute_row_sha256, confirmed_problems, latest_verdicts, row_key_for_row
+from kagkit.domain.renamed import Renames, take_along
+from kagkit.domain.row_hash import compute_row_sha256, confirmed_problems, format_row_key, latest_verdicts, row_key_for_row
 from kagkit.domain.same_value import is_edge_of_items
 from kagkit.domain.signatures import one_per_name
 from kagkit.domain.table_access import (
@@ -118,6 +119,7 @@ class DbOutcome:
     renamed: Mapping[str, str] = field(default_factory=dict)  # id of a function -> the one it has now
     again: Mapping[str, str] = field(default_factory=dict)  # those of them whose review no longer holds
     unclear: tuple[str, ...] = ()  # rows that no one can link to a function of today
+    reassigned: Mapping[str, int] = field(default_factory=dict)
 
 
 Definitions = Callable[[Source, str, str], Sequence[SymbolFact]]  # (source, commit, path) -> what the map finds defined there
@@ -170,6 +172,10 @@ class _Drawer:
         self._put("node", {
             "id": node_id, "type": kind, "label": label, "summary": summary, "attrs_json": canonical_json(attrs)}, evidence)
 
+    def _add_proof(self, key: str, evidence: list[dict[str, Any]]) -> None:
+        stored = self.rows[key][2]
+        stored.extend(e for e in evidence if e not in stored)
+
     def _has(self, src: str, dst: str, evidence: list[dict[str, Any]]) -> None:
         self._put("edge", {"src": src, "rel": "has", "dst": dst}, evidence)
 
@@ -184,8 +190,12 @@ class _Drawer:
             self._has(database_id(group), schema_id(group, schema), proof)
         for table in self.facts.tables:
             self._table(table)
+        defined = {t.key: t for t in self.facts.tables}
         for shown in self.facts.code_tables:
-            self._code_table(shown)
+            if shown.ref in defined:
+                self._extra_columns(defined[shown.ref], shown)
+            else:
+                self._code_table(shown)
         for ref in self.facts.references:
             self._put("edge", {"src": ref.src, "rel": "references", "dst": ref.dst}, [self._at(ref.place)])
 
@@ -220,11 +230,21 @@ class _Drawer:
             summary = f"Collection {name}: {table.engine} 컬렉션, 이름은 코드에 적힌 것"
             attrs = {"database": UNKNOWN, "schema": UNKNOWN, "engine": table.engine}
         self._node(node_id, "table", name, summary, attrs, proof)
+        self._add_proof(f"node:{node_id}", proof)
         for column, at in table.columns.items():
             proof = [self._evidence(table.source, at.file, at.line, at.line_end)]
             column_id = new_id("column", group, f"{schema}/{name}", column)
             self._node(column_id, "column", f"{name}.{column}", f"Column {name}.{column}: {said}", {"type": UNKNOWN}, proof)
+            self._add_proof(f"node:{column_id}", proof)
             self._has(node_id, column_id, proof)
+
+    def _extra_columns(self, table: Table, shown: CodeTable) -> None:
+        for column, at in shown.columns.items():
+            proof = [self._evidence(shown.source, at.file, at.line, at.line_end)]
+            node_id = table.column_id(column)
+            summary = f"Column {table.schema}.{table.name}.{column}: 코드에 이름이 있고, 정의에는 없음"
+            self._node(node_id, "column", f"{table.name}.{column}", summary, {"type": UNKNOWN}, proof)
+            self._has(table.id, node_id, proof)
 
     def _column(self, table: Table, column: Column) -> None:
         kinds = {k.kind for k in table.keys for c in k.columns if c.casefold() == column.name.casefold()}
@@ -275,10 +295,12 @@ class _Drawer:
                 # A cited class name says that the table has the framework's default name for it.
                 why = [self._evidence(source, at.file, at.line, at.line_end, at.by_default)] if at else []
                 key = self._put("edge", {"src": src, "rel": rel, "dst": dst}, [proof, *why], link.exact)
+                if at and not at.by_default and link.access.spot.file != at.file:
+                    self._add_proof(key, [proof, *why])
                 # Marking a row as deleted and restoring it are told apart from other changes: each has its line.
                 seen = self.statements.setdefault(key, {})
                 if seen and not any(apart(json.loads(p[0]["locator_json"]).get("said", "")) == kind for p in seen.values()):
-                    self.rows[key][2].append(proof)
+                    self._add_proof(key, [proof])
                 seen.setdefault(_hash(proof), [proof, *why])
                 if each:
                     cited = self.cited.setdefault(key, {})
@@ -460,6 +482,10 @@ class _Merge:
         """All of its files were read this time; for the use of a table, also the file of the function
         when the statement is in another one."""
         items, row = self.evidence.get(key, []), self.stored[key][1]
+        # A field attached to a DDL table shares its id prefix, but only rereading code can retire it.
+        if not uses and (row.get("type") == "column" or row.get("rel") == "has"):
+            column = self.stored.get(f"node:{row.get('dst')}") if row.get("rel") == "has" else self.stored[key]
+            uses = bool(column and column[1].get("type") == "column" and attrs_of(column[1]).get("type") == UNKNOWN)
         function = self.stored.get(f"node:{row.get('src') or attrs_of(row).get('from')}") if uses else None
         if function and items and (read := self.read.get(items[0]["source"])) and attrs_of(function[1]).get("path") in read.unread:
             return False
@@ -504,7 +530,8 @@ class _Merge:
             key for key, (table, row) in self.stored.items()
             if key not in self.drawn and key not in self.kept and row["origin"] == "extract" and not (table == "edge" and is_edge_of_items(row))
             and (row["rel"] in DB_RELS if table == "edge" else row["type"] in DB_TYPES)
-            and self._in_scope(key, is_code_row(row) or table == "edge" and row["rel"] in USE_RELS | VALUE_RELS)
+            and self._in_scope(key, is_code_row(row) or attrs_of(row).get("database") == UNKNOWN
+                               or table == "edge" and row["rel"] in USE_RELS | VALUE_RELS)
         }
         kept = old & self.reviewed
         used = {
@@ -519,6 +546,72 @@ class _Merge:
             self.changes.append(Change("delete", table, row))
             self.changes += [Change("delete", "evidence", e) for e in self.evidence.get(key, [])]
             self.deleted.append(key)
+
+
+def _group_moves(rows: Rows, drawn: Mapping[str, Drawn]) -> Renames:
+    """Match table and column identities by their name and original source file."""
+    by_file: dict[tuple[str, str, str, str], list[tuple[str, str]]] = {}
+    for _, row, proof in drawn.values():
+        if row.get("type") not in ("table", "column") or not (place := place_of(row["id"])):
+            continue
+        schema = place[2].partition("/")[0]
+        for item in proof:
+            if path := json.loads(item["locator_json"]).get("path"):
+                key = row["type"], row["label"], item["source"], path
+                by_file.setdefault(key, []).append((schema, row["id"]))
+    evidence = evidence_by_key(rows)
+    nodes: dict[str, str] = {}
+    by_source: dict[tuple[str, str], str] = {}
+    for row in rows.table("node"):
+        if row["type"] not in ("table", "column") or not (place := place_of(row["id"])):
+            continue
+        old, schema = str(row["id"]), place[2].partition("/")[0]
+        choices: dict[str, set[str]] = {}
+        for item in evidence.get(f"node:{old}", []):
+            if not (path := json.loads(item["locator_json"]).get("path")):
+                continue
+            key = row["type"], row["label"], item["source"], path
+            choices.setdefault(item["source"], set()).update(
+                new for actual, new in by_file.get(key, ()) if schema == actual or UNKNOWN in (schema, actual)
+            )
+        matches = set().union(*choices.values())
+        if f"node:{old}" not in drawn and len(matches) == 1 and all(choices.values()):
+            new = next(iter(matches))
+            if (destination := place_of(new)) and destination[1] != place[1]:
+                nodes[old] = new
+        for source, candidates in choices.items():
+            if len(candidates) == 1:
+                by_source[old, source] = next(iter(candidates))
+    edges: dict[str, str] = {}
+    for row in rows.table("edge"):
+        edge_key = row_key_for_row("edge", row)
+        src, rel, dst = str(row["src"]), str(row["rel"]), str(row["dst"])
+        if rel == "has" or edge_key in drawn:
+            continue
+        sources = {str(e["source"]) for e in evidence.get(edge_key, ())}
+        endpoints = tuple({nodes.get(end) or by_source.get((end, source), end) for source in sources} for end in (src, dst))
+        if all(len(one) == 1 for one in endpoints):
+            a, b = (one.pop() for one in endpoints)
+            if (a, b) != (nodes.get(src, src), nodes.get(dst, dst)):
+                edges[edge_key] = format_row_key("edge", (a, rel, b))
+    return Renames(nodes=nodes, edges=edges)
+
+
+def _reassign(rows: Rows, drawn: Mapping[str, Drawn]) -> tuple[Rows, dict[str, list[str]], dict[str, str], dict[str, int]]:
+    changes = _group_moves(rows, drawn)
+    if not changes.nodes and not changes.edges:
+        return rows, {}, {}, {}
+    updated, moved = take_along(rows, changes)
+    keys = {old for olds in moved.values() for old in olds}
+    existing = {n["id"] for n in rows.table("node") if n["type"] == "table"}
+    tables = {old: new for old, new in changes.nodes.items() if old in existing}
+    counts = {
+        "reassigned_tables": len(tables),
+        "merged_tables": len(tables) - len(set(tables.values()) - existing),
+        "moved_relations": sum(key.startswith("edge:") for key in keys),
+        "moved_reviews": sum(r["row_key"] in keys for r in rows.table("review")),
+    }
+    return updated, moved, changes.nodes, counts
 
 
 def _to_tell(before: Rows, after: Rows, pack: Pack, unnamed: set[str]) -> list[str]:
@@ -619,6 +712,8 @@ def write_db(
         indexes = [index_row(rows, vcs, sources[n], r.commit, r.analyzers, r.coverage, None, r.inputs) for n, r in facts.sources.items()]
     except (RuntimeError, OSError, ValueError) as exc:
         return DbOutcome(False, (str(exc),))
+    rows, group_moved, table_renames, reassigned = _reassign(rows, drawer.rows)
+    moved = {**moved, **{new: [*moved.get(new, []), *old] for new, old in group_moved.items()}}
     merge = _Merge(rows, drawer, sources, adapter, pack)
     merge.draw()
     merge.clear()
@@ -629,8 +724,10 @@ def write_db(
     updated = keep_stored_anchors(rows, updated, sources, vcs)
     for line in _to_tell(rows, updated, pack, drawer.unnamed):
         tell(line)
-    refused = () if dry_run else write_renamed(fs, codec, kb_dir, dump_dir, updated, renames.nodes, moved, state.fingerprint)
+    refused = () if dry_run else write_renamed(
+        fs, codec, kb_dir, dump_dir, updated, {**renames.nodes, **table_renames}, moved, state.fingerprint)
     return DbOutcome(
         True, (), stored_counts(updated), tuple(merge.deleted), tuple(merge.lowered), tuple(merge.contradicted),
         tuple(merge.refuted), refused,
-        {old: new for old, new in renames.nodes.items() if not old.startswith(f"{GAP}.")}, renames.again, tuple(renames.unclear))
+        {old: new for old, new in renames.nodes.items() if not old.startswith(f"{GAP}.")}, renames.again, tuple(renames.unclear),
+        reassigned)

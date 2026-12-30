@@ -19,6 +19,7 @@ In a command, put every id and every name in single quotes. One that itself hold
    anc answer --kb <dir> --max-bytes 3800 '<question>'
    ```
    It checks the originals by itself. Looking for code without a name: 2 comes first. Otherwise one call is enough: do not ask again with other words, and open no original, dump or script yourself.
+   - For a named relation answer, lead with its summary line giving the direct relation, API, screen, and unknown counts. Then give the complete direct lists, the shortest upstream paths with their confidence and citations, and the open gaps and step-cap stops. In JSON, use `relations` and `relation_layers`.
    - `--max-bytes` keeps the answer below what tools cut off. The best rows come with their excerpts, others in one line, and the whole answer lies in the file that it names. Need the text of a row: `[34, 8]` is the offset and limit to read in that file, `[place]` means `--place` with the place as printed. Never read the whole file.
    - Read the excerpts first. One states what was asked: give the answer now, by the rules from 5 on, also when the answer says `look in the originals`; that line only means that the program is not sure. `left out: ... --all-rows` matters only when the user wants every row.
    - No excerpt states what was asked: start ONE `kb-finder` with the question, the words that no row holds and the folders as printed behind `look in the originals` (`name=/folder`; not printed: the `location` of each source), nothing else. Put its lines, up to 30, into one command, each in single quotes:

@@ -5,8 +5,8 @@ from __future__ import annotations
 
 import re
 from collections import Counter, defaultdict
-from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, replace
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field, replace
 from functools import cached_property
 from typing import Any
 
@@ -16,7 +16,8 @@ from kagkit.domain.alignment import NOTHING, OWN_WORDS, squeeze
 from kagkit.domain.common_words import only_common
 from kagkit.domain.definition_text import comment_behind, plain_summary
 from kagkit.domain.keyword_choice import (
-    Answer, Limits, Question, judged, likeness, looks_private, may_be_sent, plain_form, refused_keyword,
+    NONE, SAYS_NOTHING, Answer, Limits, Question, candidate_word, judged, keyword_list_hash, likeness, looks_private,
+    may_be_sent, plain_form, refused_keyword,
 )
 from kagkit.domain.keyword_words import Names, name_words, rows_by_file, spoken
 from kagkit.domain.model import Change, Rows
@@ -29,7 +30,7 @@ from kagkit.domain.route_map import SCREEN
 from kagkit.domain.screen_titles import TITLES
 from kagkit.domain.writer_rules import attrs_of
 from kagkit.ports.keyword_choice import KeywordChooser
-from kagkit.ports.protocols import DumpCodec, RowChecker
+from kagkit.ports.protocols import DumpCodec, WorkspaceFS, RowChecker
 from kagkit.ports.rows import Change as Unit, Why
 
 _HANGUL = re.compile(r"[가-힣]")
@@ -44,6 +45,7 @@ class Taken:
     refused: tuple[str, ...] = ()  # sentences
     waits: tuple[tuple[str, str], ...] = ()  # (word, why)
     error: str = ""  # nothing was written
+    asked: int = 0  # questions sent to an outside chooser
 
 
 class _Said:
@@ -117,7 +119,7 @@ class _Words:
         return sorted(
             (w for w in self.holds
              if len(self.holds[w]) >= rows and len(self.files[w]) >= files
-             and plain_form(w) not in self.silent and not only_common(w)),
+             and plain_form(w) not in self.silent and not only_common(w) and candidate_word(w)),
             key=lambda w: (-len(self.files[w]), -len(self.holds[w]), w),
         )
 
@@ -215,17 +217,29 @@ def take_in(
     new: Sequence[Mapping[str, Any]] = (),
     *,
     limits: Limits,
+    allowed: Callable[[Rows], Sequence[Question]] | None = None,
 ) -> Taken:
     """Ask the chooser about the open words of now, make the new keywords, and write it all at once.
     An answer or a keyword that cannot be taken is refused by itself."""
     with codec.look(dump_dir) as unit:
-        words = _Words(unit.everything(), limits)
+        rows = unit.everything()
+        words = _Words(rows, limits)
         has_nothing = unit.get("concept", (NOTHING,)) is not None
-    asked = {w: words.question(w, chooser.most_options) for w in words.open()[:chooser.most_questions]}
+    selected = (allowed(rows) if allowed is not None
+                else [words.question(w, chooser.most_options) for w in words.open()[:chooser.most_questions]])
+    asked = {q.word: q for q in selected}
     try:
         answers = list(chooser.choose(list(asked.values())))
     except Exception as exc:  # noqa: BLE001 - whoever answers may fail; the words wait
         return Taken(error=f"{chooser.name} gave no answer: {type(exc).__name__}")
+    return _take_answers(codec, dump_dir, pack, check_rows, chooser.name, words, asked, answers, new, has_nothing)
+
+
+def _take_answers(
+    codec: DumpCodec, dump_dir: str, pack: Pack, check_rows: RowChecker, chooser: str, words: _Words,
+    asked: Mapping[str, Question], answers: Sequence[Answer], new: Sequence[Mapping[str, Any]], has_nothing: bool,
+) -> Taken:
+    limits = words.limits
     changes: list[Change] = []
     refused: list[str] = []
     made: list[str] = []
@@ -249,7 +263,7 @@ def take_in(
         phrase = entry["words"][0]
         words.keywords[key] = {key, phrase, *said}
         changes.append(_concept(key, phrase))
-        changes += [_term(w, key, f"made by {chooser.name}") for w in dict.fromkeys(w.lower() for w in said)]
+        changes += [_term(w, key, f"made by {chooser}") for w in dict.fromkeys(w.lower() for w in said)]
         taken.update(map(spoken, said))
 
     joined, silent, waits, seen = 0, 0, [], set()
@@ -271,7 +285,7 @@ def take_in(
             waits.append((word, verdict.reason))
         elif verdict.kind == "nothing":
             silent += 1
-            changes.append(_term(word, NOTHING, f"chosen by {chooser.name}: {asked[word].rows} rows"))
+            changes.append(_term(word, NOTHING, f"chosen by {chooser}: {asked[word].rows} rows"))
         else:
             now = set().union(words.covered(word), *(words.covered(w) for w in words.keywords[verdict.keyword]))
             if len(now) > limits.widest(len(words.nodes)):
@@ -279,7 +293,7 @@ def take_in(
                 continue
             joined += 1
             words.keywords[verdict.keyword].add(word)
-            changes.append(_term(word, verdict.keyword, f"chosen by {chooser.name}: {asked[word].rows} rows"))
+            changes.append(_term(word, verdict.keyword, f"chosen by {chooser}: {asked[word].rows} rows"))
     done = Taken(refused=tuple(refused), waits=tuple(waits))
     if not changes:
         return done
@@ -308,39 +322,147 @@ def _join_sure(codec: DumpCodec, dump_dir: str, pack: Pack, check_rows: RowCheck
     return Taken(error=error) if error else Taken(joined=len(changes))
 
 
+_JEV_NOTE = "jev-answers.json"
+
+
 @dataclass
-class _Answered:
-    """A chooser whose answers are there already."""
+class JevMemo:
+    digest: str
+    answers: dict[str, dict[str, Any]] = field(default_factory=dict)
+    error: str = ""
+    updated_at: str = ""
 
-    name: str
-    most_options: int
-    most_questions: int
-    answers: tuple[Answer, ...]
+    @classmethod
+    def read(cls, notes: WorkspaceFS, kb_dir: str, digest: str) -> JevMemo:
+        memo = cls(digest)
+        for saved in notes.read_notes(kb_dir, _JEV_NOTE):
+            if not isinstance(saved, dict) or saved.get("keyword_list_hash") != digest:
+                continue
+            answers = saved.get("answers")
+            if not isinstance(answers, list):
+                continue
+            for item in answers:
+                if (isinstance(item, dict) and item.get("keyword_list_hash") == digest
+                        and item.get("chooser") == "Jev" and isinstance(item.get("word"), str)
+                        and isinstance(item.get("answer"), str) and isinstance(item.get("confidence"), (int, float))
+                        and isinstance(item.get("timestamp"), str)):
+                    saved_at = memo.answers.get(item["word"], {}).get("timestamp", "")
+                    if item["timestamp"] >= saved_at:
+                        memo.answers[item["word"]] = item
+            updated_at = str(saved.get("updated_at", ""))
+            if updated_at >= memo.updated_at:
+                memo.error = str(saved.get("error", ""))
+                memo.updated_at = updated_at
+        return memo
 
-    def choose(self, questions: Sequence[Question]) -> Sequence[Answer]:
-        return self.answers
+    def keep(self, notes: WorkspaceFS, kb_dir: str) -> None:
+        notes.write_note(kb_dir, _JEV_NOTE, {
+            "keyword_list_hash": self.digest, "answers": list(self.answers.values()), "error": self.error,
+            "updated_at": self.updated_at,
+        })
+
+    def add(self, name: str, answers: Sequence[Answer], timestamp: str) -> None:
+        for answer in answers:
+            self.answers[answer.word] = {
+                "word": answer.word, "keyword_list_hash": self.digest, "chooser": name,
+                "answer": answer.choice, "confidence": answer.sureness, "timestamp": timestamp,
+            }
+
+
+def _sendable(words: _Words, personal: PersonalData) -> list[str]:
+    own = personal.patterns
+    closed = {f"{source}/{document}" for source, document in personal.allowed}
+    return [
+        word for word in words.open() if may_be_sent(word, own) and not any(
+            file in closed or looks_private(str(node["label"]), own)
+            for node_id in words.holds[word] for file, node in (words.nodes[node_id],)
+        )
+    ]
+
+
+def model_state(
+    rows: Rows, limits: Limits, personal: PersonalData, notes: WorkspaceFS, kb_dir: str, *, jev: bool,
+) -> tuple[dict[str, list[str]], list[Question], list[str], str]:
+    words = _Words(rows, limits)
+    own = personal.patterns
+    keys = {key: sorted(w for w in said if may_be_sent(w, own)) for key, said in words.keywords.items() if may_be_sent(key, own)}
+    memo = JevMemo.read(notes, kb_dir, keyword_list_hash(keys)) if jev else JevMemo("")
+    sendable = _sendable(words, personal)
+    unasked = [w for w in sendable if w not in memo.answers] if jev else []
+    if unasked or memo.error:
+        return keys, [], unasked, memo.error
+    questions = [
+        replace(q, options=tuple(key for key in q.options if key in keys))
+        for w in sendable if memo.answers.get(w, {}).get("answer") != SAYS_NOTHING
+        for q in (words.question(w, 60),)
+    ]
+    return keys, questions, [], ""
+
+
+def _choose_all(chooser: KeywordChooser, questions: Sequence[Question]) -> tuple[list[Answer], str, int]:
+    answers: list[Answer] = []
+    size = min(200, chooser.most_questions)
+    asked = 0
+    for at in range(0, len(questions), size):
+        batch = questions[at:at + size]
+        offered = {q.word: q.options for q in batch}
+        asked += len(batch)
+        try:
+            given = chooser.choose(batch)
+            for answer in given:
+                if answer.word in offered and answer.choice in (*offered[answer.word], NONE, SAYS_NOTHING):
+                    answers.append(answer)
+        except Exception as exc:  # noqa: BLE001 - a service may fail and must not disclose headers
+            return answers, f"{chooser.name} gave no answer: {type(exc).__name__}", asked
+        if (problem := getattr(chooser, "problem", "")):
+            return answers, str(problem), asked
+    problem = f"{chooser.name} left questions unanswered" if {a.word for a in answers} != {q.word for q in questions} else ""
+    return answers, problem, asked
 
 
 def ask_outside(
-    codec: DumpCodec, dump_dir: str, pack: Pack, check_rows: RowChecker, chooser: KeywordChooser, personal: PersonalData, *, limits: Limits
+    codec: DumpCodec, dump_dir: str, pack: Pack, check_rows: RowChecker, chooser: KeywordChooser, personal: PersonalData, *,
+    limits: Limits, notes: WorkspaceFS | None = None, kb_dir: str = "", timestamp: str = "",
 ) -> Taken:
-    """Let a service outside choose among the keywords that are there. It gets no word and no keyword that looks
-    private, and the files are not locked while it is asked."""
+    """Ask all eligible words in batches. Memoize decisions only after their links have been stored."""
     with codec.look(dump_dir) as unit:
         words = _Words(unit.everything(), limits)
-    own, closed = personal.patterns, {f"{source}/{document}" for source, document in personal.allowed}
-    questions = []
-    for word in words.open()[:chooser.most_questions]:
-        held = [words.nodes[node_id] for node_id in words.holds[word]]
-        if may_be_sent(word, own) and not any(file in closed or looks_private(str(n["label"]), own) for file, n in held):
-            asked = words.question(word, chooser.most_options)
-            questions.append(replace(asked, options=tuple(k for k in asked.options if may_be_sent(k, own))))
-    questions = [q for q in questions if q.options]
-    if not questions:
-        return Taken()
-    answers = tuple(chooser.choose(questions))
-    given = _Answered(chooser.name, chooser.most_options, chooser.most_questions, answers)
-    return take_in(codec, dump_dir, pack, check_rows, given, limits=limits)
+    keys = {key for key in words.keywords if may_be_sent(key, personal.patterns)}
+    digest = keyword_list_hash(keys)
+    memo = JevMemo.read(notes, kb_dir, digest) if notes is not None else JevMemo(digest)
+    questions = [
+        replace(q, options=tuple(k for k in q.options if k in keys), places=())
+        for w in _sendable(words, personal) if w not in memo.answers
+        for q in (words.question(w, chooser.most_options),)
+    ]
+    answers, problem, count = _choose_all(chooser, questions)
+    return _keep_jev(codec, dump_dir, pack, check_rows, chooser.name, personal, words.limits,
+                     notes, kb_dir, memo, {q.word: q for q in questions}, answers, problem, count, timestamp)
+
+
+@locks_dumps
+def _keep_jev(
+    codec: DumpCodec, dump_dir: str, pack: Pack, check_rows: RowChecker, chooser: str, personal: PersonalData, limits: Limits,
+    notes: WorkspaceFS | None, kb_dir: str, memo: JevMemo, questions: Mapping[str, Question], answers: Sequence[Answer],
+    problem: str, count: int, timestamp: str,
+) -> Taken:
+    with codec.look(dump_dir) as unit:
+        words = _Words(unit.everything(), limits)
+    keys = {key for key in words.keywords if may_be_sent(key, personal.patterns)}
+    if keyword_list_hash(keys) != memo.digest:
+        return Taken(error="the keyword list changed while Jev was answering", asked=count)
+    approved = questions.keys() & set(_sendable(words, personal))
+    joins = [a for a in answers if a.word in approved and a.choice not in (NONE, SAYS_NOTHING)]
+    done = _take_answers(codec, dump_dir, pack, check_rows, chooser, words, questions, joins, (), False)
+    if done.error:
+        return replace(done, asked=count)
+    if notes is not None and (count or memo.error):
+        latest = JevMemo.read(notes, kb_dir, memo.digest)
+        latest.add(chooser, [a for a in answers if a.word in approved], timestamp)
+        latest.error = problem
+        latest.updated_at = timestamp
+        latest.keep(notes, kb_dir)
+    return replace(done, error=problem, asked=count)
 
 
 def decisions(codec: DumpCodec, dump_dir: str, last: int = 20) -> list[dict[str, str]]:

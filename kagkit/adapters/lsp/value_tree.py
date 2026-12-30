@@ -11,7 +11,7 @@ from collections.abc import Callable, Iterator, Sequence
 from pathlib import Path
 from typing import Any
 
-from kagkit.adapters.route_map.syntax import Node, field, named, parse_loosely, required, text
+from kagkit.adapters.route_map.syntax import Node, field, has_syntax_error, named, parse_loosely, required, text
 
 Spot = tuple[int, int]  # row and byte column, both from 0
 
@@ -129,7 +129,7 @@ def _ts(node: Node) -> Piece:
 def _typescript(file: str, code: str) -> Piece:
     grammar = "tsx" if Path(file).suffix in (".tsx", ".jsx", ".js", ".mjs", ".cjs") else "typescript"
     root = parse_loosely(grammar, code.encode("utf-8"))
-    if root.has_error:
+    if has_syntax_error(grammar, root):
         raise Unreadable(file)
     return _ts(root)
 

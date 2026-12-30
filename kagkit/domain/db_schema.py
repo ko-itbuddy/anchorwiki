@@ -427,7 +427,10 @@ class Catalog:
             if table is not None:
                 if not s.if_exists:
                     table.incomplete = True
-                    raise _Refused("duplicate-table", s.table.name)
+                    if s.action == "create" and table.place.source != s.place.source:
+                        table.changed_at.append(s.place)
+                    detail = self._duplicate_columns(table, s) if s.action == "create" else s.table.name
+                    raise _Refused("duplicate-table", detail)
                 return
             template = None
             if s.action == "like":
@@ -465,6 +468,38 @@ class Catalog:
         table.changed_at.append(s.place)
         table.incomplete = table.incomplete or bool(s.gaps)
         self._change(table, s, current)
+
+    def _duplicate_columns(self, table: Table, statement: Statement) -> str:
+        """Keep the first definition of each column. Never replay keys or options of a refused CREATE."""
+        known = {c.name.casefold(): c for c in table.columns}
+        incoming: set[str] = set()
+        added, different = [], []
+        for action in statement.changes:
+            if not isinstance(action, AddColumn):
+                continue
+            column = replace(action.column, place=statement.place)
+            key = column.name.casefold()
+            incoming.add(key)
+            old = known.get(key)
+            if old is None:
+                known[key] = column
+                table.columns.append(column)
+                added.append(column.name)
+            elif replace(column, name=old.name, place=old.place) != old:
+                different.append(column.name)
+                if column.type.casefold() != old.type.casefold():
+                    first = old.place
+                    self._gap(
+                        "column-type-mismatch", statement,
+                        f"{table.name}.{column.name}: {old.type} ({first.source}/{first.file}:{first.line}) vs {column.type}",
+                    )
+        different.extend(c.name for key, c in known.items() if key not in incoming)
+        detail = table.name
+        if added:
+            detail += f"; added: {', '.join(added)}"
+        if different:
+            detail += f"; differing: {', '.join(different)}"
+        return detail
 
     def _change(self, table: Table, s: Statement, current: str) -> None:
         for action in s.changes:

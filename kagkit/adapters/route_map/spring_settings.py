@@ -8,13 +8,15 @@ from __future__ import annotations
 
 import posixpath
 from collections.abc import Iterator
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from kagkit.adapters.route_map.yaml_tree import Entry, YamlUnread, parse_yaml
 from kagkit.domain.redaction import find_values
 from kagkit.domain.signs import at_humps, is_word
 
 _ON_PROFILE = ("spring.config.activate.on-profile", "spring.profiles")
+_INCLUDE = "spring.profiles.include"
+_GROUP = "spring.profiles.group."
 _OTHER_CONDITION = "spring.config.activate.on-cloud-platform"
 _CANONICAL = frozenset("abcdefghijklmnopqrstuvwxyz0123456789.-[]")
 _ESCAPES = {"t": "\t", "n": "\n", "r": "\r", "f": "\f"}  # any other escaped character stands for itself
@@ -125,7 +127,8 @@ def _properties(source: str) -> Iterator[Document]:
 def _yaml(source: str) -> Iterator[Document]:
     def flat(entry: Entry, path: str) -> Iterator[tuple[str, str | None, int]]:
         if path and not entry.children:
-            listed = path in _ON_PROFILE and entry.members and all(m.plain for m in entry.members)
+            profiles = path in _ON_PROFILE or path == _INCLUDE or path.startswith(_GROUP)
+            listed = profiles and entry.members and all(m.plain for m in entry.members)
             yield path, ",".join(entry.items) if listed else entry.value if entry.plain else None, entry.line
         for key, inner in entry.children.items():
             yield from flat(inner, f"{path}.{key}" if path and not key.startswith("[") else path + key)
@@ -156,7 +159,10 @@ class Settings:
     """What the application files of one module say."""
 
     found: dict[str, list[Setting]] = field(default_factory=dict)  # key as written -> its values
-    environments: set[str] = field(default_factory=lambda: {""})
+    group_defs: dict[str, list[str]] = field(default_factory=dict)
+    include_defs: dict[str, list[str]] = field(default_factory=dict)
+    _standalone: set[str] = field(default_factory=lambda: {""})
+    _conditions: set[str] = field(default_factory=set)
     unread: set[str] = field(default_factory=set)  # environments with a file that is not valid: it may set anything
 
     def add(self, name: str, source: str) -> None:
@@ -165,7 +171,7 @@ class Settings:
         config, own = place
         group = (bool(own), config, name.endswith(".properties"))
         if own:
-            self.environments.add(own)
+            self._standalone.add(own)
         try:
             read = list(documents(name, source))
         except YamlUnread:
@@ -179,21 +185,56 @@ class Settings:
                 names = [None]
             elif own:
                 names = [own] if names in ([""], [own]) else [None]
-            self.environments.update(n for n in names if n)
+            self._conditions.update(n for n in names if n)
             for key, value, line in document:
+                if value and (key == _INCLUDE or key.startswith(_GROUP)):
+                    members = [m.strip() for m in value.split(",") if is_word(m.strip(), "_-")]
+                    if key == _INCLUDE:
+                        for env in names:
+                            if env is not None:
+                                self.include_defs.setdefault(env, []).extend(members)
+                    elif is_word(profile := key.removeprefix(_GROUP), "_-") and "" in names:
+                        self.group_defs[profile] = members
                 self.found.setdefault(key, []).extend(Setting(value, name, line, n, group, number) for n in names)
 
+    @property
+    def environments(self) -> set[str]:
+        helpers = {m for defs in (self.group_defs, self.include_defs) for members in defs.values() for m in members}
+        return self._standalone | self.group_defs.keys() | (self._conditions - helpers)
+
+    def _profiles(self, environment: str) -> list[str]:
+        # Visit dependencies first, so the requested environment has final say.
+        order = [""]
+        seen: set[str] = set()
+        stack = [(environment, False)]
+        while stack:
+            name, done = stack.pop()
+            if done:
+                if name:
+                    order.append(name)
+            elif name not in seen:
+                seen.add(name)
+                stack.append((name, True))
+                members = [*self.include_defs.get(name, []), *self.group_defs.get(name, [])]
+                if name == environment and name:
+                    members = [*self.include_defs.get("", []), *members]
+                stack.extend((n, False) for n in reversed(members))
+        return order
+
     def _value(self, name: str, environment: str) -> Setting | None:
-        if self.unread & {"", environment}:
+        profiles = self._profiles(environment)
+        if self.unread.intersection(profiles):
             raise SettingUnsure(name)
         keys = [name]
         if name and _CANONICAL.issuperset(name):  # only a name in small letters and dashes stands for the other spellings
             keys = [key for key in self.found if same_key(key) == same_key(name)]
-        there = [s for key in keys for s in self.found.get(key, ()) if s.environment in ("", environment, None)]
+        there = [s for key in keys for s in self.found.get(key, ()) if s.environment is None or s.environment in profiles]
         if not there:
             return None
         if any(s.environment is None for s in there):
             raise SettingUnsure(name)
+        active = next(p for p in reversed(profiles) if any(s.environment == p for s in there))
+        there = [s for s in there if s.environment == active]
         top = max(s.group for s in there)
         last = [s for s in there if s.group == top]
         if len({s.file for s in last}) > 1 and len({s.value for s in last}) > 1:
@@ -201,7 +242,8 @@ class Settings:
         chosen = max(last, key=lambda s: (s.document, s.line))
         if chosen.value is None:
             raise SettingUnsure(name)
-        return chosen
+        # Route labels follow the active profile, evidence keeps the defining file and line.
+        return replace(chosen, environment=environment) if active and active != environment else chosen
 
     def fill(self, written: str, environment: str, depth: int = 0) -> tuple[str, tuple[Setting, ...]]:
         """`written` with every `${name}` and `${name:default}` replaced, and the settings used for it.

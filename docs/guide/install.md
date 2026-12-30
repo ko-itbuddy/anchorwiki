@@ -27,7 +27,7 @@ anc install parsers --yes
 - 질문할 KB는 폴더 경로 또는 내 컴퓨터 KB 목록(`anc peers list`)의 이름으로 말합니다.
 - 에이전트가 `trust`를 실행하라고 하면, 출력된 명령을 터미널에 직접 붙여 넣어 확인하세요. 허락은 사람만 합니다.
 - 플러그인을 지웠다가 다시 설치해도 KB와 작업 일지(`@work`)는 그대로 남습니다.
-- 설치 뒤 자동으로 돌아가는 4개 훅·14개 스킬과 실전 질문 예시는 [스킬·훅 동작과 실전 프롬프트 가이드](hooks-and-prompts.md)에 있습니다.
+- 설치 뒤 자동으로 돌아가는 5개 훅·15개 스킬과 실전 질문 예시는 [스킬·훅 동작과 실전 프롬프트 가이드](hooks-and-prompts.md)에 있습니다.
 - 위키를 만들고 고칠 때는 [AnchorWiki 폴더에서 AI 도구를 바로 열 수](open-ai.md) 있습니다.
 
 ---
@@ -41,6 +41,7 @@ curl -fsSL https://raw.githubusercontent.com/ko-itbuddy/anchorwiki/main/install.
 ```
 
 실행하기 전에 [install.sh](../../install.sh)를 읽어 볼 수 있습니다. 버전을 고르려면 끝을 `| sh -s -- X.Y.Z`로 바꿉니다. 이 방법은 0.8.0부터 됩니다.
+CLI만 설치하고 플러그인 자동 설치·동기화를 건너뛰려면 `ANCHORWIKI_SKIP_PLUGINS=1`을 설정하세요. 나중에 `anc self plugins --yes`로 동기화할 수 있습니다.
 
 설치가 끝나면 이렇게 묻습니다.
 

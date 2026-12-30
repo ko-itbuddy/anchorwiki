@@ -27,7 +27,7 @@ anc install parsers --yes
 - Refer to a KB by its folder path or its local name from `anc peers list`.
 - Whenever an agent asks for `trust`, paste the printed command into your own terminal. Only a person approves trust.
 - Removing or reinstalling the plugin leaves your knowledge bases and `@work` log untouched.
-- For the 4 automatic hooks, 14 skills, and copy-paste prompts, see [How Hooks & Skills Work — Practical Prompt Guide](hooks-and-prompts.md).
+- For the 5 automatic hooks, 15 skills, and copy-paste prompts, see [How Hooks & Skills Work — Practical Prompt Guide](hooks-and-prompts.md).
 - To make and change wikis, you can [open an AI tool in the folder of AnchorWiki](open-ai.md).
 
 ---
@@ -41,6 +41,7 @@ curl -fsSL https://raw.githubusercontent.com/ko-itbuddy/anchorwiki/main/install.
 ```
 
 You can read [install.sh](../../../install.sh) before you run it. To choose a version, end the line with `| sh -s -- X.Y.Z`. This works from version 0.8.0 on.
+To install only the CLI and skip automatic plugin setup, set `ANCHORWIKI_SKIP_PLUGINS=1`; you can sync plugins later with `anc self plugins --yes`.
 
 Then ask like this.
 

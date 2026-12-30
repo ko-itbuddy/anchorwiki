@@ -52,6 +52,7 @@ import contextlib
 import json
 import os
 import sys
+import time
 from collections import Counter
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import asdict, replace
@@ -478,6 +479,15 @@ def _to_read_submodule(ctx: KBContext, rows: Rows, source: str, inner: str) -> s
                     f"uv run scripts/add_source.py {quoted(name)} {quoted(str(folder))} --kind code --kb {quoted(str(ctx.kb_dir))}, then run map.py again")
 
 
+def _tool_gap_hint(reason: str, kind: str) -> str:
+    script = "ddl.py" if kind in ("ddl", "db", "table") else "map.py"
+    if reason == "parse-error":
+        return f"Fix the syntax or parser configuration at the cited file, then rerun {script}."
+    if reason == "target-not-indexed":
+        return f"Index the target source and rerun {script}."
+    return f"Make the cited file or definition readable by its analyzer, then rerun {script}."
+
+
 def print_gaps(ctx: KBContext, reason: str | None, as_json: bool, gap_id: str | None = None) -> int:
     rows = _rows(ctx)
     if reason and reason not in ctx.pack.gap_reasons:
@@ -503,6 +513,7 @@ def print_gaps(ctx: KBContext, reason: str | None, as_json: bool, gap_id: str | 
         at = places[0] if places else "?"
         closer = ctx.pack.gap_reasons.get(attrs["reason"], "tool")
         gaps.append({"id": node["id"], "at": at, "places": places, "closed_by": closer, **attrs,
+                     **({"tool_only": True, "hint": _tool_gap_hint(attrs["reason"], attrs["kind"])} if closer == "tool" else {}),
                      **({"to_read_it": _to_read_submodule(ctx, rows, str(proof["source"]), attrs["raw"])} if proof and attrs.get("kind") == SUBMODULE else {}),
                      **({"answered_before": told_before} if (told_before := earlier(node["id"])) else {})})
     if gap_id is not None and not gaps:
@@ -523,8 +534,11 @@ def print_gaps(ctx: KBContext, reason: str | None, as_json: bool, gap_id: str | 
             print(f"    {told(one_line(place))}")
         if g.get("answered_before"):
             print(f"    answered before: {told(one_line(', '.join(g['answered_before'])))}, which does not fit what is asked now")
-        print(f"    --gap {quoted(g['id'])}{in_powershell(g['id'])}")
-        if g.get("to_read_it"):
+        if g.get("tool_only"):
+            print(f"    tool-only: {g.get('to_read_it') or g['hint']}")
+        else:
+            print(f"    --gap {quoted(g['id'])}{in_powershell(g['id'])}")
+        if g.get("to_read_it") and not g.get("tool_only"):
             print(f"    {g['to_read_it']}")
     return 0
 
@@ -581,6 +595,14 @@ def _tell_run(done: DrawOutcome) -> None:
         if (use.source, use.language) in done.found.not_started:
             continue  # it was not started: its earlier answers still hold
         print(one_line(f"language server {server_line(use)}"))
+    active_uses = [u for u in done.found.servers if (u.source, u.language) not in done.found.not_started]
+    if active_uses:
+        used_n = sum(1 for u in active_uses if u.state == "used")
+        unavailable_n = len(active_uses) - used_n
+        fallback_n = sum(1 for u in active_uses if u.state != "used" and u.source not in done.failed)
+        print(f"servers: used={used_n} unavailable={unavailable_n} fallback={fallback_n}")
+    for name, parts in sorted(done.timings.items()):
+        print(one_line(f"timing {name}: server_start={parts.get('server_start', 0.0):.2f}s query={parts.get('query', 0.0):.2f}s write={parts.get('write', 0.0):.2f}s"))
     for line in program_lines(done.found):
         print(line, file=sys.stderr if line.startswith("WARN") else sys.stdout)
     for name, why in done.failed.items():
@@ -635,8 +657,10 @@ def draw_into_kb(
             lambda pinned: CommitSourceTree(vcs, pinned), make_readers(servers),
             kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir), only=only,
             fallback_ok=ctx.cfg.fallback_ok, servers=servers, pinned=pinned_versions(),
+            source_bindings=ctx.cfg.source_bindings,
             callers=make_callers(servers), full=full, dry_run=dry_run,
             readings=readings, leave=leave, scan=ImportScan(), program=find_noir(),
+            timer=time.monotonic,
         )
     finally:
         if servers is not None:
@@ -661,6 +685,9 @@ def draw_into_kb(
         f" refused={len(written.refused)}"
         f"{f' renamed={len(written.renamed)}' if written.renamed else ''}"
     )
+    if done.open_gaps_by_source:
+        per_source = " ".join(f"{name}={count}" for name, count in done.open_gaps_by_source.items())
+        print(one_line(f"open gaps by source: {per_source} (total={sum(done.open_gaps_by_source.values())})"))
     if written.without_comment:
         print(f"  {len(written.without_comment)} reviewed definitions keep the words that were reviewed; the comment in the code is added"
               " when their code changes")
@@ -771,7 +798,7 @@ def main(argv: list[str] | None = None) -> int:
     servers = make_servers(args.servers)
     try:
         found = build_route_map(readable, LocalSourceTree(), make_readers(servers), config, servers, scan=ImportScan(),
-                                program=find_noir())
+                                program=find_noir(), timer=time.monotonic)
     finally:
         if servers is not None:
             servers.close()

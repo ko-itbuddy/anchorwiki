@@ -17,9 +17,6 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from kagkit.adapters.cache._paths import default_cache_dir
-from kagkit.adapters.cache.kept_facts import KeptFacts
-from kagkit.adapters.cache.view_cache import FolderViewCache
-from kagkit.adapters.codec.sqldump import Apart
 from kagkit.adapters.system.file_lock import take_lock
 from kagkit.adapters.own_source import OwnSource, address_marks, addresses_of, folders_of
 from kagkit.adapters.state_lock import state_lock
@@ -51,6 +48,8 @@ from kagkit.domain.shell_words import in_powershell, quoted
 from kagkit.domain.telling import Facts, by_hand_among, facts_of, phrases_in, texts_of, told, written_by_hand
 
 if TYPE_CHECKING:
+    from kagkit.adapters.cache.kept_facts import KeptFacts
+    from kagkit.adapters.codec.sqldump import Apart
     from kagkit.adapters.store.apart import StoredApart
 
 _TABLE = re.compile(r"(?m)^[ \t]*\[[ \t]*kb[ \t]*\][ \t]*(?:#.*)?$")
@@ -359,6 +358,7 @@ class PeersOfThisMachine:
     def _files(self, peer: Peer) -> tuple[Apart | StoredApart | None, str]:
         """Read once for the whole command, so the mark in `state` is of the very files that are compared."""
         if peer.name not in self._seen:
+            from kagkit.adapters.cache.view_cache import FolderViewCache
             from kagkit.adapters.store.apart import rows_apart  # only a public wiki beside a private one needs it
 
             files, problem = None, peer.problem

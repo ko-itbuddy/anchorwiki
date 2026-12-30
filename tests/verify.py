@@ -54,6 +54,7 @@ from kagkit.adapters.cache._paths import default_cache_dir  # noqa: E402
 from kagkit.adapters.projection.plugin_proj import REPO_URL  # noqa: E402
 from check_release import SYSTEMS, private_words, record_file, write_record  # noqa: E402
 from check_release import CannotStart as CannotRun  # noqa: E402
+from perf_areas import load_test_files_for_areas, normalize_perf_areas  # noqa: E402
 from list_tests import groups  # noqa: E402
 
 SECONDS = "test-seconds.json"  # what each file took on Windows; for a file that is not in it, its size stands in
@@ -178,7 +179,8 @@ class Processes:
     """The jobs that run now, so that they can be ended by their ids and nothing else is."""
 
     def __init__(self) -> None:
-        self._lock, self._running, self._stopped = threading.Lock(), set(), False
+        self._lock, self._stopped = threading.Lock(), False
+        self._running: set[subprocess.Popen[bytes]] = set()
 
     def run(self, command: list[str], cwd: Path, env: dict[str, str], log: Path, tell_after: float = TELL_AFTER) -> int:
         with log.open("ab") as out:
@@ -316,7 +318,15 @@ def files_since(commit: str, head: str = "HEAD", *, direct_only: bool = False) -
     return sorted(p.name for p in (ROOT / "tests").glob("test_*.py"))
 
 
-def run_part(part: str, jobs: int, logs: Path, since: str = "", *, load: bool = False, direct_only: bool = False) -> int:
+def perf_files(folder: Path, areas: list[str] | None) -> set[str]:
+    return {f"{n}.py" for n in load_test_files_for_areas(areas or []) if (folder / f"{n}.py").is_file()}
+
+
+def job_env(env: dict[str, str], file: str, selected: set[str]) -> dict[str, str]:
+    return env | {"ANCHORWIKI_LOAD_TESTS": "1"} if file in selected else env
+
+
+def run_part(part: str, jobs: int, logs: Path, since: str = "", *, load: bool = False, direct_only: bool = False, perf_areas: list[str] | None = None) -> int:
     """The tests of one part in this checkout, with the settings of this computer."""
     numbers = re.fullmatch(r"(\d+)/(\d+)", part)
     index, total = (int(numbers[1]), int(numbers[2])) if numbers else (0, 0)
@@ -324,6 +334,10 @@ def run_part(part: str, jobs: int, logs: Path, since: str = "", *, load: bool = 
         raise CannotRun(f"{part!r} is no part; write 2/8 for the second of eight")
     start, env, processes = time.monotonic(), os.environ | {RUNS: "1"} | ({"ANCHORWIKI_LOAD_TESTS": "1"} if load else {}), Processes()
     files = files_since(since, direct_only=direct_only) if since else sorted(p.name for p in (ROOT / "tests").glob("test_*.py"))
+    perf_load_files = perf_files(ROOT / "tests", perf_areas)
+    if perf_areas and not load:
+        env.pop("ANCHORWIKI_LOAD_TESTS", None)
+        files = sorted(set(files) | perf_load_files)
     names = json.loads(_ask([sys.executable, "-c", _LIST, *files], ROOT, env).splitlines()[-1])
     parts = deal(plan(names, weights(ROOT / "tests", files), split=total > 1), total)
     mark = hashlib.sha256(json.dumps(parts).encode()).hexdigest()[:12]  # the same in all parts, or they were not cut from one plan
@@ -332,7 +346,7 @@ def run_part(part: str, jobs: int, logs: Path, since: str = "", *, load: bool = 
 
     def run(number: int, file: str, chosen: list[str]) -> tuple[int, int, float]:
         log, begun = logs / f"{number:03}-{file}.log", time.monotonic()
-        code = processes.run(command_for(sys.executable, file, chosen), ROOT, env, log)
+        code = processes.run(command_for(sys.executable, file, chosen), ROOT, job_env(env, file, perf_load_files), log)
         took, ran, wanted = time.monotonic() - begun, tests_in(log), len(chosen or names[file])
         good = code == 0 and ran == wanted
         # The last two numbers are for --read-times: how many of the tests of the file these are.
@@ -362,26 +376,30 @@ def run_part(part: str, jobs: int, logs: Path, since: str = "", *, load: bool = 
     return 1 if bad else 0
 
 
-def run_checkout(commit: str, jobs: int, work: Path, record: Path, *, base: str = "origin/next", all_tests: bool = False, load: bool = False) -> int:
+def run_checkout(commit: str, jobs: int, work: Path, record: Path, *, base: str = "origin/next", all_tests: bool = False, load: bool = False, perf_areas: list[str] | None = None) -> int:
     """Selected tests (or every test with --all/--load) and every check in this checkout as it is."""
     env = os.environ | {RUNS: "1", "KAG_CACHE_DIR": str(work / "cache"), "KAG_CONFIG_DIR": str(work / "settings")} | ({"ANCHORWIKI_LOAD_TESTS": "1"} if load else {})
+    if perf_areas and not load:
+        env.pop("ANCHORWIKI_LOAD_TESTS", None)
     sha = _ask(["git", "rev-parse", "--verify", f"{commit}^{{commit}}"], ROOT, env).strip()
     if _ask(["git", "rev-parse", "HEAD"], ROOT, env).strip() != sha or _ask(["git", "status", "--porcelain"], ROOT, env).strip():
         raise CannotRun(f"this folder is not {sha} without a change; check that commit out in a folder of its own")
+    if load:
+        perf_areas = list(normalize_perf_areas(["all"]))
     system = SYSTEMS[platform.system()]
     record_file(record, sha, system).unlink(missing_ok=True)  # what counts is the last run
     commands = ci_checks((ROOT / ".github/actions/verify/action.yml").read_text(encoding="utf-8"))
     if not commands:
         raise CannotRun("the commit holds no checks")
     since = "" if (all_tests or load) else _resolved_base(base, sha, ROOT, env)
-    bad = run_part("1/1", jobs, work, since, load=load, direct_only=True)
+    bad = run_part("1/1", jobs, work, since, load=load, direct_only=True, perf_areas=perf_areas)
     for command in commands:
         code = subprocess.run([sys.executable, *command.split()], cwd=ROOT, env=env).returncode
         print(f"{'FAIL' if code else 'ok  '} {command} exit={code}", flush=True)
         bad += bool(code)
     last = f"{'FAILED' if bad else 'ok'} commit={sha[:12]} on {system}, checks={len(commands)}"
     if not bad:
-        print(f"recorded in {write_record(record, sha, system, last)}")
+        print(f"recorded in {write_record(record, sha, system, last, perf_areas=perf_areas)}")
     print(last)
     return 1 if bad else 0
 
@@ -500,10 +518,8 @@ def git_itself(folder: Path, env: dict[str, str]) -> dict[str, str]:
     return {"PATH": f"{folder}{os.pathsep}{env['PATH']}"}
 
 
-def verify(commit: str, base: str, words_file: Path | None, jobs: int, work: Path, with_tests: bool = True, chosen: list[str] | None = None,
-           record: Path | None = None, *, all_tests: bool = False, load: bool = False) -> int:
-    """An empty `commit` is the work folder as it is, for `chosen` files only."""
-    start, processes = time.monotonic(), Processes()
+def _environment(work: Path, load: bool, chosen: bool, all_tests: bool, perf_areas: list[str] | None
+                 ) -> tuple[Path, dict[str, str], dict[str, str], dict[str, str]]:
     settings, logs, temporary = work / "gitconfig", work / "log", work / "tmp"
     logs.mkdir()
     temporary.mkdir()
@@ -518,11 +534,41 @@ def verify(commit: str, base: str, words_file: Path | None, jobs: int, work: Pat
     # at the end was written by a test that did not, and without them it would be the user's.
     nobodys = {"KAG_CACHE_DIR": str(work / "nobodys-cache"), "KAG_CONFIG_DIR": str(work / "nobodys-settings")}
     env |= {**nobodys, RUNS: "1"}
+    if perf_areas:
+        env.pop("ANCHORWIKI_LOAD_TESTS", None)
     if load:
         env["ANCHORWIKI_LOAD_TESTS"] = "1"
     if not chosen and (all_tests or load):  # full/load runs start every command of a test as a process of its own (tests/in_program.py)
         env["KAG_TESTS_OWN_PROCESS"] = "1"
     env_of_checks = env | {"KAG_CACHE_DIR": str(work / "cache"), "KAG_CONFIG_DIR": str(work / "settings")}
+    return logs, env, env_of_checks, nobodys
+
+
+def _selection(tests: Path, chosen: list[str] | None, with_tests: bool, all_tests: bool, load: bool, base: str,
+               sha: str, env: dict[str, str], perf_areas: list[str] | None) -> tuple[list[str], set[str]]:
+    files = sorted(p.name for p in (tests / "tests").glob("test_*.py"))
+    if chosen:
+        if unknown := [name for name in file_names(chosen) if name not in files]:
+            raise CannotRun(f"no such test file: {', '.join(unknown)}")
+        files = file_names(chosen)
+    elif with_tests and not (all_tests or load):
+        if base_sha := _resolved_base(base, sha, ROOT, env):
+            scoped = [name for name in files_since(base_sha, sha, direct_only=True) if (tests / "tests" / name).is_file()]
+            if scoped:
+                files = scoped
+    perf_load_files = perf_files(tests / "tests", perf_areas)
+    if perf_areas and not load:
+        files = sorted(set(files) | perf_load_files)
+    return files, perf_load_files
+
+
+def verify(commit: str, base: str, words_file: Path | None, jobs: int, work: Path, with_tests: bool = True, chosen: list[str] | None = None,
+           record: Path | None = None, *, all_tests: bool = False, load: bool = False, perf_areas: list[str] | None = None) -> int:
+    """An empty `commit` is the work folder as it is, for `chosen` files only."""
+    start, processes = time.monotonic(), Processes()
+    if load:
+        perf_areas = list(normalize_perf_areas(["all"]))
+    logs, env, env_of_checks, nobodys = _environment(work, load, bool(chosen), all_tests, perf_areas)
 
     sha = _ask(["git", "rev-parse", "--verify", f"{commit or 'HEAD'}^{{commit}}"], ROOT, env).strip()
     if record:
@@ -540,16 +586,7 @@ def verify(commit: str, base: str, words_file: Path | None, jobs: int, work: Pat
     what = f"commit={sha[:12]}" if commit else f"work-folder={sha[:12]}+{changes}-changed-files"
     print(f"{what} in {work}, process {os.getpid()}", flush=True)
 
-    files = sorted(p.name for p in (tests / "tests").glob("test_*.py"))
-    if chosen:
-        if unknown := [name for name in file_names(chosen) if name not in files]:
-            raise CannotRun(f"no such test file: {', '.join(unknown)}")
-        files = file_names(chosen)
-    elif with_tests and not (all_tests or load):
-        if base_sha := _resolved_base(base, sha, ROOT, env):
-            scoped = [name for name in files_since(base_sha, sha, direct_only=True) if (tests / "tests" / name).is_file()]
-            if scoped:
-                files = scoped
+    files, perf_load_files = _selection(tests, chosen, with_tests, all_tests, load, base, sha, env, perf_areas)
     commands = [] if chosen else ci_checks((checks / ".github/actions/verify/action.yml").read_text(encoding="utf-8"))
     if not chosen and not commands or with_tests and not files:
         raise CannotRun("the commit holds no tests or no checks")
@@ -558,7 +595,7 @@ def verify(commit: str, base: str, words_file: Path | None, jobs: int, work: Pat
 
     def test_job(number: int, file: str, chosen: list[str]) -> tuple[str, int, Path]:
         log = logs / f"{number:03}-{file}.log"
-        return file, processes.run(command_for(python_of(tests), file, chosen), tests, env, log), log
+        return file, processes.run(command_for(python_of(tests), file, chosen), tests, job_env(env, file, perf_load_files), log), log
 
     def all_checks() -> list[tuple[str, int, Path]]:
         done = []
@@ -570,7 +607,7 @@ def verify(commit: str, base: str, words_file: Path | None, jobs: int, work: Pat
     with ThreadPoolExecutor(jobs + bool(commands)) as pool:
         try:
             beside = pool.submit(all_checks)
-            running = [pool.submit(test_job, n, *job) for n, (_, *job) in enumerate(plan(names, seconds, split=False))]
+            running = [pool.submit(test_job, n, name, selection) for n, (_, name, selection) in enumerate(plan(names, seconds, split=False))]
             test_results = [r.result() for r in running]
             results = test_results + beside.result()
         except BaseException:
@@ -601,8 +638,8 @@ def verify(commit: str, base: str, words_file: Path | None, jobs: int, work: Pat
     if astray := written_astray([Path(place) for place in nobodys.values()]):
         bad += 1
         print("FAIL a test wrote into the settings or the cache of whoever runs it; each test file begins with `import tests`")
-        for file in astray[:20]:
-            print(f"     {file.relative_to(work)}: {file.read_bytes()[:200]!r}")
+        for path in astray[:20]:
+            print(f"     {path.relative_to(work)}: {path.read_bytes()[:200]!r}")
     private = "private=not-compared"
     if words:
         plain = ["git", "-c", "core.quotePath=false"]  # a Korean file name as it is
@@ -621,7 +658,7 @@ def verify(commit: str, base: str, words_file: Path | None, jobs: int, work: Pat
         tested = f"only-chosen-{tested}"
     last = f"{'FAILED' if bad else 'ok'} {what} {tested} checks={'not-run' if chosen else len(commands)} failed={bad} {private} seconds={time.monotonic() - start:.0f}"
     if record and not bad:
-        print(f"recorded in {write_record(record, sha, SYSTEMS[platform.system()], last)}")
+        print(f"recorded in {write_record(record, sha, SYSTEMS[platform.system()], last, perf_areas=perf_areas)}")
     print(last)
     return 1 if bad else 0
 
@@ -648,7 +685,16 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--part", metavar="N/TOTAL", help="run this part of all tests in the checkout as it is; for ci.yml")
     parser.add_argument("--since", metavar="COMMIT", help="with --part: only the tests that belong to what changed since then")
     parser.add_argument("--read-times", nargs="+", type=Path, metavar="LOG", help=f"write tests/{SECONDS} anew from the logs of a run on Windows")
+    parser.add_argument("--perf", nargs="+", metavar="AREA", help="include full load data for these areas only")
     args = parser.parse_args(argv)
+    if args.perf and (args.no_tests or args.read_times):
+        parser.error("--perf needs a test run")
+    try:
+        perf_areas = list(normalize_perf_areas(args.perf or []))
+        if args.load:
+            perf_areas = list(normalize_perf_areas(["all"]))
+    except ValueError as exc:
+        parser.error(str(exc))
     if args.group:
         if args.files:
             parser.error("--group and --files both choose the test files: give one")
@@ -674,7 +720,7 @@ def main(argv: list[str] | None = None) -> int:
             if args.read_times:
                 return read_times(args.read_times, ROOT / "tests" / SECONDS)
             with tempfile.TemporaryDirectory(prefix="anchorwiki-part-", ignore_cleanup_errors=True) as logs:
-                return run_part(args.part, max(1, args.jobs or (os.cpu_count() or 2) - 1), Path(logs), args.since or "", load=args.load)
+                return run_part(args.part, max(1, args.jobs or (os.cpu_count() or 2) - 1), Path(logs), args.since or "", load=args.load, perf_areas=perf_areas)
         except CannotRun as why:
             print(f"FAILED could not run: {why}", file=sys.stderr)
             return 2
@@ -684,7 +730,7 @@ def main(argv: list[str] | None = None) -> int:
             return 2
         try:
             with tempfile.TemporaryDirectory(prefix="anchorwiki-whole-", ignore_cleanup_errors=True) as folder:
-                return run_checkout(args.commit, max(1, args.jobs or default_jobs()), Path(folder), args.record, base=args.base, all_tests=args.all_tests, load=args.load)
+                return run_checkout(args.commit, max(1, args.jobs or default_jobs()), Path(folder), args.record, base=args.base, all_tests=args.all_tests, load=args.load, perf_areas=perf_areas)
         except CannotRun as why:
             print(f"FAILED could not run: {why}", file=sys.stderr)
             return 2
@@ -697,7 +743,7 @@ def main(argv: list[str] | None = None) -> int:
     work = new_folder()
     code = 2
     try:
-        code = verify(args.commit or ("" if args.files else "HEAD"), args.base, args.private_words, max(1, jobs), work, not args.no_tests, args.files, args.record, all_tests=args.all_tests, load=args.load)
+        code = verify(args.commit or ("" if args.files else "HEAD"), args.base, args.private_words, max(1, jobs), work, not args.no_tests, args.files, args.record, all_tests=args.all_tests, load=args.load, perf_areas=perf_areas)
     except CannotRun as why:
         print(f"FAILED could not run: {why}", file=sys.stderr)
     except KeyboardInterrupt:

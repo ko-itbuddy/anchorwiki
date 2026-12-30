@@ -59,7 +59,9 @@ HOME="$(mktemp -d)" GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=user.useConfigOnly GIT_C
 
 - 할 일: 개발과 수정 중에는 고친 동작과 맞는 빠른 테스트 파일 1-3개만 돌리고, PR 전에는 `tests/ready_for_pr.py`를 돌립니다. 부하 시험(`tests/test_many_at_once.py`, `tests/test_bottlenecks.py`)은 평소와 일반 릴리스에서 작은 데이터로 기능·회귀만 확인합니다. 대량 데이터(`--load`), 전체 실행(`--all`), 속도 측정(`tests/bench.py`)은 성능 개선·의존성 변경·메이저 릴리스에서만 돌립니다.
 - 이유: 매 수정마다 전체 파일이나 대량 부하 시험을 돌리면 시간과 AI 토큰이 크게 듭니다. 같은 규칙을 고칠 때는 대칭 어댑터와 호출부를 표로 먼저 모아 한 번에 수정하고, 재검토는 바뀐 커밋의 차이만 확인하면 왕복이 줄어듭니다.
-- 확인: 일반 릴리스에서는 `--base`를 주고, 성능 릴리스에서만 `--all --load`를 붙입니다.
+- 같은 버전의 서로 독립적인 수정은 커밋을 나눠 PR 하나로 묶으면 검토할 때 같은 설명을 반복하거나 CI를 여러 번 돌릴 필요가 없습니다.
+
+마일스톤에 속한 이슈나 고정한 릴리스 이슈에 해당 영역을 표시합니다(`perf:search`, `perf:store`, `perf:ingest`, `perf:map`, `perf:cli`). 예를 들어 검색과 CLI를 바꿨다면 릴리스 직전에 `tests/verify.py COMMIT --base PREV --record DIR --perf search cli`와 `tests/bench.py --area search cli --against PREV --json DIR/COMMIT/bench.json`을 실행합니다. `performance` 라벨은 다섯 영역을 모두 선택합니다.
 
 ```bash
 uv run python tests/verify.py --base <직전 공개 커밋>

@@ -33,6 +33,7 @@ UNDER = {
         kagkit/adapters/vcs/git_env.py:_pattern_harmless
         kagkit/application/check_uc.py:copied_originals.exempt
         kagkit/application/open_ends_uc.py:left_open.asked_for
+        kagkit/application/unstored_docs_uc.py:unstored_docs.stored
         kagkit/domain/alignment.py:_pattern_carrying
         kagkit/domain/model.py:_values_in
         kagkit/domain/path_pattern.py:_tokens
@@ -54,6 +55,7 @@ UNDER = {
         kagkit/application/draws_uc.py:draw_screens
         kagkit/application/extract_uc.py:extract_sources
         kagkit/application/fields_uc.py:draw_fields
+        kagkit/application/keywords_uc.py:_keep_jev
         kagkit/application/keywords_uc.py:take_in
         kagkit/application/lesson_index_uc.py:index_lessons
         kagkit/application/lesson_write_uc.py:learned_again

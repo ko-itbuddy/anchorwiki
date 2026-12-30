@@ -18,6 +18,7 @@ from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.adapters.projection._frontmatter import CloneProjection  # noqa: E402
 from kagkit.application.project_uc import project_agents  # noqa: E402
 from scripts._output import plain_output  # noqa: E402
+from scripts.skill_share import refresh_stamp  # noqa: E402
 from scripts._wiring import make_projections  # noqa: E402
 
 
@@ -41,6 +42,12 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     if not args.check and not args.maintainer:
         fs.remove_maintainer_skills()
+    if not args.check:
+        try:
+            refresh_stamp(ROOT, fs, projections)
+        except (OSError, ValueError, KeyError) as exc:
+            print(f"FAIL project provenance {exc}", file=sys.stderr)
+            return 1
     mode = "check" if args.check else "write"
     print(f"ok project {mode} files={res.files}")
     return 0

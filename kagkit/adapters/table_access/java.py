@@ -57,6 +57,10 @@ from kagkit.domain.table_access import (
     direction,
 )
 
+_SQL_SESSION = frozenset({"org.apache.ibatis.session.SqlSession", "org.mybatis.spring.SqlSessionTemplate"})
+_SESSION_READS = frozenset({"selectOne", "selectList", "selectMap"})
+_SESSION_WRITES = frozenset({"insert", "update", "delete"})
+
 READS = {"java": (
     "jakarta.persistence", "org.hibernate", "org.springframework.data.jpa", "org.springframework.jdbc", "java.sql",
     "org.apache.ibatis", "com.querydsl")}  # the libraries it reads, as adapters/libraries/known.toml names them
@@ -104,7 +108,7 @@ _MANAGED = {"persist": CREATE, "merge": WRITE, "save": WRITE, "saveOrUpdate": WR
 _NO_TABLE = frozenset({"flush"})
 _DERIVED_READ = ("find", "read", "get", "query", "search", "stream", "count", "exists")  # first words of a query name
 _DERIVED_WRITE = ("delete", "remove")
-_SITE_TYPES = frozenset({"EntityManager", "JdbcTemplate", "JdbcClient"})
+_SITE_TYPES = frozenset({"EntityManager", "JdbcTemplate", "JdbcClient", "SqlSession", "SqlSessionTemplate"})
 _SITE_ANNOTATIONS = frozenset({"Select", "Insert", "Update", "Delete"})
 _OWN_BEANS = ("LocalContainerEntityManagerFactoryBean", "LocalSessionFactoryBean")
 _OWN_TYPES = ("PhysicalNamingStrategy", "ImplicitNamingStrategy")
@@ -162,7 +166,7 @@ class _Around:
 
 class JavaTableReader:
     name = "java-tables"
-    version = f"11+{grammar_version('tree-sitter-java')}+{SQL_VERSION}"
+    version = f"13+{grammar_version('tree-sitter-java')}+{SQL_VERSION}"
 
     def language(self, rel_path: str) -> str | None:
         if rel_path.endswith(".java"):
@@ -188,7 +192,7 @@ def _is_settings(path: str) -> bool:
 
 
 def _sites(source: str) -> int:
-    if not any(word in source for word in ("Repository", "@", "EntityManager", "Jdbc")):
+    if not any(word in source for word in ("Repository", "@", "EntityManager", "Jdbc", "SqlSession")):
         return 0  # cheap: none of the places below can be in such a file
     count = 0
     for node in walk(parse_loosely("java", source.encode("utf-8"))):
@@ -268,6 +272,131 @@ def _naming(files: dict[str, str]) -> str:
     return "snake" if boot else "without Spring Boot its naming rule is not known"
 
 
+@dataclass(frozen=True)
+class _Relation:
+    target: str
+    cascade: frozenset[str]
+    orphan: bool
+    via: str
+
+
+@dataclass(frozen=True)
+class _EntityTable(NamedTable):
+    # Unannotated fields supplement a resolved definition, never establish a table by themselves.
+    fields: tuple[tuple[str, int, int], ...] = ()
+
+
+class _Inferred(Access):
+    heuristic = True
+
+
+@dataclass(frozen=True)
+class _NamingGap(Unsure):
+    candidates: tuple[str, ...] = ()
+
+
+def _replace_ident(raw: str, ident: str, replacement: str) -> str:
+    def is_id(ch: str) -> bool:
+        return ch.isalnum() or ch in "_$"
+
+    at, n = 0, len(ident)
+    while (pos := raw.find(ident, at)) != -1:
+        before_ok = pos == 0 or not is_id(raw[pos - 1])
+        after_ok = pos + n == len(raw) or not is_id(raw[pos + n])
+        if before_ok and after_ok:
+            return raw[:pos] + replacement + raw[pos + n:]
+        at = pos + 1
+    return raw
+
+
+def _quoted_prefix(raw: str) -> tuple[str, str]:
+    stripped = raw.lstrip()
+    if not stripped.startswith('"'):
+        return "", raw
+    end = stripped.find('"', 1)
+    if end <= 1:
+        return "", raw
+    lit, rest = stripped[1:end], stripped[end + 1:].lstrip()
+    if rest.startswith("+") and all(c.isascii() and (c.isalnum() or c == "_") for c in lit):
+        return lit, rest[1:]
+    return "", raw
+
+
+def _camel_underscores(name: str, *, digits: bool) -> str:
+    out: list[str] = []
+    for idx, ch in enumerate(name):
+        if idx and ch.isascii() and ch.isupper():
+            prev = name[idx - 1]
+            if prev.isascii() and (prev.islower() or (digits and prev.isdigit())):
+                out.append("_")
+        out.append(ch)
+    return "".join(out)
+
+
+def _session_fragments(value: str) -> list[str]:
+    head, *tails = value.split(HOLE)
+    fragments = [head]
+    for tail in tails:
+        end = 0
+        while end < len(tail) and "0" <= tail[end] <= "9":
+            end += 1
+        if end:
+            fragments.append(tail[end:])
+        else:
+            fragments[-1] += HOLE + tail
+    return fragments
+
+
+def _physical_rule(kind: JavaType, inherited: bool) -> tuple[str, str] | None:
+    """Read only straight-line transformations of the identifier parameter."""
+    methods = kind.named("toPhysicalTableName")
+    if not methods and inherited:
+        return "snake", ""
+    if len(methods) != 1:
+        return None
+    method = methods[0]
+    params = named(child(method, "parameters"))
+    body = child(method, "body")
+    if not params or child(params[0], "name") is None or body is None:
+        return None
+    name = text(child(params[0], "name"))
+    local: dict[str, str] = {}
+    for statement in named(body):
+        if statement.type == "local_variable_declaration":
+            variables = [v for v in named(statement) if v.type == "variable_declarator"]
+            if len(variables) != 1 or (value := child(variables[0], "value")) is None:
+                return None
+            local[text(child(variables[0], "name"))] = text(value)
+            continue
+        if statement.type != "return_statement" or not named(statement):
+            return None
+        expr = named(statement)[0]
+        if expr.type in ("method_invocation", "object_creation_expression"):
+            constructor = child(expr, "name") or child(expr, "type")
+            if constructor is not None and text(constructor) in ("Identifier", "toIdentifier", "getIdentifier"):
+                args = named(child(expr, "arguments"))
+                if not args:
+                    return None
+                expr = args[0]
+        raw = text(expr)
+        for key, val in reversed(local.items()):
+            if len(raw) > 2048:
+                return None
+            raw = _replace_ident(raw, key, val)
+        prefix, rest = _quoted_prefix(raw)
+        value_text = "".join(rest.split())
+        start = name + ".getText()"
+        if inherited and value_text.startswith("super.toPhysicalTableName(" + name + ",") and value_text.endswith(").getText()"):
+            return "snake", prefix
+        for lower in (".toLowerCase()", ".toLowerCase(Locale.ROOT)", ".toLowerCase(Locale.ENGLISH)"):
+            if value_text == start + lower:
+                return "lower", prefix
+            if value_text in {start + f'.replaceAll("{pattern}","$1_$2")' + lower for pattern in (
+                "([a-z])([A-Z])", "([a-z0-9])([A-Z])", "([a-z\\\\d])([A-Z])")}:
+                return "letters" if "([a-z])" in value_text else "split", prefix
+    return None
+
+
 class _Source:
     def __init__(self, files: dict[str, str]) -> None:
         self.use = TableUse()
@@ -290,10 +419,17 @@ class _Source:
             except (ParseFailed, XmlUnread) as error:
                 self.use.unread[name] = f"parse_error: {error}"
         self.used_text: set[tuple[str, int]] = set()  # literals a rule has read
+        self.xml_statements: dict[str, list[MapperStatement]] = {}
+        for item in self.mappers.statements():
+            self.xml_statements.setdefault(f"{item.namespace}.{item.id}", []).append(item)
+        self.called_xml: set[str] = set()
         self.path_of_root = {f.root.id: f.path for f in self.types.files.values()}
         self.connections = self._connections()
         self.deletes = JavaDeletes(self.types, self._constant)
         self.named: dict[str, NamedAt] = {}
+        self.inferred: dict[str, str] = {}
+        self.candidates: dict[str, tuple[str, ...]] = {}
+        self.rule = self._custom_rule(files)
         self.entities: dict[str, TableName | str] = {
             t.full_name: self._table_of(t) for t in self.types.all() if self._marked(t, t.node, _ENTITY | _ROW_TABLE)
         }
@@ -301,6 +437,7 @@ class _Source:
         self.repositories = {
             t.full_name: e for t in self.types.all() if t.is_interface and (e := self._entity_of(t, {}, 0)) is not None
         }
+        self.relations = {t.full_name: tuple(self._relations(t)) for t in self.types.all() if t.full_name in self.entities}
         self._named_tables()
         self.dsl, self.managed = QueryDsl(self), ManagedChanges(self)
         for kind in self.types.all():
@@ -392,6 +529,19 @@ class _Source:
         names = {n for packages, n in self.connections if any(f"{package}.".startswith(f"{p}.") for p in packages)}
         return names.pop() if len(names) == 1 else ""
 
+    def _custom_rule(self, files: dict[str, str]) -> tuple[str, str] | None:
+        chosen = _chosen_strategies(files) - _NEUTRAL
+        found = []
+        for kind in self.types.all():
+            parents = {last(text(p)) for p in kind.parents()}
+            if parents & (_SNAKE | _AS_WRITTEN | {"PhysicalNamingStrategy"}) and (not chosen or last(kind.qualname) in chosen):
+                found.append((kind, bool(parents & _SNAKE)))
+        if found and len(chosen) <= 1:
+            self.naming = "the code sets its own naming strategy"
+            if len(found) == 1:
+                return _physical_rule(*found[0])
+        return None
+
     def _table_of(self, kind: JavaType) -> TableName | str:
         """The table an entity names, or why it is not known."""
         mark = self._marked(kind, kind.node, _JPA_TABLE)
@@ -404,13 +554,30 @@ class _Source:
         if value is not None and not name:
             return f"{kind.qualname} names its table with a variable"
         is_jpa = self._marked(kind, kind.node, _ENTITY) is not None
+        explicit = bool(name)
         if not name:
             entity = self._marked(kind, kind.node, _ENTITY)
             given = argument(entity, "name") if entity is not None else None
             name = self._constant(given, kind) if given is not None else last(kind.qualname)
-            if not is_jpa or not name or self.naming not in ("snake", "as written"):
+            explicit = given is not None
+            if not is_jpa or not name or self.naming.startswith("without Spring Boot"):
                 return f"{kind.qualname} names no table; {self.naming if is_jpa else 'its naming rule is not known'}"
         name = name.strip("`\"")
+        if is_jpa and self.naming not in ("snake", "as written") and not self.naming.startswith("without Spring Boot"):
+            if self.rule:
+                mode, prefix = self.rule
+                if mode in ("split", "letters"):
+                    name = _camel_underscores(name, digits=mode == "split")
+                name = prefix + (spring_physical(name) if mode == "snake" else name.lower())
+                self.inferred[kind.full_name] = "table name derived from a custom naming strategy"
+            elif explicit and name and all(c.isascii() and (c.islower() or c.isdigit() or c == "_") for c in name):
+                self.inferred[kind.full_name] = "explicit entity table name; source configures a custom naming strategy"
+            else:
+                choices = tuple(dict.fromkeys((spring_physical(name) or name.lower(), name)))
+                self.candidates[kind.full_name] = choices
+                return f"{kind.qualname}: {self.naming}; candidates: {', '.join(choices)}"
+            if explicit and self.named[kind.full_name].by_default:
+                self.named[kind.full_name] = NamedAt(kind.file.path, *lines(self._marked(kind, kind.node, _ENTITY)))
         if is_jpa and self.naming == "snake" and not (name := spring_physical(name)):
             return f"{kind.qualname}: the default name differs between versions"
         if mark is None:
@@ -420,11 +587,13 @@ class _Source:
         return TableName(schema, name) if schema is not None else f"{kind.qualname} names its schema with a variable"
 
     def _named_tables(self) -> None:
-        found = []
+        found: list[NamedTable] = []
         for kind in self.types.all():
             table = self.entities.get(kind.full_name)
-            if isinstance(table, TableName) and not self.named[kind.full_name].by_default and self._marked(kind, kind.node, _ENTITY):
-                found.append(NamedTable(table, self.named[kind.full_name], tuple(self._entity_columns(kind))))
+            named_here = kind.full_name in self.inferred or (kind.full_name in self.named and not self.named[kind.full_name].by_default)
+            if isinstance(table, TableName) and named_here and self._marked(kind, kind.node, _ENTITY):
+                found.append(_EntityTable(table, self.named[kind.full_name], tuple(self._entity_columns(kind)),
+                                          fields=tuple(self._field_columns(kind))))
             elif any(self.types.could_be(kind.file, split_generic(p)[0], _QUERYDSL_TABLE, kind) for p in kind.parents()):
                 for item in self._querydsl_table(kind):
                     found.append(item)
@@ -432,6 +601,22 @@ class _Source:
         # With several connections nothing says that two classes mean the same table.
         times = Counter(item.table.name for item in found)
         self.use.named = [item for item in found if not self.connections or times[item.table.name] == 1]
+
+    def _field_columns(self, kind: JavaType) -> Iterator[tuple[str, int, int]]:
+        excluded = _names(_JPA, "Transient Embedded EmbeddedId ElementCollection JoinColumn JoinColumns") | _TO_MANY.keys()
+        for member in kind.members:
+            if member.type != "field_declaration" or self._marked(kind, member, excluded):
+                continue
+            mark = self._marked(kind, member, _COLUMN)
+            if mark is not None and argument(mark, "name") is not None:
+                continue
+            if any(c.type in ("static", "transient") for m in named(member) if m.type == "modifiers" for c in m.children):
+                continue
+            for variable in named(member):
+                if variable.type == "variable_declarator":
+                    name = text(child(variable, "name"))
+                    if name := spring_physical(name) if self.naming == "snake" else name:
+                        yield name, *lines(variable)
 
     def _entity_columns(self, kind: JavaType) -> Iterator[tuple[str, int, int]]:
         for member in kind.members:
@@ -489,30 +674,90 @@ class _Source:
     def _spot(self, around: _Around, node: Node) -> Spot:
         return Spot(around.type.file.path, around.name, "class" if around.routine is None else "function", around.spot_lines, *lines(node))
 
+    def _relations(self, kind: JavaType) -> Iterator[_Relation]:
+        for member in kind.members:
+            if member.type not in ("field_declaration", "method_declaration"):
+                continue
+            mark = self._marked(kind, member, _TO_MANY)
+            if mark is None or (declared := child(member, "type")) is None:
+                continue
+            cascade = argument(mark, "cascade")
+            orphan = argument(mark, "orphanRemoval")
+            if cascade is None and orphan is None:
+                continue
+            options = frozenset(text(n) for n in walk(cascade) if n.type == "identifier") if cascade is not None else frozenset()
+            target = argument(mark, "targetEntity")
+            raw, args = split_generic(declared)
+            node = named(target)[0] if target is not None and target.type == "class_literal" else args[-1] if args else raw
+            entity = self.types.full_name(kind.file, node, kind)
+            if member.type == "method_declaration":
+                getter = text(child(member, "name"))
+                if not getter.startswith("get") or len(getter) <= 3 or named(child(member, "parameters")):
+                    continue
+                fields = [getter[3].lower() + getter[4:]]
+            else:
+                fields = [text(child(v, "name")) for v in named(member) if v.type == "variable_declarator"]
+            for field in fields:
+                via = f"cascade via {kind.qualname}.{field} ({kind.file.path}:{lines(mark)[0]})"
+                yield _Relation(entity, options, orphan is not None and text(orphan).lower() == "true", via)
+
+    def _cascade(self, spot: Spot, entity: str, package: str, word: str, deleting: bool) -> None:
+        allowed = {"ALL", "REMOVE"} if deleting else {"ALL", "PERSIST", "MERGE"}
+        visited: set[str] = {entity}
+        pending = [entity]
+        while pending:
+            for edge in self.relations.get(pending.pop(), ()):
+                if not (allowed & edge.cascade or deleting and edge.orphan):
+                    continue
+                if edge.target in visited:
+                    continue
+                if edge.target in self.entities:
+                    visited.add(edge.target)
+                    pending.append(edge.target)
+                self._record_entity(spot, DELETE if deleting else WRITE, edge.target, package, word, via=edge.via)
+
     def _entity_use(
         self, spot: Spot, rel: str, entity: str, package: str, word: str = "", *, in_query: bool = False, by_repository: bool = False,
+    ) -> None:
+        self._record_entity(spot, rel, entity, package, word, in_query=in_query, by_repository=by_repository)
+        if not in_query and word in ("save", "saveAll", "saveAndFlush", "saveAllAndFlush", "persist", "merge",
+                                     "delete", "deleteById", "deleteAll", "deleteAllById", "remove"):
+            self._cascade(spot, entity, package, word, rel == DELETE)
+
+    def _record_entity(
+        self, spot: Spot, rel: str, entity: str, package: str, word: str, *, in_query: bool = False,
+        by_repository: bool = False, via: str = "",
     ) -> None:
         table = self.entities.get(entity)
         base, why = self._base_of(entity, package), ""
         if rel == DELETE:
             rel, word, why = self.deletes.of(entity, word, by_repository=by_repository, in_query=in_query)
         if isinstance(table, TableName) and base:
-            self.use.accesses.append(Access(spot, rel, table, base, self.named[entity], word if rel != READ else "", why))
-        elif entity in self.types.types and table is None and not self._is_entity_like(entity):
+            access = _Inferred if via or entity in self.inferred else Access
+            why = "; ".join(filter(None, (via, why, self.inferred.get(entity))))
+            self.use.accesses.append(access(spot, rel, table, base, self.named[entity], word if rel != READ else "", why))
+        elif not via and entity in self.types.types and table is None and not self._is_entity_like(entity):
             return  # a document or another store: no table of a database
         else:
             reason = "one of several connections" if isinstance(table, TableName) else table or "the entity is not in this source"
-            self.use.unsure.append(Unsure(spot, rel, reason))
+            if via:
+                reason = f"{via}: {reason}"
+            if entity in self.candidates:
+                self.use.unsure.append(_NamingGap(spot, rel, reason, candidates=self.candidates[entity]))
+            else:
+                self.use.unsure.append(Unsure(spot, rel, reason))
 
     def _is_entity_like(self, entity: str) -> bool:
         return self.types.get(entity) is None  # defined twice: which one is meant is not known
 
-    def _sql_use(self, spot: Spot, value: str, package: str, rel: str) -> None:
+    def _sql_use(self, spot: Spot, value: str, package: str, rel: str, xml: NamedAt | None = None) -> None:
         found, base = read_sql(value), self._base(package)
         if not base and found.uses:
             self.use.unsure += [Unsure(spot, r, "one of several connections") for r in sorted({direction(r) for r, _, _ in found.uses})]
             return
-        self.use.accesses += [Access(spot, r, t, base, said=word) for r, t, word in found.uses]
+        if xml is not None:
+            self.use.named.extend(NamedTable(t, xml, base=base) for t in dict.fromkeys(t for _, t, _ in found.uses))
+        self.use.accesses += [Access(spot, direction(r) if xml else r, t, base, named=xml, said=word) for r, t, word in found.uses]
         self.use.statements.append(sql_at(spot, base, value))
         if found.unsure:
             self.use.unsure.append(Unsure(spot, found.open_rel(value, rel), found.unsure))
@@ -824,7 +1069,7 @@ class _Source:
         return "", False
 
     def _known(self, node: Node, around: JavaType) -> tuple[str, bool]:
-        library = self.types.could_be(around.file, node, _MANAGER | _JDBC | _INSERT, around)
+        library = self.types.could_be(around.file, node, _MANAGER | _JDBC | _INSERT | _SQL_SESSION, around)
         full = library or self.types.full_name(around.file, node, around)
         return full, bool(full)
 
@@ -847,6 +1092,8 @@ class _Source:
                 self.use.unsure.append(Unsure(spot, EITHER, f"{owner.qualname}.{method}"))
         elif kind in _MANAGER:
             self._managed(method, given, spot, around)
+        elif kind in _SQL_SESSION and given and method in _SESSION_READS | _SESSION_WRITES:
+            self._session_call(spot, around, given[0], READ if method in _SESSION_READS else WRITE)
         elif kind in _JDBC:
             if method in _JDBC_CALLS and given:
                 found = self._text(given[0], around)
@@ -993,28 +1240,70 @@ class _Source:
 
     # mapper files and what is left
 
+    def _session_call(self, spot: Spot, around: _Around, argument: Node, rel: str) -> None:
+        found = self._text(argument, around)
+        if found and found.whole and (items := self.xml_statements.get(found.value)):
+            self.called_xml.add(found.value)
+            for item in items:
+                xml = NamedAt(item.file, item.line, item.line_end)
+                self._xml_use(item, spot, around.type.file.package, xml)
+            return
+        among: list[str] = []
+        tables: set[str] = set()
+        if found and not found.whole:
+            fragments = _session_fragments(found.value)
+            among = sorted(name for name in self.xml_statements if self._matches_statement(name, fragments))
+            for name in among:
+                tables.update(t.name for item in self.xml_statements[name] for t in self._xml_tables(item))
+        message = "SqlSession statement name is dynamic" if not found or not found.whole else "SqlSession statement has no matching XML"
+        if among:
+            message += f"; matching statements: {', '.join(among)}"
+        self.use.unsure.append(_NamingGap(spot, rel, message, candidates=tuple(sorted(tables))))
+
+    @staticmethod
+    def _matches_statement(name: str, parts: list[str]) -> bool:
+        first, *middle, last_part = parts if len(parts) > 1 else [parts[0], ""]
+        end = len(name) - len(last_part)
+        if end < len(first) or not name.startswith(first) or not name.endswith(last_part):
+            return False
+        start = len(first)
+        for part in middle:
+            at = name.find(part, start, end)
+            if at < 0:
+                return False
+            start = at + len(part)
+        return True
+
+    def _xml_use(self, item: MapperStatement, spot: Spot, package: str, xml: NamedAt | None = None) -> None:
+        rel = READ if item.tag == "select" else WRITE
+        for value, unsure in self._readable(item.texts):
+            if value:
+                self._sql_use(spot, value, package, rel, xml)
+            if unsure:
+                self.use.unsure.append(Unsure(spot, rel, unsure))
+
+    def _xml_tables(self, item: MapperStatement) -> set[TableName]:
+        return {table for value, _ in self._readable(item.texts) if value for _, table, _ in read_sql(value).uses}
+
     def _xml(self) -> None:
-        groups: dict[tuple[str, str], list[MapperStatement]] = {}
-        for item in self.mappers.statements():
-            groups.setdefault((item.namespace, item.id), []).append(item)
-        for (namespace, name), items in groups.items():
+        for statement, items in self.xml_statements.items():
+            namespace, name = items[0].namespace, items[0].id
             owner = self.types.get(namespace)
             methods = without_a_body(owner.named(name)) if owner is not None else []
             for item in items:
                 rel = READ if item.tag == "select" else WRITE
                 if owner is None or len(methods) != 1:
+                    if statement in self.called_xml:
+                        continue
                     spot = Spot(item.file, "", "function", (1, 1), item.line, item.line_end)
                     among = ", ".join(last_with_types(owner.name_of(m)) for m in methods) if owner is not None else ""
                     why = f"is the name of several methods: {among}" if methods else "has no method in this source"
-                    self.use.unsure.append(Unsure(spot, rel, f"{namespace}.{name} {why}"))
+                    tables = "" if methods else ", ".join(sorted(f"{t.schema}.{t.name}" if t.schema else t.name for t in self._xml_tables(item)))
+                    self.use.unsure.append(Unsure(spot, rel, f"{statement} {why}" + (f"; {rel} {tables}" if tables else "")))
                     continue
                 spot = Spot(
                     owner.file.path, owner.name_of(methods[0]), "function", lines(methods[0]), item.line, item.line_end, item.file)
-                for value, unsure in self._readable(item.texts):
-                    if value:
-                        self._sql_use(spot, value, owner.file.package, rel)
-                    if unsure:
-                        self.use.unsure.append(Unsure(spot, rel, unsure))
+                self._xml_use(item, spot, owner.file.package)
 
     def _left_over(self) -> None:
         """Text that is SQL by its look and went to no call that is known to run it."""

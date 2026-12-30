@@ -10,7 +10,7 @@ AI エージェントは会話がリセット・要約されるたびに昨日�
 
 ## 60 秒で開始 — 自動インストール・アップデート・クリーン削除（Claude Code · Codex · Antigravity）
 
-1 行インストールを実行すると `anc` CLI の導入と同時に、この端末で初期化済みの **Claude Code (`claude`)、Codex CLI (`codex`)、Antigravity (`agy`)** を自動検出し、**14 個のスキル・5 個のフック・サブエージェント・指示文**を一括設定します（Codex は初回に `/hooks` で 1 回許可し、各 AI ツールを再起動してください）。
+1 行インストールを実行すると `anc` CLI の導入と同時に、この端末で初期化済みの **Claude Code (`claude`)、Codex CLI (`codex`)、Antigravity (`agy`)** を自動検出し、**15 個のスキル・5 個のフック・サブエージェント・指示文**を一括設定します（Codex は初回に `/hooks` で 1 回許可し、各 AI ツールを再起動してください）。
 
 ```sh
 # macOS / Linux 自動インストール（CLI + Claude Code・Codex・Antigravity プラグイン・スキル・フック自動設定）
@@ -95,11 +95,14 @@ anc link add rule.refund_api team-docs rule.refund_policy --rel refers_to
 ```
 
 - **画面 → API → 関数 → DB テーブル:** 各ホップにファイル・行・コミットを固定して追跡します（ハイブリッド検索／静的グラフ走査）。
+- **直接の関係と入口（`1a`）**。最初のホップで直接つながるすべての関係と、対象につながる画面・API・ジョブの入口を表示します。
 - **マルチホップ影響（`1b`）・`CRUD`・`NULL` 伝播（`1c`):** 変更前に影響するリポジトリ間影響グラフ（波及範囲: 画面・API・ジョブ・キュー）と空値の経路を特定します。
+- **影響の可視化**。`impact-report` スキルと `anc mark_diagram`、`anc mark_screen` で影響マップと画面変更を HTML/SVG に描画します。[影響レポートの形式（韓国語）](../impact-report-format.md)
+- **v0.9.5 の静的解析の拡充**。Java の Lombok・ラムダ・メソッド参照（`Class::method`）、独自の `NamingStrategy`、JPA の `cascade`・`orphanRemoval`、インターフェースのない MyBatis XML と `SqlSession`、Laravel の `Facade`（`getFacadeAccessor`）、Python の基底クラスの `@property` と依存性注入、複数のソースで共有する DB の `group` に対応します。ルート解析では `.tsx` のテンプレートリテラル、Spring の `profiles.group`・`include`、Express の `export namespace`、環境変数による `baseURL` にも対応します。
 - **推測禁止と SHA-256 変更検知（`4b`):** 似た名前ではつながず、未接続は `gap` として残します。原本が変わると AI 呼び出し 0 回で静的ドリフト検知により旧・新を並べて表示します。
 - **Wiki 間リンク（`anc link`):** 原文をコピーせず `kb.id` で `refers_to` / `same_as` を管理し、`C20_links` で `same`・`changed`・`gone`・`unchecked` を監視します。GitHub・GitLab が混在しても同名衝突は `--as` で回避できます。
 - **外部連携とプライバシー:** Figma・Confluence・Jira と連携可能。プログラム本体はコードを外部へ送信せず、AI エージェント利用時のみ各サービスの規約に従います。
-- **オプションのキーワード分類・自動化（Jev / `anc words --auto`, 既定オフ）:** 索引・質問・影響追跡・変更検知・点検は API キーなしでローカル完結します。`use = "jev"`（`anc words --ask`）と読み取り専用 AI CLI 自動化（`auto_cli = "codex" | "agy"`, `anc words --auto`）は既定で **公開（`public`）Wiki のみ**有効で、個人の非公開 Wiki は保護設定 `keyword-chooser.toml` で `allow_private = true` または `allow_kbs` を明示したときのみ利用でき、`deny_kbs` が最優先でブロックします（詳細: [Jev 分類器（韓国語）](../reference.md#선택형-키워드-분류기-jev)）。
+- **オプションのキーワード分類・自動化（Jev / `anc words --auto`, 既定オフ）:** 索引・質問・影響追跡・変更検知・点検は API キーなしでローカル完結します。`use = "jev"`（`anc words --ask`）と読み取り専用 AI CLI 自動化（`auto_cli = "codex" | "agy"`, `anc words --auto`）は既定で **公開（`public`）Wiki のみ**有効で、個人の非公開 Wiki は保護設定 `keyword-chooser.toml` で `allow_private = true` または `allow_kbs` を明示したときのみ利用でき、`deny_kbs` が最優先でブロックします（詳細: [Jev 分類器（韓国語）](../reference.md#선택형-키워드-분류기-jev)）。 Jev が有効なら、モデルを呼び出す前に `anc words --jev` を実行します。社内の TLS 検査環境では `ca_file` を設定し、`anc doctor` で接続を確認します。
 - **分野・除外フィルター、実行ステータス、クリーン削除:** `anc query` / `anc answer` で `--category` / `--only`・`--exclude-category`・`--exclude-source` により範囲を絞り込めます。プラグインフックが `SessionStart` バナーと `anc` / `kb-*` の状態・所要時間を表示し、`anc self uninstall --dry-run` は Wiki・作業日誌・GitHub データを一切削除しません。
 
 ## 強み 2 · 間違った方向で一晩溶かさない自己改善ループ（`anc log`）
@@ -111,6 +114,8 @@ anc link add rule.refund_api team-docs rule.refund_policy --rel refers_to
 | 1. トークン節約のため過去の教訓を読まず着手 | 1. 編集前に `anc log lessons --files <対象>` を実行 |
 | 2. 先週と同じ環境・例外の罠を踏む | 2. **対象ファイルに関係する教訓だけを原文のまま全文** 注入 |
 | 3. 誤った仮説で一晩回して手戻り | 3. 最初のターンから正しい方向で進行 |
+
+**4 つの CLI の自動取得フック**が、Claude Code、Codex、Antigravity、Gemini CLI に関連する教訓を再投入します。`SessionStart` はコンテキストの圧縮・クリア後に復元し、新しいプロンプトでは単語で照合し、`PreToolUse` または `BeforeTool` は編集前に対象ファイルの教訓を取得します。現在のクローンからプロジェクトの範囲を自動で判断し、1 回につき **最大 50 件・24,000 文字**を表示します。
 
 ```sh
 anc log learn "重複 Webhook で二重課金された" "最初に冪等キーを検査する" \

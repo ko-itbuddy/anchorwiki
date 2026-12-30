@@ -88,6 +88,7 @@ PAGES: tuple[PageSpec, ...] = (
     PageSpec("docs/guide/en/work-log.md", "docs/guide/en/work-log.html", "Work log and self-improving lessons", "en", "Go Further", "work"),
     PageSpec("docs/work-log.md", "docs/work-log.html", "작업 일지와 교훈", "ko", "더 잘 쓰기", "work"),
     PageSpec("docs/reference.md", "docs/reference.html", "자세한 설정과 규격", "ko", "원리와 상세 설정", "ref"),
+    PageSpec("docs/impact-report-format.md", "docs/impact-report-format.html", "영향 보고서 형식", "ko", "원리와 상세 설정", "ref"),
     PageSpec("docs/architecture.md", "docs/architecture.html", "아키텍처 설명", "ko", "원리와 상세 설정", "ref"),
     PageSpec("docs/grouper.md", "docs/grouper.html", "묶음 계산 (grouper)", "ko", "원리와 상세 설정", "ref"),
     PageSpec("docs/conventions.md", "docs/conventions.html", "외부 자료 규격", "ko", "원리와 상세 설정", "ref"),

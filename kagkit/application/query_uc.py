@@ -83,8 +83,11 @@ def _expand(wiki: Wiki, so_far: SoFar, args: Args) -> Row:
         weak |= {n["id"] for n in nodes} - {*written, *(n["id"] for n in around(written, depth=min(depth, 1))[0])}
     first = called.keys() & {*seed_ids}
     own = [e for e in edges if first & {e["src"], e["dst"]}]
+    seed_rank = {sid: idx for idx, sid in enumerate(seed_ids)}
+    rest = [e for e in edges if not first & {e["src"], e["dst"]}]
+    rest.sort(key=lambda e: min(seed_rank.get(e["src"], len(seed_ids)), seed_rank.get(e["dst"], len(seed_ids))))
+    edges = own + rest
     if first:  # its own relations are not cut off by those of other rows
-        edges = own + [e for e in edges if not first & {e["src"], e["dst"]}]
         near = {end for e in own for end in (e["src"], e["dst"])}
         nodes.sort(key=lambda n: (n["id"] not in first, n["id"] not in near))
     so_far.outcome.edges_left_out += max(0, len(edges) - most)
