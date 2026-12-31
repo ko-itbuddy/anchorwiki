@@ -9,7 +9,7 @@ from typing import Any
 
 from gungye_wiki.application.links_uc import link_item_state
 from gungye_wiki.domain.alignment import content_words
-from gungye_wiki.domain.context_handoff import UNVERIFIED_REVISION, Handoff, Reference, compact
+from gungye_wiki.domain.context_handoff import UNVERIFIED_REVISION, Handoff, Reference, check_reference_count, compact
 from gungye_wiki.domain.model import DriftStatus, canonical_json
 from gungye_wiki.domain.peer_items import PeerItem, PeerReading
 
@@ -72,7 +72,7 @@ def collect(
     ordered = sorted(candidates, key=lambda row: row[:3])
     handoff = compact(task, tuple(row[3] for row in ordered), max_bytes)
     if not {row[3] for row in ordered if row[0] == 0}.issubset(handoff.items):
-        raise ValueError("the selected items exceed the byte budget")
+        raise ValueError("the selected items exceed the handoff size or reference limit")
     return replace(handoff, items=tuple(
         replace(ref, revision=_revision(by_kb[ref.kb].items[ref.item], by_kb[ref.kb], revision_of))
         for ref in handoff.items
@@ -82,6 +82,7 @@ def collect(
 def inspect(
     handoff: Handoff, read: Callable[[str], PeerReading], revision_of: RevisionOf,
 ) -> list[dict[str, Any]]:
+    check_reference_count(len(handoff.items))
     readings = {kb: read(kb) for kb in dict.fromkeys(ref.kb for ref in handoff.items)}
     output: list[dict[str, Any]] = []
     for ref in handoff.items:

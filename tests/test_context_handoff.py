@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import hashlib
+import io
 import json
 import shutil
 import subprocess
+import tempfile
 import unittest
 from contextlib import nullcontext
 from dataclasses import replace
@@ -16,8 +18,10 @@ from unittest import mock
 import tests  # noqa: E402, F401
 from gungye_wiki.adapters.fs import LocalFS
 from gungye_wiki.adapters.pack_toml import TomlPackLoader
+from gungye_wiki.application import context_handoff_uc
 from gungye_wiki.application.context_handoff_uc import collect, inspect
-from gungye_wiki.domain.context_handoff import Handoff
+from gungye_wiki.domain import context_handoff
+from gungye_wiki.domain.context_handoff import Handoff, Reference
 from gungye_wiki.domain.disclosure import Peer
 from gungye_wiki.domain.model import DEFAULT_FORMAT, Rows
 from gungye_wiki.domain.peer_items import PeerItem, PeerReading
@@ -70,6 +74,68 @@ class HandoffTest(unittest.TestCase):
         for one in inspect(pack, lambda _: unavailable, _known_revision):
             self.assertEqual(one["status"], "unchecked")
             self.assertNotIn("summary", one)
+
+
+class ContextPackLimitTest(unittest.TestCase):
+    def setUp(self) -> None:
+        directory = self.enterContext(tempfile.TemporaryDirectory())
+        self.root = Path(directory)
+        self.local = self.enterContext(mock.patch.object(
+            context_pack, "_local", return_value=PeerReading(Peer("Shop", "shop-id"), {}),
+        ))
+        self.enterContext(mock.patch.object(context_pack, "_config"))
+        self.enterContext(mock.patch.object(context_pack, "_revision_reader"))
+        self.enterContext(mock.patch.object(context_pack, "MAX_HANDOFF_BYTES", 4096, create=True))
+        self.enterContext(mock.patch.object(context_handoff, "MAX_HANDOFF_REFS", 4, create=True))
+
+    @staticmethod
+    def manifest(count: int) -> Handoff:
+        return Handoff("카트", tuple(Reference("shop-id", str(i), "a" * 64, "b" * 64) for i in range(count)))
+
+    def check_input(self, raw: bytes, *, stdin: bool, count: int, error: str = "") -> None:
+        source = "-"
+        if not stdin:
+            path = self.root / "handoff.json"
+            path.write_bytes(raw)
+            source = str(path)
+        stream = io.BytesIO(raw)
+        self.local.reset_mock()
+        with (io.TextIOWrapper(stream, encoding="utf-8") as wrapper, mock.patch("sys.stdin", wrapper),
+              mock.patch.object(context_handoff_uc, "link_item_state", wraps=context_handoff_uc.link_item_state)
+              as lookup):
+            code, out, err = run(context_pack, "import", source, "--kb", str(self.root))
+            if error:
+                self.assertEqual(code, 1, out)
+                self.assertIn(error, err)
+                self.local.assert_not_called()
+                lookup.assert_not_called()
+            else:
+                self.assertEqual(code, 0, err)
+                self.assertEqual(len(json.loads(out)["items"]), count)
+                self.assertEqual(lookup.call_count, count)
+
+    def test_file_and_stdin_byte_limits(self) -> None:
+        manifest = self.manifest(1).text().encode("utf-8")
+        for stdin in (False, True):
+            for size in (4095, 4096, 4097):
+                with self.subTest(stdin=stdin, size=size):
+                    self.check_input(manifest.ljust(size), stdin=stdin, count=1,
+                                     error="limit of 4096 bytes" if size > 4096 else "")
+
+    def test_file_and_stdin_reference_limits(self) -> None:
+        for stdin in (False, True):
+            for count in (3, 4, 5):
+                with self.subTest(stdin=stdin, count=count):
+                    self.check_input(self.manifest(count).text().encode("utf-8"), stdin=stdin, count=count,
+                                     error="limit of 4 references" if count > 4 else "")
+
+    def test_inspect_checks_reference_count_before_reading(self) -> None:
+        read = mock.Mock(return_value=PeerReading(Peer("Shop", "shop-id"), {}))
+        revision = mock.Mock()
+        with self.assertRaisesRegex(ValueError, "limit of 4 references"):
+            inspect(self.manifest(5), read, revision)
+        read.assert_not_called()
+        revision.assert_not_called()
 
 
 class ContextPackCLITest(_Settings):
