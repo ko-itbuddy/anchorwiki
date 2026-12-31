@@ -1,0 +1,105 @@
+name: Publish registries
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Release version without the v prefix
+        required: true
+        type: string
+      sha256sums_url:
+        description: HTTPS URL of the release SHA256SUMS file
+        required: true
+        type: string
+      windows_url:
+        description: HTTPS URL of the Windows executable or ZIP
+        required: true
+        type: string
+      windows_sha256:
+        description: SHA-256 of the Windows asset
+        required: true
+        type: string
+      publish_pypi:
+        description: Publish to PyPI
+        type: boolean
+        default: false
+      publish_npm:
+        description: Publish to npm
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  publish-pypi:
+    if: inputs.publish_pypi == true
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
+      - name: Verify the package version
+        env:
+          RELEASE_VERSION: ${{ inputs.version }}
+        run: uv run --no-project python -c 'import os, tomllib; from pathlib import Path; version = tomllib.loads(Path("pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]; raise SystemExit(0 if version == os.environ["RELEASE_VERSION"] else "PyPI package version differs from the release input")'
+      - run: uv build
+      - run: uv publish --trusted-publishing always
+
+  publish-npm:
+    if: inputs.publish_npm == true
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@6044e13b5dc448c55e2357c09f80417699197238
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Verify the package version
+        working-directory: npm/gungye-wiki
+        env:
+          RELEASE_VERSION: ${{ inputs.version }}
+        run: node -e 'if (require("./package.json").version !== process.env.RELEASE_VERSION) throw new Error("npm package version differs from the release input")'
+      - run: npm publish --provenance --access public
+        working-directory: npm/gungye-wiki
+
+  manifests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
+      - name: Generate and validate manifests
+        env:
+          RELEASE_VERSION: ${{ inputs.version }}
+          SHA256SUMS_URL: ${{ inputs.sha256sums_url }}
+          WINDOWS_URL: ${{ inputs.windows_url }}
+          WINDOWS_SHA256: ${{ inputs.windows_sha256 }}
+        run: |
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+            --output SHA256SUMS --url "$SHA256SUMS_URL"
+          archive="gungye-wiki-${RELEASE_VERSION}.tar.gz"
+          brew_url="https://github.com/ko-itbuddy/gungye-wiki/releases/download/v${RELEASE_VERSION}/${archive}"
+          brew_sha256=$(awk -v archive="$archive" '$2 == archive || $2 == ("*" archive) || $2 == ("./" archive) || $2 == ("*./" archive) {print $1}' SHA256SUMS)
+          options=(
+            --version "$RELEASE_VERSION" --brew-url "$brew_url" --brew-sha256 "$brew_sha256"
+            --sha256sums SHA256SUMS --windows-url "$WINDOWS_URL" --windows-sha256 "$WINDOWS_SHA256"
+            --directory registry-manifests
+          )
+          uv run --frozen scripts/packaging.py generate "${options[@]}"
+          uv run --frozen scripts/packaging.py validate "${options[@]}"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: registry-manifests
+          path: registry-manifests
+          if-no-files-found: error

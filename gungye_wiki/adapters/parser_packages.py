@@ -1,6 +1,7 @@
 """Where the packages lie that read code (`gye map`, `gye ddl`, `gye update`), read Markdown and write rows, and how a script is started with them.
 
-A clone has them in its own `.venv`, as always. For a program that somebody only uses (a plugin, a copy, a folder that
+A clone has them in its own `.venv`. A wheel can use the packages installed in the same Python environment.
+For a program that somebody only uses (a plugin, a copy, a folder that
 cannot be written) they lie in the cache folder: nothing is written into the folder of the program, and they are
 fetched once, when a person said yes (`gye install parsers --yes`), never in the middle of another command.
 """
@@ -22,8 +23,19 @@ from gungye_wiki.adapters.system.on_path import python_of
 
 EXTRAS = ("map", "ddl")
 PLAIN = ("markdown_it", "peewee", "pydantic", "imagesize", "yaml")  # what reads Markdown and YAML, writes rows into SQLite, checks them and sizes pictures
-_FOR_CODE = ("tree_sitter", "sqlglot")
-_PARSER_COMMANDS = frozenset(("map", "ddl", "update"))
+_FOR_MAP = (
+    "tree_sitter", "tree_sitter_c_sharp", "tree_sitter_html",
+    "tree_sitter_java", "tree_sitter_php", "tree_sitter_typescript",
+)
+_FOR_DDL = ("sqlglot",)
+_FOR_CODE = _FOR_MAP + _FOR_DDL
+_NEEDED_BY_COMMAND: dict[str, tuple[str, ...]] = {
+    "map": PLAIN + _FOR_MAP,
+    "ddl": PLAIN + _FOR_DDL,
+    "update": PLAIN + _FOR_CODE,
+    "the map": PLAIN + _FOR_CODE,
+}
+_PARSER_COMMANDS = frozenset(_NEEDED_BY_COMMAND)
 _LOOK_SECONDS = 10
 _SYSTEM_TRUST = (("--tls-ca-store", "system"), ("--system-certs",), ("--native-tls",))  # what uv calls it, the newest name first
 SIZE = "5.0 MB from pypi.org, pinned in uv.lock"
@@ -107,12 +119,33 @@ def _venv_command(venv: Path, script: str) -> tuple[list[str], dict[str, str]]:
     return [str(python_of(venv)), "-I", "-X", f"pycache_prefix={compiled_files()}", script], {**os.environ}
 
 
+def is_installed_wheel(root: Path) -> bool:
+    """True only when `root` itself holds an unpacked PEP 427 `gungye_wiki-*.dist-info` wheel directory."""
+    try:
+        resolved = root.resolve()
+        if not resolved.is_dir() or (resolved / ".git").exists():
+            return False
+        return any(
+            entry.is_dir() and not entry.is_symlink()
+            and (entry / "WHEEL").is_file() and (entry / "METADATA").is_file()
+            for entry in resolved.glob("gungye_wiki-*.dist-info")
+        )
+    except OSError:
+        return False
+
+
+def _has_here(names: tuple[str, ...]) -> bool:
+    return all(importlib.util.find_spec(name) is not None for name in names)
+
+
 def missing(root: Path, command: str) -> str:
     """What to say when a command needs the packages and they were not fetched yet; "" when it can start."""
     place = environment(root)
     if place is None or (place / "complete").is_file():
         return ""
-    needed = PLAIN + _FOR_CODE if command in _PARSER_COMMANDS else PLAIN
+    needed = _NEEDED_BY_COMMAND.get(command, PLAIN)
+    if is_installed_wheel(root) and _has_here(needed):
+        return ""
     if _sibling_venv(root, needed) is not None:
         return ""
     if command in _PARSER_COMMANDS:
@@ -130,10 +163,16 @@ def _uv(root: Path, uv: str, verb: str) -> tuple[list[str], dict[str, str]]:
 
 def start(root: Path, uv: str, script: str) -> tuple[list[str], dict[str, str]]:
     """The command that starts a script with the packages, and its environment."""
+    needed = _NEEDED_BY_COMMAND.get(Path(script).stem, PLAIN + _FOR_CODE)
     if place := environment(root):  # they are there: uv is not needed, which matters where it cannot run
         if _ready(root, place):
             return _venv_command(place, script)
-        if sibling := _sibling_venv(root, PLAIN + _FOR_CODE):
+        if is_installed_wheel(root) and _has_here(needed):
+            return [
+                sys.executable, *(["-I"] if sys.flags.isolated else []), *(["-X", "utf8"] if sys.flags.utf8_mode else []),
+                "-X", f"pycache_prefix={compiled_files()}", script,
+            ], {**os.environ}
+        if sibling := _sibling_venv(root, needed):
             return _venv_command(sibling, script)
         return _venv_command(place, script)
     command, env = _uv(root, uv, "run")
@@ -142,7 +181,7 @@ def start(root: Path, uv: str, script: str) -> tuple[list[str], dict[str, str]]:
 
 def start_plain(root: Path, uv: str, script: str) -> tuple[list[str], dict[str, str]] | None:
     """The same for a script that needs only `PLAIN`; None when this Python has it or nobody can give it."""
-    if all(importlib.util.find_spec(name) for name in PLAIN):
+    if _has_here(PLAIN):
         return None
     if place := environment(root):
         if _ready(root, place):
@@ -169,6 +208,8 @@ def _said(command: list[str], folder: str | None = None, limit: float | None = N
 
 
 def _are_there(root: Path, names: tuple[str, ...]) -> bool:
+    if is_installed_wheel(root) and _has_here(names):
+        return True
     if place := environment(root):
         return (place / "complete").is_file()
     home = root / os.environ.get("UV_PROJECT_ENVIRONMENT", ".venv")

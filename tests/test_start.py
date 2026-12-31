@@ -26,6 +26,16 @@ SAID = "Gungye Wiki needs Python 3.11 or newer, or uv (https://docs.astral.sh/uv
 THIS = "#!/bin/sh\nexec '{}' \"$@\"\n".format(sys.executable)
 
 
+class ConsoleScriptTest(unittest.TestCase):
+    def test_console_script_passes_arguments_and_exit_code_to_the_launcher(self) -> None:
+        from gungye_wiki import cli
+
+        with mock.patch.object(sys, "argv", ["gye", "check", "--offline", "--kb", "wiki with spaces"]):
+            with mock.patch.object(cli, "_start", return_value=4) as start:
+                self.assertEqual(cli.main(), 4)
+        start.assert_called_once_with(["check", "--offline", "--kb", "wiki with spaces"])
+
+
 @unittest.skipIf(os.name == "nt", "the starter for sh")
 class StartTest(unittest.TestCase):
     @classmethod
@@ -122,6 +132,68 @@ class StartTest(unittest.TestCase):
 
 
 class ParserPackagesTest(unittest.TestCase):
+    def test_only_a_wheel_can_use_installed_extras(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            base = Path(folder)
+            site = base / "target"
+            metadata = site / "gungye_wiki-0.10.0.dist-info"
+            metadata.mkdir(parents=True)
+            (metadata / "WHEEL").touch()
+            (metadata / "METADATA").touch()
+            names = parser_packages.PLAIN + parser_packages._FOR_CODE
+            with (
+                mock.patch.dict(os.environ, GUNGYE_WIKI_CACHE_DIR=str(base / "cache"), GUNGYE_WIKI_HOME=str(base / "home")),
+                mock.patch("importlib.util.find_spec", return_value=object()) as find_spec,
+            ):
+                for root in (site, base / "copy", site / "plugin"):
+                    with self.subTest(root=root):
+                        root.mkdir(exist_ok=True)
+                        (root / "uv.lock").write_text("one", encoding="utf-8")
+                        expected = root == site
+                        self.assertEqual(parser_packages.missing(root, "the map") == "", expected)
+                        self.assertEqual(parser_packages._are_there(root, names), expected)
+                        command, env = parser_packages.start(root, "", "x.py")
+                        if expected:
+                            self.assertEqual(command, [
+                                sys.executable, *(["-I"] if sys.flags.isolated else []),
+                                *(["-X", "utf8"] if sys.flags.utf8_mode else []),
+                                "-X", f"pycache_prefix={base / 'cache' / 'pycache'}", "x.py",
+                            ])
+                            self.assertEqual(env, dict(os.environ))
+                        else:
+                            place = parser_packages.environment(root)
+                            assert place is not None
+                            self.assertTrue(Path(command[0]).is_relative_to(place))
+                find_spec.side_effect = lambda name: None if name == "tree_sitter_php" else object()
+                self.assertIn("needs the parser packages", parser_packages.missing(site, "the map"))
+                self.assertFalse(parser_packages._are_there(site, names))
+
+    def test_a_wheel_uses_only_the_extra_needed_by_the_command(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            base = Path(folder)
+            root = base / ".local/lib/python3.12/site-packages"
+            metadata = root / "gungye_wiki-0.10.0.dist-info"
+            metadata.mkdir(parents=True)
+            (metadata / "WHEEL").touch()
+            (metadata / "METADATA").touch()
+            (root / "uv.lock").write_text("one", encoding="utf-8")
+            with mock.patch.dict(os.environ, GUNGYE_WIKI_CACHE_DIR=str(base / "cache"), GUNGYE_WIKI_HOME=str(base / "home")):
+                place = parser_packages.environment(root)
+                assert place is not None
+                for extra, packages in (("map", parser_packages._FOR_MAP), ("ddl", ("sqlglot",))):
+                    installed = set(parser_packages.PLAIN + packages)
+                    with mock.patch("importlib.util.find_spec", side_effect=lambda name: object() if name in installed else None):
+                        for command in ("map", "ddl", "update", "the map"):
+                            with self.subTest(extra=extra, command=command):
+                                note = parser_packages.missing(root, command)
+                                args, _ = parser_packages.start(root, "", f"{command}.py")
+                                if command == extra:
+                                    self.assertEqual(note, "")
+                                    self.assertEqual(args[0], sys.executable)
+                                else:
+                                    self.assertIn("needs the parser packages", note)
+                                    self.assertTrue(Path(args[0]).is_relative_to(place))
+
     def test_a_clone_keeps_its_own_and_another_copy_has_them_in_the_cache(self) -> None:
         with tempfile.TemporaryDirectory() as name, mock.patch.dict(
             os.environ, GUNGYE_WIKI_CACHE_DIR=str(Path(name) / "cache"), GUNGYE_WIKI_HOME=str(Path(name) / "gungye-wiki")

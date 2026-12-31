@@ -157,6 +157,21 @@ def _is_ours(path: Path) -> bool:
         return False
 
 
+def retire_legacy_setup() -> int:
+    retired = legacy_shim(windows=windows_shells())
+    if is_legacy_shim(retired):
+        try:
+            retired.unlink(missing_ok=True)
+            print(f"removed legacy anc shim {retired} (anc is retired; use gye)")
+        except OSError as exc:
+            print(f"FAIL could not remove legacy shim {retired}: {exc}", file=sys.stderr)
+            return 1
+    config = Path.home() / ".config"
+    if (config / "anchorwiki").is_dir() and not (config / "gungye-wiki").exists():
+        print("note: legacy settings remain in ~/.config/anchorwiki; copy knowledge-bases.toml and trusted-folders.txt to ~/.config/gungye-wiki")
+    return 0
+
+
 def _setup(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(prog="gye setup")
     parser.add_argument("--remove", action="store_true", help="take the command out again")
@@ -182,17 +197,8 @@ def _setup(argv: list[str]) -> int:
     new.chmod(0o755)
     new.replace(path)
     print(f"ok wrote {path}")
-    retired = legacy_shim(windows=windows_shells())
-    if is_legacy_shim(retired):
-        try:
-            retired.unlink(missing_ok=True)
-            print(f"removed legacy anc shim {retired} (anc is retired; use gye)")
-        except OSError as exc:
-            print(f"FAIL could not remove legacy shim {retired}: {exc}", file=sys.stderr)
-            return 1
-    config = Path.home() / ".config"
-    if (config / "anchorwiki").is_dir() and not (config / "gungye-wiki").exists():
-        print("note: legacy settings remain in ~/.config/anchorwiki; copy knowledge-bases.toml and trusted-folders.txt to ~/.config/gungye-wiki")
+    if code := retire_legacy_setup():
+        return code
     if before and before != str(ROOT):
         print(f"until now it started {before}")
     path_entries = entries(os.environ.get("PATH", ""), windows=windows_shells())

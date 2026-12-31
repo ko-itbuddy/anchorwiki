@@ -17,7 +17,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402, F401 - settings of its own
-LEFT_OUT = ("examples/", "tests/", ".github/", "docs/maintainers/", "docs/releasing.md")
+LEFT_OUT = ("examples/", "tests/", ".github/", "docs/maintainers/", "docs/releasing.md", "npm/")
 
 
 def run(command: list[str], cwd: Path, env: dict[str, str] | None = None, ok: bool = True) -> subprocess.CompletedProcess[str]:
@@ -52,6 +52,13 @@ class TestInstallArchive(unittest.TestCase):
 
     def script(self, name: str, *args: str, ok: bool = True) -> subprocess.CompletedProcess[str]:
         return run([sys.executable, str(self.program / "scripts" / name), *args], self.program, self.env, ok)
+
+    def test_release_archive_size(self) -> None:
+        packed = subprocess.run(
+            ["git", "archive", "--worktree-attributes", "--format=tar.gz", "HEAD"],
+            cwd=ROOT, capture_output=True, check=True,
+        ).stdout
+        self.assertLess(len(packed), 2_800_000)
 
     def test_no_examples_no_tests_and_nothing_only_maintainers_need(self) -> None:
         self.assertEqual([path for path in self.files if path.startswith(LEFT_OUT)], [])

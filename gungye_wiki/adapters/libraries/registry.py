@@ -34,7 +34,13 @@ def declared() -> dict[str, frozenset[str]]:
     found: dict[str, set[str]] = {}
     for package in (route_map, table_access):
         for info in pkgutil.iter_modules(package.__path__):
-            module = importlib.import_module(f"{package.__name__}.{info.name}")
+            try:
+                module = importlib.import_module(f"{package.__name__}.{info.name}")
+            except ModuleNotFoundError as exc:
+                top = (exc.name or "").split(".", 1)[0]
+                if top != "sqlglot" and top != "tree_sitter" and not top.startswith("tree_sitter_"):
+                    raise
+                continue
             for eco, names in getattr(module, "READS", {}).items():
                 found.setdefault(eco, set()).update(names)
     return {eco: frozenset(names) for eco, names in found.items()}

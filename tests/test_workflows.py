@@ -11,6 +11,8 @@ import textwrap
 import unittest
 from pathlib import Path
 
+import yaml
+
 import tests  # noqa: F401 - settings of its own
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -64,8 +66,40 @@ class TestWorkflows(unittest.TestCase):
                     jobs.setdefault(event, {})[job.split(":")[0]] = system
         self.assertEqual(jobs, {
             "pull_request": {"ready": "ubuntu", "tests": "ubuntu", "checks": "ubuntu", "wrong-base": "ubuntu"},
-            "workflow_dispatch": {"windows-tests": "windows", "windows-checks": "windows", "windows-every-test": "ubuntu", "verify": "macos", "pages": "ubuntu"},
+            "workflow_dispatch": {
+                "windows-tests": "windows", "windows-checks": "windows", "windows-every-test": "ubuntu",
+                "verify": "macos", "pages": "ubuntu", "publish-pypi": "ubuntu", "publish-npm": "ubuntu", "manifests": "ubuntu",
+            },
         })
+
+    def test_registry_publication_requires_an_explicit_dispatch_input(self) -> None:
+        path = ROOT / ".github/workflows/publish-registries.yml"
+        workflow = yaml.load(path.read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
+        self.assertEqual(set(workflow["on"]), {"workflow_dispatch"})
+        inputs = workflow["on"]["workflow_dispatch"]["inputs"]
+        self.assertEqual(workflow["permissions"], {"contents": "read"})
+        jobs = workflow["jobs"]
+        for name in ("version", "sha256sums_url", "windows_url", "windows_sha256"):
+            self.assertEqual((inputs[name]["type"], inputs[name]["required"]), ("string", "true"))
+        for registry in ("pypi", "npm"):
+            name = f"publish_{registry}"
+            self.assertEqual((inputs[name]["type"], inputs[name]["default"]), ("boolean", "false"))
+            job = jobs[f"publish-{registry}"]
+            self.assertEqual(job["if"], f"inputs.{name} == true")
+            self.assertEqual(job["permissions"], {"contents": "read", "id-token": "write"})
+        self.assertNotIn("permissions", jobs["manifests"])
+        for job in jobs.values():
+            actions = {step["uses"]: step for step in job["steps"] if "uses" in step}
+            checkout = actions["actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"]
+            self.assertEqual(checkout["with"]["persist-credentials"], "false")
+            for action in actions:
+                self.assertRegex(action, r"^[^@]+@[0-9a-f]{40}$")
+        pypi = jobs["publish-pypi"]["steps"]
+        self.assertIn("astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951", [step.get("uses") for step in pypi])
+        self.assertIn("uv build", [step.get("run") for step in pypi])
+        self.assertIn("uv publish --trusted-publishing always", [step.get("run") for step in pypi])
+        publish = next(step for step in jobs["publish-npm"]["steps"] if step.get("run") == "npm publish --provenance --access public")
+        self.assertEqual(publish["working-directory"], "npm/gungye-wiki")
 
     def test_the_workflows_run_every_part(self) -> None:
         ci, mac, action = ((ROOT / ".github" / rel).read_text(encoding="utf-8") for rel in ("workflows/ci.yml", "workflows/macos.yml", "actions/verify/action.yml"))
