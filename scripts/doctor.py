@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import sqlite3
 import sys
@@ -45,7 +46,7 @@ from kagkit.adapters.cache._paths import default_cache_dir  # noqa: E402
 from kagkit.adapters.cache.view_cache import FolderViewCache  # noqa: E402
 from kagkit.adapters.chooser.jev import check_jev_tls, jev_tls_settings  # noqa: E402
 from kagkit.adapters.clock import SystemClock  # noqa: E402
-from kagkit.adapters.companions import companions  # noqa: E402
+from kagkit.adapters.companions import _JAO, _QUIET, _listed, _ollama, _skillshare  # noqa: E402
 from kagkit.adapters.debug_log import VARIABLE, folder  # noqa: E402
 from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.adapters.lsp.runtimes import remedy  # noqa: E402
@@ -414,6 +415,55 @@ def _jev() -> Iterator[Finding]:
         yield Finding("Jev TLS", WRONG if problem else FITS, problem or "api.typesafe.ai certificate verified")
 
 
+_COMPANION_VERSION = re.compile(r"(?<![\w.])v?(\d+\.\d+\.\d+(?:[-+][\w.-]+)?)(?![\w.])")
+
+
+def _companion_version(program: str) -> str:
+    try:
+        done = subprocess.run([program, "--version"], capture_output=True, text=True, encoding="utf-8",
+                              errors="replace", timeout=5, env={**os.environ, **_QUIET},
+                              cwd=Path.home(), stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+    match = _COMPANION_VERSION.search(done.stdout) if done.returncode == 0 else None
+    return match[1] if match else ""
+
+
+def _jao_status(claude: str | None) -> Finding:
+    if claude is None:
+        return Finding("jao", NOTE, "skipped: Claude Code is missing; JAO is a Claude Code plugin")
+    plugins = _listed([claude, "plugin", "list", "--json"])
+    if plugins is None:
+        return Finding("jao", NOTE, "skipped: Claude Code did not supply the compatible plugin-list interface")
+    found = [one for one in plugins if str(one.get("id")).partition("@")[0] == _JAO]
+    if not found:
+        return Finding("jao", NOTE, "skipped: JAO is not installed")
+    enabled = [one for one in found if one.get("enabled") is True]
+    version = _COMPANION_VERSION.fullmatch(str((enabled or found)[0].get("version", "")))
+    owner = ("JAO selects models; AnchorWiki defers duplicate model selection" if enabled else "JAO model selection is disabled")
+    if not version:
+        return Finding("jao", NOTE, f"installed; compatibility check skipped: unrecognized plugin version; {owner}")
+    return Finding("jao", FITS, f"version {version[1]}; compatible plugin-list interface; {owner}")
+
+
+def _companions() -> Iterator[Finding]:
+    for name in ("skillshare", "ollama"):
+        program = on_path(name)
+        if program is None:
+            yield Finding(name, NOTE, "skipped: not on PATH")
+            continue
+        version = _companion_version(program)
+        if not version:
+            yield Finding(name, NOTE, "installed; compatibility check skipped: unrecognized version interface")
+            continue
+        status = _skillshare(program, ROOT) if name == "skillshare" else _ollama(ROOT)
+        if status.state == NOTE:
+            yield Finding(name, NOTE, f"version {version}; integration check skipped: {status.said}", status.do)
+        else:
+            yield Finding(name, FITS, f"version {version}; compatible command interface; {status.said}")
+    yield _jao_status(on_path("claude"))
+
+
 def examine(kb: str | None = None, *, skip_lsp: bool = False) -> Iterator[Finding]:
     doctor = Doctor()
     yield Finding("program", FITS, f"{program_line(ROOT)}{'' if doctor.kind == 'copy' else f' in {ROOT}'}")
@@ -428,7 +478,7 @@ def examine(kb: str | None = None, *, skip_lsp: bool = False) -> Iterator[Findin
     yield from _waiting()
     yield from _recording()
     yield doctor.guard()
-    yield from companions(ROOT, on_path)
+    yield from _companions()
     if skip_lsp:
         yield Finding("language servers", NOTE, "skipped (--no-lsp)")
     else:

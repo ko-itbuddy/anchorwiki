@@ -13,11 +13,19 @@ from kagkit.adapters.reader.config import parse_reader_json
 HttpCaller = Callable[[str, str, dict[str, Any] | None], dict[str, Any]]
 
 
-def _default_http(method: str, url: str, payload: dict[str, Any] | None) -> dict[str, Any]:
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req: Any, fp: Any, code: int, msg: str, headers: Any, newurl: str) -> None:
+        return None
+
+
+def _default_http(
+    method: str, url: str, payload: dict[str, Any] | None, *, local: bool = False,
+) -> dict[str, Any]:
     data = json.dumps(payload).encode("utf-8") if payload is not None else None
     headers = {"Content-Type": "application/json"} if data is not None else {}
     req = urllib.request.Request(url, data=data, headers=headers, method=method)
-    with urllib.request.urlopen(req, timeout=60) as resp:
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect()).open if local else urllib.request.urlopen
+    with opener(req, timeout=60) as resp:
         return json.loads(resp.read().decode("utf-8"))
 
 
@@ -36,6 +44,7 @@ class OllamaReaderAdapter:
         self.model = model
         self.vision_model = vision_model
         self._http = http_fn or _default_http
+        self._batch_http = http_fn or (lambda method, url, payload: _default_http(method, url, payload, local=True))
 
     def is_available(self) -> bool:
         try:
@@ -43,6 +52,17 @@ class OllamaReaderAdapter:
             return True
         except (OSError, ValueError, urllib.error.URLError):
             return False
+
+    def generate_batch(self, prompt: str) -> str:
+        response = self._batch_http("POST", f"{self.host}/api/generate", {
+            "model": self.model, "prompt": prompt, "stream": False,
+            "format": {
+                "type": "object", "required": ["summary", "quote"], "additionalProperties": False,
+                "properties": {"summary": {"type": "string"}, "quote": {"type": "string"}},
+            },
+            "options": {"temperature": 0, "num_predict": 512},
+        })
+        return str(response.get("response") or "")
 
     def read_document(
         self, title: str, text: str, *, image_bytes: bytes | None = None
