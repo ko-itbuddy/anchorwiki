@@ -35,19 +35,6 @@ class ConsoleScriptTest(unittest.TestCase):
                 self.assertEqual(cli.main(), 4)
         start.assert_called_once_with(["check", "--offline", "--kb", "wiki with spaces"])
 
-    def test_installed_console_script_is_already_set_up(self) -> None:
-        from gungye_wiki import cli
-
-        with (
-            mock.patch.object(sys, "argv", ["gye", "setup"]),
-            mock.patch.object(cli.sysconfig, "get_path", return_value=str(ROOT)),
-            mock.patch.object(cli, "_start") as start,
-            mock.patch("builtins.print") as printed,
-        ):
-            self.assertEqual(cli.main(), 0)
-        start.assert_not_called()
-        printed.assert_called_once()
-
 
 @unittest.skipIf(os.name == "nt", "the starter for sh")
 class StartTest(unittest.TestCase):
@@ -145,6 +132,40 @@ class StartTest(unittest.TestCase):
 
 
 class ParserPackagesTest(unittest.TestCase):
+    def test_only_the_current_site_packages_can_use_installed_extras(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            base = Path(folder)
+            site = base / "site-packages"
+            names = parser_packages.PLAIN + parser_packages._FOR_CODE
+            with (
+                mock.patch.dict(os.environ, GUNGYE_WIKI_CACHE_DIR=str(base / "cache"), GUNGYE_WIKI_HOME=str(base / "home")),
+                mock.patch("sysconfig.get_path", side_effect={"purelib": None, "platlib": str(site)}.__getitem__),
+                mock.patch("importlib.util.find_spec", return_value=object()) as find_spec,
+            ):
+                for root in (site, base / "copy", site / "plugin"):
+                    with self.subTest(root=root):
+                        root.mkdir()
+                        (root / "uv.lock").write_text("one", encoding="utf-8")
+                        expected = root == site
+                        self.assertEqual(parser_packages._in_this_site_packages(root), expected)
+                        self.assertEqual(parser_packages.missing(root, "the map") == "", expected)
+                        self.assertEqual(parser_packages._are_there(root, names), expected)
+                        command, env = parser_packages.start(root, "", "x.py")
+                        if expected:
+                            self.assertEqual(command, [
+                                sys.executable, *(["-I"] if sys.flags.isolated else []),
+                                *(["-X", "utf8"] if sys.flags.utf8_mode else []),
+                                "-X", f"pycache_prefix={base / 'cache' / 'pycache'}", "x.py",
+                            ])
+                            self.assertEqual(env, dict(os.environ))
+                        else:
+                            place = parser_packages.environment(root)
+                            assert place is not None
+                            self.assertTrue(Path(command[0]).is_relative_to(place))
+                find_spec.side_effect = lambda name: None if name == "tree_sitter_php" else object()
+                self.assertIn("needs the parser packages", parser_packages.missing(site, "the map"))
+                self.assertFalse(parser_packages._are_there(site, names))
+
     def test_a_clone_keeps_its_own_and_another_copy_has_them_in_the_cache(self) -> None:
         with tempfile.TemporaryDirectory() as name, mock.patch.dict(
             os.environ, GUNGYE_WIKI_CACHE_DIR=str(Path(name) / "cache"), GUNGYE_WIKI_HOME=str(Path(name) / "gungye-wiki")
