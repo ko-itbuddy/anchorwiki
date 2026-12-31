@@ -35,9 +35,10 @@ class InstallPs1ContractTest(unittest.TestCase):
         self.assertRegex(marker_check, r"try \{\s+\$item = Get-Item -LiteralPath \$Path -Force -ErrorAction Stop")
         self.assertIn("$item.PSIsContainer -or ($item.Attributes -band [System.IO.FileAttributes]::ReparsePoint)", marker_check)
         self.assertIn("[System.IO.File]::Open($Path, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::ReadWrite)", marker_check)
-        self.assertIn("New-Object byte[] 900", marker_check)
-        self.assertIn("[System.Text.Encoding]::UTF8.GetString(", marker_check)
-        self.assertIn("if ($head.Length -gt 300) { $head = $head.Substring(0, 300) }", marker_check)
+        self.assertIn("New-Object byte[] 4096", marker_check)
+        self.assertIn("$stream.Read($buffer, $bytesRead, $buffer.Length - $bytesRead)", marker_check)
+        self.assertIn("[System.Text.Encoding]::UTF8.GetString($buffer, 0, $bytesRead)", marker_check)
+        self.assertNotIn(".Substring(", marker_check)
         self.assertIn("return $head.Contains($Mark)", marker_check)
         self.assertRegex(marker_check, r"finally \{\s+\$stream\.Dispose\(\)")
         self.assertRegex(marker_check, r"catch \{\s+return \$false")
@@ -55,7 +56,13 @@ class InstallPs1ContractTest(unittest.TestCase):
         self.assertIn("$versionRun.ExitCode -ne 0", checks)
         self.assertRegex(checks, r"\(Invoke-Native \{ & \$command --help \}\)\.ExitCode -ne 0\) \{\s+\$failure =")
         rollback = rollback.split("Stop-Install $failure", 1)[0]
-        self.assertRegex(rollback, r"if \(Test-Path -LiteralPath \$before\) \{\s+Remove-Item -LiteralPath \$command -Force -ErrorAction SilentlyContinue\s+Copy-Item -LiteralPath \$before -Destination \$command -Force")
+        self.assertRegex(rollback, r"if \(Test-Path -LiteralPath \$before\) \{\s+\$restore = -not \(Test-Path -LiteralPath \$command\)")
+        self.assertRegex(rollback, r"if \(-not \$restore\) \{\s+try \{")
+        for path in ("before", "command"):
+            self.assertIn(f"Get-FileHash -LiteralPath ${path} -Algorithm SHA256 -ErrorAction Stop", rollback)
+        self.assertIn("$restore = $beforeHash -ne $commandHash", rollback)
+        self.assertRegex(rollback, r"catch \{\s+\$restore = \$false")
+        self.assertRegex(rollback, r"if \(\$restore\) \{\s+Remove-Item -LiteralPath \$command -Force -ErrorAction SilentlyContinue\s+Copy-Item -LiteralPath \$before -Destination \$command -Force")
         self.assertRegex(rollback, r"elseif \(-not \$hadCommand\) \{\s+Remove-Item -LiteralPath \$command -Force -ErrorAction SilentlyContinue")
         self.assertRegex(rollback, r"if \(\(Test-Path -LiteralPath \$legacyBefore\) -and -not \(Test-Path -LiteralPath \$legacy\)\) \{\s+Copy-Item -LiteralPath \$legacyBefore -Destination \$legacy -Force")
 

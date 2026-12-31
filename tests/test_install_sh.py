@@ -155,10 +155,10 @@ class _Case(unittest.TestCase):
 
 
 class TestInstall(_Case):
-    def write_legacy(self, marker: str) -> tuple[Path, bytes]:
+    def write_legacy(self, marker: str, prefix: str = "") -> tuple[Path, bytes]:
         self.gye.parent.mkdir(parents=True, exist_ok=True)
         legacy = self.gye.with_name("anc")
-        content = f"#!/bin/sh\n# {marker}\nexit 0\n".encode()
+        content = f"#!/bin/sh\n{prefix}# {marker}\nexit 0\n".encode()
         legacy.write_bytes(content)
         legacy.chmod(0o755)
         return legacy, content
@@ -204,8 +204,17 @@ class TestInstall(_Case):
         self.assert_execute_only_command(self.gye, original)
 
     def test_failed_help_restores_read_only_managed_shims(self) -> None:
-        legacy, legacy_original = self.write_legacy(LEGACY_SHIM_MARK)
-        original = f"#!/bin/sh\n# {SHIM_MARK}\nexit 0\n".encode()
+        self.assert_failed_help_restores_read_only_managed_shims("")
+
+    def test_failed_help_restores_shims_with_a_hangul_comment(self) -> None:
+        self.assert_failed_help_restores_read_only_managed_shims("# " + "가" * 100 + "\n")
+
+    def test_failed_help_restores_shims_with_an_astral_comment(self) -> None:
+        self.assert_failed_help_restores_read_only_managed_shims("# " + "\U0001f600" * 230 + "\n")
+
+    def assert_failed_help_restores_read_only_managed_shims(self, prefix: str) -> None:
+        legacy, legacy_original = self.write_legacy(LEGACY_SHIM_MARK, prefix)
+        original = f"#!/bin/sh\n{prefix}# {SHIM_MARK}\nexit 0\n".encode()
         self.gye.write_bytes(original)
         for path in (self.gye, legacy):
             path.chmod(0o555)
@@ -219,6 +228,25 @@ class TestInstall(_Case):
         for path, content in ((self.gye, original), (legacy, legacy_original)):
             self.assertEqual(path.read_bytes(), content)
             self.assertEqual(path.stat().st_mode & 0o7777, 0o555)
+        self.assertEqual(subprocess.run([legacy], env=self.env, check=False).returncode, 0)
+
+    def test_failed_setup_keeps_foreign_gye_with_a_late_marker_in_place(self) -> None:
+        self.gye.parent.mkdir(parents=True)
+        original = f"#!/bin/sh\n# {'x' * 350}\n# {SHIM_MARK}\nexit 0\n".encode()
+        self.gye.write_bytes(original)
+        self.gye.chmod(0o555)
+        before = self.gye.stat()
+        self.releases.publish("1.0.0")
+
+        done = self.pipe()
+
+        self.assertEqual(done.returncode, 1, done.stdout)
+        self.assertIn("was not written by this command; left alone", done.stderr)
+        self.assertEqual(self.gye.read_bytes(), original)
+        after = self.gye.stat()
+        self.assertEqual(after.st_mode & 0o7777, 0o555)
+        self.assertEqual(after.st_ino, before.st_ino)
+        self.assertEqual(after.st_ctime_ns, before.st_ctime_ns)
 
     def test_legacy_shim_is_restored_when_setup_or_help_fails(self) -> None:
         for command in ("--help", "setup"):

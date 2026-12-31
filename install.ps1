@@ -56,15 +56,15 @@ function Test-ShimMark([string]$Path, [string]$Mark) {
         }
         $stream = [System.IO.File]::Open($Path, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::ReadWrite)
         try {
-            $buffer = New-Object byte[] 900
-            $length = 0
-            while ($length -lt $buffer.Length) {
-                $read = $stream.Read($buffer, $length, $buffer.Length - $length)
+            # Cover the first 300 UTF-8 code points that setup checks.
+            $buffer = New-Object byte[] 4096
+            $bytesRead = 0
+            while ($bytesRead -lt $buffer.Length) {
+                $read = $stream.Read($buffer, $bytesRead, $buffer.Length - $bytesRead)
                 if ($read -eq 0) { break }
-                $length += $read
+                $bytesRead += $read
             }
-            $head = [System.Text.Encoding]::UTF8.GetString($buffer, 0, $length)
-            if ($head.Length -gt 300) { $head = $head.Substring(0, 300) }
+            $head = [System.Text.Encoding]::UTF8.GetString($buffer, 0, $bytesRead)
             return $head.Contains($Mark)
         } finally {
             $stream.Dispose()
@@ -238,8 +238,20 @@ function Install-GungyeWiki {
         }
         if ($failure) {
             if (Test-Path -LiteralPath $before) {
-                Remove-Item -LiteralPath $command -Force -ErrorAction SilentlyContinue
-                Copy-Item -LiteralPath $before -Destination $command -Force
+                $restore = -not (Test-Path -LiteralPath $command)
+                if (-not $restore) {
+                    try {
+                        $beforeHash = (Get-FileHash -LiteralPath $before -Algorithm SHA256 -ErrorAction Stop).Hash
+                        $commandHash = (Get-FileHash -LiteralPath $command -Algorithm SHA256 -ErrorAction Stop).Hash
+                        $restore = $beforeHash -ne $commandHash
+                    } catch {
+                        $restore = $false
+                    }
+                }
+                if ($restore) {
+                    Remove-Item -LiteralPath $command -Force -ErrorAction SilentlyContinue
+                    Copy-Item -LiteralPath $before -Destination $command -Force
+                }
             } elseif (-not $hadCommand) {
                 Remove-Item -LiteralPath $command -Force -ErrorAction SilentlyContinue
             }

@@ -81,8 +81,9 @@ unpack() {
 }
 
 has_shim_mark() {
+  # Cover the first 300 UTF-8 code points that setup checks.
   [ -f "$1" ] && [ ! -L "$1" ] && [ -r "$1" ] &&
-    dd if="$1" bs=300 count=1 2>/dev/null | tr -d '\000' | grep -Fq "$2"
+    dd if="$1" bs=4096 count=1 2>/dev/null | tr -d '\000' | grep -Fq "$2"
 }
 
 # Puts `gye` into ~/.local/bin. When it does not start from there, what was there before is put back.
@@ -105,7 +106,9 @@ switch() {
     case $says in ("Gungye Wiki $version "*) "$command" --help </dev/null >/dev/null && return ;; esac
   fi
   if [ -f "$work/before" ]; then
-    rm -f "$command" && cp -p "$work/before" "$command"
+    if [ ! -f "$command" ] || ! cmp -s "$work/before" "$command" 2>/dev/null; then
+      rm -f "$command" && cp -p "$work/before" "$command"
+    fi
   elif [ -n "$command_absent" ]; then
     rm -f "$command"
   fi
