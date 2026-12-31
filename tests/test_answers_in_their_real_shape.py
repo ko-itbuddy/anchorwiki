@@ -399,9 +399,9 @@ class TestThroughAServer(Words):
         super().setUp()
         self.routes.clear()
         self.seen.clear()
-        sleep = mock.patch.object(_http.time, "sleep")
-        self.slept = sleep.start()
-        self.addCleanup(sleep.stop)
+        self.slept = mock.Mock()
+        connector_clock = mock.Mock(wraps=_http.time, sleep=self.slept)
+        self.enterContext(mock.patch.object(_http, "time", connector_clock))
 
     def space(self, *further: Answer) -> ConfluenceConnector:
         pages = [{"id": str(n), "title": f"글 {n}", "version": {"number": 1}, "_links": {}} for n in range(3)]
