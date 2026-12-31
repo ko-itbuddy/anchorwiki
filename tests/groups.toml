@@ -11,6 +11,7 @@ files = [
     "test_company_network",
     "test_debug_log",
     "test_doctor",
+    "test_entry_point_paths",
     "test_first_steps",
     "test_gye_speed",
     "test_hook_commands",
