@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import shutil
 import sys
 import tempfile
@@ -31,6 +32,11 @@ from kagkit.application.query_uc import execute_query  # noqa: E402
 from kagkit.domain.alignment import expand, strip_korean_particle, tokenize_question, words_to_tell  # noqa: E402
 from kagkit.domain.logical_form import parse_plan  # noqa: E402
 from kagkit.domain.model import Rows  # noqa: E402
+from kagkit.ports.protocols import EvidenceAdapter, VersionControl  # noqa: E402
+from kagkit.ports.rows import Why  # noqa: E402
+from scripts import query  # noqa: E402
+from scripts._wiring import load_kb_context  # noqa: E402
+from tests.test_which_kb import _Settings, run  # noqa: E402
 
 execute_query = command_scope()(execute_query)  # as every command runs: git is asked once for each file
 
@@ -53,7 +59,7 @@ def _shop_kb_copy(case: unittest.TestCase) -> tuple[Path, SqliteStore, dict]:
     sources = [dict(s, location=str((original / s["location"]).resolve())) for s in rows.table("source")]
     rows.set_table("source", sources)
     codec.write(dump_dir, rows)
-    vcs_map = {"code": git, "doc": NoneVersionControl(), "none": NoneVersionControl()}
+    vcs_map: dict[str, VersionControl] = {"code": git, "doc": NoneVersionControl(), "none": NoneVersionControl()}
     fetched = fetch_sources(fs, codec, clock, vcs_map, kb_dir=str(kb_dir), dump_dir=dump_dir)
     case.assertTrue(fetched.ok, fetched.errors)
     store = SqliteStore(str(kb_dir / "kb.db"))
@@ -225,8 +231,8 @@ class TestQueryAlignment(unittest.TestCase):
         clock = FixedClock(datetime.now(timezone.utc))
         pack_path = ROOT / "packs" / "code-repo"
         pack = loader.load(str(pack_path))
-        vcs_map = {"doc": NoneVersionControl(), "none": NoneVersionControl()}
-        adapters = {"doc": DocEvidenceAdapter()}
+        vcs_map: dict[str, VersionControl] = {"doc": NoneVersionControl(), "none": NoneVersionControl()}
+        adapters: dict[str, EvidenceAdapter] = {"doc": DocEvidenceAdapter()}
 
         with tempfile.TemporaryDirectory() as tmp:
             kb_dir = Path(tmp) / "kb"
@@ -291,6 +297,69 @@ class TestQueryAlignment(unittest.TestCase):
                         qres.citations,
                     )
                     self.assertIn("refund-policy.md", qres.rendered_text)
+
+
+class TestQueryJSONPagination(_Settings):
+    def _kb_with_decisions(self, count: int) -> Path:
+        kb = self.kb("kb")
+        ctx = load_kb_context(str(kb), sources="skip")
+        with ctx.codec.change(str(ctx.dump_dir)) as unit:
+            rows = unit.everything()
+            for index in range(count):
+                rows.upsert("node", {"id": f"decision.refund-{index:03}", "type": "decision",
+                                     "label": f"Refund {index:03}", "summary": "Refund policy",
+                                     "attrs_json": "{}", "origin": "agent", "confidence": "heuristic"})
+            rows.upsert("former_name", {"name": "decision.before-migration", "node": "decision.refund-000"})
+            unit.become(rows, of=unit.mark())
+            self.assertFalse(unit.keep(Why()))
+        return kb
+
+    def test_json_plan_without_page_flags(self) -> None:
+        kb = self._kb_with_decisions(2)
+        plan = self.top / "plan.json"
+        plan.write_text(json.dumps({"question": "refund", "steps": [
+            {"op": "Seed", "args": {"text": "refund", "limit": 8}, "out": "seed"},
+            {"op": "Output", "args": {"vars": ["seed"]}, "out": "out"},
+        ]}), encoding="utf-8")
+        base = ("--kb", str(kb), "--offline", "--json", "--plan", str(plan))
+        packet = json.loads(self.ok(query, *base))
+        self.assertEqual(len(packet["items"]), 2)
+        code, _, err = run(query, *base, "--limit", "1")
+        self.assertEqual(code, 2, err)
+        self.assertIn("work without --plan", err)
+
+    def test_former_id_cursor_in_text_and_json(self) -> None:
+        kb = self._kb_with_decisions(2)
+        base = ("--kb", str(kb), "--offline", "--type", "decision", "--sort", "created", "--limit", "1")
+        for mode in ((), ("--json",)):
+            with self.subTest(mode=mode):
+                code, out, err = run(query, *base, *mode, "--after", "decision.before-migration")
+                self.assertEqual(code, 0, out + err)
+                self.assertIn("is called decision.refund-000 now", err)
+                if mode:
+                    self.assertEqual([item["id"] for item in json.loads(out)["items"]], ["decision.refund-001"])
+                else:
+                    self.assertIn("decision.refund-001", out)
+                    self.assertNotIn("decision.refund-000", out)
+
+    def test_question_reports_truncation_through_last_page(self) -> None:
+        pack = TomlPackLoader().load(str(ROOT / "packs" / "code-repo"))
+        kb = self._kb_with_decisions(pack.max_rows + 1)
+        base = ("--kb", str(kb), "--offline", "--json", "--limit", "3", "refund")
+        packet = json.loads(self.ok(query, *base))
+        self.assertIsNotNone(packet["next_page"])
+        seen: set[str] = set()
+        while True:
+            ids = {item["id"] for item in packet["items"]}
+            self.assertTrue(ids)
+            self.assertTrue(seen.isdisjoint(ids))
+            seen.update(ids)
+            if (cursor := packet["next_page"]) is None:
+                break
+            packet = json.loads(self.ok(query, *base, "--after", cursor))
+        self.assertTrue(packet["truncated"])
+        self.assertEqual(packet["total_count"], len(seen))
+        self.assertLess(len(seen), pack.max_rows + 1)
 
 
 class WordsToTellTest(unittest.TestCase):

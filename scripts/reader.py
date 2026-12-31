@@ -58,13 +58,29 @@ def _make_reader(backend: str, cfg: dict[str, dict[str, str]], model_override: s
     raise ValueError(f"unknown reader backend: {backend!r}")
 
 
+def _check_batch_files(*paths: Path) -> None:
+    if any(path.is_symlink() or (path.exists() and not path.is_file()) for path in paths):
+        raise ValueError("input, checkpoint, queue, and lock must be regular files")
+    if len({path.resolve() for path in paths}) != len(paths):
+        raise ValueError("input, checkpoint, queue, and lock must be separate files")
+    stats = [path.stat() for path in paths if path.exists()]
+    if len({(info.st_dev, info.st_ino) for info in stats}) != len(stats):
+        raise ValueError("input, checkpoint, queue, and lock must be separate files")
+
+
+def _read_batch_file(path: Path) -> str | None:
+    try:
+        return path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return None
+
+
 def _batch(args: argparse.Namespace, cfg: dict[str, dict[str, str]]) -> int:
     try:
         src, checkpoint = args.input, args.checkpoint
         queue = checkpoint.with_name(checkpoint.name + ".escalations.jsonl")
         lock = checkpoint.with_name(checkpoint.name + ".lock")
-        if len({path.resolve() for path in (src, checkpoint, queue, lock)}) != 4 or lock.is_symlink():
-            raise ValueError("input, checkpoint, queue, and lock must be separate files")
+        _check_batch_files(src, checkpoint, queue, lock)
         items = []
         for line in src.read_text(encoding="utf-8").splitlines():
             if not line.strip():
@@ -88,7 +104,15 @@ def _batch(args: argparse.Namespace, cfg: dict[str, dict[str, str]]) -> int:
             reader = OllamaReaderAdapter(host=host, model=model)
         with lock.open("a+b") as handle:
             take_lock(handle)
-            result = run_batch(items, f"{args.backend}:{reader.model}", reader.generate_batch, checkpoint, queue, LocalFS().replace_text)
+            _check_batch_files(src, checkpoint, queue, lock)
+            write = LocalFS().replace_text
+            result = run_batch(
+                items, f"{args.backend}:{reader.model}", reader.generate_batch,
+                read_checkpoint=lambda: _read_batch_file(checkpoint),
+                write_checkpoint=lambda text: write(str(checkpoint), text),
+                read_queue=lambda: _read_batch_file(queue),
+                write_queue=lambda text: write(str(queue), text),
+            )
     except (OSError, RuntimeError, ValueError) as exc:
         print(f"FAIL reader batch {mask_values(str(exc), words=True)}", file=sys.stderr)
         return 1

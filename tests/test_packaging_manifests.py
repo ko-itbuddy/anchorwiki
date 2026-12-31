@@ -9,6 +9,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import tests  # noqa: E402, F401
 from kagkit.domain.packaging_manifests import Asset, manifests
 from scripts import packaging
 

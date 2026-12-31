@@ -273,13 +273,18 @@ def shared_settings_candidates(home_dir: Path | None = None) -> tuple[list[Path]
     return unique_json, unique_toml
 
 
+def _plain_directory(path: Path) -> bool:
+    return not path.is_symlink() and path.is_dir()
+
+
 def find_lsp_dirs(share_root: Path | None = None) -> list[Path]:
     """Find AnchorWiki-installed LSP server directories under `share_root` (excluding `program`)."""
     root = share_dir() if share_root is None else share_root
-    if not root.is_dir() or root.is_symlink():
+    if not _plain_directory(root):
         return []
+
     def dirs(parent: Path) -> list[Path]:
-        return sorted(path for path in parent.iterdir() if not path.is_symlink() and path.is_dir())
+        return sorted(path for path in parent.iterdir() if _plain_directory(path))
 
     def installed(path: Path) -> bool:
         receipt = path / RECEIPT
@@ -294,15 +299,21 @@ def find_lsp_dirs(share_root: Path | None = None) -> list[Path]:
 
 
 def remove_lsp(dry_run: bool, home_dir: Path | None) -> list[UninstallOutcome]:
-    root = share_dir() / "servers"
+    share_root = share_dir()
+    root = share_root / "servers"
     try:
-        targets = find_lsp_dirs()
+        if not _plain_directory(share_root):
+            if share_root.is_symlink() or share_root.exists():
+                return [UninstallOutcome("lsp", str(share_root), "skipped",
+                                         "share root must be a directory without a symbolic link")]
+            return []
+        targets = find_lsp_dirs(share_root)
     except OSError as exc:
         return [UninstallOutcome("lsp", str(root), "failed", str(exc))]
     outcomes = [remove_dir_safely("lsp", path, dry_run=dry_run, home_dir=home_dir) for path in targets]
-    if not dry_run and not root.is_symlink():
+    if not dry_run and _plain_directory(share_root) and _plain_directory(root):
         for parent in [*dict.fromkeys(path.parent for path in targets if path.parent.parent == root), root]:
-            if parent.is_dir() and not parent.is_symlink():
+            if _plain_directory(parent):
                 try:
                     if not any(parent.iterdir()):
                         parent.rmdir()

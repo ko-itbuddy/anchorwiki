@@ -8,6 +8,7 @@ from dataclasses import asdict, dataclass
 from typing import Any
 
 _SHA = re.compile(r"[0-9a-f]{64}")
+UNVERIFIED_REVISION = "0" * 64
 
 
 @dataclass(frozen=True)

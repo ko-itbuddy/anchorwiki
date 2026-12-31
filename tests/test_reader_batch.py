@@ -5,11 +5,14 @@ from __future__ import annotations
 import json
 import tempfile
 import unittest
+from collections.abc import Callable
 from pathlib import Path
 
+import tests  # noqa: E402, F401
 from kagkit.adapters.fs import LocalFS
 from kagkit.application.reader_batch_uc import run_batch
 from kagkit.domain.reader_batch import BatchItem, verify_result
+from scripts.reader import _read_batch_file
 
 
 class ReaderBatchTest(unittest.TestCase):
@@ -31,6 +34,15 @@ class ReaderBatchTest(unittest.TestCase):
             write = LocalFS().replace_text
             prompts: list[str] = []
 
+            def batch(generate: Callable[[str], str]) -> dict[str, object]:
+                return run_batch(
+                    items, "test-model", generate,
+                    read_checkpoint=lambda: _read_batch_file(checkpoint),
+                    write_checkpoint=lambda text: write(str(checkpoint), text),
+                    read_queue=lambda: _read_batch_file(queue),
+                    write_queue=lambda text: write(str(queue), text),
+                )
+
             def interrupted(prompt: str) -> str:
                 prompts.append(prompt)
                 if "One text" in prompt:
@@ -38,7 +50,7 @@ class ReaderBatchTest(unittest.TestCase):
                 raise InterruptedError
 
             with self.assertRaises(InterruptedError):
-                run_batch(items, "test-model", interrupted, checkpoint, queue, write)
+                batch(interrupted)
             self.assertEqual(len(prompts), 2)
             prompts.clear()
 
@@ -47,7 +59,7 @@ class ReaderBatchTest(unittest.TestCase):
                 text = "invented" if "Two text" in prompt else "Three text"
                 return json.dumps({"summary": "Read", "quote": text})
 
-            result = run_batch(items, "test-model", resumed, checkpoint, queue, write)
+            result = batch(resumed)
             self.assertEqual(result, {"escalated": 1, "results": [
                 {"id": "one", "summary": "First", "quote": "One text", "confidence": "heuristic"},
                 {"id": "three", "summary": "Read", "quote": "Three text", "confidence": "heuristic"},
@@ -58,6 +70,6 @@ class ReaderBatchTest(unittest.TestCase):
             self.assertEqual((entry["id"], entry["confidence"]), ("two", "heuristic"))
             queue.unlink()  # a checkpoint reached disk before its queue
             prompts.clear()
-            self.assertEqual(run_batch(items, "test-model", resumed, checkpoint, queue, write), result)
+            self.assertEqual(batch(resumed), result)
             self.assertEqual(prompts, [])
             self.assertEqual(json.loads(queue.read_text(encoding="utf-8")), entry)

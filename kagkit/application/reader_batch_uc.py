@@ -5,11 +5,11 @@ from __future__ import annotations
 import json
 from collections.abc import Callable, Sequence
 from hashlib import sha256
-from pathlib import Path
 
 from kagkit.domain.reader_batch import BatchItem, BatchResult, prompt_for, verify_result
 
-Write = Callable[[str, str], None]
+Read = Callable[[], str | None]
+Write = Callable[[str], None]
 
 
 def _read_one(item: BatchItem, generate: Callable[[str], str]) -> BatchResult | None:
@@ -27,10 +27,10 @@ def _job(items: Sequence[BatchItem], model: str) -> str:
     return sha256(payload.encode()).hexdigest()
 
 
-def _saved(path: Path, job: str, items: Sequence[BatchItem]) -> list[BatchResult | None]:
-    if not path.exists():
+def _saved(text: str | None, job: str, items: Sequence[BatchItem]) -> list[BatchResult | None]:
+    if text is None:
         return []
-    data = json.loads(path.read_text(encoding="utf-8"))
+    data = json.loads(text)
     if not isinstance(data, dict) or data.get("job") != job:
         raise ValueError("checkpoint belongs to a different batch or model")
     saved = data.get("completed")
@@ -48,13 +48,13 @@ def _saved(path: Path, job: str, items: Sequence[BatchItem]) -> list[BatchResult
     return completed
 
 
-def _sync_queue(path: Path, lines: list[str], write: Write) -> None:
+def _sync_queue(lines: list[str], read: Read, write: Write) -> None:
     queue = "".join(lines)
-    previous = path.read_text(encoding="utf-8") if path.exists() else ""
-    if not queue.startswith(previous):
+    previous = read()
+    if previous is not None and not queue.startswith(previous):
         raise ValueError("escalation queue does not belong to this checkpoint")
-    if previous != queue or not path.exists():
-        write(str(path), queue)
+    if previous != queue:
+        write(queue)
 
 
 def _escalation(item: BatchItem) -> str:
@@ -65,23 +65,21 @@ def _escalation(item: BatchItem) -> str:
 
 
 def run_batch(
-    items: Sequence[BatchItem], model: str, generate: Callable[[str], str],
-    checkpoint: Path, queue: Path, write: Write,
+    items: Sequence[BatchItem], model: str, generate: Callable[[str], str], *,
+    read_checkpoint: Read, write_checkpoint: Write, read_queue: Read, write_queue: Write,
 ) -> dict[str, object]:
     """The caller locks the checkpoint. The queue can be recovered from the committed results."""
     if len({item.id for item in items}) != len(items) or any(not item.id.strip() for item in items):
         raise ValueError("batch item IDs must be nonempty and unique")
-    if checkpoint.resolve() == queue.resolve() or checkpoint.is_symlink() or queue.is_symlink():
-        raise ValueError("checkpoint and escalation queue must be separate regular files")
     job = _job(items, model)
-    completed = _saved(checkpoint, job, items)
+    completed = _saved(read_checkpoint(), job, items)
     escalations = [_escalation(item) for item, result in zip(items, completed) if result is None]
-    _sync_queue(queue, escalations, write)
+    _sync_queue(escalations, read_queue, write_queue)
     for item in items[len(completed):]:
         result = _read_one(item, generate)
         completed.append(result)
-        write(str(checkpoint), json.dumps({"job": job, "completed": completed}, ensure_ascii=False) + "\n")
+        write_checkpoint(json.dumps({"job": job, "completed": completed}, ensure_ascii=False) + "\n")
         if result is None:
             escalations.append(_escalation(item))
-            _sync_queue(queue, escalations, write)
+            _sync_queue(escalations, read_queue, write_queue)
     return {"results": [result for result in completed if result is not None], "escalated": len(escalations)}

@@ -159,9 +159,14 @@ def _item_page(found: ViewQuery, page: Page, slice_rows: bool) -> tuple[list[dic
     return [rows[key] for key in shown], len(ids), following
 
 
+def _question_truncated(outcome: QueryOutcome, cap: int, total: int) -> bool:
+    """A capped question page counts the available candidates."""
+    return bool(outcome.left_out or outcome.called_left_out or outcome.edges_left_out or total >= cap)
+
+
 def _print_json(
     ctx: KBContext, view: CheckedView, found: ViewQuery, page: Page, slice_rows: bool, unindexed: tuple[str, ...],
-    adapters: dict[str, EvidenceAdapter], fetched: list[str], mode: str,
+    adapters: dict[str, EvidenceAdapter], fetched: list[str], mode: str, *, question_search: bool,
 ) -> int:
     outcome = found.outcome
     if not outcome.ok:
@@ -204,8 +209,10 @@ def _print_json(
         relations=tuple(found.relations), breaks=tuple(found.breaks), values=tuple(found.values),
         warnings=tuple(dict.fromkeys(warnings)),
     )
-    print(json.dumps(packet.to_dict() | {"items": mask_tree(items), "total_count": total, "next_page": following},
-                     ensure_ascii=False, indent=2))
+    result = packet.to_dict() | {"items": mask_tree(items), "total_count": total, "next_page": following}
+    if question_search:
+        result["truncated"] = _question_truncated(outcome, ctx.pack.max_rows, total)
+    print(json.dumps(result, ensure_ascii=False, indent=2))
     return 0
 
 
@@ -319,7 +326,7 @@ def main(argv: list[str] | None = None) -> int:
         old_after = args.after
         if not as_of_today(args, ctx, view):
             return 2 if args.json else 0
-        if args.json and page and old_after != args.after:
+        if page and old_after != args.after:
             page = replace(page, after=args.after)
         if listing:
             try:
@@ -344,8 +351,10 @@ def main(argv: list[str] | None = None) -> int:
                 return 2
             return _print_wide_query(ctx, said, unindexed)
         requested = page or Page(limit=min(20, ctx.pack.max_rows))
-        local_page = args.json and bool(args.question or plan)
-        search_page = replace(requested, limit=ctx.pack.max_rows, after="") if local_page else requested if args.json else page
+        question_search = args.json and plan is None and bool(args.question)
+        search_page = requested if args.json and plan is None else page
+        if question_search:
+            search_page = replace(requested, limit=ctx.pack.max_rows, after="")
         with step("search"):
             found = query_view(
                 ctx.fs, ctx.codec, ctx.clock, ctx.pack, adapters, view,
@@ -354,7 +363,8 @@ def main(argv: list[str] | None = None) -> int:
                 where=where, page=search_page, grouper=ctx.cfg.grouper, files_on=files_on, values=lambda: asked_values(ctx),
             )
         if args.json:
-            return _print_json(ctx, view, found, requested, local_page, unindexed, adapters, fetched, mode)
+            return _print_json(ctx, view, found, requested, question_search or plan is not None,
+                               unindexed, adapters, fetched, mode, question_search=question_search)
     return _print_view_query(ctx, view, found, unindexed)
 
 

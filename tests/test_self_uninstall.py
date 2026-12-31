@@ -26,6 +26,30 @@ from scripts import self as self_cli  # noqa: E402
 
 
 class TestCleanSharedSettings(unittest.TestCase):
+    def test_remove_lsp_skips_symlink_share_root_in_both_modes(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            target = home / "target"
+            target.mkdir()
+            target.chmod(0o700)
+            servers = target / "servers"
+            servers.mkdir()
+            servers.chmod(0o700)
+            note = target / "keep"
+            note.touch()
+            note.chmod(0o600)
+            root = home / "share"
+            root.symlink_to(target, target_is_directory=True)
+            with mock.patch.object(uninstall, "share_dir", return_value=root):
+                for mode in (True, False):
+                    with self.subTest(dry_run=mode):
+                        outcomes = uninstall.remove_lsp(dry_run=mode, home_dir=home)
+                        self.assertTrue(servers.is_dir())
+                        self.assertTrue(note.is_file())
+                        self.assertTrue(root.is_symlink())
+                        self.assertEqual([outcome.status for outcome in outcomes], ["skipped"])
+                        self.assertIn("symbolic link", outcomes[0].detail)
+
     def test_json_settings_removes_only_anchorwiki_entries(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             settings = Path(tmp) / "settings.json"

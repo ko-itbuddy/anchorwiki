@@ -2,24 +2,36 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable
+from dataclasses import replace
 from hashlib import sha256
 from typing import Any
 
 from kagkit.application.links_uc import link_item_state
 from kagkit.domain.alignment import content_words
-from kagkit.domain.context_handoff import Handoff, Reference, compact
+from kagkit.domain.context_handoff import UNVERIFIED_REVISION, Handoff, Reference, compact
 from kagkit.domain.model import DriftStatus, canonical_json
 from kagkit.domain.peer_items import PeerItem, PeerReading
 
 
-def _revision(item: PeerItem, revisions: Mapping[str, str]) -> str:
-    sources = {str(ev["source"]) for ev in item.evidence}
+RevisionOf = Callable[[PeerReading, str], str | None]
+
+
+def _stamp(item: PeerItem, revisions: dict[str, str]) -> str:
     stamp = canonical_json({
         "anchors": sorted((str(ev["source"]), str(ev["anchor_json"])) for ev in item.evidence),
-        "revisions": {name: revisions[name] for name in sorted(sources & revisions.keys())},
+        "revisions": revisions,
     })
     return sha256(stamp.encode("utf-8")).hexdigest()
+
+
+def _revision(item: PeerItem, reading: PeerReading, revision_of: RevisionOf) -> str:
+    revisions: dict[str, str] = {}
+    for name in sorted({str(ev["source"]) for ev in item.evidence}):
+        if not (revision := revision_of(reading, name)):
+            return UNVERIFIED_REVISION
+        revisions[name] = revision
+    return _stamp(item, revisions)
 
 
 def _key(kb: str, item: str) -> str:
@@ -27,7 +39,7 @@ def _key(kb: str, item: str) -> str:
 
 
 def collect(
-    task: str, readings: Iterable[PeerReading], revisions: Mapping[str, Mapping[str, str]], *,
+    task: str, readings: Iterable[PeerReading], revision_of: RevisionOf, *,
     include: Iterable[str] = (), exclude: Iterable[str] = (), max_bytes: int = 3800,
 ) -> Handoff:
     """Rank relevant item text, keeping explicit selections first."""
@@ -37,10 +49,12 @@ def collect(
     words = set(content_words(task.casefold()))
     candidates: list[tuple[int, int, str, Reference]] = []
     found: set[str] = set()
+    by_kb: dict[str, PeerReading] = {}
     for reading in readings:
         kb = reading.peer.id
         if reading.peer.problem or not kb:
             raise ValueError(reading.peer.problem or "set a stable [kb].id before exporting handoffs")
+        by_kb[kb] = reading
         for item in reading.items.values():
             key = _key(kb, item.id)
             explicit = {key, item.id} & wanted
@@ -51,7 +65,7 @@ def collect(
             body = set(content_words(f"{item.summary} {item.attrs_json}".casefold()))
             rank = 2 * len(words & called) + len(words & body)
             if explicit or rank:
-                ref = Reference(kb, item.id, item.sha256, _revision(item, revisions.get(kb, {})))
+                ref = Reference(kb, item.id, item.sha256, UNVERIFIED_REVISION)
                 candidates.append((0 if explicit else 1, -rank, key, ref))
     if unknown := wanted - found:
         raise ValueError(f"unknown included item: {', '.join(sorted(unknown))}")
@@ -59,11 +73,14 @@ def collect(
     handoff = compact(task, tuple(row[3] for row in ordered), max_bytes)
     if not {row[3] for row in ordered if row[0] == 0}.issubset(handoff.items):
         raise ValueError("the selected items exceed the byte budget")
-    return handoff
+    return replace(handoff, items=tuple(
+        replace(ref, revision=_revision(by_kb[ref.kb].items[ref.item], by_kb[ref.kb], revision_of))
+        for ref in handoff.items
+    ))
 
 
 def inspect(
-    handoff: Handoff, read: Callable[[str], PeerReading], revisions: Mapping[str, Mapping[str, str]],
+    handoff: Handoff, read: Callable[[str], PeerReading], revision_of: RevisionOf,
 ) -> list[dict[str, Any]]:
     readings = {kb: read(kb) for kb in dict.fromkeys(ref.kb for ref in handoff.items)}
     output: list[dict[str, Any]] = []
@@ -72,8 +89,13 @@ def inspect(
         state = link_item_state(reading, ref.item, ref.content)
         status, detail = state.status.value, state.detail
         item = reading.items.get(ref.item) if not reading.peer.problem else None
-        if item and state.status is DriftStatus.SAME and _revision(item, revisions.get(ref.kb, {})) != ref.revision:
-            status, detail = DriftStatus.CHANGED.value, "the source revision stamp changed"
+        if item and state.status is DriftStatus.SAME:
+            revision = _revision(item, reading, revision_of)
+            legacy = bool(item.evidence) and _stamp(item, {}) == ref.revision
+            if UNVERIFIED_REVISION in (revision, ref.revision) or legacy:
+                status, detail = DriftStatus.UNCHECKED.value, "the source revision could not be verified at export or import"
+            elif revision != ref.revision:
+                status, detail = DriftStatus.CHANGED.value, "the source revision stamp changed"
         output.append({"kb": ref.kb, "item": ref.item, "status": status, "detail": detail,
                        **({"type": item.type, "label": item.label, "summary": item.summary} if item else {})})
     return output
