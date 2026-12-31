@@ -764,7 +764,7 @@ def _render_one(lang: str, release_html: str) -> str:
   <div class="section-head"><span class="section-kicker">{html.escape(d["storage_kicker"])}</span><h2>{html.escape(d["storage_h2"])}</h2></div>
   <div class="diagram-card">{_storage_diagram(d)}</div>
   <div class="arch-embed-wrap">
-    <iframe class="arch-frame" src="{arch_embed}" title="Gungye Wiki Architecture" loading="lazy"></iframe>
+    <iframe class="arch-frame" src="{arch_embed}" width="1101" height="558" title="Gungye Wiki Architecture" loading="lazy"></iframe>
     <div class="arch-mobile-cta"><p>{html.escape(d["arch_mobile"][0])}</p><a class="btn btn-teal" href="{arch_html}" target="_blank" rel="noopener noreferrer">{html.escape(d["arch_mobile"][1])}</a></div>
   </div>
 </section>

@@ -107,5 +107,29 @@ class BuildPagesTest(unittest.TestCase):
             self.assertTrue(any(e["url"] == "docs/work-log.html" for e in entries))
 
 
+    def test_architecture_preview_and_brand_header(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="aw-pages-") as made:
+            out = Path(made) / "_site"
+            build_pages.build_site(ROOT, out)
+            diagram_path = "docs/diagrams/kag-architecture.html"
+            for rel in ("index.html", "en/index.html"):
+                with self.subTest(page=rel):
+                    landing = (out / rel).read_text(encoding="utf-8")
+                    frame = re.search(r'<iframe class="arch-frame"[^>]*>', landing)
+                    self.assertIsNotNone(frame)
+                    self.assertIn(f"{diagram_path}?embed=1", frame[0])
+                    self.assertRegex(frame[0], r'width="[1-9][0-9]{3}"')
+                    self.assertRegex(frame[0], r'height="[2-9][0-9]{2}"')
+
+            with self.subTest(page=diagram_path):
+                diagram = (out / diagram_path).read_text(encoding="utf-8")
+                header = re.search(r'<header class="header">.*?</header>', diagram, re.S)
+                self.assertIsNotNone(header)
+                self.assertIn('src="../assets/logo.svg"', header[0])
+                self.assertIn("누가 근거 없이 말하였는가?", header[0])
+                self.assertIn("Who spoke without a source?", header[0])
+                self.assertIn('hreflang="en"', header[0])
+
+
 if __name__ == "__main__":
     unittest.main()
