@@ -15,15 +15,15 @@ from pathlib import Path
 from unittest import mock
 
 import tests  # noqa: F401 - settings of its own
-from kagkit.adapters.moved_mark import put_mark
-from kagkit.adapters.clock import SystemClock
-from kagkit.adapters.codec.sqldump import SqlDumpCodec
-from kagkit.adapters.pack_toml import TomlPackLoader
-from kagkit.adapters.store.first import RowsFirst
-from kagkit.adapters.store.living_codec import LivingCodec
-from kagkit.adapters.vcs import auto_pull
-from kagkit.adapters.vcs.git_env import run_git
-from kagkit.ports.rows import Why
+from gungye_wiki.adapters.moved_mark import put_mark
+from gungye_wiki.adapters.clock import SystemClock
+from gungye_wiki.adapters.codec.sqldump import SqlDumpCodec
+from gungye_wiki.adapters.pack_toml import TomlPackLoader
+from gungye_wiki.adapters.store.first import RowsFirst
+from gungye_wiki.adapters.store.living_codec import LivingCodec
+from gungye_wiki.adapters.vcs import auto_pull
+from gungye_wiki.adapters.vcs.git_env import run_git
+from gungye_wiki.ports.rows import Why
 from scripts import answer, query, update
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -137,8 +137,8 @@ class AutoPullTest(unittest.TestCase):
         self.top = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
         self.cfg = self.top / "cfg"
         self.cache = self.top / "cache"
-        self.enterContext(mock.patch.dict(os.environ, {"KAG_CONFIG_DIR": str(self.cfg), "KAG_CACHE_DIR": str(self.cache)}))
-        self.enterContext(mock.patch("kagkit.adapters.vcs.git_env.is_trusted", return_value=True))
+        self.enterContext(mock.patch.dict(os.environ, {"GUNGYE_WIKI_CONFIG_DIR": str(self.cfg), "GUNGYE_WIKI_CACHE_DIR": str(self.cache)}))
+        self.enterContext(mock.patch("gungye_wiki.adapters.vcs.git_env.is_trusted", return_value=True))
 
     def test_disabled_by_default_and_kb_toml_cannot_enable_it(self) -> None:
         _, local, peer = _setup_wiki_repo(self.top)

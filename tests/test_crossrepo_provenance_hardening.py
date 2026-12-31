@@ -17,24 +17,24 @@ if str(ROOT) not in sys.path:
 
 import tests  # noqa: E402, F401 - settings of its own
 from tests import in_program  # noqa: E402
-from kagkit.adapters.cache.image_cache import DesignImageCache  # noqa: E402
-from kagkit.adapters.clock import FixedClock  # noqa: E402
+from gungye_wiki.adapters.cache.image_cache import DesignImageCache  # noqa: E402
+from gungye_wiki.adapters.clock import FixedClock  # noqa: E402
 from tests.living_codec import WikiCodec  # noqa: E402
-from kagkit.adapters.connectors._http import filter_headers_for_url, safe_get_bytes  # noqa: E402
-from kagkit.adapters.connectors.figma import FigmaConnector  # noqa: E402
-from kagkit.adapters.evidence.code_adapter import CodeEvidenceAdapter  # noqa: E402
-from kagkit.adapters.fs import LocalFS  # noqa: E402
-from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
-from kagkit.adapters.store.findings_store import FindingsStore  # noqa: E402
-from kagkit.adapters.store.sqlite_store import SqliteStore, faults_of  # noqa: E402
-from kagkit.adapters.vcs.git_vcs import GitVersionControl  # noqa: E402
-from kagkit.application.answer_uc import produce_answer  # noqa: E402
-from kagkit.application.build_uc import build_kb  # noqa: E402
-from kagkit.application.extract_uc import extract_sources  # noqa: E402
-from kagkit.application.fetch_uc import fetch_sources  # noqa: E402
-from kagkit.application.gateway import init_kb, record_row  # noqa: E402
-from kagkit.application.sync_uc import needs_fetch, plan_sync_kb, sync_kb  # noqa: E402
-from kagkit.domain.answer_schema import (  # noqa: E402
+from gungye_wiki.adapters.connectors._http import filter_headers_for_url, safe_get_bytes  # noqa: E402
+from gungye_wiki.adapters.connectors.figma import FigmaConnector  # noqa: E402
+from gungye_wiki.adapters.evidence.code_adapter import CodeEvidenceAdapter  # noqa: E402
+from gungye_wiki.adapters.fs import LocalFS  # noqa: E402
+from gungye_wiki.adapters.pack_toml import TomlPackLoader  # noqa: E402
+from gungye_wiki.adapters.store.findings_store import FindingsStore  # noqa: E402
+from gungye_wiki.adapters.store.sqlite_store import SqliteStore, faults_of  # noqa: E402
+from gungye_wiki.adapters.vcs.git_vcs import GitVersionControl  # noqa: E402
+from gungye_wiki.application.answer_uc import produce_answer  # noqa: E402
+from gungye_wiki.application.build_uc import build_kb  # noqa: E402
+from gungye_wiki.application.extract_uc import extract_sources  # noqa: E402
+from gungye_wiki.application.fetch_uc import fetch_sources  # noqa: E402
+from gungye_wiki.application.gateway import init_kb, record_row  # noqa: E402
+from gungye_wiki.application.sync_uc import needs_fetch, plan_sync_kb, sync_kb  # noqa: E402
+from gungye_wiki.domain.answer_schema import (  # noqa: E402
     AnswerPacket,
     CitedFact,
     EvidencePin,
@@ -43,16 +43,16 @@ from kagkit.domain.answer_schema import (  # noqa: E402
     validate_ai_response_against_packet,
     validate_ai_response_markdown,
 )
-from kagkit.domain.design_unit import (  # noqa: E402
+from gungye_wiki.domain.design_unit import (  # noqa: E402
     ensure_structured_unit_body,
     resolve_and_validate_origin_url,
 )
-from kagkit.domain.layer_rules import check_module_imports  # noqa: E402
-from kagkit.domain.logical_form import parse_plan  # noqa: E402
-from kagkit.domain.model import Locator, Source  # noqa: E402
-from kagkit.domain.row_hash import compute_row_sha256, format_row_key  # noqa: E402
-from kagkit.adapters.yaml_text import read_kag_yaml  # noqa: E402
-from kagkit.domain.yaml_config import validate_kag_config  # noqa: E402
+from gungye_wiki.domain.layer_rules import check_module_imports  # noqa: E402
+from gungye_wiki.domain.logical_form import parse_plan  # noqa: E402
+from gungye_wiki.domain.model import Locator, Source  # noqa: E402
+from gungye_wiki.domain.row_hash import compute_row_sha256, format_row_key  # noqa: E402
+from gungye_wiki.adapters.yaml_text import read_kag_yaml  # noqa: E402
+from gungye_wiki.domain.yaml_config import validate_kag_config  # noqa: E402
 from scripts._wiring import make_code_analyzers, make_evidence_adapters, make_vcs_by_kind  # noqa: E402
 
 
@@ -98,8 +98,8 @@ class TestCrossRepoProvenanceHardening(unittest.TestCase):
             subprocess.run(["git", "commit", "-m", "v2"], cwd=str(repo), check=True, capture_output=True)
             src = Source(name="r", kind="code", location=str(repo), main_branch="main")
             ad = CodeEvidenceAdapter(vcs)
-            anc = ad.anchor(src, Locator(kind="code", data={"path": "app.py", "line": 1, "line_end": 2, "commit": sha1}))
-            self.assertEqual(anc.data["commit"], sha1)
+            gye = ad.anchor(src, Locator(kind="code", data={"path": "app.py", "line": 1, "line_end": 2, "commit": sha1}))
+            self.assertEqual(gye.data["commit"], sha1)
 
     def test_cross_repo_collisions_and_review_downgrade(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -346,7 +346,7 @@ class TestCrossRepoProvenanceHardening(unittest.TestCase):
             def __exit__(self, *a: object) -> None:
                 pass
 
-        with patch("kagkit.adapters.connectors._http._OPENER.open", return_value=_FakeResp()):
+        with patch("gungye_wiki.adapters.connectors._http._OPENER.open", return_value=_FakeResp()):
             with self.assertRaisesRegex(ValueError, "max_bytes"):
                 safe_get_bytes("https://api.example.com/a.png", {}, max_bytes=16)
 
@@ -359,10 +359,10 @@ class TestCrossRepoProvenanceHardening(unittest.TestCase):
         errs_map = validate_kag_config({"sync": True})
         self.assertTrue(any("mapping" in e for e in errs_map), errs_map)
 
-        cp = in_program.start("sync", ["config", "--kb", "examples/shop/kb", "--explain"], {"KAG_READER_BACKEND": "ollama"}, cwd=ROOT)
+        cp = in_program.start("sync", ["config", "--kb", "examples/shop/kb", "--explain"], {"GUNGYE_WIKI_READER_BACKEND": "ollama"}, cwd=ROOT)
         self.assertEqual(cp.returncode, 0, cp.stderr)
         explained = json.loads(cp.stdout)
-        self.assertEqual(explained["models.reader_backend"]["source"], "env:KAG_READER_BACKEND")
+        self.assertEqual(explained["models.reader_backend"]["source"], "env:GUNGYE_WIKI_READER_BACKEND")
         self.assertEqual(explained["models.reader_backend"]["value"], "ollama")
 
     def test_security_audit_fails_exit_2_on_git_error(self) -> None:

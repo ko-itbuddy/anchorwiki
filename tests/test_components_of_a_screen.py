@@ -5,10 +5,10 @@ from __future__ import annotations
 import json
 import unittest
 
-from kagkit.adapters.connectors.figma import FigmaConnector
-from kagkit.adapters.figma_connect import FigmaConnectReader
-from kagkit.domain.design_unit import parse_unit_markdown
-from kagkit.domain.model import TOOL_CHECKED
+from gungye_wiki.adapters.connectors.figma import FigmaConnector
+from gungye_wiki.adapters.figma_connect import FigmaConnectReader
+from gungye_wiki.domain.design_unit import parse_unit_markdown
+from gungye_wiki.domain.model import TOOL_CHECKED
 from scripts import add_source, build, check, extract, fetch, ingest, promote, query, record, review
 from tests.test_map_kb import run
 from tests.test_screens_drawn_by_code import FILE, IMPORT, SET, InAWiki, connect, url

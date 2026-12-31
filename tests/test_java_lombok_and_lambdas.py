@@ -5,8 +5,8 @@ import unittest
 
 import tests  # noqa: F401
 
-from kagkit.adapters.call_graph.reader import JavaCallReader
-from kagkit.domain.code_facts import FileFacts
+from gungye_wiki.adapters.call_graph.reader import JavaCallReader
+from gungye_wiki.domain.code_facts import FileFacts
 
 
 SOURCE = """import java.util.List;
@@ -60,7 +60,7 @@ class Store {
 @unittest.skipUnless(importlib.util.find_spec("tree_sitter_java"), "Java parser missing")
 class JavaLombokAndLambdas(unittest.TestCase):
     def read_source(self) -> FileFacts:
-        with self.assertLogs("kagkit.adapters.call_graph.reader", "WARNING") as said:
+        with self.assertLogs("gungye_wiki.adapters.call_graph.reader", "WARNING") as said:
             facts, = JavaCallReader().read("shop", {"Shop.java": SOURCE})
         self.assertEqual(len(said.output), 1)
         self.assertIn("Lombok agent unverified", said.output[0])

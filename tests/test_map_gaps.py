@@ -6,21 +6,21 @@ import unittest
 from unittest.mock import Mock, patch
 
 import tests  # noqa: F401
-from kagkit.adapters.analyzer.python_ast import PythonAstAnalyzer
-from kagkit.adapters.call_graph.reader import JavaCallReader, _Given
-from kagkit.adapters.pack_toml import TomlPackLoader
-from kagkit.adapters.route_map.html_forms import HtmlFormReader
-from kagkit.adapters.route_map.ts_calls import TsCallReader
-from kagkit.application.map_kb_uc import MapPlan, translate
-from kagkit.application.map_uc import RouteMap
-from kagkit.application.check_uc import _sources_indexed
-from kagkit.application.index_uc import SourceStatus
-from kagkit.domain.code_facts import FileFacts, RefFact
-from kagkit.domain.libraries import Library, compare
-from kagkit.domain.extraction import code_candidates
-from kagkit.domain.model import Source
-from kagkit.domain.route_map import Gap, MapConfig, Unread
-from kagkit.ports.lsp import ServerUse
+from gungye_wiki.adapters.analyzer.python_ast import PythonAstAnalyzer
+from gungye_wiki.adapters.call_graph.reader import JavaCallReader, _Given
+from gungye_wiki.adapters.pack_toml import TomlPackLoader
+from gungye_wiki.adapters.route_map.html_forms import HtmlFormReader
+from gungye_wiki.adapters.route_map.ts_calls import TsCallReader
+from gungye_wiki.application.map_kb_uc import MapPlan, translate
+from gungye_wiki.application.map_uc import RouteMap
+from gungye_wiki.application.check_uc import _sources_indexed
+from gungye_wiki.application.index_uc import SourceStatus
+from gungye_wiki.domain.code_facts import FileFacts, RefFact
+from gungye_wiki.domain.libraries import Library, compare
+from gungye_wiki.domain.extraction import code_candidates
+from gungye_wiki.domain.model import Source
+from gungye_wiki.domain.route_map import Gap, MapConfig, Unread
+from gungye_wiki.ports.lsp import ServerUse
 
 
 class SourceGaps(unittest.TestCase):
@@ -71,7 +71,7 @@ class SourceGaps(unittest.TestCase):
     def test_source_totals(self) -> None:
         statuses = [SourceStatus(name, "main", indexed="a", open_gaps={reason: n})
                     for name, reason, n in (("web", "url-dynamic", 2), ("api", "call-unresolved", 3))]
-        with patch("kagkit.application.check_uc.source_status", return_value=statuses):
+        with patch("gungye_wiki.application.check_uc.source_status", return_value=statuses):
             result = _sources_indexed(Mock(), "", Mock(), TomlPackLoader().load("packs/code-repo"), Mock(), {}, {}, {}, False, {}, ())
         self.assertIn("web: url-dynamic=2", result.detail)
         self.assertIn("api: call-unresolved=3", result.detail)

@@ -18,23 +18,23 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from kagkit.adapters.store.sqlite_store import faults_of  # noqa: E402
-from kagkit.adapters.clock import FixedClock  # noqa: E402
+from gungye_wiki.adapters.store.sqlite_store import faults_of  # noqa: E402
+from gungye_wiki.adapters.clock import FixedClock  # noqa: E402
 from tests.living_codec import WikiCodec  # noqa: E402
-from kagkit.adapters.fs import LocalFS  # noqa: E402
-from kagkit.adapters.grouper.child import ChildRun  # noqa: E402
-from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
-from kagkit.application.gateway import apply_gateway_changes, init_kb, record_row  # noqa: E402
-from kagkit.application.group_uc import clear_groups, run_grouping  # noqa: E402
-from kagkit.application.misread import drop_misread  # noqa: E402
-from kagkit.application.removal_uc import delete_rows, restore_rows  # noqa: E402
-from kagkit.application.review_uc import add_review_verdict, count_review_items, promote_row  # noqa: E402
-from kagkit.domain import checks  # noqa: E402
-from kagkit.domain.answer_schema import validate_ai_response_against_packet  # noqa: E402
-from kagkit.domain.grouping import Group, GroupingFailed, UnknownGrouper, grouping_input, look  # noqa: E402
-from kagkit.domain.model import canonical_json, Change  # noqa: E402
-from kagkit.domain.node_id import new_id, place_of, source_of  # noqa: E402
-from kagkit.domain.redaction import Refusal  # noqa: E402
+from gungye_wiki.adapters.fs import LocalFS  # noqa: E402
+from gungye_wiki.adapters.grouper.child import ChildRun  # noqa: E402
+from gungye_wiki.adapters.pack_toml import TomlPackLoader  # noqa: E402
+from gungye_wiki.application.gateway import apply_gateway_changes, init_kb, record_row  # noqa: E402
+from gungye_wiki.application.group_uc import clear_groups, run_grouping  # noqa: E402
+from gungye_wiki.application.misread import drop_misread  # noqa: E402
+from gungye_wiki.application.removal_uc import delete_rows, restore_rows  # noqa: E402
+from gungye_wiki.application.review_uc import add_review_verdict, count_review_items, promote_row  # noqa: E402
+from gungye_wiki.domain import checks  # noqa: E402
+from gungye_wiki.domain.answer_schema import validate_ai_response_against_packet  # noqa: E402
+from gungye_wiki.domain.grouping import Group, GroupingFailed, UnknownGrouper, grouping_input, look  # noqa: E402
+from gungye_wiki.domain.model import canonical_json, Change  # noqa: E402
+from gungye_wiki.domain.node_id import new_id, place_of, source_of  # noqa: E402
+from gungye_wiki.domain.redaction import Refusal  # noqa: E402
 from scripts import answer as answer_cli  # noqa: E402
 from scripts import check as check_cli  # noqa: E402
 from scripts import build as build_cli  # noqa: E402

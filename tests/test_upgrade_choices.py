@@ -19,15 +19,15 @@ for folder in (str(ROOT), str(ROOT / "tests")):
 import tests  # noqa: E402, F401 - settings of its own
 from test_id_migration import _KB, CODE, _Case, commit, git, snapshot  # noqa: E402
 
-from kagkit.adapters.store.sqlite_store import faults_of  # noqa: E402
-from kagkit.adapters.clock import FixedClock  # noqa: E402
-from kagkit.adapters.vcs.git_facts import command_scope  # noqa: E402
-from kagkit.application.check_uc import run_checks  # noqa: E402
-from kagkit.adapters.fs import LocalFS  # noqa: E402
-from kagkit.application.migrate_uc import IdMigration, new_table, migrate_ids, still_held  # noqa: E402
-from kagkit.domain.model import DEFAULT_FORMAT, SIDE_SPECS  # noqa: E402
-from kagkit.domain.row_hash import row_key_for_row  # noqa: E402
-from kagkit.domain.row_time import evidence_by_key, said_by, times_of  # noqa: E402
+from gungye_wiki.adapters.store.sqlite_store import faults_of  # noqa: E402
+from gungye_wiki.adapters.clock import FixedClock  # noqa: E402
+from gungye_wiki.adapters.vcs.git_facts import command_scope  # noqa: E402
+from gungye_wiki.application.check_uc import run_checks  # noqa: E402
+from gungye_wiki.adapters.fs import LocalFS  # noqa: E402
+from gungye_wiki.application.migrate_uc import IdMigration, new_table, migrate_ids, still_held  # noqa: E402
+from gungye_wiki.domain.model import DEFAULT_FORMAT, SIDE_SPECS  # noqa: E402
+from gungye_wiki.domain.row_hash import row_key_for_row  # noqa: E402
+from gungye_wiki.domain.row_time import evidence_by_key, said_by, times_of  # noqa: E402
 from scripts import migrate as migrate_cli  # noqa: E402
 from scripts._wiring import (  # noqa: E402
     make_code_analyzers,

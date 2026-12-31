@@ -18,8 +18,8 @@ for entry in (str(ROOT), str(ROOT / "tests")):
 
 import tests  # noqa: E402, F401 - settings of its own
 from hosted import accept_places  # noqa: E402
-from kagkit.domain.alignment import all_sides  # noqa: E402
-from kagkit.domain.passages import best_first, one_for_each_heading  # noqa: E402
+from gungye_wiki.domain.alignment import all_sides  # noqa: E402
+from gungye_wiki.domain.passages import best_first, one_for_each_heading  # noqa: E402
 from scripts import answer, fetch, ingest, init, query, record  # noqa: E402
 
 NOTES = "# 작업 정리\n\n" + "\n".join(f"## {i}. 단계 {i}\n\n크롤러가 {i}번 가게를 도는 시간을 {i + 40}분에서 {i}분으로 줄였다.\n" for i in range(1, 16))

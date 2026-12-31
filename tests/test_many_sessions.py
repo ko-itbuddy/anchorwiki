@@ -16,13 +16,13 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402, F401 - settings of its own
-from kagkit.adapters import state_lock as lock  # noqa: E402
-from kagkit.adapters.codec import settled, sqldump  # noqa: E402
-from kagkit.adapters.codec.sqldump import files_apart  # noqa: E402
+from gungye_wiki.adapters import state_lock as lock  # noqa: E402
+from gungye_wiki.adapters.codec import settled, sqldump  # noqa: E402
+from gungye_wiki.adapters.codec.sqldump import files_apart  # noqa: E402
 from tests.living_codec import WikiCodec  # noqa: E402
-from kagkit.adapters.state_lock import state_lock  # noqa: E402
-from kagkit.adapters.vcs.state_folder import journal_question, refuse_foreign_state  # noqa: E402
-from kagkit.domain.model import Rows  # noqa: E402
+from gungye_wiki.adapters.state_lock import state_lock  # noqa: E402
+from gungye_wiki.adapters.vcs.state_folder import journal_question, refuse_foreign_state  # noqa: E402
+from gungye_wiki.domain.model import Rows  # noqa: E402
 
 
 
@@ -117,7 +117,7 @@ class TestWhileAnotherSessionWrites(Case):
 
     def test_the_state_folder_changes_while_it_is_looked_through(self) -> None:
         self.stage()
-        with mock.patch("kagkit.adapters.vcs.state_folder.is_inside", side_effect=lambda *_: shutil.rmtree(self.journal, ignore_errors=True) or True):
+        with mock.patch("gungye_wiki.adapters.vcs.state_folder.is_inside", side_effect=lambda *_: shutil.rmtree(self.journal, ignore_errors=True) or True):
             refuse_foreign_state(self.kb)
 
     def test_another_kb_is_read_with_the_row_that_moves_into_place(self) -> None:
@@ -196,7 +196,7 @@ class TestTheLock(Case):
 
     def test_a_reader_finishes_what_a_cut_off_command_left(self) -> None:
         self.stage()
-        with mock.patch("kagkit.adapters.codec.journal.refuse_unknown_journal"):
+        with mock.patch("gungye_wiki.adapters.codec.journal.refuse_unknown_journal"):
             self.assertEqual(set(self.codec.read(str(self.dumps)).by_key("node")), {("n.old",), ("n.new",)})
         self.assertFalse(self.journal.exists())
 

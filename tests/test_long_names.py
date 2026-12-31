@@ -16,10 +16,10 @@ sys.path[:0] = [str(ROOT), str(ROOT / "tests")]
 import tests  # noqa: E402, F401 - settings of its own
 import test_filtered_passages  # noqa: E402
 import test_search_filters as filters_of  # noqa: E402
-from kagkit.adapters.store.sqlite_store import SqliteStore  # noqa: E402
-from kagkit.domain.filters import Where  # noqa: E402
-from kagkit.domain.model import Rows  # noqa: E402
-from kagkit.domain.names import exact_names  # noqa: E402
+from gungye_wiki.adapters.store.sqlite_store import SqliteStore  # noqa: E402
+from gungye_wiki.domain.filters import Where  # noqa: E402
+from gungye_wiki.domain.model import Rows  # noqa: E402
+from gungye_wiki.domain.names import exact_names  # noqa: E402
 
 
 class LongNamesTest(unittest.TestCase):

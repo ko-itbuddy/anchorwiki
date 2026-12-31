@@ -14,12 +14,12 @@ sys.path.insert(0, str(ROOT / "tests"))
 import tests  # noqa: E402, F401 - settings of its own
 from test_fresh_read import CODE_V1, GitKBCase, commit_push, git  # noqa: E402
 
-from kagkit.adapters.vcs import worktree_snapshot  # noqa: E402
-from kagkit.adapters.system.names_here import folds  # noqa: E402
-from kagkit.application.running_uc import beside_rows  # noqa: E402
-from kagkit.domain.model import Source  # noqa: E402
-from kagkit.domain.relations import with_ended  # noqa: E402
-from kagkit.domain.source_state import NOT_THERE  # noqa: E402
+from gungye_wiki.adapters.vcs import worktree_snapshot  # noqa: E402
+from gungye_wiki.adapters.system.names_here import folds  # noqa: E402
+from gungye_wiki.application.running_uc import beside_rows  # noqa: E402
+from gungye_wiki.domain.model import Source  # noqa: E402
+from gungye_wiki.domain.relations import with_ended  # noqa: E402
+from gungye_wiki.domain.source_state import NOT_THERE  # noqa: E402
 
 FRESH = CODE_V1 + "\n\ndef cancel_order(order):\n    return order\n"
 ENDED_ON = "운영 종료 2025-12-01"

@@ -11,9 +11,9 @@ import unittest.mock
 from pathlib import Path
 from typing import Any
 
-from kagkit.adapters.pack_toml import TomlPackLoader
-from kagkit.adapters.peers import read_identity
-from kagkit.application.pack_service import lint_pack_at
+from gungye_wiki.adapters.pack_toml import TomlPackLoader
+from gungye_wiki.adapters.peers import read_identity
+from gungye_wiki.application.pack_service import lint_pack_at
 from scripts import (
     add_source, answer, build, cache, check, connect, ddl, delete, design_unit, extract, fetch, group, import_items, ingest, init, link, log, migrate, move_wiki, own_reader, pack, peers, pick, promote, push_check, query,
     read_documents, record, refresh, restore, review, review_window, split, sync, trust, update, words,
@@ -26,7 +26,7 @@ from tests.living_codec import WikiCodec, of_the_format_before, plant_rows, read
 from tests.test_peers import ID, PeersCase, run
 
 ROOT = Path(__file__).resolve().parents[1]
-SAYS = "needs a newer version of AnchorWiki"
+SAYS = "needs a newer version of Gungye Wiki"
 NODE = {"summary": "", "attrs_json": "{}", "origin": "agent", "confidence": "heuristic"}
 RULE = {**NODE, "id": "rule.a", "type": "policy_rule", "label": "a", "attrs_json": '{"doc_id":"a"}'}
 ROWS: dict[str, dict[str, Any]] = {
@@ -139,7 +139,7 @@ class TestReserved(PeersCase):
                 self.assertEqual(files(kb), before)
 
     def test_newer_link_with_detail_file_is_refused_and_untouched(self) -> None:
-        from kagkit.domain.sqldump6_names import subtype_slug
+        from gungye_wiki.domain.sqldump6_names import subtype_slug
 
         docs = self.tmp / "docs-detail"
         docs.mkdir(parents=True)
@@ -226,7 +226,7 @@ class TestReserved(PeersCase):
         text = (kb / "kb.toml").read_text(encoding="utf-8")
         (kb / "kb.toml").write_text(re.sub(r'pack = "[^"]*"', f'pack = "{folder.as_posix()}"', text), encoding="utf-8")
         before = files(self.tmp)
-        with unittest.mock.patch("kagkit.adapters.vcs.questions._outside", return_value=None):
+        with unittest.mock.patch("gungye_wiki.adapters.vcs.questions._outside", return_value=None):
             for command, *args in self.commands():
                 if command is not trust:
                     with self.subTest(command=command.__name__, args=args):

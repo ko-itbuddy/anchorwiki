@@ -37,7 +37,7 @@ if __name__ == "__main__" and "--plugin" in sys.argv:
 
         for_any_folder(sys.argv[1:])
     except BaseException as exc:  # noqa: BLE001
-        sys.stderr.write(f"AnchorWiki guard did not run: {exc!r}\n")
+        sys.stderr.write(f"Gungye Wiki guard did not run: {exc!r}\n")
     raise SystemExit(0)
 
 try:
@@ -55,13 +55,13 @@ try:
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     import bounds
 
-    # Our own tree goes first: behind other places a folder `kagkit` of a stranger would be taken for ours.
+    # Our own tree goes first: behind other places a folder `gungye_wiki` of a stranger would be taken for ours.
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
     try:
-        from kagkit.domain.key_files import PATTERNS as _SECRET_PATTERNS
+        from gungye_wiki.domain.key_files import PATTERNS as _SECRET_PATTERNS
     except ImportError as exc:
         raise ImportError(
-            f"{Path(__file__).resolve().parents[2] / 'kagkit' / 'domain' / 'key_files.py'} is missing or broken; "
+            f"{Path(__file__).resolve().parents[2] / 'gungye_wiki' / 'domain' / 'key_files.py'} is missing or broken; "
             "a person can put it back in a terminal, for example by installing again"
         ) from exc
     finally:
@@ -122,7 +122,7 @@ def _is_secret_path(path: str) -> str | None:
         return None
     base = _basename(clean)
     if base.lower() == "accepted-comment-lines.txt":
-        return "accepted comment lines are managed by a person using anc trust in a terminal"
+        return "accepted comment lines are managed by a person using gye trust in a terminal"
     if base.lower() == ".env.example":
         return None
     for pat in _SECRET_PATTERNS:
@@ -134,7 +134,7 @@ def _is_secret_path(path: str) -> str | None:
 def _is_protected_write_path(path: str) -> str | None:
     norm = path.replace("\\", "/").strip().strip("'\"")
     if _basename(norm).lower() == "accepted-comment-lines.txt":
-        return "accepted comment lines are managed by a person using anc trust in a terminal"
+        return "accepted comment lines are managed by a person using gye trust in a terminal"
     if "/dumps/" in norm or norm.startswith("dumps/") or norm.endswith("/dumps"):
         return f"direct write to KB dumps is blocked: {norm}"
     if _PROTECTED_WRITE_RE.search(norm):
@@ -315,7 +315,7 @@ def _answers_for_the_user(command: str) -> bool:
             return True
         if any(re.fullmatch(r"(?:-\w*m)?scripts\.trust", p) for p in paths):
             return True  # python -m scripts.trust
-        if any(_basename(p) in ("anc", "anc.py", "anc.cmd") and after == "trust" for p, after in zip(paths, paths[1:])):
+        if any(_basename(p) in ("gye", "gye.py", "gye.cmd") and after == "trust" for p, after in zip(paths, paths[1:])):
             return True
         if any(flag.startswith("-") and flag.endswith("c") and _answers_for_the_user(p) for flag, p in zip(paths, paths[1:])):
             return True  # sh -c '...'
@@ -359,7 +359,7 @@ _FILE_CHANGERS = frozenset({"rm", "mv", "cp", "ln", "chmod", "unlink", "truncate
 _CHANGERS_OF_POWERSHELL = frozenset({"remove-item", "ri", "del", "erase", "rd", "move-item", "move", "mi", "rename-item", "ren", "rni", "copy-item", "copy", "cpi",
                                      "set-content", "sc", "add-content", "ac", "clear-content", "clc", "out-file", "new-item", "ni", "tee-object"})
 _STARTERS = frozenset({"env", "sudo", "doas", "nice", "nohup", "time", "command", "exec", "builtin"})
-_CHECK_FILE_RE = re.compile(r"(?:^|[/\\=])(?:\.git[/\\](?:.*[/\\])?hooks[/\\]pre-push|anchorwiki-pre-push|push-check\.txt)$")
+_CHECK_FILE_RE = re.compile(r"(?:^|[/\\=])(?:\.git[/\\](?:.*[/\\])?hooks[/\\]pre-push|gungye-wiki-pre-push|push-check\.txt)$")
 
 
 def _closing(text: str, start: int) -> int:
@@ -467,7 +467,7 @@ def _started(words: list[str], name: str) -> list[str] | None:
         base = _basename(word)
         if base == f"{name}.py" or re.fullmatch(rf"(?:-\w*m)?scripts\.{name}", word):
             return words[i + 1:]
-        if base in ("anc", "anc.py", "anc.cmd") and words[i + 1:i + 2] == [name]:
+        if base in ("gye", "gye.py", "gye.cmd") and words[i + 1:i + 2] == [name]:
             return words[i + 2:]
     return None
 
@@ -510,8 +510,8 @@ def _behind_a_starter(words: list[str]) -> list[str]:
 
 def _is_settings_folder(path: str) -> bool:
     place = path.strip().strip("'\"").replace("\\", "/").rstrip("/")
-    own = os.environ.get("KAG_CONFIG_DIR") or "~/.config/anchorwiki"
-    return place.endswith("/.config/anchorwiki") or bool(place) and _whole(place) == _whole(own)
+    own = os.environ.get("GUNGYE_WIKI_CONFIG_DIR") or "~/.config/gungye-wiki"
+    return place.endswith("/.config/gungye-wiki") or bool(place) and _whole(place) == _whole(own)
 
 
 def _whole(path: str) -> str:
@@ -522,7 +522,7 @@ def _is_own_list(path: str) -> bool:
     """One of the user's lists, or a star that takes one along. Without a star, a name that is ours counts wherever it lies."""
     folder, _, name = path.strip().strip("'\"").replace("\\", "/").rpartition("/")
     name = name.lower()
-    if name in _OUR_NAMES or name in _LISTS and any("anchorwiki" in part for part in folder.lower().split("/")[-2:]):
+    if name in _OUR_NAMES or name in _LISTS and any("gungye-wiki" in part for part in folder.lower().split("/")[-2:]):
         return True
     return len(name) < 256 and any(fnmatch.fnmatch(one, name) for one in _LISTS) and _is_settings_folder(folder)
 
@@ -767,7 +767,7 @@ def judge_agent_start(tool_name: str, tool_input: dict[str, Any]) -> list[tuple[
 
 
 def _report_path() -> Path:
-    base = os.environ.get("KAG_CACHE_DIR") or str(Path.home() / ".cache" / "kag-harness")
+    base = os.environ.get("GUNGYE_WIKI_CACHE_DIR") or str(Path.home() / ".cache" / "gungye-wiki")
     return Path(base) / "guard-report.jsonl"
 
 

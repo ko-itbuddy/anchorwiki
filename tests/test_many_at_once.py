@@ -18,17 +18,17 @@ for folder in (ROOT, ROOT / "tests"):
         sys.path.insert(0, str(folder))
 
 import tests  # noqa: E402,F401
-from kagkit.adapters.store import living  # noqa: E402
-from kagkit.adapters.store.sqlite_store import SqliteStore  # noqa: E402
-from kagkit.application import gateway  # noqa: E402
-from kagkit.domain.changed_rows import ChangedRows, with_differences  # noqa: E402
-from kagkit.domain.model import TABLE_ORDER, Rows  # noqa: E402
+from gungye_wiki.adapters.store import living  # noqa: E402
+from gungye_wiki.adapters.store.sqlite_store import SqliteStore  # noqa: E402
+from gungye_wiki.application import gateway  # noqa: E402
+from gungye_wiki.domain.changed_rows import ChangedRows, with_differences  # noqa: E402
+from gungye_wiki.domain.model import TABLE_ORDER, Rows  # noqa: E402
 from scripts import split  # noqa: E402
 from test_changed_evidence import WikiCase  # noqa: E402
 from test_peers import run  # noqa: E402
 from test_split import SplitCase, row_of  # noqa: E402
 
-LOAD = os.environ.get("ANCHORWIKI_LOAD_TESTS") == "1"
+LOAD = os.environ.get("GUNGYE_WIKI_LOAD_TESTS") == "1"
 FEW, MANY = (5, 50) if LOAD else (2, 6)
 STORED = 300 if LOAD else 55  # sections and rows that are there before: a change of MANY is a small one, as one of FEW is
 WHOLE = 200 if LOAD else 40  # rows that nothing has around it: who gets so many walked all of a table

@@ -14,7 +14,7 @@ for entry in (str(ROOT), str(ROOT / "tests")):
 
 import tests  # noqa: E402, F401 - settings of its own
 from tests.living_codec import WikiCodec  # noqa: E402
-from kagkit.application.review_help import searched_name  # noqa: E402
+from gungye_wiki.application.review_help import searched_name  # noqa: E402
 from folders import remove_tree  # noqa: E402
 from hosted import HOST  # noqa: E402
 from test_fresh_read import GitKBCase, commit_push, git  # noqa: E402

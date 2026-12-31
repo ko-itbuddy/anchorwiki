@@ -16,7 +16,7 @@ from scripts._python import stop_if_too_old  # noqa: E402
 
 stop_if_too_old("restore", packages=True)  # before an import that such a Python cannot do
 
-from kagkit.application.removal_uc import restore_rows  # noqa: E402
+from gungye_wiki.application.removal_uc import restore_rows  # noqa: E402
 from scripts._wiring import add_kb_option, closes_snapshots, load_kb_context, named_rows  # noqa: E402
 from scripts.delete import tell  # noqa: E402
 

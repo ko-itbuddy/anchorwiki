@@ -18,11 +18,11 @@ if str(ROOT) not in sys.path:
 
 import tests  # noqa: E402, F401 - settings of its own
 from tests.folders import keep_dumps_in_git  # noqa: E402
-from kagkit.adapters.clock import FixedClock  # noqa: E402
-from kagkit.adapters.codec.sqldump import state_in  # noqa: E402
+from gungye_wiki.adapters.clock import FixedClock  # noqa: E402
+from gungye_wiki.adapters.codec.sqldump import state_in  # noqa: E402
 from tests.living_codec import WITH_TEXT, WikiCodec, format_of, said_by_files  # noqa: E402
-from kagkit.domain import model, redaction, row_uids  # noqa: E402
-from kagkit.domain.model import DUMP_FORMATS, TABLE_SPECS, Rows, local_columns  # noqa: E402
+from gungye_wiki.domain import model, redaction, row_uids  # noqa: E402
+from gungye_wiki.domain.model import DUMP_FORMATS, TABLE_SPECS, Rows, local_columns  # noqa: E402
 from scripts._wiring import make_codec  # noqa: E402
 
 
@@ -170,10 +170,10 @@ class TestTablesOfAFormat(unittest.TestCase):
         self.assertEqual(self.content(), before)
         (self.dumps / "memo.sql").write_text(MEMO, encoding="utf-8")
         for read in (lambda c: c.read(str(self.dumps)), lambda c: c.look(str(self.dumps), "node").__enter__()):
-            with self.assertRaisesRegex(ValueError, "unknown dump table file: memo.sql .*update AnchorWiki") as caught:
+            with self.assertRaisesRegex(ValueError, "unknown dump table file: memo.sql .*update Gungye Wiki") as caught:
                 read(WikiCodec(dump_format="sqldump-5"))
             self.assertNotRegex(str(caught.exception), "away|delete|remove")  # its rows are nowhere else
-        with self.assertRaisesRegex(ValueError, "unknown dump table file: memo.sql .*update AnchorWiki"), WikiCodec(dump_format="sqldump-5").change(str(self.dumps)):
+        with self.assertRaisesRegex(ValueError, "unknown dump table file: memo.sql .*update Gungye Wiki"), WikiCodec(dump_format="sqldump-5").change(str(self.dumps)):
             pass
         self.assertEqual(rows_of(self.dumps, "sqldump-new")["memo"], [{"subject": "a", "reason": "b"}])
 
@@ -181,7 +181,7 @@ class TestTablesOfAFormat(unittest.TestCase):
         newest = self.dumps.parent / "newest" / "dumps"
         WikiCodec().write(str(newest), self.rows)
         (newest / "memo.sql").write_text(MEMO, encoding="utf-8")
-        with self.assertRaisesRegex(ValueError, "unknown dump table file: memo.sql .*update AnchorWiki"):
+        with self.assertRaisesRegex(ValueError, "unknown dump table file: memo.sql .*update Gungye Wiki"):
             WikiCodec().read(str(newest))
 
     def test_an_interrupted_write_is_finished_by_its_own_format_only(self) -> None:

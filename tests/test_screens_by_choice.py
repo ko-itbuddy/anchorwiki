@@ -8,16 +8,16 @@ import unittest
 from pathlib import Path
 
 from tests.living_codec import WikiCodec
-from kagkit.adapters.store.sqlite_store import faults_of
-from kagkit.application.draws_uc import _Writer
-from kagkit.application.gateway import apply_gateway_changes, record_none
-from kagkit.application.review_uc import gap_fillers
-from kagkit.application.screen_gaps_uc import open_screens, prepare_no_screen, prepare_screen_fill, settled_answers
-from kagkit.domain.model import TOOL_CHECKED, Change, Rows
-from kagkit.domain.node_id import new_id
-from kagkit.domain.row_hash import row_key_for_row
-from kagkit.domain.screen_facts import drawn_pairs, screen_facts
-from kagkit.ports.rows import Why
+from gungye_wiki.adapters.store.sqlite_store import faults_of
+from gungye_wiki.application.draws_uc import _Writer
+from gungye_wiki.application.gateway import apply_gateway_changes, record_none
+from gungye_wiki.application.review_uc import gap_fillers
+from gungye_wiki.application.screen_gaps_uc import open_screens, prepare_no_screen, prepare_screen_fill, settled_answers
+from gungye_wiki.domain.model import TOOL_CHECKED, Change, Rows
+from gungye_wiki.domain.node_id import new_id
+from gungye_wiki.domain.row_hash import row_key_for_row
+from gungye_wiki.domain.screen_facts import drawn_pairs, screen_facts
+from gungye_wiki.ports.rows import Why
 from scripts import review
 from tests.invented_screens import Invented
 from tests.test_route_map import NEEDS_PARSERS

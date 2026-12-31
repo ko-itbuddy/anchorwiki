@@ -17,9 +17,9 @@ import tests  # noqa: E402, F401 - settings of its own
 from tests import sourced  # noqa: E402
 
 from tests.living_codec import WikiCodec  # noqa: E402
-from kagkit.adapters.table_access.mongoose_names import collection_of  # noqa: E402
-from kagkit.domain.db_schema import TableName  # noqa: E402
-from kagkit.domain.table_access import (  # noqa: E402
+from gungye_wiki.adapters.table_access.mongoose_names import collection_of  # noqa: E402
+from gungye_wiki.domain.db_schema import TableName  # noqa: E402
+from gungye_wiki.domain.table_access import (  # noqa: E402
     MONGO_BASE,
     Access,
     NamedAt,
@@ -42,7 +42,7 @@ ORDER = LOAD + 'export const Order = model("Order", new Schema({ status: String 
 
 class Reads(unittest.TestCase):
     def links(self, files: dict[str, str], at: str | None = "f") -> set[str]:
-        from kagkit.adapters.table_access.mongoose import MongooseReader
+        from gungye_wiki.adapters.table_access.mongoose import MongooseReader
 
         self.found = found = MongooseReader().read(files)
         self.assertEqual(found.unread, {})
@@ -421,7 +421,7 @@ class TestTheOldForm(Reads):
         self.assertEqual(self.gaps, ["mongoose is loaded with require: the file is not read"])
 
     def test_counts_as_a_place_when_nothing_was_read(self) -> None:
-        from kagkit.adapters.table_access.mongoose import MongooseReader
+        from gungye_wiki.adapters.table_access.mongoose import MongooseReader
 
         self.assertEqual((self.links({"old.js": self.OLD}, None), self.gaps), (set(), []))
         self.assertEqual(MongooseReader().count_sites({"old.js": self.OLD, "a.js": "x.find(1); x.deleteMany();"}), 1)

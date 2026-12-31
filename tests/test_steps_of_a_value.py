@@ -8,12 +8,12 @@ from types import SimpleNamespace
 from typing import Any
 
 import tests  # noqa: F401  (settings of the test run)
-from kagkit.application.value_uc import steps_of_value
-from kagkit.domain.answer_schema import grade_badge
-from kagkit.domain.reach import BEHIND, LIMIT, LIMIT_HIT, NEVER_READ, NOT_ASKED, OPEN_PLACE, READ_FAILED, UNTIED
-from kagkit.domain.value_steps import AFTER, BEFORE, CHANGED, ENTERS, FIELD_ENDS, LEAVES, NOT_FOLLOWED, UNDECIDED, ValueTable
-from kagkit.domain.value_steps_text import WORDS, lines_of_value, value_as_dict
-from kagkit.domain.value_use import DIFFERS, FAILS, FIELD_LEFT_OUT, IF_EMPTY, PASSED_ON, REFUSED, ROW_LEFT_OUT, UNCONFIRMED
+from gungye_wiki.application.value_uc import steps_of_value
+from gungye_wiki.domain.answer_schema import grade_badge
+from gungye_wiki.domain.reach import BEHIND, LIMIT, LIMIT_HIT, NEVER_READ, NOT_ASKED, OPEN_PLACE, READ_FAILED, UNTIED
+from gungye_wiki.domain.value_steps import AFTER, BEFORE, CHANGED, ENTERS, FIELD_ENDS, LEAVES, NOT_FOLLOWED, UNDECIDED, ValueTable
+from gungye_wiki.domain.value_steps_text import WORDS, lines_of_value, value_as_dict
+from gungye_wiki.domain.value_use import DIFFERS, FAILS, FIELD_LEFT_OUT, IF_EMPTY, PASSED_ON, REFUSED, ROW_LEFT_OUT, UNCONFIRMED
 from tests.test_how_far_it_looked import Git, Wiki
 from tests.test_look_before_a_change import PACK, Known
 

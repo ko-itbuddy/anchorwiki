@@ -1,4 +1,4 @@
-"""Pre/Post tool activity tracker for AnchorWiki commands and `kb-*` subagents.
+"""Pre/Post tool activity tracker for Gungye Wiki commands and `kb-*` subagents.
 
 Standalone Python >= 3.8 module: zero `re`, zero network, zero subprocesses, fail-open exit 0.
 Never stores raw shell commands, questions, or agent prompts; only verb, short KB label, and timing.
@@ -69,8 +69,8 @@ _MAX_MATCH_AGE_S = 10.0
 
 
 def _cache_root() -> Path:
-    base = os.environ.get("KAG_CACHE_DIR")
-    return (Path(base) if base else Path.home() / ".cache" / "kag-harness") / "activity"
+    base = os.environ.get("GUNGYE_WIKI_CACHE_DIR")
+    return (Path(base) if base else Path.home() / ".cache" / "gungye-wiki") / "activity"
 
 
 def _safe_id(raw: Any) -> str:
@@ -113,7 +113,7 @@ def _format_elapsed(ms: int) -> str:
 def _format_line(verb: str, kb: str, *, elapsed_ms: int | None, ok: bool) -> str:
     label = _ACTION_LABELS.get(verb.lower(), "작업 실행")
     detail = " ".join(part for part in (verb.strip(), _short_kb(kb)) if part)
-    head = f"AnchorWiki · {label}"
+    head = f"Gungye Wiki · {label}"
     if detail:
         head = f"{head} ({detail})"
     status = "완료" if ok else "실패"
@@ -167,12 +167,12 @@ def _extract_kb(tokens: Sequence[str]) -> str:
     return ""
 
 
-def _is_anchorwiki_script(norm: str, cwd: str) -> bool:
+def _is_gungye_wiki_script(norm: str, cwd: str) -> bool:
     low = norm.lower()
-    if "anchorwiki" in low or "kag-harness" in low:
+    if "gungye-wiki" in low or "gungye-wiki" in low:
         return True
     base = Path(cwd) if cwd else Path.cwd()
-    return any((place / "kagkit" / "__init__.py").is_file() for place in (base, *base.parents))
+    return any((place / "gungye_wiki" / "__init__.py").is_file() for place in (base, *base.parents))
 
 
 def _detect_shell_verb(command: str, cwd: str = "") -> tuple[str, str] | None:
@@ -181,18 +181,18 @@ def _detect_shell_verb(command: str, cwd: str = "") -> tuple[str, str] | None:
     for idx, tok in enumerate(tokens):
         norm = tok.strip().strip("'\"").replace("\\", "/")
         base = _basename(norm)
-        if base in ("anc", "anc.cmd", "anc.py"):
+        if base in ("gye", "gye.cmd", "gye.py"):
             after = tokens[idx + 1].strip("'\"").lower() if idx + 1 < len(tokens) else ""
             if after in _SHELL_VERBS:
                 return after, kb
             continue
         if base.endswith(".py") and ("/scripts/" in norm or norm.startswith("scripts/")):
             stem = base[:-3]
-            if stem in _SHELL_VERBS and _is_anchorwiki_script(norm, cwd):
+            if stem in _SHELL_VERBS and _is_gungye_wiki_script(norm, cwd):
                 return stem, kb
         if norm.startswith("scripts.") and len(norm) > 8:
             stem = norm[8:].lower()
-            if stem in _SHELL_VERBS and _is_anchorwiki_script(norm, cwd):
+            if stem in _SHELL_VERBS and _is_gungye_wiki_script(norm, cwd):
                 return stem, kb
     return None
 
@@ -265,7 +265,7 @@ def _maintainer_skills(folder: str, agent: str) -> Path | None:
 
 
 def _maintainer_reminder(agent: str, data: Mapping[str, Any]) -> str:
-    """Short post-command reminder for commits, merges, PRs, issues, and release checks inside an AnchorWiki clone."""
+    """Short post-command reminder for commits, merges, PRs, issues, and release checks inside an Gungye Wiki clone."""
     name, inp, _ = _unpack_call(agent, data)
     if name not in _SHELL_TOOLS:
         return ""
@@ -282,22 +282,22 @@ def _maintainer_reminder(agent: str, data: Mapping[str, Any]) -> str:
         nxt = lowered[idx + 1] if idx + 1 < len(lowered) else ""
         if base == "git" and nxt in ("commit", "merge") and (skills / "who-does-what/SKILL.md").is_file():
             return (
-                "AnchorWiki (clone): check hexagonal imports, dead code, `scripts/project.py --check`, "
+                "Gungye Wiki (clone): check hexagonal imports, dead code, `scripts/project.py --check`, "
                 "and linked GitHub issues / Project #7 (`who-does-what`)."
             )
         if base == "gh" and nxt in ("pr", "issue") and (skills / "who-does-what/SKILL.md").is_file():
             return (
-                "AnchorWiki (clone): keep Project #7 (`AnchorWiki 현황판`) status and milestone aligned (`who-does-what`)."
+                "Gungye Wiki (clone): keep Project #7 (`Gungye Wiki 현황판`) status and milestone aligned (`who-does-what`)."
             )
         if base == "check_release.py" and all((skills / name / "SKILL.md").is_file() for name in ("release", "publish")):
             return (
-                "AnchorWiki (clone): verify all `release`/`publish` gate records before tagging or publishing."
+                "Gungye Wiki (clone): verify all `release`/`publish` gate records before tagging or publishing."
             )
     return ""
 
 
 def note_start(agent: str, data: Mapping[str, Any]) -> None:
-    """Record the start of an AnchorWiki command or `kb-*` subagent (called fail-open by guards)."""
+    """Record the start of an Gungye Wiki command or `kb-*` subagent (called fail-open by guards)."""
     action = _detect_action(agent, data)
     if action is None:
         return
@@ -328,7 +328,7 @@ def _push_agy_line(conversation_id: str, line: str) -> None:
 
 
 def pop_agy_lines(conversation_id: str) -> list[str]:
-    """Atomically drain queued AnchorWiki activity lines for an `agy` conversation."""
+    """Atomically drain queued Gungye Wiki activity lines for an `agy` conversation."""
     cid = _safe_id(conversation_id)
     if not cid:
         return []
@@ -404,7 +404,7 @@ def _resolve_completion(agent: str, data: Mapping[str, Any]) -> tuple[str, str, 
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Emit AnchorWiki PostToolUse activity and elapsed time.")
+    parser = argparse.ArgumentParser(description="Emit Gungye Wiki PostToolUse activity and elapsed time.")
     parser.add_argument("--agent", choices=list(EVENTS), default="claude")
     parser.add_argument("--plugin", action="store_true", help="started by the plugin, for a session in any folder")
     parser.add_argument("--folder", default="", help="where that session is, when the message does not say it")

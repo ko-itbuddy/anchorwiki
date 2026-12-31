@@ -10,7 +10,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from kagkit.adapters.vcs.git_env import git_env
+from gungye_wiki.adapters.vcs.git_env import git_env
 from scripts import eval as eval_script
 from scripts import update
 from tests.test_peers import run
@@ -72,7 +72,7 @@ class ExampleFloorsTest(unittest.TestCase):
         top = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
         self.enterContext(mock.patch.dict(os.environ, {
             **git_env(),
-            "KAG_CONFIG_DIR": str(top / "config"), "KAG_CACHE_DIR": str(top / "cache"),
+            "GUNGYE_WIKI_CONFIG_DIR": str(top / "config"), "GUNGYE_WIKI_CACHE_DIR": str(top / "cache"),
             "GIT_CONFIG_GLOBAL": str(top / "gitconfig"), "GIT_CONFIG_NOSYSTEM": "1",
         }, clear=True))
         copy = top / example

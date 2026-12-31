@@ -20,14 +20,14 @@ from typing import cast
 from unittest import mock
 
 import tests  # noqa: F401
-from kagkit.adapters.chooser import jev
-from kagkit.adapters.fs import LocalFS
-from kagkit.adapters.store.sqlite_store import faults_of
-from kagkit.application.keywords_uc import ask_outside, join_sure, open_questions
-from kagkit.domain.keyword_choice import Answer, Question
-from kagkit.domain.model import Rows
-from kagkit.domain.personal_data import Settings
-from kagkit.domain.row_hash import row_key_for_row
+from gungye_wiki.adapters.chooser import jev
+from gungye_wiki.adapters.fs import LocalFS
+from gungye_wiki.adapters.store.sqlite_store import faults_of
+from gungye_wiki.application.keywords_uc import ask_outside, join_sure, open_questions
+from gungye_wiki.domain.keyword_choice import Answer, Question
+from gungye_wiki.domain.model import Rows
+from gungye_wiki.domain.personal_data import Settings
+from gungye_wiki.domain.row_hash import row_key_for_row
 from scripts import words as words_script
 from scripts._wiring import KBContext
 from tests.test_keyword_choice import LIMITS, PACK, _Held, _rows, _shop
@@ -69,7 +69,7 @@ class ProgramTest(unittest.TestCase):
         rows = _rows(self.FILES, {"refund": ["chargebacks"]})
         rows.set_table("term", [*rows.table("term"), {
             "term": "chargeback", "concept": "refund", "origin": "agent", "evidence": "", "confidence": "heuristic"}])
-        with mock.patch("kagkit.application.keywords_uc.refuted_rows", return_value={
+        with mock.patch("gungye_wiki.application.keywords_uc.refuted_rows", return_value={
                 key for key in _keys(rows) if "chargeback" in key and "chargebacks" not in key}):
             held = _Held(rows)
             self.assertEqual((join_sure(held.codec, "", PACK, faults_of, limits=LIMITS).joined, held.writes), (0, 0))
@@ -241,7 +241,7 @@ class CommandTest(unittest.TestCase):
         self.settings = Path(folder.name) / "settings"
         self.settings.mkdir(mode=0o700)
         env = {k: v for k, v in os.environ.items() if k != jev.KEY_NAME}
-        patch = mock.patch.dict(os.environ, {**env, "KAG_CONFIG_DIR": str(self.settings)}, clear=True)
+        patch = mock.patch.dict(os.environ, {**env, "GUNGYE_WIKI_CONFIG_DIR": str(self.settings)}, clear=True)
         patch.start()
         self.addCleanup(patch.stop)
 

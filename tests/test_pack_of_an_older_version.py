@@ -15,9 +15,9 @@ for folder in (ROOT, ROOT / "tests"):
         sys.path.insert(0, str(folder))
 
 import tests  # noqa: E402, F401 - settings of its own
-from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
-from kagkit.domain.pack_lines import lines_to_take_over  # noqa: E402
-from kagkit.domain.pack_schema import lint_pack  # noqa: E402
+from gungye_wiki.adapters.pack_toml import TomlPackLoader  # noqa: E402
+from gungye_wiki.domain.pack_lines import lines_to_take_over  # noqa: E402
+from gungye_wiki.domain.pack_schema import lint_pack  # noqa: E402
 from old_form import commit  # noqa: E402
 from scripts import add_source, check, extract, fetch, init  # noqa: E402
 from test_map_kb import run  # noqa: E402

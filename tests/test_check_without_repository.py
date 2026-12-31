@@ -24,7 +24,7 @@ class NoRepositoryTest(unittest.TestCase):
     def test_the_source_is_named_once_for_a_check_and_the_other_checks_run(self) -> None:
         top = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
         self.enterContext(mock.patch.dict(
-            os.environ, KAG_CONFIG_DIR=str(top / "c"), KAG_CACHE_DIR=str(top / "k"), GIT_CEILING_DIRECTORIES=str(top)))
+            os.environ, GUNGYE_WIKI_CONFIG_DIR=str(top / "c"), GUNGYE_WIKI_CACHE_DIR=str(top / "k"), GIT_CEILING_DIRECTORIES=str(top)))
         shutil.copytree(ROOT / "examples" / "shop", top / "shop", ignore=shutil.ignore_patterns("kb.db*", ".state"))
         kb = str(top / "shop" / "kb")
         code, said = run(build, "--kb", kb)[:2]

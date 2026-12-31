@@ -7,12 +7,12 @@ import unittest
 from dataclasses import replace
 from unittest.mock import Mock
 
-from kagkit.application.linked_uc import linked_evidence
-from kagkit.domain.alignment import content_words
-from kagkit.domain.disclosure import PEER_KIND, Peer
-from kagkit.domain.korean_stem import negated_terms, search_text
-from kagkit.domain.links import Link
-from kagkit.domain.peer_items import PeerItem, PeerReading
+from gungye_wiki.application.linked_uc import linked_evidence
+from gungye_wiki.domain.alignment import content_words
+from gungye_wiki.domain.disclosure import PEER_KIND, Peer
+from gungye_wiki.domain.korean_stem import negated_terms, search_text
+from gungye_wiki.domain.links import Link
+from gungye_wiki.domain.peer_items import PeerItem, PeerReading
 from tests.test_fresh_read import GitKBCase
 
 
@@ -106,7 +106,7 @@ class CrossWikiTest(unittest.TestCase):
             with self.subTest(problem=problem, expected=expected):
                 reader.read.return_value = replace(reading, peer=replace(peer, listed=listed),
                                                    items={item.id: replacement} if replacement else {})
-                with unittest.mock.patch("kagkit.application.links_uc.originals_problem", return_value=problem):
+                with unittest.mock.patch("gungye_wiki.application.links_uc.originals_problem", return_value=problem):
                     shown, more = linked_evidence([], [link], ["local"], reader, opened, {link.row_key})
                 self.assertEqual(more, 0)
                 evidence = shown[0].get("evidence", [])

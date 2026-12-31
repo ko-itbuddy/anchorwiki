@@ -10,8 +10,8 @@ from typing import Any
 from unittest import mock
 
 import tests  # noqa: F401 - settings of its own
-from kagkit.adapters.lsp.pool import LocalServers, ServerSession, _ask_the_known
-from kagkit.ports.lsp import FieldUse, Place, ServerFailed
+from gungye_wiki.adapters.lsp.pool import LocalServers, ServerSession, _ask_the_known
+from gungye_wiki.ports.lsp import FieldUse, Place, ServerFailed
 from tests.test_lsp import NEEDS_JAVA, NEEDS_TS, _ready
 
 ORDER = "export interface Order { id: number; receiverName: string; weight: number }\n"
@@ -201,10 +201,10 @@ class TestSilence(unittest.TestCase):
 
     def test_it_waits_until_the_server_names_a_use_in_a_file_that_is_not_open(self) -> None:
         """Before that the Python server leaves out uses and does not say so."""
-        session, use = self.session("python"), Place("anchorwiki-canary/b.py", 1, 0, 6)
-        unopened = replace(use, file="anchorwiki-canary/c.py")
+        session, use = self.session("python"), Place("gungye-wiki-canary/b.py", 1, 0, 6)
+        unopened = replace(use, file="gungye-wiki-canary/c.py")
         answers = [[use], [use], [use, unopened]]
-        with mock.patch.object(ServerSession, "definition", return_value=[Place("anchorwiki-canary/anchorwiki_canary_a.py", 0, 4, 10)]), \
+        with mock.patch.object(ServerSession, "definition", return_value=[Place("gungye-wiki-canary/gungye_wiki_canary_a.py", 0, 4, 10)]), \
                 mock.patch.object(ServerSession, "references", side_effect=answers) as asked:
             session.client.watch.return_value = mock.MagicMock(**{"pause.return_value": 0})
             _ask_the_known(session)
@@ -214,7 +214,7 @@ class TestSilence(unittest.TestCase):
         servers = LocalServers()
         self.addCleanup(servers.close)
         found = [mock.Mock(), {}]
-        with mock.patch.multiple("kagkit.adapters.lsp.pool", find=mock.DEFAULT, _ask_the_known=mock.DEFAULT) as tools, \
+        with mock.patch.multiple("gungye_wiki.adapters.lsp.pool", find=mock.DEFAULT, _ask_the_known=mock.DEFAULT) as tools, \
                 mock.patch.object(servers, "_start", return_value=found) as begun, \
                 mock.patch.object(servers, "_remember", return_value=False), mock.patch.object(servers, "_leave_out", return_value=False):
             tools["find"].return_value.version = "1"
@@ -227,7 +227,7 @@ class TestSilence(unittest.TestCase):
     def test_a_user_who_stops_the_wait_leaves_no_copy_of_the_source(self) -> None:
         servers, client = LocalServers(), mock.Mock()
         folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        with mock.patch.multiple("kagkit.adapters.lsp.pool", find=mock.DEFAULT, _ask_the_known=mock.Mock(side_effect=KeyboardInterrupt)), \
+        with mock.patch.multiple("gungye_wiki.adapters.lsp.pool", find=mock.DEFAULT, _ask_the_known=mock.Mock(side_effect=KeyboardInterrupt)), \
                 mock.patch.object(servers, "_start", return_value=[client, {}]), mock.patch.object(servers, "_remember", return_value=False), \
                 mock.patch.object(tempfile, "tempdir", str(folder)), self.assertRaises(KeyboardInterrupt):
             servers.open("s", "python", {"a.py": "x = 1\n"}, values=True)

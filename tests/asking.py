@@ -4,9 +4,9 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
-from kagkit.domain.decision import Standing, refuted_directly, standing
-from kagkit.domain.pack_schema import Pack
-from kagkit.ports.protocols import KnowledgeStore
+from gungye_wiki.domain.decision import Standing, refuted_directly, standing
+from gungye_wiki.domain.pack_schema import Pack
+from gungye_wiki.ports.protocols import KnowledgeStore
 
 
 def decisions_in(store: KnowledgeStore, pack: Pack) -> Mapping[str, Standing]:

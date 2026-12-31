@@ -7,14 +7,14 @@ from dataclasses import replace
 from pathlib import Path
 
 import tests  # noqa: F401  (settings of the test run)
-from kagkit.adapters.pack_toml import TomlPackLoader
-from kagkit.application.relations_uc import _named_by_title, _that_it_can_have, _without_empty_guesses, words_of_pack
-from kagkit.domain.found_rows import QueryOutcome
-from kagkit.domain.pack_merge import merge_packs
-from kagkit.domain.pack_read import _rel
-from kagkit.domain.pack_schema import lint_pack
-from kagkit.domain.relation_catalogue import with_meanings
-from kagkit.domain.relations import IN, OUT, asked_for, grouped
+from gungye_wiki.adapters.pack_toml import TomlPackLoader
+from gungye_wiki.application.relations_uc import _named_by_title, _that_it_can_have, _without_empty_guesses, words_of_pack
+from gungye_wiki.domain.found_rows import QueryOutcome
+from gungye_wiki.domain.pack_merge import merge_packs
+from gungye_wiki.domain.pack_read import _rel
+from gungye_wiki.domain.pack_schema import lint_pack
+from gungye_wiki.domain.relation_catalogue import with_meanings
+from gungye_wiki.domain.relations import IN, OUT, asked_for, grouped
 
 PACKS = Path(__file__).resolve().parents[1] / "packs"
 LOADER = TomlPackLoader()

@@ -26,13 +26,13 @@ from scripts._python import stop_if_too_old  # noqa: E402
 
 stop_if_too_old("read_documents", packages=True)  # before an import that such a Python cannot do
 
-from kagkit.application.document_items_uc import remember_read, what_waits  # noqa: E402
-from kagkit.application.part_files_uc import remove_old_parts, remove_parts, write_parts  # noqa: E402
-from kagkit.domain.document_items import Answers, Document, Piece, documents_in, in_parts, known_items, part_text, take_answers  # noqa: E402
-from kagkit.domain.model import Rows  # noqa: E402
-from kagkit.domain.redaction import mask_output, mask_values  # noqa: E402
-from kagkit.domain.shell_words import in_powershell, quoted  # noqa: E402
-from kagkit.domain.told import one_line  # noqa: E402
+from gungye_wiki.application.document_items_uc import remember_read, what_waits  # noqa: E402
+from gungye_wiki.application.part_files_uc import remove_old_parts, remove_parts, write_parts  # noqa: E402
+from gungye_wiki.domain.document_items import Answers, Document, Piece, documents_in, in_parts, known_items, part_text, take_answers  # noqa: E402
+from gungye_wiki.domain.model import Rows  # noqa: E402
+from gungye_wiki.domain.redaction import mask_output, mask_values  # noqa: E402
+from gungye_wiki.domain.shell_words import in_powershell, quoted  # noqa: E402
+from gungye_wiki.domain.told import one_line  # noqa: E402
 from scripts import record  # noqa: E402
 from scripts._wiring import KBContext, add_kb_option, closes_snapshots, load_kb_context  # noqa: E402
 

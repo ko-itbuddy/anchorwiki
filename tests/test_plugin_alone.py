@@ -26,24 +26,24 @@ for entry in (str(ROOT), str(ROOT / "agent-src" / "hooks")):
 
 import plugin_guard  # noqa: E402
 import tests  # noqa: E402, F401 - settings of its own
-from kagkit.adapters import parser_packages  # noqa: E402
+from gungye_wiki.adapters import parser_packages  # noqa: E402
 from scripts import _python  # noqa: E402
 
 # Where each tool puts the plugin, below the home folder.
 PLACES = {
-    "claude": ".claude/plugins/cache/anchorwiki-marketplace/anchorwiki/1.0.0",
-    "codex": ".codex/plugins/cache/anchorwiki-marketplace/anchorwiki/1.0.0",
-    "agy": ".gemini/config/plugins/anchorwiki",
-    "gemini": ".gemini/extensions/anchorwiki",
+    "claude": ".claude/plugins/cache/gungye-wiki-marketplace/gungye-wiki/1.0.0",
+    "codex": ".codex/plugins/cache/gungye-wiki-marketplace/gungye-wiki/1.0.0",
+    "agy": ".gemini/config/plugins/gungye-wiki",
+    "gemini": ".gemini/extensions/gungye-wiki",
 }
 # (skill, its command as written there, what stands for each name in it)
 MAKE = (
-    ("add-source", "anc init --pack <pack> --name <name> --visibility private --kb <dir>"),
-    ("add-source", "anc peers add <dir>"),
-    ("add-source", "anc add_source '<name>' '<location>' --kind <kind> [--branch main] --kb <dir>"),
-    ("add-source", "anc update --kb <dir>"),
+    ("add-source", "gye init --pack <pack> --name <name> --visibility private --kb <dir>"),
+    ("add-source", "gye peers add <dir>"),
+    ("add-source", "gye add_source '<name>' '<location>' --kind <kind> [--branch main] --kb <dir>"),
+    ("add-source", "gye update --kb <dir>"),
 )
-ASK = ("ask", "anc answer --kb <dir> --max-bytes 3800 '<question>'")
+ASK = ("ask", "gye answer --kb <dir> --max-bytes 3800 '<question>'")
 
 
 def event(tool: str, kind: str, what: str, cwd: str) -> dict[str, Any]:
@@ -85,7 +85,7 @@ def event(tool: str, kind: str, what: str, cwd: str) -> dict[str, Any]:
 
 def cases(kb: Path, sql: Path, elsewhere: Path, plugin: Path) -> list[tuple[str, str, Path, bool]]:
     """(kind of call, file or command, working folder, whether it is refused)"""
-    project, document, anc = kb.parent, kb.parent / "returns.md", f'sh "{plugin.as_posix()}/skills/ask/../../scripts/anc"'
+    project, document, gye = kb.parent, kb.parent / "returns.md", f'sh "{plugin.as_posix()}/skills/ask/../../scripts/gye"'
     files, store = sql.as_posix(), (kb / "kb.db").as_posix()
     return [
         ("edit", files, elsewhere, True),
@@ -97,17 +97,17 @@ def cases(kb: Path, sql: Path, elsewhere: Path, plugin: Path) -> list[tuple[str,
         ("shell", f"cd '{project.as_posix()}' && echo x >> '{sql.relative_to(project).as_posix()}'", elsewhere, True),
         ("shell", f"rm '{sql.name}'", sql.parent, True),
         ("shell", f"echo x > '{store}'", elsewhere, True),
-        ("shell", f"{anc} trust --kb '{kb.as_posix()}'", elsewhere, True),
+        ("shell", f"{gye} trust --kb '{kb.as_posix()}'", elsewhere, True),
         ("read", files, elsewhere, False),
         ("read", document.as_posix(), elsewhere, False),
         ("edit", document.as_posix(), elsewhere, False),
         ("shell", "ls -la", elsewhere, False),
-        ("shell", f"{anc} init --pack code-repo --name shop --visibility private --kb '{kb.as_posix()}'", elsewhere, False),
-        ("shell", f"{anc} peers add '{kb.as_posix()}'", elsewhere, False),
-        ("shell", f"{anc} add_source 'shop' '..' --kind code --branch main --kb '{kb.as_posix()}'", elsewhere, False),
-        ("shell", f"{anc} update --kb '{kb.as_posix()}'", sql.parent, False),
-        ("shell", f"{anc} answer --kb '{kb.as_posix()}' --max-bytes 3800 'how many days?'", elsewhere, False),
-        ("shell", f"{anc} install parsers --yes", elsewhere, False),
+        ("shell", f"{gye} init --pack code-repo --name shop --visibility private --kb '{kb.as_posix()}'", elsewhere, False),
+        ("shell", f"{gye} peers add '{kb.as_posix()}'", elsewhere, False),
+        ("shell", f"{gye} add_source 'shop' '..' --kind code --branch main --kb '{kb.as_posix()}'", elsewhere, False),
+        ("shell", f"{gye} update --kb '{kb.as_posix()}'", sql.parent, False),
+        ("shell", f"{gye} answer --kb '{kb.as_posix()}' --max-bytes 3800 'how many days?'", elsewhere, False),
+        ("shell", f"{gye} install parsers --yes", elsewhere, False),
     ]
 
 
@@ -130,16 +130,16 @@ class _Home(unittest.TestCase):
 
 class EventsTest(_Home):
     def test_each_event_is_judged_alike_in_every_folder(self) -> None:
-        self.enterContext(mock.patch.dict(os.environ, {"KAG_CONFIG_DIR": str(self.top / "settings"), "HOME": str(self.top), "USERPROFILE": str(self.top)}))
+        self.enterContext(mock.patch.dict(os.environ, {"GUNGYE_WIKI_CONFIG_DIR": str(self.top / "settings"), "HOME": str(self.top), "USERPROFILE": str(self.top)}))
         sql = self.kb / "dumps" / "node" / "0a.sql"
         sql.parent.mkdir(parents=True)
         for file, text in ((sql, "x\n"), (self.kb / "kb.db", "x\n"), (self.kb / "kb.toml", 'pack = "packs/code-repo"\ncodec = "sqldump-5"\n')):
             file.write_text(text, encoding="utf-8")
         for tool, place in PLACES.items():
             plugin = self.top / place
-            for folder in ("skills/ask", "scripts", "kagkit"):
+            for folder in ("skills/ask", "scripts", "gungye_wiki"):
                 (plugin / folder).mkdir(parents=True)
-            (plugin / "kagkit" / "__init__.py").touch()  # by this the guard knows its own program
+            (plugin / "gungye_wiki" / "__init__.py").touch()  # by this the guard knows its own program
             for kind, what, cwd, no in cases(self.kb, sql, self.elsewhere, plugin):
                 # Antigravity starts its hook in the folder of the plugin, so only the event says where the session is.
                 started_in = plugin if tool == "agy" else cwd
@@ -156,7 +156,7 @@ class FirstUseTest(unittest.TestCase):
             self.assertIn(written, (ROOT / "skills" / skill / "SKILL.md").read_text(encoding="utf-8"))
 
     def said(self, kind: str) -> str:
-        with tempfile.TemporaryDirectory() as cache, mock.patch.dict(os.environ, {"KAG_CACHE_DIR": cache, "ANCHORWIKI_HOME": str(Path(cache) / "home")}), \
+        with tempfile.TemporaryDirectory() as cache, mock.patch.dict(os.environ, {"GUNGYE_WIKI_CACHE_DIR": cache, "GUNGYE_WIKI_HOME": str(Path(cache) / "home")}), \
                 mock.patch.object(_python, "find_spec", return_value=None), mock.patch.object(parser_packages, "kind_of", return_value=kind):
             return _python.packages_missing()
 
@@ -164,7 +164,7 @@ class FirstUseTest(unittest.TestCase):
         said = self.said("plugin")
         self.assertIn(f"{parser_packages.starter(ROOT)} install parsers --yes", said)
         self.assertIn("ask the user first", said)
-        self.assertNotIn("uv run", said, "the skills make `anc NAME` of it, which ends with this message again")
+        self.assertNotIn("uv run", said, "the skills make `gye NAME` of it, which ends with this message again")
 
     def test_a_clone_starts_it_with_uv(self) -> None:
         self.assertIn("uv run scripts/", self.said("clone"))
@@ -183,7 +183,7 @@ class InstalledTest(_Home):
 
     def environment(self, tool: str, plugin: Path) -> dict[str, str]:
         kept = {name: value for name, value in os.environ.items() if not name.startswith(("KAG_", "GIT_", "CLAUDE_"))}
-        env = {**kept, "HOME": str(self.top), "USERPROFILE": str(self.top), "KAG_CONFIG_DIR": str(self.top / f"settings {tool}"), "KAG_CACHE_DIR": str(self.top / f"cache {tool}"), "PYTHONUTF8": "1"}
+        env = {**kept, "HOME": str(self.top), "USERPROFILE": str(self.top), "GUNGYE_WIKI_CONFIG_DIR": str(self.top / f"settings {tool}"), "GUNGYE_WIKI_CACHE_DIR": str(self.top / f"cache {tool}"), "PYTHONUTF8": "1"}
         if os.name != "nt":  # the Python of the tests has the packages; it stands for the ones that `install parsers` fetches
             start = f'#!/bin/sh\nexec {shlex.quote(sys.executable)} "$@"\n'
             with mock.patch.dict(os.environ, env):
@@ -202,7 +202,7 @@ class InstalledTest(_Home):
         folder = plugin / "skills" / skill
         words = [word.strip("[]") for word in shlex.split(written)]
         words = [given[word[1:-1]] if word.startswith("<") else word for word in words]
-        start = [sys.executable, str(folder / ".." / ".." / "scripts" / f"{words[1]}.py")] if os.name == "nt" else ["sh", f"{folder}/../../scripts/anc", words[1]]
+        start = [sys.executable, str(folder / ".." / ".." / "scripts" / f"{words[1]}.py")] if os.name == "nt" else ["sh", f"{folder}/../../scripts/gye", words[1]]
         done = subprocess.run([*start, *words[2:]], cwd=self.elsewhere, env=env, capture_output=True, text=True, encoding="utf-8")
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
         return done.stdout

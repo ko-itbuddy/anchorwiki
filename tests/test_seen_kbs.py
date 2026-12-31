@@ -18,12 +18,12 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from kagkit.adapters import seen_kbs  # noqa: E402
-from kagkit.adapters.system.on_path import on_path  # noqa: E402
-from kagkit.adapters.peers import PeersOfThisMachine, read_identity, read_list  # noqa: E402
-from kagkit.adapters.seen_kbs import commit_of, note, search_file, search_folders, seen  # noqa: E402
-from kagkit.adapters.which_kb import WhichKBError, choose  # noqa: E402
-from kagkit.domain.shell_words import quoted  # noqa: E402
+from gungye_wiki.adapters import seen_kbs  # noqa: E402
+from gungye_wiki.adapters.system.on_path import on_path  # noqa: E402
+from gungye_wiki.adapters.peers import PeersOfThisMachine, read_identity, read_list  # noqa: E402
+from gungye_wiki.adapters.seen_kbs import commit_of, note, search_file, search_folders, seen  # noqa: E402
+from gungye_wiki.adapters.which_kb import WhichKBError, choose  # noqa: E402
+from gungye_wiki.domain.shell_words import quoted  # noqa: E402
 from scripts import build, peers, query  # noqa: E402
 from tests.test_which_kb import _Settings, run  # noqa: E402
 

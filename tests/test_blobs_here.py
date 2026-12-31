@@ -21,8 +21,8 @@ import tests  # noqa: E402, F401 - settings of its own
 from hosted import HOST, use_host  # noqa: E402
 from test_fresh_read import commit_push, git  # noqa: E402
 
-from kagkit.adapters.vcs.git_vcs import GitVersionControl  # noqa: E402
-from kagkit.domain.model import Source  # noqa: E402
+from gungye_wiki.adapters.vcs.git_vcs import GitVersionControl  # noqa: E402
+from gungye_wiki.domain.model import Source  # noqa: E402
 
 NOT_HERE = "1234567890" * 4
 TEXTS = {"one.md": "The first text.\n", "two.md": "Two lines,\n\nand no line end", "empty.md": ""}

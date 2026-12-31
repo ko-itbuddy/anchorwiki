@@ -16,14 +16,14 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from kagkit.adapters.clock import FixedClock  # noqa: E402
-from kagkit.adapters.fs import LocalFS  # noqa: E402
-from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
-from kagkit.adapters.store.sqlite_store import faults_of  # noqa: E402
-from kagkit.application.gateway import init_kb, record_none, record_row  # noqa: E402
-from kagkit.application.removal_uc import delete_rows, purge_rows, restore_rows  # noqa: E402
-from kagkit.application.review_uc import add_review_verdict, promote_row  # noqa: E402
-from kagkit.domain.model import Change, Rows  # noqa: E402
+from gungye_wiki.adapters.clock import FixedClock  # noqa: E402
+from gungye_wiki.adapters.fs import LocalFS  # noqa: E402
+from gungye_wiki.adapters.pack_toml import TomlPackLoader  # noqa: E402
+from gungye_wiki.adapters.store.sqlite_store import faults_of  # noqa: E402
+from gungye_wiki.application.gateway import init_kb, record_none, record_row  # noqa: E402
+from gungye_wiki.application.removal_uc import delete_rows, purge_rows, restore_rows  # noqa: E402
+from gungye_wiki.application.review_uc import add_review_verdict, promote_row  # noqa: E402
+from gungye_wiki.domain.model import Change, Rows  # noqa: E402
 from tests.test_removal import gap, node, proof, rows_of  # noqa: E402
 from tests.hashes import sha_of  # noqa: E402
 from tests.living_codec import WikiCodec  # noqa: E402

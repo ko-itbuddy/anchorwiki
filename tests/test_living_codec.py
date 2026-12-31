@@ -20,22 +20,22 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402,F401
-from kagkit.adapters import peers  # noqa: E402
-from kagkit.adapters.cache._paths import default_cache_dir  # noqa: E402
-from kagkit.adapters.cache.view_cache import FolderViewCache  # noqa: E402
-from kagkit.adapters.codec.sqldump import Apart, SqlDumpCodec, files_apart  # noqa: E402
-from kagkit.adapters.store import unit as unit_  # noqa: E402
-from kagkit.adapters.store.apart import StoredApart, rows_apart  # noqa: E402
-from kagkit.adapters.store.first import RowsFirst  # noqa: E402
-from kagkit.adapters.store.living import NAME  # noqa: E402
-from kagkit.adapters.store.living_codec import LivingCodec  # noqa: E402
-from kagkit.adapters.fs import LocalFS  # noqa: E402
-from kagkit.application.follow_renames_uc import write_renamed  # noqa: E402
-from kagkit.application.removal_uc import delete_rows  # noqa: E402
-from kagkit.domain.model import DEFAULT_FORMAT, TABLE_ORDER  # noqa: E402
-from kagkit.domain.record_date import record_dates  # noqa: E402
-from kagkit.domain.pack_schema import NO_PACK  # noqa: E402
-from kagkit.domain.peers import Identity, ListedKB  # noqa: E402
+from gungye_wiki.adapters import peers  # noqa: E402
+from gungye_wiki.adapters.cache._paths import default_cache_dir  # noqa: E402
+from gungye_wiki.adapters.cache.view_cache import FolderViewCache  # noqa: E402
+from gungye_wiki.adapters.codec.sqldump import Apart, SqlDumpCodec, files_apart  # noqa: E402
+from gungye_wiki.adapters.store import unit as unit_  # noqa: E402
+from gungye_wiki.adapters.store.apart import StoredApart, rows_apart  # noqa: E402
+from gungye_wiki.adapters.store.first import RowsFirst  # noqa: E402
+from gungye_wiki.adapters.store.living import NAME  # noqa: E402
+from gungye_wiki.adapters.store.living_codec import LivingCodec  # noqa: E402
+from gungye_wiki.adapters.fs import LocalFS  # noqa: E402
+from gungye_wiki.application.follow_renames_uc import write_renamed  # noqa: E402
+from gungye_wiki.application.removal_uc import delete_rows  # noqa: E402
+from gungye_wiki.domain.model import DEFAULT_FORMAT, TABLE_ORDER  # noqa: E402
+from gungye_wiki.domain.record_date import record_dates  # noqa: E402
+from gungye_wiki.domain.pack_schema import NO_PACK  # noqa: E402
+from gungye_wiki.domain.peers import Identity, ListedKB  # noqa: E402
 from tests.living_codec import said_by_files  # noqa: E402
 from tests.rows_contract import A, B, CLOCK, D, PACK, SEED, node  # noqa: E402
 from tests.test_files_opened import reading  # noqa: E402

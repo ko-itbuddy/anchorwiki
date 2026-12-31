@@ -13,7 +13,7 @@ for folder in (ROOT, ROOT / "tests"):
         sys.path.insert(0, str(folder))
 
 import tests  # noqa: E402, F401 - settings of its own
-from kagkit.domain.model import canonical_json  # noqa: E402
+from gungye_wiki.domain.model import canonical_json  # noqa: E402
 from scripts import add_source, answer, build, delete, init, migrate, query, record, restore  # noqa: E402
 from tests import sourced  # noqa: E402
 from tests.living_codec import of_the_format_before  # noqa: E402

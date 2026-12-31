@@ -12,8 +12,8 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402, F401 - settings of its own
-from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
-from kagkit.domain.filters import Condition, FilterError, declared, parse_condition  # noqa: E402
+from gungye_wiki.adapters.pack_toml import TomlPackLoader  # noqa: E402
+from gungye_wiki.domain.filters import Condition, FilterError, declared, parse_condition  # noqa: E402
 
 CODE = TomlPackLoader().load(str(ROOT / "packs" / "code-repo"))
 RULES = TomlPackLoader().load(str(ROOT / "packs" / "policy-docs"))
@@ -67,7 +67,7 @@ class ParseConditionTest(unittest.TestCase):
         self.assertIn("one or more values", self.refused("owner in ,"))
 
     def test_a_field_of_two_kinds_asks_for_the_type(self) -> None:
-        from kagkit.domain.pack_schema import FieldSpec
+        from gungye_wiki.domain.pack_schema import FieldSpec
 
         types = dict(RULES.node_types)
         types["penalty"] = replace(types["penalty"], fields={"number": FieldSpec("number", "int")})

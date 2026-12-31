@@ -15,11 +15,11 @@ from unittest import mock
 import tests  # noqa: F401
 
 from tests.living_codec import WikiCodec
-from kagkit.application import answer_uc
-from kagkit.domain.relation_catalogue import read_catalogue
-from kagkit.domain.table_access import MARKS, RESTORES, UNKNOWN_VALUE
-from kagkit.domain.answer_schema import grade_badge
-from kagkit.domain.relations import RESTORE_WORDS, asked_for, beside_its_type, grouped, lines_of_relations, without_the_wider
+from gungye_wiki.application import answer_uc
+from gungye_wiki.domain.relation_catalogue import read_catalogue
+from gungye_wiki.domain.table_access import MARKS, RESTORES, UNKNOWN_VALUE
+from gungye_wiki.domain.answer_schema import grade_badge
+from gungye_wiki.domain.relations import RESTORE_WORDS, asked_for, beside_its_type, grouped, lines_of_relations, without_the_wider
 from scripts import add_source, answer, build, delete, extract, fetch, ingest, init, query, review
 from tests.test_peers import run
 
@@ -159,7 +159,7 @@ class RelationsNeverCutTest(unittest.TestCase):
     def setUpClass(cls) -> None:
         super().setUpClass()
         top = Path(cls.enterClassContext(tempfile.TemporaryDirectory())).resolve()
-        cls.enterClassContext(mock.patch.dict(os.environ, KAG_CONFIG_DIR=str(top / "c"), KAG_CACHE_DIR=str(top / "k")))
+        cls.enterClassContext(mock.patch.dict(os.environ, GUNGYE_WIKI_CONFIG_DIR=str(top / "c"), GUNGYE_WIKI_CACHE_DIR=str(top / "k")))
         cls.top, cls.kb, cls.answers = top, str(top / "kb"), {}
         cls.do(init, "--pack", str(ROOT / "packs/code-repo"))
         writing = {table: [f"{table[:5]}_step_{n}" for n in range(many)] for table, many in WRITERS.items()}

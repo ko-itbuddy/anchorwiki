@@ -18,18 +18,18 @@ for folder in (ROOT, ROOT / "tests"):
         sys.path.insert(0, str(folder))
 
 import tests  # noqa: E402, F401 - settings of its own
-from kagkit.adapters.clock import FixedClock  # noqa: E402
+from gungye_wiki.adapters.clock import FixedClock  # noqa: E402
 from tests.living_codec import WikiCodec, passages_here, rows_here  # noqa: E402
-from kagkit.adapters.store.sqlite_store import faults_of  # noqa: E402
-from kagkit.adapters.store.unit import LivingChange  # noqa: E402
-from kagkit.adapters.vcs.dump_history import GitDumpHistory  # noqa: E402
-from kagkit.application.check_uc import C3, C6, C7, C8, C9, C10, CheckResult  # noqa: E402
-from kagkit.application.review_uc import add_review_verdict, promote_row  # noqa: E402
-from kagkit.application.update_uc import not_begun  # noqa: E402
-from kagkit.adapters.grouper.child import ChildRun  # noqa: E402
-from kagkit.domain.grouping import GroupingFailed  # noqa: E402
-from kagkit.domain.model import SIDE_SPECS  # noqa: E402
-from kagkit.domain.row_hash import row_key_for_row  # noqa: E402
+from gungye_wiki.adapters.store.sqlite_store import faults_of  # noqa: E402
+from gungye_wiki.adapters.store.unit import LivingChange  # noqa: E402
+from gungye_wiki.adapters.vcs.dump_history import GitDumpHistory  # noqa: E402
+from gungye_wiki.application.check_uc import C3, C6, C7, C8, C9, C10, CheckResult  # noqa: E402
+from gungye_wiki.application.review_uc import add_review_verdict, promote_row  # noqa: E402
+from gungye_wiki.application.update_uc import not_begun  # noqa: E402
+from gungye_wiki.adapters.grouper.child import ChildRun  # noqa: E402
+from gungye_wiki.domain.grouping import GroupingFailed  # noqa: E402
+from gungye_wiki.domain.model import SIDE_SPECS  # noqa: E402
+from gungye_wiki.domain.row_hash import row_key_for_row  # noqa: E402
 from scripts import add_source, build, check, extract, fetch, ingest, init, refresh, review, update  # noqa: E402
 from scripts import map as map_cli  # noqa: E402
 from hosted import HOST  # noqa: E402
@@ -46,9 +46,9 @@ NOT_LINKED = ("note record {} is stored but not linked: no neighbour, no everyda
               "--to, --from or --alone, and --say and --ask\n")
 BY_FILE = """import sys
 sys.path.insert(0, {root!r})
-from kagkit.adapters.grouper.child import answer
-from kagkit.domain.grouping import Group
-from kagkit.domain.node_id import place_of
+from gungye_wiki.adapters.grouper.child import answer
+from gungye_wiki.domain.grouping import Group
+from gungye_wiki.domain.node_id import place_of
 
 
 class ByFile:
@@ -541,7 +541,7 @@ class TestBeginnings(unittest.TestCase):
 
     def begin(self, name: str, kind: str, files: dict[str, str]) -> tuple[Path, int, str]:
         tmp = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
-        self.enterContext(mock.patch.dict(os.environ, KAG_CACHE_DIR=str(tmp / "cache"), KAG_CONFIG_DIR=str(tmp / "settings")))
+        self.enterContext(mock.patch.dict(os.environ, GUNGYE_WIKI_CACHE_DIR=str(tmp / "cache"), GUNGYE_WIKI_CONFIG_DIR=str(tmp / "settings")))
         source = tmp / name
         source.mkdir()
         git(source, "init", "-b", "main")
@@ -598,7 +598,7 @@ class TestBeginnings(unittest.TestCase):
 class TestOrigin(GitKBCase):
     def setUp(self) -> None:
         super().setUp()
-        self.enterContext(mock.patch.dict(os.environ, KAG_CACHE_DIR=str(self.tmp / "cache")))
+        self.enterContext(mock.patch.dict(os.environ, GUNGYE_WIKI_CACHE_DIR=str(self.tmp / "cache")))
         config = self.kb / "kb.toml"  # with a cache: without one everything is read each time
         config.write_text(config.read_text(encoding="utf-8").replace('cache = "null"\n', ""), encoding="utf-8")
 

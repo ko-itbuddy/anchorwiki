@@ -23,18 +23,18 @@ if str(ROOT) not in sys.path:
 
 import tests  # noqa: E402, F401 - settings of its own
 from tests.living_codec import WikiCodec  # noqa: E402
-from kagkit.application.db_schema_uc import DbSchema  # noqa: E402
-from kagkit.application.map_uc import RouteMap  # noqa: E402
-from kagkit.application.table_paths_uc import OpenGap, Step, Touch, TouchReport  # noqa: E402
-from kagkit.domain.answer_schema import build_answer_packet, render_answer_markdown  # noqa: E402
-from kagkit.domain.db_schema import Catalog, Gap as DdlGap, Place  # noqa: E402
-from kagkit.domain.libraries import Libraries, Missing  # noqa: E402
-from kagkit.domain.model import Rows  # noqa: E402
-from kagkit.domain.route_map import Gap as MapGap  # noqa: E402
-from kagkit.domain.shell_words import in_powershell, quoted  # noqa: E402
-from kagkit.domain.told import in_text, option_in_text, plain, quotation, starts_line, to_copy  # noqa: E402
-from kagkit.domain.writer_rules import GAP  # noqa: E402
-from kagkit.ports.route_map import ProgramRead  # noqa: E402
+from gungye_wiki.application.db_schema_uc import DbSchema  # noqa: E402
+from gungye_wiki.application.map_uc import RouteMap  # noqa: E402
+from gungye_wiki.application.table_paths_uc import OpenGap, Step, Touch, TouchReport  # noqa: E402
+from gungye_wiki.domain.answer_schema import build_answer_packet, render_answer_markdown  # noqa: E402
+from gungye_wiki.domain.db_schema import Catalog, Gap as DdlGap, Place  # noqa: E402
+from gungye_wiki.domain.libraries import Libraries, Missing  # noqa: E402
+from gungye_wiki.domain.model import Rows  # noqa: E402
+from gungye_wiki.domain.route_map import Gap as MapGap  # noqa: E402
+from gungye_wiki.domain.shell_words import in_powershell, quoted  # noqa: E402
+from gungye_wiki.domain.told import in_text, option_in_text, plain, quotation, starts_line, to_copy  # noqa: E402
+from gungye_wiki.domain.writer_rules import GAP  # noqa: E402
+from gungye_wiki.ports.route_map import ProgramRead  # noqa: E402
 from scripts import add_source, answer, build, ddl, delete, ingest, init, query, record  # noqa: E402
 from scripts import map as map_cli  # noqa: E402
 from scripts._wiring import KBContext  # noqa: E402

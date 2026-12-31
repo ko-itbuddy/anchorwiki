@@ -16,10 +16,10 @@ import tests  # noqa: E402, F401 - settings of its own
 from test_fresh_read import GitKBCase, commit_push, git  # noqa: E402
 
 from tests.living_codec import rows_here
-from kagkit.adapters.evidence.code_adapter import CodeEvidenceAdapter
-from kagkit.adapters.vcs import git_facts
-from kagkit.adapters.vcs.git_vcs import GitVersionControl
-from kagkit.domain.model import Anchor, DriftStatus, Locator, Source
+from gungye_wiki.adapters.evidence.code_adapter import CodeEvidenceAdapter
+from gungye_wiki.adapters.vcs import git_facts
+from gungye_wiki.adapters.vcs.git_vcs import GitVersionControl
+from gungye_wiki.domain.model import Anchor, DriftStatus, Locator, Source
 from scripts import build, extract, fetch, ingest
 
 OUTER = '"""Outer module."""\n\n\ndef outer_fee(a):\n    return a\n'

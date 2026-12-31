@@ -7,23 +7,23 @@ from collections.abc import Collection, Mapping, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from kagkit.adapters.cache.passing_folder import passing_folder
-from kagkit.adapters.program import as_commands_for
-from kagkit.adapters.questions_file import QUESTIONS_FILE, QuestionsFile
-from kagkit.application.hygiene_uc import LACKS, asks_for_links, is_record, linking
-from kagkit.application.linked_uc import ASKED_MOST, as_if_reviewed, items_by_words, places_found, sharing_a_word, with_answers, words_nowhere
-from kagkit.application.words_uc import waiting_words
-from kagkit.domain.alignment import content_words
-from kagkit.domain.derived import is_searchable
-from kagkit.domain.model import Rows
-from kagkit.domain.redaction import mask_values
-from kagkit.domain.row_uids import Key
-from kagkit.domain.shell_words import in_powershell, quoted
-from kagkit.domain.told import one_line
+from gungye_wiki.adapters.cache.passing_folder import passing_folder
+from gungye_wiki.adapters.program import as_commands_for
+from gungye_wiki.adapters.questions_file import QUESTIONS_FILE, QuestionsFile
+from gungye_wiki.application.hygiene_uc import LACKS, asks_for_links, is_record, linking
+from gungye_wiki.application.linked_uc import ASKED_MOST, as_if_reviewed, items_by_words, places_found, sharing_a_word, with_answers, words_nowhere
+from gungye_wiki.application.words_uc import waiting_words
+from gungye_wiki.domain.alignment import content_words
+from gungye_wiki.domain.derived import is_searchable
+from gungye_wiki.domain.model import Rows
+from gungye_wiki.domain.redaction import mask_values
+from gungye_wiki.domain.row_uids import Key
+from gungye_wiki.domain.shell_words import in_powershell, quoted
+from gungye_wiki.domain.told import one_line
 from scripts._wiring import REPO_ROOT, make_evidence_adapters, make_view
 
 if TYPE_CHECKING:
-    from kagkit.ports.protocols import KeptQuestions
+    from gungye_wiki.ports.protocols import KeptQuestions
     from scripts._wiring import KBContext
 
 NOT_FIRST = 6  # the exit code: the row is stored, and its question finds another one first

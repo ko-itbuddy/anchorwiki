@@ -14,11 +14,11 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402,F401
-from kagkit.adapters.evidence import folder_first as module  # noqa: E402
-from kagkit.adapters.vcs import git_facts  # noqa: E402
-from kagkit.adapters.vcs.git_vcs import GitVersionControl  # noqa: E402
-from kagkit.domain.model import Anchor, Drift, DriftStatus, Locator, Source  # noqa: E402
-from kagkit.domain.not_seen import FOLDER_AWAY  # noqa: E402
+from gungye_wiki.adapters.evidence import folder_first as module  # noqa: E402
+from gungye_wiki.adapters.vcs import git_facts  # noqa: E402
+from gungye_wiki.adapters.vcs.git_vcs import GitVersionControl  # noqa: E402
+from gungye_wiki.domain.model import Anchor, Drift, DriftStatus, Locator, Source  # noqa: E402
+from gungye_wiki.domain.not_seen import FOLDER_AWAY  # noqa: E402
 
 HERE, IT = Locator("doc", {}), Anchor("doc", {})
 
@@ -26,7 +26,7 @@ HERE, IT = Locator("doc", {}), Anchor("doc", {})
 class Reader:
     status, before = DriftStatus.SAME, staticmethod(lambda: None)
 
-    def is_current(self, src, loc, anc) -> Drift:
+    def is_current(self, src, loc, gye) -> Drift:
         self.before()
         return Drift(status=self.status, detail="")
 

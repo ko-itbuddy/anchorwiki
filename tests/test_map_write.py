@@ -22,27 +22,27 @@ for folder in (ROOT, ROOT / "tests"):
 
 import tests  # noqa: E402, F401 - settings of its own
 from tests.built_once import copy_of  # noqa: E402
-from kagkit.adapters.clock import FixedClock  # noqa: E402
+from gungye_wiki.adapters.clock import FixedClock  # noqa: E402
 from tests.living_codec import WikiCodec  # noqa: E402
-from kagkit.adapters.fs import LocalFS  # noqa: E402
-from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
-from kagkit.adapters.vcs.git_facts import command_scope  # noqa: E402
-from kagkit.adapters.store.sqlite_store import SqliteStore, faults_of  # noqa: E402
-from kagkit.application.build_uc import build_kb  # noqa: E402
-from kagkit.application.check_uc import run_checks  # noqa: E402
-from kagkit.application.gateway import apply_gateway_changes, init_kb, record_row  # noqa: E402
-from kagkit.application.index_uc import source_status  # noqa: E402
-from kagkit.application.map_write_uc import write_map  # noqa: E402
-from kagkit.application.review_uc import add_review_verdict, next_review_item, promote_row  # noqa: E402
-from kagkit.domain.answer_schema import (  # noqa: E402
+from gungye_wiki.adapters.fs import LocalFS  # noqa: E402
+from gungye_wiki.adapters.pack_toml import TomlPackLoader  # noqa: E402
+from gungye_wiki.adapters.vcs.git_facts import command_scope  # noqa: E402
+from gungye_wiki.adapters.store.sqlite_store import SqliteStore, faults_of  # noqa: E402
+from gungye_wiki.application.build_uc import build_kb  # noqa: E402
+from gungye_wiki.application.check_uc import run_checks  # noqa: E402
+from gungye_wiki.application.gateway import apply_gateway_changes, init_kb, record_row  # noqa: E402
+from gungye_wiki.application.index_uc import source_status  # noqa: E402
+from gungye_wiki.application.map_write_uc import write_map  # noqa: E402
+from gungye_wiki.application.review_uc import add_review_verdict, next_review_item, promote_row  # noqa: E402
+from gungye_wiki.domain.answer_schema import (  # noqa: E402
     build_answer_packet,
     render_answer_markdown,
     validate_ai_response_against_packet,
 )
-from kagkit.domain.code_map import CallKey, CodeMap, CodePlace, MapGap, MapLink, MapRoute, MapUse, SourceIndex  # noqa: E402
-from kagkit.domain.model import Change  # noqa: E402
-from kagkit.domain.row_hash import row_key_for_row  # noqa: E402
-from kagkit.domain.pack_schema import lint_pack  # noqa: E402
+from gungye_wiki.domain.code_map import CallKey, CodeMap, CodePlace, MapGap, MapLink, MapRoute, MapUse, SourceIndex  # noqa: E402
+from gungye_wiki.domain.model import Change  # noqa: E402
+from gungye_wiki.domain.row_hash import row_key_for_row  # noqa: E402
+from gungye_wiki.domain.pack_schema import lint_pack  # noqa: E402
 from scripts import record as record_cli  # noqa: E402
 from scripts._wiring import make_evidence_adapters, make_vcs_by_kind  # noqa: E402
 from tests.hashes import sha_of  # noqa: E402

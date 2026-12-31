@@ -18,9 +18,9 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402, F401
-from kagkit.adapters import installation  # noqa: E402
-from kagkit.adapters.system.on_path import on_path  # noqa: E402
-from scripts import anc  # noqa: E402
+from gungye_wiki.adapters import installation  # noqa: E402
+from gungye_wiki.adapters.system.on_path import on_path  # noqa: E402
+from scripts import gye  # noqa: E402
 
 _PS = on_path("pwsh") or on_path("powershell.exe") or on_path("powershell")
 _INSTALL_PS1 = ROOT / "install.ps1"
@@ -40,8 +40,8 @@ class InstallPs1ContractTest(unittest.TestCase):
         self.assertIn("[Console]::OutputEncoding", text)
         self.assertIn("$OutputEncoding", text)
         self.assertIn("$PSCommandPath", text)
-        self.assertIn("throw \"AnchorWiki: $Message\"", text)
-        self.assertIn("& $ancCmd --version", text)
+        self.assertIn("throw \"Gungye Wiki: $Message\"", text)
+        self.assertIn("& $gyeCmd --version", text)
         self.assertIn("& $targetCmd setup", text)
         self.assertNotIn("cmd.exe /c", text)
 
@@ -54,10 +54,10 @@ class InstallPs1ContractTest(unittest.TestCase):
             self.assertEqual(installation.not_shipped(root), ["extra.txt"])
 
     def test_windows_shim_and_anc_cmd_set_utf8_and_allow_uv_managed_python(self) -> None:
-        with mock.patch.object(anc.parser_packages, "kind_of", return_value="copy"):
-            win_shim = anc._shim_text(True)
+        with mock.patch.object(gye.parser_packages, "kind_of", return_value="copy"):
+            win_shim = gye._shim_text(True)
         self.assertIn('@set "PYTHONUTF8=1"', win_shim)
-        anc_cmd = (ROOT / "scripts" / "anc.cmd").read_text(encoding="utf-8")
+        anc_cmd = (ROOT / "scripts" / "gye.cmd").read_text(encoding="utf-8")
         self.assertIn('set "PYTHONUTF8=1"', anc_cmd)
         self.assertNotIn("uv python find --system", anc_cmd)
         self.assertIn("uv python find --no-project --no-config --no-python-downloads", anc_cmd)
@@ -70,25 +70,25 @@ class InstallPs1ContractTest(unittest.TestCase):
             matching_path = str(bin_dir).upper() + "\\"
             out = io.StringIO()
             with (
-                mock.patch.object(anc, "windows_shells", return_value=True),
+                mock.patch.object(gye, "windows_shells", return_value=True),
                 mock.patch.object(Path, "home", return_value=home),
-                mock.patch.object(anc, "on_path", return_value=None),
+                mock.patch.object(gye, "on_path", return_value=None),
                 mock.patch.dict(os.environ, {"PATH": matching_path}),
                 redirect_stdout(out),
             ):
-                code = anc._setup([])
+                code = gye._setup([])
             self.assertEqual(code, 0)
             self.assertNotIn("to PATH to use it", out.getvalue())
 
             out_missing = io.StringIO()
             with (
-                mock.patch.object(anc, "windows_shells", return_value=True),
+                mock.patch.object(gye, "windows_shells", return_value=True),
                 mock.patch.object(Path, "home", return_value=home),
-                mock.patch.object(anc, "on_path", return_value=None),
+                mock.patch.object(gye, "on_path", return_value=None),
                 mock.patch.dict(os.environ, {"PATH": r"C:\Windows\System32"}),
                 redirect_stdout(out_missing),
             ):
-                code = anc._setup([])
+                code = gye._setup([])
             self.assertEqual(code, 0)
             self.assertIn("to PATH to use it", out_missing.getvalue())
             self.assertIn("$env:Path =", out_missing.getvalue())

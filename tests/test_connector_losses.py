@@ -30,15 +30,15 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 import tests  # noqa: E402, F401 - settings of its own
 
-from kagkit.adapters.connectors import _http  # noqa: E402
-from kagkit.adapters.connectors.confluence import ConfluenceConnector  # noqa: E402
-from kagkit.adapters.connectors.figma import FigmaConnector  # noqa: E402
-from kagkit.adapters.connectors.jira import JiraConnector  # noqa: E402
-from kagkit.adapters.fs import LocalFS  # noqa: E402
-from kagkit.application.connect_uc import check_remote_unit_status  # noqa: E402
-from kagkit.domain.confluence_md import confluence_storage_to_markdown, parse_confluence_url  # noqa: E402
-from kagkit.domain.given_and_stored import adf_texts, compare, figma_texts, storage_texts  # noqa: E402
-from kagkit.domain.jira_md import jira_adf_to_markdown  # noqa: E402
+from gungye_wiki.adapters.connectors import _http  # noqa: E402
+from gungye_wiki.adapters.connectors.confluence import ConfluenceConnector  # noqa: E402
+from gungye_wiki.adapters.connectors.figma import FigmaConnector  # noqa: E402
+from gungye_wiki.adapters.connectors.jira import JiraConnector  # noqa: E402
+from gungye_wiki.adapters.fs import LocalFS  # noqa: E402
+from gungye_wiki.application.connect_uc import check_remote_unit_status  # noqa: E402
+from gungye_wiki.domain.confluence_md import confluence_storage_to_markdown, parse_confluence_url  # noqa: E402
+from gungye_wiki.domain.given_and_stored import adf_texts, compare, figma_texts, storage_texts  # noqa: E402
+from gungye_wiki.domain.jira_md import jira_adf_to_markdown  # noqa: E402
 from scripts import connect  # noqa: E402
 
 FILE = "AbCdEf123456"
@@ -798,7 +798,7 @@ class TestCheckCommand(Case):
         self.assertNotRegex(out, "SHOP|bakery|제목|환불")
 
     def test_a_loss_is_named_by_its_kind_only(self) -> None:
-        with mock.patch("kagkit.adapters.connectors.jira.jira_adf_to_markdown", return_value="기한은"):
+        with mock.patch("gungye_wiki.adapters.connectors.jira.jira_adf_to_markdown", return_value="기한은"):
             code, out = self.check(self.jira(), TestJira.ADDRESS)
         self.assertEqual(code, 1)
         self.assertRegex(out, r"lost without a word: text \d+")
@@ -818,7 +818,7 @@ class TestCheckCommand(Case):
         code, out = self.check(jira, TestJira.ADDRESS)
         self.assertEqual(code, 0, out)
         self.assertIn("모르는 모양 1개의 꾸밈(직접 만든 종류 1)", out)
-        with mock.patch("kagkit.adapters.connectors.jira.jira_adf_to_markdown", return_value="글"):
+        with mock.patch("gungye_wiki.adapters.connectors.jira.jira_adf_to_markdown", return_value="글"):
             code, lost = self.check(jira, TestJira.ADDRESS)
         self.assertEqual(code, 1)
         self.assertIn("lost without a word: kinds of its own 1", lost)

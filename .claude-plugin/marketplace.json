@@ -1,13 +1,13 @@
 {
-  "name": "anchorwiki-marketplace",
+  "name": "gungye-wiki-marketplace",
   "owner": {
     "name": "ko-itbuddy"
   },
   "plugins": [
     {
-      "name": "anchorwiki",
+      "name": "gungye-wiki",
       "source": "./",
-      "description": "Zero-vector Cross-Git-Repo AnchorWiki (program, skills, agents, hooks)."
+      "description": "Zero-vector Cross-Git-Repo Gungye Wiki (program, skills, agents, hooks)."
     }
   ]
 }

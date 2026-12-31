@@ -8,16 +8,16 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
-from kagkit.adapters.log_rows import LogRows
-from kagkit.adapters.own_log import ApartLog, OwnLog, read_own_log
-from kagkit.adapters.program import as_commands_for
-from kagkit.adapters.store.sqlite_store import SqliteStore
-from kagkit.application.log_index_uc import CannotIndex
-from kagkit.application.sources import own_sources
-from kagkit.application.view_uc import CheckedView, open_view
-from kagkit.domain.lesson_files import LESSONS
-from kagkit.domain.shell_words import quoted
-from kagkit.ports.protocols import KnowledgeStore
+from gungye_wiki.adapters.log_rows import LogRows
+from gungye_wiki.adapters.own_log import ApartLog, OwnLog, read_own_log
+from gungye_wiki.adapters.program import as_commands_for
+from gungye_wiki.adapters.store.sqlite_store import SqliteStore
+from gungye_wiki.application.log_index_uc import CannotIndex
+from gungye_wiki.application.sources import own_sources
+from gungye_wiki.application.view_uc import CheckedView, open_view
+from gungye_wiki.domain.lesson_files import LESSONS
+from gungye_wiki.domain.shell_words import quoted
+from gungye_wiki.ports.protocols import KnowledgeStore
 from scripts._wiring import KBContext, make_evidence_adapters, make_history, make_vcs_by_kind, make_view
 
 ROOT = Path(__file__).resolve().parents[1]

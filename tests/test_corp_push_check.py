@@ -14,9 +14,9 @@ for entry in (str(ROOT), str(ROOT / "tests")):
         sys.path.insert(0, entry)
 
 import tests  # noqa: E402, F401 - settings of its own
-from kagkit.adapters.vcs import public_remote  # noqa: E402
-from kagkit.application.push_check_uc import judge_push  # noqa: E402
-from kagkit.domain.publicity import (  # noqa: E402
+from gungye_wiki.adapters.vcs import public_remote  # noqa: E402
+from gungye_wiki.application.push_check_uc import judge_push  # noqa: E402
+from gungye_wiki.domain.publicity import (  # noqa: E402
     NOT_PUBLIC,
     PUBLIC,
     UNKNOWN,
@@ -26,7 +26,7 @@ from kagkit.domain.publicity import (  # noqa: E402
     stop_text,
     verdict,
 )
-from kagkit.ports.push_check import PushedKB  # noqa: E402
+from gungye_wiki.ports.push_check import PushedKB  # noqa: E402
 from scripts import push_check  # noqa: E402
 
 GIT_ADV = "application/x-git-upload-pack-advertisement"
@@ -143,9 +143,9 @@ class TestPushCheckStartCommand(unittest.TestCase):
             self.assertTrue(cmd.startswith("uv run --project "), cmd)
         with (
             mock.patch.object(push_check, "kind_of", return_value="plugin"),
-            mock.patch.object(push_check, "starter", return_value="sh /opt/aw/scripts/anc"),
+            mock.patch.object(push_check, "starter", return_value="sh /opt/aw/scripts/gye"),
         ):
-            self.assertEqual(push_check._start("push_check.py"), "sh /opt/aw/scripts/anc push_check")
+            self.assertEqual(push_check._start("push_check.py"), "sh /opt/aw/scripts/gye push_check")
 
 
 if __name__ == "__main__":

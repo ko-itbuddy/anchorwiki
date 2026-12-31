@@ -7,11 +7,11 @@ import unittest
 from datetime import datetime, timezone
 
 import tests  # noqa: F401 - settings of its own
-from kagkit.adapters.clock import FixedClock
-from kagkit.adapters.row_ids import RowIds
-from kagkit.domain import tsid
-from kagkit.domain.model import Rows
-from kagkit.domain.row_uids import assign, drop_old_places, first_key, key_of, one_row_each, settle_lines
+from gungye_wiki.adapters.clock import FixedClock
+from gungye_wiki.adapters.row_ids import RowIds
+from gungye_wiki.domain import tsid
+from gungye_wiki.domain.model import Rows
+from gungye_wiki.domain.row_uids import assign, drop_old_places, first_key, key_of, one_row_each, settle_lines
 
 NOW = datetime(2027, 1, 1, tzinfo=timezone.utc)
 

@@ -14,8 +14,8 @@ from unittest import mock
 import yaml
 
 import tests  # noqa: F401 - settings of its own
-from kagkit.adapters import ci_files
-from kagkit.adapters.store import made_anew
+from gungye_wiki.adapters import ci_files
+from gungye_wiki.adapters.store import made_anew
 from scripts import build, check, delete, init, record, review, update
 from tests.test_fresh_read import git
 from tests.test_map_kb import run
@@ -280,17 +280,17 @@ class CiFilesTest(unittest.TestCase):
         self.sum = hashlib.sha256(b"the archive").hexdigest()
 
     def write(self, host: str, version: str = "9.8.7") -> list[str]:
-        return ci_files.write_ci(host, self.kb, version, lambda url: f"{self.sum}  anchorwiki-{version}.tar.gz\n".encode())
+        return ci_files.write_ci(host, self.kb, version, lambda url: f"{self.sum}  gungye-wiki-{version}.tar.gz\n".encode())
 
     def test_init_writes_no_such_file_by_itself(self) -> None:
         self.assertFalse((self.top / ".github").exists() or (self.top / ".gitlab-ci.yml").exists())
 
     def test_github(self) -> None:
         self.write("github")
-        text = yaml.safe_load((self.top / ".github" / "workflows" / "anchorwiki.yml").read_text(encoding="utf-8"))
+        text = yaml.safe_load((self.top / ".github" / "workflows" / "gungye-wiki.yml").read_text(encoding="utf-8"))
         self.assertEqual(text["permissions"], {"contents": "read"})
         self.assertTrue(text["concurrency"]["cancel-in-progress"])
-        checkout, step = text["jobs"]["anchorwiki"]["steps"]
+        checkout, step = text["jobs"]["gungye-wiki"]["steps"]
         name, _, commit = checkout["uses"].partition("@")
         self.assertEqual((name, len(commit)), ("actions/checkout", 40))
         self.assertIs(checkout["with"]["persist-credentials"], False)
@@ -298,12 +298,12 @@ class CiFilesTest(unittest.TestCase):
 
     def test_gitlab(self) -> None:
         self.write("gitlab")
-        job = yaml.safe_load((self.top / ".gitlab" / "anchorwiki.yml").read_text(encoding="utf-8"))["anchorwiki"]
+        job = yaml.safe_load((self.top / ".gitlab" / "gungye-wiki.yml").read_text(encoding="utf-8"))["gungye-wiki"]
         self.assertTrue(job["interruptible"])
         self.assertIn("@sha256:", job["image"])
         self.is_the_command(job["script"][0])
         settings = self.top / ".gitlab-ci.yml"
-        self.assertEqual(yaml.safe_load(settings.read_text(encoding="utf-8")), {"include": [{"local": ".gitlab/anchorwiki.yml"}]})
+        self.assertEqual(yaml.safe_load(settings.read_text(encoding="utf-8")), {"include": [{"local": ".gitlab/gungye-wiki.yml"}]})
         settings.write_text("stages: [own]\n", encoding="utf-8")
         said = self.write("gitlab")
         self.assertTrue(any("stays as it is" in line for line in said), said)
@@ -313,18 +313,18 @@ class CiFilesTest(unittest.TestCase):
         self.assertTrue(shell.startswith("set -eu\n"))
         for never in ("${{", "$CI_", "$GITHUB_", "@SHA256@", "@VERSION@", "@KB@", "@MAIN@"):
             self.assertNotIn(never, shell)
-        self.assertIn(f"{self.sum}  $work/anchorwiki.tar.gz", shell)
+        self.assertIn(f"{self.sum}  $work/gungye-wiki.tar.gz", shell)
         self.assertEqual(shell.count("curl "), shell.count("sha256sum -c -"))
         self.assertTrue(shell.rstrip().endswith('/scripts/check.py" --as-merged --kb "team/kb"'), shell)
 
     def test_a_new_version_keeps_what_the_owner_added(self) -> None:
         self.write("github")
-        file = self.top / ".github" / "workflows" / "anchorwiki.yml"
+        file = self.top / ".github" / "workflows" / "gungye-wiki.yml"
         file.write_text(file.read_text(encoding="utf-8").replace('--kb "team/kb"', '--kb "team/kb" --may-be-unread shop'), encoding="utf-8")
         self.write("github", "9.9.0")
         text = file.read_text(encoding="utf-8")
         self.assertIn('--kb "team/kb" --may-be-unread shop\n', text)
-        self.assertIn("anchorwiki-9.9.0.tar.gz", text)
+        self.assertIn("gungye-wiki-9.9.0.tar.gz", text)
         self.assertNotIn("9.8.7", text)
 
     def test_what_is_refused_writes_nothing(self) -> None:
@@ -335,10 +335,10 @@ class CiFilesTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "cannot stand in a file for CI"):
             ci_files.write_ci("github", odd, "9.8.7", lambda url: b"")
         self.assertFalse((self.top / ".github").exists())
-        own = self.top / ".github" / "workflows" / "anchorwiki.yml"
+        own = self.top / ".github" / "workflows" / "gungye-wiki.yml"
         own.parent.mkdir(parents=True)
         own.write_text("name: mine\n", encoding="utf-8")
-        with self.assertRaisesRegex(ValueError, "not from AnchorWiki"):
+        with self.assertRaisesRegex(ValueError, "not from Gungye Wiki"):
             self.write("github")
         self.assertEqual(own.read_text(encoding="utf-8"), "name: mine\n")
 

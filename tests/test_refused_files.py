@@ -12,14 +12,14 @@ from pathlib import Path
 from unittest import mock
 
 import tests  # noqa: F401 - settings of its own
-from kagkit.adapters import slow_files
-from kagkit.adapters.cache.reading_cache import FolderReadings
-from kagkit.adapters.lsp import pool
-from kagkit.adapters.lsp.catalog import Ready
-from kagkit.adapters.lsp.patience import Watch
-from kagkit.adapters.lsp.refused_files import NotFound, find_refused
-from kagkit.application.map_uc import _without_refused
-from kagkit.ports.lsp import ServerFailed
+from gungye_wiki.adapters import slow_files
+from gungye_wiki.adapters.cache.reading_cache import FolderReadings
+from gungye_wiki.adapters.lsp import pool
+from gungye_wiki.adapters.lsp.catalog import Ready
+from gungye_wiki.adapters.lsp.patience import Watch
+from gungye_wiki.adapters.lsp.refused_files import NotFound, find_refused
+from gungye_wiki.application.map_uc import _without_refused
+from gungye_wiki.ports.lsp import ServerFailed
 from scripts import add_source, init, update
 from scripts import map as map_command
 from tests.test_lsp import NEEDS_TS
@@ -44,14 +44,14 @@ while True:
     elif method == "textDocument/didOpen": opened[m["params"]["textDocument"]["uri"]] = m["params"]["textDocument"]["text"]
     elif method == "textDocument/definition":
         uri = m["params"]["textDocument"]["uri"]; asked = path(uri); top = asked.parent
-        while not (top / "anchorwiki-canary").is_dir(): top = top.parent
+        while not (top / "gungye-wiki-canary").is_dir(): top = top.parent
         everything = "".join(p.read_text() for p in top.rglob("*.py"))
         if "SPOILS" in everything: write({"id": m["id"], "error": {"code": 1, "message": "a line of code"}}); continue
         if "KILLS ALL" in everything or "KILLS" in opened[uri]: sys.exit(3)
-        if "SILENCES" in opened[uri]: write({"method": "anchorwiki/silent"}); continue
+        if "SILENCES" in opened[uri]: write({"method": "gungye-wiki/silent"}); continue
         if "UNHEARD" in opened[uri]: write({"id": m["id"], "error": {"code": -32601, "message": "?"}}); continue
         if "ONCE" in opened[uri] and not os.path.exists(sys.argv[1]): open(sys.argv[1], "w").close(); sys.exit(3)
-        target = top / "anchorwiki-canary" / "anchorwiki_canary_a.py"
+        target = top / "gungye-wiki-canary" / "gungye_wiki_canary_a.py"
         zero = {"line": 0, "character": 0}
         write({"id": m["id"], "result": [{"uri": target.as_uri(), "range": {"start": zero, "end": zero}}] if asked.parent == target.parent else []})
     elif method == "shutdown": write({"id": m["id"], "result": None})
@@ -99,7 +99,7 @@ class LeftOutTest(unittest.TestCase):
 
         def look_or_silenced(watch: Watch, seen: int = 0) -> None:
             real_look(watch, seen)
-            if any(("anchorwiki/silent", None) in getattr(s, "notes", ()) for s in watch._servers):
+            if any(("gungye-wiki/silent", None) in getattr(s, "notes", ()) for s in watch._servers):
                 watch._moved -= watch._patience.quiet + 1.0
                 real_look(watch, seen)
 
@@ -235,7 +235,7 @@ class LeftOutTest(unittest.TestCase):
 
         two = "def pay():\n    return 1\n\n\ndef {}():\n    return pay()\n"
         commit(good=two.format("fee"), bad=two.format("tax"))
-        with mock.patch.dict(os.environ, KAG_CONFIG_DIR=str(self.top / "c"), KAG_CACHE_DIR=str(self.top / "k")):
+        with mock.patch.dict(os.environ, GUNGYE_WIKI_CONFIG_DIR=str(self.top / "c"), GUNGYE_WIKI_CACHE_DIR=str(self.top / "k")):
             said(init, "--pack", str(Path(__file__).resolve().parents[1] / "packs/code-repo"))
             said(add_source, "shop", str(shop), "--kind", "code")
             for command in (update, map_command):  # update.py goes on with a map that is there

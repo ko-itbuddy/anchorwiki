@@ -16,8 +16,8 @@ for place in (str(ROOT), str(ROOT / "tests")):
 
 import tests  # noqa: E402, F401 - settings of its own
 
-from kagkit.adapters.route_map.spring_clients import SpringClientReader  # noqa: E402
-from kagkit.domain.route_map import MapConfig  # noqa: E402
+from gungye_wiki.adapters.route_map.spring_clients import SpringClientReader  # noqa: E402
+from gungye_wiki.domain.route_map import MapConfig  # noqa: E402
 from scripts import answer, build, fetch, query  # noqa: E402
 from test_map_kb import API, FALLBACK, KbCase, run  # noqa: E402
 from test_map_write import commit  # noqa: E402

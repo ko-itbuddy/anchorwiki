@@ -14,7 +14,7 @@ from pathlib import Path
 from unittest import mock
 
 import tests  # noqa: F401 - settings of its own
-from kagkit.adapters.cache import passing_folder
+from gungye_wiki.adapters.cache import passing_folder
 from scripts import add_source, init, query, update
 from tests.test_peers import run
 
@@ -22,7 +22,7 @@ ROOT = Path(__file__).resolve().parents[1]
 STAYS = """
 import sys, time
 sys.path.insert(0, sys.argv[1])
-from kagkit.adapters.cache.passing_folder import make_folder
+from gungye_wiki.adapters.cache.passing_folder import make_folder
 folder = make_folder(sys.argv[2])
 (folder / "copy.txt").write_text("heron-word")
 print(folder, flush=True)
@@ -37,7 +37,7 @@ class PassingFolderTest(unittest.TestCase):
         self.top = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
         (self.top / "tmp").mkdir()
         self.enterContext(mock.patch.dict(
-            os.environ, KAG_CONFIG_DIR=str(self.top / "c"), KAG_CACHE_DIR=str(self.top / "k"), TMPDIR=str(self.top / "tmp"), TEMP=str(self.top / "tmp"), TMP=str(self.top / "tmp")))
+            os.environ, GUNGYE_WIKI_CONFIG_DIR=str(self.top / "c"), GUNGYE_WIKI_CACHE_DIR=str(self.top / "k"), TMPDIR=str(self.top / "tmp"), TEMP=str(self.top / "tmp"), TMP=str(self.top / "tmp")))
         self.enterContext(mock.patch.object(tempfile, "tempdir", str(self.top / "tmp")))
 
     def started(self, prefix: str = "kag-view-") -> tuple[subprocess.Popen[str], Path]:

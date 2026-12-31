@@ -34,18 +34,18 @@ from hosted import HOST  # noqa: E402
 from test_fresh_read import GitKBCase, commit_push, git  # noqa: E402
 
 from tests.living_codec import WikiCodec, said_by_files  # noqa: E402
-from kagkit.adapters.evidence.paper_adapter import PaperEvidenceAdapter  # noqa: E402
-from kagkit.adapters.evidence.web_adapter import WebEvidenceAdapter  # noqa: E402
-from kagkit.adapters.fs import LocalFS  # noqa: E402
-from kagkit.adapters.vcs import git_env, git_facts, trust  # noqa: E402
-from kagkit.adapters.vcs.all_settings import short_name  # noqa: E402
-from kagkit.adapters.vcs.git_env import question_about  # noqa: E402
-from kagkit.adapters.vcs.git_vcs import GitVersionControl  # noqa: E402
-from kagkit.adapters.vcs.inside import write_unit  # noqa: E402
-from kagkit.adapters.vcs.none_vcs import NoneVersionControl  # noqa: E402
-from kagkit.adapters.vcs.source_files import files_under  # noqa: E402
-from kagkit.adapters.vcs.worktree_snapshot import GitWorktreeSnapshotter  # noqa: E402
-from kagkit.domain.model import Anchor, Locator, Rows, Source, SourceUnreachableError, UntrustedRepositoryError  # noqa: E402
+from gungye_wiki.adapters.evidence.paper_adapter import PaperEvidenceAdapter  # noqa: E402
+from gungye_wiki.adapters.evidence.web_adapter import WebEvidenceAdapter  # noqa: E402
+from gungye_wiki.adapters.fs import LocalFS  # noqa: E402
+from gungye_wiki.adapters.vcs import git_env, git_facts, trust  # noqa: E402
+from gungye_wiki.adapters.vcs.all_settings import short_name  # noqa: E402
+from gungye_wiki.adapters.vcs.git_env import question_about  # noqa: E402
+from gungye_wiki.adapters.vcs.git_vcs import GitVersionControl  # noqa: E402
+from gungye_wiki.adapters.vcs.inside import write_unit  # noqa: E402
+from gungye_wiki.adapters.vcs.none_vcs import NoneVersionControl  # noqa: E402
+from gungye_wiki.adapters.vcs.source_files import files_under  # noqa: E402
+from gungye_wiki.adapters.vcs.worktree_snapshot import GitWorktreeSnapshotter  # noqa: E402
+from gungye_wiki.domain.model import Anchor, Locator, Rows, Source, SourceUnreachableError, UntrustedRepositoryError  # noqa: E402
 
 LINE = re.compile(r"^  ([0-9a-f]{64} .+)$", re.MULTILINE)
 MODES = unittest.skipUnless(os.name == "posix", "Windows has no modes that close a file or a folder")
@@ -68,11 +68,11 @@ def link(at: Path, to: Path) -> None:
         raise unittest.SkipTest(f"no links here: {exc}") from exc
 
 
-ASKED = re.compile(r"^  .* trust --kb (.+)$", re.MULTILINE)  # `anc`, or the start script with the settings in front
+ASKED = re.compile(r"^  .* trust --kb (.+)$", re.MULTILINE)  # `gye`, or the start script with the settings in front
 
 
 def lines_of(said: str) -> list[str]:
-    """What a yes to all that `anc trust` then asks about would write; where no command is named, the lines that are shown."""
+    """What a yes to all that `gye trust` then asks about would write; where no command is named, the lines that are shown."""
     from scripts import trust as command
 
     if not (named := ASKED.findall(said)):
@@ -791,7 +791,7 @@ class TestOtherPlaces(Case):
         settings = self.kb / "kb.toml"  # as init makes it: with a database of this machine
         settings.write_text(settings.read_text(encoding="utf-8").replace('cache = "null"\n', ""), encoding="utf-8")
         there = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
-        self.enterContext(mock.patch.dict(os.environ, KAG_CACHE_DIR=str(there / "mine")))
+        self.enterContext(mock.patch.dict(os.environ, GUNGYE_WIKI_CACHE_DIR=str(there / "mine")))
         self.ok("add_source", "notes", str(own), "--kind", "doc")  # a command of the user names it: accepted
         self.ok("fetch")
         self.ok("ingest")
@@ -800,7 +800,7 @@ class TestOtherPlaces(Case):
         self.assertEqual(self.places_with("my own words", self.kb), [])
         self.list.unlink()  # the same KB on another machine
         there /= "other"
-        os.environ["KAG_CACHE_DIR"] = str(there)
+        os.environ["GUNGYE_WIKI_CACHE_DIR"] = str(there)
         for command, args in (("query", ("words",)), ("check", ()), ("fetch", ()), ("ingest", ())):
             done = self.cli(command, *args)
             self.assertEqual(done.returncode, 4, command + done.stderr)
@@ -932,7 +932,7 @@ class TestValues(Case):
         """The name of the program, in whatever form it reaches a call, stands in `git_env.py` only,
         and a file that begins to start programs has to be added here by someone who looked at it."""
         named, starting = [], set()
-        for path in [p for top in ("kagkit", "scripts") for p in (ROOT / top).rglob("*.py")]:
+        for path in [p for top in ("gungye_wiki", "scripts") for p in (ROOT / top).rglob("*.py")]:
             where = path.relative_to(ROOT).as_posix()
             tree = ast.parse(path.read_text(encoding="utf-8"))
             for node in ast.walk(tree):
@@ -946,36 +946,36 @@ class TestValues(Case):
                     self.assertFalse([a.name for a in node.names if a.name != "PathLike"], f"{where}:{node.lineno}")
                 if isinstance(node, ast.Import):
                     self.assertFalse([a.name for a in node.names if a.name in ("subprocess", "os") and a.asname], where)
-        self.assertEqual(sorted(p for p in named if p != "kagkit/adapters/vcs/git_env.py"), [
-            "kagkit/adapters/vcs/git_vcs.py",  # the name of the adapter
-            "kagkit/domain/git_address.py",  # an address that begins with `git://`
-            "kagkit/domain/log_lines.py",  # who wrote a line: `by: git`
-            "kagkit/domain/personal_data.py",  # the user name in `git@host`, which is no person
+        self.assertEqual(sorted(p for p in named if p != "gungye_wiki/adapters/vcs/git_env.py"), [
+            "gungye_wiki/adapters/vcs/git_vcs.py",  # the name of the adapter
+            "gungye_wiki/domain/git_address.py",  # an address that begins with `git://`
+            "gungye_wiki/domain/log_lines.py",  # who wrote a line: `by: git`
+            "gungye_wiki/domain/personal_data.py",  # the user name in `git@host`, which is no person
             *["scripts/install.py"] * 3,  # whether it is installed
         ])
         self.assertEqual(starting, {
-            "kagkit/adapters/auto_repair.py",  # explicit claude or codex CLI on PATH, fixed cwd, own process group
-            "kagkit/adapters/codec/light_check.py",  # isolated Python running the installed pattern scanner with a timeout
-            "kagkit/adapters/collab/command.py",
-            "kagkit/adapters/companions.py",  # `skillshare` and `claude` of a full folder of PATH list what they have, from the home folder
-            "kagkit/adapters/connectors/github.py",  # `gh` of a full folder of PATH, calling the GitHub API
-            "kagkit/adapters/grouper/child.py",  # this Python with scripts/group.py
-            "kagkit/adapters/key_store.py",  # the key store of the system, by its full path; nothing of a knowledge base reaches it
-            "kagkit/adapters/lsp/catalog.py", "kagkit/adapters/lsp/client.py", "kagkit/adapters/lsp/installer.py",
-            "kagkit/adapters/lsp/patience.py",
-            "kagkit/adapters/lsp/runtimes.py",  # the `java` and `node` of a full folder of PATH, asked for their version
-            "kagkit/adapters/parser_packages.py",  # `uv`, found in a full folder of PATH; it fetches our own packages
-            "kagkit/adapters/system/processes.py",  # `taskkill` of a full folder of PATH, for a server that we started
-            "kagkit/adapters/plugin_sync.py",  # plugin CLIs found in full folders of PATH, only on explicit terminal sync
-            "kagkit/adapters/reader/cli_reader.py", "kagkit/adapters/route_map/noir.py",  # Noir of a full folder of PATH, in a temporary folder, with few names of the environment
-            "kagkit/adapters/vcs/git_env.py",
-            "kagkit/adapters/vcs/github_tip.py",  # `gh auth token` from a full folder of PATH, when gh is installed
-            "scripts/anc.py", "scripts/install.py", "scripts/skill_share.py", "scripts/update.py",
+            "gungye_wiki/adapters/auto_repair.py",  # explicit claude or codex CLI on PATH, fixed cwd, own process group
+            "gungye_wiki/adapters/codec/light_check.py",  # isolated Python running the installed pattern scanner with a timeout
+            "gungye_wiki/adapters/collab/command.py",
+            "gungye_wiki/adapters/companions.py",  # `skillshare` and `claude` of a full folder of PATH list what they have, from the home folder
+            "gungye_wiki/adapters/connectors/github.py",  # `gh` of a full folder of PATH, calling the GitHub API
+            "gungye_wiki/adapters/grouper/child.py",  # this Python with scripts/group.py
+            "gungye_wiki/adapters/key_store.py",  # the key store of the system, by its full path; nothing of a knowledge base reaches it
+            "gungye_wiki/adapters/lsp/catalog.py", "gungye_wiki/adapters/lsp/client.py", "gungye_wiki/adapters/lsp/installer.py",
+            "gungye_wiki/adapters/lsp/patience.py",
+            "gungye_wiki/adapters/lsp/runtimes.py",  # the `java` and `node` of a full folder of PATH, asked for their version
+            "gungye_wiki/adapters/parser_packages.py",  # `uv`, found in a full folder of PATH; it fetches our own packages
+            "gungye_wiki/adapters/system/processes.py",  # `taskkill` of a full folder of PATH, for a server that we started
+            "gungye_wiki/adapters/plugin_sync.py",  # plugin CLIs found in full folders of PATH, only on explicit terminal sync
+            "gungye_wiki/adapters/reader/cli_reader.py", "gungye_wiki/adapters/route_map/noir.py",  # Noir of a full folder of PATH, in a temporary folder, with few names of the environment
+            "gungye_wiki/adapters/vcs/git_env.py",
+            "gungye_wiki/adapters/vcs/github_tip.py",  # `gh auth token` from a full folder of PATH, when gh is installed
+            "scripts/gye.py", "scripts/install.py", "scripts/skill_share.py", "scripts/update.py",
             "scripts/open_ai.py",  # `claude`, `codex` or `agy` of a full folder of PATH, which the user asked for by name
             "scripts/self.py",  # `sh`, found in a full folder of PATH, with our own install.sh; nothing of a knowledge base reaches it
             "scripts/doctor.py",  # `uv --version`, and our own guard with this Python
         })
-        for path in [p for top in ("kagkit", "scripts") for p in (ROOT / top).rglob("*.py")]:
+        for path in [p for top in ("gungye_wiki", "scripts") for p in (ROOT / top).rglob("*.py")]:
             if path.name == "git_env.py":
                 continue
             for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
@@ -1290,7 +1290,7 @@ class TestLinksOutOfAFolder(Folder):
     def test_a_folder_of_the_kb_the_user_keeps_elsewhere(self) -> None:
         (self.kb / "kb.toml").write_text('pack = "packs/code-repo"\n', encoding="utf-8")
         self.link(self.kb / "snapshots", self.own)
-        with mock.patch.dict(os.environ, {"KAG_CONFIG_DIR": str(self.tmp / "settings")}):
+        with mock.patch.dict(os.environ, {"GUNGYE_WIKI_CONFIG_DIR": str(self.tmp / "settings")}):
             with self.assertRaises(ValueError) as raised:
                 LocalFS(ROOT).read_kb_config(str(self.kb))
             (self.tmp / "settings").mkdir(mode=0o700)
@@ -1307,10 +1307,10 @@ class TestLinksOutOfAFolder(Folder):
         self.assertEqual([p.name for p in self.own.iterdir()], ["note.md"])
 
     def test_no_connector_writes_through_a_link(self) -> None:
-        from kagkit.adapters.cache.image_cache import DesignImageCache
-        from kagkit.adapters.connectors.confluence import ConfluenceConnector
-        from kagkit.adapters.connectors.figma import FigmaConnector
-        from kagkit.adapters.connectors.jira import JiraConnector
+        from gungye_wiki.adapters.cache.image_cache import DesignImageCache
+        from gungye_wiki.adapters.connectors.confluence import ConfluenceConnector
+        from gungye_wiki.adapters.connectors.figma import FigmaConnector
+        from gungye_wiki.adapters.connectors.jira import JiraConnector
 
         def figma(url: str, headers: dict[str, str]) -> dict:
             if "/images/" in url:
@@ -1345,7 +1345,7 @@ class TestLinksOutOfAFolder(Folder):
                 self.assertEqual((self.own / "note.md").read_text(encoding="utf-8"), "my own words")
 
     def test_an_export_does_not_write_through_a_link(self) -> None:
-        from kagkit.adapters.cache.image_cache import DesignImageCache
+        from gungye_wiki.adapters.cache.image_cache import DesignImageCache
         from scripts import design_unit
 
         text = "---\nunit_id: x\ntitle: X\nunit_kind: component\nversion: 1\n---\n\nbody\n"
@@ -1443,8 +1443,8 @@ class TestEvidenceNobodyReads(Case):
         self.assertIn("[s1] 0 node(s)", after.stdout)
 
     def test_a_claim_with_it_is_not_taken(self) -> None:
-        from kagkit.adapters.pack_toml import TomlPackLoader
-        from kagkit.application.evidence_gate_uc import stale_evidence
+        from gungye_wiki.adapters.pack_toml import TomlPackLoader
+        from gungye_wiki.application.evidence_gate_uc import stale_evidence
 
         rows = Rows.empty()
         rows.upsert("source", _source())

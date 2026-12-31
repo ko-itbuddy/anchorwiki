@@ -27,21 +27,21 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402, F401 - settings of its own
-from kagkit.adapters.lsp import catalog as catalog_module  # noqa: E402
-from kagkit.adapters.lsp.catalog import Pinned, Ready, find, load_catalog  # noqa: E402
-from kagkit.adapters.lsp.client import LspClient  # noqa: E402
-from kagkit.adapters.lsp.patience import Patience, Watch, cpu_seconds  # noqa: E402
-from kagkit.adapters.lsp.installer import RECEIPT, Installer  # noqa: E402
-from kagkit.adapters.lsp.pool import LocalServers  # noqa: E402
-from kagkit.adapters.lsp.runtimes import unmet  # noqa: E402
-from kagkit.adapters.lsp.probe import check  # noqa: E402
-from kagkit.adapters.lsp.spring import CANARY, SpringServer  # noqa: E402
-from kagkit.adapters.lsp.workspace import Workspace, read_jsonc  # noqa: E402
-from kagkit.adapters.route_map.spring_routes import SpringRouteReader  # noqa: E402
-from kagkit.adapters.route_map.ts_calls import TsCallReader  # noqa: E402
-from kagkit.domain.route_map import MapConfig, show_path  # noqa: E402
-from kagkit.ports.lsp import FrameworkRoute, ServerFailed, ServerUse  # noqa: E402
-from scripts import anc, lsp  # noqa: E402
+from gungye_wiki.adapters.lsp import catalog as catalog_module  # noqa: E402
+from gungye_wiki.adapters.lsp.catalog import Pinned, Ready, find, load_catalog  # noqa: E402
+from gungye_wiki.adapters.lsp.client import LspClient  # noqa: E402
+from gungye_wiki.adapters.lsp.patience import Patience, Watch, cpu_seconds  # noqa: E402
+from gungye_wiki.adapters.lsp.installer import RECEIPT, Installer  # noqa: E402
+from gungye_wiki.adapters.lsp.pool import LocalServers  # noqa: E402
+from gungye_wiki.adapters.lsp.runtimes import unmet  # noqa: E402
+from gungye_wiki.adapters.lsp.probe import check  # noqa: E402
+from gungye_wiki.adapters.lsp.spring import CANARY, SpringServer  # noqa: E402
+from gungye_wiki.adapters.lsp.workspace import Workspace, read_jsonc  # noqa: E402
+from gungye_wiki.adapters.route_map.spring_routes import SpringRouteReader  # noqa: E402
+from gungye_wiki.adapters.route_map.ts_calls import TsCallReader  # noqa: E402
+from gungye_wiki.domain.route_map import MapConfig, show_path  # noqa: E402
+from gungye_wiki.ports.lsp import FrameworkRoute, ServerFailed, ServerUse  # noqa: E402
+from scripts import gye, lsp  # noqa: E402
 
 HAS_PARSERS = importlib.util.find_spec("tree_sitter_java") is not None
 
@@ -185,7 +185,7 @@ while True:
         names = ["/r%d" % i for i in range(1 + int((min(time.monotonic() - begun, wait) if mode == "grow" else 0) / 0.5))]
         spot = {"uri": sys.argv[3], "range": {"start": {"line": 0}, "end": {"line": 0}}}
         write({"id": m["id"], "result": [
-            {"name": "@" + n + " -- GET", "location": spot} for n in names + ["/anchorwiki-canary"] * done]})
+            {"name": "@" + n + " -- GET", "location": spot} for n in names + ["/gungye-wiki-canary"] * done]})
     elif method == "shutdown": write({"id": m["id"], "result": None})
     elif method == "exit": sys.exit(0)
 '''
@@ -221,7 +221,7 @@ class TestPatience(unittest.TestCase):
     def test_a_silent_one_is_given_up_and_its_log_is_no_progress(self) -> None:
         for mode in ("silent", "logs"):
             with self.subTest(mode), self.assertRaisesRegex(
-                    ServerFailed, "did not say that it is ready: nothing moved for 2 s; .*anc doctor"):
+                    ServerFailed, "did not say that it is ready: nothing moved for 2 s; .*gye doctor"):
                 check(self.ready(mode, 40.0), self.folder / mode, self.PATIENCE)
 
     def test_the_upper_limit_ends_the_wait_for_a_busy_one(self) -> None:
@@ -252,7 +252,7 @@ class TestPatience(unittest.TestCase):
                 return self.used
 
         own, partner, now = Server(), Server(), [0.0]
-        with mock.patch("kagkit.adapters.lsp.patience.time.monotonic", lambda: now[0]):
+        with mock.patch("gungye_wiki.adapters.lsp.patience.time.monotonic", lambda: now[0]):
             watch = Watch([own, partner], Patience(60, 900), "x")
             for _ in range(5):  # 10 % of a processor
                 now[0] += 50
@@ -275,7 +275,7 @@ class TestPatience(unittest.TestCase):
                 server.heard += 2
                 server.cpu_seconds.return_value += seconds
 
-        with mock.patch("kagkit.adapters.lsp.patience.time.monotonic", lambda: now[0]):
+        with mock.patch("gungye_wiki.adapters.lsp.patience.time.monotonic", lambda: now[0]):
             watch = Watch([server], Patience(60, 900), "x")
             ask(watch, 100)  # a long answer is not silence
             watch.look()
@@ -345,7 +345,7 @@ class TestWorkspace(unittest.TestCase):
             "../out/C.java": "class C {}\n"})
         written = (self.root / ".classpath").read_text(encoding="utf-8")
         self.assertIn('path="core/src/main/java"', written)
-        self.assertIn('path="" excluding="anchorwiki-stubs/|core/src/main/java/|', written)
+        self.assertIn('path="" excluding="gungye-wiki-stubs/|core/src/main/java/|', written)
         self.assertFalse((self.root.parent / "out").exists())
 
 
@@ -455,7 +455,7 @@ class TestCatalog(unittest.TestCase):
 class TestCommands(unittest.TestCase):
     def run_main(self, main, *args: str, home: str) -> tuple[int, str]:
         out = io.StringIO()
-        env = {"ANCHORWIKI_HOME": home, "HOME": home, "USERPROFILE": home}
+        env = {"GUNGYE_WIKI_HOME": home, "HOME": home, "USERPROFILE": home}
         with mock.patch.dict(os.environ, env), contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
             try:
                 code = main(list(args))
@@ -465,16 +465,16 @@ class TestCommands(unittest.TestCase):
 
     def test_install_needs_yes_and_list_shows_what_is_missing(self) -> None:
         with tempfile.TemporaryDirectory() as home, mock.patch.object(catalog_module, "on_path", return_value=None):
-            code, shown = self.run_main(anc.main, "install", "php", home=home)
+            code, shown = self.run_main(gye.main, "install", "php", home=home)
             self.assertEqual(code, 3)
             for part in ("4.8 MB", "MIT", "https://github.com/phpactor", "sha256 1ae84e18", "--yes"):
                 self.assertIn(part, shown)
             self.assertEqual(list(Path(home).iterdir()), [])
-            code, shown = self.run_main(anc.main, "list", home=home)
+            code, shown = self.run_main(gye.main, "list", home=home)
             self.assertEqual(code, 0)
-            self.assertIn("run `anc install java --yes`", shown)
+            self.assertIn("run `gye install java --yes`", shown)
             self.assertIn("tree-sitter-java", shown)
-            code, shown = self.run_main(anc.main, "doctor", "java", home=home)
+            code, shown = self.run_main(gye.main, "doctor", "java", home=home)
             self.assertEqual((code, "FAIL java" in shown), (1, True))
             self.assertEqual(self.run_main(lsp.main, "install", "nothing", home=home)[0], 2)
 
@@ -489,28 +489,28 @@ class TestCommands(unittest.TestCase):
             rows = json.loads(self.run_main(lsp.main, "list", "--json", home=home)[1])["servers"]
             self.assertEqual([(r["pinned"], r["installed"]) for r in rows if r["name"] == "php"], [(version, ""), ("", "1.18.5")])
             code, shown = self.run_main(lsp.main, "doctor", "php", home=home)
-            self.assertEqual((code, "run `anc install php --yes`" in shown), (1, True))
+            self.assertEqual((code, "run `gye install php --yes`" in shown), (1, True))
             code, shown = self.run_main(lsp.main, "uninstall", "php", home=home)
             self.assertEqual((code, "ok removed php 1.18.5" in shown, (Path(home) / "servers" / "php").exists()), (0, True, False))
 
     def test_setup_writes_removes_and_never_overwrites_a_strangers_file(self) -> None:
-        with tempfile.TemporaryDirectory() as home, mock.patch.object(anc, "on_path", return_value=None):
-            shim = Path(home) / ".local" / "bin" / ("anc.cmd" if os.name == "nt" else "anc")
-            self.assertEqual(self.run_main(anc.main, "setup", home=home)[0], 0)
-            self.assertIn("anc.py", shim.read_text(encoding="utf-8"))
-            self.assertEqual(self.run_main(anc.main, "setup", home=home)[0], 0)
-            self.assertEqual(self.run_main(anc.main, "setup", "--remove", home=home)[0], 0)
+        with tempfile.TemporaryDirectory() as home, mock.patch.object(gye, "on_path", return_value=None):
+            shim = Path(home) / ".local" / "bin" / ("gye.cmd" if os.name == "nt" else "gye")
+            self.assertEqual(self.run_main(gye.main, "setup", home=home)[0], 0)
+            self.assertIn("gye.py", shim.read_text(encoding="utf-8"))
+            self.assertEqual(self.run_main(gye.main, "setup", home=home)[0], 0)
+            self.assertEqual(self.run_main(gye.main, "setup", "--remove", home=home)[0], 0)
             self.assertFalse(shim.exists())
             shim.write_text("someone else's")
             for extra in ((), ("--remove",)):
-                self.assertEqual(self.run_main(anc.main, "setup", *extra, home=home)[0], 1)
+                self.assertEqual(self.run_main(gye.main, "setup", *extra, home=home)[0], 1)
             self.assertEqual(shim.read_text(), "someone else's")
 
     def test_other_words_run_the_scripts(self) -> None:
         with tempfile.TemporaryDirectory() as home:
-            self.assertEqual(self.run_main(anc.main, "no-such-script", home=home)[0], 2)
+            self.assertEqual(self.run_main(gye.main, "no-such-script", home=home)[0], 2)
         done = subprocess.run(
-            [sys.executable, str(ROOT / "scripts" / "anc.py"), "pack", "lint", str(ROOT / "packs" / "code-repo")],
+            [sys.executable, str(ROOT / "scripts" / "gye.py"), "pack", "lint", str(ROOT / "packs" / "code-repo")],
             capture_output=True, check=False)
         self.assertEqual(done.returncode, 0)
 
@@ -535,7 +535,7 @@ class TestCommands(unittest.TestCase):
             contextlib.redirect_stdout(buf := io.StringIO()),
         ):
             self.assertEqual(lsp._list({}, mock.Mock(), False), 0)
-        self.assertIn("anc install parsers --yes", buf.getvalue())
+        self.assertIn("gye install parsers --yes", buf.getvalue())
         self.assertNotIn("uv run --extra", buf.getvalue())
 
 
@@ -549,7 +549,7 @@ class TestMissingServerIsShown(unittest.TestCase):
         self.assertEqual([show_path(c.path) for c in read.calls], ["/api/x"])
         (use,) = servers.uses()
         self.assertEqual((use.source, use.language, use.state), ("web", "typescript", "missing"))
-        self.assertIn("anc install typescript", use.reason)
+        self.assertIn("gye install typescript", use.reason)
 
     def test_a_server_that_did_not_start_is_not_started_again(self) -> None:
         with tempfile.TemporaryDirectory() as home, mock.patch.object(

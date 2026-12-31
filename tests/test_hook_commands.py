@@ -13,7 +13,7 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import tests  # noqa: F401 - settings of its own
-from kagkit.domain.model import DEFAULT_FORMAT  # noqa: E402
+from gungye_wiki.domain.model import DEFAULT_FORMAT  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 WINDOWS = sys.platform == "win32"
@@ -172,7 +172,7 @@ class TestHookCommands(unittest.TestCase):
                 with self.subTest(agent=agent, line=line):
                     done = _run(line, Path(folder), ALLOWED, _env(agent, None))
                     self.assertEqual(done.returncode, 2)
-                    self.assertIn(b"start a new session in the AnchorWiki folder", done.stderr)
+                    self.assertIn(b"start a new session in the Gungye Wiki folder", done.stderr)
 
     def hint_clone(self) -> Path:
         folder = tempfile.TemporaryDirectory()
@@ -282,12 +282,12 @@ class TestPluginCommands(unittest.TestCase):
                     line = [part.replace("${CLAUDE_PLUGIN_ROOT}", "${env:CLAUDE_PLUGIN_ROOT}") for part in line]
                 yield agent, line, self.work
         if kind == GUARD:
-            groups = json.loads((ROOT / "hooks.json").read_text(encoding="utf-8"))["anchorwiki-guard"]["PreToolUse"]
+            groups = json.loads((ROOT / "hooks.json").read_text(encoding="utf-8"))["gungye-wiki-guard"]["PreToolUse"]
             command = groups[0]["hooks"][0]["command"]
             yield "agy", f'{os.environ.get("COMSPEC", "cmd.exe")} /C "{command}"' if WINDOWS else ["sh", "-c", command], root
 
     def start(self, line: Line, folder: Path, root: Path, payload: dict[str, object]) -> subprocess.CompletedProcess[bytes]:
-        env = {**os.environ, "CLAUDE_PLUGIN_ROOT": str(root), "KAG_CONFIG_DIR": str(self.top / "settings")}
+        env = {**os.environ, "CLAUDE_PLUGIN_ROOT": str(root), "GUNGYE_WIKI_CONFIG_DIR": str(self.top / "settings")}
         return _run(line, folder, {"cwd": str(self.work), **payload}, env)
 
     @staticmethod
@@ -337,12 +337,12 @@ class TestPluginCommands(unittest.TestCase):
                 self.assertEqual((done.returncode, done.stdout.strip()), (0, b""), done.stderr)
                 done = self.start(line, plain, self.plugin, {**PROMPT, "cwd": str(plain)})
                 self.assertEqual(done.returncode, 0, done.stderr)
-                self.assertIn("`map` skill of the plugin anchorwiki", json.loads(done.stdout)["hookSpecificOutput"]["additionalContext"])
-        agy_hint = json.loads((ROOT / "hooks.json").read_text(encoding="utf-8"))["anchorwiki-skill-hint"]["PreInvocation"][0]["command"]
+                self.assertIn("`map` skill of the plugin gungye-wiki", json.loads(done.stdout)["hookSpecificOutput"]["additionalContext"])
+        agy_hint = json.loads((ROOT / "hooks.json").read_text(encoding="utf-8"))["gungye-wiki-skill-hint"]["PreInvocation"][0]["command"]
         agy_line: Line = f'{os.environ.get("COMSPEC", "cmd.exe")} /C "{agy_hint}"' if WINDOWS else ["sh", "-c", agy_hint]
         done = self.start(agy_line, self.plugin, self.plugin, {"lastUserInput": "지도 채워 줘", "invocationNum": 0, "cwd": str(plain)})
         self.assertEqual(done.returncode, 0, done.stderr)
-        self.assertIn("`map` skill of the plugin anchorwiki", json.loads(done.stdout)["injectSteps"][0]["systemMessage"]["systemMessage"])
+        self.assertIn("`map` skill of the plugin gungye-wiki", json.loads(done.stdout)["injectSteps"][0]["systemMessage"]["systemMessage"])
         done = self.start(agy_line, self.plugin, self.plugin, {"lastUserInput": "지도 채워 줘", "invocationNum": 1, "cwd": str(plain)})
         self.assertEqual((done.returncode, done.stdout.strip()), (0, b""), done.stderr)
 
@@ -359,7 +359,7 @@ class TestPluginCommands(unittest.TestCase):
         env = {
             **os.environ,
             "CLAUDE_PLUGIN_ROOT": str(self.plugin),
-            "KAG_CONFIG_DIR": str(self.top / "settings"),
+            "GUNGYE_WIKI_CONFIG_DIR": str(self.top / "settings"),
             "PATH": path,
         }
         store = (self.kb / "kb.db").as_posix()

@@ -18,9 +18,9 @@ for place in (ROOT, ROOT / "tests"):
 
 import tests  # noqa: E402, F401 - settings of its own
 from tests import sourced  # noqa: E402
-from kagkit.domain.names import either_or, exact_names, is_called  # noqa: E402
-from kagkit.domain.relation_catalogue import read_catalogue  # noqa: E402
-from kagkit.domain.relations import IN, OUT, asked_for, grouped, lines_of_relations  # noqa: E402
+from gungye_wiki.domain.names import either_or, exact_names, is_called  # noqa: E402
+from gungye_wiki.domain.relation_catalogue import read_catalogue  # noqa: E402
+from gungye_wiki.domain.relations import IN, OUT, asked_for, grouped, lines_of_relations  # noqa: E402
 from scripts import add_source, answer, build, check, init, record  # noqa: E402
 from scripts import map as map_cli  # noqa: E402
 from test_map_kb import PINNED, StandIn, run  # noqa: E402
@@ -172,7 +172,7 @@ class AskedByTheAddress(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls.root = Path(cls.enterClassContext(tempfile.TemporaryDirectory()))
         cls.kb = cls.root / "kb"
-        cls.enterClassContext(mock.patch.dict(os.environ, KAG_CACHE_DIR=str(cls.root / "cache")))
+        cls.enterClassContext(mock.patch.dict(os.environ, GUNGYE_WIKI_CACHE_DIR=str(cls.root / "cache")))
         cls.enterClassContext(mock.patch.object(map_cli, "LocalServers", lambda **_: StandIn({}, {})))
         for module in (map_cli, check):
             cls.enterClassContext(mock.patch.object(module, "pinned_versions", lambda: PINNED))

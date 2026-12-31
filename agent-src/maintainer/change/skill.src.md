@@ -1,11 +1,11 @@
 ---
 name: change
-description: Bring a change into AnchorWiki, from the brief to the merge, and measure it when it changes wording or search. For its maintainers only.
+description: Bring a change into Gungye Wiki, from the brief to the merge, and measure it when it changes wording or search. For its maintainers only.
 ---
 
 # change
 
-For the AnchorWiki repository itself. Four parts: who decides, who writes, who reviews, who merges. Look first for what earlier work taught about it (step 7 has the place). The writer is never the reviewer, and the merge is done by somebody else than the writer. "Another agent" with a fresh context counts as somebody else.
+For the Gungye Wiki repository itself. Four parts: who decides, who writes, who reviews, who merges. Look first for what earlier work taught about it (step 7 has the place). The writer is never the reviewer, and the merge is done by somebody else than the writer. "Another agent" with a fresh context counts as somebody else.
 
 1. **Brief.** The work is a task on the board with a milestone, an assignee and a comment that says which files change: the rule in `CONTRIBUTING.md` holds for us too. Write down what is wrong and how it shows, what was decided and why, which files belong to the writer, what must not change, and what proves that it is done. Keep the fix whole and batch non-conflicting commits into one PR. Never create sub-issues to defer part of a fix. Name who will close settled sub-issues and check the parent `[작업]` immediately after merging into `release/X.Y.Z`.
 2. **Branch.** One of its own, in its own worktree, from the published `release/X.Y.Z` that the milestone names.

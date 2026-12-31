@@ -28,27 +28,27 @@ from scripts._python import stop_if_too_old  # noqa: E402
 
 stop_if_too_old("add_source", packages=True)  # before an import that such a Python cannot do
 
-from kagkit.domain.model import SourceUnreachableError  # noqa: E402
-from kagkit.domain.chunking import TITLES_MODE  # noqa: E402
-from kagkit.domain.disclosure import PEER_EVIDENCE, PEER_KIND  # noqa: E402
-from kagkit.adapters.lasting_places import not_lasting  # noqa: E402
-from kagkit.adapters.own_source import folders_of  # noqa: E402
-from kagkit.adapters.seen_kbs import repository_of  # noqa: E402
-from kagkit.adapters.vcs.public_remote import AnonymousQuestion  # noqa: E402
-from kagkit.adapters.vcs.submodules import placed_in  # noqa: E402
-from kagkit.adapters.vcs.trust import in_powershell, may_read, outside_fact, quoted, remember  # noqa: E402
-from kagkit.application.cut_files import names_read  # noqa: E402
-from kagkit.application.definition_files_uc import Found, definition_files  # noqa: E402
-from kagkit.application.gateway import record_row  # noqa: E402
-from kagkit.application.once_uc import take_source_out  # noqa: E402
-from kagkit.application.source_address_uc import place_to_keep  # noqa: E402
-from kagkit.application.sources import own_sources, resolve_source  # noqa: E402
-from kagkit.domain.lesson_files import LESSONS  # noqa: E402
-from kagkit.domain.pack_schema import Pack  # noqa: E402
-from kagkit.domain.read_once import Shared, nests, same_files, shared  # noqa: E402
-from kagkit.domain.repository import READ_FROM_A_FOLDER, REPOSITORY, repository_in  # noqa: E402
-from kagkit.domain.source_state import ENDED, RUNNING  # noqa: E402
-from kagkit.domain.told import one_line  # noqa: E402
+from gungye_wiki.domain.model import SourceUnreachableError  # noqa: E402
+from gungye_wiki.domain.chunking import TITLES_MODE  # noqa: E402
+from gungye_wiki.domain.disclosure import PEER_EVIDENCE, PEER_KIND  # noqa: E402
+from gungye_wiki.adapters.lasting_places import not_lasting  # noqa: E402
+from gungye_wiki.adapters.own_source import folders_of  # noqa: E402
+from gungye_wiki.adapters.seen_kbs import repository_of  # noqa: E402
+from gungye_wiki.adapters.vcs.public_remote import AnonymousQuestion  # noqa: E402
+from gungye_wiki.adapters.vcs.submodules import placed_in  # noqa: E402
+from gungye_wiki.adapters.vcs.trust import in_powershell, may_read, outside_fact, quoted, remember  # noqa: E402
+from gungye_wiki.application.cut_files import names_read  # noqa: E402
+from gungye_wiki.application.definition_files_uc import Found, definition_files  # noqa: E402
+from gungye_wiki.application.gateway import record_row  # noqa: E402
+from gungye_wiki.application.once_uc import take_source_out  # noqa: E402
+from gungye_wiki.application.source_address_uc import place_to_keep  # noqa: E402
+from gungye_wiki.application.sources import own_sources, resolve_source  # noqa: E402
+from gungye_wiki.domain.lesson_files import LESSONS  # noqa: E402
+from gungye_wiki.domain.pack_schema import Pack  # noqa: E402
+from gungye_wiki.domain.read_once import Shared, nests, same_files, shared  # noqa: E402
+from gungye_wiki.domain.repository import READ_FROM_A_FOLDER, REPOSITORY, repository_in  # noqa: E402
+from gungye_wiki.domain.source_state import ENDED, RUNNING  # noqa: E402
+from gungye_wiki.domain.told import one_line  # noqa: E402
 from scripts._wiring import (
     KBContext,
     add_kb_option,

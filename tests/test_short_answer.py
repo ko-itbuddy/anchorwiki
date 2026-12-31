@@ -11,9 +11,9 @@ from pathlib import Path
 from unittest import mock
 
 import tests  # noqa: F401 - settings of its own
-from kagkit.domain.answer_schema import AnswerPacket, CitedFact, EvidencePin, render_answer_markdown
-from kagkit.domain.redaction import MASK
-from kagkit.domain.short_answer import LEAST, fit
+from gungye_wiki.domain.answer_schema import AnswerPacket, CitedFact, EvidencePin, render_answer_markdown
+from gungye_wiki.domain.redaction import MASK
+from gungye_wiki.domain.short_answer import LEAST, fit
 from scripts import add_source, answer, build, ingest, init
 from tests.test_peers import run
 
@@ -138,7 +138,7 @@ class TestFile(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         root = Path(tmp.name).resolve()
-        self.enterContext(mock.patch.dict(os.environ, {"KAG_CACHE_DIR": str(root / "cache")}))
+        self.enterContext(mock.patch.dict(os.environ, {"GUNGYE_WIKI_CACHE_DIR": str(root / "cache")}))
         self.kb = root / "kb"
         (root / "docs").mkdir()
         for n in range(12):
@@ -153,7 +153,7 @@ class TestFile(unittest.TestCase):
         self.assertEqual(code, 0, short)
         path = Path(re.search(r"`([^`\n]*part-1\.txt)`", short)[1])
         self.assertTrue(path.is_absolute(), path)
-        self.assertLessEqual(size(short[short.index("# AnchorWiki"):]), 3000)
+        self.assertLessEqual(size(short[short.index("# Gungye Wiki"):]), 3000)
         self.assertEqual(path.read_text(encoding="utf-8").split("\n## 2. ")[1].strip(), text.split("\n## 2. ")[1].strip())
         if os.name != "nt":
             self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)

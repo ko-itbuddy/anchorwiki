@@ -9,12 +9,12 @@ from dataclasses import replace
 from typing import Any
 
 import tests  # noqa: F401  (settings of the test run)
-from kagkit.domain.can_it_be import (
+from gungye_wiki.domain.can_it_be import (
     CAN, NO_WAY_FOUND, CONDITIONS, DEFINITION_READ, KEEPS_OUT, LINE_SHOWN, NO_OPEN_PLACE, NOT_NAMED,
     SOURCES_READ, UNKNOWN, WRITERS_KEEP_OUT, WRITERS_KNOWN, Calculated, Chain, Definition, Entrance, Facts, ForeignKey,
     SourceRead, Step, Verdict, Writer, can_it_be,
 )
-from kagkit.domain.value_use import DIFFERS, FAILS, FIELD_LEFT_OUT, IF_EMPTY, NOT_COUNTED, PASSED_ON, REFUSED, REPLACED, ROW_LEFT_OUT, UNCONFIRMED
+from gungye_wiki.domain.value_use import DIFFERS, FAILS, FIELD_LEFT_OUT, IF_EMPTY, NOT_COUNTED, PASSED_ON, REFUSED, REPLACED, ROW_LEFT_OUT, UNCONFIRMED
 
 SCORE = "column.main/score.receiver_name"
 

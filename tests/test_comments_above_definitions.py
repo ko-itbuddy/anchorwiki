@@ -11,9 +11,9 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402, F401 - settings of its own
-from kagkit.adapters.call_graph.comments import MORE, MOST_LETTERS, described, joined  # noqa: E402
-from kagkit.adapters.call_graph.sites import parse_code  # noqa: E402
-from kagkit.domain.definition_text import comment_behind, plain_summary, with_comment  # noqa: E402
+from gungye_wiki.adapters.call_graph.comments import MORE, MOST_LETTERS, described, joined  # noqa: E402
+from gungye_wiki.adapters.call_graph.sites import parse_code  # noqa: E402
+from gungye_wiki.domain.definition_text import comment_behind, plain_summary, with_comment  # noqa: E402
 
 JAVA = '''/*
  * Copyright 2020 Somebody

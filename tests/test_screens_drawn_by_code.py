@@ -8,12 +8,12 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from kagkit.adapters.figma_connect import FigmaConnectReader
-from kagkit.domain.design_unit import DesignUnitSpec, render_unit_markdown
-from kagkit.domain.drawn_screens import (
+from gungye_wiki.adapters.figma_connect import FigmaConnectReader
+from gungye_wiki.domain.design_unit import DesignUnitSpec, render_unit_markdown
+from gungye_wiki.domain.drawn_screens import (
     A_BRANCH, NO_COMPONENT, NO_NODE, NOT_FIGMA, NOT_STORED, NOT_WRITTEN_OUT, STORED_TWICE, address_of, pairs, stored_views,
 )
-from kagkit.domain.model import TOOL_CHECKED
+from gungye_wiki.domain.model import TOOL_CHECKED
 from scripts import add_source, extract, fetch, ingest, init, map as map_script, pack as pack_script, promote, record, review
 from scripts._wiring import load_kb_context
 from tests.test_map_kb import run
@@ -230,8 +230,8 @@ class Storing(InAWiki):
 
     def changed(self, pair: tuple[str, str]) -> list[str]:
         """The kinds of proof of `pair` that no longer hold."""
-        from kagkit.application.sources import resolve_source
-        from kagkit.domain.model import Anchor, DriftStatus, Locator
+        from gungye_wiki.application.sources import resolve_source
+        from gungye_wiki.domain.model import Anchor, DriftStatus, Locator
         from scripts._wiring import make_evidence_adapters
         ctx, rows = load_kb_context(str(self.kb), sources="skip"), self.rows()
         sources = {s["name"]: resolve_source(s, str(ctx.kb_dir), ctx.fs) for s in rows.table("source")}

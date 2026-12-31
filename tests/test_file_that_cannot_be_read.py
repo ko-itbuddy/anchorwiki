@@ -9,7 +9,7 @@ from pathlib import Path
 from unittest import mock
 
 import tests  # noqa: F401 - settings of its own
-from kagkit.application import sync_uc
+from gungye_wiki.application import sync_uc
 from scripts import add_source, fetch, ingest, init, refresh, update
 from scripts._wiring import load_kb_context, make_evidence_adapters, make_vcs_by_kind
 from tests.living_codec import passages_here
@@ -22,7 +22,7 @@ ROOT = Path(__file__).resolve().parents[1]
 class FileThatCannotBeReadTest(unittest.TestCase):
     def setUp(self) -> None:
         self.top = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
-        self.enterContext(mock.patch.dict(os.environ, KAG_CONFIG_DIR=str(self.top / "c"), KAG_CACHE_DIR=str(self.top / "k")))
+        self.enterContext(mock.patch.dict(os.environ, GUNGYE_WIKI_CONFIG_DIR=str(self.top / "c"), GUNGYE_WIKI_CACHE_DIR=str(self.top / "k")))
         self.kb = self.top / "kb"
         self.write("first/odd.md", "Ten days a year are holidays.")
         self.write("first/good.md", "The court has four trees.")

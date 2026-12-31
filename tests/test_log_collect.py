@@ -8,8 +8,8 @@ import unittest
 from datetime import datetime, timezone
 from unittest import mock
 
-from kagkit.adapters.clock import SystemClock
-from kagkit.adapters.vcs.own_clone import OwnClone
+from gungye_wiki.adapters.clock import SystemClock
+from gungye_wiki.adapters.vcs.own_clone import OwnClone
 from tests.test_log_repos import RepoCase
 from tests.test_log_write import DAY
 
@@ -117,7 +117,7 @@ class TestShow(CollectCase):
 
         before = objects()
         with mock.patch("scripts.log._clones", lambda ctx: [OwnClone("part", str(part), ("me@example.invalid",))]), \
-                mock.patch("kagkit.adapters.vcs.git_env.is_trusted", lambda *_: True):
+                mock.patch("gungye_wiki.adapters.vcs.git_env.is_trusted", lambda *_: True):
             out = self.said("--day", DAY, expected=5)
         self.assertIn("not on this computer", out)
         self.assertEqual(objects(), before)

@@ -8,12 +8,12 @@ import unittest
 from pathlib import Path
 
 import tests  # noqa: F401 - settings of its own
-from kagkit.adapters.fs import LocalFS
-from kagkit.adapters.kept_files import read_kept
-from kagkit.adapters.questions_file import QuestionsFile
-from kagkit.application.eval_uc import parse_set
-from kagkit.application.move_wiki_uc import PARTS
-from kagkit.domain.told import as_typed, has_control
+from gungye_wiki.adapters.fs import LocalFS
+from gungye_wiki.adapters.kept_files import read_kept
+from gungye_wiki.adapters.questions_file import QuestionsFile
+from gungye_wiki.application.eval_uc import parse_set
+from gungye_wiki.application.move_wiki_uc import PARTS
+from gungye_wiki.domain.told import as_typed, has_control
 
 
 def link(at: Path, to: Path) -> None:

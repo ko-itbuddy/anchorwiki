@@ -1,4 +1,4 @@
-"""Only `kagkit/adapters/system/` asks which system this is, and its rules answer for Windows, macOS and Linux on one computer."""
+"""Only `gungye_wiki/adapters/system/` asks which system this is, and its rules answer for Windows, macOS and Linux on one computer."""
 
 from __future__ import annotations
 
@@ -11,16 +11,16 @@ from pathlib import Path, PurePosixPath, PureWindowsPath
 from unittest import mock
 
 import tests  # noqa: F401 - settings of its own
-from kagkit.adapters.installation import _locked, command_runs, no_command_runs
-from kagkit.adapters.program import starter
-from kagkit.adapters.system.kind import has_mac_keychain
-from kagkit.adapters.system.may_open import can_enter
-from kagkit.adapters.system.names_here import forbids_names
-from kagkit.adapters.system.on_path import entries, is_full, program_file, python_of
-from kagkit.adapters.system.processes import own_group
+from gungye_wiki.adapters.installation import _locked, command_runs, no_command_runs
+from gungye_wiki.adapters.program import starter
+from gungye_wiki.adapters.system.kind import has_mac_keychain
+from gungye_wiki.adapters.system.may_open import can_enter
+from gungye_wiki.adapters.system.names_here import forbids_names
+from gungye_wiki.adapters.system.on_path import entries, is_full, program_file, python_of
+from gungye_wiki.adapters.system.processes import own_group
 
 ROOT = Path(__file__).resolve().parents[1]
-PLACE = "kagkit/adapters/system/"
+PLACE = "gungye_wiki/adapters/system/"
 # The hooks are copied out as single files that run without the package: each asks for itself, at its top.
 HOOKS = (
     "agent-src/hooks/bounds.py",
@@ -60,7 +60,7 @@ class OnlyOnePlaceAsksTest(unittest.TestCase):
         self.assertEqual(sorted(node.lineno for node in asks(ast.parse(source))), [2, 3, 4, 5, 6, 7, 8])
 
     def test_no_other_file_asks(self) -> None:
-        found = [f"{where}:{node.lineno}" for top in ("kagkit", "scripts", "agent-src") for path in sorted((ROOT / top).rglob("*.py"))
+        found = [f"{where}:{node.lineno}" for top in ("gungye_wiki", "scripts", "agent-src") for path in sorted((ROOT / top).rglob("*.py"))
                  if not (where := path.relative_to(ROOT).as_posix()).startswith(PLACE) and where not in HOOKS
                  for node in asks(parsed(where))]
         self.assertEqual(found, [], f"ask in {PLACE}, by the name of what is needed")
@@ -106,8 +106,8 @@ class RulesForEverySystemTest(unittest.TestCase):
 
     def test_programs_and_how_anc_is_started(self) -> None:
         for windows, root, git, python, line in (
-            (True, PureWindowsPath(r"C:\anchorwiki"), "git.exe", "Scripts/python.exe", r'& "C:\anchorwiki\scripts\anc.cmd"'),
-            (False, PurePosixPath("/opt/anchorwiki"), "git", "bin/python", "sh /opt/anchorwiki/scripts/anc"),
+            (True, PureWindowsPath(r"C:\gungye-wiki"), "git.exe", "Scripts/python.exe", r'& "C:\gungye-wiki\scripts\gye.cmd"'),
+            (False, PurePosixPath("/opt/gungye-wiki"), "git", "bin/python", "sh /opt/gungye-wiki/scripts/gye"),
         ):
             with self.subTest(windows=windows):
                 self.assertEqual(program_file("git", windows), git)

@@ -13,7 +13,7 @@ needs_parsers = unittest.skipUnless(HAS_PARSERS, "needs the ddl extra (uv run --
 
 
 def use(files: dict[str, str]):
-    from kagkit.adapters.table_access.python import PythonTableReader
+    from gungye_wiki.adapters.table_access.python import PythonTableReader
 
     return PythonTableReader().read({k: textwrap.dedent(v) for k, v in files.items()})
 

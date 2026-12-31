@@ -5,34 +5,34 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
-from kagkit.adapters.ddl.check_query import check_query
-from kagkit.adapters.vcs.trust import quoted
+from gungye_wiki.adapters.ddl.check_query import check_query
+from gungye_wiki.adapters.vcs.trust import quoted
 from scripts._wiring import KBContext, make_vcs_by_kind
 
 if TYPE_CHECKING:
-    from kagkit.application.ask_value_uc import AskedValues
-    from kagkit.domain.table_named import CodeText
-    from kagkit.ports.ddl import DdlReader
+    from gungye_wiki.application.ask_value_uc import AskedValues
+    from gungye_wiki.domain.table_named import CodeText
+    from gungye_wiki.ports.ddl import DdlReader
 
 
 def _definition_reader() -> DdlReader:
     """Imported only when a verdict is asked for: it needs the extra `ddl`."""
-    from kagkit.adapters.ddl.by_file import DefinitionReader
+    from gungye_wiki.adapters.ddl.by_file import DefinitionReader
 
     return DefinitionReader()
 
 
 def _texts_in(path: str, content: str) -> Sequence[CodeText] | None:
-    from kagkit.adapters.table_access.texts_in_code import texts_in
+    from gungye_wiki.adapters.table_access.texts_in_code import texts_in
 
     return texts_in(path, content)
 
 
 def asked_values(ctx: KBContext) -> AskedValues:
     """Called only for a question about an empty value: it brings the readers of definitions with it."""
-    from kagkit.adapters.route_map.commit_tree import CommitSourceTree
-    from kagkit.application.ask_value_uc import AskedValues
-    from kagkit.application.can_it_be_uc import SqlReading
+    from gungye_wiki.adapters.route_map.commit_tree import CommitSourceTree
+    from gungye_wiki.application.ask_value_uc import AskedValues
+    from gungye_wiki.application.can_it_be_uc import SqlReading
 
     kb, code = str(ctx.kb_dir), make_vcs_by_kind()["code"]
     return AskedValues(

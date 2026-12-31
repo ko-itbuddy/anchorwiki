@@ -8,7 +8,7 @@ from pathlib import Path
 from unittest import mock
 
 import tests  # noqa: F401 - settings of its own
-from kagkit.domain.model import SIDE_SPECS
+from gungye_wiki.domain.model import SIDE_SPECS
 from tests import draw_tables
 
 ROOT = Path(__file__).resolve().parents[1]

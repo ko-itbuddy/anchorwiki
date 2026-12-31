@@ -5,10 +5,10 @@ import unittest
 
 import tests  # noqa: F401
 
-from kagkit.adapters.call_graph.reader import TsFunctionCallReader
-from kagkit.adapters.route_map.express_routes import ExpressRouteReader
-from kagkit.adapters.route_map.ts_calls import TsCallReader
-from kagkit.domain.route_map import MapConfig
+from gungye_wiki.adapters.call_graph.reader import TsFunctionCallReader
+from gungye_wiki.adapters.route_map.express_routes import ExpressRouteReader
+from gungye_wiki.adapters.route_map.ts_calls import TsCallReader
+from gungye_wiki.domain.route_map import MapConfig
 
 
 @unittest.skipUnless(importlib.util.find_spec("tree_sitter_typescript"), "parsers missing")

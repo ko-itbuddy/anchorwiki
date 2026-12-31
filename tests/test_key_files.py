@@ -12,11 +12,11 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from kagkit.domain.code_files import CODE_ENDINGS
-from kagkit.domain.key_files import named, named_beside_code
+from gungye_wiki.domain.code_files import CODE_ENDINGS
+from gungye_wiki.domain.key_files import named, named_beside_code
 from tests.test_guard import GUARD, ROOT, guard
 
-LIST = ROOT / "kagkit" / "domain" / "key_files.py"
+LIST = ROOT / "gungye_wiki" / "domain" / "key_files.py"
 # Whoever changes one of these two lists makes the guard more or less strict; that is for the owner to say.
 BLOCKED = (
     ".env",
@@ -101,7 +101,7 @@ class TestTheList(unittest.TestCase):
             self.assertEqual(bool(named_beside_code(name, CODE_ENDINGS)), closed, name)
 
     def test_an_old_python_reads_it(self) -> None:
-        for file, loads in ((LIST, ["annotations", "re"]), (ROOT / "kagkit" / "__init__.py", None), (LIST.parent / "__init__.py", None)):
+        for file, loads in ((LIST, ["annotations", "re"]), (ROOT / "gungye_wiki" / "__init__.py", None), (LIST.parent / "__init__.py", None)):
             tree = ast.parse(file.read_text(encoding="utf-8"), feature_version=(3, 9))
             names = [a.name for node in ast.walk(tree) if isinstance(node, (ast.Import, ast.ImportFrom)) for a in node.names]
             self.assertLessEqual(set(names), set(loads or ["annotations"]), file)
@@ -112,7 +112,7 @@ class TestTheGuardFindsIt(unittest.TestCase):
         self.tmp = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
 
     def test_a_folder_of_a_stranger_does_not_stand_in_for_ours(self) -> None:
-        theirs = self.tmp / "kagkit" / "domain"
+        theirs = self.tmp / "gungye_wiki" / "domain"
         theirs.mkdir(parents=True)
         for folder in (theirs, theirs.parent):
             (folder / "__init__.py").write_text("", encoding="utf-8")

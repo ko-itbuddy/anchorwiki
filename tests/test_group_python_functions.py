@@ -32,7 +32,7 @@ def java(part: str) -> str:
 class GuideOrderTest(unittest.TestCase):
     def setUp(self) -> None:
         self.top = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
-        self.enterContext(mock.patch.dict(os.environ, {"KAG_CONFIG_DIR": str(self.top / "config"), "KAG_CACHE_DIR": str(self.top / "cache")}))
+        self.enterContext(mock.patch.dict(os.environ, {"GUNGYE_WIKI_CONFIG_DIR": str(self.top / "config"), "GUNGYE_WIKI_CACHE_DIR": str(self.top / "cache")}))
         self.kb, self.app = self.top / "kb", self.top / "app"
         self.app.mkdir()
 

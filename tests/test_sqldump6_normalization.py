@@ -10,12 +10,12 @@ import unittest
 from pathlib import Path
 
 import tests  # noqa: F401 - settings of its own
-from kagkit.adapters.cache.sqlite_cache import SqliteSourceCache
-from kagkit.adapters.codec import sqldump6
-from kagkit.adapters.pack_toml import TomlPackLoader
-from kagkit.adapters.store.findings_store import FindingsStore
-from kagkit.adapters.store.sqlite_store import SqliteStore
-from kagkit.domain.model import Rows
+from gungye_wiki.adapters.cache.sqlite_cache import SqliteSourceCache
+from gungye_wiki.adapters.codec import sqldump6
+from gungye_wiki.adapters.pack_toml import TomlPackLoader
+from gungye_wiki.adapters.store.findings_store import FindingsStore
+from gungye_wiki.adapters.store.sqlite_store import SqliteStore
+from gungye_wiki.domain.model import Rows
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -115,7 +115,7 @@ def _sample_rows() -> Rows:
                 "locator_json": json.dumps({"doc_id": "README.md", "section": "Intro", "paragraph": 1}),
                 "anchor_json": json.dumps({"sha256": "c" * 64}),
                 "parent_id": None,
-                "text": "Hello AnchorWiki normalization",
+                "text": "Hello Gungye Wiki normalization",
             }
         ],
     })
@@ -240,7 +240,7 @@ class Sqldump6NormalizationTest(unittest.TestCase):
         self.assertEqual(json.loads(parsed["source"][0]["settings_json"])["tags"], ["a", "b"])
 
     def test_look_batches_and_times_exceed_chunk_size(self) -> None:
-        from kagkit.adapters.store.look import _where_batches
+        from gungye_wiki.adapters.store.look import _where_batches
 
         ids = {f"fn.{i}" for i in range(650)}
         batches = _where_batches({"id": ids})
@@ -273,7 +273,7 @@ class Sqldump6NormalizationTest(unittest.TestCase):
             self.assertEqual(matched, frozenset({"beta"}))
 
     def test_non_scalar_values_raise_type_error(self) -> None:
-        from kagkit.adapters.store.refused import _encode_val
+        from gungye_wiki.adapters.store.refused import _encode_val
 
         with self.assertRaises(TypeError):
             _encode_val(["nested"])
@@ -286,8 +286,8 @@ class Sqldump6NormalizationTest(unittest.TestCase):
                 cache.put("k-bad", "a.md", "plain text", {"source": "app", "kind": "doc", "anchor_json": json.dumps({"tags": ["x"]})})
 
     def test_list_nodes_mixed_types_above_chunk_size(self) -> None:
-        from kagkit.adapters.store.filtered import Filtered
-        from kagkit.domain.filters import Page, Where
+        from gungye_wiki.adapters.store.filtered import Filtered
+        from gungye_wiki.domain.filters import Page, Where
 
         pack = TomlPackLoader().load(str(ROOT / "packs" / "code-repo"))
         with tempfile.TemporaryDirectory() as tmp:
@@ -325,8 +325,8 @@ class Sqldump6NormalizationTest(unittest.TestCase):
     def test_hashed_subtype_names_and_quoted_attributes(self) -> None:
         from dataclasses import replace
 
-        from kagkit.adapters.store.subtypes import node_subtype_table
-        from kagkit.domain.pack_schema import FieldSpec, NodeTypeSpec, RelSpec
+        from gungye_wiki.adapters.store.subtypes import node_subtype_table
+        from gungye_wiki.domain.pack_schema import FieldSpec, NodeTypeSpec, RelSpec
 
         base_pack = TomlPackLoader().load(str(ROOT / "packs" / "code-repo"))
         fields = {
@@ -402,8 +402,8 @@ class Sqldump6NormalizationTest(unittest.TestCase):
             self.assertFalse(name.startswith("deleted_row"), name)
 
     def test_sqldump6_child_uid_keying_and_strict_refusals(self) -> None:
-        from kagkit.domain import tsid
-        from kagkit.domain.model import DumpFormatError
+        from gungye_wiki.domain import tsid
+        from gungye_wiki.domain.model import DumpFormatError
 
         rows = _sample_rows()
         rows_map = {t: list(rows.table(t)) for t in ("source", "node", "edge", "evidence", "chunk")}
@@ -476,13 +476,13 @@ class Sqldump6NormalizationTest(unittest.TestCase):
     def test_findings_9_to_16_regressions(self) -> None:
         from dataclasses import replace
 
-        from kagkit.adapters.store.subtypes import node_subtype_table
-        from kagkit.adapters.store.stored import passages_beside
-        from kagkit.adapters.store.texts import _put_beside
-        from kagkit.adapters.store.file_tables import RefusedRow, RefusedRowField
-        from kagkit.adapters.store.rows import Writing, add, make_tables
-        from kagkit.domain.faults import RowsRefused
-        from kagkit.domain.pack_schema import FieldSpec, NodeTypeSpec
+        from gungye_wiki.adapters.store.subtypes import node_subtype_table
+        from gungye_wiki.adapters.store.stored import passages_beside
+        from gungye_wiki.adapters.store.texts import _put_beside
+        from gungye_wiki.adapters.store.file_tables import RefusedRow, RefusedRowField
+        from gungye_wiki.adapters.store.rows import Writing, add, make_tables
+        from gungye_wiki.domain.faults import RowsRefused
+        from gungye_wiki.domain.pack_schema import FieldSpec, NodeTypeSpec
 
         base_pack = TomlPackLoader().load(str(ROOT / "packs" / "code-repo"))
         # Finding 10: a and a_row never collide
@@ -608,8 +608,8 @@ class Sqldump6NormalizationTest(unittest.TestCase):
             env_patch = {
                 "HOME": str(top / "home"),
                 "USERPROFILE": str(top / "home"),
-                "KAG_CONFIG_DIR": str(top / "cfg"),
-                "KAG_CACHE_DIR": str(top / "cache"),
+                "GUNGYE_WIKI_CONFIG_DIR": str(top / "cfg"),
+                "GUNGYE_WIKI_CACHE_DIR": str(top / "cache"),
                 "GIT_CONFIG_GLOBAL": os.devnull,
                 "GIT_CONFIG_NOSYSTEM": "1",
             }
@@ -857,8 +857,8 @@ class Sqldump6NormalizationTest(unittest.TestCase):
             env_patch = {
                 "HOME": str(top / "home"),
                 "USERPROFILE": str(top / "home"),
-                "KAG_CONFIG_DIR": str(top / "cfg"),
-                "KAG_CACHE_DIR": str(top / "cache"),
+                "GUNGYE_WIKI_CONFIG_DIR": str(top / "cfg"),
+                "GUNGYE_WIKI_CACHE_DIR": str(top / "cache"),
                 "GIT_CONFIG_GLOBAL": os.devnull,
                 "GIT_CONFIG_NOSYSTEM": "1",
             }
@@ -961,7 +961,7 @@ class Sqldump6NormalizationTest(unittest.TestCase):
         from datetime import date
         from unittest import mock
 
-        from kagkit.adapters.ai_session import NAMES
+        from gungye_wiki.adapters.ai_session import NAMES
         from scripts import init, log, peers
 
         class Terminal(io.StringIO):
@@ -991,8 +991,8 @@ class Sqldump6NormalizationTest(unittest.TestCase):
                 env_patch = {
                     "HOME": str(home),
                     "USERPROFILE": str(home),
-                    "KAG_CONFIG_DIR": str(top / "cfg"),
-                    "KAG_CACHE_DIR": str(top / "cache"),
+                    "GUNGYE_WIKI_CONFIG_DIR": str(top / "cfg"),
+                    "GUNGYE_WIKI_CACHE_DIR": str(top / "cache"),
                     "GIT_CONFIG_GLOBAL": os.devnull,
                     "GIT_CONFIG_NOSYSTEM": "1",
                 }
@@ -1029,8 +1029,8 @@ class Sqldump6NormalizationTest(unittest.TestCase):
     def test_s1_s3_hydrate_schema_once_and_reserved_names(self) -> None:
         from dataclasses import replace
 
-        from kagkit.adapters.store.subtypes import edge_subtype_table, hydrate, node_subtype_table
-        from kagkit.domain.pack_schema import FieldSpec, NodeTypeSpec, RelSpec, lint_pack
+        from gungye_wiki.adapters.store.subtypes import edge_subtype_table, hydrate, node_subtype_table
+        from gungye_wiki.domain.pack_schema import FieldSpec, NodeTypeSpec, RelSpec, lint_pack
 
         pack = TomlPackLoader().load(str(ROOT / "packs" / "code-repo"))
         rows = _sample_rows()
@@ -1117,18 +1117,18 @@ class Sqldump6NormalizationTest(unittest.TestCase):
             self.assertTrue(errs, f"expected lint_pack error for {bad_name!r}")
 
     def test_sqldump6_reserved_slugs_cover_store_schema(self) -> None:
-        from kagkit.adapters.store.built_tables import (
+        from gungye_wiki.adapters.store.built_tables import (
             BUILT,
             VOCAB_CHILDREN,
             VOCAB_EVIDENCE_TYPE,
             VOCAB_REL_PAIR,
             VOCABULARIES,
         )
-        from kagkit.adapters.store.file_tables import FILE_TABLES
-        from kagkit.adapters.store.models import STORED
-        from kagkit.adapters.store.rows import Writing, make_tables
-        from kagkit.adapters.store.subtypes import detail_models
-        from kagkit.adapters.store.tables import CORE_RULES
+        from gungye_wiki.adapters.store.file_tables import FILE_TABLES
+        from gungye_wiki.adapters.store.models import STORED
+        from gungye_wiki.adapters.store.rows import Writing, make_tables
+        from gungye_wiki.adapters.store.subtypes import detail_models
+        from gungye_wiki.adapters.store.tables import CORE_RULES
 
         conn = sqlite3.connect(":memory:")
         try:
@@ -1170,11 +1170,11 @@ class Sqldump6NormalizationTest(unittest.TestCase):
         import tomllib
         from unittest import mock
 
-        from kagkit.adapters.codec.sqldump import _encoded
-        from kagkit.domain import tsid
-        from kagkit.domain.model import TABLE_ORDER, TABLE_SPECS, local_columns
-        from kagkit.domain.row_time import with_merge_attributes
-        from kagkit.domain.row_uids import COLUMN as UID
+        from gungye_wiki.adapters.codec.sqldump import _encoded
+        from gungye_wiki.domain import tsid
+        from gungye_wiki.domain.model import TABLE_ORDER, TABLE_SPECS, local_columns
+        from gungye_wiki.domain.row_time import with_merge_attributes
+        from gungye_wiki.domain.row_uids import COLUMN as UID
         from scripts import add_source, build, check, init, migrate, record, update as update_cmd
 
         def git(cwd: Path, *args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
@@ -1210,8 +1210,8 @@ class Sqldump6NormalizationTest(unittest.TestCase):
                 seed_env = {
                     "HOME": str(top / "home"),
                     "USERPROFILE": str(top / "home"),
-                    "KAG_CONFIG_DIR": str(top / "seed-cfg"),
-                    "KAG_CACHE_DIR": str(top / "seed-cache"),
+                    "GUNGYE_WIKI_CONFIG_DIR": str(top / "seed-cfg"),
+                    "GUNGYE_WIKI_CACHE_DIR": str(top / "seed-cache"),
                     "GIT_CONFIG_GLOBAL": os.devnull,
                     "GIT_CONFIG_NOSYSTEM": "1",
                 }
@@ -1255,8 +1255,8 @@ class Sqldump6NormalizationTest(unittest.TestCase):
                 env_patch = {
                     "HOME": str(top / "home"),
                     "USERPROFILE": str(top / "home"),
-                    "KAG_CONFIG_DIR": str(top / "cfg"),
-                    "KAG_CACHE_DIR": str(top / "cache"),
+                    "GUNGYE_WIKI_CONFIG_DIR": str(top / "cfg"),
+                    "GUNGYE_WIKI_CACHE_DIR": str(top / "cache"),
                     "GIT_CONFIG_GLOBAL": os.devnull,
                     "GIT_CONFIG_NOSYSTEM": "1",
                 }
@@ -1312,11 +1312,11 @@ class Sqldump6NormalizationTest(unittest.TestCase):
 
 class TestChildAttrNormalization(unittest.TestCase):
     def test_function_signature_normalized_and_validated(self) -> None:
-        from kagkit.adapters.pack_toml import TomlPackLoader
-        from kagkit.adapters.store.sqlite_store import SqliteStore
-        from kagkit.domain import tsid
-        from kagkit.domain.model import DumpFormatError, canonical_json
-        from kagkit.domain.sqldump6_child_attrs import decode_signature, encode_signature
+        from gungye_wiki.adapters.pack_toml import TomlPackLoader
+        from gungye_wiki.adapters.store.sqlite_store import SqliteStore
+        from gungye_wiki.domain import tsid
+        from gungye_wiki.domain.model import DumpFormatError, canonical_json
+        from gungye_wiki.domain.sqldump6_child_attrs import decode_signature, encode_signature
 
         pack = TomlPackLoader().load(str(Path(__file__).resolve().parents[1] / "packs" / "code-repo"))
         sig_obj = {
@@ -1388,11 +1388,11 @@ class TestChildAttrNormalization(unittest.TestCase):
             self.assertEqual(json.loads(loaded.get("node", (fn_row["id"],))["attrs_json"])["signature"], sig_json)
 
     def test_gap_candidates_normalized_and_validated(self) -> None:
-        from kagkit.adapters.pack_toml import TomlPackLoader
-        from kagkit.adapters.store.sqlite_store import SqliteStore
-        from kagkit.domain import tsid
-        from kagkit.domain.model import DumpFormatError, canonical_json
-        from kagkit.domain.sqldump6_child_attrs import encode_gap_candidates
+        from gungye_wiki.adapters.pack_toml import TomlPackLoader
+        from gungye_wiki.adapters.store.sqlite_store import SqliteStore
+        from gungye_wiki.domain import tsid
+        from gungye_wiki.domain.model import DumpFormatError, canonical_json
+        from gungye_wiki.domain.sqldump6_child_attrs import encode_gap_candidates
 
         pack = TomlPackLoader().load(str(Path(__file__).resolve().parents[1] / "packs" / "code-repo"))
         cands_json = canonical_json(["fn.a/x.py::one", "fn.b/y.py::two"])
@@ -1436,11 +1436,11 @@ class TestChildAttrNormalization(unittest.TestCase):
             self.assertEqual(json.loads(loaded.get("node", (gap_row["id"],))["attrs_json"])["candidates"], cands_json)
 
     def test_table_indexes_and_source_index_lists_normalized_with_legacy_fallback(self) -> None:
-        from kagkit.adapters.pack_toml import TomlPackLoader
-        from kagkit.adapters.store.sqlite_store import SqliteStore
-        from kagkit.adapters.store.subtypes import hydrate
-        from kagkit.domain import tsid
-        from kagkit.domain.model import DumpFormatError, canonical_json
+        from gungye_wiki.adapters.pack_toml import TomlPackLoader
+        from gungye_wiki.adapters.store.sqlite_store import SqliteStore
+        from gungye_wiki.adapters.store.subtypes import hydrate
+        from gungye_wiki.domain import tsid
+        from gungye_wiki.domain.model import DumpFormatError, canonical_json
 
         pack = TomlPackLoader().load(str(Path(__file__).resolve().parents[1] / "packs" / "code-repo"))
         idx_text = "primary(id,tenant_id); unique uq_email(email); index idx_expr(name,<expression>)"
@@ -1562,10 +1562,10 @@ class TestChildAttrNormalization(unittest.TestCase):
             self.assertEqual(len(vocab_hits), 2, vocab_hits)
 
     def test_odd_values_round_trip_in_reader_order_byte_for_byte(self) -> None:
-        from kagkit.domain import tsid
-        from kagkit.domain.model import canonical_json
-        from kagkit.domain.removal import Content
-        from kagkit.domain.row_uids import COLUMN as UID
+        from gungye_wiki.domain import tsid
+        from gungye_wiki.domain.model import canonical_json
+        from gungye_wiki.domain.removal import Content
+        from gungye_wiki.domain.row_uids import COLUMN as UID
 
         src = {
             "name": "s", "kind": "code", "location": "https://example.com/s", "main_branch": "main",
@@ -1618,8 +1618,8 @@ class TestChildAttrNormalization(unittest.TestCase):
         self.assertEqual(first, second)
 
     def test_alarm_list_and_object_attrs_and_empty_child_shapes_round_trip(self) -> None:
-        from kagkit.domain import tsid
-        from kagkit.domain.model import canonical_json
+        from gungye_wiki.domain import tsid
+        from gungye_wiki.domain.model import canonical_json
 
         shapes = {
             "list": [1, "a", None],
@@ -1666,7 +1666,7 @@ class TestChildAttrNormalization(unittest.TestCase):
         self.assertEqual(by_id["index.e"]["unaccounted"], "{}")
 
     def test_build_plain_pack_refusal_has_no_merge_hint(self) -> None:
-        from kagkit.adapters.store.made_anew import merge_hint_for
+        from gungye_wiki.adapters.store.made_anew import merge_hint_for
 
         self.assertEqual(merge_hint_for("unknown field 'foo' for node type 'module'", "sqldump-6", "'/kb'"), "")
         self.assertEqual(merge_hint_for("wrong type for field 'path'", "sqldump-6", "'/kb'"), "")
@@ -1675,10 +1675,10 @@ class TestChildAttrNormalization(unittest.TestCase):
     def test_sqldump6_table_parts_split_read_refuse_and_collapse(self) -> None:
         from unittest import mock
 
-        from kagkit.adapters.store.stamps import Stamp, blob_of
-        from kagkit.adapters.store.unit import _layout_v6_files
-        from kagkit.domain import table_parts, tsid
-        from kagkit.domain.model import DumpFormatError, canonical_json
+        from gungye_wiki.adapters.store.stamps import Stamp, blob_of
+        from gungye_wiki.adapters.store.unit import _layout_v6_files
+        from gungye_wiki.domain import table_parts, tsid
+        from gungye_wiki.domain.model import DumpFormatError, canonical_json
 
         nodes = [
             {
@@ -1740,7 +1740,7 @@ class TestChildAttrNormalization(unittest.TestCase):
     def test_incremental_v6_write_skips_untouched_chunk_tables(self) -> None:
         from unittest import mock
 
-        from kagkit.adapters.store import unit as unit_mod
+        from gungye_wiki.adapters.store import unit as unit_mod
         from tests.living_codec import WikiCodec, read_rows
 
         with tempfile.TemporaryDirectory() as tmp:
@@ -1840,11 +1840,11 @@ class TestChildAttrNormalization(unittest.TestCase):
         import subprocess
         from unittest import mock
 
-        from kagkit.adapters.clock import SystemClock
-        from kagkit.adapters.git_merge import plan_commit_takes
-        from kagkit.adapters.store.first import RowsFirst
-        from kagkit.adapters.store.made_anew import faults_of_files
-        from kagkit.domain import table_parts
+        from gungye_wiki.adapters.clock import SystemClock
+        from gungye_wiki.adapters.git_merge import plan_commit_takes
+        from gungye_wiki.adapters.store.first import RowsFirst
+        from gungye_wiki.adapters.store.made_anew import faults_of_files
+        from gungye_wiki.domain import table_parts
         from scripts._wiring import make_codec
         from tests.living_codec import LivingCodec
 
@@ -1883,7 +1883,7 @@ class TestChildAttrNormalization(unittest.TestCase):
         """B3: ShortWay must fall back to _whole on add/delete/PK-swap of empty-detail evidence rows."""
         import os
 
-        from kagkit.domain.model import DumpFormatError
+        from gungye_wiki.domain.model import DumpFormatError
         from tests.living_codec import LivingCodec
 
         with tempfile.TemporaryDirectory() as tmp:
@@ -1936,7 +1936,7 @@ class TestChildAttrNormalization(unittest.TestCase):
 
     def test_source_index_none_child_attr_and_child_validation(self) -> None:
         """B5, M2, M3: None source_index attrs round-trip; orphan/bad child attrs fail cleanly."""
-        from kagkit.domain.sqldump6_child_attrs import decode_signature, decode_table_indexes
+        from gungye_wiki.domain.sqldump6_child_attrs import decode_signature, decode_table_indexes
 
         rows = {
             "source": [{"name": "s1", "kind": "code", "location": "src", "main_branch": "main", "settings_json": "{}"}],

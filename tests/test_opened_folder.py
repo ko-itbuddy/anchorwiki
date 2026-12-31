@@ -17,8 +17,8 @@ import venv
 from pathlib import Path
 
 import tests  # noqa: F401 - settings of its own
-from kagkit.adapters.program import starter
-from scripts import anc, push_check
+from gungye_wiki.adapters.program import starter
+from scripts import gye, push_check
 from tests.test_hook_commands import ROOT, WINDOWS, Line, _lines
 
 HOOKS = "agent-src/hooks"
@@ -60,7 +60,7 @@ class OpenedFolderTest(unittest.TestCase):
 
     def start(self, line: Line, folder: Path, given: object = None, **more: str) -> subprocess.CompletedProcess[bytes]:
         env = {k: v for k, v in os.environ.items() if k not in ("VIRTUAL_ENV", "UV_PROJECT_ENVIRONMENT", "CLAUDE_PROJECT_DIR", "GEMINI_PROJECT_DIR")}
-        env |= {"KAG_CONFIG_DIR": str(self.settings), **more}
+        env |= {"GUNGYE_WIKI_CONFIG_DIR": str(self.settings), **more}
         return subprocess.run(line, cwd=folder, input=json.dumps(given).encode(), env=env, capture_output=True)
 
     def hooks(self) -> list[tuple[str, str, Line]]:
@@ -129,26 +129,26 @@ class OpenedFolderTest(unittest.TestCase):
                         self.assertEqual((done.returncode, done.stdout, self.marker.exists()), (0, b"", False))
 
     def test_antigravity_starts_its_hook_in_the_folder_of_the_plugin(self) -> None:
-        command = json.loads((self.plugin / "hooks.json").read_text(encoding="utf-8"))["anchorwiki-guard"]["PreToolUse"][0]["hooks"][0]["command"]
+        command = json.loads((self.plugin / "hooks.json").read_text(encoding="utf-8"))["gungye-wiki-guard"]["PreToolUse"][0]["hooks"][0]["command"]
         line: Line = f'{os.environ.get("COMSPEC", "cmd.exe")} /C "{command}"' if WINDOWS else ["sh", "-c", command]
         done = self.start(line, self.plugin, {"toolCall": {"name": "write_to_file", "args": {"TargetFile": str(self.inner / NAMED), "Content": ""}}})
         self.assertEqual((json.loads(done.stdout)["decision"], self.marker.exists()), ("deny", False))
 
     def test_the_lines_that_a_person_starts_in_any_folder(self) -> None:
-        """What doctor prints, the command `anc`, and what the check of a push says to do."""
-        shim = self.top / ("anc.cmd" if WINDOWS else "anc")
-        shim.write_text(anc._shim_text(WINDOWS), encoding="utf-8", newline="")
+        """What doctor prints, the command `gye`, and what the check of a push says to do."""
+        shim = self.top / ("gye.cmd" if WINDOWS else "gye")
+        shim.write_text(gye._shim_text(WINDOWS), encoding="utf-8", newline="")
         shim.chmod(0o755)
         shell = ["powershell.exe", "-NoProfile", "-Command"] if WINDOWS else ["sh", "-c"]
         for name, line in (
-            ("doctor", [*shell, f"{starter(ROOT)} --version"]), ("anc", [str(shim), "--version"]), ("push", [*shell, f"{push_check._start('anc.py')} --version"]),
+            ("doctor", [*shell, f"{starter(ROOT)} --version"]), ("gye", [str(shim), "--version"]), ("push", [*shell, f"{push_check._start('gye.py')} --version"]),
         ):
             for folder in (self.outer, self.inner):
                 with self.subTest(name, folder=folder.name):
                     self.marker.unlink(missing_ok=True)
                     done = self.start(line, folder)
                     self.assertEqual(done.returncode, 0, done.stderr)
-                    self.assertIn(b"AnchorWiki ", done.stdout)
+                    self.assertIn(b"Gungye Wiki ", done.stdout)
                     self.assertFalse(self.marker.exists())
 
 

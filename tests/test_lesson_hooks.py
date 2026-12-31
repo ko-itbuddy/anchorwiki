@@ -16,11 +16,11 @@ from unittest import mock
 
 import tests  # noqa: F401
 
-from kagkit.adapters import lesson_hook_store
-from kagkit.adapters.lessons_shown import shown_lately
-from kagkit.application.lesson_hook_uc import LessonHooks
-from kagkit.domain.lesson_files import new_lesson
-from kagkit.domain.lesson_list import LessonList, ListedFiles, as_json
+from gungye_wiki.adapters import lesson_hook_store
+from gungye_wiki.adapters.lessons_shown import shown_lately
+from gungye_wiki.application.lesson_hook_uc import LessonHooks
+from gungye_wiki.domain.lesson_files import new_lesson
+from gungye_wiki.domain.lesson_list import LessonList, ListedFiles, as_json
 
 HOOKS = Path(__file__).resolve().parents[1] / "agent-src" / "hooks"
 AGENTS = ("claude", "codex", "gemini", "agy")
@@ -71,7 +71,7 @@ class TestLessonHooks(unittest.TestCase):
         entry = ListedFiles("lessons", str(self.source.parent), "shop", clones=(str(clone),))
         self.config_file.write_text(as_json(LessonList(files=(entry,))), encoding="utf-8")
         self.config_file.chmod(0o600)
-        self.env = {"KAG_CONFIG_DIR": str(self.config), "KAG_CACHE_DIR": str(self.cache),
+        self.env = {"GUNGYE_WIKI_CONFIG_DIR": str(self.config), "GUNGYE_WIKI_CACHE_DIR": str(self.cache),
                     "HOME": str(self.home), "USERPROFILE": str(self.home)}
         patch = mock.patch.dict(os.environ, self.env)
         patch.start()
@@ -226,7 +226,7 @@ class TestLessonHooks(unittest.TestCase):
         self.assertEqual(lessons.lessons_for_tool("Edit", {"file_path": FILE}, str(self.project), "corrupt-log"), "")
 
     def test_revoked_trust_or_public_kb_silences_hook_reads(self) -> None:
-        from kagkit.adapters.vcs import trust as trust_mod
+        from gungye_wiki.adapters.vcs import trust as trust_mod
 
         kb = self.home / "log-kb"
         kb.mkdir()
@@ -250,7 +250,7 @@ class TestLessonHooks(unittest.TestCase):
         self.assertEqual(lessons.lessons_for_tool("Edit", {"file_path": FILE}, str(self.project), "untrusted-kb"), "")
 
     def test_malformed_lesson_list_scalar_types_return_none(self) -> None:
-        from kagkit.domain.lesson_list import from_json
+        from gungye_wiki.domain.lesson_list import from_json
 
         bad = json.dumps({"form": 1, "files": [{"source": "s", "place": 123, "hidden": [], "clones": []}], "lines": []})
         self.assertIsNone(from_json(bad))
@@ -259,7 +259,7 @@ class TestLessonHooks(unittest.TestCase):
 
     @unittest.skipUnless(hasattr(os, "symlink"), "needs symlink support")
     def test_symlinked_shown_tsv_is_ignored(self) -> None:
-        from kagkit.adapters.lessons_shown import _safe_shown_file
+        from gungye_wiki.adapters.lessons_shown import _safe_shown_file
 
         folder = self.cache / "lessons"
         folder.mkdir(parents=True, exist_ok=True)

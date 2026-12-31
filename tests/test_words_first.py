@@ -18,12 +18,12 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402,F401
-from kagkit.adapters.store.bigram import match_expr  # noqa: E402
-from kagkit.adapters.store.sqlite_store import SqliteStore  # noqa: E402
-from kagkit.application import wide_uc, words_first_uc  # noqa: E402
-from kagkit.domain.alignment import Expansion  # noqa: E402
-from kagkit.domain.themes import Place  # noqa: E402
-from kagkit.domain.grouping import Group  # noqa: E402
+from gungye_wiki.adapters.store.bigram import match_expr  # noqa: E402
+from gungye_wiki.adapters.store.sqlite_store import SqliteStore  # noqa: E402
+from gungye_wiki.application import wide_uc, words_first_uc  # noqa: E402
+from gungye_wiki.domain.alignment import Expansion  # noqa: E402
+from gungye_wiki.domain.themes import Place  # noqa: E402
+from gungye_wiki.domain.grouping import Group  # noqa: E402
 from scripts import add_source as add_source_cli  # noqa: E402
 from scripts import answer as answer_cli  # noqa: E402
 from scripts import build as build_cli  # noqa: E402
@@ -222,7 +222,7 @@ class PassagesTest(unittest.TestCase):
 
     def wiki(self, pack: str, **texts: str) -> str:
         top = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
-        self.enterContext(mock.patch.dict(os.environ, KAG_CONFIG_DIR=str(top / "c"), KAG_CACHE_DIR=str(top / "k")))
+        self.enterContext(mock.patch.dict(os.environ, GUNGYE_WIKI_CONFIG_DIR=str(top / "c"), GUNGYE_WIKI_CACHE_DIR=str(top / "k")))
         docs = top / "docs"
         docs.mkdir()
         for name, text in texts.items():

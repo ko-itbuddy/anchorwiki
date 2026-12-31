@@ -16,7 +16,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402,F401
-from kagkit.adapters.codec import journal  # noqa: E402
+from gungye_wiki.adapters.codec import journal  # noqa: E402
 from tests.living_codec import WikiCodec  # noqa: E402
 from tests.rows_contract import CLOCK, SEED, evidence, node  # noqa: E402
 

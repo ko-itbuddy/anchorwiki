@@ -21,11 +21,11 @@ from scripts._python import stop_if_too_old  # noqa: E402
 
 stop_if_too_old("ingest", packages=True)  # before an import that such a Python cannot do
 
-from kagkit.adapters.lsp.pool import LocalServers  # noqa: E402
-from kagkit.adapters.slow_files import telling_slow_files  # noqa: E402
-from kagkit.application.ingest_uc import ingest_sources  # noqa: E402
-from kagkit.domain.not_seen import FOLDER_CLOSED  # noqa: E402
-from kagkit.domain.told import one_line  # noqa: E402
+from gungye_wiki.adapters.lsp.pool import LocalServers  # noqa: E402
+from gungye_wiki.adapters.slow_files import telling_slow_files  # noqa: E402
+from gungye_wiki.application.ingest_uc import ingest_sources  # noqa: E402
+from gungye_wiki.domain.not_seen import FOLDER_CLOSED  # noqa: E402
+from gungye_wiki.domain.told import one_line  # noqa: E402
 from scripts._copies import tell_cleared  # noqa: E402
 from scripts._wiring import (  # noqa: E402
     add_kb_option,
@@ -39,7 +39,7 @@ from scripts._wiring import (  # noqa: E402
     SOURCE_NOT_READ,
     exit_4,
 )
-from kagkit.adapters.accepted_lines import advice, comment_spans, read_accepted  # noqa: E402
+from gungye_wiki.adapters.accepted_lines import advice, comment_spans, read_accepted  # noqa: E402
 
 
 @closes_snapshots("ingest")

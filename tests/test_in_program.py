@@ -62,7 +62,7 @@ def reads_at_start(source: str) -> bool:
 
 
 def _modules() -> list[tuple[str, str]]:
-    found = [path for folder in ("kagkit", "scripts") for path in sorted((ROOT / folder).rglob("*.py"))]
+    found = [path for folder in ("gungye_wiki", "scripts") for path in sorted((ROOT / folder).rglob("*.py"))]
     return [(".".join(path.relative_to(ROOT).with_suffix("").parts), path.read_text(encoding="utf-8")) for path in found]
 
 

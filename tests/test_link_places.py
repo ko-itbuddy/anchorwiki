@@ -9,13 +9,13 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from kagkit.adapters import seen_kbs
-from kagkit.adapters.peers import read_identity
-from kagkit.adapters.seen_kbs import note, repository_of
-from kagkit.domain.disclosure import leave_out
-from kagkit.domain.links import stored_address
-from kagkit.domain.model import TABLE_ORDER, Rows
-from kagkit.domain.shell_words import quoted
+from gungye_wiki.adapters import seen_kbs
+from gungye_wiki.adapters.peers import read_identity
+from gungye_wiki.adapters.seen_kbs import note, repository_of
+from gungye_wiki.domain.disclosure import leave_out
+from gungye_wiki.domain.links import stored_address
+from gungye_wiki.domain.model import TABLE_ORDER, Rows
+from gungye_wiki.domain.shell_words import quoted
 from scripts import answer, build, check, delete, link, peers, restore
 from scripts._wiring import load_kb_context
 from tests.test_links import API, POLICY, LinkCase

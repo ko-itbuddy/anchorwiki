@@ -18,21 +18,21 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402,F401
-from kagkit.adapters.cache.view_cache import FolderViewCache  # noqa: E402
-from kagkit.adapters.clock import SystemClock  # noqa: E402
-from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
-from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
-from kagkit.adapters.store import living_codec, unit as unit_  # noqa: E402
-from kagkit.adapters.store.first import RowsFirst  # noqa: E402
-from kagkit.adapters.store.living import LivingDatabase  # noqa: E402
-from kagkit.adapters.store.rows import Writing  # noqa: E402
-from kagkit.adapters.store.sqlite_store import SqliteStore  # noqa: E402
-from kagkit.adapters.store.sync import compare  # noqa: E402
-from kagkit.domain.faults import RowsRefused  # noqa: E402
-from kagkit.domain.record_date import all_times  # noqa: E402
-from kagkit.ports.protocols import Attach  # noqa: E402
+from gungye_wiki.adapters.cache.view_cache import FolderViewCache  # noqa: E402
+from gungye_wiki.adapters.clock import SystemClock  # noqa: E402
+from gungye_wiki.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
+from gungye_wiki.adapters.pack_toml import TomlPackLoader  # noqa: E402
+from gungye_wiki.adapters.store import living_codec, unit as unit_  # noqa: E402
+from gungye_wiki.adapters.store.first import RowsFirst  # noqa: E402
+from gungye_wiki.adapters.store.living import LivingDatabase  # noqa: E402
+from gungye_wiki.adapters.store.rows import Writing  # noqa: E402
+from gungye_wiki.adapters.store.sqlite_store import SqliteStore  # noqa: E402
+from gungye_wiki.adapters.store.sync import compare  # noqa: E402
+from gungye_wiki.domain.faults import RowsRefused  # noqa: E402
+from gungye_wiki.domain.record_date import all_times  # noqa: E402
+from gungye_wiki.ports.protocols import Attach  # noqa: E402
 from tests.living_codec import format_of  # noqa: E402
-from kagkit.domain.model import DEFAULT_FORMAT  # noqa: E402
+from gungye_wiki.domain.model import DEFAULT_FORMAT  # noqa: E402
 from scripts import record  # noqa: E402
 from tests.living_codec import example_rows, LivingCodec, WikiCodec  # noqa: E402
 from tests.test_living_database import node  # noqa: E402
@@ -158,7 +158,7 @@ class RowsFirstTest(unittest.TestCase):
         dumps = kb / "kb" / "dumps"
         row = {**node("rule.new"), "type": "policy_rule", "attrs_json": json.dumps({"doc_id": "shipping.md", "section": "출고 기준"}), "origin": "agent"}
         said = ("node", "--kb", str(kb / "kb"), "--evidence", "shop-docs:shipping.md:출고 기준", "--json")
-        with mock.patch.dict(os.environ, {"KAG_CACHE_DIR": str(cache)}):
+        with mock.patch.dict(os.environ, {"GUNGYE_WIKI_CACHE_DIR": str(cache)}):
             before = {p.name: p.read_bytes() for p in dumps.glob("*.sql")}
             code, answered = run(record, *said, json.dumps({**row, "type": "nosuch"}))
             self.assertNotEqual(code, 0, answered)

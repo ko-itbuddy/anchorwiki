@@ -28,11 +28,11 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 import tests  # noqa: E402, F401 - settings of its own
 
-from kagkit.adapters import key_store  # noqa: E402
-from kagkit.adapters.connectors import atlassian_mcp, atlassian_sign_in  # noqa: E402
-from kagkit.adapters.connectors._http import NotSetUp, ServiceRefused  # noqa: E402
-from kagkit.adapters.connectors.atlassian_mcp import TOOLS, AtlassianMcp, shape_of  # noqa: E402
-from kagkit.adapters.connectors.atlassian_sign_in import ACCOUNT, SCOPES, AtlassianSignIn, Places, SignInFailed, reads_only  # noqa: E402
+from gungye_wiki.adapters import key_store  # noqa: E402
+from gungye_wiki.adapters.connectors import atlassian_mcp, atlassian_sign_in  # noqa: E402
+from gungye_wiki.adapters.connectors._http import NotSetUp, ServiceRefused  # noqa: E402
+from gungye_wiki.adapters.connectors.atlassian_mcp import TOOLS, AtlassianMcp, shape_of  # noqa: E402
+from gungye_wiki.adapters.connectors.atlassian_sign_in import ACCOUNT, SCOPES, AtlassianSignIn, Places, SignInFailed, reads_only  # noqa: E402
 from scripts import connect  # noqa: E402
 
 
@@ -232,7 +232,7 @@ class TestLogin(Case):
         self.fake.visit.join()
         self.assertIn(sign_in.access(), self.fake.access)
         self.assertRegex(self.fake.address, r"^http://127\.0\.0\.1:\d+/signed-in$")
-        self.assertEqual(re.sub("<[^>]+>", " ", self.fake.page).split(), "AnchorWiki 이 창은 닫아도 됩니다. You can close this window.".split())
+        self.assertEqual(re.sub("<[^>]+>", " ", self.fake.page).split(), "Gungye Wiki 이 창은 닫아도 됩니다. You can close this window.".split())
         self.assert_nothing_told(self.fake.page, *(path for _, path in self.fake.asked))
         self.assertEqual([one for one in self.folder.iterdir()], [self.folder / "sign-in.lock"])
         self.assertEqual((self.folder / "sign-in.lock").read_bytes(), b"")

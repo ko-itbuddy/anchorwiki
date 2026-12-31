@@ -21,7 +21,7 @@ LAW = "effective_from: 2024-01-01\n\n## 제1조 목적\n\nThe bridge opens at no
 class ToldTest(unittest.TestCase):
     def setUp(self) -> None:
         self.top = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
-        self.enterContext(mock.patch.dict(os.environ, KAG_CONFIG_DIR=str(self.top / "c"), KAG_CACHE_DIR=str(self.top / "k")))
+        self.enterContext(mock.patch.dict(os.environ, GUNGYE_WIKI_CONFIG_DIR=str(self.top / "c"), GUNGYE_WIKI_CACHE_DIR=str(self.top / "k")))
         self.kb = self.top / "my kb"
         self.assertEqual(self.run_it(init, "--pack", str(ROOT / "packs/policy-docs"))[0], 0)
 
@@ -68,7 +68,7 @@ class NeverReadTest(ToldTest):
         self.add("one")
         with mock.patch("scripts._wiring.kind_of", return_value="plugin"):
             out = self.run_it(query, "holidays")[1]
-        self.assertRegex(out, r"run: .*scripts.anc(\.cmd)?\S* fetch --kb ")
+        self.assertRegex(out, r"run: .*scripts.gye(\.cmd)?\S* fetch --kb ")
 
 
 class NothingToExtractTest(ToldTest):

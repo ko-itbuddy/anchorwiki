@@ -25,18 +25,18 @@ for folder in (ROOT, ROOT / "tests"):
 import tests  # noqa: E402, F401 - settings of its own
 from asking import decisions_in  # noqa: E402
 from tests.living_codec import WikiCodec, plant_rows  # noqa: E402
-from kagkit.adapters.clock import SystemClock  # noqa: E402
-from kagkit.adapters.fs import LocalFS  # noqa: E402
-from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
-from kagkit.adapters.store.sqlite_store import SqliteStore  # noqa: E402
-from kagkit.application.fetch_uc import STAMP_REL  # noqa: E402
-from kagkit.application.query_uc import execute_query  # noqa: E402
-from kagkit.domain.alignment import LEADS, OWN_WORDS  # noqa: E402
-from kagkit.domain.answer_schema import build_answer_packet, render_answer_markdown  # noqa: E402
-from kagkit.domain.logical_form import PlanStep, QueryPlan  # noqa: E402
-from kagkit.domain.model import DEFAULT_FORMAT, Rows  # noqa: E402
-from kagkit.domain.refuted import without_refuted  # noqa: E402
-from kagkit.domain.row_hash import compute_row_sha256, row_key_for_row  # noqa: E402
+from gungye_wiki.adapters.clock import SystemClock  # noqa: E402
+from gungye_wiki.adapters.fs import LocalFS  # noqa: E402
+from gungye_wiki.adapters.pack_toml import TomlPackLoader  # noqa: E402
+from gungye_wiki.adapters.store.sqlite_store import SqliteStore  # noqa: E402
+from gungye_wiki.application.fetch_uc import STAMP_REL  # noqa: E402
+from gungye_wiki.application.query_uc import execute_query  # noqa: E402
+from gungye_wiki.domain.alignment import LEADS, OWN_WORDS  # noqa: E402
+from gungye_wiki.domain.answer_schema import build_answer_packet, render_answer_markdown  # noqa: E402
+from gungye_wiki.domain.logical_form import PlanStep, QueryPlan  # noqa: E402
+from gungye_wiki.domain.model import DEFAULT_FORMAT, Rows  # noqa: E402
+from gungye_wiki.domain.refuted import without_refuted  # noqa: E402
+from gungye_wiki.domain.row_hash import compute_row_sha256, row_key_for_row  # noqa: E402
 from scripts import answer, query, words  # noqa: E402
 from hosted import accept_places  # noqa: E402
 from test_query_alignment import _shop_kb_copy  # noqa: E402

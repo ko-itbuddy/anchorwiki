@@ -21,9 +21,9 @@ from scripts._python import stop_if_too_old  # noqa: E402
 
 stop_if_too_old("release_notes")  # before an import that such a Python cannot do
 
-from kagkit import __version__  # noqa: E402
+from gungye_wiki import __version__  # noqa: E402
 from scripts._output import plain_output  # noqa: E402
-from kagkit.adapters.projection.plugin_proj import REPO_URL  # noqa: E402
+from gungye_wiki.adapters.projection.plugin_proj import REPO_URL  # noqa: E402
 
 MAX_CHARS = 125_000  # GitHub refuses a longer release text
 _COMPARE = """
@@ -33,9 +33,9 @@ _COMPARE = """
 
 설치하는 방법은 [README]({url}/blob/v{version}/README.md)에 있습니다. `git clone --branch v{version} {url}.git`으로 받은 폴더에서 `git rev-parse HEAD`를 실행하면 위 번호가 나와야 합니다.
 
-첨부한 `anchorwiki-{version}.tar.gz`는 `SHA256SUMS`와 같은 폴더에 받아 비교합니다. Mac은 `shasum -a 256 -c SHA256SUMS`, Linux는 `sha256sum -c SHA256SUMS`입니다. Windows PowerShell에서는 `(Get-FileHash anchorwiki-{version}.tar.gz).Hash`가 `SHA256SUMS`에 적힌 값과 같은지 봅니다. 대문자와 소문자는 구분하지 않습니다. 예제는 이 파일에 없고 [anchorwiki-examples]({url}-examples)에 있습니다.
+첨부한 `gungye-wiki-{version}.tar.gz`는 `SHA256SUMS`와 같은 폴더에 받아 비교합니다. Mac은 `shasum -a 256 -c SHA256SUMS`, Linux는 `sha256sum -c SHA256SUMS`입니다. Windows PowerShell에서는 `(Get-FileHash gungye-wiki-{version}.tar.gz).Hash`가 `SHA256SUMS`에 적힌 값과 같은지 봅니다. 대문자와 소문자는 구분하지 않습니다. 예제는 이 파일에 없고 [anchorwiki-examples](https://github.com/ko-itbuddy/anchorwiki-examples)에 있습니다.
 
-The [README]({url}/blob/v{version}/docs/i18n/README.en.md) says how to install. In a folder from `git clone --branch v{version} {url}.git`, `git rev-parse HEAD` has to print the id above. To compare the attached archive, put it beside `SHA256SUMS` and use the command for your system above; on Windows, upper and lower case do not matter. The examples are not in the archive but in [anchorwiki-examples]({url}-examples).
+The [README]({url}/blob/v{version}/docs/i18n/README.en.md) says how to install. In a folder from `git clone --branch v{version} {url}.git`, `git rev-parse HEAD` has to print the id above. To compare the attached archive, put it beside `SHA256SUMS` and use the command for your system above; on Windows, upper and lower case do not matter. The examples are not in the archive but in [anchorwiki-examples](https://github.com/ko-itbuddy/anchorwiki-examples).
 """
 
 

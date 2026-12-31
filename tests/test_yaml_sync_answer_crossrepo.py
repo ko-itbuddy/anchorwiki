@@ -15,10 +15,10 @@ if str(ROOT) not in sys.path:
 
 import tests  # noqa: E402, F401 - settings of its own
 from tests import in_program  # noqa: E402
-from kagkit.domain.answer_schema import validate_ai_response_markdown  # noqa: E402
-from kagkit.domain.design_unit import DesignUnitSpec  # noqa: E402
-from kagkit.adapters.yaml_text import read_kag_yaml  # noqa: E402
-from kagkit.domain.yaml_config import (  # noqa: E402
+from gungye_wiki.domain.answer_schema import validate_ai_response_markdown  # noqa: E402
+from gungye_wiki.domain.design_unit import DesignUnitSpec  # noqa: E402
+from gungye_wiki.adapters.yaml_text import read_kag_yaml  # noqa: E402
+from gungye_wiki.domain.yaml_config import (  # noqa: E402
     lint_unit_against_conventions,
     merge_kag_config,
     validate_kag_config,

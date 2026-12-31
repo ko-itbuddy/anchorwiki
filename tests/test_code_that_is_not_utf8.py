@@ -17,7 +17,7 @@ for entry in (str(ROOT), str(ROOT / "tests")):
         sys.path.insert(0, entry)
 
 import tests  # noqa: E402, F401 - settings of its own
-from kagkit.domain.model import Source  # noqa: E402
+from gungye_wiki.domain.model import Source  # noqa: E402
 from scripts import add_source, check, extract, fetch, ingest, init, record, refresh, update  # noqa: E402
 from scripts import map as map_script  # noqa: E402
 from scripts._wiring import make_vcs_by_kind  # noqa: E402
@@ -33,7 +33,7 @@ class CodeThatIsNotUtf8Test(unittest.TestCase):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         top = Path(folder.name).resolve()
-        environ = mock.patch.dict(os.environ, KAG_CONFIG_DIR=str(top / "c"), KAG_CACHE_DIR=str(top / "k"))
+        environ = mock.patch.dict(os.environ, GUNGYE_WIKI_CONFIG_DIR=str(top / "c"), GUNGYE_WIKI_CACHE_DIR=str(top / "k"))
         environ.start()
         self.addCleanup(environ.stop)
         self.shop, self.kb = top / "shop", str(top / "kb")

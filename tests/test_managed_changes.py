@@ -13,8 +13,8 @@ for place in (str(ROOT), str(ROOT / "tests")):
 
 import tests  # noqa: E402, F401 - settings of its own
 
-from kagkit.domain.qualified_name import without_types  # noqa: E402
-from kagkit.domain.table_access import MARKS, READ, RESTORES, UNKNOWN_VALUE, UPDATE, WRITE, apart  # noqa: E402
+from gungye_wiki.domain.qualified_name import without_types  # noqa: E402
+from gungye_wiki.domain.table_access import MARKS, READ, RESTORES, UNKNOWN_VALUE, UPDATE, WRITE, apart  # noqa: E402
 from test_table_access import needs_parsers  # noqa: E402
 
 JPA = "package shop;\nimport jakarta.persistence.*;\n"
@@ -48,7 +48,7 @@ UPDATES, READS = {(READ, "item"), (UPDATE, "item")}, {(READ, "item")}
 class TestManagedChanges(unittest.TestCase):
     def run_in(self, body: str, mark: str = TX, on_class: str = "", more: str = "", head: str = "public void run(Long id)"):
         """(relations and tables, reasons in doubt) of one method."""
-        from kagkit.adapters.table_access.java import JavaTableReader
+        from gungye_wiki.adapters.table_access.java import JavaTableReader
 
         code = ("package shop;\nimport org.springframework.transaction.annotation.*;\nimport jakarta.persistence.EntityManager;\n"
                 f"{on_class}\nclass Desk {{\n  Items repo;\n  Boxes boxes;\n  EntityManager em;\n  {mark}\n  {head} {{\n    {body}\n  }}\n  {more}\n}}\n")
@@ -141,7 +141,7 @@ class TestManagedChanges(unittest.TestCase):
         self.assertEqual(self.run_in("repo.findAll().forEach(Item::raise);", "@Transactional(readOnly = true)"), (READS, []))
 
     def test_a_change_that_marks_or_restores(self) -> None:
-        from kagkit.adapters.table_access.java import JavaTableReader
+        from gungye_wiki.adapters.table_access.java import JavaTableReader
 
         item = ITEM.replace("  int getN()", """  java.time.Instant deletedAt;
   void setDeletedAt(java.time.Instant at) { this.deletedAt = at; }

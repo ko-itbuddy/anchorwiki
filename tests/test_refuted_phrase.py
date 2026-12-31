@@ -7,13 +7,13 @@ from contextlib import closing
 from pathlib import Path
 
 import tests  # noqa: F401
-from kagkit.adapters.pack_toml import TomlPackLoader
-from kagkit.adapters.store.rows import Writing
-from kagkit.adapters.store.sqlite_store import SqliteStore
-from kagkit.adapters.store.sync import apply, compare
-from kagkit.domain.alignment import expand, names_of_concepts, squeeze
-from kagkit.domain.model import Rows
-from kagkit.domain.stored_tables import numbers_for
+from gungye_wiki.adapters.pack_toml import TomlPackLoader
+from gungye_wiki.adapters.store.rows import Writing
+from gungye_wiki.adapters.store.sqlite_store import SqliteStore
+from gungye_wiki.adapters.store.sync import apply, compare
+from gungye_wiki.domain.alignment import expand, names_of_concepts, squeeze
+from gungye_wiki.domain.model import Rows
+from gungye_wiki.domain.stored_tables import numbers_for
 from scripts import answer, build, init, query, review
 from tests.hashes import read_of
 from tests.living_codec import WikiCodec

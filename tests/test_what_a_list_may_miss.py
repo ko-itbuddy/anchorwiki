@@ -13,9 +13,9 @@ from unittest import mock
 
 import tests  # noqa: F401 - settings of its own
 from tests.living_codec import WikiCodec
-from kagkit.adapters.table_access.java import JavaTableReader
-from kagkit.domain.code_files import without_reader
-from kagkit.domain.table_access import direction
+from gungye_wiki.adapters.table_access.java import JavaTableReader
+from gungye_wiki.domain.code_files import without_reader
+from gungye_wiki.domain.table_access import direction
 from scripts import add_source, answer, build, ddl, fetch, init, map as draw, query, record, update
 from tests.sourced import of_gap
 from tests.test_ddl_kb import DDL, commit, git
@@ -63,7 +63,7 @@ QUESTION = "orders 테이블에 누가 써?"
 class WhatAListMayMissTest(unittest.TestCase):
     def setUp(self) -> None:
         self.top = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
-        self.enterContext(mock.patch.dict(os.environ, KAG_CONFIG_DIR=str(self.top / "c"), KAG_CACHE_DIR=str(self.top / "k")))
+        self.enterContext(mock.patch.dict(os.environ, GUNGYE_WIKI_CONFIG_DIR=str(self.top / "c"), GUNGYE_WIKI_CACHE_DIR=str(self.top / "k")))
         self.kb = self.top / "kb"
         self.assertEqual(self.run_it(init, "--pack", str(ROOT / "packs/code-repo"))[0], 0)
         self.add("db", {"V1__start.sql": DDL}, {"ddl": {"schema": "shop"}})

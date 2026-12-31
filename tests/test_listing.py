@@ -18,13 +18,13 @@ import tests  # noqa: E402, F401 - settings of its own
 import test_leads  # noqa: E402
 import test_search_filters as shared  # noqa: E402
 from asking import decisions_in  # noqa: E402
-from kagkit.adapters.clock import SystemClock  # noqa: E402
+from gungye_wiki.adapters.clock import SystemClock  # noqa: E402
 from tests.living_codec import WikiCodec  # noqa: E402
-from kagkit.adapters.fs import LocalFS  # noqa: E402
-from kagkit.adapters.store.sqlite_store import SqliteStore  # noqa: E402
-from kagkit.application.query_uc import NOTHING, QueryOutcome, execute_query  # noqa: E402
-from kagkit.domain.filters import FilterError, read_page, read_where  # noqa: E402
-from kagkit.domain.model import Rows  # noqa: E402
+from gungye_wiki.adapters.fs import LocalFS  # noqa: E402
+from gungye_wiki.adapters.store.sqlite_store import SqliteStore  # noqa: E402
+from gungye_wiki.application.query_uc import NOTHING, QueryOutcome, execute_query  # noqa: E402
+from gungye_wiki.domain.filters import FilterError, read_page, read_where  # noqa: E402
+from gungye_wiki.domain.model import Rows  # noqa: E402
 from scripts import answer, query  # noqa: E402
 from test_leads import small_kb  # noqa: E402
 from test_search_filters import WORK, decision, work  # noqa: E402

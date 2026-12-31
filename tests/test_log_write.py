@@ -1,4 +1,4 @@
-"""`anc log init`, `add` and `confirm`: nothing before a person's yes, and only a person makes a line more than unconfirmed."""
+"""`gye log init`, `add` and `confirm`: nothing before a person's yes, and only a person makes a line more than unconfirmed."""
 
 from __future__ import annotations
 
@@ -20,15 +20,15 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402, F401 - settings of its own
-from kagkit.adapters.fs import LocalFS  # noqa: E402
-from kagkit.adapters.own_log import read_own_log, write_own_log  # noqa: E402
-from kagkit.adapters.peers import read_identity, read_list  # noqa: E402
-from kagkit.adapters.which_kb import read_defaults  # noqa: E402
-from kagkit.domain.log_lines import placed  # noqa: E402
-from kagkit.domain.model import Rows  # noqa: E402
-from kagkit.domain.shell_words import quoted  # noqa: E402
+from gungye_wiki.adapters.fs import LocalFS  # noqa: E402
+from gungye_wiki.adapters.own_log import read_own_log, write_own_log  # noqa: E402
+from gungye_wiki.adapters.peers import read_identity, read_list  # noqa: E402
+from gungye_wiki.adapters.which_kb import read_defaults  # noqa: E402
+from gungye_wiki.domain.log_lines import placed  # noqa: E402
+from gungye_wiki.domain.model import Rows  # noqa: E402
+from gungye_wiki.domain.shell_words import quoted  # noqa: E402
 from scripts import init, log, peers  # noqa: E402
-from kagkit.adapters.ai_session import NAMES  # noqa: E402
+from gungye_wiki.adapters.ai_session import NAMES  # noqa: E402
 from scripts._wiring import load_kb_context  # noqa: E402
 from tests.test_peers import run  # noqa: E402
 from tests.living_codec import read_rows  # noqa: E402
@@ -47,11 +47,11 @@ class WriteCase(unittest.TestCase):
         self.home = self.tmp / "home"
         self.home.mkdir()
         self.enterContext(mock.patch.dict(os.environ, {
-            "HOME": str(self.home), "USERPROFILE": str(self.home), "KAG_CONFIG_DIR": str(self.tmp / "settings"), "KAG_CACHE_DIR": str(self.tmp / "cache"),
+            "HOME": str(self.home), "USERPROFILE": str(self.home), "GUNGYE_WIKI_CONFIG_DIR": str(self.tmp / "settings"), "GUNGYE_WIKI_CACHE_DIR": str(self.tmp / "cache"),
             "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}))
         for mark in NAMES:  # an AI tool may have started the tests
             os.environ.pop(mark, None)
-        self.kb = self.home / "anchorwiki" / "work"
+        self.kb = self.home / "gungye-wiki" / "work"
         self.day = self.kb / "log" / f"{DAY}.md"
 
     def call(self, *args: str, typed: str | None = None, command=log) -> tuple[int, str]:
@@ -203,12 +203,12 @@ class TestInit(WriteCase):
         for verb in (("index",), ("add", "done", "[shop] 또 고침", "--day", DAY), ("init",)):
             with self.subTest(verb=verb):
                 self.run_as(0, *verb, typed="y\n" if verb == ("init",) else None)
-                self.assertIn("AnchorWiki push check", hook().read_text(encoding="utf-8"))
+                self.assertIn("Gungye Wiki push check", hook().read_text(encoding="utf-8"))
                 self.assertNotIn("push check", self.run_as(0, "ask", "고침"))
                 fresh()
         subprocess.run(["git", "-C", str(self.kb), "remote", "add", "origin", "https://example.com/x.git"], check=True)
         self.run_as(4, "index")  # nobody agreed to the remote, and yet a push is looked at from here on
-        self.assertIn("AnchorWiki push check", hook().read_text(encoding="utf-8"))
+        self.assertIn("Gungye Wiki push check", hook().read_text(encoding="utf-8"))
 
     def test_a_repository_with_a_remote_is_asked_about(self) -> None:
         repository = self.tmp / "repository"
@@ -325,7 +325,7 @@ class TestTheDefaultLog(LogThere):
         self.run_as(0, "add", "done", "[shop] x", "--kb", str(self.theirs))
 
     def test_without_default_log_the_refusal_mentions_apart_add(self) -> None:
-        from kagkit.adapters.own_log import OwnLog
+        from gungye_wiki.adapters.own_log import OwnLog
 
         self.told(typed="y\nn\n", expected=4)
         self.run_as(0, "--pack", "packs/work-log", "--kb", str(self.theirs), "--name", "shop-log", "--visibility", "private", command=init)

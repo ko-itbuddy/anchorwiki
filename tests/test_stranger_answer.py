@@ -19,13 +19,13 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402, F401 - settings of its own
-from kagkit.adapters.fs import LocalFS  # noqa: E402
-from kagkit.application.config_uc import explain_kag_config, load_effective_kag_config  # noqa: E402
-from kagkit.domain.found_rows import marks_of  # noqa: E402
-from kagkit.domain.answer_schema import NEXT_PAGE, build_answer_packet, render_answer_markdown  # noqa: E402
-from kagkit.domain.shell_words import in_powershell, quoted  # noqa: E402
-from kagkit.domain.shown_groups import Beside, GroupList, lines_beside, list_table, list_text  # noqa: E402
-from kagkit.domain.told import plain, span  # noqa: E402
+from gungye_wiki.adapters.fs import LocalFS  # noqa: E402
+from gungye_wiki.application.config_uc import explain_kag_config, load_effective_kag_config  # noqa: E402
+from gungye_wiki.domain.found_rows import marks_of  # noqa: E402
+from gungye_wiki.domain.answer_schema import NEXT_PAGE, build_answer_packet, render_answer_markdown  # noqa: E402
+from gungye_wiki.domain.shell_words import in_powershell, quoted  # noqa: E402
+from gungye_wiki.domain.shown_groups import Beside, GroupList, lines_beside, list_table, list_text  # noqa: E402
+from gungye_wiki.domain.told import plain, span  # noqa: E402
 from scripts._output import plain_output  # noqa: E402
 
 FORGED = "`[confirmed:person]`"

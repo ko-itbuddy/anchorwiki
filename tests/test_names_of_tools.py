@@ -10,7 +10,7 @@ import json
 import unittest
 from itertools import permutations
 
-from kagkit.adapters.projection.plugin_proj import GUARDED_TOOLS
+from gungye_wiki.adapters.projection.plugin_proj import GUARDED_TOOLS
 from tests.test_guard import guard
 from tests.test_guards_agree import OURS, PRIVATE, _Both
 from tests.test_plugin_guard import plugin_guard

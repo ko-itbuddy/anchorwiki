@@ -16,9 +16,9 @@ for entry in (str(ROOT), str(ROOT / "tests")):
 
 import tests  # noqa: E402, F401 - settings of its own
 from tests.living_codec import WikiCodec, said_by_files  # noqa: E402
-from kagkit.adapters.evidence import code_adapter  # noqa: E402
-from kagkit.adapters.evidence.code_adapter import CodeEvidenceAdapter  # noqa: E402
-from kagkit.domain.model import Anchor, Drift, DriftStatus, Locator, Source  # noqa: E402
+from gungye_wiki.adapters.evidence import code_adapter  # noqa: E402
+from gungye_wiki.adapters.evidence.code_adapter import CodeEvidenceAdapter  # noqa: E402
+from gungye_wiki.domain.model import Anchor, Drift, DriftStatus, Locator, Source  # noqa: E402
 from test_fresh_read import GitKBCase, git  # noqa: E402
 from tests.hashes import read_of  # noqa: E402
 
@@ -57,20 +57,20 @@ class AdapterTest(unittest.TestCase):
             git(self.repo, "gc", "-q", "--prune=now")
         return tip
 
-    def now(self, loc: Locator, anc: Anchor) -> Drift:
-        return CodeEvidenceAdapter().is_current(self.src, loc, anc)
+    def now(self, loc: Locator, gye: Anchor) -> Drift:
+        return CodeEvidenceAdapter().is_current(self.src, loc, gye)
 
     def test_the_same_lines_are_taken_over(self) -> None:
         for name, text, line in (("only the message", CODE, 2), ("lines above", "# header\n\n" + CODE, 4), ("another function", CODE.replace("<= 1", "<= 2"), 2)):
             for forget in (False, True):
                 with self.subTest(name, forget=forget):
-                    loc, anc = self.cited(symbol="refund")
+                    loc, gye = self.cited(symbol="refund")
                     tip = self.rewrite(text, forget)
-                    drift = self.now(loc, anc)
+                    drift = self.now(loc, gye)
                     self.assertEqual(drift.status, DriftStatus.MOVED, drift.detail)
                     self.assertEqual((drift.new_locator.data["line"], drift.new_locator.data["line_end"]), (line, line + 1))
                     told = drift.new_anchor.data
-                    self.assertEqual((told["commit"], told["sha256"], told["revision"]), (tip, anc.data["sha256"], f"branch main; taken over from {anc.data['commit']} on 2026-01-02"))
+                    self.assertEqual((told["commit"], told["sha256"], told["revision"]), (tip, gye.data["sha256"], f"branch main; taken over from {gye.data['commit']} on 2026-01-02"))
                     self.assertEqual(self.now(drift.new_locator, drift.new_anchor).status, DriftStatus.SAME)
 
     def test_another_text_or_place_is_changed(self) -> None:
@@ -79,36 +79,36 @@ class AdapterTest(unittest.TestCase):
                            ("twice in the function", "# header\n" + CODE.replace(inside, inside + inside))):
             for forget in (False, True):
                 with self.subTest(name, forget=forget):
-                    loc, anc = self.cited(symbol="refund")
+                    loc, gye = self.cited(symbol="refund")
                     self.rewrite(text, forget)
-                    self.assertEqual(self.now(loc, anc).status, DriftStatus.CHANGED)
+                    self.assertEqual(self.now(loc, gye).status, DriftStatus.CHANGED)
 
     def test_a_file_of_another_name_is_not_followed(self) -> None:
-        loc, anc = self.cited()
+        loc, gye = self.cited()
         git(self.repo, "mv", "app.py", "new.py")
         self.commit("the rule, elsewhere", "--amend")
-        self.assertEqual(self.now(loc, anc).status, DriftStatus.GONE)
+        self.assertEqual(self.now(loc, gye).status, DriftStatus.GONE)
 
     def test_without_the_old_commit_and_a_name_only_the_same_file_counts(self) -> None:
         """Nobody can tell any more in which function the lines stood."""
-        loc, anc = self.cited()
+        loc, gye = self.cited()
         self.rewrite(CODE, forget=True)
-        self.assertEqual(self.now(loc, anc).status, DriftStatus.MOVED)
-        loc, anc = self.cited()
+        self.assertEqual(self.now(loc, gye).status, DriftStatus.MOVED)
+        loc, gye = self.cited()
         self.rewrite(CODE + "# end\n", forget=True)
-        self.assertEqual(self.now(loc, anc).status, DriftStatus.CHANGED)
+        self.assertEqual(self.now(loc, gye).status, DriftStatus.CHANGED)
 
     def test_where_it_came_from_stays_when_the_lines_move_later(self) -> None:
-        loc, anc = self.cited()
+        loc, gye = self.cited()
         self.rewrite(CODE, forget=False)
-        first = self.now(loc, anc)
+        first = self.now(loc, gye)
         self.commit("the rule, said once more", "--amend")
         again = self.now(first.new_locator, first.new_anchor)
         self.assertEqual(again.new_anchor.data["revision"], first.new_anchor.data["revision"])
         self.write("# header\n" + CODE)
         self.commit("a header")
         later = self.now(first.new_locator, first.new_anchor)
-        self.assertEqual((later.status, later.new_anchor.data["revision"]), (DriftStatus.MOVED, f"branch main; taken over from {anc.data['commit']} on 2026-01-02"))
+        self.assertEqual((later.status, later.new_anchor.data["revision"]), (DriftStatus.MOVED, f"branch main; taken over from {gye.data['commit']} on 2026-01-02"))
 
 
 class UpdateTest(GitKBCase):

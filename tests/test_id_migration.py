@@ -21,24 +21,24 @@ import tests  # noqa: E402, F401 - settings of its own
 from tests.hosted import HOST, use_host  # noqa: E402
 from tests.old_form import commit, git, old_extract  # noqa: E402
 
-from kagkit.adapters.store.sqlite_store import faults_of  # noqa: E402
-from kagkit.adapters.clock import FixedClock  # noqa: E402
+from gungye_wiki.adapters.store.sqlite_store import faults_of  # noqa: E402
+from gungye_wiki.adapters.clock import FixedClock  # noqa: E402
 from tests.living_codec import WikiCodec, plant_rows, write_rows  # noqa: E402
-from kagkit.adapters.fs import LocalFS  # noqa: E402
-from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
-from kagkit.adapters.store.unit import LivingChange  # noqa: E402
-from kagkit.adapters.vcs.git_facts import command_scope  # noqa: E402
-from kagkit.application.check_uc import run_checks  # noqa: E402
-from kagkit.application.fetch_uc import fetch_sources  # noqa: E402
-from kagkit.application.extract_uc import extract_sources  # noqa: E402
-from kagkit.application.ingest_uc import ingest_sources  # noqa: E402
-from kagkit.application.gateway import init_kb, record_row  # noqa: E402
-from kagkit.application.migrate_uc import IdMigration, listed_held, migrate_ids  # noqa: E402
-from kagkit.application.review_uc import add_review_verdict, promote_row  # noqa: E402
-from kagkit.domain.model import DEFAULT_FORMAT, TABLE_ORDER, Rows, row_pk_tuple  # noqa: E402
-from kagkit.domain.node_id import pending_old_ids  # noqa: E402
-from kagkit.domain.rekey import History, Rekey, UnaccountedError  # noqa: E402
-from kagkit.domain.row_hash import compute_row_sha256, confirmed_problems, parse_row_key  # noqa: E402
+from gungye_wiki.adapters.fs import LocalFS  # noqa: E402
+from gungye_wiki.adapters.pack_toml import TomlPackLoader  # noqa: E402
+from gungye_wiki.adapters.store.unit import LivingChange  # noqa: E402
+from gungye_wiki.adapters.vcs.git_facts import command_scope  # noqa: E402
+from gungye_wiki.application.check_uc import run_checks  # noqa: E402
+from gungye_wiki.application.fetch_uc import fetch_sources  # noqa: E402
+from gungye_wiki.application.extract_uc import extract_sources  # noqa: E402
+from gungye_wiki.application.ingest_uc import ingest_sources  # noqa: E402
+from gungye_wiki.application.gateway import init_kb, record_row  # noqa: E402
+from gungye_wiki.application.migrate_uc import IdMigration, listed_held, migrate_ids  # noqa: E402
+from gungye_wiki.application.review_uc import add_review_verdict, promote_row  # noqa: E402
+from gungye_wiki.domain.model import DEFAULT_FORMAT, TABLE_ORDER, Rows, row_pk_tuple  # noqa: E402
+from gungye_wiki.domain.node_id import pending_old_ids  # noqa: E402
+from gungye_wiki.domain.rekey import History, Rekey, UnaccountedError  # noqa: E402
+from gungye_wiki.domain.row_hash import compute_row_sha256, confirmed_problems, parse_row_key  # noqa: E402
 from scripts._wiring import make_code_analyzers, make_evidence_adapters, make_vcs_by_kind  # noqa: E402
 from tests.hashes import sha_of  # noqa: E402
 
@@ -485,7 +485,7 @@ class MigrationTest(_Case):
     def test_an_interrupted_apply_is_finished_by_running_it_again(self) -> None:
         kb = self.two_copies("refuted")
         files = kb.files()
-        with mock.patch("kagkit.adapters.store.unit._replace", side_effect=OSError("disk full")):
+        with mock.patch("gungye_wiki.adapters.store.unit._replace", side_effect=OSError("disk full")):
             with self.assertRaises(OSError):
                 kb.migrate()
         self.assertEqual(kb.files(), files)

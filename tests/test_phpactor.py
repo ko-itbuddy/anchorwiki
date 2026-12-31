@@ -13,11 +13,11 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 import tests  # noqa: E402, F401 - settings of its own
-from kagkit.adapters.lsp import launch  # noqa: E402
-from kagkit.adapters.lsp.catalog import Ready, load_catalog  # noqa: E402
-from kagkit.adapters.lsp.phpactor import WHICH_TYPE  # noqa: E402
-from kagkit.adapters.lsp.pool import ServerSession  # noqa: E402
-from kagkit.adapters.lsp.workspace import Workspace  # noqa: E402
+from gungye_wiki.adapters.lsp import launch  # noqa: E402
+from gungye_wiki.adapters.lsp.catalog import Ready, load_catalog  # noqa: E402
+from gungye_wiki.adapters.lsp.phpactor import WHICH_TYPE  # noqa: E402
+from gungye_wiki.adapters.lsp.pool import ServerSession  # noqa: E402
+from gungye_wiki.adapters.lsp.workspace import Workspace  # noqa: E402
 
 CODE = "<?php\nabstract class A {\n  public function go() {}\n}\nclass B { public function go() {} }\nfunction f(A|B $x) { $x->go(); }\n"
 

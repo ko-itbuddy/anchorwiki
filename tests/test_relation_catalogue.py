@@ -10,9 +10,9 @@ import unittest
 from pathlib import Path
 
 import tests  # noqa: F401  (settings of the test run)
-from kagkit.adapters.pack_toml import TomlPackLoader
-from kagkit.application.pack_service import lint_pack_at, pack_warnings_at
-from kagkit.domain.relation_catalogue import read_catalogue
+from gungye_wiki.adapters.pack_toml import TomlPackLoader
+from gungye_wiki.application.pack_service import lint_pack_at, pack_warnings_at
+from gungye_wiki.domain.relation_catalogue import read_catalogue
 
 ROOT = Path(__file__).resolve().parents[1]
 

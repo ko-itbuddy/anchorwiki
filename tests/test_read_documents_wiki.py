@@ -8,9 +8,9 @@ from pathlib import Path
 from unittest import mock
 
 import tests
-from kagkit.domain.document_items import documents_in, in_parts
-from kagkit.domain.reading_parts import CHARACTERS
-from kagkit.domain.row_hash import compute_row_sha256
+from gungye_wiki.domain.document_items import documents_in, in_parts
+from gungye_wiki.domain.reading_parts import CHARACTERS
+from gungye_wiki.domain.row_hash import compute_row_sha256
 from scripts import check, extract, fetch, ingest, read_documents, record
 from tests.test_documents import GUIDE, Wiki
 from tests.test_map_kb import run

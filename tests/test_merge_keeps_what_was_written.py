@@ -6,8 +6,8 @@ import unittest
 from collections.abc import Callable
 
 import tests  # noqa: F401 - settings of its own
-from kagkit.domain.shell_words import quoted
-from kagkit.domain.table_files import path_of
+from gungye_wiki.domain.shell_words import quoted
+from gungye_wiki.domain.table_files import path_of
 from scripts import delete
 from tests.living_codec import said_by_files
 from tests.test_merge_row_by_row import NEW, F, G, H, Tables, TwoClones, edge, function, plus, proof, review, run, summary, without

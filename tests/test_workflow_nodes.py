@@ -15,7 +15,7 @@ if str(ROOT) not in sys.path:
 
 import tests  # noqa: E402, F401
 
-from kagkit.domain.workflow_steps import Check, Step  # noqa: E402
+from gungye_wiki.domain.workflow_steps import Check, Step  # noqa: E402
 from scripts import log  # noqa: E402
 from tests.test_log_index import LogCase  # noqa: E402
 

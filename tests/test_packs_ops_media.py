@@ -10,19 +10,19 @@ from tempfile import TemporaryDirectory
 
 import tests  # noqa: F401
 
-from kagkit.adapters.evidence.media_adapter import media_evidence_adapter
-from kagkit.adapters.clock import SystemClock
-from kagkit.adapters.fs import LocalFS
-from kagkit.adapters.pack_toml import GIT_PACK_PIN, TomlPackLoader
-from kagkit.adapters.store.sqlite_store import SqliteStore
-from kagkit.adapters.vcs.git_vcs import GitVersionControl
-from kagkit.application.ops_branch_uc import BranchDiff, check_default_branch_drift, compare_branch_refs, measurement_problem
-from kagkit.application.promote_uc import media_only_problem
-from kagkit.application.query_uc import execute_query
-from kagkit.application.review_uc import add_review_verdict
-from kagkit.domain.logical_form import PlanStep, QueryPlan
-from kagkit.domain.model import Anchor, DriftStatus, Rows, Source
-from kagkit.domain.ops_facts import CONNECTION_SECRET_MESSAGE, find_connection_secret, is_unset_idea
+from gungye_wiki.adapters.evidence.media_adapter import media_evidence_adapter
+from gungye_wiki.adapters.clock import SystemClock
+from gungye_wiki.adapters.fs import LocalFS
+from gungye_wiki.adapters.pack_toml import GIT_PACK_PIN, TomlPackLoader
+from gungye_wiki.adapters.store.sqlite_store import SqliteStore
+from gungye_wiki.adapters.vcs.git_vcs import GitVersionControl
+from gungye_wiki.application.ops_branch_uc import BranchDiff, check_default_branch_drift, compare_branch_refs, measurement_problem
+from gungye_wiki.application.promote_uc import media_only_problem
+from gungye_wiki.application.query_uc import execute_query
+from gungye_wiki.application.review_uc import add_review_verdict
+from gungye_wiki.domain.logical_form import PlanStep, QueryPlan
+from gungye_wiki.domain.model import Anchor, DriftStatus, Rows, Source
+from gungye_wiki.domain.ops_facts import CONNECTION_SECRET_MESSAGE, find_connection_secret, is_unset_idea
 from scripts import add_source, init, pack, promote, record
 from scripts._wiring import load_kb_context, open_packs
 from tests.living_codec import WikiCodec, read_rows, write_rows

@@ -11,14 +11,14 @@ from unittest import mock
 
 import tests  # noqa: F401
 
-from kagkit.adapters.clock import SystemClock
-from kagkit.adapters.lessons_shown import shown_file
-from kagkit.adapters.store.sqlite_store import faults_of  # noqa: E402
-from kagkit.adapters.vcs.trust import lesson_fact, take_back_one
-from kagkit.application.review_uc import add_review_verdict, promote_row
-from kagkit.domain.lesson_files import lesson_id
-from kagkit.domain.lesson_page import MOST_LETTERS, Counts, as_it_stands, fitting_line, left_out, nothing_fits, with_room
-from kagkit.domain.lessons_shown import KEPT_DAYS, Shown, read_shown, written
+from gungye_wiki.adapters.clock import SystemClock
+from gungye_wiki.adapters.lessons_shown import shown_file
+from gungye_wiki.adapters.store.sqlite_store import faults_of  # noqa: E402
+from gungye_wiki.adapters.vcs.trust import lesson_fact, take_back_one
+from gungye_wiki.application.review_uc import add_review_verdict, promote_row
+from gungye_wiki.domain.lesson_files import lesson_id
+from gungye_wiki.domain.lesson_page import MOST_LETTERS, Counts, as_it_stands, fitting_line, left_out, nothing_fits, with_room
+from gungye_wiki.domain.lessons_shown import KEPT_DAYS, Shown, read_shown, written
 from scripts import delete, log
 from scripts._wiring import load_kb_context
 from tests.test_log_ask import NOW
@@ -31,8 +31,8 @@ THIRD = "2026-12-16.md"
 class TestWhatALookUpLoads(unittest.TestCase):
     def test_nothing_that_only_the_other_verbs_need(self) -> None:
         others = (
-            "kagkit.adapters.vcs.public_remote", "kagkit.application.lesson_index_uc", "kagkit.application.log_add_uc", "kagkit.application.push_check_uc",
-            "kagkit.domain.log_report", "scripts._log_doubles", "scripts._log_learn", "scripts.answer", "scripts.init", "scripts.push_check", "urllib.request")
+            "gungye_wiki.adapters.vcs.public_remote", "gungye_wiki.application.lesson_index_uc", "gungye_wiki.application.log_add_uc", "gungye_wiki.application.push_check_uc",
+            "gungye_wiki.domain.log_report", "scripts._log_doubles", "scripts._log_learn", "scripts.answer", "scripts.init", "scripts.push_check", "urllib.request")
         done = subprocess.run(
             [sys.executable, "-c", "import sys, scripts.log; print([one for one in sys.argv[1:] if one in sys.modules])", *others], cwd=log.ROOT, capture_output=True, text=True)
         self.assertEqual((done.returncode, done.stdout.strip()), (0, "[]"), done.stderr)
@@ -40,7 +40,7 @@ class TestWhatALookUpLoads(unittest.TestCase):
 
 class LessonCase(LogCase):
     def review(self, line: str, verdict: str = "pass", day: str = "2026-12-14") -> None:
-        """As `anc log confirm` leaves it."""
+        """As `gye log confirm` leaves it."""
         ctx = load_kb_context(str(self.kb), sources="skip")
         key = f"node:log.{day}.{line}"
         self.assertTrue(add_review_verdict(

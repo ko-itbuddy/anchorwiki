@@ -17,19 +17,19 @@ for entry in (str(ROOT), str(ROOT / "tests")):
         sys.path.insert(0, entry)
 
 import tests  # noqa: E402, F401
-from kagkit.adapters.call_graph.csharp_calls import CSharpCallReader  # noqa: E402
-from kagkit.adapters.call_graph.unity_assets import build_unity_facts, extract_unity_file, read_meta_guids  # noqa: E402
-from kagkit.adapters.lsp.catalog import load_catalog  # noqa: E402
-from kagkit.application.breaks_uc import breaks_of  # noqa: E402
-from kagkit.application.findings import Found  # noqa: E402
-from kagkit.domain.unity_yaml import (  # noqa: E402
+from gungye_wiki.adapters.call_graph.csharp_calls import CSharpCallReader  # noqa: E402
+from gungye_wiki.adapters.call_graph.unity_assets import build_unity_facts, extract_unity_file, read_meta_guids  # noqa: E402
+from gungye_wiki.adapters.lsp.catalog import load_catalog  # noqa: E402
+from gungye_wiki.application.breaks_uc import breaks_of  # noqa: E402
+from gungye_wiki.application.findings import Found  # noqa: E402
+from gungye_wiki.domain.unity_yaml import (  # noqa: E402
     asset_path_from_meta,
     is_unity_guid,
     is_unity_text_yaml,
     pick_primary_class,
     strip_unity_headers,
 )
-from kagkit.ports.lsp import Place  # noqa: E402
+from gungye_wiki.ports.lsp import Place  # noqa: E402
 from scripts import add_source, check, init, map as map_script, update  # noqa: E402
 from scripts._wiring import load_kb_context  # noqa: E402
 

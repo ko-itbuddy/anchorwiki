@@ -13,11 +13,11 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402,F401
-from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
-from kagkit.adapters.store.sqlite_store import SqliteStore  # noqa: E402
-from kagkit.application.view_uc import without_stale  # noqa: E402
-from kagkit.domain.row_hash import format_row_key  # noqa: E402
-from kagkit.domain.stored_tables import REFERENCES  # noqa: E402
+from gungye_wiki.adapters.pack_toml import TomlPackLoader  # noqa: E402
+from gungye_wiki.adapters.store.sqlite_store import SqliteStore  # noqa: E402
+from gungye_wiki.application.view_uc import without_stale  # noqa: E402
+from gungye_wiki.domain.row_hash import format_row_key  # noqa: E402
+from gungye_wiki.domain.stored_tables import REFERENCES  # noqa: E402
 from tests.living_codec import example_rows  # noqa: E402
 
 

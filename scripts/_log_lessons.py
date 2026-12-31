@@ -19,28 +19,28 @@ from difflib import unified_diff
 from pathlib import Path
 from typing import Any
 
-from kagkit.adapters.ai_skills import SkillSource, rule_sources, skill_sources
-from kagkit.domain.skill_provenance import promotion_is_present
-from kagkit.adapters.lesson_folder import NOT_HERE, LessonFolder
-from kagkit.adapters.lessons_shown import note_shown, shown_lately
-from kagkit.adapters.own_log import ApartLog, OwnLog, OwnRepo, read_own_log
-from kagkit.adapters.peers import read_identity, read_list
-from kagkit.adapters.store.first import RowsFirst
-from kagkit.adapters.system.processes import sync_skillshare
-from kagkit.adapters.vcs.own_clone import changed_since, top_of
-from kagkit.adapters.vcs.push_hook import checkout_of
-from kagkit.adapters.vcs.questions import linked_folders
-from kagkit.adapters.vcs.source_files import sha256_text
-from kagkit.adapters.vcs.trust import may_read, shown
-from kagkit.application.lesson_doubles_uc import OF_A_FILE, OF_A_LINE
-from kagkit.application.log_index_uc import CannotIndex
-from kagkit.application.sources import own_sources, resolve_source
-from kagkit.application.view_uc import CheckedView
-from kagkit.domain.answer_schema import grade_badge
-from kagkit.domain.lesson_doubles import Doubles, doubles, twins
-from kagkit.domain.lesson_files import LESSONS, Lesson, read_lessons
-from kagkit.domain.lesson_fit import alone, fitting, holding
-from kagkit.domain.lesson_page import (
+from gungye_wiki.adapters.ai_skills import SkillSource, rule_sources, skill_sources
+from gungye_wiki.domain.skill_provenance import promotion_is_present
+from gungye_wiki.adapters.lesson_folder import NOT_HERE, LessonFolder
+from gungye_wiki.adapters.lessons_shown import note_shown, shown_lately
+from gungye_wiki.adapters.own_log import ApartLog, OwnLog, OwnRepo, read_own_log
+from gungye_wiki.adapters.peers import read_identity, read_list
+from gungye_wiki.adapters.store.first import RowsFirst
+from gungye_wiki.adapters.system.processes import sync_skillshare
+from gungye_wiki.adapters.vcs.own_clone import changed_since, top_of
+from gungye_wiki.adapters.vcs.push_hook import checkout_of
+from gungye_wiki.adapters.vcs.questions import linked_folders
+from gungye_wiki.adapters.vcs.source_files import sha256_text
+from gungye_wiki.adapters.vcs.trust import may_read, shown
+from gungye_wiki.application.lesson_doubles_uc import OF_A_FILE, OF_A_LINE
+from gungye_wiki.application.log_index_uc import CannotIndex
+from gungye_wiki.application.sources import own_sources, resolve_source
+from gungye_wiki.application.view_uc import CheckedView
+from gungye_wiki.domain.answer_schema import grade_badge
+from gungye_wiki.domain.lesson_doubles import Doubles, doubles, twins
+from gungye_wiki.domain.lesson_files import LESSONS, Lesson, read_lessons
+from gungye_wiki.domain.lesson_fit import alone, fitting, holding
+from gungye_wiki.domain.lesson_page import (
     MOST_LETTERS,
     MOST_SHOWN,
     Counts,
@@ -59,14 +59,14 @@ from kagkit.domain.lesson_page import (
     original,
     with_room,
 )
-from kagkit.domain.log_lessons import Lessons, clusters, files_of, project_words, render_clusters
-from kagkit.domain.log_lines import PERSON
-from kagkit.domain.model import Anchor, Locator, SourceUnreachableError, StoreUnreadableError
-from kagkit.domain.pack_schema import NO_PACK
-from kagkit.domain.personal_data import find_personal
-from kagkit.domain.redaction import find_values
-from kagkit.domain.shell_words import in_powershell
-from kagkit.domain.source_state import is_read
+from gungye_wiki.domain.log_lessons import Lessons, clusters, files_of, project_words, render_clusters
+from gungye_wiki.domain.log_lines import PERSON
+from gungye_wiki.domain.model import Anchor, Locator, SourceUnreachableError, StoreUnreadableError
+from gungye_wiki.domain.pack_schema import NO_PACK
+from gungye_wiki.domain.personal_data import find_personal
+from gungye_wiki.domain.redaction import find_values
+from gungye_wiki.domain.shell_words import in_powershell
+from gungye_wiki.domain.source_state import is_read
 from scripts._log_shared import checked_view, command, rows_of, settings_of, sources_of_lessons
 from scripts._wiring import KBContext, make_codec, make_evidence_adapters
 
@@ -635,14 +635,14 @@ def _without_promoted(known: _Known, lessons: list[Lesson], project: Path) -> li
     texts = _skill_texts(project)
     candidates: dict[str, list[str]] = {}
     for text in texts.values():
-        ids = {part.partition(" -->")[0] for part in text.split("<!-- anchorwiki-lesson:")[1:] if " -->" in part}
+        ids = {part.partition(" -->")[0] for part in text.split("<!-- gungye-wiki-lesson:")[1:] if " -->" in part}
         for id_ in ids:
             candidates.setdefault(id_, []).append(text)
     return [one for one in lessons if not any(promotion_is_present(text, _promotion_lesson(known, one)) for text in candidates.get(one.id, ()))]
 
 
 def _promote_skill(ctx: KBContext, args: Namespace, lesson: Lesson, texts: dict[SkillSource, str], skill: str) -> int:
-    from kagkit.application.skill_provenance_uc import promote_sentence
+    from gungye_wiki.application.skill_provenance_uc import promote_sentence
     from scripts._log_apart import belongs_elsewhere, only_for_this_one
 
     if lesson.project and project_for_question(ctx, "", False) != lesson.project:
@@ -679,8 +679,8 @@ def _promote_skill(ctx: KBContext, args: Namespace, lesson: Lesson, texts: dict[
 
 
 def skill_review(ctx: KBContext, folder: Path, project: str, args: Namespace) -> int:
-    from kagkit.domain.lesson_doubles import Instruction, audit_lessons
-    from kagkit.domain.skill_provenance import instruction_lines
+    from gungye_wiki.domain.lesson_doubles import Instruction, audit_lessons
+    from gungye_wiki.domain.skill_provenance import instruction_lines
 
     here = Path.cwd()
     texts = _skill_texts(here)
@@ -723,7 +723,7 @@ def skill_review(ctx: KBContext, folder: Path, project: str, args: Namespace) ->
 
 
 def warn_different(ctx: KBContext, folder: Path, project: str, sentence: str) -> None:
-    from kagkit.domain.log_lessons import instruction_difference
+    from gungye_wiki.domain.log_lessons import instruction_difference
 
     with checked_view(ctx) as view:
         lessons = holding(_of_project(_read(ctx, view, folder).lessons, project))

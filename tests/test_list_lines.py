@@ -14,14 +14,14 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402, F401 - settings of its own
-from kagkit.adapters.evidence.doc_adapter import DocEvidenceAdapter, DocLinesAdapter  # noqa: E402
-from kagkit.adapters.fs import LocalFS  # noqa: E402
-from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
-from kagkit.application.ingest_uc import chunk_rows  # noqa: E402
-from kagkit.domain.answer_schema import extract_version_and_locator  # noqa: E402
-from kagkit.domain.chunking import chunk_list_lines, chunk_markdown_sections  # noqa: E402
-from kagkit.domain.model import Anchor, DriftStatus, Locator, Rows, Source  # noqa: E402
-from kagkit.domain.pack_schema import lint_pack  # noqa: E402
+from gungye_wiki.adapters.evidence.doc_adapter import DocEvidenceAdapter, DocLinesAdapter  # noqa: E402
+from gungye_wiki.adapters.fs import LocalFS  # noqa: E402
+from gungye_wiki.adapters.pack_toml import TomlPackLoader  # noqa: E402
+from gungye_wiki.application.ingest_uc import chunk_rows  # noqa: E402
+from gungye_wiki.domain.answer_schema import extract_version_and_locator  # noqa: E402
+from gungye_wiki.domain.chunking import chunk_list_lines, chunk_markdown_sections  # noqa: E402
+from gungye_wiki.domain.model import Anchor, DriftStatus, Locator, Rows, Source  # noqa: E402
+from gungye_wiki.domain.pack_schema import lint_pack  # noqa: E402
 from scripts._wiring import load_kb_context, make_evidence_adapters, make_vcs_by_kind  # noqa: E402
 from tests.living_codec import read_rows  # noqa: E402
 

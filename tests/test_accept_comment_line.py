@@ -13,13 +13,13 @@ from pathlib import Path
 from unittest import mock
 
 import tests  # noqa: F401 - settings of its own
-from kagkit.adapters.accepted_lines import STORE_NAME, advice, comment_spans, read_accepted, remember_line
-from kagkit.adapters.ai_session import NAMES
-from kagkit.adapters.system import pinned_file
-from kagkit.adapters.system.kind import windows_paths
-from kagkit.adapters.system.owner import files_have_owners
-from kagkit.domain.chunking import RawChunk
-from kagkit.domain.pieces import comment_line_hash, without_sensitive
+from gungye_wiki.adapters.accepted_lines import STORE_NAME, advice, comment_spans, read_accepted, remember_line
+from gungye_wiki.adapters.ai_session import NAMES
+from gungye_wiki.adapters.system import pinned_file
+from gungye_wiki.adapters.system.kind import windows_paths
+from gungye_wiki.adapters.system.owner import files_have_owners
+from gungye_wiki.domain.chunking import RawChunk
+from gungye_wiki.domain.pieces import comment_line_hash, without_sensitive
 from scripts import trust
 
 
@@ -38,10 +38,10 @@ class AcceptCommentLineTest(unittest.TestCase):
         self.assertFalse(kept)
         self.assertEqual(len(refused), 1)
         self.assertEqual(refused[0].where, "module.py:1")
-        command = "anc trust --accept-line code:module.py:1 --kb /wiki"
+        command = "gye trust --accept-line code:module.py:1 --kb /wiki"
         self.assertEqual(list(advice(refused, "/wiki")), [command])
         self.assertNotIn(value, refused[0].format())
-        with tempfile.TemporaryDirectory() as folder, mock.patch.dict(os.environ, KAG_CONFIG_DIR=folder):
+        with tempfile.TemporaryDirectory() as folder, mock.patch.dict(os.environ, GUNGYE_WIKI_CONFIG_DIR=folder):
             digest = comment_line_hash(self.source, self.path, 1, line)
             remember_line("/wiki", digest)
             only = list(Path(folder).rglob(STORE_NAME))
@@ -78,7 +78,7 @@ class AcceptCommentLineTest(unittest.TestCase):
             with self.subTest(level=level), tempfile.TemporaryDirectory() as folder:
                 root = Path(folder)
                 config = root / "parent" / "settings"
-                with mock.patch.dict(os.environ, KAG_CONFIG_DIR=str(config)):
+                with mock.patch.dict(os.environ, GUNGYE_WIKI_CONFIG_DIR=str(config)):
                     original, new = "a" * 64, "b" * 64
                     remember_line("/wiki", original)
                     (store,) = config.rglob(STORE_NAME)
@@ -101,7 +101,7 @@ class AcceptCommentLineTest(unittest.TestCase):
     def test_refuses_store_or_parent_writable_by_others(self) -> None:
         for writable_parent in (False, True):
             with self.subTest(parent=writable_parent), tempfile.TemporaryDirectory() as folder:
-                with mock.patch.dict(os.environ, KAG_CONFIG_DIR=folder):
+                with mock.patch.dict(os.environ, GUNGYE_WIKI_CONFIG_DIR=folder):
                     original = "a" * 64
                     remember_line("/wiki", original)
                     (store,) = Path(folder).rglob(STORE_NAME)
@@ -115,7 +115,7 @@ class AcceptCommentLineTest(unittest.TestCase):
                     self.assertEqual(store.read_bytes(), (original + "\n").encode("ascii"))
 
     def test_creates_and_appends(self) -> None:
-        with tempfile.TemporaryDirectory() as folder, mock.patch.dict(os.environ, KAG_CONFIG_DIR=folder):
+        with tempfile.TemporaryDirectory() as folder, mock.patch.dict(os.environ, GUNGYE_WIKI_CONFIG_DIR=folder):
             first, second = "a" * 64, "b" * 64
             remember_line("/wiki", first)
             remember_line("/wiki", second)
@@ -125,7 +125,7 @@ class AcceptCommentLineTest(unittest.TestCase):
 
     @unittest.skipIf(windows_paths(), "directory descriptors and ownership require POSIX")
     def test_refuses_a_different_uid(self) -> None:
-        with tempfile.TemporaryDirectory() as folder, mock.patch.dict(os.environ, KAG_CONFIG_DIR=folder):
+        with tempfile.TemporaryDirectory() as folder, mock.patch.dict(os.environ, GUNGYE_WIKI_CONFIG_DIR=folder):
             remember_line("/wiki", "a" * 64)
             (store,) = Path(folder).rglob(STORE_NAME)
             with mock.patch.object(os, "getuid", return_value=store.stat().st_uid + 1):
@@ -149,7 +149,7 @@ class AcceptCommentLineTest(unittest.TestCase):
                 kb = Path(folder) / "wiki"
                 kb.mkdir()
                 config = Path(folder) / "settings"
-                env = dict.fromkeys(NAMES, "") | session | {"KAG_CONFIG_DIR": str(config)}
+                env = dict.fromkeys(NAMES, "") | session | {"GUNGYE_WIKI_CONFIG_DIR": str(config)}
                 screen = StringIO()
                 vcs = mock.Mock()
                 vcs.show.return_value = f"x = 1\n{exact}\n"

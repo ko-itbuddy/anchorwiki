@@ -11,14 +11,14 @@ Every registered code source is read at the latest commit of its branch; `--sour
 run to these sources and the servers their bindings name. Base URLs are tied to servers by
 `binding` rows (scripts/record.py node --gap <id>). Reader settings live in the source:
   add_source.py --settings '{"map": {"prefix": "/ctx", "file_prefixes": {"routes/api.php": "/api"}}}'
-The language servers of this machine are asked first (`uv run scripts/anc.py list`); parsing
+The language servers of this machine are asked first (`uv run scripts/gye.py list`); parsing
 answers only what they cannot. A source whose server is missing, fails or is not the pinned
 version is not stored. Parsing in its place needs a reason in kb.toml:
   [fallback_ok]
   web = "<reason>"
 `--servers off` asks no server at all.
-When OWASP Noir is installed, it adds the APIs of frameworks that AnchorWiki does not read. They are
-marked and never certain. KAG_NOIR=off leaves it out; what it found before stays until it runs again.
+When OWASP Noir is installed, it adds the APIs of frameworks that Gungye Wiki does not read. They are
+marked and never certain. GUNGYE_WIKI_NOIR=off leaves it out; what it found before stays until it runs again.
 `--gaps --fillable` prints JSON: the open gaps a model may fill, uncertain calls among them, a
 batch at a time; `next` goes into --after. Each has the row to complete for scripts/record.py.
 Also stored: which function calls which inside each source, and which method stands for an
@@ -68,61 +68,61 @@ from scripts._python import stop_if_too_old  # noqa: E402
 
 stop_if_too_old("map", packages=True)  # before an import that such a Python cannot do
 
-from kagkit.adapters.cache._paths import default_cache_dir  # noqa: E402
-from kagkit.adapters.cache.roblox_asset_cache import RobloxAssetCache  # noqa: E402
-from kagkit.adapters.cache.unity_asset_cache import UnityAssetCache  # noqa: E402
-from kagkit.adapters.call_graph.reader import READERS as CALL_READERS  # noqa: E402
-from kagkit.adapters.libraries.registry import known  # noqa: E402
-from kagkit.adapters.libraries.scan import ImportScan  # noqa: E402
-from kagkit.adapters.lsp.catalog import pinned_versions  # noqa: E402
-from kagkit.adapters.lsp.pool import LocalServers  # noqa: E402
-from kagkit.adapters.route_map.commit_tree import CommitSourceTree  # noqa: E402
-from kagkit.adapters.route_map.config_toml import load_config  # noqa: E402
-from kagkit.adapters.route_map.noir import find_noir  # noqa: E402
-from kagkit.adapters.route_map.express_routes import ExpressRouteReader  # noqa: E402
-from kagkit.adapters.route_map.html_forms import HtmlFormReader  # noqa: E402
-from kagkit.adapters.route_map.server_templates import ServerTemplateReader, template_unread_counts  # noqa: E402
-from kagkit.adapters.route_map.fastapi_routes import FastApiRouteReader  # noqa: E402
-from kagkit.adapters.route_map.laravel_routes import LaravelRouteReader  # noqa: E402
-from kagkit.adapters.route_map.native_screens import NativeScreenReader  # noqa: E402
-from kagkit.adapters.route_map.nest_routes import NestRouteReader  # noqa: E402
-from kagkit.adapters.route_map.php_clients import PhpClientReader  # noqa: E402
-from kagkit.adapters.route_map.python_clients import PythonClientReader  # noqa: E402
-from kagkit.adapters.route_map.source_tree import LocalSourceTree  # noqa: E402
-from kagkit.domain.code_files import counted, language_without_reader  # noqa: E402
-from kagkit.adapters.route_map.spring_clients import SpringClientReader  # noqa: E402
-from kagkit.adapters.route_map.spring_routes import SpringRouteReader  # noqa: E402
-from kagkit.adapters.route_map.syntax import MissingParsers, require_parsers  # noqa: E402
-from kagkit.adapters.route_map.ts_calls import TsCallReader  # noqa: E402
-from kagkit.adapters.slow_files import telling_slow_files  # noqa: E402
-from kagkit.adapters.vcs.trust import in_powershell, quoted  # noqa: E402
-from kagkit.application.sources import own_sources, resolve_source  # noqa: E402
-from kagkit.application.base_uc import offered_prefixes  # noqa: E402
-from kagkit.adapters.follow_list import write_follow  # noqa: E402
-from kagkit.application.db_kb_uc import code_sources  # noqa: E402
-from kagkit.application.gap_uc import fillable_gaps, load_open_calls, offered_places  # noqa: E402
-from kagkit.application.screen_gaps_uc import open_screens  # noqa: E402
-from kagkit.domain.keyword_choice import Limits  # noqa: E402
-from kagkit.domain.not_seen import NOT_UTF8  # noqa: E402
-from kagkit.domain.relation_values import MOVE, VALUES_OF_RELATIONS  # noqa: E402
-from kagkit.domain.redaction import mask_values  # noqa: E402
-from kagkit.domain.libraries import Libraries  # noqa: E402
-from kagkit.domain.model import Rows  # noqa: E402
-from kagkit.application.index_uc import source_status  # noqa: E402
-from kagkit.application.keywords_uc import waiting_line  # noqa: E402
-from kagkit.application.map_kb_uc import NOT_READ, SUBMODULE, DrawOutcome, draw_map  # noqa: E402
-from kagkit.application.map_uc import RouteMap, build_route_map, server_problem  # noqa: E402
-from kagkit.adapters.route_map.copied_values import ValueFiles, compare  # noqa: E402
-from kagkit.adapters.route_map.middleware_chain import middleware  # noqa: E402
-from kagkit.adapters.route_map.service_waits import waiting_calls  # noqa: E402
-from kagkit.application.map_write_uc import MapOutcome, Vanishing  # noqa: E402
-from kagkit.domain.earlier_answers import answered_before  # noqa: E402
-from kagkit.domain.route_map import Call, Gap, MapConfig, Route, Unread, Use, show_path  # noqa: E402
-from kagkit.domain.told import one_line, told  # noqa: E402
-from kagkit.domain.writer_rules import GAP, OPEN, attrs_of  # noqa: E402
-from kagkit.ports.call_graph import CallReader  # noqa: E402
-from kagkit.ports.lsp import Servers, ServerUse  # noqa: E402
-from kagkit.ports.route_map import Readings, RouteMapReader  # noqa: E402
+from gungye_wiki.adapters.cache._paths import default_cache_dir  # noqa: E402
+from gungye_wiki.adapters.cache.roblox_asset_cache import RobloxAssetCache  # noqa: E402
+from gungye_wiki.adapters.cache.unity_asset_cache import UnityAssetCache  # noqa: E402
+from gungye_wiki.adapters.call_graph.reader import READERS as CALL_READERS  # noqa: E402
+from gungye_wiki.adapters.libraries.registry import known  # noqa: E402
+from gungye_wiki.adapters.libraries.scan import ImportScan  # noqa: E402
+from gungye_wiki.adapters.lsp.catalog import pinned_versions  # noqa: E402
+from gungye_wiki.adapters.lsp.pool import LocalServers  # noqa: E402
+from gungye_wiki.adapters.route_map.commit_tree import CommitSourceTree  # noqa: E402
+from gungye_wiki.adapters.route_map.config_toml import load_config  # noqa: E402
+from gungye_wiki.adapters.route_map.noir import find_noir  # noqa: E402
+from gungye_wiki.adapters.route_map.express_routes import ExpressRouteReader  # noqa: E402
+from gungye_wiki.adapters.route_map.html_forms import HtmlFormReader  # noqa: E402
+from gungye_wiki.adapters.route_map.server_templates import ServerTemplateReader, template_unread_counts  # noqa: E402
+from gungye_wiki.adapters.route_map.fastapi_routes import FastApiRouteReader  # noqa: E402
+from gungye_wiki.adapters.route_map.laravel_routes import LaravelRouteReader  # noqa: E402
+from gungye_wiki.adapters.route_map.native_screens import NativeScreenReader  # noqa: E402
+from gungye_wiki.adapters.route_map.nest_routes import NestRouteReader  # noqa: E402
+from gungye_wiki.adapters.route_map.php_clients import PhpClientReader  # noqa: E402
+from gungye_wiki.adapters.route_map.python_clients import PythonClientReader  # noqa: E402
+from gungye_wiki.adapters.route_map.source_tree import LocalSourceTree  # noqa: E402
+from gungye_wiki.domain.code_files import counted, language_without_reader  # noqa: E402
+from gungye_wiki.adapters.route_map.spring_clients import SpringClientReader  # noqa: E402
+from gungye_wiki.adapters.route_map.spring_routes import SpringRouteReader  # noqa: E402
+from gungye_wiki.adapters.route_map.syntax import MissingParsers, require_parsers  # noqa: E402
+from gungye_wiki.adapters.route_map.ts_calls import TsCallReader  # noqa: E402
+from gungye_wiki.adapters.slow_files import telling_slow_files  # noqa: E402
+from gungye_wiki.adapters.vcs.trust import in_powershell, quoted  # noqa: E402
+from gungye_wiki.application.sources import own_sources, resolve_source  # noqa: E402
+from gungye_wiki.application.base_uc import offered_prefixes  # noqa: E402
+from gungye_wiki.adapters.follow_list import write_follow  # noqa: E402
+from gungye_wiki.application.db_kb_uc import code_sources  # noqa: E402
+from gungye_wiki.application.gap_uc import fillable_gaps, load_open_calls, offered_places  # noqa: E402
+from gungye_wiki.application.screen_gaps_uc import open_screens  # noqa: E402
+from gungye_wiki.domain.keyword_choice import Limits  # noqa: E402
+from gungye_wiki.domain.not_seen import NOT_UTF8  # noqa: E402
+from gungye_wiki.domain.relation_values import MOVE, VALUES_OF_RELATIONS  # noqa: E402
+from gungye_wiki.domain.redaction import mask_values  # noqa: E402
+from gungye_wiki.domain.libraries import Libraries  # noqa: E402
+from gungye_wiki.domain.model import Rows  # noqa: E402
+from gungye_wiki.application.index_uc import source_status  # noqa: E402
+from gungye_wiki.application.keywords_uc import waiting_line  # noqa: E402
+from gungye_wiki.application.map_kb_uc import NOT_READ, SUBMODULE, DrawOutcome, draw_map  # noqa: E402
+from gungye_wiki.application.map_uc import RouteMap, build_route_map, server_problem  # noqa: E402
+from gungye_wiki.adapters.route_map.copied_values import ValueFiles, compare  # noqa: E402
+from gungye_wiki.adapters.route_map.middleware_chain import middleware  # noqa: E402
+from gungye_wiki.adapters.route_map.service_waits import waiting_calls  # noqa: E402
+from gungye_wiki.application.map_write_uc import MapOutcome, Vanishing  # noqa: E402
+from gungye_wiki.domain.earlier_answers import answered_before  # noqa: E402
+from gungye_wiki.domain.route_map import Call, Gap, MapConfig, Route, Unread, Use, show_path  # noqa: E402
+from gungye_wiki.domain.told import one_line, told  # noqa: E402
+from gungye_wiki.domain.writer_rules import GAP, OPEN, attrs_of  # noqa: E402
+from gungye_wiki.ports.call_graph import CallReader  # noqa: E402
+from gungye_wiki.ports.lsp import Servers, ServerUse  # noqa: E402
+from gungye_wiki.ports.route_map import Readings, RouteMapReader  # noqa: E402
 from scripts._wiring import (  # noqa: E402
     KBContext,
     add_kb_option,
@@ -621,7 +621,7 @@ def program_lines(found: RouteMap) -> list[str]:
     for name, read in found.programs.items():
         said = f"{read.program} read {name}: {len(read.routes)} APIs, and {len(read.gaps)} more whose address is open"
         if read.known:
-            said += f", {read.known} left out that AnchorWiki reads itself"
+            said += f", {read.known} left out that Gungye Wiki reads itself"
         if read.left_out:
             said += f", {read.left_out} left out that are no HTTP API or have no place in the code"
         lines.append(said + (". None is certain: it also lists what the server never registers, and a prefix from the environment may be missing"

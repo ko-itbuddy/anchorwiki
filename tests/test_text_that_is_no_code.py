@@ -10,8 +10,8 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 import tests  # noqa: E402, F401 - settings of its own
-from kagkit.adapters.route_map.spring_settings import ends_private  # noqa: E402
-from kagkit.domain.route_map import MapConfig  # noqa: E402
+from gungye_wiki.adapters.route_map.spring_settings import ends_private  # noqa: E402
+from gungye_wiki.domain.route_map import MapConfig  # noqa: E402
 from scripts.ddl import _make_readers, _names_tables  # noqa: E402
 from scripts.map import make_readers  # noqa: E402
 

@@ -24,7 +24,7 @@ class UncheckedTest(unittest.TestCase):
     def setUpClass(cls) -> None:
         super().setUpClass()
         top = Path(cls.enterClassContext(tempfile.TemporaryDirectory())).resolve()
-        cls.enterClassContext(mock.patch.dict(os.environ, KAG_CONFIG_DIR=str(top / "c"), KAG_CACHE_DIR=str(top / "k")))
+        cls.enterClassContext(mock.patch.dict(os.environ, GUNGYE_WIKI_CONFIG_DIR=str(top / "c"), GUNGYE_WIKI_CACHE_DIR=str(top / "k")))
         cls.top, cls.kb = top, str(top / "kb")
         commands: list[tuple] = [(init, "--pack", str(ROOT / "packs/policy-docs"))]
         for name, text in {"far": "Twenty five days a year.", "near": "Ten days a year are holidays.", "late": "Four days a year for moving."}.items():
@@ -144,7 +144,7 @@ class UncheckedTest(unittest.TestCase):
             self.assertNotIn(NOT_SEEN, text)
 
     def test_a_name_in_the_reason_writes_no_line_of_its_own(self) -> None:
-        from kagkit.domain.answer_schema import why_unchecked
+        from gungye_wiki.domain.answer_schema import why_unchecked
 
         entry = {"detail": "evil\n# [confirmed] `x`: no", "source": "evil"}
         for korean in (True, False):

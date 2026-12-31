@@ -46,20 +46,20 @@ from scripts._python import stop_if_too_old  # noqa: E402
 
 stop_if_too_old("log", packages=True)  # before an import that such a Python cannot do
 
-from kagkit.adapters.ai_session import NAMES, session_here  # noqa: E402
-from kagkit.adapters.lasting_places import not_lasting  # noqa: E402
-from kagkit.adapters.lesson_folder import LessonFolder  # noqa: E402
-from kagkit.adapters.log_rows import LogRows, keep_seen, lessons_read, not_seen, states  # noqa: E402
-from kagkit.adapters.own_log import ApartLog, OwnRepo, Remotes, is_below, read_own_log, remotes_around, write_own_log  # noqa: E402
-from kagkit.adapters.peers import read_identity, read_list  # noqa: E402
-from kagkit.adapters.program import as_commands_for  # noqa: E402
-from kagkit.adapters.system.kind import windows_paths  # noqa: E402
-from kagkit.adapters.system.owner import files_have_owners  # noqa: E402
-from kagkit.adapters.vcs.git_facts import forget  # noqa: E402
-from kagkit.adapters.vcs.own_clone import OwnClone, address_in, top_of  # noqa: E402
-from kagkit.adapters.vcs.push_hook import GitPushHook  # noqa: E402
-from kagkit.adapters.vcs.questions import open_questions  # noqa: E402
-from kagkit.adapters.vcs.trust import (  # noqa: E402
+from gungye_wiki.adapters.ai_session import NAMES, session_here  # noqa: E402
+from gungye_wiki.adapters.lasting_places import not_lasting  # noqa: E402
+from gungye_wiki.adapters.lesson_folder import LessonFolder  # noqa: E402
+from gungye_wiki.adapters.log_rows import LogRows, keep_seen, lessons_read, not_seen, states  # noqa: E402
+from gungye_wiki.adapters.own_log import ApartLog, OwnRepo, Remotes, is_below, read_own_log, remotes_around, write_own_log  # noqa: E402
+from gungye_wiki.adapters.peers import read_identity, read_list  # noqa: E402
+from gungye_wiki.adapters.program import as_commands_for  # noqa: E402
+from gungye_wiki.adapters.system.kind import windows_paths  # noqa: E402
+from gungye_wiki.adapters.system.owner import files_have_owners  # noqa: E402
+from gungye_wiki.adapters.vcs.git_facts import forget  # noqa: E402
+from gungye_wiki.adapters.vcs.own_clone import OwnClone, address_in, top_of  # noqa: E402
+from gungye_wiki.adapters.vcs.push_hook import GitPushHook  # noqa: E402
+from gungye_wiki.adapters.vcs.questions import open_questions  # noqa: E402
+from gungye_wiki.adapters.vcs.trust import (  # noqa: E402
     in_powershell,
     is_trusted,
     lesson_fact,
@@ -70,32 +70,32 @@ from kagkit.adapters.vcs.trust import (  # noqa: E402
     take_back_one,
     written_by_others,
 )
-from kagkit.application.build_uc import build_kb  # noqa: E402
-from kagkit.application.gateway import record_row  # noqa: E402
-from kagkit.application.lesson_doubles_uc import ALL, OF_A_FILE  # noqa: E402
-from kagkit.application.log_commits_uc import collect, look_up  # noqa: E402
-from kagkit.application.log_index_uc import CannotIndex, Indexed, NeedsIdWrite, index_log, log_folder, not_indexed, source_of  # noqa: E402
-from kagkit.application.sources import own_sources, resolve_source, source_place  # noqa: E402
-from kagkit.domain.workflow_steps import Check, Step  # noqa: E402
-from kagkit.domain.answer_schema import validate_ai_response_against_packet  # noqa: E402
-from kagkit.domain.asked_dates import is_lookback  # noqa: E402
-from kagkit.domain.derived import compute_fingerprint  # noqa: E402
-from kagkit.domain.lesson_files import LESSONS, Lesson, is_lesson_file, read_lessons  # noqa: E402
-from kagkit.domain.lesson_page import MOST_LETTERS, MOST_SHOWN, many, open_doubles_line  # noqa: E402
-from kagkit.domain.lessons_shown import KEPT_DAYS  # noqa: E402
-from kagkit.domain.log_lessons import names_a_place  # noqa: E402
-from kagkit.domain.log_lines import AGENT, DECISION, DONE, GIT, HEADINGS, LESSON, PERSON, TODO, Line, WrongLine, completed, given_line, is_day, shared, type_named  # noqa: E402
-from kagkit.domain.model import Rows, SourceUnreachableError, StoreDivergedError, StoreUnreadableError  # noqa: E402
-from kagkit.domain.peers import PRIVATE, PUBLIC, problem_with  # noqa: E402
-from kagkit.domain.personal_data import find_personal, looks_like  # noqa: E402
-from kagkit.domain.row_hash import passed_by_person  # noqa: E402
-from kagkit.domain.signs import is_hex, is_word  # noqa: E402
-from kagkit.domain.source_state import REMOVED, is_read  # noqa: E402
-from kagkit.domain.who_wrote import sealed  # noqa: E402
+from gungye_wiki.application.build_uc import build_kb  # noqa: E402
+from gungye_wiki.application.gateway import record_row  # noqa: E402
+from gungye_wiki.application.lesson_doubles_uc import ALL, OF_A_FILE  # noqa: E402
+from gungye_wiki.application.log_commits_uc import collect, look_up  # noqa: E402
+from gungye_wiki.application.log_index_uc import CannotIndex, Indexed, NeedsIdWrite, index_log, log_folder, not_indexed, source_of  # noqa: E402
+from gungye_wiki.application.sources import own_sources, resolve_source, source_place  # noqa: E402
+from gungye_wiki.domain.workflow_steps import Check, Step  # noqa: E402
+from gungye_wiki.domain.answer_schema import validate_ai_response_against_packet  # noqa: E402
+from gungye_wiki.domain.asked_dates import is_lookback  # noqa: E402
+from gungye_wiki.domain.derived import compute_fingerprint  # noqa: E402
+from gungye_wiki.domain.lesson_files import LESSONS, Lesson, is_lesson_file, read_lessons  # noqa: E402
+from gungye_wiki.domain.lesson_page import MOST_LETTERS, MOST_SHOWN, many, open_doubles_line  # noqa: E402
+from gungye_wiki.domain.lessons_shown import KEPT_DAYS  # noqa: E402
+from gungye_wiki.domain.log_lessons import names_a_place  # noqa: E402
+from gungye_wiki.domain.log_lines import AGENT, DECISION, DONE, GIT, HEADINGS, LESSON, PERSON, TODO, Line, WrongLine, completed, given_line, is_day, shared, type_named  # noqa: E402
+from gungye_wiki.domain.model import Rows, SourceUnreachableError, StoreDivergedError, StoreUnreadableError  # noqa: E402
+from gungye_wiki.domain.peers import PRIVATE, PUBLIC, problem_with  # noqa: E402
+from gungye_wiki.domain.personal_data import find_personal, looks_like  # noqa: E402
+from gungye_wiki.domain.row_hash import passed_by_person  # noqa: E402
+from gungye_wiki.domain.signs import is_hex, is_word  # noqa: E402
+from gungye_wiki.domain.source_state import REMOVED, is_read  # noqa: E402
+from gungye_wiki.domain.who_wrote import sealed  # noqa: E402
 from scripts._filters import calendar_of  # noqa: E402
 from scripts._log_apart import belongs_elsewhere, cannot_be_apart, folders_of, lessons_for_every_project, not_from_here, only_for_this_one  # noqa: E402
 from scripts._log_lessons import Asked, print_clusters, print_lessons, print_one, project_for_question  # noqa: E402
-from kagkit.adapters.lessons_shown import reset_shown  # noqa: E402
+from gungye_wiki.adapters.lessons_shown import reset_shown  # noqa: E402
 from scripts._log_shared import checked_view, command as _command, rows_of, settings_of, sources_of_lessons  # noqa: E402
 from scripts._terminal import answered, somebody_there  # noqa: E402
 from scripts._wiring import (  # noqa: E402
@@ -110,10 +110,10 @@ from scripts._wiring import (  # noqa: E402
 )
 
 if TYPE_CHECKING:  # `lessons` is asked at each piece of work, so what only the other verbs need is imported in their functions
-    from kagkit.adapters.own_log import OwnLog
-    from kagkit.application.lesson_index_uc import FromFiles, LessonsIndexed
-    from kagkit.application.log_add_uc import SaidAlready
-    from kagkit.domain.lesson_list import LessonList
+    from gungye_wiki.adapters.own_log import OwnLog
+    from gungye_wiki.application.lesson_index_uc import FromFiles, LessonsIndexed
+    from gungye_wiki.application.log_add_uc import SaidAlready
+    from gungye_wiki.domain.lesson_list import LessonList
     from scripts._log_doubles import Plan
 
 ONLY_A_PERSON, PARTLY = 4, 5
@@ -169,7 +169,7 @@ def _there(folder: Path, name: str | None) -> str:
 
 def _init(kb: str | None, name: str | None, as_default: bool) -> int:
     """Makes a log or takes one up, with a person's yes to its place. The first one is the default; another one becomes it only when that is asked for."""
-    folder = (Path(kb).expanduser() if kb else Path.home() / "anchorwiki" / "work").resolve()
+    folder = (Path(kb).expanduser() if kb else Path.home() / "gungye-wiki" / "work").resolve()
     if not str(folder).isprintable():
         raise CannotIndex("the path of this folder has characters that cannot be shown; choose another one")
     if other := read_own_log().apart_at(folder):
@@ -232,7 +232,7 @@ def _agrees_to(remotes: Remotes, of_all: bool = False) -> bool | None:
 
 def _make_by_itself() -> None:
     """The first line makes the log: private, on this computer, in the usual folder, and nowhere a push could reach."""
-    folder = (Path.home() / "anchorwiki" / "work").resolve()
+    folder = (Path.home() / "gungye-wiki" / "work").resolve()
     own = read_own_log()
     if folder.exists() or remotes_around(folder).names or any(e.name == NAME for e in read_list()) or own.apart_at(folder) or any(one.name == NAME for one in own.apart):
         raise AskAPerson(f"there is no work log yet, and {folder} or its name is taken or lies in a repository with a remote. "
@@ -401,7 +401,7 @@ def _index(ctx: KBContext, *, assign_missing_ids: bool = True, write_ids: bool =
 
 def _index_lessons(ctx: KBContext, days: Indexed, seen: Mapping[str, list[int]]) -> _Done:
     """The days are in already, so whatever is wrong with the files of lessons is told beside them."""
-    from kagkit.application.lesson_index_uc import LessonsIndexed, index_lessons
+    from gungye_wiki.application.lesson_index_uc import LessonsIndexed, index_lessons
 
     folder = _folder(ctx)
     try:
@@ -420,7 +420,7 @@ def _index_lessons(ctx: KBContext, days: Indexed, seen: Mapping[str, list[int]])
 
 def _list_for_hook(ctx: KBContext, listed: LessonList) -> None:
     """The hook knows of the user's own logs alone, and each log apart has a list of its own."""
-    from kagkit.adapters.lesson_places import keep_lesson_places
+    from gungye_wiki.adapters.lesson_places import keep_lesson_places
 
     if (mine := read_own_log().of(Path(ctx.kb_dir))) is None:
         return
@@ -438,7 +438,7 @@ def _rows(ctx: KBContext) -> Iterator[LogRows]:
 
 def _collect(ctx: KBContext, args: argparse.Namespace) -> int:
     """Own commits of some days as lines; nobody has to trust them, each one names its commit."""
-    from kagkit.application.log_add_uc import add_lines, known_lines
+    from gungye_wiki.application.log_add_uc import add_lines, known_lines
 
     clones = _clones(ctx)
     _refuse_from_elsewhere(ctx, (), [one.folder for one in clones])
@@ -541,8 +541,8 @@ def _tell_source(ctx: KBContext, one: FromFiles) -> None:
 
 
 def _instead_waits(ctx: KBContext, target_id: str, kind: str) -> bool:
-    from kagkit.application.log_add_uc import all_lines
-    from kagkit.domain.row_hash import checked_by_person
+    from gungye_wiki.application.log_add_uc import all_lines
+    from gungye_wiki.domain.row_hash import checked_by_person
 
     target = next((line for line in all_lines(ctx.fs, ctx.codec, ctx.pack, str(ctx.kb_dir), str(ctx.dump_dir))
                    if line.line_id == target_id and line.type == kind), None)
@@ -560,7 +560,7 @@ def _lower_id(text: str, also: str = "") -> bool:
 
 def _add(ctx: KBContext, kb: str, kind: str, texts: list[str], on: date | None, instead: str = "") -> int:
     """A line that does not say who wrote it is by an AI, unless a person in a terminal says it is their own."""
-    from kagkit.application.log_add_uc import add_lines
+    from gungye_wiki.application.log_add_uc import add_lines
     from scripts._log_learn import New, Places, as_lesson, in_one_place
 
     from scripts._log_lessons import warn_different
@@ -674,7 +674,7 @@ def _sync_fail(ctx: KBContext, sync_error: str) -> str:
 
 def _learn(ctx: KBContext, kb: str, args: argparse.Namespace) -> int:
     """One lesson of an AI, written and indexed. Nobody is asked, so it is never more than unconfirmed, and nothing in it passes for another key."""
-    from kagkit.application.log_add_uc import SaidAlready
+    from gungye_wiki.application.log_add_uc import SaidAlready
     from scripts._log_learn import New, Places, alike, as_lesson, said_in_the_log, words_of_user
 
     from scripts._log_lessons import warn_different
@@ -739,7 +739,7 @@ def _line_to_learn(ctx: KBContext, args: argparse.Namespace) -> Line:
 
 
 def _learn_in_a_day(ctx: KBContext, kb: str, line: Line, doc: str) -> int:
-    from kagkit.application.log_add_uc import SaidAlready, add_lines
+    from gungye_wiki.application.log_add_uc import SaidAlready, add_lines
 
     try:
         added = add_lines(
@@ -776,7 +776,7 @@ def _stored(ctx: KBContext, nodes: Collection[str]) -> bool:
 
 
 def _confirm(ctx: KBContext, ids: list[str]) -> int:
-    from kagkit.application.log_add_uc import confirm_line, to_confirm
+    from gungye_wiki.application.log_add_uc import confirm_line, to_confirm
 
     if not _a_person_there():
         raise AskAPerson(f"only a person confirms a line. Ask the user to run this themselves in a terminal window: {_command(ctx.named, 'confirm', *ids)}")
@@ -1016,7 +1016,7 @@ def _packet(ctx: KBContext, kb: str, given: list[str]) -> dict:
 
 
 def _report(ctx: KBContext, kb: str, args: argparse.Namespace) -> int:
-    from kagkit.domain.log_report import Reported, problems_of, render, week_of
+    from gungye_wiki.domain.log_report import Reported, problems_of, render, week_of
 
     now = _today(ctx)
     if args.week is not None:
@@ -1079,7 +1079,7 @@ def _is_project(name: str) -> bool:
 def _wiki_of_the_log(own: OwnLog | ApartLog) -> Path:
     """The folder of the log whose settings these are, which need not be the one that was named; the home folder while there is none, which is nowhere
     that goes away with a source."""
-    from kagkit.adapters.which_kb import WhichKBError
+    from gungye_wiki.adapters.which_kb import WhichKBError
 
     if isinstance(own, ApartLog):
         return Path(own.kb)
@@ -1144,7 +1144,7 @@ def _repos(ctx: KBContext, args: argparse.Namespace) -> int:
 
 
 def _apart(args: argparse.Namespace) -> int:
-    from kagkit.adapters.lesson_places import forget_apart
+    from gungye_wiki.adapters.lesson_places import forget_apart
 
     own = read_own_log()
     if args.what in (None, "list"):
@@ -1269,7 +1269,7 @@ def _list_files(ctx: KBContext, sources: list[dict[str, Any]]) -> int:
 
 def _files_there(place: Path) -> list[str]:
     """The names of the files of lessons in a place that somebody names. Nothing of them is read."""
-    from kagkit.adapters.lesson_places import in_its_clone
+    from gungye_wiki.adapters.lesson_places import in_its_clone
 
     if in_clone := in_its_clone(place):
         raise CannotIndex(f"{shown(place, 1000)} lies in a worktree, which goes away with its branch. Name the one of the clone: {shown(in_clone, 1000)}")
@@ -1411,9 +1411,9 @@ def _lessons(ctx: KBContext, kb: str, args: argparse.Namespace) -> int:
 
 def _is_mine_alone(other: KBContext) -> bool:
     """A private wiki that the user listed as their own, and that no push brings to strangers. Whatever cannot be found out says no."""
-    from kagkit.adapters.push_answers import AnswersOfThisUser
-    from kagkit.adapters.vcs.public_remote import AnonymousQuestion
-    from kagkit.application.push_check_uc import open_to_others
+    from gungye_wiki.adapters.push_answers import AnswersOfThisUser
+    from gungye_wiki.adapters.vcs.public_remote import AnonymousQuestion
+    from gungye_wiki.application.push_check_uc import open_to_others
     from scripts.push_check import missing_push_check
 
     folder, who = Path(other.kb_dir).resolve(), other.cfg.identity
@@ -1431,7 +1431,7 @@ def _is_mine_alone(other: KBContext) -> bool:
 
 def _share(ctx: KBContext, line_id: str, to: str) -> int:
     """One lesson becomes a line of the log of another knowledge base, unconfirmed there until somebody of that one looks at it."""
-    from kagkit.application.log_add_uc import add_lines, holds_already, to_confirm
+    from gungye_wiki.application.log_add_uc import add_lines, holds_already, to_confirm
 
     line_id = line_id.removeprefix("^")
     again = _command(ctx.named, "share", line_id, "--to", to)
@@ -1559,7 +1559,7 @@ def _workflow_parser(verbs: Any, which: str) -> None:
 
 
 def _workflow_check(step: str, revision: str, report: Path | None) -> Check:
-    from kagkit.adapters.vcs.git_env import run_git
+    from gungye_wiki.adapters.vcs.git_env import run_git
 
     if report is None:
         raise CannotIndex("workflow complete requires --verify-report")
@@ -1592,7 +1592,7 @@ def _workflow_check(step: str, revision: str, report: Path | None) -> Check:
 def _workflow(ctx: KBContext, args: argparse.Namespace) -> int:
     from uuid import uuid4
 
-    from kagkit.application.workflow_steps_uc import change_step
+    from gungye_wiki.application.workflow_steps_uc import change_step
 
     action, id_ = args.action, args.step
     if not _lower_id(id_[:1]) or not _lower_id(id_, "._-"):
@@ -1633,7 +1633,7 @@ def _parser() -> argparse.ArgumentParser:
     verbs = parser.add_subparsers(dest="verb", required=True)
     which = "folder or listed name of the log; without it the one that `init` made"
     init = verbs.add_parser("init", help="make a private knowledge base for the log; asks a person in a terminal")
-    add_kb_option(init, preview=True, new=True, what="folder of the log (default ~/anchorwiki/work)")
+    add_kb_option(init, preview=True, new=True, what="folder of the log (default ~/gungye-wiki/work)")
     init.add_argument("--name", default=None, help=f"its name on your list: a-z, 0-9 and - (default {NAME})")
     init.add_argument("--as-default", action="store_true", help="from now on what names no other log goes here, from every project; without it the default log stays as it is")
     add = verbs.add_parser("add", help="write lines into the file of a day, where the next question finds them; a lesson goes into the registered file of its project")

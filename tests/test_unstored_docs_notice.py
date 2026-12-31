@@ -4,9 +4,9 @@ import unittest
 from unittest.mock import MagicMock, patch
 
 import tests  # noqa: F401
-from kagkit.application.unstored_docs_uc import notice, unstored_docs
-from kagkit.domain.pack_schema import ChunkerRule
-from kagkit.domain.personal_data import Settings
+from gungye_wiki.application.unstored_docs_uc import notice, unstored_docs
+from gungye_wiki.domain.pack_schema import ChunkerRule
+from gungye_wiki.domain.personal_data import Settings
 
 
 class UnstoredDocs(unittest.TestCase):
@@ -35,9 +35,9 @@ class UnstoredDocs(unittest.TestCase):
         self.assertTrue(notice(entries).startswith("1 document(s) not stored"))
 
     def test_inaccessible_file(self) -> None:
-        with patch("kagkit.application.unstored_docs_uc.SourceAt.text", side_effect=PermissionError):
+        with patch("gungye_wiki.application.unstored_docs_uc.SourceAt.text", side_effect=PermissionError):
             self.assertEqual(self.scan(["closed.md"]), [])
 
     def test_value_is_never_printed(self) -> None:
-        with patch("kagkit.application.unstored_docs_uc.find_values", side_effect=lambda text, **kw: text == "plain"):
+        with patch("gungye_wiki.application.unstored_docs_uc.find_values", side_effect=lambda text, **kw: text == "plain"):
             self.assertEqual(self.scan(["x.md"]), [("docs", "x.md", "secret_value")])

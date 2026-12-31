@@ -10,7 +10,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from kagkit.domain.model import SourceUnreachableError
+from gungye_wiki.domain.model import SourceUnreachableError
 from scripts import add_source, answer, check, init, promote, query, record, review, update
 from tests.test_peers import run
 from tests.hashes import read_of  # noqa: E402
@@ -21,7 +21,7 @@ ROOT = Path(__file__).resolve().parents[1]
 class MessagesTest(unittest.TestCase):
     def setUp(self) -> None:
         self.top = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
-        self.enterContext(mock.patch.dict(os.environ, {"KAG_CONFIG_DIR": str(self.top / "config"), "KAG_CACHE_DIR": str(self.top / "cache")}))
+        self.enterContext(mock.patch.dict(os.environ, {"GUNGYE_WIKI_CONFIG_DIR": str(self.top / "config"), "GUNGYE_WIKI_CACHE_DIR": str(self.top / "cache")}))
         self.kb, self.shop, self.notes = self.top / "team" / "kb", self.top / "shop", self.top / "notes"
         self.shop.mkdir()
         self.notes.mkdir()
@@ -37,7 +37,7 @@ class MessagesTest(unittest.TestCase):
         return said
 
     def as_a_new_member(self) -> None:
-        os.environ["KAG_CONFIG_DIR"], os.environ["KAG_CACHE_DIR"] = str(self.top / "config-two"), str(self.top / "cache-two")
+        os.environ["GUNGYE_WIKI_CONFIG_DIR"], os.environ["GUNGYE_WIKI_CACHE_DIR"] = str(self.top / "config-two"), str(self.top / "cache-two")
         shutil.rmtree(self.kb / ".state", ignore_errors=True)
 
     def test_a_folder_that_was_never_here_is_not_to_be_trusted_but_fetched(self) -> None:
@@ -84,7 +84,7 @@ class MessagesTest(unittest.TestCase):
         def fails(self_, name, *args, **more):
             raise SourceUnreachableError(f"source {name!r}: git fetch origin failed: https://git.example.com/team/notes.git does not answer")
 
-        with mock.patch("kagkit.adapters.vcs.worktree_snapshot.GitWorktreeSnapshotter.snapshot", fails):
+        with mock.patch("gungye_wiki.adapters.vcs.worktree_snapshot.GitWorktreeSnapshotter.snapshot", fails):
             said = self.do(update, 4)
         self.assertIn("https://git.example.com/team/notes.git does not answer", said)
         for wrong in ("kag-not-reached", "Bring the folder back", "not on this computer"):

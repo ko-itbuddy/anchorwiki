@@ -18,7 +18,7 @@ sys.path[:0] = [str(ROOT)]
 
 import tests  # noqa: E402, F401 - settings of its own
 from tests.living_codec import WikiCodec
-from kagkit.domain.names import exact_names, is_called  # noqa: E402
+from gungye_wiki.domain.names import exact_names, is_called  # noqa: E402
 from scripts import add_source, answer, build, extract, fetch, ingest, init, query  # noqa: E402
 
 ROUTES = {
@@ -84,7 +84,7 @@ class AnswerTest(unittest.TestCase):
     def setUpClass(cls) -> None:
         super().setUpClass()
         top = Path(cls.enterClassContext(tempfile.TemporaryDirectory())).resolve()
-        cls.enterClassContext(mock.patch.dict(os.environ, KAG_CONFIG_DIR=str(top / "c"), KAG_CACHE_DIR=str(top / "k")))
+        cls.enterClassContext(mock.patch.dict(os.environ, GUNGYE_WIKI_CONFIG_DIR=str(top / "c"), GUNGYE_WIKI_CACHE_DIR=str(top / "k")))
         cls.kb = str(top / "kb")
         (top / "shop").mkdir()
         (top / "shop" / "shop.py").write_text("".join(f"def {f}(a):\n    return a\n\n\n" for f in ROUTES.values()), encoding="utf-8")

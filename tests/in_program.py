@@ -28,28 +28,28 @@ RECORD_BARE = ("import sys\nfrom pathlib import Path\nsys.argv.pop(0)\nsys.path[
                "from scripts import record\nrecord._not_linked = lambda *_: ({}, 0)\nraise SystemExit(record.main())")
 OWN_PROCESS = "KAG_TESTS_OWN_PROCESS"
 # They look at their arguments as soon as they are read, or are what another program starts (a hook).
-ALWAYS_OWN_PROCESS = frozenset({"anc", "doctor", "push_check"})
+ALWAYS_OWN_PROCESS = frozenset({"gye", "doctor", "push_check"})
 
 # Everything that lives as long as a program and that the program changes: each command finds it empty.
 # tests/test_in_program.py looks for one that is missing here. The `functools` caches are found by themselves.
 CONTAINERS = (
-    "kagkit.adapters.cache.passing_folder._held",
-    "kagkit.adapters.state_lock._CLOSED",
-    "kagkit.adapters.store.subtypes._VOCAB_CACHE",
-    "kagkit.adapters.vcs.git_env._PROGRAMS_OF_GIT",
-    "kagkit.adapters.vcs.inside._TOLD",
-    "kagkit.adapters.system.names_here._NOT_HELD",
-    "kagkit.adapters.vcs.server_turns._said",
-    "kagkit.adapters.vcs.settings_files._ORIGINS",
-    "kagkit.domain.now_reading._watchers",
+    "gungye_wiki.adapters.cache.passing_folder._held",
+    "gungye_wiki.adapters.state_lock._CLOSED",
+    "gungye_wiki.adapters.store.subtypes._VOCAB_CACHE",
+    "gungye_wiki.adapters.vcs.git_env._PROGRAMS_OF_GIT",
+    "gungye_wiki.adapters.vcs.inside._TOLD",
+    "gungye_wiki.adapters.system.names_here._NOT_HELD",
+    "gungye_wiki.adapters.vcs.server_turns._said",
+    "gungye_wiki.adapters.vcs.settings_files._ORIGINS",
+    "gungye_wiki.domain.now_reading._watchers",
     "scripts._wiring._SNAPSHOTTERS",
 )
-GIVEN_ONCE = {"kagkit.domain.markdown._reader"}  # set when the adapters are imported, the same for every command
-VALUES = {"kagkit.domain.steps._listening": None}
-THREAD_LOCALS = ("kagkit.adapters.codec.units._OPEN", "kagkit.adapters.state_lock._HELD")
+GIVEN_ONCE = {"gungye_wiki.domain.markdown._reader"}  # set when the adapters are imported, the same for every command
+VALUES = {"gungye_wiki.domain.steps._listening": None}
+THREAD_LOCALS = ("gungye_wiki.adapters.codec.units._OPEN", "gungye_wiki.adapters.state_lock._HELD")
 # A command runs in a context of its own, so every `ContextVar` has its first value.
 CONTEXT_VARS = (
-    "kagkit.adapters.store.one_opening._COMMAND", "kagkit.adapters.vcs.git_facts._FACTS", "kagkit.adapters.vcs.git_facts._PROVEN",
+    "gungye_wiki.adapters.store.one_opening._COMMAND", "gungye_wiki.adapters.vcs.git_facts._FACTS", "gungye_wiki.adapters.vcs.git_facts._PROVEN",
 )
 
 
@@ -147,7 +147,7 @@ def _split(name: str) -> tuple[object, str]:
 
 def _clear_caches() -> None:
     for name, module in list(sys.modules.items()):
-        if name.partition(".")[0] not in ("kagkit", "scripts"):
+        if name.partition(".")[0] not in ("gungye_wiki", "scripts"):
             continue
         for value in list(vars(module).values()):
             members = vars(value).values() if isinstance(value, type) else (value,)
@@ -191,5 +191,5 @@ def _as_new_program() -> Iterator[None]:
 def _end_of_process() -> None:
     """What `atexit` and the system do: snapshots are removed, and files that are still locked are closed."""
     importlib.import_module("scripts._wiring").close_snapshots()
-    for file, _ready in importlib.import_module("kagkit.adapters.cache.passing_folder")._held.values():
+    for file, _ready in importlib.import_module("gungye_wiki.adapters.cache.passing_folder")._held.values():
         file.close()

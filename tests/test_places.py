@@ -11,7 +11,7 @@ from pathlib import Path
 from unittest import mock
 
 import tests  # noqa: F401 - settings of its own
-from kagkit.domain.redaction import MASK
+from gungye_wiki.domain.redaction import MASK
 from scripts import add_source, answer, build, ingest, init
 from tests.test_peers import run
 from tests.links_here import LINKS, NO_LINKS
@@ -32,7 +32,7 @@ class TestPlaces(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         cls.addClassCleanup(tmp.cleanup)
         cls.tmp = Path(tmp.name).resolve()
-        cls.enterClassContext(mock.patch.dict(os.environ, {"KAG_CACHE_DIR": str(cls.tmp / "cache")}))
+        cls.enterClassContext(mock.patch.dict(os.environ, {"GUNGYE_WIKI_CACHE_DIR": str(cls.tmp / "cache")}))
         cls.kb, cls.code = cls.tmp / "kb", cls.tmp / "code"
         cls.code.mkdir()
         (cls.tmp / "docs").mkdir()

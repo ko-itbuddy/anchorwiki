@@ -28,13 +28,13 @@ from scripts._python import stop_if_too_old  # noqa: E402
 
 stop_if_too_old("search_originals", packages=True)  # before an import that such a Python cannot do
 
-from kagkit.adapters.originals_read import RegisteredOriginals  # noqa: E402
-from kagkit.application.negative_proof_uc import (  # noqa: E402
+from gungye_wiki.adapters.originals_read import RegisteredOriginals  # noqa: E402
+from gungye_wiki.application.negative_proof_uc import (  # noqa: E402
     BROKEN, FOUND, NONE, SourceSearched, Stands, cited_places, controls_of, proof_of, search_source, verdict,
 )
-from kagkit.application.sources import own_sources, resolve_source  # noqa: E402
-from kagkit.domain.model import DriftStatus  # noqa: E402
-from kagkit.domain.told import one_line, told  # noqa: E402
+from gungye_wiki.application.sources import own_sources, resolve_source  # noqa: E402
+from gungye_wiki.domain.model import DriftStatus  # noqa: E402
+from gungye_wiki.domain.told import one_line, told  # noqa: E402
 from scripts._wiring import (  # noqa: E402
     KBContext, add_kb_option, closes_snapshots, load_kb_context, make_evidence_adapters, make_vcs_by_kind,
 )

@@ -15,10 +15,10 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402, F401 - settings of its own
-from kagkit.adapters.analyzer.regex_rules import RegexRulesAnalyzer  # noqa: E402
-from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
-from kagkit.domain.model import Source  # noqa: E402
-from kagkit.domain.pack_schema import ExtractorRule, lint_warnings  # noqa: E402
+from gungye_wiki.adapters.analyzer.regex_rules import RegexRulesAnalyzer  # noqa: E402
+from gungye_wiki.adapters.pack_toml import TomlPackLoader  # noqa: E402
+from gungye_wiki.domain.model import Source  # noqa: E402
+from gungye_wiki.domain.pack_schema import ExtractorRule, lint_warnings  # noqa: E402
 from scripts._wiring import make_code_analyzers  # noqa: E402
 
 STORE = """\

@@ -1,4 +1,4 @@
-"""install.sh and `anc self` against a stand-in for the release pages on this computer, each test in a home of its own."""
+"""install.sh and `gye self` against a stand-in for the release pages on this computer, each test in a home of its own."""
 
 from __future__ import annotations
 
@@ -24,11 +24,11 @@ if os.name == "nt":
 import fcntl
 import pty
 
-from kagkit.adapters import installation
+from gungye_wiki.adapters import installation
 
 ROOT = Path(__file__).resolve().parents[1]
-PREPARING = "AnchorWiki: preparing its environment, this once. On a slow network this takes a few minutes.\n"
-REAL = "releases=https://github.com/ko-itbuddy/anchorwiki/releases\nprotocol='=https'"
+PREPARING = "Gungye Wiki: preparing its environment, this once. On a slow network this takes a few minutes.\n"
+REAL = "releases=https://github.com/ko-itbuddy/gungye-wiki/releases\nprotocol='=https'"
 
 
 class _Releases:
@@ -71,19 +71,19 @@ class _Releases:
         return text.replace(REAL, f"releases={self.url}\nprotocol='=http'")
 
     def publish(self, version: str, *, calls_itself: str = "", broken: bool = False, extra: tarfile.TarInfo | None = None) -> None:
-        name = f"anchorwiki-{version}"
+        name = f"gungye-wiki-{version}"
         packed = io.BytesIO()
         with tempfile.TemporaryDirectory() as folder, tarfile.open(fileobj=packed, mode="w:gz", compresslevel=1) as archive:
             tree = Path(folder) / name
-            for part in ("kagkit", "scripts"):
+            for part in ("gungye_wiki", "scripts"):
                 shutil.copytree(ROOT / part, tree / part, ignore=shutil.ignore_patterns("__pycache__"))
             for part in ("pyproject.toml", "uv.lock"):
                 shutil.copy(ROOT / part, tree / part)
             (tree / "install.sh").write_text(self.script(), encoding="utf-8")
             (tree / "문서.md").write_text("a name that is not ASCII", encoding="utf-8")
-            (tree / "kagkit" / "__init__.py").write_text(f'__version__ = "{calls_itself or version}"\n', encoding="utf-8")
+            (tree / "gungye_wiki" / "__init__.py").write_text(f'__version__ = "{calls_itself or version}"\n', encoding="utf-8")
             if broken:
-                (tree / "scripts" / "anc.py").write_text("raise SystemExit(3)\n", encoding="utf-8")
+                (tree / "scripts" / "gye.py").write_text("raise SystemExit(3)\n", encoding="utf-8")
             archive.add(tree, name)
             if extra:
                 archive.addfile(extra)
@@ -104,11 +104,11 @@ class _Case(unittest.TestCase):
         self.uv(works=True)
         self.releases = _Releases()
         self.addCleanup(self.releases.close)
-        self.program = self.home / ".local" / "share" / "anchorwiki" / "program"
-        self.anc = self.home / ".local" / "bin" / "anc"
+        self.program = self.home / ".local" / "share" / "gungye-wiki" / "program"
+        self.gye = self.home / ".local" / "bin" / "gye"
         self.env = {
-            "HOME": str(self.home), "PATH": f"{self.anc.parent}:{self.tools}:/usr/bin:/bin:/usr/sbin:/sbin", "LANG": "C",
-            "KAG_CONFIG_DIR": str(self.top / "settings"), "KAG_CACHE_DIR": str(self.top / "cache"),
+            "HOME": str(self.home), "PATH": f"{self.gye.parent}:{self.tools}:/usr/bin:/bin:/usr/sbin:/sbin", "LANG": "C",
+            "GUNGYE_WIKI_CONFIG_DIR": str(self.top / "settings"), "GUNGYE_WIKI_CACHE_DIR": str(self.top / "cache"),
         }
 
     def uv(self, works: bool, said: str = "") -> None:
@@ -127,7 +127,7 @@ class _Case(unittest.TestCase):
         )
 
     def run_anc(self, *args: str) -> subprocess.CompletedProcess[str]:
-        return subprocess.run([str(self.anc), *args], cwd=self.open_folder, env=self.env, capture_output=True, text=True, encoding="utf-8", stdin=subprocess.DEVNULL)
+        return subprocess.run([str(self.gye), *args], cwd=self.open_folder, env=self.env, capture_output=True, text=True, encoding="utf-8", stdin=subprocess.DEVNULL)
 
     def files_at_home(self) -> list[str]:
         return sorted(p.relative_to(self.home).as_posix() for p in self.home.rglob("*") if p.is_file())
@@ -138,7 +138,7 @@ class _Case(unittest.TestCase):
         self.assertEqual(done.returncode, 0, done.stderr)
 
     def assert_version(self, version: str) -> None:
-        self.assertTrue(self.run_anc("--version").stdout.startswith(f"AnchorWiki {version} "))
+        self.assertTrue(self.run_anc("--version").stdout.startswith(f"Gungye Wiki {version} "))
 
 
 class TestInstall(_Case):
@@ -146,7 +146,7 @@ class TestInstall(_Case):
         self.releases.publish("1.0.0")
         done = self.pipe()
         self.assertEqual(done.returncode, 0, done.stderr)
-        for part in ("SHA-256 is the published one", str(self.program / "versions" / "1.0.0"), str(self.anc), "anc self uninstall", "by itself: off"):
+        for part in ("SHA-256 is the published one", str(self.program / "versions" / "1.0.0"), str(self.gye), "gye self uninstall", "by itself: off"):
             self.assertIn(part, done.stdout)
         self.assertIn(PREPARING, done.stderr)  # the install prepares it, not the first command after it
         self.assert_version("1.0.0")
@@ -166,13 +166,13 @@ class TestInstall(_Case):
 
     def test_a_changed_archive_is_not_installed(self) -> None:
         self.releases.publish("1.0.0")
-        path = "/releases/download/v1.0.0/anchorwiki-1.0.0.tar.gz"
+        path = "/releases/download/v1.0.0/gungye-wiki-1.0.0.tar.gz"
         right, sums = self.releases.files[path], self.releases.files[path.rpartition("/")[0] + "/SHA256SUMS"]
         changed = bytearray(right)
         changed[len(changed) // 2] ^= 1
         cases = {
             "one bit": (bytes(changed), sums), "cut off": (right[:-10], sums), "no sum": (right, b""),
-            "sum of another file": (right, sums.replace(b"anchorwiki-", b"other-")), "two sums": (right, sums + b"0" * 64 + b"  anchorwiki-1.0.0.tar.gz\n"),
+            "sum of another file": (right, sums.replace(b"gungye-wiki-", b"other-")), "two sums": (right, sums + b"0" * 64 + b"  gungye-wiki-1.0.0.tar.gz\n"),
         }
         for name, (archive, listed) in cases.items():
             with self.subTest(name):
@@ -183,9 +183,9 @@ class TestInstall(_Case):
                 self.assertEqual(self.files_at_home(), [])
 
     def test_an_archive_that_leads_out_of_its_folder_is_not_unpacked(self) -> None:
-        link = tarfile.TarInfo("anchorwiki-1.0.0/out")
+        link = tarfile.TarInfo("gungye-wiki-1.0.0/out")
         link.type, link.linkname = tarfile.SYMTYPE, "/"
-        for extra in (tarfile.TarInfo("anchorwiki-1.0.0/../../../out"), tarfile.TarInfo("elsewhere/out"), link):
+        for extra in (tarfile.TarInfo("gungye-wiki-1.0.0/../../../out"), tarfile.TarInfo("elsewhere/out"), link):
             with self.subTest(extra.name):
                 self.releases.publish("1.0.0", extra=extra)
                 done = self.pipe()
@@ -204,7 +204,7 @@ class TestInstall(_Case):
         self.releases.publish("1.0.0")
         for args, env, part in (
             (("latest",), {}, "is not a version"), (("1.0.0/../x",), {}, "is not a version"), (("9.9.9",), {}, "could not be downloaded"),
-            ((), {"HOME": "here"}, "HOME"), ((), {"ANCHORWIKI_HOME": "here"}, "full path"),
+            ((), {"HOME": "here"}, "HOME"), ((), {"GUNGYE_WIKI_HOME": "here"}, "full path"),
         ):
             with self.subTest(args=args, env=env):
                 done = self.pipe(None, *args, **env)
@@ -233,12 +233,12 @@ class TestInstall(_Case):
 
     def test_a_command_of_somebody_else_stays(self) -> None:
         self.releases.publish("1.0.0")
-        self.anc.parent.mkdir(parents=True)
-        self.anc.write_text("#!/bin/sh\necho mine\n")
+        self.gye.parent.mkdir(parents=True)
+        self.gye.write_text("#!/bin/sh\necho mine\n")
         done = self.pipe()
         self.assertEqual((done.returncode, "was not written by this command" in done.stderr), (1, True))
-        self.assertEqual(self.files_at_home(), [".local/bin/anc"])
-        self.assertIn("echo mine", self.anc.read_text())
+        self.assertEqual(self.files_at_home(), [".local/bin/gye"])
+        self.assertIn("echo mine", self.gye.read_text())
 
     def test_a_program_that_does_not_start_or_has_another_number_is_not_installed(self) -> None:
         for wrong in ({"broken": True}, {"calls_itself": "3.0.0"}):
@@ -284,7 +284,7 @@ class TestUpdate(_Case):
         done = self.run_anc("self", "update")
         self.assertEqual((done.returncode, "does not start" in done.stderr), (1, True), done.stderr)
         self.releases.publish("1.0.1")
-        self.releases.files["/releases/download/v1.0.1/SHA256SUMS"] = b"0" * 64 + b"  anchorwiki-1.0.1.tar.gz\n"
+        self.releases.files["/releases/download/v1.0.1/SHA256SUMS"] = b"0" * 64 + b"  gungye-wiki-1.0.1.tar.gz\n"
         done = self.run_anc("self", "update")
         self.assertEqual((done.returncode, "SHA-256" in done.stderr), (1, True), done.stderr)
         self.assert_version("1.0.0")
@@ -292,11 +292,11 @@ class TestUpdate(_Case):
 
     def test_the_command_goes_back_when_the_new_one_does_not_start_from_there(self) -> None:
         self.install()
-        before = self.anc.read_text()
+        before = self.gye.read_text()
         self.releases.publish("1.0.1")
         self.uv(works=False)
         self.assertEqual(self.pipe().returncode, 1)
-        self.assertEqual(self.anc.read_text(), before)
+        self.assertEqual(self.gye.read_text(), before)
         self.uv(works=True)
         self.assert_version("1.0.0")
 
@@ -308,18 +308,18 @@ class TestUpdate(_Case):
                 self.uv(works=False, said=said)
                 done = self.pipe()
                 self.assertEqual((done.returncode, said in done.stderr), (1, True), done.stderr)
-                self.assertFalse(self.anc.exists())
+                self.assertFalse(self.gye.exists())
                 self.assertFalse(self.program.exists(), "nothing that says it is installed")
         self.uv(works=True)
         self.install()
-        before = self.anc.read_text()
+        before = self.gye.read_text()
         self.releases.publish("1.0.1")
         for said in causes:
             with self.subTest("an update", said=said):
                 self.uv(works=False, said=said)
                 done = self.pipe()
                 self.assertEqual((done.returncode, said in done.stderr), (1, True), done.stderr)
-                self.assertEqual(self.anc.read_text(), before)
+                self.assertEqual(self.gye.read_text(), before)
                 self.assertEqual([p.name for p in (self.program / "versions").iterdir()], ["1.0.0"])
         self.uv(works=True)
         self.assertEqual(self.pipe().returncode, 0)
@@ -351,7 +351,7 @@ class TestUpdate(_Case):
 
         main, side = pty.openpty()
         self.addCleanup(os.close, main)
-        done = subprocess.run([str(self.anc), "self", "auto", "on"], cwd=self.open_folder, env=self.env, stdin=side, stdout=side, stderr=side)
+        done = subprocess.run([str(self.gye), "self", "auto", "on"], cwd=self.open_folder, env=self.env, stdin=side, stdout=side, stderr=side)
         os.close(side)
         self.assertEqual((done.returncode, installation.auto_is_on(self.program)), (0, True))
 
@@ -395,7 +395,7 @@ class TestUpdate(_Case):
         self.assertIn("wiki/kb.toml", done.stdout)
         done = self.run_anc("self", "uninstall")
         self.assertEqual((done.returncode, "wiki/kb.toml" in done.stdout), (1, True))
-        self.assertEqual((own.read_text(), self.anc.exists()), ("mine", False))
+        self.assertEqual((own.read_text(), self.gye.exists()), ("mine", False))
         self.assertEqual([p.name for p in (self.program / "versions").iterdir()], ["1.0.0"])
 
     def test_a_clone_is_not_changed(self) -> None:

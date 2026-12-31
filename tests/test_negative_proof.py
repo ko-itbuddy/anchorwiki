@@ -15,13 +15,13 @@ if str(ROOT) not in sys.path:
 
 import tests  # noqa: E402, F401 - isolated test settings
 
-from kagkit.adapters.originals_read import read_as_text  # noqa: E402
-from kagkit.application.negative_proof_uc import (  # noqa: E402
+from gungye_wiki.adapters.originals_read import read_as_text  # noqa: E402
+from gungye_wiki.application.negative_proof_uc import (  # noqa: E402
     BROKEN, FOUND, NONE, NOT_PROVED, Control, SourceSearched, build_negative_proof, cited_places, is_negative_proof_stale,
     search_source, verdict, verify_cleanup_canary,
 )
-from kagkit.application.removal_uc import verify_before_cleanup  # noqa: E402
-from kagkit.ports.originals import NOT_TEXT, Listing, ReadFile  # noqa: E402
+from gungye_wiki.application.removal_uc import verify_before_cleanup  # noqa: E402
+from gungye_wiki.ports.originals import NOT_TEXT, Listing, ReadFile  # noqa: E402
 from scripts import add_source, extract, fetch, ingest, init, search_originals  # noqa: E402
 from tests.test_map_kb import commit, git, run  # noqa: E402
 

@@ -13,9 +13,9 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402,F401
-from kagkit.adapters.grouper import by_calls  # noqa: E402
-from kagkit.adapters.grouper.by_calls import ByCalls  # noqa: E402
-from kagkit.domain.grouping import GroupEdge, GroupNode  # noqa: E402
+from gungye_wiki.adapters.grouper import by_calls  # noqa: E402
+from gungye_wiki.adapters.grouper.by_calls import ByCalls  # noqa: E402
+from gungye_wiki.domain.grouping import GroupEdge, GroupNode  # noqa: E402
 from scripts._wiring import make_grouper  # noqa: E402
 from tests.grouper_contract import GrouperContract  # noqa: E402
 

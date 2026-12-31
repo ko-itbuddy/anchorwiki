@@ -25,20 +25,20 @@ from scripts._python import stop_if_too_old  # noqa: E402
 
 stop_if_too_old("link", packages=True)  # before an import that such a Python cannot do
 
-from kagkit.adapters.peer_folder import PeerFolders  # noqa: E402
-from kagkit.adapters.peers import id_of, read_list  # noqa: E402
-from kagkit.adapters.seen_kbs import repository_of  # noqa: E402
-from kagkit.application.links_uc import Kept, add_link, all_states, find_items, remove_link  # noqa: E402
-from kagkit.application.link_scan_uc import answer_none, open_gaps, scan_links  # noqa: E402
-from kagkit.domain.disclosure import PEER_KIND, PEER_SOURCE, RESERVED, claims  # noqa: E402
-from kagkit.domain.link_scan import IN_ADDRESS, NO_SITE, SEVERAL, Keyed, sites_of  # noqa: E402
-from kagkit.domain.links import ID_LIMIT, RELATIONS, REFERS_TO, in_quotes, links_of, stored_address  # noqa: E402
-from kagkit.domain.model import DriftStatus  # noqa: E402
-from kagkit.domain.peer_items import NAME_LIMIT, PeerReading, quoted as shown_words  # noqa: E402
-from kagkit.domain.peers import PRIVATE, problem_with  # noqa: E402
-from kagkit.domain.redaction import mask_values  # noqa: E402
-from kagkit.domain.shell_words import in_powershell, quoted  # noqa: E402
-from kagkit.domain.told import told  # noqa: E402
+from gungye_wiki.adapters.peer_folder import PeerFolders  # noqa: E402
+from gungye_wiki.adapters.peers import id_of, read_list  # noqa: E402
+from gungye_wiki.adapters.seen_kbs import repository_of  # noqa: E402
+from gungye_wiki.application.links_uc import Kept, add_link, all_states, find_items, remove_link  # noqa: E402
+from gungye_wiki.application.link_scan_uc import answer_none, open_gaps, scan_links  # noqa: E402
+from gungye_wiki.domain.disclosure import PEER_KIND, PEER_SOURCE, RESERVED, claims  # noqa: E402
+from gungye_wiki.domain.link_scan import IN_ADDRESS, NO_SITE, SEVERAL, Keyed, sites_of  # noqa: E402
+from gungye_wiki.domain.links import ID_LIMIT, RELATIONS, REFERS_TO, in_quotes, links_of, stored_address  # noqa: E402
+from gungye_wiki.domain.model import DriftStatus  # noqa: E402
+from gungye_wiki.domain.peer_items import NAME_LIMIT, PeerReading, quoted as shown_words  # noqa: E402
+from gungye_wiki.domain.peers import PRIVATE, problem_with  # noqa: E402
+from gungye_wiki.domain.redaction import mask_values  # noqa: E402
+from gungye_wiki.domain.shell_words import in_powershell, quoted  # noqa: E402
+from gungye_wiki.domain.told import told  # noqa: E402
 from scripts import context_pack  # noqa: E402
 from scripts._wiring import KBContext, add_kb_option, closes_snapshots, kb_or_exit, load_kb_context, named_row  # noqa: E402
 

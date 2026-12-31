@@ -23,9 +23,9 @@ for entry in (str(ROOT), str(ROOT / "agent-src" / "hooks")):
 
 import plugin_guard  # noqa: E402
 import tests  # noqa: E402, F401 - settings of its own
-from kagkit.adapters.projection._hook_command import PLUGIN_GUARD, PLUGIN_HINT, PLUGIN_SESSION, plugin_command, plugin_command_agy, plugin_command_windows  # noqa: E402
-from kagkit.adapters.projection.plugin_proj import GUARDED_TOOLS, PluginProjection  # noqa: E402
-from kagkit.domain.model import DEFAULT_FORMAT  # noqa: E402
+from gungye_wiki.adapters.projection._hook_command import PLUGIN_GUARD, PLUGIN_HINT, PLUGIN_SESSION, plugin_command, plugin_command_agy, plugin_command_windows  # noqa: E402
+from gungye_wiki.adapters.projection.plugin_proj import GUARDED_TOOLS, PluginProjection  # noqa: E402
+from gungye_wiki.domain.model import DEFAULT_FORMAT  # noqa: E402
 
 GUARD = ROOT / "agent-src" / "hooks" / "guard.py"
 OURS = str(ROOT / "scripts")
@@ -35,7 +35,7 @@ KEYS = "cred" + "entials"  # the guard of this repository looks for the word
 class _Folders(unittest.TestCase):
     def setUp(self) -> None:
         self.top = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
-        self.enterContext(mock.patch.dict(os.environ, {"KAG_CONFIG_DIR": str(self.top / "settings"), "HOME": str(self.top / "home"), "USERPROFILE": str(self.top / "home"), "PATH": str(self.top / "bin")}))
+        self.enterContext(mock.patch.dict(os.environ, {"GUNGYE_WIKI_CONFIG_DIR": str(self.top / "settings"), "HOME": str(self.top / "home"), "USERPROFILE": str(self.top / "home"), "PATH": str(self.top / "bin")}))
         self.kb, self.work = self.top / "team" / "wiki", self.top / "work"
         for folder in (self.kb / "dumps", self.kb / ".state", self.work / "dumps", self.work / "scripts", self.top / "settings", self.top / "home", self.top / "bin"):
             folder.mkdir(parents=True)
@@ -114,35 +114,35 @@ class KnowledgeBaseTest(_Folders):
 
     def test_the_lists_of_the_user(self) -> None:
         settings = self.top / "settings"
-        self.refused(f"echo x >> {settings}/trusted-folders.txt", "rm $KAG_CONFIG_DIR/knowledge-bases.toml", f"cp x {settings}/lesson-places.json", f"rm {settings}/lesson-places-apart.json", f"rm -rf {settings}")
+        self.refused(f"echo x >> {settings}/trusted-folders.txt", "rm $GUNGYE_WIKI_CONFIG_DIR/knowledge-bases.toml", f"cp x {settings}/lesson-places.json", f"rm {settings}/lesson-places-apart.json", f"rm -rf {settings}")
         self.assertTrue(plugin_guard.judge("Write", {"file_path": str(settings / "defaults.toml"), "content": ""}, str(self.work)))
         self.refused("echo x > trusted-folders.txt")  # that name is ours wherever it lies
         self.allowed(f"cat {settings}/knowledge-bases.toml", "echo x > defaults.toml")
         # A new list of the program must be named in the guard too. Which hosts were contacted is no answer of a person.
-        named = {name for file in (Path(__file__).parents[1] / "kagkit/adapters").rglob("*.py") for name in re.findall(r'settings_dir\(\) / "([^"]+)"', file.read_text(encoding="utf-8"))}
+        named = {name for file in (Path(__file__).parents[1] / "gungye_wiki/adapters").rglob("*.py") for name in re.findall(r'settings_dir\(\) / "([^"]+)"', file.read_text(encoding="utf-8"))}
         self.assertIn("search-folders.txt", named)
         for name in sorted(named - {"contacted-hosts.txt"}):
             self.refused(f"echo x >> {settings}/{name}")
         with mock.patch.dict(os.environ):
-            del os.environ["KAG_CONFIG_DIR"]
-            self.refused("echo x > ~/.config/anchorwiki/knowledge-bases.toml")
+            del os.environ["GUNGYE_WIKI_CONFIG_DIR"]
+            self.refused("echo x > ~/.config/gungye-wiki/knowledge-bases.toml")
 
 
 class AnswersOfAPersonTest(_Folders):
     def test_only_a_person_gives_them(self) -> None:
-        (self.top / "bin" / "anc").write_text("#!/bin/sh\n# anchorwiki shim, written by scripts/anc.py setup\n", encoding="utf-8")
+        (self.top / "bin" / "gye").write_text("#!/bin/sh\n# gungye-wiki shim, written by scripts/gye.py setup\n", encoding="utf-8")
         self.refused(
-            f"uv run {OURS}/trust.py --kb x", f"uv run --no-project --python '>=3.11' {OURS}/anc.py trust --kb x", f"python3 -I {OURS}/trust.py", "anc trust --kb x", "yes | anc trust --kb x",
-            f"cd {ROOT} && uv run scripts/trust.py --kb x", f"cd {ROOT} && python -m scripts.trust", f"{OURS}/anc.py trust", "anc review add --row r --by-person", "yes | anc import_items f.json --apply --with-reviews --kb x", f"python {OURS}/review.py add --by-p",
-            "anc peers add ../x --trust", "anc peers name --visibility public --kb x", "anc init --pack p --visibility=public", "anc split --apply f.md --to ../p --visibility=public",
-            "A='--visibility public'; anc split --apply f.md --to ../p $A", "anc init --pack p ${A}", "anc peers name $(cat words)", "anc push_check --off --kb x",
-            "anc push_check --not-public https://git.example.com/a/b", "env A=1 anc trust", "timeout 5 anc trust", "sh -c 'anc trust --kb x'", f"sh {OURS}/anc trust --kb x", f"{OURS}/anc trust",
+            f"uv run {OURS}/trust.py --kb x", f"uv run --no-project --python '>=3.11' {OURS}/gye.py trust --kb x", f"python3 -I {OURS}/trust.py", "gye trust --kb x", "yes | gye trust --kb x",
+            f"cd {ROOT} && uv run scripts/trust.py --kb x", f"cd {ROOT} && python -m scripts.trust", f"{OURS}/gye.py trust", "gye review add --row r --by-person", "yes | gye import_items f.json --apply --with-reviews --kb x", f"python {OURS}/review.py add --by-p",
+            "gye peers add ../x --trust", "gye peers name --visibility public --kb x", "gye init --pack p --visibility=public", "gye split --apply f.md --to ../p --visibility=public",
+            "A='--visibility public'; gye split --apply f.md --to ../p $A", "gye init --pack p ${A}", "gye peers name $(cat words)", "gye push_check --off --kb x",
+            "gye push_check --not-public https://git.example.com/a/b", "env A=1 gye trust", "timeout 5 gye trust", "sh -c 'gye trust --kb x'", f"sh {OURS}/gye trust --kb x", f"{OURS}/gye trust",
         )
-        self.allowed("anc trust --help", "anc peers add ../x", "anc review add --row r", "anc peers name --visibility private", "anc push_check --status", "anc default shop", "anc ask 'anc trust'")
+        self.allowed("gye trust --help", "gye peers add ../x", "gye review add --row r", "gye peers name --visibility private", "gye push_check --status", "gye default shop", "gye ask 'gye trust'")
 
     def test_another_program_of_that_name_is_none_of_ours(self) -> None:
-        (self.top / "bin" / "anc").write_text("#!/bin/sh\necho another program\n", encoding="utf-8")
-        self.allowed("anc trust", "python scripts/trust.py", "uv run scripts/trust.py --all", "./scripts/trust.py", "python -m scripts.trust", "node trust.py")
+        (self.top / "bin" / "gye").write_text("#!/bin/sh\necho another program\n", encoding="utf-8")
+        self.allowed("gye trust", "python scripts/trust.py", "uv run scripts/trust.py --all", "./scripts/trust.py", "python -m scripts.trust", "node trust.py")
 
     def test_who_may_read_a_kb(self) -> None:
         kb, says = self.kb / "kb.toml", 'visibility = "public"'
@@ -162,7 +162,7 @@ class AnswersOfAPersonTest(_Folders):
         hook = self.work / ".git" / "hooks" / "pre-push"
         hook.write_text("#!/bin/sh\necho of the project\n", encoding="utf-8")
         self.allowed(*texts, f"rm {hook}")
-        hook.write_text("#!/bin/sh\n# AnchorWiki push check 1\n", encoding="utf-8")
+        hook.write_text("#!/bin/sh\n# Gungye Wiki push check 1\n", encoding="utf-8")
         self.refused(*texts, f"rm {hook}", "chmod -x a; rm .git/hooks/pre-push", f"cd /; git -C {self.work} push --no-verify")
         self.allowed("git push", "git commit --no-verify -m x", "git config --get core.hooksPath", "git commit -m 'git push --no-verify'")
 
@@ -196,33 +196,33 @@ class WindowsPathTest(_Folders):
 class WorkLogTest(_Folders):
     def setUp(self) -> None:
         super().setUp()
-        self.mine = self.top / "home" / "anchorwiki" / "work"
+        self.mine = self.top / "home" / "gungye-wiki" / "work"
         for folder in (self.mine / "log", self.work / "log", self.kb / "log"):
             folder.mkdir(parents=True)
             (folder / "2026-12-14.md").write_text("# 2026-12-14\n", encoding="utf-8")
         (self.mine / "kb.toml").write_text(f'pack = "packs/work-log"\ncodec = "{DEFAULT_FORMAT}"\n', encoding="utf-8")
-        (self.top / "bin" / "anc").write_text("#!/bin/sh\n# anchorwiki shim, written by scripts/anc.py setup\n", encoding="utf-8")
+        (self.top / "bin" / "gye").write_text("#!/bin/sh\n# gungye-wiki shim, written by scripts/gye.py setup\n", encoding="utf-8")
 
     def test_only_a_person_makes_and_confirms_it(self) -> None:
         self.refused(
-            "anc log init", "anc log init --kb x --name y", "anc log confirm k3f9", "anc log auto on", "anc self auto on", "anc auto_commit on --repo r --folder f", f"script -q /dev/null uv run {OURS}/auto_commit.py --folder f on --repo r", "anc fetch --auto-pull on", "anc update --repair-auto on", f"uv run {OURS}/update.py --kb k --repair-auto off", "env A=1 anc update --repair-auto=on", f"uv run {OURS}/fetch.py --kb k --auto-pul=on", f"sh {OURS}/anc self auto on", f"uv run {OURS}/log.py confirm k3f9 t5m1", f"sh {OURS}/anc log init",
-            f"cd {ROOT} && uv run scripts/log.py init", "yes | anc log init", "bash -c 'anc log confirm k3f9'", "script -q /dev/null anc log confirm k3f9",
-            "script -qc 'anc log confirm k3f9' /dev/null", "expect -c 'spawn anc log init; expect y'", "expect <<EOF\nspawn anc log init\nEOF", "unbuffer anc log init",
-            "V=confirm; anc log $V k3f9", "V=confirm; script -q /dev/null anc log $V k3f9", "anc log $(echo confirm) k3f9", "V=on; anc log auto $V", "V=on; anc self auto $V",
+            "gye log init", "gye log init --kb x --name y", "gye log confirm k3f9", "gye log auto on", "gye self auto on", "gye auto_commit on --repo r --folder f", f"script -q /dev/null uv run {OURS}/auto_commit.py --folder f on --repo r", "gye fetch --auto-pull on", "gye update --repair-auto on", f"uv run {OURS}/update.py --kb k --repair-auto off", "env A=1 gye update --repair-auto=on", f"uv run {OURS}/fetch.py --kb k --auto-pul=on", f"sh {OURS}/gye self auto on", f"uv run {OURS}/log.py confirm k3f9 t5m1", f"sh {OURS}/gye log init",
+            f"cd {ROOT} && uv run scripts/log.py init", "yes | gye log init", "bash -c 'gye log confirm k3f9'", "script -q /dev/null gye log confirm k3f9",
+            "script -qc 'gye log confirm k3f9' /dev/null", "expect -c 'spawn gye log init; expect y'", "expect <<EOF\nspawn gye log init\nEOF", "unbuffer gye log init",
+            "V=confirm; gye log $V k3f9", "V=confirm; script -q /dev/null gye log $V k3f9", "gye log $(echo confirm) k3f9", "V=on; gye log auto $V", "V=on; gye self auto $V",
         )
 
     def test_the_start_script_is_known_by_its_path_too(self) -> None:
-        shim = (self.top / "bin" / "anc").as_posix()
+        shim = (self.top / "bin" / "gye").as_posix()
         self.refused(f"{shim} self auto on", f"{shim} log init", f"{shim} update --repair-auto on")
         self.allowed(f"{shim} update --repair-auto list")
 
     def test_a_clone_and_a_lesson_are_asked_about_by_the_program_itself(self) -> None:
-        self.allowed("anc log files add ~/code/shop/lessons.md --project shop", "anc log files remove shop-lessons", "anc log repos add ~/code/shop", "anc log repos add ../shop --name shop", "anc log share l2x6 --to @team", f"uv run {OURS}/log.py share l2x6 --to ../team/wiki")
+        self.allowed("gye log files add ~/code/shop/lessons.md --project shop", "gye log files remove shop-lessons", "gye log repos add ~/code/shop", "gye log repos add ../shop --name shop", "gye log share l2x6 --to @team", f"uv run {OURS}/log.py share l2x6 --to ../team/wiki")
 
     def test_writing_a_line_and_asking_stay_free(self) -> None:
         self.allowed(
-            "anc log add done '[shop] made anc log confirm work'", "anc log add todo '[shop] run: anc log init' --day 2026-12-14", "anc log index", "anc log auto off", "anc log auto", "anc self auto off", "anc self", "anc self update",
-            "anc log confirm --help", "anc log add done \"$SAID\"", "anc log repos list", "anc log repos remove shop", "anc log lessons --files src/a.py", "anc log lessons 'log share'", "anc log ask --type waiting --open", "anc log report --week last --check /tmp/week.md", "anc ask 'what does anc log confirm do?'", "echo anc log init", "grep -n 'anc log confirm' notes.md", "git commit -m 'anc log init asks first'",
+            "gye log add done '[shop] made gye log confirm work'", "gye log add todo '[shop] run: gye log init' --day 2026-12-14", "gye log index", "gye log auto off", "gye log auto", "gye self auto off", "gye self", "gye self update",
+            "gye log confirm --help", "gye log add done \"$SAID\"", "gye log repos list", "gye log repos remove shop", "gye log lessons --files src/a.py", "gye log lessons 'log share'", "gye log ask --type waiting --open", "gye log report --week last --check /tmp/week.md", "gye ask 'what does gye log confirm do?'", "echo gye log init", "grep -n 'gye log confirm' notes.md", "git commit -m 'gye log init asks first'",
             "script -q out.txt ls", "git log confirm", f"uv run {OURS}/build.py --kb @work", "cat <<'EOF' > notes.md\nanc log init\nEOF",
         )
 
@@ -231,24 +231,24 @@ class WorkLogTest(_Folders):
         self.refused(
             f"echo '- [shop] x' >> {log}/2026-12-14.md", f"echo x > {log}/2026-12-15.md", f"echo x >> {log}/$(date +%F).md", f"D=$(date '+%Y-%m-%d'); echo x >> \"{log}/$D.md\"",
             f"sed -i '' 's/agent/person/' {log}/2026-12-14.md", f"rm {log}/2026-12-14.md", f"rm {log}/*.md", f"rm -r {log}", f"mv {log} /tmp/x", f"cp notes.md {log}/2026-12-14.md",
-            "echo x | tee -a ~/anchorwiki/work/log/2026-12-14.md", f"cd {log} && echo x >> 2026-12-14.md",
+            "echo x | tee -a ~/gungye-wiki/work/log/2026-12-14.md", f"cd {log} && echo x >> 2026-12-14.md",
         )
         day = str(log / "2026-12-14.md")
         for tool, given in (("Write", {"file_path": day, "content": "x"}), ("Edit", {"file_path": day, "old_string": "a", "new_string": "b"}),
                             ("apply_patch", {"command": f"*** Begin Patch\n*** Update File: {day}\n+x\n*** End Patch"})):
             with self.subTest(tool):
-                self.assertIn("anc log add", plugin_guard.judge(tool, given, str(self.work)) or "")
+                self.assertIn("gye log add", plugin_guard.judge(tool, given, str(self.work)) or "")
 
     def test_the_same_as_windows_writes_it(self) -> None:
-        day = r"~\anchorwiki\work\log"
+        day = r"~\gungye-wiki\work\log"
         with mock.patch.object(plugin_guard, "_WINDOWS", True):
             for tool in ("PowerShell", "Bash"):
-                for line in ("anc log init", "'y' | anc log init", "& anc log confirm k3f9", "anc log auto on", rf"Add-Content {day}\2026-12-14.md x", rf"'x' >> {day}\2026-12-15.md",
+                for line in ("gye log init", "'y' | gye log init", "& gye log confirm k3f9", "gye log auto on", rf"Add-Content {day}\2026-12-14.md x", rf"'x' >> {day}\2026-12-15.md",
                              rf"Remove-Item {day}\*.md", rf"Remove-Item -Recurse {day}", rf"cd {day}; 'x' >> 2026-12-14.md",
                              rf'Add-Content "{day}\$(Get-Date -Format yyyy-MM-dd).md" x', rf'$d = Get-Date -Format "yyyy-MM-dd"; Add-Content "{day}\$d.md" x'):
                     with self.subTest(tool, line=line):
                         self.assertTrue(plugin_guard.judge(tool, {"command": line}, str(self.work)))
-                for line in ("anc log add done '[shop] x'", "anc log index", "anc log share l2x6 --to @team", r"anc log repos add ..\shop", rf"Get-Content {day}\2026-12-14.md", rf"'x' > {day}\readme.md", '$d = Get-Date -Format "yyyy-MM-dd"; echo x >> "$d.md"'):
+                for line in ("gye log add done '[shop] x'", "gye log index", "gye log share l2x6 --to @team", r"gye log repos add ..\shop", rf"Get-Content {day}\2026-12-14.md", rf"'x' > {day}\readme.md", '$d = Get-Date -Format "yyyy-MM-dd"; echo x >> "$d.md"'):
                     with self.subTest(tool, line=line):
                         self.assertIsNone(plugin_guard.judge(tool, {"command": line}, str(self.work)))
 
@@ -265,7 +265,7 @@ class WorkLogTest(_Folders):
         day = str(self.mine / "log" / "2026-12-14.md")
         for tool, given, code in (
             ("Bash", {"command": f"uv run {OURS}/log.py confirm k3f9"}, 2), ("Bash", {"command": f"echo x >> {day}"}, 2), ("Write", {"file_path": day, "content": "x"}, 2),
-            ("Bash", {"command": f"uv run {OURS}/log.py add done '[shop] anc log confirm'"}, 0), ("Bash", {"command": f"cat {day}"}, 0),
+            ("Bash", {"command": f"uv run {OURS}/log.py add done '[shop] gye log confirm'"}, 0), ("Bash", {"command": f"cat {day}"}, 0),
             ("Write", {"file_path": str(self.work / "log" / "2026-12-14.md"), "content": "x"}, 0),
         ):
             with self.subTest(given=given):
@@ -335,7 +335,7 @@ class HookFilesTest(unittest.TestCase):
     def test_every_tool_that_is_judged_starts_the_guard_and_no_other(self) -> None:
         judged = plugin_guard._WRITE_TOOLS | plugin_guard._READ_TOOLS | plugin_guard._SHELL_TOOLS
         self.assertEqual(set(GUARDED_TOOLS), judged)
-        for event, group in (("PreToolUse", self.shared["hooks"]), ("BeforeTool", self.shared["hooks"]), ("PreToolUse", self.agy["anchorwiki-guard"])):
+        for event, group in (("PreToolUse", self.shared["hooks"]), ("BeforeTool", self.shared["hooks"]), ("PreToolUse", self.agy["gungye-wiki-guard"])):
             matcher = group[event][0]["matcher"]
             for tool in judged:
                 self.assertTrue(re.fullmatch(matcher, tool), tool)
@@ -381,7 +381,7 @@ class HintTest(_Folders):
         for agent, event in (("claude", "UserPromptSubmit"), ("gemini", "BeforeAgent")):
             said = json.loads(self.hint(agent, self.work))["hookSpecificOutput"]
             self.assertEqual(said["hookEventName"], event)
-            self.assertIn("`map` skill of the plugin anchorwiki", said["additionalContext"])
+            self.assertIn("`map` skill of the plugin gungye-wiki", said["additionalContext"])
             self.assertEqual(self.hint(agent, self.work, "점심 뭐 먹지"), "")
 
     def test_in_a_clone_the_hook_of_the_clone_speaks(self) -> None:
@@ -393,7 +393,7 @@ class HookTest(_Folders):
     def ask(self, agent: str, given: dict, root: Path = ROOT, path: str = "", shell: str = "sh") -> subprocess.CompletedProcess[str]:
         """As the program does it: Codex starts what Claude Code starts, Gemini CLI writes the folder into the command, Antigravity goes into it."""
         command = plugin_command_agy() if agent == "agy" else plugin_command(PLUGIN_GUARD, "gemini" if agent == "gemini" else "claude").replace("${extensionPath}", str(root))
-        env = {"HOME": os.environ["HOME"], "KAG_CONFIG_DIR": os.environ["KAG_CONFIG_DIR"], "CLAUDE_PLUGIN_ROOT": str(root), "PATH": path or self.with_python()}
+        env = {"HOME": os.environ["HOME"], "GUNGYE_WIKI_CONFIG_DIR": os.environ["GUNGYE_WIKI_CONFIG_DIR"], "CLAUDE_PLUGIN_ROOT": str(root), "PATH": path or self.with_python()}
         return subprocess.run([shell, "-c", command], input=json.dumps({"cwd": str(self.work), **given}), env=env, cwd=root if agent == "agy" else self.work, capture_output=True, text=True)
 
     def with_python(self) -> str:
@@ -421,7 +421,7 @@ class HookTest(_Folders):
 
     def test_it_guards_where_the_program_writes_the_folder_in_and_sets_no_variable(self) -> None:
         command = plugin_command(PLUGIN_GUARD, "claude").replace("${CLAUDE_PLUGIN_ROOT}", str(ROOT))
-        env = {"HOME": os.environ["HOME"], "KAG_CONFIG_DIR": os.environ["KAG_CONFIG_DIR"], "PATH": self.with_python()}
+        env = {"HOME": os.environ["HOME"], "GUNGYE_WIKI_CONFIG_DIR": os.environ["GUNGYE_WIKI_CONFIG_DIR"], "PATH": self.with_python()}
         done = subprocess.run(["sh", "-c", command], input=json.dumps({"cwd": str(self.work), **self.deny()}), env=env, cwd=self.work, capture_output=True, text=True)
         self.assertEqual(json.loads(done.stdout)["hookSpecificOutput"]["permissionDecision"], "deny", done.stderr)
 

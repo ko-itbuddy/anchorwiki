@@ -18,8 +18,8 @@ for folder in (ROOT, ROOT / "tests"):
 import tests  # noqa: E402, F401 - settings of its own
 from tests import sourced  # noqa: E402
 from tests.living_codec import WikiCodec  # noqa: E402
-from kagkit.application.definition_files_uc import definition_files  # noqa: E402
-from kagkit.application.gap_uc import offered_places  # noqa: E402
+from gungye_wiki.application.definition_files_uc import definition_files  # noqa: E402
+from gungye_wiki.application.gap_uc import offered_places  # noqa: E402
 from scripts import add_source, ddl, init, record  # noqa: E402
 from scripts import map as map_cli  # noqa: E402
 from test_map_kb import run  # noqa: E402
@@ -164,7 +164,7 @@ class TestNote(KbCase):
 
     def test_the_printed_command_runs_once_the_two_marks_are_filled(self) -> None:
         self.repo("shop api", {"db/schema.sql": SCHEMA})
-        with mock.patch("kagkit.domain.shell_words.on_windows", False):  # so that shlex reads it on every system
+        with mock.patch("gungye_wiki.domain.shell_words.on_windows", False):  # so that shlex reads it on every system
             line = self.printed(self.add("shop api"))
         filled = line.replace("<schema>", "shop").replace("<mysql or postgres>", "mysql")
         self.assertNotIn("note:", self.ok(add_source.main, *shlex.split(filled)[3:]))
@@ -199,7 +199,7 @@ class TestBinding(KbCase):
 
     def test_from_the_note_to_the_table_that_a_function_changes(self) -> None:
         self.repo("api", {"db/schema.sql": SCHEMA, **ORDER_CODE})
-        with mock.patch("kagkit.domain.shell_words.on_windows", False):
+        with mock.patch("gungye_wiki.domain.shell_words.on_windows", False):
             line = self.printed(self.add("api"))
         filled = line.replace("<schema>", "shop").replace("<mysql or postgres>", "mysql")
         self.ok(add_source.main, *shlex.split(filled)[3:])

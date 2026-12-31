@@ -18,14 +18,14 @@ for entry in (str(ROOT), str(ROOT / "tests")):
         sys.path.insert(0, entry)
 
 import tests  # noqa: E402, F401 - settings of its own
-from kagkit.adapters.connectors._http import NotSetUp  # noqa: E402
-from kagkit.adapters.connectors.github import GitHubConnector  # noqa: E402
-from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
-from kagkit.domain.design_unit import parse_unit_markdown  # noqa: E402
-from kagkit.domain.github_md import extract_closing_issues, parse_github_url  # noqa: E402
-from kagkit.domain.pack_merge import merge_packs  # noqa: E402
-from kagkit.domain.pack_schema import lint_pack  # noqa: E402
-from kagkit.domain.redaction import RefusedContent  # noqa: E402
+from gungye_wiki.adapters.connectors._http import NotSetUp  # noqa: E402
+from gungye_wiki.adapters.connectors.github import GitHubConnector  # noqa: E402
+from gungye_wiki.adapters.pack_toml import TomlPackLoader  # noqa: E402
+from gungye_wiki.domain.design_unit import parse_unit_markdown  # noqa: E402
+from gungye_wiki.domain.github_md import extract_closing_issues, parse_github_url  # noqa: E402
+from gungye_wiki.domain.pack_merge import merge_packs  # noqa: E402
+from gungye_wiki.domain.pack_schema import lint_pack  # noqa: E402
+from gungye_wiki.domain.redaction import RefusedContent  # noqa: E402
 from scripts import connect  # noqa: E402
 
 
@@ -298,8 +298,8 @@ class TestGitHubPackAndCLI(unittest.TestCase):
     def test_service_refused_on_http_403_and_gh_error(self) -> None:
         import urllib.error
 
-        from kagkit.adapters.connectors import _http
-        from kagkit.adapters.connectors._http import ServiceRefused
+        from gungye_wiki.adapters.connectors import _http
+        from gungye_wiki.adapters.connectors._http import ServiceRefused
 
         conn = GitHubConnector(token="t")
         http_403 = urllib.error.HTTPError("https://api.github.com/repos/octo/demo", 403, "Forbidden", {}, io.BytesIO(b""))

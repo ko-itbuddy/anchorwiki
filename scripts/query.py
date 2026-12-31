@@ -15,14 +15,14 @@ from scripts._python import stop_if_too_old  # noqa: E402
 
 stop_if_too_old("query", packages=True)  # before an import that such a Python cannot do
 
-from kagkit.adapters.cache.passing_folder import passing_folder  # noqa: E402
-from kagkit.adapters.store.bigram import match_expr  # noqa: E402
-from kagkit.adapters.vcs.running_branch import files_on  # noqa: E402
-from kagkit.application.answer_uc import beside_the_text  # noqa: E402
-from kagkit.application.missed_uc import note_missed  # noqa: E402
-from kagkit.application.missing_text_uc import missing_texts  # noqa: E402
-from kagkit.application.running_uc import beside_of  # noqa: E402
-from kagkit.application.view_uc import (  # noqa: E402
+from gungye_wiki.adapters.cache.passing_folder import passing_folder  # noqa: E402
+from gungye_wiki.adapters.store.bigram import match_expr  # noqa: E402
+from gungye_wiki.adapters.vcs.running_branch import files_on  # noqa: E402
+from gungye_wiki.application.answer_uc import beside_the_text  # noqa: E402
+from gungye_wiki.application.missed_uc import note_missed  # noqa: E402
+from gungye_wiki.application.missing_text_uc import missing_texts  # noqa: E402
+from gungye_wiki.application.running_uc import beside_of  # noqa: E402
+from gungye_wiki.application.view_uc import (  # noqa: E402
     CheckedView,
     ViewQuery,
     open_view,
@@ -31,13 +31,13 @@ from kagkit.application.view_uc import (  # noqa: E402
     unindexed_documents,
     unindexed_in_scope,
 )
-from kagkit.application.words_first_uc import subject_text  # noqa: E402
-from kagkit.domain.filters import FilterError  # noqa: E402
-from kagkit.domain.found_rows import NOTHING, QueryOutcome  # noqa: E402
-from kagkit.domain.freshness import sync_mode_of  # noqa: E402
-from kagkit.domain.redaction import mask_values  # noqa: E402
-from kagkit.domain.shown_groups import list_text  # noqa: E402
-from kagkit.domain.steps import count, step  # noqa: E402
+from gungye_wiki.application.words_first_uc import subject_text  # noqa: E402
+from gungye_wiki.domain.filters import FilterError  # noqa: E402
+from gungye_wiki.domain.found_rows import NOTHING, QueryOutcome  # noqa: E402
+from gungye_wiki.domain.freshness import sync_mode_of  # noqa: E402
+from gungye_wiki.domain.redaction import mask_values  # noqa: E402
+from gungye_wiki.domain.shown_groups import list_text  # noqa: E402
+from gungye_wiki.domain.steps import count, step  # noqa: E402
 from scripts._filters import (  # noqa: E402
     add_filter_options,
     add_relations_option,

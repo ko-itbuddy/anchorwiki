@@ -15,16 +15,16 @@ from scripts._python import stop_if_too_old  # noqa: E402
 
 stop_if_too_old("promote", packages=True)  # before an import that such a Python cannot do
 
-from kagkit.application.base_uc import binding_problem  # noqa: E402
-from kagkit.application.evidence_gate_uc import stale_evidence  # noqa: E402
-from kagkit.application.promote_uc import media_only_problem  # noqa: E402
-from kagkit.application.proof_uc import CitedCode, host_problem, kept_call_problem  # noqa: E402
-from kagkit.application.review_uc import _refused, _unproven, hand_problem, import_problem, promote_row, told_of_sessions, why_no_ai  # noqa: E402
-from kagkit.domain.row_hash import compute_row_sha256, parse_row_key  # noqa: E402
-from kagkit.domain.node_id import evidence_by_key  # noqa: E402
-from kagkit.domain.model import REVIEWABLE_TABLES  # noqa: E402
-from kagkit.domain.row_hash import checked_by_person, latest_verdicts, row_key_for_row  # noqa: E402
-from kagkit.domain.writer_rules import fills_no_gap  # noqa: E402
+from gungye_wiki.application.base_uc import binding_problem  # noqa: E402
+from gungye_wiki.application.evidence_gate_uc import stale_evidence  # noqa: E402
+from gungye_wiki.application.promote_uc import media_only_problem  # noqa: E402
+from gungye_wiki.application.proof_uc import CitedCode, host_problem, kept_call_problem  # noqa: E402
+from gungye_wiki.application.review_uc import _refused, _unproven, hand_problem, import_problem, promote_row, told_of_sessions, why_no_ai  # noqa: E402
+from gungye_wiki.domain.row_hash import compute_row_sha256, parse_row_key  # noqa: E402
+from gungye_wiki.domain.node_id import evidence_by_key  # noqa: E402
+from gungye_wiki.domain.model import REVIEWABLE_TABLES  # noqa: E402
+from gungye_wiki.domain.row_hash import checked_by_person, latest_verdicts, row_key_for_row  # noqa: E402
+from gungye_wiki.domain.writer_rules import fills_no_gap  # noqa: E402
 from scripts._wiring import KBContext, add_kb_option, closes_snapshots, load_kb_context, make_evidence_adapters, named_row  # noqa: E402
 
 

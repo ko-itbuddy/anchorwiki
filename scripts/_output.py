@@ -11,10 +11,10 @@ import traceback
 from collections.abc import Iterable, Iterator
 from typing import Any
 
-from kagkit.adapters.vcs.waiting import note_refusal
-from kagkit.domain.cli_contract import ExitCode
-from kagkit.domain.model import UntrustedRepositoryError
-from kagkit.domain.redaction import mask_output
+from gungye_wiki.adapters.vcs.waiting import note_refusal
+from gungye_wiki.domain.cli_contract import ExitCode
+from gungye_wiki.domain.model import UntrustedRepositoryError
+from gungye_wiki.domain.redaction import mask_output
 
 # What a terminal acts on, marks that show text in another order than it has, and characters that nobody sees but a
 # model reads. U+200C and U+200D stay: some scripts and emoji need them.

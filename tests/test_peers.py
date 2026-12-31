@@ -19,15 +19,15 @@ from unittest import mock
 
 import tests  # noqa: E402, F401 - settings of its own
 from tests.living_codec import WikiCodec, of_the_format_before, pack_that_takes, plant_rows, read_rows, write_rows
-from kagkit.adapters import peers as of_peers, state_lock
-from kagkit.adapters.store.first import RowsFirst
-from kagkit.adapters.fs import LocalFS
-from kagkit.adapters.own_source import _whole
-from kagkit.adapters.peers import list_file, read_identity, read_list
-from kagkit.application.removal_uc import delete_rows
-from kagkit.domain.common_words import only_common
-from kagkit.domain.model import TABLE_ORDER, Rows
-from kagkit.domain.peers import Identity
+from gungye_wiki.adapters import peers as of_peers, state_lock
+from gungye_wiki.adapters.store.first import RowsFirst
+from gungye_wiki.adapters.fs import LocalFS
+from gungye_wiki.adapters.own_source import _whole
+from gungye_wiki.adapters.peers import list_file, read_identity, read_list
+from gungye_wiki.application.removal_uc import delete_rows
+from gungye_wiki.domain.common_words import only_common
+from gungye_wiki.domain.model import TABLE_ORDER, Rows
+from gungye_wiki.domain.peers import Identity
 from scripts import add_source, check, delete, design_unit, ingest, init, link, peers, query, record, review
 from scripts._wiring import load_kb_context
 from tests.sourced import a_line
@@ -51,7 +51,7 @@ class PeersCase(unittest.TestCase):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.tmp = Path(folder.name).resolve()
-        settings = mock.patch.dict(os.environ, {"KAG_CONFIG_DIR": str(self.tmp / "settings")})
+        settings = mock.patch.dict(os.environ, {"GUNGYE_WIKI_CONFIG_DIR": str(self.tmp / "settings")})
         settings.start()
         self.addCleanup(settings.stop)
         for command in (init, peers):  # the person of these tests says yes; the question itself: test_public_push
@@ -1047,7 +1047,7 @@ class TestCheck(NamingCase):
 
 
 
-_ADDS = "import sys; from kagkit.adapters.peers import ListedKB, write_list; write_list(lambda now: (*now, ListedKB('kb' + sys.argv[1], '/kb', sys.argv[1] * 32)))"
+_ADDS = "import sys; from gungye_wiki.adapters.peers import ListedKB, write_list; write_list(lambda now: (*now, ListedKB('kb' + sys.argv[1], '/kb', sys.argv[1] * 32)))"
 
 
 class SeveralWritersTest(PeersCase):

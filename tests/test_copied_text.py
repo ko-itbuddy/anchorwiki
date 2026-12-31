@@ -13,7 +13,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402, F401 - settings of its own
-from kagkit.domain import copied_text  # noqa: E402
+from gungye_wiki.domain import copied_text  # noqa: E402
 
 # Invented: a method of a skill, and two of its paragraphs.
 STEPS = ("먼저 창고의 재고표를 열고 어제 날짜의 줄을 복사해 오늘 줄을 만든다. 다음으로 입고 전표를 한 장씩 넘기며 품목 번호와 수량을 옮긴다. "
@@ -99,8 +99,8 @@ class SaidByTheCommands(unittest.TestCase):
     """check.py and record.py with rows in memory."""
 
     def setUp(self) -> None:
-        from kagkit.adapters.fs import LocalFS
-        from kagkit.domain.model import Rows
+        from gungye_wiki.adapters.fs import LocalFS
+        from gungye_wiki.domain.model import Rows
 
         tables = wiki([STEPS], [node("마감", attrs_json=json.dumps({"how": STEPS}))])
         tables.pop("chunk_node")
@@ -131,7 +131,7 @@ class SaidByTheCommands(unittest.TestCase):
 
 class SummariesAreCut(unittest.TestCase):
     def test_a_law_article(self) -> None:
-        from kagkit.application.law_rows import _draw_article
+        from gungye_wiki.application.law_rows import _draw_article
 
         rows: list[dict] = []
         drawing = SimpleNamespace(node=lambda row, cited: rows.append(row), link=lambda *a: None, edge=lambda *a: None)
@@ -141,8 +141,8 @@ class SummariesAreCut(unittest.TestCase):
         self.assertTrue(rows[0]["summary"].endswith("(effective_from 2026-01-01)"))
 
     def test_a_unit_of_a_design(self) -> None:
-        from kagkit.application.design_rows import draw_units
-        from kagkit.domain.model import Rows
+        from gungye_wiki.application.design_rows import draw_units
+        from gungye_wiki.domain.model import Rows
 
         rows: list[dict] = []
         drawing = SimpleNamespace(

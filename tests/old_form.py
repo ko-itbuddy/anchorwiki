@@ -7,10 +7,10 @@ import subprocess
 from pathlib import Path
 
 from tests.living_codec import WikiCodec
-from kagkit.adapters.evidence.code_adapter import CodeEvidenceAdapter
-from kagkit.adapters.vcs.git_facts import command_scope
-from kagkit.domain.extraction import _first_doc_line, _symbol_block_end
-from kagkit.domain.model import Locator, Source, canonical_json
+from gungye_wiki.adapters.evidence.code_adapter import CodeEvidenceAdapter
+from gungye_wiki.adapters.vcs.git_facts import command_scope
+from gungye_wiki.domain.extraction import _first_doc_line, _symbol_block_end
+from gungye_wiki.domain.model import Locator, Source, canonical_json
 
 _DEF = re.compile(r"^\s*(def|class)\s+([A-Za-z_]\w*)\s*[:(]")
 _CALL = re.compile(r"\b([A-Za-z_]\w*)\s*\(")

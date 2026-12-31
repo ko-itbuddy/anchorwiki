@@ -17,14 +17,14 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402, F401 - settings of its own
-from kagkit.adapters.call_graph.reader import TsFunctionCallReader  # noqa: E402
-from kagkit.adapters.lsp.catalog import Pinned, find, load_catalog  # noqa: E402
-from kagkit.adapters.lsp.installer import RECEIPT, Installer  # noqa: E402
-from kagkit.adapters.lsp.patience import Patience  # noqa: E402
-from kagkit.adapters.lsp.pool import LocalServers  # noqa: E402
-from kagkit.adapters.lsp.workspace import _named_imports, read_jsonc  # noqa: E402
-from kagkit.adapters.route_map.ts_calls import script_of  # noqa: E402
-from kagkit.ports.lsp import ServerFailed  # noqa: E402
+from gungye_wiki.adapters.call_graph.reader import TsFunctionCallReader  # noqa: E402
+from gungye_wiki.adapters.lsp.catalog import Pinned, find, load_catalog  # noqa: E402
+from gungye_wiki.adapters.lsp.installer import RECEIPT, Installer  # noqa: E402
+from gungye_wiki.adapters.lsp.patience import Patience  # noqa: E402
+from gungye_wiki.adapters.lsp.pool import LocalServers  # noqa: E402
+from gungye_wiki.adapters.lsp.workspace import _named_imports, read_jsonc  # noqa: E402
+from gungye_wiki.adapters.route_map.ts_calls import script_of  # noqa: E402
+from gungye_wiki.ports.lsp import ServerFailed  # noqa: E402
 
 HAS_PARSERS = all(importlib.util.find_spec(m) for m in ("tree_sitter", "tree_sitter_html", "tree_sitter_typescript"))
 
@@ -95,7 +95,7 @@ class VueByServerTest(unittest.TestCase):
         (use,) = servers.uses()
         self.assertEqual(use.state, "used")
         self.assertIn("templates of .vue files were read by the parser alone", use.reason)
-        self.assertIn("anc install vue --yes", use.reason)
+        self.assertIn("gye install vue --yes", use.reason)
 
 
 # A server that answers the questions with a known answer: `late` waits first, `loading` has nothing yet,
@@ -119,10 +119,10 @@ while True:
     if method == "textDocument/definition":
         uri = m["params"]["textDocument"]["uri"]
         row = m["params"]["position"]["line"]
-        base = uri.rsplit("/anchorwiki-canary/", 1)[0]
+        base = uri.rsplit("/gungye-wiki-canary/", 1)[0]
         if mode == "late" and first: time.sleep(1.5)
         first = False
-        target = base + ("/anchorwiki-stubs/libraries.d.ts" if uri.endswith("b.ts") and row == 3 else "/anchorwiki-canary/a.ts")
+        target = base + ("/gungye-wiki-stubs/libraries.d.ts" if uri.endswith("b.ts") and row == 3 else "/gungye-wiki-canary/a.ts")
         nothing = mode == "loading" or mode == "deaf" and uri.endswith(".vue")
         start = {"line": 0, "character": 0}
         write({"id": m["id"], "result": [] if nothing else [{"uri": target, "range": {"start": start, "end": start}}]})

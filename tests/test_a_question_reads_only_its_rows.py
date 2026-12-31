@@ -19,9 +19,9 @@ for entry in (str(ROOT), str(ROOT / "tests")):
         sys.path.insert(0, entry)
 
 import tests  # noqa: E402, F401 - settings of its own
-from kagkit.adapters.vcs.git_facts import command_scope  # noqa: E402
-from kagkit.application import view_uc  # noqa: E402
-from kagkit.domain.model import DEFAULT_FORMAT  # noqa: E402
+from gungye_wiki.adapters.vcs.git_facts import command_scope  # noqa: E402
+from gungye_wiki.application import view_uc  # noqa: E402
+from gungye_wiki.domain.model import DEFAULT_FORMAT  # noqa: E402
 from scripts import answer, query  # noqa: E402
 from scripts._wiring import close_snapshots, load_kb_context, make_evidence_adapters, make_vcs_by_kind, make_view  # noqa: E402
 from tests.living_codec import WikiCodec  # noqa: E402
@@ -53,7 +53,7 @@ class AQuestionReadsItsRows(GitKBCase):
     def setUp(self) -> None:
         super().setUp()
         self.machine = self.tmp / "machine"
-        env = mock.patch.dict(os.environ, KAG_CACHE_DIR=str(self.machine))
+        env = mock.patch.dict(os.environ, GUNGYE_WIKI_CACHE_DIR=str(self.machine))
         env.start()
         self.addCleanup(env.stop)
         self._write_kb_toml(ROOT / "packs" / "code-repo")

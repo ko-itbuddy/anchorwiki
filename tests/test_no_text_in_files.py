@@ -15,11 +15,11 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402,F401 - settings of its own
-from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
-from kagkit.adapters.store import dump_lines, living  # noqa: E402
-from kagkit.adapters.store.first import RowsFirst  # noqa: E402
-from kagkit.adapters.store.living_codec import LivingCodec  # noqa: E402
-from kagkit.domain.model import DumpFormatError, Rows  # noqa: E402
+from gungye_wiki.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
+from gungye_wiki.adapters.store import dump_lines, living  # noqa: E402
+from gungye_wiki.adapters.store.first import RowsFirst  # noqa: E402
+from gungye_wiki.adapters.store.living_codec import LivingCodec  # noqa: E402
+from gungye_wiki.domain.model import DumpFormatError, Rows  # noqa: E402
 from tests.living_codec import example_rows, said_by_files, WikiCodec  # noqa: E402
 from tests.rows_contract import CLOCK  # noqa: E402
 from tests.test_living_database import PACK, invented, one_file, with_a_changed_letter  # noqa: E402
@@ -85,7 +85,7 @@ class NoTextInFilesTest(_Files):
         data = self.chunk.read_bytes()
         other = self.home / "other"
         rows, uids = self.here.rows(), said_by_files(str(self.files), FORM).uids
-        with mock.patch("kagkit.adapters.codec.sqldump.assign", return_value=uids):
+        with mock.patch("gungye_wiki.adapters.codec.sqldump.assign", return_value=uids):
             WikiCodec(clock=CLOCK, dump_format=FORM).write(str(other), rows)
         self.assertEqual((other / "chunk.sql").read_bytes(), data)
 

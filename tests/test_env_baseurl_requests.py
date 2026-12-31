@@ -7,9 +7,9 @@ from pathlib import Path
 
 import tests  # noqa: F401
 
-from kagkit.adapters.route_map.ts_calls import TsCallReader
-from kagkit.adapters.store.kb_toml import kb_config
-from kagkit.domain.route_map import MapConfig, Route, SourceConfig, join
+from gungye_wiki.adapters.route_map.ts_calls import TsCallReader
+from gungye_wiki.adapters.store.kb_toml import kb_config
+from gungye_wiki.domain.route_map import MapConfig, Route, SourceConfig, join
 
 
 ENV = "process\x2eenv"

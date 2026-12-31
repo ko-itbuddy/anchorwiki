@@ -80,9 +80,9 @@ def looks_like_a_correction(prompt: str) -> bool:
 
 
 def has_a_work_log() -> bool:
-    """`anc log init` leaves this file; see kagkit/adapters/own_log.py, which this hook does not load."""
-    base = os.environ.get("KAG_CONFIG_DIR")
-    return ((Path(base) if base else Path.home() / ".config" / "anchorwiki") / "work-log.toml").is_file()
+    """`gye log init` leaves this file; see gungye_wiki/adapters/own_log.py, which this hook does not load."""
+    base = os.environ.get("GUNGYE_WIKI_CONFIG_DIR")
+    return ((Path(base) if base else Path.home() / ".config" / "gungye-wiki") / "work-log.toml").is_file()
 
 
 def in_a_clone(folder: str) -> bool:
@@ -122,14 +122,14 @@ def render(
     clone_skill: str | None = None,
     lessons: str = "",
 ) -> str:
-    whose = " of the plugin anchorwiki" if plugin else ""
-    hints = [f"AnchorWiki: if this message is about the knowledge base or its sources, use the `{skill}` skill{whose}."] if skill else []
+    whose = " of the plugin gungye-wiki" if plugin else ""
+    hints = [f"Gungye Wiki: if this message is about the knowledge base or its sources, use the `{skill}` skill{whose}."] if skill else []
     if clone_skill:
         hints.append(
-            f"AnchorWiki (clone): use the `{clone_skill}` skill installed in this clone."
+            f"Gungye Wiki (clone): use the `{clone_skill}` skill installed in this clone."
         )
     if corrects:
-        hints.append(f"AnchorWiki: if this message corrects your work, store the lesson now, unasked: `log` skill{whose}, \"Learn at once\".")
+        hints.append(f"Gungye Wiki: if this message corrects your work, store the lesson now, unasked: `log` skill{whose}, \"Learn at once\".")
     if lessons:
         hints.append(lessons)
     message = "\n".join(hints)

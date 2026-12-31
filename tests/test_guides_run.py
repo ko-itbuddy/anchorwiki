@@ -14,9 +14,9 @@ from pathlib import Path
 from unittest import mock
 
 import tests
-from kagkit.domain.faults import ChangedMeanwhile
-from kagkit.domain.model import DEFAULT_FORMAT
-from kagkit.ports.rows import Why
+from gungye_wiki.domain.faults import ChangedMeanwhile
+from gungye_wiki.domain.model import DEFAULT_FORMAT
+from gungye_wiki.ports.rows import Why
 from scripts import check, init
 from scripts._wiring import load_kb_context
 from tests.living_codec import of_the_format_before
@@ -33,7 +33,7 @@ NO_WIKI = {"install.md": "loads the program from a server and installs it", "imp
 NOT_RUN = {
     "git clone ": "needs a server", " push": "needs a server", " remote add ": "needs a server", " fetch origin": "needs a server",
     "origin/main": "needs a server", " switch ": "names a branch of the reader", "<": "holds a value of the reader",
-    "scripts/anc.py": "installs programs", "anc ddl ": "needs the language servers", "scripts/map.py": "needs the language servers",
+    "scripts/gye.py": "installs programs", "gye ddl ": "needs the language servers", "scripts/map.py": "needs the language servers",
     "bookshop/": "needs the language servers", "bind.web//api": "a gap of that map", "--row-key": "a person answers", "--auto-pull on": "only a person in a terminal turns it on", "scripts/eval.py --kb ../": "the questions of the reader", "scripts/review.py next --filled": "needs the map",
     "git remote set-branches": "tests/test_doctor.py runs these four", "git checkout main": "the same", "git pull": "needs a server",
 }
@@ -58,7 +58,7 @@ class GuidesTest(PeersCase):
         for folder in ("docs", "github"):  # the folder of a source is written as seen from the wiki
             line = line.replace(f" {self.tmp.as_posix()}/{folder} ", f" ../{folder} ")
         line = line.replace(" eval.try.json", f" {self.tmp.as_posix()}/eval.try.json")
-        if not (line.startswith("uv run ") or line.startswith("anc ")):
+        if not (line.startswith("uv run ") or line.startswith("gye ")):
             done = subprocess.run([BASH, "-c", line], capture_output=True, text=True, encoding="utf-8", cwd=self.tmp)
             self.assertEqual(done.returncode, 0, f"{line}\n{done.stdout}{done.stderr}")
             return done.stdout
@@ -71,7 +71,7 @@ class GuidesTest(PeersCase):
                     rewritten[idx + 1] = str(ROOT / kb)
                 elif not (Path(kb).is_absolute() and Path(kb).resolve().is_relative_to(self.tmp.resolve())):
                     raise AssertionError(f"not in the folder of this test: {line}")
-        if line.startswith("anc "):
+        if line.startswith("gye "):
             code, said = run(importlib.import_module(f"scripts.{rewritten[1]}"), *rewritten[2:])
             self.assertEqual(code, 0, f"{line}\n{said}")
             return said
@@ -104,7 +104,7 @@ class GuidesTest(PeersCase):
                 questions = re.search(r"```json\n(\{\n  \"floor\".*?)```", (folder / "update.md").read_text(encoding="utf-8"), re.S)
                 (self.tmp / "eval.try.json").write_text(questions[1], encoding="utf-8")
                 ran, unused = [], set(NOT_RUN)
-                with mock.patch("kagkit.adapters.ci_files.sha256_of_release", return_value="a" * 64):
+                with mock.patch("gungye_wiki.adapters.ci_files.sha256_of_release", return_value="a" * 64):
                     for name in ONE_WIKI:
                         for block in commands(folder / name):
                             if any("migrate.py" in line for line in block):
@@ -138,8 +138,8 @@ class GuidesTest(PeersCase):
                 kb = Path(folder) / "shop" / "kb"
                 shutil.copytree(ROOT / "examples" / "shop", kb.parent, ignore=tests.AS_IN_GIT)
                 script = (ROOT / guide).read_text(encoding="utf-8").split("```python\n")[1].split("```")[0]
-                self.assertEqual([script.count(path) for path in ('"/work/anchorwiki"', '"../team-wiki/kb"')], [1, 1])
-                script = script.replace('"/work/anchorwiki"', repr(str(ROOT))).replace('"../team-wiki/kb"', repr(str(kb)))
+                self.assertEqual([script.count(path) for path in ('"/work/gungye-wiki"', '"../team-wiki/kb"')], [1, 1])
+                script = script.replace('"/work/gungye-wiki"', repr(str(ROOT))).replace('"../team-wiki/kb"', repr(str(kb)))
                 done = subprocess.run([sys.executable, "-B", "-c", script], capture_output=True, encoding="utf-8")
                 self.assertEqual((done.returncode, done.stdout), (0, "4\n"), done.stderr)
                 self.assertIn("Orders over 50,000 won ship free.", (kb / "dumps" / "node.sql").read_text(encoding="utf-8"))

@@ -69,7 +69,7 @@ class OneWikiOrMany(PeersCase):
 
     def a_wiki_beside(self) -> None:
         """The billing wiki of one user, with a reviewed decision and a deleted row."""
-        kb = self.tmp / "anchorwiki" / "billing"
+        kb = self.tmp / "gungye-wiki" / "billing"
         subprocess.run(["git", "init", "-q", "-b", "main", str(kb)], check=True, capture_output=True)
         self.ok(init, "--pack", "code-repo", "--name", "billing", "--visibility", "private", "--kb", str(kb))
         repository = self.tmp / "work" / "billing"

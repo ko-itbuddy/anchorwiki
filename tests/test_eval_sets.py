@@ -18,13 +18,13 @@ for folder in (ROOT, ROOT / "tests"):
 
 import tests  # noqa: E402, F401 - settings of its own
 from tests.living_codec import WikiCodec  # noqa: E402
-from kagkit.adapters.fs import LocalFS  # noqa: E402
-from kagkit.adapters.clock import FixedClock  # noqa: E402
-from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
-from kagkit.adapters.store.sqlite_store import faults_of  # noqa: E402
-from kagkit.application.review_uc import add_review_verdict  # noqa: E402
-from kagkit.application.words_uc import add_words  # noqa: E402
-from kagkit.application.eval_uc import count_blind_use, parse_set, search_version  # noqa: E402
+from gungye_wiki.adapters.fs import LocalFS  # noqa: E402
+from gungye_wiki.adapters.clock import FixedClock  # noqa: E402
+from gungye_wiki.adapters.pack_toml import TomlPackLoader  # noqa: E402
+from gungye_wiki.adapters.store.sqlite_store import faults_of  # noqa: E402
+from gungye_wiki.application.review_uc import add_review_verdict  # noqa: E402
+from gungye_wiki.application.words_uc import add_words  # noqa: E402
+from gungye_wiki.application.eval_uc import count_blind_use, parse_set, search_version  # noqa: E402
 from scripts import eval as eval_cli  # noqa: E402
 from hosted import accept_places  # noqa: E402
 from test_query_alignment import _shop_kb_copy  # noqa: E402

@@ -21,7 +21,7 @@ The tool draws the map; you fill only what it could not decide. Never guess a re
      uv run --extra map scripts/map.py --source web=<dir> --source api=<dir> [--config <map.toml>] [--json]
      ```
    Exit 1: the map is not complete; tell the user which source and why. Causes:
-   - A language server it needs is missing, failed, or is not the pinned version. That source is not stored. `uv run scripts/anc.py doctor` shows which server does not answer. `uv run scripts/anc.py install <name>` shows source, size and license; show that to the user and add `--yes` once they agree, then rerun. Do not switch to `--servers off` or add `[fallback_ok]` to `kb.toml` to get past this: parsing alone in its place is the user's decision.
+   - A language server it needs is missing, failed, or is not the pinned version. That source is not stored. `uv run scripts/gye.py doctor` shows which server does not answer. `uv run scripts/gye.py install <name>` shows source, size and license; show that to the user and add `--yes` once they agree, then rerun. Do not switch to `--servers off` or add `[fallback_ok]` to `kb.toml` to get past this: parsing alone in its place is the user's decision.
    - The parsers are missing (the command needs `--extra map`), or a source could not be read or nothing in it was recognised.
 
    Exit 4: `origin` unreachable; fetch and rerun.

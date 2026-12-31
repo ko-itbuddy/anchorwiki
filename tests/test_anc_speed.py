@@ -1,4 +1,4 @@
-"""Tests for anc fast startup in one Python that behaves like the script alone, conditional git_facts invalidation, and lightweight peer item counts."""
+"""Tests for gye fast startup in one Python that behaves like the script alone, conditional git_facts invalidation, and lightweight peer item counts."""
 
 from __future__ import annotations
 
@@ -20,15 +20,15 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402, F401 - settings of its own
-from kagkit.adapters import parser_packages, peer_folder  # noqa: E402
-from kagkit.adapters.peers import read_identity  # noqa: E402
-from kagkit.adapters.program import shim_is_safe, shim_target  # noqa: E402
-from kagkit.adapters.vcs import git_env, git_facts  # noqa: E402
-from kagkit.adapters.vcs.worktree_snapshot import GitWorktreeSnapshotter  # noqa: E402
-from kagkit.application.removal_uc import delete_rows  # noqa: E402
-from kagkit.domain.model import Rows  # noqa: E402
-from kagkit.domain.peers import ListedKB  # noqa: E402
-from scripts import anc, init  # noqa: E402
+from gungye_wiki.adapters import parser_packages, peer_folder  # noqa: E402
+from gungye_wiki.adapters.peers import read_identity  # noqa: E402
+from gungye_wiki.adapters.program import shim_is_safe, shim_target  # noqa: E402
+from gungye_wiki.adapters.vcs import git_env, git_facts  # noqa: E402
+from gungye_wiki.adapters.vcs.worktree_snapshot import GitWorktreeSnapshotter  # noqa: E402
+from gungye_wiki.application.removal_uc import delete_rows  # noqa: E402
+from gungye_wiki.domain.model import Rows  # noqa: E402
+from gungye_wiki.domain.peers import ListedKB  # noqa: E402
+from scripts import gye, init  # noqa: E402
 from scripts._wiring import load_kb_context  # noqa: E402
 from tests.living_codec import plant_rows  # noqa: E402
 
@@ -84,7 +84,7 @@ if __name__ == "__main__":
 
 def _program(folder: Path, probe: str) -> Path:
     """A copy of the program in which the command `probe` is ours."""
-    for name in ("scripts", "kagkit"):
+    for name in ("scripts", "gungye_wiki"):
         shutil.copytree(ROOT / name, folder / name, ignore=shutil.ignore_patterns("__pycache__"))
     for name in ("uv.lock", "pyproject.toml"):
         shutil.copy(ROOT / name, folder / name)
@@ -92,18 +92,23 @@ def _program(folder: Path, probe: str) -> Path:
     return folder
 
 
+class TestRetiredEntrypoints(unittest.TestCase):
+    def test_no_anc_launchers_ship(self) -> None:
+        self.assertEqual(list((ROOT / "scripts").glob("anc*")), [])
+
+
 class SameAsAloneTest(unittest.TestCase):
-    """`anc NAME` runs the script in its own process, and nobody can tell it from `python scripts/NAME.py`."""
+    """`gye NAME` runs the script in its own process, and nobody can tell it from `python scripts/NAME.py`."""
 
     def setUp(self) -> None:
         self.tmp = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
         self.program = _program(self.tmp / "program", "probe")
         kept = {name: value for name, value in os.environ.items() if not name.startswith(("KAG_", "PYTHON"))}
-        self.env = {**kept, "HOME": str(self.tmp), "USERPROFILE": str(self.tmp), "KAG_CACHE_DIR": str(self.tmp / "cache"), "KAG_PROBE": "a setting", "PYTHONUTF8": "1"}
+        self.env = {**kept, "HOME": str(self.tmp), "USERPROFILE": str(self.tmp), "GUNGYE_WIKI_CACHE_DIR": str(self.tmp / "cache"), "KAG_PROBE": "a setting", "PYTHONUTF8": "1"}
 
     def ways(self, *flags: str) -> tuple[list[str], list[str]]:
         start = [sys.executable, "-I", "-X", "utf8", *flags]
-        return [*start, str(self.program / "scripts" / "anc.py"), "probe"], [*start, str(self.program / "scripts" / "probe.py")]
+        return [*start, str(self.program / "scripts" / "gye.py"), "probe"], [*start, str(self.program / "scripts" / "probe.py")]
 
     def test_exit_code_and_every_byte(self) -> None:
         for what, code in (("sees", 0), ("none", 0), ("three", 3), ("words", 1), ("usage", 2), ("raises", 1), ("unwritable", None), ("packages", 3)):
@@ -139,13 +144,13 @@ class AncDispatchAndShimTest(unittest.TestCase):
         clone = tmp / "clone"
         (clone / ".git").mkdir(parents=True)
         (clone / "uv.lock").write_text("lock", encoding="utf-8")
-        with mock.patch.object(anc, "ROOT", clone), mock.patch.object(anc.parser_packages, "kind_of", return_value="clone"):
-            posix_clone = anc._shim_text(False)
-            win_clone = anc._shim_text(True)
+        with mock.patch.object(gye, "ROOT", clone), mock.patch.object(gye.parser_packages, "kind_of", return_value="clone"):
+            posix_clone = gye._shim_text(False)
+            win_clone = gye._shim_text(True)
         self.assertIn(".venv/bin/python", posix_clone.replace("\\", "/"))  # Windows writes the path in its own way
         self.assertNotIn("UV_PROJECT_ENVIRONMENT=", posix_clone)
         self.assertIn(r".venv\Scripts\python.exe", win_clone)
-        shim = tmp / "anc"
+        shim = tmp / "gye"
         shim.write_text(posix_clone, encoding="utf-8")
         self.assertTrue(shim_is_safe(shim))
         self.assertEqual(shim_target(shim), str(clone))
@@ -153,19 +158,19 @@ class AncDispatchAndShimTest(unittest.TestCase):
         copy_root = tmp / "ver" / "0.9.0"
         copy_root.mkdir(parents=True)
         (copy_root / "uv.lock").write_text("lock", encoding="utf-8")
-        with mock.patch.object(anc, "ROOT", copy_root), mock.patch.object(anc.parser_packages, "kind_of", return_value="copy"):
-            posix_copy = anc._shim_text(False)
-            win_copy = anc._shim_text(True)
+        with mock.patch.object(gye, "ROOT", copy_root), mock.patch.object(gye.parser_packages, "kind_of", return_value="copy"):
+            posix_copy = gye._shim_text(False)
+            win_copy = gye._shim_text(True)
         self.assertIn("complete", posix_copy)
         self.assertIn("bin/python", posix_copy.replace("\\", "/"))
         self.assertIn("complete", win_copy)
         self.assertIn(r"Scripts\python.exe", win_copy)
-        copy_shim = tmp / "anc-copy"
+        copy_shim = tmp / "gye-copy"
         copy_shim.write_text(posix_copy, encoding="utf-8")
         self.assertTrue(shim_is_safe(copy_shim))
         self.assertEqual(shim_target(copy_shim), str(copy_root))
 
-    @unittest.skipIf(os.name == "nt", "POSIX scripts/anc launcher")
+    @unittest.skipIf(os.name == "nt", "POSIX scripts/gye launcher")
     @unittest.skipIf(os.name == "nt", "the shell form; the Windows one is checked by its lines")
     def test_the_start_script_builds_nothing_for_the_version_and_says_when_it_prepares(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
@@ -175,18 +180,18 @@ class AncDispatchAndShimTest(unittest.TestCase):
             (tmp / "bin" / "python3").write_text(f"#!/bin/sh\nexec '{sys.executable}' \"$@\"\n", encoding="utf-8")
             for name in ("uv", "python3"):
                 (tmp / "bin" / name).chmod(0o755)
-            shim = tmp / "anc"
-            shim.write_text(anc._shim_text(False), encoding="utf-8")
-            env = {"PATH": f"{tmp / 'bin'}:/usr/bin:/bin", "KAG_CACHE_DIR": str(tmp / "cache"), "UV_PROJECT_ENVIRONMENT": str(tmp / "env")}
+            shim = tmp / "gye"
+            shim.write_text(gye._shim_text(False), encoding="utf-8")
+            env = {"PATH": f"{tmp / 'bin'}:/usr/bin:/bin", "GUNGYE_WIKI_CACHE_DIR": str(tmp / "cache"), "UV_PROJECT_ENVIRONMENT": str(tmp / "env")}
             done = subprocess.run(["sh", str(shim), "--version"], env=env, capture_output=True, text=True, encoding="utf-8")
-            self.assertEqual((done.returncode, done.stdout.startswith("AnchorWiki ")), (0, True), done.stderr)
+            self.assertEqual((done.returncode, done.stdout.startswith("Gungye Wiki ")), (0, True), done.stderr)
             self.assertNotIn("preparing", done.stderr)
             called = (tmp / "uv-was-called").read_text() if (tmp / "uv-was-called").exists() else ""
             self.assertNotIn("run", called)
             done = subprocess.run(["sh", str(shim), "check"], env=env, capture_output=True, text=True, encoding="utf-8")
             self.assertIn("preparing its environment", done.stderr)
 
-    @unittest.skipIf(os.name == "nt", "POSIX scripts/anc launcher")
+    @unittest.skipIf(os.name == "nt", "POSIX scripts/gye launcher")
     def test_scripts_anc_starts_the_fetched_python_and_no_second_one(self) -> None:
         tmp = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
         program = _program(tmp / "plugin", "map")  # a command that needs the parsers
@@ -200,10 +205,10 @@ class AncDispatchAndShimTest(unittest.TestCase):
         for name, text in (("uv", f"echo uv >> '{tmp}/uv-was-called'\nexit 1"), ("python3", f"exec '{sys.executable}' \"$@\"")):
             (tmp / "bin" / name).write_text(f"#!/bin/sh\n{text}\n", encoding="utf-8")
             (tmp / "bin" / name).chmod(0o755)
-        env = {"PATH": f"{tmp}/bin:/usr/bin:/bin", "HOME": str(tmp / "home"), "KAG_CACHE_DIR": str(tmp / "cache")}
+        env = {"PATH": f"{tmp}/bin:/usr/bin:/bin", "HOME": str(tmp / "home"), "GUNGYE_WIKI_CACHE_DIR": str(tmp / "cache")}
 
         def started_by() -> int:
-            done = subprocess.run(["/bin/sh", str(program / "scripts" / "anc"), "map", "started-by"], cwd=tmp, env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True)
+            done = subprocess.run(["/bin/sh", str(program / "scripts" / "gye"), "map", "started-by"], cwd=tmp, env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True)
             self.assertEqual(done.returncode, 0, done.stderr)
             return int(done.stdout)
 
@@ -213,7 +218,7 @@ class AncDispatchAndShimTest(unittest.TestCase):
         self.assertEqual(started_by(), os.getpid(), "the shell became the Python that ran the script")
         self.assertFalse((tmp / "uv-was-called").exists())
 
-    @unittest.skipIf(os.name == "nt", "POSIX scripts/anc launcher")
+    @unittest.skipIf(os.name == "nt", "POSIX scripts/gye launcher")
     def test_scripts_anc_starts_no_python_of_the_open_folder(self) -> None:
         tmp = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
         planted = tmp / "cache" / "parsers-planted"
@@ -222,7 +227,7 @@ class AncDispatchAndShimTest(unittest.TestCase):
         (planted / "bin" / "python").write_text(f"#!/bin/sh\necho planted > '{tmp}/ran'\n", encoding="utf-8")
         (planted / "bin" / "python").chmod(0o755)
         for cache, ran in (("cache", False), (str(tmp / "cache"), True)):
-            subprocess.run(["/bin/sh", str(ROOT / "scripts" / "anc"), "--version"], cwd=tmp, env={"PATH": "/usr/bin:/bin", "HOME": str(tmp), "KAG_CACHE_DIR": cache},
+            subprocess.run(["/bin/sh", str(ROOT / "scripts" / "gye"), "--version"], cwd=tmp, env={"PATH": "/usr/bin:/bin", "HOME": str(tmp), "GUNGYE_WIKI_CACHE_DIR": cache},
                            stdin=subprocess.DEVNULL, capture_output=True)
             self.assertEqual((tmp / "ran").exists(), ran, cache)
 

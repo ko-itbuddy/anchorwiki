@@ -12,8 +12,8 @@ for entry in (str(ROOT), str(ROOT / "tests")):
         sys.path.insert(0, entry)
 
 import tests  # noqa: E402, F401 - settings of its own
-from kagkit.adapters.store.bigram import alone  # noqa: E402
-from kagkit.domain.alignment import KOREAN_PARTICLES  # noqa: E402
+from gungye_wiki.adapters.store.bigram import alone  # noqa: E402
+from gungye_wiki.domain.alignment import KOREAN_PARTICLES  # noqa: E402
 import test_leads  # noqa: E402
 from test_leads import said, small_kb  # noqa: E402
 

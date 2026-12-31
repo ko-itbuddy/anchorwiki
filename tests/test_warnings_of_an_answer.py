@@ -10,8 +10,8 @@ import unittest
 from pathlib import Path
 
 import tests  # noqa: F401 - settings of its own
-from kagkit.adapters.evidence.law_adapter import LawEvidenceAdapter
-from kagkit.domain.model import Source
+from gungye_wiki.adapters.evidence.law_adapter import LawEvidenceAdapter
+from gungye_wiki.domain.model import Source
 from scripts import add_source, answer, build, ingest, init
 from scripts._wiring import load_kb_context
 from tests.test_peers import ROOT, run

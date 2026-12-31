@@ -19,17 +19,17 @@ for entry in (str(ROOT), str(ROOT / "tests")):
         sys.path.insert(0, entry)
 
 import tests  # noqa: E402, F401 - settings of its own
-from kagkit.adapters.evidence.code_adapter import CodeEvidenceAdapter  # noqa: E402
-from kagkit.adapters.evidence.design_adapter import DesignEvidenceAdapter  # noqa: E402
-from kagkit.adapters.evidence.doc_adapter import DocEvidenceAdapter  # noqa: E402
-from kagkit.adapters.evidence.law_adapter import LawEvidenceAdapter  # noqa: E402
-from kagkit.adapters.evidence.paper_adapter import PaperEvidenceAdapter  # noqa: E402
-from kagkit.adapters.evidence.web_adapter import WebEvidenceAdapter  # noqa: E402
-from kagkit.adapters.vcs.git_vcs import GitVersionControl  # noqa: E402
-from kagkit.adapters.vcs.source_files import sha256_text  # noqa: E402
-from kagkit.domain.chunking import chunk_markdown_sections  # noqa: E402
-from kagkit.domain.model import Anchor, Locator, Source  # noqa: E402
-from kagkit.domain.source_date import (  # noqa: E402
+from gungye_wiki.adapters.evidence.code_adapter import CodeEvidenceAdapter  # noqa: E402
+from gungye_wiki.adapters.evidence.design_adapter import DesignEvidenceAdapter  # noqa: E402
+from gungye_wiki.adapters.evidence.doc_adapter import DocEvidenceAdapter  # noqa: E402
+from gungye_wiki.adapters.evidence.law_adapter import LawEvidenceAdapter  # noqa: E402
+from gungye_wiki.adapters.evidence.paper_adapter import PaperEvidenceAdapter  # noqa: E402
+from gungye_wiki.adapters.evidence.web_adapter import WebEvidenceAdapter  # noqa: E402
+from gungye_wiki.adapters.vcs.git_vcs import GitVersionControl  # noqa: E402
+from gungye_wiki.adapters.vcs.source_files import sha256_text  # noqa: E402
+from gungye_wiki.domain.chunking import chunk_markdown_sections  # noqa: E402
+from gungye_wiki.domain.model import Anchor, Locator, Source  # noqa: E402
+from gungye_wiki.domain.source_date import (  # noqa: E402
     CHANGED_SINCE, EXACT, IGNORE_LIST, IN_FUTURE, IN_FORCE, NO_GIT, NO_PAGE_DATE, NO_PAPER_DATE, NOT_COMMITTED, NOT_ON_BRANCH, NOT_STORED, OR_EARLIER, SHALLOW, TICKET, UNREADABLE,
     SourceDate, describe, describe_korean, unknown,
 )

@@ -12,9 +12,9 @@ from collections.abc import Callable, Iterator
 from pathlib import Path
 
 from tests.living_codec import WikiCodec
-from kagkit.adapters.peers import read_identity
-from kagkit.adapters.seen_kbs import _LARGEST, _MOST_REFS, commit_of, repository_of
-from kagkit.domain.model import Rows
+from gungye_wiki.adapters.peers import read_identity
+from gungye_wiki.adapters.seen_kbs import _LARGEST, _MOST_REFS, commit_of, repository_of
+from gungye_wiki.domain.model import Rows
 from scripts import answer, build, check, link, peers, query
 from tests.test_link_leaks import commit, state_visibility
 from tests.test_link_places import PlaceCase
@@ -193,7 +193,7 @@ class RepositoryOfANeighbourTest(PlaceCase):
         self.assertEqual(self.commit_said(), "''")
 
     def commit_said(self) -> str:
-        code = "from pathlib import Path; from kagkit.adapters.seen_kbs import commit_of; import sys; print(repr(commit_of(Path(sys.argv[1]))))"
+        code = "from pathlib import Path; from gungye_wiki.adapters.seen_kbs import commit_of; import sys; print(repr(commit_of(Path(sys.argv[1]))))"
         return subprocess.run([sys.executable, "-B", "-c", code, str(self.shop)], cwd=ROOT, capture_output=True, text=True).stdout.strip()
 
     def test_a_file_that_is_too_large_is_not_read(self) -> None:

@@ -14,20 +14,20 @@ from pathlib import Path
 from unittest import mock
 
 import tests  # noqa: F401 - settings of its own
-from kagkit.adapters.libraries.registry import declared, known
-from kagkit.adapters.system.on_path import on_path
-from kagkit.adapters.route_map import noir
-from kagkit.adapters.route_map.express_routes import ExpressRouteReader
-from kagkit.adapters.route_map.noir import LEFT_TO_US, READ_BY_US, Noir, find_noir, read_report
-from kagkit.adapters.route_map.source_tree import LocalSourceTree
-from kagkit.adapters.route_map.ts_calls import TsCallReader
-from kagkit.application.map_kb_uc import MapPlan, translate
-from kagkit.application.map_uc import build_route_map
-from kagkit.domain.definition_text import route_summary
-from kagkit.domain.found_rows import marks_of
-from kagkit.domain.model import Source
-from kagkit.domain.route_map import Binding, MapConfig, Route, SourceConfig, show_path
-from kagkit.ports.route_map import ProgramRead
+from gungye_wiki.adapters.libraries.registry import declared, known
+from gungye_wiki.adapters.system.on_path import on_path
+from gungye_wiki.adapters.route_map import noir
+from gungye_wiki.adapters.route_map.express_routes import ExpressRouteReader
+from gungye_wiki.adapters.route_map.noir import LEFT_TO_US, READ_BY_US, Noir, find_noir, read_report
+from gungye_wiki.adapters.route_map.source_tree import LocalSourceTree
+from gungye_wiki.adapters.route_map.ts_calls import TsCallReader
+from gungye_wiki.application.map_kb_uc import MapPlan, translate
+from gungye_wiki.application.map_uc import build_route_map
+from gungye_wiki.domain.definition_text import route_summary
+from gungye_wiki.domain.found_rows import marks_of
+from gungye_wiki.domain.model import Source
+from gungye_wiki.domain.route_map import Binding, MapConfig, Route, SourceConfig, show_path
+from gungye_wiki.ports.route_map import ProgramRead
 from scripts import add_source, build, fetch, init, map as draw, query
 from scripts._wiring import load_kb_context
 from tests.test_ddl_kb import commit, git
@@ -180,12 +180,12 @@ class CallTest(unittest.TestCase):
             self.assertEqual(sorted(p.name for p in Path(folder).rglob("*.go")), ["b.go"])
 
     def test_it_is_off_without_the_program_and_by_the_setting(self) -> None:
-        with mock.patch.object(noir, "on_path", return_value=None), mock.patch.dict(os.environ, KAG_NOIR=""):
+        with mock.patch.object(noir, "on_path", return_value=None), mock.patch.dict(os.environ, GUNGYE_WIKI_NOIR=""):
             self.assertIsNone(find_noir())
-        with mock.patch.object(noir, "on_path", return_value="/full/noir"), mock.patch.dict(os.environ, KAG_NOIR="off"):
+        with mock.patch.object(noir, "on_path", return_value="/full/noir"), mock.patch.dict(os.environ, GUNGYE_WIKI_NOIR="off"):
             self.assertIsNone(find_noir())
         for said, there in (("1.6.0\n", True), ("nargo version = 1.0\n", False), ("", False)):
-            with self.subTest(said), mock.patch.object(noir, "on_path", return_value="/full/noir"), mock.patch.dict(os.environ, KAG_NOIR=""), \
+            with self.subTest(said), mock.patch.object(noir, "on_path", return_value="/full/noir"), mock.patch.dict(os.environ, GUNGYE_WIKI_NOIR=""), \
                     mock.patch.object(noir.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, said, "")):
                 self.assertEqual(find_noir() is not None, there)
 
@@ -267,7 +267,7 @@ class ShownTest(unittest.TestCase):
 class StoredTest(unittest.TestCase):
     def setUp(self) -> None:
         self.top = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
-        self.enterContext(mock.patch.dict(os.environ, KAG_CONFIG_DIR=str(self.top / "c"), KAG_CACHE_DIR=str(self.top / "k")))
+        self.enterContext(mock.patch.dict(os.environ, GUNGYE_WIKI_CONFIG_DIR=str(self.top / "c"), GUNGYE_WIKI_CACHE_DIR=str(self.top / "k")))
         self.kb, api = self.top / "kb", self.top / "api"
         shutil.copytree(ROOT / "packs/code-repo", self.top / "pack")
         self.run_it(init, "--pack", str(self.top / "pack"))
@@ -340,7 +340,7 @@ class StoredTest(unittest.TestCase):
 @unittest.skipUnless(on_path("noir"), "OWASP Noir is not installed")
 class RealTest(unittest.TestCase):
     def test_the_program_itself(self) -> None:
-        with mock.patch.dict(os.environ, KAG_NOIR=""):
+        with mock.patch.dict(os.environ, GUNGYE_WIKI_NOIR=""):
             program = find_noir()
         assert program is not None
         found = program.read("api", FILES)

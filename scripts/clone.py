@@ -1,7 +1,7 @@
-"""CLI: anc clone <address> [--name NAME]    a team wiki into ~/anchorwiki/<name>, and onto your list
+"""CLI: gye clone <address> [--name NAME]    a team wiki into ~/gungye-wiki/<name>, and onto your list
 
 The wiki is the kb/ folder of the repository, or its top. Cloning accepts nothing for you: where the wiki asks to read
-something that needs your word, `anc trust` asks you as always."""
+something that needs your word, `gye trust` asks you as always."""
 
 from __future__ import annotations
 
@@ -17,10 +17,10 @@ from scripts._python import stop_if_too_old  # noqa: E402
 
 stop_if_too_old("clone", packages=True)  # before an import that such a Python cannot do
 
-from kagkit.adapters.vcs.git_env import run_git  # noqa: E402
-from kagkit.adapters.vcs.trust import shown  # noqa: E402
-from kagkit.adapters.which_kb import kb_of_folder  # noqa: E402
-from kagkit.domain.peers import problem_with  # noqa: E402
+from gungye_wiki.adapters.vcs.git_env import run_git  # noqa: E402
+from gungye_wiki.adapters.vcs.trust import shown  # noqa: E402
+from gungye_wiki.adapters.which_kb import kb_of_folder  # noqa: E402
+from gungye_wiki.domain.peers import problem_with  # noqa: E402
 from scripts import peers  # noqa: E402
 from scripts._output import plain_output  # noqa: E402
 
@@ -34,11 +34,11 @@ def _name_of(address: str) -> str:
 def _cloned(address: str, name: str) -> Path:
     if problem := problem_with("name", name):
         raise ValueError(f"{problem}; give one with --name")
-    home = Path.home() / "anchorwiki"
+    home = Path.home() / "gungye-wiki"
     target = home / name
     if target.exists() or target.is_symlink():
         raise ValueError(f"{target} is there already; give another --name")
-    if Path(address).is_dir():  # git is started in ~/anchorwiki, where a relative folder would be another one
+    if Path(address).is_dir():  # git is started in ~/gungye-wiki, where a relative folder would be another one
         address = str(Path(address).resolve())
     home.mkdir(exist_ok=True)
     done = run_git(home, ["clone", "--quiet", address, str(target)])
@@ -51,7 +51,7 @@ def _cloned(address: str, name: str) -> Path:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("address", help="the address of the git repository of the wiki")
-    parser.add_argument("--name", help="the folder in ~/anchorwiki; else the last part of the address")
+    parser.add_argument("--name", help="the folder in ~/gungye-wiki; else the last part of the address")
     args = parser.parse_args(argv)
     with plain_output():
         try:

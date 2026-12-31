@@ -14,8 +14,8 @@ for folder in (ROOT, ROOT / "tests"):
         sys.path.insert(0, str(folder))
 
 import tests  # noqa: E402,F401
-from kagkit.adapters.store.sqlite_store import faults_of  # noqa: E402
-from kagkit.application.gateway import record_row  # noqa: E402
+from gungye_wiki.adapters.store.sqlite_store import faults_of  # noqa: E402
+from gungye_wiki.application.gateway import record_row  # noqa: E402
 from scripts._wiring import load_kb_context  # noqa: E402
 from test_fresh_read import GitKBCase, commit_push, git  # noqa: E402
 

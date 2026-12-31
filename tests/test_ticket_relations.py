@@ -10,7 +10,7 @@ import urllib.parse
 from pathlib import Path
 
 import tests  # noqa: F401 - settings of its own
-from kagkit.adapters.connectors.jira import JiraConnector
+from gungye_wiki.adapters.connectors.jira import JiraConnector
 from scripts import add_source, answer, build, extract, fetch, ingest, init, query
 from scripts._wiring import load_kb_context
 from tests.test_map_kb import run as run_script

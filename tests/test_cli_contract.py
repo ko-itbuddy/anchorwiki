@@ -6,11 +6,11 @@ import sys
 import unittest
 from unittest import mock
 
-from kagkit.adapters.cli_prompt import answer_line
-from kagkit.domain.answer_schema import AnswerPacket, CitedFact, EvidencePin
-from kagkit.domain.answer_set import render_topic, topic_bundle
-from kagkit.domain.cli_contract import CommandIO, option_present
-from scripts import anc
+from gungye_wiki.adapters.cli_prompt import answer_line
+from gungye_wiki.domain.answer_schema import AnswerPacket, CitedFact, EvidencePin
+from gungye_wiki.domain.answer_set import render_topic, topic_bundle
+from gungye_wiki.domain.cli_contract import CommandIO, option_present
+from scripts import gye
 from tests.test_fresh_read import GitKBCase
 
 
@@ -53,8 +53,8 @@ class CLIContractTest(unittest.TestCase):
 
     def test_version_does_not_load_command_adapters(self) -> None:
         output = io.StringIO()
-        with mock.patch.object(sys, "stdout", output), mock.patch.object(anc, "_run_here") as run:
-            self.assertEqual(anc.main(["--version"]), 0)
+        with mock.patch.object(sys, "stdout", output), mock.patch.object(gye, "_run_here") as run:
+            self.assertEqual(gye.main(["--version"]), 0)
         run.assert_not_called()
         self.assertTrue(output.getvalue().strip())
 

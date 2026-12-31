@@ -7,11 +7,11 @@ import unittest
 from itertools import count
 from unittest import mock
 
-from kagkit.adapters.vcs.trust import lesson_fact, remember, take_back_one
-from kagkit.application.review_uc import add_review_verdict, promote_row
-from kagkit.domain import lesson_doubles
-from kagkit.domain.lesson_doubles import Double, Doubles, doubles, only_in_the_line, twins
-from kagkit.domain.lesson_files import Lesson, lesson_id, read_lessons
+from gungye_wiki.adapters.vcs.trust import lesson_fact, remember, take_back_one
+from gungye_wiki.application.review_uc import add_review_verdict, promote_row
+from gungye_wiki.domain import lesson_doubles
+from gungye_wiki.domain.lesson_doubles import Double, Doubles, doubles, only_in_the_line, twins
+from gungye_wiki.domain.lesson_files import Lesson, lesson_id, read_lessons
 from scripts import _log_doubles, check, delete, log, restore
 from scripts._wiring import load_kb_context
 from tests.test_log_files import FIRST, SECOND, FilesCase

@@ -12,10 +12,10 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402, F401 - settings of its own
-from kagkit.adapters.store.sqlite_store import faults_of  # noqa: E402
-from kagkit.application.review_uc import add_review_verdict  # noqa: E402
-from kagkit.domain.definition_text import MOST_ALIKE  # noqa: E402
-from kagkit.domain.refuted import refuted_rows  # noqa: E402
+from gungye_wiki.adapters.store.sqlite_store import faults_of  # noqa: E402
+from gungye_wiki.application.review_uc import add_review_verdict  # noqa: E402
+from gungye_wiki.domain.definition_text import MOST_ALIKE  # noqa: E402
+from gungye_wiki.domain.refuted import refuted_rows  # noqa: E402
 from tests.test_map_write import CLOCK, LOAD_ANY, LOAD_ORDER, PACK, WEB, WEB_FN, MapCase, commit  # noqa: E402
 
 FILE = ("web", "src/orders.ts")

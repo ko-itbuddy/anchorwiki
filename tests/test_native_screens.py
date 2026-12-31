@@ -14,13 +14,13 @@ for place in (str(ROOT), str(ROOT / "tests")):
 
 import tests  # noqa: E402, F401 - settings of its own
 
-from kagkit.adapters.call_graph.sites import HANDED_OVER, parse_code  # noqa: E402
-from kagkit.adapters.route_map.native_screens import NativeScreenReader  # noqa: E402
-from kagkit.adapters.route_map.source_tree import LocalSourceTree  # noqa: E402
-from kagkit.adapters.route_map.ts_calls import TsCallReader  # noqa: E402
-from kagkit.application.map_kb_uc import MapPlan, Translated, translate  # noqa: E402
-from kagkit.application.map_uc import RouteMap, build_route_map  # noqa: E402
-from kagkit.domain.route_map import MapConfig, join, show_path  # noqa: E402
+from gungye_wiki.adapters.call_graph.sites import HANDED_OVER, parse_code  # noqa: E402
+from gungye_wiki.adapters.route_map.native_screens import NativeScreenReader  # noqa: E402
+from gungye_wiki.adapters.route_map.source_tree import LocalSourceTree  # noqa: E402
+from gungye_wiki.adapters.route_map.ts_calls import TsCallReader  # noqa: E402
+from gungye_wiki.application.map_kb_uc import MapPlan, Translated, translate  # noqa: E402
+from gungye_wiki.application.map_uc import RouteMap, build_route_map  # noqa: E402
+from gungye_wiki.domain.route_map import MapConfig, join, show_path  # noqa: E402
 from scripts.map import make_callers, make_readers  # noqa: E402
 from test_route_map import NEEDS_PARSERS  # noqa: E402
 
@@ -116,7 +116,7 @@ class TestNavigators(ScreenCase):
         self.assertEqual(self.shown({"src/App.test.tsx": app('<Stack.Screen name="A" component={Orders} />')["src/App.tsx"]}), (set(), []))
 
     def test_screens_and_addresses_of_a_server_are_kept_apart(self) -> None:
-        from kagkit.domain.route_map import SCREEN, Binding, Call, Route
+        from gungye_wiki.domain.route_map import SCREEN, Binding, Call, Route
         routes = [Route("app", "a.tsx", 1, SCREEN, ("orders",), "A")]
         config = MapConfig({"/": Binding("app")})
         links, gaps, _ = join([Call("app", "a.tsx", 2, "GET", ("orders",)), Call("app", "a.tsx", 3, SCREEN, ("orders",))], routes, config)

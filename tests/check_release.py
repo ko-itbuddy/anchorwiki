@@ -8,7 +8,7 @@ same and makes the tag on this computer only when nothing is missing; it pushes 
 looked up counts as missing. `push` brings merged work to release/X.Y.Z on GitHub, only forward, and only after it has looked at
 who wrote the new commits, at private words in them and at the security look: a pushed commit cannot be taken back. An author or
 committer needs an address that GitHub gives out (`...@users.noreply.github.com`); --author names another one that may be seen by all.
-For the maintainers of AnchorWiki; the whole order is in docs/releasing.md. It lies beside
+For the maintainers of Gungye Wiki; the whole order is in docs/releasing.md. It lies beside
 verify.py and not in scripts/, because it is no part of the program and starts git as it is on this computer.
 
 DIR lies outside the repository and holds a folder for each commit, named by its full id:
@@ -44,11 +44,11 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from kagkit.adapters.projection.plugin_proj import REPO_URL  # noqa: E402
+from gungye_wiki.adapters.projection.plugin_proj import REPO_URL  # noqa: E402
 from perf_areas import bench_names_for_areas, perf_labels_from_github  # noqa: E402
 from scripts.release_notes import MAX_CHARS  # noqa: E402
 
-RUNS = "ANCHORWIKI_SCRIPT_RUNS"  # see docs/maintainers/scripts.md
+RUNS = "GUNGYE_WIKI_SCRIPT_RUNS"  # see docs/maintainers/scripts.md
 SYSTEMS = {"Darwin": "macos", "Linux": "linux", "Windows": "windows"}
 ON_EVERY_SYSTEM = {"0.8.0"}  # and every version from 1.0.0 on
 APPLE_GIT = "apple-git"
@@ -165,7 +165,7 @@ def _windows(commit: str, records: Path) -> Iterator[str]:
 
 
 def _git(version: str, commit: str) -> Iterator[str]:
-    code, out = _run(["git", "show", f"{commit}:kagkit/__init__.py"])
+    code, out = _run(["git", "show", f"{commit}:gungye_wiki/__init__.py"])
     said = re.search(r'^__version__ = "([^"]*)"', out, re.M) if code == 0 else None
     if not said or said[1] != version:
         yield f"the version {version} in the program: this commit calls itself {said[1] if said else 'nothing that can be read'}"
@@ -405,12 +405,12 @@ def apple_git(commit: str, records: Path) -> int:
         raise CannotStart("Apple's git is on a Mac only")
     file = record_file(records, commit, APPLE_GIT)
     file.unlink(missing_ok=True)  # what counts is the last run
-    with tempfile.TemporaryDirectory(prefix="anchorwiki-apple-git-") as made:
+    with tempfile.TemporaryDirectory(prefix="gungye-wiki-apple-git-") as made:
         place = Path(made).resolve()
-        clone = place / "anchorwiki"
-        # The settings of git stay those of this computer: they are what is tried. Those of AnchorWiki are new, as on a first day.
+        clone = place / "gungye-wiki"
+        # The settings of git stay those of this computer: they are what is tried. Those of Gungye Wiki are new, as on a first day.
         env = {k: v for k, v in os.environ.items() if not k.startswith(("GIT_", "KAG_")) and k not in ("VIRTUAL_ENV", "CLAUDE_PROJECT_DIR")}
-        env |= {"PATH": f"/usr/bin{os.pathsep}{env.get('PATH', '')}", "KAG_CONFIG_DIR": str(place / "settings"), "KAG_CACHE_DIR": str(place / "cache"), "PYTHONUTF8": "1", RUNS: "1"}
+        env |= {"PATH": f"/usr/bin{os.pathsep}{env.get('PATH', '')}", "GUNGYE_WIKI_CONFIG_DIR": str(place / "settings"), "GUNGYE_WIKI_CACHE_DIR": str(place / "cache"), "PYTHONUTF8": "1", RUNS: "1"}
         code, git = _run(["git", "--version"], place, env)
         if code or "Apple Git" not in git:
             raise CannotStart(f"/usr/bin/git is not Apple's: {git.strip()}")
@@ -433,7 +433,7 @@ def apple_git(commit: str, records: Path) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Say what is missing before a commit of AnchorWiki may get its version tag.")
+    parser = argparse.ArgumentParser(description="Say what is missing before a commit of Gungye Wiki may get its version tag.")
     verbs = parser.add_subparsers(dest="verb", required=True)
     for verb, about in (("apple-git", "do the steps with the git that comes with macOS, and record it"),
                         ("ready", "name all that is missing; changes nothing"), ("tag", "make the tag here when nothing is missing; pushes nothing"),
@@ -477,7 +477,7 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     print(f"ok nothing is missing for {commit} as {args.version}")
     if args.verb == "tag":
-        code, out = _run(["git", "tag", "-a", f"v{args.version}", commit, "-m", f"AnchorWiki {args.version}"])
+        code, out = _run(["git", "tag", "-a", f"v{args.version}", commit, "-m", f"Gungye Wiki {args.version}"])
         if code:
             print(f"FAIL git tag: {out.strip()}", file=sys.stderr)
             return 1

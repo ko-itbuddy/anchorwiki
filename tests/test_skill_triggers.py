@@ -16,9 +16,9 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402, F401 - settings of its own
-from kagkit.adapters.projection._frontmatter import parse_frontmatter  # noqa: E402
-from kagkit.adapters.projection._hook_command import hint_command  # noqa: E402
-from kagkit.application.skill_budget_uc import PROFILES  # noqa: E402
+from gungye_wiki.adapters.projection._frontmatter import parse_frontmatter  # noqa: E402
+from gungye_wiki.adapters.projection._hook_command import hint_command  # noqa: E402
+from gungye_wiki.application.skill_budget_uc import PROFILES  # noqa: E402
 
 HOOK = ROOT / "agent-src" / "hooks" / "skill_hint.py"
 SENTENCES = ROOT / "tests" / "fixtures" / "trigger_sentences.tsv"
@@ -120,7 +120,7 @@ class TestSkillTriggers(unittest.TestCase):
         import os
         with tempfile.TemporaryDirectory() as tmp:
             raw = json.dumps({"lastUserInput": "아니 그게 아니라 테스트부터 돌려", "invocationNum": 0, "cwd": tmp}, ensure_ascii=False).encode("utf-8")
-            env = {**os.environ, "KAG_CONFIG_DIR": str(Path(tmp) / "no-such-config-dir")}
+            env = {**os.environ, "GUNGYE_WIKI_CONFIG_DIR": str(Path(tmp) / "no-such-config-dir")}
             done = subprocess.run([sys.executable, str(HOOK), "--agent", "agy", "--plugin"], input=raw, capture_output=True, cwd=tmp, env=env)
         self.assertEqual(done.returncode, 0)
         msg = json.loads(done.stdout.decode("utf-8"))["injectSteps"][0]["systemMessage"]["systemMessage"]

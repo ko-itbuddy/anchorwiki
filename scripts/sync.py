@@ -21,22 +21,22 @@ from scripts._python import stop_if_too_old  # noqa: E402
 
 stop_if_too_old("sync", packages=True)  # before an import that such a Python cannot do
 
-from kagkit.adapters.fs import LocalFS, is_closed  # noqa: E402
-from kagkit.adapters.system.on_path import on_path  # noqa: E402
-from kagkit.adapters.vcs.questions import open_questions, refusal  # noqa: E402
-from kagkit.adapters.vcs.trust import Question  # noqa: E402
-from kagkit.application.config_uc import explain_kag_config, load_effective_kag_config  # noqa: E402
-from kagkit.application.sources import source_place  # noqa: E402
-from kagkit.application.unstored_docs_uc import safe_label, unstored_docs  # noqa: E402
-from kagkit.application.sync_uc import plan_sync_kb, sync_kb  # noqa: E402
-from kagkit.domain.redaction import holds_value  # noqa: E402
-from kagkit.domain import shell_words  # noqa: E402
-from kagkit.domain.lesson_files import LESSONS  # noqa: E402
-from kagkit.domain.model import SourceUnreachableError  # noqa: E402
-from kagkit.domain.not_seen import FOLDER_CLOSED  # noqa: E402
-from kagkit.domain.shell_words import quoted  # noqa: E402
-from kagkit.domain.source_state import is_read  # noqa: E402
-from kagkit.domain.told import one_line  # noqa: E402
+from gungye_wiki.adapters.fs import LocalFS, is_closed  # noqa: E402
+from gungye_wiki.adapters.system.on_path import on_path  # noqa: E402
+from gungye_wiki.adapters.vcs.questions import open_questions, refusal  # noqa: E402
+from gungye_wiki.adapters.vcs.trust import Question  # noqa: E402
+from gungye_wiki.application.config_uc import explain_kag_config, load_effective_kag_config  # noqa: E402
+from gungye_wiki.application.sources import source_place  # noqa: E402
+from gungye_wiki.application.unstored_docs_uc import safe_label, unstored_docs  # noqa: E402
+from gungye_wiki.application.sync_uc import plan_sync_kb, sync_kb  # noqa: E402
+from gungye_wiki.domain.redaction import holds_value  # noqa: E402
+from gungye_wiki.domain import shell_words  # noqa: E402
+from gungye_wiki.domain.lesson_files import LESSONS  # noqa: E402
+from gungye_wiki.domain.model import SourceUnreachableError  # noqa: E402
+from gungye_wiki.domain.not_seen import FOLDER_CLOSED  # noqa: E402
+from gungye_wiki.domain.shell_words import quoted  # noqa: E402
+from gungye_wiki.domain.source_state import is_read  # noqa: E402
+from gungye_wiki.domain.told import one_line  # noqa: E402
 from scripts._copies import tell_cleared  # noqa: E402
 from scripts._wiring import (  # noqa: E402
     KBContext,
@@ -206,7 +206,7 @@ def _schedules(minutes: int, root: str, kb: str) -> dict[str, str]:
     uv, sec = on_path(os.environ.get("UV") or "uv") or on_path("uv") or "uv", minutes * 60
     if not _can_be_copied(uv):
         uv = "uv"
-    label = f"anchorwiki.sync.{hashlib.sha256(kb.encode()).hexdigest()[:8]}"
+    label = f"gungye-wiki.sync.{hashlib.sha256(kb.encode()).hexdigest()[:8]}"
     herdr = {"herdr_core": f"hc run --bg --name kag-sync --cwd {quoted(root)} uv run scripts/sync.py watch --kb {quoted(kb)} --interval {sec}"}
     if shell_words.on_windows:
         return {**herdr, **_windows_schedules(minutes, root, kb, uv, label)}

@@ -50,8 +50,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / "tests")]
 
-from kagkit.adapters.cache._paths import default_cache_dir  # noqa: E402
-from kagkit.adapters.projection.plugin_proj import REPO_URL  # noqa: E402
+from gungye_wiki.adapters.cache._paths import default_cache_dir  # noqa: E402
+from gungye_wiki.adapters.projection.plugin_proj import REPO_URL  # noqa: E402
 from check_release import SYSTEMS, private_words, record_file, write_record  # noqa: E402
 from check_release import CannotStart as CannotRun  # noqa: E402
 from perf_areas import load_test_files_for_areas, normalize_perf_areas  # noqa: E402
@@ -61,9 +61,9 @@ SECONDS = "test-seconds.json"  # what each file took on Windows; for a file that
 BYTES_PER_SECOND = 373  # over all files of the run that the list comes from
 SPLIT_OVER = 40.0  # seconds in test-seconds.json; a longer file becomes parts of about this length
 TELL_AFTER = 300  # seconds; a job that still runs is named again and again, and a person decides whether to end it
-MARKER = "anchorwiki-verify.json"  # in the folder of a run: which folder, and the process it belongs to
+MARKER = "gungye-wiki-verify.json"  # in the folder of a run: which folder, and the process it belongs to
 KEPT = 200_000  # bytes of a failed log, from its end
-RUNS = "ANCHORWIKI_SCRIPT_RUNS"  # set for all that a script of ours starts, see docs/maintainers/scripts.md
+RUNS = "GUNGYE_WIKI_SCRIPT_RUNS"  # set for all that a script of ours starts, see docs/maintainers/scripts.md
 ENDINGS = [getattr(signal, name) for name in ("SIGTERM", "SIGHUP") if hasattr(signal, name)]  # Windows has no SIGHUP
 CHOSEN_JOBS = 3  # chosen tests run while others work on the same computer
 
@@ -90,7 +90,7 @@ def weights(tests: Path, files: list[str]) -> dict[str, float]:
 
 
 def new_folder() -> Path:
-    folder = Path(tempfile.mkdtemp(prefix="anchorwiki-verify-")).resolve()
+    folder = Path(tempfile.mkdtemp(prefix="gungye-wiki-verify-")).resolve()
     (folder / MARKER).write_text(json.dumps({"folder": str(folder), "process": os.getpid()}), encoding="utf-8")
     return folder
 
@@ -258,7 +258,7 @@ def tests_in(log: Path) -> int:
 
 
 def _dependencies_changed(changed: list[str], commit: str, head: str = "HEAD") -> bool:
-    """True unless pyproject.toml and uv.lock only changed AnchorWiki's own version."""
+    """True unless pyproject.toml and uv.lock only changed Gungye Wiki's own version."""
     import ready_for_pr
 
     touched = {"pyproject.toml", "uv.lock"} & set(changed)
@@ -278,7 +278,7 @@ def _dependencies_changed(changed: list[str], commit: str, head: str = "HEAD") -
             new = tomllib.loads(ready_for_pr.git("show", f"{head}:uv.lock"))
             for data in (old, new):
                 for pkg in data.get("package", []):
-                    if isinstance(pkg, dict) and pkg.get("name") == "anchorwiki":
+                    if isinstance(pkg, dict) and pkg.get("name") == "gungye-wiki":
                         pkg.pop("version", None)
             if old != new:
                 return True
@@ -323,7 +323,7 @@ def perf_files(folder: Path, areas: list[str] | None) -> set[str]:
 
 
 def job_env(env: dict[str, str], file: str, selected: set[str]) -> dict[str, str]:
-    return env | {"ANCHORWIKI_LOAD_TESTS": "1"} if file in selected else env
+    return env | {"GUNGYE_WIKI_LOAD_TESTS": "1"} if file in selected else env
 
 
 def run_part(part: str, jobs: int, logs: Path, since: str = "", *, load: bool = False, direct_only: bool = False, perf_areas: list[str] | None = None) -> int:
@@ -332,11 +332,11 @@ def run_part(part: str, jobs: int, logs: Path, since: str = "", *, load: bool = 
     index, total = (int(numbers[1]), int(numbers[2])) if numbers else (0, 0)
     if not 1 <= index <= total:
         raise CannotRun(f"{part!r} is no part; write 2/8 for the second of eight")
-    start, env, processes = time.monotonic(), os.environ | {RUNS: "1"} | ({"ANCHORWIKI_LOAD_TESTS": "1"} if load else {}), Processes()
+    start, env, processes = time.monotonic(), os.environ | {RUNS: "1"} | ({"GUNGYE_WIKI_LOAD_TESTS": "1"} if load else {}), Processes()
     files = files_since(since, direct_only=direct_only) if since else sorted(p.name for p in (ROOT / "tests").glob("test_*.py"))
     perf_load_files = perf_files(ROOT / "tests", perf_areas)
     if perf_areas and not load:
-        env.pop("ANCHORWIKI_LOAD_TESTS", None)
+        env.pop("GUNGYE_WIKI_LOAD_TESTS", None)
         files = sorted(set(files) | perf_load_files)
     names = json.loads(_ask([sys.executable, "-c", _LIST, *files], ROOT, env).splitlines()[-1])
     parts = deal(plan(names, weights(ROOT / "tests", files), split=total > 1), total)
@@ -378,9 +378,9 @@ def run_part(part: str, jobs: int, logs: Path, since: str = "", *, load: bool = 
 
 def run_checkout(commit: str, jobs: int, work: Path, record: Path, *, base: str = "origin/next", all_tests: bool = False, load: bool = False, perf_areas: list[str] | None = None) -> int:
     """Selected tests (or every test with --all/--load) and every check in this checkout as it is."""
-    env = os.environ | {RUNS: "1", "KAG_CACHE_DIR": str(work / "cache"), "KAG_CONFIG_DIR": str(work / "settings")} | ({"ANCHORWIKI_LOAD_TESTS": "1"} if load else {})
+    env = os.environ | {RUNS: "1", "GUNGYE_WIKI_CACHE_DIR": str(work / "cache"), "GUNGYE_WIKI_CONFIG_DIR": str(work / "settings")} | ({"GUNGYE_WIKI_LOAD_TESTS": "1"} if load else {})
     if perf_areas and not load:
-        env.pop("ANCHORWIKI_LOAD_TESTS", None)
+        env.pop("GUNGYE_WIKI_LOAD_TESTS", None)
     sha = _ask(["git", "rev-parse", "--verify", f"{commit}^{{commit}}"], ROOT, env).strip()
     if _ask(["git", "rev-parse", "HEAD"], ROOT, env).strip() != sha or _ask(["git", "status", "--porcelain"], ROOT, env).strip():
         raise CannotRun(f"this folder is not {sha} without a change; check that commit out in a folder of its own")
@@ -524,7 +524,7 @@ def _environment(work: Path, load: bool, chosen: bool, all_tests: bool, perf_are
     logs.mkdir()
     temporary.mkdir()
     settings.write_text("[user]\n\tuseConfigOnly = true\n", encoding="utf-8")
-    env = {k: v for k, v in os.environ.items() if not k.startswith(("GIT_", "KAG_")) and k not in ("CLAUDE_PROJECT_DIR", "VIRTUAL_ENV")}
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("GIT_", "GUNGYE_WIKI_", "ANCHORWIKI_", "KAG_")) and k not in ("CLAUDE_PROJECT_DIR", "VIRTUAL_ENV")}
     env |= {"GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": str(settings), "UV_PYTHON": "3.11"}
     if os.name != "nt":  # there the tests meet the code page that users have
         env["PYTHONUTF8"] = "1"
@@ -532,15 +532,15 @@ def _environment(work: Path, load: bool, chosen: bool, all_tests: bool, perf_are
     env |= git_itself(work / "git-itself", env)
     # Each test process makes settings and a cache of its own (tests/__init__.py). What stands in these two
     # at the end was written by a test that did not, and without them it would be the user's.
-    nobodys = {"KAG_CACHE_DIR": str(work / "nobodys-cache"), "KAG_CONFIG_DIR": str(work / "nobodys-settings")}
+    nobodys = {"GUNGYE_WIKI_CACHE_DIR": str(work / "nobodys-cache"), "GUNGYE_WIKI_CONFIG_DIR": str(work / "nobodys-settings")}
     env |= {**nobodys, RUNS: "1"}
     if perf_areas:
-        env.pop("ANCHORWIKI_LOAD_TESTS", None)
+        env.pop("GUNGYE_WIKI_LOAD_TESTS", None)
     if load:
-        env["ANCHORWIKI_LOAD_TESTS"] = "1"
+        env["GUNGYE_WIKI_LOAD_TESTS"] = "1"
     if not chosen and (all_tests or load):  # full/load runs start every command of a test as a process of its own (tests/in_program.py)
         env["KAG_TESTS_OWN_PROCESS"] = "1"
-    env_of_checks = env | {"KAG_CACHE_DIR": str(work / "cache"), "KAG_CONFIG_DIR": str(work / "settings")}
+    env_of_checks = env | {"GUNGYE_WIKI_CACHE_DIR": str(work / "cache"), "GUNGYE_WIKI_CONFIG_DIR": str(work / "settings")}
     return logs, env, env_of_checks, nobodys
 
 
@@ -719,7 +719,7 @@ def main(argv: list[str] | None = None) -> int:
         try:
             if args.read_times:
                 return read_times(args.read_times, ROOT / "tests" / SECONDS)
-            with tempfile.TemporaryDirectory(prefix="anchorwiki-part-", ignore_cleanup_errors=True) as logs:
+            with tempfile.TemporaryDirectory(prefix="gungye-wiki-part-", ignore_cleanup_errors=True) as logs:
                 return run_part(args.part, max(1, args.jobs or (os.cpu_count() or 2) - 1), Path(logs), args.since or "", load=args.load, perf_areas=perf_areas)
         except CannotRun as why:
             print(f"FAILED could not run: {why}", file=sys.stderr)
@@ -729,7 +729,7 @@ def main(argv: list[str] | None = None) -> int:
             print("on Windows a whole run needs COMMIT and --record DIR; --files runs chosen tests, --part a part as in ci.yml", file=sys.stderr)
             return 2
         try:
-            with tempfile.TemporaryDirectory(prefix="anchorwiki-whole-", ignore_cleanup_errors=True) as folder:
+            with tempfile.TemporaryDirectory(prefix="gungye-wiki-whole-", ignore_cleanup_errors=True) as folder:
                 return run_checkout(args.commit, max(1, args.jobs or default_jobs()), Path(folder), args.record, base=args.base, all_tests=args.all_tests, load=args.load, perf_areas=perf_areas)
         except CannotRun as why:
             print(f"FAILED could not run: {why}", file=sys.stderr)

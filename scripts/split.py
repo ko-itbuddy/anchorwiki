@@ -37,32 +37,32 @@ from scripts._python import stop_if_too_old  # noqa: E402
 
 stop_if_too_old("split", packages=True)  # before an import that such a Python cannot do
 
-from kagkit.adapters.system.any_link import is_link  # noqa: E402
-from kagkit.adapters.cache.passing_folder import passing_folder  # noqa: E402
-from kagkit.adapters.clock import SystemClock  # noqa: E402
-from kagkit.adapters.fs import LocalFS  # noqa: E402
-from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
-from kagkit.adapters.peers import PeersOfThisMachine, read_identity, read_list, write_identity, write_list  # noqa: E402
-from kagkit.adapters.store.first import RowsFirst  # noqa: E402
-from kagkit.adapters.store.sqlite_store import faults_of  # noqa: E402
-from kagkit.adapters.system.open_files import rename_takes_empty_folder  # noqa: E402
-from kagkit.adapters.vcs.new_repository import Started, start_repository  # noqa: E402
-from kagkit.adapters.vcs.push_hook import shared_git_folder  # noqa: E402
-from kagkit.application.gateway import init_kb  # noqa: E402
-from kagkit.application.split_uc import (  # noqa: E402
+from gungye_wiki.adapters.system.any_link import is_link  # noqa: E402
+from gungye_wiki.adapters.cache.passing_folder import passing_folder  # noqa: E402
+from gungye_wiki.adapters.clock import SystemClock  # noqa: E402
+from gungye_wiki.adapters.fs import LocalFS  # noqa: E402
+from gungye_wiki.adapters.pack_toml import TomlPackLoader  # noqa: E402
+from gungye_wiki.adapters.peers import PeersOfThisMachine, read_identity, read_list, write_identity, write_list  # noqa: E402
+from gungye_wiki.adapters.store.first import RowsFirst  # noqa: E402
+from gungye_wiki.adapters.store.sqlite_store import faults_of  # noqa: E402
+from gungye_wiki.adapters.system.open_files import rename_takes_empty_folder  # noqa: E402
+from gungye_wiki.adapters.vcs.new_repository import Started, start_repository  # noqa: E402
+from gungye_wiki.adapters.vcs.push_hook import shared_git_folder  # noqa: E402
+from gungye_wiki.application.gateway import init_kb  # noqa: E402
+from gungye_wiki.application.split_uc import (  # noqa: E402
     FOLDER, Picked, as_in, chosen_from, of_the_place, picked_ids, problems_in, rows_into, without_the_newer,
 )
-from kagkit.application.view_uc import CheckedView, open_view, query_view, refresh_stamp  # noqa: E402
-from kagkit.domain.chosen_items import FILE, Chosen, numbered_anew, read, written  # noqa: E402
-from kagkit.domain.filters import FilterError, Page, Where  # noqa: E402
-from kagkit.domain.freshness import sync_mode_of  # noqa: E402
-from kagkit.domain.model import DEFAULT_FORMAT, DriftStatus, KBConfig, Rows  # noqa: E402
-from kagkit.domain.pack_schema import AMENDS, REPLACES, Pack  # noqa: E402
-from kagkit.domain.peers import PRIVATE, PUBLIC, VISIBILITIES, Identity, ListedKB, problem_with  # noqa: E402
-from kagkit.domain.redaction import mask_values  # noqa: E402
-from kagkit.domain.refuted import refuted_rows  # noqa: E402
-from kagkit.domain.shell_words import in_powershell, quoted  # noqa: E402
-from kagkit.domain.told import one_line  # noqa: E402
+from gungye_wiki.application.view_uc import CheckedView, open_view, query_view, refresh_stamp  # noqa: E402
+from gungye_wiki.domain.chosen_items import FILE, Chosen, numbered_anew, read, written  # noqa: E402
+from gungye_wiki.domain.filters import FilterError, Page, Where  # noqa: E402
+from gungye_wiki.domain.freshness import sync_mode_of  # noqa: E402
+from gungye_wiki.domain.model import DEFAULT_FORMAT, DriftStatus, KBConfig, Rows  # noqa: E402
+from gungye_wiki.domain.pack_schema import AMENDS, REPLACES, Pack  # noqa: E402
+from gungye_wiki.domain.peers import PRIVATE, PUBLIC, VISIBILITIES, Identity, ListedKB, problem_with  # noqa: E402
+from gungye_wiki.domain.redaction import mask_values  # noqa: E402
+from gungye_wiki.domain.refuted import refuted_rows  # noqa: E402
+from gungye_wiki.domain.shell_words import in_powershell, quoted  # noqa: E402
+from gungye_wiki.domain.told import one_line  # noqa: E402
 from scripts._filters import add_filter_options, where_of  # noqa: E402
 from scripts._wiring import (  # noqa: E402
     KBContext, add_kb_option, closes_snapshots, load_kb_context, make_codec, make_evidence_adapters, make_history, make_vcs_by_kind, make_view,
@@ -120,7 +120,7 @@ def main(argv: list[str] | None = None) -> int:
 def _packs(ctx: KBContext) -> tuple[str, ...]:
     """The packs of the wiki by name. One of its own may tell of what stays, and the new wiki could not find it."""
     if not all(place.is_relative_to(ROOT / "packs") for place in ctx.pack_paths):
-        raise ValueError("this wiki has a pack of its own, which a new wiki does not get: only wikis with the packs of AnchorWiki can be split")
+        raise ValueError("this wiki has a pack of its own, which a new wiki does not get: only wikis with the packs of Gungye Wiki can be split")
     return tuple(place.name for place in ctx.pack_paths)
 
 
@@ -297,7 +297,7 @@ def _listed_as(name: str) -> str:
 def _open_packs(names: Collection[str]) -> tuple[Pack, list[Path]]:
     places, ours = [ROOT / "packs" / name for name in names], {file.parent.name for file in (ROOT / "packs").glob("*/pack.toml")}
     if wrong := [name for name in names if name not in ours]:
-        raise ValueError(f"the file names the pack {wrong[0]!r}, which AnchorWiki does not have")
+        raise ValueError(f"the file names the pack {wrong[0]!r}, which Gungye Wiki does not have")
     return open_packs(TomlPackLoader(), places), places
 
 

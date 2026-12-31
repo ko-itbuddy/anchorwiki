@@ -10,7 +10,7 @@ import unittest
 from pathlib import Path
 
 import tests  # noqa: F401 - settings of its own
-from kagkit.domain.names import is_written_in
+from gungye_wiki.domain.names import is_written_in
 from scripts import answer
 from tests.test_peers import run
 
@@ -66,7 +66,7 @@ class NamesBeforeAParticleTest(unittest.TestCase):
     def test_a_long_run_of_endings_ends(self) -> None:
         """In a process of its own, which can be ended from outside: a pattern that runs without end takes no signal in time."""
         code = """if True:
-            from kagkit.domain.names import is_written_in
+            from gungye_wiki.domain.names import is_written_in
             for ending in ("이다", "이라는"):
                 for times in (24, 5000):
                     for last in ("힣", ""):

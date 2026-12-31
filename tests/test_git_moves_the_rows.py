@@ -10,7 +10,7 @@ from pathlib import Path
 from unittest import mock
 
 import tests  # noqa: F401  (settings of the test run)
-from kagkit.adapters.store.import_files import FileImport
+from gungye_wiki.adapters.store.import_files import FileImport
 from tests.living_codec import LivingCodec
 from tests.test_map_kb import run
 from scripts import init

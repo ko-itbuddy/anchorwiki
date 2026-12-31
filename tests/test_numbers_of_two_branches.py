@@ -5,9 +5,9 @@ from __future__ import annotations
 import time
 import unittest
 
-from kagkit.domain import tsid
-from kagkit.domain.model import DumpFormatError, Rows
-from kagkit.domain.row_uids import first_key
+from gungye_wiki.domain import tsid
+from gungye_wiki.domain.model import DumpFormatError, Rows
+from gungye_wiki.domain.row_uids import first_key
 from scripts import build, check, delete, migrate, restore
 from scripts._wiring import load_kb_context
 from tests import test_rows_of_two_branches as base

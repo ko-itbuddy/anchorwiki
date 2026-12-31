@@ -132,7 +132,7 @@ class TestCheckRelease(unittest.TestCase):
         self.assertFalse([one for one in self.ran if one[:2] == ["git", "tag"]])
         code, out = self.call("tag")
         self.assertEqual(code, 0, out)
-        self.assertIn(["git", "tag", "-a", "v1.2.0", COMMIT, "-m", "AnchorWiki 1.2.0"], self.ran)
+        self.assertIn(["git", "tag", "-a", "v1.2.0", COMMIT, "-m", "Gungye Wiki 1.2.0"], self.ran)
         self.assertFalse([one for one in self.ran if one[:2] == ["git", "push"]])
 
     def test_each_record_is_needed_and_counts_for_its_own_commit_and_system_only(self) -> None:

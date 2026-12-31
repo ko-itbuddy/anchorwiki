@@ -1,11 +1,11 @@
 [project]
-name = "anchorwiki"
+name = "gungye-wiki"
 version = "0.9.5"
-description = "Cross-Git-Repo hexagonal AnchorWiki with static sync, Figma/Confluence connectors, Haiku/Ollama readers, and multi-agent plugins."
+description = "Cross-Git-Repo hexagonal Gungye Wiki with static sync, Figma/Confluence connectors, Haiku/Ollama readers, and multi-agent plugins."
 readme = "README.md"
 requires-python = ">=3.11"
 # markdown-it-py is read by every command that cuts Markdown, peewee by the models of the stored tables, pydantic by the checks of rows that come in,
-# pyyaml by the readers of YAML, imagesize by the store of design images, psutil by the watch over a language server; hooks and `anc --version` start without them.
+# pyyaml by the readers of YAML, imagesize by the store of design images, psutil by the watch over a language server; hooks and `gye --version` start without them.
 dependencies = [
     "imagesize==2.0.1",
     "markdown-it-py==4.4.0",
@@ -36,7 +36,7 @@ dev = ["mypy==2.5.0"]
 [tool.mypy]
 python_version = "3.11"
 platform = "linux"
-files = ["kagkit", "scripts"]
+files = ["gungye_wiki", "scripts"]
 enable_error_code = ["possibly-undefined"]
 
 # Packages that ship no types, named one by one.

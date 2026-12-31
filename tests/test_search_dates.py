@@ -20,17 +20,17 @@ for entry in (str(ROOT), str(ROOT / "tests")):
 import tests  # noqa: E402, F401 - settings of its own
 import test_leads  # noqa: E402
 from asking import decisions_in  # noqa: E402
-from kagkit.adapters.clock import FixedClock  # noqa: E402
-from kagkit.adapters.fs import LocalFS  # noqa: E402
-from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
-from kagkit.adapters.store.sqlite_store import SqliteStore  # noqa: E402
-from kagkit.application.gateway import init_kb  # noqa: E402
-from kagkit.application.removal_uc import delete_rows  # noqa: E402
-from kagkit.application.query_uc import QueryOutcome, execute_query  # noqa: E402
-from kagkit.domain.asked_dates import days_of  # noqa: E402
-from kagkit.domain.filters import FilterError, parse_condition, read_page, read_where  # noqa: E402
-from kagkit.domain.logical_form import PlanStep, QueryPlan  # noqa: E402
-from kagkit.domain.model import DEFAULT_FORMAT, Rows  # noqa: E402
+from gungye_wiki.adapters.clock import FixedClock  # noqa: E402
+from gungye_wiki.adapters.fs import LocalFS  # noqa: E402
+from gungye_wiki.adapters.pack_toml import TomlPackLoader  # noqa: E402
+from gungye_wiki.adapters.store.sqlite_store import SqliteStore  # noqa: E402
+from gungye_wiki.application.gateway import init_kb  # noqa: E402
+from gungye_wiki.application.removal_uc import delete_rows  # noqa: E402
+from gungye_wiki.application.query_uc import QueryOutcome, execute_query  # noqa: E402
+from gungye_wiki.domain.asked_dates import days_of  # noqa: E402
+from gungye_wiki.domain.filters import FilterError, parse_condition, read_page, read_where  # noqa: E402
+from gungye_wiki.domain.logical_form import PlanStep, QueryPlan  # noqa: E402
+from gungye_wiki.domain.model import DEFAULT_FORMAT, Rows  # noqa: E402
 from scripts import answer, build, query  # noqa: E402
 from scripts._filters import calendar_of  # noqa: E402
 from test_leads import small_kb  # noqa: E402
@@ -182,7 +182,7 @@ class DateCommandsTest(unittest.TestCase):
             rows.upsert("node", {**rows.get("node", ("fn.changed",)), "summary": summary})
             WikiCodec(clock=FixedClock(at)).write(str(self.kb / "dumps"), rows)
         self.enterContext(mock.patch("scripts._wiring.SystemClock", lambda: FixedClock(NOW)))
-        self.enterContext(mock.patch.dict("os.environ", KAG_CACHE_DIR=str(self.kb.parent / "cache")))
+        self.enterContext(mock.patch.dict("os.environ", GUNGYE_WIKI_CACHE_DIR=str(self.kb.parent / "cache")))
         self.assertEqual(self.run_command(build)[0], 0)
 
     def run_command(self, command, *args: str) -> tuple[int, str, str]:

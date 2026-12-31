@@ -17,9 +17,9 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402,F401 - settings of its own
-from kagkit.adapters.cache._paths import kept_name  # noqa: E402
-from kagkit.adapters.system import names_here  # noqa: E402
-from kagkit.domain.not_seen import NAME_NOT_HELD  # noqa: E402
+from gungye_wiki.adapters.cache._paths import kept_name  # noqa: E402
+from gungye_wiki.adapters.system import names_here  # noqa: E402
+from gungye_wiki.domain.not_seen import NAME_NOT_HELD  # noqa: E402
 from scripts import add_source, answer, check, record, update  # noqa: E402
 from tests.test_fresh_read import git  # noqa: E402
 from tests.test_map_kb import run  # noqa: E402

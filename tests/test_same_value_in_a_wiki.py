@@ -15,7 +15,7 @@ for folder in (ROOT, ROOT / "tests"):
         sys.path.insert(0, str(folder))
 
 import tests  # noqa: E402, F401 - settings of its own
-from kagkit.adapters.follow_list import write_follow  # noqa: E402
+from gungye_wiki.adapters.follow_list import write_follow  # noqa: E402
 from scripts import add_source, init, record  # noqa: E402
 from scripts import map as map_cli  # noqa: E402
 from test_map_kb import run  # noqa: E402

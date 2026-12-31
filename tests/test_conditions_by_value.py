@@ -14,14 +14,14 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402, F401 - settings of its own
-from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
-from kagkit.adapters.store.filtered import left  # noqa: E402
-from kagkit.adapters.store.opened import _SPELLING  # noqa: E402
-from kagkit.adapters.store.read_models import NODE  # noqa: E402
-from kagkit.adapters.store.sqlite_store import SqliteStore  # noqa: E402
-from kagkit.domain.filters import Page, Where, parse_condition  # noqa: E402
-from kagkit.domain.model import Rows, canonical_json  # noqa: E402
-from kagkit.domain.pack_schema import FieldSpec, NodeTypeSpec  # noqa: E402
+from gungye_wiki.adapters.pack_toml import TomlPackLoader  # noqa: E402
+from gungye_wiki.adapters.store.filtered import left  # noqa: E402
+from gungye_wiki.adapters.store.opened import _SPELLING  # noqa: E402
+from gungye_wiki.adapters.store.read_models import NODE  # noqa: E402
+from gungye_wiki.adapters.store.sqlite_store import SqliteStore  # noqa: E402
+from gungye_wiki.domain.filters import Page, Where, parse_condition  # noqa: E402
+from gungye_wiki.domain.model import Rows, canonical_json  # noqa: E402
+from gungye_wiki.domain.pack_schema import FieldSpec, NodeTypeSpec  # noqa: E402
 
 FIELDS = {name: FieldSpec(name, kind, required=False) for name, kind in {"stage": "text", "pages": "int", "due": "date", "paid": "bool"}.items()}
 BASE = TomlPackLoader().load(str(ROOT / "packs" / "policy-docs"))

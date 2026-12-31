@@ -9,7 +9,7 @@ import unittest
 from pathlib import Path
 
 import tests  # noqa: E402, F401 - settings of its own
-from kagkit import __version__
+from gungye_wiki import __version__
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -23,7 +23,7 @@ class VersionTest(unittest.TestCase):
         lock = tomllib.loads(_read("uv.lock"))["package"]
         found = {
             "pyproject.toml": tomllib.loads(_read("pyproject.toml"))["project"]["version"],
-            "uv.lock": next(p["version"] for p in lock if p["name"] == "anchorwiki"),
+            "uv.lock": next(p["version"] for p in lock if p["name"] == "gungye-wiki"),
             "CHANGELOG.md": re.search(r"^## (\d+\.\d+\.\d+)", _read("CHANGELOG.md"), re.M).group(1),
         }
         for rel in (

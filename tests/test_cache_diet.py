@@ -16,35 +16,35 @@ from contextlib import contextmanager, redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from kagkit.adapters.cache import view_cache
-from kagkit.adapters.cache.kept_copies import ASSETS, KeptCopies
-from kagkit.adapters.cache.lazy_cache import LazySourceCache
-from kagkit.adapters.cache.null_cache import NullCache
-from kagkit.adapters.cache.roblox_asset_cache import RobloxAssetCache
-from kagkit.adapters.cache.unity_asset_cache import UnityAssetCache
-from kagkit.adapters.cache.view_cache import FolderViewCache
-from kagkit.adapters.call_graph.roblox_assets import HEADER_LANGUAGE, XML_LANGUAGE
-from kagkit.adapters.clock import SystemClock
-from kagkit.adapters.codec import document_cache
-from kagkit.adapters.codec.document_cache import DocumentCache
-from kagkit.adapters.evidence.code_adapter import CodeEvidenceAdapter
-from kagkit.adapters.evidence.doc_adapter import DocEvidenceAdapter, DocLinesAdapter
-from kagkit.adapters.evidence.law_adapter import LawEvidenceAdapter
-from kagkit.adapters.evidence.paper_adapter import PaperEvidenceAdapter
-from kagkit.adapters.evidence.web_adapter import WebEvidenceAdapter
-from kagkit.adapters.fs import LocalFS
-from kagkit.adapters.pack_toml import TomlPackLoader
-from kagkit.adapters.route_map.commit_tree import CommitSourceTree
-from kagkit.adapters.route_map.source_tree import LocalSourceTree
-from kagkit.adapters.store.sqlite_store import SqliteStore
-from kagkit.adapters.system.file_lock import try_lock
-from kagkit.adapters.system.owner import files_have_owners
-from kagkit.adapters.vcs.git_vcs import GitVersionControl
-from kagkit.application.fetch_uc import STAMP_REL
-from kagkit.application.query_uc import execute_query
-from kagkit.domain.logical_form import PlanStep, QueryPlan
-from kagkit.domain.model import Locator, Source
-from kagkit.domain.pieces import Piece
+from gungye_wiki.adapters.cache import view_cache
+from gungye_wiki.adapters.cache.kept_copies import ASSETS, KeptCopies
+from gungye_wiki.adapters.cache.lazy_cache import LazySourceCache
+from gungye_wiki.adapters.cache.null_cache import NullCache
+from gungye_wiki.adapters.cache.roblox_asset_cache import RobloxAssetCache
+from gungye_wiki.adapters.cache.unity_asset_cache import UnityAssetCache
+from gungye_wiki.adapters.cache.view_cache import FolderViewCache
+from gungye_wiki.adapters.call_graph.roblox_assets import HEADER_LANGUAGE, XML_LANGUAGE
+from gungye_wiki.adapters.clock import SystemClock
+from gungye_wiki.adapters.codec import document_cache
+from gungye_wiki.adapters.codec.document_cache import DocumentCache
+from gungye_wiki.adapters.evidence.code_adapter import CodeEvidenceAdapter
+from gungye_wiki.adapters.evidence.doc_adapter import DocEvidenceAdapter, DocLinesAdapter
+from gungye_wiki.adapters.evidence.law_adapter import LawEvidenceAdapter
+from gungye_wiki.adapters.evidence.paper_adapter import PaperEvidenceAdapter
+from gungye_wiki.adapters.evidence.web_adapter import WebEvidenceAdapter
+from gungye_wiki.adapters.fs import LocalFS
+from gungye_wiki.adapters.pack_toml import TomlPackLoader
+from gungye_wiki.adapters.route_map.commit_tree import CommitSourceTree
+from gungye_wiki.adapters.route_map.source_tree import LocalSourceTree
+from gungye_wiki.adapters.store.sqlite_store import SqliteStore
+from gungye_wiki.adapters.system.file_lock import try_lock
+from gungye_wiki.adapters.system.owner import files_have_owners
+from gungye_wiki.adapters.vcs.git_vcs import GitVersionControl
+from gungye_wiki.application.fetch_uc import STAMP_REL
+from gungye_wiki.application.query_uc import execute_query
+from gungye_wiki.domain.logical_form import PlanStep, QueryPlan
+from gungye_wiki.domain.model import Locator, Source
+from gungye_wiki.domain.pieces import Piece
 from scripts import _wiring
 from scripts.cache import main as cache_main
 from tests.living_codec import WikiCodec
@@ -304,7 +304,7 @@ class CacheDietTest(unittest.TestCase):
         except (NotImplementedError, OSError):
             self.skipTest("symbolic links are unavailable")
         self.assertEqual(roblox.stats()["entries"], 1)
-        with patch("kagkit.adapters.cache.kept_copies.remove_left", return_value=True):
+        with patch("gungye_wiki.adapters.cache.kept_copies.remove_left", return_value=True):
             _, left = KeptCopies(base, self.root / "wiki").clear("current")
         self.assertEqual(left, [])
         self.assertEqual(roblox.stats()["entries"], 0)
@@ -321,7 +321,7 @@ class CacheDietTest(unittest.TestCase):
 
     def _asset_purge_cli(self, base: Path) -> tuple[int, str, str]:
         output, errors = io.StringIO(), io.StringIO()
-        with patch.dict(os.environ, {"KAG_CACHE_DIR": str(base)}), redirect_stdout(output), redirect_stderr(errors):
+        with patch.dict(os.environ, {"GUNGYE_WIKI_CACHE_DIR": str(base)}), redirect_stdout(output), redirect_stderr(errors):
             code = cache_main(["purge", "--kb", str(self.root / "wiki")])
         return code, output.getvalue(), errors.getvalue()
 
@@ -341,7 +341,7 @@ class CacheDietTest(unittest.TestCase):
         for cache in caches:
             self.assertEqual(cache.clear(), (0, False))
         kept = KeptCopies(base, self.root / "wiki")
-        with patch("kagkit.adapters.cache.kept_copies.remove_left", return_value=True):
+        with patch("gungye_wiki.adapters.cache.kept_copies.remove_left", return_value=True):
             self.assertEqual(kept.clear("stamp"), ([], [ASSETS]))
         self.assertFalse(kept.cleared_for("stamp"))
         code, _, errors = self._asset_purge_cli(base)
@@ -373,7 +373,7 @@ class CacheDietTest(unittest.TestCase):
                 self.assertEqual(cache.clear(), (1, False))
                 (cache.folder / "abc").write_bytes(b"old")
             kept = KeptCopies(base, self.root / "wiki")
-            with patch("kagkit.adapters.cache.kept_copies.remove_left", return_value=True):
+            with patch("gungye_wiki.adapters.cache.kept_copies.remove_left", return_value=True):
                 self.assertEqual(kept.clear("stamp"), ([ASSETS], [ASSETS]))
             self.assertFalse(kept.cleared_for("stamp"))
             for cache in caches:
@@ -390,7 +390,7 @@ class CacheDietTest(unittest.TestCase):
         for cache in (RobloxAssetCache(base), UnityAssetCache(base)):
             self.assertEqual(cache.clear(), (0, False))
         kept = KeptCopies(base, self.root / "wiki")
-        with patch("kagkit.adapters.cache.kept_copies.remove_left", return_value=True):
+        with patch("gungye_wiki.adapters.cache.kept_copies.remove_left", return_value=True):
             self.assertEqual(kept.clear("stamp"), ([], [ASSETS]))
         self.assertFalse(kept.cleared_for("stamp"))
         code, _, errors = self._asset_purge_cli(base)
@@ -446,7 +446,7 @@ class CacheDietTest(unittest.TestCase):
                         cache.folder.mkdir(mode=0o700)
                     self.assertEqual(cache.clear(), (0, True))
                 kept = KeptCopies(base, self.root / "wiki")
-                with patch("kagkit.adapters.cache.kept_copies.remove_left", return_value=True):
+                with patch("gungye_wiki.adapters.cache.kept_copies.remove_left", return_value=True):
                     self.assertEqual(kept.clear("stamp"), ([], []))
                 self.assertTrue(kept.cleared_for("stamp"))
                 code, output, errors = self._asset_purge_cli(base)
@@ -592,7 +592,7 @@ class CacheDietTest(unittest.TestCase):
         for name, cache in (("roblox", RobloxAssetCache(base)), ("unity", UnityAssetCache(base))):
             cache.put(ASSET, "example")
             assets[name] = {"entries": 1, "bytes": next(cache.folder.glob("*.z")).stat().st_size}
-        env = {**os.environ, "KAG_CACHE_DIR": str(base)}
+        env = {**os.environ, "GUNGYE_WIKI_CACHE_DIR": str(base)}
         cmd = [sys.executable, str(ROOT / "scripts/cache.py")]
         stats = subprocess.run([*cmd, "stats"], env=env, cwd=self.root, capture_output=True, text=True, check=True)
         data = json.loads(stats.stdout)
@@ -632,10 +632,10 @@ class CacheDietTest(unittest.TestCase):
         self.assertIsNone(cache.restore("key", lambda _: True))
 
     def test_store_and_cache_import_boundaries(self) -> None:
-        adapters = ROOT / "kagkit" / "adapters"
+        adapters = ROOT / "gungye_wiki" / "adapters"
         for path, forbidden, top_only in (
-            ("cache/view_cache.py", "kagkit.adapters.store", True),
-            ("store/living.py", "kagkit.adapters.cache", False),
+            ("cache/view_cache.py", "gungye_wiki.adapters.store", True),
+            ("store/living.py", "gungye_wiki.adapters.cache", False),
         ):
             with self.subTest(path=path):
                 tree = ast.parse((adapters / path).read_text(encoding="utf-8"))

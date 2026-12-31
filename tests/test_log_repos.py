@@ -9,7 +9,7 @@ from datetime import date
 from pathlib import Path
 from unittest import mock
 
-from kagkit.adapters.own_log import own_log_file, read_own_log
+from gungye_wiki.adapters.own_log import own_log_file, read_own_log
 from scripts import log
 from tests.shell_lines import words_of
 from tests.test_log_write import DAY, WriteCase
@@ -68,8 +68,8 @@ class LogMessages(RepoCase):
 
 class CheckoutBoundaries(unittest.TestCase):
     def test_permission_for_a_subfolder_does_not_cover_the_checkout(self) -> None:
-        from kagkit.adapters.own_log import OwnLog
-        from kagkit.domain.peers import Identity, ListedKB
+        from gungye_wiki.adapters.own_log import OwnLog
+        from gungye_wiki.domain.peers import Identity, ListedKB
         from scripts import _log_lessons as lessons
 
         ctx = mock.MagicMock()
@@ -89,7 +89,7 @@ class CheckoutBoundaries(unittest.TestCase):
                     self.assertEqual(lessons._peer_folders(ctx, OwnLog(), {"shop"}), {} if denied else {"shop": {str(root)}})
 
     def test_a_worktree_cannot_open_an_unreadable_common_clone(self) -> None:
-        from kagkit.adapters.own_log import OwnLog
+        from gungye_wiki.adapters.own_log import OwnLog
         from scripts import _log_lessons as lessons
 
         with mock.patch.object(lessons, "settings_of", return_value=OwnLog()), mock.patch.object(lessons, "read_own_log", return_value=OwnLog()), \
@@ -101,7 +101,7 @@ class CheckoutBoundaries(unittest.TestCase):
 
 class PeerFallback(RepoCase):
     def test_source_of_listed_wiki(self) -> None:
-        from kagkit.domain.peers import Identity, ListedKB
+        from gungye_wiki.domain.peers import Identity, ListedKB
 
         self.day.write_text("## 교훈\n- [shop] 짧았다 -> 더한다 (files: src/refund.py, by: person) ^l1\n", encoding="utf-8")
         self.run_as(0, "index")

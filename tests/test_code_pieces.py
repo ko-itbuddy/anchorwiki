@@ -20,19 +20,19 @@ for entry in (str(ROOT), str(ROOT / "tests")):
 
 import tests  # noqa: E402, F401 - settings of its own
 from hosted import accept_places  # noqa: E402
-from kagkit.adapters.call_graph import definitions  # noqa: E402
-from kagkit.adapters.call_graph.definitions import defined_in, has_definitions  # noqa: E402
-from kagkit.adapters.evidence.code_adapter import CodeEvidenceAdapter  # noqa: E402
-from kagkit.adapters.lsp.catalog import find, load_catalog  # noqa: E402
-from kagkit.adapters.lsp.definitions import ServerDefinitions, agreed  # noqa: E402
-from kagkit.adapters.lsp.installer import Installer  # noqa: E402
-from kagkit.adapters.lsp.pool import LocalServers  # noqa: E402
-from kagkit.adapters.lsp.runtimes import unmet  # noqa: E402
-from kagkit.adapters.route_map.syntax import MissingParsers, require_parsers  # noqa: E402
-from kagkit.application import cut_files  # noqa: E402
-from kagkit.domain.chunking import RawChunk, chunk_code_symbols, stable_chunk_id  # noqa: E402
-from kagkit.domain.model import DriftStatus, Locator, Source  # noqa: E402
-from kagkit.ports.lsp import ServerFailed, ServerUse, Symbol  # noqa: E402
+from gungye_wiki.adapters.call_graph import definitions  # noqa: E402
+from gungye_wiki.adapters.call_graph.definitions import defined_in, has_definitions  # noqa: E402
+from gungye_wiki.adapters.evidence.code_adapter import CodeEvidenceAdapter  # noqa: E402
+from gungye_wiki.adapters.lsp.catalog import find, load_catalog  # noqa: E402
+from gungye_wiki.adapters.lsp.definitions import ServerDefinitions, agreed  # noqa: E402
+from gungye_wiki.adapters.lsp.installer import Installer  # noqa: E402
+from gungye_wiki.adapters.lsp.pool import LocalServers  # noqa: E402
+from gungye_wiki.adapters.lsp.runtimes import unmet  # noqa: E402
+from gungye_wiki.adapters.route_map.syntax import MissingParsers, require_parsers  # noqa: E402
+from gungye_wiki.application import cut_files  # noqa: E402
+from gungye_wiki.domain.chunking import RawChunk, chunk_code_symbols, stable_chunk_id  # noqa: E402
+from gungye_wiki.domain.model import DriftStatus, Locator, Source  # noqa: E402
+from gungye_wiki.ports.lsp import ServerFailed, ServerUse, Symbol  # noqa: E402
 from scripts import build, fetch, ingest, init, promote, query, record, review  # noqa: E402
 from tests.living_codec import rows_here  # noqa: E402
 
@@ -85,7 +85,7 @@ class Cut(unittest.TestCase):
 
     @unittest.skipUnless(HAS_PARSERS, "no parsers")
     def test_every_line_of_this_repository_and_its_fixtures_stands_in_one_piece(self) -> None:
-        folders = [ROOT / name for name in ("kagkit", "scripts", "examples", "tests/fixtures")]
+        folders = [ROOT / name for name in ("gungye_wiki", "scripts", "examples", "tests/fixtures")]
         files = [f for folder in folders for f in folder.rglob("*") if f.is_file() and has_definitions(f.name)]
         self.assertGreater(len(files), 300)
         for file in files:

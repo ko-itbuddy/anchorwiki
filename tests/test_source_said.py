@@ -9,9 +9,9 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import tests  # noqa: E402, F401 - settings of its own
-from kagkit.domain.answer_schema import AnswerPacket, render_answer_markdown, with_ended_callers  # noqa: E402
-from kagkit.domain.relations import grouped  # noqa: E402
-from kagkit.domain.source_state import said_of_source  # noqa: E402
+from gungye_wiki.domain.answer_schema import AnswerPacket, render_answer_markdown, with_ended_callers  # noqa: E402
+from gungye_wiki.domain.relations import grouped  # noqa: E402
+from gungye_wiki.domain.source_state import said_of_source  # noqa: E402
 
 UNKNOWN = "(운영 상태 모름)"
 

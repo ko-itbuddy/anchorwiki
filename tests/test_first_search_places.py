@@ -65,7 +65,7 @@ class FirstSearchPlacesTest(FirstSearchCase):
 
     def test_findings_of_another_program_or_a_shared_folder_do_not_count(self) -> None:
         self.push({"other/readme.txt": "x"})
-        with mock.patch("kagkit.adapters.cache.view_cache.program_id", return_value="another version"):
+        with mock.patch("gungye_wiki.adapters.cache.view_cache.program_id", return_value="another version"):
             few, all_of_them = self.same("another version")
         self.assertEqual(few, all_of_them)
         if hasattr(os, "getuid"):

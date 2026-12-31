@@ -14,11 +14,11 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402, F401
-from kagkit.application import db_kb_uc, db_write_uc  # noqa: E402
-from kagkit.application.db_schema_uc import DdlSource, read_db_schema  # noqa: E402
-from kagkit.domain.db_schema import Catalog  # noqa: E402
-from kagkit.domain.table_access import DEFAULT_BASE, UNKNOWN, Target  # noqa: E402
-from kagkit.ports.route_map import SourceFiles  # noqa: E402
+from gungye_wiki.application import db_kb_uc, db_write_uc  # noqa: E402
+from gungye_wiki.application.db_schema_uc import DdlSource, read_db_schema  # noqa: E402
+from gungye_wiki.domain.db_schema import Catalog  # noqa: E402
+from gungye_wiki.domain.table_access import DEFAULT_BASE, UNKNOWN, Target  # noqa: E402
+from gungye_wiki.ports.route_map import SourceFiles  # noqa: E402
 
 ORDER = """package shop;
 import jakarta.persistence.*;
@@ -35,7 +35,7 @@ class Order {
 @unittest.skipUnless(importlib.util.find_spec("sqlglot"), "needs ddl")
 class TestColumns(unittest.TestCase):
     def catalog(self, *definitions: str, grouped: bool = True) -> Catalog:
-        from kagkit.adapters.ddl.sql_files import SqlDdlReader
+        from gungye_wiki.adapters.ddl.sql_files import SqlDdlReader
 
         sources = [DdlSource(name, {"schema.sql": sql}, "shared" if grouped else "", "shop", "mysql")
                    for name, sql in zip(("one", "two"), definitions)]
@@ -68,7 +68,7 @@ class TestColumns(unittest.TestCase):
 
     @unittest.skipUnless(importlib.util.find_spec("tree_sitter_java"), "needs map")
     def test_reviewed_binding_does_not_confirm_naming_or_cascade(self) -> None:
-        from kagkit.adapters.table_access.java import JavaTableReader
+        from gungye_wiki.adapters.table_access.java import JavaTableReader
 
         catalog = self.catalog("CREATE TABLE orders (id int); CREATE TABLE order_line (id int); CREATE TABLE order_item (id int);")
         tree = Mock()
@@ -93,7 +93,7 @@ class Service { Orders repo; void submit(Order order) { repo.save(order); } }
         self.assertEqual([g.candidates for g in used.gaps if g.reason == "table-dynamic"], [(("shared", "shop", "order_item"),)])
 
     def drawn(self, catalog: Catalog, bound: bool) -> db_write_uc._Drawer:
-        from kagkit.adapters.table_access.java import JavaTableReader
+        from gungye_wiki.adapters.table_access.java import JavaTableReader
 
         tables = list(catalog.tables.values())
         tree = Mock()

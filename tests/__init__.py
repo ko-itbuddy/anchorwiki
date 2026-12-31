@@ -18,13 +18,13 @@ import traceback
 from pathlib import Path
 from typing import TextIO
 
-from kagkit.adapters.ai_session import NAMES
+from gungye_wiki.adapters.ai_session import NAMES
 
-_own = Path(tempfile.mkdtemp(prefix="anchorwiki-tests-")).resolve()
+_own = Path(tempfile.mkdtemp(prefix="gungye-wiki-tests-")).resolve()
 atexit.register(shutil.rmtree, _own, ignore_errors=True)
-os.environ["KAG_CONFIG_DIR"] = str(_own / "settings")
-os.environ["KAG_CACHE_DIR"] = str(_own / "cache")
-os.environ["KAG_NOIR"] = "off"  # what a test finds does not hang on a program of this machine
+os.environ["GUNGYE_WIKI_CONFIG_DIR"] = str(_own / "settings")
+os.environ["GUNGYE_WIKI_CACHE_DIR"] = str(_own / "cache")
+os.environ["GUNGYE_WIKI_NOIR"] = "off"  # what a test finds does not hang on a program of this machine
 for _name in NAMES:  # an AI tool that runs the tests hands its session over: what they write must not hang on that
     os.environ.pop(_name, None)
 

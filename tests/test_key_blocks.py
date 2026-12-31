@@ -13,17 +13,17 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT)]
 
 import tests  # noqa: E402, F401 - settings of its own
-from kagkit.domain.redaction import mask_output  # noqa: E402
+from gungye_wiki.domain.redaction import mask_output  # noqa: E402
 
 HEAD = "-----BEGIN PRIVATE" + " KEY-----"
 END = HEAD.replace("BEGIN", "END")
 FRONTS = ("", "  ", "> ", "+", "12: ", "2026-12-24 09:00:01 INFO ", "web_1  | ", "src/a.txt:12: ", '"', "[pod/x] ", "\t* ")
 BACKS = ("", "\r", '\\n"', " <- here", ",")
-AFTER = ("FAIL this line stays", "ok " + "a1b2c3d4e5" * 4, "at src/kagkit/domain/x.py:12")
+AFTER = ("FAIL this line stays", "ok " + "a1b2c3d4e5" * 4, "at src/gungye_wiki/domain/x.py:12")
 # Each row is named before it is masked, so that a run that is stopped says which one it was.
 ROWS = r"""
 import random, sys
-from kagkit.domain.redaction import mask_output
+from gungye_wiki.domain.redaction import mask_output
 head, end = sys.argv[1:]
 signs = ["\n", "\n", "\t", "\r", " ", "|", ">", "+", "1", "12:", "=", "AbCd", "A" * 16, "A" * 48, "a1" * 24, "Version:", "DEK-Info: x",
          "\\n", '"', "-", head, end, "_", "sk-", "xyz=AbCd", "x"]

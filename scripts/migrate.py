@@ -8,7 +8,7 @@ names its source: that text stays on this computer alone.
 `--all` shows for each wiki on your list its format, whether it can move and what stops it; `--apply` moves those that can: backup, move, build,
 check. One that fails is put back as it was, and the next follows. One that others may share, or that git does not keep, moves only when
 `--also` names it. Nothing is committed. Exit code 1 says that a wiki has not the newest format in the end.
-`--back` puts the files of the backup in their old place, for the version of AnchorWiki you had. Where something was written since the
+`--back` puts the files of the backup in their old place, for the version of Gungye Wiki you had. Where something was written since the
 move it stops, unless `--without-later-rows` names the wiki.
 `--merge-lines` only fills in the lines of `dumps/.gitattributes` without which git stops at these files in every merge.
 `--merge` finishes a merge that git has stopped: it joins the rows of both branches by their names, shows what both changed differently until
@@ -35,24 +35,24 @@ from scripts._python import stop_if_too_old  # noqa: E402
 
 stop_if_too_old("migrate", packages=True)  # before an import that such a Python cannot do
 
-from kagkit.domain.redaction import mask_values  # noqa: E402
-from kagkit.domain.personal_data import find_personal  # noqa: E402
-from kagkit.adapters.format_moves import AroundTheMove, Moves  # noqa: E402
-from kagkit.adapters.fs import LocalFS  # noqa: E402
-from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
-from kagkit.adapters.peers import read_identity  # noqa: E402
-from kagkit.adapters.row_ids import RowIds  # noqa: E402
-from kagkit.adapters.vcs.state_folder import tracked_store  # noqa: E402
-from kagkit.application.gateway import keep_out_of_git  # noqa: E402
-from kagkit.application.migrate_uc import apply_pending_migrations, migrate_ids  # noqa: E402
-from kagkit.application.build_uc import build_kb  # noqa: E402
-from kagkit.application.missing_text_uc import missing_texts  # noqa: E402
-from kagkit.application.move_format_uc import fill_in_merge_lines, move_format  # noqa: E402
-from kagkit.application.move_rest_uc import ANSWERS, NEED_LOOK, LinesLeft  # noqa: E402
-from kagkit.application.move_texts_uc import HISTORY, TextsLeft  # noqa: E402
-from kagkit.domain.pack_lines import lines_to_take_over  # noqa: E402
-from kagkit.domain.shell_words import in_powershell, quoted  # noqa: E402
-from kagkit.domain.told import one_line  # noqa: E402
+from gungye_wiki.domain.redaction import mask_values  # noqa: E402
+from gungye_wiki.domain.personal_data import find_personal  # noqa: E402
+from gungye_wiki.adapters.format_moves import AroundTheMove, Moves  # noqa: E402
+from gungye_wiki.adapters.fs import LocalFS  # noqa: E402
+from gungye_wiki.adapters.pack_toml import TomlPackLoader  # noqa: E402
+from gungye_wiki.adapters.peers import read_identity  # noqa: E402
+from gungye_wiki.adapters.row_ids import RowIds  # noqa: E402
+from gungye_wiki.adapters.vcs.state_folder import tracked_store  # noqa: E402
+from gungye_wiki.application.gateway import keep_out_of_git  # noqa: E402
+from gungye_wiki.application.migrate_uc import apply_pending_migrations, migrate_ids  # noqa: E402
+from gungye_wiki.application.build_uc import build_kb  # noqa: E402
+from gungye_wiki.application.missing_text_uc import missing_texts  # noqa: E402
+from gungye_wiki.application.move_format_uc import fill_in_merge_lines, move_format  # noqa: E402
+from gungye_wiki.application.move_rest_uc import ANSWERS, NEED_LOOK, LinesLeft  # noqa: E402
+from gungye_wiki.application.move_texts_uc import HISTORY, TextsLeft  # noqa: E402
+from gungye_wiki.domain.pack_lines import lines_to_take_over  # noqa: E402
+from gungye_wiki.domain.shell_words import in_powershell, quoted  # noqa: E402
+from gungye_wiki.domain.told import one_line  # noqa: E402
 from scripts._merge import merge, refuse_settings_in_conflict  # noqa: E402
 from scripts._move_all import go_back, listed, masked_older_rows, move_all  # noqa: E402
 from scripts._move_texts import OriginalsHere  # noqa: E402
@@ -107,7 +107,7 @@ def _may_stand(ctx, rows, texts: list[str]) -> list[bool]:  # noqa: ANN001
 
 
 def _check_store(pack, rows, uids) -> list[str]:  # noqa: ANN001
-    from kagkit.adapters.store.sqlite_store import validate_store_rows
+    from gungye_wiki.adapters.store.sqlite_store import validate_store_rows
 
     return validate_store_rows(pack, rows, uids)
 
@@ -156,7 +156,7 @@ def _move_format(kb: str, answers_file: str | None = None, without: Sequence[str
         if left.said:
             print(f"Put the originals back where the sources say, then run this{command(answers_file, without)}", file=sys.stderr)
         if left.closed:
-            print("AnchorWiki never opens a file whose name looks like keys or passwords, also when it is an ordinary document. These originals "
+            print("Gungye Wiki never opens a file whose name looks like keys or passwords, also when it is an ordinary document. These originals "
                   "may stand where they were:", file=sys.stderr)
             for line in left.closed:
                 print(one_line(mask_values(line, words=True)), file=sys.stderr)
@@ -179,7 +179,7 @@ def _move_format(kb: str, answers_file: str | None = None, without: Sequence[str
 def _build_moved(folder: str) -> tuple[bool, str]:
     """The database of this computer, made right after the move: the old one still holds the texts, and nobody has to think of it. The
     files are moved whether or not this works. (whether it was built, what to say)"""
-    from kagkit.adapters.vcs.push_hook import refresh_owned_hooks
+    from gungye_wiki.adapters.vcs.push_hook import refresh_owned_hooks
 
     refresh_owned_hooks([Path(folder)], ROOT)
     again = f"uv run scripts/build.py --kb {quoted(folder)}"

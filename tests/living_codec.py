@@ -14,23 +14,23 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
-from kagkit.adapters.clock import SystemClock
-from kagkit.adapters.codec.on_disk import files_in
-from kagkit.adapters.codec.sqldump import SqlDumpCodec, _encoded, state_in
-from kagkit.adapters.fs import LocalFS
-from kagkit.adapters.pack_toml import TomlPackLoader
-from kagkit.adapters.row_ids import RowIds
-from kagkit.adapters.store import living_codec
-from kagkit.adapters.store.first import RowsFirst
-from kagkit.adapters.store.import_files import FileImport
-from kagkit.domain import tsid
-from kagkit.domain.disclosure import Guard
-from kagkit.domain.model import DEFAULT_FORMAT, DUMP_FORMATS, TABLE_ORDER, TABLE_SPECS, DumpState, Rows, local_columns
-from kagkit.domain.pack_schema import EvidenceKindSpec, FieldSpec, NodeTypeSpec, Pack, RelSpec
-from kagkit.domain.redaction import Refusal
-from kagkit.domain.row_uids import COLUMN as UID, key_of
-from kagkit.ports.protocols import Attach, Clock
-from kagkit.ports.rows import Change, Key, Look, Why
+from gungye_wiki.adapters.clock import SystemClock
+from gungye_wiki.adapters.codec.on_disk import files_in
+from gungye_wiki.adapters.codec.sqldump import SqlDumpCodec, _encoded, state_in
+from gungye_wiki.adapters.fs import LocalFS
+from gungye_wiki.adapters.pack_toml import TomlPackLoader
+from gungye_wiki.adapters.row_ids import RowIds
+from gungye_wiki.adapters.store import living_codec
+from gungye_wiki.adapters.store.first import RowsFirst
+from gungye_wiki.adapters.store.import_files import FileImport
+from gungye_wiki.domain import tsid
+from gungye_wiki.domain.disclosure import Guard
+from gungye_wiki.domain.model import DEFAULT_FORMAT, DUMP_FORMATS, TABLE_ORDER, TABLE_SPECS, DumpState, Rows, local_columns
+from gungye_wiki.domain.pack_schema import EvidenceKindSpec, FieldSpec, NodeTypeSpec, Pack, RelSpec
+from gungye_wiki.domain.redaction import Refusal
+from gungye_wiki.domain.row_uids import COLUMN as UID, key_of
+from gungye_wiki.ports.protocols import Attach, Clock
+from gungye_wiki.ports.rows import Change, Key, Look, Why
 from tests.rows_contract import CLOCK, PACK, ROOT
 
 WITH_TEXT = "sqldump-4"
@@ -60,8 +60,8 @@ def passages_here(kb: Path) -> str:
 
 @lru_cache(maxsize=None)
 def _example_rows(name: str) -> Rows:
-    from kagkit.application.sources import resolve_source
-    from kagkit.domain.model import Anchor, Locator
+    from gungye_wiki.application.sources import resolve_source
+    from gungye_wiki.domain.model import Anchor, Locator
     from scripts._wiring import make_evidence_adapters
 
     kb = ROOT / "examples" / name / "kb"
@@ -140,7 +140,7 @@ def write_rows(codec: Any, dump_dir: str, rows: Rows, by_hand: Collection[tuple[
 
 def read_dump_files(files: Mapping[str, bytes], dump_format: str | None = None) -> dict[str, list[dict[str, Any]]]:
     """Parses `name -> bytes` (with or without `.sql`) into logical row dicts per table via the format's codec."""
-    from kagkit.adapters.codec import sqldump, sqldump6
+    from gungye_wiki.adapters.codec import sqldump, sqldump6
 
     named = {name.removesuffix(".sql"): data for name, data in files.items() if name.endswith(".sql") or "." not in name}
     use_v6 = dump_format == "sqldump-6" or (dump_format is None and sqldump6.has_sqldump6_files(named))
@@ -160,7 +160,7 @@ def read_dump_files(files: Mapping[str, bytes], dump_format: str | None = None) 
 
 def plant_rows(dump_dir: str, rows: Rows) -> None:
     """The files say these rows then, whatever rule they break, as after a merge or an edit by hand. No command writes such rows."""
-    from kagkit.adapters.codec import sqldump6
+    from gungye_wiki.adapters.codec import sqldump6
 
     folder, state = Path(dump_dir), said_by_files(dump_dir)
     new, form = RowIds(SystemClock(), state.uids.values()), format_of(dump_dir)

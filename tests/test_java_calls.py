@@ -5,8 +5,8 @@ import unittest
 from unittest.mock import Mock
 
 import tests  # noqa: F401
-from kagkit.adapters.call_graph.reader import JavaCallReader, SEVERAL
-from kagkit.ports.lsp import Place
+from gungye_wiki.adapters.call_graph.reader import JavaCallReader, SEVERAL
+from gungye_wiki.ports.lsp import Place
 
 
 @unittest.skipUnless(importlib.util.find_spec("tree_sitter_java"), "Java parser missing")

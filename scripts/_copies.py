@@ -5,13 +5,13 @@ from __future__ import annotations
 import sys
 from collections.abc import Sequence
 
-from kagkit.adapters.cache._paths import default_cache_dir
-from kagkit.adapters.cache.kept_copies import KeptCopies
-from kagkit.adapters.state_lock import state_lock
-from kagkit.adapters.store.sqlite_store import remove_unfinished
-from kagkit.domain.derived import compute_fingerprint
-from kagkit.domain.model import local_columns
-from kagkit.domain.told import one_line
+from gungye_wiki.adapters.cache._paths import default_cache_dir
+from gungye_wiki.adapters.cache.kept_copies import KeptCopies
+from gungye_wiki.adapters.state_lock import state_lock
+from gungye_wiki.adapters.store.sqlite_store import remove_unfinished
+from gungye_wiki.domain.derived import compute_fingerprint
+from gungye_wiki.domain.model import local_columns
+from gungye_wiki.domain.told import one_line
 from scripts._wiring import KBContext
 
 IN_GIT = "The history of git still holds them, and an answer shows one while a row cites its old commit. A password that stood there must be changed."

@@ -24,16 +24,16 @@ for folder in (ROOT, ROOT / "tests"):
 
 import tests  # noqa: E402, F401 - settings of its own
 from tests.living_codec import WikiCodec  # noqa: E402
-from kagkit.adapters.fs import LocalFS  # noqa: E402
-from kagkit.adapters.system.on_path import on_path  # noqa: E402
-from scripts import add_source, anc, answer, build, check, ddl, init, link, map as map_script, pack, peers, query, record, review, update, words  # noqa: E402
+from gungye_wiki.adapters.fs import LocalFS  # noqa: E402
+from gungye_wiki.adapters.system.on_path import on_path  # noqa: E402
+from scripts import add_source, gye, answer, build, check, ddl, init, link, map as map_script, pack, peers, query, record, review, update, words  # noqa: E402
 from tests.test_peers import PeersCase, run  # noqa: E402
 
 NO_WIKI = "there is no knowledge base in"
 TO_MAKE = "uv run scripts/init.py "
 SKILLS = ROOT / "agent-src" / "skills"
 COMMANDS = {
-    "add_source": add_source, "anc": anc, "answer": answer, "build": build, "ddl": ddl, "init": init, "link": link, "map": map_script,
+    "add_source": add_source, "gye": gye, "answer": answer, "build": build, "ddl": ddl, "init": init, "link": link, "map": map_script,
     "pack": pack, "peers": peers, "query": query, "record": record, "review": review, "update": update, "words": words,
 }
 # What a person or an agent puts for the marks of a skill.
@@ -191,7 +191,7 @@ class TestTheCommandsOfTheSkills(unittest.TestCase):
         seen = set()
         for skill in ("add-source", "map", "build-terms"):
             for script, rest in commands_of(skill):
-                if script == "anc":
+                if script == "gye":
                     continue  # it reads the line itself
                 seen.add((skill, script))
                 with self.subTest(skill=skill, command=f"{script} {rest}"), mock.patch.object(argparse.ArgumentParser, "parse_args", only_parse):

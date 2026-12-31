@@ -26,14 +26,14 @@ if str(ROOT) not in sys.path:
 
 import tests  # noqa: E402,F401
 from tests.living_codec import example_rows  # noqa: E402
-from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
-from kagkit.adapters.store.opened import chunks_of  # noqa: E402
-from kagkit.adapters.store.read_models import VIEW, cols  # noqa: E402
-from kagkit.adapters.store.sqlite_store import SqliteStore  # noqa: E402
-from kagkit.domain.filters import Condition, Page, Where  # noqa: E402
-from kagkit.domain.model import TABLE_ORDER, Rows, StoreUnreadableError, canonical_json  # noqa: E402
-from kagkit.domain.record_date import RowTimes  # noqa: E402
-from kagkit.domain.row_hash import compute_row_sha256, parse_row_key  # noqa: E402
+from gungye_wiki.adapters.pack_toml import TomlPackLoader  # noqa: E402
+from gungye_wiki.adapters.store.opened import chunks_of  # noqa: E402
+from gungye_wiki.adapters.store.read_models import VIEW, cols  # noqa: E402
+from gungye_wiki.adapters.store.sqlite_store import SqliteStore  # noqa: E402
+from gungye_wiki.domain.filters import Condition, Page, Where  # noqa: E402
+from gungye_wiki.domain.model import TABLE_ORDER, Rows, StoreUnreadableError, canonical_json  # noqa: E402
+from gungye_wiki.domain.record_date import RowTimes  # noqa: E402
+from gungye_wiki.domain.row_hash import compute_row_sha256, parse_row_key  # noqa: E402
 from tests.test_lookups_use_an_index import whole_reads  # noqa: E402
 
 RECORDED = Path(__file__).with_name("same_reads.json")

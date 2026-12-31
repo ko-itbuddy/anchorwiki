@@ -1,4 +1,4 @@
-"""`anc log ask` and `report`: the questions of a day's work, and no sentence without a line of the log."""
+"""`gye log ask` and `report`: the questions of a day's work, and no sentence without a line of the log."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ import unittest
 from datetime import datetime, timezone
 from unittest import mock
 
-from kagkit.adapters.clock import SystemClock
+from gungye_wiki.adapters.clock import SystemClock
 from scripts import log
 from tests.test_log_index import DAY, LogCase
 from tests.test_log_write import Terminal
@@ -162,9 +162,9 @@ class TestAsk(AskCase):
         self.assertIn("2026-12-14.md#2026-12-14 > 한 일:4", out)
         self.assertIn("[tool-checked]", out)
         self.assertIn("미확인", out)
-        self.assertIn("# AnchorWiki 응답\n", out)
-        self.assertNotIn("# AnchorWiki 응답: \n", out)
-        self.assertFalse(out.strip().splitlines()[-1].startswith("AnchorWiki "), out)
+        self.assertIn("# Gungye Wiki 응답\n", out)
+        self.assertNotIn("# Gungye Wiki 응답: \n", out)
+        self.assertFalse(out.strip().splitlines()[-1].startswith("Gungye Wiki "), out)
 
     def test_empty_ask_prints_project_and_lesson_hints(self) -> None:
         out = self.said("ask", "--project", "unknown")
@@ -173,12 +173,12 @@ class TestAsk(AskCase):
         self.assertIn("1 lesson(s) match these filters; add --type lesson", out)
 
     def test_as_commands_for_rewrites_hints_outside_clone(self) -> None:
-        from kagkit.adapters import program
+        from gungye_wiki.adapters import program
 
         sample = "run uv run scripts/delete.py node:x and uv run --extra map scripts/map.py or answer.py --place 'a:b:1'"
         with mock.patch.object(program, "kind_of", return_value="plugin"):
             got = program.as_commands_for(self.tmp, sample)
-        self.assertEqual(got, "run anc delete node:x and anc map or anc answer --place 'a:b:1'")
+        self.assertEqual(got, "run gye delete node:x and gye map or gye answer --place 'a:b:1'")
         with mock.patch.object(program, "kind_of", return_value="clone"):
             self.assertEqual(program.as_commands_for(self.tmp, sample), sample)
 

@@ -20,16 +20,16 @@ from pathlib import Path
 from unittest import mock
 
 import tests  # noqa: F401 - settings of its own
-from kagkit.adapters.system.file_lock import try_lock
-from kagkit.adapters.vcs import server_turns
-from kagkit.adapters.vcs.git_env import run_git
+from gungye_wiki.adapters.system.file_lock import try_lock
+from gungye_wiki.adapters.vcs import server_turns
+from gungye_wiki.adapters.vcs.git_env import run_git
 from tests.test_fresh_read import GitKBCase
 
 ROOT = Path(__file__).resolve().parents[1]
 ASK = """
 import sys
 sys.path.insert(0, sys.argv[1])
-from kagkit.adapters.vcs.git_env import run_git
+from gungye_wiki.adapters.vcs.git_env import run_git
 cp = run_git(sys.argv[2], ["ls-remote", "origin", "refs/heads/main"], text=True, encoding="utf-8", errors="replace")
 print(cp.returncode, cp.stdout.split("\\t")[0], cp.stderr.strip())
 """
@@ -96,7 +96,7 @@ def with_login(address: str, name: str, word: str) -> str:
 class ServerTurnsTest(unittest.TestCase):
     def setUp(self) -> None:
         self.top = Path(self.enterContext(tempfile.TemporaryDirectory(ignore_cleanup_errors=True))).resolve()
-        self.enterContext(mock.patch.dict(os.environ, KAG_CONFIG_DIR=str(self.top / "c"), KAG_CACHE_DIR=str(self.top / "k")))
+        self.enterContext(mock.patch.dict(os.environ, GUNGYE_WIKI_CONFIG_DIR=str(self.top / "c"), GUNGYE_WIKI_CACHE_DIR=str(self.top / "k")))
         self.server = _Server(self.top / "served")
         self.addCleanup(self.server.server_close)
         self.addCleanup(self.server.shutdown)
@@ -158,7 +158,7 @@ class ServerTurnsTest(unittest.TestCase):
 
     def test_two_installations_keep_one_limit(self) -> None:
         other = self.top / "another-installation"
-        shutil.copytree(ROOT / "kagkit", other / "kagkit", ignore=shutil.ignore_patterns("__pycache__"))
+        shutil.copytree(ROOT / "gungye_wiki", other / "gungye_wiki", ignore=shutil.ignore_patterns("__pycache__"))
         repos = [self.repository(f"r{n}") for n in range(6)]
         self.server.slow = 0.7
         with mock.patch.dict(os.environ, {server_turns.LIMIT: "2"}):
@@ -302,7 +302,7 @@ class QuestionDuringAPauseTest(GitKBCase):
 
     def test_a_question_ends_with_4_and_names_the_server_and_the_time(self) -> None:
         self.register()
-        with mock.patch.dict(os.environ, KAG_CACHE_DIR=str(self.tmp / "cache")):
+        with mock.patch.dict(os.environ, GUNGYE_WIKI_CACHE_DIR=str(self.tmp / "cache")):
             server = _Server(Path(self.enterContext(tempfile.TemporaryDirectory())))
             self.addCleanup(server.server_close)
             self.addCleanup(server.shutdown)

@@ -16,13 +16,13 @@ from scripts._python import stop_if_too_old  # noqa: E402
 
 stop_if_too_old("group", packages=True)  # before an import that such a Python cannot do
 
-from kagkit.adapters.grouper.child import CHILD, TIME_LIMIT, ChildRun, answer  # noqa: E402
-from kagkit.application.group_uc import Grouped, clear_groups, run_grouping  # noqa: E402
-from kagkit.application.words_uc import add_words  # noqa: E402
-from kagkit.domain.grouping import NO_GROUPER, UnknownGrouper, group_search_terms, look  # noqa: E402
-from kagkit.domain.redaction import mask_values  # noqa: E402
-from kagkit.domain.row_time import times_of  # noqa: E402
-from kagkit.domain.told import in_text  # noqa: E402
+from gungye_wiki.adapters.grouper.child import CHILD, TIME_LIMIT, ChildRun, answer  # noqa: E402
+from gungye_wiki.application.group_uc import Grouped, clear_groups, run_grouping  # noqa: E402
+from gungye_wiki.application.words_uc import add_words  # noqa: E402
+from gungye_wiki.domain.grouping import NO_GROUPER, UnknownGrouper, group_search_terms, look  # noqa: E402
+from gungye_wiki.domain.redaction import mask_values  # noqa: E402
+from gungye_wiki.domain.row_time import times_of  # noqa: E402
+from gungye_wiki.domain.told import in_text  # noqa: E402
 from scripts._wiring import KBContext, add_kb_option, closes_snapshots, load_kb_context, make_grouper  # noqa: E402
 
 NOTE = "calculated groups, not evidence"

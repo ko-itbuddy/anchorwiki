@@ -20,22 +20,22 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402,F401 - settings of its own
-from kagkit.adapters.codec import compression, journal, settled, sqldump  # noqa: E402
-from kagkit.adapters.codec.on_disk import files_in  # noqa: E402
-from kagkit.adapters.codec.sqldump import SqlDumpCodec, files_apart, parse_line  # noqa: E402
-from kagkit.adapters.codec.with_git import merge_is_open  # noqa: E402
-from kagkit.adapters.peer_folder import read_folder  # noqa: E402
-from kagkit.adapters.store.sqlite_store import content_hash, faults_of  # noqa: E402
-from kagkit.adapters.vcs.dump_history import GitDumpHistory  # noqa: E402
-from kagkit.adapters.vcs.state_folder import journal_question  # noqa: E402
-from kagkit.application import move_format_uc  # noqa: E402
-from kagkit.application.removal_uc import delete_rows, purge_rows, restore_rows  # noqa: E402
-from kagkit.domain.model import DEFAULT_FORMAT, DumpFormatError, Rows  # noqa: E402
-from kagkit.domain.peers import ListedKB  # noqa: E402
-from kagkit.domain.redaction import stored_values  # noqa: E402
-from kagkit.domain.row_time import with_merge_attributes  # noqa: E402
-from kagkit.domain.table_files import digits_of, fault, name_of, names_of, path_of, table_of  # noqa: E402
-from kagkit.domain.table_parts import divided, laid_out  # noqa: E402
+from gungye_wiki.adapters.codec import compression, journal, settled, sqldump  # noqa: E402
+from gungye_wiki.adapters.codec.on_disk import files_in  # noqa: E402
+from gungye_wiki.adapters.codec.sqldump import SqlDumpCodec, files_apart, parse_line  # noqa: E402
+from gungye_wiki.adapters.codec.with_git import merge_is_open  # noqa: E402
+from gungye_wiki.adapters.peer_folder import read_folder  # noqa: E402
+from gungye_wiki.adapters.store.sqlite_store import content_hash, faults_of  # noqa: E402
+from gungye_wiki.adapters.vcs.dump_history import GitDumpHistory  # noqa: E402
+from gungye_wiki.adapters.vcs.state_folder import journal_question  # noqa: E402
+from gungye_wiki.application import move_format_uc  # noqa: E402
+from gungye_wiki.application.removal_uc import delete_rows, purge_rows, restore_rows  # noqa: E402
+from gungye_wiki.domain.model import DEFAULT_FORMAT, DumpFormatError, Rows  # noqa: E402
+from gungye_wiki.domain.peers import ListedKB  # noqa: E402
+from gungye_wiki.domain.redaction import stored_values  # noqa: E402
+from gungye_wiki.domain.row_time import with_merge_attributes  # noqa: E402
+from gungye_wiki.domain.table_files import digits_of, fault, name_of, names_of, path_of, table_of  # noqa: E402
+from gungye_wiki.domain.table_parts import divided, laid_out  # noqa: E402
 from tests.living_codec import said_by_files  # noqa: E402
 from tests.old_form import git  # noqa: E402
 from tests.rows_contract import CLOCK  # noqa: E402
@@ -339,7 +339,7 @@ class SettledTest(unittest.TestCase):
 
 
 def limit(size: int) -> Any:
-    return mock.patch("kagkit.domain.table_parts.LIMIT", size)
+    return mock.patch("gungye_wiki.domain.table_parts.LIMIT", size)
 
 
 SMALL = 1500  # bytes: nodes and times pass it, sources and passages do not

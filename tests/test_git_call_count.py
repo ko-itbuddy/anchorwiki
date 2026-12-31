@@ -13,11 +13,11 @@ from unittest import mock
 import tests  # noqa: E402, F401 - settings of its own
 from test_fresh_read import GitKBCase, commit_push, git
 
-from kagkit.adapters.vcs import git_env, git_facts
-from kagkit.adapters.vcs.git_vcs import GitVersionControl
-from kagkit.adapters.vcs.questions import open_questions
-from kagkit.adapters.vcs.worktree_snapshot import GitWorktreeSnapshotter
-from kagkit.domain.model import Source
+from gungye_wiki.adapters.vcs import git_env, git_facts
+from gungye_wiki.adapters.vcs.git_vcs import GitVersionControl
+from gungye_wiki.adapters.vcs.questions import open_questions
+from gungye_wiki.adapters.vcs.worktree_snapshot import GitWorktreeSnapshotter
+from gungye_wiki.domain.model import Source
 from scripts import answer, ingest
 
 

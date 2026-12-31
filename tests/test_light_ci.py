@@ -5,10 +5,10 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from kagkit.adapters.codec import sqldump6
-from kagkit.adapters.codec.compression import encode
-from kagkit.adapters.codec.light_check import STAMP, check_merged, stamp_text
-from kagkit.domain.model import canonical_json
+from gungye_wiki.adapters.codec import sqldump6
+from gungye_wiki.adapters.codec.compression import encode
+from gungye_wiki.adapters.codec.light_check import STAMP, check_merged, stamp_text
+from gungye_wiki.domain.model import canonical_json
 from tests.rows_contract import A, B, chunk, edge, node
 from tests.test_fresh_read import git
 
@@ -168,7 +168,7 @@ class LightCITest(unittest.TestCase):
             check_merged(self.kb, "installed")
         config.write_text(stem + "'(a+)+b'\n", encoding="utf-8")
         doc.write_text("a" * 64 + "!\n", encoding="utf-8")
-        with patch("kagkit.adapters.codec.light_check._PATTERN_TIMEOUT", 2):
+        with patch("gungye_wiki.adapters.codec.light_check._PATTERN_TIMEOUT", 2):
             with self.assertRaisesRegex(ValueError, "pattern scan exceeded its time limit"):
                 check_merged(self.kb, "installed")
 

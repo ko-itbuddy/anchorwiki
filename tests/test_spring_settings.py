@@ -14,11 +14,11 @@ for place in (str(ROOT), str(ROOT / "tests")):
 
 import tests  # noqa: E402, F401 - settings of its own
 
-from kagkit.adapters.route_map.spring_routes import SpringRouteReader, _operations  # noqa: E402
-from kagkit.adapters.route_map.spring_queues import _read_settings, _Settings, _Unsure  # noqa: E402
-from kagkit.adapters.route_map.spring_settings import documents, is_private  # noqa: E402
-from kagkit.adapters.route_map.yaml_tree import YamlUnread, parse_yaml  # noqa: E402
-from kagkit.domain.route_map import Call, MapConfig, SourceConfig, Binding, join, show_path  # noqa: E402
+from gungye_wiki.adapters.route_map.spring_routes import SpringRouteReader, _operations  # noqa: E402
+from gungye_wiki.adapters.route_map.spring_queues import _read_settings, _Settings, _Unsure  # noqa: E402
+from gungye_wiki.adapters.route_map.spring_settings import documents, is_private  # noqa: E402
+from gungye_wiki.adapters.route_map.yaml_tree import YamlUnread, parse_yaml  # noqa: E402
+from gungye_wiki.domain.route_map import Call, MapConfig, SourceConfig, Binding, join, show_path  # noqa: E402
 from invented_keys import bot_token, github_token  # noqa: E402
 from test_map_kb import FALLBACK, KbCase, run  # noqa: E402
 from test_map_write import commit  # noqa: E402

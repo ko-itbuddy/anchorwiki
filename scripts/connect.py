@@ -23,15 +23,15 @@ from scripts._python import stop_if_too_old  # noqa: E402
 
 stop_if_too_old("connect", packages=True)  # before an import that such a Python cannot do
 
-from kagkit.adapters.connectors._http import NotSetUp, ServiceRefused  # noqa: E402
-from kagkit.adapters.connectors.atlassian_sign_in import SignInFailed  # noqa: E402
-from kagkit.application.connect_uc import check_remote_unit_status, sync_remote_unit  # noqa: E402
-from kagkit.application.unit_uc import resolve_source_dir  # noqa: E402
-from kagkit.domain.redaction import RefusedContent  # noqa: E402
-from kagkit.domain.design_unit import MAX_UNIT_DIMENSION_PX  # noqa: E402
-from kagkit.domain.given_and_stored import Given, adf_texts, compare, figma_texts, storage_texts  # noqa: E402
-from kagkit.domain.kinds import known_only  # noqa: E402
-from kagkit.domain.tool_output import IMPORT_KINDS  # noqa: E402
+from gungye_wiki.adapters.connectors._http import NotSetUp, ServiceRefused  # noqa: E402
+from gungye_wiki.adapters.connectors.atlassian_sign_in import SignInFailed  # noqa: E402
+from gungye_wiki.application.connect_uc import check_remote_unit_status, sync_remote_unit  # noqa: E402
+from gungye_wiki.application.unit_uc import resolve_source_dir  # noqa: E402
+from gungye_wiki.domain.redaction import RefusedContent  # noqa: E402
+from gungye_wiki.domain.design_unit import MAX_UNIT_DIMENSION_PX  # noqa: E402
+from gungye_wiki.domain.given_and_stored import Given, adf_texts, compare, figma_texts, storage_texts  # noqa: E402
+from gungye_wiki.domain.kinds import known_only  # noqa: E402
+from gungye_wiki.domain.tool_output import IMPORT_KINDS  # noqa: E402
 from scripts._wiring import KBContext, add_kb_option, closes_snapshots, load_kb_context, make_atlassian, make_connector, make_sign_in, report_refused  # noqa: E402
 
 
@@ -105,8 +105,8 @@ ACCOUNT_COMMANDS = ("login", "logout", "tools")
 
 def _account(argv: list[str]) -> int:
     """The commands about the sign-in itself. They print no content, no address of a site and nothing of the sign-in."""
-    from kagkit.adapters.connectors.atlassian_mcp import TOOLS, shape_of
-    from kagkit.adapters.connectors.atlassian_sign_in import LOGIN, LOGOUT, SCOPES
+    from gungye_wiki.adapters.connectors.atlassian_mcp import TOOLS, shape_of
+    from gungye_wiki.adapters.connectors.atlassian_sign_in import LOGIN, LOGOUT, SCOPES
 
     parser = argparse.ArgumentParser(description="The sign-in in the browser. Jira and Confluence share one.")
     parser.add_argument("cmd", choices=ACCOUNT_COMMANDS)
@@ -128,7 +128,7 @@ def _account(argv: list[str]) -> int:
                 print("ok connect atlassian logout signed out, here and at Atlassian")
             else:
                 print("ok connect atlassian logout signed out here")
-                print("WARN connect atlassian Atlassian did not confirm it: remove AnchorWiki at https://id.atlassian.com/manage-profile/apps too", file=sys.stderr)
+                print("WARN connect atlassian Atlassian did not confirm it: remove Gungye Wiki at https://id.atlassian.com/manage-profile/apps too", file=sys.stderr)
         else:
             offered = {str(tool.get("name")): tool for tool in make_atlassian(sign_in).tools()}
             for name in sorted(TOOLS):
@@ -144,11 +144,11 @@ def _account(argv: list[str]) -> int:
 
 def _reader(kind: str, command: str) -> Any:
     if kind == "amplitude":
-        from kagkit.adapters.connectors.amplitude import AmplitudeConnector
+        from gungye_wiki.adapters.connectors.amplitude import AmplitudeConnector
 
         return AmplitudeConnector()
     if kind == "braze":
-        from kagkit.adapters.connectors.braze import BrazeConnector
+        from gungye_wiki.adapters.connectors.braze import BrazeConnector
 
         return BrazeConnector()
     if kind in ("jira", "confluence") and command != "parse-url" and not os.environ.get(f"{kind.upper()}_TOKEN"):
@@ -158,8 +158,8 @@ def _reader(kind: str, command: str) -> Any:
         except NotSetUp:
             stored = False
         if stored:
-            from kagkit.adapters.connectors.confluence import ConfluenceConnector
-            from kagkit.adapters.connectors.jira import JiraConnector
+            from gungye_wiki.adapters.connectors.confluence import ConfluenceConnector
+            from gungye_wiki.adapters.connectors.jira import JiraConnector
             from scripts._wiring import make_asset_cache
 
             cls = JiraConnector if kind == "jira" else ConfluenceConnector
@@ -210,10 +210,10 @@ def _parser() -> argparse.ArgumentParser:
 
 
 def _registered_code_sources(ctx: KBContext) -> tuple[tuple[Path, str], ...]:
-    from kagkit.adapters.vcs.github_tip import parse_github_repo
-    from kagkit.application.sources import own_sources, resolve_source
-    from kagkit.domain.repository import repository_in
-    from kagkit.domain.source_state import is_read
+    from gungye_wiki.adapters.vcs.github_tip import parse_github_repo
+    from gungye_wiki.application.sources import own_sources, resolve_source
+    from gungye_wiki.domain.repository import repository_in
+    from gungye_wiki.domain.source_state import is_read
     from scripts._wiring import read_at_origin
 
     with ctx.codec.look(str(ctx.dump_dir), "source") as look:
@@ -239,7 +239,7 @@ def _registered_code_sources(ctx: KBContext) -> tuple[tuple[Path, str], ...]:
 
 
 def _import_tool(args: argparse.Namespace) -> int:
-    from kagkit.adapters.connectors.tool_import import import_tool
+    from gungye_wiki.adapters.connectors.tool_import import import_tool
     from scripts.design_unit import _tells_of_others
 
     if args.connector not in IMPORT_KINDS:

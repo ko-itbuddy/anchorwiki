@@ -6,8 +6,8 @@ import unittest
 from pathlib import Path
 
 import tests  # noqa: F401 - settings of its own
-from kagkit.adapters.clock import SystemClock
-from kagkit.domain.row_hash import compute_row_sha256, confirmed_problems, latest_verdicts
+from gungye_wiki.adapters.clock import SystemClock
+from gungye_wiki.domain.row_hash import compute_row_sha256, confirmed_problems, latest_verdicts
 from tests.living_codec import WikiCodec
 
 EXAMPLES = Path(__file__).resolve().parents[1] / "examples"

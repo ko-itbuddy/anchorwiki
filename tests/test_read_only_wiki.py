@@ -17,8 +17,8 @@ for folder in (ROOT, ROOT / "tests"):
         sys.path.insert(0, str(folder))
 
 import tests  # noqa: E402,F401
-from kagkit.adapters import state_lock as locks  # noqa: E402
-from kagkit.domain.faults import ChangedMeanwhile  # noqa: E402
+from gungye_wiki.adapters import state_lock as locks  # noqa: E402
+from gungye_wiki.domain.faults import ChangedMeanwhile  # noqa: E402
 from test_fresh_read import GitKBCase  # noqa: E402
 
 CONCEPT = {"key": "k", "phrase": "p", "confidence": "heuristic"}

@@ -10,7 +10,7 @@ import os
 import unittest
 from unittest import mock
 
-from kagkit.domain.model import DEFAULT_FORMAT
+from gungye_wiki.domain.model import DEFAULT_FORMAT
 from tests.test_guard import guard
 from tests.test_plugin_guard import OURS as SCRIPTS, _Folders, plugin_guard
 
@@ -159,15 +159,15 @@ class AgreeTest(_Both):
         for name in sorted(plugin_guard._OUR_NAMES):
             self.lines(True, f"cat /tmp/x >> {other}/{name}", f"echo x | tee -a {other}/{name}", f"cd {other} && echo x >> {name}", f'D={other}; echo x >> "$D/{name}"')
             self.lines(False, f"cat {other}/{name}")
-        self.lines(True, f"echo x >> {other}/anchorwiki-beta/config/defaults.toml")
+        self.lines(True, f"echo x >> {other}/gungye-wiki-beta/config/defaults.toml")
         self.lines(False, f"echo x >> {other}/defaults.toml", f"rm -f {other}/*.txt")
 
     def test_where_the_lists_lie_without_a_setting(self) -> None:
         lists = self.lists.as_posix()
         with mock.patch.dict(os.environ):
-            del os.environ["KAG_CONFIG_DIR"]
-            self.lines(True, "echo x >> ~/.config/anchorwiki/defaults.toml", "rm $HOME/.config/anchorwiki/knowledge-bases.toml")
-            self.lines(False, "cat ~/.config/anchorwiki/defaults.toml", f"echo x >> {lists}/defaults.toml")
+            del os.environ["GUNGYE_WIKI_CONFIG_DIR"]
+            self.lines(True, "echo x >> ~/.config/gungye-wiki/defaults.toml", "rm $HOME/.config/gungye-wiki/knowledge-bases.toml")
+            self.lines(False, "cat ~/.config/gungye-wiki/defaults.toml", f"echo x >> {lists}/defaults.toml")
 
     def test_a_push_without_its_check(self) -> None:
         kb, top = self.kb.as_posix(), self.top.as_posix()

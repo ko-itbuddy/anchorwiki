@@ -16,14 +16,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import tests  # noqa: E402, F401 - settings of its own
 from first_search_case import FirstSearchCase, checked_view  # noqa: E402
-from kagkit.adapters.cache import view_cache  # noqa: E402
+from gungye_wiki.adapters.cache import view_cache  # noqa: E402
 from tests.living_codec import WikiCodec  # noqa: E402
-from kagkit.adapters.evidence.code_adapter import CodeEvidenceAdapter  # noqa: E402
-from kagkit.adapters.store.following import FollowingStore, SeededStore  # noqa: E402
-from kagkit.application import view_uc  # noqa: E402
-from kagkit.domain.faults import RowsRefused  # noqa: E402
-from kagkit.domain.model import DEFAULT_FORMAT, DumpFormatError, Rows  # noqa: E402
-from kagkit.domain.row_hash import row_key_for_row  # noqa: E402
+from gungye_wiki.adapters.evidence.code_adapter import CodeEvidenceAdapter  # noqa: E402
+from gungye_wiki.adapters.store.following import FollowingStore, SeededStore  # noqa: E402
+from gungye_wiki.application import view_uc  # noqa: E402
+from gungye_wiki.domain.faults import RowsRefused  # noqa: E402
+from gungye_wiki.domain.model import DEFAULT_FORMAT, DumpFormatError, Rows  # noqa: E402
+from gungye_wiki.domain.row_hash import row_key_for_row  # noqa: E402
 from scripts import _wiring  # noqa: E402
 from test_fresh_read import git  # noqa: E402
 

@@ -11,10 +11,10 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 import tests  # noqa: E402, F401 - settings of its own
-from kagkit.domain.design_unit import DesignUnitSpec  # noqa: E402
-from kagkit.domain.law_text import amended_act, file_slug  # noqa: E402
-from kagkit.domain.pack_schema import FieldSpec, RelSpec  # noqa: E402
-from kagkit.domain.unit_rows import fields_of_unit, keyword_key, relation_below, type_of_unit  # noqa: E402
+from gungye_wiki.domain.design_unit import DesignUnitSpec  # noqa: E402
+from gungye_wiki.domain.law_text import amended_act, file_slug  # noqa: E402
+from gungye_wiki.domain.pack_schema import FieldSpec, RelSpec  # noqa: E402
+from gungye_wiki.domain.unit_rows import fields_of_unit, keyword_key, relation_below, type_of_unit  # noqa: E402
 
 
 class LawTextTest(unittest.TestCase):

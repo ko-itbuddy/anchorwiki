@@ -9,13 +9,13 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from kagkit.adapters.lesson_places import files_for, lesson_places_file, read_lesson_places
-from kagkit.adapters.log_rows import SEEN
-from kagkit.adapters.vcs.trust import is_trusted, lesson_fact, outside_fact, remember, take_back_one
-from kagkit.application.review_uc import add_review_verdict
-from kagkit.domain.lesson_files import lesson_id
-from kagkit.domain.lesson_list import LessonList, ListedFiles, ListedLine, as_json, from_json
-from kagkit.domain.shell_words import quoted
+from gungye_wiki.adapters.lesson_places import files_for, lesson_places_file, read_lesson_places
+from gungye_wiki.adapters.log_rows import SEEN
+from gungye_wiki.adapters.vcs.trust import is_trusted, lesson_fact, outside_fact, remember, take_back_one
+from gungye_wiki.application.review_uc import add_review_verdict
+from gungye_wiki.domain.lesson_files import lesson_id
+from gungye_wiki.domain.lesson_list import LessonList, ListedFiles, ListedLine, as_json, from_json
+from gungye_wiki.domain.shell_words import quoted
 from scripts import check, delete, fetch, ingest, init, update
 from scripts._wiring import load_kb_context
 from tests.hashes import sha_of
@@ -362,7 +362,7 @@ class TestTheListForTheHook(FilesCase):
 
     def test_a_place_that_lost_its_yes_is_in_no_list(self) -> None:
         self.name(self.file)
-        with mock.patch("kagkit.adapters.lesson_places.is_trusted", return_value=False):
+        with mock.patch("gungye_wiki.adapters.lesson_places.is_trusted", return_value=False):
             self.run_as(0, "index")
         self.assertFalse(lesson_places_file().exists())
 
@@ -377,17 +377,17 @@ class TestTheListForTheHook(FilesCase):
 
     def test_with_no_folder_of_settings_named_it_lies_beside_the_others_in_the_home_folder(self) -> None:
         with mock.patch.dict(os.environ):
-            del os.environ["KAG_CONFIG_DIR"]
+            del os.environ["GUNGYE_WIKI_CONFIG_DIR"]
             for made in ("knowledge-bases.toml", "work-log.toml"):
-                kept = self.home / ".config" / "anchorwiki" / made
+                kept = self.home / ".config" / "gungye-wiki" / made
                 kept.parent.mkdir(parents=True, exist_ok=True)
                 kept.parent.chmod(0o700)
                 kept.write_bytes((self.tmp / "settings" / made).read_bytes())
                 kept.chmod(0o600)
             self.name(self.file)
-            self.assertEqual(lesson_places_file(), self.home / ".config" / "anchorwiki" / "lesson-places.json")
+            self.assertEqual(lesson_places_file(), self.home / ".config" / "gungye-wiki" / "lesson-places.json")
             self.assertTrue(lesson_places_file().is_file())
-        self.assertEqual(sorted(p.name for p in self.home.iterdir()), [".config", "anchorwiki"])
+        self.assertEqual(sorted(p.name for p in self.home.iterdir()), [".config", "gungye-wiki"])
 
     def test_a_list_that_cannot_be_trusted_or_understood_is_none(self) -> None:
         self.name(self.file)

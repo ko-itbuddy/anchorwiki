@@ -8,10 +8,10 @@ from dataclasses import replace
 from typing import Any
 
 import tests  # noqa: F401  (settings of the test run)
-from kagkit.domain.answer_schema import AnswerPacket, grade_badge, render_answer_markdown, validate_ai_response_against_packet
-from kagkit.domain.reach import NEVER_READ, OPEN_PLACE, Reach, Short, what_breaks
-from kagkit.domain.reach_text import breaks_as_dict, lines_of_breaks, with_ended_ends
-from kagkit.domain.short_answer import fit
+from gungye_wiki.domain.answer_schema import AnswerPacket, grade_badge, render_answer_markdown, validate_ai_response_against_packet
+from gungye_wiki.domain.reach import NEVER_READ, OPEN_PLACE, Reach, Short, what_breaks
+from gungye_wiki.domain.reach_text import breaks_as_dict, lines_of_breaks, with_ended_ends
+from gungye_wiki.domain.short_answer import fit
 from tests.test_look_before_a_change import PACK
 from tests.test_what_breaks import SHOP, Near, Told
 

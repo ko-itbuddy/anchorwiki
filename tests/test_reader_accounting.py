@@ -7,10 +7,10 @@ import unittest
 from unittest.mock import Mock
 
 import tests  # noqa: F401
-from kagkit.adapters.call_graph.reader import JavaCallReader
-from kagkit.application.map_uc import build_route_map
-from kagkit.domain.route_map import MapConfig
-from kagkit.ports.route_map import SourceFiles
+from gungye_wiki.adapters.call_graph.reader import JavaCallReader
+from gungye_wiki.application.map_uc import build_route_map
+from gungye_wiki.domain.route_map import MapConfig
+from gungye_wiki.ports.route_map import SourceFiles
 from scripts import ddl, map as draw
 
 

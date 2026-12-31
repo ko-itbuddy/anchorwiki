@@ -12,11 +12,11 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 import tests  # noqa: E402, F401 - settings of its own
-from kagkit.adapters.evidence.code_adapter import CodeEvidenceAdapter  # noqa: E402
-from kagkit.adapters.evidence.doc_adapter import DocEvidenceAdapter  # noqa: E402
-from kagkit.domain.pack_schema import ChunkerRule  # noqa: E402
-from kagkit.domain.pieces import cut_elsewhere, links_now, not_replaced, number_repeats, of_unread, rule_of, same_cut, types_no_rule_takes  # noqa: E402
-from kagkit.ports.protocols import CodeEvidence  # noqa: E402
+from gungye_wiki.adapters.evidence.code_adapter import CodeEvidenceAdapter  # noqa: E402
+from gungye_wiki.adapters.evidence.doc_adapter import DocEvidenceAdapter  # noqa: E402
+from gungye_wiki.domain.pack_schema import ChunkerRule  # noqa: E402
+from gungye_wiki.domain.pieces import cut_elsewhere, links_now, not_replaced, number_repeats, of_unread, rule_of, same_cut, types_no_rule_takes  # noqa: E402
+from gungye_wiki.ports.protocols import CodeEvidence  # noqa: E402
 
 
 def piece(source: str, chunk_id: str, text: str = "text", **place: object) -> dict[str, Any]:

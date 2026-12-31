@@ -15,11 +15,11 @@ if str(ROOT) not in sys.path:
 
 import tests  # noqa: E402, F401 - settings of its own
 from tests import in_program  # noqa: E402
-from kagkit.adapters.fs import LocalFS  # noqa: E402
-from kagkit.adapters.projection.gemini_proj import GeminiProjection  # noqa: E402
-from kagkit.adapters.projection.plugin_proj import PluginProjection  # noqa: E402
-from kagkit.adapters.reader.cli_reader import GeminiCliReaderAdapter  # noqa: E402
-from kagkit.application.project_uc import project_agents  # noqa: E402
+from gungye_wiki.adapters.fs import LocalFS  # noqa: E402
+from gungye_wiki.adapters.projection.gemini_proj import GeminiProjection  # noqa: E402
+from gungye_wiki.adapters.projection.plugin_proj import PluginProjection  # noqa: E402
+from gungye_wiki.adapters.reader.cli_reader import GeminiCliReaderAdapter  # noqa: E402
+from gungye_wiki.application.project_uc import project_agents  # noqa: E402
 
 
 class TestPluginsGeminiSecurity(unittest.TestCase):
@@ -41,7 +41,7 @@ class TestPluginsGeminiSecurity(unittest.TestCase):
         self.assertIn(".gemini/settings.json", rendered)
         self.assertIn("gemini-extension.json", rendered)
         ext = json.loads(rendered["gemini-extension.json"])
-        self.assertEqual(ext["name"], "anchorwiki")
+        self.assertEqual(ext["name"], "gungye-wiki")
         self.assertIn("gemini-2.5-flash-lite", rendered[".gemini/agents/kb-reader.md"])
 
     def test_plugin_projection_emits_claude_codex_and_agy_bundles(self) -> None:
@@ -56,7 +56,7 @@ class TestPluginsGeminiSecurity(unittest.TestCase):
         self.assertIn("skills/ask/SKILL.md", rendered)
         (plugin,) = json.loads(rendered[".claude-plugin/marketplace.json"])["plugins"]
         self.assertEqual(plugin["source"], "./")
-        for needed in ("scripts/anc", "scripts/anc.py", "kagkit/__init__.py", "agent-src/hooks/guard.py", "agent-src/triggers.toml"):
+        for needed in ("scripts/gye", "scripts/gye.py", "gungye_wiki/__init__.py", "agent-src/hooks/guard.py", "agent-src/triggers.toml"):
             self.assertTrue((ROOT / plugin["source"] / needed).is_file(), needed)
 
     def test_a_skill_that_nobody_projects_is_found_at_the_top_too(self) -> None:

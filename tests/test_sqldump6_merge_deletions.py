@@ -20,14 +20,14 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: F401 - isolated settings
-from kagkit.adapters.clock import FixedClock
-from kagkit.adapters.codec import sqldump6
-from kagkit.adapters.fs import LocalFS
-from kagkit.adapters.pack_toml import TomlPackLoader
-from kagkit.adapters.store.sqlite_store import faults_of
-from kagkit.application.gateway import init_kb
-from kagkit.application.removal_uc import delete_rows, restore_rows
-from kagkit.domain.row_uids import COLUMN as UID
+from gungye_wiki.adapters.clock import FixedClock
+from gungye_wiki.adapters.codec import sqldump6
+from gungye_wiki.adapters.fs import LocalFS
+from gungye_wiki.adapters.pack_toml import TomlPackLoader
+from gungye_wiki.adapters.store.sqlite_store import faults_of
+from gungye_wiki.application.gateway import init_kb
+from gungye_wiki.application.removal_uc import delete_rows, restore_rows
+from gungye_wiki.domain.row_uids import COLUMN as UID
 from scripts import build, check, migrate, restore, update
 from tests.living_codec import WikiCodec, read_rows, whole_state, write_rows
 from tests.test_map_kb import commit as git_commit_src, git as git_src, run
@@ -194,8 +194,8 @@ class _RepoCase(unittest.TestCase):
         with mock.patch.dict(
             os.environ,
             {
-                "KAG_CONFIG_DIR": str(root / "settings"),
-                "KAG_CACHE_DIR": str(root / "cache"),
+                "GUNGYE_WIKI_CONFIG_DIR": str(root / "settings"),
+                "GUNGYE_WIKI_CACHE_DIR": str(root / "cache"),
             },
         ):
             init_kb(
@@ -278,8 +278,8 @@ class _RepoCase(unittest.TestCase):
             mock.patch.dict(
                 os.environ,
                 {
-                    "KAG_CONFIG_DIR": str(self.tmp / "settings"),
-                    "KAG_CACHE_DIR": str(self.tmp / "cache"),
+                    "GUNGYE_WIKI_CONFIG_DIR": str(self.tmp / "settings"),
+                    "GUNGYE_WIKI_CACHE_DIR": str(self.tmp / "cache"),
                 },
             )
         )
@@ -340,7 +340,7 @@ class _RepoCase(unittest.TestCase):
                 self.assertIn("migrate.py --merge", output)
 
     def uid_of(self, table: str, pk: tuple[Any, ...]) -> str:
-        from kagkit.domain import tsid
+        from gungye_wiki.domain import tsid
 
         return tsid.to_text(whole_state(self.codec, str(self.dumps)).uids[(table, pk)])
 
@@ -692,10 +692,10 @@ class TestDeletionItemWithoutFieldsAndMultiPart(_RepoCase):
         self.assertTrue(any("deleted_row_item.sql:" in e and "node:m1" in e for e in errs), errs)
 
     def test_two_part_table_reports_exact_part_and_line_numbers(self) -> None:
-        from kagkit.domain import tsid
-        from kagkit.domain.model import DumpFormatError
-        from kagkit.domain.table_files import names_of
-        from kagkit.domain.table_parts import file_of_row
+        from gungye_wiki.domain import tsid
+        from gungye_wiki.domain.model import DumpFormatError
+        from gungye_wiki.domain.table_files import names_of
+        from gungye_wiki.domain.table_parts import file_of_row
 
         u_a = tsid.to_text(tsid.from_key("node", ["a"], 1))
         u_b = tsid.to_text(tsid.from_key("node", ["b"], 1))
@@ -781,7 +781,7 @@ class TestDetailShaIntegrity(_RepoCase):
                         self.assertIn("migrate.py --merge", output)
 
     def test_trial_1b_moved_uid_evidence_splice_stops_and_settles(self) -> None:
-        from kagkit.domain.model import DumpFormatError
+        from gungye_wiki.domain.model import DumpFormatError
 
         self.branch("one")
         rows = read_rows(self.codec, str(self.dumps))
@@ -938,9 +938,9 @@ class TestDetailShaIntegrity(_RepoCase):
                     self.assertEqual(code, 0, out)
 
     def test_cross_part_duplicate_pk_and_uid_refuse_with_both_places(self) -> None:
-        from kagkit.domain import tsid
-        from kagkit.domain.model import DumpFormatError
-        from kagkit.domain.table_files import names_of
+        from gungye_wiki.domain import tsid
+        from gungye_wiki.domain.model import DumpFormatError
+        from gungye_wiki.domain.table_files import names_of
 
         u1 = tsid.to_text(tsid.from_key("node", ["dup"], 1))
         u2 = tsid.to_text(tsid.from_key("node", ["dup2"], 1))
@@ -979,9 +979,9 @@ class TestDetailShaIntegrity(_RepoCase):
 
 class TestDeletedRowDetailSha(_RepoCase):
     def test_missing_deleted_fields_and_migration_are_refused(self) -> None:
-        from kagkit.domain import tsid
-        from kagkit.domain.model import DumpFormatError
-        from kagkit.domain.removal import Content
+        from gungye_wiki.domain import tsid
+        from gungye_wiki.domain.model import DumpFormatError
+        from gungye_wiki.domain.removal import Content
 
         self.branch("del-fields")
         self.delete("node:m2")
@@ -1041,8 +1041,8 @@ class TestDeletedRowDetailSha(_RepoCase):
                     sqldump6.parse_files(damaged, strict=True, uids={})
 
     def test_restore_x_purge_with_partial_deleted_fields_is_settled_not_refused(self) -> None:
-        from kagkit.domain import tsid
-        from kagkit.domain.removal import Content
+        from gungye_wiki.domain import tsid
+        from gungye_wiki.domain.removal import Content
 
         ruid = self.uid_of("node", ("m2",))
         duid_1 = tsid.to_text(tsid.from_key("node", ["m2"], 2))
@@ -1191,7 +1191,7 @@ class TestTakeFromCommit(_RepoCase):
         self.assertNotIn(token, all_sql)
 
     def test_take_from_commit_screens_secret_in_older_summary(self) -> None:
-        from kagkit.domain.redaction import find_values
+        from gungye_wiki.domain.redaction import find_values
 
         secret = "ghp_" + "a1b2c3d4e5f6" * 3
         self.assertTrue(find_values(secret), "test fixture must trigger find_values")
@@ -1238,7 +1238,7 @@ class TestTakeFromCommit(_RepoCase):
 
     def test_purge_settles_across_id_migration_both_directions(self) -> None:
         """B4: _rehydrate_deletions populates moves before _purged_row_keys."""
-        from kagkit.adapters.codec import sqldump6
+        from gungye_wiki.adapters.codec import sqldump6
 
         mig_name = "id-migration-1.json"
         (self.kb / mig_name).write_text(
@@ -1271,7 +1271,7 @@ class TestTakeFromCommit(_RepoCase):
 
     def test_take_evidence_accepts_hash_separator(self) -> None:
         """M1: plan_commit_takes matches evidence:<row_key>#<seq> against torn evidence row."""
-        from kagkit.adapters.git_merge import plan_commit_takes
+        from gungye_wiki.adapters.git_merge import plan_commit_takes
         from scripts._wiring import codec_apart, load_kb_context
 
         self.branch("ev-base")

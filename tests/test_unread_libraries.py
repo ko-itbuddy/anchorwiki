@@ -13,9 +13,9 @@ from pathlib import Path
 from unittest import mock
 
 import tests  # noqa: F401 - settings of its own
-from kagkit.adapters import route_map, table_access
-from kagkit.adapters.libraries.registry import declared, known
-from kagkit.adapters.libraries.scan import ImportScan, imports_of
+from gungye_wiki.adapters import route_map, table_access
+from gungye_wiki.adapters.libraries.registry import declared, known
+from gungye_wiki.adapters.libraries.scan import ImportScan, imports_of
 from scripts import add_source, build, fetch, init, map as draw, query
 from tests.test_ddl_kb import commit, git
 from tests.test_peers import run
@@ -99,7 +99,7 @@ class ScanTest(unittest.TestCase):
 class MapTest(unittest.TestCase):
     def setUp(self) -> None:
         self.top = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
-        self.enterContext(mock.patch.dict(os.environ, KAG_CONFIG_DIR=str(self.top / "c"), KAG_CACHE_DIR=str(self.top / "k")))
+        self.enterContext(mock.patch.dict(os.environ, GUNGYE_WIKI_CONFIG_DIR=str(self.top / "c"), GUNGYE_WIKI_CACHE_DIR=str(self.top / "k")))
         self.kb, self.api = self.top / "kb", self.top / "api"
         shutil.copytree(ROOT / "packs/code-repo", self.top / "pack")
         self.run_it(init, "--pack", str(self.top / "pack"))

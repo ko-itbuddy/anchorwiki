@@ -13,11 +13,11 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402, F401 - settings of its own
-from kagkit.adapters.store.sqlite_store import faults_of  # noqa: E402
-from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
-from kagkit.domain.model import TABLE_ORDER, Rows  # noqa: E402
-from kagkit.domain.removal import DELETED, LIVE, PURGED, Content, Deletions, Move, RestoreError, in_order, take_out  # noqa: E402
-from kagkit.domain.row_hash import row_key_for_row  # noqa: E402
+from gungye_wiki.adapters.store.sqlite_store import faults_of  # noqa: E402
+from gungye_wiki.adapters.pack_toml import TomlPackLoader  # noqa: E402
+from gungye_wiki.domain.model import TABLE_ORDER, Rows  # noqa: E402
+from gungye_wiki.domain.removal import DELETED, LIVE, PURGED, Content, Deletions, Move, RestoreError, in_order, take_out  # noqa: E402
+from gungye_wiki.domain.row_hash import row_key_for_row  # noqa: E402
 
 PACK = TomlPackLoader().load(str(ROOT / "packs" / "code-repo"))
 AUTHOR = {"origin": "agent", "confidence": "confirmed"}

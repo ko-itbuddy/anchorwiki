@@ -14,9 +14,9 @@ from scripts._python import stop_if_too_old  # noqa: E402
 
 stop_if_too_old("project", packages=True)  # before an import that such a Python cannot do
 
-from kagkit.adapters.fs import LocalFS  # noqa: E402
-from kagkit.adapters.projection._frontmatter import CloneProjection  # noqa: E402
-from kagkit.application.project_uc import project_agents  # noqa: E402
+from gungye_wiki.adapters.fs import LocalFS  # noqa: E402
+from gungye_wiki.adapters.projection._frontmatter import CloneProjection  # noqa: E402
+from gungye_wiki.application.project_uc import project_agents  # noqa: E402
 from scripts._output import plain_output  # noqa: E402
 from scripts.skill_share import refresh_stamp  # noqa: E402
 from scripts._wiring import make_projections  # noqa: E402

@@ -18,10 +18,10 @@ for entry in (str(ROOT), str(ROOT / "tests")):
         sys.path.insert(0, entry)
 
 import tests  # noqa: E402, F401 - settings of its own
-from kagkit.adapters.clock import FixedClock  # noqa: E402
-from kagkit.application.refresh_uc import refresh_evidence  # noqa: E402
-from kagkit.domain.chunking import chunk_markdown_sections  # noqa: E402
-from kagkit.domain.model import DEFAULT_FORMAT, Locator, Rows, Source  # noqa: E402
+from gungye_wiki.adapters.clock import FixedClock  # noqa: E402
+from gungye_wiki.application.refresh_uc import refresh_evidence  # noqa: E402
+from gungye_wiki.domain.chunking import chunk_markdown_sections  # noqa: E402
+from gungye_wiki.domain.model import DEFAULT_FORMAT, Locator, Rows, Source  # noqa: E402
 from scripts import add_source, answer, build, check, fetch, init, migrate, record, refresh  # noqa: E402
 from scripts._wiring import load_kb_context, make_evidence_adapters  # noqa: E402
 from test_source_dates import git  # noqa: E402
@@ -45,7 +45,7 @@ class NoteCase(unittest.TestCase):
 
     def setUp(self) -> None:
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
-        self.enterContext(mock.patch.dict("os.environ", {"KAG_CACHE_DIR": str(self.root / "cache")}))
+        self.enterContext(mock.patch.dict("os.environ", {"GUNGYE_WIKI_CACHE_DIR": str(self.root / "cache")}))
         self.now = FixedClock(datetime(2024, 1, 1, 12, tzinfo=timezone.utc))
         self.enterContext(mock.patch("scripts._wiring.SystemClock", lambda: self.now))
         self.kb, self.docs = self.root / "wiki" / "kb", self.root / "docs"

@@ -15,14 +15,14 @@ for entry in (str(ROOT), str(ROOT / "tests")):
         sys.path.insert(0, entry)
 
 import tests  # noqa: E402, F401
-from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
-from kagkit.adapters.store.findings_store import FindingsStore  # noqa: E402
-from kagkit.application.blocked_uc import _Links  # noqa: E402
-from kagkit.application.findings import Found  # noqa: E402
-from kagkit.application.look_uc import _further, starts_of  # noqa: E402
-from kagkit.application.parts_uc import _fact  # noqa: E402
-from kagkit.application.relations_uc import RelationLines, edge_key  # noqa: E402
-from kagkit.domain.pack_merge import merge_packs  # noqa: E402
+from gungye_wiki.adapters.pack_toml import TomlPackLoader  # noqa: E402
+from gungye_wiki.adapters.store.findings_store import FindingsStore  # noqa: E402
+from gungye_wiki.application.blocked_uc import _Links  # noqa: E402
+from gungye_wiki.application.findings import Found  # noqa: E402
+from gungye_wiki.application.look_uc import _further, starts_of  # noqa: E402
+from gungye_wiki.application.parts_uc import _fact  # noqa: E402
+from gungye_wiki.application.relations_uc import RelationLines, edge_key  # noqa: E402
+from gungye_wiki.domain.pack_merge import merge_packs  # noqa: E402
 
 _LOADER = TomlPackLoader()
 _JIRA_PACK = _LOADER.load(str(ROOT / "packs" / "jira-tickets"))

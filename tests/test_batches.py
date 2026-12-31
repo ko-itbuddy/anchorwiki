@@ -15,12 +15,12 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402,F401
-from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
-from kagkit.adapters.store.built_tables import BUILD_INFO, CHUNK_FTS, WORD_PAIR  # noqa: E402
-from kagkit.adapters.store.models import MODELS  # noqa: E402
-from kagkit.adapters.store.rows import Writing, add, batch, forget, put, take, take_lines  # noqa: E402
-from kagkit.adapters.store.sqlite_store import SqliteStore  # noqa: E402
-from kagkit.domain.model import Rows  # noqa: E402
+from gungye_wiki.adapters.pack_toml import TomlPackLoader  # noqa: E402
+from gungye_wiki.adapters.store.built_tables import BUILD_INFO, CHUNK_FTS, WORD_PAIR  # noqa: E402
+from gungye_wiki.adapters.store.models import MODELS  # noqa: E402
+from gungye_wiki.adapters.store.rows import Writing, add, batch, forget, put, take, take_lines  # noqa: E402
+from gungye_wiki.adapters.store.sqlite_store import SqliteStore  # noqa: E402
+from gungye_wiki.domain.model import Rows  # noqa: E402
 
 PACK = TomlPackLoader().load(str(ROOT / "packs" / "code-repo"))
 # One row at a time, a row replaced by another, a rule passed over, a savepoint beside many rows, a model that belongs to one database.
@@ -97,7 +97,7 @@ class Batches(unittest.TestCase):
 
     def test_the_store_leaves_these_alone(self) -> None:
         found = [
-            f"{path.name}:{part.lineno} {part.func.attr}" for path in sorted((ROOT / "kagkit" / "adapters" / "store").glob("*.py"))
+            f"{path.name}:{part.lineno} {part.func.attr}" for path in sorted((ROOT / "gungye_wiki" / "adapters" / "store").glob("*.py"))
             for part in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
             if isinstance(part, ast.Call) and isinstance(part.func, ast.Attribute) and part.func.attr in NOT_HERE]
         self.assertEqual(found, [])

@@ -47,34 +47,34 @@ from scripts._python import stop_if_too_old  # noqa: E402
 
 stop_if_too_old("record", packages=True)  # before an import that such a Python cannot do
 
-from kagkit.domain.redaction import mask_tree, mask_values  # noqa: E402
-from kagkit.domain.relation_values import VALUES_OF_RELATIONS  # noqa: E402
-from kagkit.domain.alignment import content_words, squeeze  # noqa: E402
-from kagkit.domain.decision import decision_types, named_by_mail, older_notes  # noqa: E402
-from kagkit.domain.derived import compute_fingerprint  # noqa: E402
-from kagkit.domain.fitting_relations import fitting  # noqa: E402
-from kagkit.domain.keyword_choice import Limits  # noqa: E402
-from kagkit.domain.faults import in_words  # noqa: E402
-from kagkit.application.mask_uc import masked_said  # noqa: E402
-from kagkit.adapters.evidence.media_adapter import media_evidence_adapter  # noqa: E402
-from kagkit.application.ops_branch_uc import measurement_problem  # noqa: E402
-from kagkit.domain.model import JSON_COLUMNS, TABLE_SPECS, Change, DriftStatus, Locator, Rows, normalize_row, row_pk_tuple  # noqa: E402
-from kagkit.domain.node_id import new_id, source_of  # noqa: E402
-from kagkit.domain.ops_facts import CONNECTION_SECRET_MESSAGE, find_connection_secret, idea_problem  # noqa: E402
-from kagkit.domain.removal import PURGED  # noqa: E402
-from kagkit.domain.repository import REPOSITORY, repository_in  # noqa: E402
-from kagkit.domain.row_hash import parse_row_key, row_key_for_row  # noqa: E402
-from kagkit.domain.shell_words import in_powershell, quoted  # noqa: E402
-from kagkit.domain.told import has_control, one_line  # noqa: E402
-from kagkit.domain.writer_rules import attrs_of, fills_no_gap, model_definition  # noqa: E402
+from gungye_wiki.domain.redaction import mask_tree, mask_values  # noqa: E402
+from gungye_wiki.domain.relation_values import VALUES_OF_RELATIONS  # noqa: E402
+from gungye_wiki.domain.alignment import content_words, squeeze  # noqa: E402
+from gungye_wiki.domain.decision import decision_types, named_by_mail, older_notes  # noqa: E402
+from gungye_wiki.domain.derived import compute_fingerprint  # noqa: E402
+from gungye_wiki.domain.fitting_relations import fitting  # noqa: E402
+from gungye_wiki.domain.keyword_choice import Limits  # noqa: E402
+from gungye_wiki.domain.faults import in_words  # noqa: E402
+from gungye_wiki.application.mask_uc import masked_said  # noqa: E402
+from gungye_wiki.adapters.evidence.media_adapter import media_evidence_adapter  # noqa: E402
+from gungye_wiki.application.ops_branch_uc import measurement_problem  # noqa: E402
+from gungye_wiki.domain.model import JSON_COLUMNS, TABLE_SPECS, Change, DriftStatus, Locator, Rows, normalize_row, row_pk_tuple  # noqa: E402
+from gungye_wiki.domain.node_id import new_id, source_of  # noqa: E402
+from gungye_wiki.domain.ops_facts import CONNECTION_SECRET_MESSAGE, find_connection_secret, idea_problem  # noqa: E402
+from gungye_wiki.domain.removal import PURGED  # noqa: E402
+from gungye_wiki.domain.repository import REPOSITORY, repository_in  # noqa: E402
+from gungye_wiki.domain.row_hash import parse_row_key, row_key_for_row  # noqa: E402
+from gungye_wiki.domain.shell_words import in_powershell, quoted  # noqa: E402
+from gungye_wiki.domain.told import has_control, one_line  # noqa: E402
+from gungye_wiki.domain.writer_rules import attrs_of, fills_no_gap, model_definition  # noqa: E402
 from scripts._copies import tell_cleared  # noqa: E402
 from scripts._wiring import add_kb_option, closes_snapshots, load_kb_context, make_code_analyzers, make_evidence_adapters, make_vcs_by_kind, named_row, packs_that_know, tell_personal  # noqa: E402
 
 if TYPE_CHECKING:
-    from kagkit.application.gateway import Batch
-    from kagkit.application.proof_uc import CitedCode
-    from kagkit.ports.rows import Change as Unit
-    from kagkit.ports.rows import Look
+    from gungye_wiki.application.gateway import Batch
+    from gungye_wiki.application.proof_uc import CitedCode
+    from gungye_wiki.ports.rows import Change as Unit
+    from gungye_wiki.ports.rows import Look
     from scripts._wiring import KBContext
 
 
@@ -113,7 +113,7 @@ def _has_connection_secret(value: Any) -> bool:
 
 
 def _media_row(ctx: KBContext, rows: Rows, row: dict[str, Any]) -> dict[str, Any] | None:
-    from kagkit.application.sources import resolve_source
+    from gungye_wiki.application.sources import resolve_source
 
     raw = rows.get("source", (str(row.get("source")),))
     if raw is None or ctx.pack.adapter_of(str(raw["kind"])) != "media":
@@ -142,8 +142,8 @@ def _evidence_spelling(ctx: KBContext, rows: Rows, value: str) -> str:
 
 def _cited_in(ctx: KBContext, rows: Rows, values: list[str]) -> list[dict]:
     """The evidence rows of --evidence; ValueError when one cannot be cited or is not what the source says now."""
-    from kagkit.application.cite_uc import evidence_at
-    from kagkit.application.sources import local_only_citations, own_sources, resolve_source
+    from gungye_wiki.application.cite_uc import evidence_at
+    from gungye_wiki.application.sources import local_only_citations, own_sources, resolve_source
 
     if not values:
         return []
@@ -165,7 +165,7 @@ def _cited_in(ctx: KBContext, rows: Rows, values: list[str]) -> list[dict]:
 
 def _cited(ctx: KBContext, values: list[str]) -> list[dict]:
     """The same from what is stored. A source whose pieces are older than a place asked for is read again, once."""
-    from kagkit.application.cite_uc import NotInDocument
+    from gungye_wiki.application.cite_uc import NotInDocument
 
     read: set[str] = set()
     while values:
@@ -182,7 +182,7 @@ def _cited(ctx: KBContext, values: list[str]) -> list[dict]:
 
 def _read_again(ctx: KBContext, source: str) -> None:
     """What `update` does for this source, told in notes. ValueError: it cannot be read now."""
-    from kagkit.application.cite_uc import read_again
+    from gungye_wiki.application.cite_uc import read_again
 
     done = read_again(
         source, ctx.fs, ctx.codec, ctx.clock, ctx.pack, make_vcs_by_kind(ctx.kb_dir), make_evidence_adapters(ctx.kb_dir),
@@ -209,7 +209,7 @@ def _masked_fields(row: dict) -> list[str]:
 
 def _replaced(ctx: KBContext, rows: Rows, table: str, row: dict[str, Any], numbers: list[int]) -> tuple[list[Change], str]:
     """The deletions that --instead-of asks for; a piece that may stand refuses all of them."""
-    from kagkit.application.changed_evidence_uc import NO_LONGER_STANDS, compare
+    from gungye_wiki.application.changed_evidence_uc import NO_LONGER_STANDS, compare
 
     key = row_key_for_row(table, normalize_row(table, row))
     stored = {int(e["seq"]): e for e in rows.find("evidence", row_key=key)}
@@ -308,10 +308,10 @@ def _with_hints(ctx: KBContext, seen: Look | Batch, error: str, table: str, row:
 
 
 def _none_fits(gap_id: str, kb: str, values: list[str], argv: list[str] | None) -> int:
-    from kagkit.application.evidence_gate_uc import stale_items
-    from kagkit.application.gap_uc import prepare_none
-    from kagkit.application.gateway import record_none
-    from kagkit.application.screen_gaps_uc import prepare_no_screen, screen_of
+    from gungye_wiki.application.evidence_gate_uc import stale_items
+    from gungye_wiki.application.gap_uc import prepare_none
+    from gungye_wiki.application.gateway import record_none
+    from gungye_wiki.application.screen_gaps_uc import prepare_no_screen, screen_of
 
     try:
         ctx = load_kb_context(kb, sources="read")
@@ -405,7 +405,7 @@ def _line(text: str) -> tuple[str, dict[str, Any], dict[str, Any]]:
 
 def _unsayable(said: dict[str, str], label: str) -> str:
     """Why this question or reason cannot be kept, or ''. It goes into a file of the wiki as it is written."""
-    from kagkit.application.linked_uc import repeats_label
+    from gungye_wiki.application.linked_uc import repeats_label
 
     if said["ask"] and repeats_label(said["ask"], label):
         return "the question only repeats the name of the row, so it proves nothing; ask it as one who does not know the name would"
@@ -438,7 +438,7 @@ def _add(
     said: dict[str, str] | None = None, *, stored_pieces: Any = None, adapters: Any = None,
 ) -> tuple[int, list[str]]:
     """One line, taken into the batch: how many rows it changes, and what is to be said of it."""
-    from kagkit.application.cite_uc import NotInDocument
+    from gungye_wiki.application.cite_uc import NotInDocument
 
     try:
         cited = _cited_in(ctx, batch.rows, _gap_places(batch.rows, table, row, places, options))
@@ -460,8 +460,8 @@ def _add(
 def _say(ctx: KBContext, batch: Batch, node_id: str, said: dict[str, str]) -> None:
     """The everyday words of a row that is in the batch, or of one that is stored. Words that another item uses already
     need a choice: the two are shown."""
-    from kagkit.application.linked_uc import older_with_the_words
-    from kagkit.application.words_uc import word_changes
+    from gungye_wiki.application.linked_uc import older_with_the_words
+    from gungye_wiki.application.words_uc import word_changes
 
     words, replaced = said["say"].split(";"), said.get("replaces", "")
     older = older_with_the_words(batch.rows, node_id, words)
@@ -509,10 +509,10 @@ def _round(ctx: KBContext, lines: list[Line], write: bool, form: str = "options"
 
     `form`: how a node that would not be linked is told what to add, "options" of a call or "parts" of a line of a file;
     "" where nodes need not be linked, as what a reader took from documents."""
-    from kagkit.application.cite_uc import NotInDocument
-    from kagkit.application.cut_files import StoredPieces
-    from kagkit.application.gateway import Batch
-    from kagkit.application.texts_uc import personal_rules
+    from gungye_wiki.application.cite_uc import NotInDocument
+    from gungye_wiki.application.cut_files import StoredPieces
+    from gungye_wiki.application.gateway import Batch
+    from gungye_wiki.application.texts_uc import personal_rules
 
     done = _Round()
     adapters = make_evidence_adapters(ctx.kb_dir)
@@ -569,7 +569,7 @@ def _written(ctx: KBContext, lines: list[Line], write: bool, form: str = "option
 
 def _told(ctx: KBContext, code: int) -> int:
     """Report masking and refresh the search store once per successful write."""
-    from kagkit.application.build_uc import build_kb
+    from gungye_wiki.application.build_uc import build_kb
     from scripts._wiring import with_texts_to_build
 
     for line in masked_said(ctx.codec.masked):
@@ -702,7 +702,7 @@ def _after(ctx: KBContext, written: list[tuple[str, dict[str, str]]]) -> int:
 
 
 def _warn_stale_directives(ctx: KBContext, replacement: str) -> None:
-    from kagkit.application.sources import stale_directive_notes
+    from gungye_wiki.application.sources import stale_directive_notes
 
     with ctx.codec.look(str(ctx.dump_dir)) as unit:
         notes = stale_directive_notes(ctx.fs, str(ctx.kb_dir), unit.everything(), ctx.pack, replacement=replacement, skipped=ctx.unseen())
@@ -756,7 +756,7 @@ def _write_merged(
     ctx: KBContext, row: dict[str, Any], old: str, places: list[str], said: dict[str, str], relations: list[tuple[str, str, str]],
 ) -> int:
     """The row is the same thing as the stored item `old`: that one gets the evidence, relations, words and question."""
-    from kagkit.application.gateway import Batch
+    from gungye_wiki.application.gateway import Batch
     from scripts._linked import questions_of
 
     try:
@@ -1032,11 +1032,11 @@ def _gap_target(
     name: str, cited: list[dict[str, Any]],
 ) -> list[Change]:
     """Resolve a new name within the gap source and stage it with its own proof."""
-    from kagkit.application.db_kb_uc import ddl_setting
-    from kagkit.application.proof_uc import CitedCode
-    from kagkit.application.sources import resolve_source
-    from kagkit.domain.db_schema import TableName, table_id
-    from kagkit.domain.table_access import UNKNOWN, code_table_key
+    from gungye_wiki.application.db_kb_uc import ddl_setting
+    from gungye_wiki.application.proof_uc import CitedCode
+    from gungye_wiki.application.sources import resolve_source
+    from gungye_wiki.domain.db_schema import TableName, table_id
+    from gungye_wiki.domain.table_access import UNKNOWN, code_table_key
 
     source = source_of(gap)
     raw = rows.get("source", (source,))
@@ -1085,9 +1085,9 @@ def _gap_target(
 
 def _fills(ctx: KBContext, rows: Rows, table: str, row: dict[str, Any], cited: list[dict], gap: str) -> tuple[list[dict], list[Change], str]:
     """For the row that fills a gap: its evidence, the rows of the gap, and why the binding is not proven yet."""
-    from kagkit.application.base_uc import binding_evidence, binding_problem
-    from kagkit.application.gap_uc import prepare_call_fill
-    from kagkit.application.proof_uc import CitedCode, host_problem
+    from gungye_wiki.application.base_uc import binding_evidence, binding_problem
+    from gungye_wiki.application.gap_uc import prepare_call_fill
+    from gungye_wiki.application.proof_uc import CitedCode, host_problem
 
     vcs, adapter, kb_dir, unproven = make_vcs_by_kind()["code"], make_evidence_adapters(ctx.kb_dir)["code"], str(ctx.kb_dir), ""
     try:
@@ -1106,8 +1106,8 @@ def _fills(ctx: KBContext, rows: Rows, table: str, row: dict[str, Any], cited: l
 
 def _of_a_call(ctx: KBContext, rows: Rows, row: dict[str, Any], cited: list[dict]) -> list[Change]:
     """For a call that fills no gap: the stored evidence of it that has changed since. A review could never pass it."""
-    from kagkit.application.evidence_gate_uc import stale_items
-    from kagkit.application.proof_uc import CitedCode, kept_call_problem
+    from gungye_wiki.application.evidence_gate_uc import stale_items
+    from gungye_wiki.application.proof_uc import CitedCode, kept_call_problem
 
     if not fills_no_gap(rows, ctx.pack, normalize_row("edge", row)):
         return []
@@ -1120,7 +1120,7 @@ def _of_a_call(ctx: KBContext, rows: Rows, row: dict[str, Any], cited: list[dict
 
 
 def _keywords(rows: Rows, row: dict[str, Any], keywords: str, new_keyword: str) -> list[Change]:
-    from kagkit.application.keywords_uc import given_when_saved
+    from gungye_wiki.application.keywords_uc import given_when_saved
 
     if not (keywords or new_keyword):
         return []
@@ -1138,8 +1138,8 @@ def _keywords(rows: Rows, row: dict[str, Any], keywords: str, new_keyword: str) 
 
 def _read_first(ctx: KBContext, rows: Rows, row_data: dict[str, Any], cited: list[dict]) -> str:
     """Why a function or class of a model waits for a tool, and how to go on; "" when no tool is to run first."""
-    from kagkit.application.read_first_uc import tool_draws, tool_to_run_first
-    from kagkit.application.sources import resolve_source
+    from gungye_wiki.application.read_first_uc import tool_draws, tool_to_run_first
+    from gungye_wiki.application.sources import resolve_source
 
     try:
         row = normalize_row("node", row_data)
@@ -1169,8 +1169,8 @@ def _ready(
     keywords: str, new_keyword: str, name: str = "", argv: list[str] | None = None, stored_pieces: Any = None, adapters: Any = None,
 ) -> _Ready:
     """The row checked against the originals and `rows`, the stored ones. Writes nothing; `_Refused` says why it may not be written."""
-    from kagkit.application.evidence_gate_uc import stale_items
-    from kagkit.application.screen_gaps_uc import prepare_screen_fill, screen_of
+    from gungye_wiki.application.evidence_gate_uc import stale_items
+    from gungye_wiki.application.screen_gaps_uc import prepare_screen_fill, screen_of
 
     found: list[Change] = []
     unproven = ""
@@ -1232,7 +1232,7 @@ def _said_before(rows: Rows, table: str, row_data: dict[str, Any]) -> str:
 
 def _notes(ctx: KBContext, rows: Rows, table: str, row_data: dict[str, Any], ready: _Ready) -> list[str]:
     """What to say of a row that was taken. `rows` hold it."""
-    from kagkit.application.keywords_uc import words_leading_nowhere
+    from gungye_wiki.application.keywords_uc import words_leading_nowhere
 
     notes = []
     if ready.before:
@@ -1264,8 +1264,8 @@ def _older(ctx: KBContext, rows: Rows, table: str, row_data: dict[str, Any], rea
 
 def _copied(ctx: KBContext, rows: Rows, table: str, row_data: dict[str, Any]) -> list[str]:
     """What of the row repeats an original that it cites. It is warned of, not refused."""
-    from kagkit.adapters.vcs.inside import in_same_repository
-    from kagkit.application.check_uc import copied_originals
+    from gungye_wiki.adapters.vcs.inside import in_same_repository
+    from gungye_wiki.application.check_uc import copied_originals
 
     if table not in ("node", "edge"):
         return []
@@ -1282,7 +1282,7 @@ def _is_new(ctx: KBContext, row: dict[str, Any]) -> bool:
 
 def _write(ctx: KBContext, table: str, row_data: dict[str, Any], places: list[str], **options: Any) -> int:
     """One row, checked and written. What it says is printed; the exit code is returned."""
-    from kagkit.application.gateway import record_row
+    from gungye_wiki.application.gateway import record_row
 
     if table == "source" and _brings_an_address(ctx, normalize_row("source", row_data)):
         name = mask_values(str(row_data["name"]), words=True)

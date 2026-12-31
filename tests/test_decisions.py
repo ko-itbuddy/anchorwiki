@@ -16,15 +16,15 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from tests.living_codec import WikiCodec, rows_here  # noqa: E402
-from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
-from kagkit.adapters.store.sqlite_store import faults_of  # noqa: E402
-from kagkit.application import seed_uc  # noqa: E402
-from kagkit.application.gateway import apply_gateway_changes  # noqa: E402
-from kagkit.domain.alignment import judge_each  # noqa: E402
-from kagkit.domain.answer_schema import validate_ai_response_against_packet  # noqa: E402
-from kagkit.domain.decision import arranged, back_in_force, describe, doubts, is_open, lost_originals, older_notes, standing, stored_problems, write_problem  # noqa: E402
-from kagkit.domain.model import Change, Rows  # noqa: E402
-from kagkit.domain.pack_schema import lint_pack  # noqa: E402
+from gungye_wiki.adapters.pack_toml import TomlPackLoader  # noqa: E402
+from gungye_wiki.adapters.store.sqlite_store import faults_of  # noqa: E402
+from gungye_wiki.application import seed_uc  # noqa: E402
+from gungye_wiki.application.gateway import apply_gateway_changes  # noqa: E402
+from gungye_wiki.domain.alignment import judge_each  # noqa: E402
+from gungye_wiki.domain.answer_schema import validate_ai_response_against_packet  # noqa: E402
+from gungye_wiki.domain.decision import arranged, back_in_force, describe, doubts, is_open, lost_originals, older_notes, standing, stored_problems, write_problem  # noqa: E402
+from gungye_wiki.domain.model import Change, Rows  # noqa: E402
+from gungye_wiki.domain.pack_schema import lint_pack  # noqa: E402
 from scripts import add_source, answer, build, check, fetch, ingest, init, query, record, review, words  # noqa: E402
 from tests.test_map_kb import run  # noqa: E402
 
@@ -244,7 +244,7 @@ class DecisionKbTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         cls.root = Path(cls.enterClassContext(tempfile.TemporaryDirectory()))
-        cls.enterClassContext(mock.patch.dict(os.environ, KAG_CACHE_DIR=str(cls.root / "cache")))
+        cls.enterClassContext(mock.patch.dict(os.environ, GUNGYE_WIKI_CACHE_DIR=str(cls.root / "cache")))
 
     def setUp(self) -> None:
         self.home = Path(tempfile.mkdtemp(dir=self.root))

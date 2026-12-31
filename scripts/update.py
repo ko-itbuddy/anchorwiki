@@ -1,6 +1,6 @@
 """Bring a KB up to date with its sources, in one command.
 
-  uv run scripts/update.py [--kb DIR] [--full] [--no-map]      (short: anc update --kb DIR)
+  uv run scripts/update.py [--kb DIR] [--full] [--no-map]      (short: gye update --kb DIR)
 
 Runs what this KB needs, in this order, and says what each step did and how long it took:
   fetch     the latest commit of every source; every later step reads exactly this commit
@@ -56,43 +56,43 @@ from scripts._python import stop_if_too_old  # noqa: E402
 
 stop_if_too_old("update", packages=True)  # before an import that such a Python cannot do
 
-from kagkit.adapters import parser_packages  # noqa: E402
-from kagkit.adapters.accepted_lines import advice, comment_spans, read_accepted  # noqa: E402
-from kagkit.adapters.ai_session import session_here  # noqa: E402
-from kagkit.adapters.auto_repair import VALID_CLIS, auto_repair_config, list_auto_repair, run_auto_repair, set_auto_repair  # noqa: E402
-from kagkit.adapters.chooser.jev import word_auto_enabled  # noqa: E402
-from kagkit.adapters.grouper.child import TIME_LIMIT, ChildRun  # noqa: E402
-from kagkit.adapters.lsp.pool import LocalServers  # noqa: E402
-from kagkit.adapters.system.on_path import on_path  # noqa: E402
-from kagkit.adapters.own_source import folders_of  # noqa: E402
-from kagkit.adapters.seen_kbs import repository_of  # noqa: E402
-from kagkit.adapters.slow_files import telling_slow_files  # noqa: E402
-from kagkit.adapters.store.made_anew import put_in_order  # noqa: E402
-from kagkit.adapters.vcs.auto_commit import auto_commit_folder, list_auto_commit  # noqa: E402
-from kagkit.adapters.vcs.trust import in_powershell, may_read, quoted  # noqa: E402
-from kagkit.application.evidence_gate_uc import stale_items  # noqa: E402
-from kagkit.application.read_from_uc import fill_read_from  # noqa: E402
-from kagkit.application.sources import own_sources, resolve_source  # noqa: E402
-from kagkit.application.build_uc import build_kb  # noqa: E402
-from kagkit.application.changed_evidence_uc import Piece, changed_rows  # noqa: E402
-from kagkit.application.document_items_uc import what_waits  # noqa: E402
-from kagkit.application.documents_uc import Followed, document_report, file_hashes, folders_moved, follow_documents  # noqa: E402
-from kagkit.application.extract_uc import extract_sources  # noqa: E402
-from kagkit.application.mask_uc import Masked, mask_stored, masked_said  # noqa: E402
-from kagkit.application.fetch_uc import fetch_sources  # noqa: E402
-from kagkit.application.gap_uc import fillable_gaps, load_open_calls  # noqa: E402
-from kagkit.application.gateway import record_row  # noqa: E402
-from kagkit.application.group_uc import is_current, run_grouping  # noqa: E402
-from kagkit.application.index_uc import source_status  # noqa: E402
-from kagkit.domain.keyword_choice import Limits  # noqa: E402
-from kagkit.domain.redaction import mask_values  # noqa: E402
-from kagkit.domain.text_hash import sha256_text  # noqa: E402
-from kagkit.domain.writer_rules import SOURCE_FIRST, unchecked_imports  # noqa: E402
-from kagkit.application.ingest_uc import ingest_sources  # noqa: E402
-from kagkit.application.keywords_uc import waiting_line  # noqa: E402
-from kagkit.application.refresh_uc import refresh_evidence  # noqa: E402
-from kagkit.application.source_address_uc import place_to_keep  # noqa: E402
-from kagkit.application.update_uc import (  # noqa: E402
+from gungye_wiki.adapters import parser_packages  # noqa: E402
+from gungye_wiki.adapters.accepted_lines import advice, comment_spans, read_accepted  # noqa: E402
+from gungye_wiki.adapters.ai_session import session_here  # noqa: E402
+from gungye_wiki.adapters.auto_repair import VALID_CLIS, auto_repair_config, list_auto_repair, run_auto_repair, set_auto_repair  # noqa: E402
+from gungye_wiki.adapters.chooser.jev import word_auto_enabled  # noqa: E402
+from gungye_wiki.adapters.grouper.child import TIME_LIMIT, ChildRun  # noqa: E402
+from gungye_wiki.adapters.lsp.pool import LocalServers  # noqa: E402
+from gungye_wiki.adapters.system.on_path import on_path  # noqa: E402
+from gungye_wiki.adapters.own_source import folders_of  # noqa: E402
+from gungye_wiki.adapters.seen_kbs import repository_of  # noqa: E402
+from gungye_wiki.adapters.slow_files import telling_slow_files  # noqa: E402
+from gungye_wiki.adapters.store.made_anew import put_in_order  # noqa: E402
+from gungye_wiki.adapters.vcs.auto_commit import auto_commit_folder, list_auto_commit  # noqa: E402
+from gungye_wiki.adapters.vcs.trust import in_powershell, may_read, quoted  # noqa: E402
+from gungye_wiki.application.evidence_gate_uc import stale_items  # noqa: E402
+from gungye_wiki.application.read_from_uc import fill_read_from  # noqa: E402
+from gungye_wiki.application.sources import own_sources, resolve_source  # noqa: E402
+from gungye_wiki.application.build_uc import build_kb  # noqa: E402
+from gungye_wiki.application.changed_evidence_uc import Piece, changed_rows  # noqa: E402
+from gungye_wiki.application.document_items_uc import what_waits  # noqa: E402
+from gungye_wiki.application.documents_uc import Followed, document_report, file_hashes, folders_moved, follow_documents  # noqa: E402
+from gungye_wiki.application.extract_uc import extract_sources  # noqa: E402
+from gungye_wiki.application.mask_uc import Masked, mask_stored, masked_said  # noqa: E402
+from gungye_wiki.application.fetch_uc import fetch_sources  # noqa: E402
+from gungye_wiki.application.gap_uc import fillable_gaps, load_open_calls  # noqa: E402
+from gungye_wiki.application.gateway import record_row  # noqa: E402
+from gungye_wiki.application.group_uc import is_current, run_grouping  # noqa: E402
+from gungye_wiki.application.index_uc import source_status  # noqa: E402
+from gungye_wiki.domain.keyword_choice import Limits  # noqa: E402
+from gungye_wiki.domain.redaction import mask_values  # noqa: E402
+from gungye_wiki.domain.text_hash import sha256_text  # noqa: E402
+from gungye_wiki.domain.writer_rules import SOURCE_FIRST, unchecked_imports  # noqa: E402
+from gungye_wiki.application.ingest_uc import ingest_sources  # noqa: E402
+from gungye_wiki.application.keywords_uc import waiting_line  # noqa: E402
+from gungye_wiki.application.refresh_uc import refresh_evidence  # noqa: E402
+from gungye_wiki.application.source_address_uc import place_to_keep  # noqa: E402
+from gungye_wiki.application.update_uc import (  # noqa: E402
     corrected_by_hand,
     first_time,
     load_states,
@@ -101,13 +101,13 @@ from kagkit.application.update_uc import (  # noqa: E402
     source_states,
     what_is_left,
 )
-from kagkit.domain.repository import READ_FROM_A_FOLDER  # noqa: E402
-from kagkit.domain.checks import C4  # noqa: E402
-from kagkit.domain.derived import compute_fingerprint  # noqa: E402
-from kagkit.domain.grouping import NO_GROUPER  # noqa: E402
-from kagkit.domain.model import Rows, SourceUnreachableError  # noqa: E402
-from kagkit.domain.repository import REPOSITORY, repository_in  # noqa: E402
-from kagkit.domain.told import one_line  # noqa: E402
+from gungye_wiki.domain.repository import READ_FROM_A_FOLDER  # noqa: E402
+from gungye_wiki.domain.checks import C4  # noqa: E402
+from gungye_wiki.domain.derived import compute_fingerprint  # noqa: E402
+from gungye_wiki.domain.grouping import NO_GROUPER  # noqa: E402
+from gungye_wiki.domain.model import Rows, SourceUnreachableError  # noqa: E402
+from gungye_wiki.domain.repository import REPOSITORY, repository_in  # noqa: E402
+from gungye_wiki.domain.told import one_line  # noqa: E402
 from scripts._copies import tell_cleared  # noqa: E402
 from scripts._terminal import somebody_there  # noqa: E402
 from scripts._wiring import (  # noqa: E402
@@ -134,7 +134,7 @@ from scripts.map import draw_into_kb, make_readers  # noqa: E402
 from scripts.push_check import already_public, keep_push_check  # noqa: E402
 from scripts.review import masked, see_changed  # noqa: E402
 
-_AGAIN = "KAG_UPDATE_HAS_EXTRAS"  # set for the second start, so that there is never a third
+_AGAIN = "GUNGYE_WIKI_UPDATE_HAS_EXTRAS"  # set for the second start, so that there is never a third
 _SHOWN = 3  # rows that need a look, with their texts: whoever runs this reads the last lines
 _OF_A_TEXT, _BEFORE = 160, 30  # letters of a text that is shown there, and of them before the first that differs
 _BUILDS_AGAIN = 2  # times the database is made again when other commands store rows between the build and the check
@@ -866,7 +866,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--let-documents-go", action="append", default=[], metavar="SOURCE", help="delete the rows of its documents that are gone, however many")
     parser.add_argument(
         "--repair", default=None, choices=VALID_CLIS, metavar="CLI",
-        help="run mid-tier local CLI repair (claude only; codex is deferred until it can be bound strictly to anc) after update when stale evidence, fillable gaps, or waiting words remain (zero API keys)",
+        help="run mid-tier local CLI repair (claude only; codex is deferred until it can be bound strictly to gye) after update when stale evidence, fillable gaps, or waiting words remain (zero API keys)",
     )
     parser.add_argument("--repair-model", default="", metavar="MODEL", help="override mid-tier model for --repair")
     parser.add_argument("--repair-auto", choices=("on", "off", "list"), default=None, help="manage local opt-in auto-repair.toml for this KB")

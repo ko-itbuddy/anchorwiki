@@ -24,8 +24,8 @@ from scripts._python import stop_if_too_old  # noqa: E402
 stop_if_too_old("install")  # before an import that such a Python cannot do
 
 from scripts._output import plain_output  # noqa: E402
-from kagkit.adapters.system.kind import system_name  # noqa: E402
-from kagkit.adapters.system.on_path import on_path  # noqa: E402
+from gungye_wiki.adapters.system.kind import system_name  # noqa: E402
+from gungye_wiki.adapters.system.on_path import on_path  # noqa: E402
 
 for _stream in (sys.stdout, sys.stderr):
     if hasattr(_stream, "reconfigure"):
@@ -50,12 +50,12 @@ def _sample_wiki() -> tuple[dict[str, int], str]:
     """A tiny wiki in a temporary folder is made and asked, and the answer has to cite its one file. Settings and
     cache lie in that folder too: nothing of the user is read or written. Gives the exit codes and, after a
     failure, what the step said."""
-    with tempfile.TemporaryDirectory(prefix="anchorwiki-verify-", ignore_cleanup_errors=True) as made:
+    with tempfile.TemporaryDirectory(prefix="gungye-wiki-verify-", ignore_cleanup_errors=True) as made:
         place = Path(made).resolve()
         (place / "notes").mkdir()
         (place / "notes" / "returns.md").write_text(_SAMPLE, encoding="utf-8", newline="\n")
         env = {name: value for name, value in os.environ.items() if not name.startswith("GIT_") and name != "CLAUDE_PROJECT_DIR"}
-        env |= {"KAG_CONFIG_DIR": str(place / "settings"), "KAG_CACHE_DIR": str(place / "cache"), "PYTHONUTF8": "1"}
+        env |= {"GUNGYE_WIKI_CONFIG_DIR": str(place / "settings"), "GUNGYE_WIKI_CACHE_DIR": str(place / "cache"), "PYTHONUTF8": "1"}
         kb = str(place / "kb")
         codes: dict[str, int] = {}
         for step, script, args in (
@@ -109,13 +109,13 @@ def _modes_payload() -> dict[str, object]:
                 }
             }
         },
-        "ollama_local_reader": "KAG_READER_BACKEND=ollama uv run scripts/reader.py status",
+        "ollama_local_reader": "GUNGYE_WIKI_READER_BACKEND=ollama uv run scripts/reader.py status",
     }
 
 
 @plain_output()
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Verify or bootstrap AnchorWiki in one command.")
+    parser = argparse.ArgumentParser(description="Verify or bootstrap Gungye Wiki in one command.")
     parser.add_argument("--verify", action="store_true", help="Verify prerequisites, projections, and a tiny wiki made for this.")
     parser.add_argument("--init-kb", default=None, help="Optional KB directory to initialize.")
     parser.add_argument("--pack", default="packs/code-repo", help="Domain pack used with --init-kb.")

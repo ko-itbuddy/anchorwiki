@@ -20,8 +20,8 @@ for entry in (str(ROOT), str(ROOT / "tests")):
         sys.path.insert(0, entry)
 
 import tests  # noqa: E402, F401 - settings of its own
-from kagkit.domain.grouping import Group  # noqa: E402
-from kagkit.domain.logical_form import VALID_OPERATORS  # noqa: E402
+from gungye_wiki.domain.grouping import Group  # noqa: E402
+from gungye_wiki.domain.logical_form import VALID_OPERATORS  # noqa: E402
 from scripts import answer, build, fetch, query  # noqa: E402
 from scripts import eval as eval_cli  # noqa: E402
 from tests.hosted import accept_places  # noqa: E402
@@ -88,7 +88,7 @@ OF_EVAL = {
 
 def setUpModule() -> None:
     cache = unittest.enterModuleContext(tempfile.TemporaryDirectory())
-    unittest.enterModuleContext(mock.patch.dict(os.environ, KAG_CACHE_DIR=cache))
+    unittest.enterModuleContext(mock.patch.dict(os.environ, GUNGYE_WIKI_CACHE_DIR=cache))
 
 
 def options_of(command) -> set[str]:

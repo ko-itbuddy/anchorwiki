@@ -12,20 +12,20 @@ from dataclasses import replace
 from pathlib import Path
 from unittest import mock
 
-from kagkit.adapters.pack_toml import TomlPackLoader
-from kagkit.adapters.store.sqlite_store import faults_of  # noqa: E402
-from kagkit.application.gateway import apply_gateway_changes, record_row
-from kagkit.application.review_uc import add_review_verdict, review_items
-from kagkit.application.words_uc import judge_words
-from kagkit.domain.model import Change
-from kagkit.domain.pack_schema import lint_pack
-from kagkit.domain.row_hash import checked_by_person, compute_row_sha256, confirmed_problems, latest_verdicts
+from gungye_wiki.adapters.pack_toml import TomlPackLoader
+from gungye_wiki.adapters.store.sqlite_store import faults_of  # noqa: E402
+from gungye_wiki.application.gateway import apply_gateway_changes, record_row
+from gungye_wiki.application.review_uc import add_review_verdict, review_items
+from gungye_wiki.application.words_uc import judge_words
+from gungye_wiki.domain.model import Change
+from gungye_wiki.domain.pack_schema import lint_pack
+from gungye_wiki.domain.row_hash import checked_by_person, compute_row_sha256, confirmed_problems, latest_verdicts
 from scripts import answer, promote, record, review, words
 from scripts._wiring import load_kb_context
 from tests.test_confirmed_by import Typed
 from tests.test_links import API, POLICY, LinkCase
 from tests.test_peers import ROOT, a_node, run
-from kagkit.domain.model import normalize_row  # noqa: E402
+from gungye_wiki.domain.model import normalize_row  # noqa: E402
 from tests.hashes import read_of, sha_of  # noqa: E402
 from tests.living_codec import read_rows, write_rows  # noqa: E402
 
@@ -38,7 +38,7 @@ WRITES = {
     "read_documents", "record", "refresh", "restore", "review", "review_window", "split", "sync", "update", "words",
 }
 WRITES_NO_ROWS = {
-    "anc", "answer", "ask", "auto_commit", "build", "cache", "check", "clone", "collab", "connect", "default", "design_unit", "doctor", "eval", "fetch", "install",
+    "gye", "answer", "ask", "auto_commit", "build", "cache", "check", "clone", "collab", "connect", "default", "design_unit", "doctor", "eval", "fetch", "install",
     "lsp", "mark_diagram", "mark_screen", "open_ai", "own_reader", "pack", "peers", "pick", "project", "push_check", "query", "reader", "release_notes", "search_originals", "security_audit", "self", "show_times",
     "context_pack", "packaging", "skill_share", "trust",
 }
@@ -242,14 +242,14 @@ class OnlyAPersonTest(LinkCase):
 
     def test_one_place_alone_says_that_a_person_answered(self) -> None:
         found = set()
-        for path in [*(ROOT / "kagkit").rglob("*.py"), *(ROOT / "scripts").glob("*.py")]:
+        for path in [*(ROOT / "gungye_wiki").rglob("*.py"), *(ROOT / "scripts").glob("*.py")]:
             for call in (n for n in ast.walk(ast.parse(path.read_text(encoding="utf-8"))) if isinstance(n, ast.Call)):
                 named = call.func.attr if isinstance(call.func, ast.Attribute) else getattr(call.func, "id", "")
                 if named in ("add_review_verdict", "review_and_promote_many", "record_row", "apply_gateway_changes") and any(k.arg in ("by_person", None) for k in call.keywords):
                     found.add(path.relative_to(ROOT).as_posix())
         self.assertEqual(found, {
-            "scripts/review.py", "kagkit/application/review_uc.py", "kagkit/application/gateway.py",
-            "kagkit/application/log_add_uc.py",  # `log.py confirm`, after the id was typed in a terminal: tests/test_log_write.py
+            "scripts/review.py", "gungye_wiki/application/review_uc.py", "gungye_wiki/application/gateway.py",
+            "gungye_wiki/application/log_add_uc.py",  # `log.py confirm`, after the id was typed in a terminal: tests/test_log_write.py
         })
 
 

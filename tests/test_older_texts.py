@@ -18,12 +18,12 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402,F401 - settings of its own
-from kagkit.adapters.store.sqlite_store import SqliteStore, _says_no_more  # noqa: E402
-from kagkit.application.texts_uc import take_older_texts  # noqa: E402
-from kagkit.domain.checks import LACKS_TEXTS, STORE_LACKS_TEXTS, store_fresh  # noqa: E402
-from kagkit.domain.derived import compute_fingerprint  # noqa: E402
-from kagkit.domain.model import TABLE_ORDER, every_column  # noqa: E402
-from kagkit.domain.personal_data import Settings  # noqa: E402
+from gungye_wiki.adapters.store.sqlite_store import SqliteStore, _says_no_more  # noqa: E402
+from gungye_wiki.application.texts_uc import take_older_texts  # noqa: E402
+from gungye_wiki.domain.checks import LACKS_TEXTS, STORE_LACKS_TEXTS, store_fresh  # noqa: E402
+from gungye_wiki.domain.derived import compute_fingerprint  # noqa: E402
+from gungye_wiki.domain.model import TABLE_ORDER, every_column  # noqa: E402
+from gungye_wiki.domain.personal_data import Settings  # noqa: E402
 
 SAID = "A coupon can be used once per order."
 

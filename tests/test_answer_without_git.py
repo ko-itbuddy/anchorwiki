@@ -11,10 +11,10 @@ from pathlib import Path
 from unittest import mock
 
 import tests  # noqa: F401 - settings of its own
-from kagkit.adapters.fs import within_reach
-from kagkit.adapters.vcs.git_env import git_env
-from kagkit.adapters.vcs.git_vcs import GitVersionControl
-from kagkit.domain.model import Source, SourceUnreachableError
+from gungye_wiki.adapters.fs import within_reach
+from gungye_wiki.adapters.vcs.git_env import git_env
+from gungye_wiki.adapters.vcs.git_vcs import GitVersionControl
+from gungye_wiki.domain.model import Source, SourceUnreachableError
 from scripts import add_source, answer, build, ingest, init, query
 from tests.test_peers import run
 

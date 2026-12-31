@@ -14,13 +14,13 @@ if str(ROOT) not in sys.path:
 
 import tests  # noqa: E402, F401 - settings of its own
 from tests.living_codec import WikiCodec  # noqa: E402
-from kagkit.adapters.fs import LocalFS  # noqa: E402
-from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
-from kagkit.adapters.store.sqlite_store import SqliteStore, faults_of  # noqa: E402
-from kagkit.application.check_uc import missing_inputs, run_checks  # noqa: E402
-from kagkit.domain.checks import no_isa_cycles  # noqa: E402
-from kagkit.domain.pack_schema import TermRuleSpec  # noqa: E402
-from kagkit.domain.model import Rows  # noqa: E402
+from gungye_wiki.adapters.fs import LocalFS  # noqa: E402
+from gungye_wiki.adapters.pack_toml import TomlPackLoader  # noqa: E402
+from gungye_wiki.adapters.store.sqlite_store import SqliteStore, faults_of  # noqa: E402
+from gungye_wiki.application.check_uc import missing_inputs, run_checks  # noqa: E402
+from gungye_wiki.domain.checks import no_isa_cycles  # noqa: E402
+from gungye_wiki.domain.pack_schema import TermRuleSpec  # noqa: E402
+from gungye_wiki.domain.model import Rows  # noqa: E402
 
 
 class TestCheckEmpty(unittest.TestCase):

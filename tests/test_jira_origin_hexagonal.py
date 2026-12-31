@@ -15,18 +15,18 @@ if str(ROOT) not in sys.path:
 
 import tests  # noqa: E402, F401 - settings of its own
 from tests import in_program  # noqa: E402
-from kagkit.adapters.cache.image_cache import DesignImageCache  # noqa: E402
-from kagkit.adapters.connectors.jira import JiraConnector  # noqa: E402
-from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
-from kagkit.domain.answer_schema import validate_ai_response_markdown  # noqa: E402
-from kagkit.domain.design_unit import (  # noqa: E402
+from gungye_wiki.adapters.cache.image_cache import DesignImageCache  # noqa: E402
+from gungye_wiki.adapters.connectors.jira import JiraConnector  # noqa: E402
+from gungye_wiki.adapters.pack_toml import TomlPackLoader  # noqa: E402
+from gungye_wiki.domain.answer_schema import validate_ai_response_markdown  # noqa: E402
+from gungye_wiki.domain.design_unit import (  # noqa: E402
     DesignUnitSpec,
     parse_unit_markdown,
     render_unit_markdown,
     resolve_and_validate_origin_url,
 )
-from kagkit.domain.jira_md import jira_adf_to_markdown, parse_jira_url  # noqa: E402
-from kagkit.domain.pack_schema import lint_pack  # noqa: E402
+from gungye_wiki.domain.jira_md import jira_adf_to_markdown, parse_jira_url  # noqa: E402
+from gungye_wiki.domain.pack_schema import lint_pack  # noqa: E402
 
 
 def _make_png(width: int, height: int) -> bytes:
@@ -132,7 +132,7 @@ class TestJiraOriginHexagonal(unittest.TestCase):
             src = root / "jira-src"
             cache = DesignImageCache(root / "cache")
             src.mkdir()
-            env = {"KAG_CACHE_DIR": str(root / "cache")}
+            env = {"GUNGYE_WIKI_CACHE_DIR": str(root / "cache")}
 
             conn = JiraConnector(
                 base_url="https://jira.example.com",
@@ -180,12 +180,12 @@ class TestJiraOriginHexagonal(unittest.TestCase):
             self.assertEqual(reparsed.ticket_key, "PROJ-101")
 
     def test_carbon_round1_regression_guards(self) -> None:
-        from kagkit.adapters.evidence.design_adapter import DesignEvidenceAdapter
-        from kagkit.adapters.projection._frontmatter import toml_escape_multiline
-        from kagkit.adapters.reader.cli_reader import HaikuCliReaderAdapter
-        from kagkit.application.sync_uc import needs_fetch
-        from kagkit.domain.confluence_md import parse_confluence_url
-        from kagkit.domain.design_unit import sanitize_unit_slug
+        from gungye_wiki.adapters.evidence.design_adapter import DesignEvidenceAdapter
+        from gungye_wiki.adapters.projection._frontmatter import toml_escape_multiline
+        from gungye_wiki.adapters.reader.cli_reader import HaikuCliReaderAdapter
+        from gungye_wiki.application.sync_uc import needs_fetch
+        from gungye_wiki.domain.confluence_md import parse_confluence_url
+        from gungye_wiki.domain.design_unit import sanitize_unit_slug
         from datetime import datetime, timezone
 
         # Korean unit IDs do not crash or collide
@@ -207,7 +207,7 @@ class TestJiraOriginHexagonal(unittest.TestCase):
 
         # Bare figma:/confluence:/jira: cache_policy avoids empty ".unit.md"
         ad = DesignEvidenceAdapter()
-        from kagkit.domain.model import Source
+        from gungye_wiki.domain.model import Source
         src = Source(name="ui", kind="design", location=".")
         cp1 = ad.cache_policy(src, ad.parse("figma:Fk1/12:34"))
         cp2 = ad.cache_policy(src, ad.parse("confluence:1001"))
@@ -240,9 +240,9 @@ class TestJiraOriginHexagonal(unittest.TestCase):
         self.assertIn("reason", g_out)
 
     def test_carbon_round2_and_p2_guards(self) -> None:
-        from kagkit.adapters.evidence.design_adapter import DesignEvidenceAdapter
-        from kagkit.application.project_uc import project_agents
-        from kagkit.domain.answer_schema import (
+        from gungye_wiki.adapters.evidence.design_adapter import DesignEvidenceAdapter
+        from gungye_wiki.application.project_uc import project_agents
+        from gungye_wiki.domain.answer_schema import (
             AnswerPacket,
             CitedFact,
             EvidencePin,
@@ -250,8 +250,8 @@ class TestJiraOriginHexagonal(unittest.TestCase):
             extract_version_and_locator,
             render_answer_markdown,
         )
-        from kagkit.domain.model import DriftStatus, Source
-        from kagkit.adapters.yaml_text import read_kag_yaml
+        from gungye_wiki.domain.model import DriftStatus, Source
+        from gungye_wiki.adapters.yaml_text import read_kag_yaml
 
         # 1) P0: Path traversal ('..') rejected in DesignImageCache.resolve and render_unit_markdown
         with tempfile.TemporaryDirectory() as tmp:

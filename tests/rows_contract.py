@@ -22,16 +22,16 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from kagkit.adapters.clock import FixedClock  # noqa: E402
-from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
-from kagkit.adapters.row_ids import RowIds  # noqa: E402
-from kagkit.application.removal_uc import delete_rows  # noqa: E402
-from kagkit.domain.faults import ChangedMeanwhile  # noqa: E402
-from kagkit.domain.model import REVIEWABLE_TABLES, TABLE_ORDER, TABLE_SPECS, canonical_json, row_pk_tuple  # noqa: E402
-from kagkit.domain.row_hash import row_key_for_row  # noqa: E402
-from kagkit.domain.row_time import times_of  # noqa: E402
-from kagkit.domain.row_uids import key_of  # noqa: E402
-from kagkit.ports.rows import FINDABLE, Why  # noqa: E402
+from gungye_wiki.adapters.clock import FixedClock  # noqa: E402
+from gungye_wiki.adapters.pack_toml import TomlPackLoader  # noqa: E402
+from gungye_wiki.adapters.row_ids import RowIds  # noqa: E402
+from gungye_wiki.application.removal_uc import delete_rows  # noqa: E402
+from gungye_wiki.domain.faults import ChangedMeanwhile  # noqa: E402
+from gungye_wiki.domain.model import REVIEWABLE_TABLES, TABLE_ORDER, TABLE_SPECS, canonical_json, row_pk_tuple  # noqa: E402
+from gungye_wiki.domain.row_hash import row_key_for_row  # noqa: E402
+from gungye_wiki.domain.row_time import times_of  # noqa: E402
+from gungye_wiki.domain.row_uids import key_of  # noqa: E402
+from gungye_wiki.ports.rows import FINDABLE, Why  # noqa: E402
 
 PACK = TomlPackLoader().load(str(ROOT / "packs" / "code-repo"))
 CLOCK = FixedClock(datetime(2026, 12, 25, tzinfo=timezone.utc))

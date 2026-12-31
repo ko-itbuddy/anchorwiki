@@ -13,9 +13,9 @@ for place in (str(ROOT), str(ROOT / "tests")):
 
 import tests  # noqa: E402, F401 - settings of its own
 
-from kagkit.adapters.route_map.fastapi_routes import FastApiRouteReader  # noqa: E402
-from kagkit.domain.route_map import Binding, Call, MapConfig, SourceConfig, join, show_path  # noqa: E402
-from kagkit.ports.lsp import Place  # noqa: E402
+from gungye_wiki.adapters.route_map.fastapi_routes import FastApiRouteReader  # noqa: E402
+from gungye_wiki.domain.route_map import Binding, Call, MapConfig, SourceConfig, join, show_path  # noqa: E402
+from gungye_wiki.ports.lsp import Place  # noqa: E402
 from test_map_kb import KbCase, commit  # noqa: E402
 
 ORDERS = """from fastapi import APIRouter

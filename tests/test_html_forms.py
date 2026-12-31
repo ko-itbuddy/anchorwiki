@@ -10,8 +10,8 @@ import subprocess
 import unittest
 
 import tests  # noqa: F401 - settings of its own
-from kagkit.adapters.route_map.html_forms import HtmlFormReader
-from kagkit.domain.route_map import SAME_ORIGIN, Binding, MapConfig, Route, join, show_path, split_path
+from gungye_wiki.adapters.route_map.html_forms import HtmlFormReader
+from gungye_wiki.domain.route_map import SAME_ORIGIN, Binding, MapConfig, Route, join, show_path, split_path
 from scripts import add_source, check, fetch, init
 from scripts import map as map_script
 from tests.test_peers import PeersCase

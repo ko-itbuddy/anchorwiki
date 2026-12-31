@@ -15,8 +15,8 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402,F401 - settings of its own
-from kagkit.application.push_check_uc import copied_said, passages_in_files  # noqa: E402
-from kagkit.domain.copied_text import Copy, Looked  # noqa: E402
+from gungye_wiki.application.push_check_uc import copied_said, passages_in_files  # noqa: E402
+from gungye_wiki.domain.copied_text import Copy, Looked  # noqa: E402
 from scripts import push_check  # noqa: E402
 from tests.living_codec import example_with_texts  # noqa: E402
 from tests.test_public_push import PushCase  # noqa: E402

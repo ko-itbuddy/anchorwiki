@@ -13,8 +13,8 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402, F401 - settings of its own
-from kagkit.adapters.fs import LocalFS  # noqa: E402
-from kagkit.domain.layer_rules import (  # noqa: E402
+from gungye_wiki.adapters.fs import LocalFS  # noqa: E402
+from gungye_wiki.domain.layer_rules import (  # noqa: E402
     REQUIRED_LAYERS,
     check_all_layers,
     check_module_imports,
@@ -32,11 +32,11 @@ WHOLE_CALLS = ("read", "load", "write")
 # What reads or writes single lines as the formats before `sqldump-6` have them, and who may take it from them outside the codec.
 # A new one would not know the format of the wiki: it takes `codec/lines.row_of_line` or the reader of the format.
 LINE_NAMES = ("parse_line", "_encoded", "_lines", "columns_of")
-LINE_HOMES = {"kagkit.adapters.codec.sqldump": "sqldump", "kagkit.adapters.store.dump_lines": "dump_lines"}
+LINE_HOMES = {"gungye_wiki.adapters.codec.sqldump": "sqldump", "gungye_wiki.adapters.store.dump_lines": "dump_lines"}
 LINE_READERS = {
-    "kagkit/adapters/git_merge.py": "writes the joined rows of the formats before sqldump-6; _lines only splits at a newline",
-    "kagkit/adapters/store/import_files.py": "lines of refused rows in the formats before sqldump-6, which never come here",
-    "kagkit/adapters/store/made_anew.py": "columns and deletion lines of the formats before sqldump-6; _lines only splits at a newline",
+    "gungye_wiki/adapters/git_merge.py": "writes the joined rows of the formats before sqldump-6; _lines only splits at a newline",
+    "gungye_wiki/adapters/store/import_files.py": "lines of refused rows in the formats before sqldump-6, which never come here",
+    "gungye_wiki/adapters/store/made_anew.py": "columns and deletion lines of the formats before sqldump-6; _lines only splits at a newline",
 }
 
 
@@ -57,7 +57,7 @@ STATEMENTS = {
 }
 # Texts that show or name the SQL of others. None of them is run by us.
 SQL_OF_OTHERS = {
-    ("kagkit/application/db_schema_uc.py", "CREATE TABLE"),  # a gap in a file of definitions is called by it
+    ("gungye_wiki/application/db_schema_uc.py", "CREATE TABLE"),  # a gap in a file of definitions is called by it
 }
 
 
@@ -83,7 +83,7 @@ def _statements(source: str) -> list[str]:
 
 def _long_functions() -> dict[str, int]:
     found: dict[str, int] = {}
-    for path in sorted([*(ROOT / "kagkit").rglob("*.py"), *(ROOT / "scripts").rglob("*.py")]):
+    for path in sorted([*(ROOT / "gungye_wiki").rglob("*.py"), *(ROOT / "scripts").rglob("*.py")]):
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
             if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) or node.end_lineno is None:
                 continue
@@ -117,7 +117,7 @@ def _row_by_row(source: str) -> list[str]:
 
 class TestLayers(unittest.TestCase):
     def test_native_sources_have_no_io(self) -> None:
-        sources = sorted((ROOT / "rust" / "kagkit_rs" / "src").rglob("*.rs"))
+        sources = sorted((ROOT / "rust" / "gungye_wiki_rs" / "src").rglob("*.rs"))
         self.assertTrue(sources)
         forbidden = re.compile(r"\b(?:fs|net|process|env)\b")
         for source in sources:
@@ -147,16 +147,16 @@ class TestLayers(unittest.TestCase):
         )
         for layer, module, allowed in cases:
             with self.subTest(layer=layer, module=module):
-                violations = check_module_imports(layer, module, "import kagkit_rs\n")
-                self.assertEqual([v.imported for v in violations], [] if allowed else ["kagkit_rs"])
+                violations = check_module_imports(layer, module, "import gungye_wiki_rs\n")
+                self.assertEqual([v.imported for v in violations], [] if allowed else ["gungye_wiki_rs"])
 
     def test_only_domain_imports_private_domain_modules(self) -> None:
-        target = "kagkit.domain._rust_accel"
+        target = "gungye_wiki.domain._rust_accel"
         for layer in REQUIRED_LAYERS:
             for source in (
                 f"import {target}\n",
                 f"from {target} import sha256_text\n",
-                "from kagkit.domain import text_hash, _rust_accel as accel\n",
+                "from gungye_wiki.domain import text_hash, _rust_accel as accel\n",
             ):
                 with self.subTest(layer=layer, source=source):
                     violations = check_module_imports(layer, "foo.py", source)
@@ -179,7 +179,7 @@ class TestLayers(unittest.TestCase):
                             violations = check_module_imports("adapters", module, prefix + code)
                             self.assertEqual(
                                 [(v.imported, v.reason) for v in violations],
-                                [("kagkit.domain._rust_accel", "only domain may import its internal modules")],
+                                [("gungye_wiki.domain._rust_accel", "only domain may import its internal modules")],
                             )
 
     def test_relative_import_rules_still_apply(self) -> None:
@@ -202,10 +202,10 @@ class TestLayers(unittest.TestCase):
         self.assertEqual(
             sorted(_statements('"""SELECT a FROM b"""\nx = f"DELETE FROM {t}"\ny = "UPDATE"\nz = ("CREATE TABLE a (", "holds CREATE TABLE")\nw = "\\n  SELECT 1"\n')),
             ["CREATE TABLE a (", "DELETE FROM {}", "SELECT 1"])
-        folders = ("kagkit/domain", "kagkit/application", "kagkit/ports", "scripts")
+        folders = ("gungye_wiki/domain", "gungye_wiki/application", "gungye_wiki/ports", "scripts")
         found = {(path.relative_to(ROOT).as_posix(), text) for folder in folders for path in sorted((ROOT / folder).rglob("*.py"))
                  for text in _statements(path.read_text(encoding="utf-8"))}
-        self.assertEqual(found - SQL_OF_OTHERS, set(), "move these to kagkit/adapters/store")
+        self.assertEqual(found - SQL_OF_OTHERS, set(), "move these to gungye_wiki/adapters/store")
         self.assertEqual(SQL_OF_OTHERS - found, set(), "these are gone: take them off SQL_OF_OTHERS")
 
     def test_no_name_is_defined_twice(self) -> None:
@@ -223,7 +223,7 @@ class TestLayers(unittest.TestCase):
             return found
 
         self.assertEqual(twice(ast.parse("class A:\n    def b(self): ...\n    def b(self, c): ...\n"), "x"), ["x:3 b"])
-        paths = [path for folder in ("kagkit", "scripts", "agent-src", "tests", "packs") for path in sorted((ROOT / folder).rglob("*.py"))]
+        paths = [path for folder in ("gungye_wiki", "scripts", "agent-src", "tests", "packs") for path in sorted((ROOT / folder).rglob("*.py"))]
         self.assertGreater(len(paths), 200)
         self.assertEqual([one for path in paths for one in twice(ast.parse(path.read_text(encoding="utf-8")), path.relative_to(ROOT).as_posix())], [])
 
@@ -236,15 +236,15 @@ class TestLayers(unittest.TestCase):
     def test_no_command_reads_or_writes_all_rows_over_the_codec(self) -> None:
         shown = "codec.read(d); ctx.codec.checked_by(x).write(d, r); self.codec.load(d); make_codec(n).read(d)"
         self.assertEqual(_whole_calls(shown + "; codec.look(d); loader.load(p); handle.write(b)"), 4)
-        paths = (path for folder in ("kagkit", "scripts") for path in sorted((ROOT / folder).rglob("*.py")))
+        paths = (path for folder in ("gungye_wiki", "scripts") for path in sorted((ROOT / folder).rglob("*.py")))
         found = {path.relative_to(ROOT).as_posix(): count for path in paths
-                 if not path.is_relative_to(ROOT / "kagkit" / "adapters") and (count := _whole_calls(path.read_text(encoding="utf-8")))}
+                 if not path.is_relative_to(ROOT / "gungye_wiki" / "adapters") and (count := _whole_calls(path.read_text(encoding="utf-8")))}
         self.assertEqual(found, {}, "a call takes `codec.look` or `codec.change`")
 
     def test_rows_are_written_many_at_once(self) -> None:
         self.assertEqual(_row_by_row("import peewee as pw\n\n\ndef keep(row):\n    row.save()\n    Item.create(a=1)\n"), ["create", "save"])
         self.assertEqual(_row_by_row("def keep(row):\n    row.save()\n"), [])
-        for path in sorted((ROOT / "kagkit").rglob("*.py")):
+        for path in sorted((ROOT / "gungye_wiki").rglob("*.py")):
             with self.subTest(path.relative_to(ROOT).as_posix()):
                 self.assertEqual(_row_by_row(path.read_text(encoding="utf-8")), [], "use insert_many in batches")
 
@@ -268,8 +268,8 @@ class TestLayers(unittest.TestCase):
             "import urllib.request\n",
             "import shutil\n",
             "import tempfile\n",
-            "from kagkit.ports.protocols import Clock\n",
-            "from kagkit.adapters.fs import LocalFS\n",
+            "from gungye_wiki.ports.protocols import Clock\n",
+            "from gungye_wiki.adapters.fs import LocalFS\n",
             "from .model import Node\n",
         ):
             v = check_module_imports("domain", "bad.py", bad)
@@ -278,8 +278,8 @@ class TestLayers(unittest.TestCase):
     def test_ports_rejects_adapters_application_and_io(self) -> None:
         for bad in (
             "import sqlite3\n",
-            "from kagkit.adapters.fs import LocalFS\n",
-            "from kagkit.application.pack_service import lint_pack_at\n",
+            "from gungye_wiki.adapters.fs import LocalFS\n",
+            "from gungye_wiki.application.pack_service import lint_pack_at\n",
             "import json\n",
         ):
             v = check_module_imports("ports", "bad.py", bad)
@@ -287,26 +287,26 @@ class TestLayers(unittest.TestCase):
         ok = check_module_imports(
             "ports",
             "ok.py",
-            "from typing import Protocol\nfrom kagkit.domain.model import Node\n",
+            "from typing import Protocol\nfrom gungye_wiki.domain.model import Node\n",
         )
         self.assertEqual(ok, [])
 
     def test_only_named_modules_read_single_lines_of_the_old_formats(self) -> None:
         found = {
             path.relative_to(ROOT).as_posix()
-            for folder in ("kagkit", "scripts")
+            for folder in ("gungye_wiki", "scripts")
             for path in (ROOT / folder).rglob("*.py")
-            if not path.is_relative_to(ROOT / "kagkit" / "adapters" / "codec") and _takes_single_lines(path.read_text(encoding="utf-8"))
+            if not path.is_relative_to(ROOT / "gungye_wiki" / "adapters" / "codec") and _takes_single_lines(path.read_text(encoding="utf-8"))
         }
         self.assertEqual(sorted(found), sorted(LINE_READERS))
-        for source in ("from kagkit.adapters.codec.sqldump import parse_line\n", "from kagkit.adapters.store import dump_lines\ndump_lines.columns_of('node')\n"):
+        for source in ("from gungye_wiki.adapters.codec.sqldump import parse_line\n", "from gungye_wiki.adapters.store import dump_lines\ndump_lines.columns_of('node')\n"):
             self.assertTrue(_takes_single_lines(source), source)
 
     def test_application_rejects_adapters_and_io(self) -> None:
         for bad in (
             "import sqlite3\n",
             "import subprocess\n",
-            "from kagkit.adapters.fs import LocalFS\n",
+            "from gungye_wiki.adapters.fs import LocalFS\n",
             "import urllib.parse\n",
             "import os\n",
         ):
@@ -315,7 +315,7 @@ class TestLayers(unittest.TestCase):
 
     def test_adapters_rejects_application_and_scripts(self) -> None:
         for bad in (
-            "from kagkit.application.pack_service import lint_pack_at\n",
+            "from gungye_wiki.application.pack_service import lint_pack_at\n",
             "import scripts.pack\n",
         ):
             v = check_module_imports("adapters", "bad.py", bad)
@@ -324,7 +324,7 @@ class TestLayers(unittest.TestCase):
         ok = check_module_imports(
             "adapters",
             "ok.py",
-            "import sqlite3\nfrom pathlib import Path\nfrom kagkit.domain.model import Node\nfrom kagkit.ports.protocols import Clock\n",
+            "import sqlite3\nfrom pathlib import Path\nfrom gungye_wiki.domain.model import Node\nfrom gungye_wiki.ports.protocols import Clock\n",
         )
         self.assertEqual(ok, [])
 

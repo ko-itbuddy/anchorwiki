@@ -8,8 +8,8 @@ import re
 import unittest
 
 import tests  # noqa: F401 - settings of its own
-from kagkit.domain.crud_table import NOT_KNOWN, crud_rows
-from kagkit.domain.relations import edges_in, grouped, lines_of_relations
+from gungye_wiki.domain.crud_table import NOT_KNOWN, crud_rows
+from gungye_wiki.domain.relations import edges_in, grouped, lines_of_relations
 from scripts import answer, query
 from tests import test_what_a_list_may_miss as may
 from tests.test_ddl_kb import commit

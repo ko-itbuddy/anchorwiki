@@ -1,4 +1,4 @@
-"""Type errors only become fewer: mypy, pinned in the `dev` group, reads kagkit/ and scripts/ once.
+"""Type errors only become fewer: mypy, pinned in the `dev` group, reads gungye_wiki/ and scripts/ once.
 
 `mypy_errors.json` holds how many errors a file has; a file that is not in it has none. More than that fails.
 After taking some out: uv run --group dev --extra map --extra ddl tests/test_mypy_errors.py --write"""

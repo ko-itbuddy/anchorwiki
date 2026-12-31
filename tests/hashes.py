@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from tests.living_codec import WikiCodec
-from kagkit.domain.row_hash import compute_row_sha256, parse_row_key
+from gungye_wiki.domain.row_hash import compute_row_sha256, parse_row_key
 
 
 def sha_of(dump_dir: str | Path, row_key: str, dump_format: str | None = None) -> str:

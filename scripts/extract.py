@@ -14,11 +14,11 @@ from scripts._python import stop_if_too_old  # noqa: E402
 
 stop_if_too_old("extract", packages=True)  # before an import that such a Python cannot do
 
-from kagkit.adapters.slow_files import telling_slow_files  # noqa: E402
-from kagkit.application.extract_uc import extract_sources  # noqa: E402
-from kagkit.application.mask_uc import masked_said  # noqa: E402
-from kagkit.domain.model import SourceUnreachableError  # noqa: E402
-from kagkit.domain.told import one_line  # noqa: E402
+from gungye_wiki.adapters.slow_files import telling_slow_files  # noqa: E402
+from gungye_wiki.application.extract_uc import extract_sources  # noqa: E402
+from gungye_wiki.application.mask_uc import masked_said  # noqa: E402
+from gungye_wiki.domain.model import SourceUnreachableError  # noqa: E402
+from gungye_wiki.domain.told import one_line  # noqa: E402
 from scripts._wiring import (  # noqa: E402
     add_kb_option,
     closes_snapshots,

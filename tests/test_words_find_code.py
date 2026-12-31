@@ -31,7 +31,7 @@ class WordsFindCodeTest(unittest.TestCase):
             kb, src, answers = root / "kb", root / "src", root / "answers.json"
             src.mkdir()
             (src / "pay.py").write_text(CODE, encoding="utf-8")
-            env = os.environ | {"KAG_CACHE_DIR": str(root / "cache"), "KAG_CONFIG_DIR": str(root / "config")}
+            env = os.environ | {"GUNGYE_WIKI_CACHE_DIR": str(root / "cache"), "GUNGYE_WIKI_CONFIG_DIR": str(root / "config")}
 
             def run(where: Path, *args: str) -> str:
                 done = subprocess.run(args, cwd=where, capture_output=True, text=True, encoding="utf-8", env=env)

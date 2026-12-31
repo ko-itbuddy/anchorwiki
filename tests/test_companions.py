@@ -1,4 +1,4 @@
-"""`anc doctor` names the programs that work beside AnchorWiki: one line for each that is there, and none is a fault."""
+"""`gye doctor` names the programs that work beside Gungye Wiki: one line for each that is there, and none is a fault."""
 
 from __future__ import annotations
 
@@ -15,8 +15,8 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402, F401 - settings of its own
-from kagkit.adapters import companions  # noqa: E402
-from kagkit.domain.versions_fit import FITS, NOTE  # noqa: E402
+from gungye_wiki.adapters import companions  # noqa: E402
+from gungye_wiki.domain.versions_fit import FITS, NOTE  # noqa: E402
 
 ALL = {name: f"/tools/{name}" for name in ("skillshare", "claude", "ollama")}
 
@@ -27,7 +27,7 @@ class CompanionsTest(unittest.TestCase):
         self.started: list[tuple[list[str], dict[str, str]]] = []
         self.enterContext(mock.patch.object(companions.subprocess, "run", self.run_program))
         self.enterContext(mock.patch.dict(os.environ))
-        os.environ.pop("KAG_READER_BACKEND", None)
+        os.environ.pop("GUNGYE_WIKI_READER_BACKEND", None)
 
     def run_program(self, command: list[str], **how: object) -> subprocess.CompletedProcess[str]:
         self.started.append((command, dict(how["env"])))
@@ -42,13 +42,13 @@ class CompanionsTest(unittest.TestCase):
         self.assertEqual(list(self.seen()), ["skillshare", "ollama"])  # claude is there, the plugin of JAO is not
 
     def test_skillshare_counts_only_the_skills_of_this_program(self) -> None:
-        self.assertIn("none of the skills of AnchorWiki", self.seen()["skillshare"][1])
+        self.assertIn("none of the skills of Gungye Wiki", self.seen()["skillshare"][1])
         self.said["/tools/skillshare"] = json.dumps([
-            {"name": "ask", "source": "github.com/ko-itbuddy/anchorwiki/skills/ask"},
+            {"name": "ask", "source": "github.com/ko-itbuddy/gungye-wiki/skills/ask"},
             {"name": "map", "source": str(ROOT / "skills" / "map")},
             {"name": "other", "source": "github.com/someone/skills/other"}, {"name": "own"},
         ])
-        self.assertEqual(self.seen()["skillshare"], (FITS, "installed; 2 skills of AnchorWiki come through it"))
+        self.assertEqual(self.seen()["skillshare"], (FITS, "installed; 2 skills of Gungye Wiki come through it"))
 
     def test_jao_is_found_by_the_list_of_claude_code(self) -> None:
         plugin = {"id": "jao-orchestrator@jao", "version": "0.13.0", "enabled": True}
@@ -61,7 +61,7 @@ class CompanionsTest(unittest.TestCase):
 
     def test_ollama_is_connected_when_the_passage_reader_is_set_to_it(self) -> None:
         self.assertIn("not connected", self.seen()["ollama"][1])
-        os.environ["KAG_READER_BACKEND"] = "ollama"
+        os.environ["GUNGYE_WIKI_READER_BACKEND"] = "ollama"
         self.assertIn("the passage reader uses it", self.seen()["ollama"][1])
 
     def test_what_a_program_does_not_tell_is_a_note_and_no_fault(self) -> None:

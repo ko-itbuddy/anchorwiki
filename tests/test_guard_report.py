@@ -96,7 +96,7 @@ class TestGuardReport(unittest.TestCase):
         self.folder = Path(folder.name)
 
     def _guard(self, *args: str, raw: str = "") -> subprocess.CompletedProcess[str]:
-        env = {**os.environ, "KAG_CACHE_DIR": str(self.folder / "cache")}
+        env = {**os.environ, "GUNGYE_WIKI_CACHE_DIR": str(self.folder / "cache")}
         return subprocess.run(
             [sys.executable, str(GUARD), *args], input=raw, capture_output=True, text=True, encoding="utf-8", env=env
         )

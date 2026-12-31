@@ -17,13 +17,13 @@ for folder in (ROOT, ROOT / "tests"):
         sys.path.insert(0, str(folder))
 
 import tests  # noqa: E402, F401 - settings of its own
-from kagkit.adapters.store.sqlite_store import faults_of  # noqa: E402
-from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
+from gungye_wiki.adapters.store.sqlite_store import faults_of  # noqa: E402
+from gungye_wiki.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
 from tests.living_codec import WikiCodec  # noqa: E402
-from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
-from kagkit.application.review_uc import count_review_items  # noqa: E402
-from kagkit.domain.alignment import expand  # noqa: E402
-from kagkit.domain.derived import compute_fingerprint  # noqa: E402
+from gungye_wiki.adapters.pack_toml import TomlPackLoader  # noqa: E402
+from gungye_wiki.application.review_uc import count_review_items  # noqa: E402
+from gungye_wiki.domain.alignment import expand  # noqa: E402
+from gungye_wiki.domain.derived import compute_fingerprint  # noqa: E402
 from scripts import answer, query, words  # noqa: E402
 from hosted import accept_places  # noqa: E402
 from test_query_alignment import _shop_kb_copy  # noqa: E402

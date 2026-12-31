@@ -4,8 +4,8 @@ import unittest
 
 import tests  # noqa: F401
 
-from kagkit.adapters.call_graph.reader import PythonCallReader
-from kagkit.domain.code_facts import RefFact
+from gungye_wiki.adapters.call_graph.reader import PythonCallReader
+from gungye_wiki.domain.code_facts import RefFact
 
 
 FILES = {

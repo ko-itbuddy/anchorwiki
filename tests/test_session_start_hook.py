@@ -24,10 +24,10 @@ _spec.loader.exec_module(session_start)
 
 
 def _fake_copy(folder: Path, version: str) -> Path:
-    (folder / "kagkit").mkdir(parents=True, exist_ok=True)
+    (folder / "gungye_wiki").mkdir(parents=True, exist_ok=True)
     (folder / "scripts").mkdir(parents=True, exist_ok=True)
-    (folder / "kagkit" / "__init__.py").write_text(f'__version__ = "{version}"\n', encoding="utf-8")
-    (folder / "scripts" / "anc.py").write_text("# fake\n", encoding="utf-8")
+    (folder / "gungye_wiki" / "__init__.py").write_text(f'__version__ = "{version}"\n', encoding="utf-8")
+    (folder / "scripts" / "gye.py").write_text("# fake\n", encoding="utf-8")
     return folder
 
 
@@ -47,19 +47,19 @@ class TestSessionStartHook(unittest.TestCase):
     def test_drift_and_news_and_no_lessons(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             home = Path(tmp)
-            this_plugin = _fake_copy(home / ".gemini" / "config" / "plugins" / "anchorwiki", "0.8.3")
-            _fake_copy(home / ".claude" / "plugins" / "cache" / "m" / "anchorwiki" / "0.8.1", "0.8.1")
-            cli_dir = _fake_copy(home / ".local" / "share" / "anchorwiki" / "program" / "versions" / "0.8.2", "0.8.2")
-            shim = home / ".local" / "bin" / ("anc.cmd" if session_start._WINDOWS else "anc")
+            this_plugin = _fake_copy(home / ".gemini" / "config" / "plugins" / "gungye-wiki", "0.8.3")
+            _fake_copy(home / ".claude" / "plugins" / "cache" / "m" / "gungye-wiki" / "0.8.1", "0.8.1")
+            cli_dir = _fake_copy(home / ".local" / "share" / "gungye-wiki" / "program" / "versions" / "0.8.2", "0.8.2")
+            shim = home / ".local" / "bin" / ("gye.cmd" if session_start._WINDOWS else "gye")
             shim.parent.mkdir(parents=True)
             if session_start._WINDOWS:
-                shim_text = f'@echo off\r\nREM anchorwiki shim, written by scripts/anc.py setup\r\nuv run --project "{cli_dir}" "{cli_dir}\\scripts\\anc.py" %*\r\n'
+                shim_text = f'@echo off\r\nREM gungye-wiki shim, written by scripts/gye.py setup\r\nuv run --project "{cli_dir}" "{cli_dir}\\scripts\\gye.py" %*\r\n'
             else:
-                shim_text = f'#!/bin/sh\n# anchorwiki shim, written by scripts/anc.py setup\nexec uv run --project "{cli_dir}" "{cli_dir}/scripts/anc.py" "$@"\n'
+                shim_text = f'#!/bin/sh\n# gungye-wiki shim, written by scripts/gye.py setup\nexec uv run --project "{cli_dir}" "{cli_dir}/scripts/gye.py" "$@"\n'
             shim.write_text(shim_text, encoding="utf-8")
-            news = home / ".local" / "share" / "anchorwiki" / "program" / "news.txt"
+            news = home / ".local" / "share" / "gungye-wiki" / "program" / "news.txt"
             news.parent.mkdir(parents=True, exist_ok=True)
-            news.write_text("Updated to 0.8.2\nRun anc self plugins\n", encoding="utf-8")
+            news.write_text("Updated to 0.8.2\nRun gye self plugins\n", encoding="utf-8")
             before = _snapshot(home)
 
             with (
@@ -73,21 +73,21 @@ class TestSessionStartHook(unittest.TestCase):
             self.assertEqual(_snapshot(home), before, "SessionStart must never write or delete files")
             joined = "\n".join(parts)
             self.assertIn("0.8.3", joined)
-            self.assertIn("anc CLI 0.8.2", joined)
+            self.assertIn("gye CLI 0.8.2", joined)
             self.assertIn("Claude Code 0.8.1", joined)
-            self.assertIn("anc self plugins", joined)
-            self.assertIn("Updated to 0.8.2 | Run anc self plugins", joined)
+            self.assertIn("gye self plugins", joined)
+            self.assertIn("Updated to 0.8.2 | Run gye self plugins", joined)
             self.assertNotIn("lesson", joined.lower())
 
     def test_matching_versions_and_no_news_is_silent(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             home = Path(tmp)
-            this_plugin = _fake_copy(home / ".gemini" / "config" / "plugins" / "anchorwiki", "0.9.0")
-            _fake_copy(home / ".claude" / "plugins" / "cache" / "m" / "anchorwiki" / "0.9.0", "0.9.0")
+            this_plugin = _fake_copy(home / ".gemini" / "config" / "plugins" / "gungye-wiki", "0.9.0")
+            _fake_copy(home / ".claude" / "plugins" / "cache" / "m" / "gungye-wiki" / "0.9.0", "0.9.0")
             self.assertEqual(session_start.collect_parts(this_plugin, {}, plugin=True, home=home, env={}), [])
 
     def test_output_shape_per_tool(self) -> None:
-        parts = ["AnchorWiki version drift: this copy is 0.9.0, while Claude Code 0.8.1 differ. Ask the user to run: anc self plugins"]
+        parts = ["Gungye Wiki version drift: this copy is 0.9.0, while Claude Code 0.8.1 differ. Ask the user to run: gye self plugins"]
         agy_out = json.loads(session_start.render("agy", parts))
         self.assertLessEqual(set(agy_out), {"injectSteps", "terminationBehavior"})
         self.assertEqual(agy_out["injectSteps"], [{"systemMessage": {"systemMessage": parts[0]}}])
@@ -99,10 +99,10 @@ class TestSessionStartHook(unittest.TestCase):
 
     def test_the_wikis_are_told_once_and_only_in_a_session_that_anc_opened(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            place, env = Path(tmp), {"ANCHORWIKI_WIKIS": "AnchorWiki wikis:\n- backend"}
+            place, env = Path(tmp), {"GUNGYE_WIKI_WIKIS": "Gungye Wiki wikis:\n- backend"}
             for source, given, told in (
-                ("startup", env, ["AnchorWiki wikis:\n- backend"]), ("clear", env, ["AnchorWiki wikis:\n- backend"]),
-                (None, env, ["AnchorWiki wikis:\n- backend"]), ("resume", env, []), ("compact", env, []), ("startup", {}, []),
+                ("startup", env, ["Gungye Wiki wikis:\n- backend"]), ("clear", env, ["Gungye Wiki wikis:\n- backend"]),
+                (None, env, ["Gungye Wiki wikis:\n- backend"]), ("resume", env, []), ("compact", env, []), ("startup", {}, []),
             ):
                 with self.subTest(source=source, given=bool(given)):
                     data = {"source": source} if source else {}
@@ -126,19 +126,19 @@ class TestSessionStartHook(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             outside = _fake_copy(Path(tmp) / "outside", "9.9.9")
             target = Path(tmp) / "plugin"
-            (target / "kagkit").mkdir(parents=True)
+            (target / "gungye_wiki").mkdir(parents=True)
             (target / "scripts").mkdir(parents=True)
-            (target / "kagkit" / "__init__.py").symlink_to(outside / "kagkit" / "__init__.py")
-            (target / "scripts" / "anc.py").write_text("# fake\n", encoding="utf-8")
+            (target / "gungye_wiki" / "__init__.py").symlink_to(outside / "gungye_wiki" / "__init__.py")
+            (target / "scripts" / "gye.py").write_text("# fake\n", encoding="utf-8")
             self.assertEqual(session_start.read_version(target), "")
 
     def test_orphaned_claude_cache_folder_is_skipped(self) -> None:
-        from kagkit.adapters import program
+        from gungye_wiki.adapters import program
 
         with tempfile.TemporaryDirectory() as tmp:
             home = Path(tmp)
-            this_plugin = _fake_copy(home / ".gemini" / "config" / "plugins" / "anchorwiki", "0.8.3")
-            old_claude = _fake_copy(home / ".claude" / "plugins" / "cache" / "m" / "anchorwiki" / "0.8.0", "0.8.0")
+            this_plugin = _fake_copy(home / ".gemini" / "config" / "plugins" / "gungye-wiki", "0.8.3")
+            old_claude = _fake_copy(home / ".claude" / "plugins" / "cache" / "m" / "gungye-wiki" / "0.8.0", "0.8.0")
             orphan = old_claude / ".orphaned_at"
             orphan.write_text("1735200000\n", encoding="utf-8")
 
@@ -156,11 +156,11 @@ class TestSessionStartHook(unittest.TestCase):
     def test_folder_walk_limit_returns_nothing(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             home = Path(tmp)
-            this_plugin = _fake_copy(home / ".gemini" / "config" / "plugins" / "anchorwiki", "0.8.3")
+            this_plugin = _fake_copy(home / ".gemini" / "config" / "plugins" / "gungye-wiki", "0.8.3")
             cache = home / ".claude" / "plugins" / "cache"
             for i in range(10):
                 (cache / f"other-{i}").mkdir(parents=True)
-            _fake_copy(cache / "m" / "anchorwiki" / "0.8.0", "0.8.0")
+            _fake_copy(cache / "m" / "gungye-wiki" / "0.8.0", "0.8.0")
 
             with mock.patch.object(session_start, "MAX_FOLDERS", 5):
                 self.assertIsNone(session_start.find_installed_plugins(home, {}))

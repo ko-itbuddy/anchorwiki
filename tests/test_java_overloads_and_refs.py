@@ -11,8 +11,8 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402, F401
-from kagkit.adapters.call_graph.reader import JavaCallReader, NO_ANSWER, SEVERAL
-from kagkit.ports.lsp import Place
+from gungye_wiki.adapters.call_graph.reader import JavaCallReader, NO_ANSWER, SEVERAL
+from gungye_wiki.ports.lsp import Place
 
 
 @unittest.skipUnless(importlib.util.find_spec("tree_sitter_java"), "parsers missing")

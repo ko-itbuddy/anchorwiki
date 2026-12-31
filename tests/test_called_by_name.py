@@ -12,7 +12,7 @@ from pathlib import Path
 from unittest import mock
 
 from tests.living_codec import WikiCodec
-from kagkit.domain.names import is_called, keys_of_name, keys_of_row
+from gungye_wiki.domain.names import is_called, keys_of_name, keys_of_row
 from scripts import answer, build, init, query, review
 from tests.test_peers import run
 
@@ -38,7 +38,7 @@ class CalledByNameTest(unittest.TestCase):
     def setUpClass(cls) -> None:
         super().setUpClass()
         top = Path(cls.enterClassContext(tempfile.TemporaryDirectory())).resolve()
-        cls.enterClassContext(mock.patch.dict(os.environ, KAG_CONFIG_DIR=str(top / "c"), KAG_CACHE_DIR=str(top / "k")))
+        cls.enterClassContext(mock.patch.dict(os.environ, GUNGYE_WIKI_CONFIG_DIR=str(top / "c"), GUNGYE_WIKI_CACHE_DIR=str(top / "k")))
         cls.kb = str(top / "kb")
         shutil.copytree(ROOT / "packs/code-repo", top / "pack")
         settings = (top / "pack" / "pack.toml").read_text(encoding="utf-8")

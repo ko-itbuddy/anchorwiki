@@ -7,12 +7,12 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-from kagkit.adapters.git_merge import NoMerge, StoppedMerge, TornRow, apply_commit_takes, find_torn_rows, plan_commit_takes
-from kagkit.application.move_rest_uc import NEED_LOOK
-from kagkit.domain.redaction import mask_values
-from kagkit.domain.row_merge import OURS, SIDES, THEIRS, Part, Row, differences, join, unknown_answers
-from kagkit.domain.shell_words import in_powershell, quoted
-from kagkit.domain.told import one_line
+from gungye_wiki.adapters.git_merge import NoMerge, StoppedMerge, TornRow, apply_commit_takes, find_torn_rows, plan_commit_takes
+from gungye_wiki.application.move_rest_uc import NEED_LOOK
+from gungye_wiki.domain.redaction import mask_values
+from gungye_wiki.domain.row_merge import OURS, SIDES, THEIRS, Part, Row, differences, join, unknown_answers
+from gungye_wiki.domain.shell_words import in_powershell, quoted
+from gungye_wiki.domain.told import one_line
 from scripts import _wiring
 
 

@@ -5,8 +5,8 @@ from __future__ import annotations
 import sys
 from collections.abc import Mapping
 
-from kagkit.application.draws_uc import draw_screens
-from kagkit.domain.told import one_line
+from gungye_wiki.application.draws_uc import draw_screens
+from gungye_wiki.domain.told import one_line
 from scripts._wiring import KBContext, make_evidence_adapters, make_vcs_by_kind, report_refused
 
 _NAMED = 10  # screens to choose for that one run names
@@ -18,8 +18,8 @@ def draw_screens_into_kb(
 ) -> int:
     """Silent when no screen is stored or no code states anything. `full` changes nothing: it is always read whole."""
     failed = [] if failed is None else failed
-    from kagkit.adapters.figma_connect import FigmaConnectReader
-    from kagkit.adapters.route_map.commit_tree import CommitSourceTree
+    from gungye_wiki.adapters.figma_connect import FigmaConnectReader
+    from gungye_wiki.adapters.route_map.commit_tree import CommitSourceTree
 
     vcs = make_vcs_by_kind()["code"]
     done = draw_screens(

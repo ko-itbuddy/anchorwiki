@@ -12,10 +12,10 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402,F401
-from kagkit.adapters.store.findings_store import FindingsStore  # noqa: E402
-from kagkit.application.findings import Found  # noqa: E402
-from kagkit.application.wiki_reads import Links  # noqa: E402
-from kagkit.domain.row_hash import row_key_for_row  # noqa: E402
+from gungye_wiki.adapters.store.findings_store import FindingsStore  # noqa: E402
+from gungye_wiki.application.findings import Found  # noqa: E402
+from gungye_wiki.application.wiki_reads import Links  # noqa: E402
+from gungye_wiki.domain.row_hash import row_key_for_row  # noqa: E402
 
 PAIRS = [(f"chunk.{p}", f"rule.{r}") for p in range(4) for r in range(5)]
 

@@ -9,14 +9,14 @@ from pathlib import Path
 from typing import Any
 
 import tests  # noqa: F401  (settings of the test run)
-from kagkit.adapters.ddl.check_query import check_query
-from kagkit.application.ask_value_uc import AskedValues, values_asked, ways_back, writers_in
-from kagkit.domain.answer_schema import AnswerPacket, grade_badge, render_answer_markdown, validate_ai_response_against_packet
-from kagkit.domain.asked_value import asks_can_be_empty, asks_if_empty
-from kagkit.domain.can_it_be import CAN, NO_WAY_FOUND, CONDITIONS, NOT_NAMED, UNKNOWN, Line, Missing, Verdict
-from kagkit.domain.can_it_be_text import lines_of_asked, verdict_as_dict
-from kagkit.domain.short_answer import fit
-from kagkit.domain.value_use import PASSED_ON, ROW_LEFT_OUT, UNCONFIRMED
+from gungye_wiki.adapters.ddl.check_query import check_query
+from gungye_wiki.application.ask_value_uc import AskedValues, values_asked, ways_back, writers_in
+from gungye_wiki.domain.answer_schema import AnswerPacket, grade_badge, render_answer_markdown, validate_ai_response_against_packet
+from gungye_wiki.domain.asked_value import asks_can_be_empty, asks_if_empty
+from gungye_wiki.domain.can_it_be import CAN, NO_WAY_FOUND, CONDITIONS, NOT_NAMED, UNKNOWN, Line, Missing, Verdict
+from gungye_wiki.domain.can_it_be_text import lines_of_asked, verdict_as_dict
+from gungye_wiki.domain.short_answer import fit
+from gungye_wiki.domain.value_use import PASSED_ON, ROW_LEFT_OUT, UNCONFIRMED
 from scripts import add_source, answer, init, query
 from scripts import map as map_cli
 from test_map_kb import run

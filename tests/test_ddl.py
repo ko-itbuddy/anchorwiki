@@ -16,10 +16,10 @@ if str(ROOT) not in sys.path:
 
 import tests  # noqa: E402, F401 - settings of its own
 from tests import in_program  # noqa: E402
-from kagkit.adapters.ddl.files import load_sql_files  # noqa: E402
-from kagkit.adapters.ddl.mysql_lexer import split  # noqa: E402
-from kagkit.application.db_schema_uc import DbSchema, DdlSource, read_db_schema  # noqa: E402
-from kagkit.domain.db_schema import (  # noqa: E402
+from gungye_wiki.adapters.ddl.files import load_sql_files  # noqa: E402
+from gungye_wiki.adapters.ddl.mysql_lexer import split  # noqa: E402
+from gungye_wiki.application.db_schema_uc import DbSchema, DdlSource, read_db_schema  # noqa: E402
+from gungye_wiki.domain.db_schema import (  # noqa: E402
     AddColumn,
     AddForeignKey,
     Catalog,
@@ -39,7 +39,7 @@ needs_parser = unittest.skipUnless(HAS_PARSER, "needs the ddl extra (uv run --ex
 
 
 def read(sql: str | dict[str, str], schema: str = "app", dialect: str = "mysql") -> DbSchema:
-    from kagkit.adapters.ddl.sql_files import SqlDdlReader
+    from gungye_wiki.adapters.ddl.sql_files import SqlDdlReader
 
     files = {"a.sql": sql} if isinstance(sql, str) else sql
     return read_db_schema([DdlSource("s", files, schema=schema, dialect=dialect)], SqlDdlReader())
@@ -232,7 +232,7 @@ class TestStatements(unittest.TestCase):
                 self.assertTrue(all(t.incomplete for t in found.catalog.tables.values()))
 
     def test_the_extra_pins_the_version_the_reader_accepts(self) -> None:
-        from kagkit.adapters.ddl.mysql_sqlglot import PINNED
+        from gungye_wiki.adapters.ddl.mysql_sqlglot import PINNED
 
         project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
         self.assertEqual(project["project"]["optional-dependencies"]["ddl"], [f"sqlglot=={PINNED}"])

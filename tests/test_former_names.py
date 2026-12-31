@@ -17,11 +17,11 @@ import tests  # noqa: E402,F401
 from scripts import build, delete, query, record, restore, review  # noqa: E402
 from tests.living_codec import example_rows, WikiCodec  # noqa: E402
 from tests.living_codec import LivingCodec  # noqa: E402
-from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
-from kagkit.domain.former_names import Found, find, find_in_key, settled  # noqa: E402
-from kagkit.domain.model import DEFAULT_FORMAT  # noqa: E402
-from kagkit.domain.renamed import Renames, take_along  # noqa: E402
-from kagkit.domain.shell_words import quoted  # noqa: E402
+from gungye_wiki.adapters.pack_toml import TomlPackLoader  # noqa: E402
+from gungye_wiki.domain.former_names import Found, find, find_in_key, settled  # noqa: E402
+from gungye_wiki.domain.model import DEFAULT_FORMAT  # noqa: E402
+from gungye_wiki.domain.renamed import Renames, take_along  # noqa: E402
+from gungye_wiki.domain.shell_words import quoted  # noqa: E402
 from tests.test_living_database import node  # noqa: E402
 from tests.test_map_kb import run  # noqa: E402
 

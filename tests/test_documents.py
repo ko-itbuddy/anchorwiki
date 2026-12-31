@@ -10,9 +10,9 @@ import unittest
 from pathlib import Path
 
 import tests  # noqa: F401 - settings of its own
-from kagkit.application.changed_evidence_uc import Piece
-from kagkit.domain.documents import blocks_of, linked_paths, quoted_names, ticket_keys, title_of
-from kagkit.domain.pack_schema import lint_pack
+from gungye_wiki.application.changed_evidence_uc import Piece
+from gungye_wiki.domain.documents import blocks_of, linked_paths, quoted_names, ticket_keys, title_of
+from gungye_wiki.domain.pack_schema import lint_pack
 from scripts import add_source, answer, init, record, restore, update
 from scripts._wiring import load_kb_context
 from scripts.update import _then_and_now
@@ -136,8 +136,8 @@ class Drawn(Wiki):
         self.assertEqual((ctx.pack.node_types["document"].original, ctx.pack.node_types["policy_rule"].original), ("follow", "keep"))
         from dataclasses import replace
         import sqlite3
-        from kagkit.adapters.store.sqlite_store import SqliteStore
-        from kagkit.adapters.store.rows import Writing
+        from gungye_wiki.adapters.store.sqlite_store import SqliteStore
+        from gungye_wiki.adapters.store.rows import Writing
         types = {**ctx.pack.node_types, "policy_rule": replace(ctx.pack.node_types["policy_rule"], original="burn")}
         wrong = replace(ctx.pack, node_types=types)
         self.assertTrue([e for e in lint_pack(wrong) if "original" in e])

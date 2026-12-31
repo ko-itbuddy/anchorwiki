@@ -8,11 +8,11 @@ from types import SimpleNamespace
 from typing import Any
 
 import tests  # noqa: F401  (settings of the test run)
-from kagkit.application.breaks_uc import breaks_of
-from kagkit.domain.index_type import INDEX
-from kagkit.domain.model import SourceUnreachableError
-from kagkit.domain.node_id import new_id
-from kagkit.domain.reach import (
+from gungye_wiki.application.breaks_uc import breaks_of
+from gungye_wiki.domain.index_type import INDEX
+from gungye_wiki.domain.model import SourceUnreachableError
+from gungye_wiki.domain.node_id import new_id
+from gungye_wiki.domain.reach import (
     BEHIND, LIMIT_HIT, NEVER_READ, NO_READER, NOT_ASKED, OPEN_PLACE, READ_FAILED, UNRESOLVED, UNTIED, Reach,
 )
 from tests.test_look_before_a_change import PACK, Known, Store

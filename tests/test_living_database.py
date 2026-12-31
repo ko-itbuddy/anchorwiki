@@ -24,12 +24,12 @@ if str(ROOT) not in sys.path:
 
 import tests  # noqa: E402,F401
 from tests.living_codec import WikiCodec  # noqa: E402
-from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
-from kagkit.adapters.store import living  # noqa: E402
-from kagkit.adapters.store.living import LivingDatabase, NotLiving, rows_in  # noqa: E402
-from kagkit.domain.faults import RowsRefused  # noqa: E402
-from kagkit.domain.model import TABLE_SPECS, Rows  # noqa: E402
-from kagkit.domain.record_date import all_times  # noqa: E402
+from gungye_wiki.adapters.pack_toml import TomlPackLoader  # noqa: E402
+from gungye_wiki.adapters.store import living  # noqa: E402
+from gungye_wiki.adapters.store.living import LivingDatabase, NotLiving, rows_in  # noqa: E402
+from gungye_wiki.domain.faults import RowsRefused  # noqa: E402
+from gungye_wiki.domain.model import TABLE_SPECS, Rows  # noqa: E402
+from gungye_wiki.domain.record_date import all_times  # noqa: E402
 from tests.test_sync_of_rows import told  # noqa: E402
 
 PACK = TomlPackLoader().load(str(ROOT / "packs" / "code-repo"))
@@ -39,7 +39,7 @@ ENDED = """
 import os, sys
 sys.path.insert(0, sys.argv[1])
 import tests
-from kagkit.adapters.store import living
+from gungye_wiki.adapters.store import living
 from tests.test_living_database import PACK, loaded
 connect = living.LivingDatabase._connect
 def small(self, checks=True):
@@ -191,7 +191,7 @@ class LivingDatabaseTest(unittest.TestCase):
 
     def test_who_finds_it_up_to_date_needs_no_peewee(self) -> None:
         self.bring_up()
-        with mock.patch.dict(sys.modules, {"peewee": None, "kagkit.adapters.store.rows": None, "kagkit.adapters.store.sync": None}):
+        with mock.patch.dict(sys.modules, {"peewee": None, "gungye_wiki.adapters.store.rows": None, "gungye_wiki.adapters.store.sync": None}):
             self.assertEqual(self.bring_up(), "same")
             with self.assertRaises(ImportError):  # what writes does need it
                 self.database.bring_up("other", lambda: loaded(self.files), anew=True)
@@ -417,7 +417,7 @@ class LivingDatabaseTest(unittest.TestCase):
         self.assertEqual(self.bring_up(), "same")
 
     def test_every_file_that_makes_the_tables_is_looked_at(self) -> None:
-        seen, waiting = set(), ["kagkit/adapters/store/sqlite_store.py", "kagkit/adapters/store/sync.py"]
+        seen, waiting = set(), ["gungye_wiki/adapters/store/sqlite_store.py", "gungye_wiki/adapters/store/sync.py"]
         while waiting:
             name = waiting.pop()
             if name in seen:
@@ -428,9 +428,9 @@ class LivingDatabaseTest(unittest.TestCase):
                     modules = [part.module, *(f"{part.module}.{a.name}" for a in part.names)]
                 else:
                     modules = [a.name for a in part.names] if isinstance(part, ast.Import) else []
-                found = [m.replace(".", "/") + ".py" for m in modules if m.startswith("kagkit.")]
+                found = [m.replace(".", "/") + ".py" for m in modules if m.startswith("gungye_wiki.")]
                 waiting += [f for f in found if (ROOT / f).is_file()]
-        self.assertIn("kagkit/domain/derived.py", seen)
+        self.assertIn("gungye_wiki/domain/derived.py", seen)
         self.assertEqual(sorted(name for name in seen if Path(name).parent.as_posix() not in living.MADE_IN), [])
 
     def test_a_database_that_is_damaged_further_in_is_made_anew(self) -> None:

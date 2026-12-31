@@ -17,12 +17,12 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402,F401
-from kagkit.adapters.clock import SystemClock  # noqa: E402
-from kagkit.adapters.fs import LocalFS  # noqa: E402
-from kagkit.adapters.store import living  # noqa: E402
-from kagkit.application import view_uc  # noqa: E402
-from kagkit.domain.model import KBConfig  # noqa: E402
-from kagkit.domain.pack_schema import NO_PACK  # noqa: E402
+from gungye_wiki.adapters.clock import SystemClock  # noqa: E402
+from gungye_wiki.adapters.fs import LocalFS  # noqa: E402
+from gungye_wiki.adapters.store import living  # noqa: E402
+from gungye_wiki.application import view_uc  # noqa: E402
+from gungye_wiki.domain.model import KBConfig  # noqa: E402
+from gungye_wiki.domain.pack_schema import NO_PACK  # noqa: E402
 from scripts._wiring import KBContext  # noqa: E402
 
 
@@ -85,7 +85,7 @@ class TestLoadContextPerf(unittest.TestCase):
             cut_code=lambda *_: {},
         )
         record = {"source": "src", "locator_json": "{}", "anchor_json": "{}"}
-        with mock.patch("kagkit.application.view_uc.key_of") as mocked_key_of:
+        with mock.patch("gungye_wiki.application.view_uc.key_of") as mocked_key_of:
             result = inspection.check("evidence", "node:a", 1, "doc", record, precomputed_key=key)
         self.assertIs(result, record)
         mocked_key_of.assert_not_called()

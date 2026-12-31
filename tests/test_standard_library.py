@@ -15,14 +15,14 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402, F401 - settings of its own
-from kagkit.adapters.fs import LocalFS  # noqa: E402
-from kagkit.adapters.reader.config import load_models_config  # noqa: E402
-from kagkit.adapters.route_map import express_routes, nest_routes  # noqa: E402
-from kagkit.application.config_uc import load_effective_kag_config  # noqa: E402
-from kagkit.domain.jira_md import parse_jira_url  # noqa: E402
-from kagkit.domain.layer_rules import check_module_imports  # noqa: E402
-from kagkit.domain.route_map import PARAM  # noqa: E402
-from kagkit.adapters.yaml_text import read_kag_yaml  # noqa: E402
+from gungye_wiki.adapters.fs import LocalFS  # noqa: E402
+from gungye_wiki.adapters.reader.config import load_models_config  # noqa: E402
+from gungye_wiki.adapters.route_map import express_routes, nest_routes  # noqa: E402
+from gungye_wiki.application.config_uc import load_effective_kag_config  # noqa: E402
+from gungye_wiki.domain.jira_md import parse_jira_url  # noqa: E402
+from gungye_wiki.domain.layer_rules import check_module_imports  # noqa: E402
+from gungye_wiki.domain.route_map import PARAM  # noqa: E402
+from gungye_wiki.adapters.yaml_text import read_kag_yaml  # noqa: E402
 
 COLON = ":"  # apart from the rest, as scripts/security_audit.py stops at a login in an address
 
@@ -149,7 +149,7 @@ class TestAddressOfATicket(unittest.TestCase):
 
 class TestAddressWithColonParameters(unittest.TestCase):
     def test_express_and_nest_cut_it_by_the_same_function(self) -> None:
-        from kagkit.adapters.route_map.colon_address import colon_segments
+        from gungye_wiki.adapters.route_map.colon_address import colon_segments
 
         for reader in (express_routes, nest_routes):
             self.assertIs(reader.colon_segments, colon_segments)

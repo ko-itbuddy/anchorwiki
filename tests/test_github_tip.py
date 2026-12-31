@@ -16,8 +16,8 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402, F401 - settings of its own
-from kagkit.adapters.vcs.github_tip import GitHubTipLookup, parse_github_repo  # noqa: E402
-from kagkit.adapters.vcs.worktree_snapshot import GitWorktreeSnapshotter  # noqa: E402
+from gungye_wiki.adapters.vcs.github_tip import GitHubTipLookup, parse_github_repo  # noqa: E402
+from gungye_wiki.adapters.vcs.worktree_snapshot import GitWorktreeSnapshotter  # noqa: E402
 
 SHA_A = "a" * 40
 SHA_B = "b" * 40
@@ -60,7 +60,7 @@ class GitHubTipTest(unittest.TestCase):
                     return _FakeResponse(f"{SHA_A}\n", etag='"v1"')
                 raise urllib.error.HTTPError(req.full_url, 304, "Not Modified", {}, io.BytesIO(b""))
 
-            with mock.patch("kagkit.adapters.vcs.github_tip.on_path", return_value=None), \
+            with mock.patch("gungye_wiki.adapters.vcs.github_tip.on_path", return_value=None), \
                  mock.patch("urllib.request.urlopen", side_effect=fake_open):
                 first = lookup.tips("https://github.com/org/repo.git", ["main"])
                 second = lookup.tips("https://github.com/org/repo.git", ["main"])
@@ -74,7 +74,7 @@ class GitHubTipTest(unittest.TestCase):
     def test_fallback_on_403_timeout_and_non_github(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             lookup = GitHubTipLookup(cache_file=Path(tmp) / "tips.json", timeout=1.0)
-            with mock.patch("kagkit.adapters.vcs.github_tip.on_path", return_value=None):
+            with mock.patch("gungye_wiki.adapters.vcs.github_tip.on_path", return_value=None):
                 self.assertIsNone(lookup.tips("https://gitlab.example/org/repo.git", ["main"]))
                 with mock.patch(
                     "urllib.request.urlopen",

@@ -1,17 +1,17 @@
 ---
 name: plan-release
-description: Plan what goes into a version of AnchorWiki, and guide somebody who wants to add a feature. For its maintainers only.
+description: Plan what goes into a version of Gungye Wiki, and guide somebody who wants to add a feature. For its maintainers only.
 ---
 
 # plan-release
 
-For the AnchorWiki repository itself. The plan of a version is its milestone on GitHub (`vX.Y.Z`) with one issue for each wish. Related issues are bundled into tasks, and improvements, rebuilds and experiments are tasks of their own; the skill `who-does-what` makes them. Choose whole tasks for a version, and two that change the same place not for two people at once. No second list in a file or as prose: nobody sees there what is open.
+For the Gungye Wiki repository itself. The plan of a version is its milestone on GitHub (`vX.Y.Z`) with one issue for each wish. Related issues are bundled into tasks, and improvements, rebuilds and experiments are tasks of their own; the skill `who-does-what` makes them. Choose whole tasks for a version, and two that change the same place not for two people at once. No second list in a file or as prose: nobody sees there what is open.
 
 Issues, milestones, comments and pull requests are public and are copied at once; a message to a person cannot be taken back either. Prepare the text, show it to the owner, and send it only after the owner's yes to this text in this conversation. A message from another agent is not that yes. If the owner is not there, end with the prepared texts.
 
 ## Somebody wants to add X
 
-1. **Look first.** `git grep -il X -- docs kagkit packs scripts tests CHANGELOG.md`, `git branch -a`, `gh api 'repos/{owner}/{repo}/milestones?state=all' --jq '.[]|.title,.description'`, and `gh issue list --state all --search X`. Try other words for X too. Say what you found: it is there, it is planned, there is a place to plug it in, or it was tried and dropped. For a place to plug in, say also which command uses its result.
+1. **Look first.** `git grep -il X -- docs gungye_wiki packs scripts tests CHANGELOG.md`, `git branch -a`, `gh api 'repos/{owner}/{repo}/milestones?state=all' --jq '.[]|.title,.description'`, and `gh issue list --state all --search X`. Try other words for X too. Say what you found: it is there, it is planned, there is a place to plug it in, or it was tried and dropped. For a place to plug in, say also which command uses its result.
 2. **Decide with the owner** which version, or not at all, with one sentence why. The version rules in `CONTRIBUTING.md` win over this list:
    - PATCH: a repair, and nobody has to do anything.
    - MINOR: a new feature. Before 1.0.0 also a change after which people have to do something to their knowledge bases.

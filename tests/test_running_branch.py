@@ -15,11 +15,11 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402, F401 - settings of its own
-from kagkit.adapters.vcs import running_branch  # noqa: E402
-from kagkit.application.running_uc import compared_with_running  # noqa: E402
-from kagkit.domain.answer_schema import AnswerPacket, CitedFact, EvidencePin, render_answer_markdown  # noqa: E402
-from kagkit.domain.model import Source  # noqa: E402
-from kagkit.domain.source_state import NOT_THERE, NOT_TOLD  # noqa: E402
+from gungye_wiki.adapters.vcs import running_branch  # noqa: E402
+from gungye_wiki.application.running_uc import compared_with_running  # noqa: E402
+from gungye_wiki.domain.answer_schema import AnswerPacket, CitedFact, EvidencePin, render_answer_markdown  # noqa: E402
+from gungye_wiki.domain.model import Source  # noqa: E402
+from gungye_wiki.domain.source_state import NOT_THERE, NOT_TOLD  # noqa: E402
 
 OLD, NEW = "def old():\n    return 1", "def fresh():\n    return 2"
 

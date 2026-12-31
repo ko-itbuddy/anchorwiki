@@ -17,15 +17,15 @@ for folder in (ROOT, ROOT / "tests"):
         sys.path.insert(0, str(folder))
 
 import tests  # noqa: E402, F401 - settings of its own
-from kagkit.adapters.follow_list import write_follow  # noqa: E402
-from kagkit.adapters.store.kb_toml import kb_config  # noqa: E402
-from kagkit.application import db_kb_uc, db_write_uc  # noqa: E402
-from kagkit.domain.db_schema import Column, Place, Table, TableName  # noqa: E402
-from kagkit.domain.model import Rows  # noqa: E402
-from kagkit.domain.qualified_name import without_types  # noqa: E402
-from kagkit.domain.relation_values import MOVE  # noqa: E402
-from kagkit.domain.table_access import VALUE_UNREAD, Spot, Target, join  # noqa: E402
-from kagkit.domain.value_use import (  # noqa: E402
+from gungye_wiki.adapters.follow_list import write_follow  # noqa: E402
+from gungye_wiki.adapters.store.kb_toml import kb_config  # noqa: E402
+from gungye_wiki.application import db_kb_uc, db_write_uc  # noqa: E402
+from gungye_wiki.domain.db_schema import Column, Place, Table, TableName  # noqa: E402
+from gungye_wiki.domain.model import Rows  # noqa: E402
+from gungye_wiki.domain.qualified_name import without_types  # noqa: E402
+from gungye_wiki.domain.relation_values import MOVE  # noqa: E402
+from gungye_wiki.domain.table_access import VALUE_UNREAD, Spot, Target, join  # noqa: E402
+from gungye_wiki.domain.value_use import (  # noqa: E402
     DIFFERS, PASSED_ON, REFUSED, REPLACED, ROW_LEFT_OUT, SETS_VALUE, UNCONFIRMED, USES_VALUE, ColumnOf, SqlValues, ValueLink, ValueStep, value_links)
 from scripts import add_source, ddl, init, record  # noqa: E402
 from scripts import map as map_cli  # noqa: E402
@@ -104,7 +104,7 @@ class Desk {
 
     def drawn(self, *followed: str) -> dict[str, tuple[dict, list[dict]]]:
         """Row key -> its values, and the places that it cites."""
-        from kagkit.adapters.table_access.java import JavaTableReader
+        from gungye_wiki.adapters.table_access.java import JavaTableReader
         columns = {"orders": ("id", "receiver_name", "nick"), "score": ("receiver", "points")}
         tables = [Table("db", "shop", name, Place("V1.sql", 1, 1), [Column(c, "text", Place("V1.sql", 1, 1), True) for c in those]) for name, those in columns.items()]
         use = JavaTableReader().read({"Order.java": self.ORDER, "Orders.java": self.STORE, "Desk.java": self.USES})

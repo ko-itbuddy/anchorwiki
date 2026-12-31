@@ -27,18 +27,18 @@ _PLUGIN_TOOLS = (
 _SKIP_DIRS = frozenset({".git", ".venv", "__pycache__", "node_modules", "marketplaces"})
 _ORPHAN_MARK = ".orphaned_at"
 MAX_FOLDERS = 2000
-_SHIM_MARK = "anchorwiki shim, written by scripts/anc.py setup"
+_SHIM_MARK = "gungye-wiki shim, written by scripts/gye.py setup"
 _MAX_NEWS_CHARS = 300
 _MAX_WIKIS_CHARS = 1000
 _WINDOWS = os.name == "nt"
 
 
 def read_version(folder: Path) -> str:
-    """Read `__version__` from `kagkit/__init__.py` without running code or following symlinks."""
+    """Read `__version__` from `gungye_wiki/__init__.py` without running code or following symlinks."""
     try:
         base = folder.resolve()
-        init_dir, scripts_dir = folder / "kagkit", folder / "scripts"
-        init_file, anc_file = init_dir / "__init__.py", scripts_dir / "anc.py"
+        init_dir, scripts_dir = folder / "gungye_wiki", folder / "scripts"
+        init_file, anc_file = init_dir / "__init__.py", scripts_dir / "gye.py"
         if any(p.is_symlink() for p in (init_dir, init_file, scripts_dir, anc_file)):
             return ""
         if not (init_file.is_file() and anc_file.is_file()):
@@ -57,7 +57,7 @@ def read_version(folder: Path) -> str:
 
 
 def read_shim_target(shim: Path) -> Path | None:
-    """Return the AnchorWiki root started by an `anc` shim file, or None when absent/foreign."""
+    """Return the Gungye Wiki root started by an `gye` shim file, or None when absent/foreign."""
     try:
         if not shim.is_file() or shim.is_symlink():
             return None
@@ -90,7 +90,7 @@ def find_installed_plugins(
     *,
     max_folders: int | None = None,
 ) -> list[tuple[str, Path, str]] | None:
-    """Find installed AnchorWiki plugin folders under the four AI tool directories.
+    """Find installed Gungye Wiki plugin folders under the four AI tool directories.
 
     Returns None when more than `max_folders` directories would be visited, so callers
     say nothing rather than reporting drift or equality from an incomplete walk.
@@ -144,7 +144,7 @@ def in_a_clone(folder: str) -> bool:
 
 
 def _clone_root(folder: Path) -> Path | None:
-    """Return the enclosing AnchorWiki repo clone root when contributor/maintainer sources exist."""
+    """Return the enclosing Gungye Wiki repo clone root when contributor/maintainer sources exist."""
     for place in (folder, *folder.parents):
         if (place / "agent-src" / "contributor").is_dir() and (place / "agent-src" / "hooks" / "session_start.py").is_file():
             return place
@@ -182,7 +182,7 @@ def read_git_branch(folder: Path) -> str:
 
 
 def maintainer_notice(root: Path, data: Mapping[str, object], *, plugin: bool, agent: str = "claude") -> str:
-    """Short checklist reminder only for sessions working directly inside an AnchorWiki source clone."""
+    """Short checklist reminder only for sessions working directly inside an Gungye Wiki source clone."""
     if plugin or data.get("source") in ("resume", "compact"):
         return ""
     cwd_raw = data.get("cwd")
@@ -196,20 +196,20 @@ def maintainer_notice(root: Path, data: Mapping[str, object], *, plugin: bool, a
     branch = read_git_branch(clone)
     if branch in ("main", "next"):
         return (
-            f"AnchorWiki maintainer clone (branch `{branch}`): do not commit directly on `{branch}`. "
+            f"Gungye Wiki maintainer clone (branch `{branch}`): do not commit directly on `{branch}`. "
             "Branch from `release/X.Y.Z` (or `next`), run `scripts/project.py` after `agent-src/` edits, "
             "check hexagonal layers and dead code, and sync GitHub issues / Project #7 (`who-does-what`)."
         )
     where = f"branch `{branch}`" if branch else "source clone"
     return (
-        f"AnchorWiki maintainer clone ({where}): keep GitHub issues and Project #7 synced (`who-does-what`), "
+        f"Gungye Wiki maintainer clone ({where}): keep GitHub issues and Project #7 synced (`who-does-what`), "
         "verify hexagonal layers and dead code before merging (`change`), "
         "and run `scripts/project.py` after editing `agent-src/`."
     )
 
 
 def _shim_path(home: Path) -> Path:
-    return home / ".local" / "bin" / ("anc.cmd" if _WINDOWS else "anc")
+    return home / ".local" / "bin" / ("gye.cmd" if _WINDOWS else "gye")
 
 
 def drift_notice(
@@ -219,7 +219,7 @@ def drift_notice(
     *,
     max_folders: int | None = None,
 ) -> str:
-    """Report when the running AnchorWiki copy differs in version from `anc` or other installed plugins."""
+    """Report when the running Gungye Wiki copy differs in version from `gye` or other installed plugins."""
     this_ver = read_version(root)
     if not this_ver:
         return ""
@@ -231,20 +231,20 @@ def drift_notice(
     if (shim_root := read_shim_target(_shim_path(home))) is not None and shim_root != here:
         shim_ver = read_version(shim_root)
         if shim_ver and shim_ver != this_ver:
-            others.append(f"anc CLI {shim_ver}")
+            others.append(f"gye CLI {shim_ver}")
     for tool, path, ver in plugins:
         if path != here and ver != this_ver:
             others.append(f"{tool} {ver}")
     if not others:
         return ""
-    return f"AnchorWiki version drift: this copy is {this_ver}, while {', '.join(others)} differ. Ask the user to run: anc self plugins"
+    return f"Gungye Wiki version drift: this copy is {this_ver}, while {', '.join(others)} differ. Ask the user to run: gye self plugins"
 
 
 def _news_candidates(home: Path, env: Mapping[str, str]) -> list[Path]:
     homes: list[Path] = []
-    if custom := env.get("ANCHORWIKI_HOME"):
+    if custom := env.get("GUNGYE_WIKI_HOME"):
         homes.append(Path(custom) / "program")
-    homes.append(home / ".local" / "share" / "anchorwiki" / "program")
+    homes.append(home / ".local" / "share" / "gungye-wiki" / "program")
     shim_root = read_shim_target(_shim_path(home))
     if shim_root is not None and shim_root.parent.name == "versions":
         homes.append(shim_root.parent.parent)
@@ -269,15 +269,15 @@ def pending_news(root: Path, home: Path, env: Mapping[str, str]) -> str:
             continue
         compact = " | ".join(line.strip() for line in text.splitlines() if line.strip())
         if compact:
-            return f"AnchorWiki update notice: {compact}"
+            return f"Gungye Wiki update notice: {compact}"
     return ""
 
 
 def wikis_of_this_computer(data: Mapping[str, object], env: Mapping[str, str]) -> str:
-    """The names that `anc claude|codex|agy` hands on to the session it opens. Told once: a session that goes on has them already."""
+    """The names that `gye claude|codex|agy` hands on to the session it opens. Told once: a session that goes on has them already."""
     if data.get("source") in ("resume", "compact"):
         return ""
-    return env.get("ANCHORWIKI_WIKIS", "")[:_MAX_WIKIS_CHARS]
+    return env.get("GUNGYE_WIKI_WIKIS", "")[:_MAX_WIKIS_CHARS]
 
 
 def _read_toml(path: Path) -> dict[str, object]:
@@ -302,14 +302,14 @@ def ready_banner(
 ) -> str:
     """Single-line attachment banner shown to the user once per session (read-only, zero network/subprocesses)."""
     resolved_env = env if env is not None else os.environ
-    if data.get("source") == "compact" or resolved_env.get("ANCHORWIKI_QUIET") == "1":
+    if data.get("source") == "compact" or resolved_env.get("GUNGYE_WIKI_QUIET") == "1":
         return ""
     ver = read_version(root)
     if not ver:
         return ""
     resolved_home = home if home is not None else Path.home()
-    cfg_base = resolved_env.get("KAG_CONFIG_DIR")
-    cfg_dir = Path(cfg_base) if cfg_base else resolved_home / ".config" / "anchorwiki"
+    cfg_base = resolved_env.get("GUNGYE_WIKI_CONFIG_DIR")
+    cfg_dir = Path(cfg_base) if cfg_base else resolved_home / ".config" / "gungye-wiki"
     listed = _read_toml(cfg_dir / "knowledge-bases.toml")
     wiki_count = sum(1 for entry in listed.values() if isinstance(entry, dict) and isinstance(entry.get("path"), str))
     defaults = _read_toml(cfg_dir / "defaults.toml")
@@ -322,7 +322,7 @@ def ready_banner(
         if added not in sys.path:
             sys.path.insert(0, added)
             inserted = True
-        from kagkit.domain.activity import format_ready_line
+        from gungye_wiki.domain.activity import format_ready_line
 
         return format_ready_line(ver, wiki_count, default_kb, jev_on)
     except ImportError:
@@ -332,7 +332,7 @@ def ready_banner(
             wiki_part = f"위키 {wiki_count}개"
         else:
             wiki_part = "등록된 위키 없음"
-        return f"AnchorWiki {ver} · 연결됨 · {wiki_part} · Jev {'켜짐' if jev_on else '꺼짐'}"
+        return f"Gungye Wiki {ver} · 연결됨 · {wiki_part} · Jev {'켜짐' if jev_on else '꺼짐'}"
     finally:
         if inserted and added in sys.path:
             sys.path.remove(added)
@@ -403,7 +403,7 @@ def render(agent: str, parts: Sequence[str], banner: str = "") -> str:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Emit AnchorWiki SessionStart notices.")
+    parser = argparse.ArgumentParser(description="Emit Gungye Wiki SessionStart notices.")
     parser.add_argument("--agent", choices=list(EVENTS), default="claude")
     parser.add_argument("--plugin", action="store_true", help="started by the plugin, for a session in any folder")
     parser.add_argument("--folder", default="", help="where that session is, when the message does not say it")

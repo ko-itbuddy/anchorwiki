@@ -2,12 +2,12 @@
 
 import json
 
-from kagkit.adapters.vcs.git_facts import command_scope
-from kagkit.application.check_uc import _Looked, _look_at
-from kagkit.application.cut_files import StoredPieces
-from kagkit.application.sources import COMMIT_MISSING, LOCAL_ONLY, local_only_citations
-from kagkit.domain.model import Drift, DriftStatus, Rows, Source
-from kagkit.domain.personal_data import Settings
+from gungye_wiki.adapters.vcs.git_facts import command_scope
+from gungye_wiki.application.check_uc import _Looked, _look_at
+from gungye_wiki.application.cut_files import StoredPieces
+from gungye_wiki.application.sources import COMMIT_MISSING, LOCAL_ONLY, local_only_citations
+from gungye_wiki.domain.model import Drift, DriftStatus, Rows, Source
+from gungye_wiki.domain.personal_data import Settings
 from scripts._wiring import make_vcs_by_kind
 from tests.test_fresh_read import GitKBCase, git
 from unittest.mock import Mock

@@ -11,12 +11,12 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from kagkit.adapters.fs import LocalFS  # noqa: E402
-from kagkit.adapters.grouper.by_table import ByTable  # noqa: E402
-from kagkit.adapters.grouper.none import NoGrouper  # noqa: E402
-from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
-from kagkit.domain.grouping import Group, GroupEdge, GroupNode  # noqa: E402
-from kagkit.domain.model import DEFAULT_FORMAT  # noqa: E402
+from gungye_wiki.adapters.fs import LocalFS  # noqa: E402
+from gungye_wiki.adapters.grouper.by_table import ByTable  # noqa: E402
+from gungye_wiki.adapters.grouper.none import NoGrouper  # noqa: E402
+from gungye_wiki.adapters.pack_toml import TomlPackLoader  # noqa: E402
+from gungye_wiki.domain.grouping import Group, GroupEdge, GroupNode  # noqa: E402
+from gungye_wiki.domain.model import DEFAULT_FORMAT  # noqa: E402
 from scripts._wiring import load_kb_context, make_grouper  # noqa: E402
 from tests.grouper_contract import EDGES, NODES, GrouperContract  # noqa: E402
 

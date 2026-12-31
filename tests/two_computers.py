@@ -17,7 +17,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402,F401 - settings of its own
-from kagkit.adapters.vcs.git_facts import forget  # noqa: E402
+from gungye_wiki.adapters.vcs.git_facts import forget  # noqa: E402
 from scripts import _wiring, add_source, answer, build, init, record, update  # noqa: E402
 from tests.hosted import outside_fact, remember  # noqa: E402
 from tests.test_fresh_read import git  # noqa: E402

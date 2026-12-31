@@ -15,11 +15,11 @@ if str(ROOT) not in sys.path:
 
 import tests  # noqa: E402, F401
 
-from kagkit.application.log_add_uc import confirm_line, to_confirm  # noqa: E402
-from kagkit.domain.lesson_doubles import Instruction, audit_lessons  # noqa: E402
-from kagkit.domain.lesson_files import Lesson, lesson_id  # noqa: E402
-from kagkit.domain.log_lessons import instruction_difference  # noqa: E402
-from kagkit.domain.skill_provenance import promoted_line, promotion_is_present, rewrite_instruction  # noqa: E402
+from gungye_wiki.application.log_add_uc import confirm_line, to_confirm  # noqa: E402
+from gungye_wiki.domain.lesson_doubles import Instruction, audit_lessons  # noqa: E402
+from gungye_wiki.domain.lesson_files import Lesson, lesson_id  # noqa: E402
+from gungye_wiki.domain.log_lessons import instruction_difference  # noqa: E402
+from gungye_wiki.domain.skill_provenance import promoted_line, promotion_is_present, rewrite_instruction  # noqa: E402
 from scripts import _log_lessons, log  # noqa: E402
 from scripts._wiring import load_kb_context  # noqa: E402
 from tests.test_log_index import LogCase  # noqa: E402
@@ -131,7 +131,7 @@ class PromotionCliTest(LogCase):
                 return subprocess.CompletedProcess(args, 0)
             return run(args, *positional, **kwargs)
 
-        with mock.patch("kagkit.adapters.system.processes.on_path", return_value=program), mock.patch.object(subprocess, "run", side_effect=observe):
+        with mock.patch("gungye_wiki.adapters.system.processes.on_path", return_value=program), mock.patch.object(subprocess, "run", side_effect=observe):
             preview = self.run_ok(log, *promote)
             self.assertIn(f"+++ {skill}", preview)
             self.assertEqual(skill.read_text(encoding="utf-8"), original)
@@ -161,7 +161,7 @@ class PromotionCliTest(LogCase):
             with mock.patch.object(subprocess, "run", side_effect=observe):
                 self.assertIn(f"+++ {owned}", self.run_ok(log, *promote, "owned-publication"))
                 self.assertIn(str(owned), self.run_ok(log, *promote, "owned-publication", "--apply", "--yes"))
-                self.assertIn(f"<!-- anchorwiki-lesson:{lesson} -->", owned.read_text(encoding="utf-8"))
+                self.assertIn(f"<!-- gungye-wiki-lesson:{lesson} -->", owned.read_text(encoding="utf-8"))
                 for flags in ((), ("--apply", "--yes")):
                     with self.subTest(flags=flags):
                         code, out = self.call(log, *promote, "publication", *flags)
@@ -189,12 +189,12 @@ class PromotionCliTest(LogCase):
                 return sync(args, *positional, **kwargs)
             return run(args, *positional, **kwargs)
 
-        with mock.patch("kagkit.adapters.system.processes.on_path", return_value=command[0]), mock.patch.object(subprocess, "run", side_effect=observe):
+        with mock.patch("gungye_wiki.adapters.system.processes.on_path", return_value=command[0]), mock.patch.object(subprocess, "run", side_effect=observe):
             code, out = self.call(log, *apply, "--sync")
             self.assertEqual(code, 1, out)
             self.assertIn("skillshare sync exited 1", out)
             written = skill.read_bytes()
-            self.assertIn(f"<!-- anchorwiki-lesson:{lesson} -->".encode(), written)
+            self.assertIn(f"<!-- gungye-wiki-lesson:{lesson} -->".encode(), written)
             self.assertIn("(+0)", self.run_ok(log, *apply, "--sync"))
             self.assertEqual(sync.call_count, 2)
             self.assertIn("(+0)", self.run_ok(log, *apply))

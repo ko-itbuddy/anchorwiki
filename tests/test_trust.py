@@ -29,9 +29,9 @@ from test_fresh_read import commit_push, git  # noqa: E402
 from test_untrusted_folders import Case, lines_of  # noqa: E402
 from test_terminal import typed_bytes  # noqa: E402
 
-from kagkit.adapters.peers import write_list  # noqa: E402
-from kagkit.adapters.vcs import git_env, trust as trust_list  # noqa: E402
-from kagkit.adapters.vcs.all_settings import short_name  # noqa: E402
+from gungye_wiki.adapters.peers import write_list  # noqa: E402
+from gungye_wiki.adapters.vcs import git_env, trust as trust_list  # noqa: E402
+from gungye_wiki.adapters.vcs.all_settings import short_name  # noqa: E402
 from scripts import trust  # noqa: E402
 
 
@@ -428,10 +428,10 @@ class TestTrust(Case):
         for umask in (0o002, 0o022, 0):
             with self.subTest(oct(umask)):
                 home = self.tmp / f"home{umask}"
-                folder = home / ".config" / "anchorwiki"
+                folder = home / ".config" / "gungye-wiki"
                 before = os.umask(umask)
                 try:
-                    with mock.patch.dict(os.environ, KAG_CONFIG_DIR=str(folder)):
+                    with mock.patch.dict(os.environ, GUNGYE_WIKI_CONFIG_DIR=str(folder)):
                         self.assertEqual(self.answer("y", "y", "y")[0], 0)
                         git_env.add_to_own(folder / "contacted-hosts.txt", "h.invalid /x\n")
                         write_list(lambda _: [])
@@ -440,7 +440,7 @@ class TestTrust(Case):
                 finally:
                     os.umask(before)
                 self.assertEqual({p.name: oct(p.stat().st_mode & 0o777) for p in (home, *home.rglob("*"))}, {
-                    home.name: "0o700", ".config": "0o700", "anchorwiki": "0o700", "trusted-folders.txt": "0o600",
+                    home.name: "0o700", ".config": "0o700", "gungye-wiki": "0o700", "trusted-folders.txt": "0o600",
                     "contacted-hosts.txt": "0o600", "knowledge-bases.toml": "0o600", "knowledge-bases.toml.lock": "0o600"})
 
     @unittest.skipUnless(hasattr(os, "getuid"), "needs file modes")
@@ -467,7 +467,7 @@ class TestTrust(Case):
         ours, theirs = pty.openpty()
         os.write(ours, b"y\ny\ny\n")
         done = subprocess.run(
-            [sys.executable, str(ROOT / "scripts" / "anc.py"), "trust", "--kb", str(self.kb)],
+            [sys.executable, str(ROOT / "scripts" / "gye.py"), "trust", "--kb", str(self.kb)],
             stdin=theirs, capture_output=True, text=True, check=False,
         )
         os.close(ours)
@@ -486,7 +486,7 @@ class TestTrust(Case):
         ours, theirs = pty.openpty()
         os.write(ours, b"n\n")
         with subprocess.Popen(
-            [sys.executable, str(ROOT / "scripts" / "anc.py"), "trust", "--kb", str(self.kb)], stdin=theirs, stdout=theirs, stderr=theirs,
+            [sys.executable, str(ROOT / "scripts" / "gye.py"), "trust", "--kb", str(self.kb)], stdin=theirs, stdout=theirs, stderr=theirs,
         ) as run:
             os.close(theirs)
             said = b""

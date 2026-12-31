@@ -11,15 +11,15 @@ from unittest.mock import Mock, patch
 
 import tests  # noqa: F401
 
-from kagkit.adapters.pack_toml import TomlPackLoader
-from kagkit.application.gateway import put_row
-from kagkit.domain.db_schema import TableName, table_id
-from kagkit.domain.model import Rows
-from kagkit.domain.node_id import gap_id, new_id
-from kagkit.domain.proof import Lines
-from kagkit.domain.removal import Deletions
-from kagkit.domain.table_access import code_table_key
-from kagkit.domain.writer_rules import attrs_of
+from gungye_wiki.adapters.pack_toml import TomlPackLoader
+from gungye_wiki.application.gateway import put_row
+from gungye_wiki.domain.db_schema import TableName, table_id
+from gungye_wiki.domain.model import Rows
+from gungye_wiki.domain.node_id import gap_id, new_id
+from gungye_wiki.domain.proof import Lines
+from gungye_wiki.domain.removal import Deletions
+from gungye_wiki.domain.table_access import code_table_key
+from gungye_wiki.domain.writer_rules import attrs_of
 from scripts import map as map_script
 from scripts import record
 
@@ -35,7 +35,7 @@ class TestRecordGapNewItems(unittest.TestCase):
                          "anchor_json": "{}"}
         self.code = Mock()
         self.code.read.return_value = [(Lines("api", "load.py", 2, 2), 'sql = "SELECT * FROM orders"')]
-        reader = patch("kagkit.application.proof_uc.CitedCode", return_value=self.code)
+        reader = patch("gungye_wiki.application.proof_uc.CitedCode", return_value=self.code)
         adapters = patch.object(record, "make_evidence_adapters", return_value={"code": Mock()})
         for mocked in (reader, adapters):
             mocked.start()
@@ -112,8 +112,8 @@ class TestRecordGapNewItems(unittest.TestCase):
             patch.object(record, "_cited_in", return_value=[self.evidence]),
             patch.object(record, "_fills", side_effect=lambda _ctx, _rows, _table, _row, cited, _gap: (cited, [], "")),
             patch.object(record, "_notes", return_value=[]),
-            patch("kagkit.application.evidence_gate_uc.stale_items", return_value=[]),
-            patch("kagkit.application.texts_uc.personal_rules", return_value=()),
+            patch("gungye_wiki.application.evidence_gate_uc.stale_items", return_value=[]),
+            patch("gungye_wiki.application.texts_uc.personal_rules", return_value=()),
             redirect_stdout(output),
         ):
             self.assertEqual(record._gaps_file("wiki", "answers.json", dry_run=True), 0)

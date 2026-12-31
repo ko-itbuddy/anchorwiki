@@ -13,8 +13,8 @@ from pathlib import Path
 from unittest import mock
 
 import tests  # noqa: F401 - settings of its own
-from kagkit.adapters.cache.sqlite_cache import SqliteSourceCache
-from kagkit.adapters.vcs.git_env import git_env
+from gungye_wiki.adapters.cache.sqlite_cache import SqliteSourceCache
+from gungye_wiki.adapters.vcs.git_env import git_env
 from scripts import add_source, answer, build, delete, fetch, ingest, init, sync, update
 from tests.living_codec import passages_here
 from tests.test_peers import run
@@ -30,7 +30,7 @@ class TestRemovedTextIsCleared(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.tmp = Path(tmp.name).resolve()
         self.cache = self.tmp / "cache"
-        patch = mock.patch.dict(os.environ, {"KAG_CACHE_DIR": str(self.cache)})
+        patch = mock.patch.dict(os.environ, {"GUNGYE_WIKI_CACHE_DIR": str(self.cache)})
         patch.start()
         self.addCleanup(patch.stop)
         self.kb, self.notes = self.tmp / "kb", self.tmp / "notes"
@@ -222,7 +222,7 @@ class TestRemovedTextIsCleared(unittest.TestCase):
 
     def test_a_reviewed_passage_that_stays_is_named(self) -> None:
         self.write(WITHOUT)
-        with mock.patch("kagkit.application.ingest_uc._reviewed_chunk_ids", lambda rows: {c["chunk_id"] for c in rows.table("chunk")}):
+        with mock.patch("gungye_wiki.application.ingest_uc._reviewed_chunk_ids", lambda rows: {c["chunk_id"] for c in rows.table("chunk")}):
             said = self.ok(ingest)
         self.assertIn("1 reviewed passage(s) are in no original any more and stay in this knowledge base", said)
         self.assertEqual({Path(f).name for f in self.holding(self.cache)}, {"rows-2.db"})  # the one place that has its text

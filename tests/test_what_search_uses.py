@@ -17,7 +17,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402,F401
-from kagkit.adapters.store.sqlite_store import SqliteStore  # noqa: E402
+from gungye_wiki.adapters.store.sqlite_store import SqliteStore  # noqa: E402
 from scripts import build as build_cli  # noqa: E402
 from tests.test_groups_store import GroupCase  # noqa: E402
 
@@ -198,7 +198,7 @@ class TestWhatSearchUses(GroupCase):
         self.db = self.kb / "kb.db"
 
     def test_the_class_and_its_two_reads_keep_their_form(self) -> None:
-        self.assertEqual((SqliteStore.__module__, SqliteStore.__qualname__), ("kagkit.adapters.store.sqlite_store", "SqliteStore"))
+        self.assertEqual((SqliteStore.__module__, SqliteStore.__qualname__), ("gungye_wiki.adapters.store.sqlite_store", "SqliteStore"))
         self.assertEqual(str(inspect.signature(SqliteStore)), "(db_path: 'str') -> 'None'")
         self.assertEqual(str(inspect.signature(SqliteStore.load_all)), "(self, without: 'tuple[str, ...]' = ()) -> 'Rows'")
         self.assertEqual(str(inspect.signature(SqliteStore.select_ids)), "(self, sql: 'str', limit: 'int', seconds: 'float' = 10.0) -> 'list[str]'")

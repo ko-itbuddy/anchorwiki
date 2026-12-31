@@ -1,15 +1,15 @@
-# Installs AnchorWiki on Windows for the current user. Never requires Administrator.
+# Installs Gungye Wiki on Windows for the current user. Never requires Administrator.
 #
-#   irm https://raw.githubusercontent.com/ko-itbuddy/anchorwiki/main/install.ps1 | iex
-#   $env:ANCHORWIKI_VERSION = "X.Y.Z"; irm https://raw.githubusercontent.com/ko-itbuddy/anchorwiki/main/install.ps1 | iex
+#   irm https://raw.githubusercontent.com/ko-itbuddy/gungye-wiki/main/install.ps1 | iex
+#   $env:GUNGYE_WIKI_VERSION = "X.Y.Z"; irm https://raw.githubusercontent.com/ko-itbuddy/gungye-wiki/main/install.ps1 | iex
 #
 # Downloads a published release, verifies the SHA-256 of the archive against SHA256SUMS
 # from the same release, and stops on any mismatch. Installs to:
-#   %USERPROFILE%\.local\share\anchorwiki\program\versions\<ver>  (or $env:ANCHORWIKI_HOME\program)
-# and registers the `anc` command via scripts\anc.cmd setup.
+#   %USERPROFILE%\.local\share\gungye-wiki\program\versions\<ver>  (or $env:GUNGYE_WIKI_HOME\program)
+# and registers the `gye` command via scripts\gye.cmd setup.
 
 param(
-    [string]$Version = $env:ANCHORWIKI_VERSION,
+    [string]$Version = $env:GUNGYE_WIKI_VERSION,
     [switch]$Latest,
     [switch]$UnpackOnly
 )
@@ -23,14 +23,14 @@ try {
 } catch {
 }
 
-$Releases = "https://github.com/ko-itbuddy/anchorwiki/releases"
+$Releases = "https://github.com/ko-itbuddy/gungye-wiki/releases"
 
 function Stop-Install([string]$Message) {
     if ($PSCommandPath) {
-        [Console]::Error.WriteLine("AnchorWiki: $Message")
+        [Console]::Error.WriteLine("Gungye Wiki: $Message")
         exit 1
     }
-    throw "AnchorWiki: $Message"
+    throw "Gungye Wiki: $Message"
 }
 
 function Invoke-Native([scriptblock]$Action) {
@@ -71,7 +71,7 @@ function Get-LatestVersion {
     return $found
 }
 
-function Install-AnchorWiki {
+function Install-GungyeWiki {
     if ($Latest) {
         Write-Output (Get-LatestVersion)
         return
@@ -94,9 +94,9 @@ function Install-AnchorWiki {
         Stop-Install ("it needs these programs. Install them, then run again:`n" + ($missing -join "`n"))
     }
 
-    $baseHome = if ($env:ANCHORWIKI_HOME) { $env:ANCHORWIKI_HOME } else { Join-Path $env:USERPROFILE ".local\share\anchorwiki" }
+    $baseHome = if ($env:GUNGYE_WIKI_HOME) { $env:GUNGYE_WIKI_HOME } else { Join-Path $env:USERPROFILE ".local\share\gungye-wiki" }
     if (-not [System.IO.Path]::IsPathRooted($baseHome)) {
-        Stop-Install "ANCHORWIKI_HOME must be a full path."
+        Stop-Install "GUNGYE_WIKI_HOME must be a full path."
     }
     $progHome = Join-Path $baseHome "program"
     $ver = if ($Version) { $Version } else { Get-LatestVersion }
@@ -108,7 +108,7 @@ function Install-AnchorWiki {
     try {
         $newInstall = $false
         if (-not (Test-Path -LiteralPath $target)) {
-            $name = "anchorwiki-$ver"
+            $name = "gungye-wiki-$ver"
             $archive = Join-Path $work "$name.tar.gz"
             $sums = Join-Path $work "SHA256SUMS"
             Invoke-WebRequest -Uri "$Releases/download/v$ver/$name.tar.gz" -OutFile $archive -UseBasicParsing
@@ -165,30 +165,30 @@ function Install-AnchorWiki {
             $shippedPath = Join-Path $extracted ".shipped"
             [System.IO.File]::WriteAllText($shippedPath, (($shipped -join "`n") + "`n"), (New-Object System.Text.UTF8Encoding($false)))
 
-            $ancCmd = Join-Path $extracted "scripts\anc.cmd"
-            $versionRun = Invoke-Native { & $ancCmd --version 2>&1 }
+            $gyeCmd = Join-Path $extracted "scripts\gye.cmd"
+            $versionRun = Invoke-Native { & $gyeCmd --version 2>&1 }
             $says = ($versionRun.Output | Out-String).Trim()
-            if ($versionRun.ExitCode -ne 0 -or -not ($says -like "AnchorWiki $ver *")) {
+            if ($versionRun.ExitCode -ne 0 -or -not ($says -like "Gungye Wiki $ver *")) {
                 Stop-Install "version $ver does not start properly ($says). Nothing was installed."
             }
 
             New-Item -ItemType Directory -Force -Path $versionsDir | Out-Null
             Move-Item -LiteralPath $extracted -Destination $target
             $newInstall = $true
-            Write-Output "AnchorWiki ${ver}: the SHA-256 matches SHA256SUMS. Unpacked to $target"
+            Write-Output "Gungye Wiki ${ver}: the SHA-256 matches SHA256SUMS. Unpacked to $target"
         }
 
         if ($UnpackOnly) {
             return
         }
 
-        $command = Join-Path $env:USERPROFILE ".local\bin\anc.cmd"
-        $before = Join-Path $work "anc.before"
+        $command = Join-Path $env:USERPROFILE ".local\bin\gye.cmd"
+        $before = Join-Path $work "gye.before"
         if (Test-Path -LiteralPath $command) {
             Copy-Item -LiteralPath $command -Destination $before
         }
 
-        $targetCmd = Join-Path $target "scripts\anc.cmd"
+        $targetCmd = Join-Path $target "scripts\gye.cmd"
         $setupRun = Invoke-Native { & $targetCmd setup }
         if ($setupRun.Output) {
             @($setupRun.Output) | ForEach-Object { Write-Output $_ }
@@ -197,11 +197,11 @@ function Install-AnchorWiki {
             if ($newInstall) {
                 Remove-Item -LiteralPath $target -Recurse -Force -ErrorAction SilentlyContinue
             }
-            Stop-Install "the command anc could not be set up for version $ver."
+            Stop-Install "the command gye could not be set up for version $ver."
         }
         # --version needs no environment. --help does: it prepares it, and says here why that cannot be done.
         $says = (Invoke-Native { & $command --version }).Output | Out-String
-        if (-not $says.StartsWith("AnchorWiki $ver ") -or (Invoke-Native { & $command --help }).ExitCode -ne 0) {
+        if (-not $says.StartsWith("Gungye Wiki $ver ") -or (Invoke-Native { & $command --help }).ExitCode -ne 0) {
             if (Test-Path -LiteralPath $before) {
                 Copy-Item -LiteralPath $before -Destination $command -Force
             } else {
@@ -210,10 +210,10 @@ function Install-AnchorWiki {
             if ($newInstall) {
                 Remove-Item -LiteralPath $target -Recurse -Force -ErrorAction SilentlyContinue
             }
-            Stop-Install "the command anc could not be set to $ver; it is as it was before."
+            Stop-Install "the command gye could not be set to $ver; it is as it was before."
         }
-        if (-not $env:ANCHORWIKI_SKIP_PLUGINS) { $null = Invoke-Native { & $command self plugins --yes } }
-        Write-Output "AnchorWiki $ver is installed.`n  the program: $target`n  updates:     anc self update`n  plugins:     anc self plugins`n  uninstall:   anc self uninstall"
+        if (-not $env:GUNGYE_WIKI_SKIP_PLUGINS) { $null = Invoke-Native { & $command self plugins --yes } }
+        Write-Output "Gungye Wiki $ver is installed.`n  the program: $target`n  updates:     gye self update`n  plugins:     gye self plugins`n  uninstall:   gye self uninstall"
     } finally {
         if (Test-Path -LiteralPath $work) {
             Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
@@ -221,4 +221,4 @@ function Install-AnchorWiki {
     }
 }
 
-Install-AnchorWiki
+Install-GungyeWiki

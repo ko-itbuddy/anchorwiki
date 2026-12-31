@@ -10,12 +10,12 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from kagkit.adapters import peer_folder
-from kagkit.adapters.peer_folder import PeerFolders
-from kagkit.adapters.peers import list_file, read_identity
-from kagkit.domain.model import DEFAULT_FORMAT, TABLE_ORDER, DriftStatus, Rows
-from kagkit.domain.peer_items import PeerItem, PeerReading, compared
-from kagkit.domain.row_hash import compute_row_sha256
+from gungye_wiki.adapters import peer_folder
+from gungye_wiki.adapters.peer_folder import PeerFolders
+from gungye_wiki.adapters.peers import list_file, read_identity
+from gungye_wiki.domain.model import DEFAULT_FORMAT, TABLE_ORDER, DriftStatus, Rows
+from gungye_wiki.domain.peer_items import PeerItem, PeerReading, compared
+from gungye_wiki.domain.row_hash import compute_row_sha256
 from scripts import peers
 from tests.test_peers import NamingCase, a_node, run
 
@@ -242,7 +242,7 @@ class TestNotRead(ReaderCase):
                     self.not_read()
             node.write_bytes(good)
         else:
-            from kagkit.adapters.codec import sqldump6
+            from gungye_wiki.adapters.codec import sqldump6
 
             first_uid = sqldump6.parse_insert(first.decode("utf-8").strip(), "node")["uid"]
             extra = self.dumps / "node_attr_extra.sql"
@@ -305,7 +305,7 @@ class TestNotRead(ReaderCase):
         self.not_read("not a file")
 
     def test_sizes_have_a_limit(self) -> None:
-        from kagkit.domain.table_files import by_table, name_of, path_of
+        from gungye_wiki.domain.table_files import by_table, name_of, path_of
 
         tables = (*peer_folder.TABLES, peer_folder.TIMES)
         names = [n for p in self.dumps.glob("*.sql") if (n := name_of(p.name)) is not None]

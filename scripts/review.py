@@ -16,23 +16,23 @@ from scripts._python import stop_if_too_old  # noqa: E402
 
 stop_if_too_old("review", packages=True)  # before an import that such a Python cannot do
 
-from kagkit.adapters.ai_session import session_here  # noqa: E402
-from kagkit.adapters.call_graph.plain_code import without_comments  # noqa: E402
-from kagkit.adapters.program import as_commands_for  # noqa: E402
-from kagkit.adapters.route_map.commit_tree import CommitSourceTree  # noqa: E402
-from kagkit.domain.model import Rows  # noqa: E402
-from kagkit.domain.imported_sieve import CLASSES  # noqa: E402
-from kagkit.domain.redaction import is_code_path, mask_tree, mask_values  # noqa: E402
-from kagkit.domain import shell_words  # noqa: E402
-from kagkit.domain.shell_words import in_powershell, quoted  # noqa: E402
-from kagkit.domain.told import one_line  # noqa: E402
-from kagkit.domain.who_wrote import sealed  # noqa: E402
-from kagkit.domain.writer_rules import unchecked_imports  # noqa: E402
-from kagkit.application.changed_evidence_uc import ChangedFacts, ChangedRow, Piece, changed_rows  # noqa: E402
-from kagkit.application.evidence_gate_uc import stale_evidence  # noqa: E402
-from kagkit.application.links_uc import look  # noqa: E402
-from kagkit.application.review_help import EveryFile, draw_sample, name_in_code, searched_name  # noqa: E402
-from kagkit.application.review_uc import (  # noqa: E402
+from gungye_wiki.adapters.ai_session import session_here  # noqa: E402
+from gungye_wiki.adapters.call_graph.plain_code import without_comments  # noqa: E402
+from gungye_wiki.adapters.program import as_commands_for  # noqa: E402
+from gungye_wiki.adapters.route_map.commit_tree import CommitSourceTree  # noqa: E402
+from gungye_wiki.domain.model import Rows  # noqa: E402
+from gungye_wiki.domain.imported_sieve import CLASSES  # noqa: E402
+from gungye_wiki.domain.redaction import is_code_path, mask_tree, mask_values  # noqa: E402
+from gungye_wiki.domain import shell_words  # noqa: E402
+from gungye_wiki.domain.shell_words import in_powershell, quoted  # noqa: E402
+from gungye_wiki.domain.told import one_line  # noqa: E402
+from gungye_wiki.domain.who_wrote import sealed  # noqa: E402
+from gungye_wiki.domain.writer_rules import unchecked_imports  # noqa: E402
+from gungye_wiki.application.changed_evidence_uc import ChangedFacts, ChangedRow, Piece, changed_rows  # noqa: E402
+from gungye_wiki.application.evidence_gate_uc import stale_evidence  # noqa: E402
+from gungye_wiki.application.links_uc import look  # noqa: E402
+from gungye_wiki.application.review_help import EveryFile, draw_sample, name_in_code, searched_name  # noqa: E402
+from gungye_wiki.application.review_uc import (  # noqa: E402
     ONE_SESSION,
     BatchDecision,
     ReviewItem,
@@ -46,11 +46,11 @@ from kagkit.application.review_uc import (  # noqa: E402
     told_of_sessions,
     why_not_offered,
 )
-from kagkit.application.sources import own_sources, resolve_source, stale_directive_notes  # noqa: E402
-from kagkit.domain.links import links_of  # noqa: E402
-from kagkit.domain.pack_merge import pack_of  # noqa: E402
-from kagkit.domain.pack_schema import Pack  # noqa: E402
-from kagkit.ports.route_map import SourceFiles  # noqa: E402
+from gungye_wiki.application.sources import own_sources, resolve_source, stale_directive_notes  # noqa: E402
+from gungye_wiki.domain.links import links_of  # noqa: E402
+from gungye_wiki.domain.pack_merge import pack_of  # noqa: E402
+from gungye_wiki.domain.pack_schema import Pack  # noqa: E402
+from gungye_wiki.ports.route_map import SourceFiles  # noqa: E402
 from scripts._imported_sieve import print_findings  # noqa: E402
 from scripts._terminal import answered, somebody_there  # noqa: E402
 from scripts._wiring import (  # noqa: E402

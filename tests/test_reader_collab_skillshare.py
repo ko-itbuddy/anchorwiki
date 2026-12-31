@@ -12,20 +12,20 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402, F401 - settings of its own
-from kagkit.adapters.collab.herdr_cli import HerdrCliCollabAdapter  # noqa: E402
-from kagkit.adapters.collab.herdr_core import HerdrCoreCollabAdapter  # noqa: E402
-from kagkit.adapters.collab.orca_cli import OrcaCollabAdapter  # noqa: E402
-from kagkit.adapters.fs import LocalFS  # noqa: E402
-from kagkit.adapters.projection.agy_proj import AgyProjection  # noqa: E402
-from kagkit.adapters.projection.claude_proj import ClaudeProjection  # noqa: E402
-from kagkit.adapters.projection.codex_proj import CodexProjection  # noqa: E402
-from kagkit.adapters.reader.cli_reader import (  # noqa: E402
+from gungye_wiki.adapters.collab.herdr_cli import HerdrCliCollabAdapter  # noqa: E402
+from gungye_wiki.adapters.collab.herdr_core import HerdrCoreCollabAdapter  # noqa: E402
+from gungye_wiki.adapters.collab.orca_cli import OrcaCollabAdapter  # noqa: E402
+from gungye_wiki.adapters.fs import LocalFS  # noqa: E402
+from gungye_wiki.adapters.projection.agy_proj import AgyProjection  # noqa: E402
+from gungye_wiki.adapters.projection.claude_proj import ClaudeProjection  # noqa: E402
+from gungye_wiki.adapters.projection.codex_proj import CodexProjection  # noqa: E402
+from gungye_wiki.adapters.reader.cli_reader import (  # noqa: E402
     AgyCliReaderAdapter,
     CodexCliReaderAdapter,
     HaikuCliReaderAdapter,
 )
-from kagkit.adapters.reader.ollama_reader import OllamaReaderAdapter  # noqa: E402
-from kagkit.adapters.reader.rule_reader import RuleReaderAdapter  # noqa: E402
+from gungye_wiki.adapters.reader.ollama_reader import OllamaReaderAdapter  # noqa: E402
+from gungye_wiki.adapters.reader.rule_reader import RuleReaderAdapter  # noqa: E402
 
 
 class TestReaderCollabSkillshare(unittest.TestCase):

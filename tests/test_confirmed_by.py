@@ -13,8 +13,8 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from kagkit.domain.answer_schema import validate_ai_response_against_packet  # noqa: E402
-from kagkit.domain.row_hash import checked_by_person  # noqa: E402
+from gungye_wiki.domain.answer_schema import validate_ai_response_against_packet  # noqa: E402
+from gungye_wiki.domain.row_hash import checked_by_person  # noqa: E402
 from scripts import answer, promote, query, review  # noqa: E402
 from tests import test_refuted  # noqa: E402
 from tests.test_map_kb import run  # noqa: E402

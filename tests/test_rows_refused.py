@@ -19,20 +19,20 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402,F401
-from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
-from kagkit.adapters.store.checks import RowChecks  # noqa: E402
-from kagkit.adapters.store.models import STORED  # noqa: E402
-from kagkit.adapters.store.sqlite_store import SqliteStore, faults_of, refusal_of  # noqa: E402
-from kagkit.application.gateway import apply_gateway_changes  # noqa: E402
-from kagkit.domain.faults import SAYS, RowsRefused, in_words, of_sqlite  # noqa: E402
-from kagkit.domain.layer_rules import check_module_imports  # noqa: E402
-from kagkit.domain.model import REVIEWABLE_TABLES, Change, Rows, normalize_row  # noqa: E402
-from kagkit.domain.pack_schema import FieldSpec, NodeTypeSpec, RelSpec  # noqa: E402
-from kagkit.domain.record_date import RowTimes  # noqa: E402
-from kagkit.domain.row_hash import row_key_for_row  # noqa: E402
-from kagkit.domain.row_time import TIMED_TABLES  # noqa: E402
-from kagkit.domain.row_uids import key_of  # noqa: E402
-from kagkit.domain.stored_tables import with_parents  # noqa: E402
+from gungye_wiki.adapters.pack_toml import TomlPackLoader  # noqa: E402
+from gungye_wiki.adapters.store.checks import RowChecks  # noqa: E402
+from gungye_wiki.adapters.store.models import STORED  # noqa: E402
+from gungye_wiki.adapters.store.sqlite_store import SqliteStore, faults_of, refusal_of  # noqa: E402
+from gungye_wiki.application.gateway import apply_gateway_changes  # noqa: E402
+from gungye_wiki.domain.faults import SAYS, RowsRefused, in_words, of_sqlite  # noqa: E402
+from gungye_wiki.domain.layer_rules import check_module_imports  # noqa: E402
+from gungye_wiki.domain.model import REVIEWABLE_TABLES, Change, Rows, normalize_row  # noqa: E402
+from gungye_wiki.domain.pack_schema import FieldSpec, NodeTypeSpec, RelSpec  # noqa: E402
+from gungye_wiki.domain.record_date import RowTimes  # noqa: E402
+from gungye_wiki.domain.row_hash import row_key_for_row  # noqa: E402
+from gungye_wiki.domain.row_time import TIMED_TABLES  # noqa: E402
+from gungye_wiki.domain.row_uids import key_of  # noqa: E402
+from gungye_wiki.domain.stored_tables import with_parents  # noqa: E402
 from scripts import add_source, init, record  # noqa: E402
 from scripts._wiring import load_kb_context  # noqa: E402
 from tests.made_tables import make  # noqa: E402

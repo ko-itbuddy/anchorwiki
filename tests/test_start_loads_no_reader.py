@@ -12,16 +12,16 @@ import tests  # noqa: F401
 ROOT = Path(__file__).resolve().parents[1]
 
 READERS = (
-    "kagkit.adapters.analyzer.python_ast",
-    "kagkit.adapters.analyzer.regex_rules",
-    "kagkit.adapters.call_graph",
-    "kagkit.application.db_schema_uc",
-    "kagkit.adapters.evidence.code_adapter",
-    "kagkit.adapters.route_map",
-    "kagkit.adapters.table_access",
-    "kagkit.domain.db_schema",
-    "kagkit.domain.extraction",
-    "kagkit.domain.route_map",
+    "gungye_wiki.adapters.analyzer.python_ast",
+    "gungye_wiki.adapters.analyzer.regex_rules",
+    "gungye_wiki.adapters.call_graph",
+    "gungye_wiki.application.db_schema_uc",
+    "gungye_wiki.adapters.evidence.code_adapter",
+    "gungye_wiki.adapters.route_map",
+    "gungye_wiki.adapters.table_access",
+    "gungye_wiki.domain.db_schema",
+    "gungye_wiki.domain.extraction",
+    "gungye_wiki.domain.route_map",
 )
 
 CHILD = """

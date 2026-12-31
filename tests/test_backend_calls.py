@@ -12,14 +12,14 @@ for folder in (ROOT, ROOT / "tests"):
     if str(folder) not in sys.path:
         sys.path.insert(0, str(folder))
 
-from kagkit.adapters.lsp.pool import LocalServers  # noqa: E402
-from kagkit.adapters.route_map.backend import Spot  # noqa: E402
-from kagkit.adapters.route_map.messages import Message, MessageRead, QueueBinding, topic_matches, uses_of  # noqa: E402
-from kagkit.adapters.route_map.php_clients import PhpClientReader  # noqa: E402
-from kagkit.adapters.route_map.python_clients import PythonClientReader  # noqa: E402
-from kagkit.adapters.route_map.spring_clients import SpringClientReader  # noqa: E402
-from kagkit.domain.node_id import new_id  # noqa: E402
-from kagkit.domain.route_map import Binding, MapConfig, Route, SourceConfig, join, show_path  # noqa: E402
+from gungye_wiki.adapters.lsp.pool import LocalServers  # noqa: E402
+from gungye_wiki.adapters.route_map.backend import Spot  # noqa: E402
+from gungye_wiki.adapters.route_map.messages import Message, MessageRead, QueueBinding, topic_matches, uses_of  # noqa: E402
+from gungye_wiki.adapters.route_map.php_clients import PhpClientReader  # noqa: E402
+from gungye_wiki.adapters.route_map.python_clients import PythonClientReader  # noqa: E402
+from gungye_wiki.adapters.route_map.spring_clients import SpringClientReader  # noqa: E402
+from gungye_wiki.domain.node_id import new_id  # noqa: E402
+from gungye_wiki.domain.route_map import Binding, MapConfig, Route, SourceConfig, join, show_path  # noqa: E402
 from scripts import add_source  # noqa: E402
 from test_map_kb import KbCase, run  # noqa: E402
 from test_map_write import commit, git  # noqa: E402

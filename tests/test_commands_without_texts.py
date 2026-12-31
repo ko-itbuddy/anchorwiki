@@ -43,7 +43,7 @@ class WithoutTextsTest(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls.home = Path(cls.enterClassContext(tempfile.TemporaryDirectory())).resolve()
         cls.kb = shop(cls.home / "first")
-        cls.env = {"KAG_CACHE_DIR": str(cls.home / "cache"), "KAG_CONFIG_DIR": str(cls.home / "config"), "HOME": str(cls.home)}
+        cls.env = {"GUNGYE_WIKI_CACHE_DIR": str(cls.home / "cache"), "GUNGYE_WIKI_CONFIG_DIR": str(cls.home / "config"), "HOME": str(cls.home)}
         assert start("fetch", ["--kb", str(cls.kb)], cls.env).returncode == 0
 
     def run_on(self, kb: Path, command: tuple[str, ...], *, codes: tuple[int, ...] = (0,)) -> str:

@@ -10,7 +10,7 @@ from contextlib import chdir
 from pathlib import Path
 from unittest import mock
 
-from kagkit.adapters.cache.view_cache import FolderViewCache
+from gungye_wiki.adapters.cache.view_cache import FolderViewCache
 from scripts import cache
 from tests.test_peers import run
 
@@ -19,7 +19,7 @@ class ViewCacheTest(unittest.TestCase):
     def test_prune_lists_and_removes_only_the_orphan(self) -> None:
         top = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
         base = top / "cache" / "views"
-        self.enterContext(mock.patch.dict(os.environ, KAG_CACHE_DIR=str(base.parent)))
+        self.enterContext(mock.patch.dict(os.environ, GUNGYE_WIKI_CACHE_DIR=str(base.parent)))
         work = top / "work"
         work.mkdir()
         (work / "test.txt").write_text("an example view", encoding="utf-8")
@@ -49,7 +49,7 @@ class ViewCacheTest(unittest.TestCase):
     def test_global_prune_ignores_broken_default_kb_and_keeps_existing_owners(self) -> None:
         top = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
         base = top / "cache" / "views"
-        self.enterContext(mock.patch.dict(os.environ, KAG_CACHE_DIR=str(base.parent)))
+        self.enterContext(mock.patch.dict(os.environ, GUNGYE_WIKI_CACHE_DIR=str(base.parent)))
         self.enterContext(chdir(top))
         default, empty, no_config, gone = (top / name for name in ("kb", "empty", "no-config", "gone"))
         for path in (default, empty, no_config, gone):
@@ -71,7 +71,7 @@ class ViewCacheTest(unittest.TestCase):
     def test_stats_show_last_restore_and_fall_back_for_older_views(self) -> None:
         top = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
         base = top / "cache" / "views"
-        self.enterContext(mock.patch.dict(os.environ, KAG_CACHE_DIR=str(base.parent)))
+        self.enterContext(mock.patch.dict(os.environ, GUNGYE_WIKI_CACHE_DIR=str(base.parent)))
         work = top / "work"
         work.mkdir()
         (work / "test.txt").write_text("view content", encoding="utf-8")

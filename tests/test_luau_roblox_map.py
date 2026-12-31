@@ -11,17 +11,17 @@ from typing import cast
 from unittest.mock import Mock
 
 import tests  # noqa: F401
-from kagkit.adapters.call_graph import luau_calls, roblox_map
-from kagkit.adapters.call_graph.definitions import defined_in, definitions_with_reason, has_definitions
-from kagkit.adapters.call_graph.reader import LuauCallReader, _ROBLOX_STUB
-from kagkit.adapters.lsp.catalog import load_catalog
-from kagkit.adapters.lsp.client import LspClient
-from kagkit.adapters.lsp.pool import ServerSession
-from kagkit.adapters.lsp.workspace import Workspace
-from kagkit.domain.cache_policy import DEFAULT_CODE_ALLOW_EXTENSIONS
-from kagkit.domain.code_files import map_reads, without_reader
-from kagkit.domain.left_out import CODE_ENDINGS
-from kagkit.ports.lsp import Place, ServerFailed
+from gungye_wiki.adapters.call_graph import luau_calls, roblox_map
+from gungye_wiki.adapters.call_graph.definitions import defined_in, definitions_with_reason, has_definitions
+from gungye_wiki.adapters.call_graph.reader import LuauCallReader, _ROBLOX_STUB
+from gungye_wiki.adapters.lsp.catalog import load_catalog
+from gungye_wiki.adapters.lsp.client import LspClient
+from gungye_wiki.adapters.lsp.pool import ServerSession
+from gungye_wiki.adapters.lsp.workspace import Workspace
+from gungye_wiki.domain.cache_policy import DEFAULT_CODE_ALLOW_EXTENSIONS
+from gungye_wiki.domain.code_files import map_reads, without_reader
+from gungye_wiki.domain.left_out import CODE_ENDINGS
+from gungye_wiki.ports.lsp import Place, ServerFailed
 from tests.test_fresh_read import git
 from tests.test_id_migration import _KB
 

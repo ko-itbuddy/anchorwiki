@@ -1,11 +1,11 @@
-# Language servers AnchorWiki knows: one pinned version each, with its checksum.
-# `anc install <name> --yes` puts one under ~/.local/share/anchorwiki/servers/, never into the system.
+# Language servers Gungye Wiki knows: one pinned version each, with its checksum.
+# `gye install <name> --yes` puts one under ~/.local/share/gungye-wiki/servers/, never into the system.
 #
-# kind    npm  = packages of a lock file (kagkit/adapters/lsp/locks/<name>.json); `sha256` is the
+# kind    npm  = packages of a lock file (gungye_wiki/adapters/lsp/locks/<name>.json); `sha256` is the
 #                lock file's, and the lock holds a sha512 for each package. Install scripts never run.
 #         file = one file; zip / tar = one archive. `sha256` is the download's.
 # size    bytes on disk for npm, bytes to download otherwise (measured 2026-12-22)
-# command {python} = the Python that runs AnchorWiki, {home} = install folder, {data} = a private folder of one run
+# command {python} = the Python that runs Gungye Wiki, {home} = install folder, {data} = a private folder of one run
 # java    the oldest Java that runs it, php the oldest PHP and php_extensions what it must have loaded; the oldest Node of an npm server is read from its lock file
 # on_path a program already on this machine that is used when nothing is installed here
 # targets can replace the archive fields and override command and on_path for one platform

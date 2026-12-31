@@ -1,4 +1,4 @@
-"""Run without uv, a command takes the scripts folder of AnchorWiki, not an installed package of that name."""
+"""Run without uv, a command takes the scripts folder of Gungye Wiki, not an installed package of that name."""
 
 from __future__ import annotations
 

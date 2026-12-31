@@ -23,15 +23,15 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402, F401 - isolated test settings
-from kagkit.adapters.evidence.doc_adapter import DocEvidenceAdapter  # noqa: E402
-from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
-from kagkit.adapters.vcs.git_vcs import GitVersionControl  # noqa: E402
-from kagkit.adapters.vcs.none_vcs import NoneVersionControl  # noqa: E402
-from kagkit.application.cut_files import Cutting, StoredPieces, cut_files, rules_for  # noqa: E402
-from kagkit.adapters.doc_formats import extract_document_text, normalize_text_doc  # noqa: E402
-from kagkit.domain.doc_formats import EXTRA_DOC_GLOBS, is_binary_doc  # noqa: E402
-from kagkit.domain.model import DriftStatus, Locator, Rows, Source  # noqa: E402
-from kagkit.domain.personal_data import Settings  # noqa: E402
+from gungye_wiki.adapters.evidence.doc_adapter import DocEvidenceAdapter  # noqa: E402
+from gungye_wiki.adapters.pack_toml import TomlPackLoader  # noqa: E402
+from gungye_wiki.adapters.vcs.git_vcs import GitVersionControl  # noqa: E402
+from gungye_wiki.adapters.vcs.none_vcs import NoneVersionControl  # noqa: E402
+from gungye_wiki.application.cut_files import Cutting, StoredPieces, cut_files, rules_for  # noqa: E402
+from gungye_wiki.adapters.doc_formats import extract_document_text, normalize_text_doc  # noqa: E402
+from gungye_wiki.domain.doc_formats import EXTRA_DOC_GLOBS, is_binary_doc  # noqa: E402
+from gungye_wiki.domain.model import DriftStatus, Locator, Rows, Source  # noqa: E402
+from gungye_wiki.domain.personal_data import Settings  # noqa: E402
 
 
 def _zip_bytes(entries: dict[str, bytes]) -> bytes:
@@ -220,7 +220,7 @@ class TestDocFormats(unittest.TestCase):
         ):
             with self.subTest(error=error), self.assertRaisesRegex(ValueError, error):
                 extract_document_text("bad.hwp", data)
-        with mock.patch("kagkit.adapters.doc_formats._MAX_ENTRY_BYTES", 256):
+        with mock.patch("gungye_wiki.adapters.doc_formats._MAX_ENTRY_BYTES", 256):
             inflater_bomb = _sample_hwp(1, regular=True)
             with self.assertRaisesRegex(ValueError, "limit"):
                 extract_document_text("bomb.hwp", inflater_bomb)
@@ -243,7 +243,7 @@ class TestDocFormats(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             real = _anki_database(Path(tmp), "Note from the modern collection", second=False)
         entries = {"meta": b"\x08\x03", "collection.anki21b": b"", "collection.anki21": b"unused", "collection.anki2": dummy}
-        with mock.patch("kagkit.adapters.doc_formats.importlib.import_module", side_effect=ImportError):
+        with mock.patch("gungye_wiki.adapters.doc_formats.importlib.import_module", side_effect=ImportError):
             with self.assertRaisesRegex(ValueError, "requires Zstandard; re-export"):
                 extract_document_text("deck.apkg", _zip_bytes(entries))
         try:
@@ -261,7 +261,7 @@ class TestDocFormats(unittest.TestCase):
         except ImportError:
             self.skipTest("stdlib Zstandard is unavailable")
         entry = zstd.compress(b"x" * 16385, options={zstd.CompressionParameter.window_log: 12})
-        with mock.patch("kagkit.adapters.doc_formats._MAX_ENTRY_BYTES", 16384):
+        with mock.patch("gungye_wiki.adapters.doc_formats._MAX_ENTRY_BYTES", 16384):
             with self.assertRaisesRegex(ValueError, "exceeds safety limit"):
                 extract_document_text("deck.apkg", _zip_bytes({"collection.anki21b": entry}))
 
@@ -293,7 +293,7 @@ class TestDocFormats(unittest.TestCase):
             ({"collection.anki21": b"x" * 16385}, "too large"),
         ):
             with self.subTest(error=error), self.assertRaisesRegex(ValueError, error):
-                with mock.patch("kagkit.adapters.doc_formats._MAX_ENTRY_BYTES", 16384):
+                with mock.patch("gungye_wiki.adapters.doc_formats._MAX_ENTRY_BYTES", 16384):
                     extract_document_text("bad.apkg", _zip_bytes(entries))
 
     def test_apkg_never_reads_through_a_view_and_cleans_up_its_temporary_database(self) -> None:
@@ -303,7 +303,7 @@ class TestDocFormats(unittest.TestCase):
             with closing(sqlite3.connect(path)) as database:
                 database.executescript("CREATE TABLE other (id INTEGER, flds TEXT); CREATE VIEW notes AS SELECT id, flds FROM other;")
             package = _zip_bytes({"collection.anki2": path.read_bytes()})
-            with mock.patch("kagkit.adapters.doc_formats.tempfile.tempdir", tmp):
+            with mock.patch("gungye_wiki.adapters.doc_formats.tempfile.tempdir", tmp):
                 with self.assertRaisesRegex(ValueError, "Anki database"):
                     extract_document_text("view.apkg", package)
             self.assertEqual(list(folder.iterdir()), [path])
@@ -369,7 +369,7 @@ class TestDocFormats(unittest.TestCase):
 
         big_info = zipfile.ZipInfo("word/document.xml")
         big_info.file_size = 20 * 1024 * 1024
-        with mock.patch("kagkit.adapters.doc_formats._open_safe_zip") as open_mock:
+        with mock.patch("gungye_wiki.adapters.doc_formats._open_safe_zip") as open_mock:
             archive = mock.MagicMock()
             archive.__enter__.return_value = archive
             archive.namelist.return_value = ["word/document.xml"]
@@ -400,12 +400,12 @@ class TestDocFormats(unittest.TestCase):
             src = Source(name="docs", kind="doc", location=str(folder))
             adapter = DocEvidenceAdapter(vcs=NoneVersionControl())  # type: ignore[arg-type]
             loc = Locator(kind="doc", data={"doc_id": "grammar.docx", "section": "Grammar Guide", "paragraph": 1})
-            anc = adapter.anchor(src, loc)
-            self.assertIn("Review chapter 3.", adapter.read(src, loc, anc))
-            self.assertEqual(adapter.is_current(src, loc, anc).status, DriftStatus.SAME)
+            gye = adapter.anchor(src, loc)
+            self.assertIn("Review chapter 3.", adapter.read(src, loc, gye))
+            self.assertEqual(adapter.is_current(src, loc, gye).status, DriftStatus.SAME)
 
             docx_path.write_bytes(_sample_docx("Review chapter 4."))
-            self.assertNotEqual(adapter.is_current(src, loc, anc).status, DriftStatus.SAME)
+            self.assertNotEqual(adapter.is_current(src, loc, gye).status, DriftStatus.SAME)
 
     def test_cut_files_ingests_folder_and_git_repo_and_keeps_lfs_pointer(self) -> None:
         pack = TomlPackLoader().load(str(ROOT / "packs" / "policy-docs"))
@@ -466,7 +466,7 @@ class TestDocFormats(unittest.TestCase):
         self.assertIn("x" * 200_000, normalize_text_doc("a.csv", "a,b\n" + "x" * 200_000 + ",1\n"))
 
     def test_a_document_gives_a_bounded_text_and_says_each_part_once(self) -> None:
-        with mock.patch("kagkit.adapters.doc_formats.MOST_EXTRACTED_LETTERS", 1_000):
+        with mock.patch("gungye_wiki.adapters.doc_formats.MOST_EXTRACTED_LETTERS", 1_000):
             with self.assertRaisesRegex(ValueError, "letters of text"):
                 normalize_text_doc("a.csv", "H" * 100 + ",K\n" + "x,\n" * 20)
             with self.assertRaisesRegex(ValueError, "letters of text"):

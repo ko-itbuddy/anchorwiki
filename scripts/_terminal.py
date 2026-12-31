@@ -5,8 +5,8 @@ from __future__ import annotations
 import sys
 from typing import TextIO
 
-from kagkit.adapters.cli_prompt import answer_line, is_terminal
-from kagkit.domain.cli_contract import CommandIO
+from gungye_wiki.adapters.cli_prompt import answer_line, is_terminal
+from gungye_wiki.domain.cli_contract import CommandIO
 
 
 def somebody_there() -> bool:

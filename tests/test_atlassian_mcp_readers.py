@@ -6,9 +6,9 @@ import os
 from contextlib import redirect_stderr, redirect_stdout
 from unittest.mock import patch
 
-from kagkit.adapters.connectors._http import NotSetUp
-from kagkit.adapters.connectors.atlassian_mcp import TOOLS, AtlassianMcp
-from kagkit.adapters.connectors.atlassian_sign_in import LOGIN, TOKEN_WAY, SignInFailed
+from gungye_wiki.adapters.connectors._http import NotSetUp
+from gungye_wiki.adapters.connectors.atlassian_mcp import TOOLS, AtlassianMcp
+from gungye_wiki.adapters.connectors.atlassian_sign_in import LOGIN, TOKEN_WAY, SignInFailed
 from scripts.connect import _reader, main
 from tests.test_atlassian_sign_in import Case
 

@@ -1,4 +1,4 @@
-"""`anc clone` puts a team wiki into ~/anchorwiki and onto the list, and accepts nothing for the user."""
+"""`gye clone` puts a team wiki into ~/gungye-wiki and onto the list, and accepts nothing for the user."""
 
 from __future__ import annotations
 
@@ -28,15 +28,15 @@ class CloneTest(unittest.TestCase):
             subprocess.run(["git", *words], cwd=self.team, check=True, capture_output=True)
 
     def clone(self, *words: str) -> subprocess.CompletedProcess[str]:
-        env = dict(os.environ, HOME=str(self.home), USERPROFILE=str(self.home), KAG_CONFIG_DIR=str(self.config))
-        return subprocess.run([sys.executable, str(ROOT / "scripts" / "anc.py"), "clone", *words], env=env, cwd=self.top,
+        env = dict(os.environ, HOME=str(self.home), USERPROFILE=str(self.home), GUNGYE_WIKI_CONFIG_DIR=str(self.config))
+        return subprocess.run([sys.executable, str(ROOT / "scripts" / "gye.py"), "clone", *words], env=env, cwd=self.top,
                               capture_output=True, encoding="utf-8", errors="replace")
 
-    def test_the_wiki_lies_in_the_folder_of_anchorwiki_and_is_on_the_list(self) -> None:
+    def test_the_wiki_lies_in_the_folder_of_gungye_wiki_and_is_on_the_list(self) -> None:
         done = self.clone("team-wiki")
         self.assertEqual(done.returncode, 0, done.stderr)
-        self.assertEqual([path.name for path in self.home.iterdir()], ["anchorwiki"])
-        cloned = self.home / "anchorwiki" / "team-wiki"
+        self.assertEqual([path.name for path in self.home.iterdir()], ["gungye-wiki"])
+        cloned = self.home / "gungye-wiki" / "team-wiki"
         self.assertEqual((cloned / "kb" / "kb.toml").read_text(encoding="utf-8").replace("\r\n", "\n"), _WIKI)
         listed = (self.config / "knowledge-bases.toml").read_text(encoding="utf-8")
         self.assertIn("[backend]", listed)
@@ -52,7 +52,7 @@ class CloneTest(unittest.TestCase):
         self.assertEqual(done.returncode, 1, done.stdout)
         self.assertIn("FAIL clone", done.stderr)
         self.assertFalse(marker.exists())
-        self.assertFalse((self.home / "anchorwiki" / "bad").exists())
+        self.assertFalse((self.home / "gungye-wiki" / "bad").exists())
 
 
 if __name__ == "__main__":

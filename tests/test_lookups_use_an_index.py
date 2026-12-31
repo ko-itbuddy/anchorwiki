@@ -26,16 +26,16 @@ for entry in (str(ROOT), str(ROOT / "tests")):
 
 import tests  # noqa: E402, F401 - settings of its own
 from hosted import accept_places  # noqa: E402
-from kagkit.adapters.ddl.check_query import check_query  # noqa: E402
-from kagkit.adapters.store.built_tables import FINDING_TABLES  # noqa: E402
-from kagkit.adapters.store.rows import Writing, make_tables  # noqa: E402
-from kagkit.adapters.store.sqlite_store import SqliteStore  # noqa: E402
-from kagkit.application import view_uc  # noqa: E402
-from kagkit.application.ask_value_uc import AskedValues, values_asked, writers_in  # noqa: E402
-from kagkit.application.breaks_uc import breaks_of  # noqa: E402
-from kagkit.application.query_uc import path_between  # noqa: E402
-from kagkit.domain.found_rows import shortest_path  # noqa: E402
-from kagkit.domain.model import Rows  # noqa: E402
+from gungye_wiki.adapters.ddl.check_query import check_query  # noqa: E402
+from gungye_wiki.adapters.store.built_tables import FINDING_TABLES  # noqa: E402
+from gungye_wiki.adapters.store.rows import Writing, make_tables  # noqa: E402
+from gungye_wiki.adapters.store.sqlite_store import SqliteStore  # noqa: E402
+from gungye_wiki.application import view_uc  # noqa: E402
+from gungye_wiki.application.ask_value_uc import AskedValues, values_asked, writers_in  # noqa: E402
+from gungye_wiki.application.breaks_uc import breaks_of  # noqa: E402
+from gungye_wiki.application.query_uc import path_between  # noqa: E402
+from gungye_wiki.domain.found_rows import shortest_path  # noqa: E402
+from gungye_wiki.domain.model import Rows  # noqa: E402
 from scripts import answer, build, ddl, fetch, query  # noqa: E402
 from scripts._filters import NodesByKey  # noqa: E402
 from tests import test_steps_of_a_value as value_steps  # noqa: E402

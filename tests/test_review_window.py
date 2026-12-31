@@ -17,19 +17,19 @@ from typing import cast
 from unittest.mock import Mock, patch
 
 import tests  # noqa: F401 - use isolated settings
-from kagkit.adapters.clock import FixedClock
-from kagkit.adapters.evidence.doc_adapter import DocEvidenceAdapter
-from kagkit.adapters.evidence.web_adapter import WebEvidenceAdapter
-from kagkit.adapters.fs import LocalFS
-from kagkit.adapters.pack_toml import TomlPackLoader
-from kagkit.adapters.store.sqlite_store import faults_of
-from kagkit.application.gateway import init_kb, record_row
-from kagkit.application.review_window_uc import ReviewWindow
-from kagkit.domain.model import Anchor, Drift, DriftStatus, Locator, Rows, Source
-from kagkit.domain.personal_data import Settings
-from kagkit.domain.review_window import AI_SESSION_VARS, HUMAN_ONLY, Excerpt, WindowItem, require_human, validate_verdicts
-from kagkit.domain.text_hash import sha256_text
-from kagkit.ports.protocols import EvidenceAdapter
+from gungye_wiki.adapters.clock import FixedClock
+from gungye_wiki.adapters.evidence.doc_adapter import DocEvidenceAdapter
+from gungye_wiki.adapters.evidence.web_adapter import WebEvidenceAdapter
+from gungye_wiki.adapters.fs import LocalFS
+from gungye_wiki.adapters.pack_toml import TomlPackLoader
+from gungye_wiki.adapters.store.sqlite_store import faults_of
+from gungye_wiki.application.gateway import init_kb, record_row
+from gungye_wiki.application.review_window_uc import ReviewWindow
+from gungye_wiki.domain.model import Anchor, Drift, DriftStatus, Locator, Rows, Source
+from gungye_wiki.domain.personal_data import Settings
+from gungye_wiki.domain.review_window import AI_SESSION_VARS, HUMAN_ONLY, Excerpt, WindowItem, require_human, validate_verdicts
+from gungye_wiki.domain.text_hash import sha256_text
+from gungye_wiki.ports.protocols import EvidenceAdapter
 from scripts import review_window
 from tests.living_codec import WikiCodec
 
@@ -88,18 +88,18 @@ class Evidence:
         self.text = "다음 영업일에 처리합니다."
         self.unreadable = False
 
-    def is_current(self, src: Source, loc: Locator, anc: Anchor) -> Drift:
+    def is_current(self, src: Source, loc: Locator, gye: Anchor) -> Drift:
         return Drift(self.status)
 
-    def read_full(self, src: Source, loc: Locator, anc: Anchor) -> tuple[str, str]:
+    def read_full(self, src: Source, loc: Locator, gye: Anchor) -> tuple[str, str]:
         if self.unreadable:
             raise OSError("unreadable")
         return self.text, self.text
 
-    def read(self, src: Source, loc: Locator, anc: Anchor) -> str:
-        return self.read_full(src, loc, anc)[1]
+    def read(self, src: Source, loc: Locator, gye: Anchor) -> str:
+        return self.read_full(src, loc, gye)[1]
 
-    def text_then(self, src: Source, loc: Locator, anc: Anchor) -> tuple[str, str]:
+    def text_then(self, src: Source, loc: Locator, gye: Anchor) -> tuple[str, str]:
         return "다음 영업일에 처리합니다.", "2026-12-30"
 
 
@@ -165,13 +165,13 @@ class GatewayTests(unittest.TestCase):
         self.assertTrue(item.evidence[0].changed)
         self.assertFalse(item.evidence_ok)
 
-    def adapter_item(self, adapter: EvidenceAdapter, src: Source, loc: Locator, anc: Anchor) -> WindowItem:
+    def adapter_item(self, adapter: EvidenceAdapter, src: Source, loc: Locator, gye: Anchor) -> WindowItem:
         rows = Rows({
             "source": [src.to_row()],
             "node": [{"id": "fn.example", "type": "function", "label": "Delivery takes two days.",
                       "summary": "", "attrs_json": "{}", "origin": "agent", "confidence": "heuristic"}],
             "evidence": [{"row_key": ROW_KEY, "seq": 1, "source": src.name, "kind": loc.kind,
-                          "locator_json": loc.to_json(), "anchor_json": anc.to_json()}],
+                          "locator_json": loc.to_json(), "anchor_json": gye.to_json()}],
         })
         window = replace(self.window, adapters={loc.kind: adapter})
         item, = window._queue(rows)
@@ -183,12 +183,12 @@ class GatewayTests(unittest.TestCase):
         adapter = WebEvidenceAdapter()
         src = Source("manual", "web", str(page))
         loc = Locator("web", {"fragment": "Delivery policy"})
-        anc = adapter.anchor(src, loc)
-        self.assertTrue(self.adapter_item(adapter, src, loc, anc).has_displayable_evidence())
+        gye = adapter.anchor(src, loc)
+        self.assertTrue(self.adapter_item(adapter, src, loc, gye).has_displayable_evidence())
 
         page.write_text("Delivery policy. Takes one day.\n", encoding="utf-8")
-        self.assertEqual(adapter.is_current(src, loc, anc).status, DriftStatus.MOVED)
-        item = self.adapter_item(adapter, src, loc, anc)
+        self.assertEqual(adapter.is_current(src, loc, gye).status, DriftStatus.MOVED)
+        item = self.adapter_item(adapter, src, loc, gye)
         piece, = item.evidence
         self.assertTrue(piece.changed)
         self.assertEqual(piece.current_text, "Delivery policy. Takes one day.")
@@ -211,13 +211,13 @@ class GatewayTests(unittest.TestCase):
         adapter = DocEvidenceAdapter(revision_port=bus)
         src = Source("manual", "doc", str(self.kb))
         loc = Locator("doc", {"doc_id": "page.md", "section": "Delivery", "paragraph": 1})
-        anc = adapter.anchor(src, loc)
+        gye = adapter.anchor(src, loc)
         bus.current_revision.return_value = "2"
-        self.assertIsNone(adapter.text_then(src, loc, anc))
+        self.assertIsNone(adapter.text_then(src, loc, gye))
 
         revisions["2"] = old
-        self.assertEqual(adapter.is_current(src, loc, anc).status, DriftStatus.MOVED)
-        self.assertTrue(self.adapter_item(adapter, src, loc, anc).has_displayable_evidence())
+        self.assertEqual(adapter.is_current(src, loc, gye).status, DriftStatus.MOVED)
+        self.assertTrue(self.adapter_item(adapter, src, loc, gye).has_displayable_evidence())
         revisions["2"] = current
 
         cases = (
@@ -229,13 +229,13 @@ class GatewayTests(unittest.TestCase):
         settings = Settings(patterns=(("member_no", "M-[0-9]{8}"),))
         for historical, expected in cases:
             with self.subTest(historical=historical), patch(
-                "kagkit.application.review_window_uc.personal_rules", return_value=settings,
+                "gungye_wiki.application.review_window_uc.personal_rules", return_value=settings,
             ):
                 if historical is None:
                     del revisions["1"]
                 else:
                     revisions["1"] = historical
-                item = self.adapter_item(adapter, src, loc, anc)
+                item = self.adapter_item(adapter, src, loc, gye)
                 piece, = item.evidence
                 self.assertTrue(piece.changed)
                 self.assertEqual(piece.current_text, current)

@@ -4,8 +4,8 @@ import unittest
 
 import tests  # noqa: F401
 
-from kagkit.adapters.table_access.java import JavaTableReader
-from kagkit.domain.table_access import READ, WRITE, TableUse, join, own_tables
+from gungye_wiki.adapters.table_access.java import JavaTableReader
+from gungye_wiki.domain.table_access import READ, WRITE, TableUse, join, own_tables
 
 
 def read(methods: str) -> TableUse:

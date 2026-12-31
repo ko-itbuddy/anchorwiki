@@ -19,7 +19,7 @@ from scripts._python import stop_if_too_old  # noqa: E402
 
 stop_if_too_old("mark_screen")
 
-from kagkit.domain.redaction import mask_output  # noqa: E402
+from gungye_wiki.domain.redaction import mask_output  # noqa: E402
 from scripts._output import plain_output  # noqa: E402
 
 KINDS = ("code", "hit", "data", "wait", "none")

@@ -11,17 +11,17 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from kagkit.adapters.fs import LocalFS
-from kagkit.adapters.pack_toml import TomlPackLoader
-from kagkit.adapters.peers import read_identity
-from kagkit.application.sources import own_sources, resolve_source
-from kagkit.domain import shell_words
-from kagkit.domain.disclosure import PEER_ITEM, Peer
-from kagkit.domain.links import Link, address_of, link_rows, links_of, quoted, state_of, without_links
-from kagkit.domain.model import Rows
-from kagkit.domain.pack_schema import lint_pack
-from kagkit.domain.row_time import times_of
-from kagkit.domain.peer_items import PeerItem, PeerReading
+from gungye_wiki.adapters.fs import LocalFS
+from gungye_wiki.adapters.pack_toml import TomlPackLoader
+from gungye_wiki.adapters.peers import read_identity
+from gungye_wiki.application.sources import own_sources, resolve_source
+from gungye_wiki.domain import shell_words
+from gungye_wiki.domain.disclosure import PEER_ITEM, Peer
+from gungye_wiki.domain.links import Link, address_of, link_rows, links_of, quoted, state_of, without_links
+from gungye_wiki.domain.model import Rows
+from gungye_wiki.domain.pack_schema import lint_pack
+from gungye_wiki.domain.row_time import times_of
+from gungye_wiki.domain.peer_items import PeerItem, PeerReading
 from scripts import add_source, answer, build, check, delete, fetch, link, peers, promote, query, record, restore, review
 from scripts._wiring import load_kb_context
 from tests.test_peers import NamingCase, a_node, run
@@ -56,7 +56,7 @@ class TestOnePlaceForSources(unittest.TestCase):
 
     def test_nobody_else_turns_a_row_into_a_place(self) -> None:
         """A second resolver would give a link the folder of this KB, and stamp its commit on another one."""
-        for path in sorted((ROOT / "kagkit" / "application").glob("*.py")):
+        for path in sorted((ROOT / "gungye_wiki" / "application").glob("*.py")):
             text = path.read_text(encoding="utf-8")
             if path.name != "sources.py":
                 self.assertNotRegex(text, r"""resolve_path\([^)]*\[["']location["']\]\)\)?,\s*main_branch""", path.name)

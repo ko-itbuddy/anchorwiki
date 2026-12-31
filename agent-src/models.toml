@@ -1,5 +1,5 @@
-# Default model configuration for AnchorWiki.
-# Override reader backend at runtime via `KAG_READER_BACKEND=ollama` (or haiku/codex/agy/gemini/rule).
+# Default model configuration for Gungye Wiki.
+# Override reader backend at runtime via `GUNGYE_WIKI_READER_BACKEND=ollama` (or haiku/codex/agy/gemini/rule).
 
 [reader]
 backend = "haiku"

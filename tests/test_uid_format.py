@@ -15,16 +15,16 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from kagkit.adapters.store.sqlite_store import faults_of  # noqa: E402
-from kagkit.adapters.clock import FixedClock  # noqa: E402
-from kagkit.adapters.codec.sqldump import rows_in  # noqa: E402
-from kagkit.adapters.fs import LocalFS  # noqa: E402
-from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
-from kagkit.application.gateway import init_kb  # noqa: E402
-from kagkit.application.removal_uc import delete_rows, restore_rows  # noqa: E402
-from kagkit.domain.model import DUMP_FORMATS, DumpFormatError, Rows  # noqa: E402
-from kagkit.domain.row_hash import compute_row_sha256  # noqa: E402
-from kagkit.domain.stale_note import Seen, subject_of  # noqa: E402
+from gungye_wiki.adapters.store.sqlite_store import faults_of  # noqa: E402
+from gungye_wiki.adapters.clock import FixedClock  # noqa: E402
+from gungye_wiki.adapters.codec.sqldump import rows_in  # noqa: E402
+from gungye_wiki.adapters.fs import LocalFS  # noqa: E402
+from gungye_wiki.adapters.pack_toml import TomlPackLoader  # noqa: E402
+from gungye_wiki.application.gateway import init_kb  # noqa: E402
+from gungye_wiki.application.removal_uc import delete_rows, restore_rows  # noqa: E402
+from gungye_wiki.domain.model import DUMP_FORMATS, DumpFormatError, Rows  # noqa: E402
+from gungye_wiki.domain.row_hash import compute_row_sha256  # noqa: E402
+from gungye_wiki.domain.stale_note import Seen, subject_of  # noqa: E402
 from tests.living_codec import WikiCodec  # noqa: E402
 from tests.test_removal import AUTHOR, node, proof, rows_of, verdict  # noqa: E402
 

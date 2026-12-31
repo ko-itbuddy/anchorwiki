@@ -17,28 +17,28 @@ from scripts._python import stop_if_too_old  # noqa: E402
 
 stop_if_too_old("context_pack", packages=True)
 
-from kagkit.adapters.codec.sqldump import files_apart, state_in  # noqa: E402
-from kagkit.adapters.fs import LocalFS  # noqa: E402
-from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
-from kagkit.adapters.peer_folder import PeerFolders, place_of  # noqa: E402
-from kagkit.adapters.peers import id_of  # noqa: E402
-from kagkit.adapters.vcs.git_env import repository_at, run_git  # noqa: E402
-from kagkit.adapters.vcs.git_vcs import GitVersionControl, plain_ref  # noqa: E402
-from kagkit.adapters.vcs.questions import linked_folders, open_questions, refusal  # noqa: E402
-from kagkit.application.context_handoff_uc import RevisionOf, collect, inspect  # noqa: E402
-from kagkit.application.sources import resolve_source  # noqa: E402
-from kagkit.domain.context_handoff import Handoff  # noqa: E402
-from kagkit.domain.disclosure import Peer, own_sources  # noqa: E402
-from kagkit.domain.lesson_files import LESSONS  # noqa: E402
-from kagkit.domain.model import (  # noqa: E402
+from gungye_wiki.adapters.codec.sqldump import files_apart, state_in  # noqa: E402
+from gungye_wiki.adapters.fs import LocalFS  # noqa: E402
+from gungye_wiki.adapters.pack_toml import TomlPackLoader  # noqa: E402
+from gungye_wiki.adapters.peer_folder import PeerFolders, place_of  # noqa: E402
+from gungye_wiki.adapters.peers import id_of  # noqa: E402
+from gungye_wiki.adapters.vcs.git_env import repository_at, run_git  # noqa: E402
+from gungye_wiki.adapters.vcs.git_vcs import GitVersionControl, plain_ref  # noqa: E402
+from gungye_wiki.adapters.vcs.questions import linked_folders, open_questions, refusal  # noqa: E402
+from gungye_wiki.application.context_handoff_uc import RevisionOf, collect, inspect  # noqa: E402
+from gungye_wiki.application.sources import resolve_source  # noqa: E402
+from gungye_wiki.domain.context_handoff import Handoff  # noqa: E402
+from gungye_wiki.domain.disclosure import Peer, own_sources  # noqa: E402
+from gungye_wiki.domain.lesson_files import LESSONS  # noqa: E402
+from gungye_wiki.domain.model import (  # noqa: E402
     DUMP_FORMATS, OLD_FORMATS, KBConfig, Source, SourceUnreachableError, UntrustedRepositoryError, older_format,
 )
-from kagkit.domain.pack_schema import Pack  # noqa: E402
-from kagkit.domain.peer_items import PeerReading, items_of  # noqa: E402
-from kagkit.domain.redaction import mask_tree, mask_values  # noqa: E402
-from kagkit.domain.removal import take_out  # noqa: E402
-from kagkit.domain.signs import is_commit  # noqa: E402
-from kagkit.domain.source_state import is_read  # noqa: E402
+from gungye_wiki.domain.pack_schema import Pack  # noqa: E402
+from gungye_wiki.domain.peer_items import PeerReading, items_of  # noqa: E402
+from gungye_wiki.domain.redaction import mask_tree, mask_values  # noqa: E402
+from gungye_wiki.domain.removal import take_out  # noqa: E402
+from gungye_wiki.domain.signs import is_commit  # noqa: E402
+from gungye_wiki.domain.source_state import is_read  # noqa: E402
 from scripts._wiring import (  # noqa: E402
     REPO_ROOT, add_kb_option, closes_snapshots, make_vcs_by_kind, open_packs, resolve_packs, with_fetch_line,
 )

@@ -1,7 +1,7 @@
 """CLI: uv run scripts/lsp.py list | install NAME... [--yes] | uninstall NAME... | doctor [NAME...]
 
 Language servers of lsp-servers.toml: pinned versions, installed only under
-~/.local/share/anchorwiki/ (or $ANCHORWIKI_HOME). NAME is a server name or `all`.
+~/.local/share/gungye-wiki/ (or $GUNGYE_WIKI_HOME). NAME is a server name or `all`.
 
   list       what is installed, pinned version, path, size, license, parser packages
   install    shows what it would download; downloads only with --yes
@@ -33,14 +33,14 @@ stop_if_too_old("lsp")  # before an import that such a Python cannot do
 
 import tomllib  # noqa: E402
 
-from kagkit.adapters import parser_packages  # noqa: E402
-from kagkit.adapters.lsp.catalog import Pinned, find, load_catalog  # noqa: E402
-from kagkit.adapters.lsp.installer import Installer  # noqa: E402
-from kagkit.adapters.lsp.probe import check  # noqa: E402
-from kagkit.adapters.lsp.runtimes import unmet  # noqa: E402
-from kagkit.adapters.program import kind_of  # noqa: E402
+from gungye_wiki.adapters import parser_packages  # noqa: E402
+from gungye_wiki.adapters.lsp.catalog import Pinned, find, load_catalog  # noqa: E402
+from gungye_wiki.adapters.lsp.installer import Installer  # noqa: E402
+from gungye_wiki.adapters.lsp.probe import check  # noqa: E402
+from gungye_wiki.adapters.lsp.runtimes import unmet  # noqa: E402
+from gungye_wiki.adapters.program import kind_of  # noqa: E402
 from scripts._output import plain_output  # noqa: E402
-from kagkit.ports.lsp import ServerFailed  # noqa: E402
+from gungye_wiki.ports.lsp import ServerFailed  # noqa: E402
 
 
 def _size(count: int) -> str:
@@ -106,7 +106,7 @@ def _servers(catalog: dict[str, Pinned], installer: Installer) -> list[dict[str,
             ready = find(server, installer.home(server))
             row.update({"installed": ready.version or "unknown", "path": ready.home, "from": "PATH"})
             if (mine := kept.pop((server.name, server.version), None)) is not None:
-                row.update({"from": "anchorwiki", "size": mine.size})
+                row.update({"from": "gungye-wiki", "size": mine.size})
             elif ready.version != server.version:
                 row["problem"] = "not the pinned version"
         except ServerFailed as error:
@@ -115,7 +115,7 @@ def _servers(catalog: dict[str, Pinned], installer: Installer) -> list[dict[str,
     for left in kept.values():
         rows.append({
             "name": left.name, "title": "", "languages": (), "pinned": "", "installed": left.version,
-            "from": "anchorwiki", "path": str(left.path), "size": left.size, "license": left.license,
+            "from": "gungye-wiki", "path": str(left.path), "size": left.size, "license": left.license,
             "problem": "older than the pinned version or no longer known",
         })
     return rows
@@ -138,7 +138,7 @@ def _list(catalog: dict[str, Pinned], installer: Installer, as_json: bool) -> in
     print("parser packages")
     clone = kind_of(ROOT) == "clone"
     for parser in parsers:
-        how = f"run with `uv run --extra {parser['extra']}`" if clone else "run `anc install parsers --yes`"
+        how = f"run with `uv run --extra {parser['extra']}`" if clone else "run `gye install parsers --yes`"
         state = parser["installed"] or f"missing; {how}"
         print(f"  {parser['name']:<23} {state}, pinned {parser['pinned']}")
     return 0
@@ -199,7 +199,7 @@ def _examine(server: Pinned, installer: Installer) -> tuple[bool, str]:
         ready = find(server, home := installer.home(server))
         if home is not None and (wrong := unmet(server)):
             raise ServerFailed(wrong)
-        with tempfile.TemporaryDirectory(prefix="anchorwiki-", ignore_cleanup_errors=True) as folder:
+        with tempfile.TemporaryDirectory(prefix="gungye-wiki-", ignore_cleanup_errors=True) as folder:
             answered, can = check(ready, Path(folder).resolve())
     except ServerFailed as error:
         return False, f"FAIL {server.name}: {error}"
@@ -222,7 +222,7 @@ def _doctor(servers: list[Pinned], installer: Installer) -> int:
 @plain_output()
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        prog="anc", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+        prog="gye", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     verbs = parser.add_subparsers(dest="verb", required=True)
     verbs.add_parser("list").add_argument("--json", action="store_true")
     install = verbs.add_parser("install")

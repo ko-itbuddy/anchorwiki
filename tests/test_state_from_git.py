@@ -20,11 +20,11 @@ from test_fresh_read import GitKBCase, git  # noqa: E402
 
 from tests.living_codec import WikiCodec  # noqa: E402
 from tests.links_here import LINKS, NO_LINKS  # noqa: E402
-from kagkit.adapters.vcs import state_folder  # noqa: E402
-from kagkit.adapters.vcs.git_facts import forget  # noqa: E402
-from kagkit.adapters.vcs.state_folder import journal_question, refuse_foreign_state  # noqa: E402
-from kagkit.adapters.vcs.trust import remember  # noqa: E402
-from kagkit.domain.model import Rows  # noqa: E402
+from gungye_wiki.adapters.vcs import state_folder  # noqa: E402
+from gungye_wiki.adapters.vcs.git_facts import forget  # noqa: E402
+from gungye_wiki.adapters.vcs.state_folder import journal_question, refuse_foreign_state  # noqa: E402
+from gungye_wiki.adapters.vcs.trust import remember  # noqa: E402
+from gungye_wiki.domain.model import Rows  # noqa: E402
 
 PLANTED = "planted by a stranger"
 

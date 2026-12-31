@@ -19,12 +19,12 @@ from scripts._python import stop_if_too_old  # noqa: E402
 
 stop_if_too_old("delete", packages=True)  # before an import that such a Python cannot do
 
-from kagkit.application.build_uc import build_kb  # noqa: E402
-from kagkit.adapters.cache.left_text import day_and_size, older_copies  # noqa: E402
-from kagkit.application.removal_uc import Removal, delete_rows, list_deletions, purge_rows  # noqa: E402
-from kagkit.domain.redaction import mask_values  # noqa: E402
-from kagkit.domain.row_time import shown  # noqa: E402
-from kagkit.domain.told import one_line, told  # noqa: E402
+from gungye_wiki.application.build_uc import build_kb  # noqa: E402
+from gungye_wiki.adapters.cache.left_text import day_and_size, older_copies  # noqa: E402
+from gungye_wiki.application.removal_uc import Removal, delete_rows, list_deletions, purge_rows  # noqa: E402
+from gungye_wiki.domain.redaction import mask_values  # noqa: E402
+from gungye_wiki.domain.row_time import shown  # noqa: E402
+from gungye_wiki.domain.told import one_line, told  # noqa: E402
 from scripts._copies import clear_copies  # noqa: E402
 from scripts._wiring import (  # noqa: E402
     KBContext,
@@ -38,7 +38,7 @@ from scripts._wiring import (  # noqa: E402
 )
 
 OUT_OF_REACH = (
-    "Not reached: the history of git and every clone (only rewriting the history of every copy removes it there, and AnchorWiki "
+    "Not reached: the history of git and every clone (only rewriting the history of every copy removes it there, and Gungye Wiki "
     "does not do that), what other computers keep of this KB until their next question, and copies of the folder."
 )
 

@@ -20,15 +20,15 @@ from scripts import add_source, answer, build, fetch, ingest, init, query  # noq
 import test_leads  # noqa: E402
 import test_search_filters as filters_of  # noqa: E402
 from asking import decisions_in  # noqa: E402
-from kagkit.adapters.clock import SystemClock  # noqa: E402
+from gungye_wiki.adapters.clock import SystemClock  # noqa: E402
 from tests.living_codec import WikiCodec  # noqa: E402
-from kagkit.adapters.fs import LocalFS  # noqa: E402
-from kagkit.adapters.store.sqlite_store import SqliteStore  # noqa: E402
-from kagkit.application import wiki_reads  # noqa: E402
-from kagkit.application.query_uc import QueryOutcome, execute_query  # noqa: E402
-from kagkit.domain.filters import Condition, Where, read_where  # noqa: E402
-from kagkit.domain.logical_form import PlanStep, QueryPlan  # noqa: E402
-from kagkit.domain.source_date import IN_FORCE, SourceDate, unknown  # noqa: E402
+from gungye_wiki.adapters.fs import LocalFS  # noqa: E402
+from gungye_wiki.adapters.store.sqlite_store import SqliteStore  # noqa: E402
+from gungye_wiki.application import wiki_reads  # noqa: E402
+from gungye_wiki.application.query_uc import QueryOutcome, execute_query  # noqa: E402
+from gungye_wiki.domain.filters import Condition, Where, read_where  # noqa: E402
+from gungye_wiki.domain.logical_form import PlanStep, QueryPlan  # noqa: E402
+from gungye_wiki.domain.source_date import IN_FORCE, SourceDate, unknown  # noqa: E402
 from test_peers import run  # noqa: E402
 
 # Every filter that says something about rows only, and one value for it.
@@ -44,7 +44,7 @@ class FilteredPassagesTest(unittest.TestCase):
     def setUpClass(cls) -> None:
         super().setUpClass()
         top = Path(cls.enterClassContext(tempfile.TemporaryDirectory())).resolve()
-        cls.enterClassContext(mock.patch.dict(os.environ, KAG_CONFIG_DIR=str(top / "c"), KAG_CACHE_DIR=str(top / "k")))
+        cls.enterClassContext(mock.patch.dict(os.environ, GUNGYE_WIKI_CONFIG_DIR=str(top / "c"), GUNGYE_WIKI_CACHE_DIR=str(top / "k")))
         big, small = top / "big", top / "small"
         for folder in (big, small):
             folder.mkdir()

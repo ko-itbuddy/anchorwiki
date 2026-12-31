@@ -13,25 +13,25 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, Mock, patch
 
-from kagkit.adapters.codec.document_cache import DocumentCache
-from kagkit.adapters.codec.sqldump import SqlDumpCodec
-from kagkit.adapters.fs import LocalFS
-from kagkit.adapters.pack_toml import TomlPackLoader
-from kagkit.adapters.store.first import RowsFirst
-from kagkit.adapters.store.living_codec import LivingCodec, LocalDocumentCodec
-from kagkit.adapters.vcs.cited_git import CitedGit
-from kagkit.adapters.vcs.git_facts import command_scope
-from kagkit.adapters.vcs.git_vcs import GitVersionControl
-from kagkit.adapters.vcs.none_vcs import NoneVersionControl
-from kagkit.application.build_uc import BuildResult, build_kb, take_older_texts
-from kagkit.application.ingest_uc import IngestOutcome, ingest_sources
-from kagkit.application.migrate_uc import MigrationStatus
-from kagkit.application.restore_docs_uc import restore_local_documents
-from kagkit.application.view_uc import _restore_documents, open_view, refresh_stamp
-from kagkit.domain.model import KBConfig, Rows, Source, SourceUnreachableError
-from kagkit.domain.pack_schema import Pack
-from kagkit.domain.personal_data import Settings
-from kagkit.ports.protocols import (
+from gungye_wiki.adapters.codec.document_cache import DocumentCache
+from gungye_wiki.adapters.codec.sqldump import SqlDumpCodec
+from gungye_wiki.adapters.fs import LocalFS
+from gungye_wiki.adapters.pack_toml import TomlPackLoader
+from gungye_wiki.adapters.store.first import RowsFirst
+from gungye_wiki.adapters.store.living_codec import LivingCodec, LocalDocumentCodec
+from gungye_wiki.adapters.vcs.cited_git import CitedGit
+from gungye_wiki.adapters.vcs.git_facts import command_scope
+from gungye_wiki.adapters.vcs.git_vcs import GitVersionControl
+from gungye_wiki.adapters.vcs.none_vcs import NoneVersionControl
+from gungye_wiki.application.build_uc import BuildResult, build_kb, take_older_texts
+from gungye_wiki.application.ingest_uc import IngestOutcome, ingest_sources
+from gungye_wiki.application.migrate_uc import MigrationStatus
+from gungye_wiki.application.restore_docs_uc import restore_local_documents
+from gungye_wiki.application.view_uc import _restore_documents, open_view, refresh_stamp
+from gungye_wiki.domain.model import KBConfig, Rows, Source, SourceUnreachableError
+from gungye_wiki.domain.pack_schema import Pack
+from gungye_wiki.domain.personal_data import Settings
+from gungye_wiki.ports.protocols import (
     SourceSnapshotter,
     VersionControl,
     codec_document_cache,
@@ -40,7 +40,7 @@ from kagkit.ports.protocols import (
     codec_restore_documents,
     codec_text_keeper,
 )
-from kagkit.ports.rows import Row
+from gungye_wiki.ports.rows import Row
 from scripts._wiring import make_first, make_vcs_by_kind
 from tests.living_codec import LivingCodec as TestCodec
 from tests.rows_contract import CLOCK, PACK, ROOT, chunk, source
@@ -51,7 +51,7 @@ class HexagonalPortsTest(unittest.TestCase):
     def test_application_uses_ports_directly(self) -> None:
         modules = ("view_uc", "build_uc", "ingest_uc", "cut_files", "sources", "documents_uc", "refresh_uc")
         for module in modules:
-            path = ROOT / "kagkit" / "application" / f"{module}.py"
+            path = ROOT / "gungye_wiki" / "application" / f"{module}.py"
             for call in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
                 if not isinstance(call, ast.Call) or len(call.args) < 2:
                     continue
@@ -97,7 +97,7 @@ class OptionalDocumentPortsTest(unittest.TestCase):
         self.kb = self.enterContext(tempfile.TemporaryDirectory())
         self.dump_dir = str(Path(self.kb) / "dumps")
         self.enterContext(patch(
-            "kagkit.application.build_uc.apply_pending_migrations",
+            "gungye_wiki.application.build_uc.apply_pending_migrations",
             return_value=MigrationStatus(ok=True, applied=[], errors=[]),
         ))
 
@@ -125,8 +125,8 @@ class OptionalDocumentPortsTest(unittest.TestCase):
                 store.older_texts.return_value = {}
                 with (
                     patch.object(codec, "locked", return_value=nullcontext(True)),
-                    patch("kagkit.application.build_uc._stored", return_value=(rows, "mark", {}, {})),
-                    patch("kagkit.application.build_uc.take_older_texts", wraps=take_older_texts) as take,
+                    patch("gungye_wiki.application.build_uc._stored", return_value=(rows, "mark", {}, {})),
+                    patch("gungye_wiki.application.build_uc.take_older_texts", wraps=take_older_texts) as take,
                 ):
                     result = build_kb(codec, store, CLOCK, self.dump_dir, PACK, personal=Settings())
                 self.assertTrue(result.ok, result.errors)
@@ -153,13 +153,13 @@ class OptionalDocumentPortsTest(unittest.TestCase):
                     self.assertTrue(result.ok, result.errors)
                     self.assertEqual(result.errors, [])
                     outcome = IngestOutcome(True, 0, [])
-                    with patch("kagkit.application.ingest_uc.chunk_rows", return_value=(rows, outcome)) as cut:
+                    with patch("gungye_wiki.application.ingest_uc.chunk_rows", return_value=(rows, outcome)) as cut:
                         self.assertEqual(
                             ingest_sources(fs, codec, PACK, {}, {}, kb_dir=self.kb, dump_dir=self.dump_dir),
                             outcome,
                         )
                     self.assertIsNone(cut.call_args.kwargs["document_cache"])
-                    with patch("kagkit.application.view_uc.chunk_rows", return_value=(rows, outcome)) as cut:
+                    with patch("gungye_wiki.application.view_uc.chunk_rows", return_value=(rows, outcome)) as cut:
                         self.assertEqual(_restore_documents(fs, codec, PACK, {}, {}, rows, self.kb, {"guide"}), (rows, (), []))
                     self.assertIsNone(cut.call_args.kwargs["document_cache"])
                     if touched:
@@ -204,8 +204,8 @@ class DocumentPackLookupTest(unittest.TestCase):
         documents = {"guide": "doc"}
         with (
             patch.object(codec, "state", create=True, return_value=SimpleNamespace(rows=rows, fingerprint="mark")),
-            patch("kagkit.application.view_uc.local_documents", return_value=documents) as select,
-            patch("kagkit.application.view_uc._restore_documents", return_value=(rows, (), ["stop"])) as restore,
+            patch("gungye_wiki.application.view_uc.local_documents", return_value=documents) as select,
+            patch("gungye_wiki.application.view_uc._restore_documents", return_value=(rows, (), ["stop"])) as restore,
         ):
             self.assertEqual(open_view(
                 LocalFS(), codec, CLOCK, PACK, {}, {}, kb_dir=self.kb, dump_dir=self.dump_dir,
@@ -345,7 +345,7 @@ class RestoreDocumentsTest(unittest.TestCase):
         self.snapshotter.check_kb_repo.return_value = None
         self.codec = Mock()
         self.ingest = self.enterContext(patch(
-            "kagkit.application.restore_docs_uc.ingest_sources", return_value=IngestOutcome(True, 1, []),
+            "gungye_wiki.application.restore_docs_uc.ingest_sources", return_value=IngestOutcome(True, 1, []),
         ))
 
     @contextmanager

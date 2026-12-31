@@ -7,19 +7,19 @@ from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from kagkit.adapters.clock import SystemClock
-from kagkit.adapters.format_moves import AroundTheMove, CanMove, Moves, OnlyLooked, StoppedMidway, in_git
-from kagkit.adapters.fs import LocalFS
-from kagkit.adapters.peers import read_identity, read_list
-from kagkit.adapters.program import as_commands_for
-from kagkit.application.mask_uc import mask_stored, masked_said
-from kagkit.application.update_uc import not_begun
-from kagkit.domain.checks import C8
-from kagkit.domain.model import DEFAULT_FORMAT, SourceUnreachableError, UntrustedRepositoryError, local_columns
-from kagkit.domain.peers import ListedKB
-from kagkit.domain.redaction import mask_values
-from kagkit.domain.shell_words import in_powershell, quoted
-from kagkit.domain.told import one_line
+from gungye_wiki.adapters.clock import SystemClock
+from gungye_wiki.adapters.format_moves import AroundTheMove, CanMove, Moves, OnlyLooked, StoppedMidway, in_git
+from gungye_wiki.adapters.fs import LocalFS
+from gungye_wiki.adapters.peers import read_identity, read_list
+from gungye_wiki.adapters.program import as_commands_for
+from gungye_wiki.application.mask_uc import mask_stored, masked_said
+from gungye_wiki.application.update_uc import not_begun
+from gungye_wiki.domain.checks import C8
+from gungye_wiki.domain.model import DEFAULT_FORMAT, SourceUnreachableError, UntrustedRepositoryError, local_columns
+from gungye_wiki.domain.peers import ListedKB
+from gungye_wiki.domain.redaction import mask_values
+from gungye_wiki.domain.shell_words import in_powershell, quoted
+from gungye_wiki.domain.told import one_line
 from scripts._move_texts import OriginalsHere
 from scripts._wiring import ROOT, KBContext, load_kb_context, make_codec, make_records, note_refusal
 from scripts.check import check_results
@@ -150,7 +150,7 @@ def move_all(named: Collection[str], apply: bool, move: Move, build: Build) -> i
         print(one_line(f"  {name}: {said}"))
     if any(said.startswith("moved") for _, said, _ in ends):
         print("nothing was committed: look at the changes, then commit dumps/ and kb.toml in the repository of each moved wiki. Whoever shares one needs "
-              "this version of AnchorWiki or a later one before they pull")
+              "this version of Gungye Wiki or a later one before they pull")
     left = sum(not fine for _, _, fine in ends)
     print(f"{'FAIL' if left else 'ok'} migrate --format --all: {len(ends) - left} of {len(ends)} have the format {DEFAULT_FORMAT}", file=sys.stderr if left else sys.stdout)
     return 1 if left else 0

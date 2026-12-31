@@ -11,18 +11,18 @@ from dataclasses import replace
 from pathlib import Path
 from unittest import mock
 
-import kagkit.adapters  # noqa: F401  the reader of Markdown
-from kagkit.adapters.codec.sqldump6 import DETAIL_SHA_TABLES, detail_digest
-from kagkit.adapters.pack_toml import TomlPackLoader
-from kagkit.adapters.peers import read_identity, read_list
-from kagkit.application import split_uc
-from kagkit.domain.chosen_items import FILE, Chosen, Item, Relation, read
-from kagkit.domain.chunking import chunk_markdown_sections
-from kagkit.domain.model import SIDE_SPECS, TABLE_SPECS, Rows
-from kagkit.domain.pack_schema import lint_pack
-from kagkit.domain.peers import Identity
-from kagkit.domain.row_hash import compute_row_sha256, row_key_for_row
-from kagkit.domain.row_time import TIMED_TABLES, said_by
+import gungye_wiki.adapters  # noqa: F401  the reader of Markdown
+from gungye_wiki.adapters.codec.sqldump6 import DETAIL_SHA_TABLES, detail_digest
+from gungye_wiki.adapters.pack_toml import TomlPackLoader
+from gungye_wiki.adapters.peers import read_identity, read_list
+from gungye_wiki.application import split_uc
+from gungye_wiki.domain.chosen_items import FILE, Chosen, Item, Relation, read
+from gungye_wiki.domain.chunking import chunk_markdown_sections
+from gungye_wiki.domain.model import SIDE_SPECS, TABLE_SPECS, Rows
+from gungye_wiki.domain.pack_schema import lint_pack
+from gungye_wiki.domain.peers import Identity
+from gungye_wiki.domain.row_hash import compute_row_sha256, row_key_for_row
+from gungye_wiki.domain.row_time import TIMED_TABLES, said_by
 from scripts import delete, fetch, split
 from scripts import peers as split_peers
 from tests.living_codec import WikiCodec, plant_rows, read_rows
@@ -66,7 +66,7 @@ def words_in(folder: Path, *, names: bool = True) -> set[str]:
 class SplitCase(PeersCase):
     def setUp(self) -> None:
         super().setUp()
-        cache = mock.patch.dict(os.environ, {"KAG_CACHE_DIR": str(self.tmp / "cache")})
+        cache = mock.patch.dict(os.environ, {"GUNGYE_WIKI_CACHE_DIR": str(self.tmp / "cache")})
         cache.start()
         self.addCleanup(cache.stop)
 

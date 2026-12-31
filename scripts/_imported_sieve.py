@@ -7,18 +7,18 @@ from collections import Counter
 from collections.abc import Iterable, Mapping
 from typing import Any
 
-from kagkit.adapters.call_graph.plain_code import without_comments
-from kagkit.adapters.vcs.git_vcs import GitVersionControl
-from kagkit.application.sources import own_sources, resolve_source
-from kagkit.domain.imported import imported_from
-from kagkit.domain.imported_sieve import CLASSES, Edge, Import, Site, Sieve, names, summary
-from kagkit.domain.model import Rows, Source
-from kagkit.domain.node_id import evidence_by_key, is_code_evidence, new_id, old_form_nodes, place_of, source_of
-from kagkit.domain.qualified_name import last
-from kagkit.domain.redaction import mask_tree
-from kagkit.domain.refuted import refuted_rows
-from kagkit.domain.row_hash import format_row_key, row_key_for_row
-from kagkit.domain.writer_rules import attrs_of
+from gungye_wiki.adapters.call_graph.plain_code import without_comments
+from gungye_wiki.adapters.vcs.git_vcs import GitVersionControl
+from gungye_wiki.application.sources import own_sources, resolve_source
+from gungye_wiki.domain.imported import imported_from
+from gungye_wiki.domain.imported_sieve import CLASSES, Edge, Import, Site, Sieve, names, summary
+from gungye_wiki.domain.model import Rows, Source
+from gungye_wiki.domain.node_id import evidence_by_key, is_code_evidence, new_id, old_form_nodes, place_of, source_of
+from gungye_wiki.domain.qualified_name import last
+from gungye_wiki.domain.redaction import mask_tree
+from gungye_wiki.domain.refuted import refuted_rows
+from gungye_wiki.domain.row_hash import format_row_key, row_key_for_row
+from gungye_wiki.domain.writer_rules import attrs_of
 from scripts._wiring import KBContext, make_vcs_by_kind
 
 

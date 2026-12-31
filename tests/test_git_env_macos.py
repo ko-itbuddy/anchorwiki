@@ -12,8 +12,8 @@ from types import SimpleNamespace
 from unittest import mock
 
 import tests  # noqa: F401 - isolated test settings
-from kagkit.adapters.system.on_path import real_git
-from kagkit.adapters.vcs import git_env
+from gungye_wiki.adapters.system.on_path import real_git
+from gungye_wiki.adapters.vcs import git_env
 
 _WRAPPER = "/usr/bin/git"
 _DEVELOPER = "/Library/Developer/CommandLineTools/usr/bin/git"
@@ -67,7 +67,7 @@ class MacGitTest(unittest.TestCase):
                 self.subTest(found=found),
                 mock.patch("os.uname", return_value=SimpleNamespace(sysname="Darwin"), create=True),
                 mock.patch("pathlib.Path.lstat", autospec=True, side_effect=_trusted_entry) as lstat,
-                mock.patch("kagkit.adapters.system.on_path._extended_acl_text", return_value=None),
+                mock.patch("gungye_wiki.adapters.system.on_path._extended_acl_text", return_value=None),
                 mock.patch("os.access", return_value=True) as access,
             ):
                 candidate = Path(found)
@@ -90,7 +90,7 @@ class MacGitTest(unittest.TestCase):
                 self.subTest(target=str(target_path), mode=oct(mode), gid=gid),
                 mock.patch("os.uname", return_value=SimpleNamespace(sysname="Darwin"), create=True),
                 mock.patch("pathlib.Path.lstat", autospec=True, side_effect=lstat),
-                mock.patch("kagkit.adapters.system.on_path._extended_acl_text", return_value=None),
+                mock.patch("gungye_wiki.adapters.system.on_path._extended_acl_text", return_value=None),
                 mock.patch("os.access", return_value=True) as access,
             ):
                 self.assertEqual(real_git(_WRAPPER, lambda _: _XCODE), _WRAPPER)
@@ -100,14 +100,14 @@ class MacGitTest(unittest.TestCase):
             mock.patch("pathlib.Path.lstat", autospec=True, side_effect=lambda p: (
                 SimpleNamespace(st_mode=stat.S_IFDIR | 0o755, st_uid=0, st_gid=0) if p == Path("/Applications") else _trusted_entry(p)
             )),
-            mock.patch("kagkit.adapters.system.on_path._extended_acl_text", return_value=None),
+            mock.patch("gungye_wiki.adapters.system.on_path._extended_acl_text", return_value=None),
             mock.patch("os.access", return_value=True),
         ):
             self.assertEqual(real_git(_WRAPPER, lambda _: _XCODE), _XCODE)
         with (
             mock.patch("os.uname", return_value=SimpleNamespace(sysname="Darwin"), create=True),
             mock.patch("pathlib.Path.lstat", autospec=True, side_effect=_trusted_entry),
-            mock.patch("kagkit.adapters.system.on_path._extended_acl_text", side_effect=OSError(errno.EACCES, "Permission denied")),
+            mock.patch("gungye_wiki.adapters.system.on_path._extended_acl_text", side_effect=OSError(errno.EACCES, "Permission denied")),
             mock.patch("os.access", return_value=True) as access,
         ):
             self.assertEqual(real_git(_WRAPPER, lambda _: _XCODE), _WRAPPER)
@@ -115,14 +115,14 @@ class MacGitTest(unittest.TestCase):
         with (
             mock.patch("os.uname", return_value=SimpleNamespace(sysname="Darwin"), create=True),
             mock.patch("pathlib.Path.lstat", autospec=True, side_effect=_trusted_entry),
-            mock.patch("kagkit.adapters.system.on_path._extended_acl_text", return_value=deny_only),
+            mock.patch("gungye_wiki.adapters.system.on_path._extended_acl_text", return_value=deny_only),
             mock.patch("os.access", return_value=True),
         ):
             self.assertEqual(real_git(_WRAPPER, lambda _: _XCODE), _XCODE)
         with (
             mock.patch("os.uname", return_value=SimpleNamespace(sysname="Darwin"), create=True),
             mock.patch("pathlib.Path.lstat", autospec=True, side_effect=_trusted_entry),
-            mock.patch("kagkit.adapters.system.on_path._extended_acl_text", return_value=allow_write),
+            mock.patch("gungye_wiki.adapters.system.on_path._extended_acl_text", return_value=allow_write),
             mock.patch("os.access", return_value=True) as access,
         ):
             self.assertEqual(real_git(_WRAPPER, lambda _: _XCODE), _WRAPPER)

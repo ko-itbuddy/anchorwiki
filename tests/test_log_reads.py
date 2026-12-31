@@ -12,9 +12,9 @@ from contextlib import closing, contextmanager
 from pathlib import Path
 from unittest import mock
 
-from kagkit.adapters import log_rows
-from kagkit.adapters.log_rows import AT_ONCE, LogRows, not_seen
-from kagkit.application import log_index_uc
+from gungye_wiki.adapters import log_rows
+from gungye_wiki.adapters.log_rows import AT_ONCE, LogRows, not_seen
+from gungye_wiki.application import log_index_uc
 from scripts import log
 from tests import test_log_ask
 from tests.test_files_opened import reading

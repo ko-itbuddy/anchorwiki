@@ -7,15 +7,15 @@ import unittest
 from dataclasses import replace
 
 import tests  # noqa: F401  (settings of the test run)
-from kagkit.adapters.call_graph.sites import parse_code
-from kagkit.adapters.route_map.express_routes import ExpressRouteReader
-from kagkit.adapters.route_map.laravel_routes import LaravelRouteReader
-from kagkit.application.map_write_uc import _for_pack
-from kagkit.domain.code_map import CodeMap, CodePlace, MapGap
-from kagkit.domain.nameless import name_of
-from kagkit.domain.route_map import MapConfig
-from kagkit.domain.row_hash import format_row_key
-from kagkit.domain.writer_rules import CALLER_UNKNOWN
+from gungye_wiki.adapters.call_graph.sites import parse_code
+from gungye_wiki.adapters.route_map.express_routes import ExpressRouteReader
+from gungye_wiki.adapters.route_map.laravel_routes import LaravelRouteReader
+from gungye_wiki.application.map_write_uc import _for_pack
+from gungye_wiki.domain.code_map import CodeMap, CodePlace, MapGap
+from gungye_wiki.domain.nameless import name_of
+from gungye_wiki.domain.route_map import MapConfig
+from gungye_wiki.domain.row_hash import format_row_key
+from gungye_wiki.domain.writer_rules import CALLER_UNKNOWN
 from scripts import add_source, ddl
 from tests.test_map_kb import FALLBACK, NEEDS_PARSERS, PACK, KbCase, check, commit, fetch, git, query, run
 

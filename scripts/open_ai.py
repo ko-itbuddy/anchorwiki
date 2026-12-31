@@ -1,12 +1,12 @@
-"""CLI: anc claude [WIKI] [options...]    opens Claude Code in ~/anchorwiki
-     anc codex  [WIKI] [options...]    the same with Codex
-     anc agy    [WIKI] [options...]    the same with Antigravity
+"""CLI: gye claude [WIKI] [options...]    opens Claude Code in ~/gungye-wiki
+     gye codex  [WIKI] [options...]    the same with Codex
+     gye agy    [WIKI] [options...]    the same with Antigravity
 
-~/anchorwiki gets CLAUDE.md and AGENTS.md with the rules; a file that you changed stays yours. Claude Code gets the
+~/gungye-wiki gets CLAUDE.md and AGENTS.md with the rules; a file that you changed stays yours. Claude Code gets the
 skills and guards of this program for the one session; Codex and Antigravity have them through their plugin.
 
-The tool always opens in ~/anchorwiki: the instructions and settings that lie in a wiki, which may come from somebody
-else, are not those of the session. WIKI is a name on your list (anc peers list), else a folder in ~/anchorwiki; the
+The tool always opens in ~/gungye-wiki: the instructions and settings that lie in a wiki, which may come from somebody
+else, are not those of the session. WIKI is a name on your list (gye peers list), else a folder in ~/gungye-wiki; the
 session is told that this wiki is meant, and by which `--kb`. Every further option goes to the tool as it
 is; write `--` before a first word that is not an option, so that it is not taken for a wiki. The command ends with the
 exit code of the tool."""
@@ -27,16 +27,16 @@ from scripts._python import stop_if_too_old  # noqa: E402
 
 stop_if_too_old("open_ai", packages=True)  # before an import that such a Python cannot do
 
-from kagkit.adapters import parser_packages  # noqa: E402
-from kagkit.adapters.ai_folder import keep_rules  # noqa: E402
-from kagkit.adapters.peers import read_list  # noqa: E402
-from kagkit.adapters.program import installed_plugins, starter  # noqa: E402
-from kagkit.adapters.projection.plugin_proj import RULES_START, for_plugin  # noqa: E402
-from kagkit.adapters.system.on_path import on_path  # noqa: E402
-from kagkit.adapters.system.processes import changed_by_cmd  # noqa: E402
-from kagkit.adapters.which_kb import kb_of_folder  # noqa: E402
-from kagkit.domain.peers import problem_with  # noqa: E402
-from kagkit.domain.shell_words import quoted  # noqa: E402
+from gungye_wiki.adapters import parser_packages  # noqa: E402
+from gungye_wiki.adapters.ai_folder import keep_rules  # noqa: E402
+from gungye_wiki.adapters.peers import read_list  # noqa: E402
+from gungye_wiki.adapters.program import installed_plugins, starter  # noqa: E402
+from gungye_wiki.adapters.projection.plugin_proj import RULES_START, for_plugin  # noqa: E402
+from gungye_wiki.adapters.system.on_path import on_path  # noqa: E402
+from gungye_wiki.adapters.system.processes import changed_by_cmd  # noqa: E402
+from gungye_wiki.adapters.which_kb import kb_of_folder  # noqa: E402
+from gungye_wiki.domain.peers import problem_with  # noqa: E402
+from gungye_wiki.domain.shell_words import quoted  # noqa: E402
 from scripts._output import plain_output  # noqa: E402
 
 _INSTALL = {
@@ -44,23 +44,23 @@ _INSTALL = {
     "codex": "https://github.com/openai/codex",
     "agy": "https://antigravity.google/docs/cli/install",
 }
-_WIKIS = "ANCHORWIKI_WIKIS"  # read by the hook at the start of a session
+_WIKIS = "GUNGYE_WIKI_WIKIS"  # read by the hook at the start of a session
 _TOLD = 10  # so many wikis are named there, the others are counted
 # The tools that take no plugin for one session: (their name in the list of installed plugins, how to install ours).
 _BY_PLUGIN = {
-    "codex": ("Codex", "codex plugin marketplace add ko-itbuddy/anchorwiki && codex plugin add anchorwiki@anchorwiki-marketplace"),
+    "codex": ("Codex", "codex plugin marketplace add ko-itbuddy/gungye-wiki && codex plugin add gungye-wiki@gungye-wiki-marketplace"),
     "agy": ("Antigravity", f"agy plugin install {quoted(str(ROOT))}"),
 }
 
 
 def _rules() -> str:
     text = (ROOT / "agent-src" / "instructions.md").read_text(encoding="utf-8")
-    return for_plugin("instructions.md", text).replace(RULES_START, f"`anc` below is short for `{starter(ROOT)}`.\n")
+    return for_plugin("instructions.md", text).replace(RULES_START, f"`gye` below is short for `{starter(ROOT)}`.\n")
 
 
 def _prepare(tool: str) -> list[str]:
-    """Brings the rules in ~/anchorwiki up to date and returns what the tool is given before the options of the user."""
-    home = Path.home() / "anchorwiki"
+    """Brings the rules in ~/gungye-wiki up to date and returns what the tool is given before the options of the user."""
+    home = Path.home() / "gungye-wiki"
     home.mkdir(exist_ok=True)
     for file in keep_rules(home, _rules()):
         print(f"note {tool}: {file} is yours and stays as it is; delete it to get that of this version", file=sys.stderr)
@@ -68,7 +68,7 @@ def _prepare(tool: str) -> list[str]:
         return ["--plugin-dir", str(ROOT)]
     name, install = _BY_PLUGIN[tool]
     if not any(found == name for found, _, _ in installed_plugins()):
-        print(f"note {tool}: this session has the rules of AnchorWiki, not its skills and guards; they come with the plugin:\n  {install}",
+        print(f"note {tool}: this session has the rules of Gungye Wiki, not its skills and guards; they come with the plugin:\n  {install}",
               file=sys.stderr)
     return []
 
@@ -79,18 +79,18 @@ def _meant(wiki: str) -> str:
         return ""
     if problem := problem_with("name", wiki):
         raise ValueError(f"{problem}; an option of the tool begins with `-`, and `--` goes before other words for it")
-    home = Path.home() / "anchorwiki"
+    home = Path.home() / "gungye-wiki"
     listed = next((kb for kb in read_list() if kb.name == wiki), None)
     folder = Path(listed.path) if listed else home / wiki
     if not folder.is_dir():
-        raise ValueError(f"no wiki called {wiki} is on your list (anc peers list) or in {home}; "
+        raise ValueError(f"no wiki called {wiki} is on your list (gye peers list) or in {home}; "
                          "write `--` before a word that is meant for the tool")
     return f"@{wiki}" if listed else str(kb_of_folder(folder) or folder)
 
 
 def _wikis(wiki: str, kb: str) -> str:
     """The wiki that is meant and those of this computer by name, for the start of the session (`agent-src/hooks/session_start.py`)."""
-    meant = [f"The wiki meant in this session is {wiki}: give --kb {quoted(kb)} to AnchorWiki commands, unless the user names another."] if kb else []
+    meant = [f"The wiki meant in this session is {wiki}: give --kb {quoted(kb)} to Gungye Wiki commands, unless the user names another."] if kb else []
     try:
         there = [each for each in read_list() if Path(each.path).is_dir()]
     except ValueError as exc:  # the tool opens all the same
@@ -100,12 +100,12 @@ def _wikis(wiki: str, kb: str) -> str:
         return "\n".join(meant)
     there.sort(key=lambda each: each.name != wiki)  # the one that is meant is among those that are told
     lines = [f"- {each.name}{' (meant here)' if each.name == wiki else ''}" for each in there[:_TOLD]]
-    more = [f"and {len(there) - _TOLD} more: anc peers list"] if len(there) > _TOLD else []
-    return "\n".join([*meant, "AnchorWiki wikis on this computer, for `--kb @<name>`:", *lines, *more])
+    more = [f"and {len(there) - _TOLD} more: gye peers list"] if len(there) > _TOLD else []
+    return "\n".join([*meant, "Gungye Wiki wikis on this computer, for `--kb @<name>`:", *lines, *more])
 
 
 def _environment(wiki: str, kb: str) -> dict[str, str]:
-    """What the tool gets. The start file of `anc` names the packages of AnchorWiki for itself; a `uv run` of the
+    """What the tool gets. The start file of `gye` names the packages of Gungye Wiki for itself; a `uv run` of the
     tool in one of your projects must not use them."""
     env = {name: value for name, value in os.environ.items() if name != _WIKIS}
     if told := _wikis(wiki, kb):
@@ -117,7 +117,7 @@ def _environment(wiki: str, kb: str) -> dict[str, str]:
 
 
 def _run(program: str, options: list[str], wiki: str, kb: str) -> int:
-    with subprocess.Popen([program, *options], cwd=Path.home() / "anchorwiki", env=_environment(wiki, kb)) as process:
+    with subprocess.Popen([program, *options], cwd=Path.home() / "gungye-wiki", env=_environment(wiki, kb)) as process:
         # Ctrl-C in the terminal reaches both; it is meant for the tool, which decides what it ends.
         before = signal.signal(signal.SIGINT, signal.SIG_IGN)
         try:
@@ -149,7 +149,7 @@ def main(argv: list[str] | None = None) -> int:
             kb = _meant(wiki)
             own = _prepare(tool)
             if kb:
-                print(f"note {tool}: opened in {Path.home() / 'anchorwiki'}; the wiki meant there is {wiki} (--kb {quoted(kb)})", file=sys.stderr)
+                print(f"note {tool}: opened in {Path.home() / 'gungye-wiki'}; the wiki meant there is {wiki} (--kb {quoted(kb)})", file=sys.stderr)
         except (OSError, ValueError) as exc:
             print(f"FAIL {tool} {exc}", file=sys.stderr)
             return 1

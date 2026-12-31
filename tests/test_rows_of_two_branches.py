@@ -10,7 +10,7 @@ import unittest
 from pathlib import Path
 
 import tests  # noqa: F401 - settings of its own
-from kagkit.domain.model import Rows
+from gungye_wiki.domain.model import Rows
 from scripts import build, check, init, record
 from scripts._wiring import load_kb_context
 from tests.test_map_kb import run as run_script

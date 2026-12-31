@@ -7,11 +7,11 @@ import unicodedata
 from collections.abc import Iterable
 from pathlib import Path
 
-from kagkit.adapters.own_log import ApartLog, OwnLog, is_below, read_own_log
-from kagkit.adapters.peers import read_list
-from kagkit.adapters.vcs.trust import settings_dir, shown
-from kagkit.application.sources import source_place
-from kagkit.domain.source_state import is_read
+from gungye_wiki.adapters.own_log import ApartLog, OwnLog, is_below, read_own_log
+from gungye_wiki.adapters.peers import read_list
+from gungye_wiki.adapters.vcs.trust import settings_dir, shown
+from gungye_wiki.application.sources import source_place
+from gungye_wiki.domain.source_state import is_read
 from scripts._log_lessons import from_home
 from scripts._log_shared import command, sources_of_lessons
 from scripts._wiring import KBContext, load_kb_context
@@ -68,7 +68,7 @@ def cannot_be_apart(own: OwnLog, place: Path, folder: Path, name: str) -> str:
         return f"{shown(folder, 1000)} is your own log {own.kb}; name another folder with --kb"
     if name == own.kb or listed.get(name, folder) != folder or any(one.name == name and one != same for one in own.apart):
         return f"another log or knowledge base is called {name}; choose another name with --name"
-    for held, what in ((Path.home().resolve(), "your home folder"), (settings_dir().resolve(), "the settings of AnchorWiki"), (main, f"your log {own.kb}")):
+    for held, what in ((Path.home().resolve(), "your home folder"), (settings_dir().resolve(), "the settings of Gungye Wiki"), (main, f"your log {own.kb}")):
         if held and is_below(held, [str(place)]):
             return f"{shown(place, 1000)} holds {what}; name a folder below it"
     for other in own.apart:

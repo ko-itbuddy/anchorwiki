@@ -44,7 +44,7 @@ class World:
         return next(size for size, items in ITEMS.items() if items == self.items)
 
     def env(self) -> dict[str, str]:
-        set_apart = {"HOME": self.home, "USERPROFILE": self.home, "KAG_CONFIG_DIR": self.home / "settings", "KAG_CACHE_DIR": self.home / "cache"}
+        set_apart = {"HOME": self.home, "USERPROFILE": self.home, "GUNGYE_WIKI_CONFIG_DIR": self.home / "settings", "GUNGYE_WIKI_CACHE_DIR": self.home / "cache"}
         return {**os.environ, **{name: str(path) for name, path in set_apart.items()}, "PYTHONUTF8": "1", "PYTHONDONTWRITEBYTECODE": "1"}
 
     def start(self, args: list[str]) -> subprocess.Popen:

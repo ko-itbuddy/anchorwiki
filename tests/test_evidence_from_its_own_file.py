@@ -14,15 +14,15 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402, F401 - settings of its own
-from kagkit.adapters.evidence.paper_adapter import PaperEvidenceAdapter  # noqa: E402
-from kagkit.adapters.evidence.web_adapter import WebEvidenceAdapter  # noqa: E402
-from kagkit.adapters.fs import LocalFS  # noqa: E402
-from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
-from kagkit.adapters.vcs.none_vcs import NoneVersionControl  # noqa: E402
-from kagkit.application.ingest_uc import chunk_rows  # noqa: E402
-from kagkit.application.query_uc import _text_of  # noqa: E402
-from kagkit.domain.model import Anchor, DriftStatus, Locator, Rows, Source  # noqa: E402
-from kagkit.domain.pack_schema import ChunkerRule  # noqa: E402
+from gungye_wiki.adapters.evidence.paper_adapter import PaperEvidenceAdapter  # noqa: E402
+from gungye_wiki.adapters.evidence.web_adapter import WebEvidenceAdapter  # noqa: E402
+from gungye_wiki.adapters.fs import LocalFS  # noqa: E402
+from gungye_wiki.adapters.pack_toml import TomlPackLoader  # noqa: E402
+from gungye_wiki.adapters.vcs.none_vcs import NoneVersionControl  # noqa: E402
+from gungye_wiki.application.ingest_uc import chunk_rows  # noqa: E402
+from gungye_wiki.application.query_uc import _text_of  # noqa: E402
+from gungye_wiki.domain.model import Anchor, DriftStatus, Locator, Rows, Source  # noqa: E402
+from gungye_wiki.domain.pack_schema import ChunkerRule  # noqa: E402
 
 PAGES = {
     "a-refund.txt": "Refunds take seven days.\n\nA refund needs\nthe receipt.\n",
@@ -69,8 +69,8 @@ class OwnFileTest(unittest.TestCase):
     def old(self, kind: str) -> list[Piece]:
         """As a wiki has them whose evidence names no file: a paper got the version of its source."""
         return [
-            (loc, Anchor(kind, {k: v if k != "version" else "v1" for k, v in anc.data.items() if k not in ("file", "snapshot")}), text)
-            for loc, anc, text in self.pieces(kind)]
+            (loc, Anchor(kind, {k: v if k != "version" else "v1" for k, v in gye.data.items() if k not in ("file", "snapshot")}), text)
+            for loc, gye, text in self.pieces(kind)]
 
     def status(self, kind: str, piece: Piece) -> DriftStatus:
         return self.adapters[kind].is_current(self.sources[kind], piece[0], piece[1]).status
@@ -88,12 +88,12 @@ class OwnFileTest(unittest.TestCase):
     def test_the_second_page_is_read_from_its_own_file(self) -> None:
         pieces = self.pieces("web")
         self.all_from_their_own("web", pieces, 5)
-        self.assertEqual({anc.data["snapshot"] for _, anc, _ in pieces}, set(PAGES))
+        self.assertEqual({gye.data["snapshot"] for _, gye, _ in pieces}, set(PAGES))
 
     def test_the_second_paper_is_read_from_its_own_file(self) -> None:
         pieces = self.pieces("paper")
         self.all_from_their_own("paper", pieces, 5)
-        self.assertEqual({(anc.data["file"], anc.data["version"]) for _, anc, _ in pieces},
+        self.assertEqual({(gye.data["file"], gye.data["version"]) for _, gye, _ in pieces},
                          {("lamps.txt", "v1"), ("rivers_v2.txt", "v2"), ("more/lamps.md", "v1")})
 
     def test_evidence_without_a_file_is_found_by_its_hash(self) -> None:
@@ -138,8 +138,8 @@ class OwnFileTest(unittest.TestCase):
         file, kept, seen = self.papers / "rivers_v2.txt", Kept(), []
         for text in ("Rivers are long.", "Rivers are wide."):
             self.write(file, f"[[page 1]]\n{text}\n")
-            loc, anc, _ = next(piece for piece in self.pieces("paper") if piece[1].data["file"] == file.name)
-            seen.append(_text_of((self.adapters["paper"], self.sources["paper"], loc, anc), kept))
+            loc, gye, _ = next(piece for piece in self.pieces("paper") if piece[1].data["file"] == file.name)
+            seen.append(_text_of((self.adapters["paper"], self.sources["paper"], loc, gye), kept))
         self.assertEqual(seen, [("Rivers are long.", ""), ("Rivers are wide.", "")])
 
     def test_two_papers_are_no_versions_of_each_other(self) -> None:

@@ -18,9 +18,9 @@ for folder in (ROOT, ROOT / "tests"):
         sys.path.insert(0, str(folder))
 
 import tests  # noqa: E402,F401
-from kagkit.adapters.store.foreign_items import read_import_file  # noqa: E402
-from kagkit.application.import_items_uc import CodeNow, Outcome, import_items as store_items  # noqa: E402
-from kagkit.domain.imported import Item, NotTaken, Place, find_lines, marked, told_apart, unmarked  # noqa: E402
+from gungye_wiki.adapters.store.foreign_items import read_import_file  # noqa: E402
+from gungye_wiki.application.import_items_uc import CodeNow, Outcome, import_items as store_items  # noqa: E402
+from gungye_wiki.domain.imported import Item, NotTaken, Place, find_lines, marked, told_apart, unmarked  # noqa: E402
 from scripts import import_items  # noqa: E402
 from scripts._wiring import load_kb_context, make_evidence_adapters, make_vcs_by_kind  # noqa: E402
 from test_changed_evidence import read_of  # noqa: E402
@@ -356,18 +356,18 @@ class ImportItemsTest(GitKBCase):
         self.assertNotIn("--extra map", said)
 
     def test_missing_parser_gives_install_hint(self) -> None:
-        from kagkit.adapters.route_map.syntax import MissingParsers
+        from gungye_wiki.adapters.route_map.syntax import MissingParsers
 
         given = {"format": 1, "tool": "old", "items": [method("t", "total", "pay.py", 1, TOTAL)]}
         file = self.start_with({"pay.py": PAY}, given)
-        with mock.patch.dict(os.environ, {"KAG_TESTS_OWN_PROCESS": "0"}), mock.patch("kagkit.adapters.call_graph.definitions.parse_code", side_effect=MissingParsers("none")):
+        with mock.patch.dict(os.environ, {"KAG_TESTS_OWN_PROCESS": "0"}), mock.patch("gungye_wiki.adapters.call_graph.definitions.parse_code", side_effect=MissingParsers("none")):
             said = self.ok("import_items", file)
-        self.assertIn("anc install parsers --yes", said)
+        self.assertIn("gye install parsers --yes", said)
         self.assertIn("--extra map", said)
 
     def test_table_and_route_merge_with_map_drawn_nodes(self) -> None:
-        from kagkit.domain.db_schema import table_id
-        from kagkit.domain.node_id import new_id
+        from gungye_wiki.domain.db_schema import table_id
+        from gungye_wiki.domain.node_id import new_id
         from scripts._wiring import load_kb_context
 
         table_node_id = table_id(("shop-ddl", "shop", "orders"))

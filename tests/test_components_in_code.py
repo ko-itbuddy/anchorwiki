@@ -19,13 +19,13 @@ for place in (ROOT, ROOT / "tests"):
         sys.path.insert(0, str(place))
 
 import tests  # noqa: E402, F401 - settings of its own
-from kagkit.adapters.call_graph.reader import TsFunctionCallReader  # noqa: E402
-from kagkit.adapters.call_graph.sites import parse_code  # noqa: E402
+from gungye_wiki.adapters.call_graph.reader import TsFunctionCallReader  # noqa: E402
+from gungye_wiki.adapters.call_graph.sites import parse_code  # noqa: E402
 from tests.living_codec import WikiCodec  # noqa: E402
-from kagkit.adapters.lsp.pool import LocalServers  # noqa: E402
-from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
-from kagkit.domain.pack_merge import merge_packs  # noqa: E402
-from kagkit.domain.table_paths import reach  # noqa: E402
+from gungye_wiki.adapters.lsp.pool import LocalServers  # noqa: E402
+from gungye_wiki.adapters.pack_toml import TomlPackLoader  # noqa: E402
+from gungye_wiki.domain.pack_merge import merge_packs  # noqa: E402
+from gungye_wiki.domain.table_paths import reach  # noqa: E402
 from scripts import add_source, answer, build, check, ddl, init  # noqa: E402
 from scripts import map as map_cli  # noqa: E402
 from test_map_kb import PINNED, StandIn, run  # noqa: E402
@@ -256,7 +256,7 @@ class InAKnowledgeBase(unittest.TestCase):
     def setUp(self) -> None:
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.kb, self.web = self.root / "kb", self.root / "web"
-        self.enterContext(mock.patch.dict(os.environ, KAG_CACHE_DIR=str(self.root / "cache")))
+        self.enterContext(mock.patch.dict(os.environ, GUNGYE_WIKI_CACHE_DIR=str(self.root / "cache")))
         self.enterContext(mock.patch.object(map_cli, "LocalServers", lambda **_: StandIn({}, {})))
         for module in (map_cli, check):
             self.enterContext(mock.patch.object(module, "pinned_versions", lambda: PINNED))

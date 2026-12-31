@@ -14,14 +14,14 @@ from types import SimpleNamespace
 from unittest import mock
 
 import tests  # noqa: E402, F401
-from kagkit.adapters.fs import LocalFS
-from kagkit.adapters.pack_toml import TomlPackLoader
-from kagkit.application.context_handoff_uc import collect, inspect
-from kagkit.domain.context_handoff import Handoff
-from kagkit.domain.disclosure import Peer
-from kagkit.domain.model import DEFAULT_FORMAT, Rows
-from kagkit.domain.peer_items import PeerItem, PeerReading
-from kagkit.domain.removal import Deletions
+from gungye_wiki.adapters.fs import LocalFS
+from gungye_wiki.adapters.pack_toml import TomlPackLoader
+from gungye_wiki.application.context_handoff_uc import collect, inspect
+from gungye_wiki.domain.context_handoff import Handoff
+from gungye_wiki.domain.disclosure import Peer
+from gungye_wiki.domain.model import DEFAULT_FORMAT, Rows
+from gungye_wiki.domain.peer_items import PeerItem, PeerReading
+from gungye_wiki.domain.removal import Deletions
 from scripts import context_pack
 from tests.living_codec import WikiCodec
 from tests.test_which_kb import _Settings, run

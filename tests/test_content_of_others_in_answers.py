@@ -15,12 +15,12 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from kagkit.adapters import peers as peers_of  # noqa: E402
-from kagkit.adapters.cache.kept_copies import KeptCopies  # noqa: E402
-from kagkit.adapters.cache.kept_facts import KeptFacts  # noqa: E402
-from kagkit.adapters.peers import PeersOfThisMachine, read_identity  # noqa: E402
-from kagkit.domain.model import Rows  # noqa: E402
-from kagkit.domain.telling import Facts  # noqa: E402
+from gungye_wiki.adapters import peers as peers_of  # noqa: E402
+from gungye_wiki.adapters.cache.kept_copies import KeptCopies  # noqa: E402
+from gungye_wiki.adapters.cache.kept_facts import KeptFacts  # noqa: E402
+from gungye_wiki.adapters.peers import PeersOfThisMachine, read_identity  # noqa: E402
+from gungye_wiki.domain.model import Rows  # noqa: E402
+from gungye_wiki.domain.telling import Facts  # noqa: E402
 from scripts import answer, check, peers, query  # noqa: E402
 from tests.test_map_kb import git, run  # noqa: E402
 from tests.test_peers import NamingCase, a_node  # noqa: E402
@@ -120,7 +120,7 @@ class TestWhatIsKeptOfOthers(TestContentOfOthers):
     def setUp(self) -> None:
         super().setUp()
         self.cache = self.home.parent / "own-cache"
-        self.enterContext(mock.patch.dict(os.environ, KAG_CACHE_DIR=str(self.cache)))
+        self.enterContext(mock.patch.dict(os.environ, GUNGYE_WIKI_CACHE_DIR=str(self.cache)))
         self.kept = self.cache / "others"
 
     def entries(self) -> list[Path]:

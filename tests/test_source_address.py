@@ -8,12 +8,12 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from kagkit.adapters.vcs.public_remote import AnonymousQuestion
-from kagkit.application.source_address_uc import place_to_keep
-from kagkit.domain.model import Rows
-from kagkit.domain.peers import Identity
-from kagkit.domain.publicity import Seen
-from kagkit.domain.repository import not_known_public, repository_in
+from gungye_wiki.adapters.vcs.public_remote import AnonymousQuestion
+from gungye_wiki.application.source_address_uc import place_to_keep
+from gungye_wiki.domain.model import Rows
+from gungye_wiki.domain.peers import Identity
+from gungye_wiki.domain.publicity import Seen
+from gungye_wiki.domain.repository import not_known_public, repository_in
 from scripts import add_source, peers, record
 from scripts._wiring import load_kb_context
 from tests.test_peers import PeersCase, run

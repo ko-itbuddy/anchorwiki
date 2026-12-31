@@ -19,13 +19,13 @@ for entry in (str(ROOT), str(ROOT / "tests")):
 
 import tests  # noqa: E402, F401 - isolated settings
 from hosted import accept_places  # noqa: E402
-from kagkit.adapters.cache.sqlite_cache import SqliteSourceCache  # noqa: E402
-from kagkit.adapters.store.opened import ask_chunked, pad_in_bucket  # noqa: E402
-from kagkit.adapters.store.rows import Writing  # noqa: E402
-from kagkit.adapters.store.sqlite_store import SqliteStore, validate_store_rows  # noqa: E402
-from kagkit.adapters.store.sync import Change, apply  # noqa: E402
-from kagkit.domain.model import Rows  # noqa: E402
-from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
+from gungye_wiki.adapters.cache.sqlite_cache import SqliteSourceCache  # noqa: E402
+from gungye_wiki.adapters.store.opened import ask_chunked, pad_in_bucket  # noqa: E402
+from gungye_wiki.adapters.store.rows import Writing  # noqa: E402
+from gungye_wiki.adapters.store.sqlite_store import SqliteStore, validate_store_rows  # noqa: E402
+from gungye_wiki.adapters.store.sync import Change, apply  # noqa: E402
+from gungye_wiki.domain.model import Rows  # noqa: E402
+from gungye_wiki.adapters.pack_toml import TomlPackLoader  # noqa: E402
 from scripts import add_source, answer, init, query, update  # noqa: E402
 from tests.old_form import git  # noqa: E402
 

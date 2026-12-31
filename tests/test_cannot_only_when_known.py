@@ -5,14 +5,14 @@ from __future__ import annotations
 import unittest
 from collections.abc import Collection
 
-from kagkit.adapters.route_map.source_tree import skip_reason
-from kagkit.application.can_it_be_uc import Beside, SqlReading, look_beside
-from kagkit.application.db_kb_uc import DdlSetting
-from kagkit.domain.code_files import map_reads
-from kagkit.domain.route_map import Unread
-from kagkit.domain.table_access import EITHER, WRITE
-from kagkit.domain.table_named import runs
-from kagkit.ports.route_map import SourceFiles
+from gungye_wiki.adapters.route_map.source_tree import skip_reason
+from gungye_wiki.application.can_it_be_uc import Beside, SqlReading, look_beside
+from gungye_wiki.application.db_kb_uc import DdlSetting
+from gungye_wiki.domain.code_files import map_reads
+from gungye_wiki.domain.route_map import Unread
+from gungye_wiki.domain.table_access import EITHER, WRITE
+from gungye_wiki.domain.table_named import runs
+from gungye_wiki.ports.route_map import SourceFiles
 from tests.test_table_access import needs_parsers
 
 SCHEMA = "CREATE TABLE orders (id BIGINT NOT NULL, name VARCHAR(40));\nCREATE TABLE score (\n  order_id BIGINT NOT NULL,\n  name VARCHAR(40)\n);\n"
@@ -96,12 +96,12 @@ class Files:
 
 def look(more: dict[str, str]) -> tuple[Beside, set[str]]:
     """What stands beside the table, and the open places of the readers that name no table."""
-    from kagkit.adapters.ddl.by_file import DefinitionReader
-    from kagkit.adapters.table_access.java import JavaTableReader
-    from kagkit.adapters.table_access.php import PhpTableReader
-    from kagkit.adapters.table_access.python import PythonTableReader
-    from kagkit.adapters.table_access.texts_in_code import texts_in
-    from kagkit.adapters.table_access.typescript import TypeScriptTableReader
+    from gungye_wiki.adapters.ddl.by_file import DefinitionReader
+    from gungye_wiki.adapters.table_access.java import JavaTableReader
+    from gungye_wiki.adapters.table_access.php import PhpTableReader
+    from gungye_wiki.adapters.table_access.python import PythonTableReader
+    from gungye_wiki.adapters.table_access.texts_in_code import texts_in
+    from gungye_wiki.adapters.table_access.typescript import TypeScriptTableReader
 
     repos: dict[str, dict[str, str]] = {"shop": {"db/V1.sql": SCHEMA, "app.py": FILL}, "batch": {}}
     for path, text in more.items():

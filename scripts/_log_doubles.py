@@ -14,29 +14,29 @@ from itertools import groupby
 from pathlib import Path
 from typing import Any
 
-from kagkit.adapters.ai_skills import loaded_by_ai_tools
-from kagkit.adapters.lesson_folder import LessonFolder
-from kagkit.adapters.program import as_commands_for
-from kagkit.adapters.vcs.trust import shown, spelled
-from kagkit.application.lesson_doubles_uc import ALL, OF_A_FILE, Beside, hanging, open_doubles
-from kagkit.application.lesson_index_uc import LessonsIndexed
-from kagkit.application.lesson_write_uc import New
-from kagkit.application.log_add_uc import all_lines
-from kagkit.application.log_index_uc import CannotIndex
-from kagkit.application.log_take_out_uc import take_lines_out
-from kagkit.application.removal_uc import delete_rows
-from kagkit.application.sources import own_sources, resolve_source
-from kagkit.domain.lesson_doubles import Doubles, only_in_the_line
-from kagkit.domain.lesson_files import LESSONS, Lesson, WrongLesson, held_by_none_of, read_lessons
-from kagkit.domain.lesson_page import as_it_stands, many, not_loaded_line, open_doubles_line
-from kagkit.domain.log_lines import LESSON, Line, read_day
-from kagkit.domain.model import Rows
-from kagkit.domain.personal_data import find_personal
-from kagkit.domain.refuted import refuted_rows
-from kagkit.domain.removal import DELETED
-from kagkit.domain.shell_words import in_powershell, quoted
-from kagkit.domain.source_state import is_read
-from kagkit.domain.writer_rules import attrs_of
+from gungye_wiki.adapters.ai_skills import loaded_by_ai_tools
+from gungye_wiki.adapters.lesson_folder import LessonFolder
+from gungye_wiki.adapters.program import as_commands_for
+from gungye_wiki.adapters.vcs.trust import shown, spelled
+from gungye_wiki.application.lesson_doubles_uc import ALL, OF_A_FILE, Beside, hanging, open_doubles
+from gungye_wiki.application.lesson_index_uc import LessonsIndexed
+from gungye_wiki.application.lesson_write_uc import New
+from gungye_wiki.application.log_add_uc import all_lines
+from gungye_wiki.application.log_index_uc import CannotIndex
+from gungye_wiki.application.log_take_out_uc import take_lines_out
+from gungye_wiki.application.removal_uc import delete_rows
+from gungye_wiki.application.sources import own_sources, resolve_source
+from gungye_wiki.domain.lesson_doubles import Doubles, only_in_the_line
+from gungye_wiki.domain.lesson_files import LESSONS, Lesson, WrongLesson, held_by_none_of, read_lessons
+from gungye_wiki.domain.lesson_page import as_it_stands, many, not_loaded_line, open_doubles_line
+from gungye_wiki.domain.log_lines import LESSON, Line, read_day
+from gungye_wiki.domain.model import Rows
+from gungye_wiki.domain.personal_data import find_personal
+from gungye_wiki.domain.refuted import refuted_rows
+from gungye_wiki.domain.removal import DELETED
+from gungye_wiki.domain.shell_words import in_powershell, quoted
+from gungye_wiki.domain.source_state import is_read
+from gungye_wiki.domain.writer_rules import attrs_of
 from scripts._log_learn import THE_WORK, Places, moved
 from scripts._log_lessons import from_home
 from scripts._log_shared import ROOT, command, settings_of, sources_of_lessons

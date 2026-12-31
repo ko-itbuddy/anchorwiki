@@ -17,8 +17,8 @@ for entry in (str(ROOT), str(ROOT / "tests")):
         sys.path.insert(0, entry)
 
 import tests  # noqa: E402, F401 - settings of its own
-from kagkit.domain.names import exact_names, words_with  # noqa: E402
-from kagkit.domain.passages import in_different_places, more_in_file, spread, two_sides  # noqa: E402
+from gungye_wiki.domain.names import exact_names, words_with  # noqa: E402
+from gungye_wiki.domain.passages import in_different_places, more_in_file, spread, two_sides  # noqa: E402
 from scripts import add_source, answer, build, fetch, ingest, init, query, record  # noqa: E402
 from test_peers import run  # noqa: E402
 
@@ -124,7 +124,7 @@ class SearchTest(unittest.TestCase):
     def setUpClass(cls) -> None:
         super().setUpClass()
         top = Path(cls.enterClassContext(tempfile.TemporaryDirectory())).resolve()
-        cls.enterClassContext(mock.patch.dict(os.environ, KAG_CONFIG_DIR=str(top / "c"), KAG_CACHE_DIR=str(top / "k")))
+        cls.enterClassContext(mock.patch.dict(os.environ, GUNGYE_WIKI_CONFIG_DIR=str(top / "c"), GUNGYE_WIKI_CACHE_DIR=str(top / "k")))
         docs, pick = top / "docs", random.Random(11)
         docs.mkdir()
         topics = {"en": ("tariff", "rebate", "procedure"), "ko": ("요금", "환급", "절차")}
@@ -255,7 +255,7 @@ class OrdinaryWordsTest(unittest.TestCase):
     def setUpClass(cls) -> None:
         super().setUpClass()
         top = Path(cls.enterClassContext(tempfile.TemporaryDirectory())).resolve()
-        cls.enterClassContext(mock.patch.dict(os.environ, KAG_CONFIG_DIR=str(top / "c"), KAG_CACHE_DIR=str(top / "k")))
+        cls.enterClassContext(mock.patch.dict(os.environ, GUNGYE_WIKI_CONFIG_DIR=str(top / "c"), GUNGYE_WIKI_CACHE_DIR=str(top / "k")))
         cls.kbs = {}
         for name, docs in (("all", cls.DOCS), ("apart", {"apart.md": cls.DOCS["apart.md"]})):
             (top / name).mkdir()

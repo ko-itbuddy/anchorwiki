@@ -4,9 +4,9 @@ import unittest
 from unittest import mock
 
 import tests  # noqa: F401 - settings of its own
-from kagkit.domain.chunking import Defined  # noqa: E402
-from kagkit.adapters.codec import sqldump
-from kagkit.application import view_uc
+from gungye_wiki.domain.chunking import Defined  # noqa: E402
+from gungye_wiki.adapters.codec import sqldump
+from gungye_wiki.application import view_uc
 
 
 class RepeatedWork(unittest.TestCase):

@@ -17,14 +17,14 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402, F401 - settings of its own
-from kagkit.adapters.clock import FixedClock  # noqa: E402
-from kagkit.adapters.fs import LocalFS  # noqa: E402
-from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
-from kagkit.application.gateway import init_kb  # noqa: E402
-from kagkit.domain.chunking import chunk_markdown_sections  # noqa: E402
-from kagkit.domain.filters import TIMES, Condition, Where  # noqa: E402
-from kagkit.domain.model import canonical_json  # noqa: E402
-from kagkit.domain.passage_time import keys_of, passage_lines, times_of_passage  # noqa: E402
+from gungye_wiki.adapters.clock import FixedClock  # noqa: E402
+from gungye_wiki.adapters.fs import LocalFS  # noqa: E402
+from gungye_wiki.adapters.pack_toml import TomlPackLoader  # noqa: E402
+from gungye_wiki.application.gateway import init_kb  # noqa: E402
+from gungye_wiki.domain.chunking import chunk_markdown_sections  # noqa: E402
+from gungye_wiki.domain.filters import TIMES, Condition, Where  # noqa: E402
+from gungye_wiki.domain.model import canonical_json  # noqa: E402
+from gungye_wiki.domain.passage_time import keys_of, passage_lines, times_of_passage  # noqa: E402
 from tests.living_codec import WikiCodec, read_rows, said_by_files, write_rows  # noqa: E402
 
 START = datetime(2026, 12, 2, 3, 4, 5, tzinfo=timezone.utc)
@@ -183,7 +183,7 @@ class TestOlderFormat(_Stored):
 
     def test_a_write_does_not_come_to_the_lines_of_passages(self) -> None:
         """So no byte of these files is another one because of them."""
-        with mock.patch("kagkit.domain.row_time.passage_lines", side_effect=AssertionError("asked for in sqldump-4")):
+        with mock.patch("gungye_wiki.domain.row_time.passage_lines", side_effect=AssertionError("asked for in sqldump-4")):
             self.put(a="# A\n\none\n")
         self.assertEqual(self.lines(), {})
 

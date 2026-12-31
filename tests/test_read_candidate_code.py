@@ -11,8 +11,8 @@ from pathlib import Path
 from unittest import mock
 
 import tests  # noqa: F401 - settings of its own
-from kagkit.domain.code_to_read import candidates, cap_utf8, shorter
-from kagkit.domain.redaction import MASK
+from gungye_wiki.domain.code_to_read import candidates, cap_utf8, shorter
+from gungye_wiki.domain.redaction import MASK
 from scripts import add_source, build, extract, fetch, ingest, init, pick, record
 from tests.test_peers import run
 
@@ -76,7 +76,7 @@ class TestPick(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         cls.addClassCleanup(tmp.cleanup)
         cls.tmp = Path(tmp.name).resolve()
-        cls.enterClassContext(mock.patch.dict(os.environ, {"KAG_CACHE_DIR": str(cls.tmp / "cache")}))
+        cls.enterClassContext(mock.patch.dict(os.environ, {"GUNGYE_WIKI_CACHE_DIR": str(cls.tmp / "cache")}))
         cls.kb, code = cls.tmp / "kb", cls.tmp / "code"
         code.mkdir()
         (code / "lamp.py").write_text(LAMP, encoding="utf-8")
