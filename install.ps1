@@ -183,9 +183,18 @@ function Install-GungyeWiki {
         }
 
         $command = Join-Path $env:USERPROFILE ".local\bin\gye.cmd"
+        $legacy = Join-Path $env:USERPROFILE ".local\bin\anc.cmd"
         $before = Join-Path $work "gye.before"
-        if (Test-Path -LiteralPath $command) {
-            Copy-Item -LiteralPath $command -Destination $before
+        $legacyBefore = Join-Path $work "anc.before"
+        $commandItem = Get-Item -LiteralPath $command -Force -ErrorAction SilentlyContinue
+        if ($commandItem -and -not $commandItem.PSIsContainer -and -not ($commandItem.Attributes -band [System.IO.FileAttributes]::ReparsePoint)) {
+            Copy-Item -LiteralPath $command -Destination $before -Force
+        }
+        if (Test-Path -LiteralPath $legacy -PathType Leaf) {
+            $item = Get-Item -LiteralPath $legacy -Force
+            if (-not ($item.Attributes -band [System.IO.FileAttributes]::ReparsePoint)) {
+                Copy-Item -LiteralPath $legacy -Destination $legacyBefore -Force
+            }
         }
 
         $targetCmd = Join-Path $target "scripts\gye.cmd"
@@ -193,24 +202,30 @@ function Install-GungyeWiki {
         if ($setupRun.Output) {
             @($setupRun.Output) | ForEach-Object { Write-Output $_ }
         }
+        $failure = $null
         if ($setupRun.ExitCode -ne 0) {
-            if ($newInstall) {
-                Remove-Item -LiteralPath $target -Recurse -Force -ErrorAction SilentlyContinue
+            $failure = "the command gye could not be set up for version $ver."
+        } else {
+            # --version needs no environment. --help does: it prepares it, and says here why that cannot be done.
+            $versionRun = Invoke-Native { & $command --version }
+            $says = $versionRun.Output | Out-String
+            if ($versionRun.ExitCode -ne 0 -or -not $says.StartsWith("Gungye Wiki $ver ") -or (Invoke-Native { & $command --help }).ExitCode -ne 0) {
+                $failure = "the command gye could not be set to $ver; it is as it was before."
             }
-            Stop-Install "the command gye could not be set up for version $ver."
         }
-        # --version needs no environment. --help does: it prepares it, and says here why that cannot be done.
-        $says = (Invoke-Native { & $command --version }).Output | Out-String
-        if (-not $says.StartsWith("Gungye Wiki $ver ") -or (Invoke-Native { & $command --help }).ExitCode -ne 0) {
+        if ($failure) {
             if (Test-Path -LiteralPath $before) {
                 Copy-Item -LiteralPath $before -Destination $command -Force
-            } else {
+            } elseif (-not $commandItem) {
                 Remove-Item -LiteralPath $command -Force -ErrorAction SilentlyContinue
+            }
+            if ((Test-Path -LiteralPath $legacyBefore) -and -not (Test-Path -LiteralPath $legacy)) {
+                Copy-Item -LiteralPath $legacyBefore -Destination $legacy
             }
             if ($newInstall) {
                 Remove-Item -LiteralPath $target -Recurse -Force -ErrorAction SilentlyContinue
             }
-            Stop-Install "the command gye could not be set to $ver; it is as it was before."
+            Stop-Install $failure
         }
         if (-not $env:GUNGYE_WIKI_SKIP_PLUGINS) { $null = Invoke-Native { & $command self plugins --yes } }
         Write-Output "Gungye Wiki $ver is installed.`n  the program: $target`n  updates:     gye self update`n  plugins:     gye self plugins`n  uninstall:   gye self uninstall"

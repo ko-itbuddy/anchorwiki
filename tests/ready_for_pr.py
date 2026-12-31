@@ -491,10 +491,25 @@ def tests_between(base: str, commit: str, tests: Path) -> tuple[list[str], list[
     return tests_for(changed, tests, names("--diff-filter=A"), others)
 
 
+def _repo_urls() -> tuple[str, ...]:
+    primary = f"{REPO_URL}.git"
+    owner_prefix = primary.rsplit("/", 1)[0] + "/"
+    origin = git("remote", "get-url", "origin", may_fail=True).strip()
+    if origin.startswith(owner_prefix):
+        fallback = origin if origin.endswith(".git") else f"{origin}.git"
+        if fallback != primary:
+            return (primary, fallback)
+    return (primary,)
+
+
 def open_releases() -> list[str]:
     """The release branches of the repository itself; none when it cannot be asked."""
-    said = git("ls-remote", "--heads", f"{REPO_URL}.git", "refs/heads/release/*", may_fail=True)
-    return [name for line in said.splitlines() if re.fullmatch(RELEASE, name := line.split("refs/heads/")[-1])]
+    for url in _repo_urls():
+        said = git("ls-remote", "--heads", url, "refs/heads/release/*", may_fail=True)
+        names = [name for line in said.splitlines() if re.fullmatch(RELEASE, name := line.split("refs/heads/")[-1])]
+        if names:
+            return names
+    return []
 
 
 def where_it_goes(asked: str | None, branch: str) -> tuple[str, str]:
@@ -517,14 +532,17 @@ def where_it_goes(asked: str | None, branch: str) -> tuple[str, str]:
 
 def newest(base: str) -> str:
     """The id of the newest commit of this branch of the repository itself, whatever the remotes of this clone are called."""
-    try:
-        git("fetch", "--quiet", "--no-tags", f"{REPO_URL}.git", f"refs/heads/{base}")
-    except CannotLook as why:
-        now = open_releases()
-        if now and base not in now:
-            raise CannotLook(f"{base} is not on GitHub; that version may be out already. Look at the milestone of your issue, merge the branch that it names and run it again with --base. Open now: {', '.join(now)}") from None
-        raise CannotLook(f"the newest {base} could not be fetched ({why}). Without the network: --base-commit REF, such as upstream/{base}") from None
-    return git("rev-parse", "--verify", "FETCH_HEAD^{commit}").strip()
+    failures = []
+    for url in _repo_urls():
+        try:
+            git("fetch", "--quiet", "--no-tags", url, f"refs/heads/{base}")
+            return git("rev-parse", "--verify", "FETCH_HEAD^{commit}").strip()
+        except CannotLook as why:
+            failures.append(str(why))
+    now = open_releases()
+    if now and base not in now:
+        raise CannotLook(f"{base} is not on GitHub; that version may be out already. Look at the milestone of your issue, merge the branch that it names and run it again with --base. Open now: {', '.join(now)}")
+    raise CannotLook(f"the newest {base} could not be fetched ({'; '.join(failures)}). Without the network: --base-commit REF, such as upstream/{base}")
 
 
 def main(argv: list[str] | None = None) -> int:

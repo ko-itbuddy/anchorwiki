@@ -27,6 +27,23 @@ _INSTALL_PS1 = ROOT / "install.ps1"
 
 
 class InstallPs1ContractTest(unittest.TestCase):
+    def test_activation_failure_restores_the_commands(self) -> None:
+        text = _INSTALL_PS1.read_text(encoding="utf-8")
+        backup, activation = text.split("$setupRun = Invoke-Native { & $targetCmd setup }", 1)
+        self.assertIn(r'$legacy = Join-Path $env:USERPROFILE ".local\bin\anc.cmd"', backup)
+        self.assertIn('$legacyBefore = Join-Path $work "anc.before"', backup)
+        self.assertIn("Test-Path -LiteralPath $legacy -PathType Leaf", backup)
+        self.assertIn("$item = Get-Item -LiteralPath $legacy", backup)
+        self.assertRegex(backup, r"if \(-not \(\$item\.Attributes -band \[System\.IO\.FileAttributes\]::ReparsePoint\)\) \{\s+Copy-Item -LiteralPath \$legacy -Destination \$legacyBefore")
+        checks, rollback = activation.split("if ($failure) {", 1)
+        self.assertRegex(checks, r"if \(\$setupRun\.ExitCode -ne 0\) \{\s+\$failure =")
+        self.assertIn("$versionRun.ExitCode -ne 0", checks)
+        self.assertRegex(checks, r"\(Invoke-Native \{ & \$command --help \}\)\.ExitCode -ne 0\) \{\s+\$failure =")
+        rollback = rollback.split("Stop-Install $failure", 1)[0]
+        self.assertIn("Copy-Item -LiteralPath $before -Destination $command -Force", rollback)
+        self.assertIn("Remove-Item -LiteralPath $command -Force", rollback)
+        self.assertRegex(rollback, r"if \(\(Test-Path -LiteralPath \$legacyBefore\) -and -not \(Test-Path -LiteralPath \$legacy\)\) \{\s+Copy-Item -LiteralPath \$legacyBefore -Destination \$legacy")
+
     def test_install_ps1_avoids_known_powershell_bugs(self) -> None:
         text = _INSTALL_PS1.read_text(encoding="utf-8")
         # PowerShell parses `$ver:` inside double quotes as a drive-qualified variable reference.

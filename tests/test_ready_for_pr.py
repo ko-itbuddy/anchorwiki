@@ -332,6 +332,53 @@ class ReadyTest(unittest.TestCase):
         self.assertIn("ok      no new comment names an issue or a version", self.said(0, "--no-tests"))
 
 
+class RepositoryFallbackTest(unittest.TestCase):
+    primary = "https://example.org/owner/new.git"
+    previous = "https://example.org/owner/previous"
+    fetch = ("fetch", "--quiet", "--no-tags")
+    heads = ("ls-remote", "--heads")
+
+    def check_origin(self, origin: str, urls: tuple[str, ...], available: str | None) -> None:
+        def git(*args: str, may_fail: bool = False) -> str:
+            match args:
+                case ("remote", "get-url", "origin"):
+                    return origin + "\n"
+                case ("fetch", "--quiet", "--no-tags", url, _):
+                    if url != available:
+                        raise ready_for_pr.CannotLook("repository unavailable")
+                    return ""
+                case ("ls-remote", "--heads", url, _):
+                    return f"abc\trefs/heads/{BASE}\n" if url == available else ""
+                case ("rev-parse", "--verify", "FETCH_HEAD^{commit}"):
+                    return "abc\n"
+                case _:
+                    self.fail(f"unexpected git call: {args}, may_fail={may_fail}")
+
+        with mock.patch.object(ready_for_pr, "REPO_URL", self.primary.removesuffix(".git")), mock.patch.object(ready_for_pr, "git", side_effect=git) as called:
+            if available is None:
+                with self.assertRaisesRegex(ready_for_pr.CannotLook, "repository unavailable"):
+                    ready_for_pr.newest(BASE)
+            else:
+                self.assertEqual(ready_for_pr.newest(BASE), "abc")
+            self.assertEqual([call.args[3] for call in called.call_args_list if call.args[:3] == self.fetch], list(urls))
+            called.reset_mock()
+
+            self.assertEqual(ready_for_pr.open_releases(), [BASE] if available else [])
+            self.assertEqual([call.args[2] for call in called.call_args_list if call.args[:2] == self.heads], list(urls))
+
+    def test_same_owner_origin_is_tried_with_one_git_suffix(self) -> None:
+        fallback = f"{self.previous}.git"
+        for origin in (self.previous, fallback):
+            with self.subTest(origin=origin):
+                self.check_origin(origin, (self.primary, fallback), fallback)
+
+    def test_a_different_owner_is_never_tried(self) -> None:
+        self.check_origin("https://example.org/owner-other/new.git", (self.primary,), None)
+
+    def test_the_primary_is_only_tried_once_if_it_matches_origin(self) -> None:
+        self.check_origin(self.primary, (self.primary,), None)
+
+
 class HistoryTest(unittest.TestCase):
     def test_what_is_history(self) -> None:
         for text in ("# repaired in #81", "# #81의 오류", "# issue 81", "# 이슈 81", "# see PR 12", "# see GH-45", "# https://example.org/a/issues/7", "# https://example.org/a/pull/7", "# since 0.3.0", "# v1.2.3.", "x = 1  # 0.3.0에서 바꿈"):

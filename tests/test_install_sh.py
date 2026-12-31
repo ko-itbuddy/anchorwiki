@@ -25,6 +25,7 @@ import fcntl
 import pty
 
 from gungye_wiki.adapters import installation
+from gungye_wiki.adapters.program import LEGACY_SHIM_MARK
 
 ROOT = Path(__file__).resolve().parents[1]
 PREPARING = "Gungye Wiki: preparing its environment, this once. On a slow network this takes a few minutes.\n"
@@ -70,7 +71,10 @@ class _Releases:
         assert REAL in text
         return text.replace(REAL, f"releases={self.url}\nprotocol='=http'")
 
-    def publish(self, version: str, *, calls_itself: str = "", broken: bool = False, extra: tarfile.TarInfo | None = None) -> None:
+    def publish(
+        self, version: str, *, calls_itself: str = "", broken: bool = False,
+        extra: tarfile.TarInfo | None = None, fail_command: str = "",
+    ) -> None:
         name = f"gungye-wiki-{version}"
         packed = io.BytesIO()
         with tempfile.TemporaryDirectory() as folder, tarfile.open(fileobj=packed, mode="w:gz", compresslevel=1) as archive:
@@ -84,6 +88,15 @@ class _Releases:
             (tree / "gungye_wiki" / "__init__.py").write_text(f'__version__ = "{calls_itself or version}"\n', encoding="utf-8")
             if broken:
                 (tree / "scripts" / "gye.py").write_text("raise SystemExit(3)\n", encoding="utf-8")
+            if fail_command:
+                script = tree / "scripts" / "gye.py"
+                source = script.read_text(encoding="utf-8")
+                entry = "raise SystemExit(_start(sys.argv[1:]))"
+                assert entry in source
+                script.write_text(source.replace(entry, (
+                    "code = _start(sys.argv[1:])\n"
+                    f"    raise SystemExit(code or (72 if sys.argv[1:] == [{fail_command!r}] else 0))"
+                )), encoding="utf-8")
             archive.add(tree, name)
             if extra:
                 archive.addfile(extra)
@@ -142,6 +155,50 @@ class _Case(unittest.TestCase):
 
 
 class TestInstall(_Case):
+    def write_legacy(self, marker: str) -> tuple[Path, bytes]:
+        self.gye.parent.mkdir(parents=True, exist_ok=True)
+        legacy = self.gye.with_name("anc")
+        content = f"#!/bin/sh\n# {marker}\nexit 0\n".encode()
+        legacy.write_bytes(content)
+        legacy.chmod(0o755)
+        return legacy, content
+
+    def test_legacy_shim_is_restored_when_setup_or_help_fails(self) -> None:
+        for command in ("--help", "setup"):
+            with self.subTest(command=command):
+                legacy, original = self.write_legacy(LEGACY_SHIM_MARK)
+                self.assertEqual(subprocess.run([legacy], env=self.env, check=False).returncode, 0)
+                self.assertFalse(self.gye.exists())
+                self.releases.publish("1.0.0", fail_command=command)
+
+                done = self.pipe()
+                self.assertEqual(done.returncode, 1, done.stdout)
+                self.assertIn("removed legacy anc shim", done.stdout)
+                self.assertFalse(self.gye.exists())
+                self.assertTrue(legacy.is_file())
+                self.assertEqual(legacy.read_bytes(), original)
+                self.assertEqual(legacy.stat().st_mode & 0o7777, 0o755)
+                self.assertEqual(subprocess.run([legacy], env=self.env, check=False).returncode, 0)
+
+    def test_failed_setup_leaves_a_foreign_anc_in_place(self) -> None:
+        legacy, original = self.write_legacy("foreign command")
+        before = legacy.stat()
+        self.releases.publish("1.0.0", fail_command="setup")
+        self.assertEqual(self.pipe().returncode, 1)
+        self.assertEqual(legacy.read_bytes(), original)
+        self.assertEqual(legacy.stat().st_ctime_ns, before.st_ctime_ns)
+
+    def test_install_removes_the_legacy_shim_and_keeps_a_foreign_anc(self) -> None:
+        legacy, _ = self.write_legacy(LEGACY_SHIM_MARK)
+        self.install()
+        self.assertFalse(legacy.exists())
+
+        legacy, original = self.write_legacy("foreign command")
+        before = legacy.stat()
+        self.install("1.0.1")
+        self.assertEqual(legacy.read_bytes(), original)
+        self.assertEqual(legacy.stat().st_ctime_ns, before.st_ctime_ns)
+
     def test_one_line_installs_the_latest_release_and_one_command_takes_it_out(self) -> None:
         self.releases.publish("1.0.0")
         done = self.pipe()

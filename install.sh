@@ -81,12 +81,24 @@ unpack() {
 # Puts `gye` into ~/.local/bin. When it does not start from there, what was there before is put back.
 switch() {
   command=$HOME/.local/bin/gye
-  [ ! -f "$command" ] || cp -p "$command" "$work/before" || stop "$command could not be read."
+  legacy=$HOME/.local/bin/anc
+  command_absent=
+  if [ -f "$command" ] && [ ! -L "$command" ]; then
+    cp -p "$command" "$work/before" || stop "$command could not be read."
+  elif [ ! -e "$command" ] && [ ! -L "$command" ]; then
+    command_absent=1
+  fi
+  if [ -f "$legacy" ] && [ ! -L "$legacy" ]; then
+    cp -p "$legacy" "$work/legacy.before" || stop "$legacy could not be read."
+  fi
   if sh "$target/scripts/gye" setup </dev/null; then
     says=$("$command" --version </dev/null) || says=
     # --version needs no environment. --help does: it prepares it, and says here why that cannot be done.
     case $says in ("Gungye Wiki $version "*) "$command" --help </dev/null >/dev/null && return ;; esac
-    if [ -f "$work/before" ]; then cp -p "$work/before" "$command"; else rm -f "$command"; fi
+  fi
+  if [ -f "$work/before" ]; then cp -p "$work/before" "$command"; elif [ -n "$command_absent" ]; then rm -f "$command"; fi
+  if [ -f "$work/legacy.before" ] && [ ! -e "$legacy" ] && [ ! -L "$legacy" ]; then
+    cp -p "$work/legacy.before" "$legacy"
   fi
   [ -z "$new" ] || rm -rf "$target"
   stop "the command gye could not be set to $version; it is as it was before."
