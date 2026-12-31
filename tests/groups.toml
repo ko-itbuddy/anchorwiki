@@ -26,6 +26,7 @@ files = [
     "test_self_plugins",
     "test_self_uninstall",
     "test_own_settings",
+    "test_packaging",
     "test_packaging_manifests",
     "test_plugin_alone",
     "test_plugins_gemini_security",
