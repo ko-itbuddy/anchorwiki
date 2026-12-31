@@ -444,14 +444,16 @@ def _version(text: str) -> str:
 
 
 def _version_in_token(token: str) -> str:
-    candidate = token
-    while True:
-        if version := _version(candidate):
-            return version
-        head, dash, tail = candidate.partition("-")
-        if not dash or not head.isascii() or "." in head or "+" in head or not any(char.isalpha() for char in head):
+    pos = 0
+    while pos <= len(token):
+        dash = token.find("-", pos)
+        seg = token[pos:] if dash < 0 else token[pos:dash]
+        if "." in seg:
+            return _version(token[pos:])
+        if dash < 0 or not seg.isascii() or "+" in seg or not any(char.isalpha() for char in seg):
             return ""
-        candidate = tail
+        pos = dash + 1
+    return ""
 
 
 def _version_in(text: str) -> str:

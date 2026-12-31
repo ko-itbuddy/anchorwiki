@@ -65,6 +65,14 @@ class JudgmentTest(unittest.TestCase):
         self.assertEqual(doctor._version_in("my-tool-v1.2.3-rc.1+build"), "1.2.3-rc.1+build")
         self.assertEqual(doctor._version_in("1.2.3+a-2.3.4"), "1.2.3+a-2.3.4")
 
+    def test_companion_version_checks_long_token_at_most_once(self) -> None:
+        prefix = "a-" * 20_000
+        with mock.patch.object(doctor, "_version", wraps=doctor._version) as version:
+            self.assertEqual(doctor._version_in(prefix), "")
+            self.assertEqual(version.call_count, 0)
+            self.assertEqual(doctor._version_in(prefix + "v1.2.3-rc.1+build"), "1.2.3-rc.1+build")
+            version.assert_called_once_with("v1.2.3-rc.1+build")
+
     def test_companion_version_rejects_invalid_suffixes(self) -> None:
         for version in (
             "1.2.3+", "1.2.3-", "1.2.3+a+b", "1.2.3-rc..1", "1.2.3+a.", "1.2.3-rc_1", "1.2.3+é",
