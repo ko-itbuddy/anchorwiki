@@ -25,7 +25,7 @@ import fcntl
 import pty
 
 from gungye_wiki.adapters import installation
-from gungye_wiki.adapters.program import LEGACY_SHIM_MARK
+from gungye_wiki.adapters.program import LEGACY_SHIM_MARK, SHIM_MARK
 
 ROOT = Path(__file__).resolve().parents[1]
 PREPARING = "Gungye Wiki: preparing its environment, this once. On a slow network this takes a few minutes.\n"
@@ -162,6 +162,63 @@ class TestInstall(_Case):
         legacy.write_bytes(content)
         legacy.chmod(0o755)
         return legacy, content
+
+    def write_execute_only_command(self, path: Path) -> bytes:
+        source = Path("/bin/true")
+        if not source.is_file():
+            source = Path("/usr/bin/true")
+        original = source.read_bytes()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(source, path)
+        path.chmod(0o111)
+        return original
+
+    def assert_execute_only_command(self, path: Path, original: bytes) -> None:
+        self.assertEqual(path.stat().st_mode & 0o7777, 0o111)
+        self.assertEqual(subprocess.run([path], env=self.env, check=False).returncode, 0)
+        path.chmod(0o511)
+        self.assertEqual(path.read_bytes(), original)
+
+    @unittest.skipIf(os.geteuid() == 0, "root can read execute-only files")
+    def test_install_keeps_an_execute_only_foreign_anc(self) -> None:
+        legacy = self.gye.with_name("anc")
+        original = self.write_execute_only_command(legacy)
+        self.assertFalse(self.gye.exists())
+
+        self.install()
+
+        version = self.run_anc("--version")
+        self.assertEqual(version.returncode, 0, version.stderr)
+        self.assertTrue(version.stdout.startswith("Gungye Wiki 1.0.0 "))
+        self.assert_execute_only_command(legacy, original)
+
+    @unittest.skipIf(os.geteuid() == 0, "root can read execute-only files")
+    def test_setup_refuses_an_execute_only_foreign_gye(self) -> None:
+        original = self.write_execute_only_command(self.gye)
+        self.releases.publish("1.0.0")
+
+        done = self.pipe()
+
+        self.assertEqual(done.returncode, 1, done.stdout)
+        self.assertIn("was not written by this command; left alone", done.stderr)
+        self.assert_execute_only_command(self.gye, original)
+
+    def test_failed_help_restores_read_only_managed_shims(self) -> None:
+        legacy, legacy_original = self.write_legacy(LEGACY_SHIM_MARK)
+        original = f"#!/bin/sh\n# {SHIM_MARK}\nexit 0\n".encode()
+        self.gye.write_bytes(original)
+        for path in (self.gye, legacy):
+            path.chmod(0o555)
+        self.releases.publish("1.0.0", fail_command="--help")
+
+        done = self.pipe()
+
+        self.assertEqual(done.returncode, 1, done.stdout)
+        self.assertIn("removed legacy anc shim", done.stdout)
+        self.assertIn("the command gye could not be set to 1.0.0", done.stderr)
+        for path, content in ((self.gye, original), (legacy, legacy_original)):
+            self.assertEqual(path.read_bytes(), content)
+            self.assertEqual(path.stat().st_mode & 0o7777, 0o555)
 
     def test_legacy_shim_is_restored_when_setup_or_help_fails(self) -> None:
         for command in ("--help", "setup"):

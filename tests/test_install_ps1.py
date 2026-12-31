@@ -27,22 +27,37 @@ _INSTALL_PS1 = ROOT / "install.ps1"
 
 
 class InstallPs1ContractTest(unittest.TestCase):
+    def test_shim_marker_checks_only_a_readable_regular_file(self) -> None:
+        text = _INSTALL_PS1.read_text(encoding="utf-8")
+        signature = "function Test-ShimMark([string]$Path, [string]$Mark) {"
+        self.assertIn(signature, text)
+        marker_check = text.split(signature, 1)[1].split("\n}", 1)[0]
+        self.assertRegex(marker_check, r"try \{\s+\$item = Get-Item -LiteralPath \$Path -Force -ErrorAction Stop")
+        self.assertIn("$item.PSIsContainer -or ($item.Attributes -band [System.IO.FileAttributes]::ReparsePoint)", marker_check)
+        self.assertIn("[System.IO.File]::Open($Path, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::ReadWrite)", marker_check)
+        self.assertIn("New-Object byte[] 900", marker_check)
+        self.assertIn("[System.Text.Encoding]::UTF8.GetString(", marker_check)
+        self.assertIn("if ($head.Length -gt 300) { $head = $head.Substring(0, 300) }", marker_check)
+        self.assertIn("return $head.Contains($Mark)", marker_check)
+        self.assertRegex(marker_check, r"finally \{\s+\$stream\.Dispose\(\)")
+        self.assertRegex(marker_check, r"catch \{\s+return \$false")
+
     def test_activation_failure_restores_the_commands(self) -> None:
         text = _INSTALL_PS1.read_text(encoding="utf-8")
         backup, activation = text.split("$setupRun = Invoke-Native { & $targetCmd setup }", 1)
         self.assertIn(r'$legacy = Join-Path $env:USERPROFILE ".local\bin\anc.cmd"', backup)
         self.assertIn('$legacyBefore = Join-Path $work "anc.before"', backup)
-        self.assertIn("Test-Path -LiteralPath $legacy -PathType Leaf", backup)
-        self.assertIn("$item = Get-Item -LiteralPath $legacy", backup)
-        self.assertRegex(backup, r"if \(-not \(\$item\.Attributes -band \[System\.IO\.FileAttributes\]::ReparsePoint\)\) \{\s+Copy-Item -LiteralPath \$legacy -Destination \$legacyBefore")
+        self.assertIn("$hadCommand = ($null -ne (Get-Item -LiteralPath $command -Force -ErrorAction SilentlyContinue))", backup)
+        self.assertRegex(backup, r'if \(Test-ShimMark \$command "gungye-wiki shim, written by scripts/gye\.py setup"\) \{\s+Copy-Item -LiteralPath \$command -Destination \$before -Force')
+        self.assertRegex(backup, r'if \(Test-ShimMark \$legacy "anchorwiki shim, written by scripts/anc\.py setup"\) \{\s+Copy-Item -LiteralPath \$legacy -Destination \$legacyBefore -Force')
         checks, rollback = activation.split("if ($failure) {", 1)
         self.assertRegex(checks, r"if \(\$setupRun\.ExitCode -ne 0\) \{\s+\$failure =")
         self.assertIn("$versionRun.ExitCode -ne 0", checks)
         self.assertRegex(checks, r"\(Invoke-Native \{ & \$command --help \}\)\.ExitCode -ne 0\) \{\s+\$failure =")
         rollback = rollback.split("Stop-Install $failure", 1)[0]
-        self.assertIn("Copy-Item -LiteralPath $before -Destination $command -Force", rollback)
-        self.assertIn("Remove-Item -LiteralPath $command -Force", rollback)
-        self.assertRegex(rollback, r"if \(\(Test-Path -LiteralPath \$legacyBefore\) -and -not \(Test-Path -LiteralPath \$legacy\)\) \{\s+Copy-Item -LiteralPath \$legacyBefore -Destination \$legacy")
+        self.assertRegex(rollback, r"if \(Test-Path -LiteralPath \$before\) \{\s+Remove-Item -LiteralPath \$command -Force -ErrorAction SilentlyContinue\s+Copy-Item -LiteralPath \$before -Destination \$command -Force")
+        self.assertRegex(rollback, r"elseif \(-not \$hadCommand\) \{\s+Remove-Item -LiteralPath \$command -Force -ErrorAction SilentlyContinue")
+        self.assertRegex(rollback, r"if \(\(Test-Path -LiteralPath \$legacyBefore\) -and -not \(Test-Path -LiteralPath \$legacy\)\) \{\s+Copy-Item -LiteralPath \$legacyBefore -Destination \$legacy -Force")
 
     def test_install_ps1_avoids_known_powershell_bugs(self) -> None:
         text = _INSTALL_PS1.read_text(encoding="utf-8")

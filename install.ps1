@@ -48,6 +48,32 @@ function Test-VersionString([string]$Value) {
     return $Value -match '^\d+\.\d+\.\d+$'
 }
 
+function Test-ShimMark([string]$Path, [string]$Mark) {
+    try {
+        $item = Get-Item -LiteralPath $Path -Force -ErrorAction Stop
+        if ($item.PSIsContainer -or ($item.Attributes -band [System.IO.FileAttributes]::ReparsePoint)) {
+            return $false
+        }
+        $stream = [System.IO.File]::Open($Path, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::ReadWrite)
+        try {
+            $buffer = New-Object byte[] 900
+            $length = 0
+            while ($length -lt $buffer.Length) {
+                $read = $stream.Read($buffer, $length, $buffer.Length - $length)
+                if ($read -eq 0) { break }
+                $length += $read
+            }
+            $head = [System.Text.Encoding]::UTF8.GetString($buffer, 0, $length)
+            if ($head.Length -gt 300) { $head = $head.Substring(0, 300) }
+            return $head.Contains($Mark)
+        } finally {
+            $stream.Dispose()
+        }
+    } catch {
+        return $false
+    }
+}
+
 function Get-LatestVersion {
     $req = [System.Net.HttpWebRequest]::Create("$Releases/latest")
     $req.AllowAutoRedirect = $true
@@ -186,15 +212,12 @@ function Install-GungyeWiki {
         $legacy = Join-Path $env:USERPROFILE ".local\bin\anc.cmd"
         $before = Join-Path $work "gye.before"
         $legacyBefore = Join-Path $work "anc.before"
-        $commandItem = Get-Item -LiteralPath $command -Force -ErrorAction SilentlyContinue
-        if ($commandItem -and -not $commandItem.PSIsContainer -and -not ($commandItem.Attributes -band [System.IO.FileAttributes]::ReparsePoint)) {
+        $hadCommand = ($null -ne (Get-Item -LiteralPath $command -Force -ErrorAction SilentlyContinue))
+        if (Test-ShimMark $command "gungye-wiki shim, written by scripts/gye.py setup") {
             Copy-Item -LiteralPath $command -Destination $before -Force
         }
-        if (Test-Path -LiteralPath $legacy -PathType Leaf) {
-            $item = Get-Item -LiteralPath $legacy -Force
-            if (-not ($item.Attributes -band [System.IO.FileAttributes]::ReparsePoint)) {
-                Copy-Item -LiteralPath $legacy -Destination $legacyBefore -Force
-            }
+        if (Test-ShimMark $legacy "anchorwiki shim, written by scripts/anc.py setup") {
+            Copy-Item -LiteralPath $legacy -Destination $legacyBefore -Force
         }
 
         $targetCmd = Join-Path $target "scripts\gye.cmd"
@@ -215,12 +238,13 @@ function Install-GungyeWiki {
         }
         if ($failure) {
             if (Test-Path -LiteralPath $before) {
+                Remove-Item -LiteralPath $command -Force -ErrorAction SilentlyContinue
                 Copy-Item -LiteralPath $before -Destination $command -Force
-            } elseif (-not $commandItem) {
+            } elseif (-not $hadCommand) {
                 Remove-Item -LiteralPath $command -Force -ErrorAction SilentlyContinue
             }
             if ((Test-Path -LiteralPath $legacyBefore) -and -not (Test-Path -LiteralPath $legacy)) {
-                Copy-Item -LiteralPath $legacyBefore -Destination $legacy
+                Copy-Item -LiteralPath $legacyBefore -Destination $legacy -Force
             }
             if ($newInstall) {
                 Remove-Item -LiteralPath $target -Recurse -Force -ErrorAction SilentlyContinue
