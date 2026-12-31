@@ -17,9 +17,9 @@
 - 확인: 두 번째 명령은 예상한 이유로 실패하고, 마지막 명령은 통과해야 합니다. `HEAD~1`은 코드를 고치기 전 커밋입니다. 커밋이 여러 개면 그 커밋의 번호를 넣습니다. **커밋하지 않은 코드는 첫 명령에서 사라지니 먼저 커밋하세요.**
 
 ```bash
-git restore --source=HEAD~1 -- kagkit scripts packs
+git restore --source=HEAD~1 -- gungye_wiki scripts packs
 uv run python -m unittest discover -s tests -p test_<이름>.py
-git restore --source=HEAD -- kagkit scripts packs
+git restore --source=HEAD -- gungye_wiki scripts packs
 uv run python -m unittest discover -s tests -p test_<이름>.py
 ```
 
@@ -151,9 +151,9 @@ uv run python -m unittest discover -s tests -p test_old_python.py
 uv run --group dev --extra map --extra ddl tests/test_mypy_errors.py
 ```
 
-### 규칙은 `scripts/`가 아니라 `kagkit/`에 두고, 함수는 100줄을 넘기지 않습니다 <!-- lesson:f7e040 -->
+### 규칙은 `scripts/`가 아니라 `gungye_wiki/`에 두고, 함수는 100줄을 넘기지 않습니다 <!-- lesson:f7e040 -->
 
-- 할 일: 판단하는 코드는 `kagkit/domain`이나 `kagkit/application`에 둡니다. `scripts/`는 옵션을 읽고 결과를 보여 주기만 합니다. 긴 함수는 하는 일마다 나눕니다.
+- 할 일: 판단하는 코드는 `gungye_wiki/domain`이나 `gungye_wiki/application`에 둡니다. `scripts/`는 옵션을 읽고 결과를 보여 주기만 합니다. 긴 함수는 하는 일마다 나눕니다.
 - 이유: 부르는 방향이 모두 맞아도 규칙이 `scripts/`의 긴 함수 안에 들어 있을 수 있습니다. 그러면 다른 명령이 그 규칙을 쓰지 못하고, 같은 규칙을 한 번 더 만들게 됩니다.
 - 확인: 아래 테스트가 부르는 방향과 함수 길이를 함께 봅니다. 긴 함수를 나눈 뒤에는 같은 질문들을 나누기 전과 후에 물어 답이 같은지 비교합니다.
 
@@ -234,7 +234,7 @@ uv run python -m unittest discover -s tests -p test_missing_folder.py
 
 - 할 일: `(#+)*`처럼 반복하는 묶음을 다시 반복하지 않습니다. 줄이나 조각을 한 번만 지나가게 씁니다.
 - 이유: 이런 패턴은 맞지 않는 줄에서 모든 나누기를 해 봅니다. `#` 서른 개가 이어진 주석 한 줄에도 몇 분이 걸릴 수 있습니다.
-- 확인: 새 패턴에 나오는 낱말을 30번 되풀이한 줄과 1 MB짜리 한 줄을 넣어 봅니다. `kagkit/`과 `scripts/`의 패턴은 이 테스트도 찾아 시험합니다.
+- 확인: 새 패턴에 나오는 낱말을 30번 되풀이한 줄과 1 MB짜리 한 줄을 넣어 봅니다. `gungye_wiki/`와 `scripts/`의 패턴은 이 테스트도 찾아 시험합니다.
 
 ```bash
 uv run python -m unittest discover -s tests -p test_patterns_end.py
@@ -274,7 +274,7 @@ uv run python -m cProfile -s cumulative scripts/answer.py --kb examples/shop/kb 
 
 ### 줄은 SQLite를 거쳐 읽고 고칩니다
 
-- 할 일: 줄을 읽거나, 만들거나, 고치거나, 지울 때는 `codec.look()`과 `codec.change()`를 씁니다. 명령이나 `kagkit/application`에서 `dumps/*.sql`을 열거나 해석하거나 직접 쓰지 않습니다. 파일로 내보내고 가져오는 일은 저장 부품(`kagkit/adapters/store`, `kagkit/adapters/codec`)만 합니다.
+- 할 일: 줄을 읽거나, 만들거나, 고치거나, 지울 때는 `codec.look()`과 `codec.change()`를 씁니다. 명령이나 `gungye_wiki/application`에서 `dumps/*.sql`을 열거나 해석하거나 직접 쓰지 않습니다. 파일로 내보내고 가져오는 일은 저장 부품(`gungye_wiki/adapters/store`, `gungye_wiki/adapters/codec`)만 합니다.
 - 이유: SQL 파일이 원본이라는 말은 git에 남기고 함께 쓰는 것이 그 파일이라는 뜻입니다. 이 말을 "프로그램이 파일을 직접 다룬다"로 읽은 코드는 외래 키와 타입 검사를 거치지 않고, 명령마다 모든 파일을 읽습니다.
 - 확인: 아래 테스트는 파일을 직접 읽거나 쓰는 곳이 늘면 실패합니다.
 
@@ -296,7 +296,7 @@ uv run python -m unittest discover -s tests -p test_fewer_regular_expressions.py
 
 - 할 일: 끝나지 않은 태그나 따옴표가 있는 글을 넣고, 읽은 글자가 하나도 빠지지 않았는지 봅니다. 지원하는 가장 낮은 파이썬과 가장 최신 파이썬에서 모두 돌립니다.
 - 이유: 표준 라이브러리도 버전마다 다르게 읽습니다. `html.parser`는 파이썬 3.11.17에서 `<p x="1>` 뒤의 글을 알리지 않고 버리지만, 3.11.11은 버리지 않습니다.
-- 확인: HTML은 `HTMLParser` 대신 `kagkit/domain/whole_html.py`의 `WholeHtml`을 씁니다. 이 클래스는 끝나지 않은 태그 뒤의 글도 남깁니다.
+- 확인: HTML은 `HTMLParser` 대신 `gungye_wiki/domain/whole_html.py`의 `WholeHtml`을 씁니다. 이 클래스는 끝나지 않은 태그 뒤의 글도 남깁니다.
 
 ### 새로 읽는 부품은 공개 프로젝트 두 개로 시험합니다
 
@@ -312,11 +312,11 @@ git -C <공개 프로젝트 폴더> grep -cE "<원본의 표시>"
 
 - 할 일: 새 프로그램으로 만든 위키의 복사본에 옛 버전의 명령을 하나씩 실행합니다. 읽는 명령과 쓰는 명령을 모두 해 봅니다.
 - 이유: `check.py`와 `query.py`는 모르는 형식을 보고 멈추는데, 쓰는 명령 하나는 그대로 진행해 위키를 망가뜨릴 수 있습니다.
-- 확인: "옛 버전은 멈춥니다"라는 말은 실제로 해 본 명령에 대해서만 PR에 적습니다. 먼저 [내 설정을 건드리지 않게](https://github.com/ko-itbuddy/anchorwiki/blob/main/docs/maintainers/scripts.md#try-things-without-your-own-settings) 변수 두 개를 정합니다. 끝나면 원래 폴더로 돌아와 `git worktree remove ../anchorwiki-old`로 폴더를 지웁니다.
+- 확인: "옛 버전은 멈춥니다"라는 말은 실제로 해 본 명령에 대해서만 PR에 적습니다. 먼저 [내 설정을 건드리지 않게](https://github.com/ko-itbuddy/anchorwiki/blob/main/docs/maintainers/scripts.md#try-things-without-your-own-settings) 변수 두 개를 정합니다. 끝나면 원래 폴더로 돌아와 `git worktree remove ../gungye-wiki-old`로 폴더를 지웁니다.
 
 ```bash
-git worktree add ../anchorwiki-old v<옛 버전>
-cd ../anchorwiki-old
+git worktree add ../gungye-wiki-old v<옛 버전>
+cd ../gungye-wiki-old
 uv run scripts/check.py --kb <복사본>
 uv run scripts/build.py --kb <복사본>
 uv run scripts/query.py --kb <복사본> "<낱말>"
