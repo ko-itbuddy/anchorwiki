@@ -91,11 +91,11 @@ class _Releases:
             if fail_command:
                 script = tree / "scripts" / "gye.py"
                 source = script.read_text(encoding="utf-8")
-                entry = "raise SystemExit(_start(sys.argv[1:]))"
+                entry = "raise SystemExit(_start(args))"
                 assert entry in source
                 script.write_text(source.replace(entry, (
-                    "code = _start(sys.argv[1:])\n"
-                    f"    raise SystemExit(code or (72 if sys.argv[1:] == [{fail_command!r}] else 0))"
+                    "code = _start(args)\n"
+                    f"    raise SystemExit(code or (72 if args == [{fail_command!r}] else 0))"
                 )), encoding="utf-8")
             archive.add(tree, name)
             if extra:

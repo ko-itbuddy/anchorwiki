@@ -5,6 +5,8 @@ import subprocess
 import unittest
 from pathlib import Path
 
+import tests
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
