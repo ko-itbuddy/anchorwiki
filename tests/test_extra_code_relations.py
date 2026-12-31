@@ -9,13 +9,44 @@ from kagkit.adapters.route_map.broker_configs import configured_messages, rabbit
 from kagkit.adapters.route_map.copied_values import compare
 from kagkit.adapters.route_map.middleware_chain import UNKNOWN, middleware
 from kagkit.adapters.route_map import service_waits
+from kagkit.adapters.route_map.python_clients import PythonClientReader
 from kagkit.adapters.route_map.service_waits import waits
-from kagkit.adapters.route_map.syntax import walk
+from kagkit.adapters.route_map.spring_clients import SpringClientReader
+from kagkit.adapters.route_map.syntax import parse_loosely, walk
+from kagkit.adapters.route_map.ts_calls import TsCallReader
 from kagkit.application.map_uc import RouteMap
 from kagkit.domain.doc_fences import inspect
 from kagkit.domain.renamed_drift import classify
-from kagkit.domain.route_map import Call, Route
+from kagkit.domain.route_map import Call, MapConfig, Route
 from scripts.map import _extras, as_data, as_text
+
+
+class CountedJavaNode:
+    def __init__(self, node, counts):
+        self.node = node
+        self.counts = counts
+
+    def __eq__(self, other):
+        return isinstance(other, CountedJavaNode) and self.node == other.node
+
+    def __hash__(self):
+        return hash(self.node)
+
+    def __getattr__(self, name):
+        value = getattr(self.node, name)
+        if callable(value):
+            return lambda *args: self._wrap(value(*args))
+        return self._wrap(value)
+
+    def _wrap(self, value):
+        if isinstance(value, type(self.node)):
+            self.counts["nodes"] += 1
+            return CountedJavaNode(value, self.counts)
+        if isinstance(value, list):
+            if self.node.type in ("program", "block"):
+                self.counts[self.node.type] += 1
+            return [self._wrap(item) for item in value]
+        return value
 
 
 class ExtraCodeRelationsTest(unittest.TestCase):
@@ -134,39 +165,142 @@ class ExtraCodeRelationsTest(unittest.TestCase):
                       for method in ("getForObject", "toString")]
         self.assertEqual(list(waits(java_calls, {"Web.java": java}).values()), [True, UNKNOWN])
 
-    def test_waits_visit_typescript_and_java_trees_once_for_call_indexing(self):
-        fixtures = (
-            ("web.ts", "async function f() {", 'await fetch("/a");', "}"),
-            ("Web.java", "import org.springframework.web.client.RestTemplate;\n"
-                         "class Web { void f(RestTemplate client) {",
-             'client.getForObject("/a", String.class);', "} }"),
-        )
-        for path, header, statement, tail in fixtures:
-            with self.subTest(file=path):
-                visits = []
-                passes = []
-                for size in (10, 20):
-                    code = "\n".join([header, *([statement] * size), tail])
-                    first = len(header.splitlines()) + 1
-                    calls = [Call("shop", path, line, "GET", (), column=0 if path.endswith(".java") else 6)
-                             for line in range(first, first + size)]
-                    count = 0
+    def assert_reader_waits(self, reader, path, source, expected):
+        files = {path: source}
+        calls = reader.read("shop", files, MapConfig()).calls
+        found = RouteMap()
+        _extras(found, "shop", files, calls, ())
+        self.assertEqual([call.waits for call in calls], expected)
+        self.assertTrue(all(call.column is not None for call in calls))
+        self.assertEqual([use.waits for use in found.uses], expected)
+        return calls
 
-                    def count_walk(root):
-                        nonlocal count
-                        for node in walk(root):
-                            count += 1
-                            yield node
+    def test_real_typescript_reader_waits(self):
+        fetch = 'async function f() { noop(); await fetch("https://orders.example/a"); void fetch("https://orders.example/b"); }'
+        member = ('import axios from "axios";\n'
+                  'const client = axios.create({baseURL: "https://orders.example"});\n'
+                  'async function f() { noop(); await client\n'
+                  '  .get("/a"); void client\n'
+                  '  .get("/b"); }')
+        for ext in ("ts", "js", "tsx"):
+            for code in (fetch, member):
+                with self.subTest(extension=ext, member=code == member):
+                    self.assert_reader_waits(TsCallReader(), f"web.{ext}", code, [True, False])
+        direct = Call("shop", "web.ts", 3, "GET", (), column=member.splitlines()[2].index("client"), line_end=4)
+        self.assertEqual(list(waits([direct], {"web.ts": member}).values()), [True])
+        wrapped = member.replace('client\n  .get("/a")', '(client.get)("/a")')
+        self.assert_reader_waits(TsCallReader(), "web.ts", wrapped, [True, False])
 
-                    with (patch.object(service_waits, "walk", side_effect=count_walk) as ts_walk,
-                          patch.object(service_waits, "invocations", wraps=service_waits.invocations) as invocations,
-                          patch("kagkit.adapters.route_map.java_code.walk", side_effect=count_walk)):
-                        self.assertEqual(list(waits(calls, {path: code}).values()), [True] * size)
-                    visits.append(count)
-                    passes.append(ts_walk.call_count if path.endswith(".ts") else invocations.call_count)
-                self.assertEqual(passes, [1, 1])
-                self.assertGreater(visits[1], visits[0])
-                self.assertLessEqual(visits[1], 2 * visits[0])
+    def test_real_spring_reader_waits(self):
+        code = ('import org.springframework.web.client.RestTemplate;\n'
+                'class Web { RestTemplate client; void f() {\n'
+                '  noop(); client.getForObject("http://orders.example/a", String.class);\n'
+                '} }')
+        calls = self.assert_reader_waits(SpringClientReader(), "Web.java", code, [True])
+        shadowed = {"Web.java": code.replace("void f()", "void f(String client)")}
+        read = SpringClientReader().read("shop", shadowed, MapConfig())
+        self.assertEqual(read.calls, [])
+        self.assertIn("unknown_client", [gap.reason for gap in read.gaps])
+        _extras(RouteMap(), "shop", shadowed, calls, ())
+        self.assertEqual([call.waits for call in calls], [UNKNOWN])
+
+    def test_real_python_reader_waits(self):
+        code = ('import asyncio, httpx\n'
+                'async def f():\n'
+                '    client = httpx.AsyncClient()\n'
+                '    noop(); await client.get("http://orders.example/a"); '
+                'asyncio.create_task(client.get("http://orders.example/b"))')
+        self.assert_reader_waits(PythonClientReader(), "web.py", code, [True, False])
+        self.assert_reader_waits(PythonClientReader(), "web.py", code + "; other.get()", [True, False])
+
+    def test_waits_visit_typescript_tree_once(self):
+        path = "web.ts"
+        statement = 'await fetch("/a");'
+        visits = []
+
+        def count_walk(root):
+            for node in walk(root):
+                visits[-1] += 1
+                yield node
+
+        for size in (10, 20):
+            code = "\n".join(["async function f() {", *([statement] * size), "}"])
+            calls = [Call("shop", path, line, "GET", (), column=6) for line in range(2, 2 + size)]
+            visits.append(0)
+            with patch.object(service_waits, "walk", side_effect=count_walk) as walked:
+                self.assertEqual(list(waits(calls, {path: code}).values()), [True] * size)
+            self.assertEqual(walked.call_count, 1)
+        self.assertGreater(visits[1], visits[0])
+        self.assertLessEqual(visits[1], 2 * visits[0])
+
+    def test_waits_walk_java_once_without_rescanning_method_block(self):
+        path = "Web.java"
+        header = "import org.springframework.web.client.RestTemplate;\nclass Web { void f(RestTemplate client) {"
+        statement = 'client.getForObject("/a", String.class);'
+        visits = []
+        passes = []
+        blocks = []
+        for size in (10, 20):
+            code = "\n".join([header, *([statement] * size), "} }"])
+            calls = [Call("shop", path, line, "GET", (), column=0) for line in range(3, 3 + size)]
+            counts = dict.fromkeys(("program", "block", "nodes"), 0)
+            root = CountedJavaNode(parse_loosely("java", code.encode()), counts)
+            with patch.object(service_waits, "parse_loosely", return_value=root) as parse:
+                found = service_waits.waiting_calls(calls, {path: code})
+            self.assertEqual(parse.call_count, 1)
+            self.assertEqual([call.waits for call in found], [True] * size)
+            visits.append(counts["nodes"])
+            passes.append(counts["program"])
+            blocks.append(counts["block"])
+        self.assertEqual(passes, [1, 1])
+        self.assertEqual(blocks, [1, 1])
+        self.assertGreater(visits[1], visits[0])
+        self.assertLess(visits[1], 2.2 * visits[0])
+
+    def test_java_waits_resolve_record_fields_builders_and_lexical_shadowing(self):
+        code = """import org.springframework.web.client.*;
+import org.springframework.boot.restclient.RestTemplateBuilder;
+record Web(RestTemplate client) {
+    void run(RestTemplateBuilder builder) throws Exception {
+        var made = builder.build();
+        made.getForObject("/a", String.class);
+        { String client = ""; client.getForObject("/b", String.class); }
+        this.client.getForObject("/c", String.class);
+        bean().getForObject("/d", String.class);
+        (new RestTemplate()).getForObject("/e", String.class);
+        for (String client : names) { client.getForObject("/f", String.class); }
+        for (var client = builder.build(); condition; next()) { client.getForObject("/g", String.class); }
+        callback(client -> client.getForObject("/h", String.class));
+        try (var client = builder.build()) { client.getForObject("/i", String.class); }
+        catch (Exception client) { client.getForObject("/j", String.class); }
+        finally { client.getForObject("/k", String.class); }
+    }
+    RestTemplate bean() { return new RestTemplate(); }
+}"""
+        path = "Web.java"
+        calls = [Call("shop", path, line, "GET", (), column=source.index("getForObject"))
+                 for line, source in enumerate(code.splitlines(), 1) if "getForObject" in source]
+        self.assertEqual(list(waits(calls, {path: code}).values()),
+                         [True, UNKNOWN, True, True, True, UNKNOWN, True, UNKNOWN, True, UNKNOWN, True])
+
+    def test_java_waits_respect_local_types_and_ignore_static_imports(self):
+        source = """package app;
+import org.springframework.web.client.*;
+import static org.springframework.boot.restclient.RestTemplateBuilder;
+class Web {
+    RestTemplate client;
+    void run(RestTemplateBuilder builder) {
+        client.getForObject("/a", String.class);
+        builder.build().getForObject("/b", String.class);
+        new org.springframework.web.client.RestTemplate().getForObject("/c", String.class);
+    }
+}
+class RestTemplate {}
+"""
+        path = "Web.java"
+        calls = [Call("shop", path, line, "GET", (), column=source_line.index("getForObject"))
+                 for line, source_line in enumerate(source.splitlines(), 1) if "getForObject" in source_line]
+        self.assertEqual(list(waits(calls, {path: source}).values()), [UNKNOWN, UNKNOWN, True])
 
     def test_broker_vhosts_and_config_lines(self):
         raw = {

@@ -453,5 +453,7 @@ class JavaCode(_Java):
             elif inside.type == "object_creation_expression" and names:
                 names, where = [], (0, 0)  # a method of an anonymous class: the method around it counts
             inside = inside.parent
-        first = (at or node).start_point.row + 1
-        return Spot(repo, file, first, lines(node)[1], ".".join(reversed(names)), where)
+        target = at or node
+        first = target.start_point.row + 1
+        return Spot(repo, file, first, lines(node)[1], ".".join(reversed(names)), where,
+                    column=target.start_point.column)

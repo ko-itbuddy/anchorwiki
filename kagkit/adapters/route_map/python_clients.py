@@ -430,7 +430,8 @@ def _calls(repo: str, file: str, tree: ast.Module) -> Iterator[tuple[Spot, ast.C
             names = (*names, node.name)
         elif isinstance(node, ast.Call):
             shown = ".".join(names) if where != (0, 0) else ""
-            yield Spot(repo, file, node.lineno, node.end_lineno or node.lineno, shown, where), node
+            spot = Spot(repo, file, node.lineno, node.end_lineno or node.lineno, shown, where, column=node.col_offset)
+            yield spot, node
         stack += [(part, names, where) for part in reversed(list(ast.iter_child_nodes(node)))]
 
 
