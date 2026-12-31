@@ -41,6 +41,7 @@ def _method(node: ast.expr) -> str:
 
 _OTHER = object()
 _DELETED = object()
+_ANNOTATED = object()
 _FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)
 _COMPREHENSIONS = (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)
 _BRANCHES = (ast.If, ast.Try, ast.TryStar, ast.For, ast.AsyncFor, ast.While, ast.Match)
@@ -54,11 +55,19 @@ class _Import:
 @dataclass
 class _PyScope:
     kind: Literal["module", "class", "function", "comp"]
+    conditional: bool = False
     live: dict[str, list[object]] = dataclass_field(default_factory=dict)
     final: dict[str, list[object]] = dataclass_field(default_factory=dict)
     locals: dict[str, list[object]] = dataclass_field(default_factory=dict)
     globals_set: set[str] = dataclass_field(default_factory=set)
     nonlocals_set: set[str] = dataclass_field(default_factory=set)
+    global_writers: set[str] = dataclass_field(default_factory=set)
+    star_live: bool = False
+    deleted_after_star: set[str] = dataclass_field(default_factory=set)
+    module_at_def: dict[str, list[object]] = dataclass_field(default_factory=dict)
+    star_at_def: bool = False
+    deleted_at_def: set[str] = dataclass_field(default_factory=set)
+    tainted_after_def: set[str] = dataclass_field(default_factory=set)
 
 
 _PyChain = tuple[_PyScope, ...]
@@ -71,29 +80,57 @@ class _PyBinding:
     conditional: bool
 
 
+@dataclass(frozen=True)
+class _PyDefAnchor:
+    scope: _PyScope
+
+
+_PyEvent = tuple[_PyChain, _PyBinding | _PyDefAnchor | ast.Call]
+
+
 def _nonlocal_scope(name: str, enclosing: _PyChain) -> _PyScope | None:
     return next((scope for scope in reversed(enclosing)
                  if scope.kind == "function" and name in scope.locals), None)
 
 
+def _lookup_live(name: str, names: Mapping[str, list[object]], *,
+                 star: bool, deleted: set[str]) -> Sequence[object]:
+    if name in names:
+        return names[name]
+    return [_OTHER] if star and name not in deleted else ()
+
+
+def _lookup_module(name: str, scope_chain: _PyChain, *, in_function: bool) -> Sequence[object]:
+    module = scope_chain[0]
+    if not in_function:
+        return _lookup_live(name, module.live, star=module.star_live, deleted=module.deleted_after_star)
+    if "*" not in module.final:
+        return module.final.get(name, ())
+    top_fn = next(scope for scope in scope_chain if scope.kind == "function")
+    if name in top_fn.tainted_after_def or "*" in top_fn.tainted_after_def or name in module.global_writers:
+        return ()
+    return _lookup_live(name, top_fn.module_at_def, star=top_fn.star_at_def, deleted=top_fn.deleted_at_def)
+
+
 def _lookup(name: str, scope_chain: _PyChain, *, in_function: bool) -> Sequence[object]:
     current = scope_chain[-1]
-    module = scope_chain[0]
-    module_names = module.final if in_function else module.live
     for index in range(len(scope_chain) - 1, -1, -1):
         scope = scope_chain[index]
         if scope.kind == "class" and scope is not current:
             continue
         if scope.kind == "module" or name in scope.globals_set:
-            return () if "*" in module_names else module_names.get(name, ())
+            return _lookup_module(name, scope_chain, in_function=in_function)
         if name in scope.nonlocals_set:
             owner = _nonlocal_scope(name, scope_chain[:index])
             return () if owner is None else owner.locals[name]
-        names = scope.live if scope.kind == "class" else scope.locals
-        if "*" in names:
-            return ()
-        if name in names:
-            return names[name]
+        if scope.kind == "class":
+            if live := _lookup_live(name, scope.live, star=scope.star_live, deleted=scope.deleted_after_star):
+                return live
+            if name in scope.locals:
+                # A class-local name missing at runtime uses module globals.
+                return _lookup_module(name, scope_chain, in_function=in_function)
+        elif name in scope.locals:
+            return scope.locals[name]
     return ()
 
 
@@ -110,7 +147,7 @@ class _PyWalk:
     """Record bindings and calls in execution order during one AST walk."""
 
     def __init__(self) -> None:
-        self.events: list[tuple[_PyChain, _PyBinding | ast.Call]] = []
+        self.events: list[_PyEvent] = []
         self.awaited: set[ast.expr] = set()
 
     def bind(self, chain: _PyChain, name: str, value: object, conditional: bool) -> None:
@@ -178,19 +215,22 @@ class _PyWalk:
                 if arg.annotation is not None:
                     self.visit(arg.annotation, chain, conditional)
                 self.bind(inner, arg.arg, _OTHER, False)
+        if not isinstance(node, ast.Lambda):
+            if node.returns is not None:
+                self.visit(node.returns, chain, conditional)
+            self.bind(chain, node.name, _OTHER, conditional)
+        if chain[-1].kind == "module":
+            self.events.append((chain, _PyDefAnchor(inner[-1])))
         if isinstance(node, ast.Lambda):
             self.visit(node.body, inner)
-            return
-        if node.returns is not None:
-            self.visit(node.returns, chain, conditional)
-        self.bind(chain, node.name, _OTHER, conditional)
-        for statement in node.body:
-            self.visit(statement, inner)
+        else:
+            for statement in node.body:
+                self.visit(statement, inner)
 
     def class_body(self, node: ast.ClassDef, chain: _PyChain, conditional: bool) -> None:
         for expression in (*node.decorator_list, *node.bases, *(key.value for key in node.keywords)):
             self.visit(expression, chain, conditional)
-        inner = (*chain, _PyScope("class"))
+        inner = (*chain, _PyScope("class", conditional=conditional))
         for statement in node.body:
             self.visit(statement, inner)
         self.bind(chain, node.name, _OTHER, conditional)
@@ -239,59 +279,98 @@ class _PyWalk:
         for target in targets:
             if node.value is not None or chain[-1].kind == "function" or not isinstance(target, ast.Name):
                 self.visit(target, chain, conditional)
+            elif chain[-1].kind == "class":
+                self.bind(chain, target.id, _ANNOTATED, conditional)
         if isinstance(node, ast.AnnAssign):
             self.visit(node.annotation, chain, conditional)
 
 
-def _collect_bindings(events: Sequence[tuple[_PyChain, _PyBinding | ast.Call]]) -> None:
+def _escapes_conditionally(chain: _PyChain, event: _PyBinding) -> bool:
+    return event.conditional or any(scope.conditional for scope in chain[1:])
+
+
+def _collect_bindings(events: Sequence[_PyEvent]) -> None:
     forwarded: list[tuple[_PyChain, _PyBinding]] = []
+    anchors: list[_PyScope] = []
     for chain, event in events:
+        if isinstance(event, _PyDefAnchor):
+            anchors.append(event.scope)
         if not isinstance(event, _PyBinding):
             continue
         scope, name = chain[-1], event.name
         if scope.kind == "module" or name in scope.globals_set:
-            names = chain[0].final
+            module = chain[0]
+            names = module.final
+            for anchor in anchors:
+                anchor.tainted_after_def.add(name)
+            if name in scope.globals_set and any(item.kind == "function" for item in chain):
+                module.global_writers.add(name)
         elif name in scope.nonlocals_set:
             forwarded.append((chain, event))
             continue
-        elif scope.kind in {"function", "comp"}:
+        elif scope.kind in {"function", "comp", "class"}:
             names = scope.locals
         else:
             continue
         names.setdefault(name, []).append(event.value)
     for chain, event in forwarded:
         if (owner := _nonlocal_scope(event.name, chain[:-1])) is not None:
-            owner.locals[event.name].append(event.value)
+            value = _OTHER if _escapes_conditionally(chain, event) else event.value
+            owner.locals[event.name].append(value)
 
 
-def _live_binding(chain: _PyChain, event: _PyBinding, *, in_function: bool) -> None:
+def _live_binding(chain: _PyChain, event: _PyBinding, seen_global_writers: set[str], *, in_function: bool) -> None:
     scope, name = chain[-1], event.name
-    if name in scope.globals_set and not in_function:
-        scope = chain[0]
-    elif name in scope.globals_set or name in scope.nonlocals_set:
+    conditional = event.conditional
+    if event.value is _ANNOTATED or name in scope.nonlocals_set:
         return
+    if name in scope.globals_set:
+        if in_function:
+            seen_global_writers.add(name)
+            return
+        scope = chain[0]
+        conditional = _escapes_conditionally(chain, event)
     if scope.kind not in {"module", "class"}:
         return
-    if event.conditional:
+    if name == "*":
+        for key in scope.live:
+            scope.live[key] = [_OTHER]
+        scope.star_live = True
+        scope.deleted_after_star.clear()
+    elif conditional:
         scope.live[name] = [_OTHER]
+        scope.deleted_after_star.discard(name)
     elif event.value is _DELETED:
         scope.live.pop(name, None)
+        if scope.star_live:
+            scope.deleted_after_star.add(name)
     else:
         scope.live[name] = [event.value]
+        scope.deleted_after_star.discard(name)
 
 
 def _python_bindings(tree: ast.Module) -> tuple[dict[ast.Call, str], set[ast.expr]]:
     walk = _PyWalk()
-    walk.visit(tree, (_PyScope("module"),))
+    module = _PyScope("module")
+    walk.visit(tree, (module,))
     # Final lexical bindings can come after a call. Replay the recorded events for live names.
     _collect_bindings(walk.events)
     dotted_calls: dict[ast.Call, str] = {}
+    seen_global_writers: set[str] = set()
     for chain, event in walk.events:
         in_function = any(scope.kind == "function" for scope in chain)
         if isinstance(event, _PyBinding):
-            _live_binding(chain, event, in_function=in_function)
+            _live_binding(chain, event, seen_global_writers, in_function=in_function)
+        elif isinstance(event, _PyDefAnchor):
+            scope = event.scope
+            scope.module_at_def = {name: list(values) for name, values in module.live.items()}
+            scope.star_at_def = module.star_live
+            scope.deleted_at_def = set(module.deleted_after_star)
         else:
             dotted_calls[event] = _dotted_at(event.func, chain, in_function=in_function)
+            if not in_function:
+                for name in seen_global_writers:
+                    module.live[name] = [_OTHER]
     return dotted_calls, walk.awaited
 
 

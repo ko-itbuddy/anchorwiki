@@ -1,6 +1,9 @@
 import ast
 import json
+import sys
 import unittest
+from textwrap import indent
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from kagkit.adapters.call_graph.overrides import concrete
@@ -388,6 +391,126 @@ class Web {
                 'from unknown import *\n'
                 'create_task(client.get("http://orders.example/c"))\n')
         self.assert_reader_waits(PythonClientReader(), "web.py", code, [UNKNOWN, False, UNKNOWN])
+
+    def assert_cpython_waits(self, cases):
+        header = "import httpx\nclient = httpx.AsyncClient()\n"
+        for name, body in cases:
+            with self.subTest(binding=name):
+                code = header + body
+                invocations = [self.cpython_wait_call(code, flag) for flag in (False, True)]
+                expected = False if invocations == ["task", "task"] else UNKNOWN
+                self.assert_reader_waits(PythonClientReader(), "web.py", code, [expected])
+
+    def cpython_wait_call(self, source, flag):
+        invoked = []
+
+        def task(value):
+            invoked.append("task")
+
+        def helper(value):
+            invoked.append("helper")
+
+        modules = {
+            "asyncio": SimpleNamespace(create_task=task),
+            "fixture_exports": SimpleNamespace(create_task=helper),
+            "httpx": SimpleNamespace(AsyncClient=lambda: SimpleNamespace(get=lambda url: url)),
+        }
+        with patch.dict(sys.modules, modules):
+            exec(compile(source, "<wait bindings>", "exec"), {"flag": flag, "helper": helper})
+        self.assertEqual(len(invoked), 1)
+        return invoked[0]
+
+    def test_python_class_scopes_match_cpython(self):
+        call = 'create_task(client.get("http://orders.example/a"))'
+        task = "from asyncio import create_task"
+        helper = "create_task = helper"
+
+        def nested(module, outer, body):
+            return f"{module}\ndef outer():\n    {outer}\n    class C:\n{indent(body, '        ')}\nouter()"
+
+        cases = (
+            ("class local skips outer task", nested(helper, task, f"{call}\n{helper}")),
+            ("class local skips outer helper", nested(task, helper, f"{call}\n{helper}")),
+            ("class annotation makes name local", nested(helper, task, f"{call}\ncreate_task: object")),
+            ("class free finds outer task", nested(helper, task, call)),
+            ("class free finds outer helper", nested(task, helper, call)),
+            ("class free reaches module", nested(task, "pass", call)),
+            ("class local import is live", nested(helper, helper, f"{task}\n{call}")),
+            ("class deletion falls back to module", nested(task, helper, f"{helper}\ndel create_task\n{call}")),
+            ("class global skips outer task", nested(helper, task, f"global create_task\n{call}")),
+            ("class global skips outer helper", nested(task, helper, f"global create_task\n{call}")),
+            ("class nonlocal finds task", nested(helper, task, f"nonlocal create_task\n{call}")),
+            ("class nonlocal finds helper", nested(task, helper, f"nonlocal create_task\n{call}")),
+        )
+        self.assert_cpython_waits(cases)
+
+    def test_python_class_and_function_writes_match_cpython(self):
+        call = 'create_task(client.get("http://orders.example/a"))'
+        task = "from asyncio import create_task"
+        helper = "create_task = helper"
+        global_task = f"class C:\n    global create_task\n    {task}\n"
+        nonlocal_write = f"class C:\n    nonlocal create_task\n    {helper}\n"
+        patch_global = f"def mutate():\n    global create_task\n    {helper}\n"
+        cases = (
+            ("conditional class global import", f"{helper}\nif flag:\n{indent(global_task, '    ')}{call}"),
+            ("unconditional class global import", f"{helper}\n{global_task}{call}"),
+            ("nested conditional class global import",
+             f"{helper}\nif flag:\n    class Wrapper:\n{indent(global_task, '        ')}{call}"),
+            ("conditional global declaration in class body",
+             f"{helper}\nclass C:\n    global create_task\n    if flag:\n        {task}\n{call}"),
+            ("conditional class global helper", f"{task}\nif flag:\n    class C:\n"
+             f"        global create_task\n        {helper}\n{call}"),
+            ("restore after conditional class write", f"{helper}\nif flag:\n{indent(global_task, '    ')}"
+             f"{task}\n{call}"),
+            ("conditional class nonlocal write", f"def outer():\n    {task}\n    if flag:\n"
+             f"{indent(nonlocal_write, '        ')}    {call}\nouter()"),
+            ("unconditional class nonlocal write", f"def outer():\n    {task}\n"
+             f"{indent(nonlocal_write, '    ')}    {call}\nouter()"),
+            ("function global writer only defined", f"{task}\n{patch_global}{call}"),
+            ("function global writer called", f"{task}\n{patch_global}mutate()\n{call}"),
+            ("function global writer called in class", f"{task}\n{patch_global}class C:\n    mutate()\n{call}"),
+            ("conditional function global writer call", f"{task}\n{patch_global}if flag:\n    mutate()\n{call}"),
+            ("restore after function global write", f"{task}\n{patch_global}mutate()\n{task}\n{call}"),
+        )
+        self.assert_cpython_waits(cases)
+
+    def test_python_star_import_order_match_cpython(self):
+        call = 'create_task(client.get("http://orders.example/a"))'
+        task = "from asyncio import create_task"
+        star = "from fixture_exports import *"
+        function = f"def run():\n    {call}\n"
+        cases = (
+            ("module explicit after star", f"{star}\n{task}\n{call}"),
+            ("module star after explicit", f"{task}\n{star}\n{call}"),
+            ("module explicit between stars", f"{star}\n{task}\n{call}\n{star}"),
+            ("module explicit after deleting star binding", f"{star}\ndel create_task\n{task}\n{call}"),
+            ("conditional star after explicit", f"{task}\nif flag:\n    {star}\n{call}"),
+            ("class sees restored module name", f"{star}\n{task}\nclass C:\n    {call}"),
+            ("class sees star-tainted module name", f"{task}\n{star}\nclass C:\n    {call}"),
+            ("class local explicit after module star", f"{star}\nclass C:\n    {task}\n    {call}"),
+            ("class local deletion after module star", f"{star}\n{task}\nclass C:\n"
+             f"    create_task = helper\n    del create_task\n    {call}"),
+            ("function anchored after explicit", f"{star}\n{task}\n{function}run()"),
+            ("function anchored after star", f"{task}\n{star}\n{function}run()"),
+            ("function anchor invalidated by star", f"{task}\n{function}{star}\nrun()"),
+            ("function anchor invalidated by conditional write", f"{star}\n{task}\n{function}"
+             "if flag:\n    create_task = helper\nrun()"),
+            ("function anchor survives unrelated write", f"{star}\n{task}\n{function}unrelated = helper\nrun()"),
+            ("function anchor invalidated by class global write", f"{star}\n{task}\n{function}"
+             "class C:\n    global create_task\n    create_task = helper\nrun()"),
+            ("global writer before function anchor", f"{star}\n{task}\n"
+             f"def mutate():\n    global create_task\n    create_task = helper\n{function}"
+             "if flag:\n    mutate()\nrun()"),
+            ("function local explicit after module star", f"{star}\ndef run():\n    {task}\n    {call}\nrun()"),
+            ("nested class uses outermost function anchor", f"{star}\n{task}\ndef outer():\n"
+             f"    class C:\n        {call}\n        create_task = helper\nouter()"),
+            ("lambda anchored after explicit", f"{star}\n{task}\nrun = lambda: {call}\nrun()"),
+            ("lambda anchor invalidated by star", f"{task}\nrun = lambda: {call}\n{star}\nrun()"),
+        )
+        self.assert_cpython_waits(cases)
+        for scope in ("class C:", "def run():"):
+            with self.subTest(scope=scope), self.assertRaises(SyntaxError):
+                compile(f"{scope}\n    {star}", "<star import>", "exec")
 
     def test_python_waits_resolve_requests_at_the_call_site(self):
         url = '"http://orders.example/a"'
