@@ -96,22 +96,16 @@ def agent_head(rel: str, meta: dict[str, str], models: dict[str, str]) -> str:
     return f"---\nname: {name}\ndescription: {meta.get('description', '')}\ntools: {tools}\n{model_line}{omit_line}---\n\n"
 
 
-# The tools judged by agent-src/hooks/plugin_guard.py.
-_PLUGIN_GUARDED_TOOLS = (
-    "Artifact", "Bash", "Edit", "Grep", "LSP", "Monitor", "MultiEdit", "NotebookEdit", "NotebookRead", "PowerShell", "Read", "SendUserFile",
-    "Write", "apply_patch", "delete_file", "edit_file", "exec_command", "grep_search", "local_shell", "manage_task", "multi_replace_file_content",
-    "notebook_edit", "notebook_execution", "read_file", "read_many_files", "replace", "replace_file_content", "run_command", "run_shell_command",
-    "search_file_content", "sed_file", "send_command_input", "shell", "view_file", "write_file", "write_to_file",
-)
-
-# The clone also checks glob paths and records start times for KB agents.
-GUARDED_TOOLS = (*_PLUGIN_GUARDED_TOOLS, "Glob", "glob", "Agent", "Task", "spawn_agent", "invoke_subagent", "invoke_agent")
+GUARD_MATCH_ALL = {
+    "claude": "*",
+    "codex": ".*",
+    "gemini": "*",
+    "agy": ".*",
+}
 
 
 def _hook_files() -> dict[str, str]:
     """hooks/hooks.json is read by Claude Code, Codex and Gemini CLI, each for the events it knows; hooks.json by Antigravity."""
-    tools = "|".join(_PLUGIN_GUARDED_TOOLS)
-
     def shared(hook: tuple[str, str]) -> list[dict[str, object]]:
         return [{"type": "command", "command": plugin_command(hook, "claude"), "commandWindows": plugin_command_windows(hook), "timeout": 10}]
 
@@ -125,15 +119,16 @@ def _hook_files() -> dict[str, str]:
     both = {
         "hooks": {
             "SessionStart": [{"hooks": [*shared(PLUGIN_SESSION), *gemini("gungye-wiki-session-start", PLUGIN_SESSION, windows_noop=True)]}],
-            "PreToolUse": [{"matcher": tools, "hooks": shared(PLUGIN_GUARD)}],
+            # Claude also accepts this regex, so the shared bundle can use the Codex matcher.
+            "PreToolUse": [{"matcher": GUARD_MATCH_ALL["codex"], "hooks": shared(PLUGIN_GUARD)}],
             "PostToolUse": [{"matcher": activity_tools, "hooks": shared(PLUGIN_ACTIVITY)}],
             "UserPromptSubmit": [{"hooks": shared(PLUGIN_HINT)}],
-            "BeforeTool": [{"matcher": f"^({tools})$", "hooks": gemini("gungye-wiki-guard", PLUGIN_GUARD)}],
+            "BeforeTool": [{"matcher": GUARD_MATCH_ALL["gemini"], "hooks": gemini("gungye-wiki-guard", PLUGIN_GUARD)}],
             "BeforeAgent": [{"hooks": gemini("gungye-wiki-skill-hint", PLUGIN_HINT)}],
         }
     }
     agy = {
-        "gungye-wiki-guard": {"PreToolUse": [{"matcher": tools, "hooks": [{"type": "command", "command": plugin_command_agy(PLUGIN_GUARD), "timeout": 10}]}]},
+        "gungye-wiki-guard": {"PreToolUse": [{"matcher": GUARD_MATCH_ALL["agy"], "hooks": [{"type": "command", "command": plugin_command_agy(PLUGIN_GUARD), "timeout": 10}]}]},
         "gungye-wiki-activity": {"PostToolUse": [{"matcher": "run_command|invoke_subagent", "hooks": [{"type": "command", "command": plugin_command_agy(PLUGIN_ACTIVITY), "timeout": 10}]}]},
         "gungye-wiki-skill-hint": {"PreInvocation": [{"type": "command", "command": plugin_command_agy(PLUGIN_HINT), "timeout": 10}]},
         "gungye-wiki-session-start": {"SessionStart": [{"type": "command", "command": plugin_command_agy(PLUGIN_SESSION), "timeout": 10}]},

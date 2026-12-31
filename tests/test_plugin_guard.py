@@ -332,13 +332,6 @@ class HookFilesTest(unittest.TestCase):
         rendered = PluginProjection().render({})
         self.shared, self.agy = (json.loads(rendered[name]) for name in ("hooks/hooks.json", "hooks.json"))
 
-    def test_every_tool_that_is_judged_starts_the_guard_and_no_other(self) -> None:
-        judged = plugin_guard._WRITE_TOOLS | plugin_guard._READ_TOOLS | plugin_guard._SHELL_TOOLS
-        for event, group in (("PreToolUse", self.shared["hooks"]), ("BeforeTool", self.shared["hooks"]), ("PreToolUse", self.agy["gungye-wiki-guard"])):
-            matcher = group[event][0]["matcher"]
-            self.assertEqual(set(matcher.removeprefix("^(").removesuffix(")$").split("|")), judged)
-            self.assertIsNone(re.fullmatch(matcher, "mcp__files__read"))
-
     def test_the_file_has_the_command_of_each_program(self) -> None:
         hooks = {event: group[0]["hooks"][0] for event, group in self.shared["hooks"].items()}
         self.assertEqual(hooks["PreToolUse"]["command"], plugin_command(PLUGIN_GUARD, "claude"))
@@ -416,6 +409,16 @@ class HookTest(_Folders):
             done = self.ask(agent, asked)
             self.assertEqual((done.returncode, json.loads(done.stdout)["decision"]), (0, "deny"))
             self.assertEqual(json.loads(self.ask(agent, {"tool_name": "read_file", "tool_input": {}}).stdout), {"decision": "allow"})
+
+    def test_the_plugin_allows_unknown_tools(self) -> None:
+        for agent in ("claude", "codex", "gemini", "agy"):
+            with self.subTest(agent=agent):
+                given: dict[str, object] = {"tool_name": "FutureHarmlessTool", "tool_input": {}}
+                if agent == "agy":
+                    given = {"toolCall": {"name": "FutureHarmlessTool", "args": {}}}
+                done = self.ask(agent, given)
+                self.assertEqual(done.returncode, 0, done.stderr)
+                self.assertEqual(json.loads(done.stdout) if done.stdout else {}, {"decision": "allow"} if agent in ("gemini", "agy") else {})
 
     def test_it_guards_where_the_program_writes_the_folder_in_and_sets_no_variable(self) -> None:
         command = plugin_command(PLUGIN_GUARD, "claude").replace("${CLAUDE_PLUGIN_ROOT}", str(ROOT))
