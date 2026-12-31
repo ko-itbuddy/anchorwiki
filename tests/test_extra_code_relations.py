@@ -43,7 +43,7 @@ class CountedJavaNode:
             self.counts["nodes"] += 1
             return CountedJavaNode(value, self.counts)
         if isinstance(value, list):
-            if self.node.type in ("program", "block"):
+            if self.node.type in ("program", "block", "argument_list"):
                 self.counts[self.node.type] += 1
             return [self._wrap(item) for item in value]
         return value
@@ -144,7 +144,7 @@ class ExtraCodeRelationsTest(unittest.TestCase):
 
     def test_typescript_waits_use_columns_on_the_same_line(self):
         code = 'async function f() { await fetch("/a"); void fetch("/b"); }'
-        for ext in ("ts", "js", "tsx"):
+        for ext in ("ts", "js", "tsx", "mts", "cts", "jsx", "mjs", "cjs"):
             with self.subTest(extension=ext):
                 path = f"web.{ext}"
                 calls = [Call("shop", path, 1, "GET", (), column=col)
@@ -165,6 +165,19 @@ class ExtraCodeRelationsTest(unittest.TestCase):
                       for method in ("getForObject", "toString")]
         self.assertEqual(list(waits(java_calls, {"Web.java": java}).values()), [True, UNKNOWN])
 
+    def test_typescript_waits_unwrap_parentheses_and_match_expression_end(self):
+        code = ('async function f() {\n'
+                '  await ((client.get("/a"))); void ((client.get("/b")));\n'
+                '  await client.get("/c").then(\n'
+                '    consume);\n'
+                '}')
+        path = "web.ts"
+        line = code.splitlines()[1]
+        calls = [Call("shop", path, 2, "GET", (), column=column)
+                 for column in (line.index("get"), line.rindex("get"))]
+        calls.extend(Call("shop", path, 3, "GET", (), column=8, line_end=end) for end in (3, 4))
+        self.assertEqual(list(waits(calls, {path: code}).values()), [True, False, UNKNOWN, True])
+
     def assert_reader_waits(self, reader, path, source, expected):
         files = {path: source}
         calls = reader.read("shop", files, MapConfig()).calls
@@ -172,7 +185,7 @@ class ExtraCodeRelationsTest(unittest.TestCase):
         _extras(found, "shop", files, calls, ())
         self.assertEqual([call.waits for call in calls], expected)
         self.assertTrue(all(call.column is not None for call in calls))
-        self.assertEqual([use.waits for use in found.uses], expected)
+        self.assertEqual([use.waits for use in found.uses if use.type == "external_system"], expected)
         return calls
 
     def test_real_typescript_reader_waits(self):
@@ -204,6 +217,33 @@ class ExtraCodeRelationsTest(unittest.TestCase):
         _extras(RouteMap(), "shop", shadowed, calls, ())
         self.assertEqual([call.waits for call in calls], [UNKNOWN])
 
+    def test_real_spring_reader_waits_for_factories(self):
+        code = """import org.springframework.web.client.RestTemplate;
+import org.springframework.boot.web.client.RestTemplateBuilder;
+class Web {
+    RestTemplate clientFor(String region) { return new RestTemplate(); }
+    RestTemplate clientsFor(String... regions) { return new RestTemplate(); }
+    RestTemplateBuilder builderFor(String region) { return new RestTemplateBuilder(); }
+    void run() {
+        clientFor("east")
+          .getForObject("http://orders.example/a", String.class);
+        clientsFor("east", "west").getForObject("http://orders.example/b", String.class);
+        builderFor("east").rootUri("http://orders.example").build().getForObject("/c", String.class);
+    }
+}"""
+        self.assert_reader_waits(SpringClientReader(), "Web.java", code, [True, True, True])
+
+    def test_real_spring_reader_waits_keep_multiline_coordinates_together(self):
+        following = '            .toString(); client.getForObject("http://orders.example/a", String.class);'
+        for column in (32, 33):
+            with self.subTest(receiver_column=column):
+                code = ('import org.springframework.web.client.RestTemplate;\n'
+                        'class Web { void run(RestTemplate client, Object other) {\n'
+                        f'{" " * column}other\n{following}\n'
+                        '} }')
+                calls = self.assert_reader_waits(SpringClientReader(), "Web.java", code, [True])
+                self.assertEqual([(call.line, call.column) for call in calls], [(4, 32)])
+
     def test_real_python_reader_waits(self):
         code = ('import asyncio, httpx\n'
                 'async def f():\n'
@@ -212,6 +252,17 @@ class ExtraCodeRelationsTest(unittest.TestCase):
                 'asyncio.create_task(client.get("http://orders.example/b"))')
         self.assert_reader_waits(PythonClientReader(), "web.py", code, [True, False])
         self.assert_reader_waits(PythonClientReader(), "web.py", code + "; other.get()", [True, False])
+
+    def test_python_waits_merge_chained_calls_and_recognize_imported_create_task(self):
+        code = """from asyncio import create_task
+from asyncio import create_task as spawn
+async def run():
+    await client.get().get(); create_task(other.get()); spawn(third.get())
+"""
+        line = code.splitlines()[3]
+        calls = [Call("shop", "web.py", 4, "GET", (), column=line.index(receiver))
+                 for receiver in ("client", "other", "third")]
+        self.assertEqual(list(waits(calls, {"web.py": code}).values()), [UNKNOWN, False, False])
 
     def test_waits_visit_typescript_tree_once(self):
         path = "web.ts"
@@ -243,12 +294,13 @@ class ExtraCodeRelationsTest(unittest.TestCase):
         for size in (10, 20):
             code = "\n".join([header, *([statement] * size), "} }"])
             calls = [Call("shop", path, line, "GET", (), column=0) for line in range(3, 3 + size)]
-            counts = dict.fromkeys(("program", "block", "nodes"), 0)
+            counts = dict.fromkeys(("program", "block", "argument_list", "nodes"), 0)
             root = CountedJavaNode(parse_loosely("java", code.encode()), counts)
             with patch.object(service_waits, "parse_loosely", return_value=root) as parse:
                 found = service_waits.waiting_calls(calls, {path: code})
             self.assertEqual(parse.call_count, 1)
             self.assertEqual([call.waits for call in found], [True] * size)
+            self.assertEqual(counts["argument_list"], size)
             visits.append(counts["nodes"])
             passes.append(counts["program"])
             blocks.append(counts["block"])
@@ -256,6 +308,61 @@ class ExtraCodeRelationsTest(unittest.TestCase):
         self.assertEqual(blocks, [1, 1])
         self.assertGreater(visits[1], visits[0])
         self.assertLess(visits[1], 2.2 * visits[0])
+
+    def test_java_waits_match_arity_without_guessing_overload_types(self):
+        code = """import org.springframework.web.client.RestTemplate;
+class Web {
+    RestTemplate pick(String s) { return new RestTemplate(); }
+    Object pick(int n) { return new Object(); }
+    RestTemplate pick(String s, String t) { return new RestTemplate(); }
+    RestTemplate select(String... regions) { return new RestTemplate(); }
+    Object select(Integer... regions) { return new Object(); }
+    RestTemplate select(String region) { return new RestTemplate(); }
+    void run(Web this) {
+        pick("east").getForObject("/a", String.class);
+        (/* choose two regions */ this.pick("east", /* region */ "west")).getForObject("/b", String.class);
+        pick().getForObject("/c", String.class);
+        select("east").getForObject("/d", String.class);
+        select("east", "west").getForObject("/e", String.class);
+    }
+}"""
+        path = "Web.java"
+        calls = [Call("shop", path, line, "GET", (), column=source.index("getForObject"))
+                 for line, source in enumerate(code.splitlines(), 1) if "getForObject" in source]
+        self.assertEqual(list(waits(calls, {path: code}).values()), [UNKNOWN, True, UNKNOWN, True, UNKNOWN])
+
+    def test_java_waits_stop_at_superclass_for_outer_fields_and_factories(self):
+        code = """import org.springframework.web.client.RestTemplate;
+class Web {
+    RestTemplate client;
+    RestTemplate make() { return new RestTemplate(); }
+    class Inner {
+        void run() {
+            client.getForObject("/a", String.class);
+            make().getForObject("/b", String.class);
+            this.make().getForObject("/c", String.class);
+        }
+    }
+    class Inherited extends Parent {
+        void run() {
+            client.getForObject("/d", String.class);
+            make().getForObject("/e", String.class);
+        }
+    }
+    class Redeclared extends Parent {
+        RestTemplate client;
+        RestTemplate make() { return new RestTemplate(); }
+        void run() {
+            client.getForObject("/f", String.class);
+            make().getForObject("/g", String.class);
+        }
+    }
+}"""
+        path = "Web.java"
+        calls = [Call("shop", path, line, "GET", (), column=source.index("getForObject"))
+                 for line, source in enumerate(code.splitlines(), 1) if "getForObject" in source]
+        self.assertEqual(list(waits(calls, {path: code}).values()),
+                         [True, True, UNKNOWN, UNKNOWN, UNKNOWN, True, True])
 
     def test_java_waits_resolve_record_fields_builders_and_lexical_shadowing(self):
         code = """import org.springframework.web.client.*;

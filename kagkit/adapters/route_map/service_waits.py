@@ -5,7 +5,7 @@ from __future__ import annotations
 import ast
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
-from dataclasses import replace
+from dataclasses import dataclass, replace
 
 from kagkit.adapters.route_map.java_code import REST_TEMPLATE
 from kagkit.adapters.route_map.middleware_chain import UNKNOWN
@@ -13,8 +13,20 @@ from kagkit.adapters.route_map.syntax import Node, field, parse_loosely, text, w
 from kagkit.adapters.route_map.ts_calls import _site_property
 from kagkit.domain.route_map import Call
 
-_Span = tuple[int, int | None, int, bool | str]
-_GRAMMARS = {"ts": "typescript", "js": "typescript", "tsx": "tsx", "java": "java"}
+_GRAMMARS = {
+    "ts": "typescript", "mts": "typescript", "cts": "typescript", "js": "typescript",
+    "tsx": "tsx", "jsx": "tsx", "mjs": "tsx", "cjs": "tsx", "java": "java",
+}
+
+
+@dataclass(frozen=True)
+class _Site:
+    expr_line: int
+    expr_col: int
+    name_line: int
+    name_col: int
+    end_line: int
+    waits: bool | str
 
 
 def _method(node: ast.expr) -> str:
@@ -32,11 +44,13 @@ def _python(data: str) -> dict[int, list[tuple[int, int, bool | str]]]:
                for alias in item.names if alias.name == "requests"}
     asyncio = {alias.asname or alias.name for item in tree.body if isinstance(item, ast.Import)
                for alias in item.names if alias.name == "asyncio"}
+    tasks = {alias.asname or alias.name for item in tree.body
+             if isinstance(item, ast.ImportFrom) and item.level == 0 and item.module == "asyncio"
+             for alias in item.names if alias.name == "create_task"}
     nodes = list(ast.walk(tree))
     awaited = {node.value for node in nodes if isinstance(node, ast.Await)}
-    detached = {arg for node in nodes if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
-                and node.func.attr == "create_task" and isinstance(node.func.value, ast.Name)
-                and node.func.value.id in asyncio for arg in node.args}
+    detached = {arg for node in nodes if isinstance(node, ast.Call)
+                and _create_task(node.func, asyncio, tasks) for arg in node.args}
     result: dict[int, list[tuple[int, int, bool | str]]] = defaultdict(list)
     for node in nodes:
         if not isinstance(node, ast.Call):
@@ -48,7 +62,14 @@ def _python(data: str) -> dict[int, list[tuple[int, int, bool | str]]]:
         }:
             value = True if node in awaited or sync else False if node in detached else UNKNOWN
             result[node.lineno].append((node.col_offset, node.end_lineno or node.lineno, value))
-    return {line: sorted(spans) for line, spans in result.items()}
+    return {line: sorted(spans, key=lambda item: (item[0], item[1])) for line, spans in result.items()}
+
+
+def _create_task(fn: ast.expr, modules: set[str], tasks: set[str]) -> bool:
+    if isinstance(fn, ast.Name):
+        return fn.id in tasks
+    return (isinstance(fn, ast.Attribute) and fn.attr == "create_task"
+            and isinstance(fn.value, ast.Name) and fn.value.id in modules)
 
 
 def _python_calls(calls: Sequence[Call], data: str) -> dict[int, Call]:
@@ -59,14 +80,16 @@ def _python_calls(calls: Sequence[Call], data: str) -> dict[int, Call]:
     result = {}
     for (line, end), indexes in groups.items():
         spans = [(col, value) for col, last, value in parsed.get(line, ()) if last == end]
-        by_column = dict(spans)
+        by_column: dict[int, bool | str] = {}
+        for column, value in spans:
+            by_column[column] = value if by_column.get(column, value) == value else UNKNOWN
         for position, index in enumerate(indexes):
             call = calls[index]
             if call.column is not None:
                 result[index] = replace(call, waits=by_column.get(call.column, UNKNOWN))
             elif len(spans) == len(indexes):
-                column, value = spans[position]
-                result[index] = replace(call, column=column, waits=value)
+                column, _ = spans[position]
+                result[index] = replace(call, column=column, waits=by_column[column])
             else:
                 result[index] = replace(call, waits=UNKNOWN)
     return result
@@ -74,6 +97,8 @@ def _python_calls(calls: Sequence[Call], data: str) -> dict[int, Call]:
 
 def _syntax_wait(node: Node) -> bool | str:
     parent = node.parent
+    while parent is not None and parent.type == "parenthesized_expression":
+        parent = parent.parent
     if parent is None:
         return UNKNOWN
     first = parent.child(0)
@@ -83,23 +108,17 @@ def _syntax_wait(node: Node) -> bool | str:
     return False if parent.type == "unary_expression" and word == "void" else UNKNOWN
 
 
-def _syntax(root: Node) -> dict[int, list[_Span]]:
-    spans: dict[int, list[_Span]] = defaultdict(list)
+def _syntax(root: Node) -> list[_Site]:
+    sites: list[_Site] = []
     for node in walk(root):
         if node.type != "call_expression":
             continue
         prop = _site_property(node)
-        line, column = node.start_point
-        end, value = node.end_point.row + 1, _syntax_wait(node)
-        alias = None
-        if prop is not None:
-            row, col = prop.start_point
-            if row == line:
-                alias = col
-            else:
-                spans[row + 1].append((col, None, end, value))
-        spans[line + 1].append((column, alias, end, value))
-    return spans
+        expr_row, expr_col = node.start_point
+        name_row, name_col = prop.start_point if prop is not None else node.start_point
+        sites.append(_Site(expr_row + 1, expr_col, name_row + 1, name_col,
+                           node.end_point.row + 1, _syntax_wait(node)))
+    return sites
 
 
 _JAVA_TYPES = {
@@ -131,7 +150,8 @@ class _JavaScopes:
         self.scopes: list[dict[str, str]] = [{}]
         self.visible: dict[str, list[str]] = defaultdict(list)
         self.fields: list[dict[str, str]] = []
-        self.methods: list[dict[str, str]] = []
+        self.methods: list[dict[str, list[tuple[int, bool, str]]]] = []
+        self.has_super: list[bool] = []
         self.single_imports: dict[str, str] = {}
         self.wild_imports: set[str] = set()
         self.package = ""
@@ -175,28 +195,36 @@ class _JavaScopes:
         return bindings[-1] if bindings else ""
 
     def kind(self, written: str) -> str:
-        if "." in written:
-            return _JAVA_TYPES.get(written, "")
-        local = f"{self.package}.{written}"
-        if "type:" + written in self.visible:
+        written = written.partition("<")[0].strip()
+        if written in _JAVA_TYPES:
+            return _JAVA_TYPES[written]
+        head, _, rest = written.partition(".")
+        tail = f".{rest}" if rest else ""
+        local = f"{self.package}.{head}{tail}"
+        if "type:" + head in self.visible:
             return _JAVA_TYPES.get(local, "")
-        if written in self.single_imports:
-            return _JAVA_TYPES.get(self.single_imports[written], "")
+        if head in self.single_imports:
+            return _JAVA_TYPES.get(self.single_imports[head] + tail, "")
         if local in _JAVA_TYPES:
             return _JAVA_TYPES[local]
-        return next((kind for full, kind in _JAVA_TYPES.items()
-                     if full.endswith("." + written) and full.rpartition(".")[0] in self.wild_imports), "")
+        return next((_JAVA_TYPES[full] for package in self.wild_imports
+                     if (full := f"{package}.{head}{tail}") in _JAVA_TYPES), "")
 
 
-def _java_zero_args(node: Node | None) -> bool:
-    return node is not None and all(node.named_child(i).is_extra for i in range(node.named_child_count))
+def _java_arity(parameters: Node | None) -> tuple[int, bool]:
+    if parameters is None:
+        return 0, False
+    items = [item for item in parameters.named_children if not item.is_extra and item.type != "receiver_parameter"]
+    if items and items[-1].type == "spread_parameter":
+        return len(items) - 1, True
+    return len(items), False
 
 
 def _java_class(
-    context: _JavaScopes, children: list[Node], record_fields: dict[str, str],
+    context: _JavaScopes, children: list[Node], record_fields: dict[str, str], *, has_super: bool,
 ) -> None:
     fields = record_fields.copy()
-    methods: dict[str, str] = {}
+    methods: dict[str, list[tuple[int, bool, str]]] = defaultdict(list)
     for name, kind in _java_type_names(children).items():
         context.bind(name, kind)
     for child in children:
@@ -204,12 +232,30 @@ def _java_class(
             kind = context.kind(_java_text(child, "type"))
             for declared in child.children_by_field_name("declarator"):
                 fields[_java_text(declared, "name")] = kind
-        elif child.type == "method_declaration" and _java_zero_args(field(child, "parameters")):
-            methods[_java_text(child, "name")] = context.kind(_java_text(child, "type"))
+        elif child.type == "method_declaration":
+            arity, varargs = _java_arity(field(child, "parameters"))
+            methods[_java_text(child, "name")].append((arity, varargs, context.kind(_java_text(child, "type"))))
+    if has_super:
+        for outer in context.fields:
+            for name in outer.keys() - fields.keys():
+                context.bind(name, "")
     for name, kind in fields.items():
         context.bind(name, kind)
     context.fields.append(fields)
     context.methods.append(methods)
+    context.has_super.append(has_super)
+
+
+def _java_factory(context: _JavaScopes, method: str, argc: int, *, explicit_this: bool) -> str:
+    for methods, has_super in zip(reversed(context.methods), reversed(context.has_super)):
+        if decls := methods.get(method):
+            matched = [kind for arity, varargs, kind in decls if not varargs and arity == argc]
+            if not matched:
+                matched = [kind for arity, varargs, kind in decls if varargs and argc >= arity]
+            return matched[0] if len(set(matched)) == 1 else ""
+        if explicit_this or has_super:
+            break
+    return ""
 
 
 def _java_receiver(context: _JavaScopes, expressions: dict[Node, str], node: Node | None) -> str:
@@ -227,21 +273,24 @@ def _java_receiver(context: _JavaScopes, expressions: dict[Node, str], node: Nod
 
 
 def _java_invocation(
-    context: _JavaScopes, expressions: dict[Node, str], spans: dict[int, list[_Span]], node: Node,
+    context: _JavaScopes, expressions: dict[Node, str], sites: list[_Site], node: Node,
 ) -> None:
     name = field(node, "name")
     if name is None:
         return
     obj = field(node, "object")
     receiver = _java_receiver(context, expressions, obj)
-    line = name.start_point.row + 1
-    value = True if receiver == "template" else UNKNOWN
-    spans[line].append((node.start_point.column, name.start_point.column, line, value))
+    expr_row, expr_col = node.start_point
+    name_row, name_col = name.start_point
+    sites.append(_Site(expr_row + 1, expr_col, name_row + 1, name_col, node.end_point.row + 1,
+                       True if receiver == "template" else UNKNOWN))
     method = text(name)
     if receiver == "builder":
         expressions[node] = "template" if method == "build" else "builder"
-    elif context.methods and (obj is None or obj.type == "this") and _java_zero_args(field(node, "arguments")):
-        kind = context.methods[-1].get(method, "")
+    elif context.methods and (obj is None or obj.type == "this"):
+        args = field(node, "arguments")
+        argc = sum(not arg.is_extra for arg in args.named_children) if args is not None else 0
+        kind = _java_factory(context, method, argc, explicit_this=obj is not None)
         if kind:
             expressions[node] = kind
 
@@ -253,7 +302,8 @@ def _java_enter(context: _JavaScopes, node: Node, children: list[Node], parent: 
     if kind in _JAVA_BODIES:
         record_fields = context.scopes[-1] if parent is not None and parent.type == "record_declaration" else {}
         context.scopes.append({})
-        _java_class(context, children, record_fields)
+        has_super = parent is not None and field(parent, "superclass") is not None
+        _java_class(context, children, record_fields, has_super=has_super)
     elif kind in _JAVA_SCOPES:
         context.scopes.append({})
     if kind == "lambda_expression":
@@ -272,14 +322,15 @@ def _java_enter(context: _JavaScopes, node: Node, children: list[Node], parent: 
 
 
 def _java_leave(
-    context: _JavaScopes, expressions: dict[Node, str], spans: dict[int, list[_Span]],
+    context: _JavaScopes, expressions: dict[Node, str], sites: list[_Site],
     node: Node, children: list[Node], parent: Node | None,
 ) -> None:
     kind = node.type
     if kind == "method_invocation":
-        _java_invocation(context, expressions, spans, node)
-    elif kind == "parenthesized_expression" and children:
-        expressions[node] = _java_receiver(context, expressions, children[0])
+        _java_invocation(context, expressions, sites, node)
+    elif kind == "parenthesized_expression":
+        inner = next((child for child in children if not child.is_extra), None)
+        expressions[node] = _java_receiver(context, expressions, inner)
     elif kind == "variable_declarator" and parent is not None and parent.type == "local_variable_declaration":
         if _java_text(parent, "type") == "var":
             context.bind(_java_text(node, "name"), _java_receiver(context, expressions, field(node, "value")))
@@ -291,10 +342,11 @@ def _java_leave(
     if kind in _JAVA_BODIES:
         context.fields.pop()
         context.methods.pop()
+        context.has_super.pop()
 
 
-def _java(root: Node) -> dict[int, list[_Span]]:
-    spans: dict[int, list[_Span]] = defaultdict(list)
+def _java(root: Node) -> list[_Site]:
+    sites: list[_Site] = []
     expressions: dict[Node, str] = {}
     top = root.named_children
     context = _JavaScopes(top)
@@ -303,7 +355,7 @@ def _java(root: Node) -> dict[int, list[_Span]]:
     while stack:
         node, parent, children = stack.pop()
         if children is not None:
-            _java_leave(context, expressions, spans, node, children, parent)
+            _java_leave(context, expressions, sites, node, children, parent)
             if parent is not None and parent.type == "try_with_resources_statement" and node == field(parent, "body"):
                 context.clear()
             continue
@@ -313,38 +365,55 @@ def _java(root: Node) -> dict[int, list[_Span]]:
         _java_enter(context, node, children, parent)
         stack.append((node, parent, children))
         stack.extend((child, node, None) for child in reversed(children))
-    return spans
+    return sites
 
 
-def _indexed_calls(
-    result: list[Call], indexes: list[int], parsed: Mapping[int, list[_Span]], *, name_line: bool,
+def _merge_waits(candidates: Sequence[_Site], line_end: int | None, *, check_end: bool) -> bool | str:
+    if check_end and line_end is not None:
+        candidates = [site for site in candidates if site.end_line == line_end] or candidates
+    values = {site.waits for site in candidates}
+    return next(iter(values)) if len(values) == 1 else UNKNOWN
+
+
+def _resolve_sites(
+    result: list[Call], indexes: list[int], sites: Sequence[_Site], *, is_java: bool,
 ) -> None:
+    by_name: dict[tuple[int, int], list[_Site]] = defaultdict(list)
+    by_expr: dict[tuple[int, int], list[_Site]] = defaultdict(list)
+    by_span: dict[tuple[int, int], list[tuple[int, _Site]]] = defaultdict(list)
+    for site in sites:
+        by_name[site.name_line, site.name_col].append(site)
+        by_expr[site.expr_line, site.expr_col].append(site)
+        if is_java:
+            by_span[site.name_line, site.name_line].append((site.name_col, site))
+        else:
+            by_span[site.expr_line, site.end_line].append((site.expr_col, site))
+            if site.name_line != site.expr_line:
+                by_span[site.name_line, site.end_line].append((site.name_col, site))
+
     groups: dict[tuple[int, int], list[int]] = defaultdict(list)
     for index in indexes:
         call = result[index]
-        end = call.line if name_line else call.line_end or call.line
+        end = call.line if is_java else (call.line_end or call.line)
         groups[call.line, end].append(index)
+        if call.column is None:
+            continue
+        key = (call.line, call.column)
+        candidates = by_name.get(key) or by_expr.get(key) or ()
+        value = _merge_waits(candidates, call.line_end, check_end=not is_java)
+        result[index] = replace(call, waits=value)
 
-    by_span: dict[tuple[int, int], list[_Span]] = defaultdict(list)
-    for line, spans in parsed.items():
-        for span in sorted(spans, key=lambda item: item[0]):
-            by_span[line, span[2]].append(span)
-    for key, selected in groups.items():
-        spans = by_span[key]
-        by_column: dict[int, bool | str] = {}
-        for start, alias, _, waits_value in spans:
-            for column in (start, alias):
-                if column is not None:
-                    by_column[column] = waits_value if by_column.get(column, waits_value) == waits_value else UNKNOWN
+    for span, selected in groups.items():
+        spans = sorted(by_span[span], key=lambda entry: entry[0])
         for position, index in enumerate(selected):
             call = result[index]
-            value: bool | str = UNKNOWN
             if call.column is not None:
-                value = by_column.get(call.column, UNKNOWN)
-            elif len(spans) == 1:
-                value = spans[0][3]
+                continue
+            value = UNKNOWN
+            if len(spans) == 1:
+                value = spans[0][1].waits
             elif len(spans) == len(selected):
-                value = spans[position][3]
+                value = spans[position][1].waits
             result[index] = replace(call, waits=value)
 
 
@@ -362,8 +431,8 @@ def waiting_calls(calls: Sequence[Call], files: Mapping[str, str]) -> list[Call]
                 result[indexes[position]] = call
         elif data and (grammar := _GRAMMARS.get(ext)):
             root = parse_loosely(grammar, data.encode())
-            parsed = _java(root) if ext == "java" else _syntax(root)
-            _indexed_calls(result, indexes, parsed, name_line=ext == "java")
+            sites = _java(root) if ext == "java" else _syntax(root)
+            _resolve_sites(result, indexes, sites, is_java=ext == "java")
     return result
 
 
