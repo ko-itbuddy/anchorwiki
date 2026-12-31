@@ -1,20 +1,20 @@
 """What a grouper gets and gives back, the rules every result must keep, and the rows it is stored as.
 
-A stored group is a calculation, never a fact: it has no evidence, and no search, answer or review takes it.
+A stored group has no evidence. Its assigned words can lead a search to its members.
 One more row for each algorithm, of the type `grouping`, says what the result was made from."""
 
 from __future__ import annotations
 
 import hashlib
-from collections import Counter
+from collections import Counter, defaultdict
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, NamedTuple
 
-from kagkit.domain.alignment import OWN_WORDS
+from kagkit.domain.alignment import GROUP_SEARCH_LINK, OWN_WORDS, tokenize_question
 from kagkit.domain.model import TOOL_CHECKED, Rows, canonical_json
 from kagkit.domain.documents import is_mention
-from kagkit.domain.node_id import NODE_REFERENCES, new_id
+from kagkit.domain.node_id import NODE_REFERENCES, new_id, search_text
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.refuted import without, without_refuted
 from kagkit.domain.row_hash import parse_row_key, row_key_for_row
@@ -94,12 +94,62 @@ def stored_rows(rows: Rows, pack: Pack) -> Stored:
 
 
 def without_calculated(rows: Rows, pack: Pack) -> Rows:
-    """`rows` without groups and all that hangs on one: what a reader may take for a fact."""
-    found = set(stored_rows(rows, pack))
+    """Remove calculated nodes and edges, projecting group word links onto their members for search."""
+    stored = stored_rows(rows, pack)
+    found = set(stored)
     ids = {key.removeprefix("node:") for key in found if key.startswith("node:")}
     for table, columns in NODE_REFERENCES.items() if ids else ():
         found |= {row_key_for_row(table, r) for r in rows.table(table) if any(str(r[c]) in ids for c in columns)}
-    return without(rows, found)
+    visible = without(rows, found)
+    if ids:
+        _index_group_words(rows, visible, memberships(stored))
+    return visible
+
+
+def memberships(stored: Stored) -> dict[str, set[str]]:
+    members: dict[str, set[str]] = defaultdict(set)
+    for table, row in stored.values():
+        if table == "node" and row["type"] == CLUSTER:
+            members[str(row["id"])]
+    for table, row in stored.values():
+        if table == "edge" and row["src"] in members:
+            members[str(row["src"])].add(str(row["dst"]))
+    return dict(members)
+
+
+def _index_group_words(rows: Rows, visible: Rows, groups: Mapping[str, set[str]]) -> None:
+    nodes = {str(n["id"]) for n in visible.table("node")}
+    for link in rows.table("node_concept"):
+        members = groups.get(str(link["node_id"]), set()) & nodes
+        concept = str(link["concept"])
+        if not members or visible.get("concept", (concept,)) is None:
+            continue
+        for member in sorted(members):
+            if visible.get("node_concept", (member, concept)) is None:
+                visible.upsert("node_concept", {
+                    "node_id": member, "concept": concept, "evidence": GROUP_SEARCH_LINK, "confidence": "heuristic",
+                })
+        if concept == OWN_WORDS + str(link["node_id"]) and visible.get("term", (concept.lower(), concept)) is None:
+            visible.upsert("term", {
+                "term": concept.lower(), "concept": concept, "origin": "extract", "evidence": "", "confidence": "heuristic",
+            })
+
+
+def group_search_terms(rows: Rows, pack: Pack) -> dict[str, tuple[str, ...]]:
+    """Deterministic suggestions from member identifiers and their current everyday words."""
+    sound = without_refuted(rows)
+    terms: dict[str, set[str]] = defaultdict(set)
+    for term in sound.table("term"):
+        terms[str(term["concept"])].add(str(term["term"]))
+    words: dict[str, set[str]] = defaultdict(set)
+    for link in sound.table("node_concept"):
+        words[str(link["node_id"])].update(terms.get(str(link["concept"]), ()))
+    return {
+        group: tuple(sorted({
+            word for member in members for word in (*tokenize_question(search_text(member)), *words.get(member, ()))
+        }))
+        for group, members in sorted(memberships(stored_rows(sound, pack)).items())
+    }
 
 
 def holds_nothing(pack: Pack, table: str, row: Mapping[str, Any]) -> bool:
@@ -137,14 +187,24 @@ def hand_problem(rows: Rows, pack: Pack, table: str, row: Mapping[str, Any]) -> 
     return ""
 
 
-def words_on_groups(rows: Rows, pack: Pack) -> dict[str, str]:
-    """The rows of everyday words that stand on a calculated group, where no search reads them: row key -> the word and
-    its group, "" for a row that only joins the two."""
-    groups = {OWN_WORDS + str(r["id"]): str(r["id"]) for t, r in stored_rows(rows, pack).values() if t == "node"}
+def words_on_groups(rows: Rows, pack: Pack, affected: Collection[str] | None = None) -> dict[str, str]:
+    """Rows that attach words to affected groups, including every reference to a group's own concept."""
+    ids = {str(r["id"]) for t, r in stored_rows(rows, pack).values() if t == "node"} if affected is None else set(affected)
+    groups = {OWN_WORDS + node: node for node in ids}
     return {
-        row_key_for_row(table, r): f"{r['term']} ({groups[str(r[column])]})" if table == "term" else ""
-        for table, column in (("concept", "key"), ("node_concept", "concept"), ("term", "concept")) if groups
-        for r in rows.table(table) if str(r[column]) in groups}
+        row_key_for_row(table, r): _recheck_word(table, r, groups)
+        for table, columns in (("concept", ("key",)), ("node_concept", ("concept",)), ("term", ("concept",)),
+                               ("concept_rel", ("src", "dst"))) if groups
+        for r in rows.table(table)
+        if any(str(r[column]) in groups for column in columns) or table == "node_concept" and str(r["node_id"]) in ids}
+
+
+def _recheck_word(table: str, row: Mapping[str, Any], groups: Mapping[str, str]) -> str:
+    if table == "term":
+        return f"{row['term']} ({groups[str(row['concept'])]})"
+    if table == "node_concept" and row["concept"] not in groups and row["node_id"] in groups.values():
+        return f"{row['concept']} ({row['node_id']})"
+    return ""
 
 
 # ---- input and result -----------------------------------------------------------------------------

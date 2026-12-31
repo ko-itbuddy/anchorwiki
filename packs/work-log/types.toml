@@ -105,3 +105,33 @@ label_ko = "선택지"
 src = ["option"]
 dst = ["decision"]
 writer = "tool"
+
+[types.skill]
+label_ko = "스킬"
+category = "log"
+fields = {}
+writer = "tool"
+
+[types.workflow_step]
+label_ko = "작업 단계"
+category = "log"
+fields = { state = "text", irreversible = "text", whom = "text?", what = "text?", how_to_verify = "text?", approval = "text?", reason = "text?", rollback = "text?", checked_count = "int?", commit = "text?", verdict = "text?" }
+writer = "tool"
+
+[rels.in_skill]
+label_ko = "스킬에 반영"
+src = ["lesson"]
+dst = ["skill"]
+writer = "tool"
+
+[rels.uses_skill]
+label_ko = "스킬 사용"
+src = ["workflow_step"]
+dst = ["skill"]
+writer = "tool"
+
+[rels.next_step]
+label_ko = "다음 단계"
+src = ["workflow_step"]
+dst = ["workflow_step"]
+writer = "tool"

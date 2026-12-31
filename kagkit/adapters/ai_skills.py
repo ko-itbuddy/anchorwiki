@@ -55,3 +55,31 @@ def _project_of(place: Path, home: Path) -> Path | None:
     around = [folder for folder in (place, *place.parents) if folder not in (home, *home.parents)]
     tools = {folder for folder, _, _ in _TOOLS}
     return next((folder for folder in around if (folder / ".git").exists()), None) or next((one.parent for one in around if one.name in tools), None)
+
+
+@dataclass(frozen=True)
+class SkillSource:
+    name: str
+    path: Path
+    owner: Path
+    shared: bool
+
+
+def skill_sources(place: Path, home: Path | None = None) -> tuple[SkillSource, ...]:
+    """Only writable source namespaces. Installed plugins and projected copies are outside them."""
+    home = (home or Path.home()).resolve()
+    shared = home / ".config" / "skillshare"
+    project = _project_of(place.resolve(), home)
+    roots = [(shared, "skills", _SKILL, True)]
+    if project:
+        roots.extend(((project, "agent-src/skills", "skill.src.md", False),
+                      (project, "skills", _SKILL, False), (project, ".agents/skills", _SKILL, False)))
+    found: dict[tuple[str, bool], SkillSource] = {}
+    for owner, folder, filename, is_shared in roots:
+        base = owner / folder
+        for path in sorted(base.glob(f"*/{filename}")):
+            if not path.is_file() or path.resolve() != path or path.stat().st_nlink != 1:
+                continue
+            key = path.parent.name, is_shared
+            found.setdefault(key, SkillSource(key[0], path, owner, is_shared))
+    return tuple(found.values())

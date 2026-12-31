@@ -113,6 +113,7 @@ _IDENTIFIER = re.compile(r"[A-Za-z][A-Za-z0-9]*_[A-Za-z0-9]|[a-z][A-Z]")
 PART = 0.5  # a row that holds less of what the KB knows of a longer question is weak
 ENOUGH = 1.5  # what a row must hold of the question, see `fitting`
 OWN_WORDS = "say."  # before a node id: the concept that holds the everyday words of this one row
+GROUP_SEARCH_LINK = "calculated group search"
 NOTHING = "no.subject"  # the concept of the words that say nothing: nothing is linked to it, and no question reaches it
 RULE_WEIGHT = 0.1  # a row whose name holds one of the words
 # Shares of a score: words of the question, words that a group added, rows that a concept names, confirmed rows.
@@ -508,11 +509,14 @@ def expand(question: str, rows: Rows, term_rules: TermRules | None = None) -> Ex
     if not result.typed:
         return result
     blocked = _refuted_names(rows)
+    group_words = {
+        str(link["concept"]) for link in rows.table("node_concept") if link["evidence"] == GROUP_SEARCH_LINK
+    }
     phrases: dict[str, set[str]] = defaultdict(set)
     words_of: dict[str, set[str]] = defaultdict(set)
     own_words: dict[bool, dict[str, set[str]]] = {True: defaultdict(set), False: defaultdict(set)}  # reviewed?
     for row in rows.table("concept"):
-        if row["key"].startswith(OWN_WORDS) or row["key"] == NOTHING:
+        if (row["key"].startswith(OWN_WORDS) and row["key"] not in group_words) or row["key"] == NOTHING:
             continue  # the words of a single row are looked for in a pass of their own
         for phrase in (str(row["phrase"]), str(row["key"]).replace("_", " ")):
             if phrase.strip() and (squeeze(phrase), row["key"]) not in blocked:
@@ -521,7 +525,7 @@ def expand(question: str, rows: Rows, term_rules: TermRules | None = None) -> Ex
     for term in rows.table("term"):
         if term["concept"] == NOTHING or (squeeze(term["term"]), term["concept"]) in blocked or (term["term"].lower(), term["concept"]) in blocked:
             continue
-        if term["concept"].startswith(OWN_WORDS):
+        if term["concept"].startswith(OWN_WORDS) and term["concept"] not in group_words:
             own_words[term["confidence"] == "confirmed"][term["term"].lower()].add(term["concept"])
         else:
             phrases[term["term"].lower()].add(term["concept"])

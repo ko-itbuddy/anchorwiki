@@ -3,6 +3,9 @@
 from dataclasses import dataclass
 from typing import Literal
 
+from kagkit.domain.lesson_files import Lesson
+from kagkit.domain.workflow_steps import one_line
+
 
 @dataclass(frozen=True)
 class RepoStamp:
@@ -92,3 +95,61 @@ def compare_provenance(repo: RepoStamp, models: ModelStamp, skills: list[SkillPr
     ok = not broken and (not strict_stamp or state == "current")
     return ProvenanceComparison(ok, state, axes, repo, recorded_repo, models,
                                 recorded_models.models_sha256 if recorded_models else None, skills, targets, repairs)
+
+
+def instruction_lines(text: str) -> list[tuple[int, str]]:
+    """Markdown body lines where an instruction could stand, with their disk line numbers."""
+    lines = []
+    front = text.startswith("---\n")
+    fence = ""
+    for number, line in enumerate(text.splitlines(), start=1):
+        if front:
+            front = number == 1 or line.strip() != "---"
+            continue
+        clean = line.strip()
+        if clean.startswith(("```", "~~~")):
+            mark = clean[:3]
+            fence = "" if fence == mark else fence or mark
+            continue
+        if not fence and clean and not clean.startswith(("#", "|", "<!--", ">")):
+            lines.append((number, _body(clean).partition(" <!-- anchorwiki-lesson:")[0]))
+    return lines
+
+
+def _body(line: str) -> str:
+    import re
+
+    return re.sub(r"^(?:[-*+] |\d+[.)] )", "", line)
+
+
+def promoted_line(lesson: Lesson) -> str:
+    sentence = one_line(lesson.sentence, "lesson sentence")
+    if "<!--" in sentence or "-->" in sentence:
+        raise ValueError("lesson sentence contains a Markdown comment delimiter")
+    return f"{sentence} <!-- anchorwiki-lesson:{lesson.id} -->"
+
+
+def promotion_is_present(text: str, lesson: Lesson) -> bool:
+    marker = promoted_line(lesson)
+    body_lines = {number for number, _ in instruction_lines(text)}
+    return any(number in body_lines and _body(line.strip()) == marker for number, line in enumerate(text.splitlines(), start=1))
+
+
+def rewrite_instruction(text: str, lesson: Lesson, line: int = 0) -> str:
+    from kagkit.domain.log_lessons import instruction_difference
+
+    if promotion_is_present(text, lesson):
+        return text
+    matches = [(number, kind) for number, sentence in instruction_lines(text)
+               if (kind := instruction_difference(sentence, lesson.sentence)) in ("contradiction", "redundancy")]
+    if len(matches) > 1 or line and (not matches or matches[0][0] != line):
+        raise ValueError("select a skill with one matching instruction and verify its current line")
+    if not matches:
+        return text.rstrip("\r\n") + f"\n\n- {promoted_line(lesson)}\n"
+    lines = text.splitlines(keepends=True)
+    at = matches[0][0] - 1
+    original = lines[at].rstrip("\r\n")
+    trimmed = original.lstrip()
+    start = len(original) - len(trimmed) + len(trimmed) - len(_body(trimmed))
+    lines[at] = original[:start] + promoted_line(lesson) + lines[at][len(original):]
+    return "".join(lines)
