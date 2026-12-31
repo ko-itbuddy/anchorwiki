@@ -166,47 +166,89 @@ fn show_line(ui: &mut egui::Ui, line: Option<&Line<'_>>, mark: Mark) {
 }
 
 fn install_font(context: &egui::Context, items: &[ReviewItem]) -> Option<HashSet<char>> {
-    for path in font_candidates() {
-        let Ok(bytes) = fs::read(path) else { continue };
-        let candidate = (0..32)
-            .filter_map(|index| {
-                FontRef::try_from_slice_and_index(&bytes, index)
-                    .ok()
-                    .map(|font| (index, font))
-            })
-            .find(|(_, font)| {
-                ['한', '맞', '반', '건']
-                    .iter()
-                    .all(|ch| font.glyph_id(*ch).0 != 0)
-            });
+    for path in korean_font_candidates() {
+        let Ok(bytes) = fs::read(&path) else { continue };
+        let candidate = font_faces(&path, &bytes).find(|(_, font)| {
+            ['한', '맞', '반', '건']
+                .into_iter()
+                .all(|ch| font.glyph_id(ch).0 != 0)
+        });
         let Some((index, font)) = candidate else {
             continue;
         };
-        let missing = items
+        let mut remaining: HashSet<char> = items
             .iter()
             .flat_map(ReviewItem::cjk_chars)
             .filter(|ch| font.glyph_id(*ch).0 == 0)
             .collect();
         let mut fonts = FontDefinitions::default();
-        let mut system = FontData::from_owned(bytes);
-        system.index = index;
-        fonts
-            .font_data
-            .insert("system-korean".into(), system.into());
-        for family in [FontFamily::Proportional, FontFamily::Monospace] {
-            fonts
-                .families
-                .entry(family)
-                .or_default()
-                .push("system-korean".into());
+        register_font(&mut fonts, "system-korean".into(), bytes, index);
+        if !remaining.is_empty() {
+            register_cjk_fallbacks(&mut fonts, &mut remaining);
         }
         context.set_fonts(fonts);
-        return Some(missing);
+        return Some(remaining);
     }
     None
 }
 
-fn font_candidates() -> Vec<PathBuf> {
+fn font_faces<'a>(path: &Path, bytes: &'a [u8]) -> impl Iterator<Item = (u32, FontRef<'a>)> {
+    let count = if path
+        .extension()
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("ttc"))
+    {
+        32
+    } else {
+        1
+    };
+    (0..count).filter_map(move |index| {
+        FontRef::try_from_slice_and_index(bytes, index)
+            .ok()
+            .map(|font| (index, font))
+    })
+}
+
+fn register_font(fonts: &mut FontDefinitions, name: String, bytes: Vec<u8>, index: u32) {
+    let mut data = FontData::from_owned(bytes);
+    data.index = index;
+    fonts.font_data.insert(name.clone(), data.into());
+    for family in [FontFamily::Proportional, FontFamily::Monospace] {
+        fonts.families.entry(family).or_default().push(name.clone());
+    }
+}
+
+fn register_cjk_fallbacks(fonts: &mut FontDefinitions, remaining: &mut HashSet<char>) {
+    let mut next = 0;
+    for path in supplemental_font_candidates() {
+        let Ok(bytes) = fs::read(&path) else { continue };
+        let mut faces = Vec::new();
+        for (index, font) in font_faces(&path, &bytes) {
+            let before = remaining.len();
+            remaining.retain(|ch| font.glyph_id(*ch).0 == 0);
+            if remaining.len() < before {
+                faces.push(index);
+            }
+            if remaining.is_empty() {
+                break;
+            }
+        }
+        if let Some((&last, others)) = faces.split_last() {
+            for &index in others {
+                register_font(fonts, format!("system-cjk-{next}"), bytes.clone(), index);
+                next += 1;
+            }
+            register_font(fonts, format!("system-cjk-{next}"), bytes, last);
+            next += 1;
+        }
+        if remaining.is_empty() {
+            break;
+        }
+    }
+}
+
+const LINUX_KOREAN_PREFIXES: &[&str] = &["NotoSansCJK", "NanumGothic"];
+
+fn korean_font_candidates() -> Vec<PathBuf> {
     if cfg!(target_os = "macos") {
         return [
             "/System/Library/Fonts/AppleSDGothicNeo.ttc",
@@ -216,11 +258,55 @@ fn font_candidates() -> Vec<PathBuf> {
         .into();
     }
     if cfg!(target_os = "windows") {
-        let windows = std::env::var_os("SystemRoot").unwrap_or_else(|| r"C:\Windows".into());
-        return vec![PathBuf::from(windows).join("Fonts").join("malgun.ttf")];
+        return vec![windows_fonts().join("malgun.ttf")];
     }
+    linux_font_candidates(LINUX_KOREAN_PREFIXES)
+}
+
+fn supplemental_font_candidates() -> Vec<PathBuf> {
+    if cfg!(target_os = "macos") {
+        return [
+            "/System/Library/Fonts/PingFang.ttc",
+            "/System/Library/Fonts/Hiragino Sans GB.ttc",
+            "/System/Library/Fonts/Supplemental/Songti.ttc",
+            "/System/Library/Fonts/Supplemental/AppleGothic.ttf",
+            "/System/Library/Fonts/Supplemental/Arial Unicode.ttf",
+        ]
+        .map(PathBuf::from)
+        .into();
+    }
+    if cfg!(target_os = "windows") {
+        let directory = windows_fonts();
+        return [
+            "msyh.ttc",
+            "simsun.ttc",
+            "YuGothR.ttc",
+            "meiryo.ttc",
+            "mingliu.ttc",
+        ]
+        .map(|name| directory.join(name))
+        .into();
+    }
+    linux_font_candidates(&[
+        "NotoSansCJK",
+        "NanumGothic",
+        "DroidSansFallback",
+        "WenQuanYi",
+        "IPAGothic",
+        "VL-Gothic",
+    ])
+}
+
+fn windows_fonts() -> PathBuf {
+    let windows = std::env::var_os("SystemRoot").unwrap_or_else(|| r"C:\Windows".into());
+    PathBuf::from(windows).join("Fonts")
+}
+
+fn linux_font_candidates(prefixes: &[&str]) -> Vec<PathBuf> {
     let mut fonts = Vec::new();
-    find_linux_fonts(Path::new("/usr/share/fonts"), 4, &mut fonts);
+    for directory in ["/usr/share/fonts", "/usr/local/share/fonts"] {
+        find_linux_fonts(Path::new(directory), prefixes, &mut fonts);
+    }
     fonts.sort_by_key(|path| {
         let name = path.file_name().unwrap_or_default().to_string_lossy();
         (
@@ -232,7 +318,7 @@ fn font_candidates() -> Vec<PathBuf> {
     fonts
 }
 
-fn find_linux_fonts(directory: &Path, depth: u8, fonts: &mut Vec<PathBuf>) {
+fn find_linux_fonts(directory: &Path, prefixes: &[&str], fonts: &mut Vec<PathBuf>) {
     let Ok(entries) = fs::read_dir(directory) else {
         return;
     };
@@ -240,17 +326,75 @@ fn find_linux_fonts(directory: &Path, depth: u8, fonts: &mut Vec<PathBuf>) {
         let name = entry.file_name();
         let name = name.to_string_lossy();
         let path = entry.path();
-        if ["NotoSansCJK", "NanumGothic"]
-            .iter()
-            .any(|prefix| name.starts_with(prefix))
+        if prefixes.iter().any(|prefix| name.starts_with(prefix))
             && [".ttf", ".ttc", ".otf"]
                 .iter()
                 .any(|suffix| name.ends_with(suffix))
             && path.is_file()
         {
             fonts.push(path);
-        } else if depth > 0 && entry.file_type().is_ok_and(|kind| kind.is_dir()) {
-            find_linux_fonts(&path, depth - 1, fonts);
+        } else if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+            find_linux_fonts(&path, prefixes, fonts);
         }
+    }
+}
+
+#[cfg(all(test, target_os = "macos"))]
+mod tests {
+    use super::*;
+    use crate::model::ConfirmBlocked;
+
+    fn item(ch: char) -> ReviewItem {
+        ReviewItem {
+            row_key: "node:example".into(),
+            row_sha256: "digest".into(),
+            next_round: 1,
+            statement: ch.to_string(),
+            evidence: vec![Excerpt {
+                source: "document".into(),
+                text: "excerpt".into(),
+                old_text: None,
+                current_text: None,
+                changed: false,
+            }],
+            evidence_ok: true,
+        }
+    }
+
+    #[test]
+    fn mac_cjk_fallback_allows_confirmation() {
+        let ch = '丌';
+        let primary = fs::read("/System/Library/Fonts/AppleSDGothicNeo.ttc").unwrap();
+        let songti = fs::read("/System/Library/Fonts/Supplemental/Songti.ttc").unwrap();
+        assert_eq!(FontRef::try_from_slice(&primary).unwrap().glyph_id(ch).0, 0);
+        assert_ne!(FontRef::try_from_slice(&songti).unwrap().glyph_id(ch).0, 0);
+
+        let context = egui::Context::default();
+        let items = vec![item(ch)];
+        let missing = install_font(&context, &items).unwrap();
+        assert!(missing.is_empty());
+        let _ = context.run(egui::RawInput::default(), |context| {
+            context.fonts_mut(|fonts| {
+                for family in [FontFamily::Proportional, FontFamily::Monospace] {
+                    assert!(fonts.has_glyph(&egui::FontId::new(14.0, family), ch));
+                }
+            });
+        });
+        let mut session = ReviewSession::new(items, |ch| !missing.contains(&ch));
+        session.confirm_current("read").unwrap();
+    }
+
+    #[test]
+    fn mac_uncovered_cjk_glyph_blocks_confirmation() {
+        let ch = '\u{323af}';
+        let context = egui::Context::default();
+        let items = vec![item(ch)];
+        let missing = install_font(&context, &items).unwrap();
+        assert_eq!(missing, HashSet::from([ch]));
+        let mut session = ReviewSession::new(items, |ch| !missing.contains(&ch));
+        assert_eq!(
+            session.confirm_current("read"),
+            Err(ConfirmBlocked::MissingGlyphs)
+        );
     }
 }
