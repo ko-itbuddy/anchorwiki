@@ -85,41 +85,17 @@ def _shim_text(windows: bool) -> str:
     """`gungye_wiki.adapters.program.shim_target` reads the folder out of it again. `--version` answers without building an
     environment, and a command that has to build one says so first."""
     script, first = ROOT / "scripts" / "gye.py", f"{_MARK}; {SHIM_IS_SAFE}"
+    if windows:
+        # Use the same bootstrap as the archive, with one batch-to-native argv handoff.
+        launcher = (ROOT / "scripts" / "gye.cmd").read_text(encoding="utf-8")
+        target = str(script).replace("%", "%%")
+        launcher = launcher.replace('"%~dp0gye.py"', f'"{target}" --gye-windows-shim')
+        # The project marker is also read by shim_target.
+        return f'@rem {first} --project "{ROOT}"\n{launcher}'.replace("\n", "\r\n")
     try:
         place = parser_packages.environment(ROOT)
     except OSError:
         place = None
-    if windows:
-        # As in scripts/gye.cmd: uv is looked up from the folder of this file and never from the open one.
-        lines = [
-            f"@rem {first}", "@setlocal", '@set "PYTHONUTF8=1"', '@set "NoDefaultCurrentDirectoryInExePath=1"',
-        ]
-        if place is not None:
-            full = '@if "%UV_PROJECT_ENVIRONMENT:~{}%"=="{}" set "kag_full=1"'
-            lines.extend([
-                f'@if not defined UV_PROJECT_ENVIRONMENT if defined GUNGYE_WIKI_CACHE_DIR (set "UV_PROJECT_ENVIRONMENT=%GUNGYE_WIKI_CACHE_DIR%\\{place.name}") '
-                f'else (set "UV_PROJECT_ENVIRONMENT=%USERPROFILE%\\.cache\\gungye-wiki\\{place.name}")',
-                # A relative folder would be one below the open folder, which may be a stranger's.
-                '@set "kag_full="', full.format("1,2", ":\\"), full.format("1,2", ":/"), full.format("0,2", "\\\\"),
-                f'@if defined kag_full if exist "%UV_PROJECT_ENVIRONMENT%\\complete" if exist "%UV_PROJECT_ENVIRONMENT%\\Scripts\\python.exe" '
-                f'(@"%UV_PROJECT_ENVIRONMENT%\\Scripts\\python.exe" -I -X utf8 "{script}" %* & exit /b)',
-            ])
-        else:
-            win_py = rf"{ROOT}\.venv\Scripts\python.exe"
-            lines.append(
-                f'@if not defined UV_PROJECT_ENVIRONMENT if exist "{win_py}" '
-                f'(@"{win_py}" -I -X utf8 "{script}" %* & exit /b)'
-            )
-        lines.extend([
-            f'@if "%~1"=="--version" (@call "{ROOT}\\scripts\\gye.cmd" --version & exit /b)',
-            '@set "uv="', '@pushd "%~dp0"',
-            '@for %%P in (uv.exe) do @set "uv=%%~$PATH:P"', "@popd",
-            "@if not defined uv (echo gye needs uv on PATH: https://docs.astral.sh/uv/ 1>&2 & exit /b 1)",
-            '@set "kag_env=%UV_PROJECT_ENVIRONMENT%"', f'@if not defined kag_env set "kag_env={ROOT}\\.venv"',
-            f'@if not exist "%kag_env%\\Scripts\\python.exe" echo {_PREPARING} 1>&2',
-            f'@"%uv%" run --project "{ROOT}" "{script}" %*', "",
-        ])
-        return "\r\n".join(lines)
     quoted = [str(p).replace("'", "'\\''") for p in (ROOT, script)]
     posix_py = str(ROOT / ".venv" / "bin" / "python").replace("'", "'\\''")
     if place is not None:
@@ -381,5 +357,40 @@ def _start(argv: list[str]) -> int:
     return code
 
 
+def _windows_shim_start(argv: list[str]) -> int:
+    if argv[:1] == ["--version"]:
+        return _start(argv)
+    from gungye_wiki.adapters.system.on_path import is_full
+
+    try:
+        cache = parser_packages.environment(ROOT)
+    except OSError:
+        cache = None
+    configured = os.environ.get("UV_PROJECT_ENVIRONMENT") or ""
+    place = Path(configured) if configured else cache or ROOT / ".venv"
+    python = place / "Scripts" / "python.exe"
+    script = str(ROOT / "scripts" / "gye.py")
+    full_place = is_full(str(place), windows=True)
+    if full_place and python.is_file() and (
+        (place / "complete").is_file() if cache is not None else not configured
+    ):
+        command = [str(python), "-I", "-X", "utf8", script]
+        return subprocess.run([*command, *argv], check=False).returncode
+    uv = on_path("uv.exe")
+    if not uv:
+        print("gye needs uv on PATH: https://docs.astral.sh/uv/", file=sys.stderr)
+        return 1
+    env = {**os.environ}
+    if not configured and cache is not None and full_place:
+        env["UV_PROJECT_ENVIRONMENT"] = str(place)
+    if not (full_place and python.is_file()):
+        print(_PREPARING, file=sys.stderr)
+    command = [uv, "run", "--project", str(ROOT), script]
+    return subprocess.run([*command, *argv], env=env, check=False).returncode
+
+
 if __name__ == "__main__":
-    raise SystemExit(_start(sys.argv[1:]))
+    args = sys.argv[1:]
+    if windows_shells() and args[:1] == ["--gye-windows-shim"]:
+        raise SystemExit(_windows_shim_start(args[1:]))
+    raise SystemExit(_start(args))

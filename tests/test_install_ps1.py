@@ -9,7 +9,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest import mock
 
@@ -106,15 +106,49 @@ class InstallPs1ContractTest(unittest.TestCase):
             (root / installation.SHIPPED).write_bytes(b"\xef\xbb\xbfREADME.md\n")
             self.assertEqual(installation.not_shipped(root), ["extra.txt"])
 
-    def test_windows_shim_and_gye_cmd_set_utf8_and_allow_uv_managed_python(self) -> None:
-        with mock.patch.object(gye.parser_packages, "kind_of", return_value="copy"):
-            win_shim = gye._shim_text(True)
-        self.assertIn('@set "PYTHONUTF8=1"', win_shim)
-        gye_cmd = (ROOT / "scripts" / "gye.cmd").read_text(encoding="utf-8")
-        self.assertIn('set "PYTHONUTF8=1"', gye_cmd)
-        self.assertNotIn("uv python find --system", gye_cmd)
-        self.assertIn("uv python find --no-project --no-config --no-python-downloads", gye_cmd)
-        self.assertIn("python install 3.13", gye_cmd)
+    def test_windows_shim_uses_archive_bootstrap(self) -> None:
+        shim = gye._shim_text(True)
+        for launcher in (shim, (ROOT / "scripts" / "gye.cmd").read_text(encoding="utf-8")):
+            self.assertIn('set "PYTHONUTF8=1"', launcher)
+            self.assertIn("python find --no-project --no-config --no-python-downloads", launcher)
+            self.assertIn("python install 3.13", launcher)
+            self.assertNotIn("python find --system", launcher)
+            self.assertNotIn("%~1", launcher)
+            self.assertEqual(launcher.count("%*"), 1)
+            self.assertIn("exit /b %errorlevel%", launcher)
+
+    def test_windows_shim_passes_user_arguments_as_a_list(self) -> None:
+        args = ["doctor", 'a space "quote" & caret^ percent%']
+        uv = r"C:\tools\uv.exe"
+        with (
+            mock.patch.object(gye.parser_packages, "environment", return_value=None),
+            mock.patch.object(gye, "on_path", return_value=uv) as lookup,
+            mock.patch.object(gye.subprocess, "run", return_value=mock.Mock(returncode=7)) as run,
+            mock.patch.dict(os.environ, {"UV_PROJECT_ENVIRONMENT": "relative"}),
+            redirect_stderr(io.StringIO()),
+        ):
+            self.assertEqual(gye._windows_shim_start(args), 7)
+        lookup.assert_called_once_with("uv.exe")
+        command, = run.call_args.args
+        self.assertEqual(command, [uv, "run", "--project", str(ROOT), str(ROOT / "scripts" / "gye.py"), *args])
+        self.assertFalse(run.call_args.kwargs.get("shell", False))
+
+    def test_windows_shim_starts_a_complete_cache_without_uv(self) -> None:
+        cache = Path("C:/cache/parsers")
+        args = ["ask", "one & two"]
+        with (
+            mock.patch.object(gye.parser_packages, "environment", return_value=cache),
+            mock.patch.object(Path, "is_file", return_value=True),
+            mock.patch.object(gye, "on_path") as lookup,
+            mock.patch.object(gye.subprocess, "run", return_value=mock.Mock(returncode=0)) as run,
+            mock.patch.dict(os.environ, {"UV_PROJECT_ENVIRONMENT": ""}),
+        ):
+            self.assertEqual(gye._windows_shim_start(args), 0)
+        lookup.assert_not_called()
+        run.assert_called_once_with(
+            [str(cache / "Scripts" / "python.exe"), "-I", "-X", "utf8", str(ROOT / "scripts" / "gye.py"), *args],
+            check=False,
+        )
 
     def test_setup_windows_path_check_is_case_and_slash_insensitive(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

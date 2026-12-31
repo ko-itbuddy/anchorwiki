@@ -139,17 +139,15 @@ class SameAsAloneTest(unittest.TestCase):
 
 
 class AncDispatchAndShimTest(unittest.TestCase):
-    def test_shim_text_includes_direct_python_fast_paths_and_stays_safe(self) -> None:
+    def test_posix_shim_includes_direct_python_fast_paths_and_stays_safe(self) -> None:
         tmp = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
         clone = tmp / "clone"
         (clone / ".git").mkdir(parents=True)
         (clone / "uv.lock").write_text("lock", encoding="utf-8")
         with mock.patch.object(gye, "ROOT", clone), mock.patch.object(gye.parser_packages, "kind_of", return_value="clone"):
             posix_clone = gye._shim_text(False)
-            win_clone = gye._shim_text(True)
         self.assertIn(".venv/bin/python", posix_clone.replace("\\", "/"))  # Windows writes the path in its own way
         self.assertNotIn("UV_PROJECT_ENVIRONMENT=", posix_clone)
-        self.assertIn(r".venv\Scripts\python.exe", win_clone)
         shim = tmp / "gye"
         shim.write_text(posix_clone, encoding="utf-8")
         self.assertTrue(shim_is_safe(shim))
@@ -160,11 +158,8 @@ class AncDispatchAndShimTest(unittest.TestCase):
         (copy_root / "uv.lock").write_text("lock", encoding="utf-8")
         with mock.patch.object(gye, "ROOT", copy_root), mock.patch.object(gye.parser_packages, "kind_of", return_value="copy"):
             posix_copy = gye._shim_text(False)
-            win_copy = gye._shim_text(True)
         self.assertIn("complete", posix_copy)
         self.assertIn("bin/python", posix_copy.replace("\\", "/"))
-        self.assertIn("complete", win_copy)
-        self.assertIn(r"Scripts\python.exe", win_copy)
         copy_shim = tmp / "gye-copy"
         copy_shim.write_text(posix_copy, encoding="utf-8")
         self.assertTrue(shim_is_safe(copy_shim))
