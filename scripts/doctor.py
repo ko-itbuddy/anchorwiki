@@ -418,15 +418,22 @@ def _version_char(char: str) -> bool:
     return char.isalnum() or char in "_.+-"
 
 
+def _version_identifiers(text: str) -> bool:
+    return all(part.isascii() and part.replace("-", "a").isalnum() for part in text.split("."))
+
+
 def _version(text: str) -> str:
     text = text.removeprefix("v")
-    core = text.partition("-")[0].partition("+")[0]
+    before_build, plus, build = text.partition("+")
+    if plus and not _version_identifiers(build):
+        return ""
+    core, dash, pre = before_build.partition("-")
     parts = core.split(".")
-    tail = text[len(core):]
-    if len(parts) == 3 and all(part.isdecimal() for part in parts):
-        if not tail or len(tail) > 1 and all(_version_char(c) for c in tail[1:]) and "+" not in tail[1:]:
-            return text
-    return ""
+    if len(parts) != 3 or not all(part.isdecimal() for part in parts):
+        return ""
+    if dash and not _version_identifiers(pre):
+        return ""
+    return text
 
 
 def _version_in(text: str) -> str:

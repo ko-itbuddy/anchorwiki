@@ -326,16 +326,26 @@ class TestQueryJSONPagination(_Settings):
         direct = json.loads(self.ok(answer, *base, "--format", "json"))
         self.assertEqual(packet["facts"], direct["facts"])
         self.assertEqual(packet.get("filter"), direct.get("filter"))
-        self.assertTrue(packet["facts"])
+        self.assertEqual(len(packet["facts"]), 30)
+        for flag, value in (("--sort", "created"), ("--limit", "1"), ("--after", "decision.refund-000")):
+            with self.subTest(flag=flag):
+                code, out, err = run(query, *base, "--json", flag, value)
+                self.assertEqual(code, 2, out + err)
+                self.assertIn("work without --plan", err)
 
-    def test_former_id_cursor_in_text(self) -> None:
+    def test_former_id_cursor_in_text_and_json(self) -> None:
         kb = self._kb_with_decisions(2)
         base = ("--kb", str(kb), "--offline", "--type", "decision", "--sort", "created", "--limit", "1")
-        code, out, err = run(query, *base, "--after", "decision.before-migration")
-        self.assertEqual(code, 0, out + err)
-        self.assertIn("is called decision.refund-000 now", err)
-        self.assertIn("decision.refund-001", out)
-        self.assertNotIn("decision.refund-000", out)
+        for flags in ((), ("--json",)):
+            with self.subTest(flags=flags):
+                code, out, err = run(query, *base, "--after", "decision.before-migration", *flags)
+                self.assertEqual(code, 0, out + err)
+                self.assertIn("is called decision.refund-000 now", err)
+                if flags:
+                    self.assertEqual([item["id"] for item in json.loads(out)["facts"]], ["decision.refund-001"])
+                else:
+                    self.assertIn("decision.refund-001", out)
+                    self.assertNotIn("decision.refund-000", out)
 
     def test_filtered_listing_reports_matches_through_last_page(self) -> None:
         kb = self._kb_with_decisions(8)

@@ -362,22 +362,19 @@ def produce_answer(
     use_alignment: bool = True,
     cache: SourceCache | None = None,
     view_cache: ViewCache | None = None,
-    sync_mode: str = "auto_before_io",
-    ttl_seconds: int = 1800,
+    sync_mode: str = "auto_before_io", ttl_seconds: int = 1800,
     unverified_badge: str = "미확인",
-    latest_sources: frozenset[str] = frozenset(),
-    history: SourceHistory | None = None,
+    latest_sources: frozenset[str] = frozenset(), history: SourceHistory | None = None,
     notes: tuple[str, ...] = (),
     about: Callable[[], tuple[str, ...]] = tuple,  # asked when the originals have been read
     own_reader: Collection[str] = (),  # sources that a program of the user reads
     files_on: FilesOnBranch | None = None,  # None: nothing is compared with a running branch
-    include_stale: bool = False,
-    include_refuted: bool = False,
+    include_stale: bool = False, include_refuted: bool = False,
     peers: PeerGuard | None = None,
     where: Where = Where(), page: Page | None = None,
+    resolve_after: Callable[[CheckedView], str | None] | None = None,
     grouper: str = NO_GROUPER,
-    folders: PeerKB | None = None,
-    originals: OpenOriginals | None = None,
+    folders: PeerKB | None = None, originals: OpenOriginals | None = None,
     all_warnings: bool = False,
     all_relations: bool = False,  # of every item of the answer, not only of what the question calls by name
     values: Callable[[], AskedValues] | None = None,
@@ -399,6 +396,11 @@ def produce_answer(
         )
     if view is None:
         return AnswerOutcome(False, 1, errors=tuple(view_errors))
+    if plan is None and page and page.after and resolve_after is not None:
+        after = resolve_after(view)
+        if after is None:
+            return AnswerOutcome(True, 0)
+        page = replace(page, after=after)
     with step("search"):
         result = query_view(
             fs, codec, clock, pack, evidence_adapters, view,

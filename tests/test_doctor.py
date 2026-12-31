@@ -52,6 +52,15 @@ def program(folder: Path, version: str) -> Path:
 
 
 class JudgmentTest(unittest.TestCase):
+    def test_companion_version_keeps_build_metadata(self) -> None:
+        self.assertEqual(doctor._version_in("example v1.2.3-rc.1+build"), "1.2.3-rc.1+build")
+        self.assertEqual(doctor._version_in("1.2.3+20261231"), "1.2.3+20261231")
+
+    def test_companion_version_rejects_invalid_suffixes(self) -> None:
+        for version in ("1.2.3+", "1.2.3-", "1.2.3+a+b", "1.2.3-rc..1", "1.2.3+a.", "1.2.3-rc_1", "1.2.3+é"):
+            with self.subTest(version=version):
+                self.assertEqual(doctor._version_in(version), "")
+
     def test_which_version_is_older(self) -> None:
         for one, other, older in ((OLD, NEW, True), (NEW, OLD, False), ("0.3.0.dev0", NEW, True), (NEW, "0.3.0.dev0", False), ("0.9.0", "0.10.0", True),
                                   (OLD, OLD, False), ("what", NEW, False)):
