@@ -292,6 +292,103 @@ class Web {
                 code = "import httpx\n" + imports + signature + client + body
                 self.assert_reader_waits(PythonClientReader(), "web.py", code, [expected])
 
+    def test_python_waits_resolve_global_and_nonlocal_declarations(self):
+        call = 'client.get("http://orders.example/a")'
+        header = "import httpx\nclient = httpx.AsyncClient()\n"
+        cases = (
+            ("global jumps to module", "asyncio = Local()", "import asyncio", "global asyncio", UNKNOWN),
+            ("global skips enclosing value", "import asyncio", "asyncio = Local()", "global asyncio", False),
+            ("nonlocal forwards import", "asyncio = Local()", "import asyncio", "nonlocal asyncio", False),
+            ("nonlocal shadows module import", "import asyncio", "asyncio = Local()", "nonlocal asyncio", UNKNOWN),
+            ("nonlocal rebinding", "import asyncio", "import asyncio",
+             "nonlocal asyncio\n            asyncio = Local()", UNKNOWN),
+        )
+        for name, module, outer, declaration, expected in cases:
+            with self.subTest(binding=name):
+                code = (f"{header}{module}\n"
+                        f"def outer():\n    {outer}\n"
+                        "    def middle():\n"
+                        "        def run():\n"
+                        f"            {declaration}\n"
+                        f"            asyncio.create_task({call})\n")
+                self.assert_reader_waits(PythonClientReader(), "web.py", code, [expected])
+
+    def test_python_waits_isolate_comprehension_targets_and_export_walrus(self):
+        call = 'client.get("http://orders.example/a")'
+        header = ("import httpx\nfrom asyncio import create_task\n"
+                  "def run(helpers):\n    client = httpx.AsyncClient()\n")
+        cases = (
+            ("iteration target", "[create_task(1) for create_task in helpers]", False),
+            ("walrus target", "[(create_task := h) for h in helpers]", UNKNOWN),
+        )
+        for name, expression, expected in cases:
+            with self.subTest(binding=name):
+                code = f"{header}    {expression}\n    create_task({call})\n"
+                self.assert_reader_waits(PythonClientReader(), "web.py", code, [expected])
+        code = f"{header}    [h for create_task in create_task({call}) for h in helpers]\n"
+        self.assert_reader_waits(PythonClientReader(), "web.py", code, [False])
+
+    def test_python_waits_distinguish_live_and_final_module_bindings(self):
+        code = ('import httpx\nfrom asyncio import create_task\n'
+                'client = httpx.AsyncClient()\n'
+                'def run():\n'
+                '    create_task(client.get("http://orders.example/a"))\n'
+                'create_task(client.get("http://orders.example/b"))\n'
+                'def outer():\n'
+                '    def patch():\n'
+                '        global create_task\n'
+                '        create_task = helper\n')
+        self.assert_reader_waits(PythonClientReader(), "web.py", code, [UNKNOWN, False])
+
+    def test_python_waits_follow_class_body_order_and_skip_class_in_methods(self):
+        code = ('import httpx\nfrom asyncio import create_task\n'
+                'client = httpx.AsyncClient()\n'
+                'class C:\n'
+                '    create_task(client.get("http://orders.example/a"))\n'
+                '    create_task = helper\n'
+                '    create_task(client.get("http://orders.example/b"))\n'
+                '    async def m(self):\n'
+                '        create_task(client.get("http://orders.example/c"))\n'
+                '    del create_task\n'
+                '    create_task(client.get("http://orders.example/d"))\n'
+                '    if conditional:\n'
+                '        del create_task\n'
+                '    create_task(client.get("http://orders.example/e"))\n')
+        self.assert_reader_waits(PythonClientReader(), "web.py", code, [False, UNKNOWN, False, False, UNKNOWN])
+
+    def test_python_waits_evaluate_assignment_rhs_before_sequential_binding(self):
+        header = "import httpx\nfrom asyncio import create_task\nclient = httpx.AsyncClient()\n"
+        assignment = 'create_task = create_task(client.get("http://orders.example/a"))\n'
+        for scope, body in (("module", assignment), ("class", f"class C:\n    {assignment}")):
+            with self.subTest(scope=scope):
+                self.assert_reader_waits(PythonClientReader(), "web.py", header + body, [False])
+
+    def test_python_waits_evaluate_definition_headers_in_the_enclosing_scope(self):
+        header = "import httpx\nfrom asyncio import create_task\nclient = httpx.AsyncClient()\n"
+        call = 'create_task(client.get("http://orders.example/a"))'
+        cases = (
+            ("decorator", f"@{call}\ndef create_task():\n    pass"),
+            ("default", f"def create_task(arg={call}):\n    pass"),
+            ("keyword default", f"def create_task(*, arg={call}):\n    pass"),
+            ("parameter annotation", f"def create_task(arg: {call}):\n    pass"),
+            ("return annotation", f"def create_task() -> {call}:\n    pass"),
+            ("class base", f"class create_task({call}):\n    pass"),
+            ("class keyword", f"class create_task(metaclass={call}):\n    pass"),
+            ("class body", f"class create_task:\n    {call}"),
+        )
+        for name, body in cases:
+            with self.subTest(binding=name):
+                self.assert_reader_waits(PythonClientReader(), "web.py", header + body, [False])
+
+    def test_python_waits_respect_star_import_at_lookup_time(self):
+        header = "import httpx\nfrom asyncio import create_task\nclient = httpx.AsyncClient()\n"
+        code = (header +
+                'def run():\n    create_task(client.get("http://orders.example/a"))\n'
+                'create_task(client.get("http://orders.example/b"))\n'
+                'from unknown import *\n'
+                'create_task(client.get("http://orders.example/c"))\n')
+        self.assert_reader_waits(PythonClientReader(), "web.py", code, [UNKNOWN, False, UNKNOWN])
+
     def test_python_waits_resolve_requests_at_the_call_site(self):
         url = '"http://orders.example/a"'
         cases = (

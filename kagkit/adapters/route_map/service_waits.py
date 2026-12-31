@@ -5,11 +5,11 @@ from __future__ import annotations
 import ast
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field as dataclass_field, replace
+from typing import Literal
 
 from kagkit.adapters.route_map.java_code import REST_TEMPLATE
 from kagkit.adapters.route_map.middleware_chain import UNKNOWN
-from kagkit.adapters.route_map.python_clients import _Import, _Module
 from kagkit.adapters.route_map.syntax import Node, field, parse_loosely, text, walk
 from kagkit.adapters.route_map.ts_calls import _site_property
 from kagkit.domain.route_map import Call
@@ -39,16 +39,260 @@ def _method(node: ast.expr) -> str:
     return node.id if isinstance(node, ast.Name) else ""
 
 
-def _dotted(module: _Module, node: ast.AST) -> str:
+_OTHER = object()
+_DELETED = object()
+_FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)
+_COMPREHENSIONS = (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)
+_BRANCHES = (ast.If, ast.Try, ast.TryStar, ast.For, ast.AsyncFor, ast.While, ast.Match)
+
+
+@dataclass(frozen=True)
+class _Import:
+    dotted: str
+
+
+@dataclass
+class _PyScope:
+    kind: Literal["module", "class", "function", "comp"]
+    live: dict[str, list[object]] = dataclass_field(default_factory=dict)
+    final: dict[str, list[object]] = dataclass_field(default_factory=dict)
+    locals: dict[str, list[object]] = dataclass_field(default_factory=dict)
+    globals_set: set[str] = dataclass_field(default_factory=set)
+    nonlocals_set: set[str] = dataclass_field(default_factory=set)
+
+
+_PyChain = tuple[_PyScope, ...]
+
+
+@dataclass(frozen=True)
+class _PyBinding:
+    name: str
+    value: object
+    conditional: bool
+
+
+def _nonlocal_scope(name: str, enclosing: _PyChain) -> _PyScope | None:
+    return next((scope for scope in reversed(enclosing)
+                 if scope.kind == "function" and name in scope.locals), None)
+
+
+def _lookup(name: str, scope_chain: _PyChain, *, in_function: bool) -> Sequence[object]:
+    current = scope_chain[-1]
+    module = scope_chain[0]
+    module_names = module.final if in_function else module.live
+    for index in range(len(scope_chain) - 1, -1, -1):
+        scope = scope_chain[index]
+        if scope.kind == "class" and scope is not current:
+            continue
+        if scope.kind == "module" or name in scope.globals_set:
+            return () if "*" in module_names else module_names.get(name, ())
+        if name in scope.nonlocals_set:
+            owner = _nonlocal_scope(name, scope_chain[:index])
+            return () if owner is None else owner.locals[name]
+        names = scope.live if scope.kind == "class" else scope.locals
+        if "*" in names:
+            return ()
+        if name in names:
+            return names[name]
+    return ()
+
+
+def _dotted_at(node: ast.expr, scope_chain: _PyChain, *, in_function: bool) -> str:
     if isinstance(node, ast.Name):
-        found = module.look(node.id, node)
-        if len(found) == 1 and isinstance(found[0], _Import):
-            one = found[0]
-            return f"{one.module}.{one.name}" if one.name else one.module
-        return ""
-    if isinstance(node, ast.Attribute) and (front := _dotted(module, node.value)):
+        found = _lookup(node.id, scope_chain, in_function=in_function)
+        return found[0].dotted if len(found) == 1 and isinstance(found[0], _Import) else ""
+    if isinstance(node, ast.Attribute) and (front := _dotted_at(node.value, scope_chain, in_function=in_function)):
         return f"{front}.{node.attr}"
     return ""
+
+
+class _PyWalk:
+    """Record bindings and calls in execution order during one AST walk."""
+
+    def __init__(self) -> None:
+        self.events: list[tuple[_PyChain, _PyBinding | ast.Call]] = []
+        self.awaited: set[ast.expr] = set()
+
+    def bind(self, chain: _PyChain, name: str, value: object, conditional: bool) -> None:
+        self.events.append((chain, _PyBinding(name, value, conditional)))
+
+    def visit(self, node: ast.AST, chain: _PyChain, conditional: bool = False) -> None:
+        scope = chain[-1]
+        if isinstance(node, _FUNCTIONS):
+            self.function(node, chain, conditional)
+        elif isinstance(node, ast.ClassDef):
+            self.class_body(node, chain, conditional)
+        elif isinstance(node, _COMPREHENSIONS):
+            self.comprehension(node, chain, conditional)
+        elif isinstance(node, (ast.Global, ast.Nonlocal)):
+            declarations = scope.globals_set if isinstance(node, ast.Global) else scope.nonlocals_set
+            declarations.update(node.names)
+        elif isinstance(node, (ast.Import, ast.ImportFrom)):
+            self.imports(node, chain, conditional)
+        elif isinstance(node, ast.Name) and isinstance(node.ctx, (ast.Store, ast.Del)):
+            self.bind(chain, node.id, _DELETED if isinstance(node.ctx, ast.Del) else _OTHER, conditional)
+        elif isinstance(node, (ast.Assign, ast.AnnAssign, ast.AugAssign, ast.NamedExpr, ast.For, ast.AsyncFor)):
+            self.assignment(node, chain, conditional)
+        else:
+            self.children(node, chain, conditional)
+
+    def children(self, node: ast.AST, chain: _PyChain, conditional: bool) -> None:
+        if isinstance(node, ast.Call):
+            self.events.append((chain, node))
+        elif isinstance(node, ast.Await):
+            self.awaited.add(node.value)
+        if isinstance(node, ast.ExceptHandler):
+            if node.type is not None:
+                self.visit(node.type, chain, conditional)
+            if node.name:
+                self.bind(chain, node.name, _OTHER, conditional)
+            for statement in node.body:
+                self.visit(statement, chain, conditional)
+            return
+        conditional = conditional or isinstance(node, _BRANCHES)
+        if isinstance(node, ast.Dict):
+            for key, value in zip(node.keys, node.values):
+                if key is not None:
+                    self.visit(key, chain, conditional)
+                self.visit(value, chain, conditional)
+            return
+        for part in ast.iter_child_nodes(node):
+            self.visit(part, chain, conditional)
+        if isinstance(node, (ast.MatchAs, ast.MatchStar)) and node.name:
+            self.bind(chain, node.name, _OTHER, conditional)
+        elif isinstance(node, ast.MatchMapping) and node.rest:
+            self.bind(chain, node.rest, _OTHER, conditional)
+
+    def function(self, node: ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda,
+                 chain: _PyChain, conditional: bool) -> None:
+        inner = (*chain, _PyScope("function"))
+        args = node.args
+        if not isinstance(node, ast.Lambda):
+            for decorator in node.decorator_list:
+                self.visit(decorator, chain, conditional)
+        for default in (*args.defaults, *args.kw_defaults):
+            if default is not None:
+                self.visit(default, chain, conditional)
+        for arg in (*args.posonlyargs, *args.args, args.vararg, *args.kwonlyargs, args.kwarg):
+            if arg is not None:
+                if arg.annotation is not None:
+                    self.visit(arg.annotation, chain, conditional)
+                self.bind(inner, arg.arg, _OTHER, False)
+        if isinstance(node, ast.Lambda):
+            self.visit(node.body, inner)
+            return
+        if node.returns is not None:
+            self.visit(node.returns, chain, conditional)
+        self.bind(chain, node.name, _OTHER, conditional)
+        for statement in node.body:
+            self.visit(statement, inner)
+
+    def class_body(self, node: ast.ClassDef, chain: _PyChain, conditional: bool) -> None:
+        for expression in (*node.decorator_list, *node.bases, *(key.value for key in node.keywords)):
+            self.visit(expression, chain, conditional)
+        inner = (*chain, _PyScope("class"))
+        for statement in node.body:
+            self.visit(statement, inner)
+        self.bind(chain, node.name, _OTHER, conditional)
+
+    def comprehension(self, node: ast.ListComp | ast.SetComp | ast.DictComp | ast.GeneratorExp,
+                      chain: _PyChain, conditional: bool) -> None:
+        inner = (*chain, _PyScope("comp"))
+        for index, generator in enumerate(node.generators):
+            self.visit(generator.iter, inner if index else chain, conditional if not index else True)
+            self.visit(generator.target, inner, True)
+            for condition in generator.ifs:
+                self.visit(condition, inner, True)
+        expressions = (node.key, node.value) if isinstance(node, ast.DictComp) else (node.elt,)
+        for expression in expressions:
+            self.visit(expression, inner, True)
+
+    def imports(self, node: ast.Import | ast.ImportFrom, chain: _PyChain, conditional: bool) -> None:
+        for alias in node.names:
+            if isinstance(node, ast.Import):
+                name = alias.asname or alias.name.partition(".")[0]
+                dotted = alias.name if alias.asname else name
+            else:
+                name = alias.asname or alias.name
+                prefix = "." * node.level + (node.module or "")
+                dotted = prefix + ("." if node.module else "") + alias.name
+            self.bind(chain, name, _Import(dotted), conditional)
+
+    def assignment(self, node: ast.Assign | ast.AnnAssign | ast.AugAssign | ast.NamedExpr | ast.For | ast.AsyncFor,
+                   chain: _PyChain, conditional: bool) -> None:
+        if isinstance(node, (ast.For, ast.AsyncFor)):
+            self.visit(node.iter, chain, conditional)
+            self.visit(node.target, chain, True)
+            for statement in (*node.body, *node.orelse):
+                self.visit(statement, chain, True)
+            return
+        if isinstance(node, ast.AugAssign) and not isinstance(node.target, ast.Name):
+            self.visit(node.target, chain, conditional)
+            self.visit(node.value, chain, conditional)
+            return
+        if node.value is not None:
+            self.visit(node.value, chain, conditional)
+        if isinstance(node, ast.NamedExpr):
+            while chain[-1].kind == "comp":
+                chain = chain[:-1]
+        targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+        for target in targets:
+            if node.value is not None or chain[-1].kind == "function" or not isinstance(target, ast.Name):
+                self.visit(target, chain, conditional)
+        if isinstance(node, ast.AnnAssign):
+            self.visit(node.annotation, chain, conditional)
+
+
+def _collect_bindings(events: Sequence[tuple[_PyChain, _PyBinding | ast.Call]]) -> None:
+    forwarded: list[tuple[_PyChain, _PyBinding]] = []
+    for chain, event in events:
+        if not isinstance(event, _PyBinding):
+            continue
+        scope, name = chain[-1], event.name
+        if scope.kind == "module" or name in scope.globals_set:
+            names = chain[0].final
+        elif name in scope.nonlocals_set:
+            forwarded.append((chain, event))
+            continue
+        elif scope.kind in {"function", "comp"}:
+            names = scope.locals
+        else:
+            continue
+        names.setdefault(name, []).append(event.value)
+    for chain, event in forwarded:
+        if (owner := _nonlocal_scope(event.name, chain[:-1])) is not None:
+            owner.locals[event.name].append(event.value)
+
+
+def _live_binding(chain: _PyChain, event: _PyBinding, *, in_function: bool) -> None:
+    scope, name = chain[-1], event.name
+    if name in scope.globals_set and not in_function:
+        scope = chain[0]
+    elif name in scope.globals_set or name in scope.nonlocals_set:
+        return
+    if scope.kind not in {"module", "class"}:
+        return
+    if event.conditional:
+        scope.live[name] = [_OTHER]
+    elif event.value is _DELETED:
+        scope.live.pop(name, None)
+    else:
+        scope.live[name] = [event.value]
+
+
+def _python_bindings(tree: ast.Module) -> tuple[dict[ast.Call, str], set[ast.expr]]:
+    walk = _PyWalk()
+    walk.visit(tree, (_PyScope("module"),))
+    # Final lexical bindings can come after a call. Replay the recorded events for live names.
+    _collect_bindings(walk.events)
+    dotted_calls: dict[ast.Call, str] = {}
+    for chain, event in walk.events:
+        in_function = any(scope.kind == "function" for scope in chain)
+        if isinstance(event, _PyBinding):
+            _live_binding(chain, event, in_function=in_function)
+        else:
+            dotted_calls[event] = _dotted_at(event.func, chain, in_function=in_function)
+    return dotted_calls, walk.awaited
 
 
 def _python(data: str) -> dict[int, list[tuple[int, int, bool | str]]]:
@@ -56,17 +300,12 @@ def _python(data: str) -> dict[int, list[tuple[int, int, bool | str]]]:
         tree = ast.parse(data)
     except (ValueError, SyntaxError, RecursionError):
         return {}
-    module = _Module(tree)
-    nodes = list(ast.walk(tree))
-    awaited = {node.value for node in nodes if isinstance(node, ast.Await)}
-    detached = {arg for node in nodes if isinstance(node, ast.Call)
-                and _dotted(module, node.func) in {"asyncio.create_task", "asyncio.tasks.create_task"}
+    dotted_calls, awaited = _python_bindings(tree)
+    detached = {arg for node, target in dotted_calls.items()
+                if target in {"asyncio.create_task", "asyncio.tasks.create_task"}
                 for arg in node.args}
     result: dict[int, list[tuple[int, int, bool | str]]] = defaultdict(list)
-    for node in nodes:
-        if not isinstance(node, ast.Call):
-            continue
-        target = _dotted(module, node.func)
+    for node, target in dotted_calls.items():
         mod_name, _, method_name = target.rpartition(".")
         sync = mod_name == "requests" and method_name in _HTTP_METHODS
         if node in awaited or node in detached or sync or _method(node.func) in _HTTP_METHODS:
