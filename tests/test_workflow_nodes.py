@@ -2,12 +2,20 @@
 
 from __future__ import annotations
 
+import sys
 import unittest
+from pathlib import Path
 from unittest import mock
 
-from kagkit.domain.workflow_steps import Check, Step
-from scripts import log
-from tests.test_log_index import LogCase
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+import tests  # noqa: E402, F401
+
+from kagkit.domain.workflow_steps import Check, Step  # noqa: E402
+from scripts import log  # noqa: E402
+from tests.test_log_index import LogCase  # noqa: E402
 
 
 class WorkflowTest(unittest.TestCase):

@@ -57,7 +57,9 @@ STATE = "grouping.by-file/"
 def node(node_id: str, kind: str = "function", grade: str = "tool-checked", **attrs: str) -> Change:
     name = node_id.rpartition("::")[2]
     if kind == "function":
-        attrs = {"path": place_of(node_id)[2], "symbol": name}
+        place = place_of(node_id)
+        assert place is not None, node_id
+        attrs = {"path": place[2], "symbol": name}
     row = {"id": node_id, "type": kind, "label": name, "summary": "", "attrs_json": canonical_json(attrs), "origin": "extract", "confidence": grade}
     return Change("upsert", "node", row)
 
@@ -602,12 +604,32 @@ class TestTheCommand(GroupCase):
     def left(self) -> tuple[set[str], int]:
         return {t["term"] for t in self.rows().table("term") if t["concept"].startswith("say.")}, len(self.rows().table("review"))
 
-    def test_words_that_stand_on_a_group_are_told(self) -> None:
+    def test_words_on_a_current_group_do_not_warn(self) -> None:
         self.words_on_a_group()
         found = checks.groups(self.rows(), PACK, "by-file", True)
+        self.assertEqual((found.ok, found.warning), (True, False))
+
+    def test_membership_drift_warns_about_words_until_regrouped(self) -> None:
+        self.words_on_a_group()
+        self.assertTrue(delete_rows(self.codec, self.dumps, PACK, CLOCK, [f"node:{B}"], reason="gone", apply=True).ok)
+        found = checks.groups(self.rows(), PACK, "by-file", False)
         self.assertEqual((found.ok, found.warning), (True, True))
-        self.assertIn("1 everyday word(s) stand on groups", found.detail)
-        self.assertIn("scripts/group.py", found.detail)
+        self.assertIn("re-check 1 search word(s)", found.detail)
+        done = self.group()
+        self.assertTrue(done.ok, done.error)
+        self.assertEqual(done.words, (f"주문 일 ({ORDERS})",))
+        self.assertFalse(checks.groups(self.rows(), PACK, "by-file", True).warning)
+
+    def test_orphan_group_words_warn_and_clear(self) -> None:
+        concept = f"say.{ORDERS}"
+        self.tool(Change("upsert", "concept", {"key": concept, "phrase": "orders", "confidence": "heuristic"}),
+                  Change("upsert", "term", {"term": "주문 일", "concept": concept, "evidence": "",
+                                            "origin": "agent", "confidence": "heuristic"}))
+        found = checks.groups(self.rows(), PACK, "none", False)
+        self.assertEqual((found.ok, found.warning), (True, True))
+        self.assertIn("search words refer to 1 missing group(s)", found.detail)
+        self.assertEqual(clear_groups(self.codec, self.dumps, PACK, faults_of).words, (f"주문 일 ({ORDERS})",))
+        self.assertFalse(checks.groups(self.rows(), PACK, "none", False).warning)
 
     def test_clear_takes_out_the_words_that_stand_on_a_group(self) -> None:
         self.words_on_a_group()
@@ -615,7 +637,8 @@ class TestTheCommand(GroupCase):
         with redirect_stdout(said):
             code = group_cli._tell("", clear_groups(self.codec, self.dumps, PACK, faults_of), False, False)
         self.assertEqual(code, 0)
-        self.assertIn("1 everyday word(s) stood on calculated groups, where no search reads them, and were taken out: 주문 일", said.getvalue())
+        self.assertIn("re-check 1 search word(s) from changed or removed groups", said.getvalue())
+        self.assertIn(f"주문 일 ({ORDERS})", said.getvalue())
         self.assertEqual(self.left(), ({"주문 읽기"}, 0))
 
     def test_the_preview_names_the_words_and_leaves_them(self) -> None:
@@ -631,8 +654,12 @@ class TestTheCommand(GroupCase):
         self.assertEqual((done.words, done.written), ((f"주문 일 ({ORDERS})",), True))
         self.assertEqual(self.left(), ({"주문 읽기"}, 0))
 
-    def test_a_run_takes_out_the_words_of_a_group_that_stays(self) -> None:
-        self.takes_them_out(by_file)
+    def test_a_run_preserves_the_words_and_reviews_of_an_unchanged_group(self) -> None:
+        self.words_on_a_group()
+        before = self.files()
+        done = self.group()
+        self.assertTrue(done.ok, done.error)
+        self.assertEqual((done.words, done.written, self.files()), ((), False, before))
 
     def test_a_run_takes_out_the_words_of_a_group_that_goes(self) -> None:
         self.takes_them_out(lambda nodes, edges, seed=0: ("by-file", "1", [Group("all", "all", (A, B, C, D))]))

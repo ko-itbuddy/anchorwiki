@@ -199,6 +199,26 @@ def words_on_groups(rows: Rows, pack: Pack, affected: Collection[str] | None = N
         if any(str(r[column]) in groups for column in columns) or table == "node_concept" and str(r["node_id"]) in ids}
 
 
+def orphaned_group_words(rows: Rows, pack: Pack) -> set[str]:
+    """Calculated group IDs named by words after their owner node has gone."""
+    if not is_calculated(pack, "node", {"type": CLUSTER}):
+        return set()
+    ids = {str(row["key"]).removeprefix(OWN_WORDS) for row in rows.table("concept")
+           if str(row["key"]).startswith(f"{OWN_WORDS}{CLUSTER}.")}
+    ids.update(str(row["node_id"]) for row in rows.table("node_concept")
+               if str(row["node_id"]).startswith(f"{CLUSTER}."))
+    return {key for key in ids if rows.get("node", (key,)) is None}
+
+
+def group_membership_drift(stored: Stored) -> bool:
+    """Whether the saved result differs from the grouping rows still on disk."""
+    current = _result_hash(stored)
+    return bool(stored) and not any(
+        attrs_of(row).get("result") == current
+        for table, row in stored.values() if table == "node" and row["type"] == GROUPING
+    )
+
+
 def _recheck_word(table: str, row: Mapping[str, Any], groups: Mapping[str, str]) -> str:
     if table == "term":
         return f"{row['term']} ({groups[str(row['concept'])]})"

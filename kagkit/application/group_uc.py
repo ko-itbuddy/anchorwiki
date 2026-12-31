@@ -17,6 +17,7 @@ from kagkit.domain.grouping import (
     Stored,
     UnknownGrouper,
     broken_rules,
+    group_membership_drift,
     grouping_input,
     input_hash,
     look,
@@ -25,6 +26,7 @@ from kagkit.domain.grouping import (
     renamed_groups,
     rows_of,
     stored_rows,
+    orphaned_group_words,
     words_on_groups,
 )
 from kagkit.domain.model import Change, Rows
@@ -132,6 +134,9 @@ def _replace(codec: DumpCodec, dump_dir: str, pack: Pack, check_rows: RowChecker
             if members != after.get(group) or stored.get(f"node:{group}") != wanted.get(f"node:{group}")
         }
         affected.update(str(ch.row["id"]) for ch in gone if ch.table == "node")
+        affected.update(orphaned_group_words(rows, pack))
+        if group_membership_drift(stored):
+            affected.update(before)
         words = words_on_groups(rows, pack, affected)
         done = replace(
             done, added=len(new), removed=len(gone) + len(words), renamed=renamed_groups(stored, wanted) if wanted else (),

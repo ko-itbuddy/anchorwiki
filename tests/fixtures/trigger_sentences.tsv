@@ -125,3 +125,8 @@ put these repositories into one wiki	add-source
 move the wiki into the repository	add-source
 이번 수정 영향 지도랑 전후 화면 비교 보고서로 그려 줘	impact-report
 Build an impact report with the diagram and screen change cards	impact-report
+수정에 착수하기 전에 변경 범위 확인 부탁해	before-change
+이번 변경을 코드와 문서 근거로 PR 검토해 줘	grounded-pr-review
+다음 세션에서 이어서 할 수 있게 인계 자료 압축해 줘	context-pack
+배포 전에 이 저장소 위키 상태 점검을 해 줘	wiki-hygiene
+반복된 작업 기록에서 교훈 반영 후보를 찾아 줘	lesson-harvest

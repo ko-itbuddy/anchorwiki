@@ -1,11 +1,22 @@
 """Calculated group terms find members and survive only while their group is unchanged."""
 
-from kagkit.domain.alignment import expand
-from kagkit.application.words_uc import word_changes
-from kagkit.domain.grouping import Group, without_calculated
-from kagkit.domain.model import Change
-from scripts import build as build_cli, group as group_cli, query as query_cli
-from tests.test_groups_store import A, B, C, D, ORDERS, PACK, GroupCase
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+import tests  # noqa: E402, F401
+
+from kagkit.domain.alignment import expand  # noqa: E402
+from kagkit.application.words_uc import word_changes  # noqa: E402
+from kagkit.domain.grouping import Group, without_calculated  # noqa: E402
+from kagkit.domain.model import Change  # noqa: E402
+from scripts import build as build_cli, group as group_cli, query as query_cli  # noqa: E402
+from tests.test_groups_store import A, B, C, D, ORDERS, PACK, GroupCase  # noqa: E402
 
 
 class GroupSearchTerms(GroupCase):

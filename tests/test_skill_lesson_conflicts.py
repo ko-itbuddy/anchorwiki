@@ -3,15 +3,23 @@
 from __future__ import annotations
 
 import subprocess
+import sys
 import unittest
+from pathlib import Path
 from unittest import mock
 
-from kagkit.adapters.ai_skills import SkillSource
-from kagkit.domain.lesson_doubles import Instruction, audit_lessons
-from kagkit.domain.lesson_files import Lesson
-from kagkit.domain.skill_provenance import promoted_line, promotion_is_present, rewrite_instruction
-from scripts import _log_lessons, log
-from tests.test_log_index import LogCase
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+import tests  # noqa: E402, F401
+
+from kagkit.adapters.ai_skills import SkillSource  # noqa: E402
+from kagkit.domain.lesson_doubles import Instruction, audit_lessons  # noqa: E402
+from kagkit.domain.lesson_files import Lesson  # noqa: E402
+from kagkit.domain.skill_provenance import promoted_line, promotion_is_present, rewrite_instruction  # noqa: E402
+from scripts import _log_lessons, log  # noqa: E402
+from tests.test_log_index import LogCase  # noqa: E402
 
 
 class SkillLessonTest(unittest.TestCase):
