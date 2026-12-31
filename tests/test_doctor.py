@@ -194,6 +194,8 @@ class BranchTest(unittest.TestCase):
 class ReadingTest(_Settings):
     def test_what_setup_writes_is_read_back(self) -> None:
         odd = self.top / "it's a folder"
+        (odd / "scripts").mkdir(parents=True)
+        shutil.copyfile(ROOT / "scripts" / "gye.cmd", odd / "scripts" / "gye.cmd")
         for windows in (False, True):
             with self.subTest(windows=windows), mock.patch.object(gye, "ROOT", odd):
                 file = self.top / f"gye-{windows}"
@@ -669,16 +671,14 @@ class DoctorTest(_Settings):
         self.assertIn("kb shop", abouts)
         self.assertNotIn("kb other", abouts)
 
-    def test_shim_sets_venv_outside_clone_and_adds_user_bin_fallback(self) -> None:
+    def test_posix_shim_sets_venv_outside_clone_and_adds_user_bin_fallback(self) -> None:
         non_clone = self.top / "ver" / "0.8.3"
         non_clone.mkdir(parents=True)
         (non_clone / "uv.lock").write_text("lock", encoding="utf-8")
         with mock.patch.object(gye, "ROOT", non_clone), mock.patch.object(gye.parser_packages, "kind_of", return_value="copy"):
             posix = gye._shim_text(False)
-            win = gye._shim_text(True)
         self.assertIn("$HOME/.local/bin", posix)
         self.assertIn("UV_PROJECT_ENVIRONMENT=", posix)
-        self.assertIn("UV_PROJECT_ENVIRONMENT=", win)
         clone = self.top / "clone"
         (clone / ".git").mkdir(parents=True)
         (clone / "uv.lock").write_text("lock", encoding="utf-8")

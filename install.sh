@@ -87,8 +87,10 @@ has_shim_mark() {
 }
 
 file_stamp() {
-  [ -f "$1" ] && [ ! -L "$1" ] &&
-    LC_ALL=C ls -ild -- "$1" 2>/dev/null | awk 'NR == 1 { print $1, substr($2, 1, 10) }'
+  [ -f "$1" ] && [ ! -L "$1" ] || return 1
+  # Read the inode and mode of one file, before the filename field, on Linux and macOS.
+  # shellcheck disable=SC2012
+  LC_ALL=C ls -ild -- "$1" 2>/dev/null | awk 'NR == 1 { print $1, substr($2, 1, 10) }'
 }
 
 # Puts `gye` into ~/.local/bin. When it does not start from there, what was there before is put back.
