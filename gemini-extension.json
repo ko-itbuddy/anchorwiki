@@ -1,6 +1,6 @@
 {
   "name": "gungye-wiki",
-  "version": "0.9.5",
+  "version": "0.10.0",
   "description": "Zero-vector hexagonal Gungye Wiki (Cross-Git-Repo, Figma, Confluence, static sync).",
   "contextFileName": "rules/AGENTS.md"
 }

@@ -1,5 +1,84 @@
 # 변경 기록 (Changelog)
 
+## 0.10.0
+
+[English](#0100-in-english)
+
+이 통합 릴리스에서 CLI를 `gye`로 바꿨습니다. `anc` 호환 shim은 제공하지 않습니다. `gye setup`과 `gye self uninstall`은 설치기가 관리하는 표시가 있는 기존 `anc` shim만 제거합니다. 다른 `anc` 프로그램은 보존합니다. 기존 지식 베이스 파일 형식은 그대로 사용할 수 있습니다.
+
+### 업데이트 안내
+
+> [!IMPORTANT]
+> `anc` 호환 shim은 제공하지 않습니다. `gye`로 전환하세요. 설정은 자동 이동하지 않습니다. `gye setup` 안내에 따라 필요한 설정 파일을 직접 새 폴더로 복사하세요.
+
+- `anc` 대신 `gye`를 사용하세요. 환경 변수 접두사는 `ANCHORWIKI_*` 및 `KAG_*`에서 `GUNGYE_WIKI_*`로 바뀌었습니다. 새 설정 폴더는 `~/.config/gungye-wiki`입니다. `~/.config/anchorwiki`의 설정은 자동 이동하지 않으므로 필요한 파일을 직접 복사하세요. 저장소 주소는 [ko-itbuddy/gungye-wiki](https://github.com/ko-itbuddy/gungye-wiki)입니다 ([#571](https://github.com/ko-itbuddy/gungye-wiki/issues/571)).
+- `kb.toml`, `kag.yaml`, `sqldump-6` 형식은 바뀌지 않았습니다.
+- 0.9.5에서 업그레이드할 때는 `install -d -m 700 ~/.config/gungye-wiki`로 새 폴더를 만들고, `~/.config/anchorwiki/`에서 `knowledge-bases.toml`과 `trusted-folders.txt` 중 존재하는 파일만 복사하세요. 복사한 파일 권한은 600으로 두세요. 각 KB에 `gye build --kb <이름 또는 경로>`를 한 번 실행한 뒤 처음 `gye check`를 실행하세요. 로컬 검색 DB가 다시 만들어지며 KB 파일은 바뀌지 않습니다. 0.9.5 프로그램(`~/.local/share/anchorwiki/program/...`)과 이전 설정 폴더 `~/.config/anchorwiki`는 `gye self uninstall` 실행 뒤에도 남습니다.
+- `install.sh`(0.10.0 이상; 이전 버전은 해당 태그의 스크립트), `install.ps1`, Homebrew 또는 Scoop으로 설치할 수 있습니다. PyPI와 npm의 `gungye-wiki` 설치 명령은 각 배포처에 0.10.0이 게시된 뒤 사용할 수 있습니다. npm은 `uv`의 `uvx` 또는 PATH에 있는 기존 `gye`가 필요합니다. WinGet은 0.10.0에 포함되지 않으며 후속 이슈 [#575](https://github.com/ko-itbuddy/gungye-wiki/issues/575)에서 진행합니다.
+
+### 더한 것
+
+- **Wave 1 · 코드와 자료 읽기:** 여러 위치를 묻는 질문에서 후보 파일 코드를 읽어 답을 고릅니다. Lua/Luau 언어 서버와 Roblox 지도 어댑터, `.hwp`·`.apkg` 문서, macOS 직접 Git 호출을 더했습니다. Java Lombok 오버로드, 반박된 인용 보기, 클론에서 보이지 않던 코드 연결 줄도 고쳤습니다 ([#540](https://github.com/ko-itbuddy/gungye-wiki/issues/540), [#545](https://github.com/ko-itbuddy/gungye-wiki/issues/545), [#548](https://github.com/ko-itbuddy/gungye-wiki/issues/548), [#549](https://github.com/ko-itbuddy/gungye-wiki/issues/549), [#524](https://github.com/ko-itbuddy/gungye-wiki/issues/524), [#532](https://github.com/ko-itbuddy/gungye-wiki/issues/532), [#544](https://github.com/ko-itbuddy/gungye-wiki/issues/544), [#547](https://github.com/ko-itbuddy/gungye-wiki/issues/547), [#409](https://github.com/ko-itbuddy/gungye-wiki/issues/409), [#251](https://github.com/ko-itbuddy/gungye-wiki/issues/251)).
+- **Wave 2 · 속도, 저장, 검색, 지도:** 선택형 Rust 가속과 표준 라이브러리 기반 파서 전환을 진행했습니다. `init --ci` 경량 검사, 압축·Git 병합형 `sqldump-6`, 문서 조각을 덤프에서 분리, 수동·오프라인 동기화, `cache stats`·`cache prune`, 읽기 전용 `words --export`, 로컬 전용 커밋 경고를 더했습니다. Roblox 전체 프로젝트와 Unity 6 지도, 서버 템플릿 경로, 대체된 결정·안내서 우선 검색, 받아들일 수 있는 주석 줄, 원본 폴더 없는 클론의 캐시와 문장 질문 검색도 개선했습니다 ([#278](https://github.com/ko-itbuddy/gungye-wiki/issues/278), [#79](https://github.com/ko-itbuddy/gungye-wiki/issues/79), [#237](https://github.com/ko-itbuddy/gungye-wiki/issues/237), [#266](https://github.com/ko-itbuddy/gungye-wiki/issues/266), [#492](https://github.com/ko-itbuddy/gungye-wiki/issues/492), [#550](https://github.com/ko-itbuddy/gungye-wiki/issues/550), [#551](https://github.com/ko-itbuddy/gungye-wiki/issues/551), [#554](https://github.com/ko-itbuddy/gungye-wiki/issues/554), [#555](https://github.com/ko-itbuddy/gungye-wiki/issues/555), [#556](https://github.com/ko-itbuddy/gungye-wiki/issues/556), [#557](https://github.com/ko-itbuddy/gungye-wiki/issues/557), [#558](https://github.com/ko-itbuddy/gungye-wiki/issues/558), [#559](https://github.com/ko-itbuddy/gungye-wiki/issues/559), [#561](https://github.com/ko-itbuddy/gungye-wiki/issues/561), [#562](https://github.com/ko-itbuddy/gungye-wiki/issues/562), [#553](https://github.com/ko-itbuddy/gungye-wiki/issues/553), [#471](https://github.com/ko-itbuddy/gungye-wiki/issues/471), [#453](https://github.com/ko-itbuddy/gungye-wiki/issues/453), [#452](https://github.com/ko-itbuddy/gungye-wiki/issues/452), [#310](https://github.com/ko-itbuddy/gungye-wiki/issues/310), [#480](https://github.com/ko-itbuddy/gungye-wiki/issues/480), [#462](https://github.com/ko-itbuddy/gungye-wiki/issues/462)).
+- **Batch 3.1 · 읽기와 계층 경계:** 원본 캐시를 줄이고 헥사고날 포트·어댑터 경계를 보강했습니다. 접근할 수 없는 원본은 표시하고, 확인 가능한 근거로 답합니다 ([#567](https://github.com/ko-itbuddy/gungye-wiki/issues/567)).
+- **Batch 3.2 · 코드 관계와 연결 자료:** `job`·`topic`, 브로커·미들웨어·SQL 루틴·ORM DDL 관계를 읽고 운영·마케팅 팩을 더했습니다. 미디어·Amplitude·Braze 자료와 읽기 전용 Jira·Confluence MCP 연결도 지원합니다 ([#568](https://github.com/ko-itbuddy/gungye-wiki/issues/568), [#539](https://github.com/ko-itbuddy/gungye-wiki/issues/539), [#305](https://github.com/ko-itbuddy/gungye-wiki/issues/305), [#306](https://github.com/ko-itbuddy/gungye-wiki/issues/306), [#296](https://github.com/ko-itbuddy/gungye-wiki/issues/296), [#135](https://github.com/ko-itbuddy/gungye-wiki/issues/135), [#125](https://github.com/ko-itbuddy/gungye-wiki/issues/125), [#126](https://github.com/ko-itbuddy/gungye-wiki/issues/126), [#127](https://github.com/ko-itbuddy/gungye-wiki/issues/127), [#182](https://github.com/ko-itbuddy/gungye-wiki/issues/182), [#183](https://github.com/ko-itbuddy/gungye-wiki/issues/183), [#184](https://github.com/ko-itbuddy/gungye-wiki/issues/184)).
+- **Batch 3.3 · 검색, 협업, 배포:** 묶음 검색어, 스킬·교훈 충돌 확인, 워크플로 노드, 작업 맥락 인계, 표준 JSON 페이지 나누기와 `former_name`을 해석하는 `--after` 커서를 더했습니다. 공개 스킬은 5개를 추가해 총 20개입니다. 동반 도구 버전 진단, 설치·제거 수정, Rust 기반 사람 검토 창도 포함합니다 ([#51](https://github.com/ko-itbuddy/gungye-wiki/issues/51), [#107](https://github.com/ko-itbuddy/gungye-wiki/issues/107), [#570](https://github.com/ko-itbuddy/gungye-wiki/issues/570), [#294](https://github.com/ko-itbuddy/gungye-wiki/issues/294), [#342](https://github.com/ko-itbuddy/gungye-wiki/issues/342), [#105](https://github.com/ko-itbuddy/gungye-wiki/issues/105), [#138](https://github.com/ko-itbuddy/gungye-wiki/issues/138), [#130](https://github.com/ko-itbuddy/gungye-wiki/issues/130), [#96](https://github.com/ko-itbuddy/gungye-wiki/issues/96), [#220](https://github.com/ko-itbuddy/gungye-wiki/issues/220), [#275](https://github.com/ko-itbuddy/gungye-wiki/issues/275)).
+- **이름과 배포:** 패키지·CLI·환경 변수·설정 위치와 여섯 언어 문서를 새 이름으로 맞추고, PyPI·npm 배포와 설치기 전환을 준비했습니다. 실패 시 관리 shim의 권한·속성 복원도 보강했습니다 ([#571](https://github.com/ko-itbuddy/gungye-wiki/issues/571)).
+
+### 고친 것
+
+- Windows `gye.cmd`가 제거된 파일을 가리키던 문제, 모든 도구 호출에서 안전 가드 훅이 다시 실행되도록 한 수정, 일치하는 릴리스 태그에서만 registry를 게시하도록 한 수정, Atlassian 도구 목록 페이지 나누기와 handoff 입력 크기 제한을 반영했습니다.
+- 설치 실패 때 관리 shim을 원래 상태로 복구하고, 외부 `anc` 실행 파일은 설치에 방해되지 않게 했습니다. 설치된 패키지에서 `gye setup` 전환과 파서 extra 판별도 고쳤습니다 ([#571](https://github.com/ko-itbuddy/gungye-wiki/issues/571)).
+- Wave 1·2에서 확인한 Java 오버로드, 반박 구절, 클론 연결 줄, Git 원격 접근, 덤프 병합, 캐시 정리와 검색 정확성 문제를 함께 수정했습니다 ([#545](https://github.com/ko-itbuddy/gungye-wiki/issues/545), [#550](https://github.com/ko-itbuddy/gungye-wiki/issues/550), [#551](https://github.com/ko-itbuddy/gungye-wiki/issues/551), [#555](https://github.com/ko-itbuddy/gungye-wiki/issues/555), [#557](https://github.com/ko-itbuddy/gungye-wiki/issues/557), [#558](https://github.com/ko-itbuddy/gungye-wiki/issues/558), [#559](https://github.com/ko-itbuddy/gungye-wiki/issues/559), [#562](https://github.com/ko-itbuddy/gungye-wiki/issues/562)).
+
+### 0.10.0 in English
+
+This consolidated release renames the project to Gungye Wiki and changes the CLI to `gye`. No `anc` compatibility shim is provided. `gye setup` and `gye self uninstall` remove old `anc` shims marked as managed by the installer and leave other `anc` programs in place. Existing knowledge base formats remain unchanged.
+
+#### Upgrading
+
+> [!IMPORTANT]
+> No `anc` compatibility shim is provided. Switch to `gye`. Settings are not moved automatically; copy the needed files to the new folder when prompted by `gye setup`.
+
+- Use `gye` instead of `anc`. The environment prefix changes from `ANCHORWIKI_*` and `KAG_*` to `GUNGYE_WIKI_*`. The new settings folder is `~/.config/gungye-wiki`. Settings in `~/.config/anchorwiki` are not moved automatically; copy needed files yourself. The repository is [ko-itbuddy/gungye-wiki](https://github.com/ko-itbuddy/gungye-wiki) ([#571](https://github.com/ko-itbuddy/gungye-wiki/issues/571)).
+- `kb.toml`, `kag.yaml`, and `sqldump-6` remain unchanged.
+- When upgrading from 0.9.5, create the new folder with `install -d -m 700 ~/.config/gungye-wiki`. Copy whichever of `knowledge-bases.toml` and `trusted-folders.txt` exist in `~/.config/anchorwiki/`; keep copied files at mode 600. Run `gye build --kb <name or path>` once for each KB before its first `gye check`. This rebuilds the local search DB; KB files are unchanged. The 0.9.5 program (`~/.local/share/anchorwiki/program/...`) and the old configuration folder `~/.config/anchorwiki` remain after running `gye self uninstall`.
+- Install with `install.sh` (0.10.0 and later; use the matching tag's script for older versions), `install.ps1`, Homebrew, or Scoop. Use the PyPI and npm `gungye-wiki` commands once 0.10.0 is available on each registry. npm requires `uvx` (from `uv`) or an existing `gye` on PATH. WinGet is not included in 0.10.0; support will follow in [#575](https://github.com/ko-itbuddy/gungye-wiki/issues/575).
+
+```sh
+uv tool install gungye-wiki
+pipx install gungye-wiki
+npm i -g gungye-wiki  # requires uvx (from uv) or an existing gye on PATH
+npx gungye-wiki       # requires uvx (from uv) or an existing gye on PATH
+brew install ko-itbuddy/tap/gungye-wiki
+scoop bucket add gungye-wiki https://github.com/ko-itbuddy/scoop-bucket && scoop install gungye-wiki
+```
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/ko-itbuddy/gungye-wiki/main/install.sh | sh
+```
+
+main의 이 스크립트는 0.10.0 이상을 설치합니다. 이전 버전은 해당 버전 태그의 스크립트를 사용하세요. 예: https://raw.githubusercontent.com/ko-itbuddy/gungye-wiki/v0.9.5/install.sh.
+
+```powershell
+irm https://raw.githubusercontent.com/ko-itbuddy/gungye-wiki/main/install.ps1 | iex
+```
+
+#### Added
+
+- **Wave 1 · Source and code reading:** Select candidate files by reading their code for questions across multiple locations. Add Lua/Luau language server and Roblox map adapters, `.hwp` and `.apkg` documents, and direct Git on macOS. Fix Java Lombok overloads, refuted quotation views, and missing code edges in clones ([#540](https://github.com/ko-itbuddy/gungye-wiki/issues/540), [#545](https://github.com/ko-itbuddy/gungye-wiki/issues/545), [#548](https://github.com/ko-itbuddy/gungye-wiki/issues/548), [#549](https://github.com/ko-itbuddy/gungye-wiki/issues/549), [#524](https://github.com/ko-itbuddy/gungye-wiki/issues/524), [#532](https://github.com/ko-itbuddy/gungye-wiki/issues/532), [#544](https://github.com/ko-itbuddy/gungye-wiki/issues/544), [#547](https://github.com/ko-itbuddy/gungye-wiki/issues/547), [#409](https://github.com/ko-itbuddy/gungye-wiki/issues/409), [#251](https://github.com/ko-itbuddy/gungye-wiki/issues/251)).
+- **Wave 2 · Speed, storage, search, and maps:** Add optional Rust acceleration and standard-library parser migration, lightweight `init --ci`, compressed Git-mergeable `sqldump-6`, separate document excerpts from dumps, manual/offline sync, `cache stats` and `cache prune`, read-only `words --export`, and local-only commit warnings. Improve Roblox full-project and Unity 6 maps, server template routes, superseded-decision and guide-first search, accepted comment lines, clone caches, and sentence-query search ([#278](https://github.com/ko-itbuddy/gungye-wiki/issues/278), [#79](https://github.com/ko-itbuddy/gungye-wiki/issues/79), [#237](https://github.com/ko-itbuddy/gungye-wiki/issues/237), [#266](https://github.com/ko-itbuddy/gungye-wiki/issues/266), [#492](https://github.com/ko-itbuddy/gungye-wiki/issues/492), [#550](https://github.com/ko-itbuddy/gungye-wiki/issues/550), [#551](https://github.com/ko-itbuddy/gungye-wiki/issues/551), [#554](https://github.com/ko-itbuddy/gungye-wiki/issues/554), [#555](https://github.com/ko-itbuddy/gungye-wiki/issues/555), [#556](https://github.com/ko-itbuddy/gungye-wiki/issues/556), [#557](https://github.com/ko-itbuddy/gungye-wiki/issues/557), [#558](https://github.com/ko-itbuddy/gungye-wiki/issues/558), [#559](https://github.com/ko-itbuddy/gungye-wiki/issues/559), [#561](https://github.com/ko-itbuddy/gungye-wiki/issues/561), [#562](https://github.com/ko-itbuddy/gungye-wiki/issues/562), [#553](https://github.com/ko-itbuddy/gungye-wiki/issues/553), [#471](https://github.com/ko-itbuddy/gungye-wiki/issues/471), [#453](https://github.com/ko-itbuddy/gungye-wiki/issues/453), [#452](https://github.com/ko-itbuddy/gungye-wiki/issues/452), [#310](https://github.com/ko-itbuddy/gungye-wiki/issues/310), [#480](https://github.com/ko-itbuddy/gungye-wiki/issues/480), [#462](https://github.com/ko-itbuddy/gungye-wiki/issues/462)).
+- **Batch 3.1 · Reading and layer boundaries:** Reduce source caching and strengthen hexagonal port and adapter boundaries. Flag unreachable sources and answer from available evidence ([#567](https://github.com/ko-itbuddy/gungye-wiki/issues/567)).
+- **Batch 3.2 · Code relations and connected sources:** Read `job`, `topic`, broker, middleware, SQL routine, and ORM DDL relations; add operations and marketing packs. Add media, Amplitude, and Braze sources plus read-only Jira and Confluence MCP ([#568](https://github.com/ko-itbuddy/gungye-wiki/issues/568), [#539](https://github.com/ko-itbuddy/gungye-wiki/issues/539), [#305](https://github.com/ko-itbuddy/gungye-wiki/issues/305), [#306](https://github.com/ko-itbuddy/gungye-wiki/issues/306), [#296](https://github.com/ko-itbuddy/gungye-wiki/issues/296), [#135](https://github.com/ko-itbuddy/gungye-wiki/issues/135), [#125](https://github.com/ko-itbuddy/gungye-wiki/issues/125), [#126](https://github.com/ko-itbuddy/gungye-wiki/issues/126), [#127](https://github.com/ko-itbuddy/gungye-wiki/issues/127), [#182](https://github.com/ko-itbuddy/gungye-wiki/issues/182), [#183](https://github.com/ko-itbuddy/gungye-wiki/issues/183), [#184](https://github.com/ko-itbuddy/gungye-wiki/issues/184)).
+- **Batch 3.3 · Search, collaboration, and distribution:** Add grouped search words, skill and lesson conflict checks, workflow nodes, context handoff, canonical JSON pagination, and a `--after` cursor that resolves `former_name`. Add five public skills, bringing the total to 20. Add companion version diagnostics, install and uninstall fixes, and the Rust human review window ([#51](https://github.com/ko-itbuddy/gungye-wiki/issues/51), [#107](https://github.com/ko-itbuddy/gungye-wiki/issues/107), [#570](https://github.com/ko-itbuddy/gungye-wiki/issues/570), [#294](https://github.com/ko-itbuddy/gungye-wiki/issues/294), [#342](https://github.com/ko-itbuddy/gungye-wiki/issues/342), [#105](https://github.com/ko-itbuddy/gungye-wiki/issues/105), [#138](https://github.com/ko-itbuddy/gungye-wiki/issues/138), [#130](https://github.com/ko-itbuddy/gungye-wiki/issues/130), [#96](https://github.com/ko-itbuddy/gungye-wiki/issues/96), [#220](https://github.com/ko-itbuddy/gungye-wiki/issues/220), [#275](https://github.com/ko-itbuddy/gungye-wiki/issues/275)).
+- **Rename and distribution:** Update package, CLI, environment names, settings location, and six language docs. Prepare PyPI and npm publishing and installer transition. Restore managed shim permissions and attributes on failed installs ([#571](https://github.com/ko-itbuddy/gungye-wiki/issues/571)).
+
+#### Fixed
+
+- Fix the Windows `gye.cmd` launcher path after its target file was removed, restore the safety guard hook on every tool call, limit registry publishing to the matching release tag, and cap Atlassian tool-list pagination and handoff input size.
+- Restore the previous managed shim on installer failure and keep foreign `anc` executables from blocking installation. Fix `gye setup` transition and parser-extra detection in installed packages ([#571](https://github.com/ko-itbuddy/gungye-wiki/issues/571)).
+- Fix the Java overload, refuted phrase, clone-edge, remote access, dump merge, cache cleanup, and search accuracy issues found in Waves 1 and 2 ([#545](https://github.com/ko-itbuddy/gungye-wiki/issues/545), [#550](https://github.com/ko-itbuddy/gungye-wiki/issues/550), [#551](https://github.com/ko-itbuddy/gungye-wiki/issues/551), [#555](https://github.com/ko-itbuddy/gungye-wiki/issues/555), [#557](https://github.com/ko-itbuddy/gungye-wiki/issues/557), [#558](https://github.com/ko-itbuddy/gungye-wiki/issues/558), [#559](https://github.com/ko-itbuddy/gungye-wiki/issues/559), [#562](https://github.com/ko-itbuddy/gungye-wiki/issues/562)).
+
 ## 0.9.5
 
 [English](#095-in-english)
