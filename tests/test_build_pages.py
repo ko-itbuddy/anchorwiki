@@ -7,6 +7,7 @@ import re
 import tempfile
 import unittest
 from pathlib import Path
+from xml.etree import ElementTree
 
 import tests  # noqa: F401 - settings of its own
 from tests import build_pages
@@ -44,8 +45,26 @@ class BuildPagesTest(unittest.TestCase):
             ):
                 self.assertTrue((out / rel).is_file(), f"missing {rel}")
 
+            for filename, view_box in (
+                ("favicon.svg", "0 0 64 64"),
+                ("logo.svg", "0 0 64 64"),
+                ("banner.svg", "0 0 1280 360"),
+                ("og-card.svg", "0 0 1200 630"),
+            ):
+                rel = Path("docs/assets") / filename
+                self.assertEqual((out / rel).read_bytes(), (ROOT / rel).read_bytes())
+                svg = ElementTree.parse(out / rel).getroot()
+                self.assertEqual(svg.get("viewBox"), view_box)
+                tags = {element.tag.rsplit("}", 1)[-1] for element in svg.iter()}
+                self.assertIn("path", tags)
+                self.assertFalse(tags & {"image", "linearGradient", "radialGradient"})
+
             landing_ko = (out / "index.html").read_text(encoding="utf-8")
             self.assertIn('<meta property="og:image"', landing_ko)
+            self.assertIn("https://ko-itbuddy.github.io/gungye-wiki/docs/assets/og-card.svg", landing_ko)
+            self.assertIn('rel="icon" type="image/svg+xml" href="docs/assets/favicon.svg"', landing_ko)
+            self.assertIn("누가 근거 없이 말하였는가?", landing_ko)
+            self.assertIn("독립 검증기 철퇴", landing_ko)
             self.assertIn('id="menu-btn"', landing_ko)
             self.assertIn('id="sidebar-backdrop"', landing_ko)
             self.assertIn("only-mobile mflow", landing_ko)
@@ -54,6 +73,8 @@ class BuildPagesTest(unittest.TestCase):
             self.assertIn("docs/diagrams/kag-architecture.html?embed=1", landing_ko)
 
             landing_en = (out / "en/index.html").read_text(encoding="utf-8")
+            self.assertIn('rel="icon" type="image/svg+xml" href="../docs/assets/favicon.svg"', landing_en)
+            self.assertIn("Who spoke without a source?", landing_en)
             self.assertIn("Why KAG?", landing_en)
             self.assertIn("Work Log", landing_en)
             self.assertIn("docs/guide/en/work-log.html", landing_en)
@@ -62,6 +83,9 @@ class BuildPagesTest(unittest.TestCase):
                 html_text = (out / rel).read_text(encoding="utf-8")
                 main_part = html_text.split('<div class="landing-main">', 1)[1].split('<footer', 1)[0]
                 self.assertIsNone(_HANGUL_RE.search(main_part), f"unexpected Hangul left inside {rel} landing content")
+                self.assertIn("LEGACY_SHIM_MARK", main_part)
+                self.assertIn("uv tool install gungye-wiki", main_part)
+                self.assertIn("LazySourceCache", main_part)
 
             overview_ko = (out / "overview.html").read_text(encoding="utf-8")
             self.assertIn('<pre class="mermaid">', overview_ko)

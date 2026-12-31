@@ -1,4 +1,4 @@
-"""Build AnchorWiki's GitHub Pages product showcase and user guide site.
+"""Build Gungye Wiki's GitHub Pages product showcase and user guide site.
 
 Single source of truth: reads README.md and docs/ directly (zero duplicated markdown).
 Uses only Python stdlib and `markdown-it-py` (already a project dependency).
@@ -15,7 +15,7 @@ import posixpath
 import re
 import shutil
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any
@@ -27,7 +27,7 @@ TESTS_DIR = Path(__file__).resolve().parent
 if str(TESTS_DIR) not in sys.path:
     sys.path.insert(0, str(TESTS_DIR))
 
-from pages_landing import render_landing  # noqa: E402
+from pages_landing import LANDINGS, render_landing  # noqa: E402
 from pages_theme import (
     CSS,
     JS_TEMPLATE,
@@ -39,7 +39,7 @@ from pages_theme import (
 )
 
 ROOT = Path(__file__).resolve().parents[1]
-REPO_BLOB_URL = "https://github.com/ko-itbuddy/anchorwiki/blob/main/"
+REPO_BLOB_URL = "https://github.com/ko-itbuddy/gungye-wiki/blob/main/"
 
 
 @dataclass(frozen=True)
@@ -53,13 +53,13 @@ class PageSpec:
 
 
 PAGES: tuple[PageSpec, ...] = (
-    PageSpec("README.md", "overview.html", "AnchorWiki 전체 개요", "ko", "소개 · 빠른 시작", "home"),
-    PageSpec("docs/i18n/README.en.md", "en/overview.html", "AnchorWiki Overview", "en", "Start Here", "home"),
-    PageSpec("docs/i18n/README.ja.md", "docs/i18n/README.ja.html", "AnchorWiki (日本語)", "ja", "Overview", "home"),
-    PageSpec("docs/i18n/README.zh-CN.md", "docs/i18n/README.zh-CN.html", "AnchorWiki (简体中文)", "zh-CN", "Overview", "home"),
-    PageSpec("docs/i18n/README.es.md", "docs/i18n/README.es.html", "AnchorWiki (Español)", "es", "Overview", "home"),
-    PageSpec("docs/i18n/README.de.md", "docs/i18n/README.de.html", "AnchorWiki (Deutsch)", "de", "Overview", "home"),
-    PageSpec("docs/guide/install.md", "docs/guide/install.html", "한 줄로 설치하기", "ko", "소개 · 빠른 시작", "guide"),
+    PageSpec("README.md", "overview.html", "Gungye Wiki 전체 개요", "ko", "소개 · 빠른 시작", "home"),
+    PageSpec("docs/i18n/README.en.md", "en/overview.html", "Gungye Wiki Overview", "en", "Start Here", "home"),
+    PageSpec("docs/i18n/README.ja.md", "docs/i18n/README.ja.html", "Gungye Wiki (日本語)", "ja", "Overview", "home"),
+    PageSpec("docs/i18n/README.zh-CN.md", "docs/i18n/README.zh-CN.html", "Gungye Wiki (简体中文)", "zh-CN", "Overview", "home"),
+    PageSpec("docs/i18n/README.es.md", "docs/i18n/README.es.html", "Gungye Wiki (Español)", "es", "Overview", "home"),
+    PageSpec("docs/i18n/README.de.md", "docs/i18n/README.de.html", "Gungye Wiki (Deutsch)", "de", "Overview", "home"),
+    PageSpec("docs/guide/install.md", "docs/guide/install.html", "설치와 gye 전환", "ko", "소개 · 빠른 시작", "guide"),
     PageSpec("docs/guide/start-a-team-kb.md", "docs/guide/start-a-team-kb.html", "1. 팀 지식 베이스 시작하기", "ko", "따라 하기 안내", "guide"),
     PageSpec("docs/guide/connect-repositories.md", "docs/guide/connect-repositories.html", "2. 저장소를 연결하고 지도 그리기", "ko", "따라 하기 안내", "guide"),
     PageSpec("docs/guide/fill-gaps.md", "docs/guide/fill-gaps.html", "3. 빈 곳 채우기", "ko", "따라 하기 안내", "guide"),
@@ -72,7 +72,7 @@ PAGES: tuple[PageSpec, ...] = (
     PageSpec("docs/guide/company-security.md", "docs/guide/company-security.html", "회사 환경·Git 서비스별 보안 설정", "ko", "더 잘 쓰기", "guide"),
     PageSpec("docs/guide/large-files.md", "docs/guide/large-files.html", "대용량 파일·클라우드 저장소 연동", "ko", "더 잘 쓰기", "guide"),
     PageSpec("docs/guide/hooks-and-prompts.md", "docs/guide/hooks-and-prompts.html", "스킬·훅 동작과 실전 프롬프트 가이드", "ko", "더 잘 쓰기", "guide"),
-    PageSpec("docs/guide/en/install.md", "docs/guide/en/install.html", "Install with one line", "en", "Start Here", "guide"),
+    PageSpec("docs/guide/en/install.md", "docs/guide/en/install.html", "Installation and gye Migration", "en", "Start Here", "guide"),
     PageSpec("docs/guide/en/start-a-team-kb.md", "docs/guide/en/start-a-team-kb.html", "1. Start a team knowledge base", "en", "Guides", "guide"),
     PageSpec("docs/guide/en/connect-repositories.md", "docs/guide/en/connect-repositories.html", "2. Connect repositories and draw the map", "en", "Guides", "guide"),
     PageSpec("docs/guide/en/fill-gaps.md", "docs/guide/en/fill-gaps.html", "3. Fill the gaps", "en", "Guides", "guide"),
@@ -89,6 +89,7 @@ PAGES: tuple[PageSpec, ...] = (
     PageSpec("docs/work-log.md", "docs/work-log.html", "작업 일지와 교훈", "ko", "더 잘 쓰기", "work"),
     PageSpec("docs/reference.md", "docs/reference.html", "자세한 설정과 규격", "ko", "원리와 상세 설정", "ref"),
     PageSpec("docs/impact-report-format.md", "docs/impact-report-format.html", "영향 보고서 형식", "ko", "원리와 상세 설정", "ref"),
+    PageSpec("docs/design.md", "docs/design.html", "Technical Design", "en", "How It Works & Reference", "ref"),
     PageSpec("docs/architecture.md", "docs/architecture.html", "아키텍처 설명", "ko", "원리와 상세 설정", "ref"),
     PageSpec("docs/grouper.md", "docs/grouper.html", "묶음 계산 (grouper)", "ko", "원리와 상세 설정", "ref"),
     PageSpec("docs/conventions.md", "docs/conventions.html", "외부 자료 규격", "ko", "원리와 상세 설정", "ref"),
@@ -108,6 +109,8 @@ PAGES: tuple[PageSpec, ...] = (
 
 STATIC_FILES: tuple[str, ...] = (
     "docs/assets/banner.svg",
+    "docs/assets/favicon.svg",
+    "docs/assets/og-card.svg",
     "docs/assets/logo.svg",
     "docs/diagrams/kag-architecture.html",
 )
@@ -255,11 +258,11 @@ def _guide_visual_addon(page: PageSpec) -> str:
 </div>"""
     if page.out == "docs/guide/en/work-log.html":
         return """<div class="visual-card">
-  <h4>Self-Improving Work Log Cycle (<code>anc log</code>)</h4>
+  <h4>Self-Improving Work Log Cycle (<code>gye log</code>)</h4>
   <svg viewBox="0 0 640 90" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Self-improving work log cycle">
     <rect x="4" y="14" width="136" height="60" rx="10" fill="var(--surface)" stroke="#D95D2E" stroke-width="2"/>
     <text x="72" y="38" text-anchor="middle" font-size="11" font-weight="800" fill="#D95D2E">1. Capture</text>
-    <text x="72" y="58" text-anchor="middle" font-size="11" font-family="ui-monospace,monospace" fill="var(--text)">anc log learn</text>
+    <text x="72" y="58" text-anchor="middle" font-size="11" font-family="ui-monospace,monospace" fill="var(--text)">gye log learn</text>
     <line x1="140" y1="44" x2="168" y2="44" stroke="#D95D2E" stroke-width="2"/>
     <rect x="168" y="14" width="142" height="60" rx="10" fill="var(--surface)" stroke="#2B7A9B" stroke-width="2"/>
     <text x="239" y="38" text-anchor="middle" font-size="11" font-weight="800" fill="#2B7A9B">2. Verify</text>
@@ -267,34 +270,34 @@ def _guide_visual_addon(page: PageSpec) -> str:
     <line x1="310" y1="44" x2="338" y2="44" stroke="#2B7A9B" stroke-width="2"/>
     <rect x="338" y="14" width="142" height="60" rx="10" fill="var(--surface)" stroke="#1A7F37" stroke-width="2"/>
     <text x="409" y="38" text-anchor="middle" font-size="11" font-weight="800" fill="#1A7F37">3. 0.5s Recall</text>
-    <text x="409" y="58" text-anchor="middle" font-size="11" font-family="ui-monospace,monospace" fill="var(--text)">anc log lessons</text>
+    <text x="409" y="58" text-anchor="middle" font-size="11" font-family="ui-monospace,monospace" fill="var(--text)">gye log lessons</text>
     <line x1="480" y1="44" x2="508" y2="44" stroke="#1A7F37" stroke-width="2"/>
     <rect x="508" y="14" width="128" height="60" rx="10" fill="var(--surface)" stroke="#9A6700" stroke-width="2"/>
     <text x="572" y="38" text-anchor="middle" font-size="11" font-weight="800" fill="#9A6700">4. Share</text>
-    <text x="572" y="58" text-anchor="middle" font-size="11" font-family="ui-monospace,monospace" fill="var(--text)">anc log share</text>
+    <text x="572" y="58" text-anchor="middle" font-size="11" font-family="ui-monospace,monospace" fill="var(--text)">gye log share</text>
   </svg>
 </div>"""
     if page.out == "docs/work-log.html":
         return """<div class="visual-card">
-  <h4>작업 일지·교훈 순환 &amp; 빠른 명령표 (<code>anc log</code>)</h4>
+  <h4>작업 일지·교훈 순환 &amp; 빠른 명령표 (<code>gye log</code>)</h4>
   <svg viewBox="0 0 640 90" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="작업 일지와 교훈 순환도">
     <rect x="4" y="14" width="136" height="60" rx="10" fill="var(--surface)" stroke="#2B7A9B" stroke-width="2"/>
     <text x="72" y="38" text-anchor="middle" font-size="11" font-weight="800" fill="#2B7A9B">1. 적기</text>
-    <text x="72" y="58" text-anchor="middle" font-size="11" font-family="ui-monospace,monospace" fill="var(--text)">anc log add</text>
+    <text x="72" y="58" text-anchor="middle" font-size="11" font-family="ui-monospace,monospace" fill="var(--text)">gye log add</text>
     <line x1="140" y1="44" x2="168" y2="44" stroke="#2B7A9B" stroke-width="2"/>
     <rect x="168" y="14" width="142" height="60" rx="10" fill="var(--surface)" stroke="#D95D2E" stroke-width="2"/>
     <text x="239" y="38" text-anchor="middle" font-size="11" font-weight="800" fill="#D95D2E">2. 교훈 남기기</text>
-    <text x="239" y="58" text-anchor="middle" font-size="11" font-family="ui-monospace,monospace" fill="var(--text)">anc log learn</text>
+    <text x="239" y="58" text-anchor="middle" font-size="11" font-family="ui-monospace,monospace" fill="var(--text)">gye log learn</text>
     <line x1="310" y1="44" x2="338" y2="44" stroke="#D95D2E" stroke-width="2"/>
     <rect x="338" y="14" width="142" height="60" rx="10" fill="var(--surface)" stroke="#1A7F37" stroke-width="2"/>
     <text x="409" y="38" text-anchor="middle" font-size="11" font-weight="800" fill="#1A7F37">3. 수정 전 조회</text>
-    <text x="409" y="58" text-anchor="middle" font-size="11" font-family="ui-monospace,monospace" fill="var(--text)">anc log lessons</text>
+    <text x="409" y="58" text-anchor="middle" font-size="11" font-family="ui-monospace,monospace" fill="var(--text)">gye log lessons</text>
     <line x1="480" y1="44" x2="508" y2="44" stroke="#1A7F37" stroke-width="2"/>
     <rect x="508" y="14" width="128" height="60" rx="10" fill="var(--surface)" stroke="#2B7A9B" stroke-width="2"/>
     <text x="572" y="38" text-anchor="middle" font-size="11" font-weight="800" fill="#2B7A9B">4. 기간·보고서</text>
     <text x="572" y="58" text-anchor="middle" font-size="11" font-family="ui-monospace,monospace" fill="var(--text)">ask / report</text>
   </svg>
-  <p class="tab-note">아래 본문의 <code>uv run scripts/log.py ...</code>는 한 줄 설치·플러그인 환경에서 <code>anc log ...</code>와 같습니다. (예: <code>anc log ask --when 7d</code>, <code>anc log report --week this</code>)</p>
+  <p class="tab-note">아래 본문의 <code>uv run scripts/log.py ...</code>는 한 줄 설치·플러그인 환경에서 <code>gye log ...</code>와 같습니다. (예: <code>gye log ask --when 7d</code>, <code>gye log report --week this</code>)</p>
 </div>"""
     return ""
 
@@ -349,15 +352,19 @@ def build_site(repo_root: Path, out_dir: Path) -> dict[str, int]:
     search_index: list[dict[str, str]] = []
     html_paths: list[str] = []
 
-    for lang, out_rel, title, section in (
-        ("ko", "index.html", "AnchorWiki · 모든 답에 근거를 걸어 둡니다", "소개 · 빠른 시작"),
-        ("en", "en/index.html", "AnchorWiki · Every answer, pinned to its source", "Start Here"),
-        ("ja", "ja/index.html", "AnchorWiki · すべての回答に根拠を付ける", "Start Here"),
-        ("zh-CN", "zh-CN/index.html", "AnchorWiki · 每个回答都附上证据", "Start Here"),
-        ("es", "es/index.html", "AnchorWiki · Cada respuesta, fijada a su fuente", "Start Here"),
-        ("de", "de/index.html", "AnchorWiki · Jede Antwort mit Quelle belegt", "Start Here"),
-    ):
-        page_html, plain = render_landing(lang)
+    for overview in (page for page in PAGES if page.active_top == "home"):
+        lang = overview.lang
+        out_rel = LANDINGS[lang]["out"]
+        markdown = (repo_root / overview.src).read_text(encoding="utf-8")
+        _, start, release = markdown.partition("<!-- release-overview:start -->")
+        release, end, _ = release.partition("<!-- release-overview:end -->")
+        if not start or not end:
+            raise ValueError(f"missing release overview in {overview.src}")
+        release_html, _, release_plain = render_markdown(release, replace(overview, out=out_rel))
+        page_html, plain = render_landing(lang, release_html)
+        title = LANDINGS[lang]["title"]
+        section = overview.section
+        plain = f"{plain} {release_plain}"
         dst = out_dir / out_rel
         dst.parent.mkdir(parents=True, exist_ok=True)
         dst.write_text(page_html, encoding="utf-8")
@@ -396,7 +403,7 @@ def build_site(repo_root: Path, out_dir: Path) -> dict[str, int]:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Build AnchorWiki GitHub Pages documentation site.")
+    parser = argparse.ArgumentParser(description="Build Gungye Wiki GitHub Pages documentation site.")
     parser.add_argument("--out", type=Path, required=True, help="Output folder (e.g. _site)")
     args = parser.parse_args(argv)
     stats = build_site(ROOT, args.out.resolve())

@@ -6,7 +6,7 @@ Start from where you finished [Connect repositories and draw the map](connect-re
 
 ## 1. Hand it over
 
-Open an agent such as Claude Code in the `anchorwiki` folder and say this.
+Open an agent such as Claude Code in the `gungye-wiki` folder and say this.
 
 ```text
 Fill in the map. The KB folder is ../team-wiki/kb.
@@ -80,6 +80,10 @@ The name of the person who confirmed is not stored. Only the fact that a person 
 In the following two cases an AI review alone does not confirm the row, so a person's confirmation is required: when two servers can receive the same address equally, and when the chosen server can receive only some of the requests for that address. If the address has a host such as `https://api.example.org`, it is confirmed only if that host is written in the server's settings or a person confirms it.
 
 Pass several row keys to `promote.py`, or use `--all-passed` to promote every eligible row whose latest review passed. `--dry-run` lists eligible and refused rows without writing. If a person refuted a row, the preflight shows the refutation reason before the general review check. Adding parameter signatures preserves existing reviews.
+
+## Independent review and handoff
+
+Send claims and original excerpts to an independent reviewer before promotion. A person can open the Rust review window from an interactive terminal with a display. Use `context-pack` to pass the task and evidence to another session, and record work steps as workflow nodes.
 
 ## How much can you trust it
 

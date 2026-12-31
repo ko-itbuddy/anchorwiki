@@ -1,6 +1,6 @@
 # Large Files and Cloud Storage (git-annex · S3 · NCP · Google Drive)
 
-Committing large binaries, videos, design masters, or datasets directly into Git slows down clones and pushes and hits repository size limits. AnchorWiki's own `dumps/` directory is automatically sharded per table to stay below Git's 100 MB file limit.
+Committing large binaries, videos, design masters, or datasets directly into Git slows down clones and pushes and hits repository size limits. Gungye Wiki's own `dumps/` directory is automatically sharded per table to stay below Git's 100 MB file limit.
 
 Keep large assets in **external cloud storage** and commit only lightweight pointers and metadata documents to Git.
 
@@ -14,13 +14,13 @@ Keep large assets in **external cloud storage** and commit only lightweight poin
 
 > **Windows note:** Native `git-annex` support on Windows is limited. When Windows teammates collaborate on large files, run `git-annex` inside `WSL` or prefer `DVC` / `Git LFS`.
 
-## 2. Rules When Using Together with AnchorWiki
+## 2. Rules When Using Together with Gungye Wiki
 
-- **Never track `kb/dumps/*.sql` or `kb.db*` with `git-annex` or `Git LFS`.** AnchorWiki rejects symlinks inside `dumps/` for integrity.
+- **Never track `kb/dumps/*.sql` or `kb.db*` with `git-annex` or `Git LFS`.** Gungye Wiki rejects symlinks inside `dumps/` for integrity.
 - **Keep DDL and code sources as regular Git files.** Symlinks are skipped during DDL scanning; apply `git-annex` only to separate heavy asset directories such as `assets/`.
-- Index lightweight summaries, purposes, paths, and links in AnchorWiki instead of raw binaries. (See issue `#127` for external Drive/video URL citations and issue `#364` for `git-annex` pointer detection.)
+- Index lightweight summaries, purposes, paths, and links in Gungye Wiki instead of raw binaries. (See issue `#127` for external Drive/video URL citations and issue `#364` for `git-annex` pointer detection.)
 - **Never commit credentials.** Keep access keys, secret keys, and `rclone.conf` in environment variables or local config only.
-- **One-time trust approval (`anc trust`):** `git-annex` writes `annex.*`, `remote.*.annex-*`, and `filter.annex.*` keys into `.git/config`, which can make `anc check`, `anc eval`, or `anc update` stop with `exit 4` (`not_trusted`). After checking that you or your tool wrote those settings, run `anc trust --kb <kb-dir>` once in your own terminal (agents do not approve it for you).
+- **One-time trust approval (`gye trust`):** `git-annex` writes `annex.*`, `remote.*.annex-*`, and `filter.annex.*` keys into `.git/config`, which can make `gye check`, `gye eval`, or `gye update` stop with `exit 4` (`not_trusted`). After checking that you or your tool wrote those settings, run `gye trust --kb <kb-dir>` once in your own terminal (agents do not approve it for you).
 
 ## 3. `git-annex` Examples (AWS S3 · NCP Object Storage · Google Drive)
 
@@ -106,13 +106,13 @@ Always check `git annex whereis` before running `git annex drop` so you never de
 *.json annex.largefiles=nothing
 ```
 
-## 4. Using `Git LFS` Alongside AnchorWiki's `push_check` Hook
+## 4. Using `Git LFS` Alongside Gungye Wiki's `push_check` Hook
 
-If you turn on `git-lfs` inside an AnchorWiki KB repo later, both tools touch `.git/hooks/pre-push`:
+If you turn on `git-lfs` inside an Gungye Wiki KB repo later, both tools touch `.git/hooks/pre-push`:
 
-1. `anc push_check --off --kb <kb-dir>`
+1. `gye push_check --off --kb <kb-dir>`
 2. `git lfs install`
-3. `anc push_check --on --kb <kb-dir>` — prints the single line to add to the `git-lfs` `pre-push` hook.
+3. `gye push_check --on --kb <kb-dir>` — prints the single line to add to the `git-lfs` `pre-push` hook.
 4. Paste that line near the top of `.git/hooks/pre-push`.
 
 See [Company security settings by Git host](company-security.md) for Git host visibility and certificate setup.

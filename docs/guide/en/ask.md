@@ -2,7 +2,7 @@
 
 ## Ask in everyday language
 
-With the plugin or one-line install, open Claude Code, Codex CLI, Antigravity or Gemini CLI in any project folder and just ask. If you cloned the repository directly, open your agent in the `anchorwiki` folder.
+With the plugin or one-line install, open Claude Code, Codex CLI, Antigravity or Gemini CLI in any project folder and just ask. If you cloned the repository directly, open your agent in the `gungye-wiki` folder.
 
 ```text
 Which table is an order saved to? The knowledge base (KB) folder is ../team-wiki/kb.
@@ -33,10 +33,10 @@ Entries without a recorded date or team are left out, and you are told how many.
 You can find evidence without AI too. In this case you get an evidence table and the original text instead of an explanation in sentences.
 
 ```bash
-anc answer --kb ../team-wiki/kb "주문하면 어느 테이블에 저장돼?"
+gye answer --kb ../team-wiki/kb "주문하면 어느 테이블에 저장돼?"
 ```
 
-If a knowledge base lives in the current folder or you set one with `anc default`, you can omit `--kb` and run `anc ask "question"`. From a repository clone without `anc`, run `uv run scripts/answer.py` instead (for `map`/`ddl`, use `uv run --extra map --extra ddl scripts/...`).
+If a knowledge base lives in the current folder or you set one with `gye default`, you can omit `--kb` and run `gye ask "question"`. From a repository clone without `gye`, run `uv run scripts/answer.py` instead (for `map`/`ddl`, use `uv run --extra map --extra ddl scripts/...`).
 
 The question means "Which table is an order saved to?"
 
@@ -67,7 +67,7 @@ Read the result like this. The section names are printed in Korean.
 | `2. 근거 명세표` (evidence table) | For each piece of evidence, how far it can be trusted, file and line number, commit |
 | `2a. 낱말만 겹치는 것` (only shares words) | Appears only together with 1a. Rows that only have words of the question and may be about something else |
 | `3. 관계 경로` (relation paths) | What calls, reads and writes what |
-| `4. 원문 발췌` (original excerpts) | What is actually written at that place. The text in the block is what the document says, not what AnchorWiki says |
+| `4. 원문 발췌` (original excerpts) | What is actually written at that place. The text in the block is what the document says, not what Gungye Wiki says |
 | `4b. 바뀐 원본` (changed originals) | Evidence whose original changed after it was recorded (omits current text and notes only file, line and kind when unallowed new personal data was added). Appears only when something changed |
 | `4d. 확인하지 못한 원본` (could not be checked) | Evidence whose original cannot be opened now, so nobody knows whether it changed. Appears only when there is some |
 | `5. 미확인 · 주의사항` (unverified items and cautions) | Things to read with care |
@@ -95,8 +95,8 @@ Ask the `impact-report` skill for an impact map and a before/after screen report
 Pick one column and ask what becomes of its value when it is empty (NULL), or whether it can be empty at all. Write the column as `table.column`.
 
 ```bash
-anc answer --kb ../team-wiki/kb "what if orders.receiver_name is empty?"
-anc answer --kb ../team-wiki/kb "can score.receiver_name be null?"
+gye answer --kb ../team-wiki/kb "what if orders.receiver_name is empty?"
+gye answer --kb ../team-wiki/kb "can score.receiver_name be null?"
 ```
 
 For a column that is asked about for the first time the answer says `아직 따라가지 않습니다` (not followed yet) and gives the command to run. Run it once and ask again. From then on the column is read along each time the wiki is brought up to date.
@@ -105,14 +105,14 @@ For a column that is asked about for the first time the answer says `아직 따�
 - "Can it be empty?" begins with `생길 수 있음` (can come to be), `비는 경우를 찾지 못함` (no way found) or `모름` (unknown). The first two show the lines of code behind it. `모름` gives the first thing that is missing and what to do next. A script judges, not the AI. `비는 경우를 찾지 못함` means that every committed place that names this table was read and decided and none of them empties the value. That is no proof: SQL whose names are put together, or an ORM model that does not name its table, may stay unseen. To be sure, run the query that comes with the answer on your database. When one place is left that no tool could decide, such as a shell script, a migration or SQL from a variable, it says `모름` and names the file and the line. Test code and documents are not looked at. `생길 수 있음` holds under the condition that is printed right below it.
 - One thing that could not be checked makes it `모름`. Only SQL that stands in the code as text is judged. A place where no statement can be seen, as with JPA, gives `모름`.
 - The verdict holds for the code of the commits in the answer. Older rows, values changed by hand and repositories that are not registered are not covered.
-- You also get a query that counts such rows, and the order in which to repair them. A person runs both. AnchorWiki connects to no database.
+- You also get a query that counts such rows, and the order in which to repair them. A person runs both. Gungye Wiki connects to no database.
 
 ## Ask several wikis at once
 
 When you do not know which wiki has the answer, say "ask all my wikis". As a command:
 
 ```bash
-anc answer --kb examples/shop/kb --kb examples/town-library/kb "How long can I ask for a refund?"
+gye answer --kb examples/shop/kb --kb examples/town-library/kb "How long can I ask for a refund?"
 ```
 
 With `--every-kb` in place of `--kb` it asks every wiki on your list (`peers.py list`). Each wiki answers in a section of its own, and each piece of evidence has the name of its wiki. A wiki that could not be read is named with the reason; that does not mean that it has no answer. When content of a wiki that is not public is in the answer, the answer says so at its beginning. Nothing of one wiki is stored in another.
@@ -122,7 +122,7 @@ With `--every-kb` in place of `--kb` it asks every wiki on your list (`peers.py 
 If you know a function name, you can see which tables that function reaches. This is the result of running it on the bookshop example after finishing [Fill the gaps](fill-gaps.md).
 
 ```bash
-anc ddl --kb ../team-wiki/kb --touched-by "placeOrder"
+gye ddl --kb ../team-wiki/kb --touched-by "placeOrder"
 ```
 
 ```text
@@ -139,7 +139,7 @@ The title of a design screen works in place of a function name (`--touched-by "O
 
 ## Check that there is none
 
-Search one name or value to the end through all registered originals. The command is `anc search_originals --kb <wiki> "<name or value>"`.
+Search one name or value to the end through all registered originals. The command is `gye search_originals --kb <wiki> "<name or value>"`.
 
 The places found are split into those the wiki already points at and those it does not know yet, with the number of files read in each source and the files that could not be read. In each source the search first has to find words that a row of the wiki points at. If it does not, the way of searching is wrong and the command ends with `FAIL`. It does not say "there is none" while something was not read or a source has no row to check with.
 
@@ -148,18 +148,22 @@ The places found are split into those the wiki already points at and those it do
 By default, an answer shows the top 5 excerpts first and lists up to 20 rows. Add `--all-rows` to see every row. To cap the size sent to an AI agent and save tokens, pass `--max-bytes 4000`. The minimum is `3000` bytes, and it cannot be combined with `--format json` because JSON output is never truncated.
 
 ```bash
-anc query --kb ../team-wiki/kb --quick "환불"
+gye query --kb ../team-wiki/kb --quick "환불"
 ```
 
 - `--quick`: uses the words in the question and the wiki's word tables to return matching places quickly.
-- `--global`: on a wiki where `grouper` is configured in `kb.toml` and groups are calculated, `anc query --kb <dir> --global "환불"` also searches calculated clusters for wide topics. Details are in [Detailed settings and specifications][reference-넓은-주제로-찾기] (Korean).
+- `--global`: on a wiki where `grouper` is configured in `kb.toml` and groups are calculated, `gye query --kb <dir> --global "환불"` also searches calculated clusters for wide topics. Details are in [Detailed settings and specifications][reference-넓은-주제로-찾기] (Korean).
 - **Category & exclusion filters (0.9.1):** narrow searches with `--category` / `--only` (`code`, `doc`, `db`, `design`, `ticket`, `decision`, `log`) and drop noisy scopes with `--exclude-category` or `--exclude-source`. Works with `--quick`, `--global`, and multi-KB queries (KBs lacking a category are skipped cleanly with 0 matches instead of failing).
 
 ```sh
-anc query --kb ../team-wiki/kb --category code,decision --exclude-category log "환불"
+gye query --kb ../team-wiki/kb --category code,decision --exclude-category log "환불"
 ```
 
-- **Reading candidate files (`anc pick`):** when you ask where every part of a job lives and want the candidate list checked, the `ask` skill gathers up to 35 candidate files from two read-only `SELECT` queries, runs `anc pick` to hand shortened code to readers, and lists the files that perform part of the job. The list is marked `[heuristic]` as an unreviewed AI reading and writes nothing to the wiki.
+- **Reading candidate files (`gye pick`):** when you ask where every part of a job lives and want the candidate list checked, the `ask` skill gathers up to 35 candidate files from two read-only `SELECT` queries, runs `gye pick` to hand shortened code to readers, and lists the files that perform part of the job. The list is marked `[heuristic]` as an unreviewed AI reading and writes nothing to the wiki.
+
+## Read several places and work with partial access
+
+Repeat `--place` to read multiple excerpts in one call, for example `gye answer --place source:path:10-20 --place source:path:35-42`. With `--sync manual --offline`, read branches that have already been fetched. Answers cite reachable evidence and identify unreachable originals, refuted quotations and stale commit SHAs. Search accepts words registered for groups, distinguishes superseded decisions and prioritizes matching guides.
 
 ## Things to know
 
@@ -170,4 +174,4 @@ anc query --kb ../team-wiki/kb --category code,decision --exclude-category log "
 
 Next: [Catch up after changes](update.md)
 
-[reference-넓은-주제로-찾기]: https://github.com/ko-itbuddy/anchorwiki/blob/main/docs/reference.md#넓은-주제로-찾기
+[reference-넓은-주제로-찾기]: https://github.com/ko-itbuddy/gungye-wiki/blob/main/docs/reference.md#넓은-주제로-찾기

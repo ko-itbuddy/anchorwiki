@@ -158,9 +158,13 @@ git -C ../team-wiki push
 
 **웹 편집기에서 한쪽만 고르지 마세요.** 다른 사람이 지운 기록이 흔적 없이 사라져, 지운 내용을 명령으로 되살릴 수 없고 누가 왜 지웠는지도 알 수 없게 됩니다. 날짜도 함께 사라집니다.
 
+## 캐시와 원본 점검
+
+`gye cache stats`로 로컬 캐시 사용량을 보고 `gye cache prune`으로 캐시를 정리합니다. 원격에 아직 올라가지 않은 커밋에만 있는 근거는 C8에서 경고합니다. 원격을 확인할 수 없는 환경에서는 `gye answer --sync manual --offline`으로 이미 받은 근거를 확인하고, 연결이 돌아온 뒤 `gye check`로 최신 원본과 맞춥니다.
+
 ## 이전 형식의 지식 베이스 옮기기
 
-이전 형식의 지식 베이스는 한 번 옮겨야 합니다. 옮기기 전에는 모든 명령이 그 사실만 알리고 아무것도 바꾸지 않습니다. 옮긴 지식 베이스는 이전 버전에서 열리지 않으니 팀원 모두 AnchorWiki를 먼저 올리세요. 그다음 한 사람이 터미널에서 실행합니다.
+이전 형식의 지식 베이스는 한 번 옮겨야 합니다. 옮기기 전에는 모든 명령이 그 사실만 알리고 아무것도 바꾸지 않습니다. 옮긴 지식 베이스는 이전 버전에서 열리지 않으니 팀원 모두 궁예위키를 먼저 올리세요. 그다음 한 사람이 터미널에서 실행합니다.
 
 형식이 `sqldump-4`인 지식 베이스는 옮기지 않아도 읽고 쓸 수 있습니다. 다만 파일에 원본에서 옮긴 글이 들어 있어, `update.py`와 `check.py`가 옮기는 명령을 한 줄로 알려 줍니다. 아래의 `migrate.py`부터 실행하세요.
 
@@ -176,20 +180,20 @@ git -C ../team-wiki commit -m "Move the knowledge base to the new format"
 
 - **처음 네 줄은 컴퓨터마다 따로 만드는 파일을 Git에서 뺍니다.** 검색용 파일 `kb.db`와 `.state` 폴더입니다. 파일은 컴퓨터에 그대로 남습니다. 이미 빠져 있으면 넷째 줄에서 커밋할 것이 없다고 나올 수 있으니 다음 줄로 넘어가세요.
 - **빠지는 것이 없습니다.** `migrate.py`는 옛 파일을 `kb/.state/backup/`에 복사하고, 모든 줄을 읽어 행마다 번호를 붙인 뒤, 새 파일을 옛 파일과 비교하고 나서야 바꿉니다. 마지막 줄에 `all N rows moved`가 나옵니다.
-- **새 파일에는 원본에서 옮겨 적은 글이 없습니다.** 명령이 그 글을 이 컴퓨터의 데이터베이스에 넣고, 원본에서 하나씩 다시 읽어 옛 글과 같은지 봅니다. 하나라도 같게 돌아오지 않으면 멈추고, 어느 소스의 어느 파일에서 몇 건인지 보여 줍니다. 원본을 제자리에 두고 다시 실행하거나, 그 글 없이 옮기려면 `--without-text-of <소스>`를 붙입니다. 그러면 그 글은 이 컴퓨터의 데이터베이스와 백업에만 남고 다른 컴퓨터에는 가지 않습니다. 옛 글은 Git 기록에 그대로 있으며, AnchorWiki는 기록을 고치지 않습니다.
+- **새 파일에는 원본에서 옮겨 적은 글이 없습니다.** 명령이 그 글을 이 컴퓨터의 데이터베이스에 넣고, 원본에서 하나씩 다시 읽어 옛 글과 같은지 봅니다. 하나라도 같게 돌아오지 않으면 멈추고, 어느 소스의 어느 파일에서 몇 건인지 보여 줍니다. 원본을 제자리에 두고 다시 실행하거나, 그 글 없이 옮기려면 `--without-text-of <소스>`를 붙입니다. 그러면 그 글은 이 컴퓨터의 데이터베이스와 백업에만 남고 다른 컴퓨터에는 가지 않습니다. 옛 글은 Git 기록에 그대로 있으며, 궁예위키는 기록을 고치지 않습니다.
 - **멈추면 아무것도 바뀌지 않습니다.** 읽을 수 없는 줄, `dumps/`에 있는 모르는 파일, Git에 딸려 갈 백업(`.gitignore`에 `.state/` 줄을 더하세요) 가운데 무엇이 막는지 알려 줍니다. 바로잡고 같은 명령을 다시 실행합니다.
 - **도중에 끊겨도** 치울 것이 없습니다. 같은 명령을 다시 실행하면 됩니다.
-- **0.2.0 전에 만든 지식 베이스**는 두 번 옮깁니다. 먼저 AnchorWiki 0.5.0에서 `uv run --extra map scripts/migrate.py --ids --apply --kb ../team-wiki/kb`를 실행하고, 이어서 지금 버전에서 위의 `--format` 명령을 실행합니다.
+- **0.2.0 전에 만든 지식 베이스**는 두 번 옮깁니다. 먼저 궁예위키 0.5.0에서 `uv run --extra map scripts/migrate.py --ids --apply --kb ../team-wiki/kb`를 실행하고, 이어서 지금 버전에서 위의 `--format` 명령을 실행합니다.
 - **Git에 두지 않은 지식 베이스**는 커밋할 것이 없으니 `git` 줄을 건너뜁니다. `--format`이 옛 파일을 `kb/.state/backup/`에 남기고, 옮기기 전에 지식 베이스 폴더를 통째로 복사해 두면 그것으로 충분합니다.
 - **팩을 직접 만들어 쓴다면** 이 버전이 그릴 수 있는데 그 팩에 없는 종류와 관계를 `note:` 줄이 알려 주고, 복사해 넣을 줄도 보여 줍니다. 넣지 않아도 지식 베이스는 그대로 쓸 수 있습니다.
 
 ### 0.8.x에서 0.9.0으로 (옮기기는 선택)
 
-> 이 절은 `0.8.x`에서 `0.9.0`뿐 아니라 `0.9.1+`를 포함한 모든 `0.9.x`로 바로 올릴 때도 똑같이 적용됩니다. 옮기지 않은 `sqldump-5` 위키는 `anc query`·`anc answer`는 바로 답하지만, 읽기 전용 `anc check`는 로컬 SQLite 스키마 불일치(`C4_store_fresh`)로 종료 코드 `1`을 내므로 올린 직후 `anc build --kb <위키 폴더>`(`uv run scripts/build.py --kb <위키 폴더>`)를 한 번 실행하세요.
+> 이 절은 `0.8.x`에서 `0.9.0`뿐 아니라 `0.9.1+`를 포함한 모든 `0.9.x`로 바로 올릴 때도 똑같이 적용됩니다. 옮기지 않은 `sqldump-5` 위키는 `gye query`·`gye answer`는 바로 답하지만, 읽기 전용 `gye check`는 로컬 SQLite 스키마 불일치(`C4_store_fresh`)로 종료 코드 `1`을 내므로 올린 직후 `gye build --kb <위키 폴더>`(`uv run scripts/build.py --kb <위키 폴더>`)를 한 번 실행하세요.
 
 0.8.x로 만든 위키(`sqldump-5`)는 옮기지 않아도 0.9.0이 읽고 쓰며, 0.9.0이 적은 뒤에도 0.8.3이 읽습니다. 0.9.0에서 새로 만드는 위키는 새 저장 형식 `sqldump-6`입니다. 종류마다 다른 값, 근거와 문단의 위치와 원문 표시, 소스의 설정을 JSON 한 칸에 담지 않고 딸린 표의 파일에 나눠 적습니다.
 
-**옮긴 위키와 새로 만든 위키를 0.8.3은 열지 못합니다.** `unknown codec adapter: 'sqldump-6'`라고 알리고 종료 코드 `1`로 끝납니다. 함께 쓰는 사람이 모두 AnchorWiki를 올린 뒤, 한 사람이 커밋하지 않은 것이 없는 상태에서 실행합니다.
+**옮긴 위키와 새로 만든 위키를 0.8.3은 열지 못합니다.** `unknown codec adapter: 'sqldump-6'`라고 알리고 종료 코드 `1`로 끝납니다. 함께 쓰는 사람이 모두 궁예위키를 올린 뒤, 한 사람이 커밋하지 않은 것이 없는 상태에서 실행합니다.
 
 ```bash
 git -C ../team-wiki pull
@@ -204,9 +208,9 @@ git -C ../team-wiki push
 - **`kb.db-legacy-...` 사본은** 옛 데이터베이스에 파일에서 알 수 없는 것이 있거나 이어받지 못한 글이 있을 때만 만들고, 그때 알려 줍니다. 빠진 것이 없으면 지웁니다. 사본이 셋을 넘으면 `check.py`가 수와 크기를 알려 줍니다. 0.8.3과 번갈아 쓰면 0.8.3이 데이터베이스를 새로 만들 때마다 사본이 생깁니다.
 - **옮기지 않는 위키도** 0.9.0으로 올린 뒤 `build.py`를 한 번 실행합니다. 새 버전은 이 컴퓨터에 있던 문단 글을 이어받고, 원본에서 다시 읽어야 하는 것은 `build.py`가 읽습니다.
 - **옮기지 않은 위키를 0.8.3과 번갈아 쓰면** 버전을 바꾼 뒤 `build.py`를 한 번 실행해야 `check.py`가 통과합니다. 질문은 그대로 됩니다.
-- **한 컴퓨터의 AnchorWiki는 함께 올립니다.** clone과 플러그인처럼 둘 이상이면 모두 올리세요. 내 목록에 새 형식의 비공개 위키(옮겼거나 0.9.0에서 만든 것, 업무 일지 포함)가 있으면, 0.8.3은 공개 위키에서 `add_source.py`, `update.py`, `check.py`를 종료 코드 `1`로 멈춥니다.
-- **나머지 사람은** AnchorWiki를 올리고 `git -C ../team-wiki pull`을 한 뒤 `build.py`를 한 번 실행합니다.
-- **Windows에서** AnchorWiki가 실행하는 git에는 `core.longpaths=true`를 넘깁니다. 직접 실행하는 `git`이 파일 이름이 너무 길다고 하면 `git config --global core.longpaths true`를 켭니다.
+- **한 컴퓨터의 궁예위키는 함께 올립니다.** clone과 플러그인처럼 둘 이상이면 모두 올리세요. 내 목록에 새 형식의 비공개 위키(옮겼거나 0.9.0에서 만든 것, 업무 일지 포함)가 있으면, 0.8.3은 공개 위키에서 `add_source.py`, `update.py`, `check.py`를 종료 코드 `1`로 멈춥니다.
+- **나머지 사람은** 궁예위키를 올리고 `git -C ../team-wiki pull`을 한 뒤 `build.py`를 한 번 실행합니다.
+- **Windows에서** 궁예위키가 실행하는 git에는 `core.longpaths=true`를 넘깁니다. 직접 실행하는 `git`이 파일 이름이 너무 길다고 하면 `git config --global core.longpaths true`를 켭니다.
 - **`kb.db`를 직접 읽는 스크립트와 `--global-sql`의 `SELECT`는** `attrs_json` 칸을 읽을 수 없습니다. `locator_json`, `anchor_json`, `settings_json` 칸도 데이터베이스에 없습니다. 옮기지 않은 위키에서도 같습니다.
 
 ### 위키가 여러 개일 때
@@ -239,9 +243,9 @@ uv run scripts/migrate.py --back --kb ../team-wiki/kb --apply
 
 0.9.0부터는 0.2.0에서 0.5.0까지의 위키도 [위의 순서](#08x에서-090으로-옮기기는-선택)대로 명령 하나로 옮깁니다. 다만 `check.py` 자리에서 원본을 다시 읽는 `uv run --extra map --extra ddl scripts/update.py --kb ../team-wiki/kb`를 실행합니다. 읽기 전에는 `check.py`가 `C8_evidence_servable`로 실패할 수 있습니다.
 
-### AnchorWiki를 올리다 막히면
+### 궁예위키를 올리다 막히면
 
-AnchorWiki 폴더에서 `git pull`이 실패하면 `release/0.8.0`처럼 버전 하나를 만들던 브랜치를 받은 것일 수 있습니다. 그 브랜치는 버전을 공개할 때 지웁니다. AnchorWiki 폴더에서 아래를 차례로 실행하세요. 그다음부터는 `git pull`만 하면 됩니다.
+궁예위키 폴더에서 `git pull`이 실패하면 `release/0.8.0`처럼 버전 하나를 만들던 브랜치를 받은 것일 수 있습니다. 그 브랜치는 버전을 공개할 때 지웁니다. 궁예위키 폴더에서 아래를 차례로 실행하세요. 그다음부터는 `git pull`만 하면 됩니다.
 
 ```bash
 git remote set-branches origin "*"
@@ -250,11 +254,11 @@ git checkout main
 git pull
 ```
 
-회사 보안 프로그램이 인터넷 통신을 검사하는 곳에서는 `git pull` 다음에 실행하는 `migrate.py`가 `invalid peer certificate`로 끝날 수 있습니다. 필요한 패키지를 받지 못한 것입니다. AnchorWiki 폴더에서 `sh scripts/anc install parsers --yes --system-certificates`를 한 번 실행하세요. Windows에서는 `scripts\anc.cmd install parsers --yes --system-certificates`입니다. 이번에 받을 때만 이 컴퓨터가 믿는 인증서를 씁니다. 회사 패키지 서버를 쓰도록 설정한 컴퓨터에서도 이 명령은 `pypi.org`와 `files.pythonhosted.org`에서 받습니다.
+회사 보안 프로그램이 인터넷 통신을 검사하는 곳에서는 `git pull` 다음에 실행하는 `migrate.py`가 `invalid peer certificate`로 끝날 수 있습니다. 필요한 패키지를 받지 못한 것입니다. 궁예위키 폴더에서 `sh scripts/gye install parsers --yes --system-certificates`를 한 번 실행하세요. Windows에서는 `scripts\gye.cmd install parsers --yes --system-certificates`입니다. 이번에 받을 때만 이 컴퓨터가 믿는 인증서를 씁니다. 회사 패키지 서버를 쓰도록 설정한 컴퓨터에서도 이 명령은 `pypi.org`와 `files.pythonhosted.org`에서 받습니다.
 
 ### 직접 만든 스크립트
 
-AnchorWiki의 Python 코드를 불러 쓰는 스크립트는 0.8.0에서 고쳐야 합니다. 저장이 모두 SQLite를 거치게 바뀌어 `codec.read`와 `codec.write`가 없어졌습니다. 고치지 않으면 `'SqlDumpCodec' object has no attribute 'read'`가 나옵니다.
+궁예위키의 Python 코드를 불러 쓰는 스크립트는 0.8.0에서 고쳐야 합니다. 저장이 모두 SQLite를 거치게 바뀌어 `codec.read`와 `codec.write`가 없어졌습니다. 고치지 않으면 `'SqlDumpCodec' object has no attribute 'read'`가 나옵니다.
 
 | 0.5.0 | 0.8.0부터 |
 |---|---|
@@ -268,8 +272,8 @@ AnchorWiki의 Python 코드를 불러 쓰는 스크립트는 0.8.0에서 고쳐�
 ```python
 import sys
 
-sys.path.insert(0, "/work/anchorwiki")  # AnchorWiki 폴더
-from kagkit.ports.rows import Why
+sys.path.insert(0, "/work/gungye-wiki")  # 궁예위키 폴더
+from gungye_wiki.ports.rows import Why
 from scripts._wiring import load_kb_context
 
 ctx = load_kb_context("../team-wiki/kb")
@@ -288,7 +292,7 @@ for one in refused:  # 거절된 행이 있으면 아무것도 저장되지 않�
 sys.exit(1 if refused else 0)
 ```
 
-- **실행할 때는** `uv run --project /work/anchorwiki python my_script.py`처럼 AnchorWiki의 패키지를 함께 씁니다.
+- **실행할 때는** `uv run --project /work/gungye-wiki python my_script.py`처럼 궁예위키의 패키지를 함께 씁니다.
 - **`keep`이 돌려준 값을 꼭 확인하세요.** 비어 있지 않으면 거절된 행이 있다는 뜻입니다. `Why(whole=True)`를 주면 하나라도 거절될 때 아무것도 저장하지 않습니다.
 - **저장한 뒤에는** `build.py`와 `check.py`를 실행합니다.
 - **스크립트에서 써도 되는 것은** `load_kb_context`, `codec.look`과 `codec.change`, 그 안의 `get`, `find`, `everything`, `mark`, `put`, `take`, `become`, `keep`, 그리고 `Why`입니다. 이것이 바뀌는 버전에서는 이 안내서에 고치는 방법을 적습니다. 나머지는 알리지 않고 바뀔 수 있습니다.
@@ -301,11 +305,11 @@ sys.exit(1 if refused else 0)
 | `추적 안 함` | git 폴더가 아닙니다. 읽기는 하지만 변경과 삭제를 따라가지 않습니다. |
 | 종료코드 `4` | 원격 저장소를 확인하지 못했습니다. 접속을 확인하고 다시 실행하세요. |
 | `git was not started` · `names places outside its own repository` | 이 컴퓨터에서 아직 허락하지 않은 설정이나 폴더입니다. [처음 여는 폴더][reference-처음-여는-폴더와-받은-kb]를 보세요. |
-| `unknown codec adapter: 'sqldump-6'` | 이 컴퓨터의 AnchorWiki가 0.9.0보다 낮습니다. AnchorWiki를 올리세요. |
-| `FAIL C4_store_fresh` (`0.8.x → 0.9.x` 직후) | 옮기지 않은 `sqldump-5` 위키의 로컬 `kb.db`가 이전 스키마입니다. `anc build --kb <위키 폴더>`(`uv run scripts/build.py --kb <위키 폴더>`)를 한 번 실행한 뒤 다시 `anc check`를 돌리세요. |
+| `unknown codec adapter: 'sqldump-6'` | 이 컴퓨터의 궁예위키가 0.9.0보다 낮습니다. 궁예위키를 올리세요. |
+| `FAIL C4_store_fresh` (`0.8.x → 0.9.x` 직후) | 옮기지 않은 `sqldump-5` 위키의 로컬 `kb.db`가 이전 스키마입니다. `gye build --kb <위키 폴더>`(`uv run scripts/build.py --kb <위키 폴더>`)를 한 번 실행한 뒤 다시 `gye check`를 돌리세요. |
 | `KB repository is behind` | 팀 저장소에 더 새로운 지식이 있습니다. `git -C ../team-wiki pull`로 먼저 받으세요. (`fetch.py --auto-pull on`으로 `dumps/` 변경만 자동 fast-forward로 받을 수도 있습니다.) |
 
 다음: [답에 붙는 표시 읽기](badges.md)
 
-[reference-행을-지우고-되살리기]: https://github.com/ko-itbuddy/anchorwiki/blob/main/docs/reference.md#행을-지우고-되살리기
-[reference-처음-여는-폴더와-받은-kb]: https://github.com/ko-itbuddy/anchorwiki/blob/main/docs/reference.md#처음-여는-폴더와-받은-kb
+[reference-행을-지우고-되살리기]: https://github.com/ko-itbuddy/gungye-wiki/blob/main/docs/reference.md#행을-지우고-되살리기
+[reference-처음-여는-폴더와-받은-kb]: https://github.com/ko-itbuddy/gungye-wiki/blob/main/docs/reference.md#처음-여는-폴더와-받은-kb

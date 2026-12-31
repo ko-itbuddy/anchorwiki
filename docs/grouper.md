@@ -6,13 +6,13 @@
 
 ## 들어 있는 예: `by-table`
 
-`kagkit/adapters/grouper/by_table.py`는 테이블마다 묶음을 하나 만듭니다. 테이블과, 그 테이블을 읽거나 쓰는 코드가 들어갑니다. 스무 줄 남짓이니 새 알고리즘을 만들 때 복사해서 시작하세요. `key`로 테이블의 id를 쓰기 때문에 코드가 바뀌어도 같은 묶음으로 남습니다.
+`gungye_wiki/adapters/grouper/by_table.py`는 테이블마다 묶음을 하나 만듭니다. 테이블과, 그 테이블을 읽거나 쓰는 코드가 들어갑니다. 스무 줄 남짓이니 새 알고리즘을 만들 때 복사해서 시작하세요. `key`로 테이블의 id를 쓰기 때문에 코드가 바뀌어도 같은 묶음으로 남습니다.
 
 쓰려면 `kb.toml`에 `grouper = "by-table"`을 적습니다. 코드와 데이터베이스를 잇는 연결 행이 아직 검토를 통과하지 않았다면 테이블을 쓰는 관계도 확정 전이라 묶음이 생기지 않습니다.
 
 ## 들어 있는 예: `by-calls`
 
-`kagkit/adapters/grouper/by_calls.py`는 서로 호출이 촘촘한 함수끼리 묶습니다(Louvain 방식). 관계는 `calls`만 보고, 방향과 횟수는 따지지 않습니다. 다른 함수와 호출로 이어지지 않은 함수는 어디에도 들어가지 않습니다. 구성원이 30개를 넘는 묶음은 그 안의 호출만 보고 다시 나눕니다. 나눌 틈이 없으면 그대로 둡니다.
+`gungye_wiki/adapters/grouper/by_calls.py`는 서로 호출이 촘촘한 함수끼리 묶습니다(Louvain 방식). 관계는 `calls`만 보고, 방향과 횟수는 따지지 않습니다. 다른 함수와 호출로 이어지지 않은 함수는 어디에도 들어가지 않습니다. 구성원이 30개를 넘는 묶음은 그 안의 호출만 보고 다시 나눕니다. 나눌 틈이 없으면 그대로 둡니다.
 
 쓰려면 `kb.toml`에 `grouper = "by-calls"`를 적습니다.
 
@@ -20,10 +20,10 @@
 
 ## 순서
 
-1. `kagkit/adapters/grouper/<이름>.py`에 클래스를 만듭니다. 상속은 필요 없습니다.
+1. `gungye_wiki/adapters/grouper/<이름>.py`에 클래스를 만듭니다. 상속은 필요 없습니다.
 
    ```python
-   from kagkit.domain.grouping import Group
+   from gungye_wiki.domain.grouping import Group
 
    class MyGrouper:
        name = "mine"
@@ -39,7 +39,7 @@
 
    ```python
    import unittest
-   from kagkit.adapters.grouper.mine import MyGrouper
+   from gungye_wiki.adapters.grouper.mine import MyGrouper
    from tests.grouper_contract import GrouperContract
 
    class TestMyGrouper(GrouperContract, unittest.TestCase):
@@ -55,10 +55,10 @@
 
 - 팩의 `groups` 관계가 담을 수 있는 종류의 노드와, 그 노드 사이의 관계를 받습니다.
 - 도구가 확인했거나(`tool-checked`) 검토를 통과한(`confirmed`) 행만 받습니다. 확인되지 않은 추측이 묶음을 바꾸지 않게 하려는 것입니다. 함수나 테이블은 자신이 미확인이어도 확인된 관계로 이어져 있으면 받습니다. 반박되거나 지워진 것은 받지 않고, 묶음에 들어가도 미확인 표시는 그대로입니다. 지도를 그리지 않은 KB에서는 받는 것이 없을 수 있습니다. 먼저 `map.py`를 실행하세요.
-- 파일이나 소스 이름이 필요하면 id를 직접 자르지 말고 `kagkit.domain.node_id.place_of`를 쓰세요. id에는 이스케이프된 글자가 있어서 직접 자르면 틀릴 수 있습니다.
+- 파일이나 소스 이름이 필요하면 id를 직접 자르지 말고 `gungye_wiki.domain.node_id.place_of`를 쓰세요. id에는 이스케이프된 글자가 있어서 직접 자르면 틀릴 수 있습니다.
 
   ```python
-  from kagkit.domain.node_id import place_of
+  from gungye_wiki.domain.node_id import place_of
 
   place_of("fn.app/src/a.py::Order.read")  # ("fn", "app", "src/a.py", "Order.read")
   ```

@@ -1,20 +1,20 @@
-"""Design system, navigation trees, responsive CSS, and interactive JS for AnchorWiki GitHub Pages."""
+"""Design system, navigation trees, responsive CSS, and interactive JS for Gungye Wiki GitHub Pages."""
 
 from __future__ import annotations
 
 import html
 import posixpath
 
-REPO_URL = "https://github.com/ko-itbuddy/anchorwiki"
-SITE_URL = "https://ko-itbuddy.github.io/anchorwiki/"
-SITE_TITLE = "AnchorWiki"
-OG_IMAGE_URL = f"{SITE_URL}docs/assets/banner.svg"
+REPO_URL = "https://github.com/ko-itbuddy/gungye-wiki"
+SITE_URL = "https://ko-itbuddy.github.io/gungye-wiki/"
+SITE_TITLE = "궁예위키 · Gungye Wiki"
+OG_IMAGE_URL = f"{SITE_URL}docs/assets/og-card.svg"
 
 KO_NAV: tuple[tuple[str, tuple[tuple[str, str], ...]], ...] = (
     ("소개 · 빠른 시작", (
         ("홈 · 제품 소개", "index.html"),
         ("전체 개요 (README)", "overview.html"),
-        ("설치 (AI 플러그인 · 한 줄)", "docs/guide/install.html"),
+        ("설치와 gye 전환", "docs/guide/install.html"),
     )),
     ("차례대로 따라 하기 (1-5단계)", (
         ("1. 팀 위키 시작·합류", "docs/guide/start-a-team-kb.html"),
@@ -25,7 +25,7 @@ KO_NAV: tuple[tuple[str, tuple[tuple[str, str], ...]], ...] = (
     )),
     ("더 잘 쓰기", (
         ("답에 붙는 표시 (배지)", "docs/guide/badges.html"),
-        ("작업 일지와 교훈 (anc log)", "docs/work-log.html"),
+        ("작업 일지와 교훈 (gye log)", "docs/work-log.html"),
         ("프로젝트별 vs 통합 위키", "docs/guide/one-wiki-or-many.html"),
         ("회사·Git 서비스별 보안 설정", "docs/guide/company-security.html"),
         ("대용량 파일 (git-annex·S3·NCP·Drive)", "docs/guide/large-files.html"),
@@ -35,11 +35,13 @@ KO_NAV: tuple[tuple[str, tuple[tuple[str, str], ...]], ...] = (
     ("원리와 상세 설정", (
         ("RAG vs CAG vs KAG", "docs/rag-vs-cag-vs-kag.html"),
         ("구조와 저장 원리", "docs/architecture.html"),
+        ("설계와 기술 규격", "docs/design.html"),
         ("대화형 구조 다이어그램", "docs/diagrams/kag-architecture.html"),
         ("자세한 설정·플러그인·커넥터", "docs/reference.html"),
         ("영향 보고서 형식", "docs/impact-report-format.html"),
         ("묶음 계산 (grouper)", "docs/grouper.html"),
         ("변경 기록 (Changelog)", "CHANGELOG.html"),
+        ("릴리스 절차", "docs/releasing.html"),
     )),
 )
 
@@ -47,7 +49,7 @@ EN_NAV: tuple[tuple[str, tuple[tuple[str, str], ...]], ...] = (
     ("Start Here", (
         ("Home · Showcase", "en/index.html"),
         ("Overview (README)", "en/overview.html"),
-        ("Install (AI Plugin & CLI)", "docs/guide/en/install.html"),
+        ("Installation and gye Migration", "docs/guide/en/install.html"),
     )),
     ("Step-by-Step Guide (1–5)", (
         ("1. Start or join a team KB", "docs/guide/en/start-a-team-kb.html"),
@@ -68,6 +70,7 @@ EN_NAV: tuple[tuple[str, tuple[tuple[str, str], ...]], ...] = (
     ("How It Works & Reference", (
         ("RAG vs CAG vs KAG (KO)", "docs/rag-vs-cag-vs-kag.html"),
         ("Architecture (KO)", "docs/architecture.html"),
+        ("Technical Design", "docs/design.html"),
         ("Interactive diagram (KO)", "docs/diagrams/kag-architecture.html"),
         ("Reference & connectors (KO)", "docs/reference.html"),
         ("Impact report format (KO)", "docs/impact-report-format.html"),
@@ -123,16 +126,6 @@ _PAIR_KO_TO_EN: dict[str, str] = {
     "docs/tips-for-contributors.html": "docs/i18n/tips-for-contributors.en.html",
 }
 _PAIR_EN_TO_KO: dict[str, str] = {v: k for k, v in _PAIR_KO_TO_EN.items()}
-
-BRAND_ICON_SVG = (
-    '<svg class="brand-icon" viewBox="0 0 36 36" width="24" height="24" aria-hidden="true">'
-    '<path d="M10 6H4V30H10M26 6H32V30H26" fill="none" stroke="#2B7A9B" stroke-width="3.2" stroke-linecap="square"/>'
-    '<circle cx="18" cy="10" r="3" fill="none" stroke="#D95D2E" stroke-width="2.6"/>'
-    '<line x1="18" y1="13" x2="18" y2="27" stroke="#D95D2E" stroke-width="2.8" stroke-linecap="round"/>'
-    '<line x1="12.5" y1="17" x2="23.5" y2="17" stroke="#D95D2E" stroke-width="2.5" stroke-linecap="round"/>'
-    '<path d="M11 23L18 28.5L25 23" fill="none" stroke="#D95D2E" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>'
-    '</svg>'
-)
 
 CSS = """
 :root {
@@ -860,6 +853,7 @@ def render_topbar(out_path: str, lang: str, *, active_top: str = "") -> str:
         for code, label, target in LANG_LINKS
     )
     quick_label, quick_target = _quick_lang_pair(out_path, lang)
+    logo_href = html.escape(rel_href(out_path, "docs/assets/logo.svg"), quote=True)
     if lang == "ko":
         nav_items = (
             ("소개", home_out, "home"),
@@ -884,7 +878,7 @@ def render_topbar(out_path: str, lang: str, *, active_top: str = "") -> str:
         '<header class="topbar">'
         '<button class="menu-btn" id="menu-btn" type="button" aria-label="Menu">☰</button>'
         f'<a class="brand" href="{html.escape(rel_href(out_path, home_out), quote=True)}">'
-        f'{BRAND_ICON_SVG}<span>{SITE_TITLE}</span></a>'
+        f'<img class="brand-icon" src="{logo_href}" width="24" height="24" alt=""><span>{SITE_TITLE}</span></a>'
         f'<nav class="topbar-nav" aria-label="Primary">{top_links}</nav>'
         '<div class="topbar-spacer"></div>'
         f'<button class="search-trigger" id="search-trigger" type="button" aria-label="{html.escape(search_label, quote=True)}">'
@@ -910,7 +904,7 @@ def render_shell(
     active_top: str = "",
 ) -> str:
     base = base_prefix(out_path)
-    logo_href = html.escape(rel_href(out_path, "docs/assets/logo.svg"), quote=True)
+    favicon_href = html.escape(rel_href(out_path, "docs/assets/favicon.svg"), quote=True)
     search_label = "Search docs..." if lang == "en" else "문서 검색..."
     desc = "Every answer, pinned to its source. Zero vector DB, zero API key local KAG knowledge base."
     body_cls = ' class="is-landing"' if is_landing else ""
@@ -941,7 +935,7 @@ def render_shell(
   <meta property="og:image" content="{OG_IMAGE_URL}">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:image" content="{OG_IMAGE_URL}">
-  <link rel="icon" type="image/svg+xml" href="{logo_href}">
+  <link rel="icon" type="image/svg+xml" href="{favicon_href}">
   <link rel="stylesheet" href="{html.escape(base, quote=True)}assets/site.css">
 </head>
 <body{body_cls}>
@@ -949,7 +943,7 @@ def render_shell(
   <div class="sidebar-backdrop" id="sidebar-backdrop"></div>
   {body_inner}
   <footer class="site-footer">
-    AnchorWiki · Elastic License 2.0 · <a href="{REPO_URL}" target="_blank" rel="noopener noreferrer">github.com/ko-itbuddy/anchorwiki</a>
+    Gungye Wiki · Elastic License 2.0 · <a href="{REPO_URL}" target="_blank" rel="noopener noreferrer">github.com/ko-itbuddy/gungye-wiki</a>
   </footer>
   <div class="modal-backdrop" id="search-modal-backdrop" role="dialog" aria-modal="true" aria-label="Search">
     <div class="search-modal">
