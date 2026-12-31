@@ -7,6 +7,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 import textwrap
 import unittest
 from pathlib import Path
@@ -68,7 +69,8 @@ class TestWorkflows(unittest.TestCase):
             "pull_request": {"ready": "ubuntu", "tests": "ubuntu", "checks": "ubuntu", "wrong-base": "ubuntu"},
             "workflow_dispatch": {
                 "windows-tests": "windows", "windows-checks": "windows", "windows-every-test": "ubuntu",
-                "verify": "macos", "pages": "ubuntu", "publish-pypi": "ubuntu", "publish-npm": "ubuntu", "manifests": "ubuntu",
+                "verify": "macos", "pages": "ubuntu", "manifests": "ubuntu", "verify-release": "ubuntu",
+                "build-pypi": "ubuntu", "publish-pypi": "ubuntu", "build-npm": "ubuntu", "publish-npm": "ubuntu",
             },
         })
 
@@ -84,22 +86,73 @@ class TestWorkflows(unittest.TestCase):
         for registry in ("pypi", "npm"):
             name = f"publish_{registry}"
             self.assertEqual((inputs[name]["type"], inputs[name]["default"]), ("boolean", "false"))
-            job = jobs[f"publish-{registry}"]
-            self.assertEqual(job["if"], f"inputs.{name} == true")
-            self.assertEqual(job["permissions"], {"contents": "read", "id-token": "write"})
-        self.assertNotIn("permissions", jobs["manifests"])
-        for job in jobs.values():
+            build, publish = jobs.get(f"build-{registry}"), jobs[f"publish-{registry}"]
+            self.assertEqual(publish["if"], f"inputs.{name} && github.ref_type == 'tag'")
+            self.assertEqual(publish["needs"], f"build-{registry}")
+            self.assertEqual(publish["environment"], "release")
+            self.assertEqual(build["if"], f"inputs.{name}")
+            self.assertEqual(build["needs"], "verify-release")
+            self.assertTrue(any(step.get("with", {}).get("name") == f"release-{registry}" for step in build["steps"]))
+            self.assertTrue(any(f"--name release-{registry}" in step.get("run", "") for step in publish["steps"]))
+        self.assertEqual(
+            {name for name, job in jobs.items() if "id-token" in job.get("permissions", {})},
+            {"publish-pypi", "publish-npm"},
+        )
+        for name, job in jobs.items():
             actions = {step["uses"]: step for step in job["steps"] if "uses" in step}
-            checkout = actions["actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"]
-            self.assertEqual(checkout["with"]["persist-credentials"], "false")
+            checkout = actions.get("actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1")
+            if name.startswith("publish-"):
+                self.assertIsNone(checkout)
+                self.assertEqual(job["permissions"]["id-token"], "write")
+            else:
+                self.assertEqual(checkout["with"]["persist-credentials"], "false")
             for action in actions:
                 self.assertRegex(action, r"^[^@]+@[0-9a-f]{40}$")
-        pypi = jobs["publish-pypi"]["steps"]
-        self.assertIn("astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951", [step.get("uses") for step in pypi])
-        self.assertIn("uv build", [step.get("run") for step in pypi])
-        self.assertIn("uv publish --trusted-publishing always", [step.get("run") for step in pypi])
-        publish = next(step for step in jobs["publish-npm"]["steps"] if step.get("run") == "npm publish --provenance --access public")
-        self.assertEqual(publish["working-directory"], "npm/gungye-wiki")
+        self.assertIn("uv build", [step.get("run") for step in jobs["build-pypi"]["steps"]])
+        self.assertIn("uv publish --trusted-publishing always", [step.get("run") for step in jobs["publish-pypi"]["steps"]])
+        self.assertIn("npm pack --ignore-scripts", [step.get("run") for step in jobs["build-npm"]["steps"]])
+        self.assertIn("npm publish dist/*.tgz --ignore-scripts --provenance --access public",
+                      [step.get("run") for step in jobs["publish-npm"]["steps"]])
+
+    @unittest.skipIf(os.name == "nt", "the release gate uses the Ubuntu runner shell")
+    def test_release_tag_guard_checks_the_checkout_and_both_versions(self) -> None:
+        path = ROOT / ".github/workflows/publish-registries.yml"
+        workflow = yaml.load(path.read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
+        guard_job = workflow["jobs"].get("verify-release", {})
+        guard = next((step["run"] for step in guard_job.get("steps", []) if step.get("name") == "Verify the release tag"), None)
+        self.assertIsNotNone(guard)
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            project = root / "pyproject.toml"
+            package = root / "npm/gungye-wiki/package.json"
+            package.parent.mkdir(parents=True)
+
+            def git(*args: str) -> str:
+                return subprocess.check_output(["git", "-c", "user.name=Test", "-c", "user.email=test@example.org",
+                                                *args], cwd=root, text=True).strip()
+
+            git("init", "-q")
+            git("commit", "-q", "--allow-empty", "-m", "Release")
+            release = git("rev-parse", "HEAD")
+            git("tag", "-a", "v1.2.3", "-m", "Release")
+            git("commit", "-q", "--allow-empty", "-m", "Other")
+            other = git("rev-parse", "HEAD")
+            for case, ref, checkout, event, py, npm, expected in (
+                ("tag", "refs/tags/v1.2.3", release, release, "1.2.3", "1.2.3", 0),
+                ("branch", "refs/heads/v1.2.3", release, release, "1.2.3", "1.2.3", 1),
+                ("checkout", "refs/tags/v1.2.3", other, release, "1.2.3", "1.2.3", 1),
+                ("dispatch", "refs/tags/v1.2.3", release, other, "1.2.3", "1.2.3", 1),
+                ("pyproject", "refs/tags/v1.2.3", release, release, "1.2.4", "1.2.3", 1),
+                ("npm", "refs/tags/v1.2.3", release, release, "1.2.3", "1.2.4", 1),
+            ):
+                with self.subTest(case=case):
+                    git("checkout", "-q", "--detach", checkout)
+                    project.write_text(f'[project]\nversion = "{py}"\n', encoding="utf-8")
+                    package.write_text(json.dumps({"version": npm}), encoding="utf-8")
+                    env = os.environ | {"GITHUB_REF": ref, "GITHUB_SHA": event, "RELEASE_VERSION": "1.2.3"}
+                    done = subprocess.run(["bash", "-e", "-o", "pipefail", "-c", guard], env=env, cwd=root,
+                                          capture_output=True, text=True, check=False)
+                    self.assertEqual(done.returncode, expected, done.stdout + done.stderr)
 
     def test_the_workflows_run_every_part(self) -> None:
         ci, mac, action = ((ROOT / ".github" / rel).read_text(encoding="utf-8") for rel in ("workflows/ci.yml", "workflows/macos.yml", "actions/verify/action.yml"))

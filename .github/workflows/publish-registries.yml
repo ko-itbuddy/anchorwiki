@@ -32,45 +32,117 @@ permissions:
   contents: read
 
 jobs:
-  publish-pypi:
-    if: inputs.publish_pypi == true
+  verify-release:
+    if: inputs.publish_pypi || inputs.publish_npm
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      id-token: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
+          fetch-depth: 0
           persist-credentials: false
-      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
-      - name: Verify the package version
+      - name: Verify the release tag
         env:
           RELEASE_VERSION: ${{ inputs.version }}
-        run: uv run --no-project python -c 'import os, tomllib; from pathlib import Path; version = tomllib.loads(Path("pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]; raise SystemExit(0 if version == os.environ["RELEASE_VERSION"] else "PyPI package version differs from the release input")'
-      - run: uv build
-      - run: uv publish --trusted-publishing always
+        shell: bash
+        run: |
+          if [[ "$GITHUB_REF" != "refs/tags/v${RELEASE_VERSION}" ]]; then
+            echo "::error::Select the release tag matching the release version"
+            exit 1
+          fi
+          tag_commit=$(git rev-parse --verify "${GITHUB_REF}^{commit}")
+          event_commit=$(git rev-parse --verify "${GITHUB_SHA}^{commit}")
+          if [[ "$tag_commit" != "$(git rev-parse HEAD)" || "$tag_commit" != "$event_commit" ]]; then
+            echo "::error::The release tag, dispatch and checkout must point to the same commit"
+            exit 1
+          fi
+          python3 - <<'PYTHON'
+          import json
+          import os
+          import tomllib
+          from pathlib import Path
 
-  publish-npm:
-    if: inputs.publish_npm == true
+          version = os.environ["RELEASE_VERSION"]
+          with Path("pyproject.toml").open("rb") as project:
+              python_version = tomllib.load(project)["project"]["version"]
+          npm_version = json.loads(Path("npm/gungye-wiki/package.json").read_text(encoding="utf-8"))["version"]
+          if version != python_version or version != npm_version:
+              raise SystemExit("The release tag must match both package versions")
+          PYTHON
+
+  build-pypi:
+    if: inputs.publish_pypi
+    needs: verify-release
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      id-token: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
+      - run: uv build
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: release-pypi
+          path: dist/
+          if-no-files-found: error
+          overwrite: true
+
+  publish-pypi:
+    if: inputs.publish_pypi && github.ref_type == 'tag'
+    needs: build-pypi
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      actions: read
+      id-token: write
+    steps:
+      - name: Download the PyPI distributions
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name release-pypi --dir dist
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
+      - run: uv publish --trusted-publishing always
+
+  build-npm:
+    if: inputs.publish_npm
+    needs: verify-release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
           persist-credentials: false
       - uses: actions/setup-node@6044e13b5dc448c55e2357c09f80417699197238
         with:
           node-version: '24'
           package-manager-cache: false
-      - name: Verify the package version
+      - run: npm pack --ignore-scripts
         working-directory: npm/gungye-wiki
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: release-npm
+          path: npm/gungye-wiki/*.tgz
+          if-no-files-found: error
+          overwrite: true
+
+  publish-npm:
+    if: inputs.publish_npm && github.ref_type == 'tag'
+    needs: build-npm
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      actions: read
+      id-token: write
+    steps:
+      - name: Download the npm tarball
         env:
-          RELEASE_VERSION: ${{ inputs.version }}
-        run: node -e 'if (require("./package.json").version !== process.env.RELEASE_VERSION) throw new Error("npm package version differs from the release input")'
-      - run: npm publish --provenance --access public
-        working-directory: npm/gungye-wiki
+          GH_TOKEN: ${{ github.token }}
+        run: gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name release-npm --dir dist
+      - uses: actions/setup-node@6044e13b5dc448c55e2357c09f80417699197238
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - run: npm publish dist/*.tgz --ignore-scripts --provenance --access public
 
   manifests:
     runs-on: ubuntu-latest
