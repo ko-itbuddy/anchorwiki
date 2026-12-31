@@ -315,18 +315,22 @@ class TestQueryJSONPagination(_Settings):
         return kb
 
     def test_json_plan_without_page_flags(self) -> None:
-        kb = self._kb_with_decisions(2)
+        kb = self._kb_with_decisions(30)
         plan = self.top / "plan.json"
         plan.write_text(json.dumps({"question": "refund", "steps": [
-            {"op": "Seed", "args": {"text": "refund", "limit": 8}, "out": "seed"},
+            {"op": "Seed", "args": {"text": "refund", "limit": 30}, "out": "seed"},
             {"op": "Output", "args": {"vars": ["seed"]}, "out": "out"},
         ]}), encoding="utf-8")
         base = ("--kb", str(kb), "--offline", "--json", "--plan", str(plan))
         packet = json.loads(self.ok(query, *base))
-        self.assertEqual(len(packet["items"]), 2)
-        code, _, err = run(query, *base, "--limit", "1")
-        self.assertEqual(code, 2, err)
-        self.assertIn("work without --plan", err)
+        self.assertEqual(len(packet["items"]), 30)
+        self.assertEqual(packet["total_count"], 30)
+        self.assertIsNone(packet["next_page"])
+        for flag, value in (("--sort", "created"), ("--limit", "1"), ("--after", "decision.refund-000")):
+            with self.subTest(flag=flag):
+                code, _, err = run(query, *base, flag, value)
+                self.assertEqual(code, 2, err)
+                self.assertIn("work without --plan", err)
 
     def test_former_id_cursor_in_text_and_json(self) -> None:
         kb = self._kb_with_decisions(2)

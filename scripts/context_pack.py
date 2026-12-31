@@ -20,7 +20,7 @@ from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
 from kagkit.adapters.peer_folder import PeerFolders, place_of  # noqa: E402
 from kagkit.adapters.peers import id_of  # noqa: E402
 from kagkit.adapters.vcs.git_env import repository_at, run_git  # noqa: E402
-from kagkit.adapters.vcs.git_vcs import plain_ref  # noqa: E402
+from kagkit.adapters.vcs.git_vcs import GitVersionControl, plain_ref  # noqa: E402
 from kagkit.adapters.vcs.questions import linked_folders, open_questions, refusal  # noqa: E402
 from kagkit.application.context_handoff_uc import RevisionOf, collect, inspect  # noqa: E402
 from kagkit.application.sources import resolve_source  # noqa: E402
@@ -96,7 +96,13 @@ def _source_head(kb: Path, pack: Pack, src: Source) -> str | None:
     repo = None if lesson else repository_at(place if place.is_dir() else place.parent)
     if repo:
         own_repo = repository_at(kb)
-        if "remote.origin.url" in repo.settings and (own_repo is None or repo.top != own_repo.top):
+        same_repo = own_repo is not None and repo.top == own_repo.top
+        if same_repo:
+            assert own_repo is not None
+            return GitVersionControl(is_kb_repo=lambda root: (
+                (found := repository_at(Path(root))) is not None and found.top == own_repo.top
+            )).head(src)
+        if "remote.origin.url" in repo.settings:
             return _origin_head(repo.top, src)
         return vcs["code"].head(src)
     adapter = pack.adapter_of(src.kind)

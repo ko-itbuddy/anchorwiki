@@ -112,30 +112,56 @@ class ContextPackCLITest(_Settings):
         self.assertEqual(done.returncode, 0, done.stderr)
         return done.stdout.strip()
 
-    def _export_with_source(self) -> None:
-        self._git("init")
-        self._commit("Initial checkout")
+    def _export_with_source(self, revision: str, main_branch: str | None = None) -> None:
         self.rows.upsert("source", {"name": "original", "kind": "code", "location": str(self.source),
-                                    "main_branch": None, "settings_json": "{}"})
+                                    "main_branch": main_branch, "settings_json": "{}"})
         self.rows.upsert("evidence", {"row_key": "node:decision.cart", "source": "original", "seq": 1, "kind": "code",
                                       "locator_json": '{"path":"cart.py","line":1}',
-                                      "anchor_json": json.dumps({"commit": self._git("rev-parse", "HEAD")})})
+                                      "anchor_json": json.dumps({"commit": revision})})
         self._run("export", "cart", "--output", str(self.manifest))
+
+    def _export_checkout(self) -> None:
+        self._git("init")
+        self._commit("Initial checkout")
+        self._export_with_source(self._git("rev-parse", "HEAD"))
 
     def _commit(self, message: str) -> None:
         self._git("-c", "user.name=Test", "-c", "user.email=test@example.org",
                   "commit", "-m", message, "--allow-empty")
 
     def test_live_git_drift_even_when_rows_and_anchors_are_unchanged(self) -> None:
-        self._export_with_source()
+        self._export_checkout()
         self.assertEqual(json.loads(self._run("import", str(self.manifest)))["items"][0]["status"], "same")
         before = self._git("rev-parse", "HEAD")
         self._commit("Next checkout")
         self.assertNotEqual(before, self._git("rev-parse", "HEAD"))
         self.assertEqual(json.loads(self._run("import", str(self.manifest)))["items"][0]["status"], "changed")
 
+    def test_same_repo_tracks_origin_main_from_work(self) -> None:
+        self._git("-C", str(self.kb_dir), "init", "-b", "work")
+        self._commit("Initial origin revision")
+        before = self._git("rev-parse", "HEAD")
+        self._commit("Next origin revision")
+        after = self._git("rev-parse", "HEAD")
+        remote_main = "refs/remotes/origin/main"
+        self._git("update-ref", remote_main, before)
+        refs = self._git("show-ref")
+        self._export_with_source(before, main_branch="main")
+        preview = json.loads(self._run("preview", "cart"))
+        imported = json.loads(self._run("import", str(self.manifest)))
+        self.assertEqual(preview["items"][0]["status"], "same")
+        self.assertEqual(imported["items"][0]["status"], "same")
+        self.assertEqual(self._git("show-ref"), refs)
+
+        self._git("update-ref", remote_main, after, before)
+        refs = self._git("show-ref")
+        imported = json.loads(self._run("import", str(self.manifest)))
+        self.assertEqual(imported["items"][0]["status"], "changed")
+        self.assertEqual(self._git("show-ref"), refs)
+        self.assertEqual(self._git("symbolic-ref", "--short", "HEAD"), "work")
+
     def test_unreachable_source_is_unchecked(self) -> None:
-        self._export_with_source()
+        self._export_checkout()
         self.source.rename(self.top / "away")
         self.assertEqual(json.loads(self._run("import", str(self.manifest)))["items"][0]["status"], "unchecked")
 

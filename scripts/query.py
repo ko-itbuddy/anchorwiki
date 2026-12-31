@@ -363,7 +363,7 @@ def main(argv: list[str] | None = None) -> int:
                 where=where, page=search_page, grouper=ctx.cfg.grouper, files_on=files_on, values=lambda: asked_values(ctx),
             )
         if args.json:
-            return _print_json(ctx, view, found, requested, question_search or plan is not None,
+            return _print_json(ctx, view, found, requested, question_search,
                                unindexed, adapters, fetched, mode, question_search=question_search)
     return _print_view_query(ctx, view, found, unindexed)
 
