@@ -121,9 +121,11 @@ def _draw_code(
     return code, dropped, notices
 
 
-def _job_inputs(rows: Rows, code: CodeRows, pack: Pack | None = None) -> tuple[dict[str, dict[str, list[SymbolFact]]], dict[tuple[str, str], str]]:
+def _job_inputs(
+    rows: Rows, code: CodeRows, pack: Pack | None = None,
+) -> tuple[dict[str, dict[str, list[SymbolFact]]], dict[tuple[str, str], tuple[str, str]]]:
     files: dict[str, dict[str, list[SymbolFact]]] = {}
-    blobs: dict[tuple[str, str], str] = {}
+    anchors: dict[tuple[str, str], tuple[str, str]] = {}
     proof = evidence_by_key(rows)
     reviews: dict[str, set[str]] = {}
     for review in rows.table("review"):
@@ -144,7 +146,8 @@ def _job_inputs(rows: Rows, code: CodeRows, pack: Pack | None = None) -> tuple[d
             continue
         kind = node["type"]
         if kind == "job":
-            blobs[source, path] = json.loads(evidence["anchor_json"]).get("blob_sha", "")
+            anchor = json.loads(evidence["anchor_json"])
+            anchors[source, path] = (anchor.get("blob_sha", ""), anchor.get("commit", ""))
         if key not in code.made or kind not in {"module", "function", "class"}:
             continue
         candidates = files.setdefault(source, {}).setdefault(path, [])
@@ -160,21 +163,21 @@ def _job_inputs(rows: Rows, code: CodeRows, pack: Pack | None = None) -> tuple[d
         if (not protected and not doc and node["confidence"] == "heuristic" and node["origin"] == "extract"
                 and node["summary"] == plain_summary(kind, symbol, path)):
             rows.upsert("node", {**node, "summary": fallback(fact)})
-    return files, blobs
+    return files, anchors
 
 
 def _add_jobs(
     rows: Rows, pack: Pack, sources: list[Source], vcs: VersionControl, adapter: EvidenceAdapter,
     code: CodeRows, notices: list[str],
 ) -> None:
-    files, blobs = _job_inputs(rows, code, pack)
+    files, anchors = _job_inputs(rows, code, pack)
     writer = _Writer(rows, pack, adapter, code, frozenset())
     commits = {read.source.name: read.commit for read in code.read}
     for src in sources:
         commit = commits.get(src.name) or vcs.head(src)
         symbols = files.get(src.name, {})
-        changed = {path for path in symbols if blobs.get((src.name, path)) != vcs.blob_sha(src, commit, path)}
-        gone = _job_moves(rows, src, vcs, commit, blobs, notices)
+        changed = {path for path in symbols if anchors.get((src.name, path), (None, ""))[0] != vcs.blob_sha(src, commit, path)}
+        gone = _job_moves(src, vcs, commit, anchors, notices)
         if not changed:
             _remove_old_jobs(rows, src.name, gone, set())
             continue
@@ -193,35 +196,40 @@ def _add_jobs(
 
 
 def _job_moves(
-    rows: Rows, src: Source, vcs: VersionControl, commit: str,
-    blobs: Mapping[tuple[str, str], str], notices: list[str],
+    src: Source, vcs: VersionControl, commit: str,
+    anchors: Mapping[tuple[str, str], tuple[str, str]], notices: list[str],
 ) -> set[str]:
     try:
         current = set(vcs.list_files(src, commit))
     except (OSError, RuntimeError, ValueError):
         return set()
-    gone = {path for name, path in blobs if name == src.name and path not in current}
     # Plain extraction advances the source index without refreshing job evidence.
-    previous = next((str(at) for e in rows.table("evidence")
-                     if e["source"] == src.name and e["row_key"].startswith("node:job.")
-                     and (at := json.loads(e["anchor_json"]).get("commit"))), "")
-    if not previous or previous == commit:
-        return gone
+    prior = {path: at for (name, path), (_, at) in anchors.items() if name == src.name}
+    gone = prior.keys() - current
+    baseline = next((at for at in prior.values() if at), "")
+    by_commit: dict[str, set[str]] = {baseline: set()}
+    for path in gone:
+        by_commit.setdefault(prior[path], set()).add(path)
 
     def code_paths(paths: Collection[str]) -> set[str]:
         return {path for path in paths if path.rpartition(".")[2].lower() in CODE_ENDINGS}
 
-    old: set[str] = set()
     fresh = code_paths(current)
-    try:
-        old = code_paths(vcs.list_files(src, previous))
-        if old - fresh and fresh - old:
-            before = {path: vcs.blob_sha(src, previous, path).encode() for path in old - fresh}
-            after = {path: vcs.blob_sha(src, commit, path).encode() for path in fresh - old}
-            notices.extend(f"{src.name}/{path}: {state} → {target}" for path, (state, target) in classify(before, after).items())
-    except (OSError, RuntimeError, ValueError):
-        pass
-    return gone | (old - fresh)
+    retired = set(gone)
+    for previous, paths in by_commit.items():
+        if not previous or previous == commit:
+            continue
+        try:
+            old = code_paths(vcs.list_files(src, previous))
+            retired.update(old - fresh)
+            if paths & old and fresh - old:
+                before = {path: vcs.blob_sha(src, previous, path).encode() for path in old - fresh}
+                after = {path: vcs.blob_sha(src, commit, path).encode() for path in fresh - old}
+                notices.extend(f"{src.name}/{path}: {state} → {target}"
+                               for path, (state, target) in classify(before, after).items() if path in paths)
+        except (OSError, RuntimeError, ValueError):
+            continue
+    return retired
 
 
 def _join_modules(
@@ -507,11 +515,16 @@ def extract_sources(
         if gives_rows and not drawing.unread and not (only_documents or retired_jobs):
             failed += [f"source {name!r}: {why}" for name, why in code.nothing_read.items()]
             failed.append("empty input: zero extractor matches; ingest.py stores the passages, and record.py records facts")
+        if retired_jobs:
+            failed.extend(f"source {name!r}: no file that the pack takes could be read, as {path}"
+                          for name, _, path in (item.partition(":") for item in code.unparsed))
+            failed.extend(f"source {name!r}: {path} cannot be read: {why}" for name, path, why in drawing.unread)
         if not code.without_code:  # else that such a source was read is kept below, with the documents
             refused = _stored(codec, dump_dir, drawn, mark) if drawn.to_dict() != rows.to_dict() else ()
             if only_documents or retired_jobs:
                 return ExtractOutcome(
-                    ok=True, exit_code=0, nodes_written=documents, edges_written=relations, errors=[], refused=refused,
+                    ok=not failed, exit_code=int(bool(failed)), nodes_written=documents, edges_written=relations,
+                    errors=failed, refused=refused, unparsed=tuple(code.unparsed),
                     unread=tuple(drawing.unread), notices=tuple(notices))
             return ExtractOutcome(
                 ok=not gives_rows, exit_code=int(gives_rows), nodes_written=0, edges_written=0, errors=failed,

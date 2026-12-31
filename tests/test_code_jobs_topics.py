@@ -9,7 +9,7 @@ from unittest.mock import Mock, patch
 from kagkit.adapters.pack_toml import TomlPackLoader
 from kagkit.adapters.store.sqlite_store import SqliteStore
 from kagkit.application.code_rows import CodeRows, _Writer
-from kagkit.application.extract_uc import _job_inputs, _job_rows, _join_modules, plain_summary
+from kagkit.application.extract_uc import ExtractOutcome, _job_inputs, _job_rows, _join_modules, plain_summary
 from kagkit.domain.code_facts import SymbolFact
 from kagkit.domain.code_jobs import python_inheritance, recompute
 from kagkit.domain.korean_stem import search_text
@@ -218,27 +218,56 @@ class CodeJobsTopicsTest(unittest.TestCase):
     def test_deleting_file_after_plain_extract_retires_jobs(self):
         self._assert_plain_extract_retires_jobs(None)
 
-    def _assert_plain_extract_retires_jobs(self, destination: str | None) -> None:
+    def test_retiring_jobs_reports_unparseable_remaining_file(self):
+        kb, repo = self._jobs_kb()
+        commit(repo, {"checkout.py": "def save_cart():\n    return True\n"})
+        kb.source("shop", repo)
+        first = kb.extract(jobs=True)
+        self.assertTrue(first.ok, first.errors)
+        self.assertEqual(self._checkout_counts(kb), (1, 4))
+
+        (repo / "checkout.py").unlink()
+        commit(repo, {"basket.py": "def broken(\n"})
+        outcome = kb.extract(jobs=True)
+        self.assertEqual(self._checkout_counts(kb), (0, 0))
+        self.assertFalse(outcome.ok)
+        self.assertEqual(outcome.exit_code, 1)
+        self.assertEqual(outcome.unparsed, ("shop:basket.py",))
+        self.assertEqual(outcome.unread, ())
+        self.assertTrue(any("basket.py" in error for error in outcome.errors), outcome.errors)
+
+    def test_job_move_is_announced_once_after_plain_extract(self):
+        kb, outcome = self._assert_plain_extract_retires_jobs("basket.py")
+        notice = "shop/checkout.py: 이름이 바뀜 → basket.py"
+        self.assertEqual(outcome.notices.count(notice), 1)
+        repeated = kb.extract(jobs=True)
+        self.assertEqual(repeated.exit_code, 0, repeated.errors)
+        self.assertNotIn(notice, repeated.notices)
+
+    def _jobs_kb(self) -> tuple[_KB, Path]:
         root = Path(self.enterContext(TemporaryDirectory()))
         kb = _KB(root)
         if "job" not in kb.pack.node_types:
             kb.pack = with_track_jobs(kb.pack)
             kb.codec = WikiCodec(pack=kb.pack)
-        repo = root / "shop"
-        commit(repo, {"checkout.py": "def save_cart():\n    return True\n",
-                      "catalog.py": "def list_items():\n    return []\n"})
-        kb.source("shop", repo)
-        old_job = new_id("job", "shop", "checkout.py", "save_cart")
+        return kb, root / "shop"
 
-        def old_counts() -> tuple[int, int]:
-            rows = kb.rows()
-            nodes = int(rows.get("node", (old_job,)) is not None)
-            evidence = sum(old_job in row["row_key"] for row in rows.table("evidence"))
-            return nodes, evidence
+    def _checkout_counts(self, kb: _KB) -> tuple[int, int]:
+        rows = kb.rows()
+        job = new_id("job", "shop", "checkout.py", "save_cart")
+        nodes = int(rows.get("node", (job,)) is not None)
+        evidence = sum(job in row["row_key"] for row in rows.table("evidence"))
+        return nodes, evidence
+
+    def _assert_plain_extract_retires_jobs(self, destination: str | None) -> tuple[_KB, ExtractOutcome]:
+        kb, repo = self._jobs_kb()
+        commit(repo, {"checkout.py": "def save_cart():\n    return True\n",
+                      "aaa.py": "def list_items():\n    return []\n"})
+        kb.source("shop", repo)
 
         first = kb.extract(jobs=True)
         self.assertTrue(first.ok, first.errors)
-        self.assertEqual(old_counts(), (1, 4))
+        self.assertEqual(self._checkout_counts(kb), (1, 4))
         if destination is None:
             (repo / "checkout.py").unlink()
         else:
@@ -248,7 +277,8 @@ class CodeJobsTopicsTest(unittest.TestCase):
         self.assertTrue(plain.ok, plain.errors)
         final = kb.extract(jobs=True)
         self.assertTrue(final.ok, final.errors)
-        self.assertEqual(old_counts(), (0, 0))
+        self.assertEqual(self._checkout_counts(kb), (0, 0))
         if destination is not None:
             new_job = new_id("job", "shop", destination, "save_cart")
             self.assertIsNotNone(kb.rows().get("node", (new_job,)))
+        return kb, final
