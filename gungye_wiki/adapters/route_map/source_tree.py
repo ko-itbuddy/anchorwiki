@@ -176,14 +176,19 @@ class LocalSourceTree:
             info = os.fstat(stream.fileno())
             if self.unity_cache is None or name.lower().endswith(".meta") or info.st_size < MIN_LOCAL_ASSET_BYTES:
                 return unity_blob(name, stream, lambda: info.st_size), ""
-            stamp = f"{info.st_dev}:{info.st_ino}:{info.st_size}:{info.st_mtime_ns}:{info.st_ctime_ns}"
+            stamp = _unity_stamp(info)
             key = unity_key(name, "local", stamp)
             if (cached := self.unity_cache.get(key)) is not None:
                 return cached, ""
             text = unity_blob(name, stream, lambda: info.st_size)
-            if os.fstat(stream.fileno()) == info:
+            if _unity_stamp(os.fstat(stream.fileno())) == stamp:
                 self.unity_cache.put(key, text)
             return text, ""
+
+
+def _unity_stamp(info: os.stat_result) -> str:
+    # Reading may update the access time without changing the asset.
+    return f"{info.st_dev}:{info.st_ino}:{info.st_size}:{info.st_mtime_ns}:{info.st_ctime_ns}"
 
 
 def _local_annex(path: Path) -> bytes | None:

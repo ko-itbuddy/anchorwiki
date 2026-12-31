@@ -7,6 +7,7 @@ import hashlib
 import io
 import json
 import os
+import stat
 import subprocess
 import sys
 import tempfile
@@ -140,6 +141,32 @@ class CacheDietTest(unittest.TestCase):
             self.assertEqual(tree._read_local(path, name, language, None)[1], "")
             cache.get.assert_called_once()
             cache.put.assert_called_once()
+
+    def test_local_unity_cache_uses_the_asset_revision_after_reading(self) -> None:
+        unity = Mock(spec=UnityAssetCache)
+        unity.get.return_value = None
+        tree = LocalSourceTree(unity_cache=unity)
+        path = self.root / "model.asset"
+        path.write_bytes(b"x" * (64 * 1024))
+        before = path.stat()
+        fields = list(before)
+        fields[stat.ST_ATIME] += 1
+
+        for modified_ns in (before.st_mtime_ns, before.st_mtime_ns + 1):
+            with self.subTest(content_changed=modified_ns != before.st_mtime_ns):
+                unity.reset_mock()
+                after = os.stat_result(fields, {
+                    "st_atime_ns": before.st_atime_ns + 1_000_000_000,
+                    "st_mtime_ns": modified_ns,
+                    "st_ctime_ns": before.st_ctime_ns,
+                })
+                with patch("gungye_wiki.adapters.route_map.source_tree.os.fstat", side_effect=[before, after]):
+                    self.assertEqual(tree._read_local(path, path.name, "unity", None)[1], "")
+                unity.get.assert_called_once()
+                if modified_ns == before.st_mtime_ns:
+                    unity.put.assert_called_once()
+                else:
+                    unity.put.assert_not_called()
 
     def test_lazy_prune_operations_start_and_share_reading(self) -> None:
         for first in ("last_pruned", "prune", "mark_pruned"):

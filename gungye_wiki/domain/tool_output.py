@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from typing import Any
 
 IMPORT_KINDS = ("figma", "jira", "confluence", "amplitude", "braze")
@@ -119,10 +120,12 @@ def _text_object(text: str) -> Any:
     if stripped.startswith(("{", "[")):
         return _load(stripped)
     # Some clients export a document as a titled Markdown block.
-    if lines and lines[0].startswith("# ") and "\n\n" in stripped:
-        header, body = stripped.split("\n\n", 1)
-        fields = dict(line.split(": ", 1) for line in header.splitlines()[1:] if ": " in line)
-        return {**fields, "title": lines[0][2:], "body": body, "_plain_text": True}
+    if lines and lines[0].startswith("# "):
+        parts = re.split(r"\r?\n\r?\n", stripped, maxsplit=1)
+        if len(parts) == 2:
+            header, body = parts
+            fields = dict(line.split(": ", 1) for line in header.splitlines()[1:] if ": " in line)
+            return {**fields, "title": lines[0][2:], "body": body, "_plain_text": True}
     raise ValueError("tool output has no structured response or titled document")
 
 

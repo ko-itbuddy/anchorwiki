@@ -143,7 +143,11 @@ class TestToolImport(unittest.TestCase):
     def test_text_and_mcp_shapes(self) -> None:
         jsx = 'export default function Cart() { return <div>Cart</div>; }'
         self.assertEqual(read_tool_output("figma", jsx)["design_context"], jsx)
-        self.assertEqual(read_tool_output("jira", '# Task\nversion: 3\n\nBody')["body"], "Body")
+        for newline in ("\n", "\r\n"):
+            with self.subTest(newline=newline):
+                body = newline.join(("Body", "Continued"))
+                text = newline.join(("# Task", "version: 3", "", body))
+                self.assertEqual(read_tool_output("jira", text)["body"], body)
         self.assertEqual(read_tool_output("confluence", '{"body":{"storage":{"value":"A page"}}}')
                          ["body"]["storage"]["value"], "A page")
 

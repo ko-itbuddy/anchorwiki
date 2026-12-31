@@ -42,7 +42,7 @@ class ViewCacheTest(unittest.TestCase):
 
         (gone / "kb.toml").unlink()
         gone.rmdir()
-        self.assertIn(str(gone), self.run_cache("prune"))
+        self.assertIn(f"orphan view: {json.dumps(str(gone), ensure_ascii=False)}", self.run_cache("prune").splitlines())
         self.assertTrue((copies[0] / "current" / "test.txt").is_file())
         self.assertFalse(copies[1].exists())
 
@@ -63,7 +63,7 @@ class ViewCacheTest(unittest.TestCase):
             view.keep("current", {})
         gone.rmdir()
         with mock.patch.object(cache, "load_kb_context", wraps=cache.load_kb_context) as load:
-            self.assertIn(str(gone), self.run_cache("prune"))
+            self.assertIn(f"orphan view: {json.dumps(str(gone), ensure_ascii=False)}", self.run_cache("prune").splitlines())
             load.assert_not_called()
         self.assertTrue(all(view.kept.is_dir() for view in views[:2]))
         self.assertFalse(views[-1].kept.exists())
