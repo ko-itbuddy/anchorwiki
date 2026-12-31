@@ -26,6 +26,7 @@ files = [
     "test_self_plugins",
     "test_self_uninstall",
     "test_own_settings",
+    "test_packaging_manifests",
     "test_plugin_alone",
     "test_plugins_gemini_security",
     "test_printed_advice_works",
@@ -368,6 +369,7 @@ files = [
     "test_noir_routes",
     "test_passed_options",
     "test_reader_accounting",
+    "test_reader_batch",
     "test_requests_of_a_browser",
     "test_route_map",
     "test_same_value",
@@ -523,6 +525,7 @@ about = "The wide search and the groups of functions and subjects"
 files = [
     "test_group_lookups",
     "test_group_python_functions",
+    "test_group_search_terms",
     "test_grouper",
     "test_grouper_by_calls",
     "test_groups_shown",
@@ -534,6 +537,7 @@ files = [
 [subjects.wikis]
 about = "Several wikis: links between them, reading another one, the list of a user"
 files = [
+    "test_context_handoff",
     "test_cross_wiki_and_stem",
     "test_link_leaks",
     "test_link_places",
@@ -575,6 +579,7 @@ files = [
     "test_review_queue",
     "test_review_stands",
     "test_review_what_was_read",
+    "test_review_window",
     "test_reviews_stay_valid",
     "test_stale_directives",
     "test_values_of_relations",
@@ -606,6 +611,7 @@ files = [
     "test_log_terminal_of_an_ai",
     "test_log_write",
     "test_logs_apart",
+    "test_skill_lesson_conflicts",
 ]
 
 [subjects.effort]
@@ -650,6 +656,7 @@ files = [
     "test_rust_accel_parity",
     "test_standard_library",
     "test_verify",
+    "test_workflow_nodes",
     "test_workflows",
 ]
 

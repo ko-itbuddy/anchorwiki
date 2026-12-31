@@ -8,6 +8,7 @@
 # public on their own too: https://github.com/ko-itbuddy/anchorwiki-examples
 /tests export-ignore
 /examples export-ignore
+/rust export-ignore
 /.github export-ignore
 /docs/maintainers export-ignore
 /docs/releasing.md export-ignore
@@ -17,6 +18,8 @@
 /agent-src/maintainer export-ignore
 # Contributor guides and extended reference are available in the source repository.
 /CONTRIBUTING.md export-ignore
+/CODE_OF_CONDUCT.md export-ignore
+/agent-src/contributor export-ignore
 /docs/contributing export-ignore
 /docs/i18n/CONTRIBUTING.en.md export-ignore
 /docs/tips-for-contributors.md export-ignore
