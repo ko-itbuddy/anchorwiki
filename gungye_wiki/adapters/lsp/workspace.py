@@ -226,8 +226,8 @@ class Workspace:
                 continue
             self._write(f"{STUB_DIR}/{stub.relative_to(_STUBS / 'java').as_posix()}", stub.read_text(encoding="utf-8"))
         for name in ("Nullable", "NonNull") if self._values else ():
-            self._write(f"{STUB_DIR}/gungye-wiki/values/{name}.java", (
-                "package gungye-wiki.values;\nimport java.lang.annotation.*;\n@Target({ElementType.TYPE_USE}) "
+            self._write(f"{STUB_DIR}/gungyewiki/values/{name}.java", (
+                "package gungyewiki.values;\nimport java.lang.annotation.*;\n@Target({ElementType.TYPE_USE}) "
                 f"@Retention(RetentionPolicy.CLASS) public @interface {name} {{}}\n"))
         roots = {STUB_DIR}
         for name, content in self.files.items():

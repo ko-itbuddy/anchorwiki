@@ -65,14 +65,14 @@ _CANARY = {
                                    "target();\naxios.get('/');\n"},
         "gungye-wiki-canary/b.ts", ((2, 0, "gungye-wiki-canary/a.ts"), (3, 6, STUB_DIR))),
     "java": (
-        {"gungye-wiki-canary/gungye-wikicanary/A.java":
-            "package gungye-wikicanary;\nclass A { static int target() { return 1; } }\n",
-         "gungye-wiki-canary/gungye-wikicanary/B.java":
-            "package gungye-wikicanary;\n@org.springframework.stereotype.Controller\n"
+        {"gungye-wiki-canary/gungyewikicanary/A.java":
+            "package gungyewikicanary;\nclass A { static int target() { return 1; } }\n",
+         "gungye-wiki-canary/gungyewikicanary/B.java":
+            "package gungyewikicanary;\n@org.springframework.stereotype.Controller\n"
             "class B { int used = A.target();\n"
             f"@org.springframework.web.bind.annotation.GetMapping(\"{CANARY}\") void c() {{}} }}\n"},
-        "gungye-wiki-canary/gungye-wikicanary/B.java",
-        ((2, 23, "gungye-wiki-canary/gungye-wikicanary/A.java"), (1, 34, STUB_DIR))),
+        "gungye-wiki-canary/gungyewikicanary/B.java",
+        ((2, 23, "gungye-wiki-canary/gungyewikicanary/A.java"), (1, 34, STUB_DIR))),
     "angular": (
         {"gungye-wiki-canary/a.ts": "import { Component } from '@angular/core';\n@Component({ selector: 'gungye-wiki-canary',"
                                    " templateUrl: './a.html' })\nexport class Canary { target() {} }\n",

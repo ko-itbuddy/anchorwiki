@@ -21,7 +21,7 @@ _JAVA = {"java": {
     "eclipse": {"downloadSources": False}, "maven": {"downloadSources": False},
 }}
 # To find what fails without a value it needs two annotations; `Workspace` writes them into its copy.
-NULLABLE, NON_NULL = "gungye-wiki.values.Nullable", "gungye-wiki.values.NonNull"
+NULLABLE, NON_NULL = "gungyewiki.values.Nullable", "gungyewiki.values.NonNull"
 _JAVA_VALUES = {"java": {**_JAVA["java"], "compile": {"nullAnalysis": {
     "mode": "automatic", "nullable": [NULLABLE], "nonnull": [NON_NULL], "nonnullbydefault": []}}}}
 _SETTINGS: dict[str, dict[str, Any]] = {

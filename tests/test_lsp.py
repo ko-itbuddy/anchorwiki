@@ -21,6 +21,7 @@ import unittest
 import zipfile
 from pathlib import Path
 from unittest import mock
+from xml.etree import ElementTree
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -343,9 +344,11 @@ class TestWorkspace(unittest.TestCase):
         Workspace(self.root, "java", {
             "core/src/main/java/p/q/A.java": "package p.q;\nclass A {}\n", "B.java": "class B {}\n",
             "../out/C.java": "class C {}\n"})
-        written = (self.root / ".classpath").read_text(encoding="utf-8")
-        self.assertIn('path="core/src/main/java"', written)
-        self.assertIn('path="" excluding="gungye-wiki-stubs/|core/src/main/java/|', written)
+        entries = ElementTree.parse(self.root / ".classpath").findall("classpathentry")
+        roots = {entry.attrib["path"]: entry.attrib["excluding"].split("|")
+                 for entry in entries if entry.attrib["kind"] == "src"}
+        self.assertIn("core/src/main/java", roots)
+        self.assertCountEqual(roots[""], ["gungye-wiki-stubs/", "core/src/main/java/", "gungye-wiki-bin/"])
         self.assertFalse((self.root.parent / "out").exists())
 
 
