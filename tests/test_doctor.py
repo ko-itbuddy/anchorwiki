@@ -55,9 +55,19 @@ class JudgmentTest(unittest.TestCase):
     def test_companion_version_keeps_build_metadata(self) -> None:
         self.assertEqual(doctor._version_in("example v1.2.3-rc.1+build"), "1.2.3-rc.1+build")
         self.assertEqual(doctor._version_in("1.2.3+20261231"), "1.2.3+20261231")
+        self.assertEqual(doctor._version_in("1.2.3+001"), "1.2.3+001")
+        self.assertEqual(doctor._version_in("1.2.3-0+001"), "1.2.3-0+001")
+        self.assertEqual(doctor._version_in("1.2.3-rc01+001"), "1.2.3-rc01+001")
+        self.assertEqual(doctor._version_in("1.2.3-01a+001"), "1.2.3-01a+001")
+        self.assertEqual(doctor._version_in("(v1.2.3+build),"), "1.2.3+build")
+        self.assertEqual(doctor._version_in("vfoo-1.2.3"), "1.2.3")
 
     def test_companion_version_rejects_invalid_suffixes(self) -> None:
-        for version in ("1.2.3+", "1.2.3-", "1.2.3+a+b", "1.2.3-rc..1", "1.2.3+a.", "1.2.3-rc_1", "1.2.3+é"):
+        for version in (
+            "1.2.3+", "1.2.3-", "1.2.3+a+b", "1.2.3-rc..1", "1.2.3+a.", "1.2.3-rc_1", "1.2.3+é",
+            "01.2.3-rc.1+build", "1.02.3", "1.2.03", "1.2.3-01+build", "١.٢.٣-rc.1+build", "v١.٢.٣",
+            "1.2.3+a+2.3.4", "1.2.3-01.2.3", "01.2.3-1.2.3", "1.2.3+v2.3.4+build",
+        ):
             with self.subTest(version=version):
                 self.assertEqual(doctor._version_in(version), "")
 
@@ -221,6 +231,22 @@ class CompanionTest(unittest.TestCase):
         self.assertEqual(result.state, "ok")
         self.assertIn("version 1.2.3", result.said)
         self.assertIn("AnchorWiki defers", result.said)
+
+    def test_jao_rejects_invalid_plugin_versions(self) -> None:
+        for version in ("1.2.3-01+build", "01.2.3+build", "١.٢.٣-rc.1+build"):
+            plugins = [{"id": "jao-orchestrator@example", "enabled": True, "version": version}]
+            with self.subTest(version=version), mock.patch.object(doctor, "_listed", return_value=plugins):
+                result = doctor._jao_status("/bin/claude")
+                self.assertEqual(result.state, NOTE)
+                self.assertIn("unrecognized plugin version", result.said)
+
+    def test_jao_accepts_valid_plugin_versions(self) -> None:
+        for version in ("1.2.3-0+001", "1.2.3-rc01+001"):
+            plugins = [{"id": "jao-orchestrator@example", "enabled": True, "version": version}]
+            with self.subTest(version=version), mock.patch.object(doctor, "_listed", return_value=plugins):
+                result = doctor._jao_status("/bin/claude")
+                self.assertEqual(result.state, "ok")
+                self.assertIn("compatible plugin-list interface", result.said)
 
 
 class QueryJSONTest(_Settings):

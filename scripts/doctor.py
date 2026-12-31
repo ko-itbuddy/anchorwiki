@@ -62,6 +62,7 @@ from kagkit.adapters.which_kb import ASK, WhichKBError, choose  # noqa: E402
 from kagkit.domain.disclosure import own_sources  # noqa: E402
 from kagkit.domain.model import DUMP_FORMATS, UntrustedRepositoryError, local_columns  # noqa: E402
 from kagkit.domain.pack_steps import numbered  # noqa: E402
+from kagkit.domain.signs import is_number  # noqa: E402
 from kagkit.domain.told import one_line  # noqa: E402
 from kagkit.domain.versions_fit import (  # noqa: E402
     FITS,
@@ -418,35 +419,50 @@ def _version_char(char: str) -> bool:
     return char.isalnum() or char in "_.+-"
 
 
-def _version_identifiers(text: str) -> bool:
-    return all(part.isascii() and part.replace("-", "a").isalnum() for part in text.split("."))
+def _semver_number(part: str) -> bool:
+    return is_number(part) and (part == "0" or not part.startswith("0"))
+
+
+def _semver_ident(part: str, *, numeric_rule: bool) -> bool:
+    if not part or not part.isascii() or not all(char.isalnum() or char == "-" for char in part):
+        return False
+    return not numeric_rule or not is_number(part) or _semver_number(part)
 
 
 def _version(text: str) -> str:
     text = text.removeprefix("v")
     before_build, plus, build = text.partition("+")
-    if plus and not _version_identifiers(build):
+    if plus and not all(_semver_ident(part, numeric_rule=False) for part in build.split(".")):
         return ""
     core, dash, pre = before_build.partition("-")
     parts = core.split(".")
-    if len(parts) != 3 or not all(part.isdecimal() for part in parts):
+    if len(parts) != 3 or not all(_semver_number(part) for part in parts):
         return ""
-    if dash and not _version_identifiers(pre):
+    if dash and not all(_semver_ident(part, numeric_rule=True) for part in pre.split(".")):
         return ""
     return text
 
 
+def _looks_like_triple(token: str) -> bool:
+    core = token.removeprefix("v").partition("+")[0].partition("-")[0]
+    parts = core.split(".")
+    return len(parts) == 3 and all(part.isdecimal() for part in parts)
+
+
 def _version_in(text: str) -> str:
-    for at, char in enumerate(text):
-        if char != "v" and not char.isdecimal():
-            continue
-        if at and (text[at - 1].isalnum() or text[at - 1] in "_."):
+    at = 0
+    while at < len(text):
+        char = text[at]
+        if (char != "v" and not is_number(char)) or (at and (text[at - 1].isalnum() or text[at - 1] in "_.")):
+            at += 1
             continue
         end = at
         while end < len(text) and _version_char(text[end]):
             end += 1
-        if version := _version(text[at:end]):
+        token = text[at:end]
+        if version := _version(token):
             return version
+        at = end if _looks_like_triple(token) else at + 1
     return ""
 
 
