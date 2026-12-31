@@ -5,7 +5,7 @@ import sys
 from pathlib import Path
 
 from gungye_wiki.adapters.parser_packages import is_installed_wheel
-from scripts.gye import _start, retire_legacy_setup
+from scripts.gye import _set_bytecode_cache, _start, retire_legacy_setup
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -32,6 +32,7 @@ def _setup(argv: list[str]) -> int:
 
 
 def main() -> int:
+    _set_bytecode_cache()
     args = sys.argv[1:]
     if args[:1] == ["setup"] and is_installed_wheel(ROOT):
         return _setup(args[1:])

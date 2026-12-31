@@ -82,6 +82,13 @@ class OpenAiToolTest(unittest.TestCase):
         self.assertNotIn(".claude", self.made())
         self.assertTrue((folder / "AGENTS.md").read_text(encoding="utf-8").endswith("old rules\nmy line\n"))
 
+        (folder / "AGENTS.md").write_text("my own rules\n", encoding="utf-8")
+        done = self.gye("claude")
+        self.assertIn(f"{folder / 'AGENTS.md'} is yours", done.stderr)
+        self.assertNotIn(f"{folder / 'CLAUDE.md'} is yours", done.stderr)
+        self.assertEqual((folder / "AGENTS.md").read_text(encoding="utf-8"), "my own rules\n")
+        self.assertEqual((folder / "CLAUDE.md").read_text(encoding="utf-8"), written)
+
     def test_a_named_wiki_is_found_on_the_list_and_then_in_the_folder(self) -> None:
         listed, beside = self.home.parent / "elsewhere", self.home / "gungye-wiki" / "design"
         listed.mkdir()

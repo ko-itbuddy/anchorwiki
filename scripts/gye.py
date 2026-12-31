@@ -35,8 +35,16 @@ from typing import TextIO
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-# Before the first import of our own: nothing is written into the folder of the program, not even `__pycache__`.
-sys.pycache_prefix = os.path.join(os.environ.get("GUNGYE_WIKI_CACHE_DIR") or Path.home() / ".cache" / "gungye-wiki", "pycache")
+
+
+def _set_bytecode_cache() -> None:
+    cache = os.environ.get("GUNGYE_WIKI_CACHE_DIR") or Path.home() / ".cache" / "gungye-wiki"
+    sys.pycache_prefix = os.path.join(cache, "pycache")
+
+
+if __name__ == "__main__":
+    # On launch, redirect bytecode before importing our own modules.
+    _set_bytecode_cache()
 
 from scripts._python import python_too_old, stop_if_too_old  # noqa: E402
 
@@ -223,7 +231,7 @@ def _python() -> list[str]:
     """This Python, started the same way as it was started for us."""
     return [
         sys.executable, *(["-I"] if sys.flags.isolated else []), *(["-X", "utf8"] if sys.flags.utf8_mode else []),
-        "-X", f"pycache_prefix={sys.pycache_prefix}",
+        *(["-X", f"pycache_prefix={sys.pycache_prefix}"] if sys.pycache_prefix is not None else []),
     ]
 
 

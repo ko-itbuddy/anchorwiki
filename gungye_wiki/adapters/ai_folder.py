@@ -32,7 +32,7 @@ def _as_written(file: Path) -> bool:
         head, _, body = file.read_text(encoding="utf-8").partition("\n")
     except (OSError, UnicodeDecodeError):
         return False
-    return head.startswith(_MARK) and head.split()[3:4] == [_sum(body)]
+    return head.startswith(_MARK) and head[len(_MARK):].split()[1:2] == [_sum(body)]
 
 
 def _sum(text: str) -> str:
