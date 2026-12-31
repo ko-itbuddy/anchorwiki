@@ -1,4 +1,4 @@
-"""Confluence REST connector implementing `ConnectorPort` and `RevisionedDocPort`."""
+"""Read Confluence pages using REST or the signed-in Atlassian MCP tools."""
 
 from __future__ import annotations
 
@@ -10,9 +10,10 @@ from typing import Any, Iterator
 from kagkit.adapters.cache.image_cache import DesignImageCache
 from kagkit.adapters.connectors._atlassian import AtlassianConnector
 from kagkit.adapters.connectors._cloud import is_cloud
-from kagkit.adapters.connectors._http import ServiceRefused, same_origin
+from kagkit.adapters.connectors._http import NotSetUp, ServiceRefused, same_origin
 from kagkit.adapters.connectors._unit import refuse, stored_images, written
 from kagkit.domain.confluence_md import confluence_storage_to_markdown, parse_confluence_url
+from kagkit.domain.tool_output import confluence_body, confluence_payload, object_of
 from kagkit.domain.design_unit import (
     MAX_UNIT_DIMENSION_PX,
     DesignUnitSpec,
@@ -23,6 +24,33 @@ from kagkit.domain.design_unit import (
 from kagkit.domain.model import Source
 from kagkit.domain.source_date import moment_of
 from kagkit.domain.unit_links import UnitLink, page_at
+
+
+def _more_labels(page: dict[str, Any], batch: dict[str, Any]) -> bool:
+    if (any(page.get(key) is True for key in ("hasMore", "has_more", "incomplete", "partial"))
+            or any(page.get(key) is False for key in ("isLast", "is_last"))):
+        return True
+    total = page.get("total", page.get("totalSize"))
+    if not isinstance(total, int) or isinstance(total, bool) or total <= 0:
+        return False
+    start = page.get("start", page.get("startAt", 0))
+    if not isinstance(start, int) or isinstance(start, bool):
+        start = 0
+    count = page.get("size")
+    if not isinstance(count, int) or isinstance(count, bool):
+        items = page.get("results", page.get("items", batch.get("results", batch.get("items"))))
+        count = len(items) if isinstance(items, list) else None
+    return start > 0 or (count is not None and start + count < total)
+
+
+def _next_cursor(batch: dict[str, Any]) -> tuple[str, bool]:
+    pages = (batch, *(object_of(batch.get(key)) for key in ("pagination", "meta", "page")))
+    links = object_of(batch.get("_links"))
+    next_url = str(links.get("next") or "")
+    next_query = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(next_url).query))
+    cursor = next((str(page[key]) for page in pages for key in ("nextCursor", "next_cursor") if page.get(key)),
+                  next_query.get("cursor", ""))
+    return cursor, bool(cursor or next_url or any(_more_labels(page, batch) for page in pages))
 
 
 def _parent(page: dict[str, Any]) -> UnitLink | None:
@@ -116,6 +144,74 @@ class ConfluenceConnector(AtlassianConnector):
         ver = (self._page(page_id, self._resolve_base_url(), self._headers(), "version").get("version") or {}).get("number")
         return str(ver) if ver is not None else None
 
+    def _mcp_page(self, target: dict[str, Any]) -> dict[str, Any]:
+        pid = str(target["page_id"])
+        raw = self._mcp_call(target, "getConfluenceContent", content_id=pid, detail="full", content_format="html")
+        page = confluence_payload(raw)
+        body = confluence_body(page)
+        if str(page.get("id") or page.get("contentId") or "") != pid or body is None:
+            raise ValueError("Atlassian MCP did not return the requested Confluence page and its full body")
+        version = page.get("version")
+        if not isinstance(version, dict):
+            version = {"number": version}
+        children = object_of(page.get("children"))
+        metadata = object_of(page.get("metadata"))
+        missing = [key for key in ("space", "ancestors") if key not in page]
+        if "labels" not in metadata:
+            missing.append("labels")
+        missing.extend(key for key in ("attachment", "comment") if key not in children)
+        if version.get("number") is None:
+            missing.append("version")
+        self.left_out = tuple(f"MCP에 {field} 필드 없음" for field in missing)
+        if "labels" in metadata:
+            metadata = {**metadata, "labels": self._mcp_labels(target, pid, object_of(metadata["labels"]))}
+        text, fmt = body
+        return {**page, "metadata": metadata, "version": {**version, "when": version.get("when") or version.get("createdAt")},
+                "body": {"markdown" if fmt == "markdown" else "storage": {"value": text}}}
+
+    def _mcp_labels(self, target: dict[str, Any], page_id: str, batch: dict[str, Any]) -> dict[str, Any]:
+        labels: list[dict[str, Any]] = []
+        seen: set[str] = set()
+        try:
+            for _ in range(100):
+                items = batch.get("results", batch.get("items"))
+                if not isinstance(items, list):
+                    break
+                labels.extend(item for item in items if isinstance(item, dict))
+                cursor, more = _next_cursor(batch)
+                if not more:
+                    return {"results": labels}
+                if not cursor or cursor in seen or len(seen) == 99:
+                    break
+                seen.add(cursor)
+                batch = self._mcp_call(target, "getConfluenceContentLabels", content_id=page_id, cursor=cursor)
+        except (ValueError, OSError, NotSetUp):
+            pass
+        self.left_out += ("MCP에서 Confluence 라벨 전체를 가져오지 못했습니다",)
+        return {"results": labels}
+
+    def _mcp_list(self, target: dict[str, Any]) -> Iterator[dict[str, Any]]:
+        space = self._mcp_call(target, "getConfluenceSpace", spaceKey=str(target["space_key"]))
+        space_id = (object_of(space.get("space")) or space).get("id")
+        if not space_id:
+            raise ValueError("Atlassian MCP did not return the requested space")
+        cursor, seen = "", set()
+        while True:
+            params = {"cursor": cursor} if cursor else {}
+            batch = self._mcp_call(target, "listConfluenceContent", spaceId=str(space_id), type="page", limit=250, **params)
+            items = batch.get("results", batch.get("items"))
+            if not isinstance(items, list):
+                raise ValueError("Atlassian MCP did not return a list of pages")
+            yield from (item for item in items if isinstance(item, dict))
+            cursor, more = _next_cursor(batch)
+            if not cursor and more:
+                raise ValueError("Atlassian MCP named another page of results without a cursor")
+            if not cursor:
+                return
+            if cursor in seen:
+                raise ValueError("Atlassian MCP repeated the page list cursor")
+            seen.add(cursor)
+
     def _pages_of(self, space_key: str, base: str, headers: dict[str, str]) -> Iterator[dict[str, Any]]:
         if is_cloud(base):
             key = urllib.parse.quote(space_key)
@@ -135,6 +231,9 @@ class ConfluenceConnector(AtlassianConnector):
             page_id = str(target["page_id"])
         if not page_id:
             return None
+        if self._mcp is not None and isinstance(target, dict):
+            ver = self._mcp_page(target)["version"].get("number")
+            return str(ver) if ver is not None else None
         return self._page_revision(page_id)
 
     def fetch_doc(self, src: Source, doc_id: str, revision: str) -> str:
@@ -155,17 +254,21 @@ class ConfluenceConnector(AtlassianConnector):
         return f"# {title}\n\n{md}\n"
 
     def list_units(self, target: dict[str, Any], *, max_px: int = MAX_UNIT_DIMENSION_PX) -> list[dict[str, Any]]:
-        base = self._resolve_base_url()
+        base = self._mcp_base(target) if self._mcp is not None else self._resolve_base_url()
         space_key = str(target.get("space_key") or "")
         page_id = str(target.get("page_id") or "")
         if page_id or not space_key:
-            rev = self._page_revision(page_id)
+            rev = self.current_revision(target) if self._mcp is not None else self._page_revision(page_id)
             origin_url = str(target.get("origin_url") or f"{base}/pages/viewpage.action?pageId={page_id}")
             return [{"page_id": page_id, "title": target.get("slug") or page_id, "origin_url": origin_url, "unit_kind": "page", "version": f"v{rev}" if rev else "v1"}]
         out: list[dict[str, Any]] = []
-        for item in self._pages_of(space_key, base, self._headers()):
+        pages = self._mcp_list(target) if self._mcp is not None else self._pages_of(space_key, base, self._headers())
+        for item in pages:
             pid = str(item.get("id") or "")
-            ver = (item.get("version") or {}).get("number")
+            raw_ver = item.get("version")
+            ver = (raw_ver or {}).get("number") if self._mcp is None else (object_of(raw_ver).get("number") if isinstance(raw_ver, dict) else raw_ver)
+            if self._mcp is not None and ver is None:
+                self.left_out = ("MCP 페이지 목록에 version 필드 없음",)
             webui = str((item.get("_links") or {}).get("webui") or "")
             origin_url = f"{base}{webui}" if webui.startswith("/") else f"{base}/pages/viewpage.action?pageId={pid}"
             out.append(
@@ -191,9 +294,11 @@ class ConfluenceConnector(AtlassianConnector):
         page_id = str(target["page_id"])
         if not page_id:
             raise ValueError("Confluence page_id is required; run list_units on the space URL first")
-        base = self._resolve_base_url()
-        headers = self._headers()
-        data = self._page(page_id, base, headers, "body.storage,version,space,ancestors,metadata.labels,children.attachment,children.comment")
+        base = self._mcp_base(target) if self._mcp is not None else self._resolve_base_url()
+        headers = {} if self._mcp is not None else self._headers()
+        data = self._mcp_page(target) if self._mcp is not None else self._page(
+            page_id, base, headers, "body.storage,version,space,ancestors,metadata.labels,children.attachment,children.comment",
+        )
         title = " ".join(str(data.get("title") or f"Page {page_id}").split())  # one line: what is below the title is the header
         ver_num = (data.get("version") or {}).get("number")
         version = f"v{ver_num}" if ver_num is not None else "v1"
@@ -207,40 +312,27 @@ class ConfluenceConnector(AtlassianConnector):
             raw_origin = f"{api_base}{api_webui}" if api_webui.startswith("/") else f"{base}/pages/viewpage.action?pageId={page_id}"
         origin_url = resolve_and_validate_origin_url("confluence", raw_origin, page_id=page_id)
 
-        xhtml = str(((data.get("body") or {}).get("storage") or {}).get("value") or "")
-        away: list[str] = []
+        raw_storage = str(((data.get("body") or {}).get("storage") or {}).get("value") or "")
+        body, fmt = (confluence_body(data) or ("", "storage")) if self._mcp is not None else (raw_storage, "storage")
+        away = list(self.left_out) if self._mcp is not None else []
         links: list[UnitLink] = []
         place = urllib.parse.urlsplit(origin_url)
-        raw_body, attached_names = confluence_storage_to_markdown(xhtml, away, links, f"{place.scheme}://{place.netloc}")
+        raw_body, attached_names = (
+            (body, []) if fmt == "markdown" else confluence_storage_to_markdown(body, away, links, f"{place.scheme}://{place.netloc}")
+        )
         if above := _parent(data):
             links.insert(0, above)
         named = "\n".join(filter(None, (part for link in links for part in (link.title, link.url))))
         refuse(source_name, uid, f"{title}\n{raw_body}\n{named}")
-        labels = [
-            str(lb.get("name") or "")
-            for lb in self._all_results((data.get("metadata") or {}).get("labels") or {}, base, headers)
-        ]
+        label_page = (data.get("metadata") or {}).get("labels") or {}
+        label_rows = self._all_results(label_page, base, headers) if self._mcp is None else label_page.get("results") or []
+        labels = [str(lb.get("name") or "") for lb in label_rows]
         keywords = normalize_keywords(sorted(labels))  # the two calls give them in different orders
 
-        att_map: dict[str, str] = {}
         children = data.get("children") or {}
-        for att in self._all_results(children.get("attachment") or {}, base, headers):
-            fname = str(att.get("title") or "")
-            dl = str((att.get("_links") or {}).get("download") or att.get("downloadLink") or "")
-            if fname and dl:
-                att_map[fname] = f"{base}{dl}" if dl.startswith("/") else dl
-
-        pictures = (
-            (number, self._door.bytes(att_map[name], headers, base), Path(name).suffix.lower() or ".png")
-            for number, name in enumerate(attached_names) if att_map.get(name)
+        images = self._page_images(
+            children.get("attachment") or {}, attached_names, base, headers, source_name, uid, version, max_px, away,
         )
-        images = stored_images(self._cache or DesignImageCache(), source_name, uid, pictures, version=version, max_px=max_px)
-
-        got = 1 + len(images["extra_images"]) if images["cached_image_rel"] else 0
-        if got < len(attached_names):
-            away.append(f"본문의 그림 {len(attached_names) - got}개")
-        if unread := len(att_map.keys() - set(attached_names)):
-            away.append(f"본문에 그림으로 넣지 않은 첨부 {unread}개")
         comments = children.get("comment") or {}
         if count := len(comments.get("results") or []):
             more = " 이상" if (comments.get("_links") or {}).get("next") else ""
@@ -258,3 +350,29 @@ class ConfluenceConnector(AtlassianConnector):
             keywords=keywords,
             **images,
         )
+
+    def _page_images(
+        self, attachment: dict[str, Any], names: list[str] | tuple[str, ...], base: str, headers: dict[str, str],
+        source: str, uid: str, version: str, max_px: int, away: list[str],
+    ) -> dict[str, Any]:
+        if self._mcp is not None:
+            if names or attachment.get("results"):
+                away.append("MCP의 첨부 파일 본체")
+            return {}
+        att_map: dict[str, str] = {}
+        for att in self._all_results(attachment, base, headers):
+            fname = str(att.get("title") or "")
+            dl = str((att.get("_links") or {}).get("download") or att.get("downloadLink") or "")
+            if fname and dl:
+                att_map[fname] = f"{base}{dl}" if dl.startswith("/") else dl
+        pictures = (
+            (number, self._door.bytes(att_map[name], headers, base), Path(name).suffix.lower() or ".png")
+            for number, name in enumerate(names) if att_map.get(name)
+        )
+        images = stored_images(self._cache or DesignImageCache(), source, uid, pictures, version=version, max_px=max_px)
+        got = 1 + len(images["extra_images"]) if images["cached_image_rel"] else 0
+        if got < len(names):
+            away.append(f"본문의 그림 {len(names) - got}개")
+        if unread := len(att_map.keys() - set(names)):
+            away.append(f"본문에 그림으로 넣지 않은 첨부 {unread}개")
+        return images
