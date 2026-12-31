@@ -17,6 +17,7 @@ from kagkit.domain.relation_catalogue import Catalogue, read_catalogue, with_mea
 
 
 SHIPPED_RELATIONS = Path(__file__).resolve().parents[2] / "packs" / "relations.toml"
+GIT_PACK_PIN = ".anchorwiki-git.json"
 
 
 def _parse_toml(path: Path) -> dict[str, Any]:
@@ -30,7 +31,7 @@ def _compute_pack_fingerprint(pack_dir: Path, relations: Path) -> str:
         if not p.is_file() or "__pycache__" in p.parts:
             continue
         rel = p.relative_to(pack_dir).as_posix()
-        if rel.startswith("examples/"):
+        if rel == GIT_PACK_PIN or rel.startswith("examples/"):
             continue
         h.update(rel.encode("utf-8"))
         h.update(b"\0")

@@ -108,6 +108,8 @@ def _relations(packs: Sequence[Pack], types: dict[str, NodeTypeSpec], catalogue:
         pairs: dict[tuple[str, str], str] = {}
         for pack, spec in said:
             for pair in ((a, b) for a in spec.src for b in spec.dst):
+                if any(kind in spec.external_types and kind not in types for kind in pair):
+                    continue
                 pairs[pair] = clash.one_of(
                     f"relation {name!r}, {' -> '.join(pair)}, writer",
                     [("another pack", pairs.get(pair)), (pack, spec.writer)], None)

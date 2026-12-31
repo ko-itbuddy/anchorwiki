@@ -1,12 +1,12 @@
 [kinds.code]
 adapter = "code"
-node_types = ["module", "function", "class", "route", "queue", "schedule", "binding", "gap", "database", "schema", "table", "column", "field"]
+node_types = ["module", "function", "class", "route", "queue", "schedule", "binding", "gap", "database", "schema", "table", "column", "field", "job", "procedure", "trigger", "incident", "topic", "external_system"]
 locator_schema = { path = "text", line = "int", line_end = "int", symbol = "text?" }
 settings = { allow_extensions = [".py", ".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".mts", ".cts", ".vue", ".html", ".java", ".kt", ".go", ".rs", ".rb", ".php", ".swift", ".c", ".h", ".cpp", ".cs", ".lua", ".luau", ".rbxlx", ".rbxmx", ".json", ".meta", ".unity", ".prefab", ".asset", ".sql", ".md", ".txt"] }
 
 [kinds.doc]
 adapter = "doc"
-node_types = ["policy_rule", "module", "function", "binding", "decision", "option"]
+node_types = ["policy_rule", "module", "function", "binding", "decision", "option", "job", "topic", "idea", "infra_resource", "external_system", "environment", "deployment", "measurement", "incident"]
 locator_schema = { doc_id = "text", section = "text", paragraph = "int" }
 authority = 2
 
@@ -22,3 +22,8 @@ adapter = "doc"
 node_types = ["decision", "option"]
 locator_schema = { doc_id = "text", section = "text", paragraph = "int" }
 authority = 1
+
+[kinds.media]
+adapter = "media"
+node_types = ["policy_rule", "decision", "idea", "incident", "measurement", "infra_resource"]
+locator_schema = { url = "text", timestamp = "text?" }

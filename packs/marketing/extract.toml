@@ -1,0 +1,5 @@
+[[chunkers]]
+name = "marketing-docs"
+source_kind = "doc"
+globs = ["*.md", "*.txt"]
+strategy = "markdown_sections"

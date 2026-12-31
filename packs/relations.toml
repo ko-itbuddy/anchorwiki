@@ -15,7 +15,7 @@
 
 # For types that do not say a role; the `role` of the type itself wins.
 [roles]
-code = ["module", "class", "function"]
+code = ["module", "class", "function", "procedure", "trigger"]
 door = ["route"]
 queue = ["queue"]
 clock = ["schedule"]
@@ -31,6 +31,13 @@ duty = ["obligation"]
 penalty = ["penalty"]
 decision = ["decision"]
 option = ["option"]
+job = ["job"]
+topic = ["topic"]
+idea = ["idea"]
+infra = ["infra_resource", "environment", "deployment", "external_system"]
+marketing = ["campaign", "audience", "analytics_event", "message_template", "metric"]
+incident = ["incident"]
+measurement = ["measurement"]
 
 # ---- structure
 
@@ -115,7 +122,7 @@ asked = { ko = ["요청하는", "요청하나", "요청을 보내"], en = ["requ
 way = "one"
 at_src = { ko = "이것이 요청하는 API", en = "requests" }
 at_dst = { ko = "이 API를 요청하는 곳", en = "requested by" }
-between = [["code", "door"], ["view", "door"]]
+between = [["code", "door"], ["view", "door"], ["code", "infra"]]
 follows = "src"
 
 [routes]
@@ -474,3 +481,80 @@ at_src = { ko = "관련(까닭 없음)", en = "related, reason not said" }
 between = [["work", "work"]]
 writer = "tool"
 weak = true
+
+[does]
+purpose = "execution"
+means = "runs the job"
+asked = { ko = ["실행하는 작업"], en = ["does"] }
+way = "one"
+at_src = { ko = "이것이 실행하는 작업", en = "job run by this" }
+at_dst = { ko = "이것을 실행하는 코드", en = "code running this" }
+between = [["code", "job"]]
+writer = "tool"
+
+[done_by]
+purpose = "execution"
+means = "is run by the code"
+asked = { ko = ["실행하는 코드"], en = ["done by"] }
+way = "one"
+at_src = { ko = "이것을 실행하는 코드", en = "code running this" }
+at_dst = { ko = "이것이 실행하는 작업", en = "job run by this" }
+between = [["job", "code"]]
+writer = "tool"
+
+[about]
+purpose = "structure"
+means = "covers the topic"
+asked = { ko = ["다루는 주제"], en = ["about"] }
+way = "one"
+at_src = { ko = "이것이 다루는 주제", en = "topic covered here" }
+at_dst = { ko = "이것을 다루는 항목", en = "covers this topic" }
+between = [["code", "topic"], ["job", "topic"]]
+writer = "tool"
+
+[joined]
+purpose = "data"
+means = "joins to the other code"
+asked = { ko = ["조인하는"], en = ["joined"] }
+way = "one"
+at_src = { ko = "이것이 조인하는 코드", en = "code joined by this" }
+at_dst = { ko = "이것을 참조해 조인하는 코드", en = "code joining this" }
+between = [["code", "code"]]
+writer = "tool"
+
+[guards]
+purpose = "rule"
+means = "guards the route"
+asked = { ko = ["보호하는"], en = ["guards"] }
+way = "one"
+at_src = { ko = "이것이 보호하는 경로", en = "route guarded by this" }
+at_dst = { ko = "이것을 보호하는 코드", en = "code guarding this" }
+between = [["code", "door"]]
+writer = "tool"
+
+[affects]
+purpose = "change"
+means = "affects the target"
+asked = { ko = ["영향"], en = ["affects"] }
+way = "one"
+at_src = { ko = "이것이 영향을 준 대상", en = "affected by this" }
+at_dst = { ko = "이것에 영향을 준 항목", en = "affected this" }
+between = [["incident", "code"], ["incident", "data"], ["incident", "infra"], ["incident", "door"], ["work", "code"], ["work", "data"], ["work", "infra"], ["work", "door"], ["idea", "code"], ["idea", "data"], ["idea", "infra"], ["idea", "door"]]
+
+[adopts]
+purpose = "change"
+means = "is adopted as a decision or work item"
+asked = { ko = ["채택"], en = ["adopts"] }
+way = "one"
+at_src = { ko = "이것이 반영된 결정이나 작업", en = "adopted as" }
+at_dst = { ko = "이것에 반영된 아이디어", en = "idea adopted here" }
+between = [["idea", "decision"], ["idea", "work"]]
+
+[emits_event]
+purpose = "execution"
+means = "emits a marketing event"
+asked = { ko = ["보내는 이벤트"], en = ["emits event"] }
+way = "one"
+at_src = { ko = "이것이 보내는 이벤트", en = "event emitted here" }
+at_dst = { ko = "이것을 보내는 코드", en = "code emitting this" }
+between = [["code", "marketing"]]

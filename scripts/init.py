@@ -28,7 +28,9 @@ from kagkit.adapters.program import version_in  # noqa: E402
 from kagkit.adapters.vcs.trust import Question, how_to_accept  # noqa: E402
 from kagkit.adapters.vcs.waiting import note_waiting  # noqa: E402
 from kagkit.application.gateway import init_kb  # noqa: E402
-from kagkit.domain.model import DEFAULT_FORMAT, DUMP_FORMATS, OLD_FORMATS, older_format  # noqa: E402
+from kagkit.application.pack_service import TEAM_PACKS, packs_for_team  # noqa: E402
+from kagkit.domain.model import DEFAULT_FORMAT, DUMP_FORMATS, OLD_FORMATS, KBConfig, older_format  # noqa: E402
+from kagkit.domain.pack_schema import Pack  # noqa: E402
 from kagkit.domain.told import one_line  # noqa: E402
 from kagkit.domain.peers import PUBLIC, VISIBILITIES, Identity, problem_with  # noqa: E402
 from kagkit.adapters.store.first import RowsFirst  # noqa: E402
@@ -65,6 +67,7 @@ def _to_accept(kb_dir: Path) -> list[Question]:
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Initialize a KB directory.")
     parser.add_argument("--pack", default=None, help="Domain pack: its name (code-repo) or its folder; '?' lists the packs")
+    parser.add_argument("--for-team", help=f"Apply packs for a comma-separated list of teams: {', '.join(TEAM_PACKS)}")
     add_kb_option(parser, new=True, what="Folder of the new KB")
     parser.add_argument("--store", default="sqlite", choices=["sqlite"])
     parser.add_argument("--codec", default=DEFAULT_FORMAT, choices=[DEFAULT_FORMAT], help="Format of the SQL files; with --force a wiki keeps its own")
@@ -80,15 +83,53 @@ def _parser() -> argparse.ArgumentParser:
     return parser
 
 
+class _InitPacks(TomlPackLoader):
+    def __init__(self, pack: Pack) -> None:
+        super().__init__()
+        self._pack = pack
+
+    def load(self, path: str, *, beside: bool = False) -> Pack:
+        return self._pack
+
+
+class _InitFS(LocalFS):
+    def __init__(self, refs: tuple[str, ...]) -> None:
+        super().__init__(ROOT)
+        self._refs = refs
+
+    def write_kb_config(self, kb_dir: str, cfg: KBConfig) -> None:
+        super().write_kb_config(kb_dir, replace(cfg, pack=self._refs))
+
+
+def _choose_packs(pack: str | None, teams: str | None) -> list[Path]:
+    ours = _packs_of_the_program()
+    paths = [ours[name] for name in packs_for_team(teams)] if teams is not None else []
+    if pack is not None:
+        try:
+            path = resolve_pack_path(pack)
+        except FileNotFoundError:
+            path = None
+        if (path is None or not path.is_dir()) and not {"/", "\\"} & set(pack):
+            path = ours.get(pack)
+        if path is None or not path.is_dir():
+            print(f"FAIL init unknown pack: {pack}", file=sys.stderr)
+            for name, place in ours.items():
+                label = tomllib.loads((place / "pack.toml").read_text(encoding="utf-8")).get("description_ko", "")
+                print(f"  {name}  {label}", file=sys.stderr)
+            return []
+        paths.insert(0, path)
+    return list(dict.fromkeys(path.resolve() for path in paths))
+
+
 @plain_output()
 def main(argv: list[str] | None = None) -> int:
     parser = _parser()
     args = parser.parse_args(argv)
     if args.full and args.ci is None:
         parser.error("--full requires --ci")
-    if args.pack is None:
+    if args.pack is None and args.for_team is None:
         if args.ci is None:
-            parser.error("the following arguments are required: --pack")
+            parser.error("--pack or --for-team is required")
         return _write_ci(args.ci, Path(args.kb), full=args.full)
     if args.name is not None and (problem := problem_with("name", args.name)):
         parser.error(f"--{problem}")
@@ -96,22 +137,15 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("--refresh is one line")
 
     try:
-        pack_abs = resolve_pack_path(args.pack)
-    except FileNotFoundError:
-        pack_abs = None
-    ours = _packs_of_the_program()
-    if (pack_abs is None or not pack_abs.is_dir()) and not {"/", "\\"} & set(args.pack):
-        pack_abs = ours.get(args.pack)
-    if pack_abs is None or not pack_abs.is_dir():
-        print(f"FAIL init unknown pack: {args.pack}", file=sys.stderr)
-        for name, place in ours.items():
-            said = tomllib.loads((place / "pack.toml").read_text(encoding="utf-8")).get("description_ko", "")
-            print(f"  {name}  {said}", file=sys.stderr)
+        paths = _choose_packs(args.pack, args.for_team)
+    except ValueError as exc:
+        parser.error(str(exc))
+    if not paths:
         return 1
 
     kb_dir = Path(args.kb).resolve()
-    pack_rel = pack_as_written(pack_abs, kb_dir)
-    fs = LocalFS(ROOT)
+    refs = tuple(pack_as_written(path, kb_dir) for path in paths)
+    fs = _InitFS(refs)
     loader = TomlPackLoader()
     clock = SystemClock()
     before = who = Identity()
@@ -136,15 +170,16 @@ def main(argv: list[str] | None = None) -> int:
         who = replace(who, id="")  # often a copy that becomes a KB of its own
     who = replace(who, id=who.id or uuid.uuid4().hex)
     try:
-        in_memory = RowsFirst(lambda: None, open_packs(loader, [pack_abs]))  # no command works with this wiki yet: nothing is kept of it
+        pack = open_packs(loader, paths)
+        in_memory = RowsFirst(lambda: None, pack)
         init_kb(
             fs,
-            loader,
+            _InitPacks(pack),
             make_codec(args.codec, first=in_memory),
             clock,
             kb_dir=str(kb_dir),
-            pack_rel=pack_rel,
-            pack_abs=str(pack_abs),
+            pack_rel=refs[0],
+            pack_abs=str(paths[0]),
             store_name=args.store,
             codec_name=args.codec,
             cache_name=args.cache,
@@ -162,7 +197,7 @@ def main(argv: list[str] | None = None) -> int:
             f"note init the name or visibility changed, so this is another knowledge base now, with the new id {who.id}. "
             "To change them and keep the id, use scripts/peers.py name"
         )
-    print(f"ok init {kb_dir} pack={pack_rel} store={args.store} codec={args.codec}")
+    print(f"ok init {kb_dir} pack={','.join(refs)} store={args.store} codec={args.codec}")
     if args.codec == "sqldump-6" and not args.ci:
         print("note init: sqldump-6 wikis require AnchorWiki 0.9.0+ (0.8.3 cannot open sqldump-6).")
     if waits := _to_accept(kb_dir):  # said once, here: the push check is put in by the first command after the yes

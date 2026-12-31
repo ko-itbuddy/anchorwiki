@@ -1,0 +1,4 @@
+[
+  {"question": "이 이벤트를 쓰는 캠페인은?", "expected_citations": ["sample.md"]},
+  {"question": "가입 완료율은 어떻게 계산해?", "expected_citations": ["sample.md"]}
+]

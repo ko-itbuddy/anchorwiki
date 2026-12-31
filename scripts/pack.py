@@ -3,9 +3,15 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
+import json
+import shutil
 import sys
+from dataclasses import asdict
 from collections.abc import Sequence
 from pathlib import Path
+from tempfile import TemporaryDirectory
+from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -15,15 +21,19 @@ from scripts._python import stop_if_too_old  # noqa: E402
 
 stop_if_too_old("pack", packages=True)  # before an import that such a Python cannot do
 
-from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
+from kagkit.adapters.pack_toml import GIT_PACK_PIN, TomlPackLoader  # noqa: E402
 from kagkit.adapters.fs import LocalFS, with_packs  # noqa: E402
 from kagkit.adapters.program import as_commands_for  # noqa: E402
+from kagkit.adapters.system.any_link import is_link  # noqa: E402
+from kagkit.adapters.vcs.git_env import run_git  # noqa: E402
+from kagkit.application.git_pack_uc import GitPackPin, replacing_pack  # noqa: E402
 from kagkit.application.kb_packs_uc import add_pack, remove_pack  # noqa: E402
 from kagkit.domain.pack_merge import merge_packs  # noqa: E402
-from kagkit.domain.pack_schema import Pack  # noqa: E402
+from kagkit.domain.pack_schema import Pack, lint_pack  # noqa: E402
+from kagkit.domain.ops_facts import find_connection_secret  # noqa: E402
 from kagkit.domain.shell_words import quoted  # noqa: E402
 from scripts._output import plain_output  # noqa: E402
-from scripts._wiring import add_kb_option, load_kb_context, make_first, open_packs, pack_as_written, resolve_pack_path  # noqa: E402
+from scripts._wiring import KBContext, add_kb_option, load_kb_context, make_first, open_packs, pack_as_written, resolve_pack_path  # noqa: E402
 from kagkit.application.pack_service import create_pack, lint_pack_at, pack_warnings_at  # noqa: E402
 
 _WORK_LOG = "work-log"
@@ -48,10 +58,15 @@ def main(argv: list[str] | None = None) -> int:
     p_remove = sub.add_parser("remove", help="Take a pack out of a KB; refused while a fact needs it")
     p_remove.add_argument("name", help="Name of the pack, e.g. jira-tickets")
     add_kb_option(p_remove)
+    for command, argument in (("install", "url"), ("upgrade", "name")):
+        git = sub.add_parser(command, help=f"{command.capitalize()} a local copy of a Git pack pinned to a commit")
+        git.add_argument(argument)
+        git.add_argument("--rev", default="HEAD")
+        git.add_argument("--apply", action="store_true", help="Allow affected confirmed facts to be sent back for review")
+        add_kb_option(git)
 
     args = parser.parse_args(argv)
     loader = TomlPackLoader()
-
     if args.cmd == "new":
         dest = args.dest or str(ROOT / "packs" / args.name)
         try:
@@ -77,8 +92,192 @@ def main(argv: list[str] | None = None) -> int:
         return _add(loader, args)
     if args.cmd == "remove":
         return _remove(loader, args)
+    if args.cmd in ("install", "upgrade"):
+        return _git_pack(loader, args)
 
     return 2
+
+
+def _git_url(address: str) -> str:
+    if address.startswith("-") or not address.isprintable():
+        raise ValueError("use a Git URL without credentials")
+    if "://" in address:
+        url = urlsplit(address)
+        if url.password or (url.scheme != "ssh" and find_connection_secret(address)):
+            raise ValueError("use a Git URL without credentials")
+        if url.scheme not in ("https", "http", "ssh", "git", "file") or url.query or url.fragment:
+            raise ValueError("unsupported Git pack URL")
+        if url.scheme != "file" and not url.hostname:
+            raise ValueError("Git pack URL needs a hostname")
+        return address
+    local = Path(address).expanduser()
+    if local.exists() and local.is_dir():
+        return str(local.resolve())
+    raise ValueError("use a Git URL or a local Git repository directory")
+
+
+def _git(repo: Path, *args: str) -> bytes:
+    result = run_git(repo, list(args), {
+        "GIT_ALLOW_PROTOCOL": "file:git:http:https:ssh", "GIT_TEMPLATE_DIR": "",
+        "GIT_CONFIG_SYSTEM": str(repo / "empty.config"), "GIT_CONFIG_GLOBAL": str(repo / "empty.config"), "GIT_CONFIG_COUNT": "0",
+    }, timeout=120)
+    if result.returncode:
+        raise ValueError(f"Git {args[0]} failed for the pack repository")
+    return bytes(result.stdout)
+
+
+def _pack_file(path: Path) -> bool:
+    if any(part.startswith(".") or any(c in part for c in ":\\") for part in path.parts):
+        return False
+    if len(path.parts) == 1:
+        return path.name in {"pack.toml", "types.toml", "terms.toml", "extract.toml", "evidence.toml", "reviewer.md"}
+    if path.parts[0] == "migrations":
+        return len(path.parts) == 2 and path.suffix == ".toml"
+    return path.parts[0] == "examples" and path.suffix in {".json", ".md", ".txt", ".csv"}
+
+
+def _snapshot_pack(repo: Path, commit: str, stage: Path) -> None:
+    entries = _git(repo, "ls-tree", "-r", "-z", commit).decode("utf-8").split("\0")
+    for entry in filter(None, entries):
+        desc, _, name = entry.partition("\t")
+        mode, _, blob = desc.split()
+        place = Path(name)
+        if not _pack_file(place):
+            continue
+        if mode != "100644" or place.is_absolute() or ".." in place.parts:
+            raise ValueError("Git pack files must be ordinary relative files")
+        size = int(_git(repo, "cat-file", "-s", blob))
+        if size > 10_000_000:
+            raise ValueError("a Git pack file exceeds the 10 MB limit")
+        destination = stage / place
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        with destination.open("xb") as stream:
+            stream.write(_git(repo, "cat-file", "blob", blob))
+
+
+def _pack_digest(folder: Path) -> str:
+    digest = hashlib.sha256()
+    for path in sorted(folder.rglob("*")):
+        name = path.relative_to(folder)
+        if is_link(path):
+            raise ValueError("Git pack contains a linked path")
+        if path.is_dir() or name.as_posix() == GIT_PACK_PIN:
+            continue
+        if not path.is_file():
+            raise ValueError("Git pack contains a special file")
+        digest.update(name.as_posix().encode("utf-8") + b"\0")
+        with path.open("rb") as stream:
+            digest.update(hashlib.file_digest(stream, "sha256").digest())
+    return digest.hexdigest()
+
+
+def _pin_at(folder: Path) -> GitPackPin:
+    pin = folder / GIT_PACK_PIN
+    if is_link(folder) or is_link(pin):
+        raise ValueError("Git pack pin must be in the local pack folder")
+    return GitPackPin.from_values(json.loads(pin.read_text(encoding="utf-8")))
+
+
+def _git_pack_name(name: str) -> str:
+    if not name or not name[0].isalnum() or any(not (ch.isascii() and (ch.isalnum() or ch in "-_")) for ch in name):
+        raise ValueError("invalid pack name")
+    return name
+
+
+def _upgrade_folder(ctx: KBContext, home: Path, name: str) -> Path:
+    folder = home / _git_pack_name(name)
+    if folder not in ctx.pack_paths:
+        raise ValueError(f"the KB has no installed Git pack {name!r}")
+    return folder
+
+
+def _publish_pack(ctx: KBContext, merged: Pack, stage: Path, target: Path, *, upgrade: bool, apply: bool) -> None:
+    kb_dir = Path(ctx.kb_dir)
+    fs = LocalFS(ROOT)
+    backup = target.with_name(f".{target.name}.previous")
+    if upgrade:
+        if backup.exists() or is_link(backup):
+            raise ValueError(f"an earlier upgrade left a backup at {backup}")
+        if _pack_digest(target) != _pin_at(target).digest:
+            raise ValueError("the installed pack has local edits")
+        target.rename(backup)
+    elif target.exists() or is_link(target):
+        raise ValueError("the target pack directory already exists")
+    published = False
+    try:
+        stage.rename(target)
+        published = True
+        refs = fs.read_kb_config(str(kb_dir)).pack
+        if not upgrade:
+            refs = (*refs, pack_as_written(target, kb_dir))
+        codec = ctx.codec.checked_by(make_first(ctx.cfg, kb_dir, merged))
+        done = add_pack(
+            fs, codec, ctx.clock, kb_dir=str(kb_dir), dump_dir=str(ctx.dump_dir), merged=merged,
+            renamed=lambda config: with_packs(config, refs), apply=apply,
+        )
+        if not done.written:
+            raise ValueError(done.error or "confirmed facts would need a new review; use --apply")
+    except Exception:
+        if published:
+            target.rename(stage)
+        if upgrade:
+            backup.rename(target)
+        raise
+    if upgrade:
+        shutil.rmtree(backup)
+
+
+def _git_pack(loader: TomlPackLoader, args: argparse.Namespace) -> int:
+    upgrade = args.cmd == "upgrade"
+    try:
+        ctx = load_kb_context(args.kb, sources="skip")
+        kb_dir = Path(ctx.kb_dir)
+        home = kb_dir / "packs"
+        if kb_dir.is_relative_to(ROOT) or is_link(home):
+            raise ValueError("install Git packs into the KB's own packs folder outside the program repository")
+        previous = _pin_at(_upgrade_folder(ctx, home, args.name)) if upgrade else None
+        url = _git_url(previous.url if previous else args.url)
+        if not args.rev or args.rev.startswith("-") or ":" in args.rev or not args.rev.isprintable():
+            raise ValueError("use a Git branch, tag, or commit as --rev")
+        home.mkdir(exist_ok=True)
+        with TemporaryDirectory(prefix="anchorwiki-pack-") as clone, TemporaryDirectory(prefix=".incoming-", dir=home) as incoming:
+            repo, stage = Path(clone), Path(incoming) / "pack"
+            _git(repo, "init", "--quiet")
+            _git(repo, "fetch", "--quiet", "--no-tags", url, args.rev)
+            sha = _git(repo, "rev-parse", "FETCH_HEAD^{commit}").decode("ascii").strip()
+            if previous and sha == previous.commit:
+                with ctx.codec.locked(str(ctx.dump_dir)):
+                    current = load_kb_context(args.kb, sources="skip")
+                    target = _upgrade_folder(current, home, args.name)
+                    if _pin_at(target) != previous:
+                        raise ValueError("the pack changed during download; retry the upgrade")
+                    if _pack_digest(target) != previous.digest:
+                        raise ValueError("the installed pack has local edits")
+                print(f"ok pack upgrade {args.name} commit={sha}")
+                return 0
+            if previous:
+                _git(repo, "merge-base", "--is-ancestor", previous.commit, sha)
+            _snapshot_pack(repo, sha, stage)
+            new = loader.load(str(stage))
+            _git_pack_name(new.name)
+            if wrong := lint_pack(new):
+                raise ValueError("; ".join(wrong))
+            if upgrade and new.name != args.name:
+                raise ValueError("the updated Git pack has a different name")
+            pin = GitPackPin(url, sha, _pack_digest(stage))
+            (stage / GIT_PACK_PIN).write_text(json.dumps(asdict(pin)) + "\n", encoding="utf-8")
+            with ctx.codec.locked(str(ctx.dump_dir)):
+                current = load_kb_context(args.kb, sources="skip")
+                if previous and _pin_at(_upgrade_folder(current, home, args.name)) != previous:
+                    raise ValueError("the pack changed during download; retry the upgrade")
+                parts = replacing_pack(current.pack.parts or (current.pack,), new, upgrade=upgrade)
+                merged = merge_packs(parts, loader.catalogue())
+                _publish_pack(current, merged, stage, home / new.name, upgrade=upgrade, apply=args.apply)
+        print(f"ok pack {args.cmd} {new.name} commit={sha}")
+        return 0
+    except Exception as exc:  # noqa: BLE001
+        print(f"FAIL pack {args.cmd} {exc}", file=sys.stderr)
+        return 1
 
 
 def _merged(parts: Sequence[Pack], new: Pack, loader: TomlPackLoader) -> Pack:
