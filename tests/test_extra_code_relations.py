@@ -512,6 +512,44 @@ class Web {
             with self.subTest(scope=scope), self.assertRaises(SyntaxError):
                 compile(f"{scope}\n    {star}", "<star import>", "exec")
 
+    def test_python_deferred_scopes_match_cpython(self):
+        call = 'create_task(client.get("http://orders.example/a"))'
+        task = "from asyncio import create_task"
+        star = "from fixture_exports import *"
+        cases = (
+            ("method after star and explicit", f"{star}\n{task}\nclass Wrapper:\n"
+             f"    def run(self):\n        {call}\nWrapper().run()"),
+            ("nested class method after star and explicit", f"{star}\n{task}\nclass Wrapper:\n"
+             f"    class Inner:\n        def run(self):\n            {call}\nWrapper.Inner().run()"),
+            ("genexpr iterated after rebind", f"{task}\ngen = ({call} for _ in [1])\n"
+             "create_task = helper\nlist(gen)"),
+            ("genexpr after star and explicit", f"{star}\n{task}\ngen = ((lambda: {call}) for _ in [1])\n"
+             "for run in gen:\n    run()"),
+            ("walrus in genexpr run later", "gen = ((create_task := helper) for _ in [1])\n"
+             f"{task}\nlist(gen)\n{call}"),
+        )
+        self.assert_cpython_waits(cases)
+
+    def test_python_implicit_invocations_match_cpython(self):
+        call = 'create_task(client.get("http://orders.example/a"))'
+        task = "from asyncio import create_task"
+        mutate = "def mutate(value):\n    global create_task\n    create_task = helper\n    return value\n"
+        cases = (
+            ("decorator without call mutates global", f"{mutate}{task}\n@mutate\ndef dummy():\n    pass\n{call}"),
+            ("class decorator mutates global", f"{mutate}{task}\n@mutate\nclass Dummy:\n    pass\n{call}"),
+            ("with after import mutates global", "class Context:\n"
+             "    def __enter__(self):\n        global create_task\n        create_task = helper\n"
+             f"    def __exit__(self, *exc):\n        pass\ncontext = Context()\n{task}\n"
+             f"with context:\n    {call}"),
+            ("for after import mutates global", "class Iterable:\n"
+             "    def __iter__(self):\n        global create_task\n        create_task = helper\n"
+             f"        return iter([None])\nitems = Iterable()\n{task}\nfor _ in items:\n    {call}"),
+            ("class base init_subclass mutates global", "class Base:\n"
+             "    def __init_subclass__(cls):\n        global create_task\n        create_task = helper\n"
+             f"{task}\nclass Child(Base):\n    pass\n{call}"),
+        )
+        self.assert_cpython_waits(cases)
+
     def test_python_waits_resolve_requests_at_the_call_site(self):
         url = '"http://orders.example/a"'
         cases = (
