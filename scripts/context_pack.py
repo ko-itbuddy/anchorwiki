@@ -27,7 +27,7 @@ from gungye_wiki.adapters.vcs.git_vcs import GitVersionControl, plain_ref  # noq
 from gungye_wiki.adapters.vcs.questions import linked_folders, open_questions, refusal  # noqa: E402
 from gungye_wiki.application.context_handoff_uc import RevisionOf, collect, inspect  # noqa: E402
 from gungye_wiki.application.sources import resolve_source  # noqa: E402
-from gungye_wiki.domain.context_handoff import Handoff  # noqa: E402
+from gungye_wiki.domain.context_handoff import MAX_HANDOFF_BYTES, Handoff  # noqa: E402
 from gungye_wiki.domain.disclosure import Peer, own_sources  # noqa: E402
 from gungye_wiki.domain.lesson_files import LESSONS  # noqa: E402
 from gungye_wiki.domain.model import (  # noqa: E402
@@ -185,8 +185,20 @@ def _routed(entries: list[str]) -> list[dict[str, str]]:
     return result
 
 
+def _read_manifest(path: Path) -> Handoff:
+    if str(path) == "-":
+        raw = sys.stdin.buffer.read(MAX_HANDOFF_BYTES + 1)
+    else:
+        with path.open("rb") as stream:
+            raw = stream.read(MAX_HANDOFF_BYTES + 1)
+    if len(raw) > MAX_HANDOFF_BYTES:
+        raise ValueError(f"handoff exceeds the limit of {MAX_HANDOFF_BYTES} bytes")
+    return Handoff.read(raw.decode("utf-8"))
+
+
 def run(args: argparse.Namespace) -> int:
     try:
+        handoff = _read_manifest(args.manifest) if args.action in ("import", "complete") else None
         kb_dir, fs, folders = Path(args.kb).resolve(), LocalFS(REPO_ROOT), PeerFolders()
         cfg = _config(kb_dir, fs)
         local = _local(kb_dir, cfg)
@@ -195,7 +207,7 @@ def run(args: argparse.Namespace) -> int:
         def read(kb: str) -> PeerReading:
             return local if kb == local.peer.id else folders.read(kb)
 
-        if args.action in ("export", "preview"):
+        if handoff is None:
             peers = dict.fromkeys(id_of(name.removeprefix("@")) for name in args.peer)
             if "" in peers:
                 raise ValueError("each peer must have a stable KB id on the registered list")
@@ -215,8 +227,6 @@ def run(args: argparse.Namespace) -> int:
             _print({"manifest_bytes": len(handoff.text().encode("utf-8")),
                     "omitted": handoff.omitted, "items": inspect(handoff, read, revision_of)})
             return 0
-        text = sys.stdin.read() if str(args.manifest) == "-" else args.manifest.read_text(encoding="utf-8")
-        handoff = Handoff.read(text)
         items = inspect(handoff, read, revision_of)
         result: dict[str, Any] = {"task": handoff.task, "omitted": handoff.omitted, "items": items}
         if args.action == "complete":

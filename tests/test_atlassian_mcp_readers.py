@@ -3,10 +3,13 @@
 import io
 import json
 import os
+import unittest
 from contextlib import redirect_stderr, redirect_stdout
+from email.message import Message
 from unittest.mock import patch
 
-from gungye_wiki.adapters.connectors._http import NotSetUp
+from gungye_wiki.adapters.connectors import atlassian_mcp
+from gungye_wiki.adapters.connectors._http import NotSetUp, ServiceRefused
 from gungye_wiki.adapters.connectors.atlassian_mcp import TOOLS, AtlassianMcp
 from gungye_wiki.adapters.connectors.atlassian_sign_in import LOGIN, TOKEN_WAY, SignInFailed
 from scripts.connect import _reader, main
@@ -15,6 +18,87 @@ from tests.test_atlassian_sign_in import Case
 SITE = "https://wiki.example.org"
 JIRA = SITE + "/browse/SHOP-7"
 PAGE = SITE + "/wiki/spaces/SHOP/pages/11"
+
+
+class TestToolListLimits(unittest.TestCase):
+    def setUp(self) -> None:
+        self.client = AtlassianMcp(lambda _: "test-token")
+        self.client._protocol = "2025-11-25"
+        self.requests: list[tuple[str, float]] = []
+        self.replies: list[io.BytesIO] = []
+        self.now = 0.0
+        self.delay = 0.0
+        self.stream = False
+        self.pages: list[dict] = []
+        self.enterContext(patch.object(atlassian_mcp._ToolListBudget, "open", side_effect=self.reply) if hasattr(atlassian_mcp, "_ToolListBudget")
+                          else patch.object(atlassian_mcp._OPENER, "open", side_effect=self.reply))
+        self.enterContext(patch.object(atlassian_mcp, "monotonic", lambda: self.now, create=True))
+
+    def reply(self, request, *, timeout):
+        message = json.loads(request.data)
+        self.requests.append((message["params"].get("cursor", ""), timeout))
+        self.now += self.delay
+        result = self.pages[len(self.requests) - 1]
+        raw = json.dumps({"jsonrpc": "2.0", "id": message["id"], "result": result}).encode()
+        content_type = "application/json"
+        if self.stream:
+            raw = b"data: " + raw + b"\n\n"
+            content_type = "text/event-stream"
+        headers = Message()
+        headers["Content-Type"] = content_type
+        response = io.BytesIO(raw)
+        response.headers = headers
+        self.replies.append(response)
+        return response
+
+    def check_requests(self, cursors: list[str]) -> None:
+        self.assertEqual([cursor for cursor, _ in self.requests], cursors)
+        self.assertTrue(all(reply.closed for reply in self.replies))
+
+    def test_tool_list_page_limit(self) -> None:
+        self.pages = [{"tools": [{"name": "one"}]}]
+        with patch.object(atlassian_mcp, "_MAX_TOOL_PAGES", 3, create=True):
+            self.assertEqual(self.client.tools(), [{"name": "one"}])
+            self.check_requests([""])
+            self.requests.clear()
+            self.pages = [{"tools": [{"name": name}], "nextCursor": after}
+                          for name, after in (("one", "a"), ("two", "b"), ("three", ""))]
+            self.assertEqual(self.client.tools(), [{"name": name} for name in ("one", "two", "three")])
+            self.check_requests(["", "a", "b"])
+            self.requests.clear()
+            self.pages[2]["nextCursor"] = "c"
+            self.pages.append({"tools": [{"name": "four"}]})
+            with self.assertRaisesRegex(ServiceRefused, "limit of 3 pages"):
+                self.client.tools()
+            self.check_requests(["", "a", "b"])
+
+    def test_tool_list_item_limit(self) -> None:
+        self.pages = [{"tools": [{"name": "one"}], "nextCursor": "a"},
+                      {"tools": [{"name": "two"}], "nextCursor": "b"},
+                      {"tools": [{"name": "three"}]}]
+        with patch.object(atlassian_mcp, "_MAX_TOOL_ITEMS", 2, create=True):
+            with self.assertRaisesRegex(ServiceRefused, "limit of 2 items"):
+                self.client.tools()
+        self.check_requests(["", "a"])
+
+    def test_tool_list_cumulative_byte_limit(self) -> None:
+        self.stream = True
+        self.pages = [{"tools": [{"name": "x" * 48}], "nextCursor": "a"},
+                      {"tools": [{"name": "y" * 48}], "nextCursor": "b"},
+                      {"tools": [{"name": "three"}]}]
+        with patch.object(atlassian_mcp, "_MAX_TOOL_LIST_BYTES", 180, create=True):
+            with self.assertRaisesRegex(ServiceRefused, "limit of 180 response bytes"):
+                self.client.tools()
+        self.check_requests(["", "a"])
+
+    def test_tool_list_overall_deadline(self) -> None:
+        self.delay = 3
+        self.pages = [{"tools": [], "nextCursor": "a"}, {"tools": [], "nextCursor": "b"}, {"tools": []}]
+        with patch.object(atlassian_mcp, "_TOOL_LIST_SECONDS", 5, create=True):
+            with self.assertRaisesRegex(ServiceRefused, "overall deadline"):
+                self.client.tools()
+        self.check_requests(["", "a"])
+        self.assertEqual([timeout for _, timeout in self.requests], [5, 2])
 
 
 class TestRead(Case):
