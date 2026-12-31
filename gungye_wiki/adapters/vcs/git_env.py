@@ -411,14 +411,18 @@ def _prepared(cwd: Path | str, args: list[str], *, offline: bool = False) -> tup
 
 
 def _refuse_skip_list_elsewhere(cwd: Path) -> None:
-    """`blame` opens the file of `blame.ignoreRevsFile` even when an option empties the list. People
-    set a plain name for all their repositories, and a pushed link can stand under that name."""
+    """Check relative ignore lists before Git runs, even when an option empties the list."""
     named = _ask(cwd, "config", "--get-all", "--type=path", "-z", "blame.ignoreRevsFile").stdout.split("\0")
     names = [name for name in named if name and not os.path.isabs(name)]
     if names:
         top = Path(_where(cwd).stdout.split("\n")[0]).resolve()
-        if not all((top / name).resolve().is_relative_to(top) for name in names):
-            raise RuntimeError("the object name list of blame.ignoreRevsFile leads out of the checkout; git blame was not started")
+        for name in names:
+            path = (top / name).resolve()
+            if not path.is_relative_to(top):
+                raise RuntimeError("the object name list of blame.ignoreRevsFile leads out of the checkout; git blame was not started")
+            # Some versions of Git silently skip a missing ignore list.
+            if not path.exists():
+                raise RuntimeError("the object name list of blame.ignoreRevsFile is missing; git blame was not started")
 
 
 class NotAccepted(UntrustedRepositoryError):
