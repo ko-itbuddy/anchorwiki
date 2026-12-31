@@ -143,6 +143,7 @@ class PromotionCliTest(LogCase):
     def test_apart_lesson_promotes_only_to_a_skill_inside_its_log_boundary(self) -> None:
         original = "Publish the draft.\n"
         shared = self._tracked_skill(self.tmp / ".config" / "skillshare", "publication", original)
+        shared_before = shared.read_bytes()
         office = self.tmp / "office"
         owned = self._tracked_skill(office / "project", "owned-publication", original)
         apart = office / "log"
@@ -168,7 +169,7 @@ class PromotionCliTest(LogCase):
                         self.assertEqual(code, 1, out)
                         self.assertIn("the log office takes only files of lessons below", out)
                         self.assertNotIn("+++", out)
-        self.assertEqual(shared.read_bytes(), original.encode())
+        self.assertEqual(shared.read_bytes(), shared_before)
         sync.assert_not_called()
         code, out = self.call(log, *promote, "publication", "--kb", str(apart))
         self.assertNotEqual(code, 0, out)

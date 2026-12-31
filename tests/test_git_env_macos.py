@@ -30,6 +30,7 @@ def _trusted_entry(path: Path) -> SimpleNamespace:
 class MacGitTest(unittest.TestCase):
     def test_git_uses_the_apple_selected_binary_and_caches_selection(self) -> None:
         self.addCleanup(git_env._selected_developer_tool.cache_clear)
+        self.enterContext(mock.patch("gungye_wiki.adapters.system.on_path.windows_or_here", return_value=False))
         git_env._selected_developer_tool.cache_clear()
         with (
             mock.patch.object(git_env, "on_path", side_effect=lambda name: _WRAPPER if name == "git" else name),

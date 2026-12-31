@@ -141,6 +141,8 @@ class UnityProjectTest(TestCase):
             except OSError:
                 self.skipTest("symlinks unavailable")
             _git(base, "init", "-b", "main")
+            # Windows Git can default to treating symlinks as regular files.
+            _git(base, "config", "core.symlinks", "true")
             vcs = GitVersionControl()
             source = Source("game", "code", root, "main")
             reader = (CSharpCallReader(),)
