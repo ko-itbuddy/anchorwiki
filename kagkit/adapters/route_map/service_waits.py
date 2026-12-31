@@ -286,40 +286,53 @@ class _PyWalk:
                 for statement in node.orelse:
                     self.visit(statement, chain, True)
 
+    def dict_chunk(
+        self, pairs: Sequence[tuple[ast.expr, ast.expr]], chain: _PyChain, conditional: bool,
+    ) -> None:
+        # CPython slices adjacent pairs and uses MAP_ADD for chunks larger than 15 pairs.
+        for offset in range(0, len(pairs), 17):
+            chunk = pairs[offset : offset + 17]
+            per_item = len(chunk) > 15
+            for key, value in chunk:
+                self.visit(key, chain, conditional)
+                self.visit(value, chain, conditional)
+                if per_item:
+                    self.invoke(chain)
+            if not per_item and chunk:
+                self.invoke(chain)
+
     def collection(self, node: ast.Dict | ast.Set, chain: _PyChain, conditional: bool) -> None:
-        pending = False
         if isinstance(node, ast.Dict):
+            pairs: list[tuple[ast.expr, ast.expr]] = []
             for key, value in zip(node.keys, node.values):
                 if key is None:
-                    if pending:
-                        self.invoke(chain)
-                        pending = False
+                    self.dict_chunk(pairs, chain, conditional)
+                    pairs = []
                     self.visit(value, chain, conditional)
                     # Merging a literal empty dict cannot call mapping or key hooks.
                     if not (isinstance(value, ast.Dict) and not value.keys):
                         self.invoke(chain)
                 else:
-                    self.visit(key, chain, conditional)
-                    self.visit(value, chain, conditional)
-                    pending = True
-        else:
-            seen_star = False
-            for element in node.elts:
-                if isinstance(element, ast.Starred):
-                    if pending:
-                        self.invoke(chain)
-                        pending = False
-                    seen_star = True
-                    # The empty tuple takes the unpacking path without adding or hashing items.
-                    if not (isinstance(element.value, ast.Tuple) and not element.value.elts):
-                        self.visit(element, chain, conditional)
-                else:
+                    pairs.append((key, value))
+            self.dict_chunk(pairs, chain, conditional)
+            return
+
+        first_star = next((i for i, item in enumerate(node.elts) if isinstance(item, ast.Starred)), None)
+        leading = len(node.elts) if first_star is None else first_star
+        # CPython reserves a stack slot for unpacking when it chooses BUILD_SET or SET_ADD.
+        batch_leading = leading + (first_star is not None) <= 30
+        for index, element in enumerate(node.elts):
+            if index == first_star and batch_leading and leading > 0:
+                self.invoke(chain)
+            if isinstance(element, ast.Starred):
+                # The empty tuple takes the unpacking path without adding or hashing items.
+                if not (isinstance(element.value, ast.Tuple) and not element.value.elts):
                     self.visit(element, chain, conditional)
-                    if seen_star:
-                        self.invoke(chain)
-                    else:
-                        pending = True
-        if pending:
+                continue
+            self.visit(element, chain, conditional)
+            if not batch_leading or (first_star is not None and index > first_star):
+                self.invoke(chain)
+        if first_star is None and batch_leading and leading > 0:
             self.invoke(chain)
 
     def children(self, node: ast.AST, chain: _PyChain, conditional: bool) -> None:

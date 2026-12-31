@@ -647,6 +647,20 @@ from asyncio import create_task
         )
         self.assert_cpython_waits((name, setup + body) for name, body in cases)
 
+        set_cases = []
+        for size, unpack in ((30, ""), (31, ""), (29, ", *a"), (30, ", *a")):
+            items = ", ".join(["gate", *map(str, range(size - 2)), call])
+            set_cases.append((f"set size={size} unpack={unpack!r}", f"{{{items}{unpack}}}"))
+        dict_cases = []
+        for size in (15, 16):
+            pairs = ", ".join(["gate: 1", *(f"{i}: 0" for i in range(size - 2)), f'"k": {call}'])
+            dict_cases.extend((
+                (f"dict size={size}", f"{{{pairs}}}"),
+                (f"dict size={size} prefix", f"{{**{{}}, {pairs}}}"),
+                (f"dict size={size} suffix", f"{{{pairs}, **a}}"),
+            ))
+        self.assert_cpython_waits((name, setup + body) for name, body in set_cases + dict_cases)
+
     def test_python_loop_defined_writers_match_cpython(self):
         call = 'create_task(client.get("https://orders.example/a"))'
         writer = "    def mutate():\n        global create_task\n        create_task = helper\n"
