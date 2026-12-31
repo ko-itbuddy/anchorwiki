@@ -49,20 +49,34 @@ class InstallPs1ContractTest(unittest.TestCase):
         self.assertIn(r'$legacy = Join-Path $env:USERPROFILE ".local\bin\anc.cmd"', backup)
         self.assertIn('$legacyBefore = Join-Path $work "anc.before"', backup)
         self.assertIn("$hadCommand = ($null -ne (Get-Item -LiteralPath $command -Force -ErrorAction SilentlyContinue))", backup)
-        self.assertRegex(backup, r'if \(Test-ShimMark \$command "gungye-wiki shim, written by scripts/gye\.py setup"\) \{\s+Copy-Item -LiteralPath \$command -Destination \$before -Force')
+        self.assertIn("$beforeAttrs = $null", backup)
+        self.assertIn("$beforeTicks = $null", backup)
+        self.assertRegex(
+            backup,
+            r'if \(Test-ShimMark \$command "gungye-wiki shim, written by scripts/gye\.py setup"\) \{\s+'
+            r"\$beforeItem = Get-Item -LiteralPath \$command -Force\s+"
+            r"\$beforeAttrs = \$beforeItem.Attributes\s+"
+            r"\$beforeTicks = \$beforeItem.LastWriteTimeUtc.Ticks\s+"
+            r"Copy-Item -LiteralPath \$command -Destination \$before -Force",
+        )
         self.assertRegex(backup, r'if \(Test-ShimMark \$legacy "anchorwiki shim, written by scripts/anc\.py setup"\) \{\s+Copy-Item -LiteralPath \$legacy -Destination \$legacyBefore -Force')
         checks, rollback = activation.split("if ($failure) {", 1)
         self.assertRegex(checks, r"if \(\$setupRun\.ExitCode -ne 0\) \{\s+\$failure =")
         self.assertIn("$versionRun.ExitCode -ne 0", checks)
         self.assertRegex(checks, r"\(Invoke-Native \{ & \$command --help \}\)\.ExitCode -ne 0\) \{\s+\$failure =")
         rollback = rollback.split("Stop-Install $failure", 1)[0]
-        self.assertRegex(rollback, r"if \(Test-Path -LiteralPath \$before\) \{\s+\$restore = -not \(Test-Path -LiteralPath \$command\)")
-        self.assertRegex(rollback, r"if \(-not \$restore\) \{\s+try \{")
+        self.assertRegex(rollback, r"if \(Test-Path -LiteralPath \$before\) \{\s+try \{")
+        self.assertIn("$commandItem = Get-Item -LiteralPath $command -Force -ErrorAction Stop", rollback)
+        self.assertIn("$commandItem.PSIsContainer", rollback)
+        self.assertIn("$commandItem.Attributes -band [System.IO.FileAttributes]::ReparsePoint", rollback)
+        self.assertIn("$commandItem.Attributes -ne $beforeAttrs", rollback)
+        self.assertIn("$commandItem.LastWriteTimeUtc.Ticks -ne $beforeTicks", rollback)
         for path in ("before", "command"):
             self.assertIn(f"Get-FileHash -LiteralPath ${path} -Algorithm SHA256 -ErrorAction Stop", rollback)
         self.assertIn("$restore = $beforeHash -ne $commandHash", rollback)
-        self.assertRegex(rollback, r"catch \{\s+\$restore = \$false")
+        self.assertRegex(rollback, r"catch \{\s+\$restore = \$true")
         self.assertRegex(rollback, r"if \(\$restore\) \{\s+Remove-Item -LiteralPath \$command -Force -ErrorAction SilentlyContinue\s+Copy-Item -LiteralPath \$before -Destination \$command -Force")
+        self.assertIn(".Attributes = $beforeAttrs", rollback)
         self.assertRegex(rollback, r"elseif \(-not \$hadCommand\) \{\s+Remove-Item -LiteralPath \$command -Force -ErrorAction SilentlyContinue")
         self.assertRegex(rollback, r"if \(\(Test-Path -LiteralPath \$legacyBefore\) -and -not \(Test-Path -LiteralPath \$legacy\)\) \{\s+Copy-Item -LiteralPath \$legacyBefore -Destination \$legacy -Force")
 

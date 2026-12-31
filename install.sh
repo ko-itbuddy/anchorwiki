@@ -86,15 +86,22 @@ has_shim_mark() {
     dd if="$1" bs=4096 count=1 2>/dev/null | tr -d '\000' | grep -Fq "$2"
 }
 
+file_stamp() {
+  [ -f "$1" ] && [ ! -L "$1" ] &&
+    LC_ALL=C ls -ild -- "$1" 2>/dev/null | awk 'NR == 1 { print $1, substr($2, 1, 10) }'
+}
+
 # Puts `gye` into ~/.local/bin. When it does not start from there, what was there before is put back.
 switch() {
   command=$HOME/.local/bin/gye
   legacy=$HOME/.local/bin/anc
   command_absent=
+  before_stamp=
   if [ ! -e "$command" ] && [ ! -L "$command" ]; then
     command_absent=1
   fi
   if has_shim_mark "$command" "$shim_mark"; then
+    before_stamp=$(file_stamp "$command")
     cp -p "$command" "$work/before" || stop "$command could not be read."
   fi
   if has_shim_mark "$legacy" "$legacy_mark"; then
@@ -106,7 +113,8 @@ switch() {
     case $says in ("Gungye Wiki $version "*) "$command" --help </dev/null >/dev/null && return ;; esac
   fi
   if [ -f "$work/before" ]; then
-    if [ ! -f "$command" ] || ! cmp -s "$work/before" "$command" 2>/dev/null; then
+    now_stamp=$(file_stamp "$command")
+    if [ -z "$now_stamp" ] || [ "$now_stamp" != "$before_stamp" ] || ! cmp -s "$work/before" "$command" 2>/dev/null; then
       rm -f "$command" && cp -p "$work/before" "$command"
     fi
   elif [ -n "$command_absent" ]; then

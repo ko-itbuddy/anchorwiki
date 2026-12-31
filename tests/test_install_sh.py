@@ -230,6 +230,30 @@ class TestInstall(_Case):
             self.assertEqual(path.stat().st_mode & 0o7777, 0o555)
         self.assertEqual(subprocess.run([legacy], env=self.env, check=False).returncode, 0)
 
+    def test_failed_same_version_reinstall_restores_read_only_shim_mode(self) -> None:
+        self.releases.publish("1.0.0", fail_command="--help")
+        unpack = self.pipe(None, "--unpack-only", "1.0.0")
+        self.assertEqual(unpack.returncode, 0, unpack.stderr)
+        unpacked = self.program / "versions" / "1.0.0"
+        setup = subprocess.run(
+            ["sh", unpacked / "scripts" / "gye", "setup"],
+            env=self.env, stdin=subprocess.DEVNULL, capture_output=True, check=False,
+        )
+        self.assertEqual(setup.returncode, 0, setup.stderr)
+        legacy, _ = self.write_legacy(LEGACY_SHIM_MARK)
+        legacy.chmod(0o555)
+        self.gye.chmod(0o555)
+        gye_original = self.gye.read_bytes()
+        legacy_original = legacy.read_bytes()
+
+        done = self.pipe(None, "1.0.0")
+
+        self.assertEqual(done.returncode, 1, done.stderr)
+        self.assertEqual(self.gye.read_bytes(), gye_original)
+        self.assertEqual(self.gye.stat().st_mode & 0o7777, 0o555)
+        self.assertEqual(legacy.read_bytes(), legacy_original)
+        self.assertEqual(legacy.stat().st_mode & 0o7777, 0o555)
+
     def test_failed_setup_keeps_foreign_gye_with_a_late_marker_in_place(self) -> None:
         self.gye.parent.mkdir(parents=True)
         original = f"#!/bin/sh\n# {'x' * 350}\n# {SHIM_MARK}\nexit 0\n".encode()
