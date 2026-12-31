@@ -1125,7 +1125,7 @@ class TestCopiedValues(unittest.TestCase):
                              "parent.py": "from typing import Protocol\nclass Store(Protocol): pass\n",
                              "child.py": "from parent import Store\nclass Impl(Store): pass\n"})
         kb.source("shop", repo)
-        extracted = kb.extract()
+        extracted = kb.extract(jobs=True)
         self.assertTrue(extracted.ok, extracted.errors)
 
         @command_scope()
