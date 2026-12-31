@@ -18,7 +18,8 @@ stop_if_too_old("group", packages=True)  # before an import that such a Python c
 
 from kagkit.adapters.grouper.child import CHILD, TIME_LIMIT, ChildRun, answer  # noqa: E402
 from kagkit.application.group_uc import Grouped, clear_groups, run_grouping  # noqa: E402
-from kagkit.domain.grouping import NO_GROUPER, UnknownGrouper, look  # noqa: E402
+from kagkit.application.words_uc import add_words  # noqa: E402
+from kagkit.domain.grouping import NO_GROUPER, UnknownGrouper, group_search_terms, look  # noqa: E402
 from kagkit.domain.redaction import mask_values  # noqa: E402
 from kagkit.domain.row_time import times_of  # noqa: E402
 from kagkit.domain.told import in_text  # noqa: E402
@@ -86,7 +87,7 @@ def _tell(name: str, done: Grouped, dry_run: bool, as_json: bool) -> int:
     else:
         print(f"ok group clear: {rows}")
     if done.words:
-        print(f"note group: {len(done.words)} everyday word(s) stood on calculated groups, where no search reads them, and {how} taken out: "
+        print(f"note group: re-check {len(done.words)} search word(s) from changed or removed groups; {how} taken out: "
               f"{in_text(mask_values(', '.join(done.words)))}")
     if done.renamed:
         shown = ", ".join(f"{old} -> {new}" for old, new in done.renamed[:5])
@@ -95,6 +96,25 @@ def _tell(name: str, done: Grouped, dry_run: bool, as_json: bool) -> int:
             "a key should stay when little changes", file=sys.stderr)
     if done.written:
         print("next: uv run scripts/build.py --kb <dir>")
+    return 0
+
+
+def _search_terms(ctx: KBContext, args: argparse.Namespace) -> int:
+    if args.suggest:
+        outcome = add_words(ctx.codec, str(ctx.dump_dir), ctx.pack, ctx.check_rows,
+                            {args.term_for: args.suggest}, reason=args.reason, group_search=True)
+        if not outcome.ok:
+            for error in outcome.errors:
+                print(f"FAIL group {error}", file=sys.stderr)
+            return 1
+        print(f"ok group: {outcome.words} new heuristic search word(s); run build.py, then review them")
+        return 0
+    with ctx.codec.look(str(ctx.dump_dir)) as unit:
+        candidates = group_search_terms(unit.everything(), ctx.pack)
+    if args.term_for and args.term_for not in candidates:
+        raise ValueError(f"no such calculated group: {args.term_for}")
+    shown = {args.term_for: candidates[args.term_for]} if args.term_for else candidates
+    print(json.dumps(shown, ensure_ascii=False, indent=2))
     return 0
 
 
@@ -108,13 +128,23 @@ def main(argv: list[str] | None = None) -> int:
     what = parser.add_mutually_exclusive_group()
     what.add_argument("--status", action="store_true", help="what is stored and whether it is current; runs no algorithm")
     what.add_argument("--clear", action="store_true", help="remove all stored groups")
+    what.add_argument("--terms", action="store_true", help="show deterministic search term candidates as JSON")
+    what.add_argument("--term-for", metavar="GROUP_ID", help="show candidates for a group or attach --suggest terms")
+    parser.add_argument("--suggest", action="append", default=[], metavar="TERM", help="attach a heuristic term; repeat for more")
+    parser.add_argument("--reason", default="", help="why a suggested term may belong to another concept too")
     parser.add_argument("--dry-run", action="store_true", help="show what would change, and write nothing")
     parser.add_argument("--json", action="store_true")
     parser.add_argument("--timeout", type=_seconds, default=TIME_LIMIT, metavar="SECONDS", help="for one run of the algorithm; it runs twice (default %(default)g)")
     args = parser.parse_args(given)
+    if args.suggest and (not args.term_for or args.dry_run):
+        parser.error("--suggest needs --term-for and writes terms; use --term-for alone to preview")
+    if args.reason and not args.suggest:
+        parser.error("--reason needs --suggest")
 
     try:
         ctx = load_kb_context(args.kb, sources="skip")
+        if args.terms or args.term_for:
+            return _search_terms(ctx, args)
         if args.status:
             return _status(ctx, args.json)
         if args.clear:

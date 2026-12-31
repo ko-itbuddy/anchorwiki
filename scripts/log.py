@@ -76,6 +76,7 @@ from kagkit.application.lesson_doubles_uc import ALL, OF_A_FILE  # noqa: E402
 from kagkit.application.log_commits_uc import collect, look_up  # noqa: E402
 from kagkit.application.log_index_uc import CannotIndex, Indexed, NeedsIdWrite, index_log, log_folder, not_indexed, source_of  # noqa: E402
 from kagkit.application.sources import own_sources, resolve_source, source_place  # noqa: E402
+from kagkit.domain.workflow_steps import Check, Step  # noqa: E402
 from kagkit.domain.answer_schema import validate_ai_response_against_packet  # noqa: E402
 from kagkit.domain.asked_dates import is_lookback  # noqa: E402
 from kagkit.domain.derived import compute_fingerprint  # noqa: E402
@@ -538,19 +539,45 @@ def _tell_source(ctx: KBContext, one: FromFiles) -> None:
 # ---- add and confirm ----------------------------------------------------------------------------
 
 
-def _add(ctx: KBContext, kb: str, kind: str, texts: list[str], on: date | None) -> int:
+def _instead_waits(ctx: KBContext, target_id: str, kind: str) -> bool:
+    from kagkit.application.log_add_uc import all_lines
+    from kagkit.domain.row_hash import checked_by_person
+
+    target = next((line for line in all_lines(ctx.fs, ctx.codec, ctx.pack, str(ctx.kb_dir), str(ctx.dump_dir))
+                   if line.line_id == target_id and line.type == kind), None)
+    if target is None:
+        raise CannotIndex(f"^{target_id} is no readable {kind} line of this log; nothing was written")
+    if target.by == PERSON:
+        return True
+    with ctx.codec.look(str(ctx.dump_dir)) as unit:
+        return f"node:{target.node}" in checked_by_person(unit.everything())
+
+
+def _add(ctx: KBContext, kb: str, kind: str, texts: list[str], on: date | None, instead: str = "") -> int:
     """A line that does not say who wrote it is by an AI, unless a person in a terminal says it is their own."""
     from kagkit.application.log_add_uc import add_lines
     from scripts._log_learn import New, Places, as_lesson, in_one_place
+
+    from scripts._log_lessons import warn_different
 
     now = _today(ctx)
     if on and on > now:
         raise CannotIndex(f"{on} is still to come; nothing was written")
     day = (on or now).isoformat()
     given = []
+    if instead and (kind not in (LESSON, DECISION) or len(texts) != 1 or not re.fullmatch(r"\^?[a-z0-9]+", instead)):
+        raise CannotIndex("--instead requires one lesson or decision and an earlier line id")
     for number, text in enumerate(texts, start=1):
         try:
-            given.append(given_line(kind, text))
+            line = given_line(kind, text)
+            if instead:
+                key = "corrects" if kind == LESSON else "replaces"
+                if key in line.keys or line.line_id:
+                    raise WrongLine(f"--instead conflicts with an existing {key} or line id")
+                ref = f"{key}: ^{instead.removeprefix('^')}"
+                with_ref = f"{line.text[:-1]}, {ref})" if line.keys else f"{line.text} ({ref})"
+                line = given_line(kind, with_ref)
+            given.append(line)
         except WrongLine as exc:
             reason = str(exc).replace("; it can have: ", "; allowed keys: ")
             raise CannotIndex(f"line {number}: {reason}; nothing was written") from None
@@ -566,15 +593,24 @@ def _add(ctx: KBContext, kb: str, kind: str, texts: list[str], on: date | None) 
         if not yes:
             raise AskAPerson("nothing was written: only a person in a terminal can say that a person wrote a line; an AI leaves by: person out")
         by = PERSON
+    if kind == LESSON:
+        for line in given:
+            if not line.refs("corrects"):
+                warn_different(ctx, _folder(ctx), line.project, line.said.split(" -> ", 1)[-1])
     places = Places(ctx) if kind == LESSON else None
     at, corrects = in_one_place(places, given) if places else (None, [])
+    target_id = instead.removeprefix("^")
+    waits = False
     lessons: list[Lesson] = []
     if places and at:
         _refuse_personal(ctx, at.source.name, [line.text for line in given])  # what a person allowed for a day is not allowed for this file
         lessons = places.write(at, [New(as_lesson(line, day, by), wrong) for line, wrong in zip(given, corrects, strict=True)])
         where, ids, texts = at.at(lessons[0].place, *(one.line for one in lessons)), [one.id for one in lessons], [one.raw for one in lessons]
         new = [at.node(one) for one in ids]
+        waits = bool(instead and lessons[0].proposes)
     else:
+        if instead:
+            waits = _instead_waits(ctx, target_id, kind) and (given[0].by or by) != PERSON
         added = add_lines(
             ctx.fs, ctx.codec, ctx.pack, kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir), doc=f"{day}.md", kind=kind, given=given, by=by,
             new_id=new_line_id, session=_session(ctx))
@@ -584,6 +620,8 @@ def _add(ctx: KBContext, kb: str, kind: str, texts: list[str], on: date | None) 
         print(text)
     more = _find_from_now_on(ctx, new, where)
     print(f"ok log add: {many(len(new), 'line')} in {where} ({', '.join(ids)}){more}")
+    if waits:
+        print(f"note ^{target_id} remains active until confirmed by a person: ^{ids[0]} is a proposal")
     if kind in (DONE, DECISION) and (long := [f"^{one} has {len(line.said)}" for one, line in zip(ids, given, strict=True) if len(line.said) > LONG]):
         print(f"note {', '.join(long)} letters, more than {LONG}. The log says in a sentence what was done or decided: put the details into the commit or "
               "a document, and name that here with commit: or link:")
@@ -632,7 +670,11 @@ def _learn(ctx: KBContext, kb: str, args: argparse.Namespace) -> int:
     from kagkit.application.log_add_uc import SaidAlready
     from scripts._log_learn import New, Places, alike, as_lesson, said_in_the_log, words_of_user
 
+    from scripts._log_lessons import warn_different
+
     line, day = _line_to_learn(ctx, args), _today(ctx).isoformat()
+    if not line.refs("corrects"):
+        warn_different(ctx, _folder(ctx), line.project, args.next)
     _refuse_from_elsewhere(ctx, [line.text, args.said or ""], args.files)
     places = Places(ctx)
     at, corrects = places.place_for(line.project, line.refs("corrects"))
@@ -1335,6 +1377,12 @@ def _add_files(ctx: KBContext, sources: list[dict[str, Any]], args: argparse.Nam
 
 def _lessons(ctx: KBContext, kb: str, args: argparse.Namespace) -> int:
     project, folder, now = unicodedata.normalize("NFC", args.project or ""), _folder(ctx), _today(ctx)
+    if args.audit_skills or args.promote:
+        from scripts._log_lessons import skill_review
+
+        return skill_review(ctx, folder, project_for_question(ctx, project, args.all_projects), args)
+    if args.apply or args.yes or args.sync or args.line or args.json:
+        raise CannotIndex("use --audit-skills or --promote with these options")
     if args.reset_shown:
         reset_shown()
         print("ok log lessons: shown history cleared")
@@ -1476,6 +1524,103 @@ def _add_verbs_of_places(verbs: Any, which: str) -> None:
     add_kb_option(gone, preview=True, what=which)
 
 
+def _workflow_parser(verbs: Any, which: str) -> None:
+    workflow = verbs.add_parser("workflow", help="show or update one step of a workflow")
+    actions = workflow.add_subparsers(dest="action", required=True)
+    for verb in ("add", "show", "wait", "complete", "skip"):
+        action = actions.add_parser(verb)
+        action.add_argument("step")
+        add_kb_option(action, preview=True, what=which)
+        if verb == "add":
+            action.add_argument("label")
+            action.add_argument("--irreversible", action="store_true")
+            action.add_argument("--rollback", default="")
+            action.add_argument("--after", default="")
+            action.add_argument("--skill", nargs=2, metavar=("NAME", "SUMMARY"))
+            action.add_argument("--lesson", default="", help="full lesson node id incorporated into this skill")
+        elif verb == "wait":
+            action.add_argument("--whom", required=True)
+            action.add_argument("--what", required=True)
+            action.add_argument("--how-to-verify", required=True)
+        elif verb == "complete":
+            action.add_argument("--commit", required=True)
+            action.add_argument("--verify-report", type=Path, help="verifier JSON with step, full commit SHA, checked_count, verdict, "
+                                "and the exact how_to_verify when that method was recorded on wait")
+            action.add_argument("--approval", default="")
+        elif verb == "skip":
+            action.add_argument("reason")
+
+
+def _workflow_check(step: str, revision: str, report: Path | None) -> Check:
+    from kagkit.adapters.vcs.git_env import run_git
+
+    if report is None:
+        raise CannotIndex("workflow complete requires --verify-report")
+    here = Path.cwd()
+    head = run_git(here, ["rev-parse", f"{revision}^{{commit}}"], offline=True, text=True)
+    commit = head.stdout.strip()
+    if head.returncode or not re.fullmatch(r"[a-f0-9]{40,64}", commit):
+        raise CannotIndex("verification needs an existing commit in the current clone")
+    try:
+        if not report.is_file() or report.stat().st_size > 256_000:
+            raise CannotIndex("verification report must be a regular JSON file of at most 256 KB")
+        data = json.loads(report.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+        raise CannotIndex("could not read verification report as UTF-8 JSON") from exc
+    evidence = Check.from_report(data, step=step, commit=commit)
+    patch = run_git(here, ["diff-tree", "--root", "-m", "-r", "-p", "-U0", commit, "--"], offline=True)
+    if patch.returncode:
+        raise CannotIndex("commit patch read failed")
+    in_hunk = False
+    for line in patch.stdout.split(b"\n"):
+        if line.startswith(b"diff --git "):
+            in_hunk = False
+        elif line.startswith(b"@@ "):
+            in_hunk = True
+        elif in_hunk and line.startswith(b"+") and line.rstrip(b" \t") != line:
+            raise CannotIndex("the commit adds trailing whitespace")
+    return evidence
+
+
+def _workflow(ctx: KBContext, args: argparse.Namespace) -> int:
+    from uuid import uuid4
+
+    from kagkit.application.workflow_steps_uc import change_step
+
+    action, id_ = args.action, args.step
+    if not re.fullmatch(r"[a-z0-9][a-z0-9._-]*", id_):
+        raise CannotIndex("use a step id made of lowercase letters, digits, dots, underscores or hyphens")
+    storage = (ctx.codec, str(ctx.dump_dir), ctx.pack, ctx.check_rows)
+    evidence = _workflow_check(id_, args.commit, args.verify_report) if action == "complete" else None
+
+    def transition(before: Step | None) -> Step:
+        if action == "add":
+            if before:
+                raise CannotIndex(f"step {id_} already exists")
+            return Step(id_, args.label, irreversible=args.irreversible, rollback=args.rollback)
+        if before is None:
+            raise CannotIndex(f"unknown step {id_}")
+        if action == "wait":
+            return before.wait(args.whom, args.what, args.how_to_verify, uuid4().hex)
+        if action == "skip":
+            return before.skip(args.reason)
+        if evidence:
+            return before.complete(evidence, args.approval)
+        return before
+
+    skill = (args.skill[0], args.skill[1]) if action == "add" and args.skill else None
+    if action == "add" and args.lesson and not skill:
+        raise CannotIndex("--lesson needs --skill")
+    if action == "complete":
+        current = change_step(*storage, id_, transition, read=True)
+        if args.approval or current.irreversible:
+            if not _agrees(f"Approve this step {id_} with commit {current.checked.commit if current.checked else ''}?"):
+                raise AskAPerson(f"a person must approve {id_} in a terminal")
+    print(change_step(*storage, id_, transition, skill=skill, after=getattr(args, "after", ""),
+                      read=action == "show", lesson=getattr(args, "lesson", "")).prompt())
+    return 0
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="The work log: what you did, decided, put off, wait for and learned (docs/work-log.md).")
     verbs = parser.add_subparsers(dest="verb", required=True)
@@ -1488,6 +1633,7 @@ def _parser() -> argparse.ArgumentParser:
     add.add_argument("type", metavar="TYPE", type=type_named, help=f"{', '.join(HEADINGS)}, or the Korean heading")
     add.add_argument("lines", nargs="+", metavar="LINE", help='"[project] text (key: value, ...)"')
     add.add_argument("--day", type=_day, default=None, metavar="YYYY-MM-DD", help="another day than today")
+    add.add_argument("--instead", default="", metavar="ID")
     add_kb_option(add, preview=True, what=which)
     learn = verbs.add_parser("learn", help="store one lesson of an AI, in the registered file of its project or in the day, unconfirmed and found at once; one that says nearly the same is named instead")
     learn.add_argument("happened", metavar="HAPPENED", help="what happened")
@@ -1495,7 +1641,7 @@ def _parser() -> argparse.ArgumentParser:
     learn.add_argument("--project", required=True, help="the name in the brackets of a line")
     learn.add_argument("--when", required=True, help="the work it applies to")
     learn.add_argument("--files", type=_comma, default=[], metavar="F[,F]", help="the files it is about")
-    learn.add_argument("--corrects", default="", metavar="ID", help="the lesson that turned out wrong; one of the user holds until --said")
+    learn.add_argument("--corrects", "--instead", default="", metavar="ID", help="the lesson that turned out wrong; one of the user holds until --said")
     learn.add_argument("--said", default=None, metavar="WORDS", help="what the user said when they gave up their lesson, in their own words; they are kept in the file")
     add_kb_option(learn, preview=True, what=which)
     index = verbs.add_parser("index", help="turn the lines of log/YYYY-MM-DD.md into rows; needs neither git nor the network")
@@ -1529,7 +1675,15 @@ def _parser() -> argparse.ArgumentParser:
     other.add_argument("--id", default=None, metavar="ID", help="this one, also when it was overruled")
     other.add_argument("--never-shown", action="store_true", help=f"those that this computer has not shown for {KEPT_DAYS} days")
     other.add_argument("--clusters", action="store_true", help="show files or projects with >=3 active lessons (graduation candidates)")
+    other.add_argument("--audit-skills", action="store_true")
+    other.add_argument("--promote", nargs=2, metavar=("LESSON", "SKILL"))
+    lessons.add_argument("--apply", action="store_true")
+    lessons.add_argument("--yes", action="store_true")
+    lessons.add_argument("--sync", action="store_true")
+    lessons.add_argument("--line", type=_count, default=0)
+    lessons.add_argument("--json", action="store_true")
     add_kb_option(lessons, preview=True, what=which, reads=True)
+    _workflow_parser(verbs, which)
     _add_verbs_of_places(verbs, which)
     gather = verbs.add_parser("collect", help="show your own commits of a day as lines, from the folders of `repos`; --write puts them into the log")
     period = gather.add_mutually_exclusive_group()
@@ -1576,7 +1730,9 @@ def main(argv: list[str] | None = None) -> int:
             if asks:
                 return asks(ctx, kb, args)
             if args.verb == "add":
-                return _add(ctx, kb, args.type, args.lines, args.day)
+                return _add(ctx, kb, args.type, args.lines, args.day, args.instead)
+            if args.verb == "workflow":
+                return _workflow(ctx, args)
             if args.verb == "learn":
                 return _learn(ctx, kb, args)
             if args.verb == "collect":

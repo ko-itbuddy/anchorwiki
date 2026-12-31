@@ -457,8 +457,9 @@ def draw(
         if line.node not in refuted:
             for target in line.refs("ends"):
                 ended.setdefault(target, line)
-    # A lesson holds until a person says that another one corrects it; the last one that does counts.
-    corrected = {target: line for line in lines if good(line) and line.node not in refuted for target in line.refs("corrects")}
+    # A proposal can supersede an unconfirmed lesson. A confirmed lesson needs a confirmed correction.
+    corrected = {target: line for line in lines if line.node not in refuted for target in line.refs("corrects")
+                 if target in by_id and (good(line) or not good(by_id[target]))}
 
     projects: dict[str, list[Line]] = {}
     for line in lines:

@@ -121,3 +121,23 @@ match = [
   "영향 지도 그려", "영향 지도 만들", "영향 지도", "영향 도면", "영향 보고서", "영향도 보고서", "화면 바뀜 보고", "전후 화면 비교",
   "impact report*", "impact map", "impact diagram", "screen change report*",
 ]
+
+[before-change]
+say = ["변경 범위 확인", "scope this change"]
+match = ["변경 범위 확인", "scope this change"]
+
+[grounded-pr-review]
+say = ["근거로 PR 검토", "review with citations"]
+match = ["근거로 PR 검토", "review with citations"]
+
+[context-pack]
+say = ["인계 자료 압축", "pack this context"]
+match = ["인계 자료 압축", "pack this context"]
+
+[wiki-hygiene]
+say = ["위키 상태 점검", "check wiki hygiene"]
+match = ["위키 상태 점검", "check wiki hygiene"]
+
+[lesson-harvest]
+say = ["교훈 반영 후보", "harvest lessons"]
+match = ["교훈 반영 후보", "harvest lessons"]

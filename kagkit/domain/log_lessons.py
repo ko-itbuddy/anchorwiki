@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping, Sequence, Set
 from dataclasses import dataclass
 from typing import Any
 
@@ -96,12 +96,14 @@ def _words(text: object) -> str:
     return " ".join(str(text or "").split())
 
 
-def clusters(lessons: Lessons, *, project: str = "", min_count: int = CLUSTER_MIN) -> list[tuple[str, int, tuple[str, ...]]]:
+def clusters(
+    lessons: Lessons, *, project: str = "", min_count: int = CLUSTER_MIN, excluded: Set[str] = frozenset(),
+) -> list[tuple[str, int, tuple[str, ...]]]:
     """Files and projects with at least `min_count` active lessons (graduation candidates)."""
     buckets: dict[str, list[str]] = {}
     seen_holding: set[str] = set()
     for one, attrs in lessons.attrs.items():
-        if one not in lessons.facts or project and attrs.get("project") != project:
+        if one in excluded or one not in lessons.facts or project and attrs.get("project") != project:
             continue
         holding = lessons.holds_for(one)
         if holding != one or holding in seen_holding:
@@ -124,3 +126,35 @@ def render_clusters(found: Sequence[tuple[str, int, Sequence[str]]]) -> list[str
         more = f", +{len(ids) - 5}" if len(ids) > 5 else ""
         lines.append(f"- {key}: {count} lessons ({shown_ids}{more}) -> candidate to graduate into a rule or skill")
     return lines
+
+
+_REPO_SCOPED = re.compile(r"(?<![\w/])(?:[\w.-]+/)+[\w.-]+|\b(?:pack|repo(?:sitory)?)[ :=]+`?[\w]+(?:-[\w]+)+")
+_STOP = frozenset(("do", "does", "you", "should", "must", "the", "a", "an", "to", "is", "and", "of", "in"))
+
+
+def instruction_words(text: str) -> frozenset[str]:
+    return frozenset(re.findall(r"[\w-]+", _TURNED.sub(" ", text.casefold()))) - _STOP
+
+
+def instruction_difference(left: str, right: str) -> str:
+    """A lexical signal for proposals that a reviewer still has to check."""
+    one, other = instruction_words(left), instruction_words(right)
+    if not one or not other:
+        return ""
+    common = len(one & other)
+    similar = common >= 3 and (one <= other or other <= one or 4 * common >= 3 * max(len(one), len(other)))
+    if (one == other or similar) and bool(_TURNED.search(left.casefold())) != bool(_TURNED.search(right.casefold())):
+        return "contradiction"
+    if one == other or nearly_the_same(left, right):
+        return "redundancy"
+    for text, previous in ((left, other), (right, one)):
+        change = re.split(r"\binstead of\b|\brather than\b|대신", text, maxsplit=1, flags=re.IGNORECASE)
+        if len(change) == 2 and previous == instruction_words(change[0] if "대신" in text else change[1]):
+            return "contradiction"
+    if similar:
+        return "different"
+    return ""
+
+
+def project_words(text: str) -> bool:
+    return bool(_REPO_SCOPED.search(text))
