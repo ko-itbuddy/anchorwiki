@@ -24,7 +24,7 @@ for entry in (str(ROOT), str(ROOT / "agent-src" / "hooks")):
 import plugin_guard  # noqa: E402
 import tests  # noqa: E402, F401 - settings of its own
 from gungye_wiki.adapters.projection._hook_command import PLUGIN_GUARD, PLUGIN_HINT, PLUGIN_SESSION, plugin_command, plugin_command_agy, plugin_command_windows  # noqa: E402
-from gungye_wiki.adapters.projection.plugin_proj import GUARDED_TOOLS, PluginProjection  # noqa: E402
+from gungye_wiki.adapters.projection.plugin_proj import PluginProjection  # noqa: E402
 from gungye_wiki.domain.model import DEFAULT_FORMAT  # noqa: E402
 
 GUARD = ROOT / "agent-src" / "hooks" / "guard.py"
@@ -334,11 +334,9 @@ class HookFilesTest(unittest.TestCase):
 
     def test_every_tool_that_is_judged_starts_the_guard_and_no_other(self) -> None:
         judged = plugin_guard._WRITE_TOOLS | plugin_guard._READ_TOOLS | plugin_guard._SHELL_TOOLS
-        self.assertEqual(set(GUARDED_TOOLS), judged)
         for event, group in (("PreToolUse", self.shared["hooks"]), ("BeforeTool", self.shared["hooks"]), ("PreToolUse", self.agy["gungye-wiki-guard"])):
             matcher = group[event][0]["matcher"]
-            for tool in judged:
-                self.assertTrue(re.fullmatch(matcher, tool), tool)
+            self.assertEqual(set(matcher.removeprefix("^(").removesuffix(")$").split("|")), judged)
             self.assertIsNone(re.fullmatch(matcher, "mcp__files__read"))
 
     def test_the_file_has_the_command_of_each_program(self) -> None:

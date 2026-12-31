@@ -8,7 +8,7 @@
   "hooks": {
     "PreToolUse": [
       {
-        "matcher": "*",
+        "matcher": "Artifact|Bash|Edit|Grep|LSP|Monitor|MultiEdit|NotebookEdit|NotebookRead|PowerShell|Read|SendUserFile|Write|apply_patch|delete_file|edit_file|exec_command|grep_search|local_shell|manage_task|multi_replace_file_content|notebook_edit|notebook_execution|read_file|read_many_files|replace|replace_file_content|run_command|run_shell_command|search_file_content|sed_file|send_command_input|shell|view_file|write_file|write_to_file|Glob|glob|Agent|Task|spawn_agent|invoke_subagent|invoke_agent",
         "hooks": [
           {
             "type": "command",

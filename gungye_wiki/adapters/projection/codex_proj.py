@@ -22,6 +22,7 @@ from gungye_wiki.adapters.projection._hook_command import (
     session_command,
     session_command_windows,
 )
+from gungye_wiki.adapters.projection.plugin_proj import GUARDED_TOOLS
 
 
 class CodexProjection(CloneProjection):
@@ -66,7 +67,7 @@ class CodexProjection(CloneProjection):
             "hooks": {
                 "PreToolUse": [
                     {
-                        "matcher": ".*",
+                        "matcher": "|".join(GUARDED_TOOLS),
                         "hooks": [
                             {
                                 "type": "command",

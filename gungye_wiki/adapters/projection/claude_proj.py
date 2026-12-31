@@ -7,26 +7,12 @@ import tomllib
 
 from gungye_wiki.adapters.projection._frontmatter import (
     CloneProjection,
-    READERS,
     diff_trees,
-    model_key,
     parse_frontmatter,
     parse_models_toml_text,
 )
 from gungye_wiki.adapters.projection._hook_command import activity_command, guard_command, hint_command, session_command
-
-
-def agent_head(rel: str, meta: dict[str, str], models: dict[str, str]) -> str:
-    """The first lines of an agent for Claude Code, in a clone and in the plugin. An agent on the model "main" names none and reads CLAUDE.md, as the main one does."""
-    name = meta.get("name", rel.rsplit("/", 1)[-1][:-3])
-    if meta.get("may_run") == "false":
-        tools = "Read, Grep, Glob" if meta.get("may_search") == "true" else "Read"
-    else:
-        tools = "Read, Grep, Glob, Bash" if meta.get("may_write", "false") in ("false", "gateway") else "Read, Grep, Glob, Bash, Edit, Write"
-    model = models[model_key(name, meta)]
-    model_line = "" if model == "main" else f"model: {model}\n"
-    omit_line = "omitClaudeMd: true\n" if model_line and name in (*READERS, "kb-reviewer") else ""
-    return f"---\nname: {name}\ndescription: {meta.get('description', '')}\ntools: {tools}\n{model_line}{omit_line}---\n\n"
+from gungye_wiki.adapters.projection.plugin_proj import GUARDED_TOOLS, agent_head
 
 
 class ClaudeProjection(CloneProjection):
@@ -60,7 +46,7 @@ class ClaudeProjection(CloneProjection):
             "hooks": {
                 "PreToolUse": [
                     {
-                        "matcher": "*",
+                        "matcher": "|".join(GUARDED_TOOLS),
                         "hooks": [
                             {
                                 "type": "command",

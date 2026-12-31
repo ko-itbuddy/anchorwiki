@@ -11,6 +11,7 @@ import unittest
 from itertools import permutations
 
 from gungye_wiki.adapters.projection.plugin_proj import GUARDED_TOOLS
+from tests.test_activity_visibility import activity
 from tests.test_guard import guard
 from tests.test_guards_agree import OURS, PRIVATE, _Both
 from tests.test_plugin_guard import plugin_guard
@@ -146,7 +147,10 @@ class NamesOfToolsTest(_Both):
         for name in ("_WRITE_TOOLS", "_READ_TOOLS", "_SHELL_TOOLS"):
             with self.subTest(name):
                 self.assertEqual(getattr(guard, name) - {"Glob", "glob"}, getattr(plugin_guard, name))  # names of files only: the clone refuses these too
-        self.assertEqual(set(GUARDED_TOOLS), plugin_guard._WRITE_TOOLS | plugin_guard._READ_TOOLS | plugin_guard._SHELL_TOOLS)
+        self.assertEqual(
+            set(GUARDED_TOOLS),
+            guard._WRITE_TOOLS | guard._READ_TOOLS | guard._SHELL_TOOLS | activity._AGENT_TOOLS,
+        )
         self.assertEqual(plugin_guard._WRITE_TOOLS, {tool for tool, *_ in WRITERS} | {"apply_patch"})
         self.assertEqual(plugin_guard._READ_TOOLS, {tool for tool, _ in READERS})
         self.assertEqual(plugin_guard._SHELL_TOOLS, {tool for tool, _ in RUNNERS})
