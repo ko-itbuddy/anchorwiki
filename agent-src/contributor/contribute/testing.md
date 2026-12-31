@@ -1,5 +1,6 @@
 # Choosing and running tests
 
+- In each new unittest file, put `import tests` before other project imports so test settings and caches stay isolated. Run `tests.test_own_settings` to check this. <!-- lesson:b411e4 -->
 - Run a test set only on a tree that nobody edits meanwhile, or on a `git archive` copy of the commit. <!-- lesson:af1c82 -->
 - Name each result folder after the commit that was tested, and before you repair a failure check that it comes from the current commit. <!-- lesson:73cc16 -->
 - When a change writes into the home folder, run the related tests with `HOME` set to an empty folder and look at what appeared there. <!-- lesson:042273 -->
