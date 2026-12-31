@@ -47,7 +47,7 @@ class TestInstallArchive(unittest.TestCase):
 
         home = top / "home"
         home.mkdir()
-        kept = {name: value for name, value in os.environ.items() if not name.startswith(("KAG_", "GIT_")) and name != "CLAUDE_PROJECT_DIR"}
+        kept = {name: value for name, value in os.environ.items() if not name.startswith(("GUNGYE_WIKI_", "GIT_")) and name != "CLAUDE_PROJECT_DIR"}
         cls.env = {**kept, "HOME": str(home), "USERPROFILE": str(home), "GUNGYE_WIKI_CONFIG_DIR": str(top / "settings"), "GUNGYE_WIKI_CACHE_DIR": str(top / "cache"), "PYTHONUTF8": "1"}
 
     def script(self, name: str, *args: str, ok: bool = True) -> subprocess.CompletedProcess[str]:

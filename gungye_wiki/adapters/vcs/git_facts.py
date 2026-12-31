@@ -14,8 +14,8 @@ from typing import Any, TypeVar
 
 T = TypeVar("T")
 
-_FACTS: ContextVar[dict[Hashable, Any] | None] = ContextVar("kag_git_facts", default=None)
-_PROVEN: ContextVar[dict[Hashable, tuple[Any, Any]] | None] = ContextVar("kag_git_facts_proven", default=None)
+_FACTS: ContextVar[dict[Hashable, Any] | None] = ContextVar("gungye_wiki_git_facts", default=None)
+_PROVEN: ContextVar[dict[Hashable, tuple[Any, Any]] | None] = ContextVar("gungye_wiki_git_facts_proven", default=None)
 _UNREAD: Any = object()
 
 

@@ -360,7 +360,7 @@ class ImportItemsTest(GitKBCase):
 
         given = {"format": 1, "tool": "old", "items": [method("t", "total", "pay.py", 1, TOTAL)]}
         file = self.start_with({"pay.py": PAY}, given)
-        with mock.patch.dict(os.environ, {"KAG_TESTS_OWN_PROCESS": "0"}), mock.patch("gungye_wiki.adapters.call_graph.definitions.parse_code", side_effect=MissingParsers("none")):
+        with mock.patch.dict(os.environ, {"GUNGYE_WIKI_TESTS_OWN_PROCESS": "0"}), mock.patch("gungye_wiki.adapters.call_graph.definitions.parse_code", side_effect=MissingParsers("none")):
             said = self.ok("import_items", file)
         self.assertIn("gye install parsers --yes", said)
         self.assertIn("--extra map", said)

@@ -539,7 +539,7 @@ def _environment(work: Path, load: bool, chosen: bool, all_tests: bool, perf_are
     if load:
         env["GUNGYE_WIKI_LOAD_TESTS"] = "1"
     if not chosen and (all_tests or load):  # full/load runs start every command of a test as a process of its own (tests/in_program.py)
-        env["KAG_TESTS_OWN_PROCESS"] = "1"
+        env["GUNGYE_WIKI_TESTS_OWN_PROCESS"] = "1"
     env_of_checks = env | {"GUNGYE_WIKI_CACHE_DIR": str(work / "cache"), "GUNGYE_WIKI_CONFIG_DIR": str(work / "settings")}
     return logs, env, env_of_checks, nobodys
 

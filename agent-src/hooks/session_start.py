@@ -38,12 +38,12 @@ def read_version(folder: Path) -> str:
     try:
         base = folder.resolve()
         init_dir, scripts_dir = folder / "gungye_wiki", folder / "scripts"
-        init_file, anc_file = init_dir / "__init__.py", scripts_dir / "gye.py"
-        if any(p.is_symlink() for p in (init_dir, init_file, scripts_dir, anc_file)):
+        init_file, gye_file = init_dir / "__init__.py", scripts_dir / "gye.py"
+        if any(p.is_symlink() for p in (init_dir, init_file, scripts_dir, gye_file)):
             return ""
-        if not (init_file.is_file() and anc_file.is_file()):
+        if not (init_file.is_file() and gye_file.is_file()):
             return ""
-        if not (init_file.resolve().is_relative_to(base) and anc_file.resolve().is_relative_to(base)):
+        if not (init_file.resolve().is_relative_to(base) and gye_file.resolve().is_relative_to(base)):
             return ""
         text = init_file.read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError):

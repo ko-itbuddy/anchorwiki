@@ -60,7 +60,7 @@ if what == "packages":
 
 def main():
     if what == "sees":
-        print(sys.argv, __name__, __spec__, __file__, __doc__, sys.modules["__main__"].main is main, os.environ.get("KAG_PROBE"))
+        print(sys.argv, __name__, __spec__, __file__, __doc__, sys.modules["__main__"].main is main, os.environ.get("GUNGYE_WIKI_PROBE"))
         print(sys.stdin.isatty(), sys.stdin.read() if not sys.stdin.isatty() else "", sys.stdout.errors, sys.stderr.errors)
     if what == "usage":
         import argparse
@@ -103,8 +103,8 @@ class SameAsAloneTest(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
         self.program = _program(self.tmp / "program", "probe")
-        kept = {name: value for name, value in os.environ.items() if not name.startswith(("KAG_", "PYTHON"))}
-        self.env = {**kept, "HOME": str(self.tmp), "USERPROFILE": str(self.tmp), "GUNGYE_WIKI_CACHE_DIR": str(self.tmp / "cache"), "KAG_PROBE": "a setting", "PYTHONUTF8": "1"}
+        kept = {name: value for name, value in os.environ.items() if not name.startswith(("GUNGYE_WIKI_", "PYTHON"))}
+        self.env = {**kept, "HOME": str(self.tmp), "USERPROFILE": str(self.tmp), "GUNGYE_WIKI_CACHE_DIR": str(self.tmp / "cache"), "GUNGYE_WIKI_PROBE": "a setting", "PYTHONUTF8": "1"}
 
     def ways(self, *flags: str) -> tuple[list[str], list[str]]:
         start = [sys.executable, "-I", "-X", "utf8", *flags]
@@ -113,9 +113,9 @@ class SameAsAloneTest(unittest.TestCase):
     def test_exit_code_and_every_byte(self) -> None:
         for what, code in (("sees", 0), ("none", 0), ("three", 3), ("words", 1), ("usage", 2), ("raises", 1), ("unwritable", None), ("packages", 3)):
             with self.subTest(what=what):
-                by_anc, alone = (subprocess.run([*way, what], env=self.env, cwd=self.tmp, input=b"yes\n", capture_output=True)
+                by_gye, alone = (subprocess.run([*way, what], env=self.env, cwd=self.tmp, input=b"yes\n", capture_output=True)
                                  for way in self.ways(*(["-S"] if what == "packages" else [])))
-                self.assertEqual((by_anc.returncode, by_anc.stdout, by_anc.stderr), (alone.returncode, alone.stdout, alone.stderr))
+                self.assertEqual((by_gye.returncode, by_gye.stdout, by_gye.stderr), (alone.returncode, alone.stdout, alone.stderr))
                 self.assertTrue(alone.stdout or alone.stderr or what in ("none", "three"))
                 if code is not None:
                     self.assertEqual(alone.returncode, code)
@@ -192,7 +192,7 @@ class AncDispatchAndShimTest(unittest.TestCase):
             self.assertIn("preparing its environment", done.stderr)
 
     @unittest.skipIf(os.name == "nt", "POSIX scripts/gye launcher")
-    def test_scripts_anc_starts_the_fetched_python_and_no_second_one(self) -> None:
+    def test_scripts_gye_starts_the_fetched_python_and_no_second_one(self) -> None:
         tmp = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
         program = _program(tmp / "plugin", "map")  # a command that needs the parsers
         packages = tmp / "cache" / f"parsers-{parser_packages.packages_key((program / 'uv.lock').read_bytes())}"
@@ -219,7 +219,7 @@ class AncDispatchAndShimTest(unittest.TestCase):
         self.assertFalse((tmp / "uv-was-called").exists())
 
     @unittest.skipIf(os.name == "nt", "POSIX scripts/gye launcher")
-    def test_scripts_anc_starts_no_python_of_the_open_folder(self) -> None:
+    def test_scripts_gye_starts_no_python_of_the_open_folder(self) -> None:
         tmp = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
         planted = tmp / "cache" / "parsers-planted"
         (planted / "bin").mkdir(parents=True)

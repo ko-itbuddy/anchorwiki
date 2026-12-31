@@ -2,7 +2,7 @@
 
 Starting Python and reading the program's modules costs far more than most commands do. `run` calls `main()` of the
 script here instead, with what a new process would have: its own arguments and environment, output of its own, and
-nothing left over from an earlier command. KAG_TESTS_OWN_PROCESS=1 starts every command as a process again.
+nothing left over from an earlier command. GUNGYE_WIKI_TESTS_OWN_PROCESS=1 starts every command as a process again.
 """
 
 from __future__ import annotations
@@ -26,7 +26,7 @@ ROOT = Path(__file__).resolve().parents[1]
 # record.py in a process of its own, without the refusal of bare rows, as tests/__init__.py has it in this one.
 RECORD_BARE = ("import sys\nfrom pathlib import Path\nsys.argv.pop(0)\nsys.path[0] = str(Path(sys.argv[0]).parents[1])\n"
                "from scripts import record\nrecord._not_linked = lambda *_: ({}, 0)\nraise SystemExit(record.main())")
-OWN_PROCESS = "KAG_TESTS_OWN_PROCESS"
+OWN_PROCESS = "GUNGYE_WIKI_TESTS_OWN_PROCESS"
 # They look at their arguments as soon as they are read, or are what another program starts (a hook).
 ALWAYS_OWN_PROCESS = frozenset({"gye", "doctor", "push_check"})
 

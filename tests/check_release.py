@@ -409,7 +409,7 @@ def apple_git(commit: str, records: Path) -> int:
         place = Path(made).resolve()
         clone = place / "gungye-wiki"
         # The settings of git stay those of this computer: they are what is tried. Those of Gungye Wiki are new, as on a first day.
-        env = {k: v for k, v in os.environ.items() if not k.startswith(("GIT_", "KAG_")) and k not in ("VIRTUAL_ENV", "CLAUDE_PROJECT_DIR")}
+        env = {k: v for k, v in os.environ.items() if not k.startswith(("GIT_", "GUNGYE_WIKI_")) and k not in ("VIRTUAL_ENV", "CLAUDE_PROJECT_DIR")}
         env |= {"PATH": f"/usr/bin{os.pathsep}{env.get('PATH', '')}", "GUNGYE_WIKI_CONFIG_DIR": str(place / "settings"), "GUNGYE_WIKI_CACHE_DIR": str(place / "cache"), "PYTHONUTF8": "1", RUNS: "1"}
         code, git = _run(["git", "--version"], place, env)
         if code or "Apple Git" not in git:

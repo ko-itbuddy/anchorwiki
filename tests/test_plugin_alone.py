@@ -182,7 +182,7 @@ class InstalledTest(_Home):
         return plugin
 
     def environment(self, tool: str, plugin: Path) -> dict[str, str]:
-        kept = {name: value for name, value in os.environ.items() if not name.startswith(("KAG_", "GIT_", "CLAUDE_"))}
+        kept = {name: value for name, value in os.environ.items() if not name.startswith(("GUNGYE_WIKI_", "GIT_", "CLAUDE_"))}
         env = {**kept, "HOME": str(self.top), "USERPROFILE": str(self.top), "GUNGYE_WIKI_CONFIG_DIR": str(self.top / f"settings {tool}"), "GUNGYE_WIKI_CACHE_DIR": str(self.top / f"cache {tool}"), "PYTHONUTF8": "1"}
         if os.name != "nt":  # the Python of the tests has the packages; it stands for the ones that `install parsers` fetches
             start = f'#!/bin/sh\nexec {shlex.quote(sys.executable)} "$@"\n'

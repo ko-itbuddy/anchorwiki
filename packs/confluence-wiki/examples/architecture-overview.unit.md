@@ -16,4 +16,4 @@ keywords: 아키텍처, 설계, 배포
 
 ## 연관 코드·화면
 - 원본 링크: https://docs.example.com/wiki/spaces/ARCH/pages/1001
-- `kagkit/ports/protocols.py`
+- `gungye_wiki/ports/protocols.py`

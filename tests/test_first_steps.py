@@ -84,7 +84,7 @@ class FirstStepsTest(unittest.TestCase):
 
 
 class TerminalLineTest(unittest.TestCase):
-    def test_anc_only_for_this_program_with_the_ordinary_settings(self) -> None:
+    def test_gye_only_for_this_program_with_the_ordinary_settings(self) -> None:
         settings = str(Path(tempfile.gettempdir()).resolve() / "its own")
         with mock.patch.dict(os.environ):
             os.environ.pop("GUNGYE_WIKI_CONFIG_DIR", None)

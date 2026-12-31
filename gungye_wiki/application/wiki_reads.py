@@ -149,10 +149,10 @@ class Wiki:
         stored = self.store.passages_in([(name, doc)]) if doc else []
         return new_personal_data(self.personal, name, doc, content, stored)
 
-    def checked_drift(self, adapter: EvidenceAdapter, src: Source, loc: Locator, anc: Anchor) -> Drift:
+    def checked_drift(self, adapter: EvidenceAdapter, src: Source, loc: Locator, anchor: Anchor) -> Drift:
         try:
-            found = adapter.is_current(src, loc, anc)
-            return screened_drift(loc.kind, adapter, src, loc, anc, found, settings=self.personal,
+            found = adapter.is_current(src, loc, anchor)
+            return screened_drift(loc.kind, adapter, src, loc, anchor, found, settings=self.personal,
                                   check=self.personal_check, detail_with_notice=True)[0]
         except (OSError, RuntimeError, KeyError, ValueError) as exc:
             if loc.kind in ("code", "kb"):
@@ -222,20 +222,20 @@ class Wiki:
 
     def citation(self, ev: Mapping[str, Any]) -> str:
         """The place as a reader sees it, and the newer one that a check found for it."""
-        adapter, src, loc, anc = self.original(ev)
+        adapter, src, loc, anchor = self.original(ev)
         if adapter is None:
             return f"{ev['source']}:{ev['locator_json']}"
-        cite, new_cite = adapter.format(loc, anc), ""
+        cite, new_cite = adapter.format(loc, anchor), ""
         if self.superseded is not None:
             new_cite = self.superseded.get((str(ev["row_key"]), int(ev["seq"])), "")
-        elif src is not None and (drift := self.checked_drift(adapter, src, loc, anc)).status == DriftStatus.SUPERSEDED and drift.new_anchor is not None:
+        elif src is not None and (drift := self.checked_drift(adapter, src, loc, anchor)).status == DriftStatus.SUPERSEDED and drift.new_anchor is not None:
             new_cite = adapter.format(drift.new_locator or loc, drift.new_anchor)
         return f"{cite} [superseded -> {new_cite}]" if new_cite else cite
 
     def place_of(self, passage: Mapping[str, Any]) -> str:
         """Where a passage stands; "" when nothing here reads its source."""
-        adapter, _, loc, anc = self.original(chunk_as_cited(passage, self.sources))
-        return adapter.format(loc, anc) if adapter else ""
+        adapter, _, loc, anchor = self.original(chunk_as_cited(passage, self.sources))
+        return adapter.format(loc, anchor) if adapter else ""
 
     def adapter_of_source(self, name: str) -> str:
         return self.pack.adapter_of(self.sources[name].kind) if name in self.sources else ""
@@ -249,7 +249,7 @@ class Wiki:
             self.read_newer(evs)
             return not any((key, int(ev["seq"])) in self.superseded for ev in evs)
         places = map(self.original, self.evidence_of(nid))
-        return not any(adapter and src and self.checked_drift(adapter, src, loc, anc).status == DriftStatus.SUPERSEDED for adapter, src, loc, anc in places)
+        return not any(adapter and src and self.checked_drift(adapter, src, loc, anchor).status == DriftStatus.SUPERSEDED for adapter, src, loc, anchor in places)
 
     def dates_of(self, cited: Iterable[Mapping[str, Any]]) -> dict[Cited, SourceDate]:
         cited = list(cited)

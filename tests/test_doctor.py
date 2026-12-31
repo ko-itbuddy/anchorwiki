@@ -91,13 +91,13 @@ class JudgmentTest(unittest.TestCase):
 
     def test_the_command_in_the_terminal(self) -> None:
         def judged(shim: Shim | None, version: str = NEW) -> Finding:
-            return judge_shim(shim, version, "/new", "ANC", "UPDATE")
+            return judge_shim(shim, version, "/new", "GYE", "UPDATE")
 
         for shim, state, do in (
-            (None, NOTE, "ANC setup"), (Shim("/bin/gye"), NOTE, "nothing"), (Shim("/bin/gye", "/gone"), WRONG, "ANC setup"),
-            (Shim("/bin/gye", "/old", OLD), WRONG, "ANC setup"), (Shim("/bin/gye", "/newer", "0.4.0"), WRONG, "UPDATE"),
+            (None, NOTE, "GYE setup"), (Shim("/bin/gye"), NOTE, "nothing"), (Shim("/bin/gye", "/gone"), WRONG, "GYE setup"),
+            (Shim("/bin/gye", "/old", OLD), WRONG, "GYE setup"), (Shim("/bin/gye", "/newer", "0.4.0"), WRONG, "UPDATE"),
             (Shim("/bin/gye", "/new", NEW), "ok", ""), (Shim("/bin/gye", "/twin", NEW), "ok", ""),
-            (Shim("/bin/gye", "/new", NEW, safe=False), WRONG, "ANC setup"),
+            (Shim("/bin/gye", "/new", NEW, safe=False), WRONG, "GYE setup"),
         ):
             found = judged(shim)
             self.assertEqual((found.state, do in found.do, bool(found.do)), (state, True, state != "ok"), found)
@@ -116,13 +116,13 @@ class JudgmentTest(unittest.TestCase):
             ("sqldump-9", {"0001": "a", "0002": "b"}, WRONG, "newer Gungye Wiki.*sqldump-9", "UPDATE"),
             ("sqldump-4", {"0001": "a", "0002": "b", "0003": "c"}, WRONG, "newer Gungye Wiki.*0003", "UPDATE"),
             ("sqldump-4", {"0001": "a", "0002": "other"}, WRONG, "0002 differs", "take the pack"),
-            ("sqldump-4", {"0001": "a"}, WRONG, "lacks step 0002", "ANC migrate --kb shop"),
-            ("sqldump-3", {}, WRONG, "older format.*scripts/migrate.py --format", "ANC migrate --kb shop --format"),
-            ("sqldump-2", {}, WRONG, "older format.*scripts/migrate.py --format", "ANC migrate --kb shop --format"),
-            ("sqldump", {}, WRONG, "older format.*0\\.5\\.0 first", "ANC migrate --kb shop --ids --apply"),
+            ("sqldump-4", {"0001": "a"}, WRONG, "lacks step 0002", "GYE migrate --kb shop"),
+            ("sqldump-3", {}, WRONG, "older format.*scripts/migrate.py --format", "GYE migrate --kb shop --format"),
+            ("sqldump-2", {}, WRONG, "older format.*scripts/migrate.py --format", "GYE migrate --kb shop --format"),
+            ("sqldump", {}, WRONG, "older format.*0\\.5\\.0 first", "GYE migrate --kb shop --ids --apply"),
         ):
             with self.subTest(codec=codec, applied=applied):
-                found = judge_kb("shop", "shop", codec, applied, pack, "ANC", "UPDATE")
+                found = judge_kb("shop", "shop", codec, applied, pack, "GYE", "UPDATE")
                 self.assertEqual(found.state, state)
                 self.assertRegex(found.said, said)
                 self.assertTrue(found.do.startswith(do), found.do)
@@ -609,7 +609,7 @@ class DoctorTest(_Settings):
             self.assertEqual(run(gye, "doctor", "java")[0], 0)
             self.assertEqual([server.name for server in asked.call_args[0][0]], ["java"])
 
-    def test_anc_doctor_uses_the_package_environment_when_available(self) -> None:
+    def test_gye_doctor_uses_the_package_environment_when_available(self) -> None:
         fake = (["/fake/venv/python", "-I", str(ROOT / "scripts" / "doctor.py")], {"A": "1"})
         done: subprocess.CompletedProcess[str] = subprocess.CompletedProcess(fake[0], 0)
         with (
@@ -652,7 +652,7 @@ class DoctorTest(_Settings):
         found = list(doctor._content(kb, "proj", "proj", "gye"))
         self.assertEqual(found, [], found)
 
-    def test_doctor_kb_option_checks_only_named_kb_and_routes_via_anc(self) -> None:
+    def test_doctor_kb_option_checks_only_named_kb_and_routes_via_gye(self) -> None:
         shop = self.kb("a/kb", "shop")
         self.kb("b/kb", "other")
         fake = (["/fake/venv/python", "-I", str(ROOT / "scripts" / "doctor.py")], {"A": "1"})

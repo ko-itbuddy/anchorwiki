@@ -137,7 +137,7 @@ class TestGitLabInternalAndBitbucketDC(unittest.TestCase):
 
 
 class TestPushCheckStartCommand(unittest.TestCase):
-    def test_start_uses_anc_starter_outside_clone(self) -> None:
+    def test_start_uses_gye_starter_outside_clone(self) -> None:
         with mock.patch.object(push_check, "kind_of", return_value="clone"):
             cmd = push_check._start("push_check.py")
             self.assertTrue(cmd.startswith("uv run --project "), cmd)

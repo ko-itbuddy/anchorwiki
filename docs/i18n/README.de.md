@@ -26,11 +26,13 @@ KI-Agenten vergessen nach jedem Reset oder Compaction die Entscheidungen von ges
 
 Wähle einen Installationsbefehl für dein System oder deine Paketverwaltung.
 
+npm führt `gye` aus dem PATH aus, wenn es verfügbar ist. Andernfalls nutzt npm `uvx`; dafür muss uv installiert sein.
+
 ```sh
 uv tool install gungye-wiki
 pipx install gungye-wiki
 npm i -g gungye-wiki
-npx gungye-wiki
+npx gungye-wiki --version
 brew install ko-itbuddy/tap/gungye-wiki
 scoop bucket add gungye-wiki https://github.com/ko-itbuddy/scoop-bucket && scoop install gungye-wiki
 winget install ko-itbuddy.gungye-wiki

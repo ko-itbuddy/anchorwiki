@@ -1,4 +1,4 @@
-# One line of a day's file is one row. `anc log index` writes the rows and nobody else does, so a tool is the writer of all of them.
+# One line of a day's file is one row. `gye log index` writes the rows and nobody else does, so a tool is the writer of all of them.
 # `day` is the day of the line in every type, so that one condition finds all of them; an open decision has no other.
 
 [types.project]

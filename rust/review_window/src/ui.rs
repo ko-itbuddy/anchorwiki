@@ -20,7 +20,7 @@ pub fn open(items: Vec<ReviewItem>) -> eframe::Result<Option<Vec<Verdict>>> {
         ..Default::default()
     };
     eframe::run_native(
-        "AnchorWiki 검토",
+        "Gungye Wiki 검토",
         options,
         Box::new(move |context| {
             let missing_glyphs = install_font(&context.egui_ctx, &items);

@@ -1,4 +1,4 @@
-// Written for AnchorWiki: only the names the map asks about, so that calls to these
+// Written for Gungye Wiki: only the names the map asks about, so that calls to these
 // libraries resolve without installing them. Everything else of a library stays unknown.
 declare module 'axios' {
   export interface AxiosInstance {

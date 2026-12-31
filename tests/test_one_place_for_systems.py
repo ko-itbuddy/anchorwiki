@@ -104,7 +104,7 @@ class RulesForEverySystemTest(unittest.TestCase):
             with self.subTest(windows=windows):
                 self.assertEqual([folder for folder in entries(path, windows) if is_full(folder, windows)], full)
 
-    def test_programs_and_how_anc_is_started(self) -> None:
+    def test_programs_and_how_gye_is_started(self) -> None:
         for windows, root, git, python, line in (
             (True, PureWindowsPath(r"C:\gungye-wiki"), "git.exe", "Scripts/python.exe", r'& "C:\gungye-wiki\scripts\gye.cmd"'),
             (False, PurePosixPath("/opt/gungye-wiki"), "git", "bin/python", "sh /opt/gungye-wiki/scripts/gye"),

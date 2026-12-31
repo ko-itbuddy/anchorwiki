@@ -364,13 +364,13 @@ def _java_errors(session: ServerSession, file: str, edit: Edit | None) -> list[F
     client = session.client
     now = edit.text if edit is not None else session.space.files[file]
     session.marks += 1
-    mark = f"AnchorwikiNoType{session.marks}x"
+    mark = f"GungyeWikiNoType{session.marks}x"
 
     def heard() -> list[dict[str, Any]] | None:
         return next((items for uri, items in list((client.errors or {}).items())
                      if session.space.name_of(uri) == file and any(mark in one["message"] for one in items)), None)
 
-    session.change(file, f"{now}\nclass AnchorwikiMark{session.marks}x {{ {mark} a; }}\n")
+    session.change(file, f"{now}\nclass GungyeWikiMark{session.marks}x {{ {mark} a; }}\n")
     client.wait_until(lambda: heard() is not None, "no errors of a file")
     items = heard() or []
     session.change(file, now)

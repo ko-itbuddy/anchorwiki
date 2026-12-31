@@ -514,7 +514,7 @@ class TestCommands(unittest.TestCase):
             capture_output=True, check=False)
         self.assertEqual(done.returncode, 0)
 
-    def test_parsers_checks_cached_venv_and_uses_anc_hint_in_plugin_mode(self) -> None:
+    def test_parsers_checks_cached_venv_and_uses_gye_hint_in_plugin_mode(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             cache = Path(tmp) / "parsers-test"
             site = cache / "lib" / "python3.12" / "site-packages"

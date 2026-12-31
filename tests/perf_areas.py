@@ -38,7 +38,7 @@ PERF_AREAS = {
     ),
     "perf:cli": PerfArea(
         ("ask", "record"),
-        ("test_anc_speed", "test_start_loads_no_reader", "test_guards_in_time"),
+        ("test_gye_speed", "test_start_loads_no_reader", "test_guards_in_time"),
         "Command startup and guards",
     ),
 }

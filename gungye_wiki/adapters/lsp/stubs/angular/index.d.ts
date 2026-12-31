@@ -1,4 +1,4 @@
-// Written for AnchorWiki: the names of Angular that let its language server read a template
+// Written for Gungye Wiki: the names of Angular that let its language server read a template
 // without the package. Everything else of Angular stays unknown.
 export interface Type<T> extends Function { new (...args: any[]): T; }
 export declare const Component: any;

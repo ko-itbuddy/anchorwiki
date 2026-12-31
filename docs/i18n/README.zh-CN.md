@@ -26,11 +26,13 @@ AI 智能体每次重置或压缩对话都会忘记昨天的决定，把相似�
 
 按系统和包管理器选择一条安装命令。
 
+npm 优先运行 PATH 中已有的 `gye`。如果找不到 `gye`，npm 会使用 `uvx`，因此需要安装 uv。
+
 ```sh
 uv tool install gungye-wiki
 pipx install gungye-wiki
 npm i -g gungye-wiki
-npx gungye-wiki
+npx gungye-wiki --version
 brew install ko-itbuddy/tap/gungye-wiki
 scoop bucket add gungye-wiki https://github.com/ko-itbuddy/scoop-bucket && scoop install gungye-wiki
 winget install ko-itbuddy.gungye-wiki

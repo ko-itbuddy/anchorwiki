@@ -106,15 +106,15 @@ class InstallPs1ContractTest(unittest.TestCase):
             (root / installation.SHIPPED).write_bytes(b"\xef\xbb\xbfREADME.md\n")
             self.assertEqual(installation.not_shipped(root), ["extra.txt"])
 
-    def test_windows_shim_and_anc_cmd_set_utf8_and_allow_uv_managed_python(self) -> None:
+    def test_windows_shim_and_gye_cmd_set_utf8_and_allow_uv_managed_python(self) -> None:
         with mock.patch.object(gye.parser_packages, "kind_of", return_value="copy"):
             win_shim = gye._shim_text(True)
         self.assertIn('@set "PYTHONUTF8=1"', win_shim)
-        anc_cmd = (ROOT / "scripts" / "gye.cmd").read_text(encoding="utf-8")
-        self.assertIn('set "PYTHONUTF8=1"', anc_cmd)
-        self.assertNotIn("uv python find --system", anc_cmd)
-        self.assertIn("uv python find --no-project --no-config --no-python-downloads", anc_cmd)
-        self.assertIn("python install 3.13", anc_cmd)
+        gye_cmd = (ROOT / "scripts" / "gye.cmd").read_text(encoding="utf-8")
+        self.assertIn('set "PYTHONUTF8=1"', gye_cmd)
+        self.assertNotIn("uv python find --system", gye_cmd)
+        self.assertIn("uv python find --no-project --no-config --no-python-downloads", gye_cmd)
+        self.assertIn("python install 3.13", gye_cmd)
 
     def test_setup_windows_path_check_is_case_and_slash_insensitive(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

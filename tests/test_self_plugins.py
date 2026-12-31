@@ -261,7 +261,7 @@ class TestSelfUpdateBehavior(unittest.TestCase):
             self.assertIsNone(installation.installed_home({"GUNGYE_WIKI_HOME": "relative/path"}))
             self.assertIsNone(installation.installed_home({}, home_dir=base / "empty"))
 
-    def test_plugin_anc_start_shows_news_and_triggers_due_update(self) -> None:
+    def test_plugin_gye_start_shows_news_and_triggers_due_update(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp).resolve()
             program = base / "program"
@@ -374,7 +374,7 @@ class TestSelfUpdateBehavior(unittest.TestCase):
             with mock.patch.object(doctor, "installed_plugins", return_value=[("Antigravity", wired_dir, doctor.__version__)]):
                 self.assertEqual(list(doc.plugins()), [])
 
-    def test_install_scripts_mention_anc_self_plugins(self) -> None:
+    def test_install_scripts_mention_gye_self_plugins(self) -> None:
         self.assertIn("gye self plugins", (ROOT / "install.sh").read_text(encoding="utf-8"))
         self.assertIn("gye self plugins", (ROOT / "install.ps1").read_text(encoding="utf-8"))
         self.assertIn("self plugins --yes", (ROOT / "install.sh").read_text(encoding="utf-8"))

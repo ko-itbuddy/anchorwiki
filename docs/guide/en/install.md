@@ -6,11 +6,13 @@
 
 Choose an installation command for your platform or package manager.
 
+npm runs `gye` from PATH when available. Otherwise it runs `uvx`, which requires uv to be installed.
+
 ```sh
 uv tool install gungye-wiki
 pipx install gungye-wiki
 npm i -g gungye-wiki
-npx gungye-wiki
+npx gungye-wiki --version
 brew install ko-itbuddy/tap/gungye-wiki
 scoop bucket add gungye-wiki https://github.com/ko-itbuddy/scoop-bucket && scoop install gungye-wiki
 winget install ko-itbuddy.gungye-wiki
@@ -64,7 +66,7 @@ On macOS and Linux, one line installs Gungye Wiki, and `gye` then works in any f
 curl -fsSL https://raw.githubusercontent.com/ko-itbuddy/gungye-wiki/main/install.sh | sh
 ```
 
-You can read [install.sh](../../../install.sh) before you run it. To choose a version, end the line with `| sh -s -- X.Y.Z`. This works from version 0.8.0 on.
+You can read [install.sh](../../../install.sh) before you run it. To choose a version, end the line with `| sh -s -- X.Y.Z`. The current script installs version 0.10.0 and later. For earlier versions, use the script from the matching tag, such as [v0.9.5/install.sh](https://raw.githubusercontent.com/ko-itbuddy/gungye-wiki/v0.9.5/install.sh).
 To install only the CLI and skip automatic plugin setup, set `GUNGYE_WIKI_SKIP_PLUGINS=1`; you can sync plugins later with `gye self plugins --yes`.
 
 Then ask like this.

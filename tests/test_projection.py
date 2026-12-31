@@ -255,14 +255,14 @@ class TestProjection(unittest.TestCase):
             ".claude/agents/kb-part-reader.md": ["Read"], "claude-agents/kb-part-reader.md": ["Read"], ".agents/agents/kb-part-reader.md": ["read_file"],
             ".gemini/agents/kb-part-reader.md": ["-", "read_file"], "agents/kb-part-reader.md": ["-", "read_file"]})
         for path, text in rendered.items():
-            self.assertNotRegex(text, r"uv run|scripts/|\banc\b", path)
+            self.assertNotRegex(text, r"uv run|scripts/|\bgye\b", path)
         finder = {p: t.split("\n---\n")[0] for proj in make_projections() for p, t in proj.render(agent_src).items() if "kb-finder.md" in p}
         self.assertEqual(len(finder), 5)
         for path, head in finder.items():
             self.assertRegex(head, r"(?i)tools:.*(\n  - .*)*(grep)", path)
             self.assertNotRegex(head, r"(?i)bash|run_command|shell|write|edit", path)
 
-    def test_only_the_plugin_speaks_of_anc_instead_of_the_scripts(self) -> None:
+    def test_only_the_plugin_speaks_of_gye_instead_of_the_scripts(self) -> None:
         agent_src = LocalFS(ROOT).load_agent_src()
         clone = {p: t for proj in make_projections() if not isinstance(proj, PluginProjection) for p, t in proj.render(agent_src).items() if p.endswith("/SKILL.md")}
         self.assertGreater(len(clone), 30)

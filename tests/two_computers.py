@@ -17,7 +17,9 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402,F401 - settings of its own
+from gungye_wiki.adapters.cache._paths import default_cache_dir  # noqa: E402
 from gungye_wiki.adapters.vcs.git_facts import forget  # noqa: E402
+from gungye_wiki.adapters.vcs.trust import settings_dir  # noqa: E402
 from scripts import _wiring, add_source, answer, build, init, record, update  # noqa: E402
 from tests.hosted import outside_fact, remember  # noqa: E402
 from tests.test_fresh_read import git  # noqa: E402
@@ -44,6 +46,7 @@ class TwoComputers(unittest.TestCase):
         (rules / "loans.md").write_text(RULES, encoding="utf-8", newline="\n")
         git(rules, "add", "-A")
         git(rules, "commit", "-qm", "rules")
+        self.assert_separate_directories()
         self.does("one", init, "--pack", "policy-docs")
         self.does("one", add_source, "rules", "../../rules", "--kind", "doc")
         self.does("one", update)
@@ -53,11 +56,18 @@ class TwoComputers(unittest.TestCase):
         git(wiki, "add", "-A")
         git(wiki, "commit", "-qm", "wiki")
 
+    def assert_separate_directories(self) -> None:
+        with self.on("one"):
+            one_config, one_cache = settings_dir(), default_cache_dir()
+        with self.on("two"):
+            self.assertNotEqual(one_config, settings_dir())
+            self.assertNotEqual(one_cache, default_cache_dir())
+
     @contextmanager
     def on(self, computer: str) -> Iterator[Path]:
         """The settings, the cache and the wiki of this computer."""
         forget()
-        own = {f"KAG_{name}_DIR": str(self.home / computer / name.lower()) for name in ("CONFIG", "CACHE")}
+        own = {f"GUNGYE_WIKI_{name}_DIR": str(self.home / computer / name.lower()) for name in ("CONFIG", "CACHE")}
         with mock.patch.dict(os.environ, own):
             yield self.home / computer / "wiki" / "kb"
             _wiring.close_snapshots()

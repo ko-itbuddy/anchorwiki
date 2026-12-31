@@ -26,11 +26,13 @@ AI agents forget yesterday's decisions whenever a conversation resets or compact
 
 Choose an installation command for your platform or package manager.
 
+npm runs `gye` from PATH when available. Otherwise it runs `uvx`, which requires uv to be installed.
+
 ```sh
 uv tool install gungye-wiki
 pipx install gungye-wiki
 npm i -g gungye-wiki
-npx gungye-wiki
+npx gungye-wiki --version
 brew install ko-itbuddy/tap/gungye-wiki
 scoop bucket add gungye-wiki https://github.com/ko-itbuddy/scoop-bucket && scoop install gungye-wiki
 winget install ko-itbuddy.gungye-wiki

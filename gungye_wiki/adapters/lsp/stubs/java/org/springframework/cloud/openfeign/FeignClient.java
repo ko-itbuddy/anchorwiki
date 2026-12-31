@@ -1,6 +1,6 @@
 package org.springframework.cloud.openfeign;
 
-/** Written for AnchorWiki: only what the map asks about. */
+/** Written for Gungye Wiki: only what the map asks about. */
 public @interface FeignClient {
   String value() default "";
   String name() default "";

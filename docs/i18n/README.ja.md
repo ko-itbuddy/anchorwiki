@@ -26,11 +26,13 @@ AI エージェントは会話がリセット・要約されるたびに昨日�
 
 OS とパッケージ管理ツールに合ったコマンドを選んでください。
 
+npm は PATH 上の `gye` を優先して実行します。見つからない場合は `uvx` を使うため、uv のインストールが必要です。
+
 ```sh
 uv tool install gungye-wiki
 pipx install gungye-wiki
 npm i -g gungye-wiki
-npx gungye-wiki
+npx gungye-wiki --version
 brew install ko-itbuddy/tap/gungye-wiki
 scoop bucket add gungye-wiki https://github.com/ko-itbuddy/scoop-bucket && scoop install gungye-wiki
 winget install ko-itbuddy.gungye-wiki

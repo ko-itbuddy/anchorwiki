@@ -41,7 +41,7 @@ class _Command:
     openings: dict[tuple[Path, str], Opening] = field(default_factory=dict)  # by the file, and by what the rows in it have to be made
 
 
-_COMMAND: ContextVar[_Command | None] = ContextVar("kag_one_opening", default=None)
+_COMMAND: ContextVar[_Command | None] = ContextVar("gungye_wiki_one_opening", default=None)
 
 
 @contextmanager

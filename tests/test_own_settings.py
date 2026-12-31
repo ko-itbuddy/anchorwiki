@@ -43,7 +43,7 @@ class TestOwnSettings(unittest.TestCase):
                 home = top / "home"
                 home.mkdir(exist_ok=True)
                 (top / "tmp").mkdir(exist_ok=True)
-                env = {k: v for k, v in os.environ.items() if not k.startswith("KAG_")}
+                env = {k: v for k, v in os.environ.items() if not k.startswith("GUNGYE_WIKI_")}
                 env |= {"HOME": str(home), "USERPROFILE": str(home), "PYTHONPATH": str(ROOT), **dict.fromkeys(("TMPDIR", "TEMP", "TMP"), str(top / "tmp")), **given}
                 with self.subTest(given=bool(given)):
                     done = subprocess.run([sys.executable, "-m", "unittest", "discover", "-s", str(top), "-p", "test_writes.py"], cwd=ROOT, env=env, capture_output=True, text=True, encoding="utf-8")

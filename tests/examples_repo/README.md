@@ -1,8 +1,8 @@
-# AnchorWiki 예제
+# Gungye Wiki 예제
 
 [English](README.en.md)
 
-[AnchorWiki](https://github.com/ko-itbuddy/anchorwiki)를 바로 써 볼 수 있는 지어낸 예제입니다. 상점, 도서관, 서점은 모두 실제가 아닙니다.
+[Gungye Wiki](https://github.com/ko-itbuddy/gungye-wiki)를 바로 써 볼 수 있는 지어낸 예제입니다. 상점, 도서관, 서점은 모두 실제가 아닙니다.
 
 | 폴더 | 내용 | 위키 |
 |---|---|---|
@@ -12,7 +12,7 @@
 
 ## 해 보기
 
-1. AnchorWiki를 설치합니다. 방법은 [AnchorWiki README](https://github.com/ko-itbuddy/anchorwiki#readme)에 있습니다. 설치하면 `anc` 명령이 생깁니다. 예제 위키는 0.8.0부터 읽을 수 있으니 `anc --version`으로 버전을 확인합니다.
+1. Gungye Wiki를 설치합니다. 방법은 [Gungye Wiki README](https://github.com/ko-itbuddy/gungye-wiki#readme)에 있습니다. 설치하면 `gye` 명령이 생깁니다. 예제 위키는 0.8.0부터 읽을 수 있으니 `gye --version`으로 버전을 확인합니다.
 
 2. 이 저장소를 받아 그 안으로 들어갑니다. `--depth`는 붙이지 않습니다. 위키의 근거가 지난 커밋을 가리킵니다.
 
@@ -24,16 +24,16 @@
 3. 묻습니다.
 
    ```sh
-   anc answer --kb shop/kb "환불 가능 기간은 어디서 검사해?"
-   anc answer --kb town-library/kb "책은 며칠 동안 빌릴 수 있어?"
+   gye answer --kb shop/kb "환불 가능 기간은 어디서 검사해?"
+   gye answer --kb town-library/kb "책은 며칠 동안 빌릴 수 있어?"
    ```
 
 답의 「근거 명세표」에 파일과 줄(`refunds.py:12-14`), 그 파일을 읽은 커밋이 나옵니다. `[heuristic:미확인]`은 아직 사람이 확인하지 않은 사실입니다.
 
-`anc` 없이 AnchorWiki를 git으로 받았다면 그 폴더에서 `uv run scripts/answer.py --kb <이 저장소의 shop/kb 전체 경로> "질문"`으로 묻습니다.
+`gye` 없이 Gungye Wiki를 git으로 받았다면 그 폴더에서 `uv run scripts/answer.py --kb <이 저장소의 shop/kb 전체 경로> "질문"`으로 묻습니다.
 
 ## 라이선스
 
-AnchorWiki와 같은 [Elastic License 2.0](LICENSE)입니다. 공개된 코드를 볼 수 있는(source available) 라이선스이며 오픈 소스 라이선스는 아닙니다.
+Gungye Wiki와 같은 [Elastic License 2.0](LICENSE)입니다. 공개된 코드를 볼 수 있는(source available) 라이선스이며 오픈 소스 라이선스는 아닙니다.
 
-이 저장소는 AnchorWiki의 `examples/`에서 프로그램이 만듭니다. 여기서 고치지 말고 AnchorWiki에 이슈나 PR을 올려 주세요.
+이 저장소는 Gungye Wiki의 `examples/`에서 프로그램이 만듭니다. 여기서 고치지 말고 Gungye Wiki에 이슈나 PR을 올려 주세요.

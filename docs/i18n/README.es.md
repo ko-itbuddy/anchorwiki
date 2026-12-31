@@ -26,11 +26,13 @@ Los agentes de IA olvidan las decisiones de ayer cada vez que se reinicia o resu
 
 Elige el comando de instalación para tu sistema o gestor de paquetes.
 
+npm ejecuta `gye` si está en PATH. Si no, usa `uvx`, que requiere tener uv instalado.
+
 ```sh
 uv tool install gungye-wiki
 pipx install gungye-wiki
 npm i -g gungye-wiki
-npx gungye-wiki
+npx gungye-wiki --version
 brew install ko-itbuddy/tap/gungye-wiki
 scoop bucket add gungye-wiki https://github.com/ko-itbuddy/scoop-bucket && scoop install gungye-wiki
 winget install ko-itbuddy.gungye-wiki

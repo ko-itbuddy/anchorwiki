@@ -6,11 +6,13 @@
 
 아래 설치 명령 중 하나를 OS와 패키지 관리자에 맞춰 실행하세요.
 
+npm은 PATH에 있는 `gye`를 먼저 실행합니다. `gye`가 없으면 uv를 설치해야 하며, npm은 `uvx`로 실행합니다.
+
 ```sh
 uv tool install gungye-wiki
 pipx install gungye-wiki
 npm i -g gungye-wiki
-npx gungye-wiki
+npx gungye-wiki --version
 brew install ko-itbuddy/tap/gungye-wiki
 scoop bucket add gungye-wiki https://github.com/ko-itbuddy/scoop-bucket && scoop install gungye-wiki
 winget install ko-itbuddy.gungye-wiki
@@ -64,7 +66,7 @@ Mac과 Linux에서 명령 한 줄로 설치하고, 어느 폴더에서나 `gye`�
 curl -fsSL https://raw.githubusercontent.com/ko-itbuddy/gungye-wiki/main/install.sh | sh
 ```
 
-실행하기 전에 [install.sh](../../install.sh)를 읽어 볼 수 있습니다. 버전을 고르려면 끝을 `| sh -s -- X.Y.Z`로 바꿉니다. 이 방법은 0.8.0부터 됩니다.
+실행하기 전에 [install.sh](../../install.sh)를 읽어 볼 수 있습니다. 버전을 고르려면 끝을 `| sh -s -- X.Y.Z`로 바꿉니다. 현재 스크립트는 0.10.0부터 설치합니다. 이전 버전은 해당 태그의 설치 스크립트를 사용하세요. 예를 들어 0.9.5는 [v0.9.5/install.sh](https://raw.githubusercontent.com/ko-itbuddy/gungye-wiki/v0.9.5/install.sh)로 설치합니다.
 CLI만 설치하고 플러그인 자동 설치·동기화를 건너뛰려면 `GUNGYE_WIKI_SKIP_PLUGINS=1`을 설정하세요. 나중에 `gye self plugins --yes`로 동기화할 수 있습니다.
 
 설치가 끝나면 이렇게 묻습니다.

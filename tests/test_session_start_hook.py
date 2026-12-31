@@ -97,7 +97,7 @@ class TestSessionStartHook(unittest.TestCase):
                 self.assertEqual(out["hookSpecificOutput"]["hookEventName"], "SessionStart")
                 self.assertEqual(out["hookSpecificOutput"]["additionalContext"], parts[0])
 
-    def test_the_wikis_are_told_once_and_only_in_a_session_that_anc_opened(self) -> None:
+    def test_the_wikis_are_told_once_and_only_in_a_session_that_gye_opened(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             place, env = Path(tmp), {"GUNGYE_WIKI_WIKIS": "Gungye Wiki wikis:\n- backend"}
             for source, given, told in (

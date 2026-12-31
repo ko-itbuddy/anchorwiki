@@ -37,9 +37,9 @@ class TestVerify(unittest.TestCase):
         ):
             files, selected = verify._selection(ROOT, None, True, False, False, "base", "head", {}, ["perf:cli"])
         self.assertEqual(set(files), selected | {"test_verify.py"})
-        self.assertIn("test_anc_speed.py", selected)
+        self.assertIn("test_gye_speed.py", selected)
         self.assertEqual(verify.job_env({}, "test_verify.py", selected), {})
-        self.assertEqual(verify.job_env({}, "test_anc_speed.py", selected), {"GUNGYE_WIKI_LOAD_TESTS": "1"})
+        self.assertEqual(verify.job_env({}, "test_gye_speed.py", selected), {"GUNGYE_WIKI_LOAD_TESTS": "1"})
 
     def test_every_command_of_the_ci_checks_is_taken(self) -> None:
         action = (ROOT / ".github/actions/verify/action.yml").read_text(encoding="utf-8")

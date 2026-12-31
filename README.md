@@ -26,11 +26,13 @@ AI 에이전트는 대화가 초기화되거나 요약될 때마다 어제 정�
 
 아래 설치 명령 중 하나를 OS와 패키지 관리자에 맞춰 실행하세요.
 
+npm은 PATH에 있는 `gye`를 먼저 실행합니다. `gye`가 없으면 uv를 설치해야 하며, npm은 `uvx`로 실행합니다.
+
 ```sh
 uv tool install gungye-wiki
 pipx install gungye-wiki
 npm i -g gungye-wiki
-npx gungye-wiki
+npx gungye-wiki --version
 brew install ko-itbuddy/tap/gungye-wiki
 scoop bucket add gungye-wiki https://github.com/ko-itbuddy/scoop-bucket && scoop install gungye-wiki
 winget install ko-itbuddy.gungye-wiki

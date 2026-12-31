@@ -1,6 +1,6 @@
 package org.springframework.stereotype;
 
-/** Written for AnchorWiki: only what the map asks about. */
+/** Written for Gungye Wiki: only what the map asks about. */
 public @interface Controller {
   String value() default "";
 }

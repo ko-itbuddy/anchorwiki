@@ -79,8 +79,8 @@ _CANARY = {
          "gungye-wiki-canary/a.html": "<b (click)=\"target()\"></b>\n"},
         "gungye-wiki-canary/a.html", ((0, 12, "gungye-wiki-canary/a.ts"),)),
     "php": (
-        {"gungye-wiki-canary/A.php": "<?php\nnamespace AnchorwikiCanary;\nclass A { static function target() {} }\n",
-         "gungye-wiki-canary/B.php": "<?php\nuse AnchorwikiCanary\\A;\nA::target();\n"},
+        {"gungye-wiki-canary/A.php": "<?php\nnamespace GungyeWikiCanary;\nclass A { static function target() {} }\n",
+         "gungye-wiki-canary/B.php": "<?php\nuse GungyeWikiCanary\\A;\nA::target();\n"},
         "gungye-wiki-canary/B.php", ((2, 3, "gungye-wiki-canary/A.php"),)),
     "python": (
         {"gungye-wiki-canary/gungye_wiki_canary_a.py": "def target():\n    pass\n",
@@ -88,8 +88,8 @@ _CANARY = {
          "gungye-wiki-canary/c.py": "from gungye_wiki_canary_a import target\ntarget()\n"},
         "gungye-wiki-canary/b.py", ((1, 0, "gungye-wiki-canary/gungye_wiki_canary_a.py"),)),
     "csharp": (
-        {"gungye-wiki-canary/A.cs": "namespace AnchorwikiCanary { class A { public static int Target() { return 1; } } }\n",
-         "gungye-wiki-canary/B.cs": "namespace AnchorwikiCanary { class B { int used = A.Target(); } }\n"},
+        {"gungye-wiki-canary/A.cs": "namespace GungyeWikiCanary { class A { public static int Target() { return 1; } } }\n",
+         "gungye-wiki-canary/B.cs": "namespace GungyeWikiCanary { class B { int used = A.Target(); } }\n"},
         "gungye-wiki-canary/B.cs", ((0, 51, "gungye-wiki-canary/A.cs"),)),
     "luau": (
         {f"gungye-wiki-canary/{name}": text for name, text in _LUAU_CANARY.files.items()},

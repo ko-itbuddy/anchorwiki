@@ -6,7 +6,7 @@
 
 - 명령은 저장소 폴더에서 실행하고, `<...>`는 자기 값으로 바꿉니다. `test_<이름>.py`는 지금 쓰거나 고친 테스트 파일입니다.
 - 순서와 명령을 처음부터 보려면 [처음 기여하기](contributing/first-contribution.md)를, 고칠 폴더를 찾으려면 [어느 파일을 고치나](contributing/areas.md)를 봅니다.
-- 도우미 스크립트를 쓰기 전에는 [직접 쓰는 스크립트의 규칙](https://github.com/ko-itbuddy/anchorwiki/blob/main/docs/maintainers/scripts.md)(영어)을 읽습니다.
+- 도우미 스크립트를 쓰기 전에는 [직접 쓰는 스크립트의 규칙](maintainers/scripts.md)(영어)을 읽습니다.
 
 ## 테스트를 쓸 때
 
@@ -312,7 +312,7 @@ git -C <공개 프로젝트 폴더> grep -cE "<원본의 표시>"
 
 - 할 일: 새 프로그램으로 만든 위키의 복사본에 옛 버전의 명령을 하나씩 실행합니다. 읽는 명령과 쓰는 명령을 모두 해 봅니다.
 - 이유: `check.py`와 `query.py`는 모르는 형식을 보고 멈추는데, 쓰는 명령 하나는 그대로 진행해 위키를 망가뜨릴 수 있습니다.
-- 확인: "옛 버전은 멈춥니다"라는 말은 실제로 해 본 명령에 대해서만 PR에 적습니다. 먼저 [내 설정을 건드리지 않게](https://github.com/ko-itbuddy/anchorwiki/blob/main/docs/maintainers/scripts.md#try-things-without-your-own-settings) 변수 두 개를 정합니다. 끝나면 원래 폴더로 돌아와 `git worktree remove ../gungye-wiki-old`로 폴더를 지웁니다.
+- 확인: "옛 버전은 멈춥니다"라는 말은 실제로 해 본 명령에 대해서만 PR에 적습니다. 먼저 [내 설정을 건드리지 않게](maintainers/scripts.md#try-things-without-your-own-settings) 변수 두 개를 정합니다. 끝나면 원래 폴더로 돌아와 `git worktree remove ../gungye-wiki-old`로 폴더를 지웁니다.
 
 ```bash
 git worktree add ../gungye-wiki-old v<옛 버전>
@@ -350,7 +350,7 @@ uv run python -m unittest discover -s tests -p test_ready_for_pr.py
 
 - 할 일: 테스트의 예외 목록에 더해진 줄을 먼저 찾습니다. 줄마다 적힌 이유가 사실인지 실행해서 확인합니다. 고칠 점을 적을 때는 어디가 왜 문제인지, 어떻게 고치고 어떻게 확인하는지까지 씁니다.
 - 이유: 새 옵션이 "출력이 없어서" 예외에 들어갔는데 실제로는 줄을 출력한다면, 모든 검사가 초록이어도 아무도 그 출력을 보지 않은 것입니다.
-- 확인: `LEFT_OUT` 같은 목록에 `+`로 더해진 줄을 봅니다. PR의 브랜치를 받기 전에 [먼저 읽을 파일](https://github.com/ko-itbuddy/anchorwiki/blob/main/docs/releasing.md#합치기-전에-읽고-다른-버전에도-합치기)도 확인합니다.
+- 확인: `LEFT_OUT` 같은 목록에 `+`로 더해진 줄을 봅니다. PR의 브랜치를 받기 전에 [먼저 읽을 파일](releasing.md#합치기-전에-읽고-다른-버전에도-합치기)도 확인합니다.
 
 ```bash
 git diff upstream/release/<버전>...HEAD -- tests
