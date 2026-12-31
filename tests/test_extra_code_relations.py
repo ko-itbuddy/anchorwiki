@@ -253,6 +253,57 @@ class Web {
         self.assert_reader_waits(PythonClientReader(), "web.py", code, [True, False])
         self.assert_reader_waits(PythonClientReader(), "web.py", code + "; other.get()", [True, False])
 
+    def test_python_waits_resolve_create_task_at_the_call_site(self):
+        call = 'client.get("http://orders.example/a")'
+        client = "    client = httpx.AsyncClient()\n"
+        direct = "from asyncio import create_task\n"
+        cases = (
+            ("module", "import asyncio\n", "async def run():\n",
+             f"    asyncio.create_task({call})", False),
+            ("module alias", "import asyncio as aio\n", "async def run():\n",
+             f"    aio.create_task({call})", False),
+            ("tasks module", "from asyncio import tasks\n", "async def run():\n",
+             f"    tasks.create_task({call})", False),
+            ("direct", direct, "async def run():\n", f"    create_task({call})", False),
+            ("direct alias", "from asyncio import create_task as bg\n", "async def run():\n",
+             f"    bg({call})", False),
+            ("local import", "", "async def run():\n",
+             f"    from asyncio import create_task\n    create_task({call})", False),
+            ("local function", direct, "async def run():\n",
+             "    async def create_task(coro):\n"
+             "        return await coro\n"
+             f"    await create_task({call})", UNKNOWN),
+            ("function parameter", direct, "def run(create_task):\n",
+             f"    create_task({call})", UNKNOWN),
+            ("assignment", direct, "def run():\n",
+             f"    create_task = helper\n    create_task({call})", UNKNOWN),
+            ("with target", direct, "def run():\n",
+             f"    with helper() as create_task:\n        create_task({call})", UNKNOWN),
+            ("except target", direct, "def run():\n",
+             f"    try:\n        work()\n    except Exception as create_task:\n        create_task({call})",
+             UNKNOWN),
+            ("for target", direct, "def run():\n",
+             f"    for create_task in helpers:\n        create_task({call})", UNKNOWN),
+            ("module parameter", "import asyncio\n", "def run(asyncio):\n",
+             f"    asyncio.create_task({call})", UNKNOWN),
+        )
+        for name, imports, signature, body, expected in cases:
+            with self.subTest(binding=name):
+                code = "import httpx\n" + imports + signature + client + body
+                self.assert_reader_waits(PythonClientReader(), "web.py", code, [expected])
+
+    def test_python_waits_resolve_requests_at_the_call_site(self):
+        url = '"http://orders.example/a"'
+        cases = (
+            ("module", f"import requests\nrequests.get({url})", True),
+            ("direct", f"from requests import get\nget({url})", True),
+            ("parameter", "import requests, httpx\n"
+             f"def run(requests: httpx.AsyncClient):\n    requests.get({url})", UNKNOWN),
+        )
+        for name, source, expected in cases:
+            with self.subTest(binding=name):
+                self.assert_reader_waits(PythonClientReader(), "web.py", source, [expected])
+
     def test_python_waits_merge_chained_calls_and_recognize_imported_create_task(self):
         code = """from asyncio import create_task
 from asyncio import create_task as spawn

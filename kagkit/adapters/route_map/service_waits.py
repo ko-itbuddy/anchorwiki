@@ -9,6 +9,7 @@ from dataclasses import dataclass, replace
 
 from kagkit.adapters.route_map.java_code import REST_TEMPLATE
 from kagkit.adapters.route_map.middleware_chain import UNKNOWN
+from kagkit.adapters.route_map.python_clients import _Import, _Module
 from kagkit.adapters.route_map.syntax import Node, field, parse_loosely, text, walk
 from kagkit.adapters.route_map.ts_calls import _site_property
 from kagkit.domain.route_map import Call
@@ -17,6 +18,9 @@ _GRAMMARS = {
     "ts": "typescript", "mts": "typescript", "cts": "typescript", "js": "typescript",
     "tsx": "tsx", "jsx": "tsx", "mjs": "tsx", "cjs": "tsx", "java": "java",
 }
+_HTTP_METHODS = frozenset({
+    "request", "stream", "get", "post", "put", "patch", "delete", "head", "options", "send",
+})
 
 
 @dataclass(frozen=True)
@@ -35,41 +39,40 @@ def _method(node: ast.expr) -> str:
     return node.id if isinstance(node, ast.Name) else ""
 
 
+def _dotted(module: _Module, node: ast.AST) -> str:
+    if isinstance(node, ast.Name):
+        found = module.look(node.id, node)
+        if len(found) == 1 and isinstance(found[0], _Import):
+            one = found[0]
+            return f"{one.module}.{one.name}" if one.name else one.module
+        return ""
+    if isinstance(node, ast.Attribute) and (front := _dotted(module, node.value)):
+        return f"{front}.{node.attr}"
+    return ""
+
+
 def _python(data: str) -> dict[int, list[tuple[int, int, bool | str]]]:
     try:
         tree = ast.parse(data)
     except (ValueError, SyntaxError, RecursionError):
         return {}
-    imports = {alias.asname or alias.name for item in tree.body if isinstance(item, ast.Import)
-               for alias in item.names if alias.name == "requests"}
-    asyncio = {alias.asname or alias.name for item in tree.body if isinstance(item, ast.Import)
-               for alias in item.names if alias.name == "asyncio"}
-    tasks = {alias.asname or alias.name for item in tree.body
-             if isinstance(item, ast.ImportFrom) and item.level == 0 and item.module == "asyncio"
-             for alias in item.names if alias.name == "create_task"}
+    module = _Module(tree)
     nodes = list(ast.walk(tree))
     awaited = {node.value for node in nodes if isinstance(node, ast.Await)}
     detached = {arg for node in nodes if isinstance(node, ast.Call)
-                and _create_task(node.func, asyncio, tasks) for arg in node.args}
+                and _dotted(module, node.func) in {"asyncio.create_task", "asyncio.tasks.create_task"}
+                for arg in node.args}
     result: dict[int, list[tuple[int, int, bool | str]]] = defaultdict(list)
     for node in nodes:
         if not isinstance(node, ast.Call):
             continue
-        fn = node.func
-        sync = isinstance(fn, ast.Attribute) and isinstance(fn.value, ast.Name) and fn.value.id in imports
-        if node in awaited or node in detached or _method(fn) in {
-            "request", "stream", "get", "post", "put", "patch", "delete", "head", "options", "send",
-        }:
+        target = _dotted(module, node.func)
+        mod_name, _, method_name = target.rpartition(".")
+        sync = mod_name == "requests" and method_name in _HTTP_METHODS
+        if node in awaited or node in detached or sync or _method(node.func) in _HTTP_METHODS:
             value = True if node in awaited or sync else False if node in detached else UNKNOWN
             result[node.lineno].append((node.col_offset, node.end_lineno or node.lineno, value))
     return {line: sorted(spans, key=lambda item: (item[0], item[1])) for line, spans in result.items()}
-
-
-def _create_task(fn: ast.expr, modules: set[str], tasks: set[str]) -> bool:
-    if isinstance(fn, ast.Name):
-        return fn.id in tasks
-    return (isinstance(fn, ast.Attribute) and fn.attr == "create_task"
-            and isinstance(fn.value, ast.Name) and fn.value.id in modules)
 
 
 def _python_calls(calls: Sequence[Call], data: str) -> dict[int, Call]:
