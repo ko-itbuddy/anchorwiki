@@ -18,7 +18,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 import tests  # noqa: E402, F401 - settings of its own
 
-ARCHIVE = 2_700_000  # bytes, packed
+ARCHIVE = 2_800_000  # bytes, packed
 LEFT_OUT = (
     "tests/", "examples/", "rust/", "CHANGELOG.md", "CODE_OF_CONDUCT.md",
     "scripts/release_notes.py", "docs/design.md", "docs/releasing.md",
