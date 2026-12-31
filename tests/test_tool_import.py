@@ -2,12 +2,19 @@
 
 import io
 import json
+import sys
 import tempfile
 import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+import tests  # noqa: E402, F401
 
 from kagkit.adapters.connectors.tool_import import import_tool
 from kagkit.domain.redaction import Refusal, RefusedContent

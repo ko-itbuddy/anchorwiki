@@ -17,6 +17,10 @@ from kagkit.domain.filters import Condition, FilterError, declared, parse_condit
 
 CODE = TomlPackLoader().load(str(ROOT / "packs" / "code-repo"))
 RULES = TomlPackLoader().load(str(ROOT / "packs" / "policy-docs"))
+POLICY_FIELDS = (
+    "effective_from, endpoint_env, environment, kind, measured_on, method, number, occurred_on, "
+    "owner_team, precision, proposed_on, reason, runbook, severity, status, unit, value"
+)
 
 
 class ParseConditionTest(unittest.TestCase):
@@ -39,10 +43,13 @@ class ParseConditionTest(unittest.TestCase):
                 self.assertEqual(replace(parse_condition(text, CODE), types=()), wanted)
 
     def test_a_wrong_field_or_type_names_what_there_is(self) -> None:
-        self.assertIn("unknown field 'since'; there are: effective_from, number, owner_team", self.refused("since > 1", RULES))
+        self.assertEqual(f"unknown field 'since'; there are: {POLICY_FIELDS}", self.refused("since > 1", RULES))
         said = self.refused("effective_from > 2026-01-01", RULES, ("article",))
         self.assertTrue(said.endswith("there are: number"), said)
-        self.assertIn("unknown type 'rule'; there are: article", self.refused("number = 1", RULES, ("rule",)))
+        self.assertEqual(
+            "unknown type 'rule'; there are: article, idea, incident, infra_resource, measurement, obligation, penalty, regulation",
+            self.refused("number = 1", RULES, ("rule",)),
+        )
         self.assertNotIn("ext.item", self.refused("number = 1", RULES, ("ext.item",)).partition(";")[2])  # in no search
 
     def test_a_wrong_value_says_what_the_field_is(self) -> None:

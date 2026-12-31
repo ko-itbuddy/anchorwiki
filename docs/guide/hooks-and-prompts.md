@@ -105,4 +105,6 @@ src/pay/webhook.py 를 고치기 전에 관련 교훈이 있는지 원문 그대
 impact-report 스킬로 환불 정책 변경의 영향 지도와 전후 화면 보고서를 만들어 줘. mark_diagram.py와 mark_screen.py로 HTML을 만들고, 각 변경의 근거와 아직 확인하지 못한 연결을 표시해 줘.
 ```
 
-> **팁:** `anc words --ask`와 선택형 Jev 분류기 설정은 [자세한 설정과 규격](../reference.md#선택형-키워드-분류기-jev)을 보세요. CLI로 직접 `--category`·`--quick`·`--max-bytes`를 쓰는 법은 [물어보기](ask.md)에 있습니다.
+> **팁:** `anc words --ask`와 선택형 Jev 분류기 설정은 [자세한 설정과 규격][reference-선택형-키워드-분류기-jev]을 보세요. CLI로 직접 `--category`·`--quick`·`--max-bytes`를 쓰는 법은 [물어보기](ask.md)에 있습니다.
+
+[reference-선택형-키워드-분류기-jev]: https://github.com/ko-itbuddy/anchorwiki/blob/main/docs/reference.md#선택형-키워드-분류기-jev

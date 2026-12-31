@@ -44,6 +44,6 @@ def definition_files(files: Iterable[str]) -> DefinitionFiles:
     language = SqlFiles().language
     by_language: dict[str, list[str]] = {"sql": [], "migration": []}
     for path in files:
-        if not path.startswith(rows_of_wikis) and (kind := language(path)) is not None:
+        if not path.startswith(rows_of_wikis) and (kind := language(path)) in by_language:
             by_language[kind].append(path)
     return DefinitionFiles(_found(by_language["sql"]), _found(by_language["migration"]))

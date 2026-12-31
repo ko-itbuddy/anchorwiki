@@ -102,7 +102,7 @@ anc link add rule.refund_api team-docs rule.refund_policy --rel refers_to
 - **拒绝猜测 & SHA-256 变更隔离（`4b`):** 绝不因名字相似乱连，未连通处保留为 `gap`；原文变更时零 AI 调用进行静态漂移检测并把新旧内容并排展示。
 - **跨 Wiki 链接（`anc link`):** 不复制对方原文，只通过稳定 `kb.id` 记录 `refers_to`/`same_as`，由 `C20_links` 监控 `same`/`changed`/`gone`/`unchecked`。兼容 GitHub、GitLab 及私有 Git，同名冲突用 `--as` 区分。
 - **外部连接器与隐私边界：** 支持 Figma、Confluence、Jira。程序本体不外发代码；仅在通过 AI 代理提问时，所读内容按该 AI 产品条款发送。
-- **可选关键词分类与自动化（Jev / `anc words --auto`，默认关闭）：** 索引、查询、影响追踪、变更检测与检查全部无需 API 密钥本地完成。`use = "jev"`（`anc words --ask`）及只读 AI CLI 自动化（`auto_cli = "codex" | "agy"`，`anc words --auto`）默认仅允许**公开（`public`）Wiki**；个人私有 Wiki 需在受保护的 `keyword-chooser.toml` 中显式设置 `allow_private = true` 或 `allow_kbs`，`deny_kbs` 始终最优先拦截（详见 [Jev 分类器（韩文）](../reference.md#선택형-키워드-분류기-jev)）。 启用 Jev 时，调用模型前须先运行 `anc words --jev`。在企业 TLS 检查环境中，设置 `ca_file` 后用 `anc doctor` 验证连接。
+- **可选关键词分类与自动化（Jev / `anc words --auto`，默认关闭）：** 索引、查询、影响追踪、变更检测与检查全部无需 API 密钥本地完成。`use = "jev"`（`anc words --ask`）及只读 AI CLI 自动化（`auto_cli = "codex" | "agy"`，`anc words --auto`）默认仅允许**公开（`public`）Wiki**；个人私有 Wiki 需在受保护的 `keyword-chooser.toml` 中显式设置 `allow_private = true` 或 `allow_kbs`，`deny_kbs` 始终最优先拦截（详见 [Jev 分类器（韩文）][reference-선택형-키워드-분류기-jev]）。 启用 Jev 时，调用模型前须先运行 `anc words --jev`。在企业 TLS 检查环境中，设置 `ca_file` 后用 `anc doctor` 验证连接。
 - **分类与排除筛选、实时状态、干净卸载：** `anc query` / `anc answer` 支持 `--category`/`--only`、`--exclude-category`、`--exclude-source`；插件钩子显示 `SessionStart` 横幅及 `anc`/`kb-*` 运行状态与耗时；`anc self uninstall --dry-run` 绝不删除 Wiki、工作日志或 GitHub 数据。
 
 ## 核心 2 · 防止整夜走错路的自我进化闭环（`anc log`）
@@ -159,7 +159,7 @@ anc log share <id> --to @team-lessons
 <details>
 <summary><b>常见问题（退出码 4 · 企业证书 · Windows UTF-8）</b></summary>
 
-- **退出码 `4`：** 无法确认远程仓库最新状态，已安全中止（见 [首次打开文件夹](../reference.md#처음-여는-폴더와-받은-kb)）。
+- **退出码 `4`：** 无法确认远程仓库最新状态，已安全中止（见 [首次打开文件夹][reference-처음-여는-폴더와-받은-kb]）。
 - **`UnknownIssuer`：** 企业代理环境请加 `UV_SYSTEM_CERTS=1`，解析器加 `--system-certificates`，语言服务器设 `SSL_CERT_FILE` / `NODE_EXTRA_CA_CERTS`。
 - **Windows PowerShell 乱码：** 先运行 `[Console]::OutputEncoding = [Text.Encoding]::UTF8`。
 - **存储方式：** Git 保存分片 `dumps/*.sql`（`sqldump-6`，零 JSON 列）文本，每台机器本地重建 SQLite `kb.db`。所有读写均经六边形 `StorePort`，无需修改领域与应用层即可接入外部 RDBMS 适配器；源码全文不入 Git。
@@ -169,3 +169,6 @@ anc log share <id> --to @team-lessons
 ## 免责声明与许可证
 
 按原样提供（[SECURITY.md](../../SECURITY.md)）。采用 **[Elastic License 2.0](../../LICENSE)**（支持免费用于工作与公司内部、修改及再分发；对外托管云服务及 Anthropic, PBC 及其关联公司须购买商业许可 · [THIRD_PARTY_LICENSES.md](../../THIRD_PARTY_LICENSES.md)）。
+
+[reference-선택형-키워드-분류기-jev]: https://github.com/ko-itbuddy/anchorwiki/blob/main/docs/reference.md#선택형-키워드-분류기-jev
+[reference-처음-여는-폴더와-받은-kb]: https://github.com/ko-itbuddy/anchorwiki/blob/main/docs/reference.md#처음-여는-폴더와-받은-kb

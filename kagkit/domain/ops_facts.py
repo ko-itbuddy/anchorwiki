@@ -10,6 +10,10 @@ from kagkit.domain.writer_rules import attrs_of
 
 _IDEA_STATES = {"new", "trying", "adopted", "dropped"}
 _PASSWORD_KEYS = frozenset({"password", "pwd", "passwd"})
+_CONNECTION_KEYS = frozenset({
+    "host", "hostaddr", "port", "server", "address", "addr", "database", "dbname",
+    "user", "username", "uid", "user_id", "dsn", "driver", "service", "sslmode",
+})
 _URL_END = frozenset("#\\\"'<>")
 _WRAPPER_END = {"[": "]", "(": ")", "{": "}"}
 
@@ -25,10 +29,11 @@ def idea_problem(attrs: Mapping[str, Any]) -> str:
     return "" if isinstance(status, str) and status in _IDEA_STATES else "idea.status에는 new, trying, adopted, dropped 중 하나가 필요합니다."
 
 
-def find_connection_secret(text: str) -> str | None:
+def find_connection_secret(text: str, *, allow_password_only: bool = True) -> str | None:
     """Return the kind of credential found, without returning any part of its value."""
     pos = 0
     dsn_mode = ""
+    dsn_field = password_field = False
     wrappers: list[str] = []
     # A quoted text field can end a connection string before the end of the input.
     quote = ""
@@ -38,6 +43,7 @@ def find_connection_secret(text: str) -> str | None:
             if found:
                 return found
             dsn_mode = ""
+            dsn_field = password_field = False
             continue
         if text[pos].isspace():
             pos = _after_space(text, pos)
@@ -56,17 +62,22 @@ def find_connection_secret(text: str) -> str | None:
                 wrappers.pop()
             if text[pos] != ";" or dsn_mode != "odbc":
                 dsn_mode = ""
+                dsn_field = password_field = False
             pos += 1
             continue
         equals = _after_space(text, key_end)
         if equals == len(text) or text[equals] != "=":
             pos = equals
             dsn_mode = ""
+            dsn_field = password_field = False
             continue
         value = _after_space(text, equals + 1)
-        if text[pos:key_end].lower() in _PASSWORD_KEYS:
-            if _has_password(text, value, dsn_mode=dsn_mode, quote=quote):
-                return "password field"
+        key = text[pos:key_end].lower()
+        dsn_field = dsn_field or key in _CONNECTION_KEYS
+        if key in _PASSWORD_KEYS and _has_password(text, value, dsn_mode=dsn_mode, quote=quote):
+            password_field = True
+        if password_field and (dsn_field or allow_password_only):
+            return "password field"
         pos, found = _scan_value(text, value, quote, wrappers[-1] if wrappers else "")
         if found:
             return found
@@ -77,6 +88,7 @@ def find_connection_secret(text: str) -> str | None:
             dsn_mode = "libpq"
         else:
             dsn_mode = ""
+            dsn_field = password_field = False
     return None
 
 

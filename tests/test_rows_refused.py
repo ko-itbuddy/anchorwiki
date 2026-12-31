@@ -12,6 +12,7 @@ import unittest
 from contextlib import closing
 from dataclasses import replace
 from pathlib import Path
+from typing import Any, cast
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -43,7 +44,7 @@ PACK = replace(
     rels={**PACK.rels, "paired": RelSpec("paired", "x", ("function", "bare"), ("function", "bare"), pairs={("function", "bare"): "", ("bare", "function"): ""})})
 A, B = "fn.app/a.py::one", "fn.app/b.py::two"
 DRAWN = {"origin": "extract", "confidence": "heuristic"}
-GOOD = {
+GOOD: dict[str, list[dict[str, Any]]] = {
     "source": [{"name": "app", "kind": "code", "location": ".", "main_branch": "main", "settings_json": "{}"}],
     "node": [{"id": i, "type": "function", "label": i, "summary": "", "attrs_json": '{"path": "a.py", "symbol": "one"}', **DRAWN} for i in (A, B)],
     "edge": [{"src": A, "rel": "calls", "dst": B, **DRAWN}],
@@ -71,7 +72,7 @@ NAMED = {
 }
 KIND, FORM = "a value has the wrong kind", "is not valid JSON of the kind that belongs there."
 NO_OBJECT = ("[]", "[1]", "null", "5", '"x"')
-OF_ONE_ROW = [  # Pydantic and SQLite refuse it in the same words
+OF_ONE_ROW: list[tuple[str, dict[str, Any], str]] = [  # Pydantic and SQLite refuse it in the same words
     ("source", {"kind": "nokind"}, f"Source app: 'nokind' is no kind of source of this knowledge base. Allowed: {KINDS}."),
     ("node", {"attrs_json": '{"path": "a.py", "symbol": "one", "colour": "red"}'}, f"Row {A}: unknown field 'colour' for node type 'function'."),
     ("node", {"attrs_json": '{"path": "a.py"}'}, f"Row {A}: missing required field 'symbol' for node type 'function'."),
@@ -98,7 +99,7 @@ OF_ONE_ROW = [  # Pydantic and SQLite refuse it in the same words
     *((table, {column: text}, f"{said}: {column} {FORM}") for table, said in (("evidence", f"Evidence 1 of node:{A}"), ("chunk", "Passage app#1"))
       for column in ("locator_json", "anchor_json") for text in NO_OBJECT),
     ("node", {"type": "nosuch"}, f"Row {A}: 'nosuch' is no type of this knowledge base. Allowed: {TYPES}."),
-    *(("node", {"type": "thing", "attrs_json": json.dumps({"a.b": "x"} | wrong)}, f"Row {A}: {said}.") for wrong, said in (
+    *(("node", {"type": "thing", "attrs_json": json.dumps({"a.b": "x"} | cast(dict[str, Any], wrong))}, f"Row {A}: {said}.") for wrong, said in (
         ({"a.b": 1}, "field 'a.b' on 'thing': expected text, got int"), ({"a.b": None}, "field 'a.b' on 'thing': cannot be null"),
         ({"a": {"b": "x"}}, "unknown field 'a' for node type 'thing'"),
         ({'q"q': True}, "field 'q\"q' on 'thing': expected int, got bool"), ({'q"q': 1.0}, "field 'q\"q' on 'thing': expected int, got float"),
@@ -110,7 +111,7 @@ OF_ONE_ROW = [  # Pydantic and SQLite refuse it in the same words
             "2026-1-02", "2026-01-02\0", "20260105", "2026-01-05\n", "x2026-01-05", "2026-01-05T00:00:00Z", "２026-01-05", "", 20260105)))),
     ("node", {"type": "bare"}, f"Row {A}: unknown field 'path' for node type 'bare'; unknown field 'symbol' for node type 'bare'."),
 ]
-WITH_OTHERS = [  # a row alone does not tell it: SQLite refuses it
+WITH_OTHERS: list[tuple[str, dict[str, Any], str]] = [  # a row alone does not tell it: SQLite refuses it
     ("edge", {"dst": "fn.none"}, f"Relation {A} -> calls -> fn.none: the row 'fn.none' {NOT_HERE}"),
     ("evidence", {"row_key": "node:fn.none"}, f"Evidence 1 of node:fn.none: the row 'node:fn.none' {NOT_HERE}"),
     ("evidence", {"row_key": "source:app"}, "Evidence 1 of source:app: a source has neither evidence nor reviews. Name the row that the source supports."),
@@ -136,7 +137,7 @@ WITH_OTHERS = [  # a row alone does not tell it: SQLite refuses it
     ("evidence", {"row_key": "chunk:app#1"}, f"Evidence 1 of chunk:app#1: the row 'chunk:app#1' {NOT_HERE}"),
     ("review", {"row_key": "source:app"}, "Review 1 of source:app: a source has neither evidence nor reviews. Name the row that the source supports."),
 ]
-ONLY_COMING_IN = [  # SQLite makes a text of a number, takes a passage whose text is not here, and looks into no place
+ONLY_COMING_IN: list[tuple[str, dict[str, Any], str]] = [  # SQLite makes a text of a number, takes a passage whose text is not here, and looks into no place
     *(("node", {"label": value}, f"Row {A}: {KIND} (node.label must be text, got {type(value).__name__}).") for value in (5, 1.5, True, ["x"])),
     *(("evidence", {"seq": value}, f"{KIND} (evidence.seq must be int, got {type(value).__name__}).") for value in ("1", True, 1.0)),
     ("chunk", {"text": None}, "Passage app#1: text is empty."), ("source", {"more": "x"}, "table source has unknown column(s): ['more']"),
@@ -147,7 +148,7 @@ ONLY_COMING_IN = [  # SQLite makes a text of a number, takes a passage whose tex
     *(("source", {"settings_json": text}, f"settings_json {FORM}") for text in ("", "{", "{'a': 1}", '{"a": NaN}', '{"a": 1e999}', {"a": float("inf")})),
 ]
 OUTSIDE = ("/etc/x", "../x", "a/../../x", "a\\..\\x", "C:\\x", "..")
-TAKEN = [
+TAKEN: list[tuple[str, dict[str, Any]]] = [
     *((table, {}) for table in GOOD), ("source", {"main_branch": None}), ("source", {"name": ""}),
     ("node", {"id": ""}), ("node", {"label": "a|b\nc\0"}), ("node", {"confidence": "tool-checked"}), ("node", {"type": "bare", "attrs_json": "{}"}),
     ("node", {"attrs_json": '{"path": "x", "symbol": "y", "symbol": "z"}'}), *(("term", {"term": word}) for word in ("ärger", "말", "ß")), ("concept_rel", {"src": "order"}),
@@ -288,8 +289,10 @@ class RowsRefusedTest(unittest.TestCase):
     def test_a_relation_joins_only_types_that_its_pack_lets_it_join(self) -> None:
         bare, module = {"type": "bare", "attrs_json": "{}"}, {"type": "module", "attrs_json": '{"path": "a.py"}'}
         for rel, start, end, told in (
-            ("calls", bare, {}, f"Relation {A} -> calls -> {B}: a relation 'calls' cannot start at a 'bare'. Allowed: class, function, module."),
-            ("calls", {}, module, f"Relation {A} -> calls -> {B}: a relation 'calls' cannot lead to a 'module'. Allowed: class, function."),
+            ("calls", bare, {}, f"Relation {A} -> calls -> {B}: a relation 'calls' cannot start at a 'bare'. "
+             "Allowed: class, function, module, procedure, trigger."),
+            ("calls", {}, module, f"Relation {A} -> calls -> {B}: a relation 'calls' cannot lead to a 'module'. "
+             "Allowed: class, function, procedure."),
             ("paired", {}, {}, f"Relation {A} -> paired -> {B}: no pack joins a 'function' to a 'function' with 'paired'."),
             ("paired", {}, bare, ""),
         ):

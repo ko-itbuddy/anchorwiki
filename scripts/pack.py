@@ -25,7 +25,7 @@ from kagkit.adapters.pack_toml import GIT_PACK_PIN, TomlPackLoader  # noqa: E402
 from kagkit.adapters.fs import LocalFS, with_packs  # noqa: E402
 from kagkit.adapters.program import as_commands_for  # noqa: E402
 from kagkit.adapters.system.any_link import is_link  # noqa: E402
-from kagkit.adapters.vcs.git_env import run_git  # noqa: E402
+from kagkit.adapters.vcs.git_env import PACK_REMOTE_SCHEMES, read_pack_git  # noqa: E402
 from kagkit.application.git_pack_uc import GitPackPin, replacing_pack  # noqa: E402
 from kagkit.application.kb_packs_uc import add_pack, remove_pack  # noqa: E402
 from kagkit.domain.pack_merge import merge_packs  # noqa: E402
@@ -105,7 +105,7 @@ def _git_url(address: str) -> str:
         url = urlsplit(address)
         if url.password or (url.scheme != "ssh" and find_connection_secret(address)):
             raise ValueError("use a Git URL without credentials")
-        if url.scheme not in ("https", "http", "ssh", "git", "file") or url.query or url.fragment:
+        if url.scheme not in PACK_REMOTE_SCHEMES or url.query or url.fragment:
             raise ValueError("unsupported Git pack URL")
         if url.scheme != "file" and not url.hostname:
             raise ValueError("Git pack URL needs a hostname")
@@ -114,16 +114,6 @@ def _git_url(address: str) -> str:
     if local.exists() and local.is_dir():
         return str(local.resolve())
     raise ValueError("use a Git URL or a local Git repository directory")
-
-
-def _git(repo: Path, *args: str) -> bytes:
-    result = run_git(repo, list(args), {
-        "GIT_ALLOW_PROTOCOL": "file:git:http:https:ssh", "GIT_TEMPLATE_DIR": "",
-        "GIT_CONFIG_SYSTEM": str(repo / "empty.config"), "GIT_CONFIG_GLOBAL": str(repo / "empty.config"), "GIT_CONFIG_COUNT": "0",
-    }, timeout=120)
-    if result.returncode:
-        raise ValueError(f"Git {args[0]} failed for the pack repository")
-    return bytes(result.stdout)
 
 
 def _pack_file(path: Path) -> bool:
@@ -137,7 +127,7 @@ def _pack_file(path: Path) -> bool:
 
 
 def _snapshot_pack(repo: Path, commit: str, stage: Path) -> None:
-    entries = _git(repo, "ls-tree", "-r", "-z", commit).decode("utf-8").split("\0")
+    entries = read_pack_git(repo, "ls-tree", "-r", "-z", commit).decode("utf-8").split("\0")
     for entry in filter(None, entries):
         desc, _, name = entry.partition("\t")
         mode, _, blob = desc.split()
@@ -146,13 +136,13 @@ def _snapshot_pack(repo: Path, commit: str, stage: Path) -> None:
             continue
         if mode != "100644" or place.is_absolute() or ".." in place.parts:
             raise ValueError("Git pack files must be ordinary relative files")
-        size = int(_git(repo, "cat-file", "-s", blob))
+        size = int(read_pack_git(repo, "cat-file", "-s", blob))
         if size > 10_000_000:
             raise ValueError("a Git pack file exceeds the 10 MB limit")
         destination = stage / place
         destination.parent.mkdir(parents=True, exist_ok=True)
         with destination.open("xb") as stream:
-            stream.write(_git(repo, "cat-file", "blob", blob))
+            stream.write(read_pack_git(repo, "cat-file", "blob", blob))
 
 
 def _pack_digest(folder: Path) -> str:
@@ -242,9 +232,9 @@ def _git_pack(loader: TomlPackLoader, args: argparse.Namespace) -> int:
         home.mkdir(exist_ok=True)
         with TemporaryDirectory(prefix="anchorwiki-pack-") as clone, TemporaryDirectory(prefix=".incoming-", dir=home) as incoming:
             repo, stage = Path(clone), Path(incoming) / "pack"
-            _git(repo, "init", "--quiet")
-            _git(repo, "fetch", "--quiet", "--no-tags", url, args.rev)
-            sha = _git(repo, "rev-parse", "FETCH_HEAD^{commit}").decode("ascii").strip()
+            read_pack_git(repo, "init", "--quiet")
+            read_pack_git(repo, "fetch", "--quiet", "--no-tags", url, args.rev)
+            sha = read_pack_git(repo, "rev-parse", "FETCH_HEAD^{commit}").decode("ascii").strip()
             if previous and sha == previous.commit:
                 with ctx.codec.locked(str(ctx.dump_dir)):
                     current = load_kb_context(args.kb, sources="skip")
@@ -256,7 +246,7 @@ def _git_pack(loader: TomlPackLoader, args: argparse.Namespace) -> int:
                 print(f"ok pack upgrade {args.name} commit={sha}")
                 return 0
             if previous:
-                _git(repo, "merge-base", "--is-ancestor", previous.commit, sha)
+                read_pack_git(repo, "merge-base", "--is-ancestor", previous.commit, sha)
             _snapshot_pack(repo, sha, stage)
             new = loader.load(str(stage))
             _git_pack_name(new.name)

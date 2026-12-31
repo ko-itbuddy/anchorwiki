@@ -329,7 +329,7 @@ label_ko = "작업"
 category = "code"
 writer = "tool"
 fields = { path = "text", summary_ko = "text", terms_en = "text", symbols = "text" }
-readable = ["path", "summary_ko", "terms_en", "symbols"]
+readable = ["summary_ko", "terms_en", "symbols"]
 
 [types.topic]
 label_ko = "주제"
@@ -355,6 +355,7 @@ readable = ["database", "schema", "table", "timing"]
 [types.external_system]
 label_ko = "외부 시스템"
 category = "design"
+writer = "tool"
 fields = { kind = "text?", endpoint_env = "text?" }
 readable = ["kind", "endpoint_env"]
 

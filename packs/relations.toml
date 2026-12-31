@@ -485,7 +485,7 @@ weak = true
 [does]
 purpose = "execution"
 means = "runs the job"
-asked = { ko = ["실행하는 작업"], en = ["does"] }
+asked = { ko = ["실행하는 작업"], en = ["performs the task", "performs the job"] }
 way = "one"
 at_src = { ko = "이것이 실행하는 작업", en = "job run by this" }
 at_dst = { ko = "이것을 실행하는 코드", en = "code running this" }
@@ -495,7 +495,7 @@ writer = "tool"
 [done_by]
 purpose = "execution"
 means = "is run by the code"
-asked = { ko = ["실행하는 코드"], en = ["done by"] }
+asked = { ko = ["실행하는 코드"], en = ["performed by", "done by"] }
 way = "one"
 at_src = { ko = "이것을 실행하는 코드", en = "code running this" }
 at_dst = { ko = "이것이 실행하는 작업", en = "job run by this" }

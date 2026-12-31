@@ -303,6 +303,8 @@ class _Drawer:
         edge = {"src": self.place(call.src, True), "rel": call.rel, "dst": self.place(call.dst, True)}
         proof = [evidence]
         if call.copy:
+            path, line = call.copy
+            proof.append(self._evidence(call.src.source, path, line, line, ""))
             proof.append(self._evidence(call.dst.source, call.dst.path, call.dst.line, call.dst.line, call.dst.qualname))
         if call.candidates:
             evidence["locator_json"] = canonical_json({**json.loads(evidence["locator_json"]), "candidates": call.candidates})

@@ -1,6 +1,7 @@
 """GET-only HTTP and privacy checks for marketing metadata."""
 
 import json
+import sys
 import tempfile
 import threading
 import unittest
@@ -8,6 +9,12 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+import tests  # noqa: E402, F401
 
 from kagkit.adapters.connectors.amplitude import AmplitudeConnector
 from kagkit.adapters.connectors.braze import BrazeConnector

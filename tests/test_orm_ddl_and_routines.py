@@ -1,7 +1,15 @@
 """Check how ORM schemas, migrations, and SQL routines describe tables."""
 
 import json
+import sys
 import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+import tests  # noqa: E402, F401
 
 from kagkit.adapters.ddl.by_file import DefinitionReader
 from kagkit.application.db_schema_uc import DdlSource, read_db_schema

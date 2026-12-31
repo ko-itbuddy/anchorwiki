@@ -4,9 +4,16 @@ import ast
 import json
 import sys
 import unittest
+from pathlib import Path
 from textwrap import indent
 from types import SimpleNamespace
 from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+import tests  # noqa: E402, F401
 
 from kagkit.adapters.call_graph.overrides import concrete
 from kagkit.adapters.call_graph.sites import parse_code, python_code

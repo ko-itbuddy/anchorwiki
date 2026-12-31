@@ -152,7 +152,7 @@ anc query --kb ../team-wiki/kb --quick "환불"
 ```
 
 - `--quick`: uses the words in the question and the wiki's word tables to return matching places quickly.
-- `--global`: on a wiki where `grouper` is configured in `kb.toml` and groups are calculated, `anc query --kb <dir> --global "환불"` also searches calculated clusters for wide topics. Details are in [Detailed settings and specifications](../../reference.md#넓은-주제로-찾기) (Korean).
+- `--global`: on a wiki where `grouper` is configured in `kb.toml` and groups are calculated, `anc query --kb <dir> --global "환불"` also searches calculated clusters for wide topics. Details are in [Detailed settings and specifications][reference-넓은-주제로-찾기] (Korean).
 - **Category & exclusion filters (0.9.1):** narrow searches with `--category` / `--only` (`code`, `doc`, `db`, `design`, `ticket`, `decision`, `log`) and drop noisy scopes with `--exclude-category` or `--exclude-source`. Works with `--quick`, `--global`, and multi-KB queries (KBs lacking a category are skipped cleanly with 0 matches instead of failing).
 
 ```sh
@@ -169,3 +169,5 @@ anc query --kb ../team-wiki/kb --category code,decision --exclude-category log "
 - **All registered repositories must be on your computer.** This is because it checks whether the originals have changed before answering ([joining](start-a-team-kb.md#join-an-existing-team-knowledge-base)). If it cannot reach a remote repository, it stops without answering (exit code 4).
 
 Next: [Catch up after changes](update.md)
+
+[reference-넓은-주제로-찾기]: https://github.com/ko-itbuddy/anchorwiki/blob/main/docs/reference.md#넓은-주제로-찾기

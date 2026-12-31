@@ -7,6 +7,7 @@ from collections.abc import Callable, Iterable, Mapping, Set
 from dataclasses import dataclass
 
 from kagkit.domain.code_facts import SymbolFact
+from kagkit.domain.qualified_name import last
 from kagkit.domain.signatures import shown
 
 _WORDS = {
@@ -47,7 +48,7 @@ def korean(word: str) -> str:
 
 
 def fallback(symbol: SymbolFact) -> str:
-    words = terms(symbol.qualname.rsplit(".", 1)[-1])
+    words = terms(last(symbol.qualname))
     action = words[0] if words and words[0] in _VERBS else ""
     subject = " ".join(map(korean, words[1:] if action else words))
     kind = "클래스" if symbol.kind == "class" else "함수"

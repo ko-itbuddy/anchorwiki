@@ -131,7 +131,7 @@ anc link add rule.refund_api team-docs rule.refund_policy --rel refers_to
 - **Zero-guess gaps & SHA-256 drift (`4b`):** never links similar names; unlinked hops stay listed as `gap`. Changed originals are isolated with zero AI calls via static drift detection and shown side by side.
 - **Cross-wiki links (`anc link`):** stores `refers_to`/`same_as` pointers by stable `kb.id` without copying private text; `C20_links` tracks `same`, `changed`, `gone`, and `unchecked` states. Works across GitHub, GitLab, and self-hosted Git (duplicate names resolved with `--as <alias>`).
 - **Connectors & privacy boundary:** links Figma, Confluence, and Jira. The AnchorWiki program sends zero code out; only AI-agent queries leave your machine under your AI tool's terms.
-- **Optional Jev keyword classifier (off by default):** indexing, queries, impact tracing, drift checks, and `anc check` need zero API keys. Plain `use = "jev"` allows **public** wikis only during `anc words --ask`; personal private wikis opt in explicitly via guard-protected `keyword-chooser.toml` (`allow_private = true` or `allow_kbs = ["<name>"]`), while `deny_kbs` always blocks matching company wikis first (sends only identifier words and keyword names; never code, paths, IDs, or text). See [Jev keyword classifier](../reference.md#선택형-키워드-분류기-jev) (KO). When Jev is enabled, run `anc words --jev` before model calls. Behind corporate TLS inspection, configure `ca_file` and verify the connection with `anc doctor`.
+- **Optional Jev keyword classifier (off by default):** indexing, queries, impact tracing, drift checks, and `anc check` need zero API keys. Plain `use = "jev"` allows **public** wikis only during `anc words --ask`; personal private wikis opt in explicitly via guard-protected `keyword-chooser.toml` (`allow_private = true` or `allow_kbs = ["<name>"]`), while `deny_kbs` always blocks matching company wikis first (sends only identifier words and keyword names; never code, paths, IDs, or text). See [Jev keyword classifier][reference-선택형-키워드-분류기-jev] (KO). When Jev is enabled, run `anc words --jev` before model calls. Behind corporate TLS inspection, configure `ca_file` and verify the connection with `anc doctor`.
 - **Category & exclusion filters, live status & clean uninstall:** narrow `anc query`/`anc answer` with `--category`/`--only`, `--exclude-category`, and `--exclude-source`; hooks show a `SessionStart` banner plus `anc`/`kb-*` status and elapsed time; `anc self uninstall --dry-run` removes plugins, hooks, cache, and LSPs without ever touching wikis, work logs, or GitHub data.
 
 ## Core 2 · Self-Improving Loop That Stops Overnight Token Burn (`anc log`)
@@ -178,7 +178,7 @@ Agents auto-capture corrections and repeated failures, cannot self-approve their
 6. [Read answer marks](../guide/en/badges.md) · 7. [Import another tool's KB](../guide/en/import-items.md) · 8. [One wiki or many](../guide/en/one-wiki-or-many.md)
 9. [Work log & lessons](../guide/en/work-log.md) · 10. [Company security by Git host](../guide/en/company-security.md) · 11. [Large files (git-annex, S3, NCP, Drive)](../guide/en/large-files.md) · 12. [Hooks, skills & prompt guide](../guide/en/hooks-and-prompts.md)
 
-Deep dives: [Reference (KO)](../reference.md) · [Architecture (KO)](../architecture.md) · [RAG vs CAG vs KAG (KO)](../rag-vs-cag-vs-kag.md) · [Changelog](https://github.com/ko-itbuddy/anchorwiki/blob/main/CHANGELOG.md) · [Contributing](CONTRIBUTING.en.md)
+Deep dives: [Reference (KO)][reference] · [Architecture (KO)][architecture] · [RAG vs CAG vs KAG (KO)][rag-vs-cag-vs-kag] · [Changelog](https://github.com/ko-itbuddy/anchorwiki/blob/main/CHANGELOG.md) · [Contributing][contributing.en]
 
 <details>
 <summary><b>Requirements, Language Servers & Verification Scope</b></summary>
@@ -206,7 +206,7 @@ Deep dives: [Reference (KO)](../reference.md) · [Architecture (KO)](../architec
 <details>
 <summary><b>Troubleshooting (Exit 4, Corporate Certs, Windows UTF-8, Hooks)</b></summary>
 
-- **Exit code `4`:** a remote repo could not be checked, so it stopped rather than returning stale facts. Check connectivity or see [folders opened for the first time](../reference.md#처음-여는-폴더와-받은-kb) (KO).
+- **Exit code `4`:** a remote repo could not be checked, so it stopped rather than returning stale facts. Check connectivity or see [folders opened for the first time][reference-처음-여는-폴더와-받은-kb] (KO).
 - **`check.py` fails with `empty input`:** normal on a brand-new KB.
 - **`UnknownIssuer`:** behind a TLS-inspecting corporate proxy, prefix with `UV_SYSTEM_CERTS=1` (PowerShell: `$env:UV_SYSTEM_CERTS = "1"`), pass `--system-certificates` to `anc install parsers`, and set `SSL_CERT_FILE` or `NODE_EXTRA_CA_CERTS` for language servers.
 - **Garbled Korean in Windows PowerShell:** run `[Console]::OutputEncoding = [Text.Encoding]::UTF8`.
@@ -277,3 +277,10 @@ The Git source of truth is sharded `dumps/*.sql` (`sqldump-6`, zero JSON columns
 ## Disclaimer & License
 
 Provided as is; secret detection is not exhaustive, so verify repository visibility and security settings yourself ([SECURITY.md](../../SECURITY.md)). Licensed under **[Elastic License 2.0](../../LICENSE)** (free to use, modify, and share including internally at work; paid license required for hosted/cloud offerings and for Anthropic, PBC and affiliates · [THIRD_PARTY_LICENSES.md](../../THIRD_PARTY_LICENSES.md)).
+
+[reference-선택형-키워드-분류기-jev]: https://github.com/ko-itbuddy/anchorwiki/blob/main/docs/reference.md#선택형-키워드-분류기-jev
+[reference]: https://github.com/ko-itbuddy/anchorwiki/blob/main/docs/reference.md
+[architecture]: https://github.com/ko-itbuddy/anchorwiki/blob/main/docs/architecture.md
+[rag-vs-cag-vs-kag]: https://github.com/ko-itbuddy/anchorwiki/blob/main/docs/rag-vs-cag-vs-kag.md
+[contributing.en]: https://github.com/ko-itbuddy/anchorwiki/blob/main/docs/i18n/CONTRIBUTING.en.md
+[reference-처음-여는-폴더와-받은-kb]: https://github.com/ko-itbuddy/anchorwiki/blob/main/docs/reference.md#처음-여는-폴더와-받은-kb

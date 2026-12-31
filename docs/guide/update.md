@@ -57,7 +57,7 @@ uv run scripts/update.py --kb ../team-wiki/kb
 - **원본 문서나 코드는 그대로입니다.** 문서에 틀린 내용이 있으면 문서를 고친 뒤 위의 "맞추기"를 하세요.
 - **지운 글은 Git 기록과 팀원이 받아 간 복사본에 남습니다.** 비밀번호나 토큰을 적었다면 지우는 것으로 끝나지 않습니다. 그 값을 먼저 못 쓰게 만드세요.
 
-지운 것도 아래처럼 팀에 나눠야 다른 사람에게서 사라집니다. 명령으로 직접 하는 방법은 [행을 지우고 되살리기](../reference.md#행을-지우고-되살리기)에 있습니다.
+지운 것도 아래처럼 팀에 나눠야 다른 사람에게서 사라집니다. 명령으로 직접 하는 방법은 [행을 지우고 되살리기][reference-행을-지우고-되살리기]에 있습니다.
 
 ## 자주 묻는 말에 아직 답하는지 확인하기
 
@@ -300,9 +300,12 @@ sys.exit(1 if refused else 0)
 | `... 커밋 안 한 ... 빠졌습니다` · `커밋 안 된 파일 N개는 빠졌습니다` · `커밋했지만 push 안 한 파일 N개는 빠졌습니다` | git에 커밋한 내용만 읽습니다(원격이 있으면 올린 내용만). 이름과 수에는 그 소스가 읽는 종류의 파일만 들어갑니다. 커밋하고, 원격이 있으면 올린 뒤 다시 맞추세요. |
 | `추적 안 함` | git 폴더가 아닙니다. 읽기는 하지만 변경과 삭제를 따라가지 않습니다. |
 | 종료코드 `4` | 원격 저장소를 확인하지 못했습니다. 접속을 확인하고 다시 실행하세요. |
-| `git was not started` · `names places outside its own repository` | 이 컴퓨터에서 아직 허락하지 않은 설정이나 폴더입니다. [처음 여는 폴더](../reference.md#처음-여는-폴더와-받은-kb)를 보세요. |
+| `git was not started` · `names places outside its own repository` | 이 컴퓨터에서 아직 허락하지 않은 설정이나 폴더입니다. [처음 여는 폴더][reference-처음-여는-폴더와-받은-kb]를 보세요. |
 | `unknown codec adapter: 'sqldump-6'` | 이 컴퓨터의 AnchorWiki가 0.9.0보다 낮습니다. AnchorWiki를 올리세요. |
 | `FAIL C4_store_fresh` (`0.8.x → 0.9.x` 직후) | 옮기지 않은 `sqldump-5` 위키의 로컬 `kb.db`가 이전 스키마입니다. `anc build --kb <위키 폴더>`(`uv run scripts/build.py --kb <위키 폴더>`)를 한 번 실행한 뒤 다시 `anc check`를 돌리세요. |
 | `KB repository is behind` | 팀 저장소에 더 새로운 지식이 있습니다. `git -C ../team-wiki pull`로 먼저 받으세요. (`fetch.py --auto-pull on`으로 `dumps/` 변경만 자동 fast-forward로 받을 수도 있습니다.) |
 
 다음: [답에 붙는 표시 읽기](badges.md)
+
+[reference-행을-지우고-되살리기]: https://github.com/ko-itbuddy/anchorwiki/blob/main/docs/reference.md#행을-지우고-되살리기
+[reference-처음-여는-폴더와-받은-kb]: https://github.com/ko-itbuddy/anchorwiki/blob/main/docs/reference.md#처음-여는-폴더와-받은-kb

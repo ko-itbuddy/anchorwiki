@@ -31,7 +31,7 @@ from kagkit.domain.documents import is_mention
 from kagkit.domain.model import Locator, Rows, Source, canonical_json, row_pk_tuple
 from kagkit.domain.node_id import evidence_by_key, new_id, pending_old_ids, place_of
 from kagkit.domain.pack_schema import Pack
-from kagkit.domain.redaction import Refusal
+from kagkit.domain.redaction import Refusal, mask_values
 from kagkit.domain.renamed_drift import classify
 from kagkit.domain.relation_values import VALUES_OF_RELATIONS
 from kagkit.domain.row_hash import compute_row_sha256, format_row_key, row_key_for_row
@@ -101,13 +101,14 @@ def _draw_texts(
 
 def _draw_code(
     drawing: Drawing, pack: Pack, sources: list[Source], vcs: VersionControl, adapter: EvidenceAdapter, analyzers: dict[str, CodeAnalyzer],
+    *, jobs: bool,
 ) -> tuple[CodeRows, list[str], list[str]]:
     """(what was read, the rows that went because they had been drawn from the wrong file)."""
     rows = drawing.rows
     mapped = frozenset(s.name for s in sources if calls_are_mapped(rows, vcs, s, vcs.head(s)))
     code = extract_code_rows(rows, pack, sources, vcs, adapter, analyzers, mapped=mapped)
     notices: list[str] = []
-    if "job" in pack.node_types:
+    if jobs and "job" in pack.node_types:
         _add_jobs(rows, pack, sources, vcs, adapter, code, notices)
     if INDEX in pack.node_types:
         for read in code.read:
@@ -151,8 +152,8 @@ def _job_inputs(rows: Rows, code: CodeRows, pack: Pack | None = None) -> tuple[d
             continue
         locator = json.loads(evidence["locator_json"])
         doc = comment_behind(plain_summary(kind, symbol, path), node["summary"])
-        fact = SymbolFact(kind, symbol, locator["line"], locator["line_end"], doc or "",
-                          signature=str(attrs_of(node).get("signature", "")))
+        fact = SymbolFact(kind, symbol, locator["line"], locator["line_end"], mask_values(doc or "", code=True),
+                          signature=mask_values(str(attrs_of(node).get("signature", "")), code=True))
         candidates.append(fact)
         protected = any(adapter_of(item) == "doc" for item in items) or (
             key in reviews and compute_row_sha256("node", node, items) in reviews[key])
@@ -350,7 +351,7 @@ class _DocumentReferences:
         enabled = "document" in pack.node_types and spec is not None and spec.allows("document", "module")
         self.targets = _document_targets(rows) if enabled else {}
         self.limits = dict.fromkeys(self.targets, 999_999_999)
-        self.sources = {raw["name"]: resolve_source(raw, kb_dir, fs) for raw in rows.table("source")
+        self.sources = {raw["name"]: resolve_source(raw, kb_dir, fs) for raw in chosen_sources(rows, None)
                         if pack.adapter_of(raw["kind"]) == "code"} if enabled else {}
         self.notices = notices
         self.listed: dict[str, set[str]] = {}
@@ -468,6 +469,7 @@ def extract_sources(
     kb_dir: str,
     dump_dir: str,
     source_filter: str | Collection[str] | None = None,
+    jobs: bool = False,
 ) -> ExtractOutcome:
     with codec.look(dump_dir) as look:
         rows, mark = look.everything(), look.mark()
@@ -494,7 +496,7 @@ def extract_sources(
     notices: list[str] = []
     vcs, adapter = vcs_by_kind.get("code"), evidence_adapters.get("code")
     if code_sources and vcs is not None and adapter is not None:
-        code, dropped, notices = _draw_code(drawing, pack, code_sources, vcs, adapter, analyzers)
+        code, dropped, notices = _draw_code(drawing, pack, code_sources, vcs, adapter, analyzers, jobs=jobs)
 
     texts = vcs_by_kind.get("doc") or vcs_by_kind.get("none")
     failed: list[str] = []

@@ -14,6 +14,7 @@ from kagkit.application.map_write_uc import _for_pack
 from kagkit.domain.code_map import CodeMap, CodePlace, MapGap
 from kagkit.domain.nameless import name_of
 from kagkit.domain.route_map import MapConfig
+from kagkit.domain.row_hash import format_row_key
 from kagkit.domain.writer_rules import CALLER_UNKNOWN
 from scripts import add_source, ddl
 from tests.test_map_kb import FALLBACK, NEEDS_PARSERS, PACK, KbCase, check, commit, fetch, git, query, run
@@ -152,7 +153,11 @@ class InAnAnswer(KbCase):
         asks = [json.loads(n["attrs_json"]) for n in self.rows().table("node") if n["type"] == "gap" and n["id"].startswith("gap.api/")]
         self.assertEqual([(one["from"], one["raw"]) for one in asks if one["reason"] == "handler-unresolved"], [(ONE, "strange")])
         before = {str(e["row_key"]) for e in self.rows().table("evidence") if json.loads(e["locator_json"]).get("before")}
-        self.assertEqual(len(before), 3)
+        middleware = ((LIST, own), (LIST, check_), (ONE, check_))
+        self.assertEqual(before, {
+            key for route, handler in middleware
+            for key in (format_row_key("edge", (route, "routes", handler)), format_row_key("edge", (handler, "guards", route)))
+        })
 
     def test_a_function_that_nothing_is_known_to_run_is_told_with_its_line(self) -> None:
         said = self.breaks("app.get('/orders', (req, res) => {});\nqueue.process('save', async (job) => saveOrder(job.data));\n")

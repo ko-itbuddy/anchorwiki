@@ -57,7 +57,7 @@ Who deleted this, and when?
 - **The original document or code stays as it is.** If the document itself is wrong, correct it and then follow "Update" above.
 - **The deleted text stays in the Git history and in the copies your teammates have.** If you wrote down a password or a token, deleting is not enough. Make that value invalid first.
 
-A deletion reaches the others only when you share it, as described below. To do it with commands, see [the reference](../../reference.md#행을-지우고-되살리기) (Korean).
+A deletion reaches the others only when you share it, as described below. To do it with commands, see [the reference][reference-행을-지우고-되살리기] (Korean).
 
 ## Check that the usual questions are still answered
 
@@ -300,9 +300,12 @@ sys.exit(1 if refused else 0)
 | `... 커밋 안 한 ... 빠졌습니다` · `커밋 안 된 파일 N개는 빠졌습니다` · `커밋했지만 push 안 한 파일 N개는 빠졌습니다` | Only committed content is read (with a remote, only what is pushed). The names and the count take only files of a kind that the source reads. Commit, push if there is a remote, then update again. |
 | `추적 안 함` | The folder is not in git. It is read, but changes and deletions are not followed. |
 | Exit code `4` | A remote repository could not be checked. Check the connection and run again. |
-| `git was not started` · `names places outside its own repository` | Settings or a folder that this computer has not accepted yet. See [Folders opened for the first time](../../reference.md#처음-여는-폴더와-받은-kb) (Korean). |
+| `git was not started` · `names places outside its own repository` | Settings or a folder that this computer has not accepted yet. See [Folders opened for the first time][reference-처음-여는-폴더와-받은-kb] (Korean). |
 | `unknown codec adapter: 'sqldump-6'` | The AnchorWiki of this computer is older than 0.9.0. Update it. |
 | `FAIL C4_store_fresh` (right after `0.8.x → 0.9.x`) | The local `kb.db` of an unmigrated `sqldump-5` wiki still has the older schema. Run `anc build --kb <dir>` (`uv run scripts/build.py --kb <dir>`) once before running `anc check`. |
 | `KB repository is behind` | The team repository has newer knowledge. Get it first with `git -C ../team-wiki pull`. (Or enable `dumps/`-only fast-forward updates with `fetch.py --auto-pull on`.) |
 
 Next: [Read the marks on an answer](badges.md)
+
+[reference-행을-지우고-되살리기]: https://github.com/ko-itbuddy/anchorwiki/blob/main/docs/reference.md#행을-지우고-되살리기
+[reference-처음-여는-폴더와-받은-kb]: https://github.com/ko-itbuddy/anchorwiki/blob/main/docs/reference.md#처음-여는-폴더와-받은-kb

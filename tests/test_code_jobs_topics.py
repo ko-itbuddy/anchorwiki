@@ -167,7 +167,7 @@ class CodeJobsTopicsTest(unittest.TestCase):
             return [row for row in kb.rows().table("edge") if row["rel"] == "joined"]
 
         kb = new_kb(root)
-        first = kb.extract()
+        first = kb.extract(jobs=True)
         self.assertTrue(first.ok, first.errors)
         self.assertEqual(joined(kb), [])
         commit(repo, {"parent.py": "from typing import Protocol\nclass Store(Protocol): pass\n"})
@@ -179,11 +179,11 @@ class CodeJobsTopicsTest(unittest.TestCase):
             join_reads.extend(call.args[-1] for call in show.call_args_list)
 
         with patch("kagkit.application.extract_uc._join_modules", side_effect=join):
-            updated = kb.extract()
+            updated = kb.extract(jobs=True)
         self.assertTrue(updated.ok, updated.errors)
         self.assertNotIn("unrelated.py", join_reads)
         fresh = new_kb(root / "fresh")
-        full = fresh.extract()
+        full = fresh.extract(jobs=True)
         self.assertTrue(full.ok, full.errors)
         child, parent = "mod.shop/child.py", "mod.shop/parent.py"
         self.assertEqual({(row["src"], row["dst"]) for row in joined(fresh)}, {(child, parent), (parent, child)})
@@ -198,11 +198,15 @@ class CodeJobsTopicsTest(unittest.TestCase):
         repo = root / "shop"
         commit(repo, {"checkout.py": "def save_cart():\n    return True\n"})
         kb.source("shop", repo)
-        kb.extract()
         job = new_id("job", "shop", "checkout.py", "save_cart")
+        plain = kb.extract()
+        self.assertTrue(plain.ok, plain.errors)
+        self.assertIsNone(kb.rows().get("node", (job,)))
+        with_jobs = kb.extract(jobs=True)
+        self.assertTrue(with_jobs.ok, with_jobs.errors)
         self.assertIsNotNone(kb.rows().get("node", (job,)))
         (repo / "checkout.py").unlink()
         commit(repo, {})
-        kb.extract()
+        kb.extract(jobs=True)
         self.assertIsNone(kb.rows().get("node", (job,)))
         self.assertFalse(any(job in row["row_key"] for row in kb.rows().table("evidence")))

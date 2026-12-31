@@ -90,23 +90,25 @@ class _Refused(Exception):
 
 
 def _has_connection_secret(value: Any) -> bool:
-    pending = [value]
+    pending = [(value, False)]
     while pending:
-        item = pending.pop()
+        item, endpoint = pending.pop()
         if isinstance(item, str):
-            if find_connection_secret(item):
-                return True
             if item.lstrip().startswith(("{", "[")):
                 try:
                     decoded = json.loads(item)
                 except (ValueError, RecursionError):
+                    pass
+                else:
+                    pending.append((decoded, endpoint))
                     continue
-                pending.append(decoded)
+            if find_connection_secret(item, allow_password_only=endpoint):
+                return True
         elif isinstance(item, dict):
-            pending.extend(item)
-            pending.extend(item.values())
+            pending.extend((key, False) for key in item)
+            pending.extend((part, endpoint or key == "endpoint_env") for key, part in item.items())
         elif isinstance(item, (list, tuple)):
-            pending.extend(item)
+            pending.extend((part, endpoint) for part in item)
     return False
 
 

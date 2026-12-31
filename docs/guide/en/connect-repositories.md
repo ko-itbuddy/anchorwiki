@@ -174,7 +174,7 @@ Or tell the AI "link this wiki with another wiki": it shows what could be linked
 
 Run `build.py` after storing. A link made this way counts only after a review.
 
-When the other item changes or is gone, answers show `changed` or `gone` and `check.py` fails. Look at it, then run `link.py add` again to match what it says now. When the other wiki is not on your computer, the state is `unchecked`. The [reference](../../reference.md) tells how to link by hand.
+When the other item changes or is gone, answers show `changed` or `gone` and `check.py` fails. Look at it, then run `link.py add` again to match what it says now. When the other wiki is not on your computer, the state is `unchecked`. The [reference][reference] tells how to link by hand.
 
 ## 6. Bring in GitHub issues and pull requests
 
@@ -227,3 +227,5 @@ uv run scripts/add_source.py github --remove --apply --kb ../team-wiki/kb
 The files in `team-wiki/github/` stay: delete them yourself and commit. The history of git still holds the earlier text. To end the sign-in to GitHub as well, run `gh auth logout`.
 
 Next: [Fill the gaps](fill-gaps.md)
+
+[reference]: https://github.com/ko-itbuddy/anchorwiki/blob/main/docs/reference.md

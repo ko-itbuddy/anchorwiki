@@ -748,3 +748,16 @@ def _tell_new_hosts(repo: _Repository) -> None:
             add_to_own(seen, "".join(f"{line}\n" for line in fresh))
         except OSError:
             pass  # it is said again next time
+
+
+PACK_REMOTE_SCHEMES = frozenset({"https", "http", "ssh", "git", "file"})
+
+
+def read_pack_git(repo: Path, *args: str) -> bytes:
+    result = run_git(repo, list(args), {
+        "GIT_ALLOW_PROTOCOL": "file:git:http:https:ssh", "GIT_TEMPLATE_DIR": "",
+        "GIT_CONFIG_SYSTEM": str(repo / "empty.config"), "GIT_CONFIG_GLOBAL": str(repo / "empty.config"), "GIT_CONFIG_COUNT": "0",
+    }, timeout=120)
+    if result.returncode:
+        raise ValueError(f"Git {args[0]} failed for the pack repository")
+    return bytes(result.stdout)

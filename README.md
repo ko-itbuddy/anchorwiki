@@ -133,7 +133,7 @@ anc link add rule.refund_api team-docs rule.refund_policy --rel refers_to
 - **추측 금지 & 변경 즉시 감지(`4b`):** 이름이 비슷하다고 잇지 않고 못 이은 곳은 `gap`으로 남깁니다(환각 방지 그라운딩). 원본이 바뀌면 AI 호출 0회로 SHA-256을 대조해 정적 드리프트 감지(Static Drift Detection)로 옛 내용과 지금 내용을 나란히 보여 줍니다.
 - **위키 간 연결 (`anc link`):** 상대 위키 원문을 복사하지 않고 고유 `kb.id`로 `refers_to`/`same_as` 연결을 관리하며, `C20_links`가 `same`·`changed`·`gone`·`unchecked` 상태를 감시합니다. GitHub·GitLab·사내 Git이 섞이거나 이름이 겹쳐도 `--as <별칭>`으로 충돌 없이 잇습니다.
 - **외부 도구 & 보안 경계:** Figma·Confluence·Jira를 함께 잇습니다. AnchorWiki 프로그램 자체는 코드를 외부로 보내지 않으며, AI 에이전트로 질문할 때만 읽은 내용이 그 AI 제공사 약관을 따라 전송됩니다.
-- **선택형 키워드 분류기 (Jev, 기본 꺼짐):** 색인·조회·영향 추적·변경 감지·점검은 모두 API 키 없이 로컬에서 끝납니다. 기본 `use = "jev"`는 **공개(`public`) 위키**의 키워드 매핑(`anc words --ask`)만 허용하고, 개인 비공개 위키는 사용자가 가드로 보호되는 `keyword-chooser.toml`에 `allow_private = true` 또는 `allow_kbs = ["<이름>"]`으로 직접 opt-in할 때만 씁니다(회사 위키는 `deny_kbs`로 최우선 차단, 이름의 단어와 키워드 이름만 전송, 코드·경로·본문 제외). 자세한 내용: [Jev 분류기](docs/reference.md#선택형-키워드-분류기-jev) Jev를 켜면 모델 호출 전에 `anc words --jev`를 실행해야 합니다. 사내 TLS 검사 환경에서는 `ca_file`을 지정한 뒤 `anc doctor`로 연결을 확인합니다.
+- **선택형 키워드 분류기 (Jev, 기본 꺼짐):** 색인·조회·영향 추적·변경 감지·점검은 모두 API 키 없이 로컬에서 끝납니다. 기본 `use = "jev"`는 **공개(`public`) 위키**의 키워드 매핑(`anc words --ask`)만 허용하고, 개인 비공개 위키는 사용자가 가드로 보호되는 `keyword-chooser.toml`에 `allow_private = true` 또는 `allow_kbs = ["<이름>"]`으로 직접 opt-in할 때만 씁니다(회사 위키는 `deny_kbs`로 최우선 차단, 이름의 단어와 키워드 이름만 전송, 코드·경로·본문 제외). 자세한 내용: [Jev 분류기][reference-선택형-키워드-분류기-jev] Jev를 켜면 모델 호출 전에 `anc words --jev`를 실행해야 합니다. 사내 TLS 검사 환경에서는 `ca_file`을 지정한 뒤 `anc doctor`로 연결을 확인합니다.
 - **분야·제외 필터, 실행 상태, 깔끔한 제거:** `anc query`/`anc answer`에서 `--category`/`--only`, `--exclude-category`, `--exclude-source`로 원하는 영역만 빠르게 거르고, 플러그인 훅이 `SessionStart` 배너와 `anc`/`kb-*` 실행 상태·소요 시간을 보여 줍니다. `anc self uninstall --dry-run`으로 플러그인·훅·캐시·LSP를 정리할 때도 위키·작업 일지·GitHub 자료는 절대 지우지 않습니다.
 
 ## 핵심 2 · 틀린 길로 밤새지 않는 자가 발전 루프 (`anc log`)
@@ -180,7 +180,7 @@ anc log share <id> --to @team-lessons
 6. [답에 붙는 표시 읽기](docs/guide/badges.md) · 7. [다른 도구에서 옮겨 오기](docs/guide/import-items.md) · 8. [위키 나누기 vs 하나로 묶기](docs/guide/one-wiki-or-many.md)
 9. [작업 일지와 교훈](docs/work-log.md) · 10. [회사 환경·Git 서비스별 보안 설정](docs/guide/company-security.md) · 11. [대용량 파일·클라우드 저장소 (git-annex · S3 · NCP · Drive)](docs/guide/large-files.md) · 12. [스킬·훅 동작과 실전 프롬프트 가이드](docs/guide/hooks-and-prompts.md)
 
-더 자세한 규격: [자세한 설정](docs/reference.md) · [아키텍처](docs/architecture.md) · [RAG vs CAG vs KAG](docs/rag-vs-cag-vs-kag.md) · [변경 기록](https://github.com/ko-itbuddy/anchorwiki/blob/main/CHANGELOG.md) · [기여하기](CONTRIBUTING.md)
+더 자세한 규격: [자세한 설정][reference] · [아키텍처][architecture] · [RAG vs CAG vs KAG][rag-vs-cag-vs-kag] · [변경 기록](https://github.com/ko-itbuddy/anchorwiki/blob/main/CHANGELOG.md) · [기여하기][contributing]
 
 <details>
 <summary><b>필요한 것 · 언어 서버 · 검증 범위</b></summary>
@@ -208,7 +208,7 @@ anc log share <id> --to @team-lessons
 <details>
 <summary><b>막혔을 때 (종료코드 4 · 사내 인증서 · Windows UTF-8 · hooks)</b></summary>
 
-- **종료코드 `4`:** 원격 저장소를 확인하지 못해 멈춘 것입니다. 접속을 확인하거나 `git was not started`가 나오면 [처음 여는 폴더](docs/reference.md#처음-여는-폴더와-받은-kb)를 보세요.
+- **종료코드 `4`:** 원격 저장소를 확인하지 못해 멈춘 것입니다. 접속을 확인하거나 `git was not started`가 나오면 [처음 여는 폴더][reference-처음-여는-폴더와-받은-kb]를 보세요.
 - **`check.py`가 `empty input`으로 실패:** 새 위키에서는 정상입니다.
 - **`UnknownIssuer` 오류:** 사내 보안 프록시 환경입니다. 명령 앞에 `UV_SYSTEM_CERTS=1`(PowerShell: `$env:UV_SYSTEM_CERTS = "1"`)을 붙이고, `anc install parsers` 실패 시 `--system-certificates`를 쓰세요. 언어 서버는 `SSL_CERT_FILE` / `NODE_EXTRA_CA_CERTS`에 사내 PEM 경로를 지정합니다.
 - **Windows PowerShell 한글 깨짐:** `[Console]::OutputEncoding = [Text.Encoding]::UTF8`을 실행하세요.
@@ -279,3 +279,10 @@ erDiagram
 ## 면책 · 라이선스
 
 AnchorWiki는 있는 그대로 제공됩니다. 비밀값 탐지는 완벽하지 않으므로 공개 범위(`visibility`)와 보안 설정은 사용자가 직접 확인해야 합니다([보안 문제 알리기](SECURITY.md)). 라이선스는 **[Elastic License 2.0](LICENSE)** 입니다(업무·사내 무료 사용·수정·배포 가능, 호스팅/클라우드 서비스 제공 및 Anthropic, PBC와 계열사는 유료 라이선스 필요 · [제3자 라이선스](THIRD_PARTY_LICENSES.md)).
+
+[reference-선택형-키워드-분류기-jev]: https://github.com/ko-itbuddy/anchorwiki/blob/main/docs/reference.md#선택형-키워드-분류기-jev
+[reference]: https://github.com/ko-itbuddy/anchorwiki/blob/main/docs/reference.md
+[architecture]: https://github.com/ko-itbuddy/anchorwiki/blob/main/docs/architecture.md
+[rag-vs-cag-vs-kag]: https://github.com/ko-itbuddy/anchorwiki/blob/main/docs/rag-vs-cag-vs-kag.md
+[contributing]: https://github.com/ko-itbuddy/anchorwiki/blob/main/CONTRIBUTING.md
+[reference-처음-여는-폴더와-받은-kb]: https://github.com/ko-itbuddy/anchorwiki/blob/main/docs/reference.md#처음-여는-폴더와-받은-kb

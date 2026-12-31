@@ -1,4 +1,4 @@
-"""CLI: uv run scripts/extract.py [--source NAME] [--kb DIR]"""
+"""CLI: uv run scripts/extract.py [--source NAME] [--jobs] [--kb DIR]"""
 
 from __future__ import annotations
 
@@ -39,6 +39,7 @@ _PARTS_AT_MOST = 20
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Extract heuristic nodes/edges/evidence using pack rules.")
     parser.add_argument("--source", default=None, help="Limit extraction to one source name")
+    parser.add_argument("--jobs", action="store_true", help="Also index code jobs and topics when the pack supports them")
     add_kb_option(parser)
     args = parser.parse_args(argv)
 
@@ -60,6 +61,7 @@ def main(argv: list[str] | None = None) -> int:
             kb_dir=str(ctx.kb_dir),
             dump_dir=str(ctx.dump_dir),
             source_filter=args.source,
+            jobs=args.jobs,
         )
     except SourceUnreachableError:
         raise

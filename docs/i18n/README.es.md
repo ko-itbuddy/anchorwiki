@@ -102,7 +102,7 @@ anc link add rule.refund_api team-docs rule.refund_policy --rel refers_to
 - **Sin adivinanzas y drift SHA-256 (`4b`):** nunca enlaza por parecido de nombre; lo no resuelto queda como `gap`. Si cambia el original, aísla y compara antes y ahora mediante detección de deriva estática sin llamar a ninguna IA.
 - **Enlaces entre wikis (`anc link`):** apunta con `refers_to`/`same_as` mediante `kb.id` sin copiar texto privado; `C20_links` vigila `same`/`changed`/`gone`/`unchecked`. Funciona entre GitHub, GitLab y Git propio (`--as` resuelve nombres duplicados).
 - **Conectores y privacidad:** integra Figma, Confluence y Jira. El programa no envía código fuera; solo las consultas hechas vía agente de IA siguen los términos de ese proveedor.
-- **Clasificador opcional y automatización de palabras clave (Jev / `anc words --auto`, desactivado por defecto):** indexado, consultas, impacto, deriva y comprobaciones funcionan en local sin claves API. `use = "jev"` (`anc words --ask`) y la automatización de solo lectura (`auto_cli = "codex" | "agy"`, `anc words --auto`) solo admiten **wikis públicas (`public`)** por defecto; las privadas personales requieren `allow_private = true` o `allow_kbs` en `keyword-chooser.toml` protegido, y `deny_kbs` bloquea siempre primero ([clasificador Jev, KO](../reference.md#선택형-키워드-분류기-jev)). Si Jev está habilitado, ejecuta `anc words --jev` antes de llamar al modelo. Con inspección TLS corporativa, configura `ca_file` y verifica la conexión con `anc doctor`.
+- **Clasificador opcional y automatización de palabras clave (Jev / `anc words --auto`, desactivado por defecto):** indexado, consultas, impacto, deriva y comprobaciones funcionan en local sin claves API. `use = "jev"` (`anc words --ask`) y la automatización de solo lectura (`auto_cli = "codex" | "agy"`, `anc words --auto`) solo admiten **wikis públicas (`public`)** por defecto; las privadas personales requieren `allow_private = true` o `allow_kbs` en `keyword-chooser.toml` protegido, y `deny_kbs` bloquea siempre primero ([clasificador Jev, KO][reference-선택형-키워드-분류기-jev]). Si Jev está habilitado, ejecuta `anc words --jev` antes de llamar al modelo. Con inspección TLS corporativa, configura `ca_file` y verifica la conexión con `anc doctor`.
 - **Filtros por categoría/exclusión, estado en vivo y desinstalación limpia:** filtra `anc query`/`anc answer` con `--category`/`--only`, `--exclude-category` y `--exclude-source`; los hooks muestran el banner `SessionStart` y la duración de `anc`/`kb-*`; `anc self uninstall --dry-run` nunca borra wikis, registros ni datos de GitHub.
 
 ## Pilar 2 · Bucle de automejora que evita noches quemando tokens (`anc log`)
@@ -159,7 +159,7 @@ Registra correcciones y fallos repetidos automáticamente, impide la autoaprobac
 <details>
 <summary><b>Solución de problemas (código 4, certificados, Windows UTF-8)</b></summary>
 
-- **Código `4`:** no se pudo comprobar el remoto y se detuvo por seguridad ([carpetas iniciales](../reference.md#처음-여는-폴더와-받은-kb)).
+- **Código `4`:** no se pudo comprobar el remoto y se detuvo por seguridad ([carpetas iniciales][reference-처음-여는-폴더와-받은-kb]).
 - **`UnknownIssuer`:** usa `UV_SYSTEM_CERTS=1`, `--system-certificates` en `anc install parsers`, y `SSL_CERT_FILE` / `NODE_EXTRA_CA_CERTS`.
 - **Windows PowerShell:** `[Console]::OutputEncoding = [Text.Encoding]::UTF8`.
 - **Almacenamiento:** la fuente de verdad en Git son archivos `dumps/*.sql` (`sqldump-6`, cero columnas JSON); `kb.db` (SQLite) se reconstruye en local. Todo acceso pasa por el puerto hexagonal `StorePort`, permitiendo conectar adaptadores RDBMS externos sin tocar el dominio ni la aplicación. No sube el código fuente completo.
@@ -169,3 +169,6 @@ Registra correcciones y fallos repetidos automáticamente, impide la autoaprobac
 ## Aviso y licencia
 
 Se entrega tal cual ([SECURITY.md](../../SECURITY.md)). Licencia **[Elastic License 2.0](../../LICENSE)** (uso interno y modificación gratuitos; licencia de pago para ofrecerlo como servicio alojado y para Anthropic, PBC y filiales · [THIRD_PARTY_LICENSES.md](../../THIRD_PARTY_LICENSES.md)).
+
+[reference-선택형-키워드-분류기-jev]: https://github.com/ko-itbuddy/anchorwiki/blob/main/docs/reference.md#선택형-키워드-분류기-jev
+[reference-처음-여는-폴더와-받은-kb]: https://github.com/ko-itbuddy/anchorwiki/blob/main/docs/reference.md#처음-여는-폴더와-받은-kb

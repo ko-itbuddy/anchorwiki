@@ -8,6 +8,7 @@ from kagkit.adapters.call_graph.sites import Definition, FileCode
 from kagkit.adapters.route_map.syntax import field, parse_loosely, text
 from kagkit.domain.code_facts import RefFact
 from kagkit.domain.code_jobs import python_inheritance
+from kagkit.domain.qualified_name import around, last_with_types
 from kagkit.domain.signatures import shown
 
 
@@ -51,8 +52,9 @@ def concrete(files: Mapping[str, str], codes: Mapping[str, FileCode]) -> dict[st
     methods: dict[tuple[str, str, str], list[Definition]] = {}
     for path, code in codes.items():
         for item in code.definitions:
-            owner, dot, name = item.symbol.qualname.rpartition(".")
-            if dot and item.symbol.kind == "function" and not item.abstract and not item.symbol.bodyless:
+            owner = around(item.symbol.qualname)
+            name = last_with_types(item.symbol.qualname)
+            if owner and item.symbol.kind == "function" and not item.abstract and not item.symbol.bodyless:
                 methods.setdefault((path, owner, name), []).append(item)
     result: dict[str, list[RefFact]] = {}
     for (path, owner, name), items in methods.items():
