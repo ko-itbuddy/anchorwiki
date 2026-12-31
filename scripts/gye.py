@@ -161,8 +161,9 @@ def retire_legacy_setup() -> int:
             "  On POSIX, set the copied files to mode 600.\n"
             "  For each existing wiki, run gye build --kb <name or path> before the first gye check.\n"
             "  For an archive install, gye self uninstall removes the installed Gungye Wiki program, its owned launcher, "
-            "and any marked legacy launcher. It also removes AI tool integrations and owned wiki hooks by default.\n"
-            "  It keeps the previous program in ~/.local/share/anchorwiki/program, both versions' settings and caches, "
+            "and any marked legacy launcher. By default it also removes AI tool integrations and the current plugin bundle, "
+            "along with owned wiki hooks.\n"
+            "  It keeps the previous program in ~/.local/share/anchorwiki/program, both settings folders, the search and parser caches, "
             "and your wikis. Verify the copied settings before removing the previous program or settings yourself."
         )
     return 0
