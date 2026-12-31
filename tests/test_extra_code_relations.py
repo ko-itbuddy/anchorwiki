@@ -619,6 +619,81 @@ class Web {
         )
         self.assert_cpython_waits((name, setup + body) for name, body in cases)
 
+    def test_python_collection_unpacking_batches_match_cpython(self):
+        call = 'create_task(client.get("https://orders.example/a"))'
+        setup = """\
+def replacement(value):
+    helper(value)
+    return ()
+
+class Key:
+    def __hash__(self):
+        global create_task
+        create_task = replacement
+        return 21
+
+gate = Key()
+a = {}
+from asyncio import create_task
+"""
+        cases = (
+            ("set hashes before unpacking", f"{{gate, *{call}}}"),
+            ("dict hashes before unpacking", f"{{gate: 1, **({call} or {{}})}}"),
+            ("set hashes each item after unpacking", f"{{*(), gate, {call}}}"),
+            ("set without unpacking batches items", f"{{gate, {call}}}"),
+            ("set batches leading items before unpacking", f"{{gate, {call}, *a}}"),
+            ("dict without unpacking batches pairs", f'{{gate: 1, "k": {call}}}'),
+            ("dict batches adjacent pairs after unpacking", f'{{**{{}}, gate: 1, "k": {call}}}'),
+        )
+        self.assert_cpython_waits((name, setup + body) for name, body in cases)
+
+    def test_python_loop_defined_writers_match_cpython(self):
+        call = 'create_task(client.get("https://orders.example/a"))'
+        writer = "    def mutate():\n        global create_task\n        create_task = helper\n"
+        setup = """\
+class CounterIter:
+    i = 0
+
+    def __iter__(self):
+        return self
+
+    def __next__(self):
+        self.i += 1
+        if self.i == 2:
+            mutate()
+        if self.i > limit:
+            raise StopIteration
+        return self.i
+
+from asyncio import create_task
+"""
+        self.assert_cpython_waits((
+            ("next iteration calls loop-defined writer",
+             f"{setup}limit = 2\nfor item in CounterIter():\n    {call}\n{writer}"),
+            ("while condition calls loop-defined writer",
+             "from asyncio import create_task\n"
+             "def cond():\n    if count == 1:\n        mutate()\n    return count < 2\n"
+             f"count = 0\nwhile cond():\n    {call}\n{writer}    count += 1\n"),
+            ("star import on the second iteration",
+             "from asyncio import create_task\nfor item in (0, 1):\n"
+             f"    if item:\n        from fixture_exports import *\n    {call}\n"),
+        ), calls_per_run=2)
+        self.assert_cpython_waits((
+            ("iterator exhaustion calls loop-defined writer",
+             f"{setup}limit = 1\nfor item in CounterIter():\n{writer}{call}\n"),
+        ))
+
+    def test_python_nested_loops_record_linear_events(self):
+        code = (
+            "import httpx\nclient = httpx.AsyncClient()\nfrom asyncio import create_task\n"
+            + "".join("    " * level + "for x in (0,):\n" for level in range(16))
+            + "    " * 16 + 'create_task(client.get("https://orders.example/a"))\n'
+        )
+        self.assert_reader_waits(PythonClientReader(), "web.py", code, [False])
+        walk = service_waits._PyWalk()
+        walk.visit(ast.parse(code), (service_waits._PyScope("module"),))
+        self.assertLessEqual(len(walk.events), 120)
+
     def test_python_pattern_and_exception_order_matches_cpython(self):
         call = 'create_task(client.get("http://orders.example/a"))'
         task = "from asyncio import create_task"

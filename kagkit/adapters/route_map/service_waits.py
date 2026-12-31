@@ -47,7 +47,7 @@ _COMPREHENSIONS = (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)
 _BRANCHES = (ast.Try, ast.TryStar, ast.Match)
 _SHORT_CIRCUIT = (ast.Compare, ast.BoolOp, ast.If, ast.IfExp, ast.While, ast.Assert)
 _IMPLICIT_CALLS = (ast.Attribute, ast.Subscript, ast.BinOp, ast.UnaryOp, ast.FormattedValue,
-                   ast.Starred, ast.Raise, ast.Await, ast.Set, ast.Dict)
+                   ast.Starred, ast.Raise, ast.Await)
 
 
 @dataclass(frozen=True)
@@ -93,12 +93,35 @@ class _PyInvoke:
     """An operation that can execute user code."""
 
 
+@dataclass(frozen=True)
+class _PyRepeat:
+    local_names: tuple[str, ...]
+    global_names: tuple[str, ...]
+    deferred_globals: tuple[str, ...]
+    invokes: bool
+
+
+@dataclass
+class _LoopFrame:
+    scope: _PyScope
+    depth: int
+    local_names: set[str] = dataclass_field(default_factory=set)
+    global_names: set[str] = dataclass_field(default_factory=set)
+    deferred_globals: set[str] = dataclass_field(default_factory=set)
+    invokes: bool = False
+
+
 _INVOKE = _PyInvoke()
-_PyEvent = tuple[_PyChain, _PyBinding | _PyDefAnchor | _PyInvoke | ast.Call | ast.Name]
+_EMPTY_REPEAT = _PyRepeat((), (), (), False)
+_PyEvent = tuple[_PyChain, _PyBinding | _PyDefAnchor | _PyInvoke | _PyRepeat | ast.Call | ast.Name]
 
 
 def _in_deferred(chain: _PyChain) -> bool:
     return any(scope.deferred for scope in chain)
+
+
+def _deferred_depth(chain: _PyChain) -> int:
+    return sum(scope.deferred for scope in chain)
 
 
 def _nonlocal_scope(name: str, enclosing: _PyChain) -> _PyScope | None:
@@ -164,9 +187,45 @@ class _PyWalk:
         self.events: list[_PyEvent] = []
         self.awaited: set[ast.expr] = set()
         self.call_roots: set[ast.Name] = set()
+        self.loops: list[_LoopFrame] = []
 
     def bind(self, chain: _PyChain, name: str, value: object, conditional: bool) -> None:
         self.events.append((chain, _PyBinding(name, value, conditional)))
+        scope = chain[-1]
+        if self.loops and value is not _ANNOTATED and name not in scope.nonlocals_set:
+            depth = _deferred_depth(chain)
+            is_global = scope.kind == "module" or name in scope.globals_set
+            for frame in self.loops:
+                if is_global and depth > frame.depth:
+                    frame.deferred_globals.add(name)
+                elif depth == frame.depth:
+                    if is_global:
+                        frame.global_names.add(name)
+                    elif scope is frame.scope and scope.kind == "class":
+                        frame.local_names.add(name)
+
+    def invoke(self, chain: _PyChain) -> None:
+        self.events.append((chain, _INVOKE))
+        if self.loops:
+            depth = _deferred_depth(chain)
+            for frame in self.loops:
+                if frame.depth == depth:
+                    frame.invokes = True
+
+    def begin_loop(self, chain: _PyChain) -> int:
+        slot = len(self.events)
+        self.events.append((chain, _EMPTY_REPEAT))
+        self.loops.append(_LoopFrame(chain[-1], _deferred_depth(chain)))
+        return slot
+
+    def end_loop(self, slot: int, chain: _PyChain) -> None:
+        frame = self.loops.pop()
+        self.events[slot] = (chain, _PyRepeat(
+            tuple(sorted(frame.local_names)),
+            tuple(sorted(frame.global_names)),
+            tuple(sorted(frame.deferred_globals)),
+            frame.invokes,
+        ))
 
     def visit(self, node: ast.AST, chain: _PyChain, conditional: bool = False) -> None:
         scope = chain[-1]
@@ -203,16 +262,16 @@ class _PyWalk:
             self.visit(node.left, chain, conditional)
             for index, comparator in enumerate(node.comparators):
                 self.visit(comparator, chain, conditional or index > 0)
-                self.events.append((chain, _INVOKE))
+                self.invoke(chain)
         elif isinstance(node, ast.BoolOp):
             for index, value in enumerate(node.values):
                 if index > 0:
-                    self.events.append((chain, _INVOKE))
+                    self.invoke(chain)
                 self.visit(value, chain, conditional or index > 0)
         else:
-            start = len(self.events)
+            slot = self.begin_loop(chain) if isinstance(node, ast.While) else None
             self.visit(node.test, chain, conditional or isinstance(node, ast.Assert))
-            self.events.append((chain, _INVOKE))
+            self.invoke(chain)
             if isinstance(node, ast.Assert):
                 if node.msg is not None:
                     self.visit(node.msg, chain, True)
@@ -222,25 +281,46 @@ class _PyWalk:
             else:
                 for statement in node.body:
                     self.visit(statement, chain, True)
-                if isinstance(node, ast.While):
-                    self.repeat_effects(start, chain)
+                if slot is not None:
+                    self.end_loop(slot, chain)
                 for statement in node.orelse:
                     self.visit(statement, chain, True)
 
-    def repeat_effects(self, start: int, chain: _PyChain) -> None:
-        # A later iteration can begin with side effects from anywhere in the previous one.
-        depth = sum(scope.deferred for scope in chain)
-        effects: list[_PyEvent] = []
-        for event_chain, event in self.events[start:]:
-            if sum(scope.deferred for scope in event_chain) != depth:
-                continue
-            if isinstance(event, _PyInvoke):
-                effects.append((event_chain, event))
-            elif isinstance(event, _PyBinding):
-                scope = event_chain[-1]
-                if scope is chain[-1] or event.name in scope.globals_set:
-                    effects.append((event_chain, replace(event, conditional=True)))
-        self.events[start:start] = effects
+    def collection(self, node: ast.Dict | ast.Set, chain: _PyChain, conditional: bool) -> None:
+        pending = False
+        if isinstance(node, ast.Dict):
+            for key, value in zip(node.keys, node.values):
+                if key is None:
+                    if pending:
+                        self.invoke(chain)
+                        pending = False
+                    self.visit(value, chain, conditional)
+                    # Merging a literal empty dict cannot call mapping or key hooks.
+                    if not (isinstance(value, ast.Dict) and not value.keys):
+                        self.invoke(chain)
+                else:
+                    self.visit(key, chain, conditional)
+                    self.visit(value, chain, conditional)
+                    pending = True
+        else:
+            seen_star = False
+            for element in node.elts:
+                if isinstance(element, ast.Starred):
+                    if pending:
+                        self.invoke(chain)
+                        pending = False
+                    seen_star = True
+                    # The empty tuple takes the unpacking path without adding or hashing items.
+                    if not (isinstance(element.value, ast.Tuple) and not element.value.elts):
+                        self.visit(element, chain, conditional)
+                else:
+                    self.visit(element, chain, conditional)
+                    if seen_star:
+                        self.invoke(chain)
+                    else:
+                        pending = True
+        if pending:
+            self.invoke(chain)
 
     def children(self, node: ast.AST, chain: _PyChain, conditional: bool) -> None:
         if isinstance(node, ast.Await):
@@ -248,7 +328,7 @@ class _PyWalk:
         if isinstance(node, ast.ExceptHandler):
             if node.type is not None:
                 self.visit(node.type, chain, conditional)
-                self.events.append((chain, _INVOKE))
+                self.invoke(chain)
             if node.name:
                 self.bind(chain, node.name, _OTHER, conditional)
             for statement in node.body:
@@ -259,32 +339,27 @@ class _PyWalk:
         if isinstance(node, ast.Match):
             self.visit(node.subject, chain, conditional)
             for case in node.cases:
-                self.events.append((chain, _INVOKE))
+                self.invoke(chain)
                 self.visit(case, chain, True)
             return
         if isinstance(node, ast.match_case):
             self.visit(node.pattern, chain, True)
             if node.guard is not None:
                 self.visit(node.guard, chain, True)
-                self.events.append((chain, _INVOKE))
+                self.invoke(chain)
             for statement in node.body:
                 self.visit(statement, chain, True)
             return
         conditional = conditional or isinstance(node, _BRANCHES)
         if isinstance(node, (ast.Tuple, ast.List)) and isinstance(node.ctx, ast.Store):
-            self.events.append((chain, _INVOKE))
-        if isinstance(node, ast.Dict):
-            for key, value in zip(node.keys, node.values):
-                if key is not None:
-                    self.visit(key, chain, conditional)
-                self.visit(value, chain, conditional)
-                if key is None:
-                    self.events.append((chain, _INVOKE))
+            self.invoke(chain)
+        if isinstance(node, (ast.Dict, ast.Set)):
+            self.collection(node, chain, conditional)
         else:
             for part in ast.iter_child_nodes(node):
                 self.visit(part, chain, conditional)
         if isinstance(node, _IMPLICIT_CALLS):
-            self.events.append((chain, _INVOKE))
+            self.invoke(chain)
         if isinstance(node, (ast.MatchAs, ast.MatchStar)) and node.name:
             self.bind(chain, node.name, _OTHER, conditional)
         elif isinstance(node, ast.MatchMapping) and node.rest:
@@ -302,19 +377,19 @@ class _PyWalk:
         for keyword in node.keywords:
             self.visit(keyword.value, chain, conditional)
             if keyword.arg is None:
-                self.events.append((chain, _INVOKE))
+                self.invoke(chain)
         self.events.append((chain, node))
-        self.events.append((chain, _INVOKE))
+        self.invoke(chain)
 
     def with_body(self, node: ast.With | ast.AsyncWith, chain: _PyChain, conditional: bool) -> None:
         for item in node.items:
             self.visit(item.context_expr, chain, conditional)
-            self.events.append((chain, _INVOKE))
+            self.invoke(chain)
             if item.optional_vars is not None:
                 self.visit(item.optional_vars, chain, conditional)
         for statement in node.body:
             self.visit(statement, chain, conditional)
-        self.events.append((chain, _INVOKE))
+        self.invoke(chain)
 
     def function(self, node: ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda,
                  chain: _PyChain, conditional: bool) -> None:
@@ -335,7 +410,7 @@ class _PyWalk:
             if node.returns is not None:
                 self.visit(node.returns, chain, conditional)
             if node.decorator_list:
-                self.events.append((chain, _INVOKE))
+                self.invoke(chain)
             self.bind(chain, node.name, _OTHER, conditional)
         if not _in_deferred(chain):
             self.events.append((chain, _PyDefAnchor(inner[-1])))
@@ -349,12 +424,12 @@ class _PyWalk:
         for expression in (*node.decorator_list, *node.bases, *(key.value for key in node.keywords)):
             self.visit(expression, chain, conditional)
         if node.bases or node.keywords:
-            self.events.append((chain, _INVOKE))
+            self.invoke(chain)
         inner = (*chain, _PyScope("class", conditional=conditional))
         for statement in node.body:
             self.visit(statement, inner)
         if node.bases or node.keywords or node.decorator_list:
-            self.events.append((chain, _INVOKE))
+            self.invoke(chain)
         self.bind(chain, node.name, _OTHER, conditional)
 
     def comprehension(self, node: ast.ListComp | ast.SetComp | ast.DictComp | ast.GeneratorExp,
@@ -364,18 +439,18 @@ class _PyWalk:
         for index, generator in enumerate(node.generators):
             iterable_chain = inner if index else chain
             self.visit(generator.iter, iterable_chain, conditional or index > 0)
-            self.events.append((iterable_chain, _INVOKE))
+            self.invoke(iterable_chain)
             if index == 0 and deferred and not _in_deferred(chain):
                 self.events.append((chain, _PyDefAnchor(inner[-1])))
             self.visit(generator.target, inner, True)
             for condition in generator.ifs:
                 self.visit(condition, inner, True)
-                self.events.append((inner, _INVOKE))
+                self.invoke(inner)
         expressions = (node.key, node.value) if isinstance(node, ast.DictComp) else (node.elt,)
         for expression in expressions:
             self.visit(expression, inner, True)
         if isinstance(node, (ast.SetComp, ast.DictComp)):
-            self.events.append((inner, _INVOKE))
+            self.invoke(inner)
 
     def imports(self, node: ast.Import | ast.ImportFrom, chain: _PyChain, conditional: bool) -> None:
         for alias in node.names:
@@ -392,24 +467,25 @@ class _PyWalk:
                    chain: _PyChain, conditional: bool) -> None:
         if isinstance(node, (ast.For, ast.AsyncFor)):
             self.visit(node.iter, chain, conditional)
-            self.events.append((chain, _INVOKE))
-            start = len(self.events)
+            self.invoke(chain)
+            slot = self.begin_loop(chain)
             self.visit(node.target, chain, True)
             for statement in node.body:
                 self.visit(statement, chain, True)
-            self.repeat_effects(start, chain)
+            self.invoke(chain)
+            self.end_loop(slot, chain)
             for statement in node.orelse:
                 self.visit(statement, chain, True)
             return
         if isinstance(node, ast.AugAssign) and not isinstance(node.target, ast.Name):
             self.visit(node.target, chain, conditional)
             self.visit(node.value, chain, conditional)
-            self.events.append((chain, _INVOKE))
+            self.invoke(chain)
             return
         if node.value is not None:
             self.visit(node.value, chain, conditional)
         if isinstance(node, ast.AugAssign):
-            self.events.append((chain, _INVOKE))
+            self.invoke(chain)
         if isinstance(node, ast.NamedExpr):
             target_chain = chain
             while target_chain[-1].kind == "comp":
@@ -461,6 +537,18 @@ def _collect_bindings(events: Sequence[_PyEvent]) -> None:
             owner.locals[event.name].append(value)
 
 
+def _taint_scope(scope: _PyScope, names: Sequence[str]) -> None:
+    for name in names:
+        if name == "*":
+            for key in scope.live:
+                scope.live[key] = [_OTHER]
+            scope.star_live = True
+            scope.deleted_after_star.clear()
+        else:
+            scope.live[name] = [_OTHER]
+            scope.deleted_after_star.discard(name)
+
+
 def _live_binding(chain: _PyChain, event: _PyBinding, seen_global_writers: set[str], *, in_deferred: bool) -> None:
     scope, name = chain[-1], event.name
     conditional = event.conditional
@@ -474,14 +562,8 @@ def _live_binding(chain: _PyChain, event: _PyBinding, seen_global_writers: set[s
         conditional = _escapes_conditionally(chain, event)
     if scope.kind not in {"module", "class"}:
         return
-    if name == "*":
-        for key in scope.live:
-            scope.live[key] = [_OTHER]
-        scope.star_live = True
-        scope.deleted_after_star.clear()
-    elif conditional:
-        scope.live[name] = [_OTHER]
-        scope.deleted_after_star.discard(name)
+    if name == "*" or conditional:
+        _taint_scope(scope, (name,))
     elif event.value is _DELETED:
         scope.live.pop(name, None)
         if scope.star_live:
@@ -509,15 +591,22 @@ def _python_bindings(tree: ast.Module) -> tuple[dict[ast.Call, str], set[ast.exp
             scope.module_at_def = {name: list(values) for name, values in module.live.items()}
             scope.star_at_def = module.star_live
             scope.deleted_at_def = set(module.deleted_after_star)
+        elif isinstance(event, _PyRepeat):
+            seen_global_writers.update(event.deferred_globals)
+            if not in_deferred:
+                _taint_scope(module, event.global_names)
+                if chain[-1].kind == "class":
+                    _taint_scope(chain[-1], event.local_names)
+                if event.invokes:
+                    _taint_scope(module, tuple(seen_global_writers))
         elif isinstance(event, ast.Name):
             found = _lookup(event.id, chain, in_deferred=in_deferred)
             if len(found) == 1 and isinstance(found[0], _Import):
                 loaded_names[event] = found[0].dotted
         elif isinstance(event, ast.Call):
             dotted_calls[event] = _dotted_at(event.func, loaded_names)
-        elif not in_deferred:
-            for name in seen_global_writers:
-                module.live[name] = [_OTHER]
+        elif isinstance(event, _PyInvoke) and not in_deferred:
+            _taint_scope(module, tuple(seen_global_writers))
     return dotted_calls, walk.awaited
 
 
