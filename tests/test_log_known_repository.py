@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import unittest
 
-from kagkit.adapters.own_log import read_own_log
+from gungye_wiki.adapters.own_log import read_own_log
 from scripts import add_source, init, peers
 from tests.test_log_repos import RepoCase
 

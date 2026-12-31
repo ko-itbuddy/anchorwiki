@@ -7,10 +7,10 @@ import os
 import unittest
 from unittest import mock
 
-from kagkit.adapters.ai_session import session_here
-from kagkit.application.review_uc import add_review_verdict, next_review_item, promote_row
-from kagkit.domain.row_hash import checked_by_person
-from kagkit.domain.who_wrote import sealed
+from gungye_wiki.adapters.ai_session import session_here
+from gungye_wiki.application.review_uc import add_review_verdict, next_review_item, promote_row
+from gungye_wiki.domain.row_hash import checked_by_person
+from gungye_wiki.domain.who_wrote import sealed
 from scripts import promote, review
 from scripts._wiring import load_kb_context
 from tests.test_log_write import DAY, WriteCase

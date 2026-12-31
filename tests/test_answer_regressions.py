@@ -6,15 +6,15 @@ import unittest
 from dataclasses import replace
 from unittest.mock import MagicMock, patch
 
-from kagkit.application import seed_uc
-from kagkit.application.open_ends_uc import _open_places
-from kagkit.application.snapshot_uc import snapshot_sources
-from kagkit.application.wiki_reads import SoFar, Wiki
-from kagkit.domain.answer_schema import AnswerPacket, render_answer_markdown
-from kagkit.domain.filters import Where
-from kagkit.domain.found_rows import QueryOutcome
-from kagkit.domain.model import Rows, SourceUnreachableError
-from kagkit.domain.names import exact_names, is_called, keys_of_name, keys_of_row
+from gungye_wiki.application import seed_uc
+from gungye_wiki.application.open_ends_uc import _open_places
+from gungye_wiki.application.snapshot_uc import snapshot_sources
+from gungye_wiki.application.wiki_reads import SoFar, Wiki
+from gungye_wiki.domain.answer_schema import AnswerPacket, render_answer_markdown
+from gungye_wiki.domain.filters import Where
+from gungye_wiki.domain.found_rows import QueryOutcome
+from gungye_wiki.domain.model import Rows, SourceUnreachableError
+from gungye_wiki.domain.names import exact_names, is_called, keys_of_name, keys_of_row
 from tests.test_answer_length import edge, fact, said
 
 POST = "POST /v1/orders"

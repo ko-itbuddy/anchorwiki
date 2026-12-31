@@ -1,6 +1,6 @@
 """Data-driven 6-language showcase landing pages (ko, en, ja, zh-CN, es, de).
 
-Plugin-first onboarding, self-improving `anc log` loop front and center,
+Plugin-first onboarding, self-improving `gye log` loop front and center,
 desktop SVG + mobile vertical flow fallbacks, dynamic version from pyproject.toml,
 5-way comparison matrix, and Diataxis 4-quadrant navigation hub.
 """
@@ -96,10 +96,10 @@ def _flow_diagram(d: dict[str, Any]) -> str:
 
 
 def _worklog_svg() -> str:
-    return """<svg viewBox="0 0 460 214" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Self-improving anc log loop">
+    return """<svg viewBox="0 0 460 214" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Self-improving gye log loop">
   <rect x="16" y="20" width="186" height="62" rx="12" fill="var(--bg-alt)" stroke="#D95D2E" stroke-width="2.2"/>
   <text x="109" y="45" text-anchor="middle" font-size="11" font-weight="800" fill="#D95D2E">1. AUTO-CAPTURE</text>
-  <text x="109" y="66" text-anchor="middle" font-size="12" font-weight="700" fill="var(--text)">anc log learn --files</text>
+  <text x="109" y="66" text-anchor="middle" font-size="12" font-weight="700" fill="var(--text)">gye log learn --files</text>
   <line x1="202" y1="51" x2="250" y2="51" stroke="#D95D2E" stroke-width="2.4"/><polygon points="250,45 262,51 250,57" fill="#D95D2E"/>
   <rect x="262" y="20" width="182" height="62" rx="12" fill="var(--bg-alt)" stroke="#2B7A9B" stroke-width="2.2"/>
   <text x="353" y="45" text-anchor="middle" font-size="11" font-weight="800" fill="#2B7A9B">2. VERIFY</text>
@@ -107,7 +107,7 @@ def _worklog_svg() -> str:
   <line x1="353" y1="82" x2="353" y2="114" stroke="#2B7A9B" stroke-width="2.4"/><polygon points="347,114 353,126 359,114" fill="#2B7A9B"/>
   <rect x="262" y="126" width="182" height="64" rx="12" fill="var(--surface)" stroke="#1A7F37" stroke-width="2.4"/>
   <text x="353" y="151" text-anchor="middle" font-size="11" font-weight="800" fill="#1A7F37">3. RECALL</text>
-  <text x="353" y="172" text-anchor="middle" font-size="12" font-weight="700" fill="var(--text)">anc log lessons --files</text>
+  <text x="353" y="172" text-anchor="middle" font-size="12" font-weight="700" fill="var(--text)">gye log lessons --files</text>
   <line x1="262" y1="158" x2="214" y2="158" stroke="#1A7F37" stroke-width="2.4"/><polygon points="214,152 202,158 214,164" fill="#1A7F37"/>
   <rect x="16" y="126" width="186" height="64" rx="12" fill="var(--surface)" stroke="#9A6700" stroke-width="2"/>
   <text x="109" y="151" text-anchor="middle" font-size="11" font-weight="800" fill="#9A6700">4. DRIFT &amp; SHARE</text>
@@ -162,7 +162,7 @@ def _hub_svg() -> str:
   <text x="230" y="47" text-anchor="middle" font-size="9.5" font-weight="800" fill="#D95D2E">refers_to</text>
   <text x="230" y="76" text-anchor="middle" font-size="9.5" font-weight="700" fill="var(--muted)">same | changed | gone</text>
   <rect x="18" y="124" width="424" height="36" rx="10" fill="#16202E" stroke="#D95D2E" stroke-width="2"/>
-  <text x="230" y="146" text-anchor="middle" font-size="11.5" font-weight="700" fill="#FFFFFF">anc answer --every-kb · anc link scan (Jira / Confluence / Figma)</text>
+  <text x="230" y="146" text-anchor="middle" font-size="11.5" font-weight="700" fill="#FFFFFF">gye answer --every-kb · gye link scan (Jira / Confluence / Figma)</text>
   <rect x="18" y="174" width="134" height="36" rx="8" fill="var(--surface)" stroke="var(--border)" stroke-width="1.5"/>
   <text x="85" y="196" text-anchor="middle" font-size="10.5" font-weight="700" fill="var(--teal)">same_as (key match)</text>
   <rect x="163" y="174" width="134" height="36" rx="8" fill="var(--surface)" stroke="var(--border)" stroke-width="1.5"/>
@@ -207,68 +207,67 @@ def _storage_diagram(d: dict[str, Any]) -> str:
     return svg + mobile
 
 
-_PLUGIN_SNIPPET = """claude plugin marketplace add ko-itbuddy/anchorwiki
-claude plugin install anchorwiki@anchorwiki-marketplace
-codex plugin marketplace add ko-itbuddy/anchorwiki
-codex plugin add anchorwiki@anchorwiki-marketplace
+_PLUGIN_SNIPPET = """claude plugin marketplace add ko-itbuddy/gungye-wiki
+claude plugin install gungye-wiki@gungye-wiki-marketplace
+codex plugin marketplace add ko-itbuddy/gungye-wiki
+codex plugin add gungye-wiki@gungye-wiki-marketplace
 agy plugin install <plugin-folder>
-anc install parsers --yes"""
+gye install parsers --yes"""
 
-_ONELINE_SNIPPET = """curl -fsSL https://raw.githubusercontent.com/ko-itbuddy/anchorwiki/main/install.sh | sh
-irm https://raw.githubusercontent.com/ko-itbuddy/anchorwiki/main/install.ps1 | iex
-anc install parsers --yes
-anc self update
-anc self uninstall --dry-run"""
+_ONELINE_SNIPPET = """curl -fsSL https://raw.githubusercontent.com/ko-itbuddy/gungye-wiki/main/install.sh | sh
+irm https://raw.githubusercontent.com/ko-itbuddy/gungye-wiki/main/install.ps1 | iex
+gye install parsers --yes
+gye self update
+gye self uninstall --dry-run"""
 
-_CLONE_SNIPPET_KO = """git clone https://github.com/ko-itbuddy/anchorwiki.git
-cd anchorwiki
+_CLONE_SNIPPET_KO = """git clone https://github.com/ko-itbuddy/gungye-wiki.git
+cd gungye-wiki
 uv run scripts/install.py --verify
 uv run scripts/answer.py --kb examples/shop/kb "환불 가능 기간은 어디서 검사해?" """
 
-_CLONE_SNIPPET_EN = """git clone https://github.com/ko-itbuddy/anchorwiki.git
-cd anchorwiki
+_CLONE_SNIPPET_EN = """git clone https://github.com/ko-itbuddy/gungye-wiki.git
+cd gungye-wiki
 uv run scripts/install.py --verify
 uv run scripts/answer.py --kb examples/shop/kb "check_refund_window" """
 
-_FEAT_LOG = """anc log learn "Duplicate webhook" "Check idempotency key first" --files src/pay/webhook.py
-anc log lessons --files src/pay/webhook.py
-anc log add done "[pay] Timeout retry rules"
-anc log ask --when 7d"""
+_FEAT_LOG = """gye log learn "Duplicate webhook" "Check idempotency key first" --files src/pay/webhook.py
+gye log lessons --files src/pay/webhook.py
+gye log add done "[pay] Timeout retry rules"
+gye log ask --when 7d"""
 
-_FEAT_IMPACT_KO = """anc answer "check_refund_window 지우면 어디가 깨져?"
-anc answer "orders 테이블 바꾸면 뭐 봐야 해?" """
+_FEAT_IMPACT_KO = """gye answer "check_refund_window 지우면 어디가 깨져?"
+gye answer "orders 테이블 바꾸면 뭐 봐야 해?" """
 
-_FEAT_IMPACT_EN = """anc answer "what breaks if check_refund_window is removed?"
-anc answer "orders" """
+_FEAT_IMPACT_EN = """gye answer "what breaks if check_refund_window is removed?"
+gye answer "orders" """
 
-_FEAT_CRUD_KO = """anc answer "orders"
-anc map --follow orders.receiver_name
-anc answer "orders.receiver_name 이 비면 어디서 문제가 돼?" """
+_FEAT_CRUD_KO = """gye answer "orders"
+gye map --follow orders.receiver_name
+gye answer "orders.receiver_name 이 비면 어디서 문제가 돼?" """
 
-_FEAT_CRUD_EN = """anc answer "orders"
-anc map --follow orders.receiver_name
-anc answer "what if orders.receiver_name is NULL?" """
+_FEAT_CRUD_EN = """gye answer "orders"
+gye map --follow orders.receiver_name
+gye answer "what if orders.receiver_name is NULL?" """
 
-_FEAT_MULTI_KO = """anc answer --every-kb "환불 규정이 뭐야?"
-anc link add rule.refund_api team-docs rule.refund_policy --rel refers_to
-anc link scan team-docs --apply
-anc link list"""
+_FEAT_MULTI_KO = """gye answer --every-kb "환불 규정이 뭐야?"
+gye link add rule.refund_api team-docs rule.refund_policy --rel refers_to
+gye link scan team-docs --apply
+gye link list"""
 
-_FEAT_MULTI_EN = """anc answer --every-kb "refund policy"
-anc link add rule.refund_api team-docs rule.refund_policy --rel refers_to
-anc link scan team-docs --apply
-anc link list"""
+_FEAT_MULTI_EN = """gye answer --every-kb "refund policy"
+gye link add rule.refund_api team-docs rule.refund_policy --rel refers_to
+gye link scan team-docs --apply
+gye link list"""
 
 
 LANDINGS: dict[str, dict[str, Any]] = {
     "ko": {
         "out": "index.html",
-        "title": "AnchorWiki · 모든 답에 근거를 걸어 둡니다",
+        "title": "누가 근거 없이 말하였는가?",
         "section": "소개 · 빠른 시작",
         "badge_suffix": "로컬 KAG 지식 베이스 · 플러그인 우선",
-        "h1_line1": "모든 답에 근거를",
-        "h1_line2": "걸어 둡니다",
-        "sub": "서버·벡터 DB·API 키 없이, 여러 저장소의 코드·문서·티켓·화면과 자가 발전 교훈(<code>anc log</code>)을 <code>파일:줄·커밋</code>으로 잇습니다.",
+        "slogan": "누가 근거 없이 말하였는가?",
+        "sub": "출처가 있는 사실만 증명하고, 근거 없는 짐작은 관심법 <code>heuristic</code> 배지로 격리하는 제로 환각 위키입니다.",
         "cta_primary": ("AI 플러그인으로 시작하기 →", "docs/guide/install.html#ai-플러그인으로-설치하기"),
         "cta_secondary": ("전체 README 보기", "overview.html"),
         "install_tabs": ("AI 플러그인 (권장)", "한 줄 CLI", "저장소 + 예제"),
@@ -287,7 +286,7 @@ LANDINGS: dict[str, dict[str, Any]] = {
         "flow_aria": "화면에서 테이블까지 근거 연결 흐름도",
         "feat_kicker": "Interactive Explorer",
         "feat_h2": "질문 하나, 원문 그대로의 교훈으로 무엇까지 달라지나요?",
-        "feat_tabs": ("1. 자가 발전 (anc log)", "2. 영향 추적", "3. CRUD·빈 값", "4. 위키 간 연결"),
+        "feat_tabs": ("1. 자가 발전 (gye log)", "2. 영향 추적", "3. CRUD·빈 값", "4. 위키 간 연결"),
         "feat_notes": (
             ("4개 CLI의 훅이 컨텍스트 압축 뒤와 파일 편집 전에 관련 교훈을 자동으로 불러옵니다. 최대 50건·24,000자. ", "작업 일지 안내 →", "docs/work-log.html"),
             ("1a는 직접 관계와 이 항목으로 들어오는 화면·API·작업을 보여 줍니다. impact-report의 mark_diagram과 mark_screen으로 HTML/SVG 보고서를 만듭니다. ", "4. 물어보기 →", "docs/guide/ask.html"),
@@ -296,7 +295,7 @@ LANDINGS: dict[str, dict[str, Any]] = {
         ),
         "cmp_kicker": "Why KAG?",
         "cmp_h2": "다른 위키·코드 지식 도구와 무엇이 다른가요?",
-        "cmp_headers": ("비교 항목", "수동 팀 위키", "클라우드 AI 위키", "벡터 RAG", "로컬 마크다운", "AnchorWiki"),
+        "cmp_headers": ("비교 항목", "수동 팀 위키", "클라우드 AI 위키", "벡터 RAG", "로컬 마크다운", "Gungye Wiki"),
         "cmp_rows": (
             ("실행 위치·보안", "클라우드", "외부 업로드", "임베딩 API·DB", "로컬 파일", "100% 로컬 · API 키 0"),
             ("화면→API→DB 추적", "수동 작성", "AI 요약 문장", "비슷한 조각", "없음", "멀티홉·CRUD·NULL 확정"),
@@ -321,16 +320,15 @@ LANDINGS: dict[str, dict[str, Any]] = {
             ("레퍼런스 (조회)", "명령·배지·설정 규격", "배지 뜻, 헥사고날 커넥터, 다중 위키 연결 규격을 빠르게 찾습니다.", [("답에 붙는 표시 (배지) →", "docs/guide/badges.html"), ("자세한 설정과 규격 →", "docs/reference.html"), ("영향 보고서 형식 →", "docs/impact-report-format.html"), ("변경 기록 (Changelog) →", "CHANGELOG.html")]),
             ("원리 (이해)", "왜 정적 KAG인가", "RAG·CAG와의 차이, 위키 분리 기준, 저장 구조를 이해합니다.", [("RAG vs CAG vs KAG →", "docs/rag-vs-cag-vs-kag.html"), ("아키텍처 설명 →", "docs/architecture.html"), ("프로젝트별 vs 통합 위키 →", "docs/guide/one-wiki-or-many.html")]),
         ),
-        "search_plain": "AnchorWiki 모든 답에 근거를 걸어 둡니다 AI 플러그인 자가 발전 루프 anc log 영향 추적 CRUD 위키 간 연결 대용량 파일 git-annex 보안 impact-report 영향 보고서 교훈 자동 조회 훅",
+        "search_plain": "Gungye Wiki 모든 답에 근거를 걸어 둡니다 AI 플러그인 자가 발전 루프 gye log 영향 추적 CRUD 위키 간 연결 대용량 파일 git-annex 보안 impact-report 영향 보고서 교훈 자동 조회 훅",
     },
     "en": {
         "out": "en/index.html",
-        "title": "AnchorWiki · Every answer, pinned to its source",
+        "title": "Who spoke without a source?",
         "section": "Start Here",
         "badge_suffix": "Local KAG Knowledge Base · Plugin-First",
-        "h1_line1": "Every answer,",
-        "h1_line2": "pinned to its source",
-        "sub": "Connect multi-repo code, docs, tickets, screens, and self-improving lessons (<code>anc log</code>) to exact <code>file:line</code> and commits—zero servers, zero vector DBs, zero API keys.",
+        "slogan": "Who spoke without a source?",
+        "sub": "The wiki keeps verified facts tied to their sources and marks unsupported guesses with the <code>heuristic</code> badge.",
         "cta_primary": ("Install AI Plugin →", "docs/guide/en/install.html#install-as-an-ai-plugin"),
         "cta_secondary": ("Full README", "en/overview.html"),
         "install_tabs": ("AI Plugin (Recommended)", "One-line CLI", "Clone & Example"),
@@ -349,7 +347,7 @@ LANDINGS: dict[str, dict[str, Any]] = {
         "flow_aria": "Screen to DB table provenance flow",
         "feat_kicker": "Interactive Explorer",
         "feat_h2": "One query, every fitting lesson in its own words: what changes?",
-        "feat_tabs": ("1. Self-Improving (anc log)", "2. Impact Tracing", "3. CRUD & NULL", "4. Cross-Wiki Links"),
+        "feat_tabs": ("1. Self-Improving (gye log)", "2. Impact Tracing", "3. CRUD & NULL", "4. Cross-Wiki Links"),
         "feat_notes": (
             ("Hooks in four CLIs automatically recall relevant lessons after compaction and before file edits, up to 50 lessons or 24,000 characters. ", "Work Log guide →", "docs/guide/en/work-log.html"),
             ("See direct relations and incoming entry points from screens, APIs, and jobs in 1a. Use impact-report to render HTML/SVG with mark_diagram and mark_screen. ", "4. Ask questions →", "docs/guide/en/ask.html"),
@@ -358,7 +356,7 @@ LANDINGS: dict[str, dict[str, Any]] = {
         ),
         "cmp_kicker": "Why KAG?",
         "cmp_h2": "Why KAG? Compare with other wiki and code tools",
-        "cmp_headers": ("Dimension", "Manual Wikis", "Cloud AI Wikis", "Vector RAG", "Local Markdown", "AnchorWiki"),
+        "cmp_headers": ("Dimension", "Manual Wikis", "Cloud AI Wikis", "Vector RAG", "Local Markdown", "Gungye Wiki"),
         "cmp_rows": (
             ("Runtime & privacy", "Cloud", "External upload", "API + vector DB", "Local files", "100% local · 0 keys"),
             ("UI→API→DB trace", "Hand-drawn", "AI prose", "Similar chunks", "None", "Multi-hop · CRUD · NULL"),
@@ -383,16 +381,15 @@ LANDINGS: dict[str, dict[str, Any]] = {
             ("Reference (Look up)", "Specs & badges", "Check badge meanings, connector specs, and release history.", [("Read answer marks →", "docs/guide/en/badges.html"), ("Reference (KO) →", "docs/reference.html"), ("Impact report format (KO) →", "docs/impact-report-format.html"), ("Changelog →", "CHANGELOG.html")]),
             ("Explanation (Understand)", "Architecture & trade-offs", "See why static KAG beats pure RAG/CAG and how to split wikis.", [("One wiki or many →", "docs/guide/en/one-wiki-or-many.html"), ("RAG vs CAG vs KAG (KO) →", "docs/rag-vs-cag-vs-kag.html"), ("Architecture (KO) →", "docs/architecture.html")]),
         ),
-        "search_plain": "AnchorWiki Every answer pinned to its source Why KAG AI plugin Work Log anc log impact CRUD cross-wiki git-annex security impact-report automatic lesson retrieval hooks impact reports",
+        "search_plain": "Gungye Wiki Every answer pinned to its source Why KAG AI plugin Work Log gye log impact CRUD cross-wiki git-annex security impact-report automatic lesson retrieval hooks impact reports",
     },
     "ja": {
         "out": "ja/index.html",
-        "title": "AnchorWiki · すべての回答に根拠を付ける",
+        "title": "出典もなしに語ったのは誰だ？",
         "section": "Start Here",
         "badge_suffix": "ローカル KAG ナレッジベース · プラグイン優先",
-        "h1_line1": "すべての回答に",
-        "h1_line2": "根拠を付ける",
-        "sub": "サーバー・ベクトル DB・API キー不要。複数リポジトリのコード・文書・チケット・自己改善ログ（<code>anc log</code>）を <code>ファイル:行・コミット</code> でつなぎます。",
+        "slogan": "出典もなしに語ったのは誰だ？",
+        "sub": "確認した事実に出典を結び付け、裏付けのない推測には <code>heuristic</code> を付けます。",
         "cta_primary": ("AI プラグインで始める →", "docs/guide/en/install.html#install-as-an-ai-plugin"),
         "cta_secondary": ("日本語 README", "docs/i18n/README.ja.html"),
         "install_tabs": ("AI プラグイン（推奨）", "1 行 CLI", "Clone・サンプル"),
@@ -411,7 +408,7 @@ LANDINGS: dict[str, dict[str, Any]] = {
         "flow_aria": "Screen to DB table provenance flow",
         "feat_kicker": "Interactive Explorer",
         "feat_h2": "1つの質問、原文のままの教訓で何が変わる？",
-        "feat_tabs": ("1. 自己改善 (anc log)", "2. 影響追跡", "3. CRUD・NULL", "4. Wiki 間リンク"),
+        "feat_tabs": ("1. 自己改善 (gye log)", "2. 影響追跡", "3. CRUD・NULL", "4. Wiki 間リンク"),
         "feat_notes": (
             ("4 つの CLI のフックが、コンテキスト圧縮後とファイル編集前に関連する教訓を自動で取得します。最大 50 件・24,000 文字。 ", "Work Log (EN) →", "docs/guide/en/work-log.html"),
             ("1a で直接の関係と画面・API・ジョブからの入口を確認できます。impact-report の mark_diagram と mark_screen で HTML/SVG のレポートを作成します。 ", "4. Ask (EN) →", "docs/guide/en/ask.html"),
@@ -420,7 +417,7 @@ LANDINGS: dict[str, dict[str, Any]] = {
         ),
         "cmp_kicker": "Why KAG?",
         "cmp_h2": "他の Wiki・コード検索ツールとの比較",
-        "cmp_headers": ("項目", "手動 Wiki", "クラウド AI", "ベクトル RAG", "ローカル MD", "AnchorWiki"),
+        "cmp_headers": ("項目", "手動 Wiki", "クラウド AI", "ベクトル RAG", "ローカル MD", "Gungye Wiki"),
         "cmp_rows": (
             ("実行場所", "クラウド", "外部送信要", "API + DB", "ローカル", "100% ローカル"),
             ("UI→API→DB", "手描き", "AI 要約", "類似断片", "なし", "静的マルチホップ"),
@@ -445,16 +442,15 @@ LANDINGS: dict[str, dict[str, Any]] = {
             ("リファレンス", "参照", "バッジ・設定・変更履歴。", [("バッジ (EN) →", "docs/guide/en/badges.html"), ("Changelog →", "CHANGELOG.html")]),
             ("解説", "理解", "設計思想と Wiki 分割の考え方。", [("分割か統合か (EN) →", "docs/guide/en/one-wiki-or-many.html"), ("Architecture (KO) →", "docs/architecture.html")]),
         ),
-        "search_plain": "AnchorWiki 日本語 ローカル KAG プラグイン 自己改善 anc log 影響追跡 CRUD Wiki 間リンク 大容量ファイル impact-report 影響レポート 教訓の自動取得フック",
+        "search_plain": "Gungye Wiki 日本語 ローカル KAG プラグイン 自己改善 gye log 影響追跡 CRUD Wiki 間リンク 大容量ファイル impact-report 影響レポート 教訓の自動取得フック",
     },
     "zh-CN": {
         "out": "zh-CN/index.html",
-        "title": "AnchorWiki · 每个回答都附上证据",
+        "title": "谁在没有出处的情况下发言？",
         "section": "Start Here",
         "badge_suffix": "本地 KAG 知识库 · 插件优先",
-        "h1_line1": "每个回答，",
-        "h1_line2": "都附上可核验的证据",
-        "sub": "无需服务器、向量库或 API 密钥：用静态分析打通多仓库代码、文档、工单与自我进化日志（<code>anc log</code>），直达 <code>文件:行号·提交</code>。",
+        "slogan": "谁在没有出处的情况下发言？",
+        "sub": "核实的事实附上出处，缺乏依据的推测标为 <code>heuristic</code>。",
         "cta_primary": ("安装 AI 插件开始 →", "docs/guide/en/install.html#install-as-an-ai-plugin"),
         "cta_secondary": ("简体中文 README", "docs/i18n/README.zh-CN.html"),
         "install_tabs": ("AI 插件（推荐）", "一行 CLI", "克隆与示例"),
@@ -473,7 +469,7 @@ LANDINGS: dict[str, dict[str, Any]] = {
         "flow_aria": "Screen to DB table provenance flow",
         "feat_kicker": "Interactive Explorer",
         "feat_h2": "一个查询、原文完整的教训：能改变什么？",
-        "feat_tabs": ("1. 自我进化 (anc log)", "2. 影响追踪", "3. CRUD·NULL", "4. 跨 Wiki 链接"),
+        "feat_tabs": ("1. 自我进化 (gye log)", "2. 影响追踪", "3. CRUD·NULL", "4. 跨 Wiki 链接"),
         "feat_notes": (
             ("四种 CLI 的钩子会在压缩上下文后和编辑文件前自动检索相关教训，每次最多 50 条、24,000 字符。 ", "Work Log (EN) →", "docs/guide/en/work-log.html"),
             ("1a 显示直接关系及来自页面、API 和任务的入口。用 impact-report 的 mark_diagram 和 mark_screen 生成 HTML/SVG 报告。 ", "4. Ask (EN) →", "docs/guide/en/ask.html"),
@@ -482,7 +478,7 @@ LANDINGS: dict[str, dict[str, Any]] = {
         ),
         "cmp_kicker": "Why KAG?",
         "cmp_h2": "与其他 Wiki 及代码工具对比",
-        "cmp_headers": ("维度", "手动 Wiki", "云端 AI", "向量 RAG", "本地 MD", "AnchorWiki"),
+        "cmp_headers": ("维度", "手动 Wiki", "云端 AI", "向量 RAG", "本地 MD", "Gungye Wiki"),
         "cmp_rows": (
             ("运行与隐私", "云端", "需上传", "API + 向量库", "本地", "100% 本地"),
             ("UI→API→DB", "手绘", "AI 摘要", "相似片段", "无", "静态多跳确定"),
@@ -507,16 +503,15 @@ LANDINGS: dict[str, dict[str, Any]] = {
             ("参考", "查询", "徽章说明、规格与更新日志。", [("徽章说明 (EN) →", "docs/guide/en/badges.html"), ("Changelog →", "CHANGELOG.html")]),
             ("原理解析", "理解", "静态 KAG 设计与分库/合库权衡。", [("分库还是合库 (EN) →", "docs/guide/en/one-wiki-or-many.html"), ("Architecture (KO) →", "docs/architecture.html")]),
         ),
-        "search_plain": "AnchorWiki 简体中文 本地 KAG 插件 自我进化 anc log 影响追踪 CRUD 跨 Wiki 大文件 impact-report 影响报告 教训自动检索钩子",
+        "search_plain": "Gungye Wiki 简体中文 本地 KAG 插件 自我进化 gye log 影响追踪 CRUD 跨 Wiki 大文件 impact-report 影响报告 教训自动检索钩子",
     },
     "es": {
         "out": "es/index.html",
-        "title": "AnchorWiki · Cada respuesta, fijada a su fuente",
+        "title": "¿Quién habló sin citar una fuente?",
         "section": "Start Here",
         "badge_suffix": "Base KAG local · Plugin primero",
-        "h1_line1": "Cada respuesta,",
-        "h1_line2": "fijada a su fuente",
-        "sub": "Conecta código multirrepo, documentos, tickets y lecciones de automejora (<code>anc log</code>) a <code>archivo:línea</code> y commit exactos. Sin servidores ni API keys.",
+        "slogan": "¿Quién habló sin citar una fuente?",
+        "sub": "Los hechos verificados van acompañados de sus fuentes. Las conjeturas sin respaldo llevan la etiqueta <code>heuristic</code>.",
         "cta_primary": ("Instalar plugin de IA →", "docs/guide/en/install.html#install-as-an-ai-plugin"),
         "cta_secondary": ("README en español", "docs/i18n/README.es.html"),
         "install_tabs": ("Plugin de IA (Rec.)", "CLI 1 línea", "Clonar + Ejemplo"),
@@ -535,7 +530,7 @@ LANDINGS: dict[str, dict[str, Any]] = {
         "flow_aria": "Screen to DB table provenance flow",
         "feat_kicker": "Interactive Explorer",
         "feat_h2": "Una consulta, cada lección con sus propias palabras: ¿qué cambia?",
-        "feat_tabs": ("1. Automejora (anc log)", "2. Impacto", "3. CRUD · NULL", "4. Entre wikis"),
+        "feat_tabs": ("1. Automejora (gye log)", "2. Impacto", "3. CRUD · NULL", "4. Entre wikis"),
         "feat_notes": (
             ("Los hooks de cuatro CLI recuperan automáticamente las lecciones al compactar el contexto y antes de editar archivos, con un máximo de 50 lecciones y 24.000 caracteres. ", "Work Log (EN) →", "docs/guide/en/work-log.html"),
             ("1a muestra relaciones directas y entradas desde pantallas, API y tareas. Genera informes HTML/SVG con mark_diagram y mark_screen de impact-report. ", "4. Ask (EN) →", "docs/guide/en/ask.html"),
@@ -544,7 +539,7 @@ LANDINGS: dict[str, dict[str, Any]] = {
         ),
         "cmp_kicker": "Why KAG?",
         "cmp_h2": "Comparativa frente a otras herramientas",
-        "cmp_headers": ("Criterio", "Wiki manual", "IA en nube", "RAG vectorial", "MD local", "AnchorWiki"),
+        "cmp_headers": ("Criterio", "Wiki manual", "IA en nube", "RAG vectorial", "MD local", "Gungye Wiki"),
         "cmp_rows": (
             ("Privacidad", "Nube", "Subida ext.", "API + BD", "Local", "100% local"),
             ("UI→API→DB", "Manual", "Prosa IA", "Similares", "No", "Multi-hop"),
@@ -569,16 +564,15 @@ LANDINGS: dict[str, dict[str, Any]] = {
             ("Referencia", "Consultar", "Etiquetas, especificaciones y cambios.", [("Etiquetas (EN) →", "docs/guide/en/badges.html"), ("Changelog →", "CHANGELOG.html")]),
             ("Explicación", "Entender", "Por qué KAG estático y cómo dividir wikis.", [("Una wiki o varias (EN) →", "docs/guide/en/one-wiki-or-many.html"), ("Architecture (KO) →", "docs/architecture.html")]),
         ),
-        "search_plain": "AnchorWiki Español KAG local plugin anc log impacto CRUD enlaces entre wikis archivos grandes impact-report informes de impacto hooks de recuperación automática de lecciones",
+        "search_plain": "Gungye Wiki Español KAG local plugin gye log impacto CRUD enlaces entre wikis archivos grandes impact-report informes de impacto hooks de recuperación automática de lecciones",
     },
     "de": {
         "out": "de/index.html",
-        "title": "AnchorWiki · Jede Antwort mit Quelle belegt",
+        "title": "Wer hat ohne Quellenbeleg gesprochen?",
         "section": "Start Here",
         "badge_suffix": "Lokales KAG · Plugin zuerst",
-        "h1_line1": "Jede Antwort,",
-        "h1_line2": "an ihre Quelle geheftet",
-        "sub": "Verbindet Multi-Repo-Code, Doku, Tickets und Lern-Schleife (<code>anc log</code>) mit exakten <code>Datei:Zeile</code>-Belegen. Ohne Server oder API-Keys.",
+        "slogan": "Wer hat ohne Quellenbeleg gesprochen?",
+        "sub": "Geprüfte Fakten erhalten einen Quellenbeleg. Unbelegte Vermutungen kennzeichnet das Wiki mit <code>heuristic</code>.",
         "cta_primary": ("KI-Plugin installieren →", "docs/guide/en/install.html#install-as-an-ai-plugin"),
         "cta_secondary": ("Deutsches README", "docs/i18n/README.de.html"),
         "install_tabs": ("KI-Plugin (Empf.)", "1-Zeilen-CLI", "Clone & Beispiel"),
@@ -597,7 +591,7 @@ LANDINGS: dict[str, dict[str, Any]] = {
         "flow_aria": "Screen to DB table provenance flow",
         "feat_kicker": "Interactive Explorer",
         "feat_h2": "Eine Anfrage, jede passende Lehre im Wortlaut: was ändert sich?",
-        "feat_tabs": ("1. Lern-Schleife (anc log)", "2. Impact", "3. CRUD · NULL", "4. Cross-Wiki"),
+        "feat_tabs": ("1. Lern-Schleife (gye log)", "2. Impact", "3. CRUD · NULL", "4. Cross-Wiki"),
         "feat_notes": (
             ("Hooks in vier CLIs rufen nach der Kontextkomprimierung und vor Dateiänderungen passende Lehren automatisch ab, bis zu 50 Lehren und 24.000 Zeichen. ", "Work Log (EN) →", "docs/guide/en/work-log.html"),
             ("1a zeigt direkte Beziehungen und Einstiegspunkte aus Screens, APIs und Jobs. impact-report erzeugt mit mark_diagram und mark_screen HTML/SVG-Berichte. ", "4. Ask (EN) →", "docs/guide/en/ask.html"),
@@ -606,7 +600,7 @@ LANDINGS: dict[str, dict[str, Any]] = {
         ),
         "cmp_kicker": "Why KAG?",
         "cmp_h2": "Vergleich mit anderen Wissens- und Code-Tools",
-        "cmp_headers": ("Kriterium", "Manuell", "Cloud-KI", "Vektor-RAG", "Lokales MD", "AnchorWiki"),
+        "cmp_headers": ("Kriterium", "Manuell", "Cloud-KI", "Vektor-RAG", "Lokales MD", "Gungye Wiki"),
         "cmp_rows": (
             ("Datenschutz", "Cloud", "Upload nötig", "API + DB", "Lokal", "100% lokal"),
             ("UI→API→DB", "Manuell", "KI-Prosa", "Ähnliches", "Nein", "Multi-Hop"),
@@ -631,12 +625,12 @@ LANDINGS: dict[str, dict[str, Any]] = {
             ("Referenz", "Nachschlagen", "Markierungen, Spezifikation und Changelog.", [("Markierungen (EN) →", "docs/guide/en/badges.html"), ("Changelog →", "CHANGELOG.html")]),
             ("Erklärung", "Verstehen", "Statisches KAG und Wiki-Aufteilung.", [("Ein Wiki oder mehrere (EN) →", "docs/guide/en/one-wiki-or-many.html"), ("Architecture (KO) →", "docs/architecture.html")]),
         ),
-        "search_plain": "AnchorWiki Deutsch lokales KAG Plugin anc log Impact CRUD Cross-Wiki große Dateien impact-report Auswirkungsberichte Hooks zum automatischen Abruf von Lehren",
+        "search_plain": "Gungye Wiki Deutsch lokales KAG Plugin gye log Impact CRUD Cross-Wiki große Dateien impact-report Auswirkungsberichte Hooks zum automatischen Abruf von Lehren",
     },
 }
 
 
-def _render_one(lang: str) -> str:
+def _render_one(lang: str, release_html: str) -> str:
     d = LANDINGS[lang]
     out = d["out"]
     ver = _version()
@@ -672,7 +666,7 @@ def _render_one(lang: str) -> str:
 <section class="hero">
   <div>
     <div class="hero-badge">v{html.escape(ver)} · {html.escape(d["badge_suffix"])}</div>
-    <h1>{html.escape(d["h1_line1"])} <br>{html.escape(d["h1_line2"])}</h1>
+    <h1>{html.escape(d["slogan"])}</h1>
     <p class="hero-sub">{d["sub"]}</p>
     <div class="hero-actions">
       <a class="btn btn-primary" href="{h(cta1_tgt)}">{html.escape(cta1_lbl)}</a>
@@ -700,7 +694,11 @@ def _render_one(lang: str) -> str:
   </div>
 </section>
 
-<div class="banner-wrap"><img src="{banner}" alt="AnchorWiki" width="100%"></div>
+<div class="banner-wrap"><img src="{banner}" alt="" width="100%"></div>
+
+<section class="section release-overview">
+  {release_html}
+</section>
 
 <section class="section">
   <div class="section-head"><span class="section-kicker">{html.escape(d["flow_kicker"])}</span><h2>{html.escape(d["flow_h2"])}</h2></div>
@@ -766,7 +764,7 @@ def _render_one(lang: str) -> str:
   <div class="section-head"><span class="section-kicker">{html.escape(d["storage_kicker"])}</span><h2>{html.escape(d["storage_h2"])}</h2></div>
   <div class="diagram-card">{_storage_diagram(d)}</div>
   <div class="arch-embed-wrap">
-    <iframe class="arch-frame" src="{arch_embed}" title="AnchorWiki Architecture" loading="lazy"></iframe>
+    <iframe class="arch-frame" src="{arch_embed}" width="1101" height="558" title="Gungye Wiki Architecture" loading="lazy"></iframe>
     <div class="arch-mobile-cta"><p>{html.escape(d["arch_mobile"][0])}</p><a class="btn btn-teal" href="{arch_html}" target="_blank" rel="noopener noreferrer">{html.escape(d["arch_mobile"][1])}</a></div>
   </div>
 </section>
@@ -779,6 +777,6 @@ def _render_one(lang: str) -> str:
     return render_shell(out, d["title"], lang, main, is_landing=True, active_top="home")
 
 
-def render_landing(lang: str = "ko") -> tuple[str, str]:
+def render_landing(lang: str, release_html: str) -> tuple[str, str]:
     key = lang if lang in LANDINGS else "en"
-    return _render_one(key), LANDINGS[key]["search_plain"]
+    return _render_one(key, release_html), LANDINGS[key]["search_plain"]

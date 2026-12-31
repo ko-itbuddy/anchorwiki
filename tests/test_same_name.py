@@ -8,11 +8,11 @@ import unittest
 from importlib.util import find_spec
 from unittest import mock
 
-from kagkit.adapters.call_graph import definitions
-from kagkit.adapters.evidence.code_adapter import CodeEvidenceAdapter
-from kagkit.adapters.route_map.syntax import MissingParsers
-from kagkit.domain.model import Source
-from kagkit.domain.same_name import describe_definitions
+from gungye_wiki.adapters.call_graph import definitions
+from gungye_wiki.adapters.evidence.code_adapter import CodeEvidenceAdapter
+from gungye_wiki.adapters.route_map.syntax import MissingParsers
+from gungye_wiki.domain.model import Source
+from gungye_wiki.domain.same_name import describe_definitions
 from tests.test_fresh_read import GitKBCase, commit_push
 from tests.hashes import read_of  # noqa: E402
 from tests.effort import grows_with_the_size_only  # noqa: E402
@@ -234,9 +234,9 @@ class TestReading(unittest.TestCase):
             self.assertEqual(definitions.definitions_with_reason("a.java", PRICE), (None, "missing_parser"))
 
     def test_follow_renames_checks_duplicates_in_large_file(self) -> None:
-        from kagkit.adapters.evidence.code_adapter import CodeEvidenceAdapter
-        from kagkit.application.follow_renames_uc import _several
-        from kagkit.domain.model import Source
+        from gungye_wiki.adapters.evidence.code_adapter import CodeEvidenceAdapter
+        from gungye_wiki.application.follow_renames_uc import _several
+        from gungye_wiki.domain.model import Source
 
         seen_limits: list[bool] = []
 

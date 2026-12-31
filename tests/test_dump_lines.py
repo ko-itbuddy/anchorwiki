@@ -12,10 +12,10 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402, F401 - settings of its own
-from kagkit.adapters.codec import sqldump  # noqa: E402
-from kagkit.adapters.store import dump_lines  # noqa: E402
-from kagkit.domain import tsid  # noqa: E402
-from kagkit.domain.model import DUMP_FORMATS, TABLE_SPECS, DumpFormatError  # noqa: E402
+from gungye_wiki.adapters.codec import sqldump  # noqa: E402
+from gungye_wiki.adapters.store import dump_lines  # noqa: E402
+from gungye_wiki.domain import tsid  # noqa: E402
+from gungye_wiki.domain.model import DUMP_FORMATS, TABLE_SPECS, DumpFormatError  # noqa: E402
 from tests.living_codec import example_rows  # noqa: E402
 
 EXAMPLES = sorted(path for path in (ROOT / "examples").rglob("*.sql") if path.parent.name == "dumps")

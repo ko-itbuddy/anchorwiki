@@ -13,15 +13,15 @@ from pathlib import Path
 from unittest import mock
 
 import tests  # noqa: F401 - settings of its own
-from kagkit.adapters.codec import journal
-from kagkit.adapters.codec.on_disk import files_in
-from kagkit.adapters.codec.sqldump import parse_line
-from kagkit.adapters.store.dump_lines import file_of
-from kagkit.domain.model import DumpState, Rows
-from kagkit.domain.row_time import with_merge_attributes
-from kagkit.domain.shell_words import quoted
-from kagkit.domain.table_files import digits_of, path_of
-from kagkit.domain.table_parts import divided
+from gungye_wiki.adapters.codec import journal
+from gungye_wiki.adapters.codec.on_disk import files_in
+from gungye_wiki.adapters.codec.sqldump import parse_line
+from gungye_wiki.adapters.store.dump_lines import file_of
+from gungye_wiki.domain.model import DumpState, Rows
+from gungye_wiki.domain.row_time import with_merge_attributes
+from gungye_wiki.domain.shell_words import quoted
+from gungye_wiki.domain.table_files import digits_of, path_of
+from gungye_wiki.domain.table_parts import divided
 from scripts import _merge, delete, migrate, restore
 from tests.living_codec import WikiCodec, read_rows, said_by_files, write_rows
 

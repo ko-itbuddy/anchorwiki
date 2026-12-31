@@ -19,11 +19,11 @@ import tests  # noqa: E402, F401 - settings of its own
 from tests.old_form import commit  # noqa: E402
 from tests.test_id_migration import _KB, evidence  # noqa: E402
 
-from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
-from kagkit.adapters.store.sqlite_store import faults_of  # noqa: E402
-from kagkit.application.view_uc import _current  # noqa: E402
-from kagkit.domain.model import Anchor, Locator  # noqa: E402
-from kagkit.domain.node_id import new_id, search_text  # noqa: E402
+from gungye_wiki.adapters.pack_toml import TomlPackLoader  # noqa: E402
+from gungye_wiki.adapters.store.sqlite_store import faults_of  # noqa: E402
+from gungye_wiki.application.view_uc import _current  # noqa: E402
+from gungye_wiki.domain.model import Anchor, Locator  # noqa: E402
+from gungye_wiki.domain.node_id import new_id, search_text  # noqa: E402
 from scripts import extract, fetch, ingest  # noqa: E402
 from scripts._wiring import make_evidence_adapters, open_packs  # noqa: E402
 
@@ -182,7 +182,7 @@ class TestExtract(unittest.TestCase):
 
     def test_the_viewer_finds_a_method_by_its_full_name(self) -> None:
         source = self.kb.rows().table("source")[0]
-        from kagkit.application.sources import resolve_source
+        from gungye_wiki.application.sources import resolve_source
 
         src = resolve_source(source, str(self.kb.dir), self.kb.fs)
         loc = Locator("code", {"path": "store.py", "line": 1, "line_end": 1, "symbol": "Dog.save"})

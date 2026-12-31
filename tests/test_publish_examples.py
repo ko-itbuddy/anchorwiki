@@ -19,7 +19,7 @@ sys.path[:0] = [str(ROOT), str(ROOT / "tests")]
 import publish_examples as publisher  # noqa: E402
 import tests  # noqa: E402, F401 - settings of its own
 
-from kagkit.adapters.peers import read_identity, write_identity  # noqa: E402
+from gungye_wiki.adapters.peers import read_identity, write_identity  # noqa: E402
 from tests.living_codec import passages_here  # noqa: E402
 
 WHO = {f"GIT_{role}_{what}": value for role in ("AUTHOR", "COMMITTER")
@@ -52,7 +52,7 @@ class TestPublishExamples(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         cls.top = Path(cls.enterClassContext(tempfile.TemporaryDirectory(ignore_cleanup_errors=True))).resolve()
-        cls.enterClassContext(mock.patch.dict(os.environ, {**WHO, "KAG_CONFIG_DIR": str(cls.top / "settings"), "KAG_CACHE_DIR": str(cls.top / "cache")}))
+        cls.enterClassContext(mock.patch.dict(os.environ, {**WHO, "GUNGYE_WIKI_CONFIG_DIR": str(cls.top / "settings"), "GUNGYE_WIKI_CACHE_DIR": str(cls.top / "cache")}))
         cls.source = cls.top / "source"
         for path, text in (("examples/tea/code/brew.py", "def brew_minutes(leaf):\n    \"\"\"Green tea steeps two minutes.\"\"\"\n    return 2\n"),
                            ("examples/tea/docs/brew.md", "# Brewing\n\n## Time\n\nGreen tea steeps for two minutes.\n"),

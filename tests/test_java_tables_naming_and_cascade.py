@@ -13,7 +13,7 @@ for place in (str(ROOT), str(ROOT / "tests")):
         sys.path.insert(0, place)
 
 import tests  # noqa: E402, F401
-from kagkit.domain.table_access import DELETE, DYNAMIC, WRITE, TableUse  # noqa: E402
+from gungye_wiki.domain.table_access import DELETE, DYNAMIC, WRITE, TableUse  # noqa: E402
 needs_parsers = unittest.skipUnless(all(importlib.util.find_spec(m) for m in ("tree_sitter_java", "sqlglot")), "needs map and ddl")
 
 JPA = "package shop;\nimport jakarta.persistence.*;\nimport java.util.*;\n"
@@ -21,7 +21,7 @@ REPO = "package shop; import org.springframework.data.jpa.repository.JpaReposito
 
 
 def read(**files: str) -> TableUse:
-    from kagkit.adapters.table_access.java import JavaTableReader
+    from gungye_wiki.adapters.table_access.java import JavaTableReader
 
     return JavaTableReader().read({name + ".java": code for name, code in files.items()})
 

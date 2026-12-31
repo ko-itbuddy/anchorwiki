@@ -21,11 +21,11 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402,F401
-from kagkit.adapters.codec import journal, sqldump6  # noqa: E402
-from kagkit.adapters.store import unit  # noqa: E402
-from kagkit.adapters.store.living import LivingDatabase  # noqa: E402
-from kagkit.adapters.store.sync import compare  # noqa: E402
-from kagkit.domain.record_date import all_times  # noqa: E402
+from gungye_wiki.adapters.codec import journal, sqldump6  # noqa: E402
+from gungye_wiki.adapters.store import unit  # noqa: E402
+from gungye_wiki.adapters.store.living import LivingDatabase  # noqa: E402
+from gungye_wiki.adapters.store.sync import compare  # noqa: E402
+from gungye_wiki.domain.record_date import all_times  # noqa: E402
 from tests.living_codec import LivingCodec, WikiCodec, said_by_files  # noqa: E402
 from tests.rows_contract import CLOCK, PACK, SEED, evidence, node  # noqa: E402
 

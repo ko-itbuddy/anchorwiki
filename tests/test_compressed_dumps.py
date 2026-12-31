@@ -12,13 +12,13 @@ from types import SimpleNamespace
 from typing import cast
 from unittest.mock import patch
 
-from kagkit.adapters.codec.compression import decode, dump_options, encode, read_dump, read_dump_with_mode, representation
-from kagkit.adapters.codec.journal import _journal_dir, _replace
-from kagkit.adapters.codec.light_check import check_merged
-from kagkit.adapters.git_merge import _held_in_commit, _read_commit_blob
-from kagkit.adapters.store.living_codec import LivingCodec
-from kagkit.adapters.store.opened import told
-from kagkit.adapters.store.stamps import DUMP_POLICY
+from gungye_wiki.adapters.codec.compression import decode, dump_options, encode, read_dump, read_dump_with_mode, representation
+from gungye_wiki.adapters.codec.journal import _journal_dir, _replace
+from gungye_wiki.adapters.codec.light_check import check_merged
+from gungye_wiki.adapters.git_merge import _held_in_commit, _read_commit_blob
+from gungye_wiki.adapters.store.living_codec import LivingCodec
+from gungye_wiki.adapters.store.opened import told
+from gungye_wiki.adapters.store.stamps import DUMP_POLICY
 from scripts import answer, build, check, update
 from scripts._wiring import close_snapshots, load_kb_context
 from tests.test_fresh_read import git
@@ -56,7 +56,7 @@ class CompressionTest(unittest.TestCase):
         def counted_open(fd: int, mode: str, *, buffering: int) -> io.BufferedReader:
             return io.BufferedReader(CountingFile(fd, mode), buffering)
 
-        with patch("kagkit.adapters.codec.compression.open", counted_open, create=True):
+        with patch("gungye_wiki.adapters.codec.compression.open", counted_open, create=True):
             with self.assertRaisesRegex(ValueError, "exceeds 30 decompressed bytes"):
                 read_dump_with_mode(path, cap=30)
         self.assertGreater(sum(counts), 0)
@@ -111,7 +111,7 @@ class CompressionTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "exceeds 30 decompressed bytes"):
                 read_dump_with_mode(path, cap=30)
             path.write_bytes(encode(b"short\n", "gzip") + b"\x00" * (1024 * 1024 + 32))
-            with patch("kagkit.adapters.codec.compression.MAX_DUMP_BYTES", 32):
+            with patch("gungye_wiki.adapters.codec.compression.MAX_DUMP_BYTES", 32):
                 with self.assertRaisesRegex(ValueError, "raw dump exceeds 1048608 bytes"):
                     read_dump_with_mode(path, cap=30)
 
@@ -122,7 +122,7 @@ class CompressionTest(unittest.TestCase):
         path.write_bytes(packed)
         self.assertGreater(len(packed), 30)
         self.assertEqual(read_dump_with_mode(path, cap=30), (plain, "gzip"))
-        with patch("kagkit.adapters.codec.compression.MAX_DUMP_BYTES", 32):
+        with patch("gungye_wiki.adapters.codec.compression.MAX_DUMP_BYTES", 32):
             path.write_bytes(packed + b"\x00" * (1024 * 1024))
             with self.assertRaisesRegex(ValueError, r"raw dump exceeds 1048608 bytes"):
                 read_dump_with_mode(path, cap=30)
@@ -135,7 +135,7 @@ class CompressionTest(unittest.TestCase):
             patch("os.open", wraps=os.open) as raw_open,
             patch("os.fstat", return_value=SimpleNamespace(st_mode=stat.S_IFIFO)) as fstat,
             patch("os.close", wraps=os.close) as close,
-            patch("kagkit.adapters.codec.compression.open", create=True) as buffered_open,
+            patch("gungye_wiki.adapters.codec.compression.open", create=True) as buffered_open,
         ):
             with self.assertRaisesRegex(ValueError, "node.sql: a dump must be a regular file of its own"):
                 read_dump_with_mode(path)
@@ -157,9 +157,9 @@ class CompressionTest(unittest.TestCase):
         for mode in modes:
             with self.subTest(mode=mode):
                 path.write_bytes(encode(boundary, mode))
-                with patch("kagkit.adapters.codec.compression.MAX_LINE_BYTES", 4):
+                with patch("gungye_wiki.adapters.codec.compression.MAX_LINE_BYTES", 4):
                     self.assertEqual(read_dump_with_mode(path), (boundary, mode))
-                with patch("kagkit.adapters.codec.compression.MAX_LINE_BYTES", 3):
+                with patch("gungye_wiki.adapters.codec.compression.MAX_LINE_BYTES", 3):
                     with self.assertRaisesRegex(ValueError, "dump line exceeds 3 decompressed bytes"):
                         read_dump_with_mode(path)
 
@@ -177,8 +177,8 @@ class CompressionTest(unittest.TestCase):
             with self.subTest(mode=mode):
                 (kb / "kb.toml").write_text(f'codec = "sqldump-6"\n[dumps]\ncompression = "{mode}"\n', encoding="utf-8")
                 oversized_staged = encode(too_much, mode)
-                with patch("kagkit.adapters.codec.compression.MAX_DUMP_BYTES", 8), patch(
-                    "kagkit.adapters.codec.compression.MAX_LINE_BYTES", 4,
+                with patch("gungye_wiki.adapters.codec.compression.MAX_DUMP_BYTES", 8), patch(
+                    "gungye_wiki.adapters.codec.compression.MAX_LINE_BYTES", 4,
                 ):
                     packed = encode(boundary, mode)
                     self.assertEqual(representation(packed), mode)
@@ -195,7 +195,7 @@ class CompressionTest(unittest.TestCase):
                             _replace(dumps, tables, {"chunk.sql": b"new\n", "node.sql": data})
                         self.assertEqual({path.name: path.read_bytes() for path in dumps.iterdir()}, prior)
                         self.assertFalse(_journal_dir(dumps).exists())
-                    with patch("kagkit.adapters.codec.compression.encode", side_effect=[packed, oversized_staged]):
+                    with patch("gungye_wiki.adapters.codec.compression.encode", side_effect=[packed, oversized_staged]):
                         with self.assertRaisesRegex(ValueError, r"^node\.sql: dump exceeds 8 decompressed bytes$"):
                             _replace(dumps, tables, {"chunk.sql": boundary, "node.sql": boundary})
                     self.assertEqual({path.name: path.read_bytes() for path in dumps.iterdir()}, prior)
@@ -203,7 +203,7 @@ class CompressionTest(unittest.TestCase):
 
     def test_merge_refuses_an_oversized_git_blob_before_reading_it(self) -> None:
         stream = io.BytesIO(b"a blob 65\n")
-        with patch("kagkit.adapters.git_merge.MAX_DUMP_BYTES", 64):
+        with patch("gungye_wiki.adapters.git_merge.MAX_DUMP_BYTES", 64):
             with self.assertRaisesRegex(ValueError, "Git blob exceeds 64 bytes"):
                 _read_commit_blob(stream, "dumps/node.sql", b"a")
         self.assertEqual(stream.tell(), len(b"a blob 65\n"))
@@ -284,7 +284,7 @@ class CompressedWikiTest(TwoComputers):
             self.assertTrue(all(representation(path.read_bytes()[:4]) == "gzip" for path in dumps))
             dumps[0].write_bytes(original[dumps[0]])
             cache = self.home / "one" / ("fresh-cache" if cold else "cache")
-            with patch.dict(os.environ, KAG_CACHE_DIR=str(cache)):
+            with patch.dict(os.environ, GUNGYE_WIKI_CACHE_DIR=str(cache)):
                 ctx = load_kb_context(str(kb), sources="skip")
                 self.assertTrue(ctx.codec.sync_dump_options(str(ctx.dump_dir)))
                 self.assertTrue(all(representation(path.read_bytes()[:4]) == "gzip" for path in dumps))
@@ -304,14 +304,14 @@ class CompressedWikiTest(TwoComputers):
                     path.write_bytes(encode(data, mode))
                     git(kb, "add", str(path))
                     git(kb, "commit", "-qm", f"store {mode}")
-                    with patch("kagkit.adapters.codec.compression.MAX_LINE_BYTES", longest):
+                    with patch("gungye_wiki.adapters.codec.compression.MAX_LINE_BYTES", longest):
                         check_merged(kb, "installed")
                         self.assertIn(data, _held_in_commit(kb, "HEAD").values())
                         made, out, err = run(build.main, "--kb", str(kb))
                         self.assertEqual(made, 0, (out, err))
                     clone = f"line-cap-{mode}"
                     self.clone(clone, "wiki", "rules")
-                    with patch("kagkit.adapters.codec.compression.MAX_LINE_BYTES", longest - 1):
+                    with patch("gungye_wiki.adapters.codec.compression.MAX_LINE_BYTES", longest - 1):
                         with self.assertRaisesRegex(ValueError, label):
                             check_merged(kb, "installed")
                         with self.assertRaisesRegex(ValueError, label):

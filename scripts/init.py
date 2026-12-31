@@ -19,21 +19,21 @@ stop_if_too_old("init", packages=True)  # before an import that such a Python ca
 
 import tomllib  # noqa: E402
 
-from kagkit.adapters.ci_files import HOSTS, write_ci  # noqa: E402
-from kagkit.adapters.clock import SystemClock  # noqa: E402
-from kagkit.adapters.fs import LocalFS  # noqa: E402
-from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
-from kagkit.adapters.peers import read_identity  # noqa: E402
-from kagkit.adapters.program import version_in  # noqa: E402
-from kagkit.adapters.vcs.trust import Question, how_to_accept  # noqa: E402
-from kagkit.adapters.vcs.waiting import note_waiting  # noqa: E402
-from kagkit.application.gateway import init_kb  # noqa: E402
-from kagkit.application.pack_service import TEAM_PACKS, packs_for_team  # noqa: E402
-from kagkit.domain.model import DEFAULT_FORMAT, DUMP_FORMATS, OLD_FORMATS, KBConfig, older_format  # noqa: E402
-from kagkit.domain.pack_schema import Pack  # noqa: E402
-from kagkit.domain.told import one_line  # noqa: E402
-from kagkit.domain.peers import PUBLIC, VISIBILITIES, Identity, problem_with  # noqa: E402
-from kagkit.adapters.store.first import RowsFirst  # noqa: E402
+from gungye_wiki.adapters.ci_files import HOSTS, write_ci  # noqa: E402
+from gungye_wiki.adapters.clock import SystemClock  # noqa: E402
+from gungye_wiki.adapters.fs import LocalFS  # noqa: E402
+from gungye_wiki.adapters.pack_toml import TomlPackLoader  # noqa: E402
+from gungye_wiki.adapters.peers import read_identity  # noqa: E402
+from gungye_wiki.adapters.program import version_in  # noqa: E402
+from gungye_wiki.adapters.vcs.trust import Question, how_to_accept  # noqa: E402
+from gungye_wiki.adapters.vcs.waiting import note_waiting  # noqa: E402
+from gungye_wiki.application.gateway import init_kb  # noqa: E402
+from gungye_wiki.application.pack_service import TEAM_PACKS, packs_for_team  # noqa: E402
+from gungye_wiki.domain.model import DEFAULT_FORMAT, DUMP_FORMATS, OLD_FORMATS, KBConfig, older_format  # noqa: E402
+from gungye_wiki.domain.pack_schema import Pack  # noqa: E402
+from gungye_wiki.domain.told import one_line  # noqa: E402
+from gungye_wiki.domain.peers import PUBLIC, VISIBILITIES, Identity, problem_with  # noqa: E402
+from gungye_wiki.adapters.store.first import RowsFirst  # noqa: E402
 from scripts._wiring import add_kb_option, make_codec, open_packs, pack_as_written, resolve_pack_path, what_is_open  # noqa: E402
 from scripts._output import plain_output  # noqa: E402
 from scripts.push_check import keep_push_check, may_declare_public, refused_public  # noqa: E402
@@ -199,7 +199,7 @@ def main(argv: list[str] | None = None) -> int:
         )
     print(f"ok init {kb_dir} pack={','.join(refs)} store={args.store} codec={args.codec}")
     if args.codec == "sqldump-6" and not args.ci:
-        print("note init: sqldump-6 wikis require AnchorWiki 0.9.0+ (0.8.3 cannot open sqldump-6).")
+        print("note init: sqldump-6 wikis require Gungye Wiki 0.9.0+ (0.8.3 cannot open sqldump-6).")
     if waits := _to_accept(kb_dir):  # said once, here: the push check is put in by the first command after the yes
         note_waiting(kb_dir)
         print(f"note init: before the next command, {len(waits)} thing(s) of this folder need your yes. {how_to_accept(kb_dir)}")

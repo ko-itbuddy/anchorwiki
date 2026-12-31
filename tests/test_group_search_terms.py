@@ -11,10 +11,10 @@ if str(ROOT) not in sys.path:
 
 import tests  # noqa: E402, F401
 
-from kagkit.domain.alignment import expand  # noqa: E402
-from kagkit.application.words_uc import word_changes  # noqa: E402
-from kagkit.domain.grouping import Group, without_calculated  # noqa: E402
-from kagkit.domain.model import Change  # noqa: E402
+from gungye_wiki.domain.alignment import expand  # noqa: E402
+from gungye_wiki.application.words_uc import word_changes  # noqa: E402
+from gungye_wiki.domain.grouping import Group, without_calculated  # noqa: E402
+from gungye_wiki.domain.model import Change  # noqa: E402
 from scripts import build as build_cli, group as group_cli, query as query_cli  # noqa: E402
 from tests.test_groups_store import A, B, C, D, ORDERS, PACK, GroupCase  # noqa: E402
 
@@ -38,7 +38,7 @@ class GroupSearchTerms(GroupCase):
         self.assertIn(B, said)
 
     def test_candidate_terms_are_stable_and_include_member_words(self) -> None:
-        from kagkit.domain.grouping import group_search_terms
+        from gungye_wiki.domain.grouping import group_search_terms
 
         self.assertTrue(self.group().ok)
         changes, _, errors = word_changes(self.rows(), PACK, {A: ["배송 정산"]}, "")

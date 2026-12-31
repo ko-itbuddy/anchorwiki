@@ -7,13 +7,13 @@ from typing import Any
 
 import tests  # noqa: F401
 
-from kagkit.adapters.table_access.java import JavaTableReader
-from kagkit.application.db_kb_uc import DdlSetting, _connection_targets, _same_name_notices
-from kagkit.application.db_write_uc import DbFacts, _reassign
-from kagkit.domain.db_schema import AddColumn, Catalog, Column, Place, SourceDdl, Statement, Table, TableName, table_id
-from kagkit.domain.model import Rows
-from kagkit.domain.row_hash import compute_row_sha256, row_key_for_row
-from kagkit.domain.table_access import READ, Target, own_tables
+from gungye_wiki.adapters.table_access.java import JavaTableReader
+from gungye_wiki.application.db_kb_uc import DdlSetting, _connection_targets, _same_name_notices
+from gungye_wiki.application.db_write_uc import DbFacts, _reassign
+from gungye_wiki.domain.db_schema import AddColumn, Catalog, Column, Place, SourceDdl, Statement, Table, TableName, table_id
+from gungye_wiki.domain.model import Rows
+from gungye_wiki.domain.row_hash import compute_row_sha256, row_key_for_row
+from gungye_wiki.domain.table_access import READ, Target, own_tables
 
 
 class TestSharedDatabaseGroups(unittest.TestCase):

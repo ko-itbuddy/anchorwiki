@@ -21,20 +21,20 @@ from scripts._python import stop_if_too_old  # noqa: E402
 
 stop_if_too_old("pack", packages=True)  # before an import that such a Python cannot do
 
-from kagkit.adapters.pack_toml import GIT_PACK_PIN, TomlPackLoader  # noqa: E402
-from kagkit.adapters.fs import LocalFS, with_packs  # noqa: E402
-from kagkit.adapters.program import as_commands_for  # noqa: E402
-from kagkit.adapters.system.any_link import is_link  # noqa: E402
-from kagkit.adapters.vcs.git_env import PACK_REMOTE_SCHEMES, read_pack_git  # noqa: E402
-from kagkit.application.git_pack_uc import GitPackPin, replacing_pack  # noqa: E402
-from kagkit.application.kb_packs_uc import add_pack, remove_pack  # noqa: E402
-from kagkit.domain.pack_merge import merge_packs  # noqa: E402
-from kagkit.domain.pack_schema import Pack, lint_pack  # noqa: E402
-from kagkit.domain.ops_facts import find_connection_secret  # noqa: E402
-from kagkit.domain.shell_words import quoted  # noqa: E402
+from gungye_wiki.adapters.pack_toml import GIT_PACK_PIN, TomlPackLoader  # noqa: E402
+from gungye_wiki.adapters.fs import LocalFS, with_packs  # noqa: E402
+from gungye_wiki.adapters.program import as_commands_for  # noqa: E402
+from gungye_wiki.adapters.system.any_link import is_link  # noqa: E402
+from gungye_wiki.adapters.vcs.git_env import PACK_REMOTE_SCHEMES, read_pack_git  # noqa: E402
+from gungye_wiki.application.git_pack_uc import GitPackPin, replacing_pack  # noqa: E402
+from gungye_wiki.application.kb_packs_uc import add_pack, remove_pack  # noqa: E402
+from gungye_wiki.domain.pack_merge import merge_packs  # noqa: E402
+from gungye_wiki.domain.pack_schema import Pack, lint_pack  # noqa: E402
+from gungye_wiki.domain.ops_facts import find_connection_secret  # noqa: E402
+from gungye_wiki.domain.shell_words import quoted  # noqa: E402
 from scripts._output import plain_output  # noqa: E402
 from scripts._wiring import KBContext, add_kb_option, load_kb_context, make_first, open_packs, pack_as_written, resolve_pack_path  # noqa: E402
-from kagkit.application.pack_service import create_pack, lint_pack_at, pack_warnings_at  # noqa: E402
+from gungye_wiki.application.pack_service import create_pack, lint_pack_at, pack_warnings_at  # noqa: E402
 
 _WORK_LOG = "work-log"
 
@@ -230,7 +230,7 @@ def _git_pack(loader: TomlPackLoader, args: argparse.Namespace) -> int:
         if not args.rev or args.rev.startswith("-") or ":" in args.rev or not args.rev.isprintable():
             raise ValueError("use a Git branch, tag, or commit as --rev")
         home.mkdir(exist_ok=True)
-        with TemporaryDirectory(prefix="anchorwiki-pack-") as clone, TemporaryDirectory(prefix=".incoming-", dir=home) as incoming:
+        with TemporaryDirectory(prefix="gungye-wiki-pack-") as clone, TemporaryDirectory(prefix=".incoming-", dir=home) as incoming:
             repo, stage = Path(clone), Path(incoming) / "pack"
             read_pack_git(repo, "init", "--quiet")
             read_pack_git(repo, "fetch", "--quiet", "--no-tags", url, args.rev)

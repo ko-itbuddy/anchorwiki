@@ -36,11 +36,11 @@ def long_piece(program: str) -> Callable[[World], Job]:
     return prepare
 
 
-SQL = """from kagkit.adapters.table_access.sql import looks_like_sql
+SQL = """from gungye_wiki.adapters.table_access.sql import looks_like_sql
 n = int(sys.argv[1])
 print("found" if looks_like_sql("/*" + " x" * (n // 2) + " */ delete from item") else "nothing")"""
 
-HTML = """from kagkit.domain.whole_html import WholeHtml
+HTML = """from gungye_wiki.domain.whole_html import WholeHtml
 class Read(WholeHtml):
     said = []
     def handle_data(self, data): self.said.append(data)
@@ -49,14 +49,14 @@ page.feed('<p title="' + "x " * (int(sys.argv[1]) // 2) + '">behind</p>')
 page.close()
 print("found" if "behind" in "".join(page.said) else "nothing")"""
 
-CODE = """from kagkit.adapters.call_graph.definitions import definitions_in
+CODE = """from gungye_wiki.adapters.call_graph.definitions import definitions_in
 found = definitions_in("a.py", "x = '" + "a" * int(sys.argv[1]) + "'\\ndef behind():\\n    pass\\n")
 print("found" if found and "behind" in str(found) else "nothing")"""
 
 CHAINED = """import json
-from kagkit.adapters.pack_toml import TomlPackLoader
-from kagkit.domain.decision import standing
-from kagkit.domain.model import Rows
+from gungye_wiki.adapters.pack_toml import TomlPackLoader
+from gungye_wiki.domain.decision import standing
+from gungye_wiki.domain.model import Rows
 pack = TomlPackLoader().load(sys.argv[2])
 names = [f"decision.n{i:06}" for i in range(int(sys.argv[1]))]
 attrs = json.dumps({"state": "valid", "decided_on": "2026-01-05", "decided_by": "owner"})

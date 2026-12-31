@@ -19,20 +19,20 @@ for folder in (ROOT, ROOT / "tests"):
 
 import tests  # noqa: E402, F401 - settings of its own
 from tests import sourced  # noqa: E402
-from kagkit.adapters.store.sqlite_store import faults_of  # noqa: E402
+from gungye_wiki.adapters.store.sqlite_store import faults_of  # noqa: E402
 from tests.living_codec import WikiCodec, write_rows  # noqa: E402
-from kagkit.adapters.table_access.java import JavaTableReader  # noqa: E402
-from kagkit.adapters.table_access.java_types import JavaType  # noqa: E402
-from kagkit.application import db_write_uc  # noqa: E402
-from kagkit.application.group_uc import run_grouping  # noqa: E402
-from kagkit.domain.grouping import Group  # noqa: E402
-from kagkit.domain.pack_schema import FieldSpec, NodeTypeSpec, Pack  # noqa: E402
-from kagkit.domain.qualified_name import without_types  # noqa: E402
-from kagkit.domain.table_access import direction  # noqa: E402
-from kagkit.domain.table_paths import reach  # noqa: E402
-from kagkit.domain.writer_rules import attrs_of  # noqa: E402
-from kagkit.application.review_uc import add_review_verdict, promote_row  # noqa: E402
-from kagkit.domain.design_unit import DesignUnitSpec, render_unit_markdown  # noqa: E402
+from gungye_wiki.adapters.table_access.java import JavaTableReader  # noqa: E402
+from gungye_wiki.adapters.table_access.java_types import JavaType  # noqa: E402
+from gungye_wiki.application import db_write_uc  # noqa: E402
+from gungye_wiki.application.group_uc import run_grouping  # noqa: E402
+from gungye_wiki.domain.grouping import Group  # noqa: E402
+from gungye_wiki.domain.pack_schema import FieldSpec, NodeTypeSpec, Pack  # noqa: E402
+from gungye_wiki.domain.qualified_name import without_types  # noqa: E402
+from gungye_wiki.domain.table_access import direction  # noqa: E402
+from gungye_wiki.domain.table_paths import reach  # noqa: E402
+from gungye_wiki.domain.writer_rules import attrs_of  # noqa: E402
+from gungye_wiki.application.review_uc import add_review_verdict, promote_row  # noqa: E402
+from gungye_wiki.domain.design_unit import DesignUnitSpec, render_unit_markdown  # noqa: E402
 from scripts import add_source, answer, build, check, ddl, extract, fetch, ingest, init, query, record, review, update  # noqa: E402
 from scripts import pack as pack_script  # noqa: E402
 from scripts import map as map_cli  # noqa: E402
@@ -351,7 +351,7 @@ class TestTablesInKb(unittest.TestCase):
 
     def test_an_answer_stays_when_the_reader_names_the_place_differently(self) -> None:
         """Each call: how another reader named the place, what was written there, what is asked now."""
-        from kagkit.adapters.table_access.java import JavaTableReader
+        from gungye_wiki.adapters.table_access.java import JavaTableReader
 
         cases = (
             ("one", "execute(table)", "reads", "reads", "reads or writes", "filled"), ("two", "execute(table)", "reads or writes", "writes", "reads or writes", "filled"),
@@ -420,7 +420,7 @@ class TestTablesInKb(unittest.TestCase):
 
     def old_rows(self) -> None:
         """A knowledge base as a program made it that knew only `writes`."""
-        from kagkit.adapters.table_access.java import JavaTableReader
+        from gungye_wiki.adapters.table_access.java import JavaTableReader
 
         read = JavaTableReader.read
 
@@ -456,7 +456,7 @@ class TestTablesInKb(unittest.TestCase):
         for args in (("--full", "--dry-run"), ("--full",)):
             with self.subTest(args):
                 out = self.ddl(*args)
-                self.assertEqual(out.count("a program before AnchorWiki 0.8.0 can no longer check it"), 1, out)
+                self.assertEqual(out.count("a program before Gungye Wiki 0.8.0 can no longer check it"), 1, out)
                 self.assertIn(f"refuted, not stored: edge:{MOVE}|deletes|{ITEM}", out)
                 self.assertNotRegex(out, "lowered=[1-9]")
                 if "--dry-run" in args:
@@ -486,7 +486,7 @@ class TestTablesInKb(unittest.TestCase):
         self.assertNotEqual(self.gaps().get(gap_id, {}).get("state"), "contradicted")
 
     def test_a_pack_without_the_new_relations_keeps_writes_and_is_told_what_to_add(self) -> None:
-        from kagkit.adapters.pack_toml import TomlPackLoader
+        from gungye_wiki.adapters.pack_toml import TomlPackLoader
 
         load = TomlPackLoader.load
 
@@ -500,7 +500,7 @@ class TestTablesInKb(unittest.TestCase):
             self.bind()
             out = self.ddl()
         self.assertIn("has no relation creates: stored as 'writes'", out)
-        self.assertNotIn("before AnchorWiki", out)
+        self.assertNotIn("before Gungye Wiki", out)
         self.assertEqual(self.words(), {("writes", ORDERS): [(8, "INSERT")]})
 
     def test_a_row_that_is_only_marked_as_deleted_has_its_own_line(self) -> None:
@@ -675,8 +675,8 @@ COMMENT ON TABLE orders IS 'what was sold';
         controller, load = "fn.api/src/OrderController.java::OrderController.one(Long)", "fn.api/src/OrderService.java::OrderService.load(Long)"
         rows = self.rows()
         proof = {e["row_key"]: e for e in rows.table("evidence")}
-        from kagkit.domain.model import TOOL_CHECKED, Change
-        from kagkit.application.gateway import apply_gateway_changes
+        from gungye_wiki.domain.model import TOOL_CHECKED, Change
+        from gungye_wiki.application.gateway import apply_gateway_changes
 
         ctx = map_cli.load_kb_context(str(self.kb))
         adapter = map_cli.make_evidence_adapters(ctx.kb_dir)["code"]
@@ -687,7 +687,7 @@ COMMENT ON TABLE orders IS 'what was sold';
                 changes.append(Change("upsert", "node", {
                     "id": load, "type": "function", "label": "OrderService.load(Long)", "summary": "", "origin": "extract",
                     "attrs_json": json.dumps({"path": path, "symbol": "OrderService.load(Long)"}), "confidence": TOOL_CHECKED}))
-            from kagkit.domain.model import Locator
+            from gungye_wiki.domain.model import Locator
 
             where = {"path": path, "line": line, "line_end": line}
             anchor = adapter.anchor(source, Locator("code", where)).to_json()
@@ -712,8 +712,8 @@ COMMENT ON TABLE orders IS 'what was sold';
         for script, args in ((add_source, ("designs", "../designs", "--kind", "design")), (fetch, ()), (ingest, ()), (extract, ())):
             done = run(script.main, *args, "--kb", str(self.kb))
             self.assertEqual(done[0], 0, done)
-        from kagkit.application.gateway import apply_gateway_changes
-        from kagkit.domain.model import Change
+        from gungye_wiki.application.gateway import apply_gateway_changes
+        from gungye_wiki.domain.model import Change
 
         ctx, view = map_cli.load_kb_context(str(self.kb)), "screen.order"
         with ctx.codec.look(str(ctx.dump_dir)) as look:

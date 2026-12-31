@@ -26,7 +26,7 @@ class ReadFirstTest(unittest.TestCase):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.top = Path(folder.name).resolve()
-        environ = mock.patch.dict(os.environ, KAG_CONFIG_DIR=str(self.top / "c"), KAG_CACHE_DIR=str(self.top / "k"))
+        environ = mock.patch.dict(os.environ, GUNGYE_WIKI_CONFIG_DIR=str(self.top / "c"), GUNGYE_WIKI_CACHE_DIR=str(self.top / "k"))
         environ.start()
         self.addCleanup(environ.stop)
         shop = self.top / "shop"

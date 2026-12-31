@@ -11,19 +11,19 @@ from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from kagkit.application.deleted_list_uc import DeletedList, page_of_deleted
-from kagkit.application.findings import Made
-from kagkit.application.view_uc import CheckedView
-from kagkit.application.removal_uc import list_deletions
-from kagkit.domain.asked_dates import Calendar
-from kagkit.domain.filters import REVIEWED, STATES, FilterError, Page, Where, read_page, read_where
-from kagkit.domain.logical_form import QueryPlan, parse_plan
-from kagkit.domain.model import CONFIDENCE_VALUES
-from kagkit.domain.pack_schema import CATEGORIES, Pack
-from kagkit.domain.row_time import shown
-from kagkit.domain.shown_groups import GroupList, list_of
-from kagkit.domain.told import NEXT_IN_JSON, cell, cell_code, in_text, option_in_text, to_copy
-from kagkit.ports.protocols import KnowledgeStore
+from gungye_wiki.application.deleted_list_uc import DeletedList, page_of_deleted
+from gungye_wiki.application.findings import Made
+from gungye_wiki.application.view_uc import CheckedView
+from gungye_wiki.application.removal_uc import list_deletions
+from gungye_wiki.domain.asked_dates import Calendar
+from gungye_wiki.domain.filters import REVIEWED, STATES, FilterError, Page, Where, read_page, read_where
+from gungye_wiki.domain.logical_form import QueryPlan, parse_plan
+from gungye_wiki.domain.model import CONFIDENCE_VALUES
+from gungye_wiki.domain.pack_schema import CATEGORIES, Pack
+from gungye_wiki.domain.row_time import shown
+from gungye_wiki.domain.shown_groups import GroupList, list_of
+from gungye_wiki.domain.told import NEXT_IN_JSON, cell, cell_code, in_text, option_in_text, to_copy
+from gungye_wiki.ports.protocols import KnowledgeStore
 from scripts._wiring import KBContext, make_records, named_row
 
 

@@ -10,14 +10,14 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402, F401 - settings of its own
-from kagkit.adapters.vcs.git_vcs import _is_ref  # noqa: E402
-from kagkit.adapters.vcs.server_turns import server_of  # noqa: E402
-from kagkit.domain.cache_policy import is_denied_cache_path  # noqa: E402
-from kagkit.domain.git_address import Parts, parts_of  # noqa: E402
-from kagkit.domain.link_scan import _site_and_rest  # noqa: E402
-from kagkit.domain.node_id import new_id, place_of  # noqa: E402
-from kagkit.domain.publicity import address_of  # noqa: E402
-from kagkit.domain.signs import is_commit, is_date, is_number, is_ticket_key, without_line  # noqa: E402
+from gungye_wiki.adapters.vcs.git_vcs import _is_ref  # noqa: E402
+from gungye_wiki.adapters.vcs.server_turns import server_of  # noqa: E402
+from gungye_wiki.domain.cache_policy import is_denied_cache_path  # noqa: E402
+from gungye_wiki.domain.git_address import Parts, parts_of  # noqa: E402
+from gungye_wiki.domain.link_scan import _site_and_rest  # noqa: E402
+from gungye_wiki.domain.node_id import new_id, place_of  # noqa: E402
+from gungye_wiki.domain.publicity import address_of  # noqa: E402
+from gungye_wiki.domain.signs import is_commit, is_date, is_number, is_ticket_key, without_line  # noqa: E402
 
 
 class PrivateFileTest(unittest.TestCase):

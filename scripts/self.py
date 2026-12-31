@@ -1,19 +1,19 @@
-"""CLI: uv run scripts/self.py ...   (short: anc self ...) — the program itself, when install.sh installed it.
+"""CLI: uv run scripts/self.py ...   (short: gye self ...) — the program itself, when install.sh installed it.
 
-  anc self                  the version, its folder, and whether it updates by itself
-  anc self update           installs the latest published version, and syncs AI tool plugins
-  anc self update --no-plugins   updates only the CLI without syncing AI tool plugins
-  anc self plugins [--dry-run] [--all] [--only-installed] [--yes]   installs or syncs AI tool plugins, instructions, and skills
-  anc self auto on|off      lets it do that by itself; off until you turn it on in a terminal
-  anc self uninstall [--dry-run] [--all] [--cache] [--lsp] [--config] [--no-plugins] [--yes]
-                            removes the program, `anc`, and AI tool plugins/settings (never KBs, work logs, or GitHub repos)
+  gye self                  the version, its folder, and whether it updates by itself
+  gye self update           installs the latest published version, and syncs AI tool plugins
+  gye self update --no-plugins   updates only the CLI without syncing AI tool plugins
+  gye self plugins [--dry-run] [--all] [--only-installed] [--yes]   installs or syncs AI tool plugins, instructions, and skills
+  gye self auto on|off      lets it do that by itself; off until you turn it on in a terminal
+  gye self uninstall [--dry-run] [--all] [--cache] [--lsp] [--config] [--no-plugins] [--yes]
+                            removes the program, `gye`, and AI tool plugins/settings (never KBs, work logs, or GitHub repos)
 
 An update runs the file install.sh of the version you have: it takes a published release only, compares the SHA-256
 of the archive with the file SHA256SUMS of that release, and stops on any difference. The new version gets a folder of
-its own, and `anc` is changed only while no `anc` command runs. When the new version does not start, `anc` stays as it was.
+its own, and `gye` is changed only while no `gye` command runs. When the new version does not start, `gye` stays as it was.
 The version before is kept, older ones are deleted.
 By itself it looks once a day, after a command has ended and without holding it up, and the next command says in one
-line what was done. A version with another first number (1.x to 2.x) is only told; you install it with `anc self update`.
+line what was done. A version with another first number (1.x to 2.x) is only told; you install it with `gye self update`.
 Knowledge bases, settings and language servers are never moved, changed or deleted by any of this.
 Exit codes: 0 = done, or nothing to do, 1 = it could not be done, and the reason is shown, 2 = wrong words.
 """
@@ -35,19 +35,19 @@ from scripts._python import stop_if_too_old  # noqa: E402
 
 stop_if_too_old("self")  # before an import that such a Python cannot do
 
-from kagkit import __version__  # noqa: E402
-from kagkit.adapters import installation  # noqa: E402
-from kagkit.adapters.activity_log import read_current  # noqa: E402
-from kagkit.domain.activity import format_activity_line  # noqa: E402
-from kagkit.adapters.plugin_sync import PluginSyncResult, sync_installed_plugins  # noqa: E402
-from kagkit.adapters.program import installed_plugins, kind_of, program_line, shim_target  # noqa: E402
-from kagkit.adapters.uninstall import UninstallOutcome, collect_extras, listed_kb_paths, manual_rm, remove_kb_hooks  # noqa: E402
-from kagkit.adapters.projection.plugin_proj import REPO_URL  # noqa: E402
-from kagkit.adapters.system.kind import windows_shells  # noqa: E402
-from kagkit.adapters.system.on_path import on_path  # noqa: E402
-from kagkit.adapters.vcs.push_hook import refresh_owned_hooks  # noqa: E402
-from kagkit.adapters.vcs.trust import shown  # noqa: E402
-from kagkit.domain.told import one_line  # noqa: E402
+from gungye_wiki import __version__  # noqa: E402
+from gungye_wiki.adapters import installation  # noqa: E402
+from gungye_wiki.adapters.activity_log import read_current  # noqa: E402
+from gungye_wiki.domain.activity import format_activity_line  # noqa: E402
+from gungye_wiki.adapters.plugin_sync import PluginSyncResult, sync_installed_plugins  # noqa: E402
+from gungye_wiki.adapters.program import installed_plugins, kind_of, legacy_installed_plugins, program_line, shim_target  # noqa: E402
+from gungye_wiki.adapters.uninstall import UninstallOutcome, clean_shared_settings, collect_extras, listed_kb_paths, manual_rm, remove_kb_hooks, remove_legacy_shim  # noqa: E402
+from gungye_wiki.adapters.projection.plugin_proj import REPO_URL  # noqa: E402
+from gungye_wiki.adapters.system.kind import windows_shells  # noqa: E402
+from gungye_wiki.adapters.system.on_path import on_path  # noqa: E402
+from gungye_wiki.adapters.vcs.push_hook import refresh_owned_hooks  # noqa: E402
+from gungye_wiki.adapters.vcs.trust import shown  # noqa: E402
+from gungye_wiki.domain.told import one_line  # noqa: E402
 from scripts._output import plain_output  # noqa: E402
 from scripts._terminal import somebody_sees, somebody_there  # noqa: E402
 
@@ -55,7 +55,7 @@ for _stream in (sys.stdout, sys.stderr):
     if hasattr(_stream, "reconfigure"):
         _stream.reconfigure(encoding="utf-8", errors="replace")
 
-_BUSY = "another `anc` command is running, and nothing is changed under it. Run this again when it has ended."
+_BUSY = "another `gye` command is running, and nothing is changed under it. Run this again when it has ended."
 
 
 class _Stopped(Exception):
@@ -86,13 +86,13 @@ def _install(home: Path, *args: str) -> str:
         if not shell:
             raise _Stopped("no PowerShell executable was found in PATH. Nothing was changed.")
         cmd = [shell, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(ROOT / "install.ps1"), *_ps_args(args)]
-        env = {**os.environ, "ANCHORWIKI_HOME": str(home.parent), "ANCHORWIKI_SKIP_PLUGINS": "1"}
+        env = {**os.environ, "GUNGYE_WIKI_HOME": str(home.parent), "GUNGYE_WIKI_SKIP_PLUGINS": "1"}
     else:
         sh = on_path("sh")
         if not sh:
             raise _Stopped("no program `sh` was found in PATH. Nothing was changed.")
         cmd = [sh, str(ROOT / "install.sh"), *args]
-        env = {**os.environ, "ANCHORWIKI_HOME": str(home.parent), "ANCHORWIKI_SKIP_PLUGINS": "1"}
+        env = {**os.environ, "GUNGYE_WIKI_HOME": str(home.parent), "GUNGYE_WIKI_SKIP_PLUGINS": "1"}
     done = subprocess.run(
         cmd, cwd=home, env=env,
         stdin=subprocess.DEVNULL, capture_output=True, encoding="utf-8", errors="replace", check=False,
@@ -130,6 +130,9 @@ def _format_plugin_results(results: list[PluginSyncResult]) -> list[str]:
         elif item.status == "updated":
             changed = True
             lines.append(f"ok plugin {item.tool}: updated from {item.version}")
+        elif item.status == "removed":
+            changed = True
+            lines.append(f"ok removed legacy {item.tool}")
         elif item.status == "manual":
             detail = f" ({item.detail})" if item.detail else ""
             ver_part = f" ({item.version})" if item.version else " (not installed)"
@@ -183,9 +186,9 @@ def _update(home: Path, automatic: bool, *, sync_plugins: bool = True) -> str:
         if new is None or now is None:
             raise _Stopped(f"{latest!r} is not a version. Nothing was changed.")
         if new <= now:
-            return "" if automatic else f"AnchorWiki {ROOT.name} is the latest: the highest published version is {latest}."
+            return "" if automatic else f"Gungye Wiki {ROOT.name} is the latest: the highest published version is {latest}."
         if automatic and new[0] != now[0]:
-            return f"AnchorWiki {latest} is out. It is not installed by itself, because the first number of the version changes. To install it: anc self update"
+            return f"Gungye Wiki {latest} is out. It is not installed by itself, because the first number of the version changes. To install it: gye self update"
         _install(home, "--unpack-only", latest)
         with installation.no_command_runs(home, wait=60 if automatic else 0) as free:
             if not free:
@@ -195,7 +198,7 @@ def _update(home: Path, automatic: bool, *, sync_plugins: bool = True) -> str:
             _install(home, latest)
             kept = [ROOT.name, latest]
             left = [_delete_version(f) for f in sorted((home / "versions").iterdir()) if f.name not in kept and installation.number(f.name)]
-        said = f"AnchorWiki was updated from {ROOT.name} to {latest}. What is new: {REPO_URL}/releases/tag/v{latest}"
+        said = f"Gungye Wiki was updated from {ROOT.name} to {latest}. What is new: {REPO_URL}/releases/tag/v{latest}"
         extra = []
         try:
             if refreshed := refresh_owned_hooks(listed_kb_paths(), home / "versions" / latest):
@@ -210,7 +213,7 @@ def _update(home: Path, automatic: bool, *, sync_plugins: bool = True) -> str:
                 install_missing=True,
             )))
         elif drifted := _drifted_plugins(latest):
-            extra.append(f"note plugins on other versions: {', '.join(drifted)}; run: anc self plugins")
+            extra.append(f"note plugins on other versions: {', '.join(drifted)}; run: gye self plugins")
         return "\n".join([said, *extra, *filter(None, left)])
 
 
@@ -219,7 +222,7 @@ def _update_by_itself(home: Path) -> int:
     try:
         said, code = _update(home, automatic=True), 0
     except (_Stopped, OSError) as error:
-        said, code = f"AnchorWiki {ROOT.name} did not update by itself: {error}", 1
+        said, code = f"Gungye Wiki {ROOT.name} did not update by itself: {error}", 1
     if said and said != installation.last_update(home):  # the same news is told once
         installation.tell_later(home, said)
     return code
@@ -227,15 +230,15 @@ def _update_by_itself(home: Path) -> int:
 
 def _auto(home: Path, on: bool) -> int:
     if on and not (somebody_there() and somebody_sees()):
-        print("FAIL only a person turns this on, in a terminal window: anc self auto on", file=sys.stderr)
+        print("FAIL only a person turns this on, in a terminal window: gye self auto on", file=sys.stderr)
         return 1
     installation.set_auto(home, on)
     if on:
-        print("ok AnchorWiki now updates by itself, at most once a day, after a command has ended. To stop it: anc self auto off")
+        print("ok Gungye Wiki now updates by itself, at most once a day, after a command has ended. To stop it: gye self auto off")
         print("It installs what is published at " + REPO_URL + "/releases without asking you again.")
         print("The SHA-256 shows that a download is as it was published; it does not prove who published it.")
     else:
-        print("ok AnchorWiki does not update by itself")
+        print("ok Gungye Wiki does not update by itself")
     return 0
 
 
@@ -254,7 +257,7 @@ def _print_uninstall(outcomes: list[UninstallOutcome], *, preserved: list[str]) 
 def _uninstall_program_and_shim(home: Path, *, dry_run: bool) -> tuple[list[UninstallOutcome], list[str]]:
     outcomes: list[UninstallOutcome] = []
     left: list[str] = []
-    shim = Path.home() / ".local" / "bin" / ("anc.cmd" if windows_shells() else "anc")
+    shim = Path.home() / ".local" / "bin" / ("gye.cmd" if windows_shells() else "gye")
     target = shim_target(shim)
     if dry_run:
         if target and Path(target).is_relative_to(home / "versions"):
@@ -306,14 +309,16 @@ def _uninstall(
     if home is not None and home.exists():
         prog_outcomes, _ = _uninstall_program_and_shim(home, dry_run=dry_run)
         outcomes.extend(prog_outcomes)
+    if retired := remove_legacy_shim(dry_run=dry_run):
+        outcomes.append(retired)
     outcomes.extend(collect_extras(dry_run=dry_run, plugins=plugins, cache=cache, lsp=lsp, config=config))
     preserved: list[str] = []
     if not config:
-        preserved.append("settings in ~/.config/anchorwiki")
+        preserved.append("settings in ~/.config/gungye-wiki")
     if not cache:
-        preserved.append("cache and parsers in ~/.cache/kag-harness")
+        preserved.append("cache and parsers in ~/.cache/gungye-wiki")
     if not lsp:
-        preserved.append(f"language servers in {home.parent if home is not None else Path.home() / '.local' / 'share' / 'anchorwiki'}")
+        preserved.append(f"language servers in {home.parent if home is not None else Path.home() / '.local' / 'share' / 'gungye-wiki'}")
     _print_uninstall(outcomes, preserved=preserved)
     return 1 if any(item.status == "failed" for item in outcomes) else 0
 
@@ -321,11 +326,11 @@ def _uninstall(
 def _status(home: Path) -> int:
     print(program_line(ROOT))
     print(f"folder: {one_line(shown(ROOT.resolve(), 400))}")
-    print(f"updates by itself: {'on   (stop it: anc self auto off)' if installation.auto_is_on(home) else 'off   (turn it on: anc self auto on)'}")
+    print(f"updates by itself: {'on   (stop it: gye self auto off)' if installation.auto_is_on(home) else 'off   (turn it on: gye self auto on)'}")
     if last := installation.last_update(home):
         print(f"last time it did something by itself: {last}")
     if drifted := _drifted_plugins(__version__):
-        print(f"note plugins on other versions: {', '.join(drifted)}; run: anc self plugins")
+        print(f"note plugins on other versions: {', '.join(drifted)}; run: gye self plugins")
     if current := read_current():
         verb = str(current.get("verb") or "")
         if verb:
@@ -340,9 +345,17 @@ def _status(home: Path) -> int:
     return 0
 
 
+def _has_uninstall_targets(args: argparse.Namespace) -> bool:
+    if args.dry_run or args.all or args.cache or args.lsp or args.config or remove_legacy_shim(dry_run=True) is not None:
+        return True
+    return not args.no_plugins and bool(
+        legacy_installed_plugins() or clean_shared_settings(dry_run=True, home_dir=None, legacy_only=True)
+    )
+
+
 @plain_output()
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="anc self", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser = argparse.ArgumentParser(prog="gye self", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     verbs = parser.add_subparsers(dest="verb")
     p_update = verbs.add_parser("update")
     p_update.add_argument("--automatic", action="store_true", help=argparse.SUPPRESS)
@@ -357,8 +370,8 @@ def main(argv: list[str] | None = None) -> int:
     p_un.add_argument("--dry-run", action="store_true", help="show what would be removed without deleting anything")
     p_un.add_argument("--all", action="store_true", help="also remove cache/parsers, LSP servers, and local config (never KBs)")
     p_un.add_argument("--cache", action="store_true", help="also remove cache and parser packages")
-    p_un.add_argument("--lsp", action="store_true", help="also remove AnchorWiki-installed language servers")
-    p_un.add_argument("--config", action="store_true", help="also remove local settings (~/.config/anchorwiki)")
+    p_un.add_argument("--lsp", action="store_true", help="also remove Gungye Wiki-installed language servers")
+    p_un.add_argument("--config", action="store_true", help="also remove local settings (~/.config/gungye-wiki)")
     p_un.add_argument("--no-plugins", action="store_true", help="keep AI tool plugins and shared settings entries")
     p_un.add_argument("--yes", action="store_true", help="skip interactive confirmation prompt")
     args = parser.parse_args(argv)
@@ -382,13 +395,12 @@ def main(argv: list[str] | None = None) -> int:
             **extra_kw,
         )
     home = installation.home_of(ROOT)
-    if args.verb == "uninstall" and home is None:
-        extras = bool(args.dry_run or args.all or args.cache or args.lsp or args.config)
-        found_home = installation.installed_home()
-        if extras or found_home is not None:
+    if args.verb == "uninstall":
+        home = home or installation.installed_home()
+        if home is not None or _has_uninstall_targets(args):
             try:
                 return _uninstall(
-                    found_home,
+                    home,
                     dry_run=args.dry_run,
                     plugins=not args.no_plugins,
                     cache=args.all or args.cache,
@@ -415,9 +427,9 @@ def main(argv: list[str] | None = None) -> int:
             print(f"It was not installed with install.sh, so it is not changed here. Update this plugin through the AI tool that installed {here}.", file=sys.stderr)
         else:
             print(f"It was not installed with install.sh, so it is not changed here. A clone gets a new version with `git pull` in {here},", file=sys.stderr)
-            print("then `uv sync --all-groups` and `uv run scripts/project.py`, and plugins sync with `anc self plugins`.", file=sys.stderr)
+            print("then `uv sync --all-groups` and `uv run scripts/project.py`, and plugins sync with `gye self plugins`.", file=sys.stderr)
         if drifted := _drifted_plugins(__version__):
-            print(f"note plugins on other versions: {', '.join(drifted)}; run: anc self plugins")
+            print(f"note plugins on other versions: {', '.join(drifted)}; run: gye self plugins")
         return 1 if args.verb else 0
     try:
         if args.verb == "update":
@@ -427,16 +439,6 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if args.verb == "auto":
             return _auto(home, args.state == "on")
-        if args.verb == "uninstall":
-            return _uninstall(
-                home,
-                dry_run=args.dry_run,
-                plugins=not args.no_plugins,
-                cache=args.all or args.cache,
-                lsp=args.all or args.lsp,
-                config=args.all or args.config,
-                yes=args.yes,
-            )
         return _status(home)
     except (_Stopped, OSError) as error:
         print(f"FAIL {error}", file=sys.stderr)

@@ -19,47 +19,47 @@ from scripts._python import stop_if_too_old  # noqa: E402
 
 stop_if_too_old("answer", packages=True)  # before an import that such a Python cannot do
 
-from kagkit.adapters.cache.passing_folder import passing_folder  # noqa: E402
-from kagkit.adapters.fs import LocalFS, is_here  # noqa: E402
-from kagkit.adapters.program import as_commands_for, program_line  # noqa: E402
-from kagkit.adapters.vcs.running_branch import files_on  # noqa: E402
-from kagkit.adapters.which_kb import ChosenKB  # noqa: E402
-from kagkit.application.answer_uc import (  # noqa: E402
+from gungye_wiki.adapters.cache.passing_folder import passing_folder  # noqa: E402
+from gungye_wiki.adapters.fs import LocalFS, is_here  # noqa: E402
+from gungye_wiki.adapters.program import as_commands_for, program_line  # noqa: E402
+from gungye_wiki.adapters.vcs.running_branch import files_on  # noqa: E402
+from gungye_wiki.adapters.which_kb import ChosenKB  # noqa: E402
+from gungye_wiki.application.answer_uc import (  # noqa: E402
     AnswerOutcome,
     about_others,
     completed,
     produce_answer,
 )
-from kagkit.application.config_uc import load_effective_kag_config  # noqa: E402
-from kagkit.application.cut_files import StoredPieces  # noqa: E402
-from kagkit.application.fetch_uc import load_fetch_stamp  # noqa: E402
-from kagkit.application.part_files_uc import remove_old_parts, write_parts  # noqa: E402
-from kagkit.application.places_uc import MOST_LINES, look_up  # noqa: E402
-from kagkit.application.sources import own_sources, resolve_source  # noqa: E402
-from kagkit.application.unstored_docs_uc import notice, unstored_docs  # noqa: E402
-from kagkit.domain.alignment import WEAK  # noqa: E402
-from kagkit.domain.found_rows import NOTHING  # noqa: E402
-from kagkit.application.view_uc import CheckedView, open_view, refresh_stamp, unindexed_documents, unindexed_in_scope  # noqa: E402
-from kagkit.domain.answer_lines import LOOK  # noqa: E402, F401 - said by the command
-from kagkit.domain.answer_set import render_topic, topic_bundle  # noqa: E402
-from kagkit.domain.answer_schema import (  # noqa: E402
+from gungye_wiki.application.config_uc import load_effective_kag_config  # noqa: E402
+from gungye_wiki.application.cut_files import StoredPieces  # noqa: E402
+from gungye_wiki.application.fetch_uc import load_fetch_stamp  # noqa: E402
+from gungye_wiki.application.part_files_uc import remove_old_parts, write_parts  # noqa: E402
+from gungye_wiki.application.places_uc import MOST_LINES, look_up  # noqa: E402
+from gungye_wiki.application.sources import own_sources, resolve_source  # noqa: E402
+from gungye_wiki.application.unstored_docs_uc import notice, unstored_docs  # noqa: E402
+from gungye_wiki.domain.alignment import WEAK  # noqa: E402
+from gungye_wiki.domain.found_rows import NOTHING  # noqa: E402
+from gungye_wiki.application.view_uc import CheckedView, open_view, refresh_stamp, unindexed_documents, unindexed_in_scope  # noqa: E402
+from gungye_wiki.domain.answer_lines import LOOK  # noqa: E402, F401 - said by the command
+from gungye_wiki.domain.answer_set import render_topic, topic_bundle  # noqa: E402
+from gungye_wiki.domain.answer_schema import (  # noqa: E402
     AnswerPacket,
     render_answer_markdown,
     validate_ai_response_against_packet,
     validate_ai_response_markdown,
 )
-from kagkit.domain.filters import FilterError, Page, Where  # noqa: E402
-from kagkit.domain.freshness import FETCH_FRESHNESS_MAX_SECONDS, require_fresh_fetch, sync_mode_of  # noqa: E402
-from kagkit.domain.key_files import named  # noqa: E402
-from kagkit.domain.logical_form import QueryPlan  # noqa: E402
-from kagkit.domain.not_seen import ClosedByName  # noqa: E402
-from kagkit.domain.model import Rows  # noqa: E402
-from kagkit.domain.personal_data import find_personal  # noqa: E402
-from kagkit.domain.redaction import is_code_path, mask_output, mask_values  # noqa: E402
-from kagkit.domain.short_answer import LEAST, fit  # noqa: E402
-from kagkit.domain.shown_groups import list_table  # noqa: E402
-from kagkit.domain.steps import count, step  # noqa: E402
-from kagkit.domain.told import cell_code, one_line, plain, quotation, told  # noqa: E402
+from gungye_wiki.domain.filters import FilterError, Page, Where  # noqa: E402
+from gungye_wiki.domain.freshness import FETCH_FRESHNESS_MAX_SECONDS, require_fresh_fetch, sync_mode_of  # noqa: E402
+from gungye_wiki.domain.key_files import named  # noqa: E402
+from gungye_wiki.domain.logical_form import QueryPlan  # noqa: E402
+from gungye_wiki.domain.not_seen import ClosedByName  # noqa: E402
+from gungye_wiki.domain.model import Rows  # noqa: E402
+from gungye_wiki.domain.personal_data import find_personal  # noqa: E402
+from gungye_wiki.domain.redaction import is_code_path, mask_output, mask_values  # noqa: E402
+from gungye_wiki.domain.short_answer import LEAST, fit  # noqa: E402
+from gungye_wiki.domain.shown_groups import list_table  # noqa: E402
+from gungye_wiki.domain.steps import count, step  # noqa: E402
+from gungye_wiki.domain.told import cell_code, one_line, plain, quotation, told  # noqa: E402
 from scripts._output import write_json  # noqa: E402
 from scripts._filters import (  # noqa: E402
     add_filter_options,

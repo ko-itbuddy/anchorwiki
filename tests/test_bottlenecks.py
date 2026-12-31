@@ -17,30 +17,30 @@ for folder in (ROOT, ROOT / "tests"):
 
 import tests  # noqa: E402, F401 - isolated settings
 import sqlite3  # noqa: E402
-from kagkit.adapters.cache import layer_cache  # noqa: E402
-from kagkit.adapters.codec.sqldump import Apart  # noqa: E402
-from kagkit.adapters.codec.sqldump6 import parse_insert, parse_values  # noqa: E402
-from kagkit.adapters.store import living, rows as store_rows, unit as store_unit  # noqa: E402
-from kagkit.adapters.store.apart import StoredApart  # noqa: E402
-from kagkit.adapters.store.built_tables import BUILD_INFO  # noqa: E402
-from kagkit.adapters.store.following import FollowingStore  # noqa: E402
-from kagkit.adapters.store.sqlite_store import faults_of  # noqa: E402
-from kagkit.adapters.store.stamps import Stamp, blob_of  # noqa: E402
-from kagkit.application.check_uc import run_checks  # noqa: E402
-from kagkit.application.review_uc import BatchDecision, apply_batch_reviews, review_and_promote_many, review_items  # noqa: E402
-from kagkit.application.words_uc import add_words, judge_words  # noqa: E402
-from kagkit.domain import table_parts  # noqa: E402
-from kagkit.domain.derived import compute_fingerprint  # noqa: E402
-from kagkit.domain.layer_rules import check_module_imports  # noqa: E402
-from kagkit.domain.model import DumpState, Rows  # noqa: E402
-from kagkit.domain.pack_schema import EvidenceKindSpec, NodeTypeSpec, Pack  # noqa: E402
-from kagkit.domain.removal import Deletions  # noqa: E402
-from kagkit.domain.row_hash import format_row_key  # noqa: E402
-from kagkit.domain.table_files import name_of  # noqa: E402
+from gungye_wiki.adapters.cache import layer_cache  # noqa: E402
+from gungye_wiki.adapters.codec.sqldump import Apart  # noqa: E402
+from gungye_wiki.adapters.codec.sqldump6 import parse_insert, parse_values  # noqa: E402
+from gungye_wiki.adapters.store import living, rows as store_rows, unit as store_unit  # noqa: E402
+from gungye_wiki.adapters.store.apart import StoredApart  # noqa: E402
+from gungye_wiki.adapters.store.built_tables import BUILD_INFO  # noqa: E402
+from gungye_wiki.adapters.store.following import FollowingStore  # noqa: E402
+from gungye_wiki.adapters.store.sqlite_store import faults_of  # noqa: E402
+from gungye_wiki.adapters.store.stamps import Stamp, blob_of  # noqa: E402
+from gungye_wiki.application.check_uc import run_checks  # noqa: E402
+from gungye_wiki.application.review_uc import BatchDecision, apply_batch_reviews, review_and_promote_many, review_items  # noqa: E402
+from gungye_wiki.application.words_uc import add_words, judge_words  # noqa: E402
+from gungye_wiki.domain import table_parts  # noqa: E402
+from gungye_wiki.domain.derived import compute_fingerprint  # noqa: E402
+from gungye_wiki.domain.layer_rules import check_module_imports  # noqa: E402
+from gungye_wiki.domain.model import DumpState, Rows  # noqa: E402
+from gungye_wiki.domain.pack_schema import EvidenceKindSpec, NodeTypeSpec, Pack  # noqa: E402
+from gungye_wiki.domain.removal import Deletions  # noqa: E402
+from gungye_wiki.domain.row_hash import format_row_key  # noqa: E402
+from gungye_wiki.domain.table_files import name_of  # noqa: E402
 from tests.old_form import commit  # noqa: E402
 from tests.test_id_migration import _KB, sha_of  # noqa: E402
 
-LOAD = os.environ.get("ANCHORWIKI_LOAD_TESTS") == "1"
+LOAD = os.environ.get("GUNGYE_WIKI_LOAD_TESTS") == "1"
 WORDS_BATCH = 40 if LOAD else 6
 REVIEWS_BATCH = 30 if LOAD else 5
 
@@ -71,10 +71,10 @@ def _tiny_pack(raw_fingerprint: str = "fp") -> Pack:
 
 def _make_repo(base: Path) -> Path:
     dirs = {
-        "domain": base / "kagkit" / "domain",
-        "ports": base / "kagkit" / "ports",
-        "application": base / "kagkit" / "application",
-        "adapters": base / "kagkit" / "adapters",
+        "domain": base / "gungye_wiki" / "domain",
+        "ports": base / "gungye_wiki" / "ports",
+        "application": base / "gungye_wiki" / "application",
+        "adapters": base / "gungye_wiki" / "adapters",
         "scripts": base / "scripts",
     }
     for folder in dirs.values():
@@ -82,7 +82,7 @@ def _make_repo(base: Path) -> Path:
         (folder / "__init__.py").write_text("", encoding="utf-8")
     (dirs["domain"] / "pure.py").write_text("from dataclasses import dataclass\n\n@dataclass\nclass X:\n    a: int\n", encoding="utf-8")
     (dirs["ports"] / "p.py").write_text("from dataclasses import dataclass\n", encoding="utf-8")
-    (dirs["application"] / "u.py").write_text("from kagkit.domain.pure import X\n", encoding="utf-8")
+    (dirs["application"] / "u.py").write_text("from gungye_wiki.domain.pure import X\n", encoding="utf-8")
     (dirs["adapters"] / "a.py").write_text("import os\n", encoding="utf-8")
     (dirs["scripts"] / "s.py").write_text("import sys\n", encoding="utf-8")
     return base
@@ -93,14 +93,14 @@ class LayerCacheTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = _make_repo(Path(tmp) / "repo")
             cache_dir = Path(tmp) / "cache"
-            with mock.patch.dict(os.environ, {"KAG_CACHE_DIR": str(cache_dir)}):
+            with mock.patch.dict(os.environ, {"GUNGYE_WIKI_CACHE_DIR": str(cache_dir)}):
                 viols, count = layer_cache.cached_layer_check(root)
                 self.assertEqual((viols, count), ([], 5))
                 with mock.patch.object(layer_cache, "check_module_imports", side_effect=AssertionError("should hit cache")):
                     viols2, count2 = layer_cache.cached_layer_check(root)
                 self.assertEqual((viols2, count2), ([], 5))
 
-                pure = root / "kagkit" / "domain" / "pure.py"
+                pure = root / "gungye_wiki" / "domain" / "pure.py"
                 pure.write_text("def f():\n    import os\n    return os\n", encoding="utf-8")
                 viols3, count3 = layer_cache.cached_layer_check(root)
                 self.assertEqual(count3, 5)
@@ -117,11 +117,11 @@ class LayerCacheTest(unittest.TestCase):
                 self.assertEqual(len(viols5), 1)
                 self.assertEqual(viols5[0].imported, "<syntax>")
 
-                (root / "kagkit" / "domain" / "extra.py").write_text("X = 1\n", encoding="utf-8")
+                (root / "gungye_wiki" / "domain" / "extra.py").write_text("X = 1\n", encoding="utf-8")
                 _, count6 = layer_cache.cached_layer_check(root)
                 self.assertEqual(count6, 6)
 
-                (root / "kagkit" / "domain" / "extra.py").unlink()
+                (root / "gungye_wiki" / "domain" / "extra.py").unlink()
                 pure.unlink()
                 viols7, count7 = layer_cache.cached_layer_check(root)
                 self.assertEqual(count7, 4)
@@ -182,10 +182,10 @@ class ApartOnlyTablesTest(unittest.TestCase):
                 self.assertEqual(subset.table("node"), [])
 
             stored = StoredApart(living_dir, dumps_dir, "")
-            with mock.patch("kagkit.adapters.store.apart._of_these_files") as ctx_mock, \
-                 mock.patch("kagkit.adapters.store.apart.kept", return_value={}), \
-                 mock.patch("kagkit.adapters.store.apart.state_of", return_value=""), \
-                 mock.patch("kagkit.adapters.store.apart.rows_in", wraps=living.rows_in) as spy:
+            with mock.patch("gungye_wiki.adapters.store.apart._of_these_files") as ctx_mock, \
+                 mock.patch("gungye_wiki.adapters.store.apart.kept", return_value={}), \
+                 mock.patch("gungye_wiki.adapters.store.apart.state_of", return_value=""), \
+                 mock.patch("gungye_wiki.adapters.store.apart.rows_in", wraps=living.rows_in) as spy:
                 with db.reading() as conn:
                     ctx_mock.return_value.__enter__.return_value = conn
                     ctx_mock.return_value.__exit__.return_value = False
@@ -196,7 +196,7 @@ class ApartOnlyTablesTest(unittest.TestCase):
                 self.assertEqual(spy.call_args.args[1], ("source",))
 
             apart = Apart({"node_thing.sql": b""}, {})
-            with mock.patch("kagkit.adapters.codec.sqldump6.has_sqldump6_files", return_value=True) as detect:
+            with mock.patch("gungye_wiki.adapters.codec.sqldump6.has_sqldump6_files", return_value=True) as detect:
                 self.assertTrue(apart._is_six())
                 self.assertTrue(apart._is_six())
                 self.assertEqual(detect.call_count, 1)
@@ -298,7 +298,7 @@ class VerifiedC5FastPathTest(unittest.TestCase):
             self.assertFalse(store.verified_for("other-fp", pack))
 
             state = DumpState(rows=rows, fingerprint=dump_fp, format_errors=[], times={}, deletions=Deletions(()))
-            with mock.patch("kagkit.adapters.store.sqlite_store.refusal_of", side_effect=AssertionError("should skip")):
+            with mock.patch("gungye_wiki.adapters.store.sqlite_store.refusal_of", side_effect=AssertionError("should skip")):
                 res = run_checks(
                     fs=_StubFS(),  # type: ignore[arg-type]
                     codec=_StubCodec(state),  # type: ignore[arg-type]

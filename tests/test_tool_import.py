@@ -16,9 +16,9 @@ if str(ROOT) not in sys.path:
 
 import tests  # noqa: E402, F401
 
-from kagkit.adapters.connectors.tool_import import import_tool
-from kagkit.domain.redaction import Refusal, RefusedContent
-from kagkit.domain.tool_output import read_tool_output
+from gungye_wiki.adapters.connectors.tool_import import import_tool
+from gungye_wiki.domain.redaction import Refusal, RefusedContent
+from gungye_wiki.domain.tool_output import read_tool_output
 from scripts.connect import main
 
 FIGMA = "https://www.figma.com/design/Abc123/Shop?node-id=1-2"
@@ -44,7 +44,7 @@ class TestToolImport(unittest.TestCase):
             self.assertEqual(len(list(root.glob("*.unit.md"))), 1)
             legacy_path = root / "Cart-1-2.unit.md"
             original = legacy_path.read_bytes()
-            with patch("kagkit.adapters.connectors.tool_import.write_unit", side_effect=OSError("write interrupted")):
+            with patch("gungye_wiki.adapters.connectors.tool_import.write_unit", side_effect=OSError("write interrupted")):
                 with self.assertRaises(OSError):
                     self._figma(root, "Abc123", "Trolley", "5")
             self.assertEqual(legacy_path.read_bytes(), original)
@@ -67,7 +67,7 @@ class TestToolImport(unittest.TestCase):
             root = Path(tmp)
             saved = root / "response.json"
             saved.write_text(json.dumps(payload))
-            with patch("kagkit.adapters.connectors.tool_import.write_unit") as write:
+            with patch("gungye_wiki.adapters.connectors.tool_import.write_unit") as write:
                 with self.assertRaises(ValueError):
                     import_tool("jira", saved, origin_url="https://jira.example.org/browse/DEMO-1",
                                 source_name="jira", source_dir=tmp)
@@ -143,7 +143,11 @@ class TestToolImport(unittest.TestCase):
     def test_text_and_mcp_shapes(self) -> None:
         jsx = 'export default function Cart() { return <div>Cart</div>; }'
         self.assertEqual(read_tool_output("figma", jsx)["design_context"], jsx)
-        self.assertEqual(read_tool_output("jira", '# Task\nversion: 3\n\nBody')["body"], "Body")
+        for newline in ("\n", "\r\n"):
+            with self.subTest(newline=newline):
+                body = newline.join(("Body", "Continued"))
+                text = newline.join(("# Task", "version: 3", "", body))
+                self.assertEqual(read_tool_output("jira", text)["body"], body)
         self.assertEqual(read_tool_output("confluence", '{"body":{"storage":{"value":"A page"}}}')
                          ["body"]["storage"]["value"], "A page")
 
@@ -162,6 +166,6 @@ class TestToolImport(unittest.TestCase):
             self.assertEqual(resolve.call_args.args[-1], "confluence")
             self.assertIn('"status": "written"', out.getvalue())
             refusal = Refusal("unit", "page", "confluence", "body", "private")
-            with patch("kagkit.adapters.connectors.tool_import.refuse", side_effect=RefusedContent(refusal)):
+            with patch("gungye_wiki.adapters.connectors.tool_import.refuse", side_effect=RefusedContent(refusal)):
                 with self.assertRaises(RefusedContent):
                     import_tool("confluence", saved, origin_url=url, source_name="confluence", source_dir=tmp)

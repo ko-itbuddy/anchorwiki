@@ -11,7 +11,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from kagkit.adapters import installation
+from gungye_wiki.adapters import installation
 from scripts import self as own
 from scripts._terminal import answered, somebody_there
 from tests.test_log_write import Terminal

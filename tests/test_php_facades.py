@@ -5,8 +5,8 @@ import unittest
 
 import tests  # noqa: F401
 
-from kagkit.adapters.call_graph.reader import PhpCallReader
-from kagkit.domain.code_facts import FileFacts
+from gungye_wiki.adapters.call_graph.reader import PhpCallReader
+from gungye_wiki.domain.code_facts import FileFacts
 
 FACADE = r"""<?php
 namespace App;

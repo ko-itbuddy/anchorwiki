@@ -10,11 +10,11 @@ from collections.abc import Iterator
 from pathlib import Path
 from unittest import mock
 
-from kagkit.adapters.lasting_places import not_lasting
-from kagkit.adapters.own_log import read_own_log
-from kagkit.adapters.system import passing_places
-from kagkit.adapters.system.passing_places import COPY, KEPT_BY_A_TOOL, TEMPORARY, is_temporary, passing_place
-from kagkit.domain.shell_words import quoted
+from gungye_wiki.adapters.lasting_places import not_lasting
+from gungye_wiki.adapters.own_log import read_own_log
+from gungye_wiki.adapters.system import passing_places
+from gungye_wiki.adapters.system.passing_places import COPY, KEPT_BY_A_TOOL, TEMPORARY, is_temporary, passing_place
+from gungye_wiki.domain.shell_words import quoted
 from scripts import add_source, check, init
 from scripts._wiring import load_kb_context
 from tests.living_codec import read_rows

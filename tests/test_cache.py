@@ -17,11 +17,11 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402, F401 - settings of its own
-from kagkit.adapters.cache.sqlite_cache import SqliteSourceCache  # noqa: E402
-from kagkit.adapters.evidence.code_adapter import CodeEvidenceAdapter  # noqa: E402
-from kagkit.adapters.vcs.git_vcs import GitVersionControl  # noqa: E402
-from kagkit.domain.cache_policy import MAX_CACHE_BYTES  # noqa: E402
-from kagkit.domain.model import Anchor, Source  # noqa: E402
+from gungye_wiki.adapters.cache.sqlite_cache import SqliteSourceCache  # noqa: E402
+from gungye_wiki.adapters.evidence.code_adapter import CodeEvidenceAdapter  # noqa: E402
+from gungye_wiki.adapters.vcs.git_vcs import GitVersionControl  # noqa: E402
+from gungye_wiki.domain.cache_policy import MAX_CACHE_BYTES  # noqa: E402
+from gungye_wiki.domain.model import Anchor, Source  # noqa: E402
 
 
 class TestSourceCache(unittest.TestCase):
@@ -99,7 +99,7 @@ class TestSourceCache(unittest.TestCase):
             cache.get("k", "a.py")
 
     def test_clearing_nothing_does_not_load_the_cache(self) -> None:
-        code = "import sys, scripts._copies; print('kagkit.adapters.cache.sqlite_cache' in sys.modules)"
+        code = "import sys, scripts._copies; print('gungye_wiki.adapters.cache.sqlite_cache' in sys.modules)"
         done = subprocess.run([sys.executable, "-c", code], cwd=Path(__file__).parents[1], capture_output=True, text=True)
         self.assertEqual((done.returncode, done.stdout.strip()), (0, "False"), done.stderr)
 

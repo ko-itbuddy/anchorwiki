@@ -21,16 +21,16 @@ for _path in (str(ROOT), str(ROOT / "tests")):
 
 import tests  # noqa: E402, F401 - settings of its own
 from tests.folders import keep_dumps_in_git  # noqa: E402
-from kagkit.adapters.clock import SystemClock  # noqa: E402
+from gungye_wiki.adapters.clock import SystemClock  # noqa: E402
 from tests.living_codec import WikiCodec, rows_here  # noqa: E402
-from kagkit.adapters.evidence.code_adapter import CodeEvidenceAdapter  # noqa: E402
-from kagkit.adapters.evidence.doc_adapter import DocEvidenceAdapter  # noqa: E402
-from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
-from kagkit.adapters.store.sqlite_store import SqliteStore, faults_of  # noqa: E402
-from kagkit.adapters.vcs.git_vcs import GitVersionControl  # noqa: E402
-from kagkit.application.build_uc import build_kb  # noqa: E402
-from kagkit.application.gateway import record_row  # noqa: E402
-from kagkit.domain.model import Anchor, DriftStatus, Locator, Rows, Source  # noqa: E402
+from gungye_wiki.adapters.evidence.code_adapter import CodeEvidenceAdapter  # noqa: E402
+from gungye_wiki.adapters.evidence.doc_adapter import DocEvidenceAdapter  # noqa: E402
+from gungye_wiki.adapters.pack_toml import TomlPackLoader  # noqa: E402
+from gungye_wiki.adapters.store.sqlite_store import SqliteStore, faults_of  # noqa: E402
+from gungye_wiki.adapters.vcs.git_vcs import GitVersionControl  # noqa: E402
+from gungye_wiki.application.build_uc import build_kb  # noqa: E402
+from gungye_wiki.application.gateway import record_row  # noqa: E402
+from gungye_wiki.domain.model import Anchor, DriftStatus, Locator, Rows, Source  # noqa: E402
 from hosted import HOST, use_host  # noqa: E402
 from test_fresh_read import CODE_V1, CODE_V2, DOC_V1, DOC_V2, GitKBCase, commit_push, git  # noqa: E402
 from tests.hashes import read_of  # noqa: E402
@@ -203,11 +203,11 @@ class LocalFindingsTest(unittest.TestCase):
         self.assertEqual(codec.check_format(folder), [])
 
     def test_05_identical_block_in_another_function_is_not_a_move(self) -> None:
-        adapter, loc, anc = self.anchored("def a():\n    return 30\n\ndef b():\n    return 1\n", 2, 2)
+        adapter, loc, gye = self.anchored("def a():\n    return 30\n\ndef b():\n    return 1\n", 2, 2)
         self.write("def a():\n    return 7\n\ndef b():\n    return 30\n")
-        self.assertEqual(adapter.is_current(self.src, loc, anc).status, DriftStatus.CHANGED)
+        self.assertEqual(adapter.is_current(self.src, loc, gye).status, DriftStatus.CHANGED)
         self.write("# header\ndef a():\n    return 30\n")
-        self.assertEqual(adapter.is_current(self.src, loc, anc).status, DriftStatus.MOVED)
+        self.assertEqual(adapter.is_current(self.src, loc, gye).status, DriftStatus.MOVED)
 
     def test_05_unchanged_revision_manifest_does_not_skip_the_text_check(self) -> None:
         folder = self.tmp / "docs"
@@ -216,19 +216,19 @@ class LocalFindingsTest(unittest.TestCase):
         (folder / "g.md").write_text(DOC_V1, encoding="utf-8")
         adapter, src = DocEvidenceAdapter(), Source(name="d", kind="doc", location=str(folder))
         loc = Locator(kind="doc", data={"doc_id": "g.md", "section": "Refund rule", "paragraph": 1})
-        anc = adapter.anchor(src, loc)
+        gye = adapter.anchor(src, loc)
         (folder / "g.md").write_text(DOC_V2, encoding="utf-8")
-        self.assertEqual(adapter.is_current(src, loc, anc).status, DriftStatus.CHANGED)
+        self.assertEqual(adapter.is_current(src, loc, gye).status, DriftStatus.CHANGED)
 
     def test_07_shallow_clone_is_not_treated_as_rewritten_history(self) -> None:
-        adapter, loc, anc = self.anchored("x = 1\n", 1, 1)
+        adapter, loc, gye = self.anchored("x = 1\n", 1, 1)
         self.write("y = 2\n", "other.py")
         use_host(self, self.tmp)
         shallow = self.tmp / "shallow"
         git(self.tmp, "clone", "-q", "--depth", "1", f"{HOST}repo", str(shallow))
         src = Source(name="app", kind="code", location=str(shallow), main_branch="main", settings_json="{}")
-        self.assertIsNone(adapter.vcs.ancestry(src, anc.data["commit"], "main"))
-        self.assertEqual(adapter.is_current(src, loc, anc).status, DriftStatus.SAME)
+        self.assertIsNone(adapter.vcs.ancestry(src, gye.data["commit"], "main"))
+        self.assertEqual(adapter.is_current(src, loc, gye).status, DriftStatus.SAME)
 
     def test_08_git_environment_is_ignored_and_listing_errors_are_loud(self) -> None:
         self.write("x = 1\n")
@@ -239,14 +239,14 @@ class LocalFindingsTest(unittest.TestCase):
             vcs.list_files(self.src, "no-such-ref")
 
     def test_b_changed_module_is_not_gone_and_a_failed_check_is_unchecked(self) -> None:
-        adapter, loc, anc = self.anchored("def f():\n    return 1\n", 1, 2, symbol="app")
+        adapter, loc, gye = self.anchored("def f():\n    return 1\n", 1, 2, symbol="app")
         self.write("def f():\n    return 2\n")
-        self.assertEqual(adapter.is_current(self.src, loc, anc).status, DriftStatus.CHANGED)
+        self.assertEqual(adapter.is_current(self.src, loc, gye).status, DriftStatus.CHANGED)
         with mock.patch.object(adapter.vcs, "exists", side_effect=RuntimeError("boom")):
-            self.assertEqual(adapter.is_current(self.src, loc, anc).status, DriftStatus.UNCHECKED)
+            self.assertEqual(adapter.is_current(self.src, loc, gye).status, DriftStatus.UNCHECKED)
         symbol_loc = Locator(kind="code", data={**loc.data, "symbol": "f"})
         self.write("def g():\n    return 1\n")
-        drift = adapter.is_current(self.src, symbol_loc, Anchor(kind="code", data=dict(anc.data)))
+        drift = adapter.is_current(self.src, symbol_loc, Anchor(kind="code", data=dict(gye.data)))
         self.assertEqual(drift.status, DriftStatus.GONE)
 
 
@@ -284,7 +284,7 @@ class DumpSafetyTest(unittest.TestCase):
         rows.upsert("source", {"name": "app", "kind": "code", "location": "../app", "main_branch": "main", "settings_json": "{}"})
         self.codec.write(self.folder, rows)
         self.assertTrue(self.build().ok)
-        with mock.patch("kagkit.adapters.store.unit._replace", side_effect=OSError("disk full")):
+        with mock.patch("gungye_wiki.adapters.store.unit._replace", side_effect=OSError("disk full")):
             with self.assertRaises(OSError):
                 record_row(self.codec, self.folder, self.pack, faults_of, "node", node("fn.b", "b"), [{
                     "kind": "code", "source": "app", "locator_json": {"path": "app.py", "line": 1, "line_end": 1},

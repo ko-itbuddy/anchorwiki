@@ -14,9 +14,9 @@ from scripts._python import stop_if_too_old  # noqa: E402
 
 stop_if_too_old("fetch", packages=True)  # before an import that such a Python cannot do
 
-from kagkit.adapters.ai_session import session_here  # noqa: E402
-from kagkit.adapters.vcs.auto_pull import is_auto_pull_enabled, set_auto_pull  # noqa: E402
-from kagkit.application.fetch_uc import fetch_sources  # noqa: E402
+from gungye_wiki.adapters.ai_session import session_here  # noqa: E402
+from gungye_wiki.adapters.vcs.auto_pull import is_auto_pull_enabled, set_auto_pull  # noqa: E402
+from gungye_wiki.application.fetch_uc import fetch_sources  # noqa: E402
 from scripts._terminal import somebody_sees, somebody_there  # noqa: E402
 from scripts._wiring import add_kb_option, bring_missing_texts, closes_snapshots, load_kb_context, make_vcs_by_kind  # noqa: E402
 

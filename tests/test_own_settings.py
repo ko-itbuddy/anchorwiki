@@ -15,8 +15,8 @@ import tests
 ROOT = Path(__file__).resolve().parents[1]
 WRITES = """import unittest
 import tests
-from kagkit.adapters.cache._paths import default_cache_dir
-from kagkit.adapters.vcs.trust import add_to_own, trust_file
+from gungye_wiki.adapters.cache._paths import default_cache_dir
+from gungye_wiki.adapters.vcs.trust import add_to_own, trust_file
 class T(unittest.TestCase):
     def test_it(self):
         add_to_own(trust_file(), "a line")
@@ -39,11 +39,11 @@ class TestOwnSettings(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             top = Path(folder)
             (top / "test_writes.py").write_text(WRITES, encoding="utf-8")
-            for given in ({}, {"KAG_CONFIG_DIR": str(top / "home" / "settings"), "KAG_CACHE_DIR": str(top / "home" / "cache")}):
+            for given in ({}, {"GUNGYE_WIKI_CONFIG_DIR": str(top / "home" / "settings"), "GUNGYE_WIKI_CACHE_DIR": str(top / "home" / "cache")}):
                 home = top / "home"
                 home.mkdir(exist_ok=True)
                 (top / "tmp").mkdir(exist_ok=True)
-                env = {k: v for k, v in os.environ.items() if not k.startswith("KAG_")}
+                env = {k: v for k, v in os.environ.items() if not k.startswith("GUNGYE_WIKI_")}
                 env |= {"HOME": str(home), "USERPROFILE": str(home), "PYTHONPATH": str(ROOT), **dict.fromkeys(("TMPDIR", "TEMP", "TMP"), str(top / "tmp")), **given}
                 with self.subTest(given=bool(given)):
                     done = subprocess.run([sys.executable, "-m", "unittest", "discover", "-s", str(top), "-p", "test_writes.py"], cwd=ROOT, env=env, capture_output=True, text=True, encoding="utf-8")

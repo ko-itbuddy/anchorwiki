@@ -24,25 +24,25 @@ for folder in (ROOT, ROOT / "tests"):
         sys.path.insert(0, str(folder))
 
 import tests  # noqa: E402, F401 - settings of its own
-from kagkit.adapters.clock import FixedClock, SystemClock  # noqa: E402
+from gungye_wiki.adapters.clock import FixedClock, SystemClock  # noqa: E402
 from tests.living_codec import WITH_TEXT, WikiCodec  # noqa: E402
 from tests.test_files_opened import reading  # noqa: E402
-from kagkit.adapters.evidence.design_adapter import DesignEvidenceAdapter  # noqa: E402
-from kagkit.adapters.evidence.doc_adapter import DocEvidenceAdapter  # noqa: E402
-from kagkit.adapters.evidence.law_adapter import LawEvidenceAdapter  # noqa: E402
-from kagkit.adapters.evidence.paper_adapter import PaperEvidenceAdapter  # noqa: E402
-from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
-from kagkit.adapters.store.sqlite_store import SqliteStore  # noqa: E402
-from kagkit.adapters.vcs.git_facts import command_scope  # noqa: E402
-from kagkit.application.build_uc import build_kb  # noqa: E402
-from kagkit.domain import derived  # noqa: E402
-from kagkit.domain.chunking import (  # noqa: E402
+from gungye_wiki.adapters.evidence.design_adapter import DesignEvidenceAdapter  # noqa: E402
+from gungye_wiki.adapters.evidence.doc_adapter import DocEvidenceAdapter  # noqa: E402
+from gungye_wiki.adapters.evidence.law_adapter import LawEvidenceAdapter  # noqa: E402
+from gungye_wiki.adapters.evidence.paper_adapter import PaperEvidenceAdapter  # noqa: E402
+from gungye_wiki.adapters.pack_toml import TomlPackLoader  # noqa: E402
+from gungye_wiki.adapters.store.sqlite_store import SqliteStore  # noqa: E402
+from gungye_wiki.adapters.vcs.git_facts import command_scope  # noqa: E402
+from gungye_wiki.application.build_uc import build_kb  # noqa: E402
+from gungye_wiki.domain import derived  # noqa: E402
+from gungye_wiki.domain.chunking import (  # noqa: E402
     chunk_design_units,
     chunk_law_articles,
     chunk_markdown_sections,
     chunk_paper_paragraphs,
 )
-from kagkit.domain.model import Anchor, Locator, Rows, Source, canonical_json  # noqa: E402
+from gungye_wiki.domain.model import Anchor, Locator, Rows, Source, canonical_json  # noqa: E402
 from hosted import accept_places  # noqa: E402
 from scripts import _wiring, query  # noqa: E402
 from scripts._wiring import load_kb_context  # noqa: E402
@@ -247,7 +247,7 @@ class ReadOnceTest(_TempCase):
                 return real(*args, **more)
             return call
 
-        with mock.patch.dict(os.environ, KAG_CACHE_DIR=str(kb.parent / "cache")), \
+        with mock.patch.dict(os.environ, GUNGYE_WIKI_CACHE_DIR=str(kb.parent / "cache")), \
                 mock.patch.object(_wiring, "SystemClock", return_value=FixedClock(datetime.now(timezone.utc))), \
                 mock.patch.object(SqliteStore, "load_all", counted("load_all", loaded)), \
                 mock.patch.object(SqliteStore, "_connect", counted("connect", connected)), \

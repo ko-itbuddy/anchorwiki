@@ -2,7 +2,7 @@
 
 ## 평소 말로 묻기
 
-플러그인이나 한 줄 설치를 했다면 작업 중인 프로젝트 폴더에서 Claude Code, Codex CLI, Antigravity, Gemini CLI를 열고 그대로 물어보세요. 저장소를 직접 clone 해서 쓴다면 `anchorwiki` 폴더에서 열면 됩니다.
+플러그인이나 한 줄 설치를 했다면 작업 중인 프로젝트 폴더에서 Claude Code, Codex CLI, Antigravity, Gemini CLI를 열고 그대로 물어보세요. 저장소를 직접 clone 해서 쓴다면 `gungye-wiki` 폴더에서 열면 됩니다.
 
 ```text
 주문하면 어느 테이블에 저장돼? 지식 베이스(KB) 폴더는 ../team-wiki/kb 야.
@@ -33,10 +33,10 @@
 AI 없이도 근거를 찾을 수 있습니다. 이때는 문장으로 된 설명 대신 근거 표와 원문이 나옵니다.
 
 ```bash
-anc answer --kb ../team-wiki/kb "주문하면 어느 테이블에 저장돼?"
+gye answer --kb ../team-wiki/kb "주문하면 어느 테이블에 저장돼?"
 ```
 
-현재 폴더에 지식 베이스가 있거나 `anc default`로 기본 위키를 정해 두었다면 `--kb` 없이 `anc ask "주문하면 어느 테이블에 저장돼?"`처럼 묻습니다. 저장소를 직접 받았다면 `anc answer` 대신 `uv run scripts/answer.py`로 실행합니다(`map`·`ddl`은 `uv run --extra map --extra ddl scripts/...`).
+현재 폴더에 지식 베이스가 있거나 `gye default`로 기본 위키를 정해 두었다면 `--kb` 없이 `gye ask "주문하면 어느 테이블에 저장돼?"`처럼 묻습니다. 저장소를 직접 받았다면 `gye answer` 대신 `uv run scripts/answer.py`로 실행합니다(`map`·`ddl`은 `uv run --extra map --extra ddl scripts/...`).
 
 출력은 아래 다섯 구역으로 구성됩니다(조건에 따라 `1a`·`1b`·`1c`·`2a`·`4b`·`4d`가 함께 나옵니다).
 
@@ -65,7 +65,7 @@ anc answer --kb ../team-wiki/kb "주문하면 어느 테이블에 저장돼?"
 | 2. 근거 명세표 | 근거마다 믿을 수 있는 정도, 파일과 줄 번호, 커밋 |
 | 2a. 낱말만 겹치는 것 | 1a가 있을 때만 나옵니다. 질문의 낱말이 들어 있을 뿐이라 다른 이야기일 수 있는 행 |
 | 3. 관계 경로 | 무엇이 무엇을 부르고, 읽고, 쓰는지 |
-| 4. 원문 발췌 | 그 자리에 실제로 적힌 내용. 따로 친 칸 안의 글은 문서의 말이고 AnchorWiki의 말이 아닙니다 |
+| 4. 원문 발췌 | 그 자리에 실제로 적힌 내용. 따로 친 칸 안의 글은 문서의 말이고 궁예위키의 말이 아닙니다 |
 | 4b. 바뀐 원본 | 기록한 뒤 원본이 바뀐 근거(허용되지 않은 새 개인정보가 있으면 현재 원문을 빼고 파일·줄·종류만 표시). 바뀐 것이 있을 때만 나옵니다 |
 | 4d. 확인하지 못한 원본 | 지금 원본을 열 수 없어서 바뀌었는지 모르는 근거. 그런 것이 있을 때만 나옵니다 |
 | 5. 미확인 · 주의사항 | 조심해서 봐야 할 것 |
@@ -93,8 +93,8 @@ anc answer --kb ../team-wiki/kb "주문하면 어느 테이블에 저장돼?"
 열 하나를 골라 그 값이 비었을 때(NULL) 어떻게 되는지, 애초에 빌 수 있는지 묻습니다. 열은 `테이블.열`로 적습니다.
 
 ```bash
-anc answer --kb ../team-wiki/kb "orders.receiver_name 이 비면 어디서 문제가 돼?"
-anc answer --kb ../team-wiki/kb "score.receiver_name 이 비어 있을 수 있어?"
+gye answer --kb ../team-wiki/kb "orders.receiver_name 이 비면 어디서 문제가 돼?"
+gye answer --kb ../team-wiki/kb "score.receiver_name 이 비어 있을 수 있어?"
 ```
 
 처음 묻는 열이면 답이 `아직 따라가지 않습니다`라고 말하고 실행할 명령을 적어 줍니다. 그 명령을 한 번 실행하고 다시 물으세요. 그 뒤로는 위키를 맞출 때마다 함께 읽습니다.
@@ -103,14 +103,14 @@ anc answer --kb ../team-wiki/kb "score.receiver_name 이 비어 있을 수 있�
 - "빌 수 있어?"에는 첫 줄이 `생길 수 있음`, `비는 경우를 찾지 못함`, `모름` 가운데 하나입니다. 앞의 둘에는 그렇게 본 코드 줄이 붙습니다. `모름`에는 먼저 빠진 것 하나와 다음에 할 일이 붙습니다. AI가 아니라 스크립트가 판정합니다. `비는 경우를 찾지 못함`은 이 테이블 이름이 나오는 커밋된 곳을 모두 읽고 정했는데 비우는 곳이 없었다는 뜻이고, 증명은 아닙니다. 이름을 조립한 SQL이나 테이블 이름을 따로 적지 않은 ORM 모델은 보이지 않을 수 있습니다. 확실히 알려면 함께 나오는 조회를 데이터베이스에서 직접 실행하세요. 셸 스크립트, 마이그레이션, 변수에 담긴 SQL처럼 도구가 정하지 못한 곳이 하나라도 있으면 그 파일과 줄을 대고 `모름`이라고 합니다. 시험 코드와 문서 파일은 보지 않습니다. `생길 수 있음`은 바로 아래 적힌 조건이 맞을 때의 답입니다.
 - 하나라도 확인하지 못하면 `모름`입니다. SQL 문장이 코드에 그대로 적힌 곳만 판정합니다. JPA처럼 문장이 보이지 않는 곳이 있으면 `모름`이 나옵니다.
 - 판정은 답에 적힌 커밋의 코드에만 맞습니다. 예전에 들어간 행, 손으로 고친 값, 등록하지 않은 저장소는 들어 있지 않습니다.
-- 그런 행이 몇 개인지 세는 조회와 고치는 순서도 나옵니다. 실행은 사람이 합니다. AnchorWiki는 데이터베이스에 접속하지 않습니다.
+- 그런 행이 몇 개인지 세는 조회와 고치는 순서도 나옵니다. 실행은 사람이 합니다. 궁예위키는 데이터베이스에 접속하지 않습니다.
 
 ## 여러 위키에 한 번에 묻기
 
 어느 위키에 답이 있는지 모르면 "내 위키 모두에 물어봐 줘"라고 말하세요. 명령으로는 이렇게 묻습니다.
 
 ```bash
-anc answer --kb examples/shop/kb --kb examples/town-library/kb "환불은 며칠까지 돼?"
+gye answer --kb examples/shop/kb --kb examples/town-library/kb "환불은 며칠까지 돼?"
 ```
 
 `--kb` 대신 `--every-kb`를 쓰면 내 목록(`peers.py list`)에 있는 위키 모두에 묻습니다. 답은 위키마다 따로 나오고, 근거마다 위키의 이름이 붙습니다. 열지 못한 위키는 이름과 이유가 나옵니다. 그 위키에 답이 없다는 뜻이 아닙니다. 비공개 위키의 내용이 들어 있으면 답의 앞에서 알려 줍니다. 한 위키의 내용을 다른 위키에 저장하지 않습니다.
@@ -120,7 +120,7 @@ anc answer --kb examples/shop/kb --kb examples/town-library/kb "환불은 며칠
 함수 이름을 알면 그 함수가 어느 테이블까지 닿는지 볼 수 있습니다. [빈 곳 채우기](fill-gaps.md)까지 마친 서점 예제에서 실행한 결과입니다.
 
 ```bash
-anc ddl --kb ../team-wiki/kb --touched-by "placeOrder"
+gye ddl --kb ../team-wiki/kb --touched-by "placeOrder"
 ```
 
 ```text
@@ -137,7 +137,7 @@ creates table.api/bookshop/orders
 
 ## 「없다」를 확인하기
 
-이름이나 값 하나를 등록된 원본 전체에서 끝까지 찾습니다. 명령은 `anc search_originals --kb <위키> "<이름이나 값>"`입니다.
+이름이나 값 하나를 등록된 원본 전체에서 끝까지 찾습니다. 명령은 `gye search_originals --kb <위키> "<이름이나 값>"`입니다.
 
 찾은 곳은 위키가 이미 아는 곳과 아직 모르는 곳으로 나뉘고, 저장소마다 몇 개 파일을 읽었는지와 읽지 못한 파일이 함께 나옵니다. 저장소마다 위키의 항목이 가리키는 글이 검색에도 잡히는지 먼저 확인합니다. 잡히지 않으면 찾는 방법이 틀린 것이라 `FAIL`로 끝납니다. 읽지 못한 것이 있거나 확인할 항목이 없는 저장소가 있으면 「없다」고 하지 않습니다.
 
@@ -146,18 +146,24 @@ creates table.api/bookshop/orders
 기본 답은 가장 잘 맞는 5행 발췌를 먼저 보여 주고 최대 20행까지 냅니다. 모든 행을 보려면 `--all-rows`를 붙이세요. AI 에이전트에 넘기는 글자 수(토큰)를 줄이려면 `--max-bytes 4000`처럼 상한을 줍니다. 최소 값은 `3000`바이트이며, `--format json`과는 함께 쓸 수 없습니다(JSON은 중간을 자르지 않기 때문입니다).
 
 ```bash
-anc query --kb ../team-wiki/kb --quick "환불"
+gye query --kb ../team-wiki/kb --quick "환불"
 ```
 
 - `--quick`: 질문의 낱말과 위키 단어 사전을 써서 관련 위치만 빠르게 뽑습니다.
-- `--global`: `kb.toml`에 `grouper`를 설정하고 묶음을 계산해 둔 위키에서는 `anc query --kb <폴더> --global "환불"`로 묶음까지 함께 찾아 넓은 주제를 훑습니다. 자세한 옵션은 [자세한 설정과 규격][reference-넓은-주제로-찾기]에 있습니다.
+- `--global`: `kb.toml`에 `grouper`를 설정하고 묶음을 계산해 둔 위키에서는 `gye query --kb <폴더> --global "환불"`로 묶음까지 함께 찾아 넓은 주제를 훑습니다. 자세한 옵션은 [자세한 설정과 규격][reference-넓은-주제로-찾기]에 있습니다.
 - **분야·제외 필터 (0.9.1):** `--category`(`--only`)로 상위 분류(`code`, `doc`, `db`, `design`, `ticket`, `decision`, `log`)를 고르고, `--exclude-category`·`--exclude-source`로 불필요한 범위를 빼서 출력과 토큰을 줄입니다. `--quick`·`--global`과 함께 쓸 수 있으며, 여러 위키에 물을 때 해당 분류가 없는 위키는 오류 대신 0건으로 건너뜁니다.
 
 ```sh
-anc query --kb ../team-wiki/kb --category code,decision --exclude-category log "환불"
+gye query --kb ../team-wiki/kb --category code,decision --exclude-category log "환불"
 ```
 
-- **후보 파일 코드 읽어 고르기 (`anc pick`):** "○○하는 일은 어디어디서 해?"처럼 여러 곳을 묻는 질문에서 확인된 파일 목록을 요청하면, `ask` 스킬이 읽기 전용 `SELECT` 둘로 후보 파일(최대 35개)을 모은 뒤 `anc pick`으로 코드를 줄여 읽고 해당 일을 하는 파일만 골라 보여 줍니다. 결과는 위키의 확정 사실이 아닌 검토하지 않은 AI의 읽기(`[heuristic]`)로 표시되며 위키에 저장되지 않습니다.
+- **후보 파일 코드 읽어 고르기 (`gye pick`):** "○○하는 일은 어디어디서 해?"처럼 여러 곳을 묻는 질문에서 확인된 파일 목록을 요청하면, `ask` 스킬이 읽기 전용 `SELECT` 둘로 후보 파일(최대 35개)을 모은 뒤 `gye pick`으로 코드를 줄여 읽고 해당 일을 하는 파일만 골라 보여 줍니다. 결과는 위키의 확정 사실이 아닌 검토하지 않은 AI의 읽기(`[heuristic]`)로 표시되며 위키에 저장되지 않습니다.
+
+## 여러 위치와 일부 원본만 확인할 수 있을 때
+
+`gye answer --place 소스:경로:10-20 --place 소스:경로:35-42`처럼 `--place`를 반복하면 여러 원문 위치를 한 번에 읽습니다. 이미 받은 원격 브랜치만 읽으려면 `gye answer --sync manual --offline`을 사용합니다. 일부 원본에 접근할 수 없으면 접근 가능한 근거를 인용하고 빠진 원본을 표시합니다. 반박된 인용과 기록 당시 SHA가 달라진 원문은 확인된 인용과 구분해서 봅니다.
+
+검색에는 그룹에 등록한 검색어도 쓸 수 있습니다. 대체된 결정은 현재 결정과 구분하며, 검색에 맞는 가이드가 있으면 먼저 보여 줍니다. 프로그램으로 결과를 읽을 때는 [JSON 결과와 다음 페이지](https://github.com/ko-itbuddy/gungye-wiki/blob/main/docs/reference.md#0100의-조회와-운영)를 참고하세요.
 
 ## 알아 둘 점
 
@@ -168,4 +174,4 @@ anc query --kb ../team-wiki/kb --category code,decision --exclude-category log "
 
 다음: [바뀐 뒤에 맞추기](update.md)
 
-[reference-넓은-주제로-찾기]: https://github.com/ko-itbuddy/anchorwiki/blob/main/docs/reference.md#넓은-주제로-찾기
+[reference-넓은-주제로-찾기]: https://github.com/ko-itbuddy/gungye-wiki/blob/main/docs/reference.md#넓은-주제로-찾기

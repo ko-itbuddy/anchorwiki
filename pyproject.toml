@@ -1,11 +1,18 @@
+[build-system]
+requires = ["hatchling==1.29.0"]
+build-backend = "hatchling.build"
+
 [project]
-name = "anchorwiki"
+name = "gungye-wiki"
 version = "0.9.5"
-description = "Cross-Git-Repo hexagonal AnchorWiki with static sync, Figma/Confluence connectors, Haiku/Ollama readers, and multi-agent plugins."
+description = "Cross-Git-Repo hexagonal Gungye Wiki with static sync, Figma/Confluence connectors, Haiku/Ollama readers, and multi-agent plugins."
 readme = "README.md"
 requires-python = ">=3.11"
+authors = [{ name = "ko-itbuddy", email = "6616010+ko-itbuddy@users.noreply.github.com" }]
+license = "Elastic-2.0"
+license-files = ["LICENSE", "THIRD_PARTY_LICENSES.md"]
 # markdown-it-py is read by every command that cuts Markdown, peewee by the models of the stored tables, pydantic by the checks of rows that come in,
-# pyyaml by the readers of YAML, imagesize by the store of design images, psutil by the watch over a language server; hooks and `anc --version` start without them.
+# pyyaml by the readers of YAML, imagesize by the store of design images, psutil by the watch over a language server; hooks and `gye --version` start without them.
 dependencies = [
     "imagesize==2.0.1",
     "markdown-it-py==4.4.0",
@@ -14,6 +21,14 @@ dependencies = [
     "pydantic==2.14.4",
     "pyyaml==6.0.5",
 ]
+
+[project.scripts]
+gye = "gungye_wiki.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/ko-itbuddy/gungye-wiki"
+Repository = "https://github.com/ko-itbuddy/gungye-wiki"
+Documentation = "https://ko-itbuddy.github.io/gungye-wiki/"
 
 [project.optional-dependencies]
 # Parsers of scripts/map.py, pinned; uv.lock records their sha256.
@@ -36,7 +51,7 @@ dev = ["mypy==2.5.0"]
 [tool.mypy]
 python_version = "3.11"
 platform = "linux"
-files = ["kagkit", "scripts"]
+files = ["gungye_wiki", "scripts"]
 enable_error_code = ["possibly-undefined"]
 
 # Packages that ship no types, named one by one.
@@ -45,5 +60,17 @@ module = ["yaml", "psutil", "imagesize", "playhouse.pydantic_utils"]
 ignore_missing_imports = true
 
 [tool.uv]
+# Source checkouts and release archives run scripts in place.
 package = false
 default-groups = []
+
+[tool.hatch.build]
+exclude = ["/examples", "/rust", "/npm", "/.github", "/tests", "**/__pycache__"]
+
+[tool.hatch.build.targets.wheel]
+# scripts/gye.py and its adapters locate their files relative to the program root.
+only-include = [
+    "gungye_wiki", "scripts", "packs", "agent-src", "skills", "agents", "claude-agents", "rules",
+    "hooks", "hooks.json", "gemini-extension.json", ".claude-plugin", ".antigravity-plugin",
+    "kag.yaml", "lsp-servers.toml", "uv.lock", "pyproject.toml",
+]

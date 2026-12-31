@@ -22,10 +22,10 @@ from built_once import copy_of  # noqa: E402
 from folders import remove_tree  # noqa: E402
 from hosted import HOST, hosted_at, use_host  # noqa: E402
 
-from kagkit.adapters.evidence.code_adapter import CodeEvidenceAdapter  # noqa: E402
-from kagkit.adapters.vcs import worktree_snapshot  # noqa: E402
-from kagkit.domain.model import DEFAULT_FORMAT, Anchor, DriftStatus, Locator, Source  # noqa: E402
-from kagkit.domain.row_time import with_merge_attributes  # noqa: E402
+from gungye_wiki.adapters.evidence.code_adapter import CodeEvidenceAdapter  # noqa: E402
+from gungye_wiki.adapters.vcs import worktree_snapshot  # noqa: E402
+from gungye_wiki.domain.model import DEFAULT_FORMAT, Anchor, DriftStatus, Locator, Source  # noqa: E402
+from gungye_wiki.domain.row_time import with_merge_attributes  # noqa: E402
 
 CODE_V1 = "def apply_refund(amount):\n    return amount\n"
 CODE_V2 = "def apply_refund(amount):\n    return amount - 1\n"
@@ -333,11 +333,11 @@ class CodeAdapterDriftTest(unittest.TestCase):
         self.write(block)
         adapter = CodeEvidenceAdapter()
         loc = Locator(kind="code", data={"path": "app.py", "line": 1, "line_end": 2})
-        anc = adapter.anchor(self.src, loc)
+        gye = adapter.anchor(self.src, loc)
         self.write("# moved\n" + block)
-        self.assertEqual(adapter.is_current(self.src, loc, anc).status, DriftStatus.MOVED)
+        self.assertEqual(adapter.is_current(self.src, loc, gye).status, DriftStatus.MOVED)
         self.write("# moved\n" + block + block)
-        self.assertEqual(adapter.is_current(self.src, loc, anc).status, DriftStatus.CHANGED)
+        self.assertEqual(adapter.is_current(self.src, loc, gye).status, DriftStatus.CHANGED)
 
     def test_markdown_locator_does_not_crash(self) -> None:
         self.write("x = 1\n")

@@ -11,13 +11,13 @@ from pathlib import Path
 from unittest import mock
 
 import tests  # noqa: F401  (settings of the test run)
-from kagkit.adapters.moved_mark import MovedAway, put_mark
-from kagkit.adapters.peers import list_file, read_identity, write_list
-from kagkit.domain.peers import ListedKB
-from kagkit.application.move_wiki_uc import differences
-from kagkit.domain.removal import Deletions
-from kagkit.domain.model import Rows
-from kagkit.domain.publicity import Seen
+from gungye_wiki.adapters.moved_mark import MovedAway, put_mark
+from gungye_wiki.adapters.peers import list_file, read_identity, write_list
+from gungye_wiki.domain.peers import ListedKB
+from gungye_wiki.application.move_wiki_uc import differences
+from gungye_wiki.domain.removal import Deletions
+from gungye_wiki.domain.model import Rows
+from gungye_wiki.domain.publicity import Seen
 from scripts import add_source, build, check, delete, ingest, init, log, migrate, move_wiki, peers, query, record, review, update
 from scripts._wiring import load_kb_context
 from scripts.move_wiki import new_place

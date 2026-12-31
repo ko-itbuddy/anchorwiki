@@ -1,4 +1,4 @@
-"""`anc log index`: each line of a day's file becomes one row, and a line of a model never looks like a checked one."""
+"""`gye log index`: each line of a day's file becomes one row, and a line of a model never looks like a checked one."""
 
 from __future__ import annotations
 
@@ -18,10 +18,10 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402, F401 - settings of its own
-from kagkit.adapters.store.sqlite_store import faults_of  # noqa: E402
-from kagkit.adapters.vcs import git_env  # noqa: E402
-from kagkit.application.review_uc import add_review_verdict, promote_row  # noqa: E402
-from kagkit.domain.model import Rows  # noqa: E402
+from gungye_wiki.adapters.store.sqlite_store import faults_of  # noqa: E402
+from gungye_wiki.adapters.vcs import git_env  # noqa: E402
+from gungye_wiki.application.review_uc import add_review_verdict, promote_row  # noqa: E402
+from gungye_wiki.domain.model import Rows  # noqa: E402
 from scripts import add_source, answer, build, check, init, log, peers, record, update  # noqa: E402
 from scripts._wiring import load_kb_context  # noqa: E402
 from tests.hashes import sha_of  # noqa: E402
@@ -50,7 +50,7 @@ FULL = """# 2026-12-14
 class LogCase(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
-        self.enterContext(mock.patch.dict(os.environ, {"HOME": str(self.tmp), "USERPROFILE": str(self.tmp), "KAG_CONFIG_DIR": str(self.tmp / "settings"), "KAG_CACHE_DIR": str(self.tmp / "cache")}))
+        self.enterContext(mock.patch.dict(os.environ, {"HOME": str(self.tmp), "USERPROFILE": str(self.tmp), "GUNGYE_WIKI_CONFIG_DIR": str(self.tmp / "settings"), "GUNGYE_WIKI_CACHE_DIR": str(self.tmp / "cache")}))
         self.kb = self.tmp / "work"
         self.run_ok(init, "--pack", "packs/work-log", "--kb", str(self.kb))
         self.run_ok(peers, "name", "--name", "work", "--visibility", "private", "--kb", str(self.kb))
@@ -292,7 +292,7 @@ class TestTheRows(LogCase):
         self.assertEqual(self.nodes()["l9x1"]["summary"], "설정이 낡았다 -> 배포 전 설정을 확인한다")
 
     def test_store_rebuild_failure_is_reported_with_nonzero_exit(self) -> None:
-        from kagkit.application.build_uc import BuildResult
+        from gungye_wiki.application.build_uc import BuildResult
 
         self.write(FULL)
         with mock.patch.object(log, "build_kb", return_value=BuildResult(ok=False, errors=["diverged"])):
@@ -303,7 +303,7 @@ class TestTheRows(LogCase):
         self.assertIn("k3f9", self.nodes())
 
     def test_confirm_and_share_stop_when_initial_store_rebuild_fails(self) -> None:
-        from kagkit.application.build_uc import BuildResult
+        from gungye_wiki.application.build_uc import BuildResult
 
         self.write("## 교훈\n- [shop] 캐시가 늦다 -> 바로 맞춘다 (by: person) ^l1x1\n")
         other = self.tmp / "other"
@@ -316,7 +316,7 @@ class TestTheRows(LogCase):
         self.assertIn("derived store (kb.db) could not be rebuilt", out)
         self.write("## 교훈\n- [shop] 캐시가 늦다 -> 바로 맞춘다 (by: person) ^l1x1\n- [shop] 다시 확인 -> 로그를 본다 (by: person) ^l2x2\n")
         with mock.patch.object(log, "build_kb", return_value=BuildResult(ok=False, errors=["diverged"])), \
-                mock.patch("kagkit.application.log_add_uc.add_lines") as added:
+                mock.patch("gungye_wiki.application.log_add_uc.add_lines") as added:
             code, out = self.call(log, "share", "^l1x1", "--to", str(other), "--kb", str(self.kb))
         self.assertEqual(code, 1, out)
         self.assertIn("derived store (kb.db) could not be rebuilt", out)

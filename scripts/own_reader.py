@@ -1,9 +1,9 @@
 """Manage `[own_reader]` entries in `kb.toml` (sources read by a user-supplied program).
 
 Usage:
-    anc own_reader [list] --kb DIR
-    anc own_reader add <source> <reason> --kb DIR
-    anc own_reader remove <source> --kb DIR
+    gye own_reader [list] --kb DIR
+    gye own_reader add <source> <reason> --kb DIR
+    gye own_reader remove <source> --kb DIR
 """
 
 from __future__ import annotations
@@ -20,8 +20,8 @@ from scripts._python import stop_if_too_old  # noqa: E402
 
 stop_if_too_old("own_reader", packages=True)
 
-from kagkit.adapters.own_reader_list import write_own_reader  # noqa: E402
-from kagkit.application.sources import own_sources  # noqa: E402
+from gungye_wiki.adapters.own_reader_list import write_own_reader  # noqa: E402
+from gungye_wiki.application.sources import own_sources  # noqa: E402
 from scripts._output import plain_output  # noqa: E402
 from scripts._wiring import add_kb_option, load_kb_context  # noqa: E402
 

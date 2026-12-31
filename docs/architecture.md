@@ -1,12 +1,12 @@
-# 아키텍처 및 KAG 설계 가이드 (`AnchorWiki`)
+# 아키텍처 및 KAG 설계 가이드 (`궁예위키`)
 
-`AnchorWiki` (`anchorwiki`)는 **벡터 임베딩·도커·외부 서버 없이** 여러 Git 저장소·Figma·Confluence·Jira·규정 문서를 하나로 묶는 **Cross-Git-Repo 로컬 KAG(Knowledge Augmented Generation) 지식 하네스**입니다. 모든 부품은 엄격한 헥사고날(Ports & Adapters) 구조로 분리되어 저장소·커넥터·읽기 모델·협업 런타임·에이전트 투영을 각각 독립적으로 교체할 수 있습니다.
+`궁예위키` (`gungye-wiki`)는 **벡터 임베딩·도커·외부 서버 없이** 여러 Git 저장소·Figma·Confluence·Jira·규정 문서를 하나로 묶는 **Cross-Git-Repo 로컬 KAG(Knowledge Augmented Generation) 지식 하네스**입니다. 모든 부품은 엄격한 헥사고날(Ports & Adapters) 구조로 분리되어 저장소·커넥터·읽기 모델·협업 런타임·에이전트 투영을 각각 독립적으로 교체할 수 있습니다.
 
 ---
 
 ## 1. 왜 일반 벡터 RAG 대신 KAG인가?
 
-| 비교 항목 | 일반 벡터 RAG | AnchorWiki (KAG) |
+| 비교 항목 | 일반 벡터 RAG | 궁예위키 (KAG) |
 |---|---|---|
 | **인프라 비용** | 벡터 DB, 임베딩 API, GPU/서버 필요 | **SQLite(FTS5) + 로컬 파일 + git**만 사용 (서버·API 키 불필요) |
 | **다단계 관계 추론** | 비슷한 조각 몇 개만 가져와 연결 고리가 끊김 | `Expand` / `Path` 연산자로 **멀티홉 그래프 경로**를 추적 |
@@ -29,25 +29,25 @@ flowchart TB
     S4["mark_diagram.py / mark_screen.py"]
   end
 
-  subgraph APP["Application Use Cases (kagkit/application/)"]
+  subgraph APP["Application Use Cases (gungye_wiki/application/)"]
     A1["sync_uc / answer_uc / query_uc / extract_uc / ingest_uc"]
     A2["config_uc / unit_uc / connect_uc / skill_budget_uc"]
     A3["review_uc / refresh_uc / check_uc / gateway / project_uc"]
   end
 
-  subgraph DOMAIN["Domain — PURE_STDLIB only (kagkit/domain/)"]
+  subgraph DOMAIN["Domain — PURE_STDLIB only (gungye_wiki/domain/)"]
     D1["model / validator / pack_schema / logical_form / yaml_config"]
     D2["answer_schema / design_unit / confluence_md / jira_md"]
     D3["chunking / alignment / cache_policy / layer_rules"]
   end
 
-  subgraph PORTS["Ports — Protocols (kagkit/ports/protocols.py)"]
+  subgraph PORTS["Ports — Protocols (gungye_wiki/ports/protocols.py)"]
     P1["KnowledgeStore / DumpCodec / SourceCache / BinaryAssetCachePort"]
     P2["EvidenceAdapter / RevisionedDocPort / ConnectorPort"]
     P3["ReaderPort / Projection / VersionControl / WorkspaceFS"]
   end
 
-  subgraph ADAPTERS["Adapters — Swappable Parts (kagkit/adapters/)"]
+  subgraph ADAPTERS["Adapters — Swappable Parts (gungye_wiki/adapters/)"]
     ST["store: sqlite (FTS5) + cache: sqlite-cache / image_cache"]
     CD["codec: sqldump (canonical SQL)"]
     CN["connectors: figma · confluence · jira"]
@@ -66,19 +66,28 @@ flowchart TB
 
 > AST 경계 검사(`C13_layers`, `tests/test_layers.py`)가 매 검증마다 강제됩니다. `domain/`과 `application/`은 `os`, `pathlib`, `http`, `subprocess`, `sqlite3` 등 I/O 모듈을 전혀 import할 수 없습니다.
 
+### 0.10.0에서 추가된 경계
+
+- **1차 · 자료와 코드 읽기.** 여러 위치의 코드를 한 번에 읽고 Java Lombok, 반박된 인용 보기, 클론이 없는 코드 관계를 처리합니다. Lua/Luau(`luau-lsp`)와 Roblox 어댑터, `.hwp`·`.apkg` 문서, macOS 네이티브 Git을 지원합니다.
+- **2차 · 저장과 지도.** 선택형 Rust 가속기 `gungye_wiki_rs`, Git에서 병합할 수 있는 압축 덤프 `sqldump-6`, `init --ci` 경량 검사, 오프라인·수동 동기화, `cache stats`·`cache prune`, `words --export`, 로컬 전용 커밋 경고(C8)를 추가했습니다. Roblox·Unity 6 어댑터, 대체된 결정과 가이드 우선 검색, 서버 템플릿 경로, 근거로 인정되는 주석 줄을 지원합니다.
+- **3차 · 일부 원본을 읽을 수 없을 때.** `LazySourceCache`는 필요한 원본만 열고, 접근할 수 없는 원본을 표시하면서 확인 가능한 근거로 답합니다 (#567). `job`·`topic`, 브로커·미들웨어·SQL 루틴·ORM DDL 관계, `packs/marketing`과 `ops_facts`, 읽기 전용 Jira/Confluence MCP, Amplitude·Braze를 지원합니다 (#568, #135, #182).
+- **3차 · 검색·협업·배포.** 그룹 검색어 (#51), 스킬과 교훈 충돌 감지, 워크플로 노드와 새 스킬 5개(공개 스킬 총 20개, #107, #570, #294, #342), context-pack 인계, 표준 JSON 페이지 나누기, `former_name`을 해석하는 `--after` 커서 (#105, #138), 동반 도구 SemVer 2.0.0 진단 (#130), 패키징·삭제 수정 (#96, #220), Rust 네이티브 검토 창 (#275)을 추가했습니다.
+
+원본 접근은 어댑터가 맡고, 원본을 열지 못한 경우의 응답과 출처 상태는 조회 계층이 관리합니다. 압축은 덤프 코덱에서 처리합니다. 워크플로 인계와 사람이 여는 검토 창은 같은 근거 위치를 사용합니다.
+
 ### 교체 가능한 부품 표
 
-| 포트 (`kagkit/ports/protocols.py`) | 기본 어댑터 | 교체 방법 |
+| 포트 (`gungye_wiki/ports/protocols.py`) | 기본 어댑터 | 교체 방법 |
 |---|---|---|
 | `KnowledgeStore` | `SqliteStore` (`kb.db`, FTS5/BM25) | 새 어댑터 구현 후 `scripts/_wiring.py`의 `make_store()`에 등록 (`tests/test_same_reads.py` 통과 확인). [Peewee로 만듭니다](why-peewee.md) |
 | `GroupWords` (선택) | `SqliteStore` | 넓은 검색이 묻는 것(묶음의 수, 단어가 든 행과 묶음, 묶음의 구성원)을 인덱스로 답합니다. 다른 저장소에 이 네 메서드를 구현하면 됩니다 (`tests/test_group_lookups.py` 통과 확인) |
 | `DumpCodec` | `SqlDumpCodec` (`dumps/*.sql`) | 새 코덱 구현 후 `make_codec()`에 등록 (`tests/test_codec_contract.py` 통과 확인) |
-| `ViewCache` | `FolderViewCache` (`$KAG_CACHE_DIR/views/`, `0700`) | 마지막으로 검사한 검색용 DB를 보관하는 다른 저장소로 교체 (`scripts/_wiring.py`의 `make_view()`) |
-| `BinaryAssetCachePort` | `DesignImageCache` (`$KAG_CACHE_DIR/design-units/`, `0700`/`0600`) | 경로 탈출(`..`)·크기(`4096px`/`10 MiB`)·비밀 검사 계약을 만족하는 저장소로 교체 (`scripts/_wiring.py` `make_asset_cache()`) |
-| `Grouper` (`kagkit/ports/grouper.py`) | `NoGrouper` (묶지 않음) | 새 어댑터를 `make_grouper()`에 등록하고 `kb.toml`에 `grouper = "<이름>"` ([방법](grouper.md)) |
+| `ViewCache` | `FolderViewCache` (`$GUNGYE_WIKI_CACHE_DIR/views/`, `0700`) | 마지막으로 검사한 검색용 DB를 보관하는 다른 저장소로 교체 (`scripts/_wiring.py`의 `make_view()`) |
+| `BinaryAssetCachePort` | `DesignImageCache` (`$GUNGYE_WIKI_CACHE_DIR/design-units/`, `0700`/`0600`) | 경로 탈출(`..`)·크기(`4096px`/`10 MiB`)·비밀 검사 계약을 만족하는 저장소로 교체 (`scripts/_wiring.py` `make_asset_cache()`) |
+| `Grouper` (`gungye_wiki/ports/grouper.py`) | `NoGrouper` (묶지 않음) | 새 어댑터를 `make_grouper()`에 등록하고 `kb.toml`에 `grouper = "<이름>"` ([방법](grouper.md)) |
 | `ConnectorPort` | `FigmaConnector`, `ConfluenceConnector`, `JiraConnector` | 새 커넥터 구현 후 `scripts/_wiring.py`의 `make_connector()`에 추가 |
-| `ReaderPort` | `HaikuCliReaderAdapter` (`haiku`) | `KAG_READER_BACKEND=ollama` 환경 변수, `kag.yaml` `models.reader_backend`, 또는 `agent-src/models.toml` `[reader] backend` 변경 (`ollama`·`haiku`·`codex`·`agy`·`gemini`·`rule`) |
-| 협업 어댑터 (`kagkit/adapters/collab/`) | 자동 감지 (`herdr-core` → `herdr-cli` → `orca`) | `scripts/collab.py --runtime herdr-core\|herdr-cli\|orca` 지정 |
+| `ReaderPort` | `HaikuCliReaderAdapter` (`haiku`) | `GUNGYE_WIKI_READER_BACKEND=ollama` 환경 변수, `kag.yaml` `models.reader_backend`, 또는 `agent-src/models.toml` `[reader] backend` 변경 (`ollama`·`haiku`·`codex`·`agy`·`gemini`·`rule`) |
+| 협업 어댑터 (`gungye_wiki/adapters/collab/`) | 자동 감지 (`herdr-core` → `herdr-cli` → `orca`) | `scripts/collab.py --runtime herdr-core\|herdr-cli\|orca` 지정 |
 | `Projection` | `ClaudeProjection`, `CodexProjection`, `AgyProjection`, `GeminiProjection`, `PluginProjection` | `scripts/_wiring.py`의 `make_projections()`에 새 투영 어댑터 추가 |
 
 ### 코드 추출과 노드 id
@@ -97,7 +106,7 @@ flowchart TB
 
 바이너리 이미지는 git 저장소나 `dumps/`에 **절대 커밋하지 않습니다**.
 
-1. **작업 형식 (소스 폴더 안)**: 가벼운 텍스트 `.unit.md` + 외부 캐시(`~/.cache/kag-harness/design-units/`, `KAG_CACHE_DIR`로 변경 가능, 디렉터리 `0700`·파일 `0600`)
+1. **작업 형식 (소스 폴더 안)**: 가벼운 텍스트 `.unit.md` + 외부 캐시(`~/.cache/gungye-wiki/design-units/`, `GUNGYE_WIKI_CACHE_DIR`로 변경 가능, 디렉터리 `0700`·파일 `0600`)
    - 가로/세로 **`4096px` 초과 전체 캔버스**와 **`10 MiB` 초과 파일**은 기계적으로 거부합니다.
    - 명세 본문과 SVG는 비밀 정보 패턴 검사를 통과해야 저장됩니다.
    - `.unit.md`에는 `unit_id`, `unit_kind`(`screen`·`component`·`section`·`page`·`ticket`), `version`, `connector`(`figma`·`confluence`·`jira`·`local`), **`origin_url`(필수 원본 링크)**, `file_key`/`node_id`·`page_id`·`ticket_key`/`ticket_status`, `image_sha256`, `cached_image`(상대 경로, `..` 탈출 거부), `extra_images`, `keywords`가 기록됩니다.
@@ -114,7 +123,7 @@ flowchart TB
 
 ## 4. 기본 제공 테이블 구조와 커스터마이징
 
-`kagkit/domain/model.py`는 모든 도메인에서 공통으로 쓰는 **16개 테이블**을 정합니다. 사실을 담는 13개(`TABLE_SPECS`)와, 시간과 삭제를 적는 3개(`SIDE_SPECS`)입니다.
+`gungye_wiki/domain/model.py`는 모든 도메인에서 공통으로 쓰는 **16개 테이블**을 정합니다. 사실을 담는 13개(`TABLE_SPECS`)와, 시간과 삭제를 적는 3개(`SIDE_SPECS`)입니다.
 
 모든 테이블과 열은 [테이블 구조 그림](reference.md#테이블-구조와-바꿔-쓰기)에 있습니다. 표는 역할만 추린 것입니다.
 
@@ -160,7 +169,7 @@ uv run scripts/reader.py summarize --file ./docs/sample.unit.md --backend ollama
 uv run scripts/reader.py summarize --file ./docs/sample.unit.md --backend ollama --image /tmp/modal.png --model llava:7b
 
 # 3) 기본 백엔드를 환경 변수로 전환
-KAG_READER_BACKEND=ollama OLLAMA_MODEL=qwen2.5:3b uv run scripts/reader.py summarize --file ./docs/sample.unit.md
+GUNGYE_WIKI_READER_BACKEND=ollama OLLAMA_MODEL=qwen2.5:3b uv run scripts/reader.py summarize --file ./docs/sample.unit.md
 ```
 
 ---

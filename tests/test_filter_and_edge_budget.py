@@ -4,11 +4,11 @@ import unittest
 from unittest.mock import Mock, patch
 
 import tests  # noqa: F401
-from kagkit.application.query_uc import _expand
-from kagkit.application.wiki_reads import SoFar
-from kagkit.domain.answer_lines import result_warnings
-from kagkit.domain.filters import Filtered
-from kagkit.domain.found_rows import NOTHING, QueryOutcome
+from gungye_wiki.application.query_uc import _expand
+from gungye_wiki.application.wiki_reads import SoFar
+from gungye_wiki.domain.answer_lines import result_warnings
+from gungye_wiki.domain.filters import Filtered
+from gungye_wiki.domain.found_rows import NOTHING, QueryOutcome
 
 
 class FilterAndEdgeBudget(unittest.TestCase):
@@ -26,7 +26,7 @@ class FilterAndEdgeBudget(unittest.TestCase):
         for called, expected in [({}, [2, 1]), ({"c": "called"}, [3, 2])]:
             outcome = QueryOutcome(True, 0, "fox", called=called)
             state = SoFar(outcome, [], results={"s": {"items": [{"id": i} for i in "abc"]}})
-            with patch("kagkit.application.query_uc.in_order", return_value=[]):
+            with patch("gungye_wiki.application.query_uc.in_order", return_value=[]):
                 graph = _expand(wiki, state, {"var": "s", "depth": 2})
             self.assertEqual(graph["edges"], [edges[i] for i in expected])
             self.assertEqual(outcome.edges_left_out, 2)

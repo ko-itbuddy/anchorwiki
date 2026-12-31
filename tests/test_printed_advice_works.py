@@ -18,9 +18,9 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402, F401 - settings of its own
-from kagkit.application.update_uc import not_begun  # noqa: E402
-from kagkit.domain.checks import C6, CheckResult  # noqa: E402
-from kagkit.domain.model import Rows  # noqa: E402
+from gungye_wiki.application.update_uc import not_begun  # noqa: E402
+from gungye_wiki.domain.checks import C6, CheckResult  # noqa: E402
+from gungye_wiki.domain.model import Rows  # noqa: E402
 
 RUN = "uv run scripts/"
 ENDS = ("`", ";", "\n", " (", ", ", " | ", " && ", " uv run ", ". ", ": ")  # what stands behind a command in a sentence
@@ -30,7 +30,7 @@ def texts() -> Iterator[tuple[str, str]]:
     """Every text of the skills and agents, and every string of the program that names a command."""
     for path in (ROOT / "agent-src").rglob("*.md"):
         yield path.relative_to(ROOT).as_posix(), path.read_text(encoding="utf-8")
-    for path in (*(ROOT / "kagkit").rglob("*.py"), *(ROOT / "scripts").glob("*.py")):
+    for path in (*(ROOT / "gungye_wiki").rglob("*.py"), *(ROOT / "scripts").glob("*.py")):
         if RUN not in (code := path.read_text(encoding="utf-8")):
             continue
         for node in ast.walk(ast.parse(code)):
@@ -82,7 +82,7 @@ class TestEveryCommandIsThere(unittest.TestCase):
         for name, used in asked.items():
             with self.subTest(script=name):
                 self.assertTrue((ROOT / "scripts" / f"{name}.py").is_file(), used)
-                if name == "anc":
+                if name == "gye":
                     continue  # it reads its line itself
                 known = options(name) | ({"--json", *options("answer")} if name == "ask" else set())  # it hands its line on
                 self.assertEqual({option: place for option, place in used.items() if option not in known}, {})

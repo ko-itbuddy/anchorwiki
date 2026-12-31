@@ -22,13 +22,13 @@ for entry in (str(ROOT), str(ROOT / "tests")):
         sys.path.insert(0, entry)
 
 import tests  # noqa: E402,F401 - settings of its own
-from kagkit.adapters.codec import journal  # noqa: E402
-from kagkit.application import move_format_uc, move_texts_uc  # noqa: E402
-from kagkit.application.move_texts_uc import HISTORY, TextsLeft, settle_texts  # noqa: E402
-from kagkit.domain.model import DEFAULT_FORMAT, TABLE_ORDER  # noqa: E402
-from kagkit.domain.not_seen import FILE_GONE, OTHER_TEXT  # noqa: E402
-from kagkit.domain.pack_schema import EvidenceKindSpec  # noqa: E402
-from kagkit.domain.shell_words import quoted  # noqa: E402
+from gungye_wiki.adapters.codec import journal  # noqa: E402
+from gungye_wiki.application import move_format_uc, move_texts_uc  # noqa: E402
+from gungye_wiki.application.move_texts_uc import HISTORY, TextsLeft, settle_texts  # noqa: E402
+from gungye_wiki.domain.model import DEFAULT_FORMAT, TABLE_ORDER  # noqa: E402
+from gungye_wiki.domain.not_seen import FILE_GONE, OTHER_TEXT  # noqa: E402
+from gungye_wiki.domain.pack_schema import EvidenceKindSpec  # noqa: E402
+from gungye_wiki.domain.shell_words import quoted  # noqa: E402
 from scripts import _move_texts, _wiring, migrate  # noqa: E402
 from scripts._wiring import load_kb_context  # noqa: E402
 from tests.living_codec import WikiCodec, said_by_files  # noqa: E402
@@ -59,7 +59,7 @@ class _Wiki(TextsComeBackCase):
         WikiCodec(dump_format="sqldump-4").write(str(self.dumps), self.known)
         self.as_format(self.form)
         self.write({".gitignore": ".state/\n"})
-        self.enterContext(mock.patch.dict(os.environ, {"KAG_CACHE_DIR": str(self.home / "cache")}))
+        self.enterContext(mock.patch.dict(os.environ, {"GUNGYE_WIKI_CACHE_DIR": str(self.home / "cache")}))
 
     def as_format(self, form: str) -> None:
         """The files as this format has them: the older ones have no numbers, the oldest no word of times, notes and deletions."""
@@ -209,7 +209,7 @@ class TextsThatDoNotComeBackTest(_Wiki):
         self.assertIn(f"\ntexts: {len(self.texts_of('s'))} passage(s) read again", out)
         self.assertRegex(out, r"\ntexts of source 't': 1 of 1 did not come back \(.+\).*other computers will not have them")
         self.assertEqual(self.held(), self.texts_of())
-        with mock.patch.dict(os.environ, {"KAG_CACHE_DIR": str(self.home / "another computer")}):
+        with mock.patch.dict(os.environ, {"GUNGYE_WIKI_CACHE_DIR": str(self.home / "another computer")}):
             self.assertEqual(set(self.held().values()), {None})
 
     def test_without_a_database_that_lasts_no_text_leaves_the_files(self) -> None:
@@ -258,7 +258,7 @@ class NamesThatStayClosedTest(_Wiki):
         (self.repo / "doc").rename(self.home / "elsewhere")
         self.write({})
         _, _, err = self.move()
-        away, closed = err.split("AnchorWiki never opens")
+        away, closed = err.split("Gungye Wiki never opens")
         self.assertIn("source 's'", away)
         self.assertNotIn("source 't'", away)
         self.assertIn("Put the originals back", away)

@@ -19,9 +19,9 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402, F401 - settings of its own
-from kagkit.adapters.system.on_path import FULL_FOLDERS, leave_out_the_open_folder, on_path  # noqa: E402
-from kagkit.adapters.program import shim_is_safe  # noqa: E402
-from scripts import anc  # noqa: E402
+from gungye_wiki.adapters.system.on_path import FULL_FOLDERS, leave_out_the_open_folder, on_path  # noqa: E402
+from gungye_wiki.adapters.program import shim_is_safe  # noqa: E402
+from scripts import gye  # noqa: E402
 
 WINDOWS = os.name == "nt"
 PLANTED = ("uv.bat", "py.bat", "python.bat", "git.bat", "npm.cmd") if WINDOWS else ("uv", "python3", "python", "git", "npm")
@@ -52,16 +52,16 @@ class OpenFolderTest(unittest.TestCase):
         shell = [os.environ.get("COMSPEC", "cmd.exe"), "/d", "/c"] if WINDOWS else ["/bin/sh", "-c"]
         self.start([*shell, "uv"])
         self.assertTrue(self.marker.exists(), "the trap does not work, so the rest would show nothing")
-        shim = self.top / ("anc.cmd" if WINDOWS else "anc")
-        self.program(shim, anc._shim_text(WINDOWS))
+        shim = self.top / ("gye.cmd" if WINDOWS else "gye")
+        self.program(shim, gye._shim_text(WINDOWS))
         self.assertTrue(shim_is_safe(shim))
-        starter = [str(ROOT / "scripts" / "anc.cmd")] if WINDOWS else ["/bin/sh", str(ROOT / "scripts" / "anc")]
+        starter = [str(ROOT / "scripts" / "gye.cmd")] if WINDOWS else ["/bin/sh", str(ROOT / "scripts" / "gye")]
         for name, line in (("starter", starter), ("shim", [str(shim)])):
             with self.subTest(name):
                 self.marker.unlink(missing_ok=True)
                 done = self.start([*line, "--version"])
                 self.assertEqual(done.returncode, 0, done.stderr)
-                self.assertIn(b"AnchorWiki ", done.stdout)
+                self.assertIn(b"Gungye Wiki ", done.stdout)
                 self.assertFalse(self.marker.exists())
 
     def test_only_full_folders_of_path_are_looked_at(self) -> None:
@@ -110,7 +110,7 @@ class OpenFolderTest(unittest.TestCase):
             self.assertIsNone(on_path("npm"))
 
     def test_annex_filter_is_disabled_in_git_commands(self) -> None:
-        from kagkit.adapters.vcs import git_env, trust
+        from gungye_wiki.adapters.vcs import git_env, trust
 
         repo, wt, ran = self.top / "annex-repo", self.top / "annex-wt", self.top / "annex-ran"
         repo.mkdir()
@@ -131,7 +131,7 @@ class OpenFolderTest(unittest.TestCase):
         quiet = ("-c", "filter.annex.process=", "-c", "filter.annex.clean=", "-c", "filter.annex.smudge=", "-c", "filter.annex.required=false")
         subprocess.run([git, "-C", str(repo), *quiet, "add", "."], check=True)
         subprocess.run([git, "-C", str(repo), *quiet, "commit", "-qm", "init"], check=True)
-        with mock.patch.dict(os.environ, {"KAG_CONFIG_DIR": str(self.top / "cfg")}):
+        with mock.patch.dict(os.environ, {"GUNGYE_WIKI_CONFIG_DIR": str(self.top / "cfg")}):
             q = git_env.question_about(repo)
             assert q is not None
             trust.remember(q.folder, q.facts)
@@ -144,9 +144,9 @@ class OpenFolderTest(unittest.TestCase):
     def test_colon_in_home_or_shim_dir_is_never_added_to_path(self) -> None:
         evil_home = self.top / "a:.:b"
         (evil_home / ".local" / "bin").mkdir(parents=True)
-        evil_shim = evil_home / ".local" / "bin" / "anc"
-        self.program(evil_shim, anc._shim_text(False))
-        for name, line in (("starter", ["/bin/sh", str(ROOT / "scripts" / "anc")]), ("shim", [str(evil_shim)])):
+        evil_shim = evil_home / ".local" / "bin" / "gye"
+        self.program(evil_shim, gye._shim_text(False))
+        for name, line in (("starter", ["/bin/sh", str(ROOT / "scripts" / "gye")]), ("shim", [str(evil_shim)])):
             with self.subTest(name):
                 self.marker.unlink(missing_ok=True)
                 env = {k: v for k, v in os.environ.items() if k not in ("HOME", "PATH")}
@@ -155,7 +155,7 @@ class OpenFolderTest(unittest.TestCase):
                 self.assertEqual(done.returncode, 0, done.stderr)
                 self.assertFalse(self.marker.exists())
         check = subprocess.run(
-            ["/bin/sh", "-c", f'{anc._USER_BINS}echo "$PATH"', str(evil_shim)],
+            ["/bin/sh", "-c", f'{gye._USER_BINS}echo "$PATH"', str(evil_shim)],
             cwd=self.trap, env={"HOME": str(evil_home), "PATH": "/usr/bin:/bin"}, stdin=subprocess.DEVNULL, capture_output=True, text=True,
         )
         self.assertEqual((check.returncode, check.stdout), (0, "/usr/bin:/bin\n"))
@@ -184,7 +184,7 @@ class RuleTest(unittest.TestCase):
         return lines
 
     def test_nothing_is_found_or_started_in_another_way(self) -> None:
-        for path in [p for top in ("kagkit", "scripts") for p in (ROOT / top).rglob("*.py")]:
+        for path in [p for top in ("gungye_wiki", "scripts") for p in (ROOT / top).rglob("*.py")]:
             self.assertEqual(self.broken(path.read_text(encoding="utf-8")), [], path.relative_to(ROOT).as_posix())
 
     def test_the_rule_sees_what_it_is_for(self) -> None:
@@ -195,7 +195,7 @@ class RuleTest(unittest.TestCase):
             self.assertEqual(self.broken(text), [], text)
 
     def test_both_starters_for_sh_take_the_same_folders(self) -> None:
-        self.assertIn(FULL_FOLDERS, (ROOT / "scripts" / "anc").read_text(encoding="utf-8"))
+        self.assertIn(FULL_FOLDERS, (ROOT / "scripts" / "gye").read_text(encoding="utf-8"))
 
 
 class HelpInAnyCodePageTest(unittest.TestCase):
@@ -204,7 +204,7 @@ class HelpInAnyCodePageTest(unittest.TestCase):
 
         raw = io.BytesIO()
         with mock.patch.object(sys, "stdout", io.TextIOWrapper(raw, encoding="cp949")):
-            self.assertEqual(anc.main(["--help"]), 0)
+            self.assertEqual(gye.main(["--help"]), 0)
             sys.stdout.flush()
             said = raw.getvalue().decode("utf-8")
         self.assertIn("scripts: ", said)

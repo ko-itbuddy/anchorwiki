@@ -17,10 +17,10 @@ from pathlib import Path
 from unittest import mock
 
 import tests  # noqa: F401 - settings of its own
-from kagkit.adapters.lsp import installer as installer_module
-from kagkit.adapters.lsp.catalog import Pinned, load_catalog
-from kagkit.adapters.lsp.installer import Installer
-from kagkit.ports.lsp import ServerFailed
+from gungye_wiki.adapters.lsp import installer as installer_module
+from gungye_wiki.adapters.lsp.catalog import Pinned, load_catalog
+from gungye_wiki.adapters.lsp.installer import Installer
+from gungye_wiki.ports.lsp import ServerFailed
 
 VARIABLES = ("SSL_CERT_FILE", "SSL_CERT_DIR", "NODE_EXTRA_CA_CERTS", "HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy")
 

@@ -18,13 +18,13 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402, F401 - settings of its own
-from kagkit.adapters.fs import LocalFS  # noqa: E402
-from kagkit.adapters.projection._frontmatter import parse_frontmatter, parse_models_toml_text  # noqa: E402
-from kagkit.adapters.projection.agy_proj import AgyProjection  # noqa: E402
-from kagkit.adapters.projection.claude_proj import ClaudeProjection  # noqa: E402
-from kagkit.adapters.projection.plugin_proj import AGENT_START, RULES_START, SKILL_START, PluginProjection  # noqa: E402
-from kagkit.application.project_uc import project_agents  # noqa: E402
-from kagkit.domain import shared_settings  # noqa: E402
+from gungye_wiki.adapters.fs import LocalFS  # noqa: E402
+from gungye_wiki.adapters.projection._frontmatter import parse_frontmatter, parse_models_toml_text  # noqa: E402
+from gungye_wiki.adapters.projection.agy_proj import AgyProjection  # noqa: E402
+from gungye_wiki.adapters.projection.claude_proj import ClaudeProjection  # noqa: E402
+from gungye_wiki.adapters.projection.plugin_proj import AGENT_START, RULES_START, SKILL_START, PluginProjection  # noqa: E402
+from gungye_wiki.application.project_uc import project_agents  # noqa: E402
+from gungye_wiki.domain import shared_settings  # noqa: E402
 from scripts import check, project  # noqa: E402
 from scripts._wiring import make_projections  # noqa: E402
 from tests.test_peers import run  # noqa: E402
@@ -33,7 +33,7 @@ from tests.test_peers import run  # noqa: E402
 class CheckOfAWikiTest(unittest.TestCase):
     def c11(self, kb: Path) -> list[str]:
         drift = mock.Mock(ok=False, diffs=["drift in projected file: .claude/settings.json"], files=1)
-        with mock.patch("kagkit.application.check_uc.project_agents", return_value=drift):
+        with mock.patch("gungye_wiki.application.check_uc.project_agents", return_value=drift):
             _, said = run(check, "--kb", str(kb))[:2]
         self.assertIn("C1_", said)
         return [line for line in said.splitlines() if "C11_" in line]
@@ -214,10 +214,10 @@ class TestProjection(unittest.TestCase):
             with self.subTest(path):
                 body = text.replace(AGENT_START, "").replace(SKILL_START, "").replace(RULES_START, "")
                 self.assertNotRegex(body, r"uv run|scripts/|examples/(?:shop|town)")
-                self.assertFalse(set(re.findall(r"(?m)(?:`|^\s*)anc ([a-z_]+)", body)) - known)
+                self.assertFalse(set(re.findall(r"(?m)(?:`|^\s*)gye ([a-z_]+)", body)) - known)
                 self.assertEqual(text.count(SKILL_START), int(path.startswith("skills/")))
                 self.assertEqual(text.count(AGENT_START), int(path.startswith(("agents/", "claude-agents/")) and not any(name in path for name in ("kb-part-reader", "kb-finder"))))  # that one runs nothing
-        self.assertTrue((ROOT / "scripts" / "anc").is_file() and (ROOT / "scripts" / "anc.cmd").is_file())
+        self.assertTrue((ROOT / "scripts" / "gye").is_file() and (ROOT / "scripts" / "gye.cmd").is_file())
 
     def test_which_model_each_agent_has_in_a_clone_and_in_the_plugin(self) -> None:
         """The reader is light in both. In the plugin the writer and the reviewer run on mid-tier sonnet:
@@ -255,14 +255,14 @@ class TestProjection(unittest.TestCase):
             ".claude/agents/kb-part-reader.md": ["Read"], "claude-agents/kb-part-reader.md": ["Read"], ".agents/agents/kb-part-reader.md": ["read_file"],
             ".gemini/agents/kb-part-reader.md": ["-", "read_file"], "agents/kb-part-reader.md": ["-", "read_file"]})
         for path, text in rendered.items():
-            self.assertNotRegex(text, r"uv run|scripts/|\banc\b", path)
+            self.assertNotRegex(text, r"uv run|scripts/|\bgye\b", path)
         finder = {p: t.split("\n---\n")[0] for proj in make_projections() for p, t in proj.render(agent_src).items() if "kb-finder.md" in p}
         self.assertEqual(len(finder), 5)
         for path, head in finder.items():
             self.assertRegex(head, r"(?i)tools:.*(\n  - .*)*(grep)", path)
             self.assertNotRegex(head, r"(?i)bash|run_command|shell|write|edit", path)
 
-    def test_only_the_plugin_speaks_of_anc_instead_of_the_scripts(self) -> None:
+    def test_only_the_plugin_speaks_of_gye_instead_of_the_scripts(self) -> None:
         agent_src = LocalFS(ROOT).load_agent_src()
         clone = {p: t for proj in make_projections() if not isinstance(proj, PluginProjection) for p, t in proj.render(agent_src).items() if p.endswith("/SKILL.md")}
         self.assertGreater(len(clone), 30)
@@ -273,13 +273,13 @@ class TestProjection(unittest.TestCase):
         rules = PluginProjection().render(LocalFS(ROOT).load_agent_src())["rules/AGENTS.md"]
         self.assertNotIn("agent-src", rules)
         self.assertNotIn("Stay in this folder", rules)
-        self.assertNotIn("To change AnchorWiki", rules)
+        self.assertNotIn("To change Gungye Wiki", rules)
         self.assertEqual(re.findall(r"(?m)^(\d)\. ", rules), list("123456"))
 
-    def test_every_program_reads_at_the_start_where_work_on_anchorwiki_goes(self) -> None:
+    def test_every_program_reads_at_the_start_where_work_on_gungye_wiki_goes(self) -> None:
         for name in ("CLAUDE.md", "AGENTS.md", "GEMINI.md", ".agents/rules/kag.md"):
             with self.subTest(name=name):
-                self.assertRegex((ROOT / name).read_text(encoding="utf-8"), r"(?m)^9\. To change AnchorWiki, trials too: take a task, branch from and PR into its `release/X\.Y\.Z`")
+                self.assertRegex((ROOT / name).read_text(encoding="utf-8"), r"(?m)^9\. To change Gungye Wiki, trials too: take a task, branch from and PR into its `release/X\.Y\.Z`")
 
     def test_a_changed_line_that_the_plugin_replaces_is_told_of(self) -> None:
         agent_src = dict(LocalFS(ROOT).load_agent_src())

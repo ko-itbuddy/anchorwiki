@@ -41,7 +41,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / "tests")]
 
 import verify  # noqa: E402
-from kagkit.adapters.projection.plugin_proj import REPO_URL  # noqa: E402
+from gungye_wiki.adapters.projection.plugin_proj import REPO_URL  # noqa: E402
 
 NAME = re.compile(r"(?:feat|fix|perf|docs)/(?!.*\b(?:second|third|next|tip)\b)[a-z]+(?:-[a-z]+){1,3}")
 RELEASE = r"release/\d+\.\d+\.\d+"
@@ -49,7 +49,7 @@ SECONDS = 150.0  # of the slowest system, for all chosen tests together; three r
 ALWAYS = ("test_layers", "test_own_settings", "test_projection", "test_workflows", "test_untrusted_folders")  # they read the whole source
 # These read the whole source too. They need the packages of the group dev or half a minute, so the pull request runs them.
 WHOLE_SOURCE = ("test_every_output_is_masked", "test_fewer_regular_expressions", "test_index_number", "test_mypy_errors", "test_printed_commands", "test_reserved_links")
-MAINTAINERS = ("CHANGELOG.md", "kagkit/__init__.py")  # the sentence for the first goes into the text of the pull request
+MAINTAINERS = ("CHANGELOG.md", "gungye_wiki/__init__.py")  # the sentence for the first goes into the text of the pull request
 # What starts by itself, or before anybody has read it, when a reviewer opens the branch with an AI program, runs a test or lets CI run.
 STARTS = re.compile(r"\.github/.*|(?:.*/)?hooks/.*|(?:.*/)?hooks\.json|(?:.*/)?\.?mcp\.json|\.[a-z]+/(?:settings(?:\.local)?\.json|config\.toml)|\.[a-z]+-plugin/.*|gemini-extension\.json"
                     r"|(?:.*/)?(?:pyproject\.toml|uv\.(?:lock|toml)|\.python-version|sitecustomize\.py)|lsp-servers\.toml|tests/(?:__init__|ready_for_pr|verify)\.py")
@@ -144,8 +144,23 @@ class Look:
     def others(self) -> None:
         """Files that a pull request from outside leaves to the maintainers, or that a program writes."""
         for name in (name for name in MAINTAINERS if name in self.changed):
+            if name == "gungye_wiki/__init__.py" and self.version_moved_unchanged(name):
+                continue
             why = "write the sentence into the text of the pull request; a maintainer brings it here" if name == "CHANGELOG.md" else "the number of the version changes with a release"
             self.say("missing", f"{name} is changed: {why}", f"git checkout {self.start[:12]} -- {name}, then: git commit -s")
+
+    def version_moved_unchanged(self, name: str) -> bool:
+        """Allow the package move while keeping version edits reserved for maintainers."""
+        previous = "kagkit/__init__.py"
+        if previous not in self.changed:
+            return False
+        old = git("rev-parse", "--verify", f"{self.start}:{previous}", may_fail=True)
+        return bool(
+            old
+            and not git("rev-parse", "--verify", f"{self.start}:{name}", may_fail=True)
+            and not git("rev-parse", "--verify", f"{self.commit}:{previous}", may_fail=True)
+            and old == git("rev-parse", "--verify", f"{self.commit}:{name}", may_fail=True)
+        )
 
     def starts(self) -> None:
         """Nothing is wrong with such a change; whoever fetches the branch reads these files first."""
@@ -188,8 +203,8 @@ class Look:
             self.say("ok", good)
 
     def env(self) -> dict[str, str]:
-        clean = {k: v for k, v in os.environ.items() if not k.startswith(("GIT_", "KAG_")) and k not in ("CLAUDE_PROJECT_DIR", "PYTHONPATH")}
-        own = {"KAG_CONFIG_DIR": str(self.folder.parent / "settings"), "KAG_CACHE_DIR": str(self.folder.parent / "cache")}
+        clean = {k: v for k, v in os.environ.items() if not k.startswith(("GIT_", "GUNGYE_WIKI_", "ANCHORWIKI_", "KAG_")) and k not in ("CLAUDE_PROJECT_DIR", "PYTHONPATH")}
+        own = {"GUNGYE_WIKI_CONFIG_DIR": str(self.folder.parent / "settings"), "GUNGYE_WIKI_CACHE_DIR": str(self.folder.parent / "cache")}
         own |= {"GIT_CONFIG_GLOBAL": str(self.folder.parent / "gitconfig"), "GIT_CONFIG_NOSYSTEM": "1"}  # a user who signs every commit is asked nothing
         return clean | own | {"PYTHONUTF8": "1", verify.RUNS: "1"}
 
@@ -227,7 +242,7 @@ class Look:
         self.say("ok" if good == len(done) else "note", f"{good} of {len(done)} test files pass that belong to your change ({time.monotonic() - begun:.0f} s): {', '.join(run)}")
         if left:
             self.say("note", f"{len(left)} more test files name what you changed and run in the pull request only: {', '.join(left[:8])}" + (", ..." if len(left) > 8 else ""))
-        if any(name.startswith(("kagkit/", "scripts/")) for name in self.changed) and not any(name.startswith("tests/test_") for name in self.changed):
+        if any(name.startswith(("gungye_wiki/", "scripts/")) for name in self.changed) and not any(name.startswith("tests/test_") for name in self.changed):
             self.say("note", "the code changed and no test did; a reviewer asks for one, unless only a comment or a text changed", "add a test that fails without your change: tests/test_<what it is about>.py")
 
 
@@ -286,8 +301,8 @@ def _parsed(source: str) -> ast.Module:
 
 
 def walks(source: str) -> set[tuple[str, str, str]]:
-    """(folder of the repository, how, pattern) for each place where a test lists files: `(ROOT / "kagkit").rglob("*.py")`
-    is ("kagkit", "rglob", "*.py"). Folders from a loop, `for top in ("kagkit", "scripts")`, count each. A folder that
+    """(folder of the repository, how, pattern) for each place where a test lists files: `(ROOT / "gungye_wiki").rglob("*.py")`
+    is ("gungye_wiki", "rglob", "*.py"). Folders from a loop, `for top in ("gungye_wiki", "scripts")`, count each. A folder that
     is a parameter or an attribute of a class is not followed."""
     tree = _parsed(source)
     values: dict[str, list[ast.expr]] = {}
@@ -476,10 +491,25 @@ def tests_between(base: str, commit: str, tests: Path) -> tuple[list[str], list[
     return tests_for(changed, tests, names("--diff-filter=A"), others)
 
 
+def _repo_urls() -> tuple[str, ...]:
+    primary = f"{REPO_URL}.git"
+    owner_prefix = primary.rsplit("/", 1)[0] + "/"
+    origin = git("remote", "get-url", "origin", may_fail=True).strip()
+    if origin.startswith(owner_prefix):
+        fallback = origin if origin.endswith(".git") else f"{origin}.git"
+        if fallback != primary:
+            return (primary, fallback)
+    return (primary,)
+
+
 def open_releases() -> list[str]:
     """The release branches of the repository itself; none when it cannot be asked."""
-    said = git("ls-remote", "--heads", f"{REPO_URL}.git", "refs/heads/release/*", may_fail=True)
-    return [name for line in said.splitlines() if re.fullmatch(RELEASE, name := line.split("refs/heads/")[-1])]
+    for url in _repo_urls():
+        said = git("ls-remote", "--heads", url, "refs/heads/release/*", may_fail=True)
+        names = [name for line in said.splitlines() if re.fullmatch(RELEASE, name := line.split("refs/heads/")[-1])]
+        if names:
+            return names
+    return []
 
 
 def where_it_goes(asked: str | None, branch: str) -> tuple[str, str]:
@@ -502,14 +532,17 @@ def where_it_goes(asked: str | None, branch: str) -> tuple[str, str]:
 
 def newest(base: str) -> str:
     """The id of the newest commit of this branch of the repository itself, whatever the remotes of this clone are called."""
-    try:
-        git("fetch", "--quiet", "--no-tags", f"{REPO_URL}.git", f"refs/heads/{base}")
-    except CannotLook as why:
-        now = open_releases()
-        if now and base not in now:
-            raise CannotLook(f"{base} is not on GitHub; that version may be out already. Look at the milestone of your issue, merge the branch that it names and run it again with --base. Open now: {', '.join(now)}") from None
-        raise CannotLook(f"the newest {base} could not be fetched ({why}). Without the network: --base-commit REF, such as upstream/{base}") from None
-    return git("rev-parse", "--verify", "FETCH_HEAD^{commit}").strip()
+    failures = []
+    for url in _repo_urls():
+        try:
+            git("fetch", "--quiet", "--no-tags", url, f"refs/heads/{base}")
+            return git("rev-parse", "--verify", "FETCH_HEAD^{commit}").strip()
+        except CannotLook as why:
+            failures.append(str(why))
+    now = open_releases()
+    if now and base not in now:
+        raise CannotLook(f"{base} is not on GitHub; that version may be out already. Look at the milestone of your issue, merge the branch that it names and run it again with --base. Open now: {', '.join(now)}")
+    raise CannotLook(f"the newest {base} could not be fetched ({'; '.join(failures)}). Without the network: --base-commit REF, such as upstream/{base}")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -541,7 +574,7 @@ def main(argv: list[str] | None = None) -> int:
         look.others()
         look.starts()
         look.comments()
-        with tempfile.TemporaryDirectory(prefix="anchorwiki-ready-", ignore_cleanup_errors=True) as folder:
+        with tempfile.TemporaryDirectory(prefix="gungye-wiki-ready-", ignore_cleanup_errors=True) as folder:
             look.copy(Path(folder).resolve())
             look.checked("the files for the AI programs are the generated ones", "files for the AI programs differ from what agent-src/ gives", "change agent-src/ and not the copies, then: uv run scripts/project.py", "scripts/project.py", "--check")
             look.size()

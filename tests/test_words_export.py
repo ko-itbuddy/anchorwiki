@@ -19,7 +19,7 @@ from tests.test_peers import run
 class WordsExportTest(unittest.TestCase):
     def test_export_rejects_case_alias_of_kb_ancestor(self) -> None:
         root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
-        self.enterContext(mock.patch.dict(os.environ, KAG_CACHE_DIR=str(root / "cache"), KAG_CONFIG_DIR=str(root / "settings")))
+        self.enterContext(mock.patch.dict(os.environ, GUNGYE_WIKI_CACHE_DIR=str(root / "cache"), GUNGYE_WIKI_CONFIG_DIR=str(root / "settings")))
         kb = root / "wiki"
         shutil.copytree(Path(__file__).resolve().parents[1] / "examples/shop/kb", kb)
         alias = root / "WIKI"
@@ -44,7 +44,7 @@ class WordsExportTest(unittest.TestCase):
 
     def test_export_and_status_agree_and_leave_the_wiki_alone(self) -> None:
         root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
-        self.enterContext(mock.patch.dict(os.environ, KAG_CACHE_DIR=str(root / "cache"), KAG_CONFIG_DIR=str(root / "settings")))
+        self.enterContext(mock.patch.dict(os.environ, GUNGYE_WIKI_CACHE_DIR=str(root / "cache"), GUNGYE_WIKI_CONFIG_DIR=str(root / "settings")))
         kb = root / "kb"
         shutil.copytree(Path(__file__).resolve().parents[1] / "examples/shop/kb", kb)
 

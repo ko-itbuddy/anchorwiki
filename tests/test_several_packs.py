@@ -14,19 +14,19 @@ from pathlib import Path
 from unittest import mock
 
 import tests  # noqa: F401  (settings of the test run)
-from kagkit.adapters.store.sqlite_store import faults_of  # noqa: E402
-from kagkit.adapters.fs import LocalFS, pack_line, with_packs
-from kagkit.adapters.pack_toml import TomlPackLoader
-from kagkit.adapters.store.unit import LivingChange  # noqa: E402
-from kagkit.application import kb_packs_uc
-from kagkit.application.gateway import apply_gateway_changes, record_row
-from kagkit.application.migrate_uc import apply_pending_migrations, check_migrations
-from kagkit.domain.model import Change, KBConfig
-from kagkit.domain.pack_merge import merge_packs
-from kagkit.domain.pack_schema import lint_pack
-from kagkit.domain.pack_steps import numbered
+from gungye_wiki.adapters.store.sqlite_store import faults_of  # noqa: E402
+from gungye_wiki.adapters.fs import LocalFS, pack_line, with_packs
+from gungye_wiki.adapters.pack_toml import TomlPackLoader
+from gungye_wiki.adapters.store.unit import LivingChange  # noqa: E402
+from gungye_wiki.application import kb_packs_uc
+from gungye_wiki.application.gateway import apply_gateway_changes, record_row
+from gungye_wiki.application.migrate_uc import apply_pending_migrations, check_migrations
+from gungye_wiki.domain.model import Change, KBConfig
+from gungye_wiki.domain.pack_merge import merge_packs
+from gungye_wiki.domain.pack_schema import lint_pack
+from gungye_wiki.domain.pack_steps import numbered
 from tests.made_tables import make, statements
-from kagkit.domain.writer_rules import writer_of
+from gungye_wiki.domain.writer_rules import writer_of
 from scripts import add_source, build, init, pack as pack_script, review
 from scripts._wiring import load_kb_context
 from tests.test_map_kb import run as run_script

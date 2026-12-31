@@ -1,4 +1,4 @@
-"""`anc doctor`: two versions side by side, KBs of a newer and an older one, and that it leaves nothing behind."""
+"""`gye doctor`: two versions side by side, KBs of a newer and an older one, and that it leaves nothing behind."""
 
 from __future__ import annotations
 
@@ -22,14 +22,14 @@ for entry in (str(ROOT), str(ROOT / "tests")):
         sys.path.insert(0, entry)
 
 import tests  # noqa: E402, F401 - settings of its own
-from kagkit import __version__  # noqa: E402
-from kagkit.adapters.fs import LocalFS  # noqa: E402
-from kagkit.adapters.program import shim_target, starter, version_in  # noqa: E402
-from kagkit.adapters.vcs.git_env import run_git  # noqa: E402
-from kagkit.domain.model import Rows, UntrustedRepositoryError  # noqa: E402
-from kagkit.domain.versions_fit import NOTE, TO_PUBLISHED, WRONG, Finding, Shim, is_older, judge_guard, judge_kb, judge_manifests, judge_shim  # noqa: E402
-from kagkit.ports.rows import Why  # noqa: E402
-from scripts import add_source, anc, check, default, doctor, extract, fetch, init, lsp, push_check, query  # noqa: E402
+from gungye_wiki import __version__  # noqa: E402
+from gungye_wiki.adapters.fs import LocalFS  # noqa: E402
+from gungye_wiki.adapters.program import shim_target, starter, version_in  # noqa: E402
+from gungye_wiki.adapters.vcs.git_env import run_git  # noqa: E402
+from gungye_wiki.domain.model import Rows, UntrustedRepositoryError  # noqa: E402
+from gungye_wiki.domain.versions_fit import NOTE, TO_PUBLISHED, WRONG, Finding, Shim, is_older, judge_guard, judge_kb, judge_manifests, judge_shim  # noqa: E402
+from gungye_wiki.ports.rows import Why  # noqa: E402
+from scripts import add_source, gye, check, default, doctor, extract, fetch, init, lsp, push_check, query  # noqa: E402
 from scripts._python import python_too_old  # noqa: E402
 from scripts._wiring import load_kb_context  # noqa: E402
 from tests.test_which_kb import _Settings, run  # noqa: E402
@@ -39,11 +39,11 @@ OLD, NEW = "0.2.0", "0.3.0"
 
 def program(folder: Path, version: str) -> Path:
     """A copy of this program that calls itself another version, everywhere."""
-    for name in ("kagkit", "scripts", "packs", ".claude-plugin", ".antigravity-plugin", "hooks", "agent-src/hooks"):
+    for name in ("gungye_wiki", "scripts", "packs", ".claude-plugin", ".antigravity-plugin", "hooks", "agent-src/hooks"):
         shutil.copytree(ROOT / name, folder / name, ignore=shutil.ignore_patterns("__pycache__"))
     for name in ("pyproject.toml", "gemini-extension.json", "kag.yaml", "lsp-servers.toml"):
         shutil.copy(ROOT / name, folder / name)
-    for name in ("kagkit/__init__.py", "pyproject.toml", *doctor._MANIFESTS):
+    for name in ("gungye_wiki/__init__.py", "pyproject.toml", *doctor._MANIFESTS):
         file = folder / name
         text = file.read_text(encoding="utf-8")
         assert __version__ in text, name
@@ -91,17 +91,17 @@ class JudgmentTest(unittest.TestCase):
 
     def test_the_command_in_the_terminal(self) -> None:
         def judged(shim: Shim | None, version: str = NEW) -> Finding:
-            return judge_shim(shim, version, "/new", "ANC", "UPDATE")
+            return judge_shim(shim, version, "/new", "GYE", "UPDATE")
 
         for shim, state, do in (
-            (None, NOTE, "ANC setup"), (Shim("/bin/anc"), NOTE, "nothing"), (Shim("/bin/anc", "/gone"), WRONG, "ANC setup"),
-            (Shim("/bin/anc", "/old", OLD), WRONG, "ANC setup"), (Shim("/bin/anc", "/newer", "0.4.0"), WRONG, "UPDATE"),
-            (Shim("/bin/anc", "/new", NEW), "ok", ""), (Shim("/bin/anc", "/twin", NEW), "ok", ""),
-            (Shim("/bin/anc", "/new", NEW, safe=False), WRONG, "ANC setup"),
+            (None, NOTE, "GYE setup"), (Shim("/bin/gye"), NOTE, "nothing"), (Shim("/bin/gye", "/gone"), WRONG, "GYE setup"),
+            (Shim("/bin/gye", "/old", OLD), WRONG, "GYE setup"), (Shim("/bin/gye", "/newer", "0.4.0"), WRONG, "UPDATE"),
+            (Shim("/bin/gye", "/new", NEW), "ok", ""), (Shim("/bin/gye", "/twin", NEW), "ok", ""),
+            (Shim("/bin/gye", "/new", NEW, safe=False), WRONG, "GYE setup"),
         ):
             found = judged(shim)
             self.assertEqual((found.state, do in found.do, bool(found.do)), (state, True, state != "ok"), found)
-        self.assertEqual(judged(Shim("/bin/anc", "/old", OLD)).said, "anc in the terminal is 0.2.0 (/old), this program is 0.3.0")
+        self.assertEqual(judged(Shim("/bin/gye", "/old", OLD)).said, "gye in the terminal is 0.2.0 (/old), this program is 0.3.0")
 
     def test_the_plugin_files(self) -> None:
         self.assertEqual(judge_manifests({"a": NEW, "b": NEW}, NEW, "clone", "/x").state, "ok")
@@ -113,16 +113,16 @@ class JudgmentTest(unittest.TestCase):
         pack = [("0001", "a"), ("0002", "b")]
         for codec, applied, state, said, do in (
             ("sqldump-4", {"0001": "a", "0002": "b"}, "ok", "fits", ""),
-            ("sqldump-9", {"0001": "a", "0002": "b"}, WRONG, "newer AnchorWiki.*sqldump-9", "UPDATE"),
-            ("sqldump-4", {"0001": "a", "0002": "b", "0003": "c"}, WRONG, "newer AnchorWiki.*0003", "UPDATE"),
+            ("sqldump-9", {"0001": "a", "0002": "b"}, WRONG, "newer Gungye Wiki.*sqldump-9", "UPDATE"),
+            ("sqldump-4", {"0001": "a", "0002": "b", "0003": "c"}, WRONG, "newer Gungye Wiki.*0003", "UPDATE"),
             ("sqldump-4", {"0001": "a", "0002": "other"}, WRONG, "0002 differs", "take the pack"),
-            ("sqldump-4", {"0001": "a"}, WRONG, "lacks step 0002", "ANC migrate --kb shop"),
-            ("sqldump-3", {}, WRONG, "older format.*scripts/migrate.py --format", "ANC migrate --kb shop --format"),
-            ("sqldump-2", {}, WRONG, "older format.*scripts/migrate.py --format", "ANC migrate --kb shop --format"),
-            ("sqldump", {}, WRONG, "older format.*0\\.5\\.0 first", "ANC migrate --kb shop --ids --apply"),
+            ("sqldump-4", {"0001": "a"}, WRONG, "lacks step 0002", "GYE migrate --kb shop"),
+            ("sqldump-3", {}, WRONG, "older format.*scripts/migrate.py --format", "GYE migrate --kb shop --format"),
+            ("sqldump-2", {}, WRONG, "older format.*scripts/migrate.py --format", "GYE migrate --kb shop --format"),
+            ("sqldump", {}, WRONG, "older format.*0\\.5\\.0 first", "GYE migrate --kb shop --ids --apply"),
         ):
             with self.subTest(codec=codec, applied=applied):
-                found = judge_kb("shop", "shop", codec, applied, pack, "ANC", "UPDATE")
+                found = judge_kb("shop", "shop", codec, applied, pack, "GYE", "UPDATE")
                 self.assertEqual(found.state, state)
                 self.assertRegex(found.said, said)
                 self.assertTrue(found.do.startswith(do), found.do)
@@ -194,10 +194,12 @@ class BranchTest(unittest.TestCase):
 class ReadingTest(_Settings):
     def test_what_setup_writes_is_read_back(self) -> None:
         odd = self.top / "it's a folder"
+        (odd / "scripts").mkdir(parents=True)
+        shutil.copyfile(ROOT / "scripts" / "gye.cmd", odd / "scripts" / "gye.cmd")
         for windows in (False, True):
-            with self.subTest(windows=windows), mock.patch.object(anc, "ROOT", odd):
-                file = self.top / f"anc-{windows}"
-                file.write_text(anc._shim_text(windows), encoding="utf-8", newline="")
+            with self.subTest(windows=windows), mock.patch.object(gye, "ROOT", odd):
+                file = self.top / f"gye-{windows}"
+                file.write_text(gye._shim_text(windows), encoding="utf-8", newline="")
                 self.assertEqual(shim_target(file), str(odd))
         stranger = self.top / "other"
         stranger.write_text("#!/bin/sh\nexec uv run --project /x\n", encoding="utf-8")
@@ -207,11 +209,11 @@ class ReadingTest(_Settings):
     def test_the_version_of_another_folder_is_read_and_not_run(self) -> None:
         self.assertEqual(version_in(ROOT), __version__)
         folder = self.top / "x"
-        for name in ("kagkit", "scripts"):
+        for name in ("gungye_wiki", "scripts"):
             (folder / name).mkdir(parents=True)
-        (folder / "scripts" / "anc.py").write_text("", encoding="utf-8")
+        (folder / "scripts" / "gye.py").write_text("", encoding="utf-8")
         for text, version in ((f'__version__ = "{OLD}"\n', OLD), ('raise SystemExit("ran")\n', ""), ('__version__ = "0.2.0 \x1b[2J"\n', "")):
-            (folder / "kagkit" / "__init__.py").write_text(text, encoding="utf-8")
+            (folder / "gungye_wiki" / "__init__.py").write_text(text, encoding="utf-8")
             self.assertEqual(version_in(folder), version)
         self.assertEqual(version_in(self.top / "gone"), "")
 
@@ -222,7 +224,7 @@ class ReadingTest(_Settings):
         asked = subprocess.run([str(system), "-c", "import sys; print(sys.version_info[:2] < (3, 11))"], capture_output=True, text=True) if system.exists() else None
         if not asked or asked.stdout.strip() != "True":
             self.skipTest("no older Python here")
-        done = subprocess.run([str(system), "-B", str(ROOT / "scripts" / "anc.py"), "doctor", "--json"], capture_output=True, text=True, stdin=subprocess.DEVNULL)
+        done = subprocess.run([str(system), "-B", str(ROOT / "scripts" / "gye.py"), "doctor", "--json"], capture_output=True, text=True, stdin=subprocess.DEVNULL)
         self.assertEqual((done.returncode, json.loads(done.stdout)["ok"]), (1, False))
         self.assertNotIn("Traceback", done.stderr)
 
@@ -251,7 +253,7 @@ class CompanionTest(unittest.TestCase):
             result = doctor._jao_status("/bin/claude")
         self.assertEqual(result.state, "ok")
         self.assertIn("version 1.2.3", result.said)
-        self.assertIn("AnchorWiki defers", result.said)
+        self.assertIn("Gungye Wiki defers", result.said)
 
     def test_jao_rejects_invalid_plugin_versions(self) -> None:
         for version in ("1.2.3-01+build", "01.2.3+build", "١.٢.٣-rc.1+build"):
@@ -308,7 +310,7 @@ class DoctorTest(_Settings):
         self.enterContext(mock.patch.object(doctor, "_git_says", return_value=""))  # these tests may run on any branch
 
     def asked(self) -> tuple[int, dict[str, dict[str, str]]]:
-        code, out, err = run(anc, "doctor", "--json")
+        code, out, err = run(gye, "doctor", "--json")
         said = json.loads(out)
         self.assertEqual((said["ok"], said["wrong"] == 0), (code == 0, code == 0), err)
         return code, {one["about"]: one for one in said["findings"]}
@@ -330,8 +332,8 @@ class DoctorTest(_Settings):
         code, found = self.asked()
         self.assertEqual((code, found["kb shop"]["state"]), (0, "ok"), found)
         notes = {name for name, one in found.items() if one["state"] == NOTE}
-        self.assertEqual(notes, {"anc", "guard", "text shop", "jao", "ollama", "skillshare"})
-        code, out, _ = run(anc, "doctor")
+        self.assertEqual(notes, {"gye", "guard", "text shop", "jao", "ollama", "skillshare"})
+        code, out, _ = run(gye, "doctor")
         self.assertEqual(code, 0)
         self.assertTrue(out.endswith("ok doctor everything fits\n"), out)
 
@@ -340,7 +342,7 @@ class DoctorTest(_Settings):
         with mock.patch.object(doctor.Doctor, "servers", side_effect=AssertionError("servers should not run")):
             for flag in ("--no-lsp", "--fast"):
                 with self.subTest(flag=flag):
-                    code, out, err = run(anc, "doctor", flag, "--json")
+                    code, out, err = run(gye, "doctor", flag, "--json")
                     self.assertEqual(code, 0, out + err)
                     findings = {one["about"]: one for one in json.loads(out)["findings"]}
                     self.assertEqual(findings["language servers"]["state"], NOTE)
@@ -348,22 +350,22 @@ class DoctorTest(_Settings):
 
     def test_global_plugin_guard_recognized_outside_root(self) -> None:
         self.enterContext(mock.patch.object(doctor, "output_code_page", lambda: 0))
-        plugin_dir = self.top / "home" / ".gemini" / "config" / "plugins" / "anchorwiki"
-        (plugin_dir / "kagkit").mkdir(parents=True)
+        plugin_dir = self.top / "home" / ".gemini" / "config" / "plugins" / "gungye-wiki"
+        (plugin_dir / "gungye_wiki").mkdir(parents=True)
         (plugin_dir / "scripts").mkdir(parents=True)
-        (plugin_dir / "kagkit" / "__init__.py").write_text(f'__version__ = "{__version__}"\n', encoding="utf-8")
-        (plugin_dir / "scripts" / "anc.py").write_text("", encoding="utf-8")
+        (plugin_dir / "gungye_wiki" / "__init__.py").write_text(f'__version__ = "{__version__}"\n', encoding="utf-8")
+        (plugin_dir / "scripts" / "gye.py").write_text("", encoding="utf-8")
         (plugin_dir / "hooks.json").write_text('{"hook": "agent-src/hooks/guard.py"}\n', encoding="utf-8")
         shutil.copytree(ROOT / "agent-src" / "hooks", plugin_dir / "agent-src" / "hooks", ignore=shutil.ignore_patterns("__pycache__"))
 
-        code, out, err = run(anc, "doctor", "--no-lsp", "--json")
+        code, out, err = run(gye, "doctor", "--no-lsp", "--json")
         self.assertEqual(code, 0, out + err)
         findings = {one["about"]: one for one in json.loads(out)["findings"]}
         self.assertEqual(findings["guard"]["state"], "ok", findings["guard"])
         self.assertIn("Antigravity", findings["guard"]["said"])
 
         (plugin_dir / "agent-src" / "hooks" / "guard.py").write_text("raise SystemExit(0)\n", encoding="utf-8")
-        code, out, err = run(anc, "doctor", "--no-lsp", "--json")
+        code, out, err = run(gye, "doctor", "--no-lsp", "--json")
         self.assertEqual(code, 1, out + err)
         findings = {one["about"]: one for one in json.loads(out)["findings"]}
         self.assertEqual(findings["guard"]["state"], WRONG, findings["guard"])
@@ -382,10 +384,10 @@ class DoctorTest(_Settings):
         self.assertEqual(code, 1)
         self.assertEqual({name: one["state"] for name, one in found.items() if name.startswith("kb ")},
                          {"kb newer": WRONG, "kb older": WRONG, "kb moved": WRONG, "kb kb": "ok"}, found)
-        self.assertIn("newer AnchorWiki", found["kb newer"]["said"])
+        self.assertIn("newer Gungye Wiki", found["kb newer"]["said"])
         self.assertIn("migrate --kb older --format", found["kb older"]["do"])
         self.assertIn("peers add", found["kb moved"]["do"])
-        code, _, err = run(anc, "doctor")
+        code, _, err = run(gye, "doctor")
         self.assertEqual((code, err), (1, "FAIL doctor 3 of these do not fit: kb moved, kb newer, kb older\n"))
 
     def test_a_code_repository_that_no_tool_has_read_fails_and_the_command_is_named(self) -> None:
@@ -406,7 +408,7 @@ class DoctorTest(_Settings):
         self.assertIn("extract --source app --kb shop", found["read shop"]["do"])
         for command in (fetch, extract):
             self.ok(command, "--kb", str(kb))
-        self.assertNotIn(WRONG, [f.state for f in doctor._content(kb, "shop", "shop", "anc")])
+        self.assertNotIn(WRONG, [f.state for f in doctor._content(kb, "shop", "shop", "gye")])
 
     def test_a_kb_with_sources_and_no_word_on_where_it_is_refreshed_is_told(self) -> None:
         kb, documents = self.kb("a/kb", "shop"), self.top / "documents"
@@ -532,7 +534,7 @@ class DoctorTest(_Settings):
         (shop / "dumps" / "tomorrow.sql").write_text("", encoding="utf-8")
         code, found = self.asked()
         self.assertEqual(code, 1)
-        self.assertIn("shop was written by a newer AnchorWiki", found["kb shop"]["said"])
+        self.assertIn("shop was written by a newer Gungye Wiki", found["kb shop"]["said"])
         self.assertEqual(found["kb shop"]["do"], doctor.how_to_update(doctor.kind_of(ROOT), str(ROOT)))
 
     def test_a_default_that_is_gone_and_a_list_that_cannot_be_read(self) -> None:
@@ -568,12 +570,12 @@ class DoctorTest(_Settings):
         del self.found["uv"]
         code, found = self.asked()
         self.assertEqual((code, found["uv"]["state"]), (0, NOTE))
-        self.assertNotIn("uv run", found["anc"]["do"])
-        shim = self.top / "anc"
-        shim.write_text(f"#!/bin/sh\n# {anc._MARK}\nexec uv run --project '{ROOT}' 'x' \"$@\"\n", encoding="utf-8")
-        self.found["anc"] = str(shim)
+        self.assertNotIn("uv run", found["gye"]["do"])
+        shim = self.top / "gye"
+        shim.write_text(f"#!/bin/sh\n# {gye._MARK}\nexec uv run --project '{ROOT}' 'x' \"$@\"\n", encoding="utf-8")
+        self.found["gye"] = str(shim)
         code, found = self.asked()
-        self.assertEqual((code, found["uv"]["state"]), (1, WRONG), "the command anc starts uv")
+        self.assertEqual((code, found["uv"]["state"]), (1, WRONG), "the command gye starts uv")
 
     def test_the_guard_is_tried_in_the_folder_of_the_program(self) -> None:
         self.go(ROOT / "tests")
@@ -606,23 +608,23 @@ class DoctorTest(_Settings):
 
     def test_with_a_name_it_is_the_check_of_language_servers_as_before(self) -> None:
         with mock.patch.object(lsp, "_doctor", return_value=0) as asked:
-            self.assertEqual(run(anc, "doctor", "java")[0], 0)
+            self.assertEqual(run(gye, "doctor", "java")[0], 0)
             self.assertEqual([server.name for server in asked.call_args[0][0]], ["java"])
 
-    def test_anc_doctor_uses_the_package_environment_when_available(self) -> None:
+    def test_gye_doctor_uses_the_package_environment_when_available(self) -> None:
         fake = (["/fake/venv/python", "-I", str(ROOT / "scripts" / "doctor.py")], {"A": "1"})
         done: subprocess.CompletedProcess[str] = subprocess.CompletedProcess(fake[0], 0)
         with (
-            mock.patch.object(anc.parser_packages, "start_plain", return_value=fake),
-            mock.patch.object(anc.subprocess, "run", return_value=done) as started,
+            mock.patch.object(gye.parser_packages, "start_plain", return_value=fake),
+            mock.patch.object(gye.subprocess, "run", return_value=done) as started,
         ):
-            self.assertEqual(anc.main(["doctor", "--json"]), 0)
+            self.assertEqual(gye.main(["doctor", "--json"]), 0)
         self.assertEqual(started.call_args[0][0], [*fake[0], "--json"])
         self.assertEqual(started.call_args[1]["env"], fake[1])
 
     def test_packages_missing_in_plugin_mode_does_not_suggest_uv_run(self) -> None:
-        from kagkit.adapters import parser_packages
-        from kagkit.adapters import program
+        from gungye_wiki.adapters import parser_packages
+        from gungye_wiki.adapters import program
         from scripts import _python
 
         with (
@@ -630,17 +632,17 @@ class DoctorTest(_Settings):
             mock.patch.object(parser_packages, "missing", return_value=""),
             mock.patch.object(parser_packages, "certificate_advice", return_value=""),
             mock.patch.object(program, "kind_of", return_value="plugin"),
-            mock.patch.object(program, "starter", return_value="anc"),
+            mock.patch.object(program, "starter", return_value="gye"),
         ):
             said = _python.packages_missing()
         self.assertNotIn("uv run scripts/", said)
-        self.assertIn("anc install parsers --yes", said)
+        self.assertIn("gye install parsers --yes", said)
 
     def test_guard_probe_works_without_examples_folder(self) -> None:
         with mock.patch.object(doctor, "ROOT", self.top / "no-examples"):
             target = self.top / "no-examples"
             shutil.copytree(ROOT / "agent-src" / "hooks", target / "agent-src" / "hooks")
-            shutil.copytree(ROOT / "kagkit", target / "kagkit", ignore=shutil.ignore_patterns("__pycache__"))
+            shutil.copytree(ROOT / "gungye_wiki", target / "gungye_wiki", ignore=shutil.ignore_patterns("__pycache__"))
             self.assertEqual(doctor.Doctor()._tried(True), "")
 
     def test_content_resolves_pack_relative_to_kb_folder(self) -> None:
@@ -649,41 +651,39 @@ class DoctorTest(_Settings):
         shutil.copytree(ROOT / "packs" / "code-repo", pack)
         toml = kb / "kb.toml"
         toml.write_text(re.sub(r'pack = \[[^\]]+\]', 'pack = ["packs/custom"]', toml.read_text(encoding="utf-8")), encoding="utf-8")
-        found = list(doctor._content(kb, "proj", "proj", "anc"))
+        found = list(doctor._content(kb, "proj", "proj", "gye"))
         self.assertEqual(found, [], found)
 
-    def test_doctor_kb_option_checks_only_named_kb_and_routes_via_anc(self) -> None:
+    def test_doctor_kb_option_checks_only_named_kb_and_routes_via_gye(self) -> None:
         shop = self.kb("a/kb", "shop")
         self.kb("b/kb", "other")
         fake = (["/fake/venv/python", "-I", str(ROOT / "scripts" / "doctor.py")], {"A": "1"})
         done: subprocess.CompletedProcess[str] = subprocess.CompletedProcess(fake[0], 0)
         with (
-            mock.patch.object(anc.parser_packages, "start_plain", return_value=fake),
-            mock.patch.object(anc.subprocess, "run", return_value=done) as started,
+            mock.patch.object(gye.parser_packages, "start_plain", return_value=fake),
+            mock.patch.object(gye.subprocess, "run", return_value=done) as started,
         ):
-            self.assertEqual(anc.main(["doctor", "--kb", "shop", "--json"]), 0)
+            self.assertEqual(gye.main(["doctor", "--kb", "shop", "--json"]), 0)
         self.assertEqual(started.call_args[0][0], [*fake[0], "--kb", "shop", "--json"])
-        code, out, err = run(anc, "doctor", "--kb", str(shop), "--json")
+        code, out, err = run(gye, "doctor", "--kb", str(shop), "--json")
         self.assertEqual(code, 0, err)
         abouts = {f["about"] for f in json.loads(out)["findings"]}
         self.assertIn("kb shop", abouts)
         self.assertNotIn("kb other", abouts)
 
-    def test_shim_sets_venv_outside_clone_and_adds_user_bin_fallback(self) -> None:
+    def test_posix_shim_sets_venv_outside_clone_and_adds_user_bin_fallback(self) -> None:
         non_clone = self.top / "ver" / "0.8.3"
         non_clone.mkdir(parents=True)
         (non_clone / "uv.lock").write_text("lock", encoding="utf-8")
-        with mock.patch.object(anc, "ROOT", non_clone), mock.patch.object(anc.parser_packages, "kind_of", return_value="copy"):
-            posix = anc._shim_text(False)
-            win = anc._shim_text(True)
+        with mock.patch.object(gye, "ROOT", non_clone), mock.patch.object(gye.parser_packages, "kind_of", return_value="copy"):
+            posix = gye._shim_text(False)
         self.assertIn("$HOME/.local/bin", posix)
         self.assertIn("UV_PROJECT_ENVIRONMENT=", posix)
-        self.assertIn("UV_PROJECT_ENVIRONMENT=", win)
         clone = self.top / "clone"
         (clone / ".git").mkdir(parents=True)
         (clone / "uv.lock").write_text("lock", encoding="utf-8")
-        with mock.patch.object(anc, "ROOT", clone), mock.patch.object(anc.parser_packages, "kind_of", return_value="clone"):
-            self.assertNotIn("UV_PROJECT_ENVIRONMENT=", anc._shim_text(False))
+        with mock.patch.object(gye, "ROOT", clone), mock.patch.object(gye.parser_packages, "kind_of", return_value="clone"):
+            self.assertNotIn("UV_PROJECT_ENVIRONMENT=", gye._shim_text(False))
 
     def test_plugins_finding_reports_drifted_versions_and_self_prints_folder(self) -> None:
         from scripts import self as self_script
@@ -703,12 +703,12 @@ class DoctorTest(_Settings):
             found = list(doctor.Doctor().plugins())
         self.assertNotIn("\n", found[0].said)
         link_root = self.top / "symlinked-plugin"
-        (link_root / "kagkit").mkdir(parents=True)
+        (link_root / "gungye_wiki").mkdir(parents=True)
         (link_root / "scripts").mkdir(parents=True)
-        (link_root / "scripts" / "anc.py").write_text("", encoding="utf-8")
+        (link_root / "scripts" / "gye.py").write_text("", encoding="utf-8")
         outside = self.top / "outside.py"
         outside.write_text('__version__ = "9.9.9"\n', encoding="utf-8")
-        (link_root / "kagkit" / "__init__.py").symlink_to(outside)
+        (link_root / "gungye_wiki" / "__init__.py").symlink_to(outside)
         self.assertEqual(version_in(link_root), "")
 
 
@@ -735,10 +735,10 @@ class SideBySideTest(_Settings):
         tools.mkdir()
         (tools / "uv").symlink_to(uv)
         shims = self.top / "home" / ".local" / "bin"
-        env = {**os.environ, "PATH": f"{shims}{os.pathsep}{tools}", "ANCHORWIKI_HOME": str(self.top / "servers"), "PYTHONDONTWRITEBYTECODE": "1"}
+        env = {**os.environ, "PATH": f"{shims}{os.pathsep}{tools}", "GUNGYE_WIKI_HOME": str(self.top / "servers"), "PYTHONDONTWRITEBYTECODE": "1"}
 
         def start(root: Path, *args: str) -> subprocess.CompletedProcess[str]:
-            return subprocess.run([sys.executable, str(root / "scripts" / "anc.py"), *args], env=env, capture_output=True, text=True, stdin=subprocess.DEVNULL)
+            return subprocess.run([sys.executable, str(root / "scripts" / "gye.py"), *args], env=env, capture_output=True, text=True, stdin=subprocess.DEVNULL)
 
         def about(root: Path, what: str) -> tuple[int, dict[str, str]]:
             done = start(root, "doctor", "--json")
@@ -746,26 +746,26 @@ class SideBySideTest(_Settings):
             return done.returncode, next(one for one in json.loads(done.stdout)["findings"] if one["about"] == what)
 
         self.assertEqual(start(old, "setup").returncode, 0)
-        self.assertEqual(about(old, "anc")[0], 0)
-        shim = shims / "anc"
+        self.assertEqual(about(old, "gye")[0], 0)
+        shim = shims / "gye"
         now = shim.read_text(encoding="utf-8")
         # A start file without the line that says it is safe.
-        shim.write_text(f"#!/bin/sh\n# {anc._MARK}\n{now[now.index('exec uv'):]}", encoding="utf-8")
-        code, said = about(old, "anc")
+        shim.write_text(f"#!/bin/sh\n# {gye._MARK}\n{now[now.index('exec uv'):]}", encoding="utf-8")
+        code, said = about(old, "gye")
         self.assertEqual((code, "in the open folder" in said["said"], said["do"].endswith(" setup")), (1, True, True), said)
         self.assertEqual(start(old, "setup").returncode, 0)
-        self.assertEqual(about(old, "anc")[0], 0)
-        code, said = about(new, "anc")
-        self.assertEqual((code, said["said"]), (1, f"anc in the terminal is {OLD} ({old}), this program is {NEW}"))
+        self.assertEqual(about(old, "gye")[0], 0)
+        code, said = about(new, "gye")
+        self.assertEqual((code, said["said"]), (1, f"gye in the terminal is {OLD} ({old}), this program is {NEW}"))
         self.assertTrue(said["do"].endswith(f"{starter(new)} setup"), said["do"])
 
         self.assertEqual(start(new, "setup").returncode, 0)  # what it said to do
-        self.assertEqual(about(new, "anc")[0], 0)
-        code, said = about(old, "anc")
+        self.assertEqual(about(new, "gye")[0], 0)
+        code, said = about(old, "gye")
         self.assertEqual((code, said["do"]), (1, f"take the newest release and put it in the place of {old}"))
 
         os.rename(new, self.top / "moved")
-        self.assertIn("points to a folder that is gone", about(old, "anc")[1]["said"])
+        self.assertIn("points to a folder that is gone", about(old, "gye")[1]["said"])
 
         (old / "gemini-extension.json").write_text(json.dumps({"version": NEW}), encoding="utf-8")
         self.assertIn(f"gemini-extension.json says {NEW}", about(old, "manifests")[1]["said"])

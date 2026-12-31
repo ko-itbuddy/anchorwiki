@@ -6,15 +6,15 @@ import importlib.util
 import unittest
 
 import tests  # noqa: E402, F401 - settings of its own
-from kagkit.application.db_schema_uc import DbSchema, DdlSource, read_db_schema
-from kagkit.domain.db_schema import Table
+from gungye_wiki.application.db_schema_uc import DbSchema, DdlSource, read_db_schema
+from gungye_wiki.domain.db_schema import Table
 
 HAS_PARSER = importlib.util.find_spec("sqlglot") is not None
 needs_parser = unittest.skipUnless(HAS_PARSER, "needs the ddl extra (uv run --extra ddl)")
 
 
 def read(sql: str | dict[str, str], schema: str = "", dialect: str = "postgres") -> DbSchema:
-    from kagkit.adapters.ddl.sql_files import SqlDdlReader
+    from gungye_wiki.adapters.ddl.sql_files import SqlDdlReader
 
     files = sql if isinstance(sql, dict) else {"a.sql": sql}
     return read_db_schema([DdlSource("s", files, schema=schema, dialect=dialect)], SqlDdlReader())

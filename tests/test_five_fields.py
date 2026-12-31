@@ -10,9 +10,9 @@ import urllib.parse
 from pathlib import Path
 
 import tests  # noqa: F401  (settings of the test run)
-from kagkit.adapters.connectors.confluence import ConfluenceConnector
-from kagkit.adapters.connectors.figma import FigmaConnector
-from kagkit.adapters.connectors.jira import JiraConnector
+from gungye_wiki.adapters.connectors.confluence import ConfluenceConnector
+from gungye_wiki.adapters.connectors.figma import FigmaConnector
+from gungye_wiki.adapters.connectors.jira import JiraConnector
 from scripts import add_source, answer, build, extract, fetch, ingest, init, pack, query, record
 from tests import sourced
 from tests.test_map_kb import commit, git, run

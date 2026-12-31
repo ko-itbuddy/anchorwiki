@@ -18,13 +18,13 @@ if str(ROOT) not in sys.path:
 
 import tests  # noqa: E402, F401 - settings of its own
 from tests.living_codec import WikiCodec, example_rows, format_of  # noqa: E402
-from kagkit.adapters.state_lock import state_lock  # noqa: E402
-from kagkit.adapters.store import dump_lines, import_files, living, stamps  # noqa: E402
-from kagkit.adapters.store.import_files import Aside, FileImport, ShortWay  # noqa: E402
-from kagkit.adapters.store.living import SAME, LivingDatabase, rows_in  # noqa: E402
-from kagkit.domain import tsid  # noqa: E402
-from kagkit.domain.model import Rows  # noqa: E402
-from kagkit.domain.stale_note import note_lines, note_number, subject_of  # noqa: E402
+from gungye_wiki.adapters.state_lock import state_lock  # noqa: E402
+from gungye_wiki.adapters.store import dump_lines, import_files, living, stamps  # noqa: E402
+from gungye_wiki.adapters.store.import_files import Aside, FileImport, ShortWay  # noqa: E402
+from gungye_wiki.adapters.store.living import SAME, LivingDatabase, rows_in  # noqa: E402
+from gungye_wiki.domain import tsid  # noqa: E402
+from gungye_wiki.domain.model import Rows  # noqa: E402
+from gungye_wiki.domain.stale_note import note_lines, note_number, subject_of  # noqa: E402
 from tests.test_file_tables import linked  # noqa: E402
 from tests.test_living_database import PACK  # noqa: E402
 from tests.test_sync_of_rows import Changes, told  # noqa: E402

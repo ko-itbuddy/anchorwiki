@@ -8,13 +8,13 @@ from typing import Any
 from unittest import mock
 
 import tests  # noqa: F401 - settings of its own
-from kagkit.domain.alignment import OWN_WORDS
-from kagkit.domain.model import Rows, row_pk_tuple
-from kagkit.domain.removal import Deletions, take_out
-from kagkit.domain.row_hash import compute_row_sha256, deciding, key_as_said
-from kagkit.domain.row_merge import GONE, TIME, Joined, Side, join, unknown_answers
-from kagkit.domain.row_uids import NUMBERED
-from kagkit.domain.stored_tables import REFERENCES
+from gungye_wiki.domain.alignment import OWN_WORDS
+from gungye_wiki.domain.model import Rows, row_pk_tuple
+from gungye_wiki.domain.removal import Deletions, take_out
+from gungye_wiki.domain.row_hash import compute_row_sha256, deciding, key_as_said
+from gungye_wiki.domain.row_merge import GONE, TIME, Joined, Side, join, unknown_answers
+from gungye_wiki.domain.row_uids import NUMBERED
+from gungye_wiki.domain.stored_tables import REFERENCES
 from tests import test_row_merge
 from tests.test_row_merge import BASE, Edit, F, H, Tables, edge, node, plus, proof, review, says, without
 

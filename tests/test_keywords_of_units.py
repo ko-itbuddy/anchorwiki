@@ -14,7 +14,7 @@ if str(ROOT) not in sys.path:
 
 import tests  # noqa: E402,F401
 from tests import in_program  # noqa: E402
-from kagkit.domain.row_hash import compute_row_sha256  # noqa: E402
+from gungye_wiki.domain.row_hash import compute_row_sha256  # noqa: E402
 from scripts._wiring import load_kb_context  # noqa: E402
 from tests.living_codec import read_rows, write_rows  # noqa: E402
 
@@ -28,7 +28,7 @@ class KeywordsOfUnitsTest(unittest.TestCase):
         root = Path(tmp.name)
         self.kb, self.ui = root / "kb", root / "ui-src"
         self.ui.mkdir()
-        self.env = os.environ | {"KAG_CACHE_DIR": str(root / "cache"), "KAG_CONFIG_DIR": str(root / "config")}
+        self.env = os.environ | {"GUNGYE_WIKI_CACHE_DIR": str(root / "cache"), "GUNGYE_WIKI_CONFIG_DIR": str(root / "config")}
         self.run_script("init.py", "--pack", "packs/ui-design", "--kb", str(self.kb))
         self.run_script("add_source.py", "ui-src", str(self.ui), "--kind", "design", "--kb", str(self.kb))
 

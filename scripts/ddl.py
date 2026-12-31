@@ -51,18 +51,18 @@ from scripts._python import stop_if_too_old  # noqa: E402
 
 stop_if_too_old("ddl", packages=True)  # before an import that such a Python cannot do
 
-from kagkit.adapters.cache.passing_folder import passing_folder  # noqa: E402
-from kagkit.adapters.ddl.files import load_sql_files  # noqa: E402
-from kagkit.application.db_schema_uc import DbSchema, DdlSource, read_db_schema  # noqa: E402
-from kagkit.application.db_kb_uc import code_sources, ddl_setting, draw_tables  # noqa: E402
-from kagkit.application.table_paths_uc import TouchReport, touched_by  # noqa: E402
-from kagkit.application.view_uc import open_view  # noqa: E402
-from kagkit.domain.addresses import address_note  # noqa: E402
-from kagkit.domain.code_facts import SymbolFact  # noqa: E402
-from kagkit.domain.db_schema import MYSQL, POSTGRES, Gap, database_id, schema_id  # noqa: E402
-from kagkit.domain.model import Source  # noqa: E402
-from kagkit.domain.shell_words import in_powershell, quoted  # noqa: E402
-from kagkit.domain.told import one_line, told  # noqa: E402
+from gungye_wiki.adapters.cache.passing_folder import passing_folder  # noqa: E402
+from gungye_wiki.adapters.ddl.files import load_sql_files  # noqa: E402
+from gungye_wiki.application.db_schema_uc import DbSchema, DdlSource, read_db_schema  # noqa: E402
+from gungye_wiki.application.db_kb_uc import code_sources, ddl_setting, draw_tables  # noqa: E402
+from gungye_wiki.application.table_paths_uc import TouchReport, touched_by  # noqa: E402
+from gungye_wiki.application.view_uc import open_view  # noqa: E402
+from gungye_wiki.domain.addresses import address_note  # noqa: E402
+from gungye_wiki.domain.code_facts import SymbolFact  # noqa: E402
+from gungye_wiki.domain.db_schema import MYSQL, POSTGRES, Gap, database_id, schema_id  # noqa: E402
+from gungye_wiki.domain.model import Source  # noqa: E402
+from gungye_wiki.domain.shell_words import in_powershell, quoted  # noqa: E402
+from gungye_wiki.domain.told import one_line, told  # noqa: E402
 from scripts._wiring import (  # noqa: E402
     KBContext,
     add_kb_option,
@@ -157,20 +157,20 @@ def as_text(found: DbSchema) -> str:
 
 def _make_readers():
     """The parsers are imported only when there is something to read."""
-    from kagkit.adapters.ddl.by_file import DefinitionReader
-    from kagkit.adapters.table_access.java import JavaTableReader
-    from kagkit.adapters.table_access.mongoose import MongooseReader
-    from kagkit.adapters.table_access.php import PhpTableReader
-    from kagkit.adapters.table_access.python import PythonTableReader
-    from kagkit.adapters.table_access.typescript import TypeScriptTableReader
+    from gungye_wiki.adapters.ddl.by_file import DefinitionReader
+    from gungye_wiki.adapters.table_access.java import JavaTableReader
+    from gungye_wiki.adapters.table_access.mongoose import MongooseReader
+    from gungye_wiki.adapters.table_access.php import PhpTableReader
+    from gungye_wiki.adapters.table_access.python import PythonTableReader
+    from gungye_wiki.adapters.table_access.typescript import TypeScriptTableReader
 
     readers = (JavaTableReader(), PhpTableReader(), PythonTableReader(), TypeScriptTableReader(), MongooseReader())
     return DefinitionReader(), readers
 
 
 def _names_tables(files: Mapping[str, str]) -> bool:
-    from kagkit.adapters.table_access.java_names import names_tables
-    from kagkit.adapters.table_access.mongoose_names import loads_mongoose
+    from gungye_wiki.adapters.table_access.java_names import names_tables
+    from gungye_wiki.adapters.table_access.mongoose_names import loads_mongoose
 
     return names_tables(files) or loads_mongoose(files)
 
@@ -200,8 +200,8 @@ def draw_tables_into_kb(
     `leave`: sources not to open, with the reason. `failed` receives (source or "", why) of what went wrong.
     """
     failed = [] if failed is None else failed
-    from kagkit.adapters.route_map.commit_tree import CommitSourceTree
-    from kagkit.adapters.route_map.syntax import MissingParsers
+    from gungye_wiki.adapters.route_map.commit_tree import CommitSourceTree
+    from gungye_wiki.adapters.route_map.syntax import MissingParsers
 
     vcs = make_vcs_by_kind()["code"]
     try:
@@ -370,7 +370,7 @@ def main(argv: list[str] | None = None) -> int:
             parser.error(f"duplicate source name: {name}")
         wanted.append((name, folder, pairs))
     try:
-        from kagkit.adapters.ddl.by_file import DefinitionReader
+        from gungye_wiki.adapters.ddl.by_file import DefinitionReader
 
         reader = DefinitionReader()
     except (ImportError, RuntimeError) as error:

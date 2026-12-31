@@ -11,11 +11,11 @@ from pathlib import Path
 from unittest import mock
 
 from tests.living_codec import WikiCodec
-from kagkit.adapters.peers import read_identity
-from kagkit.domain import shell_words
-from kagkit.domain.links import Link, older_copy, render_links, unfit
-from kagkit.domain.peer_items import PeerReading
-from kagkit.domain.disclosure import Peer
+from gungye_wiki.adapters.peers import read_identity
+from gungye_wiki.domain import shell_words
+from gungye_wiki.domain.links import Link, older_copy, render_links, unfit
+from gungye_wiki.domain.peer_items import PeerReading
+from gungye_wiki.domain.disclosure import Peer
 from scripts import check, delete, link, peers, review
 from tests.test_link_places import PlaceCase
 from tests.test_link_scan import SITE, ScanCase

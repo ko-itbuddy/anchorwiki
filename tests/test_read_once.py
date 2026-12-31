@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402, F401 - settings of its own
-from kagkit.domain.read_once import Reading, doubles, shared  # noqa: E402
+from gungye_wiki.domain.read_once import Reading, doubles, shared  # noqa: E402
 from scripts import add_source, check, init  # noqa: E402
 from tests.test_peers import run  # noqa: E402
 

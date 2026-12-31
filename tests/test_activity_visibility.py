@@ -13,8 +13,8 @@ from pathlib import Path
 from unittest import mock
 
 import tests  # noqa: F401 - isolated settings
-from kagkit.adapters import activity_log  # noqa: E402
-from kagkit.domain.activity import (  # noqa: E402
+from gungye_wiki.adapters import activity_log  # noqa: E402
+from gungye_wiki.domain.activity import (  # noqa: E402
     extract_kb_arg,
     format_activity_line,
     format_elapsed,
@@ -40,10 +40,10 @@ activity = _load_hook("activity")
 
 
 def _fake_plugin(folder: Path, version: str = "0.9.1") -> Path:
-    (folder / "kagkit").mkdir(parents=True, exist_ok=True)
+    (folder / "gungye_wiki").mkdir(parents=True, exist_ok=True)
     (folder / "scripts").mkdir(parents=True, exist_ok=True)
-    (folder / "kagkit" / "__init__.py").write_text(f'__version__ = "{version}"\n', encoding="utf-8")
-    (folder / "scripts" / "anc.py").write_text("# fake\n", encoding="utf-8")
+    (folder / "gungye_wiki" / "__init__.py").write_text(f'__version__ = "{version}"\n', encoding="utf-8")
+    (folder / "scripts" / "gye.py").write_text("# fake\n", encoding="utf-8")
     return folder
 
 
@@ -59,19 +59,19 @@ class TestActivityDomainAndLog(unittest.TestCase):
         self.assertEqual(extract_kb_arg(["--kb=@team"]), "@team")
         self.assertEqual(
             format_ready_line("0.9.1", 3, "shop", True),
-            "AnchorWiki 0.9.1 · 연결됨 · 위키 3개 (기본 @shop) · Jev 켜짐",
+            "Gungye Wiki 0.9.1 · 연결됨 · 위키 3개 (기본 @shop) · Jev 켜짐",
         )
         self.assertEqual(
             format_ready_line("0.9.1", 0, "", False),
-            "AnchorWiki 0.9.1 · 연결됨 · 등록된 위키 없음 · Jev 꺼짐",
+            "Gungye Wiki 0.9.1 · 연결됨 · 등록된 위키 없음 · Jev 꺼짐",
         )
         self.assertEqual(
             format_activity_line("answer", "@shop", elapsed_ms=1200, ok=True, running=False),
-            "AnchorWiki · 질문 조회 (answer @shop) · 완료 · 1.2s",
+            "Gungye Wiki · 질문 조회 (answer @shop) · 완료 · 1.2s",
         )
         self.assertEqual(
             format_activity_line("check", "shop", elapsed_ms=400, running=True),
-            "AnchorWiki ● 무결성 검사 (check shop) · 실행 중 · 0.4s",
+            "Gungye Wiki ● 무결성 검사 (check shop) · 실행 중 · 0.4s",
         )
 
     def test_track_command_writes_running_then_done_and_failed(self) -> None:
@@ -96,7 +96,7 @@ class TestSessionStartBanner(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             home = Path(tmp)
             plugin = _fake_plugin(home / "plugin", "0.9.1")
-            cfg = home / ".config" / "anchorwiki"
+            cfg = home / ".config" / "gungye-wiki"
             cfg.mkdir(parents=True)
             (cfg / "knowledge-bases.toml").write_text(
                 '[shop]\npath = "/x/shop"\nid = "0123456789abcdef0123456789abcdef"\ntrust = false\n',
@@ -106,9 +106,9 @@ class TestSessionStartBanner(unittest.TestCase):
             (cfg / "keyword-chooser.toml").write_text('use = "jev"\n', encoding="utf-8")
 
             banner = session_start.ready_banner(plugin, {"source": "startup"}, home=home, env={})
-            self.assertEqual(banner, "AnchorWiki 0.9.1 · 연결됨 · 위키 1개 (기본 @shop) · Jev 켜짐")
+            self.assertEqual(banner, "Gungye Wiki 0.9.1 · 연결됨 · 위키 1개 (기본 @shop) · Jev 켜짐")
             self.assertEqual(session_start.ready_banner(plugin, {"source": "compact"}, home=home, env={}), "")
-            self.assertEqual(session_start.ready_banner(plugin, {}, home=home, env={"ANCHORWIKI_QUIET": "1"}), "")
+            self.assertEqual(session_start.ready_banner(plugin, {}, home=home, env={"GUNGYE_WIKI_QUIET": "1"}), "")
 
             claude_json = json.loads(session_start.render("claude", [], banner))
             self.assertEqual(claude_json, {"systemMessage": banner})
@@ -131,22 +131,22 @@ class TestActivityHook(unittest.TestCase):
             self.assertEqual(module.main(argv), 0)
         return out.getvalue().decode("utf-8")
 
-    def test_claude_and_codex_emit_system_message_and_ignore_non_anchorwiki(self) -> None:
+    def test_claude_and_codex_emit_system_message_and_ignore_non_gungye_wiki(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            env = {"KAG_CACHE_DIR": tmp}
+            env = {"GUNGYE_WIKI_CACHE_DIR": tmp}
             for agent in ("claude", "codex"):
                 with self.subTest(agent=agent):
                     call_id = f"call-{agent}"
                     start_payload = {
                         "tool_name": "Bash",
                         "tool_use_id": call_id,
-                        "tool_input": {"command": "anc answer --kb @shop '환불 정책'"},
+                        "tool_input": {"command": "gye answer --kb @shop '환불 정책'"},
                     }
                     with mock.patch.dict(os.environ, env):
                         activity.note_start(agent, start_payload)
                     raw = self._run_hook(activity, ["--agent", agent], start_payload, env)
                     parsed = json.loads(raw)
-                    self.assertIn("AnchorWiki · 질문 조회 (answer @shop) · 완료 · ", parsed["systemMessage"])
+                    self.assertIn("Gungye Wiki · 질문 조회 (answer @shop) · 완료 · ", parsed["systemMessage"])
                     self.assertNotIn("환불 정책", parsed["systemMessage"])
 
                     noop = self._run_hook(
@@ -156,8 +156,8 @@ class TestActivityHook(unittest.TestCase):
                         env,
                     )
                     self.assertEqual(noop, "")
-                    # Unknown anc arg or unrelated repo scripts/build.py must be ignored.
-                    for cmd in ("anc secrettoken", "python3 scripts/build.py"):
+                    # Unknown gye arg or unrelated repo scripts/build.py must be ignored.
+                    for cmd in ("gye secrettoken", "python3 scripts/build.py"):
                         self.assertEqual(
                             self._run_hook(
                                 activity,
@@ -170,7 +170,7 @@ class TestActivityHook(unittest.TestCase):
 
     def test_agy_queues_in_post_tool_use_and_flushes_inline_in_pre_invocation(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            env = {"KAG_CACHE_DIR": tmp}
+            env = {"GUNGYE_WIKI_CACHE_DIR": tmp}
             cid = "conv-123"
             start_payload = {
                 "conversationId": cid,
@@ -178,7 +178,7 @@ class TestActivityHook(unittest.TestCase):
                 "toolCall": {
                     "id": "tc-1",
                     "name": "run_command",
-                    "args": {"CommandLine": "anc check --kb /tmp/my-wiki/kb"},
+                    "args": {"CommandLine": "gye check --kb /tmp/my-wiki/kb"},
                 },
             }
             with mock.patch.dict(os.environ, env):
@@ -194,7 +194,7 @@ class TestActivityHook(unittest.TestCase):
             )
             step = json.loads(pre_out)["injectSteps"][0]["systemMessage"]
             self.assertEqual(step["systemMessage"], "")
-            self.assertIn("AnchorWiki · 무결성 검사 (check my-wiki) · 완료 · ", step["metadata"]["user_markdown"])
+            self.assertIn("Gungye Wiki · 무결성 검사 (check my-wiki) · 완료 · ", step["metadata"]["user_markdown"])
 
             second = self._run_hook(
                 skill_hint,
@@ -206,7 +206,7 @@ class TestActivityHook(unittest.TestCase):
 
     def test_completion_does_not_bleed_across_different_kbs(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            env = {"KAG_CACHE_DIR": tmp}
+            env = {"GUNGYE_WIKI_CACHE_DIR": tmp}
             act_dir = Path(tmp) / "activity"
             act_dir.mkdir(parents=True)
             (act_dir / "current.json").write_text(
@@ -223,7 +223,7 @@ class TestActivityHook(unittest.TestCase):
             payload = {
                 "tool_name": "Bash",
                 "tool_use_id": "c-shop",
-                "tool_input": {"command": "anc check --kb @shop"},
+                "tool_input": {"command": "gye check --kb @shop"},
             }
             with mock.patch.dict(os.environ, env):
                 activity.note_start("claude", payload)
@@ -233,11 +233,11 @@ class TestActivityHook(unittest.TestCase):
 
     def test_subagent_role_detected_and_zero_regex(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            env = {"KAG_CACHE_DIR": tmp}
+            env = {"GUNGYE_WIKI_CACHE_DIR": tmp}
             payload = {
                 "tool_name": "Agent",
                 "tool_use_id": "sub-1",
-                "tool_input": {"subagent_type": "anchorwiki:kb-reviewer", "prompt": "secret prompt"},
+                "tool_input": {"subagent_type": "gungye-wiki:kb-reviewer", "prompt": "secret prompt"},
             }
             with mock.patch.dict(os.environ, env):
                 activity.note_start("claude", payload)
@@ -245,13 +245,13 @@ class TestActivityHook(unittest.TestCase):
             self.assertIn("독립 검증 에이전트 (kb-reviewer)", parsed["systemMessage"])
             self.assertNotIn("secret prompt", parsed["systemMessage"])
         self.assertNotIn("import re", (ROOT / "agent-src" / "hooks" / "activity.py").read_text(encoding="utf-8"))
-        self.assertNotIn("import re", (ROOT / "kagkit" / "domain" / "activity.py").read_text(encoding="utf-8"))
-        self.assertNotIn("import re", (ROOT / "kagkit" / "adapters" / "activity_log.py").read_text(encoding="utf-8"))
+        self.assertNotIn("import re", (ROOT / "gungye_wiki" / "domain" / "activity.py").read_text(encoding="utf-8"))
+        self.assertNotIn("import re", (ROOT / "gungye_wiki" / "adapters" / "activity_log.py").read_text(encoding="utf-8"))
 
     def test_cache_root_is_private_under_0002_umask(self) -> None:
         if not hasattr(os, "umask") or os.name == "nt":
             self.skipTest("POSIX umask only")
-        from kagkit.adapters.cache.view_cache import FolderViewCache
+        from gungye_wiki.adapters.cache.view_cache import FolderViewCache
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -266,34 +266,29 @@ class TestActivityHook(unittest.TestCase):
                 self.assertIsNotNone(FolderViewCache(c1 / "views", kb_dir, kb_dir).rows_folder())
 
                 c2 = root / "cache-hook"
-                with mock.patch.dict(os.environ, {"KAG_CACHE_DIR": str(c2)}):
+                with mock.patch.dict(os.environ, {"GUNGYE_WIKI_CACHE_DIR": str(c2)}):
                     activity._write_json(c2 / "activity" / "calls" / "c1.json", {"ok": True})
                 self.assertEqual(c2.stat().st_mode & 0o077, 0)
                 self.assertIsNotNone(FolderViewCache(c2 / "views", kb_dir, kb_dir).rows_folder())
             finally:
                 os.umask(old)
 
-    def test_maintainer_reminder_fires_only_inside_clone_without_plugin(self) -> None:
+    def test_ordinary_maintainer_commands_emit_no_activity(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             clone = Path(tmp) / "repo"
             (clone / "agent-src" / "contributor").mkdir(parents=True)
             (clone / "agent-src" / "hooks").mkdir(parents=True)
             (clone / "agent-src" / "hooks" / "activity.py").write_text("", encoding="utf-8")
-            env = {"KAG_CACHE_DIR": str(Path(tmp) / "cache")}
-            payload: dict[str, object] = {"cwd": str(clone), "tool_name": "Bash", "tool_use_id": "git-1", "tool_input": {"command": "git commit -s -m test"}}
-            self.assertEqual(self._run_hook(activity, ["--agent", "claude"], payload, env), "")
-            path = clone / ".claude/skills/who-does-what/SKILL.md"
-            path.parent.mkdir(parents=True)
-            path.touch()
-            raw = self._run_hook(activity, ["--agent", "claude"], payload, env)
-            parsed = json.loads(raw)
-            self.assertIn("Project #7", parsed["systemMessage"])
-            self.assertIn("Project #7", parsed["hookSpecificOutput"]["additionalContext"])
-            # Plugin mode must stay silent.
-            self.assertEqual(self._run_hook(activity, ["--agent", "claude", "--plugin"], payload, env), "")
-            # Outside a clone, git commit must stay silent.
-            plain = {"cwd": tmp, "tool_name": "Bash", "tool_use_id": "git-2", "tool_input": {"command": "git commit -m x"}}
-            self.assertEqual(self._run_hook(activity, ["--agent", "claude"], plain, env), "")
+            env = {"GUNGYE_WIKI_CACHE_DIR": str(Path(tmp) / "cache")}
+            for name in ("who-does-what", "release", "publish"):
+                path = clone / ".claude/skills" / name / "SKILL.md"
+                path.parent.mkdir(parents=True)
+                path.touch()
+            for command in ("git commit -s -m test", "git merge topic", "gh pr list", "gh issue list", "uv run tests/check_release.py"):
+                with self.subTest(command=command):
+                    payload = {"cwd": str(clone), "tool_name": "Bash", "tool_use_id": "task-1", "tool_input": {"command": command}}
+                    self.assertEqual(self._run_hook(activity, ["--agent", "claude"], payload, env), "")
+                    self.assertEqual(self._run_hook(activity, ["--agent", "claude", "--plugin"], payload, env), "")
 
 
 if __name__ == "__main__":

@@ -63,7 +63,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -Command "Remove-Item 'Z:\team\wik
 pwsh -c "del Z:\team\wiki\kb.db"
 cmd /c del Z:\team\wiki\kb.db
 cmd.exe /c "echo x > Z:\team\wiki\kb.db"
-Remove-Item $env:KAG_CONFIG_DIR\knowledge-bases.toml""".splitlines()
+Remove-Item $env:GUNGYE_WIKI_CONFIG_DIR\knowledge-bases.toml""".splitlines()
 
 ORDINARY = r"""Get-ChildItem -Recurse -Filter *.cs | Select-String "TODO"
 Get-ChildItem | Where-Object { $_.Length -gt 1MB } | Sort-Object Length -Descending | Select-Object -First 5

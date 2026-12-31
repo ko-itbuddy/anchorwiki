@@ -19,15 +19,15 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402,F401 - settings of its own
-from kagkit.adapters.vcs.git_facts import forget  # noqa: E402
-from kagkit.application import texts_uc, view_uc  # noqa: E402
-from kagkit.application.build_uc import build_kb  # noqa: E402
-from kagkit.application.cut_files import StoredPieces  # noqa: E402
-from kagkit.application.ingest_uc import cut_mark  # noqa: E402
-from kagkit.application.view_uc import open_view  # noqa: E402
-from kagkit.domain.chunking import chunk_markdown_sections  # noqa: E402
-from kagkit.domain.model import TABLE_ORDER, Rows  # noqa: E402
-from kagkit.domain.personal_data import Settings  # noqa: E402
+from gungye_wiki.adapters.vcs.git_facts import forget  # noqa: E402
+from gungye_wiki.application import texts_uc, view_uc  # noqa: E402
+from gungye_wiki.application.build_uc import build_kb  # noqa: E402
+from gungye_wiki.application.cut_files import StoredPieces  # noqa: E402
+from gungye_wiki.application.ingest_uc import cut_mark  # noqa: E402
+from gungye_wiki.application.view_uc import open_view  # noqa: E402
+from gungye_wiki.domain.chunking import chunk_markdown_sections  # noqa: E402
+from gungye_wiki.domain.model import TABLE_ORDER, Rows  # noqa: E402
+from gungye_wiki.domain.personal_data import Settings  # noqa: E402
 from scripts import _wiring, answer, fetch, query  # noqa: E402
 from tests.living_codec import example_rows, WikiCodec  # noqa: E402
 from tests.test_fresh_read import git  # noqa: E402
@@ -62,7 +62,7 @@ class TwoComputersCase(unittest.TestCase):
     def on(self, computer: str) -> Iterator[str]:
         """The wiki of this computer, for the commands in the block."""
         forget()
-        with mock.patch.dict(os.environ, {"KAG_CACHE_DIR": str(self.home / f"cache-{computer}")}):
+        with mock.patch.dict(os.environ, {"GUNGYE_WIKI_CACHE_DIR": str(self.home / f"cache-{computer}")}):
             yield str(self.home / computer / "library" / "kb")
             _wiring.close_snapshots()
 

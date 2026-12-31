@@ -5,8 +5,8 @@ from __future__ import annotations
 import unittest
 
 import tests  # noqa: F401 - settings of its own
-from kagkit.adapters.lsp.value_tree import Unreadable, tree_of
-from kagkit.adapters.lsp.value_words import Fault, Reader
+from gungye_wiki.adapters.lsp.value_tree import Unreadable, tree_of
+from gungye_wiki.adapters.lsp.value_words import Fault, Reader
 from tests.test_route_map import NEEDS_PARSERS
 
 

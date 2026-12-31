@@ -66,7 +66,7 @@ RELATIVE = "../../../packages/db/src"
 @needs_parsers
 class Base(unittest.TestCase):
     def read(self, files: dict[str, str]) -> set[str]:
-        from kagkit.adapters.table_access.typescript import TypeScriptTableReader
+        from gungye_wiki.adapters.table_access.typescript import TypeScriptTableReader
 
         self.found = found = TypeScriptTableReader().read(files)
         self.assertEqual(found.unread, {})
@@ -339,7 +339,7 @@ class TestKeptAsBefore(Base):
                 self.assertEqual(self.read(repository(made(way, soft))), {"writes Item"})
 
     def test_the_config_files_are_not_counted_as_read_or_as_places(self) -> None:
-        from kagkit.adapters.table_access.typescript import TypeScriptTableReader
+        from gungye_wiki.adapters.table_access.typescript import TypeScriptTableReader
 
         reader = TypeScriptTableReader()
         for name in ("package.json", "a/package.json", "tsconfig.json", "a/jsconfig.json", "tsconfig.app.json"):
@@ -385,7 +385,7 @@ class TestInKb(unittest.TestCase):
         return WikiCodec().read(str(self.kb / "dumps")).table(table)
 
     def bind(self) -> None:
-        from kagkit.domain.writer_rules import attrs_of
+        from gungye_wiki.domain.writer_rules import attrs_of
 
         gap = next(n["id"] for n in self.rows("node") if n["type"] == "gap" and attrs_of(n).get("base") == "db:default")
         row = {"id": "bind.api/db%3Adefault", "type": "binding", "label": "db:default", "summary": "", "origin": "agent",
@@ -397,12 +397,12 @@ class TestInKb(unittest.TestCase):
         return [e["dst"] for e in self.rows("edge") if e["rel"] == "deletes"]
 
     def open_gaps(self) -> dict[str, str]:
-        from kagkit.domain.writer_rules import attrs_of
+        from gungye_wiki.domain.writer_rules import attrs_of
 
         return {n["id"]: attrs_of(n).get("raw", "") for n in self.rows("node") if n["type"] == "gap" and attrs_of(n)["state"] == "open"}
 
     def test_a_change_of_package_json_alone_is_read_again_and_a_gap_keeps_its_id(self) -> None:
-        from kagkit.domain.node_id import gap_id
+        from gungye_wiki.domain.node_id import gap_id
 
         self.draw()
         self.bind()

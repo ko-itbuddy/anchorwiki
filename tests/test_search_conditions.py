@@ -19,16 +19,16 @@ for entry in (str(ROOT), str(ROOT / "tests")):
 import tests  # noqa: E402, F401 - settings of its own
 from scripts import add_source, answer, build, fetch, ingest, init, query, record  # noqa: E402
 from asking import decisions_in  # noqa: E402
-from kagkit.adapters.clock import SystemClock  # noqa: E402
+from gungye_wiki.adapters.clock import SystemClock  # noqa: E402
 from tests.living_codec import WikiCodec  # noqa: E402
-from kagkit.adapters.fs import LocalFS  # noqa: E402
-from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
-from kagkit.adapters.store.sqlite_store import SqliteStore  # noqa: E402
-from kagkit.application.fetch_uc import STAMP_REL  # noqa: E402
-from kagkit.application.query_uc import QueryOutcome, execute_query  # noqa: E402
-from kagkit.domain.filters import Where, read_where  # noqa: E402
-from kagkit.domain.logical_form import PlanStep, QueryPlan  # noqa: E402
-from kagkit.domain.model import Rows  # noqa: E402
+from gungye_wiki.adapters.fs import LocalFS  # noqa: E402
+from gungye_wiki.adapters.pack_toml import TomlPackLoader  # noqa: E402
+from gungye_wiki.adapters.store.sqlite_store import SqliteStore  # noqa: E402
+from gungye_wiki.application.fetch_uc import STAMP_REL  # noqa: E402
+from gungye_wiki.application.query_uc import QueryOutcome, execute_query  # noqa: E402
+from gungye_wiki.domain.filters import Where, read_where  # noqa: E402
+from gungye_wiki.domain.logical_form import PlanStep, QueryPlan  # noqa: E402
+from gungye_wiki.domain.model import Rows  # noqa: E402
 from test_peers import run  # noqa: E402
 
 PACK = TomlPackLoader().load(str(ROOT / "packs" / "code-repo"))
@@ -86,7 +86,7 @@ class CommandTest(unittest.TestCase):
     def setUpClass(cls) -> None:
         super().setUpClass()
         top = Path(cls.enterClassContext(tempfile.TemporaryDirectory())).resolve()
-        cls.enterClassContext(mock.patch.dict(os.environ, KAG_CONFIG_DIR=str(top / "c"), KAG_CACHE_DIR=str(top / "k")))
+        cls.enterClassContext(mock.patch.dict(os.environ, GUNGYE_WIKI_CONFIG_DIR=str(top / "c"), GUNGYE_WIKI_CACHE_DIR=str(top / "k")))
         docs, other = top / "docs", top / "other"
         docs.mkdir()
         other.mkdir()
@@ -107,7 +107,7 @@ class CommandTest(unittest.TestCase):
 
     def query(self, *args: str) -> str:
         # A calculated group needs a grouper and code; here one group holds the rule.
-        with mock.patch("kagkit.application.view_uc.rows_in", return_value=("g", frozenset({RULE}))):
+        with mock.patch("gungye_wiki.application.view_uc.rows_in", return_value=("g", frozenset({RULE}))):
             code, out = run(query, *args, "--kb", self.kb)[:2]
         self.assertEqual(code, 0, out)
         return out

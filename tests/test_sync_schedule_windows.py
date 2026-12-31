@@ -14,13 +14,13 @@ from scripts import sync, update
 class TestWindowsSchedule(unittest.TestCase):
     def test_create_and_delete_use_the_same_task_and_windows_paths(self) -> None:
         with patch.object(sync.shell_words, "on_windows", True), patch.object(sync, "on_path", return_value=r"C:\Program Files\uv.exe"):
-            recipes = sync._schedules(15, r"C:\Source Trees\anchorwiki", r"D:\Team Wiki\kb")
+            recipes = sync._schedules(15, r"C:\Source Trees\gungye-wiki", r"D:\Team Wiki\kb")
         create = recipes["windows_schtasks_create"]
         delete = recipes["windows_schtasks_delete"]
-        self.assertRegex(create, r"^schtasks --% /Create /SC MINUTE /MO 15 /TN anchorwiki\.sync\.[0-9a-f]{8} /TR ")
+        self.assertRegex(create, r"^schtasks --% /Create /SC MINUTE /MO 15 /TN gungye-wiki\.sync\.[0-9a-f]{8} /TR ")
         label = create.split(" /TN ")[1].split()[0]
         self.assertEqual(delete, f"schtasks /Delete /TN {label} /F")
-        self.assertIn(r'\"C:\Program Files\uv.exe\" run --directory \"C:\Source Trees\anchorwiki\"', create)
+        self.assertIn(r'\"C:\Program Files\uv.exe\" run --directory \"C:\Source Trees\gungye-wiki\"', create)
         self.assertIn(r'--kb \"D:\Team Wiki\kb\" --mode always', create)
         self.assertTrue(create.endswith(" /F"))
         self.assertFalse(any(key.startswith(("cron", "linux_", "macos_")) for key in recipes))
@@ -33,10 +33,10 @@ class TestWindowsSchedule(unittest.TestCase):
 
     def test_launchd_uses_posix_paths(self) -> None:
         with patch.object(sync.shell_words, "on_windows", False), patch.object(sync, "on_path", return_value="/usr/local/bin/uv"):
-            recipes = sync._schedules(5, "/opt/anchorwiki", "/var/wiki/team")
+            recipes = sync._schedules(5, "/opt/gungye-wiki", "/var/wiki/team")
         plist = recipes["macos_launchd_text"]
         launchd = plistlib.loads(plist.encode())
-        self.assertEqual(launchd["WorkingDirectory"], "/opt/anchorwiki")
+        self.assertEqual(launchd["WorkingDirectory"], "/opt/gungye-wiki")
         self.assertEqual(launchd["ProgramArguments"][5], "/var/wiki/team")
         self.assertNotIn("\\", plist)
         self.assertFalse(any(key.startswith("windows_") for key in recipes))

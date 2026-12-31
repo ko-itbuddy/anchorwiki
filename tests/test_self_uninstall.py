@@ -1,4 +1,4 @@
-"""Tests for expanded `anc self uninstall`: dry-run, shared settings protection, cache/LSP/config cleanup, KB preservation."""
+"""Tests for expanded `gye self uninstall`: dry-run, shared settings protection, cache/LSP/config cleanup, KB preservation."""
 
 from __future__ import annotations
 
@@ -18,10 +18,10 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402, F401 - isolated test settings
-from kagkit.adapters import installation, uninstall  # noqa: E402
-from kagkit.adapters.lsp.installer import RECEIPT  # noqa: E402
-from kagkit.adapters.program import SHIM_MARK  # noqa: E402
-from kagkit.adapters.vcs.push_hook import BESIDE, hook_text  # noqa: E402
+from gungye_wiki.adapters import installation, uninstall  # noqa: E402
+from gungye_wiki.adapters.lsp.installer import RECEIPT  # noqa: E402
+from gungye_wiki.adapters.program import SHIM_MARK  # noqa: E402
+from gungye_wiki.adapters.vcs.push_hook import BESIDE, hook_text  # noqa: E402
 from scripts import self as self_cli  # noqa: E402
 
 
@@ -50,13 +50,13 @@ class TestCleanSharedSettings(unittest.TestCase):
                         self.assertEqual([outcome.status for outcome in outcomes], ["skipped"])
                         self.assertIn("symbolic link", outcomes[0].detail)
 
-    def test_json_settings_removes_only_anchorwiki_entries(self) -> None:
+    def test_json_settings_removes_only_gungye_wiki_entries(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             settings = Path(tmp) / "settings.json"
             original: dict[str, Any] = {
                 "env": {"MY_TOOL": "1"},
                 "enabledPlugins": {
-                    "anchorwiki@anchorwiki-marketplace": True,
+                    "gungye-wiki@gungye-wiki-marketplace": True,
                     "other-plugin@other-marketplace": True,
                 },
                 "hooks": {
@@ -64,14 +64,14 @@ class TestCleanSharedSettings(unittest.TestCase):
                         {
                             "matcher": "Bash|Read",
                             "hooks": [
-                                {"type": "command", "command": "python3 /opt/anchorwiki/agent-src/hooks/plugin_guard.py", "timeout": 10},
+                                {"type": "command", "command": "python3 /opt/gungye-wiki/agent-src/hooks/plugin_guard.py", "timeout": 10},
                                 {"type": "command", "command": "/usr/local/bin/other-guard", "timeout": 5},
                             ],
                         },
                         {
                             "matcher": "Write",
                             "hooks": [
-                                {"name": "anchorwiki-guard", "type": "command", "command": "python3 /x/guard.py"},
+                                {"name": "gungye-wiki-guard", "type": "command", "command": "python3 /x/guard.py"},
                             ],
                         },
                     ],
@@ -102,12 +102,12 @@ class TestCleanSharedSettings(unittest.TestCase):
             # Running a second time finds nothing left to remove.
             self.assertIsNone(uninstall.clean_json_settings(settings, dry_run=False))
 
-    def test_codex_config_removes_only_anchorwiki_section(self) -> None:
+    def test_codex_config_removes_only_gungye_wiki_section(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             cfg = Path(tmp) / "config.toml"
             cfg.write_text(
                 'model = "gpt-5"\n\n'
-                '[plugins."anchorwiki@anchorwiki-marketplace"]\n'
+                '[plugins."gungye-wiki@gungye-wiki-marketplace"]\n'
                 "enabled = true\n\n"
                 '[plugins."other@other"]\n'
                 "enabled = true\n",
@@ -117,14 +117,14 @@ class TestCleanSharedSettings(unittest.TestCase):
             self.assertIsNotNone(preview)
             assert preview is not None
             self.assertEqual(preview.status, "dry-run")
-            self.assertIn("anchorwiki@anchorwiki-marketplace", cfg.read_text(encoding="utf-8"))
+            self.assertIn("gungye-wiki@gungye-wiki-marketplace", cfg.read_text(encoding="utf-8"))
 
             removed = uninstall.clean_codex_config(cfg, dry_run=False)
             self.assertIsNotNone(removed)
             assert removed is not None
             self.assertEqual(removed.status, "removed")
             after = cfg.read_text(encoding="utf-8")
-            self.assertNotIn("anchorwiki", after)
+            self.assertNotIn("gungye-wiki", after)
             self.assertIn('model = "gpt-5"', after)
             self.assertIn('[plugins."other@other"]', after)
 
@@ -134,7 +134,7 @@ class TestCleanSharedSettings(unittest.TestCase):
             cfg = root / "config.toml"
             cfg.write_text(
                 'model = "gpt-5"\n\n'
-                '[plugins."anchorwiki@anchorwiki-marketplace"] # installed\n'
+                '[plugins."gungye-wiki@gungye-wiki-marketplace"] # installed\n'
                 "enabled = true\n\n"
                 "[mcp_servers.personal] # keep me\n"
                 'command = "npx"\n\n'
@@ -145,7 +145,7 @@ class TestCleanSharedSettings(unittest.TestCase):
             removed = uninstall.clean_codex_config(cfg, dry_run=False)
             self.assertIsNotNone(removed)
             after = cfg.read_text(encoding="utf-8")
-            self.assertNotIn("anchorwiki@anchorwiki-marketplace", after)
+            self.assertNotIn("gungye-wiki@gungye-wiki-marketplace", after)
             self.assertIn("[mcp_servers.personal] # keep me", after)
             self.assertIn('command = "npx"', after)
             self.assertIn("[[items]] # keep array too", after)
@@ -158,8 +158,8 @@ class TestCleanSharedSettings(unittest.TestCase):
                             {
                                 "matcher": "Bash",
                                 "hooks": [
-                                    {"type": "command", "command": "/Users/me/anchorwiki-tools/my-linter.sh"},
-                                    {"type": "command", "command": "python3 /opt/anchorwiki/agent-src/hooks/guard.py"},
+                                    {"type": "command", "command": "/Users/me/gungye-wiki-tools/my-linter.sh"},
+                                    {"type": "command", "command": "python3 /opt/gungye-wiki/agent-src/hooks/guard.py"},
                                 ],
                             }
                         ]
@@ -170,7 +170,7 @@ class TestCleanSharedSettings(unittest.TestCase):
             res = uninstall.clean_json_settings(settings, dry_run=False)
             self.assertIsNotNone(res)
             remaining = json.loads(settings.read_text(encoding="utf-8"))["hooks"]["PreToolUse"][0]["hooks"]
-            self.assertEqual(remaining, [{"type": "command", "command": "/Users/me/anchorwiki-tools/my-linter.sh"}])
+            self.assertEqual(remaining, [{"type": "command", "command": "/Users/me/gungye-wiki-tools/my-linter.sh"}])
 
             kb_dir = root / "my-kb"
             kb_dir.mkdir()
@@ -188,11 +188,11 @@ class TestCleanSharedSettings(unittest.TestCase):
             cfg = codex / "config.toml"
             cfg.write_text(
                 'model = "gpt-5"\n\n'
-                '[plugins."anchorwiki@anchorwiki-marketplace"]\n'
+                '[plugins."gungye-wiki@gungye-wiki-marketplace"]\n'
                 "enabled = true\n\n"
-                "[marketplaces.anchorwiki-marketplace]\n"
+                "[marketplaces.gungye-wiki-marketplace]\n"
                 'source = "/tmp/plugin-bundle"\n\n'
-                '[hooks.state."anchorwiki@anchorwiki-marketplace:SessionStart"]\n'
+                '[hooks.state."gungye-wiki@gungye-wiki-marketplace:SessionStart"]\n'
                 "enabled = true\n\n"
                 '[marketplaces.other]\n'
                 'source = "/tmp/other"\n',
@@ -205,7 +205,7 @@ class TestCleanSharedSettings(unittest.TestCase):
                         "UserPromptSubmit": [
                             {
                                 "hooks": [
-                                    {"type": "command", "command": "python3 /opt/anchorwiki/agent-src/hooks/plugin_hint.py"},
+                                    {"type": "command", "command": "python3 /opt/gungye-wiki/agent-src/hooks/plugin_hint.py"},
                                     {"type": "command", "command": "/usr/bin/keep-me"},
                                 ]
                             }
@@ -215,7 +215,7 @@ class TestCleanSharedSettings(unittest.TestCase):
                 encoding="utf-8",
             )
             cache = root / "cache"
-            bundle = cache / "plugin-bundle" / "anchorwiki-plugin"
+            bundle = cache / "plugin-bundle" / "gungye-wiki-plugin"
             bundle.mkdir(parents=True)
             (bundle / "plugin.json").write_text("{}", encoding="utf-8")
             keep_cache = cache / "parsers-keep"
@@ -232,7 +232,7 @@ class TestCleanSharedSettings(unittest.TestCase):
                 outcomes = uninstall.collect_extras(dry_run=False, plugins=True, cache=False, lsp=False, config=False, home_dir=home)
             self.assertTrue(outcomes)
             after_toml = cfg.read_text(encoding="utf-8")
-            self.assertNotIn("anchorwiki", after_toml)
+            self.assertNotIn("gungye-wiki", after_toml)
             self.assertIn("[marketplaces.other]", after_toml)
             after_hooks = json.loads(hooks_json.read_text(encoding="utf-8"))
             self.assertEqual(after_hooks["hooks"]["UserPromptSubmit"][0]["hooks"], [{"type": "command", "command": "/usr/bin/keep-me"}])
@@ -243,14 +243,14 @@ class TestCleanSharedSettings(unittest.TestCase):
 class TestSelfUninstallFlow(unittest.TestCase):
     def _build_layout(self, base: Path) -> dict[str, Path]:
         home = base / "home"
-        share = home / ".local" / "share" / "anchorwiki"
+        share = home / ".local" / "share" / "gungye-wiki"
         program = share / "program"
         ver = program / "versions" / "1.0.0"
         ver.mkdir(parents=True)
         (ver / installation.SHIPPED).write_text("", encoding="utf-8")
-        shim = home / ".local" / "bin" / "anc"
+        shim = home / ".local" / "bin" / "gye"
         shim.parent.mkdir(parents=True)
-        shim.write_text(f'#!/bin/sh\n# {SHIM_MARK}\nexec uv run --project "{ver}" "{ver / "scripts" / "anc.py"}" "$@"\n', encoding="utf-8")
+        shim.write_text(f'#!/bin/sh\n# {SHIM_MARK}\nexec uv run --project "{ver}" "{ver / "scripts" / "gye.py"}" "$@"\n', encoding="utf-8")
 
         cache = base / "cache"
         (cache / "parsers-abc").mkdir(parents=True)
@@ -295,7 +295,7 @@ class TestSelfUninstallFlow(unittest.TestCase):
 
         claude_settings = home / ".claude" / "settings.json"
         claude_settings.parent.mkdir(parents=True)
-        claude_settings.write_text(json.dumps({"enabledPlugins": {"anchorwiki@anchorwiki-marketplace": True, "keep@x": True}}), encoding="utf-8")
+        claude_settings.write_text(json.dumps({"enabledPlugins": {"gungye-wiki@gungye-wiki-marketplace": True, "keep@x": True}}), encoding="utf-8")
         return {
             "home": home, "share": share, "program": program, "shim": shim,
             "cache": cache, "lsp": lsp_dir, "unknown_share": unknown_share,
@@ -308,7 +308,7 @@ class TestSelfUninstallFlow(unittest.TestCase):
             paths = self._build_layout(Path(tmp).resolve())
             kb_hash = hashlib.sha256((paths["kb"] / "kb.toml").read_bytes()).hexdigest()
             called: list[list[str]] = []
-            plugins = [("Antigravity", paths["home"] / ".gemini" / "config" / "plugins" / "anchorwiki", "0.9.0")]
+            plugins = [("Antigravity", paths["home"] / ".gemini" / "config" / "plugins" / "gungye-wiki", "0.9.0")]
 
             def fake_run(argv: list[str]) -> tuple[int, str, str]:
                 called.append(argv)
@@ -324,9 +324,9 @@ class TestSelfUninstallFlow(unittest.TestCase):
                     mock.patch.object(uninstall, "share_dir", return_value=paths["share"]),
                     mock.patch.object(uninstall, "installed_plugins", return_value=plugins),
                     mock.patch.object(self_cli, "collect_extras", wraps=lambda **options: uninstall.collect_extras(
-                        **options, resolve=lambda name: f"/bin/{name}"
+                        **options, home_dir=paths["home"], resolve=lambda name: f"/bin/{name}"
                     )),
-                    mock.patch("kagkit.adapters.plugin_sync._default_runner", side_effect=fake_run),
+                    mock.patch("gungye_wiki.adapters.plugin_sync._default_runner", side_effect=fake_run),
                     mock.patch.object(self_cli, "somebody_there", return_value=False),
                     mock.patch.object(self_cli, "somebody_sees", return_value=False),
                     redirect_stdout(out),
@@ -356,7 +356,7 @@ class TestSelfUninstallFlow(unittest.TestCase):
             self.assertTrue(paths["cfg"].exists())
             self.assertEqual(called, [])
 
-            # 3. --all --yes removes AnchorWiki parts, leaves unknown share dir and KB untouched.
+            # 3. --all --yes removes Gungye Wiki parts, leaves unknown share dir and KB untouched.
             code, out, _ = run_uninstall(cache=True, lsp=True, config=True, yes=True)
             self.assertEqual(code, 0, out)
             self.assertFalse(paths["program"].exists())
@@ -400,7 +400,7 @@ class TestSelfUninstallFlow(unittest.TestCase):
                 lock_mock.return_value.__enter__.return_value = False
                 code = self_cli.main(["uninstall", "--no-plugins"])
             self.assertEqual(code, 1)
-            self.assertIn("another `anc` command is running", err.getvalue())
+            self.assertIn("another `gye` command is running", err.getvalue())
             self.assertTrue(paths["program"].exists())
             self.assertTrue(paths["shim"].exists())
 

@@ -13,11 +13,11 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402,F401 - settings of its own
-from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
-from kagkit.adapters.fs import LocalFS  # noqa: E402
-from kagkit.domain import copied_text  # noqa: E402
-from kagkit.domain.model import DEFAULT_FORMAT, TABLE_ORDER, KBConfig, local_columns  # noqa: E402
-from kagkit.domain.shell_words import quoted  # noqa: E402
+from gungye_wiki.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
+from gungye_wiki.adapters.fs import LocalFS  # noqa: E402
+from gungye_wiki.domain import copied_text  # noqa: E402
+from gungye_wiki.domain.model import DEFAULT_FORMAT, TABLE_ORDER, KBConfig, local_columns  # noqa: E402
+from gungye_wiki.domain.shell_words import quoted  # noqa: E402
 from scripts import _wiring, check, init  # noqa: E402
 from tests.living_codec import WITH_TEXT, WikiCodec, example_rows, of_the_format_before, said_by_files  # noqa: E402
 from tests.test_living_database import invented  # noqa: E402

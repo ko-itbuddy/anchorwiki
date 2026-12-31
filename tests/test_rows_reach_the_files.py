@@ -19,10 +19,10 @@ for entry in (str(ROOT), str(ROOT / "tests")):
 
 import tests  # noqa: E402, F401 - settings of its own
 from tests.living_codec import WikiCodec, rows_here  # noqa: E402
-from kagkit.application.documents_uc import follow_documents  # noqa: E402
-from kagkit.application.ingest_uc import ingest_sources  # noqa: E402
-from kagkit.application.migrate_uc import apply_pending_migrations  # noqa: E402
-from kagkit.application.refresh_uc import refresh_evidence  # noqa: E402
+from gungye_wiki.application.documents_uc import follow_documents  # noqa: E402
+from gungye_wiki.application.ingest_uc import ingest_sources  # noqa: E402
+from gungye_wiki.application.migrate_uc import apply_pending_migrations  # noqa: E402
+from gungye_wiki.application.refresh_uc import refresh_evidence  # noqa: E402
 from scripts import add_source, fetch, init, pack, record  # noqa: E402
 from scripts._wiring import load_kb_context, make_evidence_adapters, make_vcs_by_kind  # noqa: E402
 from tests.test_documents import Wiki  # noqa: E402

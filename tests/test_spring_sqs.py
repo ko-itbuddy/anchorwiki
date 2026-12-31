@@ -10,8 +10,8 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from kagkit.adapters.route_map.spring_clients import SpringClientReader  # noqa: E402
-from kagkit.domain.route_map import Binding, MapConfig, SourceConfig  # noqa: E402
+from gungye_wiki.adapters.route_map.spring_clients import SpringClientReader  # noqa: E402
+from gungye_wiki.domain.route_map import Binding, MapConfig, SourceConfig  # noqa: E402
 from tests.test_lsp import HAS_PARSERS  # noqa: E402
 
 IMPORTS = """package shop;

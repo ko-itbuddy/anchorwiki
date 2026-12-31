@@ -22,15 +22,15 @@ if str(ROOT) not in sys.path:
 
 import tests  # noqa: E402, F401 - settings of its own
 from tests.asking import decisions_in  # noqa: E402
-from kagkit.adapters.clock import FixedClock  # noqa: E402
+from gungye_wiki.adapters.clock import FixedClock  # noqa: E402
 from tests.living_codec import WikiCodec  # noqa: E402
-from kagkit.adapters.fs import LocalFS  # noqa: E402
-from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
-from kagkit.adapters.store.sqlite_store import SqliteStore  # noqa: E402
-from kagkit.application.fetch_uc import STAMP_REL  # noqa: E402
-from kagkit.application.query_uc import execute_query  # noqa: E402
-from kagkit.domain.logical_form import PlanStep, QueryPlan  # noqa: E402
-from kagkit.domain.model import Rows  # noqa: E402
+from gungye_wiki.adapters.fs import LocalFS  # noqa: E402
+from gungye_wiki.adapters.pack_toml import TomlPackLoader  # noqa: E402
+from gungye_wiki.adapters.store.sqlite_store import SqliteStore  # noqa: E402
+from gungye_wiki.application.fetch_uc import STAMP_REL  # noqa: E402
+from gungye_wiki.application.query_uc import execute_query  # noqa: E402
+from gungye_wiki.domain.logical_form import PlanStep, QueryPlan  # noqa: E402
+from gungye_wiki.domain.model import Rows  # noqa: E402
 
 NOW = datetime(2026, 12, 1, tzinfo=timezone.utc)
 SEEDS = ("0", "1", "2", "3")

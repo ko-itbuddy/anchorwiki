@@ -17,80 +17,80 @@ SEEN_BY_MYPY = {"cached_property", "classmethod", "contextmanager", "dataclass",
 ON_MAIN = {"closes_snapshots", "plain_output", "telling_slow_files"}
 UNDER = {
     "_reads_in_one_go": """
-        kagkit/application/query_uc.py:execute_query
+        gungye_wiki/application/query_uc.py:execute_query
     """,
     "cache": """
-        kagkit/adapters/program.py:_hash_of
-        kagkit/adapters/libraries/registry.py:declared
-        kagkit/adapters/libraries/registry.py:known
-        kagkit/adapters/markdown_outline.py:_inline_parser
-        kagkit/adapters/markdown_outline.py:_parser
-        kagkit/adapters/peer_folder.py:_moved_ids.ids
-        kagkit/adapters/route_map/syntax.py:_parser
-        kagkit/adapters/store/living.py:_program
-        kagkit/adapters/store/subtypes.py:_cached_detail_models
-        kagkit/adapters/system/on_path.py:_darwin_libc
-        kagkit/adapters/table_access/sql.py:_cutter
-        kagkit/adapters/vcs/git_env.py:_pattern_harmless
-        kagkit/adapters/vcs/git_env.py:_selected_developer_tool
-        kagkit/application/check_uc.py:copied_originals.exempt
-        kagkit/application/open_ends_uc.py:left_open.asked_for
-        kagkit/application/unstored_docs_uc.py:unstored_docs.stored
-        kagkit/domain/alignment.py:_pattern_carrying
-        kagkit/domain/model.py:_values_in
-        kagkit/domain/path_pattern.py:_tokens
-        kagkit/domain/told.py:_pattern_grade
+        gungye_wiki/adapters/program.py:_hash_of
+        gungye_wiki/adapters/libraries/registry.py:declared
+        gungye_wiki/adapters/libraries/registry.py:known
+        gungye_wiki/adapters/markdown_outline.py:_inline_parser
+        gungye_wiki/adapters/markdown_outline.py:_parser
+        gungye_wiki/adapters/peer_folder.py:_moved_ids.ids
+        gungye_wiki/adapters/route_map/syntax.py:_parser
+        gungye_wiki/adapters/store/living.py:_program
+        gungye_wiki/adapters/store/subtypes.py:_cached_detail_models
+        gungye_wiki/adapters/system/on_path.py:_darwin_libc
+        gungye_wiki/adapters/table_access/sql.py:_cutter
+        gungye_wiki/adapters/vcs/git_env.py:_pattern_harmless
+        gungye_wiki/adapters/vcs/git_env.py:_selected_developer_tool
+        gungye_wiki/application/check_uc.py:copied_originals.exempt
+        gungye_wiki/application/open_ends_uc.py:left_open.asked_for
+        gungye_wiki/application/unstored_docs_uc.py:unstored_docs.stored
+        gungye_wiki/domain/alignment.py:_pattern_carrying
+        gungye_wiki/domain/model.py:_values_in
+        gungye_wiki/domain/path_pattern.py:_tokens
+        gungye_wiki/domain/told.py:_pattern_grade
         scripts/_log_lessons.py:_read_file.deleted
     """,
     "in_step": """
-        kagkit/adapters/vcs/git_env.py:_ask
-        kagkit/adapters/vcs/server_turns.py:_wait_for
-        kagkit/application/answer_uc.py:produce_answer
+        gungye_wiki/adapters/vcs/git_env.py:_ask
+        gungye_wiki/adapters/vcs/server_turns.py:_wait_for
+        gungye_wiki/application/answer_uc.py:produce_answer
         scripts/_wiring.py:close_snapshots
         scripts/_wiring.py:load_kb_context
         scripts/_wiring.py:resolve_kb
     """,
     "locks_dumps": """
-        kagkit/application/build_uc.py:build_kb
-        kagkit/application/db_write_uc.py:write_db
-        kagkit/application/documents_uc.py:_follow
-        kagkit/application/draws_uc.py:draw_screens
-        kagkit/application/extract_uc.py:extract_sources
-        kagkit/application/fields_uc.py:draw_fields
-        kagkit/application/keywords_uc.py:_keep_jev
-        kagkit/application/keywords_uc.py:take_in
-        kagkit/application/lesson_index_uc.py:index_lessons
-        kagkit/application/lesson_write_uc.py:learned_again
-        kagkit/application/lesson_write_uc.py:write_lessons
-        kagkit/application/link_scan_uc.py:answer_none
-        kagkit/application/links_uc.py:remove_link
-        kagkit/application/log_add_uc.py:add_lines
-        kagkit/application/log_index_uc.py:index_log
-        kagkit/application/log_take_out_uc.py:take_lines_out
-        kagkit/application/map_write_uc.py:write_map
-        kagkit/application/migrate_uc.py:apply_pending_migrations
-        kagkit/application/read_from_uc.py:fill_read_from
-        kagkit/application/words_uc.py:judge_words
+        gungye_wiki/application/build_uc.py:build_kb
+        gungye_wiki/application/db_write_uc.py:write_db
+        gungye_wiki/application/documents_uc.py:_follow
+        gungye_wiki/application/draws_uc.py:draw_screens
+        gungye_wiki/application/extract_uc.py:extract_sources
+        gungye_wiki/application/fields_uc.py:draw_fields
+        gungye_wiki/application/keywords_uc.py:_keep_jev
+        gungye_wiki/application/keywords_uc.py:take_in
+        gungye_wiki/application/lesson_index_uc.py:index_lessons
+        gungye_wiki/application/lesson_write_uc.py:learned_again
+        gungye_wiki/application/lesson_write_uc.py:write_lessons
+        gungye_wiki/application/link_scan_uc.py:answer_none
+        gungye_wiki/application/links_uc.py:remove_link
+        gungye_wiki/application/log_add_uc.py:add_lines
+        gungye_wiki/application/log_index_uc.py:index_log
+        gungye_wiki/application/log_take_out_uc.py:take_lines_out
+        gungye_wiki/application/map_write_uc.py:write_map
+        gungye_wiki/application/migrate_uc.py:apply_pending_migrations
+        gungye_wiki/application/read_from_uc.py:fill_read_from
+        gungye_wiki/application/words_uc.py:judge_words
     """,
     "lru_cache": """
-        kagkit/adapters/codec/sqldump.py:_parsed_line
-        kagkit/adapters/codec/sqldump6.py:_parse_insert_header
-        kagkit/adapters/store/opened.py:_compiled_select_in
-        kagkit/adapters/store/rows.py:_insert_sql
-        kagkit/adapters/store/rows.py:_upsert_sql
-        kagkit/adapters/store/stored.py:_passages_beside_sql
-        kagkit/adapters/store/subtypes.py:_cached_edge_models
-        kagkit/adapters/store/subtypes.py:_cached_node_models
-        kagkit/adapters/store/subtypes.py:_compiled_select_in_sql
-        kagkit/adapters/table_access/sql.py:tokens
-        kagkit/domain/layer_rules.py:_check_module_cached
-        kagkit/domain/names.py:_address
-        kagkit/domain/row_time.py:_is_time
+        gungye_wiki/adapters/codec/sqldump.py:_parsed_line
+        gungye_wiki/adapters/codec/sqldump6.py:_parse_insert_header
+        gungye_wiki/adapters/store/opened.py:_compiled_select_in
+        gungye_wiki/adapters/store/rows.py:_insert_sql
+        gungye_wiki/adapters/store/rows.py:_upsert_sql
+        gungye_wiki/adapters/store/stored.py:_passages_beside_sql
+        gungye_wiki/adapters/store/subtypes.py:_cached_edge_models
+        gungye_wiki/adapters/store/subtypes.py:_cached_node_models
+        gungye_wiki/adapters/store/subtypes.py:_compiled_select_in_sql
+        gungye_wiki/adapters/table_access/sql.py:tokens
+        gungye_wiki/domain/layer_rules.py:_check_module_cached
+        gungye_wiki/domain/names.py:_address
+        gungye_wiki/domain/row_time.py:_is_time
     """,
     "wraps": """
-        kagkit/application/locking.py:locks_dumps.run
-        kagkit/application/query_uc.py:_reads_in_one_go.run
-        kagkit/domain/steps.py:in_step.decorate.run
+        gungye_wiki/application/locking.py:locks_dumps.run
+        gungye_wiki/application/query_uc.py:_reads_in_one_go.run
+        gungye_wiki/domain/steps.py:in_step.decorate.run
         scripts/_wiring.py:closes_snapshots.decorate.run
         scripts/_wiring.py:closes_snapshots.decorate.start
     """,
@@ -123,7 +123,7 @@ class TestDecoratorsStay(unittest.TestCase):
 
     def test_each_one_is_on_the_function_that_it_was_written_for(self) -> None:
         found = {(name, f"{path.relative_to(ROOT).as_posix()}:{function}")
-                 for folder in ("kagkit", "scripts", "agent-src") for path in (ROOT / folder).rglob("*.py")
+                 for folder in ("gungye_wiki", "scripts", "agent-src") for path in (ROOT / folder).rglob("*.py")
                  for name, function in _decorated(path.read_text(encoding="utf-8"))}
         self.assertGreater(sum(name in ON_MAIN for name, _ in found), 40)
         written = {(name, place) for name, places in UNDER.items() for place in places.split()}

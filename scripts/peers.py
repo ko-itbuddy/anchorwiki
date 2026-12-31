@@ -26,9 +26,9 @@ from scripts._python import stop_if_too_old  # noqa: E402
 
 stop_if_too_old("peers", packages=True)  # before an import that such a Python cannot do
 
-from kagkit.adapters.peer_folder import EMPTY, count_folder  # noqa: E402
-from kagkit.adapters.peers import change_identity, list_file, read_identity, read_list, write_list  # noqa: E402
-from kagkit.adapters.seen_kbs import (  # noqa: E402
+from gungye_wiki.adapters.peer_folder import EMPTY, count_folder  # noqa: E402
+from gungye_wiki.adapters.peers import change_identity, list_file, read_identity, read_list, write_list  # noqa: E402
+from gungye_wiki.adapters.seen_kbs import (  # noqa: E402
     changed_at,
     commit_of,
     note,
@@ -38,12 +38,12 @@ from kagkit.adapters.seen_kbs import (  # noqa: E402
     seen_or_searched,
     set_search_folders,
 )
-from kagkit.adapters.vcs.trust import in_powershell, quoted, shown, spelled  # noqa: E402
-from kagkit.adapters.which_kb import forget_default  # noqa: E402
-from kagkit.domain.peers import PUBLIC, VISIBILITIES, ListedKB, problem_with  # noqa: E402
-from kagkit.domain.row_time import as_text  # noqa: E402
-from kagkit.domain.row_time import shown as local  # noqa: E402
-from kagkit.domain.told import told  # noqa: E402
+from gungye_wiki.adapters.vcs.trust import in_powershell, quoted, shown, spelled  # noqa: E402
+from gungye_wiki.adapters.which_kb import forget_default  # noqa: E402
+from gungye_wiki.domain.peers import PUBLIC, VISIBILITIES, ListedKB, problem_with  # noqa: E402
+from gungye_wiki.domain.row_time import as_text  # noqa: E402
+from gungye_wiki.domain.row_time import shown as local  # noqa: E402
+from gungye_wiki.domain.told import told  # noqa: E402
 from scripts._wiring import add_kb_option  # noqa: E402
 from scripts._output import plain_output  # noqa: E402
 from scripts._terminal import answered, somebody_there  # noqa: E402
@@ -97,9 +97,9 @@ def _forget_default(name: str) -> None:
         said = "A question that names no KB finds none by it now"
         if folder:
             print(f"note: {name} was your default in {shown(folder, 300)}, and that was taken back. {said}. "
-                  "To set another, in that folder: uv run scripts/anc.py default <name> --here")
+                  "To set another, in that folder: uv run scripts/gye.py default <name> --here")
         else:
-            print(f"note: {name} was your default, and that was taken back. {said}. To set another: uv run scripts/anc.py default <name>")
+            print(f"note: {name} was your default, and that was taken back. {said}. To set another: uv run scripts/gye.py default <name>")
 
 
 def _state(entry: ListedKB) -> tuple[bool, str]:

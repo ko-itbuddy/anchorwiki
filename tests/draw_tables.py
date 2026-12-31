@@ -3,7 +3,7 @@
 Draws the pictures of the tables in docs/reference.md and the small one in the READMEs, as Mermaid, which GitHub shows.
 Tables, columns, types and keys come from the program itself; only the words for a person stand here. A new column
 without words stops this, and `test_draw_tables` fails until the pages are written anew. For the maintainers of
-AnchorWiki, so it lies beside verify.py. `--check` writes nothing. Exit codes: 0 all is current, 1 a page differs.
+Gungye Wiki, so it lies beside verify.py. `--check` writes nothing. Exit codes: 0 all is current, 1 a page differs.
 """
 
 from __future__ import annotations
@@ -18,10 +18,10 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
-from kagkit.domain.stored_tables import REFERENCES  # noqa: E402
-from kagkit.domain.model import INT_COLUMNS, JSON_COLUMNS, OPTIONAL_COLUMNS, REVIEWABLE_TABLES, SIDE_SPECS, TABLE_SPECS  # noqa: E402
-from kagkit.domain.row_time import TIMED_TABLES  # noqa: E402
+from gungye_wiki.adapters.pack_toml import TomlPackLoader  # noqa: E402
+from gungye_wiki.domain.stored_tables import REFERENCES  # noqa: E402
+from gungye_wiki.domain.model import INT_COLUMNS, JSON_COLUMNS, OPTIONAL_COLUMNS, REVIEWABLE_TABLES, SIDE_SPECS, TABLE_SPECS  # noqa: E402
+from gungye_wiki.domain.row_time import TIMED_TABLES  # noqa: E402
 from tests.made_tables import statements  # noqa: E402
 
 SPECS = {

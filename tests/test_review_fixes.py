@@ -20,10 +20,10 @@ from old_form import commit, git, old_extract  # noqa: E402
 from tests.living_codec import plant_rows  # noqa: E402
 from test_id_migration import _KB, _Case, evidence, reviews, sha, snapshot  # noqa: E402
 
-from kagkit.adapters.store.sqlite_store import faults_of  # noqa: E402
-from kagkit.adapters.store.unit import LivingChange  # noqa: E402
-from kagkit.application.check_uc import run_checks  # noqa: E402
-from kagkit.domain.model import DEFAULT_FORMAT  # noqa: E402
+from gungye_wiki.adapters.store.sqlite_store import faults_of  # noqa: E402
+from gungye_wiki.adapters.store.unit import LivingChange  # noqa: E402
+from gungye_wiki.application.check_uc import run_checks  # noqa: E402
+from gungye_wiki.domain.model import DEFAULT_FORMAT  # noqa: E402
 
 TOOLS = (
     'def purge(kind):\n    """Delete expired carts."""\n    return kind\n\n\n'

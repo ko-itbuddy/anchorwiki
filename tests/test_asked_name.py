@@ -11,9 +11,9 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402, F401 - settings of its own
-from kagkit.domain.answer_lines import result_warnings  # noqa: E402
-from kagkit.domain.found_rows import NOTHING, QueryOutcome  # noqa: E402
-from kagkit.domain.names import exact_names  # noqa: E402
+from gungye_wiki.domain.answer_lines import result_warnings  # noqa: E402
+from gungye_wiki.domain.found_rows import NOTHING, QueryOutcome  # noqa: E402
+from gungye_wiki.domain.names import exact_names  # noqa: E402
 from scripts import answer, build, fetch, query  # noqa: E402
 from tests.test_log_write import LogThere  # noqa: E402
 from tests.test_peers import run  # noqa: E402

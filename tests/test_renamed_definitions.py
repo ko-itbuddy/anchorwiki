@@ -15,21 +15,21 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402, F401 - settings of its own
-from kagkit.adapters.call_graph import sites  # noqa: E402
-from kagkit.adapters.call_graph.reader import TsFunctionCallReader  # noqa: E402
-from kagkit.adapters.clock import FixedClock  # noqa: E402
-from kagkit.adapters.fs import LocalFS  # noqa: E402
-from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
-from kagkit.adapters.peer_folder import _moved_ids  # noqa: E402
-from kagkit.adapters.store.sqlite_store import faults_of  # noqa: E402
-from kagkit.adapters.vcs.git_facts import command_scope  # noqa: E402
-from kagkit.application.gateway import init_kb, record_row  # noqa: E402
-from kagkit.application.map_write_uc import write_map  # noqa: E402
-from kagkit.application.removal_uc import delete_rows, purge_rows  # noqa: E402
-from kagkit.application.review_uc import add_review_verdict, promote_row  # noqa: E402
-from kagkit.domain.code_map import CallKey, CodeMap, CodePlace, MapCall, MapGap, MapRoute, SourceIndex  # noqa: E402
-from kagkit.domain.row_hash import confirmed_problems, latest_verdicts  # noqa: E402
-from kagkit.domain.row_time import times_of  # noqa: E402
+from gungye_wiki.adapters.call_graph import sites  # noqa: E402
+from gungye_wiki.adapters.call_graph.reader import TsFunctionCallReader  # noqa: E402
+from gungye_wiki.adapters.clock import FixedClock  # noqa: E402
+from gungye_wiki.adapters.fs import LocalFS  # noqa: E402
+from gungye_wiki.adapters.pack_toml import TomlPackLoader  # noqa: E402
+from gungye_wiki.adapters.peer_folder import _moved_ids  # noqa: E402
+from gungye_wiki.adapters.store.sqlite_store import faults_of  # noqa: E402
+from gungye_wiki.adapters.vcs.git_facts import command_scope  # noqa: E402
+from gungye_wiki.application.gateway import init_kb, record_row  # noqa: E402
+from gungye_wiki.application.map_write_uc import write_map  # noqa: E402
+from gungye_wiki.application.removal_uc import delete_rows, purge_rows  # noqa: E402
+from gungye_wiki.application.review_uc import add_review_verdict, promote_row  # noqa: E402
+from gungye_wiki.domain.code_map import CallKey, CodeMap, CodePlace, MapCall, MapGap, MapRoute, SourceIndex  # noqa: E402
+from gungye_wiki.domain.row_hash import confirmed_problems, latest_verdicts  # noqa: E402
+from gungye_wiki.domain.row_time import times_of  # noqa: E402
 from scripts import add_source, check, init, promote, review, update  # noqa: E402
 from scripts._wiring import make_evidence_adapters, make_vcs_by_kind  # noqa: E402
 from tests.test_lsp import HAS_PARSERS  # noqa: E402

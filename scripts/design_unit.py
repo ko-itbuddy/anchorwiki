@@ -18,17 +18,17 @@ from scripts._python import stop_if_too_old  # noqa: E402
 
 stop_if_too_old("design_unit", packages=True)  # before an import that such a Python cannot do
 
-from kagkit.adapters.vcs.inside import inside, refuse_link_out, write_unit  # noqa: E402
-from kagkit.application.config_uc import load_effective_kag_config  # noqa: E402
-from kagkit.application.unit_uc import get_unit_status, lint_kb_units, resolve_source_dir, save_unit  # noqa: E402
-from kagkit.domain.design_unit import (  # noqa: E402
+from gungye_wiki.adapters.vcs.inside import inside, refuse_link_out, write_unit  # noqa: E402
+from gungye_wiki.application.config_uc import load_effective_kag_config  # noqa: E402
+from gungye_wiki.application.unit_uc import get_unit_status, lint_kb_units, resolve_source_dir, save_unit  # noqa: E402
+from gungye_wiki.domain.design_unit import (  # noqa: E402
     ALLOWED_IMAGE_EXTS,
     MAX_UNIT_DIMENSION_PX,
     parse_figma_url,
     parse_unit_markdown,
     sanitize_unit_slug,
 )
-from kagkit.domain.redaction import Refusal  # noqa: E402
+from gungye_wiki.domain.redaction import Refusal  # noqa: E402
 from scripts._wiring import KBContext, add_kb_option, closes_snapshots, load_kb_context, make_asset_cache, report_refused  # noqa: E402
 
 

@@ -18,31 +18,31 @@ from scripts._python import stop_if_too_old  # noqa: E402
 
 stop_if_too_old("skill_share", packages=True)  # before an import that such a Python cannot do
 
-from kagkit import __version__  # noqa: E402
-from kagkit.adapters.cache._paths import default_cache_dir  # noqa: E402
-from kagkit.adapters.program import installed_plugins  # noqa: E402
-from kagkit.adapters.fs import LocalFS  # noqa: E402
-from kagkit.adapters.system.on_path import on_path  # noqa: E402
-from kagkit.adapters.vcs.git_env import run_git  # noqa: E402
-from kagkit.domain.model import SourceUnreachableError  # noqa: E402
-from kagkit.adapters.projection._frontmatter import (  # noqa: E402
+from gungye_wiki import __version__  # noqa: E402
+from gungye_wiki.adapters.cache._paths import default_cache_dir  # noqa: E402
+from gungye_wiki.adapters.program import installed_plugins  # noqa: E402
+from gungye_wiki.adapters.fs import LocalFS  # noqa: E402
+from gungye_wiki.adapters.system.on_path import on_path  # noqa: E402
+from gungye_wiki.adapters.vcs.git_env import run_git  # noqa: E402
+from gungye_wiki.domain.model import SourceUnreachableError  # noqa: E402
+from gungye_wiki.adapters.projection._frontmatter import (  # noqa: E402
     CloneProjection,
     parse_models_toml_text,
     is_skill_ignored,
     parse_frontmatter,
     parse_skillignore,
 )
-from kagkit.application.config_uc import load_effective_kag_config  # noqa: E402
-from kagkit.application.project_uc import project_agents  # noqa: E402
-from kagkit.application.skill_budget_uc import (  # noqa: E402
+from gungye_wiki.application.config_uc import load_effective_kag_config  # noqa: E402
+from gungye_wiki.application.project_uc import project_agents  # noqa: E402
+from gungye_wiki.application.skill_budget_uc import (  # noqa: E402
     DEFAULT_MAX_ALWAYS_BYTES,
     PROFILES,
     compute_skill_budget,
     plan_skill_profile,
 )
-from kagkit.application.skill_provenance_uc import StampStore, inspect_provenance  # noqa: E402
-from kagkit.domain.skill_provenance import RepoStamp  # noqa: E402
-from kagkit.ports.protocols import Projection  # noqa: E402
+from gungye_wiki.application.skill_provenance_uc import StampStore, inspect_provenance  # noqa: E402
+from gungye_wiki.domain.skill_provenance import RepoStamp  # noqa: E402
+from gungye_wiki.ports.protocols import Projection  # noqa: E402
 from scripts._output import plain_output  # noqa: E402
 from scripts._wiring import make_projections  # noqa: E402
 
@@ -191,7 +191,7 @@ def main(argv: list[str] | None = None) -> int:
 
     provenance = sub.add_parser("provenance", help="Compare projected and installed skills with their sources.")
     provenance.add_argument("--json", action="store_true", help="Print the full inventory as JSON")
-    provenance.add_argument("--check", action="store_true", help="Fail on missing or altered AnchorWiki skills")
+    provenance.add_argument("--check", action="store_true", help="Fail on missing or altered Gungye Wiki skills")
     provenance.add_argument("--strict-stamp", action="store_true", help="Require the current repository and model stamp")
     provenance.add_argument("--stamp", action="store_true", help="Record this checkout if all active skills match")
     provenance.add_argument("--history", action="store_true", help="Include transitions recorded for this checkout")

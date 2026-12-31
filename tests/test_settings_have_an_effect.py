@@ -12,10 +12,10 @@ from pathlib import Path
 from typing import Any
 from unittest import mock
 
-from kagkit.adapters.reader import config as reader_config
-from kagkit.domain.design_unit import DesignUnitSpec, ensure_structured_unit_body
-from kagkit.adapters.fs import LocalFS  # noqa: E402
-from kagkit.domain.yaml_config import DEFAULT_KAG_CONFIG, lint_unit_against_conventions, merge_kag_config
+from gungye_wiki.adapters.reader import config as reader_config
+from gungye_wiki.domain.design_unit import DesignUnitSpec, ensure_structured_unit_body
+from gungye_wiki.adapters.fs import LocalFS  # noqa: E402
+from gungye_wiki.domain.yaml_config import DEFAULT_KAG_CONFIG, lint_unit_against_conventions, merge_kag_config
 from scripts import answer, check, init, skill_share, sync
 from tests.test_peers import run
 
@@ -49,7 +49,7 @@ class Watched(dict):
 class SettingsTest(unittest.TestCase):
     def setUp(self) -> None:
         self.top = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
-        self.enterContext(mock.patch.dict(os.environ, {"KAG_CONFIG_DIR": str(self.top / "config"), "KAG_CACHE_DIR": str(self.top / "cache")}))
+        self.enterContext(mock.patch.dict(os.environ, {"GUNGYE_WIKI_CONFIG_DIR": str(self.top / "config"), "GUNGYE_WIKI_CACHE_DIR": str(self.top / "cache")}))
         self.kb = self.top / "kb"
         self.assertEqual(run(init, "--pack", str(ROOT / "packs" / "code-repo"), "--name", "t", "--visibility", "private", "--kb", str(self.kb))[0], 0)
 
@@ -60,7 +60,7 @@ class SettingsTest(unittest.TestCase):
         lines = "".join(f"  {key}: {json.dumps(value)}\n" for key, value in settings.items())
         (home / "kag.yaml").write_text("models:\n" + lines, encoding="utf-8")
         with mock.patch.dict(os.environ):
-            for name in ("KAG_READER_BACKEND", "OLLAMA_HOST", "OLLAMA_MODEL"):
+            for name in ("GUNGYE_WIKI_READER_BACKEND", "OLLAMA_HOST", "OLLAMA_MODEL"):
                 os.environ.pop(name, None)
             return reader_config.load_models_config(home)
 

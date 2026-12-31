@@ -7,5 +7,5 @@ strategy = "list_lines"
 [[chunkers]]
 name = "lessons"
 source_kind = "lessons"
-globs = ["*.md"]  # which names count is said in kagkit/domain/lesson_files.py: a hook has to know it without a pack
+globs = ["*.md"]  # which names count is said in gungye_wiki/domain/lesson_files.py: a hook has to know it without a pack
 strategy = "lessons"

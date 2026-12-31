@@ -18,21 +18,21 @@ if str(ROOT) not in sys.path:
 
 import tests  # noqa: E402, F401 - settings of its own
 from tests import in_program  # noqa: E402
-from kagkit.adapters.clock import FixedClock  # noqa: E402
+from gungye_wiki.adapters.clock import FixedClock  # noqa: E402
 from tests.living_codec import WikiCodec  # noqa: E402
-from kagkit.adapters.evidence.design_adapter import (  # noqa: E402
+from gungye_wiki.adapters.evidence.design_adapter import (  # noqa: E402
     DesignEvidenceAdapter,
     DesignImageCache,
 )
-from kagkit.adapters.fs import LocalFS  # noqa: E402
-from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
-from kagkit.adapters.store.sqlite_store import SqliteStore, faults_of  # noqa: E402
-from kagkit.application.fetch_uc import STAMP_REL  # noqa: E402
-from kagkit.application.gateway import init_kb, record_row  # noqa: E402
-from kagkit.application.refresh_uc import refresh_evidence  # noqa: E402
-from kagkit.application.review_uc import add_review_verdict, promote_row  # noqa: E402
-from kagkit.adapters.cache.image_cache import inspect_image_bytes  # noqa: E402
-from kagkit.domain.design_unit import (  # noqa: E402
+from gungye_wiki.adapters.fs import LocalFS  # noqa: E402
+from gungye_wiki.adapters.pack_toml import TomlPackLoader  # noqa: E402
+from gungye_wiki.adapters.store.sqlite_store import SqliteStore, faults_of  # noqa: E402
+from gungye_wiki.application.fetch_uc import STAMP_REL  # noqa: E402
+from gungye_wiki.application.gateway import init_kb, record_row  # noqa: E402
+from gungye_wiki.application.refresh_uc import refresh_evidence  # noqa: E402
+from gungye_wiki.application.review_uc import add_review_verdict, promote_row  # noqa: E402
+from gungye_wiki.adapters.cache.image_cache import inspect_image_bytes  # noqa: E402
+from gungye_wiki.domain.design_unit import (  # noqa: E402
     DesignUnitSpec,
     parse_figma_url,
     resolve_and_validate_origin_url,
@@ -40,7 +40,7 @@ from kagkit.domain.design_unit import (  # noqa: E402
     render_unit_markdown,
     sanitize_unit_slug,
 )
-from kagkit.domain.model import Anchor, DriftStatus, Locator, Source  # noqa: E402
+from gungye_wiki.domain.model import Anchor, DriftStatus, Locator, Source  # noqa: E402
 from datetime import datetime, timezone  # noqa: E402
 from tests.hashes import read_of, sha_of  # noqa: E402
 
@@ -209,7 +209,7 @@ class TestDesignUnit(unittest.TestCase):
             img_v2.write_bytes(_make_png(480, 320, b"\x02"))
             big_img.write_bytes(_make_png(4200, 3000))
             bad_svg.write_bytes(_make_svg(100, 100, extra=f"<!-- {_fake_token()} -->"))
-            env = {"KAG_CACHE_DIR": str(cache_dir)}
+            env = {"GUNGYE_WIKI_CACHE_DIR": str(cache_dir)}
 
             self.assertEqual(
                 _run_script("init.py", ["--pack", "packs/ui-design", "--kb", str(kb)], env).returncode,
@@ -357,7 +357,7 @@ class TestDesignUnit(unittest.TestCase):
             ui_src.mkdir()
             exp_empty.mkdir()
             exp.mkdir()
-            env = {"KAG_CACHE_DIR": str(cache_dir)}
+            env = {"GUNGYE_WIKI_CACHE_DIR": str(cache_dir)}
 
             self.assertEqual(_run_script("init.py", ["--pack", "packs/ui-design", "--kb", str(kb)], env).returncode, 0)
             self.assertEqual(
@@ -453,10 +453,10 @@ class TestDesignUnit(unittest.TestCase):
             ad = DesignEvidenceAdapter()
             src = Source(name="ui", kind="design", location=str(ui_src))
             loc = ad.parse("figma:Fk1/3:4#card")
-            anc = ad.anchor(src, loc)
-            self.assertIn("figma:Fk1/3:4 (card@v1)", ad.format(loc, anc))
-            self.assertEqual(ad.is_current(src, loc, anc).status, DriftStatus.SAME)
-            self.assertTrue(ad.is_servable(src, anc))
+            gye = ad.anchor(src, loc)
+            self.assertIn("figma:Fk1/3:4 (card@v1)", ad.format(loc, gye))
+            self.assertEqual(ad.is_current(src, loc, gye).status, DriftStatus.SAME)
+            self.assertTrue(ad.is_servable(src, gye))
 
             # Record & promote a node referencing card.unit.md
             record_row(
@@ -471,7 +471,7 @@ class TestDesignUnit(unittest.TestCase):
                     "origin": "agent",
                     "confidence": "heuristic",
                 },
-                [{"kind": "design", "source": "ui", "locator_json": loc.to_json(), "anchor_json": anc.to_json()}],
+                [{"kind": "design", "source": "ui", "locator_json": loc.to_json(), "anchor_json": gye.to_json()}],
             )
             add_review_verdict(
                 codec,
@@ -484,7 +484,7 @@ class TestDesignUnit(unittest.TestCase):
             # Version bump with identical image+text -> MOVED, stays confirmed!
             spec_v2 = DesignUnitSpec(**{**spec_v1.__dict__, "version": "v2"})
             unit_path.write_text(render_unit_markdown(spec_v2), encoding="utf-8")
-            self.assertEqual(ad.is_current(src, loc, anc).status, DriftStatus.MOVED)
+            self.assertEqual(ad.is_current(src, loc, gye).status, DriftStatus.MOVED)
             ref1 = refresh_evidence(
                 fs, codec, clock, pack, {"design": ad},
                 kb_dir=str(kb), dump_dir=str(kb / "dumps"),
@@ -509,7 +509,7 @@ class TestDesignUnit(unittest.TestCase):
 
             # Deleted unit -> GONE
             unit_path.unlink()
-            self.assertEqual(ad.is_current(src, loc, anc).status, DriftStatus.GONE)
+            self.assertEqual(ad.is_current(src, loc, gye).status, DriftStatus.GONE)
 
     def test_ui_design_full_e2e_pipeline(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -522,7 +522,7 @@ class TestDesignUnit(unittest.TestCase):
             ui_src.mkdir()
             screen_png.write_bytes(_make_png(1440, 900, b"\x11"))
             modal_png.write_bytes(_make_png(480, 320, b"\x22"))
-            env = {"KAG_CACHE_DIR": str(cache_dir)}
+            env = {"GUNGYE_WIKI_CACHE_DIR": str(cache_dir)}
 
             self.assertEqual(_run_script("init.py", ["--pack", "packs/ui-design", "--kb", str(kb)], env).returncode, 0)
             self.assertEqual(

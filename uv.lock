@@ -7,59 +7,6 @@ resolution-markers = [
 ]
 
 [[package]]
-name = "anchorwiki"
-version = "0.9.5"
-source = { virtual = "." }
-default-groups = []
-dependencies = [
-    { name = "imagesize" },
-    { name = "markdown-it-py" },
-    { name = "peewee" },
-    { name = "psutil" },
-    { name = "pydantic" },
-    { name = "pyyaml" },
-]
-
-[package.optional-dependencies]
-ddl = [
-    { name = "sqlglot" },
-]
-map = [
-    { name = "tree-sitter" },
-    { name = "tree-sitter-c-sharp" },
-    { name = "tree-sitter-html" },
-    { name = "tree-sitter-java" },
-    { name = "tree-sitter-php" },
-    { name = "tree-sitter-typescript" },
-]
-
-[package.dev-dependencies]
-dev = [
-    { name = "mypy" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "imagesize", specifier = "==2.0.1" },
-    { name = "markdown-it-py", specifier = "==4.4.0" },
-    { name = "peewee", specifier = "==4.5.4" },
-    { name = "psutil", specifier = "==7.2.2" },
-    { name = "pydantic", specifier = "==2.14.4" },
-    { name = "pyyaml", specifier = "==6.0.5" },
-    { name = "sqlglot", marker = "extra == 'ddl'", specifier = "==30.41.0" },
-    { name = "tree-sitter", marker = "extra == 'map'", specifier = "==0.27.0" },
-    { name = "tree-sitter-c-sharp", marker = "extra == 'map'", specifier = "==0.25.1" },
-    { name = "tree-sitter-html", marker = "extra == 'map'", specifier = "==0.23.2" },
-    { name = "tree-sitter-java", marker = "extra == 'map'", specifier = "==0.23.5" },
-    { name = "tree-sitter-php", marker = "extra == 'map'", specifier = "==0.25.2" },
-    { name = "tree-sitter-typescript", marker = "extra == 'map'", specifier = "==0.23.2" },
-]
-provides-extras = ["map", "ddl"]
-
-[package.metadata.requires-dev]
-dev = [{ name = "mypy", specifier = "==2.5.0" }]
-
-[[package]]
 name = "annotated-types"
 version = "0.8.0"
 source = { registry = "https://pypi.org/simple" }
@@ -131,6 +78,59 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/9f/6f/bafd6490fe7b355627fabe95f4417e3d02da93102c8552550eb9a0774e1e/ast_serialize-0.13.1-cp39-abi3-win_amd64.whl", hash = "sha256:ddf7cbc9c8abf70102c4a088efe154bb86bfb825b0a10e556d2b15972cf99bd7", size = 1171153, upload-time = "2026-10-17T00:04:14.362Z" },
     { url = "https://files.pythonhosted.org/packages/11/25/4235f4b375a67a37ac595bf478a5407a744eaf7b64113c1c3a5432b8d954/ast_serialize-0.13.1-cp39-abi3-win_arm64.whl", hash = "sha256:48f11d96c9ec71119612f8e79a8c55c12f2b136716d68347433c561d27a25f43", size = 1139035, upload-time = "2026-10-17T00:04:15.767Z" },
 ]
+
+[[package]]
+name = "gungye-wiki"
+version = "0.9.5"
+source = { virtual = "." }
+default-groups = []
+dependencies = [
+    { name = "imagesize" },
+    { name = "markdown-it-py" },
+    { name = "peewee" },
+    { name = "psutil" },
+    { name = "pydantic" },
+    { name = "pyyaml" },
+]
+
+[package.optional-dependencies]
+ddl = [
+    { name = "sqlglot" },
+]
+map = [
+    { name = "tree-sitter" },
+    { name = "tree-sitter-c-sharp" },
+    { name = "tree-sitter-html" },
+    { name = "tree-sitter-java" },
+    { name = "tree-sitter-php" },
+    { name = "tree-sitter-typescript" },
+]
+
+[package.dev-dependencies]
+dev = [
+    { name = "mypy" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "imagesize", specifier = "==2.0.1" },
+    { name = "markdown-it-py", specifier = "==4.4.0" },
+    { name = "peewee", specifier = "==4.5.4" },
+    { name = "psutil", specifier = "==7.2.2" },
+    { name = "pydantic", specifier = "==2.14.4" },
+    { name = "pyyaml", specifier = "==6.0.5" },
+    { name = "sqlglot", marker = "extra == 'ddl'", specifier = "==30.41.0" },
+    { name = "tree-sitter", marker = "extra == 'map'", specifier = "==0.27.0" },
+    { name = "tree-sitter-c-sharp", marker = "extra == 'map'", specifier = "==0.25.1" },
+    { name = "tree-sitter-html", marker = "extra == 'map'", specifier = "==0.23.2" },
+    { name = "tree-sitter-java", marker = "extra == 'map'", specifier = "==0.23.5" },
+    { name = "tree-sitter-php", marker = "extra == 'map'", specifier = "==0.25.2" },
+    { name = "tree-sitter-typescript", marker = "extra == 'map'", specifier = "==0.23.2" },
+]
+provides-extras = ["map", "ddl"]
+
+[package.metadata.requires-dev]
+dev = [{ name = "mypy", specifier = "==2.5.0" }]
 
 [[package]]
 name = "imagesize"

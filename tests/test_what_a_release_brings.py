@@ -50,7 +50,7 @@ class ReleaseTest(unittest.TestCase):
         self.assertIn("who-does-what", maintainers)
         self.assertFalse([name for name in files if name.startswith((".claude/skills/", ".agents/skills/", ".gemini/skills/"))])
         self.assertEqual(sum(name.endswith("/SKILL.md") for name in files), 20)
-        for needed in ("scripts/anc.py", "kagkit/__init__.py", "uv.lock", "LICENSE"):
+        for needed in ("scripts/gye.py", "gungye_wiki/__init__.py", "uv.lock", "LICENSE"):
             self.assertIn(needed, files)
 
     def test_nothing_in_an_installed_copy_points_to_what_is_left_out(self) -> None:

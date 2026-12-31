@@ -21,15 +21,15 @@ for folder in (ROOT, ROOT / "tests"):
         sys.path.insert(0, str(folder))
 
 import tests  # noqa: E402, F401 - settings of its own
-from kagkit.adapters.clock import FixedClock  # noqa: E402
+from gungye_wiki.adapters.clock import FixedClock  # noqa: E402
 from tests.living_codec import WikiCodec  # noqa: E402
-from kagkit.adapters.fs import LocalFS  # noqa: E402
-from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
-from kagkit.adapters.store.sqlite_store import SqliteStore, faults_of  # noqa: E402
-from kagkit.application.gateway import apply_gateway_changes  # noqa: E402
-from kagkit.application.missed_uc import KEEP, note_missed  # noqa: E402
-from kagkit.domain.alignment import content_words, forms, judge, names_in, nearest, shared_pairs, telling  # noqa: E402
-from kagkit.domain.model import Change, KBConfig, Rows  # noqa: E402
+from gungye_wiki.adapters.fs import LocalFS  # noqa: E402
+from gungye_wiki.adapters.pack_toml import TomlPackLoader  # noqa: E402
+from gungye_wiki.adapters.store.sqlite_store import SqliteStore, faults_of  # noqa: E402
+from gungye_wiki.application.gateway import apply_gateway_changes  # noqa: E402
+from gungye_wiki.application.missed_uc import KEEP, note_missed  # noqa: E402
+from gungye_wiki.domain.alignment import content_words, forms, judge, names_in, nearest, shared_pairs, telling  # noqa: E402
+from gungye_wiki.domain.model import Change, KBConfig, Rows  # noqa: E402
 from scripts import answer, query  # noqa: E402
 from hosted import accept_places  # noqa: E402
 from test_query_alignment import _shop_kb_copy  # noqa: E402
@@ -333,9 +333,9 @@ class MissedListTest(unittest.TestCase):
 
     def test_two_processes_lose_nothing(self) -> None:
         code = (
-            "import sys; from datetime import datetime, timezone; from kagkit.adapters.clock import FixedClock\n"
-            "from kagkit.adapters.fs import LocalFS; from kagkit.application.missed_uc import note_missed\n"
-            "from kagkit.domain.model import KBConfig\n"
+            "import sys; from datetime import datetime, timezone; from gungye_wiki.adapters.clock import FixedClock\n"
+            "from gungye_wiki.adapters.fs import LocalFS; from gungye_wiki.application.missed_uc import note_missed\n"
+            "from gungye_wiki.domain.model import KBConfig\n"
             "for i in range(60): note_missed(LocalFS(), FixedClock(datetime(2026, 1, 2, tzinfo=timezone.utc)), "
             "KBConfig(pack='p', missed=True), sys.argv[1], f'{sys.argv[2]} {i % 50}')"
         )

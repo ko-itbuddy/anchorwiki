@@ -5,7 +5,7 @@ from __future__ import annotations
 import unittest
 
 import tests  # noqa: F401 - settings of its own
-from kagkit.domain.earlier_answers import Place, still_answered
+from gungye_wiki.domain.earlier_answers import Place, still_answered
 
 AT, ELSEWHERE = ("fn.a", "one"), ("fn.a", "two")
 R, W, E = "reads", "writes", "reads or writes"

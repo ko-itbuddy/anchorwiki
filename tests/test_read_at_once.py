@@ -19,12 +19,12 @@ import tests  # noqa: E402, F401 - settings of its own
 from hosted import use_host  # noqa: E402
 from old_form import commit, git  # noqa: E402
 
-from kagkit.adapters.fs import LocalFS  # noqa: E402
-from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
-from kagkit.adapters.vcs import git_vcs  # noqa: E402
-from kagkit.adapters.vcs.git_facts import command_scope  # noqa: E402
-from kagkit.application.ingest_uc import chunk_rows  # noqa: E402
-from kagkit.domain.model import Rows  # noqa: E402
+from gungye_wiki.adapters.fs import LocalFS  # noqa: E402
+from gungye_wiki.adapters.pack_toml import TomlPackLoader  # noqa: E402
+from gungye_wiki.adapters.vcs import git_vcs  # noqa: E402
+from gungye_wiki.adapters.vcs.git_facts import command_scope  # noqa: E402
+from gungye_wiki.application.ingest_uc import chunk_rows  # noqa: E402
+from gungye_wiki.domain.model import Rows  # noqa: E402
 from scripts._wiring import make_evidence_adapters, make_vcs_by_kind  # noqa: E402
 
 PACK = TomlPackLoader().load(str(ROOT / "packs" / "code-repo"))

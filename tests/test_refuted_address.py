@@ -12,9 +12,9 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402, F401 - settings of its own
-from kagkit.domain.model import Rows  # noqa: E402
-from kagkit.domain.refuted import without_refuted  # noqa: E402
-from kagkit.domain.row_hash import compute_row_sha256  # noqa: E402
+from gungye_wiki.domain.model import Rows  # noqa: E402
+from gungye_wiki.domain.refuted import without_refuted  # noqa: E402
+from gungye_wiki.domain.row_hash import compute_row_sha256  # noqa: E402
 
 CALL, ROUTE = "fn.web/src/orders.ts::list", "route.api/GET /v1/orders"
 FIND = "fn.api/src/Orders.java::Orders.find"

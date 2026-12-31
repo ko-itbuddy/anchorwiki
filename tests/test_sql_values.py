@@ -15,8 +15,8 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402, F401 - settings of its own
-from kagkit.domain.db_schema import Column, Place, TableName  # noqa: E402
-from kagkit.domain.value_use import (  # noqa: E402
+from gungye_wiki.domain.db_schema import Column, Place, TableName  # noqa: E402
+from gungye_wiki.domain.value_use import (  # noqa: E402
     DIFFERS,
     NOT_COUNTED,
     PASSED_ON,
@@ -214,7 +214,7 @@ JUDGED = [
 
 
 def words(sql: str, source: str = "receiver_name", *, tables: dict = TABLES, dialect: str = "sqlite") -> dict[str, str]:
-    from kagkit.adapters.table_access.sql_values import read_values
+    from gungye_wiki.adapters.table_access.sql_values import read_values
     found = read_values(sql, tables, dialect)
     return {s.target.column if s.target else s.output: s.if_empty for s in found.steps if (s.source.column if s.source else "") == source}
 
@@ -395,7 +395,7 @@ class TestDialects(unittest.TestCase):
 @needs_parser
 class TestNotSettled(unittest.TestCase):
     def test_what_cannot_be_read_is_unconfirmed_and_has_a_reason(self) -> None:
-        from kagkit.adapters.table_access.sql_values import read_values
+        from gungye_wiki.adapters.table_access.sql_values import read_values
         for sql in (
             "SELECT receiver_name FROM orders WHERE receiver_name IS NOT NULL AND anc_hole_0",
             "SELECT anc_hole_0, receiver_name FROM orders WHERE receiver_name IS NOT NULL",
@@ -412,7 +412,7 @@ class TestNotSettled(unittest.TestCase):
                 self.assertEqual({s.if_empty for s in found.steps if s.source and s.source.column == "receiver_name"}, {UNCONFIRMED})
 
     def test_a_text_that_is_no_sql_says_so(self) -> None:
-        from kagkit.adapters.table_access.sql_values import read_values
+        from gungye_wiki.adapters.table_access.sql_values import read_values
         self.assertEqual((read_values("SELECT FROM WHERE (", TABLES).steps, read_values("SELECT FROM WHERE (", TABLES).unsure), ((), "unreadable SQL"))
 
     def test_a_table_without_a_definition_takes_nothing_for_certain(self) -> None:

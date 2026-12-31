@@ -10,12 +10,12 @@ import json
 import unittest
 from itertools import permutations
 
-from kagkit.adapters.projection.plugin_proj import GUARDED_TOOLS
+from tests.test_activity_visibility import activity
 from tests.test_guard import guard
 from tests.test_guards_agree import OURS, PRIVATE, _Both
 from tests.test_plugin_guard import plugin_guard
 
-WRITERS = [  # tool, the name of its path, more that it is told
+WRITERS: list[tuple[str, str, dict[str, object]]] = [  # tool, the name of its path, more that it is told
     ("Write", "file_path", {"content": "x"}), ("Edit", "file_path", {"old_string": "a", "new_string": "b"}), ("MultiEdit", "file_path", {"edits": []}),
     ("NotebookEdit", "notebook_path", {"new_source": "x"}),
     ("write_file", "file_path", {"content": "x"}), ("replace", "file_path", {"old_string": "a", "new_string": "b"}),  # Gemini CLI
@@ -70,7 +70,7 @@ class NamesOfToolsTest(_Both):
 
     def test_only_a_person_makes_a_kb_public_whatever_the_names(self) -> None:
         toml, public = str(self.toml), PRIVATE.replace("private", "public")
-        for wanted, tool, given in (
+        cases: tuple[tuple[bool, str, dict[str, object]], ...] = (
             (True, "write_file", {"Path": toml, "Content": public}), (False, "write_file", {"Path": toml, "Content": PRIVATE + 'more = "x"\n'}),
             (True, "write_file", {"Path": toml, "Content": 'visibility = "public"\n', "Append": True}),
             (True, "edit_file", {"Path": toml, "Target": "private", "Replacement": "public"}), (False, "edit_file", {"Path": toml, "Target": "wiki", "Replacement": "team"}),
@@ -84,17 +84,22 @@ class NamesOfToolsTest(_Both):
             (True, "Write", {"file_path": toml, "content": public, "Append": True}),
             (False, "replace_file_content", {"TargetFile": toml, "TargetContent": "a (b)", "ReplacementContent": "not public"}),
             (False, "write_to_file", {"TargetFile": toml, "CodeContent": PRIVATE.replace("a (b)", "not public")}),
-        ):
+        )
+        for wanted, tool, given in cases:
             with self.subTest(tool=tool, given=given):
                 self.assertEqual(self.both(tool, given), [wanted, wanted])
 
     def test_a_name_that_is_added_hides_no_edit(self) -> None:
         """A program passes over names that it does not know, so whatever stands beside an edit, the edit counts."""
         public = PRIVATE.replace("private", "public")
-        swaps = [{old: "private", new: "public"} for old, new in (("old_string", "new_string"), ("TargetContent", "ReplacementContent"), ("Target", "Replacement"))]
-        bad = [{key: public} for key in ("content", "Content", "CodeContent")] + swaps + [{key: [swap]} for key in ("edits", "ReplacementChunks") for swap in swaps]
-        beside = [{key: "x"} for key in ("content", "Content", "CodeContent", "old_string", "TargetContent", "Target", "edits")]
-        beside += [{key: value} for key in ("edits", "ReplacementChunks") for value in ([], [{}], [{"old_string": "wiki", "new_string": "team"}])] + [{"Append": True}]
+        swaps: list[dict[str, object]] = [{old: "private", new: "public"} for old, new in (("old_string", "new_string"), ("TargetContent", "ReplacementContent"), ("Target", "Replacement"))]
+        bad: list[dict[str, object]] = [{key: public} for key in ("content", "Content", "CodeContent")]
+        bad.extend(swaps)
+        bad.extend({key: [swap]} for key in ("edits", "ReplacementChunks") for swap in swaps)
+        beside: list[dict[str, object]] = [{key: "x"} for key in ("content", "Content", "CodeContent", "old_string", "TargetContent", "Target", "edits")]
+        edits: tuple[list[dict[str, str]], ...] = ([], [{}], [{"old_string": "wiki", "new_string": "team"}])
+        beside.extend({key: value} for key in ("edits", "ReplacementChunks") for value in edits)
+        beside.append({"Append": True})
         beside += [{"old_string": "wiki", "new_string": "team"}, {"TargetContent": "wiki", "ReplacementContent": "team"}, {"Target": "wiki", "Replacement": "team"}]
         for tool, name, _ in WRITERS:
             for edit in bad:
@@ -146,7 +151,7 @@ class NamesOfToolsTest(_Both):
         for name in ("_WRITE_TOOLS", "_READ_TOOLS", "_SHELL_TOOLS"):
             with self.subTest(name):
                 self.assertEqual(getattr(guard, name) - {"Glob", "glob"}, getattr(plugin_guard, name))  # names of files only: the clone refuses these too
-        self.assertEqual(set(GUARDED_TOOLS), plugin_guard._WRITE_TOOLS | plugin_guard._READ_TOOLS | plugin_guard._SHELL_TOOLS)
+        self.assertEqual(guard._AGENT_TOOLS, activity._AGENT_TOOLS)
         self.assertEqual(plugin_guard._WRITE_TOOLS, {tool for tool, *_ in WRITERS} | {"apply_patch"})
         self.assertEqual(plugin_guard._READ_TOOLS, {tool for tool, _ in READERS})
         self.assertEqual(plugin_guard._SHELL_TOOLS, {tool for tool, _ in RUNNERS})

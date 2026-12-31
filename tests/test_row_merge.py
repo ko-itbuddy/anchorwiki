@@ -8,11 +8,11 @@ from dataclasses import replace
 from typing import Any
 
 import tests  # noqa: F401 - settings of its own
-from kagkit.domain.model import DumpState, Rows
-from kagkit.domain.removal import Deletions
-from kagkit.domain.row_merge import GONE, NOTE, TIME, Joined, Side, differences, join, side_of, unknown_answers
-from kagkit.domain.row_time import said_by
-from kagkit.domain.stored_tables import numbers_for
+from gungye_wiki.domain.model import DumpState, Rows
+from gungye_wiki.domain.removal import Deletions
+from gungye_wiki.domain.row_merge import GONE, NOTE, TIME, Joined, Side, differences, join, side_of, unknown_answers
+from gungye_wiki.domain.row_time import said_by
+from gungye_wiki.domain.stored_tables import numbers_for
 
 F, G, H = "node:fn.f", "node:fn.g", "node:fn.h"
 Tables = dict[str, list[dict[str, Any]]]

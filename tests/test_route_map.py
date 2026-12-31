@@ -22,11 +22,11 @@ import tests  # noqa: E402, F401 - settings of its own
 from tests import in_program  # noqa: E402
 from hosted import HOST, use_host  # noqa: E402
 
-from kagkit.adapters.route_map.laravel_routes import LaravelRouteReader  # noqa: E402
-from kagkit.adapters.route_map.source_tree import LocalSourceTree  # noqa: E402
-from kagkit.adapters.route_map.spring_routes import SpringRouteReader  # noqa: E402
-from kagkit.adapters.route_map.ts_calls import TsCallReader  # noqa: E402
-from kagkit.domain.route_map import (  # noqa: E402
+from gungye_wiki.adapters.route_map.laravel_routes import LaravelRouteReader  # noqa: E402
+from gungye_wiki.adapters.route_map.source_tree import LocalSourceTree  # noqa: E402
+from gungye_wiki.adapters.route_map.spring_routes import SpringRouteReader  # noqa: E402
+from gungye_wiki.adapters.route_map.ts_calls import TsCallReader  # noqa: E402
+from gungye_wiki.domain.route_map import (  # noqa: E402
     Binding,
     Call,
     MapConfig,
@@ -73,7 +73,7 @@ class TestLocalSourceTree(unittest.TestCase):
             link.symlink_to(target, target_is_directory=True)
         except OSError as error:
             self.skipTest(f"symlinks unavailable: {error}")
-        with patch("kagkit.adapters.route_map.source_tree.os.walk") as walk:
+        with patch("gungye_wiki.adapters.route_map.source_tree.os.walk") as walk:
             loaded = LocalSourceTree().load("test", str(link), (TsCallReader(),))
         walk.assert_not_called()
         self.assertEqual(loaded.files, {})

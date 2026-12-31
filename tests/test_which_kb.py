@@ -22,12 +22,12 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402, F401 - settings of its own
-from kagkit import __version__  # noqa: E402
-from kagkit.adapters.peers import list_file, read_list  # noqa: E402
-from kagkit.adapters.program import program_line  # noqa: E402
-from kagkit.adapters.vcs.trust import make_settings_dir  # noqa: E402
-from kagkit.adapters.which_kb import WhichKBError, choose, defaults_file, read_defaults  # noqa: E402
-from scripts import add_source, anc, answer, ask, build, cache, check, delete, default, init, peers, query, record, update  # noqa: E402
+from gungye_wiki import __version__  # noqa: E402
+from gungye_wiki.adapters.peers import list_file, read_list  # noqa: E402
+from gungye_wiki.adapters.program import program_line  # noqa: E402
+from gungye_wiki.adapters.vcs.trust import make_settings_dir  # noqa: E402
+from gungye_wiki.adapters.which_kb import WhichKBError, choose, defaults_file, read_defaults  # noqa: E402
+from scripts import add_source, gye, answer, ask, build, cache, check, delete, default, init, peers, query, record, update  # noqa: E402
 
 READERS = {"answer", "ask", "query"}  # `ask` hands its words to `answer`
 
@@ -50,7 +50,7 @@ class _Settings(unittest.TestCase):
         for name in ("home", "empty"):
             (self.top / name).mkdir()
         self.enterContext(mock.patch.dict(os.environ, {
-            "KAG_CONFIG_DIR": str(self.top / "settings"), "KAG_CACHE_DIR": str(self.top / "cache"), "HOME": str(self.top / "home"),
+            "GUNGYE_WIKI_CONFIG_DIR": str(self.top / "settings"), "GUNGYE_WIKI_CACHE_DIR": str(self.top / "cache"), "HOME": str(self.top / "home"),
             "USERPROFILE": str(self.top / "home")}))
         self.go(self.top / "empty")
 
@@ -212,7 +212,7 @@ class TestDefault(_Settings):
         self.ok(peers, "add", str(books))
         said = self.ok(peers, "remove", "shop")
         self.assertIn("shop was your default, and that was taken back", said)
-        self.assertIn("uv run scripts/anc.py default <name>", said)
+        self.assertIn("uv run scripts/gye.py default <name>", said)
         self.assertEqual(read_defaults().everywhere, "")
         with self.assertRaisesRegex(WhichKBError, "^say which KB"):
             choose(None, True)
@@ -222,9 +222,9 @@ class TestDefault(_Settings):
         self.kb("a/kb", "shop")
         self.kb("b/kb", "books")
         make_settings_dir()
-        defaults_file().touch(mode=0o600)  # as `anc default` leaves it: one that others can write is not believed
+        defaults_file().touch(mode=0o600)  # as `gye default` leaves it: one that others can write is not believed
         defaults_file().write_text("default = 'gone'\n", encoding="utf-8")
-        with self.assertRaisesRegex(WhichKBError, "your default: gone is not on your list .*anc.py default <name>. .*anc.py default --none$"):
+        with self.assertRaisesRegex(WhichKBError, "your default: gone is not on your list .*gye.py default <name>. .*gye.py default --none$"):
             choose(None, True)
         for broken in ("not toml", "default = 3\n", "default = 'shop'\nhere = 1\n", "[here]\n'relative' = 'shop'\n"):
             defaults_file().write_text(broken, encoding="utf-8")
@@ -279,7 +279,7 @@ class TestCommands(_Settings):
             for args in ((), ("--kb", "kb"), ("--kb", str(shop))):
                 out = self.ok(command, asked, *args)
                 self.assertNotIn("KB: ", out.splitlines()[0])
-                self.assertNotIn("AnchorWiki 0", out)
+                self.assertNotIn("Gungye Wiki 0", out)
 
     def test_a_reader_without_any_kb_and_a_check_of_an_answer_that_needs_none(self) -> None:
         code, out, err = run(ask, "zebra")
@@ -325,11 +325,11 @@ class TestCommands(_Settings):
         self.assertTrue((self.top / "empty" / "shop" / "kb.toml").is_file())
 
     def test_the_version(self) -> None:
-        self.assertEqual(self.ok(anc, "--version").strip(), program_line(ROOT))
-        self.assertTrue(program_line(ROOT).startswith(f"AnchorWiki {__version__} ("))
+        self.assertEqual(self.ok(gye, "--version").strip(), program_line(ROOT))
+        self.assertTrue(program_line(ROOT).startswith(f"Gungye Wiki {__version__} ("))
         for place, kind in (
-            (".claude/plugins/cache/x/anchorwiki/0.3.0", "plugin"), (".codex/plugins/anchorwiki", "plugin"),
-            (".gemini/extensions/anchorwiki", "plugin"), (".gemini/config/plugins/anchorwiki", "plugin"), ("work/anchorwiki", "clone"), ("Downloads/anchorwiki", "copy at"),
+            (".claude/plugins/cache/x/gungye-wiki/0.3.0", "plugin"), (".codex/plugins/gungye-wiki", "plugin"),
+            (".gemini/extensions/gungye-wiki", "plugin"), (".gemini/config/plugins/gungye-wiki", "plugin"), ("work/gungye-wiki", "clone"), ("Downloads/gungye-wiki", "copy at"),
         ):
             folder = self.top / "home" / place
             folder.mkdir(parents=True)
@@ -410,7 +410,7 @@ class TestFromAnotherFolder(_Settings):
     def test_the_command_anc(self) -> None:
         self.kb("a/kb", "shop")
         self.ok(default, "shop")
-        done = subprocess.run([sys.executable, str(ROOT / "scripts" / "anc.py"), "default"], capture_output=True, text=True, stdin=subprocess.DEVNULL)
+        done = subprocess.run([sys.executable, str(ROOT / "scripts" / "gye.py"), "default"], capture_output=True, text=True, stdin=subprocess.DEVNULL)
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertIn("* shop ", done.stdout)
 

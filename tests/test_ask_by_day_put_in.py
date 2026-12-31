@@ -17,7 +17,7 @@ for entry in (str(ROOT), str(ROOT / "tests")):
         sys.path.insert(0, entry)
 
 import tests  # noqa: E402, F401 - settings of its own
-from kagkit.adapters.clock import FixedClock  # noqa: E402
+from gungye_wiki.adapters.clock import FixedClock  # noqa: E402
 from scripts import add_source, answer, build, fetch, ingest, init, query  # noqa: E402
 from test_peers import run  # noqa: E402
 
@@ -30,7 +30,7 @@ class PutInTest(unittest.TestCase):
     def setUpClass(cls) -> None:
         super().setUpClass()
         top = Path(cls.enterClassContext(tempfile.TemporaryDirectory())).resolve()
-        cls.enterClassContext(mock.patch.dict(os.environ, HOME=str(top), KAG_CONFIG_DIR=str(top / "c"), KAG_CACHE_DIR=str(top / "k")))
+        cls.enterClassContext(mock.patch.dict(os.environ, HOME=str(top), GUNGYE_WIKI_CONFIG_DIR=str(top / "c"), GUNGYE_WIKI_CACHE_DIR=str(top / "k")))
         cls.now = FixedClock(YESTERDAY)
         cls.enterClassContext(mock.patch("scripts._wiring.SystemClock", lambda: cls.now))
         cls.docs, cls.kb = top / "docs", top / "kb"

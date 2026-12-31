@@ -18,7 +18,7 @@ uv run scripts/connect.py figma import-tool '<raw-file>' --url '<node-url>' --so
 ## Rule 0: Never Dump Full Canvases
 - Never capture a full Figma page/canvas screenshot or dump a deep recursive node tree into context.
 - Map cheaply first with shallow metadata only (`Page -> Section -> top-level Frame / Component` names, `node-id`s, `width x height`), then pick targets and fetch one unit (`<= 4096px`) at a time.
-- Never commit binary images inside the repository or KB `dumps/`. `scripts/design_unit.py` stores images only in the external cache (`$KAG_CACHE_DIR/design-units/` or `~/.cache/kag-harness/design-units/`, `0700`/`0600`) and writes `.unit.md` specs with relative cache paths and SHA-256 hashes.
+- Never commit binary images inside the repository or KB `dumps/`. `scripts/design_unit.py` stores images only in the external cache (`$GUNGYE_WIKI_CACHE_DIR/design-units/` or `~/.cache/gungye-wiki/design-units/`, `0700`/`0600`) and writes `.unit.md` specs with relative cache paths and SHA-256 hashes.
 
 ## Step 1: Parse URL and Skip Unchanged Units
 1. Extract `file_key` and `node_id`. If `has_node_id` is `false`, map first (Rule 0).

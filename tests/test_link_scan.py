@@ -6,9 +6,9 @@ import json
 import unittest
 from pathlib import Path
 
-from kagkit.adapters.peers import read_identity
-from kagkit.domain.link_scan import Keyed, key_of, matched
-from kagkit.domain.model import TABLE_ORDER, Rows
+from gungye_wiki.adapters.peers import read_identity
+from gungye_wiki.domain.link_scan import Keyed, key_of, matched
+from gungye_wiki.domain.model import TABLE_ORDER, Rows
 from scripts import answer, build, check, delete, init, link, peers, promote, record, restore, review
 from scripts._wiring import load_kb_context
 from tests.test_peers import PeersCase, a_node, run

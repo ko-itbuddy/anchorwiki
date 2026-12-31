@@ -15,17 +15,17 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402, F401 - settings of its own
-from kagkit.adapters.evidence.lesson_adapter import LessonsAdapter  # noqa: E402
-from kagkit.adapters.lesson_folder import LINK, NOBODY, NOT_ACCEPTED, OUTSIDE, LessonFolder, LessonsNotRead  # noqa: E402
-from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
-from kagkit.adapters.vcs import git_env  # noqa: E402
-from kagkit.adapters.vcs.git_facts import command_scope  # noqa: E402
-from kagkit.adapters.vcs.trust import lesson_fact, outside_fact, remember  # noqa: E402
-from kagkit.application.gateway import record_row  # noqa: E402
-from kagkit.application.lesson_index_uc import FromFiles, LessonsIndexed, index_lessons  # noqa: E402
-from kagkit.application.review_uc import add_review_verdict, promote_row  # noqa: E402
-from kagkit.domain.lesson_files import MOST_BYTES, NOT_PRIVATE, lesson_id  # noqa: E402
-from kagkit.domain.model import Anchor, DriftStatus, Locator, Source  # noqa: E402
+from gungye_wiki.adapters.evidence.lesson_adapter import LessonsAdapter  # noqa: E402
+from gungye_wiki.adapters.lesson_folder import LINK, NOBODY, NOT_ACCEPTED, OUTSIDE, LessonFolder, LessonsNotRead  # noqa: E402
+from gungye_wiki.adapters.pack_toml import TomlPackLoader  # noqa: E402
+from gungye_wiki.adapters.vcs import git_env  # noqa: E402
+from gungye_wiki.adapters.vcs.git_facts import command_scope  # noqa: E402
+from gungye_wiki.adapters.vcs.trust import lesson_fact, outside_fact, remember  # noqa: E402
+from gungye_wiki.application.gateway import record_row  # noqa: E402
+from gungye_wiki.application.lesson_index_uc import FromFiles, LessonsIndexed, index_lessons  # noqa: E402
+from gungye_wiki.application.review_uc import add_review_verdict, promote_row  # noqa: E402
+from gungye_wiki.domain.lesson_files import MOST_BYTES, NOT_PRIVATE, lesson_id  # noqa: E402
+from gungye_wiki.domain.model import Anchor, DriftStatus, Locator, Source  # noqa: E402
 from scripts import add_source, build, check, fetch, ingest, init, log, pack as pack_script, query, refresh, sync, update  # noqa: E402
 from scripts._wiring import load_kb_context, make_evidence_adapters, make_vcs_by_kind  # noqa: E402
 from tests.hashes import sha_of  # noqa: E402
@@ -105,7 +105,7 @@ class AskedFirst(LessonCase):
         self.accept(self.file)
         remember(self.file, lesson_fact(self.tmp / "other"))
         self.assertEqual(LessonFolder(self.kb).why_closed(self.file), "")
-        with mock.patch("kagkit.adapters.lesson_folder.read_identity", return_value=mock.Mock(visibility="private")):
+        with mock.patch("gungye_wiki.adapters.lesson_folder.read_identity", return_value=mock.Mock(visibility="private")):
             self.assertEqual(LessonFolder(self.tmp / "third").why_closed(self.file), NOT_ACCEPTED)
 
     def test_the_command_that_names_sources_does_not_take_a_file_of_lessons(self) -> None:
@@ -523,7 +523,7 @@ class RowsOfLessons(LessonCase):
         self.assertEqual(len(self.of_files()), 1)
 
     def test_two_sentences_with_one_id_get_no_row_and_are_both_named(self) -> None:
-        with mock.patch("kagkit.domain.lesson_files.lesson_id", return_value="abc123"):
+        with mock.patch("gungye_wiki.domain.lesson_files.lesson_id", return_value="abc123"):
             told = self.one()
         self.assertEqual((told.lessons, [line for _, line, _ in told.left_out]), (0, [3, 5]))
         self.assertEqual(self.of_files(), {})

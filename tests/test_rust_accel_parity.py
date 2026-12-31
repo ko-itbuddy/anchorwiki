@@ -8,15 +8,15 @@ import unittest
 from unittest import mock
 
 import tests  # noqa: F401 - settings of its own
-from kagkit.adapters.codec import sqldump6_accel as codec_accel
-from kagkit.adapters.codec.sqldump6 import parse_values
-from kagkit.domain import _rust_accel as accel
-from kagkit.domain.derived import split_identifier, tokenize_text
-from kagkit.domain.personal_data import (
+from gungye_wiki.adapters.codec import sqldump6_accel as codec_accel
+from gungye_wiki.adapters.codec.sqldump6 import parse_values
+from gungye_wiki.domain import _rust_accel as accel
+from gungye_wiki.domain.derived import split_identifier, tokenize_text
+from gungye_wiki.domain.personal_data import (
     EMAIL, KR_MOBILE, KR_RESIDENT, MAX_PATTERNS, Found, find_personal, mask_personal, read_settings, values_by_kind,
 )
-from kagkit.domain.redaction import find_values, mask_values
-from kagkit.domain.text_hash import sha256_text
+from gungye_wiki.domain.redaction import find_values, mask_values
+from gungye_wiki.domain.text_hash import sha256_text
 
 
 def _outcome(sql: str) -> tuple[object, ...]:
@@ -88,8 +88,8 @@ class RustParityTest(unittest.TestCase):
             observed = _snapshot(text, sql)
             with (
                 self.subTest(case=case),
-                mock.patch.object(accel, "kagkit_rs", None),
-                mock.patch.object(codec_accel, "kagkit_rs", None),
+                mock.patch.object(accel, "gungye_wiki_rs", None),
+                mock.patch.object(codec_accel, "gungye_wiki_rs", None),
             ):
                 self.assertEqual(observed, _snapshot(text, sql))
 
@@ -99,7 +99,7 @@ class RustParityTest(unittest.TestCase):
         text = "A\u030a\u0897\u0300\u0327"
         expected = unicodedata.normalize("NFC", text)
         self.assertEqual(accel.normalize_nfc(text), expected)
-        with mock.patch.object(accel, "kagkit_rs", None), mock.patch.object(codec_accel, "kagkit_rs", None):
+        with mock.patch.object(accel, "gungye_wiki_rs", None), mock.patch.object(codec_accel, "gungye_wiki_rs", None):
             self.assertEqual(accel.normalize_nfc(text), expected)
 
     def test_lone_surrogates_preserve_values_and_encoding_errors(self) -> None:
@@ -114,10 +114,10 @@ class RustParityTest(unittest.TestCase):
 
         observed = snapshot()
         self.assertEqual(observed[:3], (("utf-8", text, 6, 7, "surrogates not allowed"), ["first", "\ud800"], text))
-        with mock.patch.object(accel, "kagkit_rs", None), mock.patch.object(codec_accel, "kagkit_rs", None):
+        with mock.patch.object(accel, "gungye_wiki_rs", None), mock.patch.object(codec_accel, "gungye_wiki_rs", None):
             self.assertEqual(snapshot(), observed)
 
-    @unittest.skipIf(accel.kagkit_rs is None or codec_accel.kagkit_rs is None, "native extension is optional")
+    @unittest.skipIf(accel.gungye_wiki_rs is None or codec_accel.gungye_wiki_rs is None, "native extension is optional")
     def test_extension_entry_points(self) -> None:
         self.assertEqual(codec_accel.plain_values("1, 'a''b', FALSE"), [1, "a'b", False])
         self.assertEqual(accel.identifier_parts("HTTPClient"), ["HTTP", "Client"])

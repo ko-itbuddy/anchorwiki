@@ -8,12 +8,12 @@ import unittest
 from pathlib import Path
 
 import tests  # noqa: F401 - settings of its own
-from kagkit.adapters.cache._paths import as_on_disk, kept_name
-from kagkit.adapters.cache.kept_copies import ANSWERS, KeptCopies
-from kagkit.adapters.cache.kept_facts import KeptFacts
-from kagkit.adapters.cache.reading_cache import FolderReadings
-from kagkit.adapters.cache.view_cache import FolderViewCache
-from kagkit.domain.telling import Facts
+from gungye_wiki.adapters.cache._paths import as_on_disk, kept_name
+from gungye_wiki.adapters.cache.kept_copies import ANSWERS, KeptCopies
+from gungye_wiki.adapters.cache.kept_facts import KeptFacts
+from gungye_wiki.adapters.cache.reading_cache import FolderReadings
+from gungye_wiki.adapters.cache.view_cache import FolderViewCache
+from gungye_wiki.domain.telling import Facts
 
 
 class OneWikiOneCache(unittest.TestCase):

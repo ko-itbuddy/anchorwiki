@@ -18,20 +18,20 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402, F401 - settings of its own
-from kagkit.adapters.call_graph.reader import READERS  # noqa: E402
-from kagkit.adapters.call_graph.server_types import laid_over  # noqa: E402
-from kagkit.adapters.lsp.catalog import load_catalog  # noqa: E402
-from kagkit.adapters.lsp.pool import ServerSession  # noqa: E402
-from kagkit.adapters.lsp.workspace import Workspace  # noqa: E402
-from kagkit.adapters.route_map.syntax import MissingParsers, require_parsers  # noqa: E402
-from kagkit.application.map_kb_uc import MapPlan, translate  # noqa: E402
-from kagkit.application.map_uc import RouteMap, _one_each  # noqa: E402
-from kagkit.domain import signatures  # noqa: E402
-from kagkit.domain.code_facts import FileFacts, SymbolFact  # noqa: E402
-from kagkit.domain.model import Rows, Source, canonical_json  # noqa: E402
-from kagkit.domain.route_map import MapConfig  # noqa: E402
-from kagkit.domain.signatures import encode, param, with_signatures  # noqa: E402
-from kagkit.ports.lsp import ServerFailed, ServerUse  # noqa: E402
+from gungye_wiki.adapters.call_graph.reader import READERS  # noqa: E402
+from gungye_wiki.adapters.call_graph.server_types import laid_over  # noqa: E402
+from gungye_wiki.adapters.lsp.catalog import load_catalog  # noqa: E402
+from gungye_wiki.adapters.lsp.pool import ServerSession  # noqa: E402
+from gungye_wiki.adapters.lsp.workspace import Workspace  # noqa: E402
+from gungye_wiki.adapters.route_map.syntax import MissingParsers, require_parsers  # noqa: E402
+from gungye_wiki.application.map_kb_uc import MapPlan, translate  # noqa: E402
+from gungye_wiki.application.map_uc import RouteMap, _one_each  # noqa: E402
+from gungye_wiki.domain import signatures  # noqa: E402
+from gungye_wiki.domain.code_facts import FileFacts, SymbolFact  # noqa: E402
+from gungye_wiki.domain.model import Rows, Source, canonical_json  # noqa: E402
+from gungye_wiki.domain.route_map import MapConfig  # noqa: E402
+from gungye_wiki.domain.signatures import encode, param, with_signatures  # noqa: E402
+from gungye_wiki.ports.lsp import ServerFailed, ServerUse  # noqa: E402
 
 try:
     require_parsers()
@@ -149,7 +149,7 @@ class ServerTypes(unittest.TestCase):
 
     def test_a_private_value_in_a_type_of_the_server_is_not_kept(self) -> None:
         own = encode([param("a")])
-        with mock.patch("kagkit.domain.signatures.find_values", return_value=["x"]):
+        with mock.patch("gungye_wiki.domain.signatures.find_values", return_value=["x"]):
             self.assertEqual(laid_over(own, ([param("a")], "Key"), "typescript"), (own, False))
 
     def test_the_account_of_two_servers_for_one_language_keeps_what_both_told(self) -> None:

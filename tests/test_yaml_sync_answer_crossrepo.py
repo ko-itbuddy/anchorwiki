@@ -2,23 +2,27 @@
 
 from __future__ import annotations
 
+import io
 import json
 import subprocess
 import sys
 import tempfile
 import unittest
+from contextlib import redirect_stdout
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402, F401 - settings of its own
+from scripts import sync  # noqa: E402
 from tests import in_program  # noqa: E402
-from kagkit.domain.answer_schema import validate_ai_response_markdown  # noqa: E402
-from kagkit.domain.design_unit import DesignUnitSpec  # noqa: E402
-from kagkit.adapters.yaml_text import read_kag_yaml  # noqa: E402
-from kagkit.domain.yaml_config import (  # noqa: E402
+from gungye_wiki.domain.answer_schema import validate_ai_response_markdown  # noqa: E402
+from gungye_wiki.domain.design_unit import DesignUnitSpec  # noqa: E402
+from gungye_wiki.adapters.yaml_text import read_kag_yaml  # noqa: E402
+from gungye_wiki.domain.yaml_config import (  # noqa: E402
     lint_unit_against_conventions,
     merge_kag_config,
     validate_kag_config,
@@ -116,16 +120,25 @@ class TestYamlSyncAnswerCrossRepo(unittest.TestCase):
             bad_ok, _ = validate_ai_response_markdown("그냥 환불은 7일입니다.")
             self.assertFalse(bad_ok)
 
-            # Verify sync emits the host's scheduler recipes.
-            sched = _run_script("sync.py", ["schedule", "--kb", str(kb), "--every-minutes", "10"])
-            self.assertEqual(sched.returncode, 0)
-            sdata = json.loads(sched.stdout)
-            self.assertIn("herdr_core", sdata)
-            if sys.platform == "win32":
-                self.assertIn("windows_schtasks_create", sdata)
-                self.assertNotIn("linux_systemd_user_exec", sdata)
-            else:
-                self.assertIn("linux_systemd_user_exec", sdata)
+    def test_sync_schedule_emits_the_hosts_recipes(self) -> None:
+        # The command only prints recipes. Keep their paths within the Task Scheduler limit
+        # even when the checkout and temp folder used by the integration test are deeply nested.
+        drive = Path(ROOT.anchor)
+        kb = drive / "team-wiki"
+        out = io.StringIO()
+        with (
+            patch.object(sync, "ROOT", drive / "gungye-wiki"),
+            patch.object(sync, "on_path", return_value="uv"),
+            redirect_stdout(out),
+        ):
+            self.assertEqual(sync.main(["schedule", "--kb", str(kb), "--every-minutes", "10"]), 0)
+        sdata = json.loads(out.getvalue())
+        self.assertIn("herdr_core", sdata)
+        if sys.platform == "win32":
+            self.assertIn("windows_schtasks_create", sdata)
+            self.assertNotIn("linux_systemd_user_exec", sdata)
+        else:
+            self.assertIn("linux_systemd_user_exec", sdata)
 
 
 if __name__ == "__main__":

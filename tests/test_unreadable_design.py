@@ -15,7 +15,7 @@ for entry in (str(ROOT), str(ROOT / "tests")):
         sys.path.insert(0, entry)
 
 import tests  # noqa: E402, F401 - settings of its own
-from kagkit.domain.design_unit import DesignUnitSpec, render_unit_markdown  # noqa: E402
+from gungye_wiki.domain.design_unit import DesignUnitSpec, render_unit_markdown  # noqa: E402
 from scripts import add_source, check, extract, fetch, ingest, init  # noqa: E402
 from scripts._wiring import load_kb_context  # noqa: E402
 from test_peers import run  # noqa: E402
@@ -31,7 +31,7 @@ class UnreadableDesignTest(unittest.TestCase):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         top = Path(folder.name).resolve()
-        environ = mock.patch.dict(os.environ, KAG_CONFIG_DIR=str(top / "c"), KAG_CACHE_DIR=str(top / "k"))
+        environ = mock.patch.dict(os.environ, GUNGYE_WIKI_CONFIG_DIR=str(top / "c"), GUNGYE_WIKI_CACHE_DIR=str(top / "k"))
         environ.start()
         self.addCleanup(environ.stop)
         self.designs, self.kb = top / "designs", str(top / "kb")

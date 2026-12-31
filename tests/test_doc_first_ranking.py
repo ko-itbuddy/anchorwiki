@@ -6,12 +6,12 @@ import json
 import unittest
 from dataclasses import dataclass
 
-from kagkit.application.query_uc import DOC_FIRST, _NO_GUIDE, passage_rank
-from kagkit.domain.alignment import content_words
-from kagkit.domain.answer_schema import build_answer_packet
-from kagkit.domain.decision import OPEN
-from kagkit.domain.documents import DOCUMENT
-from kagkit.domain.korean_stem import search_text
+from gungye_wiki.application.query_uc import DOC_FIRST, _NO_GUIDE, passage_rank
+from gungye_wiki.domain.alignment import content_words
+from gungye_wiki.domain.answer_schema import build_answer_packet
+from gungye_wiki.domain.decision import OPEN
+from gungye_wiki.domain.documents import DOCUMENT
+from gungye_wiki.domain.korean_stem import search_text
 from tests.test_fresh_read import GitKBCase, commit_push
 
 

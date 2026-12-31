@@ -7,13 +7,13 @@ from unittest.mock import Mock
 
 import tests  # noqa: F401
 
-from kagkit.adapters.call_graph.reader import TsFunctionCallReader
-from kagkit.application.map_kb_uc import MapPlan, translate
-from kagkit.application.map_uc import RouteMap
-from kagkit.application.map_write_uc import _Drawer
-from kagkit.domain.code_facts import RefFact
-from kagkit.domain.model import Anchor, Source
-from kagkit.domain.route_map import MapConfig
+from gungye_wiki.adapters.call_graph.reader import TsFunctionCallReader
+from gungye_wiki.application.map_kb_uc import MapPlan, translate
+from gungye_wiki.application.map_uc import RouteMap
+from gungye_wiki.application.map_write_uc import _Drawer
+from gungye_wiki.domain.code_facts import RefFact
+from gungye_wiki.domain.model import Anchor, Source
+from gungye_wiki.domain.route_map import MapConfig
 
 TOOLS = {"tools.js": "\nexport function run() {}\n"}
 IMPORT = "import * as tools from './tools';\n"

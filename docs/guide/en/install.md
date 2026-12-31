@@ -1,17 +1,46 @@
 # Install (AI Plugin & One-line CLI)
 
+## 0.10.0 migration and CLI installation
+
+`anc` is retired and has no compatibility shim. Use `gye`. `gye setup` automatically removes the old `~/.local/bin/anc` shim (`anc.cmd` on Windows) when it finds `LEGACY_SHIM_MARK`, preserving foreign binaries. If the old settings directory exists and the new one is absent, setup prompts you to copy only settings files that exist to `~/.config/gungye-wiki/`. The repository is now `ko-itbuddy/gungye-wiki`, the Python package is `gungye_wiki/`, the environment prefix is `GUNGYE_WIKI_*`, and the command is `gye`. Existing `kb.toml`, `kag.yaml`, and `sqldump-6` files are compatible.
+
+After moving from 0.9.5, the old `~/.config/anchorwiki/` settings and `~/.local/share/anchorwiki/program/` program remain. First check whether either settings folder already has files with the same names. Create the new folder with `install -d -m 700 ~/.config/gungye-wiki`, then copy only files that exist in the old folder and protect each copied file with `chmod 600`. Before your first KB check, run `gye build --kb <name or path>` once. The default `gye self uninstall` removes the new program, `gye` command, and AI integrations, while keeping your KBs, both settings folders, and the old program folder. Check your copy and what you want to keep before removing the old folders yourself. See the [update guide](update.md#from-095-to-0100) for the full steps.
+
+Choose an installation command for your platform or package manager.
+
+npm runs `gye` from PATH when available. Otherwise it runs `uvx`, which requires uv to be installed.
+
+```sh
+uv tool install gungye-wiki
+pipx install gungye-wiki
+npm i -g gungye-wiki
+npx gungye-wiki --version
+brew install ko-itbuddy/tap/gungye-wiki
+scoop bucket add gungye-wiki https://github.com/ko-itbuddy/scoop-bucket && scoop install gungye-wiki
+```
+
+WinGet is not included in 0.10.0 because it rejects the nested `.cmd` file. It will be available in a later version (#575).
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/ko-itbuddy/gungye-wiki/main/install.sh | sh
+```
+
+```powershell
+irm https://raw.githubusercontent.com/ko-itbuddy/gungye-wiki/main/install.ps1 | iex
+```
+
 ## Install as an AI plugin
 
-This is the recommended way to use AnchorWiki. Running the [one-line installer](#install-with-one-line-cli) (`install.sh` on macOS/Linux, `install.ps1` on Windows) or `anc self plugins --yes` automatically configures plugins, skills, and hooks for detected `claude`, `codex`, and `agy` homes in one shot—the commands below are only for manual per-CLI installation. Install the plugin once in your AI agent, and you can ask grounded questions and keep work logs/lessons from any project folder without cloning AnchorWiki into every repo. You need Git and uv (or Python 3.11+ without uv); the first run fetches the parser packages once (~5 MB).
+This is the recommended way to use Gungye Wiki. Running the [one-line installer](#install-with-one-line-cli) (`install.sh` on macOS/Linux, `install.ps1` on Windows) or `gye self plugins --yes` automatically configures plugins, skills, and hooks for detected `claude`, `codex`, and `agy` homes in one shot—the commands below are only for manual per-CLI installation. Install the plugin once in your AI agent, and you can ask grounded questions and keep work logs/lessons from any project folder without cloning Gungye Wiki into every repo. You need Git and uv (or Python 3.11+ without uv); the first run fetches the parser packages once (~5 MB).
 
 ```sh
 # Claude Code
-claude plugin marketplace add ko-itbuddy/anchorwiki
-claude plugin install anchorwiki@anchorwiki-marketplace
+claude plugin marketplace add ko-itbuddy/gungye-wiki
+claude plugin install gungye-wiki@gungye-wiki-marketplace
 
 # Codex CLI
-codex plugin marketplace add ko-itbuddy/anchorwiki
-codex plugin add anchorwiki@anchorwiki-marketplace
+codex plugin marketplace add ko-itbuddy/gungye-wiki
+codex plugin add gungye-wiki@gungye-wiki-marketplace
 
 # Antigravity (agy): pass the extracted plugin folder
 agy plugin install <folder>
@@ -20,50 +49,49 @@ agy plugin install <folder>
 gemini extensions install <folder>
 
 # Fetch parser packages once
-anc install parsers --yes
+gye install parsers --yes
 ```
 
 - Restart your AI agent after installing. In Codex CLI, approve the guard hook under `/hooks`.
-- Refer to a KB by its folder path or its local name from `anc peers list`.
+- Refer to a KB by its folder path or its local name from `gye peers list`.
 - Whenever an agent asks for `trust`, paste the printed command into your own terminal. Only a person approves trust.
 - Removing or reinstalling the plugin leaves your knowledge bases and `@work` log untouched.
-- For the 5 automatic hooks, 15 skills, and copy-paste prompts, see [How Hooks & Skills Work — Practical Prompt Guide](hooks-and-prompts.md).
-- To make and change wikis, you can [open an AI tool in the folder of AnchorWiki](open-ai.md).
+- For the 5 automatic hooks, 20 skills, and copy-paste prompts, see [How Hooks & Skills Work — Practical Prompt Guide](hooks-and-prompts.md).
+- To make and change wikis, you can [open an AI tool in the folder of Gungye Wiki](open-ai.md).
 
 ---
 
 ## Install with one line (CLI)
 
-On macOS and Linux, one line installs AnchorWiki, and `anc` then works in any folder. [Git](https://git-scm.com/) and [uv](https://docs.astral.sh/uv/) have to be there first. If one is missing, the script says which and stops. It does not install them for you.
+On macOS and Linux, one line installs Gungye Wiki, and `gye` then works in any folder. [Git](https://git-scm.com/) and [uv](https://docs.astral.sh/uv/) have to be there first. If one is missing, the script says which and stops. It does not install them for you.
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/ko-itbuddy/anchorwiki/main/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/ko-itbuddy/gungye-wiki/main/install.sh | sh
 ```
 
-You can read [install.sh](../../../install.sh) before you run it. To choose a version, end the line with `| sh -s -- X.Y.Z`. This works from version 0.8.0 on.
-To install only the CLI and skip automatic plugin setup, set `ANCHORWIKI_SKIP_PLUGINS=1`; you can sync plugins later with `anc self plugins --yes`.
+You can read [install.sh](../../../install.sh) before you run it. To choose a version, end the line with `| sh -s -- X.Y.Z`. The current script installs version 0.10.0 and later. For earlier versions, use the script from the matching tag, such as [v0.9.5/install.sh](https://raw.githubusercontent.com/ko-itbuddy/gungye-wiki/v0.9.5/install.sh).
+To install only the CLI and skip automatic plugin setup, set `GUNGYE_WIKI_SKIP_PLUGINS=1`; you can sync plugins later with `gye self plugins --yes`.
 
 Then ask like this.
 
 ```bash
-anc ask "where is the refund period checked?" --kb ../team-wiki/kb
+gye ask "where is the refund period checked?" --kb ../team-wiki/kb
 ```
 
 - **Windows (PowerShell):** install with one line below. You can read [install.ps1](../../../install.ps1) before you run it.
   ```powershell
-  irm https://raw.githubusercontent.com/ko-itbuddy/anchorwiki/main/install.ps1 | iex
+  irm https://raw.githubusercontent.com/ko-itbuddy/gungye-wiki/main/install.ps1 | iex
   ```
-  Or use `git clone` as in the [README](../../i18n/README.en.md#try-it-in-5-minutes), then run `uv run scripts/anc.py setup` in that folder.
-- **Homebrew and winget:** not there yet. They are planned for later.
-- **The example knowledge bases:** a program installed this way holds no examples and no tests. To try an example, get [anchorwiki-examples](https://github.com/ko-itbuddy/anchorwiki-examples) and follow its README.
+  Or use `git clone` as in the [README](../../i18n/README.en.md#try-it-in-5-minutes), then run `uv run scripts/gye.py setup` in that folder.
+- **The example knowledge bases:** a program installed this way holds no examples and no tests. To try an example, get [examples](https://github.com/ko-itbuddy/gungye-wiki/tree/main/examples) and follow its README.
 
 ## What changes on your computer
 
 | Place | What |
 |---|---|
-| `~/.local/share/anchorwiki/program` | the program; when `ANCHORWIKI_HOME` is set, `program` below that folder |
-| `~/.local/bin/anc` | the command |
-| `~/.cache/kag-harness` | temporary files that can be made again |
+| `~/.local/share/gungye-wiki/program` | the program; when `GUNGYE_WIKI_HOME` is set, `program` below that folder |
+| `~/.local/bin/gye` | the command |
+| `~/.cache/gungye-wiki` | temporary files that can be made again |
 
 It needs no administrator rights, and stops when it is run with `sudo`. It does not change your shell profile; when `~/.local/bin` is not in `PATH`, it tells you to add it. uv keeps files in its own folders and downloads a Python when no suitable one is there.
 
@@ -77,46 +105,48 @@ The script downloads the archive of a published release and compares its SHA-256
 ## Get a new version
 
 ```sh
-anc self           # the version, its folder, and whether it updates by itself
-anc self update    # installs a higher version and syncs detected AI plugins/skills/hooks (claude, codex, agy)
-anc self update --no-plugins  # update only the CLI
-anc self plugins --yes  # detect & sync AI tool plugins, instructions, skills, and hooks (--dry-run to preview)
+gye self           # the version, its folder, and whether it updates by itself
+gye self update    # installs a higher version and syncs detected AI plugins/skills/hooks (claude, codex, agy)
+gye self update --no-plugins  # update only the CLI
+gye self plugins --yes  # detect & sync AI tool plugins, instructions, skills, and hooks (--dry-run to preview)
 ```
 
-`anc self update` updates the CLI and then synchronizes plugins, instructions, skills, and hooks for initialized AI tools (Antigravity, Claude Code, Codex, and existing local Gemini CLI extensions) in both interactive terminals and AI sessions (pass `--no-plugins` to skip). Only the background daily updater (`anc self auto on`) leaves a `anc self plugins` reminder instead of modifying plugin folders. Restart each changed AI tool after syncing plugins so the new instructions load.
+`gye self update` updates the CLI and then synchronizes plugins, instructions, skills, and hooks for initialized AI tools (Antigravity, Claude Code, Codex, and existing local Gemini CLI extensions) in both interactive terminals and AI sessions (pass `--no-plugins` to skip). Only the background daily updater (`gye self auto on`) leaves a `gye self plugins` reminder instead of modifying plugin folders. Restart each changed AI tool after syncing plugins so the new instructions load.
 
 **Copy-paste prompts for your AI:**
-- Auto-install & wire: `Run install.sh (or install.ps1 on Windows) to auto-configure AnchorWiki plugins, skills, and hooks for Claude Code, Codex, and Antigravity, then run "anc install parsers --yes" and "anc doctor --no-lsp" and report the result.`
-- Update: `Run "anc self update" and "anc doctor --no-lsp" to update AnchorWiki and every detected AI tool's plugins, skills, and hooks to the latest version.`
-- Clean uninstall (preserves KBs, @work logs, and GitHub repos): `Run "anc self uninstall --dry-run" first to show what will be removed and preserved; after I confirm, run "anc self uninstall --yes".`
+- Auto-install & wire: `Run install.sh (or install.ps1 on Windows) to auto-configure Gungye Wiki plugins, skills, and hooks for Claude Code, Codex, and Antigravity, then run "gye install parsers --yes" and "gye doctor --no-lsp" and report the result.`
+- Update: `Run "gye self update" and "gye doctor --no-lsp" to update Gungye Wiki and every detected AI tool's plugins, skills, and hooks to the latest version.`
+- Clean uninstall (preserves KBs, @work logs, and GitHub repos): `Run "gye self uninstall --dry-run" first to show what will be removed and preserved; after I confirm, run "gye self uninstall --yes".`
 
-- **Antigravity (`agy plugin install`):** `program/versions/<version>/` may contain a `.venv` symlink that `agy` refuses. `anc self plugins` stages a clean copy without `.venv`, `.git`, or symlinks before installing. If installing manually, use a fresh release archive or a copy without `.venv`.
+- **Antigravity (`agy plugin install`):** `program/versions/<version>/` may contain a `.venv` symlink that `agy` refuses. `gye self plugins` stages a clean copy without `.venv`, `.git`, or symlinks before installing. If installing manually, use a fresh release archive or a copy without `.venv`.
 
 Automatic update is **off**. Only a person can turn it on, in a terminal.
 
 ```bash
-anc self auto on
-anc self auto off
+gye self auto on
+gye self auto off
 ```
 
-When it is on, it looks for a new version at most once a day, after an `anc` command has ended. While it is on, it installs new versions published in this repository without asking you again.
+When it is on, it looks for a new version at most once a day, after an `gye` command has ended. While it is on, it installs new versions published in this repository without asking you again.
 
 - It installs only a published version higher than yours, with the same comparison as above. A version whose first number changes (1.x to 2.x) is only announced.
-- It changes nothing while another `anc` command is running. The new version is used from the next command on. It cannot see a script that was started without `anc`, but the new version goes into another folder, so the files of that script do not change.
+- It changes nothing while another `gye` command is running. The new version is used from the next command on. It cannot see a script that was started without `gye`, but the new version goes into another folder, so the files of that script do not change.
 - If the new version does not start, you keep the one you had. The version just before stays, older ones are deleted.
-- The next command tells you once what was done, or why it could not be done. `anc self` shows it again.
-- Knowledge bases are not moved or changed. If a new version needs something from you, the [change log](https://github.com/ko-itbuddy/anchorwiki/blob/main/CHANGELOG.md) says so (Korean).
+- The next command tells you once what was done, or why it could not be done. `gye self` shows it again.
+- Knowledge bases are not moved or changed. If a new version needs something from you, the [change log](https://github.com/ko-itbuddy/gungye-wiki/blob/main/CHANGELOG.md) says so (Korean).
 
-If you installed with `git clone` or as a plugin, `anc self` changes nothing. A clone gets new versions with `git pull`, a plugin through the AI tool.
+If you installed with `git clone` or as a plugin, `gye self` changes nothing. A clone gets new versions with `git pull`, a plugin through the AI tool.
 
 ## Uninstall
 
 **Your knowledge bases (KBs), work logs (`@work`), and GitHub repositories are never deleted under any flag.**
 
 ```sh
-anc self uninstall --dry-run   # preview what will be removed and what stays safe
-anc self uninstall             # remove program, anc command, and AI tool plugins/hooks
-anc self uninstall --all       # also remove cache, language servers, and settings
+gye self uninstall --dry-run   # preview what will be removed and what stays safe
+gye self uninstall             # remove program, gye command, and AI tool plugins/hooks
+gye self uninstall --all       # also remove cache, language servers, and settings
 ```
+
+After moving from 0.9.5 to 0.10.0, the default uninstall removes only the new program, `gye` command, and AI integrations. The old program under `~/.local/share/anchorwiki/program/` and settings under `~/.config/anchorwiki/` and `~/.config/gungye-wiki/` stay; check the copied settings and what you want to keep before cleaning them up yourself.
 
 Pick specific parts with `--cache`, `--lsp`, `--config`, `--no-plugins`, or `--yes`. Non-interactive runs require `--yes`, and active `commands.lock` prevents removal while printing leftover items and manual cleanup commands. If you made files of your own inside the program folder, that version's folder is kept and you are told where it is.

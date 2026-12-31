@@ -16,12 +16,12 @@ from pathlib import Path
 from unittest import mock
 
 import tests  # noqa: F401 - settings of its own
-from kagkit.adapters import debug_log
-from kagkit.adapters.system import file_lock
-from kagkit.adapters.system.file_lock import take_lock, try_lock
-from kagkit.adapters.vcs import server_turns
-from kagkit.adapters.vcs.git_env import run_git, stream_git
-from kagkit.domain import steps
+from gungye_wiki.adapters import debug_log
+from gungye_wiki.adapters.system import file_lock
+from gungye_wiki.adapters.system.file_lock import take_lock, try_lock
+from gungye_wiki.adapters.vcs import server_turns
+from gungye_wiki.adapters.vcs.git_env import run_git, stream_git
+from gungye_wiki.domain import steps
 from scripts import add_source, answer, build, doctor, ingest, init, query, show_times
 from tests.test_peers import run
 
@@ -35,7 +35,7 @@ class TestDebugLog(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         cls.addClassCleanup(tmp.cleanup)
         cls.tmp = Path(tmp.name).resolve()
-        cls.enterClassContext(mock.patch.dict(os.environ, {"KAG_CACHE_DIR": str(cls.tmp / "cache")}))
+        cls.enterClassContext(mock.patch.dict(os.environ, {"GUNGYE_WIKI_CACHE_DIR": str(cls.tmp / "cache")}))
         cls.kb = cls.tmp / PLANTED / "kb"
         (cls.tmp / PLANTED / "rules").mkdir(parents=True)
         (cls.tmp / PLANTED / "rules" / "beds.md").write_text(f"# Beds\n\nThe greenhouse opens at nine. password = {PLANTED}\n", encoding="utf-8")
@@ -49,7 +49,7 @@ class TestDebugLog(unittest.TestCase):
     def setUp(self) -> None:
         cache = tempfile.TemporaryDirectory(dir=self.tmp)
         self.addCleanup(cache.cleanup)
-        self.enterContext(mock.patch.dict(os.environ, {"KAG_CACHE_DIR": cache.name}))
+        self.enterContext(mock.patch.dict(os.environ, {"GUNGYE_WIKI_CACHE_DIR": cache.name}))
         os.environ.pop(debug_log.VARIABLE, None)
 
     def ask(self, *args: str, script=answer) -> tuple[int, str]:
@@ -163,7 +163,7 @@ class TestDebugLog(unittest.TestCase):
         self.assertNotIn(PLANTED, json.dumps(line))
 
     def test_two_programs_lose_and_mix_no_line(self) -> None:
-        code = "from kagkit.adapters.debug_log import recording\nfor _ in range(2):\n  with recording('try') as kept: kept.code = 0"
+        code = "from gungye_wiki.adapters.debug_log import recording\nfor _ in range(2):\n  with recording('try') as kept: kept.code = 0"
 
         def start(_: int) -> int:
             return subprocess.run([sys.executable, "-c", code], cwd=ROOT, check=False).returncode

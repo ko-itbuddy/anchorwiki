@@ -6,7 +6,7 @@ clone of that repository. It gets what the commit at HEAD holds: the originals (
 of tests/examples_repo/, the licence, and the wikis, whose evidence `update.py` moves to commits of that clone. It
 commits there and pushes nothing. A wiki goes public only when a person says so: in a terminal it asks for each wiki
 that is not declared yet. `--check` says what the clone holds differently; published.json there tells it what each
-wiki was made of. For the maintainers of AnchorWiki; `check_release.py ready` asks it too.
+wiki was made of. For the maintainers of Gungye Wiki; `check_release.py ready` asks it too.
 
 Exit codes: 0 done, or nothing differs; 1 something differs; 2 it could not start or a step failed.
 """
@@ -26,9 +26,9 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from kagkit.adapters.peers import read_identity, write_identity  # noqa: E402
-from kagkit.domain.model import DEFAULT_FORMAT  # noqa: E402
-from kagkit.domain.shell_words import quoted  # noqa: E402
+from gungye_wiki.adapters.peers import read_identity, write_identity  # noqa: E402
+from gungye_wiki.domain.model import DEFAULT_FORMAT  # noqa: E402
+from gungye_wiki.domain.shell_words import quoted  # noqa: E402
 
 URL = "https://github.com/ko-itbuddy/anchorwiki-examples"
 MANIFEST = "published.json"
@@ -90,7 +90,7 @@ def _manifest(folder: Path) -> dict[str, dict[str, str]]:
 
 
 def _program(*args: str) -> int:
-    """A command of AnchorWiki as it is here. Its terminal is ours: a question reaches the person."""
+    """A command of Gungye Wiki as it is here. Its terminal is ours: a question reaches the person."""
     return subprocess.run([sys.executable, str(ROOT / "scripts" / args[0]), *args[1:]], check=False).returncode
 
 
@@ -136,7 +136,7 @@ def publish(folder: Path, source: Path = ROOT, address: str | None = None) -> No
         file = folder / path
         file.parent.mkdir(parents=True, exist_ok=True)
         file.write_bytes(_git(source, "cat-file", "blob", made[path][1]))
-    _commit(folder, [*plain, *gone], "docs: the examples of AnchorWiki")
+    _commit(folder, [*plain, *gone], "docs: the examples of Gungye Wiki")
 
     outputs = dict(before["files"])
     for wiki in wikis:

@@ -9,14 +9,14 @@ from types import SimpleNamespace
 from typing import Any
 
 import tests  # noqa: F401  (settings of the test run)
-from kagkit.application.can_it_be_uc import SqlReading, can_column_be, facts_of
-from kagkit.domain.can_it_be import NO_WAY_FOUND, DEFINITION_READ, NO_OPEN_PLACE, NOT_NAMED, SOURCES_READ, UNKNOWN, WRITERS_KNOWN, Facts, Verdict, Writer
-from kagkit.domain.value_use import ROW_LEFT_OUT
-from kagkit.domain.db_schema import Inherit, Place, Statement, TableName
-from kagkit.domain.model import SourceUnreachableError
-from kagkit.domain.reach import BEHIND, NEVER_READ, NO_READER, NOT_ASKED, READ_FAILED
-from kagkit.ports.ddl import FileDdl
-from kagkit.ports.route_map import SourceFiles
+from gungye_wiki.application.can_it_be_uc import SqlReading, can_column_be, facts_of
+from gungye_wiki.domain.can_it_be import NO_WAY_FOUND, DEFINITION_READ, NO_OPEN_PLACE, NOT_NAMED, SOURCES_READ, UNKNOWN, WRITERS_KNOWN, Facts, Verdict, Writer
+from gungye_wiki.domain.value_use import ROW_LEFT_OUT
+from gungye_wiki.domain.db_schema import Inherit, Place, Statement, TableName
+from gungye_wiki.domain.model import SourceUnreachableError
+from gungye_wiki.domain.reach import BEHIND, NEVER_READ, NO_READER, NOT_ASKED, READ_FAILED
+from gungye_wiki.ports.ddl import FileDdl
+from gungye_wiki.ports.route_map import SourceFiles
 from tests.test_how_far_it_looked import Git, Wiki
 from tests.test_look_before_a_change import PACK, Known
 

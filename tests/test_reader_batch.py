@@ -9,9 +9,9 @@ from collections.abc import Callable
 from pathlib import Path
 
 import tests  # noqa: E402, F401
-from kagkit.adapters.fs import LocalFS
-from kagkit.application.reader_batch_uc import run_batch
-from kagkit.domain.reader_batch import BatchItem, verify_result
+from gungye_wiki.adapters.fs import LocalFS
+from gungye_wiki.application.reader_batch_uc import run_batch
+from gungye_wiki.domain.reader_batch import BatchItem, verify_result
 from scripts.reader import _read_batch_file
 
 

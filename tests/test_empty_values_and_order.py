@@ -5,13 +5,13 @@ from __future__ import annotations
 import unittest
 from collections.abc import Collection
 
-from kagkit.adapters.route_map.source_tree import skip_reason
-from kagkit.application.can_it_be_uc import SqlReading, look_beside
-from kagkit.application.db_kb_uc import DdlSetting
-from kagkit.domain.db_schema import is_undo_file, order_files
-from kagkit.domain.route_map import Unread
-from kagkit.domain.table_named import names, open_lines, runs
-from kagkit.ports.route_map import SourceFiles
+from gungye_wiki.adapters.route_map.source_tree import skip_reason
+from gungye_wiki.application.can_it_be_uc import SqlReading, look_beside
+from gungye_wiki.application.db_kb_uc import DdlSetting
+from gungye_wiki.domain.db_schema import is_undo_file, order_files
+from gungye_wiki.domain.route_map import Unread
+from gungye_wiki.domain.table_named import names, open_lines, runs
+from gungye_wiki.ports.route_map import SourceFiles
 from tests.test_table_access import needs_parsers
 
 
@@ -38,8 +38,8 @@ class _Files:
 
 
 def _look(table: str, schema: str, more: dict[str, str]) -> object:
-    from kagkit.adapters.ddl.by_file import DefinitionReader
-    from kagkit.adapters.table_access.texts_in_code import texts_in
+    from gungye_wiki.adapters.ddl.by_file import DefinitionReader
+    from gungye_wiki.adapters.table_access.texts_in_code import texts_in
 
     repos: dict[str, dict[str, str]] = {"shop": {"db/V1.sql": schema, **more}}
     settings = {"shop": DdlSetting("shop", "main", ("db",), "postgres")}
@@ -84,7 +84,7 @@ class TableNamedTest(unittest.TestCase):
         self.assertFalse(names("score", "SELECT * FROM score_log"))
 
     def test_urls_and_commands_are_not_skipped(self) -> None:
-        from kagkit.domain.table_named import CodeText
+        from gungye_wiki.domain.table_named import CodeText
 
         self.assertEqual(
             open_lines("", [CodeText("https://db.example/rest/v1/score", (1, 1))], {"score"}, ()),

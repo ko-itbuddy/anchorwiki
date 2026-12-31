@@ -8,11 +8,11 @@ import unittest
 from pathlib import Path
 
 import tests  # noqa: F401 - settings of its own
-from kagkit.adapters.call_graph.sites import parse_code
+from gungye_wiki.adapters.call_graph.sites import parse_code
 from tests.living_codec import WikiCodec
-from kagkit.domain.node_id import place_of
-from kagkit.domain.qualified_name import named_twice
-from kagkit.domain.writer_rules import attrs_of
+from gungye_wiki.domain.node_id import place_of
+from gungye_wiki.domain.qualified_name import named_twice
+from gungye_wiki.domain.writer_rules import attrs_of
 from scripts import add_source, ddl, init
 from scripts import map as map_cli
 from tests.test_map_kb import run

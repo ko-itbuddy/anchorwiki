@@ -14,14 +14,14 @@ for place in (str(ROOT), str(ROOT / "tests")):
 
 import tests  # noqa: E402, F401 - settings of its own
 
-from kagkit.adapters.route_map.bodies import DeclaredBodies  # noqa: E402
-from kagkit.adapters.route_map.express_routes import ExpressRouteReader  # noqa: E402
-from kagkit.adapters.route_map.fastapi_routes import FastApiRouteReader  # noqa: E402
-from kagkit.adapters.route_map.nest_routes import NestRouteReader  # noqa: E402
-from kagkit.adapters.route_map.spring_routes import SpringRouteReader  # noqa: E402
-from kagkit.adapters.route_map.ts_calls import TsCallReader  # noqa: E402
-from kagkit.domain.bodies import FIELD, FIELD_UNTYPED, REQUEST, RESPONSE, Body  # noqa: E402
-from kagkit.domain.route_map import MapConfig, Route  # noqa: E402
+from gungye_wiki.adapters.route_map.bodies import DeclaredBodies  # noqa: E402
+from gungye_wiki.adapters.route_map.express_routes import ExpressRouteReader  # noqa: E402
+from gungye_wiki.adapters.route_map.fastapi_routes import FastApiRouteReader  # noqa: E402
+from gungye_wiki.adapters.route_map.nest_routes import NestRouteReader  # noqa: E402
+from gungye_wiki.adapters.route_map.spring_routes import SpringRouteReader  # noqa: E402
+from gungye_wiki.adapters.route_map.ts_calls import TsCallReader  # noqa: E402
+from gungye_wiki.domain.bodies import FIELD, FIELD_UNTYPED, REQUEST, RESPONSE, Body  # noqa: E402
+from gungye_wiki.domain.route_map import MapConfig, Route  # noqa: E402
 from test_route_map import NEEDS_PARSERS  # noqa: E402
 
 

@@ -29,34 +29,34 @@ from scripts._python import stop_if_too_old  # noqa: E402
 
 stop_if_too_old("check", packages=True)  # before an import that such a Python cannot do
 
-from kagkit.adapters.vcs.git_env import NotAccepted  # noqa: E402
-from kagkit.adapters.vcs.git_vcs import GitVersionControl  # noqa: E402
-from kagkit.adapters.vcs.inside import in_same_repository, is_inside  # noqa: E402
-from kagkit.adapters.vcs.trust import shown  # noqa: E402
-from kagkit.adapters.cache.left_text import database_copies  # noqa: E402
-from kagkit.adapters.lasting_places import not_lasting  # noqa: E402
-from kagkit.adapters.log_rows import lessons_read  # noqa: E402
-from kagkit.adapters.lsp.catalog import pinned_versions  # noqa: E402
-from kagkit.adapters.program import as_commands_for  # noqa: E402
-from kagkit.adapters.store.made_anew import faults_of_files, line_of_key, merge_hint_for  # noqa: E402
-from kagkit.application.build_uc import build_kb  # noqa: E402
-from kagkit.application.config_uc import idle_settings  # noqa: E402
-from kagkit.application.check_uc import CheckResult, copied_originals, files_not_in_git, run_checks, stored_personal  # noqa: E402
-from kagkit.application.hygiene_uc import baseline_entries, find_duplicate_locators, find_orphans, split_against_baseline  # noqa: E402
-from kagkit.application.missing_text_uc import missing_in  # noqa: E402
-from kagkit.application.update_uc import not_begun, why_unread  # noqa: E402
-from kagkit.application.sources import own_sources, resolve_source  # noqa: E402
-from kagkit.application.unstored_docs_uc import notice, unstored_docs  # noqa: E402
-from kagkit.domain.checks import pack_valid  # noqa: E402
-from kagkit.domain.imported_sieve import summary as sieve_summary  # noqa: E402
-from kagkit.domain.lesson_files import LESSONS  # noqa: E402
-from kagkit.domain.model import Rows, local_columns  # noqa: E402
-from kagkit.domain.redaction import mask_values  # noqa: E402
-from kagkit.domain.shell_words import quoted  # noqa: E402
-from kagkit.domain.source_state import is_read  # noqa: E402
-from kagkit.domain.told import one_line  # noqa: E402
-from kagkit.domain.personal_data import looks_like  # noqa: E402
-from kagkit.domain.read_once import doubles, nests  # noqa: E402
+from gungye_wiki.adapters.vcs.git_env import NotAccepted  # noqa: E402
+from gungye_wiki.adapters.vcs.git_vcs import GitVersionControl  # noqa: E402
+from gungye_wiki.adapters.vcs.inside import in_same_repository, is_inside  # noqa: E402
+from gungye_wiki.adapters.vcs.trust import shown  # noqa: E402
+from gungye_wiki.adapters.cache.left_text import database_copies  # noqa: E402
+from gungye_wiki.adapters.lasting_places import not_lasting  # noqa: E402
+from gungye_wiki.adapters.log_rows import lessons_read  # noqa: E402
+from gungye_wiki.adapters.lsp.catalog import pinned_versions  # noqa: E402
+from gungye_wiki.adapters.program import as_commands_for  # noqa: E402
+from gungye_wiki.adapters.store.made_anew import faults_of_files, line_of_key, merge_hint_for  # noqa: E402
+from gungye_wiki.application.build_uc import build_kb  # noqa: E402
+from gungye_wiki.application.config_uc import idle_settings  # noqa: E402
+from gungye_wiki.application.check_uc import CheckResult, copied_originals, files_not_in_git, run_checks, stored_personal  # noqa: E402
+from gungye_wiki.application.hygiene_uc import baseline_entries, find_duplicate_locators, find_orphans, split_against_baseline  # noqa: E402
+from gungye_wiki.application.missing_text_uc import missing_in  # noqa: E402
+from gungye_wiki.application.update_uc import not_begun, why_unread  # noqa: E402
+from gungye_wiki.application.sources import own_sources, resolve_source  # noqa: E402
+from gungye_wiki.application.unstored_docs_uc import notice, unstored_docs  # noqa: E402
+from gungye_wiki.domain.checks import pack_valid  # noqa: E402
+from gungye_wiki.domain.imported_sieve import summary as sieve_summary  # noqa: E402
+from gungye_wiki.domain.lesson_files import LESSONS  # noqa: E402
+from gungye_wiki.domain.model import Rows, local_columns  # noqa: E402
+from gungye_wiki.domain.redaction import mask_values  # noqa: E402
+from gungye_wiki.domain.shell_words import quoted  # noqa: E402
+from gungye_wiki.domain.source_state import is_read  # noqa: E402
+from gungye_wiki.domain.told import one_line  # noqa: E402
+from gungye_wiki.domain.personal_data import looks_like  # noqa: E402
+from gungye_wiki.domain.read_once import doubles, nests  # noqa: E402
 from scripts._imported_sieve import counts as sieve_counts, findings as sieve_findings  # noqa: E402
 from scripts._linked import linked_lines  # noqa: E402
 from scripts._log_doubles import notes_of_check  # noqa: E402
@@ -373,11 +373,11 @@ def _say_not_looked_at(ctx: KBContext, may_be_unread: Collection[str]) -> bool:
 
 
 def _light(kb: str) -> int:
-    from kagkit.adapters.codec.light_check import check_merged
-    from kagkit.adapters.program import version_in
+    from gungye_wiki.adapters.codec.light_check import check_merged
+    from gungye_wiki.adapters.program import version_in
 
     try:
-        matched = check_merged(Path(kb), version_in(ROOT), base_ref=os.environ.get("ANCHORWIKI_BASE_REF", ""))
+        matched = check_merged(Path(kb), version_in(ROOT), base_ref=os.environ.get("GUNGYE_WIKI_BASE_REF", ""))
     except (OSError, ValueError, RuntimeError) as exc:
         print(f"FAIL light check: {one_line(mask_values(str(exc)))}")
         return 1
@@ -388,9 +388,9 @@ def _light(kb: str) -> int:
 
 
 def _stamp(kb: Path) -> int:
-    from kagkit.adapters.codec.compression import write_text_atomically
-    from kagkit.adapters.codec.light_check import STAMP, stamp_text
-    from kagkit.adapters.program import version_in
+    from gungye_wiki.adapters.codec.compression import write_text_atomically
+    from gungye_wiki.adapters.codec.light_check import STAMP, stamp_text
+    from gungye_wiki.adapters.program import version_in
 
     try:
         write_text_atomically(kb / STAMP, stamp_text(kb, version_in(ROOT)))
@@ -420,7 +420,7 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("--may-be-unread belongs to --as-merged")
     if args.stamp and (args.light or args.offline):
         parser.error("--stamp requires a full check")
-    if not args.stamp and (args.light or (args.as_merged and os.environ.get("ANCHORWIKI_LIGHT_CHECK") == "1")):
+    if not args.stamp and (args.light or (args.as_merged and os.environ.get("GUNGYE_WIKI_LIGHT_CHECK") == "1")):
         return _light(args.kb)
     gate = "merge" if args.as_merged or args.stamp else args.gate
     if args.offline and gate == "merge":

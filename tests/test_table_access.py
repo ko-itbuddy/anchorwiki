@@ -12,9 +12,9 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402, F401 - settings of its own
-from kagkit.domain.qualified_name import without_types  # noqa: E402
-from kagkit.domain.db_schema import TableName  # noqa: E402
-from kagkit.domain.table_access import CREATE, DELETE, READ, UPDATE, WRITE, Access, Spot, TableUse, Target, join  # noqa: E402
+from gungye_wiki.domain.qualified_name import without_types  # noqa: E402
+from gungye_wiki.domain.db_schema import TableName  # noqa: E402
+from gungye_wiki.domain.table_access import CREATE, DELETE, READ, UPDATE, WRITE, Access, Spot, TableUse, Target, join  # noqa: E402
 
 HAS_PARSERS = all(importlib.util.find_spec(m) for m in ("sqlglot", "tree_sitter", "tree_sitter_java", "tree_sitter_php"))
 needs_parsers = unittest.skipUnless(HAS_PARSERS, "needs the map and ddl extras (uv run --extra map --extra ddl)")
@@ -55,7 +55,7 @@ class TestJoin(unittest.TestCase):
 @needs_parsers
 class TestSql(unittest.TestCase):
     def uses(self, sql: str) -> tuple[set[tuple[str, str]], bool]:
-        from kagkit.adapters.table_access.sql import read_sql
+        from gungye_wiki.adapters.table_access.sql import read_sql
 
         found = read_sql(sql)
         return {(rel, f"{t.schema}.{t.name}".strip(".")) for rel, t, _ in found.uses}, bool(found.unsure)
@@ -111,7 +111,7 @@ class TestSql(unittest.TestCase):
                 self.assertEqual(self.uses(sql), (wanted, False))
 
     def test_the_missing_table_has_its_own_direction(self) -> None:
-        from kagkit.adapters.table_access.sql import read_sql
+        from gungye_wiki.adapters.table_access.sql import read_sql
 
         for sql, uses, missing in (
             ("INSERT INTO a SELECT * FROM anc_hole_1", {("creates", "a")}, "reads"), ("INSERT INTO a SELECT * FROM anc_hole_1 WHERE i = 1", {("creates", "a")}, "reads"),
@@ -134,7 +134,7 @@ class TestSql(unittest.TestCase):
                 self.assertEqual(self.uses(sql), ({("deletes", "a"), ("reads", "b")}, False))
 
     def test_the_text_says_what_is_done_or_nobody_does(self) -> None:
-        from kagkit.adapters.table_access.sql import rel_of
+        from gungye_wiki.adapters.table_access.sql import rel_of
 
         for sql, wanted in {
             "SELECT 1": "reads", "(SELECT 1)": "reads", "WITH x AS (SELECT 1) SELECT * FROM x": "reads", "DELETE FROM a": "writes",
@@ -165,7 +165,7 @@ class TestSql(unittest.TestCase):
 
     def test_what_a_variable_part_may_hold(self) -> None:
         """A value is certain to name no table; anything else is not."""
-        from kagkit.adapters.table_access.sql import holes_are_values
+        from gungye_wiki.adapters.table_access.sql import holes_are_values
 
         for sql, wanted in {
             "SELECT * FROM a WHERE x = anc_hole_1": True, "SELECT * FROM a WHERE x IN (anc_hole_1, anc_hole_2)": True,
@@ -176,7 +176,7 @@ class TestSql(unittest.TestCase):
                 self.assertIs(holes_are_values(sql), wanted)
 
     def test_which_text_is_taken_for_sql(self) -> None:
-        from kagkit.adapters.table_access.sql import looks_like_sql
+        from gungye_wiki.adapters.table_access.sql import looks_like_sql
 
         for text in ("select a from b", "/* all */ SELECT a FROM b", "INSERT IGNORE INTO a VALUES (1)", "replace into a values (1)", "UPDATE a SET b = '",
                      "with x as (select 1) select 2", "TRUNCATE TABLE a", "MERGE INTO a USING b ON a.i = b.i"):
@@ -188,10 +188,10 @@ class TestSql(unittest.TestCase):
 @needs_parsers
 class TestSqlAfterAComment(unittest.TestCase):
     def test_each_language_finds_the_table(self) -> None:
-        from kagkit.adapters.table_access.java import JavaTableReader
-        from kagkit.adapters.table_access.php import PhpTableReader
-        from kagkit.adapters.table_access.python import PythonTableReader
-        from kagkit.adapters.table_access.typescript import TypeScriptTableReader
+        from gungye_wiki.adapters.table_access.java import JavaTableReader
+        from gungye_wiki.adapters.table_access.php import PhpTableReader
+        from gungye_wiki.adapters.table_access.python import PythonTableReader
+        from gungye_wiki.adapters.table_access.typescript import TypeScriptTableReader
 
         programs = {
             "a.py": (PythonTableReader, "def f(db):\n    db.execute(%s)\n"),
@@ -209,7 +209,7 @@ class TestSqlAfterAComment(unittest.TestCase):
                 self.assertEqual([(a.rel, a.table.name) for a in found.accesses], [(DELETE, "item")])
 
     def test_a_statement_that_no_known_call_runs_is_told_although_a_comment_leads_it(self) -> None:
-        from kagkit.adapters.table_access.php import PhpTableReader
+        from gungye_wiki.adapters.table_access.php import PhpTableReader
 
         for sql in (r'"-- clean-up\nDELETE FROM item"', "<<<SQL\n-- clean-up\nDELETE FROM item\nSQL\n"):
             with self.subTest(sql):
@@ -219,7 +219,7 @@ class TestSqlAfterAComment(unittest.TestCase):
 @needs_parsers
 class TestJpql(unittest.TestCase):
     def test_what_a_query_does_to_which_entity(self) -> None:
-        from kagkit.adapters.table_access.jpql import read_jpql
+        from gungye_wiki.adapters.table_access.jpql import read_jpql
 
         for query, rel, names in (
             ("select o from Order o join fetch o.items i where i.x = ?1", "reads", "Order o.items"),
@@ -242,7 +242,7 @@ class TestJpql(unittest.TestCase):
         self.assertFalse(read_jpql("insert into Order (id) values (1) on conflict (id) do nothing").also_updates)
 
     def test_what_cannot_be_read_names_nothing(self) -> None:
-        from kagkit.adapters.table_access.jpql import read_jpql
+        from gungye_wiki.adapters.table_access.jpql import read_jpql
 
         for query, rel in (("select from from where", "reads"), ("update Order o set (", "updates"), ("select o from Order o where o.x = '", "reads"),
                            ("anc_hole_1 from Order", "reads or writes"), ("", "reads or writes"), ("(" * 5000, "reads or writes")):
@@ -266,7 +266,7 @@ REPOSITORY = HEAD + """public interface OrderRepository extends JpaRepository<Or
 @needs_parsers
 class TestJava(unittest.TestCase):
     def read(self, **files: str) -> TableUse:
-        from kagkit.adapters.table_access.java import JavaTableReader
+        from gungye_wiki.adapters.table_access.java import JavaTableReader
 
         return JavaTableReader().read({n.replace("__", "/") + (".xml" if t.lstrip().startswith("<") else ".java"): t for n, t in files.items()})
 
@@ -345,7 +345,7 @@ class TestJava(unittest.TestCase):
     BOOT = "package shop;\nimport org.springframework.boot.autoconfigure.SpringBootApplication;\n@SpringBootApplication class App {}\n"
 
     def with_naming(self, entity: str, settings: str = "", *, boot: bool = True, code: str = "") -> tuple[set[str], set[str]]:
-        from kagkit.adapters.table_access.java import JavaTableReader
+        from gungye_wiki.adapters.table_access.java import JavaTableReader
 
         files = {"Order.java": ENTITY.replace('@Table(name = "orders")\npublic class Order', entity), "R.java": HEAD + (
             "interface R extends JpaRepository<OrderLine, Long> { OrderLine findByState(String s); }"), "application.yml": settings}
@@ -382,7 +382,7 @@ class TestJava(unittest.TestCase):
                 self.assertEqual(self.with_naming("class OrderLine", **more)[0], found)
 
     def test_a_place_of_table_use_is_counted_where_it_is_code(self) -> None:
-        from kagkit.adapters.table_access.java import JavaTableReader
+        from gungye_wiki.adapters.table_access.java import JavaTableReader
 
         source = 'import a.EntityManager;\n// extends JpaRepository\nclass K { String s = "@Select(x)"; EntityManager em; }\n' \
                  'interface R extends Other, JpaRepository<K, Long> {}\n'
@@ -593,7 +593,7 @@ class Plain { protected $table = 'plain'; }
 @needs_parsers
 class TestPhp(unittest.TestCase):
     def use(self, body: str, head: str = "") -> tuple[set[tuple[str, str, str]], list[str]]:
-        from kagkit.adapters.table_access.php import PhpTableReader
+        from gungye_wiki.adapters.table_access.php import PhpTableReader
 
         code = (
             "<?php\nnamespace App\\Http;\nuse App\\Models\\{Quiz, Order, Report, Category, Special, Plain};\n"
@@ -653,7 +653,7 @@ class TestPhp(unittest.TestCase):
 
     def shop(self, body: str, head: str = "", **config: str) -> tuple[set[tuple[str, str]], list[str]]:
         """Models without $table, with relations and a trait."""
-        from kagkit.adapters.table_access.php import PhpTableReader
+        from gungye_wiki.adapters.table_access.php import PhpTableReader
 
         models = """<?php
 namespace App;

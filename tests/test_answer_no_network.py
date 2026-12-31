@@ -9,10 +9,10 @@ from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from unittest import mock
 
-from kagkit.adapters import debug_log
-from kagkit.adapters.fs import LocalFS
-from kagkit.adapters.vcs.worktree_snapshot import GitWorktreeSnapshotter
-from kagkit.application.fetch_uc import STAMP
+from gungye_wiki.adapters import debug_log
+from gungye_wiki.adapters.fs import LocalFS
+from gungye_wiki.adapters.vcs.worktree_snapshot import GitWorktreeSnapshotter
+from gungye_wiki.application.fetch_uc import STAMP
 from tests.hosted import HOST
 from tests.test_fresh_read import CODE_V1, GitKBCase, commit_push, git
 
@@ -43,7 +43,7 @@ def counting_remote() -> Iterator[tuple[str, list[str]]]:
 class AnswerWithoutNetwork(GitKBCase):
     def test_three_questions_use_only_fetched_refs(self) -> None:
         self.register()
-        self.enterContext(mock.patch.dict(os.environ, {"KAG_CACHE_DIR": str(self.tmp / "cache")}))
+        self.enterContext(mock.patch.dict(os.environ, {"GUNGYE_WIKI_CACHE_DIR": str(self.tmp / "cache")}))
         os.environ.pop(debug_log.VARIABLE, None)
         with counting_remote() as (address, requests):
             git(self.user, "remote", "set-url", "origin", address)

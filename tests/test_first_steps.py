@@ -11,9 +11,9 @@ from pathlib import Path
 from unittest import mock
 
 import tests  # noqa: F401 - settings of its own
-from kagkit.adapters import program
-from kagkit.adapters.vcs import all_settings, waiting
-from kagkit.domain.shell_words import quoted
+from gungye_wiki.adapters import program
+from gungye_wiki.adapters.vcs import all_settings, waiting
+from gungye_wiki.domain.shell_words import quoted
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -24,8 +24,8 @@ class FirstStepsTest(unittest.TestCase):
         self.project, self.kb = top / "project", top / "project" / "kb"
         self.project.mkdir()
         (top / "home").mkdir(mode=0o700)
-        self.env = dict(os.environ, HOME=str(top / "home"), USERPROFILE=str(top / "home"), KAG_CONFIG_DIR=str(top / "cfg"),
-                        KAG_CACHE_DIR=str(top / "cache"), GIT_CONFIG_NOSYSTEM="1")
+        self.env = dict(os.environ, HOME=str(top / "home"), USERPROFILE=str(top / "home"), GUNGYE_WIKI_CONFIG_DIR=str(top / "cfg"),
+                        GUNGYE_WIKI_CACHE_DIR=str(top / "cache"), GIT_CONFIG_NOSYSTEM="1")
         subprocess.run(["git", "init", "-q", str(self.project)], env=self.env, check=True)
 
     def run_(self, script: str, *words: str) -> subprocess.CompletedProcess[str]:
@@ -76,33 +76,33 @@ class FirstStepsTest(unittest.TestCase):
         subprocess.run(["git", "config", "core.editor", "mine"], cwd=self.project, env=self.env, check=True)
         said = self.run_("init", "--pack", "code-repo").stdout
         line = next(line.strip() for line in said.splitlines() if " trust --kb " in line)
-        self.assertTrue(line.startswith(f"KAG_CONFIG_DIR={quoted(self.env['KAG_CONFIG_DIR'], False)} sh "), line)
-        pasted = subprocess.run(["sh", "-c", line], cwd=self.project.parent, env=dict(self.env, KAG_CONFIG_DIR=""), input="y\n",
+        self.assertTrue(line.startswith(f"GUNGYE_WIKI_CONFIG_DIR={quoted(self.env['GUNGYE_WIKI_CONFIG_DIR'], False)} sh "), line)
+        pasted = subprocess.run(["sh", "-c", line], cwd=self.project.parent, env=dict(self.env, GUNGYE_WIKI_CONFIG_DIR=""), input="y\n",
                                 capture_output=True, encoding="utf-8", errors="replace")
         self.assertEqual(pasted.returncode, 4, pasted.stdout + pasted.stderr)  # found the program and the wiki; no terminal, no yes
         self.assertIn("core.editor", pasted.stderr)
 
 
 class TerminalLineTest(unittest.TestCase):
-    def test_anc_only_for_this_program_with_the_ordinary_settings(self) -> None:
+    def test_gye_only_for_this_program_with_the_ordinary_settings(self) -> None:
         settings = str(Path(tempfile.gettempdir()).resolve() / "its own")
         with mock.patch.dict(os.environ):
-            os.environ.pop("KAG_CONFIG_DIR", None)
-            for installed, said in ((True, "anc trust"), (False, f"{program.starter(ROOT, False)} trust")):
+            os.environ.pop("GUNGYE_WIKI_CONFIG_DIR", None)
+            for installed, said in ((True, "gye trust"), (False, f"{program.starter(ROOT, False)} trust")):
                 with mock.patch.object(program, "_installed_starts", return_value=installed):
                     self.assertEqual(program.terminal_line("trust", ROOT, windows=False), said)
-            os.environ["KAG_CONFIG_DIR"] = settings
+            os.environ["GUNGYE_WIKI_CONFIG_DIR"] = settings
             with mock.patch.object(program, "_installed_starts", return_value=True):
                 self.assertEqual(program.terminal_line("trust", ROOT, windows=False),
-                                 f"KAG_CONFIG_DIR={quoted(settings, False)} {program.starter(ROOT, False)} trust")
+                                 f"GUNGYE_WIKI_CONFIG_DIR={quoted(settings, False)} {program.starter(ROOT, False)} trust")
                 self.assertEqual(program.terminal_line("trust", ROOT, windows=True),
-                                 f"$env:KAG_CONFIG_DIR = {quoted(settings, True)}; {program.starter(ROOT, True)} trust")
+                                 f"$env:GUNGYE_WIKI_CONFIG_DIR = {quoted(settings, True)}; {program.starter(ROOT, True)} trust")
 
 
 class WaitingListTest(unittest.TestCase):
     def setUp(self) -> None:
         self.top = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
-        self.enterContext(mock.patch.dict(os.environ, KAG_CONFIG_DIR=str(self.top / "cfg")))
+        self.enterContext(mock.patch.dict(os.environ, GUNGYE_WIKI_CONFIG_DIR=str(self.top / "cfg")))
 
     def test_each_folder_once_and_nothing_that_is_no_plain_full_path(self) -> None:
         for folder in (self.top / "one", self.top / "one", Path("relative"), self.top / "two\nthree", self.top / ("x" * 2000)):

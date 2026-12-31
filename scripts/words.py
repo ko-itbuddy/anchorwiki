@@ -16,7 +16,7 @@ lead to no keyword, with places; `--answers FILE` takes
 `--decisions` shows who gave which word its place.
 The program joins the words that are certain: the same word as one of a keyword, in another form.
 Run `--jev` before asking the model when Jev is on. To turn on this paid service of TypeSafe, write
-`use = "jev"` into keyword-chooser.toml in your own settings folder (~/.config/anchorwiki), and set
+`use = "jev"` into keyword-chooser.toml in your own settings folder (~/.config/gungye-wiki), and set
 TYPESAFE_API_KEY in the terminal. A knowledge base cannot turn it on. Then words of names and names of keywords
 go to api.typesafe.ai: no code, path, id or text, no word that looks like a key or personal data, and
 nothing at all from a knowledge base that does not say `visibility = "public"` unless you opt in with
@@ -45,24 +45,24 @@ from scripts._python import stop_if_too_old  # noqa: E402
 
 stop_if_too_old("words", packages=True)  # before an import that such a Python cannot do
 
-from kagkit.adapters.auto_repair import WORD_AUTO_CLIS, ask_readonly_json  # noqa: E402
-from kagkit.adapters.chooser.files import FileChooser  # noqa: E402
-from kagkit.adapters.chooser.jev import WHAT_LEAVES, cli_chooser_of_this_user, jev_enabled, jev_of_this_user  # noqa: E402
-from kagkit.adapters.peers import read_list  # noqa: E402
-from kagkit.adapters.system.on_path import on_path  # noqa: E402
-from kagkit.application.build_uc import build_kb  # noqa: E402
-from kagkit.application.keywords_uc import Taken, ask_outside, decisions, join_sure, keywords_of, model_sources, model_state, open_questions, take_in  # noqa: E402
-from kagkit.application.review_uc import review_and_promote_many, review_items  # noqa: E402
-from kagkit.application.words_uc import WORD_COLUMNS, WORD_STATUSES, add_words, count_without_words, export_words, judge_words, next_words_review, without_words  # noqa: E402
-from kagkit.domain.alignment import OWN_WORDS  # noqa: E402
-from kagkit.domain.keyword_choice import Answer, Limits, Question, looks_private, may_be_sent  # noqa: E402
-from kagkit.domain.keyword_words import spoken  # noqa: E402
-from kagkit.domain.model import Rows  # noqa: E402
-from kagkit.domain.peers import PUBLIC  # noqa: E402
-from kagkit.domain.redaction import mask_output, mask_tree  # noqa: E402
-from kagkit.domain.row_hash import latest_verdicts  # noqa: E402
-from kagkit.domain.shell_words import in_powershell, quoted  # noqa: E402
-from kagkit.domain.told import one_line  # noqa: E402
+from gungye_wiki.adapters.auto_repair import WORD_AUTO_CLIS, ask_readonly_json  # noqa: E402
+from gungye_wiki.adapters.chooser.files import FileChooser  # noqa: E402
+from gungye_wiki.adapters.chooser.jev import WHAT_LEAVES, cli_chooser_of_this_user, jev_enabled, jev_of_this_user  # noqa: E402
+from gungye_wiki.adapters.peers import read_list  # noqa: E402
+from gungye_wiki.adapters.system.on_path import on_path  # noqa: E402
+from gungye_wiki.application.build_uc import build_kb  # noqa: E402
+from gungye_wiki.application.keywords_uc import Taken, ask_outside, decisions, join_sure, keywords_of, model_sources, model_state, open_questions, take_in  # noqa: E402
+from gungye_wiki.application.review_uc import review_and_promote_many, review_items  # noqa: E402
+from gungye_wiki.application.words_uc import WORD_COLUMNS, WORD_STATUSES, add_words, count_without_words, export_words, judge_words, next_words_review, without_words  # noqa: E402
+from gungye_wiki.domain.alignment import OWN_WORDS  # noqa: E402
+from gungye_wiki.domain.keyword_choice import Answer, Limits, Question, looks_private, may_be_sent  # noqa: E402
+from gungye_wiki.domain.keyword_words import spoken  # noqa: E402
+from gungye_wiki.domain.model import Rows  # noqa: E402
+from gungye_wiki.domain.peers import PUBLIC  # noqa: E402
+from gungye_wiki.domain.redaction import mask_output, mask_tree  # noqa: E402
+from gungye_wiki.domain.row_hash import latest_verdicts  # noqa: E402
+from gungye_wiki.domain.shell_words import in_powershell, quoted  # noqa: E402
+from gungye_wiki.domain.told import one_line  # noqa: E402
 
 from scripts._terminal import answered, somebody_sees, somebody_there  # noqa: E402
 from scripts._linked import ask_waiting  # noqa: E402
@@ -486,7 +486,7 @@ def _take_model(
 
 def _chooser_prompt(packet: dict[str, Any]) -> str:
     return (
-        "You map software project words to domain keywords for AnchorWiki.\n"
+        "You map software project words to domain keywords for Gungye Wiki.\n"
         "Return ONLY valid JSON with shape:\n"
         '{"choices": [{"word": "...", "choice": "<existing or new keyword key, or none, or nothing>", "sure": true}], '
         '"new": [{"key": "<snake_case>", "words": ["<display>"], "from": ["<word>"], "reason": "<short reason>"}]}\n'

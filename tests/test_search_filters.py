@@ -21,19 +21,19 @@ for entry in (str(ROOT), str(ROOT / "tests")):
 import tests  # noqa: E402, F401 - settings of its own
 from tests.hosted import accept_places  # noqa: E402
 from tests.asking import decisions_in  # noqa: E402
-from kagkit.adapters.clock import SystemClock  # noqa: E402
+from gungye_wiki.adapters.clock import SystemClock  # noqa: E402
 from tests.living_codec import WikiCodec  # noqa: E402
 from tests.test_filters import POLICY_FIELDS  # noqa: E402
-from kagkit.adapters.fs import LocalFS  # noqa: E402
-from kagkit.adapters.store.sqlite_store import SqliteStore  # noqa: E402
-from kagkit.application.fetch_uc import STAMP_REL  # noqa: E402
-from kagkit.application.query_uc import NOTHING, QueryOutcome, execute_query  # noqa: E402
-from kagkit.domain.decision import QUOTE_CHANGED, standing  # noqa: E402
-from kagkit.domain.filters import FilterError, Page, Where, read_where  # noqa: E402
-from kagkit.domain.logical_form import PlanStep, QueryPlan  # noqa: E402
-from kagkit.domain.model import PERSON, Rows  # noqa: E402
-from kagkit.domain.pack_schema import FieldSpec  # noqa: E402
-from kagkit.domain.row_hash import compute_row_sha256  # noqa: E402
+from gungye_wiki.adapters.fs import LocalFS  # noqa: E402
+from gungye_wiki.adapters.store.sqlite_store import SqliteStore  # noqa: E402
+from gungye_wiki.application.fetch_uc import STAMP_REL  # noqa: E402
+from gungye_wiki.application.query_uc import NOTHING, QueryOutcome, execute_query  # noqa: E402
+from gungye_wiki.domain.decision import QUOTE_CHANGED, standing  # noqa: E402
+from gungye_wiki.domain.filters import FilterError, Page, Where, read_where  # noqa: E402
+from gungye_wiki.domain.logical_form import PlanStep, QueryPlan  # noqa: E402
+from gungye_wiki.domain.model import PERSON, Rows  # noqa: E402
+from gungye_wiki.domain.pack_schema import FieldSpec  # noqa: E402
+from gungye_wiki.domain.row_hash import compute_row_sha256  # noqa: E402
 from scripts import answer, build, fetch, query  # noqa: E402
 from tests.test_leads import PACK, said, small_kb  # noqa: E402
 
@@ -222,7 +222,7 @@ class SearchFiltersTest(unittest.TestCase):
         self.assertEqual((done.exit_code, done.errors), (2, ["unknown source 'docs'; there are: none"]))
 
     def test_text_output_honors_limit_and_reports_omitted_rows(self) -> None:
-        from kagkit.application.query_text import ResultText
+        from gungye_wiki.application.query_text import ResultText
 
         many = [(f"rule.r{i:02d}", f"item {i}", "") for i in range(23)]
         rows = small_kb(many)

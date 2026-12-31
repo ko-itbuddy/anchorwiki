@@ -15,8 +15,8 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402,F401
-from kagkit.adapters.store.findings_store import FindingsStore  # noqa: E402
-from kagkit.application.findings import Found, Made  # noqa: E402
+from gungye_wiki.adapters.store.findings_store import FindingsStore  # noqa: E402
+from gungye_wiki.application.findings import Found, Made  # noqa: E402
 
 
 def entry(number: int) -> dict[str, str]:

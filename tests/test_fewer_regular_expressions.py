@@ -18,13 +18,13 @@ import tests  # noqa: E402, F401 - settings of its own
 
 KNOWN = Path(__file__).with_name("expressions.json")
 # Here code and documents are read. A file that still calls `re` has its reason and how many calls beside it.
-READING = tuple(f"kagkit/adapters/{part}/" for part in ("route_map", "call_graph", "table_access", "ddl", "lsp", "evidence", "connectors"))
+READING = tuple(f"gungye_wiki/adapters/{part}/" for part in ("route_map", "call_graph", "table_access", "ddl", "lsp", "evidence", "connectors"))
 ALLOWED = {
-    "kagkit/adapters/ddl/mysql_lexer.py":
+    "gungye_wiki/adapters/ddl/mysql_lexer.py":
         (1, "the tokenizer: the one of sqlglot drops `/*!50100 .. */`, does not cut at `DELIMITER $$` and stops at a quote that never closes"),
-    "kagkit/adapters/ddl/postgres_lexer.py":
+    "gungye_wiki/adapters/ddl/postgres_lexer.py":
         (1, "the tokenizer: the one of sqlglot stops at the rows behind `COPY .. FROM stdin` and at a quote that never closes"),
-    "kagkit/adapters/table_access/mongoose_names.py":
+    "gungye_wiki/adapters/table_access/mongoose_names.py":
         (1, "the endings of Mongoose itself, which it writes as expressions (lib/helpers/pluralize.js)"),
 }
 CALLS = frozenset({"compile", "sub", "subn", "match", "search", "findall", "finditer", "fullmatch", "split"})
@@ -42,7 +42,7 @@ def used_in(source: str) -> int:
 
 
 def counted() -> dict[str, int]:
-    files = sorted(p for part in ("kagkit", "scripts", "agent-src") for p in (ROOT / part).rglob("*.py"))
+    files = sorted(p for part in ("gungye_wiki", "scripts", "agent-src") for p in (ROOT / part).rglob("*.py"))
     found = {p.relative_to(ROOT).as_posix(): used_in(p.read_text(encoding="utf-8")) for p in files}
     return {name: n for name, n in found.items() if n}
 

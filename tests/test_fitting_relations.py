@@ -11,7 +11,7 @@ import unittest.mock
 from pathlib import Path
 
 import tests  # noqa: F401 - settings of its own
-from kagkit.adapters.store.sqlite_store import SqliteStore
+from gungye_wiki.adapters.store.sqlite_store import SqliteStore
 from scripts import build, init, pack, record
 from scripts._wiring import load_kb_context
 from tests import sourced  # noqa: E402

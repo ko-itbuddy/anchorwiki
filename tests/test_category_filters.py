@@ -18,20 +18,20 @@ for entry in (str(ROOT), str(ROOT / "tests")):
 
 import tests  # noqa: E402, F401 - isolated test settings
 from asking import decisions_in  # noqa: E402
-from kagkit.adapters.clock import SystemClock  # noqa: E402
-from kagkit.adapters.fs import LocalFS  # noqa: E402
-from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
-from kagkit.adapters.store.bigram import match_expr  # noqa: E402
-from kagkit.adapters.store.sqlite_store import SqliteStore  # noqa: E402
-from kagkit.application.findings import Found, Made  # noqa: E402
-from kagkit.application.query_uc import execute_query  # noqa: E402
-from kagkit.application.view_uc import CheckedView  # noqa: E402
-from kagkit.application.wide_uc import search_wide  # noqa: E402
-from kagkit.application.words_first_uc import search_words  # noqa: E402
-from kagkit.domain.filters import FilterError, read_where  # noqa: E402
-from kagkit.domain.model import Rows  # noqa: E402
-from kagkit.domain.pack_merge import merge_packs  # noqa: E402
-from kagkit.domain.pack_schema import CATEGORIES, lint_pack  # noqa: E402
+from gungye_wiki.adapters.clock import SystemClock  # noqa: E402
+from gungye_wiki.adapters.fs import LocalFS  # noqa: E402
+from gungye_wiki.adapters.pack_toml import TomlPackLoader  # noqa: E402
+from gungye_wiki.adapters.store.bigram import match_expr  # noqa: E402
+from gungye_wiki.adapters.store.sqlite_store import SqliteStore  # noqa: E402
+from gungye_wiki.application.findings import Found, Made  # noqa: E402
+from gungye_wiki.application.query_uc import execute_query  # noqa: E402
+from gungye_wiki.application.view_uc import CheckedView  # noqa: E402
+from gungye_wiki.application.wide_uc import search_wide  # noqa: E402
+from gungye_wiki.application.words_first_uc import search_words  # noqa: E402
+from gungye_wiki.domain.filters import FilterError, read_where  # noqa: E402
+from gungye_wiki.domain.model import Rows  # noqa: E402
+from gungye_wiki.domain.pack_merge import merge_packs  # noqa: E402
+from gungye_wiki.domain.pack_schema import CATEGORIES, lint_pack  # noqa: E402
 from scripts import _filters, answer, query  # noqa: E402
 from tests.living_codec import WikiCodec  # noqa: E402
 

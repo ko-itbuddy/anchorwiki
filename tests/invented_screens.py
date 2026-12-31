@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import json
 
-from kagkit.domain.model import TOOL_CHECKED, Rows
-from kagkit.domain.node_id import new_id
-from kagkit.domain.screen_facts import screen_facts
+from gungye_wiki.domain.model import TOOL_CHECKED, Rows
+from gungye_wiki.domain.node_id import new_id
+from gungye_wiki.domain.screen_facts import screen_facts
 
 
 class Invented:

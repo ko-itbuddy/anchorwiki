@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from kagkit.adapters.accepted_lines import STORE_NAME
+from gungye_wiki.adapters.accepted_lines import STORE_NAME
 from tests.test_guard import guard
 from tests.test_plugin_guard import OURS, ROOT, _Folders, plugin_guard
 
@@ -23,7 +23,7 @@ class ShellGrammarGuardTest(_Folders):
                     plugin_guard.judge(tool, given, root))
 
         observed = verdicts()
-        with mock.patch.dict(sys.modules, {"kagkit_rs": None}):
+        with mock.patch.dict(sys.modules, {"gungye_wiki_rs": None}):
             self.assertEqual(verdicts(), observed)
         return [bool(verdict) for verdict in observed]
 

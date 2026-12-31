@@ -8,12 +8,12 @@ from unittest.mock import MagicMock
 
 import tests  # noqa: F401
 
-from kagkit.adapters.call_graph.plain_code import without_comments
-from kagkit.domain.imported import marked
-from kagkit.domain.imported_sieve import Edge, Import, Site, Sieve, names
-from kagkit.domain.model import Rows
-from kagkit.domain.pack_schema import Pack
-from kagkit.domain.row_hash import row_key_for_row
+from gungye_wiki.adapters.call_graph.plain_code import without_comments
+from gungye_wiki.domain.imported import marked
+from gungye_wiki.domain.imported_sieve import Edge, Import, Site, Sieve, names
+from gungye_wiki.domain.model import Rows
+from gungye_wiki.domain.pack_schema import Pack
+from gungye_wiki.domain.row_hash import row_key_for_row
 from scripts._imported_sieve import findings
 
 SITE = Site("orders", "order.py", 2)

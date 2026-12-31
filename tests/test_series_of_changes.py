@@ -16,8 +16,8 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402, F401 - settings of its own
-from kagkit.adapters.clock import FixedClock  # noqa: E402
-from kagkit.ports.rows import Why  # noqa: E402
+from gungye_wiki.adapters.clock import FixedClock  # noqa: E402
+from gungye_wiki.ports.rows import Why  # noqa: E402
 from tests.living_codec import LivingCodec, WikiCodec, said_by_files, without_texts  # noqa: E402
 from tests.rows_contract import A, B, CLOCK, D, chunk, concept, edge, evidence, node, review  # noqa: E402
 from tests.test_rows_contract import TestRowsInMemory  # noqa: E402

@@ -16,14 +16,14 @@ if str(ROOT) not in sys.path:
 
 import tests  # noqa: E402,F401
 from tests.living_codec import example_rows  # noqa: E402
-from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
-from kagkit.adapters.store.sqlite_store import SqliteStore  # noqa: E402
-from kagkit.domain import tsid  # noqa: E402
-from kagkit.domain.model import TABLE_ORDER, TABLE_SPECS, Rows  # noqa: E402
-from kagkit.domain.record_date import RowTimes  # noqa: E402
-from kagkit.domain.row_hash import row_key_for_row  # noqa: E402
-from kagkit.domain.row_time import TIMED_TABLES  # noqa: E402
-from kagkit.domain.row_uids import first_key, key_of  # noqa: E402
+from gungye_wiki.adapters.pack_toml import TomlPackLoader  # noqa: E402
+from gungye_wiki.adapters.store.sqlite_store import SqliteStore  # noqa: E402
+from gungye_wiki.domain import tsid  # noqa: E402
+from gungye_wiki.domain.model import TABLE_ORDER, TABLE_SPECS, Rows  # noqa: E402
+from gungye_wiki.domain.record_date import RowTimes  # noqa: E402
+from gungye_wiki.domain.row_hash import row_key_for_row  # noqa: E402
+from gungye_wiki.domain.row_time import TIMED_TABLES  # noqa: E402
+from gungye_wiki.domain.row_uids import first_key, key_of  # noqa: E402
 
 PACK = TomlPackLoader().load(str(ROOT / "packs" / "code-repo"))
 

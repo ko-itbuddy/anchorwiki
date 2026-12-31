@@ -9,6 +9,7 @@
 /tests export-ignore
 /examples export-ignore
 /rust export-ignore
+/npm export-ignore
 /.github export-ignore
 /docs/maintainers export-ignore
 /docs/releasing.md export-ignore

@@ -13,7 +13,7 @@ needs_parsers = unittest.skipUnless(HAS_PARSERS, "needs the map and ddl extras (
 
 class Base(unittest.TestCase):
     def links(self, files: dict[str, str], at: str | None = "f") -> set[str]:
-        from kagkit.adapters.table_access.typescript import TypeScriptTableReader
+        from gungye_wiki.adapters.table_access.typescript import TypeScriptTableReader
 
         self.found = found = TypeScriptTableReader().read(files)
         self.assertEqual(found.unread, {})
@@ -152,7 +152,7 @@ ENTITIES = '''
 @needs_parsers
 class TestPrismaSchema(unittest.TestCase):
     def test_what_a_schema_says_of_a_model(self) -> None:
-        from kagkit.adapters.table_access.prisma_schema import PrismaSchema
+        from gungye_wiki.adapters.table_access.prisma_schema import PrismaSchema
 
         text = 'datasource db {\n  url = "postgres://h/db"\n}\n// model Old {\nmodel User {\n' \
                '  id Int @id // @relation("no")\n  posts Post[]\n  note String @default("@@map(\\"no\\") }")\n' \
@@ -166,7 +166,7 @@ class TestPrismaSchema(unittest.TestCase):
         self.assertEqual((boss.name, boss.holds_key, user.relations["posts"].many), ("boss", True, True))
 
     def test_a_block_that_never_closes_names_nothing(self) -> None:
-        from kagkit.adapters.table_access.prisma_schema import PrismaSchema
+        from gungye_wiki.adapters.table_access.prisma_schema import PrismaSchema
 
         schema = PrismaSchema()
         self.assertEqual((schema.add("s.prisma", 'model A {\n  id Int\n  s String @default("x\n'), schema.models), (0, {}))

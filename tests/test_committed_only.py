@@ -9,8 +9,8 @@ import unittest
 from pathlib import Path
 
 import tests  # noqa: F401 - settings of its own
-from kagkit.adapters.lsp import pool
-from kagkit.domain.left_out import CODE_ENDINGS, LeftOut, in_short
+from gungye_wiki.adapters.lsp import pool
+from gungye_wiki.domain.left_out import CODE_ENDINGS, LeftOut, in_short
 from scripts import add_source, answer, init, query, update
 from tests.living_codec import passages_here  # noqa: E402
 from tests.test_map_kb import run as run_script

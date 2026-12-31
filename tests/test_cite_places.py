@@ -10,9 +10,9 @@ import unittest
 from pathlib import Path
 
 import tests  # noqa: F401 - settings of its own
-from kagkit.application import cite_uc  # noqa: E402
-from kagkit.application.cite_uc import evidence_at
-from kagkit.domain.model import Anchor, Locator
+from gungye_wiki.application import cite_uc  # noqa: E402
+from gungye_wiki.application.cite_uc import evidence_at
+from gungye_wiki.domain.model import Anchor, Locator
 from scripts import add_source, build, check, init, pack, query, record, update
 from scripts._wiring import load_kb_context, make_evidence_adapters
 from tests.test_map_kb import run as run_script

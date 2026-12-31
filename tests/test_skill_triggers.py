@@ -16,9 +16,9 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402, F401 - settings of its own
-from kagkit.adapters.projection._frontmatter import parse_frontmatter  # noqa: E402
-from kagkit.adapters.projection._hook_command import hint_command  # noqa: E402
-from kagkit.application.skill_budget_uc import PROFILES  # noqa: E402
+from gungye_wiki.adapters.projection._frontmatter import parse_frontmatter  # noqa: E402
+from gungye_wiki.adapters.projection._hook_command import hint_command  # noqa: E402
+from gungye_wiki.application.skill_budget_uc import PROFILES  # noqa: E402
 
 HOOK = ROOT / "agent-src" / "hooks" / "skill_hint.py"
 SENTENCES = ROOT / "tests" / "fixtures" / "trigger_sentences.tsv"
@@ -57,7 +57,8 @@ class TestSkillTriggers(unittest.TestCase):
         self.install(".agents", "map")
         self.assertIn(b"`map`", subprocess.check_output(command, input=raw))
 
-    def test_uninstalled_maintainer_skill_cannot_hide_contribute(self) -> None:
+    def test_generic_issue_words_do_not_hide_contribute(self) -> None:
+        self.install(".claude", "who-does-what")
         self.install(".claude", "contribute")
         for prompt in ("I want to open PR for issue 12", "이슈 12번 기여해서 PR 올리고 싶어", "open PR for issue 500", "I want to open a PR for issue 12."):
             with self.subTest(prompt=prompt):
@@ -120,7 +121,7 @@ class TestSkillTriggers(unittest.TestCase):
         import os
         with tempfile.TemporaryDirectory() as tmp:
             raw = json.dumps({"lastUserInput": "아니 그게 아니라 테스트부터 돌려", "invocationNum": 0, "cwd": tmp}, ensure_ascii=False).encode("utf-8")
-            env = {**os.environ, "KAG_CONFIG_DIR": str(Path(tmp) / "no-such-config-dir")}
+            env = {**os.environ, "GUNGYE_WIKI_CONFIG_DIR": str(Path(tmp) / "no-such-config-dir")}
             done = subprocess.run([sys.executable, str(HOOK), "--agent", "agy", "--plugin"], input=raw, capture_output=True, cwd=tmp, env=env)
         self.assertEqual(done.returncode, 0)
         msg = json.loads(done.stdout.decode("utf-8"))["injectSteps"][0]["systemMessage"]["systemMessage"]
@@ -165,6 +166,25 @@ class TestSkillTriggers(unittest.TestCase):
         self.assertIn("`who-does-what`", json.loads(out)["hookSpecificOutput"]["additionalContext"])
         done = subprocess.run([sys.executable, str(self.hook), "--agent", "claude", "--plugin"], input=raw, capture_output=True, cwd=self.root.parent)
         self.assertEqual((done.returncode, done.stdout), (0, b""))
+
+    def test_clone_skill_hints_require_specific_phrases(self) -> None:
+        phrases = {
+            "who-does-what": ("현황판", "마일스톤", "프로젝트 보드", "project #7", "project board", "milestone"),
+            "plan-release": ("plan a release",),
+            "release": ("release note", "release gate", "tag v"),
+            "contribute": ("ready_for_pr", "open pr", "submit pr"),
+            "change": ("헥사곤", "죽은 코드", "데드 코드", "dead code", "hexagonal"),
+        }
+        skills = self.root / ".claude/skills"
+        for name in phrases:
+            self.install(".claude", name)
+        for name, prompts in phrases.items():
+            for prompt in prompts:
+                with self.subTest(prompt=prompt):
+                    self.assertEqual(skill_hint.pick_clone_skill(prompt, skills), name)
+        for prompt in ("이슈 확인", "there is an issue here", "배포 환경", "아키텍처 설명", "기여 내역"):
+            with self.subTest(prompt=prompt):
+                self.assertIsNone(skill_hint.pick_clone_skill(prompt, skills))
 
 
 if __name__ == "__main__":

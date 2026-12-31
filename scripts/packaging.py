@@ -1,4 +1,4 @@
-"""Generate or verify the three package manifests for an AnchorWiki release."""
+"""Generate or verify the three package manifests for an Gungye Wiki release."""
 
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ from scripts._python import stop_if_too_old  # noqa: E402
 
 stop_if_too_old("packaging", packages=True)
 
-from kagkit.domain.packaging_manifests import Asset, manifests  # noqa: E402
+from gungye_wiki.domain.packaging_manifests import Asset, manifests  # noqa: E402
 from scripts._output import plain_output  # noqa: E402
 
 
@@ -28,7 +28,7 @@ def _options() -> argparse.ArgumentParser:
     parser.add_argument("--windows-url", required=True, help="portable EXE or ZIP with the executable at its root")
     parser.add_argument("--windows-sha256", required=True)
     parser.add_argument("--windows-arch", choices=("x64", "arm64", "x86"), default="x64")
-    parser.add_argument("--windows-exe", default="anc.exe")
+    parser.add_argument("--windows-exe", default="gye.exe")
     parser.add_argument("--directory", required=True, type=Path)
     return parser
 

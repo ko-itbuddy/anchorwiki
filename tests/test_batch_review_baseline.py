@@ -18,10 +18,10 @@ from old_form import commit  # noqa: E402
 from test_add_source import run  # noqa: E402
 from test_id_migration import _KB, sha_of  # noqa: E402
 
-from kagkit.application.hygiene_uc import baseline_entries, find_duplicate_locators, find_orphans, split_against_baseline  # noqa: E402
-from kagkit.application.review_uc import BatchDecision, apply_batch_reviews, same_origin_siblings  # noqa: E402
-from kagkit.domain.checks import CheckResult  # noqa: E402
-from kagkit.domain.row_hash import format_row_key  # noqa: E402
+from gungye_wiki.application.hygiene_uc import baseline_entries, find_duplicate_locators, find_orphans, split_against_baseline  # noqa: E402
+from gungye_wiki.application.review_uc import BatchDecision, apply_batch_reviews, same_origin_siblings  # noqa: E402
+from gungye_wiki.domain.checks import CheckResult  # noqa: E402
+from gungye_wiki.domain.row_hash import format_row_key  # noqa: E402
 from scripts import build as build_cli, check as check_cli, review as review_cli  # noqa: E402
 
 

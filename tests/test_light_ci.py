@@ -1,14 +1,15 @@
 """The merge gate checks files without SQLite."""
 
+import re
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from kagkit.adapters.codec import sqldump6
-from kagkit.adapters.codec.compression import encode
-from kagkit.adapters.codec.light_check import STAMP, check_merged, stamp_text
-from kagkit.domain.model import canonical_json
+from gungye_wiki.adapters.codec import sqldump6
+from gungye_wiki.adapters.codec.compression import encode
+from gungye_wiki.adapters.codec.light_check import STAMP, check_merged, stamp_text
+from gungye_wiki.domain.model import canonical_json
 from tests.rows_contract import A, B, chunk, edge, node
 from tests.test_fresh_read import git
 
@@ -89,13 +90,15 @@ class LightCITest(unittest.TestCase):
         ):
             with self.subTest(file=file.name):
                 clean = file.read_text(encoding="utf-8")
-                file.write_text(haystack, encoding="utf-8")
-                location = "kb.toml:2" if file == config else f"{file.relative_to(self.top)}:3"
-                with self.assertRaisesRegex(ValueError, f"{location}: possible {why}") as caught:
-                    check_merged(self.kb, "installed")
+                location = "kb.toml:2" if file == config else f"{file.relative_to(self.top).as_posix()}:3"
+                try:
+                    file.write_text(haystack, encoding="utf-8")
+                    with self.assertRaisesRegex(ValueError, rf"^{re.escape(location)}: possible {why}") as caught:
+                        check_merged(self.kb, "installed")
+                finally:
+                    file.write_text(clean, encoding="utf-8")
                 self.assertNotIn(token, str(caught.exception))
                 self.assertNotIn("someone@contoso.com", str(caught.exception))
-                file.write_text(clean, encoding="utf-8")
 
     def test_shallow_checkout_scans_committed_external_files_without_a_resolvable_base(self) -> None:
         git(self.top, "add", "-A")
@@ -168,7 +171,7 @@ class LightCITest(unittest.TestCase):
             check_merged(self.kb, "installed")
         config.write_text(stem + "'(a+)+b'\n", encoding="utf-8")
         doc.write_text("a" * 64 + "!\n", encoding="utf-8")
-        with patch("kagkit.adapters.codec.light_check._PATTERN_TIMEOUT", 2):
+        with patch("gungye_wiki.adapters.codec.light_check._PATTERN_TIMEOUT", 2):
             with self.assertRaisesRegex(ValueError, "pattern scan exceeded its time limit"):
                 check_merged(self.kb, "installed")
 
@@ -177,7 +180,7 @@ class LightCITest(unittest.TestCase):
         for name, data in files.items():
             self.put(name, data)
         self.assertFalse(check_merged(self.kb, "installed"))
-        (self.kb / STAMP).write_text(stamp_text(self.kb, "installed"), encoding="ascii")
+        (self.kb / STAMP).write_bytes(stamp_text(self.kb, "installed").encode("ascii"))
         self.assertTrue(check_merged(self.kb, "installed"))
         self.put("edge", b"")
         self.assertFalse(check_merged(self.kb, "installed"))

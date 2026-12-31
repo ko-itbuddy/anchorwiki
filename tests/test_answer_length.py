@@ -6,7 +6,7 @@ import unittest
 from dataclasses import replace
 
 import tests  # noqa: F401 - settings of its own
-from kagkit.domain.answer_schema import ALL_EXCERPTS, EXCERPT_LINES, FRONT_ROWS, OTHER_RELATIONS, ROWS, AnswerPacket, CitedFact, EvidencePin, not_covered, render_answer_markdown
+from gungye_wiki.domain.answer_schema import ALL_EXCERPTS, EXCERPT_LINES, FRONT_ROWS, OTHER_RELATIONS, ROWS, AnswerPacket, CitedFact, EvidencePin, not_covered, render_answer_markdown
 
 
 def fact(n: int, lines: int = 0) -> CitedFact:

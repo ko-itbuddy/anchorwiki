@@ -20,18 +20,18 @@ if str(ROOT) not in sys.path:
 
 import tests  # noqa: E402, F401 - settings of its own
 from tests import in_program  # noqa: E402
-from kagkit.adapters.clock import SystemClock  # noqa: E402
+from gungye_wiki.adapters.clock import SystemClock  # noqa: E402
 from tests.living_codec import WikiCodec, passages_here, plant_rows  # noqa: E402
-from kagkit.adapters.store.unit import LivingChange  # noqa: E402
-from kagkit.adapters.fs import LocalFS  # noqa: E402
-from kagkit.application.ingest_uc import chunk_rows  # noqa: E402
-from kagkit.application.migrate_uc import MigrationStatus, apply_pending_migrations  # noqa: E402
-from kagkit.application.sync_uc import sync_kb  # noqa: E402
-from kagkit.adapters.evidence.doc_adapter import DocEvidenceAdapter  # noqa: E402
-from kagkit.domain.chunking import chunk_web_sections  # noqa: E402
-from kagkit.domain.model import Rows  # noqa: E402
-from kagkit.domain.redaction import MASK, RefusedContent, Refusal, cleaned, find_values, mask_tree, mask_values, refuse_rows, stored_values, without_values_at_all  # noqa: E402
-from kagkit.domain.removal import Deletions  # noqa: E402
+from gungye_wiki.adapters.store.unit import LivingChange  # noqa: E402
+from gungye_wiki.adapters.fs import LocalFS  # noqa: E402
+from gungye_wiki.application.ingest_uc import chunk_rows  # noqa: E402
+from gungye_wiki.application.migrate_uc import MigrationStatus, apply_pending_migrations  # noqa: E402
+from gungye_wiki.application.sync_uc import sync_kb  # noqa: E402
+from gungye_wiki.adapters.evidence.doc_adapter import DocEvidenceAdapter  # noqa: E402
+from gungye_wiki.domain.chunking import chunk_web_sections  # noqa: E402
+from gungye_wiki.domain.model import Rows  # noqa: E402
+from gungye_wiki.domain.redaction import MASK, RefusedContent, Refusal, cleaned, find_values, mask_tree, mask_values, refuse_rows, stored_values, without_values_at_all  # noqa: E402
+from gungye_wiki.domain.removal import Deletions  # noqa: E402
 from scripts import connect as connect_cli  # noqa: E402
 from scripts import extract as extract_cli  # noqa: E402
 from scripts import migrate as migrate_cli  # noqa: E402

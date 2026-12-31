@@ -15,17 +15,17 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from kagkit.adapters.peers import read_identity, read_list
-from kagkit.adapters.vcs.waiting import note_refusal
-from kagkit.adapters.program import as_commands_for
-from kagkit.adapters.which_kb import ChosenKB, WhichKBError
-from kagkit.domain.answer_schema import AnswerPacket, render_answer_markdown
-from kagkit.domain.answer_set import Asked, as_json, in_brief, overview, section
-from kagkit.domain.filters import FilterError
-from kagkit.domain.model import SourceUnreachableError, UntrustedRepositoryError
-from kagkit.domain.shell_words import quoted
-from kagkit.domain.short_answer import LEAST
-from kagkit.domain.told import one_line
+from gungye_wiki.adapters.peers import read_identity, read_list
+from gungye_wiki.adapters.vcs.waiting import note_refusal
+from gungye_wiki.adapters.program import as_commands_for
+from gungye_wiki.adapters.which_kb import ChosenKB, WhichKBError
+from gungye_wiki.domain.answer_schema import AnswerPacket, render_answer_markdown
+from gungye_wiki.domain.answer_set import Asked, as_json, in_brief, overview, section
+from gungye_wiki.domain.filters import FilterError
+from gungye_wiki.domain.model import SourceUnreachableError, UntrustedRepositoryError
+from gungye_wiki.domain.shell_words import quoted
+from gungye_wiki.domain.short_answer import LEAST
+from gungye_wiki.domain.told import one_line
 from scripts._filters import wants_deleted, wants_groups
 from scripts._wiring import NOT_TRUSTED, SOURCE_NOT_READ, KBContext, close_snapshots, exit_4, resolve_kb
 

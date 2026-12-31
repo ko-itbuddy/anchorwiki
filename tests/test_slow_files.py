@@ -17,11 +17,11 @@ from pathlib import Path
 from unittest import mock
 
 import tests  # noqa: F401 - settings of its own
-from kagkit.adapters import slow_files
-from kagkit.application import cut_files
-from kagkit.domain import now_reading
-from kagkit.domain.now_reading import one_by_one, unwatch, watch
-from kagkit.domain.route_map import MapConfig
+from gungye_wiki.adapters import slow_files
+from gungye_wiki.application import cut_files
+from gungye_wiki.domain import now_reading
+from gungye_wiki.domain.now_reading import one_by_one, unwatch, watch
+from gungye_wiki.domain.route_map import MapConfig
 from scripts import add_source, extract, fetch, ingest, init, update
 from scripts import map as map_command
 from tests import in_program, tell_where
@@ -40,7 +40,7 @@ def time_is_up() -> None:
 class SlowFilesTest(unittest.TestCase):
     def setUp(self) -> None:
         self.top = Path(self.enterContext(tempfile.TemporaryDirectory(ignore_cleanup_errors=True))).resolve()
-        self.enterContext(mock.patch.dict(os.environ, KAG_CONFIG_DIR=str(self.top / "c"), KAG_CACHE_DIR=str(self.top / "k")))
+        self.enterContext(mock.patch.dict(os.environ, GUNGYE_WIKI_CONFIG_DIR=str(self.top / "c"), GUNGYE_WIKI_CACHE_DIR=str(self.top / "k")))
 
     def kb(self, pack: str, kind: str, files: dict[str, str]) -> None:
         for name, text in files.items():
@@ -81,8 +81,8 @@ class SlowFilesTest(unittest.TestCase):
 
     def test_the_map_and_extract_name_it_too(self) -> None:
         self.kb("code-repo", "code", {"src/Slow.java": "class Slow { int fee() { return 1; } }\n", "tool.py": "def fee():\n    return 1\n"})
-        from kagkit.adapters.analyzer import python_ast
-        from kagkit.adapters.call_graph import reader
+        from gungye_wiki.adapters.analyzer import python_ast
+        from gungye_wiki.adapters.call_graph import reader
 
         parse, facts = reader.parse_code, python_ast._Source.facts
 
@@ -177,7 +177,7 @@ class SlowFilesTest(unittest.TestCase):
             json.loads(json.dumps(list(range(50))))
         teller.join()
         self.assertIn("test_where_a_long_test_stands_is_read_by_python_itself", told.getvalue())
-        with mock.patch.dict(os.environ, {"KAG_TESTS_OWN_PROCESS": "0"}):
+        with mock.patch.dict(os.environ, {"GUNGYE_WIKI_TESTS_OWN_PROCESS": "0"}):
             self.assertFalse(in_program.needs_own_process("query"), "the thread that tells must not send each command to a process of its own")
 
     def test_a_file_with_too_many_names_within_names_is_named(self) -> None:

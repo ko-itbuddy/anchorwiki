@@ -21,10 +21,10 @@ if str(ROOT) not in sys.path:
 
 import tests  # noqa: E402, F401 - settings of its own
 from old_form import commit  # noqa: E402
-from kagkit.adapters.vcs.git_facts import command_scope  # noqa: E402
-from kagkit.adapters.vcs.trust import outside_fact, remember  # noqa: E402
-from kagkit.domain.alignment import asks_for_code  # noqa: E402
-from kagkit.domain.passages import BESIDE, beside_rows  # noqa: E402
+from gungye_wiki.adapters.vcs.git_facts import command_scope  # noqa: E402
+from gungye_wiki.adapters.vcs.trust import outside_fact, remember  # noqa: E402
+from gungye_wiki.domain.alignment import asks_for_code  # noqa: E402
+from gungye_wiki.domain.passages import BESIDE, beside_rows  # noqa: E402
 from scripts import answer, build, extract, fetch, ingest, init, query, record  # noqa: E402
 
 WINDOW = "환불은 결제 후 7일 이내에만 요청할 수 있다."
@@ -47,7 +47,7 @@ class _DocsAndCode(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         cls.top = Path(cls.enterClassContext(tempfile.TemporaryDirectory())).resolve()
-        cls.enterClassContext(mock.patch.dict(os.environ, KAG_CACHE_DIR=str(cls.top / "cache"), KAG_CONFIG_DIR=str(cls.top / "settings")))
+        cls.enterClassContext(mock.patch.dict(os.environ, GUNGYE_WIKI_CACHE_DIR=str(cls.top / "cache"), GUNGYE_WIKI_CONFIG_DIR=str(cls.top / "settings")))
         cls.kb = cls.top / "kb"
         cls.cli(init, "--pack", "packs/code-repo")
         for name, kind, place in cls.SOURCES:
@@ -165,7 +165,7 @@ class AsksForCodeTest(unittest.TestCase):
 
 class RecordedRowTest(unittest.TestCase):
     def test_a_recorded_rule_stays_before_the_passage(self) -> None:
-        with tempfile.TemporaryDirectory() as folder, mock.patch.dict(os.environ, KAG_CACHE_DIR=folder):
+        with tempfile.TemporaryDirectory() as folder, mock.patch.dict(os.environ, GUNGYE_WIKI_CACHE_DIR=folder):
             out = io.StringIO()
             with contextlib.redirect_stdout(out):
                 self.assertEqual(answer.main(["환불 언제까지 돼요?", "--kb", str(ROOT / "examples" / "shop" / "kb"), "--format", "json"]), 0)
@@ -175,7 +175,7 @@ class RecordedRowTest(unittest.TestCase):
         self.assertGreater(at, 0)
 
     def test_the_passage_behind_a_shown_row_is_not_shown_twice(self) -> None:
-        with tempfile.TemporaryDirectory() as folder, mock.patch.dict(os.environ, KAG_CACHE_DIR=folder):
+        with tempfile.TemporaryDirectory() as folder, mock.patch.dict(os.environ, GUNGYE_WIKI_CACHE_DIR=folder):
             out = io.StringIO()
             with contextlib.redirect_stdout(out):
                 self.assertEqual(answer.main(["환불 가능 기간", "--kb", str(ROOT / "examples" / "shop" / "kb"), "--format", "json"]), 0)

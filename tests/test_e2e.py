@@ -15,20 +15,20 @@ if str(ROOT) not in sys.path:
 
 import tests  # noqa: E402, F401 - settings of its own
 from tests.asking import decisions_in  # noqa: E402
-from kagkit.adapters.clock import FixedClock  # noqa: E402
+from gungye_wiki.adapters.clock import FixedClock  # noqa: E402
 from tests.living_codec import WikiCodec, format_of  # noqa: E402
-from kagkit.adapters.evidence.code_adapter import CodeEvidenceAdapter  # noqa: E402
-from kagkit.adapters.evidence.doc_adapter import DocEvidenceAdapter  # noqa: E402
-from kagkit.adapters.evidence.law_adapter import LawEvidenceAdapter  # noqa: E402
-from kagkit.adapters.fs import LocalFS  # noqa: E402
-from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
-from kagkit.adapters.store.sqlite_store import SqliteStore, faults_of  # noqa: E402
-from kagkit.adapters.vcs.git_vcs import GitVersionControl  # noqa: E402
-from kagkit.adapters.vcs.none_vcs import NoneVersionControl  # noqa: E402
-from kagkit.application.build_uc import build_kb  # noqa: E402
-from kagkit.application.check_uc import run_checks  # noqa: E402
-from kagkit.application.fetch_uc import fetch_sources  # noqa: E402
-from kagkit.application.query_uc import execute_query  # noqa: E402
+from gungye_wiki.adapters.evidence.code_adapter import CodeEvidenceAdapter  # noqa: E402
+from gungye_wiki.adapters.evidence.doc_adapter import DocEvidenceAdapter  # noqa: E402
+from gungye_wiki.adapters.evidence.law_adapter import LawEvidenceAdapter  # noqa: E402
+from gungye_wiki.adapters.fs import LocalFS  # noqa: E402
+from gungye_wiki.adapters.pack_toml import TomlPackLoader  # noqa: E402
+from gungye_wiki.adapters.store.sqlite_store import SqliteStore, faults_of  # noqa: E402
+from gungye_wiki.adapters.vcs.git_vcs import GitVersionControl  # noqa: E402
+from gungye_wiki.adapters.vcs.none_vcs import NoneVersionControl  # noqa: E402
+from gungye_wiki.application.build_uc import build_kb  # noqa: E402
+from gungye_wiki.application.check_uc import run_checks  # noqa: E402
+from gungye_wiki.application.fetch_uc import fetch_sources  # noqa: E402
+from gungye_wiki.application.query_uc import execute_query  # noqa: E402
 
 
 class TestE2E(unittest.TestCase):

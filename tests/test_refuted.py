@@ -16,10 +16,10 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from tests.living_codec import rows_here, WikiCodec  # noqa: E402
-from kagkit.application import wiki_reads  # noqa: E402
-from kagkit.domain.model import REVIEWABLE_TABLES, Rows  # noqa: E402
-from kagkit.domain.refuted import refuted_rows, without_refuted  # noqa: E402
-from kagkit.domain.row_hash import compute_row_sha256, parse_row_key, row_key_for_row  # noqa: E402
+from gungye_wiki.application import wiki_reads  # noqa: E402
+from gungye_wiki.domain.model import REVIEWABLE_TABLES, Rows  # noqa: E402
+from gungye_wiki.domain.refuted import refuted_rows, without_refuted  # noqa: E402
+from gungye_wiki.domain.row_hash import compute_row_sha256, parse_row_key, row_key_for_row  # noqa: E402
 from scripts import answer, build, check, extract, fetch, ingest, query, record, refresh, review  # noqa: E402
 from tests.test_map_kb import commit, git, run  # noqa: E402
 from tests.hashes import read_of  # noqa: E402
@@ -58,7 +58,7 @@ class TestRefutedRows(unittest.TestCase):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         shutil.copytree(self.template, self.root, dirs_exist_ok=True)
         self.kb = self.root / "kb"
-        self.enterContext(mock.patch.dict(os.environ, KAG_CACHE_DIR=str(self.root / "cache")))
+        self.enterContext(mock.patch.dict(os.environ, GUNGYE_WIKI_CACHE_DIR=str(self.root / "cache")))
 
     def ok(self, script, *args: str) -> str:
         done = run(script.main, *args, "--kb", str(self.kb))
@@ -142,8 +142,8 @@ class TestRefutedRows(unittest.TestCase):
         self.assertIn((link["chunk_id"], link["node_id"]), used)  # it was derived again, and then compared
 
     def _rules(self) -> list[dict[str, str]]:
-        from kagkit.adapters.pack_toml import TomlPackLoader
-        from kagkit.domain.derived import derive_chunk_node_rules
+        from gungye_wiki.adapters.pack_toml import TomlPackLoader
+        from gungye_wiki.domain.derived import derive_chunk_node_rules
 
         return derive_chunk_node_rules(stored(self.kb), TomlPackLoader().load(str(ROOT / "packs" / "code-repo")))
 

@@ -11,9 +11,9 @@ from pathlib import Path
 from unittest import mock
 
 import tests  # noqa: F401 - settings of its own
-from kagkit.application import wide_uc, words_first_uc
-from kagkit.domain import redaction
-from kagkit.domain.themes import Place, Theme
+from gungye_wiki.application import wide_uc, words_first_uc
+from gungye_wiki.domain import redaction
+from gungye_wiki.domain.themes import Place, Theme
 from scripts import add_source, answer, build, delete, fetch, ingest, init, peers, query, record, review, words
 from tests.test_peers import run
 
@@ -55,7 +55,7 @@ class KeysStayHiddenTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         top = Path(cls.enterClassContext(tempfile.TemporaryDirectory())).resolve()
-        cls.enterClassContext(mock.patch.dict(os.environ, KAG_CONFIG_DIR=str(top / "c"), KAG_CACHE_DIR=str(top / "k")))
+        cls.enterClassContext(mock.patch.dict(os.environ, GUNGYE_WIKI_CONFIG_DIR=str(top / "c"), GUNGYE_WIKI_CACHE_DIR=str(top / "k")))
         cls.kb = str(top / "kb")
         (top / "minutes").mkdir()
         (top / "minutes" / "a.md").write_text(f"# House\n\n## Lamp\n\nThe lamp opens with {INVENTED} at night.\n\n## Door\n\nThe door of the lamp is green.\n", encoding="utf-8")

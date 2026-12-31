@@ -9,7 +9,7 @@ from pathlib import Path
 from unittest import mock
 
 import tests  # noqa: F401 - settings of its own
-from kagkit.adapters import auto_repair
+from gungye_wiki.adapters import auto_repair
 
 
 class AutoRepairTest(unittest.TestCase):
@@ -55,7 +55,7 @@ class AutoRepairTest(unittest.TestCase):
         seen: list[tuple[list[str], str, str | None, str]] = []
 
         def runner(argv: list[str], stdin_text: str, env: dict[str, str], cwd: str, timeout: int) -> tuple[int, str, str]:
-            seen.append((argv, stdin_text, env.get("ANCHORWIKI_REPAIR_RUNNING"), cwd))
+            seen.append((argv, stdin_text, env.get("GUNGYE_WIKI_REPAIR_RUNNING"), cwd))
             return 0, "repaired 2", ""
 
         with tempfile.TemporaryDirectory() as tmp:
@@ -85,8 +85,8 @@ class AutoRepairTest(unittest.TestCase):
                     self.assertIn(f"{tool}(//{src_norm}/**)", allowed)
                 self.assertEqual(flag, "1")
                 self.assertEqual(cwd, str(root.resolve()))
-                self.assertIn("anc review changed", stdin_text)
-                self.assertIn("anc map", stdin_text)
+                self.assertIn("gye review changed", stdin_text)
+                self.assertIn("gye map", stdin_text)
 
                 with self.assertRaises(ValueError):
                     auto_repair.run_auto_repair(kb, stale=1, fillable_gaps=0, cli="codex", repo_root=root, runner=runner)
@@ -118,7 +118,7 @@ class AutoRepairTest(unittest.TestCase):
             self.assertNotIn("-m", seen[0][0])
             for secret in ("TYPESAFE_API_KEY", "AWS_SECRET_ACCESS_KEY", "GITHUB_TOKEN"):
                 self.assertNotIn(secret, seen[0][2])
-            self.assertEqual(seen[0][2].get("ANCHORWIKI_REPAIR_RUNNING"), "1")
+            self.assertEqual(seen[0][2].get("GUNGYE_WIKI_REPAIR_RUNNING"), "1")
             auto_repair.ask_readonly_json("codex", "hi", model="gpt-6-sol", runner=fake_runner)
             self.assertIn("-m", seen[1][0])
             self.assertEqual(seen[1][0][seen[1][0].index("-m") + 1], "gpt-6-sol")
@@ -129,10 +129,10 @@ class AutoRepairTest(unittest.TestCase):
             self.assertEqual(seen[2][1], "")
             for secret in ("TYPESAFE_API_KEY", "AWS_SECRET_ACCESS_KEY", "GITHUB_TOKEN"):
                 self.assertNotIn(secret, seen[2][2])
-            self.assertEqual(seen[2][2].get("ANCHORWIKI_REPAIR_RUNNING"), "1")
+            self.assertEqual(seen[2][2].get("GUNGYE_WIKI_REPAIR_RUNNING"), "1")
 
     def test_cli_chooser_enforces_opt_in_deny_kbs_and_types(self) -> None:
-        from kagkit.adapters.chooser import jev
+        from gungye_wiki.adapters.chooser import jev
 
         with tempfile.TemporaryDirectory() as tmp:
             settings = Path(tmp)
@@ -187,7 +187,7 @@ class AutoRepairTest(unittest.TestCase):
             self.assertIn("no fallback", res.note)
 
     def test_recursion_guard_skips_nested_run(self) -> None:
-        with mock.patch.dict(os.environ, {"ANCHORWIKI_REPAIR_RUNNING": "1"}):
+        with mock.patch.dict(os.environ, {"GUNGYE_WIKI_REPAIR_RUNNING": "1"}):
             res = auto_repair.run_auto_repair("/tmp/wiki", stale=3, fillable_gaps=2, cli="claude")
         self.assertFalse(res.ran)
         self.assertTrue(res.ok)
@@ -205,7 +205,7 @@ class AutoRepairTest(unittest.TestCase):
                 "/tmp/wiki's dir", stale=0, fillable_gaps=0, waiting_words=1, cli="claude", runner=runner,
             )
         self.assertTrue(res.ran and res.ok)
-        self.assertIn("anc words", captured[0])
+        self.assertIn("gye words", captured[0])
         self.assertIn("Jev", captured[0])
         self.assertIn("haiku", captured[0])
         self.assertIn("sonnet", captured[0])

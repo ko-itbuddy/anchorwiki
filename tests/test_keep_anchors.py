@@ -17,12 +17,12 @@ for entry in (str(ROOT), str(ROOT / "tests")):
 
 import tests  # noqa: E402, F401 - settings of its own
 from tests.living_codec import WikiCodec  # noqa: E402
-from kagkit.adapters.fs import LocalFS  # noqa: E402
-from kagkit.adapters.vcs.git_facts import command_scope  # noqa: E402
-from kagkit.adapters.vcs.git_vcs import GitVersionControl  # noqa: E402
-from kagkit.application.keep_anchors import keep_stored_anchors  # noqa: E402
-from kagkit.application.migrate_uc import set_codec  # noqa: E402
-from kagkit.domain.model import Rows, Source  # noqa: E402
+from gungye_wiki.adapters.fs import LocalFS  # noqa: E402
+from gungye_wiki.adapters.vcs.git_facts import command_scope  # noqa: E402
+from gungye_wiki.adapters.vcs.git_vcs import GitVersionControl  # noqa: E402
+from gungye_wiki.application.keep_anchors import keep_stored_anchors  # noqa: E402
+from gungye_wiki.application.migrate_uc import set_codec  # noqa: E402
+from gungye_wiki.domain.model import Rows, Source  # noqa: E402
 from built_once import copy_of  # noqa: E402
 from hosted import HOST, use_host  # noqa: E402
 from living_codec import said_by_files  # noqa: E402

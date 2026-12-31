@@ -14,10 +14,10 @@ from pathlib import Path
 from unittest import mock
 
 import tests  # noqa: F401 - settings of its own
-from kagkit.adapters.cache._paths import remove_inside
-from kagkit.adapters.ai_session import NAMES
-from kagkit.adapters.cache.left_text import files_with, older_copies, remove_older_copies
-from kagkit.domain.old_text import IN_ALL, words_of
+from gungye_wiki.adapters.cache._paths import remove_inside
+from gungye_wiki.adapters.ai_session import NAMES
+from gungye_wiki.adapters.cache.left_text import files_with, older_copies, remove_older_copies
+from gungye_wiki.domain.old_text import IN_ALL, words_of
 from scripts import add_source, answer, build, cache, clear_old_text, delete, ingest, init, record, update
 from tests import sourced
 from tests.test_confirmed_by import Typed
@@ -37,7 +37,7 @@ class ClearOldText(unittest.TestCase):
         self.work_tmp = self.tmp / "tmp"
         self.work_tmp.mkdir()
         patch = mock.patch.dict(os.environ, {
-            "KAG_CACHE_DIR": str(self.cache),
+            "GUNGYE_WIKI_CACHE_DIR": str(self.cache),
             "TMPDIR": str(self.work_tmp),
             "TEMP": str(self.work_tmp),
             "TMP": str(self.work_tmp),
@@ -244,7 +244,7 @@ class ClearOldText(unittest.TestCase):
 
     def test_a_reviewed_passage_stays_and_counts_as_left(self) -> None:
         self.write(WITHOUT)
-        with mock.patch("kagkit.application.ingest_uc._reviewed_chunk_ids", lambda rows: {c["chunk_id"] for c in rows.table("chunk")}):
+        with mock.patch("gungye_wiki.application.ingest_uc._reviewed_chunk_ids", lambda rows: {c["chunk_id"] for c in rows.table("chunk")}):
             said = self.clear(1, "--apply")
         self.assertIn("LEFT a passage of a.md, which stays because a link to it was reviewed", said)
 
@@ -343,7 +343,7 @@ class Parts(unittest.TestCase):
             self.assertTrue(remove_inside(base, base / "own"), "what is not there is gone")
 
     def test_a_piece_that_two_blocks_share_is_found(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp, mock.patch("kagkit.adapters.cache.left_text._BLOCK", 7):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch("gungye_wiki.adapters.cache.left_text._BLOCK", 7):
             file = Path(tmp) / "f"
             file.write_bytes(b"x" * 5 + WORD.encode() + b"y" * 20)
             self.assertEqual(files_with([WORD], [Path(tmp)]), ([file], [], 1))

@@ -14,8 +14,8 @@ if str(ROOT) not in sys.path:
 
 import tests  # noqa: E402,F401 - settings of its own
 from scripts._wiring import make_codec, make_first, open_packs, resolve_packs  # noqa: E402
-from kagkit.adapters.fs import LocalFS  # noqa: E402
-from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
+from gungye_wiki.adapters.fs import LocalFS  # noqa: E402
+from gungye_wiki.adapters.pack_toml import TomlPackLoader  # noqa: E402
 from tests.living_codec import example_rows  # noqa: E402
 from tests.old_form import commit  # noqa: E402
 

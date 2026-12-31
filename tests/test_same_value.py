@@ -16,23 +16,23 @@ for folder in (ROOT, ROOT / "tests"):
         sys.path.insert(0, str(folder))
 
 import tests  # noqa: E402, F401 - settings of its own
-from kagkit.domain.bodies import REQUEST, RESPONSE, Body, BodyField  # noqa: E402
-from kagkit.domain.removal import Deletions  # noqa: E402
-from kagkit.domain.reach import Link  # noqa: E402
-from kagkit.domain.same_value import one_value, same_items, touched  # noqa: E402
-from kagkit.adapters.analyzer.map_definitions import MapDefinitions  # noqa: E402
-from kagkit.adapters.fs import LocalFS  # noqa: E402
-from kagkit.adapters.route_map.bodies import DeclaredBodies  # noqa: E402
-from kagkit.adapters.store.sqlite_store import faults_of  # noqa: E402
-from kagkit.application.fields_uc import FieldsOutcome, draw_fields  # noqa: E402
-from kagkit.application.gateway import apply_gateway_changes  # noqa: E402
-from kagkit.application.db_write_uc import DbFacts, ReadSource, write_db  # noqa: E402
-from kagkit.application.map_write_uc import write_map  # noqa: E402
-from kagkit.domain.code_facts import SymbolFact  # noqa: E402
-from kagkit.domain.code_map import CodeMap, CodePlace, MapLink, MapRoute, SourceIndex  # noqa: E402
-from kagkit.domain.model import TOOL_CHECKED, Anchor, Change, Drift, DriftStatus, Locator, Rows, Source  # noqa: E402
-from kagkit.ports.lsp import FieldUse, OpenPlace, ServerUse, ValuePlace  # noqa: E402
-from kagkit.ports.route_map import SourceFiles  # noqa: E402
+from gungye_wiki.domain.bodies import REQUEST, RESPONSE, Body, BodyField  # noqa: E402
+from gungye_wiki.domain.removal import Deletions  # noqa: E402
+from gungye_wiki.domain.reach import Link  # noqa: E402
+from gungye_wiki.domain.same_value import one_value, same_items, touched  # noqa: E402
+from gungye_wiki.adapters.analyzer.map_definitions import MapDefinitions  # noqa: E402
+from gungye_wiki.adapters.fs import LocalFS  # noqa: E402
+from gungye_wiki.adapters.route_map.bodies import DeclaredBodies  # noqa: E402
+from gungye_wiki.adapters.store.sqlite_store import faults_of  # noqa: E402
+from gungye_wiki.application.fields_uc import FieldsOutcome, draw_fields  # noqa: E402
+from gungye_wiki.application.gateway import apply_gateway_changes  # noqa: E402
+from gungye_wiki.application.db_write_uc import DbFacts, ReadSource, write_db  # noqa: E402
+from gungye_wiki.application.map_write_uc import write_map  # noqa: E402
+from gungye_wiki.domain.code_facts import SymbolFact  # noqa: E402
+from gungye_wiki.domain.code_map import CodeMap, CodePlace, MapLink, MapRoute, SourceIndex  # noqa: E402
+from gungye_wiki.domain.model import TOOL_CHECKED, Anchor, Change, Drift, DriftStatus, Locator, Rows, Source  # noqa: E402
+from gungye_wiki.ports.lsp import FieldUse, OpenPlace, ServerUse, ValuePlace  # noqa: E402
+from gungye_wiki.ports.route_map import SourceFiles  # noqa: E402
 from tests.rows_contract import PACK  # noqa: E402
 from test_route_map import NEEDS_PARSERS  # noqa: E402
 

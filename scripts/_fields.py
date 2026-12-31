@@ -5,9 +5,9 @@ from __future__ import annotations
 import sys
 from collections.abc import Mapping
 
-from kagkit.application.fields_uc import draw_fields
-from kagkit.domain.told import one_line
-from kagkit.ports.lsp import Servers
+from gungye_wiki.application.fields_uc import draw_fields
+from gungye_wiki.domain.told import one_line
+from gungye_wiki.ports.lsp import Servers
 from scripts._wiring import KBContext, make_definition_reader, make_evidence_adapters, make_vcs_by_kind, report_refused
 
 
@@ -19,11 +19,11 @@ def draw_fields_into_kb(
     failed = [] if failed is None else failed
 
     def reader():
-        from kagkit.adapters.route_map.bodies import DeclaredBodies
+        from gungye_wiki.adapters.route_map.bodies import DeclaredBodies
 
         return DeclaredBodies(servers)
 
-    from kagkit.adapters.route_map.commit_tree import CommitSourceTree
+    from gungye_wiki.adapters.route_map.commit_tree import CommitSourceTree
 
     vcs = make_vcs_by_kind()["code"]
     done = draw_fields(

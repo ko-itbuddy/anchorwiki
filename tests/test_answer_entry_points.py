@@ -6,12 +6,12 @@ from typing import Any, cast
 
 import tests  # noqa: F401
 
-from kagkit.application.entry_points_uc import relation_layers
-from kagkit.domain.entry_points import path_grade, seed_kinds, upstream
-from kagkit.domain.filters import Where
-from kagkit.domain.model import canonical_json
-from kagkit.domain.node_id import new_id
-from kagkit.ports.protocols import KnowledgeStore
+from gungye_wiki.application.entry_points_uc import relation_layers
+from gungye_wiki.domain.entry_points import path_grade, seed_kinds, upstream
+from gungye_wiki.domain.filters import Where
+from gungye_wiki.domain.model import canonical_json
+from gungye_wiki.domain.node_id import new_id
+from gungye_wiki.ports.protocols import KnowledgeStore
 
 
 def edge(src: str, rel: str, dst: str, confidence: str = "tool-checked") -> dict[str, Any]:

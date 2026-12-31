@@ -1,4 +1,4 @@
-"""`anc log learn`: one call stores a lesson that is found at once, and the prompt hook says when to."""
+"""`gye log learn`: one call stores a lesson that is found at once, and the prompt hook says when to."""
 
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ from pathlib import Path
 from unittest import mock
 
 import tests  # noqa: F401 - settings of its own
-from kagkit.domain.log_lessons import nearly_the_same
+from gungye_wiki.domain.log_lessons import nearly_the_same
 from scripts import delete, log
 from tests.test_log_index import ROOT, LogCase
 
@@ -144,7 +144,7 @@ class TestTheHook(unittest.TestCase):
             payload = {"lastUserInput": prompt, "invocationNum": 0} if agent == "agy" else {"prompt": prompt}
             done = subprocess.run(
                 [sys.executable, "-I", str(hook), "--agent", agent], input=json.dumps(payload).encode(), capture_output=True,
-                env={**os.environ, "KAG_CONFIG_DIR": folder})
+                env={**os.environ, "GUNGYE_WIKI_CONFIG_DIR": folder})
         self.assertEqual((done.returncode, done.stderr), (0, b""))
         if not done.stdout:
             return ""
@@ -190,7 +190,7 @@ class TestTheHook(unittest.TestCase):
             skill_hint.looks_like_a_correction(sign * 60)
 
     def test_a_settings_folder_that_cannot_be_read_gives_nothing(self) -> None:
-        with mock.patch.dict(os.environ, {"KAG_CONFIG_DIR": str(ROOT / "no-such-folder")}):
+        with mock.patch.dict(os.environ, {"GUNGYE_WIKI_CONFIG_DIR": str(ROOT / "no-such-folder")}):
             self.assertFalse(skill_hint.has_a_work_log())
 
 

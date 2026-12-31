@@ -1,6 +1,6 @@
 # Scripts we write for ourselves
 
-For the people and agents who maintain AnchorWiki. The rules hold for every helper script, also outside the repository. They come from one afternoon: a script `T2.sh` started `t2.sh`, macOS took both names for one file, and the script started itself until the computer had 5,000 processes and nobody could work.
+For the people and agents who maintain Gungye Wiki. The rules hold for every helper script, also outside the repository. They come from one afternoon: a script `T2.sh` started `t2.sh`, macOS took both names for one file, and the script started itself until the computer had 5,000 processes and nobody could work.
 
 ## Run tests with what is there
 
@@ -30,12 +30,12 @@ uv run python tests/draw_tables.py --check   # writes nothing, exit code 1 when 
 Set both variables before the first command of a trial, also for one that you type by hand:
 
 ```bash
-export KAG_CONFIG_DIR="$TRIAL/settings" KAG_CACHE_DIR="$TRIAL/cache"   # TRIAL: the whole path of a new, empty folder
+export GUNGYE_WIKI_CONFIG_DIR="$TRIAL/settings" GUNGYE_WIKI_CACHE_DIR="$TRIAL/cache"   # TRIAL: the whole path of a new, empty folder
 ```
 
-- `KAG_CONFIG_DIR` holds your lists: known knowledge bases, accepted folders, push checks. Without it a trial writes into `~/.config/anchorwiki`: two made-up knowledge bases once stood in a person's real list.
-- `KAG_CACHE_DIR` holds what can be calculated again. Without it that goes into `~/.cache/kag-harness`.
-- `ANCHORWIKI_HOME` moves only the installed language servers. It protects none of the above.
+- `GUNGYE_WIKI_CONFIG_DIR` holds your lists: known knowledge bases, accepted folders, push checks. Without it a trial writes into `~/.config/gungye-wiki`: two made-up knowledge bases once stood in a person's real list.
+- `GUNGYE_WIKI_CACHE_DIR` holds what can be calculated again. Without it that goes into `~/.cache/gungye-wiki`.
+- `GUNGYE_WIKI_HOME` sets the install root for the program and language servers. The default is `~/.local/share/gungye-wiki` (under `%USERPROFILE%` on Windows). Set the config and cache variables separately.
 - Tests need nothing of this: each test file begins with `import tests`, which gives its process both folders. `tests/verify.py` fails when a test writes past them.
 
 ## Names
@@ -51,8 +51,8 @@ export KAG_CONFIG_DIR="$TRIAL/settings" KAG_CACHE_DIR="$TRIAL/cache"   # TRIAL: 
 - A script that starts others begins with these lines. In Python do the same with `os.environ`; `tests/verify.py` does.
 
   ```bash
-  [ -n "${ANCHORWIKI_SCRIPT_RUNS:-}" ] && { echo "already running inside itself, stopped" >&2; exit 1; }
-  export ANCHORWIKI_SCRIPT_RUNS=1
+  [ -n "${GUNGYE_WIKI_SCRIPT_RUNS:-}" ] && { echo "already running inside itself, stopped" >&2; exit 1; }
+  export GUNGYE_WIKI_SCRIPT_RUNS=1
   ```
 
 - A script that has to start another one of ours names it by its whole path and unsets the variable for that one call.

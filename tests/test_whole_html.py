@@ -5,7 +5,7 @@ from __future__ import annotations
 import unittest
 
 import tests  # noqa: F401 - settings of its own
-from kagkit.domain.whole_html import WholeHtml, WholeXml
+from gungye_wiki.domain.whole_html import WholeHtml, WholeXml
 
 
 class _Words(WholeHtml):

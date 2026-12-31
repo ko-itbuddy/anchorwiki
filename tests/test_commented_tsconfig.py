@@ -19,12 +19,12 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402,F401 - settings of its own
-from kagkit.adapters.lsp.workspace import read_jsonc  # noqa: E402
+from gungye_wiki.adapters.lsp.workspace import read_jsonc  # noqa: E402
 
 LONG = """
 import sys
-from kagkit.adapters.lsp.workspace import read_jsonc
-from kagkit.domain.redaction import find_values
+from gungye_wiki.adapters.lsp.workspace import read_jsonc
+from gungye_wiki.domain.redaction import find_values
 option = ' // "option": true,   /* What it does. */' + chr(10)
 for many in (12, 100, 10_000):
     for newline in (chr(10), chr(13) + chr(10)):

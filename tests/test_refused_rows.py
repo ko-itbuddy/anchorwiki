@@ -13,13 +13,13 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402, F401 - settings of its own
-from kagkit.adapters.store.refused import Refused, refused_in  # noqa: E402
-from kagkit.adapters.store.sqlite_store import faults_of  # noqa: E402
-from kagkit.application.removal_uc import delete_rows  # noqa: E402
-from kagkit.domain.faults import RowsRefused  # noqa: E402
-from kagkit.domain.model import TABLE_ORDER, row_pk_tuple  # noqa: E402
-from kagkit.domain.record_date import all_times  # noqa: E402
-from kagkit.domain.row_uids import key_of  # noqa: E402
+from gungye_wiki.adapters.store.refused import Refused, refused_in  # noqa: E402
+from gungye_wiki.adapters.store.sqlite_store import faults_of  # noqa: E402
+from gungye_wiki.application.removal_uc import delete_rows  # noqa: E402
+from gungye_wiki.domain.faults import RowsRefused  # noqa: E402
+from gungye_wiki.domain.model import TABLE_ORDER, row_pk_tuple  # noqa: E402
+from gungye_wiki.domain.record_date import all_times  # noqa: E402
+from gungye_wiki.domain.row_uids import key_of  # noqa: E402
 from tests.living_codec import LivingCodec, said_by_files, without_texts  # noqa: E402
 from tests.rows_contract import A, B, CLOCK, PACK, SEED, node  # noqa: E402
 from tests.test_file_tables import linked  # noqa: E402

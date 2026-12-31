@@ -15,8 +15,8 @@ for entry in (str(ROOT), str(ROOT / "tests")):
 
 import tests  # noqa: E402, F401 - settings of its own
 import test_search_filters as shared  # noqa: E402
-from kagkit.domain.answer_schema import CitedFact, with_fields  # noqa: E402
-from kagkit.domain.redaction import MASK  # noqa: E402
+from gungye_wiki.domain.answer_schema import CitedFact, with_fields  # noqa: E402
+from gungye_wiki.domain.redaction import MASK  # noqa: E402
 from scripts import answer, query  # noqa: E402
 
 KEY = "sk" + "-" + "a1b2" * 6  # invented

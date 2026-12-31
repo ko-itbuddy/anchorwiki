@@ -15,12 +15,12 @@ from scripts._python import stop_if_too_old  # noqa: E402
 
 stop_if_too_old("build", packages=True)  # before an import that such a Python cannot do
 
-from kagkit.adapters.store.made_anew import line_of_key, merge_hint_for  # noqa: E402
-from kagkit.application.build_uc import build_kb  # noqa: E402
-from kagkit.application.missing_text_uc import missing_texts  # noqa: E402
-from kagkit.domain.redaction import mask_values  # noqa: E402
-from kagkit.domain.shell_words import quoted  # noqa: E402
-from kagkit.domain.told import one_line  # noqa: E402
+from gungye_wiki.adapters.store.made_anew import line_of_key, merge_hint_for  # noqa: E402
+from gungye_wiki.application.build_uc import build_kb  # noqa: E402
+from gungye_wiki.application.missing_text_uc import missing_texts  # noqa: E402
+from gungye_wiki.domain.redaction import mask_values  # noqa: E402
+from gungye_wiki.domain.shell_words import quoted  # noqa: E402
+from gungye_wiki.domain.told import one_line  # noqa: E402
 from scripts._copies import tell_cleared  # noqa: E402
 from scripts._wiring import add_kb_option, closes_snapshots, load_kb_context, with_texts_to_build  # noqa: E402
 

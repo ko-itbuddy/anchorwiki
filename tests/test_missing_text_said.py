@@ -13,13 +13,13 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-import kagkit.adapters  # noqa: E402,F401 - gives the reader of Markdown
+import gungye_wiki.adapters  # noqa: E402,F401 - gives the reader of Markdown
 import tests  # noqa: E402,F401 - settings of its own
-from kagkit.application.missing_text_uc import missing_in  # noqa: E402
-from kagkit.domain.answer_schema import build_answer_packet, render_answer_markdown  # noqa: E402
-from kagkit.domain.not_seen import FOLDER_AWAY, MissingTexts, WithoutText  # noqa: E402
-from kagkit.domain.shell_words import quoted  # noqa: E402
-from kagkit.ports.rows import Tried  # noqa: E402
+from gungye_wiki.application.missing_text_uc import missing_in  # noqa: E402
+from gungye_wiki.domain.answer_schema import build_answer_packet, render_answer_markdown  # noqa: E402
+from gungye_wiki.domain.not_seen import FOLDER_AWAY, MissingTexts, WithoutText  # noqa: E402
+from gungye_wiki.domain.shell_words import quoted  # noqa: E402
+from gungye_wiki.ports.rows import Tried  # noqa: E402
 from tests.test_missing_text import piece  # noqa: E402
 
 

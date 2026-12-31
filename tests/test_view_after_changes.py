@@ -19,12 +19,12 @@ for entry in (str(ROOT), str(ROOT / "tests")):
         sys.path.insert(0, entry)
 
 import tests  # noqa: E402,F401
-from kagkit.adapters.cache import view_cache  # noqa: E402
-from kagkit.adapters.store import following, living  # noqa: E402
+from gungye_wiki.adapters.cache import view_cache  # noqa: E402
+from gungye_wiki.adapters.store import following, living  # noqa: E402
 from tests.living_codec import WikiCodec, read_rows, whole_state  # noqa: E402
-from kagkit.adapters.vcs.git_facts import command_scope  # noqa: E402
-from kagkit.application import view_uc  # noqa: E402
-from kagkit.domain.record_date import all_times  # noqa: E402
+from gungye_wiki.adapters.vcs.git_facts import command_scope  # noqa: E402
+from gungye_wiki.application import view_uc  # noqa: E402
+from gungye_wiki.domain.record_date import all_times  # noqa: E402
 from scripts._wiring import bring_missing_texts, load_kb_context, make_evidence_adapters, make_history, make_vcs_by_kind, make_view  # noqa: E402
 from test_fresh_read import commit_push  # noqa: E402
 from test_living_database import one_file, with_a_changed_letter  # noqa: E402

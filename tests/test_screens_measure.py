@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import unittest
 
-from kagkit.domain.screen_facts import screen_facts
+from gungye_wiki.domain.screen_facts import screen_facts
 from tests.invented_screens import Invented
 
 

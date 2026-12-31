@@ -14,13 +14,13 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402, F401 - settings of its own
-from kagkit.adapters.markdown_outline import read_outline  # noqa: E402
-from kagkit.adapters import markdown_outline  # noqa: E402
-from kagkit.adapters.evidence.doc_adapter import DocEvidenceAdapter  # noqa: E402
-from kagkit.adapters.vcs.source_files import sha256_text  # noqa: E402
-from kagkit.domain.chunking import chunk_list_lines, chunk_markdown_sections  # noqa: E402
-from kagkit.domain.markdown import outline_of  # noqa: E402
-from kagkit.domain.model import Anchor, DriftStatus, Locator, Source  # noqa: E402
+from gungye_wiki.adapters.markdown_outline import read_outline  # noqa: E402
+from gungye_wiki.adapters import markdown_outline  # noqa: E402
+from gungye_wiki.adapters.evidence.doc_adapter import DocEvidenceAdapter  # noqa: E402
+from gungye_wiki.adapters.vcs.source_files import sha256_text  # noqa: E402
+from gungye_wiki.domain.chunking import chunk_list_lines, chunk_markdown_sections  # noqa: E402
+from gungye_wiki.domain.markdown import outline_of  # noqa: E402
+from gungye_wiki.domain.model import Anchor, DriftStatus, Locator, Source  # noqa: E402
 from tests.effort import grows_with_the_size_only  # noqa: E402
 
 CASES = {  # what a document holds -> (section, text) of each passage
@@ -119,10 +119,10 @@ class TestWithoutTheParser(unittest.TestCase):
         self.assertRegex(str(ended.exception), "markdown-it-py.*install parsers --yes")
 
     def test_the_program_says_its_version(self) -> None:
-        code = "import runpy, sys; sys.modules['markdown_it'] = None; sys.argv = ['anc', '--version']; runpy.run_path(sys.path[0] + '/scripts/anc.py', run_name='__main__')"
+        code = "import runpy, sys; sys.modules['markdown_it'] = None; sys.argv = ['gye', '--version']; runpy.run_path(sys.path[0] + '/scripts/gye.py', run_name='__main__')"
         done = subprocess.run([sys.executable, "-c", f"import sys; sys.path[0] = {str(ROOT)!r}; {code}"], capture_output=True, text=True, check=False)
         self.assertEqual((done.returncode, done.stderr), (0, ""))
-        self.assertIn("AnchorWiki", done.stdout)
+        self.assertIn("Gungye Wiki", done.stdout)
 
 
 

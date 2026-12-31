@@ -8,8 +8,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from kagkit.adapters.vcs.none_vcs import NoneVersionControl
-from kagkit.domain.model import Source
+from gungye_wiki.adapters.vcs.none_vcs import NoneVersionControl
+from gungye_wiki.domain.model import Source
 from scripts import add_source, build, fetch, ingest, init, update
 from tests.closed_here import CLOSES_FOLDERS, NEVER_CLOSED, open_again, shut
 from tests.living_codec import passages_here
@@ -23,7 +23,7 @@ NOT_ALLOWED = "does not allow opening"
 class ClosedFolderInsideTest(unittest.TestCase):
     def setUp(self) -> None:
         top = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
-        self.enterContext(mock.patch.dict(os.environ, KAG_CONFIG_DIR=str(top / "c"), KAG_CACHE_DIR=str(top / "k")))
+        self.enterContext(mock.patch.dict(os.environ, GUNGYE_WIKI_CONFIG_DIR=str(top / "c"), GUNGYE_WIKI_CACHE_DIR=str(top / "k")))
         self.docs, self.inner, self.kb = top / "docs", top / "docs" / "inner", top / "kb"
         (self.inner / "deep").mkdir(parents=True)
         self.write("open.md", "Ten days a year are holidays.")

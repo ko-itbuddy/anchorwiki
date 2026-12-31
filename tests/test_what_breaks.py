@@ -6,7 +6,7 @@ import unittest
 from collections.abc import Sequence
 
 import tests  # noqa: F401  (settings of the test run)
-from kagkit.domain.reach import LIMIT_HIT, Link, Reach, Thing, what_breaks
+from gungye_wiki.domain.reach import LIMIT_HIT, Link, Reach, Thing, what_breaks
 from tests.test_look_before_a_change import PACK
 
 Told = tuple[str, str, str]

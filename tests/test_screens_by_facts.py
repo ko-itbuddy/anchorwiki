@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import unittest
 
-from kagkit.domain.model import TOOL_CHECKED
-from kagkit.domain.row_hash import compute_row_sha256
-from kagkit.domain.screen_facts import screen_facts
+from gungye_wiki.domain.model import TOOL_CHECKED
+from gungye_wiki.domain.row_hash import compute_row_sha256
+from gungye_wiki.domain.screen_facts import screen_facts
 from tests.invented_screens import Invented
 from tests.test_route_map import NEEDS_PARSERS
 from tests.wiki_of_a_screen import InTheWiki

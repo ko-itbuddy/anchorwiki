@@ -11,9 +11,9 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402, F401 - settings of its own
-from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
-from kagkit.domain.pack_schema import lint_pack  # noqa: E402
-from kagkit.domain.path_pattern import fault_in, path_matches  # noqa: E402
+from gungye_wiki.adapters.pack_toml import TomlPackLoader  # noqa: E402
+from gungye_wiki.domain.pack_schema import lint_pack  # noqa: E402
+from gungye_wiki.domain.path_pattern import fault_in, path_matches  # noqa: E402
 
 
 class PathPatternTest(unittest.TestCase):

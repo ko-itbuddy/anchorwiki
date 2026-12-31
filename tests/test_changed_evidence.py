@@ -20,10 +20,10 @@ for entry in (str(ROOT), str(ROOT / "tests")):
 import tests  # noqa: E402, F401 - settings of its own
 from tests import in_program  # noqa: E402
 from invented_keys import github_token  # noqa: E402
-from kagkit.adapters.evidence.code_adapter import CodeEvidenceAdapter  # noqa: E402
-from kagkit.adapters.evidence.doc_adapter import DocEvidenceAdapter  # noqa: E402
-from kagkit.domain.model import DEFAULT_FORMAT, Anchor, Locator, Rows, Source  # noqa: E402
-from kagkit.domain.redaction import MASK  # noqa: E402
+from gungye_wiki.adapters.evidence.code_adapter import CodeEvidenceAdapter  # noqa: E402
+from gungye_wiki.adapters.evidence.doc_adapter import DocEvidenceAdapter  # noqa: E402
+from gungye_wiki.domain.model import DEFAULT_FORMAT, Anchor, Locator, Rows, Source  # noqa: E402
+from gungye_wiki.domain.redaction import MASK  # noqa: E402
 from scripts import review  # noqa: E402
 from scripts._wiring import load_kb_context  # noqa: E402
 from hosted import hosted_at  # noqa: E402

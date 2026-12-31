@@ -13,9 +13,9 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from tests.living_codec import WikiCodec  # noqa: E402
-from kagkit.domain.answer_schema import validate_ai_response_against_packet  # noqa: E402
-from kagkit.domain.model import MODEL, PERSON, normalize_row  # noqa: E402
-from kagkit.domain.row_hash import compute_row_sha256, confirmed_without_evidence, parse_row_key  # noqa: E402
+from gungye_wiki.domain.answer_schema import validate_ai_response_against_packet  # noqa: E402
+from gungye_wiki.domain.model import MODEL, PERSON, normalize_row  # noqa: E402
+from gungye_wiki.domain.row_hash import compute_row_sha256, confirmed_without_evidence, parse_row_key  # noqa: E402
 from scripts import answer, check, promote, query, record, review, words  # noqa: E402
 from tests import test_refuted  # noqa: E402
 from tests.test_confirmed_by import Typed  # noqa: E402

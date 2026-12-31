@@ -19,8 +19,8 @@ import tests  # noqa: E402, F401 - settings of its own
 from tests import in_program  # noqa: E402
 from tests.closed_here import CLOSES_FOLDERS, NEVER_CLOSED, open_again, shut  # noqa: E402
 
-from kagkit.application.snapshot_uc import age_of_read, age_of_unread  # noqa: E402
-from kagkit.domain.model import DEFAULT_FORMAT  # noqa: E402
+from gungye_wiki.application.snapshot_uc import age_of_read, age_of_unread  # noqa: E402
+from gungye_wiki.domain.model import DEFAULT_FORMAT  # noqa: E402
 
 
 class WordsTest(unittest.TestCase):

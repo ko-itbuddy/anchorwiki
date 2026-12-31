@@ -14,10 +14,10 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import tests  # noqa: E402, F401 - settings of its own
-from kagkit.adapters.cache.sqlite_cache import SqliteSourceCache  # noqa: E402
-from kagkit.adapters.log_rows import LogRows  # noqa: E402
-from kagkit.adapters.store.findings_store import FindingsStore  # noqa: E402
-from kagkit.adapters.store.opened import Opened  # noqa: E402
+from gungye_wiki.adapters.cache.sqlite_cache import SqliteSourceCache  # noqa: E402
+from gungye_wiki.adapters.log_rows import LogRows  # noqa: E402
+from gungye_wiki.adapters.store.findings_store import FindingsStore  # noqa: E402
+from gungye_wiki.adapters.store.opened import Opened  # noqa: E402
 
 _BAD = "CAST(x'494e56454e544544ff' AS TEXT)"  # "INVENTED" and one byte that no UTF-8 text holds
 

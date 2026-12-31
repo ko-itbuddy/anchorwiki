@@ -19,9 +19,9 @@ from tests.living_codec import WikiCodec, read_dump_files  # noqa: E402
 from test_fresh_read import GitKBCase, _first_commit, commit_push, git  # noqa: E402
 from test_route_map import NEEDS_PARSERS  # noqa: E402
 
-from kagkit.adapters.vcs.git_vcs import GitVersionControl  # noqa: E402
-from kagkit.adapters.vcs.worktree_snapshot import GitWorktreeSnapshotter  # noqa: E402
-from kagkit.domain.model import Source, SourceUnreachableError  # noqa: E402
+from gungye_wiki.adapters.vcs.git_vcs import GitVersionControl  # noqa: E402
+from gungye_wiki.adapters.vcs.worktree_snapshot import GitWorktreeSnapshotter  # noqa: E402
+from gungye_wiki.domain.model import Source, SourceUnreachableError  # noqa: E402
 
 FROM_A_FOLDER = ("-c", "protocol.file.allow=always")
 

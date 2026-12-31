@@ -12,11 +12,11 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from tests.living_codec import WikiCodec  # noqa: E402
-from kagkit.adapters.store.sqlite_store import faults_of  # noqa: E402
-from kagkit.application.gateway import record_row  # noqa: E402
-from kagkit.application.review_uc import count_review_items, next_review_item  # noqa: E402
-from kagkit.domain.model import Rows  # noqa: E402
-from kagkit.domain.redaction import Refusal, refuse_rows  # noqa: E402
+from gungye_wiki.adapters.store.sqlite_store import faults_of  # noqa: E402
+from gungye_wiki.application.gateway import record_row  # noqa: E402
+from gungye_wiki.application.review_uc import count_review_items, next_review_item  # noqa: E402
+from gungye_wiki.domain.model import Rows  # noqa: E402
+from gungye_wiki.domain.redaction import Refusal, refuse_rows  # noqa: E402
 from scripts import answer, check, promote, review  # noqa: E402
 from scripts._wiring import load_kb_context  # noqa: E402
 from tests import test_confirmed_by, test_refuted  # noqa: E402

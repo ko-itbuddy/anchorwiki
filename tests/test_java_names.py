@@ -11,9 +11,9 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402,F401
-from kagkit.adapters.call_graph.java_parameters import java_types  # noqa: E402
-from kagkit.adapters.route_map.syntax import parse, walk  # noqa: E402
-from kagkit.domain.qualified_name import around, id_without_types, last, meant, parts, types_of, without_types  # noqa: E402
+from gungye_wiki.adapters.call_graph.java_parameters import java_types  # noqa: E402
+from gungye_wiki.adapters.route_map.syntax import parse, walk  # noqa: E402
+from gungye_wiki.domain.qualified_name import around, id_without_types, last, meant, parts, types_of, without_types  # noqa: E402
 
 METHODS = ("method_declaration", "constructor_declaration", "compact_constructor_declaration")
 

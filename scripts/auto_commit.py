@@ -18,8 +18,8 @@ from scripts._python import stop_if_too_old  # noqa: E402
 
 stop_if_too_old("auto_commit")
 
-from kagkit.adapters.ai_session import session_here  # noqa: E402
-from kagkit.adapters.vcs.auto_commit import (  # noqa: E402
+from gungye_wiki.adapters.ai_session import session_here  # noqa: E402
+from gungye_wiki.adapters.vcs.auto_commit import (  # noqa: E402
     auto_commit_folder,
     is_auto_commit_enabled,
     list_auto_commit,
@@ -31,7 +31,7 @@ from scripts._terminal import somebody_sees, somebody_there  # noqa: E402
 
 @plain_output()
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="anc auto_commit", description="Manage opt-in local auto-commit for a document folder.")
+    parser = argparse.ArgumentParser(prog="gye auto_commit", description="Manage opt-in local auto-commit for a document folder.")
     parser.add_argument("action", choices=("on", "off", "status", "run"))
     parser.add_argument("--repo", help="Git repository root folder")
     parser.add_argument("--folder", help="Document folder inside --repo")

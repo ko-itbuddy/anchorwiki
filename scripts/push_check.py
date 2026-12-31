@@ -29,23 +29,23 @@ from scripts._python import stop_if_too_old  # noqa: E402
 
 stop_if_too_old("push_check", packages=True)  # before an import that such a Python cannot do
 
-from kagkit.adapters.peers import read_identity  # noqa: E402
-from kagkit.adapters.program import as_commands_for, kind_of, starter, terminal_line  # noqa: E402
-from kagkit.adapters.push_answers import AnswersOfThisUser, answers_file  # noqa: E402
-from kagkit.adapters.system.kind import windows_paths  # noqa: E402
-from kagkit.adapters.vcs.public_remote import AnonymousQuestion  # noqa: E402
-from kagkit.adapters.vcs.push_hook import LINE, GitPushedTrees, GitPushHook, by_id, kbs_here, kbs_in_checkout, pushed_repository, shared_git_folder  # noqa: E402
-from kagkit.adapters.vcs.git_env import NotAccepted, run_git  # noqa: E402
-from kagkit.adapters.vcs.inside import in_same_repository  # noqa: E402
-from kagkit.adapters.vcs.trust import quoted, shown  # noqa: E402
-from kagkit.application.check_uc import copied_originals  # noqa: E402
-from kagkit.application.push_check_uc import came_later, copied_said, judge_push, passages_in_files, keep_hook, public_addresses, pushed_kbs, switched_off  # noqa: E402
-from kagkit.domain.model import UntrustedRepositoryError  # noqa: E402
-from kagkit.domain.peers import PUBLIC  # noqa: E402
-from kagkit.domain.signs import is_commit  # noqa: E402
-from kagkit.domain.redaction import mask_values  # noqa: E402
-from kagkit.domain.publicity import Address, Commands, address_of, unseen_text  # noqa: E402
-from kagkit.ports.push_check import NotSeen  # noqa: E402
+from gungye_wiki.adapters.peers import read_identity  # noqa: E402
+from gungye_wiki.adapters.program import as_commands_for, kind_of, starter, terminal_line  # noqa: E402
+from gungye_wiki.adapters.push_answers import AnswersOfThisUser, answers_file  # noqa: E402
+from gungye_wiki.adapters.system.kind import windows_paths  # noqa: E402
+from gungye_wiki.adapters.vcs.public_remote import AnonymousQuestion  # noqa: E402
+from gungye_wiki.adapters.vcs.push_hook import LINE, GitPushedTrees, GitPushHook, by_id, kbs_here, kbs_in_checkout, pushed_repository, shared_git_folder  # noqa: E402
+from gungye_wiki.adapters.vcs.git_env import NotAccepted, run_git  # noqa: E402
+from gungye_wiki.adapters.vcs.inside import in_same_repository  # noqa: E402
+from gungye_wiki.adapters.vcs.trust import quoted, shown  # noqa: E402
+from gungye_wiki.application.check_uc import copied_originals  # noqa: E402
+from gungye_wiki.application.push_check_uc import came_later, copied_said, judge_push, passages_in_files, keep_hook, public_addresses, pushed_kbs, switched_off  # noqa: E402
+from gungye_wiki.domain.model import UntrustedRepositoryError  # noqa: E402
+from gungye_wiki.domain.peers import PUBLIC  # noqa: E402
+from gungye_wiki.domain.signs import is_commit  # noqa: E402
+from gungye_wiki.domain.redaction import mask_values  # noqa: E402
+from gungye_wiki.domain.publicity import Address, Commands, address_of, unseen_text  # noqa: E402
+from gungye_wiki.ports.push_check import NotSeen  # noqa: E402
 from scripts._output import plain_output  # noqa: E402
 from scripts._terminal import answered, somebody_there  # noqa: E402
 from scripts._wiring import add_kb_option, load_kb_context  # noqa: E402
@@ -55,7 +55,7 @@ for _stream in (sys.stdout, sys.stderr):
         _stream.reconfigure(encoding="utf-8", errors="replace")
 
 STOP, ONLY_A_PERSON = 3, 4  # the hook file lets a push go on, with a warning, when this program does not start at all
-_LOCAL_CHECK = "anchorwiki-local-check"
+_LOCAL_CHECK = "gungye-wiki-local-check"
 _PROBLEMS = (OSError, ValueError, RuntimeError, UntrustedRepositoryError)
 
 
@@ -211,16 +211,16 @@ def _copied(kb: Path, folder: str) -> str:
         said = copied_said(folder, passages_in_files(rows.table("chunk"), ctx.cfg.codec), looked,
                            f"{_start('migrate.py')} --format --kb {quoted(str(kb))}", f"{_start('check.py')} --kb {quoted(str(kb))}")
     except Exception as exc:  # noqa: BLE001
-        said = (f"AnchorWiki: {folder}/ 에 옮겨 적은 글이 있는지 세지 못했습니다. / "
+        said = (f"Gungye Wiki: {folder}/ 에 옮겨 적은 글이 있는지 세지 못했습니다. / "
                 f"could not count the copied text of {folder}/: {shown(exc, 200)}")
     return mask_values(said)
 
 
 def _full_for_ref(top: Path, commit: str, folder: str) -> str | None:
-    from kagkit.adapters.codec.compression import write_text_atomically
-    from kagkit.adapters.codec.light_check import STAMP, stamp_text
-    from kagkit.adapters.program import version_in
-    from kagkit.adapters.vcs.auto_pull import _validate_in_temp_worktree
+    from gungye_wiki.adapters.codec.compression import write_text_atomically
+    from gungye_wiki.adapters.codec.light_check import STAMP, stamp_text
+    from gungye_wiki.adapters.program import version_in
+    from gungye_wiki.adapters.vcs.auto_pull import _validate_in_temp_worktree
     from scripts.check import main as check
 
     kb = top / folder
@@ -266,7 +266,7 @@ def _local_push_check(top: Path, lines: Sequence[str], trees: GitPushedTrees) ->
 
 
 def _switch_local(kb: Path, enable: bool) -> int:
-    from kagkit.adapters.codec.compression import write_text_atomically
+    from gungye_wiki.adapters.codec.compression import write_text_atomically
 
     hook = GitPushHook(kb, ROOT)
     if hook.common is None:

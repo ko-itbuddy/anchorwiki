@@ -15,21 +15,21 @@ if str(ROOT) not in sys.path:
 
 import tests  # noqa: E402, F401
 
-from kagkit.adapters.call_graph.overrides import concrete
-from kagkit.adapters.call_graph.sites import parse_code, python_code
-from kagkit.adapters.route_map.broker_configs import configured_messages, rabbit_bindings
-from kagkit.adapters.route_map.copied_values import compare
-from kagkit.adapters.route_map.middleware_chain import UNKNOWN, middleware
-from kagkit.adapters.route_map import service_waits
-from kagkit.adapters.route_map.python_clients import PythonClientReader
-from kagkit.adapters.route_map.service_waits import waits
-from kagkit.adapters.route_map.spring_clients import SpringClientReader
-from kagkit.adapters.route_map.syntax import parse_loosely, walk
-from kagkit.adapters.route_map.ts_calls import TsCallReader
-from kagkit.application.map_uc import RouteMap
-from kagkit.domain.doc_fences import inspect
-from kagkit.domain.renamed_drift import classify
-from kagkit.domain.route_map import Call, MapConfig, Route
+from gungye_wiki.adapters.call_graph.overrides import concrete
+from gungye_wiki.adapters.call_graph.sites import parse_code, python_code
+from gungye_wiki.adapters.route_map.broker_configs import configured_messages, rabbit_bindings
+from gungye_wiki.adapters.route_map.copied_values import compare
+from gungye_wiki.adapters.route_map.middleware_chain import UNKNOWN, middleware
+from gungye_wiki.adapters.route_map import service_waits
+from gungye_wiki.adapters.route_map.python_clients import PythonClientReader
+from gungye_wiki.adapters.route_map.service_waits import waits
+from gungye_wiki.adapters.route_map.spring_clients import SpringClientReader
+from gungye_wiki.adapters.route_map.syntax import parse_loosely, walk
+from gungye_wiki.adapters.route_map.ts_calls import TsCallReader
+from gungye_wiki.application.map_uc import RouteMap
+from gungye_wiki.domain.doc_fences import inspect
+from gungye_wiki.domain.renamed_drift import classify
+from gungye_wiki.domain.route_map import Call, MapConfig, Route
 from scripts.map import _extras, as_data, as_text
 
 

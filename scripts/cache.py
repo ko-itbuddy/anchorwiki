@@ -17,16 +17,16 @@ from scripts._python import stop_if_too_old  # noqa: E402
 
 stop_if_too_old("cache", packages=True)  # before an import that such a Python cannot do
 
-from kagkit.adapters.cache._paths import default_cache_dir  # noqa: E402
-from kagkit.adapters.cache.former_files import clear_former_files  # noqa: E402
-from kagkit.adapters.cache.kept_copies import ASSETS, KeptCopies  # noqa: E402
-from kagkit.adapters.cache.roblox_asset_cache import RobloxAssetCache  # noqa: E402
-from kagkit.adapters.cache.unity_asset_cache import UnityAssetCache  # noqa: E402
-from kagkit.adapters.cache.view_cache import prune_views, view_stats  # noqa: E402
-from kagkit.adapters.codec.document_cache import document_cache_stats, purge_document_caches  # noqa: E402
-from kagkit.adapters.evidence.design_adapter import DesignImageCache  # noqa: E402
-from kagkit.application.cache_uc import cache_stats, prune_cache_for_kb, purge_cache  # noqa: E402
-from kagkit.domain.redaction import mask_output  # noqa: E402
+from gungye_wiki.adapters.cache._paths import default_cache_dir  # noqa: E402
+from gungye_wiki.adapters.cache.former_files import clear_former_files  # noqa: E402
+from gungye_wiki.adapters.cache.kept_copies import ASSETS, KeptCopies  # noqa: E402
+from gungye_wiki.adapters.cache.roblox_asset_cache import RobloxAssetCache  # noqa: E402
+from gungye_wiki.adapters.cache.unity_asset_cache import UnityAssetCache  # noqa: E402
+from gungye_wiki.adapters.cache.view_cache import prune_views, view_stats  # noqa: E402
+from gungye_wiki.adapters.codec.document_cache import document_cache_stats, purge_document_caches  # noqa: E402
+from gungye_wiki.adapters.evidence.design_adapter import DesignImageCache  # noqa: E402
+from gungye_wiki.application.cache_uc import cache_stats, prune_cache_for_kb, purge_cache  # noqa: E402
+from gungye_wiki.domain.redaction import mask_output  # noqa: E402
 from scripts._wiring import add_kb_option, closes_snapshots, load_kb_context, make_cache, make_evidence_adapters  # noqa: E402
 
 
@@ -34,7 +34,7 @@ from scripts._wiring import add_kb_option, closes_snapshots, load_kb_context, ma
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="Inspect the source cache and saved views, prune unused copies, or purge source copies.",
-        epilog="KAG_CACHE_DIR sets the cache location, including its views directory.")
+        epilog="GUNGYE_WIKI_CACHE_DIR sets the cache location, including its views directory.")
     parser.add_argument("action", choices=["stats", "prune", "purge"])
     add_kb_option(parser, required=False, reads=True, preview=True)
     parser.add_argument("--cap", type=int, default=None, help="Cache cap in bytes")

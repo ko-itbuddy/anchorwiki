@@ -17,16 +17,16 @@ for folder in (ROOT, ROOT / "tests"):
         sys.path.insert(0, str(folder))
 
 import tests  # noqa: E402, F401 - settings of its own
-from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
-from kagkit.adapters.store.first import RowsFirst  # noqa: E402
-from kagkit.adapters.store.living_codec import LivingCodec  # noqa: E402
-from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
-from kagkit.application.unit_links_uc import _values  # noqa: E402
-from kagkit.domain.unit_links import UnitLink  # noqa: E402
-from kagkit.domain.model import DumpFormatError, normalize_row  # noqa: E402
-from kagkit.domain.pack_schema import FieldSpec, lint_pack  # noqa: E402
-from kagkit.domain.relation_values import in_words  # noqa: E402
-from kagkit.domain.row_hash import compute_row_sha256  # noqa: E402
+from gungye_wiki.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
+from gungye_wiki.adapters.store.first import RowsFirst  # noqa: E402
+from gungye_wiki.adapters.store.living_codec import LivingCodec  # noqa: E402
+from gungye_wiki.adapters.pack_toml import TomlPackLoader  # noqa: E402
+from gungye_wiki.application.unit_links_uc import _values  # noqa: E402
+from gungye_wiki.domain.unit_links import UnitLink  # noqa: E402
+from gungye_wiki.domain.model import DumpFormatError, normalize_row  # noqa: E402
+from gungye_wiki.domain.pack_schema import FieldSpec, lint_pack  # noqa: E402
+from gungye_wiki.domain.relation_values import in_words  # noqa: E402
+from gungye_wiki.domain.row_hash import compute_row_sha256  # noqa: E402
 from rows_contract import CLOCK  # noqa: E402
 from test_living_database import PACK, invented  # noqa: E402
 from test_no_text_in_files import _Files  # noqa: E402

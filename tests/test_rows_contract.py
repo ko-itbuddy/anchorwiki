@@ -13,11 +13,11 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402,F401
-from kagkit.adapters.fs import LocalFS  # noqa: E402
-from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
-from kagkit.adapters.state_lock import state_lock  # noqa: E402
-from kagkit.application.gateway import init_kb  # noqa: E402
-from kagkit.application.removal_uc import delete_rows  # noqa: E402
+from gungye_wiki.adapters.fs import LocalFS  # noqa: E402
+from gungye_wiki.adapters.pack_toml import TomlPackLoader  # noqa: E402
+from gungye_wiki.adapters.state_lock import state_lock  # noqa: E402
+from gungye_wiki.application.gateway import init_kb  # noqa: E402
+from gungye_wiki.application.removal_uc import delete_rows  # noqa: E402
 from tests.living_codec import WikiCodec, of_the_format_before, said_by_files  # noqa: E402
 from tests.rows_contract import CLOCK, D, PACK, RowsContract  # noqa: E402
 

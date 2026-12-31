@@ -7,8 +7,8 @@ import unittest
 from typing import Any
 
 import tests  # noqa: F401  (settings of the test run)
-from kagkit.application.open_ends_uc import add_open_ends
-from kagkit.domain.relations import lines_of_relations
+from gungye_wiki.application.open_ends_uc import add_open_ends
+from gungye_wiki.domain.relations import lines_of_relations
 from tests.test_how_far_it_looked import Wiki
 from tests.test_look_before_a_change import PACK, ask
 

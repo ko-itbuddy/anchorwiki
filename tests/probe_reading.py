@@ -24,10 +24,10 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT)]
 
-from kagkit.adapters.codec import journal  # noqa: E402
-from kagkit.adapters.codec.sqldump import SqlDumpCodec, files_apart  # noqa: E402
-from kagkit.adapters.peer_folder import read_folder  # noqa: E402
-from kagkit.domain.peers import ListedKB  # noqa: E402
+from gungye_wiki.adapters.codec import journal  # noqa: E402
+from gungye_wiki.adapters.codec.sqldump import SqlDumpCodec, files_apart  # noqa: E402
+from gungye_wiki.adapters.peer_folder import read_folder  # noqa: E402
+from gungye_wiki.domain.peers import ListedKB  # noqa: E402
 from tests.test_no_text_in_files import Computer  # noqa: E402
 from tests.test_sql_files_in_parts import FORM, SMALL, limit, wiki  # noqa: E402
 

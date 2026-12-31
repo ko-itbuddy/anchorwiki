@@ -23,18 +23,18 @@ from hosted import HOST  # noqa: E402
 from test_fresh_read import commit_push, git  # noqa: E402
 from test_untrusted_folders import Case  # noqa: E402
 
-from kagkit.adapters import seen_kbs  # noqa: E402
-from kagkit.adapters.system.any_link import all_below, is_link  # noqa: E402
-from kagkit.adapters.cache import passing_folder  # noqa: E402
-from kagkit.adapters.cache.image_cache import DesignImageCache  # noqa: E402
-from kagkit.adapters.ddl.files import load_sql_files  # noqa: E402
-from kagkit.adapters.lsp import installer  # noqa: E402
-from kagkit.adapters.route_map.source_tree import LocalSourceTree  # noqa: E402
-from kagkit.adapters.state_lock import state_lock  # noqa: E402
-from kagkit.adapters.vcs.inside import kb_link_question, refuse_link_out  # noqa: E402
-from kagkit.adapters.vcs.none_vcs import NoneVersionControl  # noqa: E402
-from kagkit.adapters.vcs.source_files import content_state  # noqa: E402
-from kagkit.domain.model import Source  # noqa: E402
+from gungye_wiki.adapters import seen_kbs  # noqa: E402
+from gungye_wiki.adapters.system.any_link import all_below, is_link  # noqa: E402
+from gungye_wiki.adapters.cache import passing_folder  # noqa: E402
+from gungye_wiki.adapters.cache.image_cache import DesignImageCache  # noqa: E402
+from gungye_wiki.adapters.ddl.files import load_sql_files  # noqa: E402
+from gungye_wiki.adapters.lsp import installer  # noqa: E402
+from gungye_wiki.adapters.route_map.source_tree import LocalSourceTree  # noqa: E402
+from gungye_wiki.adapters.state_lock import state_lock  # noqa: E402
+from gungye_wiki.adapters.vcs.inside import kb_link_question, refuse_link_out  # noqa: E402
+from gungye_wiki.adapters.vcs.none_vcs import NoneVersionControl  # noqa: E402
+from gungye_wiki.adapters.vcs.source_files import content_state  # noqa: E402
+from gungye_wiki.domain.model import Source  # noqa: E402
 
 
 def lead(at: Path, to: Path) -> None:
@@ -81,7 +81,7 @@ class TestGitFolder(Case):
                         remove_tree(real)
 
     def test_what_lies_behind_it_is_not_looked_at(self) -> None:
-        from kagkit.adapters.vcs import git_env
+        from gungye_wiki.adapters.vcs import git_env
 
         (self.mine / ".git" / "refs" / "deep").mkdir()
         lead(self.user / ".git" / "extra", self.mine / ".git" / "refs")
@@ -112,7 +112,7 @@ class TestGitFolder(Case):
 class TestFolders(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
-        self.enterContext(mock.patch.dict(os.environ, KAG_CONFIG_DIR=str(self.tmp / "settings"), KAG_CACHE_DIR=str(self.tmp / "cache")))
+        self.enterContext(mock.patch.dict(os.environ, GUNGYE_WIKI_CONFIG_DIR=str(self.tmp / "settings"), GUNGYE_WIKI_CACHE_DIR=str(self.tmp / "cache")))
         self.own = self.tmp / "own"
         (self.own / "deep").mkdir(parents=True)
         for name in ("a.md", "a.sql", "deep/b.sql", "deep/B.java"):

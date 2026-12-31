@@ -21,9 +21,9 @@ for entry in (str(ROOT), str(ROOT / "tests")):
 
 import tests  # noqa: E402, F401 - settings of its own
 from tests.living_codec import WikiCodec, whole_state  # noqa: E402
-from kagkit.adapters.vcs.git_facts import command_scope  # noqa: E402
-from kagkit.application import view_uc  # noqa: E402
-from kagkit.domain.model import DEFAULT_FORMAT, TABLE_SPECS  # noqa: E402
+from gungye_wiki.adapters.vcs.git_facts import command_scope  # noqa: E402
+from gungye_wiki.application import view_uc  # noqa: E402
+from gungye_wiki.domain.model import DEFAULT_FORMAT, TABLE_SPECS  # noqa: E402
 from scripts._wiring import load_kb_context, make_evidence_adapters, make_vcs_by_kind, make_view  # noqa: E402
 from test_fresh_read import GitKBCase  # noqa: E402
 
@@ -35,7 +35,7 @@ class _DatedCase(GitKBCase):
 
     def setUp(self) -> None:
         super().setUp()
-        env = mock.patch.dict(os.environ, KAG_CACHE_DIR=str(self.tmp / "machine"))
+        env = mock.patch.dict(os.environ, GUNGYE_WIKI_CACHE_DIR=str(self.tmp / "machine"))
         env.start()
         self.addCleanup(env.stop)
         self._write_kb_toml(ROOT / "packs" / "code-repo")

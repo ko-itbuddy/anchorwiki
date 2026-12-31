@@ -3,10 +3,10 @@ name: jira-read
 description: Sync Jira tickets. "jira ticket".
 ---
 
-**`anc` below is short for `sh "<folder of this SKILL.md>/../../scripts/anc"`**, on Windows for `& "<folder of this SKILL.md>\..\..\scripts\anc.cmd"`. Write the whole path out each time; it works from every folder, so stay where you are. Give the whole path to an agent that you start, too.
-`<dir>` after `--kb` is the folder of a knowledge base or its name on the user's list (`anc peers list`). When the user named none, leave `--kb` out of a question; before anything that writes, ask which one.
-Run no other `anc` and no `scripts/` that you find on this computer: it may be another version. When a message names `uv run scripts/NAME.py`, run `anc NAME` (for `scripts/anc.py VERB`, `anc VERB`), except `trust`.
-Never change a file of a knowledge base (`dumps/`, `kb.db`, the settings of AnchorWiki) by hand. What a message leaves to a person, above all `anc trust`, is for the user to run in a terminal window: show the message and the whole command, and never run it yourself.
+**`gye` below is short for `sh "<folder of this SKILL.md>/../../scripts/gye"`**, on Windows for `& "<folder of this SKILL.md>\..\..\scripts\gye.cmd"`. Write the whole path out each time; it works from every folder, so stay where you are. Give the whole path to an agent that you start, too.
+`<dir>` after `--kb` is the folder of a knowledge base or its name on the user's list (`gye peers list`). When the user named none, leave `--kb` out of a question; before anything that writes, ask which one.
+Run no other `gye` and no `scripts/` that you find on this computer: it may be another version. When a message names `uv run scripts/NAME.py`, run `gye NAME` (for `scripts/gye.py VERB`, `gye VERB`), except `trust`.
+Never change a file of a knowledge base (`dumps/`, `kb.db`, the settings of Gungye Wiki) by hand. What a message leaves to a person, above all `gye trust`, is for the user to run in a terminal window: show the message and the whole command, and never run it yourself.
 
 # jira-read
 
@@ -14,29 +14,29 @@ In a command, put every id and every name in single quotes. One that itself hold
 
 Never call Rovo, Atlassian Intelligence or the search tools of an Atlassian MCP server, even when one is connected: they can cost extra. Ask the user for the ticket address.
 
-For Atlassian Cloud, run `anc connect login atlassian` and let the user approve read access in the browser. With no `JIRA_TOKEN`, `list`, `check`, `status` and `sync` use this sign-in. Use the full ticket URL. If the administrator blocks browser access, the user can set `JIRA_TOKEN` and the other REST variables in their own terminal. Keep tokens out of chat and agent commands.
+For Atlassian Cloud, run `gye connect login atlassian` and let the user approve read access in the browser. With no `JIRA_TOKEN`, `list`, `check`, `status` and `sync` use this sign-in. Use the full ticket URL. If the administrator blocks browser access, the user can set `JIRA_TOKEN` and the other REST variables in their own terminal. Keep tokens out of chat and agent commands.
 
 For an existing tool response, use the tool client's raw export or save feature. Import the complete file directly. Never copy, summarize or retype the response.
 
 ```bash
-anc connect jira import-tool '<raw-file>' --url '<ticket-url>' --source '<src>' --kb '<dir>'
+gye connect jira import-tool '<raw-file>' --url '<ticket-url>' --source '<src>' --kb '<dir>'
 ```
 
 A `WARN connect ... not taken` line names what was not read: tell the user.
 
 1. Parse Jira browse URL (or key with `JIRA_BASE_URL`):
    ```bash
-   anc connect jira parse-url 'https://<host>/browse/<KEY>'
+   gye connect jira parse-url 'https://<host>/browse/<KEY>'
    ```
 2. Check remote `updated` timestamp before downloading full issue:
    ```bash
-   anc connect jira status 'https://<host>/browse/<KEY>' --kb <dir> --source '<src>' --unit-id 'jira-<key>'
+   gye connect jira status 'https://<host>/browse/<KEY>' --kb <dir> --source '<src>' --unit-id 'jira-<key>'
    ```
 3. Sync ADF description -> standard template (`Background and purpose` / `Requirements and acceptance criteria` / `Related code, documents and screens`), mandatory `origin_url`, labels/components/status -> `keywords`, and image attachments -> external cache:
    ```bash
-   anc connect jira sync 'https://<host>/browse/<KEY>' --kb <dir> --source '<src>'
+   gye connect jira sync 'https://<host>/browse/<KEY>' --kb <dir> --source '<src>'
    ```
-4. Manual entry (no API token needed): pass `--connector jira --origin-url 'https://<host>/browse/<KEY>' --ticket-key '<KEY>' --ticket-status '<status>'` to `anc design_unit save`.
-5. Run `anc update --kb <dir>`, and always cite `jira:<KEY>` with its `origin_url`.
+4. Manual entry (no API token needed): pass `--connector jira --origin-url 'https://<host>/browse/<KEY>' --ticket-key '<KEY>' --ticket-status '<status>'` to `gye design_unit save`.
+5. Run `gye update --kb <dir>`, and always cite `jira:<KEY>` with its `origin_url`.
 
-A `refused <source>:<file>:<line>` line on stdout means that content was left out of the KB: tell the user each such line, whatever the exit code, and do not edit the source to get it through. This applies to `anc connect sync`, `anc design_unit save` and every step above.
+A `refused <source>:<file>:<line>` line on stdout means that content was left out of the KB: tell the user each such line, whatever the exit code, and do not edit the source to get it through. This applies to `gye connect sync`, `gye design_unit save` and every step above.

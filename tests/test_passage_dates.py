@@ -19,7 +19,7 @@ for entry in (str(ROOT), str(ROOT / "tests")):
 
 import tests  # noqa: E402, F401 - settings of its own
 from scripts import add_source, answer, build, fetch, ingest, init  # noqa: E402
-from kagkit.domain.asked_dates import days_of  # noqa: E402
+from gungye_wiki.domain.asked_dates import days_of  # noqa: E402
 from test_peers import run  # noqa: E402
 
 YEAR = ["--since", "2021-01-01", "--until", "2021-12-31"]
@@ -43,7 +43,7 @@ class PassageDatesTest(unittest.TestCase):
     def setUpClass(cls) -> None:
         super().setUpClass()
         top = Path(cls.enterClassContext(tempfile.TemporaryDirectory())).resolve()
-        cls.enterClassContext(mock.patch.dict(os.environ, KAG_CONFIG_DIR=str(top / "c"), KAG_CACHE_DIR=str(top / "k")))
+        cls.enterClassContext(mock.patch.dict(os.environ, GUNGYE_WIKI_CONFIG_DIR=str(top / "c"), GUNGYE_WIKI_CACHE_DIR=str(top / "k")))
         docs = top / "docs"
         docs.mkdir()
 

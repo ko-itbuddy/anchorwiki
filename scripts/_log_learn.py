@@ -12,22 +12,22 @@ from collections.abc import Collection, Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from kagkit.adapters.lesson_folder import LessonFolder
-from kagkit.adapters.vcs.trust import shown
-from kagkit.application.lesson_doubles_uc import ALL, OF_A_FILE, OF_A_LINE
-from kagkit.application.lesson_write_uc import New, learned_again, lessons_there, said_by, write_lessons
-from kagkit.application.log_add_uc import said_in_days
-from kagkit.application.log_index_uc import CannotIndex
-from kagkit.application.sources import resolve_source
-from kagkit.domain.lesson_doubles import is_filled_in
-from kagkit.domain.lesson_files import Lesson, WrongLesson, lesson_id, new_lesson, said_id
-from kagkit.domain.log_lessons import nearly_the_same
-from kagkit.domain.log_lines import AGENT, LESSON, PERSON, Line, lesson_parts
-from kagkit.domain.model import Source
-from kagkit.domain.refuted import refuted_rows
-from kagkit.domain.row_hash import passed_by_person
-from kagkit.domain.shell_words import quoted
-from kagkit.domain.source_state import is_read
+from gungye_wiki.adapters.lesson_folder import LessonFolder
+from gungye_wiki.adapters.vcs.trust import shown
+from gungye_wiki.application.lesson_doubles_uc import ALL, OF_A_FILE, OF_A_LINE
+from gungye_wiki.application.lesson_write_uc import New, learned_again, lessons_there, said_by, write_lessons
+from gungye_wiki.application.log_add_uc import said_in_days
+from gungye_wiki.application.log_index_uc import CannotIndex
+from gungye_wiki.application.sources import resolve_source
+from gungye_wiki.domain.lesson_doubles import is_filled_in
+from gungye_wiki.domain.lesson_files import Lesson, WrongLesson, lesson_id, new_lesson, said_id
+from gungye_wiki.domain.log_lessons import nearly_the_same
+from gungye_wiki.domain.log_lines import AGENT, LESSON, PERSON, Line, lesson_parts
+from gungye_wiki.domain.model import Source
+from gungye_wiki.domain.refuted import refuted_rows
+from gungye_wiki.domain.row_hash import passed_by_person
+from gungye_wiki.domain.shell_words import quoted
+from gungye_wiki.domain.source_state import is_read
 from scripts._log_lessons import from_home
 from scripts._log_shared import command, sources_of_lessons
 from scripts._wiring import KBContext

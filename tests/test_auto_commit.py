@@ -13,13 +13,13 @@ from pathlib import Path
 from unittest import mock
 
 import tests  # noqa: F401 - settings of its own
-from kagkit.adapters.clock import SystemClock
-from kagkit.adapters.codec.sqldump import SqlDumpCodec
-from kagkit.adapters.pack_toml import TomlPackLoader
-from kagkit.adapters.store.first import RowsFirst
-from kagkit.adapters.store.living_codec import LivingCodec
-from kagkit.adapters.vcs import auto_commit
-from kagkit.ports.rows import Why
+from gungye_wiki.adapters.clock import SystemClock
+from gungye_wiki.adapters.codec.sqldump import SqlDumpCodec
+from gungye_wiki.adapters.pack_toml import TomlPackLoader
+from gungye_wiki.adapters.store.first import RowsFirst
+from gungye_wiki.adapters.store.living_codec import LivingCodec
+from gungye_wiki.adapters.vcs import auto_commit
+from gungye_wiki.ports.rows import Why
 from scripts import update
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -81,8 +81,8 @@ class AutoCommitTest(unittest.TestCase):
         self.top = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
         self.cfg = self.top / "cfg"
         self.cache = self.top / "cache"
-        self.enterContext(mock.patch.dict(os.environ, {"KAG_CONFIG_DIR": str(self.cfg), "KAG_CACHE_DIR": str(self.cache)}))
-        self.enterContext(mock.patch("kagkit.adapters.vcs.git_env.is_trusted", return_value=True))
+        self.enterContext(mock.patch.dict(os.environ, {"GUNGYE_WIKI_CONFIG_DIR": str(self.cfg), "GUNGYE_WIKI_CACHE_DIR": str(self.cache)}))
+        self.enterContext(mock.patch("gungye_wiki.adapters.vcs.git_env.is_trusted", return_value=True))
 
     def test_disabled_by_default(self) -> None:
         repo, notes = _init_repo(self.top)
@@ -105,7 +105,7 @@ class AutoCommitTest(unittest.TestCase):
         self.assertTrue(res.committed, res.reason)
         self.assertEqual(res.files, ("notes/a.md",))
         self.assertEqual(_git(repo, "show", f"{res.commit}:notes/a.md"), "# v2")
-        self.assertIn("AnchorWiki", _git(repo, "log", "-1", "--format=%B", res.commit))
+        self.assertIn("Gungye Wiki", _git(repo, "log", "-1", "--format=%B", res.commit))
         self.assertIn("notes/a.md", _git(repo, "log", "-1", "--format=%B", res.commit))
         self.assertEqual(_git(repo, "diff", "--cached", "--name-only"), "outside.txt")
         self.assertEqual(_git(repo, "show", f"{res.commit}:outside.txt"), "orig")
@@ -230,7 +230,7 @@ class AutoCommitTest(unittest.TestCase):
         hook.parent.mkdir()
         hook.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
         hook.chmod(0o755)
-        self.enterContext(mock.patch.dict(os.environ, {"HOME": str(home), "KAG_CONFIG_DIR": str(home / "cfg")}))
+        self.enterContext(mock.patch.dict(os.environ, {"HOME": str(home), "GUNGYE_WIKI_CONFIG_DIR": str(home / "cfg")}))
         auto_commit.set_auto_commit(repo, notes, True)
         (notes / "a.md").write_text("# v2\n", encoding="utf-8")
         head = _git(repo, "rev-parse", "HEAD")

@@ -6,7 +6,7 @@ from __future__ import annotations
 import random
 from typing import Any
 
-from kagkit.domain.grouping import GroupEdge, GroupNode, broken_rules
+from gungye_wiki.domain.grouping import GroupEdge, GroupNode, broken_rules
 
 # Two parts without a relation between them, a node alone, a cycle, a relation to itself and a double one.
 NODES = [GroupNode(f"fn.app/{p}.py::{n}", "function", n) for p in ("orders", "users") for n in ("read", "write", "check", "환불")]

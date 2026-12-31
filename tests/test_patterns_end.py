@@ -25,7 +25,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402,F401
-from kagkit.domain import answer_schema, redaction  # noqa: E402
+from gungye_wiki.domain import answer_schema, redaction  # noqa: E402
 from tests.test_redaction import KEY, VALUE  # noqa: E402
 
 SIGNS = "#-=*+_/\\.,:;~^|<>()[]{}'\"`!?@$%& \ta0A가"
@@ -53,7 +53,7 @@ def own_lines(pattern: re.Pattern) -> Iterator[str]:
 
 
 def modules() -> list[str]:
-    files = [f for folder in ("kagkit", "scripts") for f in sorted((ROOT / folder).rglob("*.py"))]
+    files = [f for folder in ("gungye_wiki", "scripts") for f in sorted((ROOT / folder).rglob("*.py"))]
     return [".".join(f.relative_to(ROOT).with_suffix("").parts).removesuffix(".__init__") for f in files]
 
 
@@ -77,7 +77,7 @@ def written(module: str) -> Iterator[tuple[str, re.Pattern[str]]]:
 def patterns() -> dict[tuple[str | bytes, int], tuple[str, re.Pattern]]:
     """(text, flags) -> where it was first seen. Those put together from pieces are caught while the modules are loaded."""
     found: dict[tuple[str | bytes, int], tuple[str, re.Pattern]] = {}
-    for name in [n for n in sys.modules if n.split(".")[0] in ("kagkit", "scripts")]:
+    for name in [n for n in sys.modules if n.split(".")[0] in ("gungye_wiki", "scripts")]:
         del sys.modules[name]  # this file has loaded some already, and a loaded module compiles nothing again
     compile_ = re.compile
 
@@ -92,13 +92,13 @@ def patterns() -> dict[tuple[str | bytes, int], tuple[str, re.Pattern]]:
         for module in modules():
             if not module.endswith("__main__"):
                 importlib.import_module(module)
-        for name, loaded in [one for one in sys.modules.items() if one[0].split(".")[0] in ("kagkit", "scripts")]:
+        for name, loaded in [one for one in sys.modules.items() if one[0].split(".")[0] in ("gungye_wiki", "scripts")]:
             for attr, make in list(vars(loaded).items()):
                 if attr.startswith("_pattern_") and hasattr(make, "cache_info"):
                     make()  # compiled at first use: ask for it, so that it is tried as well
     finally:
         re.compile = compile_
-    ours = {key: one for key, one in found.items() if one[0].startswith(("kagkit", "scripts"))}
+    ours = {key: one for key, one in found.items() if one[0].startswith(("gungye_wiki", "scripts"))}
     for module in modules():
         for where, made in written(module):
             ours.setdefault((made.pattern, made.flags), (where, made))
@@ -251,9 +251,9 @@ def compare() -> None:
 
 def same_places() -> None:
     """Each fast pattern says the same as the plain way to write it, on short texts mixed by chance."""
-    from kagkit.adapters.table_access.php import _without_alias
-    from kagkit.domain import names
-    from kagkit.domain.answer_schema import _LOCATOR_RE
+    from gungye_wiki.adapters.table_access.php import _without_alias
+    from gungye_wiki.domain import names
+    from gungye_wiki.domain.answer_schema import _LOCATOR_RE
 
     pieces = ("#", ":", ".", "/", "1", "a", "B", "`", " ", "\t", "as", "가", "제3조", "->", "::", "{id}", ":id", "x" * 90, "-", "\n", "figma:", "jira:")
     found = 0
@@ -304,7 +304,7 @@ class PatternsEndTest(unittest.TestCase):
         tried = done.stdout.splitlines()
         self.assertEqual(tried[-1], "all ended")
         self.assertGreater(len(tried), 300)  # the walk still finds the patterns
-        self.assertTrue(any(one.startswith("kagkit.domain.redaction:") for one in tried))
+        self.assertTrue(any(one.startswith("gungye_wiki.domain.redaction:") for one in tried))
 
 
 class PlaceInAnAnswerTest(unittest.TestCase):

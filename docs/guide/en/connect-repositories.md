@@ -9,22 +9,22 @@ This page continues with the `team-wiki` made in [Start a team knowledge base](s
 The map is drawn by language servers. They are the same programs an editor uses for "go to definition". First see what is installed.
 
 ```bash
-uv run scripts/anc.py list
+uv run scripts/gye.py list
 ```
 
 The bookshop example needs `typescript`, `java` and `spring`. The command below only shows the source and size and downloads nothing.
 
 ```bash
-uv run scripts/anc.py install typescript java spring
+uv run scripts/gye.py install typescript java spring
 ```
 
 If that is fine, add `--yes` to download. Together they are about 165 MB, and you need Node 20 or later and Java 21 or later. Spring needs both `java` and `spring`.
 
 ```bash
-uv run scripts/anc.py install typescript java spring --yes
+uv run scripts/gye.py install typescript java spring --yes
 ```
 
-They are installed only under `~/.local/share/anchorwiki/` in your home folder. To remove one, use `uv run scripts/anc.py uninstall <name>`.
+They are installed only under `~/.local/share/gungye-wiki/` in your home folder. To remove one, use `uv run scripts/gye.py uninstall <name>`.
 
 ### When you only read Python code
 
@@ -38,11 +38,11 @@ Within it, `extract.py` finds the functions and classes of Python and the calls 
 
 ## 2. Register the repositories
 
-`../../anchorwiki` is a `git clone` of AnchorWiki. After a one-line install, get [anchorwiki-examples](https://github.com/ko-itbuddy/anchorwiki-examples) and write the paths of its `bookshop/` instead.
+`../../gungye-wiki` is a `git clone` of Gungye Wiki. After a one-line install, get [examples](https://github.com/ko-itbuddy/gungye-wiki/tree/main/examples) and write the paths of its `bookshop/` instead.
 
 ```bash
-uv run scripts/add_source.py web ../../anchorwiki/examples/bookshop/web --kind code --branch main --kb ../team-wiki/kb
-uv run scripts/add_source.py api ../../anchorwiki/examples/bookshop/api --kind code --branch main --settings '{"ddl":{"dialect":"mysql","schema":"bookshop"}}' --kb ../team-wiki/kb
+uv run scripts/add_source.py web ../../gungye-wiki/examples/bookshop/web --kind code --branch main --kb ../team-wiki/kb
+uv run scripts/add_source.py api ../../gungye-wiki/examples/bookshop/api --kind code --branch main --settings '{"ddl":{"dialect":"mysql","schema":"bookshop"}}' --kb ../team-wiki/kb
 uv run scripts/fetch.py --kb ../team-wiki/kb
 ```
 
@@ -101,12 +101,16 @@ Set the same `group` in each server source's `ddl` settings when those sources s
 
 ### C# / Unity and Lua / Luau (Roblox)
 
-- **C# / Unity:** run `anc install csharp --yes` to install `csharp-ls` (.NET 10+) and map C# calls and relationships.
-- **Lua / Luau (Roblox):** run `anc install luau --yes` to install `luau-lsp` 1.71.0 (standalone binary, 4.3-7.9 MB) and read `.lua`/`.luau` calls, Rojo `default.project.json` trees, and Roblox `RemoteEvent`/`RemoteFunction`, `DataStoreService`, `MarketplaceService`, and `CollectionService` edges without regex code parsing.
+- **C# / Unity:** run `gye install csharp --yes` to install `csharp-ls` (.NET 10+) and map C# calls and relationships.
+- **Lua / Luau (Roblox):** run `gye install luau --yes` to install `luau-lsp` 1.71.0 (standalone binary, 4.3-7.9 MB) and read `.lua`/`.luau` calls, Rojo `default.project.json` trees, and Roblox `RemoteEvent`/`RemoteFunction`, `DataStoreService`, `MarketplaceService`, and `CollectionService` edges without regex code parsing.
 
-### APIs of frameworks that AnchorWiki does not read
+### Code relations added in 0.10.0
 
-AnchorWiki itself reads the server APIs of Spring, Laravel, FastAPI, NestJS and Express. For other frameworks, such as Gin, Rails, Flask and Fastify, it uses [OWASP Noir](https://owasp.org/www-project-noir/) when that is installed. It was tried with 1.6.0. You install Noir yourself; without it, the map is drawn without these APIs.
+The map includes Roblox and Unity 6 asset-to-script relations, server-template routes, `job` and `topic`, brokers, middleware, SQL routines and ORM DDL. It marks missing clones. Original excerpts can cite accepted comment lines.
+
+### APIs of frameworks that Gungye Wiki does not read
+
+Gungye Wiki itself reads the server APIs of Spring, Laravel, FastAPI, NestJS and Express. For other frameworks, such as Gin, Rails, Flask and Fastify, it uses [OWASP Noir](https://owasp.org/www-project-noir/) when that is installed. It was tried with 1.6.0. You install Noir yourself; without it, the map is drawn without these APIs.
 
 Noir gets only committed files. Its features that use AI or send requests to a server stay off, and your own Noir settings file is not read. An API that Noir read is marked `read by OWASP Noir 1.6.0` and stays unconfirmed (`미확인`), because Noir has limits:
 
@@ -114,7 +118,7 @@ Noir gets only committed files. Its features that use AI or send requests to a s
 - When the front of an address comes from an environment variable, that part may be missing. Where Noir says so, the address is left as a gap and not stored as an API.
 - Finding none does not mean that there is no API. After an error, the map says `could not read all of it` and keeps one gap.
 
-When the map is drawn again on a computer without Noir, the APIs that Noir found before stay as they are, and a note says that they were not looked at again. The same holds when Noir stops with an error. Such an API leaves the map when Noir read everything and no longer finds it, or when its file is gone. To leave Noir out, set the environment variable `KAG_NOIR=off`.
+When the map is drawn again on a computer without Noir, the APIs that Noir found before stay as they are, and a note says that they were not looked at again. The same holds when Noir stops with an error. Such an API leaves the map when Noir read everything and no longer finds it, or when its file is gone. To leave Noir out, set the environment variable `GUNGYE_WIKI_NOIR=off`.
 
 ### Follow one value
 
@@ -210,7 +214,7 @@ uv run scripts/update.py --kb ../team-wiki/kb
 
 - What is fetched stays in `team-wiki/github/`, one file for each item (`gh-<owner>-<repository>-issue-<number>.unit.md`). Once committed, everyone who can read the wiki repository reads that text. Do not put a private issue into a public repository.
 - `kb/dumps/` of the wiki says which file and which part of it, and does not copy the text. The text that search uses is in the database on your computer.
-- AnchorWiki does not store the token.
+- Gungye Wiki does not store the token.
 - The text of comments is not fetched. For an issue with comments a `WARN` line says how many there are. Of the reviews of a pull request only the verdict is taken, and of a project only the number and title of its first 50 items. An item with text that looks like a key is not stored, and a `refused` line says so.
 
 When the original changes, run the same `sync` command again, commit, and run `update.py`.
@@ -228,4 +232,4 @@ The files in `team-wiki/github/` stay: delete them yourself and commit. The hist
 
 Next: [Fill the gaps](fill-gaps.md)
 
-[reference]: https://github.com/ko-itbuddy/anchorwiki/blob/main/docs/reference.md
+[reference]: https://github.com/ko-itbuddy/gungye-wiki/blob/main/docs/reference.md

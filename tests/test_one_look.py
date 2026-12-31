@@ -22,9 +22,9 @@ for _p in (str(ROOT), str(ROOT / "tests")):
 import tests  # noqa: E402, F401 - settings of its own
 from test_fresh_read import GitKBCase, commit_push, git  # noqa: E402
 
-from kagkit.adapters.vcs import git_env, git_facts  # noqa: E402
-from kagkit.adapters.vcs.git_env import NotAccepted, repository_at  # noqa: E402
-from kagkit.adapters.vcs.worktree_snapshot import GitWorktreeSnapshotter  # noqa: E402
+from gungye_wiki.adapters.vcs import git_env, git_facts  # noqa: E402
+from gungye_wiki.adapters.vcs.git_env import NotAccepted, repository_at  # noqa: E402
+from gungye_wiki.adapters.vcs.worktree_snapshot import GitWorktreeSnapshotter  # noqa: E402
 from scripts import answer  # noqa: E402
 
 BAD = ("core.sshCommand", "touch started")

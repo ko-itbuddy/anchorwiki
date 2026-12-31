@@ -34,13 +34,13 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 import tests  # noqa: E402, F401 - settings of its own
 
-from kagkit.adapters.connectors import _http  # noqa: E402
-from kagkit.adapters.connectors.confluence import ConfluenceConnector  # noqa: E402
-from kagkit.adapters.connectors.figma import FigmaConnector  # noqa: E402
-from kagkit.adapters.connectors.jira import JiraConnector  # noqa: E402
-from kagkit.domain import confluence_md, given_and_stored, jira_md, kinds  # noqa: E402
-from kagkit.domain.confluence_md import confluence_storage_to_markdown  # noqa: E402
-from kagkit.domain.jira_md import jira_adf_to_markdown  # noqa: E402
+from gungye_wiki.adapters.connectors import _http  # noqa: E402
+from gungye_wiki.adapters.connectors.confluence import ConfluenceConnector  # noqa: E402
+from gungye_wiki.adapters.connectors.figma import FigmaConnector  # noqa: E402
+from gungye_wiki.adapters.connectors.jira import JiraConnector  # noqa: E402
+from gungye_wiki.domain import confluence_md, given_and_stored, jira_md, kinds  # noqa: E402
+from gungye_wiki.domain.confluence_md import confluence_storage_to_markdown  # noqa: E402
+from gungye_wiki.domain.jira_md import jira_adf_to_markdown  # noqa: E402
 from scripts import connect  # noqa: E402
 from tests.test_connector_losses import CLOUD, FILE, SITE, Case, layer, macro, node, para, param, png, rich, source, text, todo  # noqa: E402
 

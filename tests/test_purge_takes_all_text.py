@@ -5,9 +5,9 @@ from __future__ import annotations
 import json
 import unittest
 
-from kagkit.adapters.codec.sqldump6 import parse_insert
-from kagkit.application.removal_uc import delete_rows, purge_rows
-from kagkit.application.times_check_uc import _wrong
+from gungye_wiki.adapters.codec.sqldump6 import parse_insert
+from gungye_wiki.application.removal_uc import delete_rows, purge_rows
+from gungye_wiki.application.times_check_uc import _wrong
 from tests import test_deletion as d
 from tests.living_codec import read_rows, whole_state, write_rows
 

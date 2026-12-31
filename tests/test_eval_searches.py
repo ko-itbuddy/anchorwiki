@@ -11,10 +11,10 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402, F401 - settings of its own
-from kagkit.adapters.fs import LocalFS  # noqa: E402
-from kagkit.adapters.store.sqlite_store import SqliteStore  # noqa: E402
-from kagkit.application.eval_searches import GLOBAL, Shown  # noqa: E402
-from kagkit.application.eval_uc import _judged, parse_set, run_eval  # noqa: E402
+from gungye_wiki.adapters.fs import LocalFS  # noqa: E402
+from gungye_wiki.adapters.store.sqlite_store import SqliteStore  # noqa: E402
+from gungye_wiki.application.eval_searches import GLOBAL, Shown  # noqa: E402
+from gungye_wiki.application.eval_uc import _judged, parse_set, run_eval  # noqa: E402
 from tests.test_groups_store import CLOCK, PACK, A, GroupCase  # noqa: E402
 
 

@@ -15,16 +15,16 @@ for place in (str(ROOT), str(ROOT / "tests")):
 
 import tests  # noqa: E402, F401 - settings of its own
 
-from kagkit.adapters.route_map.ts_calls import TsCallReader  # noqa: E402
-from kagkit.adapters.store.sqlite_store import faults_of  # noqa: E402
-from kagkit.application.code_rows import CodeRows, _Writer  # noqa: E402
-from kagkit.application.gateway import apply_gateway_changes  # noqa: E402
-from kagkit.application.sources import resolve_source  # noqa: E402
-from kagkit.domain.code_map import CodeMap, MapScreen  # noqa: E402
-from kagkit.domain.model import Change  # noqa: E402
-from kagkit.domain.route_map import MapConfig, Screen, show_path  # noqa: E402
-from kagkit.domain.row_hash import compute_row_sha256  # noqa: E402
-from kagkit.domain.screen_titles import buttons_of, titles_of, with_titles  # noqa: E402
+from gungye_wiki.adapters.route_map.ts_calls import TsCallReader  # noqa: E402
+from gungye_wiki.adapters.store.sqlite_store import faults_of  # noqa: E402
+from gungye_wiki.application.code_rows import CodeRows, _Writer  # noqa: E402
+from gungye_wiki.application.gateway import apply_gateway_changes  # noqa: E402
+from gungye_wiki.application.sources import resolve_source  # noqa: E402
+from gungye_wiki.domain.code_map import CodeMap, MapScreen  # noqa: E402
+from gungye_wiki.domain.model import Change  # noqa: E402
+from gungye_wiki.domain.route_map import MapConfig, Screen, show_path  # noqa: E402
+from gungye_wiki.domain.row_hash import compute_row_sha256  # noqa: E402
+from gungye_wiki.domain.screen_titles import buttons_of, titles_of, with_titles  # noqa: E402
 from scripts._wiring import make_evidence_adapters  # noqa: E402
 from test_map_write import LINK, ONE, ONE_ID, PACK, WEB_FN, MapCase  # noqa: E402
 from test_route_map import NEEDS_PARSERS  # noqa: E402

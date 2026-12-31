@@ -12,8 +12,8 @@ from pathlib import Path
 from unittest import mock
 
 import tests  # noqa: F401 - settings of its own
-from kagkit.application import part_files_uc
-from kagkit.domain import reading_parts
+from gungye_wiki.application import part_files_uc
+from gungye_wiki.domain import reading_parts
 from scripts import _parts, add_source, answer, build, delete, ingest, init, record, review
 from tests.test_peers import run
 
@@ -27,7 +27,7 @@ class TestReadInParts(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         cls.addClassCleanup(tmp.cleanup)
         cls.tmp = Path(tmp.name).resolve()
-        cls.enterClassContext(mock.patch.dict(os.environ, {"KAG_CACHE_DIR": str(cls.tmp / "cache")}))
+        cls.enterClassContext(mock.patch.dict(os.environ, {"GUNGYE_WIKI_CACHE_DIR": str(cls.tmp / "cache")}))
         cls.kb = cls.tmp / "kb"
         for folder, count in (("rules", 45), ("minutes", 3)):
             (cls.tmp / folder).mkdir()
@@ -243,7 +243,7 @@ class TestDecisionsInParts(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         cls.addClassCleanup(tmp.cleanup)
         cls.kb = Path(tmp.name).resolve() / "kb"
-        cls.enterClassContext(mock.patch.dict(os.environ, {"KAG_CACHE_DIR": str(cls.kb.parent / "cache")}))
+        cls.enterClassContext(mock.patch.dict(os.environ, {"GUNGYE_WIKI_CACHE_DIR": str(cls.kb.parent / "cache")}))
         (cls.kb.parent / "minutes").mkdir()
         (cls.kb.parent / "minutes" / "year.md").write_text("# Money\n\n## Fees\n\nThe product owner went through the costs of the year.\n", encoding="utf-8")
         cls.ok(init, "--pack", "packs/code-repo", "--name", "decided", "--visibility", "private")

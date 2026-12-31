@@ -4,12 +4,12 @@ from unittest import TestCase
 
 import tests  # noqa: F401 - settings of its own
 
-from kagkit.adapters.route_map.server_templates import (
+from gungye_wiki.adapters.route_map.server_templates import (
     ServerTemplateCallReader, ServerTemplateReader, _prototype_markup, _route_names, _scan_xhtml, template_unread_counts,
 )
-from kagkit.adapters.route_map.syntax import parse_loosely, walk
-from kagkit.application.map_uc import RouteMap
-from kagkit.domain.route_map import MapConfig, show_path
+from gungye_wiki.adapters.route_map.syntax import parse_loosely, walk
+from gungye_wiki.application.map_uc import RouteMap
+from gungye_wiki.domain.route_map import MapConfig, show_path
 from scripts.map import as_data, as_text
 
 

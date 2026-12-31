@@ -96,35 +96,19 @@ class TestGuardReport(unittest.TestCase):
         self.folder = Path(folder.name)
 
     def _guard(self, *args: str, raw: str = "") -> subprocess.CompletedProcess[str]:
-        env = {**os.environ, "KAG_CACHE_DIR": str(self.folder / "cache")}
+        env = {**os.environ, "GUNGYE_WIKI_CACHE_DIR": str(self.folder / "cache")}
         return subprocess.run(
             [sys.executable, str(GUARD), *args], input=raw, capture_output=True, text=True, encoding="utf-8", env=env
         )
 
-    def _reported(self) -> list[dict]:
-        path = self.folder / "cache" / "guard-report.jsonl"
-        if not path.exists():
-            return []
-        lines = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
-        path.unlink()
-        return lines
-
-    def test_every_case_is_allowed_and_only_reported(self) -> None:
-        for label, call, expected in CASES:
+    def test_every_case_is_allowed_without_writing_a_live_report(self) -> None:
+        for label, call, _ in CASES:
             agent = "agy" if "toolCall" in call else "claude"
             with self.subTest(label=label):
                 done = self._guard("--agent", agent, raw=json.dumps(call))
                 self.assertEqual(done.returncode, 0, done.stderr)
                 self.assertEqual(done.stdout, '{"decision":"allow"}\n' if agent == "agy" else "")
-                lines = self._reported()
-                self.assertEqual([line["would_block"] for line in lines], expected or [])
-                for line in lines:
-                    self.assertEqual(set(line), {"at", "cli", "role", "would_block"})  # no prompt text
-
-    def test_a_report_that_cannot_be_written_changes_nothing(self) -> None:
-        (self.folder / "cache").write_text("a file, not a folder", encoding="utf-8")
-        done = self._guard("--agent", "claude", raw=json.dumps(CASES[0][1]))
-        self.assertEqual((done.returncode, done.stdout, done.stderr), (0, "", ""))
+                self.assertFalse((self.folder / "cache" / "guard-report.jsonl").exists())
 
     def test_real_blocks_still_block(self) -> None:
         call = {"tool_name": "Write", "tool_input": {"file_path": "kb/dumps/node.sql", "content": "x"}}
@@ -150,7 +134,7 @@ class TestGuardReport(unittest.TestCase):
         self.assertIn(f"line {len(CASES) + 1}: would block kb-writer: {NO_GAP}", out)
         for words in ("find the links", "연결을", "codebase", GAP):
             self.assertNotIn(words, done.stdout + done.stderr)
-        self.assertEqual(self._reported(), [])  # a replay is not a live report
+        self.assertFalse((self.folder / "cache" / "guard-report.jsonl").exists())
 
     def test_replay_of_nothing_is_not_a_pass(self) -> None:
         empty = self.folder / "empty.jsonl"

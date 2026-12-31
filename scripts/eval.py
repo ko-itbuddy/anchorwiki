@@ -22,17 +22,17 @@ from scripts._python import stop_if_too_old  # noqa: E402
 
 stop_if_too_old("eval", packages=True)  # before an import that such a Python cannot do
 
-from kagkit.adapters.cache.passing_folder import passing_folder  # noqa: E402
-from kagkit.adapters.cache.view_cache import program_id  # noqa: E402
-from kagkit.adapters.kept_files import read_kept  # noqa: E402
-from kagkit.adapters.questions_file import QUESTIONS_FILE, QuestionsFile  # noqa: E402
-from kagkit.adapters.store.bigram import match_expr  # noqa: E402
-from kagkit.adapters.store.sqlite_store import SqliteStore  # noqa: E402
-from kagkit.application.eval_searches import GLOBAL, QUICK, USUAL  # noqa: E402
-from kagkit.application.eval_uc import WORN_OUT, SetScore, count_blind_use, parse_set, run_eval, search_version  # noqa: E402
-from kagkit.application.missing_text_uc import missing_texts  # noqa: E402
-from kagkit.domain.derived import compute_fingerprint  # noqa: E402
-from kagkit.domain.model import UntrustedRepositoryError  # noqa: E402
+from gungye_wiki.adapters.cache.passing_folder import passing_folder  # noqa: E402
+from gungye_wiki.adapters.cache.view_cache import program_id  # noqa: E402
+from gungye_wiki.adapters.kept_files import read_kept  # noqa: E402
+from gungye_wiki.adapters.questions_file import QUESTIONS_FILE, QuestionsFile  # noqa: E402
+from gungye_wiki.adapters.store.bigram import match_expr  # noqa: E402
+from gungye_wiki.adapters.store.sqlite_store import SqliteStore  # noqa: E402
+from gungye_wiki.application.eval_searches import GLOBAL, QUICK, USUAL  # noqa: E402
+from gungye_wiki.application.eval_uc import WORN_OUT, SetScore, count_blind_use, parse_set, run_eval, search_version  # noqa: E402
+from gungye_wiki.application.missing_text_uc import missing_texts  # noqa: E402
+from gungye_wiki.domain.derived import compute_fingerprint  # noqa: E402
+from gungye_wiki.domain.model import UntrustedRepositoryError  # noqa: E402
 from scripts._wiring import add_kb_option, closes_snapshots, load_kb_context, make_evidence_adapters, named_row  # noqa: E402
 
 NAMED = 20  # questions of one set that are named when it fails

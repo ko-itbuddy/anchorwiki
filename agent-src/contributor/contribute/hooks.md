@@ -9,4 +9,4 @@
 
 ## Maintainers
 
-- Merge a change to `hooks/`, `agent-src/hooks/` or `kagkit/adapters/projection/` only after another maintainer has read it, also when every check is green. <!-- lesson:31a7ca --><!-- lesson:849dab -->
+- Merge a change to `hooks/`, `agent-src/hooks/` or `gungye_wiki/adapters/projection/` only after another maintainer has read it, also when every check is green. <!-- lesson:31a7ca --><!-- lesson:849dab -->

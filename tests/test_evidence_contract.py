@@ -15,25 +15,25 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402, F401 - settings of its own
-from kagkit.adapters.cache.sqlite_cache import SqliteSourceCache  # noqa: E402
-from kagkit.adapters.clock import FixedClock  # noqa: E402
+from gungye_wiki.adapters.cache.sqlite_cache import SqliteSourceCache  # noqa: E402
+from gungye_wiki.adapters.clock import FixedClock  # noqa: E402
 from tests.living_codec import WikiCodec  # noqa: E402
-from kagkit.adapters.evidence.code_adapter import CodeEvidenceAdapter  # noqa: E402
-from kagkit.adapters.evidence.doc_adapter import DocEvidenceAdapter  # noqa: E402
-from kagkit.adapters.evidence.law_adapter import LawEvidenceAdapter  # noqa: E402
-from kagkit.adapters.evidence.paper_adapter import PaperEvidenceAdapter  # noqa: E402
-from kagkit.adapters.evidence.web_adapter import WebEvidenceAdapter  # noqa: E402
-from kagkit.adapters.fs import LocalFS  # noqa: E402
-from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
-from kagkit.adapters.store.sqlite_store import SqliteStore, faults_of  # noqa: E402
-from kagkit.adapters.vcs.git_vcs import GitVersionControl  # noqa: E402
-from kagkit.application.build_uc import build_kb  # noqa: E402
-from kagkit.application.check_uc import run_checks  # noqa: E402
-from kagkit.application.fetch_uc import STAMP_REL  # noqa: E402
-from kagkit.application.gateway import init_kb, record_row  # noqa: E402
-from kagkit.application.refresh_uc import refresh_evidence  # noqa: E402
-from kagkit.application.review_uc import add_review_verdict, promote_row  # noqa: E402
-from kagkit.domain.model import Anchor, DriftStatus, Locator, Source  # noqa: E402
+from gungye_wiki.adapters.evidence.code_adapter import CodeEvidenceAdapter  # noqa: E402
+from gungye_wiki.adapters.evidence.doc_adapter import DocEvidenceAdapter  # noqa: E402
+from gungye_wiki.adapters.evidence.law_adapter import LawEvidenceAdapter  # noqa: E402
+from gungye_wiki.adapters.evidence.paper_adapter import PaperEvidenceAdapter  # noqa: E402
+from gungye_wiki.adapters.evidence.web_adapter import WebEvidenceAdapter  # noqa: E402
+from gungye_wiki.adapters.fs import LocalFS  # noqa: E402
+from gungye_wiki.adapters.pack_toml import TomlPackLoader  # noqa: E402
+from gungye_wiki.adapters.store.sqlite_store import SqliteStore, faults_of  # noqa: E402
+from gungye_wiki.adapters.vcs.git_vcs import GitVersionControl  # noqa: E402
+from gungye_wiki.application.build_uc import build_kb  # noqa: E402
+from gungye_wiki.application.check_uc import run_checks  # noqa: E402
+from gungye_wiki.application.fetch_uc import STAMP_REL  # noqa: E402
+from gungye_wiki.application.gateway import init_kb, record_row  # noqa: E402
+from gungye_wiki.application.refresh_uc import refresh_evidence  # noqa: E402
+from gungye_wiki.application.review_uc import add_review_verdict, promote_row  # noqa: E402
+from gungye_wiki.domain.model import Anchor, DriftStatus, Locator, Source  # noqa: E402
 from tests.hashes import sha_of  # noqa: E402
 
 
@@ -85,18 +85,18 @@ class TestEvidenceContract(unittest.TestCase):
             ad = CodeEvidenceAdapter(GitVersionControl())
             src = Source(name="c", kind="code", location=str(repo), main_branch="main")
             loc = ad.parse("m.py:1-2")
-            anc = ad.anchor(src, loc)
-            self.assertIn("m.py:1@", ad.format(loc, anc))
-            self.assertIn("return 7", ad.read(src, loc, anc))
-            self.assertEqual(ad.is_current(src, loc, anc).status, DriftStatus.SAME)
-            self.assertTrue(ad.is_servable(src, anc))
+            gye = ad.anchor(src, loc)
+            self.assertIn("m.py:1@", ad.format(loc, gye))
+            self.assertIn("return 7", ad.read(src, loc, gye))
+            self.assertEqual(ad.is_current(src, loc, gye).status, DriftStatus.SAME)
+            self.assertTrue(ad.is_servable(src, gye))
 
             # Moved
             (repo / "m.py").write_text("# header\n# pad\ndef f():\n    return 7\n", encoding="utf-8", newline="\n")
             git("add", "m.py")
             git("commit", "-m", "c2")
             c2 = git("rev-parse", "HEAD")
-            d_moved = ad.is_current(src, loc, anc)
+            d_moved = ad.is_current(src, loc, gye)
             self.assertEqual(d_moved.status, DriftStatus.MOVED)
             self.assertEqual(d_moved.new_locator.data["line"], 3)
 
@@ -104,13 +104,13 @@ class TestEvidenceContract(unittest.TestCase):
             (repo / "m.py").write_text("# header\n# pad\ndef f():\n    return 14\n", encoding="utf-8", newline="\n")
             git("add", "m.py")
             git("commit", "-m", "c3")
-            self.assertEqual(ad.is_current(src, loc, anc).status, DriftStatus.CHANGED)
+            self.assertEqual(ad.is_current(src, loc, gye).status, DriftStatus.CHANGED)
 
             # Gone
             (repo / "m.py").unlink()
             git("add", "-A")
             git("commit", "-m", "c4")
-            self.assertEqual(ad.is_current(src, loc, anc).status, DriftStatus.GONE)
+            self.assertEqual(ad.is_current(src, loc, gye).status, DriftStatus.GONE)
 
             # Unservable after reset dropping c2
             git("reset", "--hard", c1)
@@ -139,19 +139,19 @@ class TestEvidenceContract(unittest.TestCase):
             ad = CodeEvidenceAdapter(GitVersionControl())
             src = Source(name="c", kind="code", location=str(repo), main_branch="main")
             loc = ad.parse("m.py:6#Dog.save")
-            anc = ad.anchor(src, loc)
+            gye = ad.anchor(src, loc)
 
             commit("# header\n" + cat + dog)
-            moved = ad.is_current(src, loc, anc)
+            moved = ad.is_current(src, loc, gye)
             self.assertEqual(moved.status, DriftStatus.MOVED, moved.detail)
             self.assertEqual(moved.new_locator.data["line"], 7)
 
             # Twice in the same function: which one moved cannot be told.
             commit("# header\n" + cat + dog + "        write()\n")
-            self.assertEqual(ad.is_current(src, loc, anc).status, DriftStatus.CHANGED)
+            self.assertEqual(ad.is_current(src, loc, gye).status, DriftStatus.CHANGED)
 
             commit(cat + dog.replace("def save", "def store"))
-            gone = ad.is_current(src, loc, anc)
+            gone = ad.is_current(src, loc, gye)
             self.assertEqual(gone.status, DriftStatus.GONE, gone.detail)
 
     def test_doc_adapter_same_moved_changed_gone(self) -> None:
@@ -161,25 +161,25 @@ class TestEvidenceContract(unittest.TestCase):
             ad = DocEvidenceAdapter()
             src = Source(name="d", kind="doc", location=tmp)
             loc = ad.parse("guide.md#Guide > Alpha:1")
-            anc = ad.anchor(src, loc)
-            self.assertIn("First block", ad.read(src, loc, anc))
-            self.assertEqual(ad.is_current(src, loc, anc).status, DriftStatus.SAME)
+            gye = ad.anchor(src, loc)
+            self.assertIn("First block", ad.read(src, loc, gye))
+            self.assertEqual(ad.is_current(src, loc, gye).status, DriftStatus.SAME)
 
             # Moved within its section
             p.write_text("# Guide\n\n## Alpha\nIntro.\n\nFirst block.\n", encoding="utf-8")
-            self.assertEqual(ad.is_current(src, loc, anc).status, DriftStatus.MOVED)
+            self.assertEqual(ad.is_current(src, loc, gye).status, DriftStatus.MOVED)
 
             # The same words under another heading are a different statement
             p.write_text("# Guide\n\n## Gamma\nIntro.\n\n## Beta\nFirst block.\n", encoding="utf-8")
-            self.assertEqual(ad.is_current(src, loc, anc).status, DriftStatus.CHANGED)
+            self.assertEqual(ad.is_current(src, loc, gye).status, DriftStatus.CHANGED)
 
             # Changed
             p.write_text("# Guide\n\n## Alpha\nModified block.\n", encoding="utf-8")
-            self.assertEqual(ad.is_current(src, loc, anc).status, DriftStatus.CHANGED)
+            self.assertEqual(ad.is_current(src, loc, gye).status, DriftStatus.CHANGED)
 
             # Gone
             p.unlink()
-            self.assertEqual(ad.is_current(src, loc, anc).status, DriftStatus.GONE)
+            self.assertEqual(ad.is_current(src, loc, gye).status, DriftStatus.GONE)
 
     def test_law_adapter_superseded_and_as_of_servable(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -191,11 +191,11 @@ class TestEvidenceContract(unittest.TestCase):
             ad = LawEvidenceAdapter()
             src = Source(name="l", kind="law", location=tmp)
             loc = ad.parse("도서관 규칙 제4조")
-            anc = ad.anchor(src, loc)
-            self.assertIn("effective_from 2020-01-01", ad.format(loc, anc))
-            self.assertEqual(ad.is_current(src, loc, anc).status, DriftStatus.SAME)
-            self.assertTrue(ad.is_servable(src, anc, as_of=None))
-            self.assertTrue(ad.is_servable(src, anc, as_of=date(2024, 1, 1)))
+            gye = ad.anchor(src, loc)
+            self.assertIn("effective_from 2020-01-01", ad.format(loc, gye))
+            self.assertEqual(ad.is_current(src, loc, gye).status, DriftStatus.SAME)
+            self.assertTrue(ad.is_servable(src, gye, as_of=None))
+            self.assertTrue(ad.is_servable(src, gye, as_of=date(2024, 1, 1)))
 
             # Add 2025 amendment -> old becomes superseded, still servable historically,
             # but NOT servable when asked as_of today (2026-12-21).
@@ -203,24 +203,24 @@ class TestEvidenceContract(unittest.TestCase):
                 "# 도서관 규칙 개정\neffective_from: 2025-03-01\nversion: v2\namends: 도서관 규칙\n\n## 제4조 (대출 기간)\n21일로 한다.\n",
                 encoding="utf-8",
             )
-            drift = ad.is_current(src, loc, anc)
+            drift = ad.is_current(src, loc, gye)
             self.assertEqual(drift.status, DriftStatus.SUPERSEDED)
             self.assertEqual(drift.new_anchor.data["effective_from"], "2025-03-01")
-            self.assertTrue(ad.is_servable(src, anc, as_of=None))
-            self.assertFalse(ad.is_servable(src, anc, as_of=date(2026, 12, 21)))
-            self.assertTrue(ad.is_servable(src, anc, as_of=date(2024, 6, 1)))
+            self.assertTrue(ad.is_servable(src, gye, as_of=None))
+            self.assertFalse(ad.is_servable(src, gye, as_of=date(2026, 12, 21)))
+            self.assertTrue(ad.is_servable(src, gye, as_of=date(2024, 6, 1)))
 
             # Changed anchored text
             (d / "base.md").write_text(
                 "# 도서관 규칙\neffective_from: 2020-01-01\nversion: v1\n\n## 제4조 (대출 기간)\n10일로 한다.\n",
                 encoding="utf-8",
             )
-            self.assertEqual(ad.is_current(src, loc, anc).status, DriftStatus.CHANGED)
+            self.assertEqual(ad.is_current(src, loc, gye).status, DriftStatus.CHANGED)
 
             # Gone
             (d / "base.md").unlink()
             (d / "amend.md").unlink()
-            self.assertEqual(ad.is_current(src, loc, anc).status, DriftStatus.GONE)
+            self.assertEqual(ad.is_current(src, loc, gye).status, DriftStatus.GONE)
 
     def test_paper_adapter_contract(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -229,18 +229,18 @@ class TestEvidenceContract(unittest.TestCase):
             ad = PaperEvidenceAdapter()
             src = Source(name="p", kind="paper", location=tmp)
             loc = ad.parse("arXiv:2409.13731#p1:1")
-            anc = ad.anchor(src, loc)
-            self.assertIn("@v1", ad.format(loc, anc))
-            self.assertEqual(ad.is_current(src, loc, anc).status, DriftStatus.SAME)
+            gye = ad.anchor(src, loc)
+            self.assertIn("@v1", ad.format(loc, gye))
+            self.assertEqual(ad.is_current(src, loc, gye).status, DriftStatus.SAME)
 
             (d / "paper_v2.txt").write_text("[[page 1]]\nIntro revised.\n", encoding="utf-8")
-            drift = ad.is_current(src, loc, anc)
+            drift = ad.is_current(src, loc, gye)
             self.assertEqual(drift.status, DriftStatus.SUPERSEDED)
             self.assertEqual(drift.new_anchor.data["version"], "v2")
-            self.assertTrue(ad.is_servable(src, anc))
+            self.assertTrue(ad.is_servable(src, gye))
 
             (d / "paper_v1.txt").write_text("[[page 1]]\nTampered.\n", encoding="utf-8")
-            self.assertEqual(ad.is_current(src, loc, anc).status, DriftStatus.CHANGED)
+            self.assertEqual(ad.is_current(src, loc, gye).status, DriftStatus.CHANGED)
 
     def test_web_adapter_contract_offline(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -256,19 +256,19 @@ class TestEvidenceContract(unittest.TestCase):
                 settings_json=json.dumps({"snapshot": "page.txt", "retrieved_at": "2026-12-21"}),
             )
             loc = ad.parse("https://example.org/policy#Refund window is seven days.")
-            anc = ad.anchor(src, loc)
-            self.assertIn("2026-12-21", ad.format(loc, anc))
-            self.assertEqual(ad.is_current(src, loc, anc).status, DriftStatus.SAME)
-            self.assertTrue(ad.is_servable(src, anc))
+            gye = ad.anchor(src, loc)
+            self.assertIn("2026-12-21", ad.format(loc, gye))
+            self.assertEqual(ad.is_current(src, loc, gye).status, DriftStatus.SAME)
+            self.assertTrue(ad.is_servable(src, gye))
 
             # Updated snapshot without fragment -> changed
             snap_file.write_text("Completely different text.\n", encoding="utf-8")
-            self.assertEqual(ad.is_current(src, loc, anc).status, DriftStatus.CHANGED)
+            self.assertEqual(ad.is_current(src, loc, gye).status, DriftStatus.CHANGED)
 
             # Missing snapshot -> gone + unservable
             snap_file.unlink()
-            self.assertEqual(ad.is_current(src, loc, anc).status, DriftStatus.GONE)
-            self.assertFalse(ad.is_servable(src, anc))
+            self.assertEqual(ad.is_current(src, loc, gye).status, DriftStatus.GONE)
+            self.assertFalse(ad.is_servable(src, gye))
 
     def test_revisioned_doc_refresh_and_secret_cache_policy(self) -> None:
         """Addendum test: revision-first refresh, block-hash diff, §8 cache, never committed."""
@@ -321,7 +321,7 @@ class TestEvidenceContract(unittest.TestCase):
             self.assertEqual(anc_keep.data["revision"], "10")
             self.assertIn("sha256", anc_keep.data)
 
-            for nid, lbl, loc, anc in (
+            for nid, lbl, loc, gye in (
                 ("rule.keep", "Keep", loc_keep, anc_keep),
                 ("rule.chg", "Change", loc_chg, anc_chg),
                 ("rule.b", "Stable", loc_b, anc_b),
@@ -343,7 +343,7 @@ class TestEvidenceContract(unittest.TestCase):
                             "kind": "doc",
                             "source": "wiki",
                             "locator_json": loc.to_json(),
-                            "anchor_json": anc.to_json(),
+                            "anchor_json": gye.to_json(),
                         }
                     ],
                 )

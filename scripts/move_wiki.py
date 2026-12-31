@@ -28,22 +28,22 @@ from scripts._python import stop_if_too_old  # noqa: E402
 
 stop_if_too_old("move_wiki", packages=True)  # before an import that such a Python cannot do
 
-from kagkit.adapters.system.any_link import is_link  # noqa: E402
-from kagkit.adapters.system.kind import windows_paths  # noqa: E402
-from kagkit.adapters.fs import LocalFS, with_packs  # noqa: E402
-from kagkit.adapters.moved_mark import mark_of, put_mark, take_mark  # noqa: E402
-from kagkit.adapters.peers import read_list  # noqa: E402
-from kagkit.adapters.push_answers import AnswersOfThisUser  # noqa: E402
-from kagkit.adapters.vcs.public_remote import AnonymousQuestion  # noqa: E402
-from kagkit.adapters.vcs.push_hook import GitPushHook  # noqa: E402
-from kagkit.adapters.vcs.state_folder import ignored  # noqa: E402
-from kagkit.adapters.vcs.questions import open_questions, refusal  # noqa: E402
-from kagkit.adapters.vcs.trust import in_powershell, may_read, quoted, trust_file  # noqa: E402
-from kagkit.adapters.which_kb import read_defaults  # noqa: E402
-from kagkit.application.move_wiki_uc import PARTS, differences, point_sources  # noqa: E402
-from kagkit.application.push_check_uc import open_to_others  # noqa: E402
-from kagkit.domain.disclosure import own_sources  # noqa: E402
-from kagkit.domain.model import UntrustedRepositoryError  # noqa: E402
+from gungye_wiki.adapters.system.any_link import is_link  # noqa: E402
+from gungye_wiki.adapters.system.kind import windows_paths  # noqa: E402
+from gungye_wiki.adapters.fs import LocalFS, with_packs  # noqa: E402
+from gungye_wiki.adapters.moved_mark import mark_of, put_mark, take_mark  # noqa: E402
+from gungye_wiki.adapters.peers import read_list  # noqa: E402
+from gungye_wiki.adapters.push_answers import AnswersOfThisUser  # noqa: E402
+from gungye_wiki.adapters.vcs.public_remote import AnonymousQuestion  # noqa: E402
+from gungye_wiki.adapters.vcs.push_hook import GitPushHook  # noqa: E402
+from gungye_wiki.adapters.vcs.state_folder import ignored  # noqa: E402
+from gungye_wiki.adapters.vcs.questions import open_questions, refusal  # noqa: E402
+from gungye_wiki.adapters.vcs.trust import in_powershell, may_read, quoted, trust_file  # noqa: E402
+from gungye_wiki.adapters.which_kb import read_defaults  # noqa: E402
+from gungye_wiki.application.move_wiki_uc import PARTS, differences, point_sources  # noqa: E402
+from gungye_wiki.application.push_check_uc import open_to_others  # noqa: E402
+from gungye_wiki.domain.disclosure import own_sources  # noqa: E402
+from gungye_wiki.domain.model import UntrustedRepositoryError  # noqa: E402
 from scripts._output import plain_output  # noqa: E402
 from scripts._wiring import add_kb_option, load_kb_context, pack_as_written, resolve_pack_path  # noqa: E402
 from scripts.push_check import keep_push_check  # noqa: E402

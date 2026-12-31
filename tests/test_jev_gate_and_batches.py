@@ -12,12 +12,12 @@ from unittest.mock import patch
 
 import tests  # noqa: F401
 
-from kagkit.adapters.chooser import jev
-from kagkit.adapters.store.sqlite_store import faults_of
-from kagkit.application.keywords_uc import open_questions
-from kagkit.domain.keyword_choice import NONE, SAYS_NOTHING, Answer, Limits, Question, candidate_word
-from kagkit.domain.model import Rows
-from kagkit.domain.personal_data import Settings
+from gungye_wiki.adapters.chooser import jev
+from gungye_wiki.adapters.store.sqlite_store import faults_of
+from gungye_wiki.application.keywords_uc import open_questions
+from gungye_wiki.domain.keyword_choice import NONE, SAYS_NOTHING, Answer, Limits, Question, candidate_word
+from gungye_wiki.domain.model import Rows
+from gungye_wiki.domain.personal_data import Settings
 from scripts import words
 from tests.test_keyword_choice import PACK, _Held, _rows, _shop
 

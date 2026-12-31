@@ -10,11 +10,11 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from kagkit.adapters.call_graph.reader import NOT_A_FUNCTION, TsFunctionCallReader  # noqa: E402
-from kagkit.adapters.call_graph.sites import parse_code  # noqa: E402
-from kagkit.adapters.lsp.pool import LocalServers  # noqa: E402
-from kagkit.adapters.route_map.ts_calls import TsCallReader  # noqa: E402
-from kagkit.domain.route_map import MapConfig  # noqa: E402
+from gungye_wiki.adapters.call_graph.reader import NOT_A_FUNCTION, TsFunctionCallReader  # noqa: E402
+from gungye_wiki.adapters.call_graph.sites import parse_code  # noqa: E402
+from gungye_wiki.adapters.lsp.pool import LocalServers  # noqa: E402
+from gungye_wiki.adapters.route_map.ts_calls import TsCallReader  # noqa: E402
+from gungye_wiki.domain.route_map import MapConfig  # noqa: E402
 from tests.test_lsp import HAS_PARSERS, NEEDS_TS, _ready  # noqa: E402
 
 CARD = "src/Card.tsx"

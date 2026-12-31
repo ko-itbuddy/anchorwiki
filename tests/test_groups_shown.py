@@ -13,12 +13,12 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from kagkit.application import view_uc  # noqa: E402
-from kagkit.domain.answer_schema import validate_ai_response_against_packet  # noqa: E402
-from kagkit.domain.grouping import CLUSTER, Group, without_calculated  # noqa: E402
-from kagkit.domain.model import Rows  # noqa: E402
-from kagkit.domain.shell_words import quoted  # noqa: E402
-from kagkit.domain.shown_groups import beside, lines_beside, list_of, list_table, list_text, stored_groups  # noqa: E402
+from gungye_wiki.application import view_uc  # noqa: E402
+from gungye_wiki.domain.answer_schema import validate_ai_response_against_packet  # noqa: E402
+from gungye_wiki.domain.grouping import CLUSTER, Group, without_calculated  # noqa: E402
+from gungye_wiki.domain.model import Rows  # noqa: E402
+from gungye_wiki.domain.shell_words import quoted  # noqa: E402
+from gungye_wiki.domain.shown_groups import beside, lines_beside, list_of, list_table, list_text, stored_groups  # noqa: E402
 from scripts import answer as answer_cli  # noqa: E402
 from scripts import build as build_cli  # noqa: E402
 from scripts import query as query_cli  # noqa: E402

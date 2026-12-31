@@ -11,9 +11,9 @@ if str(ROOT) not in sys.path:
 
 import tests  # noqa: E402, F401
 
-from kagkit.adapters.ddl.by_file import DefinitionReader
-from kagkit.application.db_schema_uc import DdlSource, read_db_schema
-from kagkit.domain.db_schema import MYSQL, POSTGRES
+from gungye_wiki.adapters.ddl.by_file import DefinitionReader
+from gungye_wiki.application.db_schema_uc import DdlSource, read_db_schema
+from gungye_wiki.domain.db_schema import MYSQL, POSTGRES
 
 
 class OrmDdlAndRoutinesTest(unittest.TestCase):

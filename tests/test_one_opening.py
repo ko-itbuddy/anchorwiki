@@ -19,8 +19,8 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402,F401
-from kagkit.adapters.store import living, one_opening  # noqa: E402
-from kagkit.adapters.store.first import RowsFirst  # noqa: E402
+from gungye_wiki.adapters.store import living, one_opening  # noqa: E402
+from gungye_wiki.adapters.store.first import RowsFirst  # noqa: E402
 from tests.rows_contract import PACK, node  # noqa: E402
 from tests.test_living_codec import _Wiki  # noqa: E402
 

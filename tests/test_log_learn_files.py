@@ -9,9 +9,9 @@ from datetime import date
 from pathlib import Path
 from unittest import mock
 
-from kagkit.adapters.fs import LocalFS
-from kagkit.application.review_uc import add_review_verdict
-from kagkit.domain.lesson_files import MOST_SAID, lesson_id, read_lessons
+from gungye_wiki.adapters.fs import LocalFS
+from gungye_wiki.application.review_uc import add_review_verdict
+from gungye_wiki.domain.lesson_files import MOST_SAID, lesson_id, read_lessons
 from scripts import check, delete, log
 from scripts._wiring import load_kb_context
 from tests.test_log_files import FIRST, OLD, SECOND, FilesCase

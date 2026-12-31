@@ -24,28 +24,28 @@ for folder in (ROOT, ROOT / "tests"):
 
 import tests  # noqa: E402, F401 - settings of its own
 from tests.built_once import copy_of  # noqa: E402
-from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
-from kagkit.adapters.store.sqlite_store import faults_of  # noqa: E402
-from kagkit.adapters.call_graph import reader  # noqa: E402
+from gungye_wiki.adapters.pack_toml import TomlPackLoader  # noqa: E402
+from gungye_wiki.adapters.store.sqlite_store import faults_of  # noqa: E402
+from gungye_wiki.adapters.call_graph import reader  # noqa: E402
 from tests.living_codec import WikiCodec, read_rows, write_rows  # noqa: E402
-from kagkit.adapters.route_map.commit_tree import CommitSourceTree  # noqa: E402
-from kagkit.adapters.route_map.copied_values import ValueFiles  # noqa: E402
-from kagkit.adapters.route_map.python_clients import PythonClientReader  # noqa: E402
-from kagkit.adapters.vcs.git_facts import command_scope  # noqa: E402
-from kagkit.adapters.route_map.ts_calls import TsCallReader  # noqa: E402
-from kagkit.adapters.route_map.source_tree import LocalSourceTree  # noqa: E402
-from kagkit.application.map_kb_uc import MapPlan, draw_map, translate  # noqa: E402
-from kagkit.application.map_write_uc import CODE_GONE, READ_ANEW  # noqa: E402
-from kagkit.application.map_uc import Health, RouteMap, build_route_map  # noqa: E402
-from kagkit.application.review_uc import add_review_verdict, promote_row  # noqa: E402
-from kagkit.domain.model import Source  # noqa: E402
-from kagkit.domain.node_id import evidence_by_key  # noqa: E402
-from kagkit.domain.pack_schema import RelSpec  # noqa: E402
-from kagkit.domain.refuted import refuted_rows  # noqa: E402
-from kagkit.domain.row_hash import row_key_for_row  # noqa: E402
-from kagkit.domain.route_map import Binding, Call, Gap, Link, MapConfig, Route, SourceConfig, Unread  # noqa: E402
-from kagkit.domain.writer_rules import gap_of_call, unpaired_hand_rows  # noqa: E402
-from kagkit.ports.lsp import Place, ServerFailed, ServerUse  # noqa: E402
+from gungye_wiki.adapters.route_map.commit_tree import CommitSourceTree  # noqa: E402
+from gungye_wiki.adapters.route_map.copied_values import ValueFiles  # noqa: E402
+from gungye_wiki.adapters.route_map.python_clients import PythonClientReader  # noqa: E402
+from gungye_wiki.adapters.vcs.git_facts import command_scope  # noqa: E402
+from gungye_wiki.adapters.route_map.ts_calls import TsCallReader  # noqa: E402
+from gungye_wiki.adapters.route_map.source_tree import LocalSourceTree  # noqa: E402
+from gungye_wiki.application.map_kb_uc import MapPlan, draw_map, translate  # noqa: E402
+from gungye_wiki.application.map_write_uc import CODE_GONE, READ_ANEW  # noqa: E402
+from gungye_wiki.application.map_uc import Health, RouteMap, build_route_map  # noqa: E402
+from gungye_wiki.application.review_uc import add_review_verdict, promote_row  # noqa: E402
+from gungye_wiki.domain.model import Source  # noqa: E402
+from gungye_wiki.domain.node_id import evidence_by_key  # noqa: E402
+from gungye_wiki.domain.pack_schema import RelSpec  # noqa: E402
+from gungye_wiki.domain.refuted import refuted_rows  # noqa: E402
+from gungye_wiki.domain.row_hash import row_key_for_row  # noqa: E402
+from gungye_wiki.domain.route_map import Binding, Call, Gap, Link, MapConfig, Route, SourceConfig, Unread  # noqa: E402
+from gungye_wiki.domain.writer_rules import gap_of_call, unpaired_hand_rows  # noqa: E402
+from gungye_wiki.ports.lsp import Place, ServerFailed, ServerUse  # noqa: E402
 from scripts import add_source, answer, check, extract, fetch, init, promote, query, record, review  # noqa: E402
 from scripts import map as map_cli  # noqa: E402
 from scripts._wiring import make_evidence_adapters, make_vcs_by_kind  # noqa: E402
@@ -180,7 +180,7 @@ class KbCase(unittest.TestCase):
     def setUp(self) -> None:
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         shutil.copytree(self.template, self.root, dirs_exist_ok=True)
-        self.enterContext(mock.patch.dict(os.environ, KAG_CACHE_DIR=str(self.root / "cache")))
+        self.enterContext(mock.patch.dict(os.environ, GUNGYE_WIKI_CACHE_DIR=str(self.root / "cache")))
         self.kb = self.root / "kb"
         self.dumps = str(self.kb / "dumps")
         with (self.kb / "kb.toml").open("a", encoding="utf-8") as config:
@@ -609,7 +609,7 @@ class TestFillingUncertainCalls(KbCase):
         ):
             rows.upsert("node", {"id": name, "type": "module", "label": name, "summary": "", "attrs_json": "{}",
                                  "origin": "agent", "confidence": "heuristic", **fields})
-            with mock.patch("kagkit.adapters.codec.sqldump.refuse_rows", lambda given, *_: (given, ())):
+            with mock.patch("gungye_wiki.adapters.codec.sqldump.refuse_rows", lambda given, *_: (given, ())):
                 WikiCodec().write(self.dumps, rows)  # as an older program or a hand edit left it
             with self.subTest(name):
                 code, out, err = run(record.main, "show", "--row", f"node:{name}", "--kb", str(self.kb))
@@ -845,7 +845,7 @@ class Job {
 
     def test_check_warns_about_a_stored_row_without_that_line(self) -> None:
         gap = self.send_gap()
-        with mock.patch("kagkit.application.gap_uc.call_problem", lambda *_: ""):  # as an earlier version did
+        with mock.patch("gungye_wiki.application.gap_uc.call_problem", lambda *_: ""):  # as an earlier version did
             self.assertEqual(self.fill(gap, self.MAIL, cited=0)[0], 0)
         said = self.c16()
         self.assertTrue(said.startswith("WARN C16_hand_relations 1; 1 row(s) do not cite the line they rest on"), said)
@@ -1450,7 +1450,7 @@ class TestMapIntoKb(KbCase):
         self.versions["java"] = "1.9"
         before = self.index("api")
         _, err = self.map(code=1)
-        self.assertIn("java language server is 1.9, pinned 2.0; run `anc install java --yes`", err)
+        self.assertIn("java language server is 1.9, pinned 2.0; run `gye install java --yes`", err)
         self.assertEqual((before, self.index("api")), ({}, {}))
         self.versions.clear()
         self.map()

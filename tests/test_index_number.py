@@ -8,10 +8,10 @@ import unittest
 from pathlib import Path
 
 import tests  # noqa: F401
-from kagkit.adapters.pack_toml import TomlPackLoader
-from kagkit.adapters.store.sync import _made
-from kagkit.domain.derived import INDEX_VERSION
-from kagkit.domain.model import TABLE_SPECS, Rows
+from gungye_wiki.adapters.pack_toml import TomlPackLoader
+from gungye_wiki.adapters.store.sync import _made
+from gungye_wiki.domain.derived import INDEX_VERSION
+from gungye_wiki.domain.model import TABLE_SPECS, Rows
 
 # (INDEX_VERSION, the sum of what it makes of the rows below): change both, never the sum alone.
 AS_IT_IS = (14, "f07c6ef971b97afb")

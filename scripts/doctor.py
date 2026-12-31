@@ -1,9 +1,9 @@
 """CLI: uv run scripts/doctor.py [--json]
 
-Do the parts of AnchorWiki on this computer fit together: the program that runs, the command `anc` in the
+Do the parts of Gungye Wiki on this computer fit together: the program that runs, the command `gye` in the
 terminal, the version in the plugin files, uv and Python, each KB on your list and the one of this folder,
 the guard and the push check, and which programs that work beside it are here (skillshare, JAO, Ollama).
-Then every language server that is installed gets its question (`anc doctor NAME`
+Then every language server that is installed gets its question (`gye doctor NAME`
 asks one). It changes nothing and asks no server on the network. Exit codes: 0 = all fits, 1 = something does not.
 """
 
@@ -25,7 +25,7 @@ from scripts._python import packages_missing, python_too_old, stop_if_too_old  #
 
 if _old := python_too_old(sys.version_info[:3]) or packages_missing():  # before an import that such a Python cannot do
     if "--json" in sys.argv:
-        _do = "install uv" if python_too_old(sys.version_info[:3]) else "anc install parsers --yes"
+        _do = "install uv" if python_too_old(sys.version_info[:3]) else "gye install parsers --yes"
         print(json.dumps({"schema": 1, "ok": False, "wrong": 1, "findings": [{"about": "python", "state": "wrong", "said": _old, "do": _do}]}))
     stop_if_too_old("doctor", packages=True)
 
@@ -38,33 +38,33 @@ from concurrent.futures import ThreadPoolExecutor  # noqa: E402
 from contextlib import nullcontext  # noqa: E402
 from importlib.util import find_spec  # noqa: E402
 
-from kagkit import __version__  # noqa: E402
-from kagkit.application.index_uc import INDEX, code_index_ids  # noqa: E402
-from kagkit.application.missing_text_uc import missing_in  # noqa: E402
-from kagkit.adapters.cache._paths import default_cache_dir  # noqa: E402
-from kagkit.adapters.cache.view_cache import FolderViewCache  # noqa: E402
-from kagkit.adapters.chooser.jev import check_jev_tls, jev_tls_settings  # noqa: E402
-from kagkit.adapters.clock import SystemClock  # noqa: E402
-from kagkit.adapters.companions import _JAO, _QUIET, _listed, _ollama, _skillshare  # noqa: E402
-from kagkit.adapters.debug_log import VARIABLE, folder  # noqa: E402
-from kagkit.adapters.fs import LocalFS  # noqa: E402
-from kagkit.adapters.lsp.runtimes import remedy  # noqa: E402
-from kagkit.adapters.system.console import output_code_page  # noqa: E402
-from kagkit.adapters.system.on_path import on_path  # noqa: E402
-from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
-from kagkit.adapters.peers import read_list  # noqa: E402
-from kagkit.adapters.program import installed_plugins, kind_of, program_line, shim_is_safe, shim_target, starter, terminal_line, version_in  # noqa: E402
-from kagkit.adapters.vcs.git_env import run_git  # noqa: E402
-from kagkit.adapters.vcs.questions import linked_folders  # noqa: E402
-from kagkit.adapters.vcs.trust import how_to_accept, quoted, shown  # noqa: E402
-from kagkit.adapters.vcs.waiting import waiting  # noqa: E402
-from kagkit.adapters.which_kb import ASK, WhichKBError, choose  # noqa: E402
-from kagkit.domain.disclosure import own_sources  # noqa: E402
-from kagkit.domain.model import DUMP_FORMATS, UntrustedRepositoryError, local_columns  # noqa: E402
-from kagkit.domain.pack_steps import numbered  # noqa: E402
-from kagkit.domain.signs import is_number  # noqa: E402
-from kagkit.domain.told import one_line  # noqa: E402
-from kagkit.domain.versions_fit import (  # noqa: E402
+from gungye_wiki import __version__  # noqa: E402
+from gungye_wiki.application.index_uc import INDEX, code_index_ids  # noqa: E402
+from gungye_wiki.application.missing_text_uc import missing_in  # noqa: E402
+from gungye_wiki.adapters.cache._paths import default_cache_dir  # noqa: E402
+from gungye_wiki.adapters.cache.view_cache import FolderViewCache  # noqa: E402
+from gungye_wiki.adapters.chooser.jev import check_jev_tls, jev_tls_settings  # noqa: E402
+from gungye_wiki.adapters.clock import SystemClock  # noqa: E402
+from gungye_wiki.adapters.companions import _JAO, _QUIET, _listed, _ollama, _skillshare  # noqa: E402
+from gungye_wiki.adapters.debug_log import VARIABLE, folder  # noqa: E402
+from gungye_wiki.adapters.fs import LocalFS  # noqa: E402
+from gungye_wiki.adapters.lsp.runtimes import remedy  # noqa: E402
+from gungye_wiki.adapters.system.console import output_code_page  # noqa: E402
+from gungye_wiki.adapters.system.on_path import on_path  # noqa: E402
+from gungye_wiki.adapters.pack_toml import TomlPackLoader  # noqa: E402
+from gungye_wiki.adapters.peers import read_list  # noqa: E402
+from gungye_wiki.adapters.program import installed_plugins, kind_of, program_line, shim_is_safe, shim_target, starter, terminal_line, version_in  # noqa: E402
+from gungye_wiki.adapters.vcs.git_env import run_git  # noqa: E402
+from gungye_wiki.adapters.vcs.questions import linked_folders  # noqa: E402
+from gungye_wiki.adapters.vcs.trust import how_to_accept, quoted, shown  # noqa: E402
+from gungye_wiki.adapters.vcs.waiting import waiting  # noqa: E402
+from gungye_wiki.adapters.which_kb import ASK, WhichKBError, choose  # noqa: E402
+from gungye_wiki.domain.disclosure import own_sources  # noqa: E402
+from gungye_wiki.domain.model import DUMP_FORMATS, UntrustedRepositoryError, local_columns  # noqa: E402
+from gungye_wiki.domain.pack_steps import numbered  # noqa: E402
+from gungye_wiki.domain.signs import is_number  # noqa: E402
+from gungye_wiki.domain.told import one_line  # noqa: E402
+from gungye_wiki.domain.versions_fit import (  # noqa: E402
     FITS,
     NOTE,
     WRONG,
@@ -80,8 +80,8 @@ from kagkit.domain.versions_fit import (  # noqa: E402
 )
 from scripts import lsp  # noqa: E402
 from scripts._output import plain_output  # noqa: E402
-from kagkit.adapters.store.apart import look_apart  # noqa: E402
-from kagkit.adapters.store.first import RowsFirst  # noqa: E402
+from gungye_wiki.adapters.store.apart import look_apart  # noqa: E402
+from gungye_wiki.adapters.store.first import RowsFirst  # noqa: E402
 from scripts._wiring import _open, add_kb_option, make_codec, open_packs, resolve_packs  # noqa: E402
 
 _MANIFESTS = (
@@ -131,11 +131,11 @@ class Doctor:
         self.update = how_to_update(self.kind, str(ROOT))
         self.shim = self._shim()
         self.uv = on_path("uv")
-        self.anc = "anc" if self.uv and self.shim and self.shim.root == str(ROOT) else starter(ROOT)
+        self.gye = "gye" if self.uv and self.shim and self.shim.root == str(ROOT) else starter(ROOT)
 
     @staticmethod
     def _shim() -> Shim | None:
-        if not (found := on_path("anc")):
+        if not (found := on_path("gye")):
             return None
         if not (target := shim_target(Path(found))):
             return Shim(found) if target is None else Shim(found, "a folder it does not name")
@@ -168,7 +168,7 @@ class Doctor:
     def tools(self) -> Iterator[Finding]:
         yield Finding("python", FITS, f"Python {platform.python_version()} ({sys.executable})")
         if not self.uv:
-            what = "uv is not on PATH; questions work without it, the command anc, the guard and drawing a map do not"
+            what = "uv is not on PATH; questions work without it, the command gye, the guard and drawing a map do not"
             yield Finding("uv", WRONG if self.shim and self.shim.root else NOTE, what, f"install it: {_UV}")
             return
         code, said = _started([self.uv, "--version"])
@@ -179,10 +179,10 @@ class Doctor:
         found = installed_plugins()
         drifted = [(tool, path, ver) for tool, path, ver in found if path != here and ver != __version__]
         if drifted:
-            said = "other AnchorWiki plugin versions on this computer: " + ", ".join(
+            said = "other Gungye Wiki plugin versions on this computer: " + ", ".join(
                 f"{tool} is {ver} ({one_line(shown(path, 400))})" for tool, path, ver in drifted
             )
-            yield Finding("plugins", NOTE, said, f"{self.anc} self plugins (or update each plugin in its AI tool)")
+            yield Finding("plugins", NOTE, said, f"{self.gye} self plugins (or update each plugin in its AI tool)")
         lacking: list[str] = []
         for tool, path, _ver in found:
             if not path.is_dir():
@@ -196,7 +196,7 @@ class Doctor:
             if missing:
                 lacking.append(f"{tool} lacks {', '.join(missing)} ({one_line(shown(path, 400))})")
         if lacking:
-            yield Finding("plugin hooks", NOTE, "; ".join(lacking), f"{self.anc} self plugins")
+            yield Finding("plugin hooks", NOTE, "; ".join(lacking), f"{self.gye} self plugins")
 
     def kbs(self, only: str | None = None) -> Iterator[Finding]:
         listed: dict[Path, str] = {}
@@ -213,7 +213,7 @@ class Doctor:
         try:
             listed = {Path(kb.path).resolve(): kb.name for kb in read_list()}
         except ValueError as exc:
-            yield Finding("your list", WRONG, shown(exc, 400), f"correct that file, or take it away and add your KBs again: {self.anc} peers add <folder>")
+            yield Finding("your list", WRONG, shown(exc, 400), f"correct that file, or take it away and add your KBs again: {self.gye} peers add <folder>")
         try:
             current = choose(None, True)
             here = Path(current).resolve()
@@ -221,12 +221,12 @@ class Doctor:
                 yield from self.kb(here, current.label, quoted(str(here)))
         except WhichKBError as exc:
             if not str(exc).startswith(ASK):  # that one says only that there is no KB here and no default
-                yield Finding("default", WRONG, shown(exc, 400), f"{self.anc} default <name>, or {self.anc} default --none")
+                yield Finding("default", WRONG, shown(exc, 400), f"{self.gye} default <name>, or {self.gye} default --none")
         for folder, name in listed.items():
             try:
                 choose(f"@{name}", False)
             except WhichKBError as exc:
-                yield Finding(f"kb {name}", WRONG, shown(exc, 400), f"{self.anc} peers add <its folder now>, or {self.anc} peers remove {name}")
+                yield Finding(f"kb {name}", WRONG, shown(exc, 400), f"{self.gye} peers add <its folder now>, or {self.gye} peers remove {name}")
                 continue
             yield from self.kb(folder, name, name)
 
@@ -237,15 +237,15 @@ class Doctor:
             fits = self._fit(folder, label, name)
         except (OSError, ValueError, LookupError, TypeError) as exc:
             newer = "newer version" in str(exc) or "unknown dump table" in str(exc)
-            fits = Finding(f"kb {label}", WRONG, f"{label} was written by a newer AnchorWiki: {shown(exc, 300)}", self.update) if newer else Finding(
-                f"kb {label}", WRONG, f"{label} cannot be read: {shown(exc, 300)}", f"{self.anc} check --kb {name} says more")
+            fits = Finding(f"kb {label}", WRONG, f"{label} was written by a newer Gungye Wiki: {shown(exc, 300)}", self.update) if newer else Finding(
+                f"kb {label}", WRONG, f"{label} cannot be read: {shown(exc, 300)}", f"{self.gye} check --kb {name} says more")
         yield fits
         if fits.state != WRONG:
             cfg = LocalFS(ROOT).read_kb_config(str(folder))
             if cfg.unread:
                 yield Finding(f"settings {label}", NOTE, shown("; ".join(cfg.unread), 600), f"correct those lines in {quoted(str(folder / 'kb.toml'))}")
-            yield from _content(folder, label, name, self.anc)
-            yield from _texts(folder, label, name, self.anc)
+            yield from _content(folder, label, name, self.gye)
+            yield from _texts(folder, label, name, self.gye)
             yield from _push_check(folder, label, cfg.team)
 
     def _fit(self, folder: Path, label: str, name: str) -> Finding:
@@ -253,7 +253,7 @@ class Doctor:
             return self._not_accepted(folder, label)
         cfg = LocalFS(ROOT).read_kb_config(str(folder))
         if cfg.codec not in DUMP_FORMATS:
-            return judge_kb(label, name, shown(cfg.codec, 40), {}, (), self.anc, self.update)
+            return judge_kb(label, name, shown(cfg.codec, 40), {}, (), self.gye, self.update)
         if _open(folder, cfg, False):
             return self._not_accepted(folder, label)
         folders = resolve_packs(cfg, folder)
@@ -262,7 +262,7 @@ class Doctor:
         pack = open_packs(TomlPackLoader(), folders)
         recorded = [{"version": v, "sha256": sha, "pack": ""} for v, sha in make_codec(cfg.codec).steps(str(folder / "dumps")).items()]
         steps = {shown(number, 40): sha for number, sha in make_codec(cfg.codec).steps(str(folder / "dumps")).items()}
-        return judge_kb(label, name, cfg.codec, steps, [(number, m.sha256) for number, (_, m) in numbered(pack, recorded).items()], self.anc, self.update)
+        return judge_kb(label, name, cfg.codec, steps, [(number, m.sha256) for number, (_, m) in numbered(pack, recorded).items()], self.gye, self.update)
 
     @staticmethod
     def _not_accepted(folder: Path, label: str) -> Finding:
@@ -312,10 +312,10 @@ class Doctor:
         return ok, line, "" if ok else remedy(server)
 
     def servers(self) -> Iterator[Finding]:
-        """As `anc doctor NAME` does it. One that nobody installed is no fault."""
+        """As `gye doctor NAME` does it. One that nobody installed is no fault."""
         catalog, installer = lsp.load_catalog(), lsp.Installer()
         there = {str(row["name"]) for row in lsp._servers(catalog, installer) if row["installed"]}
-        install = f"{self.anc} install NAME --yes"
+        install = f"{self.gye} install NAME --yes"
         if absent := [name for name in catalog if name not in there]:
             yield Finding("language servers", NOTE, f"not installed: {', '.join(absent)}; only drawing a map uses them", install)
         with ThreadPoolExecutor(max_workers=3) as pool:
@@ -323,7 +323,7 @@ class Doctor:
                 yield Finding("language server", FITS if ok else WRONG, line.partition(" ")[2], "" if ok else do or install)
 
 
-def _texts(folder: Path, label: str, name: str, anc: str) -> Iterator[Finding]:
+def _texts(folder: Path, label: str, name: str, gye: str) -> Iterator[Finding]:
     """Passages without a text here, where the files hold none. Nothing is made or brought up to date for it."""
     cfg = LocalFS(ROOT).read_kb_config(str(folder))
     if not local_columns(cfg.codec, "chunk") or cfg.cache == "null":  # that one keeps nothing: each command reads them for itself
@@ -335,12 +335,12 @@ def _texts(folder: Path, label: str, name: str, anc: str) -> Iterator[Finding]:
     except (OSError, sqlite3.Error):
         missing = None
     if missing is None:
-        yield Finding(f"text {label}", NOTE, "which passages have no text on this computer is not known: no command has read this state of the wiki here", f"{anc} check --kb {name} says it")
+        yield Finding(f"text {label}", NOTE, "which passages have no text on this computer is not known: no command has read this state of the wiki here", f"{gye} check --kb {name} says it")
     elif missing:
-        yield Finding(f"text {label}", NOTE, missing.what(), f"{anc} ingest --kb {name}")
+        yield Finding(f"text {label}", NOTE, missing.what(), f"{gye} ingest --kb {name}")
 
 
-def _content(folder: Path, label: str, name: str, anc: str) -> Iterator[Finding]:
+def _content(folder: Path, label: str, name: str, gye: str) -> Iterator[Finding]:
     """A code repository that no tool has read, and sources without a word on where they are refreshed."""
     try:
         cfg = LocalFS(ROOT).read_kb_config(str(folder))
@@ -352,15 +352,15 @@ def _content(folder: Path, label: str, name: str, anc: str) -> Iterator[Finding]
                 ids = code_index_ids(pack, sources)
                 read = {node["id"] for node in seen.find("node", type=INDEX)}
     except (OSError, RuntimeError, ValueError, LookupError, TypeError) as exc:
-        yield Finding(f"read {label}", NOTE, f"whether its code was read is not known: {shown(exc, 200)}", f"{anc} check --kb {name} says more")
+        yield Finding(f"read {label}", NOTE, f"whether its code was read is not known: {shown(exc, 200)}", f"{gye} check --kb {name} says more")
         return
     if unread := sorted(source for index, source in ids.items() if index not in read):
         said = f"no tool has read the code of {', '.join(shown(u, 60) for u in unread)} yet"
-        yield Finding(f"read {label}", WRONG, f"{said}; when extract.py says that it takes none of it, {anc} map --source <name> --kb {name} reads it",
-                      f"{anc} extract --source {quoted(unread[0])} --kb {name}")
+        yield Finding(f"read {label}", WRONG, f"{said}; when extract.py says that it takes none of it, {gye} map --source <name> --kb {name} reads it",
+                      f"{gye} extract --source {quoted(unread[0])} --kb {name}")
     if sources and not cfg.refresh:
         yield Finding(f"refresh {label}", NOTE, "kb.toml does not say where the automatic refresh runs",
-                      f'{anc} sync schedule --kb {name} --every-minutes 60 prints one; then add the line refresh = "<computer>" at the top of kb.toml')
+                      f'{gye} sync schedule --kb {name} --every-minutes 60 prints one; then add the line refresh = "<computer>" at the top of kb.toml')
 
 
 def _push_check(folder: Path, label: str, team: bool = False) -> Iterator[Finding]:
@@ -492,7 +492,7 @@ def _jao_status(claude: str | None) -> Finding:
         return Finding("jao", NOTE, "skipped: JAO is not installed")
     enabled = [one for one in found if one.get("enabled") is True]
     version = _version(str((enabled or found)[0].get("version", "")))
-    owner = ("JAO selects models; AnchorWiki defers duplicate model selection" if enabled else "JAO model selection is disabled")
+    owner = ("JAO selects models; Gungye Wiki defers duplicate model selection" if enabled else "JAO model selection is disabled")
     if not version:
         return Finding("jao", NOTE, f"installed; compatibility check skipped: unrecognized plugin version; {owner}")
     return Finding("jao", FITS, f"version {version}; compatible plugin-list interface; {owner}")
@@ -519,7 +519,7 @@ def _companions() -> Iterator[Finding]:
 def examine(kb: str | None = None, *, skip_lsp: bool = False) -> Iterator[Finding]:
     doctor = Doctor()
     yield Finding("program", FITS, f"{program_line(ROOT)}{'' if doctor.kind == 'copy' else f' in {ROOT}'}")
-    yield judge_shim(doctor.shim, __version__, str(ROOT), doctor.anc, doctor.update)
+    yield judge_shim(doctor.shim, __version__, str(ROOT), doctor.gye, doctor.update)
     yield doctor.manifests()
     yield from doctor.plugins()
     yield from doctor.branch()
@@ -538,7 +538,7 @@ def examine(kb: str | None = None, *, skip_lsp: bool = False) -> Iterator[Findin
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="anc doctor", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser = argparse.ArgumentParser(prog="gye doctor", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--json", action="store_true", help="one JSON object, for a run without a person")
     parser.add_argument("--no-lsp", "--fast", dest="no_lsp", action="store_true", help="skip language server probes for a faster check")
     add_kb_option(parser, preview=True, what="check only this KB (folder or listed name)", reads=True)

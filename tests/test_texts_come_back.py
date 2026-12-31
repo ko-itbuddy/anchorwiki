@@ -18,26 +18,26 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402,F401 - settings of its own
-from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
-from kagkit.adapters.evidence.code_adapter import CodeEvidenceAdapter  # noqa: E402
-from kagkit.adapters.evidence.design_adapter import DesignEvidenceAdapter  # noqa: E402
-from kagkit.adapters.evidence.doc_adapter import DocEvidenceAdapter, DocLinesAdapter  # noqa: E402
-from kagkit.adapters.evidence.law_adapter import LawEvidenceAdapter  # noqa: E402
-from kagkit.adapters.evidence.paper_adapter import PaperEvidenceAdapter  # noqa: E402
-from kagkit.adapters.fs import LocalFS  # noqa: E402
-from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
-from kagkit.adapters.store import stamps  # noqa: E402
-from kagkit.adapters.store.first import RowsFirst  # noqa: E402
-from kagkit.adapters.store.living_codec import LivingCodec  # noqa: E402
-from kagkit.adapters.vcs import git_env  # noqa: E402
-from kagkit.adapters.vcs.git_vcs import GitVersionControl  # noqa: E402
-from kagkit.adapters.vcs.none_vcs import NoneVersionControl  # noqa: E402
-from kagkit.application import texts_uc  # noqa: E402
-from kagkit.application.ingest_uc import chunk_rows  # noqa: E402
-from kagkit.application.texts_uc import TextsOutcome, bring_texts  # noqa: E402
-from kagkit.domain.model import Rows  # noqa: E402
-from kagkit.domain.pack_schema import ChunkerRule, EvidenceKindSpec  # noqa: E402
-from kagkit.domain.not_seen import FILE_GONE, FOLDER_AWAY, NOT_HELD, OTHER_KIND, OTHER_TEXT, SENSITIVE  # noqa: E402
+from gungye_wiki.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
+from gungye_wiki.adapters.evidence.code_adapter import CodeEvidenceAdapter  # noqa: E402
+from gungye_wiki.adapters.evidence.design_adapter import DesignEvidenceAdapter  # noqa: E402
+from gungye_wiki.adapters.evidence.doc_adapter import DocEvidenceAdapter, DocLinesAdapter  # noqa: E402
+from gungye_wiki.adapters.evidence.law_adapter import LawEvidenceAdapter  # noqa: E402
+from gungye_wiki.adapters.evidence.paper_adapter import PaperEvidenceAdapter  # noqa: E402
+from gungye_wiki.adapters.fs import LocalFS  # noqa: E402
+from gungye_wiki.adapters.pack_toml import TomlPackLoader  # noqa: E402
+from gungye_wiki.adapters.store import stamps  # noqa: E402
+from gungye_wiki.adapters.store.first import RowsFirst  # noqa: E402
+from gungye_wiki.adapters.store.living_codec import LivingCodec  # noqa: E402
+from gungye_wiki.adapters.vcs import git_env  # noqa: E402
+from gungye_wiki.adapters.vcs.git_vcs import GitVersionControl  # noqa: E402
+from gungye_wiki.adapters.vcs.none_vcs import NoneVersionControl  # noqa: E402
+from gungye_wiki.application import texts_uc  # noqa: E402
+from gungye_wiki.application.ingest_uc import chunk_rows  # noqa: E402
+from gungye_wiki.application.texts_uc import TextsOutcome, bring_texts  # noqa: E402
+from gungye_wiki.domain.model import Rows  # noqa: E402
+from gungye_wiki.domain.pack_schema import ChunkerRule, EvidenceKindSpec  # noqa: E402
+from gungye_wiki.domain.not_seen import FILE_GONE, FOLDER_AWAY, NOT_HELD, OTHER_KIND, OTHER_TEXT, SENSITIVE  # noqa: E402
 from tests.living_codec import WikiCodec, said_by_files  # noqa: E402
 from tests.test_fresh_read import git  # noqa: E402
 from tests.test_living_codec import CLOCK  # noqa: E402
@@ -228,7 +228,7 @@ class TextsComeBackTest(TextsComeBackCase):
         self.assertEqual(self.why(self.bring()), {"s": (FILE_GONE, 4)})
 
     def test_a_page_with_personal_data_is_not_kept(self) -> None:
-        with mock.patch("kagkit.domain.pieces.find_personal", return_value=[]):  # as a program without this screen took it in
+        with mock.patch("gungye_wiki.domain.pieces.find_personal", return_value=[]):  # as a program without this screen took it in
             self.forget_texts(self.read_first("web", "Write to min.su@bookshop-hana.co.kr.\n\nOpen from nine.\n"))
         self.assertEqual(self.why(self.bring()), {"s": (SENSITIVE, 2)})
         self.assertEqual(set(self.texts().values()), {None})
@@ -244,7 +244,7 @@ class TextsComeBackTest(TextsComeBackCase):
 
     def test_a_document_with_personal_data_is_not_kept(self) -> None:
         text = "# Desk\n\nWrite to min.su@bookshop-hana.co.kr.\n\nOpen from nine.\n"
-        with mock.patch("kagkit.domain.pieces.find_personal", return_value=[]):  # as a program without this screen took it in
+        with mock.patch("gungye_wiki.domain.pieces.find_personal", return_value=[]):  # as a program without this screen took it in
             self.forget_texts(self.read_first("doc", text))
         self.assertEqual(self.why(self.bring()), {"s": (SENSITIVE, 2)})
         (self.kb / "kb.toml").write_text(

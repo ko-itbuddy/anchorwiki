@@ -12,14 +12,15 @@ from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
-from kagkit.adapters.codec.document_cache import DocumentCache, local_passages
-from kagkit.adapters.codec.light_check import check_merged
-from kagkit.adapters.evidence import doc_adapter
-from kagkit.adapters.store import sync
-from kagkit.adapters.vcs.none_vcs import NoneVersionControl
-from kagkit.adapters.vcs import worktree_snapshot
-from kagkit.application import cut_files
-from kagkit.domain.model import Rows
+from gungye_wiki.adapters.codec.document_cache import DocumentCache, local_passages
+from gungye_wiki.adapters.codec.light_check import check_merged
+from gungye_wiki.adapters.evidence import doc_adapter
+from gungye_wiki.adapters.store import sync
+from gungye_wiki.adapters.vcs.none_vcs import NoneVersionControl
+from gungye_wiki.adapters.vcs import worktree_snapshot
+from gungye_wiki.application import cut_files
+from gungye_wiki.domain.model import Rows
+from gungye_wiki.domain.shell_words import quoted
 from scripts import add_source, answer, ask, build, ingest, init, query, update
 from tests.hosted import HOST, hosted_at
 from tests.living_codec import rows_here
@@ -31,7 +32,7 @@ from tests.two_computers import WORD, TwoComputers
 
 class RetainedPassagesTest(unittest.TestCase):
     def test_team_init_omits_passages_and_plain_init_keeps_them(self) -> None:
-        from kagkit.adapters.fs import LocalFS
+        from gungye_wiki.adapters.fs import LocalFS
 
         folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
         for name, flags, stored in (("team", ("--team",), False), ("plain", (), True)):
@@ -136,7 +137,7 @@ class LocalPassagesTest(TwoComputers):
                     self.assertEqual(code, 1, (out, err))
                     self.assertNotIn("Traceback", err)
                     self.assertIn("'rules'", err)
-                    self.assertIn(f"anc build --kb {kb}", err)
+                    self.assertIn(f"gye build --kb {quoted(str(kb))}", err)
 
     def test_two_document_sources_answer_from_reachable_one(self) -> None:
         self.home = self.home / "partial"
@@ -206,7 +207,7 @@ class LocalPassagesTest(TwoComputers):
                     self.assertEqual(code, 1, (out, err))
                     self.assertNotIn("Traceback", err)
                     self.assertIn("'docs'", err)
-                    self.assertIn(f"anc build --kb {kb}", err)
+                    self.assertIn(f"gye build --kb {quoted(str(kb))}", err)
                     if "--in-parts" in flags:
                         self.assertEqual(out, "")
                     code, out, err = run(command.main, missing, "--kb", str(kb), "--offline", "--source", "near", *flags)

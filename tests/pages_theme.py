@@ -1,20 +1,20 @@
-"""Design system, navigation trees, responsive CSS, and interactive JS for AnchorWiki GitHub Pages."""
+"""Design system, navigation trees, responsive CSS, and interactive JS for Gungye Wiki GitHub Pages."""
 
 from __future__ import annotations
 
 import html
 import posixpath
 
-REPO_URL = "https://github.com/ko-itbuddy/anchorwiki"
-SITE_URL = "https://ko-itbuddy.github.io/anchorwiki/"
-SITE_TITLE = "AnchorWiki"
-OG_IMAGE_URL = f"{SITE_URL}docs/assets/banner.svg"
+REPO_URL = "https://github.com/ko-itbuddy/gungye-wiki"
+SITE_URL = "https://ko-itbuddy.github.io/gungye-wiki/"
+SITE_TITLE = "궁예위키 · Gungye Wiki"
+OG_IMAGE_URL = f"{SITE_URL}docs/assets/og-card.svg"
 
 KO_NAV: tuple[tuple[str, tuple[tuple[str, str], ...]], ...] = (
     ("소개 · 빠른 시작", (
         ("홈 · 제품 소개", "index.html"),
         ("전체 개요 (README)", "overview.html"),
-        ("설치 (AI 플러그인 · 한 줄)", "docs/guide/install.html"),
+        ("설치와 gye 전환", "docs/guide/install.html"),
     )),
     ("차례대로 따라 하기 (1-5단계)", (
         ("1. 팀 위키 시작·합류", "docs/guide/start-a-team-kb.html"),
@@ -25,7 +25,7 @@ KO_NAV: tuple[tuple[str, tuple[tuple[str, str], ...]], ...] = (
     )),
     ("더 잘 쓰기", (
         ("답에 붙는 표시 (배지)", "docs/guide/badges.html"),
-        ("작업 일지와 교훈 (anc log)", "docs/work-log.html"),
+        ("작업 일지와 교훈 (gye log)", "docs/work-log.html"),
         ("프로젝트별 vs 통합 위키", "docs/guide/one-wiki-or-many.html"),
         ("회사·Git 서비스별 보안 설정", "docs/guide/company-security.html"),
         ("대용량 파일 (git-annex·S3·NCP·Drive)", "docs/guide/large-files.html"),
@@ -35,11 +35,13 @@ KO_NAV: tuple[tuple[str, tuple[tuple[str, str], ...]], ...] = (
     ("원리와 상세 설정", (
         ("RAG vs CAG vs KAG", "docs/rag-vs-cag-vs-kag.html"),
         ("구조와 저장 원리", "docs/architecture.html"),
+        ("설계와 기술 규격", "docs/design.html"),
         ("대화형 구조 다이어그램", "docs/diagrams/kag-architecture.html"),
         ("자세한 설정·플러그인·커넥터", "docs/reference.html"),
         ("영향 보고서 형식", "docs/impact-report-format.html"),
         ("묶음 계산 (grouper)", "docs/grouper.html"),
         ("변경 기록 (Changelog)", "CHANGELOG.html"),
+        ("릴리스 절차", "docs/releasing.html"),
     )),
 )
 
@@ -47,7 +49,7 @@ EN_NAV: tuple[tuple[str, tuple[tuple[str, str], ...]], ...] = (
     ("Start Here", (
         ("Home · Showcase", "en/index.html"),
         ("Overview (README)", "en/overview.html"),
-        ("Install (AI Plugin & CLI)", "docs/guide/en/install.html"),
+        ("Installation and gye Migration", "docs/guide/en/install.html"),
     )),
     ("Step-by-Step Guide (1–5)", (
         ("1. Start or join a team KB", "docs/guide/en/start-a-team-kb.html"),
@@ -68,6 +70,7 @@ EN_NAV: tuple[tuple[str, tuple[tuple[str, str], ...]], ...] = (
     ("How It Works & Reference", (
         ("RAG vs CAG vs KAG (KO)", "docs/rag-vs-cag-vs-kag.html"),
         ("Architecture (KO)", "docs/architecture.html"),
+        ("Technical Design", "docs/design.html"),
         ("Interactive diagram (KO)", "docs/diagrams/kag-architecture.html"),
         ("Reference & connectors (KO)", "docs/reference.html"),
         ("Impact report format (KO)", "docs/impact-report-format.html"),
@@ -123,16 +126,6 @@ _PAIR_KO_TO_EN: dict[str, str] = {
     "docs/tips-for-contributors.html": "docs/i18n/tips-for-contributors.en.html",
 }
 _PAIR_EN_TO_KO: dict[str, str] = {v: k for k, v in _PAIR_KO_TO_EN.items()}
-
-BRAND_ICON_SVG = (
-    '<svg class="brand-icon" viewBox="0 0 36 36" width="24" height="24" aria-hidden="true">'
-    '<path d="M10 6H4V30H10M26 6H32V30H26" fill="none" stroke="#2B7A9B" stroke-width="3.2" stroke-linecap="square"/>'
-    '<circle cx="18" cy="10" r="3" fill="none" stroke="#D95D2E" stroke-width="2.6"/>'
-    '<line x1="18" y1="13" x2="18" y2="27" stroke="#D95D2E" stroke-width="2.8" stroke-linecap="round"/>'
-    '<line x1="12.5" y1="17" x2="23.5" y2="17" stroke="#D95D2E" stroke-width="2.5" stroke-linecap="round"/>'
-    '<path d="M11 23L18 28.5L25 23" fill="none" stroke="#D95D2E" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>'
-    '</svg>'
-)
 
 CSS = """
 :root {
@@ -195,8 +188,9 @@ a:hover { text-decoration: underline; }
 /* Topbar */
 .topbar {
   position: sticky; top: 0; z-index: 40;
-  height: var(--topbar-h); width: 100%;
+  min-height: 58px; width: 100%;
   display: flex; align-items: center; gap: 10px;
+  reading-flow: flex-visual;
   padding: 0 18px;
   background: color-mix(in srgb, var(--bg) 94%, transparent);
   backdrop-filter: blur(10px);
@@ -214,14 +208,15 @@ a:hover { text-decoration: underline; }
 }
 .brand:hover { text-decoration: none; }
 .brand-icon { width: 24px; height: 24px; flex-shrink: 0; display: block; }
-.topbar-nav { display: flex; align-items: center; gap: 3px; margin-left: 10px; }
+.topbar-links { display: contents; }
+.topbar-nav { display: flex; align-items: center; gap: 3px; margin-left: 4px; }
 .topbar-nav a {
-  color: var(--muted); font-size: 13.5px; font-weight: 600; padding: 6px 10px; border-radius: 7px; white-space: nowrap;
+  color: var(--muted); font-size: 13.5px; font-weight: 600; padding: 6px 8px; border-radius: 7px; white-space: nowrap;
 }
 .topbar-nav a:hover, .topbar-nav a.active { color: var(--text); background: var(--bg-alt); text-decoration: none; }
-.topbar-spacer { flex: 1; min-width: 4px; }
+.topbar-spacer { order: 1; flex: 1; min-width: 4px; }
 .search-trigger {
-  display: inline-flex; align-items: center; gap: 7px; flex-shrink: 0;
+  order: 1; display: inline-flex; align-items: center; gap: 7px; flex-shrink: 0;
   border: 1px solid var(--border); background: var(--bg-alt); color: var(--muted);
   border-radius: 8px; padding: 6px 12px; cursor: pointer; font-size: 13px; min-width: 165px;
 }
@@ -236,8 +231,11 @@ a:hover { text-decoration: underline; }
   border-radius: 8px; padding: 6px 10px; font-size: 13px; font-weight: 600;
   cursor: pointer; white-space: nowrap; flex-shrink: 0; line-height: 1.2;
 }
-.lang-quick { display: inline-flex; align-items: center; color: var(--teal); }
+.lang-quick { order: 1; display: inline-flex; align-items: center; color: var(--teal); }
 .lang-quick:hover, .gh-link:hover, .theme-btn:hover { text-decoration: none; border-color: var(--teal); }
+.topbar .lang-select { order: 2; }
+.theme-btn { order: 3; }
+.topbar .gh-link { order: 4; }
 .gh-link { display: inline-flex; align-items: center; }
 .theme-icon-mobile { display: none; }
 
@@ -519,15 +517,11 @@ details.mobile-toc a.lvl-3 { padding-left: 12px; font-size: 12.5px; }
   .compare-scroll-hint { display: block; }
 }
 
-.arch-preview {
+.arch-embed-wrap {
   margin-top: 18px; border: 1px solid var(--border); border-radius: 16px; overflow: hidden;
   background: var(--surface); box-shadow: var(--shadow);
 }
-.arch-preview-bar {
-  display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
-  padding: 12px 16px; background: var(--bg-alt); border-bottom: 1px solid var(--border); font-size: 13.5px; font-weight: 700;
-}
-.arch-preview iframe { width: 100%; height: 420px; border: 0; display: block; background: var(--navy); }
+.arch-frame { display: block; width: 100%; height: auto; aspect-ratio: 1101 / 558; border: 0; }
 .arch-mobile-cta { display: none; padding: 20px; text-align: center; background: var(--bg-alt); }
 .arch-mobile-cta p { margin: 0 0 12px; font-size: 13.5px; color: var(--muted); }
 
@@ -583,10 +577,15 @@ details.mobile-toc a.lvl-3 { padding-left: 12px; font-size: 12.5px; }
   .hero, .explorer-grid { grid-template-columns: minmax(0, 1fr); }
   .stack-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
-@media (max-width: 860px) {
-  .topbar { padding: 0 10px; gap: 6px; }
-  .topbar-nav, .gh-link, .topbar .lang-select { display: none; }
-  .menu-btn { display: inline-flex; }
+@media (max-width: 1040px) {
+  .topbar { flex-wrap: wrap; padding: 6px 10px; gap: 4px; }
+  .topbar-links {
+    display: flex; flex: 1 0 100%; flex-wrap: wrap; align-items: center; gap: 4px; order: 2;
+  }
+  .topbar-nav { flex: 1 1 auto; flex-wrap: wrap; margin-left: 0; }
+  .topbar-nav a { font-size: 12px; padding: 6px; }
+  .theme-btn { order: 1; }
+  .topbar .lang-select, .topbar .gh-link { font-size: 12px; padding: 6px; }
   .brand { font-size: 15px; gap: 6px; }
   .search-trigger { min-width: 0; width: 34px; height: 34px; padding: 0; justify-content: center; }
   .search-trigger .search-label, .search-trigger kbd { display: none; }
@@ -594,6 +593,9 @@ details.mobile-toc a.lvl-3 { padding-left: 12px; font-size: 12.5px; }
   .theme-btn { width: 34px; height: 34px; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
   .theme-label-desktop { display: none; }
   .theme-icon-mobile { display: inline; font-size: 15px; line-height: 1; }
+}
+@media (max-width: 860px) {
+  .menu-btn { display: inline-flex; }
   .layout { grid-template-columns: minmax(0, 1fr); }
   .sidebar, body.is-landing > .sidebar {
     display: block;
@@ -615,7 +617,6 @@ details.mobile-toc a.lvl-3 { padding-left: 12px; font-size: 12.5px; }
   .drift-strip { grid-template-columns: minmax(0, 1fr); gap: 8px; }
   .step-bar { display: flex; overflow-x: auto; gap: 6px; padding: 8px; -webkit-overflow-scrolling: touch; }
   .step-item { flex: 0 0 auto; white-space: nowrap; font-size: 12px; padding: 5px 8px; }
-  .arch-preview iframe { display: none; }
   .arch-mobile-cta { display: block; }
 }
 @media (max-width: 720px) {
@@ -627,6 +628,12 @@ details.mobile-toc a.lvl-3 { padding-left: 12px; font-size: 12.5px; }
 JS_TEMPLATE = """
 (function() {
   var root = document.documentElement;
+  var topbar = document.querySelector('.topbar');
+  if (topbar && typeof ResizeObserver !== 'undefined') {
+    new ResizeObserver(function() {
+      root.style.setProperty('--topbar-h', topbar.offsetHeight + 'px');
+    }).observe(topbar);
+  }
   var saved = localStorage.getItem('aw-theme');
   if (saved === 'dark' || saved === 'light') { root.setAttribute('data-theme', saved); }
   else if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) { root.setAttribute('data-theme', 'dark'); }
@@ -860,6 +867,7 @@ def render_topbar(out_path: str, lang: str, *, active_top: str = "") -> str:
         for code, label, target in LANG_LINKS
     )
     quick_label, quick_target = _quick_lang_pair(out_path, lang)
+    logo_href = html.escape(rel_href(out_path, "docs/assets/logo.svg"), quote=True)
     if lang == "ko":
         nav_items = (
             ("소개", home_out, "home"),
@@ -884,16 +892,18 @@ def render_topbar(out_path: str, lang: str, *, active_top: str = "") -> str:
         '<header class="topbar">'
         '<button class="menu-btn" id="menu-btn" type="button" aria-label="Menu">☰</button>'
         f'<a class="brand" href="{html.escape(rel_href(out_path, home_out), quote=True)}">'
-        f'{BRAND_ICON_SVG}<span>{SITE_TITLE}</span></a>'
-        f'<nav class="topbar-nav" aria-label="Primary">{top_links}</nav>'
+        f'<img class="brand-icon" src="{logo_href}" width="24" height="24" alt=""><span>{SITE_TITLE}</span></a>'
         '<div class="topbar-spacer"></div>'
         f'<button class="search-trigger" id="search-trigger" type="button" aria-label="{html.escape(search_label, quote=True)}">'
         f'<span class="search-icon" aria-hidden="true">⌕</span><span class="search-label">{html.escape(search_label)}</span><kbd>/</kbd></button>'
         f'<a class="lang-quick" href="{html.escape(rel_href(out_path, quick_target), quote=True)}" aria-label="Switch language">{quick_label}</a>'
-        f'<select class="lang-select" aria-label="Language">{lang_opts}</select>'
         '<button class="theme-btn" id="theme-toggle" type="button" aria-label="Toggle theme">'
         '<span class="theme-label-desktop">Dark</span><span class="theme-icon-mobile" aria-hidden="true">☾</span></button>'
+        '<div class="topbar-links">'
+        f'<nav class="topbar-nav" aria-label="Primary">{top_links}</nav>'
+        f'<select class="lang-select" aria-label="Language">{lang_opts}</select>'
         f'<a class="gh-link" href="{REPO_URL}" target="_blank" rel="noopener noreferrer">GitHub</a>'
+        '</div>'
         '</header>'
     )
 
@@ -910,7 +920,7 @@ def render_shell(
     active_top: str = "",
 ) -> str:
     base = base_prefix(out_path)
-    logo_href = html.escape(rel_href(out_path, "docs/assets/logo.svg"), quote=True)
+    favicon_href = html.escape(rel_href(out_path, "docs/assets/favicon.svg"), quote=True)
     search_label = "Search docs..." if lang == "en" else "문서 검색..."
     desc = "Every answer, pinned to its source. Zero vector DB, zero API key local KAG knowledge base."
     body_cls = ' class="is-landing"' if is_landing else ""
@@ -941,7 +951,7 @@ def render_shell(
   <meta property="og:image" content="{OG_IMAGE_URL}">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:image" content="{OG_IMAGE_URL}">
-  <link rel="icon" type="image/svg+xml" href="{logo_href}">
+  <link rel="icon" type="image/svg+xml" href="{favicon_href}">
   <link rel="stylesheet" href="{html.escape(base, quote=True)}assets/site.css">
 </head>
 <body{body_cls}>
@@ -949,7 +959,7 @@ def render_shell(
   <div class="sidebar-backdrop" id="sidebar-backdrop"></div>
   {body_inner}
   <footer class="site-footer">
-    AnchorWiki · Elastic License 2.0 · <a href="{REPO_URL}" target="_blank" rel="noopener noreferrer">github.com/ko-itbuddy/anchorwiki</a>
+    Gungye Wiki · Elastic License 2.0 · <a href="{REPO_URL}" target="_blank" rel="noopener noreferrer">github.com/ko-itbuddy/gungye-wiki</a>
   </footer>
   <div class="modal-backdrop" id="search-modal-backdrop" role="dialog" aria-modal="true" aria-label="Search">
     <div class="search-modal">

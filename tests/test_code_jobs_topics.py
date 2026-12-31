@@ -6,19 +6,19 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import Mock, patch
 
-from kagkit.adapters.pack_toml import TomlPackLoader
-from kagkit.adapters.store.sqlite_store import SqliteStore
-from kagkit.application.code_rows import CodeRows, _Writer
-from kagkit.application.extract_uc import ExtractOutcome, _job_inputs, _job_rows, _join_modules, plain_summary
-from kagkit.application.index_uc import INDEX, JOBS, index_inputs
-from kagkit.domain.code_facts import SymbolFact
-from kagkit.domain.code_jobs import python_inheritance, recompute
-from kagkit.domain.korean_stem import search_text
-from kagkit.domain.model import Locator, Rows, Source
-from kagkit.domain.row_hash import compute_row_sha256
-from kagkit.domain.node_id import new_id
-from kagkit.domain.pack_schema import NO_PACK, EvidenceKindSpec, FieldSpec, NodeTypeSpec, RelSpec
-from kagkit.domain.writer_rules import attrs_of
+from gungye_wiki.adapters.pack_toml import TomlPackLoader
+from gungye_wiki.adapters.store.sqlite_store import SqliteStore
+from gungye_wiki.application.code_rows import CodeRows, _Writer
+from gungye_wiki.application.extract_uc import ExtractOutcome, _job_inputs, _job_rows, _join_modules, plain_summary
+from gungye_wiki.application.index_uc import INDEX, JOBS, index_inputs
+from gungye_wiki.domain.code_facts import SymbolFact
+from gungye_wiki.domain.code_jobs import python_inheritance, recompute
+from gungye_wiki.domain.korean_stem import search_text
+from gungye_wiki.domain.model import Locator, Rows, Source
+from gungye_wiki.domain.row_hash import compute_row_sha256
+from gungye_wiki.domain.node_id import new_id
+from gungye_wiki.domain.pack_schema import NO_PACK, EvidenceKindSpec, FieldSpec, NodeTypeSpec, RelSpec
+from gungye_wiki.domain.writer_rules import attrs_of
 from scripts._wiring import open_packs
 from tests.living_codec import WikiCodec
 from tests.old_form import commit, git
@@ -181,7 +181,7 @@ class CodeJobsTopicsTest(unittest.TestCase):
                 _join_modules(writer, source, tip, vcs, symbols, changed)
             join_reads.extend(call.args[-1] for call in show.call_args_list)
 
-        with patch("kagkit.application.extract_uc._join_modules", side_effect=join):
+        with patch("gungye_wiki.application.extract_uc._join_modules", side_effect=join):
             updated = kb.extract(jobs=True)
         self.assertTrue(updated.ok, updated.errors)
         self.assertNotIn("unrelated.py", join_reads)

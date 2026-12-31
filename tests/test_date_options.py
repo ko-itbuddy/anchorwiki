@@ -21,14 +21,14 @@ for entry in (str(ROOT), str(ROOT / "tests")):
         sys.path.insert(0, entry)
 
 import tests  # noqa: E402, F401 - settings of its own
-from kagkit.adapters.clock import FixedClock  # noqa: E402
+from gungye_wiki.adapters.clock import FixedClock  # noqa: E402
 from tests.living_codec import WikiCodec  # noqa: E402
-from kagkit.adapters.evidence.code_adapter import CodeEvidenceAdapter  # noqa: E402
-from kagkit.adapters.vcs import git_env  # noqa: E402
-from kagkit.adapters.vcs.dump_history import GitDumpHistory  # noqa: E402
-from kagkit.adapters.vcs.git_vcs import GitVersionControl  # noqa: E402
-from kagkit.adapters.vcs.source_files import sha256_text  # noqa: E402
-from kagkit.domain.model import Anchor, Locator, Rows, Source, UntrustedRepositoryError  # noqa: E402
+from gungye_wiki.adapters.evidence.code_adapter import CodeEvidenceAdapter  # noqa: E402
+from gungye_wiki.adapters.vcs import git_env  # noqa: E402
+from gungye_wiki.adapters.vcs.dump_history import GitDumpHistory  # noqa: E402
+from gungye_wiki.adapters.vcs.git_vcs import GitVersionControl  # noqa: E402
+from gungye_wiki.adapters.vcs.source_files import sha256_text  # noqa: E402
+from gungye_wiki.domain.model import Anchor, Locator, Rows, Source, UntrustedRepositoryError  # noqa: E402
 from test_record_dates import node, proof  # noqa: E402
 from test_source_dates import git  # noqa: E402
 

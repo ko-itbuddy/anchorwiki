@@ -5,13 +5,13 @@ import unittest
 from pathlib import Path
 
 import tests
-from kagkit.domain.code_map import CodePlace
-from kagkit.domain.model import Rows
-from kagkit.domain.names import is_called, keys_of_name, keys_of_row
-from kagkit.domain.node_id import new_id, search_text
-from kagkit.domain.proof import Lines, called_as, calls_constructor, missing_receiver
-from kagkit.domain.renamed import _shorter
-from kagkit.domain.writer_rules import gap_of_call
+from gungye_wiki.domain.code_map import CodePlace
+from gungye_wiki.domain.model import Rows
+from gungye_wiki.domain.names import is_called, keys_of_name, keys_of_row
+from gungye_wiki.domain.node_id import new_id, search_text
+from gungye_wiki.domain.proof import Lines, called_as, calls_constructor, missing_receiver
+from gungye_wiki.domain.renamed import _shorter
+from gungye_wiki.domain.writer_rules import gap_of_call
 
 PATH = "app/(shop)/P.java"
 ID = new_id("function", "s", PATH, "P.of(java.sql.Date)")
@@ -65,7 +65,7 @@ class TypedNames(unittest.TestCase):
 class OnePlaceCutsNames(unittest.TestCase):
     def test_no_other_module_cuts_a_qualname_at_a_dot(self) -> None:
         found = []
-        for file in sorted((Path(__file__).resolve().parent.parent / "kagkit").rglob("*.py")):
+        for file in sorted((Path(__file__).resolve().parent.parent / "gungye_wiki").rglob("*.py")):
             if file.name == "qualified_name.py":
                 continue
             for node in ast.walk(ast.parse(file.read_text(encoding="utf-8"))):

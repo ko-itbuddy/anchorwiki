@@ -14,10 +14,10 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 import tests  # noqa: E402, F401 - settings of its own
-from kagkit.adapters.system.file_lock import try_lock  # noqa: E402
-from kagkit.adapters.lesson_change import change_lesson_file, lock_of  # noqa: E402
-from kagkit.domain import lesson_files  # noqa: E402
-from kagkit.domain.lesson_files import (  # noqa: E402
+from gungye_wiki.adapters.system.file_lock import try_lock  # noqa: E402
+from gungye_wiki.adapters.lesson_change import change_lesson_file, lock_of  # noqa: E402
+from gungye_wiki.domain import lesson_files  # noqa: E402
+from gungye_wiki.domain.lesson_files import (  # noqa: E402
     MOST_SAID, WrongLesson, lesson_id, new_lesson, read_lessons, with_backing, with_lesson, with_one_more_use, with_overruled,
 )
 from tests.effort import grows_with_the_size_only  # noqa: E402
@@ -235,7 +235,7 @@ class TestTheFileOnTheDisk(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         self.home = Path(folder.name)
         self.place = self.home / "lessons.md"
-        self.enterContext(mock.patch.dict(os.environ, {"KAG_CACHE_DIR": str(self.home / "cache")}))
+        self.enterContext(mock.patch.dict(os.environ, {"GUNGYE_WIKI_CACHE_DIR": str(self.home / "cache")}))
 
     def _add(self, name: str) -> bytes:
         return change_lesson_file(self.place, lambda data: with_lesson(data, new_lesson(name, "why", "2026-12-26")))
@@ -293,8 +293,8 @@ class TestTheFileOnTheDisk(unittest.TestCase):
         work = (
             "import sys; sys.path.insert(0, sys.argv[1])\n"
             "from pathlib import Path\n"
-            "from kagkit.adapters.lesson_change import change_lesson_file\n"
-            "from kagkit.domain.lesson_files import new_lesson, with_lesson\n"
+            "from gungye_wiki.adapters.lesson_change import change_lesson_file\n"
+            "from gungye_wiki.domain.lesson_files import new_lesson, with_lesson\n"
             "for n in range(8):\n"
             "    new = new_lesson(f'{sys.argv[3]}{n}', 'why', '2026-12-26')\n"
             "    change_lesson_file(Path(sys.argv[2]), lambda data: with_lesson(data, new))\n")
@@ -307,9 +307,9 @@ class TestWhatAHookLoads(unittest.TestCase):
     def test_the_standard_library_and_our_own_domain_only(self) -> None:
         code = (
             "import sys; sys.path.insert(0, sys.argv[1]); before = set(sys.modules)\n"
-            "import kagkit.domain.lesson_files\n"
+            "import gungye_wiki.domain.lesson_files\n"
             "new = set(sys.modules) - before\n"
-            "print(sorted(n for n in new if n.split('.')[0] not in sys.stdlib_module_names and n not in ('kagkit', 'kagkit.domain') and not n.startswith('kagkit.domain.')))")
+            "print(sorted(n for n in new if n.split('.')[0] not in sys.stdlib_module_names and n not in ('gungye_wiki', 'gungye_wiki.domain') and not n.startswith('gungye_wiki.domain.')))")
         said = subprocess.run([sys.executable, "-I", "-S", "-c", code, str(ROOT)], capture_output=True, text=True)
         self.assertEqual((said.returncode, said.stdout.strip()), (0, "[]"), said.stderr)
 

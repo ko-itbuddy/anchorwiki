@@ -17,7 +17,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402, F401 - settings of its own
-LEFT_OUT = ("examples/", "tests/", ".github/", "docs/maintainers/", "docs/releasing.md")
+LEFT_OUT = ("examples/", "tests/", ".github/", "docs/maintainers/", "docs/releasing.md", "npm/")
 
 
 def run(command: list[str], cwd: Path, env: dict[str, str] | None = None, ok: bool = True) -> subprocess.CompletedProcess[str]:
@@ -47,15 +47,22 @@ class TestInstallArchive(unittest.TestCase):
 
         home = top / "home"
         home.mkdir()
-        kept = {name: value for name, value in os.environ.items() if not name.startswith(("KAG_", "GIT_")) and name != "CLAUDE_PROJECT_DIR"}
-        cls.env = {**kept, "HOME": str(home), "USERPROFILE": str(home), "KAG_CONFIG_DIR": str(top / "settings"), "KAG_CACHE_DIR": str(top / "cache"), "PYTHONUTF8": "1"}
+        kept = {name: value for name, value in os.environ.items() if not name.startswith(("GUNGYE_WIKI_", "GIT_")) and name != "CLAUDE_PROJECT_DIR"}
+        cls.env = {**kept, "HOME": str(home), "USERPROFILE": str(home), "GUNGYE_WIKI_CONFIG_DIR": str(top / "settings"), "GUNGYE_WIKI_CACHE_DIR": str(top / "cache"), "PYTHONUTF8": "1"}
 
     def script(self, name: str, *args: str, ok: bool = True) -> subprocess.CompletedProcess[str]:
         return run([sys.executable, str(self.program / "scripts" / name), *args], self.program, self.env, ok)
 
+    def test_release_archive_size(self) -> None:
+        packed = subprocess.run(
+            ["git", "archive", "--worktree-attributes", "--format=tar.gz", "HEAD"],
+            cwd=ROOT, capture_output=True, check=True,
+        ).stdout
+        self.assertLess(len(packed), 2_800_000)
+
     def test_no_examples_no_tests_and_nothing_only_maintainers_need(self) -> None:
         self.assertEqual([path for path in self.files if path.startswith(LEFT_OUT)], [])
-        for path in ("scripts/install.py", "kagkit/__init__.py", "packs/code-repo/pack.toml", "agent-src/instructions.md", "README.md"):
+        for path in ("scripts/install.py", "gungye_wiki/__init__.py", "packs/code-repo/pack.toml", "agent-src/instructions.md", "README.md"):
             self.assertIn(path, self.files)
 
     def test_every_command_starts(self) -> None:

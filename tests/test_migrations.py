@@ -15,14 +15,14 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402, F401 - settings of its own
-from kagkit.adapters.clock import FixedClock  # noqa: E402
+from gungye_wiki.adapters.clock import FixedClock  # noqa: E402
 from tests.living_codec import WikiCodec  # noqa: E402
-from kagkit.adapters.fs import LocalFS  # noqa: E402
-from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
-from kagkit.adapters.store.sqlite_store import faults_of  # noqa: E402
-from kagkit.application.gateway import init_kb  # noqa: E402
-from kagkit.application.migrate_uc import apply_pending_migrations  # noqa: E402
-from kagkit.domain.model import normalize_row  # noqa: E402
+from gungye_wiki.adapters.fs import LocalFS  # noqa: E402
+from gungye_wiki.adapters.pack_toml import TomlPackLoader  # noqa: E402
+from gungye_wiki.adapters.store.sqlite_store import faults_of  # noqa: E402
+from gungye_wiki.application.gateway import init_kb  # noqa: E402
+from gungye_wiki.application.migrate_uc import apply_pending_migrations  # noqa: E402
+from gungye_wiki.domain.model import normalize_row  # noqa: E402
 
 
 class TestMigrations(unittest.TestCase):

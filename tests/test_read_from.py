@@ -17,12 +17,12 @@ for entry in (str(ROOT), str(ROOT / "tests")):
         sys.path.insert(0, entry)
 
 import tests  # noqa: E402, F401 - settings of its own
-from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
+from gungye_wiki.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
 from tests.living_codec import WikiCodec  # noqa: E402
-from kagkit.domain.answer_schema import validate_ai_response_markdown  # noqa: E402
-from kagkit.domain.model import canonical_json  # noqa: E402
-from kagkit.domain.read_from import branch_in, read_from, repository_names, with_branch  # noqa: E402
-from kagkit.domain.row_hash import compute_row_sha256  # noqa: E402
+from gungye_wiki.domain.answer_schema import validate_ai_response_markdown  # noqa: E402
+from gungye_wiki.domain.model import canonical_json  # noqa: E402
+from gungye_wiki.domain.read_from import branch_in, read_from, repository_names, with_branch  # noqa: E402
+from gungye_wiki.domain.row_hash import compute_row_sha256  # noqa: E402
 from scripts import add_source, answer, init, query, update  # noqa: E402
 from hosted import HOST, use_host  # noqa: E402
 from test_peers import run  # noqa: E402
@@ -84,7 +84,7 @@ class ReadFromTest(unittest.TestCase):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.top = Path(folder.name).resolve()
-        environ = mock.patch.dict(os.environ, KAG_CONFIG_DIR=str(self.top / "c"), KAG_CACHE_DIR=str(self.top / "k"))
+        environ = mock.patch.dict(os.environ, GUNGYE_WIKI_CONFIG_DIR=str(self.top / "c"), GUNGYE_WIKI_CACHE_DIR=str(self.top / "k"))
         environ.start()
         self.addCleanup(environ.stop)
         use_host(self, self.top)

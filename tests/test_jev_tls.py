@@ -10,7 +10,7 @@ from unittest.mock import MagicMock, patch
 from urllib.error import URLError
 
 import tests  # noqa: F401
-from kagkit.adapters.chooser import jev
+from gungye_wiki.adapters.chooser import jev
 from scripts import doctor, words
 
 

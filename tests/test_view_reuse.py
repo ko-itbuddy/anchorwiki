@@ -19,14 +19,14 @@ for entry in (str(ROOT), str(ROOT / "tests")):
 import tests  # noqa: E402, F401 - settings of its own
 from tests import in_program  # noqa: E402
 from tests.links_here import LINKS, NO_LINKS  # noqa: E402
-from kagkit.adapters import program  # noqa: E402
-from kagkit.adapters.cache.view_cache import FolderViewCache  # noqa: E402
-from kagkit.adapters.evidence.code_adapter import CodeEvidenceAdapter  # noqa: E402
-from kagkit.adapters.vcs import source_files  # noqa: E402
-from kagkit.adapters.vcs.git_facts import command_scope  # noqa: E402
-from kagkit.adapters.vcs.git_vcs import GitVersionControl  # noqa: E402
-from kagkit.application import view_uc  # noqa: E402
-from kagkit.domain.model import DriftStatus, Locator, Source  # noqa: E402
+from gungye_wiki.adapters import program  # noqa: E402
+from gungye_wiki.adapters.cache.view_cache import FolderViewCache  # noqa: E402
+from gungye_wiki.adapters.evidence.code_adapter import CodeEvidenceAdapter  # noqa: E402
+from gungye_wiki.adapters.vcs import source_files  # noqa: E402
+from gungye_wiki.adapters.vcs.git_facts import command_scope  # noqa: E402
+from gungye_wiki.adapters.vcs.git_vcs import GitVersionControl  # noqa: E402
+from gungye_wiki.application import view_uc  # noqa: E402
+from gungye_wiki.domain.model import DriftStatus, Locator, Source  # noqa: E402
 from scripts._wiring import load_kb_context, make_evidence_adapters, make_vcs_by_kind, make_view  # noqa: E402
 from tests.hosted import HOST, use_host  # noqa: E402
 from tests.test_fresh_read import CODE_V1, CODE_V2, DOC_V1, DOC_V2, GitKBCase, commit_push, git  # noqa: E402
@@ -48,7 +48,7 @@ class _KeptCase(GitKBCase):
     def setUp(self) -> None:
         super().setUp()
         self.machine = self.tmp / "machine"
-        env = mock.patch.dict(os.environ, KAG_CACHE_DIR=str(self.machine))
+        env = mock.patch.dict(os.environ, GUNGYE_WIKI_CACHE_DIR=str(self.machine))
         env.start()
         self.addCleanup(env.stop)
         self.set_cache("sqlite-cache")
@@ -170,7 +170,7 @@ class SupersededTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             library = Path(tmp) / "town-library"
             shutil.copytree(ROOT / "examples" / "town-library", library, ignore=tests.AS_IN_GIT)
-            env = {"KAG_CACHE_DIR": str(Path(tmp) / "machine")}
+            env = {"GUNGYE_WIKI_CACHE_DIR": str(Path(tmp) / "machine")}
             toml = library / "kb" / "kb.toml"
             text = toml.read_text(encoding="utf-8")
 
@@ -259,7 +259,7 @@ class StateTest(unittest.TestCase):
         self.assertEqual(len(states - {None}), 3)
 
     def test_the_program_includes_the_command_line_scripts(self) -> None:
-        module = self.tmp / "kagkit" / "adapters" / "program.py"
+        module = self.tmp / "gungye_wiki" / "adapters" / "program.py"
         script = self.tmp / "scripts" / "_wiring.py"
         for path in (module, script):
             path.parent.mkdir(parents=True)

@@ -13,9 +13,9 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 import tests  # noqa: E402, F401 - settings of its own
-from kagkit.domain import lesson_fit  # noqa: E402
-from kagkit.domain.lesson_files import Lesson, lesson_id, read_lessons  # noqa: E402
-from kagkit.domain.lesson_fit import REQUEST, TOOL, By, fitting, same_file  # noqa: E402
+from gungye_wiki.domain import lesson_fit  # noqa: E402
+from gungye_wiki.domain.lesson_files import Lesson, lesson_id, read_lessons  # noqa: E402
+from gungye_wiki.domain.lesson_fit import REQUEST, TOOL, By, fitting, same_file  # noqa: E402
 from tests.effort import grows_with_the_size_only, steps  # noqa: E402
 
 LESSONS = """\
@@ -246,9 +246,9 @@ class TestWhatAHookLoads(unittest.TestCase):
     def test_the_standard_library_and_our_own_domain_only(self) -> None:
         code = (
             "import sys; sys.path.insert(0, sys.argv[1]); before = set(sys.modules)\n"
-            "import kagkit.domain.lesson_files, kagkit.domain.lesson_fit\n"
+            "import gungye_wiki.domain.lesson_files, gungye_wiki.domain.lesson_fit\n"
             "new = set(sys.modules) - before\n"
-            "print(sorted(n for n in new if n.split('.')[0] not in sys.stdlib_module_names and n not in ('kagkit', 'kagkit.domain') and not n.startswith('kagkit.domain.')))")
+            "print(sorted(n for n in new if n.split('.')[0] not in sys.stdlib_module_names and n not in ('gungye_wiki', 'gungye_wiki.domain') and not n.startswith('gungye_wiki.domain.')))")
         done = subprocess.run([sys.executable, "-I", "-S", "-c", code, str(ROOT)], capture_output=True, text=True)
         self.assertEqual((done.returncode, done.stdout.strip()), (0, "[]"), done.stderr)
 

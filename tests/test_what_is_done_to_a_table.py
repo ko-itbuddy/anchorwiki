@@ -7,7 +7,7 @@ import unittest
 from textwrap import dedent
 
 import tests  # noqa: F401 - settings of its own
-from kagkit.domain.qualified_name import without_types  # noqa: E402
+from gungye_wiki.domain.qualified_name import without_types  # noqa: E402
 
 needs_parsers = unittest.skipUnless(importlib.util.find_spec("sqlglot") is not None, "needs the ddl extra (uv run --extra ddl)")
 
@@ -24,7 +24,7 @@ class Base(unittest.TestCase):
 @needs_parsers
 class TestStatements(unittest.TestCase):
     def test_each_statement_has_its_kind_and_its_word(self) -> None:
-        from kagkit.adapters.table_access.sql import read_sql
+        from gungye_wiki.adapters.table_access.sql import read_sql
 
         for sql, wanted in {
             "INSERT INTO a (x) VALUES (1)": "creates a = INSERT",
@@ -59,7 +59,7 @@ class TestStatements(unittest.TestCase):
                 self.assertEqual(", ".join(sorted(f"{rel} {t.name}{f' = {word}' if word else ''}" for rel, t, word in found.uses)), wanted)
 
     def test_an_insert_with_an_open_end_may_do_more(self) -> None:
-        from kagkit.adapters.table_access.sql import read_sql
+        from gungye_wiki.adapters.table_access.sql import read_sql
 
         found = read_sql("INSERT INTO a (x) VALUES (1) anc_hole_1")
         self.assertEqual({(rel, t.name) for rel, t, _ in found.uses}, {("creates", "a"), ("writes", "a")})
@@ -78,7 +78,7 @@ import org.springframework.data.jpa.repository.*;
 @needs_parsers
 class TestJava(Base):
     def run_(self, body: str, mark: str = "", parent: str = "", **more: str) -> set[str]:
-        from kagkit.adapters.table_access.java import JavaTableReader
+        from gungye_wiki.adapters.table_access.java import JavaTableReader
 
         files = {
             "Order.java": JPA + f'{mark}\n@Entity @Table(name = "orders") public class Order {parent} {{ @Id Long id; }}\n',
@@ -136,7 +136,7 @@ class TestJava(Base):
                 self.assertEqual(self.run_("orders.delete(given);", parent=parent, **more), {wanted})
 
     def test_mybatis(self) -> None:
-        from kagkit.adapters.table_access.java import JavaTableReader
+        from gungye_wiki.adapters.table_access.java import JavaTableReader
 
         code = """package shop;
 import org.apache.ibatis.annotations.*;
@@ -168,7 +168,7 @@ use Illuminate\\Support\\Facades\\DB;
 @needs_parsers
 class TestPhp(Base):
     def run_(self, body: str, order: str = "class Order extends Model {}") -> set[str]:
-        from kagkit.adapters.table_access.php import PhpTableReader
+        from gungye_wiki.adapters.table_access.php import PhpTableReader
 
         tags = "class Tag extends Model { public function orders() { return $this->belongsToMany(Order::class); } }"
         return self.told(PhpTableReader().read({
@@ -218,7 +218,7 @@ class TestPhp(Base):
 @needs_parsers
 class TestPython(Base):
     def run_(self, code: str, models: str) -> set[str]:
-        from kagkit.adapters.table_access.python import PythonTableReader
+        from gungye_wiki.adapters.table_access.python import PythonTableReader
 
         return self.told(PythonTableReader().read({
             "shop/apps.py": "", "shop/models.py": dedent(models), "shop/views.py": f"from shop.models import *\nfrom shop.models import Order\ndef run(given: Order, db):\n    {code}\n",
@@ -262,7 +262,7 @@ class TestPython(Base):
                 self.assertEqual(self.run_("Order.objects.filter(a=1).delete()", models), {query})
 
     def test_words_of_sqlalchemy(self) -> None:
-        from kagkit.adapters.table_access.python import PythonTableReader
+        from gungye_wiki.adapters.table_access.python import PythonTableReader
 
         models = "from sqlalchemy.orm import DeclarativeBase\nclass Base(DeclarativeBase): pass\nclass Order(Base):\n    __tablename__ = 'orders'\n"
         head = "from sqlalchemy import select, insert, update, delete\nfrom sqlalchemy.dialects.postgresql import insert as pg_insert\n" \
@@ -289,7 +289,7 @@ class TestPython(Base):
 @needs_parsers
 class TestTypeScript(Base):
     def test_words_of_typeorm(self) -> None:
-        from kagkit.adapters.table_access.typescript import TypeScriptTableReader
+        from gungye_wiki.adapters.table_access.typescript import TypeScriptTableReader
 
         order = "import { Entity, DeleteDateColumn } from 'typeorm';\n@Entity('orders')\nexport class Order { @DeleteDateColumn() goneAt: Date; }\n"
         head = "import { Repository } from 'typeorm';\nimport { Order } from './order';\nclass S {\n  constructor(private orders: Repository<Order>) {}\n"
@@ -310,7 +310,7 @@ class TestTypeScript(Base):
                 self.assertEqual(self.told(use, "S.run"), wanted)
 
     def test_words_of_prisma(self) -> None:
-        from kagkit.adapters.table_access.typescript import TypeScriptTableReader
+        from gungye_wiki.adapters.table_access.typescript import TypeScriptTableReader
 
         schema = """datasource db { provider = "postgresql"
   url = env("DATABASE_URL")
@@ -365,13 +365,13 @@ class TestOpenPlaces(unittest.TestCase):
         import tomllib
         from pathlib import Path
 
-        from kagkit.domain.table_access import WRITE, WRITES
+        from gungye_wiki.domain.table_access import WRITE, WRITES
 
         said = tomllib.loads((Path(__file__).resolve().parents[1] / "packs" / "relations.toml").read_text(encoding="utf-8"))
         self.assertEqual({name for name, one in said.items() if isinstance(one, dict) and one.get("under") == WRITE} | {WRITE}, set(WRITES))
 
     def test_what_is_no_common_change(self) -> None:
-        from kagkit.domain.table_access import MARKS, RESTORES, UNKNOWN_VALUE, apart
+        from gungye_wiki.domain.table_access import MARKS, RESTORES, UNKNOWN_VALUE, apart
 
         for said, wanted in {
             "soft delete": MARKS, "UPDATE deleted_at": MARKS, "update deletedAt": MARKS, "updateMany isDeleted": MARKS, "UPDATE del_yn": MARKS,
@@ -383,8 +383,8 @@ class TestOpenPlaces(unittest.TestCase):
                 self.assertEqual(apart(said), wanted)
 
     def test_an_open_place_says_only_whether_it_reads_or_changes(self) -> None:
-        from kagkit.domain.db_schema import TableName
-        from kagkit.domain.table_access import Access, Spot, TableUse, Target, Unsure, asks_for, join
+        from gungye_wiki.domain.db_schema import TableName
+        from gungye_wiki.domain.table_access import Access, Spot, TableUse, Target, Unsure, asks_for, join
 
         spot = Spot("a.py", "run", "function", (1, 5), 2, 2)
         use = TableUse(accesses=[Access(spot, rel, TableName("s", "gone"), said="upsert") for rel in ("creates", "updates")],

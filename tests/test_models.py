@@ -16,11 +16,11 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402,F401
-from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
-from kagkit.adapters.store.models import ITEM, MODELS  # noqa: E402
-from kagkit.adapters.store.rows import Writing, make_tables  # noqa: E402
-from kagkit.domain.layer_rules import check_module_imports  # noqa: E402
-from kagkit.domain.model import SIDE_SPECS  # noqa: E402
+from gungye_wiki.adapters.pack_toml import TomlPackLoader  # noqa: E402
+from gungye_wiki.adapters.store.models import ITEM, MODELS  # noqa: E402
+from gungye_wiki.adapters.store.rows import Writing, make_tables  # noqa: E402
+from gungye_wiki.domain.layer_rules import check_module_imports  # noqa: E402
+from gungye_wiki.domain.model import SIDE_SPECS  # noqa: E402
 from tests.made_tables import make, make_core, outline  # noqa: E402
 
 PACK = TomlPackLoader().load(str(ROOT / "packs" / "code-repo"))
@@ -148,7 +148,7 @@ class TestWhereThePeeweeIs(unittest.TestCase):
         return done.stdout.split()
 
     def test_a_question_loads_it_and_nothing_that_only_writes_need(self) -> None:
-        only_writes = ("kagkit.adapters.store.models", "kagkit.adapters.store.rows", "kagkit.adapters.store.sync")
+        only_writes = ("gungye_wiki.adapters.store.models", "gungye_wiki.adapters.store.rows", "gungye_wiki.adapters.store.sync")
         self.assertEqual(self.loaded("import scripts.answer", "scripts.answer", "peewee", "pydantic", "pydantic_core", *only_writes), ["scripts.answer", "peewee"])
 
     def test_no_hook_loads_it(self) -> None:
@@ -157,7 +157,7 @@ class TestWhereThePeeweeIs(unittest.TestCase):
         for hook in hooks:
             with self.subTest(hook.name):
                 load = f"sys.path.insert(0, {str(hook.parent)!r})\nimport {hook.stem}"
-                self.assertEqual(self.loaded(load, hook.stem, "peewee", "pydantic", "kagkit.adapters", "kagkit.application"), [hook.stem])
+                self.assertEqual(self.loaded(load, hook.stem, "peewee", "pydantic", "gungye_wiki.adapters", "gungye_wiki.application"), [hook.stem])
 
 
 if __name__ == "__main__":

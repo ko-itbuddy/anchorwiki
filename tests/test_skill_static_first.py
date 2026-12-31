@@ -16,10 +16,10 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402, F401 - settings of its own
-from kagkit.adapters.fs import LocalFS  # noqa: E402
-from kagkit.adapters.projection._frontmatter import parse_frontmatter  # noqa: E402
-from kagkit.adapters.projection.plugin_proj import SKILL_START  # noqa: E402
-from kagkit.domain.decision import _state_problem  # noqa: E402
+from gungye_wiki.adapters.fs import LocalFS  # noqa: E402
+from gungye_wiki.adapters.projection._frontmatter import parse_frontmatter  # noqa: E402
+from gungye_wiki.adapters.projection.plugin_proj import SKILL_START  # noqa: E402
+from gungye_wiki.domain.decision import _state_problem  # noqa: E402
 
 _spec = importlib.util.spec_from_file_location("guard", ROOT / "agent-src" / "hooks" / "guard.py")
 assert _spec and _spec.loader
@@ -50,7 +50,7 @@ def violation(name: str, text: str) -> str | None:
         return None
     first = min(found, key=lambda m: m.start())
     step = OTHER_STATIC_STEP.get(name, MAP_STEP)
-    in_plugin = "anc " + step.removeprefix("scripts/").replace(".py", "", 1)
+    in_plugin = "gye " + step.removeprefix("scripts/").replace(".py", "", 1)
     command = re.search(rf"\buv run (?:--extra \w+ )?{re.escape(step)}|\b{re.escape(in_plugin)}(?!\w)", body)
     if command and command.start() < first.start():
         return None
@@ -142,7 +142,7 @@ class TestSkillStaticFirst(unittest.TestCase):
             "agent only": "1. Spawn an agent for each repository.",
             "role before map": "1. Invoke `kb-reader`.\n2. Run `uv run scripts/map.py --source a=b`.",
             "code before map": "1. Read the source files of the client.\n2. `uv run scripts/map.py --source a=b`",
-            "agent before map in the plugin": "1. Invoke `kb-reader`.\n2. Run `anc map --source a=b`.",
+            "agent before map in the plugin": "1. Invoke `kb-reader`.\n2. Run `gye map --source a=b`.",
             "other script first": "1. `uv run scripts/fetch.py`\n2. Inspect the code.",
             "named, not run": "1. Unlike scripts/map.py, start an agent.",
             "korean agent": "1. 에이전트를 띄운다.",
@@ -156,7 +156,7 @@ class TestSkillStaticFirst(unittest.TestCase):
         good = {
             "map then agent": "1. `uv run scripts/map.py --source a=b`\n2. Give one agent the gap rows.",
             "map then code": "1. `uv run --extra map scripts/map.py`\n2. Read the code at each gap row.",
-            "map then agent in the plugin": "1. `anc map --source a=b`\n2. Give one agent the gap rows.",
+            "map then agent in the plugin": "1. `gye map --source a=b`\n2. Give one agent the gap rows.",
             "neither": "1. `uv run scripts/answer.py`\n2. Explain the output.",
         }
         for label, body in good.items():
@@ -193,7 +193,7 @@ class TestSkillStaticFirst(unittest.TestCase):
     def test_the_marks_an_agent_looks_for_are_the_ones_printed(self) -> None:
         # The skill lists them in one place; whoever renames a mark is sent there and to the guide pages.
         rules, marks = (ROOT / "agent-src/skills/ask/skill.src.md").read_text(encoding="utf-8").split("\n## Marks\n")
-        printed = "".join(path.read_text(encoding="utf-8") for path in [*(ROOT / "kagkit").rglob("*.py"), ROOT / "scripts/query.py"])
+        printed = "".join(path.read_text(encoding="utf-8") for path in [*(ROOT / "gungye_wiki").rglob("*.py"), ROOT / "scripts/query.py"])
         listed = [m for line in marks.splitlines() if line.startswith("- ") for m in re.findall(r"`([^`]+)`", line)]
         self.assertGreaterEqual(len(listed), 16)
         for mark in listed:

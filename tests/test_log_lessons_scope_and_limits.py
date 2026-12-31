@@ -11,10 +11,10 @@ from unittest import mock
 
 import tests  # noqa: F401
 
-from kagkit.adapters.lessons_shown import reset_shown
-from kagkit.adapters.own_log import OwnLog, OwnRepo
-from kagkit.domain.lesson_files import Lesson
-from kagkit.domain.lesson_page import MOST_LETTERS, MOST_SHOWN, overflow_index
+from gungye_wiki.adapters.lessons_shown import reset_shown
+from gungye_wiki.adapters.own_log import OwnLog, OwnRepo
+from gungye_wiki.domain.lesson_files import Lesson
+from gungye_wiki.domain.lesson_page import MOST_LETTERS, MOST_SHOWN, overflow_index
 from scripts import _log_lessons
 from scripts._wiring import KBContext
 
@@ -70,7 +70,7 @@ class ShownReset(unittest.TestCase):
             kept = Path(folder) / "other.tsv"
             shown.write_text("session data\n", encoding="utf-8")
             kept.write_text("keep\n", encoding="utf-8")
-            with mock.patch("kagkit.adapters.lessons_shown.shown_file", return_value=shown):
+            with mock.patch("gungye_wiki.adapters.lessons_shown.shown_file", return_value=shown):
                 reset_shown()
             self.assertFalse(shown.exists())
             self.assertEqual(kept.read_text(encoding="utf-8"), "keep\n")

@@ -16,12 +16,12 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 import tests  # noqa: E402, F401 - settings of its own
-from kagkit.adapters.lsp import catalog, runtimes  # noqa: E402
-from kagkit.adapters.lsp.catalog import Ready, load_catalog  # noqa: E402
-from kagkit.adapters.lsp.installer import Installer  # noqa: E402
-from kagkit.adapters.lsp.pool import LocalServers  # noqa: E402
-from kagkit.ports.lsp import ServerFailed  # noqa: E402
-from kagkit.adapters.lsp.runtimes import lowest, unmet  # noqa: E402
+from gungye_wiki.adapters.lsp import catalog, runtimes  # noqa: E402
+from gungye_wiki.adapters.lsp.catalog import Ready, load_catalog  # noqa: E402
+from gungye_wiki.adapters.lsp.installer import Installer  # noqa: E402
+from gungye_wiki.adapters.lsp.pool import LocalServers  # noqa: E402
+from gungye_wiki.ports.lsp import ServerFailed  # noqa: E402
+from gungye_wiki.adapters.lsp.runtimes import lowest, unmet  # noqa: E402
 from scripts import doctor, lsp  # noqa: E402
 
 JAVA_17 = 'openjdk version "17.0.2" 2022-01-18'
@@ -32,7 +32,7 @@ class OldRuntimesTest(unittest.TestCase):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.home = Path(folder.name).resolve()
-        env = mock.patch.dict(os.environ, {"PATH": str(self.home), "ANCHORWIKI_HOME": str(self.home / "share")})
+        env = mock.patch.dict(os.environ, {"PATH": str(self.home), "GUNGYE_WIKI_HOME": str(self.home / "share")})
         env.start()
         self.addCleanup(env.stop)
 
@@ -106,11 +106,11 @@ class OldRuntimesTest(unittest.TestCase):
         self.program("java", JAVA_17)
         servers = LocalServers()
         self.addCleanup(servers.close)
-        with mock.patch("kagkit.adapters.lsp.pool.find", side_effect=ServerFailed("stopped by itself")):
+        with mock.patch("gungye_wiki.adapters.lsp.pool.find", side_effect=ServerFailed("stopped by itself")):
             servers.open("s", "java", {"A.java": "class A {}\n"})
         self.assertEqual(servers.uses()[0].reason, "stopped by itself")  # it never came as far as being started
         found = Ready(load_catalog()["java"], ("java",), "1", str(self.home))
-        with mock.patch("kagkit.adapters.lsp.pool.find", return_value=found), \
+        with mock.patch("gungye_wiki.adapters.lsp.pool.find", return_value=found), \
                 mock.patch.object(LocalServers, "_start", side_effect=ServerFailed("stopped by itself")):
             servers.open("t", "java", {"A.java": "class A {}\n"})
         self.assertIn("needs Java 21 or newer", servers.uses()[-1].reason)

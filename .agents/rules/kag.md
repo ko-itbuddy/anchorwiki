@@ -1,9 +1,9 @@
 ---
 trigger: always_on
-description: kag-harness-universal core operating rules
+description: gungye-wiki core operating rules
 ---
 
-# kag-harness-universal
+# gungye-wiki
 
 Zero-API-key, zero-vector KAG knowledge base.
 
@@ -16,4 +16,4 @@ Zero-API-key, zero-vector KAG knowledge base.
 6. Independent review: never promote your own rows; delegate to `kb-reviewer` with only row + evidence.
 7. Edit only `agent-src/`, then run `uv run scripts/project.py` (check with `--check`).
 8. Stay in this folder. After `cd` elsewhere the guard blocks all tool calls. For a KB elsewhere use `--kb <dir>` and full paths.
-9. To change AnchorWiki, trials too: take a task, branch from and PR into its `release/X.Y.Z`; skill `contribute`.
+9. To change Gungye Wiki, trials too: take a task, branch from and PR into its `release/X.Y.Z`; skill `contribute`.

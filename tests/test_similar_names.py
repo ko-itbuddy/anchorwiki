@@ -6,10 +6,10 @@ import unittest
 from types import SimpleNamespace
 
 import tests  # noqa: F401  (settings of the test run)
-from kagkit.application.query_text import lines_of_what_is_missing
-from kagkit.domain.answer_lines import beside_the_rows
-from kagkit.domain.found_rows import QueryOutcome
-from kagkit.domain.names import written_alike
+from gungye_wiki.application.query_text import lines_of_what_is_missing
+from gungye_wiki.domain.answer_lines import beside_the_rows
+from gungye_wiki.domain.found_rows import QueryOutcome
+from gungye_wiki.domain.names import written_alike
 
 
 class SimilarNames(unittest.TestCase):

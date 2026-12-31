@@ -15,16 +15,16 @@ from pathlib import Path
 from unittest.mock import patch
 
 import tests  # noqa: F401
-from kagkit.adapters.cache.roblox_asset_cache import RobloxAssetCache
-from kagkit.adapters.call_graph.reader import LuauCallReader
-from kagkit.adapters.call_graph.roblox_assets import asset_key, project_blob, read_xml
-from kagkit.adapters.evidence.code_adapter import CodeEvidenceAdapter
-from kagkit.adapters.route_map.commit_tree import CommitSourceTree
-from kagkit.adapters.route_map.source_tree import LocalSourceTree
-from kagkit.adapters.vcs.git_vcs import GitVersionControl
-from kagkit.domain.model import DriftStatus, Locator, Source
-from kagkit.domain.roblox_project import BINARY_MAGIC, BROKEN_PATH, HEADER_BYTES, wally_wrapper
-from kagkit.domain.source_date import CHANGED_SINCE, unknown
+from gungye_wiki.adapters.cache.roblox_asset_cache import RobloxAssetCache
+from gungye_wiki.adapters.call_graph.reader import LuauCallReader
+from gungye_wiki.adapters.call_graph.roblox_assets import asset_key, project_blob, read_xml
+from gungye_wiki.adapters.evidence.code_adapter import CodeEvidenceAdapter
+from gungye_wiki.adapters.route_map.commit_tree import CommitSourceTree
+from gungye_wiki.adapters.route_map.source_tree import LocalSourceTree
+from gungye_wiki.adapters.vcs.git_vcs import GitVersionControl
+from gungye_wiki.domain.model import DriftStatus, Locator, Source
+from gungye_wiki.domain.roblox_project import BINARY_MAGIC, BROKEN_PATH, HEADER_BYTES, wally_wrapper
+from gungye_wiki.domain.source_date import CHANGED_SINCE, unknown
 from tests.test_fresh_read import git
 from tests.test_id_migration import _KB
 
@@ -122,7 +122,7 @@ class RobloxProjectTest(unittest.TestCase):
             with self.subTest(payload=payload):
                 facts, = LuauCallReader().read("game", {"model.rbxmx": payload.decode()})
                 self.assertTrue(facts.error)
-        with patch("kagkit.adapters.call_graph.roblox_assets.XML_BYTES", 10):
+        with patch("gungye_wiki.adapters.call_graph.roblox_assets.XML_BYTES", 10):
             with self.assertRaisesRegex(ValueError, "byte limit"):
                 read_xml([b"<roblox>", b"</roblox>"])
 
@@ -354,7 +354,7 @@ class RobloxCommittedEvidenceTest(unittest.TestCase):
     def _map_blobs(self, kb: _KB, cache: Path) -> list[str]:
         command = """
 import sys
-from kagkit.adapters.vcs.git_vcs import GitVersionControl
+from gungye_wiki.adapters.vcs.git_vcs import GitVersionControl
 from scripts import map as map_cli
 
 stream = GitVersionControl.stream_blob
@@ -369,7 +369,7 @@ raise SystemExit(map_cli.main(["--kb", sys.argv[1], "--servers", "off", "--dry-r
         run = subprocess.run(
             [sys.executable, "-c", command, str(kb.dir)],
             cwd=Path(__file__).resolve().parents[1],
-            env={**os.environ, "KAG_CACHE_DIR": str(cache)},
+            env={**os.environ, "GUNGYE_WIKI_CACHE_DIR": str(cache)},
             capture_output=True, text=True,
         )
         self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
@@ -469,7 +469,7 @@ raise SystemExit(map_cli.main(["--kb", sys.argv[1], "--servers", "off", "--dry-r
         old_file, = cache.folder.iterdir()
         os.utime(old_file, (1, 1))
         cache.put(previous, value)
-        with patch("kagkit.adapters.cache.roblox_asset_cache._CACHE_BYTES", 2 * old_file.stat().st_size):
+        with patch("gungye_wiki.adapters.cache.roblox_asset_cache._CACHE_BYTES", 2 * old_file.stat().st_size):
             cache.put(latest, value)
         self.assertIsNone(cache.get(oldest))
         self.assertEqual(cache.get(previous), value)

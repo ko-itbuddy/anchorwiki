@@ -10,20 +10,20 @@ from pathlib import Path
 from unittest import mock
 
 import tests  # noqa: F401 - settings of its own
-from kagkit.adapters.ai_session import session_here
-from kagkit.adapters.clock import FixedClock
-from kagkit.adapters.codec import journal
-from kagkit.adapters.codec.sqldump import parse_line
-from kagkit.adapters.pack_toml import TomlPackLoader
-from kagkit.adapters.store.sqlite_store import faults_of
-from kagkit.application.gateway import record_row
-from kagkit.application.removal_uc import delete_rows, restore_rows
-from kagkit.application.review_uc import NOT_KNOWN, ONE_SESSION, add_review_verdict, told_of_sessions
-from kagkit.domain.model import Rows
-from kagkit.domain.row_time import line_problem, said_by, settle, stamp
-from kagkit.domain.who_wrote import agreed, sealed, who_of, with_who
+from gungye_wiki.adapters.ai_session import session_here
+from gungye_wiki.adapters.clock import FixedClock
+from gungye_wiki.adapters.codec import journal
+from gungye_wiki.adapters.codec.sqldump import parse_line
+from gungye_wiki.adapters.pack_toml import TomlPackLoader
+from gungye_wiki.adapters.store.sqlite_store import faults_of
+from gungye_wiki.application.gateway import record_row
+from gungye_wiki.application.removal_uc import delete_rows, restore_rows
+from gungye_wiki.application.review_uc import NOT_KNOWN, ONE_SESSION, add_review_verdict, told_of_sessions
+from gungye_wiki.domain.model import Rows
+from gungye_wiki.domain.row_time import line_problem, said_by, settle, stamp
+from gungye_wiki.domain.who_wrote import agreed, sealed, who_of, with_who
 from scripts._wiring import make_codec
-from kagkit.adapters.store.first import RowsFirst
+from gungye_wiki.adapters.store.first import RowsFirst
 
 ROOT = Path(__file__).resolve().parents[1]
 PACK = TomlPackLoader().load(str(ROOT / "packs" / "code-repo"))

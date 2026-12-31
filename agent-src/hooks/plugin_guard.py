@@ -54,19 +54,19 @@ _PATH_KEYS = (
 _LISTS = frozenset({"knowledge-bases.toml", "trusted-folders.txt", "search-folders.txt", "defaults.toml", "push-check.txt", "work-log.toml", "auto-pull.toml", "auto-commit.toml", "auto-repair.toml", "waiting-for-trust.txt", "lesson-places.json", "lesson-places-apart.json", "keyword-chooser.toml"})
 _ACCEPTED_LINES = "accepted-comment-lines.txt"
 _LINE_ACCEPTANCE_DIR = "line-acceptances"
-_ACCEPTED_BY_HAND = "accepted comment lines are managed by a person using anc trust in a terminal"
+_ACCEPTED_BY_HAND = "accepted comment lines are managed by a person using gye trust in a terminal"
 _BAD_SHELL = "the shell command could not be parsed; write it with complete shell syntax"
 _UNKNOWN_SHELL = "this shell is not recognized; use sh, bash, zsh, PowerShell or cmd"
 # Of those, the names that are ours alone: such a file is refused wherever it lies, for the folder of the settings can be any folder.
-# The other two are common names: they count below a folder that is named after AnchorWiki.
+# The other two are common names: they count below a folder that is named after Gungye Wiki.
 _OUR_NAMES = _LISTS - {"defaults.toml", "work-log.toml"}
-_SHIM = "anchorwiki shim"
-_PUSH_CHECK = "AnchorWiki push check"
+_SHIM = "gungye-wiki shim"
+_PUSH_CHECK = "Gungye Wiki push check"
 _WINDOWS = os.name == "nt"
 _SAME_NAME = os.name == "nt" or sys.platform == "darwin"  # `DUMPS/` is `dumps/` there
 
-_BY_HAND = "{} belongs to the knowledge base {}. Its rows are written by the commands only (anc record, review, promote, delete, build), never by hand"
-_CHOSEN = "{} holds what the user of this computer has chosen; it is changed with a command (anc peers, anc default; anc log init by the user alone), never by hand"
+_BY_HAND = "{} belongs to the knowledge base {}. Its rows are written by the commands only (gye record, review, promote, delete, build), never by hand"
+_CHOSEN = "{} holds what the user of this computer has chosen; it is changed with a command (gye peers, gye default; gye log init by the user alone), never by hand"
 _TRUST = "what a knowledge base may read on this computer is accepted by a person: ask the user to run this command in their own terminal window"
 _FILE_REVIEWS = "--with-reviews confirms rows on the word of a file: ask the user to run this command in their own terminal window"
 _PERSON = "--by-person records a person's verdict: ask the user to run this command in their own terminal window"
@@ -80,11 +80,11 @@ _TOO_MUCH = "this changes a kb.toml in more steps, or makes it longer, than is f
 _TOO_LATE = "this call names something of a knowledge base or a file of keys and was not judged in time, so it is not let through; write it shorter or in parts"
 _LOG_BY_HAND = (
     "{} is a day of the user's work log; an AI does not change it by hand, because nobody could tell its lines from the user's own. "
-    "Add a line with: anc log add TYPE '[project] text' (uv run scripts/log.py add in a clone). A line that is wrong is for the user to change")
+    "Add a line with: gye log add TYPE '[project] text' (uv run scripts/log.py add in a clone). A line that is wrong is for the user to change")
 _LOG_PERSON = "a work log is made, confirmed and left to run by itself by a person only: ask the user to run this command in their own terminal window"
 _AUTO_PERSON = "auto-commit and auto-pull are switched on by a person only: ask the user to run this command in their own terminal window"
 _REPAIR_PERSON = "whether update repairs by itself is changed by a person only: ask the user to run this command in their own terminal window"
-_SELF_PERSON = "whether AnchorWiki installs new versions by itself is turned on by a person only: ask the user to run this command in their own terminal window"
+_SELF_PERSON = "whether Gungye Wiki installs new versions by itself is turned on by a person only: ask the user to run this command in their own terminal window"
 _KEYS = "{} is a file of keys or passwords; it is not read by an AI. Ask the user for the one thing you need to know from it"
 
 
@@ -146,8 +146,8 @@ def _both_ways(path: str, cwd: str) -> list[Path]:
 
 
 def _settings_dir() -> Path:
-    base = os.environ.get("KAG_CONFIG_DIR")
-    return Path(base) if base else Path.home() / ".config" / "anchorwiki"
+    base = os.environ.get("GUNGYE_WIKI_CONFIG_DIR")
+    return Path(base) if base else Path.home() / ".config" / "gungye-wiki"
 
 
 def _by_hand(path: str, cwd: str, whole: bool = False) -> str | None:
@@ -167,7 +167,7 @@ def _by_hand(path: str, cwd: str, whole: bool = False) -> str | None:
         if whole and _is_ours(place):
             return _BY_HAND.format(place, place) + "; to take a whole knowledge base away, let the user do it"
         name = place.name.lower()
-        if name in _OUR_NAMES or name in _LISTS and any("anchorwiki" in part.lower() for part in place.parts[-3:-1]):
+        if name in _OUR_NAMES or name in _LISTS and any("gungye-wiki" in part.lower() for part in place.parts[-3:-1]):
             return _CHOSEN.format(place)
         for own in _both_ways(str(_settings_dir()), cwd):
             if own / _LINE_ACCEPTANCE_DIR in (place, *place.parents):
@@ -177,7 +177,7 @@ def _by_hand(path: str, cwd: str, whole: bool = False) -> str | None:
     return None
 
 
-# Looser than kagkit/domain/key_files.py on purpose: it runs in the folders of other projects, where `credentials.py` is code.
+# Looser than gungye_wiki/domain/key_files.py on purpose: it runs in the folders of other projects, where `credentials.py` is code.
 _KEY_FILE = re.compile(
     r"\.env(?:\..+)?|.+\.(?:pem|key|p12|pfx|jks|keystore)|id_(?:rsa|dsa|ecdsa|ed25519)|[._]netrc|\.npmrc|\.pypirc|\.pgpass|\.git-credentials", re.IGNORECASE)
 _CALLED_SO = re.compile(r"secret|credential", re.IGNORECASE)
@@ -222,12 +222,12 @@ def _text(path: Path) -> str:
 
 def _is_push_hook(path: str, cwd: str) -> bool:
     place = _both_ways(path, cwd)[0]
-    return place.name in ("pre-push", "anchorwiki-pre-push") and _PUSH_CHECK in _text(place)
+    return place.name in ("pre-push", "gungye-wiki-pre-push") and _PUSH_CHECK in _text(place)
 
 
 def _push_is_checked(cwd: str) -> bool:
     folder = _repository(cwd)
-    return folder is not None and any(_PUSH_CHECK in _text(folder / name) for name in ("hooks/pre-push", "anchorwiki-pre-push"))
+    return folder is not None and any(_PUSH_CHECK in _text(folder / name) for name in ("hooks/pre-push", "gungye-wiki-pre-push"))
 
 
 # --- What a shell text runs ------------------------------------------------------------------
@@ -1010,13 +1010,13 @@ class _Shell:
         if given and (why := _Shell(self.cwd, self.windows).judge(given, depth + 1, shell)):
             return why
         files = rest[next((i for i, word in enumerate(rest) if not word.startswith("-")), len(rest)) :]
-        if files:  # `sh <folder>/scripts/anc ...`
+        if files:  # `sh <folder>/scripts/gye ...`
             said = self._ours(files)
             return _answers(*said) if said else None
         return None
 
     def _in_a_terminal(self, rest: list[str], text: str, depth: int) -> str | None:
-        """`script -q /dev/null anc ...` (macOS) and `script -qc 'anc ...'` (Linux) stand in for the person's terminal."""
+        """`script -q /dev/null gye ...` (macOS) and `script -qc 'gye ...'` (Linux) stand in for the person's terminal."""
         for flag, told in zip(rest, rest[1:]):
             if re.fullmatch(r"-\w*c|--command", flag):
                 return _Shell(self.cwd).judge(told.replace(_LITERAL, "$"), depth + 1)
@@ -1075,27 +1075,27 @@ class _Shell:
         if not words:
             return None
         for path in self.spelled(words[0]):
-            if name == "anc" and "/" not in path:
+            if name == "gye" and "/" not in path:
                 return self._shim(words[1:])
             file = _both_ways(path, self.cwd)[-1]
-            if name in ("anc", "anc.cmd") and _SHIM in _text(file)[:300]:  # the start script, named by its path
+            if name in ("gye", "gye.cmd") and _SHIM in _text(file)[:300]:  # the start script, named by its path
                 return (words[1], words[2:]) if words[1:] else None
             return self._named(file, words[1:])
         return None
 
     @staticmethod
     def _named(script: Path, given: list[str]) -> tuple[str, list[str]] | None:
-        if script.parent.name != "scripts" or not (script.parent.parent / "kagkit" / "__init__.py").is_file():
+        if script.parent.name != "scripts" or not (script.parent.parent / "gungye_wiki" / "__init__.py").is_file():
             return None
-        if script.stem == "anc":  # anc.py, and the files beside it that start it
+        if script.stem == "gye":  # gye.py, and the files beside it that start it
             return (given[0], given[1:]) if given else None
         return script.stem, given
 
     @staticmethod
     def _shim(given: list[str]) -> tuple[str, list[str]] | None:
-        """The command `anc` of a terminal, when it is the one that `anc setup` wrote."""
+        """The command `gye` of a terminal, when it is the one that `gye setup` wrote."""
         for folder in os.environ.get("PATH", "").split(os.pathsep):
-            for name in ("anc", "anc.cmd"):
+            for name in ("gye", "gye.cmd"):
                 if (file := Path(folder) / name).is_file():
                     return (given[0], given[1:]) if given and _SHIM in _text(file)[:300] else None
         return None
@@ -1373,7 +1373,7 @@ def judge(tool: str, given: dict[str, Any], cwd: str) -> str | None:
     return None
 
 
-_OURS = re.compile(r"kb\.toml|dumps|kb\.db|jsonstore|anchorwiki|pre-push|hookspath|--no-veri|\banc\b|(?:peers|init|review|trust|push_check)\.py|scripts\.\w", re.IGNORECASE)
+_OURS = re.compile(r"kb\.toml|dumps|kb\.db|jsonstore|gungye-wiki|pre-push|hookspath|--no-veri|\banc\b|(?:peers|init|review|trust|push_check)\.py|scripts\.\w", re.IGNORECASE)
 
 _BETWEEN_NAMES = re.compile(r"""\\\\|\\u[0-9a-fA-F]{4}|\\.|[\s"'`/;|&<>(){}\[\],=:@$]+""")  # in JSON as the hook gets it, where a line end is two signs
 
@@ -1442,11 +1442,11 @@ def decide(raw: str, folder: str, args: Sequence[str] = ()) -> str | None:
 
 def answer(agent: str, why: str | None) -> str:
     if agent in ("agy", "gemini"):
-        return json.dumps({"decision": "deny", "reason": f"AnchorWiki: {why}"} if why else {"decision": "allow"}, ensure_ascii=False)
+        return json.dumps({"decision": "deny", "reason": f"Gungye Wiki: {why}"} if why else {"decision": "allow"}, ensure_ascii=False)
     if not why:
         return ""
     return json.dumps({"hookSpecificOutput": {
-        "hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": f"AnchorWiki: {why}"}}, ensure_ascii=False)
+        "hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": f"Gungye Wiki: {why}"}}, ensure_ascii=False)
 
 
 def _allow_with_advisory(agent: str, text: str, folder: str, fallback: bytes = b"") -> int:

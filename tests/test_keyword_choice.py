@@ -14,19 +14,19 @@ from typing import cast
 from unittest.mock import patch
 
 import tests  # noqa: F401
-from kagkit.adapters.chooser.files import FileChooser
-from kagkit.adapters.pack_toml import TomlPackLoader
-from kagkit.adapters.store.sqlite_store import faults_of
-from kagkit.application.keywords_uc import (
+from gungye_wiki.adapters.chooser.files import FileChooser
+from gungye_wiki.adapters.pack_toml import TomlPackLoader
+from gungye_wiki.adapters.store.sqlite_store import faults_of
+from gungye_wiki.application.keywords_uc import (
     Taken, given_when_saved, open_questions, take_in, waiting_line,
 )
-from kagkit.application.words_first_uc import marked_words
-from kagkit.domain.alignment import expand, known_words, names_of_concepts
-from kagkit.domain.definition_text import plain_summary, with_comment
-from kagkit.domain.keyword_choice import Limits, refused_keyword
-from kagkit.domain.model import Rows
-from kagkit.domain.personal_data import Settings
-from kagkit.ports.protocols import DumpCodec
+from gungye_wiki.application.words_first_uc import marked_words
+from gungye_wiki.domain.alignment import expand, known_words, names_of_concepts
+from gungye_wiki.domain.definition_text import plain_summary, with_comment
+from gungye_wiki.domain.keyword_choice import Limits, refused_keyword
+from gungye_wiki.domain.model import Rows
+from gungye_wiki.domain.personal_data import Settings
+from gungye_wiki.ports.protocols import DumpCodec
 from scripts import words as words_script
 from scripts._wiring import KBContext
 
@@ -190,7 +190,7 @@ class AnswersTest(unittest.TestCase):
         self.assertEqual((store.writes, done.error), (0, "broken gave no answer: TimeoutError"))
 
     def test_two_choosers_with_the_same_answers_give_the_same_rows(self) -> None:
-        from kagkit.domain.keyword_choice import Answer
+        from gungye_wiki.domain.keyword_choice import Answer
 
         class Other:
             name, most_options, most_questions = "session", 8, 40

@@ -20,8 +20,8 @@ for folder in (ROOT, ROOT / "tests"):
         sys.path.insert(0, str(folder))
 
 import tests  # noqa: E402, F401 - settings of its own
-from kagkit.application import check_uc  # noqa: E402
-from kagkit.application.index_uc import SourceStatus  # noqa: E402
+from gungye_wiki.application import check_uc  # noqa: E402
+from gungye_wiki.application.index_uc import SourceStatus  # noqa: E402
 from tests.living_codec import WikiCodec  # noqa: E402
 from folders import remove_tree  # noqa: E402
 from old_form import commit  # noqa: E402
@@ -34,7 +34,7 @@ DATA = {"seed/colours.sql": "INSERT INTO colour VALUES (1, 'green');\n", "README
 class TestSourceWithoutCode(unittest.TestCase):
     def setUp(self) -> None:
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
-        self.enterContext(mock.patch.dict(os.environ, KAG_CACHE_DIR=str(self.root / "cache")))
+        self.enterContext(mock.patch.dict(os.environ, GUNGYE_WIKI_CACHE_DIR=str(self.root / "cache")))
         self.kb = self.root / "kb"
         self.ok(init.main, "--pack", str(ROOT / "packs" / "code-repo"))
 
@@ -144,7 +144,7 @@ class TestSourceWithoutCode(unittest.TestCase):
         self.source("ledger", {"pay.cob": "       PROGRAM-ID. PAY.\n", "pay.py": "def pay():\n    return 1\n"})
         self.settle('ledger = "tools/read_ledger.py"\nleger = "tools/read_ledger.py"')
         said = self.c15()
-        self.assertIn("ledger: AnchorWiki can read 1 of its files, and [own_reader] leaves them out", said)
+        self.assertIn("ledger: Gungye Wiki can read 1 of its files, and [own_reader] leaves them out", said)
         self.assertIn("[own_reader] names 'leger', which is no registered code source", said)
 
     def test_how_a_reader_of_ours_read_it_does_not_count_any_more(self) -> None:

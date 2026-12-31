@@ -16,13 +16,13 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402, F401 - settings of its own
-from kagkit.adapters.clock import FixedClock  # noqa: E402
-from kagkit.adapters.codec.sqldump import files_apart  # noqa: E402
-from kagkit.adapters.fs import LocalFS  # noqa: E402
-from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
-from kagkit.application.gateway import init_kb  # noqa: E402
-from kagkit.domain.model import DEFAULT_FORMAT, SIDE_SPECS, TABLE_SPECS, Rows  # noqa: E402
-from kagkit.domain.row_time import SINCE, as_text, said_by, settle, shown, times_of  # noqa: E402
+from gungye_wiki.adapters.clock import FixedClock  # noqa: E402
+from gungye_wiki.adapters.codec.sqldump import files_apart  # noqa: E402
+from gungye_wiki.adapters.fs import LocalFS  # noqa: E402
+from gungye_wiki.adapters.pack_toml import TomlPackLoader  # noqa: E402
+from gungye_wiki.application.gateway import init_kb  # noqa: E402
+from gungye_wiki.domain.model import DEFAULT_FORMAT, SIDE_SPECS, TABLE_SPECS, Rows  # noqa: E402
+from gungye_wiki.domain.row_time import SINCE, as_text, said_by, settle, shown, times_of  # noqa: E402
 from tests.living_codec import WikiCodec, read_rows, whole_state, write_rows  # noqa: E402
 
 EARLY, LATE = "2026-12-02T03:04:05Z", "2026-12-02T03:09:00Z"

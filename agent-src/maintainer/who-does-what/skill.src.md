@@ -1,11 +1,11 @@
 ---
 name: who-does-what
-description: See who works on what in AnchorWiki, bundle issues into a task, plan an improvement or a rebuild, take a task, report, hand it on. For its maintainers and steady contributors. "누가 뭐 하고 있어?", "이거 내가 할게", "이슈 묶어 줘", "오늘 뭐부터 하지?", "여기까지 했어", "who is on this?".
+description: See who works on what in Gungye Wiki, bundle issues into a task, plan an improvement or a rebuild, take a task, report, hand it on. For its maintainers and steady contributors. "누가 뭐 하고 있어?", "이거 내가 할게", "이슈 묶어 줘", "오늘 뭐부터 하지?", "여기까지 했어", "who is on this?".
 ---
 
 # who-does-what
 
-Several people, each with their own AI program, change AnchorWiki at the same time. The rule for all of them is in `CONTRIBUTING.md`, "작업은 이슈에서 시작합니다". This page says what you do for your user. **What is not on the board does not exist for the others**: https://github.com/users/ko-itbuddy/projects/7.
+Several people, each with their own AI program, change Gungye Wiki at the same time. The rule for all of them is in `CONTRIBUTING.md`, "작업은 이슈에서 시작합니다". This page says what you do for your user. **What is not on the board does not exist for the others**. Open the board linked in `CONTRIBUTING.md`.
 
 - **Issue**: one wish or fault. Anybody opens it at any time. It is not on the board.
 - **Task**: what one person does in one go. It is an issue with the label `task` and a title that begins with `[작업]`. It bundles related issues as its sub-issues, or it is an improvement, a rebuild or an experiment that comes from no issue. Only tasks are on the board.
@@ -19,9 +19,9 @@ The board needs a login with one more right. When a command says so, the user ru
 
 ## Make a task
 
-1. Issues that are in no task yet: `gh issue list --repo ko-itbuddy/anchorwiki --search "no:parent-issue -label:task -label:release" --limit 100`. Read them; related are those that change the same place, or that somebody would test together.
+1. Issues that are in no task yet: `gh issue list --repo ko-itbuddy/gungye-wiki --search "no:parent-issue -label:task -label:release" --limit 100`. Read them; related are those that change the same place, or that somebody would test together.
 2. Show the user the bundle: which issues, in which order, why together. Group issues that touch the same area or share a test pass without a count limit. Never split a fault or wish to defer part of it. Issues of different versions do not go together before the maintainer who leads the version has moved them.
-3. After a yes: `gh issue create --repo ko-itbuddy/anchorwiki --label task --title "[작업] ..." --body-file FILE --project "AnchorWiki 현황판"`, with `--milestone vX.Y.Z` when the version is known. Then `gh issue edit NUMBER --add-sub-issue 12,34`.
+3. After a yes: `gh issue create --repo ko-itbuddy/gungye-wiki --label task --title "[작업] ..." --body-file FILE --project "Gungye Wiki 현황판"`, with `--milestone vX.Y.Z` when the version is known. Then `gh issue edit NUMBER --add-sub-issue 12,34`.
    An improvement, a rebuild or an experiment is made the same way, without sub-issues. It says what is bad today and how that shows, what will be different, what must not change, and what proves that it is done. An experiment may end with "not worth it"; it says beforehand which number decides.
 4. Every task says under "고칠 곳" which folders or files it will change, and under "겹치는 작업" which open tasks change the same ones and who goes first. Look: `git grep -l NAME` for what the issues name, then compare with the open tasks. Write the number into the other task too.
 5. The kind: `gh project item-edit 7 --owner ko-itbuddy --url ISSUE-URL --field "종류" --value "..."`, one of 이슈 묶음, 새 기능, 개선, 개편, 실험.

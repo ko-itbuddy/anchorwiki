@@ -15,13 +15,13 @@ from pathlib import Path
 from unittest import mock
 
 import tests  # noqa: F401 - settings of its own
-from kagkit.adapters.clock import FixedClock
-from kagkit.adapters.row_ids import RowIds
-from kagkit.application.removal_uc import delete_rows
-from kagkit.domain.model import DUMP_FORMATS, SIDE_SPECS, TABLE_ORDER
-from kagkit.domain.stale_note import Seen, subject_of
-from kagkit.domain.table_files import table_of
-from kagkit.ports.rows import Why
+from gungye_wiki.adapters.clock import FixedClock
+from gungye_wiki.adapters.row_ids import RowIds
+from gungye_wiki.application.removal_uc import delete_rows
+from gungye_wiki.domain.model import DUMP_FORMATS, SIDE_SPECS, TABLE_ORDER
+from gungye_wiki.domain.stale_note import Seen, subject_of
+from gungye_wiki.domain.table_files import table_of
+from gungye_wiki.ports.rows import Why
 from tests.living_codec import LivingCodec
 from tests.rows_contract import PACK, chunk, concept, edge, evidence, node, review, source
 

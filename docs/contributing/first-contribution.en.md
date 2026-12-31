@@ -11,19 +11,19 @@ From a fork to a draft pull request. The commands are the same on macOS, Linux a
 
 ## 2. Choose an issue
 
-1. Pick one from the [list of issues](https://github.com/ko-itbuddy/anchorwiki/issues). If what you want is not there, open an issue that says what you want to change and why. A typo needs no issue.
+1. Pick one from the [list of issues](https://github.com/ko-itbuddy/gungye-wiki/issues). If what you want is not there, open an issue that says what you want to change and why. A typo needs no issue.
 2. Before you start, comment "I'll take this" on the issue, so that two people do not do the same work. A maintainer assigns it to you and says so in the task that bundles it. The tasks are on the [board](https://github.com/users/ko-itbuddy/projects/7); for a first contribution one issue of a task is enough. Ask first when somebody has the task in work.
 3. Look at the milestone of the issue. With `vX.Y.Z` you work on `release/X.Y.Z`, and `<version>` below is that `X.Y.Z`. If the issue has no milestone, look at the one of the task it belongs to. If there is none either, or the branch does not exist yet, ask in the issue. The rule is in [Contributing](../i18n/CONTRIBUTING.en.md#work-begins-with-an-issue).
 4. Look up the folders of that work in [Which files to change](areas.md). If you need others too, say so in the issue first.
 
 ## 3. Fork and make a branch
 
-Press **Fork** in the [repository](https://github.com/ko-itbuddy/anchorwiki), then run the commands below. If you have write access to the repository, do not fork and put `ko-itbuddy` in the place of `<your account>`. Everything else is the same.
+Press **Fork** in the [repository](https://github.com/ko-itbuddy/gungye-wiki), then run the commands below. If you have write access to the repository, do not fork and put `ko-itbuddy` in the place of `<your account>`. Everything else is the same.
 
 ```bash
-git clone https://github.com/<your account>/anchorwiki.git
-cd anchorwiki
-git remote add upstream https://github.com/ko-itbuddy/anchorwiki.git
+git clone https://github.com/<your account>/gungye-wiki.git
+cd gungye-wiki
+git remote add upstream https://github.com/ko-itbuddy/gungye-wiki.git
 git fetch upstream release/<version>
 git switch --no-track -c feat/<what-changes> upstream/release/<version>
 ```
@@ -82,7 +82,7 @@ You can open a pull request before everything is done. Say in it what is still m
 
 ```bash
 git push -u origin HEAD
-gh pr create --repo ko-itbuddy/anchorwiki --base release/<version> --draft
+gh pr create --repo ko-itbuddy/gungye-wiki --base release/<version> --draft
 ```
 
 Without `gh`, open the address that the push printed.

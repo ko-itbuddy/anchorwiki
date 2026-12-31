@@ -76,7 +76,7 @@ class ReadCommandsTest(unittest.TestCase):
         (Path(self.top) / "kb/kb.toml").write_text('pack = "p"\n', encoding="utf-8")
         for name in (ROWS, KEYS, KEYS + ".example", "server.key", "server.pem", "id_rsa", "x"):
             (Path(self.top) / name).write_text("invented\n", encoding="utf-8")
-        self.enterContext(mock.patch.dict(os.environ, KAG_CONFIG_DIR=self.top + "/settings"))
+        self.enterContext(mock.patch.dict(os.environ, GUNGYE_WIKI_CONFIG_DIR=self.top + "/settings"))
 
     def _both(self, tool: str, line: str) -> dict[str, str | None]:
         given = {"command": line}

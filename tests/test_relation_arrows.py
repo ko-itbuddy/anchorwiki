@@ -7,11 +7,11 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import tests  # noqa: F401  (settings of the test run)
-from kagkit.adapters.pack_toml import TomlPackLoader
-from kagkit.application.query_text import ResultText
-from kagkit.application.query_uc import _say_what_is_known
-from kagkit.domain.answer_schema import _Page, grade_badge
-from kagkit.domain.relations import IN, grouped, lines_of_relations
+from gungye_wiki.adapters.pack_toml import TomlPackLoader
+from gungye_wiki.application.query_text import ResultText
+from gungye_wiki.application.query_uc import _say_what_is_known
+from gungye_wiki.domain.answer_schema import _Page, grade_badge
+from gungye_wiki.domain.relations import IN, grouped, lines_of_relations
 
 PACKS = Path(__file__).resolve().parents[1] / "packs"
 TWO = {"src": "a", "rel": "relates_to", "dst": "b", "two_way": True, "confidence": "confirmed"}

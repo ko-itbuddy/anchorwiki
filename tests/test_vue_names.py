@@ -12,7 +12,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402, F401 - settings of its own
-from kagkit.adapters.call_graph.reader import TsFunctionCallReader  # noqa: E402
+from gungye_wiki.adapters.call_graph.reader import TsFunctionCallReader  # noqa: E402
 from tests.effort import grows_with_the_size_only  # noqa: E402
 
 HAS_PARSERS = all(importlib.util.find_spec(m) for m in ("tree_sitter", "tree_sitter_html", "tree_sitter_typescript"))

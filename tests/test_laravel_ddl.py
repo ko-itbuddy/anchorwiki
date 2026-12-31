@@ -12,8 +12,8 @@ for folder in (ROOT, ROOT / "tests"):
         sys.path.insert(0, str(folder))
 
 import tests  # noqa: E402, F401 - settings of its own
-from kagkit.application.db_schema_uc import DdlSource, read_db_schema  # noqa: E402
-from kagkit.domain.framework_names import laravel_pivot, laravel_table, spring_physical  # noqa: E402
+from gungye_wiki.application.db_schema_uc import DdlSource, read_db_schema  # noqa: E402
+from gungye_wiki.domain.framework_names import laravel_pivot, laravel_table, spring_physical  # noqa: E402
 from test_table_access import needs_parsers  # noqa: E402
 
 
@@ -36,7 +36,7 @@ class TestNames(unittest.TestCase):
 @needs_parsers
 class TestMigrations(unittest.TestCase):
     def read(self, *bodies: str):
-        from kagkit.adapters.ddl.by_file import DefinitionReader
+        from gungye_wiki.adapters.ddl.by_file import DefinitionReader
 
         files = {
             f"database/migrations/2024_01_0{n}_000000_x.php":
@@ -104,7 +104,7 @@ class TestMigrations(unittest.TestCase):
         self.assertEqual((set(tables), found.gaps), ({"a"}, []))
 
     def test_only_code_makes_a_table(self) -> None:
-        from kagkit.adapters.ddl.laravel_migrations import LaravelMigrationReader
+        from gungye_wiki.adapters.ddl.laravel_migrations import LaravelMigrationReader
 
         source = "<?php\nreturn new class extends Migration { public function up() {\n" \
                  "// Schema::create('old', function () {});\n$help = 'Schema::create(';\n" \

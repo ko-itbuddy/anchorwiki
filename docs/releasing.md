@@ -1,10 +1,10 @@
 # 새 버전 내기
 
-AnchorWiki 관리자가 새 버전을 낼 때 따라 하는 순서입니다. AnchorWiki를 쓰기만 한다면 읽지 않아도 됩니다.
+궁예위키 관리자가 새 버전을 낼 때 따라 하는 순서입니다. 궁예위키를 쓰기만 한다면 읽지 않아도 됩니다.
 
 사용자는 `main`에서 `git pull`을 받고, 플러그인도 `main`에서 설치됩니다. 작업은 버전마다 하나씩 있는 `release/X.Y.Z`에 모으고 **`main`은 버전을 낼 때만 옮깁니다.** 그래서 사용자는 전체 검사를 통과한 버전만 받습니다. 어느 운영체제에서 통과해야 하는지는 [3단계](#3-같은-커밋을-linux와-windows에서도-검사하기)에 있습니다.
 
-새 클론에서 `uv run scripts/project.py`를 실행하면 공용 스킬 15개와 `contribute`를 로컬에 설치합니다. 관리자 스킬 6개도 쓰려면 `uv run scripts/project.py --maintainer`를 실행하세요. 기본 명령을 다시 실행하면 수정하지 않은 관리자 스킬 사본을 지웁니다. Git은 로컬 스킬을 추적하지 않습니다.
+새 클론에서 `uv run scripts/project.py`를 실행하면 공용 스킬 20개와 `contribute`를 로컬에 설치합니다. 관리자 스킬 6개도 쓰려면 `uv run scripts/project.py --maintainer`를 실행하세요. 기본 명령을 다시 실행하면 수정하지 않은 관리자 스킬 사본을 지웁니다. Git은 로컬 스킬을 추적하지 않습니다.
 
 ## 누가 하나
 
@@ -60,7 +60,7 @@ GitHub에 아직 없는 커밋마다 쓴 사람의 주소와 비공개 낱말을
 
 번호를 정하는 기준은 [기여 가이드](../CONTRIBUTING.md#버전과-릴리스)에 있습니다. 이 페이지의 `X.Y.Z`는 새 번호로 바꿔 넣으세요.
 
-1. `kagkit/__init__.py`의 `__version__`과 `pyproject.toml`의 `version`을 `X.Y.Z`로 고칩니다. 끝에 `.dev0`이 있으면 지웁니다. `.dev0`은 아직 내지 않은 버전이라는 표시입니다.
+1. `gungye_wiki/__init__.py`의 `__version__`과 `pyproject.toml`의 `version`을 `X.Y.Z`로 고칩니다. 끝에 `.dev0`이 있으면 지웁니다. `.dev0`은 아직 내지 않은 버전이라는 표시입니다.
 2. 나머지는 명령이 고칩니다.
 
    ```bash
@@ -80,6 +80,13 @@ GitHub에 아직 없는 커밋마다 쓴 사람의 주소와 비공개 낱말을
 
 `packs/*/pack.toml`의 `version`은 팩의 번호라서 함께 올리지 않습니다.
 
+### 0.10.0 문서와 배포 파일 대조
+
+- 6개 언어 README와 Pages의 전환 안내·설치 명령을 대조하고 파비콘, 로고, 배너, OG 카드가 복사됐는지 확인합니다.
+- [기술 규격](reference.md#0100의-조회와-운영), [설계](design.md), [구조](architecture.md), 한·영 안내서에서 코드·문서 지도와 저장·동기화, 일부 원본 접근 실패, 팩·연동, 검색·인계·검토, 동반 도구 진단을 대조합니다.
+- uv·pipx, npm·npx, Homebrew, Scoop과 두 릴리스 스크립트를 배포 파일과 대조합니다. WinGet은 중첩 `.cmd` 거부 후속 조치(#575)로 0.10.0에서 제외됐으며 다음 버전에 추가할 예정입니다. 기존 shim 제거 조건, 설정 복사 안내, KB 호환성, 제거 범위를 확인합니다.
+- Linux에서 `uv sync --frozen --group dev --extra map --extra ddl` 뒤 Pages 생성과 링크 시험, PR 준비 검사, Git 이력 보안 검사를 실행합니다.
+
 ## 2. 검사하고 `release/X.Y.Z`에 푸시하기
 
 바꾼 것을 커밋한 뒤, macOS 컴퓨터에서 차례로 돌립니다. 둘 다 종료코드 0이어야 합니다. `<커밋>`은 `git rev-parse HEAD`가 알려 주는 전체 번호이고, `<직전 공개 커밋>`은 이전 태그가 가리키는 커밋 번호입니다. `<기록 폴더>`는 저장소 밖에 둔 폴더이고, 통과했다는 기록이 여기에 커밋별로 쌓입니다. 5단계의 명령이 이 기록을 봅니다.
@@ -97,7 +104,7 @@ uv run python tests/verify.py <커밋> --base <직전 공개 커밋> --record <�
 uv run python tests/check_release.py push X.Y.Z <커밋> --private-words <비공개 낱말 파일>
 ```
 
-이어서 같은 Mac에서 Apple이 넣어 둔 git으로 한 번 더 봅니다. Homebrew git으로만 시험하면, 기본 git만 있는 Mac에서 첫 질문부터 멈추는 문제를 놓칩니다. 버전을 낼 때마다, 그리고 `kagkit/adapters/vcs/git_env.py`를 고칠 때마다 합니다.
+이어서 같은 Mac에서 Apple이 넣어 둔 git으로 한 번 더 봅니다. Homebrew git으로만 시험하면, 기본 git만 있는 Mac에서 첫 질문부터 멈추는 문제를 놓칩니다. 버전을 낼 때마다, 그리고 `gungye_wiki/adapters/vcs/git_env.py`를 고칠 때마다 합니다.
 
 ```bash
 uv run python tests/check_release.py apple-git <커밋> --records <기록 폴더>
@@ -111,7 +118,7 @@ uv run python tests/check_release.py apple-git <커밋> --records <기록 폴더
 
 **0.8.0과, 1.0.0부터의 모든 버전은 이 단계가 꼭 필요합니다.** 그 밖의 버전은 건너뛰어도 됩니다. 건너뛰면 릴리스 글에 macOS에서만 시험했다고 적습니다. 5단계의 `ready`도 돌리지 않은 운영체제를 `NOTE` 줄로 알려 줍니다. 이 단계가 필요한 버전은 세 운영체제에서 모두 통과한 커밋으로만 버전을 냅니다. 평소에는 한 곳에서만 돌리므로, 다른 운영체제의 문제는 여기서 처음 보일 수 있습니다. 아래의 `<커밋>`은 2단계에서 검사하고 푸시한 커밋의 전체 번호입니다.
 
-1. Linux 컴퓨터의 AnchorWiki 폴더에서 돌립니다.
+1. Linux 컴퓨터의 궁예위키 폴더에서 돌립니다.
 
    ```bash
    git fetch origin
@@ -123,8 +130,8 @@ uv run python tests/check_release.py apple-git <커밋> --records <기록 폴더
 2. Windows 컴퓨터가 있으면 거기서 돌립니다. 그 커밋만 꺼낸 새 폴더에서 실행하고, 생긴 `<커밋>/windows.json`을 Mac의 기록 폴더에 복사합니다.
 
    ```bash
-   git clone https://github.com/ko-itbuddy/anchorwiki.git anchorwiki-check
-   cd anchorwiki-check
+   git clone https://github.com/ko-itbuddy/gungye-wiki.git gungye-wiki-check
+   cd gungye-wiki-check
    git checkout <커밋>
    uv sync --extra map --extra ddl --group dev
    uv run python tests/verify.py <커밋> --base <직전 공개 커밋> --record <기록 폴더>
@@ -163,16 +170,16 @@ PASS security reviewer
 OPEN 답에는 KB 글에 든 링크와 그림이 그대로 나옵니다
 ```
 
-**먼저 공개 예제를 맞춥니다.** 설치 파일에는 예제가 없고, 예제를 보려는 사람은 [anchorwiki-examples](https://github.com/ko-itbuddy/anchorwiki-examples)를 받습니다. 그 저장소를 받은 폴더에 `<커밋>`의 예제를 프로그램이 옮겨 커밋하고, 푸시는 직접 합니다. `<커밋>`을 체크아웃한 AnchorWiki에서 터미널로 실행합니다. 공개라고 아직 선언하지 않은 위키가 있으면 사람에게 묻습니다.
+**먼저 공개 예제를 맞춥니다.** 설치 파일에는 예제가 없습니다. 별도 공개 예제 저장소를 받은 폴더에 `<커밋>`의 예제를 프로그램이 옮겨 커밋하고, 푸시는 직접 합니다. `<커밋>`을 체크아웃한 궁예위키에서 터미널로 실행합니다. 공개라고 아직 선언하지 않은 위키가 있으면 사람에게 묻습니다.
 
 ```bash
-uv run python tests/publish_examples.py ../anchorwiki-examples
-git -C ../anchorwiki-examples push origin main
+uv run python tests/publish_examples.py ../examples
+git -C ../examples push origin main
 ```
 
 커밋에 남는 주소는 누구나 볼 수 있습니다. 그래서 이 명령은 GitHub의 noreply 주소가 아니면 멈춥니다. 다른 주소를 공개해도 될 때만 `--address`에 그 주소를 적습니다.
 
-여기서 고치지 않고 `examples/`를 고쳐 다시 옮깁니다. 지금 그 폴더가 이 커밋의 예제를 담고 있는지는 `uv run python tests/publish_examples.py --check ../anchorwiki-examples`로 봅니다.
+여기서 고치지 않고 `examples/`를 고쳐 다시 옮깁니다. 지금 그 폴더가 이 커밋의 예제를 담고 있는지는 `uv run python tests/publish_examples.py --check ../examples`로 봅니다.
 
 빠진 것이 있는지 먼저 보고, 없으면 태그를 붙입니다. `<커밋>`은 3단계에서 본 전체 번호입니다. GitHub의 `release/X.Y.Z`가 바로 이 커밋에 있어야 합니다. 그사이 나아갔으면 새 커밋으로 2단계부터 다시 합니다.
 
@@ -202,13 +209,13 @@ git push --atomic origin <커밋>:refs/heads/main <커밋>:refs/heads/next
 
 ```bash
 mkdir ../release-X.Y.Z-files
-git archive --format=tar --prefix=anchorwiki-X.Y.Z/ <커밋> | gzip -n -9 > ../release-X.Y.Z-files/anchorwiki-X.Y.Z.tar.gz
-(cd ../release-X.Y.Z-files && shasum -a 256 anchorwiki-X.Y.Z.tar.gz > SHA256SUMS && shasum -a 256 -c SHA256SUMS)
-gh release create vX.Y.Z --verify-tag --draft --title "AnchorWiki X.Y.Z" --notes-file ../release-X.Y.Z.md ../release-X.Y.Z-files/anchorwiki-X.Y.Z.tar.gz ../release-X.Y.Z-files/SHA256SUMS
+git archive --format=tar --prefix=gungye-wiki-X.Y.Z/ <커밋> | gzip -n -9 > ../release-X.Y.Z-files/gungye-wiki-X.Y.Z.tar.gz
+(cd ../release-X.Y.Z-files && shasum -a 256 gungye-wiki-X.Y.Z.tar.gz > SHA256SUMS && shasum -a 256 -c SHA256SUMS)
+gh release create vX.Y.Z --verify-tag --draft --title "궁예위키 X.Y.Z" --notes-file ../release-X.Y.Z.md ../release-X.Y.Z-files/gungye-wiki-X.Y.Z.tar.gz ../release-X.Y.Z-files/SHA256SUMS
 gh release edit vX.Y.Z --draft=false --latest
 ```
 
-`gh release create`는 초안만 만듭니다. GitHub의 Releases 화면에서 글과 링크, 첨부한 파일 두 개를 확인한 뒤 마지막 명령으로 공개하세요. `install.sh`와 `anc self update`가 이 두 파일을 받아 설치합니다. 그래서 파일 이름과 압축 안의 폴더 이름(`anchorwiki-X.Y.Z/`)을 바꾸면 안 됩니다. 파일이 없거나 값이 다르면 설치가 멈춥니다. `--latest`로 공개하는 순간 자동 업데이트를 켠 사람에게도 나갑니다. 압축 파일에는 예제, 시험 코드, 관리자만 쓰는 파일이 없습니다. 빼는 것은 `.gitattributes`에 적습니다.
+`gh release create`는 초안만 만듭니다. GitHub의 Releases 화면에서 글과 링크, 첨부한 파일 두 개를 확인한 뒤 마지막 명령으로 공개하세요. `install.sh`와 `gye self update`가 이 두 파일을 받아 설치합니다. 그래서 파일 이름과 압축 안의 폴더 이름(`gungye-wiki-X.Y.Z/`)을 바꾸면 안 됩니다. 파일이 없거나 값이 다르면 설치가 멈춥니다. `--latest`로 공개하는 순간 자동 업데이트를 켠 사람에게도 나갑니다. 압축 파일에는 예제, 시험 코드, 관리자만 쓰는 파일이 없습니다. 빼는 것은 `.gitattributes`에 적습니다.
 
 ## 7. 다른 버전에 합치고 브랜치 지우기
 
@@ -252,5 +259,5 @@ gh release edit vX.Y.Z --draft=false --latest
    ```
 
 - **이미 받은 사람:** 고친 버전으로 `main`을 옮기면 다음 `git pull`에서 고친 것을 받습니다. 이전 버전의 코드로 돌아가라고 권하기 전에, 그 버전에 알려진 보안 문제가 없는지 변경 기록에서 확인하세요.
-- **새 버전이 KB의 형식을 바꿨다면:** AnchorWiki만 되돌리면 옮긴 KB를 이전 버전이 읽지 못할 수 있습니다. 옮긴 KB도 읽는 고친 버전을 내는 쪽이 안전합니다.
+- **새 버전이 KB의 형식을 바꿨다면:** 궁예위키만 되돌리면 옮긴 KB를 이전 버전이 읽지 못할 수 있습니다. 옮긴 KB도 읽는 고친 버전을 내는 쪽이 안전합니다.
 - **비밀 값이 나갔다면:** 되돌려도 기록에 남습니다. 그 값을 먼저 못 쓰게 만들고 주인에게 알리세요.

@@ -19,10 +19,10 @@ for entry in (str(ROOT), str(ROOT / "tests")):
 
 import tests  # noqa: E402, F401 - settings of its own
 from hosted import accept_places  # noqa: E402
-from kagkit.application import cut_files, ingest_uc  # noqa: E402
-from kagkit.domain.chunking import chunk_markdown_sections, says_something  # noqa: E402
-from kagkit.domain.model import TABLE_ORDER, Rows  # noqa: E402
-from kagkit.domain.pack_schema import ChunkerRule  # noqa: E402
+from gungye_wiki.application import cut_files, ingest_uc  # noqa: E402
+from gungye_wiki.domain.chunking import chunk_markdown_sections, says_something  # noqa: E402
+from gungye_wiki.domain.model import TABLE_ORDER, Rows  # noqa: E402
+from gungye_wiki.domain.pack_schema import ChunkerRule  # noqa: E402
 from scripts import answer, build, check, fetch, ingest, init, promote, query, record, review  # noqa: E402
 from scripts._wiring import load_kb_context, make_evidence_adapters, make_vcs_by_kind  # noqa: E402
 from tests.hashes import read_of  # noqa: E402

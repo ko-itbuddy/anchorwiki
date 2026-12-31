@@ -10,17 +10,17 @@ from unittest.mock import patch
 
 import tests  # noqa: F401
 
-from kagkit.application.map_kb_uc import DrawOutcome, MapPlan, _Translator
-from kagkit.application.map_uc import RouteMap
-from kagkit.domain.checks import C4, store_fresh
-from kagkit.domain.code_map import CodePlace
-from kagkit.domain.derived import compute_fingerprint
-from kagkit.domain.model import Rows, Source, canonical_json
-from kagkit.domain.node_id import new_id
-from kagkit.domain.renamed import find_renames, take_along
-from kagkit.domain.row_hash import compute_row_sha256, latest_verdicts
-from kagkit.ports.lsp import ServerUse
-from kagkit.ports.route_map import MapConfig
+from gungye_wiki.application.map_kb_uc import DrawOutcome, MapPlan, _Translator
+from gungye_wiki.application.map_uc import RouteMap
+from gungye_wiki.domain.checks import C4, store_fresh
+from gungye_wiki.domain.code_map import CodePlace
+from gungye_wiki.domain.derived import compute_fingerprint
+from gungye_wiki.domain.model import Rows, Source, canonical_json
+from gungye_wiki.domain.node_id import new_id
+from gungye_wiki.domain.renamed import find_renames, take_along
+from gungye_wiki.domain.row_hash import compute_row_sha256, latest_verdicts
+from gungye_wiki.ports.lsp import ServerUse
+from gungye_wiki.ports.route_map import MapConfig
 from scripts import map as map_cli
 from scripts import promote
 

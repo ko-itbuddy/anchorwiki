@@ -13,17 +13,17 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-import kagkit.adapters  # noqa: E402,F401 - gives the reader of Markdown
+import gungye_wiki.adapters  # noqa: E402,F401 - gives the reader of Markdown
 import tests  # noqa: E402,F401 - settings of its own
-from kagkit.application.check_uc import stored_personal  # noqa: E402
-from kagkit.application.cut_files import StoredPieces  # noqa: E402
-from kagkit.application.stated_links_uc import stated_links  # noqa: E402
-from kagkit.domain.answer_schema import build_answer_packet, passages_in_answer, render_answer_markdown  # noqa: E402
-from kagkit.domain.model import Rows  # noqa: E402
-from kagkit.domain.passages import one_for_each_heading  # noqa: E402
-from kagkit.domain.personal_data import Settings  # noqa: E402
-from kagkit.domain.pieces import cut_elsewhere, new_personal_data, number_repeats, texts_gone  # noqa: E402
-from kagkit.domain.screen_facts import _texts_of_screens  # noqa: E402
+from gungye_wiki.application.check_uc import stored_personal  # noqa: E402
+from gungye_wiki.application.cut_files import StoredPieces  # noqa: E402
+from gungye_wiki.application.stated_links_uc import stated_links  # noqa: E402
+from gungye_wiki.domain.answer_schema import build_answer_packet, passages_in_answer, render_answer_markdown  # noqa: E402
+from gungye_wiki.domain.model import Rows  # noqa: E402
+from gungye_wiki.domain.passages import one_for_each_heading  # noqa: E402
+from gungye_wiki.domain.personal_data import Settings  # noqa: E402
+from gungye_wiki.domain.pieces import cut_elsewhere, new_personal_data, number_repeats, texts_gone  # noqa: E402
+from gungye_wiki.domain.screen_facts import _texts_of_screens  # noqa: E402
 
 POINTER = "version https://git-lfs.github.com/spec/v1\noid sha256:1\nsize 3"
 MAIL = "write to jane.miller@bakery-example.org"

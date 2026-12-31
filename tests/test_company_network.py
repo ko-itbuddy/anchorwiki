@@ -15,8 +15,8 @@ from pathlib import Path
 from unittest import mock
 
 import tests  # noqa: F401 - settings of its own
-from kagkit.adapters import parser_packages
-from kagkit.adapters.program import kind_of
+from gungye_wiki.adapters import parser_packages
+from gungye_wiki.adapters.program import kind_of
 
 ROOT = Path(__file__).resolve().parents[1]
 ADVICE = "install parsers --yes --system-certificates"
@@ -53,13 +53,13 @@ class CompanyNetworkTest(unittest.TestCase):
             except OSError:  # uv hangs up, as it does not know this certificate
                 pass
 
-    def anc(self, *args: str) -> subprocess.CompletedProcess[str]:
+    def gye(self, *args: str) -> subprocess.CompletedProcess[str]:
         """By a Python without packages, on a computer that never fetched any."""
         network = f"http://127.0.0.1:{self.server.getsockname()[1]}"
         clean = {name: value for name, value in os.environ.items() if not name.upper().endswith("_PROXY") and not name.startswith("UV_")}
         return subprocess.run(
-            [sys.executable, "-I", "-S", str(ROOT / "scripts" / "anc.py"), *args], cwd=self.folder, capture_output=True, encoding="utf-8",
-            env={**clean, "HTTPS_PROXY": network, "ALL_PROXY": network, "UV_CACHE_DIR": str(self.folder / "uv"), "KAG_CACHE_DIR": str(self.folder / "cache"),
+            [sys.executable, "-I", "-S", str(ROOT / "scripts" / "gye.py"), *args], cwd=self.folder, capture_output=True, encoding="utf-8",
+            env={**clean, "HTTPS_PROXY": network, "ALL_PROXY": network, "UV_CACHE_DIR": str(self.folder / "uv"), "GUNGYE_WIKI_CACHE_DIR": str(self.folder / "cache"),
                  "UV_PROJECT_ENVIRONMENT": str(self.folder / "packages")})
 
     def test_the_first_command_says_what_helps(self) -> None:
@@ -67,12 +67,12 @@ class CompanyNetworkTest(unittest.TestCase):
             self.skipTest(f"no clone but a {kind_of(ROOT)}: it asks for the packages before anything is fetched")
         for command in (("check", "--kb", str(ROOT / "examples" / "shop" / "kb")), ("doctor",)):
             with self.subTest(command=command[0]):
-                done = self.anc(*command)
+                done = self.gye(*command)
                 self.assertNotEqual(done.returncode, 0)
                 self.assertIn(ADVICE, done.stderr)
 
     def test_fetching_them_says_what_helps(self) -> None:
-        done = self.anc("install", "parsers", "--yes")
+        done = self.gye("install", "parsers", "--yes")
         self.assertEqual(done.returncode, 1)
         self.assertIn(ADVICE, done.stderr)
 

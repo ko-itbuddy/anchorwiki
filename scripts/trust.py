@@ -1,7 +1,7 @@
 """Accept what a KB needs on this machine: folders outside its repository and unusual git settings.
 
-  uv run scripts/trust.py                      asks about every folder that waits, one after the other   (short: anc trust)
-  uv run scripts/trust.py --kb DIR             shows each one and asks yes or no   (short: anc trust --kb DIR)
+  uv run scripts/trust.py                      asks about every folder that waits, one after the other   (short: gye trust)
+  uv run scripts/trust.py --kb DIR             shows each one and asks yes or no   (short: gye trust --kb DIR)
   uv run scripts/trust.py --kb DIR --also DIR ...   shows what all of them need, numbered; you type the numbers, or all
   uv run scripts/trust.py --list               the folders accepted on this machine
   uv run scripts/trust.py --remove FOLDER      takes back everything accepted for this folder
@@ -28,18 +28,18 @@ from scripts._python import stop_if_too_old  # noqa: E402
 
 stop_if_too_old("trust", packages=True)  # before an import that such a Python cannot do
 
-from kagkit.adapters.ai_session import session_here  # noqa: E402
-from kagkit.adapters.accepted_lines import comment_spans, remember_line  # noqa: E402
-from kagkit.adapters.vcs.questions import open_questions, refusal  # noqa: E402
-from kagkit.adapters.vcs.waiting import no_longer_waiting, waiting  # noqa: E402
-from kagkit.adapters.vcs.trust import Question, accepted, is_trusted, missing, remember, spelled, take_back, trust_file, written_by_others  # noqa: E402
+from gungye_wiki.adapters.ai_session import session_here  # noqa: E402
+from gungye_wiki.adapters.accepted_lines import comment_spans, remember_line  # noqa: E402
+from gungye_wiki.adapters.vcs.questions import open_questions, refusal  # noqa: E402
+from gungye_wiki.adapters.vcs.waiting import no_longer_waiting, waiting  # noqa: E402
+from gungye_wiki.adapters.vcs.trust import Question, accepted, is_trusted, missing, remember, spelled, take_back, trust_file, written_by_others  # noqa: E402
 from scripts._output import in_full  # noqa: E402
 from scripts._terminal import answered, somebody_sees, somebody_there  # noqa: E402
 from scripts._wiring import _NotGiven, add_kb_option, closes_snapshots, load_kb_context, make_vcs_by_kind, what_is_open  # noqa: E402
-from kagkit.application.sources import registered_sources, resolve_source  # noqa: E402
-from kagkit.domain.pieces import comment_line_hash  # noqa: E402
-from kagkit.domain.redaction import MASK, find_values, is_code_path  # noqa: E402
-from kagkit.domain.source_state import is_read  # noqa: E402
+from gungye_wiki.application.sources import registered_sources, resolve_source  # noqa: E402
+from gungye_wiki.domain.pieces import comment_line_hash  # noqa: E402
+from gungye_wiki.domain.redaction import MASK, find_values, is_code_path  # noqa: E402
+from gungye_wiki.domain.source_state import is_read  # noqa: E402
 
 
 def _may_ask(question: Question) -> bool:

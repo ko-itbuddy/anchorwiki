@@ -49,7 +49,7 @@ class ReadyTest(unittest.TestCase):
         self.write("scripts/skill_share.py", BUDGET)
         self.write("agent-src/instructions.md", "Answer plainly.\n")
         self.write("CHANGELOG.md", "# Changes\n")
-        self.write("kagkit/adapters/grouper/old.py", "NAME = 'old'\n")
+        self.write("gungye_wiki/adapters/grouper/old.py", "NAME = 'old'\n")
         self.commit("feat: the beginning")
         self.git("switch", "-q", "-c", "feat/group-by-calls")
         self.enterContext(mock.patch.object(ready_for_pr, "ROOT", self.repo))
@@ -72,8 +72,8 @@ class ReadyTest(unittest.TestCase):
         self.git("commit", "-q", "-m", message, *more)
 
     def good(self) -> None:
-        self.write("kagkit/adapters/grouper/calls.py", "NAME = 'calls'\n")
-        self.write("tests/test_calls.py", "import unittest\nfrom kagkit.adapters.grouper.calls import NAME\nclass T(unittest.TestCase):\n    def test_it(self):\n        self.assertEqual(NAME, 'calls')\n")
+        self.write("gungye_wiki/adapters/grouper/calls.py", "NAME = 'calls'\n")
+        self.write("tests/test_calls.py", "import unittest\nfrom gungye_wiki.adapters.grouper.calls import NAME\nclass T(unittest.TestCase):\n    def test_it(self):\n        self.assertEqual(NAME, 'calls')\n")
         self.commit("feat(grouper): group by calls", "-s")
 
     def said(self, code: int, *args: str) -> str:
@@ -94,7 +94,7 @@ class ReadyTest(unittest.TestCase):
         self.assertEqual(before, (self.git("status", "--porcelain", "--ignored"), self.git("for-each-ref"), self.git("config", "--local", "--list")))
 
     def test_each_thing_that_is_missing_has_its_line_and_its_repair(self) -> None:
-        self.write("kagkit/adapters/grouper/calls.py", "NAME = 'calls'\n")
+        self.write("gungye_wiki/adapters/grouper/calls.py", "NAME = 'calls'\n")
         self.write("CHANGELOG.md", "# Changes\n- mine\n")
         self.write("by-hand", "")
         self.write("private", "")
@@ -151,24 +151,24 @@ class ReadyTest(unittest.TestCase):
         self.assertTrue(ready_for_pr.STARTS.fullmatch(".mcp.json"))
 
     def test_code_without_a_test(self) -> None:
-        self.write("kagkit/adapters/grouper/calls.py", "NAME = 'calls'\n")
+        self.write("gungye_wiki/adapters/grouper/calls.py", "NAME = 'calls'\n")
         self.commit("feat(grouper): group by calls", "-s")
         self.assertIn("note    the code changed and no test did", self.said(0))
 
     def test_a_new_file_and_other_arguments_choose_their_tests(self) -> None:
         self.git("switch", "-q", BASE)
-        self.write("kagkit/adapters/grouper/old.py", "def name(a):\n    return a\n")
+        self.write("gungye_wiki/adapters/grouper/old.py", "def name(a):\n    return a\n")
         self.write("tests/test_walks.py", "import unittest\nfrom pathlib import Path\nclass T(unittest.TestCase):\n    def test_it(self):\n"
-                   "        self.assertEqual([p.name for p in (Path(__file__).parents[1] / 'kagkit').rglob('*.py')], ['old.py'])\n")
-        self.write("tests/test_stands_in.py", "import unittest\nfrom unittest import mock\nfrom kagkit.adapters import grouper\nclass T(unittest.TestCase):\n    def test_it(self):\n"
+                   "        self.assertEqual([p.name for p in (Path(__file__).parents[1] / 'gungye_wiki').rglob('*.py')], ['old.py'])\n")
+        self.write("tests/test_stands_in.py", "import unittest\nfrom unittest import mock\nfrom gungye_wiki.adapters import grouper\nclass T(unittest.TestCase):\n    def test_it(self):\n"
                    "        with mock.patch.object(grouper, 'name', lambda a: a, create=True):\n            pass\n")
         self.commit("feat: more tests")
         self.git("switch", "-q", "feat/group-by-calls")
         self.git("merge", "-q", BASE)
-        self.write("kagkit/adapters/grouper/old.py", "def name(a):\n    return a + 1\n")
+        self.write("gungye_wiki/adapters/grouper/old.py", "def name(a):\n    return a + 1\n")
         self.commit("feat(grouper): one more", "-s")
         self.assertNotRegex(self.said(0), "test_walks|test_stands_in")
-        self.write("kagkit/adapters/grouper/old.py", "def name(a, b):\n    return a + b\n")
+        self.write("gungye_wiki/adapters/grouper/old.py", "def name(a, b):\n    return a + b\n")
         self.commit("feat(grouper): two", "-s")
         out = self.said(0)
         self.assertIn("test_stands_in", out)
@@ -191,7 +191,7 @@ class ReadyTest(unittest.TestCase):
         self.git("switch", "-q", "feat/group-by-calls")
         self.assertIn("note    release/1.2.0 has moved by 1; nothing collides", self.said(0, "--no-tests"))
         self.git("switch", "-q", BASE)
-        self.write("kagkit/adapters/grouper/calls.py", "NAME = 'others'\n")
+        self.write("gungye_wiki/adapters/grouper/calls.py", "NAME = 'others'\n")
         self.commit("feat: the same file")
         self.git("switch", "-q", "feat/group-by-calls")
         self.assertRegex(self.said(1, "--no-tests"), r"release/1\.2\.0 has moved by 2 and both changed: .*calls\.py")
@@ -275,7 +275,7 @@ class ReadyTest(unittest.TestCase):
 
     def test_the_tests_do_not_see_the_git_settings_of_the_user(self) -> None:
         self.good()
-        self.write("tests/test_calls.py", "import subprocess, unittest\nfrom kagkit.adapters.grouper.calls import NAME\nclass T(unittest.TestCase):\n    def test_it(self):\n"
+        self.write("tests/test_calls.py", "import subprocess, unittest\nfrom gungye_wiki.adapters.grouper.calls import NAME\nclass T(unittest.TestCase):\n    def test_it(self):\n"
                    "        self.assertEqual(subprocess.run(['git', 'config', '--global', 'commit.gpgsign'], capture_output=True, text=True).stdout, '')\n")
         self.commit("test: the settings", "-s")
         settings = self.repo.parent / "settings-of-the-user"
@@ -318,18 +318,65 @@ class ReadyTest(unittest.TestCase):
 
 
     def test_a_new_comment_that_tells_history_is_named(self) -> None:
-        self.write("kagkit/adapters/grouper/old.py", "NAME = 'old'  # since 0.1.0\nMORE = 1\n")
+        self.write("gungye_wiki/adapters/grouper/old.py", "NAME = 'old'  # since 0.1.0\nMORE = 1\n")
         self.git("switch", "-q", BASE)
         self.commit("feat: a comment that stands there already", "-s")
         self.git("switch", "-q", "feat/group-by-calls")
         self.git("merge", "-q", BASE)
-        self.write("kagkit/adapters/grouper/old.py", "NAME = 'old'  # since 0.1.0\n\nMORE = 1  # see #12\nTEXT = '#13 and 0.2.0'\n")
+        self.write("gungye_wiki/adapters/grouper/old.py", "NAME = 'old'  # since 0.1.0\n\nMORE = 1  # see #12\nTEXT = '#13 and 0.2.0'\n")
         self.good()
         out = self.said(0, "--no-tests")
-        self.assertIn("note    1 new comment line(s) name an issue or a version: kagkit/adapters/grouper/old.py:3 (#12)\n        -> say what the code does now", out)
-        self.write("kagkit/adapters/grouper/old.py", "NAME = 'old'  # since 0.1.0\n\nMORE = 1  # one more\nTEXT = '#13 and 0.2.0'\n")
+        self.assertIn("note    1 new comment line(s) name an issue or a version: gungye_wiki/adapters/grouper/old.py:3 (#12)\n        -> say what the code does now", out)
+        self.write("gungye_wiki/adapters/grouper/old.py", "NAME = 'old'  # since 0.1.0\n\nMORE = 1  # one more\nTEXT = '#13 and 0.2.0'\n")
         self.commit("docs: say what it is", "-s")
         self.assertIn("ok      no new comment names an issue or a version", self.said(0, "--no-tests"))
+
+
+class RepositoryFallbackTest(unittest.TestCase):
+    primary = "https://example.org/owner/new.git"
+    previous = "https://example.org/owner/previous"
+    fetch = ("fetch", "--quiet", "--no-tags")
+    heads = ("ls-remote", "--heads")
+
+    def check_origin(self, origin: str, urls: tuple[str, ...], available: str | None) -> None:
+        def git(*args: str, may_fail: bool = False) -> str:
+            match args:
+                case ("remote", "get-url", "origin"):
+                    return origin + "\n"
+                case ("fetch", "--quiet", "--no-tags", url, _):
+                    if url != available:
+                        raise ready_for_pr.CannotLook("repository unavailable")
+                    return ""
+                case ("ls-remote", "--heads", url, _):
+                    return f"abc\trefs/heads/{BASE}\n" if url == available else ""
+                case ("rev-parse", "--verify", "FETCH_HEAD^{commit}"):
+                    return "abc\n"
+                case _:
+                    self.fail(f"unexpected git call: {args}, may_fail={may_fail}")
+
+        with mock.patch.object(ready_for_pr, "REPO_URL", self.primary.removesuffix(".git")), mock.patch.object(ready_for_pr, "git", side_effect=git) as called:
+            if available is None:
+                with self.assertRaisesRegex(ready_for_pr.CannotLook, "repository unavailable"):
+                    ready_for_pr.newest(BASE)
+            else:
+                self.assertEqual(ready_for_pr.newest(BASE), "abc")
+            self.assertEqual([call.args[3] for call in called.call_args_list if call.args[:3] == self.fetch], list(urls))
+            called.reset_mock()
+
+            self.assertEqual(ready_for_pr.open_releases(), [BASE] if available else [])
+            self.assertEqual([call.args[2] for call in called.call_args_list if call.args[:2] == self.heads], list(urls))
+
+    def test_same_owner_origin_is_tried_with_one_git_suffix(self) -> None:
+        fallback = f"{self.previous}.git"
+        for origin in (self.previous, fallback):
+            with self.subTest(origin=origin):
+                self.check_origin(origin, (self.primary, fallback), fallback)
+
+    def test_a_different_owner_is_never_tried(self) -> None:
+        self.check_origin("https://example.org/owner-other/new.git", (self.primary,), None)
+
+    def test_the_primary_is_only_tried_once_if_it_matches_origin(self) -> None:
+        self.check_origin(self.primary, (self.primary,), None)
 
 
 class HistoryTest(unittest.TestCase):
@@ -363,7 +410,7 @@ class HistoryTest(unittest.TestCase):
 
 class ChosenTestsTest(unittest.TestCase):
     def test_a_grouper_gets_its_tests(self) -> None:
-        run, left = ready_for_pr.tests_for(["kagkit/adapters/grouper/mine.py", "scripts/_wiring.py", "tests/test_version.py"], ROOT / "tests")
+        run, left = ready_for_pr.tests_for(["gungye_wiki/adapters/grouper/mine.py", "scripts/_wiring.py", "tests/test_version.py"], ROOT / "tests")
         self.assertEqual(run[0], "test_version")  # changed itself
         self.assertIn("test_grouper", run)
         self.assertFalse(set(run) & set(left))
@@ -380,7 +427,7 @@ class ChosenTestsTest(unittest.TestCase):
 
     def test_a_new_file_gets_the_tests_that_walk_over_its_folder(self) -> None:
         walkers = {"test_links", "test_printed_commands", "test_patterns_end", "test_on_path"}  # none of them names a file that is new
-        for added, wanted in (("kagkit/application/wholly_new.py", walkers), ("scripts/wholly_new.py", {"test_printed_commands", "test_old_python", "test_only_a_person_says_so"}),
+        for added, wanted in (("gungye_wiki/application/wholly_new.py", walkers), ("scripts/wholly_new.py", {"test_printed_commands", "test_old_python", "test_only_a_person_says_so"}),
                               ("packs/wholly_new/types.toml", {"test_links", "test_several_packs", "test_relation_catalogue"})):
             with self.subTest(added):
                 run, left = ready_for_pr.tests_for([added], ROOT / "tests", added=[added])
@@ -388,7 +435,7 @@ class ChosenTestsTest(unittest.TestCase):
                 self.assertFalse(set(run) & set(left))
 
     def test_a_function_with_other_arguments_gets_the_tests_with_its_stand_ins(self) -> None:
-        name = "kagkit/adapters/pack/no_such_file.py"
+        name = "gungye_wiki/adapters/pack/no_such_file.py"
         self.assertNotIn("test_first_search_cut", ready_for_pr.tests_for([name], ROOT / "tests")[0])
         self.assertIn("test_first_search_cut", ready_for_pr.tests_for([name], ROOT / "tests", altered={"load"})[0])
 
@@ -400,18 +447,18 @@ class WalksTest(unittest.TestCase):
         return any(ready_for_pr.lists(walk, name) for walk in ready_for_pr.walks(self.HEAD + source))
 
     def test_the_ways_to_walk(self) -> None:
-        for source in ('(ROOT / "kagkit").rglob("*.py")', 'for top in ("kagkit", "scripts"):\n    for p in sorted((ROOT / top).rglob("*.py")):\n        pass',
-                       '[p for top in ("kagkit", "scripts") for p in (ROOT / top).rglob("*.py")]', '(ROOT / "kagkit" / "domain").glob("*.py")', '(ROOT / "kagkit/domain").iterdir()',
-                       'CODE = ROOT / "kagkit"\nCODE.rglob("*")', '(Path(__file__).parents[1] / "kagkit").rglob("*.py")', '(Path(__file__).parent.parent / "kagkit").glob("**/*.py")',
-                       '(ROOT / "kagkit").rglob(PATTERN)', 'import os\nos.walk(ROOT / "kagkit")', 'for folder in (ROOT / "kagkit").iterdir():\n    folder.glob("*.py")'):
+        for source in ('(ROOT / "gungye_wiki").rglob("*.py")', 'for top in ("gungye_wiki", "scripts"):\n    for p in sorted((ROOT / top).rglob("*.py")):\n        pass',
+                       '[p for top in ("gungye_wiki", "scripts") for p in (ROOT / top).rglob("*.py")]', '(ROOT / "gungye_wiki" / "domain").glob("*.py")', '(ROOT / "gungye_wiki/domain").iterdir()',
+                       'CODE = ROOT / "gungye_wiki"\nCODE.rglob("*")', '(Path(__file__).parents[1] / "gungye_wiki").rglob("*.py")', '(Path(__file__).parent.parent / "gungye_wiki").glob("**/*.py")',
+                       '(ROOT / "gungye_wiki").rglob(PATTERN)', 'import os\nos.walk(ROOT / "gungye_wiki")', 'for folder in (ROOT / "gungye_wiki").iterdir():\n    folder.glob("*.py")'):
             with self.subTest(source):
-                self.assertTrue(self.meets(source, "kagkit/domain/new.py"))
+                self.assertTrue(self.meets(source, "gungye_wiki/domain/new.py"))
 
     def test_what_walks_elsewhere(self) -> None:
-        for source in ('(ROOT / "scripts").rglob("*.py")', '(ROOT / "kagkit").glob("*.py")', '(ROOT / "kagkit").rglob("*.toml")', '(self.tmp / "kagkit").rglob("*.py")',
-                       'for folder in ("kagkit", "scripts"):\n    print(folder)\nfolder.rglob("*.py")', '(ROOT / "kagkit" / "domains").iterdir()', 'ROOT = ROOT / "x"\nROOT / "kagkit"'):
+        for source in ('(ROOT / "scripts").rglob("*.py")', '(ROOT / "gungye_wiki").glob("*.py")', '(ROOT / "gungye_wiki").rglob("*.toml")', '(self.tmp / "gungye_wiki").rglob("*.py")',
+                       'for folder in ("gungye_wiki", "scripts"):\n    print(folder)\nfolder.rglob("*.py")', '(ROOT / "gungye_wiki" / "domains").iterdir()', 'ROOT = ROOT / "x"\nROOT / "gungye_wiki"'):
             with self.subTest(source):
-                self.assertFalse(self.meets(source, "kagkit/domain/new.py"))
+                self.assertFalse(self.meets(source, "gungye_wiki/domain/new.py"))
         self.assertEqual(ready_for_pr.walks("x = ("), set())
 
 
@@ -423,8 +470,8 @@ class StandInsTest(unittest.TestCase):
         self.assertEqual((ready_for_pr.altered("", new), ready_for_pr.altered(old, "x = (")), (set(), set()))
 
     def test_stand_ins_of_a_test(self) -> None:
-        head = "from unittest import mock\nfrom unittest.mock import patch\nimport subprocess, json as j\nfrom pathlib import Path\nfrom kagkit.adapters import pack\nfrom kagkit.adapters.pack import Loader\n"
-        for source in ('mock.patch.object(Loader, "load", other)', 'patch.object(Loader, "load")', 'mock.patch("kagkit.adapters.pack.Loader.load")', "mock.patch.multiple(Loader, load=other)",
+        head = "from unittest import mock\nfrom unittest.mock import patch\nimport subprocess, json as j\nfrom pathlib import Path\nfrom gungye_wiki.adapters import pack\nfrom gungye_wiki.adapters.pack import Loader\n"
+        for source in ('mock.patch.object(Loader, "load", other)', 'patch.object(Loader, "load")', 'mock.patch("gungye_wiki.adapters.pack.Loader.load")', "mock.patch.multiple(Loader, load=other)",
                        '@mock.patch.object(pack.Loader, "load", autospec=True)\ndef f(): pass', "Loader.load = other", "def f():\n    pack.Loader.load = lambda *a: None"):
             with self.subTest(source):
                 self.assertEqual(ready_for_pr.stand_ins(head + source), {"load"})
@@ -443,7 +490,7 @@ class PagesTest(unittest.TestCase):
             text = (ROOT / page).read_text(encoding="utf-8")
             for target in re.findall(r"\]\((?!https?:|#)([^)#]+)", text):
                 self.assertTrue(((ROOT / page).parent / target).exists(), f"{page}: {target}")
-            for name in re.findall(r"`((?:kagkit|scripts|tests|docs|packs|agent-src)/[\w./-]+)`", text):
+            for name in re.findall(r"`((?:gungye_wiki|scripts|tests|docs|packs|agent-src)/[\w./-]+)`", text):
                 self.assertTrue((ROOT / name).exists(), f"{page}: {name}")
 
     def test_first_contribution_installs_skills_before_opening_the_ai(self) -> None:

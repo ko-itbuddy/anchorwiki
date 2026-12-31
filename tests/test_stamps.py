@@ -18,13 +18,13 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402, F401 - settings of its own
-from kagkit.adapters.codec import compression  # noqa: E402
-from kagkit.adapters.codec.on_disk import files_in  # noqa: E402
-from kagkit.adapters.system.change_time import changed_ns  # noqa: E402
-from kagkit.adapters.store import stamps  # noqa: E402
-from kagkit.adapters.store.file_tables import DumpFile, keep_stamps  # noqa: E402
-from kagkit.adapters.store.rows import Writing, make_tables  # noqa: E402
-from kagkit.domain.table_files import path_of, staged_as  # noqa: E402
+from gungye_wiki.adapters.codec import compression  # noqa: E402
+from gungye_wiki.adapters.codec.on_disk import files_in  # noqa: E402
+from gungye_wiki.adapters.system.change_time import changed_ns  # noqa: E402
+from gungye_wiki.adapters.store import stamps  # noqa: E402
+from gungye_wiki.adapters.store.file_tables import DumpFile, keep_stamps  # noqa: E402
+from gungye_wiki.adapters.store.rows import Writing, make_tables  # noqa: E402
+from gungye_wiki.domain.table_files import path_of, staged_as  # noqa: E402
 
 SECOND = 1_000_000_000
 TICK = 100  # ns: the disks of Windows count in this step, so a time that differs by less is the same time there

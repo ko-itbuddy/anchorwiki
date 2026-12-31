@@ -6,8 +6,8 @@ import importlib.util
 import unittest
 
 import tests  # noqa: F401  (settings of the test run)
-from kagkit.adapters.route_map.ts_calls import TsCallReader
-from kagkit.domain.route_map import MapConfig, show_path
+from gungye_wiki.adapters.route_map.ts_calls import TsCallReader
+from gungye_wiki.domain.route_map import MapConfig, show_path
 
 
 @unittest.skipUnless(importlib.util.find_spec("tree_sitter_typescript"), "needs the tree-sitter parsers")

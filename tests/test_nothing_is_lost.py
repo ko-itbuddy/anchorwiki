@@ -16,20 +16,20 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402,F401
-from kagkit.adapters import state_lock as state_lock_  # noqa: E402
-from kagkit.adapters.codec import journal  # noqa: E402
-from kagkit.adapters.system.file_lock import try_lock  # noqa: E402
-from kagkit.adapters.fs import LocalFS  # noqa: E402
-from kagkit.adapters.state_lock import state_lock  # noqa: E402
-from kagkit.adapters.store.unit import LivingChange  # noqa: E402
-from kagkit.adapters.vcs.state_folder import journal_question  # noqa: E402
-from kagkit.application.removal_uc import delete_rows, restore_rows  # noqa: E402
-from kagkit.application.follow_renames_uc import write_renamed  # noqa: E402
-from kagkit.application.read_from_uc import Filled, fill_read_from  # noqa: E402
-from kagkit.domain.faults import ChangedMeanwhile  # noqa: E402
-from kagkit.domain.peers import Identity  # noqa: E402
-from kagkit.domain.removal import DELETED  # noqa: E402
-from kagkit.domain.renamed import Renames, take_along  # noqa: E402
+from gungye_wiki.adapters import state_lock as state_lock_  # noqa: E402
+from gungye_wiki.adapters.codec import journal  # noqa: E402
+from gungye_wiki.adapters.system.file_lock import try_lock  # noqa: E402
+from gungye_wiki.adapters.fs import LocalFS  # noqa: E402
+from gungye_wiki.adapters.state_lock import state_lock  # noqa: E402
+from gungye_wiki.adapters.store.unit import LivingChange  # noqa: E402
+from gungye_wiki.adapters.vcs.state_folder import journal_question  # noqa: E402
+from gungye_wiki.application.removal_uc import delete_rows, restore_rows  # noqa: E402
+from gungye_wiki.application.follow_renames_uc import write_renamed  # noqa: E402
+from gungye_wiki.application.read_from_uc import Filled, fill_read_from  # noqa: E402
+from gungye_wiki.domain.faults import ChangedMeanwhile  # noqa: E402
+from gungye_wiki.domain.peers import Identity  # noqa: E402
+from gungye_wiki.domain.removal import DELETED  # noqa: E402
+from gungye_wiki.domain.renamed import Renames, take_along  # noqa: E402
 from tests.rows_contract import A, B, CLOCK, D, PACK, node  # noqa: E402
 from tests.test_ended_in_the_middle import Ended, moves_in, nth, stopped_at  # noqa: E402
 from tests.test_living_codec import _Wiki  # noqa: E402

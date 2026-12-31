@@ -7,15 +7,15 @@ from dataclasses import replace
 from pathlib import Path
 from unittest import mock
 
-from kagkit.adapters.fs import LocalFS
-from kagkit.adapters.git_merge import _companion_notes, _refuse_if_purged, _replace_row_from_commit, parse_take_key
-from kagkit.application.check_uc import _stored_values
-from kagkit.application.db_write_uc import DbFacts, ReadSource, _Drawer, _Merge
-from kagkit.application.import_items_uc import _File, _Import
-from kagkit.application.words_uc import next_words_review
-from kagkit.domain.imported import ImportFile, Item, Names, Place, Review
-from kagkit.domain.model import Drift, DriftStatus, DumpState, Rows, Source
-from kagkit.domain.redaction import find_values
+from gungye_wiki.adapters.fs import LocalFS
+from gungye_wiki.adapters.git_merge import _companion_notes, _refuse_if_purged, _replace_row_from_commit, parse_take_key
+from gungye_wiki.application.check_uc import _stored_values
+from gungye_wiki.application.db_write_uc import DbFacts, ReadSource, _Drawer, _Merge
+from gungye_wiki.application.import_items_uc import _File, _Import
+from gungye_wiki.application.words_uc import next_words_review
+from gungye_wiki.domain.imported import ImportFile, Item, Names, Place, Review
+from gungye_wiki.domain.model import Drift, DriftStatus, DumpState, Rows, Source
+from gungye_wiki.domain.redaction import find_values
 from scripts import add_source, build, check, delete, ingest, migrate, record, restore, words
 from scripts._wiring import load_kb_context
 from tests.living_codec import read_rows, write_rows
@@ -89,7 +89,7 @@ class ExtractionReviewTest(unittest.TestCase):
 class WikiCase(PeersCase):
     def setUp(self) -> None:
         super().setUp()
-        self.enterContext(mock.patch.dict(os.environ, {"HOME": str(self.tmp), "KAG_CACHE_DIR": str(self.tmp / "cache")}))
+        self.enterContext(mock.patch.dict(os.environ, {"HOME": str(self.tmp), "GUNGYE_WIKI_CACHE_DIR": str(self.tmp / "cache")}))
         kb = self.new_kb("wiki")
         self.args = ("--kb", str(kb))
         self.ctx = load_kb_context(str(kb), sources="skip")

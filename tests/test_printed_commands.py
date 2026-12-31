@@ -24,17 +24,17 @@ from pathlib import Path
 from unittest import mock
 
 from tests.living_codec import WikiCodec
-from kagkit.adapters.fs import LocalFS
-from kagkit.adapters.pack_toml import TomlPackLoader
-from kagkit.application.deleted_list_uc import DeletedList
-from kagkit.application.drawn_again_uc import drawn_again
-from kagkit.application.fetch_uc import load_fetch_stamp
-from kagkit.domain import shell_words
-from kagkit.domain.answer_schema import NEXT_PAGE, AnswerPacket, build_answer_packet, render_answer_markdown
-from kagkit.domain.model import Rows
-from kagkit.domain.removal import Deletions
-from kagkit.domain.shell_words import in_powershell, quoted
-from kagkit.domain.shown_groups import Beside, GroupList, lines_beside, list_table
+from gungye_wiki.adapters.fs import LocalFS
+from gungye_wiki.adapters.pack_toml import TomlPackLoader
+from gungye_wiki.application.deleted_list_uc import DeletedList
+from gungye_wiki.application.drawn_again_uc import drawn_again
+from gungye_wiki.application.fetch_uc import load_fetch_stamp
+from gungye_wiki.domain import shell_words
+from gungye_wiki.domain.answer_schema import NEXT_PAGE, AnswerPacket, build_answer_packet, render_answer_markdown
+from gungye_wiki.domain.model import Rows
+from gungye_wiki.domain.removal import Deletions
+from gungye_wiki.domain.shell_words import in_powershell, quoted
+from gungye_wiki.domain.shown_groups import Beside, GroupList, lines_beside, list_table
 from scripts import _filters, answer, build, check, delete, query, record, restore, sync, update
 from scripts import map as map_script
 from scripts._filters import deleted_table
@@ -46,41 +46,41 @@ BAD = "rule.x'; touch PWNED; '"
 KEY = f"node:{BAD}"
 
 # A command has begun and its sentence has not ended: a value here is an argument.
-_IN_COMMAND = re.compile(r"(?:\w+\.py|\banc [a-z]+|(?<![\w-])--[a-z][a-z-]*)(?:[ =](?:[^;:,()\n]|:(?!\s))*)?$")
+_IN_COMMAND = re.compile(r"(?:\w+\.py|\bgye [a-z]+|(?<![\w-])--[a-z][a-z-]*)(?:[ =](?:[^;:,()\n]|:(?!\s))*)?$")
 # Values that no knowledge base gives, each looked at: (file, value).
 _OURS = {
-    ("kagkit/adapters/lsp/catalog.py", "server.name"), ("kagkit/adapters/lsp/installer.py", "server.name"),
-    ("kagkit/application/map_uc.py", "use.server"), ("scripts/lsp.py", "parser['extra']"),  # names in this program
-    ("kagkit/adapters/peers.py", "peer.name"), ("scripts/peers.py", "twin"),  # letters, digits and "-" only
+    ("gungye_wiki/adapters/lsp/catalog.py", "server.name"), ("gungye_wiki/adapters/lsp/installer.py", "server.name"),
+    ("gungye_wiki/application/map_uc.py", "use.server"), ("scripts/lsp.py", "parser['extra']"),  # names in this program
+    ("gungye_wiki/adapters/peers.py", "peer.name"), ("scripts/peers.py", "twin"),  # letters, digits and "-" only
     ("scripts/add_source.py", "args.kind"),  # a kind of the pack that has just been found there
     ("scripts/sync.py", "sec"), ("scripts/push_check.py", "option"), ("scripts/push_check.py", "os.sep"),
-    ("kagkit/adapters/lsp/installer.py", "_REGISTRY"), ("kagkit/application/skill_budget_uc.py", "profile"),
+    ("gungye_wiki/adapters/lsp/installer.py", "_REGISTRY"), ("gungye_wiki/application/skill_budget_uc.py", "profile"),
     # files that the installer writes with the folder of the program itself, quoted there in their own way
-    *(("scripts/anc.py", name) for name in ("quoted[0]", "quoted[1]", "ROOT", "script")),
-    *(("kagkit/adapters/projection/_hook_command.py", name) for name in ("root", "path", "agent")),
+    *(("scripts/gye.py", name) for name in ("quoted[0]", "quoted[1]", "ROOT", "script")),
+    *(("gungye_wiki/adapters/projection/_hook_command.py", name) for name in ("root", "path", "agent")),
     # the versions of Python and the short program that the hook starts, all written in that file
-    *(("kagkit/adapters/projection/_hook_command.py", name) for name in ("ask", "oldest")),
+    *(("gungye_wiki/adapters/projection/_hook_command.py", name) for name in ("ask", "oldest")),
     ("scripts/release_notes.py", "version"), ("scripts/release_notes.py", "REPO_URL"),  # digits and dots, and our own address
     # what quotes a value itself: for a shell, and for SQL
-    ("kagkit/domain/shell_words.py", """re.sub("(['\u2018\u2019\u201a\u201b])", '\\\\1\\\\1', text)"""),
-    ("kagkit/adapters/store/tables.py", """value.replace("'", "''")"""), ("kagkit/adapters/store/subtypes.py", """value.replace("'", "''")"""), ("kagkit/adapters/codec/sqldump.py", """text.replace("'", "''")"""), ("kagkit/adapters/codec/sqldump.py", """''.join(buf).replace("'", "''")"""),
-    ("kagkit/adapters/codec/sqldump6.py", """text.replace("'", "''")"""), ("kagkit/adapters/codec/sqldump6.py", """''.join(buf).replace("'", "''")"""),
+    ("gungye_wiki/domain/shell_words.py", """re.sub("(['\u2018\u2019\u201a\u201b])", '\\\\1\\\\1', text)"""),
+    ("gungye_wiki/adapters/store/tables.py", """value.replace("'", "''")"""), ("gungye_wiki/adapters/store/subtypes.py", """value.replace("'", "''")"""), ("gungye_wiki/adapters/codec/sqldump.py", """text.replace("'", "''")"""), ("gungye_wiki/adapters/codec/sqldump.py", """''.join(buf).replace("'", "''")"""),
+    ("gungye_wiki/adapters/codec/sqldump6.py", """text.replace("'", "''")"""), ("gungye_wiki/adapters/codec/sqldump6.py", """''.join(buf).replace("'", "''")"""),
     ("scripts/_linked.py", "beside"), ("scripts/add_source.py", "said"),
-    ("kagkit/adapters/which_kb.py", "option"), ("kagkit/domain/shown_groups.py", "more"),  # one of two fixed texts, or nothing
-    ("kagkit/application/skill_budget_uc.py", "'\\n'.join(disabled)"),  # lines of a file, below a comment
+    ("gungye_wiki/adapters/which_kb.py", "option"), ("gungye_wiki/domain/shown_groups.py", "more"),  # one of two fixed texts, or nothing
+    ("gungye_wiki/application/skill_budget_uc.py", "'\\n'.join(disabled)"),  # lines of a file, below a comment
     # the name of an option or of a command in a message, and no command to paste
-    ("kagkit/application/deleted_list_uc.py", "most"), ("kagkit/application/deleted_list_uc.py", "way"), ("kagkit/application/deleted_list_uc.py", "after"),
-    ("kagkit/application/query_uc.py", "page.after"), ("kagkit/application/seed_uc.py", "page.after"), ("kagkit/domain/filters.py", "pack.max_rows"), ("kagkit/domain/filters.py", "way"),
+    ("gungye_wiki/application/deleted_list_uc.py", "most"), ("gungye_wiki/application/deleted_list_uc.py", "way"), ("gungye_wiki/application/deleted_list_uc.py", "after"),
+    ("gungye_wiki/application/query_uc.py", "page.after"), ("gungye_wiki/application/seed_uc.py", "page.after"), ("gungye_wiki/domain/filters.py", "pack.max_rows"), ("gungye_wiki/domain/filters.py", "way"),
     ("scripts/_filters.py", "way"), ("scripts/migrate.py", "err"), ("scripts/migrate.py", "done.error"),
-    ("kagkit/application/links_uc.py", "there"),  # quoted in the line above; another function there uses the name for something else
-    ("kagkit/application/update_uc.py", "value"),  # looked for in SQL
-    ("kagkit/adapters/which_kb.py", "name"),  # a name on the list of the user: letters, digits and "-" only
-    ("kagkit/domain/versions_fit.py", "name"), ("scripts/doctor.py", "name"),  # such a name, or a folder that doctor.py has quoted
-    ("kagkit/domain/versions_fit.py", "_STEP[codec]"), ("kagkit/domain/versions_fit.py", "same"), ("kagkit/domain/versions_fit.py", "shim.version"),
-    ("kagkit/domain/shown_groups.py", "asked"), ("kagkit/domain/shown_groups.py", "after"),  # what the user has just typed, in a message
-    ("kagkit/adapters/vcs/state_folder.py", "*map(quoted, names)"), ("kagkit/adapters/vcs/state_folder.py", "*map(quoted, tops)"),  # each one quoted
+    ("gungye_wiki/application/links_uc.py", "there"),  # quoted in the line above; another function there uses the name for something else
+    ("gungye_wiki/application/update_uc.py", "value"),  # looked for in SQL
+    ("gungye_wiki/adapters/which_kb.py", "name"),  # a name on the list of the user: letters, digits and "-" only
+    ("gungye_wiki/domain/versions_fit.py", "name"), ("scripts/doctor.py", "name"),  # such a name, or a folder that doctor.py has quoted
+    ("gungye_wiki/domain/versions_fit.py", "_STEP[codec]"), ("gungye_wiki/domain/versions_fit.py", "same"), ("gungye_wiki/domain/versions_fit.py", "shim.version"),
+    ("gungye_wiki/domain/shown_groups.py", "asked"), ("gungye_wiki/domain/shown_groups.py", "after"),  # what the user has just typed, in a message
+    ("gungye_wiki/adapters/vcs/state_folder.py", "*map(quoted, names)"), ("gungye_wiki/adapters/vcs/state_folder.py", "*map(quoted, tops)"),  # each one quoted
     ("scripts/sync.py", "text"),  # what quotes a value itself, for systemd
-    ("kagkit/domain/checks.py", "'' if named == NO_GROUPER else ', and without --clear it calculates them anew'"),  # one of two fixed texts
+    ("gungye_wiki/domain/checks.py", "'' if named == NO_GROUPER else ', and without --clear it calculates them anew'"),  # one of two fixed texts
     ("scripts/_filters.py", "ctx.pack.max_rows"), ("scripts/trust.py", "'-missing' if args.remove_missing else ''"),
 }
 _SAFE_CALLS = {"quoted", "in_powershell", "len", "_for_systemd"}
@@ -266,10 +266,10 @@ class TestEveryPrintedCommand(unittest.TestCase):
 
     def test_no_value_stands_in_a_command_without_the_helper(self) -> None:
         found = []
-        for folder in ("kagkit", "scripts"):
+        for folder in ("gungye_wiki", "scripts"):
             for path in sorted((ROOT / folder).rglob("*.py")):
                 found += unquoted(path.read_text(encoding="utf-8"), path.relative_to(ROOT).as_posix())
-        self.assertEqual(found, [], "use quoted() of kagkit/domain/shell_words.py, and in_powershell() beside the command")
+        self.assertEqual(found, [], "use quoted() of gungye_wiki/domain/shell_words.py, and in_powershell() beside the command")
 
     def test_no_command_with_a_value_stands_between_marks(self) -> None:
         for text in ('f"run `map.py --kb {quoted(kb)}` next"', 'out = f"git -C {quoted(kb)} rm"\nf"`{out}` takes them out"'):
@@ -277,17 +277,17 @@ class TestEveryPrintedCommand(unittest.TestCase):
         for text in ('f"run map.py --kb {quoted(kb)}"', 'f"`map.py` --kb {quoted(kb)}"', 'f"`{name}` is no kind"', 'f"`{span(quoted(item))}`"'):
             self.assertEqual(between_marks(text, "x.py"), [], text)
         found = []
-        for folder in ("kagkit", "scripts"):
+        for folder in ("gungye_wiki", "scripts"):
             for path in sorted((ROOT / folder).rglob("*.py")):
                 found += between_marks(path.read_text(encoding="utf-8"), path.relative_to(ROOT).as_posix())
         # to_copy() itself, which gives words for a value that holds a backtick
-        self.assertEqual([x for x in found if not x.startswith("kagkit/domain/told.py:")], [], "use to_copy() of kagkit/domain/told.py in Markdown, no marks elsewhere")
+        self.assertEqual([x for x in found if not x.startswith("gungye_wiki/domain/told.py:")], [], "use to_copy() of gungye_wiki/domain/told.py in Markdown, no marks elsewhere")
 
 
 _SCRIPT = re.compile(r"(?<![\w/.-])(?:scripts/)?(\w+)\.py\b")
 _ENDS = re.compile(r"[`;|&,)\n\"]|:\s")  # where the words of one command are over
 _OPTION = re.compile(r"(?<![\w-])--[a-z][a-z0-9-]*")
-_VERB = re.compile(r"[ \t]+([a-z][a-z_]*)")  # `anc.py <name> ...` hands on to the script of that name
+_VERB = re.compile(r"[ \t]+([a-z][a-z_]*)")  # `gye.py <name> ...` hands on to the script of that name
 
 
 class _Parser(Exception):
@@ -322,7 +322,7 @@ def named_options(source: str) -> Iterator[tuple[int, str, str]]:
         found = list(_SCRIPT.finditer(text))
         for here, then in zip(found, [*found[1:], None]):
             script, rest = here[1], text[here.end():then.start() if then else len(text)]
-            if script == "anc":
+            if script == "gye":
                 verb = _VERB.match(rest)
                 script = verb[1] if verb else ""
             if script in scripts:
@@ -341,7 +341,7 @@ class TestEveryNamedOption(unittest.TestCase):
     def test_no_printed_command_names_an_option_that_its_script_does_not_have(self) -> None:
         has: dict[str, set[str]] = {}
         wrong = []
-        for folder in ("kagkit", "scripts", "hooks"):
+        for folder in ("gungye_wiki", "scripts", "hooks"):
             for path in sorted((ROOT / folder).rglob("*.py")):
                 for line, script, option in named_options(path.read_text(encoding="utf-8")):
                     if option not in has.setdefault(script, options_of(script)):
@@ -454,7 +454,7 @@ class TestAStrangersId(PeersCase):
         self.holds(self.said(check), "restore.py")
 
     def test_a_row_that_two_branches_lost(self) -> None:
-        from kagkit.adapters.codec import sqldump6
+        from gungye_wiki.adapters.codec import sqldump6
 
         self.forge(self.rule(BAD), self.rule("rule.y"))
         self.gone()
@@ -645,7 +645,7 @@ class TestAStrangersId(PeersCase):
         rows.upsert("node", node)
         rows, gone = Deletions([]).delete(rows, [old], "2026-01-01T00:00:00Z", "x")
         rows.upsert("node", {**node, "id": new})
-        with mock.patch("kagkit.application.drawn_again_uc._texts", return_value={"same"}):
+        with mock.patch("gungye_wiki.application.drawn_again_uc._texts", return_value={"same"}):
             said, = drawn_again(mock.Mock(rows=rows, deletions=gone), lambda _: frozenset())
         self.holds(said, "restore.py", old)
         self.holds(said, "delete.py", f"node:{new}")

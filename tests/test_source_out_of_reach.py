@@ -10,7 +10,7 @@ from pathlib import Path
 from unittest import mock
 
 from tests.living_codec import WikiCodec
-from kagkit.adapters.own_source import folders_of
+from gungye_wiki.adapters.own_source import folders_of
 from scripts import add_source, answer, check, clear_old_text, delete, fetch, ingest, init, query, sync, update
 from tests import in_program
 from tests.test_peers import run
@@ -23,7 +23,7 @@ EMPTY = "its folder is empty now"
 class OutOfReachTest(unittest.TestCase):
     def setUp(self) -> None:
         self.top = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
-        self.enterContext(mock.patch.dict(os.environ, {"KAG_CONFIG_DIR": str(self.top / "config"), "KAG_CACHE_DIR": str(self.top / "cache")}))
+        self.enterContext(mock.patch.dict(os.environ, {"GUNGYE_WIKI_CONFIG_DIR": str(self.top / "config"), "GUNGYE_WIKI_CACHE_DIR": str(self.top / "cache")}))
         self.kb, self.plan, self.tea = self.top / "kb", self.top / "docs" / "plan", self.top / "tea"
         (self.plan / "sub").mkdir(parents=True)
         self.tea.mkdir()

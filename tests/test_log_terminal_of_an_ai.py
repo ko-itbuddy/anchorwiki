@@ -8,8 +8,8 @@ import sys
 import unittest
 from unittest import mock
 
-from kagkit.adapters.ai_session import NAMES
-from kagkit.adapters.own_log import own_log_file, read_own_log
+from gungye_wiki.adapters.ai_session import NAMES
+from gungye_wiki.adapters.own_log import own_log_file, read_own_log
 from scripts import init
 from tests.test_log_repos import RepoCase
 from tests.test_log_write import DAY

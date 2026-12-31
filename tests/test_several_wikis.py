@@ -15,9 +15,9 @@ from typing import Any
 from unittest import mock
 
 import tests  # noqa: F401 - settings of its own
-from kagkit.domain.answer_schema import AnswerPacket, CitedFact, EvidencePin
-from kagkit.domain.answer_set import Asked, in_brief, overview
-from kagkit.domain.short_answer import LEAST
+from gungye_wiki.domain.answer_schema import AnswerPacket, CitedFact, EvidencePin
+from gungye_wiki.domain.answer_set import Asked, in_brief, overview
+from gungye_wiki.domain.short_answer import LEAST
 from scripts import answer, peers
 from tests.folders import remove_tree
 
@@ -41,7 +41,7 @@ class TestSeveralWikis(unittest.TestCase):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         self.top = Path(temporary.name).resolve()
-        self.enterContext(mock.patch.dict(os.environ, {"KAG_CONFIG_DIR": str(self.top / "settings"), "KAG_CACHE_DIR": str(self.top / "cache")}))
+        self.enterContext(mock.patch.dict(os.environ, {"GUNGYE_WIKI_CONFIG_DIR": str(self.top / "settings"), "GUNGYE_WIKI_CACHE_DIR": str(self.top / "cache")}))
         (self.top / "empty").mkdir()
         self.enterContext(contextlib.chdir(self.top / "empty"))
 
@@ -127,7 +127,7 @@ class TestSeveralWikis(unittest.TestCase):
         self.assertIn("`library`", next((line for line in out.splitlines() if said in line), ""), out)
 
     def test_untrusted_kb_is_one_line_and_not_duplicated_on_stderr(self) -> None:
-        from kagkit.domain.model import UntrustedRepositoryError
+        from gungye_wiki.domain.model import UntrustedRepositoryError
 
         self.two()
         real_ask = answer._answer

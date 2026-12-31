@@ -23,14 +23,14 @@ from scripts._python import stop_if_too_old  # noqa: E402
 
 stop_if_too_old("import_items", packages=True)  # before an import that such a Python cannot do
 
-from kagkit.domain.redaction import mask_values  # noqa: E402
-from kagkit.domain.shell_words import in_powershell, quoted  # noqa: E402
-from kagkit.domain.told import one_line  # noqa: E402
+from gungye_wiki.domain.redaction import mask_values  # noqa: E402
+from gungye_wiki.domain.shell_words import in_powershell, quoted  # noqa: E402
+from gungye_wiki.domain.told import one_line  # noqa: E402
 from scripts._terminal import somebody_there  # noqa: E402
 from scripts._wiring import add_kb_option, closes_snapshots, load_kb_context, make_evidence_adapters, make_vcs_by_kind  # noqa: E402
 
 if TYPE_CHECKING:
-    from kagkit.application.import_items_uc import CodeNow, Left, Outcome
+    from gungye_wiki.application.import_items_uc import CodeNow, Left, Outcome
     from scripts._wiring import KBContext
 
 ONLY_A_PERSON = 4  # as push_check.py says it
@@ -39,7 +39,7 @@ SHOWN = 20  # so many reasons, unless --all asks for each
 
 def _own_place(ctx: KBContext, code: CodeNow, path: Path, text: str) -> tuple[str, str] | str:
     """Source and path of the file itself, or why what rests on no line of code cannot cite it."""
-    from kagkit.domain.imported import NotTaken, lines_of
+    from gungye_wiki.domain.imported import NotTaken, lines_of
 
     held, first = "", {copy: folder for folder, copy in ctx.fs.redirects.items()}  # a source is read from a copy of its last commit
     for name, source in code.sources.items():
@@ -119,8 +119,8 @@ def main(argv: list[str] | None = None) -> int:
         print("FAIL import_items nothing was written; only a person can take the reviews of a file, in a terminal", file=sys.stderr)
         return ONLY_A_PERSON
 
-    from kagkit.adapters.store.foreign_items import read_import_file
-    from kagkit.application.import_items_uc import CodeNow, import_items
+    from gungye_wiki.adapters.store.foreign_items import read_import_file
+    from gungye_wiki.application.import_items_uc import CodeNow, import_items
 
     path = Path(args.file).resolve()
     try:

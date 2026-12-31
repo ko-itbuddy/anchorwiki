@@ -24,8 +24,8 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402,F401
-from kagkit.domain.row_time import as_text  # noqa: E402
-from kagkit.ports.rows import Why  # noqa: E402
+from gungye_wiki.domain.row_time import as_text  # noqa: E402
+from gungye_wiki.ports.rows import Why  # noqa: E402
 from scripts import build, delete, fetch, migrate, query, restore, sync  # noqa: E402
 from tests.living_codec import LivingCodec  # noqa: E402
 from tests.test_deletion import _KB, X  # noqa: E402

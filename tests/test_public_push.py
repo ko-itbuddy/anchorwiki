@@ -19,15 +19,15 @@ from unittest import mock
 
 import tests  # noqa: E402, F401 - settings of its own
 from tests.links_here import LINKS, NO_LINKS  # noqa: E402
-from kagkit.adapters.peers import read_identity
-from kagkit.adapters.push_answers import AnswersOfThisUser, answers_file
-from kagkit.adapters.vcs.public_remote import AnonymousQuestion
-from kagkit.adapters.vcs.push_hook import BESIDE, LINE, MARK, GitPushedTrees, hook_text
-from kagkit.adapters.vcs import git_facts, public_remote, push_hook
-from kagkit.adapters.vcs.questions import open_questions
-from kagkit.adapters.vcs.trust import remember
-from kagkit.application import push_check_uc
-from kagkit.domain.publicity import NOT_PUBLIC, PUBLIC, UNKNOWN, Seen, address_of, is_declared, kb_configs, verdict
+from gungye_wiki.adapters.peers import read_identity
+from gungye_wiki.adapters.push_answers import AnswersOfThisUser, answers_file
+from gungye_wiki.adapters.vcs.public_remote import AnonymousQuestion
+from gungye_wiki.adapters.vcs.push_hook import BESIDE, LINE, MARK, GitPushedTrees, hook_text
+from gungye_wiki.adapters.vcs import git_facts, public_remote, push_hook
+from gungye_wiki.adapters.vcs.questions import open_questions
+from gungye_wiki.adapters.vcs.trust import remember
+from gungye_wiki.application import push_check_uc
+from gungye_wiki.domain.publicity import NOT_PUBLIC, PUBLIC, UNKNOWN, Seen, address_of, is_declared, kb_configs, verdict
 from scripts import check, doctor, init, peers, push_check
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -137,7 +137,7 @@ class ServerCase(unittest.TestCase):
         settings.write_text("[user]\n\tname = t\n\temail = t@example.invalid\n[protocol \"ext\"]\n\tallow = always\n", encoding="utf-8")
         env = {k: v for k, v in os.environ.items() if not k.upper().endswith("_PROXY") and not k.startswith("GIT_")}
         env |= {
-            "HOME": str(home), "USERPROFILE": str(home), "KAG_CONFIG_DIR": str(self.tmp / "settings"),
+            "HOME": str(home), "USERPROFILE": str(home), "GUNGYE_WIKI_CONFIG_DIR": str(self.tmp / "settings"),
             "GIT_CONFIG_GLOBAL": str(settings), "GIT_CONFIG_NOSYSTEM": "1",
         }
         self.enterContext(mock.patch.dict(os.environ, env, clear=True))
@@ -468,7 +468,7 @@ class TestHookFile(PushCase):
         # git reaches this one, but nobody can ask it: the push stops, and nothing went up.
         stopped = self.git("push", f"ext::git %s {bare.as_posix()}", "main", ok=False)
         self.assertNotEqual(stopped.returncode, 0)
-        self.assertIn("AnchorWiki가 이 push를 멈췄습니다", stopped.stderr)
+        self.assertIn("Gungye Wiki가 이 push를 멈췄습니다", stopped.stderr)
         self.assertEqual(self.git("rev-parse", "main", cwd=bare).stdout.strip(), sha)
         self.git("push", "-q", "--no-verify", f"ext::git %s {bare.as_posix()}", "main")
         self.assertNotEqual(self.git("rev-parse", "main", cwd=bare).stdout.strip(), sha)
@@ -482,7 +482,7 @@ class TestHookFile(PushCase):
         self.commit()
         os.environ["PATH"] = f"{os.pathsep}.{os.pathsep}{os.environ['PATH']}"
         stopped = self.git("push", f"ext::git %s {self.bare().as_posix()}", "main", ok=False)
-        self.assertIn("AnchorWiki stopped this push", stopped.stderr)
+        self.assertIn("Gungye Wiki stopped this push", stopped.stderr)
         self.assertFalse(marker.exists())
 
     def test_a_push_from_another_folder_is_seen_too(self) -> None:
@@ -506,7 +506,7 @@ class TestHookFile(PushCase):
             with self.subTest(cwd=cwd, args=args):
                 done = self.git(*args, "push", to, "main", ok=False, cwd=cwd)
                 self.assertNotEqual(done.returncode, 0)
-                self.assertIn("AnchorWiki stopped this push", done.stderr)
+                self.assertIn("Gungye Wiki stopped this push", done.stderr)
                 self.assertIn("The knowledge base kb/ is not declared public", done.stderr)
         self.assertEqual(self.git("for-each-ref", cwd=bare).stdout, "")
 
@@ -516,8 +516,8 @@ class TestHookFile(PushCase):
         bare = self.bare()
         self.hook.write_text(hook_text((self.tmp / "gone's").as_posix()), encoding="utf-8", newline="\n")
         done = self.git("push", str(bare), "main")
-        self.assertIn("AnchorWiki WARN", done.stderr)
-        self.assertEqual(done.stderr.count("AnchorWiki WARN"), 2)  # one line in each language
+        self.assertIn("Gungye Wiki WARN", done.stderr)
+        self.assertEqual(done.stderr.count("Gungye Wiki WARN"), 2)  # one line in each language
 
     def test_a_hook_of_someone_else_stays_as_it_is(self) -> None:
         self.fake_uv()
@@ -691,7 +691,7 @@ class TestHookFile(PushCase):
                 with self.subTest(place=place, cwd=cwd):
                     done = self.git(f"--git-dir={place}", "push", to, "main", cwd=cwd, ok=False)
                     self.assertNotEqual(done.returncode, 0)
-                    self.assertIn("AnchorWiki stopped this push", done.stderr)
+                    self.assertIn("Gungye Wiki stopped this push", done.stderr)
 
     def test_off_for_every_kb_on_this_computer(self) -> None:
         self.new_kb()
@@ -786,10 +786,10 @@ class TestHookFile(PushCase):
         self.commit()
         bin_dir = self.tmp / "bin"
         bin_dir.mkdir()
-        marker = self.tmp / "anc-ran"
-        anc = bin_dir / "anc"
-        anc.write_text(f"#!/bin/sh\necho \"$@\" > '{marker.as_posix()}'\nexit 0\n", encoding="utf-8", newline="\n")
-        anc.chmod(0o755)
+        marker = self.tmp / "gye-ran"
+        gye = bin_dir / "gye"
+        gye.write_text(f"#!/bin/sh\necho \"$@\" > '{marker.as_posix()}'\nexit 0\n", encoding="utf-8", newline="\n")
+        gye.chmod(0o755)
         old_ver = self.tmp / "program" / "versions" / "0.8.1"
         self.hook.write_text(hook_text(old_ver.as_posix()), encoding="utf-8", newline="\n")
         old_path = os.environ["PATH"]
@@ -801,7 +801,7 @@ class TestHookFile(PushCase):
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertTrue(marker.is_file())
         self.assertIn("push_check --hook", marker.read_text(encoding="utf-8"))
-        self.assertNotIn("AnchorWiki WARN", done.stderr)
+        self.assertNotIn("Gungye Wiki WARN", done.stderr)
 
     def test_worktrees_share_it(self) -> None:
         self.new_kb()

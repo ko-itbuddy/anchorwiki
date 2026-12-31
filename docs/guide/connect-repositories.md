@@ -9,22 +9,22 @@
 지도는 언어 서버가 그립니다. 편집기가 "정의로 이동"에 쓰는 것과 같은 프로그램입니다. 무엇이 깔려 있는지 먼저 보세요.
 
 ```bash
-uv run scripts/anc.py list
+uv run scripts/gye.py list
 ```
 
 서점 예제에는 `typescript`, `java`, `spring`이 필요합니다. 아래 명령은 출처와 크기만 보여 주고 내려받지 않습니다.
 
 ```bash
-uv run scripts/anc.py install typescript java spring
+uv run scripts/gye.py install typescript java spring
 ```
 
 괜찮으면 `--yes`를 붙여 내려받습니다. 모두 합쳐 약 165 MB이고, Node 20 이상과 Java 21 이상이 있어야 합니다. Spring은 `java`와 `spring`이 둘 다 필요합니다.
 
 ```bash
-uv run scripts/anc.py install typescript java spring --yes
+uv run scripts/gye.py install typescript java spring --yes
 ```
 
-내 폴더 아래 `~/.local/share/anchorwiki/`에만 깔립니다. 지울 때는 `uv run scripts/anc.py uninstall <이름>`을 씁니다.
+내 폴더 아래 `~/.local/share/gungye-wiki/`에만 깔립니다. 지울 때는 `uv run scripts/gye.py uninstall <이름>`을 씁니다.
 
 ### Python 코드만 읽을 때
 
@@ -38,11 +38,11 @@ uv run scripts/update.py --no-map --kb ../team-wiki/kb
 
 ## 2. 저장소 등록하기
 
-`../../anchorwiki`는 AnchorWiki를 `git clone`으로 받은 폴더입니다. 한 줄로 설치했다면 [anchorwiki-examples](https://github.com/ko-itbuddy/anchorwiki-examples)를 받아 그 안의 `bookshop/` 경로를 적으세요.
+`../../gungye-wiki`는 궁예위키를 `git clone`으로 받은 폴더입니다. 한 줄로 설치했다면 [examples](https://github.com/ko-itbuddy/gungye-wiki/tree/main/examples)를 받아 그 안의 `bookshop/` 경로를 적으세요.
 
 ```bash
-uv run scripts/add_source.py web ../../anchorwiki/examples/bookshop/web --kind code --branch main --kb ../team-wiki/kb
-uv run scripts/add_source.py api ../../anchorwiki/examples/bookshop/api --kind code --branch main --settings '{"ddl":{"dialect":"mysql","schema":"bookshop"}}' --kb ../team-wiki/kb
+uv run scripts/add_source.py web ../../gungye-wiki/examples/bookshop/web --kind code --branch main --kb ../team-wiki/kb
+uv run scripts/add_source.py api ../../gungye-wiki/examples/bookshop/api --kind code --branch main --settings '{"ddl":{"dialect":"mysql","schema":"bookshop"}}' --kb ../team-wiki/kb
 uv run scripts/fetch.py --kb ../team-wiki/kb
 ```
 
@@ -101,12 +101,16 @@ ok tables table=2 column=4 references=1 reads=0 creates=0 updates=0 deletes=0 wr
 
 ### C# · Unity 및 Lua · Luau (Roblox)
 
-- **C# · Unity:** `anc install csharp --yes`로 `csharp-ls`를 설치하면(.NET 10 이상) C# 소스의 호출·관계 지도를 그릴 수 있습니다.
-- **Lua · Luau (Roblox):** `anc install luau --yes`로 `luau-lsp` 1.71.0을 설치하면(별도 런타임 불필요, 4.3-7.9 MB) `.lua`/`.luau` 호출 관계와 Rojo `default.project.json` 트리, `RemoteEvent`/`RemoteFunction`, `DataStoreService`, `MarketplaceService`, `CollectionService` 연결을 정규식 코드 파서 없이 읽습니다.
+- **C# · Unity:** `gye install csharp --yes`로 `csharp-ls`를 설치하면(.NET 10 이상) C# 소스의 호출·관계 지도를 그릴 수 있습니다.
+- **Lua · Luau (Roblox):** `gye install luau --yes`로 `luau-lsp` 1.71.0을 설치하면(별도 런타임 불필요, 4.3-7.9 MB) `.lua`/`.luau` 호출 관계와 Rojo `default.project.json` 트리, `RemoteEvent`/`RemoteFunction`, `DataStoreService`, `MarketplaceService`, `CollectionService` 연결을 정규식 코드 파서 없이 읽습니다.
+
+### 0.10.0 코드 관계
+
+Roblox와 Unity 6의 자산·스크립트 관계, 서버 템플릿 경로, `job`·`topic`, 브로커, 미들웨어, SQL 루틴, ORM DDL을 지도에 그립니다. 클론을 찾지 못한 관계는 따로 표시합니다. 확인된 주석 줄도 인용할 수 있습니다.
 
 ### 읽지 못하는 프레임워크의 API
 
-AnchorWiki가 직접 읽는 서버 API는 Spring, Laravel, FastAPI, NestJS, Express의 것입니다. Gin, Rails, Flask, Fastify 같은 다른 프레임워크의 API는 [OWASP Noir](https://owasp.org/www-project-noir/)가 설치돼 있으면 그 결과로 채웁니다. 1.6.0으로 시험했습니다. Noir는 직접 설치해야 하고, 없으면 이 API 없이 지도를 그립니다.
+궁예위키가 직접 읽는 서버 API는 Spring, Laravel, FastAPI, NestJS, Express의 것입니다. Gin, Rails, Flask, Fastify 같은 다른 프레임워크의 API는 [OWASP Noir](https://owasp.org/www-project-noir/)가 설치돼 있으면 그 결과로 채웁니다. 1.6.0으로 시험했습니다. Noir는 직접 설치해야 하고, 없으면 이 API 없이 지도를 그립니다.
 
 Noir에는 커밋된 파일만 줍니다. AI를 쓰거나 서버에 요청을 보내는 기능은 켜지 않으며, 내 Noir 설정 파일도 읽지 않습니다. Noir가 읽은 API에는 `read by OWASP Noir 1.6.0`이라고 표시하고 `미확인`으로 둡니다. 다음과 같은 한계가 있기 때문입니다.
 
@@ -114,7 +118,7 @@ Noir에는 커밋된 파일만 줍니다. AI를 쓰거나 서버에 요청을 �
 - 앞 주소를 환경 변수에서 가져오면 그 부분이 빠질 수 있습니다. Noir가 빠졌다고 알려 준 주소는 API로 적지 않고 빈 곳으로 남깁니다.
 - 하나도 찾지 못했다고 해서 API가 없다는 뜻은 아닙니다. 읽다가 오류가 나면 `could not read all of it`이라고 나오고 빈 곳이 하나 남습니다.
 
-Noir가 없는 컴퓨터에서 지도를 다시 그려도 전에 Noir가 찾은 API는 그대로 남고, 이번에는 다시 확인하지 않았다는 안내가 나옵니다. Noir가 읽다가 오류를 낸 때도 같습니다. 이 API는 Noir가 끝까지 읽고도 찾지 못했을 때, 또는 그 API가 있던 파일이 없어졌을 때 지도에서 빠집니다. Noir를 쓰지 않으려면 환경 변수 `KAG_NOIR=off`를 줍니다.
+Noir가 없는 컴퓨터에서 지도를 다시 그려도 전에 Noir가 찾은 API는 그대로 남고, 이번에는 다시 확인하지 않았다는 안내가 나옵니다. Noir가 읽다가 오류를 낸 때도 같습니다. 이 API는 Noir가 끝까지 읽고도 찾지 못했을 때, 또는 그 API가 있던 파일이 없어졌을 때 지도에서 빠집니다. Noir를 쓰지 않으려면 환경 변수 `GUNGYE_WIKI_NOIR=off`를 줍니다.
 
 ### 값 하나를 따라가기
 
@@ -210,7 +214,7 @@ uv run scripts/update.py --kb ../team-wiki/kb
 
 - 가져온 글은 `team-wiki/github/`에 항목마다 파일 하나(`gh-<소유자>-<저장소>-issue-<번호>.unit.md`)로 남습니다. 커밋하면 위키 저장소를 읽을 수 있는 사람이 모두 이 글을 읽습니다. 비공개 이슈를 공개 저장소에 올리지 마세요.
 - 위키의 `kb/dumps/`에는 어느 파일의 어디인지만 적고 글은 옮겨 적지 않습니다. 검색에 쓰는 글은 내 컴퓨터의 데이터베이스에 있습니다.
-- 토큰은 AnchorWiki가 저장하지 않습니다.
+- 토큰은 궁예위키가 저장하지 않습니다.
 - 댓글의 글은 가져오지 않습니다. 이슈에 댓글이 있으면 `WARN` 줄로 개수를 알려 줍니다. PR의 리뷰는 판정만, Project는 처음 50개 항목의 번호와 제목만 가져옵니다. 키처럼 보이는 글이 있는 항목은 저장하지 않고 `refused` 줄로 알려 줍니다.
 
 원본이 바뀌면 같은 `sync` 명령을 다시 실행하고 커밋한 뒤 `update.py`를 실행합니다.
@@ -228,4 +232,4 @@ uv run scripts/add_source.py github --remove --apply --kb ../team-wiki/kb
 
 다음: [빈 곳 채우기](fill-gaps.md)
 
-[reference]: https://github.com/ko-itbuddy/anchorwiki/blob/main/docs/reference.md
+[reference]: https://github.com/ko-itbuddy/gungye-wiki/blob/main/docs/reference.md

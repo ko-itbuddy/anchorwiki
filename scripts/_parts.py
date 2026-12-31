@@ -10,18 +10,18 @@ from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Any
 
-from kagkit.adapters.vcs.running_branch import files_on
-from kagkit.application.missing_text_uc import missing_texts
-from kagkit.application.part_files_uc import remove_parts, write_parts
-from kagkit.application.parts_uc import Collected, as_answer, collect
-from kagkit.application.view_uc import CheckedView
-from kagkit.domain.answer_schema import render_answer_markdown, with_ended_callers
-from kagkit.domain.derived import chunk_title
-from kagkit.domain.filters import FilterError, Where
-from kagkit.domain.reading_parts import Item, Passage, judge
-from kagkit.domain.redaction import mask_output  # a file does not go through the output, which masks
-from kagkit.domain.shell_words import in_powershell, quoted
-from kagkit.domain.told import one_line, told
+from gungye_wiki.adapters.vcs.running_branch import files_on
+from gungye_wiki.application.missing_text_uc import missing_texts
+from gungye_wiki.application.part_files_uc import remove_parts, write_parts
+from gungye_wiki.application.parts_uc import Collected, as_answer, collect
+from gungye_wiki.application.view_uc import CheckedView
+from gungye_wiki.domain.answer_schema import render_answer_markdown, with_ended_callers
+from gungye_wiki.domain.derived import chunk_title
+from gungye_wiki.domain.filters import FilterError, Where
+from gungye_wiki.domain.reading_parts import Item, Passage, judge
+from gungye_wiki.domain.redaction import mask_output  # a file does not go through the output, which masks
+from gungye_wiki.domain.shell_words import in_powershell, quoted
+from gungye_wiki.domain.told import one_line, told
 from scripts._filters import wants_deleted, wants_groups
 from scripts._wiring import KBContext, make_evidence_adapters
 

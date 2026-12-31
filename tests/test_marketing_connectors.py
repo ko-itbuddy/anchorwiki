@@ -16,11 +16,11 @@ if str(ROOT) not in sys.path:
 
 import tests  # noqa: E402, F401
 
-from kagkit.adapters.connectors.amplitude import AmplitudeConnector
-from kagkit.adapters.connectors.braze import BrazeConnector
-from kagkit.adapters.connectors.tool_import import import_tool
-from kagkit.domain import marketing_md
-from kagkit.domain.marketing_md import event_code_links, marketing_document, safe_text
+from gungye_wiki.adapters.connectors.amplitude import AmplitudeConnector
+from gungye_wiki.adapters.connectors.braze import BrazeConnector
+from gungye_wiki.adapters.connectors.tool_import import import_tool
+from gungye_wiki.domain import marketing_md
+from gungye_wiki.domain.marketing_md import event_code_links, marketing_document, safe_text
 
 EVENT = "가입 완료"
 CHART = "https://app.amplitude.com/analytics/demo/chart/cart"
@@ -81,7 +81,7 @@ class TestMarketing(unittest.TestCase):
 
     def test_braze_rejects_deep_body_before_writing(self) -> None:
         body = "[" * 1100 + "0" + "]" * 1100
-        with patch("kagkit.adapters.connectors._unit.write_unit") as write:
+        with patch("gungye_wiki.adapters.connectors._unit.write_unit") as write:
             with self.assertRaisesRegex(ValueError, "nesting limit"):
                 self._braze_unit({"messages": {"webhook": {"body": body}}})
             write.assert_not_called()
@@ -97,7 +97,7 @@ class TestMarketing(unittest.TestCase):
             response = {"name": "Campaign", "messages": {"webhook": {"body": body}}}
             reader = BrazeConnector(base_url=CAMPAIGN, token="test-only", http_get_json=lambda *_: response)
             with self.subTest(body=body), tempfile.TemporaryDirectory() as tmp:
-                with patch("kagkit.adapters.connectors._unit.write_unit") as write:
+                with patch("gungye_wiki.adapters.connectors._unit.write_unit") as write:
                     with self.assertRaisesRegex(ValueError, "customer information"):
                         reader.sync_unit(reader.parse_target(CAMPAIGN), source_name="manual", source_dir=tmp)
                     write.assert_not_called()
@@ -115,7 +115,7 @@ class TestMarketing(unittest.TestCase):
         for body, limit in (("[" * 17 + "0" + "]" * 17, "nesting"),
                             ("[" + " " * 65_536 + "]", "size"),
                             (encoded, "encoding depth"), ([0] * 512, "node")):
-            with self.subTest(limit=limit), patch("kagkit.adapters.connectors._unit.write_unit") as write:
+            with self.subTest(limit=limit), patch("gungye_wiki.adapters.connectors._unit.write_unit") as write:
                 with self.assertRaisesRegex(ValueError, f"exceeds {limit}"):
                     self._braze_unit({"messages": {"webhook": {"body": body}}})
                 write.assert_not_called()

@@ -13,15 +13,15 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402,F401 - settings of its own
-from kagkit.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
-from kagkit.adapters.store import look as look_module, opened, stamps  # noqa: E402
-from kagkit.adapters.store.first import RowsFirst  # noqa: E402
-from kagkit.adapters.store.living_codec import LivingCodec  # noqa: E402
-from kagkit.adapters.store.opened import ask  # noqa: E402
-from kagkit.adapters.store.read_models import CHUNK, cols  # noqa: E402
-from kagkit.domain.faults import RowsRefused  # noqa: E402
-from kagkit.domain.model import Rows  # noqa: E402
-from kagkit.ports.rows import Tried, Why  # noqa: E402
+from gungye_wiki.adapters.codec.sqldump import SqlDumpCodec  # noqa: E402
+from gungye_wiki.adapters.store import look as look_module, opened, stamps  # noqa: E402
+from gungye_wiki.adapters.store.first import RowsFirst  # noqa: E402
+from gungye_wiki.adapters.store.living_codec import LivingCodec  # noqa: E402
+from gungye_wiki.adapters.store.opened import ask  # noqa: E402
+from gungye_wiki.adapters.store.read_models import CHUNK, cols  # noqa: E402
+from gungye_wiki.domain.faults import RowsRefused  # noqa: E402
+from gungye_wiki.domain.model import Rows  # noqa: E402
+from gungye_wiki.ports.rows import Tried, Why  # noqa: E402
 from tests.living_codec import WikiCodec, said_by_files  # noqa: E402
 from tests.test_living_codec import CLOCK  # noqa: E402
 from tests.test_living_database import PACK, invented, one_file  # noqa: E402

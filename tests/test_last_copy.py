@@ -14,7 +14,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402,F401 - settings of its own
-from kagkit.adapters.cache import view_cache  # noqa: E402
+from gungye_wiki.adapters.cache import view_cache  # noqa: E402
 
 
 class LastCopyTest(unittest.TestCase):

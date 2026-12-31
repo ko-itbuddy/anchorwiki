@@ -6,8 +6,8 @@ import subprocess
 import unittest
 from unittest import mock
 
-from kagkit.domain.log_lessons import names_a_place
-from kagkit.domain.publicity import Seen
+from gungye_wiki.domain.log_lessons import names_a_place
+from gungye_wiki.domain.publicity import Seen
 from scripts import init, peers
 from scripts.push_check import keep_push_check
 from tests.test_log_write import DAY, WriteCase
@@ -19,7 +19,7 @@ class TestALessonGoesOn(WriteCase):
         self.mine = self.tmp / "mine"
         self.run_as(0, "--pack", "packs/work-log", "--kb", str(self.mine), "--name", "mine", "--visibility", "private", command=init)
         self.add("lesson", "[shop] 짧았다 -> 더한다 (files: src/refund.py) ^l1")
-        self.enterContext(mock.patch("kagkit.adapters.vcs.public_remote.AnonymousQuestion", side_effect=lambda: mock.Mock(ask=lambda _: self.seen)))
+        self.enterContext(mock.patch("gungye_wiki.adapters.vcs.public_remote.AnonymousQuestion", side_effect=lambda: mock.Mock(ask=lambda _: self.seen)))
         self.seen = Seen(401)
 
     def listed(self, *trust: str) -> None:

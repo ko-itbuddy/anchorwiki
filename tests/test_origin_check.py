@@ -19,11 +19,11 @@ for folder in (ROOT, ROOT / "tests"):
 
 import tests  # noqa: E402, F401 - settings of its own
 from hosted import HOST, use_host  # noqa: E402
-from kagkit.adapters.vcs.worktree_snapshot import GitWorktreeSnapshotter  # noqa: E402
-from kagkit.adapters.vcs import git_env  # noqa: E402
-from kagkit.adapters.vcs.git_facts import command_scope  # noqa: E402
-from kagkit.application.snapshot_uc import age_of_read  # noqa: E402
-from kagkit.domain.model import SourceUnreachableError, UntrustedRepositoryError  # noqa: E402
+from gungye_wiki.adapters.vcs.worktree_snapshot import GitWorktreeSnapshotter  # noqa: E402
+from gungye_wiki.adapters.vcs import git_env  # noqa: E402
+from gungye_wiki.adapters.vcs.git_facts import command_scope  # noqa: E402
+from gungye_wiki.application.snapshot_uc import age_of_read  # noqa: E402
+from gungye_wiki.domain.model import SourceUnreachableError, UntrustedRepositoryError  # noqa: E402
 
 
 def git(cwd: Path, *args: str) -> str:

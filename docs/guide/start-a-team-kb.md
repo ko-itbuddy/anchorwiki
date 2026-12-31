@@ -7,22 +7,22 @@
 팀에 이미 지식 베이스가 있으면 아래만 하고, 그 뒤의 단계는 하지 마세요. 직접 준비하기 어려우면 AI 에이전트 설치를 포함해 팀 개발자에게 부탁하세요.
 
 1. [Git](https://git-scm.com/)과 [uv](https://docs.astral.sh/uv/)를 설치합니다.
-2. 한 폴더에 `anchorwiki`와 `team-wiki`를 나란히 내려받습니다. 이미 받은 것은 건너뜁니다. 팀 저장소 주소는 팀에서 받으세요.
+2. 한 폴더에 `gungye-wiki`와 `team-wiki`를 나란히 내려받습니다. 이미 받은 것은 건너뜁니다. 팀 저장소 주소는 팀에서 받으세요.
 
    ```bash
-   git clone https://github.com/ko-itbuddy/anchorwiki.git
+   git clone https://github.com/ko-itbuddy/gungye-wiki.git
    git clone <팀 저장소 주소> team-wiki
    ```
 
 3. 지식 베이스에 등록된 코드 저장소도 모두 내려받습니다. 지식 베이스를 만든 사람과 같은 위치 관계로 두어야 하니 폴더 배치를 팀에 물어보세요. 저장소가 제자리에 없어도 `answer.py`는 지식 베이스에 저장된 내용으로 답합니다. 다만 문단의 글은 저장소에서 읽으므로 찾지 못하고, 답이 그렇게 말합니다. 어느 저장소가 이 컴퓨터에 없고 어디에 두어야 하는지 `읽지 못한 원본`에 적습니다. 원본이 그사이 바뀌었는지는 확인하지 못한 답입니다.
-4. `anchorwiki` 폴더에서 [물어봅니다](ask.md). AI 에이전트도 이 폴더에서 엽니다. [플러그인으로 설치][reference-플러그인으로-설치하기]했다면 어느 폴더에서 열어도 됩니다. 처음에는 `names places outside its own repository`가 나오며 멈출 수 있습니다. 지식 베이스가 옆에 있는 코드 저장소를 읽어도 되는지 컴퓨터마다 한 번 묻는 것입니다. 메시지에 나온 폴더가 3번에서 받은 저장소가 맞는지 보고, 터미널 창에서 `uv run scripts/trust.py --kb ../team-wiki/kb`를 직접 실행하세요. 하나씩 보여 주고 허락할지 묻습니다. 모두 답한 뒤 다시 물어보세요. 에이전트는 이 질문에 대신 답하지 않습니다.
-5. `build.py`와 언어 서버는 필요 없습니다. 새 지식은 `git -C ../team-wiki pull`로, AnchorWiki의 새 버전은 `git pull`로 받습니다. 버전은 팀이 함께 올리세요. 올린 뒤 할 일이 있으면 [변경 기록](https://github.com/ko-itbuddy/anchorwiki/blob/main/CHANGELOG.md)에 적혀 있습니다.
+4. `gungye-wiki` 폴더에서 [물어봅니다](ask.md). AI 에이전트도 이 폴더에서 엽니다. [플러그인으로 설치][reference-플러그인으로-설치하기]했다면 어느 폴더에서 열어도 됩니다. 처음에는 `names places outside its own repository`가 나오며 멈출 수 있습니다. 지식 베이스가 옆에 있는 코드 저장소를 읽어도 되는지 컴퓨터마다 한 번 묻는 것입니다. 메시지에 나온 폴더가 3번에서 받은 저장소가 맞는지 보고, 터미널 창에서 `uv run scripts/trust.py --kb ../team-wiki/kb`를 직접 실행하세요. 하나씩 보여 주고 허락할지 묻습니다. 모두 답한 뒤 다시 물어보세요. 에이전트는 이 질문에 대신 답하지 않습니다.
+5. `build.py`와 언어 서버는 필요 없습니다. 새 지식은 `git -C ../team-wiki pull`로, 궁예위키의 새 버전은 `git pull`로 받습니다. 버전은 팀이 함께 올리세요. 올린 뒤 할 일이 있으면 [변경 기록](https://github.com/ko-itbuddy/gungye-wiki/blob/main/CHANGELOG.md)에 적혀 있습니다.
 
 ## 1. 저장소와 지식 베이스 만들기
 
-여기부터는 지식 베이스를 새로 만드는 사람을 위한 내용입니다. [README](../../README.md#5분-안에-해-보기)대로 `anchorwiki`를 내려받은 뒤 시작하세요. 명령은 모두 `anchorwiki` 폴더에서 실행하고, AI 에이전트도 이 폴더에서 엽니다.
+여기부터는 지식 베이스를 새로 만드는 사람을 위한 내용입니다. [README](../../README.md#5분-안에-해-보기)대로 `gungye-wiki`를 내려받은 뒤 시작하세요. 명령은 모두 `gungye-wiki` 폴더에서 실행하고, AI 에이전트도 이 폴더에서 엽니다.
 
-`anchorwiki` 옆에 `team-wiki` 저장소를 새로 만들고 그 안에 지식 베이스를 둡니다.
+`gungye-wiki` 옆에 `team-wiki` 저장소를 새로 만들고 그 안에 지식 베이스를 둡니다.
 
 ```bash
 git init -b main ../team-wiki
@@ -51,7 +51,7 @@ uv run scripts/init.py --pack code-repo --name <이름> --visibility private --k
 uv run scripts/add_source.py <폴더> ../../<폴더> --kind code --branch main --kb ../<이름>-wiki/kb
 ```
 
-`add_source.py`에 적는 폴더 위치는 지식 베이스 폴더(`kb`)에서 본 위치입니다. 두 방식 모두 `kb/`의 파일을 커밋합니다. 저장소 안에 두면 코드와 같은 저장소에 올라가서, 그 저장소를 읽는 사람이 위키도 읽습니다. 옆에 두면 위키 저장소에만 올라가고 코드 저장소에는 아무것도 생기지 않습니다. 어느 방식이든 공개 저장소로 push하면 AnchorWiki가 멈춥니다. `uv run scripts/peers.py add <kb 폴더>`로 목록에 올려 두면 `--kb` 뒤에 폴더 대신 이름을 쓸 수 있습니다.
+`add_source.py`에 적는 폴더 위치는 지식 베이스 폴더(`kb`)에서 본 위치입니다. 두 방식 모두 `kb/`의 파일을 커밋합니다. 저장소 안에 두면 코드와 같은 저장소에 올라가서, 그 저장소를 읽는 사람이 위키도 읽습니다. 옆에 두면 위키 저장소에만 올라가고 코드 저장소에는 아무것도 생기지 않습니다. 어느 방식이든 공개 저장소로 push하면 궁예위키가 멈춥니다. `uv run scripts/peers.py add <kb 폴더>`로 목록에 올려 두면 `--kb` 뒤에 폴더 대신 이름을 쓸 수 있습니다.
 
 ### 나중에 방식 바꾸기
 
@@ -164,11 +164,15 @@ git -C ../team-wiki remote add origin <팀 저장소 주소>
 git -C ../team-wiki push -u origin main
 ```
 
-저장소가 공개 저장소이면 AnchorWiki가 push를 멈추고 할 일을 알려 줍니다. 이 확인은 `init.py`가 넣어 두었고, 팀원의 컴퓨터에는 `update.py`를 처음 실행할 때 들어갑니다. 공개 저장소인지 알아내지 못할 때도 멈춥니다. 비공개 저장소가 맞다면 메시지에 나온 명령을 터미널에서 한 번 실행하고 답하세요. 이 확인은 기본으로 켜져 있고, 원하면 터미널에서 `uv run scripts/push_check.py --off --kb ../team-wiki/kb`로 끌 수 있습니다. 끈 사람의 컴퓨터에서만 꺼지고 다른 팀원에게는 그대로 켜져 있습니다. 막지 못하는 경우는 [공개 저장소에 올라가지 않게 막기][reference-공개-저장소에-올라가지-않게-막기]에 있습니다.
+저장소가 공개 저장소이면 궁예위키가 push를 멈추고 할 일을 알려 줍니다. 이 확인은 `init.py`가 넣어 두었고, 팀원의 컴퓨터에는 `update.py`를 처음 실행할 때 들어갑니다. 공개 저장소인지 알아내지 못할 때도 멈춥니다. 비공개 저장소가 맞다면 메시지에 나온 명령을 터미널에서 한 번 실행하고 답하세요. 이 확인은 기본으로 켜져 있고, 원하면 터미널에서 `uv run scripts/push_check.py --off --kb ../team-wiki/kb`로 끌 수 있습니다. 끈 사람의 컴퓨터에서만 꺼지고 다른 팀원에게는 그대로 켜져 있습니다. 막지 못하는 경우는 [공개 저장소에 올라가지 않게 막기][reference-공개-저장소에-올라가지-않게-막기]에 있습니다.
 
 팀원이 준비할 것은 [기존 팀 지식 베이스에 합류하기](#기존-팀-지식-베이스에-합류하기)에 있습니다.
 
 지금 `uv run scripts/check.py --kb ../team-wiki/kb`로 검사하면 `NOT YET`이 여러 줄 나오고 종료코드 0으로 끝납니다. 기록하거나 검토한 내용이 아직 없어서 그 검사는 하지 않았다는 뜻입니다. 다음에 할 일도 함께 나옵니다.
+
+## 경량 CI와 운영 자료
+
+`gye init --ci github`와 `gye init --ci gitlab`은 기본으로 경량 검사를 설정합니다. 전체 재빌드 검사에는 `--full`을 더합니다. 운영과 마케팅 자료는 `ops_facts`와 `packs/marketing`을 참고하세요. Jira/Confluence MCP는 읽기 전용이며, 마케팅 팩은 Amplitude와 Braze 자료를 연결합니다.
 
 ## 6. 합치기 전에 서버가 검사하게 하기
 
@@ -178,7 +182,7 @@ git -C ../team-wiki push -u origin main
 uv run scripts/init.py --ci github --kb ../team-wiki/kb
 ```
 
-GitLab이면 `--ci gitlab`이라고 적습니다. 이 명령은 검사 파일만 만듭니다. 만든 파일을 커밋해 올리세요. GitHub는 `.github/workflows/anchorwiki.yml`, GitLab은 `.gitlab/anchorwiki.yml`입니다. `.gitlab-ci.yml`이 이미 있으면 고치지 않고, 넣을 한 줄을 알려 줍니다. AnchorWiki를 업데이트하면 같은 명령을 다시 실행해 검사에 쓰는 버전도 올립니다.
+GitLab이면 `--ci gitlab`이라고 적습니다. 이 명령은 검사 파일만 만듭니다. 만든 파일을 커밋해 올리세요. GitHub는 `.github/workflows/gungye-wiki.yml`, GitLab은 `.gitlab/gungye-wiki.yml`입니다. `.gitlab-ci.yml`이 이미 있으면 고치지 않고, 넣을 한 줄을 알려 줍니다. 궁예위키를 업데이트하면 같은 명령을 다시 실행해 검사에 쓰는 버전도 올립니다.
 
 검사는 요청을 `main`과 합친 결과를 봅니다.
 
@@ -216,7 +220,7 @@ git -C ../team-wiki push
 
 - **GitHub:** 저장소의 Settings > Rules > Rulesets에서 `main`에 적용할 규칙을 만들고 세 가지를 켭니다.
   - Require a pull request before merging
-  - Require status checks to pass. 검사 이름은 `anchorwiki`입니다.
+  - Require status checks to pass. 검사 이름은 `gungye-wiki`입니다.
   - Require branches to be up to date before merging. 따로 통과한 두 요청이 합쳐지면 어긋나는 경우를 막습니다.
 - **GitLab:** Settings > Repository > Protected branches에서 `main`에 바로 push할 수 있는 사람을 No one으로 둡니다. Settings > Merge requests에서 Pipelines must succeed를 켜고, Merge method를 Fast-forward merge로 고릅니다. 그러면 `main`이 바뀐 요청은 최신 `main` 위로 다시 올려야 합칠 수 있고, 그때 검사도 다시 돕니다.
 
@@ -228,9 +232,9 @@ git -C ../team-wiki push
 
 그 소스는 서버에서 보지 않기로 정했다면, 검사 파일의 `check.py` 줄 끝에 `--may-be-unread <소스 이름>`을 붙입니다. 검사는 이 소스 때문에 실패하지 않지만, 보지 않은 근거의 개수는 계속 나옵니다. 그 근거는 원본이 있는 컴퓨터에서 `check.py`로 확인하세요. `init.py --ci`를 다시 실행해도 붙인 말은 남습니다.
 
-다음: [저장소를 연결하고 지도 그리기](connect-repositories.md)\n\n## 막 만든 위키\n\n`init` 다음에 허락이 필요하면 `anc trust --kb <폴더>` 한 줄이 나옵니다. 사람이 터미널에서 실행합니다. 아직 아무것도 없는 위키에서 `check`는 다음에 할 명령을 한 줄로 알리고 종료 코드 `1`로 끝납니다.\n
+다음: [저장소를 연결하고 지도 그리기](connect-repositories.md)\n\n## 막 만든 위키\n\n`init` 다음에 허락이 필요하면 `gye trust --kb <폴더>` 한 줄이 나옵니다. 사람이 터미널에서 실행합니다. 아직 아무것도 없는 위키에서 `check`는 다음에 할 명령을 한 줄로 알리고 종료 코드 `1`로 끝납니다.\n
 
-거절된 폴더는 이 컴퓨터에 적어 둡니다. 내 터미널에서 `anc trust`만 실행하면 하나씩 보여 주고 묻습니다. 한꺼번에 허락하는 답은 없습니다. AI 세션은 무엇이 기다리는지 볼 수만 있고(`anc doctor`) 답할 수는 없습니다.
+거절된 폴더는 이 컴퓨터에 적어 둡니다. 내 터미널에서 `gye trust`만 실행하면 하나씩 보여 주고 묻습니다. 한꺼번에 허락하는 답은 없습니다. AI 세션은 무엇이 기다리는지 볼 수만 있고(`gye doctor`) 답할 수는 없습니다.
 
-[reference-플러그인으로-설치하기]: https://github.com/ko-itbuddy/anchorwiki/blob/main/docs/reference.md#플러그인으로-설치하기
-[reference-공개-저장소에-올라가지-않게-막기]: https://github.com/ko-itbuddy/anchorwiki/blob/main/docs/reference.md#공개-저장소에-올라가지-않게-막기
+[reference-플러그인으로-설치하기]: https://github.com/ko-itbuddy/gungye-wiki/blob/main/docs/reference.md#플러그인으로-설치하기
+[reference-공개-저장소에-올라가지-않게-막기]: https://github.com/ko-itbuddy/gungye-wiki/blob/main/docs/reference.md#공개-저장소에-올라가지-않게-막기

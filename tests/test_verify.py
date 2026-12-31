@@ -37,9 +37,9 @@ class TestVerify(unittest.TestCase):
         ):
             files, selected = verify._selection(ROOT, None, True, False, False, "base", "head", {}, ["perf:cli"])
         self.assertEqual(set(files), selected | {"test_verify.py"})
-        self.assertIn("test_anc_speed.py", selected)
+        self.assertIn("test_gye_speed.py", selected)
         self.assertEqual(verify.job_env({}, "test_verify.py", selected), {})
-        self.assertEqual(verify.job_env({}, "test_anc_speed.py", selected), {"ANCHORWIKI_LOAD_TESTS": "1"})
+        self.assertEqual(verify.job_env({}, "test_gye_speed.py", selected), {"GUNGYE_WIKI_LOAD_TESTS": "1"})
 
     def test_every_command_of_the_ci_checks_is_taken(self) -> None:
         action = (ROOT / ".github/actions/verify/action.yml").read_text(encoding="utf-8")
@@ -81,18 +81,18 @@ class TestVerify(unittest.TestCase):
                 return verify.files_since("HEAD^1")
 
         every = {path.name for path in (ROOT / "tests").glob("test_*.py")}
-        self.assertEqual(set(since("kagkit/domain/tsid.py\n")), {"test_version.py", "test_trust.py", *(f"{name}.py" for name in ready_for_pr.WHOLE_SOURCE)})
+        self.assertEqual(set(since("gungye_wiki/domain/tsid.py\n")), {"test_version.py", "test_trust.py", *(f"{name}.py" for name in ready_for_pr.WHOLE_SOURCE)})
         self.assertLessEqual({f"{name}.py" for name in ready_for_pr.WHOLE_SOURCE}, every)
-        self.assertEqual(set(since("kagkit/domain/tsid.py\nuv.lock\n")), every)  # another library can change anything
+        self.assertEqual(set(since("gungye_wiki/domain/tsid.py\nuv.lock\n")), every)  # another library can change anything
         with mock.patch.object(ready_for_pr, "git", side_effect=ready_for_pr.CannotLook("no such commit")), self.assertRaises(verify.CannotRun):
             verify.files_since("HEAD^1")
 
     def test_version_only_bump_does_not_force_every_test(self) -> None:
-        old_toml = '[project]\nname = "anchorwiki"\nversion = "0.9.3"\ndependencies = ["peewee>=3"]\n'
+        old_toml = '[project]\nname = "gungye-wiki"\nversion = "0.9.3"\ndependencies = ["peewee>=3"]\n'
         new_toml = old_toml.replace("0.9.3", "0.9.4")
         dep_toml = old_toml.replace("peewee>=3", "peewee>=4")
-        old_lock = 'version = 1\n\n[[package]]\nname = "anchorwiki"\nversion = "0.9.3"\n\n[[package]]\nname = "peewee"\nversion = "3.0.0"\n'
-        new_lock = old_lock.replace('name = "anchorwiki"\nversion = "0.9.3"', 'name = "anchorwiki"\nversion = "0.9.4"')
+        old_lock = 'version = 1\n\n[[package]]\nname = "gungye-wiki"\nversion = "0.9.3"\n\n[[package]]\nname = "peewee"\nversion = "3.0.0"\n'
+        new_lock = old_lock.replace('name = "gungye-wiki"\nversion = "0.9.3"', 'name = "gungye-wiki"\nversion = "0.9.4"')
         dep_lock = old_lock.replace('name = "peewee"\nversion = "3.0.0"', 'name = "peewee"\nversion = "3.1.0"')
 
         def fake(mapping: dict[tuple[str, ...], str]):
@@ -125,7 +125,7 @@ class TestVerify(unittest.TestCase):
         base_sha = subprocess.run(["git", "rev-parse", "HEAD"], cwd=repo, check=True, capture_output=True, text=True).stdout.strip()
         (repo / "tests" / "test_extra.py").write_text(
             "import os, unittest\n\nclass E(unittest.TestCase):\n    def test_load_flag(self):\n"
-            "        self.assertEqual(os.environ.get('ANCHORWIKI_LOAD_TESTS'), '1')\n",
+            "        self.assertEqual(os.environ.get('GUNGYE_WIKI_LOAD_TESTS'), '1')\n",
             encoding="utf-8",
         )
         subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.com", "add", "tests/test_extra.py"], cwd=repo, check=True)
@@ -284,11 +284,11 @@ class TestVerify(unittest.TestCase):
             place = Path(tmp).resolve()
 
             def folder(name: str, process: object, named: str = "") -> Path:
-                made = place / f"anchorwiki-verify-{name}"
+                made = place / f"gungye-wiki-verify-{name}"
                 (made / "tests" / "closed").mkdir(parents=True)
                 (made / "tests" / "closed" / "file").write_text("x", encoding="utf-8")
                 if process is not None:
-                    said = {"folder": str(place / f"anchorwiki-verify-{named or name}"), "process": process}
+                    said = {"folder": str(place / f"gungye-wiki-verify-{named or name}"), "process": process}
                     (made / verify.MARKER).write_text(json.dumps(said), encoding="utf-8")
                 return made
 
@@ -344,7 +344,7 @@ class TestVerify(unittest.TestCase):
         for ending in verify.ENDINGS:
             self.addCleanup(signal.signal, ending, signal.getsignal(ending))
         for change in (mock.patch.object(verify, "ROOT", repo), mock.patch.object(verify, "_ask", ask), mock.patch.object(verify.os, "nice", create=True),
-                       mock.patch.object(tempfile, "tempdir", str(place)), mock.patch.dict(os.environ, KAG_CACHE_DIR=str(cache))):
+                       mock.patch.object(tempfile, "tempdir", str(place)), mock.patch.dict(os.environ, GUNGYE_WIKI_CACHE_DIR=str(cache))):
             self.enterContext(change)
         return repo, cache, commit, run
 
@@ -447,7 +447,7 @@ class TestVerify(unittest.TestCase):
     def test_a_test_that_writes_into_the_users_settings_fails_the_run(self) -> None:
         """Tests once left 542 accepted folders in the list of the person who ran them."""
         _, _, commit, run = self.small_repository()
-        for name in ("KAG_CONFIG_DIR", "KAG_CACHE_DIR"):
+        for name in ("GUNGYE_WIKI_CONFIG_DIR", "GUNGYE_WIKI_CACHE_DIR"):
             commit("good", f"        import os, pathlib\n        place = pathlib.Path(os.environ[{name!r}])\n"
                            "        place.mkdir()\n        (place / 'list.txt').write_text('a line')\n")
             with self.subTest(name):

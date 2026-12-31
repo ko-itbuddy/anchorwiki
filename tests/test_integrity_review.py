@@ -9,12 +9,12 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-from kagkit.adapters import git_merge
-from kagkit.adapters.codec import sqldump6
-from kagkit.adapters.git_merge import _refuse_if_purged, _screen_taken_rows, parse_take_key
-from kagkit.domain.model import DumpState, Rows
-from kagkit.domain.redaction import MASK
-from kagkit.domain.shell_words import quoted
+from gungye_wiki.adapters import git_merge
+from gungye_wiki.adapters.codec import sqldump6
+from gungye_wiki.adapters.git_merge import _refuse_if_purged, _screen_taken_rows, parse_take_key
+from gungye_wiki.domain.model import DumpState, Rows
+from gungye_wiki.domain.redaction import MASK
+from gungye_wiki.domain.shell_words import quoted
 from scripts import eval as evaluate
 from scripts import migrate, record
 from tests.test_peers import run
@@ -166,7 +166,7 @@ class WriteOutcomeTest(unittest.TestCase):
         self.ctx = mock.MagicMock()
         self.ctx.codec.masked = {}
         self.enterContext(mock.patch("scripts._wiring.with_texts_to_build", return_value=self.ctx))
-        self.build = self.enterContext(mock.patch("kagkit.application.build_uc.build_kb"))
+        self.build = self.enterContext(mock.patch("gungye_wiki.application.build_uc.build_kb"))
 
     def test_status_after_successful_write(self) -> None:
         for status in (7, 6, 1):
@@ -214,7 +214,7 @@ class WriteOutcomeTest(unittest.TestCase):
 
     def test_build_diagnostics_are_masked(self) -> None:
         message = "invalid input token=orchardplum"
-        self.enterContext(mock.patch("kagkit.adapters.vcs.push_hook.refresh_owned_hooks"))
+        self.enterContext(mock.patch("gungye_wiki.adapters.vcs.push_hook.refresh_owned_hooks"))
         self.enterContext(mock.patch.object(migrate, "load_kb_context", return_value=self.ctx))
         self.enterContext(mock.patch.object(migrate, "with_texts_to_build", return_value=self.ctx))
         self.enterContext(mock.patch.object(migrate, "build_kb", self.build))

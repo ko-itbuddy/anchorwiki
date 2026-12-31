@@ -5,14 +5,14 @@ from __future__ import annotations
 import sqlite3
 from contextlib import closing
 
-from kagkit.adapters.store.built_tables import BUILT, VOCAB_CHILDREN, VOCAB_EVIDENCE_TYPE, VOCAB_REL_PAIR, VOCABULARIES
-from kagkit.adapters.store.models import STORED
-from kagkit.adapters.store.rows import Writing, make_tables
-from kagkit.adapters.store.sqlite_store import SqliteStore
-from kagkit.adapters.store.subtypes import detail_models
-from kagkit.adapters.store.tables import CORE_RULES
-from kagkit.domain.model import Rows
-from kagkit.domain.pack_schema import Pack
+from gungye_wiki.adapters.store.built_tables import BUILT, VOCAB_CHILDREN, VOCAB_EVIDENCE_TYPE, VOCAB_REL_PAIR, VOCABULARIES
+from gungye_wiki.adapters.store.models import STORED
+from gungye_wiki.adapters.store.rows import Writing, make_tables
+from gungye_wiki.adapters.store.sqlite_store import SqliteStore
+from gungye_wiki.adapters.store.subtypes import detail_models
+from gungye_wiki.adapters.store.tables import CORE_RULES
+from gungye_wiki.domain.model import Rows
+from gungye_wiki.domain.pack_schema import Pack
 
 SHADOWS = "name NOT LIKE '%\\_fts\\_%' ESCAPE '\\' OR name LIKE '%\\_fts\\_key%' ESCAPE '\\'"  # what a search index makes for itself is left out
 

@@ -11,15 +11,15 @@ from pathlib import Path
 from unittest import mock
 
 import tests  # noqa: F401 - settings of its own
-from kagkit.adapters.ddl.files import load_sql_files
-from kagkit.adapters.route_map.commit_tree import CommitSourceTree
-from kagkit.adapters.route_map.source_tree import LocalSourceTree
-from kagkit.adapters.vcs.git_vcs import GitVersionControl
-from kagkit.adapters.vcs.none_vcs import NoneVersionControl
-from kagkit.adapters.vcs.source_files import read_text
-from kagkit.domain import key_files
-from kagkit.domain.model import Source
-from kagkit.domain.not_seen import INSTEAD, ClosedByName
+from gungye_wiki.adapters.ddl.files import load_sql_files
+from gungye_wiki.adapters.route_map.commit_tree import CommitSourceTree
+from gungye_wiki.adapters.route_map.source_tree import LocalSourceTree
+from gungye_wiki.adapters.vcs.git_vcs import GitVersionControl
+from gungye_wiki.adapters.vcs.none_vcs import NoneVersionControl
+from gungye_wiki.adapters.vcs.source_files import read_text
+from gungye_wiki.domain import key_files
+from gungye_wiki.domain.model import Source
+from gungye_wiki.domain.not_seen import INSTEAD, ClosedByName
 from scripts import add_source, answer, build, check, ddl, extract, fetch, ingest, init, map as map_script, query, record, refresh, review, sync, update
 from tests.living_codec import passages_here, rows_here
 from tests.test_peers import run
@@ -131,7 +131,7 @@ class TestCommands(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         cls.tmp = Path(cls.enterClassContext(tempfile.TemporaryDirectory())).resolve()
-        cls.enterClassContext(mock.patch.dict(os.environ, KAG_CONFIG_DIR=str(cls.tmp / "c"), KAG_CACHE_DIR=str(cls.tmp / "k")))
+        cls.enterClassContext(mock.patch.dict(os.environ, GUNGYE_WIKI_CONFIG_DIR=str(cls.tmp / "c"), GUNGYE_WIKI_CACHE_DIR=str(cls.tmp / "k")))
         cls.kb = cls.tmp / "kb"
         for name in ("code", "docs"):
             fill(cls.tmp / name)

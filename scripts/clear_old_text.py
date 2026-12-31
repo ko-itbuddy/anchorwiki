@@ -1,6 +1,6 @@
 """CLI: uv run scripts/clear_old_text.py --source NAME [--source-is-empty] [--backups-too] [--quotes-may-stay] [--apply] [--kb DIR]
 
-Takes the text that an original does not hold any more out of what AnchorWiki keeps on this computer, then reads every place again.
+Takes the text that an original does not hold any more out of what Gungye Wiki keeps on this computer, then reads every place again.
 Without --apply it only shows what would go. No text is printed, only where it stood or stands. A fact that quotes the text is not
 changed: it is named, and nothing is taken out before it is corrected, because only the old passage tells what to look for. Run it before
 update.py: that takes the old passages out as well, and then no file can be searched for their words. --backups-too with --apply asks a
@@ -26,28 +26,28 @@ from scripts._python import stop_if_too_old  # noqa: E402
 
 stop_if_too_old("clear_old_text", packages=True)  # before an import that such a Python cannot do
 
-from kagkit.adapters.ai_session import session_here  # noqa: E402
-from kagkit.adapters.cache._paths import default_cache_dir  # noqa: E402
-from kagkit.adapters.cache.left_text import day_and_size, files_of_wiki, files_with, older_copies, passages_in, remove_older_copies  # noqa: E402
-from kagkit.adapters.cache.passing_folder import folders_of_others  # noqa: E402
-from kagkit.adapters.cache.reading_cache import FolderReadings  # noqa: E402
-from kagkit.adapters.cache.view_cache import wiki_of_copy  # noqa: E402
-from kagkit.adapters.codec.on_disk import files_in  # noqa: E402
-from kagkit.adapters.lsp.pool import LocalServers  # noqa: E402
-from kagkit.adapters.state_lock import state_lock  # noqa: E402
-from kagkit.application.build_uc import build_kb  # noqa: E402
-from kagkit.application.documents_uc import draw_documents  # noqa: E402
-from kagkit.application.extract_uc import extract_sources  # noqa: E402
-from kagkit.application.ingest_uc import IngestOutcome, chunk_rows, ingest_sources  # noqa: E402
-from kagkit.application.sources import chosen_sources  # noqa: E402
-from kagkit.domain.model import TABLE_SPECS, Rows  # noqa: E402
-from kagkit.domain.not_seen import FOLDER_CLOSED  # noqa: E402
-from kagkit.domain.old_text import IN_ALL, Words, words_of  # noqa: E402
-from kagkit.domain.passages import document_of  # noqa: E402
-from kagkit.domain.row_hash import row_key_for_row  # noqa: E402
-from kagkit.domain.shell_words import in_powershell, quoted  # noqa: E402
-from kagkit.domain.table_files import table_of  # noqa: E402
-from kagkit.domain.told import one_line  # noqa: E402
+from gungye_wiki.adapters.ai_session import session_here  # noqa: E402
+from gungye_wiki.adapters.cache._paths import default_cache_dir  # noqa: E402
+from gungye_wiki.adapters.cache.left_text import day_and_size, files_of_wiki, files_with, older_copies, passages_in, remove_older_copies  # noqa: E402
+from gungye_wiki.adapters.cache.passing_folder import folders_of_others  # noqa: E402
+from gungye_wiki.adapters.cache.reading_cache import FolderReadings  # noqa: E402
+from gungye_wiki.adapters.cache.view_cache import wiki_of_copy  # noqa: E402
+from gungye_wiki.adapters.codec.on_disk import files_in  # noqa: E402
+from gungye_wiki.adapters.lsp.pool import LocalServers  # noqa: E402
+from gungye_wiki.adapters.state_lock import state_lock  # noqa: E402
+from gungye_wiki.application.build_uc import build_kb  # noqa: E402
+from gungye_wiki.application.documents_uc import draw_documents  # noqa: E402
+from gungye_wiki.application.extract_uc import extract_sources  # noqa: E402
+from gungye_wiki.application.ingest_uc import IngestOutcome, chunk_rows, ingest_sources  # noqa: E402
+from gungye_wiki.application.sources import chosen_sources  # noqa: E402
+from gungye_wiki.domain.model import TABLE_SPECS, Rows  # noqa: E402
+from gungye_wiki.domain.not_seen import FOLDER_CLOSED  # noqa: E402
+from gungye_wiki.domain.old_text import IN_ALL, Words, words_of  # noqa: E402
+from gungye_wiki.domain.passages import document_of  # noqa: E402
+from gungye_wiki.domain.row_hash import row_key_for_row  # noqa: E402
+from gungye_wiki.domain.shell_words import in_powershell, quoted  # noqa: E402
+from gungye_wiki.domain.table_files import table_of  # noqa: E402
+from gungye_wiki.domain.told import one_line  # noqa: E402
 from scripts._copies import clear_copies  # noqa: E402
 from scripts._terminal import answered, somebody_sees, somebody_there  # noqa: E402
 from scripts._wiring import (  # noqa: E402
@@ -292,7 +292,7 @@ def _tell_proof(gone: Gone, left: list[str], read: int, words: Words) -> int:
 @closes_snapshots("clear_old_text")
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Take text that a source does not hold any more out of what AnchorWiki keeps on this computer, and look again whether any is left.")
+        description="Take text that a source does not hold any more out of what Gungye Wiki keeps on this computer, and look again whether any is left.")
     parser.add_argument("--source", required=True, metavar="NAME", help="The source, by its name in this wiki")
     parser.add_argument("--source-is-empty", action="store_true",
                         help="Its files were deleted for good: take a folder that is gone or gives no text as empty. Without this nothing is taken out then")

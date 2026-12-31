@@ -17,12 +17,12 @@ for entry in (str(ROOT), str(ROOT / "tests")):
         sys.path.insert(0, entry)
 
 import tests  # noqa: E402, F401 - settings of its own
-from kagkit.adapters.clock import FixedClock  # noqa: E402
+from gungye_wiki.adapters.clock import FixedClock  # noqa: E402
 from tests.living_codec import WikiCodec  # noqa: E402
-from kagkit.domain.answer_schema import build_answer_packet, render_answer_markdown  # noqa: E402
-from kagkit.domain.model import Rows  # noqa: E402
-from kagkit.domain.source_date import IN_FUTURE  # noqa: E402
-from kagkit.domain.record_date import ELSEWHERE, NOT_STORED as NO_LINE, RecordDate, RowTimes, all_times, describe_record, describe_record_korean  # noqa: E402
+from gungye_wiki.domain.answer_schema import build_answer_packet, render_answer_markdown  # noqa: E402
+from gungye_wiki.domain.model import Rows  # noqa: E402
+from gungye_wiki.domain.source_date import IN_FUTURE  # noqa: E402
+from gungye_wiki.domain.record_date import ELSEWHERE, NOT_STORED as NO_LINE, RecordDate, RowTimes, all_times, describe_record, describe_record_korean  # noqa: E402
 from test_fresh_read import GitKBCase  # noqa: E402
 from test_leads import said  # noqa: E402
 

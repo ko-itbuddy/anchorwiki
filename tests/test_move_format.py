@@ -23,14 +23,14 @@ for entry in (str(ROOT), str(ROOT / "tests")):
         sys.path.insert(0, entry)
 
 import tests  # noqa: E402, F401 - settings of its own
-from kagkit.adapters.clock import SystemClock  # noqa: E402
-from kagkit.adapters.codec import journal, old_dumps  # noqa: E402
-from kagkit.adapters.codec.sqldump import parse_line  # noqa: E402
-from kagkit.adapters.store.sqlite_store import faults_of  # noqa: E402
-from kagkit.application import move_format_uc  # noqa: E402
-from kagkit.application.review_uc import add_review_verdict  # noqa: E402
-from kagkit.domain.model import DEFAULT_FORMAT, TABLE_ORDER, Rows, canonical_json, older_format  # noqa: E402
-from kagkit.domain.row_hash import latest_verdicts  # noqa: E402
+from gungye_wiki.adapters.clock import SystemClock  # noqa: E402
+from gungye_wiki.adapters.codec import journal, old_dumps  # noqa: E402
+from gungye_wiki.adapters.codec.sqldump import parse_line  # noqa: E402
+from gungye_wiki.adapters.store.sqlite_store import faults_of  # noqa: E402
+from gungye_wiki.application import move_format_uc  # noqa: E402
+from gungye_wiki.application.review_uc import add_review_verdict  # noqa: E402
+from gungye_wiki.domain.model import DEFAULT_FORMAT, TABLE_ORDER, Rows, canonical_json, older_format  # noqa: E402
+from gungye_wiki.domain.row_hash import latest_verdicts  # noqa: E402
 from scripts import add_source, build, extract, fetch, init, migrate, query, record  # noqa: E402
 from scripts import map as map_script  # noqa: E402
 from scripts._wiring import load_kb_context  # noqa: E402
@@ -122,8 +122,8 @@ def old_files(form: str = "sqldump-3") -> dict[str, str]:
 
 def content(files: dict[str, bytes]) -> dict[str, Counter]:
     """Table -> every line of its file without its number and the text of a passage, as often as it stands there."""
-    from kagkit.adapters.codec import sqldump6
-    from kagkit.domain.model import SIDE_SPECS
+    from gungye_wiki.adapters.codec import sqldump6
+    from gungye_wiki.domain.model import SIDE_SPECS
 
     named = {name.removesuffix(".sql"): data for name, data in files.items() if name.endswith(".sql")}
     if sqldump6.has_sqldump6_files(named):
@@ -154,7 +154,7 @@ def content(files: dict[str, bytes]) -> dict[str, Counter]:
 
 
 def numbers(files: dict[str, bytes]) -> list[str]:
-    from kagkit.adapters.codec import sqldump6
+    from gungye_wiki.adapters.codec import sqldump6
 
     named = {name.removesuffix(".sql"): data for name, data in files.items() if name.endswith(".sql")}
     if sqldump6.has_sqldump6_files(named):
@@ -302,7 +302,7 @@ class MoveTest(_Wiki):
 
     def test_only_the_command_reads_the_older_formats(self) -> None:
         users: dict[str, list[str]] = {"old_dumps": [], "format_moves": []}
-        for folder in ("kagkit", "scripts", "hooks"):
+        for folder in ("gungye_wiki", "scripts", "hooks"):
             for path in sorted((ROOT / folder).rglob("*.py")):
                 for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
                     if isinstance(node, (ast.Import, ast.ImportFrom)):
@@ -311,7 +311,7 @@ class MoveTest(_Wiki):
                             if module in " ".join(named):
                                 by.append(path.relative_to(ROOT).as_posix())
         self.assertEqual(users, {
-            "old_dumps": ["kagkit/adapters/format_moves.py", "kagkit/adapters/git_merge.py"],  # the second is what `migrate.py --merge` uses
+            "old_dumps": ["gungye_wiki/adapters/format_moves.py", "gungye_wiki/adapters/git_merge.py"],  # the second is what `migrate.py --merge` uses
             "format_moves": ["scripts/_move_all.py", "scripts/migrate.py"]})
 
 
@@ -523,7 +523,7 @@ class OlderWikiTest(_Wiki):
         code, out, err = self.move()
 
         self.assertEqual((code, out), (1, ""))
-        self.assertIn("Move it with AnchorWiki 0.5.0 first: uv run --extra map scripts/migrate.py --ids --apply --kb ", err)
+        self.assertIn("Move it with Gungye Wiki 0.5.0 first: uv run --extra map scripts/migrate.py --ids --apply --kb ", err)
         self.assertNotIn("<dir>", err)
         self.assertEqual((self.files(), self.backups()), (before, []))
 
@@ -594,7 +594,7 @@ class RenamedFileTest(unittest.TestCase):
 
     def setUp(self) -> None:
         tmp = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
-        self.enterContext(mock.patch.dict(os.environ, {"KAG_CONFIG_DIR": str(tmp / "settings"), "KAG_CACHE_DIR": str(tmp / "cache")}))
+        self.enterContext(mock.patch.dict(os.environ, {"GUNGYE_WIKI_CONFIG_DIR": str(tmp / "settings"), "GUNGYE_WIKI_CACHE_DIR": str(tmp / "cache")}))
         self.code, self.kb = tmp / "code", tmp / "repo" / "kb"
         self.code.mkdir()
         self.git(self.code, "init", "-q", "-b", "main")
@@ -628,8 +628,8 @@ class RenamedFileTest(unittest.TestCase):
 
     def as_the_older_format(self) -> None:
         """The files as sqldump-3 wrote them: the same rows without numbers or normalized child tables."""
-        from kagkit.adapters.codec.sqldump import _encoded
-        from kagkit.domain.model import SIDE_SPECS, TABLE_SPECS
+        from gungye_wiki.adapters.codec.sqldump import _encoded
+        from gungye_wiki.domain.model import SIDE_SPECS, TABLE_SPECS
 
         dumps = self.kb / "dumps"
         state = WikiCodec().load(str(dumps))

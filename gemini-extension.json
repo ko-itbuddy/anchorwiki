@@ -1,6 +1,6 @@
 {
-  "name": "anchorwiki",
+  "name": "gungye-wiki",
   "version": "0.9.5",
-  "description": "Zero-vector hexagonal AnchorWiki (Cross-Git-Repo, Figma, Confluence, static sync).",
+  "description": "Zero-vector hexagonal Gungye Wiki (Cross-Git-Repo, Figma, Confluence, static sync).",
   "contextFileName": "rules/AGENTS.md"
 }

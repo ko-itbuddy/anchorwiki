@@ -18,15 +18,15 @@ for entry in (str(ROOT), str(ROOT / "tests")):
         sys.path.insert(0, entry)
 
 import tests  # noqa: E402, F401
-from kagkit.adapters.cache.view_cache import FolderViewCache  # noqa: E402
-from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
-from kagkit.adapters.store.sqlite_store import SqliteStore  # noqa: E402
-from kagkit.application.findings import Found  # noqa: E402
-from kagkit.application.seed_uc import in_order  # noqa: E402
-from kagkit.application.wiki_reads import SoFar  # noqa: E402
-from kagkit.domain.found_rows import QueryOutcome  # noqa: E402
-from kagkit.domain.model import Rows  # noqa: E402
-from kagkit.domain.redaction import MASK, find_values, mask_tree, mask_values  # noqa: E402
+from gungye_wiki.adapters.cache.view_cache import FolderViewCache  # noqa: E402
+from gungye_wiki.adapters.pack_toml import TomlPackLoader  # noqa: E402
+from gungye_wiki.adapters.store.sqlite_store import SqliteStore  # noqa: E402
+from gungye_wiki.application.findings import Found  # noqa: E402
+from gungye_wiki.application.seed_uc import in_order  # noqa: E402
+from gungye_wiki.application.wiki_reads import SoFar  # noqa: E402
+from gungye_wiki.domain.found_rows import QueryOutcome  # noqa: E402
+from gungye_wiki.domain.model import Rows  # noqa: E402
+from gungye_wiki.domain.redaction import MASK, find_values, mask_tree, mask_values  # noqa: E402
 
 
 class TestViewCacheRestore(unittest.TestCase):

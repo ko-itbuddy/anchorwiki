@@ -16,9 +16,9 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402,F401 - settings of its own
-from kagkit.adapters.store import living  # noqa: E402
-from kagkit.adapters.store.living import LivingDatabase  # noqa: E402
-from kagkit.domain.model import DumpFormatError, Rows  # noqa: E402
+from gungye_wiki.adapters.store import living  # noqa: E402
+from gungye_wiki.adapters.store.living import LivingDatabase  # noqa: E402
+from gungye_wiki.domain.model import DumpFormatError, Rows  # noqa: E402
 from tests.living_codec import example_rows, WikiCodec, WITH_TEXT, without_texts  # noqa: E402
 from tests.test_living_database import PACK, invented, one_file, parts_of, with_a_changed_letter  # noqa: E402
 from tests.test_sync_of_rows import Changes, told  # noqa: E402
@@ -160,7 +160,7 @@ class RandomChanges(LocalTextCase):
 
 class FormatWithTextTest(unittest.TestCase):
     def test_a_line_without_the_text_is_refused(self) -> None:
-        from kagkit.adapters.store import dump_lines
+        from gungye_wiki.adapters.store import dump_lines
 
         with tempfile.TemporaryDirectory() as home:
             codec, rows = WikiCodec(dump_format=WITH_TEXT), invented(NODES, PASSAGES)

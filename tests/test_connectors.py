@@ -14,13 +14,13 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402, F401 - settings of its own
-from kagkit.adapters.connectors.confluence import ConfluenceConnector  # noqa: E402
-from kagkit.adapters.connectors.figma import FigmaConnector  # noqa: E402
-from kagkit.adapters.evidence.design_adapter import DesignImageCache  # noqa: E402
-from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
-from kagkit.domain.confluence_md import confluence_storage_to_markdown, parse_confluence_url  # noqa: E402
-from kagkit.domain.design_unit import parse_unit_markdown  # noqa: E402
-from kagkit.domain.pack_schema import lint_pack  # noqa: E402
+from gungye_wiki.adapters.connectors.confluence import ConfluenceConnector  # noqa: E402
+from gungye_wiki.adapters.connectors.figma import FigmaConnector  # noqa: E402
+from gungye_wiki.adapters.evidence.design_adapter import DesignImageCache  # noqa: E402
+from gungye_wiki.adapters.pack_toml import TomlPackLoader  # noqa: E402
+from gungye_wiki.domain.confluence_md import confluence_storage_to_markdown, parse_confluence_url  # noqa: E402
+from gungye_wiki.domain.design_unit import parse_unit_markdown  # noqa: E402
+from gungye_wiki.domain.pack_schema import lint_pack  # noqa: E402
 
 
 def _make_png(width: int, height: int) -> bytes:

@@ -12,21 +12,21 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
-from kagkit.adapters.fs import LocalFS
-from kagkit.adapters.store.first import RowsFirst
-from kagkit.adapters.store.living import NotLiving
-from kagkit.adapters.store.local_text import held_texts
-from kagkit.adapters.store.refused import refused_texts
-from kagkit.adapters.store.stamps import migrations
-from kagkit.adapters.vcs.questions import open_questions, refusal
-from kagkit.adapters.vcs.state_folder import STATE
-from kagkit.adapters.vcs.worktree_snapshot import GitWorktreeSnapshotter
-from kagkit.application.move_format_uc import NEW_FORMAT, NUMBERED
-from kagkit.application.snapshot_uc import snapshot_sources
-from kagkit.application.sources import own_sources
-from kagkit.application.texts_uc import bring_texts
-from kagkit.domain.model import UntrustedRepositoryError
-from kagkit.domain.table_files import path_of
+from gungye_wiki.adapters.fs import LocalFS
+from gungye_wiki.adapters.store.first import RowsFirst
+from gungye_wiki.adapters.store.living import NotLiving
+from gungye_wiki.adapters.store.local_text import held_texts
+from gungye_wiki.adapters.store.refused import refused_texts
+from gungye_wiki.adapters.store.stamps import migrations
+from gungye_wiki.adapters.vcs.questions import open_questions, refusal
+from gungye_wiki.adapters.vcs.state_folder import STATE
+from gungye_wiki.adapters.vcs.worktree_snapshot import GitWorktreeSnapshotter
+from gungye_wiki.application.move_format_uc import NEW_FORMAT, NUMBERED
+from gungye_wiki.application.snapshot_uc import snapshot_sources
+from gungye_wiki.application.sources import own_sources
+from gungye_wiki.application.texts_uc import bring_texts
+from gungye_wiki.domain.model import UntrustedRepositoryError
+from gungye_wiki.domain.table_files import path_of
 from scripts import _wiring
 
 NOT_ACCEPTED = "you have not accepted its folder on this computer"
@@ -110,7 +110,7 @@ class OriginalsHere:
         """What a command that reads originals reads them by, and the sources whose origin did not answer, with the reason."""
         codec, unreached = self._codec(), dict[str, str]()
         if codec.dump_format == "sqldump-6":
-            from kagkit.adapters.codec import sqldump6
+            from gungye_wiki.adapters.codec import sqldump6
 
             src_path = dumps / path_of("source")
             src_lines = src_path.read_bytes().splitlines(keepends=True) if wanted and src_path.is_file() else []

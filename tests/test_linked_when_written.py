@@ -12,10 +12,10 @@ from pathlib import Path
 from unittest import mock
 
 import tests
-from kagkit.adapters.questions_file import QuestionsFile
-from kagkit.adapters.vcs import auto_pull
-from kagkit.application.hygiene_uc import linking
-from kagkit.domain.model import Rows
+from gungye_wiki.adapters.questions_file import QuestionsFile
+from gungye_wiki.adapters.vcs import auto_pull
+from gungye_wiki.application.hygiene_uc import linking
+from gungye_wiki.domain.model import Rows
 from scripts import add_source, check, eval as eval_script, init, pack, record, words
 from scripts._wiring import load_kb_context
 from tests.test_map_kb import run as run_script

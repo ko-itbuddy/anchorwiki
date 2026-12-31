@@ -10,10 +10,10 @@ from unittest import mock
 
 import tests  # noqa: F401
 
-from kagkit.domain import skill_provenance
-from kagkit.domain.layer_rules import check_module_imports
-from kagkit.domain.skill_provenance import RepoStamp, classify_skill
-from kagkit.ports.protocols import Projection, WorkspaceFS
+from gungye_wiki.domain import skill_provenance
+from gungye_wiki.domain.layer_rules import check_module_imports
+from gungye_wiki.domain.skill_provenance import RepoStamp, classify_skill
+from gungye_wiki.ports.protocols import Projection, WorkspaceFS
 from scripts import project, skill_share
 
 

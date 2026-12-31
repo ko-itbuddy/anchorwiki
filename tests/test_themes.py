@@ -15,9 +15,9 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402,F401
-from kagkit.adapters.store.sqlite_store import SqliteStore  # noqa: E402
-from kagkit.domain.grouping import Group  # noqa: E402
-from kagkit.domain.themes import across, file_of, find_themes, join_places, parts  # noqa: E402
+from gungye_wiki.adapters.store.sqlite_store import SqliteStore  # noqa: E402
+from gungye_wiki.domain.grouping import Group  # noqa: E402
+from gungye_wiki.domain.themes import across, file_of, find_themes, join_places, parts  # noqa: E402
 from scripts import build as build_cli  # noqa: E402
 from scripts import query as query_cli  # noqa: E402
 from tests.test_groups_store import A, B, C, D, GroupCase, node  # noqa: E402

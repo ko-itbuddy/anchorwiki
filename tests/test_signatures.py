@@ -15,17 +15,17 @@ for entry in (str(ROOT), str(ROOT / "scripts"), str(ROOT / "tests")):
         sys.path.insert(0, entry)
 
 import tests  # noqa: E402, F401 - settings of its own
-from kagkit.adapters.analyzer.python_ast import PythonAstAnalyzer  # noqa: E402
-from kagkit.adapters.call_graph.reader import _Given  # noqa: E402
-from kagkit.domain.model import Source  # noqa: E402
-from kagkit.adapters.call_graph.sites import parse_code  # noqa: E402
+from gungye_wiki.adapters.analyzer.python_ast import PythonAstAnalyzer  # noqa: E402
+from gungye_wiki.adapters.call_graph.reader import _Given  # noqa: E402
+from gungye_wiki.domain.model import Source  # noqa: E402
+from gungye_wiki.adapters.call_graph.sites import parse_code  # noqa: E402
 from tests.living_codec import passages_here, WikiCodec  # noqa: E402
-from kagkit.adapters.store.sqlite_store import faults_of  # noqa: E402
-from kagkit.application import map_kb_uc  # noqa: E402
-from kagkit.application.gateway import record_row  # noqa: E402
-from kagkit.domain import signatures  # noqa: E402
-from kagkit.domain.row_hash import compute_row_sha256  # noqa: E402
-from kagkit.domain.signatures import one_per_name, shown  # noqa: E402
+from gungye_wiki.adapters.store.sqlite_store import faults_of  # noqa: E402
+from gungye_wiki.application import map_kb_uc  # noqa: E402
+from gungye_wiki.application.gateway import record_row  # noqa: E402
+from gungye_wiki.domain import signatures  # noqa: E402
+from gungye_wiki.domain.row_hash import compute_row_sha256  # noqa: E402
+from gungye_wiki.domain.signatures import one_per_name, shown  # noqa: E402
 from scripts import add_source, answer, promote, review  # noqa: E402
 from test_map_kb import KbCase, run  # noqa: E402
 from test_map_write import PACK, commit, git  # noqa: E402

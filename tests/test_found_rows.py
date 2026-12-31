@@ -11,7 +11,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402, F401 - settings of its own
-from kagkit.domain.found_rows import by_name_first  # noqa: E402
+from gungye_wiki.domain.found_rows import by_name_first  # noqa: E402
 
 HELD = {"row": {"orders": 2.0}, "other": {"refund": 1.0, "window": 1.0}, "both": {"orders": 2.0, "refund": 1.0, "window": 1.0}}
 

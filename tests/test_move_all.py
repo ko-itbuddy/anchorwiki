@@ -11,11 +11,11 @@ from pathlib import Path
 from unittest import mock
 
 import tests  # noqa: F401 - settings of its own
-from kagkit.adapters import format_moves
-from kagkit.adapters.format_moves import AroundTheMove
-from kagkit.adapters.state_lock import state_lock
-from kagkit.application import move_format_uc
-from kagkit.domain.model import UntrustedRepositoryError
+from gungye_wiki.adapters import format_moves
+from gungye_wiki.adapters.format_moves import AroundTheMove
+from gungye_wiki.adapters.state_lock import state_lock
+from gungye_wiki.application import move_format_uc
+from gungye_wiki.domain.model import UntrustedRepositoryError
 from scripts import _move_all, add_source, answer, build, ingest, init, migrate, peers
 from tests.test_peers import run
 
@@ -30,7 +30,7 @@ class MoveAllTest(unittest.TestCase):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.tmp = Path(folder.name).resolve()
-        own = {"KAG_CONFIG_DIR": str(self.tmp / "settings"), "KAG_CACHE_DIR": str(self.tmp / "cache")}
+        own = {"GUNGYE_WIKI_CONFIG_DIR": str(self.tmp / "settings"), "GUNGYE_WIKI_CACHE_DIR": str(self.tmp / "cache")}
         patch = mock.patch.dict(os.environ, own)
         patch.start()
         self.addCleanup(patch.stop)

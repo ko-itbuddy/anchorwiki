@@ -5,9 +5,9 @@ from __future__ import annotations
 import unittest
 
 import tests  # noqa: F401 - settings of its own
-import kagkit.adapters  # noqa: F401  the reader of Markdown
-from kagkit.domain.chosen_items import IGNORABLE, TITLES, Chosen, Item, Relation, numbered_anew, read, section_of, visible, written
-from kagkit.domain.chunking import chunk_markdown_sections
+import gungye_wiki.adapters  # noqa: F401  the reader of Markdown
+from gungye_wiki.domain.chosen_items import IGNORABLE, TITLES, Chosen, Item, Relation, numbered_anew, read, section_of, visible, written
+from gungye_wiki.domain.chunking import chunk_markdown_sections
 
 HARD = "first\n\n# no heading\n## policy_rule.9\n- label: no line\n> quote\n  > ```\n---\n<!-- seen"
 CHOSEN = Chosen("ko", ("policy-docs", "work-log"), (

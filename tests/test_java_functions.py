@@ -8,21 +8,21 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import tests  # noqa: F401 - settings of its own
-from kagkit.adapters.call_graph.reader import JavaCallReader
-from kagkit.adapters.call_graph.sites import parse_code
-from kagkit.adapters.clock import FixedClock
-from kagkit.adapters.fs import LocalFS
-from kagkit.adapters.pack_toml import TomlPackLoader
-from kagkit.adapters.store.sqlite_store import faults_of  # noqa: E402
-from kagkit.adapters.vcs.git_facts import command_scope
-from kagkit.application.gateway import init_kb, record_row
-from kagkit.application.map_kb_uc import _Translator
-from kagkit.application.map_write_uc import write_map
-from kagkit.application.review_uc import add_review_verdict, promote_row
-from kagkit.domain.code_map import CodeMap, CodePlace, MapCall, SourceIndex
-from kagkit.domain.qualified_name import without_types
-from kagkit.domain.row_hash import latest_verdicts
-from kagkit.domain.row_time import times_of
+from gungye_wiki.adapters.call_graph.reader import JavaCallReader
+from gungye_wiki.adapters.call_graph.sites import parse_code
+from gungye_wiki.adapters.clock import FixedClock
+from gungye_wiki.adapters.fs import LocalFS
+from gungye_wiki.adapters.pack_toml import TomlPackLoader
+from gungye_wiki.adapters.store.sqlite_store import faults_of  # noqa: E402
+from gungye_wiki.adapters.vcs.git_facts import command_scope
+from gungye_wiki.application.gateway import init_kb, record_row
+from gungye_wiki.application.map_kb_uc import _Translator
+from gungye_wiki.application.map_write_uc import write_map
+from gungye_wiki.application.review_uc import add_review_verdict, promote_row
+from gungye_wiki.domain.code_map import CodeMap, CodePlace, MapCall, SourceIndex
+from gungye_wiki.domain.qualified_name import without_types
+from gungye_wiki.domain.row_hash import latest_verdicts
+from gungye_wiki.domain.row_time import times_of
 from scripts._wiring import make_evidence_adapters, make_vcs_by_kind
 from tests.test_lsp import HAS_PARSERS
 from tests.test_map_write import PACK, commit, git
@@ -131,7 +131,7 @@ class JavaRows(unittest.TestCase):
         self.assertTrue([r for r in read_rows(self.codec, self.dumps).table("review") if r["row_key"] == f"node:{node('P.of(String)')}"])
 
     def _counts(self, key: str, review: dict) -> bool:
-        from kagkit.domain.row_hash import compute_row_sha256
+        from gungye_wiki.domain.row_hash import compute_row_sha256
         rows = read_rows(self.codec, self.dumps)
         table, _, name = key.partition(":")
         cited = [e for e in rows.table("evidence") if e["row_key"] == key]
@@ -258,7 +258,7 @@ class ReadersThatKnowNoTypes(unittest.TestCase):
 
 class MovedLines(unittest.TestCase):
     def test_a_method_with_types_in_its_locator_is_found_where_it_moved(self) -> None:
-        from kagkit.adapters.evidence.code_adapter import _encloses
+        from gungye_wiki.adapters.evidence.code_adapter import _encloses
         self.assertTrue(_encloses(without_types("P.of(int)"), ("P", "of")))
 
 

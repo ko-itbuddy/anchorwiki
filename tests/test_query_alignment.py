@@ -16,24 +16,24 @@ if str(ROOT) not in sys.path:
 
 import tests  # noqa: E402, F401 - settings of its own
 from tests.asking import decisions_in  # noqa: E402
-from kagkit.adapters.clock import FixedClock  # noqa: E402
+from gungye_wiki.adapters.clock import FixedClock  # noqa: E402
 from tests.living_codec import WikiCodec, example_rows  # noqa: E402
-from kagkit.adapters.evidence.code_adapter import CodeEvidenceAdapter  # noqa: E402
-from kagkit.adapters.evidence.doc_adapter import DocEvidenceAdapter  # noqa: E402
-from kagkit.adapters.fs import LocalFS  # noqa: E402
-from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
-from kagkit.adapters.store.sqlite_store import SqliteStore, faults_of  # noqa: E402
-from kagkit.adapters.vcs.git_vcs import GitVersionControl  # noqa: E402
-from kagkit.adapters.vcs.none_vcs import NoneVersionControl  # noqa: E402
-from kagkit.adapters.vcs.git_facts import command_scope  # noqa: E402
-from kagkit.application.build_uc import build_kb  # noqa: E402
-from kagkit.application.fetch_uc import fetch_sources  # noqa: E402
-from kagkit.application.query_uc import execute_query  # noqa: E402
-from kagkit.domain.alignment import expand, strip_korean_particle, tokenize_question, words_to_tell  # noqa: E402
-from kagkit.domain.logical_form import parse_plan  # noqa: E402
-from kagkit.domain.model import Rows  # noqa: E402
-from kagkit.ports.protocols import EvidenceAdapter, VersionControl  # noqa: E402
-from kagkit.ports.rows import Why  # noqa: E402
+from gungye_wiki.adapters.evidence.code_adapter import CodeEvidenceAdapter  # noqa: E402
+from gungye_wiki.adapters.evidence.doc_adapter import DocEvidenceAdapter  # noqa: E402
+from gungye_wiki.adapters.fs import LocalFS  # noqa: E402
+from gungye_wiki.adapters.pack_toml import TomlPackLoader  # noqa: E402
+from gungye_wiki.adapters.store.sqlite_store import SqliteStore, faults_of  # noqa: E402
+from gungye_wiki.adapters.vcs.git_vcs import GitVersionControl  # noqa: E402
+from gungye_wiki.adapters.vcs.none_vcs import NoneVersionControl  # noqa: E402
+from gungye_wiki.adapters.vcs.git_facts import command_scope  # noqa: E402
+from gungye_wiki.application.build_uc import build_kb  # noqa: E402
+from gungye_wiki.application.fetch_uc import fetch_sources  # noqa: E402
+from gungye_wiki.application.query_uc import execute_query  # noqa: E402
+from gungye_wiki.domain.alignment import expand, strip_korean_particle, tokenize_question, words_to_tell  # noqa: E402
+from gungye_wiki.domain.logical_form import parse_plan  # noqa: E402
+from gungye_wiki.domain.model import Rows  # noqa: E402
+from gungye_wiki.ports.protocols import EvidenceAdapter, VersionControl  # noqa: E402
+from gungye_wiki.ports.rows import Why  # noqa: E402
 from scripts import answer, query  # noqa: E402
 from scripts._wiring import load_kb_context  # noqa: E402
 from tests.test_which_kb import _Settings, run  # noqa: E402
@@ -222,8 +222,8 @@ class TestQueryAlignment(unittest.TestCase):
         )
 
     def test_docs_only_kb_without_nodes_returns_matching_chunks_on_default_plan(self) -> None:
-        from kagkit.application.gateway import init_kb, record_row
-        from kagkit.application.ingest_uc import ingest_sources
+        from gungye_wiki.application.gateway import init_kb, record_row
+        from gungye_wiki.application.ingest_uc import ingest_sources
 
         fs = LocalFS(ROOT)
         loader = TomlPackLoader()

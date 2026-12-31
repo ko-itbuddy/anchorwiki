@@ -21,12 +21,12 @@ COMMANDS = sorted(p for p in (ROOT / "scripts").glob("*.py") if not p.name.start
 SAID = python_too_old((3, 9, 6))
 SYSTEM = "/usr/bin/python3"
 
-# Runs on any computer: it calls itself 3.9.6 and can load neither kagkit nor what came with 3.11.
+# Runs on any computer: it calls itself 3.9.6 and can load neither gungye_wiki nor what came with 3.11.
 AS_IF_OLD = """
 import contextlib, io, json, runpy, sys
 from pathlib import Path
 told = {}
-for name in ("kagkit", "tomllib", "scripts._output", "scripts._wiring"):
+for name in ("gungye_wiki", "tomllib", "scripts._output", "scripts._wiring"):
     sys.modules[name] = None
 sys.version_info = (3, 9, 6, "final", 0)
 for path, *args in json.loads(sys.argv[1]):
@@ -46,7 +46,7 @@ print(json.dumps(told))
 class OldPythonTest(unittest.TestCase):
     def test_every_command_says_it_before_it_loads_anything(self) -> None:
         self.assertGreater(len(COMMANDS), 40)
-        asked = [[str(p), "--help"] for p in COMMANDS if p.stem != "anc"] + [[str(ROOT / "scripts" / "anc.py"), *args] for args in (["ask", "a"], ["install", "java"], ["setup"])]
+        asked = [[str(p), "--help"] for p in COMMANDS if p.stem != "gye"] + [[str(ROOT / "scripts" / "gye.py"), *args] for args in (["ask", "a"], ["install", "java"], ["setup"])]
         done = subprocess.run([sys.executable, "-B", "-c", AS_IF_OLD, json.dumps(asked)], capture_output=True, text=True, check=False, cwd=ROOT)
         self.assertEqual(done.returncode, 0, done.stderr)
         told = json.loads(done.stdout)
@@ -54,7 +54,7 @@ class OldPythonTest(unittest.TestCase):
         for what, (code, out, err) in told.items():
             with self.subTest(what):
                 name = what.split()[0]
-                self.assertEqual((code, out, err), (1, "", f"{SAID}\n" if name == "anc" else f"FAIL {name} {SAID}\n"))
+                self.assertEqual((code, out, err), (1, "", f"{SAID}\n" if name == "gye" else f"FAIL {name} {SAID}\n"))
 
     def test_the_file_that_judges_runs_on_an_older_one(self) -> None:
         text = (ROOT / "scripts" / "_python.py").read_text(encoding="utf-8")
@@ -75,11 +75,11 @@ class OldPythonTest(unittest.TestCase):
         with ThreadPoolExecutor(3) as pool:
             for command, done in zip(COMMANDS, pool.map(lambda c: run(c, "--help"), COMMANDS)):
                 with self.subTest(command.name):
-                    self.assertEqual((done.returncode, len(done.stderr.splitlines())), (0, 0) if command.stem == "anc" else (1, 1), done.stderr[-300:])
-        anc, doctor = ROOT / "scripts" / "anc.py", ROOT / "scripts" / "doctor.py"
-        version = run(anc, "--version")
+                    self.assertEqual((done.returncode, len(done.stderr.splitlines())), (0, 0) if command.stem == "gye" else (1, 1), done.stderr[-300:])
+        gye, doctor = ROOT / "scripts" / "gye.py", ROOT / "scripts" / "doctor.py"
+        version = run(gye, "--version")
         self.assertEqual((version.returncode, version.stderr), (0, ""))
-        for done in (run(anc, "doctor", "--json"), run(doctor, "--json")):
+        for done in (run(gye, "doctor", "--json"), run(doctor, "--json")):
             self.assertEqual((done.returncode, json.loads(done.stdout)["ok"], len(done.stderr.splitlines())), (1, False, 1), done.stderr)
 
 

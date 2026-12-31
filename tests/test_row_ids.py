@@ -11,9 +11,9 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT)]
 
 import tests  # noqa: E402, F401 - settings of its own
-from kagkit.adapters.clock import FixedClock  # noqa: E402
-from kagkit.adapters.row_ids import RowIds  # noqa: E402
-from kagkit.domain import tsid  # noqa: E402
+from gungye_wiki.adapters.clock import FixedClock  # noqa: E402
+from gungye_wiki.adapters.row_ids import RowIds  # noqa: E402
+from gungye_wiki.domain import tsid  # noqa: E402
 
 NOW = datetime(2026, 12, 24, 9, 0, 0, 123_000, tzinfo=timezone.utc)
 
@@ -85,7 +85,7 @@ class NewIdsTest(unittest.TestCase):
     def test_several_processes_at_once(self) -> None:
         code = (
             "import sys; sys.path.insert(0, sys.argv[1])\n"
-            "from kagkit.adapters.clock import SystemClock; from kagkit.adapters.row_ids import RowIds\n"
+            "from gungye_wiki.adapters.clock import SystemClock; from gungye_wiki.adapters.row_ids import RowIds\n"
             "ids = RowIds(SystemClock()); print('ready', flush=True); sys.stdin.readline()\n"
             "print(*(ids.new() for _ in range(5)))"
         )

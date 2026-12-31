@@ -13,13 +13,13 @@ if str(Path(__file__).resolve().parent) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import tests  # noqa: F401  (settings of the test run)
-from kagkit.adapters.pack_toml import TomlPackLoader
-from kagkit.application.look_uc import places_to_look
-from kagkit.application.relations_uc import direct_relations
-from kagkit.domain.answer_schema import grade_badge
-from kagkit.domain.look_at import SHOWN, asks_what_to_look_at, in_order
-from kagkit.domain.pack_merge import merge_packs
-from kagkit.domain.relations import edges_in, ids_on_lines, lines_of_relations
+from gungye_wiki.adapters.pack_toml import TomlPackLoader
+from gungye_wiki.application.look_uc import places_to_look
+from gungye_wiki.application.relations_uc import direct_relations
+from gungye_wiki.domain.answer_schema import grade_badge
+from gungye_wiki.domain.look_at import SHOWN, asks_what_to_look_at, in_order
+from gungye_wiki.domain.pack_merge import merge_packs
+from gungye_wiki.domain.relations import edges_in, ids_on_lines, lines_of_relations
 
 PACKS = Path(__file__).resolve().parents[1] / "packs"
 LOADER = TomlPackLoader()
@@ -179,9 +179,9 @@ class BeforeAChange(unittest.TestCase):
         self.assertNotIn("이것을 따라", text(found))
 
     def test_impact_boilerplate_is_dropped_from_terms_and_omitted_footer_stays_consistent(self) -> None:
-        from kagkit.application.parts_uc import _terms
-        from kagkit.domain.answer_schema import AnswerPacket, CitedFact, render_answer_markdown
-        from kagkit.domain.look_at import boilerplate_words
+        from gungye_wiki.application.parts_uc import _terms
+        from gungye_wiki.domain.answer_schema import AnswerPacket, CitedFact, render_answer_markdown
+        from gungye_wiki.domain.look_at import boilerplate_words
 
         drop = boilerplate_words()
         for word in ("breaks", "if", "remove", "what", "i"):

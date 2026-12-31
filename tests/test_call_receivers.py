@@ -12,13 +12,13 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from kagkit.adapters.call_graph.reader import (  # noqa: E402
+from gungye_wiki.adapters.call_graph.reader import (  # noqa: E402
     JavaCallReader,
     PhpCallReader,
     PythonCallReader,
     TsFunctionCallReader,
 )
-from kagkit.domain.code_map import is_test_file  # noqa: E402
+from gungye_wiki.domain.code_map import is_test_file  # noqa: E402
 from tests.test_lsp import HAS_PARSERS  # noqa: E402
 
 LINKED, OPEN = "linked", "open"

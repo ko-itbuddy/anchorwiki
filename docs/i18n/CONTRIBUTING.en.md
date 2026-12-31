@@ -2,21 +2,21 @@
 
 [한국어](../../CONTRIBUTING.md)
 
-Contributions to `anchorwiki` are welcome.
+Contributions to `gungye-wiki` are welcome.
 
 **New here?** [Your first contribution](../contributing/first-contribution.en.md) leads from a fork to a draft pull request, command by command. [Which files to change](../contributing/areas.md) shows the folders of each kind of work.
 
 **In the middle of a change?** [Tips for contributors](tips-for-contributors.en.md) are sorted by situation, such as tests, new arguments, a new option or speed. Read only the heading that fits.
 
-Run `uv run scripts/project.py` in a fresh clone to install the 15 shared skills and `contribute` locally. Run `uv run scripts/project.py --maintainer` to include six maintainer skills. The default command removes unchanged maintainer copies. Git ignores all local skills.
+Run `uv run scripts/project.py` in a fresh clone to install the 20 shared skills and `contribute` locally. Run `uv run scripts/project.py --maintainer` to include six maintainer skills. The default command removes unchanged maintainer copies. Git ignores all local skills.
 
 ## What we are looking for
 
 - **Domain packs (`packs/<name>/`)**: law, medicine, research papers, game design, operations and others
-- **Connectors (`kagkit/adapters/connectors/`)**: Notion, Linear, Slack, GitLab/Gitee, Google Docs and others (`ConnectorPort`)
-- **Reader models (`kagkit/adapters/reader/`)**: `llama.cpp`, `vLLM`, `LM Studio` and others (`ReaderPort`)
+- **Connectors (`gungye_wiki/adapters/connectors/`)**: Notion, Linear, Slack, GitLab/Gitee, Google Docs and others (`ConnectorPort`)
+- **Reader models (`gungye_wiki/adapters/reader/`)**: `llama.cpp`, `vLLM`, `LM Studio` and others (`ReaderPort`)
 - **Stores and codecs**: PostgreSQL, DuckDB, Lance and others (`KnowledgeStore`, `DumpCodec`)
-- **Grouping algorithms (`kagkit/adapters/grouper/`)**: put related functions, tables and APIs together ([how](../grouper.md), Korean)
+- **Grouping algorithms (`gungye_wiki/adapters/grouper/`)**: put related functions, tables and APIs together ([how](../grouper.md), Korean)
 - **Translations (`docs/i18n/`)**: corrections and READMEs in new languages
 - **A native GUI in Rust**: a viewer for the graph of several repositories and for bundles, see `Agenda`
 
@@ -27,13 +27,13 @@ The [board](https://github.com/users/ko-itbuddy/projects/7) shows who does what.
 - An **issue** is one fault or one wish. Anybody opens one at any time. It is not on the board.
 - A **task** is what one person does in one go: an issue with the label `task` whose title begins with `[작업]`. It bundles related issues as sub-issues, or it is an improvement, a rebuild or an experiment that comes from no issue. Only tasks are on the board.
 
-1. **Issue:** [Open one](https://github.com/ko-itbuddy/anchorwiki/issues/new/choose). Say what you want to change and why.
-2. **Task:** From the [issues in no task yet](https://github.com/ko-itbuddy/anchorwiki/issues?q=is%3Aissue+is%3Aopen+no%3Aparent-issue+-label%3Atask+-label%3Arelease) take those that change the same place or are tested together, and add them as sub-issues. There is no issue count limit. Never split a fix or request to postpone part of it. Write down which places it changes and which other tasks change the same ones. An improvement, a rebuild or an experiment has no sub-issues and says what proves that it is done.
+1. **Issue:** [Open one](https://github.com/ko-itbuddy/gungye-wiki/issues/new/choose). Say what you want to change and why.
+2. **Task:** From the [issues in no task yet](https://github.com/ko-itbuddy/gungye-wiki/issues?q=is%3Aissue+is%3Aopen+no%3Aparent-issue+-label%3Atask+-label%3Arelease) take those that change the same place or are tested together, and add them as sub-issues. There is no issue count limit. Never split a fix or request to postpone part of it. Write down which places it changes and which other tasks change the same ones. An improvement, a rebuild or an experiment has no sub-issues and says what proves that it is done.
 3. **Take it:** Before you start, assign yourself, move the card to 하는 중, and comment "I'll take this" with what you do first, which folders you change and the name of your branch. Does it touch the same files as a task in 하는 중 or 확인 중, talk to that person first. Finish one task before you take the next; take a second one only while you wait for somebody.
 4. **Branch:** The milestone names the branch: `vX.Y.Z` is `release/X.Y.Z`. Make your own branch from its newest commit, and commit with `git commit -s`. Sub-issues follow the milestone of their task. No milestone, or no branch `release/X.Y.Z` for it yet, means that the version has not begun: ask the maintainer who leads it, or the owner. Work that you already have on your computer goes onto a new branch from the newest `release/X.Y.Z` (`git cherry-pick -s`), and its numbers are measured again.
 5. **Pull request:** Open a draft into the same `release/X.Y.Z` early, even if it is not finished, with the numbers of the task and its issues. GitHub picks `main` first, so change the base. A maintainer has to approve the checks of a first pull request.
 6. **Progress:** When you stop for the day, get stuck or change the plan, comment once in the task: what is done, what comes next, what you need. File new findings and link them to related work.
-7. **Finish:** Take the draft mark off and name a reviewer. Somebody else than the writer reviews, and the maintainer who leads the version merges. A pull request of that maintainer is merged by another one. The [pinned issue](https://github.com/ko-itbuddy/anchorwiki/issues) of a version names who leads it.
+7. **Finish:** Take the draft mark off and name a reviewer. Somebody else than the writer reviews, and the maintainer who leads the version merges. A pull request of that maintainer is merged by another one. The [pinned issue](https://github.com/ko-itbuddy/gungye-wiki/issues) of a version names who leads it.
 
 Whoever does the task moves its card at once: 할 일 (nobody has it), 하는 중 (assigned and begun), 확인 중 (waits for review), 합침 (merged into `release/X.Y.Z`, not released), 끝 (released, or closed because it will not be done). If you cannot go on, say how far it is, take your name off and move the card back to 할 일.
 
@@ -67,17 +67,17 @@ For a separate version, a maintainer explains why in the pull request and transf
 | `release/X.Y.Z` | The work of the milestone `vX.Y.Z`. All work starts here and comes back here. With the release it goes into `main` and is deleted |
 | `feat/`, `fix/`, `perf/`, `docs/` | One piece of work |
 
-- The owner and the maintainers make `release/X.Y.Z`. Several versions can be open side by side, and one maintainer leads each of them. The rule for the maintainers is in [releasing.md](https://github.com/ko-itbuddy/anchorwiki/blob/main/docs/releasing.md#반드시-보이는-곳에서-만들기) (Korean); a [pinned issue](https://github.com/ko-itbuddy/anchorwiki/issues) shows the work of each version and who leads it.
+- The owner and the maintainers make `release/X.Y.Z`. Several versions can be open side by side, and one maintainer leads each of them. The rule for the maintainers is in [releasing.md](https://github.com/ko-itbuddy/gungye-wiki/blob/main/docs/releasing.md#반드시-보이는-곳에서-만들기) (Korean); a [pinned issue](https://github.com/ko-itbuddy/gungye-wiki/issues) shows the work of each version and who leads it.
 - Work happens on a branch named `feat/`, `fix/`, `perf/` or `docs/` and two to four English words that say what changes, for example `fix/stale-fetch`. Leave out versions and words of order such as `second` or `next`. The name stays in the merge message and becomes public.
 - A pull request is merged when CI passes. One to `main` or `next` gets a note that the base is wrong. The CI of a pull request runs the check `ready` and, divided between eight Linux computers, the tests that belong to your change. A new push ends the run of the commit before it.
-- A push starts no check on GitHub. Version 0.8.0 and all from 1.0.0 on have to pass on Windows, Linux and macOS; the others on macOS. See [releasing.md](https://github.com/ko-itbuddy/anchorwiki/blob/main/docs/releasing.md) (Korean).
+- A push starts no check on GitHub. Version 0.8.0 and all from 1.0.0 on have to pass on Windows, Linux and macOS; the others on macOS. See [releasing.md](https://github.com/ko-itbuddy/gungye-wiki/blob/main/docs/releasing.md) (Korean).
 - `main` moves only with a release. The exception is `.github/ISSUE_TEMPLATE/`, because GitHub reads the forms for issues only from `main`.
 - `main` and `release/X.Y.Z` are never pushed by force.
 - Commit messages follow Conventional Commits. A breaking change gets a `!`.
 
 ## Turn on the maintenance skills
 
-The Claude Code skills `who-does-what`, `change` and `plan-release` are for people who build AnchorWiki together. They are **off by default**. If you contribute regularly, open Claude Code in this repository, type `/skills`, press Space on a skill until it says `on`, and save with Esc. This is stored only on your computer, in `.claude/settings.local.json`. Without it you can still type `/who-does-what` to use a skill once. `release`, `publish` and `newcomer-trial` run only when you type their names.
+The Claude Code skills `who-does-what`, `change` and `plan-release` are for people who build Gungye Wiki together. They are **off by default**. If you contribute regularly, open Claude Code in this repository, type `/skills`, press Space on a skill until it says `on`, and save with Esc. This is stored only on your computer, in `.claude/settings.local.json`. Without it you can still type `/who-does-what` to use a skill once. `release`, `publish` and `newcomer-trial` run only when you type their names.
 
 ## Sign-off (DCO)
 
@@ -86,8 +86,8 @@ Every commit of a pull request needs a `Signed-off-by` line. `git commit -s` add
 ## Adapters and domain packs
 
 - Adapters and packs live in this repository.
-- Open an [issue](https://github.com/ko-itbuddy/anchorwiki/issues/new/choose) before you start an adapter.
-- An adapter implements a port of `kagkit/ports/protocols.py`. [How to connect another tool](../reference.md#다른-도구-연결하기) (Korean) shows the steps up to its registration.
+- Open an [issue](https://github.com/ko-itbuddy/gungye-wiki/issues/new/choose) before you start an adapter.
+- An adapter implements a port of `gungye_wiki/ports/protocols.py`. [How to connect another tool](../reference.md#다른-도구-연결하기) (Korean) shows the steps up to its registration.
 - Tests use invented data and no network.
 - To change a port, open an issue before the pull request.
 - A maintainer decides what is accepted.
@@ -122,7 +122,7 @@ uv run python tests/list_tests.py --not-on windows   # tests that do not run on 
 uv run python tests/verify.py --group systems.names  # run this subject alone
 ```
 
-On Windows run one file at a time with `uv run python -m unittest discover -s tests -p test_version.py`. Do not write a test runner of your own; [scripts.md](https://github.com/ko-itbuddy/anchorwiki/blob/main/docs/maintainers/scripts.md) says why. `tests/verify.py --base <previous public commit>` runs only changed-scope functional tests without single-machine sharding (ignoring version-only `pyproject.toml`/`uv.lock` bumps) and keeps load tests in small-data mode; pass `--all --load` only for full, dependency, or performance releases.
+On Windows run one file at a time with `uv run python -m unittest discover -s tests -p test_version.py`. Do not write a test runner of your own; [scripts.md](https://github.com/ko-itbuddy/gungye-wiki/blob/main/docs/maintainers/scripts.md) says why. `tests/verify.py --base <previous public commit>` runs only changed-scope functional tests without single-machine sharding (ignoring version-only `pyproject.toml`/`uv.lock` bumps) and keeps load tests in small-data mode; pass `--all --load` only for full, dependency, or performance releases.
 
 ## Measuring speed
 
@@ -139,7 +139,7 @@ uv run python tests/bench.py --list
 
 ## Rules of the code
 
-1. **Keep the hexagon**: no I/O imports in `kagkit/domain/` and `kagkit/application/`. `C13_layers` checks it.
+1. **Keep the hexagon**: no I/O imports in `gungye_wiki/domain/` and `gungye_wiki/application/`. `C13_layers` checks it.
 2. **Do not edit generated files**: change `agent-src/` and run `uv run scripts/project.py`.
 3. **Security and privacy**: never commit real company data, internal hosts, API tokens or binary pictures. `security_audit.py` has to pass.
 4. **License**: by opening a pull request you agree that it is distributed under the terms of this repository's [`LICENSE`](../../LICENSE).

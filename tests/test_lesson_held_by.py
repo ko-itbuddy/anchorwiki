@@ -14,8 +14,8 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402, F401 - settings of its own
-from kagkit.adapters.ai_skills import loaded_by_ai_tools  # noqa: E402
-from kagkit.domain.lesson_files import held_by_none_of, read_lessons  # noqa: E402
+from gungye_wiki.adapters.ai_skills import loaded_by_ai_tools  # noqa: E402
+from gungye_wiki.domain.lesson_files import held_by_none_of, read_lessons  # noqa: E402
 from scripts import check  # noqa: E402
 from tests.test_log_files import FIRST, SECOND, FilesCase  # noqa: E402
 

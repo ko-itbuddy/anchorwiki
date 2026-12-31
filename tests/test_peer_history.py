@@ -13,13 +13,13 @@ from typing import Any
 from unittest import mock
 
 import tests  # noqa: F401 - settings of its own
-from kagkit.adapters import peer_history
-from kagkit.adapters.codec import sqldump6
-from kagkit.adapters.codec.sqldump import _encoded
-from kagkit.adapters.peer_history import Told, look_through
-from kagkit.domain import tsid
-from kagkit.domain.model import DUMP_FORMATS, SIDE_SPECS, TABLE_ORDER, TABLE_SPECS, local_columns
-from kagkit.domain.removal import Content
+from gungye_wiki.adapters import peer_history
+from gungye_wiki.adapters.codec import sqldump6
+from gungye_wiki.adapters.codec.sqldump import _encoded
+from gungye_wiki.adapters.peer_history import Told, look_through
+from gungye_wiki.domain import tsid
+from gungye_wiki.domain.model import DUMP_FORMATS, SIDE_SPECS, TABLE_ORDER, TABLE_SPECS, local_columns
+from gungye_wiki.domain.removal import Content
 
 ID = "01SHOPSHOPSHOPSHOPSHOPSHOP"
 OPEN, CLOSED = "https://git.example/open/app", "https://git.example/closed/app"

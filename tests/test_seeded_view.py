@@ -22,14 +22,14 @@ if str(ROOT) not in sys.path:
 
 import tests  # noqa: E402,F401
 from tests.living_codec import example_rows, WikiCodec  # noqa: E402
-from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
-from kagkit.adapters.store import following  # noqa: E402
-from kagkit.adapters.store.following import seeded_view  # noqa: E402
-from kagkit.adapters.store.living import LivingDatabase  # noqa: E402
-from kagkit.adapters.store.sqlite_store import SqliteStore  # noqa: E402
-from kagkit.domain.model import Rows  # noqa: E402
-from kagkit.domain.record_date import RowTimes  # noqa: E402
-from kagkit.domain.row_hash import row_key_for_row  # noqa: E402
+from gungye_wiki.adapters.pack_toml import TomlPackLoader  # noqa: E402
+from gungye_wiki.adapters.store import following  # noqa: E402
+from gungye_wiki.adapters.store.following import seeded_view  # noqa: E402
+from gungye_wiki.adapters.store.living import LivingDatabase  # noqa: E402
+from gungye_wiki.adapters.store.sqlite_store import SqliteStore  # noqa: E402
+from gungye_wiki.domain.model import Rows  # noqa: E402
+from gungye_wiki.domain.record_date import RowTimes  # noqa: E402
+from gungye_wiki.domain.row_hash import row_key_for_row  # noqa: E402
 from scripts import answer, build, record  # noqa: E402
 from tests.test_living_database import node, one_file, with_a_changed_letter  # noqa: E402
 from tests.test_peers import run  # noqa: E402
@@ -155,7 +155,7 @@ class SeededView(unittest.TestCase):
         at, asked = ("--kb", str(kb / "kb")), ("new refund rule", "--format", "json")
         for done in (("init", "-q", "-b", "main"), ("add", "-A"), ("-c", "user.name=someone", "-c", "user.email=someone@example.com", "commit", "-qm", "begin")):
             subprocess.run(["git", "-C", str(kb), *done], check=True, capture_output=True)
-        with mock.patch.dict(os.environ, {"KAG_CACHE_DIR": str(self.home / "cache")}):
+        with mock.patch.dict(os.environ, {"GUNGYE_WIKI_CACHE_DIR": str(self.home / "cache")}):
             for script, given in ((build, ()), (record, ("node", "--evidence", "shop-docs:shipping.md:출고 기준", "--json", json.dumps(row))), (build, ())):
                 code, answered = run(script, *given, *at)
                 self.assertEqual(code, 0, answered)

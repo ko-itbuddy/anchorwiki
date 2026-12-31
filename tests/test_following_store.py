@@ -20,15 +20,15 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402,F401
-from kagkit.adapters.cache.view_cache import FolderViewCache  # noqa: E402
-from kagkit.adapters.clock import SystemClock  # noqa: E402
+from gungye_wiki.adapters.cache.view_cache import FolderViewCache  # noqa: E402
+from gungye_wiki.adapters.clock import SystemClock  # noqa: E402
 from tests.living_codec import WikiCodec  # noqa: E402
-from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
-from kagkit.adapters.store.following import FollowingStore  # noqa: E402
-from kagkit.adapters.store.living import LivingDatabase, holds_only  # noqa: E402
-from kagkit.adapters.store.sqlite_store import SqliteStore  # noqa: E402
-from kagkit.application.build_uc import build_kb  # noqa: E402
-from kagkit.domain.derived import compute_fingerprint  # noqa: E402
+from gungye_wiki.adapters.pack_toml import TomlPackLoader  # noqa: E402
+from gungye_wiki.adapters.store.following import FollowingStore  # noqa: E402
+from gungye_wiki.adapters.store.living import LivingDatabase, holds_only  # noqa: E402
+from gungye_wiki.adapters.store.sqlite_store import SqliteStore  # noqa: E402
+from gungye_wiki.application.build_uc import build_kb  # noqa: E402
+from gungye_wiki.domain.derived import compute_fingerprint  # noqa: E402
 from scripts._copies import clear_copies  # noqa: E402
 from tests.test_living_database import node  # noqa: E402
 from tests.test_sync_of_rows import told  # noqa: E402
@@ -39,12 +39,12 @@ ENDED_BUILD = """
 import os, signal, sys
 from pathlib import Path
 import tests
-from kagkit.adapters.cache.view_cache import FolderViewCache
-from kagkit.adapters.clock import SystemClock
+from gungye_wiki.adapters.cache.view_cache import FolderViewCache
+from gungye_wiki.adapters.clock import SystemClock
 from tests.living_codec import WikiCodec
-from kagkit.adapters.store.following import FollowingStore
-from kagkit.adapters.store.sqlite_store import SqliteStore
-from kagkit.application.build_uc import build_kb
+from gungye_wiki.adapters.store.following import FollowingStore
+from gungye_wiki.adapters.store.sqlite_store import SqliteStore
+from gungye_wiki.application.build_uc import build_kb
 from tests.test_following_store import PACK
 
 kb, cache, which, left = Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3], [int(sys.argv[4])]
@@ -214,7 +214,7 @@ class Following(unittest.TestCase):
             self.assertEqual(sorted(p.name for p in self.kb.glob("kb.db*")), stay)
         leave()
         ctx = SimpleNamespace(kb_dir=self.kb, codec=self.codec, pack=PACK, dump_dir=self.kb / "dumps")
-        with mock.patch.dict(os.environ, {"KAG_CACHE_DIR": str(self.home / "cache"), "KAG_CONFIG_DIR": str(self.home / "config")}):
+        with mock.patch.dict(os.environ, {"GUNGYE_WIKI_CACHE_DIR": str(self.home / "cache"), "GUNGYE_WIKI_CONFIG_DIR": str(self.home / "config")}):
             clear_copies(ctx)
         self.assertEqual(sorted(p.name for p in self.kb.glob("kb.db*")), stay)
 

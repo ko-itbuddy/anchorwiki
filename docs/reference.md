@@ -2,6 +2,15 @@
 
 처음 쓰는 분은 [README](../README.md)와 [안내](guide/start-a-team-kb.md)부터 보세요. 이 문서에는 설정을 바꾸거나 다른 도구를 연결할 때 필요한 내용을 모았습니다.
 
+## 0.10.0의 조회와 운영
+
+- **1차 · 자료와 코드 읽기.** 여러 위치의 코드를 한 번에 읽고 Java Lombok, 반박된 인용 보기, 클론이 없는 코드 관계를 처리합니다. Lua/Luau(`luau-lsp`)와 Roblox 어댑터, `.hwp`·`.apkg` 문서, macOS 네이티브 Git을 지원합니다.
+- **2차 · 저장과 지도.** 선택형 Rust 가속기 `gungye_wiki_rs`, Git에서 병합할 수 있는 압축 덤프 `sqldump-6`, `init --ci` 경량 검사, 오프라인·수동 동기화, `cache stats`·`cache prune`, `words --export`, 로컬 전용 커밋 경고(C8)를 추가했습니다. Roblox·Unity 6 어댑터, 대체된 결정과 가이드 우선 검색, 서버 템플릿 경로, 근거로 인정되는 주석 줄을 지원합니다.
+- **3차 · 일부 원본을 읽을 수 없을 때.** `LazySourceCache`는 필요한 원본만 열고, 접근할 수 없는 원본을 표시하면서 확인 가능한 근거로 답합니다 (#567). `job`·`topic`, 브로커·미들웨어·SQL 루틴·ORM DDL 관계, `packs/marketing`과 `ops_facts`, 읽기 전용 Jira/Confluence MCP, Amplitude·Braze를 지원합니다 (#568, #135, #182).
+- **3차 · 검색·협업·배포.** 그룹 검색어 (#51), 스킬과 교훈 충돌 감지, 워크플로 노드와 새 스킬 5개(공개 스킬 총 20개, #107, #570, #294, #342), context-pack 인계, 표준 JSON 페이지 나누기, `former_name`을 해석하는 `--after` 커서 (#105, #138), 동반 도구 SemVer 2.0.0 진단 (#130), 패키징·삭제 수정 (#96, #220), Rust 네이티브 검토 창 (#275)을 추가했습니다.
+
+여러 원문 위치는 `gye answer --place SOURCE:PATH:10-20 --place SOURCE:PATH:35-42`로 읽습니다. 네트워크 없이 이미 받은 원격 브랜치만 읽으려면 `--sync manual --offline`을 붙입니다. JSON 응답이 다음 페이지 커서를 내놓으면 `--after`에 넘깁니다. 기존 이름의 커서는 `former_name`으로 해석합니다. CI에서 KB를 재빌드하려면 `gye init --ci github --full`을 쓰세요.
+
 ## 에이전트별로 읽는 파일
 
 | 에이전트 | 설치: 저장소를 clone 해 열면 읽는 파일 · 플러그인 파일 |
@@ -11,57 +20,57 @@
 | Antigravity (`agy`) | clone: `.agents/` · 플러그인 `.antigravity-plugin/plugin.json` |
 | Gemini CLI | clone: `GEMINI.md` · `.gemini/` · 플러그인 `gemini-extension.json` |
 
-clone 한 폴더에서는 `uv run scripts/project.py`를 한 번 실행하면 공용 스킬 15개와 `contribute`가 로컬에 설치되어 플러그인 없이도 보입니다(관리자 스킬 6개까지 설치하려면 `--maintainer`, 로컬 스킬 사본은 Git이 추적하지 않습니다).
+clone 한 폴더에서는 `uv run scripts/project.py`를 한 번 실행하면 공용 스킬 20개와 `contribute`가 로컬에 설치되어 플러그인 없이도 보입니다(관리자 스킬 6개까지 설치하려면 `--maintainer`, 로컬 스킬 사본은 Git이 추적하지 않습니다).
 
 ### 스킬 출처와 설치 상태 확인
 
 `uv run scripts/skill_share.py provenance`는 현재 저장소의 origin, 브랜치, 커밋, 버전, 작업 트리 변경 여부와 모델 설정의 SHA-256을 보여 줍니다. `--json`을 붙이면 스킬별 원본 경로와 해시, CLI별 설정과 설치 경로별 예상 해시·실제 해시도 볼 수 있습니다.
 
-- `--check`는 사용 중인 AnchorWiki 스킬이 빠졌거나(`missing`) 내용이 다르면(`drifted`) 종료 코드 1을 돌려줍니다. 외부 스킬(`external`)과 아직 설치하지 않은 로컬 폴더는 검사에서 제외합니다. 저장소의 `skills/`와 감지한 플러그인의 공용 스킬은 항상 확인합니다.
+- `--check`는 사용 중인 궁예위키 스킬이 빠졌거나(`missing`) 내용이 다르면(`drifted`) 종료 코드 1을 돌려줍니다. 외부 스킬(`external`)과 아직 설치하지 않은 로컬 폴더는 검사에서 제외합니다. 저장소의 `skills/`와 감지한 플러그인의 공용 스킬은 항상 확인합니다.
 - `--strict-stamp`는 현재 출처와 모델 설정이 마지막 기록과 일치해야 합니다. 기록이 없어도 일반 `--check`는 실행할 수 있습니다.
 - 복사본을 고치려면 `uv run scripts/project.py`를 실행합니다. 관리자 스킬도 쓰면 `--maintainer`를 붙입니다. 이 명령은 로컬 기록을 갱신합니다. 별도로 설치한 플러그인은 해당 CLI에서 업데이트하세요.
 - `--stamp`는 설치 상태가 일치할 때만 기록을 갱신합니다. `--history --json`으로 최초 기록과 브랜치·커밋·버전·모델 해시가 바뀐 내역을 봅니다. 기록은 캐시 폴더의 `skill-provenance/<repo_key>.json`과 `<repo_key>.history.jsonl`에 저장합니다.
 
 ### 플러그인으로 설치하기
 
-플러그인에는 프로그램, 스킬, 보호 장치가 모두 들어 있어서 저장소를 따로 clone 하지 않아도 됩니다. 설치하면 어느 폴더에서나 평소 말로 물어볼 수 있습니다. Git과 uv는 있어야 합니다. uv가 없으면 Python 3.11 이상으로 실행합니다. 필요한 패키지가 없으면 멈추고 설치하는 명령(`anc install parsers --yes`)을 알려 줍니다.
+플러그인에는 프로그램, 스킬, 보호 장치가 모두 들어 있어서 저장소를 따로 clone 하지 않아도 됩니다. 설치하면 어느 폴더에서나 평소 말로 물어볼 수 있습니다. Git과 uv는 있어야 합니다. uv가 없으면 Python 3.11 이상으로 실행합니다. 필요한 패키지가 없으면 멈추고 설치하는 명령(`gye install parsers --yes`)을 알려 줍니다.
 
-가장 빠른 방법은 OS별 한 줄 자동 설치입니다. `anc` CLI 설치와 동시에 감지된 **Claude Code(`claude`), Codex CLI(`codex`), Antigravity(`agy`), 기존 로컬 Gemini CLI 확장**의 플러그인·스킬 15개·훅 5개·서브에이전트·지시문을 한 번에 설정합니다.
+가장 빠른 방법은 OS별 한 줄 자동 설치입니다. `gye` CLI 설치와 동시에 감지된 **Claude Code(`claude`), Codex CLI(`codex`), Antigravity(`agy`), 기존 로컬 Gemini CLI 확장**의 플러그인·스킬 20개·훅 5개·서브에이전트·지시문을 한 번에 설정합니다.
 
 ```bash
 # macOS · Linux 자동 설치
-curl -fsSL https://raw.githubusercontent.com/ko-itbuddy/anchorwiki/main/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/ko-itbuddy/gungye-wiki/main/install.sh | sh
 
 # Windows (PowerShell) 자동 설치
-irm https://raw.githubusercontent.com/ko-itbuddy/anchorwiki/main/install.ps1 | iex
+irm https://raw.githubusercontent.com/ko-itbuddy/gungye-wiki/main/install.ps1 | iex
 
 # 파서 패키지 1회 준비 및 생명주기 관리
-anc install parsers --yes
-anc self plugins --yes        # 설치된 AI 도구 플러그인·스킬·훅 자동 설치·동기화
-anc self update               # CLI + 모든 AI 도구 플러그인·훅·위키 pre-push 훅 통합 업데이트 (비대화형에서도 동기화)
-anc self uninstall --dry-run  # 제거할 항목과 보존될 위키·일지·GitHub 자료 미리 보기 (--all --yes로 깔끔 제거)
+gye install parsers --yes
+gye self plugins --yes        # 설치된 AI 도구 플러그인·스킬·훅 자동 설치·동기화
+gye self update               # CLI + 모든 AI 도구 플러그인·훅·위키 pre-push 훅 통합 업데이트 (비대화형에서도 동기화)
+gye self uninstall --dry-run  # 제거할 항목과 보존될 위키·일지·GitHub 자료 미리 보기 (--all --yes로 깔끔 제거)
 ```
 
-설치 스크립트에서 플러그인 설치·동기화를 건너뛰려면 `ANCHORWIKI_SKIP_PLUGINS=1`을 환경에 설정합니다. CLI만 설치한 뒤 나중에 `anc self plugins --yes`로 동기화할 수 있습니다.
+설치 스크립트에서 플러그인 설치·동기화를 건너뛰려면 `GUNGYE_WIKI_SKIP_PLUGINS=1`을 환경에 설정합니다. CLI만 설치한 뒤 나중에 `gye self plugins --yes`로 동기화할 수 있습니다.
 
 ### clone에서 CLI 업데이트
 
-clone으로 실행 중인 `anc self update`는 설치 프로그램을 바꾸지 않습니다. 해당 저장소에서 `git pull`로 코드를 받은 뒤 `uv sync --all-groups`로 환경을 맞추고 `uv run scripts/project.py`를 실행해 스킬 사본을 갱신합니다. 플러그인은 `anc self plugins --yes`로 동기화합니다. `anc check`가 `C4_store_fresh`로 멈추고 KB가 `sqldump-5`라면 `anc build --kb <KB 경로>`를 한 번 실행해 로컬 SQLite 저장소를 새로 만듭니다.
+clone으로 실행 중인 `gye self update`는 설치 프로그램을 바꾸지 않습니다. 해당 저장소에서 `git pull`로 코드를 받은 뒤 `uv sync --all-groups`로 환경을 맞추고 `uv run scripts/project.py`를 실행해 스킬 사본을 갱신합니다. 플러그인은 `gye self plugins --yes`로 동기화합니다. `gye check`가 `C4_store_fresh`로 멈추고 KB가 `sqldump-5`라면 `gye build --kb <KB 경로>`를 한 번 실행해 로컬 SQLite 저장소를 새로 만듭니다.
 
 새로 만든 `sqldump-6` KB는 0.8.3에서 열리지 않습니다. `unknown codec adapter: 'sqldump-6'`로 멈춥니다. 공유하는 모든 사용자가 업데이트한 뒤 새 형식을 함께 사용하세요.
 
-운영 KB를 건드리지 않고 연습하려면 신뢰하지 않는 별도 폴더에 저장소와 KB를 복사하고, 복사한 KB 경로를 모든 명령에 `--kb`로 지정합니다. 복사본에만 쓰고, 원본 경로를 가리키는 링크가 없는지 확인합니다. `anc trust`가 필요하다는 안내가 나오면 복사본의 저장소 소유자가 직접 처리합니다.
+운영 KB를 건드리지 않고 연습하려면 신뢰하지 않는 별도 폴더에 저장소와 KB를 복사하고, 복사한 KB 경로를 모든 명령에 `--kb`로 지정합니다. 복사본에만 쓰고, 원본 경로를 가리키는 링크가 없는지 확인합니다. `gye trust`가 필요하다는 안내가 나오면 복사본의 저장소 소유자가 직접 처리합니다.
 
 플러그인만 수동으로 개별 설치할 때는 아래 명령을 씁니다.
 
 ```bash
 # Claude Code
-claude plugin marketplace add ko-itbuddy/anchorwiki
-claude plugin install anchorwiki@anchorwiki-marketplace
+claude plugin marketplace add ko-itbuddy/gungye-wiki
+claude plugin install gungye-wiki@gungye-wiki-marketplace
 
 # Codex CLI
-codex plugin marketplace add ko-itbuddy/anchorwiki
-codex plugin add anchorwiki@anchorwiki-marketplace
+codex plugin marketplace add ko-itbuddy/gungye-wiki
+codex plugin add gungye-wiki@gungye-wiki-marketplace
 
 # Antigravity: 내려받아 압축을 푼 폴더로
 agy plugin install <폴더>
@@ -74,16 +83,16 @@ gemini extensions install <폴더>
 - 질문할 KB는 폴더나 이름으로 말합니다. 이름은 내 컴퓨터의 KB 목록에 있는 것입니다. [KB의 이름과 공개 여부](#kb의-이름과-공개-여부)를 보세요.
 - 에이전트가 `trust`를 직접 실행하라고 하면, 에이전트가 보여 준 명령을 터미널 창에 붙여 넣으세요. 허락은 사람만 합니다.
 - 처음 쓸 때 필요한 패키지(약 5 MB)를 한 번 내려받습니다. 에이전트가 먼저 물어봅니다.
-- 플러그인을 지우거나 `anc self uninstall`로 깔끔하게 제거해도 위키(KB)·작업 일지(`@work`)·GitHub 저장소 자료는 절대 지워지지 않습니다.
-- Claude Code, Codex CLI, Antigravity, Gemini CLI 네 도구 모두 플러그인 설치·동기화(`anc self plugins`)와 15개 스킬·5개 훅(`SessionStart` 연결 배너, `activity.py` 작업·소요 시간 표시, 스킬·교훈 힌트, 가드, `pre-push` 검사), 그리고 `anc self uninstall` 정리를 검증했습니다. Codex·Gemini CLI는 번들 스테이징 실패 시 fail-closed로 중단하고, 로컬 Gemini 확장은 디렉터리 원자적 교체로 갱신합니다.
+- 플러그인을 지우거나 `gye self uninstall`로 깔끔하게 제거해도 위키(KB)·작업 일지(`@work`)·GitHub 저장소 자료는 절대 지워지지 않습니다.
+- Claude Code, Codex CLI, Antigravity, Gemini CLI 네 도구 모두 플러그인 설치·동기화(`gye self plugins`)와 20개 스킬·5개 훅(`SessionStart` 연결 배너, `activity.py` 작업·소요 시간 표시, 스킬·교훈 힌트, 가드, `pre-push` 검사), 그리고 `gye self uninstall` 정리를 검증했습니다. Codex·Gemini CLI는 번들 스테이징 실패 시 fail-closed로 중단하고, 로컬 Gemini 확장은 디렉터리 원자적 교체로 갱신합니다.
 
 ## 다른 도구 연결하기
 
 `policy-docs` 팩은 Markdown·텍스트 외에도 `.hwpx`, `.docx`, `.pptx`, `.xlsx`, `.pdf`, `.hwp`(HWP 5.0 OLE/CFBF `BodyText`), `.apkg`(Anki 덱 ZIP/SQLite 노트), `.csv`, `.tsv`, `.srt`, `.vtt`를 표준 라이브러리 기반 추출기로 읽어 근거 조각을 만듭니다.
 
-이 프로젝트는 헥사고날 구조라서, 본체와 바깥 도구가 정해진 연결 규격(포트)으로 만납니다. 다른 도구는 그 규격에 맞는 어댑터를 만들어 씁니다. 규격은 `kagkit/ports/protocols.py`에 있습니다. 지금은 어댑터 파일 하나로 끝나지 않고, 등록하는 파일도 함께 고쳐야 합니다.
+이 프로젝트는 헥사고날 구조라서, 본체와 바깥 도구가 정해진 연결 규격(포트)으로 만납니다. 다른 도구는 그 규격에 맞는 어댑터를 만들어 씁니다. 규격은 `gungye_wiki/ports/protocols.py`에 있습니다. 지금은 어댑터 파일 하나로 끝나지 않고, 등록하는 파일도 함께 고쳐야 합니다.
 
-1. **만들기**: `kagkit/adapters/connectors/<name>.py`에 `ConnectorPort`(`kind`, `parse_target`, `current_revision`, `list_units`, `sync_unit`)를 구현합니다.
+1. **만들기**: `gungye_wiki/adapters/connectors/<name>.py`에 `ConnectorPort`(`kind`, `parse_target`, `current_revision`, `list_units`, `sync_unit`)를 구현합니다.
 2. **등록하기**: `scripts/_wiring.py`의 `make_connector`와 `scripts/connect.py`의 이름 목록에 추가합니다.
 3. **확인하기**: 아래 명령을 차례로 실행해, 마지막 답에 원본 링크가 나오는지 봅니다.
 
@@ -102,19 +111,19 @@ uv run scripts/answer.py --kb kb-test "질문"
 
 새 도구를 연결할 때 손대는 파일 (가짜 커넥터를 붙여 확인):
 
-- `kagkit/adapters/connectors/<name>.py` (새 파일)
+- `gungye_wiki/adapters/connectors/<name>.py` (새 파일)
 - `scripts/_wiring.py`
 - `scripts/connect.py`
 
 문서를 새로운 근거 종류로 다루려면 `EvidenceAdapter`도 구현합니다. 이때 손대는 파일:
 
-- `kagkit/adapters/evidence/<name>_adapter.py` (새 파일)
-- `kagkit/domain/pack_schema.py`
+- `gungye_wiki/adapters/evidence/<name>_adapter.py` (새 파일)
+- `gungye_wiki/domain/pack_schema.py`
 - `scripts/_wiring.py`
 - `packs/<pack>/evidence.toml`
 - `packs/<pack>/extract.toml`
 
-위 파일만 고치면 수집·빌드·답변까지 동작합니다. 다만 항목 자동 추출은 새 근거 종류에는 되지 않습니다. 그 도구 전용의 원본 링크 강제, 문서 양식, 위치 표기, 같은 원본인지 대조까지 원하면 `kagkit/domain/design_unit.py`, `kagkit/domain/yaml_config.py`, `kagkit/domain/answer_schema.py`, `kagkit/application/connect_uc.py`도 고칩니다.
+위 파일만 고치면 수집·빌드·답변까지 동작합니다. 다만 항목 자동 추출은 새 근거 종류에는 되지 않습니다. 그 도구 전용의 원본 링크 강제, 문서 양식, 위치 표기, 같은 원본인지 대조까지 원하면 `gungye_wiki/domain/design_unit.py`, `gungye_wiki/domain/yaml_config.py`, `gungye_wiki/domain/answer_schema.py`, `gungye_wiki/application/connect_uc.py`도 고칩니다.
 
 ## 다섯 가지 사용 방식
 
@@ -124,7 +133,7 @@ uv run scripts/answer.py --kb kb-test "질문"
 | **② 오케스트레이터 멀티 스페이스 협업** | `herdr-core`(`hc`+`herdr-app`) · `herdr` CLI · `orca`로 역할별 별도 스페이스 협업 | `uv run scripts/collab.py detect` / `open-space` |
 | **③ `skillshare` 최소 초기 컨텍스트** | `.skillignore` 프로파일로 필요한 스킬만 로드해 시작 토큰 최소화 | `uv run scripts/skill_share.py budget` / `profile minimal\|core\|connectors\|all` |
 | **④ `context-mode` MCP 결합** | 대용량 로그·파일·JSON 출력을 대화창 밖에서 필터링·검색(외부 MCP, ELv2) | `uv run scripts/install.py --print-modes` 의 `context_mode_mcp_snippet` 참고 |
-| **⑤ 무료 로컬 Ollama 모드** | Haiku 대신 로컬 Ollama(`qwen2.5:3b` / `llava:7b`)로 문서·이미지 읽기 | `KAG_READER_BACKEND=ollama uv run scripts/reader.py status` |
+| **⑤ 무료 로컬 Ollama 모드** | Haiku 대신 로컬 Ollama(`qwen2.5:3b` / `llava:7b`)로 문서·이미지 읽기 | `GUNGYE_WIKI_READER_BACKEND=ollama uv run scripts/reader.py status` |
 
 ## 답을 만드는 순서와 동기화
 
@@ -153,14 +162,14 @@ uv run scripts/answer.py --validate-file ./reply.md
 - `update.py --auto-commit`을 쓰면 자동 커밋을 허용한 로컬 소스 폴더의 문서 변경을 갱신 전에 커밋합니다. 옵션을 붙여야 실행됩니다.
 - 자동 갱신을 어디서 돌리는지는 `kb.toml` 맨 위에 `refresh = "컴퓨터 이름, cron"`처럼 한 줄로 적습니다. 원본이 있는데 이 줄이 없으면 `doctor.py`가 알려 줍니다. 일정이 실제로 있는지는 찾지 않습니다.
 - 여럿이 쓰는 지식 베이스는 `kb.toml` 맨 위에 `team = true`를 적습니다. 적지 않으면 혼자 쓰는 것으로 봅니다. 공개 저장소로 올리는 것을 막는 검사가 꺼져 있으면 `doctor.py`가 실패로 알립니다. 혼자 쓰고 그 git 저장소에 원격 저장소가 하나도 없을 때만 안내합니다. 두 줄은 `init.py --refresh "<어디>" --team`으로 만들 때 함께 적을 수도 있습니다.
-- 팩이 읽지 못하는 언어의 코드를 직접 만든 프로그램으로 읽는다면 `kb.toml`에 `[own_reader]`를 만들고 `<소스 이름> = "<읽는 프로그램과 까닭>"`을 적습니다. `anc own_reader add <소스> "<읽는 프로그램과 까닭>" --kb <폴더>`, `anc own_reader list --kb <폴더>`, `anc own_reader remove <소스> --kb <폴더>`로도 다룰 수 있습니다. 그러면 `check.py`가 그 소스에 `extract.py`를 실행하라고 하지 않습니다. 대신 소스가 바뀌어도 알려 주지 않으니, 바뀌면 그 프로그램을 직접 다시 실행하세요. 그 소스를 근거로 한 행이 하나도 없으면 실패로 알려 줍니다. AnchorWiki가 읽을 수 있는 파일이 그 소스에 있거나 등록하지 않은 이름을 적었으면 경고합니다.
+- 팩이 읽지 못하는 언어의 코드를 직접 만든 프로그램으로 읽는다면 `kb.toml`에 `[own_reader]`를 만들고 `<소스 이름> = "<읽는 프로그램과 까닭>"`을 적습니다. `gye own_reader add <소스> "<읽는 프로그램과 까닭>" --kb <폴더>`, `gye own_reader list --kb <폴더>`, `gye own_reader remove <소스> --kb <폴더>`로도 다룰 수 있습니다. 그러면 `check.py`가 그 소스에 `extract.py`를 실행하라고 하지 않습니다. 대신 소스가 바뀌어도 알려 주지 않으니, 바뀌면 그 프로그램을 직접 다시 실행하세요. 그 소스를 근거로 한 행이 하나도 없으면 실패로 알려 줍니다. 궁예위키가 읽을 수 있는 파일이 그 소스에 있거나 등록하지 않은 이름을 적었으면 경고합니다.
 - `kb.toml`에서 읽지 않는 줄은 오류가 아닙니다. 새 버전이 적은 줄일 수 있기 때문입니다. `check.py`와 `doctor.py`가 그 줄을 알려 주고, 다른 곳에 있어야 읽히는 설정이면 그 자리도 말합니다.
 
 ### git 서버에 묻는 횟수
 
-질문할 때마다 연결된 저장소에 새 커밋이 있는지 서버에 묻습니다. 이 컴퓨터에서 도는 모든 세션이 아래 규칙을 함께 지킵니다. AnchorWiki를 여러 폴더에 설치했어도 같습니다.
+질문할 때마다 연결된 저장소에 새 커밋이 있는지 서버에 묻습니다. 이 컴퓨터에서 도는 모든 세션이 아래 규칙을 함께 지킵니다. 궁예위키를 여러 폴더에 설치했어도 같습니다.
 
-- **동시에 6곳까지** 묻습니다. 환경 변수 `KAG_GIT_AT_ONCE`로 1부터 99까지 바꿀 수 있습니다.
+- **동시에 6곳까지** 묻습니다. 환경 변수 `GUNGYE_WIKI_GIT_AT_ONCE`로 1부터 99까지 바꿀 수 있습니다.
 - **같은 저장소를 여러 세션이 함께 물으면** 기다리던 세션들이 결과 하나를 같이 씁니다. 내가 묻기 전에 시작한 결과는 쓰지 않으므로, 푸시하고 바로 물어도 그 커밋이 보입니다.
 - **서버가 거절하거나 답하지 않으면** 그 서버에는 한동안 묻지 않습니다. 서버가 알려 준 시간(`Retry-After`)을 지키고, 알려 주지 않으면 429는 10분, 나머지는 30초부터 10분까지 늘려 가며 기다립니다. 그동안 질문하면 종료 코드 `4`로 끝나고 서버 이름과 다시 물을 수 있는 시각이 나옵니다.
 
@@ -178,11 +187,11 @@ uv run scripts/answer.py --validate-file ./reply.md
 
 ### 빈 위키에서 `check.py`
 
-방금 만든 위키에는 아직 아무것도 없습니다. `check.py`는 그 사실과 다음에 할 명령을 `FAIL` 한 줄로 알리고 종료 코드 `1`로 끝납니다. 소스가 없는 위키는 통과하지 않습니다. 허락이 필요하면 어느 명령이든 종료 코드 `4`로 끝나고, 사람이 실행할 `anc trust --kb <폴더>` 한 줄을 보여 줍니다.
+방금 만든 위키에는 아직 아무것도 없습니다. `check.py`는 그 사실과 다음에 할 명령을 `FAIL` 한 줄로 알리고 종료 코드 `1`로 끝납니다. 소스가 없는 위키는 통과하지 않습니다. 허락이 필요하면 어느 명령이든 종료 코드 `4`로 끝나고, 사람이 실행할 `gye trust --kb <폴더>` 한 줄을 보여 줍니다.
 
 ### 허락을 기다리는 폴더
 
-명령이 허락 때문에 거절되면 그 폴더를 이 컴퓨터에 적어 둡니다. 사람이 터미널에서 `anc trust`만 실행하면 적힌 폴더를 하나씩 읽고 하나씩 묻습니다. 한꺼번에 허락하는 답은 없습니다. 허락했거나 없어진 폴더는 목록에서 빠집니다. AI 세션에서는 무엇이 기다리는지 볼 수만 있습니다(`anc doctor`).
+명령이 허락 때문에 거절되면 그 폴더를 이 컴퓨터에 적어 둡니다. 사람이 터미널에서 `gye trust`만 실행하면 적힌 폴더를 하나씩 읽고 하나씩 묻습니다. 한꺼번에 허락하는 답은 없습니다. 허락했거나 없어진 폴더는 목록에서 빠집니다. AI 세션에서는 무엇이 기다리는지 볼 수만 있습니다(`gye doctor`).
 
 ### `ingest.py`와 `update.py`의 종료 코드
 
@@ -200,7 +209,7 @@ uv run scripts/answer.py --validate-file ./reply.md
 - 4로 끝나면 까닭을 stderr에 정해진 한 줄로 적습니다. 스크립트는 이 줄로 다음 할 일을 고릅니다.
   - `exit 4: source_not_read`: 소스의 폴더나 서버를 읽지 못했습니다. 디스크, 권한, 네트워크를 확인하고 다시 실행합니다.
   - `exit 4: not_trusted`: 아직 믿는다고 하지 않은 폴더입니다. 사람이 터미널에서 `scripts/trust.py`를 실행해야 합니다.
-- KB에서 뺀 문단도 KB 저장소의 지난 커밋에는 남습니다. 거기에 비밀번호가 있었다면 비밀번호를 바꾸세요. 형식을 옮겨도 전에 커밋한 글은 이력에 남습니다. AnchorWiki는 이력을 고치지 않습니다.
+- KB에서 뺀 문단도 KB 저장소의 지난 커밋에는 남습니다. 거기에 비밀번호가 있었다면 비밀번호를 바꾸세요. 형식을 옮겨도 전에 커밋한 글은 이력에 남습니다. 궁예위키는 이력을 고치지 않습니다.
 
 ### 낡은 근거를 AI가 고치게 하기 (`update --repair`)
 
@@ -217,7 +226,7 @@ uv run scripts/update.py --repair-auto list                                  # �
 - 띄운 Claude에게 허락하는 것은 위키와 이 컴퓨터의 원본 폴더 읽기, `review`, `record`, `map`, `words`, `promote`, `build`, `cache prune`, `check` 명령입니다. `delete`는 목록에 없습니다. 300초가 지나면 멈춥니다.
 - 모델은 중간급을 쓰며 `--repair-model <모델>`로 바꿉니다.
 - 끝나면 `[repair]` 줄이 낡은 근거, 빈 곳, 낱말의 전후 수를 알려 줍니다. 나머지가 끝까지 됐는데 고치기가 실패하거나 아무것도 줄지 않으면 `update`는 `0`이 아닌 코드로 끝납니다.
-- `update --repair`는 지금은 Claude Code만 되며 낡은 근거·빈 곳 수정에 쓰입니다. 이와 별도로 `keyword-chooser.toml`에 `use = "jev"` 또는 `auto_cli = "codex" | "agy"`를 설정해 두면 `--repair` 없이도 `anc update`가 끝나며 읽기 전용 키워드 분류·독립 검토를 자동으로 이어 갑니다. 이때 자식 AI CLI에는 최소 환경변수 허용목록만 전달해 관련 없는 비밀 환경변수를 넘기지 않습니다([선택형 키워드 분류기 (Jev)](#선택형-키워드-분류기-jev)).
+- `update --repair`는 지금은 Claude Code만 되며 낡은 근거·빈 곳 수정에 쓰입니다. 이와 별도로 `keyword-chooser.toml`에 `use = "jev"` 또는 `auto_cli = "codex" | "agy"`를 설정해 두면 `--repair` 없이도 `gye update`가 끝나며 읽기 전용 키워드 분류·독립 검토를 자동으로 이어 갑니다. 이때 자식 AI CLI에는 최소 환경변수 허용목록만 전달해 관련 없는 비밀 환경변수를 넘기지 않습니다([선택형 키워드 분류기 (Jev)](#선택형-키워드-분류기-jev)).
 
 ## 같은 것은 한 번만 등록하기
 
@@ -256,14 +265,14 @@ KB를 열면 그 KB의 소스와 KB 저장소에 적힌 원격 주소로 접속�
 KB에 이 컴퓨터에서 아직 허락하지 않은 것이 있으면, 원격에 접속하기 전에 종료코드 `4`로 멈추고 무엇이 필요한지 한 번에 모두 알려 줍니다. 터미널 창에서 아래 명령을 직접 실행하면 하나씩 보여 주고 허락할지 묻습니다. git 설정은 이름과 값을 모두 보여 주고, 프로그램을 실행할 수 있는 것을 먼저 보여 줍니다. 프로그램을 실행할 수 있는 설정은 비밀번호가 들어 있어도 가리지 않으니, 이 화면을 남에게 보여 주지 마세요. 다른 설정은 비밀번호가 들었을 수 있으면 값을 통째로 가리고 직접 보는 방법을 알려 줍니다. 다른 명령의 메시지에는 설정 값이 나오지 않습니다. 설정이 100개를 넘거나, 하나가 1000자를 넘거나, 모두 합쳐 2만 자를 넘으면 허락할지 묻지 않고 직접 볼 파일을 알려 줍니다.
 
 ```bash
-uv run scripts/trust.py --kb <KB 폴더>          # 짧게: anc trust --kb <KB 폴더>
+uv run scripts/trust.py --kb <KB 폴더>          # 짧게: gye trust --kb <KB 폴더>
 uv run scripts/trust.py --list                  # 이 컴퓨터에서 허락한 폴더 보기
 uv run scripts/trust.py --remove <폴더>         # 그 폴더에 허락한 것을 모두 거두기
 uv run scripts/trust.py --kb A/kb --also B/kb C/kb   # 폴더를 옮긴 뒤 여러 KB를 한 번에. 필요한 것을 번호와 함께 모두 보여 주고, 입력한 번호만 허락 (all 은 화면에 보인 것 전부)
 uv run scripts/trust.py --remove-missing        # 허락한 폴더 중 지금 없는 것을 보여 주고, 한 번 물은 뒤 빼기
 ```
 
-허락한 것만 `~/.config/anchorwiki/trusted-folders.txt`에 그때그때 한 줄씩 적힙니다. 하나씩 묻는 화면에서는 `y`가 허락이고, 번호 화면(`--also`)에서는 번호나 `all`이 허락입니다. 번호 화면의 `y`는 아무것도 허락하지 않습니다. 읽을 수 없는 입력(한글 입력기 상태에서 친 글자 등)은 답으로 치지 않고 다시 묻습니다. 너무 많거나 길어서 묻지 않는 화면에는 직접 넣을 줄이 나옵니다. 다른 사용자가 고칠 수 있는 목록은 믿지 않습니다. 단, Windows에서는 이것을 검사하지 않으며, 설정 폴더의 권한이 목록을 지킵니다. 묻지 않고 허락하는 명령줄 옵션은 없습니다. 터미널이 아닌 곳에서는 아무것도 바꾸지 않고 종료코드 `4`로 끝나며, 에이전트가 이 명령을 실행하면 가드 훅이 막습니다. 다만 이것은 실수를 막는 문턱이지 벽이 아닙니다. 셸을 쓸 수 있는 에이전트는 터미널을 흉내 낼 수 있습니다.
+허락한 것만 `~/.config/gungye-wiki/trusted-folders.txt`에 그때그때 한 줄씩 적힙니다. 하나씩 묻는 화면에서는 `y`가 허락이고, 번호 화면(`--also`)에서는 번호나 `all`이 허락입니다. 번호 화면의 `y`는 아무것도 허락하지 않습니다. 읽을 수 없는 입력(한글 입력기 상태에서 친 글자 등)은 답으로 치지 않고 다시 묻습니다. 너무 많거나 길어서 묻지 않는 화면에는 직접 넣을 줄이 나옵니다. 다른 사용자가 고칠 수 있는 목록은 믿지 않습니다. 단, Windows에서는 이것을 검사하지 않으며, 설정 폴더의 권한이 목록을 지킵니다. 묻지 않고 허락하는 명령줄 옵션은 없습니다. 터미널이 아닌 곳에서는 아무것도 바꾸지 않고 종료코드 `4`로 끝나며, 에이전트가 이 명령을 실행하면 가드 훅이 막습니다. 다만 이것은 실수를 막는 문턱이지 벽이 아닙니다. 셸을 쓸 수 있는 에이전트는 터미널을 흉내 낼 수 있습니다.
 
 묻는 것은 다섯 가지입니다.
 
@@ -275,7 +284,7 @@ uv run scripts/trust.py --remove-missing        # 허락한 폴더 중 지금 �
 
 `git tracks files in ... .state`라고 나오면 허락할 것이 아니라 고칠 것입니다. `.state`는 컴퓨터마다 따로 만드는 폴더인데 git에 올라가 있으면, 저장소를 준 사람이 `dumps`에 없는 내용이나 가져온 시각을 끼워 넣을 수 있습니다. 메시지에 나온 `git rm -r --cached` 명령을 실행하면 파일은 남고 git에서만 빠집니다. 그다음 `.gitignore`에 `.state/`를 적고 커밋한 뒤 `fetch.py`를 실행하세요. `.state` 안에 KB 밖을 가리키는 링크가 있어도 멈춥니다. 그 링크를 지우면 됩니다.
 
-**GitHub Actions에서 쓸 때**: `actions/checkout`은 로그인을 그 폴더의 git 설정에 남기므로 AnchorWiki가 종료코드 `4`로 멈춥니다. checkout 단계의 `with:`에 `persist-credentials: false`를 넣으세요. 공개 저장소는 이것으로 됩니다. `check.py`가 KB의 git 이력까지 보게 하려면 `fetch-depth: 0`도 넣으세요. 비공개 저장소라면 그다음 단계에서 로그인을 러너의 전역 설정에 넣습니다.
+**GitHub Actions에서 쓸 때**: `actions/checkout`은 로그인을 그 폴더의 git 설정에 남기므로 궁예위키가 종료코드 `4`로 멈춥니다. checkout 단계의 `with:`에 `persist-credentials: false`를 넣으세요. 공개 저장소는 이것으로 됩니다. `check.py`가 KB의 git 이력까지 보게 하려면 `fetch-depth: 0`도 넣으세요. 비공개 저장소라면 그다음 단계에서 로그인을 러너의 전역 설정에 넣습니다.
 
 ```yaml
 - run: git config --global http.https://github.com/.extraheader "AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')"
@@ -294,7 +303,7 @@ uv run scripts/trust.py --remove-missing        # 허락한 폴더 중 지금 �
 시험 삼아 KB를 만들 때는 첫 명령 전에 설정과 캐시를 둘 폴더를 따로 정합니다. 그러면 허락한 폴더와 KB 목록이 내 설정에 섞이지 않습니다. `<시험 폴더>`에는 새 폴더의 전체 경로를 씁니다.
 
 ```bash
-export KAG_CONFIG_DIR="<시험 폴더>/settings" KAG_CACHE_DIR="<시험 폴더>/cache"
+export GUNGYE_WIKI_CONFIG_DIR="<시험 폴더>/settings" GUNGYE_WIKI_CACHE_DIR="<시험 폴더>/cache"
 ```
 
 그 터미널 창에서만 적용됩니다. 다 쓴 뒤에는 시험 폴더를 지우면 됩니다.
@@ -304,16 +313,16 @@ export KAG_CONFIG_DIR="<시험 폴더>/settings" KAG_CACHE_DIR="<시험 폴더>/
 `--kb`에는 폴더나, 내 컴퓨터의 KB 목록(`peers.py list`)에 있는 이름을 씁니다. 이름으로 쓰면 어느 폴더에서든 같은 KB를 가리킵니다.
 
 ```bash
-uv run scripts/ask.py --kb shop "환불 가능 기간은 어디서 검사해?"   # 짧게: anc ask --kb shop "..."
-uv run scripts/anc.py default shop          # 질문할 때 KB를 적지 않으면 shop에 묻기
-uv run scripts/anc.py default shop --here   # 지금 있는 폴더와 그 아래에서만
-uv run scripts/anc.py default               # 목록과 지금의 기본 KB 보기
-uv run scripts/anc.py default --none        # 기본 KB 없애기
-uv run scripts/anc.py --version             # 지금 실행되는 AnchorWiki의 버전과 종류
+uv run scripts/ask.py --kb shop "환불 가능 기간은 어디서 검사해?"   # 짧게: gye ask --kb shop "..."
+uv run scripts/gye.py default shop          # 질문할 때 KB를 적지 않으면 shop에 묻기
+uv run scripts/gye.py default shop --here   # 지금 있는 폴더와 그 아래에서만
+uv run scripts/gye.py default               # 목록과 지금의 기본 KB 보기
+uv run scripts/gye.py default --none        # 기본 KB 없애기
+uv run scripts/gye.py --version             # 지금 실행되는 궁예위키의 버전과 종류
 ```
 
 - `/`나 `\`가 들어 있거나 `.`, `~`로 시작하면 폴더로, `@shop`은 언제나 이름으로 읽습니다. 같은 이름의 폴더와 KB가 둘 다 있으면 멈추고 `./shop`과 `@shop` 중에 고르라고 알려 줍니다.
-- KB를 적지 않은 질문은 지금 폴더(git 저장소라면 그 저장소의 맨 위까지)의 KB, 그 폴더에 정해 둔 KB, 기본 KB 순서로 찾습니다. `ask.py`는 첫 줄에 어느 KB가 왜 답했는지, 마지막 줄에 AnchorWiki의 버전을 적습니다. `--json`을 붙이면 두 줄은 표준 오류로 나옵니다.
+- KB를 적지 않은 질문은 지금 폴더(git 저장소라면 그 저장소의 맨 위까지)의 KB, 그 폴더에 정해 둔 KB, 기본 KB 순서로 찾습니다. `ask.py`는 첫 줄에 어느 KB가 왜 답했는지, 마지막 줄에 궁예위키의 버전을 적습니다. `--json`을 붙이면 두 줄은 표준 오류로 나옵니다.
 - **KB에 쓰는 명령은 기본 KB를 쓰지 않습니다.** `--kb`를 적거나 `kb` 폴더가 있는 곳에서 실행해야 하고, 아니면 종료코드 2로 끝납니다.
 - KB 폴더를 옮겼다면 `peers.py add <새 폴더>`를 다시 실행하세요. 목록에 없는 이름으로는 KB를 열지 않습니다. 이름은 누구나 똑같이 지을 수 있기 때문입니다. 대신 이 컴퓨터에서 본 적이 있으면 어느 폴더에서 봤는지 알려 줍니다.
 
@@ -330,7 +339,7 @@ uv run scripts/peers.py find --stop ~/work   # 이 폴더는 이제 찾지 않�
 
 - `find`는 폴더마다 한 번 묻습니다. 터미널에서 `y`로 답하면, 다음부터는 이름으로 KB를 찾지 못했을 때 그 폴더를 저절로 다시 봅니다(한 시간에 한 번까지, 3초 안에서). 허락한 적이 없는 폴더는 찾지 않습니다.
 - 본 것은 알려 주기만 합니다. 이름으로 쓰려면 `peers.py add <폴더>`로 직접 목록에 넣으세요. 다른 KB의 내용이 섞이지 않게 막는 검사도 목록만 봅니다.
-- 기록은 `~/.cache/kag-harness/seen/`에 있고 지워도 됩니다. `kb.toml`에 `cache = "null"`이라고 적은 KB와 임시 폴더의 KB는 적지 않습니다.
+- 기록은 `~/.cache/gungye-wiki/seen/`에 있고 지워도 됩니다. `kb.toml`에 `cache = "null"`이라고 적은 KB와 임시 폴더의 KB는 적지 않습니다.
 
 ## KB의 이름과 공개 여부
 
@@ -347,7 +356,7 @@ uv run scripts/peers.py remove shop    # 목록에서 빼기 (KB는 그대로 �
 - `name`: 영어 소문자, 숫자, `-`만 씁니다.
 - `visibility`: `private` 또는 `public`입니다. 적지 않으면 다른 KB는 이 KB를 `private`으로 봅니다.
 
-목록은 `~/.config/anchorwiki/knowledge-bases.toml`에 있고 KB에는 들어가지 않습니다. `--trust`는 나나 우리 팀이 쓰는 KB에만 붙입니다. 같은 이름의 KB라도 다른 폴더로 바뀌면 다시 붙여야 합니다.
+목록은 `~/.config/gungye-wiki/knowledge-bases.toml`에 있고 KB에는 들어가지 않습니다. `--trust`는 나나 우리 팀이 쓰는 KB에만 붙입니다. 같은 이름의 KB라도 다른 폴더로 바뀌면 다시 붙여야 합니다.
 
 공개 여부를 `public`으로 적으려면 터미널에서 직접 실행해 `y`로 답해야 합니다. 터미널이 아니면 바꾸지 않고 종료코드 `4`로 끝납니다. AI 에이전트는 이 답을 대신하지 못합니다.
 
@@ -355,7 +364,7 @@ uv run scripts/peers.py remove shop    # 목록에서 빼기 (KB는 그대로 �
 
 KB가 든 커밋을 공개 저장소로 `git push` 하면, 그 KB에 `visibility = "public"`이라고 적혀 있지 않은 한 push가 멈춥니다. 확인은 KB 저장소의 `pre-push` 훅이 합니다. `init.py`가 넣고, 훅이 없는 컴퓨터에는 `update.py`가 넣습니다.
 
-**기본은 켜짐이고, 원하면 끌 수 있습니다.** `--off`를 터미널에서 직접 실행해 `y`로 답하면 그 KB의 저장소에서 꺼지고, `--all`을 붙이면 이 컴퓨터의 모든 KB에서 꺼집니다. 끈 사람의 이 컴퓨터에서만 꺼지고, 다른 팀원에게는 그대로 켜져 있습니다. 답은 KB가 아니라 내 설정 폴더(`~/.config/anchorwiki/push-check.txt`)에 남으므로, 남에게 받은 KB가 내 확인을 끌 수도 없습니다. 끈 것은 다시 켤 때까지 그대로이고 `init.py`와 `update.py`가 되돌리지 않습니다. 저장소 하나에서 끈 것은 그 자리에 있던 KB에만 해당합니다. 같은 폴더에 다른 KB를 새로 받으면 다시 확인합니다. 꺼 둔 저장소에 나중에 들어온 KB에도 꺼진 채로 적용되고, 그 사실을 한 번 알려 줍니다.
+**기본은 켜짐이고, 원하면 끌 수 있습니다.** `--off`를 터미널에서 직접 실행해 `y`로 답하면 그 KB의 저장소에서 꺼지고, `--all`을 붙이면 이 컴퓨터의 모든 KB에서 꺼집니다. 끈 사람의 이 컴퓨터에서만 꺼지고, 다른 팀원에게는 그대로 켜져 있습니다. 답은 KB가 아니라 내 설정 폴더(`~/.config/gungye-wiki/push-check.txt`)에 남으므로, 남에게 받은 KB가 내 확인을 끌 수도 없습니다. 끈 것은 다시 켤 때까지 그대로이고 `init.py`와 `update.py`가 되돌리지 않습니다. 저장소 하나에서 끈 것은 그 자리에 있던 KB에만 해당합니다. 같은 폴더에 다른 KB를 새로 받으면 다시 확인합니다. 꺼 둔 저장소에 나중에 들어온 KB에도 꺼진 채로 적용되고, 그 사실을 한 번 알려 줍니다.
 
 ```bash
 uv run scripts/push_check.py --status --kb <dir>       # 켜져 있는지, 왜 그런지 보기
@@ -371,7 +380,7 @@ uv run scripts/push_check.py --not-public <주소>       # 공개 저장소가 �
 - **옮겨 적은 글을 알려 줍니다:** KB가 든 push가 서버로 진행될 때, 이 컴퓨터에 있는 그 KB를 보고 두 가지를 말합니다. SQL 파일에 글째 남은 문단이 소스별로 몇 개인지(빼는 명령은 `migrate.py --format`), 원문을 그대로 옮겨 적은 행과 위키 페이지가 몇 개인지(어느 것인지는 `check.py`)입니다. 알려 주기만 하고 push는 막지 않습니다. `--status --kb`로도 볼 수 있습니다.
 - **알아내지 못하면 멈춥니다.** 5초 안에 답이 없거나 git 서버의 답이 아닐 때입니다. 공개 저장소가 아닌 것을 알면 `--not-public`으로 한 번 답하세요. 답은 그 주소에 대해서만 내 설정 폴더에 남습니다. 답한 뒤에도 공개로 확인되면 멈춥니다.
 - **무엇이 올라가는지 보지 못하면 멈춥니다.** 저장소의 git 설정을 아직 허락하지 않았을 때가 그렇습니다. 메시지에 나온 `trust.py` 명령을 터미널에서 직접 실행해 답한 뒤 다시 push 하세요.
-- **확인 프로그램이 없으면 push는 그대로 갑니다.** uv가 없거나, AnchorWiki 폴더를 옮겼거나, 프로그램이 시작되지 못했을 때입니다. `AnchorWiki WARN`으로 알려 주니 그때는 직접 확인하세요.
+- **확인 프로그램이 없으면 push는 그대로 갑니다.** uv가 없거나, 궁예위키 폴더를 옮겼거나, 프로그램이 시작되지 못했을 때입니다. `궁예위키 WARN`으로 알려 주니 그때는 직접 확인하세요.
 - **이미 쓰는 훅은 건드리지 않습니다.** 다른 `pre-push` 훅이나 `core.hooksPath`가 있으면 그 훅에 넣을 한 줄을 보여 줍니다. 그 줄을 넣기 전에는 막지 못합니다. `check.py`도 `WARN push check`로 알려 줍니다.
 - **git-lfs를 나중에 쓰기 시작하면** 우리 훅이 먼저 있어서 git-lfs가 자기 훅을 넣지 못할 수 있습니다. `--off`로 끄고 `git lfs install`을 실행한 뒤 `--on`으로 켜면, git-lfs의 훅에 넣을 한 줄을 보여 줍니다. git-lfs로 직접 시험해 보지는 못했습니다.
 - **알고도 이번 한 번만 올리려면** `git push --no-verify`를 직접 실행합니다. AI 에이전트가 실행하면 가드 훅이 막습니다.
@@ -394,7 +403,7 @@ KB는 저장소에 올라가므로 한 번 적은 이름은 되돌릴 수 없습
 
 비공개 KB를 복사해 공개용으로 만들 때는 원래 KB를 목록에 남겨 두세요. `id`가 같아도 두 KB의 공개 여부가 서로 다르게 적혀 있으면 비교합니다. 둘 다 적지 않았거나 똑같이 적었다면 한 KB를 두 번 받은 것과 구별할 수 없어 비교하지 않습니다. 복사한 뒤에는 `peers.py name`으로 공개 여부부터 적으세요.
 
-`check.py`의 `C18_other_kbs`는 이미 적힌 행과 git 이력까지 봅니다. 거기에 걸리는 행은 어떻게 들어왔든 `answer.py`와 `query.py`에도 나오지 않고, 답은 몇 개를 뺐는지만 말합니다. 목록의 KB를 읽지 못하면 비교하지 못한 행은 그대로 나오고, 답이 읽지 못한 KB의 수를 말합니다. 비교에 쓸 이름과 말은 저장해 둔 답(`~/.cache/kag-harness/views/`) 옆의 `~/.cache/kag-harness/others/`에 본인만 읽을 수 있게 두며, 지워도 됩니다. 어느 한쪽 `kb.toml`에 `cache = "null"`이 있으면 두지 않습니다.
+`check.py`의 `C18_other_kbs`는 이미 적힌 행과 git 이력까지 봅니다. 거기에 걸리는 행은 어떻게 들어왔든 `answer.py`와 `query.py`에도 나오지 않고, 답은 몇 개를 뺐는지만 말합니다. 목록의 KB를 읽지 못하면 비교하지 못한 행은 그대로 나오고, 답이 읽지 못한 KB의 수를 말합니다. 비교에 쓸 이름과 말은 저장해 둔 답(`~/.cache/gungye-wiki/views/`) 옆의 `~/.cache/gungye-wiki/others/`에 본인만 읽을 수 있게 두며, 지워도 됩니다. 어느 한쪽 `kb.toml`에 `cache = "null"`이 있으면 두지 않습니다.
 
 막힌 까닭이 `cannot be compared`이면 목록의 KB를 읽지 못한 것입니다. 메시지에 나온 폴더를 되살리거나 `peers.py remove <이름>`으로 목록에서 빼세요. 도구가 소스에서 읽어 쓰는 행은 그동안에도 그대로 써집니다.
 
@@ -481,7 +490,7 @@ uv run scripts/answer.py --kb kb --place 'code:src/lamp.py:12-30' --place 'docs:
 
 - 글은 답이 늘 읽는 상태, 곧 git 원본이면 올라간 커밋에서 가져옵니다. 이 컴퓨터의 폴더에만 있는 줄은 빼고 까닭을 적습니다. 열쇠나 암호로 보이는 값이 있는 곳도 뺍니다.
 - 이렇게 찾은 곳은 AI가 찾았고 아무도 검토하지 않은 것이라 `미확인`으로 나옵니다. 지식 베이스에는 아무것도 쓰지 않습니다.
-- AnchorWiki는 AI 서비스를 부르지 않습니다.
+- 궁예위키는 AI 서비스를 부르지 않습니다.
 
 ### 후보 파일의 코드를 줄여 읽어 고르기 (pick.py)
 
@@ -503,8 +512,8 @@ uv run scripts/pick.py --kb kb --of ID --marks "1:3 2:0"
 ```bash
 # 이 명령 한 번만 기록하기
 uv run scripts/answer.py --debug "질문"
-# 다른 프로그램이나 AI가 부른 명령까지 모두 기록하기 (끌 때는 unset ANCHORWIKI_DEBUG)
-export ANCHORWIKI_DEBUG=1
+# 다른 프로그램이나 AI가 부른 명령까지 모두 기록하기 (끌 때는 unset GUNGYE_WIKI_DEBUG)
+export GUNGYE_WIKI_DEBUG=1
 # 느린 순서로 보기
 uv run scripts/show_times.py
 ```
@@ -512,7 +521,7 @@ uv run scripts/show_times.py
 - 명령마다 시작한 시각, 버전, 종료코드, 걸린 시간, CPU를 쓴 시간, 단계마다 걸린 시간을 한 줄로 적습니다. 걸린 시간이 긴데 CPU를 쓴 시간이 짧으면 계산한 것이 아니라 기다린 것입니다.
 - 단계의 이름은 `choose`(지식 베이스 고르기), `load`(지식 베이스 열기), `originals`(원본을 최신으로 가져오기), `check`(원본이 바뀌었는지 보기), `read`(저장된 내용 읽기), `evidence`(근거 확인), `index`(색인 만들기), `search`(찾기), `answer`(답 만들기), `print`(출력), `clean`(임시 파일 지우기), `git`(git이 답하기를 기다리고 그 답을 읽기), `lock`(같은 지식 베이스를 쓰는 다른 명령을 기다리기), `turn`(같은 서버에 묻는 다른 명령을 기다리기)입니다. 어느 단계에도 들지 않는 시간은 `other`로 나옵니다.
 - 질문, 원문, 항목의 내용, 경로, 저장소 주소, 오류의 글은 적지 않습니다. 질문은 길이만 적고, 지식 베이스는 `kb1`처럼 번호로 적습니다. 그래서 `show_times.py`가 보여 주는 줄은 이슈에 그대로 붙여도 됩니다.
-- 기록은 이 컴퓨터의 `~/.cache/kag-harness/debug/`에만 있습니다. `KAG_CACHE_DIR`를 정했으면 그 폴더의 `debug/`입니다. 어디로 보내지 않고, 모두 4MB쯤을 넘으면 오래된 것부터 지웁니다. 폴더를 지워도 됩니다.
+- 기록은 이 컴퓨터의 `~/.cache/gungye-wiki/debug/`에만 있습니다. `GUNGYE_WIKI_CACHE_DIR`를 정했으면 그 폴더의 `debug/`입니다. 어디로 보내지 않고, 모두 4MB쯤을 넘으면 오래된 것부터 지웁니다. 폴더를 지워도 됩니다.
 - 켜 둔 것을 잊으면 `doctor.py`가 알려 줍니다.
 
 ## 날짜로 찾기
@@ -656,7 +665,7 @@ uv run scripts/restore.py 'node:<id>' --apply
 - 한 브랜치에서는 테이블이 여러 파일로 나뉘었고 다른 브랜치에서는 한 파일 그대로 고쳤다면, git이 `CONFLICT (modify/delete)`로 멈추고 두 가지가 함께 남습니다. 어느 쪽도 지우지 마세요. 한쪽에만 있는 행이 사라질 수 있습니다. 이때도 `migrate.py --merge`가 합칩니다.
 - 지운 것을 되돌릴 때는 `git revert`가 아니라 `restore.py`를 씁니다.
 
-내용까지 없애려면 지운 뒤에 `uv run scripts/delete.py --purge 'node:<id>' --apply`를 실행합니다. 그 행은 다시 되살릴 수 없습니다. 이미 되살린 행에 쓰면 행은 그대로 두고 예전에 지웠을 때의 글만 없앱니다. 이 컴퓨터의 검색 DB와 저장해 둔 답에서도 글을 지웁니다. 백업과 데이터베이스 복구본은 지우지 않고, 글이 남아 있을 수 있는 것의 위치와 날짜, 크기를 알려 줍니다. **git 이력과 이미 받아 간 복사본에는 글이 그대로 남습니다.** 이력에서까지 지우려면 모든 복사본의 이력을 다시 써야 하고, AnchorWiki는 그 일을 하지 않습니다.
+내용까지 없애려면 지운 뒤에 `uv run scripts/delete.py --purge 'node:<id>' --apply`를 실행합니다. 그 행은 다시 되살릴 수 없습니다. 이미 되살린 행에 쓰면 행은 그대로 두고 예전에 지웠을 때의 글만 없앱니다. 이 컴퓨터의 검색 DB와 저장해 둔 답에서도 글을 지웁니다. 백업과 데이터베이스 복구본은 지우지 않고, 글이 남아 있을 수 있는 것의 위치와 날짜, 크기를 알려 줍니다. **git 이력과 이미 받아 간 복사본에는 글이 그대로 남습니다.** 이력에서까지 지우려면 모든 복사본의 이력을 다시 써야 하고, 궁예위키는 그 일을 하지 않습니다.
 
 ### 원본에서 지운 글이 이 컴퓨터에 남지 않게 하기
 
@@ -683,7 +692,7 @@ uv run scripts/clear_old_text.py --source <소스 이름> --kb <위키 폴더> -
 
 - **원본은 SQL 텍스트 파일입니다.** 테이블마다 `dumps/<테이블>.sql` 파일이 하나씩 있습니다. 문단은 자리와 해시만 들어가고, 글은 각 컴퓨터가 원본에서 읽습니다. 8 MiB보다 큰 테이블은 `dumps/<테이블>/` 폴더에 여러 파일로 나뉩니다. 검색에 쓰는 SQLite 파일(`kb.db`)은 여기서 만들어 내며, 지워도 `build.py`로 다시 만듭니다. 새 버전의 첫 `build.py`와 `migrate.py --format`은 이 컴퓨터의 옛 `kb.db`에서 글을 이어받고(행의 해시와 같은 글만), 남은 것은 원본에서 읽습니다. `note`와 `deleted_row`는 텍스트 파일에만 있습니다. 새 KB의 형식은 `sqldump-6`입니다. 이 형식은 종류마다 다른 값, 근거와 문단의 위치와 원문 표시, 소스의 설정을 JSON 한 칸에 담지 않고 딸린 표의 파일에 나눠 적습니다. `row_time`과 딸린 표의 파일을 뺀 모든 줄의 마지막 값은 그 행만의 번호(`uid`)입니다. `sqldump-5`인 KB는 옮기지 않아도 읽고 씁니다. 이전 형식은 [한 번 옮깁니다](guide/update.md#이전-형식의-지식-베이스-옮기기).
 - **실선**은 데이터베이스가 지키는 외래 키입니다. 선에 적힌 말은 그 열의 이름입니다.
-- **점선**은 외래 키가 아닙니다. `row_key` 열에 `node:<id>`처럼 테이블 이름과 기본 키를 함께 적어 여러 테이블의 행을 가리킵니다. 있는 행을 가리키는지는 AnchorWiki가 검사합니다. `deleted_row`는 지워서 이제 없는 행을 가리킵니다.
+- **점선**은 외래 키가 아닙니다. `row_key` 열에 `node:<id>`처럼 테이블 이름과 기본 키를 함께 적어 여러 테이블의 행을 가리킵니다. 있는 행을 가리키는지는 궁예위키가 검사합니다. `deleted_row`는 지워서 이제 없는 행을 가리킵니다.
 - `PK`는 기본 키, `FK`는 외래 키입니다.
 - 종류마다 다른 값, 근거와 문단의 위치와 원문 표시, 소스의 설정은 그림에 없는 딸린 표에 둡니다. 전에 있던 `attrs_json`, `locator_json`, `anchor_json`, `settings_json` 칸은 데이터베이스에 없습니다.
 
@@ -879,7 +888,7 @@ erDiagram
 - 모든 기본값·규격은 [`kag.yaml`](../kag.yaml)(또는 `<kb_dir>/kag.yaml`)에서 수정할 수 있습니다.
 - 도메인별 타입·관계·키워드 씨앗·검토 체크리스트는 `packs/<이름>/`에서 무코드로 커스터마이징합니다.
 - 직접 만든 팩은 지식 베이스 옆에 두고 함께 커밋하세요. `uv run scripts/init.py --pack ../team-wiki/my-pack --kb ../team-wiki/kb`로 만들면 `kb.toml`에 `pack = "my-pack"`이라고 적힙니다. 저장소를 어디에 받아도 같은 팩을 찾습니다.
-- `kb.toml`의 `pack`은 AnchorWiki 폴더, KB 폴더, KB를 담은 폴더, 명령을 실행한 폴더 순서로 찾습니다. AnchorWiki에 이름이 같은 팩이 있으면 그쪽을 쓰므로, 직접 만든 팩에는 다른 이름을 붙이세요.
+- `kb.toml`의 `pack`은 궁예위키 폴더, KB 폴더, KB를 담은 폴더, 명령을 실행한 폴더 순서로 찾습니다. 궁예위키에 이름이 같은 팩이 있으면 그쪽을 쓰므로, 직접 만든 팩에는 다른 이름을 붙이세요.
 
 ### 한 위키에 팩 여러 개 쓰기
 
@@ -920,7 +929,7 @@ uv run scripts/pack.py remove jira-tickets --kb <dir>
 - **Jira 티켓 규격**: 표준 섹션(`배경 및 목적` · `요구사항 및 완료 조건` · `연관 코드·문서·화면`), **`/browse/<KEY>` `origin_url` 필수**, 상태/라벨 키워드 자동 추출.
 - **서비스에 이미 있는 연결**: 가져올 때 방향이 있는 관계로 저장하고, 사본의 `link_<n>:` 줄을 근거로 답니다. 티켓 사이의 연결, 상위 페이지와 하위 페이지, 본문의 페이지 링크와 티켓 링크, Figma 프로토타입의 화면 이동이 여기에 듭니다. 나란히 놓였을 뿐인 화면은 잇지 않습니다. 상대를 가져오지 않았으면 이름만 두고 `아직 가져오지 않음`이라고 적습니다. 티켓으로 가는 링크는 위키에 `jira-tickets` 팩도 있어야 저장됩니다.
 - **원본에서 지운 연결**: 그 연결이 적힌 사본을 다시 가져오면 빠집니다. 양쪽에 적히는 티켓 연결은 한쪽만 다시 가져오면 「한쪽에만 있는 연결」로 남고, 다른 쪽도 다시 가져와야 빠집니다. 페이지의 링크는 링크를 건 페이지에, 상위 페이지는 하위 페이지에 적히므로 그 페이지를 다시 가져오면 됩니다.
-- **외부 캐시 전용 보관**: 바이너리 이미지는 `~/.cache/kag-harness/design-units/`(`0700`/`0600`)에만 저장하고, `.unit.md` 및 `export-bundle`/`import-dir`로 이식합니다.
+- **외부 캐시 전용 보관**: 바이너리 이미지는 `~/.cache/gungye-wiki/design-units/`(`0700`/`0600`)에만 저장하고, `.unit.md` 및 `export-bundle`/`import-dir`로 이식합니다.
 - 상세 규격: [docs/conventions.md](conventions.md)
 
 ```bash
@@ -950,13 +959,13 @@ uv run scripts/connect.py jira sync "https://jira.example.com/browse/PROJ-101" -
 
 ## 선택형 키워드 분류기 (Jev)
 
-AnchorWiki의 기본 원칙은 **Zero API Key**입니다. 색인, `query`, `answer`, 영향·`NULL` 추적, SHA-256 변경 감지, `check`, `log`는 모두 API 키 없이 로컬에서 실행됩니다.
+궁예위키의 기본 원칙은 **Zero API Key**입니다. 색인, `query`, `answer`, 영향·`NULL` 추적, SHA-256 변경 감지, `check`, `log`는 모두 API 키 없이 로컬에서 실행됩니다.
 
-다만 `anc words --kb <위키> --ask`로 일상어·식별자 단어를 위키 키워드에 매핑할 때, 규칙으로 확실히 묶이지 않는 남은 단어들을 AI 에이전트 토큰 대신 **저비용 외부 분류기(Jev, TypeSafe)**로 처리하고 싶다면 사용자가 직접 켤 수 있습니다. **기본값은 꺼짐**입니다.
+다만 `gye words --kb <위키> --ask`로 일상어·식별자 단어를 위키 키워드에 매핑할 때, 규칙으로 확실히 묶이지 않는 남은 단어들을 AI 에이전트 토큰 대신 **저비용 외부 분류기(Jev, TypeSafe)**로 처리하고 싶다면 사용자가 직접 켤 수 있습니다. **기본값은 꺼짐**입니다.
 
 ### 설정 방법
 
-1. 내 설정 폴더(`~/.config/anchorwiki`, `KAG_CONFIG_DIR` 지정 시 그 폴더)에 `keyword-chooser.toml`을 권한 `0600`으로 만듭니다. 다른 사용자가 쓸 수 있는 권한이면 무시되며, AI 도구가 이 파일을 직접 수정하지 못하도록 가드가 보호합니다.
+1. 내 설정 폴더(`~/.config/gungye-wiki`, `GUNGYE_WIKI_CONFIG_DIR` 지정 시 그 폴더)에 `keyword-chooser.toml`을 권한 `0600`으로 만듭니다. 다른 사용자가 쓸 수 있는 권한이면 무시되며, AI 도구가 이 파일을 직접 수정하지 못하도록 가드가 보호합니다.
 
    ```toml
    use = "jev"
@@ -973,16 +982,16 @@ AnchorWiki의 기본 원칙은 **Zero API Key**입니다. 색인, `query`, `answ
 2. 환경 변수 `TYPESAFE_API_KEY`를 설정하고 실행합니다(키를 직접 export하지 않고 시크릿 보관소 등으로 주입하는 방식을 권장합니다).
 
    ```sh
-   anc words --kb <위키> --ask
+   gye words --kb <위키> --ask
    ```
 
    출력 형식: `words: program <규칙 처리 수>, Jev <Jev 처리 수 또는 off>, left <남은 수>`. 규칙이 확실한 단어를 먼저 처리하고, 남은 단어만 Jev로 보내며, 처리하지 못한 단어는 열려 남아 `build-terms` 스킬로 이어집니다.
 
-모델에 맡기기 전에 `anc words --jev`를 실행하면 전송할 수 있는 미분류 단어를 모두 Jev에 먼저 묻습니다. 한 묶음에는 최대 200개를 담습니다. 주제를 나타내지 않는다는 답(`SAYS_NOTHING`)과 그 밖의 답은 키워드 목록 해시를 기준으로 기억합니다. 같은 목록에서는 기억한 답을 재사용하고, `SAYS_NOTHING`으로 분류된 단어는 모델에도 보내지 않습니다.
+모델에 맡기기 전에 `gye words --jev`를 실행하면 전송할 수 있는 미분류 단어를 모두 Jev에 먼저 묻습니다. 한 묶음에는 최대 200개를 담습니다. 주제를 나타내지 않는다는 답(`SAYS_NOTHING`)과 그 밖의 답은 키워드 목록 해시를 기준으로 기억합니다. 같은 목록에서는 기억한 답을 재사용하고, `SAYS_NOTHING`으로 분류된 단어는 모델에도 보내지 않습니다.
 
-별도 CA 인증서가 필요한 환경에서는 `keyword-chooser.toml`의 `ca_file`에 인증서 경로를 지정할 수 있습니다. 경로의 `~`는 홈 디렉터리로 펼칩니다. `ca_file`을 따로 지정하지 않을 때는 `SSL_CERT_FILE`도 사용할 수 있습니다. `anc doctor`는 Jev에 대한 TLS 핸드셰이크를 확인합니다.
+별도 CA 인증서가 필요한 환경에서는 `keyword-chooser.toml`의 `ca_file`에 인증서 경로를 지정할 수 있습니다. 경로의 `~`는 홈 디렉터리로 펼칩니다. `ca_file`을 따로 지정하지 않을 때는 `SSL_CERT_FILE`도 사용할 수 있습니다. `gye doctor`는 Jev에 대한 TLS 핸드셰이크를 확인합니다.
 
-### 보안·공개 범위 가드 (`kagkit/adapters/chooser/jev.py`)
+### 보안·공개 범위 가드 (`gungye_wiki/adapters/chooser/jev.py`)
 
 - **기본은 공개(`public`) 위키 전용:** `use = "jev"`만 적으면 `kb.toml`에 `visibility = "public"`이 적힌 위키에서만 작동하고 비공개(`private`) 위키는 차단됩니다. 사용자가 개인 비공개 위키에 쓰려면 `allow_private = true` 또는 `allow_kbs = ["<위키 이름>"]`으로 직접 opt-in합니다.
 - **최우선 제외(`deny_kbs`):** `deny_kbs` 패턴에 위키 이름·ID·폴더 경로·소스 이름/경로가 일치하면 `visibility = "public"`·`allow_private`·`allow_kbs`와 상관없이 항상 차단됩니다.
@@ -991,19 +1000,19 @@ AnchorWiki의 기본 원칙은 **Zero API Key**입니다. 색인, `query`, `answ
 - **최소 전송:** `https://api.typesafe.ai/v1/systemone`(모델 `jev-latest`, HTTPS 전용·리다이렉트 금지)에 **이름에서 뽑은 단어와 키워드 이름만** 보냅니다. 코드, 파일 경로, 행 ID, 본문 원문, 키·개인정보처럼 보이는 단어는 전송하지 않습니다.
 - **타임아웃·실패 안전:** 요청당 10초, 전체 30초, 응답 최대 1 MiB 제한이 있으며 실패 시 오류 본문(헤더 포함 가능) 대신 종류만 표시하고 남은 단어는 그대로 둡니다.
 
-### 읽기 전용 AI CLI 키워드 자동화 (`anc words --auto` · `anc update`)
+### 읽기 전용 AI CLI 키워드 자동화 (`gye words --auto` · `gye update`)
 
 `keyword-chooser.toml`에 `auto_cli = "codex"` 또는 `auto_cli = "agy"`(및 선택적 `auto_model`)를 설정하면, 대기 중인 낱말 분류·새 키워드 제안·독립 검토를 한 번에 자동 실행할 수 있습니다.
 
 ```sh
-anc words --kb <위키> --auto
-anc words --kb <위키> --auto --cli codex --model <모델>
+gye words --kb <위키> --auto
+gye words --kb <위키> --auto --cli codex --model <모델>
 ```
 
-- **`anc update` 자동 연결:** `use = "jev"` 또는 `auto_cli`가 설정되어 있으면 `anc update` 끝에 대기 중인 낱말이 남아 있을 때 별도 옵션 없이 자동으로 이어서 처리합니다.
+- **`gye update` 자동 연결:** `use = "jev"` 또는 `auto_cli`가 설정되어 있으면 `gye update` 끝에 대기 중인 낱말이 남아 있을 때 별도 옵션 없이 자동으로 이어서 처리합니다.
 - **공개·비공개 가드 동일 적용:** 기본값은 공개(`public`) 위키 전용이며, **명시적으로 `--cli`를 준 호출까지 포함해** 모든 호출에서 개인 비공개 위키는 `allow_private = true` 또는 `allow_kbs = ["<이름>"]`으로 직접 허용해야 합니다. `deny_kbs` 패턴은 모든 설정보다 우선해 차단합니다.
 - **최소 환경변수·읽기 전용 격리:** 자식 AI CLI에는 최소 환경변수 허용목록(`PATH`, 로케일, 도구 홈/인증 등)만 전달해 관련 없는 비밀 환경변수가 새어 나가지 않게 차단합니다. 쓰기 권한을 여는 `--add-dir` 없이 읽기 전용 격리 실행(`codex`: `--sandbox read-only --skip-git-repo-check --ephemeral`, `agy`: `--sandbox`)만 사용합니다.
-- **독립 검토 및 단일 트랜잭션:** 키워드·일상어 제안과 별도의 읽기 전용 호출로 독립 검토를 수행한 뒤, `anc words --judge`와 같은 단일 덤프 트랜잭션으로 판정과 승격을 적용합니다.
+- **독립 검토 및 단일 트랜잭션:** 키워드·일상어 제안과 별도의 읽기 전용 호출로 독립 검토를 수행한 뒤, `gye words --judge`와 같은 단일 덤프 트랜잭션으로 판정과 승격을 적용합니다.
 
 ---
 

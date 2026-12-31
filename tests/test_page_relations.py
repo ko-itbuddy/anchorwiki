@@ -8,9 +8,9 @@ import urllib.parse
 from pathlib import Path
 
 import tests  # noqa: F401 - settings of its own
-from kagkit.adapters.connectors.confluence import ConfluenceConnector
-from kagkit.adapters.connectors.figma import FigmaConnector
-from kagkit.domain.relations import titles_in
+from gungye_wiki.adapters.connectors.confluence import ConfluenceConnector
+from gungye_wiki.adapters.connectors.figma import FigmaConnector
+from gungye_wiki.domain.relations import titles_in
 from scripts import add_source, answer, init, pack, query
 from tests import test_ticket_relations as tickets
 

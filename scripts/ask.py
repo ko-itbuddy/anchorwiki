@@ -1,7 +1,7 @@
 """CLI: uv run scripts/ask.py [--kb FOLDER|NAME] [--json] "question"
 
-`answer.py` that says in the first line which KB answered and why, and in the last which AnchorWiki it was.
-Without --kb: the KB of the folder you are in, then your default (`anc default`). All options of answer.py work."""
+`answer.py` that says in the first line which KB answered and why, and in the last which Gungye Wiki it was.
+Without --kb: the KB of the folder you are in, then your default (`gye default`). All options of answer.py work."""
 
 from __future__ import annotations
 

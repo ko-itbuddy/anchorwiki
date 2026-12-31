@@ -24,18 +24,18 @@ from scripts._python import stop_if_too_old  # noqa: E402
 
 stop_if_too_old("pick", packages=True)
 
-from kagkit.adapters.cache.passing_folder import passing_folder  # noqa: E402
-from kagkit.adapters.program import as_commands_for  # noqa: E402
-from kagkit.application.part_files_uc import remove_old_parts, remove_parts, write_parts  # noqa: E402
-from kagkit.application.places_uc import Dropped, read_whole, shown_file  # noqa: E402
-from kagkit.application.view_uc import CheckedView, open_view, refresh_stamp  # noqa: E402
-from kagkit.domain.code_to_read import ASK, candidates, cap_utf8, shorter  # noqa: E402
-from kagkit.domain.freshness import sync_mode_of  # noqa: E402
-from kagkit.domain.personal_data import mask_personal  # noqa: E402
-from kagkit.domain.redaction import MASK, mask_output, mask_values  # noqa: E402
-from kagkit.domain.shell_words import in_powershell, quoted  # noqa: E402
-from kagkit.domain.told import one_line  # noqa: E402
-from kagkit.ports.protocols import AsksInSql  # noqa: E402
+from gungye_wiki.adapters.cache.passing_folder import passing_folder  # noqa: E402
+from gungye_wiki.adapters.program import as_commands_for  # noqa: E402
+from gungye_wiki.application.part_files_uc import remove_old_parts, remove_parts, write_parts  # noqa: E402
+from gungye_wiki.application.places_uc import Dropped, read_whole, shown_file  # noqa: E402
+from gungye_wiki.application.view_uc import CheckedView, open_view, refresh_stamp  # noqa: E402
+from gungye_wiki.domain.code_to_read import ASK, candidates, cap_utf8, shorter  # noqa: E402
+from gungye_wiki.domain.freshness import sync_mode_of  # noqa: E402
+from gungye_wiki.domain.personal_data import mask_personal  # noqa: E402
+from gungye_wiki.domain.redaction import MASK, mask_output, mask_values  # noqa: E402
+from gungye_wiki.domain.shell_words import in_powershell, quoted  # noqa: E402
+from gungye_wiki.domain.told import one_line  # noqa: E402
+from gungye_wiki.ports.protocols import AsksInSql  # noqa: E402
 from scripts._wiring import (  # noqa: E402
     KBContext,
     add_kb_option,

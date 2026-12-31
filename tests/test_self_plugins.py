@@ -19,9 +19,9 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402, F401 - isolated test settings
-from kagkit.adapters import installation, plugin_sync  # noqa: E402
-from kagkit.adapters.program import SHIM_MARK  # noqa: E402
-from scripts import anc, doctor  # noqa: E402
+from gungye_wiki.adapters import installation, plugin_sync  # noqa: E402
+from gungye_wiki.adapters.program import LEGACY_SHIM_MARK, SHIM_MARK, installed_plugins, legacy_shim, shim_target  # noqa: E402
+from scripts import gye, doctor  # noqa: E402
 from scripts import self as self_cli  # noqa: E402
 
 
@@ -32,10 +32,10 @@ class TestStagePluginBundle(unittest.TestCase):
             src = base / "src"
             outside = base / "outside.txt"
             outside.write_text("secret", encoding="utf-8")
-            (src / "kagkit").mkdir(parents=True)
-            (src / "kagkit" / "__init__.py").write_text('__version__ = "1.0.0"\n', encoding="utf-8")
+            (src / "gungye_wiki").mkdir(parents=True)
+            (src / "gungye_wiki" / "__init__.py").write_text('__version__ = "1.0.0"\n', encoding="utf-8")
             (src / "scripts").mkdir()
-            (src / "scripts" / "anc.py").write_text("", encoding="utf-8")
+            (src / "scripts" / "gye.py").write_text("", encoding="utf-8")
             (src / ".venv" / "bin").mkdir(parents=True)
             (src / ".venv" / "bin" / "python").symlink_to(outside)
             (src / "__pycache__").mkdir()
@@ -43,8 +43,8 @@ class TestStagePluginBundle(unittest.TestCase):
             (src / "link.txt").symlink_to(outside)
 
             def check(bundle: Path) -> None:
-                self.assertTrue((bundle / "kagkit" / "__init__.py").is_file())
-                self.assertTrue((bundle / "scripts" / "anc.py").is_file())
+                self.assertTrue((bundle / "gungye_wiki" / "__init__.py").is_file())
+                self.assertTrue((bundle / "scripts" / "gye.py").is_file())
                 self.assertFalse((bundle / ".venv").exists())
                 self.assertFalse((bundle / ".git").exists())
                 self.assertFalse((bundle / "__pycache__").exists())
@@ -55,7 +55,7 @@ class TestStagePluginBundle(unittest.TestCase):
             # A clone gives its tracked files only, whatever lies beside them.
             (src / "notes-of-the-user.txt").write_text("mine", encoding="utf-8")
             subprocess.run(["git", "init", "-q", str(src)], check=True)
-            subprocess.run(["git", "-C", str(src), "add", "kagkit", "scripts", "link.txt"], check=True)
+            subprocess.run(["git", "-C", str(src), "add", "gungye_wiki", "scripts", "link.txt"], check=True)
 
             of_a_clone = plugin_sync.stage_plugin_bundle(src, base / "stage-of-a-clone")
             check(of_a_clone)
@@ -65,13 +65,13 @@ class TestStagePluginBundle(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp)
             src = base / "src"
-            (src / "kagkit").mkdir(parents=True)
-            (src / "kagkit" / "__init__.py").write_text('__version__ = "1.0.0"\n', encoding="utf-8")
+            (src / "gungye_wiki").mkdir(parents=True)
+            (src / "gungye_wiki" / "__init__.py").write_text('__version__ = "1.0.0"\n', encoding="utf-8")
             (src / "extra.txt").write_text("not shipped", encoding="utf-8")
-            (src / installation.SHIPPED).write_text("kagkit/__init__.py\n../escape.txt\n", encoding="utf-8")
+            (src / installation.SHIPPED).write_text("gungye_wiki/__init__.py\n../escape.txt\n", encoding="utf-8")
 
             bundle = plugin_sync.stage_plugin_bundle(src, base / "stage")
-            self.assertTrue((bundle / "kagkit" / "__init__.py").is_file())
+            self.assertTrue((bundle / "gungye_wiki" / "__init__.py").is_file())
             self.assertFalse((bundle / "extra.txt").exists())
 
 
@@ -80,8 +80,8 @@ class TestSyncInstalledPlugins(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.base = Path(self.tmp.name)
         self.source = self.base / "program" / "versions" / "1.2.0"
-        (self.source / "kagkit").mkdir(parents=True)
-        (self.source / "kagkit" / "__init__.py").write_text('__version__ = "1.2.0"\n', encoding="utf-8")
+        (self.source / "gungye_wiki").mkdir(parents=True)
+        (self.source / "gungye_wiki" / "__init__.py").write_text('__version__ = "1.2.0"\n', encoding="utf-8")
         self.plugins = [
             ("Antigravity", self.base / "agy-plugin", "1.1.0"),
             ("Claude Code", self.base / "claude-plugin", "1.1.0"),
@@ -102,6 +102,7 @@ class TestSyncInstalledPlugins(unittest.TestCase):
                     target_version="1.2.0",
                     dry_run=dry_run,
                     interactive=interactive,
+                    home_dir=self.base,
                     resolve=lambda name: f"/bin/{name}",
                     runner=lambda argv: (called.append(argv) or (0, "", "")),
                 )
@@ -121,13 +122,14 @@ class TestSyncInstalledPlugins(unittest.TestCase):
                 self.source,
                 target_version="1.2.0",
                 interactive=True,
+                home_dir=self.base,
                 resolve=lambda name: f"/bin/{name}",
                 runner=fake_runner,
             )
         self.assertEqual([r.status for r in results], ["updated"] * 4)
         self.assertEqual([r.tool for r in results], ["Antigravity", "Claude Code", "Codex", "Gemini CLI"])
         self.assertTrue(any(cmd[:3] == ["/bin/agy", "plugin", "install"] for cmd in called))
-        self.assertTrue(any(cmd[:4] == ["/bin/claude", "plugin", "update", "anchorwiki@anchorwiki-marketplace"] for cmd in called))
+        self.assertTrue(any(cmd[:4] == ["/bin/claude", "plugin", "update", "gungye-wiki@gungye-wiki-marketplace"] for cmd in called))
         self.assertTrue(any(cmd[:4] == ["/bin/codex", "plugin", "marketplace", "add"] for cmd in called))
         self.assertTrue(any(cmd[:4] == ["/bin/codex", "plugin", "add", "--enable"] for cmd in called))
         self.assertTrue(any(cmd[:4] == ["/bin/gemini", "extensions", "install", str(self.source)] or cmd[:3] == ["/bin/gemini", "extensions", "install"] for cmd in called))
@@ -137,7 +139,7 @@ class TestSyncInstalledPlugins(unittest.TestCase):
 class TestAFailedUpdateOfAPlugin(unittest.TestCase):
     def test_the_old_codex_plugin_and_its_entry_are_put_back(self) -> None:
         home = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve() / ".codex"
-        old = home / "plugins" / "cache" / "anchorwiki"
+        old = home / "plugins" / "cache" / "gungye-wiki"
         old.mkdir(parents=True)
         (old / "plugin.json").write_text("old", encoding="utf-8")
         (home / "config.toml").write_text("on\n", encoding="utf-8")
@@ -195,7 +197,7 @@ class TestSelfUpdateBehavior(unittest.TestCase):
                 mock.patch.object(self_cli.subprocess, "run", side_effect=fake_run),
             ):
                 self_cli._install(home, "1.2.3")
-        self.assertEqual(seen_env.get("ANCHORWIKI_SKIP_PLUGINS"), "1")
+        self.assertEqual(seen_env.get("GUNGYE_WIKI_SKIP_PLUGINS"), "1")
 
     def test_automatic_update_reports_drifted_plugins(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -206,10 +208,10 @@ class TestSelfUpdateBehavior(unittest.TestCase):
             with (
                 mock.patch.object(self_cli, "ROOT", home / "versions" / "1.0.0"),
                 mock.patch.object(self_cli, "_install", side_effect=lambda _h, *a: "1.1.0" if a == ("--latest",) else ""),
-                mock.patch.object(self_cli, "_drifted_plugins", return_value=["Antigravity (1.0.0 in ~/.gemini/config/plugins/anchorwiki)"]),
+                mock.patch.object(self_cli, "_drifted_plugins", return_value=["Antigravity (1.0.0 in ~/.gemini/config/plugins/gungye-wiki)"]),
             ):
                 said = self_cli._update(home, automatic=True)
-            self.assertIn("anc self plugins", said)
+            self.assertIn("gye self plugins", said)
             self.assertIn("Antigravity", said)
 
     def test_manual_update_no_plugins_prints_hint(self) -> None:
@@ -220,12 +222,12 @@ class TestSelfUpdateBehavior(unittest.TestCase):
             with (
                 mock.patch.object(self_cli, "ROOT", home / "versions" / "1.0.0"),
                 mock.patch.object(self_cli, "_install", side_effect=lambda _h, *a: "1.1.0" if a == ("--latest",) else ""),
-                mock.patch.object(self_cli, "_drifted_plugins", return_value=["Claude Code (1.0.0 in ~/.claude/plugins/cache/anchorwiki)"]),
+                mock.patch.object(self_cli, "_drifted_plugins", return_value=["Claude Code (1.0.0 in ~/.claude/plugins/cache/gungye-wiki)"]),
                 mock.patch.object(self_cli, "sync_installed_plugins") as sync_mock,
             ):
                 said = self_cli._update(home, automatic=False, sync_plugins=False)
             sync_mock.assert_not_called()
-            self.assertIn("anc self plugins", said)
+            self.assertIn("gye self plugins", said)
 
     def test_installation_lock_acquires_and_releases(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -255,11 +257,11 @@ class TestSelfUpdateBehavior(unittest.TestCase):
                 if has_self:
                     (folder / "scripts" / "self.py").write_text("", encoding="utf-8")
             self.assertEqual(installation.latest_version_dir(custom_home / "program"), versions / "0.9.1")
-            self.assertEqual(installation.installed_home({"ANCHORWIKI_HOME": str(custom_home)}), custom_home / "program")
-            self.assertIsNone(installation.installed_home({"ANCHORWIKI_HOME": "relative/path"}))
+            self.assertEqual(installation.installed_home({"GUNGYE_WIKI_HOME": str(custom_home)}), custom_home / "program")
+            self.assertIsNone(installation.installed_home({"GUNGYE_WIKI_HOME": "relative/path"}))
             self.assertIsNone(installation.installed_home({}, home_dir=base / "empty"))
 
-    def test_plugin_anc_start_shows_news_and_triggers_due_update(self) -> None:
+    def test_plugin_gye_start_shows_news_and_triggers_due_update(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp).resolve()
             program = base / "program"
@@ -267,33 +269,33 @@ class TestSelfUpdateBehavior(unittest.TestCase):
             (target / "scripts").mkdir(parents=True)
             (target / installation.SHIPPED).write_text("scripts/self.py\n", encoding="utf-8")
             (target / "scripts" / "self.py").write_text("", encoding="utf-8")
-            installation.tell_later(program, "AnchorWiki updated to 1.2.0")
+            installation.tell_later(program, "Gungye Wiki updated to 1.2.0")
             installation.set_auto(program, True)
 
             err = io.StringIO()
             with (
-                mock.patch.object(anc, "ROOT", base / "plugin"),
-                mock.patch.object(anc, "kind_of", return_value="plugin"),
-                mock.patch.object(anc.installation, "home_of", return_value=None),
-                mock.patch.object(anc.installation, "installed_home", return_value=program),
-                mock.patch.object(anc.installation, "latest_version_dir", return_value=target),
-                mock.patch.object(anc, "main", return_value=0),
-                mock.patch.object(anc.subprocess, "Popen") as popen_mock,
+                mock.patch.object(gye, "ROOT", base / "plugin"),
+                mock.patch.object(gye, "kind_of", return_value="plugin"),
+                mock.patch.object(gye.installation, "home_of", return_value=None),
+                mock.patch.object(gye.installation, "installed_home", return_value=program),
+                mock.patch.object(gye.installation, "latest_version_dir", return_value=target),
+                mock.patch.object(gye, "main", return_value=0),
+                mock.patch.object(gye.subprocess, "Popen") as popen_mock,
                 redirect_stderr(err),
             ):
-                code = anc._start(["ask", "hello"])
+                code = gye._start(["ask", "hello"])
             self.assertEqual(code, 0)
-            self.assertIn("AnchorWiki updated to 1.2.0", err.getvalue())
+            self.assertIn("Gungye Wiki updated to 1.2.0", err.getvalue())
             popen_mock.assert_called_once()
             self.assertEqual(popen_mock.call_args.args[0][-3:], [str(target / "scripts" / "self.py"), "update", "--automatic"])
 
             with (
-                mock.patch.object(anc, "kind_of", return_value="clone"),
-                mock.patch.object(anc.installation, "home_of", return_value=None),
-                mock.patch.object(anc.installation, "installed_home") as home_mock,
-                mock.patch.object(anc, "main", return_value=0),
+                mock.patch.object(gye, "kind_of", return_value="clone"),
+                mock.patch.object(gye.installation, "home_of", return_value=None),
+                mock.patch.object(gye.installation, "installed_home") as home_mock,
+                mock.patch.object(gye, "main", return_value=0),
             ):
-                self.assertEqual(anc._start(["ask", "hello"]), 0)
+                self.assertEqual(gye._start(["ask", "hello"]), 0)
             home_mock.assert_not_called()
 
     def test_plugin_self_delegates_to_installed_home_and_prefers_newer_for_plugins(self) -> None:
@@ -333,9 +335,9 @@ class TestSelfUpdateBehavior(unittest.TestCase):
             ver_dir = program / "versions" / "1.0.0"
             ver_dir.mkdir(parents=True)
             (ver_dir / installation.SHIPPED).write_text("", encoding="utf-8")
-            shim = user_home / ".local" / "bin" / "anc.cmd"
+            shim = user_home / ".local" / "bin" / "gye.cmd"
             shim.parent.mkdir(parents=True)
-            shim.write_text(f'@rem {SHIM_MARK}\r\n@uv run --project "{ver_dir}" "{ver_dir / "scripts" / "anc.py"}" %*\r\n', encoding="utf-8")
+            shim.write_text(f'@rem {SHIM_MARK}\r\n@uv run --project "{ver_dir}" "{ver_dir / "scripts" / "gye.py"}" %*\r\n', encoding="utf-8")
             out = io.StringIO()
             with (
                 mock.patch.object(self_cli, "windows_shells", return_value=True),
@@ -360,21 +362,21 @@ class TestSelfUpdateBehavior(unittest.TestCase):
             (wired_dir / "hooks.json").write_text('{"a": "session_start.py", "b": "skill_hint.py"}\n', encoding="utf-8")
 
             doc = doctor.Doctor.__new__(doctor.Doctor)
-            doc.anc = "anc"
+            doc.gye = "gye"
             with mock.patch.object(doctor, "installed_plugins", return_value=[("Claude Code", missing_dir, "0.1.0"), ("Antigravity", wired_dir, doctor.__version__)]):
                 found = {one.about: one for one in doc.plugins()}
-            self.assertIn("anc self plugins", found["plugins"].do)
+            self.assertIn("gye self plugins", found["plugins"].do)
             self.assertEqual(found["plugin hooks"].state, doctor.NOTE)
             self.assertIn("Claude Code", found["plugin hooks"].said)
             self.assertNotIn("Antigravity", found["plugin hooks"].said)
-            self.assertIn("anc self plugins", found["plugin hooks"].do)
+            self.assertIn("gye self plugins", found["plugin hooks"].do)
 
             with mock.patch.object(doctor, "installed_plugins", return_value=[("Antigravity", wired_dir, doctor.__version__)]):
                 self.assertEqual(list(doc.plugins()), [])
 
-    def test_install_scripts_mention_anc_self_plugins(self) -> None:
-        self.assertIn("anc self plugins", (ROOT / "install.sh").read_text(encoding="utf-8"))
-        self.assertIn("anc self plugins", (ROOT / "install.ps1").read_text(encoding="utf-8"))
+    def test_install_scripts_mention_gye_self_plugins(self) -> None:
+        self.assertIn("gye self plugins", (ROOT / "install.sh").read_text(encoding="utf-8"))
+        self.assertIn("gye self plugins", (ROOT / "install.ps1").read_text(encoding="utf-8"))
         self.assertIn("self plugins --yes", (ROOT / "install.sh").read_text(encoding="utf-8"))
         self.assertIn("self plugins --yes", (ROOT / "install.ps1").read_text(encoding="utf-8"))
 
@@ -382,10 +384,10 @@ class TestSelfUpdateBehavior(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp)
             src = base / "program" / "versions" / "0.9.1"
-            (src / "kagkit").mkdir(parents=True)
-            (src / "kagkit" / "__init__.py").write_text('__version__ = "0.9.1"\n', encoding="utf-8")
+            (src / "gungye_wiki").mkdir(parents=True)
+            (src / "gungye_wiki" / "__init__.py").write_text('__version__ = "0.9.1"\n', encoding="utf-8")
             (src / "scripts").mkdir(parents=True)
-            (src / "scripts" / "anc.py").write_text("", encoding="utf-8")
+            (src / "scripts" / "gye.py").write_text("", encoding="utf-8")
             user_home = base / "home"
             (user_home / ".claude").mkdir(parents=True)
             (user_home / ".codex").mkdir(parents=True)
@@ -454,8 +456,8 @@ class TestSelfUpdateBehavior(unittest.TestCase):
                     runner=fake_run,
                 )
             self.assertEqual([(r.tool, r.status) for r in results], [("Claude Code", "installed"), ("Codex", "installed")])
-            bundle = cache / "plugin-bundle" / "anchorwiki-plugin"
-            self.assertTrue((bundle / "kagkit" / "__init__.py").is_file())
+            bundle = cache / "plugin-bundle" / "gungye-wiki-plugin"
+            self.assertTrue((bundle / "gungye_wiki" / "__init__.py").is_file())
             self.assertTrue(any(cmd[:4] == ["/bin/codex", "plugin", "add", "--enable"] and "hooks" in cmd for cmd in called))
             self.assertTrue(any(cmd[:4] == ["/bin/claude", "plugin", "install", "-y"] for cmd in called))
 
@@ -501,7 +503,7 @@ class TestSelfUpdateBehavior(unittest.TestCase):
             bundle = base / "bundle"
             bundle.mkdir()
             (bundle / "gemini-extension.json").write_text('{"version": "0.9.2"}\n', encoding="utf-8")
-            ext_dir = base / "extensions" / "anchorwiki"
+            ext_dir = base / "extensions" / "gungye-wiki"
             ext_dir.mkdir(parents=True)
             (ext_dir / "gemini-extension.json").write_text('{"version": "0.9.1"}\n', encoding="utf-8")
             # Non-local metadata (e.g. git install) must be refused rather than overwritten.
@@ -509,7 +511,7 @@ class TestSelfUpdateBehavior(unittest.TestCase):
             self.assertFalse(plugin_sync._is_local_gemini_install(ext_dir))
             self.assertIn("not a local-path install", plugin_sync._update_gemini_local_dir(ext_dir, bundle))
             # Pre-existing PID-named .old directory must never be deleted.
-            stale_old = ext_dir.parent / f".old-anchorwiki-{os.getpid()}"
+            stale_old = ext_dir.parent / f".old-gungye-wiki-{os.getpid()}"
             stale_old.mkdir()
             sentinel = stale_old / "keep.txt"
             sentinel.write_text("keep", encoding="utf-8")
@@ -557,6 +559,7 @@ class TestSelfUpdateBehavior(unittest.TestCase):
                     src,
                     target_version="0.9.2",
                     interactive=True,
+                    home_dir=base,
                     resolve=lambda name: f"/bin/{name}",
                     runner=fake_run,
                 )
@@ -571,7 +574,7 @@ class TestSelfUpdateBehavior(unittest.TestCase):
             bundle.mkdir()
             (bundle / "gemini-extension.json").write_text('{"version": "0.9.2"}\n', encoding="utf-8")
             ext_parent = base / "extensions"
-            ext_dir = ext_parent / "anchorwiki"
+            ext_dir = ext_parent / "gungye-wiki"
             ext_dir.mkdir(parents=True)
             (ext_dir / "gemini-extension.json").write_text('{"version": "0.9.1"}\n', encoding="utf-8")
             (ext_dir / ".gemini-extension-install.json").write_text('{"source": "old", "type": "local"}\n', encoding="utf-8")
@@ -591,10 +594,104 @@ class TestSelfUpdateBehavior(unittest.TestCase):
             self.assertEqual(calls, 3)
             self.assertIn("kept at", why)
             self.assertFalse(ext_dir.exists())
-            self.assertEqual(list(ext_parent.glob(".stage-anchorwiki-*")), [])
-            kept_manifests = list(ext_parent.glob(".old-anchorwiki-*/prev/gemini-extension.json"))
+            self.assertEqual(list(ext_parent.glob(".stage-gungye-wiki-*")), [])
+            kept_manifests = list(ext_parent.glob(".old-gungye-wiki-*/prev/gemini-extension.json"))
             self.assertEqual(len(kept_manifests), 1)
             self.assertIn("0.9.1", kept_manifests[0].read_text(encoding="utf-8"))
+
+
+
+class TestRetiredIdentity(unittest.TestCase):
+    def setUp(self) -> None:
+        self.home = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        self.enterContext(mock.patch.dict(os.environ, {
+            "HOME": str(self.home), "USERPROFILE": str(self.home),
+            "CLAUDE_CONFIG_DIR": "", "CODEX_HOME": "", "GEMINI_CLI_HOME": "",
+        }))
+
+    def test_setup_removes_only_the_marked_legacy_shim(self) -> None:
+        shim = legacy_shim()
+        shim.parent.mkdir(parents=True)
+        (self.home / ".config" / "anchorwiki").mkdir(parents=True)
+        shim.write_text(f'# {LEGACY_SHIM_MARK}\nexec uv run --project "/old" script.py "$@"\n', encoding="utf-8")
+        self.assertIsNone(shim_target(shim))
+        self.assertEqual(shim_target(shim, include_legacy=True), "/old")
+        with mock.patch.object(gye, "on_path", return_value=None), redirect_stdout(io.StringIO()) as output:
+            self.assertEqual(gye._setup([]), 0)
+            said = output.getvalue()
+            self.assertIn("removed legacy anc shim", said)
+            self.assertIn("copy knowledge-bases.toml and trusted-folders.txt", said)
+            self.assertIn("only the files that exist", said)
+            self.assertIn("directory with mode 700", said)
+            self.assertIn("install -d -m 700 ~/.config/gungye-wiki", said)
+            self.assertIn("copied files to mode 600", said)
+            self.assertIn("run gye build --kb <name or path> before the first gye check", said)
+            self.assertIn("gye self uninstall removes the installed Gungye Wiki program", said)
+            self.assertIn("AI tool integrations and the current plugin bundle", said)
+            self.assertIn("keeps the previous program", said)
+            self.assertIn("both settings folders, the search and parser caches", said)
+            self.assertFalse(shim.exists())
+            shim.write_bytes(b"\x00foreign executable")
+            self.assertEqual(gye._setup([]), 0)
+            self.assertEqual(shim.read_bytes(), b"\x00foreign executable")
+
+    def test_uninstall_from_clone_removes_orphaned_legacy_settings(self) -> None:
+        settings = self.home / ".claude" / "settings.json"
+        settings.parent.mkdir()
+        settings.write_text(json.dumps({"enabledPlugins": {
+            "anchorwiki@anchorwiki-marketplace": True,
+            "other@other": True,
+        }}), encoding="utf-8")
+        with mock.patch.object(self_cli.installation, "installed_home", return_value=None), redirect_stdout(io.StringIO()):
+            self.assertEqual(self_cli.main(["uninstall"]), 0)
+        self.assertEqual(json.loads(settings.read_text(encoding="utf-8")), {"enabledPlugins": {"other@other": True}})
+
+    def test_plugins_sync_retires_legacy_plugin_and_settings(self) -> None:
+        from gungye_wiki.adapters.uninstall import collect_extras
+
+        legacy = self.home / ".codex" / "plugins" / "anchorwiki"
+        (legacy / "kagkit").mkdir(parents=True)
+        (legacy / "kagkit" / "__init__.py").write_text('__version__ = "0.9.5"\n', encoding="utf-8")
+        (legacy / "scripts").mkdir()
+        (legacy / "scripts" / "anc.py").touch()
+        self.assertEqual(installed_plugins(), [])
+        config = self.home / ".codex" / "config.toml"
+        config.write_text(
+            'model = "keep"\n[plugins."anchorwiki@anchorwiki-marketplace"]\nenabled = true\n'
+            '[marketplaces.anchorwiki-marketplace]\nsource = "/old"\n'
+            '[plugins."gungye-wiki@gungye-wiki-marketplace"]\nenabled = true\n',
+            encoding="utf-8",
+        )
+        shim = legacy_shim()
+        shim.parent.mkdir(parents=True)
+        shim.write_text(f"# {LEGACY_SHIM_MARK}\n", encoding="utf-8")
+        hooks = config.with_name("hooks.json")
+        kept = {"type": "command", "name": "other-hook"}
+        hooks.write_text(json.dumps({"hooks": {"SessionStart": [{"hooks": [
+            {"type": "command", "name": "anchorwiki-session"},
+            {"type": "command", "name": "gungye-wiki-session"},
+            kept,
+        ]}]}}), encoding="utf-8")
+        calls: list[list[str]] = []
+
+        def run(argv: list[str]) -> tuple[int, str, str]:
+            calls.append(argv)
+            return 0, "", ""
+
+        resolve = lambda name: f"/bin/{name}" if name == "codex" else None
+        preview = collect_extras(dry_run=True, plugins=True, cache=False, lsp=False, config=False, resolve=resolve, runner=run)
+        self.assertTrue(any("anchorwiki@anchorwiki-marketplace" in " ".join(item.manual) for item in preview))
+        results = plugin_sync.sync_installed_plugins(
+            ROOT, target_version="0.9.6", resolve=resolve, runner=run, cache_root=self.home / "cache",
+        )
+        self.assertTrue(any(item.status == "removed" for item in results))
+        self.assertTrue(any(argv[-1] == "anchorwiki@anchorwiki-marketplace" for argv in calls))
+        self.assertLess(next(i for i, argv in enumerate(calls) if argv[-1] == "gungye-wiki@gungye-wiki-marketplace"),
+                        next(i for i, argv in enumerate(calls) if argv[-1] == "anchorwiki@anchorwiki-marketplace"))
+        self.assertNotIn("anchorwiki", config.read_text(encoding="utf-8"))
+        self.assertIn("gungye-wiki@", config.read_text(encoding="utf-8"))
+        self.assertEqual(json.loads(hooks.read_text(encoding="utf-8"))["hooks"]["SessionStart"], [{"hooks": [kept]}])
+        self.assertFalse(shim.exists())
 
 
 if __name__ == "__main__":

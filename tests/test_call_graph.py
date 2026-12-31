@@ -10,17 +10,17 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from kagkit.adapters.call_graph.reader import (  # noqa: E402
+from gungye_wiki.adapters.call_graph.reader import (  # noqa: E402
     AngularTemplateReader,
     JavaCallReader,
     PhpCallReader,
     PythonCallReader,
     TsFunctionCallReader,
 )
-from kagkit.adapters.lsp.pool import LocalServers  # noqa: E402
-from kagkit.adapters.route_map.laravel_routes import LaravelRouteReader  # noqa: E402
-from kagkit.domain.route_map import MapConfig  # noqa: E402
-from kagkit.ports.lsp import Place, ServerFailed  # noqa: E402
+from gungye_wiki.adapters.lsp.pool import LocalServers  # noqa: E402
+from gungye_wiki.adapters.route_map.laravel_routes import LaravelRouteReader  # noqa: E402
+from gungye_wiki.domain.route_map import MapConfig  # noqa: E402
+from gungye_wiki.ports.lsp import Place, ServerFailed  # noqa: E402
 from tests.test_lsp import HAS_PARSERS, NEEDS_JAVA, NEEDS_TS, _ready  # noqa: E402
 
 JAVA = {

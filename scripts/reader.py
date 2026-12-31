@@ -20,21 +20,21 @@ for _stream in (sys.stdout, sys.stderr):
     if hasattr(_stream, "reconfigure"):
         _stream.reconfigure(encoding="utf-8", errors="replace")
 
-from kagkit.adapters.reader.cli_reader import (  # noqa: E402
+from gungye_wiki.adapters.reader.cli_reader import (  # noqa: E402
     AgyCliReaderAdapter,
     CodexCliReaderAdapter,
     GeminiCliReaderAdapter,
     HaikuCliReaderAdapter,
 )
-from kagkit.adapters.reader.config import load_models_config  # noqa: E402
-from kagkit.adapters.reader.ollama_reader import OllamaReaderAdapter  # noqa: E402
-from kagkit.adapters.fs import LocalFS  # noqa: E402
-from kagkit.adapters.system.file_lock import take_lock  # noqa: E402
-from kagkit.application.reader_batch_uc import run_batch  # noqa: E402
-from kagkit.domain.reader_batch import BatchItem  # noqa: E402
-from kagkit.domain.redaction import mask_tree, mask_values  # noqa: E402
+from gungye_wiki.adapters.reader.config import load_models_config  # noqa: E402
+from gungye_wiki.adapters.reader.ollama_reader import OllamaReaderAdapter  # noqa: E402
+from gungye_wiki.adapters.fs import LocalFS  # noqa: E402
+from gungye_wiki.adapters.system.file_lock import take_lock  # noqa: E402
+from gungye_wiki.application.reader_batch_uc import run_batch  # noqa: E402
+from gungye_wiki.domain.reader_batch import BatchItem  # noqa: E402
+from gungye_wiki.domain.redaction import mask_tree, mask_values  # noqa: E402
 from scripts._output import plain_output  # noqa: E402
-from kagkit.adapters.reader.rule_reader import RuleReaderAdapter  # noqa: E402
+from gungye_wiki.adapters.reader.rule_reader import RuleReaderAdapter  # noqa: E402
 
 
 def _make_reader(backend: str, cfg: dict[str, dict[str, str]], model_override: str | None = None):
@@ -135,7 +135,7 @@ def main(argv: list[str] | None = None) -> int:
         "--backend",
         default=None,
         choices=["haiku", "ollama", "codex", "agy", "gemini", "rule"],
-        help="Reader backend (default from agent-src/models.toml or KAG_READER_BACKEND)",
+        help="Reader backend (default from agent-src/models.toml or GUNGYE_WIKI_READER_BACKEND)",
     )
     p_sum.add_argument("--model", default=None, help="Optional model override")
     p_sum.add_argument("--image", default=None, help="Optional unit image for vision-capable backends")

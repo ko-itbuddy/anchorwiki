@@ -9,13 +9,13 @@ from collections.abc import Sequence
 from pathlib import Path
 
 import tests  # noqa: F401  (settings of the test run)
-from kagkit.adapters.cache.passing_folder import passing_folder
-from kagkit.application.can_it_be_uc import SqlReading, can_column_be
-from kagkit.application.view_uc import CheckedView, open_view
-from kagkit.domain.can_it_be import (
+from gungye_wiki.adapters.cache.passing_folder import passing_folder
+from gungye_wiki.application.can_it_be_uc import SqlReading, can_column_be
+from gungye_wiki.application.view_uc import CheckedView, open_view
+from gungye_wiki.domain.can_it_be import (
     CAN, NO_WAY_FOUND, DEFINITION_READ, NO_OPEN_PLACE, NOT_NAMED, SOURCES_READ, UNKNOWN, WRITERS_KNOWN, Verdict, Writer,
 )
-from kagkit.domain.value_use import ROW_LEFT_OUT
+from gungye_wiki.domain.value_use import ROW_LEFT_OUT
 from scripts import _wiring, add_source, ddl, init
 from test_map_kb import run
 from test_map_write import commit, git
@@ -61,8 +61,8 @@ class InAWikiTest(unittest.TestCase):
 
     def ask(self, word: str = ROW_LEFT_OUT) -> tuple[Verdict, dict[tuple[str, str], str]]:
         """As a command would: a checked view, the readers of ddl.py, and one word for every INSERT."""
-        from kagkit.adapters.route_map.commit_tree import CommitSourceTree
-        from kagkit.adapters.table_access.texts_in_code import texts_in
+        from gungye_wiki.adapters.route_map.commit_tree import CommitSourceTree
+        from gungye_wiki.adapters.table_access.texts_in_code import texts_in
 
         ctx = _wiring.load_kb_context(str(self.kb))
         vcs = _wiring.make_vcs_by_kind()

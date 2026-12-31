@@ -5,14 +5,15 @@
 about = "Installing, starting and updating the program, and the four AI tools"
 files = [
     "test_activity_visibility",
-    "test_anc_speed",
     "test_certificate_help",
     "test_clone",
     "test_companions",
     "test_company_network",
     "test_debug_log",
     "test_doctor",
+    "test_entry_point_paths",
     "test_first_steps",
+    "test_gye_speed",
     "test_hook_commands",
     "test_in_program",
     "test_install_archive",
@@ -26,6 +27,7 @@ files = [
     "test_self_plugins",
     "test_self_uninstall",
     "test_own_settings",
+    "test_packaging",
     "test_packaging_manifests",
     "test_plugin_alone",
     "test_plugins_gemini_security",
@@ -646,6 +648,7 @@ files = [
     "test_mypy_errors",
     "test_names_and_addresses",
     "test_no_clock",
+    "test_no_old_names",
     "test_one_place_for_systems",
     "test_perf_areas",
     "test_publish_examples",
@@ -756,10 +759,10 @@ files = [
 [systems.programs]
 about = "Finding, starting and ending other programs"
 files = [
-    "test_anc_speed",
     "test_doctor",
     "test_git_env_macos",
     "test_guards_in_time",
+    "test_gye_speed",
     "test_install_sh",
     "test_lsp",
     "test_old_java_and_node",

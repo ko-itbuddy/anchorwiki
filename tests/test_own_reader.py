@@ -15,13 +15,13 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402, F401 - settings of its own
-from kagkit.adapters.clock import FixedClock  # noqa: E402
-from kagkit.adapters.fs import LocalFS  # noqa: E402
-from kagkit.adapters.own_reader_list import write_own_reader  # noqa: E402
-from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
-from kagkit.adapters.store.sqlite_store import faults_of  # noqa: E402
-from kagkit.application.gateway import init_kb, record_row  # noqa: E402
-from kagkit.domain.reach import can_break  # noqa: E402
+from gungye_wiki.adapters.clock import FixedClock  # noqa: E402
+from gungye_wiki.adapters.fs import LocalFS  # noqa: E402
+from gungye_wiki.adapters.own_reader_list import write_own_reader  # noqa: E402
+from gungye_wiki.adapters.pack_toml import TomlPackLoader  # noqa: E402
+from gungye_wiki.adapters.store.sqlite_store import faults_of  # noqa: E402
+from gungye_wiki.application.gateway import init_kb, record_row  # noqa: E402
+from gungye_wiki.domain.reach import can_break  # noqa: E402
 from scripts import own_reader  # noqa: E402
 from tests.living_codec import WikiCodec  # noqa: E402
 
@@ -83,11 +83,11 @@ class NonCodeOneBNoteTest(unittest.TestCase):
     def test_non_code_pack_change_question_emits_1b_note(self) -> None:
         import shutil
 
-        from kagkit.adapters.store.findings_store import FindingsStore
-        from kagkit.adapters.store.sqlite_store import SqliteStore
-        from kagkit.application import answer_uc
-        from kagkit.application.view_uc import ViewQuery
-        from kagkit.domain.found_rows import QueryOutcome
+        from gungye_wiki.adapters.store.findings_store import FindingsStore
+        from gungye_wiki.adapters.store.sqlite_store import SqliteStore
+        from gungye_wiki.application import answer_uc
+        from gungye_wiki.application.view_uc import ViewQuery
+        from gungye_wiki.domain.found_rows import QueryOutcome
         from scripts._wiring import make_evidence_adapters, make_vcs_by_kind
 
         doc_pack = TomlPackLoader().load(str(ROOT / "packs" / "policy-docs"))

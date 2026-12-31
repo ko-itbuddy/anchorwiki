@@ -16,15 +16,15 @@ for folder in (ROOT, ROOT / "tests"):
 import tests  # noqa: E402, F401 - settings of its own
 from test_route_map import NEEDS_PARSERS  # noqa: E402
 
-from kagkit.adapters.call_graph.reader import READERS  # noqa: E402
-from kagkit.adapters.route_map.source_tree import skip_reason  # noqa: E402
-from kagkit.adapters.route_map.ts_calls import TsCallReader  # noqa: E402
-from kagkit.application.map_kb_uc import MapPlan, Translated, _inputs, _submodules, stored_targets, translate  # noqa: E402
-from kagkit.application.map_uc import RouteMap, Submodules, build_route_map  # noqa: E402
-from kagkit.domain.model import Rows, Source  # noqa: E402
-from kagkit.domain.route_map import MapConfig  # noqa: E402
-from kagkit.ports.lsp import Place, ServerUse  # noqa: E402
-from kagkit.ports.route_map import SourceFiles, Wants  # noqa: E402
+from gungye_wiki.adapters.call_graph.reader import READERS  # noqa: E402
+from gungye_wiki.adapters.route_map.source_tree import skip_reason  # noqa: E402
+from gungye_wiki.adapters.route_map.ts_calls import TsCallReader  # noqa: E402
+from gungye_wiki.application.map_kb_uc import MapPlan, Translated, _inputs, _submodules, stored_targets, translate  # noqa: E402
+from gungye_wiki.application.map_uc import RouteMap, Submodules, build_route_map  # noqa: E402
+from gungye_wiki.domain.model import Rows, Source  # noqa: E402
+from gungye_wiki.domain.route_map import MapConfig  # noqa: E402
+from gungye_wiki.ports.lsp import Place, ServerUse  # noqa: E402
+from gungye_wiki.ports.route_map import SourceFiles, Wants  # noqa: E402
 
 PART = {
     "fees.py": "def fee(amount):\n    return rounded(amount)\n\n\ndef rounded(amount):\n    return amount\n",

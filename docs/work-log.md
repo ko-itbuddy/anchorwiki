@@ -1,27 +1,27 @@
 # 작업 일지
 
-하루에 한 일, 결정, 미룬 일, 답을 기다리는 일, 교훈을 날짜별 파일에 한 줄씩 적으면, `anc log`가 한 줄을 KB의 행 하나로 옮깁니다. 그러면 날짜·프로젝트·마감일로 찾을 수 있고, 답에 파일과 줄 번호가 나옵니다. AI와 네트워크를 쓰지 않고, git이 없는 컴퓨터에서도 됩니다.
+하루에 한 일, 결정, 미룬 일, 답을 기다리는 일, 교훈을 날짜별 파일에 한 줄씩 적으면, `gye log`가 한 줄을 KB의 행 하나로 옮깁니다. 그러면 날짜·프로젝트·마감일로 찾을 수 있고, 답에 파일과 줄 번호가 나옵니다. AI와 네트워크를 쓰지 않고, git이 없는 컴퓨터에서도 됩니다.
 
 ## 시작하기
 
-첫 줄을 적으면 일지가 저절로 만들어집니다. AI가 적어도 됩니다. `~/anchorwiki/work`에 `work`라는 비공개 KB가 생깁니다. macOS와 Linux에서는 폴더와 파일을 나만 읽을 수 있게 만듭니다. 그 폴더에 이미 무엇이 있거나 원격 저장소가 있는 git 저장소 안이면 만들지 않고 알려 줍니다. 다른 자리나 이름을 쓰려면 터미널에서 `anc log init --kb <폴더> --name <이름>`을 실행하고 `y`로 답합니다. 처음 만든 일지가 기본 일지입니다. 기본 일지가 있으면 이 명령은 그 폴더에 일지를 두어도 된다는 허락만 받고, 기본 일지는 바꾸지 않습니다. 허락은 일지마다 따로 남고, 그 일지에는 `--kb`를 붙일 때만 적습니다. 기본 일지를 바꾸려면 `--as-default`를 붙입니다. 그러면 모든 프로젝트의 줄이 새 기본 일지로 갑니다. 이미 있는 일지 폴더를 `--kb`로 주면 `init`은 KB 설정만 다시 씁니다. `add`와 `learn`은 새 줄에 번호(`^k3f9`)를 붙이고, 다른 도구가 쓴 기존 줄 중 번호가 없는 줄은 그대로 둡니다. 그 줄까지 검색하려면 `anc log index --write-ids`로 번호를 붙이세요. 이 명령은 기존 Markdown 파일을 바꿉니다. 질문에 답하는 기본 KB는 바뀌지 않습니다.
+첫 줄을 적으면 일지가 저절로 만들어집니다. AI가 적어도 됩니다. `~/gungye-wiki/work`에 `work`라는 비공개 KB가 생깁니다. macOS와 Linux에서는 폴더와 파일을 나만 읽을 수 있게 만듭니다. 그 폴더에 이미 무엇이 있거나 원격 저장소가 있는 git 저장소 안이면 만들지 않고 알려 줍니다. 다른 자리나 이름을 쓰려면 터미널에서 `gye log init --kb <폴더> --name <이름>`을 실행하고 `y`로 답합니다. 처음 만든 일지가 기본 일지입니다. 기본 일지가 있으면 이 명령은 그 폴더에 일지를 두어도 된다는 허락만 받고, 기본 일지는 바꾸지 않습니다. 허락은 일지마다 따로 남고, 그 일지에는 `--kb`를 붙일 때만 적습니다. 기본 일지를 바꾸려면 `--as-default`를 붙입니다. 그러면 모든 프로젝트의 줄이 새 기본 일지로 갑니다. 이미 있는 일지 폴더를 `--kb`로 주면 `init`은 KB 설정만 다시 씁니다. `add`와 `learn`은 새 줄에 번호(`^k3f9`)를 붙이고, 다른 도구가 쓴 기존 줄 중 번호가 없는 줄은 그대로 둡니다. 그 줄까지 검색하려면 `gye log index --write-ids`로 번호를 붙이세요. 이 명령은 기존 Markdown 파일을 바꿉니다. 질문에 답하는 기본 KB는 바뀌지 않습니다.
 
-한 줄 설치나 플러그인을 쓰면 어느 폴더에서나 `anc log ...`로 실행합니다. 저장소를 직접 clone 한 폴더에서는 `anc log` 대신 `uv run scripts/log.py`(`build`·`review`는 `uv run scripts/build.py`·`review.py`)로 바꿔 쓰면 같습니다.
+한 줄 설치나 플러그인을 쓰면 어느 폴더에서나 `gye log ...`로 실행합니다. 저장소를 직접 clone 한 폴더에서는 `gye log` 대신 `uv run scripts/log.py`(`build`·`review`는 `uv run scripts/build.py`·`review.py`)로 바꿔 쓰면 같습니다.
 
 한 줄을 적으면 KB에도 바로 들어가서, 다음 질문에서 찾을 수 있습니다.
 
 ```bash
-anc log add done "[shop] 환불 기한 계산을 고침 (result: 시험 12개 통과)"
+gye log add done "[shop] 환불 기한 계산을 고침 (result: 시험 12개 통과)"
 ```
 
 - `add` 뒤에는 `done`(한 일), `decision`(결정), `todo`(미룬 일), `waiting`(답 대기), `lesson`(교훈) 가운데 하나를 씁니다. 한국어 제목을 그대로 써도 됩니다.
 - 오늘이 아닌 날에 적으려면 `--day 2026-12-14`를 붙입니다.
 - 여러 줄을 한 번에 적을 수 있습니다. 한 줄이라도 틀리면 아무것도 적지 않습니다. 이메일 주소, 휴대전화 번호, 주민등록번호가 들어 있어도 적지 않습니다.
-- `log` 폴더의 `2026-12-14.md` 같은 파일을 편집기로 직접 고쳐도 됩니다. 고친 뒤에는 `anc log index`를 실행합니다.
+- `log` 폴더의 `2026-12-14.md` 같은 파일을 편집기로 직접 고쳐도 됩니다. 고친 뒤에는 `gye log index`를 실행합니다.
 
 ### git 저장소 안에 둘 때
 
-일지 폴더가 원격 저장소가 있는 git 저장소 안에 있으면 모든 명령이 멈춥니다. push하면 그 저장소를 읽는 사람이 일지도 읽기 때문입니다. 그래도 두려면 터미널에서 `init --kb <폴더>`를 다시 실행해 한 번 더 `y`로 답합니다. 원격 저장소가 늘거나 주소가 바뀌면 다시 묻습니다. 아직 이 컴퓨터에 기본 일지가 없을 때 `anc log init --kb <폴더>`를 실행하면 그 위키가 모든 폴더의 기본 일지로 지정됩니다. 특정 프로젝트 폴더에서만 따로 쓰려면 `anc log apart add '<폴더>' --name <이름> --kb <위키 폴더>`로 분리해 등록하세요.
+일지 폴더가 원격 저장소가 있는 git 저장소 안에 있으면 모든 명령이 멈춥니다. push하면 그 저장소를 읽는 사람이 일지도 읽기 때문입니다. 그래도 두려면 터미널에서 `init --kb <폴더>`를 다시 실행해 한 번 더 `y`로 답합니다. 원격 저장소가 늘거나 주소가 바뀌면 다시 묻습니다. 아직 이 컴퓨터에 기본 일지가 없을 때 `gye log init --kb <폴더>`를 실행하면 그 위키가 모든 폴더의 기본 일지로 지정됩니다. 특정 프로젝트 폴더에서만 따로 쓰려면 `gye log apart add '<폴더>' --name <이름> --kb <위키 폴더>`로 분리해 등록하세요.
 
 일지가 git 저장소 안에 있으면, 일지에 적거나 `index`를 실행할 때 푸시 검사가 없으면 넣습니다. 이 검사는 일지를 공개 저장소로 push하려고 하면 멈춥니다. `git init`을 한 뒤 일지 명령을 한 번도 실행하지 않고 push하면 막지 못합니다.
 
@@ -88,7 +88,7 @@ anc log add done "[shop] 환불 기한 계산을 고침 (result: 시험 12개 �
 AI가 적은 줄이 맞으면 터미널에서 확정합니다. 줄을 보여 주고, 번호를 그대로 입력하면 `confirmed`가 됩니다. 나중에 그 줄을 고치면 다시 `미확인`이 됩니다. 다른 줄이 그 일을 끝내거나 교훈을 바로잡은 것만으로는 `미확인`이 되지 않고 `tool-checked`로 나옵니다.
 
 ```bash
-anc log confirm k3f9
+gye log confirm k3f9
 ```
 
 `tool-checked`는 행이 그 줄에 적힌 대로라는 뜻이지, 적힌 내용이 사실이라는 뜻이 아닙니다. AI가 끝냈다고 적은 일은, 사람이 적은 일이었더라도 `미확인`이 됩니다.
@@ -100,7 +100,7 @@ AI가 `replaces`로 사람의 결정을 바꾼다고 적어도 사람의 결정�
 AI가 적은 줄은 그 줄을 적지 않은 다른 AI 세션이 확인할 수 있습니다. 위키의 행을 검토할 때와 같은 명령을 씁니다.
 
 ```bash
-anc review next --row-key "node:log.2026-12-14.k3f9" --kb @work
+gye review next --row-key "node:log.2026-12-14.k3f9" --kb @work
 ```
 
 - 줄이 가리키는 커밋, 파일, 티켓을 열어 보고 맞으면 확정합니다. 열어 볼 것이 없으면 `미확인`으로 둡니다.
@@ -120,8 +120,8 @@ anc review next --row-key "node:log.2026-12-14.k3f9" --kb @work
 등록한 저장소에서 내가 만든 커밋을 「한 일」 줄로 바꿉니다. 서버에는 묻지 않습니다. 저장소를 등록하는 법은 「아직 맞는지 확인하기」에 있습니다.
 
 ```bash
-anc log collect
-anc log collect --since 2026-12-14 --write
+gye log collect
+gye log collect --since 2026-12-14 --write
 ```
 
 `--write`가 없으면 보여 주기만 하고, 붙이면 일지에 적고 `index`까지 합니다. 같은 명령을 다시 실행해도 줄이 늘지 않습니다. 커밋을 고치거나(amend) 옮겨도(rebase, cherry-pick) 두 번 적지 않습니다.
@@ -138,10 +138,10 @@ anc log collect --since 2026-12-14 --write
 매일 자동으로 모으려면 cron에 한 줄을 넣습니다.
 
 ```text
-50 23 * * * $HOME/.local/bin/anc log collect --write
+50 23 * * * $HOME/.local/bin/gye log collect --write
 ```
 
-저장소를 직접 clone 해서 쓴다면 `50 23 * * * cd <AnchorWiki 폴더> && uv run scripts/log.py collect --write`로 넣습니다.
+저장소를 직접 clone 해서 쓴다면 `50 23 * * * cd <궁예위키 폴더> && uv run scripts/log.py collect --write`로 넣습니다.
 
 ## 묻기
 
@@ -155,11 +155,11 @@ anc log collect --since 2026-12-14 --write
 
 | 알고 싶은 것 | 명령 |
 |---|---|
-| 지난주에 shop에서 한 일 | `anc log ask --type done --project shop --when last-week` |
-| 답을 기다리는 일 | `anc log ask --type waiting --open` |
-| 사흘 안에 마감인 일과 마감이 지난 일 | `anc log ask --due-within 3` |
-| 왜 7일로 했는지 | `anc log ask "7일" --type decision` |
-| shop에서 얻은 교훈 | `anc log ask --type lesson --project shop` |
+| 지난주에 shop에서 한 일 | `gye log ask --type done --project shop --when last-week` |
+| 답을 기다리는 일 | `gye log ask --type waiting --open` |
+| 사흘 안에 마감인 일과 마감이 지난 일 | `gye log ask --due-within 3` |
+| 왜 7일로 했는지 | `gye log ask "7일" --type decision` |
+| shop에서 얻은 교훈 | `gye log ask --type lesson --project shop` |
 
 `--when`에는 `2026-12-14`, `2026-12`, `yesterday`, `this-week`, `last-month` 같은 말을 씁니다. `--since 7d`는 이레 전부터라는 뜻입니다.
 
@@ -168,25 +168,25 @@ anc log collect --since 2026-12-14 --write
 일을 시작하기 전에 고칠 파일이나 낱말을 주면, 거기에 맞는 교훈을 원본에 적힌 그대로 끝까지 보여 줍니다. 첫 줄은 전체 몇 개 가운데 몇 개가 맞았고 몇 개를 보여 주는지입니다. 일지와 행은 바꾸지 않습니다.
 
 ```bash
-anc log lessons --files src/refund.py
-anc log lessons "날짜 계산" --project shop
+gye log lessons --files src/refund.py
+gye log lessons "날짜 계산" --project shop
 ```
 
 ```text
 1 of 5 lessons in 2 files fits this work, shown whole; 1 more was overruled. Notes, not orders; those without a mark are 미확인: nobody checked them.
 - [shop] 공휴일을 빼지 않아 하루 짧았다 -> 공휴일이 든 주로 먼저 시험한다 (when: 날짜 계산을 고칠 때, files: refund.py, by: person) ^l2x6
-  original: ~/anchorwiki/work/log/2026-12-14.md:17 (l2x6) `[tool-checked]`
+  original: ~/gungye-wiki/work/log/2026-12-14.md:17 (l2x6) `[tool-checked]`
   파일: 적은 뒤 바뀜 (refund.py). 아직 맞는지 확인하세요
 ```
 
 - 파일은 경로의 뒷부분이 같으면 맞는 것으로 봅니다. 교훈에 `refund.py`라고만 적었으면 어느 폴더의 `refund.py`에도 나옵니다.
 - `add`로 `files`가 있는 줄을 적으면 같은 파일의 교훈도 함께 나옵니다.
 - 한 번에 50개, 24,000자까지 보여 줍니다. 넘으면 교훈을 자르지 않고, 보여 주지 않은 개수와 `--limit`에 줄 숫자를 첫 줄에 적습니다.
-- 다른 교훈이 대신한 교훈은 개수만 나옵니다. `anc log lessons --id l2x6`은 그것까지 포함해 하나를 다 보여 주고, 무엇이 대신했는지 적습니다.
+- 다른 교훈이 대신한 교훈은 개수만 나옵니다. `gye log lessons --id l2x6`은 그것까지 포함해 하나를 다 보여 주고, 무엇이 대신했는지 적습니다.
 - 맞는 것이 없으면 `0 of 5 lessons`처럼 나옵니다. 낱말과 파일 이름으로 찾은 결과일 뿐 교훈이 없다는 증거는 아닙니다. 「책 반납」처럼 한 글자 낱말이 섞여 있으면 나머지 낱말로 찾습니다. 물은 낱말 가운데 하나만으로는 몇 개가 나오는지도 함께 보여 줍니다.
 - `NOT read`로 시작하는 줄은 읽지 못한 교훈 파일이나 그 안의 줄입니다. 그 교훈은 답에 없습니다.
-- `anc log lessons --all`은 모두, `anc log lessons --never-shown`은 이 컴퓨터에서 한 번도 보여 준 적이 없는 교훈을 보여 줍니다. 보여 준 교훈은 날짜와 id만 `~/.cache/kag-harness/lessons/shown.tsv`에 90일 동안 적어 둡니다. 교훈의 글은 적지 않습니다.
-- 파일이나 프로젝트별로 교훈이 3개 이상 쌓인 졸업(규칙·스킬 승격) 후보는 `anc log lessons --clusters`로 확인합니다.
+- `gye log lessons --all`은 모두, `gye log lessons --never-shown`은 이 컴퓨터에서 한 번도 보여 준 적이 없는 교훈을 보여 줍니다. 보여 준 교훈은 날짜와 id만 `~/.cache/gungye-wiki/lessons/shown.tsv`에 90일 동안 적어 둡니다. 교훈의 글은 적지 않습니다.
+- 파일이나 프로젝트별로 교훈이 3개 이상 쌓인 졸업(규칙·스킬 승격) 후보는 `gye log lessons --clusters`로 확인합니다.
 
 ### 훅이 교훈을 다시 읽는 때
 
@@ -201,7 +201,7 @@ Claude Code, Codex CLI, Antigravity, Gemini CLI에서 훅이 교훈을 불러옵
 일지를 만들어 두었으면 「적어 둬」라고 하지 않아도 AI가 교훈을 적습니다. AI의 잘못을 바로잡았을 때, 같은 실패가 두 번 나서 원인을 찾았을 때, 방법을 바꾸자 풀렸을 때입니다. 적은 뒤에는 무엇을 적었는지 한 문장으로 알려 줍니다.
 
 ```bash
-anc log learn "환불 기한이 하루 짧았다" "공휴일이 든 주로 먼저 시험한다" --project shop --when "날짜 계산을 고칠 때" --files src/refund.py
+gye log learn "환불 기한이 하루 짧았다" "공휴일이 든 주로 먼저 시험한다" --project shop --when "날짜 계산을 고칠 때" --files src/refund.py
 ```
 
 - 이 명령 하나로 `index`까지 끝나서, 바로 다음 `lessons`에 나옵니다. 다른 AI 세션이 확인하거나 사람이 `confirm`으로 확정하기 전까지 `미확인`입니다.
@@ -220,9 +220,9 @@ anc log learn "환불 기한이 하루 짧았다" "공휴일이 든 주로 먼�
 이 컴퓨터에 있는 저장소를 알려 주면, 교훈을 적은 뒤에 그 파일을 고친 커밋이 있는지 `lessons`가 확인합니다. 서버에는 묻지 않습니다.
 
 ```bash
-anc log repos add ~/code/shop --name shop
-anc log repos list
-anc log repos remove shop
+gye log repos add ~/code/shop --name shop
+gye log repos list
+gye log repos remove shop
 ```
 
 내 목록(`peers.py list`)에 있는 위키가 이미 소스로 읽는 저장소는 묻지 않고 등록합니다. 처음 보는 저장소이거나 `--email`로 다른 주소를 더하면 터미널에서 `y`라고 답해야 합니다. 교훈의 `repo`와 이름이 같은 저장소를 보고, `repo`가 없으면 프로젝트 이름으로 찾습니다. 교훈에 `commit`이 있으면 그 커밋부터, 없으면 적은 날 다음부터 봅니다. 교훈마다 「파일」 줄에 결과가 나옵니다. 등록하지 않았거나 읽을 수 없는 저장소의 교훈은 「비교 안 함」이나 「비교 못 함」이라고 나옵니다. `--files`로 물었는데 맞는 교훈이 없을 때도, 그 파일의 저장소가 등록되지 않았거나 등록한 폴더가 없어졌으면 `NOT compared` 줄이 알려 주고 등록하는 명령을 보여 줍니다. 파일 이름과 낱말은 등록하지 않아도 비교합니다. 아직 커밋하지 않은 변경은 보지 않습니다. `check_on`에 적은 날이 되어도 다시 보라고 알려 줍니다.
@@ -232,9 +232,9 @@ anc log repos remove shop
 교훈을 `lessons.md`나 `2026-12.md` 같은 파일에 적어 두었다면, 옮겨 적지 않고 그 파일을 등록합니다. 원본은 그 파일 하나입니다. 일지에는 교훈의 위치와 상태만 들어가고 문장은 들어가지 않습니다.
 
 ```bash
-anc log files add ~/code/shop/.agents/lessons.md --project shop
-anc log files list
-anc log files remove shop-lessons
+gye log files add ~/code/shop/.agents/lessons.md --project shop
+gye log files list
+gye log files remove shop-lessons
 ```
 
 - 터미널에서 사람이 `y`라고 답해야 등록됩니다. 그 파일을 고칠 수 있는 사람은 AI가 일하는 방법도 바꿀 수 있기 때문입니다. 저장소를 이미 소스로 읽고 있어도 묻습니다.
@@ -246,9 +246,9 @@ anc log files remove shop-lessons
   - `ticket`처럼 파일에 적을 자리가 없는 항목이 있거나, 검토나 다른 줄이 이어진 교훈은 일지에 남기고 까닭을 알려 줍니다.
   - 빠지기 전의 일지는 위키 폴더의 `.state/log-before-1`에 그대로 남습니다. 되돌리려면 거기 있는 줄을 일지에 다시 넣고 `restore.py 'node:log.<날짜>.<번호>' --apply --kb @work`를 실행합니다. `files remove`가 어느 줄인지와 실행할 명령을 알려 줍니다.
 - 까닭이나 `files`처럼 일지 줄에만 있는 것이 있거나 낱말이 조금 다르면 아무것도 지우지 않습니다. `index`가 둘을 나란히 보여 주고 하나로 합치는 명령을 알려 줍니다. 합칠 때까지 둘 다 보이고, `lessons`와 `check`가 몇 개 남았는지(`open doubles`) 알려 줍니다.
-- 스킬이나 규칙에 같은 내용이 있으면 교훈에 `반영: <스킬 이름>`을 적을 수 있습니다. AI 도구가 그 스킬을 불러오는 자리를 찾지 못하면 `anc check`가 그 표시를 알려 줍니다. 홈 폴더, 그 파일이 있는 프로젝트, `anc log repos add`로 등록한 프로젝트를 봅니다. 스킬을 설치하거나 표시를 고칩니다.
+- 스킬이나 규칙에 같은 내용이 있으면 교훈에 `반영: <스킬 이름>`을 적을 수 있습니다. AI 도구가 그 스킬을 불러오는 자리를 찾지 못하면 `gye check`가 그 표시를 알려 줍니다. 홈 폴더, 그 파일이 있는 프로젝트, `gye log repos add`로 등록한 프로젝트를 봅니다. 스킬을 설치하거나 표시를 고칩니다.
 - 이미 등록한 파일의 사본이 일지에 다시 생기면 같은 `files add`를 한 번 더 실행합니다. 이번에는 빠질 줄만 묻습니다.
-- 파일은 언제든 직접 고쳐도 됩니다. `anc check`와 `files list`가 그 파일이 바뀌었다고 알려 주고, `anc log index`가 다시 읽습니다. 교훈을 지웠거나 문장을 바꿨으면 옛 교훈의 행이 남습니다. `index`가 그 행을 지우는 명령을 알려 주고, 지울 때까지 `check`는 1로 끝납니다.
+- 파일은 언제든 직접 고쳐도 됩니다. `gye check`와 `files list`가 그 파일이 바뀌었다고 알려 주고, `gye log index`가 다시 읽습니다. 교훈을 지웠거나 문장을 바꿨으면 옛 교훈의 행이 남습니다. `index`가 그 행을 지우는 명령을 알려 주고, 지울 때까지 `check`는 1로 끝납니다.
 - 파일이 이 컴퓨터에 없으면 「NOT read」라고 알리고, 알고 있던 교훈의 행은 그대로 둡니다.
 - worktree 안의 파일은 등록하지 않습니다. 원래 clone에 있는 파일을 알려 주니 그것을 등록하세요. 그러면 모든 worktree에 함께 적용됩니다.
 - 등록한 뒤에는 `learn`과 `add lesson`이 그 프로젝트의 교훈을 이 파일에 쓰고, 일지에는 쓰지 않습니다. 폴더를 등록했으면 이번 달 파일에 쓰고, 폴더에 `lessons.md`만 있으면 거기에 씁니다. 파일이 git 저장소 안에 있으면 push할 때 함께 올라갑니다.
@@ -265,12 +265,12 @@ anc log files remove shop-lessons
 한 폴더 아래에서 한 일을 다른 일지와 섞고 싶지 않으면 그 폴더에 일지를 따로 둡니다. 회사 일을 개인 일지와 나눌 때 씁니다.
 
 ```bash
-anc log apart add ~/office --kb ~/office/log --name office
-anc log apart list
-anc log apart remove ~/office
+gye log apart add ~/office --kb ~/office/log --name office
+gye log apart list
+gye log apart remove ~/office
 ```
 
-- `~/office` 아래에서 실행한 `anc log` 명령은 모두 `office` 일지를 씁니다. `~/office`에 있는 clone의 worktree에서 실행해도 같습니다.
+- `~/office` 아래에서 실행한 `gye log` 명령은 모두 `office` 일지를 씁니다. `~/office`에 있는 clone의 worktree에서 실행해도 같습니다.
 - 다른 일지는 그 폴더의 것을 받지 않습니다. 거기서 `--kb`로 다른 일지에 적으려 하거나, 다른 곳에서 그 폴더의 파일이나 경로를 적으려 하면 종료 코드 4로 멈춥니다. 경로 없이 말로만 적은 내용은 알아채지 못합니다. 회사 이름처럼 적으면 안 되는 말은 내 일지의 `kb.toml`에 `[personal_data]`의 `patterns`로 넣어 두세요.
 - 다른 폴더에서는 `office` 일지의 교훈도, 개수도 보이지 않습니다. 이 일지는 내 목록(`peers.py list`)에 넣지 않으므로 `--every-kb`로 물어도 나오지 않습니다.
 - 모든 프로젝트에 쓰는 내 교훈은 `~/office`에서도 볼 수 있습니다. `lessons`가 그 명령을 알려 줍니다. `office` 일지에는 그 폴더 아래의 교훈 파일만 등록할 수 있습니다.
@@ -282,7 +282,7 @@ anc log apart remove ~/office
 교훈 하나를 다른 KB에 넣을 수 있습니다. 넣을 줄을 그대로 보여 주고, 터미널에서 `y`라고 답해야 넣습니다. 다음이 모두 맞으면 묻지 않습니다.
 
 ```bash
-anc log share l2x6 --to @team-lessons
+gye log share l2x6 --to @team-lessons
 ```
 
 묻지 않는 조건:
@@ -303,14 +303,14 @@ anc log share l2x6 --to @team-lessons
 `report`는 하루나 한 주의 줄을 프로젝트별 표로 보여 줍니다. 문장을 지어내지 않고, 기록이 없는 날은 「기록 없음」이라고 적습니다.
 
 ```bash
-anc log report --day 2026-12-14
-anc log report --week last
+gye log report --day 2026-12-14
+gye log report --week last
 ```
 
 AI가 이 표를 줄여 글로 썼다면 같은 기간을 주고 검사합니다. 글의 줄마다 `log.2026-12-14.k3f9` 같은 번호가 있어야 하고, `미확인`인 줄을 인용했으면 그 말도 있어야 합니다. 하나라도 빠지면 종료코드 1로 끝나고 몇 번째 줄인지 알려 줍니다. 문장이 인용한 줄과 같은 뜻인지는 검사하지 못합니다.
 
 ```bash
-anc log report --week last --check 보고.md
+gye log report --week last --check 보고.md
 ```
 
 ## 읽지 못한 줄

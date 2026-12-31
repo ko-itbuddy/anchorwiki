@@ -23,73 +23,73 @@ for _stream in (sys.stdout, sys.stderr):
     if hasattr(_stream, "reconfigure"):
         _stream.reconfigure(encoding="utf-8", errors="replace")
 
-from kagkit.adapters.activity_log import track_command
-from kagkit.adapters.ai_session import session_here
-from kagkit.adapters.cache._paths import default_cache_dir
-from kagkit.adapters.cache.kept_facts import KeptFacts
-from kagkit.adapters.cache.view_cache import FolderViewCache, program_id
-from kagkit.adapters.clock import SystemClock
-from kagkit.adapters.codec.sqldump import SqlDumpCodec
-from kagkit.adapters.fs import LocalFS, is_closed, is_empty, is_here
-from kagkit.adapters.kept_store import KeptStore
-from kagkit.adapters.lesson_folder import LessonFolder
-from kagkit.adapters.pack_toml import TomlPackLoader
-from kagkit.adapters.peer_folder import PeerFolders, place_of
-from kagkit.adapters.peers import PeersOfThisMachine, read_list
-from kagkit.adapters.program import as_commands_for, kind_of, starter
-from kagkit.adapters.store.findings_store import FindingsStore
-from kagkit.adapters.store.first import RowsFirst
-from kagkit.adapters.store.following import seeded_view
-from kagkit.adapters.store.living import NAME as LIVING_DB_NAME, NotLiving
-from kagkit.adapters.store.living_codec import LivingCodec, LocalDocumentCodec
-from kagkit.adapters.store.one_opening import let_go, one_opening
-from kagkit.adapters.store.sqlite_store import SqliteStore, faults_of
-from kagkit.adapters.system.names_here import one_name
-from kagkit.adapters.vcs.cited_git import CitedGit
-from kagkit.adapters.vcs.git_facts import command_scope, forget
-from kagkit.adapters.vcs.git_vcs import GitVersionControl
-from kagkit.adapters.vcs.last_fetched import last_fetched
-from kagkit.adapters.vcs.none_vcs import NoneVersionControl
-from kagkit.adapters.vcs.questions import linked_folders, open_questions, refusal
-from kagkit.adapters.vcs.state_folder import open_journal_question, refuse_foreign_state, waits
-from kagkit.adapters.vcs.trust import Question, may_read, shown, spelled
-from kagkit.adapters.vcs.waiting import note_refusal
-from kagkit.adapters.vcs.worktree_snapshot import GitWorktreeSnapshotter
-from kagkit.adapters.seen_kbs import note, places_of  # noqa: E402
-from kagkit.adapters.moved_mark import MovedAway, moved_to
-from kagkit.adapters.which_kb import ChosenKB, WhichKBError, choose
-from kagkit.application.cut_files import files_not_taken, names_read  # noqa: E402
-from kagkit.application.fetch_uc import load_fetch_stamp  # noqa: E402
-from kagkit.application.once_uc import reading  # noqa: E402
-from kagkit.application.snapshot_uc import SnapshotPlan, age_of_read, age_of_unread, folders_away, snapshot_sources
-from kagkit.domain.left_out import NOT_TRACKED, NOT_TRACKED_WHY, LeftOut, by_reason, in_short, only_read
-from kagkit.application.sources import own_sources, resolve_source, source_place
-from kagkit.ports.rows import Row  # noqa: E402
-from kagkit.domain import former_names
-from kagkit.domain.disclosure import Guard, RESERVED
-from kagkit.domain.freshness import RUN_FETCH
-from kagkit.domain.lesson_files import LESSONS
-from kagkit.domain.model import DUMP_FORMATS, OLD_FORMATS, DumpFormatError, KBConfig, DumpState, Source, SourceUnreachableError, UntrustedRepositoryError, Rows, older_format
-from kagkit.domain.read_once import Places, Reading  # noqa: E402
-from kagkit.domain.not_seen import FOLDER_AWAY, FOLDER_CLOSED, FOLDER_EMPTY, NOT_REACHED
-from kagkit.domain.pack_merge import merge_packs
-from kagkit.domain.pack_schema import NO_PACK, Pack
-from kagkit.domain.personal_data import looks_like
-from kagkit.domain.redaction import mask_values
-from kagkit.domain.repository import repository_in
-from kagkit.domain.source_state import ended_mark, is_read, said_of_source
-from kagkit.domain.shell_words import in_powershell, quoted
-from kagkit.domain.steps import count, in_step, listening, step, works_on
-from kagkit.domain.table_files import path_of
-from kagkit.domain.told import one_line
-from kagkit.domain.who_wrote import sealed
+from gungye_wiki.adapters.activity_log import track_command
+from gungye_wiki.adapters.ai_session import session_here
+from gungye_wiki.adapters.cache._paths import default_cache_dir
+from gungye_wiki.adapters.cache.kept_facts import KeptFacts
+from gungye_wiki.adapters.cache.view_cache import FolderViewCache, program_id
+from gungye_wiki.adapters.clock import SystemClock
+from gungye_wiki.adapters.codec.sqldump import SqlDumpCodec
+from gungye_wiki.adapters.fs import LocalFS, is_closed, is_empty, is_here
+from gungye_wiki.adapters.kept_store import KeptStore
+from gungye_wiki.adapters.lesson_folder import LessonFolder
+from gungye_wiki.adapters.pack_toml import TomlPackLoader
+from gungye_wiki.adapters.peer_folder import PeerFolders, place_of
+from gungye_wiki.adapters.peers import PeersOfThisMachine, read_list
+from gungye_wiki.adapters.program import as_commands_for, kind_of, starter
+from gungye_wiki.adapters.store.findings_store import FindingsStore
+from gungye_wiki.adapters.store.first import RowsFirst
+from gungye_wiki.adapters.store.following import seeded_view
+from gungye_wiki.adapters.store.living import NAME as LIVING_DB_NAME, NotLiving
+from gungye_wiki.adapters.store.living_codec import LivingCodec, LocalDocumentCodec
+from gungye_wiki.adapters.store.one_opening import let_go, one_opening
+from gungye_wiki.adapters.store.sqlite_store import SqliteStore, faults_of
+from gungye_wiki.adapters.system.names_here import one_name
+from gungye_wiki.adapters.vcs.cited_git import CitedGit
+from gungye_wiki.adapters.vcs.git_facts import command_scope, forget
+from gungye_wiki.adapters.vcs.git_vcs import GitVersionControl
+from gungye_wiki.adapters.vcs.last_fetched import last_fetched
+from gungye_wiki.adapters.vcs.none_vcs import NoneVersionControl
+from gungye_wiki.adapters.vcs.questions import linked_folders, open_questions, refusal
+from gungye_wiki.adapters.vcs.state_folder import open_journal_question, refuse_foreign_state, waits
+from gungye_wiki.adapters.vcs.trust import Question, may_read, shown, spelled
+from gungye_wiki.adapters.vcs.waiting import note_refusal
+from gungye_wiki.adapters.vcs.worktree_snapshot import GitWorktreeSnapshotter
+from gungye_wiki.adapters.seen_kbs import note, places_of  # noqa: E402
+from gungye_wiki.adapters.moved_mark import MovedAway, moved_to
+from gungye_wiki.adapters.which_kb import ChosenKB, WhichKBError, choose
+from gungye_wiki.application.cut_files import files_not_taken, names_read  # noqa: E402
+from gungye_wiki.application.fetch_uc import load_fetch_stamp  # noqa: E402
+from gungye_wiki.application.once_uc import reading  # noqa: E402
+from gungye_wiki.application.snapshot_uc import SnapshotPlan, age_of_read, age_of_unread, folders_away, snapshot_sources
+from gungye_wiki.domain.left_out import NOT_TRACKED, NOT_TRACKED_WHY, LeftOut, by_reason, in_short, only_read
+from gungye_wiki.application.sources import own_sources, resolve_source, source_place
+from gungye_wiki.ports.rows import Row  # noqa: E402
+from gungye_wiki.domain import former_names
+from gungye_wiki.domain.disclosure import Guard, RESERVED
+from gungye_wiki.domain.freshness import RUN_FETCH
+from gungye_wiki.domain.lesson_files import LESSONS
+from gungye_wiki.domain.model import DUMP_FORMATS, OLD_FORMATS, DumpFormatError, KBConfig, DumpState, Source, SourceUnreachableError, UntrustedRepositoryError, Rows, older_format
+from gungye_wiki.domain.read_once import Places, Reading  # noqa: E402
+from gungye_wiki.domain.not_seen import FOLDER_AWAY, FOLDER_CLOSED, FOLDER_EMPTY, NOT_REACHED
+from gungye_wiki.domain.pack_merge import merge_packs
+from gungye_wiki.domain.pack_schema import NO_PACK, Pack
+from gungye_wiki.domain.personal_data import looks_like
+from gungye_wiki.domain.redaction import mask_values
+from gungye_wiki.domain.repository import repository_in
+from gungye_wiki.domain.source_state import ended_mark, is_read, said_of_source
+from gungye_wiki.domain.shell_words import in_powershell, quoted
+from gungye_wiki.domain.steps import count, in_step, listening, step, works_on
+from gungye_wiki.domain.table_files import path_of
+from gungye_wiki.domain.told import one_line
+from gungye_wiki.domain.who_wrote import sealed
 from scripts._output import plain_output
-from kagkit.ports.protocols import Clock, RowChecker
+from gungye_wiki.ports.protocols import Clock, RowChecker
 
 if TYPE_CHECKING:  # a command loads the readers only when it builds them: most commands read no source
-    from kagkit.adapters.cache.reading_cache import FolderReadings
-    from kagkit.adapters.vcs.dump_history import GitDumpHistory
-    from kagkit.application.links_uc import Originals
+    from gungye_wiki.adapters.cache.reading_cache import FolderReadings
+    from gungye_wiki.adapters.vcs.dump_history import GitDumpHistory
+    from gungye_wiki.application.links_uc import Originals
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
@@ -257,7 +257,7 @@ def make_history() -> GitVersionControl:
 
 def make_records(dump_dir: Path) -> GitDumpHistory:
     """The git history of the KB itself."""
-    from kagkit.adapters.vcs.dump_history import GitDumpHistory
+    from gungye_wiki.adapters.vcs.dump_history import GitDumpHistory
 
     return GitDumpHistory(dump_dir)
 
@@ -315,7 +315,7 @@ def tell_personal(found: list[tuple[str, str, int, str]]) -> None:
 
 def _is_recorded(argv: Any) -> bool:
     given = argv if isinstance(argv, list) else sys.argv[1:]
-    return (os.environ.get("ANCHORWIKI_DEBUG", "") not in ("", "0") or "--debug" in given) and not listening()
+    return (os.environ.get("GUNGYE_WIKI_DEBUG", "") not in ("", "0") or "--debug" in given) and not listening()
 
 
 NOT_TRUSTED, SOURCE_NOT_READ = "not_trusted", "source_not_read"
@@ -404,7 +404,7 @@ def closes_snapshots(command: str) -> Callable[[Callable[..., int]], Callable[..
         def start(*args: Any, **kwargs: Any) -> int:
             if not _is_recorded(args[0] if args else kwargs.get("argv")):
                 return run(*args, **kwargs)
-            from kagkit.adapters.debug_log import recording  # no command pays for it when nothing is recorded
+            from gungye_wiki.adapters.debug_log import recording  # no command pays for it when nothing is recorded
 
             with recording(command) as kept:
                 kept.code = code = run(*args, **kwargs)
@@ -549,9 +549,9 @@ def make_first(cfg: KBConfig, kb_dir: Path, pack: Pack, *, offline: bool = False
     folder = (lambda: None) if cfg.cache == "null" else FolderViewCache(default_cache_dir() / "views", kb_dir, kb_dir).rows_folder
     if cfg.store_doc_passages:
         return RowsFirst(folder, pack)
-    from kagkit.adapters.codec.document_cache import DocumentCache
-    from kagkit.adapters.program import version_in
-    from kagkit.application.restore_docs_uc import restore_local_documents
+    from gungye_wiki.adapters.codec.document_cache import DocumentCache
+    from gungye_wiki.adapters.program import version_in
+    from gungye_wiki.application.restore_docs_uc import restore_local_documents
 
     def refused(choices: list[Row]) -> None:
         if questions := open_questions(kb_dir, _local_sources(kb_dir, choices)):
@@ -585,7 +585,7 @@ def make_kept_store(cfg: KBConfig, kb_dir: Path, codec: Any) -> Any:
 
 def drawn_again_now(ctx: KBContext) -> list[str]:
     """Drawn rows that look like deleted ones whose file is gone (`drawn_again_uc`)."""
-    from kagkit.application.drawn_again_uc import drawn_again, files_now
+    from gungye_wiki.application.drawn_again_uc import drawn_again, files_now
 
     with ctx.codec.look(str(ctx.dump_dir)) as unit:
         state = DumpState(unit.everything(), unit.mark(), [], deletions=unit.deletions())
@@ -612,7 +612,7 @@ def make_view(cfg: KBConfig, kb_dir: Path, work: Path) -> tuple[Callable[[str], 
 
 def make_readings(cfg: KBConfig, kb_dir: Path) -> FolderReadings | None:
     """What the readers of the map found last time; a KB with `cache = "null"` keeps nothing."""
-    from kagkit.adapters.cache.reading_cache import FolderReadings
+    from gungye_wiki.adapters.cache.reading_cache import FolderReadings
 
     return None if cfg.cache == "null" else FolderReadings(default_cache_dir() / "readings", Path(kb_dir))
 
@@ -626,13 +626,13 @@ def cache_or_none(name: str) -> Any:
     """The cache of excerpts; a question is answered without one too."""
     try:
         if name == "sqlite-cache":
-            from kagkit.adapters.cache.lazy_cache import LazySourceCache
+            from gungye_wiki.adapters.cache.lazy_cache import LazySourceCache
 
             def open_or_null() -> Any:
                 try:
                     return make_cache(name)
                 except Exception:  # noqa: BLE001
-                    from kagkit.adapters.cache.null_cache import NullCache
+                    from gungye_wiki.adapters.cache.null_cache import NullCache
 
                     return NullCache()
 
@@ -644,12 +644,12 @@ def cache_or_none(name: str) -> Any:
 
 def make_cache(name: str, cap_bytes: int | None = None) -> Any:
     if name == "null":
-        from kagkit.adapters.cache.null_cache import NullCache
+        from gungye_wiki.adapters.cache.null_cache import NullCache
 
         return NullCache()
     if name == "sqlite-cache":
-        from kagkit.adapters.cache.sqlite_cache import SqliteSourceCache
-        from kagkit.domain.cache_policy import DEFAULT_CACHE_CAP_BYTES
+        from gungye_wiki.adapters.cache.sqlite_cache import SqliteSourceCache
+        from gungye_wiki.domain.cache_policy import DEFAULT_CACHE_CAP_BYTES
 
         return SqliteSourceCache(
             cap_bytes=cap_bytes if cap_bytes is not None else DEFAULT_CACHE_CAP_BYTES
@@ -659,15 +659,15 @@ def make_cache(name: str, cap_bytes: int | None = None) -> Any:
 
 def make_grouper(name: str) -> Any:
     if name == "none":
-        from kagkit.adapters.grouper.none import NoGrouper
+        from gungye_wiki.adapters.grouper.none import NoGrouper
 
         return NoGrouper()
     if name == "by-table":
-        from kagkit.adapters.grouper.by_table import ByTable
+        from gungye_wiki.adapters.grouper.by_table import ByTable
 
         return ByTable()
     if name == "by-calls":
-        from kagkit.adapters.grouper.by_calls import ByCalls
+        from gungye_wiki.adapters.grouper.by_calls import ByCalls
 
         return ByCalls()
     raise ValueError(f"unknown grouper adapter: {name!r} (supported: 'none', 'by-table', 'by-calls'; see docs/grouper.md)")
@@ -738,7 +738,7 @@ def make_vcs_by_kind(kb_dir: Path | None = None, *, offline: bool = False) -> di
 
 def originals_of(folders: PeerFolders, *, offline: bool = False) -> Callable[[str], Originals | str]:
     """Opens the sources of another KB as they lie here. Only of one the user trusts, and nothing is fetched for it."""
-    from kagkit.application.links_uc import Originals
+    from gungye_wiki.application.links_uc import Originals
 
     def opened(kb_id: str) -> Originals | str:
         entry = place_of(kb_id)
@@ -771,12 +771,12 @@ def make_evidence_adapters(
     kb_dir: Path | None = None, vcs: GitVersionControl | None = None, servers: Any = None, *, offline: bool = False,
 ) -> dict[str, Any]:
     """`servers`: the language servers that confirm where the pieces of code begin; for a command that cuts and stores them."""
-    from kagkit.adapters.evidence.code_adapter import CodeEvidenceAdapter
-    from kagkit.adapters.evidence.doc_adapter import DocEvidenceAdapter, DocLinesAdapter
-    from kagkit.adapters.evidence.folder_first import folder_first
-    from kagkit.adapters.evidence.kb_adapter import KbItemEvidence
-    from kagkit.adapters.evidence.lesson_adapter import LessonsAdapter
-    from kagkit.adapters.lsp.definitions import ServerDefinitions
+    from gungye_wiki.adapters.evidence.code_adapter import CodeEvidenceAdapter
+    from gungye_wiki.adapters.evidence.doc_adapter import DocEvidenceAdapter, DocLinesAdapter
+    from gungye_wiki.adapters.evidence.folder_first import folder_first
+    from gungye_wiki.adapters.evidence.kb_adapter import KbItemEvidence
+    from gungye_wiki.adapters.evidence.lesson_adapter import LessonsAdapter
+    from gungye_wiki.adapters.lsp.definitions import ServerDefinitions
 
     offline = offline or _offline_snapshot()
     if vcs is None:
@@ -791,26 +791,26 @@ def make_evidence_adapters(
         LESSONS: LessonsAdapter(LessonFolder(kb_dir)),
     }
     try:
-        from kagkit.adapters.evidence.law_adapter import LawEvidenceAdapter
+        from gungye_wiki.adapters.evidence.law_adapter import LawEvidenceAdapter
 
         adapters["law"] = LawEvidenceAdapter()
     except ImportError:
         pass
     try:
-        from kagkit.adapters.evidence.paper_adapter import PaperEvidenceAdapter
+        from gungye_wiki.adapters.evidence.paper_adapter import PaperEvidenceAdapter
 
         adapters["paper"] = PaperEvidenceAdapter()
     except ImportError:
         pass
     try:
-        from kagkit.adapters.evidence.web_adapter import WebEvidenceAdapter
+        from gungye_wiki.adapters.evidence.web_adapter import WebEvidenceAdapter
 
         snap_dir = str(kb_dir / "snapshots") if kb_dir else None
         adapters["web"] = WebEvidenceAdapter(snap_dir)
     except ImportError:
         pass
     try:
-        from kagkit.adapters.evidence.design_adapter import DesignEvidenceAdapter
+        from gungye_wiki.adapters.evidence.design_adapter import DesignEvidenceAdapter
 
         config = kb_dir / "kb.toml" if kb_dir else None
         dated = bool(config and config.is_file())
@@ -818,7 +818,7 @@ def make_evidence_adapters(
     except ImportError:
         pass
     try:
-        from kagkit.adapters.evidence.media_adapter import media_evidence_adapter
+        from gungye_wiki.adapters.evidence.media_adapter import media_evidence_adapter
 
         adapters["media"] = media_evidence_adapter()
     except ImportError:
@@ -828,8 +828,8 @@ def make_evidence_adapters(
 
 def make_code_analyzers(pack: Pack) -> dict[str, Any]:
     """`python` for *.py, `rules` for everything else. Used by extraction and by the id migration."""
-    from kagkit.adapters.analyzer.python_ast import PythonAstAnalyzer
-    from kagkit.adapters.analyzer.regex_rules import RegexRulesAnalyzer
+    from gungye_wiki.adapters.analyzer.python_ast import PythonAstAnalyzer
+    from gungye_wiki.adapters.analyzer.regex_rules import RegexRulesAnalyzer
 
     git_vcs = GitVersionControl(_pinned_commit, _is_kb_repo, _pinned_branch)
     return {
@@ -840,17 +840,17 @@ def make_code_analyzers(pack: Pack) -> dict[str, Any]:
 
 def make_definition_reader() -> Any:
     """What the map would define, for hand-written rows about code `extract.py` does not read."""
-    from kagkit.adapters.analyzer.map_definitions import MapDefinitions
+    from gungye_wiki.adapters.analyzer.map_definitions import MapDefinitions
 
     return MapDefinitions(GitVersionControl(_pinned_commit, _is_kb_repo, _pinned_branch))
 
 
 def make_projections() -> list[Any]:
-    from kagkit.adapters.projection.agy_proj import AgyProjection
-    from kagkit.adapters.projection.claude_proj import ClaudeProjection
-    from kagkit.adapters.projection.codex_proj import CodexProjection
-    from kagkit.adapters.projection.gemini_proj import GeminiProjection
-    from kagkit.adapters.projection.plugin_proj import PluginProjection
+    from gungye_wiki.adapters.projection.agy_proj import AgyProjection
+    from gungye_wiki.adapters.projection.claude_proj import ClaudeProjection
+    from gungye_wiki.adapters.projection.codex_proj import CodexProjection
+    from gungye_wiki.adapters.projection.gemini_proj import GeminiProjection
+    from gungye_wiki.adapters.projection.plugin_proj import PluginProjection
 
     return [
         ClaudeProjection(),
@@ -862,7 +862,7 @@ def make_projections() -> list[Any]:
 
 
 def make_asset_cache() -> Any:
-    from kagkit.adapters.cache.image_cache import DesignImageCache
+    from gungye_wiki.adapters.cache.image_cache import DesignImageCache
 
     return DesignImageCache()
 
@@ -870,42 +870,42 @@ def make_asset_cache() -> Any:
 def make_connector(kind: str) -> Any:
     cache = make_asset_cache()
     if kind == "figma":
-        from kagkit.adapters.connectors.figma import FigmaConnector
+        from gungye_wiki.adapters.connectors.figma import FigmaConnector
 
         return FigmaConnector(image_cache=cache)
     if kind == "confluence":
-        from kagkit.adapters.connectors.confluence import ConfluenceConnector
+        from gungye_wiki.adapters.connectors.confluence import ConfluenceConnector
 
         return ConfluenceConnector(image_cache=cache)
     if kind == "jira":
-        from kagkit.adapters.connectors.jira import JiraConnector
+        from gungye_wiki.adapters.connectors.jira import JiraConnector
 
         return JiraConnector(image_cache=cache)
     if kind == "github":
-        from kagkit.adapters.connectors.github import GitHubConnector
+        from gungye_wiki.adapters.connectors.github import GitHubConnector
 
         return GitHubConnector(image_cache=cache)
     if kind == "amplitude":
-        from kagkit.adapters.connectors.amplitude import AmplitudeConnector
+        from gungye_wiki.adapters.connectors.amplitude import AmplitudeConnector
 
         return AmplitudeConnector()
     if kind == "braze":
-        from kagkit.adapters.connectors.braze import BrazeConnector
+        from gungye_wiki.adapters.connectors.braze import BrazeConnector
 
         return BrazeConnector()
     raise ValueError(f"unsupported connector: {kind!r}")
 
 
 def make_sign_in() -> Any:
-    from kagkit.adapters.connectors.atlassian_sign_in import AtlassianSignIn
-    from kagkit.adapters.key_store import key_store
-    from kagkit.adapters.vcs.trust import settings_dir
+    from gungye_wiki.adapters.connectors.atlassian_sign_in import AtlassianSignIn
+    from gungye_wiki.adapters.key_store import key_store
+    from gungye_wiki.adapters.vcs.trust import settings_dir
 
     return AtlassianSignIn(key_store, settings_dir())
 
 
 def make_atlassian(sign_in: Any) -> Any:
-    from kagkit.adapters.connectors.atlassian_mcp import AtlassianMcp
+    from gungye_wiki.adapters.connectors.atlassian_mcp import AtlassianMcp
 
     return AtlassianMcp(sign_in.access)
 
@@ -1019,7 +1019,7 @@ def bring_missing_texts(ctx: KBContext, again: bool = False) -> None:
                 return
     except (OSError, ValueError, NotLiving, sqlite3.Error):
         return  # rows that cannot be read: the command says it when it asks for them
-    from kagkit.application.texts_uc import bring_texts
+    from gungye_wiki.application.texts_uc import bring_texts
 
     vcs = make_vcs_by_kind(ctx.kb_dir)
     try:
@@ -1040,7 +1040,7 @@ def _validate_pulled_kb(cfg: KBConfig, pack: Pack, clock: Clock) -> Callable[[Pa
         tmp_dumps = tmp_kb / "dumps"
         if not tmp_dumps.is_dir():
             return None
-        from kagkit.application.build_uc import build_kb
+        from gungye_wiki.application.build_uc import build_kb
 
         files_codec = SqlDumpCodec(cfg.codec, clock=clock)
         try:
@@ -1048,7 +1048,7 @@ def _validate_pulled_kb(cfg: KBConfig, pack: Pack, clock: Clock) -> Callable[[Pa
             if errors := files_codec.check_format(str(tmp_dumps)):
                 return errors[0]
             tmp_codec = LivingCodec(files_codec, RowsFirst(lambda: None, pack), clock)
-            with tempfile.TemporaryDirectory(prefix="anc-autopull-db-") as db_tmp:
+            with tempfile.TemporaryDirectory(prefix="gye-autopull-db-") as db_tmp:
                 res = build_kb(tmp_codec, SqliteStore(str(Path(db_tmp) / "kb.db")), clock, str(tmp_dumps), pack)
         except (OSError, ValueError) as exc:
             return str(exc)
@@ -1060,7 +1060,7 @@ def _validate_pulled_kb(cfg: KBConfig, pack: Pack, clock: Clock) -> Callable[[Pa
 
 
 def _refused(kb_dir: Path, questions: Sequence[Question], arrived: str = "") -> UntrustedRepositoryError:
-    """The refusal of a wiki, which `anc trust` can then ask about."""
+    """The refusal of a wiki, which `gye trust` can then ask about."""
     refused = UntrustedRepositoryError(refusal(kb_dir, questions, arrived))
     refused.waits = str(kb_dir.resolve())
     return refused
@@ -1091,7 +1091,7 @@ def _snapshot_for_context(
         )
     except SourceUnreachableError as exc:
         if document_query and isinstance(codec, LocalDocumentCodec):
-            from kagkit.application.view_uc import local_documents, unindexed_documents
+            from gungye_wiki.application.view_uc import local_documents, unindexed_documents
 
             with codec.look(dump_dir) as unit:
                 rows = unit.everything()
@@ -1203,7 +1203,7 @@ def load_kb_context(
 def with_texts_to_build(ctx: KBContext, *, offline: bool = False) -> KBContext:
     """`ctx`, for a command that opened no source and builds the store. Texts that this computer lacks are taken from its older databases;
     what is missing after that is read from the originals. Where they cannot be, it is built without them, and the build says which."""
-    from kagkit.application.texts_uc import take_older_texts
+    from gungye_wiki.application.texts_uc import take_older_texts
 
     def lacking() -> list[Row]:
         with ctx.codec.look(str(ctx.dump_dir), "chunk") as look:

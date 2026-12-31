@@ -24,10 +24,10 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402,F401 - settings of its own
-from kagkit.domain import redaction  # noqa: E402
-from kagkit.domain.redaction import MASK, mask_output  # noqa: E402
-from kagkit.domain.shell_words import WITHHELD, quoted  # noqa: E402
-from kagkit.domain.told import option_in_text, to_copy  # noqa: E402
+from gungye_wiki.domain import redaction  # noqa: E402
+from gungye_wiki.domain.redaction import MASK, mask_output  # noqa: E402
+from gungye_wiki.domain.shell_words import WITHHELD, quoted  # noqa: E402
+from gungye_wiki.domain.told import option_in_text, to_copy  # noqa: E402
 from scripts._output import plain_output  # noqa: E402
 from tests.test_keys_stay_hidden import INVENTED  # noqa: E402
 from tests.test_peers import run  # noqa: E402
@@ -75,20 +75,20 @@ WALK: dict[str, list[tuple[tuple[str, ...], bool]]] = {
     "clone": [((f"nothing-{INVENTED}", "--name", "x"), True)],
 }
 LEFT_OUT = {
-    "anc": "prints only its own words, and starts the other commands", "move_wiki": "prints paths, names of sources and counts, no text of a row", "init": "makes a new KB, and prints its own words", "split": "prints counts, names of attributes and paths; the texts go into the file, tests/test_split.py", "install": "settings of the AI tools",
+    "gye": "prints only its own words, and starts the other commands", "move_wiki": "prints paths, names of sources and counts, no text of a row", "init": "makes a new KB, and prints its own words", "split": "prints counts, names of attributes and paths; the texts go into the file, tests/test_split.py", "install": "settings of the AI tools",
     "log": "needs a KB with the pack work-log; test_log_write walks its verbs with a key",
     "lsp": "language servers", "pack": "a pack has no rows", "project": "files of the program", "release_notes": "text of the program",
     "security_audit": "names places, never values", "skill_share": "skills of the program", "collab": "talks to other spaces", "reader": "a model of the user",
     "self": "versions and folders of the program; it opens no KB",
     "packaging": "release manifest filenames and errors from local files; it opens no KB",
     "show_times": "names, times and counts; tests/test_debug_log.py looks into the log itself",
-    "open_ai": "prints its own words, paths in ~/anchorwiki and what the user typed; it reads no row of a KB, and would start an AI tool here",
+    "open_ai": "prints its own words, paths in ~/gungye-wiki and what the user typed; it reads no row of a KB, and would start an AI tool here",
     "auto_commit": "prints only its own status and paths of local document files; it reads no row of a KB",
     "mark_diagram": "renders a user JSON file to HTML without opening a KB; written HTML and stderr pass through mask_output",
     "mark_screen": "renders a user JSON file and PNGs to HTML without opening a KB; written HTML and stderr pass through mask_output",
 }
 NO_KB = {"clone", "default", "doctor", "peers add", "peers list", "peers find", "link find"}
-NO_LAYER = {"anc"}
+NO_LAYER = {"gye"}
 
 
 def commands() -> list[str]:
@@ -102,7 +102,7 @@ class EveryOutputTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         top = Path(cls.enterClassContext(tempfile.TemporaryDirectory())).resolve()
-        cls.enterClassContext(mock.patch.dict(os.environ, KAG_CONFIG_DIR=str(top / "c"), KAG_CACHE_DIR=str(top / "k"),
+        cls.enterClassContext(mock.patch.dict(os.environ, GUNGYE_WIKI_CONFIG_DIR=str(top / "c"), GUNGYE_WIKI_CACHE_DIR=str(top / "k"),
                                               HOME=str(top / "h"), USERPROFILE=str(top / "h")))  # `clone` makes a folder there
         (top / "h").mkdir()
         cls.kb, app = str(top / "kb"), top / "app"

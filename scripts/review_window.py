@@ -18,11 +18,11 @@ from scripts._python import stop_if_too_old  # noqa: E402
 
 stop_if_too_old("review_window", packages=True)
 
-from kagkit.adapters.system.kind import desktop_has_display, windows_or_here  # noqa: E402
-from kagkit.adapters.system.processes import run_review_window  # noqa: E402
-from kagkit.application.review_window_uc import ReviewWindow  # noqa: E402
-from kagkit.domain.redaction import mask_tree, mask_values  # noqa: E402
-from kagkit.domain.review_window import HumanSessionRequired, WindowItem, require_human  # noqa: E402
+from gungye_wiki.adapters.system.kind import desktop_has_display, windows_or_here  # noqa: E402
+from gungye_wiki.adapters.system.processes import run_review_window  # noqa: E402
+from gungye_wiki.application.review_window_uc import ReviewWindow  # noqa: E402
+from gungye_wiki.domain.redaction import mask_tree, mask_values  # noqa: E402
+from gungye_wiki.domain.review_window import HumanSessionRequired, WindowItem, require_human  # noqa: E402
 from scripts._output import stdin_is_tty  # noqa: E402
 from scripts._wiring import add_kb_option, close_snapshots, closes_snapshots, kb_or_exit, load_kb_context, make_evidence_adapters  # noqa: E402
 
@@ -54,7 +54,7 @@ def _queue_json(queue: list[WindowItem]) -> str:
 
 
 def _launch(binary: Path, queue: list[WindowItem]) -> object:
-    with TemporaryDirectory(prefix="anchorwiki-review-") as temporary:
+    with TemporaryDirectory(prefix="gungye-wiki-review-") as temporary:
         queue_path = Path(temporary) / "queue.json"
         verdict_path = Path(temporary) / "verdicts.json"
         queue_path.write_text(_queue_json(queue), encoding="utf-8")

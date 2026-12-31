@@ -20,16 +20,16 @@ for entry in (str(ROOT), str(ROOT / "tests")):
         sys.path.insert(0, entry)
 
 import tests  # noqa: E402, F401 - settings of its own
-from kagkit.adapters.clock import FixedClock  # noqa: E402
-from kagkit.adapters.codec.sqldump import _read_dump  # noqa: E402
-from kagkit.adapters.ddl.files import load_sql_files  # noqa: E402
-from kagkit.adapters.fs import LocalFS  # noqa: E402
-from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
-from kagkit.adapters.store.sqlite_store import SqliteStore, faults_of  # noqa: E402
-from kagkit.adapters.vcs import all_settings  # noqa: E402
-from kagkit.application.build_uc import build_kb  # noqa: E402
-from kagkit.application.gateway import init_kb, record_row  # noqa: E402
-from kagkit.domain import stand_in  # noqa: E402
+from gungye_wiki.adapters.clock import FixedClock  # noqa: E402
+from gungye_wiki.adapters.codec.sqldump import _read_dump  # noqa: E402
+from gungye_wiki.adapters.ddl.files import load_sql_files  # noqa: E402
+from gungye_wiki.adapters.fs import LocalFS  # noqa: E402
+from gungye_wiki.adapters.pack_toml import TomlPackLoader  # noqa: E402
+from gungye_wiki.adapters.store.sqlite_store import SqliteStore, faults_of  # noqa: E402
+from gungye_wiki.adapters.vcs import all_settings  # noqa: E402
+from gungye_wiki.application.build_uc import build_kb  # noqa: E402
+from gungye_wiki.application.gateway import init_kb, record_row  # noqa: E402
+from gungye_wiki.domain import stand_in  # noqa: E402
 from scripts import add_source, build, check, eval as eval_cli, fetch, ingest, init  # noqa: E402
 from tests.living_codec import WikiCodec  # noqa: E402
 
@@ -85,7 +85,7 @@ class TestAnnexPointer(unittest.TestCase):
             guide.write_text("# Guide\n\nOriginal guide content for ingestion.\n", encoding="utf-8")
             notes.write_text("# Notes\n\nOriginal notes content for ingestion.\n", encoding="utf-8")
 
-            with mock.patch.dict(os.environ, {"KAG_CONFIG_DIR": str(top / "cfg"), "KAG_CACHE_DIR": str(top / "cache")}):
+            with mock.patch.dict(os.environ, {"GUNGYE_WIKI_CONFIG_DIR": str(top / "cfg"), "GUNGYE_WIKI_CACHE_DIR": str(top / "cache")}):
                 self.assertEqual(_run(init.main, "--pack", "packs/code-repo", "--kb", str(kb))[0], 0)
                 self.assertEqual(_run(add_source.main, "docs", str(docs), "--kind", "doc", "--kb", str(kb))[0], 0)
                 code, out, err = _run(ingest.main, "--kb", str(kb))
@@ -166,7 +166,7 @@ class TestOfflineEvalAndCheck(unittest.TestCase):
             pack_path = ROOT / "packs" / "code-repo"
             pack = loader.load(str(pack_path))
 
-            with mock.patch.dict(os.environ, {"KAG_CONFIG_DIR": str(top / "cfg"), "KAG_CACHE_DIR": str(top / "cache")}):
+            with mock.patch.dict(os.environ, {"GUNGYE_WIKI_CONFIG_DIR": str(top / "cfg"), "GUNGYE_WIKI_CACHE_DIR": str(top / "cache")}):
                 init_kb(fs, loader, codec, clock, kb_dir=str(kb), pack_rel="packs/code-repo", pack_abs=str(pack_path))
                 dump_dir = str(kb / "dumps")
                 self.assertTrue(record_row(

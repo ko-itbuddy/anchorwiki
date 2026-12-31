@@ -10,18 +10,18 @@ from pathlib import Path
 from typing import Any
 
 import tests  # noqa: F401 - settings of its own
-from kagkit.adapters.pack_toml import TomlPackLoader
-from kagkit.application.document_items_uc import what_waits
-from kagkit.application.documents_uc import _draw_document
-from kagkit.domain.chunking import chunk_markdown_sections
-from kagkit.domain.document_items import Answers, documents_in, in_parts, known_items, part_text, take_answers, types_to_fill
-from kagkit.domain.documents import DOCUMENT, FILE_HASH, with_documents
-from kagkit.domain.model import Rows, canonical_json
-from kagkit.domain.node_id import evidence_by_key, new_id
-from kagkit.domain.pack_schema import Pack
-from kagkit.domain.reading_parts import CHARACTERS
-from kagkit.domain.row_hash import ITEMS_READ, compute_row_sha256
-from kagkit.adapters.vcs.source_files import sha256_text
+from gungye_wiki.adapters.pack_toml import TomlPackLoader
+from gungye_wiki.application.document_items_uc import what_waits
+from gungye_wiki.application.documents_uc import _draw_document
+from gungye_wiki.domain.chunking import chunk_markdown_sections
+from gungye_wiki.domain.document_items import Answers, documents_in, in_parts, known_items, part_text, take_answers, types_to_fill
+from gungye_wiki.domain.documents import DOCUMENT, FILE_HASH, with_documents
+from gungye_wiki.domain.model import Rows, canonical_json
+from gungye_wiki.domain.node_id import evidence_by_key, new_id
+from gungye_wiki.domain.pack_schema import Pack
+from gungye_wiki.domain.reading_parts import CHARACTERS
+from gungye_wiki.domain.row_hash import ITEMS_READ, compute_row_sha256
+from gungye_wiki.adapters.vcs.source_files import sha256_text
 from scripts import add_source, init, read_documents
 from scripts._wiring import load_kb_context
 from tests.living_codec import read_rows, write_rows

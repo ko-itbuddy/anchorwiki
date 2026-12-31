@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Mapping
 
 if TYPE_CHECKING:
-    from kagkit.application.lesson_hook_uc import LessonHooks
+    from gungye_wiki.application.lesson_hook_uc import LessonHooks
 
 
 def lesson_use_case() -> LessonHooks:
@@ -17,8 +17,8 @@ def lesson_use_case() -> LessonHooks:
     sys.path.insert(0, root)
     try:
         sys.dont_write_bytecode = True
-        from kagkit.adapters.lesson_hook_store import LocalLessonHookStore
-        from kagkit.application.lesson_hook_uc import LessonHooks
+        from gungye_wiki.adapters.lesson_hook_store import LocalLessonHookStore
+        from gungye_wiki.application.lesson_hook_uc import LessonHooks
 
         return LessonHooks(LocalLessonHookStore())
     finally:

@@ -1,4 +1,4 @@
-# AnchorWiki 검토 창
+# Gungye Wiki 검토 창
 
 Rust 1.92 이상에서 빌드합니다. 저장소 루트에서 다음 명령을 실행하세요.
 

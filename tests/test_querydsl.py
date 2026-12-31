@@ -13,8 +13,8 @@ for place in (str(ROOT), str(ROOT / "tests")):
 
 import tests  # noqa: E402, F401 - settings of its own
 
-from kagkit.domain.qualified_name import without_types  # noqa: E402
-from kagkit.domain.table_access import CREATE, DELETE, MARKS, READ, RESTORES, UNKNOWN_VALUE, UPDATE, WRITE, TableUse, apart  # noqa: E402
+from gungye_wiki.domain.qualified_name import without_types  # noqa: E402
+from gungye_wiki.domain.table_access import CREATE, DELETE, MARKS, READ, RESTORES, UNKNOWN_VALUE, UPDATE, WRITE, TableUse, apart  # noqa: E402
 from test_table_access import needs_parsers  # noqa: E402
 
 JPA = "package shop.domain;\nimport jakarta.persistence.*;\n"
@@ -64,7 +64,7 @@ MADE = {f"Q{name}": query_class(name) for name in ENTITIES}
 @needs_parsers
 class TestQueryDsl(unittest.TestCase):
     def read(self, files: dict[str, str]) -> TableUse:
-        from kagkit.adapters.table_access.java import JavaTableReader
+        from gungye_wiki.adapters.table_access.java import JavaTableReader
 
         return JavaTableReader().read({f"src/{n}.java": t for n, t in files.items()})
 

@@ -17,20 +17,20 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tests  # noqa: E402, F401 - settings of its own
-from kagkit.adapters.clock import SystemClock  # noqa: E402
-from kagkit.adapters.store import living  # noqa: E402
-from kagkit.adapters.store.file_tables import FILE_TABLES, GONE, TIME_LINE, DumpFile  # noqa: E402
-from kagkit.adapters.store.following import FollowingStore  # noqa: E402
-from kagkit.adapters.store.living import LivingDatabase, rows_in  # noqa: E402
-from kagkit.adapters.store.models import MODELS  # noqa: E402
-from kagkit.adapters.store.rows import Writing, add, note  # noqa: E402
-from kagkit.adapters.store.sqlite_store import SqliteStore  # noqa: E402
-from kagkit.application.build_uc import build_kb  # noqa: E402
-from kagkit.domain.disclosure import Peer, leave_out  # noqa: E402
-from kagkit.domain.links import link_rows, without_links  # noqa: E402
-from kagkit.domain.model import TABLE_ORDER, Rows  # noqa: E402
-from kagkit.domain.peer_items import PeerItem, PeerReading  # noqa: E402
-from kagkit.domain.record_date import all_times  # noqa: E402
+from gungye_wiki.adapters.clock import SystemClock  # noqa: E402
+from gungye_wiki.adapters.store import living  # noqa: E402
+from gungye_wiki.adapters.store.file_tables import FILE_TABLES, GONE, TIME_LINE, DumpFile  # noqa: E402
+from gungye_wiki.adapters.store.following import FollowingStore  # noqa: E402
+from gungye_wiki.adapters.store.living import LivingDatabase, rows_in  # noqa: E402
+from gungye_wiki.adapters.store.models import MODELS  # noqa: E402
+from gungye_wiki.adapters.store.rows import Writing, add, note  # noqa: E402
+from gungye_wiki.adapters.store.sqlite_store import SqliteStore  # noqa: E402
+from gungye_wiki.application.build_uc import build_kb  # noqa: E402
+from gungye_wiki.domain.disclosure import Peer, leave_out  # noqa: E402
+from gungye_wiki.domain.links import link_rows, without_links  # noqa: E402
+from gungye_wiki.domain.model import TABLE_ORDER, Rows  # noqa: E402
+from gungye_wiki.domain.peer_items import PeerItem, PeerReading  # noqa: E402
+from gungye_wiki.domain.record_date import all_times  # noqa: E402
 from tests.living_codec import LivingCodec, plant_rows  # noqa: E402
 from tests.test_living_database import PACK, parts_of  # noqa: E402
 from tests.test_sync_of_rows import told  # noqa: E402

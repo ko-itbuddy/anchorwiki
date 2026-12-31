@@ -7,10 +7,10 @@ import os
 import unittest
 from pathlib import Path
 
-from kagkit.adapters.lesson_places import apart_places_file, lesson_places_file, read_lesson_places
-from kagkit.adapters.own_log import is_below, own_log_file, read_own_log
-from kagkit.domain.lesson_files import lesson_id
-from kagkit.domain.shell_words import quoted
+from gungye_wiki.adapters.lesson_places import apart_places_file, lesson_places_file, read_lesson_places
+from gungye_wiki.adapters.own_log import is_below, own_log_file, read_own_log
+from gungye_wiki.domain.lesson_files import lesson_id
+from gungye_wiki.domain.shell_words import quoted
 from scripts import init, peers
 from tests.links_here import LINKS, NO_LINKS
 from tests.living_codec import plant_rows
@@ -213,7 +213,7 @@ class TestWhichLog(ApartCase):
         rows.upsert("source", {"name": "kb.shop", "kind": "ext.group", "location": "", "main_branch": None, "settings_json": "{}"})
         plant_rows(str(self.kb / "dumps"), rows)
         before = self.of_main()
-        self.assertIn("needs a newer version of AnchorWiki", self.at(self.till, 1, "lessons", "--files", "src/till.py"))
+        self.assertIn("needs a newer version of Gungye Wiki", self.at(self.till, 1, "lessons", "--files", "src/till.py"))
         self.assertEqual(self.of_main(), before)
 
     def test_its_clones_are_its_own(self) -> None:

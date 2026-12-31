@@ -1,14 +1,14 @@
 ---
 name: newcomer-trial
-description: Let somebody who knows only the README and the guide install, use and upgrade AnchorWiki on a copy. For its maintainers only.
+description: Let somebody who knows only the README and the guide install, use and upgrade Gungye Wiki on a copy. For its maintainers only.
 disable-model-invocation: true
 ---
 
 # newcomer-trial
 
-For the AnchorWiki repository itself, before a release and when the README, the guide or the upgrade changes. It finds what no test does.
+For the Gungye Wiki repository itself, before a release and when the README, the guide or the upgrade changes. It finds what no test does.
 
-1. **Copy.** Clone the commit into a new temporary folder. Give the trial its own settings with `KAG_CONFIG_DIR` in that folder, so that nothing accepted on this computer hides a question a newcomer would get. Never use a real knowledge base.
+1. **Copy.** Clone the commit into a new temporary folder. Give the trial its own settings with `GUNGYE_WIKI_CONFIG_DIR` in that folder, so that nothing accepted on this computer hides a question a newcomer would get. Never use a real knowledge base.
 2. **Two or three people**, each a fresh agent with nothing but this:
    - *New user:* "Here is a README. Set up a knowledge base for the example shop, ask it two things, record one fact and share it with your team." The remote is an empty repository behind `git daemon --listen=127.0.0.1 --enable=receive-pack`: with a folder as the remote the next command asked to trust it, which no team with a server sees. The guide lets an agent record, so a third fresh agent gets that sentence and the skills of the clone.
    - *Upgrader:* a knowledge base made with the last release and with changes of a teammate in it, and the upgrade part of `CHANGELOG.md`. Give it hand-written rows in more than one language: plain samples hide where an upgrade gets stuck.

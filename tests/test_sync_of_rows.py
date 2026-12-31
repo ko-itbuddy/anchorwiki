@@ -17,15 +17,15 @@ if str(ROOT) not in sys.path:
 
 import tests  # noqa: E402,F401
 from tests.living_codec import example_rows  # noqa: E402
-from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
-from kagkit.adapters.store.sqlite_store import SqliteStore  # noqa: E402
-from kagkit.adapters.store.rows import Writing  # noqa: E402
-from kagkit.adapters.store.sync import apply, compare  # noqa: E402
-from kagkit.domain.model import TABLE_ORDER, Rows, row_pk_tuple  # noqa: E402
-from kagkit.domain.record_date import RowTimes  # noqa: E402
-from kagkit.domain.row_hash import row_key_for_row  # noqa: E402
-from kagkit.domain.row_time import TIMED_TABLES  # noqa: E402
-from kagkit.domain.stored_tables import numbers_for  # noqa: E402
+from gungye_wiki.adapters.pack_toml import TomlPackLoader  # noqa: E402
+from gungye_wiki.adapters.store.sqlite_store import SqliteStore  # noqa: E402
+from gungye_wiki.adapters.store.rows import Writing  # noqa: E402
+from gungye_wiki.adapters.store.sync import apply, compare  # noqa: E402
+from gungye_wiki.domain.model import TABLE_ORDER, Rows, row_pk_tuple  # noqa: E402
+from gungye_wiki.domain.record_date import RowTimes  # noqa: E402
+from gungye_wiki.domain.row_hash import row_key_for_row  # noqa: E402
+from gungye_wiki.domain.row_time import TIMED_TABLES  # noqa: E402
+from gungye_wiki.domain.stored_tables import numbers_for  # noqa: E402
 
 PACK = TomlPackLoader().load(str(ROOT / "packs" / "code-repo"))
 WORDS = "주문 환불 쿠폰 order refund Coupon checkRefund 가격 apply_coupon É x".split()

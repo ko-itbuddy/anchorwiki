@@ -10,17 +10,17 @@ from unittest import TestCase
 from unittest.mock import Mock
 from unittest.mock import patch
 
-from kagkit.adapters.cache.unity_asset_cache import UnityAssetCache
-from kagkit.adapters.call_graph.csharp_calls import CSharpCallReader
-from kagkit.adapters.call_graph.unity_assets import build_unity_facts, unity_diagnostics
-from kagkit.adapters.call_graph.unity_map import unity_blob, unity_excerpt, unity_key
-from kagkit.adapters.evidence.code_adapter import CodeEvidenceAdapter
-from kagkit.adapters.route_map.commit_tree import CommitSourceTree
-from kagkit.adapters.route_map.source_tree import LocalSourceTree
-from kagkit.adapters.vcs.git_vcs import GitVersionControl
-from kagkit.domain.model import Anchor, DriftStatus, Locator, Source
-from kagkit.domain.source_date import CHANGED_SINCE, unknown
-from kagkit.domain.unity_project import BINARY_NOTICE
+from gungye_wiki.adapters.cache.unity_asset_cache import UnityAssetCache
+from gungye_wiki.adapters.call_graph.csharp_calls import CSharpCallReader
+from gungye_wiki.adapters.call_graph.unity_assets import build_unity_facts, unity_diagnostics
+from gungye_wiki.adapters.call_graph.unity_map import unity_blob, unity_excerpt, unity_key
+from gungye_wiki.adapters.evidence.code_adapter import CodeEvidenceAdapter
+from gungye_wiki.adapters.route_map.commit_tree import CommitSourceTree
+from gungye_wiki.adapters.route_map.source_tree import LocalSourceTree
+from gungye_wiki.adapters.vcs.git_vcs import GitVersionControl
+from gungye_wiki.domain.model import Anchor, DriftStatus, Locator, Source
+from gungye_wiki.domain.source_date import CHANGED_SINCE, unknown
+from gungye_wiki.domain.unity_project import BINARY_NOTICE
 from tests.test_unity_map import _git
 
 GUID = "1258a9f3d421ef67015510967ede183c"
@@ -99,7 +99,7 @@ class UnityProjectTest(TestCase):
             fact = next(item for item in reader.read("game", loaded.files) if item.path == path)
             self.assertEqual([(item.line, item.target) for item in fact.refs], [(4, (target, "")), (10, (target, ""))])
 
-            with patch("kagkit.adapters.call_graph.unity_map._PROJECTION_LIMIT", len(first + broken) + 20):
+            with patch("gungye_wiki.adapters.call_graph.unity_map._PROJECTION_LIMIT", len(first + broken) + 20):
                 loaded = LocalSourceTree().load("game", root, (reader,))
             self.assertEqual([(item.reason, item.span) for item in loaded.unread if item.file == path],
                              [("U04_quality_floor", (5, 5)), ("U04_quality_floor", (8, 8))])
@@ -113,7 +113,7 @@ class UnityProjectTest(TestCase):
         reader = CSharpCallReader()
         for limit, lines, unread in ((len(first), [4], 5), (len(first) - 1, [], 2)):
             with self.subTest(limit=limit):
-                with patch("kagkit.adapters.call_graph.unity_map._PROJECTION_LIMIT", limit):
+                with patch("gungye_wiki.adapters.call_graph.unity_map._PROJECTION_LIMIT", limit):
                     projected = project(path, first + second)
                 files = {path: projected, path + ".meta": "guid: " + "a" * 32 + "\n",
                          target: "GameObject: {}\n", target + ".meta": f"guid: {GUID}\n"}
@@ -141,6 +141,8 @@ class UnityProjectTest(TestCase):
             except OSError:
                 self.skipTest("symlinks unavailable")
             _git(base, "init", "-b", "main")
+            # Windows Git can default to treating symlinks as regular files.
+            _git(base, "config", "core.symlinks", "true")
             vcs = GitVersionControl()
             source = Source("game", "code", root, "main")
             reader = (CSharpCallReader(),)

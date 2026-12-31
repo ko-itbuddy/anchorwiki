@@ -3,9 +3,9 @@
 import unittest
 from unittest.mock import patch
 
-from kagkit.domain.decision import place, replaced_directives, standing
-from kagkit.domain.model import Rows
-from kagkit.domain.stale_directives import StaleDirective, scan
+from gungye_wiki.domain.decision import place, replaced_directives, standing
+from gungye_wiki.domain.model import Rows
+from gungye_wiki.domain.stale_directives import StaleDirective, scan
 from tests import test_decisions as fixture
 
 

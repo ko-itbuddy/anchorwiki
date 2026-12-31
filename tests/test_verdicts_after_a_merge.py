@@ -7,9 +7,9 @@ import sys
 import unittest
 
 import tests  # noqa: F401 - settings of its own
-from kagkit.domain.model import MODEL, PERSON, Rows
-from kagkit.domain.row_hash import compute_row_sha256, confirmed_problems, deciding, latest_verdicts
-from kagkit.domain.row_uids import settle_lines
+from gungye_wiki.domain.model import MODEL, PERSON, Rows
+from gungye_wiki.domain.row_hash import compute_row_sha256, confirmed_problems, deciding, latest_verdicts
+from gungye_wiki.domain.row_uids import settle_lines
 from scripts import answer, check, promote, query
 from tests.living_codec import said_by_files
 from tests.test_map_kb import run

@@ -20,19 +20,19 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from kagkit.adapters.store.sqlite_store import faults_of  # noqa: E402
-from kagkit.adapters.clock import FixedClock  # noqa: E402
-from kagkit.adapters.fs import LocalFS  # noqa: E402
-from kagkit.adapters.pack_toml import TomlPackLoader  # noqa: E402
-from kagkit.application.check_uc import CheckResult, run_checks  # noqa: E402
-from kagkit.application.gateway import init_kb  # noqa: E402
-from kagkit.application.review_uc import add_review_verdict, promote_row  # noqa: E402
-from kagkit.application.times_check_uc import times_and_deletions  # noqa: E402
-from kagkit.application.removal_uc import Removal, delete_rows, list_deletions, purge_rows, restore_rows  # noqa: E402
-from kagkit.domain.model import Rows  # noqa: E402
-from kagkit.domain.removal import Deletions  # noqa: E402
-from kagkit.domain.row_time import times_of  # noqa: E402
-from kagkit.domain.stale_note import Seen, subject_of  # noqa: E402
+from gungye_wiki.adapters.store.sqlite_store import faults_of  # noqa: E402
+from gungye_wiki.adapters.clock import FixedClock  # noqa: E402
+from gungye_wiki.adapters.fs import LocalFS  # noqa: E402
+from gungye_wiki.adapters.pack_toml import TomlPackLoader  # noqa: E402
+from gungye_wiki.application.check_uc import CheckResult, run_checks  # noqa: E402
+from gungye_wiki.application.gateway import init_kb  # noqa: E402
+from gungye_wiki.application.review_uc import add_review_verdict, promote_row  # noqa: E402
+from gungye_wiki.application.times_check_uc import times_and_deletions  # noqa: E402
+from gungye_wiki.application.removal_uc import Removal, delete_rows, list_deletions, purge_rows, restore_rows  # noqa: E402
+from gungye_wiki.domain.model import Rows  # noqa: E402
+from gungye_wiki.domain.removal import Deletions  # noqa: E402
+from gungye_wiki.domain.row_time import times_of  # noqa: E402
+from gungye_wiki.domain.stale_note import Seen, subject_of  # noqa: E402
 from scripts import add_source, build, delete, extract, fetch, migrate, query, record, restore  # noqa: E402
 from scripts import map as map_script  # noqa: E402
 from scripts._wiring import load_kb_context, make_records, make_vcs_by_kind  # noqa: E402
@@ -414,7 +414,7 @@ class TestCommands(_KB):
 class TestTools(_KB):
     def setUp(self) -> None:
         super().setUp()
-        self.enterContext(mock.patch.dict(os.environ, {"KAG_CONFIG_DIR": str(self.tmp / "settings"), "KAG_CACHE_DIR": str(self.tmp / "cache")}))
+        self.enterContext(mock.patch.dict(os.environ, {"GUNGYE_WIKI_CONFIG_DIR": str(self.tmp / "settings"), "GUNGYE_WIKI_CACHE_DIR": str(self.tmp / "cache")}))
         self.code = self.tmp / "code"
         self.code.mkdir()
         self.git("init", "-q", "-b", "main")
@@ -545,8 +545,8 @@ class TestChecks(_KB):
     def test_a_value_that_may_not_be_stored_is_found_in_a_deletion(self) -> None:
         self.start()
         value = "abc" + "123" * 4
-        with mock.patch("kagkit.adapters.codec.sqldump.refuse_rows", lambda given, *_: (given, ())), \
-                mock.patch("kagkit.domain.removal._worded", lambda content: content):  # as an older program left both the row and its line
+        with mock.patch("gungye_wiki.adapters.codec.sqldump.refuse_rows", lambda given, *_: (given, ())), \
+                mock.patch("gungye_wiki.domain.removal._worded", lambda content: content):  # as an older program left both the row and its line
             self.draw(node("x", "pass" + f"word = {value}"))
             self.assertFalse(self.look("C14").ok)
             self.delete(X)
