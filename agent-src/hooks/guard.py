@@ -908,6 +908,14 @@ def main(argv: list[str] | None = None) -> int:
     agent = _parse_agent(args)
     try:
         given = sys.stdin.buffer.read()
+        raw = given.decode("utf-8")
+        if not raw.strip():
+            return _emit(agent, "deny", "guard hook: empty input (fail-closed)")
+        data = json.loads(raw)
+        tool_name, tool_input = _normalize_input(agent, data)
+        if tool_name not in _WRITE_TOOLS | _READ_TOOLS | _SHELL_TOOLS | _AGENT_TOOLS:
+            return _emit(agent, "allow")
+        folder = str(data.get("cwd") or os.getcwd())
         if bounds.needs_child(args):
             code, out, errors = bounds.ask_child(given, args)
             if code or b'"deny"' in out or b'"permissionDecision": "deny"' in out or b'"permissionDecision":"deny"' in out or errors.startswith(b"BLOCKED:"):
@@ -915,16 +923,7 @@ def main(argv: list[str] | None = None) -> int:
                     stream.buffer.write(said)
                     stream.flush()
                 return code
-            data = json.loads(given.decode("utf-8"))
-            tool_name, tool_input = _normalize_input(agent, data)
-            folder = str(data.get("cwd") or os.getcwd())
             return _allow_with_advisory(agent, data, tool_name, tool_input, folder, pre_stderr=errors)
-        raw = given.decode("utf-8")
-        if not raw.strip():
-            return _emit(agent, "deny", "guard hook: empty input (fail-closed)")
-        data = json.loads(raw)
-        tool_name, tool_input = _normalize_input(agent, data)
-        folder = str(data.get("cwd") or os.getcwd())
         deny_reason = bounds.in_time(lambda: _evaluate(tool_name, tool_input) or _as_the_plugin(tool_name, tool_input, folder), args)
         if deny_reason:
             return _emit(agent, "deny", deny_reason)

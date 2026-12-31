@@ -9,11 +9,11 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from pathlib import Path
 
 import tests  # noqa: F401 - settings of its own
-from gungye_wiki.adapters.projection.plugin_proj import GUARDED_TOOLS  # noqa: E402
+from gungye_wiki.adapters.projection.plugin_proj import PluginProjection  # noqa: E402
 from gungye_wiki.domain.model import DEFAULT_FORMAT  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -60,7 +60,7 @@ def _each(kind: int) -> Iterator[tuple[str, Line]]:
 
 
 def _run(
-    line: Line, folder: Path, payload: dict[str, object], env: dict[str, str] | None = None
+    line: Line, folder: Path, payload: Mapping[str, object], env: dict[str, str] | None = None
 ) -> subprocess.CompletedProcess[bytes]:
     raw = json.dumps(payload).encode("utf-8")
     return subprocess.run(line, cwd=folder, input=raw, capture_output=True, env=env)
@@ -89,15 +89,36 @@ def _planted(folder: Path) -> Path:
 
 
 class TestHookCommands(unittest.TestCase):
-    def test_clone_guard_matchers_use_the_guarded_tools(self) -> None:
-        joined = "|".join(GUARDED_TOOLS)
-        for agent, (path, event, _) in SETTINGS.items():
+    def test_guard_matchers_cover_every_tool(self) -> None:
+        bundle = PluginProjection().render({})
+        for path, section, event, matcher in (
+            (".claude/settings.json", "hooks", "PreToolUse", "*"),
+            (".codex/hooks.json", "hooks", "PreToolUse", ".*"),
+            (".gemini/settings.json", "hooks", "BeforeTool", "*"),
+            (".agents/hooks.json", "kag-guard", "PreToolUse", ".*"),
+            ("hooks/hooks.json", "hooks", "PreToolUse", ".*"),
+            ("hooks/hooks.json", "hooks", "BeforeTool", "*"),
+            ("hooks.json", "gungye-wiki-guard", "PreToolUse", ".*"),
+        ):
+            versions = {"file": (ROOT / path).read_text(encoding="utf-8")}
+            if path in bundle:
+                versions["plugin projection"] = bundle[path]
+            for source, raw in versions.items():
+                with self.subTest(path=path, event=event, source=source):
+                    (group,) = json.loads(raw)[section][event]
+                    self.assertEqual(group["matcher"], matcher)
+
+    def test_guard_allows_unknown_tools(self) -> None:
+        hook = ROOT / "agent-src/hooks/guard.py"
+        for agent in ("claude", "codex", "gemini", "agy"):
             with self.subTest(agent=agent):
-                (group,) = json.loads((ROOT / path).read_text(encoding="utf-8"))["hooks"][event]
-                self.assertEqual(group["matcher"], f"^({joined})$" if agent == "gemini" else joined)
-        agy = json.loads((ROOT / ".agents/hooks.json").read_text(encoding="utf-8"))
-        (group,) = agy["kag-guard"]["PreToolUse"]
-        self.assertEqual(group["matcher"], joined)
+                payload: dict[str, object] = {"tool_name": "FutureHarmlessTool", "tool_input": {}}
+                if agent == "agy":
+                    payload = {"toolCall": {"name": "FutureHarmlessTool", "args": {}}}
+                done = _run([sys.executable, str(hook), "--agent", agent], ROOT, payload)
+                self.assertEqual(done.returncode, 0, done.stderr)
+                self.assertNotIn(b"deny", done.stdout)
+                self.assertEqual(done.stderr, b"")
 
     def _assert_decides(self, agent: str, line: Line, folder: Path, env: dict[str, str]) -> None:
         denied, allowed = _run(line, folder, DENIED, env), _run(line, folder, ALLOWED, env)
@@ -297,7 +318,7 @@ class TestPluginCommands(unittest.TestCase):
             command = groups[0]["hooks"][0]["command"]
             yield "agy", f'{os.environ.get("COMSPEC", "cmd.exe")} /C "{command}"' if WINDOWS else ["sh", "-c", command], root
 
-    def start(self, line: Line, folder: Path, root: Path, payload: dict[str, object]) -> subprocess.CompletedProcess[bytes]:
+    def start(self, line: Line, folder: Path, root: Path, payload: Mapping[str, object]) -> subprocess.CompletedProcess[bytes]:
         env = {**os.environ, "CLAUDE_PLUGIN_ROOT": str(root), "GUNGYE_WIKI_CONFIG_DIR": str(self.top / "settings")}
         return _run(line, folder, {"cwd": str(self.work), **payload}, env)
 

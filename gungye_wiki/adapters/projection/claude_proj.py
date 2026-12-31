@@ -12,7 +12,7 @@ from gungye_wiki.adapters.projection._frontmatter import (
     parse_models_toml_text,
 )
 from gungye_wiki.adapters.projection._hook_command import activity_command, guard_command, hint_command, session_command
-from gungye_wiki.adapters.projection.plugin_proj import GUARDED_TOOLS, agent_head
+from gungye_wiki.adapters.projection.plugin_proj import GUARD_MATCH_ALL, agent_head
 
 
 class ClaudeProjection(CloneProjection):
@@ -46,7 +46,7 @@ class ClaudeProjection(CloneProjection):
             "hooks": {
                 "PreToolUse": [
                     {
-                        "matcher": "|".join(GUARDED_TOOLS),
+                        "matcher": GUARD_MATCH_ALL["claude"],
                         "hooks": [
                             {
                                 "type": "command",
