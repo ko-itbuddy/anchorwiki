@@ -99,7 +99,8 @@ def _shim_text(windows: bool) -> str:
         target = str(script).replace("%", "%%")
         launcher = launcher.replace('"%~dp0gye.py"', f'"{target}" --gye-windows-shim')
         # The project marker is also read by shim_target.
-        return f'@rem {first} --project "{ROOT}"\n{launcher}'.replace("\n", "\r\n")
+        header = f'@rem {first} --project "{ROOT}"'
+        return "\n".join((header, launcher)).replace("\n", "\r\n")
     try:
         place = parser_packages.environment(ROOT)
     except OSError:
