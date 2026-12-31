@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 import unicodedata
+from dataclasses import replace
+from typing import Any
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -18,10 +21,12 @@ stop_if_too_old("query", packages=True)  # before an import that such a Python c
 from kagkit.adapters.cache.passing_folder import passing_folder  # noqa: E402
 from kagkit.adapters.store.bigram import match_expr  # noqa: E402
 from kagkit.adapters.vcs.running_branch import files_on  # noqa: E402
-from kagkit.application.answer_uc import beside_the_text  # noqa: E402
+from kagkit.application.answer_uc import _of_originals, _of_others, _of_rows, _packet, beside_the_text  # noqa: E402
+from kagkit.application.linked_uc import linked_evidence  # noqa: E402
 from kagkit.application.missed_uc import note_missed  # noqa: E402
 from kagkit.application.missing_text_uc import missing_texts  # noqa: E402
 from kagkit.application.running_uc import beside_of  # noqa: E402
+from kagkit.application.sources import all_but, own_sources  # noqa: E402
 from kagkit.application.view_uc import (  # noqa: E402
     CheckedView,
     ViewQuery,
@@ -32,12 +37,19 @@ from kagkit.application.view_uc import (  # noqa: E402
     unindexed_in_scope,
 )
 from kagkit.application.words_first_uc import subject_text  # noqa: E402
-from kagkit.domain.filters import FilterError  # noqa: E402
+from kagkit.domain.alignment import content_words  # noqa: E402
+from kagkit.domain.answer_lines import result_warnings  # noqa: E402
+from kagkit.domain.answer_schema import with_fields  # noqa: E402
+from kagkit.domain.filters import FilterError, Page  # noqa: E402
 from kagkit.domain.found_rows import NOTHING, QueryOutcome  # noqa: E402
 from kagkit.domain.freshness import sync_mode_of  # noqa: E402
-from kagkit.domain.redaction import mask_values  # noqa: E402
+from kagkit.domain.logical_form import QueryPlan  # noqa: E402
+from kagkit.domain.pack_schema import Pack  # noqa: E402
+from kagkit.domain.redaction import mask_tree, mask_values  # noqa: E402
 from kagkit.domain.shown_groups import list_text  # noqa: E402
 from kagkit.domain.steps import count, step  # noqa: E402
+from kagkit.domain.writer_rules import attrs_of  # noqa: E402
+from kagkit.ports.protocols import EvidenceAdapter  # noqa: E402
 from scripts._filters import (  # noqa: E402
     add_filter_options,
     add_relations_option,
@@ -45,7 +57,6 @@ from scripts._filters import (  # noqa: E402
     deleted_of,
     deleted_text,
     groups_of,
-    page_of,
     plan_of,
     search_of,
     wants_deleted,
@@ -79,7 +90,7 @@ def _options() -> argparse.ArgumentParser:
     parser.add_argument("--global", dest="wide", action="store_true", help="For a question about a whole subject: list the places it touches, found by --global-sql and by the calculated groups (kb.toml: grouper)")
     parser.add_argument("--quick", action="store_true", help="List the places that the words of the question lead to, with the words that the word tables of the wiki add, and print all of them for a SELECT; with --global: both searches in one list")
     parser.add_argument("--global-words", metavar="W[,W]", default=None, help="With --global: words of the subject as the code writes them, for the groups")
-    parser.add_argument("--json", action="store_true", help="For another program: the JSON object of answer.py --format json; a list of a filter has the field values of its rows")
+    parser.add_argument("--json", action="store_true", help="Return JSON items with fields and a next_page cursor for --after")
     parser.add_argument("--global-sql", metavar="FILE", default=None, help="With --global: a file holding one read-only SELECT whose first column holds node ids, best first; tables node(id, type, label, summary, attrs_json), edge(src, rel, dst), node_fts joined through node_fts_key(docid, id)")
     from scripts.answer import add_topic_options
 
@@ -130,6 +141,74 @@ def _print_view_query(ctx: KBContext, view: CheckedView, found: ViewQuery, unind
     return _print_found(ctx, view, res)
 
 
+
+def _item_page(found: ViewQuery, page: Page, slice_rows: bool) -> tuple[list[dict[str, Any]], int, str | None]:
+    outcome = found.outcome
+    rows = {str(row["id"]): row for part in outcome.bundle.values()
+            if part.get("kind") in ("nodes", "graph")
+            for row in part.get("items", ()) if "attrs_json" in row and "id" in row}
+    if not slice_rows:
+        filtered = outcome.filtered[-1] if outcome.filtered else None
+        return list(rows.values()), filtered.matched if filtered else len(rows), (filtered.next or None) if filtered else None
+    ids = list(rows)
+    if page.after and page.after not in rows:
+        raise FilterError(f"--after {page.after!r}: start again without --after")
+    start = ids.index(page.after) + 1 if page.after else 0
+    shown = ids[start : start + page.limit]
+    following = shown[-1] if shown and start + len(shown) < len(ids) else None
+    return [rows[key] for key in shown], len(ids), following
+
+
+def _print_json(
+    ctx: KBContext, view: CheckedView, found: ViewQuery, page: Page, slice_rows: bool, unindexed: tuple[str, ...],
+    adapters: dict[str, EvidenceAdapter], fetched: list[str], mode: str,
+) -> int:
+    outcome = found.outcome
+    if not outcome.ok:
+        for err in outcome.errors:
+            print(f"FAIL query {with_fetch_line(err, ctx.kb_dir)}", file=sys.stderr)
+        return outcome.exit_code
+    try:
+        rows, total, following = _item_page(found, page, slice_rows)
+    except FilterError as exc:
+        print(f"FAIL query {mask_values(str(exc))}", file=sys.stderr)
+        return 2
+    if unindexed:
+        notice = unindexed_documents(unindexed, str(ctx.kb_dir))
+        empty = outcome.result == NOTHING and not (found.relations or found.breaks or found.values)
+        print(notice, file=sys.stderr)
+        if empty:
+            return 1
+    sources = own_sources(found.store.load_all(without=all_but("source")).table("source"))
+    packet, cited = _packet(
+        fs=ctx.fs, codec=ctx.codec, clock=ctx.clock, pack=ctx.pack, evidence_adapters=adapters, view=view,
+        result=found, sources=sources, kb_label=ctx.kb_dir.name, kb_dir=str(ctx.kb_dir),
+        dump_dir=str(ctx.dump_dir), fetched=fetched, sync_mode=mode, unverified_badge="미확인", peers=ctx.peers, files_on=files_on,
+    )
+    facts = with_fields(packet.facts, outcome.bundle)
+    items = []
+    for row in rows:
+        items.append({key: row[key] for key in ("id", "type", "label", "summary", "confidence") if key in row}
+                     | {"fields": attrs_of(row)})
+    kept = {row["id"] for row in rows}
+    links, more = linked_evidence(content_words(outcome.question), view.links, list(kept),
+                                  ctx.folders, originals_of(ctx.folders), view.by_person)
+    warnings = [*result_warnings(outcome), *_of_others(view, links, outcome.result),
+                *_of_rows(view, found, packet, cited, False), *_of_originals(found, ())]
+    packet = replace(
+        packet, facts=tuple(f for f in facts if f.id in kept or f.node_type == "chunk"),
+        filter=tuple(f.to_dict() for f in outcome.filtered), result=outcome.result,
+        beside=found.beside, links=tuple(links), links_left_out=more,
+        missing=tuple(outcome.missing), stands=tuple(outcome.stands), near=tuple(outcome.near),
+        left_out=outcome.left_out, edges_left_out=outcome.edges_left_out, leads_left_out=outcome.leads_left_out,
+        relations=tuple(found.relations), breaks=tuple(found.breaks), values=tuple(found.values),
+        warnings=tuple(dict.fromkeys(warnings)),
+    )
+    print(json.dumps(packet.to_dict() | {"items": mask_tree(items), "total_count": total, "next_page": following},
+                     ensure_ascii=False, indent=2))
+    return 0
+
+
 def _print_wide_query(ctx: KBContext, said: str | None, unindexed: tuple[str, ...]) -> int:
     if unindexed:
         notice = unindexed_documents(unindexed, str(ctx.kb_dir))
@@ -144,7 +223,7 @@ def _print_wide_query(ctx: KBContext, said: str | None, unindexed: tuple[str, ..
 
 
 def _as_answer(args: argparse.Namespace, argv: list[str]) -> int:
-    """There is one JSON shape for what a KB says, that of answer.py: this command has no second one."""
+    """Use the answer renderers for topics and specialized lists."""
     if args.wide or args.quick or args.global_words or args.global_sql:
         flag = "--json" if args.json else "--topic"
         print(f"FAIL query {flag} does not go with --global or --quick: their lists of places are text only", file=sys.stderr)
@@ -167,12 +246,26 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
     return args
 
 
+def _question_inputs(args: argparse.Namespace, pack: Pack) -> tuple[QueryPlan | None, str | None]:
+    try:
+        plan = plan_of(args, pack)
+    except Exception as exc:  # noqa: BLE001
+        raise FilterError(f"invalid plan: {exc}") from exc
+    try:
+        sql = None if args.global_sql is None else Path(args.global_sql).read_text(encoding="utf-8-sig")
+    except (OSError, UnicodeDecodeError) as exc:
+        raise FilterError(f"--global-sql names a file that cannot be read: {exc}") from exc
+    return plan, sql
+
+
 @closes_snapshots("query")
 def main(argv: list[str] | None = None) -> int:
     args = _parse_args(argv)
-    if args.json or args.topic:
+    if args.topic or args.json and (args.wide or args.quick or args.group_of is not None or wants_deleted(args)):
         return _as_answer(args, sys.argv[1:] if argv is None else argv)
 
+    if args.json:
+        args.fmt = "json"
     offline = args.offline or args.sync == "manual"
     try:
         ctx = load_kb_context(args.kb, offline=offline, document_query=not wants_deleted(args))
@@ -185,25 +278,16 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     if args.kb.why not in ("", "--kb"):
-        print(f"KB: {args.kb.label} ({args.kb.why})")
+        print(f"KB: {args.kb.label} ({args.kb.why})", file=sys.stderr if args.json else sys.stdout)
 
     try:
         if wants_deleted(args):
             print(deleted_text(deleted_of(args, ctx), args, ctx))
             return 0
         listing, wide, where, page = search_of(args, ctx)
+        plan, sql = _question_inputs(args, ctx.pack)
     except FilterError as exc:
         print(f"FAIL query {mask_values(str(exc))}", file=sys.stderr)
-        return 2
-    try:
-        plan = plan_of(args, ctx.pack)
-    except Exception as exc:  # noqa: BLE001
-        print(f"FAIL query invalid plan: {mask_values(str(exc))}", file=sys.stderr)
-        return 2
-    try:
-        sql = None if args.global_sql is None else Path(args.global_sql).read_text(encoding="utf-8-sig")
-    except (OSError, UnicodeDecodeError) as exc:
-        print(f"FAIL query --global-sql names a file that cannot be read: {exc}", file=sys.stderr)
         return 2
 
     adapters = make_evidence_adapters(ctx.kb_dir, offline=offline)
@@ -211,7 +295,7 @@ def main(argv: list[str] | None = None) -> int:
     history = make_history()
     mode = sync_mode_of("manual" if offline else args.sync, "manual", bool(ctx.snapshotted) and not offline)
     with step("check"):
-        _, errors = refresh_stamp(
+        fetched, errors = refresh_stamp(
             ctx.fs, ctx.codec, ctx.clock, vcs_by_kind,
             kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir), mode=mode, ttl_seconds=1800,
         )
@@ -232,8 +316,11 @@ def main(argv: list[str] | None = None) -> int:
             for err in errors:
                 print(f"FAIL query {err}", file=sys.stderr)
             return 1
+        old_after = args.after
         if not as_of_today(args, ctx, view):
-            return 0
+            return 2 if args.json else 0
+        if args.json and page and old_after != args.after:
+            page = replace(page, after=args.after)
         if listing:
             try:
                 print(list_text(groups_of(args, ctx, view)))
@@ -242,7 +329,7 @@ def main(argv: list[str] | None = None) -> int:
                 return 2
             return 0
         if missing := missing_texts(ctx.codec, str(ctx.dump_dir), where.sources):
-            print(missing.sentence(str(ctx.kb_dir)))
+            print(missing.sentence(str(ctx.kb_dir)), file=sys.stderr if args.json else sys.stdout)
         unindexed = unindexed_in_scope(view, where.sources)
         if wide:
             try:
@@ -256,13 +343,18 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"FAIL query {mask_values(str(exc))}", file=sys.stderr)
                 return 2
             return _print_wide_query(ctx, said, unindexed)
+        requested = page or Page(limit=min(20, ctx.pack.max_rows))
+        local_page = args.json and bool(args.question or plan)
+        search_page = replace(requested, limit=ctx.pack.max_rows, after="") if local_page else requested if args.json else page
         with step("search"):
             found = query_view(
                 ctx.fs, ctx.codec, ctx.clock, ctx.pack, adapters, view,
                 kb_dir=str(ctx.kb_dir), dump_dir=str(ctx.dump_dir), include_stale=args.include_stale,
                 question=args.question, plan=plan, use_alignment=not args.no_align, cache=cache_or_none(ctx.cfg.cache), with_dates=True,
-                where=where, page=page and page_of(args, ctx.pack, where), grouper=ctx.cfg.grouper, files_on=files_on, values=lambda: asked_values(ctx),
+                where=where, page=search_page, grouper=ctx.cfg.grouper, files_on=files_on, values=lambda: asked_values(ctx),
             )
+        if args.json:
+            return _print_json(ctx, view, found, requested, local_page, unindexed, adapters, fetched, mode)
     return _print_view_query(ctx, view, found, unindexed)
 
 

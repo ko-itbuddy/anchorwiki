@@ -6,6 +6,7 @@ import argparse
 import json
 import sys
 from pathlib import Path
+from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -27,7 +28,11 @@ from kagkit.adapters.reader.cli_reader import (  # noqa: E402
 )
 from kagkit.adapters.reader.config import load_models_config  # noqa: E402
 from kagkit.adapters.reader.ollama_reader import OllamaReaderAdapter  # noqa: E402
-from kagkit.domain.redaction import mask_tree  # noqa: E402
+from kagkit.adapters.fs import LocalFS  # noqa: E402
+from kagkit.adapters.system.file_lock import take_lock  # noqa: E402
+from kagkit.application.reader_batch_uc import run_batch  # noqa: E402
+from kagkit.domain.reader_batch import BatchItem  # noqa: E402
+from kagkit.domain.redaction import mask_tree, mask_values  # noqa: E402
 from scripts._output import plain_output  # noqa: E402
 from kagkit.adapters.reader.rule_reader import RuleReaderAdapter  # noqa: E402
 
@@ -53,6 +58,44 @@ def _make_reader(backend: str, cfg: dict[str, dict[str, str]], model_override: s
     raise ValueError(f"unknown reader backend: {backend!r}")
 
 
+def _batch(args: argparse.Namespace, cfg: dict[str, dict[str, str]]) -> int:
+    try:
+        src, checkpoint = args.input, args.checkpoint
+        queue = checkpoint.with_name(checkpoint.name + ".escalations.jsonl")
+        lock = checkpoint.with_name(checkpoint.name + ".lock")
+        if len({path.resolve() for path in (src, checkpoint, queue, lock)}) != 4 or lock.is_symlink():
+            raise ValueError("input, checkpoint, queue, and lock must be separate files")
+        items = []
+        for line in src.read_text(encoding="utf-8").splitlines():
+            if not line.strip():
+                continue
+            raw = json.loads(line)
+            if not isinstance(raw, dict) or raw.keys() != {"id", "text"} or not all(isinstance(value, str) for value in raw.values()):
+                raise ValueError("each input line must be a JSON object with string id and text")
+            items.append(BatchItem(raw["id"], raw["text"]))
+        if args.backend == "codex-oss":
+            if not args.model:
+                raise ValueError("--model is required for codex-oss")
+            reader: OllamaReaderAdapter | CodexCliReaderAdapter = CodexCliReaderAdapter(model=args.model, use_oss=True)
+        else:
+            host = cfg["ollama"]["host"]
+            endpoint = urlsplit(host)
+            if endpoint.hostname not in {"localhost", "127.0.0.1", "::1"} or endpoint.username or endpoint.scheme not in {"http", "https"}:
+                raise ValueError("batch requires an Ollama loopback endpoint")
+            model = args.model or cfg["ollama"]["model"]
+            if model.casefold().endswith((":cloud", "-cloud")):
+                raise ValueError("batch requires a local Ollama model")
+            reader = OllamaReaderAdapter(host=host, model=model)
+        with lock.open("a+b") as handle:
+            take_lock(handle)
+            result = run_batch(items, f"{args.backend}:{reader.model}", reader.generate_batch, checkpoint, queue, LocalFS().replace_text)
+    except (OSError, RuntimeError, ValueError) as exc:
+        print(f"FAIL reader batch {mask_values(str(exc), words=True)}", file=sys.stderr)
+        return 1
+    print(json.dumps(mask_tree({**result, "queue": str(queue)}), ensure_ascii=False))
+    return 0
+
+
 @plain_output()
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
@@ -73,12 +116,20 @@ def main(argv: list[str] | None = None) -> int:
     p_sum.add_argument("--model", default=None, help="Optional model override")
     p_sum.add_argument("--image", default=None, help="Optional unit image for vision-capable backends")
 
+    p_batch = sub.add_parser("batch", help="Read local JSONL items with a resumable checkpoint")
+    p_batch.add_argument("--input", required=True, type=Path, help='JSONL with {"id":"…","text":"…"} on each line')
+    p_batch.add_argument("--checkpoint", required=True, type=Path, help="Batch state file (also names the escalation queue)")
+    p_batch.add_argument("--backend", choices=["ollama", "codex-oss"], default="ollama")
+    p_batch.add_argument("--model")
     args = parser.parse_args(argv)
     try:
         cfg = load_models_config(ROOT)
     except ValueError as exc:
         print(f"FAIL reader {exc}", file=sys.stderr)
         return 2
+
+    if args.cmd == "batch":
+        return _batch(args, cfg)
 
     if args.cmd == "status":
         ol = OllamaReaderAdapter(host=cfg["ollama"]["host"], model=cfg["ollama"]["model"])

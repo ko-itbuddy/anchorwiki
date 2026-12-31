@@ -52,14 +52,18 @@ class _CliReader:
         """The command and what it reads from standard input."""
         raise NotImplementedError
 
+    def _generate(self, prompt: str) -> str:
+        rc, out, err = self._runner(*self._command(prompt))
+        if rc != 0:
+            raise RuntimeError(f"{self.label} failed (rc={rc}): {(err or out).strip()[:200]}")
+        return out
+
     def read_document(
         self, title: str, text: str, *, image_bytes: bytes | None = None
     ) -> dict[str, Any]:
         if image_bytes is not None:
             raise ValueError(f"{self.name} CLI reader adapter does not support image_bytes; use --backend ollama")
-        rc, out, err = self._runner(*self._command(_build_prompt(title, text)))
-        if rc != 0:
-            raise RuntimeError(f"{self.label} failed (rc={rc}): {(err or out).strip()[:200]}")
+        out = self._generate(_build_prompt(title, text))
         parsed = parse_reader_json(out, fallback_text=text)
         return {
             "backend": self.name,
@@ -91,6 +95,14 @@ class CodexCliReaderAdapter(_CliReader):
     ) -> None:
         super().__init__(model, runner)
         self.use_oss = use_oss
+
+    def generate_batch(self, prompt: str) -> str:
+        if not self.use_oss:
+            raise ValueError("batch requires a local Codex model")
+        rc, out, _ = self._runner(["codex", "exec", "--oss", "--ephemeral", "-m", self.model, "-"], prompt)
+        if rc != 0:
+            raise RuntimeError(f"local Codex reader failed (rc={rc})")
+        return out
 
     def _command(self, prompt: str) -> tuple[list[str], str]:
         return ["codex", "exec", "-m", self.model, *(["--oss"] if self.use_oss else []), prompt], ""

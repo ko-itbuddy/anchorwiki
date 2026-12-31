@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any
 
 from kagkit.adapters.cache._paths import default_cache_dir
-from kagkit.adapters.lsp.catalog import load_catalog, share_dir
+from kagkit.adapters.lsp.catalog import share_dir
 from kagkit.adapters.lsp.installer import RECEIPT
 from kagkit.adapters.plugin_sync import (
     Runner,
@@ -27,6 +27,7 @@ from kagkit.adapters.plugin_sync import (
 from kagkit.adapters.program import installed_plugins
 from kagkit.adapters.system.kind import windows_shells
 from kagkit.adapters.system.on_path import on_path
+from kagkit.adapters.vcs.push_hook import BESIDE, GitPushHook
 from kagkit.adapters.vcs.trust import only_mine, settings_dir
 from kagkit.domain.shell_words import quoted
 
@@ -277,17 +278,37 @@ def find_lsp_dirs(share_root: Path | None = None) -> list[Path]:
     root = share_dir() if share_root is None else share_root
     if not root.is_dir() or root.is_symlink():
         return []
-    try:
-        known = set(load_catalog())
-    except (OSError, ValueError):
-        known = set()
-    found: list[Path] = []
-    for child in sorted(root.iterdir()):
-        if child.name == "program" or child.is_symlink() or not child.is_dir():
-            continue
-        if (child / RECEIPT).is_file() or child.name in known:
-            found.append(child)
+    def dirs(parent: Path) -> list[Path]:
+        return sorted(path for path in parent.iterdir() if not path.is_symlink() and path.is_dir())
+
+    def installed(path: Path) -> bool:
+        receipt = path / RECEIPT
+        return not receipt.is_symlink() and receipt.is_file()
+
+    children = dirs(root)
+    found = [child for child in children if child.name not in ("program", "servers") and installed(child)]
+    servers = root / "servers"
+    if servers in children:
+        found.extend(version for name in dirs(servers) for version in dirs(name) if installed(version))
     return found
+
+
+def remove_lsp(dry_run: bool, home_dir: Path | None) -> list[UninstallOutcome]:
+    root = share_dir() / "servers"
+    try:
+        targets = find_lsp_dirs()
+    except OSError as exc:
+        return [UninstallOutcome("lsp", str(root), "failed", str(exc))]
+    outcomes = [remove_dir_safely("lsp", path, dry_run=dry_run, home_dir=home_dir) for path in targets]
+    if not dry_run and not root.is_symlink():
+        for parent in [*dict.fromkeys(path.parent for path in targets if path.parent.parent == root), root]:
+            if parent.is_dir() and not parent.is_symlink():
+                try:
+                    if not any(parent.iterdir()):
+                        parent.rmdir()
+                except OSError as exc:
+                    outcomes.append(UninstallOutcome("lsp", str(parent), "failed", str(exc)))
+    return outcomes
 
 
 def listed_kb_paths() -> list[Path]:
@@ -306,6 +327,34 @@ def listed_kb_paths() -> list[Path]:
         if isinstance(entry, dict) and isinstance(raw := entry.get("path"), str) and os.path.isabs(raw):
             paths.append(Path(raw))
     return paths
+
+
+def remove_kb_hooks(root: Path, *, dry_run: bool) -> list[UninstallOutcome]:
+    try:
+        paths = listed_kb_paths()
+    except (OSError, ValueError) as exc:
+        return [UninstallOutcome("git hooks", "registered KBs", "failed", str(exc))]
+    outcomes: list[UninstallOutcome] = []
+    seen: set[Path] = set()
+    for path in paths:
+        if not path.is_dir():
+            continue
+        try:
+            hook = GitPushHook(path, root)
+            common = hook.common
+            if common is None or common in seen:
+                continue
+            seen.add(common)
+            if (common / "hooks").is_symlink():
+                outcomes.append(UninstallOutcome("git hooks", str(common), "failed", "hooks directory is a symlink"))
+                continue
+            targets = [p for p in (common / "hooks" / "pre-push", common / BESIDE) if hook._own(p)]
+            if targets and (dry_run or hook.take_out()):
+                outcomes.extend(UninstallOutcome("git hook", str(p), "dry-run" if dry_run else "removed",
+                                                "would remove owned hook" if dry_run else "") for p in targets)
+        except (OSError, RuntimeError, ValueError) as exc:
+            outcomes.append(UninstallOutcome("git hooks", str(path), "failed", str(exc)))
+    return outcomes
 
 
 def remove_dir_safely(kind: str, path: Path, *, dry_run: bool, home_dir: Path | None = None) -> UninstallOutcome:
@@ -404,8 +453,7 @@ def collect_extras(
         if bundle_path.exists():
             outcomes.append(remove_dir_safely("cache", bundle_path, dry_run=dry_run, home_dir=home_dir))
     if lsp:
-        for server_dir in find_lsp_dirs():
-            outcomes.append(remove_dir_safely("lsp", server_dir, dry_run=dry_run, home_dir=home_dir))
+        outcomes.extend(remove_lsp(dry_run, home_dir))
     if config:
         cfg_path = settings_dir()
         if cfg_path.exists():

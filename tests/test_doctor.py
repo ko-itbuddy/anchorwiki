@@ -26,11 +26,13 @@ from kagkit import __version__  # noqa: E402
 from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.adapters.program import shim_target, starter, version_in  # noqa: E402
 from kagkit.adapters.vcs.git_env import run_git  # noqa: E402
-from kagkit.domain.model import UntrustedRepositoryError  # noqa: E402
+from kagkit.domain.model import Rows, UntrustedRepositoryError  # noqa: E402
 from kagkit.domain.versions_fit import NOTE, TO_PUBLISHED, WRONG, Finding, Shim, is_older, judge_guard, judge_kb, judge_manifests, judge_shim  # noqa: E402
-from scripts import add_source, anc, check, default, doctor, extract, fetch, init, lsp, push_check  # noqa: E402
+from kagkit.ports.rows import Why  # noqa: E402
+from scripts import add_source, anc, check, default, doctor, extract, fetch, init, lsp, push_check, query  # noqa: E402
 from scripts._python import python_too_old  # noqa: E402
-from test_which_kb import _Settings, run  # noqa: E402
+from scripts._wiring import load_kb_context  # noqa: E402
+from tests.test_which_kb import _Settings, run  # noqa: E402
 
 OLD, NEW = "0.2.0", "0.3.0"
 
@@ -193,6 +195,52 @@ class ReadingTest(_Settings):
         self.assertNotIn("Traceback", done.stderr)
 
 
+class CompanionTest(unittest.TestCase):
+    def test_missing_and_incompatible_are_notes(self) -> None:
+        with (mock.patch.object(doctor, "on_path", {"skillshare": "/bin/skillshare"}.get),
+              mock.patch.object(doctor, "_companion_version", return_value="")):
+            report = {one.about: one for one in doctor._companions()}
+        self.assertEqual(set(report), {"skillshare", "ollama", "jao"})
+        for name, finding in report.items():
+            self.assertEqual(finding.state, NOTE, name)
+            self.assertIn("skipped", finding.said)
+
+    def test_enabled_jao_owns_model_selection(self) -> None:
+        plugins = [{"id": "jao-orchestrator@example", "enabled": True, "version": "1.2.3"}]
+        with mock.patch.object(doctor, "_listed", return_value=plugins):
+            result = doctor._jao_status("/bin/claude")
+        self.assertEqual(result.state, "ok")
+        self.assertIn("version 1.2.3", result.said)
+        self.assertIn("AnchorWiki defers", result.said)
+
+
+class QueryJSONTest(_Settings):
+    def test_filtered_pages_include_field_values(self) -> None:
+        shop = self.kb("a/kb")
+        ctx = load_kb_context(str(shop), sources="skip")
+        rows = Rows.empty()
+        for key in ("one", "two"):
+            rows.upsert("node", {"id": f"decision.{key}", "type": "decision", "label": key, "summary": "Example",
+                                 "attrs_json": '{"state":"open"}', "origin": "agent", "confidence": "heuristic"})
+        with ctx.codec.change(str(ctx.dump_dir)) as unit:
+            unit.become(rows, of=unit.mark())
+            self.assertFalse(unit.keep(Why()))
+        base = ["--kb", str(shop), "--json", "--type", "decision", "--limit", "1", "--offline"]
+        code, out, err = run(query, *base)
+        self.assertEqual(code, 0, err)
+        page = json.loads(out)
+        self.assertGreater(page["total_count"], 1)
+        self.assertEqual(len(page["items"]), 1)
+        self.assertEqual(page["items"][0]["fields"]["state"], "open")
+        self.assertEqual(page["next_page"], page["items"][0]["id"])
+        code, out, err = run(query, *base, "--after", page["next_page"])
+        self.assertEqual(code, 0, err)
+        second = json.loads(out)
+        self.assertEqual(second["total_count"], page["total_count"])
+        self.assertNotEqual(second["items"][0]["id"], page["items"][0]["id"])
+        self.assertIsNone(second["next_page"])
+
+
 class DoctorTest(_Settings):
     def setUp(self) -> None:
         super().setUp()
@@ -224,7 +272,7 @@ class DoctorTest(_Settings):
         code, found = self.asked()
         self.assertEqual((code, found["kb shop"]["state"]), (0, "ok"), found)
         notes = {name for name, one in found.items() if one["state"] == NOTE}
-        self.assertEqual(notes, {"anc", "guard", "text shop"})  # the copy of the wiki lies here without its originals
+        self.assertEqual(notes, {"anc", "guard", "text shop", "jao", "ollama", "skillshare"})
         code, out, _ = run(anc, "doctor")
         self.assertEqual(code, 0)
         self.assertTrue(out.endswith("ok doctor everything fits\n"), out)
@@ -505,7 +553,7 @@ class DoctorTest(_Settings):
 
     def test_anc_doctor_uses_the_package_environment_when_available(self) -> None:
         fake = (["/fake/venv/python", "-I", str(ROOT / "scripts" / "doctor.py")], {"A": "1"})
-        done = subprocess.CompletedProcess(fake[0], 0)
+        done: subprocess.CompletedProcess[str] = subprocess.CompletedProcess(fake[0], 0)
         with (
             mock.patch.object(anc.parser_packages, "start_plain", return_value=fake),
             mock.patch.object(anc.subprocess, "run", return_value=done) as started,
@@ -550,7 +598,7 @@ class DoctorTest(_Settings):
         shop = self.kb("a/kb", "shop")
         self.kb("b/kb", "other")
         fake = (["/fake/venv/python", "-I", str(ROOT / "scripts" / "doctor.py")], {"A": "1"})
-        done = subprocess.CompletedProcess(fake[0], 0)
+        done: subprocess.CompletedProcess[str] = subprocess.CompletedProcess(fake[0], 0)
         with (
             mock.patch.object(anc.parser_packages, "start_plain", return_value=fake),
             mock.patch.object(anc.subprocess, "run", return_value=done) as started,
