@@ -80,6 +80,22 @@ class TestMarketing(unittest.TestCase):
                 self._braze_unit({"messages": {"webhook": {"body": body}}})
             write.assert_not_called()
 
+    def test_braze_rejects_free_text_customer_information_before_writing(self) -> None:
+        for body in ("Contact é@example.org", "customer_id\n: synthetic-demo-01"):
+            response = {"name": "Campaign", "messages": {"webhook": {"body": body}}}
+            reader = BrazeConnector(base_url=CAMPAIGN, token="test-only", http_get_json=lambda *_: response)
+            with self.subTest(body=body), tempfile.TemporaryDirectory() as tmp:
+                with patch("kagkit.adapters.connectors._unit.write_unit") as write:
+                    with self.assertRaisesRegex(ValueError, "customer information"):
+                        reader.sync_unit(reader.parse_target(CAMPAIGN), source_name="manual", source_dir=tmp)
+                    write.assert_not_called()
+                self.assertEqual(list(Path(tmp).glob("*.unit.md")), [])
+
+    def test_braze_preserves_customer_placeholder_after_line_break(self) -> None:
+        body = "customer_id\n: {{${user_id}}}"
+        text, _ = self._braze_unit({"messages": {"webhook": {"body": body}}})
+        self.assertIn(body, text)
+
     def test_braze_template_limits_apply_before_writing(self) -> None:
         encoded = '{"body": "Welcome"}'
         for _ in range(4):

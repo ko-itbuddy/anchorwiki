@@ -26,8 +26,8 @@ _MAX_JSON_UNWRAPS = 4
 _MAX_TEMPLATE_NODES = 512
 _ASCII_ALNUM = frozenset("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789")
 _TOKEN = _ASCII_ALNUM | frozenset("_.-")
-_EMAIL_LOCAL = _TOKEN | {"+"}
-_EMAIL_DOMAIN = _ASCII_ALNUM | frozenset(".-")
+_EMAIL_LOCAL = "_+.-"
+_EMAIL_DOMAIN = "_.-"
 _ASSIGNMENT_END = frozenset(",;}]\n\r")
 
 
@@ -37,21 +37,23 @@ def _skip(text: str, start: int, chars: str | frozenset[str]) -> int:
     return start
 
 
+def _skip_whitespace(text: str, start: int) -> int:
+    while start < len(text) and text[start].isspace():
+        start += 1
+    return start
+
+
 def _placeholder_end(text: str, start: int) -> int:
     if not text.startswith("{{", start):
         return -1
-    pos = start + 2
-    while pos < len(text) and text[pos].isspace():
-        pos += 1
+    pos = _skip_whitespace(text, start + 2)
     wrapped = text.startswith("${", pos)
     if wrapped:
         pos += 2
     end = _skip(text, pos, _TOKEN)
     if end == pos or (wrapped and not text.startswith("}", end)):
         return -1
-    pos = end + int(wrapped)
-    while pos < len(text) and text[pos].isspace():
-        pos += 1
+    pos = _skip_whitespace(text, end + int(wrapped))
     return pos + 2 if text.startswith("}}", pos) else -1
 
 
@@ -72,19 +74,20 @@ def _has_email(text: str) -> bool:
     at = text.find("@")
     while at != -1:
         left = at
-        while left > max(0, at - 64) and text[left - 1] in _EMAIL_LOCAL:
+        while left > max(0, at - 64) and (text[left - 1].isalnum() or text[left - 1] in _EMAIL_LOCAL):
             left -= 1
         if left < at:
             end = at + 1
             limit = min(len(text), end + 255)
-            while end < limit and text[end] in _EMAIL_DOMAIN:
+            while end < limit and (text[end].isalnum() or text[end] in _EMAIL_DOMAIN):
                 end += 1
             domain = text[at + 1:end]
             # A sentence-ending period is outside the address.
             if domain.endswith(".") and not domain.endswith(".."):
                 domain = domain[:-1]
             host, dot, suffix = domain.rpartition(".")
-            if dot and host and not host.startswith(".") and ".." not in domain and len(suffix) >= 2 and suffix.isalpha():
+            if (dot and host and not host.startswith(".") and ".." not in domain
+                    and len(suffix) >= 2 and suffix.isascii() and suffix.isalpha()):
                 return True
         at = text.find("@", at + 1)
     return False
@@ -134,7 +137,7 @@ def _has_phone(text: str) -> bool:
 
 
 def _placeholder_assignment(text: str, start: int) -> bool:
-    pos = _skip(text, start, " \t")
+    pos = _skip_whitespace(text, start)
     if pos < len(text) and text[pos] in ('"', "'"):
         end = text.find(text[pos], pos + 1)
         return end != -1 and _is_placeholder(text[pos + 1:end].strip())
@@ -158,11 +161,11 @@ def _has_private_assignment(text: str) -> bool:
         starts = [*starts[-2:], pos]
         end = _skip(text, pos, _TOKEN)
         after_quote = end + int(end < len(text) and text[end] in ('"', "'"))
-        marker = _skip(text, after_quote, " \t")
+        marker = _skip_whitespace(text, after_quote)
         if marker < len(text) and text[marker] in ":=" and _private_name(text[starts[0]:end]):
             if not _placeholder_assignment(text, marker + 1):
                 return True
-        if end == marker or after_quote != end or "\t" in text[end:marker]:
+        if end == marker or after_quote != end or any(ch != " " for ch in text[end:marker]):
             starts.clear()
         pos = marker
     return False

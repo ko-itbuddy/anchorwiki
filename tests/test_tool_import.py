@@ -70,6 +70,12 @@ class TestToolImport(unittest.TestCase):
     def test_jira_export_with_pages_remaining(self) -> None:
         self._assert_jira_refused_before_writing({"isLast": False, "fields": {"description": "A complete paragraph."}})
 
+    def test_jira_rejects_truncation_markers_with_long_whitespace(self) -> None:
+        for description in ("A paragraph. [" + " " * 32 + "truncated]",
+                            "A paragraph. [cut" + " " * 32 + "off]"):
+            with self.subTest(description=description):
+                self._assert_jira_refused_before_writing({"fields": {"description": description}})
+
     def test_jira_offset_pagination_requires_the_complete_ticket(self) -> None:
         fields = {"description": "A paragraph."}
         for paging in ({"startAt": 0, "maxResults": 1, "total": 2}, {"offset": 1},

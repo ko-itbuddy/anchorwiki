@@ -42,10 +42,24 @@ def _cut(text: str) -> bool:
     folded = text.casefold()
     start = folded.find("[")
     while start != -1:
-        end = folded.find("]", start + 1, start + 33)
-        if end != -1 and " ".join(folded[start + 1:end].split()) in ("truncated", "cut off"):
-            return True
-        start = folded.find("[", start + 1)
+        pos = start + 1
+        while pos < len(folded) and folded[pos].isspace():
+            pos += 1
+        tail = pos
+        if folded.startswith("truncated", pos):
+            tail = pos + len("truncated")
+        elif folded.startswith("cut", pos):
+            off = pos + len("cut")
+            while off < len(folded) and folded[off].isspace():
+                off += 1
+            if off > pos + len("cut") and folded.startswith("off", off):
+                tail = off + len("off")
+        if tail > pos:
+            while tail < len(folded) and folded[tail].isspace():
+                tail += 1
+            if tail < len(folded) and folded[tail] == "]":
+                return True
+        start = folded.find("[", pos)
     start = folded.find("output ")
     while start != -1:
         if start == 0 or not _word_char(folded[start - 1]):
