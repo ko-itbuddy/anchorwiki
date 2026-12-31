@@ -124,13 +124,13 @@ class TestExtract(unittest.TestCase):
         self.assertFalse(any(row["row_key"] == key for row in rows.table("evidence")))
 
     def test_ids_do_not_depend_on_other_sources_or_files(self) -> None:
-        self.kb.extract()
+        self.assertTrue(self.kb.extract(jobs=True).ok)
         before = {n["id"] for n in self.kb.rows().table("node")}
         other = self.tmp / "beta"
         commit(other, {"store.py": "def write_row(row):\n    return row\n"})
         commit(self.repo, {"sub/store.py": "def write_row(row):\n    return row\n"})
         self.kb.source("beta", other)
-        self.kb.extract()
+        self.assertTrue(self.kb.extract().ok)
         after = {n["id"] for n in self.kb.rows().table("node")}
         self.assertLessEqual(before, after)
         self.assertEqual(
@@ -138,15 +138,23 @@ class TestExtract(unittest.TestCase):
             {
                 "mod.alpha/sub/store.py",
                 "fn.alpha/sub/store.py::write_row",
-                "job.alpha/sub/store.py::write_row",
-                "topic.alpha/sub/store.py::row",
                 "mod.beta/store.py",
                 "fn.beta/store.py::write_row",
-                "job.beta/store.py::write_row",
-                "topic.beta/store.py::row",
                 "idx.beta/",
             },
         )
+        self.assertTrue(self.kb.extract(jobs=True).ok)
+        with_jobs = {n["id"] for n in self.kb.rows().table("node")}
+        self.assertEqual(
+            with_jobs - after,
+            {
+                "job.alpha/sub/store.py::write_row",
+                "topic.alpha/sub/store.py::row",
+                "job.beta/store.py::write_row",
+                "topic.beta/store.py::row",
+            },
+        )
+        self.assertLessEqual(after, with_jobs)
 
     def test_reextraction_keeps_hand_edits_and_lowers_only_changed_confirmed_rows(self) -> None:
         self.kb.extract()
