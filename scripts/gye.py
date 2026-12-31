@@ -153,7 +153,18 @@ def retire_legacy_setup() -> int:
             return 1
     config = Path.home() / ".config"
     if (config / "anchorwiki").is_dir() and not (config / "gungye-wiki").exists():
-        print("note: legacy settings remain in ~/.config/anchorwiki; copy knowledge-bases.toml and trusted-folders.txt to ~/.config/gungye-wiki")
+        print(
+            "note: legacy settings remain in ~/.config/anchorwiki\n"
+            "  On POSIX, create the destination directory with mode 700 using install -d -m 700 ~/.config/gungye-wiki.\n"
+            "  Copy only the files that exist. To migrate, copy knowledge-bases.toml and trusted-folders.txt "
+            "to ~/.config/gungye-wiki.\n"
+            "  On POSIX, set the copied files to mode 600.\n"
+            "  For each existing wiki, run gye build --kb <name or path> before the first gye check.\n"
+            "  For an archive install, gye self uninstall removes the installed Gungye Wiki program, its owned launcher, "
+            "and any marked legacy launcher. It also removes AI tool integrations and owned wiki hooks by default.\n"
+            "  It keeps the previous program in ~/.local/share/anchorwiki/program, both versions' settings and caches, "
+            "and your wikis. Verify the copied settings before removing the previous program or settings yourself."
+        )
     return 0
 
 
