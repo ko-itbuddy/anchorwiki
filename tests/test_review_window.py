@@ -10,20 +10,25 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import cast
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import tests  # noqa: F401 - use isolated settings
 from kagkit.adapters.clock import FixedClock
+from kagkit.adapters.evidence.doc_adapter import DocEvidenceAdapter
+from kagkit.adapters.evidence.web_adapter import WebEvidenceAdapter
 from kagkit.adapters.fs import LocalFS
 from kagkit.adapters.pack_toml import TomlPackLoader
 from kagkit.adapters.store.sqlite_store import faults_of
 from kagkit.application.gateway import init_kb, record_row
 from kagkit.application.review_window_uc import ReviewWindow
-from kagkit.domain.model import Anchor, Drift, DriftStatus, Locator, Source
+from kagkit.domain.model import Anchor, Drift, DriftStatus, Locator, Rows, Source
+from kagkit.domain.personal_data import Settings
 from kagkit.domain.review_window import AI_SESSION_VARS, HUMAN_ONLY, Excerpt, WindowItem, require_human, validate_verdicts
+from kagkit.domain.text_hash import sha256_text
 from kagkit.ports.protocols import EvidenceAdapter
 from scripts import review_window
 from tests.living_codec import WikiCodec
@@ -118,7 +123,7 @@ class GatewayTests(unittest.TestCase):
             "attrs_json": '{"path":"app.py","symbol":"example"}', "origin": "agent", "confidence": "heuristic",
         }, [{
             "kind": "code", "source": "manual", "locator_json": {"path": "app.py", "line": 1},
-            "anchor_json": {"commit": "abc123", "sha256": "ab" * 32},
+            "anchor_json": {"commit": "abc123", "sha256": sha256_text(Evidence().text)},
         }])
         self.assertTrue(node.ok, node.error)
         self.evidence = Evidence()
@@ -153,6 +158,89 @@ class GatewayTests(unittest.TestCase):
         self.assertEqual(piece.old_text, "다음 영업일에 처리합니다.")
         self.assertEqual(piece.current_text, self.evidence.text)
         self.assertFalse(item.has_displayable_evidence())
+
+    def test_same_status_does_not_vouch_for_changed_text(self) -> None:
+        self.evidence.text = "당일 처리합니다."
+        item = self.item()
+        self.assertTrue(item.evidence[0].changed)
+        self.assertFalse(item.evidence_ok)
+
+    def adapter_item(self, adapter: EvidenceAdapter, src: Source, loc: Locator, anc: Anchor) -> WindowItem:
+        rows = Rows({
+            "source": [src.to_row()],
+            "node": [{"id": "fn.example", "type": "function", "label": "Delivery takes two days.",
+                      "summary": "", "attrs_json": "{}", "origin": "agent", "confidence": "heuristic"}],
+            "evidence": [{"row_key": ROW_KEY, "seq": 1, "source": src.name, "kind": loc.kind,
+                          "locator_json": loc.to_json(), "anchor_json": anc.to_json()}],
+        })
+        window = replace(self.window, adapters={loc.kind: adapter})
+        item, = window._queue(rows)
+        return item
+
+    def test_web_move_with_changed_quote_blocks_pass(self) -> None:
+        page = self.kb.parent / "page.md"
+        page.write_text("Delivery policy. Takes two days.\n", encoding="utf-8")
+        adapter = WebEvidenceAdapter()
+        src = Source("manual", "web", str(page))
+        loc = Locator("web", {"fragment": "Delivery policy"})
+        anc = adapter.anchor(src, loc)
+        self.assertTrue(self.adapter_item(adapter, src, loc, anc).has_displayable_evidence())
+
+        page.write_text("Delivery policy. Takes one day.\n", encoding="utf-8")
+        self.assertEqual(adapter.is_current(src, loc, anc).status, DriftStatus.MOVED)
+        item = self.adapter_item(adapter, src, loc, anc)
+        piece, = item.evidence
+        self.assertTrue(piece.changed)
+        self.assertEqual(piece.current_text, "Delivery policy. Takes one day.")
+        self.assertIsNone(piece.old_text)
+        self.assertFalse(item.evidence_ok)
+        with self.assertRaisesRegex(ValueError, "현재 근거"):
+            validate_verdicts([_verdict(item)], [item], {}, stdin_tty=True, display=True)
+
+    def test_doc_history_only_displays_the_verified_original_quote(self) -> None:
+        old = "Delivery takes two days."
+        current = "Delivery takes one day."
+        revisions = {"1": old, "2": current}
+
+        def fetch(src: Source, doc_id: str, revision: str) -> str:
+            if revision not in revisions:
+                raise FileNotFoundError(revision)
+            return f"# Delivery\n\n{revisions[revision]}\n"
+
+        bus = Mock(current_revision=Mock(return_value="1"), fetch_doc=Mock(side_effect=fetch))
+        adapter = DocEvidenceAdapter(revision_port=bus)
+        src = Source("manual", "doc", str(self.kb))
+        loc = Locator("doc", {"doc_id": "page.md", "section": "Delivery", "paragraph": 1})
+        anc = adapter.anchor(src, loc)
+        bus.current_revision.return_value = "2"
+        self.assertIsNone(adapter.text_then(src, loc, anc))
+
+        revisions["2"] = old
+        self.assertEqual(adapter.is_current(src, loc, anc).status, DriftStatus.MOVED)
+        self.assertTrue(self.adapter_item(adapter, src, loc, anc).has_displayable_evidence())
+        revisions["2"] = current
+
+        cases = (
+            (old, old),
+            ("Different historical text.", None),
+            (f"{old}\n\n# Contact\n\nMember number M-12345678.", None),
+            (None, None),
+        )
+        settings = Settings(patterns=(("member_no", "M-[0-9]{8}"),))
+        for historical, expected in cases:
+            with self.subTest(historical=historical), patch(
+                "kagkit.application.review_window_uc.personal_rules", return_value=settings,
+            ):
+                if historical is None:
+                    del revisions["1"]
+                else:
+                    revisions["1"] = historical
+                item = self.adapter_item(adapter, src, loc, anc)
+                piece, = item.evidence
+                self.assertTrue(piece.changed)
+                self.assertEqual(piece.current_text, current)
+                self.assertEqual(piece.old_text, expected)
+                self.assertFalse(item.evidence_ok)
 
     def test_empty_unreadable_and_unresolved_excerpts_are_blocked(self) -> None:
         self.evidence.text = " \n "

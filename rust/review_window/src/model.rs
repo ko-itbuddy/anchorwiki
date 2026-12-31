@@ -28,11 +28,34 @@ impl ReviewItem {
                 .iter()
                 .all(|piece| !piece.changed && !piece.text.trim().is_empty())
     }
+
+    pub(crate) fn cjk_chars(&self) -> impl Iterator<Item = char> + '_ {
+        let excerpts = self.evidence.iter().flat_map(|piece| {
+            [
+                Some(piece.source.as_str()),
+                Some(piece.text.as_str()),
+                piece.old_text.as_deref(),
+                piece.current_text.as_deref(),
+            ]
+            .into_iter()
+            .flatten()
+            .flat_map(str::chars)
+        });
+        self.statement.chars().chain(excerpts).filter(|ch| {
+            matches!(*ch,
+                '\u{1100}'..='\u{11ff}' | '\u{2e80}'..='\u{33ff}' | '\u{3400}'..='\u{4dbf}' |
+                '\u{4e00}'..='\u{9fff}' | '\u{a960}'..='\u{a97f}' | '\u{ac00}'..='\u{d7ff}' |
+                '\u{f900}'..='\u{faff}' | '\u{fe30}'..='\u{fe4f}' | '\u{ff00}'..='\u{ffef}' |
+                '\u{1aff0}'..='\u{1b2ff}' | '\u{20000}'..='\u{2ffff}' | '\u{30000}'..='\u{323af}'
+            )
+        })
+    }
 }
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum ConfirmBlocked {
     MissingEvidence,
+    MissingGlyphs,
     MissingReason,
     EndOfQueue,
 }
@@ -54,14 +77,20 @@ pub struct Verdict {
 
 pub struct ReviewSession {
     items: Vec<ReviewItem>,
+    readable: Vec<bool>,
     current: usize,
     verdicts: Vec<Verdict>,
 }
 
 impl ReviewSession {
-    pub fn new(items: Vec<ReviewItem>) -> Self {
+    pub fn new(items: Vec<ReviewItem>, cjk_glyph_available: impl Fn(char) -> bool) -> Self {
+        let readable = items
+            .iter()
+            .map(|item| item.cjk_chars().all(&cjk_glyph_available))
+            .collect();
         Self {
             items,
+            readable,
             current: 0,
             verdicts: Vec::new(),
         }
@@ -71,11 +100,26 @@ impl ReviewSession {
         self.items.get(self.current)
     }
 
-    pub fn confirm_current(&mut self, reason: &str) -> Result<(), ConfirmBlocked> {
+    pub(crate) fn current_missing_glyphs(&self) -> bool {
+        self.readable.get(self.current) == Some(&false)
+    }
+
+    pub(crate) fn can_confirm(&self, reason: &str) -> Result<(), ConfirmBlocked> {
         let item = self.current().ok_or(ConfirmBlocked::EndOfQueue)?;
         if !item.has_displayable_evidence() {
             return Err(ConfirmBlocked::MissingEvidence);
         }
+        if self.current_missing_glyphs() {
+            return Err(ConfirmBlocked::MissingGlyphs);
+        }
+        if reason.trim().is_empty() {
+            return Err(ConfirmBlocked::MissingReason);
+        }
+        Ok(())
+    }
+
+    pub fn confirm_current(&mut self, reason: &str) -> Result<(), ConfirmBlocked> {
+        self.can_confirm(reason)?;
         self.decide(Decision::Pass, reason)
     }
 
@@ -146,7 +190,7 @@ mod tests {
             item(true, " \n ", false),
             item(true, "변경된 근거", true),
         ] {
-            let mut session = ReviewSession::new(vec![item]);
+            let mut session = ReviewSession::new(vec![item], |_| true);
             assert_eq!(
                 session.confirm_current("확인"),
                 Err(ConfirmBlocked::MissingEvidence)
@@ -157,12 +201,47 @@ mod tests {
     }
 
     #[test]
+    fn confirmation_requires_cjk_glyphs_only_for_items_that_use_them() {
+        let hangul_statement = item(true, "excerpt", false);
+        let mut hangul_excerpt = item(true, "근거", false);
+        hangul_excerpt.statement = "Statement".into();
+        let mut han_excerpt = item(true, "根據", false);
+        han_excerpt.statement = "Statement".into();
+        let mut ascii = item(true, "excerpt", false);
+        ascii.statement = "Statement".into();
+        let mut session = ReviewSession::new(
+            vec![hangul_statement, hangul_excerpt, han_excerpt, ascii],
+            |_| false,
+        );
+        for _ in 0..3 {
+            assert_eq!(
+                session.confirm_current("checked"),
+                Err(ConfirmBlocked::MissingGlyphs)
+            );
+            assert_eq!(session.decision_count(), 0);
+            session.skip_current();
+        }
+        session.confirm_current("checked").unwrap();
+
+        let mut partial = ReviewSession::new(vec![item(true, "근거", false)], |ch| ch != '거');
+        assert_eq!(
+            partial.confirm_current("checked"),
+            Err(ConfirmBlocked::MissingGlyphs)
+        );
+        let mut loaded = ReviewSession::new(vec![item(true, "근거", false)], |_| true);
+        loaded.confirm_current("checked").unwrap();
+    }
+
+    #[test]
     fn records_only_decisions_and_serializes_the_bridge_contract() {
-        let mut session = ReviewSession::new(vec![
-            item(true, "근거", false),
-            item(false, "", false),
-            item(true, "근거", false),
-        ]);
+        let mut session = ReviewSession::new(
+            vec![
+                item(true, "근거", false),
+                item(false, "", false),
+                item(true, "근거", false),
+            ],
+            |_| true,
+        );
         assert_eq!(
             session.confirm_current(" "),
             Err(ConfirmBlocked::MissingReason)

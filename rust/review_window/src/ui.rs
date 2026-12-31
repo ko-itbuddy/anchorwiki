@@ -1,4 +1,5 @@
 use std::cell::RefCell;
+use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -22,12 +23,17 @@ pub fn open(items: Vec<ReviewItem>) -> eframe::Result<Option<Vec<Verdict>>> {
         "AnchorWiki 검토",
         options,
         Box::new(move |context| {
-            let cjk_font_loaded = install_font(&context.egui_ctx);
+            let missing_glyphs = install_font(&context.egui_ctx, &items);
+            let session = ReviewSession::new(items, |ch| {
+                missing_glyphs
+                    .as_ref()
+                    .is_some_and(|missing| !missing.contains(&ch))
+            });
             Ok(Box::new(Window {
-                session: ReviewSession::new(items),
+                session,
                 saved: output,
                 reason: String::new(),
-                cjk_font_loaded,
+                cjk_font_loaded: missing_glyphs.is_some(),
             }))
         }),
     )?;
@@ -44,8 +50,8 @@ struct Window {
 impl eframe::App for Window {
     fn update(&mut self, context: &egui::Context, _frame: &mut eframe::Frame) {
         egui::CentralPanel::default().show(context, |ui| {
-            if !self.cjk_font_loaded {
-                ui.label("Install a Korean font to display Hangul.");
+            if !self.cjk_font_loaded || self.session.current_missing_glyphs() {
+                ui.label("Install a Korean or CJK font that covers the text in this item.");
             }
             ui.with_layout(egui::Layout::bottom_up(egui::Align::LEFT), |ui| {
                 if ui
@@ -67,7 +73,7 @@ impl eframe::App for Window {
                 let buttons = ui.horizontal(|ui| {
                     let has_reason = !self.reason.trim().is_empty();
                     let confirm = ui.add_enabled(
-                        item.has_displayable_evidence() && has_reason,
+                        self.session.can_confirm(&self.reason).is_ok(),
                         egui::Button::new("맞음"),
                     );
                     let refute = ui.add_enabled(has_reason, egui::Button::new("반박"));
@@ -121,15 +127,19 @@ fn show_excerpt(ui: &mut egui::Ui, excerpt: &Excerpt) {
     ui.columns(2, |columns| {
         columns[0].strong("이전 원문");
         columns[1].strong("현재 원문");
-        if excerpt.old_text.is_none() {
-            columns[0].weak("이전 원문을 읽을 수 없습니다.");
+        if excerpt
+            .old_text
+            .as_deref()
+            .is_none_or(|text| text.trim().is_empty())
+        {
+            columns[0].weak("이전 원문을 읽을 수 없습니다. Historical text is unavailable.");
         }
         if excerpt.current_text.is_none() {
             columns[1].weak("현재 원문을 읽을 수 없습니다.");
         }
     });
     let rows = diff::side_by_side(
-        excerpt.old_text.as_deref().unwrap_or_default(),
+        excerpt.old_text.as_deref(),
         excerpt.current_text.as_deref().unwrap_or_default(),
     );
     for row in rows {
@@ -155,17 +165,28 @@ fn show_line(ui: &mut egui::Ui, line: Option<&Line<'_>>, mark: Mark) {
     );
 }
 
-fn install_font(context: &egui::Context) -> bool {
+fn install_font(context: &egui::Context, items: &[ReviewItem]) -> Option<HashSet<char>> {
     for path in font_candidates() {
         let Ok(bytes) = fs::read(path) else { continue };
-        let index = (0..32).find(|index| {
-            FontRef::try_from_slice_and_index(&bytes, *index).is_ok_and(|font| {
+        let candidate = (0..32)
+            .filter_map(|index| {
+                FontRef::try_from_slice_and_index(&bytes, index)
+                    .ok()
+                    .map(|font| (index, font))
+            })
+            .find(|(_, font)| {
                 ['한', '맞', '반', '건']
                     .iter()
                     .all(|ch| font.glyph_id(*ch).0 != 0)
-            })
-        });
-        let Some(index) = index else { continue };
+            });
+        let Some((index, font)) = candidate else {
+            continue;
+        };
+        let missing = items
+            .iter()
+            .flat_map(ReviewItem::cjk_chars)
+            .filter(|ch| font.glyph_id(*ch).0 == 0)
+            .collect();
         let mut fonts = FontDefinitions::default();
         let mut system = FontData::from_owned(bytes);
         system.index = index;
@@ -180,9 +201,9 @@ fn install_font(context: &egui::Context) -> bool {
                 .push("system-korean".into());
         }
         context.set_fonts(fonts);
-        return true;
+        return Some(missing);
     }
-    false
+    None
 }
 
 fn font_candidates() -> Vec<PathBuf> {

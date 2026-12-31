@@ -12,11 +12,12 @@ from kagkit.application.cut_files import StoredPieces, original_notice
 from kagkit.application.evidence_gate_uc import stale_items
 from kagkit.application.review_uc import BatchDecision, apply_batch_reviews, partly_shown, review_items
 from kagkit.application.texts_uc import personal_rules
-from kagkit.domain.model import REVIEWABLE_TABLES, DriftStatus, Rows
+from kagkit.domain.model import REVIEWABLE_TABLES, Anchor, DriftStatus, Locator, Rows, Source
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.redaction import mask_values
 from kagkit.domain.review_window import Excerpt, WindowItem, validate_verdicts
 from kagkit.domain.row_hash import compute_row_sha256, row_key_for_row
+from kagkit.domain.text_hash import sha256_text
 from kagkit.ports.protocols import Clock, DumpCodec, EvidenceAdapter, RowChecker, WorkspaceFS
 
 
@@ -28,6 +29,46 @@ def _statement(table: str, key: str, row: Mapping[str, Any]) -> str:
         relation = f"{row['src']} — {row['rel']} → {row['dst']}"
         return "\n".join((relation, *words))
     return "\n".join(words) or key
+
+
+def _matches_quote(anc: Anchor, text: str, full: str = "") -> bool:
+    if not text.strip():
+        return False
+    paragraph_sha = anc.data.get("paragraph_sha256")
+    expected = paragraph_sha or anc.data.get("sha256")
+    if not expected:
+        return False
+    if anc.kind == "code":
+        return expected in (sha256_text(text), sha256_text(text.strip("\n")))
+    if expected == sha256_text(text.strip()):
+        return True
+    # Web and older paper anchors can record the whole page rather than the excerpt.
+    return bool(full and not paragraph_sha and anc.kind in ("web", "paper") and expected == sha256_text(full.strip()))
+
+
+def _historical_quote(
+    adapter: EvidenceAdapter, src: Source, loc: Locator, anc: Anchor, stored: StoredPieces,
+) -> str | None:
+    def visible(full: str, text: str) -> bool:
+        return not original_notice(src, loc, anc, full, text, stored.settings, stored.personal, adapter=adapter)
+
+    try:
+        full, text = adapter.read_full(src, loc, anc)
+    except (OSError, RuntimeError, KeyError, TypeError, ValueError):
+        full, text = "", ""
+    try:
+        # The KB reader checks its item digest during the anchored read.
+        if _matches_quote(anc, text, full) or (loc.kind == "kb" and anc.data.get("sha256") and text.strip()):
+            return text if visible(full, text) else None
+        if (then := getattr(adapter, "text_then", None)) is not None:
+            previous = then(src, loc, anc)
+            if previous and previous[0].strip() and visible("", previous[0]):
+                # The code adapter can also prove a projected excerpt against a blob-and-range digest.
+                if _matches_quote(anc, previous[0]) or (loc.kind == "code" and anc.data.get("sha256")):
+                    return str(previous[0])
+    except (OSError, RuntimeError, KeyError, TypeError, ValueError):
+        pass
+    return None
 
 
 @dataclass(frozen=True)
@@ -46,31 +87,31 @@ class ReviewWindow:
         source = mask_values(str(evidence["source"]))
         found = compare(self.fs, rows, self.pack, self.adapters, evidence, kb_dir=self.kb_dir, stored_pieces=stored)
         changed = found.drift.status in NO_LONGER_STANDS
+        needs_proof = found.drift.status in (DriftStatus.SAME, DriftStatus.MOVED)
         adapter, src, loc, anc = found.adapter, found.src, found.loc, found.anc
         if adapter is None or src is None or loc is None or anc is None or found.not_shown:
-            return Excerpt(source, changed=changed)
-        old: str | None = None
-        if changed and (then := getattr(adapter, "text_then", None)) is not None:
-            try:
-                previous = then(src, loc, anc)
-                if previous and not original_notice(
-                    src, loc, anc, "", previous[0], stored.settings, stored.personal, adapter=adapter,
-                ):
-                    old = mask_values(previous[0], code=loc.kind == "code")
-            except (OSError, RuntimeError, KeyError, TypeError, ValueError):
-                pass
-        if found.drift.status in (DriftStatus.GONE, DriftStatus.UNCHECKED):
-            return Excerpt(source, old_text=old, changed=changed)
+            return Excerpt(source, changed=changed or needs_proof)
+        if found.drift.status == DriftStatus.UNCHECKED:
+            return Excerpt(source)
         here = found.drift.new_locator or loc
-        anchor = found.drift.new_anchor or (anc.file_alone() if changed else anc)
-        try:
-            full, text = adapter.read_full(src, here, anchor)
-            if not text.strip() or original_notice(src, here, anchor, full, text, stored.settings, stored.personal, adapter=adapter):
-                return Excerpt(source, old_text=old, changed=changed)
-        except (OSError, RuntimeError, KeyError, TypeError, ValueError):
-            return Excerpt(source, old_text=old, changed=changed)
-        safe = mask_values(text, code=loc.kind == "code")
-        return Excerpt(source, text=safe, old_text=old, current_text=safe if changed else None, changed=changed)
+        anchor = found.drift.new_anchor or anc.file_alone()
+        full, text = "", ""
+        if found.drift.status != DriftStatus.GONE:
+            try:
+                full, text = adapter.read_full(src, here, anchor)
+                if not text.strip() or original_notice(src, here, anchor, full, text, stored.settings, stored.personal, adapter=adapter):
+                    text = ""
+            except (OSError, RuntimeError, KeyError, TypeError, ValueError):
+                text = ""
+
+        previous = None
+        if changed or (needs_proof and not _matches_quote(anc, text, full if here == loc else "")):
+            previous = _historical_quote(adapter, src, loc, anc, stored)
+            changed = changed or not text or text != previous
+        code = loc.kind == "code"
+        old = mask_values(previous, code=code) if changed and previous else None
+        safe = mask_values(text, code=code)
+        return Excerpt(source, text=safe, old_text=old, current_text=(safe or None) if changed else None, changed=changed)
 
     def _queue(self, saved: Rows, only: Collection[str] | None = None) -> list[WindowItem]:
         rows = self.readable(saved)

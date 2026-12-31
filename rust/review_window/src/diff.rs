@@ -21,7 +21,21 @@ pub struct DiffRow<'a> {
     pub mark: Mark,
 }
 
-pub fn side_by_side<'a>(old: &'a str, current: &'a str) -> Vec<DiffRow<'a>> {
+pub fn side_by_side<'a>(old: Option<&'a str>, current: &'a str) -> Vec<DiffRow<'a>> {
+    let Some(old) = old.filter(|text| !text.trim().is_empty()) else {
+        return current
+            .lines()
+            .enumerate()
+            .map(|(index, text)| DiffRow {
+                old: None,
+                current: Some(Line {
+                    number: index + 1,
+                    text,
+                }),
+                mark: Mark::Unchanged,
+            })
+            .collect();
+    };
     let left: Vec<_> = old.lines().collect();
     let right: Vec<_> = current.lines().collect();
     let diff = TextDiff::from_slices(&left, &right);
@@ -56,8 +70,24 @@ mod tests {
     use super::*;
 
     #[test]
+    fn missing_history_does_not_mark_current_lines_as_added() {
+        for old in [None, Some(""), Some(" \n ")] {
+            let rows = side_by_side(old, "현재 원문\n두 번째 줄");
+            assert_eq!(rows.len(), 2);
+            assert!(
+                rows.iter()
+                    .all(|row| row.old.is_none() && row.mark == Mark::Unchanged)
+            );
+            assert_eq!(rows[0].current.as_ref().unwrap().text, "현재 원문");
+        }
+    }
+
+    #[test]
     fn aligns_equal_lines_and_marks_all_edit_types() {
-        let rows = side_by_side("유지\n이전\n삭제\n중간\n끝", "유지\n현재\n중간\n추가\n끝");
+        let rows = side_by_side(
+            Some("유지\n이전\n삭제\n중간\n끝"),
+            "유지\n현재\n중간\n추가\n끝",
+        );
         let marks: Vec<_> = rows.iter().map(|row| row.mark).collect();
         assert_eq!(
             marks,
