@@ -26,11 +26,13 @@ from kagkit import __version__  # noqa: E402
 from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.adapters.program import shim_target, starter, version_in  # noqa: E402
 from kagkit.adapters.vcs.git_env import run_git  # noqa: E402
-from kagkit.domain.model import UntrustedRepositoryError  # noqa: E402
+from kagkit.domain.model import Rows, UntrustedRepositoryError  # noqa: E402
 from kagkit.domain.versions_fit import NOTE, TO_PUBLISHED, WRONG, Finding, Shim, is_older, judge_guard, judge_kb, judge_manifests, judge_shim  # noqa: E402
-from scripts import add_source, anc, check, default, doctor, extract, fetch, init, lsp, push_check  # noqa: E402
+from kagkit.ports.rows import Why  # noqa: E402
+from scripts import add_source, anc, check, default, doctor, extract, fetch, init, lsp, push_check, query  # noqa: E402
 from scripts._python import python_too_old  # noqa: E402
-from test_which_kb import _Settings, run  # noqa: E402
+from scripts._wiring import load_kb_context  # noqa: E402
+from tests.test_which_kb import _Settings, run  # noqa: E402
 
 OLD, NEW = "0.2.0", "0.3.0"
 
@@ -50,6 +52,38 @@ def program(folder: Path, version: str) -> Path:
 
 
 class JudgmentTest(unittest.TestCase):
+    def test_companion_version_keeps_build_metadata(self) -> None:
+        self.assertEqual(doctor._version_in("example v1.2.3-rc.1+build"), "1.2.3-rc.1+build")
+        self.assertEqual(doctor._version_in("1.2.3+20261231"), "1.2.3+20261231")
+        self.assertEqual(doctor._version_in("1.2.3+001"), "1.2.3+001")
+        self.assertEqual(doctor._version_in("1.2.3-0+001"), "1.2.3-0+001")
+        self.assertEqual(doctor._version_in("1.2.3-rc01+001"), "1.2.3-rc01+001")
+        self.assertEqual(doctor._version_in("1.2.3-01a+001"), "1.2.3-01a+001")
+        self.assertEqual(doctor._version_in("(v1.2.3+build),"), "1.2.3+build")
+        self.assertEqual(doctor._version_in("vfoo-1.2.3"), "1.2.3")
+        self.assertEqual(doctor._version_in("tool 01.2.3-1.2.3 4.5.6"), "4.5.6")
+        self.assertEqual(doctor._version_in("my-tool-v1.2.3-rc.1+build"), "1.2.3-rc.1+build")
+        self.assertEqual(doctor._version_in("1.2.3+a-2.3.4"), "1.2.3+a-2.3.4")
+
+    def test_companion_version_checks_long_token_at_most_once(self) -> None:
+        prefix = "a-" * 20_000
+        with mock.patch.object(doctor, "_version", wraps=doctor._version) as version:
+            self.assertEqual(doctor._version_in(prefix), "")
+            self.assertEqual(version.call_count, 0)
+            self.assertEqual(doctor._version_in(prefix + "v1.2.3-rc.1+build"), "1.2.3-rc.1+build")
+            version.assert_called_once_with("v1.2.3-rc.1+build")
+
+    def test_companion_version_rejects_invalid_suffixes(self) -> None:
+        for version in (
+            "1.2.3+", "1.2.3-", "1.2.3+a+b", "1.2.3-rc..1", "1.2.3+a.", "1.2.3-rc_1", "1.2.3+é",
+            "01.2.3-rc.1+build", "1.02.3", "1.2.03", "1.2.3-01+build", "١.٢.٣-rc.1+build", "v١.٢.٣",
+            "1.2.3+a+2.3.4", "1.2.3-01.2.3", "01.2.3-1.2.3", "1.2.3+v2.3.4+build",
+            "ollama version is ١.٢.٣-1.2.3", "١.٢.٣+a+2.3.4", "1.2.3.4-2.3.4", "vv1.2.3-2.3.4",
+            "v١.٢.٣-1.2.3", "1.2.3+a+-2.3.4", "-1.2.3", "1-1.2.3",
+        ):
+            with self.subTest(version=version):
+                self.assertEqual(doctor._version_in(version), "")
+
     def test_which_version_is_older(self) -> None:
         for one, other, older in ((OLD, NEW, True), (NEW, OLD, False), ("0.3.0.dev0", NEW, True), (NEW, "0.3.0.dev0", False), ("0.9.0", "0.10.0", True),
                                   (OLD, OLD, False), ("what", NEW, False)):
@@ -193,6 +227,78 @@ class ReadingTest(_Settings):
         self.assertNotIn("Traceback", done.stderr)
 
 
+class CompanionTest(unittest.TestCase):
+    def test_missing_and_incompatible_are_notes(self) -> None:
+        with (mock.patch.object(doctor, "on_path", {"skillshare": "/bin/skillshare"}.get),
+              mock.patch.object(doctor, "_companion_version", return_value="")):
+            report = {one.about: one for one in doctor._companions()}
+        self.assertEqual(set(report), {"skillshare", "ollama", "jao"})
+        for name, finding in report.items():
+            self.assertEqual(finding.state, NOTE, name)
+            self.assertIn("skipped", finding.said)
+
+    def test_ollama_rejects_version_inside_malformed_token(self) -> None:
+        done = subprocess.CompletedProcess(["/bin/ollama", "--version"], 0, "ollama version is ١.٢.٣-1.2.3\n", "")
+        with (mock.patch.object(doctor, "on_path", {"ollama": "/bin/ollama"}.get),
+              mock.patch.object(doctor.subprocess, "run", return_value=done)):
+            report = {one.about: one for one in doctor._companions()}
+        self.assertEqual(report["ollama"].state, NOTE)
+        self.assertIn("unrecognized version interface", report["ollama"].said)
+
+    def test_enabled_jao_owns_model_selection(self) -> None:
+        plugins = [{"id": "jao-orchestrator@example", "enabled": True, "version": "1.2.3"}]
+        with mock.patch.object(doctor, "_listed", return_value=plugins):
+            result = doctor._jao_status("/bin/claude")
+        self.assertEqual(result.state, "ok")
+        self.assertIn("version 1.2.3", result.said)
+        self.assertIn("AnchorWiki defers", result.said)
+
+    def test_jao_rejects_invalid_plugin_versions(self) -> None:
+        for version in ("1.2.3-01+build", "01.2.3+build", "١.٢.٣-rc.1+build"):
+            plugins = [{"id": "jao-orchestrator@example", "enabled": True, "version": version}]
+            with self.subTest(version=version), mock.patch.object(doctor, "_listed", return_value=plugins):
+                result = doctor._jao_status("/bin/claude")
+                self.assertEqual(result.state, NOTE)
+                self.assertIn("unrecognized plugin version", result.said)
+
+    def test_jao_accepts_valid_plugin_versions(self) -> None:
+        for version in ("1.2.3-0+001", "1.2.3-rc01+001"):
+            plugins = [{"id": "jao-orchestrator@example", "enabled": True, "version": version}]
+            with self.subTest(version=version), mock.patch.object(doctor, "_listed", return_value=plugins):
+                result = doctor._jao_status("/bin/claude")
+                self.assertEqual(result.state, "ok")
+                self.assertIn("compatible plugin-list interface", result.said)
+
+
+class QueryJSONTest(_Settings):
+    def test_filtered_pages_include_field_values(self) -> None:
+        shop = self.kb("a/kb")
+        ctx = load_kb_context(str(shop), sources="skip")
+        rows = Rows.empty()
+        for key in ("one", "two"):
+            rows.upsert("node", {"id": f"decision.{key}", "type": "decision", "label": key, "summary": "Example",
+                                 "attrs_json": '{"state":"open"}', "origin": "agent", "confidence": "heuristic"})
+        with ctx.codec.change(str(ctx.dump_dir)) as unit:
+            unit.become(rows, of=unit.mark())
+            self.assertFalse(unit.keep(Why()))
+        base = ["--kb", str(shop), "--json", "--type", "decision", "--limit", "1", "--offline"]
+        code, out, err = run(query, *base)
+        self.assertEqual(code, 0, err)
+        page = json.loads(out)
+        self.assertEqual(page["filter"][0]["matched"], 2)
+        self.assertEqual(len(page["facts"]), 1)
+        self.assertEqual(page["facts"][0]["fields"]["state"], "open")
+        cursor = page["filter"][0]["next"]
+        self.assertEqual(cursor, page["facts"][0]["id"])
+        code, out, err = run(query, *base, "--after", cursor)
+        self.assertEqual(code, 0, err)
+        second = json.loads(out)
+        self.assertEqual(second["filter"][0]["matched"], 2)
+        self.assertEqual(len(second["facts"]), 1)
+        self.assertNotEqual(second["facts"][0]["id"], cursor)
+        self.assertFalse(second["filter"][0].get("next"))
+
+
 class DoctorTest(_Settings):
     def setUp(self) -> None:
         super().setUp()
@@ -224,7 +330,7 @@ class DoctorTest(_Settings):
         code, found = self.asked()
         self.assertEqual((code, found["kb shop"]["state"]), (0, "ok"), found)
         notes = {name for name, one in found.items() if one["state"] == NOTE}
-        self.assertEqual(notes, {"anc", "guard", "text shop"})  # the copy of the wiki lies here without its originals
+        self.assertEqual(notes, {"anc", "guard", "text shop", "jao", "ollama", "skillshare"})
         code, out, _ = run(anc, "doctor")
         self.assertEqual(code, 0)
         self.assertTrue(out.endswith("ok doctor everything fits\n"), out)
@@ -505,7 +611,7 @@ class DoctorTest(_Settings):
 
     def test_anc_doctor_uses_the_package_environment_when_available(self) -> None:
         fake = (["/fake/venv/python", "-I", str(ROOT / "scripts" / "doctor.py")], {"A": "1"})
-        done = subprocess.CompletedProcess(fake[0], 0)
+        done: subprocess.CompletedProcess[str] = subprocess.CompletedProcess(fake[0], 0)
         with (
             mock.patch.object(anc.parser_packages, "start_plain", return_value=fake),
             mock.patch.object(anc.subprocess, "run", return_value=done) as started,
@@ -550,7 +656,7 @@ class DoctorTest(_Settings):
         shop = self.kb("a/kb", "shop")
         self.kb("b/kb", "other")
         fake = (["/fake/venv/python", "-I", str(ROOT / "scripts" / "doctor.py")], {"A": "1"})
-        done = subprocess.CompletedProcess(fake[0], 0)
+        done: subprocess.CompletedProcess[str] = subprocess.CompletedProcess(fake[0], 0)
         with (
             mock.patch.object(anc.parser_packages, "start_plain", return_value=fake),
             mock.patch.object(anc.subprocess, "run", return_value=done) as started,

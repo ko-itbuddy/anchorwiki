@@ -18,8 +18,12 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 import tests  # noqa: E402, F401 - settings of its own
 
-ARCHIVE = 2_700_000  # bytes, packed
-LEFT_OUT = ("tests/", "examples/", "CHANGELOG.md", "scripts/release_notes.py", "docs/design.md", "docs/releasing.md", "docs/maintainers/", "agent-src/maintainer/")
+ARCHIVE = 2_800_000  # bytes, packed
+LEFT_OUT = (
+    "tests/", "examples/", "rust/", "CHANGELOG.md", "CODE_OF_CONDUCT.md",
+    "scripts/release_notes.py", "docs/design.md", "docs/releasing.md",
+    "docs/maintainers/", "agent-src/contributor/", "agent-src/maintainer/",
+)
 
 
 def dead_links(folder: Path) -> list[str]:
@@ -45,7 +49,7 @@ class ReleaseTest(unittest.TestCase):
         maintainers = [path.name for path in (ROOT / "agent-src" / "maintainer").iterdir()]
         self.assertIn("who-does-what", maintainers)
         self.assertFalse([name for name in files if name.startswith((".claude/skills/", ".agents/skills/", ".gemini/skills/"))])
-        self.assertEqual(sum(name.endswith("/SKILL.md") for name in files), 15)
+        self.assertEqual(sum(name.endswith("/SKILL.md") for name in files), 20)
         for needed in ("scripts/anc.py", "kagkit/__init__.py", "uv.lock", "LICENSE"):
             self.assertIn(needed, files)
 

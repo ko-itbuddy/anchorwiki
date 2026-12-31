@@ -41,7 +41,7 @@ from kagkit.adapters.activity_log import read_current  # noqa: E402
 from kagkit.domain.activity import format_activity_line  # noqa: E402
 from kagkit.adapters.plugin_sync import PluginSyncResult, sync_installed_plugins  # noqa: E402
 from kagkit.adapters.program import installed_plugins, kind_of, program_line, shim_target  # noqa: E402
-from kagkit.adapters.uninstall import UninstallOutcome, collect_extras, listed_kb_paths, manual_rm  # noqa: E402
+from kagkit.adapters.uninstall import UninstallOutcome, collect_extras, listed_kb_paths, manual_rm, remove_kb_hooks  # noqa: E402
 from kagkit.adapters.projection.plugin_proj import REPO_URL  # noqa: E402
 from kagkit.adapters.system.kind import windows_shells  # noqa: E402
 from kagkit.adapters.system.on_path import on_path  # noqa: E402
@@ -299,7 +299,10 @@ def _uninstall(
         if answer not in ("y", "yes"):
             print("Aborted; nothing was changed.")
             return 1
-    outcomes: list[UninstallOutcome] = []
+    outcomes = remove_kb_hooks(ROOT, dry_run=dry_run)
+    if any(item.status == "failed" for item in outcomes):
+        _print_uninstall(outcomes, preserved=["program and settings"])
+        return 1
     if home is not None and home.exists():
         prog_outcomes, _ = _uninstall_program_and_shim(home, dry_run=dry_run)
         outcomes.extend(prog_outcomes)

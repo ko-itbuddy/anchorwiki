@@ -13,9 +13,9 @@ from kagkit.application.removal_uc import Removal, delete_rows
 from kagkit.application.sources import resolve_source
 from kagkit.domain.disclosure import PEER_ITEM, PEER_KIND, PEER_SOURCE, STAND_IN, claims
 from kagkit.domain.links import RELATIONS, Link, address_of, called, link_rows, links_of, named_by, quoted, stand_in, state_of, unfit
-from kagkit.domain.model import PERSON, Anchor, ApplyResult, Change, DriftStatus, Locator, Rows, canonical_json, row_pk_tuple
+from kagkit.domain.model import PERSON, Anchor, ApplyResult, Change, Drift, DriftStatus, Locator, Rows, canonical_json, row_pk_tuple
 from kagkit.domain.pack_schema import Pack
-from kagkit.domain.peer_items import PeerItem, PeerReading
+from kagkit.domain.peer_items import PeerItem, PeerReading, compared
 from kagkit.domain.redaction import mask_tree
 from kagkit.domain import shell_words
 from kagkit.domain.refuted import refuted_rows
@@ -253,3 +253,8 @@ def view_links(stored: Rows) -> tuple[list[Link], frozenset[str]]:
     """The links that review did not refute, and which of them a person passed."""
     links = links_of(stored, refuted_rows(stored)) if any(s["kind"] == PEER_KIND for s in stored.table("source")) else []
     return links, checked_by_person(stored) & {link.row_key for link in links} if links else frozenset()
+
+
+def link_item_state(reading: PeerReading, item_id: str, stamp: str) -> Drift:
+    """Compare a portable item reference using the same rules as a KB link."""
+    return compared(reading, item_id, stamp)

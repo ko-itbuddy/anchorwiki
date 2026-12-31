@@ -39,7 +39,7 @@ from kagkit.application.sources import own_sources, resolve_source  # noqa: E402
 from kagkit.application.unstored_docs_uc import notice, unstored_docs  # noqa: E402
 from kagkit.domain.alignment import WEAK  # noqa: E402
 from kagkit.domain.found_rows import NOTHING  # noqa: E402
-from kagkit.application.view_uc import open_view, refresh_stamp, unindexed_documents, unindexed_in_scope  # noqa: E402
+from kagkit.application.view_uc import CheckedView, open_view, refresh_stamp, unindexed_documents, unindexed_in_scope  # noqa: E402
 from kagkit.domain.answer_lines import LOOK  # noqa: E402, F401 - said by the command
 from kagkit.domain.answer_set import render_topic, topic_bundle  # noqa: E402
 from kagkit.domain.answer_schema import (  # noqa: E402
@@ -488,10 +488,16 @@ def _produced(
     stores, view_cache, notes = made
     offline = args.sync == "manual"
     history = make_history()
+
+    def resolve_after(view: CheckedView) -> str | None:
+        options = argparse.Namespace(**vars(args))
+        return str(options.after) if as_of_today(options, ctx, view) else None
+
     return produce_answer(
         include_stale=args.include_stale,
         where=where,
         page=page,
+        resolve_after=resolve_after,
         grouper=ctx.cfg.grouper,
         values=lambda: asked_values(ctx),
         include_refuted=args.include_refuted or "refuted" in where.reviewed,  # otherwise no refuted row is in the view

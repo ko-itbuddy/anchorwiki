@@ -25,6 +25,7 @@ class New:
     lesson: Lesson
     corrects: tuple[str, ...] = ()  # ids of lessons that stand in the same source
     said: str = ""  # the words of the user, with which it also overrules a lesson that is theirs
+    proposal: bool = False
 
 
 def lessons_there(files: LessonFiles, src: Source) -> list[Lesson]:
@@ -106,7 +107,7 @@ def _with_new(
             holders = {file: of_user for file, data in texts.items() if (of_user := [x.of_user for x in read_lessons(data).lessons if x.id == wrong])}
             if not holders:
                 raise CannotIndex(f"no lesson there has the id {wrong}; nothing was written")
-            if (wrong in confirmed or any(map(any, holders.values()))) and not (one.said or new.by_user):
+            if (one.proposal or wrong in confirmed or any(map(any, holders.values()))) and not (one.said or new.by_user):
                 only_proposed[wrong] = None
                 continue
             only_proposed.pop(wrong, None)

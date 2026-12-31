@@ -45,7 +45,7 @@ from kagkit.adapters.cache._paths import default_cache_dir  # noqa: E402
 from kagkit.adapters.cache.view_cache import FolderViewCache  # noqa: E402
 from kagkit.adapters.chooser.jev import check_jev_tls, jev_tls_settings  # noqa: E402
 from kagkit.adapters.clock import SystemClock  # noqa: E402
-from kagkit.adapters.companions import companions  # noqa: E402
+from kagkit.adapters.companions import _JAO, _QUIET, _listed, _ollama, _skillshare  # noqa: E402
 from kagkit.adapters.debug_log import VARIABLE, folder  # noqa: E402
 from kagkit.adapters.fs import LocalFS  # noqa: E402
 from kagkit.adapters.lsp.runtimes import remedy  # noqa: E402
@@ -62,6 +62,7 @@ from kagkit.adapters.which_kb import ASK, WhichKBError, choose  # noqa: E402
 from kagkit.domain.disclosure import own_sources  # noqa: E402
 from kagkit.domain.model import DUMP_FORMATS, UntrustedRepositoryError, local_columns  # noqa: E402
 from kagkit.domain.pack_steps import numbered  # noqa: E402
+from kagkit.domain.signs import is_number  # noqa: E402
 from kagkit.domain.told import one_line  # noqa: E402
 from kagkit.domain.versions_fit import (  # noqa: E402
     FITS,
@@ -414,6 +415,107 @@ def _jev() -> Iterator[Finding]:
         yield Finding("Jev TLS", WRONG if problem else FITS, problem or "api.typesafe.ai certificate verified")
 
 
+def _version_char(char: str) -> bool:
+    return char.isalnum() or char in "_.+-"
+
+
+def _semver_number(part: str) -> bool:
+    return is_number(part) and (part == "0" or not part.startswith("0"))
+
+
+def _semver_ident(part: str, *, numeric_rule: bool) -> bool:
+    if not part or not part.isascii() or not all(char.isalnum() or char == "-" for char in part):
+        return False
+    return not numeric_rule or not is_number(part) or _semver_number(part)
+
+
+def _version(text: str) -> str:
+    text = text.removeprefix("v")
+    before_build, plus, build = text.partition("+")
+    if plus and not all(_semver_ident(part, numeric_rule=False) for part in build.split(".")):
+        return ""
+    core, dash, pre = before_build.partition("-")
+    parts = core.split(".")
+    if len(parts) != 3 or not all(_semver_number(part) for part in parts):
+        return ""
+    if dash and not all(_semver_ident(part, numeric_rule=True) for part in pre.split(".")):
+        return ""
+    return text
+
+
+def _version_in_token(token: str) -> str:
+    pos = 0
+    while pos <= len(token):
+        dash = token.find("-", pos)
+        seg = token[pos:] if dash < 0 else token[pos:dash]
+        if "." in seg:
+            return _version(token[pos:])
+        if dash < 0 or not seg.isascii() or "+" in seg or not any(char.isalpha() for char in seg):
+            return ""
+        pos = dash + 1
+    return ""
+
+
+def _version_in(text: str) -> str:
+    at = 0
+    while at < len(text):
+        if not _version_char(text[at]):
+            at += 1
+            continue
+        end = at + 1
+        while end < len(text) and _version_char(text[end]):
+            end += 1
+        if version := _version_in_token(text[at:end]):
+            return version
+        at = end
+    return ""
+
+
+def _companion_version(program: str) -> str:
+    try:
+        done = subprocess.run([program, "--version"], capture_output=True, text=True, encoding="utf-8",
+                              errors="replace", timeout=5, env={**os.environ, **_QUIET},
+                              cwd=Path.home(), stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+    return _version_in(done.stdout) if done.returncode == 0 else ""
+
+
+def _jao_status(claude: str | None) -> Finding:
+    if claude is None:
+        return Finding("jao", NOTE, "skipped: Claude Code is missing; JAO is a Claude Code plugin")
+    plugins = _listed([claude, "plugin", "list", "--json"])
+    if plugins is None:
+        return Finding("jao", NOTE, "skipped: Claude Code did not supply the compatible plugin-list interface")
+    found = [one for one in plugins if str(one.get("id")).partition("@")[0] == _JAO]
+    if not found:
+        return Finding("jao", NOTE, "skipped: JAO is not installed")
+    enabled = [one for one in found if one.get("enabled") is True]
+    version = _version(str((enabled or found)[0].get("version", "")))
+    owner = ("JAO selects models; AnchorWiki defers duplicate model selection" if enabled else "JAO model selection is disabled")
+    if not version:
+        return Finding("jao", NOTE, f"installed; compatibility check skipped: unrecognized plugin version; {owner}")
+    return Finding("jao", FITS, f"version {version}; compatible plugin-list interface; {owner}")
+
+
+def _companions() -> Iterator[Finding]:
+    for name in ("skillshare", "ollama"):
+        program = on_path(name)
+        if program is None:
+            yield Finding(name, NOTE, "skipped: not on PATH")
+            continue
+        version = _companion_version(program)
+        if not version:
+            yield Finding(name, NOTE, "installed; compatibility check skipped: unrecognized version interface")
+            continue
+        status = _skillshare(program, ROOT) if name == "skillshare" else _ollama(ROOT)
+        if status.state == NOTE:
+            yield Finding(name, NOTE, f"version {version}; integration check skipped: {status.said}", status.do)
+        else:
+            yield Finding(name, FITS, f"version {version}; compatible command interface; {status.said}")
+    yield _jao_status(on_path("claude"))
+
+
 def examine(kb: str | None = None, *, skip_lsp: bool = False) -> Iterator[Finding]:
     doctor = Doctor()
     yield Finding("program", FITS, f"{program_line(ROOT)}{'' if doctor.kind == 'copy' else f' in {ROOT}'}")
@@ -428,7 +530,7 @@ def examine(kb: str | None = None, *, skip_lsp: bool = False) -> Iterator[Findin
     yield from _waiting()
     yield from _recording()
     yield doctor.guard()
-    yield from companions(ROOT, on_path)
+    yield from _companions()
     if skip_lsp:
         yield Finding("language servers", NOTE, "skipped (--no-lsp)")
     else:

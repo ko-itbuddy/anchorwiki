@@ -6,9 +6,12 @@ What only another project has is not found. A skill of a plugin that is switched
 from __future__ import annotations
 
 import os
+import stat
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
+
+from kagkit.adapters.vcs.trust import only_mine
 
 _SKILL = "SKILL.md"
 _SKILLS = f"skills/*/{_SKILL}"
@@ -55,3 +58,69 @@ def _project_of(place: Path, home: Path) -> Path | None:
     around = [folder for folder in (place, *place.parents) if folder not in (home, *home.parents)]
     tools = {folder for folder, _, _ in _TOOLS}
     return next((folder for folder in around if (folder / ".git").exists()), None) or next((one.parent for one in around if one.name in tools), None)
+
+
+@dataclass(frozen=True)
+class SkillSource:
+    name: str
+    path: Path
+    owner: Path
+    shared: bool
+
+
+def skill_sources(place: Path, home: Path | None = None) -> tuple[SkillSource, ...]:
+    """Only writable source namespaces. Installed plugins and projected copies are outside them."""
+    home = (home or Path.home()).resolve()
+    shared = home / ".config" / "skillshare"
+    project = _project_of(place.resolve(), home)
+    roots = [(shared, "skills", _SKILL, True)]
+    if project:
+        roots.extend(((project, "agent-src/skills", "skill.src.md", False),
+                      (project, "skills", _SKILL, False), (project, ".agents/skills", _SKILL, False)))
+    found = []
+    for owner, folder, filename, is_shared in roots:
+        base = owner / folder
+        for path in sorted(base.glob(f"*/{filename}")):
+            if not _owned_skill(path, owner):
+                continue
+            found.append(SkillSource(path.parent.name, path, owner, is_shared))
+    return tuple(found)
+
+
+def _owned_skill(path: Path, owner: Path) -> bool:
+    if ("plugins", "cache") in zip(path.parts, path.parts[1:]):
+        return False
+    try:
+        if path.resolve() != path or not path.is_file() or path.stat().st_nlink != 1:
+            return False
+        for parent in path.parents:
+            if not only_mine(parent):
+                return False
+            if parent == owner:
+                return only_mine(path)
+            if (parent / ".git").exists():
+                return False
+    except (OSError, RuntimeError):
+        return False
+    return False
+
+
+def rule_sources(place: Path, home: Path | None = None) -> tuple[Path, ...]:
+    """Regular project and home rule files, for read-only audits."""
+    home = (home or Path.home()).resolve()
+    rules = (".agents/rules/*.md", ".claude/rules/**/*.md")
+    candidates = {path for pattern in (*rules, ".claude/CLAUDE.md", ".codex/AGENTS.md", ".gemini/GEMINI.md")
+                  for path in home.glob(pattern)}
+    here = place.resolve()
+    project = _project_of(here, home) or (here if here.is_dir() else here.parent)
+    if project != home:
+        candidates.update(path for pattern in (*_OF_A_PROJECT, *rules) for path in project.glob(pattern))
+    found = []
+    for path in sorted(candidates):
+        try:
+            info = path.lstat()
+            if stat.S_ISREG(info.st_mode) and info.st_size <= 256_000 and path.resolve() == path:
+                found.append(path)
+        except (OSError, RuntimeError):
+            continue
+    return tuple(found)

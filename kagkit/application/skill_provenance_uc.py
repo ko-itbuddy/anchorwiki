@@ -7,6 +7,7 @@ from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 from typing import Any
 
+from kagkit.domain.lesson_files import Lesson
 from kagkit.domain.skill_provenance import (
     InstalledSkillState, ModelStamp, ProvenanceComparison, RepoStamp, SkillProvenance,
     classify_skill, compare_provenance,
@@ -136,3 +137,23 @@ def inspect_provenance(store: StampStore, projections: list[Projection], repo: R
         store.save(repo, models, skills)
         previous = repo, models
     return compare_provenance(repo, models, skills, targets, *previous, strict_stamp=strict_stamp)
+
+
+@dataclass(frozen=True)
+class SkillRewrite:
+    before: int
+    after: int
+    written: bool
+    text: str
+
+
+def promote_sentence(fs: WorkspaceFS, path: str, text: str, lesson: Lesson, *, line: int = 0, apply: bool = False) -> SkillRewrite:
+    from kagkit.domain.skill_provenance import rewrite_instruction
+
+    rewritten = rewrite_instruction(text, lesson, line)
+    after = rewritten.encode("utf-8")
+    before = text.encode("utf-8")
+    changed = apply and before != after
+    if changed and not fs.exchange_bytes(path, before, after):
+        raise ValueError("skill changed; review the current sentence before retrying")
+    return SkillRewrite(len(before), len(after), changed, rewritten)

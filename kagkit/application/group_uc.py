@@ -17,13 +17,16 @@ from kagkit.domain.grouping import (
     Stored,
     UnknownGrouper,
     broken_rules,
+    group_membership_drift,
     grouping_input,
     input_hash,
     look,
+    memberships,
     missing_places,
     renamed_groups,
     rows_of,
     stored_rows,
+    orphaned_group_words,
     words_on_groups,
 )
 from kagkit.domain.model import Change, Rows
@@ -125,7 +128,16 @@ def _replace(codec: DumpCodec, dump_dir: str, pack: Pack, check_rows: RowChecker
         stored = stored_rows(rows, pack)
         new = [Change("upsert", *wanted[k]) for k in sorted(wanted) if stored.get(k) != wanted[k]]
         gone = [Change("delete", *stored[k]) for k in sorted(stored.keys() - wanted.keys())]
-        words = words_on_groups(rows, pack)
+        before, after = memberships(stored), memberships(wanted)
+        affected = {
+            group for group, members in before.items()
+            if members != after.get(group) or stored.get(f"node:{group}") != wanted.get(f"node:{group}")
+        }
+        affected.update(str(ch.row["id"]) for ch in gone if ch.table == "node")
+        affected.update(orphaned_group_words(rows, pack))
+        if group_membership_drift(stored):
+            affected.update(before)
+        words = words_on_groups(rows, pack, affected)
         done = replace(
             done, added=len(new), removed=len(gone) + len(words), renamed=renamed_groups(stored, wanted) if wanted else (),
             words=tuple(sorted(filter(None, words.values()))))

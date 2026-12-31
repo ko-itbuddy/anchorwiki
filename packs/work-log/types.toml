@@ -105,3 +105,51 @@ label_ko = "선택지"
 src = ["option"]
 dst = ["decision"]
 writer = "tool"
+
+[types.skill]
+label_ko = "스킬"
+category = "log"
+fields = {}
+writer = "tool"
+
+[types.workflow_step]
+label_ko = "작업 단계"
+category = "log"
+fields = { state = "text", irreversible = "text", whom = "text?", what = "text?", how_to_verify = "text?", approval = "text?", reason = "text?", rollback = "text?", checked_count = "int?", commit = "text?", verdict = "text?" }
+writer = "tool"
+
+[rels.in_skill]
+label_ko = "스킬에 반영"
+src = ["lesson"]
+dst = ["skill"]
+writer = "tool"
+asked = { ko = ["어느 스킬에 반영", "스킬에 담긴 교훈"], en = ["recorded in which skill", "lessons in this skill"] }
+purpose = "structure"
+means = "src is a lesson recorded in the skill dst"
+way = "one"
+at_src = { ko = "이 교훈을 담은 스킬", en = "recorded in skill" }
+at_dst = { ko = "이 스킬에 담긴 교훈", en = "lessons in skill" }
+
+[rels.uses_skill]
+label_ko = "스킬 사용"
+src = ["workflow_step"]
+dst = ["skill"]
+writer = "tool"
+asked = { ko = ["어느 스킬을 사용", "스킬을 쓰는 단계"], en = ["which skill does this step use", "steps using the skill"] }
+purpose = "structure"
+means = "src is a workflow step that uses the skill dst"
+way = "one"
+at_src = { ko = "이 단계에서 쓰는 스킬", en = "uses skill" }
+at_dst = { ko = "이 스킬을 쓰는 단계", en = "steps using skill" }
+
+[rels.next_step]
+label_ko = "다음 단계"
+src = ["workflow_step"]
+dst = ["workflow_step"]
+writer = "tool"
+asked = { ko = ["다음 작업 단계", "이전 작업 단계"], en = ["next workflow step", "previous workflow step"] }
+purpose = "order"
+means = "dst is the workflow step that comes immediately after src"
+way = "one"
+at_src = { ko = "이 단계 다음에 할 일", en = "next step" }
+at_dst = { ko = "이 단계 앞에 하는 일", en = "previous step" }

@@ -474,7 +474,7 @@ def kb_or_exit(command: str, arg: str | None, may_default: bool = False, reads: 
 
 def add_kb_option(
     parser: argparse.ArgumentParser, *, may_default: bool = False, required: bool = True, preview: bool = False, new: bool = False,
-    what: str = "KB folder, or a name on your list", several: bool = False, reads: bool = False,
+    what: str = "KB folder, or a name on your list", several: bool = False, reads: bool = False, defer: bool = False,
 ) -> None:
     """Every script takes `--kb` from here; tests/test_which_kb.py holds that.
 
@@ -482,6 +482,7 @@ def add_kb_option(
     with `required=False` it gets the plain text "kb" when none is named, with `preview` None.
     `new`: the command makes the folder, so what is written is no name.
     `several`: it may stand more than once; the command gets the texts as written in `kbs` and resolves them itself.
+    `defer`: require an explicit choice and resolve it after the command's preliminary checks.
     `reads`: a use that puts nothing into the folder of the KB but rows, if anything: it goes on where the wiki was moved out of that
     folder, and the lock of the rows refuses them.
     """
@@ -489,13 +490,15 @@ def add_kb_option(
     command = Path(sys._getframe(1).f_code.co_filename).stem  # the script that asks for it
 
     def folder(written: str) -> str:
+        if defer:
+            return written
         if isinstance(written, _NotGiven):
             return kb_or_exit(command, None, may_default, reads) if required and not new else str(written)
         return os.path.expanduser(written) if new else written if several else kb_or_exit(command, written, may_default, reads)
 
     folder.may_default = may_default  # type: ignore[attr-defined]
     parser.add_argument("--debug", action="store_true", help="write down where the time goes, on this computer only; show_times.py shows it")
-    parser.add_argument("--kb", type=folder, default=None if preview else _NotGiven("kb"), help=what, metavar="KB",
+    parser.add_argument("--kb", type=folder, required=defer, default=None if preview else _NotGiven("kb"), help=what, metavar="KB",
                         action=_EachKB if several else "store")
 
 

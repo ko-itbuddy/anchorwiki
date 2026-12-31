@@ -10,6 +10,7 @@ import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
+from typing import Any
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -20,14 +21,39 @@ import tests  # noqa: E402, F401 - isolated test settings
 from kagkit.adapters import installation, uninstall  # noqa: E402
 from kagkit.adapters.lsp.installer import RECEIPT  # noqa: E402
 from kagkit.adapters.program import SHIM_MARK  # noqa: E402
+from kagkit.adapters.vcs.push_hook import BESIDE, hook_text  # noqa: E402
 from scripts import self as self_cli  # noqa: E402
 
 
 class TestCleanSharedSettings(unittest.TestCase):
+    def test_remove_lsp_skips_symlink_share_root_in_both_modes(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            target = home / "target"
+            target.mkdir()
+            target.chmod(0o700)
+            servers = target / "servers"
+            servers.mkdir()
+            servers.chmod(0o700)
+            note = target / "keep"
+            note.touch()
+            note.chmod(0o600)
+            root = home / "share"
+            root.symlink_to(target, target_is_directory=True)
+            with mock.patch.object(uninstall, "share_dir", return_value=root):
+                for mode in (True, False):
+                    with self.subTest(dry_run=mode):
+                        outcomes = uninstall.remove_lsp(dry_run=mode, home_dir=home)
+                        self.assertTrue(servers.is_dir())
+                        self.assertTrue(note.is_file())
+                        self.assertTrue(root.is_symlink())
+                        self.assertEqual([outcome.status for outcome in outcomes], ["skipped"])
+                        self.assertIn("symbolic link", outcomes[0].detail)
+
     def test_json_settings_removes_only_anchorwiki_entries(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             settings = Path(tmp) / "settings.json"
-            original = {
+            original: dict[str, Any] = {
                 "env": {"MY_TOOL": "1"},
                 "enabledPlugins": {
                     "anchorwiki@anchorwiki-marketplace": True,
@@ -230,21 +256,42 @@ class TestSelfUninstallFlow(unittest.TestCase):
         (cache / "parsers-abc").mkdir(parents=True)
         (cache / "parsers-abc" / "complete").write_text("", encoding="utf-8")
 
-        lsp_dir = share / "pyright"
+        lsp_dir = share / "servers" / "pyright" / "1.2.3"
         lsp_dir.mkdir(parents=True)
         (lsp_dir / RECEIPT).write_text("{}", encoding="utf-8")
+        legacy = share / "typescript"
+        legacy.mkdir()
+        (legacy / RECEIPT).write_text("{}", encoding="utf-8")
 
         unknown_share = share / "user-notes"
         unknown_share.mkdir(parents=True)
         (unknown_share / "keep.txt").write_text("mine", encoding="utf-8")
 
         cfg = base / "config"
-        cfg.mkdir(parents=True)
+        cfg.mkdir(parents=True, mode=0o700)
         (cfg / "peers.json").write_text("[]", encoding="utf-8")
 
         kb = base / "my-wiki"
         kb.mkdir(parents=True)
         (kb / "kb.toml").write_text('[kb]\nname = "keep-me"\n', encoding="utf-8")
+
+        second_kb = base / "other-wiki"
+        second_kb.mkdir()
+        (second_kb / "kb.toml").write_text('[kb]\nname = "other"\n', encoding="utf-8")
+        for folder in (kb, second_kb):
+            (folder / ".git" / "hooks").mkdir(parents=True)
+        owned = second_kb / ".git" / "hooks" / "pre-push"
+        sidecar = kb / ".git" / BESIDE
+        for target in (owned, sidecar):
+            target.write_text(hook_text(str(ROOT)), encoding="utf-8")
+        foreign = kb / ".git" / "hooks" / "pre-push"
+        foreign.write_text("#!/bin/sh\nexit 17\n", encoding="utf-8")
+        registered = cfg / "knowledge-bases.toml"
+        registered.write_text(
+            f'[primary]\npath = {json.dumps(str(kb))}\n[secondary]\npath = {json.dumps(str(second_kb))}\n',
+            encoding="utf-8",
+        )
+        registered.chmod(0o600)
 
         claude_settings = home / ".claude" / "settings.json"
         claude_settings.parent.mkdir(parents=True)
@@ -252,7 +299,8 @@ class TestSelfUninstallFlow(unittest.TestCase):
         return {
             "home": home, "share": share, "program": program, "shim": shim,
             "cache": cache, "lsp": lsp_dir, "unknown_share": unknown_share,
-            "cfg": cfg, "kb": kb, "claude_settings": claude_settings,
+            "cfg": cfg, "kb": kb, "claude_settings": claude_settings, "legacy": legacy,
+            "owned": owned, "sidecar": sidecar, "foreign": foreign, "second_kb": second_kb,
         }
 
     def test_dry_run_all_and_kb_preservation(self) -> None:
@@ -295,10 +343,14 @@ class TestSelfUninstallFlow(unittest.TestCase):
             self.assertEqual(called, [])
 
             # 2. --dry-run previews everything and touches nothing.
-            code, out, _ = run_uninstall(dry_run=True, cache=True, lsp=True, config=True)
-            self.assertEqual(code, 0)
+            code, out, err = run_uninstall(dry_run=True, cache=True, lsp=True, config=True)
+            self.assertEqual(code, 0, out + err)
             self.assertIn("would remove", out)
             self.assertIn("Preserved (never deleted)", out)
+            for key in ("owned", "sidecar"):
+                self.assertTrue(paths[key].exists())
+                self.assertIn(str(paths[key]), out)
+            self.assertNotIn(str(paths["foreign"]), out)
             self.assertTrue(paths["program"].exists())
             self.assertTrue(paths["cache"].exists())
             self.assertTrue(paths["cfg"].exists())
@@ -310,7 +362,12 @@ class TestSelfUninstallFlow(unittest.TestCase):
             self.assertFalse(paths["program"].exists())
             self.assertFalse(paths["shim"].exists())
             self.assertFalse(paths["cache"].exists())
-            self.assertFalse(paths["lsp"].exists())
+            self.assertFalse((paths["share"] / "servers").exists())
+            self.assertFalse(paths["legacy"].exists())
+            self.assertFalse(paths["owned"].exists())
+            self.assertFalse(paths["sidecar"].exists())
+            self.assertEqual(paths["foreign"].read_text(encoding="utf-8"), "#!/bin/sh\nexit 17\n")
+            self.assertTrue((paths["second_kb"] / "kb.toml").exists())
             self.assertFalse(paths["cfg"].exists())
             self.assertTrue((paths["unknown_share"] / "keep.txt").is_file())
             self.assertEqual(hashlib.sha256((paths["kb"] / "kb.toml").read_bytes()).hexdigest(), kb_hash)

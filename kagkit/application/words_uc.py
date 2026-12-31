@@ -17,7 +17,7 @@ from kagkit.application.locking import locks_dumps
 from kagkit.application.review_uc import ReviewItem, review_and_promote_many, review_items
 from kagkit.domain.alignment import OWN_WORDS, letter_pairs, squeeze
 from kagkit.domain.derived import is_searchable, row_words
-from kagkit.domain.grouping import hand_problem
+from kagkit.domain.grouping import CLUSTER, hand_problem, is_calculated
 from kagkit.domain.model import VERDICT_VALUES, Change, Rows
 from kagkit.domain.pack_schema import Pack
 from kagkit.domain.refuted import refuted_rows
@@ -154,7 +154,8 @@ def next_words_review(rows: Rows, pack: Pack, node_id: str = "") -> WordsReview 
 
 
 def add_words(
-    codec: DumpCodec, dump_dir: str, pack: Pack, check_rows: RowChecker, given: Mapping[str, Sequence[str]], *, reason: str = ""
+    codec: DumpCodec, dump_dir: str, pack: Pack, check_rows: RowChecker, given: Mapping[str, Sequence[str]], *,
+    reason: str = "", group_search: bool = False,
 ) -> WordsOutcome:
     """Add words to rows in one write; an unknown row or an empty word writes nothing.
 
@@ -164,11 +165,12 @@ def add_words(
     if not given:
         return WordsOutcome(False, errors=("empty input: no row was given words",))
     with codec.change(dump_dir) as unit:
-        return _add_in(unit, pack, check_rows, given, reason)
+        return _add_in(unit, pack, check_rows, given, reason, group_search)
 
 
 def word_changes(
-    rows: Rows, pack: Pack, given: Mapping[str, Sequence[str]], reason: str, beside: Collection[str] = (), replaced: str = ""
+    rows: Rows, pack: Pack, given: Mapping[str, Sequence[str]], reason: str, beside: Collection[str] = (), replaced: str = "",
+    *, group_search: bool = False,
 ) -> tuple[list[Change], int, tuple[str, ...]]:
     """What `add_words` writes into `rows`: (the changes, how many words are new, why nothing may be written).
 
@@ -176,9 +178,15 @@ def word_changes(
     `replaced`: the id of the row that the given one replaces; its words are not another row's any more."""
     nodes = {n["id"]: n for n in rows.table("node")}
     errors = [f"no such row: {node}" for node in given if node not in nodes]
-    errors += [
-        f"{node}: {problem}" for node in given
-        if node in nodes and (problem := hand_problem(rows, pack, "node_concept", {"node_id": node, "concept": OWN_WORDS + node}))]
+    if group_search:
+        errors += [
+            f"{node}: expected a calculated group" for node in given if node in nodes
+            and (nodes[node]["type"] != CLUSTER or not is_calculated(pack, "node", nodes[node]))
+        ]
+    else:
+        errors += [
+            f"{node}: {problem}" for node in given
+            if node in nodes and (problem := hand_problem(rows, pack, "node_concept", {"node_id": node, "concept": OWN_WORDS + node}))]
     errors += [f"{node}: no words" for node, words in given.items() if not [w for w in words if squeeze(w)]]
     # Compared as a search compares them: written with other spaces it is the same word.
     gone = refuted_rows(rows)
@@ -223,10 +231,10 @@ def word_changes(
 
 
 def _add_in(
-    unit: Unit, pack: Pack, check_rows: RowChecker, given: Mapping[str, Sequence[str]], reason: str
+    unit: Unit, pack: Pack, check_rows: RowChecker, given: Mapping[str, Sequence[str]], reason: str, group_search: bool = False,
 ) -> WordsOutcome:
     rows = unit.everything()
-    changes, new, errors = word_changes(rows, pack, given, reason)
+    changes, new, errors = word_changes(rows, pack, given, reason, group_search=group_search)
     if errors:
         return WordsOutcome(False, errors=errors)
     if not new:

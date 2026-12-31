@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from kagkit.domain.lesson_files import Lesson, said_id
-from kagkit.domain.log_lessons import Compared, files_of, nearly_alike
+from kagkit.domain.log_lessons import Compared, files_of, instruction_difference, instruction_words, nearly_alike, project_words
 from kagkit.domain.log_lines import PERSON
 
 MOST_COMPARED = 400_000  # pairs of texts. What others wrote decides how many there are
@@ -119,3 +119,68 @@ def doubles(lines: Mapping[str, Mapping[str, Any]], lessons: Mapping[str, Lesson
         if near := next((one for other, one in beside if _holds_for(lessons[one], attrs) and nearly_alike(text, other)), None):
             found.append(Double(line, near, False))
     return Doubles(tuple(sorted(found, key=lambda one: one.line)), whole)
+
+
+@dataclass(frozen=True)
+class Instruction:
+    skill: str
+    line: int
+    text: str
+
+
+@dataclass(frozen=True)
+class Candidate:
+    topic: str
+    count: int
+    lessons: tuple[str, ...]
+    skill: str
+
+
+@dataclass(frozen=True)
+class LessonAudit:
+    conflicts: tuple[tuple[str, str, str], ...]
+    duplicates: tuple[tuple[str, str], ...]
+    scope: tuple[str, ...]
+    candidates: tuple[Candidate, ...]
+    complete: bool
+
+
+def audit_lessons(lessons: Collection[Lesson], skills: Collection[Instruction], *, min_count: int = 3) -> LessonAudit:
+    active = sorted((one for one in lessons if not one.overruled_by), key=lambda one: (one.id, one.project, one.sentence))
+    conflicts, duplicates, scoped = [], [], set[str]()
+    buckets: dict[str, dict[str, Lesson]] = defaultdict(dict)
+    compared = 0
+    for index, one in enumerate(active):
+        if not one.project and (one.files or project_words(one.sentence)):
+            scoped.add(one.id)
+        topics = [*one.files, " ".join(sorted(instruction_words(one.sentence)))]
+        for topic in filter(None, topics):
+            buckets[topic][one.id] = one
+        for line in skills:
+            if compared >= MOST_COMPARED:
+                break
+            compared += 1
+            kind = instruction_difference(line.text, one.sentence)
+            if kind in ("contradiction", "redundancy"):
+                conflicts.append((f"{line.skill}:{line.line}", one.id, kind))
+        for at in range(index):
+            if compared >= MOST_COMPARED:
+                break
+            compared += 1
+            other = active[at]
+            if one.id != other.id and (not one.project or not other.project or one.project == other.project):
+                if instruction_difference(other.sentence, one.sentence) == "redundancy":
+                    duplicates.append((other.id, one.id))
+    skill_words: dict[str, set[str]] = defaultdict(set)
+    for line in skills:
+        skill_words[line.skill].update(instruction_words(line.skill.replace("-", " ") + " " + line.text))
+    candidates = [_candidate(topic, lessons, skill_words) for topic, lessons in buckets.items() if len(lessons) >= min_count]
+    return LessonAudit(tuple(sorted(set(conflicts))), tuple(sorted(set(duplicates))), tuple(sorted(scoped)),
+                       tuple(sorted(candidates, key=lambda one: (-one.count, one.topic))), compared < MOST_COMPARED)
+
+
+def _candidate(topic: str, lessons: Mapping[str, Lesson], skills: Mapping[str, set[str]]) -> Candidate:
+    words = instruction_words(topic + " " + " ".join(one.sentence for one in lessons.values()))
+    scored = sorted(((-len(words & terms), name) for name, terms in skills.items()))
+    name = scored[0][1] if scored and scored[0][0] <= -2 else ""
+    return Candidate(topic, len(lessons), tuple(sorted(lessons)), name)

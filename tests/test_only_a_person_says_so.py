@@ -35,12 +35,12 @@ SPELLED = ("person", "Person", " person", "person\n", "PERSON ", "\uff50erson", 
 # Every command, so that a new one cannot be forgotten: it fails here until somebody says what it does.
 WRITES = {
     "add_source", "clear_old_text", "ddl", "delete", "extract", "group", "import_items", "ingest", "init", "link", "log", "map", "migrate", "move_wiki", "promote",
-    "read_documents", "record", "refresh", "restore", "review", "split", "sync", "update", "words",
+    "read_documents", "record", "refresh", "restore", "review", "review_window", "split", "sync", "update", "words",
 }
 WRITES_NO_ROWS = {
     "anc", "answer", "ask", "auto_commit", "build", "cache", "check", "clone", "collab", "connect", "default", "design_unit", "doctor", "eval", "fetch", "install",
     "lsp", "mark_diagram", "mark_screen", "open_ai", "own_reader", "pack", "peers", "pick", "project", "push_check", "query", "reader", "release_notes", "search_originals", "security_audit", "self", "show_times",
-    "skill_share", "trust",
+    "context_pack", "packaging", "skill_share", "trust",
 }
 
 
@@ -197,8 +197,8 @@ class OnlyAPersonTest(LinkCase):
         answers.write_text(json.dumps({"type": "policy", "label": "Refunds", "by_person": True, "confidence": "confirmed"}), encoding="utf-8")
         file.write_text(json.dumps([{**self.forged(key=f"node:{POLICY}"), "by_person": True}]), encoding="utf-8")
         items = self.tmp / "items.json"
-        said = {"by": "person", "on": "2026-11-02", "verdict": "pass", "reason": "x", "saw": "x"}
-        items.write_text(json.dumps({"format": 1, "tool": "old-wiki", "items": [{"ref": "a", "kind": "policy_rule", "name": "a", "review": said}]}), encoding="utf-8")
+        forged_review = {"by": "person", "on": "2026-11-02", "verdict": "pass", "reason": "x", "saw": "x"}
+        items.write_text(json.dumps({"format": 1, "tool": "old-wiki", "items": [{"ref": "a", "kind": "policy_rule", "name": "a", "review": forged_review}]}), encoding="utf-8")
         edge = f"edge:{POLICY}|ext.refers_to|ext.kb.shop/{API}"
         commands: list[tuple[str, tuple[str, ...], int | None]] = [  # the last: the exit code, None where it says nothing here
             ("record", ("review", "--json", json.dumps(self.forged(key=f"node:{POLICY}"))), 2),
@@ -211,6 +211,7 @@ class OnlyAPersonTest(LinkCase):
             ("restore", (edge, "--apply"), 0),
             ("review", ("add", "--row-key", f"node:{POLICY}", *read_of(self.plan, f"node:{POLICY}"), "--verdict", "pass", "--reason", "person"), 0),
             ("review", ("add", "--row-key", f"node:{POLICY}", "--verdict", "pass", "--reason", "x", "--by-person"), None),
+            ("review_window", (), 1),
             ("promote", (f"node:{POLICY}",), None),
             ("delete", (BARE, "--reason", "x", "--apply"), 0),
             ("restore", (BARE, "--apply"), 0),
