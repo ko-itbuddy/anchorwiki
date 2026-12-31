@@ -12,15 +12,16 @@ import re
 
 from gungye_wiki import __version__
 from gungye_wiki.adapters.projection._frontmatter import (
+    READERS,
     diff_trees,
     is_skill_ignored,
+    model_key,
     normalize_skill_frontmatter,
     only_reads,
     parse_frontmatter,
     parse_models_toml_text,
     parse_skillignore,
 )
-from gungye_wiki.adapters.projection.claude_proj import agent_head
 from gungye_wiki.adapters.projection._hook_command import PLUGIN_ACTIVITY, PLUGIN_GUARD, PLUGIN_HINT, PLUGIN_SESSION, plugin_command, plugin_command_agy, plugin_command_windows
 
 REPO_URL = "https://github.com/ko-itbuddy/gungye-wiki"
@@ -82,18 +83,34 @@ def _skill(rel: str, text: str) -> str:
     return f"{head}\n---\n\n{SKILL_START}{body.lstrip()}"
 
 
-# The tools that agent-src/hooks/plugin_guard.py judges; all others start nothing. A test compares the two.
-GUARDED_TOOLS = (
+def agent_head(rel: str, meta: dict[str, str], models: dict[str, str]) -> str:
+    """The first lines of an agent for Claude Code, in a clone and in the plugin. An agent on the model "main" names none and reads CLAUDE.md, as the main one does."""
+    name = meta.get("name", rel.rsplit("/", 1)[-1][:-3])
+    if meta.get("may_run") == "false":
+        tools = "Read, Grep, Glob" if meta.get("may_search") == "true" else "Read"
+    else:
+        tools = "Read, Grep, Glob, Bash" if meta.get("may_write", "false") in ("false", "gateway") else "Read, Grep, Glob, Bash, Edit, Write"
+    model = models[model_key(name, meta)]
+    model_line = "" if model == "main" else f"model: {model}\n"
+    omit_line = "omitClaudeMd: true\n" if model_line and name in (*READERS, "kb-reviewer") else ""
+    return f"---\nname: {name}\ndescription: {meta.get('description', '')}\ntools: {tools}\n{model_line}{omit_line}---\n\n"
+
+
+# The tools judged by agent-src/hooks/plugin_guard.py.
+_PLUGIN_GUARDED_TOOLS = (
     "Artifact", "Bash", "Edit", "Grep", "LSP", "Monitor", "MultiEdit", "NotebookEdit", "NotebookRead", "PowerShell", "Read", "SendUserFile",
     "Write", "apply_patch", "delete_file", "edit_file", "exec_command", "grep_search", "local_shell", "manage_task", "multi_replace_file_content",
     "notebook_edit", "notebook_execution", "read_file", "read_many_files", "replace", "replace_file_content", "run_command", "run_shell_command",
     "search_file_content", "sed_file", "send_command_input", "shell", "view_file", "write_file", "write_to_file",
 )
 
+# The clone also checks glob paths and records start times for KB agents.
+GUARDED_TOOLS = (*_PLUGIN_GUARDED_TOOLS, "Glob", "glob", "Agent", "Task", "spawn_agent", "invoke_subagent", "invoke_agent")
+
 
 def _hook_files() -> dict[str, str]:
     """hooks/hooks.json is read by Claude Code, Codex and Gemini CLI, each for the events it knows; hooks.json by Antigravity."""
-    tools = "|".join(GUARDED_TOOLS)
+    tools = "|".join(_PLUGIN_GUARDED_TOOLS)
 
     def shared(hook: tuple[str, str]) -> list[dict[str, object]]:
         return [{"type": "command", "command": plugin_command(hook, "claude"), "commandWindows": plugin_command_windows(hook), "timeout": 10}]

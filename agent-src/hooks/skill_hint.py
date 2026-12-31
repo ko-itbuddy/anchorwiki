@@ -92,13 +92,13 @@ def in_a_clone(folder: str) -> bool:
 
 
 _CLONE_SKILL_WORDS: tuple[tuple[str, tuple[str, ...]], ...] = (
-    ("who-does-what", ("현황판", "이슈", "마일스톤", "프로젝트 보드", "project #7", "project board", "milestone", "issue")),
+    ("who-does-what", ("현황판", "마일스톤", "프로젝트 보드", "project #7", "project board", "milestone")),
     ("plan-release", ("plan a release", "릴리스 계획", "릴리즈 계획")),
     ("newcomer-trial", ("newcomer trial", "신규 사용자 시험")),
-    ("release", ("릴리즈", "릴리스", "release note", "release gate", "tag v", "배포")),
+    ("release", ("릴리즈", "릴리스", "release note", "release gate", "tag v")),
     ("publish", ("푸시 감사", "공개 점검", "security_audit", "check_release", "publish")),
-    ("change", ("헥사곤", "죽은 코드", "데드 코드", "아키텍처", "dead code", "hexagonal")),
-    ("contribute", ("pr 올", "pr 열", "ready_for_pr", "open pr", "open a pr", "submit pr", "기여")),
+    ("change", ("헥사곤", "죽은 코드", "데드 코드", "dead code", "hexagonal")),
+    ("contribute", ("pr 올", "pr 열", "ready_for_pr", "open pr", "open a pr", "submit pr")),
 )
 
 

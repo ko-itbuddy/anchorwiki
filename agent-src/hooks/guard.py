@@ -12,7 +12,7 @@ Blocks:
    the user's own lists.
 4. The work log: making it, confirming its lines, and changing the file of a day by hand (see `_as_the_plugin`).
 
-Reports, never blocks (see `judge_agent_start`):
+Offline replay (see `judge_agent_start`):
 5. Starting a knowledge-base agent that is told to read code without naming the gaps it is for.
    `guard.py --replay <file>` runs the same rule over recorded tool calls and counts its hits.
 
@@ -47,7 +47,6 @@ try:
     import os
     import re
     import shlex
-    import time
     from collections.abc import Iterator
     from pathlib import Path
     from typing import Any
@@ -766,27 +765,6 @@ def judge_agent_start(tool_name: str, tool_input: dict[str, Any]) -> list[tuple[
     return verdicts
 
 
-def _report_path() -> Path:
-    base = os.environ.get("GUNGYE_WIKI_CACHE_DIR") or str(Path.home() / ".cache" / "gungye-wiki")
-    return Path(base) / "guard-report.jsonl"
-
-
-def _report(agent: str, tool_name: str, tool_input: dict[str, Any]) -> None:
-    """Note what the rule would say. Holds no prompt text; whatever fails here changes no decision."""
-    try:
-        verdicts = judge_agent_start(tool_name, tool_input)
-        if not verdicts:
-            return
-        path = _report_path()
-        path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-        with open(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600), "a", encoding="utf-8") as out:
-            for role, reason in verdicts:
-                line = {"at": int(time.time()), "cli": agent, "role": role, "would_block": reason}
-                out.write(json.dumps(line) + "\n")
-    except Exception:  # noqa: BLE001
-        return
-
-
 def _recorded_calls(entry: Any) -> Iterator[tuple[str, dict[str, Any]]]:
     """Tool calls in one line of a record: a hook input, or a transcript message with tool_use blocks."""
     if not isinstance(entry, dict):
@@ -950,7 +928,6 @@ def main(argv: list[str] | None = None) -> int:
         deny_reason = bounds.in_time(lambda: _evaluate(tool_name, tool_input) or _as_the_plugin(tool_name, tool_input, folder), args)
         if deny_reason:
             return _emit(agent, "deny", deny_reason)
-        _report(agent, tool_name, tool_input)
         if bounds.CHILD in args:
             return _emit(agent, "allow")
         return _allow_with_advisory(agent, data, tool_name, tool_input, folder)

@@ -273,27 +273,22 @@ class TestActivityHook(unittest.TestCase):
             finally:
                 os.umask(old)
 
-    def test_maintainer_reminder_fires_only_inside_clone_without_plugin(self) -> None:
+    def test_ordinary_maintainer_commands_emit_no_activity(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             clone = Path(tmp) / "repo"
             (clone / "agent-src" / "contributor").mkdir(parents=True)
             (clone / "agent-src" / "hooks").mkdir(parents=True)
             (clone / "agent-src" / "hooks" / "activity.py").write_text("", encoding="utf-8")
             env = {"GUNGYE_WIKI_CACHE_DIR": str(Path(tmp) / "cache")}
-            payload: dict[str, object] = {"cwd": str(clone), "tool_name": "Bash", "tool_use_id": "git-1", "tool_input": {"command": "git commit -s -m test"}}
-            self.assertEqual(self._run_hook(activity, ["--agent", "claude"], payload, env), "")
-            path = clone / ".claude/skills/who-does-what/SKILL.md"
-            path.parent.mkdir(parents=True)
-            path.touch()
-            raw = self._run_hook(activity, ["--agent", "claude"], payload, env)
-            parsed = json.loads(raw)
-            self.assertIn("Project #7", parsed["systemMessage"])
-            self.assertIn("Project #7", parsed["hookSpecificOutput"]["additionalContext"])
-            # Plugin mode must stay silent.
-            self.assertEqual(self._run_hook(activity, ["--agent", "claude", "--plugin"], payload, env), "")
-            # Outside a clone, git commit must stay silent.
-            plain = {"cwd": tmp, "tool_name": "Bash", "tool_use_id": "git-2", "tool_input": {"command": "git commit -m x"}}
-            self.assertEqual(self._run_hook(activity, ["--agent", "claude"], plain, env), "")
+            for name in ("who-does-what", "release", "publish"):
+                path = clone / ".claude/skills" / name / "SKILL.md"
+                path.parent.mkdir(parents=True)
+                path.touch()
+            for command in ("git commit -s -m test", "git merge topic", "gh pr list", "gh issue list", "uv run tests/check_release.py"):
+                with self.subTest(command=command):
+                    payload = {"cwd": str(clone), "tool_name": "Bash", "tool_use_id": "task-1", "tool_input": {"command": command}}
+                    self.assertEqual(self._run_hook(activity, ["--agent", "claude"], payload, env), "")
+                    self.assertEqual(self._run_hook(activity, ["--agent", "claude", "--plugin"], payload, env), "")
 
 
 if __name__ == "__main__":

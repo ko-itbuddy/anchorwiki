@@ -256,46 +256,6 @@ def _in_a_clone(folder: str) -> bool:
     return any((place / "agent-src" / "hooks" / "activity.py").is_file() for place in (here, *here.parents))
 
 
-def _maintainer_skills(folder: str, agent: str) -> Path | None:
-    here = Path(folder)
-    for place in (here, *here.parents):
-        if (place / "agent-src/contributor").is_dir() and (place / "agent-src/hooks/activity.py").is_file():
-            return place / (".agents" if agent in ("codex", "agy") else f".{agent}") / "skills"
-    return None
-
-
-def _maintainer_reminder(agent: str, data: Mapping[str, Any]) -> str:
-    """Short post-command reminder for commits, merges, PRs, issues, and release checks inside an Gungye Wiki clone."""
-    name, inp, _ = _unpack_call(agent, data)
-    if name not in _SHELL_TOOLS:
-        return ""
-    cwd = str(inp.get("Cwd") or inp.get("cwd") or data.get("cwd") or Path.cwd())
-    skills = _maintainer_skills(cwd, agent)
-    if skills is None:
-        return ""
-    cmd = str(inp.get("command") or inp.get("CommandLine") or "")
-    tokens = _tokens(cmd)
-    if not tokens:
-        return ""
-    lowered = [_basename(t) for t in tokens]
-    for idx, base in enumerate(lowered):
-        nxt = lowered[idx + 1] if idx + 1 < len(lowered) else ""
-        if base == "git" and nxt in ("commit", "merge") and (skills / "who-does-what/SKILL.md").is_file():
-            return (
-                "Gungye Wiki (clone): check hexagonal imports, dead code, `scripts/project.py --check`, "
-                "and linked GitHub issues / Project #7 (`who-does-what`)."
-            )
-        if base == "gh" and nxt in ("pr", "issue") and (skills / "who-does-what/SKILL.md").is_file():
-            return (
-                "Gungye Wiki (clone): keep Project #7 (`Gungye Wiki 현황판`) status and milestone aligned (`who-does-what`)."
-            )
-        if base == "check_release.py" and all((skills / name / "SKILL.md").is_file() for name in ("release", "publish")):
-            return (
-                "Gungye Wiki (clone): verify all `release`/`publish` gate records before tagging or publishing."
-            )
-    return ""
-
-
 def note_start(agent: str, data: Mapping[str, Any]) -> None:
     """Record the start of an Gungye Wiki command or `kb-*` subagent (called fail-open by guards)."""
     action = _detect_action(agent, data)
@@ -420,24 +380,16 @@ def main(argv: list[str] | None = None) -> int:
             sys.stdout.write(noop)
             return 0
         done = _resolve_completion(args.agent, data)
-        reminder = "" if args.plugin else _maintainer_reminder(args.agent, data)
-        if done is None and not reminder:
+        if done is None:
             sys.stdout.write(noop)
             return 0
-        lines: list[str] = []
-        if done is not None:
-            verb, kb, elapsed_ms, ok = done
-            lines.append(_format_line(verb, kb, elapsed_ms=elapsed_ms, ok=ok))
-        if reminder:
-            lines.append(reminder)
+        verb, kb, elapsed_ms, ok = done
+        line = _format_line(verb, kb, elapsed_ms=elapsed_ms, ok=ok)
         if args.agent == "agy":
-            for item in lines:
-                _push_agy_line(str(data.get("conversationId") or ""), item)
+            _push_agy_line(str(data.get("conversationId") or ""), line)
             sys.stdout.write("{}\n")
         else:
-            payload: dict[str, object] = {"systemMessage": "\n".join(lines)}
-            if reminder:
-                payload["hookSpecificOutput"] = {"hookEventName": "PostToolUse", "additionalContext": reminder}
+            payload = {"systemMessage": line}
             sys.stdout.buffer.write((json.dumps(payload, ensure_ascii=False) + "\n").encode("utf-8"))
     except Exception:  # noqa: BLE001 - an activity notice must never break a session
         sys.stdout.write(noop)

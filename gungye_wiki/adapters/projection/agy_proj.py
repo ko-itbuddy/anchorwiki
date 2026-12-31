@@ -12,6 +12,7 @@ from gungye_wiki.adapters.projection._frontmatter import (
     parse_models_toml_text,
 )
 from gungye_wiki.adapters.projection._hook_command import agy_clone_command
+from gungye_wiki.adapters.projection.plugin_proj import GUARDED_TOOLS
 
 
 def _agy_hooks() -> dict[str, object]:
@@ -20,7 +21,7 @@ def _agy_hooks() -> dict[str, object]:
         "kag-guard": {
             "PreToolUse": [
                 {
-                    "matcher": ".*",
+                    "matcher": "|".join(GUARDED_TOOLS),
                     "hooks": [
                         {
                             "type": "command",

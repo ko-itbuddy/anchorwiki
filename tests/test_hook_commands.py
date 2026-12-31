@@ -13,6 +13,7 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import tests  # noqa: F401 - settings of its own
+from gungye_wiki.adapters.projection.plugin_proj import GUARDED_TOOLS  # noqa: E402
 from gungye_wiki.domain.model import DEFAULT_FORMAT  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -88,6 +89,16 @@ def _planted(folder: Path) -> Path:
 
 
 class TestHookCommands(unittest.TestCase):
+    def test_clone_guard_matchers_use_the_guarded_tools(self) -> None:
+        joined = "|".join(GUARDED_TOOLS)
+        for agent, (path, event, _) in SETTINGS.items():
+            with self.subTest(agent=agent):
+                (group,) = json.loads((ROOT / path).read_text(encoding="utf-8"))["hooks"][event]
+                self.assertEqual(group["matcher"], f"^({joined})$" if agent == "gemini" else joined)
+        agy = json.loads((ROOT / ".agents/hooks.json").read_text(encoding="utf-8"))
+        (group,) = agy["kag-guard"]["PreToolUse"]
+        self.assertEqual(group["matcher"], joined)
+
     def _assert_decides(self, agent: str, line: Line, folder: Path, env: dict[str, str]) -> None:
         denied, allowed = _run(line, folder, DENIED, env), _run(line, folder, ALLOWED, env)
         self.assertNotIn(b"PLANTED", denied.stdout + allowed.stdout)

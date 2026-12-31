@@ -14,6 +14,7 @@ from gungye_wiki.adapters.projection._frontmatter import (
     parse_models_toml_text,
 )
 from gungye_wiki.adapters.projection._hook_command import guard_command, hint_command, session_command
+from gungye_wiki.adapters.projection.plugin_proj import GUARDED_TOOLS
 
 
 class GeminiProjection(CloneProjection):
@@ -36,7 +37,7 @@ class GeminiProjection(CloneProjection):
             "hooks": {
                 "BeforeTool": [
                     {
-                        "matcher": "*",
+                        "matcher": f"^({'|'.join(GUARDED_TOOLS)})$",
                         "hooks": [
                             {
                                 "name": "kag-guard",
