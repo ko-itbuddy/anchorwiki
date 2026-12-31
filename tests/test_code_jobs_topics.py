@@ -1,3 +1,5 @@
+"""Check code jobs, topic search, citations, and incremental refresh."""
+
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory

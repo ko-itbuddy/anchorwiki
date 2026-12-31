@@ -138,8 +138,12 @@ class TestExtract(unittest.TestCase):
             {
                 "mod.alpha/sub/store.py",
                 "fn.alpha/sub/store.py::write_row",
+                "job.alpha/sub/store.py::write_row",
+                "topic.alpha/sub/store.py::row",
                 "mod.beta/store.py",
                 "fn.beta/store.py::write_row",
+                "job.beta/store.py::write_row",
+                "topic.beta/store.py::row",
                 "idx.beta/",
             },
         )

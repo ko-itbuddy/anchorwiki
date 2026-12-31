@@ -728,6 +728,7 @@ def make_vcs_by_kind(kb_dir: Path | None = None, *, offline: bool = False) -> di
         "paper": none_vcs,
         "web": none_vcs,
         "design": none_vcs,
+        "media": none_vcs,
         "none": none_vcs,
     }
 
@@ -813,6 +814,12 @@ def make_evidence_adapters(
         adapters["design"] = DesignEvidenceAdapter(service_dates=dated)
     except ImportError:
         pass
+    try:
+        from kagkit.adapters.evidence.media_adapter import media_evidence_adapter
+
+        adapters["media"] = media_evidence_adapter()
+    except ImportError:
+        pass
     return {kind: folder_first(adapter) for kind, adapter in adapters.items()}
 
 
@@ -875,6 +882,14 @@ def make_connector(kind: str) -> Any:
         from kagkit.adapters.connectors.github import GitHubConnector
 
         return GitHubConnector(image_cache=cache)
+    if kind == "amplitude":
+        from kagkit.adapters.connectors.amplitude import AmplitudeConnector
+
+        return AmplitudeConnector()
+    if kind == "braze":
+        from kagkit.adapters.connectors.braze import BrazeConnector
+
+        return BrazeConnector()
     raise ValueError(f"unsupported connector: {kind!r}")
 
 

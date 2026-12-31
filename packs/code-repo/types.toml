@@ -321,6 +321,7 @@ field-untyped = "tool"
 value-unread = "tool"
 field-not-tied = "tool"
 field-use-open = "tool"
+copied-values-drift = "model"
 no-table = "person"
 
 [types.job]

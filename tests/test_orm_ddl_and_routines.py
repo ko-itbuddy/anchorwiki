@@ -1,3 +1,5 @@
+"""Check how ORM schemas, migrations, and SQL routines describe tables."""
+
 import json
 import unittest
 

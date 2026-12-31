@@ -1,3 +1,5 @@
+"""Check how code readers find additional relations and report gaps."""
+
 import ast
 import json
 import sys
