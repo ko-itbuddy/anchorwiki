@@ -130,6 +130,9 @@ class MapLink:
     exact: bool = True
     said: tuple[tuple[str, str], ...] = ()  # (file, text) of the buttons that start this request and no other
 
+    column: int | None = None
+    waits: bool | str | None = None
+
 
 @dataclass(frozen=True)
 class MapScreen:
@@ -155,6 +158,8 @@ class MapUse:
     owner: str  # the source in the id of the thing
     name: str
     attrs: Mapping[str, str] = field(default_factory=dict)
+    column: int | None = None
+    waits: bool | str | None = None
 
 
 @dataclass(frozen=True)

@@ -34,9 +34,9 @@ from kagkit.domain.writer_rules import BEFORE, CALLER_UNKNOWN, CONTRADICTED, FIL
 from kagkit.ports.protocols import DumpCodec, EvidenceAdapter, RowChecker, VersionControl, WorkspaceFS
 
 # Rows of these kinds with origin `extract` belong to the map: what is not drawn again goes away.
-_MAP_RELS = frozenset({"requests", "routes", "publishes", "consumes", "runs_at"})
+_MAP_RELS = frozenset({"requests", "routes", "guards", "publishes", "consumes", "runs_at"})
 _ALWAYS_DRAWN = frozenset({"requests", "routes"})  # a pack without them cannot hold a map
-_THINGS = frozenset({"route", "queue", "schedule"})  # drawn only by the map
+_THINGS = frozenset({"route", "queue", "schedule", "external_system"})  # drawn only by the map
 _UNREAD_LIBRARY = "library-unread"
 # Kind of a row -> how a fall of its count is said.
 _COUNTED = {"route": "routes", "queue": "queues", "schedule": "schedules", "requests": "requests", "routes": "route handlers",
@@ -233,7 +233,11 @@ class _Drawer:
             self.drawn.calls.setdefault((node_id, "routes", "", _text_hash(evidence)), set()).add(edge["dst"])
         for place in route.before:
             proof = {**evidence, "locator_json": canonical_json({**json.loads(evidence["locator_json"]), BEFORE: True})}
-            self._put("edge", {"src": node_id, "rel": "routes", "dst": self.place(place, route.exact)}, [proof], route.exact)
+            guard = self.place(place, route.exact)
+            self._put("edge", {"src": node_id, "rel": "routes", "dst": guard}, [proof], route.exact)
+            kind = place.kind if place.qualname else "module"
+            if (spec := self.pack.rels.get("guards")) and spec.allows(kind, "route"):
+                self._put("edge", {"src": guard, "rel": "guards", "dst": node_id}, [proof], route.exact)
 
     def leave(self, left: Left) -> None:
         """Take stored rows as they are, but for what was found this time."""
@@ -242,21 +246,46 @@ class _Drawer:
                 self.drawn.rows[key] = stored
                 self.drawn.left.add(key)
 
+    def _request_proof(self, proof: dict[str, Any], column: int | None, waits: bool | str | None) -> dict[str, Any]:
+        locator = json.loads(proof["locator_json"])
+        if column is not None:
+            locator["column"] = column
+        if waits is not None:
+            locator["waits"] = waits
+        return {**proof, "locator_json": canonical_json(locator)}
+
+    def _add_call_proof(self, key: str, proof: dict[str, Any]) -> None:
+        evidence = self.drawn.rows[key][2]
+        locator = json.loads(proof["locator_json"])
+        for item in evidence:
+            if item["source"] == proof["source"] and item["anchor_json"] == proof["anchor_json"]:
+                found = json.loads(item["locator_json"])
+                found.pop("said", None)
+                if found == locator:
+                    return
+        evidence.append(proof)
+
     def link(self, link: MapLink) -> None:
         dst = new_id("route", link.server, f"{link.method} {link.template}")
         if f"node:{dst}" not in self.drawn.rows:
             raise _MapError(f"link to {dst!r}, which is not among the routes of this map")
         call = self._evidence(link.caller.source, link.caller.path, link.line, link.line_end, link.caller.qualname)
+        call = self._request_proof(call, link.column, link.waits)
         src = self.place(link.caller, True)  # the function is there, however sure the link is
-        key = self._put(
-            "edge", {"src": src, "rel": "requests", "dst": dst}, [call, self.drawn.rows[f"node:{dst}"][2][0]], link.exact
-        )
+        row = {"src": src, "rel": "requests", "dst": dst}
+        key = row_key_for_row("edge", row)
+        previous = self.drawn.rows[key][2] if key in self.drawn.rows else []
+        route = self.drawn.rows[f"node:{dst}"][2][0]
+        self._put("edge", row, [call, route], link.exact)
+        for proof in [call, *[item for item in previous if item != route]]:
+            self._add_call_proof(key, proof)
         said = self.drawn.said.setdefault(key, set())
         said.update((path, words) for path, words in link.said if self._harmless([words], link.caller.source, path, key))
         if said:
             proof = self.drawn.rows[key][2][0]
             told = [{"path": path, "text": words} for path, words in sorted(said)]
-            proof["locator_json"] = canonical_json({**json.loads(proof["locator_json"]), "said": told})
+            locator = {**json.loads(proof["locator_json"]), "said": told}
+            self.drawn.rows[key][2][0] = {**proof, "locator_json": canonical_json(locator)}
         if link.exact:
             self.drawn.calls.setdefault((src, "requests", "", _text_hash(call)), set()).add(dst)
 
@@ -264,15 +293,16 @@ class _Drawer:
         evidence = self._evidence(use.src.source, use.src.path, use.line, use.line_end, use.src.qualname)
         node_id = new_id(use.type, use.owner, use.name)
         self._node(node_id, use.type, use.name, f"{use.type} {use.name}", dict(use.attrs), evidence, True)
-        self._put("edge", {"src": self.place(use.src, True), "rel": use.rel, "dst": node_id}, [evidence], True)
+        proof = self._request_proof(evidence, use.column, use.waits) if use.type == "external_system" else evidence
+        key = self._put("edge", {"src": self.place(use.src, True), "rel": use.rel, "dst": node_id}, [proof], True)
+        if use.type == "external_system":
+            self._add_call_proof(key, proof)
 
     def call(self, call: MapCall) -> None:
         evidence = self._evidence(call.src.source, call.src.path, call.line, call.line_end, call.src.qualname)
         edge = {"src": self.place(call.src, True), "rel": call.rel, "dst": self.place(call.dst, True)}
         proof = [evidence]
         if call.copy:
-            path, line = call.copy
-            proof.append(self._evidence(call.src.source, path, line, line, ""))
             proof.append(self._evidence(call.dst.source, call.dst.path, call.dst.line, call.dst.line, call.dst.qualname))
         if call.candidates:
             evidence["locator_json"] = canonical_json({**json.loads(evidence["locator_json"]), "candidates": call.candidates})
@@ -454,6 +484,8 @@ class _Merge:
             if row.get("type") == GAP or key in self.drawn.left:
                 continue
             if key in self.stored:
+                if row.get("rel") == "joined" and len(self.evidence.get(key, ())) == 1:
+                    continue  # the extractor owns the protocol relation
                 if table == "node" and "symbol" in attrs_of(row):
                     row = {**row, "summary": self._summary(key, row)}
                 if key not in self.reworded and self._keeps(key):
@@ -560,7 +592,9 @@ class _Merge:
     def _owns(self, key: str, table: str, row: Mapping[str, Any]) -> bool:
         """Whether a stored row goes when it was not found again."""
         if table == "edge":
-            return row["rel"] in _MAP_RELS or (row["rel"] in _CALL_RELS and self._call_in_scope(key))
+            rel = row["rel"]
+            return (rel in _MAP_RELS or (rel == "joined" and len(self.evidence.get(key, ())) == 2)
+                    or (rel in _CALL_RELS and self._call_in_scope(key)))
         return row["type"] in _THINGS or (row["type"] in ("function", "class", "module") and row["confidence"] == TOOL_CHECKED)
 
     def _calls_kept(self, key: str) -> bool:
@@ -590,6 +624,7 @@ class _Merge:
         used = {
             str(row[c]) for key, (t, row) in self.stored.items() for c in ("src", "dst")
             if t == "edge" and row["origin"] == "extract" and row["rel"] not in _MAP_RELS | _CALL_RELS
+            and not (row["rel"] == "joined" and len(self.evidence.get(key, ())) == 2)
             and (key in self.reviewed or not holds_nothing(self.pack, t, row))
         }
         return used | {

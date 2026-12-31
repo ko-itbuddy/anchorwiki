@@ -16,6 +16,7 @@ from dataclasses import dataclass, field, replace
 from enum import Enum
 from pathlib import Path
 
+from kagkit.adapters.call_graph.overrides import concrete
 from kagkit.adapters.call_graph.csharp_calls import CSharpCallReader
 from kagkit.adapters.call_graph import luau_calls
 from kagkit.adapters.call_graph.receivers import Receivers
@@ -421,6 +422,9 @@ class _Reader:
         fallback, receivers = self._fallback(read, files), self._receivers(read, files)
         components = self._components(read, files)
         refs = _implementations(read, server) if server and self.asks_implementations else {}
+        for file, overrides in concrete(files, read.codes).items():
+            if file not in read.beside:
+                refs.setdefault(file, []).extend(overrides)
         left: dict[str, Counter[tuple[str, Outside]]] = {}
         tags: dict[str, int] = {}
         receiver_lines: dict[str, tuple[int, ...]] = {}
@@ -444,7 +448,7 @@ class _Reader:
 
 class JavaCallReader(_Reader):
     name = "java-calls"
-    version = f"7+{grammar_version('tree-sitter-java')}"
+    version = f"8+{grammar_version('tree-sitter-java')}"
     server = "java"
     asks_types = True
     asks_implementations = True
@@ -515,7 +519,7 @@ def _global_calls(read: _Read, project: ts_calls.Project) -> Callable[[str, Site
 
 class TsFunctionCallReader(_Reader):
     name = "ts-function-calls"
-    version = f"13+{grammar_version('tree-sitter-typescript')}+{grammar_version('tree-sitter-html')}"
+    version = f"14+{grammar_version('tree-sitter-typescript')}+{grammar_version('tree-sitter-html')}"
     server = "typescript"
     asks_types = True
     asks_implementations = True
@@ -633,7 +637,7 @@ _NO_SOURCE = Source(name="", kind="", location="")  # for the analyzer on `ast`,
 
 class PythonCallReader(_Reader):
     name = "python-calls"
-    version = "5"
+    version = "6"
     server = "python"
 
     def language(self, rel_path: str) -> str | None:

@@ -68,6 +68,8 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     for name, file, why in res.unread:
         print(one_line(f"FAIL extract source {name!r}: {file} cannot be read: {why}. What was read from it before stays"), file=sys.stderr)
+    for notice in res.notices:
+        print(one_line(notice), file=sys.stderr)
     for name, code_file in res.without_code.items():
         why = f"pack {ctx.pack.name!r} has no extractor for code, so {code_file} and other code is NOT read; facts may cite it" if code_file else (
             "read whole, it holds no program code, so there is nothing to extract")

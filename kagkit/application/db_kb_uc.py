@@ -13,7 +13,7 @@ from dataclasses import dataclass, field, replace
 
 from kagkit.application.db_schema_uc import DdlSource, read_db_schema
 from kagkit.application.db_write_uc import (
-    DB_RELS, DB_TYPES, GAP_KINDS, DbFacts, DbOutcome, DdlGap, Definitions, ReadSource, stored_counts, write_db,
+    DB_RELS, DB_TYPES, GAP_KINDS, DbFacts, DbOutcome, DdlGap, Definitions, ReadSource, Routine, ROUTINE_TYPES, stored_counts, write_db,
 )
 from kagkit.application.fetch_uc import all_rows
 from kagkit.application.index_uc import INDEX, STALE, USE_KIND, mixed_up
@@ -41,7 +41,7 @@ DDL_KIND = "ddl"  # coverage and input name in the index of a source
 _BASE = "db:"  # start of a binding's base when it names a database connection
 _NOT_READ = ("too_large", "not_utf8", "symlink")
 # Reasons that leave no table out: the statement was read, only a relation or the order is unsure.
-_HARMLESS = frozenset({"reference-unresolved", "order-ambiguous"})
+_HARMLESS = frozenset({"reference-unresolved", "order-ambiguous", "routine-dynamic"})
 Pinned = Mapping[str, tuple[Source, str]]
 
 
@@ -80,9 +80,14 @@ class SqlFiles:
     """What the definition reader wants from a source."""
 
     def language(self, rel_path: str) -> str | None:
-        """SQL files, and PHP files in a `migrations` folder."""
+        """SQL, ORM definitions and PHP migrations."""
         if rel_path.endswith(".php") and "migrations" in rel_path.split("/")[:-1]:
             return "migration"
+        name = rel_path.rsplit("/", 1)[-1]
+        if name.endswith((".prisma", ".ts")) and not name.endswith(".d.ts"):
+            return "orm-definition"
+        if name.startswith(".snapshot-") and name.endswith(".json"):
+            return "orm-snapshot"
         return "sql" if rel_path.lower().endswith(".sql") else None
 
 
@@ -136,14 +141,15 @@ def _is_read(rows: Rows, source: str, tree: str, inputs: Mapping[str, str], nest
 
 def _has_rows(rows: Rows) -> bool:
     return any(
-        n["origin"] == "extract" and (n["type"] in DB_TYPES or n["type"] == GAP and attrs_of(n)["kind"] in GAP_KINDS)
+        n["origin"] == "extract" and (n["type"] in DB_TYPES | ROUTINE_TYPES or n["type"] == GAP and attrs_of(n)["kind"] in GAP_KINDS)
         for n in rows.table("node")
     ) or any(e["rel"] in DB_RELS and e["origin"] == "extract" for e in rows.table("edge"))
 
 
 def _ddl_gap(gap: Gap) -> DdlGap:
     raw = " ".join(p for p in (gap.reason, gap.kind, gap.detail) if p)
-    return DdlGap(gap.place.source, gap.place.file, gap.place.line, gap.place.line_end, "ddl-unsupported", raw)
+    reason = "routine-dynamic" if gap.reason == "routine-dynamic" else "ddl-unsupported"
+    return DdlGap(gap.place.source, gap.place.file, gap.place.line, gap.place.line_end, reason, raw)
 
 
 def _pin(registered: Mapping[str, Source], leave: Mapping[str, str], vcs: VersionControl) -> tuple[Pinned, dict[str, str], dict[str, str]]:
@@ -414,15 +420,13 @@ def draw_tables(
     if lost := sorted(set(settings) & set(failed)):
         # Without all definitions a table that is only not read would look deleted.
         return DbRun(DbOutcome(False, (f"definitions of {', '.join(lost)} cannot be read; nothing was written",)), failed=failed)
-
     tree = tree_at(pinned)
     naming = set() if settings else {n for n in pinned if names_tables(tree.load(n, "", (NamingFiles(),)).files)}
     if not settings and not naming and not _has_rows(rows):
         return DbRun(DbOutcome(True), configured=False)
-
     ddl_reader, readers = make_readers()
     bindings = _bindings(rows)
-    ddl_input = _digest(ddl_reader.name, {n: [trees[n], s.group, s.schema, s.paths, s.dialect, s.shared] for n, s in settings.items()})
+    ddl_input = _digest("routine-relations", ddl_reader.name, {n: [trees[n], s.group, s.schema, s.paths, s.dialect, s.shared] for n, s in settings.items()})
     use_tools = sorted([r.name, r.version] for r in readers)
     followed = [[RULES, *sorted(follow)]] if follow else []  # without any the input stays what it was
     inputs = {n: {USE_KIND: _digest(use_tools, ddl_input, bindings.get(n, {}), *followed)} for n in pinned}
@@ -432,8 +436,9 @@ def draw_tables(
     wanted = [n for n in pinned if n not in same and (not only or n in only or n in settings)]
     if not wanted:
         return DbRun(DbOutcome(True, counts=stored_counts(rows)), unchanged=True, failed=failed)
-
     facts, targets_of = _read_ddl(pinned, settings, tree_at, ddl_reader)
+    if "routine-dynamic" not in pack.gap_reasons:
+        facts.ddl_gaps = [replace(g, reason="ddl-unsupported") if g.reason == "routine-dynamic" else g for g in facts.ddl_gaps]
     values = _Values(facts.tables, follow)
     links: dict[str, Sequence[TableLink]] = {}
     said: dict[str, Sequence[ValueLink]] = {}
@@ -475,8 +480,8 @@ def draw_tables(
     known = {t.column_id(c.name) for t in facts.tables for c in t.columns} | {_column_id(t.ref, name) for t in code_tables for name in t.columns}
     for column in sorted(set(follow) - known) if len(wanted) == len(pinned) else ():
         tell(f"{column!r} is followed in kb.toml ([values] follow), but no table that was read has this column")
-    written = write_db(
-        fs, codec, pack, check_rows, vcs, adapter, facts, defined_in, kb_dir=kb_dir, dump_dir=dump_dir, dry_run=dry_run, tell=tell)
+    written = write_db(fs, codec, pack, check_rows, vcs, adapter, facts, defined_in, kb_dir=kb_dir,
+                       dump_dir=dump_dir, dry_run=dry_run, tell=tell)
     return DbRun(written, failed=failed, low=low)
 
 
@@ -538,4 +543,9 @@ def _read_ddl(
         return Target((setting.group,), schema or usual, exact, setting.group not in doubtful, folds)
 
     tables = [t for _, t in sorted(found.catalog.tables.items())]
-    return DbFacts(tables, found.catalog.all_schemas(), found.references, gaps, sources=read), target
+    routines = []
+    for statement in found.routines:
+        setting = settings[statement.place.source]
+        schema, _, name = statement.name.rpartition(".")
+        routines.append(Routine(statement, setting.group, schema or statement.routine_schema, name))
+    return DbFacts(tables, found.catalog.all_schemas(), found.references, gaps, sources=read, routines=routines), target

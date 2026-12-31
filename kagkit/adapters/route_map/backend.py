@@ -30,6 +30,7 @@ class Spot:
     line_end: int
     function: str
     function_lines: Lines
+    column: int | None = None
 
 
 def holes(text: str, opening: str = "{") -> Iterator[tuple[int, int, str]]:
@@ -136,7 +137,7 @@ def finished(spot: Spot, verb: str, url: Value, base: Value | None = None) -> Ca
     except Unreadable as error:
         return Gap("call", error.reason, *where, verb, "", error.detail, line_end=spot.line_end,
                    function=spot.function, function_lines=spot.function_lines)
-    return Call(*where, verb, path, front, spot.function, "", spot.line_end, spot.function_lines)
+    return Call(*where, verb, path, front, spot.function, "", spot.line_end, spot.function_lines, column=spot.column)
 
 
 def with_server(

@@ -304,6 +304,22 @@ def _component(node: Node) -> Site | None:
 MOST_NAMES = 100  # names within names: each name holds all around it, so a file with thousands takes minutes
 
 
+def _callback(node: Node, name: Node, form: str, around: _Around) -> Site | None:
+    label = text(name)
+    if node.type != "call_expression" or not (
+        form == "bare" and label in {"setTimeout", "setInterval"}
+        or form == "other" and label in {"map", "filter", "then"}
+    ):
+        return None
+    arguments = child(node, "arguments")
+    parts = named(arguments) if arguments is not None else []
+    if parts and (first := parts[0]).type == "identifier":
+        row, column = first.start_point
+        return Site(text(first), row, column, row + 1, row + 1, around.caller, around.owner,
+                    "bare", nameless=around.nameless)
+    return None
+
+
 def syntax_code(root: Node, types: Callable[[Node], str] | None = None, grammar: str = "") -> FileCode:
     """Definitions and calls of a TypeScript, JavaScript, Java or PHP tree. `types`: what a routine carries behind its name."""
     code = FileCode()
@@ -326,6 +342,8 @@ def syntax_code(root: Node, types: Callable[[Node], str] | None = None, grammar:
                 text(name), name.start_point.row, name.start_point.column, first, last, around.caller, around.owner,
                 "other" if form == "self" and around.rebound else form, nameless=around.nameless,
                 method_reference=node.type == "method_reference"))
+            if callback := _callback(node, name, form, around):
+                code.sites.append(callback)
         if (used := _component(node)) is not None:
             code.sites.append(replace(used, caller=around.caller, owner=around.owner))
         for name, form, unsure in _handlers(node, react):
@@ -369,6 +387,10 @@ def python_code(source: str) -> FileCode:
             code.aliases.update(a.asname for a in node.names if a.asname)
         if isinstance(node, ast.Call) and (site := _python_site(node, around)) is not None:
             code.sites.append(site)
+            if (isinstance(node.func, ast.Name) and node.func.id in {"map", "filter"}
+                    and node.args and isinstance(first := node.args[0], ast.Name)):
+                code.sites.append(Site(first.id, first.lineno - 1, first.col_offset, first.lineno, first.lineno,
+                                       around.caller, around.owner, "bare", nameless=around.nameless))
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
             for part in _outside(node):
                 visit(part, around)

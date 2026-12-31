@@ -58,6 +58,7 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import asdict, replace
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -111,9 +112,12 @@ from kagkit.application.index_uc import source_status  # noqa: E402
 from kagkit.application.keywords_uc import waiting_line  # noqa: E402
 from kagkit.application.map_kb_uc import NOT_READ, SUBMODULE, DrawOutcome, draw_map  # noqa: E402
 from kagkit.application.map_uc import RouteMap, build_route_map, server_problem  # noqa: E402
+from kagkit.adapters.route_map.copied_values import ValueFiles, compare  # noqa: E402
+from kagkit.adapters.route_map.middleware_chain import middleware  # noqa: E402
+from kagkit.adapters.route_map.service_waits import waiting_calls  # noqa: E402
 from kagkit.application.map_write_uc import MapOutcome, Vanishing  # noqa: E402
 from kagkit.domain.earlier_answers import answered_before  # noqa: E402
-from kagkit.domain.route_map import Call, MapConfig, Route, Unread, show_path  # noqa: E402
+from kagkit.domain.route_map import Call, Gap, MapConfig, Route, Unread, Use, show_path  # noqa: E402
 from kagkit.domain.told import one_line, told  # noqa: E402
 from kagkit.domain.writer_rules import GAP, OPEN, attrs_of  # noqa: E402
 from kagkit.ports.call_graph import CallReader  # noqa: E402
@@ -179,6 +183,9 @@ def _fact(item: Call | Route) -> dict[str, object]:
     data = asdict(item)
     data["path"] = show_path(item.path)
     data.pop("ordered", None)
+    for key in ("column", "waits"):
+        if data.get(key) is None:
+            data.pop(key, None)
     return _said_only(data)
 
 
@@ -189,10 +196,37 @@ def _said_only(data: dict[str, object]) -> dict[str, object]:
     return data
 
 
+def _extras(
+    found: RouteMap, repo: str, files: Mapping[str, str], calls: list[Call], routes: Sequence[Route],
+    *, relations: frozenset[str] | None = None,
+) -> Sequence[Route]:
+    guarded = list(routes)
+    if relations is None or "guards" in relations:
+        guarded, gaps = middleware(routes, files)
+        found.gaps.extend(gaps)
+    calls[:] = waiting_calls(calls, files)
+    for left, right, same in compare(files) if relations is None or "joined" in relations else ():
+        found.copied.append((repo, left.path, left.line, right.path, right.line, same))
+        if not same:
+            found.gaps.append(Gap("route", "copied-values-drift", repo, left.path, left.line,
+                                  detail="값 목록이 달라짐", candidates=(right.path,), rel="joined"))
+    for call in calls if relations is None or "requests" in relations else ():
+        try:
+            url = urlsplit(call.base)
+            host = url.hostname if url.scheme in {"http", "https"} and not url.username and not url.password else None
+        except ValueError:
+            continue
+        if host:
+            found.uses.append(Use("requests", repo, call.file, call.line, call.line_end, call.function,
+                                  call.function_lines, "external_system", repo, host, {"kind": "http"}, call.column, call.waits))
+    return guarded
+
+
 def as_data(found: RouteMap, commits: dict[str, str]) -> dict[str, object]:
     return {
         "links": [{"call": _fact(x.call), "route": _fact(x.route)} for x in found.links],
         "gaps": [_said_only(asdict(g)) for g in found.gaps],
+        "external_systems": [asdict(use) for use in found.uses if use.type == "external_system"],
         "uncalled_routes": [_fact(r) for r in found.uncalled],
         "coverage": {
             "read_at_origin_commit": commits,
@@ -214,6 +248,10 @@ def as_text(found: RouteMap, commits: dict[str, str]) -> str:
             f"  {c.repo}:{c.file}:{c.line} {c.verb} {show_path(c.path)} [{c.base}]"
             f" -> {r.repo}:{r.file}:{r.line} {r.handler}" + (f" ({r.handler_at})" if r.handler_at else "")
         )
+    systems = [use for use in found.uses if use.type == "external_system"]
+    if systems:
+        lines.append(f"external systems ({len(systems)})")
+        lines.extend(f"  {use.repo}:{use.file}:{use.line} -> {use.name}" for use in systems)
     lines.append(f"gaps ({len(found.gaps)})")
     for g in found.gaps:
         request = " ".join(part for part in (g.verb, g.path) if part)
@@ -680,6 +718,8 @@ def draw_into_kb(
             callers=make_callers(servers), full=full, dry_run=dry_run,
             readings=readings, leave=leave, scan=ImportScan(), program=find_noir(),
             timer=time.monotonic,
+            extras=lambda *args: _extras(*args, relations=frozenset(ctx.pack.rels)),
+            extra_files=ValueFiles() if "joined" in ctx.pack.rels else None,
         )
     finally:
         if servers is not None:
@@ -817,7 +857,7 @@ def main(argv: list[str] | None = None) -> int:
     servers = make_servers(args.servers)
     try:
         found = build_route_map(readable, LocalSourceTree(), make_readers(servers), config, servers, scan=ImportScan(),
-                                program=find_noir(), timer=time.monotonic)
+                                program=find_noir(), timer=time.monotonic, extras=_extras, extra_files=ValueFiles())
     finally:
         if servers is not None:
             servers.close()

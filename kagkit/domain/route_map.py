@@ -96,6 +96,9 @@ class Call:
     said: tuple[tuple[str, str], ...] = ()
     env_base: bool = False  # a symbolic Axios base built from environment variable names  # (file, text) of the buttons that start this request and no other
 
+    column: int | None = None
+    waits: bool | str | None = None
+
 
 @dataclass(frozen=True)
 class Screen:
@@ -209,6 +212,9 @@ class Use:
     owner: str  # a registered source
     name: str
     attrs: Mapping[str, str] = field(default_factory=dict)  # the fields the pack has for the type
+
+    column: int | None = None
+    waits: bool | str | None = None
 
 
 @dataclass(frozen=True)

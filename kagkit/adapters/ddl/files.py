@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
+from kagkit.adapters.ddl.orm_definitions import orm_kind
 from kagkit.adapters.system.any_link import is_link
 from kagkit.domain.db_schema import Gap, Place
 from kagkit.domain.key_files import named
@@ -33,7 +34,7 @@ def load_sql_files(source: str, root: str) -> tuple[dict[str, str], list[Gap]]:
         directories[:] = [d for d in directories if not is_link(here / d)]
         for name in sorted(names):
             path = here / name
-            if path.suffix.lower() != ".sql":
+            if path.suffix.lower() != ".sql" and not orm_kind(name):
                 continue
             if path.is_symlink():
                 skip(path, "symlink")

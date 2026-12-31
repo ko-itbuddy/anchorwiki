@@ -3,14 +3,16 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from kagkit.domain.db_schema import (
     Catalog,
     Gap,
+    POSTGRES,
     Place,
     Reference,
     SourceDdl,
+    Statement,
     is_undo_file,
     order_files,
 )
@@ -30,12 +32,29 @@ class DdlSource:
 class DbSchema:
     reader: str
     catalog: Catalog
+    routines: list[Statement] = field(default_factory=list)
     references: list[Reference] = field(default_factory=list)
     gaps: list[Gap] = field(default_factory=list)
     undo_files: list[str] = field(default_factory=list)
     files_read: int = 0
     create_tables_in_text: int = 0
     create_tables_read: int = 0
+
+
+def _routines_in(statements: Sequence[Statement], schema: str) -> list[Statement]:
+    events = [s for s in statements if s.action in {"use", "routine"}]
+    routines = []
+    current = schema
+    for statement in sorted(events, key=lambda s: s.place.line):
+        if statement.action == "use":
+            if statement.dialect == POSTGRES:
+                current = statement.path[0] if statement.path else schema
+            else:
+                current = statement.name
+        else:
+            default = current or ("public" if statement.dialect == POSTGRES else "")
+            routines.append(replace(statement, routine_schema=default))
+    return routines
 
 
 def read_db_schema(sources: Sequence[DdlSource], reader: DdlReader) -> DbSchema:
@@ -56,7 +75,10 @@ def read_db_schema(sources: Sequence[DdlSource], reader: DdlReader) -> DbSchema:
             own = shown.get(file) or everywhere
             dialect = source.dialect or (next(iter(own)) if len(own) == 1 else "")
             ddl = reader.read(source.name, file, source.files[file], dialect)
-            read.append((file, ddl.statements))
+            routines = _routines_in(ddl.statements, source.schema)
+            result.routines.extend(routines)
+            read.append((file, tuple(s for s in ddl.statements if s.action != "routine")))
+            result.gaps.extend(gap for s in routines for gap in s.gaps)
             made = sum(s.action in ("create", "like") for s in ddl.statements)
             result.create_tables_in_text += ddl.create_tables_in_text
             result.create_tables_read += made
@@ -65,6 +87,7 @@ def read_db_schema(sources: Sequence[DdlSource], reader: DdlReader) -> DbSchema:
                 place = Place(file, 1, 1, source.name)
                 result.gaps.append(Gap("create-table-count", place, "CREATE TABLE", detail))
         result.files_read += len(read)
+        read.sort(key=lambda item: bool(item[1]) and all(s.kind == "ORM TABLE" for s in item[1]))
         catalog.apply(SourceDdl(source.name, source.group or source.name, source.schema, tuple(read)))
     result.references, unresolved = catalog.references()
     result.gaps += catalog.gaps + unresolved
