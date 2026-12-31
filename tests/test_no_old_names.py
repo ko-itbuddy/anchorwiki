@@ -13,7 +13,9 @@ BRAND, PACKAGE, ENV, COMMAND = RETIRED = ("anchorwiki", "kagkit", "kag_", "anc")
 EXAMPLES = "anchorwiki-examples"
 SHIM_MARK = "anchorwiki shim, written by scripts/anc.py setup"
 BLOCKED_ENV = '"ANCHORWIKI_", "KAG_"'
-MIGRATION_DOC = ("Migration instructions", ("`anc`", "~/.local/bin/anc", "anc.cmd", "~/.config/anchorwiki/"))
+MIGRATION_DOC = ("Migration instructions", (
+    "`anc`", "~/.local/bin/anc", "anc.cmd", "~/.config/anchorwiki/", "~/.local/share/anchorwiki/program/",
+))
 
 # Each exception covers only the matched text, in the named file.
 ALLOW: dict[str, tuple[str, tuple[str, ...]]] = {
@@ -22,6 +24,8 @@ ALLOW: dict[str, tuple[str, tuple[str, ...]]] = {
     "README.md": MIGRATION_DOC,
     "docs/guide/install.md": MIGRATION_DOC,
     "docs/guide/en/install.md": MIGRATION_DOC,
+    "docs/guide/update.md": MIGRATION_DOC,
+    "docs/guide/en/update.md": MIGRATION_DOC,
     "docs/i18n/README.de.md": MIGRATION_DOC,
     "docs/i18n/README.en.md": MIGRATION_DOC,
     "docs/i18n/README.es.md": MIGRATION_DOC,
