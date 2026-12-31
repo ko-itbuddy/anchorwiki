@@ -11,7 +11,7 @@ from kagkit.application.design_rows import UnitsRead, draw_units
 from kagkit.application.documents_uc import Row, draw_documents
 from kagkit.application.drawing import Drawing
 from kagkit.application.fetch_uc import load_fetch_stamp
-from kagkit.application.index_uc import INDEX, calls_are_mapped, index_row
+from kagkit.application.index_uc import INDEX, JOBS, calls_are_mapped, index_inputs, index_row
 from kagkit.application.keep_anchors import keep_stored_anchors
 from kagkit.application.law_rows import ActsRead, draw_amendments, draw_laws
 from kagkit.application.locking import locks_dumps
@@ -108,17 +108,36 @@ def _draw_code(
     mapped = frozenset(s.name for s in sources if calls_are_mapped(rows, vcs, s, vcs.head(s)))
     code = extract_code_rows(rows, pack, sources, vcs, adapter, analyzers, mapped=mapped)
     notices: list[str] = []
-    if jobs and "job" in pack.node_types:
-        _add_jobs(rows, pack, sources, vcs, adapter, code, notices)
+    draw_jobs = jobs and "job" in pack.node_types
+    if draw_jobs:
+        indexes = {s.name: idx for s in sources if (idx := rows.get("node", (new_id(INDEX, s.name, ""),))) is not None}
+        last_jobs = {name: index_inputs(attrs_of(idx)).get(JOBS, "") for name, idx in indexes.items()}
+        jobs_commits = _add_jobs(rows, pack, sources, vcs, adapter, code, notices, last_jobs)
+        if INDEX in pack.node_types:
+            _checkpoint_unread_jobs(rows, code, indexes, jobs_commits)
     if INDEX in pack.node_types:
         for read in code.read:
-            rows.upsert("node", index_row(rows, vcs, read.source, read.commit, read.analyzers, read.coverage))
+            rows.upsert("node", index_row(rows, vcs, read.source, read.commit, read.analyzers, read.coverage,
+                                          inputs={JOBS: read.commit[:12]} if draw_jobs else None))
     dropped = drop_misread(rows, vcs, sources, code.made, pack)
     drawing.files += code.parsed
     drawing.unread += code.unread
     drawing.nodes += code.nodes
     drawing.edges += code.edges
     return code, dropped, notices
+
+
+def _checkpoint_unread_jobs(
+    rows: Rows, code: CodeRows, indexes: Mapping[str, Row], commits: Mapping[str, str],
+) -> None:
+    """Advance the jobs checkpoint even when no file was parsed, keeping the last code read intact."""
+    read_sources = {read.source.name for read in code.read}
+    for name in indexes.keys() - read_sources:
+        idx = indexes[name]
+        attrs = attrs_of(idx)
+        inputs = {**index_inputs(attrs), JOBS: commits[name][:12]}
+        attrs["inputs"] = " ".join(f"{key}={value}" for key, value in sorted(inputs.items()))
+        rows.upsert("node", {**idx, "attrs_json": canonical_json(attrs)})
 
 
 def _job_inputs(
@@ -168,16 +187,17 @@ def _job_inputs(
 
 def _add_jobs(
     rows: Rows, pack: Pack, sources: list[Source], vcs: VersionControl, adapter: EvidenceAdapter,
-    code: CodeRows, notices: list[str],
-) -> None:
+    code: CodeRows, notices: list[str], last_jobs: Mapping[str, str],
+) -> dict[str, str]:
     files, anchors = _job_inputs(rows, code, pack)
     writer = _Writer(rows, pack, adapter, code, frozenset())
     commits = {read.source.name: read.commit for read in code.read}
     for src in sources:
         commit = commits.get(src.name) or vcs.head(src)
+        commits[src.name] = commit
         symbols = files.get(src.name, {})
         changed = {path for path in symbols if anchors.get((src.name, path), (None, ""))[0] != vcs.blob_sha(src, commit, path)}
-        gone = _job_moves(src, vcs, commit, anchors, notices)
+        gone = _job_moves(src, vcs, commit, anchors, notices, last_jobs.get(src.name, ""))
         if not changed:
             _remove_old_jobs(rows, src.name, gone, set())
             continue
@@ -193,23 +213,30 @@ def _add_jobs(
         if (spec := pack.rels.get("joined")) and spec.allows("module", "module"):
             _join_modules(writer, src, commit, vcs, symbols, changed)
         _remove_old_jobs(rows, src.name, changed | gone, code.made - previous)
+    return commits
 
 
 def _job_moves(
     src: Source, vcs: VersionControl, commit: str,
-    anchors: Mapping[tuple[str, str], tuple[str, str]], notices: list[str],
+    anchors: Mapping[tuple[str, str], tuple[str, str]], notices: list[str], last_commit: str,
 ) -> set[str]:
     try:
         current = set(vcs.list_files(src, commit))
     except (OSError, RuntimeError, ValueError):
         return set()
-    # Plain extraction advances the source index without refreshing job evidence.
     prior = {path: at for (name, path), (_, at) in anchors.items() if name == src.name}
     gone = prior.keys() - current
-    baseline = next((at for at in prior.values() if at), "")
-    by_commit: dict[str, set[str]] = {baseline: set()}
-    for path in gone:
-        by_commit.setdefault(prior[path], set()).add(path)
+    if last_commit and commit.startswith(last_commit):
+        return set(gone)
+
+    if last_commit:
+        by_commit: dict[str, set[str]] = {last_commit: set()}
+    else:
+        # Older rows and packs without a source index use job evidence as their baseline.
+        baseline = next((at for at in prior.values() if at), "")
+        by_commit = {baseline: set()}
+        for path in gone:
+            by_commit.setdefault(prior[path], set()).add(path)
 
     def code_paths(paths: Collection[str]) -> set[str]:
         return {path for path in paths if path.rpartition(".")[2].lower() in CODE_ENDINGS}
@@ -221,9 +248,12 @@ def _job_moves(
             continue
         try:
             old = code_paths(vcs.list_files(src, previous))
-            retired.update(old - fresh)
+            disappeared = old - fresh
+            retired.update(disappeared)
+            if last_commit:
+                paths = disappeared
             if paths & old and fresh - old:
-                before = {path: vcs.blob_sha(src, previous, path).encode() for path in old - fresh}
+                before = {path: vcs.blob_sha(src, previous, path).encode() for path in disappeared}
                 after = {path: vcs.blob_sha(src, commit, path).encode() for path in fresh - old}
                 notices.extend(f"{src.name}/{path}: {state} → {target}"
                                for path, (state, target) in classify(before, after).items() if path in paths)

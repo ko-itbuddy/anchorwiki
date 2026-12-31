@@ -10,6 +10,7 @@ from kagkit.adapters.pack_toml import TomlPackLoader
 from kagkit.adapters.store.sqlite_store import SqliteStore
 from kagkit.application.code_rows import CodeRows, _Writer
 from kagkit.application.extract_uc import ExtractOutcome, _job_inputs, _job_rows, _join_modules, plain_summary
+from kagkit.application.index_uc import INDEX, JOBS, index_inputs
 from kagkit.domain.code_facts import SymbolFact
 from kagkit.domain.code_jobs import python_inheritance, recompute
 from kagkit.domain.korean_stem import search_text
@@ -17,9 +18,11 @@ from kagkit.domain.model import Locator, Rows, Source
 from kagkit.domain.row_hash import compute_row_sha256
 from kagkit.domain.node_id import new_id
 from kagkit.domain.pack_schema import NO_PACK, EvidenceKindSpec, FieldSpec, NodeTypeSpec, RelSpec
+from kagkit.domain.writer_rules import attrs_of
 from scripts._wiring import open_packs
 from tests.living_codec import WikiCodec
-from tests.test_id_migration import _KB, commit
+from tests.old_form import commit, git
+from tests.test_id_migration import _KB
 
 
 def track_pack():
@@ -209,6 +212,7 @@ class CodeJobsTopicsTest(unittest.TestCase):
         commit(repo, {})
         outcome = kb.extract(jobs=True)
         self.assertTrue(outcome.ok, outcome.errors)
+        self._assert_jobs_checkpoint(kb, repo)
         self.assertIsNone(kb.rows().get("node", (job,)))
         self.assertFalse(any(job in row["row_key"] for row in kb.rows().table("evidence")))
 
@@ -235,6 +239,7 @@ class CodeJobsTopicsTest(unittest.TestCase):
         self.assertEqual(outcome.unparsed, ("shop:basket.py",))
         self.assertEqual(outcome.unread, ())
         self.assertTrue(any("basket.py" in error for error in outcome.errors), outcome.errors)
+        self._assert_jobs_checkpoint(kb, repo)
 
     def test_job_move_is_announced_once_after_plain_extract(self):
         kb, outcome = self._assert_plain_extract_retires_jobs("basket.py")
@@ -244,6 +249,40 @@ class CodeJobsTopicsTest(unittest.TestCase):
         self.assertEqual(repeated.exit_code, 0, repeated.errors)
         self.assertNotIn(notice, repeated.notices)
 
+    def test_reviewed_job_move_is_announced_once(self):
+        kb, repo = self._jobs_kb()
+        commit(repo, {"checkout.py": "def save_cart():\n    return True\n",
+                      "aaa.py": "def list_items():\n    return []\n"})
+        kb.source("shop", repo)
+        first = kb.extract(jobs=True)
+        self.assertEqual(first.exit_code, 0, first.errors)
+        old_job = new_id("job", "shop", "checkout.py", "save_cart")
+        node_pk, evidence_pk = (old_job,), (f"node:{old_job}", 1)
+        kb.review(f"node:{old_job}")
+        before = kb.rows()
+        self.assertIsNotNone(before.get("node", node_pk))
+        self.assertIsNotNone(before.get("evidence", evidence_pk))
+
+        (repo / "checkout.py").rename(repo / "basket.py")
+        commit(repo, {})
+        plain = kb.extract()
+        self.assertEqual(plain.exit_code, 0, plain.errors)
+        moved = kb.extract(jobs=True)
+        self.assertEqual(moved.exit_code, 0, moved.errors)
+        self.assertEqual(moved.notices.count("shop/checkout.py: 이름이 바뀜 → basket.py"), 1)
+        after = kb.rows()
+        self.assertEqual(after.get("node", node_pk), before.get("node", node_pk))
+        self.assertEqual(after.get("evidence", evidence_pk), before.get("evidence", evidence_pk))
+
+        repeated = kb.extract(jobs=True)
+        self.assertEqual(repeated.exit_code, 0, repeated.errors)
+        self.assertFalse(any("이름이 바뀜" in notice for notice in repeated.notices), repeated.notices)
+
+        commit(repo, {"aaa.py": "def list_items():\n    return [1]\n"})
+        updated = kb.extract(jobs=True)
+        self.assertEqual(updated.exit_code, 0, updated.errors)
+        self.assertFalse(any("이름이 바뀜" in notice for notice in updated.notices), updated.notices)
+
     def _jobs_kb(self) -> tuple[_KB, Path]:
         root = Path(self.enterContext(TemporaryDirectory()))
         kb = _KB(root)
@@ -251,6 +290,12 @@ class CodeJobsTopicsTest(unittest.TestCase):
             kb.pack = with_track_jobs(kb.pack)
             kb.codec = WikiCodec(pack=kb.pack)
         return kb, root / "shop"
+
+    def _assert_jobs_checkpoint(self, kb: _KB, repo: Path) -> None:
+        index = kb.rows().get("node", (new_id(INDEX, "shop", ""),))
+        self.assertIsNotNone(index)
+        assert index is not None
+        self.assertEqual(index_inputs(attrs_of(index)).get(JOBS), git(repo, "rev-parse", "HEAD")[:12])
 
     def _checkout_counts(self, kb: _KB) -> tuple[int, int]:
         rows = kb.rows()

@@ -26,6 +26,7 @@ MAP_KINDS = ("requests", "routes", "calls")  # what the map reads; other command
 USE_KIND = "tables"  # what ddl.py reads: which code reads and writes a table
 NESTED = "nested."  # before a kind among the inputs: read since nested paths are told apart
 STALE = "stale"  # coverage of a kind that was last read when the source had other content
+JOBS = "jobs"  # commit last processed by extract --jobs
 
 
 def _pairs(text: str, separator: str) -> dict[str, str]:
@@ -77,6 +78,8 @@ def index_row(
         inputs = {**prior, **inputs}
     else:
         coverage = {**dict.fromkeys(_pairs(old.get("coverage", ""), "="), STALE), **coverage}
+        if (last_jobs := index_inputs(old).get(JOBS)) and JOBS not in inputs:
+            inputs[JOBS] = last_jobs
     attrs = {
         "source": src.name,
         "commit": commit,
