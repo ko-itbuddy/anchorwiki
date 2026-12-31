@@ -443,26 +443,29 @@ def _version(text: str) -> str:
     return text
 
 
-def _looks_like_triple(token: str) -> bool:
-    core = token.removeprefix("v").partition("+")[0].partition("-")[0]
-    parts = core.split(".")
-    return len(parts) == 3 and all(part.isdecimal() for part in parts)
+def _version_in_token(token: str) -> str:
+    candidate = token
+    while True:
+        if version := _version(candidate):
+            return version
+        head, dash, tail = candidate.partition("-")
+        if not dash or not head.isascii() or "." in head or "+" in head or not any(char.isalpha() for char in head):
+            return ""
+        candidate = tail
 
 
 def _version_in(text: str) -> str:
     at = 0
     while at < len(text):
-        char = text[at]
-        if (char != "v" and not is_number(char)) or (at and (text[at - 1].isalnum() or text[at - 1] in "_.")):
+        if not _version_char(text[at]):
             at += 1
             continue
-        end = at
+        end = at + 1
         while end < len(text) and _version_char(text[end]):
             end += 1
-        token = text[at:end]
-        if version := _version(token):
+        if version := _version_in_token(text[at:end]):
             return version
-        at = end if _looks_like_triple(token) else at + 1
+        at = end
     return ""
 
 

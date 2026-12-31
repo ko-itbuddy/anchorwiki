@@ -61,12 +61,17 @@ class JudgmentTest(unittest.TestCase):
         self.assertEqual(doctor._version_in("1.2.3-01a+001"), "1.2.3-01a+001")
         self.assertEqual(doctor._version_in("(v1.2.3+build),"), "1.2.3+build")
         self.assertEqual(doctor._version_in("vfoo-1.2.3"), "1.2.3")
+        self.assertEqual(doctor._version_in("tool 01.2.3-1.2.3 4.5.6"), "4.5.6")
+        self.assertEqual(doctor._version_in("my-tool-v1.2.3-rc.1+build"), "1.2.3-rc.1+build")
+        self.assertEqual(doctor._version_in("1.2.3+a-2.3.4"), "1.2.3+a-2.3.4")
 
     def test_companion_version_rejects_invalid_suffixes(self) -> None:
         for version in (
             "1.2.3+", "1.2.3-", "1.2.3+a+b", "1.2.3-rc..1", "1.2.3+a.", "1.2.3-rc_1", "1.2.3+é",
             "01.2.3-rc.1+build", "1.02.3", "1.2.03", "1.2.3-01+build", "١.٢.٣-rc.1+build", "v١.٢.٣",
             "1.2.3+a+2.3.4", "1.2.3-01.2.3", "01.2.3-1.2.3", "1.2.3+v2.3.4+build",
+            "ollama version is ١.٢.٣-1.2.3", "١.٢.٣+a+2.3.4", "1.2.3.4-2.3.4", "vv1.2.3-2.3.4",
+            "v١.٢.٣-1.2.3", "1.2.3+a+-2.3.4", "-1.2.3", "1-1.2.3",
         ):
             with self.subTest(version=version):
                 self.assertEqual(doctor._version_in(version), "")
@@ -223,6 +228,14 @@ class CompanionTest(unittest.TestCase):
         for name, finding in report.items():
             self.assertEqual(finding.state, NOTE, name)
             self.assertIn("skipped", finding.said)
+
+    def test_ollama_rejects_version_inside_malformed_token(self) -> None:
+        done = subprocess.CompletedProcess(["/bin/ollama", "--version"], 0, "ollama version is ١.٢.٣-1.2.3\n", "")
+        with (mock.patch.object(doctor, "on_path", {"ollama": "/bin/ollama"}.get),
+              mock.patch.object(doctor.subprocess, "run", return_value=done)):
+            report = {one.about: one for one in doctor._companions()}
+        self.assertEqual(report["ollama"].state, NOTE)
+        self.assertIn("unrecognized version interface", report["ollama"].said)
 
     def test_enabled_jao_owns_model_selection(self) -> None:
         plugins = [{"id": "jao-orchestrator@example", "enabled": True, "version": "1.2.3"}]
